@@ -146,5 +146,16 @@ text.nw-c0,text.nw-c1,text.nw-c2,text.nw-c3,text.nw-c4{stroke:none}
   .nw-scheme{overflow-x:auto}
   .nw-scheme svg{min-width:560px}
 }
+/* 快讯与书目 */
+.nw-briefs{display:grid;grid-template-columns:repeat(auto-fill,minmax(min(100%,420px),1fr));gap:14px}
+.nw-brief{display:flex;flex-direction:column;gap:8px;padding:16px 18px;border:1px solid var(--line);border-radius:8px;background:var(--surface);min-width:0}
+.nw-brief h3{margin:0;font-size:17px;line-height:1.45}
+.nw-brief p{margin:0;font-size:13.5px;line-height:1.75;color:var(--ink-2)}
+.nw-brief .nw-meta{margin:0}
+.nw-brief .nw-field[data-kind="industry"]{background:color-mix(in srgb,var(--gold) 18%,transparent);color:var(--gold-ink)}
+.nw-brief .nw-facts th{width:42%}
+.nw-brief .nw-refs{margin:0;padding-left:0;list-style:none}
+.nw-brief .nw-related{margin-top:auto}
+.nw-brief-links{font-size:13px}
 @media (prefers-reduced-motion:reduce){.nw-card a{transition:none}.nw-card a:hover{transform:none}}
 @media print{.sp-ctl,.nw-filter{display:none}.nw-item{break-before:page}}

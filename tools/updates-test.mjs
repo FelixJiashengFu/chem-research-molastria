@@ -101,8 +101,8 @@ test('new items, mark all, the account dot and the once-per-release popup', () =
   const rs = () => null;
   const n = items.length;
   assert.equal(C.newCount(items, {}, rs), n);
-  const opened = { p: [C.normPath(items[0].path)] };
-  assert.equal(C.newCount(items, opened, rs), n - 1);
+  const opened = { p: [C.normPath(items[0].path)] }, same = items.filter((x) => C.normPath(x.path) === opened.p[0]).length;
+  assert.equal(C.newCount(items, opened, rs), n - same, 'opening a page marks every item on that page');
   assert.equal(C.newCount(items, C.ackAll(items, {}), rs), 0);
   const top = C.latest(items);
   assert.equal(C.hasUnseen(items, {}), true);

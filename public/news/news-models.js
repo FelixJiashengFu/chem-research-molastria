@@ -2,7 +2,9 @@
 // 化学与材料新闻 · 演示用的数学（纯函数，没有 DOM；tools/news-test.mjs 测）。
 // 1. 自由基对的单重态–T0 混合（两能级，高场近似）；2. 三重态（S = 1）在 X 波段的粉末 EPR 谱，带自旋极化；
 // 3. 三重态的零场能级、ODMR 跃迁和弱磁场下的能级（3×3 精确对角化）；4. 两个电子自旋的点偶极 D 值；
-// 6. 二维玩具表面上的吸附：真实势上的弛豫、近平衡才准的“机器学习势”、周期布朗桥（DBCata 的演示）。
+// 6. 二维玩具表面上的吸附：真实势上的弛豫、近平衡才准的“机器学习势”、周期布朗桥（DBCata 的演示）；
+// 7. 活化自由能差和速率比（钯笼一条）；8. 机器学习势跑分子动力学的时间账（ILMlip 一条）；
+// 9. 先学“算得出来的描述符”再微调的玩具：随机特征岭回归，对照从头学（CheMeleon 一条）。
 // 单位：频率 MHz，磁场 mT，时间 ns 或 μs（各函数注明）。
 (() => {
   // g = 2.0023 的电子：γ = gμB/h，单位 MHz/mT（μB/h = 13.996 245 GHz/T）
@@ -266,5 +268,106 @@
     return { bridge: b / tests.length, mlip: ml / tests.length, n: tests.length };
   }
 
-  window.MOLASTRIA_NEWS_MODELS = { SURF, SITES, MINIMA, wrap1, mimg, pdist, surfV, surfGrad, mlipErr, mlipV, mlipGrad, descend, relaxTrue, relaxML, rng, adsPairs, bridgeVar, periodicInterp, denoise, bridgeSample, adsScore, MUB_H, gamma, stMix, qFromDg, stYield, gaussAvg, stMixAvg, stYieldAvg, sphere, tripletSticks, broaden, spanMT, zeroField, fromLines, eig3, levelsAt, DIP, dipD, rFromD, branch };
+  // ── 7. 活化自由能和速率：k₁/k₂ = exp(ΔΔG‡/RT)（Eyring，前因子相同时在比值里约掉）─────────────
+  const R_KCAL = 1.987204259e-3; // kcal mol⁻¹ K⁻¹
+  const rateRatio = (ddG, T = 298.15) => Math.exp(ddG / (R_KCAL * T));
+  const ddgFromRatio = (r, T = 298.15) => R_KCAL * T * Math.log(r);
+  const perDecade = (T = 298.15) => R_KCAL * T * Math.LN10;
+
+  // ── 8. 分子动力学的时间账 ─────────────────────────────────────────────────
+  // 吞吐量 tp 以“原子·步 / 秒”计（论文在 10⁴ 个 Cu 原子、一张 B200、ASE 下测的）；N 个原子、步长 dt（fs）跑 1 ns 要多少秒。
+  // 这里假设吞吐量和体系大小无关（原子数变了，实际吞吐量会变，演示里写明）
+  const secPerNs = (tp, N, dtFs = 1) => (1e6 / dtFs) * N / tp;
+  const nsPerDay = (tp, N, dtFs = 1) => 86400 / secPerNs(tp, N, dtFs);
+  // 论文表 I 和正文的数（fcc Cu，10⁴ 个原子，ASE，一张 Nvidia B200）。f1 是 Matbench Discovery 的 F1；
+  // XL 的吞吐量论文只说“比 MACE-OMAT-0 快 104 倍”，这里按 104 × 1.26 × 10⁴ 算；MACE-OMAT-0 的 F1 写的是同架构 MACE-MPA-0 的 0.852
+  const MLIPS = [
+    { id: 'xs', name: 'ILMlip-XS', params: 1.4e5, tp: 1.2e7, f1: 0.748, ours: true },
+    { id: 's', name: 'ILMlip-S', params: 3.01e5, tp: 1.16e7, f1: 0.788, ours: true },
+    { id: 'xl', name: 'ILMlip-XL', params: 6.95e6, tp: 104 * 1.26e4, f1: 0.895, ours: true, derived: true },
+    { id: 'xxl', name: 'ILMlip-XXL', params: 2.782e7, tp: 5.1e5, f1: 0.911, ours: true },
+    { id: 'dpa', name: 'DPA-4.1C-Air', params: 4.3e5, tp: 3.7e6, f1: 0.799 },
+    { id: 'nep', name: 'NEP89', params: 9.8e5, tp: 2.2e6, f1: null },
+    { id: 'mace', name: 'MACE-OMAT-0 (medium)', params: 9.1e6, tp: 1.26e4, f1: 0.852 },
+  ];
+
+  // ── 9. 描述符预训练的玩具 ────────────────────────────────────────────────
+  // “分子”是 6 维的随机向量 x；“描述符”d(x) = tanh(Ax + b)，6 个，算得出来、不要标注（像 Mordred）。A 的第 0 列是 0：
+  // 描述符看不见 x₀。两种性质：smooth = v·d + 噪声（像溶解度，描述符说得清）；cliff = v·d + 0.9·tanh(4x₀)（结构上的一点改动
+  // 引起活性的大跳，描述符看不见）。三种模型都是岭回归：
+  //   scratch：在 F 个随机傅里叶特征 φ(x) 上直接学性质（灵活，但缺数据时不行，相当于从头训练的网络）；
+  //   pretrained：先用 M 个没有标注的分子学 φ(x) → d（预训练），再在学到的 d̂(x) 上学性质（相当于 CheMeleon 再微调最后一层）；
+  //   desc：直接在真的 d(x) 上学（算好描述符再拟合的经典做法，是 pretrained 的上限）。
+  const DX = 6, DD = 6, NF = 160;
+  function gauss(r) { return Math.sqrt(-2 * Math.log(r() + 1e-12)) * Math.cos(2 * Math.PI * r()); }
+  // 对称正定方程组（Cholesky）
+  function cholSolve(A, b) {
+    const n = b.length, L = A.map((r) => r.slice());
+    for (let j = 0; j < n; j++) {
+      let d = L[j][j]; for (let k = 0; k < j; k++) d -= L[j][k] * L[j][k];
+      d = Math.sqrt(Math.max(d, 1e-14)); L[j][j] = d;
+      for (let i = j + 1; i < n; i++) { let s = L[i][j]; for (let k = 0; k < j; k++) s -= L[i][k] * L[j][k]; L[i][j] = s / d; }
+    }
+    const y = new Array(n);
+    for (let i = 0; i < n; i++) { let s = b[i]; for (let k = 0; k < i; k++) s -= L[i][k] * y[k]; y[i] = s / L[i][i]; }
+    const x = new Array(n);
+    for (let i = n - 1; i >= 0; i--) { let s = y[i]; for (let k = i + 1; k < n; k++) s -= L[k][i] * x[k]; x[i] = s / L[i][i]; }
+    return x;
+  }
+  // 岭回归，截距不罚：先中心化。X 是行的数组，Y 是一列或多列（数组的数组，按列）
+  function ridge(X, Ys, lam) {
+    const n = X.length, p = X[0].length, mu = new Array(p).fill(0);
+    for (const r of X) for (let j = 0; j < p; j++) mu[j] += r[j] / n;
+    const G = Array.from({ length: p }, () => new Array(p).fill(0));
+    const Xc = X.map((r) => r.map((v, j) => v - mu[j]));
+    for (const r of Xc) for (let i = 0; i < p; i++) { const ri = r[i]; if (!ri) continue; const gi = G[i]; for (let j = i; j < p; j++) gi[j] += ri * r[j]; }
+    for (let i = 0; i < p; i++) { G[i][i] += lam * n; for (let j = 0; j < i; j++) G[i][j] = G[j][i]; }
+    return Ys.map((y) => {
+      const ym = y.reduce((a, v) => a + v, 0) / n, b = new Array(p).fill(0);
+      for (let k = 0; k < n; k++) { const t = y[k] - ym, r = Xc[k]; for (let j = 0; j < p; j++) b[j] += r[j] * t; }
+      const w = cholSolve(G, b), c = ym - w.reduce((a, v, j) => a + v * mu[j], 0);
+      return (x) => c + w.reduce((a, v, j) => a + v * x[j], 0);
+    });
+  }
+  function ptWorld(seed = 11) {
+    const r = rng(seed), g = () => gauss(r);
+    const A = Array.from({ length: DD }, () => Array.from({ length: DX }, (_, j) => (j === 0 ? 0 : g() / Math.sqrt(DX - 1))));
+    const b = Array.from({ length: DD }, () => 0.3 * g());
+    const W = Array.from({ length: NF }, () => Array.from({ length: DX }, () => g() / 2.2)), c = Array.from({ length: NF }, () => 2 * Math.PI * r());
+    let v = Array.from({ length: DD }, () => g()); const vn = Math.hypot(...v); v = v.map((x) => (1.4 * x) / vn);
+    const desc = (x) => A.map((a, i) => Math.tanh(a.reduce((s, w, j) => s + w * x[j], b[i])));
+    const feat = (x) => W.map((w, i) => Math.SQRT2 * Math.cos(w.reduce((s, q, j) => s + q * x[j], c[i])));
+    const mol = () => Array.from({ length: DX }, g);
+    const prop = (x, kind) => { const d = desc(x); return v.reduce((s, q, j) => s + q * d[j], 0) + (kind === 'cliff' ? 0.9 * Math.tanh(4 * x[0]) : 0); };
+    return { desc, feat, mol, prop, r, g };
+  }
+  // 预训练：M 个没有标注的分子，学 φ(x) → d(x)（6 个输出一起解）。返回 d̂(x) 和预训练的 RMSE（在另外 300 个分子上）
+  function ptPretrain(world, M = 1500, lam = 1e-4) {
+    const xs = Array.from({ length: M }, world.mol), F = xs.map(world.feat), D = xs.map(world.desc);
+    const fs = ridge(F, Array.from({ length: DD }, (_, k) => D.map((d) => d[k])), lam);
+    const dhat = (x) => { const f = world.feat(x); return fs.map((h) => h(f)); };
+    let se = 0; for (let i = 0; i < 300; i++) { const x = world.mol(), d = world.desc(x), e = dhat(x); for (let k = 0; k < DD; k++) se += (d[k] - e[k]) ** 2; }
+    return { dhat, rmse: Math.sqrt(se / (300 * DD)) };
+  }
+  // 一条学习曲线：每个 N 抽 reps 组训练集，在同一个 400 个分子的测试集上算三种模型的 RMSE。noise 是性质的测量噪声
+  function ptCurve({ kind = 'smooth', Ns = [10, 20, 40, 80, 160, 320, 640], M = 1500, noise = 0.1, reps = 3, seed = 11 } = {}) {
+    const w = ptWorld(seed), pre = ptPretrain(w, M);
+    const test = Array.from({ length: 400 }, w.mol), yt = test.map((x) => w.prop(x, kind));
+    const tf = { scratch: test.map(w.feat), pretrained: test.map(pre.dhat), desc: test.map(w.desc) };
+    const rmse = (f, X) => Math.sqrt(X.reduce((s, x, i) => s + (f(x) - yt[i]) ** 2, 0) / X.length);
+    const lam = { scratch: 2e-2, pretrained: 1e-3, desc: 1e-3 };
+    const out = { Ns, scratch: [], pretrained: [], desc: [], preRmse: pre.rmse, sd: Math.sqrt(yt.reduce((s, y) => s + y * y, 0) / yt.length - (yt.reduce((s, y) => s + y, 0) / yt.length) ** 2) };
+    for (const N of Ns) {
+      const acc = { scratch: 0, pretrained: 0, desc: 0 };
+      for (let k = 0; k < reps; k++) {
+        const xs = Array.from({ length: N }, w.mol), ys = xs.map((x) => w.prop(x, kind) + noise * w.g());
+        const tr = { scratch: xs.map(w.feat), pretrained: xs.map(pre.dhat), desc: xs.map(w.desc) };
+        for (const m of ['scratch', 'pretrained', 'desc']) { const [f] = ridge(tr[m], [ys], lam[m]); acc[m] += rmse(f, tf[m]) / reps; }
+      }
+      for (const m of ['scratch', 'pretrained', 'desc']) out[m].push(acc[m]);
+    }
+    return out;
+  }
+
+  window.MOLASTRIA_NEWS_MODELS = { R_KCAL, rateRatio, ddgFromRatio, perDecade, secPerNs, nsPerDay, MLIPS, cholSolve, ridge, ptWorld, ptPretrain, ptCurve, SURF, SITES, MINIMA, wrap1, mimg, pdist, surfV, surfGrad, mlipErr, mlipV, mlipGrad, descend, relaxTrue, relaxML, rng, adsPairs, bridgeVar, periodicInterp, denoise, bridgeSample, adsScore, MUB_H, gamma, stMix, qFromDg, stYield, gaussAvg, stMixAvg, stYieldAvg, sphere, tripletSticks, broaden, spanMT, zeroField, fromLines, eig3, levelsAt, DIP, dipD, rFromD, branch };
 })();

@@ -8964,6 +8964,12 @@
  "从牛顿方程、积分器和恒温器讲到力场、炼金术自由能、伞形采样、元动力学、Jarzynski 等式和马尔可夫态模型，十章，附十二个现算的演示": [
   "shared-nav.js"
  ],
+ "人工催化剂": [
+  "shared-nav.js"
+ ],
+ "自组装的笼、MOF 和沸石、人工金属酶、从头设计的酶、有机小分子、单原子和纳米酶：怎么加速，怎么判断一个加速是真的，十章十四个演示": [
+  "shared-nav.js"
+ ],
  "42 个物理理论和它们之间的关系图": [
   "shared-nav.js"
  ],
@@ -19073,6 +19079,12 @@
   "tools/build-seo.ts"
  ],
  "AI 蛋白质设计十一章：设计是一道反问题、折叠的物理和 HP 模型、Rosetta 和 Top7 的二十年、协同进化与蛋白质语言模型（ESM、ProGen、Evo）、逆折叠（ProteinMPNN、LigandMPNN）、扁散生成骱架（RFdiffusion、Chroma、Proteina）、结合蛋白与抗体（AlphaProteo、BindCraft、Chai-2、RFantibody）、从头设计的酶、通用大模型（OpenAI GPT-4b micro 和 GPT-6）、怎么判断一份成果的真假、生物安全与治理；55 项成果逐项标明证据等级和权重开放程度，十二个在浏览器里当场计算的演示，79 篇文献按 DOI 核对过。": [
+  "tools/build-seo.ts"
+ ],
+ "人工催化剂 · Artificial Catalysts": [
+  "tools/build-seo.ts"
+ ],
+ "人工催化剂十章：催化到底在加速什么、自组装的笼、把化学空间铺开的数据驱动构效关系、MOF 与沸石、人工金属酶、从头设计的酶、有机小分子催化、单原子与标度关系、纳米酶，以及读一篇催化论文的检查单；十四个现算的演示和 61 篇按 DOI 核对过的文献。": [
   "tools/build-seo.ts"
  ],
  "前沿 AI 数学 · Frontier AI Mathematics": [

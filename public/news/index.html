@@ -3,7 +3,7 @@
 <head>
   <meta charset="utf-8">
   <meta name="viewport" content="width=device-width,initial-scale=1">
-  <meta name="description" content="化学与材料新闻图解：挑最新的化学和材料研究，讲清楚做了什么、怎么做到的、还差什么，配上能动手调的演示。每条链接原始论文，DOI 逐条核对。最新一条：DBCata 用布朗桥扩散模型直接生成催化剂表面的吸附结构；还有金属有机框架里用光造出的自旋极化自由基对，和 MOF 里第一次光学读出电子自旋。">
+  <meta name="description" content="化学与材料新闻图解：挑最新的化学和材料研究，讲清楚做了什么、怎么做到的、还差什么，配上能动手调的演示。每条链接原始论文，DOI 逐条核对。最新几条：ILMlip 把通用机器学习势做快、30 个钯笼的数据驱动构效关系、CheMeleon 用描述符预训练分子性质模型、DBCata 用布朗桥直接生成吸附结构，还有金属有机框架里的自旋极化自由基对和光学读出电子自旋；另有业界快讯和综述书目。">
   <meta name="theme-color" content="#173f34">
   <title>化学与材料新闻 · News Explained · MolAstria</title>
   <link rel="icon" href="../favicon.svg" type="image/svg+xml">
@@ -35,8 +35,14 @@
     <div class="nw-filter fs-btns" id="nw-filter" role="group"></div>
     <ol class="nw-cards" id="nw-list"></ol>
   </section>
+  <section class="fs-block nw-briefs-sec" aria-labelledby="nw-briefs-h">
+    <h2 id="nw-briefs-h" tabindex="-1" data-zh="快讯与书目" data-en="Briefs and reading" translate="no">快讯与书目</h2>
+    <p class="muted" data-zh="不配图解的短条目：业界动态和值得读的综述。公司的说法一律标“新闻稿”。" data-en="Short items without an explainer: industry news and reviews worth reading. Company claims are always marked “Press”." translate="no">不配图解的短条目：业界动态和值得读的综述。公司的说法一律标“新闻稿”。</p>
+    <div class="nw-briefs" id="nw-briefs"></div>
+  </section>
 
   <div id="nw-items"></div>
+
 
   <footer class="fs-foot">
     <strong data-zh="MolAstria · 化学与材料新闻" data-en="MolAstria · Chemistry &amp; Materials News" translate="no">MolAstria · 化学与材料新闻</strong>

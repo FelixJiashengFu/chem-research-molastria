@@ -4699,12 +4699,21 @@ check('U of T zone and company map: nav entries, graph, filters, cross-links bot
   }
 });
 
-check('News explainers: nav entry, item list and filter, three explainers with key numbers, five working demos, English', async () => {
+check('News explainers: nav entry, item list and filter, six explainers with key numbers, eight working demos, briefs, English', async () => {
   const p = await open();
   await go(p, '/news/index.html');
   assert.equal(await p.getAttribute('.cr-header a[data-id=news]', 'aria-current'), 'page', 'the news nav entry is current');
-  assert.equal(await p.locator('.nw-card').count(), 3);
-  assert.equal(await p.locator('.nw-item').count(), 3);
+  assert.equal(await p.locator('.nw-card').count(), 6);
+  assert.equal(await p.locator('.nw-item').count(), 6);
+  assert.deepEqual(await p.locator('.nw-item').evaluateAll((a) => a.map((x) => x.id)), ['n-ilmlip', 'n-dbcata-adsorption', 'n-pd-cage-catalysis', 'n-mof-radical-pairs', 'n-chemeleon', 'n-mof-odmr'], 'newest first');
+  // Briefs: Albert Invent (company numbers all marked as press) and two reviews with checked DOIs
+  assert.equal(await p.locator('.nw-brief').count(), 3);
+  assert.equal(await p.locator('#b-albert-series-b .nw-src[data-s=press]').count(), await p.locator('#b-albert-series-b .nw-facts tr').count());
+  assert.match(await text(p, '#b-review-chemrev-2026'), /10\.1021\/acs\.chemrev\.6c00154/);
+  assert.match(await text(p, '#b-review-acm-2026'), /10\.1145\/3822503/);
+  assert.match(await text(p, '#n-chemeleon .nw-paper'), /10\.1021\/acs\.jcim\.6c01546[\s\S]*MIT News/);
+  assert.match(await text(p, '#n-ilmlip .nw-paper'), /arXiv:2611\.33538/);
+  assert.equal(await p.locator('#n-pd-cage-catalysis a[href*="catalysts/index.html#c-data"]').count(), 1, 'the cage item links to the catalysts chapter on the same paper');
   assert.match(await text(p, '#n-dbcata-adsorption .nw-paper'), /10\.1038\/s41467-026-79243-9[\s\S]*GPL-3\.0/);
   assert.equal(await p.locator('#n-dbcata-adsorption .nw-paper-l', { hasText: '新闻报道' }).count(), 0, 'no empty coverage row');
   assert.match(await text(p, '#n-dbcata-adsorption .nw-nums'), /68\.9%/);
@@ -4715,7 +4724,18 @@ check('News explainers: nav entry, item list and filter, three explainers with k
   assert.equal(await p.isVisible('#n-mof-odmr'), true);
   await p.click('#nw-filter button[data-f=""]');
   await p.evaluate(() => window.MOLASTRIA_NEWS_START());
-  assert.equal(await p.locator('.nw-demo .sp-plot').count(), 8, 'every demo draws');
+  assert.equal(await p.locator('.nw-demo .sp-plot').count(), 12, 'every demo draws');
+  // Demo: ILMlip wall time. S on 10⁴ atoms at 1 fs: 1 ns in about 14.4 min; MACE-OMAT-0 is ~920× slower.
+  const md = p.locator('#demo-ilmlip-mdtime');
+  assert.match(await md.locator('.sp-out').innerText(), /14\.4 分钟[\s\S]*92\d ×/);
+  // Demo: Eyring. 5.46 kcal/mol is four orders of magnitude; 0.4 kcal/mol is a factor of 1.96.
+  assert.match(await p.locator('#demo-pd-cage-catalysis-eyring .sp-out').innerText(), /4\.00[\s\S]*1\.96/);
+  // Demo: pretraining toy. Smooth property: pretrained beats scratch at N = 20; cliff: scratch wins at N = 640.
+  const pt = p.locator('#demo-chemeleon-pretrain');
+  const pair = async (n) => (await pt.locator('.sp-out').innerText()).match(new RegExp(`N = ${n}[^\\d]*([\\d.]+) / ([\\d.]+)`)).slice(1).map(Number);
+  let [sc, pr] = await pair(20); assert.ok(pr < sc, `smooth: pretrained ${pr} < scratch ${sc}`);
+  await pt.locator('button[data-k=kind][data-v=cliff]').click();
+  [sc, pr] = await pair(640); assert.ok(sc < pr, `cliff: scratch ${sc} < pretrained ${pr}`);
   // Demo: DBCata bridge. Near a rule site with wrong forces the bridge is right and the ML potential wrong; off the rule the bridge fails too.
   const br = p.locator('#demo-dbcata-adsorption-bridge');
   const rows = async () => (await br.locator('.sp-out').innerText()).split('\n');
