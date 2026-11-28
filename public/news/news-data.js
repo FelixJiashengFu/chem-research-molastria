@@ -17,6 +17,20 @@ window.MOLASTRIA_NEWS = (() => {
   };
 
   const refs = [
+    { id: 'haenseroth2026', authors: 'J. Hänseroth, C. Dreßler', year: 2026, title: 'ILMlip: fast and universal machine-learning interatomic potentials', journal: 'arXiv (preprint, not peer-reviewed)', vol: 'v1', pages: 'arXiv:2611.33538', doi: '10.48550/arXiv.2611.33538', oa: true, checked: 'arXiv API, OpenAlex' },
+    { id: 'riebesell2025', authors: 'J. Riebesell, R. E. A. Goodall, P. Benner, Y. Chiang, B. Deng, G. Ceder, M. Asta, A. A. Lee, A. Jain, K. A. Persson', year: 2025, title: 'A framework to evaluate machine learning crystal stability predictions', journal: 'Nature Machine Intelligence', vol: '7', pages: '836–847', doi: '10.1038/s42256-025-01055-1', checked: 'OpenAlex' },
+    { id: 'batatia2022', authors: 'I. Batatia, D. P. Kovács, G. N. C. Simm, C. Ortner, G. Csányi', year: 2022, title: 'MACE: Higher Order Equivariant Message Passing Neural Networks for Fast and Accurate Force Fields', journal: 'Advances in Neural Information Processing Systems (NeurIPS 2022)', vol: '35', pages: '11423–11436', doi: '10.48550/arXiv.2206.07697', checked: 'OpenAlex (arXiv record)' },
+    { id: 'bickerton2026', authors: 'L. E. Bickerton, T. K. Piskorz, B. Norris, J. Zhou, Y. Liu, J. Wang, G. S. Nichol, J. E. M. Lewis, F. Duarte, P. J. Lusby', year: 2026, title: 'Expanding Chemical Space Enables Data–Driven Structure–Activity Relationships in Cage Catalysis', journal: 'Journal of the American Chemical Society', vol: 'ASAP', pages: 'published online 16 Nov 2026', doi: '10.1021/jacs.6c11940', checked: 'OpenAlex (abstract; preprint chemrxiv.15003838)' },
+    { id: 'young2019', authors: 'T. A. Young, V. Martí-Centelles, J. Wang, P. J. Lusby, F. Duarte', year: 2019, title: 'Rationalizing the Activity of an “Artificial Diels-Alderase”: Establishing Efficient and Accurate Protocols for Calculating Supramolecular Catalysis', journal: 'Journal of the American Chemical Society', vol: '142', pages: '1300–1310', doi: '10.1021/jacs.9b10302', checked: 'OpenAlex' },
+    { id: 'breiman2001', authors: 'L. Breiman', year: 2001, title: 'Random Forests', journal: 'Machine Learning', vol: '45', pages: '5–32', doi: '10.1023/A:1010933404324', checked: 'OpenAlex' },
+    { id: 'lundberg2017', authors: 'S. M. Lundberg, S.-I. Lee', year: 2017, title: 'A Unified Approach to Interpreting Model Predictions', journal: 'Advances in Neural Information Processing Systems (NeurIPS 2017)', vol: '30', pages: '4765–4774', doi: '10.48550/arXiv.1705.07874', checked: 'OpenAlex (arXiv record)' },
+    { id: 'burns2026', authors: 'J. W. Burns, A. S. Zalte, C. R. A. Abreu, J. Sieg, C. Feldmann, M. Mathea, W. H. Green', year: 2026, title: 'Deep Learning Foundation Models for Low-Data Regimes from Classical Molecular Descriptors', journal: 'Journal of Chemical Information and Modeling', vol: '66', pages: '10692–10701', doi: '10.1021/acs.jcim.6c01546', checked: 'OpenAlex' },
+    { id: 'burns2025arxiv', authors: 'J. W. Burns, A. S. Zalte, C. R. A. Abreu, J. Sieg, C. Feldmann, M. Mathea, W. H. Green', year: 2025, title: 'Deep Learning Foundation Models from Classical Molecular Descriptors', journal: 'arXiv (preprint; v2 of 9 Feb 2026 read here)', vol: 'v2', pages: 'arXiv:2506.15792', doi: '10.48550/arXiv.2506.15792', oa: true, checked: 'arXiv, OpenAlex' },
+    { id: 'yang2019', authors: 'K. Yang, K. Swanson, W. Jin, C. W. Coley, P. Eiden, H. Gao et al.', year: 2019, title: 'Analyzing Learned Molecular Representations for Property Prediction', journal: 'Journal of Chemical Information and Modeling', vol: '59', pages: '3370–3388', doi: '10.1021/acs.jcim.9b00237', checked: 'OpenAlex' },
+    { id: 'moriwaki2018', authors: 'H. Moriwaki, Y.-S. Tian, N. Kawashita, T. Takagi', year: 2018, title: 'Mordred: a molecular descriptor calculator', journal: 'Journal of Cheminformatics', vol: '10', pages: '4', doi: '10.1186/s13321-018-0258-y', oa: true, checked: 'OpenAlex' },
+    { id: 'vantilborg2022', authors: 'D. van Tilborg, A. Alenicheva, F. Grisoni', year: 2022, title: 'Exposing the Limitations of Molecular Machine Learning with Activity Cliffs', journal: 'Journal of Chemical Information and Modeling', vol: '62', pages: '5938–5951', doi: '10.1021/acs.jcim.2c01073', checked: 'OpenAlex' },
+    { id: 'choi2026', authors: 'J. Choi, S. Kim, J. Park, J. Choi, S. An, Y. Jung', year: 2026, title: 'AI for Accelerated Materials Discovery: From Generative Design to Autonomous Realization', journal: 'Chemical Reviews', vol: '126', pages: '8644–8693', doi: '10.1021/acs.chemrev.6c00154', oa: true, checked: 'OpenAlex' },
+    { id: 'van2026', authors: 'M.-H. Van, P. Verma, C. Zhao, X. Wu', year: 2026, title: 'A Survey of AI for Materials Science: Foundation Models, LLM Agents, Datasets, and Tools', journal: 'ACM Computing Surveys', vol: '58', pages: '1–37 (article 14)', doi: '10.1145/3822503', oa: true, checked: 'OpenAlex' },
     { id: 'huo2026', authors: 'S. Huo, X.-M. Cao', year: 2026, title: 'Accelerating high-throughput catalyst screening by direct generation of equilibrium adsorption structures', journal: 'Nature Communications', vol: 'in press', pages: 'article in press', doi: '10.1038/s41467-026-79243-9', oa: true, checked: 'OpenAlex' },
     { id: 'mamun2019', authors: 'O. Mamun, K. T. Winther, J. R. Boes, T. Bligaard', year: 2019, title: 'High-throughput calculations of catalytic properties of bimetallic alloy surfaces', journal: 'Scientific Data', vol: '6', pages: '76', doi: '10.1038/s41597-019-0080-z', oa: true, checked: 'OpenAlex' },
     { id: 'boes2019', authors: 'J. R. Boes, O. Mamun, K. Winther, T. Bligaard', year: 2019, title: 'Graph Theory Approach to High-Throughput Surface Adsorption Structure Generation', journal: 'The Journal of Physical Chemistry A', vol: '123', pages: '2281–2285', doi: '10.1021/acs.jpca.9b00311', checked: 'OpenAlex' },
@@ -39,6 +53,19 @@ window.MOLASTRIA_NEWS = (() => {
 
   // 站内相关：[地址, 中文, 英文]
   const site = {
+    nqarch: ['../nequip/index.html#c-arch', 'NequIP · 网络结构', 'NequIP · the architecture'],
+    mdpractice: ['../md/index.html#c-practice', '分子动力学与自由能 · 误差棒、程序和机器学习势', 'MD & free energy · error bars, codes and ML potentials'],
+    phonon: ['../code/index.html#phonon', '开源代码台 · 晶体声子', 'Code Desk · crystal phonons'],
+    catdata: ['../catalysts/index.html#c-data', '人工催化剂 · 30 个笼的数据驱动构效关系（逐段讲这篇论文）', 'Artificial Catalysts · data-driven SAR for 30 cages (this paper, section by section)'],
+    catcage: ['../catalysts/index.html#c-cage', '人工催化剂 · 超分子笼', 'Artificial Catalysts · supramolecular cages'],
+    tst: ['../reaction/index.html#c-tst', '反应动力学 · 过渡态理论和 Eyring 公式', 'Reaction kinetics · transition-state theory and the Eyring equation'],
+    cmlnn: ['../chem-ml/index.html#c-nn', '化学机器学习 · 神经网络和消息传递', 'Chemistry ML · neural networks and message passing'],
+    cmlrepr: ['../chem-ml/index.html#c-repr', '化学机器学习 · 分子表示（指纹和描述符）', 'Chemistry ML · molecular representations (fingerprints and descriptors)'],
+    cmlgen: ['../chem-ml/index.html#c-gen', '化学机器学习 · 生成模型', 'Chemistry ML · generative models'],
+    cmlsdl: ['../chem-ml/index.html#c-sdl', '化学机器学习 · 自驱实验室', 'Chemistry ML · self-driving laboratories'],
+    cheminf: ['../code/index.html#chem', '开源代码台 · 化学信息学（RDKit 描述符）', 'Code Desk · cheminformatics (RDKit descriptors)'],
+    industry: ['../industry/index.html', 'AI 化学与材料企业图谱', 'AI chemistry & materials company map'],
+    extract: ['../extract/index.html', '文献信息抽取', 'Literature Extractor'],
     wb: ['../workbench/index.html#crystal', '计算工作台 · 晶体与表面（切平板）', 'Workbench · Crystals & surfaces (cut slabs)'],
     micro: ['../reaction/index.html#c-micro', '反应动力学 · 微观动力学和火山图', 'Reaction kinetics · microkinetics and volcano plots'],
     volcano: ['../chemistry/electrochem/index.html#c-kinetics', '化学学科馆 · 电化学 · 电极动力学（火山图）', 'Chemistry Disciplines · Electrochemistry · electrode kinetics (volcano plots)'],
@@ -57,6 +84,62 @@ window.MOLASTRIA_NEWS = (() => {
   };
 
   const items = [
+    // ───────────────────────────────────────────────────────────────────────
+    {
+      id: 'ilmlip',
+      date: '2026-11-24',
+      fields: ['ml', 'materials'],
+      kicker: T('机器学习势 · 分子动力学 · 速度', 'ML potentials · molecular dynamics · speed'),
+      title: T('通用机器学习势不一定越做越大：ILMlip 把速度当成设计目标', 'Universal ML potentials need not keep growing: ILMlip makes speed a design target'),
+      dek: T('德国伊尔梅瑙工业大学的两位作者发布了六个大小的通用原子间势。小号 S 只有 30 万个参数，在 ASE 里跑 1 万个铜原子的分子动力学，比 MACE-OMAT-0（中号）快约 920 倍，比 NEP89 和 DPA-4.1C 快 3 到 5 倍；最大的 XXL 在 Matbench Discovery 上 F1 是 0.911，离当前第一名的 0.935 差 0.024。这是 11 月 24 日的预印本，还没有经过同行评审。',
+        'Two authors at TU Ilmenau in Germany released universal interatomic potentials in six sizes. The small one, S, has 300 thousand parameters and runs molecular dynamics of ten thousand copper atoms in ASE about 920 times faster than MACE-OMAT-0 (medium) and 3 to 5 times faster than NEP89 and DPA-4.1C; the largest, XXL, scores F1 = 0.911 on Matbench Discovery, 0.024 behind the current leader at 0.935. It is a preprint from 24 November and has not been peer-reviewed.'),
+      paper: 'haenseroth2026',
+      press: [],
+      code: ['https://github.com/jhaens/ilmlip', '代码：github.com/jhaens/ilmlip', 'Code: github.com/jhaens/ilmlip'],
+      plain: [
+        T('机器学习原子间势（MLIP）学的是“原子摆成这样，能量和力是多少”。训练好以后，它算一步力比密度泛函理论快几个数量级，所以能跑长的分子动力学、大的晶胞、成千上万个候选结构。“通用”势用覆盖大半张元素周期表的数据训练，拿来就能用，不必自己先算训练集。',
+          'A machine-learned interatomic potential (MLIP) learns the energy and forces for a given arrangement of atoms. Once trained, one force call is orders of magnitude cheaper than density functional theory, so long molecular dynamics, large cells and thousands of candidate structures become affordable. A "universal" potential is trained on data that covers most of the periodic table and works out of the box, without a training set of your own.'),
+        T('这几年通用势主要靠变大来变准。论文写，Matbench Discovery（判断约 25 万个假想晶体稳不稳定）上的 F1 三年里从 0.57 升到 0.94；2026 年 11 月排第一的 DPA-4.1-Max-OAM-PFT 有 9.9 × 10⁷ 个参数，训练花了 3.6 千个 GPU 小时。问题在于：模型的大小在每次模拟的每一步都要再付一次钱。',
+          'In recent years universal potentials have become more accurate mainly by becoming larger. The paper notes that the F1 score on Matbench Discovery (deciding whether about 250 thousand hypothetical crystals are stable) rose from 0.57 to 0.94 in three years; the leader in November 2026, DPA-4.1-Max-OAM-PFT, has 9.9 × 10⁷ parameters and took 3.6 thousand GPU-hours to train. The catch: a model’s size is paid for again in every step of every simulation.'),
+        T('作者的看法是，很多模拟不需要最准的那个：高通量筛选、放得下界面的大晶胞、长到能看见稀有事件的轨迹，限制它们的是能算多少次力。真要可信的性质，通常还要在几百到几千个参考计算上微调；而微调后的模型从基础模型那里原样继承的，正是每次算力的成本。',
+          'The authors’ point is that many simulations do not need the most accurate model: high-throughput screens, cells large enough to hold an interface, trajectories long enough to show a rare event are all limited by how many force calls they can afford. Where a property must be trusted, the usual route is to fine-tune on a few hundred to a few thousand reference calculations, and what a fine-tuned model inherits unchanged from its foundation is the cost of a force call.'),
+        T('他们的设计规则只有一句：**每一对原子上少花，每一个原子上多花**。一个原子周围 6 Å 内有 20 到 80 个邻居，按“对”算的活要重复这么多次，还要在显存里搬数据；按“原子”算的活只做一次，而且能排成显卡最擅长的稠密矩阵乘法。',
+          'Their design rule fits in one sentence: **spend little per pair of atoms and as much as needed per atom**. An atom has 20 to 80 neighbours within 6 Å, so work per pair is repeated that many times and moves data through memory; work per atom is done once and can be arranged as the dense matrix products that GPUs execute best.'),
+      ],
+      steps: [
+        { t: T('让每个键便宜', 'Keep each bond cheap'), text: T('先按原子簇展开（ACE）把邻居的简单函数加成每个原子的“底”，多体乘积在原子上做，不随邻居数增长。截断半径按元素定，4 到 6 Å：fcc 铜只留 18 个邻居，而 6 Å 内有 78 个。每个键只建一个对象（径向函数乘球谐函数），两层网络共用；按元素对调制径向部分（FiLM）在推理时就是查一张表。', 'An atomic cluster expansion (ACE) first sums simple functions of the neighbours into a per-atom base, and many-body products are formed on the atom, so they do not grow with the number of neighbours. Cut-offs depend on the element, 4 to 6 Å: fcc copper keeps 18 neighbours instead of the 78 within 6 Å. Each bond carries one object (radial functions times spherical harmonics) shared by both layers; the element-pair modulation of the radial part (FiLM) is a table lookup at inference time.') },
+        { t: T('在原子上舍得花', 'Spend on the atom'), text: T('第一层在原子上做到四体的所有乘积；第二层让每个邻居发一条“消息”，原子能感到的范围扩到两个截断半径。消息和键的方向用固定的 Clebsch–Gordan 系数耦合，键上不再有学出来的权重。', 'The first layer forms all products up to body order four on the atom; in the second layer each neighbour sends one "message", doubling the range an atom feels to two cut-offs. Messages and bond directions are coupled with fixed Clebsch–Gordan coefficients, so the bond adds no learned weights.') },
+        { t: T('给长模拟加两道保险', 'Two safeguards for long runs'), text: T('跑得快就会跑到训练集没见过的构型。一道是按局部密度平滑压住每个原子的键和，防止多体乘积在高密度下发散；另一道是在原子挨得极近时把学出来的能量关掉，只留屏蔽的核排斥（ZBL）。两者对测试误差的影响在 2% 以内。', 'A fast model reaches configurations no training set contained. One safeguard smoothly caps each atom’s bond sum by its local density so that many-body products cannot blow up; the other switches off the learned energy when atoms get very close, leaving only screened nuclear repulsion (ZBL). Together they change test errors by under 2%.') },
+        { t: T('训练六个大小', 'Train six sizes'), text: T('XS 到 XXL 是 1.4 × 10⁵ 到 2.8 × 10⁷ 个参数，在材料、分子和固体酸的数据上预训练（OMat24、MPtrj/Alexandria、MatPES、OMol25 等）。S 从头训练花 6.9 个 GPU 小时，XXL 花 35 个。', 'XS to XXL span 1.4 × 10⁵ to 2.8 × 10⁷ parameters, pretrained on materials, molecules and solid acids (OMat24, MPtrj/Alexandria, MatPES, OMol25 and others). Training S from scratch took 6.9 GPU-hours and XXL 35.') },
+        { t: T('在通用工具里量速度', 'Time it in general-purpose tools'), text: T('速度用分子动力学的吞吐量（每秒原子·步）量，体系是 fcc 铜，一张 Nvidia B200，走 ASE。作者特意不用专门的引擎：在 ASE 里，恒温器和近邻表本身就可能比小模型还贵。', 'Speed is MD throughput in atom-steps per second, for fcc copper on one Nvidia B200 through ASE. The authors deliberately avoid a dedicated engine: in ASE a thermostat or the neighbour list can cost more than a small model itself.') },
+        { t: T('在一串基准上考', 'Test across benchmarks'), text: T('除了 Matbench Discovery，还看熔点（MeltBench，七种金属和盐）、升温稳定性（MLIPArena）、非晶（AM26）和势能面本身是否物理（pescert 的十四项检查）。微调到六种材料后，S 的力误差接近微调过的 MACE。', 'Besides Matbench Discovery they check melting points (MeltBench, seven metals and salts), stability under heating (MLIPArena), amorphous structures (AM26) and whether the potential energy surface is physical at all (pescert’s fourteen checks). Fine-tuned to six materials, S comes close to the force errors of a fine-tuned MACE.') },
+      ],
+      numbers: [
+        [T('Matbench Discovery 的 F1（XS … XXL）', 'Matbench Discovery F1 (XS … XXL)'), '0.748 … 0.911', 'paper', T('当前第一名 DPA-4.1-Max-OAM-PFT 是 0.935。', 'The current leader, DPA-4.1-Max-OAM-PFT, scores 0.935.')],
+        [T('XXL 离第一名', 'XXL behind the leader'), '0.024', 'calc', T('0.935 − 0.911；摘要写“0.03 以内”。', '0.935 − 0.911; the abstract says "within 0.03".')],
+        [T('S 的吞吐量（10⁴ 个 Cu 原子）', 'Throughput of S (10⁴ Cu atoms)'), T('1.16 × 10⁷ 原子·步 / 秒', '1.16 × 10⁷ atom-steps/s'), 'paper', T('一张 B200，ASE。', 'One B200, ASE.')],
+        [T('这个体系跑 1 ns（步长 1 fs）', '1 ns of this cell (1 fs steps)'), T('约 14.4 分钟', 'about 14.4 min'), 'calc', T('10⁶ 步 × 10⁴ 个原子 ÷ 1.16 × 10⁷ 原子·步/秒 = 862 秒；论文写“不到 15 分钟”。', '10⁶ steps × 10⁴ atoms ÷ 1.16 × 10⁷ atom-steps/s = 862 s; the paper says "less than 15 minutes".')],
+        [T('比 MACE-OMAT-0（中号）快', 'Faster than MACE-OMAT-0 (medium)'), T('约 920 倍', 'about 920×'), 'paper', T('只算一次力（不含积分器和近邻表）是 710 倍：每个原子 45 μs 对 0.063 μs。', 'For one force call alone (no integrator, no neighbour list) it is 710×: 45 μs vs 0.063 μs per atom.')],
+        [T('比 NEP89、DPA-4.1C-Air 快', 'Faster than NEP89, DPA-4.1C-Air'), T('5.3 倍、3.1 倍', '5.3×, 3.1×'), 'paper', T('同一张卡、同一个驱动程序（ASE）。XL 和 XXL 比这两个慢。', 'Same card, same driver (ASE). XL and XXL are slower than both.')],
+        [T('训练花费', 'Training cost'), T('S 6.9、XXL 35 GPU 小时（第一名 3600）', 'S 6.9, XXL 35 GPU-hours (leader: 3,600)'), 'paper'],
+        [T('声子热导率误差 κ_SRME（0 最好）', 'Thermal-conductivity error κ_SRME (0 is best)'), T('S 0.63，XXL 0.22，第一名 0.08', 'S 0.63, XXL 0.22, leader 0.08'), 'paper', T('二阶导数（声子）是小模型最明显的短板。', 'Second derivatives (phonons) are the clearest weakness of the small sizes.')],
+        [T('七种金属和盐的熔点', 'Melting points of seven metals and salts'), T('平均绝对误差 58 K', 'mean absolute error 58 K'), 'paper', T('OAM-L-OMAT，固液共存模拟。', 'OAM-L-OMAT, solid–liquid coexistence.')],
+      ],
+      why: [
+        T('筛选、大体系和长轨迹的预算是“能算多少次力”。精度差一点、速度快几百倍的模型，在固定的算力下往往走得更远。', 'Screens, large systems and long trajectories are budgeted in force calls. A model that is slightly less accurate and hundreds of times faster often gets further on a fixed budget.'),
+        T('微调已经是常规做法，而微调改不了基础模型每一步的成本。所以“先选一个够准又快的底子”是一个实际的选择，不只是工程优化。', 'Fine-tuning is now routine, and it cannot change the per-step cost of the foundation. Choosing a base that is accurate enough and fast is therefore a practical decision, not just an engineering nicety.'),
+        T('论文把每个设计拆开讲，并说明每一块可以单独拿去用，比如按元素定截断半径、两层共用一个键对象。', 'The paper takes each design choice apart and says each can be adopted on its own, for example element-dependent cut-offs or one bond object shared by two layers.'),
+      ],
+      limits: [
+        T('这是预印本，没有经过同行评审；速度是作者自己在一张 B200、一个体系（fcc 铜）、一个驱动程序（ASE）里量的，换成 LAMMPS、换体系或换显卡，倍数会变。', 'This is a preprint and has not been peer-reviewed; speeds were measured by the authors on one B200, for one system (fcc copper), in one driver (ASE). In LAMMPS, for another system or on another GPU the ratios will change.'),
+        T('它不是最准的：小号在声子和热导率上明显不如大模型；非晶结构的力误差在 21 个模型里排 11 到 17 名；熔融碱金属氯化物的密度低 11% 到 18%，作者认为部分来自训练数据的 PBE 没有色散校正。', 'It is not the most accurate: the small sizes are clearly worse for phonons and thermal conductivity; on amorphous structures the force errors rank 11th to 17th of 21 models; densities of molten alkali chlorides come out 11% to 18% too low, which the authors attribute partly to the PBE reference without a dispersion correction.'),
+        T('Matbench Discovery 考的是能量把晶体排得对不对，不直接考动力学。拿它做分子动力学之前，仍要在自己的体系上和 DFT 对一下。', 'Matbench Discovery tests whether energies rank crystals correctly, not dynamics. Before running MD with it, compare against DFT on your own system.'),
+      ],
+      interp: T('下面的演示只是把论文的吞吐量换成“跑多久”：给定原子数和步长，一天能跑多少纳秒。论文的数只在 10⁴ 个铜原子上量过，演示假设吞吐量不随原子数变（实际上小体系会更慢，大体系可能放不进显存），所以只能看量级。', 'The demo below only turns the paper’s throughputs into wall time: for a given number of atoms and time step, how many nanoseconds per day. The paper measured them at 10⁴ copper atoms only, and the demo assumes throughput does not change with system size (small systems are in fact slower, and large ones may not fit in GPU memory), so read it for orders of magnitude.'),
+      demos: ['mdtime'],
+      related: ['nqpractice', 'nqarch', 'mdpractice', 'wmmol', 'phonon', 'dftsolids'],
+      refs: ['haenseroth2026', 'riebesell2025', 'batatia2022', 'wood2025'],
+    },
     // ───────────────────────────────────────────────────────────────────────
     {
       id: 'dbcata-adsorption',
@@ -116,6 +199,58 @@ window.MOLASTRIA_NEWS = (() => {
     },
     // ───────────────────────────────────────────────────────────────────────
     {
+      id: 'pd-cage-catalysis',
+      date: '2026-11-16',
+      fields: ['catalysis', 'ml'],
+      kicker: T('超分子催化 · 随机森林 · 构效关系', 'Supramolecular catalysis · random forests · structure–activity'),
+      title: T('一次测 30 个钯笼：活性差四个数量级，机器学习说出了差在哪', 'Thirty palladium cages in one go: four orders of magnitude in activity, and machine learning says where the difference lies'),
+      dek: T('爱丁堡、牛津和伯明翰大学的团队用一套原位的办法，不分离、不逐个表征，直接测了 30 个 PdₙL₂ₙ 笼（n = 2–4）催化同一个硝基羟醛反应，活性跨四个数量级以上。用分子描述符训练的随机森林把活化自由能 ΔG‡ 预测到平均误差 0.4 kcal/mol（R² = 0.9），SHAP 分析指向笼的几何预组织和笼内的静电作用。新闻里说的“最好比最差快一万倍以上”，说的就是这四个数量级。',
+        'Teams at Edinburgh, Oxford and Birmingham used an in situ procedure, with no isolation and no one-by-one characterisation, to test 30 PdₙL₂ₙ cages (n = 2–4) on the same nitro-aldol reaction, with activities spanning over four orders of magnitude. A random forest trained on molecular descriptors predicts the activation free energy ΔG‡ with a mean absolute error of 0.4 kcal/mol (R² = 0.9), and SHAP analysis points to geometric preorganisation and electrostatics inside the cage. The "best cage over ten thousand times faster than the worst" in news coverage is those four orders of magnitude.'),
+      paper: 'bickerton2026',
+      press: [],
+      plain: [
+        T('笼状催化剂是金属离子和有机配体自己组装出来的空心分子，里面有一个口袋，能把底物抓进去、摆好，再让反应在里面发生，像一个简化的酶。钯离子和有机配体按 PdₙL₂ₙ 的比例组装，n 不同，笼的大小和形状就不同。',
+          'A cage catalyst is a hollow molecule that metal ions and organic ligands assemble by themselves. Its cavity grabs a substrate, positions it and lets the reaction happen inside, like a simplified enzyme. Palladium ions and organic ligands assemble in a PdₙL₂ₙ ratio, and different n give cages of different sizes and shapes.'),
+        T('这个领域的难处是没有数据集。以前要做一个笼，得合成、分离、表征，再测催化，一个笼往往就是几周；机理结论大多来自对几个结构相近的笼做昂贵的密度泛函计算。只有几个点，没法回答“为什么这个笼比那个快一万倍”。',
+          'The difficulty in this field is that there is no data set. Making one cage used to mean synthesis, isolation, characterisation and then a catalysis test, often weeks per cage; mechanistic conclusions mostly came from expensive density-functional calculations on a few structurally similar cages. With only a handful of points you cannot ask why one cage is ten thousand times faster than another.'),
+        T('这篇论文先解决数据：在反应体系里直接组装笼、直接测活性，跳过“制备、分离、表征、测试”这一整套流程，于是 30 个不同的笼能放在同一个反应、同一套条件下比较。有了 30 个点，才能用机器学习找“哪些结构特征决定了活性”。',
+          'The paper first solves the data problem: cages are assembled and tested directly in the reaction mixture, skipping the whole prepare–isolate–characterise–test routine, so 30 different cages can be compared on one reaction under one set of conditions. With 30 points, machine learning can look for which structural features set the activity.'),
+        T('速率和活化自由能是指数关系：在室温下，每快十倍只对应 1.36 kcal/mol。所以四个数量级的活性差，折成能量只有约 5.5 kcal/mol；而 0.4 kcal/mol 的预测误差，相当于把速率猜错大约一倍。下面的演示可以自己换算。',
+          'Rate is exponential in the activation free energy: at room temperature each factor of ten is only 1.36 kcal/mol. Four orders of magnitude in activity are therefore only about 5.5 kcal/mol, and a 0.4 kcal/mol prediction error means guessing the rate wrong by about a factor of two. The demo below does the conversion.'),
+      ],
+      steps: [
+        { t: T('原位组装、直接测', 'Assemble and test in situ'), text: T('笼在反应体系里由钯盐和配体直接组装，不分离，测完就是一个数据点。这一步把每个笼的成本从几周压到能批量做。', 'Each cage is assembled from a palladium salt and its ligand directly in the reaction mixture, without isolation, and one measurement is one data point. This takes the cost per cage from weeks down to something that can be done in batches.') },
+        { t: T('同一个反应比 30 个笼', 'One reaction, 30 cages'), text: T('所有笼催化同一个硝基羟醛（Henry）反应，n = 2、3、4 的 PdₙL₂ₙ 都有。活性跨四个数量级以上。', 'Every cage catalyses the same nitro-aldol (Henry) reaction, with PdₙL₂ₙ cages for n = 2, 3 and 4. Activities span over four orders of magnitude.') },
+        { t: T('速率换成 ΔG‡', 'Rates become ΔG‡'), text: T('用 Eyring 公式把速率常数换成活化自由能，模型要预测的就是这个数。', 'The Eyring equation turns each rate constant into an activation free energy, which is what the model predicts.') },
+        { t: T('描述符 + 随机森林', 'Descriptors and a random forest'), text: T('给每个笼算一组分子描述符，训练随机森林预测 ΔG‡：平均绝对误差 0.4 kcal/mol，R² = 0.9。', 'Each cage gets a set of molecular descriptors, and a random forest is trained to predict ΔG‡: mean absolute error 0.4 kcal/mol, R² = 0.9.') },
+        { t: T('SHAP 看谁在起作用', 'SHAP asks what matters'), text: T('用 SHAP 值拆开每个预测里各个描述符的贡献，排在前面的是几何预组织和笼内的静电作用。', 'SHAP values split each prediction into contributions from the descriptors; geometric preorganisation and electrostatics inside the cage come out on top.') },
+        { t: T('挑几个笼做 DFT', 'DFT on a few cages'), text: T('只对挑出来的几个笼做密度泛函计算，结果和机器学习给的解释一致。作者的结论是：机理理解不一定要靠给每个笼都算 DFT。', 'Density-functional calculations on a selection of cages agree with the machine-learning explanation. The authors conclude that mechanistic understanding need not require DFT on every cage.') },
+      ],
+      numbers: [
+        [T('测过的笼', 'Cages tested'), T('30 个，PdₙL₂ₙ，n = 2–4', '30, PdₙL₂ₙ with n = 2–4'), 'paper'],
+        [T('活性跨度', 'Activity range'), T('四个数量级以上', 'over four orders of magnitude'), 'paper'],
+        [T('对应的 ΔG‡ 跨度', 'Matching spread in ΔG‡'), T('≥ 5.5 kcal/mol', '≥ 5.5 kcal/mol'), 'calc', T('4 × RT ln 10，T = 298.15 K 时 RT ln 10 = 1.364 kcal/mol。', '4 × RT ln 10, with RT ln 10 = 1.364 kcal/mol at 298.15 K.')],
+        [T('随机森林预测 ΔG‡ 的误差', 'Random-forest error on ΔG‡'), T('MAE 0.4 kcal/mol，R² = 0.9', 'MAE 0.4 kcal/mol, R² = 0.9'), 'paper'],
+        [T('0.4 kcal/mol 相当于速率差', '0.4 kcal/mol as a rate factor'), T('约 2 倍', 'about 2×'), 'calc', T('在 298.15 K 下 exp(0.4 / RT) = 1.96。', 'exp(0.4 / RT) = 1.96 at 298.15 K.')],
+      ],
+      why: [
+        T('笼催化以前是“一个笼一篇论文”，这是第一次有一个够大的、同条件的数据集，可以谈构效关系。', 'Cage catalysis used to be one cage per paper; this is the first data set large enough, under one set of conditions, to talk about structure–activity relationships.'),
+        T('原位筛选加机器学习加少量 DFT，这个组合可以照搬到别的超分子体系。', 'In situ screening plus machine learning plus a little DFT is a workflow that carries over to other supramolecular systems.'),
+        T('结论（预组织和静电）和酶学的老经验一致，这让数据驱动的解释更可信，而不只是一个拟合得好的黑箱。', 'The conclusion (preorganisation and electrostatics) agrees with long-standing lessons from enzymology, which makes the data-driven explanation more credible than a well-fitted black box.'),
+      ],
+      limits: [
+        T('我们只核对了摘要，没有读正文和支撑材料；上面的数字都来自摘要。验证方式（交叉验证怎么分、有没有留出整类笼）我们没看到。', 'We checked only the abstract and have not read the full text or the supporting information; all numbers above come from the abstract. We have not seen how the model was validated (how cross-validation was split, whether whole families of cages were held out).'),
+        T('30 个点对随机森林来说很少，描述符一多就容易过拟合；R² = 0.9 要看是在训练集还是在留出的笼上。', 'Thirty points is few for a random forest, and with many descriptors overfitting is easy; R² = 0.9 means different things on training data and on held-out cages.'),
+        T('SHAP 说的是“模型靠哪些特征做预测”，不等于这些特征导致了活性；这里由 DFT 补了一部分证据。', 'SHAP says which features the model leans on, not that those features cause the activity; DFT supplies part of that evidence here.'),
+        T('只有一个反应。换一个底物或反应，排序和关键特征都可能不同。', 'Only one reaction. With another substrate or reaction both the ranking and the key features may change.'),
+      ],
+      interp: T('这篇论文是人工催化剂栏目的起点，第三章逐段讲了它，还有用玩具数据做的随机森林加 Shapley 值演示。下面的演示只做一件事：活化自由能和速率比之间的换算。', 'This paper is the starting point of the Artificial Catalysts section, whose chapter 3 goes through it and has a random-forest-plus-Shapley demo on toy data. The demo below does one thing: convert between activation free energies and rate ratios.'),
+      demos: ['eyring'],
+      related: ['catdata', 'catcage', 'tst', 'cmleval'],
+      refs: ['bickerton2026', 'young2019', 'breiman2001', 'lundberg2017'],
+    },
+    // ───────────────────────────────────────────────────────────────────────
+    {
       id: 'mof-radical-pairs',
       date: '2026-11-13',
       fields: ['materials', 'physical', 'quantum'],
@@ -172,6 +307,64 @@ window.MOLASTRIA_NEWS = (() => {
     },
     // ───────────────────────────────────────────────────────────────────────
     {
+      id: 'chemeleon',
+      date: '2026-11-06',
+      fields: ['ml'],
+      kicker: T('分子性质预测 · 基础模型 · 少量数据', 'Molecular property prediction · foundation models · scarce data'),
+      title: T('先学会“算描述符”，再去学性质：CheMeleon 让图神经网络在小数据上赢过随机森林', 'Learn to compute descriptors first, then the property: CheMeleon lets a graph network beat random forests on small data'),
+      dek: T('MIT 的 Green 组和 BASF 的 CheMeleon 先在 PubChem 里随机取的 100 万个分子上学预测 1613 个 Mordred 描述符，再拿几百到几千个实测数据微调。在 28 个 Polaris/TDC 基准上，它和最好的模型打平或更好的比例是 75%，随机森林是 68%，从头训练的同一个网络（Chemprop）只有 32%。论文 8 月发在 JCIM，MIT 新闻 11 月 6 日报道；模型开源，可以在 Chemprop 里直接用。',
+        'CheMeleon, from the Green group at MIT and BASF, first learns to predict 1,613 Mordred descriptors for a million molecules drawn at random from PubChem, then is fine-tuned on a few hundred to a few thousand measurements. On 28 Polaris/TDC benchmarks it ties with or beats the best model 75% of the time, against 68% for a random forest and 32% for the same network trained from scratch (Chemprop). The paper appeared in JCIM in August and MIT News covered it on 6 November; the model is open source and can be used directly from Chemprop.'),
+      paper: 'burns2026',
+      press: [
+        ['https://news.mit.edu/2026/how-to-predict-molecule-behavior-with-scant-data-1106', 'MIT News，2026-11-06（“How to predict the behavior of molecules from scant data”）', 'MIT News, 6 Nov 2026 ("How to predict the behavior of molecules from scant data")'],
+        ['https://phys.org/news/2026-11-chemeleon-molecular-properties-scant.html', 'Phys.org 转载，2026-11', 'Phys.org (reprint), Nov 2026'],
+      ],
+      code: ['https://github.com/JacksonBurns/CheMeleon', '代码和权重：github.com/JacksonBurns/CheMeleon（论文称宽松许可，也可经 Chemprop 载入）', 'Code and weights: github.com/JacksonBurns/CheMeleon (permissively licensed per the paper; also loads through Chemprop)'],
+      plain: [
+        T('药物研发里要预测的性质（溶解度、毒性、对某个靶点的活性），每一项通常只有几百到几千个实测数据。在这种“小数据”上，深度学习常常打不过老办法：先用化学家几十年攒下的规则算一堆描述符（分子量、氧原子数、拓扑指数……），再喂给随机森林。',
+          'The properties drug discovery needs to predict (solubility, toxicity, activity against a target) usually have only a few hundred to a few thousand measurements each. On data this small, deep learning often loses to the old recipe: compute a pile of descriptors from rules chemists have built up over decades (molecular weight, number of oxygens, topological indices and so on) and feed them to a random forest.'),
+        T('图神经网络能直接从分子图里学表示，理论上更灵活，可数据少的时候它要同时学“分子长什么样”和“性质跟什么有关”，两头都学不好。常见的办法是先在大量数据上预训练，可实验数据又少又吵，量子化学数据又贵、又有方法本身的偏差。',
+          'A graph neural network learns its own representation from the molecular graph and is in principle more flexible, but with little data it must learn both what molecules look like and what the property depends on, and does neither well. The usual fix is pretraining on lots of data, but experimental data are scarce and noisy, and quantum-chemistry data are expensive and carry the method’s own biases.'),
+        T('CheMeleon 用了第三种标签：**描述符本身**。描述符是确定的算法，对任何合法的结构都能算，没有噪声，几乎不花钱。让网络先学会从分子图预测 1613 个描述符，它就把这些规则里的化学知识装进了自己的表示；微调时扔掉最后的输出层，换一个新的，在真正关心的性质上从头到尾再训练一遍。',
+          'CheMeleon uses a third kind of label: **the descriptors themselves**. Descriptors are deterministic algorithms that work for any valid structure, carry no noise and cost almost nothing. A network that first learns to predict 1,613 descriptors from the molecular graph absorbs the chemistry in those rules into its own representation; for fine-tuning the output layer is thrown away, a new one attached, and the whole network trained end to end on the property you actually care about.'),
+        T('预训练的 RMSE 只是用来确认学得进去：真要描述符，直接用 Mordred 算就是精确的。重要的是学到的表示在小数据上好不好用。',
+          'The pretraining RMSE only confirms that learning happens: if you need the descriptors, Mordred computes them exactly. What matters is whether the learned representation helps on small data.'),
+      ],
+      steps: [
+        { t: T('取 100 万个分子', 'Take a million molecules'), text: T('从 PubChem 随机取 100 万个分子，用 Mordred 算出 1613 个描述符；每个描述符标准化成均值 0、方差 1，超过 6 个标准差的截断。', 'A million molecules drawn at random from PubChem, with 1,613 descriptors each computed by Mordred; every descriptor is scaled to zero mean and unit variance and clipped at six standard deviations.') },
+        { t: T('网络照用现成的', 'An off-the-shelf network'), text: T('Chemprop 的有向消息传递网络（D-MPNN）：宽 2048、传 6 轮、按原子取平均，消息传递部分 870 万个参数，加两层输出网络共 1290 万个。', 'Chemprop’s directed message-passing network (D-MPNN): width 2048, 6 rounds, mean aggregation; 8.7 million parameters in message passing and 12.9 million with the two-layer output network.') },
+        { t: T('遮住 85% 的目标', 'Mask 85% of the targets'), text: T('每一步随机遮掉 85% 的描述符，只在剩下的上面算误差，防止过拟合、逼它学更通用的表示。', 'At every step 85% of the descriptor targets are masked at random and the loss uses only the rest, to prevent overfitting and force a more general representation.') },
+        { t: T('换头、整个微调', 'New head, fine-tune everything'), text: T('下游任务扔掉预测描述符的输出层，接一个随机初始化的新输出层，整个网络在任务数据上再训练。', 'For a downstream task the descriptor head is discarded, a freshly initialised head attached, and the whole network trained on the task data.') },
+        { t: T('按统计检验算“赢”', 'Count wins by a statistical test'), text: T('每个基准重复五次；和最好的模型差别不显著（Tukey HSD，α = 0.05）的都算一次“赢”。比的对象有随机森林、fastprop、从头训练的 Chemprop，以及 minimol、MoLFormer、MolCLR 三个基础模型。', 'Each benchmark is repeated five times, and every model not significantly worse than the best (Tukey HSD, α = 0.05) gets a "win". The field includes random forests, fastprop, Chemprop trained from scratch and the foundation models minimol, MoLFormer and MolCLR.') },
+        { t: T('专考活性悬崖', 'A test made of activity cliffs'), text: T('MoleculeACE 的 30 个数据集专门收“结构只差一点、活性差很多”的分子对，考模型能不能分开它们。', 'The 30 MoleculeACE data sets collect pairs of molecules that differ slightly in structure but a lot in activity, testing whether a model can tell them apart.') },
+      ],
+      numbers: [
+        [T('预训练的分子', 'Pretraining molecules'), T('100 万个（PubChem 随机取）', '1 million (random from PubChem)'), 'paper'],
+        [T('学的描述符', 'Descriptors learned'), T('1613 个 Mordred 描述符', '1,613 Mordred descriptors'), 'paper'],
+        [T('参数', 'Parameters'), T('1290 万（消息传递部分 870 万）', '12.9 million (8.7 million in message passing)'), 'paper'],
+        [T('28 个 Polaris/TDC 基准的“赢”率', 'Win rate on 28 Polaris/TDC benchmarks'), T('CheMeleon 75%，minimol 71%，随机森林 68%，Chemprop 32%', 'CheMeleon 75%, minimol 71%, random forest 68%, Chemprop 32%'), 'paper', T('arXiv 第 2 版表 1；赢 21 / 28 次。', 'Table 1 of arXiv v2; 21 wins out of 28.')],
+        [T('MoleculeACE（30 个数据集）', 'MoleculeACE (30 data sets)'), T('29 个统计上最好；随机森林 15 个', 'best on 29; random forest on 15'), 'paper'],
+        [T('悬崖分子和普通分子都做得一样好', 'Equally good on cliff and non-cliff molecules'), T('只有 4 个数据集', 'only 4 data sets'), 'paper', T('minimol 是 2 个。作者说这对所有基础模型都难。', 'minimol manages 2. The authors call this hard for every foundation model.')],
+        [T('OpenADMET 比赛前 20 名里用了 CheMeleon 的', 'Top-20 OpenADMET entries using CheMeleon'), T('9 个', '9'), 'press', T('MIT 新闻稿的说法，论文里没有。', 'Stated in the MIT News release, not in the paper.')],
+      ],
+      why: [
+        T('小数据是药物研发的常态。一个现成的网络、一套现成的描述符、一个简单的预训练任务，就让深度学习在这里第一次稳定地追上并超过随机森林。', 'Small data is the normal case in drug discovery. An off-the-shelf network, an off-the-shelf descriptor set and a simple pretraining task are enough for deep learning to match and pass random forests here, consistently, for the first time.'),
+        T('预训练标签不花钱也没有噪声：任何分子都能算，想加多少分子就加多少，也不用担心实验室之间的系统误差。', 'The pretraining labels are free and noise-free: they can be computed for any molecule, as many as you like, with no inter-laboratory systematic error.'),
+        T('同样的办法可以推到别的任务：第二作者 Zalte 参与的反应性质版本 CheMeleon-Rxn 已经放在 ChemRxiv 上。', 'The idea transfers: a reaction-property version, CheMeleon-Rxn, with second author Zalte among its authors, is already on ChemRxiv.'),
+      ],
+      limits: [
+        T('“赢”的意思是“和最好的打平或更好”，很多基准上所有模型都打平；75% 对 68% 不是每个任务都大幅领先。', 'A "win" means tying with or beating the best, and on many benchmarks every model ties; 75% against 68% does not mean a large lead on every task.'),
+        T('活性悬崖仍然难：它把结构相近的分子放到表示空间里相近的地方，这对悬崖恰恰不利。', 'Activity cliffs remain hard: it maps structurally similar molecules close together in representation space, which is exactly wrong for cliffs.'),
+        T('只考了药物类小分子的性质；描述符都是二维图上的，和三维构象、量子化学性质关系不大。', 'Only drug-like small-molecule properties were tested; the descriptors are computed on the 2D graph and say little about 3D conformers or quantum-chemical properties.'),
+        T('JCIM 的正式版不开放获取，我们读的是 arXiv 第 2 版（2026 年 2 月）；JCIM 摘要把 58 个数据集都写成来自 Polaris，arXiv 版拆成 28 个 Polaris/TDC 和 30 个 MoleculeACE，细节以正式版为准。', 'The JCIM version is not open access, so we read arXiv v2 (February 2026); the JCIM abstract describes all 58 data sets as coming from Polaris, while the arXiv version splits them into 28 Polaris/TDC and 30 MoleculeACE sets. The published version is authoritative on the details.'),
+      ],
+      interp: T('下面的演示是一个玩具，不是 CheMeleon：“分子”是 6 维的随机向量，“描述符”是 6 个固定的非线性函数，模型全是岭回归。它要说明的是两件事：性质和描述符有关时，先学描述符的表示在数据少时远好于从头学；性质取决于描述符看不见的东西时（像活性悬崖），预训练的表示有一个下不去的误差底，从头学的模型数据多了反而更好。演示里“直接用描述符”那条线永远最好，因为玩具里的描述符是精确的；论文里 CheMeleon 能超过随机森林，靠的是整个网络端到端微调，玩具没有模拟这一点。', 'The demo below is a toy, not CheMeleon: the "molecules" are random 6-dimensional vectors, the "descriptors" are six fixed nonlinear functions, and every model is ridge regression. It makes two points. When the property depends on the descriptors, a representation pretrained on descriptors is far better than learning from scratch on little data. When the property depends on something the descriptors cannot see (like an activity cliff), the pretrained representation has an error floor it cannot get under, and the scratch model overtakes it as data grow. The "descriptors directly" line is always best in the toy because its descriptors are exact; in the paper CheMeleon beats random forests through end-to-end fine-tuning of the whole network, which the toy does not model.'),
+      demos: ['pretrain'],
+      related: ['cmlnn', 'cmlrepr', 'cmleval', 'cheminf'],
+      refs: ['burns2026', 'burns2025arxiv', 'yang2019', 'moriwaki2018', 'vantilborg2022', 'breiman2001'],
+    },
+    // ───────────────────────────────────────────────────────────────────────
+    {
       id: 'mof-odmr',
       date: '2026-10-09',
       fields: ['materials', 'spectroscopy', 'quantum'],
@@ -223,7 +416,86 @@ window.MOLASTRIA_NEWS = (() => {
     },
   ];
 
+  // 快讯与书目：不配图解的短条目（公司动态、综述）。src 和关键数字一样标出处；ref 指 refs 里的文献；link 是 [网址, 中文, 英文]。
+  const briefs = [
+    {
+      id: 'albert-series-b',
+      date: '2026-10-13',
+      kind: 'industry',
+      title: T('Albert Invent 拿到 5500 万美元 B 轮，做“化学原生”的研发 AI', 'Albert Invent raises a $55M Series B for “chemistry-native” R&D AI'),
+      text: [
+        T('总部在加州奥克兰的 Albert Invent 10 月 13 日宣布完成 5500 万美元 B 轮融资，TCV 领投。它卖的是一个给化学和材料研发用的“操作系统”：记录实验、把数据整理成结构化的形式，再用一个自然语言界面“Ask Albert”调用工具、智能体和模型，推荐配方候选、设计实验、做数据分析。同时发布了自己的化学模型 Valence 和一个配方化学的基准 FormBench。',
+          'Albert Invent, based in Oakland, California, announced a $55 million Series B led by TCV on 13 October. What it sells is an "operating system" for chemistry and materials R&D: it captures experiments, structures the data, and offers a natural-language interface, "Ask Albert", that orchestrates tools, agents and models to suggest formulation candidates, design experiments and analyse data. It also announced its own chemistry model, Valence, and a formulation-chemistry benchmark, FormBench.'),
+        T('下面的数字全部来自公司的新闻稿，我们没法独立核对。“比通用 AI 准 45 倍”在新闻稿里没有方法说明，FormBench 也没有给出分数。新闻稿里没有写估值；有的转载报道写了约 3.4 亿美元，出处不明，这里不采用。', 'Every number below comes from the company’s press release and cannot be checked independently. The release gives no method for the "45× more accurate than general-purpose AI" claim, and no FormBench scores. The release states no valuation; some reprints mention about $340 million without a source, which we do not use.'),
+      ],
+      facts: [
+        [T('融资', 'Round'), T('5500 万美元 B 轮，TCV 领投', '$55M Series B, led by TCV'), 'press'],
+        [T('新投资方', 'New investors'), 'Delta-v Capital, Socium Ventures, HighSage Ventures, Coral Capital, Legion VC', 'press'],
+        [T('原有投资方', 'Existing investors'), 'Coatue, J.P. Morgan Growth Equity Partners, Index Ventures, Applied Ventures', 'press'],
+        [T('点名的客户和伙伴', 'Customers and partners named'), 'AkzoNobel, Avient, BASF, Chemours, Clorox, Henkel, Kenvue, Nouryon', 'press'],
+        [T('公司说的增长（一年）', 'Growth the company reports (one year)'), T('平台上的科学家 6 倍（44 个国家），新建项目 26 倍，工作流 4 倍', 'scientists on the platform 6× (44 countries), projects 26×, workflows 4×'), 'press'],
+        [T('Valence 的准确度', 'Valence accuracy'), T('“检索科学问题的正确答案比通用 AI 准 45 倍”，没有方法说明', '"45× more accurate than general-purpose AI at retrieving correct answers to scientific queries", no method given'), 'press'],
+      ],
+      links: [['https://www.albertinvent.com/press-release-post/albert-raises-55m-series-b-to-scale-the-first-chemistry-native-ai', 'Albert Invent 新闻稿，2026-10-13', 'Albert Invent press release, 13 Oct 2026']],
+      related: ['industry', 'cmlsdl'],
+    },
+    {
+      id: 'review-chemrev-2026',
+      date: '2026-08-03',
+      kind: 'review',
+      ref: 'choi2026',
+      title: T('综述：AI 加速材料发现，从生成式设计到自动实验', 'Review: AI for accelerated materials discovery, from generative design to autonomous realisation'),
+      text: [
+        T('韩国首尔大学 Yousung Jung 组在 Chemical Reviews 上的长综述（50 页）。顺序是：晶体的生成模型（VAE、GAN、扩散、Bayesian flow、流模型、Transformer 和大语言模型）；在数据少时把物理知识放进模型；把晶体结构、文字和谱图放在一起的多模态基础模型；合成路线规划和自驱实验室；最后是数据库、FAIR 原则和知识图谱这些基础设施。摘要特意强调要同时写清“已经做到的”和“一直没解决的”。开放获取。',
+          'A long review (50 pages) in Chemical Reviews from Yousung Jung’s group at Seoul National University. The order: generative models for crystals (VAEs, GANs, diffusion, Bayesian flow networks, flow models, transformers and large language models); building physical knowledge into models when data are scarce; multimodal foundation models that combine crystal structures, text and spectra; synthesis planning and self-driving laboratories; and finally the infrastructure of databases, FAIR principles and knowledge graphs. The abstract stresses describing both what has been demonstrated and what remains unsolved. Open access.'),
+        T('适合配着站内的化学机器学习第七、八章（生成模型、自驱实验室）和世界模型的“分子和材料”一章读。', 'Read it alongside chapters 7 and 8 of Chemistry ML here (generative models, self-driving labs) and the "molecules and materials" chapter of World Models.'),
+      ],
+      facts: [
+        [T('期刊', 'Journal'), T('Chemical Reviews 126 卷 15 期，8644–8693 页', 'Chemical Reviews 126(15), 8644–8693'), 'paper'],
+        [T('在线发表', 'Published online'), T('2026 年 8 月 3 日', '3 August 2026'), 'paper', T('按 OpenAlex 记录的日期。', 'Date as recorded by OpenAlex.')],
+      ],
+      links: [],
+      related: ['cmlgen', 'cmlsdl', 'wmmol'],
+    },
+    {
+      id: 'review-acm-2026',
+      date: '2026-07-27',
+      kind: 'review',
+      ref: 'van2026',
+      title: T('综述：材料科学的基础模型、大语言模型智能体、数据集和工具', 'Survey: foundation models, LLM agents, data sets and tools for materials science'),
+      text: [
+        T('阿肯色大学和贝勒大学的四位作者发在 ACM Computing Surveys 上，写给做计算机的人看材料科学，也写给做材料的人看基础模型。按任务分成六类：文献抽取和问答、原子模拟、性质预测、结构设计和发现、工艺规划和优化、多尺度建模；再列出标准数据集、开源工具和自动实验平台。结尾列的问题是泛化、可解释性、数据不平衡、安全和多模态融合。开放获取。',
+          'Four authors at the University of Arkansas and Baylor University, writing in ACM Computing Surveys, for computer scientists meeting materials science and for materials scientists meeting foundation models. Tasks are sorted into six groups: literature extraction and question answering, atomistic simulation, property prediction, structure design and discovery, process planning and optimisation, and multiscale modelling; then standard data sets, open-source tools and autonomous experimental platforms are listed. The open problems at the end are generalisation, interpretability, data imbalance, safety and multimodal fusion. Open access.'),
+        T('它的六类任务正好对应站内几个栏目：文献抽取对应文献信息抽取工具，原子模拟对应 NequIP，性质预测对应化学机器学习。', 'Its six task groups map onto several sections here: literature extraction onto the Literature Extractor, atomistic simulation onto NequIP, and property prediction onto Chemistry ML.'),
+      ],
+      facts: [
+        [T('期刊', 'Journal'), T('ACM Computing Surveys 58 卷 14 期，1–37 页', 'ACM Computing Surveys 58(14), 1–37'), 'paper'],
+        [T('在线发表', 'Published online'), T('2026 年 7 月 27 日', '27 July 2026'), 'paper', T('按 OpenAlex 记录的日期。', 'Date as recorded by OpenAlex.')],
+      ],
+      links: [],
+      related: ['extract', 'nqpractice', 'cmlnn'],
+    },
+  ];
+
   const demos = {
+    mdtime: {
+      title: T('一天能跑多少纳秒：把吞吐量换成时间', 'Nanoseconds per day: turning throughput into wall time'),
+      intro: T('选模型、原子数和步长。上图是每天能跑多少纳秒（对数轴），下图把论文里有 F1 的模型画在“速度–精度”平面上：越往右上越好。', 'Pick a model, a number of atoms and a time step. The top chart shows nanoseconds per day (log axis); the bottom one places the models that have an F1 score on the speed–accuracy plane, where up and to the right is better.'),
+      formula: 'ns/day = 86 400 s × throughput ÷ (N × 10⁶ fs / Δt)',
+      notes: T('吞吐量来自论文表 I 和正文：fcc 铜，10⁴ 个原子，ASE，一张 Nvidia B200，作者自己量的。XL 的吞吐量论文只写了“比 MACE-OMAT-0 快 104 倍”，这里按 104 × 1.26 × 10⁴ 算；MACE-OMAT-0 的 F1 取同架构的 MACE-MPA-0（0.852），NEP89 没有提交 Matbench Discovery，不画在下图里。演示假设吞吐量不随原子数变，这对小体系偏乐观（显卡吃不满），对大体系可能根本放不进显存（论文写 MACE-OMAT-0 到 5 × 10⁴ 个原子就放不下了）。', 'Throughputs come from Table I and the text of the paper: fcc copper, 10⁴ atoms, ASE, one Nvidia B200, measured by the authors. For XL the paper only says "104 times faster than MACE-OMAT-0", so 104 × 1.26 × 10⁴ is used; the F1 of MACE-OMAT-0 is that of MACE-MPA-0 with the same architecture (0.852), and NEP89 has no Matbench Discovery entry, so it is missing from the lower chart. The demo assumes throughput does not depend on the number of atoms, which is optimistic for small systems (the GPU is not saturated) and may be impossible for large ones (the paper says MACE-OMAT-0 no longer fits on the GPU at 5 × 10⁴ atoms).'),
+    },
+    eyring: {
+      title: T('活化自由能差和速率比', 'Activation free-energy gaps and rate ratios'),
+      intro: T('拖动 ΔΔG‡ 看两个催化剂的速率差几倍，或者反过来，从速率比看要多少能量。灰色带是 0.4 kcal/mol 的预测误差在速率上对应的范围。', 'Drag ΔΔG‡ to see how many times faster one catalyst is than another, or go the other way, from a rate ratio to the energy it takes. The grey band is what a 0.4 kcal/mol prediction error means for the rate.'),
+      formula: 'k₁/k₂ = exp(ΔΔG‡ / RT),  RT ln 10 = 1.364 kcal/mol (298.15 K)',
+      notes: T('来自 Eyring 公式 k = (k_BT/h) exp(−ΔG‡/RT)：两个催化剂在同一温度下，前因子 k_BT/h 相同，在比值里约掉，只剩指数。假设是同一个反应、同一个温度、同一个机理（同一个决速步）；R = 1.987 204 × 10⁻³ kcal mol⁻¹ K⁻¹。这是精确的算术，不是模型。', 'From the Eyring equation k = (k_BT/h) exp(−ΔG‡/RT): for two catalysts at the same temperature the prefactor k_BT/h is the same and cancels in the ratio, leaving the exponential. It assumes the same reaction, temperature and mechanism (the same rate-determining step); R = 1.987 204 × 10⁻³ kcal mol⁻¹ K⁻¹. This is exact arithmetic, not a model.'),
+    },
+    pretrain: {
+      title: T('先学描述符，还是从头学？（玩具）', 'Pretrain on descriptors, or learn from scratch? (toy)'),
+      intro: T('横轴是有标注的训练数据有多少，纵轴是测试误差。三条线：从头学（灵活但要数据）、先在 1500 个没有标注的分子上学会“算描述符”再学性质（像 CheMeleon）、直接拿精确的描述符来学（经典做法的上限）。切到“活性悬崖”，性质里多了一块描述符看不见的东西。', 'Across: how much labelled training data there is; up: test error. Three lines: learning from scratch (flexible but data-hungry), first learning to "compute descriptors" on 1,500 unlabelled molecules and then the property (like CheMeleon), and learning directly on the exact descriptors (the ceiling of the classical recipe). Switch to "activity cliff" and the property gains a part the descriptors cannot see.'),
+      formula: 'd(x) = tanh(Ax + b),  y = v·d(x) [+ 0.9 tanh(4x₀)] + ε',
+      notes: T('“分子”是 6 维标准正态向量 x，“描述符”是 6 个 tanh(Ax + b)，A 的第一列全是 0，所以描述符看不见 x₀。“从头学”是在 160 个随机傅里叶特征上的岭回归（λ = 0.02）；“预训练”先用 1500 个分子把同样的 160 个特征岭回归到 6 个描述符上，再在学到的 6 维表示上做岭回归；“直接用描述符”在真的 d(x) 上做岭回归。每个训练集大小抽 3 组，测试集固定 400 个分子，随机数种子固定。真的 CheMeleon 是 1290 万个参数的图神经网络，而且微调时整个网络一起改，玩具里只改最后一层，所以玩具不能说明它为什么能胜过随机森林。', 'The "molecules" are 6-dimensional standard-normal vectors x and the "descriptors" are six tanh(Ax + b), with the first column of A all zero so that the descriptors cannot see x₀. "From scratch" is ridge regression on 160 random Fourier features (λ = 0.02); "pretrained" first ridge-regresses the same 160 features onto the six descriptors using 1,500 molecules, then does ridge regression on the learned 6-dimensional representation; "descriptors directly" does ridge regression on the true d(x). Three training sets are drawn per size, the test set is a fixed 400 molecules and the random seed is fixed. The real CheMeleon is a 12.9-million-parameter graph network fine-tuned end to end, whereas the toy only refits the last layer, so the toy cannot explain why it beats random forests.'),
+    },
     bridge: {
       title: T('布朗桥 vs 力算错了的优化（二维玩具）', 'Brownian bridge vs optimisation with wrong forces (2D toy)'),
       intro: T('一个吸附原子在周期表面上的位置。紫点是初猜，灰色虚线是在真实势上最速下降（相当于 DFT 优化，终点就是答案），蓝线是在“机器学习势”上下降，金线和金点是布朗桥从初猜走到答案的 K 步。底色越浓能量越低：中间的空位最深，两个桥位是浅井，四角的顶位是鼓包。',
@@ -272,6 +544,7 @@ window.MOLASTRIA_NEWS = (() => {
       honesty: T('新闻稿常把“第一步”写成“突破”。这里每个数字都标出处：论文原文、由论文常数算出，或新闻稿；演示是教学模型，写明假设。', 'Press releases often turn a first step into a breakthrough. Here every number says where it comes from: the paper itself, a calculation from the paper’s constants, or a press release. Demos are teaching models with their assumptions written out.'),
     },
     srcLabel: { paper: T('论文', 'Paper'), calc: T('算出', 'Computed'), press: T('新闻稿', 'Press') },
-    fields, refs, site, items, demos,
+    briefKinds: { industry: T('业界', 'Industry'), review: T('综述', 'Review') },
+    fields, refs, site, items, briefs, demos,
   };
 })();

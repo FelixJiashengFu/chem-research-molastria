@@ -84,7 +84,7 @@ const refIds = new Set(D.refs.map((r) => r.id));
 
 test('references: unique ids, DOIs well formed, every one checked and cited', () => {
   assert.equal(refIds.size, D.refs.length);
-  const cited = new Set(D.items.flatMap((i) => [i.paper, ...i.refs]));
+  const cited = new Set([...D.items.flatMap((i) => [i.paper, ...i.refs]), ...D.briefs.map((b) => b.ref).filter(Boolean)]);
   for (const r of D.refs) {
     assert.match(r.doi, /^10\.\d{4,9}\/\S+$/, r.id);
     assert.ok(r.title && r.journal && r.year > 1900 && r.authors && r.vol && r.pages && r.checked, r.id);
@@ -190,4 +190,65 @@ test('DBCata: the computed numbers in the table', () => {
   assert.equal(Math.round((100 * 30108) / 1e6), 3);
   assert.equal(Math.round((5 * 60 * 1000) / 15911), 19);
   assert.ok(it.code && /^https:\/\/github\.com\//.test(it.code[0]) && /GPL-3\.0/.test(it.code[1] + it.code[2]), 'code link with its licence');
+});
+
+// ── 快讯与书目 ────────────────────────────────────────────────────────────
+test('briefs: newest first, both languages, every fact has a source, company claims marked as press', () => {
+  const ids = new Set(D.items.map((i) => i.id));
+  for (const b of D.briefs) {
+    assert.match(b.id, /^[a-z0-9-]+$/); assert.ok(!ids.has(b.id), b.id); ids.add(b.id);
+    assert.match(b.date, /^\d{4}-\d{2}-\d{2}$/); assert.ok(D.briefKinds[b.kind], `${b.id} kind`);
+    bi(b.title, `${b.id}.title`); for (const [i, p] of b.text.entries()) bi(p, `${b.id}.text[${i}]`);
+    assert.ok(b.facts.length, `${b.id} facts`);
+    for (const [k, v, src, n] of b.facts) { bi(k, `${b.id} fact`); assert.ok(D.srcLabel[src], `${b.id} source`); if (typeof v !== 'string') bi(v, `${b.id} fact value`); if (n) bi(n, `${b.id} fact note`); }
+    if (b.kind === 'industry') assert.ok(b.facts.every((f) => f[2] === 'press') && b.links.length, `${b.id}: company numbers are press-release numbers and the release is linked`);
+    if (b.kind === 'review') { assert.ok(refIds.has(b.ref), `${b.id} ref`); assert.ok(b.facts.some((f) => f[2] === 'paper')); }
+    for (const [u] of b.links) assert.match(u, /^https:\/\//);
+    for (const k of b.related) { const s = D.site[k]; assert.ok(s, `${b.id} related ${k}`); assert.ok(existsSync(new URL(s[0].split('#')[0], new URL('../public/news/', import.meta.url))), `link target exists: ${s[0]}`); }
+  }
+  const dates = [...D.briefs].map((b) => b.date); assert.deepEqual(dates, [...dates].sort().reverse());
+  assert.match(read('index.html'), /id="nw-briefs"/);
+});
+
+// ── 钯笼：Eyring 换算 ─────────────────────────────────────────────────────
+test('cage catalysis: RT ln 10, four orders of magnitude and the 0.4 kcal/mol error', () => {
+  close(M.perDecade(), 1.3642, 1e-4, 'RT ln 10 at 298.15 K');
+  close(M.rateRatio(M.ddgFromRatio(1e4)), 1e4, 1e-6, 'round trip');
+  close(M.ddgFromRatio(1e4), 5.457, 1e-3, '10⁴ is 5.46 kcal/mol');
+  close(M.rateRatio(0.4), 1.964, 1e-3, '0.4 kcal/mol is about a factor of two');
+  const it = D.items.find((i) => i.id === 'pd-cage-catalysis'), v = Object.fromEntries(it.numbers.map((n) => [n[0].en, n[1]]));
+  assert.equal(v['Matching spread in ΔG‡'].en, `≥ ${(4 * M.perDecade()).toFixed(1)} kcal/mol`);
+  assert.match(v['0.4 kcal/mol as a rate factor'].en, new RegExp(`${Math.round(M.rateRatio(0.4))}×`));
+  assert.ok(it.related.includes('catdata'), 'links to the Artificial Catalysts chapter on the same paper');
+});
+
+// ── ILMlip：吞吐量和时间 ──────────────────────────────────────────────────
+test('ILMlip: wall-time arithmetic and the paper’s ratios', () => {
+  const S = M.MLIPS.find((x) => x.id === 's'), mace = M.MLIPS.find((x) => x.id === 'mace'), nep = M.MLIPS.find((x) => x.id === 'nep'), dpa = M.MLIPS.find((x) => x.id === 'dpa');
+  close(M.secPerNs(S.tp, 1e4, 1), 862.07, 0.01, '1 ns of 10⁴ atoms');
+  assert.ok(M.secPerNs(S.tp, 1e4, 1) < 15 * 60, 'paper: less than 15 minutes');
+  close(M.nsPerDay(S.tp, 1e4, 1) * M.secPerNs(S.tp, 1e4, 1), 86400, 1e-6, 'ns/day and s/ns are reciprocal');
+  close(M.secPerNs(S.tp, 1e4, 2), M.secPerNs(S.tp, 1e4, 1) / 2, 1e-9, 'doubling the time step halves the time');
+  close(S.tp / mace.tp, 920, 5, 'S vs MACE-OMAT-0 ≈ 920×');
+  close(S.tp / nep.tp, 5.3, 0.05, 'S vs NEP89'); close(S.tp / dpa.tp, 3.1, 0.05, 'S vs DPA-4.1C');
+  const it = D.items.find((i) => i.id === 'ilmlip'), v = Object.fromEntries(it.numbers.map((n) => [n[0].en, n[1]]));
+  assert.equal(v['XXL behind the leader'], (0.935 - M.MLIPS.find((x) => x.id === 'xxl').f1).toFixed(3));
+  assert.equal(v['1 ns of this cell (1 fs steps)'].en, `about ${(M.secPerNs(S.tp, 1e4, 1) / 60).toFixed(1)} min`);
+  assert.ok(M.MLIPS.filter((x) => x.ours).every((x, i, a) => !i || x.f1 > a[i - 1].f1), 'F1 grows with size');
+  assert.match(D.refs.find((r) => r.id === it.paper).journal, /preprint/i, 'labelled as a preprint');
+});
+
+// ── CheMeleon：描述符预训练的玩具 ─────────────────────────────────────────
+test('pretraining toy: ridge regression is exact, pretraining wins on small data, cliffs leave a floor', () => {
+  const X = [[1, 0], [0, 1], [1, 1], [2, 1], [0, 3]], y = X.map(([a, b]) => 2 + 3 * a - b);
+  const [f] = M.ridge(X, [y], 0); for (const x of X) close(f(x), 2 + 3 * x[0] - x[1], 1e-9, 'ridge with λ = 0 recovers a linear law');
+  const A = [[4, 1, 0], [1, 3, 1], [0, 1, 2]], xs = M.cholSolve(A, [1, 2, 3]); A.forEach((r, i) => close(r.reduce((s, v, j) => s + v * xs[j], 0), [1, 2, 3][i], 1e-12, 'Cholesky'));
+  const w = M.ptWorld(11), x = w.mol(); assert.equal(w.desc(x).length, 6);
+  const x2 = x.slice(); x2[0] += 1; assert.deepEqual(w.desc(x2), w.desc(x), 'descriptors are blind to x₀');
+  const sm = M.ptCurve({ kind: 'smooth' }), cl = M.ptCurve({ kind: 'cliff' }), i20 = sm.Ns.indexOf(20), last = sm.Ns.length - 1;
+  assert.ok(sm.preRmse < 0.15, `pretraining learns the descriptors (${sm.preRmse})`);
+  assert.ok(sm.pretrained[i20] < 0.6 * sm.scratch[i20], `smooth, N = 20: pretrained ${sm.pretrained[i20]} vs scratch ${sm.scratch[i20]}`);
+  assert.ok(sm.desc.every((v, i) => v <= sm.pretrained[i] + 1e-9), 'exact descriptors are the ceiling');
+  assert.ok(cl.pretrained[last] > 0.7 && cl.scratch[last] < 0.6 * cl.pretrained[last], `cliff: floor ${cl.pretrained[last]} vs scratch ${cl.scratch[last]}`);
+  const again = M.ptCurve({ kind: 'smooth' }); assert.deepEqual(again.pretrained, sm.pretrained, 'same seed, same curve');
 });

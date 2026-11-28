@@ -7,6 +7,13 @@
 window.MOLASTRIA_UPDATES = {
   items: [
     {
+      id: 'news-chemml-2611', date: '2026-11-28', path: 'news/index.html', group: 'find', icon: 'atoms',
+      zh: '新闻：最近的化学机器学习', en: 'News: recent chemistry ML',
+      note: ['ILMlip、30 个钯笼、CheMeleon 三篇图解，另有业界快讯和两篇综述', 'Explainers on ILMlip, thirty palladium cages and CheMeleon, plus industry briefs and two reviews'],
+      more: ['化学与材料新闻加了三篇图解：ILMlip 把通用机器学习势做快（小号在 ASE 里比 MACE 中号快约 920 倍，配一个“一天能跑多少纳秒”的演示）；爱丁堡、牛津、伯明翰的 30 个钯笼，活性差四个数量级，随机森林说出了差在哪（配活化自由能和速率比的换算）；CheMeleon 先学“算描述符”再学性质，在小数据上赢过随机森林（配一个预训练和从头学对比的玩具）。新的“快讯与书目”一栏收了 Albert Invent 的 B 轮融资（数字全部标为公司新闻稿）和 Chemical Reviews、ACM Computing Surveys 的两篇 AI 材料综述。每个 DOI 都在 OpenAlex 核对过。',
+        'Chemistry & Materials News has three new explainers: ILMlip makes universal ML potentials fast (its small size runs about 920 times faster than medium MACE in ASE; with a nanoseconds-per-day demo); thirty palladium cages from Edinburgh, Oxford and Birmingham span four orders of magnitude in activity, and a random forest says where the difference lies (with an activation-energy-to-rate converter); CheMeleon learns to compute descriptors first and then the property, beating random forests on small data (with a toy comparing pretraining and learning from scratch). A new "Briefs and reading" column covers Albert Invent’s Series B (every number marked as from the company’s press release) and two AI-for-materials reviews in Chemical Reviews and ACM Computing Surveys. Every DOI was checked on OpenAlex.'],
+    },
+    {
       id: 'catalysts', date: '2026-11-27', path: 'catalysts/index.html', group: 'explore', icon: 'cage', store: 'molastria-catalyst', chapters: 10,
       zh: '人工催化剂', en: 'Artificial Catalysts',
       note: ['笼、框架、人工金属酶、设计酶、有机小分子、单原子和纳米酶：十章、十四个现算的演示', 'Cages, frameworks, artificial metalloenzymes, designed enzymes, organocatalysts, single atoms and nanozymes: ten chapters and fourteen live demos'],

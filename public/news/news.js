@@ -1,8 +1,8 @@
 'use strict';
 // 化学与材料新闻（图解版）：把 news-data.js 画成页面——新闻列表（按领域筛选）和每一条的图解：
-// 白话讲、一步步、示意图、关键数字（标出处）、为什么重要、还没做到的、演示、站内相关、文献。
+// 白话讲、一步步、示意图、关键数字（标出处）、为什么重要、还没做到的、演示、站内相关、文献；另有“快讯与书目”（D.briefs，#b-<条目>）。
 // 演示的数学在 news-models.js；画图和控件借用谱图馆的 ../spectra/sp-plot.js（MOLASTRIA_SPECTRA_KIT）。
-// 文字自带中英两版，按页面语言取用，标 translate="no"。地址：#n-<条目> 跳到一条，#ref-<文献>。
+// 文字自带中英两版，按页面语言取用，标 translate="no"。地址：#n-<条目> 跳到一条，#b-<快讯>，#ref-<文献>。
 (() => {
   const D = window.MOLASTRIA_NEWS, M = window.MOLASTRIA_NEWS_MODELS, K = window.MOLASTRIA_SPECTRA_KIT;
   if (!D || !M || !K) return;
@@ -135,9 +135,114 @@
     </article>`;
   }).join('');
 
+
+  // ── 快讯与书目 ────────────────────────────────────────────────────────
+  const briefs = [...(D.briefs || [])].sort((a, b) => b.date.localeCompare(a.date));
+  const bHost = $('#nw-briefs');
+  if (bHost && briefs.length) {
+    bHost.innerHTML = briefs.map((b) => {
+      const r = b.ref && refById[b.ref];
+      return `<article class="nw-brief" id="b-${b.id}" tabindex="-1" aria-labelledby="b-${b.id}-h">
+        <p class="nw-meta"><time datetime="${b.date}">${date(b.date)}</time><span class="nw-field" data-kind="${b.kind}">${esc(tx(D.briefKinds[b.kind]))}</span></p>
+        ${C(esc(tx(b.title)), 'h3').replace('<h3', `<h3 id="b-${b.id}-h"`)}
+        ${b.text.map((p) => C(rich(tx(p)), 'p')).join('')}
+        <div class="nw-table-wrap"><table class="nw-nums nw-facts"><tbody>${b.facts.map(([k, v, src, n]) => `<tr><th scope="row">${C(rich(tx(k)))}${n ? C(rich(tx(n)), 'small') : ''}</th><td translate="no">${rich(tx(v))}</td><td><span class="nw-src" data-s="${src}">${esc(tx(D.srcLabel[src]))}</span></td></tr>`).join('')}</tbody></table></div>
+        ${r ? `<ol class="nw-refs">${refLine(r).replace(`id="ref-${r.id}"`, `id="ref-b-${b.id}-${r.id}"`)}</ol>` : ''}
+        ${b.links.length ? `<p class="nw-brief-links">${b.links.map(([u, z, e]) => `<a href="${esc(u)}" rel="noopener" target="_blank" translate="no">${esc(en ? e : z)} ${ext}</a>`).join(' · ')}</p>` : ''}
+        <ul class="nw-related">${b.related.map((k) => D.site[k]).filter(Boolean).map(([h, z, e]) => `<li><a class="button" href="${esc(h)}" translate="no">${esc(en ? e : z)} <i class="ico-ext ico-right" aria-hidden="true"></i></a></li>`).join('')}</ul>
+      </article>`;
+    }).join('');
+  } else if (bHost) bHost.closest('section').hidden = true;
+
   // ── 演示 ──────────────────────────────────────────────────────────────
   const lin = (a, b, n) => Array.from({ length: n }, (_, i) => a + ((b - a) * i) / (n - 1));
+  // 有效数字：小于 1000 的按大小留 0–2 位小数，再大写成 a × 10^{n}
+  const sig = (v) => { if (!Number.isFinite(v)) return '—'; const a = Math.abs(v); if (a >= 1000) { const e = Math.floor(Math.log10(a)); return `${fix(v / 10 ** e, 2)} × 10^{${e}}`; } return a >= 100 ? fix(v, 0) : a >= 10 ? fix(v, 1) : fix(v, 2); };
   const VIEWS = {
+    mdtime: () => ({
+      ctl: [
+        ctl.select('m', L('模型', 'Model'), M.MLIPS.map((x) => [x.id, x.name]), 's'),
+        { ...ctl.log('N', L('原子数', 'Number of atoms'), 100, 1e6, 1e4, (v) => num(Math.round(v), 3)) },
+        ctl.seg('dt', L('步长', 'Time step'), [['0.5', '0.5 fs'], ['1', '1 fs'], ['2', '2 fs']], '1'),
+      ],
+      draw(s) {
+        const dt = +s.dt, Ns = lin(2, 6, 60).map((e) => 10 ** e), me = M.MLIPS.find((x) => x.id === s.m), mace = M.MLIPS.find((x) => x.id === 'mace');
+        const day = M.nsPerDay(me.tp, s.N, dt), sec = M.secPerNs(me.tp, s.N, dt);
+        const dur = (t) => (t < 120 ? `${sig(t)} ${L('秒', 's')}` : t < 7200 ? `${fix(t / 60, 1)} ${L('分钟', 'min')}` : t < 172800 ? `${fix(t / 3600, 1)} ${L('小时', 'h')}` : `${sig(t / 86400)} ${L('天', 'days')}`);
+        const withF1 = M.MLIPS.filter((x) => x.f1);
+        return {
+          plots: [
+            { title: L('每天能跑多少纳秒（假设吞吐量不随原子数变）', 'Nanoseconds per day (assuming throughput does not change with size)'), h: 260, x: [100, 1e6], logx: true, logy: true, xl: L('原子数', 'Number of atoms'), yl: 'ns/day',
+              series: M.MLIPS.map((x, i) => ({ xs: Ns, ys: Ns.map((n) => M.nsPerDay(x.tp, n, dt)), c: x.id === s.m ? 1 : x.ours ? 0 : 5, w: x.id === s.m ? 2.8 : 1.2, dash: !x.ours, label: x.id === s.m || i === 6 || i === 4 ? x.name : undefined })),
+              pts: [{ x: s.N, y: day, c: 1, r: 5 }], vlines: [{ x: 1e4, c: 5, label: L('论文量的大小', 'size measured') }] },
+            { title: L('速度和 Matbench Discovery F1（右上更好；灰线是第一名的 0.935）', 'Speed vs Matbench Discovery F1 (up and right is better; grey line is the leader at 0.935)'), h: 250, x: [5e3, 3e7], logx: true, y: [0.7, 0.96], xl: L('吞吐量（原子·步 / 秒，10⁴ 个 Cu 原子）', 'Throughput (atom-steps/s, 10⁴ Cu atoms)'), yl: 'F1',
+              hlines: [{ y: 0.935, c: 5, dash: true }],
+              pts: withF1.map((x) => ({ x: x.tp, y: x.f1, c: x.id === s.m ? 1 : x.ours ? 0 : 3, r: x.id === s.m ? 6 : 4.5, label: x.name.replace('ILMlip-', '').replace(' (medium)', '') })) },
+          ],
+          out: [
+            [L('跑 1 ns 要', 'Wall time for 1 ns'), dur(sec)],
+            [L('一天能跑', 'Per day'), `${sig(day)} ns`],
+            [L('和 MACE-OMAT-0 比', 'Against MACE-OMAT-0'), `${sig(me.tp / mace.tp)} ×`],
+            ...(me.derived ? [[L('注意', 'Note'), L('XL 的吞吐量是按论文的“快 104 倍”推出来的', 'XL’s throughput is inferred from the paper’s “104 times faster”')]] : []),
+          ],
+          note: s.N >= 5e4 && s.m === 'mace' ? L('论文写，MACE-OMAT-0 到 5 × 10⁴ 个原子就放不进 183 GB 的显卡了，这条线在这里只是外推。', 'The paper says MACE-OMAT-0 no longer fits in the 183 GB GPU at 5 × 10⁴ atoms, so the line here is only an extrapolation.')
+            : L('同一张卡上，S 一天能跑的时间是 MACE-OMAT-0 的约 920 倍。精度的代价看下图：S 的 F1 是 0.788，XXL 是 0.911。', 'On the same card, S covers about 920 times as much simulated time per day as MACE-OMAT-0. For the price in accuracy see the lower chart: S scores F1 = 0.788 and XXL 0.911.'),
+        };
+      },
+    }),
+    eyring: () => ({
+      ctl: [
+        ctl.range('dd', L('ΔΔG‡（kcal/mol）', 'ΔΔG‡ (kcal/mol)'), 0, 8, 0.01, 5.46, (v) => `${fix(v, 2)} kcal/mol`),
+        ctl.range('T', L('温度 T（K）', 'Temperature T (K)'), 250, 400, 1, 298, (v) => `${num(v, 0)} K`),
+        ctl.range('err', L('预测误差（kcal/mol）', 'Prediction error (kcal/mol)'), 0, 1.5, 0.05, 0.4, (v) => `±${fix(v, 2)}`),
+      ],
+      draw(s) {
+        const xs = lin(0, 8, 161), r = M.rateRatio(s.dd, s.T), f = M.rateRatio(s.err, s.T);
+        return {
+          plots: [{ title: L('两个催化剂的速率比 vs 活化自由能差', 'Rate ratio of two catalysts vs their activation free-energy gap'), h: 270, x: [0, 8], logy: true, xl: 'ΔΔG‡ (kcal/mol)', yl: 'k₁ / k₂',
+            series: [{ xs, ys: xs.map((x) => M.rateRatio(x, s.T)), c: 0, w: 2 }],
+            bands: [{ x0: Math.max(0, s.dd - s.err), x1: Math.min(8, s.dd + s.err), c: 5, op: 0.18 }],
+            hlines: [1e4].map((y) => ({ y, c: 3, dash: true, label: L('一万倍', '10⁴') })),
+            pts: [{ x: s.dd, y: r, c: 1, r: 5 }] }],
+          out: [
+            [L('速率比', 'Rate ratio'), `${sig(r)} ×`],
+            [L('数量级', 'Orders of magnitude'), fix(Math.log10(r), 2)],
+            [L('每十倍对应', 'Per factor of ten'), `${fix(M.perDecade(s.T), 3)} kcal/mol`],
+            [L('误差对应的速率因子', 'Rate factor of the error'), `×÷ ${fix(f, 2)}`],
+          ],
+          note: L('四个数量级只要约 5.5 kcal/mol，比一根普通氢键还弱一点。所以笼和笼之间“差一万倍”，在能量上只是几个小作用的差别，这也是为什么 0.4 kcal/mol 的误差已经算准。', 'Four orders of magnitude need only about 5.5 kcal/mol, a little less than one ordinary hydrogen bond. A ten-thousand-fold gap between cages is, in energy, the difference of a few small interactions, which is why a 0.4 kcal/mol error already counts as accurate.'),
+        };
+      },
+    }),
+    pretrain: () => {
+      const cache = {};
+      return {
+        ctl: [
+          ctl.seg('kind', L('性质', 'Property'), [['smooth', L('描述符说得清（像溶解度）', 'Explained by descriptors (like solubility)')], ['cliff', L('活性悬崖（描述符看不见）', 'Activity cliff (descriptors cannot see it)')]], 'smooth'),
+          ctl.seg('noise', L('测量噪声', 'Measurement noise'), [['0.05', '0.05'], ['0.1', '0.1'], ['0.3', '0.3']], '0.1'),
+        ],
+        draw(s) {
+          const key = `${s.kind}|${s.noise}`, c = cache[key] || (cache[key] = M.ptCurve({ kind: s.kind, noise: +s.noise }));
+          const at = (m, n) => c[m][c.Ns.indexOf(n)];
+          return {
+            plots: [{ title: L('测试误差（RMSE）vs 有标注的训练数据', 'Test error (RMSE) vs labelled training data'), h: 280, x: [10, 640], logx: true, logy: true, xl: L('训练分子数 N', 'Training molecules N'), yl: 'RMSE',
+              series: [
+                { xs: c.Ns, ys: c.scratch, c: 3, w: 2.2, label: L('从头学', 'From scratch') },
+                { xs: c.Ns, ys: c.pretrained, c: 1, w: 2.6, label: L('先学描述符再学性质', 'Pretrained on descriptors') },
+                { xs: c.Ns, ys: c.desc, c: 5, dash: true, label: L('直接用精确描述符', 'Exact descriptors directly') },
+              ],
+              hlines: [{ y: c.sd, c: 5, label: L('只猜平均值', 'guess the mean') }] }],
+            out: [
+              [L('N = 20 时（从头 / 预训练）', 'At N = 20 (scratch / pretrained)'), `${fix(at('scratch', 20), 3)} / ${fix(at('pretrained', 20), 3)}`],
+              [L('N = 640 时（从头 / 预训练）', 'At N = 640 (scratch / pretrained)'), `${fix(at('scratch', 640), 3)} / ${fix(at('pretrained', 640), 3)}`],
+              [L('预训练学描述符的误差', 'Pretraining error on descriptors'), fix(c.preRmse, 3)],
+            ],
+            note: s.kind === 'cliff' ? L('描述符看不见 x₀，学描述符的表示也就看不见：预训练那条线停在一个底上下不去，从头学的模型数据多了反而追上来、超过去。论文在 MoleculeACE 上看到的是同一类问题。', 'The descriptors cannot see x₀, so neither can a representation trained on them: the pretrained line stalls on a floor, while the scratch model catches up and overtakes it as data grow. The paper sees the same kind of problem on MoleculeACE.')
+              : L('性质由描述符决定时，预训练的表示只剩 6 个数要拟合，20 个分子就够了；从头学要在 160 个特征里自己找，数据少时差得远。', 'When the property is set by the descriptors, the pretrained representation leaves only six numbers to fit and twenty molecules suffice; learning from scratch must find its way among 160 features and falls far behind on little data.'),
+          };
+        },
+      };
+    },
     rp: () => ({
       ctl: [
         { ...ctl.seg('pre', L('预设', 'Presets'), [['weak', L('弱交换（J 小）', 'Weak exchange (small J)')], ['strong', L('强交换（J 大）', 'Strong exchange (large J)')], ['nodg', L('只有超精细', 'Hyperfine only')]], 'weak'), apply: (v) => ({ weak: { J: 1, dg: 2, B: 340, sig: 5, tau: 0.5 }, strong: { J: 100, dg: 2, B: 340, sig: 5, tau: 0.5 }, nodg: { J: 1, dg: 0, B: 340, sig: 10, tau: 0.5 } }[v]) },
