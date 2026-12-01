@@ -43,6 +43,7 @@
     { id: 'find', zh: '发现', en: 'Discover', hint: ['找资源、读新论文、看研究版图', 'Find resources, new papers and the research landscape'], items: [
       ['search', 'index.html', '统一搜索', 'Search', '一次搜遍目录、讲解手册和收藏夹', 'One search across the catalogue, handbook and saved items', 0, 'search 搜索 home 首页 收藏'],
       ['atlas', 'atlas/index.html#resources', '数据库', 'Databases', '按类别浏览数据库与研究资源', 'Browse databases and research resources by category', 0, 'database catalogue 目录'],
+      ['openchemindex', 'open-chem-index/index.html', '化学软件图谱', 'Chemistry Software Atlas', '按学科和平台检索 OpenChemIndex 化学工具', 'Find chemistry software by discipline and platform in OpenChemIndex', 0, 'openchemindex software 开源软件 化学工具 GitHub GitLab CRAN NMRbox'],
       ['network', 'hub/network.html', '网状查询', 'Network', '资源、方法和概念之间的关系网', 'How resources, methods and concepts connect', 0, 'graph 关系 network'],
       ['research', 'research-atlas/index.html', '研究图谱', 'Research Atlas', '中美大学的数理化研究网络与产业地图', 'Maths, physics and chemistry research networks of US and Chinese universities', 1, 'university 大学 map'],
       ['toronto', 'toronto/index.html', '多伦多大学 · AI 化学', 'U of T · AI Chemistry', '加速联盟、八个自驱实验室、Matter Lab、清洁能源实验室、A3MD 等组织，附合作企业、论文和参与方式', 'The Acceleration Consortium, eight self-driving labs, Matter Lab, Clean Energy Lab, A3MD and more, with partner companies, papers and ways in', 1, 'toronto uoft u of t 多伦多 多大 university acceleration consortium 加速联盟 self-driving lab sdl 自驱实验室 自动化实验 matter lab aspuru-guzik clean energy lab voznyy a3md vector lilienfeld scinet trillium'],

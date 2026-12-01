@@ -46,13 +46,26 @@ jobs:
       - name: Check the models on the train page (Hugging Face)
         continue-on-error: true
         run: node tools/train-models.mjs
+      - name: Read the weekly OpenChemIndex snapshot
+        id: openchem
+        continue-on-error: true
+        uses: actions/checkout@v4
+        with:
+          repository: FelixJiashengFu/open-chem-index
+          path: openchem-src
+          sparse-checkout: public/data
+          persist-credentials: false
+      - name: Import chemical software and match the refreshed MolAstria catalogue
+        if: steps.openchem.outcome == 'success'
+        continue-on-error: true
+        run: python maintenance/import_openchemindex.py openchem-src
       - name: Commit and redeploy the site
         env:
           GH_TOKEN: ${{ github.token }}
         run: |
           git config user.name "github-actions[bot]"
           git config user.email "41898282+github-actions[bot]@users.noreply.github.com"
-          git add public/hub/data.json public/hub/data.js public/merged-data.json public/merged-data.js merge-report.json public/train/models-live.js
+          git add public/hub/data.json public/hub/data.js public/merged-data.json public/merged-data.js merge-report.json public/train/models-live.js public/open-chem-index/catalog.js
           if git diff --cached --quiet; then echo "Catalogue unchanged"; exit 0; fi
           git commit -m "Weekly catalogue and model refresh $(date -u +%F)"
           git pull --rebase origin main

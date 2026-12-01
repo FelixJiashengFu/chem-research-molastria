@@ -49,6 +49,7 @@
   function syncURL() {
     const p=new URLSearchParams(); for(const k of ['q','collection','source','type'])if(state[k])p.set(k,state[k]);
     try {history.replaceState(null,'',location.pathname+(p.size?'?'+p:'')+location.hash);}catch{}
+    $('software-query').href='open-chem-index/index.html'+(state.q?'?q='+encodeURIComponent(state.q):'');
     $('network-query').href='hub/network.html'+(state.q?'?q='+encodeURIComponent(state.q):'');
   }
   function render() {
@@ -90,7 +91,17 @@
     if(window.MolAstriaCite)$('detail-body').append(window.MolAstriaCite.bar([window.MolAstriaCite.fromCatalogue(i)],{name:'molastria-'+String(i.title||'ref').toLowerCase().replace(/[^a-z0-9]+/g,'-').replace(/^-|-$/g,'').slice(0,40)||'molastria-ref'}));
     $('details').showModal();
   }
-  $('details').addEventListener('close',()=>lastFocus?.isConnected&&lastFocus.focus());
+  function openLinkedRecord() {
+    const record = /^#record-([a-f0-9]{16})$/.exec(location.hash);
+    if (record) showDetails(record[1]);
+  }
+  window.addEventListener('hashchange', openLinkedRecord);
+  $('details').addEventListener('close',()=>{
+    if (location.hash.startsWith('#record-')) {
+      history.replaceState(history.state,'',location.pathname+location.search+'#catalog');
+      $('search').focus();
+    } else if(lastFocus?.isConnected) lastFocus.focus();
+  });
   $('close-details').onclick=()=>$('details').close();
   $('details').addEventListener('click',e=>{if(e.target===$('details')){const r=e.target.getBoundingClientRect();if(e.clientX<r.left||e.clientX>r.right||e.clientY<r.top||e.clientY>r.bottom)e.target.close();}});
   document.addEventListener('click',e=>{
@@ -130,6 +141,7 @@
   $('stat-total').textContent=format(data.stats.uniqueEntries);const snap=$('snapshot-date'),when=new Date(data.generatedAt);if(snap&&!isNaN(when))snap.textContent=`${when.getFullYear()}.${String(when.getMonth()+1).padStart(2,'0')}.${String(when.getDate()).padStart(2,'0')}`;$('stat-atlas').textContent=format(data.stats.atlasEntries);$('stat-hub').textContent=format(data.stats.hubEntries);
   $('merge-note').textContent=`两站 ${format(data.stats.hubEntries+data.stats.atlasEntries)} 条目录记录，合并 ${data.stats.duplicates} 条重复地址，保留 ${format(data.stats.uniqueEntries)} 条资源及全部出处。`;
   render();
+  openLinkedRecord();
 })();
 /* 「用 AI 回答当前问题」：把搜索框里的问题交给 AI 助手的「问目录」模式。 */
 document.getElementById('ask-ai')?.addEventListener('click', () => {

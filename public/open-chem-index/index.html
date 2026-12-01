@@ -1,0 +1,51 @@
+<!doctype html>
+<html lang="zh-CN">
+<head>
+  <meta charset="utf-8">
+  <meta name="viewport" content="width=device-width,initial-scale=1">
+  <meta name="description" content="在 MolAstria 按学科和平台检索 OpenChemIndex 化学软件图谱，查看项目原址与站内收录记录。">
+  <meta name="theme-color" content="#173f34">
+  <title>化学软件图谱 · OpenChemIndex · MolAstria</title>
+  <!-- seo:start -->
+  <!-- seo:end -->
+  <link rel="icon" href="../favicon.svg" type="image/svg+xml">
+  <script>try{var d=document.documentElement,s=localStorage,t=s.getItem("chemhub-theme"),l=(location.search.match(/[?&]lang=(en|zh)/)||[])[1]||s.getItem("chemhub-lang");if(t==="dark"||t==="light")d.dataset.theme=t;d.dataset.bg=s.getItem("chemhub-bg")||"stars";var z=+s.getItem("molastria-zoom");if(z&&z!==1&&!window.__MOLASTRIA_DESKTOP__)d.style.zoom=z;var x=+s.getItem("molastria-text");if(x&&x!==1)d.style.setProperty("--cr-text-zoom",x);var f=s.getItem("molastria-font");if(f)d.dataset.font=f;var g=s.getItem("chemhub-bg-strength");if(g)d.style.setProperty("--bg-strength",g);if(l==="en"){d.lang="en";d.dataset.i18n="pending";setTimeout(function(){delete d.dataset.i18n},3000)}}catch(e){}</script>
+  <link rel="stylesheet" href="../shared-nav.css">
+  <link rel="stylesheet" href="index.css">
+  <script src="../i18n.js" defer></script>
+  <script src="../backdrop.js" defer></script>
+  <script src="../shared-nav.js" defer></script>
+  <script src="../search-terms.js" defer></script>
+  <script src="catalog.js" defer></script>
+  <script src="index.js" defer></script>
+</head>
+<body data-section="openchemindex">
+<main id="oci" translate="no">
+  <header class="intro">
+    <div>
+      <h1>OpenChemIndex</h1>
+      <p id="subtitle">跨平台化学软件图谱</p>
+    </div>
+    <div class="provenance">
+      <a id="snapshot" href="https://github.com/FelixJiashengFu/open-chem-index" target="_blank" rel="noopener">OpenChemIndex · GitHub</a>
+      <a id="upstream" href="https://felixjiashengfu.github.io/open-chem-index/" target="_blank" rel="noopener">高级筛选与导出</a>
+      <a id="weekly" href="https://felixjiashengfu.github.io/open-chem-index/?tab=weekly" target="_blank" rel="noopener">上游每周动态</a>
+    </div>
+  </header>
+  <section id="browser" hidden>
+    <form id="filters" role="search">
+      <label class="query"><span id="query-label">搜索软件</span><input type="search" id="query" autocomplete="off"></label>
+      <label><span id="domain-label">学科</span><select id="domain"></select></label>
+      <label><span id="platform-label">平台</span><select id="platform"></select></label>
+    </form>
+    <div class="toolbar"><div class="views" id="views"></div><button type="button" id="reset">清除筛选</button></div>
+    <h2 id="count" role="status" aria-live="polite"></h2>
+    <ol id="entries"></ol>
+    <p id="empty" hidden></p>
+    <nav id="pages" aria-label="分页"><button id="previous" type="button"></button><span id="page"></span><button id="next" type="button"></button></nav>
+  </section>
+  <p id="loading" role="status">正在载入软件图谱…</p>
+  <noscript><a href="https://github.com/FelixJiashengFu/open-chem-index">OpenChemIndex on GitHub</a></noscript>
+</main>
+</body>
+</html>

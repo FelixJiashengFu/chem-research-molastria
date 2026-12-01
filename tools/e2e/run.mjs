@@ -574,6 +574,49 @@ check('PreprintRadar: loads in its frame and follows the site theme', async () =
   await finish(p);
 });
 
+check('OpenChemIndex: homepage handoff, real catalogue records, bilingual filters and mobile pagination', async () => {
+  const p = await open();
+  await go(p, '/index.html?q=pyscf#catalog');
+  assert.equal(await p.evaluate(() => performance.getEntriesByType('resource').some(r => r.name.includes('open-chem-index/catalog.js'))), false);
+  assert.equal(await p.getAttribute('#software-query', 'href'), 'open-chem-index/index.html?q=pyscf');
+  await p.click('#software-query');
+  await p.waitForSelector('#browser:not([hidden])');
+  assert.equal(await p.inputValue('#query'), 'pyscf');
+  const first = p.locator('.entry').first();
+  assert.equal(await first.locator('h3 a').getAttribute('href'), 'https://github.com/pyscf/pyscf');
+  await p.fill('#query', 'psi4');
+  await p.selectOption('#domain', 'quantum-chemistry');
+  await p.selectOption('#platform', 'github');
+  await p.click('[data-view="known"]');
+  await p.reload();
+  assert.equal(await p.inputValue('#domain'), 'quantum-chemistry');
+  assert.equal(await p.getAttribute('[data-view="known"]', 'aria-pressed'), 'true');
+  if (process.env.MOLASTRIA_SHOTS) await p.screenshot({ path: join(process.env.MOLASTRIA_SHOTS, 'openchem-zh.png') });
+  await first.locator('aside a').click();
+  await p.waitForSelector('#details[open]');
+  assert.match(await text(p, '#detail-title'), /psi4/i);
+  await finish(p);
+
+  const mobile = await open({ viewport: { width: 390, height: 844 }, colorScheme: 'dark', reducedMotion: 'reduce' });
+  await go(mobile, '/open-chem-index/index.html?lang=en&q=Multiwfn&platform=academic-web');
+  assert.equal(await mobile.locator('.entry h3 a').first().innerText(), 'academic:Multiwfn');
+  assert.match(await mobile.locator('.entry h3 a').first().getAttribute('href'), /sobereva.com\/multiwfn/i);
+  assert.equal(await text(mobile, '#query-label'), 'Search software');
+  if (process.env.MOLASTRIA_SHOTS) await mobile.screenshot({ path: join(process.env.MOLASTRIA_SHOTS, 'openchem-en.png') });
+  await mobile.fill('#query', 'zzzz-no-such-project');
+  assert.equal(await mobile.isVisible('#empty'), true);
+  await mobile.click('#reset');
+  assert.equal(await mobile.locator('.entry').count(), 30);
+  const top = await mobile.locator('.entry h3').first().innerText();
+  await mobile.click('#next');
+  assert.notEqual(await mobile.locator('.entry h3').first().innerText(), top);
+  assert.match(mobile.url(), /page=2/);
+  await mobile.click('[data-view="new"]');
+  assert.ok(await mobile.locator('.entry').count() > 0);
+  assert.equal(await mobile.evaluate(() => document.documentElement.scrollWidth <= innerWidth + 1), true);
+  await finish(mobile);
+});
+
 check('research atlas: the copied site loads in its frame, follows the theme, mirrors its page in the address and opens other sites outside', async () => {
   const p = await open();
   await go(p, '/research-atlas/index.html#/cn-top20/');

@@ -1,0 +1,36 @@
+* { box-sizing: border-box }
+body { margin: 0; background: var(--paper); color: var(--ink); font: 1rem/1.55 var(--font-sans) }
+#oci { max-width: 76rem; margin: auto; padding: clamp(1rem, 4vw, 3.5rem); overflow-wrap: anywhere }
+.intro { display: flex; align-items: end; justify-content: space-between; flex-wrap: wrap; gap: 1rem; padding-bottom: 1.4rem; border-bottom: 2px solid var(--accent) }
+#oci h1 { margin: 0; font: 500 clamp(2.5rem, 7vw, 5.5rem)/1.05 var(--font-serif, Georgia, serif); letter-spacing: -.045em }
+#subtitle { margin: .55rem 0 0; color: var(--ink-2) }
+.provenance { display: grid; gap: .2rem; font-size: .84rem }
+#oci a { color: var(--accent-text); text-underline-offset: .19em }
+#filters { display: grid; grid-template-columns: minmax(12rem, 2fr) repeat(2,minmax(0,1fr)); gap: .9rem; margin: 1.4rem 0 1rem }
+#filters label { display: grid; align-content: start; gap: .3rem; min-width: 0; font-weight: 600; font-size: .83rem }
+#oci :is(input,select,button) { font: inherit; color: var(--ink) }
+#filters :is(input,select) { width: 100%; height: 2.8rem; border: 1px solid var(--line-strong); border-radius: .45rem; padding: 0 .7rem; background: var(--surface); font-weight: 400; font-size: 1rem }
+#oci :focus-visible { outline: 3px solid var(--gold); outline-offset: 3px }
+.toolbar, .views, #pages { display: flex; align-items: center; gap: .4rem; flex-wrap: wrap }
+.toolbar { justify-content: space-between }
+#oci button { border: 1px solid var(--line-strong); border-radius: .4rem; padding: .45rem .75rem; background: var(--surface); cursor: pointer; font-size: .85rem }
+#oci button[aria-pressed=true] { background: var(--accent); border-color: var(--accent); color: var(--accent-ink) }
+#oci button:disabled { opacity: .55; cursor: default }
+#oci #reset { border: 0; text-decoration: underline; background: transparent }
+#count { font-size: 1rem; margin: 1.5rem 0 .5rem }
+#entries { margin: 0; padding: 0; list-style: none }
+.entry { padding: 1rem 0; display: grid; grid-template-columns: minmax(0, 1fr) minmax(9rem, 22%); column-gap: 2rem; border-top: 1px solid var(--line) }
+.entry h3 { margin: 0; font-size: 1.08rem }
+.entry h3 a { text-decoration: none }
+.entry h3 a:hover { text-decoration: underline }
+.entry p { margin: .25rem 0 0; color: var(--ink-2); font-size: .94rem }
+.entry aside { display: grid; align-content: start; justify-items: start; gap: .25rem; font-size: .82rem; color: var(--muted) }
+.entry .meta { margin-top: .45rem; font-size: .8rem; color: var(--muted) }
+#pages { justify-content: center; gap: 1rem; padding: 1.2rem }
+#oci [hidden] { display: none }
+@media (max-width: 720px) {
+  #filters { grid-template-columns: repeat(2,minmax(0,1fr)) }
+  #filters .query { grid-column: 1/-1 }
+  .entry { grid-template-columns: minmax(0,1fr); gap: .55rem }
+  .entry aside { display: flex; flex-wrap: wrap; gap: .7rem }
+}

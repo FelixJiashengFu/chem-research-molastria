@@ -158,6 +158,9 @@
  "搜索名称、摘要、分类与关键词": [
   "index.html"
  ],
+ "搜索化学软件": [
+  "index.html"
+ ],
  "在图谱中搜索": [
   "index.html"
  ],
@@ -8725,6 +8728,16 @@
   "shared-nav.js"
  ],
  "database catalogue 目录": [
+  "shared-nav.js"
+ ],
+ "化学软件图谱": [
+  "shared-nav.js",
+  "tools/build-seo.ts"
+ ],
+ "按学科和平台检索 OpenChemIndex 化学工具": [
+  "shared-nav.js"
+ ],
+ "openchemindex software 开源软件 化学工具 GitHub GitLab CRAN NMRbox": [
   "shared-nav.js"
  ],
  "资源、方法和概念之间的关系网": [
@@ -19121,6 +19134,9 @@
   "tools/build-seo.ts"
  ],
  "同时检索 arXiv、ChemRxiv、bioRxiv 等 28 个预印本平台与开放仓库的最新论文，按兴趣主题定时推荐，一键导出 PDF 合集。": [
+  "tools/build-seo.ts"
+ ],
+ "OpenChemIndex · 化学软件图谱": [
   "tools/build-seo.ts"
  ],
  "中美·研究图谱": [
