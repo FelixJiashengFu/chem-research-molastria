@@ -172,7 +172,7 @@ window.MOLASTRIA_CHEM = {
         ],
         a: ['E_a ≈ 53 kJ/mol；100 °C 时约快 73 倍（不是“每 10 K 翻倍”外推的 2⁷·⁵ ≈ 181 倍）。', 'E_a ≈ 53 kJ/mol; about 73 times faster at 100 °C (not the 2⁷·⁵ ≈ 181 that extrapolating “double every 10 K” would give).'],
       },
-      site: [['chemistry/organic/index.html#c-acidity', ['02 有机化学 · 过渡态和 Hammond 假说', '02 Organic · transition states and the Hammond postulate']], ['chemistry/biochem/index.html#c-enzymes', ['10 生物化学 · 酶动力学', '10 Biochemistry · enzyme kinetics']], ['chemistry/electrochem/index.html#c-kinetics', ['08 电化学 · 电极动力学', '08 Electrochemistry · electrode kinetics']]],
+      site: [['chemistry/organic/index.html#c-acidity', ['02 有机化学 · 过渡态和 Hammond 假说', '02 Organic · transition states and the Hammond postulate']], ['chemistry/biochem/index.html#c-enzymes', ['10 生物化学 · 酶动力学', '10 Biochemistry · enzyme kinetics']], ['chemistry/electrochem/index.html#c-kinetics', ['08 电化学 · 电极动力学', '08 Electrochemistry · electrode kinetics']], ['reaction/index.html#c-tst', ['反应动力学 · 过渡态理论和 Eyring 公式', 'Reaction Kinetics · transition-state theory and the Eyring equation']]],
       refs: ['arrhenius1889', 'eyring1935', 'evans1935', 'lindemann1922', 'kramers1940', 'marcus1956'],
     },
     {
@@ -200,7 +200,7 @@ window.MOLASTRIA_CHEM = {
         ],
         a: ['J = 3 布居最多；q_rot ≈ 20。', 'J = 3 is most populated; q_rot ≈ 20.'],
       },
-      site: [['spectra/index.html#m-rovib', ['谱图馆 · 转动–振动光谱', 'Spectra Hall · rovibrational spectra']], ['fundamental-science/index.html', ['进一步基础科学发现', 'Further fundamental science']]],
+      site: [['spectra/index.html#m-rovib', ['谱图馆 · 转动–振动光谱', 'Spectra Hall · rovibrational spectra']], ['fundamental-science/index.html', ['进一步基础科学发现', 'Further fundamental science']], ['macro/index.html#c-statmech', ['热、统计与流体 · 统计力学', 'Heat, Statistics & Flow · statistical mechanics']]],
       refs: ['einstein1905'],
     },
     {
@@ -227,7 +227,7 @@ window.MOLASTRIA_CHEM = {
         ],
         a: ['约 1000 m²/g。', 'About 1000 m²/g.'],
       },
-      site: [['spectra/index.html#m-bet', ['谱图馆 · BET 吸附等温线', 'Spectra Hall · BET adsorption isotherms']], ['chemistry/materials/index.html#c-porous', ['11 材料化学 · 多孔材料', '11 Materials · porous materials']]],
+      site: [['spectra/index.html#m-bet', ['谱图馆 · BET 吸附等温线', 'Spectra Hall · BET adsorption isotherms']], ['chemistry/materials/index.html#c-porous', ['11 材料化学 · 多孔材料', '11 Materials · porous materials']], ['reaction/index.html#c-micro', ['反应动力学 · 微观动力学和火山图', 'Reaction Kinetics · microkinetics and volcano plots']]],
       refs: ['langmuir1918', 'brunauer1938', 'ertl2008'],
     },
     {

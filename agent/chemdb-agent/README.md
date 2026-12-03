@@ -18,7 +18,7 @@
 | `get_basis` | 取基组与 ECP 文本（Basis Set Exchange，离线） |
 | `search_resources` | 查资源目录（与 MolAstria 网站同一份，253 条、17 类；随包安装，离线可用） |
 | `catalog_status` | 数据源清单、本地分片、缓存与资源目录概况（不联网） |
-| `run_calculation` | 把一个分子（SMILES 或 XYZ）交给 MolAstria 计算接口，用机器学习势算：单点、优化、频率、构象、扫描、分子动力学等 11 种；默认等到算完 |
+| `run_calculation` | 把一个分子（SMILES 或 XYZ；有的计算是 PDB 编号、晶体或图片）交给 MolAstria 计算接口：单点、优化、频率、构象、扫描、分子动力学、过渡态和 NEB、蛋白质分子动力学、quacc 批量、晶体声子、结构图片识别、合金表面吸附结构等 19 种；默认等到算完 |
 | `get_calculation` | 按任务编号取状态和结果（任务算完后保留一小时） |
 | `compute_status` | 计算接口背后那块 GPU 最近一次探测在不在线、最近 7 天的在线率（不用 key） |
 
@@ -27,7 +27,7 @@
 ## 计算（MolAstria 计算接口）
 
 后三个工具不查数据库，而是真的去算：把分子交给 [MolAstria 计算接口](https://molastria.com/api/#compute)，
-用 UMA、eSEN、AllScAIP、ANI-2x 这些机器学习势算，和网站上的在线模型是同一个队列。
+用 UMA、eSEN、AllScAIP、ANI-2x、AIMNet2 这些机器学习势，以及 GFN-xTB、OpenMM、quacc、phonopy、MolNexTR、DBCata 算（一共 22 个模型），和网站上的在线模型是同一个队列。
 
 - **key：** 在 <https://molastria.com/pro/account.html> 用邮箱登录后生成（免费），放进 `MOLASTRIA_API_KEY`。
   没有 key 时这三个工具里只有 `compute_status` 能用，其余工具不受影响。

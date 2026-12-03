@@ -1263,7 +1263,7 @@
     const log = drawer.querySelector('.cai-log');
     const ready = isReady();
     const intro = ready
-      ? `<strong>${mode === 'catalog' ? '问目录' : '自由提问'}</strong><p>${mode === 'catalog' ? '从 1,600 多条资源里找出处，再让 AI 组织回答。' : '直接向模型提问，适合概念与方法问题。'}</p>`
+      ? `<strong>${mode === 'catalog' ? '问目录' : '自由提问'}</strong><p>${mode === 'catalog' ? '从 2,600 多条资源里找出处，再让 AI 组织回答。' : '直接向模型提问，适合概念与方法问题。'}</p>`
       : '<strong>先配置一个 AI 服务。</strong><p>支持 DeepSeek、Meta Muse 或任意 OpenAI 兼容接口，key 只保存在你的浏览器。</p><button type="button" class="cai-btn primary" data-act="settings">配置 API key</button>';
     const welcome = `<div class="cai-welcome"><div class="cai-intro">${orb()}<div>${intro}</div></div><div class="cai-sugs">${SUGGEST[mode].map((q) => `<button type="button" data-sug="${esc(T(q))}"><i>${svgIcon(ICON[mode], 15)}</i><span>${esc(T(q))}</span><b>${svgIcon(ICON.go, 15)}</b></button>`).join('')}</div></div>`;
     log.innerHTML = history[mode].length ? history[mode].map(renderMsg).join('') : welcome;

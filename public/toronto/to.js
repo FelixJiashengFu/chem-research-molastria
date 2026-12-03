@@ -108,7 +108,7 @@
     </section>
     <footer class="fs-foot"><strong>MolAstria · ${T('多伦多大学 · AI 化学与材料', 'U of T · AI for Chemistry & Materials')}</strong>
       <p>${T('机构和公司的名字归各自所有；这里只用文字，不放标志。发现写错或过时的地方，请在讨论室或 GitHub 告诉我们。', 'Names belong to their owners; this page uses text only, no logos. If anything is wrong or out of date, tell us in the discussion rooms or on GitHub.')}</p>
-      <p><a href="../industry/index.html">${T('AI 化学企业图谱', 'AI chemistry companies')}</a> · <a href="../open-models/index.html">${T('开放模型馆', 'Open Model Hall')}</a> · <a href="../research-atlas/index.html">${T('研究图谱', 'Research Atlas')}</a> · <a href="../lab/index.html">${T('AI 实验室', 'AI Lab')}</a> · <a href="#to-h1">${T('回到顶部', 'Back to top')} <i class="ico-ext ico-up" aria-hidden="true"></i></a></p></footer>`;
+      <p><a href="../industry/index.html">${T('AI 化学企业图谱', 'AI chemistry companies')}</a> · <a href="../open-models/index.html">${T('开放模型馆', 'Open Model Hall')}</a> · <a href="../research-atlas/index.html">${T('研究图谱', 'Research Atlas')}</a> · <a href="../lab/index.html">${T('AI 实验室', 'AI Lab')}</a> · <a href="../chem-ml/index.html#c-sdl">${T('化学机器学习 · 自驱实验室', 'Chemistry ML · self-driving labs')}</a> · <a href="#to-h1">${T('回到顶部', 'Back to top')} <i class="ico-ext ico-up" aria-hidden="true"></i></a></p></footer>`;
   main.setAttribute('translate', 'no');
   for (const el of document.querySelectorAll('[data-zh][data-en]')) { el.textContent = en ? el.dataset.en : el.dataset.zh; el.lang = lang; }
   main.lang = lang;

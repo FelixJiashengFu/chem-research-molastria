@@ -132,6 +132,7 @@ window.MOLASTRIA_VISION = {
           ['live', '开源代码台：九个程序的输入生成、八个程序的输出解读、软件体检；chemdb-agent 把这些能力交给 AI Agent', 'Code Desk: inputs for nine programs, output reading for eight, software health checks; chemdb-agent hands these abilities to AI agents', 'code/index.html'],
           ['live', '全站代码以 MIT 许可开源；桌面版能在本机跑 UMA', 'All site code is open source under MIT; the desktop app can run UMA locally', 'download/index.html'],
           ['live', '代码台的输出解读加 CP2K、NWChem、Q-Chem；从 SMILES 直接生成三维坐标；模型接口算完的结构一键送进输入生成', 'Code Desk: read CP2K, NWChem and Q-Chem outputs; build 3D coordinates straight from SMILES; send a structure from the Model API into input generation in one click', 'code/index.html#input'],
+          ['live', '计算工作台：结构和格式、晶体与表面、反应路径、构象、轨道和弱相互作用、光谱、批量作业脚本都在浏览器里；开源代码台加了 quacc 流水线和晶体声子（phonopy），交给站长电脑上的计算通道去算', 'Workbench: structures and formats, crystals and surfaces, reaction paths, conformers, orbitals and weak interactions, spectra and batch job scripts, all in the browser; the Code Desk adds quacc pipelines and crystal phonons (phonopy), which run on the operator’s own computer', 'workbench/index.html'],
           ['idea', '真有需求以后：租用按需 GPU，给实验室和机构提供有配额、优先级和服务承诺的计算。内容仍然全部免费', 'Once demand is real: rent on-demand GPUs and offer labs and institutions computing with quotas, priority and a service commitment, while all content stays free'],
         ],
       },
@@ -140,9 +141,11 @@ window.MOLASTRIA_VISION = {
         head: ['整理证据，比较方案', 'Organise evidence, compare options'],
         items: [
           ['live', '预印本雷达跟踪 28 个来源的新论文；每周精选给值得读的计算化学论文写点评', 'Preprint Radar follows 28 preprint servers; Weekly Picks adds notes to the computational chemistry papers worth reading', 'radar/index.html'],
-          ['live', '科学大模型 27 个的能力与价格对比；开放模型馆收 11 家公司的开放模型，每条写明许可证和使用条件', 'Capabilities and prices of 27 science LLMs; the Open Model Hall covers open models from 11 companies, each with its licence and terms of use', 'open-models/index.html'],
+          ['live', '科学大模型 27 个的能力与价格对比；开放模型馆收 13 家机构的开放模型，每条写明许可证和使用条件', 'Capabilities and prices of 27 science LLMs; the Open Model Hall covers open models from 13 organisations, each with its licence and terms of use', 'open-models/index.html'],
           ['live', '资源目录和网状查询：数据库、方法和概念之间的关系现算现画', 'The resource catalogue and Network view, which compute how databases, methods and concepts connect', 'hub/network.html'],
           ['live', '讲解手册补到 25 章：量子化学程序、凝聚态第一性原理、波函数分析、课程教材和量子计算各一章，章里的算例都能复现；网状查询记下术语表认不出的词（列表留在你自己的浏览器里，新词匿名报给站长汇总，可以关掉），用来补术语表', 'The handbook now has 25 chapters, with new ones on quantum chemistry programs, first-principles condensed matter, wavefunction analysis, courses and textbooks, and quantum computing, each with worked examples anyone can rerun; the Network view keeps the words the glossary does not know (the list stays in your browser; each new word is reported anonymously so the operator can see what the whole site misses, and you can turn that off) so the glossary can grow', 'manual/index.html#p14b-cat12'],
+          ['live', '文献信息抽取：一组 AI 智能体分工，从反应图读出反应、条件和产率，每一条按规则核对打分', 'Literature Extractor: a team of AI agents reads reactions, conditions and yields off reaction figures, and every row is checked and scored by rules', 'extract/index.html'],
+          ['live', '论文工坊：用自己的 API key 把想法和实验记录写成 LaTeX 论文，找真实文献并核对引用，再模拟审稿', 'Paper Studio: with your own API key, turn ideas and lab notes into a LaTeX paper, find real references and check the citations, then get a simulated review', 'paper/index.html'],
           ['idea', '面向一个具体问题的“证据台”：比如“这个体系该用哪个泛函或机器学习势”，把文献、基准数据和站内能直接跑的计算放在同一页上比较', 'An evidence desk for one concrete question, such as “which functional or machine-learning potential suits this system”, putting the literature, benchmark data and calculations you can run on the site side by side'],
         ],
       },
@@ -151,7 +154,7 @@ window.MOLASTRIA_VISION = {
         head: ['公开方法，培养人', 'Open methods, growing people'],
         items: [
           ['live', '每个取舍都写进公开的决定记录，踩过的坑写进项目说明；问题和质疑走 GitHub Issues', 'Every trade-off goes into a public decision log and every pitfall into the project notes; questions and challenges go to GitHub Issues', 'https://github.com/FelixJiashengFu/chem-research-molastria'],
-          ['live', '从入门到研究的学习路径：讲解手册、教学视频、编程语言区、研习台（AI 家教）、复习卡片和二十个小游戏（五个是 3D 的），全部免费', 'A learning path from first steps to research: the handbook, videos, programming zone, Study Desk (AI tutor), flashcards and twenty games (five of them in 3D), all free', 'learn/index.html'],
+          ['live', '从入门到研究的学习路径：讲解手册；化学学科馆的十四门学科，加上光学、群论、密度泛函理论等二十多个讲解栏目，分章讲解、演示在浏览器里现算；教学视频、编程语言区、研习台（AI 家教）、复习卡片和二十个小游戏（五个是 3D 的）。全部免费', 'A learning path from first steps to research: the handbook; the fourteen chemistry halls plus more than twenty explainer sections such as optics, group theory and DFT, chapter by chapter with demos computed in the browser; videos, the programming zone, the Study Desk (AI tutor), flashcards and twenty games (five of them in 3D). All free', 'learn/index.html'],
           ['live', '云同步：登录后在账号页打开，学习记录、复习卡片、游戏成绩和收藏在同一账号的设备之间同步（免费账号 1 MB，Pro 支持者 10 MB）', 'Cloud sync: switch it on from your account page and your study records, flashcards, game scores and saved items follow you across devices signed in to the same account (1 MB on a free account, 10 MB for Pro supporters)', 'pro/account.html#sync-card'],
           ['idea', '让别人按同样的格式给资源目录、开放模型馆提交条目，经过同样的核对再合并', 'Let others submit catalogue and Open Model Hall entries in the same format, merged after the same checks'],
         ],
@@ -165,7 +168,7 @@ window.MOLASTRIA_VISION = {
       ],
       items: [
         ['知识获取：所有内容免费，开放数据用 CC BY 4.0；付费只换更多的计算和 AI 额度', 'Access to knowledge: all content is free and open data is CC BY 4.0; paying only buys more computing and AI allowance'],
-        ['隐私：偏好和学习记录只存在你自己的浏览器里；计算接口的用量记录不保存分子', 'Privacy: preferences and study records stay in your own browser; compute usage logs do not store molecules'],
+        ['隐私：偏好只存在你自己的浏览器里，学习记录默认也是，自己打开云同步才存到账号；计算接口的用量记录不保存分子', 'Privacy: preferences stay in your own browser, and so do study records unless you switch on cloud sync; compute usage logs do not store molecules'],
         ['公共信任：不把规划写成现状。关于页上只有 MolAstria 一项标“已上线”，这一页也一样分开写', 'Public trust: plans are never written up as facts. On the About page only MolAstria is marked live, and this page keeps the same line'],
       ],
     },

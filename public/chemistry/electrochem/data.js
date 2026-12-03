@@ -91,7 +91,7 @@ window.MOLASTRIA_CHEM = {
         ],
         a: ['约 0.39（实测约 0.40，但对 2:2 电解质在这个浓度极限公式已开始偏离，离子缔合也不能忽略）。', 'About 0.39 (measured values are near 0.40, but for a 2:2 electrolyte the limiting law is already drifting at this concentration and ion pairing cannot be ignored).'],
       },
-      site: [['chemistry/physical/index.html#c-solutions', ['03 物理化学 · 溶液', '03 Physical · solutions']]],
+      site: [['chemistry/physical/index.html#c-solutions', ['03 物理化学 · 溶液', '03 Physical · solutions']], ['em/index.html#c-solvation', ['电磁学与介电 · 连续介质溶剂化模型', 'Electromagnetism & Dielectrics · continuum solvation models']]],
       refs: ['gouy1910', 'chapman1913'],
     },
     {

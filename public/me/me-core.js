@@ -12,8 +12,8 @@
   // 记录的种类：页面调用 window.MolAstriaActivity(kind) 时用。不认识的种类记成 other。
   const KINDS = ['learn', 'practice', 'review', 'quiz', 'check', 'play', 'read', 'code', 'other'];
   const KIND_NAMES = {
-    learn: ['研习台', 'Study Desk'], practice: ['练习', 'Practice'], review: ['复习卡片', 'Flashcards'], quiz: ['公式题', 'Formula questions'],
-    check: ['过关自测', 'Self-checks'], play: ['游乐场', 'Playground'], read: ['读手册', 'Handbook'], code: ['代码台', 'Code Desk'], other: ['其他', 'Other']
+    learn: ['研习台', 'Study Desk'], practice: ['练习', 'Practice'], review: ['复习卡片', 'Flashcards'], quiz: ['做题', 'Questions answered'],
+    check: ['过关自测', 'Self-checks'], play: ['游乐场', 'Playground'], read: ['读章节', 'Chapters read'], code: ['代码台', 'Code Desk'], other: ['其他', 'Other']
   };
   // 各栏目的总数，tools/me-test.mjs 核对它们和数据文件对得上（数据改了，测试会提醒改这里）。
   const TOTALS = { qpCheck: 48, fmCheck: 34, qaCheck: 42, qpQuiz: 25, fmQuiz: 20 };

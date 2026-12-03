@@ -93,7 +93,7 @@ window.MOLASTRIA_CHEM = {
         ],
         a: ['速率减半。提高底物浓度可以抵消竞争性抑制：底物很多时速率仍能接近 V_max。', 'The rate halves. More substrate overcomes competitive inhibition: at high substrate the rate still approaches V_max.'],
       },
-      site: [['chemistry/physical/index.html#c-kinetics', ['03 物理化学 · 动力学', '03 Physical · kinetics']]],
+      site: [['chemistry/physical/index.html#c-kinetics', ['03 物理化学 · 动力学', '03 Physical · kinetics']], ['catalysts/index.html#c-denovo', ['人工催化剂 · 从头设计的酶', 'Artificial Catalysts · de novo enzymes']]],
       refs: ['radzicka1995', 'pauling1948', 'briggs1925', 'lineweaver1934'],
     },
     {
@@ -212,7 +212,7 @@ window.MOLASTRIA_CHEM = {
         ],
         a: ['约 −51 kJ/mol；再降 11 kJ/mol（两三个好的氢键或盐桥）就能把亲和力提高 100 倍。', 'About −51 kJ/mol; another 11 kJ/mol (two or three good hydrogen bonds or salt bridges) buys a 100-fold gain.'],
       },
-      site: [['spectra/index.html#m-cryoem', ['谱图馆 · 冷冻电镜', 'Spectra Hall · cryo-EM']], ['models/index.html', ['模型接口', 'Model interface']], ['open-models/index.html', ['开放模型馆', 'Open Model Hall']]],
+      site: [['spectra/index.html#m-cryoem', ['谱图馆 · 冷冻电镜', 'Spectra Hall · cryo-EM']], ['models/index.html', ['模型接口', 'Model interface']], ['open-models/index.html', ['开放模型馆', 'Open Model Hall']], ['protein-design/index.html', ['AI 蛋白质设计', 'AI Protein Design']]],
       refs: ['jumper2021', 'huang2016'],
     },
   ],

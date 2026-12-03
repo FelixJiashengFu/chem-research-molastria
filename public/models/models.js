@@ -1,6 +1,7 @@
-/* 量子化学模型接口：站长电脑上的 15 个机器学习势和 xTB 的 4 种方法，经账号服务（/uma/*，在线模型 API v3）排队计算。
-   五个窗口按模型类别分：① 带电荷与自旋的分子模型 ② 中性分子通用模型 ③ 有机分子力场 ④ 分子性质模型 ⑤ 半经验量子化学（xTB）。
-   ⑥ 蛋白质分子动力学；⑦ 合金表面吸附结构（DBCata）是自成一体的面板，在 dbcata.js（EXTRA），这里只切换和转交 health。
+/* 量子化学模型接口：站长电脑上的 16 个机器学习势、xTB 的 4 种方法和 OpenMM，经账号服务（/uma/*，在线模型 API v3）排队计算。
+   一共七个窗口。这里的 GROUPS 是前六个，按模型类别分：① 带电荷与自旋的分子模型 ② 中性分子通用模型 ③ 有机分子力场
+   ④ 分子性质模型 ⑤ 半经验量子化学（xTB）⑥ 蛋白质分子动力学（OpenMM）。⑦ 合金表面吸附结构（DBCata）是自成一体的面板，
+   在 dbcata.js（EXTRA），这里只切换和转交 health。
    RDKit 与 lab/chem.js 共用。页面只决定能不能提交；次数、许可和每人一个任务由账号服务和站长电脑检查。 */
 (() => {
   'use strict';
@@ -95,7 +96,7 @@
     charged: { name: '带电荷与自旋的分子模型', charged: true, models: ['uma-s-1p2p1', 'uma-s-1p2', 'uma-s-1p2p1-ft-d4rev', 'allscaip-md-conserving-all-omol', 'allscaip-md-direct-all-omol', 'aimnet2'], jobs: [...GEOM, 'ipea', 'spin', 'bde', 'pa', 'flow'],
       intro: '① 这些模型在 OMol25 的不同电荷态和自旋态上训练，实测电荷态之间的能量差可靠：可以算离子、自由基和开壳层分子，以及电离能、电子亲和能、自旋态能隙、键解离能和质子亲和能。AIMNet2 也算离子，但只算闭壳层分子（不算自由基）。' },
     neutral: { name: '中性分子通用模型', charged: false, models: ['uma-s-1p1', 'esen-sm-conserving-all-omol', 'esen-sm-direct-all-omol', 'esen-md-direct-all-omol', 'mace-omol-0'], jobs: GEOM,
-      intro: '② 同样在 OMol25 上训练、覆盖 83 种元素，但实测它们给不同电荷态的能量差不可靠，所以只算中性闭壳层分子：结构、频率、构象、扫描、动力学和反应能。带电荷或有未成对电子的分子请用窗口 ①。' },
+      intro: '② 同样在 OMol25 上训练、覆盖 83 种元素，但实测它们给不同电荷态的能量差不可靠，所以只算中性闭壳层分子：结构、频率、构象、扫描、动力学、反应能和过渡态。带电荷或有未成对电子的分子请用窗口 ①。' },
     organic: { name: '有机分子力场', charged: false, models: ['mace-off23-small', 'mace-off23-medium', 'mace-off23-large', 'ani-2x', 'gfn-ff'], jobs: GEOM,
       intro: '③ 为有机分子训练的力场，只认识少数元素（MACE-OFF23：H C N O F P S Cl Br I；ANI-2x：H C N O F S Cl），只算中性闭壳层分子。MACE-OFF23 是和 OMol25 系列相互独立的对照。GFN-FF 是 xTB 一系的通用力场，几乎认识所有元素。' },
     props: { name: '分子性质模型', charged: false, models: ['mace-mdp'], jobs: ['polar', 'ir'],

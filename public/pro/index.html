@@ -48,10 +48,11 @@
       <p class="pitch">不登录也能用全部内容；用邮箱登录，每天的额度更多。</p>
       <a class="btn primary" href="account.html">用邮箱免费登录</a>
       <ul class="feat">
-        <li><b>全部内容免费</b>：搜索、关系网、讲解手册、数据库、期刊、教学视频</li>
+        <li><b>全部内容免费</b>：搜索、关系网、讲解手册、化学学科馆和各讲解栏目、谱图馆、开源代码台和计算工作台、数据库、期刊、教学视频</li>
         <li>每周精选完整一期，免费订阅邮件 <span class="st ok" data-live="digest">开通即享</span></li>
         <li>在线模型每天 100 次（不登录 40 次），含 ANI-2x <span class="st ok">开通即享</span></li>
         <li>每天 5 次免配 key 的 AI 问答 <span class="st ok" data-live="free-ai">开通即享</span></li>
+        <li>云同步 1 MB、计算接口的 API key、在讨论室发言</li>
         <li>自带 DeepSeek / Muse key 的 AI 助手，永久免费</li>
         <li>Windows / macOS 桌面版</li>
       </ul>
@@ -67,6 +68,7 @@
         <li><b>包含免费账号的全部内容</b></li>
         <li>AI 托管额度：免配 key，每月 300 次带出处问答 <span class="st dev" data-live="hosted">开发中</span></li>
         <li>在线模型每天 200 次 <span class="st ok">开通即享</span></li>
+        <li>云同步 10 MB（学习记录、复习卡片、收藏在设备之间同步）</li>
         <li>问题和功能需求优先处理</li>
         <li>以后需要服务器或 GPU 的新服务，额度同样按这一档给</li>
       </ul>
@@ -104,11 +106,11 @@
     <div class="table-wrap"><table>
       <thead><tr><th>每档能用多少</th><th>不登录</th><th>免费账号</th><th>Pro 支持者</th></tr></thead>
       <tbody>
-        <tr><td>搜索、关系网、讲解手册、数据库、期刊、教学视频</td><td>✓</td><td>✓</td><td>✓</td></tr>
+        <tr><td>搜索、关系网、讲解手册和各讲解栏目、数据库、期刊、教学视频、开源代码台和计算工作台</td><td>✓</td><td>✓</td><td>✓</td></tr>
         <tr><td>每周精选完整一期</td><td>✓ 网页上看</td><td>✓ 可订阅邮件</td><td>✓ 可订阅邮件</td></tr>
         <tr><td>AI 助手（自带 key，直连服务商）</td><td>✓ 永久免费</td><td>✓</td><td>✓</td></tr>
         <tr><td>AI 托管额度（免配 key，DeepSeek V4.1 Flash-1017）</td><td>—</td><td>每天 5 次</td><td>每月 300 次</td></tr>
-        <tr><td>在线模型：UMA、OMol25 系列、ANI-2x</td><td>每天 40 次</td><td>每天 100 次</td><td>每天 200 次</td></tr>
+        <tr><td>在线模型：UMA、OMol25 系列、AIMNet2、ANI-2x、xTB、OpenMM 等（MACE 以外的全部）</td><td>每天 40 次</td><td>每天 100 次</td><td>每天 200 次</td></tr>
         <tr><td>在线模型：MACE 系列（学术许可）</td><td>每天 40 次</td><td>每天 40 次</td><td>每天 40 次</td></tr>
         <tr><td>云同步（学习记录、复习卡片、收藏在设备之间同步）</td><td>—</td><td>1 MB</td><td>10 MB</td></tr>
         <tr><td>问题和需求优先处理</td><td>—</td><td>—</td><td>✓</td></tr>
@@ -120,7 +122,7 @@
   <section class="compare funds" aria-labelledby="funds-h">
     <h2 id="funds-h">钱花在哪</h2>
     <ul class="feat">
-      <li><b>GPU 和电费：</b>15 个在线模型跑在站长自己的显卡上，对所有人开放。</li>
+      <li><b>GPU 和电费：</b>27 项在线模型跑在站长自己的电脑和显卡上，对所有人开放。</li>
       <li><b>AI 费用：</b>免配 key 的托管问答和每周精选的解读都按次付给 DeepSeek。</li>
       <li><b>服务和发信：</b>账号服务、登录验证码和每周精选邮件的发送，量大了都要升级付费套餐。</li>
       <li><b>持续开发：</b>新栏目、桌面版、数据每周更新，以及以后的代码签名。</li>
@@ -135,7 +137,7 @@
   </section>
 
   <section class="download-band" aria-labelledby="dl-h">
-    <div><p class="eyebrow">DESKTOP</p><h2 id="dl-h">桌面版：离线浏览，接本地模型更方便</h2><p class="muted">完整的目录、讲解和 AI 实验室装进一个应用；在应用里调用本机的 Ollama / vLLM 不受浏览器跨域限制。免费下载。</p></div>
+    <div><p class="eyebrow">DESKTOP</p><h2 id="dl-h">桌面版：离线浏览，接本地模型更方便</h2><p class="muted">整个网站装进一个应用：目录、讲解手册和各学科栏目、工具和 AI 实验室；在应用里调用本机的 Ollama / vLLM 不受浏览器跨域限制。免费下载。</p></div>
     <div class="dl-buttons">
       <a class="dl" data-os="win" href="https://github.com/FelixJiashengFu/chem-research-molastria/releases/latest/download/MolAstria-Windows-x64-setup.exe"><svg viewBox="0 0 24 24" aria-hidden="true"><path d="M3 5.5 10.5 4.4v7.1H3Zm8.5-1.2L21 3v8.5h-9.5ZM3 12.5h7.5v7.1L3 18.5Zm8.5 0H21V21l-9.5-1.3Z" fill="currentColor"/></svg><span><b>下载 Windows 版</b><small>Windows 10 / 11 · 64 位</small></span></a>
       <a class="dl" data-os="mac" href="https://github.com/FelixJiashengFu/chem-research-molastria/releases/latest/download/MolAstria-macOS-universal.dmg"><svg viewBox="0 0 24 24" aria-hidden="true"><path d="M16.4 12.6c0-2.4 2-3.6 2.1-3.7-1.1-1.7-2.9-1.9-3.5-1.9-1.5-.2-2.9.9-3.7.9-.8 0-1.9-.9-3.2-.8A4.7 4.7 0 0 0 4.2 9.5c-1.7 3-.4 7.3 1.2 9.7.8 1.2 1.8 2.5 3 2.4 1.2 0 1.7-.8 3.1-.8 1.5 0 1.9.8 3.2.8 1.3 0 2.1-1.2 2.9-2.4.9-1.3 1.3-2.6 1.3-2.7 0 0-2.5-1-2.5-3.9ZM14 5.5c.7-.8 1.1-1.9 1-3-1 .1-2.1.7-2.8 1.5-.6.7-1.2 1.8-1 2.9 1 .1 2.1-.6 2.8-1.4Z" fill="currentColor"/></svg><span><b>下载 Mac 版</b><small>macOS 11+ · Apple 芯片与 Intel 通用</small></span></a>
@@ -146,14 +148,14 @@
   <section class="faq" aria-labelledby="faq-h">
     <h2 id="faq-h">常见问题</h2>
     <details><summary>为什么这么多东西免费？</summary><p>计算化学的资料本来就应该谁都能用。开放的东西被用得越多越有价值；真正花钱的是“提供服务”：GPU、AI 调用、服务器和发信。所以 MolAstria 像 OpenAlex 一样，内容免费，按服务的量分档，支持者多付一点，让所有人继续免费用。</p></details>
-    <details><summary>免费账号和不登录有什么区别？</summary><p>内容完全一样。登录后每天的在线模型次数从 40 次变成 100 次，可以订阅每周精选邮件，还有每天 5 次免配 key 的 AI 问答。登录只要邮箱和 6 位验证码，不需要密码，也不用付款。</p></details>
+    <details><summary>免费账号和不登录有什么区别？</summary><p>内容完全一样。登录后每天的在线模型次数从 40 次变成 100 次，可以订阅每周精选邮件，还有每天 5 次免配 key 的 AI 问答；还能打开云同步（1 MB）、生成计算接口的 API key、在讨论室发言。登录只要邮箱和 6 位验证码，网页上也可以直接用 Google 账号登录，不需要密码，也不用付款。</p></details>
     <details><summary>我以前买过 Pro，有什么变化？</summary><p>你的权益只多不少：AI 托管额度、在线模型次数照旧，价格和续费日期不变。以前价格页上写着“开发中、上线后自动开通”的功能（云同步、深度工作流库），上线时照样给你，不另收费。云同步已经上线，在账号页打开。</p></details>
     <details><summary>付款安全吗？</summary><p>付款在 Stripe 的托管结账页完成，卡号和支付账户信息由 Stripe 处理，MolAstria 的网站和服务器都接触不到。Stripe 会把收据发到你填写的邮箱。</p></details>
     <details><summary>支持哪些付款方式？</summary><p>银行卡（Visa、Mastercard、American Express 等）、Apple Pay、Google Pay。暂时还不支持支付宝和微信支付。</p></details>
     <details><summary>可以退款吗？</summary><p>付款后 14 天内无理由全额退款。详见 <a href="refund.html">退款政策</a>。</p></details>
     <details><summary>免费的部分以后会变少吗？</summary><p>不会。已经免费的内容会一直免费，自带 key 使用 AI 也永久免费。额度的具体数字可能随成本调整，调整会在这一页写明。</p></details>
     <details><summary>能开发票或用于报销吗？</summary><p>Stripe 会自动发送收据，可以用于报销。暂不支持对公转账；需要正式发票请通过下方联系方式说明单位抬头。</p></details>
-    <details><summary>买了以后在哪里用？</summary><p>付款完成回到本站时，这台设备会自动登录。换电脑、换浏览器或在桌面版里，打开 <a href="account.html">账号页</a>，用付款邮箱收 6 位验证码登录即可。登录后 AI 助手的设置里会出现“MolAstria 托管”，不用自备 key。</p></details>
+    <details><summary>买了以后在哪里用？</summary><p>付款完成回到本站时，这台设备会自动登录。换电脑、换浏览器或在桌面版里，打开 <a href="account.html">账号页</a>，用付款邮箱收 6 位验证码登录即可；在网页上，如果付款邮箱就是你的 Google 账号，也可以直接用 Google 登录。登录后 AI 助手的设置里会出现“MolAstria 托管”，不用自备 key。</p></details>
     <details><summary>怎么取消订阅？</summary><p>Stripe 收据邮件里有管理订阅的链接，可以随时取消，当前周期结束后不再续费。取消后账号还在，变回免费账号。</p></details>
   </section>
 

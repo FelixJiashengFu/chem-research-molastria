@@ -121,7 +121,7 @@
         g.save(); g.globalAlpha = out * ease(u / 0.4); text(tx(names[k][1], names[k][2]) + '  ' + mol.formula, X(3480), b.y0 + 18, { color: P.ink, size: 12 }); g.restore();
         frame(b); xticks(b, [4000, 3500, 3000, 2500, 2000, 1500, 1000, 500], X, tx('波数 / cm⁻¹', 'wavenumber / cm⁻¹')); vtext(tx('红外强度', 'IR intensity'), 14, (b.y0 + b.y1) / 2);
       } },
-    { id: 'benzene', href: 'chemistry/organic/index.html', sec: ['化学学科馆 · 有机化学', 'Chemistry Halls · Organic'], q: ['苯环上的六个 π 电子，属于哪个碳？', 'Which carbon owns benzene’s six π electrons?'],
+    { id: 'benzene', href: 'chemistry/organic/index.html', sec: ['化学学科馆 · 有机化学', 'Chemistry Disciplines · Organic'], q: ['苯环上的六个 π 电子，属于哪个碳？', 'Which carbon owns benzene’s six π electrons?'],
       cap: ['苯的三个占据 π 轨道和它们加起来的电子密度（Hückel 分子轨道，环平面上方 0.8 a₀）。加起来以后，六个碳一模一样。', 'Benzene’s three occupied π orbitals and the density they add up to (Hückel orbitals, 0.8 a₀ above the ring). Summed, all six carbons are alike.'],
       still: 7.6, draw(t) {
         const R = 5.4, s = square(R, [-4, -2, 0, 2, 4], ['x / a₀', 'y / a₀'], tx('密度', 'density')), k = Math.floor(t / 2.2) % 4, u = t % 2.2, z = 0.8;
@@ -240,7 +240,7 @@
         g.fillStyle = P.ink; g.fillRect(Math.round(X(M.H2.re)), b.y1 - 9, 1, 9); text('rₑ = 0.74 Å', X(M.H2.re) + 44, b.y1 - 7, { color: P.ink });
         frame(b); xticks(b, [0.5, 1, 1.5, 2, 2.5, 3, 3.5], X, tx('H–H 距离 / Å', 'H–H distance / Å'), (v) => v.toFixed(1)); yticks(b, [0, 1, 2, 3, 4, 5], Y, tx('能量 / eV', 'energy / eV'));
       } },
-    { id: 'maxwell', href: 'chemistry/physical/index.html', sec: ['化学学科馆 · 物理化学', 'Chemistry Halls · Physical'], q: ['室温下，氮气分子跑得有多快？', 'How fast do nitrogen molecules fly at room temperature?'],
+    { id: 'maxwell', href: 'chemistry/physical/index.html', sec: ['化学学科馆 · 物理化学', 'Chemistry Disciplines · Physical'], q: ['室温下，氮气分子跑得有多快？', 'How fast do nitrogen molecules fly at room temperature?'],
       cap: ['N₂ 的麦克斯韦–玻尔兹曼速率分布。300 K 时最常见的速率是 422 m/s，比声音还快；温度越高，分布越扁越宽。', 'The Maxwell–Boltzmann speed distribution of N₂. At 300 K the most common speed is 422 m/s, faster than sound; the hotter the gas, the flatter and wider the curve.'],
       still: 2.55, draw(t) {
         const ph = (t % 9) / 9, T = 100 * Math.pow(10, ph < 0.5 ? ease(ph * 2) : ease(2 - ph * 2)), b = box(), VM = 2000, X = (v) => b.x0 + v / VM * b.w, Y = (f) => b.y1 - f / 3.7e-3 * b.h;
