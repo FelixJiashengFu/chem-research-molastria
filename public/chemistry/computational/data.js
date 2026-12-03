@@ -143,7 +143,7 @@ window.MOLASTRIA_CHEM = {
         ],
         a: ['粗估约 60 kJ/mol，误差棒至少 ±10 kJ/mol；报告时写清泛函、基组、色散校正和对照方法。', 'Roughly 60 kJ/mol with an error bar of at least ±10 kJ/mol; report the functional, basis set, dispersion correction and reference method.'],
       },
-      site: [['spectra/index.html', ['谱图馆：DFT 计算的红外、拉曼、紫外谱', 'Spectra Hall: DFT-computed IR, Raman and UV spectra']], ['code/index.html', ['开源代码台', 'Code Desk']], ['manual/index.html#p12-cat10a', ['讲解手册 · 计算引擎', 'Handbook · computational engines']]],
+      site: [['spectra/index.html', ['谱图馆：DFT 计算的红外、拉曼、紫外谱', 'Spectra Hall: DFT-computed IR, Raman and UV spectra']], ['code/index.html', ['开源代码台', 'Code Desk']], ['manual/index.html#p12-cat10a', ['讲解手册 · 计算引擎', 'Handbook · computational engines']], ['dft/index.html', ['密度泛函理论：十章和十二个现算的演示', 'Density Functional Theory: ten chapters and twelve live demos']]],
       refs: ['hohenberg1964', 'kohn1965', 'becke1993', 'lee1988', 'perdew1996', 'grimme2010'],
     },
     {
@@ -169,7 +169,7 @@ window.MOLASTRIA_CHEM = {
         ],
         a: ['120 K，τ ≈ 2.2 ps；约化步长 0.005 相当于约 11 fs。', '120 K and τ ≈ 2.2 ps; a reduced step of 0.005 corresponds to about 11 fs.'],
       },
-      site: [['models/index.html', ['模型接口：OpenMM 蛋白质动力学', 'Model API: OpenMM protein dynamics']], ['chemistry/physical/index.html#c-statmech', ['03 物理化学 · 统计热力学', '03 Physical · statistical thermodynamics']]],
+      site: [['models/index.html', ['模型接口：OpenMM 蛋白质动力学', 'Model API: OpenMM protein dynamics']], ['chemistry/physical/index.html#c-statmech', ['03 物理化学 · 统计热力学', '03 Physical · statistical thermodynamics']], ['md/index.html', ['分子动力学与自由能：十章', 'Molecular Dynamics & Free Energy: ten chapters']]],
       refs: ['alder1957', 'rahman1964', 'verlet1967', 'warshel1976', 'car1985'],
     },
     {
@@ -192,7 +192,7 @@ window.MOLASTRIA_CHEM = {
         ],
         a: ['约半小时对约 19 年（量级估计，具体数字因硬件和程序而异）。', 'About half an hour against about 19 years (order-of-magnitude estimates; real numbers depend on hardware and code).'],
       },
-      site: [['models/index.html', ['模型接口：UMA、MACE、xTB', 'Model API: UMA, MACE, xTB']], ['open-models/index.html', ['开放模型馆', 'Open Model Hall']], ['quantum/algorithms/index.html', ['量子算法展馆', 'Quantum Algorithms pavilion']], ['scimodels/index.html', ['科学大模型', 'Science LLMs']]],
+      site: [['models/index.html', ['模型接口：UMA、MACE、xTB', 'Model API: UMA, MACE, xTB']], ['open-models/index.html', ['开放模型馆', 'Open Model Hall']], ['quantum/algorithms/index.html', ['量子算法展馆', 'Quantum Algorithms pavilion']], ['scimodels/index.html', ['科学大模型', 'Science LLMs']], ['nequip/index.html', ['NequIP：等变神经网络势', 'NequIP: equivariant neural-network potentials']], ['chem-ml/index.html', ['化学机器学习', 'Chemistry ML']]],
       refs: ['behler2007', 'smith2017'],
     },
   ],

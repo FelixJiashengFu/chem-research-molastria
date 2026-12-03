@@ -1,0 +1,79 @@
+<!doctype html>
+<html lang="zh-CN"><head><meta charset="utf-8"><title>MolAstria README banner</title>
+<!-- README banner, rendered to docs/media/readme/banner-light.webp and banner-dark.webp by tools/readme/shots.mjs
+     (open with ?theme=dark for the dark one). Numbers and plates are in BANNER below; the plates are the README's own
+     screenshots in docs/media/readme/. Fonts: Gelasio is metric-compatible with Georgia (the site's numeral face). -->
+<style>
+@import url('https://fonts.googleapis.com/css2?family=Gelasio:ital,wght@0,400;0,500;1,400&family=Noto+Serif+SC:wght@500;700&family=IBM+Plex+Mono:wght@400;500&display=block');
+:root{--paper:#f6f5ee;--surface:#fdfcf8;--ink:#1c3a2f;--ink-2:#30493e;--muted:#5f6f63;--faint:#8a978c;--line:#d8dfd2;--gold:#a67d42;--gold-ink:#86622f;--plate:#ffffff;--shadow:rgba(28,58,47,.16);--star:#1c3a2f;--mark-bg:#1c3a2f;--mark-fg:#f3f1ea}
+:root[data-theme=dark]{--paper:#0f1512;--surface:#161e1a;--ink:#e3e9df;--ink-2:#c9d3c8;--muted:#9aa99e;--faint:#748378;--line:#2a3731;--gold:#d5a85d;--gold-ink:#d5a85d;--plate:#161e1a;--shadow:rgba(0,0,0,.55);--star:#e3e9df;--mark-bg:#e3e9df;--mark-fg:#101613}
+html,body{margin:0;width:1280px;height:640px;overflow:hidden;background:var(--paper);color:var(--ink);-webkit-font-smoothing:antialiased}
+.wrap{position:relative;width:1280px;height:640px;box-sizing:border-box}
+svg.sky{position:absolute;inset:0;pointer-events:none}
+.copy{position:absolute;left:72px;top:70px;width:560px}
+.brand{display:flex;align-items:center;gap:20px}
+.brand svg{flex:none;border-radius:18px;box-shadow:0 10px 24px var(--shadow)}
+.word{font:400 74px/1 Gelasio,Georgia,serif;letter-spacing:.5px}
+.word i{letter-spacing:1.5px}
+.tag{margin:20px 0 0;white-space:nowrap;font:italic 400 20px/1.35 Gelasio,Georgia,serif;color:var(--muted);letter-spacing:.3px}
+.zh{margin:40px 0 0;font:700 40px/1.32 "Noto Serif SC",serif;letter-spacing:2px;color:var(--ink)}
+.zh span{display:block}
+.zh span+span{color:color-mix(in srgb,var(--ink) 62%,var(--gold))}
+.rule{width:96px;height:2px;background:var(--gold);margin:38px 0 24px;border-radius:2px}
+.stats{display:flex;gap:30px}
+.stats div{display:flex;flex-direction:column;gap:7px}
+.stats b{font:400 40px/1 Gelasio,Georgia,serif;letter-spacing:-.5px;color:var(--ink)}
+.stats small{font:500 11.5px/1.35 "IBM Plex Mono",monospace;letter-spacing:.6px;text-transform:uppercase;color:var(--muted)}
+.stats small em{display:block;font:500 13px/1.3 "Noto Serif SC",serif;font-style:normal;letter-spacing:1px;text-transform:none;color:var(--ink-2)}
+.plates{position:absolute;left:672px;top:0;width:580px;height:640px}
+.plate{position:absolute;width:280px;background:var(--plate);border-radius:12px;box-shadow:0 18px 38px -14px var(--shadow),0 0 0 1px var(--line);overflow:hidden}
+.plate img{display:block;width:100%;aspect-ratio:16/10;object-fit:cover;object-position:top left}
+.plate p{margin:0;padding:8px 12px 9px;display:flex;justify-content:space-between;align-items:baseline;gap:8px;font:500 10.5px/1.2 "IBM Plex Mono",monospace;letter-spacing:.8px;color:var(--muted);border-top:1px solid var(--line)}
+.plate p b{font-weight:500;color:var(--gold-ink)}
+.plate p span{font:500 11.5px/1.2 "Noto Serif SC",serif;letter-spacing:.5px;color:var(--ink-2);white-space:nowrap}
+</style></head>
+<body><div class="wrap">
+<svg class="sky" viewBox="0 0 1280 640" id="sky"></svg>
+<div class="copy">
+  <div class="brand"><svg width="86" height="86" viewBox="0 0 40 40" aria-hidden="true"><rect width="40" height="40" rx="9" style="fill:var(--mark-bg)"/><g fill="none" style="stroke:var(--mark-fg)" stroke-linejoin="round"><ellipse cx="19" cy="21" rx="15" ry="5.6" transform="rotate(-28 19 21)" stroke-width=".75" opacity=".7"/><path d="M19 11.2 27.5 16.1v9.8L19 30.8l-8.5-4.9v-9.8Z" stroke-width="1.7"/><circle cx="19" cy="21" r="4.9" stroke-width="1"/></g><g style="fill:var(--mark-fg)"><circle cx="5.7" cy="26" r="1.3"/><path d="M30.6 5.2c.45 2.9 1.5 3.95 4.4 4.4-2.9.45-3.95 1.5-4.4 4.4-.45-2.9-1.5-3.95-4.4-4.4 2.9-.45 3.95-1.5 4.4-4.4Z"/><circle cx="35" cy="17.5" r=".7"/></g></svg>
+  <div class="word">Mol<i>Astria</i></div></div>
+  <p class="tag">Integrated Chemical Research &amp; Computing Foundry</p>
+  <p class="zh"><span>找数据，读方法。</span><span>研究，从这里连起来。</span></p>
+  <div class="rule"></div>
+  <div class="stats" id="stats"></div>
+</div>
+<div class="plates" id="plates"></div>
+</div>
+<script>
+// Everything that changes lives here. Plates: [image file in docs/media/readme/, FIG caption (English, mono), Chinese name].
+const BANNER = window.BANNER || {
+  stats: [['2,600+', 'resources', '条资源'], ['58', 'sections', '个栏目'], ['390+', 'live demos', '个现算演示'], ['27', 'online models', '项在线模型']],
+  plates: [
+    ['explore-spectra.webp', 'Spectra Hall', '谱图馆'],
+    ['explore-optics.webp', 'Optics', '光学'],
+    ['tools-workbench.webp', 'Workbench', '计算工作台'],
+    ['explore-walkthrough.webp', 'NMR walkthrough', '逐步解谱'],
+    ['explore-macro.webp', 'Heat, Statistics & Flow', '热、统计与流体'],
+    ['models-world.webp', 'World Models', '世界模型'],
+  ],
+};
+const dark = /theme=dark/.test(location.search);
+if (dark) document.documentElement.dataset.theme = 'dark';
+document.getElementById('stats').innerHTML = BANNER.stats.map(([n, en, zh]) => `<div><b>${n}</b><small>${en}<em>${zh}</em></small></div>`).join('');
+// Two columns of three plates, the second column dropped by half a plate and both running off the top and bottom
+// edges: a contact sheet of figures.
+const pos = [[0, -78], [0, 140], [0, 358], [300, 30], [300, 248], [300, 466]];
+document.getElementById('plates').innerHTML = BANNER.plates.map(([img, en, zh], i) => {
+  const [x, y] = pos[i] || [0, 0];
+  return `<figure class="plate" style="left:${x}px;top:${y}px;margin:0"><img src="../../docs/media/readme/${img}" alt=""><p><b>FIG. ${String(i + 1).padStart(2, '0')}</b><span>${zh}</span></p></figure>`;
+}).join('');
+// Deterministic star field and a faint benzene constellation behind the copy, as on the site's pages.
+let s = 7; const r = () => (s = (s * 16807) % 2147483647) / 2147483647;
+let g = '';
+for (let i = 0; i < 170; i++) g += `<circle cx="${(r() * 1280).toFixed(1)}" cy="${(r() * 640).toFixed(1)}" r="${(0.5 + r() * 1.1).toFixed(2)}" style="fill:var(--star)" opacity="${(0.06 + r() * 0.22).toFixed(2)}"/>`;
+const cx = 600, cy = 150, R = 30, pts = [...Array(6)].map((_, i) => [cx + R * Math.cos(Math.PI / 3 * i - Math.PI / 2), cy + R * Math.sin(Math.PI / 3 * i - Math.PI / 2)]);
+g += `<path d="${pts.map((p, i) => (i ? 'L' : 'M') + p.join(',')).join('')}Z" fill="none" style="stroke:var(--gold)" stroke-opacity=".45" stroke-width="1.2"/>`;
+g += pts.map(([x, y]) => `<circle cx="${x}" cy="${y}" r="2.6" style="fill:var(--gold)" opacity=".7"/>`).join('');
+document.getElementById('sky').innerHTML = g;
+</script>
+</body></html>

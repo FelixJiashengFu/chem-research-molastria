@@ -312,7 +312,7 @@
  "查看适配器、MCP 工具与源码下载，区分已实现和待完成能力。": [
   "index.html"
  ],
- "04 / 闭环发现 · 新": [
+ "04 / 闭环发现": [
   "index.html"
  ],
  "AI 实验室": [
@@ -326,7 +326,7 @@
  "让 Muse 或 DeepSeek 提出电解液溶剂分子，RDKit 过滤，按可靠性分配 DFT 验证。": [
   "index.html"
  ],
- "05 / Meta × 化学 · 新": [
+ "05 / Meta × 化学": [
   "index.html"
  ],
  "Muse 从图片识别分子结构、生成在自己 GPU 上跑 UMA 的脚本，以及 FAIR Chemistry 开放的模型和数据集": [
@@ -336,11 +336,21 @@
   "index.html",
   "radar/app/app.js"
  ],
+ "CONTENTS · 全部栏目": [
+  "index.html"
+ ],
+ "站里有什么": [
+  "index.html"
+ ],
  "由 ChemDB Atlas 与 ChemVis Hub 合并而来": [
   "index.html"
  ],
  "保留原始来源与原文链接，重复地址合并展示。": [
   "index.html"
+ ],
+ "全部栏目": [
+  "index.html",
+  "shared-nav.js"
  ],
  "资源目录（静态页）": [
   "index.html"
@@ -595,7 +605,7 @@
  "加载更多资源": [
   "atlas/index.html"
  ],
- "目录来自你提供的成果包（2026-10-27），接入状态按 chemdb-agent 0.2.0 核对（2026-11-06）；本页不联网测试外部端点。": [
+ "目录来自你提供的成果包（2026-10-27），接入状态按 chemdb-agent 0.3.0 核对（2026-11-09）；本页不联网测试外部端点。": [
   "atlas/index.html"
  ],
  "“已有接入模块”表示 chemdb-agent 里有实现并通过了测试；各数据源的实测情况见 Agent 工程页。": [
@@ -714,7 +724,7 @@
  "用机器学习势计算": [
   "atlas/index.html"
  ],
- "run_calculation 把分子（SMILES 或 XYZ）交给 MolAstria 计算接口，用 UMA、eSEN、AllScAIP、ANI-2x 做单点、优化、频率等 11 种计算；get_calculation 取结果，compute_status 看 GPU 在不在线。需要免费的 MOLASTRIA_API_KEY；算力是站长电脑上的 RTX 2080，尽力而为，可能离线。": [
+ "run_calculation 把分子（SMILES 或 XYZ）交给 MolAstria 计算接口，用 UMA、eSEN、AllScAIP、AIMNet2、ANI-2x、xTB 等 22 个在线模型做单点、优化、频率、过渡态、蛋白质分子动力学、晶体声子等 19 种计算；get_calculation 取结果，compute_status 看 GPU 在不在线。需要免费的 MOLASTRIA_API_KEY；算力是站长电脑上的 RTX 2080，尽力而为，可能离线。": [
   "atlas/index.html"
  ],
  "错误与缺 key": [
@@ -818,7 +828,7 @@
   "atlas/index.html",
   "manual/index.html"
  ],
- "目录版本 2026.11.05 · 收藏保存在当前浏览器": [
+ "目录版本 2026.11.12 · 收藏保存在当前浏览器": [
   "atlas/index.html"
  ],
  "回到顶部": [
@@ -1918,6 +1928,7 @@
  ],
  "逐步解谱讲解": [
   "nmr/index.html",
+  "spectra/index.html",
   "shared-nav.js",
   "tools/build-seo.ts"
  ],
@@ -2151,6 +2162,7 @@
  "开源代码台": [
   "nmr/index.html",
   "spectra/index.html",
+  "about/index.html",
   "code/index.html",
   "shared-nav.js"
  ],
@@ -2195,6 +2207,7 @@
  ],
  "NMRium 谱图处理": [
   "nmr/nmrium/index.html",
+  "spectra/index.html",
   "shared-nav.js",
   "tools/build-seo.ts"
  ],
@@ -2287,6 +2300,11 @@
  ],
  "本页的每张图都标明来源：实测、量化计算、由实测常数算出，或者示意。计算谱和模型用来学习怎样读谱，不能代替对真实样品的测量，也不能当作鉴定的依据。": [
   "spectra/index.html"
+ ],
+ "计算工作台": [
+  "spectra/index.html",
+  "about/index.html",
+  "shared-nav.js"
  ],
  "数据库目录": [
   "spectra/index.html",
@@ -3466,7 +3484,7 @@
  "机器学习势筛选": [
   "meta/index.html"
  ],
- "AI 实验室的 Tier 1 在 Rowan 云端跑 UMA；也可以用本页生成的脚本在自己的 GPU 上跑。": [
+ "AI 实验室的 Tier 1 在 Rowan 云端跑 UMA；模型接口在站长的 GPU 上在线跑 UMA、eSEN 和 AllScAIP，代码台的晶体声子用 UMA 的 omat 任务，合金表面吸附结构用它的 oc20 任务；也可以用本页生成的脚本在自己的 GPU 上跑。": [
   "meta/index.html"
  ],
  "生成脚本": [
@@ -3639,7 +3657,7 @@
  "不想装环境：在线计算在“模型接口”页": [
   "meta/index.html"
  ],
- "站长 GPU 上的 15 个机器学习势（UMA、OMol25 系列、MACE、ANI-2x）可以免费在线计算：单点、优化、频率与热化学、构象搜索、二面角扫描、分子动力学、反应能、IP / EA、自旋态能隙、键解离能、质子亲和能、极化率和红外 / 拉曼光谱。": [
+ "站长 GPU 上的 16 个机器学习势（UMA、OMol25 系列、MACE、ANI-2x、AIMNet2）可以免费在线计算：单点、优化、频率与热化学、构象搜索、二面角扫描、分子动力学、反应能、过渡态搜索与 NEB、IP / EA、自旋态能隙、键解离能、质子亲和能、极化率和红外 / 拉曼光谱。": [
   "meta/index.html"
  ],
  "打开量子化学模型接口": [
@@ -3918,13 +3936,13 @@
  "MolAstria 里的 Meta 技术：用 Muse Spark 从图片识别分子结构并经 RDKit 校验，生成在自己电脑上运行 UMA 的 fairchem 脚本，以及 FAIR Chemistry 开放的 UMA、OMol25、OMat24、OC25、OPoly26 等模型与数据集。": [
   "meta/index.html"
  ],
- "量子化学模型接口 · 15 个机器学习势在线计算 · MolAstria": [
+ "量子化学模型接口 · 16 个机器学习势在线计算 · MolAstria": [
   "models/index.html"
  ],
  "跳到计算": [
   "models/index.html"
  ],
- "站长电脑的 GPU 上部署了 15 个机器学习原子模型：Meta 的 UMA 和 OMol25 系列、MACE 系列和 ANI-2x；CPU 上还有开源半经验程序 xTB 的四种方法（GFN2-xTB、加水溶剂的 GFN2-xTB、GFN1-xTB、GFN-FF），以及跑蛋白质分子动力学的开源引擎 OpenMM。这里按模型类别分成六个窗口，不用安装任何东西，输入 SMILES、XYZ 结构或 PDB 编号就能在线计算。每个模型一次只给一个人算，其余按提交顺序排队；每人同时只能有一个任务。": [
+ "站长电脑的 GPU 上部署了 16 个机器学习原子模型：Meta 的 UMA 和 OMol25 系列、MACE 系列、ANI-2x 和 AIMNet2；CPU 上还有开源半经验程序 xTB 的四种方法（GFN2-xTB、加水溶剂的 GFN2-xTB、GFN1-xTB、GFN-FF）。另外有跑蛋白质分子动力学的开源引擎 OpenMM，和生成合金表面吸附结构的 DBCata。这里按模型类别分成七个窗口，不用安装任何东西，输入 SMILES、XYZ 结构、PDB 编号，或者选好合金和吸附物，就能在线计算。每个模型一次只给一个人算，其余按提交顺序排队；每人同时只能有一个任务。": [
   "models/index.html"
  ],
  "注意：": [
@@ -3954,14 +3972,14 @@
   "models/index.html",
   "models/models.js"
  ],
- "UMA · AllScAIP · 11 种计算": [
+ "UMA · AllScAIP · AIMNet2 · 13 种计算": [
   "models/index.html"
  ],
  "中性分子通用模型": [
   "models/index.html",
   "models/models.js"
  ],
- "83 种元素 · 7 种计算": [
+ "83 种元素 · 9 种计算": [
   "models/index.html"
  ],
  "有机分子力场": [
@@ -4052,7 +4070,7 @@
   "models/index.html",
   "radar/app/app.js"
  ],
- "Meta 的 UMA 和 OMol25 模型（UMA、AllScAIP、eSEN）、ANI-2x、xTB 与 OpenMM": [
+ "Meta 的 UMA 和 OMol25 模型（UMA、AllScAIP、eSEN）、AIMNet2、ANI-2x、xTB、OpenMM 与 DBCata": [
   "models/index.html"
  ],
  "共用：不登录 40 次，": [
@@ -4115,6 +4133,12 @@
  "5 次（超过 20 ps 10 次）": [
   "models/index.html"
  ],
+ "合金表面吸附结构（DBCata）": [
+  "models/index.html"
+ ],
+ "5 次（不做 UMA 短程优化 3 次）": [
+  "models/index.html"
+ ],
  "在线计算经 MolAstria 账号服务转发，按照模型许可要求遵守的出口管制规定，部分地区不能使用。提交的结构会缓存在站长电脑上以便复用结果，不记录你的其他信息。想在自己的电脑上算，用": [
   "models/index.html"
  ],
@@ -4149,7 +4173,7 @@
  "带原子编号的二维结构": [
   "models/index.html"
  ],
- "MolAstria 量子化学模型接口：用站长 GPU 上的 15 个机器学习势（Meta UMA、OMol25 系列、MACE、ANI-2x）在线做单点、优化、频率与热化学、构象搜索、二面角扫描、分子动力学、反应能、IP/EA、自旋态能隙、键解离能、质子亲和能、极化率和红外/拉曼光谱。": [
+ "MolAstria 量子化学模型接口：用站长电脑上的 16 个机器学习势（Meta UMA、OMol25 系列、MACE、ANI-2x、AIMNet2）和 xTB 在线做单点、优化、频率与热化学、构象搜索、二面角扫描、分子动力学、反应能、过渡态搜索与 NEB、IP/EA、自旋态能隙、键解离能、质子亲和能、极化率和红外/拉曼光谱，用 OpenMM 跑蛋白质分子动力学，用 DBCata 生成合金表面吸附结构。": [
   "models/index.html"
  ],
  "训练你自己的化学研究 Agent · 开源小模型指南 · MolAstria": [
@@ -5292,7 +5316,7 @@
  "全部内容免费": [
   "pro/index.html"
  ],
- "：搜索、关系网、讲解手册、数据库、期刊、教学视频": [
+ "：搜索、关系网、讲解手册、化学学科馆和各讲解栏目、谱图馆、开源代码台和计算工作台、数据库、期刊、教学视频": [
   "pro/index.html"
  ],
  "每周精选完整一期，免费订阅邮件": [
@@ -5306,6 +5330,9 @@
   "pro/index.html"
  ],
  "每天 5 次免配 key 的 AI 问答": [
+  "pro/index.html"
+ ],
+ "云同步 1 MB、计算接口的 API key、在讨论室发言": [
   "pro/index.html"
  ],
  "自带 DeepSeek / Muse key 的 AI 助手，永久免费": [
@@ -5342,6 +5369,9 @@
   "pro/index.html"
  ],
  "在线模型每天 200 次": [
+  "pro/index.html"
+ ],
+ "云同步 10 MB（学习记录、复习卡片、收藏在设备之间同步）": [
   "pro/index.html"
  ],
  "问题和功能需求优先处理": [
@@ -5412,7 +5442,7 @@
  "不登录": [
   "pro/index.html"
  ],
- "搜索、关系网、讲解手册、数据库、期刊、教学视频": [
+ "搜索、关系网、讲解手册和各讲解栏目、数据库、期刊、教学视频、开源代码台和计算工作台": [
   "pro/index.html"
  ],
  "每周精选完整一期": [
@@ -5439,7 +5469,7 @@
  "每月 300 次": [
   "pro/index.html"
  ],
- "在线模型：UMA、OMol25 系列、ANI-2x": [
+ "在线模型：UMA、OMol25 系列、AIMNet2、ANI-2x、xTB、OpenMM 等（MACE 以外的全部）": [
   "pro/index.html"
  ],
  "每天 40 次": [
@@ -5469,7 +5499,7 @@
  "GPU 和电费：": [
   "pro/index.html"
  ],
- "15 个在线模型跑在站长自己的显卡上，对所有人开放。": [
+ "27 项在线模型跑在站长自己的电脑和显卡上，对所有人开放。": [
   "pro/index.html"
  ],
  "AI 费用：": [
@@ -5505,7 +5535,7 @@
  "桌面版：离线浏览，接本地模型更方便": [
   "pro/index.html"
  ],
- "完整的目录、讲解和 AI 实验室装进一个应用；在应用里调用本机的 Ollama / vLLM 不受浏览器跨域限制。免费下载。": [
+ "整个网站装进一个应用：目录、讲解手册和各学科栏目、工具和 AI 实验室；在应用里调用本机的 Ollama / vLLM 不受浏览器跨域限制。免费下载。": [
   "pro/index.html"
  ],
  "下载 Windows 版": [
@@ -5540,7 +5570,7 @@
  "免费账号和不登录有什么区别？": [
   "pro/index.html"
  ],
- "内容完全一样。登录后每天的在线模型次数从 40 次变成 100 次，可以订阅每周精选邮件，还有每天 5 次免配 key 的 AI 问答。登录只要邮箱和 6 位验证码，不需要密码，也不用付款。": [
+ "内容完全一样。登录后每天的在线模型次数从 40 次变成 100 次，可以订阅每周精选邮件，还有每天 5 次免配 key 的 AI 问答；还能打开云同步（1 MB）、生成计算接口的 API key、在讨论室发言。登录只要邮箱和 6 位验证码，网页上也可以直接用 Google 账号登录，不需要密码，也不用付款。": [
   "pro/index.html"
  ],
  "我以前买过 Pro，有什么变化？": [
@@ -5591,7 +5621,7 @@
  "付款完成回到本站时，这台设备会自动登录。换电脑、换浏览器或在桌面版里，打开": [
   "pro/index.html"
  ],
- "，用付款邮箱收 6 位验证码登录即可。登录后 AI 助手的设置里会出现“MolAstria 托管”，不用自备 key。": [
+ "，用付款邮箱收 6 位验证码登录即可；在网页上，如果付款邮箱就是你的 Google 账号，也可以直接用 Google 登录。登录后 AI 助手的设置里会出现“MolAstria 托管”，不用自备 key。": [
   "pro/index.html"
  ],
  "怎么取消订阅？": [
@@ -6246,7 +6276,7 @@
  "下载 MolAstria 桌面版": [
   "download/index.html"
  ],
- "完整的资源目录、25 章讲解、网状查询、AI 实验室和训练指南装进一个应用，断网也能查目录和读讲解。在应用里连接本机的 Ollama 或 vLLM 不受浏览器跨域限制，外部链接会在系统浏览器打开。免费下载，版本号见": [
+ "整个网站都装进一个应用：资源目录、25 章讲解手册、化学学科馆和各个讲解栏目、谱图馆、游乐场、开源代码台和计算工作台、AI 实验室、训练指南，断网也能查目录和读讲解。在应用里连接本机的 Ollama 或 vLLM 不受浏览器跨域限制，外部链接会在系统浏览器打开。免费下载，版本号见": [
   "download/index.html"
  ],
  "发布页": [
@@ -6307,6 +6337,12 @@
   "download/index.html"
  ],
  "收藏、偏好和实验室项目保存在本机，和浏览器里的数据互不影响；可以用“导出项目”在两边迁移。": [
+  "download/index.html"
+ ],
+ "有新版本时应用里会提示，点“立即更新”就下载并安装，应用自动重启，设置都会保留。": [
+  "download/index.html"
+ ],
+ "页面里的下载走系统的“保存”窗口；预印本雷达的提醒变成系统通知。": [
   "download/index.html"
  ],
  "iPad / iPhone / 安卓：添加到主屏幕": [
@@ -6387,7 +6423,7 @@
  "目录。每次发布由 GitHub Actions 在 Windows 与 macOS 机器上自动构建，构建日志公开可查。": [
   "download/index.html"
  ],
- "下载 MolAstria 桌面版：Windows 10/11 与 macOS（Apple 芯片和 Intel 通用）。离线浏览计算化学资源目录、讲解与 AI 实验室，方便连接本机 Ollama / vLLM。": [
+ "下载 MolAstria 桌面版：Windows 10/11 与 macOS（Apple 芯片和 Intel 通用）。整个网站装进一个应用：离线浏览资源目录、讲解手册和各学科栏目，能在本机跑 UMA，方便连接本机 Ollama / vLLM。": [
   "download/index.html"
  ],
  "关于 · Morning Glory 阿斯特赖亚科技与 MolAstria": [
@@ -6511,10 +6547,33 @@
  "：用开源小模型训练化学研究 Agent 的指南": [
   "about/index.html"
  ],
+ "文献信息抽取": [
+  "about/index.html",
+  "shared-nav.js"
+ ],
+ "：一组 AI 智能体分工，从反应图读出反应、条件和产率": [
+  "about/index.html"
+ ],
+ "研习台": [
+  "about/index.html",
+  "learn/index.html",
+  "shared-nav.js",
+  "review/review.js"
+ ],
+ "：AI 家教，先摸底、画路线、一步一检": [
+  "about/index.html"
+ ],
+ "论文工坊": [
+  "about/index.html",
+  "shared-nav.js"
+ ],
+ "：用自己的 API key 把想法和实验记录写成 LaTeX 论文、模拟审稿": [
+  "about/index.html"
+ ],
  "规划中：": [
   "about/index.html"
  ],
- "多智能体协作和对外的 AI 软件开发。": [
+ "对外的多智能体系统和 AI 软件开发。": [
   "about/index.html"
  ],
  "智能自动化": [
@@ -6550,7 +6609,15 @@
  "：由目录现算实体和关系": [
   "about/index.html"
  ],
- "：用 15 个机器学习原子间势预测分子能量与性质": [
+ "化学软件图谱": [
+  "about/index.html",
+  "shared-nav.js",
+  "tools/build-seo.ts"
+ ],
+ "：OpenChemIndex 三万三千多个化学软件项目，按学科和平台检索": [
+  "about/index.html"
+ ],
+ "：用 16 个机器学习原子间势预测分子能量与性质": [
   "about/index.html"
  ],
  "对外的数据分析与预测系统。": [
@@ -6575,7 +6642,17 @@
  "：25 章双语讲解与投稿指南": [
   "about/index.html"
  ],
- "更大规模的高性能计算。目前的计算跑在单张 GPU 和按需租用的云端 GPU 上。": [
+ "化学学科馆": [
+  "about/index.html",
+  "shared-nav.js"
+ ],
+ "（十四门学科）和密度泛函理论、反应动力学、分子动力学、群论、化学机器学习等二十多个讲解栏目：分章讲解，演示在浏览器里现算": [
+  "about/index.html"
+ ],
+ "：计算化学程序的输入生成和输出解读，反应路径、轨道和光谱分析": [
+  "about/index.html"
+ ],
+ "更大规模的高性能计算。目前的在线计算跑在站长电脑的一张 GPU 和 CPU 上；按需租用云端 GPU 的批量计算验证过一段，现在暂停。": [
   "about/index.html"
  ],
  "长期愿景：三个阶段": [
@@ -6767,7 +6844,7 @@
  "这个许可适用于 MolAstria 自己整理和撰写的内容：条目的选取与分类、中英文说明、核对记录。第三方的名称、标题、链接和价格属于各自的权利人，这里只作事实引用。网站代码另按 MIT 许可开源。": [
   "api/index.html"
  ],
- "上面读的是整理好的数据，这一段让程序提交计算：用机器学习势（UMA、eSEN、AllScAIP、ANI-2x）做单点能、几何优化、振动频率、构象搜索、二面角扫描、分子动力学、反应能、电离能这些计算。任务排的队就是": [
+ "上面读的是整理好的数据，这一段让程序提交计算：用机器学习势（UMA、eSEN、AllScAIP、AIMNet2、ANI-2x）和 xTB、OpenMM、quacc、phonopy、MolNexTR、DBCata 做单点能、几何优化、振动频率、构象搜索、二面角扫描、分子动力学、反应能、过渡态、电离能、蛋白质分子动力学、晶体声子、结构图片识别和合金表面吸附结构这些计算。任务排的队就是": [
   "api/index.html"
  ],
  "在线模型页的队": [
@@ -6932,7 +7009,7 @@
  "模型许可：": [
   "api/index.html"
  ],
- "UMA、eSEN 和 AllScAIP 采用 FAIR Chemistry License，ANI-2x 是 MIT 许可，用它们算出的结果请遵守各自的许可并引用原论文。MACE 系列（MACE-OFF23、MACE-OMOL-0、MACE-MDP）采用学术软件许可（ASL），只限学术、非商业研究，所以不通过 API 提供，要用请到在线模型页。": [
+ "UMA、eSEN 和 AllScAIP 采用 FAIR Chemistry License；ANI-2x、AIMNet2 和 OpenMM 是 MIT 许可，xTB 是 LGPL-3.0，quacc 和 phonopy 是 BSD-3-Clause，MolNexTR 是 Apache-2.0，DBCata 是 GPL-3.0；用它们算出的结果请遵守各自的许可并引用原论文。MACE 系列（MACE-OFF23、MACE-OMOL-0、MACE-MDP）采用学术软件许可（ASL），只限学术、非商业研究，所以不通过 API 提供，要用请到在线模型页。": [
   "api/index.html"
  ],
  "请求头 User-Agent：": [
@@ -6983,7 +7060,7 @@
  "结果的分量：": [
   "api/index.html"
  ],
- "这些是机器学习势的预测，不是 DFT 计算。用来筛选和找方向很合适，写进论文前请用你信得过的方法复核。": [
+ "机器学习势、xTB 和 OpenMM 给的是近似方法的结果，quacc 的 Psi4 单点也只是小基组的 DFT / HF，都不能代替高精度计算。用来筛选和找方向很合适，写进论文前请用你信得过的方法复核。": [
   "api/index.html"
  ],
  "还没有开放的": [
@@ -8210,11 +8287,6 @@
  "跳到研习台": [
   "learn/index.html"
  ],
- "研习台": [
-  "learn/index.html",
-  "shared-nav.js",
-  "review/review.js"
- ],
  "研习台需要 JavaScript 才能使用。": [
   "learn/index.html"
  ],
@@ -8696,7 +8768,7 @@
  "phonopy 脚本": [
   "code/index.html"
  ],
- "MolAstria 开源代码台：从 SMILES 直接生成三维坐标，一个分子一键写出 PySCF、Psi4、xTB、CREST、ORCA、Gaussian、NWChem、CP2K、ASE 的输入和 QCSchema；读懂 xTB、ORCA、Psi4、Gaussian、PySCF、NWChem、CP2K、Q-Chem 的输出；查一个软件包的版本、许可证、已知漏洞和存档；跨 GitHub、Sourcegraph、grep.app、Software Heritage 搜代码。全部在浏览器里完成。": [
+ "MolAstria 开源代码台：从 SMILES 直接生成三维坐标，一个分子一键写出 PySCF、Psi4、xTB、CREST、ORCA、Gaussian、NWChem、CP2K、ASE 的输入和 QCSchema；读懂 xTB、ORCA、Psi4、Gaussian、PySCF、NWChem、CP2K、Q-Chem 的输出；查一个软件包的版本、许可证、已知漏洞和存档；跨 GitHub、Sourcegraph、grep.app、Software Heritage 搜代码。化学信息学、红外谱和热化学在浏览器里算，quacc 流水线和晶体声子交给站长电脑。": [
   "code/index.html"
  ],
  "讨论室 · 和做计算化学的人实时聊天 · MolAstria": [
@@ -8729,10 +8801,6 @@
  ],
  "database catalogue 目录": [
   "shared-nav.js"
- ],
- "化学软件图谱": [
-  "shared-nav.js",
-  "tools/build-seo.ts"
  ],
  "按学科和平台检索 OpenChemIndex 化学工具": [
   "shared-nav.js"
@@ -8799,9 +8867,6 @@
   "shared-nav.js"
  ],
  "handbook guide 手册": [
-  "shared-nav.js"
- ],
- "化学学科馆": [
   "shared-nav.js"
  ],
  "无机、有机、物理、分析到材料、环境、核化学和化学工程，十四个展馆": [
@@ -8897,7 +8962,7 @@
  "91 种分析方法的谱图怎么来、怎么读：红外、质谱、GC-MS、LC-MS、色谱、衍射、热分析、冷冻电镜和高分子表征，附实测谱和 78 个演示": [
   "shared-nav.js"
  ],
- "spectra spectrum 谱图 谱 光谱 波谱 分析方法 仪器分析 红外 ir ftir 拉曼 raman 紫外 uv vis 荧光 质谱 ms gcms gc-ms lcms lc-ms maldi esi 色谱 hplc gc 气相 液相 xrd 衍射 xps xrf 顺磁 epr 穆斯堡尔 热重 tga dsc 循环伏安 cv 阻抗 eis icp 原子吸收 圆二色 同位素 isotope massbank 解谱 冷冻电镜 cryo-em 电镜 sem tem eds 蛋白质核磁 hsqc cosy hmbc 测序 sanger 凝胶电泳 sds-page 氢氘交换 hdx 高分子 polymer 立构 光散射 mals 黏度 超速离心 auc 热迁移 dsf": [
+ "spectra spectrum 谱图 谱 光谱 波谱 分析方法 仪器分析 红外 ir ftir 拉曼 raman 紫外 uv vis 荧光 质谱 ms gcms gc-ms lcms lc-ms maldi esi 色谱 hplc gc 气相 液相 xrd 衍射 xps xrf 顺磁 epr 穆斯堡尔 热重 tga dsc 循环伏安 cv 阻抗 eis icp 原子吸收 圆二色 同位素 isotope massbank 解谱 冷冻电镜 cryo-em 电镜 sem tem eds 蛋白质核磁 hsqc cosy hmbc 测序 sanger 凝胶电泳 sds-page 氢氘交换 hdx 高分子 polymer 立构 光散射 mals 黏度 超速离心 auc 热迁移 dsf 练习 练习题 practice chmd11 解谱练习": [
   "shared-nav.js"
  ],
  "热、统计与流体": [
@@ -9092,10 +9157,10 @@
  "OpenAI、DeepMind、Baker 组、EvolutionaryScale 和中国团队的成果汇总：十一章十二个演示，每项标明有没有湿实验验证": [
   "shared-nav.js"
  ],
- "在线跑 15 个机器学习势：优化、频率、光谱": [
+ "在线跑 16 个机器学习势和 xTB：优化、频率、过渡态、光谱": [
   "shared-nav.js"
  ],
- "uma mace ani api compute 计算": [
+ "uma mace ani aimnet aimnet2 xtb gfn2 sella ts neb irc openmm 蛋白质 分子动力学 molstar mol* 轨迹 dbcata 合金 api compute 计算 过渡态 吸附 声子": [
   "shared-nav.js"
  ],
  "AI 化学家提出分子、计算来验证的闭环演示": [
@@ -9113,31 +9178,22 @@
  "写输入、投稿、接数据、装桌面版": [
   "shared-nav.js"
  ],
- "计算化学程序的输入生成、输出解读与软件体检": [
+ "计算化学程序的输入生成、输出解读、热化学与软件体检，另有 quacc 流水线和晶体声子": [
   "shared-nav.js"
  ],
- "pyscf orca gaussian xtb nwchem cp2k qchem smiles 3d input 输入 坐标": [
-  "shared-nav.js"
- ],
- "文献信息抽取": [
+ "pyscf orca gaussian xtb nwchem cp2k qchem smiles 3d input 输入 坐标 quacc 流水线 phonopy phonon 声子 热化学 thermochemistry goodvibes rdkit cheminformatics 化学信息学 ir 红外 cclib": [
   "shared-nav.js"
  ],
  "一组分工的 AI 智能体从反应图和 PDF 读出反应、条件、产率和底物表，规则代入 R 基团、核对打分，导出 JSON / CSV": [
   "shared-nav.js"
  ],
- "extract extraction literature paper pdf figure scheme reaction scope table ocr chemeagle agent multi-agent smiles yield 抽取 提取 文献 论文 反应图 底物表 智能体 识别": [
-  "shared-nav.js"
- ],
- "计算工作台": [
+ "extract extraction literature paper pdf figure scheme reaction scope table ocr chemeagle agent multi-agent smiles yield 抽取 提取 文献 论文 反应图 底物表 智能体 识别 molnextr ocsr 结构识别": [
   "shared-nav.js"
  ],
  "读写九种结构格式、搭晶体和表面、写反应路径和批量作业的输入、构象归簇、R/S 标记，画分子轨道、Hirshfeld 面和 IGM / IGMH 弱相互作用，读红外拉曼紫外和优化收敛": [
   "shared-nav.js"
  ],
  "workbench ester studio structure xyz cif poscar pdb mol sdf crystal surface slab supercell scan ts irc neb idpp conformer rmsd boltzmann molden orbital homo lumo cube esp hirshfeld fingerprint igm igmh iri nci raman uv tddft convergence slurm pbs batch job cip chirality 工作台 结构 晶体 表面 反应路径 过渡态 构象 轨道 静电势 弱相互作用 拉曼 紫外 批量 作业脚本 手性": [
-  "shared-nav.js"
- ],
- "论文工坊": [
   "shared-nav.js"
  ],
  "用你自己的 API key 把想法和实验记录写成 LaTeX 论文：大纲、找真实文献并核对、画图、模拟审稿和修改；科研工坊、投稿体检、LaTeX 助手": [
@@ -9202,9 +9258,6 @@
   "shared-nav.js"
  ],
  "栏目": [
-  "shared-nav.js"
- ],
- "全部栏目": [
   "shared-nav.js"
  ],
  "搜索栏目，比如“量子”“AlphaFold”“Python”": [
@@ -13557,7 +13610,7 @@
  "① 这些模型在 OMol25 的不同电荷态和自旋态上训练，实测电荷态之间的能量差可靠：可以算离子、自由基和开壳层分子，以及电离能、电子亲和能、自旋态能隙、键解离能和质子亲和能。AIMNet2 也算离子，但只算闭壳层分子（不算自由基）。": [
   "models/models.js"
  ],
- "② 同样在 OMol25 上训练、覆盖 83 种元素，但实测它们给不同电荷态的能量差不可靠，所以只算中性闭壳层分子：结构、频率、构象、扫描、动力学和反应能。带电荷或有未成对电子的分子请用窗口 ①。": [
+ "② 同样在 OMol25 上训练、覆盖 83 种元素，但实测它们给不同电荷态的能量差不可靠，所以只算中性闭壳层分子：结构、频率、构象、扫描、动力学、反应能和过渡态。带电荷或有未成对电子的分子请用窗口 ①。": [
   "models/models.js"
  ],
  "③ 为有机分子训练的力场，只认识少数元素（MACE-OFF23：H C N O F P S Cl Br I；ANI-2x：H C N O F S Cl），只算中性闭壳层分子。MACE-OFF23 是和 OMol25 系列相互独立的对照。GFN-FF 是 xTB 一系的通用力场，几乎认识所有元素。": [
@@ -15062,7 +15115,7 @@
  "问目录": [
   "ai/ai.js"
  ],
- "从 1,600 多条资源里找出处，再让 AI 组织回答。": [
+ "从 2,600 多条资源里找出处，再让 AI 组织回答。": [
   "ai/ai.js"
  ],
  "直接向模型提问，适合概念与方法问题。": [
@@ -18887,7 +18940,7 @@
  "MolAstria 小宠物 · Pets": [
   "tools/build-seo.ts"
  ],
- "从三个 3D 吉祥物里领养一只：起名字、摸摸、喂食、陪它玩、哄它睡觉，升级解锁配饰。": [
+ "从苞苞（四种配色）和星环里领养一只 3D 吉祥物：起名字、摸摸、喂食、陪它玩、哄它睡觉，升级解锁配饰。": [
   "tools/build-seo.ts"
  ],
  "MolAstria 书架 · Bookshelf": [
@@ -18899,7 +18952,7 @@
  "MolAstria 文献信息抽取 · Literature Extractor": [
   "tools/build-seo.ts"
  ],
- "把化学论文里的反应图、底物表或一页 PDF 交给一组分工的 AI 智能体，读出反应物、产物、条件和产率；R 基团由规则代入枚举，SMILES 用 RDKit 核对，每条反应打分，导出 JSON 和 CSV。思路来自 ChemEAGLE（arXiv:2507.20230）。": [
+ "把化学论文里的反应图、底物表或一页 PDF 交给一组分工的 AI 智能体，读出反应物、产物、条件和产率；R 基团由规则代入枚举，SMILES 用 RDKit 核对，每条反应打分，导出 JSON 和 CSV；结构图可以交给站长电脑上的 MolNexTR 识别，和视觉模型的答案对照。思路来自 ChemEAGLE（arXiv:2507.20230）。": [
   "tools/build-seo.ts"
  ],
  "MolAstria 计算工作台 · Workbench": [
@@ -18917,7 +18970,7 @@
  "MolAstria 开源代码台 · Code Desk": [
   "tools/build-seo.ts"
  ],
- "从 SMILES 直接生成三维坐标，一个分子一键写出 PySCF、Psi4、xTB、CREST、ORCA、Gaussian、NWChem、CP2K、ASE 的输入和 QCSchema；读 xTB、ORCA、Psi4、Gaussian、PySCF、NWChem、CP2K、Q-Chem 的输出；查软件包的版本、许可证、已知漏洞和存档；跨引擎搜代码。": [
+ "从 SMILES 直接生成三维坐标，一个分子一键写出 PySCF、Psi4、xTB、CREST、ORCA、Gaussian、NWChem、CP2K、ASE 的输入和 QCSchema；读 xTB、ORCA、Psi4、Gaussian、PySCF、NWChem、CP2K、Q-Chem 的输出；查软件包的版本、许可证、已知漏洞和存档；跨引擎搜代码；化学信息学（描述符、Lipinski、SMARTS、Tanimoto）、频率输出的红外谱和热化学（GoodVibes 移植）；quacc 流水线和晶体声子（phonopy）交给站长电脑计算。": [
   "tools/build-seo.ts"
  ],
  "进一步基础科学发现 · Advancing Fundamental Science": [
@@ -19007,7 +19060,7 @@
  "逐步解谱讲解 · NMR walkthroughs · MolAstria": [
   "tools/build-seo.ts"
  ],
- "核磁解谱点一下动一步：谱图放大高亮一个信号，结构长出一块，配观察、依据、结论、核对四句讲解；三个实测数据的示例（巴豆酸乙酯、香草醛、布洛芬），也能贴上自己的峰表、用自己的大模型 API key 生成，网页逐个核对每个数是否来自用户的数据。": [
+ "核磁解谱点一下动一步：谱图放大高亮一个信号，结构长出一块，配观察、依据、结论、核对四句讲解；六个实测数据的示例（巴豆酸乙酯、草蒿脑、胡薄荷酮、香草醛、褪黑素、布洛芬），也能贴上自己的峰表、用自己的大模型 API key 生成，网页逐个核对每个数是否来自用户的数据。": [
   "tools/build-seo.ts"
  ],
  "谱图馆 · Spectra Hall": [
@@ -19091,7 +19144,7 @@
  "AI 蛋白质设计 · AI Protein Design": [
   "tools/build-seo.ts"
  ],
- "AI 蛋白质设计十一章：设计是一道反问题、折叠的物理和 HP 模型、Rosetta 和 Top7 的二十年、协同进化与蛋白质语言模型（ESM、ProGen、Evo）、逆折叠（ProteinMPNN、LigandMPNN）、扁散生成骱架（RFdiffusion、Chroma、Proteina）、结合蛋白与抗体（AlphaProteo、BindCraft、Chai-2、RFantibody）、从头设计的酶、通用大模型（OpenAI GPT-4b micro 和 GPT-6）、怎么判断一份成果的真假、生物安全与治理；55 项成果逐项标明证据等级和权重开放程度，十二个在浏览器里当场计算的演示，79 篇文献按 DOI 核对过。": [
+ "AI 蛋白质设计十一章：设计是一道反问题、折叠的物理和 HP 模型、Rosetta 和 Top7 的二十年、协同进化与蛋白质语言模型（ESM、ProGen、Evo）、逆折叠（ProteinMPNN、LigandMPNN）、扩散生成骨架（RFdiffusion、Chroma、Proteina）、结合蛋白与抗体（AlphaProteo、BindCraft、Chai-2、RFantibody）、从头设计的酶、通用大模型（OpenAI GPT-4b micro 和 GPT-6）、怎么判断一份成果的真假、生物安全与治理；64 项成果逐项标明证据等级和权重开放程度，十二个在浏览器里当场计算的演示，79 篇文献按 DOI 核对过。": [
   "tools/build-seo.ts"
  ],
  "人工催化剂 · Artificial Catalysts": [
@@ -19181,7 +19234,7 @@
  "Meta × 化学：Muse 识图、UMA 脚本与开放数据集": [
   "tools/build-seo.ts"
  ],
- "量子化学模型接口：15 个机器学习势在线计算": [
+ "量子化学模型接口：16 个机器学习势在线计算": [
   "tools/build-seo.ts"
  ],
  "研习台 · Study Desk": [

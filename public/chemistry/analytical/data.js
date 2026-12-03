@@ -239,7 +239,7 @@ window.MOLASTRIA_CHEM = {
         ],
         a: ['模型过拟合或校准集代表性不足；可信的预测误差是 0.48 %，不是 0.15 %。', 'The model is overfitted or its calibration set unrepresentative; the trustworthy prediction error is 0.48 %, not 0.15 %.'],
       },
-      site: [['code/index.html', ['开源代码台：化学信息学和红外谱展宽', 'Code Desk: cheminformatics and IR spectrum broadening']], ['ai-math/index.html', ['前沿 AI 数学', 'Frontier AI Maths']]],
+      site: [['code/index.html', ['开源代码台：化学信息学和红外谱展宽', 'Code Desk: cheminformatics and IR spectrum broadening']], ['ai-math/index.html', ['前沿 AI 数学', 'Frontier AI Maths']], ['chem-ml/index.html', ['化学机器学习', 'Chemistry ML']]],
       refs: ['savitzky1964', 'wold1987', 'geladi1986', 'manz1990'],
     },
   ],

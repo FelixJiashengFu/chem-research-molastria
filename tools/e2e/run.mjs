@@ -122,6 +122,33 @@ check('home page: English title, bilingual description, and square icons Google 
   await p.context().close();
 });
 
+check('home contents: every header section is listed with its description and sub-pages, in both languages, and every link resolves', async () => {
+  const p = await open();
+  await go(p, '/index.html');
+  const nav = await p.evaluate(() => window.MolAstriaNav.groups.map((g) => ({ id: g.id, items: g.items.map((x) => ({ id: x.id, path: x.path, subs: x.subs.length })) })));
+  const listed = await p.$$eval('#ct-groups .ct-group', (gs) => gs.map((g) => [...g.querySelectorAll('.ct-item')].map((a) => ({ id: a.dataset.id, path: a.getAttribute('href'), desc: a.querySelector('span').textContent.trim(), subs: a.parentElement.querySelectorAll('.ct-subs a').length }))));
+  assert.equal(listed.length, nav.length);
+  const all = nav.flatMap((g) => g.items);
+  assert.ok(all.length >= 50, `${all.length} sections`);
+  assert.deepEqual(listed.flat().map((x) => [x.id, x.path, x.subs]), all.map((x) => [x.id, x.path, x.subs]));
+  for (const x of listed.flat()) assert.ok(x.desc.length > 4, `${x.id} has a description`);
+  assert.match(await text(p, '#ct-count'), new RegExp(`${all.length} 个栏目`));
+  assert.equal(await p.getAttribute('.site-links a[href="#contents"]', 'href'), '#contents');
+  // Every section and sub-page link points at a page that exists.
+  const hrefs = [...new Set(await p.$$eval('#ct-groups a', (as) => as.map((a) => a.href.split('#')[0])))];
+  for (const href of hrefs) assert.equal((await p.request.get(href)).status(), 200, href);
+  await p.context().close();
+
+  const en = await open({ colorScheme: 'dark', viewport: { width: 390, height: 844 } });
+  await go(en, '/index.html?lang=en');
+  assert.match(await text(en, '#ct-count'), new RegExp(`^${all.length} sections in ${nav.length} groups`));
+  const names = await en.$$eval('#ct-groups .ct-item b', (bs) => bs.map((b) => b.textContent));
+  assert.equal(names.length, all.length);
+  for (const n of names) assert.doesNotMatch(n, HAN, n);
+  assert.ok(await en.evaluate(() => document.documentElement.scrollWidth <= innerWidth + 1), 'no sideways scroll on a phone');
+  await en.context().close();
+});
+
 check('home entrance: full on a first visit, brief in a later session, none within a session, on deep links or under reduced motion; skippable; the mark lands on the header', async () => {
   // Automated browsers get no entrance (navigator.webdriver), so every other check sees the plain page.
   let p = await open();

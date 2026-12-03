@@ -80,8 +80,8 @@ npx wrangler d1 execute molastria --remote --command "SELECT week, sent, count(*
 
 ```bash
 git fetch origin --tags
-git tag -a desktop-v0.1.4 -m "Desktop 0.1.4: 这个版本改了什么" origin/main
-git -c credential.helper= -c "credential.helper=!gh auth git-credential" push origin desktop-v0.1.4
+git tag -a desktop-v0.2.22 -m "Desktop 0.2.22: 这个版本改了什么" origin/main
+git -c credential.helper= -c "credential.helper=!gh auth git-credential" push origin desktop-v0.2.22
 ```
 
 版本号来自标签。CI 大约 6–8 分钟。打包的网页不是直接取 `public/`：Tauri 每次构建前运行 `desktop/stage-web.mjs`，把 `public/` 复制到 `desktop/web/` 并去掉 App 里用不到的部分（目前是 `watch/` 视频导览，约 95 MB）。以后往 `public/` 放大文件时先想一下桌面版要不要它，不要的就加进脚本的 `LEAVE_OUT`；发版后看一眼 Release 里安装包的大小（0.1.14 约 6 MB / 13 MB，Windows / Mac）。完成后 `node tools/e2e/live.mjs` 会核对更新清单和 Release 是否一致。已安装的应用下次启动时提示更新。
@@ -296,7 +296,7 @@ AI 家教，全部在浏览器里：`learn-core.js` 是纯逻辑，`learn-source
 - **撤掉某个 key：** 用户自己在账号页撤销。站长要强制撤销时让用户自己运行：`npx wrangler d1 execute molastria --remote --command "DELETE FROM api_keys WHERE prefix = 'mola_xxxxx'"`。
 - **接口的总量：** `wrangler.toml` 的 `API_DAILY_TOTAL`（所有 key 合起来每天的次数，默认 2000）。嫌多嫌少改这个数再部署。
 - **电脑被接口占满时：** 把 `wrangler.toml` 的 `API_COMPUTE` 改成 `"0"` 再 `npx wrangler deploy`，`/v1` 全部返回 503，网站自己的在线模型照常。恢复时改回 `"1"`。
-- **加一个在线模型或一种计算：** 账号服务的 `UMA_MODELS` 里 tier 是 `fair` 的模型自动出现在 `/v1/models`，`asl` 的永远不会。说明页 `compute.js` 的 `JOBS` 和模型列表要跟着改，`tools/account-test.ts` 会对照两边（对不上就失败）。
+- **加一个在线模型或一种计算：** 账号服务的 `UMA_MODELS` 里 tier 不是 `asl` 的模型（`fair` 和 `open`）自动出现在 `/v1/models`（`dbcata` 只在 `DBCATA_ENABLED` 是 "1" 时出现），`asl`（MACE 系列）的永远不会。说明页 `compute.js` 的 `JOBS` 和模型列表要跟着改，`tools/account-test.ts` 会对照两边（对不上就失败）。
 - **改接口：** 和开放数据接口一样，v1 只加字段。已经公开的：五个路径（`/status`、`/me`、`/models`、`/jobs`、`/jobs/{id}`）、`usage` 和 `cost` 字段、`X-RateLimit-*` 响应头、错误的 `code` 值、`/v1/status` 的 `online` / `checked` / `uptime`。
 - **用量记录：** D1 的 `api_jobs` 表，每次用 key 提交一行（key 的编号、模型、计算种类、花费、时间），不存分子，留 30 天（每天第一次探测时清理）。账号页“今天的用量”读的就是它。看最近一周哪些模型被用得多：`npx wrangler d1 execute molastria --remote --command "SELECT model, job, COUNT(*) AS n, SUM(cost) AS uses FROM api_jobs WHERE created > unixepoch() - 604800 GROUP BY model, job ORDER BY uses DESC"`（这条不带邮箱，可以贴出来）。
 - **在线率：** 每 15 分钟的定时任务顺带探测一次站长电脑，累加进 `status` 表的 `uptime` 一行（每天“在线几次 / 探测几次”，留 35 天）。`curl -s https://api.molastria.com/v1/status` 看结果：`online` 是最近一次探测，超过 45 分钟没有探测时是 `null`。清零重来：`npx wrangler d1 execute molastria --remote --command "DELETE FROM status WHERE name = 'uptime'"`。没有配置 `UMA_ORIGIN` 时不探测、不记录。
@@ -327,21 +327,22 @@ AI 家教，全部在浏览器里：`learn-core.js` 是纯逻辑，`learn-source
 
 - **ChemRxiv：** `deno run --allow-net --allow-read --allow-write tools/hub-chemrxiv.ts`，可重复运行，只替换 ChemRxiv 条目。新增文字后走一遍翻译。
 - **每周自动刷新：** `.github/workflows/refresh-data.yml` 每周四 13:00（UTC）跑一遍，结果自动提交并发布。马上要刷新就运行 `gh workflow run refresh-data.yml`。某个来源抓取失败时沿用上周的条目（来源状态记为 `cache`，页面卡片显示“本次失败，保留上次缓存”）；`tools/check-catalogue.mjs` 发现条目减少超过 15%、某个来源为空、上次有的来源这次没了、`hub/data.js` 超过 1.6 MB 或 `merged-data.js` 超过 3.2 MB 时拒绝提交，到 Actions 日志里看是哪个来源出了问题。
+- **化学软件图谱（`public/open-chem-index/catalog.js`，生成的，不要手改）：** 每周四同一个工作流把 OpenChemIndex 仓库的 `public/data` 取到 `openchem-src`，在目录刷新之后运行 `python maintenance/import_openchemindex.py openchem-src`（读刚刷新的 `public/merged-data.json`，标出 MolAstria 已收录的条目）；取不到或导入失败时沿用上周的快照（两步都是 continue-on-error）。本机重建：`python maintenance/import_openchemindex.py ../open-chem-index`（要 git 检出，脚本记下它的 HEAD 版本号）；测试 `python -m unittest discover -s maintenance -p "test_openchemindex.py"`。
 - **在本机刷新：** 用 Python 3.12 虚拟环境装好 `maintenance/requirements.txt`，先跑维护脚本的单元测试 `python -m unittest discover -s maintenance -p "test_*.py"`（离线，不联网；每周的工作流也先跑它），再运行 `python -X utf8 maintenance/refresh_data.py`，然后运行 `hub-chemrxiv.ts` 和 `node tools/check-catalogue.mjs`。
 - **ChemDB Atlas 目录（`public/atlas/content.js`）：** 人工整理，可以手改；加条目前用浏览器 UA 检查链接，改完同步 `public/atlas/downloads/resources.{json,csv}` 和页面上写死的条数、类别数（`atlas/index.html`、`index.html`），再依次运行 `python -X utf8 maintenance/merge_data.py`、`hub-chemrxiv.ts`（`merge_data.py` 给 ChemRxiv 条目算的 id 和它不同，不重跑会换掉这 50 条的 id）和 `node tools/check-catalogue.mjs`。手册加章时还要改写死的章数（`index.html`、`manual/index.html`、`hub/network.html`、`hub/net-engine.js`、`pro/index.html`、`download/index.html`、`tools/bundle-single.ts`、`tools/og.html`）。
 - **其余目录快照（旧说明）：** `maintenance/` 的 Python 脚本。重新生成后要再跑一次 `hub-chemrxiv.ts`，否则 ChemRxiv 条目会丢。
 - **预印本雷达：** 先在 `D:\ChemDraw\PreprintRadar` 运行 `deno task web`，再回到这里运行 `deno run --allow-read --allow-write tools/vendor-radar.ts`，然后走一遍翻译。
-- **研究图谱：** 先在 university-science-research-network 仓库运行 `./build_site.sh`，再回到这里运行 `node tools/vendor-atlas.mjs [那个仓库的路径]`（默认同级目录），然后跑 `node tools/e2e/run.mjs "research atlas"`。图谱的英文在那个仓库的 `i18n/en.json`，改了图谱界面文字要在那里补译文（e2e 会检查英文首页不剩中文），本站不用走翻译；外层页面 `public/research-atlas/index.html` 的说明文字是隐藏的，也不进词典。桌面版不打包 `app/`（约 100 MB 的网络数据，`desktop/stage-web.mjs` 的 `LEAVE_OUT`），应用里的外层页面直接框住网站上的那一份。**自动上线：** 图谱仓库 main 一有新提交（新学校、修改，或 1–4 日每月重抓 OpenAlex），本站 `.github/workflows/atlas-sync.yml` 每 3 小时检查一次，发现图谱的提交和 `public/research-atlas/app/VERSION.txt` 不同就复制、跑研究图谱的 e2e、提交并重新部署，相同就立刻结束；桌面版框的是线上那一份，不用发新版。手动跑：Actions → Research atlas sync → Run workflow（手动跑不管有没有新提交都会复制一次）。
+- **研究图谱：** 先在 university-science-research-network 仓库运行 `./build_site.sh`，再回到这里运行 `node tools/vendor-atlas.mjs [那个仓库的路径]`（默认同级目录），然后跑 `node tools/e2e/run.mjs "research atlas"`。图谱的英文在那个仓库的 `i18n/en.json`，改了图谱界面文字要在那里补译文（e2e 会检查英文首页不剩中文），本站不用走翻译；外层页面 `public/research-atlas/index.html` 的说明文字是隐藏的，也不进词典。桌面版不打包 `app/`（约 100 MB 的网络数据，`desktop/stage-web.mjs` 的 `LEAVE_OUT`），应用里的外层页面直接框住网站上的那一份。**自动上线：** 图谱仓库 main 一有新提交（新学校、修改，或 1–4 日每月重抓 OpenAlex），本站 `.github/workflows/atlas-sync.yml` 由图谱仓库的 sync-molastria.yml 在推送后立刻派发，另外每 30 分钟检查一次兜底，发现图谱的提交和 `public/research-atlas/app/VERSION.txt` 不同就复制、跑研究图谱的 e2e、提交并重新部署，相同就立刻结束；桌面版框的是线上那一份，不用发新版。手动跑：Actions → Research atlas sync → Run workflow（手动跑不管有没有新提交都会复制一次）。
 - **量子化学计算：** 先在 qchem-web 仓库运行 `python3 tools/build.py`（它的测试是 `node tests/run_all.js`），再回到这里运行 `deno run --allow-read --allow-write --allow-run=git tools/vendor-qchem.ts [qchem-web 的路径]`，默认找同级目录 `../qchem-web`。它自带中英文词典，复制后不用走翻译；只有外层页面 `public/qchem/index.html` 的文字改了才要走。
 - **chemdb-agent 下载包：** 源码在 `agent/chemdb-agent/`。改完先在那里跑离线测试（`uv sync` 后 `uv run python -m pytest`，或 venv 里 `pip install -e . pytest vcrpy` 后 `python -m pytest`；联网冒烟测试加 `CHEMDB_LIVE=1`），再回到仓库根目录运行 `python tools/pack-chemdb-agent.py`，重新生成 `public/atlas/downloads/chemdb-agent.zip`。同样的源码打出同样的 zip；脚本发现 .env、缓存、本机路径或 token 时会中止，不要手放 zip。
 - **训练 Agent 页的模型表：** 模型信息要对照 Hugging Face（`huggingface.co/api/models/<id>?expand[]=safetensors`）和模型卡核实。刷新时要按作者加 `sort=createdAt` 逐家查最新的仓库，不能只查已知的系列名，否则会漏掉刚发布的新系列（发生过）。
 - **科学大模型的价格（`public/scimodels/scimodels-data.js` 的 `prices`）：** 每月核对一次，已知的变动日期过后马上核对。逐行打开 `src` 指向的官方价格页读原文（多数是脚本渲染的，用浏览器看），只改官方写明的每百万 token 标准价（`in` / `out`）和 `note`；没有官方按 token 价格的不进图，不要用第三方聚合价。人民币行：`rate.cny` 换成核对当天中国外汇交易中心公布的人民币兑美元汇率中间价（`chinamoney.com.cn` 的人民币汇率中间价页），同时改 `rate.date`；最后改 `prices.checked`。模型卡片的链接和事实另有 `checked`（文件开头），重核链接时一起改。改完跑 `node tools/e2e/run.mjs scimodels`。已知的变动：
-  - Gemini 4 Argon：2026-12-01 起从 2 / 10 美元涨到 4 / 20 美元。到期后改 `in` / `out`，并改掉说明里“此价格到 2026-11-30”那句。
+  - ~~Gemini 4 Argon：2026-12-01 起从 2 / 10 美元涨到 4 / 20 美元。到期后改 `in` / `out`，并改掉说明里“此价格到 2026-11-30”那句。~~ 2026-12-03 已改。
   - Hydrogen-1.0：现在是 NeuroSpark 的发布价（Launch Price），核对时看是否已换成正式价格。
   - Kimi：K2 系列 2026-10-31 起不再向新用户开放，年底下线；图里只有 K3.1 Pro，K2 下线后改掉它说明里提到 K2 的那句。Kimi 出了在售的小型模型就补一行。
 - **站内数字：** 数据量大变时，检查写死的“1,600 多条”（`public/ai/ai.js`、`public/pro/index.html`）和 atlas 页的条数、类别数。
 
-## 在线模型：站长电脑的 GPU，对所有访客开放（UMA、OMol25、MACE、ANI-2x）
+## 在线模型：站长电脑的 GPU，对所有访客开放（UMA、OMol25、MACE、ANI-2x、AIMNet2、xTB、OpenMM、quacc、phonopy、MolNexTR、DBCata）
 
 **开源八项（2026-11-23）：** 新加的 aimnet2、phonopy-emt（phonon 通道）、molnextr（ocsr）三个模型和 ts、neb、phon 三项计算，装法见下面“开源八项：站长电脑上的安装”。
 
@@ -349,23 +350,28 @@ AI 家教，全部在浏览器里：`learn-core.js` 是纯逻辑，`learn-source
 
 链路：访客 → `api.molastria.com/uma/*`（账号服务：检查来源网站、决定谁能用哪个模型、按访客每天限次、挡住受全面制裁的地区、加上共享暗号）→ Cloudflare Tunnel → 站长电脑上的 `tools/uma-server/server.py`（只监听 127.0.0.1，只认带暗号的请求，每个模型一次只给一个人算，每人同时只能有一个任务，算过的分子按规范 SMILES 缓存）。电脑关着时 Meta 页显示“站长的 GPU 现在离线”。
 
-**20 个在线模型**（Meta 页“在线运行”面板；`server.py` 的 `MODELS`、账号服务的 `UMA_MODELS`、`meta.js` 的 `ONLINE` 三处要一致）：
+**27 个在线模型**（`server.py` 的 `MODELS` 和账号服务的 `UMA_MODELS` 要一致；`tools/account-test.ts` 还对照计算接口说明页 `public/api/compute.js`、`openapi.json` 和 chemdb-agent）：
 
 | 模型 | 任务 | 谁能用 | 许可 |
 | --- | --- | --- | --- |
-| UMA-S 1.2.1、1.2、1.2.1 D4rev | IP/EA、几何优化 | 所有人 | FAIR Chemistry License |
-| AllScAIP-md 能量守恒型、直接受力型（OMol25） | IP/EA、几何优化 | 所有人 | FAIR Chemistry License |
-| UMA-S 1.1，eSEN-sm 能量守恒型、eSEN-sm / eSEN-md 直接受力型（OMol25） | 只算中性分子的几何优化 | 所有人 | FAIR Chemistry License |
-| MACE-OFF23 small / medium / large，MACE-OMOL-0（中性） | 几何优化 | 所有人，勾选学术用途 | ASL（学术、非商业） |
-| MACE-MDP | 偶极矩与极化率（结构用 MACE-OFF23 medium 优化） | 所有人，勾选学术用途 | ASL |
-| ANI-2x | 中性分子的几何优化 | 只有 Pro | MIT |
+| UMA-S 1.2.1、1.2、1.2.1 D4rev | 单点、优化、频率、构象、扫描、MD、反应能、过渡态 / NEB，加 IP/EA、自旋态、键能、质子亲和能；UMA-S 1.2.1 和 1.2 另有晶体声子 | 所有人 | FAIR Chemistry License |
+| AllScAIP-md 能量守恒型、直接受力型（OMol25） | 同上（没有晶体声子） | 所有人 | FAIR Chemistry License |
+| UMA-S 1.1，eSEN-sm 能量守恒型、eSEN-sm / eSEN-md 直接受力型（OMol25） | 中性闭壳层分子：单点、优化、频率、构象、扫描、MD、反应能、过渡态 / NEB（UMA-S 1.1 另有晶体声子） | 所有人 | FAIR Chemistry License |
+| MACE-OFF23 small / medium / large，MACE-OMOL-0（中性） | 中性闭壳层分子：单点、优化、频率、构象、扫描、MD、反应能、过渡态 / NEB | 所有人，勾选学术用途 | ASL（学术、非商业） |
+| MACE-MDP | 偶极矩、极化率和红外（结构用 MACE-OFF23 medium 优化） | 所有人，勾选学术用途 | ASL |
+| ANI-2x | 中性闭壳层分子：单点、优化、频率、构象、扫描、MD、反应能、过渡态 / NEB | 所有人 | MIT |
+| AIMNet2（ωB97M-D3） | 闭壳层分子（可以带电荷）：单点、优化、频率、构象、扫描、MD、反应能、过渡态 / NEB、质子亲和能 | 所有人 | MIT |
 | GFN2-xTB、GFN2-xTB + ALPB 水、GFN1-xTB | 几何优化、频率、构象、扫描、MD 等（可以带电荷和自旋，不开放 IP/EA） | 所有人 | LGPL-3.0（xtb 程序） |
 | GFN-FF | 同上，只算中性闭壳层 | 所有人 | LGPL-3.0 |
 | OpenMM（Amber ff14SB + 隐式水） | 蛋白质分子动力学（按 PDB 编号，最多 300 个残基、100 ps） | 所有人 | MIT |
+| quacc · GFN2-xTB / Psi4 / EMT | 代码台 `#quacc` 的批量优化、频率、单点和金属表面能 | 所有人 | BSD-3-Clause（quacc） |
+| phonopy · EMT | 晶体声子（七种 fcc 金属） | 所有人 | BSD-3-Clause（phonopy） |
+| MolNexTR | 结构图片识别成 SMILES（文献抽取） | 所有人 | Apache-2.0 |
+| DBCata + UMA-OC20 | 合金表面吸附结构（只开放 (111)） | 所有人 | DBCata 是 GPL-3.0（单独的进程）；能量用 UMA-OC20（FAIR Chemistry License） |
 
-三条通道并行：fairchem 模型（UMA-S 1.2.1 常驻显存，另外最多留 2 个，其余按需加载）、ANI-2x、MACE 模型（`mace_worker.py`，一个 GPU 进程轮流算）。UMA-M 1.1 的权重 11 GB，这台电脑（15 GB 内存、8 GB 显存）装不下，没有上线。
+十条通道并行：fairchem 模型（UMA-S 1.2.1 常驻显存，另外最多留 2 个，其余按需加载）、ANI-2x、MACE 模型（`mace_worker.py`，一个 GPU 进程轮流算）、xTB、OpenMM、quacc、phonon、AIMNet2（`aimnet_worker.py`）、MolNexTR（`molnextr_worker.py`）、DBCata（`dbcata_worker.py`）。UMA-M 1.1 的权重 11 GB，这台电脑（15 GB 内存、8 GB 显存）装不下，没有上线。
 
-**两个 Python 环境**（mace-torch 固定 e3nn 0.4.4，fairchem 要 0.5 以上，不能装在一起）：
+**主要的两个 Python 环境**（mace-torch 固定 e3nn 0.4.4，fairchem 要 0.5 以上，不能装在一起；另外 Psi4 在 `psi4-env`（见上面 quacc 一段），AIMNet2、MolNexTR 各有 `aimnet-env`、`molnextr-env`（见“开源八项：站长电脑上的安装”），DBCata 用它自己的 venv（见“DBCata 通道”））：
 - `D:\ChemDraw\uma-env`：fairchem-core、rdkit、`torchani==2.9.0`（2.9 兼容 torch 2.13，不会改动 torch）。
 - `D:\ChemDraw\mace-env`：`pip install torch==2.13.0 --index-url https://download.pytorch.org/whl/cu126`，再装 mace-torch、rdkit。
 - 权重：fairchem 的在 `%USERPROFILE%\.cache\fairchem`（Hugging Face 上 facebook/UMA 和 facebook/OMol25 都要申请访问；站长 WSL 里已有的是从 `~/.cache/fairchem/blobs` 按快照名复制过来的，WSL 的符号链接 Windows 读不到）；MACE 的五个文件在 `%USERPROFILE%\.cache\mace`；ANI-2x 由 TorchANI 第一次运行时下载。
@@ -405,7 +411,7 @@ AI 家教，全部在浏览器里：`learn-core.js` 是纯逻辑，`learn-source
 **电脑的安全：**
 - 不开任何入站端口：服务只听 127.0.0.1，隧道是电脑主动连出去的，家里的 IP 不公开；Windows 防火墙保持默认开启。
 - 只认暗号：没有 `X-MolAstria-Key` 的请求一律 401（用 `hmac.compare_digest` 比较）；暗号只在 `secret.local` 和账号服务的 secret 里，怀疑泄露就重跑 `new-secret.mjs` 并重启服务。
-- 不执行外来内容：只接受 SMILES、模型（白名单）、任务（ipea / opt / polar）、电荷、自旋，账号服务先校验再转发，多余字段丢弃；请求体最大 8 KB；不读写访客给的文件或路径，不调用 shell；只加载官方发布的模型权重；MACE 进程只经标准输入输出收发 JSON。
+- 不执行外来内容：只接受 SMILES 或 XYZ（有的计算在参数里给 PDB 编号、分子列表、晶体结构文本、结构图片或固定名单里的金属和吸附物）、模型（白名单）、计算（21 种，见 `server.py` 的 `JOBS`）、电荷、自旋和每种计算的参数，账号服务先校验再转发，多余字段丢弃；请求体最大 32 KB（只有结构识别 `ocsr` 的图片可以更大，上限约 540 KB）；不读写访客给的文件或路径，不调用 shell；只加载官方发布的模型权重；MACE、AIMNet2、MolNexTR、DBCata（和 quacc 的 Psi4）各在自己的进程里，只经标准输入输出收发 JSON。
 - 每人一次一个任务：账号服务把访客的 IP（或 Pro 的邮箱）和暗号一起做 SHA-256，只把前 16 位交给电脑，电脑凭它拒绝同一访客的第二个任务。
 - 防耗尽：最多 30 个重原子、120 个原子，优化最多 400 步，队列最多 25 个，空闲连接 15 秒断开；账号服务按访客限次、限查询频率。
 - 不用管理员身份运行（`start.ps1` 会拒绝）；服务只写本文件夹里的缓存。
@@ -414,7 +420,7 @@ AI 家教，全部在浏览器里：`learn-core.js` 是纯逻辑，`learn-source
 
 **测试（不用 GPU）：** `server.py --fake` 返回标明 fake 的假数据（缓存单独放在 `cache.fake.local.json`），所有模型都算“已加载”；`tools/account-test.ts` 和 `tools/e2e/run.mjs` 里各有在线模型的检查。
 
-**加一个在线模型：** 先在 GPU 上测：能加载、FEC 优化收敛，再在 ETKDG 结构上算苯、乙醇、水的垂直 IP（实验约 9.2 / 10.5 / 12.6 eV）。接近的才开放 IP/EA；偏差大（OMol-0 时期的模型常见）就只开放中性分子的几何优化（`charged: False`）。然后改 `server.py` 的 `MODELS`、`deploy/account-worker.js` 的 `UMA_MODELS`（新许可要想清楚放哪一档）、`public/meta/meta.js` 的 `ONLINE` 和 `index.html` 的选项、`tools/account-local.ts` 的假电脑；跑测试，部署账号服务，重启 `start.ps1`。
+**加一个在线模型：** 先在 GPU 上测：能加载、FEC 优化收敛，再在 ETKDG 结构上算苯、乙醇、水的垂直 IP（实验约 9.2 / 10.5 / 12.6 eV）。接近的才开放 IP/EA；偏差大（OMol-0 时期的模型常见）就只开放中性分子的几何优化（`charged: False`）。然后改 `server.py` 的 `MODELS`、`deploy/account-worker.js` 的 `UMA_MODELS`（新许可要想清楚放哪一档）、模型接口页 `public/models/models.js` 的 `MODELS` 和窗口、`tools/account-local.ts` 的假电脑；跑测试，部署账号服务，重启 `start.ps1`。
 
 ### DBCata 通道（合金表面吸附结构，2026-11-22 开放）
 

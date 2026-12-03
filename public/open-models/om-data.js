@@ -73,6 +73,7 @@ window.MOLASTRIA_OM = {
       },
       facts: [[{ zh: '2 亿+', en: '200M+' }, { zh: 'AlphaFold 数据库的蛋白质结构预测', en: 'protein structure predictions in the AlphaFold DB' }], [{ zh: '220 万', en: '2.2M' }, { zh: 'GNoME 预测的新晶体，其中约 38 万个稳定', en: 'new crystals predicted by GNoME, about 380,000 of them stable' }], ['2024', { zh: 'AlphaFold 获诺贝尔化学奖', en: 'Nobel Prize in Chemistry for AlphaFold' }]],
       site: [
+        { zh: 'AI 蛋白质设计：AlphaFold、AlphaProteo 和各家成果的证据等级', en: 'AI Protein Design: AlphaFold, AlphaProteo and the level of evidence behind each result', href: '../../protein-design/index.html' },
         { zh: '讲解手册里的蛋白质结构与机器学习章节', en: 'The handbook chapters on protein structure and machine learning', href: '../../manual/index.html' },
         { zh: '量子生物学展馆的结构馆（PDB 结构 3D 查看）', en: 'The structure gallery in the Quantum Biology pavilion (3D PDB viewer)', href: '../../quantum/biology/index.html' },
       ],
@@ -186,6 +187,7 @@ window.MOLASTRIA_OM = {
       },
       facts: [['Apache 2.0', { zh: 'Protenix 的代码和模型参数', en: 'Protenix code and weights' }], ['AF3', { zh: 'Protenix 复现的架构', en: 'the architecture Protenix reproduces' }], ['GPL-2.0', { zh: 'BAMBOO 的许可证（仓库已归档）', en: 'BAMBOO licence (repository archived)' }]],
       site: [
+        { zh: 'AI 蛋白质设计 · 折叠问题和 AlphaFold，以及 Protenix、Chai-1、HelixFold3 这些开放的复现', en: 'AI Protein Design · the folding problem and AlphaFold, and open reimplementations such as Protenix, Chai-1 and HelixFold3', href: '../../protein-design/index.html#c-fold' },
         { zh: '量子生物学展馆：酶与蛋白质里的量子效应', en: 'Quantum Biology pavilion: quantum effects in enzymes and proteins', href: '../../quantum/biology/index.html' },
         { zh: 'AI 实验室：电解液分子的筛选流程', en: 'AI Lab: a screening workflow for electrolyte molecules', href: '../../lab/index.html' },
       ],
@@ -233,7 +235,10 @@ window.MOLASTRIA_OM = {
         en: 'Baidu\'s PaddleHelix puts drug-discovery and protein-structure models on the PaddlePaddle framework. HelixFold3 predicts complexes of proteins, nucleic acids and small molecules, compared with AlphaFold 3 in its technical report; the PaddleHelix repository also has molecular property and drug–target interaction models. GitHub does not detect the repository\'s licence, so read each model\'s notes before use.',
       },
       facts: [['HelixFold3', { zh: '生物分子复合物结构预测', en: 'biomolecular complex structure prediction' }], ['PaddlePaddle', { zh: '飞桨深度学习框架', en: 'deep learning framework' }]],
-      site: [{ zh: '量子生物学展馆的结构馆', en: 'The structure gallery in the Quantum Biology pavilion', href: '../../quantum/biology/index.html' }],
+      site: [
+        { zh: 'AI 蛋白质设计 · 折叠问题和 AlphaFold，以及 Protenix、Chai-1、HelixFold3 这些开放的复现', en: 'AI Protein Design · the folding problem and AlphaFold, and open reimplementations such as Protenix, Chai-1 and HelixFold3', href: '../../protein-design/index.html#c-fold' },
+        { zh: '量子生物学展馆的结构馆', en: 'The structure gallery in the Quantum Biology pavilion', href: '../../quantum/biology/index.html' },
+      ],
       items: [
         { id: 'helixfold3', kind: 'bio', use: 'nc', year: '2024', name: 'HelixFold3', desc: { zh: '预测蛋白质、核酸、配体组成的复合物结构；开源推理代码，另有在线服务。', en: 'Predicts structures of complexes of proteins, nucleic acids and ligands; open inference code plus an online service.' }, lic: { zh: '条款见仓库（GitHub 未识别）', en: 'Terms in the repository (not detected by GitHub)' }, links: [['paper', 'https://arxiv.org/abs/2408.16975'], ['code', 'https://github.com/PaddlePaddle/PaddleHelix']] },
         { id: 'paddlehelix', kind: 'tool', use: 'nc', year: '', name: 'PaddleHelix', desc: { zh: '生物计算工具集：分子表示与性质预测、药物–靶点相互作用、蛋白质结构，基于飞桨。', en: 'A biocomputing toolkit on PaddlePaddle: molecular representation and properties, drug–target interaction and protein structure.' }, lic: { zh: '条款见仓库（GitHub 未识别）', en: 'Terms in the repository (not detected by GitHub)' }, links: [['code', 'https://github.com/PaddlePaddle/PaddleHelix']] },
@@ -271,7 +276,10 @@ window.MOLASTRIA_OM = {
         en: 'Chai-1 does what AlphaFold 3 does: predicts complexes of proteins, small molecules, nucleic acids and modifications. It can run without multiple sequence alignments and accepts experimental restraints (such as cross-links or pocket residues). At release the weights and inference code were for non-commercial use, while the web app was free for any use including commercial drug discovery; the GitHub repository now shows Apache 2.0, so check its current licence file before commercial use.',
       },
       facts: [[{ zh: '单序列', en: 'Single sequence' }, { zh: '不用 MSA 也能运行，保留大部分精度', en: 'runs without an MSA, keeping most of its accuracy' }], [{ zh: '约束', en: 'Restraints' }, { zh: '可以加入实验约束，提升两位数百分点', en: 'experimental restraints add double-digit points' }]],
-      site: [{ zh: '量子生物学展馆的结构馆', en: 'The structure gallery in the Quantum Biology pavilion', href: '../../quantum/biology/index.html' }],
+      site: [
+        { zh: 'AI 蛋白质设计 · 折叠问题和 AlphaFold，以及 Protenix、Chai-1、HelixFold3 这些开放的复现', en: 'AI Protein Design · the folding problem and AlphaFold, and open reimplementations such as Protenix, Chai-1 and HelixFold3', href: '../../protein-design/index.html#c-fold' },
+        { zh: '量子生物学展馆的结构馆', en: 'The structure gallery in the Quantum Biology pavilion', href: '../../quantum/biology/index.html' },
+      ],
       items: [
         { id: 'chai-1', kind: 'bio', use: 'nc', year: '2024', name: 'Chai-1', desc: { zh: '多模态复合物结构预测，支持单序列模式和实验约束；有网页版可以直接提交。', en: 'Multimodal complex structure prediction with single-sequence mode and experimental restraints; a web app takes jobs directly.' }, lic: { zh: '仓库 Apache 2.0（GitHub 识别）；论文发布时参数限非商业，商用前看仓库', en: 'Repository Apache 2.0 (as detected by GitHub); weights were non-commercial at release, check before commercial use' }, links: [['paper', 'https://doi.org/10.1101/2024.10.10.615955'], ['code', 'https://github.com/chaidiscovery/chai-lab'], ['demo', 'https://lab.chaidiscovery.com/']] },
       ],

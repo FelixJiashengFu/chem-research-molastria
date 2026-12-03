@@ -2,7 +2,7 @@
  "id": "./",
  "name": "MolAstria Integrated Chemical Research & Computing Foundry",
  "short_name": "MolAstria",
- "description": "Integrated Chemical Research & Computing Foundry：资源搜索、讲解手册、数据库目录、期刊投稿指南与 AI 实验室。",
+ "description": "Integrated Chemical Research & Computing Foundry：资源搜索与数据库目录、讲解手册、化学学科馆、谱图馆与带现算演示的讲解栏目、在线模型计算、开源代码台与计算工作台、期刊投稿指南和 AI 工具。",
  "lang": "zh-CN",
  "dir": "ltr",
  "start_url": "./",

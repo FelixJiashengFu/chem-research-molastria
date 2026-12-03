@@ -67,7 +67,7 @@ window.MOLASTRIA_CHEM = {
         ],
         a: ['Δo ≈ 243 kJ/mol，λ ≈ 493 nm，CFSE ≈ −97 kJ/mol。', 'Δo ≈ 243 kJ/mol, λ ≈ 493 nm, CFSE ≈ −97 kJ/mol.'],
       },
-      site: [['spectra/index.html#m-uvvis', ['谱图馆 · 紫外–可见吸收', 'Spectra Hall · UV–visible absorption']], ['chemistry/structural/index.html#c-symmetry', ['05 结构化学 · 对称性', '05 Structural · symmetry']]],
+      site: [['spectra/index.html#m-uvvis', ['谱图馆 · 紫外–可见吸收', 'Spectra Hall · UV–visible absorption']], ['chemistry/structural/index.html#c-symmetry', ['05 结构化学 · 对称性', '05 Structural · symmetry']], ['group-theory/index.html#c-ligand', ['群论 · 配位场', 'Group Theory · ligand fields']]],
       refs: ['bethe1929', 'vanvleck1932', 'tanabe1954', 'jahn1937'],
     },
     {
@@ -189,7 +189,7 @@ window.MOLASTRIA_CHEM = {
         ],
         a: ['电子数 +2（14 → 16），氧化态 +2（0 → +2），是典型的氧化加成。', 'Electron count +2 (14 → 16) and oxidation state +2 (0 → +2): a textbook oxidative addition.'],
       },
-      site: [['chemistry/organic/index.html#c-synthesis', ['02 有机化学 · 现代合成', '02 Organic · modern synthesis']], ['chemistry/polymer/index.html', ['09 高分子化学：配位聚合', '09 Polymer: coordination polymerisation']], ['chemistry/physical/index.html#c-surfaces', ['03 物理化学 · 表面与多相催化', '03 Physical · surfaces and heterogeneous catalysis']]],
+      site: [['chemistry/organic/index.html#c-synthesis', ['02 有机化学 · 现代合成', '02 Organic · modern synthesis']], ['chemistry/polymer/index.html', ['09 高分子化学：配位聚合', '09 Polymer: coordination polymerisation']], ['chemistry/physical/index.html#c-surfaces', ['03 物理化学 · 表面与多相催化', '03 Physical · surfaces and heterogeneous catalysis']], ['catalysts/index.html', ['人工催化剂', 'Artificial Catalysts']]],
       refs: ['osborn1966', 'ziegler1955', 'natta1955', 'heck1972', 'chauvin1971'],
     },
     {

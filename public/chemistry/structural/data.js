@@ -101,7 +101,7 @@ window.MOLASTRIA_CHEM = {
         ],
         a: ['4 个振动，红外活性 3 个（两条带，弯曲简并），拉曼活性 1 个（因 Fermi 共振出现两条）。', 'Four vibrations: three infrared active (two bands, the bend being degenerate) and one Raman active (appearing as two bands through Fermi resonance).'],
       },
-      site: [['qchem/index.html#play-vsepr', ['游乐场 · 价层电子对排布（立体馆）', 'Playground · electron-pair geometry (3D hall)']], ['spectra/index.html#m-ir', ['谱图馆 · 红外光谱', 'Spectra Hall · infrared']], ['spectra/index.html#m-raman', ['谱图馆 · 拉曼光谱', 'Spectra Hall · Raman']], ['quasiparticles/phonons/index.html#c-measure', ['声子馆 · 晶体里的振动怎样用拉曼和红外看见', 'Phonon hall · seeing lattice vibrations with Raman and infrared']]],
+      site: [['qchem/index.html#play-vsepr', ['游乐场 · 价层电子对排布（立体馆）', 'Playground · electron-pair geometry (3D hall)']], ['spectra/index.html#m-ir', ['谱图馆 · 红外光谱', 'Spectra Hall · infrared']], ['spectra/index.html#m-raman', ['谱图馆 · 拉曼光谱', 'Spectra Hall · Raman']], ['quasiparticles/phonons/index.html#c-measure', ['声子馆 · 晶体里的振动怎样用拉曼和红外看见', 'Phonon hall · seeing lattice vibrations with Raman and infrared']], ['group-theory/index.html#c-pointgroups', ['群论 · 点群和判定流程图', 'Group Theory · point groups and the flow chart']]],
       refs: [],
     },
     {

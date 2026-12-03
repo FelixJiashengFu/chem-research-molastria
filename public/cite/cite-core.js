@@ -1,4 +1,4 @@
-/* 导出引用：把站内各种写法的条目（首页目录、量子物理的论文和书、量子算法 / 基础科学 / 量子生物学的文献）整理成一种记录，
+/* 导出引用：把站内各种写法的条目（首页目录、量子物理的论文和书、量子算法 / 基础科学 / 量子生物学 / 谱图馆的文献）整理成一种记录，
    再写成 BibTeX、RIS（Zotero、EndNote、Mendeley 都能导入）或一行参考文献。纯函数，没有 DOM（tools/cite-test.mjs 测）。
    记录：{ kind: 'article' | 'book' | 'preprint' | 'software' | 'dataset' | 'web', title, authors: [..], year, month, journal, volume,
            pages, doi, url, publisher, edition, accessed: 'YYYY-MM-DD', note }

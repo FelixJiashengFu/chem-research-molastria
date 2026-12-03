@@ -1,5 +1,5 @@
 // 导出引用（public/cite/cite-core.js）：作者拆分、首页目录和各栏目文献的整理、BibTeX / RIS / 文字三种写法；
-// 站内全部文献（首页目录 2,600 多条、四个栏目的文献库）都过一遍，每条都要能写出括号成对的 BibTeX 和完整的 RIS。
+// 站内全部文献（首页目录 2,600 多条、五个栏目的文献库，含谱图馆的 178 篇）都过一遍，每条都要能写出括号成对的 BibTeX 和完整的 RIS。
 //   node --test tools/cite-test.mjs
 import { test } from 'node:test';
 import assert from 'node:assert/strict';
@@ -81,7 +81,8 @@ test('every reference on the site exports cleanly', () => {
     qpBooks: load('quantum/physics/qp-data.js', 'MOLASTRIA_QP').books.map((r) => C.fromRef(r)),
     qa: load('quantum/algorithms/qa-data.js', 'MOLASTRIA_QA').refs.map((r) => C.fromRef(r)),
     fs: load('fundamental-science/fs-data.js', 'MOLASTRIA_FS').refs.map((r) => C.fromRef(r)),
-    qb: load('quantum/biology/qb-data.js', 'MOLASTRIA_QB').refs.map((r) => C.fromRef(r))
+    qb: load('quantum/biology/qb-data.js', 'MOLASTRIA_QB').refs.map((r) => C.fromRef(r)),
+    spectra: load('spectra/sp-refs.js', 'MOLASTRIA_SPECTRA_REFS').refs.map((r) => C.fromRef(r))
   };
   for (const [name, recs] of Object.entries(sets)) {
     assert.ok(recs.length > 10, name);
@@ -97,5 +98,5 @@ test('every reference on the site exports cleanly', () => {
     assert.equal((ris.match(/^ER {2}- /gm) || []).length, recs.length);
   }
   // the section papers all carry DOIs, authors and years
-  for (const name of ['qpPapers', 'fs', 'qb']) for (const r of sets[name]) { assert.ok(r.doi, `${name} ${r.title} has a DOI`); assert.ok(r.authors.length && r.year, `${name} ${r.title}`); }
+  for (const name of ['qpPapers', 'fs', 'qb', 'spectra']) for (const r of sets[name]) { assert.ok(r.doi, `${name} ${r.title} has a DOI`); assert.ok(r.authors.length && r.year, `${name} ${r.title}`); }
 });

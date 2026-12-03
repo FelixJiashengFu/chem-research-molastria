@@ -210,7 +210,7 @@ window.MOLASTRIA_CHEM = {
         ],
         a: ['高出 50 meV/原子，热力学上会分解成 A₂B + AB₂，但可能作为亚稳相合成出来；很多已知材料在凸包上方 0–100 meV/原子以内。', '50 meV/atom above, so thermodynamically it would decompose into A₂B + AB₂, but it might be made as a metastable phase; many known materials lie within 0–100 meV/atom of the hull.'],
       },
-      site: [['chemistry/computational/index.html#c-dft', ['06 量子与计算化学 · DFT', '06 Quantum & Computational · DFT']], ['models/index.html', ['模型接口', 'Model interface']], ['open-models/index.html', ['开放模型馆', 'Open Model Hall']]],
+      site: [['chemistry/computational/index.html#c-dft', ['06 量子与计算化学 · DFT', '06 Quantum & Computational · DFT']], ['models/index.html', ['模型接口', 'Model interface']], ['open-models/index.html', ['开放模型馆', 'Open Model Hall']], ['chem-ml/index.html', ['化学机器学习', 'Chemistry ML']]],
       refs: ['jain2013', 'merchant2023'],
     },
   ],
