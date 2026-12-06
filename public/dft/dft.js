@@ -36,7 +36,31 @@
 
     // 页面骨架
     const sec = (id, h, note, body) => `<section translate="no" class="fs-block" id="${id}" aria-labelledby="${id}-h" tabindex="-1"><h2 id="${id}-h">${esc(h)}</h2>${note ? `<p class="muted">${note}</p>` : ''}${body}</section>`;
-    const JUMP = [['chm-map', L(`${order.length} 章`, `${order.length} chapters`), 1], ['chm-reader', L('开始读', 'Start reading')], ['chm-labs', L('全部演示', 'All demos')], ['chm-history', L('时间线', 'Timeline')], ['chm-quiz', L('自测', 'Self-test')], ['chm-path', L('读什么', 'Reading')], ['chm-library', L('文献', 'References')]];
+    const JUMP = [['chm-map', L(`${order.length} 章`, `${order.length} chapters`), 1], ['chm-exc-dial', L('E_xc 数学史转盘', 'E_xc History Dial')], ['chm-reader', L('开始读', 'Start reading')], ['chm-labs', L('全部演示', 'All demos')], ['chm-history', L('时间线', 'Timeline')], ['chm-quiz', L('自测', 'Self-test')], ['chm-path', L('读什么', 'Reading')], ['chm-library', L('文献', 'References')]];
+    const EXC_ROUTES = [
+      { roman: 'I', start: 'notation', count: 5, zh: '存在性与严格定义', en: 'Existence & rigorous definition', qZh: 'F[ρ] 到底是什么数学对象，定义在哪，有什么正则性？', qEn: 'What mathematical object is F[ρ], where is it defined, and how regular is it?', nodes: [['hk', 'HK 1964', 'HK 1964'], ['ks', 'KS 方程', 'Kohn–Sham'], ['levy', 'Levy 搜索', 'Levy search'], ['lieb', 'Lieb 泛函', 'Lieb functional']] },
+      { roman: 'II', start: 'ac', count: 4, zh: '精确表示', en: 'Exact representations', qZh: '能否把 E_xc 写成可逐步逼近的精确积分或微扰公式？', qEn: 'Can E_xc be written as an exact formula approachable step by step?', nodes: [['ac', '绝热连接', 'Adiabatic conn.'], ['gl', 'Görling–Levy', 'Görling–Levy'], ['pbe0', '杂化 1/4', 'Hybrid 1/4'], ['sigma', 'σ-泛函 2021–24', 'σ-functionals', 1]] },
+      { roman: 'III', start: 'lo', count: 7, zh: '不等式、标度与极限', en: 'Bounds, scaling & limits', qZh: '不知道泛函本身时，它必须满足哪些不等式与极端极限？', qEn: 'Without knowing E_xc, what bounds and exact limits must it obey?', nodes: [['lo', 'Lieb–Oxford · 2026', 'Lieb–Oxford · 2026', 1], ['pplb', '导数不连续', 'Deriv. discont.'], ['sce', '严格关联电子', 'SCE'], ['ot', '最优传输 · 2026', 'Optimal transp. · 2026', 1]] },
+      { roman: 'IV', start: 'tf', count: 10, zh: '约束满足的构造', en: 'Construction from constraints', qZh: '把精确条件当作设计规范，沿着 Jacob 天梯能造出多准的近似？', qEn: 'Treating exact conditions as a spec, how accurate can approximations get?', nodes: [['pbe', 'PBE', 'PBE'], ['scan', 'SCAN', 'SCAN'], ['r2scan', 'r²SCAN', 'r²SCAN'], ['lak', 'LAK 2024–25', 'LAK 2024–25', 1], ['rsx', 'RSX-r²SCAN 2026', 'RSX-r²SCAN 2026', 1]] },
+      { roman: 'V', start: 'qc-goals', count: 8, zh: '量子计算路线', en: 'Quantum computing', qZh: '绕开显式公式，用量子算法、KS/GKS 反演与投影嵌入能走多远？', qEn: 'How far can quantum algorithms, KS/GKS inversion and embedding reach?', nodes: [['ksinv', 'KS / GKS 反演 · 2026', 'KS/GKS inv. · 2026', 1], ['qma', 'QMA 困难性', 'QMA-hardness'], ['qc-papers', '2020–26 论文', '2020–26 papers', 1], ['qc-ai', '三方分工', 'Division of labour']] },
+      { roman: 'VI', start: 'ml-problem', count: 11, zh: '机器学习泛函', en: 'Machine-learned functionals', qZh: '在精确约束划定的边界里，数据与神经网络能把泛函学到什么地步？', qEn: 'Inside constraint-set boundaries, how far can data-driven functionals go?', nodes: [['ml-dm21', 'DM21', 'DM21'], ['ml-cons', 'CIDER 与约束', 'CIDER & bounds'], ['ml-skala', 'Skala 1.1', 'Skala 1.1'], ['ml-2026', '2026 年末前沿', 'Late-2026 frontiers', 1], ['ml-limits', 'DCH-D4 与边界', 'DCH-D4 & limits', 1]] },
+      { roman: 'VII', start: 'routes', count: 4, zh: '全景与未解问题', en: 'Big picture & open problems', qZh: '每条路线走到了哪一步，还剩哪些真正的开放数学难题？', qEn: 'Where does each route stand today, and which mathematical problems stay open?', nodes: [['routes', '四条路线', 'Four routes'], ['status', '进度总表', 'Status table'], ['open', '未解问题', 'Open problems'], ['audit', '引用核对', 'Citation audit']] },
+    ];
+    const dialBody = `<div class="dft-dial-bar">
+        <a class="button primary" href="history/index.html">${esc(L('全屏打开 E_xc 数学史转盘', 'Open full-screen E_xc History Dial'))} <i class="ico-ext" aria-hidden="true"></i></a>
+        <button type="button" class="button" id="dft-dial-toggle" aria-expanded="false" aria-controls="dft-dial-box">${esc(L('在此页展开实时转盘', 'Preview live dial inline'))}</button>
+        <a class="button" href="https://github.com/FelixJiashengFu/exc-functional-history" target="_blank" rel="noopener noreferrer">GitHub <i class="ico-ext" aria-hidden="true"></i></a>
+        <span class="dft-dial-stats">${esc(L('1927–2026 · 7 条路线 · 49 个节点 · 35 段完整推导 · 6 种语言', '1927–2026 · 7 routes · 49 nodes · 35 derivations · 6 languages'))}</span>
+      </div>
+      <div class="dft-routes">${EXC_ROUTES.map((rt) => `<article class="dft-route-card">
+        <div class="dft-route-head"><span class="dft-route-num">${esc(rt.roman)}</span><a class="dft-route-title" href="history/index.html#${esc(rt.start)}" data-exc-node="${esc(rt.start)}">${esc(L(rt.zh, rt.en))}</a><span class="dft-route-count">${esc(L(`${rt.count} 节`, `${rt.count} nodes`))}</span></div>
+        <p class="dft-route-q">${esc(L(rt.qZh, rt.qEn))}</p>
+        <div class="dft-route-chips">${rt.nodes.map(([id, zhN, enN, isNew]) => `<a class="dft-chip${isNew ? ' is-new' : ''}" href="history/index.html#${esc(id)}" data-exc-node="${esc(id)}">${esc(L(zhN, enN))}</a>`).join('')}</div>
+      </article>`).join('')}</div>
+      <div class="dft-dial-box" id="dft-dial-box" hidden>
+        <div class="dft-dial-head"><span>${esc(L('转盘支持鼠标拖动、←/→ 键切换节点，以及右上角 6 种语言即时切换', 'Drag the dial or press ←/→ to step nodes; switch among all 6 languages at top right'))}</span><a href="history/index.html" id="dft-dial-full">${esc(L('在新页面全屏查看', 'Open full page'))} <i class="ico-ext" aria-hidden="true"></i></a></div>
+        <div id="dft-dial-mount"></div>
+      </div>`;
     root.innerHTML = `<section translate="no" class="fs-hero" aria-labelledby="chm-h1">
         <p class="eyebrow">${esc(D.eyebrow || '')}</p>
         <h1 id="chm-h1">${D.h1 || esc(D.title)}${D.sub ? `<span class="qs-sub">${esc(D.sub)}</span>` : ''}</h1>
@@ -47,6 +71,7 @@
         <nav class="fs-jump">${JUMP.map(([id, t, primary]) => `<a class="button${primary ? ' primary' : ''}" href="#${id}">${esc(t)}${primary ? ' <i class="ico-ext ico-down" aria-hidden="true"></i>' : ''}</a>`).join('')}</nav>
       </section>`
       + sec('chm-map', L(`${order.length} 章`, `${order.length} chapters`), D.notes?.map || '', '<p class="chm-progress" id="chm-progress" aria-live="polite"></p><div id="chm-chapters"></div>')
+      + sec('chm-exc-dial', L('E_xc[ρ] 百年数学研究史交互转盘', 'Interactive Mathematical History of E_xc[ρ]'), L('来自站长开源项目 exc-functional-history（已同步至 2026 年 12 月最新进展）：把近百年围绕交换－相关泛函的 49 个核心节点与 35 段逐步推导装进同一只转盘。点击任意路线或节点进入全屏转盘，也可在此页直接展开交互预览。', 'Integrated from the site owner’s open-source project exc-functional-history (updated through December 2026): 49 nodes and 35 step-by-step derivations across a century of exchange–correlation functional mathematics on one rotating dial. Click any route or node to open the full dial, or expand the live preview below.'), dialBody)
       + `<section translate="no" class="fs-block fs-reader" id="chm-reader" aria-labelledby="chm-reader-h" tabindex="-1"><h2 id="chm-reader-h">${L('阅读与演示', 'Read and experiment')}</h2>
         <div class="chm-bar"><button type="button" class="button" id="chm-prev" aria-label="${L('上一章', 'Previous chapter')}"><i class="ico-ext ico-left" aria-hidden="true"></i></button><select id="chm-select" aria-label="${L('选择一章', 'Choose a chapter')}"></select><button type="button" class="button" id="chm-next" aria-label="${L('下一章', 'Next chapter')}"><i class="ico-ext ico-right" aria-hidden="true"></i></button></div>
         <div id="chm-panel"></div></section>`
@@ -267,8 +292,52 @@
     });
     const redraw = () => { for (const f of live) f(); };
     if ('ResizeObserver' in window) { let w0 = 0; new ResizeObserver(() => { const w = $('#chm-panel')?.clientWidth; if (w && w !== w0) { w0 = w; redraw(); } }).observe($('#chm-panel')); }
-    new MutationObserver(redraw).observe(document.documentElement, { attributes: true, attributeFilter: ['data-theme', 'style'] });
-    matchMedia('(prefers-color-scheme: dark)').addEventListener?.('change', redraw);
+    const dialBox = $('#dft-dial-box'), dialMount = $('#dft-dial-mount'), dialToggle = $('#dft-dial-toggle');
+    const resolvedTheme = () => { const t = document.documentElement.dataset.theme; return (t === 'dark' || t === 'light') ? t : (matchMedia('(prefers-color-scheme: dark)').matches ? 'dark' : 'light'); };
+    const sendDial = (payload) => {
+      const f = $('#dft-dial-frame');
+      if (!f || !f.contentWindow || !location.origin || location.origin === 'null') return;
+      try { f.contentWindow.postMessage({ type: 'exc-host', ...payload }, location.origin); } catch {}
+    };
+    const ensureDial = (node = 'ml-2026') => {
+      if (!dialMount) return;
+      let f = $('#dft-dial-frame');
+      if (!f) {
+        f = document.createElement('iframe');
+        f.id = 'dft-dial-frame';
+        f.className = 'dft-dial-frame';
+        f.setAttribute('data-display-frame', '');
+        f.title = L('E_xc[ρ] 数学研究史交互转盘', 'Interactive Mathematical History of E_xc[ρ]');
+        f.src = `history/app/index.html?embed=1&lang=${en ? 'en' : 'zh'}&theme=${resolvedTheme()}#${encodeURIComponent(node)}`;
+        dialMount.append(f);
+      } else {
+        sendDial({ node, theme: resolvedTheme() });
+      }
+      const full = $('#dft-dial-full');
+      if (full) full.href = `history/index.html#${encodeURIComponent(node)}`;
+    };
+    if (dialToggle && dialBox) {
+      dialToggle.addEventListener('click', () => {
+        const opening = dialBox.hidden;
+        dialBox.hidden = !opening;
+        dialToggle.setAttribute('aria-expanded', String(opening));
+        dialToggle.textContent = opening ? L('收起页内转盘', 'Hide inline dial') : L('在此页展开实时转盘', 'Preview live dial inline');
+        if (opening) ensureDial('ml-2026');
+      });
+    }
+    const dialSec = $('#chm-exc-dial');
+    if (dialSec) {
+      dialSec.addEventListener('click', (e) => {
+        const a = e.target.closest('a[data-exc-node]');
+        if (!a || !dialBox || dialBox.hidden) return;
+        e.preventDefault();
+        ensureDial(a.dataset.excNode);
+        dialBox.scrollIntoView({ behavior: reduced() ? 'auto' : 'smooth', block: 'start' });
+      });
+    }
+    const syncTheme = () => { redraw(); sendDial({ theme: resolvedTheme() }); };
+    new MutationObserver(syncTheme).observe(document.documentElement, { attributes: true, attributeFilter: ['data-theme', 'style'] });
+    matchMedia('(prefers-color-scheme: dark)').addEventListener?.('change', syncTheme);
 
     // ── 全部演示、时间线、自测、书目 ──────────────────────────────────────
     $('#chm-demo-list').innerHTML = order.flatMap((id) => (chById[id].demos || []).filter((x) => DEMOS[x]).map((x) => `<li><a href="#c-${id}" data-open="${id}" data-demo="${x}">${esc(tx(DEMOS[x].title))}<small>${chById[id].n} · ${chById[id].title}</small></a></li>`)).join('');

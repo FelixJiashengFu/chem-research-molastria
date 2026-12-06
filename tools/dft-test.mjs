@@ -2,7 +2,7 @@
 // 密度泛函理论（/dft/）：Thomas–Fermi 的大 Z 展开、Hubbard 二聚体的精确解和反演、一维 Kohn–Sham 自洽场（能量的两种算法一致、
 // DIIS 比线性混合快）、GGA 增强因子的极限和氢原子交换能、均匀电子气、分数电子数的直线条件、色散阻尼、平面波和 k 点收敛、
 // Birch–Murnaghan 拟合、两能级 Casida 和电荷转移、积分格点，生成的内容是最新的、十章中英齐全、十二个演示都登记了、
-// 70 篇文献都被引用，顶栏和 SEO 接上了。
+// 88 篇文献都被引用，顶栏、E_xc 数学史转盘子页和 SEO 接上了。
 import test from 'node:test';
 import assert from 'node:assert/strict';
 import fs from 'node:fs';
@@ -138,7 +138,7 @@ test('生成的内容是最新的、十章中英齐全、演示都登记了、�
     for (const id of ids) { const ch = C.chapters[id]; assert.ok(ch.body.length >= 6, id); assert.ok(ch.points.length >= 4 && ch.math.length >= 3 && ch.example, id); for (const b of ch.body) if (b.demo) assert.ok(DEMOS[b.demo], b.demo); }
     const shown = new Set(); for (const c of C.index.chapters) for (const d of c.demos) { assert.ok(DEMOS[d], d); shown.add(d); }
     assert.equal(shown.size, names.length, '每个演示都放进了某一章');
-    assert.equal(C.refs.length, 70); for (const r of C.refs) assert.ok(r.used.length, r.id);
+    assert.equal(C.refs.length, 88); for (const r of C.refs) assert.ok(r.used.length, r.id);
     assert.equal(C.index.quiz.length, 12); for (const q of C.index.quiz) assert.ok(q.a < q.opts.length);
     const t = JSON.stringify(C), m = /\[@|\{\{ch:|\[\[[^"[]|\$[^$"]{1,40}\$|\\`|undefined|NaN|&amp;amp;/.exec(t);
     assert.ok(!m, m && `没转换的标记：…${t.slice(Math.max(0, m.index - 50), m.index + 30)}…`);
@@ -146,10 +146,22 @@ test('生成的内容是最新的、十章中英齐全、演示都登记了、�
   assert.doesNotMatch(JSON.stringify(en), /[㐀-鿿]/);
 });
 
-test('顶栏、SEO 和站点地图接上了', () => {
-  assert.match(read('shared-nav.js'), /'dft\/index\.html'/);
+test('顶栏、E_xc 数学史转盘子页、SEO 和站点地图接上了', () => {
+  const nav = read('shared-nav.js');
+  assert.match(nav, /'dft\/index\.html'/);
+  assert.match(nav, /'dft\/history\/index\.html'/);
   const seo = fs.readFileSync(new URL('build-seo.ts', import.meta.url), 'utf8');
-  assert.match(seo, /injectHead\("dft\/index\.html"/); assert.match(seo, /\["dft\/", "0\.8", "monthly"\]/);
+  assert.match(seo, /injectHead\("dft\/index\.html"/);
+  assert.match(seo, /injectHead\("dft\/history\/index\.html"/);
+  assert.match(seo, /\["dft\/", "0\.8", "monthly"\]/);
+  assert.match(seo, /\["dft\/history\/", "0\.7", "monthly"\]/);
+  assert.match(seo, /path !== "dft\/history\/app"/);
   assert.match(read(DIR + 'index.html'), /data-section="dft"/);
   assert.match(read(DIR + 'index.html'), /dft-models\.js[\s\S]*dft-demos\.js[\s\S]*dft\.js/);
+  assert.match(read(DIR + 'history/index.html'), /data-section="dft"/);
+  assert.match(read(DIR + 'history/index.html'), /data-display-frame/);
+  assert.match(read(DIR + 'history/app/index.html'), /<meta name="robots" content="noindex">/);
+  const shared = read(DIR + 'history/app/content/shared.js');
+  for (const id of ['sigma', 'lak', 'ml-2026', 'ml-skala', 'ot', 'lo']) assert.ok(shared.includes(`"${id}"`), `history app missing node ${id}`);
+  for (const lang of ['zh', 'en', 'de', 'ja', 'ru', 'fr']) assert.ok(fs.existsSync(new URL(`${DIR}history/app/content/${lang}.js`, pub)), `missing ${lang}.js`);
 });
