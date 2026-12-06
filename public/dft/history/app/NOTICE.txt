@@ -1,0 +1,7 @@
+This directory contains the built single-page rotating-dial history of the exchange-correlation
+functional E_xc[rho] (1927-2026) vendored from the site owner's repository:
+  https://github.com/FelixJiashengFu/exc-functional-history
+  Commit: c93c9125cccdfea3cb8e0f714b3d33759d44905b
+
+Math rendering uses KaTeX (MIT) and web fonts from public CDNs as configured upstream.
+Do not edit files in this folder by hand; re-run node tools/vendor-exc-history.mjs instead.

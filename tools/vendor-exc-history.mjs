@@ -1,0 +1,74 @@
+// Copies the built rotating-dial site from https://github.com/FelixJiashengFu/exc-functional-history
+// into public/dft/history/app/, where public/dft/history/index.html embeds it under the MolAstria header
+// and public/dft/index.html links directly to its 7 routes and 49 nodes.
+// Everything in public/dft/history/app/ is generated: never edit it by hand; update upstream and re-run:
+//   node tools/vendor-exc-history.mjs                    clone the pinned commit into a temporary folder
+//   node tools/vendor-exc-history.mjs path/to/checkout   copy from an existing checkout (must be at COMMIT)
+import { cpSync, rmSync, readFileSync, writeFileSync, readdirSync, statSync, existsSync, mkdtempSync, mkdirSync } from 'node:fs';
+import { join } from 'node:path';
+import { tmpdir } from 'node:os';
+import { fileURLToPath } from 'node:url';
+import { execFileSync } from 'node:child_process';
+
+export const COMMIT = 'c93c9125cccdfea3cb8e0f714b3d33759d44905b';
+export const REPO_URL = 'https://github.com/FelixJiashengFu/exc-functional-history.git';
+const LANGS = ['zh', 'en', 'de', 'ja', 'ru', 'fr'];
+
+const repo = fileURLToPath(new URL('../', import.meta.url));
+const out = join(repo, 'public', 'dft', 'history', 'app');
+const run = (cmd, args, cwd) => execFileSync(cmd, args, { cwd, stdio: ['ignore', 'pipe', 'inherit'] }).toString();
+
+let src = process.argv[2];
+let tmp = '';
+if (!src) {
+  tmp = mkdtempSync(join(tmpdir(), 'exc-history-'));
+  src = join(tmp, 'repo');
+  run('git', ['clone', '--quiet', REPO_URL, src], tmp);
+  run('git', ['checkout', '--quiet', COMMIT], src);
+}
+
+try {
+  const head = run('git', ['-C', src, 'rev-parse', 'HEAD'], repo).trim();
+  if (head !== COMMIT) throw new Error(`${src} is at ${head}, expected ${COMMIT}`);
+
+  const required = ['index.html', 'content/shared.js', ...LANGS.map((l) => `content/${l}.js`)];
+  for (const f of required) {
+    if (!existsSync(join(src, f))) throw new Error(`missing built file ${f} in ${src} (run python3 build.py first)`);
+  }
+
+  rmSync(out, { recursive: true, force: true });
+  mkdirSync(join(out, 'content'), { recursive: true });
+
+  for (const f of required.slice(1)) cpSync(join(src, f), join(out, f));
+
+  let html = readFileSync(join(src, 'index.html'), 'utf8');
+  html = html.replace(
+    '<head>',
+    `<head>\n<!-- Vendored from https://github.com/FelixJiashengFu/exc-functional-history @ ${COMMIT.slice(0, 7)} via tools/vendor-exc-history.mjs -->\n<meta name="robots" content="noindex">`
+  );
+  writeFileSync(join(out, 'index.html'), html);
+
+  writeFileSync(join(out, 'VERSION.txt'), [
+    `exc-functional-history ${COMMIT}`,
+    `source ${REPO_URL}`,
+    `languages ${LANGS.join(' ')}`,
+    'vendored by tools/vendor-exc-history.mjs',
+    '',
+  ].join('\n'));
+
+  writeFileSync(join(out, 'NOTICE.txt'), [
+    'This directory contains the built single-page rotating-dial history of the exchange-correlation',
+    'functional E_xc[rho] (1927-2026) vendored from the site owner\'s repository:',
+    `  ${REPO_URL.replace(/\.git$/, '')}`,
+    `  Commit: ${COMMIT}`,
+    '',
+    'Math rendering uses KaTeX (MIT) and web fonts from public CDNs as configured upstream.',
+    'Do not edit files in this folder by hand; re-run node tools/vendor-exc-history.mjs instead.',
+    '',
+  ].join('\n'));
+
+  const size = (dir) => readdirSync(dir, { withFileTypes: true }).reduce((t, e) => t + (e.isDirectory() ? size(join(dir, e.name)) : statSync(join(dir, e.name)).size), 0);
+  console.log(`exc-functional-history ${COMMIT.slice(0, 7)} → public/dft/history/app/ (${(size(out) / 1024).toFixed(0)} KB; ${required.length} files, ${LANGS.length} languages)`);
+} finally {
+  if (tmp) rmSync(tmp, { recursive: true, force: true });
+}

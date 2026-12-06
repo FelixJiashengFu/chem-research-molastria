@@ -7,6 +7,13 @@
 window.MOLASTRIA_UPDATES = {
   items: [
     {
+      id: 'dft-exc-history', date: '2026-12-06', path: 'dft/history/index.html', group: 'explore', icon: 'density',
+      zh: 'E_xc 百年数学史转盘与 DFT 2026 前沿更新', en: 'E_xc Mathematical History Dial & 2026 DFT Frontier Update',
+      note: ['七条路线、49 个节点、35 段完整推导与六语同步交互转盘接入 DFT 专题，正文与文献更新至 2026 年 12 月', 'Seven-route, 49-node, 6-language interactive rotating dial integrated into DFT, with chapters and 88 verified references updated through December 2026'],
+      more: ['站长的开源项目 exc-functional-history 已更新至 2026 年 12 月并完整接入密度泛函理论专题（/dft/ 页内提供七路线卡片与页内实时预览，/dft/history/ 提供全屏转盘，自动同步本站深浅主题与语言）：共 7 条路线、49 个节点、35 段步步推导、6586 条 KaTeX 校验公式与中英德日俄法六语对照。DFT 专题正文、时间线与参考文献同步增补 18 篇经 OpenAlex / arXiv 核验的 2021–2026 进展（共 88 篇），覆盖第五级 σ-泛函、非经验 meta-GGA LAK、RSX-r²SCAN、CIDER、Skala 及其 CP2K 周期性固体与实时 TDDFT / INVEST 激发态检验、DCH-D4 密度约束训练、ROSE、Nagai 带边修正、LLM 智能体发现的 O159，以及 Lieb–Oxford 紧支集与最优传输势收敛等严格数学结果。',
+        'The site owner’s open-source exc-functional-history project has been updated through December 2026 and integrated directly into the Density Functional Theory section (7-route cards and an optional live inline preview on /dft/, plus the full-viewport dial at /dft/history/ with theme and language sync): 7 routes, 49 nodes, 35 step-by-step derivations, 6,586 KaTeX-checked formulas and 6 languages (zh, en, de, ja, ru, fr). The DFT chapters, timeline and bibliography also add 18 OpenAlex/arXiv-verified 2021–2026 works (88 references total), covering rung-5 σ-functionals, nonempirical meta-GGA LAK, RSX-r²SCAN, CIDER, Skala in periodic CP2K solids and excited states (RT-TDDFT / INVEST), density-constrained DCH-D4 training, ROSE, Nagai band-edge corrections, LLM-agent discovered O159, and 2026 mathematical results on Lieb–Oxford compact support and optimal-transport potential convergence.'],
+    },
+    {
       id: 'open-chem-index', date: '2026-12-01', path: 'open-chem-index/index.html', group: 'find', icon: 'lens',
       zh: '化学软件图谱', en: 'Chemistry Software Atlas',
       note: ['按学科和平台查三万三千多个化学软件项目，每周四跟着上游更新', 'Search more than 33,000 chemistry software projects by discipline and platform, refreshed from upstream every Thursday'],
