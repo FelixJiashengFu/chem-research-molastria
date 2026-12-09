@@ -231,7 +231,7 @@
         <div class="play-btns"><button type="button" class="button primary" id="cfg-check">检查</button><button type="button" class="button" id="cfg-clear">清空</button><button type="button" class="button" id="cfg-show">看答案</button><button type="button" class="button" id="cfg-new">换一个元素</button></div>
         <p class="play-score" data-score="config"></p>
       </div>
-      <div><div class="cfg-grid" id="cfg-grid" aria-label="轨道格子，能量从下往上升高"></div>
+      <div><div class="cfg-grid" id="cfg-grid" role="group" aria-label="轨道格子，能量从下往上升高"></div>
         <p class="cfg-hint">从下往上能量升高（中性原子的大致顺序）。每个格子是一个轨道，最多放两个自旋相反的电子。</p></div>
     </div>
     <details class="play-how"><summary>原理与局限</summary><div>
@@ -409,7 +409,7 @@
       <div class="play-ctl">
         <div class="tun-particle" id="qec-p" role="group" aria-label="每个比特的翻转概率"><button type="button" data-p="0.05">p = 5%</button><button type="button" data-p="0.15">p = 15%</button><button type="button" data-p="0.3">p = 30%</button></div>
         <div class="qec-board">
-          <div class="qec-qubits" id="qec-qubits" aria-label="三个物理比特"></div>
+          <div class="qec-qubits" id="qec-qubits" role="group" aria-label="三个物理比特"></div>
           <div class="qec-lamps"><span class="qec-lamp" id="qec-s1"><i></i>q0 ⊕ q1</span><span class="qec-lamp" id="qec-s2"><i></i>q1 ⊕ q2</span></div>
         </div>
         <div class="play-choices" id="qec-choices">

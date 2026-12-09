@@ -52,9 +52,10 @@
   for (const s of SUB) for (const t of s.rel) if (pos[t] && !edges.some(([a, b]) => (a === t && b === s.id) || (a === s.id && b === t))) edges.push([s.id, t]);
   const curve = ([a, b]) => { const [x0, y0] = pos[a], [x1, y1] = pos[b], mx = (x0 + x1) / 2, my = (y0 + y1) / 2, k = 0.35; return `M${x0.toFixed(1)} ${y0.toFixed(1)}Q${(mx + (cx - mx) * k).toFixed(1)} ${(my + (cy - my) * k).toFixed(1)} ${x1.toFixed(1)} ${y1.toFixed(1)}`; };
   const label = (s) => { const t = en ? s.en.replace(/ Chemistry$/, '').replace('Quantum & Computational', 'Computational').replace('Coordination & Organometallic', 'Coordination').replace('Nuclear & Radiochemistry', 'Nuclear') : s.zh.replace('与金属有机化学', '').replace('与放射化学', '').replace('量子与', ''); return t; };
+  const nodeLabel = (s) => { const vis = label(s), full = name(s); return `${s.num} ${vis}${vis !== full ? (en ? ` (${full})` : `（${full}）`) : ''}${soon.has(s.id) ? L('（即将上线）', ' (coming soon)') : ''}`; };
   $('#chm-map').innerHTML = `<svg viewBox="0 0 600 540" role="group" aria-label="${esc(L('十四门化学学科的关系图', 'A map of how the fourteen disciplines connect'))}">
     <g>${edges.map((e) => `<path class="chm-edge" data-a="${e[0]}" data-b="${e[1]}" d="${curve(e)}"/>`).join('')}</g>
-    <g>${SUB.map((s) => { const [x, y] = pos[s.id]; return `<a class="chm-node${soon.has(s.id) ? ' is-soon' : ''}" href="${s.id}/index.html" data-id="${s.id}" data-g="${s.group}" aria-label="${esc(`${s.num} ${name(s)}${soon.has(s.id) ? L('（即将上线）', ' (coming soon)') : ''}`)}"><circle cx="${x.toFixed(1)}" cy="${y.toFixed(1)}" r="30"/><text class="chm-node-n" x="${x.toFixed(1)}" y="${(y - 6).toFixed(1)}">${s.num}</text><text x="${x.toFixed(1)}" y="${(y + 10).toFixed(1)}">${esc(label(s))}</text></a>`; }).join('')}</g></svg>`;
+    <g>${SUB.map((s) => { const [x, y] = pos[s.id]; return `<a class="chm-node${soon.has(s.id) ? ' is-soon' : ''}" href="${s.id}/index.html" data-id="${s.id}" data-g="${s.group}" aria-label="${esc(nodeLabel(s))}"><circle cx="${x.toFixed(1)}" cy="${y.toFixed(1)}" r="30"/><text class="chm-node-n" x="${x.toFixed(1)}" y="${(y - 6).toFixed(1)}">${s.num}</text><text x="${x.toFixed(1)}" y="${(y + 10).toFixed(1)}">${esc(label(s))}</text></a>`; }).join('')}</g></svg>`;
   const map = $('#chm-map');
   const focus = (id) => {
     map.classList.toggle('is-focus', !!id);
