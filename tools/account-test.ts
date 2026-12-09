@@ -1764,5 +1764,97 @@ await test("google: unverified email, wrong audience, wrong nonce, wrong state, 
   eq((await call("POST", "/auth/google/finish", { handoff: "<script>" })).status, 400);
 });
 
+await test("email code: 20 concurrent wrong-code verifications allow at most 5 attempts and rate-limit the rest", async () => {
+  const email = "race-wrong@example.com";
+  const ip = "198.51.100.10";
+  const start = await worker.fetch(new Request("https://api.test/auth/start", {
+    method: "POST",
+    headers: { "Content-Type": "application/json", "CF-Connecting-IP": ip },
+    body: JSON.stringify({ email }),
+  }), env);
+  eq(start.status, 200, "start");
+  const realCode = codeFor(email);
+  const wrongCodes = Array.from({ length: 20 }, (_, i) => {
+    const candidate = String(100000 + i);
+    return candidate === realCode ? "999999" : candidate;
+  });
+  const responses = await Promise.all(
+    wrongCodes.map((code) => worker.fetch(new Request("https://api.test/auth/verify", {
+      method: "POST",
+      headers: { "Content-Type": "application/json", "CF-Connecting-IP": ip },
+      body: JSON.stringify({ email, code }),
+    }), env))
+  );
+  const statuses = responses.map((r) => r.status);
+  const wrongCodeCount = statuses.filter((s) => s === 400).length;
+  const rateLimitedCount = statuses.filter((s) => s === 429).length;
+  const finalTries = (sqlite.prepare("SELECT tries FROM codes WHERE email = ?1").get(email) as { tries: number }).tries;
+  eq(wrongCodeCount <= 5, true, `wrongCodeCount=${wrongCodeCount}`);
+  eq(wrongCodeCount, 5, "exact 5 wrong-code checks");
+  eq(finalTries <= 5, true, `finalTries=${finalTries}`);
+  eq(finalTries, 5, "codes.tries capped at 5");
+  eq(rateLimitedCount, 15, "remaining 15 requests rate-limited");
+});
+
+await test("email code: concurrent valid-code verifications consume the code once and issue only one session", async () => {
+  const email = "race-valid@example.com";
+  const ip = "198.51.100.11";
+  const card = (await call("POST", "/admin/cards", { count: 1, days: 30, note: "race" }, adminToken)).data.created[0];
+  const start = await worker.fetch(new Request("https://api.test/auth/start", {
+    method: "POST",
+    headers: { "Content-Type": "application/json", "CF-Connecting-IP": ip },
+    body: JSON.stringify({ email, card }),
+  }), env);
+  eq(start.status, 200, "start");
+  const code = codeFor(email);
+  const responses = await Promise.all(
+    Array.from({ length: 5 }, () => worker.fetch(new Request("https://api.test/auth/verify", {
+      method: "POST",
+      headers: { "Content-Type": "application/json", "CF-Connecting-IP": ip },
+      body: JSON.stringify({ email, code }),
+    }), env))
+  );
+  const statuses = responses.map((r) => r.status);
+  eq(statuses.filter((s) => s === 200).length, 1, "only one concurrent valid verify succeeds");
+  eq(statuses.filter((s) => s === 400).length, 4, "duplicate concurrent valid verifies fail");
+  eq((sqlite.prepare("SELECT COUNT(*) AS n FROM sessions WHERE email = ?1").get(email) as { n: number }).n, 1, "only one session created");
+  eq((sqlite.prepare("SELECT COUNT(*) AS n FROM codes WHERE email = ?1").get(email) as { n: number }).n, 0, "code row deleted");
+  eq((sqlite.prepare("SELECT redeemed_by FROM cards WHERE code = ?1").get(card) as { redeemed_by: string }).redeemed_by, email, "VIP card redeemed");
+});
+
+await test("email code: verify enforces per-email and per-IP rate limits", async () => {
+  const emailIp = "198.51.100.12";
+  for (let i = 0; i < 15; i++) {
+    const r = await worker.fetch(new Request("https://api.test/auth/verify", {
+      method: "POST",
+      headers: { "Content-Type": "application/json", "CF-Connecting-IP": emailIp },
+      body: JSON.stringify({ email: "rate-email@example.com", code: "123456" }),
+    }), env);
+    eq(r.status, 400, `per-email attempt ${i + 1}`);
+  }
+  const emailBlocked = await worker.fetch(new Request("https://api.test/auth/verify", {
+    method: "POST",
+    headers: { "Content-Type": "application/json", "CF-Connecting-IP": emailIp },
+    body: JSON.stringify({ email: "rate-email@example.com", code: "123456" }),
+  }), env);
+  eq(emailBlocked.status, 429, "16th attempt for same email is rate-limited");
+
+  const ip = "198.51.100.13";
+  for (let i = 0; i < 30; i++) {
+    const r = await worker.fetch(new Request("https://api.test/auth/verify", {
+      method: "POST",
+      headers: { "Content-Type": "application/json", "CF-Connecting-IP": ip },
+      body: JSON.stringify({ email: `rate-ip-${i}@example.com`, code: "123456" }),
+    }), env);
+    eq(r.status, 400, `per-ip attempt ${i + 1}`);
+  }
+  const ipBlocked = await worker.fetch(new Request("https://api.test/auth/verify", {
+    method: "POST",
+    headers: { "Content-Type": "application/json", "CF-Connecting-IP": ip },
+    body: JSON.stringify({ email: "rate-ip-30@example.com", code: "123456" }),
+  }), env);
+  eq(ipBlocked.status, 429, "31st attempt from same IP is rate-limited");
+});
+
 console.log(failed ? `\n${failed} failed` : "\nall passed");
 if (failed) Deno.exit(1);

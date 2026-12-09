@@ -1294,15 +1294,23 @@ async function route(request, env, cors) {
     const email = normEmail(body.email);
     const code = String(body.code || '').replace(/\D/g, '');
     if (!email || code.length !== 6) throw fail(400, '请填写邮箱和 6 位验证码');
-    const row = await env.DB.prepare('SELECT * FROM codes WHERE email = ?1').bind(email).first();
-    if (!row || row.expires < now()) throw fail(400, '验证码已过期，请重新获取');
-    if (row.tries >= 5) throw fail(429, '尝试次数太多，请重新获取验证码');
-    if (row.hash !== (await sha256(`${email}:${code}`))) {
-      await env.DB.prepare('UPDATE codes SET tries = tries + 1 WHERE email = ?1').bind(email).run();
-      throw fail(400, '验证码不对');
+    if (!(await allow(env, `verify-ip:${ip}`, 30, 3600)) || !(await allow(env, `verify:${email}`, 15, 3600))) {
+      throw fail(429, '尝试太频繁，请一小时后再试');
     }
-    if (row.card) await redeem(env, email, row.card);
-    await env.DB.prepare('DELETE FROM codes WHERE email = ?1').bind(email).run();
+    const t = now();
+    const row = await env.DB.prepare(
+      'UPDATE codes SET tries = tries + 1 WHERE email = ?1 AND expires >= ?2 AND tries < 5 RETURNING hash, card'
+    ).bind(email, t).first();
+    if (!row) {
+      const existing = await env.DB.prepare('SELECT 1 AS x FROM codes WHERE email = ?1 AND expires >= ?2').bind(email, t).first();
+      if (existing) throw fail(429, '尝试次数太多，请重新获取验证码');
+      throw fail(400, '验证码已过期，请重新获取');
+    }
+    const want = await sha256(`${email}:${code}`);
+    if (row.hash !== want) throw fail(400, '验证码不对');
+    const consumed = await env.DB.prepare('DELETE FROM codes WHERE email = ?1 AND hash = ?2 RETURNING card').bind(email, want).first();
+    if (!consumed) throw fail(400, '验证码已过期，请重新获取');
+    if (consumed.card) await redeem(env, email, consumed.card);
     await account(env, email, { fresh: true }).catch(() => {}); // a fresh look at Stripe; Stripe being down must not block signing in
     await restorePurchases(env, email).catch(() => {}); // sections bought once, e.g. on another device
     const token = await createSession(env, email);
