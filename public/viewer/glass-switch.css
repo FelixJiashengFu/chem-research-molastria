@@ -1,13 +1,13 @@
 /* 液态玻璃音乐开关（glass-switch.js）。每个开关是一块小舞台：底色随开关在冷暖之间过渡（--t 由脚本写在 .gsw 上）。
    舞台颜色自带深浅两套，跟站点主题（html[data-theme]，没选时跟系统）。 */
 .gsw{
-  --stage-off:#dce8e6;--stage-on:#ebe0f3;--gsw-ink:#14222a;--gsw-muted:#5f7078;--glow-off:#19b8a6;--glow-on:#b45cff;
+  --stage-off:#dce8e6;--stage-on:#ebe0f3;--gsw-ink:#14222a;--gsw-muted:#465860;--glow-off:#19b8a6;--glow-on:#b45cff;
   --gsw-rim:rgba(255,255,255,.75);--gsw-drop:rgba(20,50,70,.38);--t:0;
   display:flex;flex-direction:column;align-items:center;gap:22px;min-width:0;padding:30px 22px 22px;border-radius:18px;
   background:color-mix(in oklab,var(--stage-on) calc(var(--t)*100%),var(--stage-off));color:var(--gsw-ink);
   box-shadow:inset 0 0 0 1px color-mix(in srgb,var(--gsw-ink) 8%,transparent);
 }
-.gsw-blackhole{--stage-off:#e2e0ee;--stage-on:#f2e3df;--gsw-ink:#1d1a2b;--gsw-muted:#6c6782;--glow-off:#5b4bd6;--glow-on:#ff7a45;--gsw-drop:rgba(40,30,80,.38)}
+.gsw-blackhole{--stage-off:#e2e0ee;--stage-on:#f2e3df;--gsw-ink:#1d1a2b;--gsw-muted:#524d69;--glow-off:#5b4bd6;--glow-on:#ff7a45;--gsw-drop:rgba(40,30,80,.38)}
 :root[data-theme=dark] .gsw{--stage-off:#071315;--stage-on:#150b1d;--gsw-ink:#e9f3f2;--gsw-muted:#86a0a3;--gsw-rim:rgba(255,255,255,.4);--gsw-drop:rgba(0,0,0,.7)}
 :root[data-theme=dark] .gsw-blackhole{--stage-off:#0b0a15;--stage-on:#190d13;--gsw-ink:#ecebf5;--gsw-muted:#918ca8}
 @media (prefers-color-scheme:dark){

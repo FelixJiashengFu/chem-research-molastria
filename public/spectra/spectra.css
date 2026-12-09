@@ -27,7 +27,7 @@
 .sp-plot .sp-lbl{fill:var(--c,var(--ink-2));font-size:10.5px;font-weight:600;paint-order:stroke;stroke:var(--paper);stroke-width:3px;stroke-linejoin:round}
 .sp-plot .sp-cur{fill:var(--ink);font:600 11.5px/1 var(--font-num);paint-order:stroke;stroke:var(--paper);stroke-width:4px}
 .sp-plot .sp-rowl{fill:var(--ink);font-size:12px}
-.sp-grid{stroke:var(--line);stroke-width:1;opacity:.55}
+.sp-plot .sp-grid{stroke:var(--line);stroke-width:1;opacity:.55}
 .sp-frame{fill:none;stroke:var(--line-strong);stroke-width:1}
 .sp-zero{stroke:var(--line-strong);stroke-width:1}
 .sp-line{fill:none;stroke:var(--c);stroke-width:1.7;stroke-linejoin:round;stroke-linecap:round;vector-effect:non-scaling-stroke}
@@ -118,7 +118,7 @@
 .sp-find-q input{min-height:40px;padding:6px 12px;border:1px solid var(--line-strong);border-radius:6px;background:var(--paper);color:var(--ink);font:inherit;font-weight:400}
 .sp-fams{display:flex;flex-wrap:wrap;gap:6px}
 .sp-fams .button{border-radius:6px}
-.sp-fams .button[aria-pressed=true] .sp-n{color:inherit;opacity:.85}
+.sp-fams .button[aria-pressed=true] .sp-n{color:inherit}
 .sp-workbench{display:grid;grid-template-columns:minmax(280px,340px) minmax(0,1fr);gap:20px;align-items:start}
 .sp-grid{min-width:0;max-height:calc(100vh - var(--cr-nav-height,64px) - 36px);overflow-y:auto;position:sticky;top:calc(var(--cr-nav-height,64px) + 16px);padding-right:6px;scrollbar-width:thin}
 .sp-fam{margin:0 0 14px}

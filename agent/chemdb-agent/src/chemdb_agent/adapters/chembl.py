@@ -18,6 +18,7 @@ from __future__ import annotations
 
 import io
 import re
+from urllib.parse import quote
 
 from ase.io import read as ase_read
 
@@ -28,6 +29,17 @@ BASE_URL = "https://www.ebi.ac.uk/chembl/api/data"
 REQUEST_INTERVAL_S = 0.34  # 礼貌限速；ChEMBL 未公布硬阈值
 
 _CHG_RE = re.compile(r"^M\s+CHG\s+\d+\s+(.*)$")
+_CHEMBL_ID_RE = re.compile(r"CHEMBL[0-9]+")
+
+
+def _chembl_id(chembl_id: str) -> str:
+    cid = chembl_id.strip()
+    if cid.lower().startswith("chembl:"):
+        cid = cid[len("chembl:"):]
+    cid = cid.strip().upper()
+    if not _CHEMBL_ID_RE.fullmatch(cid):
+        raise ValueError(f"ChEMBL ID 须形如 CHEMBL25 或 chembl:CHEMBL25，实际 {chembl_id!r}")
+    return cid
 
 
 def _get(path: str, params: dict | None = None) -> dict:
@@ -69,7 +81,7 @@ def _to_record(mol: dict) -> UnifiedRecord:
         ),
         source=Source(
             database="chembl",
-            url=f"https://www.ebi.ac.uk/chembl/compound_report_card/{chembl_id}/",
+            url=f"https://www.ebi.ac.uk/chembl/compound_report_card/{quote(chembl_id, safe='')}/",
         ),
         license="CC-BY-SA-3.0",
         raw_units={"length": "Angstrom"},
@@ -96,8 +108,8 @@ def _to_record(mol: dict) -> UnifiedRecord:
 
 def get_record(chembl_id: str) -> UnifiedRecord:
     """按 ChEMBL ID（如 CHEMBL25，可带 chembl: 前缀）取一条记录。"""
-    chembl_id = chembl_id.removeprefix("chembl:")
-    return _to_record(_get(f"/molecule/{chembl_id}.json"))
+    cid = _chembl_id(chembl_id)
+    return _to_record(_get(f"/molecule/{quote(cid, safe='')}.json"))
 
 
 def search_molecules(query: str, by: str = "name", limit: int = 10) -> list[UnifiedRecord]:

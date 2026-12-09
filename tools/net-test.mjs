@@ -201,3 +201,97 @@ test('没找到的词：浏览器和账号服务用同一套规则判断哪些�
     assert.equal(worth(q), M.worthKeeping(q), q);
   }
 });
+
+test('indexed mention lookup matches full-scan ent.docs and ent.W on a representative bilingual slice', () => {
+  const src = readFileSync(new URL('hub/net-engine.js', root), 'utf8');
+  assert.ok(src.includes('for (const d of pool) {'), 'expected indexed candidate pool loop');
+  const fullScanSrc = src.replace('for (const d of pool) {', 'for (const d of docs) {');
+  const refWin = {};
+  new Function('window', fullScanSrc)(refWin);
+
+  const items = window.CHEMRESEARCH_DATA.items;
+  const pick = new Set();
+  const addMatching = (pred, limit = 12) => {
+    let n = 0;
+    for (const it of items) {
+      if (pred(it)) { pick.add(it); if (++n >= limit) break; }
+    }
+  };
+  const HAN = /[㐀-鿿]/;
+  // Official entries for category, OTHER_SENSE (Gaussian), cased (AIM), and VASP.
+  addMatching((it) => (it.source === 'resdir' || (it.origins || []).includes('atlas')) && /^(Gaussian|AIM|VASP|Multiwfn)$/i.test(it.title), 10);
+  addMatching((it) => it.source === 'resdir' || (it.origins || []).includes('atlas'), 25);
+  // 1-char Han (铜, 酶), mixed Latin-Han (k 点), OTHER_SENSE (Gaussian process/basis), cased (AIM/aim).
+  addMatching((it) => /铜/.test((it.title || '') + (it.excerpt || '') + (it.tags || []).join(' ')), 8);
+  addMatching((it) => /酶/.test((it.title || '') + (it.excerpt || '') + (it.tags || []).join(' ')), 8);
+  addMatching((it) => /k\s*点/i.test((it.title || '') + (it.excerpt || '') + (it.tags || []).join(' ')), 15);
+  addMatching((it) => /gaussian[- ]?(?:process|basis|function|orbital)/i.test((it.title || '') + ' ' + (it.excerpt || '')), 10);
+  addMatching((it) => /\baim\b/i.test((it.title || '') + ' ' + (it.excerpt || '')), 10);
+  // English autoTags entries (non-official, non-Han title, with tags).
+  addMatching((it) => it.source !== 'resdir' && !(it.origins || []).includes('atlas') && !HAN.test(it.title || '') && (it.tags || []).length > 0, 25);
+  // Chinese entries with topic tags.
+  addMatching((it) => HAN.test(it.title || '') && (it.tags || []).length > 0, 30);
+
+  const sliceData = { sources: window.CHEMRESEARCH_DATA.sources, items: [...pick] };
+  const sliceGuides = [
+    ...new Set([
+      ...window.CHEMDB_CONTENT.guides.slice(0, 2),
+      ...window.CHEMDB_CONTENT.guides.filter((g) => /[铜酶]|k\s*点/i.test(g.html)).slice(0, 4),
+    ]),
+  ];
+  const indexed = window.MolAstriaNet.build(sliceData, sliceGuides, window.MolAstriaTerms);
+  const reference = refWin.MolAstriaNet.build(sliceData, sliceGuides, window.MolAstriaTerms);
+
+  // Confirm the slice exercises all required entity classes and edge cases.
+  assert.ok(indexed.entities.some((e) => e.kind === 'topic' && e.docs.size > 0), 'slice includes topic entities');
+  assert.ok(indexed.entities.some((e) => e.kind === 'category' && e.docs.size > 0), 'slice includes category entities');
+  assert.ok(indexed.entities.some((e) => e.aliases.has('铜') && e.docs.size > 0), 'slice includes 1-char Han alias 铜');
+  assert.ok(indexed.entities.some((e) => e.aliases.has('酶') && e.docs.size > 0), 'slice includes 1-char Han alias 酶');
+  assert.ok(indexed.entities.some((e) => e.aliases.has('k 点') && e.docs.size > 0), 'slice includes mixed Latin-Han alias k 点');
+  assert.ok(indexed.entities.some((e) => e.key === 'gaussian' && e.docs.size > 0), 'slice includes OTHER_SENSE entity Gaussian');
+  assert.ok(indexed.entities.some((e) => e.cased && e.docs.size > 0), 'slice includes cased entity');
+  assert.ok(indexed.docs.some((d) => d.autoTags && d.tags.length > 0), 'slice includes autoTags documents');
+
+  assert.equal(indexed.entities.length, reference.entities.length);
+  for (let i = 0; i < reference.entities.length; i++) {
+    const got = indexed.entities[i];
+    const exp = reference.entities[i];
+    assert.equal(got.key, exp.key);
+    assert.equal(got.W, exp.W, `W mismatch for ${exp.name}`);
+    assert.deepEqual(
+      [...got.docs.entries()].sort((a, b) => a[0] - b[0]),
+      [...exp.docs.entries()].sort((a, b) => a[0] - b[0]),
+      `docs mismatch for ${exp.name}`,
+    );
+  }
+});
+
+test('MolAstriaNet.build does not fall back to full-corpus scans for topic, category, or Han-alias entities', () => {
+  const src = readFileSync(new URL('hub/net-engine.js', root), 'utf8');
+  assert.ok(src.includes('function hit(d, field, ent, alias) {'), 'expected hit() predicate');
+  const countedSrc = src.replace(
+    'function hit(d, field, ent, alias) {',
+    'function hit(d, field, ent, alias) { window.__hitCalls++;',
+  );
+  const win = { __hitCalls: 0 };
+  new Function('window', countedSrc)(win);
+
+  const items = [
+    { id: 'cat1', title: 'ToolA', excerpt: 'Official tool', source: 'resdir', type: 'software', category: '量子化学', tags: ['分子动力学'] },
+    { id: 'cat2', title: 'ToolB', excerpt: 'Another tool', source: 'resdir', type: 'software', category: '量子化学', tags: ['分子动力学'] },
+    { id: 'han1', title: '铜催化剂与酶反应的 k 点采样', excerpt: '静电势分析', source: 'sobereva', type: 'tutorial', tags: [] },
+  ];
+  for (let i = 0; i < 200; i++) {
+    items.push({ id: `en-${i}`, title: `Unrelated entry ${i}`, excerpt: 'Plain English benchmark notes without matching keywords', source: 'arxiv', type: 'preprint', tags: [] });
+  }
+  const terms = { groups: [['铜', 'copper'], ['酶', 'enzyme'], ['静电势', 'electrostatic potential'], ['k 点', 'k-point'], ['Burcat 热化学库', 'burcat']] };
+  const built = win.MolAstriaNet.build({ sources: [], items }, [], terms);
+  assert.ok(built.entities.some((e) => e.name === '铜' && e.docs.size === 1));
+  assert.ok(built.entities.some((e) => e.name === '酶' && e.docs.size === 1));
+  assert.ok(built.entities.some((e) => e.name === 'k 点' && e.docs.size === 1));
+  assert.ok(built.entities.some((e) => e.kind === 'category' && e.name === '量子化学' && e.docs.size === 2));
+  assert.ok(built.entities.some((e) => e.kind === 'topic' && e.name === '分子动力学' && e.docs.size === 2));
+  // Full-corpus scanning across 203 docs for 7+ unindexed entities would exceed 1,400 hit() calls.
+  assert.ok(win.__hitCalls < 100, `expected indexed candidate pools (<100 hit() calls), got ${win.__hitCalls}`);
+});
+

@@ -251,7 +251,12 @@ test('display: blocks by author, day lines, the "new" line, hidden people; who m
   assert.deepEqual(C.actionsFor(me, other, qc, 4000), ['reply', 'copy', 'report', 'hide']);
   assert.deepEqual(C.actionsFor(me, own, qc, 4000), ['reply', 'copy', 'delete']);
   assert.deepEqual(C.actionsFor(me, { ...own, del: 1, text: '' }, qc, 4000), []);
-  assert.deepEqual(C.actionsFor(connected(null), other, qc, 4000), ['copy', 'hide']);
+  assert.deepEqual(C.actionsFor(connected(null), other, qc, 4000), ['reply', 'copy', 'hide']);
+  assert.deepEqual(C.actionsFor(connected(null), other, { ...qc, closed: true }, 4000), ['copy', 'hide']);
+  const readonlyGuest = connected(null); readonlyGuest.mode = 'readonly';
+  assert.deepEqual(C.actionsFor(readonlyGuest, other, qc, 4000), ['copy', 'hide']);
+  const expired = connected(null); expired.auth = 'expired';
+  assert.deepEqual(C.actionsFor(expired, other, qc, 4000), ['reply', 'copy', 'hide']);
   const admin = connected({ uid: 'boss', name: 'Fe', role: 'admin', muted: 0, banned: false, rooms: 0 });
   assert.deepEqual(C.actionsFor(admin, other, qc, 4000), ['reply', 'copy', 'report', 'delete', 'hide', 'mute1', 'mute24', 'mute168', 'ban', 'purge']);
   // rooms: the owner of a community room edits and closes it, only the site owner removes one, official rooms are the site owner's
@@ -496,4 +501,21 @@ test('page and stylesheet: keyboard reach, focus, sleep, clicks, the ban button,
   // no raw invisible characters in the files (escapes in source must stay escapes)
   const coreSource = readFileSync(new URL('../public/chat/chat-core.js', import.meta.url), 'utf8');
   for (const [name, src] of [['chat-core.js', coreSource], ['chat.js', pageSource], ['chat.css', cssSource]]) assert.ok(!/[\p{Cc}\p{Cf}\p{Zl}\p{Zp}]/u.test(src.replace(/[\n]/g, '')), `${name} holds a raw control or format character`);
+});
+
+test('connection state syncs empty room list and chat card hides on fetch errors', () => {
+  const setConn = pageSource.slice(pageSource.indexOf('function setConn('), pageSource.indexOf('function send('));
+  assert.match(setConn, /if \(!S\.rooms\.length\) renderRooms\(\);/, 'setConn refreshes #ch-rooms when no rooms are loaded');
+  const renderRooms = pageSource.slice(pageSource.indexOf('function renderRooms('), pageSource.indexOf('function renderFoot('));
+  for (const state of ['none', 'missing', 'off', 'offline', 'retry', 'full', 'asleep']) {
+    assert.match(renderRooms, new RegExp(`\\b${state}:\\s*t\\(`), `renderRooms covers "${state}" in both languages`);
+  }
+  assert.match(renderRooms, /V\.conn === 'missing' \|\| V\.conn === 'off' \|\| V\.conn === 'retry'/, 'mobile retry button appears for missing, off, and retry');
+  assert.match(renderRooms, /onclick: reconnectNow/, 'mobile retry button triggers reconnectNow()');
+  assert.match(cssSource, /\.ch-none\{[^}]*display:flex;flex-direction:column;align-items:flex-start/, '.ch-none stacks message and retry button');
+  const wide = cssSource.slice(cssSource.indexOf('@container (min-width:860px){'), cssSource.indexOf('/* ── Buttons ── */'));
+  assert.match(wide, /\.ch-none \.ch-btn\{display:none!important\}/, 'wide layout hides .ch-none .ch-btn');
+  const cardSource = readFileSync(new URL('../public/chat/chat-card.js', import.meta.url), 'utf8');
+  assert.match(cardSource, /if \(status !== 200 \|\| !d \|\| d\.state === 'off'\) close\(\);/, 'chat-card closes on non-200 or off summary');
+  assert.match(cardSource, /\.catch\(close\);/, 'chat-card closes when /chat/summary fetch rejects');
 });

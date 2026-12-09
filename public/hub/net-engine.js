@@ -172,16 +172,76 @@
       if (!casedRe.has(ent.name)) casedRe.set(ent.name, new RegExp(`(^|[^A-Za-z0-9])${reEscape(ent.name)}($|[^A-Za-z0-9])`));
       return casedRe.get(ent.name).test(d.raw[field]);
     }
+    const addIndex = (map, key, d) => {
+      let set = map.get(key);
+      if (!set) map.set(key, (set = new Set()));
+      set.add(d);
+    };
+    const han1Need = new Set();
+    const han2Need = new Set();
+    const han2First = new Set();
+    for (const ent of entities) {
+      for (const a of ent.aliases) {
+        if (!HAN.test(a)) continue;
+        if (a.length === 1) han1Need.add(a.charCodeAt(0));
+        else {
+          const p = a.slice(0, 2);
+          han2Need.add(p);
+          han2First.add(p.charCodeAt(0));
+        }
+      }
+    }
     const tokenDocs = new Map();
-    for (const d of docs) for (const f of ['title', 'tags', 'body']) for (const t of d.tok[f]) { if (!tokenDocs.has(t)) tokenDocs.set(t, new Set()); tokenDocs.get(t).add(d); }
+    const tagDocs = new Map();
+    const catDocs = new Map();
+    const normTagDocs = new Map();
+    const han1Docs = new Map();
+    const han2Docs = new Map();
+    const hasHan1 = han1Need.size > 0;
+    const hasHan2 = han2Need.size > 0;
+    for (const d of docs) {
+      for (const t of d.tags) addIndex(tagDocs, t, d);
+      if (d.category) addIndex(catDocs, d.category, d);
+      if (d.autoTags) for (const t of d.tagSet) addIndex(normTagDocs, t, d);
+      for (const f of ['title', 'tags', 'body']) {
+        for (const t of d.tok[f]) addIndex(tokenDocs, t, d);
+        if (hasHan1 || hasHan2) {
+          const s = d.low[f];
+          if (HAN.test(s)) {
+            const len = s.length;
+            for (let i = 0; i < len; i++) {
+              const code = s.charCodeAt(i);
+              if (hasHan1 && han1Need.has(code)) addIndex(han1Docs, s[i], d);
+              if (hasHan2 && i + 1 < len && han2First.has(code)) {
+                const p = s.slice(i, i + 2);
+                if (han2Need.has(p)) addIndex(han2Docs, p, d);
+              }
+            }
+          }
+        }
+      }
+    }
     for (const ent of entities) {
       const tagEntity = ent.kind === 'topic' || ent.kind === 'category';
-      let pool = null;
-      if (!tagEntity && ![...ent.aliases].some((a) => HAN.test(a))) {
-        pool = new Set();
-        for (const a of ent.aliases) for (const d of tokenDocs.get(latinTokens(a)[0]) || []) pool.add(d);
+      const pool = new Set();
+      if (tagEntity) for (const d of tagDocs.get(ent.name) || []) pool.add(d);
+      if (ent.kind === 'category') for (const d of catDocs.get(ent.name) || []) pool.add(d);
+      for (const a of ent.aliases) {
+        if (HAN.test(a)) {
+          const docsForHan = a.length === 1 ? han1Docs.get(a) : han2Docs.get(a.slice(0, 2));
+          if (docsForHan) for (const d of docsForHan) pool.add(d);
+        } else {
+          let toks = aliasToks.get(a);
+          if (!toks) aliasToks.set(a, (toks = latinTokens(a)));
+          if (toks.length) {
+            const docsForTok = tokenDocs.get(toks[0]);
+            if (docsForTok) for (const d of docsForTok) pool.add(d);
+          }
+          const docsForTag = normTagDocs.get(a);
+          if (docsForTag) for (const d of docsForTag) pool.add(d);
+        }
       }
-      for (const d of pool || docs) {
+      for (const d of pool) {
         let w = 0;
         if (tagEntity && d.tags.includes(ent.name)) w = 3;
         else if (ent.kind === 'category' && d.category === ent.name) w = 2;
