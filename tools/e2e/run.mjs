@@ -7699,6 +7699,61 @@ check('GPU Particle HIVE (/particles/): presets, storage, guide drawer, English 
   await finish(e);
 });
 
+check('Keyboard focus indicators: Quantum World (#gl) and Group Theory (.gt-ct th button) in light and dark themes', async () => {
+  for (const theme of ['light', 'dark']) {
+    // Quantum World: keyboard Tab shows a 3px inset focus ring, pointer click/drag keeps #gl clean.
+    const w = await open({ colorScheme: theme });
+    await go(w, `/qchem/world/index.html?theme=${theme}`);
+    await w.waitForSelector('#gl');
+    await w.keyboard.press('Tab');
+    const tabStyle = await w.evaluate(() => {
+      const gl = document.getElementById('gl');
+      const cs = getComputedStyle(gl);
+      return { active: document.activeElement?.id, fv: gl.matches(':focus-visible'), style: cs.outlineStyle, width: cs.outlineWidth, offset: cs.outlineOffset };
+    });
+    assert.equal(tabStyle.active, 'gl', `keyboard Tab focuses #gl (${theme})`);
+    assert.equal(tabStyle.fv, true, `keyboard Tab triggers :focus-visible on #gl (${theme})`);
+    assert.equal(tabStyle.style, 'solid', `#gl :focus-visible outline-style is solid (${theme})`);
+    assert.equal(tabStyle.width, '3px', `#gl :focus-visible outline-width is 3px (${theme})`);
+    assert.equal(tabStyle.offset, '-3px', `#gl :focus-visible outline-offset is -3px (${theme})`);
+    await w.click('#nav button[data-k="overview"]');
+    await w.mouse.click(640, 450);
+    const clickStyle = await w.evaluate(() => {
+      const gl = document.getElementById('gl');
+      const cs = getComputedStyle(gl);
+      return { active: document.activeElement?.id, fv: gl.matches(':focus-visible'), style: cs.outlineStyle };
+    });
+    assert.equal(clickStyle.active, 'gl', `mouse click focuses #gl (${theme})`);
+    assert.equal(clickStyle.fv, false, `mouse click does not trigger :focus-visible on #gl (${theme})`);
+    assert.equal(clickStyle.style, 'none', `mouse click keeps #gl outline hidden (${theme})`);
+    await finish(w);
+
+    // Group Theory Chapter 06: column header click still selects, keyboard Tab shows a 3px gold focus ring.
+    const g = await open({ colorScheme: theme, init: (t) => localStorage.setItem('chemhub-theme', t), initArg: theme });
+    await go(g, '/group-theory/index.html#c-vibrations');
+    await g.waitForFunction(() => window.MOLASTRIA_GROUP_READY);
+    await g.waitForSelector('.gt-ct th button[data-col="2"]');
+    await g.click('.gt-ct th button[data-col="2"]');
+    await g.waitForSelector('.gt-ct th.is-col button[data-col="2"]');
+    assert.equal(await g.locator('.gt-ct th.is-col button[data-col="2"]').count(), 1, `clicking column header selects column (${theme})`);
+    await g.locator('.gt-ct th button[data-col="0"]').focus();
+    await g.keyboard.press('Tab');
+    const gtStyle = await g.evaluate(() => {
+      const el = document.activeElement;
+      const cs = getComputedStyle(el);
+      return { matches: el?.matches('.gt-ct th button'), col: el?.dataset?.col, fv: el?.matches(':focus-visible'), style: cs.outlineStyle, width: cs.outlineWidth, offset: cs.outlineOffset, radius: cs.borderRadius };
+    });
+    assert.equal(gtStyle.matches, true, `keyboard Tab focuses .gt-ct th button (${theme})`);
+    assert.equal(gtStyle.col, '1', `keyboard Tab moved to next column header (${theme})`);
+    assert.equal(gtStyle.fv, true, `keyboard Tab triggers :focus-visible on .gt-ct th button (${theme})`);
+    assert.equal(gtStyle.style, 'solid', `.gt-ct th button :focus-visible outline-style is solid (${theme})`);
+    assert.equal(gtStyle.width, '3px', `.gt-ct th button :focus-visible outline-width is 3px (${theme})`);
+    assert.equal(gtStyle.offset, '2px', `.gt-ct th button :focus-visible outline-offset is 2px (${theme})`);
+    assert.equal(gtStyle.radius, '3px', `.gt-ct th button :focus-visible border-radius is 3px (${theme})`);
+    await finish(g);
+  }
+});
+
 // ── run ─────────────────────────────────────────────────────────────────
 let failed = 0;
 try {

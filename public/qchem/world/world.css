@@ -38,7 +38,9 @@ html,body{height:100%;background:var(--bg);color:var(--ink);overflow:hidden;
 button,input{font:inherit;color:inherit}
 em{font-style:normal}
 :focus-visible{outline:2px solid var(--a);outline-offset:2px}
-#gl{position:fixed;inset:0;width:100%;height:100%;display:block;touch-action:none;cursor:grab;outline:none}
+#gl{position:fixed;inset:0;width:100%;height:100%;display:block;touch-action:none;cursor:grab}
+#gl:focus:not(:focus-visible){outline:none}
+#gl:focus-visible{outline:3px solid var(--a);outline-offset:-3px}
 #gl.drag{cursor:grabbing}
 
 #brand{position:fixed;left:24px;top:20px;user-select:none;z-index:3;pointer-events:none}
