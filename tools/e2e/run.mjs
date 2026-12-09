@@ -4920,17 +4920,24 @@ check('Spectra Hall practice: three NMR problems, hidden solutions, redrawn spec
   await finish(p);
 });
 
-check('Spectra Hall: nav entry, 91 methods, filter and search, a method opens with drawn spectra, atlas, references, English', async () => {
+check('Spectra Hall: nav entry, 91 methods, Core default, filter and search, a method opens with drawn spectra, atlas, references, English', async () => {
   const p = await open();
   await go(p, '/spectra/index.html');
   assert.equal(await p.getAttribute('.cr-header a[data-id=spectra]', 'aria-current'), 'page', 'the Spectra Hall nav entry is current');
-  assert.equal(await p.locator('.sp-card').count(), 91);
+  assert.equal(await p.getAttribute('#sp-fams button[data-fam=core]', 'aria-pressed'), 'true', 'Core filter is active by default');
+  assert.equal(await p.locator('.sp-card').count(), 33, 'Core filter shows 33 methods by default');
+  await p.click('#sp-fams button[data-fam=""]');
+  assert.equal(await p.locator('.sp-card').count(), 91, 'All filter shows 91 methods');
   await p.click('#sp-fams button[data-fam=ms]');
   const ms = await p.locator('.sp-card').count();
   assert.ok(ms > 5 && ms < 91, `mass spectrometry family shows ${ms}`);
-  await p.click('#sp-fams button[data-fam=""]');
+  await p.click('#sp-fams button[data-fam=core]');
   await p.fill('#sp-q', 'GC-MS');
   assert.ok(await p.locator('.sp-card[data-id=gcms]').count() === 1);
+  await p.fill('#sp-q', 'chirality');
+  for (const id of ['vcd', 'cd', 'chiral', 'polarimetry']) {
+    assert.equal(await p.locator(`.sp-card[data-id=${id}]`).count(), 1, `chirality matches ${id}`);
+  }
   await p.fill('#sp-q', '');
   await go(p, '/spectra/index.html#m-gcms');
   await p.waitForTimeout(400);

@@ -46,13 +46,10 @@
 <body data-section="spectra" class="js-render">
 <a class="skip" href="#sp-methods">跳到方法目录</a>
 <main>
-  <section class="fs-hero" aria-labelledby="sp-h1">
+  <section class="fs-hero sp-hero" aria-labelledby="sp-h1">
     <p class="eyebrow">MOLASTRIA · SPECTRA HALL</p>
     <h1 id="sp-h1">谱图馆<span class="fs-h1-en" lang="en" translate="no">Spectra Hall</span></h1>
     <blockquote class="fs-question" id="sp-question"></blockquote>
-    <p class="lead" id="sp-lead"></p>
-    <p class="fs-honest" id="sp-honest"></p>
-    <ul class="fs-legend" id="sp-legend" aria-label="四种数据来源标注"></ul>
     <nav class="fs-jump" aria-label="本页内容">
       <a class="button primary" href="#sp-methods">91 种方法 <span aria-hidden="true"><i class="ico-ext ico-down" aria-hidden="true"></i></span></a>
       <a class="button" href="#sp-questions">按问题找方法</a>
@@ -63,6 +60,12 @@
       <a class="button" href="#sp-ledger">数据来源</a>
       <a class="button" href="#sp-library">文献</a>
     </nav>
+    <p class="lead" id="sp-lead"></p>
+    <details class="fs-notes sp-provenance" id="sp-provenance">
+      <summary id="sp-provenance-summary" translate="no"></summary>
+      <p class="fs-honest" id="sp-honest"></p>
+      <ul class="fs-legend" id="sp-legend" aria-label="四种数据来源标注"></ul>
+    </details>
   </section>
 
   <section class="fs-block" id="sp-ladder" aria-labelledby="sp-ladder-h" tabindex="-1">
@@ -85,14 +88,20 @@
       <label class="sp-find-q">搜索方法<input type="search" id="sp-q" placeholder="例如 红外、GC-MS、XPS、手性" autocomplete="off" spellcheck="false"></label>
       <div class="sp-fams" id="sp-fams" role="group" aria-label="按家族筛选"></div>
     </div>
-    <p class="fs-count" id="sp-count" role="status" aria-live="polite"></p>
-    <div class="sp-grid" id="sp-grid"></div>
-  </section>
-
-  <section class="fs-block fs-reader" id="sp-reader" aria-labelledby="sp-reader-h" tabindex="-1">
-    <h2 id="sp-reader-h">方法详解</h2>
-    <p class="muted">在上面的目录里点一种方法，它的讲解和谱图就显示在这里。图里的滑块、选项都可以动；鼠标移到图上读数，标了“可点”的图可以点峰。</p>
-    <article class="sp-method" id="sp-method" aria-live="polite"></article>
+    <p class="fs-count" id="sp-count" role="status" aria-live="polite" translate="no"></p>
+    <div class="sp-workbench" id="sp-workbench">
+      <div class="sp-grid" id="sp-grid"></div>
+      <section class="fs-reader sp-reader-pane" id="sp-reader" aria-labelledby="sp-reader-h" tabindex="-1">
+        <div class="sp-reader-bar">
+          <div class="sp-reader-head">
+            <h2 id="sp-reader-h">方法详解</h2>
+            <p class="muted">在上面的目录里点一种方法，它的讲解和谱图就显示在这里。图里的滑块、选项都可以动；鼠标移到图上读数，标了“可点”的图可以点峰。</p>
+          </div>
+          <a class="button sp-back-cat" id="sp-back-cat" href="#sp-methods" translate="no"></a>
+        </div>
+        <article class="sp-method" id="sp-method" aria-live="polite"></article>
+      </section>
+    </div>
   </section>
 
   <section class="fs-block" id="sp-cases" aria-labelledby="sp-cases-h" tabindex="-1">
