@@ -192,9 +192,8 @@ async function planFromStripe(env, email, known) {
   return { ...(best || { plan: 'free', seats: 0, cycle: '', renews: 0, status: '' }), customers: [...ids] };
 }
 
-/** Cached subscription summary; asks Stripe again when stale, expired or `fresh` is set. */
-async function account(env, email, { fresh = false, known = [] } = {}) {
-  let row = await env.DB.prepare('SELECT * FROM accounts WHERE email = ?1').bind(email).first();
+/** Refreshes a cached subscription summary from Stripe when missing, stale, expired or `fresh` is set. */
+async function ensureFreshAccount(env, email, row, { fresh = false, known = [] } = {}) {
   const t = now();
   if (fresh || !row || row.checked < t - RECHECK || (row.plan !== 'free' && row.renews && row.renews < t)) {
     try {
@@ -210,6 +209,22 @@ async function account(env, email, { fresh = false, known = [] } = {}) {
   return row;
 }
 
+/** Cached subscription summary; asks Stripe again when stale, expired or `fresh` is set. */
+async function account(env, email, opts = {}) {
+  const row = await env.DB.prepare('SELECT * FROM accounts WHERE email = ?1').bind(email).first();
+  return ensureFreshAccount(env, email, row, opts);
+}
+
+/** Resolves a valid gift of Pro from a grants row or redeemed VIP cards.
+    Cards stack in the order they were redeemed; a permanent one makes the whole gift permanent. */
+function resolveGrant(row, cards, t) {
+  if (row) return row;
+  if (!cards.length) return null;
+  if (cards.some((c) => c.days == null)) return { source: 'card', expires: null };
+  const expires = cards.reduce((end, c) => Math.max(end, c.redeemed_at) + c.days * 86400, 0);
+  return expires > t ? { source: 'card', expires } : null;
+}
+
 /** A gift of Pro that is still valid: a grants row (the site admin), or the VIP cards this email redeemed.
     Cards stack in the order they were redeemed; a permanent one makes the whole gift permanent. */
 async function grantOf(env, email) {
@@ -217,21 +232,26 @@ async function grantOf(env, email) {
   const row = await env.DB.prepare('SELECT source, expires FROM grants WHERE email = ?1 AND (expires IS NULL OR expires > ?2)').bind(email, t).first();
   if (row) return row;
   const cards = (await env.DB.prepare('SELECT days, redeemed_at FROM cards WHERE redeemed_by = ?1 AND revoked = 0 ORDER BY redeemed_at, code').bind(email).all()).results;
-  if (!cards.length) return null;
-  if (cards.some((c) => c.days == null)) return { source: 'card', expires: null };
-  const expires = cards.reduce((end, c) => Math.max(end, c.redeemed_at) + c.days * 86400, 0);
-  return expires > t ? { source: 'card', expires } : null;
+  return resolveGrant(null, cards, t);
 }
 
 /** What this email may use: its own subscription, a gift of Pro, or a seat in someone's team. */
 async function access(env, email) {
-  const own = await account(env, email);
-  const grant = await grantOf(env, email);
+  const t = now();
+  const [accRes, grantRes, cardsRes, memRes] = await env.DB.batch([
+    env.DB.prepare('SELECT * FROM accounts WHERE email = ?1').bind(email),
+    env.DB.prepare('SELECT source, expires FROM grants WHERE email = ?1 AND (expires IS NULL OR expires > ?2)').bind(email, t),
+    env.DB.prepare('SELECT days, redeemed_at FROM cards WHERE redeemed_by = ?1 AND revoked = 0 ORDER BY redeemed_at, code').bind(email),
+    env.DB.prepare('SELECT m.owner, a.email, a.plan, a.seats, a.cycle, a.renews, a.status, a.customers, a.checked FROM members m LEFT JOIN accounts a ON a.email = m.owner WHERE m.member = ?1').bind(email)
+  ]);
+  const own = await ensureFreshAccount(env, email, accRes.results[0] || null);
+  const grant = resolveGrant(grantRes.results[0] || null, cardsRes.results, t);
   if (own.plan !== 'free') return { ...own, pro: true, role: own.plan === 'team' ? 'owner' : 'pro', grant };
   if (grant) return { ...own, plan: 'pro', seats: 1, cycle: '', renews: grant.expires || 0, status: 'active', pro: true, role: 'pro', grant };
-  const m = await env.DB.prepare('SELECT owner FROM members WHERE member = ?1').bind(email).first();
+  const m = memRes.results[0] || null;
   if (m) {
-    const team = await account(env, m.owner);
+    const ownerRow = m.email ? { email: m.email, plan: m.plan, seats: m.seats, cycle: m.cycle, renews: m.renews, status: m.status, customers: m.customers, checked: m.checked } : null;
+    const team = await ensureFreshAccount(env, m.owner, ownerRow);
     if (team.plan === 'team') return { ...team, email, customers: '[]', pro: true, role: 'member', owner: m.owner };
   }
   return { ...own, pro: false, role: 'free' };
@@ -259,8 +279,11 @@ async function recordPurchase(env, email, product, s) {
     .bind(email, product, String(s.id || ''), Number(s.amount_total || 0), String(s.currency || ''), Number(s.created || now())).run();
 }
 /** The sections this email has bought and still holds; the site admin holds all of them. */
-async function owned(env, email) {
-  if ((await grantOf(env, email))?.source === 'admin') return Object.keys(PRODUCTS);
+async function owned(env, email, grant) {
+  const isAdmin = grant !== undefined
+    ? grant?.source === 'admin'
+    : !!(await env.DB.prepare("SELECT 1 AS x FROM grants WHERE email = ?1 AND source = 'admin' AND (expires IS NULL OR expires > ?2)").bind(email, now()).first());
+  if (isAdmin) return Object.keys(PRODUCTS);
   return (await env.DB.prepare('SELECT product FROM purchases WHERE email = ?1 AND revoked = 0 ORDER BY product').bind(email).all()).results.map((r) => r.product).filter((id) => PRODUCTS[id]);
 }
 /** Asks Stripe for this email's completed one-off payments and records the ones that are a product. → number newly found */
@@ -302,12 +325,22 @@ async function windowOf(env, key) {
 
 async function view(env, a) {
   const month = monthKey();
+  const isAdmin = a.grant?.source === 'admin';
+  const isOwner = a.role === 'owner';
+  const stmts = [
+    a.pro
+      ? env.DB.prepare('SELECT asks FROM usage WHERE email = ?1 AND month = ?2').bind(a.email, month)
+      : env.DB.prepare('SELECT n, reset FROM throttle WHERE key = ?1 AND reset >= ?2').bind(`aifree:${a.email}`, now())
+  ];
+  const purchasesIdx = isAdmin ? -1 : stmts.push(env.DB.prepare('SELECT product FROM purchases WHERE email = ?1 AND revoked = 0 ORDER BY product').bind(a.email)) - 1;
+  const membersIdx = isOwner ? stmts.push(env.DB.prepare('SELECT member FROM members WHERE owner = ?1 ORDER BY added').bind(a.email)) - 1 : -1;
+  const res = await env.DB.batch(stmts);
   let usage;
   if (a.pro) {
-    const u = (await env.DB.prepare('SELECT asks FROM usage WHERE email = ?1 AND month = ?2').bind(a.email, month).first()) || { asks: 0 };
+    const u = res[0].results[0] || { asks: 0 };
     usage = { period: 'month', month, asks: u.asks, limit: quota(env) };
   } else { // a free account: the last 24 hours (old pages read month/asks/limit and only show it to Pro)
-    const w = await windowOf(env, `aifree:${a.email}`);
+    const w = res[0].results[0] || { n: 0, reset: 0 };
     usage = { period: 'day', month, asks: w.n, limit: freeQuota(env), reset: w.reset };
   }
   const out = {
@@ -315,10 +348,10 @@ async function view(env, a) {
     usage, models: hostedModels(env)
   };
   if (a.role === 'member') out.owner = a.owner;
-  if (a.role === 'owner') out.members = (await env.DB.prepare('SELECT member FROM members WHERE owner = ?1 ORDER BY added').bind(a.email).all()).results.map((r) => r.member);
+  if (isOwner) out.members = res[membersIdx].results.map((r) => r.member);
   if (a.grant) out.grant = { source: a.grant.source, expires: a.grant.expires ?? null };
-  if (a.grant?.source === 'admin') out.admin = true;
-  const owns = await owned(env, a.email);
+  if (isAdmin) out.admin = true;
+  const owns = isAdmin ? Object.keys(PRODUCTS) : res[purchasesIdx].results.map((r) => r.product).filter((id) => PRODUCTS[id]);
   if (owns.length) out.owns = owns;
   return out;
 }
@@ -933,8 +966,8 @@ async function v1(request, env, path, ip) {
   if (env.API_COMPUTE === '0') throw fail(503, '计算接口暂时关闭', 'The compute API is switched off for now');
   if (UMA_BLOCKED.has(request.cf?.country || '')) throw fail(451, '按照模型许可要求遵守的出口管制规定，这个地区不能使用在线计算服务', 'Under the export control rules the model licences require us to follow, the online calculation service is not available in this region');
   const owner = await keyOwner(env, request);
-  const pro = (await access(env, owner.email)).pro;
   if (key === 'GET /v1/me') {
+    const pro = (await access(env, owner.email)).pro;
     const limit = Number(pro ? env.UMA_DAILY_PRO || 200 : env.UMA_DAILY_ACCOUNT || 100);
     const w = await windowOf(env, `uma:${owner.email}`);
     const usage = { used: Math.min(w.n, limit), limit, remaining: Math.max(0, limit - w.n), reset: w.reset };
@@ -956,8 +989,12 @@ async function v1(request, env, path, ip) {
     const more = dbcataOn(env) ? { dbcata_costs: { adsgen: 3, adsgen_polish: 5 } } : {};
     return json({ online: !!health?.ready, gpu: String(health?.gpu || ''), models, costs, cost_with_thermo: 5, quacc_costs: { per_molecule: QUACC_ITEM_COST, psi4_per_molecule: 2, qslab: 3, qslab_max_index_2: 5 }, ...more, note: V1_NOTE }, cors);
   }
-  if (key === 'POST /v1/jobs' || (request.method === 'GET' && /^\/v1\/jobs\/[0-9a-f]{16}$/.test(path))) {
-    return uma(request, env, cors, path.replace('/v1/', '/uma/'), ip, { email: owner.email, pro, key: owner.id });
+  if (key === 'POST /v1/jobs') {
+    const pro = (await access(env, owner.email)).pro;
+    return uma(request, env, cors, '/uma/jobs', ip, { email: owner.email, pro, key: owner.id });
+  }
+  if (request.method === 'GET' && /^\/v1\/jobs\/[0-9a-f]{16}$/.test(path)) {
+    return uma(request, env, cors, path.replace('/v1/', '/uma/'), ip, { email: owner.email, pro: false, key: owner.id });
   }
   throw fail(404, '没有这个接口', 'No such endpoint');
 }

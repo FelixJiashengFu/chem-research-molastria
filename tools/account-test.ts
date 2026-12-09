@@ -1764,5 +1764,115 @@ await test("google: unverified email, wrong audience, wrong nonce, wrong state, 
   eq((await call("POST", "/auth/google/finish", { handoff: "<script>" })).status, 400);
 });
 
+// ── D1 query plans, batching, and round-trip budgets ────────────────────
+async function traceD1<T>(fn: () => Promise<T>) {
+  const orig = env.DB as typeof DB;
+  let roundTrips = 0;
+  const sqls: string[] = [];
+  env.DB = {
+    prepare(sql: string) {
+      const wrap = (stmt: any): any => ({
+        bind: (...a: unknown[]) => wrap(stmt.bind(...a)),
+        first: async () => { roundTrips++; sqls.push(sql); return stmt.first(); },
+        all: async () => { roundTrips++; sqls.push(sql); return stmt.all(); },
+        run: async () => { roundTrips++; sqls.push(sql); return stmt.run(); },
+        _raw: stmt,
+        _sql: sql,
+      });
+      return wrap(orig.prepare(sql));
+    },
+    async batch(list: any[]) {
+      roundTrips++;
+      for (const s of list) sqls.push(s._sql);
+      return orig.batch(list.map((s) => s._raw));
+    },
+  };
+  try {
+    const result = await fn();
+    return { result, roundTrips, sqls };
+  } finally {
+    env.DB = orig;
+  }
+}
+
+await test("D1: cards_redeemed_by covering index eliminates full table scan and temp B-tree", async () => {
+  const plan = (sqlite.prepare(
+    "EXPLAIN QUERY PLAN SELECT days, redeemed_at FROM cards WHERE redeemed_by = ?1 AND revoked = 0 ORDER BY redeemed_at, code"
+  ).all("friend@uni.edu") as { detail: string }[]).map((r) => r.detail).join(" | ");
+  if (!plan.includes("COVERING INDEX cards_redeemed_by")) throw new Error(`expected covering index in plan: ${plan}`);
+  if (plan.includes("SCAN cards")) throw new Error(`unexpected full scan in plan: ${plan}`);
+  if (plan.includes("USE TEMP B-TREE FOR ORDER BY")) throw new Error(`unexpected temp B-tree in plan: ${plan}`);
+});
+
+await test("D1: GET /me, POST /ai/chat, GET /sync, and /v1/* stay within round-trip and query budgets", async () => {
+  const t = nowS();
+  const sha = async (s: string) => [...new Uint8Array(await crypto.subtle.digest("SHA-256", new TextEncoder().encode(s)))].map((b) => b.toString(16).padStart(2, "0")).join("");
+  const seedSession = async (email: string, tok: string) => {
+    sqlite.prepare("INSERT OR REPLACE INTO sessions (hash, email, created, expires) VALUES (?, ?, ?, ?)").run(await sha(tok), email, t, t + 86400);
+    return tok;
+  };
+  addCustomer("cus_perf_pro", "perf-pro@example.com", { interval: "month" });
+  addCustomer("cus_perf_team", "perf-owner@example.com", { quantity: 4 });
+  sqlite.prepare("INSERT OR REPLACE INTO accounts (email, plan, seats, cycle, renews, status, customers, checked) VALUES (?, ?, ?, ?, ?, ?, ?, ?)")
+    .run("perf-free@example.com", "free", 0, "", 0, "", "[]", t);
+  sqlite.prepare("INSERT OR REPLACE INTO accounts (email, plan, seats, cycle, renews, status, customers, checked) VALUES (?, ?, ?, ?, ?, ?, ?, ?)")
+    .run("perf-pro@example.com", "pro", 1, "month", t + 86400 * 30, "active", '["cus_perf_pro"]', t);
+  sqlite.prepare("INSERT OR REPLACE INTO accounts (email, plan, seats, cycle, renews, status, customers, checked) VALUES (?, ?, ?, ?, ?, ?, ?, ?)")
+    .run("perf-owner@example.com", "team", 4, "year", t + 86400 * 300, "active", '["cus_perf_team"]', t);
+  sqlite.prepare("INSERT OR REPLACE INTO accounts (email, plan, seats, cycle, renews, status, customers, checked) VALUES (?, ?, ?, ?, ?, ?, ?, ?)")
+    .run("perf-member@example.com", "free", 0, "", 0, "", "[]", t);
+  sqlite.prepare("INSERT OR REPLACE INTO members (member, owner, added) VALUES (?, ?, ?)").run("perf-member@example.com", "perf-owner@example.com", t);
+
+  const freeTok = await seedSession("perf-free@example.com", "tok_perf_free");
+  const proTok = await seedSession("perf-pro@example.com", "tok_perf_pro");
+  const ownerTok = await seedSession("perf-owner@example.com", "tok_perf_owner");
+  const memberTok = await seedSession("perf-member@example.com", "tok_perf_member");
+
+  for (const [label, tok, role] of [
+    ["free", freeTok, "free"],
+    ["pro", proTok, "pro"],
+    ["owner", ownerTok, "owner"],
+    ["member", memberTok, "member"],
+  ] as const) {
+    const tr = await traceD1(() => call("GET", "/me", undefined, tok));
+    eq([tr.result.status, tr.result.data.role], [200, role], `/me ${label}`);
+    if (tr.roundTrips > 3) throw new Error(`/me ${label}: expected <= 3 round-trips, got ${tr.roundTrips}`);
+    const grantsQ = tr.sqls.filter((s) => /\bFROM\s+grants\b/i.test(s)).length;
+    const cardsQ = tr.sqls.filter((s) => /\bFROM\s+cards\b/i.test(s)).length;
+    if (grantsQ > 1 || cardsQ > 1) throw new Error(`/me ${label}: duplicate grant/card queries (grants=${grantsQ}, cards=${cardsQ})`);
+  }
+
+  // POST /ai/chat and GET /sync?since=0: access() resolves in 1 batched round-trip
+  const chatTr = await traceD1(() => call("POST", "/ai/chat", { provider: "deepseek", model: "deepseek-flash", messages: [{ role: "user", content: "hi" }] }, proTok));
+  eq(chatTr.result.status, 200, "POST /ai/chat");
+  if (chatTr.roundTrips > 4) throw new Error(`POST /ai/chat: expected <= 4 round-trips, got ${chatTr.roundTrips}`);
+
+  const syncTr = await traceD1(() => call("GET", "/sync?since=0", undefined, proTok));
+  eq(syncTr.result.status, 200, "GET /sync?since=0");
+  if (syncTr.roundTrips > 4) throw new Error(`GET /sync?since=0: expected <= 4 round-trips, got ${syncTr.roundTrips}`);
+
+  // GET /v1/jobs/<id> and GET /v1/models: 2 round-trips and 0 entitlement table queries
+  Object.assign(env, { UMA_ORIGIN: "https://uma.test/", UMA_SERVER_SECRET: "uma-secret-for-tests-0123456789abcdef" });
+  const v1Key = "mola_" + "B".repeat(43);
+  sqlite.prepare("INSERT OR REPLACE INTO api_keys (hash, email, prefix, name, created, last_used) VALUES (?, ?, ?, ?, ?, ?)")
+    .run(await sha(v1Key), "perf-pro@example.com", v1Key.slice(0, 10), "perf", t, t);
+  for (const path of ["/v1/jobs/0123456789abcdef", "/v1/models"]) {
+    const tr = await traceD1(() => call("GET", path, undefined, v1Key));
+    eq(tr.result.status, 200, path);
+    eq(tr.roundTrips, 2, `${path} round-trips`);
+    const touched = tr.sqls.filter((s) => /\bFROM\s+(accounts|grants|cards|members)\b/i.test(s));
+    eq(touched.length, 0, `${path} should not query entitlement tables`);
+  }
+  delete env.UMA_ORIGIN;
+
+  // Team member access still refreshes a stale owner accounts row from Stripe and revokes Pro on cancel
+  stripeCalls = 0;
+  subs.cus_perf_team[0].status = "canceled";
+  sqlite.prepare("UPDATE accounts SET checked = 0 WHERE email = ?").run("perf-owner@example.com");
+  const afterCancel = await call("GET", "/me", undefined, memberTok);
+  eq([afterCancel.status, afterCancel.data.pro, afterCancel.data.role], [200, false, "free"], "member loses Pro when owner cancels");
+  if (stripeCalls === 0) throw new Error("expected Stripe refresh for stale team owner");
+});
+
 console.log(failed ? `\n${failed} failed` : "\nall passed");
 if (failed) Deno.exit(1);
