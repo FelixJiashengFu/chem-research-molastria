@@ -1,5 +1,21 @@
 /* 谱图馆：版式沿用基础科学栏目（../fundamental-science/fundamental.css），这里只加本栏目独有的部分。颜色只用 shared-nav.css 的变量，所以深浅主题不用各写一套。 */
 
+/* ── 首屏（只作用于谱图馆，不改共用的 .fs-hero） ── */
+.sp-hero{padding:28px 0 18px}
+.sp-hero .eyebrow{margin:0 0 8px}
+.sp-hero h1{margin:0 0 12px}
+.sp-hero .fs-question{margin:0 0 14px;padding:12px 16px}
+.sp-hero .fs-jump{margin:0 0 16px;gap:8px}
+.sp-hero .lead{margin:0 0 12px}
+.sp-provenance{margin:0;border:1px solid var(--line);border-radius:6px;background:var(--surface);padding:0 14px}
+.sp-provenance summary{cursor:pointer;padding:10px 0;font-size:13px;font-weight:600;color:var(--ink-2);min-height:42px;display:flex;align-items:center;gap:8px;list-style:none}
+.sp-provenance summary::-webkit-details-marker{display:none}
+.sp-provenance summary::before{content:"▸";color:var(--gold-ink);font-size:12px;transition:transform .15s}
+.sp-provenance[open] summary::before{transform:rotate(90deg)}
+.sp-provenance[open]{padding-bottom:14px}
+.sp-provenance .fs-honest{margin:4px 0 12px}
+.sp-provenance .fs-legend{margin:0}
+
 /* ── 图的六种颜色 ── */
 .sp-c0{--c:var(--accent-text)}.sp-c1{--c:var(--gold-ink)}.sp-c2{--c:var(--info)}.sp-c3{--c:var(--danger)}.sp-c4{--c:var(--violet)}.sp-c5{--c:var(--muted)}
 
@@ -96,25 +112,35 @@
 .sp-q h3{margin:0;font-size:15px;line-height:1.5}
 .sp-q-note{margin:0;font-size:13px;color:var(--ink-2)}
 
-/* ── 方法目录 ── */
-.sp-find{display:grid;gap:10px;padding:12px 14px;border:1px solid var(--line);border-radius:6px;background:var(--surface)}
-.sp-find-q{display:flex;flex-direction:column;gap:4px;font-size:12px;color:var(--ink-2);max-width:420px}
-.sp-find-q input{min-height:40px;padding:6px 10px;border:1px solid var(--line-strong);border-radius:4px;background:var(--paper);color:var(--ink);font:inherit}
+/* ── 方法目录与左右分栏工作台 ── */
+.sp-find{display:grid;gap:12px;padding:14px 16px;border:1px solid var(--line);border-radius:8px;background:var(--surface)}
+.sp-find-q{display:flex;flex-direction:column;gap:5px;font-size:12.5px;font-weight:600;color:var(--ink-2);max-width:420px}
+.sp-find-q input{min-height:40px;padding:6px 12px;border:1px solid var(--line-strong);border-radius:6px;background:var(--paper);color:var(--ink);font:inherit;font-weight:400}
 .sp-fams{display:flex;flex-wrap:wrap;gap:6px}
+.sp-fams .button{border-radius:6px}
 .sp-fams .button[aria-pressed=true] .sp-n{color:inherit}
-.sp-fam{margin:0 0 20px}
-.sp-fam>header{margin:0 0 10px}
-.sp-fam>header h3{margin:0;font-size:17px}
-.sp-fam>header p{margin:2px 0 0;font-size:13px;color:var(--muted)}
-.sp-cards{display:grid;grid-template-columns:repeat(auto-fill,minmax(min(100%,250px),1fr));gap:10px}
-.sp-card{display:flex;flex-direction:column;gap:5px;padding:13px 14px;border:1px solid var(--line);border-radius:6px;background:var(--surface);color:var(--ink);text-decoration:none;min-width:0;transition:border-color .15s,transform .15s}
-.sp-card:hover{border-color:var(--accent-2);transform:translateY(-1px)}
-.sp-card.is-on{border-color:var(--gold);box-shadow:0 0 0 1px var(--gold)}
-.sp-abbr{font:600 13px/1.2 var(--font-num);letter-spacing:.4px;color:var(--gold-ink)}
-.sp-card h4{margin:0;font-size:15px;line-height:1.45}
-.sp-card p{margin:0;font-size:12.5px;line-height:1.7;color:var(--ink-2);flex:1;display:-webkit-box;-webkit-line-clamp:4;-webkit-box-orient:vertical;overflow:hidden}
-.sp-card-k{display:flex;flex-wrap:wrap;align-items:center;gap:5px;margin-top:4px}
+.sp-workbench{display:grid;grid-template-columns:minmax(280px,340px) minmax(0,1fr);gap:20px;align-items:start}
+.sp-grid{min-width:0;max-height:calc(100vh - var(--cr-nav-height,64px) - 36px);overflow-y:auto;position:sticky;top:calc(var(--cr-nav-height,64px) + 16px);padding-right:6px;scrollbar-width:thin}
+.sp-fam{margin:0 0 14px}
+.sp-fam:last-child{margin-bottom:0}
+.sp-fam>header{margin:0 0 8px}
+.sp-fam>header h3{margin:0;font-size:15px;font-weight:600}
+.sp-fam>header p{display:none}
+.sp-cards{display:grid;grid-template-columns:1fr;gap:8px}
+.sp-card{display:flex;flex-direction:column;gap:4px;padding:11px 13px;border:1px solid var(--line);border-radius:8px;background:var(--surface);color:var(--ink);text-decoration:none;min-width:0;transition:border-color .15s,box-shadow .15s}
+.sp-card:hover{border-color:var(--accent-2)}
+.sp-card.is-on{border-color:var(--gold);box-shadow:0 0 0 1px var(--gold);background:var(--paper)}
+.sp-abbr{font:600 11.5px/1.2 var(--font-num);letter-spacing:.4px;color:var(--gold-ink)}
+.sp-abbr:empty{display:none}
+.sp-card h4{margin:0;font-size:14px;line-height:1.4}
+.sp-card p{margin:0;font-size:12px;line-height:1.55;color:var(--ink-2);display:-webkit-box;-webkit-line-clamp:2;-webkit-box-orient:vertical;overflow:hidden}
+.sp-card-k{display:flex;flex-wrap:wrap;align-items:center;gap:5px;margin-top:3px}
 .sp-card-k .sp-kind{font-size:10.5px;padding:3px 6px}
+.sp-reader-pane{min-width:0}
+.sp-reader-bar{display:flex;align-items:flex-start;justify-content:space-between;gap:12px;margin:0 0 10px}
+.sp-reader-head h2{font-size:18px;font-weight:600;margin:0 0 2px;line-height:1.35}
+.sp-reader-head .muted{margin:0;font-size:12.5px}
+.sp-back-cat{display:none;white-space:nowrap;flex:0 0 auto;min-height:36px;padding:6px 12px;font-size:12.5px}
 
 /* ── 方法详解 ── */
 .sp-method{border:1px solid var(--line);border-radius:6px;background:var(--surface);padding:20px 22px;min-width:0}
@@ -164,10 +190,25 @@
 #sp-reader,#sp-cases,.sp-lab,#sp-method{scroll-margin-top:calc(var(--cr-nav-height,64px) + 12px)}
 #sp-cite{margin:8px 0}
 
+@media (max-width:959px){
+  .sp-workbench{grid-template-columns:1fr;gap:22px}
+  .sp-grid{position:static;max-height:none;overflow-y:visible;padding-right:0}
+  .sp-cards{grid-template-columns:repeat(auto-fill,minmax(min(100%,240px),1fr));gap:8px}
+  .sp-card{padding:10px 12px}
+  .sp-reader-bar{position:sticky;top:calc(var(--cr-nav-height,64px) + 6px);z-index:5;background:color-mix(in srgb,var(--paper) 94%,transparent);backdrop-filter:blur(6px);padding:8px 0;margin:0 0 10px;border-bottom:1px solid var(--line);align-items:center}
+  .sp-reader-head .muted{display:none}
+  .sp-back-cat{display:inline-flex}
+}
 @media (max-width:900px){
   .sp-cols{grid-template-columns:1fr}
 }
 @media (max-width:760px){
+  .sp-hero{padding:16px 0 14px}
+  .sp-hero .eyebrow{margin:0 0 6px}
+  .sp-hero h1{margin:0 0 10px;font-size:clamp(24px,6.5vw,32px)}
+  .sp-hero .fs-question{margin:0 0 12px;padding:10px 14px;font-size:15px;line-height:1.5}
+  .sp-hero .fs-jump{gap:6px;margin:0 0 12px}
+  .sp-hero .fs-jump .button{min-height:36px;padding:6px 11px;font-size:12.5px}
   .sp-method{padding:14px}
   .sp-fig{padding:12px}
   .sp-m-h h3,.sp-m-h h3 .sp-abbr{font-size:19px}

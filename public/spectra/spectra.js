@@ -51,6 +51,10 @@
   $('#sp-lead').innerHTML = C(T(D.hero.lead));
   $('#sp-honest').innerHTML = C(T(D.hero.honesty));
   $('#sp-legend').innerHTML = Object.keys(D.kinds).map((k) => `<li>${kindTag(k)}${C(T(D.kindsLong[k]))}</li>`).join('');
+  const provSum = $('#sp-provenance-summary');
+  if (provSum) { provSum.lang = lang; provSum.textContent = L('数据来源说明与四种标注（实测 / 量化计算 / 由实测常数算出 / 示意）', 'Data provenance and the four source labels (Measured / Computed / From measured constants / Schematic)'); }
+  const backCat = $('#sp-back-cat');
+  if (backCat) { backCat.lang = lang; backCat.innerHTML = `<i class="ico-ext ico-up" aria-hidden="true"></i> ${esc(L('回到目录', 'Back to catalogue'))}`; }
 
   // ── 能量的尺子、按问题找方法 ──────────────────────────────────────────
   $('#sp-ladder-intro').innerHTML = C(T(D.ladder.intro));
@@ -59,25 +63,151 @@
   $('#sp-q-grid').innerHTML = D.questions.map((q) => `<article class="sp-q"><h3>${C(T(q.q))}</h3><p class="sp-chips">${q.methods.map(mLink).join('')}</p>${C(T(q.note), 'p', 'sp-q-note')}</article>`).join('');
 
   // ── 方法目录 ──────────────────────────────────────────────────────────
-  let fam = '', query = '';
+  const coreCount = order.filter((m) => m.core).length;
+  const initHash = (() => { try { return decodeURIComponent(location.hash.slice(1)); } catch { return ''; } })();
+  const initTarget = initHash.startsWith('m-') ? byId[initHash.slice(2)] : null;
+  let fam = initTarget && !initTarget.core ? '' : 'core', query = '', current = '';
+
+  // 轻量中英词元规范化、英文词尾还原与化学同义词表
+  const normText = (s) => String(s || '').toLowerCase().replace(/[–—−]/g, '-').replace(/\s+/g, ' ').trim();
+  const hasCJK = (s) => /[㐀-鿿]/.test(s);
+  const stemEn = (w) => {
+    if (w.length < 4 || hasCJK(w)) return w;
+    if (w.endsWith('ical') && w.length >= 7) return w.slice(0, -4);
+    if (w.endsWith('ation') && w.length >= 8) return w.slice(0, -5);
+    if (w.endsWith('ity') && w.length >= 6) return w.slice(0, -3);
+    if (w.endsWith('ing') && w.length >= 6) return w.slice(0, -3);
+    if (w.endsWith('ic') && w.length >= 5) return w.slice(0, -2);
+    if (w.endsWith('es') && w.length >= 5 && !/(?:ss|us|is)$/.test(w)) return w.slice(0, -2);
+    if (w.endsWith('s') && w.length >= 5 && !/(?:ss|us|is|ms|ps|xs|ds|bs|ls|rs)$/.test(w)) return w.slice(0, -1);
+    return w;
+  };
+  const extractTokens = (text) => {
+    const out = new Set();
+    for (const raw of text.match(/[a-z0-9]+(?:-[a-z0-9]+)*/g) || []) {
+      out.add(raw);
+      out.add(stemEn(raw));
+      if (raw.includes('-')) {
+        const joined = raw.replace(/-/g, '');
+        out.add(joined); out.add(stemEn(joined));
+        for (const p of raw.split('-')) { if (p) { out.add(p); out.add(stemEn(p)); } }
+      }
+    }
+    return out;
+  };
+  const SYN_GROUPS = [
+    ['chiral', 'chirality', 'enantiomer', '手性', '对映体'],
+    ['ir', 'ftir', 'infrared', '红外'],
+    ['nmr', 'nuclear magnetic', '核磁'],
+    ['ms', 'mass spec', 'mass spectrometry', '质谱'],
+    ['uv', 'uv-vis', 'ultraviolet', '紫外'],
+    ['epr', 'esr', '顺磁'],
+    ['xrd', 'pxrd', 'scxrd', 'x-ray diffraction', '衍射'],
+    ['xps', 'photoelectron', '光电子'],
+    ['gc-ms', 'gcms', '气质'],
+    ['lc-ms', 'lcms', '液质'],
+  ];
+  const SYN_PHRASES = SYN_GROUPS.flat().filter((s) => s.includes(' ')).sort((a, b) => b.length - a.length);
+  const synByKey = new Map();
+  for (const g of SYN_GROUPS) {
+    const expanded = new Set();
+    for (const term of g) {
+      const nt = normText(term);
+      expanded.add(nt);
+      if (!hasCJK(nt) && !nt.includes(' ')) expanded.add(stemEn(nt));
+    }
+    for (const k of expanded) {
+      const prev = synByKey.get(k);
+      if (prev) for (const v of expanded) prev.add(v);
+      else synByKey.set(k, new Set(expanded));
+    }
+  }
+  const searchIndex = new Map(order.map((m) => {
+    const tellsText = (m.tells || []).map((t) => `${t.zh} ${t.en}`).join(' ');
+    const text = normText(`${m.id} ${m.abbr || ''} ${m.name.zh} ${m.name.en} ${m.one.zh} ${m.one.en} ${famById[m.fam].name.zh} ${famById[m.fam].name.en} ${tellsText}`);
+    return [m.id, { text, tokens: extractTokens(text) }];
+  }));
+  function parseQuery(raw) {
+    let q = normText(raw);
+    if (!q) return [];
+    const clauses = [];
+    for (const ph of SYN_PHRASES) {
+      if (q.includes(ph)) {
+        clauses.push(ph);
+        q = q.split(ph).join(' ');
+      }
+    }
+    for (const w of q.split(/[\s,，、;；]+/).filter(Boolean)) clauses.push(w);
+    return clauses.map((c) => {
+      const alts = new Set([c]);
+      const st = stemEn(c);
+      if (st !== c) alts.add(st);
+      if (c.includes('-')) alts.add(c.replace(/-/g, ''));
+      for (const k of [c, st]) {
+        const g = synByKey.get(k);
+        if (g) for (const v of g) alts.add(v);
+      }
+      return [...alts];
+    });
+  }
+  function matchesMethod(m, clauses) {
+    const idx = searchIndex.get(m.id);
+    return clauses.every((alts) => alts.some((a) => {
+      if (hasCJK(a) || a.includes(' ')) return idx.text.includes(a);
+      if (idx.tokens.has(a)) return true;
+      if (a.length >= 3) { for (const tok of idx.tokens) if (tok.startsWith(a)) return true; }
+      return false;
+    }));
+  }
+
   const famBtn = (id, name, n) => `<button type="button" class="button" data-fam="${id}" aria-pressed="${fam === id}">${C(esc(name))} <span class="sp-n">${n}</span></button>`;
-  const hay = (m) => `${m.id} ${m.abbr || ''} ${m.name.zh} ${m.name.en} ${m.one.zh} ${m.one.en} ${famById[m.fam].name.zh} ${famById[m.fam].name.en}`.toLowerCase();
+  $('#sp-fams').innerHTML = famBtn('core', L('常用', 'Core'), coreCount) + famBtn('', L('全部', 'All'), order.length) + D.families.map((f) => famBtn(f.id, tx(f.name), order.filter((m) => m.fam === f.id).length)).join('');
+  function syncFamButtons() {
+    for (const b of $('#sp-fams').querySelectorAll('button[data-fam]')) b.setAttribute('aria-pressed', String(b.dataset.fam === fam));
+  }
   function renderGrid() {
-    const words = query.toLowerCase().split(/\s+/).filter(Boolean), list = order.filter((m) => (!fam || m.fam === fam) && words.every((w) => hay(m).includes(w)));
-    $('#sp-fams').innerHTML = famBtn('', L('全部', 'All'), order.length) + D.families.map((f) => famBtn(f.id, tx(f.name), order.filter((m) => m.fam === f.id).length)).join('');
-    $('#sp-count').textContent = en ? `${list.length} of ${order.length} methods` : `显示 ${list.length} / ${order.length} 种方法`;
+    syncFamButtons();
+    const clauses = parseQuery(query), searching = clauses.length > 0;
+    const autoExpanded = searching && fam === 'core';
+    const base = autoExpanded || !fam ? order : fam === 'core' ? order.filter((m) => m.core) : order.filter((m) => m.fam === fam);
+    const list = searching ? base.filter((m) => matchesMethod(m, clauses)) : base;
+    const hasNonCore = autoExpanded && list.some((m) => !m.core);
+    const countEl = $('#sp-count');
+    countEl.lang = lang;
+    if (autoExpanded) {
+      countEl.textContent = hasNonCore
+        ? L(`显示 ${list.length} / ${order.length} 种方法 · 已自动扩展至全部 ${order.length} 种（含非常用）`, `${list.length} of ${order.length} methods · searched all ${order.length} (includes non-Core)`)
+        : L(`显示 ${list.length} / ${order.length} 种方法 · 已搜索全部 ${order.length} 种`, `${list.length} of ${order.length} methods · searched all ${order.length}`);
+    } else if (fam === 'core') {
+      countEl.textContent = L(`显示 ${list.length} / ${order.length} 种方法（常用）`, `${list.length} of ${order.length} methods (Core)`);
+    } else if (fam && famById[fam]) {
+      countEl.textContent = L(`显示 ${list.length} / ${order.length} 种方法（${tx(famById[fam].name)}）`, `${list.length} of ${order.length} methods (${tx(famById[fam].name)})`);
+    } else {
+      countEl.textContent = L(`显示 ${list.length} / ${order.length} 种方法`, `${list.length} of ${order.length} methods`);
+    }
     const groups = D.families.map((f) => [f, list.filter((m) => m.fam === f.id)]).filter(([, l]) => l.length);
     $('#sp-grid').innerHTML = groups.length ? groups.map(([f, l]) => `<section class="sp-fam" data-fam="${f.id}"><header><h3>${C(esc(tx(f.name)))}</h3>${C(T(f.blurb), 'p')}</header><div class="sp-cards">${l.map((m) => {
-      const kinds = [...new Set((m.figs || []).map(kindOf))];
-      return `<a class="sp-card" href="#m-${m.id}" data-id="${m.id}"><span class="sp-abbr" translate="no">${esc(m.abbr || '')}</span><h4>${C(esc(tx(m.name)))}${m.core ? `<span class="sp-core">${L('常用', 'Core')}</span>` : ''}</h4>${C(T(m.one), 'p')}<span class="sp-card-k">${kinds.map(kindTag).join('')}<span class="sp-n">${L(`${(m.figs || []).length} 张图`, `${(m.figs || []).length} figure${(m.figs || []).length === 1 ? '' : 's'}`)}</span></span></a>`;
+      const kinds = [...new Set((m.figs || []).map(kindOf))], isOn = m.id === current;
+      return `<a class="sp-card${isOn ? ' is-on' : ''}" href="#m-${m.id}" data-id="${m.id}"${isOn ? ' aria-current="true"' : ''}><span class="sp-abbr" translate="no">${esc(m.abbr || '')}</span><h4>${C(esc(tx(m.name)))}${m.core ? `<span class="sp-core">${L('常用', 'Core')}</span>` : ''}</h4>${C(T(m.one), 'p')}<span class="sp-card-k">${kinds.map(kindTag).join('')}<span class="sp-n">${L(`${(m.figs || []).length} 张图`, `${(m.figs || []).length} figure${(m.figs || []).length === 1 ? '' : 's'}`)}</span></span></a>`;
     }).join('')}</div></section>`).join('') : `<p class="muted">${L('没有符合的方法。换个词，或者清掉筛选。', 'No method matches. Try another word or clear the filter.')}</p>`;
   }
   $('#sp-fams').addEventListener('click', (e) => { const b = e.target.closest('button[data-fam]'); if (!b) return; fam = b.dataset.fam; renderGrid(); });
   $('#sp-q').addEventListener('input', (e) => { query = e.target.value; renderGrid(); });
+  const isDesktopSplit = () => matchMedia('(min-width: 960px)').matches;
+  $('#sp-grid').addEventListener('click', (e) => {
+    const card = e.target.closest('a.sp-card[data-id]');
+    if (!card || e.metaKey || e.ctrlKey || e.shiftKey || e.altKey || !isDesktopSplit()) return;
+    e.preventDefault();
+    const id = card.dataset.id;
+    if (showMethod(id, true)) {
+      try { history.replaceState(null, '', `#m-${id}`); } catch { /* ignore */ }
+      const r = $('#sp-reader').getBoundingClientRect();
+      if (r.top < 0 || r.top > window.innerHeight * 0.75) scrollTo($('#sp-reader'));
+    }
+  });
   renderGrid();
 
   // ── 方法详解 ──────────────────────────────────────────────────────────
-  let current = '';
   const block = (title, html) => (html ? `<section class="sp-sec"><h4>${title}</h4>${html}</section>` : '');
   const paras = (list) => (list || []).map((p) => C(T(p), 'p')).join('');
   const items = (list, tag = 'ul') => (list?.length ? `<${tag} translate="no" lang="${lang}">${list.map((p) => `<li>${T(p)}</li>`).join('')}</${tag}>` : '');
@@ -94,7 +224,12 @@
       ${table || m.see?.length ? `<section class="sp-sec sp-see"><h4>${L('接着看', 'See also')}</h4><p class="sp-chips">${table ? `<a class="sp-chip" href="#t-${table.id}">${L('速查表：', 'Table: ')}${C(esc(tx(table.title)))}</a>` : ''}${(m.see || []).map(([h, t]) => `<a class="sp-chip" href="${esc(href(h))}">${C(T(t))}${h.startsWith('#') ? '' : ` ${ext}`}</a>`).join('')}</p></section>` : ''}
       ${m.refs?.length ? `<section class="sp-sec"><h4>${L('文献', 'References')}</h4>${cite(m.refs)}</section>` : ''}${nav}`;
     arm($('#sp-method'));
-    for (const a of document.querySelectorAll('.sp-card')) a.classList.toggle('is-on', a.dataset.id === id);
+    for (const a of document.querySelectorAll('.sp-card')) {
+      const on = a.dataset.id === id;
+      a.classList.toggle('is-on', on);
+      if (on) a.setAttribute('aria-current', 'true');
+      else a.removeAttribute('aria-current');
+    }
     if (record) { try { window.MolAstriaActivity && window.MolAstriaActivity('read'); } catch { /* 记不上不要紧 */ } }
     return true;
   }
@@ -205,7 +340,12 @@
   const scrollTo = (el) => { if (!el) return; const still = matchMedia('(prefers-reduced-motion: reduce)').matches; el.scrollIntoView({ behavior: still ? 'auto' : 'smooth', block: 'start' }); };
   function openFromHash(record) {
     const h = decodeURIComponent(location.hash.slice(1));
-    if (h.startsWith('m-')) { if (showMethod(h.slice(2), record)) setTimeout(() => scrollTo($('#sp-reader')), 60); return; }
+    if (h.startsWith('m-')) {
+      const id = h.slice(2), target = byId[id];
+      if (target && ((fam === 'core' && !target.core) || (fam && fam !== 'core' && target.fam !== fam))) { fam = ''; renderGrid(); }
+      if (showMethod(id, record)) setTimeout(() => scrollTo($('#sp-reader')), 60);
+      return;
+    }
     if (h.startsWith('t-')) { const d = document.getElementById(h); if (d) { d.open = true; fillTable(d); setTimeout(() => scrollTo(d), 60); } return; }
     if (h.startsWith('case-')) { if (D.cases.some((c) => `case-${c.id}` === h)) { caseId = h.slice(5); renderCase(); setTimeout(() => scrollTo($('#sp-cases')), 60); } return; }
     if (h.startsWith('pr-')) { if (PR && PR.problems.some((p) => `pr-${p.id}` === h)) { prId = h.slice(3); renderPractice(); setTimeout(() => scrollTo($('#sp-practice')), 60); } return; }

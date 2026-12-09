@@ -27,7 +27,7 @@ const content = (globalThis as any).CHEMDB_CONTENT;
 const data = (globalThis as any).CHEMRESEARCH_DATA;
 // The snapshot's own date (refresh-data.yml rewrites it weekly); site.config.json's dataDate is only the fallback.
 const DATA_DATE: string = String(data.generatedAt || cfg.dataDate).slice(0, 10);
-const THEME_BOOT = '<script>try{var d=document.documentElement,s=localStorage,t=s.getItem("chemhub-theme"),l=(location.search.match(/[?&]lang=(en|zh)/)||[])[1]||s.getItem("chemhub-lang");if(t==="dark"||t==="light")d.dataset.theme=t;d.dataset.bg=s.getItem("chemhub-bg")||"stars";var z=+s.getItem("molastria-zoom");if(z&&z!==1&&!window.__MOLASTRIA_DESKTOP__)d.style.zoom=z;var x=+s.getItem("molastria-text");if(x&&x!==1)d.style.setProperty("--cr-text-zoom",x);var f=s.getItem("molastria-font");if(f)d.dataset.font=f;var g=s.getItem("chemhub-bg-strength");if(g)d.style.setProperty("--bg-strength",g);if(l==="en"){d.lang="en";d.dataset.i18n="pending";setTimeout(function(){delete d.dataset.i18n},3000)}}catch(e){}</script>';
+const themeBoot = (rel: string) => `<script>try{var d=document.documentElement,s=localStorage,t=s.getItem("chemhub-theme"),l=(location.search.match(/[?&]lang=(en|zh)/)||[])[1]||s.getItem("chemhub-lang");if(t==="dark"||t==="light")d.dataset.theme=t;d.dataset.bg=s.getItem("chemhub-bg")||"stars";var z=+s.getItem("molastria-zoom");if(z&&z!==1&&!window.__MOLASTRIA_DESKTOP__)d.style.zoom=z;var x=+s.getItem("molastria-text");if(x&&x!==1)d.style.setProperty("--cr-text-zoom",x);var f=s.getItem("molastria-font");if(f)d.dataset.font=f;var g=s.getItem("chemhub-bg-strength");if(g)d.style.setProperty("--bg-strength",g);if(l==="en"){d.lang="en";d.dataset.i18n="pending";setTimeout(function(){delete d.dataset.i18n},3000);if(!window.__CHEM_LOCATION__&&!window.CHEMHUB_I18N_EN){var i=document.createElement("script");i.async=true;i.src="${rel}i18n/en.js";i.onload=function(){i.__ok=1};i.onerror=function(){i.__err=1};window.__CHEM_I18N_SCRIPT__=i;document.head.appendChild(i)}}}catch(e){}</script>`;
 
 // ── head blocks ──────────────────────────────────────────────────────────
 // English versions: the same HTML at ?lang=en (i18n.js translates it in the browser). Pages written in Chinese only
@@ -89,7 +89,7 @@ function page(o: { rel: string; path: string; title: string; description: string
   <meta name="theme-color" content="#173f34">
   ${seoHead({ path: o.path, title: o.title, description: o.description, jsonld: o.jsonld, type: o.type, en: o.en ?? false })}
   <link rel="icon" href="${o.rel}favicon.svg" type="image/svg+xml">
-  ${THEME_BOOT}
+  ${themeBoot(o.rel)}
   <script src="${o.rel}i18n.js" defer></script>
   <script src="${o.rel}backdrop.js" defer></script>
   <link rel="stylesheet" href="${o.rel}shared-nav.css">
@@ -374,7 +374,7 @@ await write("404.html", `<!doctype html>
   <title>页面不存在 · ${esc(NAME)}</title>
   <meta name="robots" content="noindex">
   <link rel="icon" href="${SITE}favicon.svg" type="image/svg+xml">
-  ${THEME_BOOT}
+  ${themeBoot(SITE)}
   <script src="${SITE}i18n.js" defer></script>
   <script src="${SITE}backdrop.js" defer></script>
   <link rel="stylesheet" href="${SITE}shared-nav.css">
@@ -491,7 +491,8 @@ for (const file of await htmlFiles("")) {
   const url = new URL(file, pub);
   const rel = file === "404.html" ? SITE : "../".repeat(file.split("/").length - 1);
   const html = (await Deno.readTextFile(url)).replace(/\s*<!-- pwa:start -->[\s\S]*?<!-- pwa:end -->/, "")
-    .replace(/<meta name="viewport" content="([^"]*)">/, (_m, c: string) => `<meta name="viewport" content="${/viewport-fit/.test(c) ? c : c + ",viewport-fit=cover"}">\n  ${pwaHead(rel)}`);
+    .replace(/<meta name="viewport" content="([^"]*)">/, (_m, c: string) => `<meta name="viewport" content="${/viewport-fit/.test(c) ? c : c + ",viewport-fit=cover"}">\n  ${pwaHead(rel)}`)
+    .replace(/<script>try\{var d=document\.documentElement,s=localStorage,[^<]*dataset\.i18n="pending"[^<]*<\/script>/, () => themeBoot(rel));
   if (html.includes("<!-- pwa:start -->")) pwaPages++;
   await Deno.writeTextFile(url, html);
 }

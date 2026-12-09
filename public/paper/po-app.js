@@ -5,7 +5,7 @@
    页面文字自带中英两版（整页 translate="no"）。 */
 (function () {
   'use strict';
-  const P = window.MolAstriaPaper, W = window.MolAstriaPaperFlow, AU = window.MolAstriaPaperAudit;
+  const P = window.MolAstriaPaper, W = window.MolAstriaPaperFlow, AU = window.MolAstriaPaperAudit, MW = window.MolAstriaWidgets;
   const PROMPTS = window.MOLASTRIA_PAPER_PROMPTS, TEMPLATES = window.MOLASTRIA_PAPER_TEMPLATES;
   const app = document.getElementById('po');
   if (!P || !W || !AU || !PROMPTS || !TEMPLATES || !app) return;
@@ -39,7 +39,7 @@
   const sel = (options, value, attrs = {}) => h('select', { ...attrs, value: String(value ?? '') }, options.map(([v, t]) => h('option', { value: String(v), text: t })));
   const check = (label, checked, onchange, attrs = {}) => h('label', { class: 'po-check' }, h('input', { type: 'checkbox', checked: !!checked, onchange, ...attrs }), label);
   const card = (title, ...kids) => h('section', { class: 'po-card' }, title ? h('h2', { class: 'po-h2' }, title) : null, ...kids);
-  const pre = (text, cls = 'po-pre') => h('pre', { class: cls, text });
+  const pre = (text, cls = 'po-pre', label) => MW.scrollableOutput({ text, className: cls, label: label || (cls === 'po-live' ? L('实时输出', 'Live output') : L('生成内容', 'Generated output')) });
   const tag = (text, kind) => h('span', { class: 'po-tag', 'data-kind': kind || null, text });
   const extLink = (href, text) => h('a', { href, target: '_blank', rel: 'noopener noreferrer' }, text, ' ', ico());
   function status(el, msg, kind) {
@@ -255,17 +255,7 @@
   }
   /** 选文件 / 拖进来。onFiles(File[])。 */
   function fileBox({ accept = '', title, hint, onFiles, multiple = false, id }) {
-    const input = h('input', { type: 'file', accept, hidden: true, multiple, id });
-    const box = h('div', { class: 'po-drop', tabindex: '0', role: 'button', 'aria-label': title || L('选择文件', 'Choose a file') },
-      h('b', { text: title || L('选择文件，或者拖到这里', 'Choose a file, or drop it here') }), hint ? h('small', { text: hint }) : null, input);
-    box.addEventListener('click', () => input.click());
-    box.addEventListener('keydown', (e) => { if (e.key === 'Enter' || e.key === ' ') { e.preventDefault(); input.click(); } });
-    input.addEventListener('click', (e) => e.stopPropagation());
-    input.addEventListener('change', () => { if (input.files.length) onFiles([...input.files]); input.value = ''; });
-    box.addEventListener('dragover', (e) => { e.preventDefault(); box.dataset.over = 'true'; });
-    box.addEventListener('dragleave', () => { box.dataset.over = 'false'; });
-    box.addEventListener('drop', (e) => { e.preventDefault(); box.dataset.over = 'false'; const f = [...(e.dataTransfer?.files || [])]; if (f.length) onFiles(multiple ? f : f.slice(0, 1)); });
-    return box;
+    return MW.fileBox({ accept, title, hint, onFiles, multiple, id, dropClass: 'po-drop' });
   }
   /** 图片缩到 ≤ max px 的 JPEG（给能看图的模型）→ { mime, data(base64) }。 */
   async function visionCopy(blob, max = 1280) {
@@ -323,7 +313,7 @@
   }
   function diffView(a, b, from = 'before', to = 'after') {
     const lines = P.unifiedDiff(W.splitKeep(a), W.splitKeep(b), from, to);
-    const box = h('div', { class: 'po-diff', role: 'region', 'aria-label': L('改动对照', 'Changes') });
+    const box = MW.scrollableOutput({ tag: 'div', className: 'po-diff', label: L('改动对照', 'Changes') });
     if (!lines.length) box.append(h('div', { text: L('（没有改动）', '(no changes)') }));
     for (const l of lines) box.append(h('div', { class: /^@@/.test(l) ? 'hunk' : /^\+(?!\+\+)/.test(l) ? 'add' : /^-(?!--)/.test(l) ? 'del' : null, text: l.replace(/\n$/, '') }));
     return box;
