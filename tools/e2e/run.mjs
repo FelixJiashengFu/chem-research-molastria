@@ -623,7 +623,7 @@ check('PreprintRadar: loads in its frame and follows the site theme', async () =
 check('OpenChemIndex: homepage handoff, real catalogue records, bilingual filters and mobile pagination', async () => {
   const p = await open();
   await go(p, '/index.html?q=pyscf#catalog');
-  assert.equal(await p.evaluate(() => performance.getEntriesByType('resource').some(r => r.name.includes('open-chem-index/catalog.js'))), false);
+  assert.equal(await p.evaluate(() => performance.getEntriesByType('resource').some(r => r.name.includes('open-chem-index/'))), false);
   assert.equal(await p.getAttribute('#software-query', 'href'), 'open-chem-index/index.html?q=pyscf');
   await p.click('#software-query');
   await p.waitForSelector('#browser:not([hidden])');
@@ -661,6 +661,34 @@ check('OpenChemIndex: homepage handoff, real catalogue records, bilingual filter
   assert.ok(await mobile.locator('.entry').count() > 0);
   assert.equal(await mobile.evaluate(() => document.documentElement.scrollWidth <= innerWidth + 1), true);
   await finish(mobile);
+});
+
+check('OpenChemIndex: sharded bootstrap payload stays under 500 KiB and loads search dataset lazily', async () => {
+  const p = await open();
+  const responses = [];
+  p.on('response', async (res) => {
+    try {
+      const body = await res.body();
+      responses.push({ url: res.url(), bytes: body.length });
+    } catch { /* ignore aborted */ }
+  });
+  await go(p, '/open-chem-index/index.html');
+  await p.waitForSelector('#browser:not([hidden])');
+  assert.equal(await p.locator('.entry').count(), 30);
+  const initialTotal = responses.reduce((sum, r) => sum + r.bytes, 0);
+  assert.ok(initialTotal < 500 * 1024, `expected default load under 500 KiB, got ${(initialTotal / 1024).toFixed(1)} KiB`);
+  assert.equal(responses.some(r => r.url.includes('catalog-meta.json')), true, 'should fetch catalog-meta.json');
+  assert.equal(responses.some(r => r.url.includes('catalog-search.json')), false, 'should not fetch catalog-search.json on default load');
+  assert.equal(responses.some(r => r.url.includes('/shards/')), false, 'should not fetch any shard on default load');
+  const top1 = await p.locator('.entry h3').first().innerText();
+  await p.click('#next');
+  await p.waitForFunction((prev) => document.querySelector('.entry h3')?.textContent !== prev, top1);
+  assert.equal(responses.some(r => r.url.includes('shards/p-000.json')), true, 'should fetch shards/p-000.json on page 2');
+  assert.equal(responses.some(r => r.url.includes('catalog-search.json')), false, 'should still not fetch catalog-search.json on unfiltered page 2');
+  await p.fill('#query', 'pyscf');
+  await p.waitForFunction(() => document.querySelector('.entry h3 a')?.getAttribute('href') === 'https://github.com/pyscf/pyscf');
+  assert.equal(responses.filter(r => r.url.includes('catalog-search.json')).length, 1, 'should fetch catalog-search.json once on search');
+  await finish(p);
 });
 
 check('research atlas: the copied site loads in its frame, follows the theme, mirrors its page in the address and opens other sites outside', async () => {
