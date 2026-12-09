@@ -1,6 +1,7 @@
 'use strict';
 (() => {
   const $ = id => document.getElementById(id);
+  const en = document.documentElement.lang === 'en';
   const data = window.CHEMRESEARCH_DATA;
   const esc = value => String(value ?? '').replace(/[&<>"']/g, c => ({'&':'&amp;','<':'&lt;','>':'&gt;','"':'&quot;',"'":'&#39;'}[c]));
   const safeURL = value => { try { const u = new URL(value); return ['http:','https:','ftp:'].includes(u.protocol) ? u.href : '#'; } catch { return '#'; } };
@@ -47,8 +48,9 @@
     return result;
   }
   function syncURL() {
-    const p=new URLSearchParams(); for(const k of ['q','collection','source','type'])if(state[k])p.set(k,state[k]);
-    try {history.replaceState(null,'',location.pathname+(p.size?'?'+p:'')+location.hash);}catch{}
+    const p=new URLSearchParams(location.search); for(const k of ['q','collection','source','type'])if(state[k])p.set(k,state[k]);else p.delete(k);
+    const next=location.pathname+(p.size?'?'+p:'')+location.hash;
+    if(next!==location.pathname+location.search+location.hash){try{history.replaceState(history.state,'',next);}catch{}}
     $('software-query').href='open-chem-index/index.html'+(state.q?'?q='+encodeURIComponent(state.q):'');
     $('network-query').href='hub/network.html'+(state.q?'?q='+encodeURIComponent(state.q):'');
   }
@@ -57,7 +59,7 @@
     $('result-count').textContent=fuzzy?`没有逐字匹配的结果，按相关度列出 ${format(list.length)} 条近似资源`:inSaved&&!state.q?`收藏夹里有 ${format(list.length)} 条资源`:`找到 ${format(list.length)} 条资源${state.q?' · 多个关键词同时匹配':''}`;
     $('saved-count').textContent=`收藏 ${savedN}`;
     $('fav-count').textContent=format(savedN);$('fav-open').dataset.count=savedN;
-    $('results').innerHTML=limit.map(i=>`<article class="result-row"><div class="row-kind"><span class="kind-icon" aria-hidden="true">${icons[i.type]||'<i class="ico-ext" aria-hidden="true"></i>'}</span><span class="kind-name">${esc(labels[i.type]||i.type)}</span></div><div class="row-main"><h3><a href="${esc(safeURL(i.url))}" target="_blank" rel="noopener noreferrer">${esc(i.title)} <span aria-hidden="true"><i class="ico-ext" aria-hidden="true"></i></span></a></h3><p class="excerpt">${esc(i.excerpt||i.atlasRecords?.[0]?.description||'原站目录未提供摘要，请点击标题查看原文。')}</p><div class="row-meta">${sourceNames(i).map(name=>`<span class="source-tag">${esc(name)}</span>`).join('')}${i.origins.length>1?'<span class="shared-tag">两站共同收录</span>':''}${i.mirror?'<span>目录交叉引用</span>':''}${i.date?`<time>${esc(i.date)}</time>`:''}${i.category?`<span>${esc(i.category)}</span>`:''}</div></div><div class="row-actions"><button class="save" data-save="${i.id}" aria-label="${isSaved(i)?'取消收藏':'收藏'} ${esc(i.title)}" aria-pressed="${isSaved(i)}">${isSaved(i)?'★':'☆'}</button><small>${esc(new URL(safeURL(i.url),'https://invalid.local').hostname)}</small><button class="detail-link" data-detail="${i.id}">来源与资源说明 <i class="ico-ext" aria-hidden="true"></i></button></div></article>`).join('');
+    $('results').innerHTML=limit.map(i=>`<article class="result-row"><div class="row-kind"><span class="kind-icon" aria-hidden="true">${icons[i.type]||'<i class="ico-ext" aria-hidden="true"></i>'}</span><span class="kind-name">${esc(labels[i.type]||i.type)}</span></div><div class="row-main"><h3><a href="${esc(safeURL(i.url))}" target="_blank" rel="noopener noreferrer">${esc(i.title)} <span aria-hidden="true"><i class="ico-ext" aria-hidden="true"></i></span></a></h3><p class="excerpt">${esc(i.excerpt||i.atlasRecords?.[0]?.description||'原站目录未提供摘要，请点击标题查看原文。')}</p><div class="row-meta">${sourceNames(i).map(name=>`<span class="source-tag">${esc(name)}</span>`).join('')}${i.origins.length>1?'<span class="shared-tag">两站共同收录</span>':''}${i.mirror?'<span>目录交叉引用</span>':''}${i.date?`<time>${esc(i.date)}</time>`:''}${i.category?`<span>${esc(i.category)}</span>`:''}</div></div><div class="row-actions"><button class="save" data-save="${i.id}" translate="no" aria-label="${en?(isSaved(i)?'Remove from saved':'Save'):(isSaved(i)?'取消收藏':'收藏')} ${esc(i.title)}" aria-pressed="${isSaved(i)}">${isSaved(i)?'★':'☆'}</button><small>${esc(new URL(safeURL(i.url),'https://invalid.local').hostname)}</small><button class="detail-link" data-detail="${i.id}">来源与资源说明 <i class="ico-ext" aria-hidden="true"></i></button></div></article>`).join('');
     const noSaved=inSaved&&!savedN;
     $('empty').hidden=!!list.length||noSaved;$('empty-saved').hidden=!noSaved;
     $('search-next').hidden=!state.q||list.length>=5;
@@ -130,7 +132,7 @@
   addEventListener('pageshow',e=>{if(e.persisted)refreshSaved();});
   document.addEventListener('keydown',e=>{if((e.ctrlKey||e.metaKey)&&e.key.toLowerCase()==='k'){e.preventDefault();$('search').focus();$('catalog').scrollIntoView();}});
   // 导出引用：当前筛选的结果（收藏夹视图里就是全部收藏），最多 1000 条，写成 BibTeX / RIS 或复制成文字（cite/cite.js）。
-  if(window.MolAstriaCite){const cb=window.MolAstriaCite.bar(()=>matches().slice(0,1000).map(window.MolAstriaCite.fromCatalogue),{name:'molastria-catalogue',label:'引用这些结果',compact:true});cb.id='cite-results';const ex=$('export'),w=document.createElement('div');w.className='title-actions';ex.replaceWith(w);w.append(cb,ex);}
+  if(window.MolAstriaCite){const cb=window.MolAstriaCite.bar(()=>matches().slice(0,1000).map(window.MolAstriaCite.fromCatalogue),{name:'molastria-catalogue',label:en?'Cite these results':'引用这些结果',compact:true});cb.id='cite-results';const ex=$('export'),w=document.createElement('div');w.className='title-actions';ex.replaceWith(w);w.append(cb,ex);}
   $('export').onclick=()=>{
     const list=matches();
     const csv=v=>{let text=String(v??'');if(/^\s*[=+@-]/u.test(text)||/^[\t\r\n]/.test(text))text="'"+text;return '"'+text.replace(/"/g,'""')+'"';};

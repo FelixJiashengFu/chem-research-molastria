@@ -141,11 +141,30 @@ check('home contents: every header section is listed with its description and su
 
   const en = await open({ colorScheme: 'dark', viewport: { width: 390, height: 844 } });
   await go(en, '/index.html?lang=en');
+  assert.equal(await en.evaluate(() => new URLSearchParams(location.search).get('lang')), 'en', 'lang=en preserved on home');
   assert.match(await text(en, '#ct-count'), new RegExp(`^${all.length} sections in ${nav.length} groups`));
   const names = await en.$$eval('#ct-groups .ct-item b', (bs) => bs.map((b) => b.textContent));
   assert.equal(names.length, all.length);
   for (const n of names) assert.doesNotMatch(n, HAN, n);
+  assert.equal(await text(en, '#cite-results .cite-l'), 'Cite these results');
+  assert.equal(await en.getAttribute('#cite-results', 'aria-label'), 'Cite these results');
+  const saveLabelsHome = await en.$$eval('#results button.save', (bs) => bs.map((b) => b.getAttribute('aria-label') || ''));
+  assert.ok(saveLabelsHome.length > 0, 'home catalog renders save buttons');
+  for (const lbl of saveLabelsHome) assert.match(lbl, /^(Save|Remove from saved) /, lbl);
   assert.ok(await en.evaluate(() => document.documentElement.scrollWidth <= innerWidth + 1), 'no sideways scroll on a phone');
+
+  await go(en, '/index.html?lang=en&q=DFT');
+  assert.equal(await en.evaluate(() => new URLSearchParams(location.search).get('lang')), 'en', 'lang=en preserved with q=DFT');
+  assert.equal(await en.evaluate(() => new URLSearchParams(location.search).get('q')), 'DFT', 'q=DFT preserved');
+  assert.equal(await text(en, '#cite-results .cite-l'), 'Cite these results');
+  assert.equal(await en.getAttribute('#cite-results', 'aria-label'), 'Cite these results');
+  const saveLabelsDft = await en.$$eval('#results button.save', (bs) => bs.map((b) => b.getAttribute('aria-label') || ''));
+  assert.ok(saveLabelsDft.length > 0, 'DFT search renders save buttons');
+  for (const lbl of saveLabelsDft) assert.match(lbl, /^(Save|Remove from saved) /, lbl);
+  await en.click('#results button.save');
+  assert.match(await en.getAttribute('#results button.save', 'aria-label'), /^Remove from saved /);
+  await en.click('#results button.save');
+  assert.match(await en.getAttribute('#results button.save', 'aria-label'), /^Save /);
   await en.context().close();
 });
 
