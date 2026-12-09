@@ -212,6 +212,7 @@
     clearInterval(tickTimer);
     if (c === 'retry' || c === 'full') tickTimer = setInterval(renderStatus, 1000);
     renderStatus();
+    if (!S.rooms.length) renderRooms();
     renderPlaceholder();
     updateSend();
   }
@@ -611,8 +612,13 @@
       const why = { none: t('这个版本没有配置账号服务，讨论室在 molastria.com 上可以用。', 'No account service is configured in this copy. The rooms work on molastria.com.'),
         missing: t('账号服务还没有更新到带讨论室的版本，稍后再来。', 'The account service has not been updated with the rooms yet. Check back soon.'),
         off: t('站长暂时关闭了讨论室。', 'The owner has closed the rooms for now.'),
-        offline: t('网络断开了。', 'You are offline.') }[V.conn] || t('正在载入房间…', 'Loading rooms…');
-      kids.push(h('p', { class: 'ch-none', text: why }));
+        offline: t('网络断开了。', 'You are offline.'),
+        retry: t('连接断了，正在自动重连。', 'Connection lost. Retrying automatically.'),
+        full: t('讨论室现在人满了，稍后会自动再试。', 'The rooms are full right now. Trying again automatically.'),
+        asleep: t('已暂停，回到这一页时会自动重连。', 'Paused. Reconnects automatically when you come back.') }[V.conn] || t('正在载入房间…', 'Loading rooms…');
+      const canRetry = V.conn === 'missing' || V.conn === 'off' || V.conn === 'retry';
+      kids.push(h('div', { class: 'ch-none' }, h('span', { text: why }),
+        canRetry ? h('button', { type: 'button', class: 'ch-btn small', id: 'ch-retry-rooms', text: t('再试一次', 'Try again'), onclick: reconnectNow }) : null));
     } else {
       const { official, community } = C.sortRooms(S.rooms);
       const off = C.filterRooms(official, V.filter), com = C.filterRooms(community, V.filter);
