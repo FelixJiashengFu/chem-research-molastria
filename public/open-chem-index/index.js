@@ -1,26 +1,43 @@
-(() => {
+(async () => {
   'use strict';
   const $ = id => document.getElementById(id);
   const en = document.documentElement.lang === 'en';
   const t = (zh, english) => en ? english : zh;
   const fmt = n => n.toLocaleString(en ? 'en-US' : 'zh-CN');
-  const data = window.OpenChemIndex;
   document.title = t('化学软件图谱', 'Chemistry software atlas') + ' · OpenChemIndex · MolAstria';
   $('upstream').textContent = t('高级筛选与导出', 'Advanced filters and export');
   $('weekly').textContent = t('上游每周动态', 'Upstream weekly digest');
-  if (!data?.rows?.length) {
+  const loadError = () => {
     $('loading').textContent = t('未能载入本地快照。请刷新页面，或打开上方的 OpenChemIndex 原站。', 'The local snapshot could not be loaded. Reload or open OpenChemIndex above.');
+    $('loading').hidden = false;
+  };
+  const fetchJson = async path => {
+    const res = await fetch(path);
+    if (!res.ok) throw new Error(String(res.status));
+    return res.json();
+  };
+
+  let meta;
+  try {
+    meta = await fetchJson('catalog-meta.json');
+  } catch {
+    loadError();
     return;
   }
+  if (!meta?.page1?.length || !meta?.totalRows || !Array.isArray(meta.columns)) {
+    loadError();
+    return;
+  }
+
+  const col = Object.fromEntries(meta.columns.map((key, i) => [key, i]));
+  const I_NAME = col.name, I_URL = col.url, I_DESC = col.desc, I_ZH = col.zh,
+    I_PLATFORMS = col.platforms, I_DOMAINS = col.domains, I_TOPICS = col.topics,
+    I_ALIASES = col.aliases, I_LANGUAGE = col.language, I_LICENSE = col.license,
+    I_STARS = col.stars, I_FLAGS = col.flags, I_CATALOGUE = col.catalogue;
   const label = item => item[en ? 2 : 1];
-  const { domains, platforms } = data;
+  const { domains, platforms, totalRows, page1 } = meta;
+  const shardSize = meta.shardSize || 300;
   const terms = window.MolAstriaTerms;
-  const rows = data.rows.map(values => {
-    const row = Object.fromEntries(data.columns.map((key, i) => [key, values[i]]));
-    const name = row.name.toLowerCase();
-    return { ...row, nameLower: name, shortName: name.split(/[:/]/).pop(),
-      search: [name, ...row.aliases, row.desc, row.zh, row.language, row.license, ...row.topics].join(' ').toLowerCase() };
-  });
   // Domain membership is a bit mask. Match bilingual category names once per query, not once per entry.
   const domainText = domains.map(item => item.join(' ').toLowerCase());
   const platformText = platforms.map(item => item.join(' ').toLowerCase());
@@ -32,11 +49,11 @@
   const url = new URL(location.href);
   const q = $('query'), domain = $('domain'), platform = $('platform');
   $('subtitle').textContent = t(
-    `跨平台化学软件图谱 · ${fmt(rows.length)} 个项目链接，涵盖 ${platforms.length} 个平台和 ${domains.length} 个学科。`,
-    `Chemistry software atlas · ${fmt(rows.length)} project links across ${platforms.length} platforms and ${domains.length} disciplines.`
+    `跨平台化学软件图谱 · ${fmt(totalRows)} 个项目链接，涵盖 ${platforms.length} 个平台和 ${domains.length} 个学科。`,
+    `Chemistry software atlas · ${fmt(totalRows)} project links across ${platforms.length} platforms and ${domains.length} disciplines.`
   );
-  $('snapshot').href += '/tree/' + data.revision;
-  $('snapshot').textContent = t('数据快照 · ', 'Source snapshot · ') + data.date.slice(0, 10);
+  $('snapshot').href += '/tree/' + meta.revision;
+  $('snapshot').textContent = t('数据快照 · ', 'Source snapshot · ') + meta.date.slice(0, 10);
   $('query-label').textContent = t('搜索软件', 'Search software');
   q.placeholder = t('名称、用途或关键词，如 PySCF、核磁', 'Name, application or keyword, e.g. PySCF or NMR');
   $('domain-label').textContent = t('学科', 'Discipline');
@@ -65,7 +82,14 @@
   if (!Object.hasOwn(modes, mode)) mode = 'all';
   let page = Number(url.searchParams.get('page'));
   if (!Number.isSafeInteger(page) || page < 1) page = 1;
-  let matches = [];
+  let reqId = 0;
+  let currentMatches = null;
+  let currentTotal = totalRows;
+  const shardCache = new Map();
+  let searchData = null;
+  let searchPromise = null;
+  let searchText = null;
+
   for (const [key, value] of Object.entries(modes)) {
     const btn = textNode('button', value);
     btn.type = 'button';
@@ -74,41 +98,85 @@
     $('views').append(btn);
   }
 
+  const langOf = row => {
+    const v = row[I_LANGUAGE];
+    return typeof v === 'number' ? (searchData.languages[v] || '') : (v || '');
+  };
+  const licOf = row => {
+    const v = row[I_LICENSE];
+    return typeof v === 'number' ? (searchData.licenses[v] || '') : (v || '');
+  };
+  const rowSearch = (idx, row) => {
+    let s = searchText[idx];
+    if (s === undefined) {
+      s = [row[I_NAME], ...row[I_ALIASES], row[I_DESC], row[I_ZH], langOf(row), licOf(row), ...row[I_TOPICS]].join(' ').toLowerCase();
+      searchText[idx] = s;
+    }
+    return s;
+  };
+
+  function loadShard(idx) {
+    let promise = shardCache.get(idx);
+    if (!promise) {
+      const path = 'shards/p-' + String(idx).padStart(3, '0') + '.json';
+      promise = fetchJson(path).catch(err => { shardCache.delete(idx); throw err; });
+      shardCache.set(idx, promise);
+    }
+    return promise;
+  }
+
+  function loadSearch() {
+    if (searchData) return Promise.resolve(searchData);
+    if (!searchPromise) {
+      searchPromise = fetchJson('catalog-search.json').then(data => {
+        if (!Array.isArray(data?.rows)) throw new Error('Invalid search dataset');
+        searchData = data;
+        searchText = new Array(data.rows.length);
+        return data;
+      }).catch(err => {
+        searchPromise = null;
+        throw err;
+      });
+    }
+    return searchPromise;
+  }
+
   function entry(row) {
     const li = document.createElement('li'), body = document.createElement('div');
     li.className = 'entry';
-    const h = document.createElement('h3'), link = textNode('a', row.name);
-    link.href = row.url;
+    const h = document.createElement('h3'), link = textNode('a', row[I_NAME]);
+    link.href = row[I_URL];
     link.target = '_blank';
     link.rel = 'noopener noreferrer';
     h.append(link);
     body.append(h);
-    const desc = en ? row.desc || row.zh : row.zh || row.desc;
+    const desc = en ? row[I_DESC] || row[I_ZH] : row[I_ZH] || row[I_DESC];
     if (desc) body.append(textNode('p', desc));
-    const meta = [];
-    if (row.language && row.language !== 'Other') meta.push(row.language);
-    if (row.license && row.license !== 'Unspecified') meta.push(row.license);
-    if (row.stars > 0) meta.push('★ ' + fmt(row.stars));
-    if (row.flags & 1) meta.push(t('已归档', 'Archived'));
-    if (meta.length) body.append(textNode('p', meta.join(' · '), 'meta'));
+    const metaParts = [];
+    const language = langOf(row), license = licOf(row);
+    if (language && language !== 'Other') metaParts.push(language);
+    if (license && license !== 'Unspecified') metaParts.push(license);
+    if (row[I_STARS] > 0) metaParts.push('★ ' + fmt(row[I_STARS]));
+    if (row[I_FLAGS] & 1) metaParts.push(t('已归档', 'Archived'));
+    if (metaParts.length) body.append(textNode('p', metaParts.join(' · '), 'meta'));
     const aside = document.createElement('aside');
-    aside.append(textNode('strong', row.platforms.map(i => label(platforms[i])).join(' / ')));
-    if (row.catalogue) {
+    aside.append(textNode('strong', row[I_PLATFORMS].map(i => label(platforms[i])).join(' / ')));
+    if (row[I_CATALOGUE]) {
       const back = textNode('a', t('查看 MolAstria 收录记录', 'View MolAstria record'));
-      back.href = '../index.html?q=' + encodeURIComponent(row.name) + '#record-' + encodeURIComponent(row.catalogue);
+      back.href = '../index.html?q=' + encodeURIComponent(row[I_NAME]) + '#record-' + encodeURIComponent(row[I_CATALOGUE]);
       aside.append(back);
     }
     li.append(body, aside);
     return li;
   }
 
-  function render() {
-    const pages = Math.max(1, Math.ceil(matches.length / size));
+  function renderRows(slice, total) {
+    currentTotal = total;
+    const pages = Math.max(1, Math.ceil(total / size));
     page = Math.min(page, pages);
-    const start = (page - 1) * size;
-    $('entries').replaceChildren(...matches.slice(start, start + size).map(entry));
-    $('count').textContent = t(`${fmt(matches.length)} 个项目链接`, `${fmt(matches.length)} project ${matches.length === 1 ? 'link' : 'links'}`);
-    $('empty').hidden = matches.length !== 0;
+    $('entries').replaceChildren(...slice.map(entry));
+    $('count').textContent = t(`${fmt(total)} 个项目链接`, `${fmt(total)} project ${total === 1 ? 'link' : 'links'}`);
+    $('empty').hidden = total !== 0;
     $('pages').hidden = pages === 1;
     $('page').textContent = fmt(page) + ' / ' + fmt(pages);
     $('previous').disabled = page === 1;
@@ -129,35 +197,117 @@
     if (location.href !== url.href) {
       try { history.replaceState(history.state, '', url); } catch { /* local file preview */ }
     }
+    $('browser').hidden = false;
+    $('loading').hidden = true;
   }
-  function apply(resetPage = true) {
+
+  async function showPage(id = ++reqId) {
+    if (currentMatches !== null) {
+      const pages = Math.max(1, Math.ceil(currentMatches.length / size));
+      page = Math.min(page, pages);
+      const start = (page - 1) * size;
+      renderRows(currentMatches.slice(start, start + size), currentMatches.length);
+      return true;
+    }
+    const pages = Math.max(1, Math.ceil(totalRows / size));
+    page = Math.min(page, pages);
+    if (page === 1) {
+      renderRows(page1.slice(0, size), totalRows);
+      return true;
+    }
+    const start = (page - 1) * size;
+    if (searchData) {
+      renderRows(searchData.rows.slice(start, start + size), totalRows);
+      return true;
+    }
+    const shardIdx = Math.floor(start / shardSize);
+    const offset = start % shardSize;
+    try {
+      const shard = await loadShard(shardIdx);
+      if (id !== reqId) return false;
+      let slice = shard.slice(offset, offset + size);
+      if (slice.length < size && start + slice.length < totalRows) {
+        const nextShard = await loadShard(shardIdx + 1);
+        if (id !== reqId) return false;
+        slice = slice.concat(nextShard.slice(0, size - slice.length));
+      }
+      renderRows(slice, totalRows);
+      return true;
+    } catch {
+      if (id === reqId) loadError();
+      return false;
+    }
+  }
+
+  async function apply(resetPage = true) {
     if (resetPage) page = 1;
+    const id = ++reqId;
     const query = q.value.trim().toLowerCase();
+    if (!query && !domain.value && !platform.value && mode === 'all') {
+      currentMatches = null;
+      await showPage(id);
+      return;
+    }
+    if (!searchData) {
+      $('loading').textContent = t('正在载入软件图谱…', 'Loading chemistry software atlas…');
+      $('loading').hidden = false;
+    }
+    let data;
+    try {
+      data = await loadSearch();
+    } catch {
+      if (id === reqId) loadError();
+      return;
+    }
+    if (id !== reqId) return;
     const domainIdx = domains.findIndex(item => item[0] === domain.value);
     const platformIdx = platforms.findIndex(item => item[0] === platform.value);
+    const domainBit = domainIdx < 0 ? 0 : (1 << domainIdx);
     const tokens = terms.tokens(query).map(token => ({
       token,
       domains: domainText.reduce((mask, s, i) => terms.matchesToken(s, token) ? mask | (1 << i) : mask, 0),
       platforms: platformText.map(s => terms.matchesToken(s, token))
     }));
-    matches = rows.filter(r => (mode !== 'known' || r.catalogue) && (mode !== 'new' || (r.flags & 2))
-      && (domainIdx < 0 || (r.domains & (1 << domainIdx))) && (platformIdx < 0 || r.platforms.includes(platformIdx))
-      && tokens.every(f => terms.matchesToken(r.search, f.token) || (r.domains & f.domains) || r.platforms.some(i => f.platforms[i])));
+    const allRows = data.rows;
+    const matched = [];
+    for (let i = 0; i < allRows.length; i++) {
+      const r = allRows[i];
+      if (mode === 'known' && !r[I_CATALOGUE]) continue;
+      if (mode === 'new' && !(r[I_FLAGS] & 2)) continue;
+      if (domainBit && !(r[I_DOMAINS] & domainBit)) continue;
+      if (platformIdx >= 0 && !r[I_PLATFORMS].includes(platformIdx)) continue;
+      if (tokens.length) {
+        const text = rowSearch(i, r);
+        if (!tokens.every(f => terms.matchesToken(text, f.token) || (r[I_DOMAINS] & f.domains) || r[I_PLATFORMS].some(p => f.platforms[p]))) continue;
+      }
+      matched.push(r);
+    }
     if (query) {
       // Preserve upstream quality order within each group, while putting a project's own name ahead of mentions.
-      const rank = r => r.shortName === query || r.nameLower === query ? 0 : r.nameLower.includes(query) ? 1 : 2;
-      matches.sort((a, b) => rank(a) - rank(b));
+      const ranked = matched.map(r => {
+        const nameLower = r[I_NAME].toLowerCase();
+        const shortName = nameLower.split(/[:/]/).pop();
+        const score = shortName === query || nameLower === query ? 0 : nameLower.includes(query) ? 1 : 2;
+        return [score, r];
+      });
+      ranked.sort((a, b) => a[0] - b[0]);
+      currentMatches = ranked.map(item => item[1]);
+    } else {
+      currentMatches = matched;
     }
-    render();
+    await showPage(id);
   }
+
   $('filters').onsubmit = event => { event.preventDefault(); apply(); };
   q.oninput = () => apply();
   domain.onchange = platform.onchange = () => apply();
   $('reset').onclick = () => { q.value = domain.value = platform.value = ''; mode = 'all'; apply(); q.focus(); };
   for (const [id, step] of [['previous', -1], ['next', 1]]) {
-    $(id).onclick = () => { page += step; render(); $('count').scrollIntoView({block: 'center'}); };
+    $(id).onclick = () => {
+      const pages = Math.max(1, Math.ceil(currentTotal / size));
+      page = Math.max(1, Math.min(pages, page + step));
+      showPage().then(ok => { if (ok) $('count').scrollIntoView({ block: 'center' }); });
+    };
   }
-  $('browser').hidden = false;
-  $('loading').hidden = true;
-  apply(false);
+  await apply(false);
 })();
