@@ -7,6 +7,16 @@
   const A = window.MolAstriaAccount;
   const PAY = window.MOLASTRIA_PAY || {};
   const EMAIL = /^[^\s@]+@[^\s@]+\.[^\s@]+$/;
+  const safeNext = (raw) => {
+    const s = String(raw || '').trim();
+    if (!s || !s.startsWith('/') || s.startsWith('//') || s.includes('\\')) return '';
+    try {
+      const u = new URL(s, location.origin);
+      if (u.origin !== location.origin || u.pathname === location.pathname) return '';
+      return u.pathname + u.search + u.hash;
+    } catch { return ''; }
+  };
+  const nextUrl = safeNext(new URLSearchParams(location.search).get('next'));
   const date = (s) => new Date(s * 1000).toLocaleDateString(en() ? 'en-CA' : 'zh-CN', { year: 'numeric', month: 'long', day: 'numeric' });
   let account = null, pendingEmail = '', pendingCard = '', cardsLoaded = false, missesLoaded = false, growthLoaded = false, fresh = new Set(), digestState = null, digestAsked = false, keysAsked = false, keyRows = null, keyUse = null;
 
@@ -126,7 +136,7 @@
     if (m[1]) { show('acct-login'); say(msg, T(GOOGLE_ERRORS[m[2]] || GOOGLE_ERRORS.failed), 'err'); return null; }
     show('acct-login');
     say(msg, T('正在用 Google 登录…'), '');
-    return A.googleFinish(m[2]).then((a) => { say(msg, ''); paint(a); }).catch((err) => { show('acct-login'); say(msg, err.message, 'err'); });
+    return A.googleFinish(m[2]).then((a) => { say(msg, ''); if (nextUrl) { location.replace(nextUrl); return; } paint(a); }).catch((err) => { show('acct-login'); say(msg, err.message, 'err'); });
   }
   function cardMode(on) {
     $('card-field').hidden = !on;
@@ -165,7 +175,9 @@
         const code = $('login-code').value.replace(/\D/g, '');
         if (code.length !== 6) { say(msg, T('请输入邮件里的 6 位验证码。'), 'err'); $('login-code').focus(); return; }
         const viaCard = !!pendingCard;
-        paint(await A.verify(pendingEmail, code));
+        const a = await A.verify(pendingEmail, code);
+        if (nextUrl && !viaCard) { location.replace(nextUrl); return; }
+        paint(a);
         codeStep(false);
         say(msg, '');
         if (viaCard) { cardMode(false); $('login-card').value = ''; say($('redeem-msg'), T('VIP 卡兑换成功，Pro 已开通。'), 'ok'); }
@@ -507,7 +519,7 @@
     if (back) { back.then(jump); return; }
     if (!A.token()) { show('acct-login'); jump(); return; }
     if (A.cached()) paint(A.cached()); else show('acct-main');
-    A.refresh().then((a) => { $('synced').textContent = ''; paint(a); }).catch((err) => {
+    A.refresh().then((a) => { $('synced').textContent = ''; if (nextUrl) { location.replace(nextUrl); return; } paint(a); }).catch((err) => {
       if (err.status === 401) { show('acct-login'); say(msg, T('登录已过期，请重新登录。'), 'err'); }
       else if (!account) { show('acct-login'); say(msg, err.message, 'err'); }
       else $('synced').textContent = T('暂时连不上账号服务，这里显示的是上次同步的信息。');

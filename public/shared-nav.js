@@ -862,8 +862,14 @@
   function fillAcct() {
     const a = readAccount();
     if (!a) {
-      acctPop.innerHTML = `<div class="cr-ap-head"><span class="cr-avatar cr-ghost" aria-hidden="true">${person}</span><div><b>${L('登录 MolAstria', 'Sign in to MolAstria')}</b><small>${L('邮箱收一个 6 位验证码就能登录，不需要密码。所有内容不登录也能看。', 'A 6-digit code by email, no password. Everything on the site works without an account too.')}</small></div></div>`
-        + `<a class="cr-ap-go" href="${link('pro/account.html')}">${L('用邮箱登录', 'Sign in with email')}</a>`
+      const desktop = !!(window.__MOLASTRIA_DESKTOP__ || window.__TAURI__ || window.__TAURI_INTERNALS__);
+      const here = /^https?:$/.test(location.protocol) && !/\/pro\/account\.html$/.test(location.pathname) ? location.pathname + location.search + location.hash : '';
+      const signInHref = here ? `${link('pro/account.html')}?next=${encodeURIComponent(here)}` : link('pro/account.html');
+      const desc = desktop
+        ? L('邮箱收一个 6 位验证码就能登录，不需要密码。所有内容不登录也能看。', 'A 6-digit code by email, no password. Everything on the site works without an account too.')
+        : L('支持 Google 或邮箱 6 位验证码登录，不需要密码。所有内容不登录也能看。', 'Sign in with Google or a 6-digit email code, no password. Everything on the site works without an account too.');
+      acctPop.innerHTML = `<div class="cr-ap-head"><span class="cr-avatar cr-ghost" aria-hidden="true">${person}</span><div><b>${L('登录 MolAstria', 'Sign in to MolAstria')}</b><small>${desc}</small></div></div>`
+        + `<a class="cr-ap-go" href="${signInHref}">${L('登录', 'Sign in')}</a>`
         + `<div class="cr-ap-list">${upRow()}${apRow('pro/index.html', IC.star, L('Pro 支持者', 'Pro supporter'), L('支持 MolAstria，AI 托管额度和在线模型次数更多', 'Support MolAstria and get more hosted AI and online-model runs'))}`
         + apRow('api/index.html', IC.key, L('开放数据接口与计算接口', 'Open data and compute API'), L('登录后可以生成自己的 API key', 'Sign in to create your own API keys'))
         + apRow('me/index.html', IC.chart, L('我的学习', 'My study'), L('连续打卡、每周目标和各栏目进度', 'Streak, weekly goal and progress across the site'))
