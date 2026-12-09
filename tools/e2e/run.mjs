@@ -2351,6 +2351,40 @@ check('English address: hreflang alternates come from the build; at ?lang=en the
   await finish(p);
 });
 
+check('English early i18n boot: i18n/en.js starts fetching before i18n.js executes, with no duplicate requests and zero fetch in Chinese', async () => {
+  const p = await open();
+  let enReqs = 0;
+  p.on('request', (req) => { if (/\/i18n\/en\.js(\?|$)/.test(req.url())) enReqs++; });
+  await p.route(/\/i18n\.js(\?|$)/, async (route) => {
+    const res = await route.fetch();
+    const body = `window.__i18nExecStart=performance.now();window.__hadEarlyI18n=!!window.__CHEM_I18N_SCRIPT__;\n${await res.text()}\nwindow.__i18nExecEnd=performance.now();`;
+    await route.fulfill({ response: res, body });
+  });
+  await go(p, '/index.html?lang=en');
+  await p.waitForFunction(() => document.documentElement.lang === 'en' && !document.documentElement.dataset.i18n);
+  const timing = await p.evaluate(() => {
+    const en = performance.getEntriesByType('resource').find((r) => /\/i18n\/en\.js(\?|$)/.test(r.name));
+    return {
+      hadEarly: window.__hadEarlyI18n,
+      i18nExecStart: window.__i18nExecStart,
+      i18nExecEnd: window.__i18nExecEnd,
+      enStart: en ? en.startTime : null,
+    };
+  });
+  assert.equal(enReqs, 1, 'exactly one request for i18n/en.js');
+  assert.equal(timing.hadEarly, true, 'early boot script created window.__CHEM_I18N_SCRIPT__ before i18n.js ran');
+  assert.ok(timing.enStart !== null && timing.enStart < timing.i18nExecStart, `i18n/en.js started at ${timing.enStart}ms, expected before i18n.js started at ${timing.i18nExecStart}ms`);
+  assert.ok(timing.enStart < timing.i18nExecEnd, `i18n/en.js started at ${timing.enStart}ms, expected before i18n.js finished at ${timing.i18nExecEnd}ms`);
+  await finish(p);
+
+  const zh = await open();
+  let zhEnReqs = 0;
+  zh.on('request', (req) => { if (/\/i18n\/en\.js(\?|$)/.test(req.url())) zhEnReqs++; });
+  await go(zh, '/index.html');
+  assert.equal(zhEnReqs, 0, 'Chinese page issues zero requests for i18n/en.js');
+  await finish(zh);
+});
+
 check('handbook: the five chapters for categories 12–16 open in both languages and link to the site pages they name', async () => {
   const p = await open();
   await go(p, '/manual/index.html#p14f-cat16');
