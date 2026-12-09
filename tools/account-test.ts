@@ -271,6 +271,70 @@ await test("team: removing a member ends their Pro at once; they keep a free acc
   sqlite.prepare("DELETE FROM throttle WHERE key LIKE 'aifree%'").run();
 });
 
+await test("team: concurrent member adds enforce seats − 1 atomically", async () => {
+  const ownerEmail = "race-owner@example.com";
+  addCustomer("cus_race", ownerEmail, { quantity: 2 });
+  await call("POST", "/auth/start", { email: ownerEmail });
+  const v = await call("POST", "/auth/verify", { email: ownerEmail, code: codeFor(ownerEmail) });
+  const raceToken = v.data.token;
+  // Simulate D1 async network latency so concurrent requests interleave across separate SQL statements.
+  const tick = () => new Promise((r) => setTimeout(r, 5));
+  const origDB = env.DB;
+  const wrapStmt = (st: any) => ({
+    bind: (...a: unknown[]) => wrapStmt(st.bind(...a)),
+    first: async () => { await tick(); const r = await st.first(); await tick(); return r; },
+    all: async () => { await tick(); const r = await st.all(); await tick(); return r; },
+    run: async () => { await tick(); const r = await st.run(); await tick(); return r; },
+  });
+  env.DB = { ...DB, prepare: (sql: string) => wrapStmt(DB.prepare(sql)) };
+  try {
+    const mailBefore = mails.length;
+    const [r1, r2] = await Promise.all([
+      call("POST", "/team/members", { email: "seat1@example.com" }, raceToken),
+      call("POST", "/team/members", { email: "seat2@example.com" }, raceToken),
+    ]);
+    eq([r1.status, r2.status].sort(), [200, 409], "concurrent distinct adds");
+    const rows = sqlite.prepare("SELECT member FROM members WHERE owner = ?1").all(ownerEmail) as { member: string }[];
+    eq(rows.length, 1, "only one member row inserted");
+    eq(mails.slice(mailBefore).filter((m) => m.subject.includes("Team invitation")).length, 1, "only one invite sent");
+
+    // Re-adding the existing member is idempotent and does not send another email.
+    const mailBeforeReadd = mails.length;
+    const [i1, i2] = await Promise.all([
+      call("POST", "/team/members", { email: rows[0].member }, raceToken),
+      call("POST", "/team/members", { email: rows[0].member }, raceToken),
+    ]);
+    eq([i1.status, i2.status], [200, 200], "idempotent re-add");
+    eq(mails.length, mailBeforeReadd, "no duplicate invite on re-add");
+
+    // Adding someone already in another team returns 409 even when seats are full.
+    const conflict = await call("POST", "/team/members", { email: "b@lab.edu" }, raceToken);
+    eq([conflict.status, conflict.data.error?.message], [409, "这个邮箱已经在另一个课题组里"], "member of another team");
+
+    // Two concurrent adds of the exact same new email succeed idempotently with one row and one invite.
+    sqlite.prepare("DELETE FROM members WHERE owner = ?1").run(ownerEmail);
+    const mailBeforeSame = mails.length;
+    const [s1, s2] = await Promise.all([
+      call("POST", "/team/members", { email: "same@example.com" }, raceToken),
+      call("POST", "/team/members", { email: "same@example.com" }, raceToken),
+    ]);
+    eq([s1.status, s2.status], [200, 200], "concurrent same-email add");
+    eq((sqlite.prepare("SELECT member FROM members WHERE owner = ?1").all(ownerEmail) as any[]).length, 1, "one row for same email");
+    eq(mails.slice(mailBeforeSame).filter((m) => m.to === "same@example.com").length, 1, "one invite for same email");
+
+    // seats <= 1 leaves zero member slots and returns 409.
+    sqlite.prepare("DELETE FROM members WHERE owner = ?1").run(ownerEmail);
+    sqlite.prepare("UPDATE accounts SET seats = 1 WHERE email = ?1").run(ownerEmail);
+    eq((await call("POST", "/team/members", { email: "seat3@example.com" }, raceToken)).status, 409, "seats <= 1");
+  } finally {
+    env.DB = origDB;
+    sqlite.prepare("DELETE FROM members WHERE owner = ?1").run(ownerEmail);
+    sqlite.prepare("DELETE FROM sessions WHERE email = ?1").run(ownerEmail);
+    sqlite.prepare("DELETE FROM accounts WHERE email = ?1").run(ownerEmail);
+    sqlite.prepare("DELETE FROM signups WHERE email = ?1").run(ownerEmail);
+  }
+});
+
 await test("Stripe is asked again only after the cache goes stale", async () => {
   stripeCalls = 0;
   await call("GET", "/me", undefined, proToken);
