@@ -16,6 +16,7 @@ from pathlib import Path
 import re
 import sys
 import threading
+from urllib.parse import urlparse
 
 from playwright.sync_api import sync_playwright
 
@@ -49,16 +50,18 @@ def launch_browser(p):
 def stub_external_routes(context, web_calls: list[str]) -> None:
     def handle_route(route) -> None:
         url = route.request.url
-        if url.startswith("http://127.0.0.1:") or url.startswith("http://localhost:"):
+        parsed = urlparse(url)
+        host = (parsed.hostname or "").lower()
+        if parsed.scheme == "http" and host in {"127.0.0.1", "localhost"}:
             route.continue_()
             return
         web_calls.append(url)
         headers = {"Access-Control-Allow-Origin": "*"}
-        if "openalex.org" in url:
+        if host == "api.openalex.org":
             body = {"results": [{"id": "https://openalex.org/W1", "display_name": "Stub OpenAlex result", "publication_year": 2024, "cited_by_count": 42}]}
-        elif "wikipedia.org" in url:
+        elif host in {"en.wikipedia.org", "zh.wikipedia.org"}:
             body = {"query": {"pages": [{"title": "Stub", "index": 1, "extract": "Stub extract."}]}}
-        elif "api.github.com" in url:
+        elif host == "api.github.com":
             body = {"items": [{"full_name": "org/stub", "html_url": "https://github.com/org/stub", "description": "Stub repo", "stargazers_count": 100}]}
         else:
             body = {}
