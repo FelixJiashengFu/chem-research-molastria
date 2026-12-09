@@ -25,8 +25,12 @@ const walk = (dir) => {
     const p = join(dir, e.name);
     if (e.isDirectory()) walk(p);
     else if (e.name.endsWith('.html')) {
-      const html = readFileSync(p, 'utf8');
-      if (!html.includes('name="robots"')) writeFileSync(p, html.replace(/<head>/i, '<head>\n<meta name="robots" content="noindex">'));
+      let html = readFileSync(p, 'utf8');
+      let next = html;
+      if (!/^\s*<!doctype\s+html>/i.test(next)) next = `<!doctype html>\n<html lang="zh-CN">\n${next}`;
+      else if (!/<html\b[^>]*\blang\s*=/i.test(next)) next = next.replace(/<html\b([^>]*)>/i, '<html lang="zh-CN"$1>');
+      if (!next.includes('name="robots"')) next = next.replace(/<head>/i, '<head>\n<meta name="robots" content="noindex">');
+      if (next !== html) writeFileSync(p, next);
       pages++;
     }
   }

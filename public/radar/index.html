@@ -36,9 +36,11 @@
 <body data-section="radar" class="radar-page">
 <!-- 预印本雷达 PreprintRadar（https://github.com/FelixJiashengFu/PreprintRadar）的网页版，由 tools/vendor-radar.ts 复制到 app/。
      它在浏览器里直接查询 DataCite 和 Crossref，主题、推荐和收藏只保存在访问者自己的浏览器里。 -->
+<main id="main" tabindex="-1" class="radar-box">
 <h1 class="radar-about">预印本雷达</h1>
 <p class="radar-about">同时检索 arXiv、ChemRxiv、bioRxiv、medRxiv、Research Square、Preprints.org、SSRN、SocArXiv、Knowledge Commons 等 28 个预印本平台与开放仓库的最新论文（理工、医学、社科到人文），按兴趣主题定时推荐，一键导出 PDF 合集。主题、推荐和收藏只保存在你的浏览器里。</p>
-<div class="radar-box"><iframe class="radar-frame" id="radar-frame" title="预印本雷达" allow="clipboard-write" data-display-frame></iframe></div>
+<iframe class="radar-frame" id="radar-frame" title="预印本雷达" allow="clipboard-write" data-display-frame></iframe>
+</main>
 <noscript><p>预印本雷达需要启用 JavaScript。</p></noscript>
 <script>
   // The frame follows the site's language on load and its light/dark switch live.

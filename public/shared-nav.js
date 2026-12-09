@@ -216,6 +216,54 @@
     + `<div class="cr-mega-foot"><small>${L('点栏目旁边的图钉把它固定到顶栏；顶栏上的分组和按钮按住就能拖动换位；方向键选择，回车打开，Esc 关闭', 'Pin a section to the header with its pin; hold and drag the groups and buttons in the header to reorder them; arrows to move, Enter to open, Esc to close')}</small></div></div>`
     + `<div class="cr-tools">${toolOrder.map((k) => TOOLS[k]).join('')}</div>`
     + `<div class="cr-acct-pop" id="cr-acct-pop" hidden translate="no" role="dialog" aria-label="${L('账号', 'Account')}"></div>`;
+  {
+    const staticSkip = document.querySelector('a.skip, a.skip-link, a.network-skip');
+    const skip = document.createElement('a');
+    skip.className = 'cr-skip';
+    if (staticSkip) {
+      const href = staticSkip.getAttribute('href') || '#main';
+      const label = staticSkip.textContent.trim() || L('跳到主要内容', 'Skip to main content');
+      const id = staticSkip.id;
+      const zh = staticSkip.getAttribute('data-zh');
+      const enText = staticSkip.getAttribute('data-en');
+      const tr = staticSkip.getAttribute('translate');
+      staticSkip.remove();
+      skip.setAttribute('href', href);
+      skip.textContent = label;
+      if (id) skip.id = id;
+      if (zh != null) skip.setAttribute('data-zh', zh);
+      if (enText != null) skip.setAttribute('data-en', enText);
+      if (tr != null) skip.setAttribute('translate', tr);
+    } else {
+      skip.setAttribute('href', '#main');
+      skip.setAttribute('translate', 'no');
+      skip.textContent = L('跳到主要内容', 'Skip to main content');
+    }
+    const isFocusable = (el) => el.matches('a[href], area[href], button:not([disabled]), input:not([disabled]):not([type="hidden"]), select:not([disabled]), textarea:not([disabled]), iframe, [contenteditable]:not([contenteditable="false"])');
+    const resolveSkipTarget = () => {
+      const href = skip.getAttribute('href') || '';
+      let target = href.startsWith('#') && href.length > 1 ? document.getElementById(href.slice(1)) : null;
+      if (!target) {
+        target = document.getElementById('main') || document.querySelector('main');
+        if (target) {
+          if (!target.id) target.id = 'main';
+          skip.setAttribute('href', `#${target.id}`);
+        }
+      }
+      if (target && !isFocusable(target) && !target.hasAttribute('tabindex')) target.setAttribute('tabindex', '-1');
+      return target;
+    };
+    skip.addEventListener('click', (e) => {
+      const target = resolveSkipTarget();
+      if (!target) return;
+      e.preventDefault();
+      target.focus({ preventScroll: true });
+      target.scrollIntoView({ block: 'start' });
+    });
+    nav.prepend(skip);
+    if (document.readyState === 'loading') document.addEventListener('DOMContentLoaded', resolveSkipTarget, { once: true });
+    else resolveSkipTarget();
+  }
   document.body.prepend(nav);
 
   const row = nav.querySelector('.cr-links'), pinBox = row.querySelector('.cr-pins'), menuBtn = row.querySelector('.cr-menu-btn');
@@ -466,9 +514,14 @@
     legal.innerHTML = `© ${new Date().getFullYear()} MolAstria · <a href="${link('about/index.html')}">阿斯特赖亚科技（Morning Glory）旗下项目</a> · <a href="${link('vision/index.html')}">愿景：工业革命2.5</a> · <span>由 Jiasheng Fu 运营；MolAstria 名称、徽标与吉祥物归 16513778 Canada Inc. 所有，保留所有权利；网站代码以 MIT 许可开源</span> · <a href="https://github.com/FelixJiashengFu/chem-research-molastria/blob/main/TRADEMARKS.md" target="_blank" rel="noopener noreferrer">品牌说明</a> · <a href="${link('api/index.html')}">开放数据接口</a> · <a href="${link('index.html?updates=1')}" data-updates translate="no">${L('更新记录', 'What’s new')}</a> <a class="cr-lock" id="cr-lock" href="${link('vault/index.html')}" aria-label="${L('锁区', 'Locked section')}"${section === 'vault' ? ' aria-current="page"' : ''}>${(readAccount()?.owns?.includes('v1') ? lockOpen : lockShut).replace('width="17" height="17"', 'width="12" height="12"')}</a>`;
     const placeLegal = () => {
       if (document.body.matches('.radar-page, .nmrium-page')) return;
-      const foot = [...document.querySelectorAll('footer')].filter((f) => !f.closest('.cr-header, dialog, aside')).pop();
-      // below the footer, not inside it: footers here are rows and grids of their own
-      if (foot) foot.after(legal); else (document.querySelector('main') || document.body).append(legal);
+      const foot = [...document.querySelectorAll('footer')].filter((f) => !f.closest('.cr-header, dialog, aside, blockquote')).pop();
+      if (foot) foot.append(legal);
+      else {
+        const wrap = document.createElement('footer');
+        wrap.className = 'cr-legal-foot';
+        wrap.append(legal);
+        document.body.append(wrap);
+      }
     };
     if (document.readyState === 'loading') document.addEventListener('DOMContentLoaded', placeLegal, { once: true }); else placeLegal();
   }
