@@ -2792,6 +2792,55 @@ check('AI mascots: the header face opens a picker of six; the choice changes eve
   await finish(p);
 });
 
+check('AI drawer accessibility: WCAG 2.2 A/AA contrast, dialog/radiogroup mascot picker, tablist arrows, live tray status, film skip focus, and clean settings labels', async () => {
+  const problems = [];
+  for (const colorScheme of ['light', 'dark']) {
+    const p = await open({ colorScheme, init: () => { delete window.webkitSpeechRecognition; delete window.SpeechRecognition; } });
+    const scan = async (sel, name) => {
+      await p.waitForTimeout(300);
+      const hasAxe = await p.evaluate(() => Boolean(window.axe));
+      if (!hasAxe) await p.addScriptTag({ path: fileURLToPath(new URL('./node_modules/axe-core/axe.min.js', import.meta.url)) });
+      const found = await p.evaluate(async (s) => (await window.axe.run(document.querySelector(s), {
+        runOnly: { type: 'tag', values: ['wcag2a', 'wcag2aa', 'wcag21a', 'wcag21aa', 'wcag22aa'] },
+        resultTypes: ['violations'],
+      })).violations.flatMap((v) => v.nodes.map((n) => `${v.id} ${n.target[0]}`)), sel);
+      problems.push(...found.map((f) => `${colorScheme} ${name}: ${f}`));
+    };
+    await go(p, '/index.html');
+    await p.click('#cr-ai');
+    await p.waitForSelector('.cai-film[data-state=play] button.cai-skip');
+    await p.waitForTimeout(100);
+    assert.equal(await p.evaluate(() => document.activeElement?.classList.contains('cai-skip')), true, `${colorScheme}: .cai-skip focused during film`);
+    await p.keyboard.press('Escape');
+    await p.waitForFunction(() => document.querySelector('.cai-film').hidden);
+    assert.equal(await p.evaluate(() => document.activeElement?.id), 'cai-input', `${colorScheme}: #cai-input focused after film ends`);
+    // Mode tablist keyboard navigation
+    await p.focus('#cai-tab-catalog');
+    await p.keyboard.press('ArrowRight');
+    assert.equal(await p.evaluate(() => document.activeElement?.id), 'cai-tab-free');
+    assert.equal(await p.getAttribute('#cai-panel', 'aria-labelledby'), 'cai-tab-free');
+    await p.keyboard.press('ArrowLeft');
+    assert.equal(await p.evaluate(() => document.activeElement?.id), 'cai-tab-catalog');
+    // Persistent tray status live region without moving focus
+    await p.focus('.cai-drawer [data-act=mic]');
+    await p.keyboard.press('Enter');
+    await p.waitForFunction(() => (document.querySelector('.cai-tray-status')?.textContent || '').length > 0);
+    assert.equal(await p.evaluate(() => document.activeElement?.dataset?.act), 'mic');
+    // Mascot dialog & radiogroup
+    await p.click('.cai-orb-btn');
+    await p.waitForSelector('.cai-mascots[role=dialog]:not([hidden]) [role=radiogroup] [role=radio]');
+    await scan('.cai-drawer', 'drawer+mascots');
+    await p.keyboard.press('Escape');
+    // Settings dialog explicit labels
+    await p.click('.cai-drawer [data-act=settings]');
+    await p.waitForSelector('dialog.cai-settings[open]');
+    await p.check('.cai-prov input[value=custom]', { force: true });
+    await scan('dialog.cai-settings', 'settings');
+    await p.context().close();
+  }
+  assert.deepEqual(problems, []);
+});
+
 check('download card: bottom-left on web pages, × folds it and is remembered, absent on the download page and phones', async () => {
   const p = await open();
   await go(p, '/index.html');
