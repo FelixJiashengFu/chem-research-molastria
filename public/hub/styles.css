@@ -95,7 +95,7 @@ code{background:var(--surface-2);padding:1px 6px;border-radius:3px;font-size:.92
 
 /* 全站导航负责吸顶；本页的工具栏作为二级导航。 */
 html{scroll-padding-top:calc(var(--cr-nav-height,64px) + 20px)}
-body[data-section="hub"]>.topbar{position:static}
+body[data-section="hub"] .topbar{position:static}
 body[data-section="hub"] .nav a,body[data-section="hub"] .btn,body[data-section="hub"] .chip{min-height:40px;display:inline-flex;align-items:center;justify-content:center}
 body[data-section="hub"] #refreshMsg{max-width:78ch;line-height:1.8}
 body[data-section="hub"] .card h3,body[data-section="hub"] .card-foot,body[data-section="hub"] .meta,body[data-section="hub"] .excerpt{overflow-wrap:anywhere}

@@ -51,3 +51,88 @@ def test_nomad_unknown_entry():
     with nomad_vcr.use_cassette("nomad_unknown.yaml"):
         with pytest.raises(KeyError, match="找不到"):
             nomad.get_record("nomad:zzzz-not-an-entry-id")
+
+
+@pytest.mark.parametrize(
+    "bad_id",
+    [
+        "nomad:../info#",
+        "nomad:a/b",
+        "nomad:a?x=1",
+        "nomad:a#frag",
+        "nomad:a%2fb",
+        "nomad:",
+        "nomad:   ",
+        "nomad:.",
+        "nomad:..",
+        "   ",
+        "",
+    ],
+)
+def test_nomad_rejects_malformed_entry_id(monkeypatch, data_dir, bad_id):
+    from fastmcp.exceptions import ToolError
+
+    from chemdb_agent import net, server
+
+    called = False
+
+    def fail_request(*args, **kwargs):
+        nonlocal called
+        called = True
+        raise AssertionError("net.request should not be called for invalid entry_id")
+
+    monkeypatch.setattr(net, "request", fail_request)
+    with pytest.raises(ValueError, match="NOMAD entry_id"):
+        nomad.get_record(bad_id)
+    assert not called
+
+    if bad_id.startswith("nomad:"):
+        get_record_fn = getattr(server.get_record, "fn", server.get_record)
+        with pytest.raises(ToolError, match="NOMAD entry_id"):
+            get_record_fn(bad_id)
+        assert not called
+
+
+def test_nomad_valid_entry_id_accepted(monkeypatch):
+    from chemdb_agent import net
+
+    captured: list[str] = []
+
+    def fake_request(source, url, **kwargs):
+        captured.append(url)
+        return {
+            "data": {
+                "archive": {
+                    "run": [
+                        {
+                            "system": [
+                                {
+                                    "atoms": {
+                                        "labels": ["Si", "Si"],
+                                        "positions": [[0.0, 0.0, 0.0], [1.35e-10, 1.35e-10, 1.35e-10]],
+                                        "lattice_vectors": [
+                                            [5.4e-10, 0.0, 0.0],
+                                            [0.0, 5.4e-10, 0.0],
+                                            [0.0, 0.0, 5.4e-10],
+                                        ],
+                                        "periodic": [True, True, True],
+                                    }
+                                }
+                            ],
+                            "calculation": [{"energy": {"total": {"value": -1.6e-18}}}],
+                            "program": {"name": "VASP", "version": "6.3.0"},
+                            "method": [{"dft": {"xc_functional": {"name": "GGA_X_PBE+GGA_C_PBE"}}}],
+                        }
+                    ],
+                    "metadata": {"entry_id": "valid_entry_1"},
+                    "results": {"material": {"chemical_formula_reduced": "Si"}},
+                }
+            }
+        }
+
+    monkeypatch.setattr(net, "request", fake_request)
+    rec = nomad.get_record("nomad:valid_entry_1")
+    assert rec.record_id == "nomad:valid_entry_1"
+    assert rec.source.url == "https://nomad-lab.eu/prod/v1/gui/entry/id/valid_entry_1"
+    assert captured == [f"{nomad.API}/entries/valid_entry_1/archive/query"]
+

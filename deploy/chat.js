@@ -234,7 +234,17 @@ export class Hub {
     this.users = new Map();      // uid → users row or null; every change goes through this object, so it stays true
     this.roomMap = null;         // id → rooms row
     this.recent = new Map();     // room → { rows, more }: its last PAGE messages
-    this.pres = null;            // { total, rooms: id → online }
+    this.indexed = false;        // whether the socket indexes below have been hydrated from this.all()
+    this.liveSockets = new Map(); // socket → attachment
+    this.byRoom = new Map();     // room → Set<socket>
+    this.byUid = new Map();      // uid → Set<socket>
+    this.byIp = new Map();       // address hash → Set<socket>
+    this.admins = new Set();     // Set<socket> for connected admins
+    this.globalUsers = new Map(); // uid → connected socket count
+    this.globalGuests = 0;       // connected guest socket count
+    this.roomUsers = new Map();  // room → Map<uid, socket count>
+    this.roomGuests = new Map(); // room → guest socket count
+    this.roomOnline = new Map(); // room → online count (unique accounts + guests)
     this.swept = 0;
   }
   /** The tables and the official rooms, once per Hub, the first time storage is needed. */
@@ -266,7 +276,103 @@ export class Hub {
   // ── what is kept in memory, and how it is read back ───────────────────
   state() { return chatState(this.env); }
   perUser() { return num(this.env.CHAT_ROOMS_PER_USER, 3); }
-  forget() { this.users.clear(); this.roomMap = null; this.recent.clear(); this.pres = null; this.reads.clear(); }
+  forget() { this.users.clear(); this.roomMap = null; this.recent.clear(); this.reads.clear(); this.clearIndex(); }
+  clearIndex() {
+    this.indexed = false;
+    this.liveSockets.clear();
+    this.byRoom.clear();
+    this.byUid.clear();
+    this.byIp.clear();
+    this.admins.clear();
+    this.globalUsers.clear();
+    this.globalGuests = 0;
+    this.roomUsers.clear();
+    this.roomGuests.clear();
+    this.roomOnline.clear();
+  }
+  indexRoomAdd(ws, a, roomId) {
+    if (!roomId) return;
+    let set = this.byRoom.get(roomId);
+    if (!set) this.byRoom.set(roomId, set = new Set());
+    set.add(ws);
+    if (a.u) {
+      let users = this.roomUsers.get(roomId);
+      if (!users) this.roomUsers.set(roomId, users = new Map());
+      users.set(a.u, (users.get(a.u) || 0) + 1);
+    } else {
+      this.roomGuests.set(roomId, (this.roomGuests.get(roomId) || 0) + 1);
+    }
+    this.roomOnline.set(roomId, (this.roomUsers.get(roomId)?.size || 0) + (this.roomGuests.get(roomId) || 0));
+  }
+  indexRoomDel(ws, a, roomId) {
+    if (!roomId) return;
+    const set = this.byRoom.get(roomId);
+    if (set) { set.delete(ws); if (!set.size) this.byRoom.delete(roomId); }
+    if (a.u) {
+      const users = this.roomUsers.get(roomId);
+      if (users) {
+        const n = (users.get(a.u) || 0) - 1;
+        if (n > 0) users.set(a.u, n);
+        else { users.delete(a.u); if (!users.size) this.roomUsers.delete(roomId); }
+      }
+    } else {
+      const n = (this.roomGuests.get(roomId) || 0) - 1;
+      if (n > 0) this.roomGuests.set(roomId, n);
+      else this.roomGuests.delete(roomId);
+    }
+    const online = (this.roomUsers.get(roomId)?.size || 0) + (this.roomGuests.get(roomId) || 0);
+    if (online > 0) this.roomOnline.set(roomId, online);
+    else this.roomOnline.delete(roomId);
+  }
+  indexAdd(ws, a) {
+    if (this.liveSockets.has(ws)) this.indexDel(ws);
+    this.liveSockets.set(ws, a);
+    if (a.r) this.indexRoomAdd(ws, a, a.r);
+    if (a.u) {
+      let set = this.byUid.get(a.u);
+      if (!set) this.byUid.set(a.u, set = new Set());
+      set.add(ws);
+      this.globalUsers.set(a.u, (this.globalUsers.get(a.u) || 0) + 1);
+    } else {
+      this.globalGuests++;
+    }
+    if (a.i) {
+      let set = this.byIp.get(a.i);
+      if (!set) this.byIp.set(a.i, set = new Set());
+      set.add(ws);
+    }
+    if (a.a) this.admins.add(ws);
+  }
+  indexDel(ws) {
+    const a = this.liveSockets.get(ws);
+    if (!a) return;
+    this.liveSockets.delete(ws);
+    if (a.r) this.indexRoomDel(ws, a, a.r);
+    if (a.u) {
+      const set = this.byUid.get(a.u);
+      if (set) { set.delete(ws); if (!set.size) this.byUid.delete(a.u); }
+      const n = (this.globalUsers.get(a.u) || 0) - 1;
+      if (n > 0) this.globalUsers.set(a.u, n);
+      else this.globalUsers.delete(a.u);
+    } else {
+      this.globalGuests--;
+    }
+    if (a.i) {
+      const set = this.byIp.get(a.i);
+      if (set) { set.delete(ws); if (!set.size) this.byIp.delete(a.i); }
+    }
+    if (a.a) this.admins.delete(ws);
+  }
+  /** Hydrates the in-memory socket indexes and presence counters once per wake from this.all(). */
+  ensureIndex() {
+    if (this.indexed) return;
+    this.indexed = true;
+    for (const ws of this.all()) {
+      if (this.gone.has(ws)) continue;
+      const a = this.att(ws);
+      if (a) this.indexAdd(ws, a);
+    }
+  }
 
   att(ws) {
     let a = this.meta.get(ws);
@@ -283,30 +389,18 @@ export class Hub {
   }
   /** Every socket that said hello and is still there, as [socket, attachment]. */
   live() {
-    const out = [];
-    for (const ws of this.all()) {
-      if (this.gone.has(ws)) continue;
-      const a = this.att(ws);
-      if (a) out.push([ws, a]);
-    }
-    return out;
+    this.ensureIndex();
+    return [...this.liveSockets];
   }
   /** Online = signed-in accounts counted once, plus every guest socket. */
   presence() {
-    if (this.pres) return this.pres;
-    const everyone = new Set(), rooms = new Map();
-    let guests = 0;
-    for (const [, a] of this.live()) {
-      if (a.u) everyone.add(a.u); else guests++;
-      if (!a.r) continue;
-      let r = rooms.get(a.r);
-      if (!r) rooms.set(a.r, r = { users: new Set(), guests: 0 });
-      if (a.u) r.users.add(a.u); else r.guests++;
-    }
-    this.pres = { total: everyone.size + guests, rooms: new Map([...rooms].map(([id, r]) => [id, r.users.size + r.guests])) };
-    return this.pres;
+    this.ensureIndex();
+    return { total: this.globalUsers.size + this.globalGuests, rooms: this.roomOnline };
   }
-  online(room) { return this.presence().rooms.get(room) || 0; }
+  online(room) {
+    this.ensureIndex();
+    return this.roomOnline.get(room) || 0;
+  }
 
   rooms() {
     if (!this.roomMap) this.roomMap = new Map(this.sql('SELECT id, kind, title, title_en, topic, topic_en, tkey, owner, created, last, n, closed, sort FROM rooms').map((r) => [r.id, r]));
@@ -436,18 +530,33 @@ export class Hub {
     try { ws.send(typeof frame === 'string' ? frame : JSON.stringify(frame)); } catch { /* a dead socket must not stop the loop it is in */ }
   }
   toAll(frame, pick) {
+    this.ensureIndex();
     const s = JSON.stringify(frame);
-    for (const [ws, a] of this.live()) if (!pick || pick(a, ws)) this.send(ws, s);
+    for (const [ws, a] of this.liveSockets) if (!pick || pick(a, ws)) this.send(ws, s);
   }
-  toRoom(room, frame, except) { this.toAll(frame, (a, ws) => a.r === room && ws !== except); }
-  toMe(uid) { for (const [ws, a] of this.live()) if (a.u === uid) this.send(ws, { t: 'me', me: this.me(a) }); }
+  toRoom(room, frame, except) {
+    this.ensureIndex();
+    const sockets = this.byRoom.get(room);
+    if (!sockets || (except && sockets.size === 1 && sockets.has(except))) return;
+    const s = JSON.stringify(frame);
+    for (const ws of sockets) if (ws !== except) this.send(ws, s);
+  }
+  toMe(uid) {
+    this.ensureIndex();
+    const sockets = this.byUid.get(uid);
+    if (!sockets) return;
+    for (const ws of sockets) {
+      const a = this.liveSockets.get(ws);
+      if (a) this.send(ws, { t: 'me', me: this.me(a) });
+    }
+  }
   sendRooms() { this.toAll({ t: 'rooms', rooms: this.roomList() }); }
   sendPresence(room, except) { this.toRoom(room, { t: 'pres', room, online: this.online(room) }, except); }
   sendReports() {
-    const admins = this.live().filter(([, a]) => a.a);
-    if (!admins.length) return;
+    this.ensureIndex();
+    if (!this.admins.size) return;
     const s = JSON.stringify({ t: 'reports', open: this.openReports() });
-    for (const [ws] of admins) this.send(ws, s);
+    for (const ws of this.admins) this.send(ws, s);
   }
   reply(ws, t, re, m, extra) {
     const cid = m && typeof m.cid === 'string' && m.cid.length <= CID_MAX ? { cid: m.cid } : null;
@@ -490,8 +599,19 @@ export class Hub {
     const ids = new Set(list.map((r) => r.id));
     this.roomMap = null;
     for (const id of ids) this.recent.delete(id);
-    for (const [ws, a] of this.live()) if (ids.has(a.r)) { a.r = null; this.save(ws, a); }
-    this.pres = null;
+    this.ensureIndex();
+    for (const id of ids) {
+      const sockets = this.byRoom.get(id);
+      if (!sockets) continue;
+      for (const ws of sockets) {
+        const a = this.liveSockets.get(ws);
+        if (a) { a.r = null; this.save(ws, a); }
+      }
+      this.byRoom.delete(id);
+      this.roomUsers.delete(id);
+      this.roomGuests.delete(id);
+      this.roomOnline.delete(id);
+    }
     this.sendRooms();
     for (const uid of new Set(list.map((r) => r.owner).filter(Boolean))) this.toMe(uid);
   }
@@ -509,8 +629,23 @@ export class Hub {
       this.sql('DELETE FROM msgs WHERE uid = ?', uid);
     });
     this.recent.clear();
-    const name = this.user(uid)?.name ?? null, busy = this.presence().rooms;
-    for (const r of rows) if (busy.has(r.room)) this.toRoom(r.room, { t: 'upd', m: { id: r.id, room: r.room, uid, name, role: 'user', text: '', t: r.t, reply: null, del: how } });
+    this.ensureIndex();
+    const name = this.user(uid)?.name ?? null;
+    const grouped = new Map();
+    for (const r of rows) {
+      if (!this.byRoom.has(r.room)) continue;
+      let list = grouped.get(r.room);
+      if (!list) grouped.set(r.room, list = []);
+      list.push(r);
+    }
+    for (const [room, list] of grouped) {
+      const sockets = this.byRoom.get(room);
+      if (!sockets) continue;
+      for (const r of list) {
+        const s = JSON.stringify({ t: 'upd', m: { id: r.id, room: r.room, uid, name, role: 'user', text: '', t: r.t, reply: null, del: how } });
+        for (const ws of sockets) this.send(ws, s);
+      }
+    }
     if (reports) this.sendReports();
   }
   /** Blanks one message (the row stays as a tombstone) and drops the reports on it. */
@@ -538,13 +673,16 @@ export class Hub {
       try { ws.close(close, code); } catch { /* already closed */ }
     };
     if (this.state() === 'off') return refuse('off', 4003);
-    const others = this.live().filter(([x]) => x !== ws);
+    this.ensureIndex();
+    const selfIn = this.liveSockets.has(ws);
+    const total = this.liveSockets.size - (selfIn ? 1 : 0);
+    const sameIp = a.i ? (this.byIp.get(a.i)?.size || 0) - (selfIn && this.liveSockets.get(ws)?.i === a.i ? 1 : 0) : 0;
     // An admin always gets in: a full house is when they are needed. Guests stop earlier, so that accounts still find room.
     const max = num(this.env.CHAT_MAX_SOCKETS, 2000), room = uid ? max : Math.ceil(max * GUEST_SHARE);
-    if (!a.a && (others.length >= room || (a.i && others.filter(([, b]) => b.i === a.i).length >= PER_IPH))) return refuse('full', 4001);
+    if (!a.a && (total >= room || sameIp >= PER_IPH)) return refuse('full', 4001);
     this.sweep(false);
     this.save(ws, a);
-    this.pres = null;
+    this.indexAdd(ws, a);
     if (uid) { // the Worker's word on who is an admin is the only one; the stored role is what old messages show
       const u = this.user(uid), role = a.a ? 'admin' : 'user';
       if (u && u.role !== role) { this.sql('UPDATE users SET role = ? WHERE uid = ?', role, uid); u.role = role; }
@@ -600,7 +738,7 @@ export class Hub {
     const a = this.att(ws);
     this.gone.add(ws);
     if (!a) return;
-    this.pres = null;
+    if (this.indexed) this.indexDel(ws);
     if (a.r) this.sendPresence(a.r);
   }
 
@@ -613,7 +751,12 @@ export class Hub {
       if (wait) return this.err(ws, 'join', 'slow', m, { wait });
     }
     const from = a.r;
-    if (from !== room.id) { a.r = room.id; this.save(ws, a); this.pres = null; }
+    if (from !== room.id) {
+      if (this.indexed && from) this.indexRoomDel(ws, a, from);
+      a.r = room.id;
+      this.save(ws, a);
+      if (this.indexed) this.indexRoomAdd(ws, a, room.id);
+    }
     const { rows, more } = this.page(room.id);
     this.send(ws, { t: 'room', room: room.id, msgs: this.view(rows), more, online: this.online(room.id) });
     if (from === room.id) return;
@@ -632,11 +775,16 @@ export class Hub {
   onWho(ws, a, m) {
     const room = this.room(m.room);
     if (!room) return this.err(ws, 'who', 'no-room', m);
+    this.ensureIndex();
     const admins = new Map();
     let guests = 0;
-    for (const [, b] of this.live()) {
-      if (b.r !== room.id) continue;
-      if (b.u) admins.set(b.u, admins.get(b.u) || b.a); else guests++;
+    const sockets = this.byRoom.get(room.id);
+    if (sockets) {
+      for (const x of sockets) {
+        const b = this.liveSockets.get(x);
+        if (!b) continue;
+        if (b.u) admins.set(b.u, admins.get(b.u) || b.a); else guests++;
+      }
     }
     this.loadUsers([...admins.keys()]);
     const users = [];
@@ -690,8 +838,9 @@ export class Hub {
       if (kept.rows.length > PAGE) { kept.rows.shift(); kept.more = true; }
     }
     const msg = this.view([row], { known: quoted ? [quoted] : [] })[0];
+    this.ensureIndex();
     const there = JSON.stringify({ t: 'msg', m: msg }), elsewhere = JSON.stringify({ t: 'act', room: room.id, last: t, n: room.n });
-    for (const [x, b] of this.live()) if (x !== ws) this.send(x, b.r === room.id ? there : elsewhere);
+    for (const [x, b] of this.liveSockets) if (x !== ws) this.send(x, b.r === room.id ? there : elsewhere);
     this.send(ws, typeof m.cid === 'string' ? { t: 'msg', m: msg, cid: m.cid } : there);
   }
 

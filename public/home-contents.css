@@ -14,9 +14,10 @@
 .ct-item b{display:block;font-size:14px;font-weight:600;line-height:1.5}
 .ct-item span{display:-webkit-box;-webkit-line-clamp:2;-webkit-box-orient:vertical;overflow:hidden;margin-top:3px;font-size:12px;line-height:1.7;color:var(--muted)}
 .ct-item:hover b,.ct-item:focus-visible b{color:var(--gold-ink)}
-.ct-subs{display:flex;flex-wrap:wrap;gap:4px 12px;margin:6px 0 0;font-size:11.5px;line-height:1.6}
-.ct-subs a{color:var(--gold-ink);text-decoration:none;border-bottom:1px solid color-mix(in srgb,var(--gold-ink) 35%,transparent)}
-.ct-subs a:hover{border-bottom-color:var(--gold-ink)}
+.ct-subs{display:flex;flex-wrap:wrap;gap:var(--nav-sub-gap-y,6px) 12px;margin:6px 0 0;font-size:11.5px;line-height:1.6}
+.ct-subs a{display:inline-flex;align-items:center;min-height:var(--nav-sub-min,24px);min-width:var(--nav-sub-min,24px);color:var(--gold-ink);text-decoration:none;border-bottom:1px solid color-mix(in srgb,var(--gold-ink) 35%,transparent)}
+.ct-subs a:hover,.ct-subs a:focus-visible{border-bottom-color:var(--gold-ink)}
+.ct-subs a:focus-visible{outline:3px solid var(--gold);outline-offset:2px;border-radius:3px}
 @media(max-width:720px){
   .contents{padding-bottom:30px}
   .contents .section-title{align-items:flex-start;flex-direction:column;gap:6px}

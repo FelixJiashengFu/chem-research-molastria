@@ -141,11 +141,30 @@ check('home contents: every header section is listed with its description and su
 
   const en = await open({ colorScheme: 'dark', viewport: { width: 390, height: 844 } });
   await go(en, '/index.html?lang=en');
+  assert.equal(await en.evaluate(() => new URLSearchParams(location.search).get('lang')), 'en', 'lang=en preserved on home');
   assert.match(await text(en, '#ct-count'), new RegExp(`^${all.length} sections in ${nav.length} groups`));
   const names = await en.$$eval('#ct-groups .ct-item b', (bs) => bs.map((b) => b.textContent));
   assert.equal(names.length, all.length);
   for (const n of names) assert.doesNotMatch(n, HAN, n);
+  assert.equal(await text(en, '#cite-results .cite-l'), 'Cite these results');
+  assert.equal(await en.getAttribute('#cite-results', 'aria-label'), 'Cite these results');
+  const saveLabelsHome = await en.$$eval('#results button.save', (bs) => bs.map((b) => b.getAttribute('aria-label') || ''));
+  assert.ok(saveLabelsHome.length > 0, 'home catalog renders save buttons');
+  for (const lbl of saveLabelsHome) assert.match(lbl, /^(Save|Remove from saved) /, lbl);
   assert.ok(await en.evaluate(() => document.documentElement.scrollWidth <= innerWidth + 1), 'no sideways scroll on a phone');
+
+  await go(en, '/index.html?lang=en&q=DFT');
+  assert.equal(await en.evaluate(() => new URLSearchParams(location.search).get('lang')), 'en', 'lang=en preserved with q=DFT');
+  assert.equal(await en.evaluate(() => new URLSearchParams(location.search).get('q')), 'DFT', 'q=DFT preserved');
+  assert.equal(await text(en, '#cite-results .cite-l'), 'Cite these results');
+  assert.equal(await en.getAttribute('#cite-results', 'aria-label'), 'Cite these results');
+  const saveLabelsDft = await en.$$eval('#results button.save', (bs) => bs.map((b) => b.getAttribute('aria-label') || ''));
+  assert.ok(saveLabelsDft.length > 0, 'DFT search renders save buttons');
+  for (const lbl of saveLabelsDft) assert.match(lbl, /^(Save|Remove from saved) /, lbl);
+  await en.click('#results button.save');
+  assert.match(await en.getAttribute('#results button.save', 'aria-label'), /^Remove from saved /);
+  await en.click('#results button.save');
+  assert.match(await en.getAttribute('#results button.save', 'aria-label'), /^Save /);
   await en.context().close();
 });
 
@@ -604,7 +623,7 @@ check('PreprintRadar: loads in its frame and follows the site theme', async () =
 check('OpenChemIndex: homepage handoff, real catalogue records, bilingual filters and mobile pagination', async () => {
   const p = await open();
   await go(p, '/index.html?q=pyscf#catalog');
-  assert.equal(await p.evaluate(() => performance.getEntriesByType('resource').some(r => r.name.includes('open-chem-index/catalog.js'))), false);
+  assert.equal(await p.evaluate(() => performance.getEntriesByType('resource').some(r => r.name.includes('open-chem-index/'))), false);
   assert.equal(await p.getAttribute('#software-query', 'href'), 'open-chem-index/index.html?q=pyscf');
   await p.click('#software-query');
   await p.waitForSelector('#browser:not([hidden])');
@@ -642,6 +661,34 @@ check('OpenChemIndex: homepage handoff, real catalogue records, bilingual filter
   assert.ok(await mobile.locator('.entry').count() > 0);
   assert.equal(await mobile.evaluate(() => document.documentElement.scrollWidth <= innerWidth + 1), true);
   await finish(mobile);
+});
+
+check('OpenChemIndex: sharded bootstrap payload stays under 500 KiB and loads search dataset lazily', async () => {
+  const p = await open();
+  const responses = [];
+  p.on('response', async (res) => {
+    try {
+      const body = await res.body();
+      responses.push({ url: res.url(), bytes: body.length });
+    } catch { /* ignore aborted */ }
+  });
+  await go(p, '/open-chem-index/index.html');
+  await p.waitForSelector('#browser:not([hidden])');
+  assert.equal(await p.locator('.entry').count(), 30);
+  const initialTotal = responses.reduce((sum, r) => sum + r.bytes, 0);
+  assert.ok(initialTotal < 500 * 1024, `expected default load under 500 KiB, got ${(initialTotal / 1024).toFixed(1)} KiB`);
+  assert.equal(responses.some(r => r.url.includes('catalog-meta.json')), true, 'should fetch catalog-meta.json');
+  assert.equal(responses.some(r => r.url.includes('catalog-search.json')), false, 'should not fetch catalog-search.json on default load');
+  assert.equal(responses.some(r => r.url.includes('/shards/')), false, 'should not fetch any shard on default load');
+  const top1 = await p.locator('.entry h3').first().innerText();
+  await p.click('#next');
+  await p.waitForFunction((prev) => document.querySelector('.entry h3')?.textContent !== prev, top1);
+  assert.equal(responses.some(r => r.url.includes('shards/p-000.json')), true, 'should fetch shards/p-000.json on page 2');
+  assert.equal(responses.some(r => r.url.includes('catalog-search.json')), false, 'should still not fetch catalog-search.json on unfiltered page 2');
+  await p.fill('#query', 'pyscf');
+  await p.waitForFunction(() => document.querySelector('.entry h3 a')?.getAttribute('href') === 'https://github.com/pyscf/pyscf');
+  assert.equal(responses.filter(r => r.url.includes('catalog-search.json')).length, 1, 'should fetch catalog-search.json once on search');
+  await finish(p);
 });
 
 check('research atlas: the copied site loads in its frame, follows the theme, mirrors its page in the address and opens other sites outside', async () => {
@@ -1614,15 +1661,44 @@ check('handbook: its own page, Chinese and English chapters, the choice is remem
   await p.reload({ waitUntil: 'networkidle' });
   await p.waitForSelector('#guide-article h1');
   assert.equal(await text(p, '#guide-article h1'), 'Metabolites, natural products & reaction pathways');
-  // English chapters keep Chinese only in the title subtitle and in names given in parentheses.
-  const left = await p.evaluate(() => window.CHEMDB_GUIDES_EN.guides.flatMap((g) => g.html.replace(/<div class="en" lang="zh-CN">[^<]*<\/div>/g, '').replace(/\([^)]*\)/g, '').match(/[一-鿿]+/g) || []));
+  // English chapters keep Chinese only in names given in parentheses (no Chinese title subtitles).
+  assert.equal(await p.evaluate(() => window.CHEMDB_GUIDES_EN.guides.filter((g) => /<div class="en"/.test(g.html)).length), 0);
+  const left = await p.evaluate(() => window.CHEMDB_GUIDES_EN.guides.flatMap((g) => g.html.replace(/\([^)]*\)/g, '').match(/[一-鿿]+/g) || []));
   assert.deepEqual(left, []);
+  // Selecting the active site language clears the override instead of storing a redundant value.
+  await p.click('[data-guide-lang=zh]');
+  assert.equal(await p.getAttribute('#guide-article', 'lang'), 'zh-CN');
+  assert.equal(await p.evaluate(() => localStorage.getItem('molastria-guide-lang')), null);
+  // Switching site language via #cr-lang (zh -> en) switches the handbook and persists across reloads without a sticky override.
+  await Promise.all([p.waitForNavigation({ waitUntil: 'networkidle' }), p.click('#cr-lang')]);
+  await p.waitForSelector('#guide-article h1');
+  assert.equal(await p.evaluate(() => localStorage.getItem('chemhub-lang')), 'en');
+  assert.equal(await p.getAttribute('#guide-article', 'lang'), 'en');
+  assert.equal(await p.getAttribute('[data-guide-lang=en]', 'aria-pressed'), 'true');
+  assert.equal(await p.evaluate(() => localStorage.getItem('molastria-guide-lang')), null);
+  await p.reload({ waitUntil: 'networkidle' });
+  await p.waitForSelector('#guide-article h1');
+  assert.equal(await p.getAttribute('#guide-article', 'lang'), 'en');
+  assert.equal(await p.evaluate(() => localStorage.getItem('molastria-guide-lang')), null);
   await finish(p);
   const en = await open();
   await go(en, '/manual/index.html?lang=en#p00-cover');
   await en.waitForSelector('#guide-article h1');
   assert.match(await text(en, '#guide-article h1'), /^103 entry points/);
   assert.equal(await en.getAttribute('[data-guide-lang=en]', 'aria-pressed'), 'true');
+  // Switching back (en -> zh) via #cr-lang drops ?lang=en, clears any older override, and keeps Chinese across reloads.
+  await en.evaluate(() => localStorage.setItem('molastria-guide-lang', 'zh:en'));
+  await Promise.all([en.waitForNavigation({ waitUntil: 'networkidle' }), en.click('#cr-lang')]);
+  await en.waitForSelector('#guide-article h1');
+  assert.ok(!en.url().includes('lang=en'), 'query lang=en dropped after switching to Chinese');
+  assert.equal(await en.evaluate(() => localStorage.getItem('chemhub-lang')), 'zh');
+  assert.equal(await en.getAttribute('#guide-article', 'lang'), 'zh-CN');
+  assert.equal(await en.getAttribute('[data-guide-lang=zh]', 'aria-pressed'), 'true');
+  assert.equal(await en.evaluate(() => localStorage.getItem('molastria-guide-lang')), null);
+  await en.reload({ waitUntil: 'networkidle' });
+  await en.waitForSelector('#guide-article h1');
+  assert.equal(await en.getAttribute('#guide-article', 'lang'), 'zh-CN');
+  assert.equal(await en.evaluate(() => localStorage.getItem('molastria-guide-lang')), null);
   await finish(en);
 });
 
@@ -1763,6 +1839,94 @@ check('top bar: five groups in one row at desktop widths in both languages, a si
   await p.click('.cr-grp-btn[data-group=find]');
   assert.ok(await p.evaluate(() => document.getElementById('cr-mega').getBoundingClientRect().bottom <= innerHeight + 1), 'menu fits the window');
   await finish(p);
+});
+
+check('sub-page links: #cr-mega and #contents meet WCAG 2.2 target-size (24px min, no overlap) on desktop and mobile', async () => {
+  const axePath = fileURLToPath(new URL('./node_modules/axe-core/axe.min.js', import.meta.url));
+  const scanTargetSize = (p, selector) => p.evaluate(async (sel) => {
+    const res = await window.axe.run(sel, { runOnly: ['target-size'], resultTypes: ['violations'] });
+    return res.violations.flatMap((v) => v.nodes.map((n) => `${n.target.join(' ')}: ${n.failureSummary}`));
+  }, selector);
+
+  const groups = ['find', 'learn', 'explore', 'models', 'make'];
+  for (const [path, colorScheme] of [['/index.html', 'light'], ['/atlas/index.html', 'dark']]) {
+    // Desktop (1280x800): check every mega-menu group and (on /) #contents
+    const d = await open({ viewport: { width: 1280, height: 800 }, colorScheme });
+    await go(d, path);
+    await d.addScriptTag({ path: axePath });
+    let totalPills = 0;
+    for (const g of groups) {
+      await d.click(`.cr-grp-btn[data-group=${g}]`);
+      await d.waitForSelector(`.cr-sec[data-group=${g}][data-active]`);
+      const violations = await scanTargetSize(d, '#cr-mega');
+      assert.deepEqual(violations, [], `${path} desktop group=${g} target-size violations`);
+      const stats = await d.$$eval(`.cr-sec[data-group=${g}] .cr-cell`, (cells) => cells.flatMap((cell) => {
+        const item = cell.querySelector('.cr-item');
+        const itemRect = item.getBoundingClientRect();
+        return [...cell.querySelectorAll('.cr-subs a')].map((a) => {
+          const r = a.getBoundingClientRect();
+          return { text: a.textContent.trim(), w: r.width, h: r.height, sep: r.top - itemRect.bottom };
+        });
+      }));
+      for (const s of stats) {
+        assert.ok(s.w >= 24 && s.h >= 26, `${path} desktop pill "${s.text}" size ${s.w.toFixed(1)}x${s.h.toFixed(1)}`);
+        assert.ok(s.sep >= 0, `${path} desktop pill "${s.text}" overlaps .cr-item by ${s.sep.toFixed(1)}px`);
+      }
+      totalPills += stats.length;
+      await d.keyboard.press('Escape');
+    }
+    assert.ok(totalPills >= 19, `${path} desktop saw ${totalPills} sub-page pills`);
+
+    if (path === '/index.html') {
+      const violations = await scanTargetSize(d, '#contents');
+      assert.deepEqual(violations, [], '/index.html desktop #contents target-size violations');
+      const ctStats = await d.$$eval('#contents .ct-subs a', (as) => as.map((a) => {
+        const r = a.getBoundingClientRect();
+        return { text: a.textContent.trim(), w: r.width, h: r.height };
+      }));
+      assert.ok(ctStats.length >= 19, `desktop #contents saw ${ctStats.length} sub-page links`);
+      for (const s of ctStats) {
+        assert.ok(s.w >= 24 && s.h >= 24, `desktop #contents link "${s.text}" size ${s.w.toFixed(1)}x${s.h.toFixed(1)}`);
+      }
+    }
+    await finish(d);
+
+    // Mobile (390x844): open #cr-mega sheet (all groups visible) and check #contents + horizontal overflow
+    const m = await open({ viewport: { width: 390, height: 844 }, colorScheme });
+    await go(m, path);
+    await m.addScriptTag({ path: axePath });
+    assert.ok(await m.evaluate(() => document.documentElement.scrollWidth <= innerWidth + 1), `${path} mobile no horizontal overflow`);
+    if (path === '/index.html') {
+      const violations = await scanTargetSize(m, '#contents');
+      assert.deepEqual(violations, [], '/index.html mobile #contents target-size violations');
+      const ctStats = await m.$$eval('#contents .ct-subs a', (as) => as.map((a) => {
+        const r = a.getBoundingClientRect();
+        return { text: a.textContent.trim(), w: r.width, h: r.height };
+      }));
+      for (const s of ctStats) {
+        assert.ok(s.w >= 24 && s.h >= 24, `mobile #contents link "${s.text}" size ${s.w.toFixed(1)}x${s.h.toFixed(1)}`);
+      }
+    }
+    await m.click('.cr-menu-btn');
+    await m.waitForSelector('#cr-mega:not([hidden])');
+    const mobileViolations = await scanTargetSize(m, '#cr-mega');
+    assert.deepEqual(mobileViolations, [], `${path} mobile #cr-mega target-size violations`);
+    const mStats = await m.$$eval('#cr-mega .cr-cell', (cells) => cells.flatMap((cell) => {
+      const item = cell.querySelector('.cr-item');
+      const itemRect = item.getBoundingClientRect();
+      return [...cell.querySelectorAll('.cr-subs a')].map((a) => {
+        const r = a.getBoundingClientRect();
+        return { text: a.textContent.trim(), w: r.width, h: r.height, sep: r.top - itemRect.bottom };
+      });
+    }));
+    assert.ok(mStats.length >= 19, `${path} mobile saw ${mStats.length} sub-page pills`);
+    for (const s of mStats) {
+      assert.ok(s.w >= 24 && s.h >= 26, `${path} mobile pill "${s.text}" size ${s.w.toFixed(1)}x${s.h.toFixed(1)}`);
+      assert.ok(s.sep >= 0, `${path} mobile pill "${s.text}" overlaps .cr-item by ${s.sep.toFixed(1)}px`);
+    }
+    assert.ok(await m.evaluate(() => document.documentElement.scrollWidth <= innerWidth + 1), `${path} mobile open menu no horizontal overflow`);
+    await finish(m);
+  }
 });
 
 check('top bar search: Ctrl+K opens it, words in either language find sections and sub-pages, Enter opens the first hit; page searches keep their own Ctrl+K', async () => {
@@ -2349,6 +2513,40 @@ check('English address: hreflang alternates come from the build; at ?lang=en the
   const stray = await p.evaluate(() => { const w = document.createTreeWalker(document.body, NodeFilter.SHOW_TEXT); const out = []; for (let n = w.nextNode(); n; n = w.nextNode()) if (/^\s*。\s*$/.test(n.nodeValue) && n.parentElement.offsetParent) out.push(n.parentElement.outerHTML.slice(0, 80)); return out; });
   assert.deepEqual(stray, []);
   await finish(p);
+});
+
+check('English early i18n boot: i18n/en.js starts fetching before i18n.js executes, with no duplicate requests and zero fetch in Chinese', async () => {
+  const p = await open();
+  let enReqs = 0;
+  p.on('request', (req) => { if (/\/i18n\/en\.js(\?|$)/.test(req.url())) enReqs++; });
+  await p.route(/\/i18n\.js(\?|$)/, async (route) => {
+    const res = await route.fetch();
+    const body = `window.__i18nExecStart=performance.now();window.__hadEarlyI18n=!!window.__CHEM_I18N_SCRIPT__;\n${await res.text()}\nwindow.__i18nExecEnd=performance.now();`;
+    await route.fulfill({ response: res, body });
+  });
+  await go(p, '/index.html?lang=en');
+  await p.waitForFunction(() => document.documentElement.lang === 'en' && !document.documentElement.dataset.i18n);
+  const timing = await p.evaluate(() => {
+    const en = performance.getEntriesByType('resource').find((r) => /\/i18n\/en\.js(\?|$)/.test(r.name));
+    return {
+      hadEarly: window.__hadEarlyI18n,
+      i18nExecStart: window.__i18nExecStart,
+      i18nExecEnd: window.__i18nExecEnd,
+      enStart: en ? en.startTime : null,
+    };
+  });
+  assert.equal(enReqs, 1, 'exactly one request for i18n/en.js');
+  assert.equal(timing.hadEarly, true, 'early boot script created window.__CHEM_I18N_SCRIPT__ before i18n.js ran');
+  assert.ok(timing.enStart !== null && timing.enStart < timing.i18nExecStart, `i18n/en.js started at ${timing.enStart}ms, expected before i18n.js started at ${timing.i18nExecStart}ms`);
+  assert.ok(timing.enStart < timing.i18nExecEnd, `i18n/en.js started at ${timing.enStart}ms, expected before i18n.js finished at ${timing.i18nExecEnd}ms`);
+  await finish(p);
+
+  const zh = await open();
+  let zhEnReqs = 0;
+  zh.on('request', (req) => { if (/\/i18n\/en\.js(\?|$)/.test(req.url())) zhEnReqs++; });
+  await go(zh, '/index.html');
+  assert.equal(zhEnReqs, 0, 'Chinese page issues zero requests for i18n/en.js');
+  await finish(zh);
 });
 
 check('handbook: the five chapters for categories 12–16 open in both languages and link to the site pages they name', async () => {
@@ -7010,18 +7208,13 @@ check('home: the chat card and the pill on the first screen show who is online a
   await finish(p);
   mia.close();
 
-  // Closed by the owner, or an account service that has no rooms yet: both entries go away. A network failure leaves the card as written.
+  // Closed by the owner, an account service without rooms, or a failed /chat/summary fetch: both entries go away.
   const cors = { 'Access-Control-Allow-Origin': '*' };
-  for (const [how, gone] of [[{ status: 200, headers: cors, json: { state: 'off' } }, true], [{ status: 404, headers: cors, json: { error: { message: '没有这个接口' } } }, true], [null, false]]) {
+  for (const [how, gone] of [[{ status: 200, headers: cors, json: { state: 'off' } }, true], [{ status: 404, headers: cors, json: { error: { message: '没有这个接口' } } }, true], [{ status: 503, headers: cors, json: { error: { message: '暂不可用' } } }, true], [null, true]]) {
     p = await open();
     await p.route('**/chat/summary', (route) => (how ? route.fulfill(how) : route.abort()));
     await go(p, '/index.html');
     await p.waitForFunction((g) => document.getElementById('chat-card').hidden === g && document.getElementById('chat-pill').hidden === g, gone);
-    if (!gone) {
-      assert.equal(await p.locator('#cc-feed .cc-msg').count(), 2, 'the card as it is written in the page');
-      assert.ok(await p.isHidden('#cc-online'));
-      assert.equal(await text(p, '#chat-pill-text'), '讨论室开张了，进来聊聊');
-    }
     await finish(p);
   }
 });
@@ -7746,6 +7939,61 @@ check('GPU Particle HIVE (/particles/): presets, storage, guide drawer, English 
   await e.click('#pt-close');
   assert.ok(await e.evaluate(() => document.documentElement.scrollWidth <= innerWidth + 1), 'no sideways scroll on phone');
   await finish(e);
+});
+
+check('Keyboard focus indicators: Quantum World (#gl) and Group Theory (.gt-ct th button) in light and dark themes', async () => {
+  for (const theme of ['light', 'dark']) {
+    // Quantum World: keyboard Tab shows a 3px inset focus ring, pointer click/drag keeps #gl clean.
+    const w = await open({ colorScheme: theme });
+    await go(w, `/qchem/world/index.html?theme=${theme}`);
+    await w.waitForSelector('#gl');
+    await w.keyboard.press('Tab');
+    const tabStyle = await w.evaluate(() => {
+      const gl = document.getElementById('gl');
+      const cs = getComputedStyle(gl);
+      return { active: document.activeElement?.id, fv: gl.matches(':focus-visible'), style: cs.outlineStyle, width: cs.outlineWidth, offset: cs.outlineOffset };
+    });
+    assert.equal(tabStyle.active, 'gl', `keyboard Tab focuses #gl (${theme})`);
+    assert.equal(tabStyle.fv, true, `keyboard Tab triggers :focus-visible on #gl (${theme})`);
+    assert.equal(tabStyle.style, 'solid', `#gl :focus-visible outline-style is solid (${theme})`);
+    assert.equal(tabStyle.width, '3px', `#gl :focus-visible outline-width is 3px (${theme})`);
+    assert.equal(tabStyle.offset, '-3px', `#gl :focus-visible outline-offset is -3px (${theme})`);
+    await w.click('#nav button[data-k="overview"]');
+    await w.mouse.click(640, 450);
+    const clickStyle = await w.evaluate(() => {
+      const gl = document.getElementById('gl');
+      const cs = getComputedStyle(gl);
+      return { active: document.activeElement?.id, fv: gl.matches(':focus-visible'), style: cs.outlineStyle };
+    });
+    assert.equal(clickStyle.active, 'gl', `mouse click focuses #gl (${theme})`);
+    assert.equal(clickStyle.fv, false, `mouse click does not trigger :focus-visible on #gl (${theme})`);
+    assert.equal(clickStyle.style, 'none', `mouse click keeps #gl outline hidden (${theme})`);
+    await finish(w);
+
+    // Group Theory Chapter 06: column header click still selects, keyboard Tab shows a 3px gold focus ring.
+    const g = await open({ colorScheme: theme, init: (t) => localStorage.setItem('chemhub-theme', t), initArg: theme });
+    await go(g, '/group-theory/index.html#c-vibrations');
+    await g.waitForFunction(() => window.MOLASTRIA_GROUP_READY);
+    await g.waitForSelector('.gt-ct th button[data-col="2"]');
+    await g.click('.gt-ct th button[data-col="2"]');
+    await g.waitForSelector('.gt-ct th.is-col button[data-col="2"]');
+    assert.equal(await g.locator('.gt-ct th.is-col button[data-col="2"]').count(), 1, `clicking column header selects column (${theme})`);
+    await g.locator('.gt-ct th button[data-col="0"]').focus();
+    await g.keyboard.press('Tab');
+    const gtStyle = await g.evaluate(() => {
+      const el = document.activeElement;
+      const cs = getComputedStyle(el);
+      return { matches: el?.matches('.gt-ct th button'), col: el?.dataset?.col, fv: el?.matches(':focus-visible'), style: cs.outlineStyle, width: cs.outlineWidth, offset: cs.outlineOffset, radius: cs.borderRadius };
+    });
+    assert.equal(gtStyle.matches, true, `keyboard Tab focuses .gt-ct th button (${theme})`);
+    assert.equal(gtStyle.col, '1', `keyboard Tab moved to next column header (${theme})`);
+    assert.equal(gtStyle.fv, true, `keyboard Tab triggers :focus-visible on .gt-ct th button (${theme})`);
+    assert.equal(gtStyle.style, 'solid', `.gt-ct th button :focus-visible outline-style is solid (${theme})`);
+    assert.equal(gtStyle.width, '3px', `.gt-ct th button :focus-visible outline-width is 3px (${theme})`);
+    assert.equal(gtStyle.offset, '2px', `.gt-ct th button :focus-visible outline-offset is 2px (${theme})`);
+    assert.equal(gtStyle.radius, '3px', `.gt-ct th button :focus-visible border-radius is 3px (${theme})`);
+    await finish(g);
+  }
 });
 
 // ── run ─────────────────────────────────────────────────────────────────

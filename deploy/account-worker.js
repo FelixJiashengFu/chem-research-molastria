@@ -1294,15 +1294,23 @@ async function route(request, env, cors) {
     const email = normEmail(body.email);
     const code = String(body.code || '').replace(/\D/g, '');
     if (!email || code.length !== 6) throw fail(400, '请填写邮箱和 6 位验证码');
-    const row = await env.DB.prepare('SELECT * FROM codes WHERE email = ?1').bind(email).first();
-    if (!row || row.expires < now()) throw fail(400, '验证码已过期，请重新获取');
-    if (row.tries >= 5) throw fail(429, '尝试次数太多，请重新获取验证码');
-    if (row.hash !== (await sha256(`${email}:${code}`))) {
-      await env.DB.prepare('UPDATE codes SET tries = tries + 1 WHERE email = ?1').bind(email).run();
-      throw fail(400, '验证码不对');
+    if (!(await allow(env, `verify-ip:${ip}`, 30, 3600)) || !(await allow(env, `verify:${email}`, 15, 3600))) {
+      throw fail(429, '尝试太频繁，请一小时后再试');
     }
-    if (row.card) await redeem(env, email, row.card);
-    await env.DB.prepare('DELETE FROM codes WHERE email = ?1').bind(email).run();
+    const t = now();
+    const row = await env.DB.prepare(
+      'UPDATE codes SET tries = tries + 1 WHERE email = ?1 AND expires >= ?2 AND tries < 5 RETURNING hash, card'
+    ).bind(email, t).first();
+    if (!row) {
+      const existing = await env.DB.prepare('SELECT 1 AS x FROM codes WHERE email = ?1 AND expires >= ?2').bind(email, t).first();
+      if (existing) throw fail(429, '尝试次数太多，请重新获取验证码');
+      throw fail(400, '验证码已过期，请重新获取');
+    }
+    const want = await sha256(`${email}:${code}`);
+    if (row.hash !== want) throw fail(400, '验证码不对');
+    const consumed = await env.DB.prepare('DELETE FROM codes WHERE email = ?1 AND hash = ?2 RETURNING card').bind(email, want).first();
+    if (!consumed) throw fail(400, '验证码已过期，请重新获取');
+    if (consumed.card) await redeem(env, email, consumed.card);
     await account(env, email, { fresh: true }).catch(() => {}); // a fresh look at Stripe; Stripe being down must not block signing in
     await restorePurchases(env, email).catch(() => {}); // sections bought once, e.g. on another device
     const token = await createSession(env, email);
@@ -1328,14 +1336,17 @@ async function route(request, env, cors) {
     if (request.method === 'DELETE') {
       await env.DB.prepare('DELETE FROM members WHERE member = ?1 AND owner = ?2').bind(member, me).run();
     } else {
-      const other = await env.DB.prepare('SELECT owner FROM members WHERE member = ?1').bind(member).first();
-      if (other && other.owner !== me) throw fail(409, '这个邮箱已经在另一个课题组里');
-      if (!other) {
-        const { n } = await env.DB.prepare('SELECT COUNT(*) AS n FROM members WHERE owner = ?1').bind(me).first();
-        if (n >= a.seats - 1) throw fail(409, `席位已满：共 ${a.seats} 席，你自己占 1 席。可以在订阅管理里增加席位。`);
-        await env.DB.prepare('INSERT INTO members (member, owner, added) VALUES (?1, ?2, ?3)').bind(member, me, now()).run();
+      // One statement checks the limit and inserts, so two requests at once cannot both take the last seat.
+      const row = await env.DB.prepare(
+        'INSERT INTO members (member, owner, added) SELECT ?1, ?2, ?3 WHERE (SELECT COUNT(*) FROM members WHERE owner = ?2) < ?4 AND NOT EXISTS (SELECT 1 FROM members WHERE member = ?1) RETURNING member'
+      ).bind(member, me, now(), a.seats - 1).first();
+      if (row) {
         const [subject, text] = inviteMail(me);
         await sendMail(env, member, subject, text).catch(() => {}); // the seat counts even if the invitation bounces
+      } else {
+        const other = await env.DB.prepare('SELECT owner FROM members WHERE member = ?1').bind(member).first();
+        if (other && other.owner !== me) throw fail(409, '这个邮箱已经在另一个课题组里');
+        if (!other) throw fail(409, `席位已满：共 ${a.seats} 席，你自己占 1 席。可以在订阅管理里增加席位。`);
       }
     }
     return json(await view(env, await access(env, me)), cors);

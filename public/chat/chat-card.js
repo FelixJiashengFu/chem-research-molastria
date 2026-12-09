@@ -1,6 +1,6 @@
 /* 首页的“讨论室”入口：首屏的小入口（#chat-pill）和统计条下面的卡片（#chat-card）。
    文字和七个主题房间写在 index.html 里，不用等网络；这里从账号服务读一次 /chat/summary，填上在线人数和最近三条发言。
-   讨论室关着（或者账号服务还没有它）时两处都收起；只是读不到（断网）时保持原样。首页不开 WebSocket。
+   讨论室关着、账号服务还没有它，或者读不到时两处都收起。首页不开 WebSocket。
    发言是别人写的：只用 textContent，不拼 HTML。 */
 (() => {
   'use strict';
@@ -93,8 +93,8 @@
   fetch(`${api}/chat/summary`)
     .then(async (r) => ({ status: r.status, d: await r.json().catch(() => null) })) // always read the body, or the request stays pending
     .then(({ status, d }) => {
-      if (status === 404 || status === 503 || (d && d.state === 'off')) close();
-      else if (status === 200 && d) paint(d);
+      if (status !== 200 || !d || d.state === 'off') close();
+      else paint(d);
     })
-    .catch(() => {});
+    .catch(close);
 })();

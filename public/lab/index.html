@@ -20,7 +20,7 @@
   <script type="application/ld+json">{"@context":"https://schema.org","@type":"WebApplication","name":"闭环电解液分子发现 · AI 实验室","applicationCategory":"ScientificApplication","operatingSystem":"Web","inLanguage":"zh-CN","url":"https://molastria.com/lab/","isAccessibleForFree":true,"description":"用 Muse 或 DeepSeek 提出电解液溶剂分子，RDKit 过滤，UMA 三级精度筛选，可靠性层分配 DFT 验证。"}</script>
   <!-- seo:end -->
   <link rel="icon" href="../favicon.svg" type="image/svg+xml">
-  <script>try{var d=document.documentElement,s=localStorage,t=s.getItem("chemhub-theme"),l=(location.search.match(/[?&]lang=(en|zh)/)||[])[1]||s.getItem("chemhub-lang");if(t==="dark"||t==="light")d.dataset.theme=t;d.dataset.bg=s.getItem("chemhub-bg")||"stars";var z=+s.getItem("molastria-zoom");if(z&&z!==1&&!window.__MOLASTRIA_DESKTOP__)d.style.zoom=z;var x=+s.getItem("molastria-text");if(x&&x!==1)d.style.setProperty("--cr-text-zoom",x);var f=s.getItem("molastria-font");if(f)d.dataset.font=f;var g=s.getItem("chemhub-bg-strength");if(g)d.style.setProperty("--bg-strength",g);if(l==="en"){d.lang="en";d.dataset.i18n="pending";setTimeout(function(){delete d.dataset.i18n},3000)}}catch(e){}</script>
+  <script>try{var d=document.documentElement,s=localStorage,t=s.getItem("chemhub-theme"),l=(location.search.match(/[?&]lang=(en|zh)/)||[])[1]||s.getItem("chemhub-lang");if(t==="dark"||t==="light")d.dataset.theme=t;d.dataset.bg=s.getItem("chemhub-bg")||"stars";var z=+s.getItem("molastria-zoom");if(z&&z!==1&&!window.__MOLASTRIA_DESKTOP__)d.style.zoom=z;var x=+s.getItem("molastria-text");if(x&&x!==1)d.style.setProperty("--cr-text-zoom",x);var f=s.getItem("molastria-font");if(f)d.dataset.font=f;var g=s.getItem("chemhub-bg-strength");if(g)d.style.setProperty("--bg-strength",g);if(l==="en"){d.lang="en";d.dataset.i18n="pending";setTimeout(function(){delete d.dataset.i18n},3000);if(!window.__CHEM_LOCATION__&&!window.CHEMHUB_I18N_EN){var i=document.createElement("script");i.async=true;i.src="../i18n/en.js";i.onload=function(){i.__ok=1};i.onerror=function(){i.__err=1};window.__CHEM_I18N_SCRIPT__=i;document.head.appendChild(i)}}}catch(e){}</script>
   <script src="../i18n.js" defer></script>
   <script src="../backdrop.js" defer></script>
   <link rel="stylesheet" href="../shared-nav.css">
@@ -77,7 +77,7 @@
         <button class="button small ghost" type="button" id="reset-project">清空</button>
       </div>
     </div>
-    <div class="demo-banner" id="demo-banner" hidden><b>当前是合成演示数据。</b>分子与 RDKit 过滤结果是真实的；IP、EA、Li⁺ 结合能、电位与 DFT 数值由简单的含氟规则随机生成，<em>不是计算结果</em>，只用于展示界面。点「清空」后再导入你的 Rowan 结果。<button type="button" class="demo-x" id="demo-close" aria-label="关闭这条提示" title="关闭这条提示（状态栏仍标着“合成演示数据”，点它可以再打开）"></button></div>
+    <div class="demo-banner" id="demo-banner" hidden><div class="demo-step-bar"><span class="demo-step-label" id="demo-step-label"></span><button type="button" class="button small demo-next" id="demo-next"></button></div><p class="demo-copy"><b>当前是合成演示数据。</b>分子与 RDKit 过滤结果是真实的；IP、EA、Li⁺ 结合能、电位与 DFT 数值由简单的含氟规则随机生成，<em>不是计算结果</em>，只用于展示界面。点「清空」后再导入你的 Rowan 结果。</p><button type="button" class="demo-x" id="demo-close" aria-label="关闭这条提示" title="关闭这条提示（状态栏仍标着“合成演示数据”，点它可以再打开）"></button></div>
     <nav class="steps" role="tablist" aria-label="工作台步骤">
       <button role="tab" type="button" data-tab="propose" aria-selected="true"><span>①</span>提出候选</button>
       <button role="tab" type="button" data-tab="filter"><span>②</span>RDKit 过滤</button>
@@ -206,7 +206,7 @@
         <div class="card">
           <h3>十轮 credits 预算</h3>
           <p class="muted">单价是假设值，请用 <code>dispatch_info()</code> 实测后替换。</p>
-          <table class="budget" id="budget"></table>
+          <div class="table-wrap"><table class="budget" id="budget"></table></div>
           <p class="muted small" id="budget-note"></p>
         </div>
       </div>

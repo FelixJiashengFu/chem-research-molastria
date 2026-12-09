@@ -20,8 +20,11 @@
   const topEl = $('ch-top'), roomsEl = $('ch-rooms'), footEl = $('ch-foot'), meEl = $('ch-me'), pane = $('ch-pane'), layer = $('ch-layer');
   const touch = matchMedia('(hover: none) and (pointer: coarse)').matches;
   const BASE_TITLE = en ? 'Discussion rooms · Chat live with people doing computational chemistry · MolAstria' : document.title;
-  const SIGN_IN = '../pro/account.html', RULES = '../pro/terms.html#chat-rules', PRIVACY = '../pro/privacy.html#chat';
+  const RULES = '../pro/terms.html#chat-rules', PRIVACY = '../pro/privacy.html#chat';
   const api = String(window.MOLASTRIA_PAY?.accountApi || '').replace(/\/+$/, '');
+  const desktop = !!(window.__MOLASTRIA_DESKTOP__ || window.__TAURI__ || window.__TAURI_INTERNALS__);
+  const EMAIL = /^[^\s@]+@[^\s@]+\.[^\s@]+$/;
+  const REPLY_KEY = 'molastria-chat-reply', AUTH_KEY = 'molastria-chat-auth';
 
   // ── Small DOM helpers ──────────────────────────────────────────────────
   /** h('button', { class, text, onclick, data: {…}, 'aria-label': … }, ...children): strings become text nodes. */
@@ -93,7 +96,28 @@
   // Keyed by room id, so a table without a prototype: a room called "constructor" must find no draft, not a function.
   const drafts = (() => { try { const d = JSON.parse(sessionStorage.getItem(C.DRAFT_KEY) || '{}'); return Object.assign(C.table(), d && typeof d === 'object' && !Array.isArray(d) ? d : null); } catch { return C.table(); } })();
   const saveDrafts = () => { try { sessionStorage.setItem(C.DRAFT_KEY, JSON.stringify(drafts)); } catch {} };
+  const replies = (() => {
+    const out = C.table();
+    try {
+      const d = JSON.parse(sessionStorage.getItem(REPLY_KEY) || '{}');
+      if (d && typeof d === 'object' && !Array.isArray(d)) {
+        for (const [k, v] of Object.entries(d)) {
+          if (C.isRoomId(k) && v && typeof v === 'object' && Number.isInteger(v.id)) out[k] = { id: v.id, name: typeof v.name === 'string' ? v.name : null, text: typeof v.text === 'string' ? v.text : '' };
+        }
+      }
+    } catch {}
+    return out;
+  })();
+  const saveReplies = () => { try { sessionStorage.setItem(REPLY_KEY, JSON.stringify(replies)); } catch {} };
   const token = () => { try { return window.MolAstriaAccount?.token?.() || localStorage.getItem('molastria-session') || ''; } catch { return ''; } };
+  let googleReady = false, googleChecked = false, googlePromise = null;
+  function checkGoogle() {
+    const A = window.MolAstriaAccount;
+    if (desktop || !A?.enabled || !A.googleOn) { googleChecked = true; return Promise.resolve(false); }
+    if (googleChecked) return Promise.resolve(googleReady);
+    if (!googlePromise) googlePromise = A.googleOn().then((on) => { googleReady = !!on; googleChecked = true; return googleReady; }, () => { googleChecked = true; return false; });
+    return googlePromise;
+  }
 
   // ── State ──────────────────────────────────────────────────────────────
   const S = C.createState();
@@ -103,8 +127,16 @@
     screen: 'list',  // phones show one of the two columns: 'list' or 'pane'
     pane: 'room',    // what the right column holds: 'room' or 'mod'
     filter: '', replyTo: null, atBottom: true, newCount: 0, newFrom: 0, opening: false,
-    gotoRoom: ''     // a room I just opened that the room list has not delivered yet
+    gotoRoom: '',    // a room I just opened that the room list has not delivered yet
+    pendingSend: false
   };
+  function setReply(reply, roomId = S.cur) {
+    V.replyTo = reply || null;
+    if (roomId && C.isRoomId(roomId)) {
+      if (V.replyTo) replies[roomId] = V.replyTo; else delete replies[roomId];
+      saveReplies();
+    }
+  }
   const now = () => Date.now() + S.skew;   // the server's clock, for anything compared with server times
   const cur = () => (S.cur ? C.roomById(S, S.cur) : null);
   const isWide = () => getComputedStyle(app).getPropertyValue('--wide').trim() === '1';
@@ -212,6 +244,7 @@
     clearInterval(tickTimer);
     if (c === 'retry' || c === 'full') tickTimer = setInterval(renderStatus, 1000);
     renderStatus();
+    if (!S.rooms.length) renderRooms();
     renderPlaceholder();
     updateSend();
   }
@@ -369,6 +402,8 @@
     if (acct === 'switched' || (uid && lastUid && uid !== lastUid)) {
       for (const k of Object.keys(drafts)) delete drafts[k];
       saveDrafts();
+      for (const k of Object.keys(replies)) delete replies[k];
+      saveReplies();
       if (ta) ta.value = '';
       V.replyTo = null;
     }
@@ -382,6 +417,14 @@
       send(C.rejoin(S));
     }
     route();
+    if (V.pendingSend && S.me) {
+      V.pendingSend = false;
+      if (!S.me.name) askName(() => { if (ta) ta.focus(); });
+      else {
+        toast(t('已登录，草稿已保留，点发送即可发布。', 'Signed in. Your draft is ready to send.'));
+        if (ta && !touch) ta.focus();
+      }
+    }
   }
   function onRoom(ev) {
     if (ev.room !== S.cur) return;
@@ -498,7 +541,7 @@
     const frame = C.enter(S, id);
     if (prefs.room !== id) { prefs.room = id; savePrefs(); }
     V.pane = 'room';
-    if (!same) { V.replyTo = null; V.newCount = 0; V.newFrom = 0; V.opening = true; V.atBottom = true; }
+    if (!same) { V.replyTo = replies[id] || null; V.newCount = 0; V.newFrom = 0; V.opening = true; V.atBottom = true; }
     if (!o.keepHash) setHash(C.roomHash(id), o.push);
     setScreen('pane');
     renderPane();
@@ -611,8 +654,13 @@
       const why = { none: t('这个版本没有配置账号服务，讨论室在 molastria.com 上可以用。', 'No account service is configured in this copy. The rooms work on molastria.com.'),
         missing: t('账号服务还没有更新到带讨论室的版本，稍后再来。', 'The account service has not been updated with the rooms yet. Check back soon.'),
         off: t('站长暂时关闭了讨论室。', 'The owner has closed the rooms for now.'),
-        offline: t('网络断开了。', 'You are offline.') }[V.conn] || t('正在载入房间…', 'Loading rooms…');
-      kids.push(h('p', { class: 'ch-none', text: why }));
+        offline: t('网络断开了。', 'You are offline.'),
+        retry: t('连接断了，正在自动重连。', 'Connection lost. Retrying automatically.'),
+        full: t('讨论室现在人满了，稍后会自动再试。', 'The rooms are full right now. Trying again automatically.'),
+        asleep: t('已暂停，回到这一页时会自动重连。', 'Paused. Reconnects automatically when you come back.') }[V.conn] || t('正在载入房间…', 'Loading rooms…');
+      const canRetry = V.conn === 'missing' || V.conn === 'off' || V.conn === 'retry';
+      kids.push(h('div', { class: 'ch-none' }, h('span', { text: why }),
+        canRetry ? h('button', { type: 'button', class: 'ch-btn small', id: 'ch-retry-rooms', text: t('再试一次', 'Try again'), onclick: reconnectNow }) : null));
     } else {
       const { official, community } = C.sortRooms(S.rooms);
       const off = C.filterRooms(official, V.filter), com = C.filterRooms(community, V.filter);
@@ -642,7 +690,7 @@
     } else {
       const expired = S.auth === 'expired';
       kids = [avatar('', null), h('span', { class: 'ch-me-t' }, h('b', { text: expired ? t('登录已过期', 'Sign-in expired') : t('游客', 'Guest') }), h('span', { text: expired ? t('重新登录后可以发言', 'Sign in again to post') : t('可以看，登录后发言', 'Reading only. Sign in to post') })),
-        api ? h('a', { class: 'ch-btn small', href: SIGN_IN }, expired ? t('重新登录', 'Sign in again') : t('登录', 'Sign in')) : null, gear];
+        api ? h('button', { type: 'button', class: 'ch-btn small', id: 'ch-signin-btn', text: expired ? t('重新登录', 'Sign in again') : t('登录', 'Sign in'), onclick: () => openSignIn({ reason: expired ? 'expired' : 'sidebar' }) }) : null, gear];
     }
     meEl.replaceChildren(...kids);
   }
@@ -941,10 +989,8 @@
     ta = sendBtn = errEl = countEl = null;
     composeEl.hidden = kind === 'none' || kind === 'wait';
     if (composeEl.hidden) { composeEl.replaceChildren(); return; }
-    const note = (b, s, link, label) => h('div', { class: `ch-cta${link ? '' : ' plain'}` }, h('div', null, h('b', { text: b }), h('span', { text: s })),
-      link ? h('a', { class: 'ch-btn primary', href: link }, label, arrow('right')) : null);
-    if (kind === 'guest') { composeEl.replaceChildren(note(t('登录后就能发言', 'Sign in to join the conversation'), t('免费，用邮箱收一个验证码就能登录，不用设密码。不登录也可以一直看。', 'It is free: sign in with a code sent to your email, no password. You can keep reading without it.'), SIGN_IN, t('登录', 'Sign in'))); return; }
-    if (kind === 'expired') { composeEl.replaceChildren(note(t('登录已过期', 'Your sign-in has expired'), t('重新登录后就能继续发言，现在可以照常阅读。', 'Sign in again to keep posting. Reading works as usual.'), SIGN_IN, t('重新登录', 'Sign in again'))); return; }
+    const note = (b, s) => h('div', { class: 'ch-cta plain' }, h('div', null, h('b', { text: b }), h('span', { text: s })));
+    const guest = kind === 'guest' || kind === 'expired';
     if (kind === 'banned') { composeEl.replaceChildren(note(t('不能发言', 'Posting is off'), errText({ code: 'banned' }))); return; }
     if (kind === 'muted') {
       composeEl.replaceChildren(note(t('禁言中', 'Muted'), errText({ code: 'muted', until: S.me.muted })));
@@ -952,15 +998,15 @@
       if (left < 86400000) muteTimer = setTimeout(() => { renderComposer(true); renderMe(); }, left + 500);
       return;
     }
-    if (kind === 'readonly') { composeEl.replaceChildren(note(t('只读', 'Read-only'), errText({ code: 'readonly' }))); return; }
-    if (kind === 'closed') { composeEl.replaceChildren(note(t('房间已关闭', 'Room closed'), errText({ code: 'closed' }))); return; }
+    if (kind === 'readonly' || (guest && S.mode === 'readonly')) { composeEl.replaceChildren(note(t('只读', 'Read-only'), errText({ code: 'readonly' }))); return; }
+    if (kind === 'closed' || (guest && room.closed)) { composeEl.replaceChildren(note(t('房间已关闭', 'Room closed'), errText({ code: 'closed' }))); return; }
     ta = h('textarea', { id: 'ch-input', rows: '1', autocomplete: 'off', enterkeyhint: touch ? 'enter' : 'send', 'aria-label': t(`在“${title(room)}”里发言`, `Message ${title(room)}`), 'aria-describedby': 'ch-hint',
-      placeholder: S.me.name ? t('说点什么…', 'Write a message…') : t('说点什么…（发第一条前会请你取一个昵称）', 'Write a message… (you will pick a nickname first)'), data: { room: room.id } });
+      placeholder: guest ? t('说点什么…', 'Write a message…') : S.me.name ? t('说点什么…', 'Write a message…') : t('说点什么…（发第一条前会请你取一个昵称）', 'Write a message… (you will pick a nickname first)'), data: { room: room.id } });
     ta.value = drafts[room.id] || '';
     ta.addEventListener('input', () => { autosize(); updateSend(); if (errEl.textContent && !errEl.hasAttribute('data-soft')) showError(null); });
     ta.addEventListener('blur', stashDraft);
     ta.addEventListener('keydown', (e) => {
-      if (e.key === 'Escape' && V.replyTo) { e.preventDefault(); V.replyTo = null; renderReply(); return; }
+      if (e.key === 'Escape' && V.replyTo) { e.preventDefault(); setReply(null); renderReply(); return; }
       // Enter sends with a keyboard; on a touch keyboard it breaks the line and the button sends. An Enter that
       // confirms an input-method candidate (isComposing, or keyCode 229 in older WebKit) is never a send.
       if (e.key !== 'Enter' || e.shiftKey || e.isComposing || e.keyCode === 229) return;
@@ -968,13 +1014,18 @@
       e.preventDefault();
       trySend();
     });
-    sendBtn = h('button', { type: 'button', class: 'ch-send', id: 'ch-send', 'aria-label': t('发送', 'Send'), onclick: () => { trySend(); if (ta) ta.focus(); } }, icon('send', 17), h('span', { text: t('发送', 'Send') }));
+    sendBtn = h('button', { type: 'button', class: 'ch-send', id: 'ch-send', 'aria-label': t('发送', 'Send'), onclick: () => { trySend(); if (ta && S.me) ta.focus(); } }, icon('send', 17), h('span', { text: t('发送', 'Send') }));
     errEl = h('span', { class: 'ch-err', id: 'ch-err', role: 'status', 'aria-live': 'polite' });
     countEl = h('span', { class: 'ch-count', 'aria-live': 'off' });
+    const hintText = guest
+      ? (kind === 'expired'
+        ? (desktop ? t('登录已过期 · 用邮箱验证码重新登录后即可发送', 'Sign-in expired · Sign in again with an email code to post.') : t('登录已过期 · 用 Google 或邮箱验证码重新登录后即可发送', 'Sign-in expired · Sign in again with Google or an email code to post.'))
+        : (desktop ? t('发言需要免费账号 · 用邮箱收一个 6 位验证码即可登录', 'Free account required to post · Sign in with a 6-digit email code.') : t('发言需要免费账号 · 支持 Google 或邮箱验证码登录', 'Free account required to post · Sign in with Google or an email code.')))
+      : t('Enter 发送 · Shift + Enter 换行 · `代码` 和 ``` 代码块会按代码显示', 'Enter to send · Shift + Enter for a new line · `code` and ``` blocks are shown as code');
     composeEl.replaceChildren(
       h('div', { class: 'ch-replying', id: 'ch-replying', hidden: true }),
       h('div', { class: 'ch-box' }, ta, sendBtn),
-      h('div', { class: 'ch-under' }, errEl, h('span', { class: 'ch-hint', id: 'ch-hint', text: t('Enter 发送 · Shift + Enter 换行 · `代码` 和 ``` 代码块会按代码显示', 'Enter to send · Shift + Enter for a new line · `code` and ``` blocks are shown as code') }), countEl));
+      h('div', { class: 'ch-under' }, errEl, h('span', { class: 'ch-hint', id: 'ch-hint', data: guest ? { guest: '' } : null, text: hintText }), countEl));
     if (held && held.room === room.id) {
       ta.value = held.text;
       ta.focus({ preventScroll: true });
@@ -987,12 +1038,12 @@
     if (!bar) return;
     bar.hidden = !V.replyTo;
     if (V.replyTo) bar.replaceChildren(h('span', null, h('b', { text: t(`回复 ${nameOf(V.replyTo.name)}：`, `Replying to ${nameOf(V.replyTo.name)}: `) }), V.replyTo.text),
-      h('button', { type: 'button', class: 'ch-icon', 'aria-label': t('不回复了', 'Cancel reply'), onclick: () => { V.replyTo = null; renderReply(); if (ta) ta.focus(); } }, icon('x', 15)));
+      h('button', { type: 'button', class: 'ch-icon', 'aria-label': t('不回复了', 'Cancel reply'), onclick: () => { setReply(null); renderReply(); if (ta) ta.focus(); } }, icon('x', 15)));
   }
   function startReply(id) {
     const log = S.logs[S.cur], m = log && log.msgs.find((x) => x.id === id);
     if (!m || !ta) return;
-    V.replyTo = { id: m.id, name: m.name, text: C.clip(m.text, 80) };
+    setReply({ id: m.id, name: m.name, text: C.clip(m.text, 80) }, S.cur);
     renderReply();
     ta.focus();
   }
@@ -1003,12 +1054,19 @@
     if (c.code === 'empty') { ta.value = ''; autosize(); updateSend(); return; }
     if (!c.ok) { showError({ code: c.code }); return; }
     if (!S.ready) { updateSend(); return; }
+    if (!S.me) {
+      stashDraft();
+      setReply(V.replyTo, room.id);
+      V.pendingSend = true;
+      openSignIn({ reason: 'send' });
+      return;
+    }
     if (!S.me.name) { askName(trySend); return; }
     const frame = C.say(S, { room: room.id, text: c.text, reply: V.replyTo });
     dispatch(frame);
     ta.value = '';
     delete drafts[room.id]; saveDrafts();
-    V.replyTo = null;
+    setReply(null, room.id);
     renderReply(); autosize(); showError(null); updateSend();
     renderPending();
     toBottom(true);
@@ -1039,7 +1097,7 @@
     const p = ev.lost;
     if (ta && p.room === S.cur) {
       if (!ta.value.trim()) ta.value = p.text;
-      if (p.reply && !V.replyTo) { V.replyTo = p.reply; renderReply(); }
+      if (p.reply && !V.replyTo) { setReply(p.reply, p.room); renderReply(); }
       autosize(); updateSend();
     } else { drafts[p.room] = p.text; saveDrafts(); }
     if (ev.code === 'name-needed') { askName(trySend); return; }
@@ -1055,13 +1113,162 @@
       h('li', { text: t('这里是公开的：不登录的人也能看到，消息会一直保留。别贴密码、密钥、邮箱和别人的隐私。', 'This is public: anyone can read it without an account, and messages are kept. Do not post passwords, keys, email addresses or other people’s private details.') }),
       h('li', { text: t('自己的发言随时可以删除；违反守则的消息和账号，站长会处理。', 'You can delete your own messages at any time. The owner removes messages and accounts that break the rules.') })),
     h('a', { href: RULES, target: '_blank', rel: 'noopener' }, t('完整的守则', 'The full rules'), arrow()));
-  /** Not signed in: nothing that writes can go ahead. Explain, and offer the sign-in page. */
-  function needAccount() {
+  const GOOGLE_ERRORS = {
+    off: ['用 Google 登录还没有开通，请先用邮箱验证码登录。', 'Google sign-in is not enabled yet. Please sign in with an email code.'],
+    denied: ['已取消用 Google 登录。', 'Google sign-in was cancelled.'],
+    state: ['Google 登录没有完成（可能超过了 10 分钟，或者换了浏览器），请再试一次。', 'Google sign-in did not finish (it may have timed out or switched browsers). Please try again.'],
+    unverified: ['这个 Google 账号的邮箱还没有验证，请改用邮箱验证码登录。', 'This Google account email is not verified. Please sign in with an email code.'],
+    busy: ['登录尝试太频繁，请稍后再试。', 'Too many sign-in attempts. Please try again later.'],
+    failed: ['Google 登录失败，请再试一次，或者改用邮箱验证码登录。', 'Google sign-in failed. Please try again or use an email code.']
+  };
+  function googleLogo() {
+    const svg = document.createElementNS('http://www.w3.org/2000/svg', 'svg');
+    for (const [k, v] of Object.entries({ viewBox: '0 0 48 48', width: 18, height: 18, 'aria-hidden': 'true' })) svg.setAttribute(k, v);
+    svg.innerHTML = '<path fill="#EA4335" d="M24 9.5c3.54 0 6.71 1.22 9.21 3.6l6.85-6.85C35.9 2.38 30.47 0 24 0 14.62 0 6.51 5.38 2.56 13.22l7.98 6.19C12.43 13.72 17.74 9.5 24 9.5z"/><path fill="#4285F4" d="M46.98 24.55c0-1.57-.15-3.09-.38-4.55H24v9.02h12.94c-.58 2.96-2.26 5.48-4.78 7.18l7.73 6c4.51-4.18 7.09-10.36 7.09-17.65z"/><path fill="#FBBC05" d="M10.53 28.59c-.48-1.45-.76-2.99-.76-4.59s.27-3.14.76-4.59l-7.98-6.19C.92 16.46 0 20.12 0 24c0 3.88.92 7.54 2.56 10.78l7.97-6.19z"/><path fill="#34A853" d="M24 48c6.48 0 11.93-2.13 15.89-5.81l-7.73-6c-2.15 1.45-4.92 2.3-8.16 2.3-6.26 0-11.57-4.22-13.47-9.91l-7.98 6.19C6.51 42.62 14.62 48 24 48z"/>';
+    return svg;
+  }
+  let authDlg = null;
+  /** In-room sign-in modal backed by window.MolAstriaAccount (Google OAuth + 6-digit email OTP). */
+  function openSignIn(o = {}) {
+    if (authDlg && authDlg.dlg.open) return;
+    const A = window.MolAstriaAccount;
+    const room = cur(), expired = S.auth === 'expired' || o.reason === 'expired';
+    const heading = o.reason === 'send'
+      ? (expired ? t('重新登录后发布你的消息', 'Sign in again to post your message') : t('登录后发布你的消息', 'Sign in to post your message'))
+      : o.reason === 'room' ? t('登录后开启新房间', 'Sign in to open a room')
+      : o.reason === 'report' ? t('登录后举报这条消息', 'Sign in to report this message')
+      : expired ? t('登录已过期', 'Your sign-in has expired') : t('登录 MolAstria', 'Sign in to MolAstria');
+    const hasDraft = !!(room && ((ta && ta.value.trim()) || (drafts[room.id] && drafts[room.id].trim())));
+    const subtitle = o.reason === 'send'
+      ? (V.replyTo && hasDraft
+        ? t(`你的草稿和对 ${nameOf(V.replyTo.name)} 的回复已保存在这个房间。免费账号，无需密码。`, `Your draft and reply to ${nameOf(V.replyTo.name)} are saved in this room. Free account, no password needed.`)
+        : V.replyTo
+          ? t(`你对 ${nameOf(V.replyTo.name)} 的回复已保存在这个房间。免费账号，无需密码。`, `Your reply to ${nameOf(V.replyTo.name)} is saved in this room. Free account, no password needed.`)
+          : t('你的草稿已保存在这个房间。免费账号，无需密码。', 'Your draft is saved in this room. Free account, no password needed.'))
+      : (desktop
+        ? t('看消息不需要账号。免费登录，用邮箱收一个 6 位验证码即可，无需密码。', 'Reading needs no account. Sign in for free with a 6-digit email code, no password needed.')
+        : t('看消息不需要账号。免费登录，支持 Google 或邮箱验证码，无需密码。', 'Reading needs no account. Sign in for free with Google or an email code, no password needed.'));
+
+    let pendingEmail = '', busy = false, signedOk = false;
+    const googleBtn = h('button', { type: 'button', class: 'ch-btn ch-gbtn', id: 'ch-auth-google', onclick: () => {
+      if (!A?.enabled) return;
+      stashDraft();
+      saveReplies();
+      try {
+        sessionStorage.setItem(AUTH_KEY, JSON.stringify({ room: S.cur || prefs.room || '', reply: V.replyTo || null, wantSend: o.reason === 'send', at: Date.now() }));
+      } catch {}
+      googleBtn.setAttribute('aria-disabled', 'true');
+      location.href = A.googleUrl(location.href.split('#')[0]);
+    } }, googleLogo(), h('span', { text: t('用 Google 登录', 'Sign in with Google') }));
+    const googleBox = h('div', { class: 'ch-auth-google', id: 'ch-auth-google-box', hidden: !googleReady || desktop }, googleBtn, h('p', { class: 'ch-auth-or' }, h('span', { text: t('或者', 'or') })));
+
+    const emailIn = h('input', { id: 'ch-auth-email', type: 'email', autocomplete: 'email', placeholder: 'you@university.edu', required: true, autofocus: true });
+    const codeIn = h('input', { id: 'ch-auth-code', class: 'ch-auth-code', type: 'text', inputmode: 'numeric', autocomplete: 'one-time-code', maxlength: '6', placeholder: t('6 位数字', '6-digit code') });
+    const codeField = h('label', { class: 'ch-field', id: 'ch-auth-code-field', hidden: true }, t('验证码', 'Verification code'), codeIn);
+    const say = h('p', { class: 'ch-say', id: 'ch-auth-say', role: 'status', 'aria-live': 'polite' });
+    const backBtn = h('button', { type: 'button', class: 'ch-btn', id: 'ch-auth-back', hidden: true, text: t('换个邮箱', 'Change email') });
+    const submitBtn = h('button', { type: 'submit', class: 'ch-btn primary', id: 'ch-auth-submit', disabled: !A?.enabled, text: t('发送 6 位验证码', 'Send 6-digit code') });
+    const footNote = h('p', { class: 'ch-auth-foot', text: room ? t(`登录后你会继续留在「${title(room)}」。`, `You will stay right in ${title(room)} after signing in.`) : t('登录后你会继续留在讨论室。', 'You will stay right in the discussion rooms after signing in.') });
+
+    if (!A?.enabled) { say.textContent = t('账号服务暂时不可用，请稍后再试。', 'The account service is temporarily unavailable. Please try again later.'); say.setAttribute('data-bad', ''); }
+
+    const setStep = (codeStep) => {
+      codeField.hidden = !codeStep;
+      backBtn.hidden = !codeStep;
+      emailIn.readOnly = codeStep;
+      submitBtn.textContent = codeStep ? t('登录', 'Sign in') : t('发送 6 位验证码', 'Send 6-digit code');
+      if (!codeStep) { pendingEmail = ''; codeIn.value = ''; }
+    };
+    backBtn.addEventListener('click', () => { setStep(false); say.textContent = ''; say.removeAttribute('data-bad'); say.removeAttribute('data-ok'); emailIn.focus(); });
+
+    const setMsg = (text, tone) => {
+      say.textContent = text || '';
+      say.toggleAttribute('data-bad', tone === 'bad');
+      say.toggleAttribute('data-ok', tone === 'ok');
+    };
+
+    authDlg = dialog({
+      title: heading,
+      body: [
+        h('p', { class: 'ch-auth-sub', text: subtitle }),
+        googleBox,
+        h('label', { class: 'ch-field' }, t('邮箱地址', 'Email address'), emailIn),
+        codeField,
+        say,
+        h('div', { class: 'ch-auth-actions' }, backBtn, submitBtn),
+        footNote
+      ],
+      actions: [],
+      onSubmit: async () => {
+        if (!A?.enabled || busy) return;
+        busy = true; submitBtn.disabled = true;
+        try {
+          if (!pendingEmail) {
+            const email = emailIn.value.trim();
+            if (!EMAIL.test(email)) { setMsg(t('邮箱格式不对。', 'Please enter a valid email address.'), 'bad'); emailIn.focus(); return; }
+            const r = await A.start(email);
+            pendingEmail = email;
+            setStep(true);
+            setMsg(t('验证码会在一分钟内送达，没收到请看看垃圾邮件。', 'A 6-digit code will arrive within a minute. Check your spam folder if you do not see it.'), 'ok');
+            if (r && r.devCode) codeIn.value = r.devCode;
+            codeIn.focus();
+          } else {
+            const code = codeIn.value.replace(/\D/g, '');
+            if (code.length !== 6) { setMsg(t('请输入邮件里的 6 位验证码。', 'Please enter the 6-digit code from your email.'), 'bad'); codeIn.focus(); return; }
+            await A.verify(pendingEmail, code);
+            signedOk = true;
+            authDlg.close();
+          }
+        } catch (err) {
+          setMsg((err && err.message) || t('登录失败，请稍后再试。', 'Sign-in failed. Please try again.'), 'bad');
+        } finally {
+          busy = false;
+          submitBtn.disabled = false;
+        }
+      },
+      onClose: () => {
+        authDlg = null;
+        if (!signedOk && o.reason === 'send' && !token()) V.pendingSend = false;
+      }
+    });
+    authDlg.dlg.classList.add('ch-auth-dlg');
+    if (!desktop && !googleChecked) checkGoogle().then((on) => { if (authDlg && authDlg.dlg.open) googleBox.hidden = !on; });
+  }
+  /** Handle #google=<handoff> and #google-error=<code> before room routing. */
+  function googleReturn() {
+    const m = /^#google(-error)?=([A-Za-z0-9_-]+)$/.exec(location.hash);
+    if (!m) return;
+    let saved = null;
+    try {
+      const raw = JSON.parse(sessionStorage.getItem(AUTH_KEY) || 'null');
+      sessionStorage.removeItem(AUTH_KEY);
+      if (raw && typeof raw === 'object' && (!raw.at || Date.now() - raw.at < 900000)) saved = raw;
+    } catch {}
+    const room = saved && C.isRoomId(saved.room) ? saved.room : '';
+    history.replaceState(null, '', location.pathname + location.search + (room ? C.roomHash(room) : ''));
+    if (room && saved.reply && Number.isInteger(saved.reply.id)) {
+      replies[room] = { id: saved.reply.id, name: typeof saved.reply.name === 'string' ? saved.reply.name : null, text: typeof saved.reply.text === 'string' ? saved.reply.text : '' };
+      saveReplies();
+    }
+    if (m[1]) {
+      V.pendingSend = false;
+      const pair = GOOGLE_ERRORS[m[2]] || GOOGLE_ERRORS.failed;
+      toast(t(pair[0], pair[1]), true);
+      return;
+    }
+    V.pendingSend = !!(saved && saved.wantSend);
+    const A = window.MolAstriaAccount;
+    if (!A?.enabled || !A.googleFinish) { V.pendingSend = false; return; }
+    toast(t('正在用 Google 登录…', 'Signing in with Google…'));
+    A.googleFinish(m[2]).catch((err) => {
+      V.pendingSend = false;
+      toast((err && err.message) || t(GOOGLE_ERRORS.failed[0], GOOGLE_ERRORS.failed[1]), true);
+    });
+  }
+  /** Not signed in: nothing that writes can go ahead. Open the in-room sign-in modal. */
+  function needAccount(o = {}) {
     if (S.me) return false;
-    let d = null;
-    d = dialog({ title: S.auth === 'expired' ? t('登录已过期', 'Your sign-in has expired') : t('登录后就能这样做', 'Sign in to do that'),
-      body: [h('p', { text: t('看消息不需要账号。发言、举报和开房间需要登录：免费，用邮箱收一个验证码就行，不用设密码。', 'Reading needs no account. Posting, reporting and opening rooms need one: it is free, and you sign in with a code sent to your email, no password.') })],
-      actions: [cancelBtn(() => d), h('a', { class: 'ch-btn primary', href: SIGN_IN, autofocus: true }, t('去登录', 'Sign in'), arrow('right'))] });
+    openSignIn(o);
     return true;
   }
   /** The nickname dialog. then() runs once the server has accepted the name (the message that was waiting gets sent). */
@@ -1135,7 +1342,7 @@
     check();
   }
   function askRoom() {
-    if (needAccount()) return;
+    if (needAccount({ reason: 'room' })) return;
     if (!S.me.name) { askName(askRoom); return; }
     const kind = C.composerState(S, null, now());
     if (kind !== 'ok') { fail({ code: kind, until: S.me.muted }); return; }
@@ -1206,7 +1413,7 @@
     openMenu(anchor, items, { label: t(`${who} 这条消息的操作`, `Actions for this message by ${who}`), who: `${who} · ${C.clock(m.t)}${isAdmin() && m.uid ? ` · ${m.uid}` : ''}` }); // the owner also sees the account's id (docs/RUNBOOK.md)
   }
   function report(m) {
-    if (needAccount()) return;
+    if (needAccount({ reason: 'report' })) return;
     if (!S.me.name) { askName(() => report(m)); return; }
     let d = null, busy = false;
     const why = h('input', { id: 'ch-report-why', type: 'text', maxlength: '200', autocomplete: 'off', autofocus: true, placeholder: t('比如：广告、人身攻击、危险内容', 'For example: spam, a personal attack, dangerous content') });
@@ -1270,7 +1477,7 @@
     if (S.me) {
       body.push(h('ul', { class: 'ch-people' }, h('li', null, avatar(S.me.uid, S.me.name, true), h('span', { text: S.me.name || t('还没有昵称', 'No nickname yet') }),
         h('button', { type: 'button', class: 'ch-btn small', text: S.me.name ? t('改昵称', 'Change') : t('取昵称', 'Pick one'), onclick: () => { d.close(); askName(); } }))));
-    } else body.push(h('p', null, t('你现在是游客，可以看所有房间。', 'You are reading as a guest. Every room is open to you.'), ' ', api ? h('a', { href: SIGN_IN, text: t('登录后发言', 'Sign in to post') }) : null));
+    } else body.push(h('p', null, t('你现在是游客，可以看所有房间。', 'You are reading as a guest. Every room is open to you.'), ' ', api ? h('button', { type: 'button', class: 'ch-link', text: t('登录后发言', 'Sign in to post'), onclick: () => { d.close(); openSignIn({ reason: 'settings' }); } }) : null));
     body.push(h('h3', { class: 'ch-h3', text: t('我屏蔽的人', 'People I hid') }));
     body.push(hidden.length
       ? h('ul', { class: 'ch-people' }, hidden.map(([uid, name]) => h('li', null, avatar(uid, name, true), h('span', { text: nameOf(name) }),
@@ -1379,7 +1586,9 @@
 
   // ── Start ──────────────────────────────────────────────────────────────
   if (en) document.title = BASE_TITLE;
+  checkGoogle();
   renderTop(); renderFoot(); renderMe(); renderRooms();
+  googleReturn();
   route();
   // A tab opened in the background holds no connection: the sleep timer only starts on a visibilitychange, which
   // such a tab never gets. It connects when it is first looked at (the visibilitychange handler wakes it).
