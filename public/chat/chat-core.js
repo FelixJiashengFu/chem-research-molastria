@@ -755,7 +755,8 @@
    */
   function actionsFor(s, m, room, now = Date.now()) {
     const out = [], me = s.me, admin = !!me && me.role === 'admin', mine = !!me && m.uid === me.uid, gone = !!(m.del || m.hidden);
-    if (!gone && composerState(s, room, now) === 'ok') out.push('reply');
+    const st = composerState(s, room, now);
+    if (!gone && (st === 'ok' || ((st === 'guest' || st === 'expired') && s.mode !== 'readonly' && !(room && room.closed)))) out.push('reply');
     if (!gone) out.push('copy');
     if (!gone && me && !mine && s.auth === 'ok') out.push('report');
     if (!m.del && (mine || admin)) out.push('delete');

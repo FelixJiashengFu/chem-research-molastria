@@ -1240,3 +1240,137 @@ test('a socket that was refused, or closed for flooding, costs nothing more: no 
   assert.deepEqual([w.log, a.sent], [[], []], 'nor for their close');
   assert.equal(w.do(a, { t: 'join', room: 'lobby' })[0].t, 'room', 'everyone else is served as before');
 });
+
+test('socket indexes: zero sockets() scans after hydration, room-targeted 200-message removeAll(), and wake parity', db, () => {
+  const w = world();
+  let scans = 0;
+  const wakeCounted = () => {
+    w.hub = new Hub({
+      sql: w.sql, tx: w.tx, env: w.env, now: () => w.t,
+      sockets: () => { scans++; return [...w.socks]; }
+    });
+    return w.hub;
+  };
+  wakeCounted();
+
+  const boss = w.admin('Fe');
+  const alice = w.user('Alice', { iph: 'ip-alice' });
+  const alice2 = w.user(null, { uid: alice.uid, iph: 'ip-alice' });
+  const bob = w.user('Bob', { iph: 'ip-bob' });
+  const guestsQc = Array.from({ length: 3 }, () => w.open());
+  const guestsMlip = Array.from({ length: 4 }, () => w.open());
+  const bystanders = Array.from({ length: 40 }, () => w.open());
+
+  for (const ws of [alice, alice2, ...guestsQc]) w.do(ws, { t: 'join', room: 'qc' });
+  for (const ws of [bob, ...guestsMlip]) w.do(ws, { t: 'join', room: 'mlip' });
+  for (const ws of bystanders) w.do(ws, { t: 'join', room: 'lobby' });
+  w.do(boss, { t: 'join', room: 'lobby' });
+
+  // Hydrated once on first connect; subsequent hot-path operations perform zero sockets() scans.
+  assert.equal(scans, 1);
+  scans = 0;
+
+  // onSay()
+  const m1 = w.post(alice, 'qc', 'indexed say');
+  assert.equal(scans, 0, 'onSay performs 0 sockets() calls');
+  assert.equal(guestsQc[0].last('msg').m.id, m1.id);
+  assert.equal(bystanders[0].last('act').room, 'qc');
+
+  // onJoin() room switch (qc -> mlip -> qc): 0 sockets() calls, only affected rooms notified.
+  for (const ws of [...guestsQc, ...guestsMlip, ...bystanders]) ws.clear();
+  w.do(bob, { t: 'join', room: 'qc' });
+  assert.equal(scans, 0, 'onJoin performs 0 sockets() calls');
+  assert.equal(guestsQc[0].last('pres').online, 5, 'qc: alice (2 tabs = 1) + 3 guests + bob');
+  assert.equal(guestsMlip[0].last('pres').online, 4, 'mlip: 4 guests');
+  assert.equal(bystanders.every((ws) => ws.sent.length === 0), true, 'unrelated room gets no frames');
+  w.do(bob, { t: 'join', room: 'mlip' });
+
+  // onWho(), toMe(), sendReports(): 0 sockets() calls.
+  assert.equal(w.do(guestsQc[0], { t: 'who', room: 'qc' })[0].users.map((u) => u.name).join(','), 'Alice');
+  w.do(boss, { t: 'mod', op: 'mute', uid: bob.uid, hours: 1 });
+  assert.equal(bob.last('me').me.muted > w.t, true);
+  w.do(boss, { t: 'mod', op: 'mute', uid: bob.uid, hours: 0 });
+  w.do(bob, { t: 'report', id: m1.id, reason: 'check' });
+  assert.equal(boss.last('reports').open, 1);
+  assert.equal(scans, 0, 'onWho, toMe, sendReports perform 0 sockets() calls');
+
+  // Insert 200 messages by Alice in qc (5 sockets in qc: alice, alice2, 3 guests; 41 in lobby; 5 in mlip).
+  w.tx(() => {
+    for (let i = 0; i < 200; i++) {
+      w.sql("INSERT INTO msgs (room, uid, text, reply, t) VALUES ('qc', ?, ?, NULL, ?)", alice.uid, `bulk ${i}`, w.t + i);
+    }
+  });
+  for (const ws of [alice, alice2, ...guestsQc, bob, ...guestsMlip, boss, ...bystanders]) ws.clear();
+  scans = 0;
+  w.hub.removeAll(alice.uid, 1);
+  assert.equal(scans, 0, 'removeAll() over 200 messages calls sockets() 0 times after hydration');
+  for (const ws of [alice, alice2, ...guestsQc]) assert.equal(ws.frames('upd').length, 200, 'each qc socket receives all 200 upd frames');
+  for (const ws of [bob, ...guestsMlip, ...bystanders]) assert.equal(ws.sent.length, 0, 'sockets outside qc receive 0 frames');
+  assert.equal(boss.frames('upd').length, 0, 'admin outside qc gets no upd frames');
+  assert.equal(boss.last('reports').open, 0, 'admin still gets reports badge update');
+
+  // roomsGone() updates room index and keeps global presence intact.
+  const custom = type(w.do(alice, { t: 'mkroom', title: '索引测试房间' }), 'ok').room;
+  w.do(guestsQc[0], { t: 'join', room: custom });
+  assert.equal(w.hub.online(custom), 1);
+  assert.equal(w.hub.online('qc'), 3, 'alice (2 tabs = 1) + 2 remaining guests');
+  w.do(boss, { t: 'rmroom', room: custom });
+  assert.equal(w.hub.online(custom), 0);
+  assert.equal(guestsQc[0].att.r, null);
+  assert.equal(w.hub.presence().total, 50, 'total online unchanged when room is removed');
+
+  // close() and drop() keep indexes and presence accurate (multi-tab account, double close, flood drop).
+  w.shut(alice2);
+  assert.equal(w.hub.online('qc'), 3, 'Alice still has one tab in qc');
+  assert.equal(w.hub.presence().total, 50);
+  w.shut(alice2); // duplicate close is a no-op
+  assert.equal(w.hub.online('qc'), 3);
+  w.shut(alice);
+  assert.equal(w.hub.online('qc'), 2, 'Alice’s last tab closed');
+  assert.equal(w.hub.presence().total, 49);
+  w.hub.drop(guestsQc[1], 4002, 'dropped');
+  assert.equal(w.hub.online('qc'), 1);
+  assert.equal(w.hub.presence().total, 48);
+  assert.equal(scans, 0, 'all lifecycle transitions stayed indexed with 0 sockets() calls');
+
+  // forget() (via storage error) clears index and rebuilds cleanly on next operation.
+  const quiet = console.error;
+  console.error = () => {};
+  try {
+    w.fail = /^INSERT INTO msgs/;
+    assert.equal(code(w.do(bob, { t: 'say', room: 'mlip', text: 'fail once' })), 'server');
+  } finally { console.error = quiet; w.fail = null; }
+  assert.equal(w.hub.indexed, false, 'forget() resets indexed flag');
+  scans = 0;
+  assert.equal(w.hub.online('qc'), 1);
+  assert.equal(w.hub.online('mlip'), 5);
+  assert.equal(w.hub.presence().total, 48);
+  assert.equal(scans, 1, 're-hydrated once after forget()');
+
+  // Hibernation wake parity: new Hub hydrates once, matches all counts, and never scans again.
+  const before = {
+    total: w.hub.presence().total,
+    qc: w.hub.online('qc'),
+    mlip: w.hub.online('mlip'),
+    lobby: w.hub.online('lobby')
+  };
+  scans = 0;
+  wakeCounted();
+  // Refused/dropped socket frame after wake does not trigger sockets() or storage.
+  w.log.length = 0;
+  w.hub.message(guestsQc[1], '{"t":"who","room":"qc"}');
+  assert.equal(scans, 0, 'dropped socket after wake does not hydrate index');
+  assert.deepEqual(w.log, [], 'dropped socket after wake does not touch storage');
+
+  assert.deepEqual({
+    total: w.hub.presence().total,
+    qc: w.hub.online('qc'),
+    mlip: w.hub.online('mlip'),
+    lobby: w.hub.online('lobby')
+  }, before);
+  assert.equal(scans, 1, 'hydrated once after hibernation wake');
+  w.do(bob, { t: 'join', room: 'qc' });
+  assert.equal(scans, 1, 'no further sockets() scans after wake hydration');
+  assert.equal(w.hub.online('qc'), before.qc + 1);
+  assert.equal(w.hub.online('mlip'), before.mlip - 1);
+});

@@ -331,9 +331,21 @@ const state = {
 // ---------------------------------------------------------------- polling, sidebar, jobs
 
 let pollTimer = 0;
+let pollInFlight = null;
+let pollQueued = false;
+let pollQueuedPromise = null;
+let pollQueuedResolve = null;
+let pollGen = 0;
 let booted = false; // the first poll only learns the current state
-async function poll() {
-  clearTimeout(pollTimer);
+
+function clearPollTimer() {
+  if (pollTimer) {
+    clearTimeout(pollTimer);
+    pollTimer = 0;
+  }
+}
+
+async function runPollOnce() {
   const before = state.app?.lastRun;
   try {
     state.app = await api("/api/state");
@@ -348,9 +360,64 @@ async function poll() {
     if (state.route === "feed") renderStrip();
     if (state.route === "settings") renderNext();
   } catch { /* server restarting */ }
-  const busy = state.app?.running || state.app?.jobs.some((j) => !["done", "error"].includes(j.status));
-  pollTimer = setTimeout(poll, busy ? 1000 : 4000);
 }
+
+function poll() {
+  clearPollTimer();
+  if (pollInFlight) {
+    pollQueued = true;
+    if (!pollQueuedPromise) {
+      pollQueuedPromise = new Promise((resolve) => {
+        pollQueuedResolve = resolve;
+      });
+    }
+    return pollQueuedPromise;
+  }
+  const gen = pollGen;
+  const run = (async () => {
+    let currentGen = gen;
+    try {
+      await runPollOnce();
+      while (pollQueued) {
+        pollQueued = false;
+        const resolveQueued = pollQueuedResolve;
+        pollQueuedPromise = null;
+        pollQueuedResolve = null;
+        currentGen = pollGen;
+        try {
+          await runPollOnce();
+        } finally {
+          resolveQueued?.();
+        }
+      }
+    } finally {
+      pollInFlight = null;
+      if (pollQueuedResolve) {
+        const resolveQueued = pollQueuedResolve;
+        pollQueuedPromise = null;
+        pollQueuedResolve = null;
+        pollQueued = false;
+        resolveQueued();
+      }
+      clearPollTimer();
+      if (!document.hidden && !pollQueued && currentGen === pollGen) {
+        const busy = state.app?.running || state.app?.jobs?.some((j) => !["done", "error"].includes(j.status));
+        pollTimer = setTimeout(poll, busy ? 1000 : 4000);
+      }
+    }
+  })();
+  pollInFlight = run;
+  return run;
+}
+
+document.addEventListener("visibilitychange", () => {
+  if (document.hidden) {
+    pollGen++;
+    clearPollTimer();
+  } else {
+    poll();
+  }
+});
 
 function runFinished() {
   const r = state.app.lastRun;
