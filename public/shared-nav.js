@@ -208,10 +208,10 @@
     + `<span class="cr-grps">${GROUPS.map((g) => `<button class="cr-grp-btn" type="button" data-group="${g.id}" aria-expanded="false" aria-controls="cr-mega">${en ? g.en : g.zh}${chevron}</button>`).join('')}</span>`
     + `<span class="cr-pins">${pins.map((id) => pinA(byId.get(id))).join('')}</span></nav>`
     + `<div class="cr-mega" id="cr-mega" hidden translate="no" role="dialog" aria-label="${L('全部栏目', 'All sections')}">`
-    + `<div class="cr-mega-head"><label class="cr-find">${lens}<span class="cr-sr">${L('搜索栏目', 'Search sections')}</span><input type="text" role="searchbox" inputmode="search" placeholder="${L('搜索栏目，比如“量子”“AlphaFold”“Python”', 'Search sections, e.g. “quantum”, “AlphaFold”, “Python”')}" autocomplete="off" spellcheck="false" enterkeyhint="go"></label><kbd class="cr-kbd"${['search', 'atlas'].includes(section) ? ' hidden' : ''}>${/Mac|iPhone|iPad/.test(navigator.platform) ? '⌘' : 'Ctrl'} K</kbd><button type="button" class="cr-mega-x" aria-label="${L('关闭', 'Close')}">×</button></div>`
+    + `<div class="cr-mega-head"><label class="cr-find">${lens}<span class="cr-sr">${L('搜索栏目', 'Search sections')}</span><input type="text" role="searchbox" inputmode="search" placeholder="${L('搜索栏目，比如“量子”“AlphaFold”“Python”', 'Search sections, e.g. “quantum”, “AlphaFold”, “Python”')}" autocomplete="off" spellcheck="false" enterkeyhint="go"></label><kbd class="cr-kbd">${/Mac|iPhone|iPad/.test(navigator.platform) ? '⌘' : 'Ctrl'} K</kbd><button type="button" class="cr-mega-x" aria-label="${L('关闭', 'Close')}">×</button></div>`
     + `<div class="cr-mega-pins" hidden><b>${L('常用', 'Pinned')}</b><span></span><button type="button" class="cr-pins-edit">${L('整理', 'Arrange')}</button></div>`
     + `<div class="cr-mega-body"><div class="cr-rail" role="tablist" aria-label="${L('分组', 'Groups')}">${GROUPS.map((g) => `<button type="button" role="tab" data-rail="${g.id}" aria-selected="false"><i class="cr-glyph">${GLYPH[g.id]}</i><span><b>${en ? g.en : g.zh}</b><small>${L(...g.hint)}</small></span></button>`).join('')}</div>`
-    + `<div class="cr-sections">${GROUPS.map((g) => `<section class="cr-sec" data-group="${g.id}" aria-label="${en ? g.en : g.zh}"><h3><i class="cr-glyph">${GLYPH[g.id]}</i>${en ? g.en : g.zh}<small>${L(...g.hint)}</small></h3><div class="cr-cells">${ITEMS.filter((x) => x.group === g.id).map(cell).join('')}</div></section>`).join('')}`
+    + `<div class="cr-sections"><div class="cr-ranked" hidden></div>${GROUPS.map((g) => `<section class="cr-sec" data-group="${g.id}" aria-label="${en ? g.en : g.zh}"><h3><i class="cr-glyph">${GLYPH[g.id]}</i>${en ? g.en : g.zh}<small>${L(...g.hint)}</small></h3><div class="cr-cells">${ITEMS.filter((x) => x.group === g.id).map(cell).join('')}</div></section>`).join('')}`
     + `<p class="cr-none" hidden>${L('没有找到这个栏目。可以换个说法，或者到“统一搜索”里搜资源。', 'No section matches. Try other words, or search resources in Search.')}</p></div></div>`
     + `<div class="cr-mega-foot"><small>${L('点栏目旁边的图钉把它固定到顶栏；顶栏上的分组和按钮按住就能拖动换位；方向键选择，回车打开，Esc 关闭', 'Pin a section to the header with its pin; hold and drag the groups and buttons in the header to reorder them; arrows to move, Enter to open, Esc to close')}</small></div></div>`
     + `<div class="cr-tools">${toolOrder.map((k) => TOOLS[k]).join('')}</div>`
@@ -221,7 +221,7 @@
   const row = nav.querySelector('.cr-links'), pinBox = row.querySelector('.cr-pins'), menuBtn = row.querySelector('.cr-menu-btn');
   const grpBox = row.querySelector('.cr-grps'), toolBox = nav.querySelector('.cr-tools');
   const grpBtns = [...row.querySelectorAll('.cr-grp-btn')];
-  const mega = nav.querySelector('.cr-mega'), findIn = mega.querySelector('.cr-find input'), sections = mega.querySelector('.cr-sections');
+  const mega = nav.querySelector('.cr-mega'), findIn = mega.querySelector('.cr-find input'), sections = mega.querySelector('.cr-sections'), rankedBox = mega.querySelector('.cr-ranked');
   const jumpBtn = nav.querySelector('#cr-jump');
   let items = [...pinBox.children]; // the pinned links in the bar
   const currentId = () => {
@@ -331,7 +331,7 @@
       items.forEach((a) => { a.hidden = !phone.matches; });
     }
     nav.classList.toggle('cr-compact', compact);
-    if (was !== compact && !mega.hidden) openMenu(compact ? null : activeGroup());
+    if (was !== compact && !mega.hidden) openMenu(compact ? null : activeGroup(), { keepFocus: true });
     markCurrent();
   };
 
@@ -361,8 +361,8 @@
     place();
     placePet();
     requestAnimationFrame(() => mega.classList.add('open'));
-    if (opts.search) findIn.focus({ preventScroll: true });
-    else if (opts.focus) (mega.querySelector(`.cr-sec[data-group="${active}"] .cr-item`) || findIn).focus({ preventScroll: true });
+    if (opts.search || (compact && !opts.focus && !opts.keepFocus)) findIn.focus({ preventScroll: true });
+    else if (!opts.keepFocus) (mega.querySelector(`.cr-sec[data-group="${active}"] .cr-item`) || findIn).focus({ preventScroll: true });
     if (compact && !opts.search) { const cur = mega.querySelector('.cr-item[aria-current]'); cur?.scrollIntoView({ block: 'center' }); }
   }
   function closeMenu(focusBack) {
@@ -380,7 +380,7 @@
   grpBtns.forEach((b) => {
     b.addEventListener('click', () => {
       opener = b;
-      if (isOpen() && active === b.dataset.group && !findIn.value) closeMenu(); else { findIn.value = ''; filter(); openMenu(b.dataset.group); }
+      if (isOpen() && active === b.dataset.group && !findIn.value) closeMenu(); else { findIn.value = ''; filter(); openMenu(b.dataset.group, { focus: true }); }
     });
     b.addEventListener('keydown', (e) => { if (e.key === 'ArrowDown') { e.preventDefault(); opener = b; openMenu(b.dataset.group, { focus: true }); } });
     // with a mouse, moving across the group buttons while the menu is open switches the group (a short delay keeps diagonal moves from flickering)
@@ -395,7 +395,7 @@
     b.addEventListener('click', () => showGroup(b.dataset.rail));
     b.addEventListener('pointerenter', (e) => { if (e.pointerType === 'mouse') showGroup(b.dataset.rail); });
   });
-  menuBtn.addEventListener('click', () => { opener = menuBtn; if (isOpen()) closeMenu(); else openMenu(null); });
+  menuBtn.addEventListener('click', () => { opener = menuBtn; if (isOpen()) closeMenu(); else openMenu(null, { search: true }); });
   jumpBtn.addEventListener('click', () => { opener = jumpBtn; if (isOpen() && document.activeElement === findIn) closeMenu(); else openMenu(compact ? null : activeGroup(), { search: true }); });
   mega.querySelector('.cr-mega-x').addEventListener('click', () => closeMenu(true));
   mega.addEventListener('click', (e) => {
@@ -411,31 +411,120 @@
   });
   document.addEventListener('pointerdown', (e) => { if (isOpen() && !nav.contains(e.target)) closeMenu(); });
   nav.addEventListener('focusout', (e) => { if (isOpen() && e.relatedTarget && !nav.contains(e.relatedTarget)) closeMenu(); });
-  // Ctrl / ⌘ + K opens the menu with the search field focused. Pages with a search of their own (统一搜索, 数据库) already use
-  // the shortcut for it; their handlers sit on document and run first, so here (on window) a handled key is left alone.
+  // Ctrl / ⌘ + K opens or toggles the global section search menu on every page.
   window.addEventListener('keydown', (e) => {
     // Escape closes the menu wherever focus is (hovering another group can hide the link that had focus)
     if (e.key === 'Escape' && isOpen() && !e.defaultPrevented) { closeMenu(true); return; }
     if (e.key === 'Escape' && !acctPop.hidden && !e.defaultPrevented) { closeAcct(true); return; }
     if (e.defaultPrevented && !isOpen()) return;
-    if ((e.metaKey || e.ctrlKey) && !e.altKey && (e.key === 'k' || e.key === 'K')) { e.preventDefault(); opener = document.activeElement; if (isOpen() && document.activeElement === findIn) closeMenu(true); else openMenu(compact ? null : activeGroup(), { search: true }); }
+    if ((e.metaKey || e.ctrlKey) && !e.altKey && !e.shiftKey && (e.key === 'k' || e.key === 'K')) {
+      e.preventDefault();
+      if (isOpen() && document.activeElement === findIn) closeMenu(true);
+      else { if (!isOpen()) opener = document.activeElement; openMenu(compact ? null : activeGroup(), { search: true }); }
+    }
   });
-  // Search: every section, its description, keywords and sub-pages; letters and pinyin-free Chinese both work by substring.
+  // Search: tiered relevance scoring across id, localized title, alternate-language title, sub-pages, keywords and description.
   const norm = (s) => String(s).toLowerCase().replace(/\s+/g, ' ').trim();
-  const hay = new Map(ITEMS.map((x) => [x.id, norm([x.zh, x.en, x.dz, x.de, x.kw, ...x.subs.flat()].join(' '))]));
+  const groupLabel = new Map(GROUPS.map((g) => [g.id, en ? g.en : g.zh]));
+  const escRe = (s) => s.replace(/[.*+?^${}()|[\]\\]/g, '\\$&');
+  const hasWord = (text, term) => {
+    if (!text || !term) return false;
+    if (!/[a-z0-9]/i.test(term)) return text.includes(term);
+    return new RegExp(`(?:^|[^a-z0-9])${escRe(term)}(?=$|[^a-z0-9])`).test(text);
+  };
+  const SEARCH_INDEX = ITEMS.map((x, idx) => {
+    const id = norm(x.id);
+    const title = norm(en ? x.en : x.zh);
+    const altTitle = norm(en ? x.zh : x.en);
+    const subs = x.subs.map(([sz, se]) => ({ main: norm(en ? se : sz), alt: norm(en ? sz : se) }));
+    const kw = norm(x.kw);
+    const kwTokens = kw ? kw.split(' ') : [];
+    const desc = norm(en ? x.de : x.dz);
+    const altDesc = norm(en ? x.dz : x.de);
+    const hay = [id, title, altTitle, desc, altDesc, kw, ...subs.flatMap((s) => [s.main, s.alt])].join(' ');
+    return { x, idx, id, title, altTitle, subs, kw, kwTokens, desc, altDesc, hay };
+  });
+  function scoreItem(rec, q, words) {
+    if (!words.every((w) => rec.hay.includes(w))) return 0;
+    let s = 0;
+    // Whole-query tier scoring
+    if (rec.id === q || rec.title === q) s += 1000;
+    else if (rec.altTitle === q) s += 900;
+    else if (rec.title.startsWith(q)) s += hasWord(rec.title, q) ? 700 : 600;
+    else if (rec.id.startsWith(q)) s += 600;
+    else if (rec.altTitle.startsWith(q)) s += hasWord(rec.altTitle, q) ? 550 : 500;
+    else if (hasWord(rec.title, q)) s += 450;
+    else if (rec.title.includes(q)) s += 350;
+    else if (hasWord(rec.altTitle, q)) s += 320;
+    else if (rec.altTitle.includes(q)) s += 250;
+    else if (rec.subs.some((u) => u.main === q || u.alt === q || u.main.startsWith(q) || u.alt.startsWith(q))) s += 220;
+    else if (rec.subs.some((u) => u.main.includes(q) || u.alt.includes(q))) s += 180;
+    else if (rec.kwTokens.includes(q) || hasWord(rec.kw, q)) s += 140;
+    else if (rec.kw.includes(q)) s += 80;
+    else if (hasWord(rec.desc, q) || hasWord(rec.altDesc, q)) s += 50;
+    else if (rec.desc.includes(q) || rec.altDesc.includes(q)) s += 25;
+    // Per-word scoring for multi-word and partial matches
+    for (const w of words) {
+      if (rec.id === w) s += 120;
+      if (hasWord(rec.title, w)) s += 100;
+      else if (rec.title.startsWith(w)) s += 80;
+      else if (rec.title.includes(w)) s += 60;
+      if (hasWord(rec.altTitle, w)) s += 85;
+      else if (rec.altTitle.includes(w)) s += 50;
+      if (rec.subs.some((u) => u.main.includes(w) || u.alt.includes(w))) s += 45;
+      if (rec.kwTokens.includes(w) || hasWord(rec.kw, w)) s += 30;
+      else if (rec.kw.includes(w)) s += 15;
+      if (rec.desc.includes(w)) s += 10;
+      else if (rec.altDesc.includes(w)) s += 5;
+    }
+    return s;
+  }
+  const setHit = (target) => {
+    mega.querySelectorAll('.cr-item.cr-hit').forEach((a) => a.classList.remove('cr-hit'));
+    if (target) target.classList.add('cr-hit');
+  };
+  const rankRow = (x, isTop, curId) => `<div class="cr-cell cr-rank-cell" data-id="${x.id}"><a class="cr-item${isTop ? ' cr-hit' : ''}" href="${link(x.path)}" data-id="${x.id}"${x.id === curId ? ' aria-current="page"' : ''}><span class="cr-rank-main"><span class="cr-item-t"><span class="cr-rank-name">${name(x)}</span>${fresh(x)}<span class="cr-grp-tag">${groupLabel.get(x.group) || ''}</span></span><span class="cr-item-d">${en ? x.de : x.dz}</span></span><kbd class="cr-enter-hint" aria-hidden="true">Enter ↵</kbd></a></div>`;
   function filter() {
     const q = norm(findIn.value), words = q ? q.split(' ') : [];
-    let n = 0;
-    mega.querySelectorAll('.cr-cell').forEach((c) => { const ok = !words.length || words.every((w) => hay.get(c.dataset.id).includes(w)); c.hidden = !ok; if (ok) n++; });
-    mega.querySelectorAll('.cr-sec').forEach((s) => { s.hidden = !!words.length && !s.querySelector('.cr-cell:not([hidden])'); });
-    mega.querySelector('.cr-none').hidden = n > 0;
-    mega.classList.toggle('cr-all', compact || !!words.length);
-    mega.classList.toggle('cr-searching', !!words.length);
-    mega.querySelectorAll('.cr-item.cr-hit').forEach((a) => a.classList.remove('cr-hit'));
-    if (words.length) mega.querySelector('.cr-cell:not([hidden]) .cr-item')?.classList.add('cr-hit');
+    const searching = words.length > 0;
+    mega.classList.toggle('cr-all', compact || searching);
+    mega.classList.toggle('cr-searching', searching);
+    if (!searching) {
+      rankedBox.hidden = true;
+      rankedBox.innerHTML = '';
+      mega.querySelectorAll('.cr-sec').forEach((s) => { s.hidden = false; });
+      mega.querySelectorAll('.cr-sec .cr-cell').forEach((c) => { c.hidden = false; });
+      mega.querySelector('.cr-none').hidden = true;
+      setHit(null);
+      return;
+    }
+    const hits = [];
+    for (const rec of SEARCH_INDEX) {
+      const score = scoreItem(rec, q, words);
+      if (score > 0) hits.push({ rec, score });
+    }
+    hits.sort((a, b) => b.score - a.score || a.rec.idx - b.rec.idx);
+    mega.querySelectorAll('.cr-sec').forEach((s) => { s.hidden = true; });
+    mega.querySelectorAll('.cr-sec .cr-cell').forEach((c) => { c.hidden = true; });
+    mega.querySelector('.cr-none').hidden = hits.length > 0;
+    if (!hits.length) {
+      rankedBox.hidden = true;
+      rankedBox.innerHTML = '';
+      return;
+    }
+    const curId = currentId();
+    const countText = en ? `${hits.length} matching ${hits.length === 1 ? 'section' : 'sections'}` : `找到 ${hits.length} 个匹配栏目`;
+    rankedBox.innerHTML = `<div class="cr-rank-count">${countText}</div><div class="cr-rank-list">${hits.map((h, i) => rankRow(h.rec.x, i === 0, curId)).join('')}</div>`;
+    rankedBox.hidden = false;
   }
   findIn.addEventListener('input', filter);
-  const visibleLinks = () => [...mega.querySelectorAll('.cr-item, .cr-subs a, .cr-mega-pins a')].filter((a) => a.offsetParent);
+  rankedBox.addEventListener('focusin', (e) => {
+    const a = e.target.closest('.cr-item');
+    if (a) setHit(a);
+  });
+  const visibleLinks = () => (mega.classList.contains('cr-searching')
+    ? [...rankedBox.querySelectorAll('.cr-item')]
+    : [...mega.querySelectorAll('.cr-item, .cr-subs a, .cr-mega-pins a')].filter((a) => a.offsetParent));
   mega.addEventListener('keydown', (e) => {
     if (e.key === 'Escape') { e.preventDefault(); e.stopPropagation(); closeMenu(true); return; }
     if (e.target === findIn && e.key === 'Enter') { const hit = mega.querySelector('.cr-item.cr-hit') || visibleLinks()[0]; if (hit) { e.preventDefault(); hit.click(); } return; }
@@ -444,7 +533,9 @@
     if (!list.length) return;
     e.preventDefault();
     const j = e.target === findIn ? (e.key === 'ArrowDown' ? 0 : list.length - 1) : Math.max(-1, Math.min(list.length - 1, i + (e.key === 'ArrowDown' ? 1 : -1)));
-    (j < 0 ? findIn : list[j]).focus({ preventScroll: false });
+    const next = j < 0 ? findIn : list[j];
+    next.focus({ preventScroll: false });
+    if (mega.classList.contains('cr-searching')) setHit(j < 0 ? list[0] : list[j]);
   });
   addEventListener('resize', () => { if (isOpen()) place(); });
 

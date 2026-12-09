@@ -128,7 +128,7 @@
   const refreshSaved=()=>{if(persistent){loadSaved();render();}};
   addEventListener('storage',e=>{if(!e.key||e.key==='chemresearch-saved'||e.key==='chemdb-atlas-saved')refreshSaved();});
   addEventListener('pageshow',e=>{if(e.persisted)refreshSaved();});
-  document.addEventListener('keydown',e=>{if((e.ctrlKey||e.metaKey)&&e.key.toLowerCase()==='k'){e.preventDefault();$('search').focus();$('catalog').scrollIntoView();}});
+  document.addEventListener('keydown',e=>{if(e.key!=='/'||e.ctrlKey||e.metaKey||e.altKey||e.defaultPrevented)return;const t=e.target;if(t&&(t.isContentEditable||/^(INPUT|TEXTAREA|SELECT)$/.test(t.tagName)||t.closest?.('#cr-mega, dialog')))return;e.preventDefault();$('search').focus();$('catalog').scrollIntoView();});
   // 导出引用：当前筛选的结果（收藏夹视图里就是全部收藏），最多 1000 条，写成 BibTeX / RIS 或复制成文字（cite/cite.js）。
   if(window.MolAstriaCite){const cb=window.MolAstriaCite.bar(()=>matches().slice(0,1000).map(window.MolAstriaCite.fromCatalogue),{name:'molastria-catalogue',label:'引用这些结果',compact:true});cb.id='cite-results';const ex=$('export'),w=document.createElement('div');w.className='title-actions';ex.replaceWith(w);w.append(cb,ex);}
   $('export').onclick=()=>{

@@ -1765,36 +1765,83 @@ check('top bar: five groups in one row at desktop widths in both languages, a si
   await finish(p);
 });
 
-check('top bar search: Ctrl+K opens it, words in either language find sections and sub-pages, Enter opens the first hit; page searches keep their own Ctrl+K', async () => {
-  const p = await open({ viewport: { width: 1366, height: 800 } });
-  await go(p, '/manual/index.html');
-  await p.keyboard.press('Control+k');
+check('top bar search: Ctrl+K opens it on every route, / focuses local catalog search, openMenu focuses inside #cr-mega, and ranked search puts exact hits first', async () => {
+  const p = await open({ viewport: { width: 1280, height: 800 } });
+  // Ctrl+K opens #cr-mega and focuses .cr-find input on every route, with .cr-kbd visible
+  for (const route of ['/index.html', '/atlas/index.html', '/manual/index.html', '/lab/index.html', '/spectra/index.html']) {
+    await go(p, route);
+    await p.keyboard.press('Control+k');
+    assert.ok(await p.locator('#cr-mega').isVisible(), `${route}: Ctrl+K opens #cr-mega`);
+    assert.ok(await p.evaluate(() => document.activeElement.matches('.cr-find input')), `${route}: Ctrl+K focuses search input`);
+    assert.ok(await p.locator('#cr-mega .cr-kbd').isVisible(), `${route}: .cr-kbd is visible`);
+    await p.keyboard.press('Escape');
+    assert.ok(await p.locator('#cr-mega').isHidden(), `${route}: Escape closes #cr-mega`);
+  }
+  // '/' focuses local #search on / and /atlas/ (and displays <kbd>/</kbd>), without stealing '/' inside inputs
+  for (const route of ['/index.html', '/atlas/index.html']) {
+    await go(p, route);
+    assert.equal((await text(p, route === '/index.html' ? '.searchbar kbd' : '.searchbox kbd')).trim(), '/', `${route}: kbd hint is /`);
+    await p.keyboard.press('/');
+    assert.equal(await p.evaluate(() => document.activeElement.id), 'search', `${route}: / focuses #search`);
+    await p.keyboard.type('a/b');
+    assert.equal(await p.inputValue('#search'), 'a/b', `${route}: / types normally inside input`);
+    await p.fill('#search', '');
+  }
+  // Enter on Discover (desktop) moves focus into #cr-mega immediately; Escape returns focus to trigger
+  await go(p, '/index.html?lang=en');
+  await p.focus('.cr-grp-btn[data-group=find]');
+  await p.keyboard.press('Enter');
   assert.ok(await p.locator('#cr-mega').isVisible());
-  assert.ok(await p.evaluate(() => document.activeElement.matches('.cr-find input')));
-  await p.keyboard.type('fortran');
-  assert.deepEqual(await p.$$eval('.cr-cell:not([hidden])', (c) => c.map((x) => x.dataset.id)), ['programming']);
-  await p.fill('.cr-find input', 'DeepMind');
-  assert.ok((await p.$$eval('.cr-cell:not([hidden])', (c) => c.map((x) => x.dataset.id))).includes('openmodels'));
+  assert.ok(await p.evaluate(() => document.getElementById('cr-mega').contains(document.activeElement)), 'desktop Enter moves focus inside #cr-mega');
+  await p.keyboard.press('Escape');
+  assert.ok(await p.locator('#cr-mega').isHidden());
+  assert.equal(await p.evaluate(() => document.activeElement.dataset.group), 'find', 'Escape returns focus to trigger');
+  // Tiered ranked search: exact queries rank their target first with .cr-hit and Enter opens it
+  await p.keyboard.press('Control+k');
+  for (const [q, expectedId] of [['quantum', 'quantum'], ['nmr', 'nmr'], ['handbook', 'manual'], ['lab', 'lab'], ['md', 'md'], ['fortran', 'programming'], ['DeepMind', 'openmodels']]) {
+    await p.fill('.cr-find input', q);
+    const rankedIds = await p.$$eval('.cr-cell:not([hidden])', (c) => c.map((x) => x.dataset.id));
+    assert.equal(rankedIds[0], expectedId, `query "${q}" ranks ${expectedId} first (got ${rankedIds.slice(0, 3)})`);
+    assert.equal(await p.getAttribute('.cr-item.cr-hit', 'data-id'), expectedId, `query "${q}" marks ${expectedId} with .cr-hit`);
+  }
+  // ArrowDown / ArrowUp traverse ranked results in visual score order
+  await p.fill('.cr-find input', 'quantum');
+  const qIds = await p.$$eval('.cr-ranked .cr-item', (a) => a.map((x) => x.dataset.id));
+  assert.ok(qIds.length >= 2);
+  await p.keyboard.press('ArrowDown');
+  assert.equal(await p.evaluate(() => document.activeElement.dataset.id), qIds[0]);
+  await p.keyboard.press('ArrowDown');
+  assert.equal(await p.evaluate(() => document.activeElement.dataset.id), qIds[1]);
+  assert.equal(await p.getAttribute('.cr-item.cr-hit', 'data-id'), qIds[1]);
+  await p.keyboard.press('ArrowUp');
+  assert.equal(await p.evaluate(() => document.activeElement.dataset.id), qIds[0]);
+  // Clearing restores all 5 groups and removes .cr-hit
+  await p.fill('.cr-find input', '');
+  assert.equal(await p.locator('.cr-item.cr-hit').count(), 0);
+  assert.equal(await p.locator('.cr-sec:not([hidden])').count(), 5);
+  // Empty state and Enter navigation
   await p.fill('.cr-find input', '没有这样的栏目zzz');
   assert.ok(await p.locator('.cr-none').isVisible());
-  await p.fill('.cr-find input', '期刊');
+  await p.fill('.cr-find input', 'quantum');
   await p.keyboard.press('Enter');
-  await p.waitForURL(/\/journals\/index\.html/);
-  assert.equal(await p.getAttribute('.cr-mega a[data-id=journals]', 'aria-current'), 'page');
-  // the home page search keeps Ctrl+K for itself
-  await go(p, '/index.html');
-  await p.keyboard.press('Control+k');
-  assert.ok(await p.locator('#cr-mega').isHidden(), 'home search keeps the shortcut');
-  // phones: the 栏目 sheet lists every group at once and the search narrows it
+  await p.waitForURL(/\/quantum\/index\.html/);
+  assert.equal(await p.getAttribute('.cr-mega a[data-id=quantum]', 'aria-current'), 'page');
+  await p.evaluate(() => localStorage.setItem('chemhub-lang', 'zh'));
+  // phones: Enter on Sections focuses .cr-find input immediately; Escape returns focus to trigger
   const m = await open({ viewport: { width: 390, height: 844 } });
   await go(m, '/manual/index.html');
-  await m.click('.cr-menu-btn');
+  await m.focus('.cr-menu-btn');
+  await m.keyboard.press('Enter');
   assert.ok(await m.evaluate(() => document.getElementById('cr-mega').classList.contains('cr-all')));
+  assert.ok(await m.evaluate(() => document.activeElement.matches('.cr-find input')), 'mobile Enter focuses .cr-find input');
   assert.equal(await m.$$eval('.cr-sec', (s) => s.filter((x) => x.offsetHeight).length), 5);
   const box = await m.$eval('#cr-mega', (el) => { const r = el.getBoundingClientRect(); return { l: r.left, r: r.right }; });
   assert.ok(box.l >= -1 && box.r <= 391, `sheet inside the screen: ${box.l}–${box.r}`);
   await m.fill('.cr-find input', 'python');
   assert.ok((await m.$$eval('.cr-cell:not([hidden])', (c) => c.map((x) => x.dataset.id))).includes('programming'));
+  await m.keyboard.press('Escape');
+  assert.ok(await m.locator('#cr-mega').isHidden());
+  assert.ok(await m.evaluate(() => document.activeElement.classList.contains('cr-menu-btn')), 'mobile Escape returns focus to trigger');
   await finish(m);
   await finish(p);
 });
