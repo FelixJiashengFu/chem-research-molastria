@@ -31,9 +31,10 @@
   <h1><span class="zh">现在没有网络</span><span class="en" lang="en">You are offline</span></h1>
   <p><span class="zh">这个页面还没有在这台设备上打开过，联网后才能看。打开过的页面断网也能读。</span><span class="en" lang="en">This page has not been opened on this device yet, so it needs the network. Pages you have opened before can be read offline.</span></p>
   <div class="row">
-    <button type="button" onclick="location.reload()"><span class="zh">重试</span><span class="en" lang="en">Try again</span></button>
+    <button type="button" id="retry-btn"><span class="zh">重试</span><span class="en" lang="en">Try again</span></button>
     <a href="/"><span class="zh">回到首页</span><span class="en" lang="en">Home</span></a>
   </div>
 </main>
+<script>document.getElementById("retry-btn").addEventListener("click",function(){location.reload()});</script>
 </body>
 </html>
