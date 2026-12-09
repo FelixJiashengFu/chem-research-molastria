@@ -84,7 +84,7 @@
     (document.querySelector(`[data-save="${id}"]`)||$('results').querySelector('[data-save]')||$('saved-browse'))?.focus();
     toast(on?(persistent?'已收藏，保存在当前浏览器':'已收藏，本次访问期间有效'):'已取消收藏');
   }
-  function reset() {Object.assign(state,{q:'',collection:'',source:'',type:'',sort:'relevance',shown:24}); for(const k of ['q','collection','source','type','sort'])$(k==='q'?'search':k).value=state[k];render();}
+  function reset() {Object.assign(state,{q:'',collection:'',source:'',type:'',sort:'relevance',shown:24}); for(const k of ['q','collection','source','type','sort'])$(k==='q'?'search':k).value=state[k];if($('intro-q'))$('intro-q').value='';render();}
   function showDetails(id) {
     const i=items.find(x=>x.id===id);if(!i)return;
     lastFocus=document.activeElement;
@@ -106,26 +106,27 @@
   });
   $('close-details').onclick=()=>$('details').close();
   $('details').addEventListener('click',e=>{if(e.target===$('details')){const r=e.target.getBoundingClientRect();if(e.clientX<r.left||e.clientX>r.right||e.clientY<r.top||e.clientY>r.bottom)e.target.close();}});
+  const list0=()=>document.querySelectorAll('#results .result-row').length;
+  const scrollCatalog=()=>{const cat=$('catalog');cat.scrollIntoView({block:'start'});setTimeout(()=>{if(Math.abs(cat.getBoundingClientRect().top)>140)cat.scrollIntoView({block:'start'});},900);};
   document.addEventListener('click',e=>{
     const detail=e.target.closest('[data-detail]');if(detail){showDetails(detail.dataset.detail);return;}
     const save=e.target.closest('[data-save]');if(save){toggleSaved(save.dataset.save);return;}
-    const quick=e.target.closest('[data-query]');if(quick){state.q=quick.dataset.query;$('search').value=state.q;state.shown=24;render();}
+    const quick=e.target.closest('[data-query]');if(quick){state.q=quick.dataset.query;$('search').value=state.q;if($('intro-q'))$('intro-q').value=state.q;state.shown=24;render();web?.update(state.q,list0(),{now:true});if(quick.closest('.hero-try'))scrollCatalog();}
   });
   $('source').innerHTML+=[...sources.values()].map(s=>`<option value="${esc(s.id)}">${esc(s.name)} (${format(s.itemCount)})</option>`).join('');
   $('type').innerHTML+=[...new Set(items.map(i=>i.type))].map(t=>`<option value="${esc(t)}">${esc(labels[t]||t)}</option>`).join('');
   for(const k of ['collection','source','type','sort']) {if(![...$(k).options].some(o=>o.value===state[k]))state[k]='';$(k).value=state[k];$(k).addEventListener('change',()=>{state[k]=$(k).value;state.shown=24;render();});}
   $('search').value=state.q;
   // Typing waits 140 ms after the last key before redrawing the list: on a mid-range phone a full redraw takes ~200 ms, and doing it per key made typing lag.
-  const list0=()=>document.querySelectorAll('#results .result-row').length;
   $('search').addEventListener('keydown',e=>{if(e.key==='Enter'){runSearch($('search').value);web?.update(state.q,list0(),{now:true});}});
   let typing;const runSearch=v=>{clearTimeout(typing);state.q=v.trim();state.shown=24;render();},later=v=>{clearTimeout(typing);typing=setTimeout(()=>runSearch(v),140);};
   $('search').addEventListener('input',()=>later($('search').value));
   // The search box at the top of the page feeds the same list; Enter (or the button) jumps down to the results.
-  const introQ=$('intro-q');if(introQ){introQ.value=state.q;introQ.addEventListener('input',()=>{$('search').value=introQ.value;later(introQ.value);});$('intro-search').addEventListener('submit',e=>{e.preventDefault();$('search').value=introQ.value;runSearch(introQ.value);web?.update(state.q,list0(),{now:true});introQ.blur();const cat=$('catalog');cat.scrollIntoView({block:'start'});setTimeout(()=>{if(Math.abs(cat.getBoundingClientRect().top)>140)cat.scrollIntoView({block:'start'});},900);});}
+  const introQ=$('intro-q');if(introQ){introQ.value=state.q;introQ.addEventListener('input',()=>{$('search').value=introQ.value;later(introQ.value);});$('intro-search').addEventListener('submit',e=>{e.preventDefault();$('search').value=introQ.value;runSearch(introQ.value);web?.update(state.q,list0(),{now:true});introQ.blur();scrollCatalog();});}
   $('next-ai').onclick=()=>window.ChemHub?.loadAI().then(ai=>ai.openDrawer({mode:'free',question:state.q})).catch(e=>alert(e.message));
   $('reset').onclick=reset;$('empty-reset').onclick=reset;$('saved-browse').onclick=reset;$('more').onclick=()=>{state.shown+=24;render();};
   // The 收藏夹 button opens this page's saved-items view in place (内容范围 = 收藏夹) with every favourite listed.
-  $('fav-open').onclick=()=>{Object.assign(state,{q:'',collection:'saved',source:'',type:'',shown:24});$('search').value='';for(const k of ['collection','source','type'])$(k).value=state[k];render();document.querySelector('.filterbar').scrollIntoView({block:'start'});};
+  $('fav-open').onclick=()=>{Object.assign(state,{q:'',collection:'saved',source:'',type:'',shown:24});$('search').value='';if($('intro-q'))$('intro-q').value='';for(const k of ['collection','source','type'])$(k).value=state[k];render();document.querySelector('.filterbar').scrollIntoView({block:'start'});};
   // Favourites changed elsewhere (another tab, or the database page before Back restored this page from the cache).
   const refreshSaved=()=>{if(persistent){loadSaved();render();}};
   addEventListener('storage',e=>{if(!e.key||e.key==='chemresearch-saved'||e.key==='chemdb-atlas-saved')refreshSaved();});
