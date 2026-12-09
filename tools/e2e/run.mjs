@@ -1633,15 +1633,44 @@ check('handbook: its own page, Chinese and English chapters, the choice is remem
   await p.reload({ waitUntil: 'networkidle' });
   await p.waitForSelector('#guide-article h1');
   assert.equal(await text(p, '#guide-article h1'), 'Metabolites, natural products & reaction pathways');
-  // English chapters keep Chinese only in the title subtitle and in names given in parentheses.
-  const left = await p.evaluate(() => window.CHEMDB_GUIDES_EN.guides.flatMap((g) => g.html.replace(/<div class="en" lang="zh-CN">[^<]*<\/div>/g, '').replace(/\([^)]*\)/g, '').match(/[一-鿿]+/g) || []));
+  // English chapters keep Chinese only in names given in parentheses (no Chinese title subtitles).
+  assert.equal(await p.evaluate(() => window.CHEMDB_GUIDES_EN.guides.filter((g) => /<div class="en"/.test(g.html)).length), 0);
+  const left = await p.evaluate(() => window.CHEMDB_GUIDES_EN.guides.flatMap((g) => g.html.replace(/\([^)]*\)/g, '').match(/[一-鿿]+/g) || []));
   assert.deepEqual(left, []);
+  // Selecting the active site language clears the override instead of storing a redundant value.
+  await p.click('[data-guide-lang=zh]');
+  assert.equal(await p.getAttribute('#guide-article', 'lang'), 'zh-CN');
+  assert.equal(await p.evaluate(() => localStorage.getItem('molastria-guide-lang')), null);
+  // Switching site language via #cr-lang (zh -> en) switches the handbook and persists across reloads without a sticky override.
+  await Promise.all([p.waitForNavigation({ waitUntil: 'networkidle' }), p.click('#cr-lang')]);
+  await p.waitForSelector('#guide-article h1');
+  assert.equal(await p.evaluate(() => localStorage.getItem('chemhub-lang')), 'en');
+  assert.equal(await p.getAttribute('#guide-article', 'lang'), 'en');
+  assert.equal(await p.getAttribute('[data-guide-lang=en]', 'aria-pressed'), 'true');
+  assert.equal(await p.evaluate(() => localStorage.getItem('molastria-guide-lang')), null);
+  await p.reload({ waitUntil: 'networkidle' });
+  await p.waitForSelector('#guide-article h1');
+  assert.equal(await p.getAttribute('#guide-article', 'lang'), 'en');
+  assert.equal(await p.evaluate(() => localStorage.getItem('molastria-guide-lang')), null);
   await finish(p);
   const en = await open();
   await go(en, '/manual/index.html?lang=en#p00-cover');
   await en.waitForSelector('#guide-article h1');
   assert.match(await text(en, '#guide-article h1'), /^103 entry points/);
   assert.equal(await en.getAttribute('[data-guide-lang=en]', 'aria-pressed'), 'true');
+  // Switching back (en -> zh) via #cr-lang drops ?lang=en, clears any older override, and keeps Chinese across reloads.
+  await en.evaluate(() => localStorage.setItem('molastria-guide-lang', 'zh:en'));
+  await Promise.all([en.waitForNavigation({ waitUntil: 'networkidle' }), en.click('#cr-lang')]);
+  await en.waitForSelector('#guide-article h1');
+  assert.ok(!en.url().includes('lang=en'), 'query lang=en dropped after switching to Chinese');
+  assert.equal(await en.evaluate(() => localStorage.getItem('chemhub-lang')), 'zh');
+  assert.equal(await en.getAttribute('#guide-article', 'lang'), 'zh-CN');
+  assert.equal(await en.getAttribute('[data-guide-lang=zh]', 'aria-pressed'), 'true');
+  assert.equal(await en.evaluate(() => localStorage.getItem('molastria-guide-lang')), null);
+  await en.reload({ waitUntil: 'networkidle' });
+  await en.waitForSelector('#guide-article h1');
+  assert.equal(await en.getAttribute('#guide-article', 'lang'), 'zh-CN');
+  assert.equal(await en.evaluate(() => localStorage.getItem('molastria-guide-lang')), null);
   await finish(en);
 });
 

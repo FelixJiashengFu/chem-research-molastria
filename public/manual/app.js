@@ -19,9 +19,15 @@
   function setGuideLang(lang) {
     if (!hasEnglish || lang === guideLang) return;
     guideLang = lang;
-    try { localStorage.setItem('molastria-guide-lang', `${siteLang}:${lang}`); } catch {}
+    try {
+      if (lang === siteLang) localStorage.removeItem('molastria-guide-lang');
+      else localStorage.setItem('molastria-guide-lang', `${siteLang}:${lang}`);
+    } catch {}
     renderGuide();
   }
+  document.addEventListener('molastria:lang-switch', () => {
+    try { localStorage.removeItem('molastria-guide-lang'); } catch {}
+  });
   function renderGuide() {
     const { list, labels } = guideText();
     $('#guide-lang').hidden = !hasEnglish;
