@@ -695,6 +695,7 @@
 .cai-modes button{flex:1;min-width:0;font:600 12.5px/1.35 var(--font-sans);padding:7px 10px;border:0;border-radius:9px;background:transparent;color:var(--muted);cursor:pointer;transition:background .18s,color .18s,box-shadow .18s}
 .cai-modes button:hover{color:var(--ink)}
 .cai-modes button[aria-selected=true]{background:var(--cai-raise);color:var(--ink);box-shadow:0 1px 2px rgb(0 0 0/.08),0 2px 8px rgb(0 0 0/.06)}
+.cai-panel{flex:1;min-height:0;display:flex;flex-direction:column}
 .cai-log{flex:1;overflow-y:auto;padding:18px 16px 12px;display:flex;flex-direction:column;gap:18px;overscroll-behavior:contain;scrollbar-width:thin}
 .cai-msg{max-width:100%}
 .cai-msg.user{align-self:flex-end;max-width:85%;background:var(--accent);color:var(--accent-ink);border-radius:18px 18px 6px 18px;padding:9px 14px;white-space:pre-wrap;overflow-wrap:anywhere;box-shadow:0 2px 10px color-mix(in srgb,var(--accent) 20%,transparent)}
@@ -730,7 +731,7 @@
 .cai-mascots-grid button{display:flex;flex-direction:column;align-items:center;gap:4px;padding:10px 4px 8px;border:1px solid var(--line);border-radius:12px;background:var(--paper);color:var(--ink);cursor:pointer;font:inherit}
 .cai-mascots-grid button:hover{border-color:var(--accent-2)}
 .cai-mascots-grid button[aria-checked=true]{border-color:var(--gold);background:var(--gold-soft)}
-.cai-mascots-grid button:focus-visible{outline:3px solid var(--gold);outline-offset:1px}
+.cai-mascots-grid button:focus-visible{outline:2px solid var(--accent-text);outline-offset:2px}
 .cai-mascots-grid .cai-orb{width:40px;height:40px;border-radius:13px}
 .cai-mascots-grid b{font-size:12.5px;font-weight:600}
 .cai-mascots-grid small{font-size:11px;color:var(--muted)}
@@ -784,6 +785,8 @@
 .cai-busy::after{content:"";position:absolute;inset:0;margin:auto;width:20px;height:20px;border-radius:50%;border:2px solid var(--line-strong);border-top-color:var(--accent);animation:cai-spin .8s linear infinite}
 @keyframes cai-spin{to{transform:rotate(360deg)}}
 .cai-tray-note{flex-basis:100%;color:var(--muted);font-size:12px;line-height:1.45}
+.cai-tray-status{color:var(--muted);font-size:12px;line-height:1.45;padding:0 4px 6px}
+.cai-tray-status:empty{padding:0;min-height:0}
 .cai-drawer[data-drop] .cai-box{border-color:var(--accent);box-shadow:0 0 0 3px color-mix(in srgb,var(--accent) 30%,transparent)}
 .cai-doc{position:relative;display:flex;align-items:center;gap:8px;max-width:100%;min-width:0;height:58px;box-sizing:border-box;padding:0 34px 0 11px;border-radius:12px;border:1px solid var(--line-strong);background:var(--soft,rgb(127 127 127/.12));color:var(--muted)}
 .cai-doc>span{display:grid;min-width:0}
@@ -818,7 +821,9 @@
 .cai-hello{position:absolute;left:0;right:0;bottom:0;margin:0;text-align:center;opacity:0;animation:cai-hello 5s ease-out both}
 .cai-hello .cai-name{font-size:32px;color:var(--ink)}
 .cai-hello small{display:block;margin-top:8px;font-size:13px;color:var(--ink-2)}
-.cai-skip{position:absolute;right:16px;bottom:max(14px,env(safe-area-inset-bottom));font-size:11.5px;color:var(--muted)}
+.cai-skip{position:absolute;right:16px;bottom:max(14px,env(safe-area-inset-bottom));padding:6px 12px;border:1px solid var(--line-strong);border-radius:999px;background:var(--surface);color:var(--muted);font:500 12px/1.2 var(--font-sans);cursor:pointer}
+.cai-skip:hover{color:var(--ink);border-color:var(--accent-2);background:var(--surface-2)}
+.cai-skip:focus-visible{outline:2px solid var(--accent-2);outline-offset:2px}
 /* hop in three times (squash on landing), spin once, then tilt into a pose */
 @keyframes cai-hop{0%{transform:translate(-170px,40px) scale(.5) rotate(-24deg);opacity:0}8%{transform:translate(-96px,-74px) scale(.78) rotate(-10deg);opacity:1}14%{transform:translate(-44px,0) scale(1.07,.86)}20%{transform:translate(-14px,-62px) scale(.95,1.06)}26%{transform:translate(8px,0) scale(1.07,.88)}31%{transform:translate(14px,-34px) scale(.97,1.04)}36%{transform:translate(0,0) scale(1.05,.93)}41%{transform:translate(0,0) scale(1)}45%{transform:translate(0,-28px) rotate(0)}61%{transform:translate(0,-28px) rotate(360deg)}67%{transform:translate(0,0) scale(1.07,.9) rotate(360deg)}73%,100%{transform:translate(0,0) scale(1.08) rotate(352deg)}}
 @keyframes cai-floor{0%{opacity:0;transform:translateX(-170px) scale(.4)}8%{opacity:.5;transform:translateX(-96px) scale(.5)}14%{opacity:1;transform:translateX(-44px) scale(1.1)}20%{transform:translateX(-14px) scale(.6)}26%{transform:translateX(8px) scale(1.1)}31%{transform:translateX(14px) scale(.78)}36%,41%{transform:translateX(0) scale(1.06)}45%,61%{transform:scale(.74)}67%{transform:scale(1.12)}73%,100%{opacity:1;transform:scale(1)}}
@@ -868,7 +873,7 @@
   let dialog = null;
   function openSettings() {
     installStyles();
-    endFilm();
+    endFilm({ focusInput: false });
     if (!dialog) {
       dialog = document.createElement('dialog');
       dialog.className = 'cai-settings';
@@ -889,8 +894,8 @@
       </div>
       <label class="cai-field" data-for="custom">常用服务商<select name="vendor"><option value="">手动填写接口地址</option>${VENDORS.map(([id, label]) => `<option value="${id}" ${vendorOf(s.customBase)?.[0] === id ? 'selected' : ''}>${esc(label)}</option>`).join('')}</select></label>
       <label class="cai-field" data-for="custom">接口地址（OpenAI 兼容，到 /v1 为止）<input type="url" name="customBase" placeholder="https://example.com/v1" value="${esc(s.customBase)}"></label>
-      <label class="cai-field" data-for="custom">模型 ID<span class="cai-key"><input type="text" name="customModel" list="cai-models" placeholder="填好 key 后点「获取模型列表」" value="${esc(s.models.custom)}" autocomplete="off" spellcheck="false"><button type="button" class="cai-btn" data-act="models">获取模型列表</button></span><datalist id="cai-models"></datalist></label>
-      <label class="cai-field" data-for="key">API key <span class="cai-key"><input type="password" name="key" autocomplete="off" spellcheck="false"><button type="button" class="cai-btn" data-act="reveal">显示</button></span><a data-keyurl target="_blank" rel="noopener noreferrer" style="font-size:12px;color:var(--accent-text)"></a></label>
+      <div class="cai-field" data-for="custom"><label for="cai-custom-model">模型 ID</label><div class="cai-key"><input id="cai-custom-model" type="text" name="customModel" list="cai-models" placeholder="填好 key 后点「获取模型列表」" value="${esc(s.models.custom)}" autocomplete="off" spellcheck="false"><button type="button" class="cai-btn" data-act="models">获取模型列表</button></div><datalist id="cai-models"></datalist></div>
+      <div class="cai-field" data-for="key"><label for="cai-api-key">API key</label><div class="cai-key"><input id="cai-api-key" type="password" name="key" autocomplete="off" spellcheck="false"><button type="button" class="cai-btn" data-act="reveal" aria-pressed="false">显示</button></div><a data-keyurl target="_blank" rel="noopener noreferrer" style="font-size:12px;color:var(--accent-text)"></a></div>
       <label class="cai-check" data-for="key"><input type="checkbox" name="remember" ${s.remember ? 'checked' : ''}><span>在这台设备上记住 key（存入本浏览器的 localStorage）。不勾选时，关掉标签页后 key 即清除。公用电脑请不要勾选。</span></label>
       <div class="cai-status" role="status" aria-live="polite"></div>
       <div class="cai-actions"><button type="button" class="cai-btn" data-act="test">测试连接</button><button type="button" class="cai-btn danger" data-act="clear">清除 key</button><span class="cai-sp"></span><button type="button" class="cai-btn" data-act="cancel">取消</button><button type="submit" class="cai-btn primary" data-act="save">保存</button></div>
@@ -947,7 +952,7 @@
       const act = e.target.closest('[data-act]')?.dataset.act;
       if (!act || act === 'save') return;
       if (act === 'cancel') { dialog.close(); return; }
-      if (act === 'reveal') { f.key.type = f.key.type === 'password' ? 'text' : 'password'; e.target.textContent = f.key.type === 'password' ? '显示' : '隐藏'; return; }
+      if (act === 'reveal') { f.key.type = f.key.type === 'password' ? 'text' : 'password'; e.target.textContent = f.key.type === 'password' ? '显示' : '隐藏'; e.target.setAttribute('aria-pressed', String(f.key.type === 'text')); return; }
       if (act === 'clear') { f.key.value = ''; const id = current(); save(s, { [id]: '' }); setStatus('已清除这个服务商的 key。', 'ok'); return; }
       if (act === 'models') {
         if (!f.customBase.value.trim()) { setStatus('先选服务商或填写接口地址。', 'err'); return; }
@@ -1035,28 +1040,35 @@
     && document.documentElement.dataset.logoMotion !== 'off'
     && safe(() => localStorage.getItem('chemhub-logo-motion'), null) !== 'off';
   function playFilm(force = false) {
-    if (film || (!force && !filmAllowed())) return;
+    if (film || (!force && !filmAllowed())) return false;
     let el = drawer.querySelector('.cai-film');
     if (!el) {
       el = document.createElement('div');
       el.className = 'cai-film';
-      el.setAttribute('aria-hidden', 'true');
-      el.addEventListener('pointerdown', () => endFilm());
+      el.addEventListener('pointerdown', (e) => { e.preventDefault(); endFilm(); });
       drawer.append(el);
     }
     const m = mascotOf(), en = document.documentElement.lang === 'en';
     // a fresh copy each time restarts every animation
-    el.innerHTML = `<div class="cai-stage" translate="no"><i class="cai-floor"></i>${[1, 2, 3, 4, 5, 6].map((n) => `<i class="cai-star s${n}"></i>`).join('')}<span class="cai-orb cai-hero" data-mascot="${m.id}">${mascotSvg()}</span><p class="cai-hello"><span class="cai-name">MolAstria</span><small>${en ? `${m.en} is here to help` : `${m.zh}来陪你做研究了`}</small></p></div><span class="cai-skip" translate="no">${en ? 'Click or press Esc to skip' : '点击或按 Esc 跳过'}</span>`;
+    el.innerHTML = `<div class="cai-stage" translate="no"><i class="cai-floor" aria-hidden="true"></i>${[1, 2, 3, 4, 5, 6].map((n) => `<i class="cai-star s${n}" aria-hidden="true"></i>`).join('')}<span class="cai-orb cai-hero" data-mascot="${m.id}" aria-hidden="true">${mascotSvg()}</span><p class="cai-hello"><span class="cai-name">MolAstria</span><small>${en ? `${m.en} is here to help` : `${m.zh}来陪你做研究了`}</small></p></div><button type="button" class="cai-skip" translate="no">${en ? 'Click or press Esc to skip' : '点击或按 Esc 跳过'}</button>`;
+    el.querySelector('.cai-skip').addEventListener('click', (e) => { e.stopPropagation(); endFilm(); });
+    el.removeAttribute('aria-hidden');
     el.dataset.state = 'play';
     el.hidden = false;
     const run = film = { el, timer: setTimeout(() => { if (film === run) endFilm(); }, FILM_MS - 450) };
+    el.querySelector('.cai-skip')?.focus({ preventScroll: true });
+    return true;
   }
-  function endFilm() {
+  function endFilm({ focusInput = true } = {}) {
     const f = film;
     if (!f) return;
     film = null;
     clearTimeout(f.timer);
     f.el.dataset.state = 'out';
+    f.el.setAttribute('aria-hidden', 'true');
+    if (focusInput && drawer?.dataset.open === 'true' && !document.querySelector('dialog[open]')) {
+      drawer.querySelector('#cai-input')?.focus({ preventScroll: true });
+    }
     setTimeout(() => { if (!film) { f.el.hidden = true; f.el.innerHTML = ''; } }, 480);
   }
 
@@ -1067,15 +1079,35 @@
     drawer.setAttribute('role', 'dialog');
     drawer.setAttribute('aria-modal', 'false');
     drawer.setAttribute('aria-labelledby', 'cai-title');
-    drawer.innerHTML = `<div class="cai-grip" role="separator" aria-orientation="vertical" aria-label="拖动调整宽度" title="拖动调整宽度，双击恢复默认" tabindex="0"></div><div class="cai-head"><button type="button" class="cai-orb cai-orb-btn" data-act="mascot" data-mascot="${mascotOf().id}" aria-haspopup="true" aria-expanded="false" title="更换助手的形象" aria-label="更换助手的形象">${mascotSvg()}</button><div class="cai-mascots" role="menu" aria-label="选择助手的形象" hidden translate="no"></div><div class="cai-id"><h2 id="cai-title">AI 研究助手</h2><button type="button" class="cai-chip" data-act="settings" title="切换服务商或模型"><span></span>${svgIcon(ICON.caret, 14)}</button></div><div class="cai-tools"><button type="button" class="cai-ib" data-act="clear" title="清空对话" aria-label="清空对话">${svgIcon(ICON.reset)}</button><button type="button" class="cai-ib" data-act="settings" title="AI 设置" aria-label="AI 设置">${svgIcon(ICON.tune)}</button><button type="button" class="cai-ib" data-act="close" title="关闭" aria-label="关闭">${svgIcon(ICON.close)}</button></div></div>
-      <div class="cai-modes" role="tablist" aria-label="提问方式"><button type="button" role="tab" data-mode="catalog">问目录（带出处）</button><button type="button" role="tab" data-mode="free">自由提问</button></div>
-      <div class="cai-log" aria-live="polite"></div>
-      <form class="cai-compose"><label class="cai-sr" for="cai-input">输入问题</label><div class="cai-box"><div class="cai-tray" hidden></div><textarea id="cai-input" rows="2" placeholder="输入问题，回车发送，Shift+回车换行；可以粘贴图片、拖进文件"></textarea><div class="cai-row"><label class="cai-attach" title="附上文件或照片：PDF、Word、Excel、PPT、文本、代码、结构和计算输出（拍照、相册，或直接粘贴、拖进来）"><input type="file" multiple data-attach class="cai-sr"><span class="cai-sr">附上文件或照片</span>${svgIcon(ICON.clip, 18)}</label><button type="button" class="cai-attach cai-mic" data-act="mic" aria-pressed="false" title="${canListen() ? '语音输入：点一下开始说，再点一下停' : '语音输入'}"><span class="cai-sr">语音输入</span>${svgIcon(ICON.mic, 18)}</button><small data-hint></small><button type="button" class="cai-stop" data-act="stop" hidden>停止</button><button type="submit" class="cai-send" title="发送" aria-label="发送">${svgIcon(ICON.send)}</button></div></div></form>`;
+    drawer.innerHTML = `<div class="cai-grip" role="separator" aria-orientation="vertical" aria-label="拖动调整宽度" title="拖动调整宽度，双击恢复默认" tabindex="0"></div><div class="cai-head"><button type="button" class="cai-orb cai-orb-btn" data-act="mascot" data-mascot="${mascotOf().id}" aria-haspopup="dialog" aria-expanded="false" title="更换助手的形象" aria-label="更换助手的形象">${mascotSvg()}</button><div class="cai-mascots" role="dialog" aria-labelledby="cai-mascots-title" hidden translate="no"></div><div class="cai-id"><h2 id="cai-title">AI 研究助手</h2><button type="button" class="cai-chip" data-act="settings" title="切换服务商或模型"><span></span>${svgIcon(ICON.caret, 14)}</button></div><div class="cai-tools"><button type="button" class="cai-ib" data-act="clear" title="清空对话" aria-label="清空对话">${svgIcon(ICON.reset)}</button><button type="button" class="cai-ib" data-act="settings" title="AI 设置" aria-label="AI 设置">${svgIcon(ICON.tune)}</button><button type="button" class="cai-ib" data-act="close" title="关闭" aria-label="关闭">${svgIcon(ICON.close)}</button></div></div>
+      <div class="cai-modes" role="tablist" aria-label="提问方式"><button type="button" role="tab" id="cai-tab-catalog" data-mode="catalog" aria-controls="cai-panel" aria-selected="true" tabindex="0">问目录（带出处）</button><button type="button" role="tab" id="cai-tab-free" data-mode="free" aria-controls="cai-panel" aria-selected="false" tabindex="-1">自由提问</button></div>
+      <div class="cai-panel" id="cai-panel" role="tabpanel" aria-labelledby="cai-tab-catalog"><div class="cai-log" id="cai-log" role="log" aria-live="off"></div></div>
+      <div class="cai-log-status cai-sr" role="status" aria-live="polite" aria-atomic="true"></div>
+      <form class="cai-compose"><div class="cai-tray-status cai-tray-note" role="status" aria-live="polite" aria-atomic="true"></div><label class="cai-sr" for="cai-input">输入问题</label><div class="cai-box"><div class="cai-tray" hidden></div><textarea id="cai-input" rows="2" placeholder="输入问题，回车发送，Shift+回车换行；可以粘贴图片、拖进文件"></textarea><div class="cai-row"><label class="cai-attach" title="附上文件或照片：PDF、Word、Excel、PPT、文本、代码、结构和计算输出（拍照、相册，或直接粘贴、拖进来）"><input type="file" multiple data-attach class="cai-sr"><span class="cai-sr">附上文件或照片</span>${svgIcon(ICON.clip, 18)}</label><button type="button" class="cai-attach cai-mic" data-act="mic" aria-pressed="false" title="${canListen() ? '语音输入：点一下开始说，再点一下停' : '语音输入'}"><span class="cai-sr">语音输入</span>${svgIcon(ICON.mic, 18)}</button><small data-hint></small><button type="button" class="cai-stop" data-act="stop" hidden>停止</button><button type="submit" class="cai-send" title="发送" aria-label="发送">${svgIcon(ICON.send)}</button></div></div></form>`;
     document.body.append(drawer);
     setupGrip(drawer.querySelector('.cai-grip'));
     // Typing in the panel while the film plays skips it (Esc is handled below, so it skips instead of closing).
-    drawer.addEventListener('keydown', (e) => { if (film && e.key !== 'Escape') endFilm(); });
+    drawer.addEventListener('keydown', (e) => {
+      if (!film || e.key === 'Escape' || e.key === 'Tab' || e.key === 'Shift' || e.key === 'Control' || e.key === 'Alt' || e.key === 'Meta') return;
+      if (e.key === 'Enter' || e.key === ' ') e.preventDefault();
+      endFilm();
+    });
     addEventListener('molastria:logo-motion', (e) => { if (!e.detail?.on) endFilm(); });
+    drawer.querySelector('.cai-modes').addEventListener('keydown', (e) => {
+      const tabs = [...drawer.querySelectorAll('.cai-modes [role="tab"]')];
+      const i = tabs.indexOf(document.activeElement);
+      if (i < 0) return;
+      let next = -1;
+      if (e.key === 'ArrowRight') next = (i + 1) % tabs.length;
+      else if (e.key === 'ArrowLeft') next = (i - 1 + tabs.length) % tabs.length;
+      else if (e.key === 'Home') next = 0;
+      else if (e.key === 'End') next = tabs.length - 1;
+      if (next < 0) return;
+      e.preventDefault();
+      mode = tabs[next].dataset.mode;
+      renderLog();
+      tabs[next].focus();
+    });
     drawer.addEventListener('click', (e) => {
       const act = e.target.closest('[data-act]')?.dataset.act;
       if (act === 'close') { voice.cancel(); closeDrawer(); }
@@ -1103,8 +1135,17 @@
       if (menu.hidden) return;
       if (e.key === 'Escape') { e.stopPropagation(); toggleMascots(false); drawer.querySelector('.cai-orb-btn').focus(); return; }
       const opts = [...menu.querySelectorAll('[data-mascot-pick]')], i = opts.indexOf(document.activeElement);
+      if (i < 0) return;
+      let nextIdx = -1;
       const k = { ArrowRight: 1, ArrowDown: 3, ArrowLeft: -1, ArrowUp: -3 }[e.key];
-      if (k && i >= 0) { e.preventDefault(); opts[(i + k + opts.length) % opts.length].focus(); }
+      if (k) nextIdx = (i + k + opts.length) % opts.length;
+      else if (e.key === 'Home') nextIdx = 0;
+      else if (e.key === 'End') nextIdx = opts.length - 1;
+      if (nextIdx >= 0) {
+        e.preventDefault();
+        opts.forEach((o, idx) => o.setAttribute('tabindex', idx === nextIdx ? '0' : '-1'));
+        opts[nextIdx].focus();
+      }
     });
     const input = drawer.querySelector('textarea');
     input.addEventListener('keydown', (e) => { if (e.key === 'Enter' && !e.shiftKey && !e.isComposing) { e.preventDefault(); drawer.querySelector('form').requestSubmit(); } });
@@ -1144,6 +1185,7 @@
   let attaching = 0, voice = { toggle() {}, stop() {}, cancel() {}, active: () => false };
   const isImage = (f) => /^image\//i.test(f.type || '') || /\.(jpe?g|png|gif|webp|heic|heif|bmp|avif)$/i.test(f.name || '');
   async function attach(files) {
+    const beforeCount = attached.length + docs.length;
     const pics = files.filter(isImage), rest = files.filter((f) => !isImage(f));
     const room = MAX_IMAGES - attached.length, docRoom = 4 - docs.length;
     let note = pics.length > room ? T(`一次最多附 ${MAX_IMAGES} 张图。`) : rest.length > docRoom ? T('一次最多附 4 个文件。') : '';
@@ -1166,7 +1208,7 @@
       const v = visionModel();
       renderTray(note || (v ? T(`现在的模型不能看图，这一问会改用 ${v}。`) : T('现在选的模型不能看图。在 AI 设置里换成 DeepSeek V4.1 Flash-1017 或 Meta Muse Spark 再发送。')));
     }
-    drawer.querySelector('textarea').focus({ preventScroll: true });
+    if (attached.length + docs.length > beforeCount && !note) drawer.querySelector('textarea').focus({ preventScroll: true });
   }
   /** What the attached documents will cost: cut to fit, and (hosted allowance) how many answers they count as. */
   function filesNote() {
@@ -1181,12 +1223,13 @@
   function renderTray(note = '') {
     const tray = drawer?.querySelector('.cai-tray');
     if (!tray) return;
-    tray.hidden = !attached.length && !docs.length && !attaching && !note;
     if (!note && docs.length) note = filesNote();
+    tray.hidden = !attached.length && !docs.length && !attaching;
     tray.innerHTML = docs.map((d, i) => `<span class="cai-doc" title="${esc(d.name)}">${svgIcon(ICON.doc, 16)}<span><b translate="no">${esc(d.name)}</b><small>${esc(T(d.label))} · ${esc(T(`共 ${d.total.toLocaleString()} 字`))}${d.pages ? ` · ${esc(T(`共 ${d.pages} 页`))}` : ''}</small></span><button type="button" data-act="undoc" data-i="${i}" title="${esc(T('移除这个文件'))}" aria-label="${esc(T('移除这个文件'))}">${svgIcon(ICON.close, 12)}</button></span>`).join('')
       + attached.map((a, i) => `<span class="cai-thumb"><img src="${a.thumb}" alt="${esc(T(`附图 ${i + 1}`))}"><button type="button" data-act="unattach" data-i="${i}" title="${esc(T('移除这张图'))}" aria-label="${esc(T('移除这张图'))}">${svgIcon(ICON.close, 12)}</button></span>`).join('')
-      + (attaching ? `<span class="cai-thumb cai-busy" role="status" aria-label="${esc(T('正在读取文件'))}"></span>` : '')
-      + (note ? `<small class="cai-tray-note">${esc(note)}</small>` : '');
+      + (attaching ? `<span class="cai-thumb cai-busy" role="status" aria-label="${esc(T('正在读取文件'))}"></span>` : '');
+    const status = drawer.querySelector('.cai-tray-status');
+    if (status) status.textContent = note || '';
   }
   function toggleMascots(open) {
     const menu = drawer?.querySelector('.cai-mascots'), btn = drawer?.querySelector('.cai-orb-btn');
@@ -1194,7 +1237,7 @@
     const show = open ?? menu.hidden;
     if (show) {
       const en = document.documentElement.lang === 'en';
-      menu.innerHTML = `<p class="cai-mascots-h">${en ? 'Who keeps you company?' : '选一位陪你做研究的伙伴'}</p><div class="cai-mascots-grid">${MASCOTS.map((m) => `<button type="button" role="menuitemradio" aria-checked="${m.id === mascot}" data-mascot-pick="${m.id}"><span class="cai-orb" data-mascot="${m.id}" aria-hidden="true">${mascotSvg(m.id)}</span><b>${en ? m.en : m.zh}</b><small>${m.note[en ? 1 : 0]}</small></button>`).join('')}</div><div class="cai-intro-row"><label><input type="checkbox" data-intro-toggle ${introOn() ? 'checked' : ''}><span>${en ? 'Entrance animation when the panel opens' : '打开面板时的进场动画'}</span></label><button type="button" data-intro-play>${en ? 'Play once' : '看一遍'}</button></div>`;
+      menu.innerHTML = `<p class="cai-mascots-h" id="cai-mascots-title">${en ? 'Who keeps you company?' : '选一位陪你做研究的伙伴'}</p><div class="cai-mascots-grid" role="radiogroup" aria-labelledby="cai-mascots-title">${MASCOTS.map((m) => `<button type="button" role="radio" aria-checked="${m.id === mascot}" tabindex="${m.id === mascot ? '0' : '-1'}" data-mascot-pick="${m.id}"><span class="cai-orb" data-mascot="${m.id}" aria-hidden="true">${mascotSvg(m.id)}</span><b>${en ? m.en : m.zh}</b><small>${m.note[en ? 1 : 0]}</small></button>`).join('')}</div><div class="cai-intro-row"><label><input type="checkbox" data-intro-toggle ${introOn() ? 'checked' : ''}><span>${en ? 'Entrance animation when the panel opens' : '打开面板时的进场动画'}</span></label><button type="button" data-intro-play>${en ? 'Play once' : '看一遍'}</button></div>`;
     }
     menu.hidden = !show;
     btn?.setAttribute('aria-expanded', String(show));
@@ -1256,9 +1299,21 @@
     drawer.querySelector('[data-hint]').textContent = mode === 'catalog' ? '先检索本站目录，再由 AI 作答并标注出处' : '直接与模型对话，不检索目录';
     renderLog();
   }
+  function announceLog(text) {
+    const el = drawer?.querySelector('.cai-log-status');
+    if (!el) return;
+    el.textContent = '';
+    requestAnimationFrame(() => { el.textContent = text; });
+  }
   function renderLog() {
     if (!drawer) return;
-    drawer.querySelectorAll('[data-mode]').forEach((b) => b.setAttribute('aria-selected', String(b.dataset.mode === mode)));
+    drawer.querySelectorAll('[data-mode]').forEach((b) => {
+      const active = b.dataset.mode === mode;
+      b.setAttribute('aria-selected', String(active));
+      b.setAttribute('tabindex', active ? '0' : '-1');
+    });
+    const panel = drawer.querySelector('.cai-panel');
+    if (panel) panel.setAttribute('aria-labelledby', `cai-tab-${mode}`);
     drawer.querySelector('[data-hint]').textContent = mode === 'catalog' ? '先检索本站目录，再由 AI 作答并标注出处' : '直接与模型对话，不检索目录';
     const log = drawer.querySelector('.cai-log');
     const ready = isReady();
@@ -1274,12 +1329,61 @@
     const cost = m.cost != null ? ` · 约 $${m.cost < 0.01 ? m.cost.toFixed(4) : m.cost.toFixed(3)}` : '';
     return `<div class="cai-usage">${esc(m.model || '')} · 输入 ${m.usage.prompt_tokens ?? '?'} / 输出 ${m.usage.completion_tokens ?? '?'} token${cost}${m.ms ? ` · ${(m.ms / 1000).toFixed(1)} s` : ''}</div>`;
   }
+  function citedRefs(m) {
+    const cited = new Set([...String(m.content).matchAll(/\[(\d{1,2}(?:\s*[,，]\s*\d{1,2})*)\]/g)].flatMap((x) => x[1].split(/[,，]/).map((n) => Number(n.trim()))));
+    return (m.refs || []).map((r, i) => ({ ...r, n: i + 1 })).filter((r) => cited.has(r.n));
+  }
+  function refsMarkup(refs) {
+    return refs.map((r) => `<a href="${esc(safeURL(r.url))}" target="_blank" rel="noopener noreferrer"><b>${r.n}</b><span>${esc(r.title)}</span><small>${esc(r.sources[0] || '')}</small></a>`).join('');
+  }
   function renderMsg(m) {
     if (m.role === 'user') return `<div class="cai-msg user">${m.thumbs?.length ? `<span class="cai-pics">${m.thumbs.map((t, i) => `<img src="${esc(safeImg(t))}" alt="${esc(T(`附图 ${i + 1}`))}">`).join('')}</span>` : ''}${m.files?.length ? `<span class="cai-files">${m.files.map((f) => `<span>${svgIcon(ICON.doc, 14)}<b translate="no">${esc(f.name)}</b>${f.clipped ? `<small>${esc(T('（只发了首尾）'))}</small>` : ''}</span>`).join('')}</span>` : ''}${esc(m.content)}</div>`;
     if (m.error) return `<div class="cai-err">${esc(m.error)}${m.code === 'no-key' ? ' <button type="button" class="cai-btn" data-act="settings" style="margin-left:6px;height:28px">去设置</button>' : ''}</div>`;
-    const cited = new Set([...String(m.content).matchAll(/\[(\d{1,2}(?:\s*[,，]\s*\d{1,2})*)\]/g)].flatMap((x) => x[1].split(/[,，]/).map((n) => Number(n.trim()))));
-    const refs = (m.refs || []).map((r, i) => ({ ...r, n: i + 1 })).filter((r) => cited.has(r.n));
-    return `<div class="cai-msg bot"><div class="cai-who">${orb()}<span class="cai-name" translate="no">MolAstria</span>${m.refs ? ` · 检索到 ${m.refs.length} 条目录资源` : ''}${m.pending ? ' · 生成中…' : ''}</div><div class="cai-bubble">${m.reasoning ? `<details class="cai-think"><summary>思考过程（${m.reasoning.length} 字）</summary><div class="cai-body">${esc(m.reasoning)}</div></details>` : ''}<div class="cai-body">${markdown(m.content || (m.pending ? '…' : ''), m.refs)}</div>${refs.length ? `<div class="cai-refs">${refs.map((r) => `<a href="${esc(safeURL(r.url))}" target="_blank" rel="noopener noreferrer"><b>${r.n}</b><span>${esc(r.title)}</span><small>${esc(r.sources[0] || '')}</small></a>`).join('')}</div>` : ''}</div>${usageLine(m)}</div>`;
+    const refs = citedRefs(m);
+    return `<div class="cai-msg bot"><div class="cai-who">${orb()}<span class="cai-name" translate="no">MolAstria</span><span class="cai-meta">${m.refs ? ` · 检索到 ${m.refs.length} 条目录资源` : ''}${m.pending ? ' · 生成中…' : ''}</span></div><div class="cai-bubble">${m.reasoning ? `<details class="cai-think"><summary>思考过程（${m.reasoning.length} 字）</summary><div class="cai-body">${esc(m.reasoning)}</div></details>` : ''}<div class="cai-body">${markdown(m.content || (m.pending ? '…' : ''), m.refs)}</div>${refs.length ? `<div class="cai-refs">${refsMarkup(refs)}</div>` : ''}</div>${usageLine(m)}</div>`;
+  }
+  function updateStreamingMsg(node, m) {
+    if (!node || !node.isConnected) return;
+    const meta = node.querySelector('.cai-meta');
+    if (meta) meta.textContent = `${m.refs ? ` · 检索到 ${m.refs.length} 条目录资源` : ''}${m.pending ? ' · 生成中…' : ''}`;
+    const bubble = node.querySelector('.cai-bubble');
+    if (bubble) {
+      const body = bubble.querySelector(':scope > .cai-body');
+      if (m.reasoning) {
+        let think = bubble.querySelector(':scope > .cai-think');
+        if (!think) {
+          think = document.createElement('details');
+          think.className = 'cai-think';
+          think.innerHTML = '<summary></summary><div class="cai-body"></div>';
+          bubble.insertBefore(think, body);
+        }
+        think.querySelector('summary').textContent = `思考过程（${m.reasoning.length} 字）`;
+        think.querySelector('.cai-body').textContent = m.reasoning;
+      }
+      if (body) body.innerHTML = markdown(m.content || (m.pending ? '…' : ''), m.refs);
+      const refs = citedRefs(m);
+      let refsEl = bubble.querySelector(':scope > .cai-refs');
+      if (refs.length) {
+        if (!refsEl) {
+          refsEl = document.createElement('div');
+          refsEl.className = 'cai-refs';
+          bubble.append(refsEl);
+        }
+        refsEl.innerHTML = refsMarkup(refs);
+      } else if (refsEl) {
+        refsEl.remove();
+      }
+    }
+    const existingUsage = node.querySelector(':scope > .cai-usage');
+    if (m.usage) {
+      const html = usageLine(m);
+      if (existingUsage) existingUsage.outerHTML = html;
+      else node.insertAdjacentHTML('beforeend', html);
+    } else if (existingUsage) {
+      existingUsage.remove();
+    }
+    const log = drawer?.querySelector('.cai-log');
+    if (log) log.scrollTop = log.scrollHeight;
   }
   // Earlier turns go back to the model as text; their photos are sent only once, with the question they came with.
   // Their documents go again (as sent) with your own key while they fit; with the hosted allowance only their names do.
@@ -1299,7 +1403,8 @@
   const safeImg = (u) => (/^data:image\/(jpeg|png|webp|gif);base64,[A-Za-z0-9+/=]+$/.test(String(u)) ? u : '');
   async function ask(question, pics = [], files = []) {
     if (busy) return;
-    const list = history[mode];
+    const askMode = mode;
+    const list = history[askMode];
     const images = pics.map((p) => p.url);
     const budget = fileBudget(), sent = files.length ? fitFiles(files, budget) : [];
     const user = { role: 'user', content: question };
@@ -1312,15 +1417,21 @@
     const bot = { role: 'assistant', content: '', pending: true };
     list.push(bot);
     renderLog();
+    const botNode = drawer.querySelector('.cai-log')?.lastElementChild || null;
     const controller = new AbortController();
     busy = controller;
     const stop = drawer.querySelector('[data-act=stop]');
     stop.hidden = false;
-    let frame = 0;
-    const paint = () => { if (!frame) frame = requestAnimationFrame(() => { frame = 0; renderLog(); }); };
+    let frame = 0, aborted = false, errEntry = null;
+    const paint = () => {
+      if (!frame) frame = requestAnimationFrame(() => {
+        frame = 0;
+        if (mode === askMode && botNode?.isConnected) updateStreamingMsg(botNode, bot);
+      });
+    };
     try {
       let messages;
-      if (mode === 'catalog') {
+      if (askMode === 'catalog') {
         // The catalogue is mostly Chinese: an English question first gets bilingual search keywords.
         let query = question;
         if (!/[㐀-鿿]/.test(question)) {
@@ -1332,6 +1443,7 @@
         }
         const refs = await retrieve(query, 12);
         bot.refs = refs;
+        paint();
         const context = refs.length ? refs.map((r, i) => `[${i + 1}] ${r.title}\n来源：${r.sources.join(' / ')}${r.date ? ` · ${r.date}` : ''}\n链接：${r.url}\n摘要：${r.excerpt}`).join('\n\n') : '（没有检索到相关条目）';
         const prior = priorTurns(list.slice(0, -2).filter((m) => !m.error).slice(-6), room);
         messages = [{ role: 'system', content: SYSTEM.catalog + LANG_NOTE() }, ...prior, { role: 'user', content: withImages(`${asked(`问题：${question}${images.length ? `\n（问题附了 ${images.length} 张图，先看图）` : ''}`)}\n\n本站目录检索结果：\n${context}`, images) }];
@@ -1342,14 +1454,29 @@
       const r = await chat({ messages, signal: controller.signal, maxTokens: 4096, onDelta: (_, full) => { bot.content = full; paint(); }, onReasoning: (_, full) => { bot.reasoning = full; paint(); } });
       Object.assign(bot, { content: r.text || '（模型没有返回正文，可以把思考强度调低后重试）', reasoning: r.reasoning, usage: r.usage, cost: r.cost, model: r.model, ms: r.ms });
     } catch (err) {
-      if (err.name === 'AbortError') bot.content = (bot.content || '') + '\n\n（已停止）';
-      else { list.pop(); list.push({ role: 'assistant', error: err.message, code: err.code }); }
+      if (err.name === 'AbortError') { aborted = true; bot.content = (bot.content || '') + '\n\n（已停止）'; }
+      else { errEntry = { role: 'assistant', error: err.message, code: err.code }; list.pop(); list.push(errEntry); }
     } finally {
+      if (frame) { cancelAnimationFrame(frame); frame = 0; }
       delete bot.pending;
       busy = null;
       stop.hidden = true;
       persist();
-      renderLog();
+      if (mode === askMode && botNode?.isConnected) {
+        if (errEntry) {
+          const tpl = document.createElement('template');
+          tpl.innerHTML = renderMsg(errEntry);
+          botNode.replaceWith(tpl.content);
+          const log = drawer.querySelector('.cai-log');
+          if (log) log.scrollTop = log.scrollHeight;
+        } else {
+          updateStreamingMsg(botNode, bot);
+        }
+      }
+      const en = document.documentElement.lang === 'en';
+      if (errEntry) announceLog(en ? `Error: ${errEntry.error}` : `回答失败：${errEntry.error}`);
+      else if (aborted) announceLog(en ? 'Generation stopped.' : '已停止生成。');
+      else announceLog(en ? 'Response ready.' : '回答已生成。');
     }
   }
   function openDrawer(opts = {}) {
@@ -1366,12 +1493,13 @@
     if (opts.question) {
       if (opts.autoSend && isReady()) ask(opts.question); else input.value = opts.question;
     }
-    setTimeout(() => input.focus(), 60);
     if (!isReady() && opts.question) openSettings();
+    else if (film) setTimeout(() => { if (film) drawer.querySelector('.cai-skip')?.focus({ preventScroll: true }); }, 60);
+    else setTimeout(() => input.focus(), 60);
   }
   function closeDrawer() {
     if (!drawer) return;
-    endFilm();
+    endFilm({ focusInput: false });
     drawer.dataset.open = 'false';
     if (lastFocus?.isConnected) lastFocus.focus();
   }
