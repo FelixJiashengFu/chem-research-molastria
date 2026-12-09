@@ -15,7 +15,9 @@ NOMAD 归档一律用 SI 单位，这里按统一单位换算：能量 J → eV�
 
 from __future__ import annotations
 
+import re
 from typing import Any
+from urllib.parse import quote
 
 from ase import Atoms
 
@@ -25,6 +27,15 @@ from chemdb_agent.schema import EnergyType, LevelOfTheory, Source, UnifiedRecord
 
 API = "https://nomad-lab.eu/prod/v1/api/v1"
 LICENSE = "CC-BY-4.0"
+
+_ENTRY_ID_RE = re.compile(r"[A-Za-z0-9_-]+")
+
+
+def _nomad_entry_id(entry_id: str) -> str:
+    eid = entry_id.strip().removeprefix("nomad:").strip()
+    if not _ENTRY_ID_RE.fullmatch(eid):
+        raise ValueError(f"NOMAD entry_id 须只含字母、数字、下划线或连字符，实际 {entry_id!r}")
+    return eid
 
 _REQUIRED: dict[str, Any] = {
     "run": {
@@ -121,7 +132,7 @@ def _to_record(entry_id: str, archive: dict[str, Any]) -> UnifiedRecord:
             program=program.get("name"),
             program_version=version[0] if version else None,
         ),
-        source=Source(database="nomad", url=f"https://nomad-lab.eu/prod/v1/gui/entry/id/{entry_id}"),
+        source=Source(database="nomad", url=f"https://nomad-lab.eu/prod/v1/gui/entry/id/{quote(entry_id, safe='')}"),
         license=LICENSE,
         raw_units=raw_units,
         extras={
@@ -168,9 +179,14 @@ def search_structures(formula: str | None = None, elements: list[str] | None = N
 
 def get_record(entry_id: str) -> UnifiedRecord:
     """按 NOMAD entry_id（可带 nomad: 前缀）取一条记录。"""
-    eid = entry_id.removeprefix("nomad:")
+    eid = _nomad_entry_id(entry_id)
     try:
-        data = net.request("NOMAD", f"{API}/entries/{eid}/archive/query", method="POST", json_body={"required": _REQUIRED})
+        data = net.request(
+            "NOMAD",
+            f"{API}/entries/{quote(eid, safe='')}/archive/query",
+            method="POST",
+            json_body={"required": _REQUIRED},
+        )
     except net.SourceError as e:
         if e.status == 404:
             raise KeyError(f"NOMAD 里找不到 {eid}（或不是公开条目）") from e
