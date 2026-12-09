@@ -54,7 +54,8 @@
     el.addEventListener('click', async (e) => {
       const b = e.target.closest('button[data-fmt]');
       if (!b) return;
-      const list = get();
+      const raw = get();
+      const list = (typeof raw?.then === 'function' ? await raw : raw) || [];
       if (!list.length) { say(L('没有可以导出的条目', 'Nothing to export')); return; }
       const name = opts.name || 'molastria-refs';
       if (b.dataset.fmt === 'bib') { download(`${name}.bib`, C.toBibTeX(list), 'application/x-bibtex'); say(L(`已下载 ${list.length} 条`, `Downloaded ${list.length}`)); }

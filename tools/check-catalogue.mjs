@@ -7,7 +7,7 @@ import { execSync } from 'node:child_process';
 import fs from 'node:fs';
 
 // shortcut: fixed size ceilings (about 1.5x the 2026-11-06 snapshot); raise them deliberately if the pages are made to load lazily.
-const MAX_BYTES = { 'public/hub/data.js': 1.6e6, 'public/merged-data.js': 3.2e6 };
+const MAX_BYTES = { 'public/hub/data.js': 1.6e6, 'public/merged-data.js': 3.2e6, 'public/catalog-boot.js': 30e3 };
 
 const now = JSON.parse(fs.readFileSync('public/merged-data.json', 'utf8'));
 const hub = JSON.parse(fs.readFileSync('public/hub/data.json', 'utf8'));
@@ -20,9 +20,10 @@ if (before && count(now) < count(before) * 0.85) problems.push(`entries dropped 
 for (const s of now.sources) if (!s.itemCount) problems.push(`source ${s.id} has no entries`);
 for (const s of before?.sources || []) if (!now.sources.some((x) => x.id === s.id)) problems.push(`source ${s.id} disappeared`);
 if (!now.sources.some((s) => s.id === 'chemrxiv')) problems.push('ChemRxiv entries are missing (run tools/hub-chemrxiv.ts)');
+const fmtSize = (bytes) => bytes < 1e5 ? `${(bytes / 1024).toFixed(1)} KB` : `${(bytes / 1e6).toFixed(2)} MB`;
 for (const [file, max] of Object.entries(MAX_BYTES)) {
   const size = fs.statSync(file).size;
-  if (size > max) problems.push(`${file} is ${(size / 1e6).toFixed(2)} MB, over ${(max / 1e6).toFixed(1)} MB (lower the per-source caps in maintenance/crawler.py)`);
+  if (size > max) problems.push(`${file} is ${fmtSize(size)}, over ${fmtSize(max)} (lower the per-source caps in maintenance/crawler.py)`);
 }
 
 const zh = new Set(hub.sources.filter((s) => s.lang === 'zh').map((s) => s.id));

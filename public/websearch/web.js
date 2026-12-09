@@ -82,7 +82,15 @@
   }
 
   function mount(box, { catalog = [], detail = null } = {}) {
-    const index = W.catalogIndex(catalog);
+    let index = null, indexedCatalog = null;
+    const getIndex = () => {
+      const list = typeof catalog === 'function' ? catalog() : catalog;
+      if (!index || list !== indexedCatalog) {
+        indexedCatalog = list;
+        index = W.catalogIndex(list);
+      }
+      return index;
+    };
     box.innerHTML = `<div class="wr-head"><h3 id="wr-h"><span class="wr-dot" aria-hidden="true"></span>网上最匹配</h3><p class="wr-status" role="status" aria-live="polite"></p><label class="wr-toggle"><input type="checkbox"> 联网搜索</label></div><ol class="wr-list"></ol><div class="wr-foot"><button type="button" class="wr-more button" hidden></button><p class="wr-links"></p><p class="wr-note">查询词由你的浏览器直接发给 OpenAlex、Wikipedia、PubChem 和 GitHub，不经过本站服务器，也不计 AI 额度。外部结果按和查询的匹配程度排序，没有经过本站核对。<span class="wr-pro"></span></p></div>`;
     box.setAttribute('aria-labelledby', 'wr-h');
     const $ = (s) => box.querySelector(s);
@@ -124,11 +132,11 @@
       last = { list: [], status: {}, plan: null }; draw();
       const out = await search(q, (results, status, plan) => {
         if (signal.aborted) return;
-        last = { list: W.rank(results, plan || W.plan(q, groups()), { index }), status: { ...status }, plan };
+        last = { list: W.rank(results, plan || W.plan(q, groups()), { index: getIndex() }), status: { ...status }, plan };
         draw();
       }, signal);
       if (signal.aborted) return;
-      last = { list: W.rank(out.results, out.plan, { index }), status: out.status, plan: out.plan };
+      last = { list: W.rank(out.results, out.plan, { index: getIndex() }), status: out.status, plan: out.plan };
       // Keep a finished search for the visit, unless a source failed (then try again next time).
       if (!Object.values(out.status).some((v) => v !== 'ok')) cache.set(q, last);
       draw();

@@ -4,10 +4,12 @@ from datetime import date
 import hashlib
 import json
 from pathlib import Path
+import sys
 from urllib.parse import urlsplit, urlunsplit, parse_qsl, urlencode
 
 ROOT = Path(__file__).resolve().parents[1]
 PUBLIC = ROOT / 'public'
+BOOT_LIMIT = 24
 
 def canonical(url):
     parts = urlsplit(url.strip())
@@ -22,6 +24,52 @@ def canonical(url):
 def js_file(path, name, data):
     text = json.dumps(data, ensure_ascii=False, separators=(',', ':')).replace('\u2028', '\\u2028').replace('\u2029', '\\u2029')
     path.write_text(f'window.{name} = {text};\n', encoding='utf-8')
+
+def build_boot(data):
+    items = data.get('items', [])
+    types = []
+    type_counts = {}
+    for item in items:
+        t = item.get('type')
+        if t not in type_counts:
+            types.append(t)
+            type_counts[t] = 0
+        type_counts[t] += 1
+    default_sorted = sorted(items, key=lambda i: 0 if 'atlas' in (i.get('origins') or []) else 1)
+    initial_items = []
+    for item in default_sorted[:BOOT_LIMIT]:
+        atlas_records = item.get('atlasRecords') or []
+        excerpt = item.get('excerpt') or (atlas_records[0].get('description', '') if atlas_records else '')
+        row = {
+            'id': item['id'],
+            'title': item['title'],
+            'excerpt': excerpt,
+            'url': item['url'],
+            'type': item['type'],
+            'sourceIds': item.get('sourceIds', []),
+            'origins': item.get('origins', []),
+        }
+        if item.get('mirror'):
+            row['mirror'] = True
+        if item.get('date'):
+            row['date'] = item['date']
+        if item.get('category'):
+            row['category'] = item['category']
+        atlas_numbers = [r['number'] for r in atlas_records if 'number' in r]
+        if atlas_numbers:
+            row['atlasNumbers'] = atlas_numbers
+        initial_items.append(row)
+    return {
+        'generatedAt': data.get('generatedAt'),
+        'stats': data.get('stats', {}),
+        'sources': [
+            {'id': s['id'], 'name': s['name'], 'itemCount': s.get('itemCount', 0)}
+            for s in data.get('sources', [])
+        ],
+        'types': types,
+        'typeCounts': type_counts,
+        'initialItems': initial_items,
+    }
 
 def build():
     hub = json.loads((PUBLIC / 'hub/data.json').read_text(encoding='utf-8-sig'))
@@ -70,10 +118,20 @@ def build():
                 note='数据为原项目保存的快照，合并未重新核验外部网站；全文与使用许可请查看原站。')
     (PUBLIC / 'merged-data.json').write_text(json.dumps(data, ensure_ascii=False, indent=1), encoding='utf-8')
     js_file(PUBLIC / 'merged-data.js', 'CHEMRESEARCH_DATA', data)
+    js_file(PUBLIC / 'catalog-boot.js', 'CHEMRESEARCH_BOOT', build_boot(data))
     js_file(PUBLIC / 'hub/data.js', 'CHEMVIS_DATA', hub)
     (ROOT / 'merge-report.json').write_text(json.dumps(stats, ensure_ascii=False, indent=2), encoding='utf-8')
     print(json.dumps(stats, ensure_ascii=False))
     return stats
 
+def build_boot_from_merged():
+    data = json.loads((PUBLIC / 'merged-data.json').read_text(encoding='utf-8-sig'))
+    boot = build_boot(data)
+    js_file(PUBLIC / 'catalog-boot.js', 'CHEMRESEARCH_BOOT', boot)
+    return boot
+
 if __name__ == '__main__':
-    build()
+    if '--boot-only' in sys.argv:
+        build_boot_from_merged()
+    else:
+        build()
