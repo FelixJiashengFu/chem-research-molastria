@@ -1,9 +1,9 @@
 // Automated accessibility regression suite for shared accessible widgets and ARIA remediation.
 // Usage: node tools/e2e/a11y-widgets.mjs
 import assert from 'node:assert/strict';
-import { existsSync, readFileSync, statSync } from 'node:fs';
+import { existsSync, readdirSync, readFileSync } from 'node:fs';
 import { createServer } from 'node:http';
-import { extname, join, resolve } from 'node:path';
+import { extname, join } from 'node:path';
 import { fileURLToPath } from 'node:url';
 import { chromium } from 'playwright-core';
 
@@ -29,20 +29,37 @@ const MIME = {
   '.webmanifest': 'application/manifest+json',
 };
 
+function buildPublicFileMap(dir, urlPrefix = '', map = new Map()) {
+  for (const entry of readdirSync(dir, { withFileTypes: true })) {
+    const fullPath = join(dir, entry.name);
+    const entryUrl = `${urlPrefix}/${entry.name}`;
+    if (entry.isDirectory()) {
+      buildPublicFileMap(fullPath, entryUrl, map);
+    } else if (entry.isFile()) {
+      map.set(entryUrl, fullPath);
+      if (entry.name === 'index.html') {
+        map.set(`${urlPrefix}/`, fullPath);
+        if (urlPrefix) map.set(urlPrefix, fullPath);
+      }
+    }
+  }
+  return map;
+}
+
 function startStaticServer() {
+  const publicFiles = buildPublicFileMap(PUBLIC);
   return new Promise((resolveServer) => {
     const server = createServer((req, res) => {
-      const urlPath = decodeURIComponent((req.url || '/').split('?')[0]);
-      let filePath = resolve(PUBLIC, '.' + urlPath);
-      if (!filePath.startsWith(PUBLIC)) {
-        res.writeHead(403);
-        res.end('Forbidden');
+      let urlPath;
+      try {
+        urlPath = decodeURIComponent((req.url || '/').split('?')[0]);
+      } catch {
+        res.writeHead(400);
+        res.end('Bad request');
         return;
       }
-      if (existsSync(filePath) && statSync(filePath).isDirectory()) {
-        filePath = join(filePath, 'index.html');
-      }
-      if (!existsSync(filePath)) {
+      const filePath = publicFiles.get(urlPath);
+      if (!filePath) {
         res.writeHead(404);
         res.end('Not found');
         return;
