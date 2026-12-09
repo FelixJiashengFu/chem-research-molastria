@@ -18,9 +18,11 @@
 <body data-section="nmr" class="nmrium-page">
 <!-- NMRium（https://github.com/cheminfo/nmrium，MIT）的独立页面由 tools/vendor-nmrium.mjs 构建到 app/，不要手改。
      这一页的文字由 nmrium.js 按页面语言写出（自带中英两版，translate="no"）；数据只在浏览器里处理。 -->
+<main id="main" tabindex="-1" class="nmrium-main">
 <h1 class="nmrium-about">NMRium 谱图处理</h1>
-<header class="nmrium-bar" id="nmrium-bar" translate="no"></header>
+<div class="nmrium-bar" id="nmrium-bar" translate="no"></div>
 <div class="nmrium-box" id="nmrium-box"><iframe class="nmrium-frame" id="nmrium-frame" title="NMRium" allow="clipboard-write" data-display-frame></iframe></div>
+</main>
 <noscript><p class="nmrium-noscript">NMRium 需要启用 JavaScript。</p></noscript>
 </body>
 </html>

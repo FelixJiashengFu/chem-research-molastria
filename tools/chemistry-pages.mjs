@@ -39,11 +39,11 @@ export function soonPage([id, num, , zh, en]) {
 <!-- 生成的文件，不要手改：node tools/chemistry-pages.mjs。这个展馆还在准备（chem-subjects.js 的 soon），文字由 ../chem-soon.js 按页面语言写进来。 -->
 <main>
   <section translate="no" class="fs-hero" aria-labelledby="chm-h1">
-    <nav class="chm-switch" id="chm-switch"></nav>
+    <nav class="chm-switch" id="chm-switch" aria-label="十四个展馆"></nav>
     <p class="eyebrow" id="chm-eyebrow">MOLASTRIA · CHEMISTRY DISCIPLINES · ${num}</p>
     <h1 id="chm-h1">${esc(zh)}<span class="fs-h1-en" lang="en">${esc(en)}</span></h1>
     <p class="lead" id="chm-lead">这个展馆正在准备，即将上线。</p>
-    <nav class="fs-jump" id="chm-jump"><a class="button primary" href="../index.html">全部展馆</a></nav>
+    <nav class="fs-jump" id="chm-jump" aria-label="页内导航"><a class="button primary" href="../index.html">全部展馆</a></nav>
   </section>
 </main>
 </body>
@@ -80,14 +80,14 @@ export function page([id, num, , zh, en, line]) {
 <a class="skip" href="#chm-map" id="chm-skip" translate="no">跳到各章</a>
 <main>
   <section translate="no" class="fs-hero" aria-labelledby="chm-h1">
-    <nav class="chm-switch" id="chm-switch"></nav>
+    <nav class="chm-switch" id="chm-switch" aria-label="十四个展馆"></nav>
     <p class="eyebrow" id="chm-eyebrow">MOLASTRIA · CHEMISTRY DISCIPLINES · ${num}</p>
     <h1 id="chm-h1">${esc(zh)}<span class="fs-h1-en" lang="en">${esc(en)}</span></h1>
     <blockquote class="fs-question" id="chm-question"></blockquote>
     <p class="lead" id="chm-lead"></p>
     <p class="chm-scope" id="chm-scope"></p>
     <ul class="fs-legend" id="chm-legend"></ul>
-    <nav class="fs-jump" id="chm-jump"></nav>
+    <nav class="fs-jump" id="chm-jump" aria-label="页内导航"></nav>
   </section>
   <section translate="no" class="fs-block" id="chm-map" aria-labelledby="chm-map-h" tabindex="-1">
     <h2 id="chm-map-h">各章</h2>
