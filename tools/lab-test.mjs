@@ -103,3 +103,24 @@ test('seed solvents: nine, unique, C/H/O/F only', () => {
   assert.equal(new Set(L.SEEDS.map((s) => s.smiles)).size, 9);
   for (const s of L.SEEDS) assert.match(s.smiles, /^[CHOF0-9()=]+$/i);
 });
+
+test('bilingual demo rationales and English Rowan scripts contain no Chinese in EN', () => {
+  const HAN = /[\u3400-\u9fff]/;
+  assert.equal(L.DEMO_ROUNDS.length, 3);
+  for (const round of L.DEMO_ROUNDS) {
+    for (const [smiles, why] of round) {
+      assert.equal(typeof smiles, 'string');
+      assert.equal(typeof why, 'object');
+      assert.ok(why.zh && why.zh.length > 0);
+      assert.ok(why.en && why.en.length > 0);
+      assert.doesNotMatch(why.en, HAN, `EN rationale leaked Chinese: ${why.en}`);
+    }
+  }
+  const mols = [{ key: 'EC', label: 'EC', smiles: 'O=C1OCCO1' }];
+  for (const tier of ['t1', 't2', 't3']) {
+    const enScript = L.rowanScript(tier, mols, { redoxMode: 'RAPID', roundBudget: 60 }, 'en');
+    assert.doesNotMatch(enScript, HAN, `EN ${tier} script leaked Chinese`);
+    const zhScript = L.rowanScript(tier, mols, { redoxMode: 'RAPID', roundBudget: 60 }, 'zh');
+    assert.match(zhScript, HAN, `ZH ${tier} script should contain Chinese comments`);
+  }
+});
