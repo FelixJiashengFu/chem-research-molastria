@@ -11,7 +11,7 @@ const box = { window: {} };
 vm.runInNewContext(readFileSync(new URL('chem-subjects.js', root), 'utf8'), box);
 const { subjects, soon = [] } = box.window.MOLASTRIA_CHEM_SUBJECTS;
 const esc = (s) => String(s).replace(/&/g, '&amp;').replace(/</g, '&lt;').replace(/"/g, '&quot;');
-const HEAD = '<script>try{var d=document.documentElement,s=localStorage,t=s.getItem("chemhub-theme"),l=(location.search.match(/[?&]lang=(en|zh)/)||[])[1]||s.getItem("chemhub-lang");if(t==="dark"||t==="light")d.dataset.theme=t;d.dataset.bg=s.getItem("chemhub-bg")||"stars";var z=+s.getItem("molastria-zoom");if(z&&z!==1&&!window.__MOLASTRIA_DESKTOP__)d.style.zoom=z;var x=+s.getItem("molastria-text");if(x&&x!==1)d.style.setProperty("--cr-text-zoom",x);var f=s.getItem("molastria-font");if(f)d.dataset.font=f;var g=s.getItem("chemhub-bg-strength");if(g)d.style.setProperty("--bg-strength",g);if(l==="en"){d.lang="en";d.dataset.i18n="pending";setTimeout(function(){delete d.dataset.i18n},3000)}}catch(e){}</script>';
+const HEAD = '<script>try{var d=document.documentElement,s=localStorage,t=s.getItem("chemhub-theme"),l=(location.search.match(/[?&]lang=(en|zh)/)||[])[1]||s.getItem("chemhub-lang");if(t==="dark"||t==="light")d.dataset.theme=t;d.dataset.bg=s.getItem("chemhub-bg")||"stars";var z=+s.getItem("molastria-zoom");if(z&&z!==1&&!window.__MOLASTRIA_DESKTOP__)d.style.zoom=z;var x=+s.getItem("molastria-text");if(x&&x!==1)d.style.setProperty("--cr-text-zoom",x);var f=s.getItem("molastria-font");if(f)d.dataset.font=f;var g=s.getItem("chemhub-bg-strength");if(g)d.style.setProperty("--bg-strength",g);if(l==="en"){d.lang="en";d.dataset.i18n="pending";setTimeout(function(){delete d.dataset.i18n},3000);if(!window.__CHEM_LOCATION__&&!window.CHEMHUB_I18N_EN){var i=document.createElement("script");i.async=true;i.src="../../i18n/en.js";i.onload=function(){i.__ok=1};i.onerror=function(){i.__err=1};window.__CHEM_I18N_SCRIPT__=i;document.head.appendChild(i)}}}catch(e){}</script>';
 
 // 还在准备的展馆：只有首屏和一段说明，由 ../chem-soon.js 按页面语言写进来，不载入 data.js、演示和公式
 export function soonPage([id, num, , zh, en]) {
@@ -39,11 +39,11 @@ export function soonPage([id, num, , zh, en]) {
 <!-- 生成的文件，不要手改：node tools/chemistry-pages.mjs。这个展馆还在准备（chem-subjects.js 的 soon），文字由 ../chem-soon.js 按页面语言写进来。 -->
 <main>
   <section translate="no" class="fs-hero" aria-labelledby="chm-h1">
-    <nav class="chm-switch" id="chm-switch"></nav>
+    <nav class="chm-switch" id="chm-switch" aria-label="十四个展馆"></nav>
     <p class="eyebrow" id="chm-eyebrow">MOLASTRIA · CHEMISTRY DISCIPLINES · ${num}</p>
     <h1 id="chm-h1">${esc(zh)}<span class="fs-h1-en" lang="en">${esc(en)}</span></h1>
     <p class="lead" id="chm-lead">这个展馆正在准备，即将上线。</p>
-    <nav class="fs-jump" id="chm-jump"><a class="button primary" href="../index.html">全部展馆</a></nav>
+    <nav class="fs-jump" id="chm-jump" aria-label="页内导航"><a class="button primary" href="../index.html">全部展馆</a></nav>
   </section>
 </main>
 </body>
@@ -80,14 +80,14 @@ export function page([id, num, , zh, en, line]) {
 <a class="skip" href="#chm-map" id="chm-skip" translate="no">跳到各章</a>
 <main>
   <section translate="no" class="fs-hero" aria-labelledby="chm-h1">
-    <nav class="chm-switch" id="chm-switch"></nav>
+    <nav class="chm-switch" id="chm-switch" aria-label="十四个展馆"></nav>
     <p class="eyebrow" id="chm-eyebrow">MOLASTRIA · CHEMISTRY DISCIPLINES · ${num}</p>
     <h1 id="chm-h1">${esc(zh)}<span class="fs-h1-en" lang="en">${esc(en)}</span></h1>
     <blockquote class="fs-question" id="chm-question"></blockquote>
     <p class="lead" id="chm-lead"></p>
     <p class="chm-scope" id="chm-scope"></p>
     <ul class="fs-legend" id="chm-legend"></ul>
-    <nav class="fs-jump" id="chm-jump"></nav>
+    <nav class="fs-jump" id="chm-jump" aria-label="页内导航"></nav>
   </section>
   <section translate="no" class="fs-block" id="chm-map" aria-labelledby="chm-map-h" tabindex="-1">
     <h2 id="chm-map-h">各章</h2>

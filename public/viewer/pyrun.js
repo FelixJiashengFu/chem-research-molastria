@@ -303,7 +303,7 @@
       + `<div class="py-bar"><button type="button" class="py-btn primary py-run">${esc(T('run'))}</button><button type="button" class="py-btn py-stop" disabled>${esc(T('stop'))}</button>`
       + `<button type="button" class="py-btn py-reset">${esc(T('reset'))}</button><span class="py-hint">${esc(T('hint'))}</span></div>`
       + `<p class="py-status" role="status" aria-live="polite"></p>`
-      + `<pre class="py-out" tabindex="0" aria-label="${esc(T('output'))}" hidden></pre>`
+      + `<pre class="py-out" tabindex="0" role="region" aria-label="${esc(T('output'))}" hidden></pre>`
       + `<figure class="py-chart" hidden><figcaption></figcaption><canvas role="img" aria-label="${esc(T('chart'))}"></canvas><ul class="py-legend"></ul></figure>`
       + `<p class="py-foot">${esc(T('credit'))} <a href="https://pyodide.org/" target="_blank" rel="noopener noreferrer">Pyodide ${VERSION} <i class="ico-ext" aria-hidden="true"></i></a> (MPL-2.0)</p>`;
     const ta = el.querySelector('.py-code'), runBtn = el.querySelector('.py-run'), stopBtn = el.querySelector('.py-stop'), resetBtn = el.querySelector('.py-reset');

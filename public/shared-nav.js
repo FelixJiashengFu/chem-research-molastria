@@ -186,10 +186,10 @@
   const TOOLS = {
     jump: `<button class="cr-icon-btn cr-jump" type="button" id="cr-jump" data-tool="jump" aria-label="${L('搜索栏目', 'Search sections')}" title="${L('搜索栏目（Ctrl / ⌘ + K）', 'Search sections (Ctrl / ⌘ + K)')}" aria-haspopup="dialog" aria-controls="cr-mega">${lens}</button>`,
     acct: `<button class="cr-acct" type="button" id="cr-acct" data-tool="acct" aria-haspopup="dialog" aria-expanded="false" aria-controls="cr-acct-pop"></button>`,
-    lang: `<button class="cr-icon-btn cr-lang" type="button" id="cr-lang" data-tool="lang" translate="no" lang="${en ? 'zh-CN' : 'en'}" aria-label="${en ? '切换到中文' : 'Switch to English'}" title="${en ? '切换到中文' : 'Switch to English'}">${en ? '中' : 'EN'}</button>`,
-    disp: `<button class="cr-icon-btn" type="button" id="cr-disp" data-tool="disp" translate="no" aria-label="${en ? 'Display: scale, text size and typeface' : '显示设置：缩放、字号与字体'}" title="${en ? 'Display' : '显示设置'}" aria-haspopup="dialog" aria-expanded="false">${textSize}</button>`,
+    lang: `<button class="cr-icon-btn cr-lang" type="button" id="cr-lang" data-tool="lang" translate="no" lang="${en ? 'zh-CN' : 'en'}" aria-label="${en ? '中：切换到中文' : 'EN: Switch to English'}" title="${en ? '切换到中文' : 'Switch to English'}">${en ? '中' : 'EN'}</button>`,
+    disp: `<button class="cr-icon-btn" type="button" id="cr-disp" data-tool="disp" translate="no" aria-label="${en ? 'Display: scale, text size and typeface' : '显示设置：缩放、字号与字体'}" title="${en ? 'Display' : '显示设置'}" aria-haspopup="dialog" aria-expanded="false" aria-controls="cr-disp-panel">${textSize}</button>`,
     bg: `<button class="cr-icon-btn" type="button" id="cr-bg" data-tool="bg" aria-label="${L('更换背景', 'Change background')}" title="${L('更换背景', 'Change background')}" aria-haspopup="dialog" aria-expanded="false">${palette}</button>`,
-    theme: `<button class="cr-icon-btn" type="button" id="cr-theme" data-tool="theme" aria-label="${L('切换浅色 / 深色', 'Toggle light / dark')}" title="${L('切换浅色 / 深色', 'Toggle light / dark')}">${moon}${sun}</button>`,
+    theme: `<button class="cr-icon-btn" type="button" id="cr-theme" data-tool="theme" aria-label="${L('深色主题', 'Dark theme')}" title="${L('切换浅色 / 深色', 'Toggle light / dark')}" aria-pressed="false">${moon}${sun}</button>`,
     ai: `<button class="cr-ai-btn" type="button" id="cr-ai" data-tool="ai" aria-haspopup="dialog">${spark}<span class="cr-label">${L('AI 助手', 'AI assistant')}</span><span class="cr-dot" aria-hidden="true"></span></button>`,
   };
   const TOOL_IDS = Object.keys(TOOLS);
@@ -202,7 +202,7 @@
   const cell = (x) => `<div class="cr-cell" data-id="${x.id}"><a class="cr-item" href="${link(x.path)}" data-id="${x.id}"><span class="cr-item-t">${name(x)}${fresh(x)}</span><span class="cr-item-d">${en ? x.de : x.dz}</span></a>`
     + `<button type="button" class="cr-pin-t" data-pin="${x.id}" aria-pressed="false" aria-label="${L(`固定“${x.zh}”到顶栏`, `Pin ${x.en} to the header`)}" title="${L('固定到顶栏', 'Pin to the header')}">${pinIcon}</button>`
     + (x.subs.length ? `<div class="cr-subs">${x.subs.map(([zh, e, p]) => `<a href="${link(p)}" data-sub="${x.id}">${en ? e : zh}</a>`).join('')}</div>` : '') + '</div>';
-  nav.innerHTML = `<a class="cr-brand" href="${link('index.html')}" aria-label="MolAstria">${mark}<span><span class="cr-word">Mol<i>Astria</i></span><small>Integrated Chemical Research &amp; Computing Foundry</small></span></a>`
+  nav.innerHTML = `<a class="cr-brand" href="${link('index.html')}">${mark}<span><span class="cr-word">Mol<i>Astria</i></span><small>Integrated Chemical Research &amp; Computing Foundry</small></span></a>`
     + `<nav class="cr-links" aria-label="${L('全站导航', 'Site navigation')}" translate="no">`
     + `<button class="cr-menu-btn" type="button" aria-expanded="false" aria-controls="cr-mega" hidden>${grid4}<span>${L('栏目', 'Sections')}</span><b class="cr-where"></b></button>`
     + `<span class="cr-grps">${GROUPS.map((g) => `<button class="cr-grp-btn" type="button" data-group="${g.id}" aria-expanded="false" aria-controls="cr-mega">${en ? g.en : g.zh}${chevron}</button>`).join('')}</span>`
@@ -210,12 +210,60 @@
     + `<div class="cr-mega" id="cr-mega" hidden translate="no" role="dialog" aria-label="${L('全部栏目', 'All sections')}">`
     + `<div class="cr-mega-head"><label class="cr-find">${lens}<span class="cr-sr">${L('搜索栏目', 'Search sections')}</span><input type="text" role="searchbox" inputmode="search" placeholder="${L('搜索栏目，比如“量子”“AlphaFold”“Python”', 'Search sections, e.g. “quantum”, “AlphaFold”, “Python”')}" autocomplete="off" spellcheck="false" enterkeyhint="go"></label><kbd class="cr-kbd"${['search', 'atlas'].includes(section) ? ' hidden' : ''}>${/Mac|iPhone|iPad/.test(navigator.platform) ? '⌘' : 'Ctrl'} K</kbd><button type="button" class="cr-mega-x" aria-label="${L('关闭', 'Close')}">×</button></div>`
     + `<div class="cr-mega-pins" hidden><b>${L('常用', 'Pinned')}</b><span></span><button type="button" class="cr-pins-edit">${L('整理', 'Arrange')}</button></div>`
-    + `<div class="cr-mega-body"><div class="cr-rail" role="tablist" aria-label="${L('分组', 'Groups')}">${GROUPS.map((g) => `<button type="button" role="tab" data-rail="${g.id}" aria-selected="false"><i class="cr-glyph">${GLYPH[g.id]}</i><span><b>${en ? g.en : g.zh}</b><small>${L(...g.hint)}</small></span></button>`).join('')}</div>`
-    + `<div class="cr-sections">${GROUPS.map((g) => `<section class="cr-sec" data-group="${g.id}" aria-label="${en ? g.en : g.zh}"><h3><i class="cr-glyph">${GLYPH[g.id]}</i>${en ? g.en : g.zh}<small>${L(...g.hint)}</small></h3><div class="cr-cells">${ITEMS.filter((x) => x.group === g.id).map(cell).join('')}</div></section>`).join('')}`
+    + `<div class="cr-mega-body"><div class="cr-rail-wrap"><div class="cr-rail" role="tablist" aria-orientation="vertical" aria-label="${L('分组', 'Groups')}">${GROUPS.map((g) => `<button type="button" role="tab" id="cr-tab-${g.id}" data-rail="${g.id}" aria-selected="false" aria-controls="cr-panel-${g.id}" tabindex="-1"><i class="cr-glyph">${GLYPH[g.id]}</i><span><b>${en ? g.en : g.zh}</b><small>${L(...g.hint)}</small></span></button>`).join('')}</div></div>`
+    + `<div class="cr-sections">${GROUPS.map((g) => `<section class="cr-sec" id="cr-panel-${g.id}" data-group="${g.id}" role="tabpanel" aria-labelledby="cr-tab-${g.id}"><h3 id="cr-sec-h-${g.id}"><i class="cr-glyph">${GLYPH[g.id]}</i>${en ? g.en : g.zh}<small>${L(...g.hint)}</small></h3><div class="cr-cells">${ITEMS.filter((x) => x.group === g.id).map(cell).join('')}</div></section>`).join('')}`
     + `<p class="cr-none" hidden>${L('没有找到这个栏目。可以换个说法，或者到“统一搜索”里搜资源。', 'No section matches. Try other words, or search resources in Search.')}</p></div></div>`
     + `<div class="cr-mega-foot"><small>${L('点栏目旁边的图钉把它固定到顶栏；顶栏上的分组和按钮按住就能拖动换位；方向键选择，回车打开，Esc 关闭', 'Pin a section to the header with its pin; hold and drag the groups and buttons in the header to reorder them; arrows to move, Enter to open, Esc to close')}</small></div></div>`
     + `<div class="cr-tools">${toolOrder.map((k) => TOOLS[k]).join('')}</div>`
     + `<div class="cr-acct-pop" id="cr-acct-pop" hidden translate="no" role="dialog" aria-label="${L('账号', 'Account')}"></div>`;
+  {
+    const staticSkip = document.querySelector('a.skip, a.skip-link, a.network-skip');
+    const skip = document.createElement('a');
+    skip.className = 'cr-skip';
+    if (staticSkip) {
+      const href = staticSkip.getAttribute('href') || '#main';
+      const label = staticSkip.textContent.trim() || L('跳到主要内容', 'Skip to main content');
+      const id = staticSkip.id;
+      const zh = staticSkip.getAttribute('data-zh');
+      const enText = staticSkip.getAttribute('data-en');
+      const tr = staticSkip.getAttribute('translate');
+      staticSkip.remove();
+      skip.setAttribute('href', href);
+      skip.textContent = label;
+      if (id) skip.id = id;
+      if (zh != null) skip.setAttribute('data-zh', zh);
+      if (enText != null) skip.setAttribute('data-en', enText);
+      if (tr != null) skip.setAttribute('translate', tr);
+    } else {
+      skip.setAttribute('href', '#main');
+      skip.setAttribute('translate', 'no');
+      skip.textContent = L('跳到主要内容', 'Skip to main content');
+    }
+    const isFocusable = (el) => el.matches('a[href], area[href], button:not([disabled]), input:not([disabled]):not([type="hidden"]), select:not([disabled]), textarea:not([disabled]), iframe, [contenteditable]:not([contenteditable="false"])');
+    const resolveSkipTarget = () => {
+      const href = skip.getAttribute('href') || '';
+      let target = href.startsWith('#') && href.length > 1 ? document.getElementById(href.slice(1)) : null;
+      if (!target) {
+        target = document.getElementById('main') || document.querySelector('main');
+        if (target) {
+          if (!target.id) target.id = 'main';
+          skip.setAttribute('href', `#${target.id}`);
+        }
+      }
+      if (target && !isFocusable(target) && !target.hasAttribute('tabindex')) target.setAttribute('tabindex', '-1');
+      return target;
+    };
+    skip.addEventListener('click', (e) => {
+      const target = resolveSkipTarget();
+      if (!target) return;
+      e.preventDefault();
+      target.focus({ preventScroll: true });
+      target.scrollIntoView({ block: 'start' });
+    });
+    nav.prepend(skip);
+    if (document.readyState === 'loading') document.addEventListener('DOMContentLoaded', resolveSkipTarget, { once: true });
+    else resolveSkipTarget();
+  }
   document.body.prepend(nav);
 
   const row = nav.querySelector('.cr-links'), pinBox = row.querySelector('.cr-pins'), menuBtn = row.querySelector('.cr-menu-btn');
@@ -260,7 +308,7 @@
     return b;
   };
   const railPet = petBtn('rail'), headPet = petBtn('head');
-  mega.querySelector('.cr-rail').append(railPet);
+  mega.querySelector('.cr-rail-wrap').prepend(railPet);
   function paintPet() {
     const p = petNow(), src = link(`pet/img/${p.kind}.webp`);
     const label = p.own ? L(`你在这一组 · ${p.name}陪着你，点它进花园`, `You are here · ${p.name} is with you. Open the garden`) : L('你在这一组 · 苞苞在这儿，点它进花园', 'You are here · Budi is here. Open the garden');
@@ -331,16 +379,96 @@
       items.forEach((a) => { a.hidden = !phone.matches; });
     }
     nav.classList.toggle('cr-compact', compact);
-    if (was !== compact && !mega.hidden) openMenu(compact ? null : activeGroup());
+    if (was !== compact && !mega.hidden) openMenu(compact ? null : activeGroup(), { focus: false });
     markCurrent();
   };
+
+  // ── Shared dialog controller for #cr-mega, .cr-arrange, #cr-acct-pop, and #cr-disp-panel.
+  const FOCUSABLE = 'a[href], button:not([disabled]), input:not([disabled]), select:not([disabled]), textarea:not([disabled]), [tabindex]:not([tabindex="-1"])';
+  const focusablesOf = (el) => (el ? [...el.querySelectorAll(FOCUSABLE)].filter((n) => !n.hidden && n.offsetParent !== null) : []);
+  const DialogController = (() => {
+    const stack = [];
+    document.addEventListener('keydown', (e) => {
+      const top = [...stack].reverse().find((d) => d.isOpen());
+      if (!top) return;
+      if (e.key === 'Escape' && !e.defaultPrevented) {
+        e.preventDefault();
+        e.stopPropagation();
+        top.onClose(true);
+        return;
+      }
+      if (e.key === 'Tab') {
+        const panel = top.getPanel();
+        const list = focusablesOf(panel);
+        if (!list.length) return;
+        const i = list.indexOf(document.activeElement);
+        if (top.modal) {
+          if (i < 0 || (e.shiftKey ? i === 0 : i === list.length - 1)) {
+            e.preventDefault();
+            list[e.shiftKey ? list.length - 1 : 0].focus({ preventScroll: true });
+          }
+        } else if (e.shiftKey && top.onShiftTabFirst && (i === 0 || document.activeElement === panel)) {
+          e.preventDefault();
+          top.onShiftTabFirst();
+        }
+      }
+    });
+    document.addEventListener('pointerdown', (e) => {
+      for (const d of [...stack]) {
+        if (!d.isOpen() || d.modal) continue;
+        const inside = d.contains ? d.contains(e.target) : d.getPanel()?.contains(e.target);
+        if (!inside) d.onClose(false);
+      }
+    });
+    return {
+      create({ getPanel, isOpen, onClose, modal = false, contains, onShiftTabFirst }) {
+        let trigger = null;
+        const dlg = {
+          getPanel, isOpen, onClose, modal, contains, onShiftTabFirst,
+          setOpener(el) { if (el) trigger = el; },
+          getOpener() { return trigger; },
+          open(el, initialFocus) {
+            if (el !== undefined) trigger = el;
+            const idx = stack.indexOf(dlg);
+            if (idx >= 0) stack.splice(idx, 1);
+            stack.push(dlg);
+            const target = typeof initialFocus === 'function' ? initialFocus() : initialFocus;
+            if (target && typeof target.focus === 'function') target.focus({ preventScroll: true });
+          },
+          close(restoreFocus) {
+            const idx = stack.indexOf(dlg);
+            if (idx >= 0) stack.splice(idx, 1);
+            if (restoreFocus && trigger && document.contains(trigger)) trigger.focus({ preventScroll: true });
+          },
+        };
+        return dlg;
+      },
+    };
+  })();
 
   // ── The menu
   let active = '', opener = null, hoverTimer = 0;
   const activeGroup = () => active || byId.get(currentId())?.group || GROUPS[0].id;
+  const syncPanelRoles = () => {
+    const all = mega.classList.contains('cr-all');
+    mega.querySelectorAll('.cr-sec').forEach((s) => {
+      const g = s.dataset.group;
+      if (all) {
+        s.removeAttribute('role');
+        s.setAttribute('aria-labelledby', `cr-sec-h-${g}`);
+      } else {
+        s.setAttribute('role', 'tabpanel');
+        s.setAttribute('aria-labelledby', `cr-tab-${g}`);
+      }
+    });
+  };
   const showGroup = (g) => {
     active = g;
-    mega.querySelectorAll('[data-rail]').forEach((b) => b.setAttribute('aria-selected', String(b.dataset.rail === g)));
+    mega.querySelectorAll('[data-rail]').forEach((b) => {
+      const on = b.dataset.rail === g;
+      b.setAttribute('aria-selected', String(on));
+      b.tabIndex = on ? 0 : -1;
+    });
     mega.querySelectorAll('.cr-sec').forEach((s) => s.toggleAttribute('data-active', s.dataset.group === g));
     grpBtns.forEach((b) => b.setAttribute('aria-expanded', String(!mega.hidden && !compact && b.dataset.group === g)));
   };
@@ -349,10 +477,18 @@
     // what is left of the window under the header, in the header's own CSS pixels (CSS zoom scales the rect, not the box)
     mega.style.maxHeight = `${Math.max(240, Math.floor((innerHeight - r.bottom) / z) - (phone.matches ? 0 : 16))}px`;
   }
+  const isOpen = () => !mega.hidden;
+  const megaDlg = DialogController.create({
+    getPanel: () => mega,
+    isOpen,
+    onClose: (focusBack) => closeMenu(focusBack),
+    contains: (t) => nav.contains(t),
+  });
   function openMenu(g, opts = {}) {
     closeAcct();
     mega.hidden = false;
     mega.classList.toggle('cr-all', compact || !!findIn.value.trim());
+    syncPanelRoles();
     nav.classList.add('cr-menu-open');
     showGroup(g || activeGroup());
     menuBtn.setAttribute('aria-expanded', String(compact));
@@ -361,8 +497,12 @@
     place();
     placePet();
     requestAnimationFrame(() => mega.classList.add('open'));
-    if (opts.search) findIn.focus({ preventScroll: true });
-    else if (opts.focus) (mega.querySelector(`.cr-sec[data-group="${active}"] .cr-item`) || findIn).focus({ preventScroll: true });
+    const focusTarget = opts.focus === false ? null
+      : opts.search ? findIn
+        : opts.focus === 'item' ? (mega.querySelector(`.cr-sec[data-group="${active}"] .cr-item`) || findIn)
+          : mega.classList.contains('cr-all') ? findIn
+            : (mega.querySelector(`.cr-rail [data-rail="${active}"]`) || mega.querySelector(`.cr-sec[data-group="${active}"] .cr-item`) || findIn);
+    megaDlg.open(opener, focusTarget);
     if (compact && !opts.search) { const cur = mega.querySelector('.cr-item[aria-current]'); cur?.scrollIntoView({ block: 'center' }); }
   }
   function closeMenu(focusBack) {
@@ -374,20 +514,19 @@
     menuBtn.setAttribute('aria-expanded', 'false');
     jumpBtn.setAttribute('aria-expanded', 'false');
     if (findIn.value) { findIn.value = ''; filter(); }
-    if (focusBack && opener && document.contains(opener)) opener.focus({ preventScroll: true });
+    megaDlg.close(focusBack);
   }
-  const isOpen = () => !mega.hidden;
   grpBtns.forEach((b) => {
     b.addEventListener('click', () => {
       opener = b;
       if (isOpen() && active === b.dataset.group && !findIn.value) closeMenu(); else { findIn.value = ''; filter(); openMenu(b.dataset.group); }
     });
-    b.addEventListener('keydown', (e) => { if (e.key === 'ArrowDown') { e.preventDefault(); opener = b; openMenu(b.dataset.group, { focus: true }); } });
+    b.addEventListener('keydown', (e) => { if (e.key === 'ArrowDown') { e.preventDefault(); opener = b; openMenu(b.dataset.group, { focus: 'item' }); } });
     // with a mouse, moving across the group buttons while the menu is open switches the group (a short delay keeps diagonal moves from flickering)
     b.addEventListener('pointerenter', (e) => {
       if (e.pointerType !== 'mouse' || !isOpen() || compact || findIn.value) return;
       clearTimeout(hoverTimer);
-      hoverTimer = setTimeout(() => { opener = b; showGroup(b.dataset.group); }, 90);
+      hoverTimer = setTimeout(() => { opener = b; megaDlg.setOpener(b); showGroup(b.dataset.group); }, 90);
     });
     b.addEventListener('pointerleave', () => clearTimeout(hoverTimer));
   });
@@ -406,17 +545,13 @@
       saveOrder(pins.includes(id) ? pins.filter((x) => x !== id) : [...pins, id]);
       return;
     }
-    if (e.target.closest('.cr-pins-edit')) { closeMenu(); arrange.open(); return; }
+    if (e.target.closest('.cr-pins-edit')) { const backTo = opener || (compact ? menuBtn : grpBtns[0]); closeMenu(); arrange.open(null, backTo); return; }
     if (e.target.closest('a[href]')) closeMenu();
   });
-  document.addEventListener('pointerdown', (e) => { if (isOpen() && !nav.contains(e.target)) closeMenu(); });
   nav.addEventListener('focusout', (e) => { if (isOpen() && e.relatedTarget && !nav.contains(e.relatedTarget)) closeMenu(); });
   // Ctrl / ⌘ + K opens the menu with the search field focused. Pages with a search of their own (统一搜索, 数据库) already use
   // the shortcut for it; their handlers sit on document and run first, so here (on window) a handled key is left alone.
   window.addEventListener('keydown', (e) => {
-    // Escape closes the menu wherever focus is (hovering another group can hide the link that had focus)
-    if (e.key === 'Escape' && isOpen() && !e.defaultPrevented) { closeMenu(true); return; }
-    if (e.key === 'Escape' && !acctPop.hidden && !e.defaultPrevented) { closeAcct(true); return; }
     if (e.defaultPrevented && !isOpen()) return;
     if ((e.metaKey || e.ctrlKey) && !e.altKey && (e.key === 'k' || e.key === 'K')) { e.preventDefault(); opener = document.activeElement; if (isOpen() && document.activeElement === findIn) closeMenu(true); else openMenu(compact ? null : activeGroup(), { search: true }); }
   });
@@ -430,6 +565,7 @@
     mega.querySelectorAll('.cr-sec').forEach((s) => { s.hidden = !!words.length && !s.querySelector('.cr-cell:not([hidden])'); });
     mega.querySelector('.cr-none').hidden = n > 0;
     mega.classList.toggle('cr-all', compact || !!words.length);
+    syncPanelRoles();
     mega.classList.toggle('cr-searching', !!words.length);
     mega.querySelectorAll('.cr-item.cr-hit').forEach((a) => a.classList.remove('cr-hit'));
     if (words.length) mega.querySelector('.cr-cell:not([hidden]) .cr-item')?.classList.add('cr-hit');
@@ -437,7 +573,19 @@
   findIn.addEventListener('input', filter);
   const visibleLinks = () => [...mega.querySelectorAll('.cr-item, .cr-subs a, .cr-mega-pins a')].filter((a) => a.offsetParent);
   mega.addEventListener('keydown', (e) => {
-    if (e.key === 'Escape') { e.preventDefault(); e.stopPropagation(); closeMenu(true); return; }
+    const tab = e.target.closest?.('.cr-rail [role="tab"]');
+    if (tab && (e.key === 'ArrowDown' || e.key === 'ArrowUp' || e.key === 'Home' || e.key === 'End')) {
+      const tabs = [...mega.querySelectorAll('.cr-rail [role="tab"]')];
+      const i = tabs.indexOf(tab);
+      if (i < 0 || !tabs.length) return;
+      e.preventDefault();
+      const next = e.key === 'Home' ? tabs[0]
+        : e.key === 'End' ? tabs[tabs.length - 1]
+          : tabs[(i + (e.key === 'ArrowDown' ? 1 : -1) + tabs.length) % tabs.length];
+      showGroup(next.dataset.rail);
+      next.focus({ preventScroll: false });
+      return;
+    }
     if (e.target === findIn && e.key === 'Enter') { const hit = mega.querySelector('.cr-item.cr-hit') || visibleLinks()[0]; if (hit) { e.preventDefault(); hit.click(); } return; }
     if (e.key !== 'ArrowDown' && e.key !== 'ArrowUp') return;
     const list = visibleLinks(), i = list.indexOf(document.activeElement);
@@ -466,9 +614,14 @@
     legal.innerHTML = `© ${new Date().getFullYear()} MolAstria · <a href="${link('about/index.html')}">阿斯特赖亚科技（Morning Glory）旗下项目</a> · <a href="${link('vision/index.html')}">愿景：工业革命2.5</a> · <span>由 Jiasheng Fu 运营；MolAstria 名称、徽标与吉祥物归 16513778 Canada Inc. 所有，保留所有权利；网站代码以 MIT 许可开源</span> · <a href="https://github.com/FelixJiashengFu/chem-research-molastria/blob/main/TRADEMARKS.md" target="_blank" rel="noopener noreferrer">品牌说明</a> · <a href="${link('api/index.html')}">开放数据接口</a> · <a href="${link('index.html?updates=1')}" data-updates translate="no">${L('更新记录', 'What’s new')}</a> <a class="cr-lock" id="cr-lock" href="${link('vault/index.html')}" aria-label="${L('锁区', 'Locked section')}"${section === 'vault' ? ' aria-current="page"' : ''}>${(readAccount()?.owns?.includes('v1') ? lockOpen : lockShut).replace('width="17" height="17"', 'width="12" height="12"')}</a>`;
     const placeLegal = () => {
       if (document.body.matches('.radar-page, .nmrium-page')) return;
-      const foot = [...document.querySelectorAll('footer')].filter((f) => !f.closest('.cr-header, dialog, aside')).pop();
-      // below the footer, not inside it: footers here are rows and grids of their own
-      if (foot) foot.after(legal); else (document.querySelector('main') || document.body).append(legal);
+      const foot = [...document.querySelectorAll('footer')].filter((f) => !f.closest('.cr-header, dialog, aside, blockquote')).pop();
+      if (foot) foot.append(legal);
+      else {
+        const wrap = document.createElement('footer');
+        wrap.className = 'cr-legal-foot';
+        wrap.append(legal);
+        document.body.append(wrap);
+      }
     };
     if (document.readyState === 'loading') document.addEventListener('DOMContentLoaded', placeLegal, { once: true }); else placeLegal();
   }
@@ -479,7 +632,13 @@
   const arrange = (() => {
     const t = L;
     const reduced = () => matchMedia('(prefers-reduced-motion: reduce)').matches;
-    let layer = null, grid = null, pool = null, live = null, back = null, drag = null;
+    let layer = null, grid = null, pool = null, live = null, drag = null, openState = false, hideTimer = 0;
+    const arrDlg = DialogController.create({
+      getPanel: () => layer,
+      isOpen: () => openState,
+      onClose: () => close(),
+      modal: true,
+    });
     const order = () => [...grid.children].map((el) => el.dataset.id);
     // The other tiles glide to their new places (FLIP). Rect differences are turned into the tiles' own CSS pixels,
     // because page zoom scales getBoundingClientRect differently from transforms in Chrome and in WebKit.
@@ -500,20 +659,29 @@
       live.textContent = t(`${byId.get(id).zh}：第 ${n} 位，共 ${ids.length} 个`, `${byId.get(id).en}: position ${n} of ${ids.length}`);
     };
     const tile = (id, current) => {
+      const item = document.createElement('div');
+      item.className = 'cr-arr-item';
+      item.dataset.id = id;
+      item.setAttribute('role', 'listitem');
       const b = document.createElement('button');
       b.type = 'button';
       b.className = 'cr-arr-tile';
       b.dataset.id = id;
-      b.setAttribute('role', 'listitem');
       b.innerHTML = `${name(byId.get(id))}<span class="cr-arr-x" aria-hidden="true">×</span>`;
       b.setAttribute('aria-label', t(`${byId.get(id).zh}（按 Delete 取下）`, `${byId.get(id).en} (Delete to unpin)`));
       if (id === current) b.setAttribute('aria-current', 'page');
-      return b;
+      item.append(b);
+      return item;
     };
-    const fillPool = () => {
+    const buildPool = () => {
       pool.innerHTML = GROUPS.map((g) => `<div class="cr-arr-group"><b>${en ? g.en : g.zh}</b>${g.items.map(([id]) => `<button type="button" class="cr-arr-chip" data-add="${id}" aria-pressed="${pins.includes(id)}">${name(byId.get(id))}</button>`).join('')}</div>`).join('');
     };
-    const sync = () => { saveOrder(order()); fillPool(); };
+    const syncPool = () => {
+      pool.querySelectorAll('.cr-arr-chip').forEach((b) => {
+        b.setAttribute('aria-pressed', String(pins.includes(b.dataset.add)));
+      });
+    };
+    const sync = () => { saveOrder(order()); syncPool(); };
     function build() {
       layer = document.createElement('div');
       layer.className = 'cr-arrange';
@@ -530,35 +698,44 @@
       grid = layer.querySelector('.cr-arr-grid');
       pool = layer.querySelector('.cr-arr-pool');
       live = layer.querySelector('.cr-arr-live');
+      buildPool();
       layer.addEventListener('click', (e) => {
         if (e.target === layer || e.target.closest('.cr-arr-done')) { close(); return; }
         if (e.target.closest('.cr-arr-order')) { applyGroups([]); applyTools([]); fit(); live.textContent = t('分组和按钮已恢复默认顺序', 'Groups and buttons are back in the default order'); return; }
         if (e.target.closest('.cr-arr-reset')) { grid.replaceChildren(); sync(); live.textContent = t('已全部取下', 'Everything unpinned'); return; }
         const add = e.target.closest('[data-add]');
         if (add) {
-          const id = add.dataset.add, el = grid.querySelector(`[data-id="${id}"]`);
-          flip(() => { if (el) el.remove(); else grid.append(tile(id)); });
+          const id = add.dataset.add, item = grid.querySelector(`.cr-arr-item[data-id="${id}"]`);
+          flip(() => { if (item) item.remove(); else grid.append(tile(id, currentId())); });
           sync();
           return;
         }
         const x = e.target.closest('.cr-arr-x');
-        if (x) { const el = x.closest('.cr-arr-tile'); flip(() => el.remove()); sync(); }
+        if (x) {
+          const item = x.closest('.cr-arr-item');
+          const nextItem = item?.nextElementSibling || item?.previousElementSibling;
+          flip(() => item?.remove());
+          sync();
+          (nextItem?.querySelector('.cr-arr-tile') || pool.querySelector('button'))?.focus({ preventScroll: true });
+        }
       });
       layer.addEventListener('keydown', (e) => {
-        if (e.key === 'Escape') { e.stopPropagation(); close(); return; }
-        if (e.key === 'Tab') { // keep focus inside the panel
-          const f = [...layer.querySelectorAll('button')], i = f.indexOf(document.activeElement);
-          if (e.shiftKey ? i <= 0 : i === f.length - 1) { e.preventDefault(); f[e.shiftKey ? f.length - 1 : 0].focus(); }
+        const el = e.target.closest?.('.cr-arr-tile');
+        const item = el?.closest('.cr-arr-item');
+        if (el && item && (e.key === 'Delete' || e.key === 'Backspace')) {
+          e.preventDefault();
+          const nextItem = item.nextElementSibling || item.previousElementSibling;
+          flip(() => item.remove());
+          sync();
+          (nextItem?.querySelector('.cr-arr-tile') || pool.querySelector('button'))?.focus();
           return;
         }
-        const el = e.target.closest?.('.cr-arr-tile');
-        if (el && (e.key === 'Delete' || e.key === 'Backspace')) { e.preventDefault(); const next = el.nextElementSibling || el.previousElementSibling; flip(() => el.remove()); sync(); (next || pool.querySelector('button')).focus(); return; }
         const k = { ArrowLeft: -1, ArrowUp: -1, ArrowRight: 1, ArrowDown: 1, Home: -999, End: 999 }[e.key];
-        if (!el || !k) return;
+        if (!el || !item || !k) return;
         e.preventDefault();
-        const kids = [...grid.children], i = kids.indexOf(el), j = Math.max(0, Math.min(kids.length - 1, i + k));
+        const kids = [...grid.children], i = kids.indexOf(item), j = Math.max(0, Math.min(kids.length - 1, i + k));
         if (i === j) return;
-        flip(() => grid.insertBefore(el, j > i ? kids[j].nextSibling : kids[j]));
+        flip(() => grid.insertBefore(item, j > i ? kids[j].nextSibling : kids[j]));
         el.focus();
         sync();
         say(el.dataset.id);
@@ -567,10 +744,11 @@
       // tile is left alone until the pointer moves on, so tiles of different widths do not flip back and forth.
       grid.addEventListener('pointerdown', (e) => {
         const el = e.target.closest('.cr-arr-tile');
-        if (!el || e.button > 0 || e.target.closest('.cr-arr-x')) return;
+        const item = el?.closest('.cr-arr-item');
+        if (!el || !item || e.button > 0 || e.target.closest('.cr-arr-x')) return;
         e.preventDefault();
         grid.setPointerCapture(e.pointerId);
-        drag = { tile: el, id: e.pointerId, x: e.clientX, y: e.clientY, moved: false, last: null };
+        drag = { tile: el, item, id: e.pointerId, x: e.clientX, y: e.clientY, moved: false, last: null };
       });
       grid.addEventListener('pointermove', (e) => {
         if (!drag || e.pointerId !== drag.id) return;
@@ -580,11 +758,11 @@
           drag.tile.classList.add('lifted');
           layer.classList.add('dragging');
         }
-        const over = document.elementFromPoint(e.clientX, e.clientY)?.closest?.('.cr-arr-tile');
-        if (!over || over === drag.tile) { if (over) drag.last = null; return; }
+        const over = document.elementFromPoint(e.clientX, e.clientY)?.closest?.('.cr-arr-item');
+        if (!over || over === drag.item) { if (over) drag.last = null; return; }
         if (over === drag.last) return;
-        const kids = [...grid.children], i = kids.indexOf(drag.tile), j = kids.indexOf(over);
-        flip(() => grid.insertBefore(drag.tile, j > i ? over.nextSibling : over));
+        const kids = [...grid.children], i = kids.indexOf(drag.item), j = kids.indexOf(over);
+        flip(() => grid.insertBefore(drag.item, j > i ? over.nextSibling : over));
         drag.last = over;
       });
       const drop = (e) => {
@@ -599,21 +777,26 @@
       grid.addEventListener('pointerup', drop);
       grid.addEventListener('pointercancel', drop);
     }
-    function open(id) {
+    function open(id, trigger) {
       if (!layer) build();
+      clearTimeout(hideTimer);
       const cur = currentId();
       grid.replaceChildren(...pins.map((p) => tile(p, cur)));
-      fillPool();
-      back = document.activeElement;
+      syncPool();
+      const back = trigger || document.activeElement;
       closeMenu();
       layer.hidden = false;
+      openState = true;
       requestAnimationFrame(() => layer.classList.add('open'));
-      (grid.querySelector(`[data-id="${id}"]`) || grid.firstElementChild || pool.querySelector('button')).focus({ preventScroll: true });
+      const target = grid.querySelector(`.cr-arr-tile[data-id="${id}"]`) || grid.querySelector('.cr-arr-tile') || pool.querySelector('button');
+      arrDlg.open(back, target);
     }
     function close() {
+      if (!layer || !openState) return;
+      openState = false;
       layer.classList.remove('open');
-      setTimeout(() => { layer.hidden = true; }, reduced() ? 0 : 200);
-      if (back && document.contains(back)) back.focus({ preventScroll: true });
+      hideTimer = setTimeout(() => { if (!openState) layer.hidden = true; }, reduced() ? 0 : 200);
+      arrDlg.close(true);
     }
     return { open };
   })();
@@ -905,6 +1088,13 @@
     acctPop.style.right = `${Math.max(10, (nr.right - br.right) / z)}px`;
     acctPop.style.left = 'auto';
   }
+  const acctDlg = DialogController.create({
+    getPanel: () => acctPop,
+    isOpen: () => !acctPop.hidden,
+    onClose: (focusBack) => closeAcct(focusBack),
+    contains: (t) => acctPop.contains(t) || acctBtn.contains(t),
+    onShiftTabFirst: () => closeAcct(true),
+  });
   function openAcct() {
     if (!acctPop.hidden) return;
     closeMenu();
@@ -913,14 +1103,14 @@
     placeAcct();
     acctBtn.setAttribute('aria-expanded', 'true');
     requestAnimationFrame(() => acctPop.classList.add('open'));
-    acctPop.querySelector('a, button')?.focus({ preventScroll: true });
+    acctDlg.open(acctBtn, () => acctPop.querySelector('a, button'));
   }
   function closeAcct(focusBack) {
     if (!acctPop || acctPop.hidden) return;
     acctPop.classList.remove('open');
     acctPop.hidden = true;
     acctBtn.setAttribute('aria-expanded', 'false');
-    if (focusBack) acctBtn.focus({ preventScroll: true });
+    acctDlg.close(focusBack);
   }
   // Phones have no room for one more button in the first row: there the account button sits at the end of the second row,
   // opposite 栏目 (where the Pro link used to be), and goes back to its saved place among the buttons on wider screens.
@@ -934,7 +1124,6 @@
   phone.addEventListener?.('change', () => { closeAcct(); homeAcct(); });
   acctBtn.addEventListener('click', () => { if (acctPop.hidden) openAcct(); else closeAcct(); });
   acctPop.addEventListener('keydown', (e) => {
-    if (e.key === 'Escape') { e.preventDefault(); e.stopPropagation(); closeAcct(true); return; }
     if (e.key !== 'ArrowDown' && e.key !== 'ArrowUp') return;
     const list = [...acctPop.querySelectorAll('a, button')], i = list.indexOf(document.activeElement);
     e.preventDefault();
@@ -955,7 +1144,6 @@
     }
     if (e.target.closest('a[href]')) closeAcct();
   });
-  document.addEventListener('pointerdown', (e) => { if (!acctPop.hidden && !acctPop.contains(e.target) && !acctBtn.contains(e.target)) closeAcct(); });
   nav.addEventListener('focusout', (e) => { if (!acctPop.hidden && e.relatedTarget && !acctPop.contains(e.relatedTarget) && e.relatedTarget !== acctBtn) closeAcct(); });
   addEventListener('resize', () => { if (!acctPop.hidden) placeAcct(); });
   // another tab signing in or out
@@ -965,14 +1153,18 @@
 
   // 主题：未手动选择时跟随系统；点击后在浅色 / 深色之间切换并记住。
   const root = document.documentElement;
-  const isDark = () => root.dataset.theme ? root.dataset.theme === 'dark' : matchMedia('(prefers-color-scheme: dark)').matches;
-  const announce = () => document.dispatchEvent(new CustomEvent('chemhub:theme', { detail: { dark: isDark() } }));
-  nav.querySelector('#cr-theme').addEventListener('click', () => {
+  const themeBtn = nav.querySelector('#cr-theme');
+  const darkMQ = matchMedia('(prefers-color-scheme: dark)');
+  const isDark = () => root.dataset.theme ? root.dataset.theme === 'dark' : darkMQ.matches;
+  const syncTheme = () => themeBtn.setAttribute('aria-pressed', String(isDark()));
+  const announce = () => { syncTheme(); document.dispatchEvent(new CustomEvent('chemhub:theme', { detail: { dark: isDark() } })); };
+  syncTheme();
+  themeBtn.addEventListener('click', () => {
     root.dataset.theme = isDark() ? 'light' : 'dark';
     try { localStorage.setItem('chemhub-theme', root.dataset.theme); } catch {}
     announce();
   });
-  matchMedia('(prefers-color-scheme: dark)').addEventListener?.('change', () => { if (!root.dataset.theme) announce(); });
+  darkMQ.addEventListener?.('change', () => { if (!root.dataset.theme) announce(); });
   nav.querySelector('#cr-bg').addEventListener('click', (e) => window.ChemBackdrop?.toggle(e.currentTarget));
 
   // 显示设置：界面缩放（整个页面）、正文字号（<main> 里的内容）、字体。每页 <head> 的小脚本先套用保存的值，避免页面跳一下。
@@ -1058,12 +1250,19 @@
     for (const b of dispPanel.querySelectorAll('[data-font-id]')) b.setAttribute('aria-pressed', String(b.dataset.fontId === d.font));
     dispPanel.querySelector('.cr-disp-reset').disabled = d.zoom === 1 && d.text === 1 && !d.font;
   }
+  const dispDlg = DialogController.create({
+    getPanel: () => dispPanel,
+    isOpen: () => !!dispPanel && dispPanel.dataset.open === 'true',
+    onClose: (focusBack) => closeDisplay(focusBack),
+    contains: (t) => (dispPanel && dispPanel.contains(t)) || dispBtn.contains(t),
+  });
   function buildDisplay() {
     const t = (zh, e) => (en ? e : zh);
     const stepper = (key, label, hint) => `<div class="cr-disp-row"><div><b>${label}</b><small>${hint}</small></div>
       <div class="cr-disp-step"><button type="button" data-step="${key}" data-dir="-1" aria-label="${t('缩小', 'Smaller')} ${label}">−</button><output data-out="${key}" aria-live="polite"></output><button type="button" data-step="${key}" data-dir="1" aria-label="${t('放大', 'Larger')} ${label}">+</button></div>
       <input type="range" data-range="${key}" min="0" max="${DISPLAY[key].length - 1}" step="1" aria-label="${label}"></div>`;
     dispPanel = document.createElement('div');
+    dispPanel.id = 'cr-disp-panel';
     dispPanel.className = 'cr-disp';
     dispPanel.setAttribute('role', 'dialog');
     dispPanel.setAttribute('aria-label', t('显示设置', 'Display settings'));
@@ -1083,11 +1282,9 @@
       if (f) setDisplay('font', f.dataset.fontId);
       if (e.target.closest('.cr-disp-reset')) { for (const k of ['zoom', 'text', 'font']) store.set(`molastria-${k}`, null); applyDisplay(); renderDisplay(); }
       if (e.target.closest('.cr-disp-x')) closeDisplay(true);
-      if (e.target.closest('.cr-disp-arr')) { closeDisplay(); arrange.open(); }
+      if (e.target.closest('.cr-disp-arr')) { closeDisplay(); arrange.open(null, dispBtn); }
     });
     for (const r of dispPanel.querySelectorAll('input[data-range]')) r.addEventListener('input', () => setDisplay(r.dataset.range, DISPLAY[r.dataset.range][Number(r.value)]));
-    document.addEventListener('pointerdown', (e) => { if (dispPanel.dataset.open === 'true' && !dispPanel.contains(e.target) && !dispBtn.contains(e.target)) closeDisplay(); });
-    document.addEventListener('keydown', (e) => { if (e.key === 'Escape' && dispPanel.dataset.open === 'true') closeDisplay(true); });
     addEventListener('resize', placeDisplay);
   }
   function placeDisplay() {
@@ -1108,13 +1305,13 @@
     dispBtn.setAttribute('aria-expanded', 'true');
     renderDisplay();
     placeDisplay();
-    dispPanel.querySelector('[data-step]:not(:disabled)')?.focus();
+    dispDlg.open(dispBtn, () => dispPanel.querySelector('[data-step]:not(:disabled)'));
   }
   function closeDisplay(refocus) {
-    if (!dispPanel) return;
+    if (!dispPanel || dispPanel.dataset.open !== 'true') return;
     dispPanel.dataset.open = 'false';
     dispBtn.setAttribute('aria-expanded', 'false');
-    if (refocus) dispBtn.focus();
+    dispDlg.close(refocus);
   }
   dispBtn.addEventListener('click', () => (dispPanel?.dataset.open === 'true' ? closeDisplay() : openDisplay()));
   // In the desktop app and the home-screen app the browser's own zoom keys are missing: Ctrl / ⌘ with = − 0 change the scale.

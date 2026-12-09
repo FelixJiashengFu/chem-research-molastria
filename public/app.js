@@ -100,7 +100,7 @@
     $('software-query').href='open-chem-index/index.html'+(state.q?'?q='+encodeURIComponent(state.q):'');
     $('network-query').href='hub/network.html'+(state.q?'?q='+encodeURIComponent(state.q):'');
   }
-  const rowHTML = i => `<article class="result-row"><div class="row-kind"><span class="kind-icon" aria-hidden="true">${icons[i.type]||'<i class="ico-ext" aria-hidden="true"></i>'}</span><span class="kind-name">${esc(labels[i.type]||i.type)}</span></div><div class="row-main"><h3><a href="${esc(safeURL(i.url))}" target="_blank" rel="noopener noreferrer">${esc(i.title)} <span aria-hidden="true"><i class="ico-ext" aria-hidden="true"></i></span></a></h3><p class="excerpt">${esc(i.excerpt||i.atlasRecords?.[0]?.description||'原站目录未提供摘要，请点击标题查看原文。')}</p><div class="row-meta">${sourceNames(i).map(name=>`<span class="source-tag">${esc(name)}</span>`).join('')}${i.origins.length>1?'<span class="shared-tag">两站共同收录</span>':''}${i.mirror?'<span>目录交叉引用</span>':''}${i.date?`<time>${esc(i.date)}</time>`:''}${i.category?`<span>${esc(i.category)}</span>`:''}</div></div><div class="row-actions"><button class="save" data-save="${i.id}" translate="no" aria-label="${en?(isSaved(i)?'Remove from saved':'Save'):(isSaved(i)?'取消收藏':'收藏')} ${esc(i.title)}" aria-pressed="${isSaved(i)}">${isSaved(i)?'★':'☆'}</button><small>${esc(new URL(safeURL(i.url),'https://invalid.local').hostname)}</small><button class="detail-link" data-detail="${i.id}">来源与资源说明 <i class="ico-ext" aria-hidden="true"></i></button></div></article>`;
+  const rowHTML = i => `<article class="result-row"><div class="row-kind"><span class="kind-icon" aria-hidden="true">${icons[i.type]||'<i class="ico-ext" aria-hidden="true"></i>'}</span><span class="kind-name">${esc(labels[i.type]||i.type)}</span></div><div class="row-main"><h3><a href="${esc(safeURL(i.url))}" target="_blank" rel="noopener noreferrer">${esc(i.title)} <span aria-hidden="true"><i class="ico-ext" aria-hidden="true"></i></span></a></h3><p class="excerpt">${esc(i.excerpt||i.atlasRecords?.[0]?.description||'原站目录未提供摘要，请点击标题查看原文。')}</p><div class="row-meta">${sourceNames(i).map(name=>`<span class="source-tag">${esc(name)}</span>`).join('')}${i.origins.length>1?'<span class="shared-tag">两站共同收录</span>':''}${i.mirror?'<span>目录交叉引用</span>':''}${i.date?`<time>${esc(i.date)}</time>`:''}${i.category?`<span>${esc(i.category)}</span>`:''}</div></div><div class="row-actions"><button class="save" data-save="${i.id}" translate="no" aria-label="${en?(isSaved(i)?'Remove from saved':'Save'):(isSaved(i)?'取消收藏':'收藏')} ${esc(i.title)}" aria-pressed="${isSaved(i)}"><span aria-hidden="true">${isSaved(i)?'★':'☆'}</span></button><small>${esc(new URL(safeURL(i.url),'https://invalid.local').hostname)}</small><button class="detail-link" data-detail="${i.id}">来源与资源说明 <i class="ico-ext" aria-hidden="true"></i></button></div></article>`;
   function render() {
     const inSaved = state.collection === 'saved';
     if (!fullLoaded) {
@@ -177,7 +177,7 @@
     (document.querySelector(`[data-save="${id}"]`)||$('results').querySelector('[data-save]')||$('saved-browse'))?.focus();
     toast(on?(persistent?'已收藏，保存在当前浏览器':'已收藏，本次访问期间有效'):'已取消收藏');
   }
-  function reset() {Object.assign(state,{q:'',collection:'',source:'',type:'',sort:'relevance',shown:24}); for(const k of ['q','collection','source','type','sort'])$(k==='q'?'search':k).value=state[k];render();}
+  function reset() {Object.assign(state,{q:'',collection:'',source:'',type:'',sort:'relevance',shown:24}); for(const k of ['q','collection','source','type','sort'])$(k==='q'?'search':k).value=state[k];if($('intro-q'))$('intro-q').value='';render();}
   function showDetails(id, focusEl) {
     if (!fullLoaded) {
       pendingDetailId = id;
@@ -211,10 +211,12 @@
   });
   $('close-details').onclick=()=>$('details').close();
   $('details').addEventListener('click',e=>{if(e.target===$('details')){const r=e.target.getBoundingClientRect();if(e.clientX<r.left||e.clientX>r.right||e.clientY<r.top||e.clientY>r.bottom)e.target.close();}});
+  const list0=()=>document.querySelectorAll('#results .result-row').length;
+  const scrollCatalog=()=>{const cat=$('catalog');cat.scrollIntoView({block:'start'});setTimeout(()=>{if(Math.abs(cat.getBoundingClientRect().top)>140)cat.scrollIntoView({block:'start'});},900);};
   document.addEventListener('click',e=>{
     const detail=e.target.closest('[data-detail]');if(detail){showDetails(detail.dataset.detail);return;}
     const save=e.target.closest('[data-save]');if(save){toggleSaved(save.dataset.save);return;}
-    const quick=e.target.closest('[data-query]');if(quick){state.q=quick.dataset.query;$('search').value=state.q;state.shown=24;if(!fullLoaded)loadAndRender();else render();}
+    const quick=e.target.closest('[data-query]');if(quick){state.q=quick.dataset.query;$('search').value=state.q;if($('intro-q'))$('intro-q').value=state.q;state.shown=24;if(!fullLoaded)loadAndRender().then(()=>web?.update(state.q,list0(),{now:true}));else{render();web?.update(state.q,list0(),{now:true});}if(quick.closest('.hero-try'))scrollCatalog();}
   });
   $('source').innerHTML+=[...sources.values()].map(s=>`<option value="${esc(s.id)}">${esc(s.name)} (${format(s.itemCount)})</option>`).join('');
   const allTypes = fullLoaded ? [...new Set(items.map(i=>i.type))] : (boot.types || [...new Set(items.map(i=>i.type))]);
@@ -222,7 +224,6 @@
   for(const k of ['collection','source','type','sort']) {if(![...$(k).options].some(o=>o.value===state[k]))state[k]='';$(k).value=state[k];$(k).addEventListener('change',()=>{state[k]=$(k).value;state.shown=24;if(!fullLoaded&&needsFull())loadAndRender();else render();});}
   $('search').value=state.q;
   // Typing waits 140 ms after the last key before redrawing the list: on a mid-range phone a full redraw takes ~200 ms, and doing it per key made typing lag.
-  const list0=()=>document.querySelectorAll('#results .result-row').length;
   let typing;
   const runSearch=(v,{now=false}={})=>{
     clearTimeout(typing);
@@ -240,11 +241,11 @@
   $('search').addEventListener('keydown',e=>{if(e.key==='Enter')runSearch($('search').value,{now:true});});
   $('search').addEventListener('input',()=>later($('search').value));
   // The search box at the top of the page feeds the same list; Enter (or the button) jumps down to the results.
-  const introQ=$('intro-q');if(introQ){introQ.value=state.q;introQ.addEventListener('focus',prefetchFull);introQ.addEventListener('input',()=>{$('search').value=introQ.value;later(introQ.value);});$('intro-search').addEventListener('submit',e=>{e.preventDefault();$('search').value=introQ.value;runSearch(introQ.value,{now:true});introQ.blur();const cat=$('catalog');cat.scrollIntoView({block:'start'});setTimeout(()=>{if(Math.abs(cat.getBoundingClientRect().top)>140)cat.scrollIntoView({block:'start'});},900);});}
+  const introQ=$('intro-q');if(introQ){introQ.value=state.q;introQ.addEventListener('focus',prefetchFull);introQ.addEventListener('input',()=>{$('search').value=introQ.value;later(introQ.value);});$('intro-search').addEventListener('submit',e=>{e.preventDefault();$('search').value=introQ.value;runSearch(introQ.value,{now:true});introQ.blur();scrollCatalog();});}
   $('next-ai').onclick=()=>window.ChemHub?.loadAI().then(ai=>ai.openDrawer({mode:'free',question:state.q})).catch(e=>alert(e.message));
   $('reset').onclick=reset;$('empty-reset').onclick=reset;$('saved-browse').onclick=reset;$('more').onclick=()=>{state.shown+=24;if(!fullLoaded)loadAndRender();else render();};
   // The 收藏夹 button opens this page's saved-items view in place (内容范围 = 收藏夹) with every favourite listed.
-  $('fav-open').onclick=()=>{Object.assign(state,{q:'',collection:'saved',source:'',type:'',shown:24});$('search').value='';for(const k of ['collection','source','type'])$(k).value=state[k];if(!fullLoaded)loadAndRender();else render();document.querySelector('.filterbar').scrollIntoView({block:'start'});};
+  $('fav-open').onclick=()=>{Object.assign(state,{q:'',collection:'saved',source:'',type:'',shown:24});$('search').value='';if($('intro-q'))$('intro-q').value='';for(const k of ['collection','source','type'])$(k).value=state[k];if(!fullLoaded)loadAndRender();else render();document.querySelector('.filterbar').scrollIntoView({block:'start'});};
   // Favourites changed elsewhere (another tab, or the database page before Back restored this page from the cache).
   const refreshSaved=()=>{if(persistent){loadSaved();if(!fullLoaded&&(saved.size||atlasSaved.size))loadAndRender();else render();}};
   addEventListener('storage',e=>{if(!e.key||e.key==='chemresearch-saved'||e.key==='chemdb-atlas-saved')refreshSaved();});

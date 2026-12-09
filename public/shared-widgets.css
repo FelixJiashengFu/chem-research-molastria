@@ -1,0 +1,13 @@
+/* MolAstria 共享无障碍控件样式（shared-widgets.css）：复用 shared-nav.css 的主题变量。 */
+pre:focus-visible,[role="region"]:focus-visible{outline:3px solid var(--gold);outline-offset:2px}
+.mw-filebox{min-width:0}
+button.mw-drop{appearance:none;-webkit-appearance:none;display:grid;gap:4px;place-items:center;width:100%;min-height:80px;margin:0;padding:12px;border:1.5px dashed var(--line-strong);border-radius:12px;background:var(--paper);color:var(--ink);font:inherit;cursor:pointer;text-align:center}
+button.mw-drop[data-over=true]{border-color:var(--accent);background:var(--accent-soft)}
+button.mw-drop b{font-size:13.5px;color:var(--ink)}
+button.mw-drop small{font-size:12px;color:var(--muted);line-height:1.5}
+.mw-paste{margin-top:8px}
+.mw-paste summary{cursor:pointer;font-size:12.5px;color:var(--accent-text)}
+.mw-paste textarea{margin-top:6px}
+.mw-row{display:flex;flex-wrap:wrap;align-items:flex-end;gap:8px 10px;margin-top:10px}
+.mw-btn{display:inline-flex;align-items:center;justify-content:center;gap:6px;min-height:28px;padding:2px 9px;border:1px solid var(--line-strong);border-radius:7px;background:var(--surface);color:var(--ink);cursor:pointer;font:600 12px var(--font-sans);white-space:nowrap}
+.mw-btn:hover{border-color:var(--accent)}

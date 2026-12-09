@@ -7,7 +7,7 @@
   <meta name="theme-color" content="#173f34">
   <title>开源代码台 · 计算化学输入生成、输出解读与软件体检 · MolAstria</title>
   <link rel="icon" href="../favicon.svg" type="image/svg+xml">
-  <script>try{var d=document.documentElement,s=localStorage,t=s.getItem("chemhub-theme"),l=(location.search.match(/[?&]lang=(en|zh)/)||[])[1]||s.getItem("chemhub-lang");if(t==="dark"||t==="light")d.dataset.theme=t;d.dataset.bg=s.getItem("chemhub-bg")||"stars";var z=+s.getItem("molastria-zoom");if(z&&z!==1&&!window.__MOLASTRIA_DESKTOP__)d.style.zoom=z;var x=+s.getItem("molastria-text");if(x&&x!==1)d.style.setProperty("--cr-text-zoom",x);var f=s.getItem("molastria-font");if(f)d.dataset.font=f;var g=s.getItem("chemhub-bg-strength");if(g)d.style.setProperty("--bg-strength",g);if(l==="en"){d.lang="en";d.dataset.i18n="pending";setTimeout(function(){delete d.dataset.i18n},3000)}}catch(e){}</script>
+  <script>try{var d=document.documentElement,s=localStorage,t=s.getItem("chemhub-theme"),l=(location.search.match(/[?&]lang=(en|zh)/)||[])[1]||s.getItem("chemhub-lang");if(t==="dark"||t==="light")d.dataset.theme=t;d.dataset.bg=s.getItem("chemhub-bg")||"stars";var z=+s.getItem("molastria-zoom");if(z&&z!==1&&!window.__MOLASTRIA_DESKTOP__)d.style.zoom=z;var x=+s.getItem("molastria-text");if(x&&x!==1)d.style.setProperty("--cr-text-zoom",x);var f=s.getItem("molastria-font");if(f)d.dataset.font=f;var g=s.getItem("chemhub-bg-strength");if(g)d.style.setProperty("--bg-strength",g);if(l==="en"){d.lang="en";d.dataset.i18n="pending";setTimeout(function(){delete d.dataset.i18n},3000);if(!window.__CHEM_LOCATION__&&!window.CHEMHUB_I18N_EN){var i=document.createElement("script");i.async=true;i.src="../i18n/en.js";i.onload=function(){i.__ok=1};i.onerror=function(){i.__err=1};window.__CHEM_I18N_SCRIPT__=i;document.head.appendChild(i)}}}catch(e){}</script>
   <script src="../i18n.js" defer></script>
   <script src="../backdrop.js" defer></script>
   <link rel="stylesheet" href="../shared-nav.css">
@@ -113,7 +113,7 @@
             <button type="button" class="cd-btn" id="in-save">下载</button>
           </span>
         </div>
-        <pre class="cd-code" id="in-code" tabindex="0" aria-label="生成的输入"></pre>
+        <pre class="cd-code" id="in-code" tabindex="0" role="region" aria-label="生成的输入"></pre>
         <p class="cd-run" id="in-run-row"><span>运行：</span><code id="in-run"></code></p>
         <ul class="cd-notes" id="in-notes"></ul>
         <p class="cd-small" id="in-about"></p>
@@ -256,7 +256,7 @@
       <div class="cd-box">
         <h2 class="cd-h2">在自己的电脑上跑</h2>
         <p class="cd-p" id="qc-install"></p>
-        <pre class="cd-code" id="qc-script" tabindex="0" translate="no" aria-label="quacc 脚本"></pre>
+        <pre class="cd-code" id="qc-script" tabindex="0" role="region" translate="no" aria-label="quacc 脚本"></pre>
         <div class="cd-row">
           <button type="button" class="cd-btn" id="qc-copy">复制</button>
           <button type="button" class="cd-btn" id="qc-save">下载 .py</button>
@@ -325,7 +325,7 @@
       <div class="cd-box">
         <h2 class="cd-h2">在自己的电脑上跑</h2>
         <p class="cd-p" id="ph-install"></p>
-        <pre class="cd-code" id="ph-script" tabindex="0" translate="no" aria-label="phonopy 脚本"></pre>
+        <pre class="cd-code" id="ph-script" tabindex="0" role="region" translate="no" aria-label="phonopy 脚本"></pre>
         <div class="cd-row">
           <button type="button" class="cd-btn" id="ph-copy">复制</button>
           <button type="button" class="cd-btn" id="ph-save">下载 .py</button>

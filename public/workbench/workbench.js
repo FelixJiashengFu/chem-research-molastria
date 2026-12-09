@@ -6,7 +6,7 @@
    页面文字自带中英两版（整页 translate="no"）。上次的结构和设置存在 localStorage 的 molastria-workbench。 */
 (function () {
   'use strict';
-  const WB = window.MolAstriaWB, C = window.MolAstriaWBCalc, F = window.MolAstriaWBWfn;
+  const WB = window.MolAstriaWB, C = window.MolAstriaWBCalc, F = window.MolAstriaWBWfn, MW = window.MolAstriaWidgets;
   const app = document.getElementById('wb');
   if (!WB || !C || !F || !app) return;
   const en = document.documentElement.lang === 'en';
@@ -43,7 +43,7 @@
   const numIn = (value, o = {}) => h('input', { type: 'number', value: String(value), min: o.min, max: o.max, step: o.step || 'any', inputmode: 'decimal', ...(o.attrs || {}) });
   const check = (label, checked, onchange) => h('label', { class: 'wb-check' }, h('input', { type: 'checkbox', checked: !!checked, onchange }), label);
   const card = (title, ...kids) => h('section', { class: 'wb-card' }, title ? h('h2', { class: 'wb-h2' }, title) : null, ...kids);
-  const pre = (text) => h('pre', { class: 'wb-pre', text });
+  const pre = (text, label) => MW.scrollableOutput({ text, className: 'wb-pre', label: label || L('生成内容', 'Generated output') });
   const val = (input, dflt = 0) => { const v = Number(input.value); return Number.isFinite(v) ? v : dflt; };
   const safeName = (s) => String(s || 'molecule').replace(/[^\w.-]+/g, '_').replace(/^_+|_+$/g, '').slice(0, 40) || 'molecule';
   function status(el, msg, kind) {
@@ -66,29 +66,20 @@
 
   /** 选文件 / 拖进来 / 粘贴。onText(text, name)；太大的文件 onText(null, name, 'big')。 */
   function fileBox({ accept = '', title, hint, onText, paste = true, multiple = false, pasteHint }) {
-    const input = h('input', { type: 'file', accept, hidden: true, multiple });
-    const box = h('div', { class: 'wb-drop', tabindex: '0', role: 'button', 'aria-label': title || L('选择文件', 'Choose a file') },
-      h('b', { text: title || L('选择文件，或者拖到这里', 'Choose a file, or drop it here') }), hint ? h('small', { text: hint }) : null, input);
-    const take = async (files) => {
-      for (const f of files) {
-        if (f.size > MAX_FILE) { onText(null, f.name, 'big'); continue; }
-        try { onText(await f.text(), f.name); } catch { onText(null, f.name, 'read'); }
-      }
-    };
-    box.addEventListener('click', () => input.click());
-    box.addEventListener('keydown', (e) => { if (e.key === 'Enter' || e.key === ' ') { e.preventDefault(); input.click(); } });
-    input.addEventListener('click', (e) => e.stopPropagation());
-    input.addEventListener('change', () => { take([...input.files]); input.value = ''; });
-    box.addEventListener('dragover', (e) => { e.preventDefault(); box.dataset.over = 'true'; });
-    box.addEventListener('dragleave', () => { delete box.dataset.over; });
-    box.addEventListener('drop', (e) => { e.preventDefault(); delete box.dataset.over; take([...(e.dataTransfer?.files || [])]); });
-    const wrap = h('div', {}, box);
-    if (paste) {
-      const ta = h('textarea', { rows: '6', spellcheck: 'false', placeholder: pasteHint || L('把文件内容贴在这里', 'Paste the file contents here') });
-      wrap.append(h('details', { class: 'wb-paste' }, h('summary', { text: L('或者粘贴文字', 'Or paste text') }), ta,
-        h('div', { class: 'wb-row' }, btn(L('读入粘贴的内容', 'Read the pasted text'), () => { if (ta.value.trim()) onText(ta.value, ''); }, 'small'))));
-    }
-    return wrap;
+    return MW.fileBox({
+      accept,
+      title,
+      hint,
+      onText,
+      paste,
+      multiple,
+      pasteHint,
+      maxSize: MAX_FILE,
+      dropClass: 'wb-drop',
+      pasteClass: 'wb-paste',
+      rowClass: 'wb-row',
+      btnClass: 'wb-btn small',
+    });
   }
   /** 一组生成的文件：每个一个框，能下载、复制；多个时可以打成 zip。files: [{ name, text }]。 */
   function filesView(files, zipName = 'molastria-workbench.zip') {
@@ -96,7 +87,7 @@
     if (files.length > 1) out.append(h('div', { class: 'wb-row' }, btn(L(`全部打成 zip（${files.length} 个文件）`, `Download all as zip (${files.length} files)`), () => download(zipName, new Blob([C.zip(files)], { type: 'application/zip' })), 'primary')));
     for (const f of files) {
       const cp = btn(L('复制', 'Copy'), () => copyText(f.text, cp), 'small');
-      out.append(h('div', { class: 'wb-file' }, h('div', { class: 'wb-file-h' }, h('span', { text: f.name }), cp, btn(L('下载', 'Download'), () => download(f.name, f.text), 'small')), pre(f.text)));
+      out.append(h('div', { class: 'wb-file' }, h('div', { class: 'wb-file-h' }, h('span', { text: f.name }), cp, btn(L('下载', 'Download'), () => download(f.name, f.text), 'small')), pre(f.text, f.name)));
     }
     return out;
   }

@@ -18,7 +18,7 @@
   const CJK = /[㐀-鿿！-～、-〿]/;
   const HAN = /[㐀-鿿]/;
   const SKIP = 'script,style,code,pre,textarea,[translate=no],.paper .title,.paper .authors,.paper .abstract,.paper .tag,.acct-digest,#digest-overview,.digest-preview li,.cai-msg.user,.cai-body,.cai-refs span,.guide-article,.smi,.why,.row-main h3,.excerpt,article.card h3,.net-item h4,.net-item p,.rs-list,.cr-bgpick-name,.mcard h4,.mx-mol h4';
-  const ATTRS = ['placeholder', 'title', 'aria-label', 'alt'];
+  const ATTRS = ['placeholder', 'title', 'aria-label', 'alt', 'data-query'];
   const norm = (s) => s.replace(/\s+/g, ' ').trim();
 
   let exact = new Map(), patterns = [], pieces = [];
@@ -149,6 +149,16 @@
   const fromParent = () => { try { return window.parent !== window ? window.parent.CHEMHUB_I18N_EN : null; } catch { return null; } };
   const dict = window.CHEMHUB_I18N_EN || fromParent();
   if (dict) { start(dict); return; }
+  const early = window.__CHEM_I18N_SCRIPT__;
+  if (early) {
+    if (early.__err) { delete root.dataset.i18n; return; }
+    if (early.__ok) { start(window.CHEMHUB_I18N_EN || {}); return; }
+    api.ready = new Promise((resolve) => {
+      early.addEventListener('load', () => { start(window.CHEMHUB_I18N_EN || {}); resolve(); }, { once: true });
+      early.addEventListener('error', () => { delete root.dataset.i18n; resolve(); }, { once: true });
+    });
+    return;
+  }
   const base = window.__CHEM_LINK__ ? new URL(window.__CHEM_LINK__('')) : new URL('.', document.currentScript.src);
   api.ready = new Promise((resolve) => {
     const s = document.createElement('script');

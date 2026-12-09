@@ -177,7 +177,8 @@ footer{color:var(--muted);font-size:13px;padding:26px 0 50px;text-align:center}
       <button data-l="zh" aria-pressed="true">中文</button><button data-l="en" aria-pressed="false">English</button><button data-l="de" aria-pressed="false">Deutsch</button><button data-l="ja" aria-pressed="false">日本語</button><button data-l="ru" aria-pressed="false">Русский</button><button data-l="fr" aria-pressed="false">Français</button>
     </div>
   </header>
-  <nav class="tabs" id="tabs" role="tablist"></nav>
+  <main id="main" tabindex="-1">
+  <nav class="tabs" id="tabs" role="tablist" aria-label="理论路线"></nav>
   <section class="stage" id="stage" aria-roledescription="timeline dial">
     <div class="wheel" id="wheel"><div class="ring"></div><div class="ticks" id="ticks"></div><div class="arcs" id="arcs"></div></div>
     <div class="fade l"></div><div class="fade r"></div>
@@ -188,6 +189,7 @@ footer{color:var(--muted);font-size:13px;padding:26px 0 50px;text-align:center}
     <div class="hint" id="hint"></div>
   </section>
   <div class="cardwrap"><article class="card" id="card" aria-live="polite"></article></div>
+  </main>
   <footer id="foot"></footer>
 </div>
 <script src="https://cdnjs.cloudflare.com/ajax/libs/KaTeX/0.16.9/katex.min.js"></script>

@@ -20,7 +20,7 @@
   <script type="application/ld+json">{"@context":"https://schema.org","@type":"WebPage","name":"MolAstria Pro","inLanguage":"zh-CN","url":"https://molastria.com/pro/"}</script>
   <!-- seo:end -->
   <link rel="icon" href="../favicon.svg" type="image/svg+xml">
-  <script>try{var d=document.documentElement,s=localStorage,t=s.getItem("chemhub-theme"),l=(location.search.match(/[?&]lang=(en|zh)/)||[])[1]||s.getItem("chemhub-lang");if(t==="dark"||t==="light")d.dataset.theme=t;d.dataset.bg=s.getItem("chemhub-bg")||"stars";var z=+s.getItem("molastria-zoom");if(z&&z!==1&&!window.__MOLASTRIA_DESKTOP__)d.style.zoom=z;var x=+s.getItem("molastria-text");if(x&&x!==1)d.style.setProperty("--cr-text-zoom",x);var f=s.getItem("molastria-font");if(f)d.dataset.font=f;var g=s.getItem("chemhub-bg-strength");if(g)d.style.setProperty("--bg-strength",g);if(l==="en"){d.lang="en";d.dataset.i18n="pending";setTimeout(function(){delete d.dataset.i18n},3000)}}catch(e){}</script>
+  <script>try{var d=document.documentElement,s=localStorage,t=s.getItem("chemhub-theme"),l=(location.search.match(/[?&]lang=(en|zh)/)||[])[1]||s.getItem("chemhub-lang");if(t==="dark"||t==="light")d.dataset.theme=t;d.dataset.bg=s.getItem("chemhub-bg")||"stars";var z=+s.getItem("molastria-zoom");if(z&&z!==1&&!window.__MOLASTRIA_DESKTOP__)d.style.zoom=z;var x=+s.getItem("molastria-text");if(x&&x!==1)d.style.setProperty("--cr-text-zoom",x);var f=s.getItem("molastria-font");if(f)d.dataset.font=f;var g=s.getItem("chemhub-bg-strength");if(g)d.style.setProperty("--bg-strength",g);if(l==="en"){d.lang="en";d.dataset.i18n="pending";setTimeout(function(){delete d.dataset.i18n},3000);if(!window.__CHEM_LOCATION__&&!window.CHEMHUB_I18N_EN){var i=document.createElement("script");i.async=true;i.src="../i18n/en.js";i.onload=function(){i.__ok=1};i.onerror=function(){i.__err=1};window.__CHEM_I18N_SCRIPT__=i;document.head.appendChild(i)}}}catch(e){}</script>
   <script src="../i18n.js" defer></script>
   <script src="../backdrop.js" defer></script>
   <link rel="stylesheet" href="../shared-nav.css">
@@ -174,7 +174,7 @@
     <p id="co-fx" class="muted small" hidden></p>
     <ul id="co-items" class="co-items"></ul>
     <label class="co-field">收据邮箱（可选，会预填到结账页）<input type="email" id="co-email" autocomplete="email" placeholder="you@university.edu"></label>
-    <div class="co-methods" id="co-methods" aria-label="支付方式"></div>
+    <div class="co-methods" id="co-methods" role="group" aria-label="支付方式"></div>
     <label class="co-agree"><input type="checkbox" id="co-agree"> 我已阅读并同意 <a href="terms.html" target="_blank" rel="noopener">服务条款</a> 与 <a href="refund.html" target="_blank" rel="noopener">退款政策</a></label>
     <p id="co-msg" class="co-msg" role="status" aria-live="polite"></p>
     <div class="co-actions"><button type="button" class="btn" data-close>取消</button><button type="submit" class="btn primary" id="co-pay">前往安全支付 <i class="ico-ext" aria-hidden="true"></i></button></div>

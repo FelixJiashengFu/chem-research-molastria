@@ -6,7 +6,7 @@
   <meta name="robots" content="noindex">
   <title>预印本雷达 · MolAstria</title>
   <!-- 预印本雷达 PreprintRadar 1.1.0 (https://github.com/FelixJiashengFu/PreprintRadar), copied by tools/vendor-radar.ts -->
-  <script>try{var d=document.documentElement,s=localStorage,t=s.getItem("chemhub-theme"),l=(location.search.match(/[?&]lang=(en|zh)/)||[])[1]||s.getItem("chemhub-lang");if(t==="dark"||t==="light")d.dataset.theme=t;if(l==="en"){d.lang="en";d.dataset.i18n="pending";setTimeout(function(){delete d.dataset.i18n},3000)}}catch(e){}</script>
+  <script>try{var d=document.documentElement,s=localStorage,t=s.getItem("chemhub-theme"),l=(location.search.match(/[?&]lang=(en|zh)/)||[])[1]||s.getItem("chemhub-lang");if(t==="dark"||t==="light")d.dataset.theme=t;if(l==="en"){d.lang="en";d.dataset.i18n="pending";setTimeout(function(){delete d.dataset.i18n},3000);if(!window.__CHEM_LOCATION__&&!window.CHEMHUB_I18N_EN){var i=document.createElement("script");i.async=true;i.src="../../i18n/en.js";i.onload=function(){i.__ok=1};i.onerror=function(){i.__err=1};window.__CHEM_I18N_SCRIPT__=i;document.head.appendChild(i)}}}catch(e){}</script>
   <style>:root[data-i18n=pending] body{visibility:hidden}</style>
   <script src="../../i18n.js" defer></script>
   <link rel="icon" href="assets/icon.png">
@@ -19,7 +19,7 @@
         <img src="icon.svg" alt="">
         <div><b>预印本雷达</b><small>苟日新，日日新</small></div>
       </div>
-      <nav id="nav"></nav>
+      <nav id="nav" aria-label="视图导航"></nav>
       <div class="side-foot" id="side-foot"></div>
     </aside>
     <main id="main"></main>

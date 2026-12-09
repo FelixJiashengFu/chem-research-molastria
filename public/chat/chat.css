@@ -22,7 +22,7 @@ a:focus-visible,button:focus-visible,input:focus-visible,textarea:focus-visible,
   .ch-app{--wide:1;margin:14px 20px 16px;grid-template-columns:308px minmax(0,1fr);border:1px solid var(--line);border-radius:16px;box-shadow:var(--shadow)}
   .ch-app[data-view] .ch-side,.ch-app[data-view] .ch-pane{display:flex}
   .ch-side{border-right:1px solid var(--line);background:color-mix(in srgb,var(--surface-2) 45%,var(--surface))}
-  .ch-back{display:none!important}
+  .ch-back,.ch-none .ch-btn{display:none!important}
 }
 
 /* ── Buttons ── */
@@ -82,7 +82,7 @@ a:focus-visible,button:focus-visible,input:focus-visible,textarea:focus-visible,
 .ch-room[data-unread] .ch-room-t{font-weight:700}
 .ch-room[data-closed] .ch-room-t{color:var(--muted)}
 .ch-room.mod .ch-glyph{background:var(--gold-soft);color:color-mix(in srgb,var(--gold) 70%,var(--ink))}
-.ch-none{margin:6px 8px;padding:10px 12px;border:1px dashed var(--line-strong);border-radius:12px;font-size:12.5px;line-height:1.7;color:var(--muted)}
+.ch-none{margin:6px 8px;padding:10px 12px;border:1px dashed var(--line-strong);border-radius:12px;display:flex;flex-direction:column;align-items:flex-start;gap:10px;font-size:12.5px;line-height:1.7;color:var(--muted)}
 .ch-foot{margin:18px 8px 0;padding-top:12px;border-top:1px solid var(--line);display:flex;flex-wrap:wrap;gap:4px 14px;font-size:12.5px}
 .ch-foot a{display:inline-flex;align-items:center;gap:5px;text-decoration:none;font-weight:600}
 .ch-foot a:hover{text-decoration:underline;text-underline-offset:3px}

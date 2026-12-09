@@ -23,7 +23,9 @@ export function generate(src) {
   let commit = '';
   try { commit = execFileSync('git', ['-C', src, 'rev-parse', '--short', 'HEAD'], { encoding: 'utf8' }).trim(); } catch { /* 不是 git 检出 */ }
   const pkg = JSON.parse(read('package.json'));
-  const player = read('lib/player.html');
+  let player = read('lib/player.html');
+  if (!/^\s*<!doctype\s+html>/i.test(player)) player = `<!doctype html>\n<html lang="zh-CN">\n${player}`;
+  else if (!/<html\b[^>]*\blang\s*=/i.test(player)) player = player.replace(/<html\b([^>]*)>/i, '<html lang="zh-CN"$1>');
   const guide = read('STYLE-GUIDE.md'), schema = read('SCHEMA.md');
   const rank = (id) => (ORDER.includes(id) ? ORDER.indexOf(id) : ORDER.length);
   const ids = readdirSync(join(src, 'examples')).filter((f) => f.endsWith('.json')).map((f) => f.slice(0, -5))

@@ -20,7 +20,7 @@
   <script type="application/ld+json">{"@context":"https://schema.org","@type":"CollectionPage","name":"ChemDB Atlas 计算化学数据库导航","inLanguage":"zh-CN","url":"https://molastria.com/atlas/"}</script>
   <!-- seo:end -->
   <link rel="icon" href="../favicon.svg" type="image/svg+xml">
-  <script>try{var d=document.documentElement,s=localStorage,t=s.getItem("chemhub-theme"),l=(location.search.match(/[?&]lang=(en|zh)/)||[])[1]||s.getItem("chemhub-lang");if(t==="dark"||t==="light")d.dataset.theme=t;d.dataset.bg=s.getItem("chemhub-bg")||"stars";var z=+s.getItem("molastria-zoom");if(z&&z!==1&&!window.__MOLASTRIA_DESKTOP__)d.style.zoom=z;var x=+s.getItem("molastria-text");if(x&&x!==1)d.style.setProperty("--cr-text-zoom",x);var f=s.getItem("molastria-font");if(f)d.dataset.font=f;var g=s.getItem("chemhub-bg-strength");if(g)d.style.setProperty("--bg-strength",g);if(l==="en"){d.lang="en";d.dataset.i18n="pending";setTimeout(function(){delete d.dataset.i18n},3000)}}catch(e){}</script>
+  <script>try{var d=document.documentElement,s=localStorage,t=s.getItem("chemhub-theme"),l=(location.search.match(/[?&]lang=(en|zh)/)||[])[1]||s.getItem("chemhub-lang");if(t==="dark"||t==="light")d.dataset.theme=t;d.dataset.bg=s.getItem("chemhub-bg")||"stars";var z=+s.getItem("molastria-zoom");if(z&&z!==1&&!window.__MOLASTRIA_DESKTOP__)d.style.zoom=z;var x=+s.getItem("molastria-text");if(x&&x!==1)d.style.setProperty("--cr-text-zoom",x);var f=s.getItem("molastria-font");if(f)d.dataset.font=f;var g=s.getItem("chemhub-bg-strength");if(g)d.style.setProperty("--bg-strength",g);if(l==="en"){d.lang="en";d.dataset.i18n="pending";setTimeout(function(){delete d.dataset.i18n},3000);if(!window.__CHEM_LOCATION__&&!window.CHEMHUB_I18N_EN){var i=document.createElement("script");i.async=true;i.src="../i18n/en.js";i.onload=function(){i.__ok=1};i.onerror=function(){i.__err=1};window.__CHEM_I18N_SCRIPT__=i;document.head.appendChild(i)}}}catch(e){}</script>
   <script src="../i18n.js" defer></script>
   <script src="../backdrop.js" defer></script>
   <link rel="stylesheet" href="../shared-nav.css">
@@ -34,9 +34,9 @@
 <body data-section="atlas">
 <a class="skip-link" href="#main">跳到主要内容</a>
 <aside class="sidebar" aria-label="主导航">
-  <a class="brand" href="#resources" aria-label="ChemDB Atlas 首页"><span class="brand-mark">C<span>·</span></span><span>ChemDB <b>Atlas</b><small>计算化学资源导航</small></span></a>
+  <a class="brand" href="#resources"><span class="brand-mark" aria-hidden="true">C<span>·</span></span><span>ChemDB <b>Atlas</b> <small>计算化学资源导航</small></span><span class="sr-only"> 首页</span></a>
   <span class="side-label">MolAstria · 数据库</span>
-  <nav class="main-nav">
+  <nav class="main-nav" aria-label="视图切换">
     <button data-view="resources" class="nav-item active"><span class="nav-icon">▦</span>资源导航<span class="nav-count">253</span></button>
     <button data-view="agent" class="nav-item"><span class="nav-icon">⌘</span>Agent 工程<span class="tiny-dot"></span></button>
   </nav>
@@ -44,8 +44,8 @@
   <div class="sidebar-bottom"><div class="edition"><span class="tiny-dot"></span>2026 研究资源版</div><p>先确定问题所在的层，<br>再找到合适的数据库。</p><a href="downloads/resources.csv" download>下载资源目录 <span><i class="ico-ext" aria-hidden="true"></i></span></a></div>
 </aside>
 <div class="workspace">
-  <header class="topbar"><div class="breadcrumb"><b id="breadcrumb">资源导航</b></div><div class="topbar-right"><span class="date-label">材料版本 · 2026.11.05</span></div></header>
   <main id="main" tabindex="-1">
+  <div class="topbar"><div class="breadcrumb"><b id="breadcrumb">资源导航</b></div><div class="topbar-right"><span class="date-label">材料版本 · 2026.11.05</span></div></div>
     <section id="view-resources" class="view">
       <div class="hero">
         <div class="hero-copy"><div class="eyebrow"><span></span>A FIELD GUIDE TO COMPUTATIONAL CHEMISTRY</div><h1>从化学问题，<br>到<span class="serif-accent">可靠数据。</span></h1><p>数据库很多，找对入口才是第一步。<br>在一张地图里，探索结构、性质、基准与计算工具。</p><div class="hero-actions"><a class="primary-button" href="#catalog">探索资源 <span><i class="ico-ext" aria-hidden="true"></i></span></a></div></div>

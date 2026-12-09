@@ -2515,6 +2515,40 @@ check('English address: hreflang alternates come from the build; at ?lang=en the
   await finish(p);
 });
 
+check('English early i18n boot: i18n/en.js starts fetching before i18n.js executes, with no duplicate requests and zero fetch in Chinese', async () => {
+  const p = await open();
+  let enReqs = 0;
+  p.on('request', (req) => { if (/\/i18n\/en\.js(\?|$)/.test(req.url())) enReqs++; });
+  await p.route(/\/i18n\.js(\?|$)/, async (route) => {
+    const res = await route.fetch();
+    const body = `window.__i18nExecStart=performance.now();window.__hadEarlyI18n=!!window.__CHEM_I18N_SCRIPT__;\n${await res.text()}\nwindow.__i18nExecEnd=performance.now();`;
+    await route.fulfill({ response: res, body });
+  });
+  await go(p, '/index.html?lang=en');
+  await p.waitForFunction(() => document.documentElement.lang === 'en' && !document.documentElement.dataset.i18n);
+  const timing = await p.evaluate(() => {
+    const en = performance.getEntriesByType('resource').find((r) => /\/i18n\/en\.js(\?|$)/.test(r.name));
+    return {
+      hadEarly: window.__hadEarlyI18n,
+      i18nExecStart: window.__i18nExecStart,
+      i18nExecEnd: window.__i18nExecEnd,
+      enStart: en ? en.startTime : null,
+    };
+  });
+  assert.equal(enReqs, 1, 'exactly one request for i18n/en.js');
+  assert.equal(timing.hadEarly, true, 'early boot script created window.__CHEM_I18N_SCRIPT__ before i18n.js ran');
+  assert.ok(timing.enStart !== null && timing.enStart < timing.i18nExecStart, `i18n/en.js started at ${timing.enStart}ms, expected before i18n.js started at ${timing.i18nExecStart}ms`);
+  assert.ok(timing.enStart < timing.i18nExecEnd, `i18n/en.js started at ${timing.enStart}ms, expected before i18n.js finished at ${timing.i18nExecEnd}ms`);
+  await finish(p);
+
+  const zh = await open();
+  let zhEnReqs = 0;
+  zh.on('request', (req) => { if (/\/i18n\/en\.js(\?|$)/.test(req.url())) zhEnReqs++; });
+  await go(zh, '/index.html');
+  assert.equal(zhEnReqs, 0, 'Chinese page issues zero requests for i18n/en.js');
+  await finish(zh);
+});
+
 check('handbook: the five chapters for categories 12–16 open in both languages and link to the site pages they name', async () => {
   const p = await open();
   await go(p, '/manual/index.html#p14f-cat16');
@@ -5133,17 +5167,24 @@ check('Spectra Hall practice: three NMR problems, hidden solutions, redrawn spec
   await finish(p);
 });
 
-check('Spectra Hall: nav entry, 91 methods, filter and search, a method opens with drawn spectra, atlas, references, English', async () => {
+check('Spectra Hall: nav entry, 91 methods, Core default, filter and search, a method opens with drawn spectra, atlas, references, English', async () => {
   const p = await open();
   await go(p, '/spectra/index.html');
   assert.equal(await p.getAttribute('.cr-header a[data-id=spectra]', 'aria-current'), 'page', 'the Spectra Hall nav entry is current');
-  assert.equal(await p.locator('.sp-card').count(), 91);
+  assert.equal(await p.getAttribute('#sp-fams button[data-fam=core]', 'aria-pressed'), 'true', 'Core filter is active by default');
+  assert.equal(await p.locator('.sp-card').count(), 33, 'Core filter shows 33 methods by default');
+  await p.click('#sp-fams button[data-fam=""]');
+  assert.equal(await p.locator('.sp-card').count(), 91, 'All filter shows 91 methods');
   await p.click('#sp-fams button[data-fam=ms]');
   const ms = await p.locator('.sp-card').count();
   assert.ok(ms > 5 && ms < 91, `mass spectrometry family shows ${ms}`);
-  await p.click('#sp-fams button[data-fam=""]');
+  await p.click('#sp-fams button[data-fam=core]');
   await p.fill('#sp-q', 'GC-MS');
   assert.ok(await p.locator('.sp-card[data-id=gcms]').count() === 1);
+  await p.fill('#sp-q', 'chirality');
+  for (const id of ['vcd', 'cd', 'chiral', 'polarimetry']) {
+    assert.equal(await p.locator(`.sp-card[data-id=${id}]`).count(), 1, `chirality matches ${id}`);
+  }
   await p.fill('#sp-q', '');
   await go(p, '/spectra/index.html#m-gcms');
   await p.waitForTimeout(400);
@@ -7174,18 +7215,13 @@ check('home: the chat card and the pill on the first screen show who is online a
   await finish(p);
   mia.close();
 
-  // Closed by the owner, or an account service that has no rooms yet: both entries go away. A network failure leaves the card as written.
+  // Closed by the owner, an account service without rooms, or a failed /chat/summary fetch: both entries go away.
   const cors = { 'Access-Control-Allow-Origin': '*' };
-  for (const [how, gone] of [[{ status: 200, headers: cors, json: { state: 'off' } }, true], [{ status: 404, headers: cors, json: { error: { message: '没有这个接口' } } }, true], [null, false]]) {
+  for (const [how, gone] of [[{ status: 200, headers: cors, json: { state: 'off' } }, true], [{ status: 404, headers: cors, json: { error: { message: '没有这个接口' } } }, true], [{ status: 503, headers: cors, json: { error: { message: '暂不可用' } } }, true], [null, true]]) {
     p = await open();
     await p.route('**/chat/summary', (route) => (how ? route.fulfill(how) : route.abort()));
     await go(p, '/index.html');
     await p.waitForFunction((g) => document.getElementById('chat-card').hidden === g && document.getElementById('chat-pill').hidden === g, gone);
-    if (!gone) {
-      assert.equal(await p.locator('#cc-feed .cc-msg').count(), 2, 'the card as it is written in the page');
-      assert.ok(await p.isHidden('#cc-online'));
-      assert.equal(await text(p, '#chat-pill-text'), '讨论室开张了，进来聊聊');
-    }
     await finish(p);
   }
 });
@@ -7910,6 +7946,61 @@ check('GPU Particle HIVE (/particles/): presets, storage, guide drawer, English 
   await e.click('#pt-close');
   assert.ok(await e.evaluate(() => document.documentElement.scrollWidth <= innerWidth + 1), 'no sideways scroll on phone');
   await finish(e);
+});
+
+check('Keyboard focus indicators: Quantum World (#gl) and Group Theory (.gt-ct th button) in light and dark themes', async () => {
+  for (const theme of ['light', 'dark']) {
+    // Quantum World: keyboard Tab shows a 3px inset focus ring, pointer click/drag keeps #gl clean.
+    const w = await open({ colorScheme: theme });
+    await go(w, `/qchem/world/index.html?theme=${theme}`);
+    await w.waitForSelector('#gl');
+    await w.keyboard.press('Tab');
+    const tabStyle = await w.evaluate(() => {
+      const gl = document.getElementById('gl');
+      const cs = getComputedStyle(gl);
+      return { active: document.activeElement?.id, fv: gl.matches(':focus-visible'), style: cs.outlineStyle, width: cs.outlineWidth, offset: cs.outlineOffset };
+    });
+    assert.equal(tabStyle.active, 'gl', `keyboard Tab focuses #gl (${theme})`);
+    assert.equal(tabStyle.fv, true, `keyboard Tab triggers :focus-visible on #gl (${theme})`);
+    assert.equal(tabStyle.style, 'solid', `#gl :focus-visible outline-style is solid (${theme})`);
+    assert.equal(tabStyle.width, '3px', `#gl :focus-visible outline-width is 3px (${theme})`);
+    assert.equal(tabStyle.offset, '-3px', `#gl :focus-visible outline-offset is -3px (${theme})`);
+    await w.click('#nav button[data-k="overview"]');
+    await w.mouse.click(640, 450);
+    const clickStyle = await w.evaluate(() => {
+      const gl = document.getElementById('gl');
+      const cs = getComputedStyle(gl);
+      return { active: document.activeElement?.id, fv: gl.matches(':focus-visible'), style: cs.outlineStyle };
+    });
+    assert.equal(clickStyle.active, 'gl', `mouse click focuses #gl (${theme})`);
+    assert.equal(clickStyle.fv, false, `mouse click does not trigger :focus-visible on #gl (${theme})`);
+    assert.equal(clickStyle.style, 'none', `mouse click keeps #gl outline hidden (${theme})`);
+    await finish(w);
+
+    // Group Theory Chapter 06: column header click still selects, keyboard Tab shows a 3px gold focus ring.
+    const g = await open({ colorScheme: theme, init: (t) => localStorage.setItem('chemhub-theme', t), initArg: theme });
+    await go(g, '/group-theory/index.html#c-vibrations');
+    await g.waitForFunction(() => window.MOLASTRIA_GROUP_READY);
+    await g.waitForSelector('.gt-ct th button[data-col="2"]');
+    await g.click('.gt-ct th button[data-col="2"]');
+    await g.waitForSelector('.gt-ct th.is-col button[data-col="2"]');
+    assert.equal(await g.locator('.gt-ct th.is-col button[data-col="2"]').count(), 1, `clicking column header selects column (${theme})`);
+    await g.locator('.gt-ct th button[data-col="0"]').focus();
+    await g.keyboard.press('Tab');
+    const gtStyle = await g.evaluate(() => {
+      const el = document.activeElement;
+      const cs = getComputedStyle(el);
+      return { matches: el?.matches('.gt-ct th button'), col: el?.dataset?.col, fv: el?.matches(':focus-visible'), style: cs.outlineStyle, width: cs.outlineWidth, offset: cs.outlineOffset, radius: cs.borderRadius };
+    });
+    assert.equal(gtStyle.matches, true, `keyboard Tab focuses .gt-ct th button (${theme})`);
+    assert.equal(gtStyle.col, '1', `keyboard Tab moved to next column header (${theme})`);
+    assert.equal(gtStyle.fv, true, `keyboard Tab triggers :focus-visible on .gt-ct th button (${theme})`);
+    assert.equal(gtStyle.style, 'solid', `.gt-ct th button :focus-visible outline-style is solid (${theme})`);
+    assert.equal(gtStyle.width, '3px', `.gt-ct th button :focus-visible outline-width is 3px (${theme})`);
+    assert.equal(gtStyle.offset, '2px', `.gt-ct th button :focus-visible outline-offset is 2px (${theme})`);
+    assert.equal(gtStyle.radius, '3px', `.gt-ct th button :focus-visible border-radius is 3px (${theme})`);
+    await finish(g);
+  }
 });
 
 // ── run ─────────────────────────────────────────────────────────────────

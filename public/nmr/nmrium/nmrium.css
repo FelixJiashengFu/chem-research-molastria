@@ -1,6 +1,7 @@
 /* NMRium 谱图处理：上面一条工具栏（示例、处理自己的数据、说明），下面是占满剩余高度的 NMRium（iframe，自己是浅色界面）。 */
 html, body { height: 100%; }
 body.nmrium-page { display: flex; flex-direction: column; height: 100%; margin: 0; overflow: hidden; background: var(--paper); color: var(--ink); }
+.nmrium-main { display: flex; flex-direction: column; flex: 1; min-height: 0; }
 .nmrium-about { position: absolute; width: 1px; height: 1px; margin: 0; overflow: hidden; clip-path: inset(50%); white-space: nowrap; }
 .nmrium-noscript { padding: 24px; }
 
