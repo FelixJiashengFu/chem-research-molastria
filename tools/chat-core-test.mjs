@@ -251,7 +251,12 @@ test('display: blocks by author, day lines, the "new" line, hidden people; who m
   assert.deepEqual(C.actionsFor(me, other, qc, 4000), ['reply', 'copy', 'report', 'hide']);
   assert.deepEqual(C.actionsFor(me, own, qc, 4000), ['reply', 'copy', 'delete']);
   assert.deepEqual(C.actionsFor(me, { ...own, del: 1, text: '' }, qc, 4000), []);
-  assert.deepEqual(C.actionsFor(connected(null), other, qc, 4000), ['copy', 'hide']);
+  assert.deepEqual(C.actionsFor(connected(null), other, qc, 4000), ['reply', 'copy', 'hide']);
+  assert.deepEqual(C.actionsFor(connected(null), other, { ...qc, closed: true }, 4000), ['copy', 'hide']);
+  const readonlyGuest = connected(null); readonlyGuest.mode = 'readonly';
+  assert.deepEqual(C.actionsFor(readonlyGuest, other, qc, 4000), ['copy', 'hide']);
+  const expired = connected(null); expired.auth = 'expired';
+  assert.deepEqual(C.actionsFor(expired, other, qc, 4000), ['reply', 'copy', 'hide']);
   const admin = connected({ uid: 'boss', name: 'Fe', role: 'admin', muted: 0, banned: false, rooms: 0 });
   assert.deepEqual(C.actionsFor(admin, other, qc, 4000), ['reply', 'copy', 'report', 'delete', 'hide', 'mute1', 'mute24', 'mute168', 'ban', 'purge']);
   // rooms: the owner of a community room edits and closes it, only the site owner removes one, official rooms are the site owner's
