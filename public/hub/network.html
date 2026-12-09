@@ -46,7 +46,7 @@
     <h1>输入一个词，<span class="grad">看它连着什么</span></h1>
     <p class="lead">目录里的全部条目、25 章说明讲解手册和中英术语表织成一张网：软件、数据库、程序与方法、概念和主题是节点，在同一条目里一起出现就连线。
     查询时，你查的词放在网的中心，第一圈是和它关系最紧的概念，第二圈是它们各自的近邻，再往外是相关条目和来源。<strong>点任何节点，网就换成以它为中心。</strong></p>
-    <div id="netStats" class="net-stats" aria-label="网状查询统计"></div>
+    <div id="netStats" class="net-stats" role="group" aria-label="网状查询统计"></div>
   </section>
 
   <section class="section net-search-panel">
@@ -91,8 +91,8 @@
     <aside class="panel net-results-panel" aria-label="查询结果">
       <div id="netFocus" class="net-focus" role="status">正在加载真实数据…</div>
       <div id="netRelated" class="net-related"></div>
-      <div class="filter-line"><span class="filter-label">来源</span><div id="breakdown" class="breakdown" aria-label="按来源筛选"></div></div>
-      <div class="filter-line" id="typeLine"><span class="filter-label">类型</span><div id="typeChips" class="breakdown" aria-label="按类型筛选"></div></div>
+      <div class="filter-line"><span class="filter-label">来源</span><div id="breakdown" class="breakdown" role="group" aria-label="按来源筛选"></div></div>
+      <div class="filter-line" id="typeLine"><span class="filter-label">类型</span><div id="typeChips" class="breakdown" role="group" aria-label="按类型筛选"></div></div>
       <div id="netResults" class="net-results"></div>
       <div class="center"><button id="netMore" class="btn" type="button">加载更多结果</button></div>
       <p id="netMsg" class="small muted net-msg" role="status"></p>

@@ -1227,7 +1227,7 @@
     tray.hidden = !attached.length && !docs.length && !attaching;
     tray.innerHTML = docs.map((d, i) => `<span class="cai-doc" title="${esc(d.name)}">${svgIcon(ICON.doc, 16)}<span><b translate="no">${esc(d.name)}</b><small>${esc(T(d.label))} · ${esc(T(`共 ${d.total.toLocaleString()} 字`))}${d.pages ? ` · ${esc(T(`共 ${d.pages} 页`))}` : ''}</small></span><button type="button" data-act="undoc" data-i="${i}" title="${esc(T('移除这个文件'))}" aria-label="${esc(T('移除这个文件'))}">${svgIcon(ICON.close, 12)}</button></span>`).join('')
       + attached.map((a, i) => `<span class="cai-thumb"><img src="${a.thumb}" alt="${esc(T(`附图 ${i + 1}`))}"><button type="button" data-act="unattach" data-i="${i}" title="${esc(T('移除这张图'))}" aria-label="${esc(T('移除这张图'))}">${svgIcon(ICON.close, 12)}</button></span>`).join('')
-      + (attaching ? `<span class="cai-thumb cai-busy" aria-label="${esc(T('正在读取文件'))}"></span>` : '');
+      + (attaching ? `<span class="cai-thumb cai-busy" role="status" aria-label="${esc(T('正在读取文件'))}"></span>` : '');
     const status = drawer.querySelector('.cai-tray-status');
     if (status) status.textContent = note || '';
   }

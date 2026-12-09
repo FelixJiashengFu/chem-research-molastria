@@ -70,8 +70,8 @@
       <label><input type="checkbox" id="pr-openonly"${view.openOnly ? ' checked' : ''}>${L('问题只看未解决的', 'Open problems only')}</label>
       <label><input type="checkbox" id="pr-labels"${view.labels ? ' checked' : ''}>${L('显示全部名称', 'Show all labels')}</label>
     </div>
-    <div class="pr-filter" aria-label="${esc(en ? 'Branches' : '分支')}">${D.branches.map((b) => `<button type="button" class="pr-bchip" data-b="${b.id}" aria-pressed="${view.branches.includes(b.id)}">${R(b.name)}</button>`).join('')}</div>
-    <div class="pr-filter pr-efilter" aria-label="${esc(en ? 'Kinds of link' : '关系的类型')}">${EDGE_KEYS.map((k) => `<button type="button" class="pr-echip" data-e="${k}" aria-pressed="${view.edges.includes(k)}"><i class="pr-eline" data-type="${k}" aria-hidden="true"></i>${L(...EDGE[k])}</button>`).join('')}</div>`;
+    <div class="pr-filter" role="group" aria-label="${esc(en ? 'Branches' : '分支')}">${D.branches.map((b) => `<button type="button" class="pr-bchip" data-b="${b.id}" aria-pressed="${view.branches.includes(b.id)}">${R(b.name)}</button>`).join('')}</div>
+    <div class="pr-filter pr-efilter" role="group" aria-label="${esc(en ? 'Kinds of link' : '关系的类型')}">${EDGE_KEYS.map((k) => `<button type="button" class="pr-echip" data-e="${k}" aria-pressed="${view.edges.includes(k)}"><i class="pr-eline" data-type="${k}" aria-hidden="true"></i>${L(...EDGE[k])}</button>`).join('')}</div>`;
   $('#pr-legend').innerHTML = `
     <span><i class="pr-lg pr-lg-t" aria-hidden="true"></i>${L('理论', 'Theory')}</span>
     <span><i class="pr-lg pr-lg-p" aria-hidden="true"></i>${L('已解释的问题', 'Explained problem')}</span>

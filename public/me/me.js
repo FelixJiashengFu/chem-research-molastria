@@ -47,7 +47,7 @@
       <div class="me-stat me-stat-streak"><span class="me-stat-k">${L('连续学习', 'Current streak')}</span>
         <b class="me-stat-n">${st.current}<small>${L('天', st.current === 1 ? 'day' : 'days')}</small></b><span class="me-stat-note">${streakLine}</span></div>
       <div class="me-stat me-stat-week">${ring(wk.done, wk.goal)}<div><span class="me-stat-k">${L('本周', 'This week')}</span>
-        <div class="me-week" aria-label="${L('本周每天', 'Each day this week')}">${wk.days.map((d, i) => `<span class="me-wd${d.n ? ' on' : ''}${d.today ? ' today' : ''}${d.future ? ' future' : ''}" title="${esc(fmtDay(d.day))}">${WEEKDAYS[i]}</span>`).join('')}</div>
+        <div class="me-week" role="group" aria-label="${L('本周每天', 'Each day this week')}">${wk.days.map((d, i) => `<span class="me-wd${d.n ? ' on' : ''}${d.today ? ' today' : ''}${d.future ? ' future' : ''}" title="${esc(fmtDay(d.day))}">${WEEKDAYS[i]}</span>`).join('')}</div>
         <span class="me-stat-note">${weekLine}</span></div></div>
       <div class="me-stat"><span class="me-stat-k">${L('最长连续', 'Longest streak')}</span><b class="me-stat-n">${st.longest}<small>${L('天', st.longest === 1 ? 'day' : 'days')}</small></b></div>
       <div class="me-stat"><span class="me-stat-k">${L('累计学习', 'Days studied')}</span><b class="me-stat-n">${st.total}<small>${L('天', st.total === 1 ? 'day' : 'days')}</small></b></div>`;
