@@ -119,8 +119,9 @@
   /** 完整的 HTML 文件（下载用；theme 给页面里的 iframe 用，跟着网站的深浅色）。 */
   function standalone(template, spec, o = {}) {
     const { html, warnings } = build(template, spec);
+    const body = html.replace(/^\s*<!doctype\s+html>\s*/i, '').replace(/^\s*<html\b[^>]*>\s*/i, '');
     const theme = o.theme === 'dark' || o.theme === 'light' ? ` data-theme="${o.theme}"` : '';
-    return { html: `<!doctype html>\n<html lang="zh"${theme}>\n<meta name="viewport" content="width=device-width,initial-scale=1">\n<style>body{margin:0}</style>\n` + html, warnings };
+    return { html: `<!doctype html>\n<html lang="zh"${theme}>\n<meta name="viewport" content="width=device-width,initial-scale=1">\n<style>body{margin:0}</style>\n` + body, warnings };
   }
 
   // ── 给模型的提示词 ─────────────────────────────────────────────────────

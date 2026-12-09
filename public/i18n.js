@@ -149,6 +149,16 @@
   const fromParent = () => { try { return window.parent !== window ? window.parent.CHEMHUB_I18N_EN : null; } catch { return null; } };
   const dict = window.CHEMHUB_I18N_EN || fromParent();
   if (dict) { start(dict); return; }
+  const early = window.__CHEM_I18N_SCRIPT__;
+  if (early) {
+    if (early.__err) { delete root.dataset.i18n; return; }
+    if (early.__ok) { start(window.CHEMHUB_I18N_EN || {}); return; }
+    api.ready = new Promise((resolve) => {
+      early.addEventListener('load', () => { start(window.CHEMHUB_I18N_EN || {}); resolve(); }, { once: true });
+      early.addEventListener('error', () => { delete root.dataset.i18n; resolve(); }, { once: true });
+    });
+    return;
+  }
   const base = window.__CHEM_LINK__ ? new URL(window.__CHEM_LINK__('')) : new URL('.', document.currentScript.src);
   api.ready = new Promise((resolve) => {
     const s = document.createElement('script');

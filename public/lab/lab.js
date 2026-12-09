@@ -5,6 +5,35 @@
   const L = window.ChemLab;
   const $ = (id) => document.getElementById(id);
   const esc = (v) => String(v ?? '').replace(/[&<>"']/g, (c) => ({ '&': '&amp;', '<': '&lt;', '>': '&gt;', '"': '&quot;', "'": '&#39;' }[c]));
+  const isEn = () => document.documentElement.lang === 'en';
+  const bi = (zh, en) => (isEn() ? en : zh);
+  const DEMO_WHY_EN = new Map();
+  for (const round of L.DEMO_ROUNDS || []) {
+    for (const [smi, why] of round) {
+      if (why && typeof why === 'object' && why.en) {
+        if (why.zh) DEMO_WHY_EN.set(why.zh, why.en);
+        DEMO_WHY_EN.set(smi, why.en);
+      }
+    }
+  }
+  function rationaleText(m) {
+    const r = m?.rationale;
+    if (!r) return '';
+    if (typeof r === 'object') return isEn() ? (r.en || r.zh || '') : (r.zh || r.en || '');
+    if (isEn()) {
+      if (m.origin === 'seed' && m.en) return `${m.en} · reference solvent`;
+      if (m.origin === 'demo') return DEMO_WHY_EN.get(r) || DEMO_WHY_EN.get(m.smiles) || String(r);
+    }
+    return String(r);
+  }
+  const STEPS = [
+    { id: 'propose', zh: '提出候选', en: 'Propose candidates' },
+    { id: 'filter', zh: 'RDKit 过滤', en: 'RDKit filter' },
+    { id: 'results', zh: '计算结果', en: 'Results' },
+    { id: 'reliability', zh: '可靠性层', en: 'Reliability layer' },
+    { id: 'pareto', zh: '前沿与 DFT 预算', en: 'Front & DFT budget' },
+    { id: 'cards', zh: '候选卡片', en: 'Candidate cards' }
+  ];
   const safeURL = (v) => { try { const u = new URL(v); return ['http:', 'https:'].includes(u.protocol) ? u.href : ''; } catch { return ''; } };
   const f2 = (v) => (v === null || v === undefined || v === '' || Number.isNaN(Number(v)) ? '—' : Number(v).toFixed(2));
   const STORE = 'chemhub-lab-v1';
@@ -56,7 +85,7 @@
   function ensureSeeds() {
     L.SEEDS.forEach((s, i) => {
       const key = `seed-${s.id}`;
-      if (!project.molecules[key]) project.molecules[key] = { key, smiles: s.smiles, label: s.id, name: s.name, en: s.en, round: 0, order: i, origin: 'seed', rationale: `${s.name}（${s.en}）· 参考溶剂`, props: {} };
+      if (!project.molecules[key]) project.molecules[key] = { key, smiles: s.smiles, label: s.id, name: s.name, en: s.en, round: 0, order: i, origin: 'seed', rationale: { zh: `${s.name}（${s.en}）· 参考溶剂`, en: `${s.en} · reference solvent` }, props: {} };
     });
   }
   ensureSeeds();
@@ -120,14 +149,33 @@
   // ── tabs ────────────────────────────────────────────────────────────────
   let tab = 'propose';
   try { tab = sessionStorage.getItem('chemhub-lab-tab') || 'propose'; } catch {}
+  function renderDemoStep() {
+    const label = $('demo-step-label'), nextBtn = $('demo-next');
+    if (!label || !nextBtn) return;
+    const idx = Math.max(0, STEPS.findIndex((s) => s.id === tab));
+    const cur = STEPS[idx];
+    const nxt = STEPS[(idx + 1) % STEPS.length];
+    label.textContent = isEn()
+      ? `Synthetic demo ready · Step ${idx + 1} of ${STEPS.length}: ${cur.en}`
+      : `合成演示已就绪 · 第 ${idx + 1} / ${STEPS.length} 步：${cur.zh}`;
+    nextBtn.dataset.nextTab = nxt.id;
+    nextBtn.textContent = idx === STEPS.length - 1
+      ? (isEn() ? `Back to Step 1: ${nxt.en} →` : `回到第 1 步：${nxt.zh} →`)
+      : (isEn() ? `Next step: ${nxt.en} →` : `下一步：${nxt.zh} →`);
+  }
   function showTab(id, focus = false) {
     tab = id;
     try { sessionStorage.setItem('chemhub-lab-tab', id); } catch {}
     document.querySelectorAll('.steps [data-tab]').forEach((b) => b.setAttribute('aria-selected', String(b.dataset.tab === id)));
     document.querySelectorAll('.tab').forEach((p) => { p.hidden = p.id !== `tab-${id}`; });
+    renderDemoStep();
     renderTab(id);
     if (focus) $('workbench').scrollIntoView({ behavior: 'smooth', block: 'start' });
   }
+  $('demo-next')?.addEventListener('click', () => {
+    const next = $('demo-next')?.dataset.nextTab;
+    if (next) showTab(next);
+  });
   document.querySelector('.steps').addEventListener('click', (e) => { const b = e.target.closest('[data-tab]'); if (b) showTab(b.dataset.tab); });
   document.querySelector('.steps').addEventListener('keydown', (e) => {
     if (!['ArrowLeft', 'ArrowRight'].includes(e.key)) return;
@@ -168,6 +216,7 @@
       project.demo ? `<button type="button" class="pill demo-pill" data-demo-note title="数值由规则随机生成，不是计算结果；点击查看说明">合成演示数据</button>` : ''
     ].join('');
     $('demo-banner').hidden = !project.demo || demoNoteClosed();
+    renderDemoStep();
   }
 
   // ── ① propose ───────────────────────────────────────────────────────────
@@ -177,10 +226,18 @@
     const s = ai.settings();
     $('ai-line').innerHTML = ai.isReady()
       ? `<span>使用</span><b>${esc(ai.providers[s.provider].label)} · ${esc(s.models[s.provider] || '')}</b><span class="muted">思考强度 ${esc(s.effort[s.provider])}</span><button type="button" class="text-button" data-ai-settings>更换</button>`
-      : `<span>还没有配置 AI。支持 DeepSeek、Meta Muse（推荐 Muse Wonder 1.0 作为化学家）或任意 OpenAI 兼容接口。</span><button type="button" class="button small primary" data-ai-settings>配置 API key</button>`;
+      : `<span>${bi('还没有配置 AI。支持 DeepSeek、Meta Muse（推荐 Muse Wonder 1.0 作为化学家）或任意 OpenAI 兼容接口。', 'AI not configured yet. Supports DeepSeek, Meta Muse (recommended Muse Wonder 1.0 as chemist) or any OpenAI-compatible endpoint.')}</span><span class="ai-actions"><button type="button" class="button small primary" data-ai-settings>${bi('配置 API key', 'Configure API key')}</button><button type="button" class="button small" data-load-demo>${bi('载入演示数据', 'Load demo data')}</button></span>`;
   }
-  document.addEventListener('click', (e) => { if (e.target.closest('[data-ai-settings]')) window.ChemAI?.openSettings(); });
-  document.addEventListener('chemhub:ai-config', () => { renderAILine(); renderStatus(); });
+  document.addEventListener('click', (e) => {
+    if (e.target.closest('[data-ai-settings]')) window.ChemAI?.openSettings();
+    else if (e.target.closest('[data-load-demo]')) loadDemo();
+  });
+  document.addEventListener('chemhub:ai-config', () => {
+    renderAILine();
+    renderStatus();
+    if (window.ChemAI?.isReady?.() && $('propose-out')?.querySelector('.propose-notice')) $('propose-out').innerHTML = '';
+  });
+  document.addEventListener('chemhub:i18n', () => { renderAll(); });
 
   function renderPropose() {
     renderAILine();
@@ -243,7 +300,10 @@
   $('propose-btn').addEventListener('click', async () => {
     const ai = window.ChemAI;
     if (!ai) { toast('AI 模块未载入'); return; }
-    if (!ai.isReady()) { ai.openSettings(); return; }
+    if (!ai.isReady()) {
+      $('propose-out').innerHTML = `<div class="propose-notice"><p>${bi('还没有配置 API key。配置 key 后可运行实时 AI，或先载入 3 轮合成演示数据体验全部 6 步。', 'No API key configured yet. Configure a key to run live AI, or load the 3-round synthetic demo to explore all 6 steps.')}</p><div class="ai-actions"><button type="button" class="button small primary" data-ai-settings>${bi('配置 API key', 'Configure API key')}</button><button type="button" class="button small" data-load-demo>${bi('载入演示数据', 'Load demo data')}</button></div></div>`;
+      return;
+    }
     const n = Number($('n-propose').value);
     const round = nextRound();
     const out = $('propose-out');
@@ -313,8 +373,9 @@
     if (!R) { $('filter-table').innerHTML = `${head}<tbody><tr><td colspan="8" class="muted">${rdkitError ? esc(rdkitError) : 'RDKit 载入中…'}</td></tr></tbody>`; return; }
     $('filter-table').innerHTML = head + '<tbody>' + (rows.map((m) => {
       const f = m.filter || {};
+      const why = rationaleText(m);
       const res = f.pass ? '<span class="tag ok">通过</span>' : `<span class="tag bad">未通过</span><ul class="reasons">${(f.reasons || []).map((r) => `<li>${esc(r)}</li>`).join('')}</ul>`;
-      return `<tr><td class="mol">${f.info ? molSVG(f.info.canonical, 184, 128) : ''}</td><td><b>${esc(m.label)}</b><br>${originTag(m)}${m.rationale && m.origin !== 'seed' ? `<div class="muted small">${esc(m.rationale)}</div>` : ''}</td><td class="smi">${esc(f.info?.canonical || m.smiles)}</td><td>${esc(f.info?.formula || '—')}</td><td class="num">${f.info?.heavy ?? '—'}</td><td class="num">${f.complexity ?? '—'}</td><td>${f.nearest ? `${esc(f.nearest)} · ${f.sim.toFixed(2)}` : '—'}</td><td>${res}</td></tr>`;
+      return `<tr><td class="mol">${f.info ? molSVG(f.info.canonical, 184, 128) : ''}</td><td><b>${esc(m.label)}</b><br>${originTag(m)}${why && m.origin !== 'seed' ? `<div class="muted small">${esc(why)}</div>` : ''}</td><td class="smi">${esc(f.info?.canonical || m.smiles)}</td><td>${esc(f.info?.formula || '—')}</td><td class="num">${f.info?.heavy ?? '—'}</td><td class="num">${f.complexity ?? '—'}</td><td>${f.nearest ? `${esc(f.nearest)} · ${f.sim.toFixed(2)}` : '—'}</td><td>${res}</td></tr>`;
     }).join('') || '<tr><td colspan="8" class="muted">没有符合的分子。</td></tr>') + '</tbody>';
   }
   $('filter-view').addEventListener('click', (e) => {
@@ -348,7 +409,7 @@
     const list = scriptTargets().map((m) => ({ ...m, label: m.label }));
     const note = { t1: `${list.length} 个分子还没有 Tier 1 结果`, t2: `前沿优先的 ${list.length} 个分子（每轮 3–5 个）`, t3: `可靠性层挑出的 ${list.length} 个“有希望但可疑”的分子` }[tier];
     $('script-note').textContent = note;
-    $('script').textContent = list.length ? L.rowanScript(tier, list, cfg()) : '# 当前没有需要提交的分子。';
+    $('script').textContent = list.length ? L.rowanScript(tier, list, cfg(), isEn() ? 'en' : 'zh') : bi('# 当前没有需要提交的分子。', '# No molecules queued for submission.');
   }
   $('tier-pick').addEventListener('click', (e) => {
     const b = e.target.closest('[data-t]'); if (!b) return;
@@ -368,7 +429,7 @@
         const p = m.props;
         const link = safeURL(p.rowan_url);
         return `<tr><td class="mol">${molSVG(m.canonical || m.smiles, 184, 128)}</td><td><b>${esc(m.label)}</b><br>${originTag(m)}${p.demo ? ' <span class="tag demo">合成值</span>' : ''}</td><td class="num">${f2(p.ip_s)}</td><td class="num">${f2(p.ip_m)}</td><td class="num">${f2(p.ea_s)}</td><td class="num">${f2(p.ea_m)}</td><td class="num">${f2(p.li_s)}</td><td class="num">${f2(p.li_m)}</td><td class="num">${f2(toLi(p.e_ox))}</td><td class="num">${f2(toLi(p.e_red))}</td><td class="num">${f2(p.ip_dft)}</td><td class="num">${f2(p.ea_dft)}</td><td>${p.warn ? `<span class="tag warn">${esc(p.warn)}</span>` : ''}${link ? `<a href="${esc(link)}" target="_blank" rel="noopener noreferrer">Rowan <i class="ico-ext" aria-hidden="true"></i></a>` : ''}</td></tr>`;
-      }).join('') || '<tr><td colspan="13" class="muted">还没有导入任何计算结果。可以先「载入演示数据」看看完整流程。</td></tr>') + '</tbody>';
+      }).join('') || `<tr><td colspan="13" class="muted"><div class="empty-inline"><span>${bi('还没有导入任何计算结果。可以先载入演示数据看看完整流程。', 'No calculation results imported yet. Load demo data to explore the full workflow.')}</span><button type="button" class="button small" data-load-demo>${bi('载入演示数据', 'Load demo data')}</button></div></td></tr>`) + '</tbody>';
   }
   $('sce-li').addEventListener('change', () => { project.cfg.sceToLi = Number($('sce-li').value) || 0; save(); renderResults(); });
 
@@ -476,7 +537,7 @@
     syncRelInputs();
     const c = cfg();
     const rows = active().filter((m) => m.origin !== 'seed' || L.objectives(m)).map((m) => ({ m, r: rel(m), v: L.verdict(m, c) })).sort((a, b) => b.r.doubt - a.r.doubt);
-    $('rel-table').innerHTML = '<thead><tr><th>结构</th><th>名称</th><th>判定</th><th>原因</th><th>最近种子</th><th>DFT 判决</th></tr></thead><tbody>' + (rows.map(({ m, r, v }) => `<tr><td class="mol">${molSVG(m.canonical || m.smiles, 184, 128)}</td><td><b>${esc(m.label)}</b><br>${originTag(m)}</td><td>${levelTag(r)}</td><td><ul class="reasons">${r.reasons.map((x) => `<li>${esc(x)}</li>`).join('')}</ul></td><td>${m.filter?.nearest ? `${esc(m.filter.nearest)} · ${m.filter.sim.toFixed(2)}` : '—'}</td><td>${verdictHTML(v)}</td></tr>`).join('') || '<tr><td colspan="6" class="muted">还没有分子。</td></tr>') + '</tbody>';
+    $('rel-table').innerHTML = '<thead><tr><th>结构</th><th>名称</th><th>判定</th><th>原因</th><th>最近种子</th><th>DFT 判决</th></tr></thead><tbody>' + (rows.map(({ m, r, v }) => `<tr><td class="mol">${molSVG(m.canonical || m.smiles, 184, 128)}</td><td><b>${esc(m.label)}</b><br>${originTag(m)}</td><td>${levelTag(r)}</td><td><ul class="reasons">${r.reasons.map((x) => `<li>${esc(x)}</li>`).join('')}</ul></td><td>${m.filter?.nearest ? `${esc(m.filter.nearest)} · ${m.filter.sim.toFixed(2)}` : '—'}</td><td>${verdictHTML(v)}</td></tr>`).join('') || `<tr><td colspan="6" class="muted"><div class="empty-inline"><span>${bi('还没有分子。载入演示数据可查看可靠性层评分与 DFT 判决。', 'No molecules yet. Load demo data to inspect reliability checks and DFT verdicts.')}</span><button type="button" class="button small" data-load-demo>${bi('载入演示数据', 'Load demo data')}</button></div></td></tr>`) + '</tbody>';
   }
   function verdictHTML(v) {
     if (!v) return '<span class="muted">—</span>';
@@ -510,7 +571,7 @@
     const data = withData().filter((m) => m.round <= roundLimit);
     const box = $('pareto-chart');
     const W = 860, H = 460, P = { l: 64, r: 24, t: 30, b: 50 };
-    if (!data.length) { box.innerHTML = `<svg viewBox="0 0 ${W} 200" role="img" aria-label="暂无数据"><text class="empty" x="${W / 2}" y="100" text-anchor="middle">还没有 Tier 1 结果。导入 Rowan 结果，或先载入演示数据。</text></svg>`; $('pareto-legend').innerHTML = ''; return; }
+    if (!data.length) { box.innerHTML = `<div class="empty-note"><p>${bi('还没有 Tier 1 结果。导入 Rowan 结果，或先载入演示数据。', 'No Tier 1 results yet. Import Rowan results or load the synthetic demo data.')}</p><button type="button" class="button small" data-load-demo>${bi('载入演示数据', 'Load demo data')}</button></div>`; $('pareto-legend').innerHTML = ''; return; }
     const os = data.map(L.objectives);
     let x0 = Math.min(...os.map((o) => o.ip)), x1 = Math.max(...os.map((o) => o.ip)), y0 = Math.min(...os.map((o) => o.ea)), y1 = Math.max(...os.map((o) => o.ea));
     const px = (x1 - x0) * 0.08 + 0.1, py = (y1 - y0) * 0.1 + 0.1;
@@ -660,9 +721,9 @@
     $('card-view').querySelectorAll('button').forEach((b) => b.setAttribute('aria-pressed', String(b.dataset.v === cardView)));
     const c = cfg(), list = cardList();
     $('cards').innerHTML = list.length ? list.map((m) => {
-      const p = m.props, r = rel(m), v = L.verdict(m, c), link = safeURL(p.rowan_url);
-      return `<article class="mcard${selected === m.key ? ' sel' : ''}" data-key="${esc(m.key)}"><div class="art">${molSVG(m.canonical || m.smiles, 300, 150)}</div><div class="body"><div class="badges">${originTag(m)}${levelTag(r)}${p.demo ? '<span class="tag demo">合成值</span>' : ''}</div><h4>${esc(m.label)}${m.filter?.info ? ` <span class="muted small">${esc(m.filter.info.formula)}</span>` : ''}</h4><div class="smi">${esc(m.canonical || m.smiles)}</div>${m.rationale ? `<p class="why">${esc(m.rationale)}</p>` : ''}<table><thead><tr><th></th><th>UMA-S</th><th>UMA-M</th><th>DFT</th></tr></thead><tbody><tr><td>IP / eV</td><td>${f2(p.ip_s)}</td><td>${f2(p.ip_m)}</td><td>${f2(p.ip_dft)}</td></tr><tr><td>EA / eV</td><td>${f2(p.ea_s)}</td><td>${f2(p.ea_m)}</td><td>${f2(p.ea_dft)}</td></tr><tr><td>Li⁺ / eV</td><td>${f2(p.li_s)}</td><td>${f2(p.li_m)}</td><td>—</td></tr>${p.e_ox != null || p.e_red != null ? `<tr><td>E vs Li/Li⁺</td><td colspan="3">氧化 ${f2(toLi(p.e_ox))} V · 还原 ${f2(toLi(p.e_red))} V</td></tr>` : ''}</tbody></table><ul class="reasons">${r.reasons.slice(0, 3).map((x) => `<li>${esc(x)}</li>`).join('')}</ul><div class="foot">${verdictHTML(v)}${pubchemHTML(m)}${link ? `<a href="${esc(link)}" target="_blank" rel="noopener noreferrer">Rowan <i class="ico-ext" aria-hidden="true"></i></a>` : ''}<button type="button" class="text-button" data-copy="${esc(m.canonical || m.smiles)}">复制 SMILES</button></div></div></article>`;
-    }).join('') : `<div class="empty-note">${withData().length ? '这个筛选下没有分子。' : '还没有带计算结果的分子。先导入 Rowan 结果，或载入演示数据看完整流程。'}</div>`;
+      const p = m.props, r = rel(m), v = L.verdict(m, c), link = safeURL(p.rowan_url), why = rationaleText(m);
+      return `<article class="mcard${selected === m.key ? ' sel' : ''}" data-key="${esc(m.key)}"><div class="art">${molSVG(m.canonical || m.smiles, 300, 150)}</div><div class="body"><div class="badges">${originTag(m)}${levelTag(r)}${p.demo ? '<span class="tag demo">合成值</span>' : ''}</div><h4>${esc(m.label)}${m.filter?.info ? ` <span class="muted small">${esc(m.filter.info.formula)}</span>` : ''}</h4><div class="smi">${esc(m.canonical || m.smiles)}</div>${why ? `<p class="why">${esc(why)}</p>` : ''}<table><thead><tr><th></th><th>UMA-S</th><th>UMA-M</th><th>DFT</th></tr></thead><tbody><tr><td>IP / eV</td><td>${f2(p.ip_s)}</td><td>${f2(p.ip_m)}</td><td>${f2(p.ip_dft)}</td></tr><tr><td>EA / eV</td><td>${f2(p.ea_s)}</td><td>${f2(p.ea_m)}</td><td>${f2(p.ea_dft)}</td></tr><tr><td>Li⁺ / eV</td><td>${f2(p.li_s)}</td><td>${f2(p.li_m)}</td><td>—</td></tr>${p.e_ox != null || p.e_red != null ? `<tr><td>E vs Li/Li⁺</td><td colspan="3">氧化 ${f2(toLi(p.e_ox))} V · 还原 ${f2(toLi(p.e_red))} V</td></tr>` : ''}</tbody></table><ul class="reasons">${r.reasons.slice(0, 3).map((x) => `<li>${esc(x)}</li>`).join('')}</ul><div class="foot">${verdictHTML(v)}${pubchemHTML(m)}${link ? `<a href="${esc(link)}" target="_blank" rel="noopener noreferrer">Rowan <i class="ico-ext" aria-hidden="true"></i></a>` : ''}<button type="button" class="text-button" data-copy="${esc(m.canonical || m.smiles)}">复制 SMILES</button></div></div></article>`;
+    }).join('') : `<div class="empty-note">${withData().length ? bi('这个筛选下没有分子。', 'No molecules match this filter.') : `<p>${bi('还没有带计算结果的分子。先导入 Rowan 结果，或载入演示数据看完整流程。', 'No molecules with calculation results yet. Import Rowan results or load demo data to explore the full workflow.')}</p><button type="button" class="button small" data-load-demo>${bi('载入演示数据', 'Load demo data')}</button>`}</div>`;
   }
   $('card-view').addEventListener('click', (e) => { const b = e.target.closest('[data-v]'); if (b) { cardView = b.dataset.v; renderCards(); } });
   $('cards').addEventListener('click', (e) => {
@@ -696,7 +757,7 @@
     const c = cfg();
     const head = ['label', 'origin', 'round', 'smiles', 'inchikey', 'formula', 'ip_uma_s', 'ip_uma_m', 'ea_uma_s', 'ea_uma_m', 'li_uma_s', 'li_uma_m', 'e_ox_sce', 'e_red_sce', 'ip_dft', 'ea_dft', 'mace_rmsd', 'mace_erelax', 'reliability', 'doubt', 'dft_verdict', 'pubchem', 'rationale', 'synthetic_demo'];
     const q = (v) => `"${String(v ?? '').replace(/"/g, '""')}"`;
-    const rows = active().map((m) => { const p = m.props, r = rel(m), v = L.verdict(m, c); return [m.label, m.origin, m.round, m.canonical || m.smiles, m.filter?.info?.inchikey, m.filter?.info?.formula, p.ip_s, p.ip_m, p.ea_s, p.ea_m, p.li_s, p.li_m, p.e_ox, p.e_red, p.ip_dft, p.ea_dft, p.mace_rmsd, p.mace_erelax, r.level, r.doubt, v ? (v.confirmed ? 'confirmed' : 'overturned') : '', m.pubchem?.status === 'listed' ? `CID ${m.pubchem.cid}` : m.pubchem?.status || '', m.rationale, p.demo ? 'yes' : ''].map(q).join(','); });
+    const rows = active().map((m) => { const p = m.props, r = rel(m), v = L.verdict(m, c); return [m.label, m.origin, m.round, m.canonical || m.smiles, m.filter?.info?.inchikey, m.filter?.info?.formula, p.ip_s, p.ip_m, p.ea_s, p.ea_m, p.li_s, p.li_m, p.e_ox, p.e_red, p.ip_dft, p.ea_dft, p.mace_rmsd, p.mace_erelax, r.level, r.doubt, v ? (v.confirmed ? 'confirmed' : 'overturned') : '', m.pubchem?.status === 'listed' ? `CID ${m.pubchem.cid}` : m.pubchem?.status || '', rationaleText(m), p.demo ? 'yes' : ''].map(q).join(','); });
     download('chemhub-candidates.csv', '﻿' + [head.join(','), ...rows].join('\r\n'), 'text/csv');
   });
   $('export-md').addEventListener('click', () => {
@@ -762,8 +823,10 @@
       }
     });
     roundLimit = null;
+    if ($('propose-out')?.querySelector('.propose-notice')) $('propose-out').innerHTML = '';
+    setDemoNote(false);
     save(); renderAll();
-    showTab('pareto', true);
+    showTab('propose', true);
     toast('已载入演示：3 轮、21 个提案；数值为合成值');
   }
   $('load-demo').addEventListener('click', loadDemo);

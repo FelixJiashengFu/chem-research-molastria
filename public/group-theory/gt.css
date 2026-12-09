@@ -56,6 +56,7 @@
 .gt-ct .is-col{background:color-mix(in srgb,var(--accent-text) 12%,transparent)}
 .gt-ct th button{all:unset;cursor:pointer;padding:0 4px;border-bottom:1px dashed var(--muted)}
 .gt-ct th.is-col button{border-bottom-color:var(--gold);font-weight:700}
+.gt-ct th button:focus-visible{outline:3px solid var(--gold);outline-offset:2px;border-radius:3px}
 .gt-result{margin:10px 0 0;font-size:15px;font-weight:600;color:var(--ink)}
 
 /* 贴 XYZ 判定点群 */
