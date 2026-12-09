@@ -7174,18 +7174,13 @@ check('home: the chat card and the pill on the first screen show who is online a
   await finish(p);
   mia.close();
 
-  // Closed by the owner, or an account service that has no rooms yet: both entries go away. A network failure leaves the card as written.
+  // Closed by the owner, an account service without rooms, or a failed /chat/summary fetch: both entries go away.
   const cors = { 'Access-Control-Allow-Origin': '*' };
-  for (const [how, gone] of [[{ status: 200, headers: cors, json: { state: 'off' } }, true], [{ status: 404, headers: cors, json: { error: { message: '没有这个接口' } } }, true], [null, false]]) {
+  for (const [how, gone] of [[{ status: 200, headers: cors, json: { state: 'off' } }, true], [{ status: 404, headers: cors, json: { error: { message: '没有这个接口' } } }, true], [{ status: 503, headers: cors, json: { error: { message: '暂不可用' } } }, true], [null, true]]) {
     p = await open();
     await p.route('**/chat/summary', (route) => (how ? route.fulfill(how) : route.abort()));
     await go(p, '/index.html');
     await p.waitForFunction((g) => document.getElementById('chat-card').hidden === g && document.getElementById('chat-pill').hidden === g, gone);
-    if (!gone) {
-      assert.equal(await p.locator('#cc-feed .cc-msg').count(), 2, 'the card as it is written in the page');
-      assert.ok(await p.isHidden('#cc-online'));
-      assert.equal(await text(p, '#chat-pill-text'), '讨论室开张了，进来聊聊');
-    }
     await finish(p);
   }
 });
