@@ -122,7 +122,7 @@
   $('#resource-dialog').addEventListener('close',()=>{if(location.hash.startsWith('#resources/'))history.replaceState(null,'','#resources');});
   $('#resource-dialog').addEventListener('click',e=>{if(e.target===$('#resource-dialog')){const r=e.target.getBoundingClientRect();if(e.clientX<r.left||e.clientX>r.right||e.clientY<r.top||e.clientY>r.bottom)e.target.close();}});
   $('#copy-code').onclick=()=>copyText(codes[currentCode]);
-  document.addEventListener('keydown',e=>{if((e.ctrlKey||e.metaKey)&&e.key.toLowerCase()==='k'){e.preventDefault();showView('resources',false);$('#search').focus();$('#catalog').scrollIntoView({behavior:'smooth'});}});
+  document.addEventListener('keydown',e=>{if(e.key!=='/'||e.ctrlKey||e.metaKey||e.altKey||e.defaultPrevented)return;const t=e.target;if(t&&(t.isContentEditable||/^(INPUT|TEXTAREA|SELECT)$/.test(t.tagName)||t.closest?.('#cr-mega, dialog')))return;e.preventDefault();showView('resources',false);$('#search').focus();$('#catalog').scrollIntoView({behavior:'smooth'});});
   // The handbook has its own page now: old #guide and #guide/<chapter> addresses open the same chapter in manual/.
   function openManual(id){
     const target=`../manual/index.html${location.search}${id?`#${id}`:''}`;
