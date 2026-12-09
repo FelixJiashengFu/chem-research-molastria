@@ -86,7 +86,7 @@ a:focus-visible,button:focus-visible,input:focus-visible,textarea:focus-visible,
 .ch-foot{margin:18px 8px 0;padding-top:12px;border-top:1px solid var(--line);display:flex;flex-wrap:wrap;gap:4px 14px;font-size:12.5px}
 .ch-foot a{display:inline-flex;align-items:center;gap:5px;text-decoration:none;font-weight:600}
 .ch-foot a:hover{text-decoration:underline;text-underline-offset:3px}
-.ch-side .cr-legal{margin:12px 8px 0;padding:0;max-width:none;text-align:left;font-size:11px;line-height:1.65;color:var(--faint)}
+.ch-side .cr-legal{margin:12px 8px 0;padding:0;max-width:none;text-align:left;font-size:11px;line-height:1.65;color:var(--muted)}
 .ch-me{flex:none;display:flex;align-items:center;gap:10px;min-height:58px;padding:9px 10px 9px 14px;border-top:1px solid var(--line)}
 .ch-me-t{flex:1;min-width:0;display:grid}
 .ch-me-t b{overflow:hidden;text-overflow:ellipsis;white-space:nowrap;font-size:13.5px;line-height:1.4}
