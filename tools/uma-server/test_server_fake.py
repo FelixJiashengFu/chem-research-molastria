@@ -817,5 +817,313 @@ class Contract(unittest.TestCase):
         self.assertEqual(server.job_params("phon", {"preset": "Cu"}), {**PHON, "preset": "Cu"})
 
 
+class CacheStoreTests(unittest.TestCase):
+    def setUp(self):
+        self.tmp = tempfile.mkdtemp(prefix="molastria-cache-")
+
+    def tearDown(self):
+        shutil.rmtree(self.tmp, ignore_errors=True)
+
+    @staticmethod
+    def _make_service(cache_path, cache_max=server.MAX_CACHE_ENTRIES):
+        svc = server.Service.__new__(server.Service)
+        svc.device_wanted, svc.cache_path, svc.fake = "cpu", cache_path, True
+        svc.device, svc.gpu = "fake", ""
+        svc.backends, svc.errors = {"fair": None}, {}
+        svc.sella, svc.phonopy = "", {}
+        svc.loading = False
+        svc.lock = server.threading.Lock()
+        svc.save_lock = server.threading.Lock()
+        svc.queues = {lane: server.collections.deque() for lane in ("fair", "ani", "mace", "aimnet", "molnextr", "xtb", "openmm", "quacc", "phonon", "dbcata")}
+        svc.wakes = {lane: server.threading.Event() for lane in svc.queues}
+        svc.running = {lane: None for lane in svc.queues}
+        svc.jobs = {}
+        svc.done = 0
+        svc.cache_max = max(1, int(cache_max))
+        svc.cache_store = server.CacheStore(cache_path, max_entries=svc.cache_max)
+        svc.cache = svc.cache_store.load()
+        return svc
+
+    def test_concurrent_health_and_lock_under_50ms_during_save(self):
+        """Populating the cache and triggering save_cache must not stall GET /health or self.lock beyond 50 ms."""
+        cache_path = os.path.join(self.tmp, "cache.local.json")
+        svc = self._make_service(cache_path, cache_max=500)
+        key = secrets.token_hex(32)
+        port = free_port()
+        httpd = server.ThreadingHTTPServer(("127.0.0.1", port), server.make_handler(svc, key))
+        t_http = server.threading.Thread(target=httpd.serve_forever, daemon=True)
+        t_http.start()
+        try:
+            # Populate 250 substantial trajectory-like entries in memory and SQLite.
+            big_xyz = ("30\nMD frame\n" + "C 0.100000 0.200000 0.300000\n" * 30) * 50
+            for i in range(250):
+                k = f"v3|{UMA}|md|C{i}|0|1|{{}}"
+                val = {"model": UMA, "job": "md", "xyz": big_xyz, "idx": i}
+                svc.cache[k] = val
+                svc.cache_store.put(k, json.dumps(val))
+
+            # Trigger save_cache in a background thread with an artificial slow disk write inside save_lock,
+            # proving that self.lock and GET /health are completely unblocked while save_cache runs.
+            orig_put = svc.cache_store.put
+            save_entered = server.threading.Event()
+
+            def slow_put(k, payload_json, evicted=(), accessed_at=None):
+                save_entered.set()
+                time.sleep(0.15)
+                return orig_put(k, payload_json, evicted, accessed_at)
+
+            svc.cache_store.put = slow_put
+            new_key = f"v3|{UMA}|md|NEW|0|1|{{}}"
+            new_val = {"model": UMA, "job": "md", "xyz": big_xyz, "idx": 999}
+            with svc.lock:
+                svc.cache[new_key] = new_val
+                svc.cache.move_to_end(new_key)
+
+            saver = server.threading.Thread(target=svc.save_cache, args=(new_key, new_val, ()))
+            saver.start()
+            self.assertTrue(save_entered.wait(timeout=5), "save_cache did not enter CacheStore.put")
+
+            # Measure self.lock acquisition while save_cache is in progress.
+            t0 = time.perf_counter()
+            with svc.lock:
+                pass
+            lock_ms = (time.perf_counter() - t0) * 1000.0
+            self.assertLess(lock_ms, 50.0, f"self.lock acquisition took {lock_ms:.1f} ms")
+
+            # Measure GET /health HTTP round-trip while save_cache is in progress.
+            req = urllib.request.Request(
+                f"http://127.0.0.1:{port}/health",
+                headers={"X-MolAstria-Key": key},
+            )
+            t1 = time.perf_counter()
+            with urllib.request.urlopen(req, timeout=5) as resp:
+                status = resp.status
+                body = json.loads(resp.read())
+            health_ms = (time.perf_counter() - t1) * 1000.0
+            self.assertEqual(status, 200)
+            self.assertEqual(body["cached"], 251)
+            self.assertLess(health_ms, 50.0, f"GET /health took {health_ms:.1f} ms during save_cache")
+
+            saver.join(timeout=5)
+            self.assertFalse(saver.is_alive())
+        finally:
+            httpd.shutdown()
+            httpd.server_close()
+            svc.close()
+
+    def test_lru_eviction_at_max_cache_entries(self):
+        """Inserting beyond cache_max evicts the least-recently-used entry from both memory and SQLite,
+        while cache hits in submit() promote entries to most-recently-used."""
+        cache_path = os.path.join(self.tmp, "lru.json")
+        svc = self._make_service(cache_path, cache_max=3)
+        try:
+            self.assertIsInstance(svc.cache, server.collections.OrderedDict)
+            self.assertEqual(server.MAX_CACHE_ENTRIES, 500)
+
+            # Insert k0, k1, k2 (k0 is oldest)
+            for i in range(3):
+                k = f"v3|{UMA}|sp|C{'C' * i}|0|1|{{}}"
+                val = {"energy_ev": -1.0 * i}
+                with svc.lock:
+                    svc.cache[k] = val
+                    svc.cache.move_to_end(k)
+                svc.save_cache(k, val, ())
+
+            # Hit k0 via submit() so k0 becomes MRU and k1 becomes LRU
+            status, hit = svc.submit({"model": UMA, "job": "sp", "smiles": "C"})
+            self.assertEqual(status, 200)
+            self.assertTrue(hit["cached"])
+            self.assertEqual(hit["result"], {"energy_ev": -0.0})
+            self.assertEqual(list(svc.cache.keys())[-1], f"v3|{UMA}|sp|C|0|1|{{}}")
+
+            # Insert k3 -> k1 (smiles="CC") must be evicted, while k0 (smiles="C") survives
+            k3 = f"v3|{UMA}|sp|CCCC|0|1|{{}}"
+            val3 = {"energy_ev": -3.0}
+            evicted = []
+            with svc.lock:
+                svc.cache[k3] = val3
+                svc.cache.move_to_end(k3)
+                while len(svc.cache) > svc.cache_max:
+                    ek, _ = svc.cache.popitem(last=False)
+                    evicted.append(ek)
+            svc.save_cache(k3, val3, evicted)
+
+            self.assertEqual(evicted, [f"v3|{UMA}|sp|CC|0|1|{{}}"])
+            self.assertEqual(len(svc.cache), 3)
+            self.assertIn(f"v3|{UMA}|sp|C|0|1|{{}}", svc.cache)
+            self.assertNotIn(f"v3|{UMA}|sp|CC|0|1|{{}}", svc.cache)
+            self.assertIn(k3, svc.cache)
+        finally:
+            svc.close()
+
+        # Reopen from disk and confirm eviction persisted in SQLite
+        reopened = server.CacheStore(cache_path, max_entries=3)
+        try:
+            loaded = reopened.load()
+            self.assertEqual(len(loaded), 3)
+            self.assertIn(f"v3|{UMA}|sp|C|0|1|{{}}", loaded)
+            self.assertNotIn(f"v3|{UMA}|sp|CC|0|1|{{}}", loaded)
+            self.assertIn(f"v3|{UMA}|sp|CCCC|0|1|{{}}", loaded)
+        finally:
+            reopened.close()
+
+    def test_crash_safe_reload_after_restart(self):
+        """Committed WAL writes survive an abrupt process/connection stop and reload identically on restart."""
+        cache_path = os.path.join(self.tmp, "crash.json")
+        store1 = server.CacheStore(cache_path, max_entries=10)
+        mode = store1.conn.execute("PRAGMA journal_mode").fetchone()[0]
+        self.assertEqual(mode.lower(), "wal")
+        store1.put("k1", json.dumps({"v": 1}))
+        store1.put("k2", json.dumps({"v": 2}))
+        # Simulate abrupt crash: do NOT call store1.close() (no explicit WAL checkpoint)
+        store2 = server.CacheStore(cache_path, max_entries=10)
+        try:
+            loaded = store2.load()
+            self.assertEqual(dict(loaded), {"k1": {"v": 1}, "k2": {"v": 2}})
+        finally:
+            store2.close()
+            store1.close()
+
+    def test_legacy_json_migration_and_corrupt_fallback(self):
+        """Legacy JSON cache at cache_path is imported once into SQLite and moved to .migrated.bak;
+        corrupt legacy JSON falls back to an empty SQLite cache without crashing."""
+        legacy_path = os.path.join(self.tmp, "cache.local.json")
+        legacy_entries = {
+            "v3|uma-s-1p2p1|sp|C|0|1|{}": {"energy_ev": -10.5},
+            "v3|uma-s-1p2p1|sp|CC|0|1|{}": {"energy_ev": -20.5},
+        }
+        with open(legacy_path, "w", encoding="utf-8") as f:
+            json.dump(legacy_entries, f)
+
+        store = server.CacheStore(legacy_path, max_entries=10)
+        try:
+            loaded = store.load()
+            self.assertEqual(dict(loaded), legacy_entries)
+            self.assertFalse(os.path.exists(legacy_path))
+            self.assertTrue(os.path.exists(legacy_path + ".migrated.bak"))
+            self.assertTrue(os.path.exists(store.db_path))
+        finally:
+            store.close()
+
+        # Second startup reads from SQLite without needing the legacy file
+        store_again = server.CacheStore(legacy_path, max_entries=10)
+        try:
+            self.assertEqual(dict(store_again.load()), legacy_entries)
+        finally:
+            store_again.close()
+
+        # Corrupt legacy JSON file must not crash startup
+        corrupt_path = os.path.join(self.tmp, "corrupt.local.json")
+        with open(corrupt_path, "w", encoding="utf-8") as f:
+            f.write("{not valid json")
+        corrupt_store = server.CacheStore(corrupt_path, max_entries=10)
+        try:
+            self.assertEqual(dict(corrupt_store.load()), {})
+            corrupt_store.put("ok", json.dumps({"v": 42}))
+            self.assertEqual(dict(corrupt_store.load()), {"ok": {"v": 42}})
+        finally:
+            corrupt_store.close()
+
+    def test_save_cache_ignores_transient_disk_error(self):
+        """A transient SQLite/OS error during save_cache must be logged and ignored, not crash the worker."""
+        cache_path = os.path.join(self.tmp, "err.json")
+        svc = self._make_service(cache_path, cache_max=10)
+        try:
+            def broken_put(*_a, **_kw):
+                raise server.sqlite3.OperationalError("database is locked")
+
+            svc.cache_store.put = broken_put
+            # Must not raise
+            svc.save_cache("k1", {"energy_ev": -1.0}, ())
+        finally:
+            svc.close()
+
+    def test_cli_cache_max_and_restart_persistence(self):
+        """End-to-end --fake --cache --cache-max enforces LRU cap across worker completions and persists across restart."""
+        cache_path = os.path.join(self.tmp, "cli-cache.json")
+        key = secrets.token_hex(32)
+        env = dict(os.environ, MOLASTRIA_UMA_SECRET=key, PYTHONUTF8="1")
+
+        def start_srv():
+            port = free_port()
+            log_path = os.path.join(self.tmp, f"srv-{port}.log")
+            log_f = open(log_path, "w", encoding="utf-8")
+            proc = subprocess.Popen(
+                [sys.executable, "-X", "utf8", "-u", os.path.join(HERE, "server.py"),
+                 "--fake", "--port", str(port), "--cache", cache_path, "--cache-max", "2"],
+                env=env, stdout=log_f, stderr=subprocess.STDOUT,
+            )
+            deadline = time.time() + 30
+            while True:
+                try:
+                    req = urllib.request.Request(f"http://127.0.0.1:{port}/health", headers={"X-MolAstria-Key": key})
+                    with urllib.request.urlopen(req, timeout=5) as r:
+                        h = json.loads(r.read())
+                        if r.status == 200 and h["ok"]:
+                            return proc, port, log_f
+                except OSError:
+                    pass
+                if time.time() > deadline or proc.poll() is not None:
+                    log_f.close()
+                    raise RuntimeError("fake server did not start for cache-max test")
+                time.sleep(0.2)
+
+        def call(port, method, path, body=None):
+            data = json.dumps(body).encode() if body is not None else None
+            req = urllib.request.Request(
+                f"http://127.0.0.1:{port}{path}", data=data, method=method,
+                headers={"X-MolAstria-Key": key, "Content-Type": "application/json"},
+            )
+            with urllib.request.urlopen(req, timeout=15) as r:
+                return r.status, json.loads(r.read())
+
+        def run_sp(port, smiles):
+            st, d = call(port, "POST", "/jobs", {"model": UMA, "job": "sp", "smiles": smiles})
+            if st == 200:
+                return st, d
+            deadline = time.time() + 60
+            while d["status"] in ("queued", "running"):
+                self.assertLess(time.time(), deadline)
+                time.sleep(0.05)
+                _, d = call(port, "GET", f"/jobs/{d['id']}")
+            self.assertEqual(d["status"], "done")
+            return st, d
+
+        proc, port, log_f = start_srv()
+        try:
+            st1, _ = run_sp(port, "C")
+            self.assertEqual(st1, 202)
+            st2, _ = run_sp(port, "CC")
+            self.assertEqual(st2, 202)
+            # Hit "C" so "CC" becomes LRU
+            st_hit, d_hit = call(port, "POST", "/jobs", {"model": UMA, "job": "sp", "smiles": "C"})
+            self.assertEqual((st_hit, d_hit.get("cached")), (200, True))
+            # Run "CCC" -> evicts "CC", keeps "C" and "CCC"
+            st3, _ = run_sp(port, "CCC")
+            self.assertEqual(st3, 202)
+            _, health = call(port, "GET", "/health")
+            self.assertEqual(health["cached"], 2)
+        finally:
+            proc.terminate()
+            proc.wait(10)
+            log_f.close()
+
+        # Restart with the same --cache and confirm "C" and "CCC" are cached hits, while "CC" was evicted
+        proc2, port2, log_f2 = start_srv()
+        try:
+            _, health2 = call(port2, "GET", "/health")
+            self.assertEqual(health2["cached"], 2)
+            st_c, d_c = call(port2, "POST", "/jobs", {"model": UMA, "job": "sp", "smiles": "C"})
+            self.assertEqual((st_c, d_c.get("cached")), (200, True))
+            st_ccc, d_ccc = call(port2, "POST", "/jobs", {"model": UMA, "job": "sp", "smiles": "CCC"})
+            self.assertEqual((st_ccc, d_ccc.get("cached")), (200, True))
+            st_cc, _ = run_sp(port2, "CC")
+            self.assertEqual(st_cc, 202)
+        finally:
+            proc2.terminate()
+            proc2.wait(10)
+            log_f2.close()
+
+
 if __name__ == "__main__":
     unittest.main()

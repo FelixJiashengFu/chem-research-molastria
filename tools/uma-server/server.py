@@ -72,6 +72,7 @@ import os
 import queue as queue_mod
 import re
 import secrets
+import sqlite3
 import subprocess
 import sys
 import threading
@@ -192,6 +193,7 @@ MODELS = {
 SMILES_OK = re.compile(r"^[A-Za-z0-9@+\-\[\]()=#$%/\\.:~*]{1,200}$")
 WHO_OK = re.compile(r"^[0-9a-f]{16}$")
 MAX_HEAVY, MAX_ATOMS, MAX_QUEUE = 30, 120, 25
+MAX_CACHE_ENTRIES = 500
 MAX_BODY = 32768  # bytes; an XYZ of 120 atoms fits easily
 OCSR_BODY = (ocb.MAX_TOTAL + 2) // 3 * 4 + 8192  # an ocsr job's images in base64, and room for the rest; no other job
 MACE_TIMEOUT = 900  # seconds one MACE call may take before its process is restarted
@@ -613,9 +615,171 @@ class DbcataBackend:
         return reply["result"]
 
 
+class CacheStore:
+    """SQLite WAL-backed per-entry cache store with one-time legacy JSON migration."""
+
+    SQLITE_MAGIC = b"SQLite format 3\x00"
+
+    def __init__(self, cache_path, max_entries=MAX_CACHE_ENTRIES):
+        self.cache_path = cache_path
+        self.db_path = cache_path[:-5] + ".sqlite" if cache_path.endswith(".json") else cache_path
+        self.max_entries = max(1, int(max_entries))
+        self.conn = None
+
+        legacy_path = None
+        legacy_data = None
+        if self.db_path != self.cache_path and os.path.exists(self.cache_path):
+            legacy_path = self.cache_path
+            legacy_data = self._read_legacy_json(legacy_path)
+        elif self.db_path == self.cache_path and os.path.exists(self.cache_path) and not self._is_sqlite(self.cache_path):
+            legacy_path = self.cache_path
+            legacy_data = self._read_legacy_json(legacy_path)
+            if legacy_data is not None:
+                try:
+                    os.replace(legacy_path, legacy_path + ".migrated.bak")
+                    legacy_path = None  # already moved before opening SQLite at the same path
+                except OSError as e:
+                    print(f"Warning: could not archive legacy cache {legacy_path}: {e}", file=sys.stderr, flush=True)
+                    return
+            else:
+                return  # corrupt non-SQLite file at db_path: fall back to empty in-memory cache without crashing
+
+        try:
+            parent = os.path.dirname(os.path.abspath(self.db_path))
+            if parent:
+                os.makedirs(parent, exist_ok=True)
+            conn = sqlite3.connect(self.db_path, check_same_thread=False, timeout=30.0)
+            conn.execute("PRAGMA journal_mode=WAL")
+            conn.execute("PRAGMA synchronous=NORMAL")
+            conn.execute(
+                "CREATE TABLE IF NOT EXISTS cache ("
+                "  key TEXT PRIMARY KEY,"
+                "  payload TEXT NOT NULL,"
+                "  accessed_at REAL NOT NULL"
+                ")"
+            )
+            conn.execute("CREATE INDEX IF NOT EXISTS idx_cache_accessed_at ON cache(accessed_at)")
+            conn.commit()
+            self.conn = conn
+        except (OSError, sqlite3.Error) as e:
+            print(f"Warning: failed to open SQLite cache {self.db_path}: {e}", file=sys.stderr, flush=True)
+            self.conn = None
+            return
+
+        if legacy_data is not None:
+            self._import_legacy(legacy_data, legacy_path)
+
+    @classmethod
+    def _is_sqlite(cls, path):
+        try:
+            with open(path, "rb") as f:
+                return f.read(len(cls.SQLITE_MAGIC)) == cls.SQLITE_MAGIC
+        except OSError:
+            return False
+
+    @staticmethod
+    def _read_legacy_json(path):
+        try:
+            with open(path, encoding="utf-8") as f:
+                data = json.load(f)
+            if not isinstance(data, dict):
+                raise ValueError("legacy cache root is not a JSON object")
+            return data
+        except (OSError, ValueError) as e:
+            print(f"Warning: ignoring unreadable legacy cache {path}: {e}", file=sys.stderr, flush=True)
+            return None
+
+    def _import_legacy(self, data, legacy_path):
+        if self.conn is None:
+            return
+        items = list(data.items())
+        if len(items) > self.max_entries:
+            items = items[-self.max_entries:]
+        base_ts = time.time() - len(items) * 1e-3
+        rows = []
+        for idx, (k, v) in enumerate(items):
+            if not isinstance(k, str):
+                continue
+            try:
+                rows.append((k, json.dumps(v), base_ts + idx * 1e-3))
+            except (TypeError, ValueError):
+                continue
+        try:
+            with self.conn:
+                self.conn.executemany(
+                    "INSERT OR IGNORE INTO cache (key, payload, accessed_at) VALUES (?, ?, ?)",
+                    rows,
+                )
+        except sqlite3.Error as e:
+            print(f"Warning: failed to import legacy cache into {self.db_path}: {e}", file=sys.stderr, flush=True)
+            return
+        if legacy_path and os.path.exists(legacy_path):
+            try:
+                os.replace(legacy_path, legacy_path + ".migrated.bak")
+            except OSError as e:
+                print(f"Warning: could not archive legacy cache {legacy_path}: {e}", file=sys.stderr, flush=True)
+
+    def load(self):
+        """Load up to max_entries most recently accessed entries ordered oldest -> newest."""
+        cache = collections.OrderedDict()
+        if self.conn is None:
+            return cache
+        try:
+            rows = self.conn.execute(
+                "SELECT key, payload FROM cache ORDER BY accessed_at DESC, rowid DESC LIMIT ?",
+                (self.max_entries,),
+            ).fetchall()
+        except sqlite3.Error as e:
+            print(f"Warning: failed to load cache from {self.db_path}: {e}", file=sys.stderr, flush=True)
+            return cache
+        for key, payload in reversed(rows):
+            try:
+                cache[key] = json.loads(payload)
+            except ValueError:
+                continue
+        try:
+            with self.conn:
+                self.conn.execute(
+                    "DELETE FROM cache WHERE key NOT IN ("
+                    "  SELECT key FROM cache ORDER BY accessed_at DESC, rowid DESC LIMIT ?"
+                    ")",
+                    (self.max_entries,),
+                )
+        except sqlite3.Error:
+            pass
+        return cache
+
+    def put(self, key, payload_json, evicted_keys=(), accessed_at=None):
+        """Write one serialized entry and delete any evicted keys in a single SQLite transaction."""
+        if self.conn is None:
+            return
+        ts = time.time() if accessed_at is None else accessed_at
+        with self.conn:
+            self.conn.execute(
+                "INSERT INTO cache (key, payload, accessed_at) VALUES (?, ?, ?) "
+                "ON CONFLICT(key) DO UPDATE SET payload=excluded.payload, accessed_at=excluded.accessed_at",
+                (key, payload_json, ts),
+            )
+            if evicted_keys:
+                self.conn.executemany("DELETE FROM cache WHERE key = ?", [(k,) for k in evicted_keys])
+
+    def close(self):
+        if self.conn is None:
+            return
+        try:
+            self.conn.execute("PRAGMA wal_checkpoint(TRUNCATE)")
+        except sqlite3.Error:
+            pass
+        try:
+            self.conn.close()
+        except sqlite3.Error:
+            pass
+        self.conn = None
+
+
 class Service:
     def __init__(self, device, cache_path, fake=False, mace_python="", xtb="", openmm_platform="", psi4_python="",
-                 aimnet_python="", molnextr_python="", dbcata_python="", dbcata_dir=""):
+                 aimnet_python="", molnextr_python="", dbcata_python="", dbcata_dir="", cache_max=MAX_CACHE_ENTRIES):
         self.device_wanted, self.cache_path, self.fake, self.mace_python = device, cache_path, fake, mace_python
         self.aimnet_python, self.molnextr_python = aimnet_python, molnextr_python
         self.xtb, self.openmm_platform, self.psi4_python = xtb, openmm_platform, psi4_python
@@ -632,14 +796,14 @@ class Service:
         self.running = {lane: None for lane in self.queues}
         self.jobs = {}
         self.done = 0
-        self.cache = {}
-        if os.path.exists(cache_path):
-            try:
-                with open(cache_path, encoding="utf-8") as f:
-                    self.cache = json.load(f)
-            except (OSError, ValueError):
-                self.cache = {}
+        self.cache_max = max(1, int(cache_max))
+        self.cache_store = CacheStore(cache_path, max_entries=self.cache_max)
+        self.cache = self.cache_store.load()
         threading.Thread(target=self.load, daemon=True).start()
+
+    def close(self):
+        with self.save_lock:
+            self.cache_store.close()
 
     # ---- loading --------------------------------------------------------------------------------------------
     def load(self):
@@ -794,11 +958,17 @@ class Service:
 
                 try:
                     result = self.compute(spec, cj.Budget(TIME_LIMITS.get(spec["job"], DEFAULT_LIMIT), report))
+                    key = job["key"]
+                    evicted = []
                     with self.lock:
                         job.update(status="done", result=result)
-                        self.cache[job["key"]] = result
+                        self.cache[key] = result
+                        self.cache.move_to_end(key)
+                        while len(self.cache) > self.cache_max:
+                            evicted_key, _ = self.cache.popitem(last=False)
+                            evicted.append(evicted_key)
                         self.done += 1
-                    self.save_cache()
+                    self.save_cache(key, result, evicted)
                 except Exception as e:  # noqa: BLE001 - one bad molecule must not stop the service
                     with self.lock:
                         job.update(status="error", error=f"{type(e).__name__}: {e}"[:300])
@@ -906,15 +1076,24 @@ class Service:
         out["seconds"] = round(time.time() - t, 1)
         return out
 
-    def save_cache(self):
-        # every lane finishes on its own thread: one writer at a time, or two saves race on the same .tmp file
-        with self.save_lock:
+    def save_cache(self, key=None, result=None, evicted=()):
+        # Serialize only the single new result outside self.lock, then persist incrementally under self.save_lock.
+        if key is None:
             with self.lock:
-                data = json.dumps(self.cache)
-            tmp = self.cache_path + ".tmp"
-            with open(tmp, "w", encoding="utf-8") as f:
-                f.write(data)
-            os.replace(tmp, self.cache_path)
+                if not self.cache:
+                    return
+                key = next(reversed(self.cache))
+                result = self.cache[key]
+        try:
+            payload = json.dumps(result)
+        except (TypeError, ValueError) as e:
+            print(f"Warning: failed to serialize cache entry {key}: {e}", file=sys.stderr, flush=True)
+            return
+        with self.save_lock:
+            try:
+                self.cache_store.put(key, payload, evicted)
+            except (OSError, sqlite3.Error) as e:
+                print(f"Warning: failed to write cache entry {key}: {e}", file=sys.stderr, flush=True)
 
     def prune(self):
         cutoff = time.time() - 3600
@@ -1150,6 +1329,7 @@ class Service:
         lane = m["lane"]
         with self.lock:
             if key in self.cache:
+                self.cache.move_to_end(key)
                 return 200, {"status": "done", "cached": True, "result": self.cache[key]}
             for jid, v in self.jobs.items():  # the same job already waiting or running
                 if v["key"] == key and v["status"] in ("queued", "running"):
@@ -1272,8 +1452,12 @@ def main():
     ap.add_argument("--openmm-platform", default="", choices=["", "CUDA", "OpenCL", "CPU"],
                     help="OpenMM platform for protein MD (default: the fastest there is)")
     ap.add_argument("--cache", default="", help="result cache (default cache.local.json; cache.fake.local.json with --fake)")
+    ap.add_argument("--cache-max", type=int, default=MAX_CACHE_ENTRIES,
+                    help=f"maximum cached results kept in memory and SQLite (default {MAX_CACHE_ENTRIES})")
     ap.add_argument("--fake", action="store_true", help="tests only: no models, a toy calculator, made-up numbers")
     args = ap.parse_args()
+    if args.cache_max < 1:
+        ap.error("--cache-max must be at least 1")
     if os.name == "nt" and not sys.flags.utf8_mode:
         sys.exit("Start Python in UTF-8 mode (python -X utf8 ...), as start.ps1 does: otherwise fairchem reads its data files with the local code page and fails.")
     secret = read_secret(prefer_env=args.fake)
@@ -1283,13 +1467,16 @@ def main():
     service = Service(args.device, cache, fake=args.fake, mace_python=args.mace_python, xtb=args.xtb,
                       openmm_platform=args.openmm_platform, psi4_python=args.psi4_python,
                       aimnet_python=args.aimnet_python, molnextr_python=args.molnextr_python,
-                      dbcata_python=args.dbcata_python, dbcata_dir=args.dbcata_dir)
+                      dbcata_python=args.dbcata_python, dbcata_dir=args.dbcata_dir, cache_max=args.cache_max)
     server = ThreadingHTTPServer(("127.0.0.1", args.port), make_handler(service, secret))
     print(f"MolAstria online models on http://127.0.0.1:{args.port} (only reachable through the tunnel and the account service)", flush=True)
     try:
         server.serve_forever()
     except KeyboardInterrupt:
         pass
+    finally:
+        server.server_close()
+        service.close()
 
 
 if __name__ == "__main__":
