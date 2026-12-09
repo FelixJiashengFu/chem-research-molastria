@@ -1765,6 +1765,94 @@ check('top bar: five groups in one row at desktop widths in both languages, a si
   await finish(p);
 });
 
+check('sub-page links: #cr-mega and #contents meet WCAG 2.2 target-size (24px min, no overlap) on desktop and mobile', async () => {
+  const axePath = fileURLToPath(new URL('./node_modules/axe-core/axe.min.js', import.meta.url));
+  const scanTargetSize = (p, selector) => p.evaluate(async (sel) => {
+    const res = await window.axe.run(sel, { runOnly: ['target-size'], resultTypes: ['violations'] });
+    return res.violations.flatMap((v) => v.nodes.map((n) => `${n.target.join(' ')}: ${n.failureSummary}`));
+  }, selector);
+
+  const groups = ['find', 'learn', 'explore', 'models', 'make'];
+  for (const [path, colorScheme] of [['/index.html', 'light'], ['/atlas/index.html', 'dark']]) {
+    // Desktop (1280x800): check every mega-menu group and (on /) #contents
+    const d = await open({ viewport: { width: 1280, height: 800 }, colorScheme });
+    await go(d, path);
+    await d.addScriptTag({ path: axePath });
+    let totalPills = 0;
+    for (const g of groups) {
+      await d.click(`.cr-grp-btn[data-group=${g}]`);
+      await d.waitForSelector(`.cr-sec[data-group=${g}][data-active]`);
+      const violations = await scanTargetSize(d, '#cr-mega');
+      assert.deepEqual(violations, [], `${path} desktop group=${g} target-size violations`);
+      const stats = await d.$$eval(`.cr-sec[data-group=${g}] .cr-cell`, (cells) => cells.flatMap((cell) => {
+        const item = cell.querySelector('.cr-item');
+        const itemRect = item.getBoundingClientRect();
+        return [...cell.querySelectorAll('.cr-subs a')].map((a) => {
+          const r = a.getBoundingClientRect();
+          return { text: a.textContent.trim(), w: r.width, h: r.height, sep: r.top - itemRect.bottom };
+        });
+      }));
+      for (const s of stats) {
+        assert.ok(s.w >= 24 && s.h >= 26, `${path} desktop pill "${s.text}" size ${s.w.toFixed(1)}x${s.h.toFixed(1)}`);
+        assert.ok(s.sep >= 0, `${path} desktop pill "${s.text}" overlaps .cr-item by ${s.sep.toFixed(1)}px`);
+      }
+      totalPills += stats.length;
+      await d.keyboard.press('Escape');
+    }
+    assert.ok(totalPills >= 19, `${path} desktop saw ${totalPills} sub-page pills`);
+
+    if (path === '/index.html') {
+      const violations = await scanTargetSize(d, '#contents');
+      assert.deepEqual(violations, [], '/index.html desktop #contents target-size violations');
+      const ctStats = await d.$$eval('#contents .ct-subs a', (as) => as.map((a) => {
+        const r = a.getBoundingClientRect();
+        return { text: a.textContent.trim(), w: r.width, h: r.height };
+      }));
+      assert.ok(ctStats.length >= 19, `desktop #contents saw ${ctStats.length} sub-page links`);
+      for (const s of ctStats) {
+        assert.ok(s.w >= 24 && s.h >= 24, `desktop #contents link "${s.text}" size ${s.w.toFixed(1)}x${s.h.toFixed(1)}`);
+      }
+    }
+    await finish(d);
+
+    // Mobile (390x844): open #cr-mega sheet (all groups visible) and check #contents + horizontal overflow
+    const m = await open({ viewport: { width: 390, height: 844 }, colorScheme });
+    await go(m, path);
+    await m.addScriptTag({ path: axePath });
+    assert.ok(await m.evaluate(() => document.documentElement.scrollWidth <= innerWidth + 1), `${path} mobile no horizontal overflow`);
+    if (path === '/index.html') {
+      const violations = await scanTargetSize(m, '#contents');
+      assert.deepEqual(violations, [], '/index.html mobile #contents target-size violations');
+      const ctStats = await m.$$eval('#contents .ct-subs a', (as) => as.map((a) => {
+        const r = a.getBoundingClientRect();
+        return { text: a.textContent.trim(), w: r.width, h: r.height };
+      }));
+      for (const s of ctStats) {
+        assert.ok(s.w >= 24 && s.h >= 24, `mobile #contents link "${s.text}" size ${s.w.toFixed(1)}x${s.h.toFixed(1)}`);
+      }
+    }
+    await m.click('.cr-menu-btn');
+    await m.waitForSelector('#cr-mega:not([hidden])');
+    const mobileViolations = await scanTargetSize(m, '#cr-mega');
+    assert.deepEqual(mobileViolations, [], `${path} mobile #cr-mega target-size violations`);
+    const mStats = await m.$$eval('#cr-mega .cr-cell', (cells) => cells.flatMap((cell) => {
+      const item = cell.querySelector('.cr-item');
+      const itemRect = item.getBoundingClientRect();
+      return [...cell.querySelectorAll('.cr-subs a')].map((a) => {
+        const r = a.getBoundingClientRect();
+        return { text: a.textContent.trim(), w: r.width, h: r.height, sep: r.top - itemRect.bottom };
+      });
+    }));
+    assert.ok(mStats.length >= 19, `${path} mobile saw ${mStats.length} sub-page pills`);
+    for (const s of mStats) {
+      assert.ok(s.w >= 24 && s.h >= 26, `${path} mobile pill "${s.text}" size ${s.w.toFixed(1)}x${s.h.toFixed(1)}`);
+      assert.ok(s.sep >= 0, `${path} mobile pill "${s.text}" overlaps .cr-item by ${s.sep.toFixed(1)}px`);
+    }
+    assert.ok(await m.evaluate(() => document.documentElement.scrollWidth <= innerWidth + 1), `${path} mobile open menu no horizontal overflow`);
+    await finish(m);
+  }
+});
+
 check('top bar search: Ctrl+K opens it, words in either language find sections and sub-pages, Enter opens the first hit; page searches keep their own Ctrl+K', async () => {
   const p = await open({ viewport: { width: 1366, height: 800 } });
   await go(p, '/manual/index.html');
