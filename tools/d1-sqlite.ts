@@ -15,14 +15,21 @@ export async function d1(path = ":memory:") {
     };
   }
   // Like D1, a batch runs in order inside one transaction and gives each statement's rows (RETURNING) back as results.
-  async function batch(list: any[]) {
-    sqlite.exec("BEGIN");
-    try {
-      const out = [];
-      for (const s of list) out.push({ success: true, ...(await s.all()) });
-      sqlite.exec("COMMIT");
-      return out;
-    } catch (e) { sqlite.exec("ROLLBACK"); throw e; }
+  // Serialize concurrent batches so two async callers never nest BEGIN on the same SQLite connection.
+  let queue: Promise<unknown> = Promise.resolve();
+  function batch(list: any[]) {
+    const run = async () => {
+      sqlite.exec("BEGIN");
+      try {
+        const out = [];
+        for (const s of list) out.push({ success: true, ...(await s.all()) });
+        sqlite.exec("COMMIT");
+        return out;
+      } catch (e) { sqlite.exec("ROLLBACK"); throw e; }
+    };
+    const next = queue.then(run, run);
+    queue = next.then(() => {}, () => {});
+    return next;
   }
   return { sqlite, DB: { prepare: (sql: string) => statement(sql), batch } };
 }
