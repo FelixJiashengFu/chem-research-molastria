@@ -63,6 +63,7 @@ CREATE TABLE IF NOT EXISTS cards (
   redeemed_at INTEGER,
   revoked INTEGER NOT NULL DEFAULT 0
 );
+CREATE INDEX IF NOT EXISTS cards_redeemed_by ON cards (redeemed_by, revoked, redeemed_at, code, days);
 
 -- AI 托管额度：按自然月（UTC）计数。asks 是正式问答，aux 是关键词提取、连接测试这类短调用。
 CREATE TABLE IF NOT EXISTS usage (
