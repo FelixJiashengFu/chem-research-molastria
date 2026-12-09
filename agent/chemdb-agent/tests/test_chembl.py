@@ -1,5 +1,6 @@
 """ChEMBL 适配器测试（录制回放 + 电荷解析纯单元）。"""
 
+import pytest
 import vcr
 
 from chemdb_agent.adapters import chembl
@@ -47,3 +48,72 @@ def test_chembl_bad_by():
         assert "name/smiles/inchikey" in str(e)
     else:
         raise AssertionError("expected ValueError")
+
+
+@pytest.mark.parametrize(
+    "bad_id",
+    [
+        "chembl:../status",
+        "chembl:CHEMBL25?x=1",
+        "chembl:CHEMBL25#frag",
+        "chembl:CHEMBL25/extra",
+        "chembl:CHEMBL25%2f",
+        "chembl:",
+        "chembl:   ",
+        "chembl:.",
+        "chembl:..",
+        "chembl:CHEMBL",
+        "   ",
+        "",
+    ],
+)
+def test_chembl_rejects_malformed_id(monkeypatch, data_dir, bad_id):
+    from fastmcp.exceptions import ToolError
+
+    from chemdb_agent import net, server
+
+    called = False
+
+    def fail_request(*args, **kwargs):
+        nonlocal called
+        called = True
+        raise AssertionError("net.request should not be called for invalid chembl_id")
+
+    monkeypatch.setattr(net, "request", fail_request)
+    with pytest.raises(ValueError, match="ChEMBL ID"):
+        chembl.get_record(bad_id)
+    assert not called
+
+    if bad_id.startswith("chembl:"):
+        get_record_fn = getattr(server.get_record, "fn", server.get_record)
+        with pytest.raises(ToolError, match="ChEMBL ID"):
+            get_record_fn(bad_id)
+        assert not called
+
+
+@pytest.mark.parametrize("valid_id", ["chembl:CHEMBL25", "chembl:chembl25", "CHEMBL25"])
+def test_chembl_valid_id_accepted(monkeypatch, valid_id):
+    from chemdb_agent import net
+
+    captured: list[str] = []
+    molfile = (
+        "\n  test\n\n"
+        "  1  0  0  0  0  0  0  0  0  0999 V2000\n"
+        "    0.0000    0.0000    0.0000 C   0  0  0  0  0  0  0  0  0  0  0  0\n"
+        "M  END\n"
+    )
+
+    def fake_request(source, url, **kwargs):
+        captured.append(url)
+        return {
+            "molecule_chembl_id": "CHEMBL25",
+            "molecule_structures": {"molfile": molfile, "canonical_smiles": "C"},
+            "molecule_properties": {"full_molformula": "CH4"},
+        }
+
+    monkeypatch.setattr(net, "request", fake_request)
+    rec = chembl.get_record(valid_id)
+    assert rec.record_id == "chembl:CHEMBL25"
+    assert rec.source.url == "https://www.ebi.ac.uk/chembl/compound_report_card/CHEMBL25/"
+    assert captured == [f"{chembl.BASE_URL}/molecule/CHEMBL25.json"]
+
