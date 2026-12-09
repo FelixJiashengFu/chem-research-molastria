@@ -25,7 +25,7 @@ const PAGES: Record<string, { file: string; title: string }> = {
   lab: { file: "lab/index.html", title: "AI 实验室" },
   train: { file: "train/index.html", title: "训练 Agent" },
 };
-const DATA_FILES = new Set(["merged-data.js", "hub/data.js"]);
+const DATA_FILES = new Set(["merged-data.js", "catalog-boot.js", "hub/data.js"]);
 const read = (path: string) => Deno.readTextFile(new URL(path, pub));
 const resolve = (from: string, ref: string) => new URL(ref, new URL(from, "https://x.invalid/")).pathname.slice(1);
 const favicon = `data:image/svg+xml;base64,${btoa(await read("favicon.svg"))}`;

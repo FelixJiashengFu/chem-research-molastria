@@ -103,6 +103,43 @@ hub.sources = place(hub.sources);
 hub.items = [...hub.items.filter((i: any) => i.source !== "chemrxiv"), ...items];
 await save("hub/data", "CHEMVIS_DATA", hub);
 
+function buildBoot(merged: any) {
+  const items: any[] = merged.items || [];
+  const types: string[] = [];
+  const typeCounts: Record<string, number> = {};
+  for (const item of items) {
+    if (!(item.type in typeCounts)) { types.push(item.type); typeCounts[item.type] = 0; }
+    typeCounts[item.type] += 1;
+  }
+  const defaultSorted = [...items].sort((a, b) => Number((b.origins || []).includes("atlas")) - Number((a.origins || []).includes("atlas")));
+  const initialItems = defaultSorted.slice(0, 24).map((item) => {
+    const atlasRecords: any[] = item.atlasRecords || [];
+    const row: Record<string, unknown> = {
+      id: item.id,
+      title: item.title,
+      excerpt: item.excerpt || atlasRecords[0]?.description || "",
+      url: item.url,
+      type: item.type,
+      sourceIds: item.sourceIds || [],
+      origins: item.origins || [],
+    };
+    if (item.mirror) row.mirror = true;
+    if (item.date) row.date = item.date;
+    if (item.category) row.category = item.category;
+    const atlasNumbers = atlasRecords.map((r) => r.number).filter((n) => n !== undefined);
+    if (atlasNumbers.length) row.atlasNumbers = atlasNumbers;
+    return row;
+  });
+  return {
+    generatedAt: merged.generatedAt,
+    stats: merged.stats,
+    sources: (merged.sources || []).map((s: any) => ({ id: s.id, name: s.name, itemCount: s.itemCount ?? 0 })),
+    types,
+    typeCounts,
+    initialItems,
+  };
+}
+
 const merged = await keepJson("merged-data");
 merged.sources = place(merged.sources);
 const mergedItems = [];
@@ -110,6 +147,8 @@ for (const it of items) mergedItems.push({ ...it, id: await hex(`chemrxiv:${it.m
 merged.items = [...merged.items.filter((i: any) => !(i.sourceIds || [i.source]).includes("chemrxiv")), ...mergedItems];
 merged.stats = { ...merged.stats, hubEntries: hub.items.length, uniqueEntries: merged.items.length, sources: merged.sources.length };
 await save("merged-data", "CHEMRESEARCH_DATA", merged);
+const bootText = JSON.stringify(buildBoot(merged)).replace(/\u2028/g, "\\u2028").replace(/\u2029/g, "\\u2029");
+await Deno.writeTextFile(`${pub}catalog-boot.js`, `window.CHEMRESEARCH_BOOT = ${bootText};\n`);
 
 const tagCount: Record<string, number> = {};
 items.forEach((i) => i.tags.forEach((t) => (tagCount[t] = (tagCount[t] || 0) + 1)));
