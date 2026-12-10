@@ -64,6 +64,37 @@ test('每种格式写出去再读回来，坐标、元素、晶胞都不变', ()
   }
 });
 
+test('项目保留完整坐标精度、冻结原子、晶胞和力场，兼容旧帧，不跳过损坏的原子', () => {
+  const frames = [{
+    atoms: [{ el: 'O', x: 0.123456789012345, y: 1, z: 2, frozen: true }, { el: 'X', x: 3, y: 4, z: 5 }],
+    cell: WB.cellFromParams(8.5, 9, 10, 86, 87, 88), energy: -0.00123, comment: 'water', ff: 'MMFF94s+',
+  }];
+  assert.deepEqual(WB.unpackProjectFrames(JSON.parse(JSON.stringify(WB.packProjectFrames(frames)))), frames);
+  assert.deepEqual(WB.unpackProjectFrames([{ a: [['C', 0, 0, 0, 1]], c: null, e: null, t: 'old v1' }]), [
+    { atoms: [{ el: 'C', x: 0, y: 0, z: 0, frozen: true }], cell: null, energy: null, comment: 'old v1' },
+  ]);
+  assert.throws(() => WB.unpackProjectFrames([{ a: [['O', 1, 2, 3], ['H', null, 0, 0]] }]), /project:atom/);
+  assert.throws(() => WB.unpackProjectFrames([{ a: [['O', 1, 2, 3]], c: [[1, 0, 0]] }]), /project:cell/);
+  assert.throws(() => WB.unpackProjectFrames([{ a: [['O', 1, 2, 3]], c: [[1, 0, 0], [0, 1, 0], [1, 1, 0]] }]), /project:cell/);
+});
+
+test('内坐标导出：每帧单独计算，编号从 1 开始，缺失值留空', () => {
+  const linear = [0, 1, 2, 3].map((x) => ({ el: 'C', x, y: 0, z: 0 }));
+  const frames = [{ atoms: linear, cell: null }, {
+    atoms: [{ el: 'C', x: 0.25, y: 0, z: 0 }, { el: 'C', x: 9.75, y: 0, z: 0 }],
+    cell: [[10, 0, 0], [0, 10, 0], [0, 0, 10]],
+  }];
+  const result = WB.measurementCsv(frames, [
+    { type: 'bond', picks: [0, 1] }, { type: 'angle', picks: [0, 1, 2] }, { type: 'dihedral', picks: [0, 1, 2, 3] },
+  ]).trim().split('\n').map((line) => line.split(','));
+  assert.deepEqual(result[0], ['frame', 'measurement', 'type', 'atom_1', 'atom_2', 'atom_3', 'atom_4', 'value', 'unit']);
+  assert.deepEqual(result[1], ['1', '1', 'bond', '1', '2', '', '', '1', 'angstrom']);
+  assert.deepEqual(result[2], ['1', '2', 'angle', '1', '2', '3', '', '180', 'degree']);
+  assert.deepEqual(result[3], ['1', '3', 'dihedral', '1', '2', '3', '4', '', 'degree']);
+  close(+result[4][7], 0.5, 1e-12, 'periodic distance');
+  assert.equal(result[5][7], '', 'atom absent from the second frame');
+});
+
 test('晶体：超胞的原子数、fcc 铜三个面的层间距（a/√3、a/2、a/2√2）', () => {
   const cu = WB.crystal('cu');
   const a = WB.cellParams(cu.cell).a;

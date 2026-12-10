@@ -170,17 +170,7 @@
     return li;
   }
 
-  function renderRows(slice, total) {
-    currentTotal = total;
-    const pages = Math.max(1, Math.ceil(total / size));
-    page = Math.min(page, pages);
-    $('entries').replaceChildren(...slice.map(entry));
-    $('count').textContent = t(`${fmt(total)} 个项目链接`, `${fmt(total)} project ${total === 1 ? 'link' : 'links'}`);
-    $('empty').hidden = total !== 0;
-    $('pages').hidden = pages === 1;
-    $('page').textContent = fmt(page) + ' / ' + fmt(pages);
-    $('previous').disabled = page === 1;
-    $('next').disabled = page === pages;
+  function syncFilters() {
     for (const btn of $('views').children) btn.setAttribute('aria-pressed', String(btn.dataset.view === mode));
     const state = { q: q.value.trim(), domain: domain.value, platform: platform.value,
       view: mode === 'all' ? '' : mode, page: page === 1 ? '' : String(page) };
@@ -197,6 +187,20 @@
     if (location.href !== url.href) {
       try { history.replaceState(history.state, '', url); } catch { /* local file preview */ }
     }
+  }
+
+  function renderRows(slice, total) {
+    currentTotal = total;
+    const pages = Math.max(1, Math.ceil(total / size));
+    page = Math.min(page, pages);
+    $('entries').replaceChildren(...slice.map(entry));
+    $('count').textContent = t(`${fmt(total)} 个项目链接`, `${fmt(total)} project ${total === 1 ? 'link' : 'links'}`);
+    $('empty').hidden = total !== 0;
+    $('pages').hidden = pages === 1;
+    $('page').textContent = fmt(page) + ' / ' + fmt(pages);
+    $('previous').disabled = page === 1;
+    $('next').disabled = page === pages;
+    syncFilters();
     $('browser').hidden = false;
     $('loading').hidden = true;
   }
@@ -243,6 +247,7 @@
     if (resetPage) page = 1;
     const id = ++reqId;
     const query = q.value.trim().toLowerCase();
+    syncFilters();
     if (!query && !domain.value && !platform.value && mode === 'all') {
       currentMatches = null;
       await showPage(id);
@@ -251,6 +256,7 @@
     if (!searchData) {
       $('loading').textContent = t('正在载入软件图谱…', 'Loading chemistry software atlas…');
       $('loading').hidden = false;
+      $('previous').disabled = $('next').disabled = true;
     }
     let data;
     try {

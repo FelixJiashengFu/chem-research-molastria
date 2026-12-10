@@ -120,7 +120,7 @@
 .sp-fams .button{border-radius:6px}
 .sp-fams .button[aria-pressed=true] .sp-n{color:inherit}
 .sp-workbench{display:grid;grid-template-columns:minmax(280px,340px) minmax(0,1fr);gap:20px;align-items:start}
-.sp-grid{min-width:0;max-height:calc(100vh - var(--cr-nav-height,64px) - 36px);overflow-y:auto;position:sticky;top:calc(var(--cr-nav-height,64px) + 16px);padding-right:6px;scrollbar-width:thin}
+.sp-grid{min-width:0;max-height:calc(var(--cr-layout-height,100vh) - var(--cr-layout-nav,64px) - 36px);overflow-y:auto;position:sticky;top:calc(var(--cr-layout-nav,64px) + 16px);padding-right:6px;scrollbar-width:thin}
 .sp-fam{margin:0 0 14px}
 .sp-fam:last-child{margin-bottom:0}
 .sp-fam>header{margin:0 0 8px}

@@ -14,7 +14,7 @@
 /* Shared site navigation stays visible above the original reading workspace. */
 html{scroll-padding-top:calc(var(--cr-nav-height,76px) + 20px)}
 body[data-section="atlas"] .sidebar{top:var(--cr-nav-height,76px)}
-body[data-section="atlas"] .guide-toc{top:calc(var(--cr-nav-height,76px) + 20px);max-height:calc(100vh - var(--cr-nav-height,76px) - 40px)}
+body[data-section="atlas"] .guide-toc{top:calc(var(--cr-layout-nav,76px) + 20px);max-height:calc(var(--cr-layout-height,100vh) - var(--cr-layout-nav,76px) - 40px)}
 body[data-section="atlas"] .catalog{scroll-margin-top:calc(var(--cr-nav-height,76px) + 20px)}
 body[data-section="atlas"] .skip-link{z-index:1000}
 body[data-section="atlas"] .skip-link:focus{top:calc(var(--cr-nav-height,76px) + 8px)}

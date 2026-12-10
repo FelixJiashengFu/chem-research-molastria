@@ -30,6 +30,8 @@ jobs:
           python-version: '3.12'
       - name: Lab logic tests
         run: node --test tools/lab-test.mjs
+      - name: Homepage catalogue bootstrap
+        run: node --test tools/catalog-boot-test.mjs
       - name: Realms of Physics content
         run: node --test tools/realms-test.mjs
       - name: Network engine tests

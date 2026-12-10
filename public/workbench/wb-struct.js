@@ -45,6 +45,37 @@
   const num = (s) => { const v = Number(String(s ?? '').replace(/\(\d+\)$/, '').replace(/[dD]/, 'e')); return Number.isFinite(v) ? v : NaN; };
   const atom = (el, x, y, z, extra) => Object.assign({ el, x, y, z }, extra || {});
 
+  // v1 工作台项目的紧凑帧格式。坐标为 Å，能量为 Eh，ff 是可选的能量来源。
+  function packProjectFrames(frames) {
+    return frames.map((f) => ({
+      a: f.atoms.map((a) => [a.el, a.x, a.y, a.z, a.frozen ? 1 : 0]),
+      c: f.cell || null,
+      e: Number.isFinite(f.energy) ? f.energy : null,
+      t: f.comment || '',
+      ...(f.ff && Number.isFinite(f.energy) ? { ff: f.ff } : {}),
+    }));
+  }
+  function unpackProjectFrames(frames) {
+    if (!Array.isArray(frames) || !frames.length) throw new Error('project:empty');
+    return frames.map((f) => {
+      // 拒绝整份文件，避免跳过坏原子后把冻结、测量和片段误配到另一个原子。
+      if (!Array.isArray(f?.a) || !f.a.length) throw new Error('project:frame');
+      const atoms = f.a.map((r) => {
+        if (!Array.isArray(r) || typeof r[0] !== 'string' || (r[0] !== 'X' && !Object.hasOwn(ZOF, r[0])) ||
+          ![r[1], r[2], r[3]].every(Number.isFinite)) throw new Error('project:atom');
+        return atom(r[0], r[1], r[2], r[3], r[4] ? { frozen: true } : null);
+      });
+      const cell = f.c ?? null;
+      if (cell !== null) {
+        if (!Array.isArray(cell) || cell.length !== 3 || !cell.every((v) => Array.isArray(v) && v.length === 3 && v.every(Number.isFinite))) throw new Error('project:cell');
+        const volume = det3(cell);
+        if (!Number.isFinite(volume) || volume === 0) throw new Error('project:cell');
+      }
+      const energy = Number.isFinite(f.e) ? f.e : null;
+      return { atoms, cell, energy, comment: typeof f.t === 'string' ? f.t : '', ...(energy !== null && typeof f.ff === 'string' ? { ff: f.ff } : {}) };
+    });
+  }
+
   // ── 向量和晶胞 ────────────────────────────────────────────────────────
   const sub = (a, b) => [a[0] - b[0], a[1] - b[1], a[2] - b[2]];
   const add = (a, b) => [a[0] + b[0], a[1] + b[1], a[2] + b[2]];
@@ -683,15 +714,30 @@
     const b0 = sub(P(atoms[i]), P(atoms[j])), b1 = sub(P(atoms[k]), P(atoms[j])), b2 = sub(P(atoms[l]), P(atoms[k]));
     const n1 = norm(b1), u = mul(b1, 1 / n1);
     const v = sub(b0, mul(u, dot(b0, u))), w = sub(b2, mul(u, dot(b2, u)));
+    if (!norm(v) || !norm(w)) return NaN;
     return Math.atan2(dot(cross(u, v), w), dot(v, w)) * D2R;
   }
   /** 按选中的原子数量量出一个内坐标：2 个是键长，3 个是键角，4 个是二面角。 */
   function measure(atoms, picks, cell = null) {
     const [i, j, k, l] = picks;
-    if (picks.length === 2) return { type: 'bond', value: distance(atoms, i, j, cell), unit: 'Å' };
-    if (picks.length === 3) return { type: 'angle', value: angle(atoms, i, j, k), unit: '°' };
-    if (picks.length === 4) return { type: 'dihedral', value: dihedral(atoms, i, j, k, l), unit: '°' };
-    return null;
+    let result;
+    if (picks.length === 2) result = { type: 'bond', value: distance(atoms, i, j, cell), unit: 'Å' };
+    if (picks.length === 3) result = { type: 'angle', value: angle(atoms, i, j, k), unit: '°' };
+    if (picks.length === 4) result = { type: 'dihedral', value: dihedral(atoms, i, j, k, l), unit: '°' };
+    return Number.isFinite(result?.value) ? result : null;
+  }
+  /** 每帧、每个已记内坐标一行。编号从 1 开始，缺原子或量值无定义时留空。 */
+  function measurementCsv(frames, measures) {
+    const lines = ['frame,measurement,type,atom_1,atom_2,atom_3,atom_4,value,unit'];
+    for (const [i, fr] of frames.entries()) {
+      for (const [j, { type, picks }] of measures.entries()) {
+        const r = picks.every((k) => fr.atoms[k]) ? measure(fr.atoms, picks, fr.cell) : null;
+        const ids = Array.from({ length: 4 }, (_, k) => picks[k] === undefined ? '' : picks[k] + 1);
+        const value = Number.isFinite(r?.value) ? r.value : '';
+        lines.push([i + 1, j + 1, type, ...ids, value, type === 'bond' ? 'angstrom' : 'degree'].join(','));
+      }
+    }
+    return lines.join('\n') + '\n';
   }
   const centroid = (pts) => { const c = [0, 0, 0]; for (const p of pts) { c[0] += p[0]; c[1] += p[1]; c[2] += p[2]; } return mul(c, 1 / pts.length); };
 
@@ -1108,8 +1154,8 @@
   const pure = {
     SYMBOLS, ZOF, BOHR, HARTREE_KCAL, HARTREE_EV, HARTREE_KJ, COV, VDW, cov, vdw, element, FORMATS, EXT,
     cellFromParams, cellParams, inv3, fracToCart, cartToFrac, bonds, fragments,
-    detectFormat, commentEnergy, parseAny, cdxmlToMol, symop, write, writeXyz, writePdb, writeMol, writeCif, writePoscar, writeGjf,
-    PRESETS, crystal, supercell, slab, distance, angle, dihedral, measure, centroid, superpose, rmsdOf, hungarian, eigSym3, mapAtoms, idpp, linearPath,
+    detectFormat, commentEnergy, parseAny, cdxmlToMol, symop, write, writeXyz, writePdb, writeMol, writeCif, writePoscar, writeGjf, packProjectFrames, unpackProjectFrames,
+    PRESETS, crystal, supercell, slab, distance, angle, dihedral, measure, measurementCsv, centroid, superpose, rmsdOf, hungarian, eigSym3, mapAtoms, idpp, linearPath,
     boltzmann, clusterConformers, toKcal, VALENCE, bondOrders, molBlock, cipLabels,
   };
   if (typeof module === 'object' && module.exports) module.exports = pure;

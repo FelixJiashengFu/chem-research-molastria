@@ -4,11 +4,14 @@
 // messages to the wrapper, which swaps pages and keeps #page=…&query=…&anchor=… in the address bar.
 // The two data catalogs are embedded once in the wrapper and handed to the pages through `parent`.
 // Links to pages that only exist online (static guide / resource directory, downloads) open the live site.
+import { dirname } from 'node:path';
+import { fileURLToPath } from 'node:url';
+
 const repo = new URL("../", import.meta.url);
 const pub = new URL("public/", repo);
 const cfg = JSON.parse(await Deno.readTextFile(new URL("site.config.json", repo)));
 const SITE: string = cfg.siteUrl.endsWith("/") ? cfg.siteUrl : cfg.siteUrl + "/";
-const out = Deno.args[0] ?? decodeURIComponent(new URL("dist/MolAstria-单文件版.html", repo).pathname).replace(/^\/([A-Za-z]:)/, "$1");
+const out = Deno.args[0] ?? fileURLToPath(new URL("dist/MolAstria-单文件版.html", repo));
 
 const PAGES: Record<string, { file: string; title: string }> = {
   search: { file: "index.html", title: "统一搜索" },
@@ -30,6 +33,7 @@ const read = (path: string) => Deno.readTextFile(new URL(path, pub));
 const resolve = (from: string, ref: string) => new URL(ref, new URL(from, "https://x.invalid/")).pathname.slice(1);
 const favicon = `data:image/svg+xml;base64,${btoa(await read("favicon.svg"))}`;
 const safeScript = (js: string) => js.replace(/<\/script/gi, "<\\/script").replace(/<!--/g, "<\\!--");
+const style = async (path: string, attrs = "") => `<style${attrs}>\n${(await read(path)).replace(/<\/style/gi, "<\\/style")}\n</style>`;
 const rewrite = (js: string) => js
   .replace(/(?<![\w.$])location\.(hash|search|pathname)\b/g, "window.__CHEM_LOCATION__.$1")
   .replace(/(?<![\w.$])history\.replaceState\(/g, "window.__CHEM_HISTORY__.replaceState(");
@@ -41,6 +45,11 @@ const SHIM = `window.__CHEM_PAGE_CONFIG__ = __CHEM_CONFIG_PLACEHOLDER__;
   const root = 'https://chemresearch.invalid/';
   const site = ${JSON.stringify(SITE)};
   const files = ${JSON.stringify(FILES)};
+  const paths = new Map();
+  for (const [page, file] of Object.entries(files)) {
+    paths.set(file, page);
+    if (file.endsWith('index.html')) paths.set(file.slice(0, -'index.html'.length), page);
+  }
   const currentFile = files[config.page];
   const address = {pathname:'/'+currentFile, search:config.search||'', hash:config.hash||''};
   window.__CHEM_LOCATION__ = address;
@@ -53,6 +62,10 @@ const SHIM = `window.__CHEM_PAGE_CONFIG__ = __CHEM_CONFIG_PLACEHOLDER__;
         const u = new URL(String(url),root+currentFile+address.search+address.hash);
         address.search=u.search;address.hash=u.hash;publish();
       }
+    },
+    reload(search) {
+      address.search=search;
+      parent.postMessage({type:'chem-reload',route:route()},'*');
     }
   };
   window.__CHEM_LINK__ = path => root + path;
@@ -60,8 +73,12 @@ const SHIM = `window.__CHEM_PAGE_CONFIG__ = __CHEM_CONFIG_PLACEHOLDER__;
     const u=new URL(raw,root+currentFile+address.search+address.hash);
     if(u.origin!==new URL(root).origin)return null;
     const path=u.pathname.replace(/^\\//,'');
-    const page=Object.keys(files).find(key=>files[key]===path);
+    const page=paths.get(path);
     return page?{page,search:u.search,hash:u.hash}:{online:site+path+u.search+u.hash};
+  };
+  const anchorElement = () => {
+    try { return address.hash ? document.getElementById(decodeURIComponent(address.hash.slice(1))) : null; }
+    catch { return null; }
   };
   document.addEventListener('click',event=>{
     const link=event.target.closest('a[href]');if(!link)return;
@@ -73,14 +90,14 @@ const SHIM = `window.__CHEM_PAGE_CONFIG__ = __CHEM_CONFIG_PLACEHOLDER__;
     if(next.page===config.page && next.search===address.search) {
       address.hash=next.hash;
       window.dispatchEvent(new HashChangeEvent('hashchange'));
-      const target=next.hash&&document.getElementById(decodeURIComponent(next.hash.slice(1)));
+      const target=anchorElement();
       if(target)target.scrollIntoView({behavior:'smooth'});
       else if(!next.hash)window.scrollTo({top:0});
       publish();
     } else parent.postMessage({type:'chem-nav',route:next},'*');
   },true);
   document.addEventListener('DOMContentLoaded',()=>{
-    if(address.hash){const target=document.getElementById(decodeURIComponent(address.hash.slice(1)));if(target)target.scrollIntoView();}
+    anchorElement()?.scrollIntoView();
   });
 })();`;
 
@@ -100,8 +117,8 @@ async function bundlePage(file: string) {
   // Stylesheets.
   const links = [...html.matchAll(/<link rel="stylesheet" href="([^"]+)">/g)];
   for (const [tag, href] of links) {
-    const css = (await read(resolve(file, href))).replace(/<\/style/gi, "<\\/style");
-    html = html.replace(tag, () => `<style>\n${css}\n</style>`);
+    const css = await style(resolve(file, href));
+    html = html.replace(tag, () => css);
   }
   // Scripts: data files come from the wrapper; the AI modules are inlined so nothing loads lazily.
   // Deferred scripts move to the end of <body> in their original order, which keeps their timing.
@@ -111,6 +128,10 @@ async function bundlePage(file: string) {
   for (const [tag, src, defer] of scripts) {
     const path = resolve(file, src);
     if (DATA_FILES.has(path)) { html = html.replace(tag, ""); continue; }
+    if (path === "cite/cite.js") {
+      const css = await style("cite/cite.css", " data-cite-css");
+      html = html.replace("</head>", () => `${css}\n</head>`);
+    }
     if (path.startsWith("ai/")) sawAI = true;
     const code = path.startsWith("ai/") ? await read(path) : rewrite(await read(path));
     const inline = `<script>\n${safeScript(code)}\n</script>`;
@@ -149,15 +170,26 @@ window.CHEMHUB_I18N_EN=JSON.parse(document.getElementById('data-en').textContent
 const CHEM_PAGES=${JSON.stringify(pages).replace(/<\//g, "<\\/")};
 const TITLES=${JSON.stringify(Object.fromEntries(Object.entries(PAGES).map(([k, v]) => [k, v.title])))};
 const frame=document.getElementById('site');
-function decodeRoute(){const p=new URLSearchParams(location.hash.slice(1));const page=p.get('page')||'search';return {page:CHEM_PAGES[page]?page:'search',search:p.get('query')||'',hash:p.get('anchor')||''};}
+function decodeRoute(){const p=new URLSearchParams(location.hash.slice(1));const page=p.get('page')||'search';return {page:Object.hasOwn(CHEM_PAGES,page)?page:'search',search:p.get('query')||'',hash:p.get('anchor')||''};}
 function encodeRoute(route){const p=new URLSearchParams({page:route.page});if(route.search)p.set('query',route.search);if(route.hash)p.set('anchor',route.hash);return '#'+p;}
-function render(route){frame.srcdoc=CHEM_PAGES[route.page].replace('__CHEM_CONFIG_PLACEHOLDER__',JSON.stringify(route).replace(/</g,'\\\\u003c'));document.title=TITLES[route.page]+' · MolAstria 单文件版';}
-window.addEventListener('message',event=>{if(event.source!==frame.contentWindow)return;const m=event.data;if(!m||!['chem-nav','chem-state'].includes(m.type)||!CHEM_PAGES[m.route?.page])return;const r={page:m.route.page,search:String(m.route.search||''),hash:String(m.route.hash||'')};if(m.type==='chem-state'){history.replaceState(null,'',encodeRoute(r));}else{const next=encodeRoute(r);if(location.hash===next)render(r);else location.hash=next;}});
+function render(route){frame.srcdoc=CHEM_PAGES[route.page].replace('__CHEM_CONFIG_PLACEHOLDER__',()=>JSON.stringify(route).replace(/</g,'\\\\u003c'));document.title=TITLES[route.page]+' · MolAstria 单文件版';}
+window.addEventListener('message',event=>{
+  if(event.source!==frame.contentWindow)return;
+  const m=event.data;
+  if(!m||!['chem-nav','chem-state','chem-reload'].includes(m.type)||!Object.hasOwn(CHEM_PAGES,m.route?.page))return;
+  const r={page:m.route.page,search:String(m.route.search||''),hash:String(m.route.hash||'')}, next=encodeRoute(r);
+  if(m.type==='chem-nav') {
+    if(location.hash===next)render(r);else location.hash=next;
+  } else {
+    history.replaceState(null,'',next);
+    if(m.type==='chem-reload')render(r);
+  }
+});
 window.addEventListener('hashchange',()=>render(decodeRoute()));
 frame.addEventListener('load',()=>document.getElementById('loading').style.display='none');
 render(decodeRoute());
 </script></body></html>
 `;
-await Deno.mkdir(out.replace(/[\\/][^\\/]*$/, ""), { recursive: true });
+await Deno.mkdir(dirname(out), { recursive: true });
 await Deno.writeTextFile(out, wrapper);
 console.log(`${out}: ${(new TextEncoder().encode(wrapper).length / 1048576).toFixed(2)} MB, pages ${Object.keys(pages).join(", ")}`);

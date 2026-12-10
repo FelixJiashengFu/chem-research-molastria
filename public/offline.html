@@ -23,7 +23,16 @@
     button{background:var(--accent);border-color:var(--accent);color:#fff}
     [lang=en] .zh,[lang=zh-CN] .en{display:none}
   </style>
-  <script>try{var d=document.documentElement,s=localStorage,t=s.getItem("chemhub-theme");if(t==="dark"||t==="light")d.dataset.theme=t;if(s.getItem("chemhub-lang")==="en"||/[?&]lang=en/.test(location.search))d.lang="en"}catch(e){}</script>
+  <script>
+    const root = document.documentElement;
+    let lang = new URLSearchParams(location.search).get('lang');
+    try {
+      const theme = localStorage.getItem('chemhub-theme');
+      if (theme === 'dark' || theme === 'light') root.dataset.theme = theme;
+      if (lang !== 'en' && lang !== 'zh') lang = localStorage.getItem('chemhub-lang');
+    } catch {}
+    if (lang === 'en') root.lang = 'en';
+  </script>
 </head>
 <body>
 <main>

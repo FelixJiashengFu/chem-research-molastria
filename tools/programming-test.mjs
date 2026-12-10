@@ -37,6 +37,11 @@ test('内容：中英两版、链接、引用都对得上', () => {
 
 const has = (cmd, args = ['--version']) => spawnSync(cmd, args, { stdio: 'ignore' }).status === 0;
 const pyHas = (mod) => spawnSync('python3', ['-c', `import ${mod}`], { stdio: 'ignore' }).status === 0;
+// Runtime-only MPI installations can ship a compiler wrapper without headers or linker files.
+const mpiHas = () => has('mpirun') && spawnSync('mpicc', ['-x', 'c', '-o', process.platform === 'win32' ? 'NUL' : '/dev/null', '-'], {
+  input: '#include <mpi.h>\nint main(int argc, char **argv) { MPI_Init(&argc, &argv); return MPI_Finalize(); }',
+  stdio: ['pipe', 'ignore', 'ignore'],
+}).status === 0;
 // 文件名 → [需要的程序, 跑法]
 const RUN = {
   'lj.py': [() => has('python3'), (f) => [['python3', [f]]]],
@@ -46,7 +51,7 @@ const RUN = {
   'lj.c': [() => has('gcc'), (f) => [['gcc', ['-O2', f, '-lm', '-o', 'a.out']], ['./a.out', []]]],
   'lj.cpp': [() => has('g++'), (f) => [['g++', ['-std=c++17', '-O2', f, '-o', 'a.out']], ['./a.out', []]]],
   'lj_omp.c': [() => has('gcc'), (f) => [['gcc', ['-fopenmp', '-O2', f, '-lm', '-o', 'a.out']], ['./a.out', []]]],
-  'lj_mpi.c': [() => has('mpicc') && has('mpirun'), (f) => [['mpicc', ['-O2', f, '-lm', '-o', 'a.out']], ['mpirun', ['--allow-run-as-root', '--oversubscribe', '-np', '2', './a.out']]]],
+  'lj_mpi.c': [mpiHas, (f) => [['mpicc', ['-O2', f, '-lm', '-o', 'a.out']], ['mpirun', ['--allow-run-as-root', '--oversubscribe', '-np', '2', './a.out']]]],
   'lj.rs': [() => has('rustc'), (f) => [['rustc', ['-O', f, '-o', 'a.out']], ['./a.out', []]]],
   'lj.m': [() => has('octave-cli'), (f) => [['octave-cli', [f]]]],
   'lj.R': [() => has('Rscript'), (f) => [['Rscript', [f]]]],

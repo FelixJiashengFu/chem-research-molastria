@@ -14,10 +14,10 @@ ChemVis Hub 真实内容爬虫
 """
 import argparse, hashlib, html as htmllib, json, re, sys, time
 import xml.etree.ElementTree as ET
-from datetime import datetime, timezone
+from datetime import datetime, timedelta, timezone
 from email.utils import parsedate_to_datetime
 from pathlib import Path
-from urllib.parse import urljoin, quote
+from urllib.parse import urljoin, quote, urlencode
 
 import requests
 from bs4 import BeautifulSoup
@@ -426,7 +426,7 @@ CROSSREF_JOURNALS = [
     ("0026-8976", "Mol. Phys.", True),
 ]
 CROSSREF_PER_JOURNAL, CROSSREF_CAP = 8, 180
-# 与 tools/hub-chemrxiv.ts 的 STRONG 同一组词：综合期刊的论文要命中至少一个
+# 综合期刊和 ChemRxiv 共用这组计算化学关键词。
 COMPUTATIONAL = re.compile(r"\b(DFT|TD-?DFT|density[- ]functional|ab initio|first[- ]principles|coupled[- ]cluster|CCSD|CASSCF|CASPT2|NEVPT2|multireference|quantum[- ]chemi\w*|electronic[- ]structure|molecular dynamics|MD simulations?|force[- ]fields?|metadynamics|enhanced sampling|QM/MM|free[- ]energy (?:perturbation|calculations?|surfaces?)|semi-?empirical|GFN\d?-?xTB|xTB|basis sets?|wave ?functions?|machine[- ]learn\w*|neural networks?|interatomic potentials?|computational(?:ly)?|in silico|theoretical(?:ly)?|simulations?|calculations?|Monte Carlo|docking)\b", re.I)
 def _crossref_date(w):
     # 先用在线发表日期；纸版期号日期常在未来（如 2027-01），晚于今天的跳过
@@ -485,6 +485,68 @@ def crawl_crossref():
                 items.append(it)
     items.sort(key=lambda x: x.get("date", ""), reverse=True)
     return items[:CROSSREF_CAP], (status if ok_any else "error")
+
+# ---------------- ChemRxiv（Crossref 官方 API，按版本合并） ----------------
+def parse_chemrxiv(works, count):
+    def terms(text):
+        return {m.group().lower().removesuffix('s') for m in COMPUTATIONAL.finditer(text)}
+
+    by_paper = {}
+    for work in works:
+        doi = work.get('DOI', '')
+        match = re.fullmatch(r'(10\.26434/[^\s]+?)(?:[/.-]v(\d+))?', doi, re.I)
+        if not match:
+            continue
+        title = clean(plain((work.get('title') or [''])[0]))
+        abstract = re.sub(r'^Abstract\s*', '', clean(plain(work.get('abstract') or '')), flags=re.I)
+        title_terms, all_terms = terms(title), terms(f'{title} {abstract}')
+        if not title or not ((title_terms and len(all_terms) >= 2) or len(all_terms) >= 3):
+            continue
+        created = (work.get('created') or {}).get('date-time', '')
+        posted = ((work.get('posted') or {}).get('date-parts') or [[]])[0]
+        try:
+            date = datetime(*posted).date().isoformat() if len(posted) == 3 else created[:10]
+        except (ValueError, TypeError):
+            date = created[:10]
+        base, version = match.group(1).lower(), int(match.group(2) or 0)
+        authors = [a.get('name') or ' '.join(filter(None, (a.get('given'), a.get('family'))))
+                   for a in (work.get('author') or [])[:3]]
+        record = item('chemrxiv', 'preprint', title, f'https://doi.org/{doi}', abstract, date, 'ChemRxiv', {
+            'id': hashlib.sha1(doi.encode()).hexdigest()[:12],
+            'authors': '、'.join(filter(None, authors)),
+            'metric': f'DOI:{doi}',
+        })
+        # Crossref creation time can be out of version order after a deposit is retried.
+        rank = version, created
+        if record and (base not in by_paper or rank > by_paper[base][0]):
+            by_paper[base] = rank, record
+    ordered = sorted(by_paper.values(), key=lambda pair: (pair[1]['date'], pair[0][1]), reverse=True)
+    return [record for _, record in ordered[:count]]
+
+def crawl_chemrxiv(days=21, count=50):
+    today = datetime.now(timezone.utc).date()
+    start = today - timedelta(days=days)
+    works, cursor = [], '*'
+    rows = 1000
+    for _ in range(5):
+        # Sorting by posted date is incompatible with Crossref cursors. Filter by posting date here
+        # and use the actual posting date for the final sort to avoid promoting old backfills.
+        query = urlencode({
+            'filter': f'prefix:10.26434,type:posted-content,from-posted-date:{start},until-posted-date:{today}',
+            'sort': 'created', 'order': 'desc', 'rows': rows, 'cursor': cursor,
+            'select': 'DOI,title,author,abstract,created,posted',
+        })
+        body, status = fetch(f'https://api.crossref.org/works?{query}', 'chemrxiv', delay=1.2)
+        if not body or status != 'ok':
+            return [], status
+        message = json.loads(body)['message']
+        batch = message['items']
+        works.extend(batch)
+        if len(batch) < rows or not message.get('next-cursor'):
+            break
+        cursor = message['next-cursor']
+    items = parse_chemrxiv(works, count)
+    return items, 'ok' if items else 'empty'
 
 # ---------------- GitHub（官方 API，开源项目） ----------------
 def crawl_github():
@@ -879,24 +941,17 @@ SOURCES_META = [
     {"id": "molssi", "name": "MolSSI 新闻与活动", "url": "https://molssi.org/", "role": "美国分子科学软件研究所的新闻、研讨会、培训与职位（官网 RSS）", "color": "#1f6f8b", "lang": "en"},
     {"id": "psik", "name": "Psi-k 社区公告", "url": "https://psi-k.net/", "role": "欧洲电子结构计算社区的职位、研讨会与学校公告（官网 RSS）", "color": "#6f5a2e", "lang": "en"},
     {"id": "arxiv", "name": "arXiv 化学物理", "url": "https://arxiv.org/list/physics.chem-ph/recent", "role": "化学物理最新预印本，加上计算物理里讲分子与化学的部分（arXiv 官方 API，按提交时间倒序）", "color": "#b0414f", "lang": "en"},
+    {"id": "chemrxiv", "name": "ChemRxiv 计算化学", "url": "https://chemrxiv.org/", "role": "ChemRxiv 理论与计算化学最新预印本（Crossref 官方元数据，按标题与摘要筛选，DOI 直达）", "color": "#c26a2e", "lang": "en"},
     {"id": "crossref", "name": "最新期刊论文 · Crossref", "url": "https://www.crossref.org/", "role": "JCTC、JCIM、JCC、WIREs CMS、npj Comput. Mater.、Digital Discovery 等 22 种期刊的最新论文元数据；JCP、PCCP、JPC A/B/C 等综合期刊只收理论与计算类（Crossref 官方 API，DOI 直达）", "color": "#3d6fa8", "lang": "en"},
     {"id": "github", "name": "GitHub 开源项目", "url": "https://github.com/topics/computational-chemistry", "role": "计算化学开源软件与工具库（GitHub 官方 API，按 Star 排序）", "color": "#4c535c", "lang": "en"},
     {"id": "ghrel", "name": "主流程序发布说明", "url": "https://github.com/", "role": "xtb、PySCF、Psi4、CP2K、OpenMM、LAMMPS、RDKit、MACE 等 22 个开源程序的最新正式版本（GitHub 官方 API）", "color": "#3b4a6b", "lang": "en"},
     {"id": "resdir", "name": "官方软件与数据库", "url": "", "role": "主流软件官网与权威数据库目录（逐站实测可达才收录，点卡片进各官网）", "color": "#2f7d8c", "lang": "en"},
 ]
 
-def main():
-    ap = argparse.ArgumentParser()
-    ap.add_argument("--max-keinsci", type=int, default=300)
-    args = ap.parse_args()
+def crawl_all(max_keinsci=300):
     now = datetime.now(timezone.utc).astimezone().isoformat(timespec="seconds")
-    prev = {}
     data_path = PUBLIC / "data.json"
-    if data_path.exists():
-        try:
-            prev = json.loads(data_path.read_text(encoding="utf-8"))
-        except Exception:
-            prev = {}
+    prev = json.loads(data_path.read_text(encoding="utf-8-sig")) if data_path.exists() else {}
     prev_resdir = [it for it in prev.get("items", []) if it.get("source") == "resdir"]
 
     def run(label, fn, *a):
@@ -911,22 +966,20 @@ def main():
     sob_items, pairs, sob_status = run("sobereva", crawl_sobereva) or ([], [], "error")
     xmol_items, xmol_status, xmol_stats = run("xmol", crawl_xmol) or ([], "error", [])
     fresh = {"sobereva": (sob_items, sob_status), "xmol": (xmol_items, xmol_status),
-             "keinsci": run("keinsci", crawl_keinsci, pairs, args.max_keinsci) or ([], "error")}
-    for sid, fn in [("ccl", crawl_ccl), ("arxiv", crawl_arxiv), ("crossref", crawl_crossref), ("github", crawl_github),
+             "keinsci": run("keinsci", crawl_keinsci, pairs, max_keinsci) or ([], "error")}
+    for sid, fn in [("ccl", crawl_ccl), ("arxiv", crawl_arxiv), ("chemrxiv", crawl_chemrxiv), ("crossref", crawl_crossref), ("github", crawl_github),
                     ("resdir", lambda: crawl_resdir(prev_resdir)), *INTL_CRAWLERS.items()]:
         fresh[sid] = run(sid, fn) or ([], "error")
     for sid, (items, st) in fresh.items():
         print(f"      {sid:15} items={len(items):4} status={st}")
     sources, uniq = assemble(fresh, prev, now)
-    out = {"generatedAt": now, "generator": "crawler.py (titles+short excerpts+links only)",
-           "xmolHomepageStats": xmol_stats, "sources": sources, "items": uniq,
-           "compliance": "仅收录标题、短摘要与原文链接；只用官方 API（arXiv/Crossref/GitHub/Stack Exchange）、Discourse 论坛的公开 JSON 接口和 RSS/Atom 订阅；不绕过人机验证；尊重 robots.txt（如小木虫论坛被 robots 禁止，故不收录其帖子）；Stack Exchange 内容为 CC BY-SA，卡片保留作者与原帖链接；各站状态如实标注。"}
-    data_path.write_text(json.dumps(out, ensure_ascii=False, indent=1), encoding="utf-8")
-    print(f"DONE total={len(uniq)} -> {data_path}")
+    return {"generatedAt": now, "generator": "crawler.py (titles+short excerpts+links only)",
+            "xmolHomepageStats": xmol_stats, "sources": sources, "items": uniq,
+            "compliance": "仅收录标题、短摘要与原文链接；只用官方 API（arXiv/Crossref/GitHub/Stack Exchange）、Discourse 论坛的公开 JSON 接口和 RSS/Atom 订阅；不绕过人机验证；尊重 robots.txt（如小木虫论坛被 robots 禁止，故不收录其帖子）；Stack Exchange 内容为 CC BY-SA，卡片保留作者与原帖链接；各站状态如实标注。"}
 
 def assemble(fresh, prev, now):
     """fresh: {来源 id: (本次条目, 状态)}；prev: 上次的 data.json。返回 (sources, 去重后的 items)。
-    本次没抓到条目的来源沿用上次的条目（状态 cache，时间标上次）；上次有、这里不抓的来源（ChemRxiv）原样带过去。"""
+    本次没抓到条目的来源沿用上次的条目（状态 cache，时间标上次）；也保留已有的外部快照来源。"""
     prev_by_source, prev_sources = {}, {s["id"]: s for s in prev.get("sources", [])}
     for it in prev.get("items", []):
         prev_by_source.setdefault(it["source"], []).append(it)
@@ -946,7 +999,7 @@ def assemble(fresh, prev, now):
         all_items.extend(items)
         sources.append({**meta, "status": st, "statusLabel": status_detail.get(st, st),
                         "fetchedAt": fetched, "itemCount": len(items), "usedCache": used_cache})
-    # 由其他脚本写入的来源（ChemRxiv 由 tools/hub-chemrxiv.ts 刷新）先沿用上周条目；那个脚本成功时会整体替换它
+    # 保留可能由外部工具写入的来源，避免全量刷新丢失旧快照数据。
     known = {m["id"] for m in SOURCES_META}
     for sid, s in prev_sources.items():
         if sid not in known and prev_by_source.get(sid):
@@ -964,4 +1017,9 @@ def assemble(fresh, prev, now):
     return sources, uniq
 
 if __name__ == "__main__":
-    main()
+    parser = argparse.ArgumentParser()
+    parser.add_argument("--max-keinsci", type=int, default=300)
+    data = crawl_all(parser.parse_args().max_keinsci)
+    data_path = PUBLIC / "data.json"
+    data_path.write_text(json.dumps(data, ensure_ascii=False, indent=1), encoding="utf-8")
+    print(f"DONE total={len(data['items'])} -> {data_path}")

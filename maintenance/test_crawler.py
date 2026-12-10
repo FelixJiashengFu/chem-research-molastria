@@ -4,6 +4,7 @@ Run: python -m unittest discover -s maintenance -p "test_*.py"
 """
 import json
 import unittest
+from unittest.mock import patch
 import xml.etree.ElementTree as ET
 
 import crawler as c
@@ -155,10 +156,37 @@ class Fallback(unittest.TestCase):
                          ("cache", True, "2026-10-29T13:00:00+00:00", 1))
         self.assertEqual(by["arxiv"]["itemCount"], 1)  # duplicate URL dropped
         ids = [s["id"] for s in sources]
-        self.assertEqual(ids[ids.index("arxiv") + 1], "chemrxiv")  # carried forward for tools/hub-chemrxiv.ts
-        self.assertEqual(by["chemrxiv"]["status"], "cache")
+        self.assertEqual(ids[ids.index("arxiv") + 1], "chemrxiv")
+        self.assertEqual((by["chemrxiv"]["status"], by["chemrxiv"]["fetchedAt"]), ("cache", "2026-10-29T13:05:00+00:00"))
         self.assertEqual(by["psi4forum"]["itemCount"], 0)  # never fetched and no cache: check-catalogue refuses it
         self.assertEqual(sorted(i["url"] for i in items), ["https://arxiv.org/abs/1", "https://doi.org/10.26434/x", "https://matsci.org/t/a/1"])
+
+
+class ChemRxiv(unittest.TestCase):
+    def test_newest_version_wins_even_if_the_first_version_was_indexed_later(self):
+        work = {"DOI": "10.26434/chemrxiv.1/v2", "title": ["DFT &amp; molecular dynamics"],
+                "abstract": "<jats:p>Abstract Energy &amp; forces</jats:p>",
+                "author": [{"given": "Ada", "family": "Zhou"}], "posted": {"date-parts": [[2026, 12, 6]]},
+                "created": {"date-time": "2026-12-06T08:05:00Z"}}
+        old = {**work, "DOI": "10.26434/chemrxiv.1/v1", "created": {"date-time": "2026-12-08T08:05:00Z"}}
+        irrelevant = {**work, "DOI": "10.26434/chemrxiv.2/v1", "title": ["Chemical imagery"], "abstract": "A survey"}
+        records = c.parse_chemrxiv([old, irrelevant, work], 50)
+        self.assertEqual(len(records), 1)
+        record = records[0]
+        self.assertEqual((record['url'], record['title'], record['excerpt'], record['authors'], record['date']), (
+            'https://doi.org/10.26434/chemrxiv.1/v2', 'DFT & molecular dynamics', 'Energy & forces', 'Ada Zhou', '2026-12-06'))
+
+    def test_empty_or_failed_fetch_does_not_replace_records(self):
+        with patch.object(c, 'fetch', return_value=('not JSON', 'error-503')):
+            self.assertEqual(c.crawl_chemrxiv(), ([], 'error-503'))
+        with patch.object(c, 'fetch', return_value=(json.dumps({'message': {'items': []}}), 'ok')):
+            self.assertEqual(c.crawl_chemrxiv(), ([], 'empty'))
+
+    def test_uses_actual_posting_date_to_rank_newly_indexed_papers(self):
+        work = {"DOI": "10.26434/chemrxiv.1/v1", "title": ["DFT and molecular dynamics"],
+                "posted": {"date-parts": [[2026, 12, 6]]}, "created": {"date-time": "2026-12-08T08:05:00Z"}}
+        backfill = {**work, "DOI": "10.26434/chemrxiv.2/v1", "posted": {"date-parts": [[2026, 8, 6]]}}
+        self.assertEqual(c.parse_chemrxiv([backfill, work], 1)[0]['metric'], 'DOI:10.26434/chemrxiv.1/v1')
 
 
 if __name__ == "__main__":

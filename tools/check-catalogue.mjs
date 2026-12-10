@@ -2,9 +2,10 @@
 // noticeably, a source came back empty or vanished, or the snapshot files grew past what the pages should load,
 // so a bad crawl never replaces a good snapshot. A source that failed this week keeps last week's entries
 // (status "cache"); those are listed, not refused.
-//   node tools/check-catalogue.mjs            (run after maintenance/refresh_data.py and tools/hub-chemrxiv.ts)
+//   node tools/check-catalogue.mjs            (run after maintenance/refresh_data.py)
 import { execSync } from 'node:child_process';
 import fs from 'node:fs';
+import { isDeepStrictEqual } from 'node:util';
 
 // shortcut: fixed size ceilings (about 1.5x the 2026-11-06 snapshot); raise them deliberately if the pages are made to load lazily.
 const MAX_BYTES = { 'public/hub/data.js': 1.6e6, 'public/merged-data.js': 3.2e6, 'public/catalog-boot.js': 30e3 };
@@ -17,9 +18,37 @@ try { before = JSON.parse(execSync('git show HEAD:public/merged-data.json', { en
 const problems = [];
 const count = (d) => d.stats.uniqueEntries;
 if (before && count(now) < count(before) * 0.85) problems.push(`entries dropped from ${count(before)} to ${count(now)}`);
-for (const s of now.sources) if (!s.itemCount) problems.push(`source ${s.id} has no entries`);
+const sourceCounts = new Map();
+const ids = new Set();
+for (const item of now.items) {
+  if (ids.has(item.id)) problems.push(`duplicate catalogue id ${item.id}`);
+  ids.add(item.id);
+  for (const source of new Set(item.sourceIds)) sourceCounts.set(source, (sourceCounts.get(source) || 0) + 1);
+}
+for (const s of now.sources) {
+  if (!s.itemCount) problems.push(`source ${s.id} has no entries`);
+  if (s.itemCount !== sourceCounts.get(s.id)) problems.push(`source ${s.id} has an inconsistent count`);
+  sourceCounts.delete(s.id);
+}
+for (const id of sourceCounts.keys()) problems.push(`catalogue refers to unknown source ${id}`);
 for (const s of before?.sources || []) if (!now.sources.some((x) => x.id === s.id)) problems.push(`source ${s.id} disappeared`);
-if (!now.sources.some((s) => s.id === 'chemrxiv')) problems.push('ChemRxiv entries are missing (run tools/hub-chemrxiv.ts)');
+if (!now.sources.some((s) => s.id === 'chemrxiv')) problems.push('ChemRxiv entries are missing (run maintenance/refresh_data.py --chemrxiv-only)');
+if (now.stats.hubEntries !== hub.items.length || now.stats.uniqueEntries !== now.items.length ||
+    now.stats.sources !== now.sources.length || now.stats.duplicates !== hub.items.length + now.stats.atlasEntries - now.items.length) {
+  problems.push('catalogue statistics do not match the snapshots');
+}
+const report = JSON.parse(fs.readFileSync('merge-report.json', 'utf8'));
+if (!isDeepStrictEqual(report, now.stats)) problems.push('merge-report.json does not match the combined catalogue');
+for (const [file, global, snapshot] of [
+  ['public/hub/data.js', 'CHEMVIS_DATA', hub],
+  ['public/merged-data.js', 'CHEMRESEARCH_DATA', now],
+]) {
+  const script = fs.readFileSync(file, 'utf8').trim();
+  const prefix = `window.${global} = `;
+  if (!script.startsWith(prefix) || !script.endsWith(';') || !isDeepStrictEqual(JSON.parse(script.slice(prefix.length, -1)), snapshot)) {
+    problems.push(`${file} does not match its JSON snapshot`);
+  }
+}
 const fmtSize = (bytes) => bytes < 1e5 ? `${(bytes / 1024).toFixed(1)} KB` : `${(bytes / 1e6).toFixed(2)} MB`;
 for (const [file, max] of Object.entries(MAX_BYTES)) {
   const size = fs.statSync(file).size;

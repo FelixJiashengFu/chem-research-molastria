@@ -46,7 +46,8 @@
   if (en) {
     document.title = 'Quantum Algorithms · MolAstria';
     $('#qa-h1').innerHTML = '<span translate="no" lang="en">Quantum Algorithms</span>';
-    document.querySelector('.skip').textContent = 'Skip to the interactive lab';
+    const skip = $('#qa-skip');
+    if (skip) skip.textContent = 'Skip to the interactive lab';
     $('#qa-crumbs').setAttribute('aria-label', 'Location');
     $('#qa-jump').setAttribute('aria-label', 'On this page');
   }

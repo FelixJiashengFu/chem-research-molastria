@@ -44,7 +44,7 @@
 .fm-target rect{fill:var(--accent-soft);stroke:var(--accent-2);stroke-width:1.6}
 .fm-target text{font-size:14px;fill:var(--accent-text)}
 .fm-graph.focused .fm-node:not(.on){opacity:.82}
-.fm-map-panel{position:sticky;top:calc(var(--cr-nav-height,64px) + 16px);padding:16px;border:1px solid var(--line);border-radius:10px;background:var(--surface);font-size:13px;max-height:calc(100vh - var(--cr-nav-height,64px) - 40px);overflow:auto}
+.fm-map-panel{position:sticky;top:calc(var(--cr-layout-nav,64px) + 16px);padding:16px;border:1px solid var(--line);border-radius:10px;background:var(--surface);font-size:13px;max-height:calc(var(--cr-layout-height,100vh) - var(--cr-layout-nav,64px) - 40px);overflow:auto}
 .fm-map-panel h3{margin:4px 0 6px;font-size:17px}
 .fm-map-panel h4{margin:14px 0 6px;font-size:12px;letter-spacing:1px;color:var(--muted);text-transform:uppercase}
 .fm-map-panel p{margin:0 0 8px;color:var(--ink-2);line-height:1.7}
@@ -83,7 +83,7 @@ a.fm-chip:hover{background:color-mix(in srgb,var(--fm-c,var(--accent)) 18%,trans
 
 /* 详解阅读器 */
 .fm-reader-grid{display:grid;grid-template-columns:250px minmax(0,1fr);gap:22px;align-items:start}
-.fm-side{position:sticky;top:calc(var(--cr-nav-height,64px) + 16px);display:grid;gap:14px;max-height:calc(100vh - var(--cr-nav-height,64px) - 40px);overflow:auto;padding-right:2px}
+.fm-side{position:sticky;top:calc(var(--cr-layout-nav,64px) + 16px);display:grid;gap:14px;max-height:calc(var(--cr-layout-height,100vh) - var(--cr-layout-nav,64px) - 40px);overflow:auto;padding-right:2px}
 .fm-side-g>p{margin:0 0 6px;font-size:11px;letter-spacing:1px;font-weight:700;color:color-mix(in srgb,var(--fm-c) 75%,var(--ink))}
 .fm-side-b{position:relative;display:flex;align-items:center;width:100%;text-align:left;padding:8px 10px;margin:0 0 4px;border:1px solid transparent;border-radius:6px;background:none;cursor:pointer;font-size:13.5px;color:var(--ink-2);line-height:1.35}
 .fm-side-b:hover{background:var(--surface-2)}

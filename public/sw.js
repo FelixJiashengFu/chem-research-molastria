@@ -1,8 +1,8 @@
 /* MolAstria service worker: pages you have visited stay readable offline, and the site installs as an app.
    shared-nav.js registers it on the website only: never in the desktop app, the single-file build, a disk copy or a
    local preview (localhost / 127.0.0.1).
-   - Page navigations: network first. When the network fails, or has not answered within NAV_WAIT ms and a copy is
-     kept, the kept copy of that page; with no copy, offline.html. Pages that load are kept (at most PAGE_MAX).
+   - Page navigations: network first. Use a kept copy on a network error, a temporary server error, or a slow
+     response. If the network fails and there is no kept copy, show offline.html. At most PAGE_MAX pages are kept.
    - Same-origin static files (scripts, styles, images, fonts, data): the kept copy at once, refreshed in the
      background (at most ASSET_MAX).
    - Everything else goes to the network untouched: other origins (api.molastria.com and its AI / model calls, the
@@ -31,14 +31,18 @@ async function save(name, key, res, max) {
   const cache = await caches.open(name);
   await cache.put(key, res);
   const keys = await cache.keys(); // oldest first: put() moves a key to the end
-  for (const k of keys.slice(0, Math.max(0, keys.length - max))) if (!PINNED.has(k.url)) await cache.delete(k);
+  const excess = Math.max(0, keys.length - max);
+  if (excess) for (const k of keys.filter((k) => !PINNED.has(k.url)).slice(0, excess)) await cache.delete(k);
 }
 const quietly = (p) => p.catch(() => {});
 
 self.addEventListener('install', (e) => {
   self.skipWaiting();
   if (!KILL) e.waitUntil(Promise.all([
-    caches.open(ASSETS).then((c) => c.add(new Request(I18N, { cache: 'reload' }))),
+    caches.open(ASSETS).then((c) => Promise.all([
+      c.add(new Request(I18N, { cache: 'reload' })),
+      quietly(c.add(new Request(I18N_EN, { cache: 'reload' }))),
+    ])),
     caches.open(PAGES).then((c) => c.add(new Request(OFFLINE, { cache: 'reload' }))),
   ]));
 });
@@ -57,10 +61,12 @@ function handled(req) {
   return STATIC.test(url.pathname) ? 'asset' : '';
 }
 
+const isHtml = (res) => /\b(?:text\/html|application\/xhtml\+xml)\b/i.test(res.headers.get('content-type') || '');
+
 async function page(e) {
   const key = pageKey(e.request.url);
   const net = fetch(e.request).then((res) => {
-    if (keep(res) && /html/.test(res.headers.get('content-type') || '')) e.waitUntil(quietly(save(PAGES, key, res.clone(), PAGE_MAX)));
+    if (keep(res) && isHtml(res)) e.waitUntil(quietly(save(PAGES, key, res.clone(), PAGE_MAX)));
     return res;
   });
   e.waitUntil(quietly(net));
@@ -69,8 +75,8 @@ async function page(e) {
   const slow = new Promise((resolve) => { timer = setTimeout(resolve, NAV_WAIT); });
   try {
     const first = await Promise.race([net, slow]);
-    if (first) return first; // the network answered in time
-    return (await kept()) || (await net); // slow network: the kept copy, else keep waiting
+    if (first && first.status < 500) return first;
+    return (await kept()) || (await net); // slow or temporarily failing server
   } catch {
     return (await kept()) || (await caches.match(OFFLINE, { cacheName: PAGES })) || Response.error();
   } finally {
@@ -79,14 +85,13 @@ async function page(e) {
 }
 
 async function asset(e) {
-  const hit = await caches.match(e.request, { cacheName: ASSETS });
   const net = fetch(e.request).then((res) => {
-    if (keep(res)) e.waitUntil(quietly(save(ASSETS, e.request, res.clone(), ASSET_MAX)));
+    // A hosting fallback/error page can have status 200. It must not replace JS, styles or data.
+    if (keep(res) && !isHtml(res)) e.waitUntil(quietly(save(ASSETS, e.request, res.clone(), ASSET_MAX)));
     return res;
   });
-  if (!hit) return net;
   e.waitUntil(quietly(net));
-  return hit;
+  return (await caches.match(e.request, { cacheName: ASSETS })) || net;
 }
 
 if (!KILL) {
@@ -106,8 +111,8 @@ if (!KILL) {
       if (!asPage && handled(new Request(url)) !== 'asset') return;
       const res = await fetch(url);
       if (!keep(res)) return;
-      if (!asPage) await save(ASSETS, url.href, res, ASSET_MAX);
-      else if (/html/.test(res.headers.get('content-type') || '')) await save(PAGES, pageKey(url.href), res, PAGE_MAX);
+      if (!asPage && !isHtml(res)) await save(ASSETS, url.href, res, ASSET_MAX);
+      else if (asPage && isHtml(res)) await save(PAGES, pageKey(url.href), res, PAGE_MAX);
     })()))));
   });
 }

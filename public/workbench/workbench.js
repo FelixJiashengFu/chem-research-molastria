@@ -32,7 +32,12 @@
     return el;
   }
   const ico = (dir = '') => h('i', { class: `ico-ext${dir ? ' ico-' + dir : ''}`, 'aria-hidden': 'true' });
-  const prefs = (() => { try { return JSON.parse(localStorage.getItem(STORE) || '{}') || {}; } catch { return {}; } })();
+  const prefs = (() => {
+    try {
+      const data = JSON.parse(localStorage.getItem(STORE) || '{}');
+      return data && typeof data === 'object' && !Array.isArray(data) ? data : {};
+    } catch { return {}; }
+  })();
   function savePrefs(patch) {
     Object.assign(prefs, patch);
     try { localStorage.setItem(STORE, JSON.stringify(prefs)); } catch { /* 隐私模式或存满了：只是下次不复原 */ }
@@ -127,12 +132,17 @@
   }
 
   // ── 状态和消息 ───────────────────────────────────────────────────────
-  const S = { frames: [], frame: 0, name: 'molecule', charge: 0, mult: 1, smiles: '', source: '', mode: 'rotate', picks: [], measures: [], frag: new Set(), labels: !!prefs.labels, style: prefs.style || 'ballstick', used: new Set(['ester', 'threedmol']), tint: null, cip: null };
+  const BASE_REFS = ['ester', 'threedmol'];
+  const S = { frames: [], frame: 0, name: 'molecule', charge: 0, mult: 1, smiles: '', source: '', mode: 'rotate', picks: [], measures: [], frag: new Set(), labels: !!prefs.labels, style: prefs.style || 'ballstick', used: new Set(BASE_REFS), tint: null, cip: null };
   const bus = {};
   const on = (k, f) => (bus[k] = bus[k] || []).push(f);
   const emit = (k, ...a) => { for (const f of bus[k] || []) { try { f(...a); } catch (e) { console.error(e); } } };
   const current = () => S.frames[S.frame] || null;
-  const use = (...ids) => { let n = 0; for (const id of ids) if (C.REFS[id] && !S.used.has(id)) { S.used.add(id); n++; } if (n) emit('used'); };
+  const use = (...ids) => {
+    let changed = false;
+    for (const id of ids) if (Object.hasOwn(C.REFS, id) && !S.used.has(id)) { S.used.add(id); changed = true; }
+    if (changed) { emit('used'); autosave(); }
+  };
   const cloneAtom = (a) => ({ el: a.el, x: +a.x, y: +a.y, z: +a.z, ...(a.frozen ? { frozen: true } : {}) });
   const cloneFrame = (f) => ({ atoms: (f.atoms || []).map(cloneAtom), cell: f.cell ? f.cell.map((v) => v.slice()) : null, energy: Number.isFinite(f.energy) ? f.energy : null, comment: f.comment || '', ...(f.ff && Number.isFinite(f.energy) ? { ff: f.ff } : {}) });
   const electrons = (atoms, charge = S.charge) => atoms.reduce((s, a) => s + (WB.ZOF[a.el] || 0), 0) - charge;
@@ -149,11 +159,13 @@
     if (Number.isInteger(meta.mult) && meta.mult >= 1) S.mult = meta.mult;
     S.smiles = meta.smiles ?? '';
     S.source = meta.source || '';
-    S.picks = []; S.frag = new Set(); S.tint = null; S.cip = null;
-    if (!meta.keepMeasures) S.measures = [];
+    S.picks = []; S.frag = new Set(meta.frag); S.tint = null; S.cip = null;
+    if (!meta.keepMeasures) { S.measures = meta.measures || []; emit('measures'); }
     view.clearSurfaces();
     syncMeta();
     emit('frames');
+    emit('picks');
+    emit('frag');
     view.draw({ fit: !meta.keepView });
     autosave();
   }
@@ -164,30 +176,54 @@
     S.frame = k; S.picks = []; S.tint = null; S.cip = null;
     view.clearSurfaces();
     emit('frame');
+    emit('picks');
     view.draw({ fit: false });
+    autosave();
   }
   /** 原子改了（冻结、删除、居中……）：重画，通知。 */
   function edited() { S.cip = null; emit('edit'); view.draw({ fit: false }); autosave(); }
 
-  const compact = (frames) => frames.map((f) => ({ a: f.atoms.map((a) => [a.el, +a.x.toFixed(6), +a.y.toFixed(6), +a.z.toFixed(6), a.frozen ? 1 : 0]), c: f.cell || null, e: Number.isFinite(f.energy) ? f.energy : null, t: f.comment || '' }));
-  const okCell = (c) => Array.isArray(c) && c.length === 3 && c.every((v) => Array.isArray(v) && v.length === 3 && v.every(Number.isFinite)) ? c : null;
-  const expand = (list) => (Array.isArray(list) ? list : []).slice(0, 5000).map((f) => ({
-    atoms: (Array.isArray(f?.a) ? f.a : []).filter((r) => Array.isArray(r) && WB.element(r[0]) && [r[1], r[2], r[3]].every((v) => Number.isFinite(+v)))
-      .map(([el, x, y, z, fz]) => ({ el: WB.element(el), x: +x, y: +y, z: +z, ...(fz ? { frozen: true } : {}) })),
-    cell: okCell(f?.c), energy: Number.isFinite(f?.e) ? f.e : null, comment: String(f?.t || '').slice(0, 300),
-  })).filter((f) => f.atoms.length);
+  const MEASURE_SIZE = { bond: 2, angle: 3, dihedral: 4 };
+  const validIndex = (i, size) => Number.isInteger(i) && i >= 0 && i < size;
+  function projectState(frames, frame) {
+    return {
+      name: S.name, charge: S.charge, mult: S.mult, smiles: S.smiles, frame,
+      frames: WB.packProjectFrames(frames), measures: S.measures, frag: [...S.frag], used: [...S.used],
+    };
+  }
+  function restoreProject(d, source, name = 'molecule') {
+    const frames = WB.unpackProjectFrames(d.frames);
+    const frame = Number.isInteger(d.frame) ? Math.max(0, Math.min(d.frame, frames.length - 1)) : 0;
+    const maxAtoms = frames.reduce((max, f) => Math.max(max, f.atoms.length), 0);
+    const measures = (Array.isArray(d.measures) ? d.measures : []).filter((m) =>
+      m && Object.hasOwn(MEASURE_SIZE, m.type) && Array.isArray(m.picks) && m.picks.length === MEASURE_SIZE[m.type] &&
+      new Set(m.picks).size === m.picks.length && m.picks.every((i) => validIndex(i, maxAtoms)));
+    const frag = (Array.isArray(d.frag) ? d.frag : []).filter((i) => validIndex(i, frames[frame].atoms.length));
+    S.used = new Set([...BASE_REFS, ...(Array.isArray(d.used) ? d.used.filter((id) => typeof id === 'string' && Object.hasOwn(C.REFS, id)) : [])]);
+    setFrames(frames, {
+      frame, measures, frag, source,
+      name: typeof d.name === 'string' && d.name ? d.name : name,
+      charge: Number.isInteger(d.charge) ? d.charge : 0,
+      mult: Number.isInteger(d.mult) && d.mult >= 1 ? d.mult : 1,
+      smiles: typeof d.smiles === 'string' ? d.smiles : '',
+    });
+    emit('project');
+  }
   let saveTimer = 0;
+  function saveLocalProject() {
+    clearTimeout(saveTimer);
+    saveTimer = 0;
+    if (!S.frames.length) return;
+    let last = S.frames.length <= 200 ? projectState(S.frames, S.frame) : null;
+    if (!last || JSON.stringify(last).length > MAX_SAVE) last = projectState([current()], 0);
+    if (JSON.stringify(last).length > MAX_SAVE) last = null;
+    savePrefs({ last, cleared: false });
+  }
   function autosave() {
     clearTimeout(saveTimer);
-    saveTimer = setTimeout(() => {
-      if (!S.frames.length) return;
-      let frames = S.frames.length > 200 ? [S.frames[S.frame]] : S.frames;
-      let last = { frames: compact(frames), frame: frames.length === 1 ? 0 : S.frame, name: S.name, charge: S.charge, mult: S.mult, smiles: S.smiles };
-      if (JSON.stringify(last).length > MAX_SAVE) { frames = [S.frames[S.frame]]; last = { ...last, frames: compact(frames), frame: 0 }; }
-      if (JSON.stringify(last).length > MAX_SAVE) last = null;
-      savePrefs({ last });
-    }, 400);
+    saveTimer = setTimeout(saveLocalProject, 400);
   }
+  window.addEventListener('pagehide', () => { if (saveTimer) saveLocalProject(); });
 
   // ── 3D 查看器 ────────────────────────────────────────────────────────
   const view = (() => {
@@ -247,7 +283,7 @@
         for (let k = 1; k < m.picks.length; k++) deco.push(v.addCylinder({ start: P(A[m.picks[k - 1]]), end: P(A[m.picks[k]]), radius: 0.035, color: '#9a7b1c', dashed: true, fromCap: 1, toCap: 1 }));
         const c = m.picks.map((i) => A[i]).reduce((s, a) => ({ x: s.x + a.x / m.picks.length, y: s.y + a.y / m.picks.length, z: s.z + a.z / m.picks.length }), { x: 0, y: 0, z: 0 });
         const r = WB.measure(A, m.picks, fr.cell);
-        if (r) v.addLabel(`${r.value.toFixed(r.type === 'bond' ? 3 : 1)}${r.unit}`, { position: c, fontSize: 12, fontColor: '#5b4300', backgroundColor: '#fff6d6', backgroundOpacity: 0.85, borderThickness: 0, inFront: true });
+        if (Number.isFinite(r?.value)) v.addLabel(`${r.value.toFixed(r.type === 'bond' ? 3 : 1)}${r.unit}`, { position: c, fontSize: 12, fontColor: '#5b4300', backgroundColor: '#fff6d6', backgroundOpacity: 0.85, borderThickness: 0, inFront: true });
       }
       S.picks.forEach((i, k) => {
         if (!A[i]) return;
@@ -316,6 +352,7 @@
         const on = !S.frag.has(i);
         for (const j of group) { if (on) S.frag.add(j); else S.frag.delete(j); }
         emit('frag');
+        autosave();
       } else {
         S.picks = [i];
         emit('picks');
@@ -328,7 +365,7 @@
       const A = fr.atoms, lab = S.picks.map((i) => `${A[i].el}${i + 1}`).join('–');
       if (S.picks.length === 1) { const a = A[S.picks[0]]; return `${lab}  (${a.x.toFixed(3)}, ${a.y.toFixed(3)}, ${a.z.toFixed(3)}) Å`; }
       const r = WB.measure(A, S.picks, fr.cell);
-      if (!r) return lab;
+      if (!Number.isFinite(r?.value)) return lab;
       const name = { bond: L('距离', 'Distance'), angle: L('键角', 'Angle'), dihedral: L('二面角', 'Dihedral') }[r.type];
       return `${name} ${lab} = ${r.value.toFixed(r.type === 'bond' ? 4 : 2)} ${r.unit}`;
     }
@@ -744,9 +781,10 @@ H 2.030342 1.005280 0.709193`) },
     const type = ['', '', 'bond', 'angle', 'dihedral'][S.picks.length];
     S.measures.push({ type, picks: S.picks.slice() });
     S.picks = [];
-    emit('picks'); emit('measures'); view.decorate();
+    emit('picks'); emit('measures'); view.decorate(); autosave();
   }, 'small', { hidden: true });
-  const clearPick = btn(L('清除选择', 'Clear'), () => { S.picks = []; S.frag = new Set(); emit('picks'); emit('frag'); view.decorate(); }, 'small');
+  const clearSelection = () => { S.picks = []; S.frag = new Set(); emit('picks'); emit('frag'); view.decorate(); autosave(); };
+  const clearPick = btn(L('清除选择', 'Clear'), clearSelection, 'small');
   on('picks', () => { keepBtn.hidden = S.picks.length < 2; });
   const chargeIn = numIn(S.charge, { min: -20, max: 20, step: 1, attrs: { 'aria-label': L('电荷', 'Charge') } });
   const multIn = numIn(S.mult, { min: 1, max: 20, step: 1, attrs: { 'aria-label': L('多重度', 'Multiplicity') } });
@@ -758,8 +796,11 @@ H 2.030342 1.005280 0.709193`) },
   const frameRange = h('input', { type: 'range', min: '1', max: '1', value: '1', 'aria-label': L('帧', 'Frame') });
   const frameNum = h('span');
   let playing = 0;
+  function stopPlayback() {
+    clearInterval(playing); playing = 0; playBtn.textContent = L('播放', 'Play');
+  }
   const playBtn = btn(L('播放', 'Play'), () => {
-    if (playing) { clearInterval(playing); playing = 0; playBtn.textContent = L('播放', 'Play'); return; }
+    if (playing) { stopPlayback(); return; }
     playBtn.textContent = L('停', 'Stop');
     playing = setInterval(() => { if (S.frame >= S.frames.length - 1) setFrame(0); else setFrame(S.frame + 1); }, 140);
   }, 'small');
@@ -770,9 +811,8 @@ H 2.030342 1.005280 0.709193`) },
     frameRange.max = String(S.frames.length); frameRange.value = String(S.frame + 1);
     const fr = current();
     frameNum.textContent = `${S.frame + 1} / ${S.frames.length}${fr && Number.isFinite(fr.energy) ? `  E = ${fr.energy.toFixed(6)} Eh` : ''}`;
-    if (S.frames.length < 2 && playing) { clearInterval(playing); playing = 0; playBtn.textContent = L('播放', 'Play'); }
   };
-  on('frames', syncFrames); on('frame', syncFrames);
+  on('frames', () => { stopPlayback(); syncFrames(); }); on('frame', syncFrames);
   on('edit', () => view.info());
   const side = h('aside', { class: 'wb-side', 'aria-label': L('三维查看器', '3D viewer') },
     h('div', { class: 'wb-view' }, view.stage,
@@ -782,7 +822,7 @@ H 2.030342 1.005280 0.709193`) },
       modeHint, frameBox,
       h('div', { class: 'wb-vbar' }, field(L('名字', 'Name'), nameIn, 'm'), field(L('电荷', 'Charge'), chargeIn, 'n'), field(L('多重度', 'Multiplicity'), multIn, 'n')),
       view.legend));
-  document.addEventListener('keydown', (e) => { if (e.key === 'Escape' && (S.picks.length || S.frag.size) && !e.target.closest?.('input,textarea,select,dialog')) { S.picks = []; S.frag = new Set(); emit('picks'); emit('frag'); view.decorate(); } });
+  document.addEventListener('keydown', (e) => { if (e.key === 'Escape' && (S.picks.length || S.frag.size) && !e.target.closest?.('input,textarea,select,dialog')) clearSelection(); });
 
   app.replaceChildren(
     h('header', { class: 'wb-mast' },
@@ -836,16 +876,19 @@ H 2.030342 1.005280 0.709193`) },
           'XYZ (multi-frame and extxyz too), PDB, MOL / SDF, CIF, POSCAR / CONTCAR, Gaussian (.gjf), ORCA (.inp), ChemDraw (.cdxml), cube, Molden, or a Gaussian / ORCA / xTB … output (every step’s geometry).') })),
       prog.el, st));
     if (window.MolAstriaSketch) { const b = window.MolAstriaSketch.attach(smiIn, L('画结构', 'Draw')); if (b) b.classList.add('wb-btn', 'small'); }
-    on('frames', () => { if (S.smiles) smiIn.value = S.smiles; });
+    on('frames', () => { smiIn.value = S.smiles; });
 
     // 当前结构
     const kv = h('div', { class: 'wb-kv' });
     const warn = h('p', { class: 'wb-status' });
     const mlist = h('ul', { class: 'wb-list' });
     const frozenLine = h('p', { class: 'wb-small' });
+    const measureDownload = btn(L('导出各帧测量值（CSV）', 'Export measurements for all frames (CSV)'),
+      () => download(`${S.name}_measurements.csv`, WB.measurementCsv(S.frames, S.measures), 'text/csv;charset=utf-8'), 'small', { disabled: true });
+    const measureHint = h('p', { class: 'wb-small', hidden: true, text: L('CSV 在每一帧按相同的原子编号计算。请确认各帧的编号对应同一个原子。', 'The CSV uses the same atom indices in every frame. Check that the indices refer to the same atoms throughout the trajectory.') });
     function renderInfo() {
       const fr = current();
-      if (!fr) { kv.replaceChildren(h('div', {}, h('small', { text: L('还没有结构', 'No structure yet') }))); status(warn, ''); return; }
+      if (!fr) { kv.replaceChildren(h('div', {}, h('small', { text: L('还没有结构', 'No structure yet') }))); status(warn, ''); frozenLine.textContent = ''; return; }
       const A = fr.atoms, ne = electrons(A);
       const fg = A.length <= 4000 ? WB.fragments(A, WB.bonds(A, fr.cell)) : null;
       const items = [[L('化学式', 'Formula'), formula(A)], [L('原子', 'Atoms'), A.length], [L('帧', 'Frames'), S.frames.length], [L('片段（分子）', 'Fragments'), fg ? fg.list.length : '—'], [L('电子数', 'Electrons'), ne]];
@@ -865,12 +908,14 @@ H 2.030342 1.005280 0.709193`) },
     }
     function renderMeasures() {
       const fr = current();
+      measureDownload.disabled = !fr || !S.measures.length;
+      measureHint.hidden = measureDownload.disabled || S.frames.length < 2;
       mlist.replaceChildren(...S.measures.map((m, k) => {
         const r = fr && m.picks.every((i) => fr.atoms[i]) ? WB.measure(fr.atoms, m.picks, fr.cell) : null;
         const lab = fr ? m.picks.map((i) => `${fr.atoms[i]?.el || '?'}${i + 1}`).join('–') : '';
         const name = { bond: L('距离', 'Distance'), angle: L('键角', 'Angle'), dihedral: L('二面角', 'Dihedral') }[m.type];
-        return h('li', {}, h('span', { text: `${name} ${lab}` }), h('b', { text: r ? `${r.value.toFixed(m.type === 'bond' ? 4 : 2)} ${r.unit}` : '—' }),
-          h('button', { type: 'button', class: 'wb-x', text: L('删', 'Remove'), onclick: () => { S.measures.splice(k, 1); emit('measures'); view.decorate(); } }));
+        return h('li', {}, h('span', { text: `${name} ${lab}` }), h('b', { text: Number.isFinite(r?.value) ? `${r.value.toFixed(m.type === 'bond' ? 4 : 2)} ${r.unit}` : '—' }),
+          h('button', { type: 'button', class: 'wb-x', text: L('删', 'Remove'), onclick: () => { S.measures.splice(k, 1); emit('measures'); view.decorate(); autosave(); } }));
       }));
       if (!S.measures.length) mlist.append(h('li', {}, h('span', { class: 'wb-small', style: 'margin:0', text: L('在查看器里选“测量”，点 2–4 个原子，再按“记下”。', 'Choose “Measure” in the viewer, click 2–4 atoms and press “Keep”.') })));
     }
@@ -878,6 +923,22 @@ H 2.030342 1.005280 0.709193`) },
     for (const k of ['frames', 'frame', 'measures', 'edit']) on(k, renderMeasures);
     const editSt = h('p', { class: 'wb-status' });
     const allFrames = (fn) => { for (const f of S.frames) fn(f); };
+    function keepAtoms(keep, dropCell) {
+      const fr = current();
+      if (!fr) return false;
+      if (S.frames.some((f) => f.atoms.length !== fr.atoms.length || f.atoms.some((a, i) => a.el !== fr.atoms[i].el))) {
+        status(editSt, L('跨帧编辑需要每一帧的原子数和元素顺序一致。', 'Editing across frames requires the same atom count and element order in every frame.'), 'bad');
+        return false;
+      }
+      const frames = S.frames.map((f) => {
+        const atoms = f.atoms.filter((_, i) => keep(i));
+        if (atoms.length === f.atoms.length && !(dropCell && f.cell)) return f;
+        return { ...f, atoms, cell: dropCell ? null : f.cell, energy: null, ff: undefined };
+      });
+      if (frames.some((f) => !f.atoms.length)) { status(editSt, L('每一帧至少要留下一个原子。', 'Keep at least one atom in each frame.'), 'bad'); return false; }
+      setFrames(frames, { frame: S.frame, source: 'edit', keepView: !dropCell });
+      return true;
+    }
     // R/S 和 E/Z
     const cipSt = h('p', { class: 'wb-status' }), cipOut = h('p', { class: 'wb-small' });
     const CIP_WHY = {
@@ -917,21 +978,19 @@ H 2.030342 1.005280 0.709193`) },
     panel.append(card(L('当前结构', 'Current structure'), kv, warn, frozenLine,
       h('h3', { class: 'wb-h3', text: L('立体构型', 'Stereochemistry') }), h('div', { class: 'wb-row' }, cipBtn, btn(L('收起标记', 'Hide labels'), () => { S.cip = null; view.decorate(); cipOut.textContent = ''; status(cipSt, ''); }, 'small')), cipSt, cipOut,
       h('h3', { class: 'wb-h3', text: L('量过的内坐标', 'Kept measurements') }), mlist,
+      h('div', { class: 'wb-row' }, measureDownload), measureHint,
       h('h3', { class: 'wb-h3', text: L('小修改（每一帧一起改）', 'Small edits (applied to every frame)') }),
       h('div', { class: 'wb-row' },
         btn(L('平移到原点', 'Centre at origin'), () => { const fr = current(); if (!fr || fr.cell) { status(editSt, L('晶体不平移。', 'Crystals are not moved.'), 'warn'); return; } allFrames((f) => { const c = f.atoms.reduce((s, a) => [s[0] + a.x / f.atoms.length, s[1] + a.y / f.atoms.length, s[2] + a.z / f.atoms.length], [0, 0, 0]); for (const a of f.atoms) { a.x -= c[0]; a.y -= c[1]; a.z -= c[2]; } }); edited(); view.fit(); status(editSt, L('已平移到原点。', 'Centred.')); }, 'small'),
         btn(L('删掉选中的原子', 'Delete picked atoms'), () => {
           const kill = new Set([...S.picks, ...S.frag]);
           if (!kill.size) { status(editSt, L('先在查看器里点选原子（测量或选片段模式）。', 'Pick atoms in the viewer first (Measure or Pick fragment mode).'), 'warn'); return; }
-          if (S.frames.some((f) => f.atoms.length !== S.frames[0].atoms.length)) { status(editSt, L('各帧原子数不一样，没法一起删。', 'Frames differ in atom count, so atoms cannot be deleted from all of them.'), 'bad'); return; }
-          allFrames((f) => { f.atoms = f.atoms.filter((_, i) => !kill.has(i)); });
-          S.picks = []; S.frag = new Set(); S.measures = []; emit('measures'); edited(); status(editSt, L(`删掉了 ${kill.size} 个原子。`, `Deleted ${kill.size} atoms.`));
+          if (keepAtoms((i) => !kill.has(i), false)) status(editSt, L(`删掉了 ${kill.size} 个原子，请核对电荷和多重度。`, `Deleted ${kill.size} atoms. Review the charge and multiplicity.`));
         }, 'small'),
         btn(L('只留选中的片段', 'Keep only the picked fragment'), () => {
           if (!S.frag.size) { status(editSt, L('先用“选片段”点一个分子。', 'Use “Pick fragment” on a molecule first.'), 'warn'); return; }
           const keep = new Set(S.frag);
-          allFrames((f) => { f.atoms = f.atoms.filter((_, i) => keep.has(i)); f.cell = null; });
-          S.picks = []; S.frag = new Set(); S.measures = []; emit('measures'); edited(); view.fit(); status(editSt, L(`留下了 ${keep.size} 个原子（去掉了晶胞）。`, `Kept ${keep.size} atoms (cell removed).`));
+          if (keepAtoms((i) => keep.has(i), true)) status(editSt, L('已提取片段并移除晶胞，请核对电荷和多重度。', 'Extracted the fragment and removed the cell. Review the charge and multiplicity.'));
         }, 'small'),
         btn(L('全部解冻', 'Unfreeze all'), () => { allFrames((f) => f.atoms.forEach((a) => delete a.frozen)); edited(); }, 'small')),
       editSt));
@@ -946,7 +1005,7 @@ H 2.030342 1.005280 0.709193`) },
     let text = '', fname = '';
     function renderExport() {
       const fr = current();
-      if (!fr) { out.textContent = ''; return; }
+      if (!fr) { text = ''; out.textContent = ''; status(exSt, ''); return; }
       const f = fmtSel.value;
       try {
         text = WB.write(f, S.frames, { frame: S.frame, all: allBox.checked, title: S.name, name: S.name, charge: S.charge, mult: S.mult });
@@ -1061,26 +1120,41 @@ H 2.030342 1.005280 0.709193`) },
 
   // ── 标签 9：项目与引用 ───────────────────────────────────────────────
   function projectTab(cx, panel) {
-    const st = h('p', { class: 'wb-status' });
-    const snapshot = () => ({ app: 'molastria-workbench', version: 1, saved: new Date().toISOString(), name: S.name, charge: S.charge, mult: S.mult, smiles: S.smiles, frame: S.frame, frames: compact(S.frames), measures: S.measures, frag: [...S.frag], used: [...S.used] });
+    const st = h('p', { class: 'wb-status', role: 'status' });
     const openProject = (text, name) => {
       let d;
       try { d = JSON.parse(text); } catch { d = null; }
       if (!d || d.app !== 'molastria-workbench') { status(st, L('这不是工作台的项目文件。', 'This is not a workbench project file.'), 'bad'); return; }
-      const frames = expand(d.frames);
-      if (!frames.length) { status(st, L('项目里没有结构。', 'The project holds no structure.'), 'bad'); return; }
-      const n = frames[0].atoms.length;
-      setFrames(frames, { name: d.name || name, charge: Number.isInteger(d.charge) ? d.charge : 0, mult: Number.isInteger(d.mult) ? d.mult : 1, smiles: typeof d.smiles === 'string' ? d.smiles.slice(0, 500) : '', frame: Number.isInteger(d.frame) ? d.frame : 0, source: 'project' });
-      S.measures = (Array.isArray(d.measures) ? d.measures : []).filter((m) => m && ['bond', 'angle', 'dihedral'].includes(m.type) && Array.isArray(m.picks) && m.picks.length === { bond: 2, angle: 3, dihedral: 4 }[m.type] && m.picks.every((i) => Number.isInteger(i) && i >= 0 && i < n)).slice(0, 50);
-      for (const id of Array.isArray(d.used) ? d.used : []) if (C.REFS[id]) S.used.add(id);
-      emit('measures'); emit('used'); view.decorate();
-      status(st, L(`打开了项目 ${S.name}（${frames.length} 帧，保存于 ${String(d.saved || '').slice(0, 10)}）。`, `Opened project ${S.name} (${frames.length} frames, saved ${String(d.saved || '').slice(0, 10)}).`));
+      if (d.version !== undefined && d.version !== 1) { status(st, L('当前工作台支持版本 1 的项目文件。', 'This Workbench supports version 1 project files.'), 'bad'); return; }
+      try {
+        restoreProject(d, 'project', name.replace(/\.molastria\.json$/i, ''));
+        status(st, L(`已打开项目 ${S.name}（${S.frames.length} 帧）。`, `Opened project ${S.name} (${S.frames.length} frames).`));
+      } catch (e) {
+        status(st, e.message === 'project:empty'
+          ? L('项目里没有结构。', 'The project holds no structure.')
+          : L('项目里有无效的原子、坐标或晶胞，无法打开。', 'The project contains an invalid atom, coordinate or cell.'), 'bad');
+      }
     };
+    const saveBtn = btn(L('保存项目', 'Save project'), () => {
+      const snapshot = { app: STORE, version: 1, saved: new Date().toISOString(), ...projectState(S.frames, S.frame) };
+      download(`${S.name}.molastria.json`, JSON.stringify(snapshot, null, 1), 'application/json');
+    }, 'primary', { disabled: true });
+    const clearBtn = btn(L('清空工作台', 'Clear the workbench'), () => {
+      Object.assign(S, { frames: [], frame: 0, name: 'molecule', charge: 0, mult: 1, source: '', smiles: '', picks: [], measures: [], frag: new Set(), tint: null, cip: null, used: new Set(BASE_REFS) });
+      clearTimeout(saveTimer); saveTimer = 0;
+      savePrefs({ last: null, cleared: true });
+      view.clearSurfaces(); syncMeta();
+      for (const event of ['frames', 'measures', 'picks', 'frag', 'project']) emit(event);
+      view.draw(); status(st, L('已清空。', 'Cleared.'));
+    }, '', { disabled: true });
+    on('frames', () => { saveBtn.disabled = clearBtn.disabled = !S.frames.length; });
     panel.append(card(L('项目', 'Project'),
-      h('p', { class: 'wb-p', text: L('项目文件是一个 JSON：全部帧（坐标、晶胞、能量、冻结标记）、名字、电荷、多重度、量过的内坐标和用到的方法。浏览器另外会自动记住上次的结构（只在这台设备上）。', 'A project file is JSON: every frame (coordinates, cell, energy, frozen flags), the name, charge, multiplicity, kept measurements and the methods used. The browser also remembers the last structure by itself (on this device only).') }),
-      h('div', { class: 'wb-row' }, btn(L('保存项目', 'Save project'), () => { if (!S.frames.length) return; download(`${S.name}.molastria.json`, JSON.stringify(snapshot(), null, 1), 'application/json'); }, 'primary'),
-        btn(L('清空工作台', 'Clear the workbench'), () => { S.frames = []; S.frame = 0; S.picks = []; S.measures = []; S.frag = new Set(); view.clearSurfaces(); savePrefs({ last: null }); emit('frames'); view.draw(); status(st, L('清空了。', 'Cleared.')); })),
-      h('div', { style: 'margin-top:10px' }, fileBox({ accept: '.json', paste: false, title: L('打开项目文件（.molastria.json）', 'Open a project file (.molastria.json)'), onText: (t, n) => (t == null ? status(st, L('读不出来。', 'Could not read it.'), 'bad') : openProject(t, n)) })), st));
+      h('p', { class: 'wb-p', text: L('项目文件以 JSON 保存全部结构帧、坐标精度、晶胞、能量及力场标识、冻结原子、片段选择、内坐标和用到的方法。浏览器会在本机自动保存小型项目。帧数超过 200 或占用过大时，最多自动保存当前帧；请下载项目文件留存完整轨迹。', 'The JSON project saves all structure frames at full coordinate precision, including cells, energies and force-field labels, frozen atoms, fragment selection, measurements and methods used. The browser saves small projects on this device. For more than 200 frames or larger data, it saves at most the current frame. Download the project to retain the full trajectory.') }),
+      h('div', { class: 'wb-row' }, saveBtn, clearBtn),
+      h('div', { style: 'margin-top:10px' }, fileBox({ accept: '.json', paste: false, title: L('打开项目文件（.molastria.json）', 'Open a project file (.molastria.json)'), onText: (t, n, why) => {
+        if (t !== null) openProject(t, n);
+        else status(st, why === 'big' ? L('项目文件超过 80 MB。', 'The project file is larger than 80 MB.') : L('读不出来。', 'Could not read it.'), 'bad');
+      } })), st));
 
     // 引用
     const list = h('ul', { class: 'wb-refs' });
@@ -1095,6 +1169,7 @@ H 2.030342 1.005280 0.709193`) },
       }));
     }
     on('used', renderRefs);
+    on('project', () => { picked.clear(); renderRefs(); });
     renderRefs();
     const ids = () => Object.keys(C.REFS).filter((id) => picked.has(id));
     panel.append(card(L('引用', 'Citations'),
@@ -1128,12 +1203,11 @@ H 2.030342 1.005280 0.709193`) },
   // 开始时的结构：地址里的 ?smiles=，否则上次的，否则阿司匹林
   const q = new URLSearchParams(location.search);
   const qs = (q.get('smiles') || '').trim().slice(0, 400);
-  const last = prefs.last && expand(prefs.last.frames);
   if (qs) {
     loadExample('aspirin');
     smilesTo3D(qs).then((r) => setFrames([r.frames[0]], { name: 'smiles', smiles: qs, charge: r.charge, mult: r.mult, source: 'url' })).catch(() => { /* 留着阿司匹林 */ });
-  } else if (last && last.length) {
-    setFrames(last, { name: prefs.last.name, charge: prefs.last.charge, mult: prefs.last.mult, smiles: prefs.last.smiles || '', frame: prefs.last.frame || 0, source: 'restore' });
-  } else loadExample('aspirin');
+  } else if (prefs.last) {
+    try { restoreProject(prefs.last, 'restore'); } catch { loadExample('aspirin'); }
+  } else if (!prefs.cleared) loadExample('aspirin');
   window.MolAstriaWorkbench = ctx; // 给浏览器测试和控制台用
 })();

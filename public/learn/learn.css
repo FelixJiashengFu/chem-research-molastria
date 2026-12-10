@@ -104,7 +104,7 @@ fieldset{margin:0;padding:0;border:0;min-width:0}
 
 /* 学习页：左边会话列表 */
 .ln-learn{display:grid;grid-template-columns:260px minmax(0,1fr);gap:22px;align-items:start}
-.ln-side{position:sticky;top:calc(var(--cr-nav-height,64px) + 14px);max-height:calc(100vh - var(--cr-nav-height,64px) - 28px);overflow:auto;padding:14px;border:1px solid var(--line);border-radius:10px;background:var(--surface)}
+.ln-side{position:sticky;top:calc(var(--cr-layout-nav,64px) + 14px);max-height:calc(var(--cr-layout-height,100vh) - var(--cr-layout-nav,64px) - 28px);overflow:auto;padding:14px;border:1px solid var(--line);border-radius:10px;background:var(--surface)}
 .ln-side-head{display:flex;align-items:center;justify-content:space-between;gap:8px;margin-bottom:8px}
 .ln-side h2{font-size:14px;font-weight:700;margin:0}
 .ln-sess-list{list-style:none;margin:0;padding:0;display:grid;gap:2px}
@@ -312,7 +312,7 @@ fieldset{margin:0;padding:0;border:0;min-width:0}
 .ln-search{grid-column:2;grid-row:1/span 2;margin:0}
 .ln-kg-grid{display:grid;grid-template-columns:minmax(0,1fr) 300px;gap:16px;align-items:start}
 .ln-kg-box{min-width:0}
-.ln-kg-card{position:sticky;top:calc(var(--cr-nav-height,64px) + 14px);margin:0!important;font-size:13.5px;max-height:calc(100vh - var(--cr-nav-height,64px) - 28px);overflow:auto}
+.ln-kg-card{position:sticky;top:calc(var(--cr-layout-nav,64px) + 14px);margin:0!important;font-size:13.5px;max-height:calc(var(--cr-layout-height,100vh) - var(--cr-layout-nav,64px) - 28px);overflow:auto}
 .ln-kg-card ul{list-style:none;margin:0 0 10px;padding:0;display:grid;gap:4px}
 .ln-kg-card li small{display:block;margin-top:2px;font-size:12px}
 .ln-kg-card .ln-k{margin-top:10px}

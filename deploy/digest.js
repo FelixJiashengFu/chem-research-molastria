@@ -1,5 +1,5 @@
 /* 每周精选：每周一从 ChemRxiv、arXiv 和计算化学期刊取最近 7 天的新论文，让 DeepSeek 选出值得读的并各写一句解读，
-   存进 D1；订阅的 Pro 用户收到邮件。由 account-worker.js 的定时任务和接口调用。
+   存进 D1，发给订阅用户。由 account-worker.js 的定时任务和接口调用。
 
    论文标题和摘要是外部内容：只作为数据交给模型，模型的回答只取编号和几段文字，链接永远来自原始记录，显示时全部转义。 */
 
@@ -8,7 +8,7 @@ const SITE = 'https://molastria.com';
 const WINDOW_DAYS = 7;
 const PICKS = 10;
 const DAILY_MAIL_CAP = 80;   // Resend's free plan sends 100 a day; sign-in codes need the rest
-const SEND_BATCH = 5;        // per run: each one reads the database and may ask Stripe, and a run has a limit on subrequests
+const SEND_BATCH = 5;        // per run, within the Worker's subrequest budget
 
 const clean = (s) => String(s ?? '').replace(/<[^>]*>/g, ' ').replace(/&lt;/g, '<').replace(/&gt;/g, '>').replace(/&amp;/g, '&').replace(/\s+/g, ' ').trim();
 const esc = (s) => String(s ?? '').replace(/&/g, '&amp;').replace(/</g, '&lt;').replace(/>/g, '&gt;').replace(/"/g, '&quot;');
@@ -28,18 +28,22 @@ async function getJson(url) {
   return res.json();
 }
 function fromCrossref(it, source) {
+  const posted = it.posted?.['date-parts']?.[0];
+  const date = posted?.length === 3
+    ? posted.map((part, i) => String(part).padStart(i === 0 ? 4 : 2, '0')).join('-')
+    : (it.created?.['date-time'] || '').slice(0, 10);
   return {
     source: source || clean(it['container-title']?.[0]) || 'Crossref',
     title: clean(it.title?.[0]),
     abstract: clean(it.abstract).replace(/^Abstract\s*/i, ''),
     url: `https://doi.org/${it.DOI}`,
     authors: (it.author || []).slice(0, 3).map(nameOf).filter(Boolean).join(', '),
-    date: (it.created?.['date-time'] || '').slice(0, 10),
+    date,
     key: String(it.DOI).toLowerCase().replace(/[/.-]v\d+$/, ''),
   };
 }
 async function chemrxiv(from) {
-  const q = new URLSearchParams({ filter: `prefix:10.26434,type:posted-content,from-created-date:${from}`, query: 'density functional theory molecular dynamics computational chemistry machine learning potential quantum chemistry', sort: 'relevance', rows: '20', select: 'DOI,title,author,abstract,created' });
+  const q = new URLSearchParams({ filter: `prefix:10.26434,type:posted-content,from-created-date:${from}`, query: 'density functional theory molecular dynamics computational chemistry machine learning potential quantum chemistry', sort: 'relevance', rows: '20', select: 'DOI,title,author,abstract,created,posted' });
   return (await getJson(`https://api.crossref.org/works?${q}`)).message.items.map((it) => fromCrossref(it, 'ChemRxiv'));
 }
 async function journals(from) {
@@ -60,12 +64,16 @@ async function candidates(now) {
   const from = new Date(now.getTime() - WINDOW_DAYS * 86400e3).toISOString().slice(0, 10);
   const results = await Promise.allSettled([chemrxiv(from), arxiv(from), journals(from)]);
   results.forEach((r) => { if (r.status === 'rejected') console.error('digest source failed', r.reason); });
-  const seen = new Set();
-  return results.flatMap((r) => (r.status === 'fulfilled' ? r.value : [])).filter((p) => {
-    if (!p.title || !/^https?:\/\//.test(p.url || '') || seen.has(p.key)) return false;
-    seen.add(p.key);
-    return true;
-  });
+  const version = (url) => Number(/[/.-]v(\d+)$/i.exec(url)?.[1] || 0);
+  const papers = new Map();
+  for (const p of results.flatMap((r) => (r.status === 'fulfilled' ? r.value : []))) {
+    if (!p.title || !/^https?:\/\//.test(p.url || '')) continue;
+    const previous = papers.get(p.key);
+    // Relevance determines the candidate's position, but use its newest source record for the title and abstract.
+    if (!previous || version(p.url) > version(previous.url) ||
+        (version(p.url) === version(previous.url) && p.date > previous.date)) papers.set(p.key, p);
+  }
+  return [...papers.values()];
 }
 
 // ── choosing and explaining ─────────────────────────────────────────────
@@ -92,7 +100,7 @@ async function choose(env, list) {
     const answer = await askModel(env, list);
     const used = new Set();
     const items = (Array.isArray(answer.picks) ? answer.picks : []).flatMap((p) => {
-      const c = list[p?.i];
+      const c = Number.isInteger(p?.i) && list[p.i];
       if (!c || used.has(p.i)) return [];
       used.add(p.i);
       return [{ ...c, why_zh: text(p.why_zh, 200), why_en: text(p.why_en, 300) }];
@@ -100,9 +108,8 @@ async function choose(env, list) {
     if (items.length >= 3) return { items, overview_zh: text(answer.overview_zh, 300), overview_en: text(answer.overview_en, 400), ai: true };
     console.error('digest: the model picked too few papers', items.length);
   } catch (e) { console.error('digest: model failed', e); }
-  const bySource = {};
-  for (const p of list) (bySource[p.source] ||= []).push(p);
-  return { items: Object.values(bySource).flatMap((l) => l.slice(0, 3)).slice(0, PICKS), overview_zh: '', overview_en: '', ai: false };
+  const bySource = Map.groupBy(list, (p) => p.source);
+  return { items: [...bySource.values()].flatMap((l) => l.slice(0, 3)).slice(0, PICKS), overview_zh: '', overview_en: '', ai: false };
 }
 
 /** Builds this week's digest once; `force` rebuilds it. Returns the digest row's body, or null when there is too little to send. */
@@ -113,15 +120,15 @@ export async function buildDigest(env, { force = false, now = new Date() } = {})
   if (list.length < 3) { console.error('digest: too few candidates', list.length); return null; }
   const body = { week, ...(await choose(env, list)) };
   for (const it of body.items) { delete it.key; it.abstract = undefined; }
-  await env.DB.prepare('INSERT INTO digests (week, created, body) VALUES (?1, ?2, ?3) ON CONFLICT(week) DO UPDATE SET created = ?2, body = ?3').bind(week, Math.floor(now.getTime() / 1000), JSON.stringify(body)).run();
-  return body;
+  const onConflict = force ? 'DO UPDATE SET created = ?2, body = ?3' : 'DO NOTHING';
+  const saved = await env.DB.prepare(`INSERT INTO digests (week, created, body) VALUES (?1, ?2, ?3) ON CONFLICT(week) ${onConflict} RETURNING week`).bind(week, Math.floor(now.getTime() / 1000), JSON.stringify(body)).first();
+  return saved ? body : null;
 }
 export async function latestDigest(env) {
   const row = await env.DB.prepare('SELECT body FROM digests ORDER BY week DESC LIMIT 1').first();
   return row ? JSON.parse(row.body) : null;
 }
-/** Titles only, for visitors without Pro. */
-/** The public preview: the week's overview and the first five picks with their comments; the rest of the issue and the email stay Pro. */
+/** The public issue, with only the fields visitors need. */
 export const previewOf = (d) => d && { week: d.week, overview_zh: d.overview_zh || '', overview_en: d.overview_en || '', items: d.items.map(({ source, title, url, date, authors, why_zh, why_en }) => ({ source, title, url, date, authors: authors || '', why_zh: why_zh || '', why_en: why_en || '' })), total: d.items.length };
 
 // ── the email ───────────────────────────────────────────────────────────

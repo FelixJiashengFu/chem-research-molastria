@@ -71,15 +71,22 @@ def build_boot(data):
         'initialItems': initial_items,
     }
 
-def build():
-    hub = json.loads((PUBLIC / 'hub/data.json').read_text(encoding='utf-8-sig'))
+def build(hub=None):
+    hub_path = PUBLIC / 'hub/data.json'
+    if hub is None:
+        hub = json.loads(hub_path.read_text(encoding='utf-8-sig'))
     atlas_text = (PUBLIC / 'atlas/content.js').read_text(encoding='utf-8-sig')
     atlas = json.loads(atlas_text.split('=', 1)[1].strip().removesuffix(';'))
     merged = {}
     for raw in hub['items']:
         key = canonical(raw['url'])
         item = copy.deepcopy(raw)
-        item.update(id=hashlib.sha256(key.encode()).hexdigest()[:16], origins=['hub'], sourceIds=[raw['source']], sourceRecords=[raw])
+        # Preserve IDs published by the former standalone ChemRxiv refresh so saved links and bookmarks survive.
+        if raw['source'] == 'chemrxiv' and raw.get('metric', '').startswith('DOI:'):
+            stable_id = hashlib.sha1(f"chemrxiv:{raw['metric']}".encode()).hexdigest()[:16]
+        else:
+            stable_id = hashlib.sha256(key.encode()).hexdigest()[:16]
+        item.update(id=stable_id, origins=['hub'], sourceIds=[raw['source']], sourceRecords=[raw])
         if key in merged:
             existing = merged[key]
             existing['sourceIds'] = list(dict.fromkeys(existing['sourceIds'] + [raw['source']]))
@@ -119,6 +126,7 @@ def build():
     (PUBLIC / 'merged-data.json').write_text(json.dumps(data, ensure_ascii=False, indent=1), encoding='utf-8')
     js_file(PUBLIC / 'merged-data.js', 'CHEMRESEARCH_DATA', data)
     js_file(PUBLIC / 'catalog-boot.js', 'CHEMRESEARCH_BOOT', build_boot(data))
+    hub_path.write_text(json.dumps(hub, ensure_ascii=False, indent=1), encoding='utf-8')
     js_file(PUBLIC / 'hub/data.js', 'CHEMVIS_DATA', hub)
     (ROOT / 'merge-report.json').write_text(json.dumps(stats, ensure_ascii=False, indent=2), encoding='utf-8')
     print(json.dumps(stats, ensure_ascii=False))
