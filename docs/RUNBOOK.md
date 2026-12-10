@@ -2,6 +2,8 @@
 
 命令默认在仓库根目录运行。用户在 PowerShell 里运行时，把 `npx` 写成 `npx.cmd`。
 
+浏览器测试使用 Deno 启动站点和模拟账号服务。先运行 `npm ci --prefix tools/e2e`。如果 Linux 只装了 Chromium，可以用 `E2E_CHROME=/usr/bin/chromium node tools/e2e/run.mjs` 指向实际的浏览器路径。
+
 ## 上线网站
 
 ```bash
@@ -325,12 +327,11 @@ AI 家教，全部在浏览器里：`learn-core.js` 是纯逻辑，`learn-source
 
 训练页的模型核对：`node tools/train-models.mjs`（每周四随目录刷新自动跑；本机有 HTTPS 扫描时加 `NODE_USE_SYSTEM_CA=1`）。它只更新 `public/train/models-live.js`，手写的模型介绍要人来改。
 
-- **ChemRxiv：** `deno run --allow-net --allow-read --allow-write tools/hub-chemrxiv.ts`，可重复运行，只替换 ChemRxiv 条目。新增文字后走一遍翻译。
-- **每周自动刷新：** `.github/workflows/refresh-data.yml` 每周四 13:00（UTC）跑一遍，结果自动提交并发布。马上要刷新就运行 `gh workflow run refresh-data.yml`。某个来源抓取失败时沿用上周的条目（来源状态记为 `cache`，页面卡片显示“本次失败，保留上次缓存”）；`tools/check-catalogue.mjs` 发现条目减少超过 15%、某个来源为空、上次有的来源这次没了、`hub/data.js` 超过 1.6 MB 或 `merged-data.js` 超过 3.2 MB 时拒绝提交，到 Actions 日志里看是哪个来源出了问题。
-- **化学软件图谱（`public/open-chem-index/catalog.js`，生成的，不要手改）：** 每周四同一个工作流把 OpenChemIndex 仓库的 `public/data` 取到 `openchem-src`，在目录刷新之后运行 `python maintenance/import_openchemindex.py openchem-src`（读刚刷新的 `public/merged-data.json`，标出 MolAstria 已收录的条目）；取不到或导入失败时沿用上周的快照（两步都是 continue-on-error）。本机重建：`python maintenance/import_openchemindex.py ../open-chem-index`（要 git 检出，脚本记下它的 HEAD 版本号）；测试 `python -m unittest discover -s maintenance -p "test_openchemindex.py"`。
-- **在本机刷新：** 用 Python 3.12 虚拟环境装好 `maintenance/requirements.txt`，先跑维护脚本的单元测试 `python -m unittest discover -s maintenance -p "test_*.py"`（离线，不联网；每周的工作流也先跑它），再运行 `python -X utf8 maintenance/refresh_data.py`，然后运行 `hub-chemrxiv.ts` 和 `node tools/check-catalogue.mjs`。
-- **ChemDB Atlas 目录（`public/atlas/content.js`）：** 人工整理，可以手改；加条目前用浏览器 UA 检查链接，改完同步 `public/atlas/downloads/resources.{json,csv}` 和页面上写死的条数、类别数（`atlas/index.html`、`index.html`），再依次运行 `python -X utf8 maintenance/merge_data.py`、`hub-chemrxiv.ts`（`merge_data.py` 给 ChemRxiv 条目算的 id 和它不同，不重跑会换掉这 50 条的 id）和 `node tools/check-catalogue.mjs`。手册加章时还要改写死的章数（`index.html`、`manual/index.html`、`hub/network.html`、`hub/net-engine.js`、`pro/index.html`、`download/index.html`、`tools/bundle-single.ts`、`tools/og.html`）。
-- **其余目录快照（旧说明）：** `maintenance/` 的 Python 脚本。重新生成后要再跑一次 `hub-chemrxiv.ts`，否则 ChemRxiv 条目会丢。
+- **ChemRxiv：** `python maintenance/refresh_data.py --chemrxiv-only [天数] [条数]`，默认 21 天、50 条。成功时只替换 ChemRxiv 来源并重建派生快照；抓取失败或没有匹配时保留原快照。
+- **每周自动刷新：** `.github/workflows/refresh-data.yml` 每周四 13:00（UTC）跑一遍，结果自动提交并发布。马上要刷新就运行 `gh workflow run refresh-data.yml`。某个来源抓取失败时沿用上周的条目（来源状态记为 `cache`，页面卡片显示“本次失败，保留上次缓存”）；`tools/check-catalogue.mjs` 发现条目减少超过 15%、某个来源为空、上次有的来源这次没了、存在重复 ID、来源条数或快照统计不一致、`hub/data.js` 超过 1.6 MB 或 `merged-data.js` 超过 3.2 MB 时拒绝提交，到 Actions 日志里看是哪个来源出了问题。
+- **化学软件图谱（`public/open-chem-index/` 内的元数据、搜索索引和详情分片均由脚本生成）：** 每周四同一个工作流把 OpenChemIndex 仓库的 `public/data` 取到 `openchem-src`，在目录刷新之后运行 `python maintenance/import_openchemindex.py openchem-src`（读刚刷新的 `public/merged-data.json`，标出 MolAstria 已收录的条目）；取不到或导入失败时沿用上周的快照（两步都是 continue-on-error）。本机重建：`python maintenance/import_openchemindex.py ../open-chem-index`（要 git 检出，脚本记下它的 HEAD 版本号）；测试 `python -m unittest discover -s maintenance -p "test_openchemindex.py"`。
+- **在本机刷新：** 用 Python 3.12 虚拟环境装好 `maintenance/requirements.txt`，先跑维护脚本的单元测试 `python -m unittest discover -s maintenance -p "test_*.py"`（离线，不联网；每周的工作流也先跑它），再运行 `python -X utf8 maintenance/refresh_data.py` 和 `node tools/check-catalogue.mjs`。全量刷新包含 ChemRxiv。
+- **ChemDB Atlas 目录（`public/atlas/content.js`）：** 人工整理，可以手改；加条目前用浏览器 UA 检查链接，改完同步 `public/atlas/downloads/resources.{json,csv}` 和页面上写死的条数、类别数（`atlas/index.html`、`index.html`），再依次运行 `python -X utf8 maintenance/merge_data.py` 和 `node tools/check-catalogue.mjs`。手册加章时还要改写死的章数（`index.html`、`manual/index.html`、`hub/network.html`、`hub/net-engine.js`、`pro/index.html`、`download/index.html`、`tools/bundle-single.ts`、`tools/og.html`）。
 - **预印本雷达：** 先在 `D:\ChemDraw\PreprintRadar` 运行 `deno task web`，再回到这里运行 `deno run --allow-read --allow-write tools/vendor-radar.ts`，然后走一遍翻译。
 - **研究图谱：** 先在 university-science-research-network 仓库运行 `./build_site.sh`，再回到这里运行 `node tools/vendor-atlas.mjs [那个仓库的路径]`（默认同级目录），然后跑 `node tools/e2e/run.mjs "research atlas"`。图谱的英文在那个仓库的 `i18n/en.json`，改了图谱界面文字要在那里补译文（e2e 会检查英文首页不剩中文），本站不用走翻译；外层页面 `public/research-atlas/index.html` 的说明文字是隐藏的，也不进词典。桌面版不打包 `app/`（约 100 MB 的网络数据，`desktop/stage-web.mjs` 的 `LEAVE_OUT`），应用里的外层页面直接框住网站上的那一份。**自动上线：** 图谱仓库 main 一有新提交（新学校、修改，或 1–4 日每月重抓 OpenAlex），本站 `.github/workflows/atlas-sync.yml` 由图谱仓库的 sync-molastria.yml 在推送后立刻派发，另外每 30 分钟检查一次兜底，发现图谱的提交和 `public/research-atlas/app/VERSION.txt` 不同就复制、跑研究图谱的 e2e、提交并重新部署，相同就立刻结束；桌面版框的是线上那一份，不用发新版。手动跑：Actions → Research atlas sync → Run workflow（手动跑不管有没有新提交都会复制一次）。
 - **量子化学计算：** 先在 qchem-web 仓库运行 `python3 tools/build.py`（它的测试是 `node tests/run_all.js`），再回到这里运行 `deno run --allow-read --allow-write --allow-run=git tools/vendor-qchem.ts [qchem-web 的路径]`，默认找同级目录 `../qchem-web`。它自带中英文词典，复制后不用走翻译；只有外层页面 `public/qchem/index.html` 的文字改了才要走。
@@ -635,7 +636,7 @@ npx.cmd wrangler secret put BRAVE_SEARCH_KEY
 
 - 周一：确认每周精选是否按时出刊、邮件是否完成发送（见 #13）。
 - 周四：确认目录自动刷新（`.github/workflows/refresh-data.yml`）和训练页模型核对是否成功，并看 PR / Actions 是否有红。
-- 运行 `/refresh-chemrxiv` 刷新 ChemRxiv 快照；之后运行 `hub-chemrxiv.ts`，否则 ChemRxiv 条目会丢。
+- 需要单独更新 ChemRxiv 时，运行 `/refresh-chemrxiv`，然后核对生成快照和来源状态。
 - 运行 `/sync-radar` 同步预印本雷达的新版本。
 - 运行 `/site-status` 看全局状态，并运行 `node tools/e2e/live.mjs` 做线上只读检查（`.github/workflows/health.yml` 也会每周自动检查一次）。
 - 在线模型：确认站长电脑上的服务在线（health 里 `api: 3`），并看用量（见 #25）。

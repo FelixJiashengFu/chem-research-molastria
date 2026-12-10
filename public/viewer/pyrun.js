@@ -341,6 +341,9 @@
       queued.push([kind, text]);
       if (!frame) frame = requestAnimationFrame(flush);
     };
+    const flushPending = () => {
+      if (frame) { cancelAnimationFrame(frame); flush(); }
+    };
 
     const legendHtml = (d) => d.series.map((s) => `<li style="--c:var(--${s.color === 'ink' ? 'ink-2' : s.color === 'accent' ? 'accent-text' : s.color})"${s.dash ? ' data-dash' : ''}>${esc(s.name)}</li>`).join('');
     const paint = () => { if (chart && !fig.hidden) draw(canvas, chart, el); };
@@ -372,12 +375,12 @@
         else if (m.stage === 'packages') say(T('packages', m.what));
         else { ready = true; say(T('running')); setState('running'); startedAt = performance.now(); }
       } else if (m.type === 'done') {
-        if (frame) { cancelAnimationFrame(frame); flush(); }
         if (!outLen) write('out', `${T('noOutput')}\n`);
         const sec = (m.ms / 1000).toFixed(m.ms < 10000 ? 1 : 0);
         say(T('done', sec) + (m.fetched > 2e5 ? `${lang === 'en' ? ' ' : ''}${T('fetched', mb(m.fetched))}` : ''));
         el.dataset.fetched = String(m.fetched || 0);
         showChart(m.chart);
+        flushPending();
         el.dataset.runs = String(Number(el.dataset.runs || 0) + 1);
         setState('done');
         finish();
@@ -389,6 +392,7 @@
           setState('offline');
         } else {
           write('err', `${cleanTraceback(m.message)}\n`);
+          flushPending();
           say(T('error'), 'bad');
           el.dataset.runs = String(Number(el.dataset.runs || 0) + 1);
           setState('error');
@@ -414,7 +418,7 @@
     function stop() {
       if (!worker) return;
       worker.terminate(); worker = null; ready = false;
-      if (frame) { cancelAnimationFrame(frame); flush(); }
+      flushPending();
       if (busy) { say(T('stopped')); setState('stopped'); }
       finish();
     }

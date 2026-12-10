@@ -54,13 +54,19 @@
   // where each constellation sits (fractions of the sheet), away from the centre column that holds the logo
   const WIDE = [['toluene', 0.13, 0.2, 0.4], ['chain', 0.85, 0.15, -0.25], ['naphthalene', 0.11, 0.8, 0.2], ['phenol', 0.88, 0.74, 0.5], ['water', 0.71, 0.9, -0.1], ['water', 0.3, 0.1, 0.3]];
   const NARROW = [['toluene', 0.2, 0.11, 0.4], ['chain', 0.78, 0.2, -0.3], ['naphthalene', 0.24, 0.84, 0.2], ['water', 0.8, 0.8, -0.1]];
+  const MAX_SKY_SIDE = 4096, MAX_SKY_PIXELS = 8 * 1024 * 1024;
   let W = 0, H = 0, stars = [], sets = [], mx = 0, my = 0, px = 0, py = 0;
   const layout = () => {
     if (!g) return;
-    const r = cv.getBoundingClientRect(), dpr = Math.min(2, window.devicePixelRatio || 1);
+    const r = cv.getBoundingClientRect(), dpr = window.devicePixelRatio || 1;
     W = cv.clientWidth || r.width; H = cv.clientHeight || r.height;
-    cv.width = Math.round(W * dpr); cv.height = Math.round(H * dpr);
-    g.setTransform(dpr, 0, 0, dpr, 0, 0);
+    if (!W || !H) return;
+    // The displayed box includes CSS zoom. Fit its physical pixels within a bounded backing store,
+    // then draw in the same layout coordinates as the constellation positions and star radii.
+    const width = Math.max(1, Math.round(r.width * dpr)), height = Math.max(1, Math.round(r.height * dpr));
+    const fit = Math.min(1, MAX_SKY_SIDE / width, MAX_SKY_SIDE / height, Math.sqrt(MAX_SKY_PIXELS / (width * height)));
+    cv.width = Math.max(1, Math.floor(width * fit)); cv.height = Math.max(1, Math.floor(height * fit));
+    g.setTransform(cv.width / W, 0, 0, cv.height / H, 0, 0);
     seed = 20261111;
     const n = Math.round(Math.min(190, Math.max(60, W * H / 7000)));
     stars = Array.from({ length: n }, () => ({ x: rnd() * W, y: rnd() * H, r: 0.5 + rnd() * rnd() * 1.7, f: 0.6 + rnd() * 2.2, ph: rnd() * 6.283, b: 0.35 + rnd() * 0.65, d: 0.3 + rnd() * 0.9 }));
@@ -105,10 +111,12 @@
     }
     g.globalAlpha = 1;
   };
-  layout();
-  const onResize = () => layout();
+  // Measure after the deferred navigation script applies any viewport-dependent display zoom.
+  const sizeObserver = g && typeof ResizeObserver === 'function' ? new ResizeObserver(layout) : null;
+  if (sizeObserver) sizeObserver.observe(cv);
+  else layout();
   const onMove = (e) => { mx = (e.clientX / innerWidth - 0.5) * -2; my = (e.clientY / innerHeight - 0.5) * -2; };
-  addEventListener('resize', onResize);
+  addEventListener('resize', layout);
   addEventListener('pointermove', onMove, { passive: true });
 
   // ---- leaving ----
@@ -116,9 +124,12 @@
   const cleanup = () => {
     if (gone) return; gone = true;
     cancelAnimationFrame(raf);
-    removeEventListener('resize', onResize); removeEventListener('pointermove', onMove);
+    removeEventListener('resize', layout); removeEventListener('pointermove', onMove);
     removeEventListener('keydown', onKey, true); removeEventListener('wheel', onSkip, true);
+    document.removeEventListener('visibilitychange', onVisibility);
+    sizeObserver?.disconnect();
     ent.remove();
+    if (cv) { cv.width = 1; cv.height = 1; }
     root.dataset.entranceState = 'done';
     dispatchEvent(new CustomEvent('molastria:entrance-done'));
   };
@@ -128,7 +139,11 @@
     if (!ent.animate) return cleanup();
     const D = fast ? 520 : 820, EASE = 'cubic-bezier(.65,0,.2,1)';
     const mark = ent.querySelector('.ent-mark'), bg = ent.querySelector('.ent-bg'), target = document.querySelector('.cr-header .cr-mark');
-    for (const x of ent.querySelectorAll('.ent-word,.ent-tag,.ent-zh,.ent-foot')) x.animate([{ opacity: 1, transform: 'none' }, { opacity: 0, transform: 'translateY(-12px)' }], { duration: D * 0.42, easing: 'ease-in', fill: 'forwards' });
+    for (const x of ent.querySelectorAll('.ent-word,.ent-tag,.ent-zh,.ent-foot')) {
+      const { opacity, transform } = getComputedStyle(x);
+      const start = transform === 'none' ? '' : `${transform} `;
+      x.animate([{ opacity, transform }, { opacity: 0, transform: `${start}translateY(-12px)` }], { duration: D * 0.42, easing: 'ease-in', fill: 'forwards' });
+    }
     const from = mark.getBoundingClientRect(), to = target && target.getBoundingClientRect(), box = ent.getBoundingClientRect();
     let last;
     if (to && to.width > 4 && from.width > 4) {
@@ -164,6 +179,7 @@
   };
   raf = requestAnimationFrame(frame);
   // a hidden tab gets no frames: finish quietly so the page is ready when the visitor comes back
-  document.addEventListener('visibilitychange', () => { if (document.hidden && !gone) cleanup(); });
+  const onVisibility = () => { if (document.hidden) cleanup(); };
+  document.addEventListener('visibilitychange', onVisibility);
   window.MOLASTRIA_ENTRANCE = { skip: () => exit(true), mode };
 })();

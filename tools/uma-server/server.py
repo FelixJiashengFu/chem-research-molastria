@@ -1,9 +1,8 @@
 """MolAstria online models: the site owner's GPU, open to visitors through the account service.
 
 Runs on the owner's computer in the UMA environment. Cloudflare Tunnel connects it to the account Worker
-(deploy/account-worker.js, routes /uma/*), which checks the calling site, limits jobs per visitor, decides who may
-use which model (ANI-2x is for Pro members, the rest is free), counts the jobs, blocks embargoed regions and adds the
-shared secret; this service accepts nothing without that secret and listens on 127.0.0.1 only.
+(deploy/account-worker.js, routes /uma/* and /v1/*), which checks the calling site or API key, enforces model licence
+terms and quotas, and adds the shared secret. This service requires that secret and listens on 127.0.0.1 only.
 
     python -X utf8 tools/uma-server/server.py [--port 8765] [--device auto|cuda|cpu] [--mace-python PATH]
         [--aimnet-python PATH] [--molnextr-python PATH] [--xtb PATH] [--dbcata-python PATH --dbcata-dir PATH]
@@ -28,13 +27,13 @@ the structures, sites, heuristics and energies are dbcata_core.py. A model whose
 simply reported as not ready. Every model is one ASE calculator (charge and spin multiplicity in atoms.info), and every
 calculation is written once against that calculator in chemjobs.py.
 
-Queues: every model has its own queue and computes one job at a time, so a model serves one visitor at a time.
-Ten lanes run side by side: the fairchem models (they take turns on one GPU worker; UMA-S 1.2.1 stays loaded, two
+Queues: models in a lane share one queue, with one job running at a time per lane. Ten lanes run side by side:
+the fairchem models (they take turns on one GPU worker; UMA-S 1.2.1 stays loaded, two
 others are kept), ANI-2x, the MACE models (one GPU process, taking turns), AIMNet2 (its own GPU process), MolNexTR
 (its own GPU process), xTB (the CPU), OpenMM (protein MD), quacc (its recipes, on the CPU), phonopy-EMT phonons (the
 CPU) and DBCata (one GPU process with DBCata and UMA-S 1.1). A visitor has at
 most one job waiting or running at a time (the account service passes a hashed visitor id, never the IP).
-Finished jobs are cached by model, job, input (canonical SMILES or a hash of the XYZ), charge, spin and params.
+Finished results are cached in memory and SQLite by model, job, input, charge, spin and params.
 
 The secret is read from tools/uma-server/secret.local (written by new-secret.mjs, kept out of git) or from the
 environment variable MOLASTRIA_UMA_SECRET (with --fake the environment variable comes first, for tests).
@@ -202,6 +201,10 @@ DBCATA_LOAD = 600  # seconds DBCata, its classifier and UMA may take to load
 
 class BadRequest(ValueError):
     pass
+
+
+def reject_json_constant(value):
+    raise ValueError(f"{value} is not valid JSON")
 
 
 def uma_settings():
@@ -701,7 +704,7 @@ class CacheStore:
             if not isinstance(k, str):
                 continue
             try:
-                rows.append((k, json.dumps(v), base_ts + idx * 1e-3))
+                rows.append((k, json.dumps(v, allow_nan=False), base_ts + idx * 1e-3))
             except (TypeError, ValueError):
                 continue
         try:
@@ -734,7 +737,9 @@ class CacheStore:
             return cache
         for key, payload in reversed(rows):
             try:
-                cache[key] = json.loads(payload)
+                result = json.loads(payload, parse_constant=reject_json_constant)
+                if isinstance(result, dict):
+                    cache[key] = result
             except ValueError:
                 continue
         try:
@@ -820,12 +825,15 @@ class Service:
             except Exception as e:  # noqa: BLE001
                 self.errors["dbcata"] = f"{type(e).__name__}: {e}"[:400]
         else:
-            import torch
+            self.device = "cpu"
+            try:
+                import torch
 
-            if self.device_wanted in ("auto", "cuda") and torch.cuda.is_available():
-                self.device, self.gpu = "cuda", torch.cuda.get_device_name(0)
-            else:
-                self.device = "cpu"
+                if self.device_wanted in ("auto", "cuda") and torch.cuda.is_available():
+                    self.gpu = torch.cuda.get_device_name(0)
+                    self.device = "cuda"
+            except Exception as e:  # torch/CUDA is optional for separate worker processes and CPU tools
+                print(f"Warning: could not initialize PyTorch device: {e}", file=sys.stderr, flush=True)
             for lane, make in (("fair", lambda: FairchemBackend(self.device)), ("ani", lambda: AniBackend(self.device)),
                                ("mace", lambda: MaceBackend(self.mace_python)),
                                ("aimnet", lambda: AimnetBackend(self.aimnet_python)),
@@ -958,17 +966,10 @@ class Service:
 
                 try:
                     result = self.compute(spec, cj.Budget(TIME_LIMITS.get(spec["job"], DEFAULT_LIMIT), report))
-                    key = job["key"]
-                    evicted = []
+                    self.save_cache(job["key"], result)
                     with self.lock:
                         job.update(status="done", result=result)
-                        self.cache[key] = result
-                        self.cache.move_to_end(key)
-                        while len(self.cache) > self.cache_max:
-                            evicted_key, _ = self.cache.popitem(last=False)
-                            evicted.append(evicted_key)
                         self.done += 1
-                    self.save_cache(key, result, evicted)
                 except Exception as e:  # noqa: BLE001 - one bad molecule must not stop the service
                     with self.lock:
                         job.update(status="error", error=f"{type(e).__name__}: {e}"[:300])
@@ -1076,20 +1077,19 @@ class Service:
         out["seconds"] = round(time.time() - t, 1)
         return out
 
-    def save_cache(self, key=None, result=None, evicted=()):
-        # Serialize only the single new result outside self.lock, then persist incrementally under self.save_lock.
-        if key is None:
-            with self.lock:
-                if not self.cache:
-                    return
-                key = next(reversed(self.cache))
-                result = self.cache[key]
-        try:
-            payload = json.dumps(result)
-        except (TypeError, ValueError) as e:
-            print(f"Warning: failed to serialize cache entry {key}: {e}", file=sys.stderr, flush=True)
-            return
+    def save_cache(self, key, result):
+        # Validate before publishing a result. JSON clients cannot consume NaN or Infinity.
+        payload = json.dumps(result, allow_nan=False)
         with self.save_lock:
+            # Keep disk writes in the same order as in-memory evictions across lanes.
+            # Reads can continue while SQLite writes the single new result.
+            evicted = []
+            with self.lock:
+                self.cache[key] = result
+                self.cache.move_to_end(key)
+                while len(self.cache) > self.cache_max:
+                    evicted_key, _ = self.cache.popitem(last=False)
+                    evicted.append(evicted_key)
             try:
                 self.cache_store.put(key, payload, evicted)
             except (OSError, sqlite3.Error) as e:
@@ -1131,9 +1131,14 @@ class Service:
 
         def charge_spin(default_charge, default_spin):
             try:
-                charge = int(body.get("charge", default_charge))
-                spin = int(body.get("spin", default_spin(charge)))
-            except (TypeError, ValueError):
+                raw_charge = body.get("charge", default_charge)
+                charge = int(raw_charge)
+                raw_spin = body.get("spin", default_spin(charge))
+                spin = int(raw_spin)
+                for raw, number in ((raw_charge, charge), (raw_spin, spin)):
+                    if isinstance(raw, bool) or (isinstance(raw, float) and raw != number):
+                        raise ValueError
+            except (OverflowError, TypeError, ValueError):
                 raise BadRequest("charge and spin must be integers") from None
             if not (-2 <= charge <= 2 and 1 <= spin <= 4):
                 raise BadRequest("charge must be -2..2 and spin multiplicity 1..4")
@@ -1214,13 +1219,18 @@ class Service:
                 raise BadRequest(f"at most {MAX_HEAVY} heavy atoms and {MAX_ATOMS} atoms in all")
             check_elements(a.GetSymbol() for a in mol.GetAtoms())
             radicals = Descriptors.NumRadicalElectrons(mol)
-            charge, spin = charge_spin(Chem.GetFormalCharge(mol), lambda _: radicals + 1)
+            symbols = [a.GetSymbol() for a in mol_h.GetAtoms()]
+            formal_charge = Chem.GetFormalCharge(mol)
+            charge, spin = charge_spin(
+                formal_charge, lambda q: radicals + 1 if q == formal_charge else 1 + cj.electrons(symbols, q) % 2,
+            )
             if not m["charged"] and (charge != 0 or spin != 1 or radicals):
                 raise BadRequest(f"{m['name']} handles neutral closed-shell molecules only")
             if m.get("closed") and (spin != 1 or radicals):
                 raise BadRequest(f"{m['name']} handles closed-shell molecules only (ions are fine, radicals are not)")
+            if not cj.spin_fits(symbols, charge, spin):
+                raise BadRequest("this charge and spin multiplicity do not fit the number of electrons")
             canonical = Chem.MolToSmiles(mol)
-            symbols = [a.GetSymbol() for a in mol_h.GetAtoms()]
             # Atom indices in params follow the SMILES as sent, so those jobs build the molecule from it (and cache
             # by it); the others from the canonical SMILES, as before.
             source = smiles if job in INDEX_JOBS else canonical
@@ -1323,14 +1333,15 @@ class Service:
         except BadRequest as e:
             return 400, {"error": str(e)}
         # v3: input, charge, spin and params all decide the answer; results cached before v3 lack the new fields.
-        # adsgen v4: landing, same_as and distinct (2026-11-23).
-        key = "|".join(["v4" if job == "adsgen" else "v3", model, job, spec.pop("input"), str(spec["charge"]), str(spec["spin"]),
+        # v4: adsgen landing/same_as/distinct and the scan-specific LBFGS step size.
+        key = "|".join(["v4" if job in ("adsgen", "scan") else "v3", model, job, spec.pop("input"), str(spec["charge"]), str(spec["spin"]),
                         json.dumps(spec["params"], sort_keys=True)])
         lane = m["lane"]
         with self.lock:
-            if key in self.cache:
+            cached = self.cache.get(key)
+            if cached is not None and self.fake == (cached.get("fake") is True):
                 self.cache.move_to_end(key)
-                return 200, {"status": "done", "cached": True, "result": self.cache[key]}
+                return 200, {"status": "done", "cached": True, "result": cached}
             for jid, v in self.jobs.items():  # the same job already waiting or running
                 if v["key"] == key and v["status"] in ("queued", "running"):
                     return 202, self.view(jid)
@@ -1341,8 +1352,9 @@ class Service:
             jid = secrets.token_hex(8)
             self.jobs[jid] = {"key": key, "who": who, "status": "queued", "created": time.time(), "lane": lane, "spec": spec}
             self.queues[lane].append(jid)
+            view = self.view(jid)
         self.wakes[lane].set()
-        return 202, self.view(jid)
+        return 202, view
 
     def view(self, jid):
         v = self.jobs.get(jid)
@@ -1372,7 +1384,7 @@ class Service:
                 models[mid] = {"ready": self.ready(mid), "jobs": self.jobs_of(mid), "queue": waiting,
                                "running": bool(run and self.jobs.get(run, {}).get("spec", {}).get("model") == mid)}
             return {"ok": not self.loading and bool(self.backends), "api": 3, "ready": bool(self.backends),
-                    "loading": self.loading, "errors": self.errors, "model": UMA, "device": self.device, "gpu": self.gpu,
+                    "loading": self.loading, "errors": dict(self.errors), "model": UMA, "device": self.device, "gpu": self.gpu,
                     "queue": sum(len(q) for q in self.queues.values()), "running": any(self.running.values()),
                     "done": self.done, "cached": len(self.cache), "models": models}
 
@@ -1386,7 +1398,7 @@ def make_handler(service, secret):
             pass
 
         def reply(self, status, data):
-            raw = json.dumps(data).encode("utf-8")
+            raw = json.dumps(data, allow_nan=False).encode("utf-8")
             self.send_response(status)
             self.send_header("Content-Type", "application/json")
             self.send_header("Content-Length", str(len(raw)))
@@ -1417,16 +1429,23 @@ def make_handler(service, secret):
                 return
             if self.path != "/jobs":
                 return self.reply(404, {"error": "not found"})
-            n = int(self.headers.get("Content-Length") or 0)
+            try:
+                n = int(self.headers.get("Content-Length") or 0)
+                if n < 0:
+                    raise ValueError
+            except ValueError:
+                return self.reply(400, {"error": "invalid Content-Length"})
             if n > OCSR_BODY:
                 return self.reply(413, {"error": "request too large"})
             try:
-                body = json.loads(self.rfile.read(n) or b"{}")
+                body = json.loads(self.rfile.read(n) or b"{}", parse_constant=reject_json_constant)
             except ValueError:
                 return self.reply(400, {"error": "not JSON"})
             if n > MAX_BODY and not (isinstance(body, dict) and body.get("job") == "ocsr"):
                 return self.reply(413, {"error": "request too large"})  # only image jobs may be this large
-            status, data = service.submit(body if isinstance(body, dict) else {})
+            if not isinstance(body, dict):
+                return self.reply(400, {"error": "request must be a JSON object"})
+            status, data = service.submit(body)
             self.reply(status, data)
 
     return Handler

@@ -11,7 +11,7 @@
 
   // 样式表：和本文件同目录
   const me = document.currentScript;
-  if (me && !document.querySelector('link[data-cite-css]')) {
+  if (me?.src && !document.querySelector('[data-cite-css]')) {
     const l = document.createElement('link');
     l.rel = 'stylesheet'; l.href = new URL('cite.css', me.src).href; l.dataset.citeCss = '';
     document.head.append(l);

@@ -178,7 +178,7 @@ sequenceDiagram
 | --- | --- | --- |
 | `.github/workflows/pages.yml` | 推到 `main` | 测试、生成 SEO 页、发布网站 |
 | `.github/workflows/desktop.yml` | 推 `desktop-v*` 标签 | 构建 Win/Mac，签名，发布 Release 和 `latest.json` |
-| `.github/workflows/refresh-data.yml` | 每周四 13:00（UTC），也可手动运行 | 爬取各来源、合并目录、刷新 ChemRxiv，`tools/check-catalogue.mjs` 检查条目没有大幅减少；再核对训练页的模型（`tools/train-models.mjs`）、导入 OpenChemIndex 的每周快照（`maintenance/import_openchemindex.py` 写 `public/open-chem-index/catalog.js`），有变化就提交并触发网站发布 |
+| `.github/workflows/refresh-data.yml` | 每周四 13:00（UTC），也可手动运行 | 爬取各来源（含 ChemRxiv）、统一合并目录；`tools/check-catalogue.mjs` 检查条数、来源、ID 和快照一致性；再核对训练页的模型（`tools/train-models.mjs`）、导入 OpenChemIndex 的每周快照（`maintenance/import_openchemindex.py` 写 `catalog-meta.json`、`catalog-search.json` 和详情分片），有变化就提交并触发网站发布 |
 | `.github/workflows/atlas-sync.yml` | 每 30 分钟（23、53 分），图谱仓库推送后也会派发，也可手动运行 | 研究图谱仓库 main 有新提交时重新复制 `public/research-atlas/app/`，浏览器检查后提交并触发网站发布 |
 | `.github/workflows/handbook.yml` | 改了讲解手册正文或 `tools/handbook-calcs.py` 的 PR 和推送，也可手动运行（勾 solid 加算硅能带） | 用 PySCF 重算第 12–16 类五章的算例并对照章里的数字 |
 | `.github/workflows/codeql.yml` | 推到 `main`、PR、每周三 20:15（UTC） | GitHub CodeQL 代码扫描 |

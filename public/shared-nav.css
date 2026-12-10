@@ -41,7 +41,7 @@
   --glass-tint:rgb(52 66 58/.55);--glass-tint-2:rgb(20 28 24/.32);--glass-rim:rgb(255 255 255/.14);--glass-hi:rgb(255 255 255/.22);--glass-shade:rgb(0 0 0/.6);
   --glass-tile:rgb(255 255 255/.12);--glass-tile-2:rgb(255 255 255/.04);
 }
-html{background:var(--paper);scroll-padding-top:calc(var(--cr-nav-height,64px) + 16px)}
+html{background:var(--paper);scroll-padding-top:calc(var(--cr-nav-height,64px) + 16px);--cr-layout-height:calc(100dvh / var(--cr-interface-zoom,1));--cr-layout-nav:var(--cr-nav-height,64px)}
 ::selection{background:color-mix(in srgb,var(--accent-2) 30%,transparent)}
 
 /* 顶栏 */
@@ -57,6 +57,7 @@ html{background:var(--paper);scroll-padding-top:calc(var(--cr-nav-height,64px) +
 .cr-word i{font-style:italic;letter-spacing:.4px}
 .cr-lang{font:700 12px/1 var(--font-sans);letter-spacing:.5px}
 .cr-brand small{display:block!important;font-size:10px!important;letter-spacing:1.6px;color:var(--muted)!important;margin-top:3px}
+.cr-hide-tagline .cr-brand small{display:none!important}
 .cr-new{display:inline-block;margin-left:5px;padding:0 5px;border-radius:3px;background:var(--gold);color:#fff;font-size:9.5px;line-height:15px;vertical-align:1px;letter-spacing:.5px}
 /* 导航：见文件末尾“全站导航” */
 .cr-tools{display:flex;align-items:center;gap:6px;flex:none}
@@ -303,7 +304,7 @@ a:hover .ico-up,button:hover .ico-up,a:focus-visible .ico-up,button:focus-visibl
 
 /* Display settings (shared-nav.js): reading text size scales <main>; the typeface replaces --font-sans on every page.
    Interface scale is CSS zoom on <html> (website, iPad home-screen app) or the WebView's own zoom (desktop app). */
-main{zoom:var(--cr-text-zoom,1)}
+main{zoom:var(--cr-text-zoom,1);--cr-layout-height:calc(100dvh / var(--cr-interface-zoom,1) / var(--cr-text-zoom,1));--cr-layout-nav:calc(var(--cr-nav-height,64px) / var(--cr-text-zoom,1))}
 :root[data-font=system]{--font-sans:system-ui,-apple-system,"Segoe UI","PingFang SC","Microsoft YaHei",sans-serif}
 :root[data-font=serif]{--font-sans:"Songti SC","Noto Serif SC","Source Han Serif SC",STSong,SimSun,Georgia,serif}
 :root[data-font=kai]{--font-sans:"Kaiti SC",STKaiti,KaiTi,"Kaiti TC",serif}
@@ -386,7 +387,8 @@ main{zoom:var(--cr-text-zoom,1)}
 @media (prefers-reduced-motion:reduce){.cr-arrange,.cr-arr-glass,.cr-arr-tile,.cr-pins a,.cr-mega,.cr-mega *{transition:none!important;animation:none!important}}
 
 /* 品牌说明（每页一行，见 TRADEMARKS.md） */
-.cr-legal{clear:both;max-width:1200px;margin:22px auto 10px;padding:0 16px;font:12px/1.7 var(--font-sans);color:var(--muted);text-align:center}
+.cr-legal{box-sizing:border-box;clear:both;max-width:1200px;margin:22px auto 10px;padding:0 16px;font:12px/1.7 var(--font-sans);color:var(--muted);text-align:center}
+footer:has(>.cr-legal){flex-wrap:wrap}
 footer>.cr-legal{flex:1 0 100%;grid-column:1/-1;width:100%}
 .cr-legal-foot{display:block}
 .cr-legal a{color:inherit;text-decoration:underline;text-underline-offset:2px}
@@ -524,7 +526,8 @@ footer>.cr-legal{flex:1 0 100%;grid-column:1/-1;width:100%}
   .cr-rank-cell .cr-item-d{white-space:normal}
   .cr-enter-hint{display:none!important}
   .cr-mega-foot small{display:none}
-  .cr-menu-btn{flex:none}
+  .cr-menu-btn{flex:0 1 auto;min-width:0}
+  .cr-menu-btn>svg,.cr-menu-btn>span{flex:none}
   .cr-pins{flex:1;overflow-x:auto;scrollbar-width:none;border-left:0;margin-left:0;padding-left:2px}
   .cr-pins::-webkit-scrollbar{display:none}
   .cr-pins a{font-size:12.5px;padding:8px 9px}

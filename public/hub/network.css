@@ -22,7 +22,7 @@
 .selected-info{margin-top:12px;border:1px dashed var(--line-strong);border-radius:6px;padding:12px 14px;color:var(--muted);
   font-size:13.5px;line-height:1.7;background:var(--surface-2)}
 .selected-info b{color:var(--ink)}
-.net-results-panel{max-height:calc(100vh - 96px);display:flex;flex-direction:column;position:sticky;top:76px}
+.net-results-panel{max-height:calc(var(--cr-layout-height,100vh) - var(--cr-layout-nav,64px) - 32px);display:flex;flex-direction:column;position:sticky;top:calc(var(--cr-layout-nav,64px) + 12px)}
 .net-results-panel h3{margin:0 0 10px}
 .breakdown{display:flex;gap:6px;flex-wrap:wrap;margin-bottom:10px}
 .breakdown .bd{font-size:11.5px;border:1px solid var(--line);border-radius:999px;padding:3px 9px;color:var(--muted)}
@@ -63,7 +63,7 @@
 .network-skip:focus{top:12px}
 .net-graph-head h2,.net-results-panel h2{margin:0;font-size:18px}
 .net-results-panel h2{margin-bottom:10px;line-height:1.5}
-.net-graph-panel,.net-results-panel{top:86px}
+.net-graph-panel,.net-results-panel{top:calc(var(--cr-layout-nav,64px) + 16px)}
 .node-picker{min-width:180px;max-width:100%}
 .node-picker select{max-width:280px;width:100%}
 #graph{touch-action:none}

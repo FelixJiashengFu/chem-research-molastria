@@ -4,6 +4,7 @@
 //   node tools/e2e/run.mjs          all checks
 //   node tools/e2e/run.mjs vip      only checks whose name contains "vip"
 //   node tools/e2e/run.mjs --net    also run a real PreprintRadar search (calls Crossref and DataCite)
+//   E2E_CHROME=/usr/bin/chromium node tools/e2e/run.mjs   use an alternate Chromium binary
 import { spawn, spawnSync } from 'node:child_process';
 import { randomBytes } from 'node:crypto';
 import { mkdtempSync, readFileSync, rmSync } from 'node:fs';
@@ -101,6 +102,64 @@ check('every main page loads without script errors', async () => {
     await p.context().close();
   }
 });
+check('route resilience: deep 404 returns to the same site, and narrow headers fit both languages', async () => {
+  for (const colorScheme of ['light', 'dark']) {
+    const p = await open({ viewport: { width: 320, height: 740 }, colorScheme, reducedMotion: 'reduce' });
+    for (const width of [320, 360]) {
+      await p.setViewportSize({ width, height: 740 });
+      for (const lang of ['zh', 'en']) {
+        const response = await go(p, `/missing/deep/link?lang=${lang}`);
+        assert.equal(response.status(), 404);
+        const toc = p.locator('main .rs-types a[href="/manual/"]');
+        assert.equal(new URL(await toc.evaluate((a) => a.href)).origin, SITE);
+        await toc.click();
+        await p.waitForURL(`${SITE}/manual/`);
+        await p.waitForSelector('#guide-article h1');
+        assert.equal(await p.getAttribute('html', 'lang'), lang === 'en' ? 'en' : 'zh-CN');
+        const layout = await p.evaluate(() => ({ width: document.documentElement.scrollWidth, account: document.querySelector('#cr-acct').getBoundingClientRect().right }));
+        assert.ok(layout.width <= width && layout.account <= width, `${width}px ${lang} ${colorScheme}: ${JSON.stringify(layout)}`);
+      }
+    }
+    await finish(p);
+  }
+});
+
+check('route resilience: single-file edition opens bundled directory links and sends the Model API link online', async () => {
+  const dir = mkdtempSync(join(tmpdir(), 'molastria-single-'));
+  const out = join(dir, 'site.html');
+  try {
+    const build = spawnSync('deno', ['run', '--allow-read', '--allow-write', 'tools/bundle-single.ts', out], { cwd: ROOT, encoding: 'utf8' });
+    assert.equal(build.status, 0, build.stderr || build.error?.message);
+    const p = await open({ reducedMotion: 'reduce' });
+    await p.context().route(`${SITE}/single-file-test.html`, (route) => route.fulfill({ path: out, contentType: 'text/html' }));
+    await p.context().route('https://molastria.com/models/index.html', (route) => route.fulfill({ body: 'Model API online' }));
+    await go(p, '/single-file-test.html#page=constructor');
+    const f = p.frameLocator('#site');
+    await f.locator('.cr-header').waitFor();
+    await f.locator('.cr-brand').evaluate((brand) => {
+      brand.setAttribute('href', 'manual/?q=$&#p11c-cat17');
+      brand.click();
+    });
+    await p.waitForURL(/#page=manual&/);
+    await f.locator('#guide-article h1').waitFor();
+    assert.match(await f.locator('#guide-article h1').textContent(), /多模态/);
+    const [online] = await Promise.all([
+      p.waitForEvent('popup'),
+      f.locator('#guide-article a[href="../models/index.html"]').first().click(),
+    ]);
+    await online.waitForURL('https://molastria.com/models/index.html');
+    const shared = new URLSearchParams({ page: 'manual', query: '?lang=en', anchor: '#p11c-cat17' });
+    await go(p, `/single-file-test.html#${shared}`);
+    await f.locator('html[lang=en] #guide-article h1').waitFor();
+    await f.locator('#cr-lang').click();
+    await f.locator('html[lang=zh-CN] #guide-article h1').waitFor();
+    assert.equal(new URLSearchParams(new URL(p.url()).hash.slice(1)).get('anchor'), '#p11c-cat17');
+    await finish(p);
+  } finally {
+    rmSync(dir, { recursive: true, force: true });
+  }
+});
+
 check('home page: English title, bilingual description, and square icons Google can use (48 px multiples)', async () => {
   const p = await open();
   await go(p, '/index.html');
@@ -185,7 +244,7 @@ check('home entrance: full on a first visit, brief in a later session, none with
   assert.deepEqual(box.slice(0, 2), box.slice(2), 'the sheet covers the window');
   assert.equal(await p.evaluate(() => getComputedStyle(document.querySelector('.intro-copy h1')).opacity), '0', 'the hero waits behind the sheet');
   await p.waitForFunction(() => document.documentElement.dataset.entranceState === 'done', null, { timeout: 8000 });
-  assert.equal(await p.$('#entrance'), null);
+  assert.equal(await p.locator('#entrance').count(), 0);
   await p.waitForFunction(() => getComputedStyle(document.querySelector('.metrics')).opacity === '1', null, { timeout: 5000 });
   assert.equal(await p.evaluate(() => getComputedStyle(document.querySelector('.intro-copy h1')).transform), 'none');
   // Same session: nothing. A later session in the same browser: the brief one. Deep links: nothing.
@@ -204,21 +263,23 @@ check('home entrance: full on a first visit, brief in a later session, none with
   // Replay link (?intro=1), skipping with a key, and where the flying mark ends: on the header's mark, also under zoom.
   for (const zoom of ['1', '1.25']) {
     p = await open({ init: `try { localStorage.setItem('molastria-zoom', '${zoom}'); } catch (e) {}` });
-    await go(p, '/index.html?intro=1');
+    await p.goto(`${SITE}/index.html?intro=1`, { waitUntil: 'domcontentloaded' });
     assert.equal(await p.evaluate(() => location.search), '', 'intro=1 leaves the address');
     assert.equal(await p.evaluate(() => document.documentElement.dataset.entranceState), 'playing');
-    const end = await p.evaluate(() => new Promise((done) => {
-      let last = null;
-      const tick = () => {
-        const m = document.querySelector('.ent-mark'), t = document.querySelector('.cr-header .cr-mark');
-        if (m && t) { const a = m.getBoundingClientRect(), b = t.getBoundingClientRect(); last = [a.left - b.left, a.top - b.top, a.width - b.width]; }
-        if (document.documentElement.dataset.entranceState === 'done') return done(last);
-        requestAnimationFrame(tick);
-      };
+    const end = await p.evaluate(() => {
+      const mark = document.querySelector('.ent-mark'), target = document.querySelector('.cr-header .cr-mark');
+      if (!mark || !target) return null;
       dispatchEvent(new KeyboardEvent('keydown', { key: 'Enter' }));
-      tick();
-    }));
+      const [flight] = mark.getAnimations();
+      if (!flight) return null;
+      // The sheet is removed as soon as its own animation ends. Seek the flying mark to its
+      // last keyframe so the measured position is independent of the last frame the browser paints.
+      flight.finish();
+      const a = mark.getBoundingClientRect(), b = target.getBoundingClientRect();
+      return [a.left - b.left, a.top - b.top, a.width - b.width];
+    });
     assert.ok(end && end.every((d) => Math.abs(d) < 1.5), `zoom ${zoom}: the mark lands on the header's mark, off by ${end}`);
+    await p.waitForFunction(() => document.documentElement.dataset.entranceState === 'done');
     await finish(p);
   }
   // Reduced motion and the "logo animation" switch: no entrance, even when asked for by address only the former holds.
@@ -229,6 +290,34 @@ check('home entrance: full on a first visit, brief in a later session, none with
   p = await open({ init: () => { Object.defineProperty(Navigator.prototype, 'webdriver', { get: () => false }); try { localStorage.setItem('chemhub-logo-motion', 'off'); } catch (e) {} } });
   await go(p, '/index.html');
   assert.equal(await p.evaluate(() => document.documentElement.dataset.entrance), undefined);
+  await finish(p);
+});
+check('home entrance: sharp wordmark and high-density sky on a zoomed phone, no text flash on a quick skip', async () => {
+  const p = await open({
+    viewport: { width: 390, height: 844 }, deviceScaleFactor: 3, isMobile: true, hasTouch: true,
+    init: () => localStorage.setItem('molastria-zoom', '1.1'),
+  });
+  await p.goto(SITE + '/index.html?intro=1', { waitUntil: 'domcontentloaded' });
+  await p.waitForFunction(() => window.MOLASTRIA_ENTRANCE && document.querySelector('.ent-sky').width !== 300);
+  const paint = await p.$eval('#entrance', (ent) => {
+    const animations = ent.getAnimations({ subtree: true });
+    for (const a of animations) { a.pause(); a.currentTime = 1860; }
+    const canvas = ent.querySelector('.ent-sky'), rect = canvas.getBoundingClientRect();
+    const filters = [...ent.querySelectorAll('.ent-word span')].map((span) => getComputedStyle(span).filter);
+    const result = {
+      filters, backing: [canvas.width, canvas.height],
+      physical: [Math.round(rect.width * devicePixelRatio), Math.round(rect.height * devicePixelRatio)],
+    };
+    for (const a of animations) a.currentTime = 100;
+    window.MOLASTRIA_ENTRANCE.skip();
+    const tagline = ent.querySelector('.ent-tag');
+    result.skipOpacity = tagline.getAnimations().find((a) => !a.animationName)?.effect.getKeyframes()[0].opacity;
+    return result;
+  });
+  assert.deepEqual(paint.filters, ['none', 'none'], 'both wordmark runs stay sharp during the wipe');
+  assert.deepEqual(paint.backing, paint.physical, 'canvas uses the displayed box at device density');
+  assert.equal(paint.skipOpacity, '0', 'skipping before the tagline starts does not flash it');
+  await p.waitForFunction(() => document.documentElement.dataset.entranceState === 'done');
   await finish(p);
 });
 check('pricing page: content free, three allowances, everything marked available exists', async () => {
@@ -634,9 +723,15 @@ check('OpenChemIndex: homepage handoff, real catalogue records, bilingual filter
   await p.selectOption('#domain', 'quantum-chemistry');
   await p.selectOption('#platform', 'github');
   await p.click('[data-view="known"]');
+  assert.equal(new URL(p.url()).searchParams.get('view'), 'known');
+  await p.context().route('**/open-chem-index/catalog-search.json', async (route) => {
+    await new Promise((resolve) => setTimeout(resolve, 600));
+    await route.continue();
+  });
   await p.reload();
   assert.equal(await p.inputValue('#domain'), 'quantum-chemistry');
   assert.equal(await p.getAttribute('[data-view="known"]', 'aria-pressed'), 'true');
+  await p.waitForSelector('#browser:not([hidden])');
   if (process.env.MOLASTRIA_SHOTS) await p.screenshot({ path: join(process.env.MOLASTRIA_SHOTS, 'openchem-zh.png') });
   await first.locator('aside a').click();
   await p.waitForSelector('#details[open]');
@@ -666,28 +761,24 @@ check('OpenChemIndex: homepage handoff, real catalogue records, bilingual filter
 check('OpenChemIndex: sharded bootstrap payload stays under 500 KiB and loads search dataset lazily', async () => {
   const p = await open();
   const responses = [];
-  p.on('response', async (res) => {
-    try {
-      const body = await res.body();
-      responses.push({ url: res.url(), bytes: body.length });
-    } catch { /* ignore aborted */ }
-  });
+  p.on('response', (res) => responses.push(res));
   await go(p, '/open-chem-index/index.html');
   await p.waitForSelector('#browser:not([hidden])');
   assert.equal(await p.locator('.entry').count(), 30);
-  const initialTotal = responses.reduce((sum, r) => sum + r.bytes, 0);
+  const initialSizes = await Promise.all(responses.map((res) => res.body().then((body) => body.length, () => 0)));
+  const initialTotal = initialSizes.reduce((sum, bytes) => sum + bytes, 0);
   assert.ok(initialTotal < 500 * 1024, `expected default load under 500 KiB, got ${(initialTotal / 1024).toFixed(1)} KiB`);
-  assert.equal(responses.some(r => r.url.includes('catalog-meta.json')), true, 'should fetch catalog-meta.json');
-  assert.equal(responses.some(r => r.url.includes('catalog-search.json')), false, 'should not fetch catalog-search.json on default load');
-  assert.equal(responses.some(r => r.url.includes('/shards/')), false, 'should not fetch any shard on default load');
+  assert.equal(responses.some(r => r.url().includes('catalog-meta.json')), true, 'should fetch catalog-meta.json');
+  assert.equal(responses.some(r => r.url().includes('catalog-search.json')), false, 'should not fetch catalog-search.json on default load');
+  assert.equal(responses.some(r => r.url().includes('/shards/')), false, 'should not fetch any shard on default load');
   const top1 = await p.locator('.entry h3').first().innerText();
   await p.click('#next');
   await p.waitForFunction((prev) => document.querySelector('.entry h3')?.textContent !== prev, top1);
-  assert.equal(responses.some(r => r.url.includes('shards/p-000.json')), true, 'should fetch shards/p-000.json on page 2');
-  assert.equal(responses.some(r => r.url.includes('catalog-search.json')), false, 'should still not fetch catalog-search.json on unfiltered page 2');
+  assert.equal(responses.some(r => r.url().includes('shards/p-000.json')), true, 'should fetch shards/p-000.json on page 2');
+  assert.equal(responses.some(r => r.url().includes('catalog-search.json')), false, 'should still not fetch catalog-search.json on unfiltered page 2');
   await p.fill('#query', 'pyscf');
   await p.waitForFunction(() => document.querySelector('.entry h3 a')?.getAttribute('href') === 'https://github.com/pyscf/pyscf');
-  assert.equal(responses.filter(r => r.url.includes('catalog-search.json')).length, 1, 'should fetch catalog-search.json once on search');
+  assert.equal(responses.filter(r => r.url().includes('catalog-search.json')).length, 1, 'should fetch catalog-search.json once on search');
   await finish(p);
 });
 
@@ -2257,7 +2348,8 @@ check('programming: twenty languages, filters and search, the same task in every
 });
 
 check('network: the searched term is the centre, suggestions complete, clicking a node recentres, Back returns', async () => {
-  const p = await open();
+  // Use the static layout so the click test has stable coordinates even when CI renders slowly.
+  const p = await open({ reducedMotion: 'reduce' });
   await go(p, '/hub/network.html?q=Shermo');
   await p.waitForFunction(() => window.MolAstriaNetView?.current().center?.name === 'Shermo');
   assert.equal((await text(p, '#resultTitle')).trim(), 'Shermo');
@@ -2269,7 +2361,7 @@ check('network: the searched term is the centre, suggestions complete, clicking 
   await p.press('#netQ', 'Enter');
   await p.waitForFunction(() => window.MolAstriaNetView.current().center?.name === 'Multiwfn');
   // Clicking a first-ring node on the canvas makes it the centre.
-  await p.waitForFunction(() => window.MolAstriaNetView.settled(), null, { timeout: 15000 });
+  await p.waitForFunction(() => window.MolAstriaNetView.settled());
   await p.locator('#graph').scrollIntoViewIfNeeded();
   const target = await p.evaluate(() => { const v = window.MolAstriaNetView, n = v.nodes().find((x) => x.ring === 1 && x.entity); return { id: n.id, name: n.entity.name, at: v.screenOf(n.id) }; });
   await p.mouse.click(target.at.x, target.at.y);
@@ -2995,7 +3087,7 @@ check('AI panel entrance: the chosen mascot hops in on open (no video), Esc skip
   await p.click('#cr-ai');
   await p.waitForSelector('.cai-drawer[data-open=true]');
   await p.waitForTimeout(300);
-  assert.equal(await p.$('.cai-film:not([hidden])'), null, 'no entrance with the picker switch off');
+  assert.equal(await p.locator('.cai-film:not([hidden])').count(), 0, 'no entrance with the picker switch off');
   await p.evaluate(() => localStorage.removeItem('molastria-ai-intro'));
   // the site's logo-animation switch still turns it off
   await p.keyboard.press('Escape');
@@ -3006,7 +3098,7 @@ check('AI panel entrance: the chosen mascot hops in on open (no video), Esc skip
   await p.click('#cr-ai');
   await p.waitForSelector('.cai-drawer[data-open=true]');
   await p.waitForTimeout(300);
-  assert.equal(await p.$('.cai-film:not([hidden])'), null, 'no entrance with the logo-animation switch off');
+  assert.equal(await p.locator('.cai-film:not([hidden])').count(), 0, 'no entrance with the logo-animation switch off');
   await go(p, '/download/index.html');
   assert.deepEqual(await p.$eval('.dl-intro video', (v) => [v.currentSrc, !!v.getAttribute('poster')]), ['', true], 'download film: poster only');
   await finish(p);
@@ -3096,7 +3188,7 @@ check('download card: bottom-left on web pages, × folds it and is remembered, a
   await p.click('.cr-dl-fab');
   assert.equal(await p.$eval('.cr-dl', (d) => d.dataset.folded), 'false');
   await go(p, '/download/index.html');
-  assert.equal(await p.$('.cr-dl'), null);
+  assert.equal(await p.locator('.cr-dl').count(), 0);
   await finish(p);
   const phone = await open({ viewport: { width: 390, height: 844 } });
   await go(phone, '/index.html');
@@ -3428,10 +3520,16 @@ check('quantum algorithms: ledger, map, circuit simulator, four demos, Shor calc
   assert.ok(await p.evaluate(() => document.documentElement.scrollWidth <= innerWidth), 'no sideways scroll');
   await finish(p);
   const e = await open();
+  await e.route('**/i18n/en.js', (route) => route.abort());
   await go(e, '/quantum/algorithms/index.html?lang=en');
   await e.waitForFunction(() => !document.documentElement.dataset.i18n);
-  await e.waitForTimeout(600);
   assert.equal(await e.title(), 'Quantum Algorithms · MolAstria');
+  assert.match(await text(e, '#qa-crumbs'), /Quantum Carnival/);
+  assert.equal(await e.locator('#qa-ledger-table tbody tr').count(), 14, 'English ledger renders without the site dictionary');
+  const skip = e.locator('.cr-skip[href="#qa-lab"]');
+  assert.equal(await skip.textContent(), 'Skip to the interactive lab');
+  await skip.press('Enter');
+  assert.equal(await e.evaluate(() => document.activeElement.id), 'qa-lab');
   const han = await e.evaluate(() => { const out = [], w = document.createTreeWalker(document.querySelector('main'), NodeFilter.SHOW_TEXT); for (let n = w.nextNode(); n; n = w.nextNode()) if (/[㐀-鿿]/.test(n.nodeValue) && !n.parentElement.closest('script,style,math,[lang="zh-CN"],.fm-au') && n.parentElement.checkVisibility()) out.push(n.nodeValue.trim()); return out; });
   assert.deepEqual(han, [], 'no Chinese left on the English page');
   await finish(e);
@@ -3895,6 +3993,25 @@ check('display settings: scale, reading size and typeface apply, carry to other 
   v = await s();
   assert.deepEqual([v.zoom, v.text], ['', '1']);
   assert.doesNotMatch(v.font, /Songti/);
+  await p.evaluate(() => { localStorage.setItem('molastria-zoom', '2.5'); localStorage.setItem('molastria-text', '1.23'); });
+  await go(p, '/manual/index.html');
+  v = await s();
+  assert.deepEqual([v.zoom, v.text], ['', '1'], 'unsupported saved values use the default without locking the page');
+  await finish(p);
+});
+
+check('display settings: sticky handbook and resource navigation fit inside the scaled viewport', async () => {
+  const p = await open({ viewport: { width: 1280, height: 760 }, init: () => {
+    localStorage.setItem('molastria-zoom', '1.25');
+    localStorage.setItem('molastria-text', '1.2');
+  } });
+  for (const [path, selector] of [['/manual/#p00-cover', '.guide-toc'], ['/guide/', '.sg-toc'], ['/hub/network.html', '.net-results-panel']]) {
+    await go(p, path);
+    await p.locator(selector).waitFor();
+    await p.locator(selector).evaluate((el) => window.scrollTo(0, el.getBoundingClientRect().top + scrollY + 120));
+    const bounds = await p.locator(selector).evaluate((el) => ({ bottom: el.getBoundingClientRect().bottom, limit: innerHeight }));
+    assert.ok(bounds.bottom <= bounds.limit + 1, `${path}: sidebar bottom ${bounds.bottom}, viewport ${bounds.limit}`);
+  }
   await finish(p);
 });
 
@@ -5071,8 +5188,12 @@ check('News explainers: nav entry, item list and filter, six explainers with key
   assert.equal(await p.locator('.nw-card').count(), 6);
   assert.equal(await p.locator('.nw-item').count(), 6);
   assert.deepEqual(await p.locator('.nw-item').evaluateAll((a) => a.map((x) => x.id)), ['n-ilmlip', 'n-dbcata-adsorption', 'n-pd-cage-catalysis', 'n-mof-radical-pairs', 'n-chemeleon', 'n-mof-odmr'], 'newest first');
-  // Briefs: Albert Invent (company numbers all marked as press) and two reviews with checked DOIs
-  assert.equal(await p.locator('.nw-brief').count(), 3);
+  assert.deepEqual(await p.locator('.nw-brief').evaluateAll((briefs) => briefs.map((brief) => brief.id)), [
+    'b-lead-phase-diagram', 'b-false-metallization', 'b-adapt-potentials-catalysis', 'b-unipotbench',
+    'b-albert-series-b', 'b-review-chemrev-2026', 'b-review-acm-2026',
+  ]);
+  assert.match(await text(p, '#b-lead-phase-diagram'), /10\.1021\/acs\.jpcc\.6c05462/);
+  assert.equal(await text(p, '#b-unipotbench [data-kind=preprint]'), '预印本');
   assert.equal(await p.locator('#b-albert-series-b .nw-src[data-s=press]').count(), await p.locator('#b-albert-series-b .nw-facts tr').count());
   assert.match(await text(p, '#b-review-chemrev-2026'), /10\.1021\/acs\.chemrev\.6c00154/);
   assert.match(await text(p, '#b-review-acm-2026'), /10\.1145\/3822503/);
@@ -5135,6 +5256,7 @@ check('News explainers: nav entry, item list and filter, six explainers with key
   await e.waitForTimeout(600);
   await e.evaluate(() => window.MOLASTRIA_NEWS_START());
   assert.match(await text(e, '#nw-h1'), /Chemistry & Materials News/);
+  assert.equal(await text(e, '#b-unipotbench [data-kind=preprint]'), 'Preprint');
   const han = await e.evaluate(() => { const out = [], w = document.createTreeWalker(document.querySelector('main'), NodeFilter.SHOW_TEXT); for (let n = w.nextNode(); n; n = w.nextNode()) if (/[㐀-鿿]/.test(n.nodeValue) && !n.parentElement.closest('script,style,math') && n.parentElement.checkVisibility()) out.push(n.nodeValue.trim()); return out; });
   assert.deepEqual(han, [], 'no Chinese left on the English page');
   await finish(e);
@@ -5266,7 +5388,6 @@ check('quantum biology: under Quantum Carnival, seven directions, evidence ledge
   const p = await open();
   await go(p, '/quantum/biology/index.html');
   const setRange = (sel, v) => p.$eval(sel, (el, val) => { el.value = val; el.dispatchEvent(new Event('input', { bubbles: true })); }, String(v));
-  const settle = () => p.waitForTimeout(80); // demos redraw on the next animation frame
   assert.equal(await p.getAttribute('body', 'data-section'), 'quantum', 'part of Quantum Carnival');
   assert.equal(await p.locator('.cr-header a[data-id=quantumbio]').count(), 0, 'no nav entry of its own');
   assert.equal(await p.getAttribute('.cr-header a[data-id=quantum]', 'aria-current'), 'page', 'the 量子嘉年华 entry is current');
@@ -5288,8 +5409,8 @@ check('quantum biology: under Quantum Carnival, seven directions, evidence ledge
   assert.match(await text(p, '#e-read'), /99\.02 %/);
   await p.click('#e-coherent');
   assert.match(await text(p, '#e-read'), /90\.56 %/);
-  await p.click('#e-best'); await settle();
-  assert.match(await text(p, '#e-read'), /99\.\d\d %/);
+  await p.click('#e-best');
+  await p.waitForFunction(() => /99\.\d\d %/.test(document.querySelector('#e-read').textContent));
   // Demo 2: radical-pair yield at 30°, then no direction dependence for an isotropic coupling.
   assert.match(await text(p, '#r-read'), /0\.4371/);
   await p.click('#r-iso');
@@ -5299,8 +5420,8 @@ check('quantum biology: under Quantum Carnival, seven directions, evidence ledge
   assert.match(kie, /16\.3[\s\S]*7\.77[\s\S]*0\.183/);
   await p.click('#k-classical');
   assert.match(await text(p, '#k-cap'), /0\.7–1\.2/);
-  await setRange('#k-t', 330); await settle();
-  assert.match(await text(p, '#k-t-v'), /330 K/);
+  await setRange('#k-t', 330);
+  await p.waitForFunction(() => /330 K/.test(document.querySelector('#k-t-v').textContent));
   // Evidence ledger and library filters.
   assert.equal(await p.locator('#qb-ledger-grid .fs-theory').count(), 7);
   await p.click('#qb-ledger-filter .fs-chip[data-kind=contested]');
@@ -6672,7 +6793,10 @@ check('math foundations: probability demos (law of large numbers, CLT) and Lean 
   await r.evaluate(() => { const pn = document.querySelector('#pr-panel'); pn.scrollTop = pn.scrollHeight; });
   await r.click('#pr-dp-play');
   assert.equal(await r.getAttribute('#pr-dp-play', 'aria-pressed'), 'true');
-  await r.waitForTimeout(2500);
+  await r.waitForFunction(() => {
+    const [time, separation] = [...document.querySelectorAll('#pr-dp-read dd')].map((d) => Number(d.dataset.v));
+    return time > 1 && separation > 1e-6;
+  });
   await r.click('#pr-dp-play');
   const v = await r.$$eval('#pr-dp-read dd', (dd) => dd.map((d) => d.dataset.v));
   assert.ok(Number(v[0]) > 1, `time advanced: ${v[0]} s`);
@@ -7040,11 +7164,17 @@ check('chat: a guest reads every room, cannot post, and is offered the sign-in p
   await p.waitForSelector('a.ch-room[data-room="qc"][aria-current="true"]');
   assert.deepEqual(await p.$$eval('a.ch-room[data-kind="official"]', (a) => a.map((x) => x.dataset.room)), ['lobby', 'qc', 'mlip', 'software', 'papers', 'study', 'site']);
   assert.match(await text(p, '.ch-status'), /\d+ 人在线/);
-  assert.equal(await p.$('#ch-input'), null, 'no message box for a guest');
-  assert.match(await p.getAttribute('.ch-compose .ch-cta a.ch-btn', 'href'), /pro\/account\.html/);
-  // Opening a room needs an account too: the dialog says so instead of failing quietly.
+  assert.match(await text(p, '#ch-hint'), /发言需要免费账号/);
+  // Guests can draft, then sign in from the room. Nothing appears in the room log before sign-in.
+  const draft = '访客草稿 · e2e';
+  await p.fill('#ch-input', draft);
+  await p.click('#ch-send');
+  assert.equal(await text(p, 'dialog.ch-dlg[open] h2'), '登录后发布你的消息');
+  assert.equal(await chatRow(p, draft).count(), 0);
+  await p.keyboard.press('Escape');
+  assert.equal(await p.inputValue('#ch-input'), draft);
   await p.click('#ch-new-room');
-  assert.match(await p.getAttribute('dialog.ch-dlg a.ch-btn.primary', 'href'), /pro\/account\.html/);
+  assert.equal(await text(p, 'dialog.ch-dlg[open] h2'), '登录后开启新房间');
   await p.keyboard.press('Escape');
   // The two links under the room list lead to sections that exist.
   const foot = await p.$$eval('#ch-foot a', (a) => a.map((x) => x.href));
@@ -7663,6 +7793,62 @@ check('workbench: R/S labels, Hirshfeld + IGMH on the water dimer, spectra from 
   await finish(e);
 });
 
+check('workbench project: import, measurements CSV, local restore and clear', async () => {
+  const p = await open({ reducedMotion: 'reduce' });
+  await go(p, '/workbench/index.html?lang=en#project');
+  const project = {
+    app: 'molastria-workbench', version: 1, name: 'measurements', frame: 1, charge: -1, mult: 1,
+    frames: [
+      { a: [['O', 0, 0, 0, 1], ['H', 1, 0, 0, 0]], e: -0.003, ff: 'MMFF94s+' },
+      { a: [['O', 0, 0, 0, 1], ['H', 1.23456789012, 0, 0, 0]], e: -0.004, ff: 'MMFF94s+' },
+    ],
+    measures: [{ type: 'bond', picks: [0, 1] }], frag: [1], used: ['mmff'],
+  };
+  const load = (data) => p.locator('#wb-p-project input[type=file]').setInputFiles({
+    name: 'measurements.molastria.json', mimeType: 'application/json', buffer: Buffer.from(JSON.stringify(data)),
+  });
+  const projectStatus = p.locator('#wb-p-project [role=status]');
+  await load(project);
+  await p.waitForFunction(() => document.querySelector('#wb-p-project [role=status]').textContent.startsWith('Opened project'));
+  const getState = () => p.evaluate(() => {
+    const { S } = window.MolAstriaWorkbench;
+    return { frame: S.frame, count: S.frames.length, frag: [...S.frag], measures: S.measures, mmff: S.used.has('mmff') };
+  });
+  const state = { frame: 1, count: 2, frag: [1], measures: project.measures, mmff: true };
+  assert.deepEqual(await getState(), state);
+  const [snapshot] = await Promise.all([p.waitForEvent('download'), p.getByRole('button', { name: 'Save project' }).click()]);
+  const saved = JSON.parse(readFileSync(await snapshot.path(), 'utf8'));
+  assert.equal(saved.frames[1].a[1][1], 1.23456789012);
+  assert.equal(saved.frames[1].ff, 'MMFF94s+');
+  assert.equal(saved.frames[1].a[0][4], 1);
+
+  await load({ ...project, frames: [{ a: [['H', null, 0, 0]] }] });
+  await p.waitForFunction(() => document.querySelector('#wb-p-project [role=status]').dataset.bad === 'true');
+  assert.match(await projectStatus.textContent(), /invalid atom/);
+  assert.deepEqual(await getState(), state);
+
+  await p.click('#wb-t-build');
+  const [csv] = await Promise.all([p.waitForEvent('download'), p.getByRole('button', { name: 'Export measurements for all frames (CSV)' }).click()]);
+  assert.match(readFileSync(await csv.path(), 'utf8'), /1,1,bond,1,2,,,1,angstrom\n2,1,bond,1,2,,,1\.23456789012,angstrom/);
+  await p.getByRole('slider', { name: 'Frame', exact: true }).press('Home');
+  await p.reload({ waitUntil: 'domcontentloaded' });
+  await p.waitForFunction(() => window.MolAstriaWorkbench?.S.source === 'restore');
+  assert.deepEqual(await getState(), { ...state, frame: 0 });
+
+  await p.evaluate(() => { window.MolAstriaWorkbench.S.picks = [0, 1]; });
+  await p.getByRole('button', { name: 'Delete picked atoms' }).click();
+  assert.match(await p.locator('#wb-p-build').innerText(), /Keep at least one atom in each frame/);
+  await p.getByRole('button', { name: 'Keep only the picked fragment' }).click();
+  assert.deepEqual(await p.evaluate(() => window.MolAstriaWorkbench.S.frames.map((f) => [f.atoms.length, f.energy, f.ff ?? null])), [[1, null, null], [1, null, null]]);
+
+  await p.click('#wb-t-project');
+  await p.getByRole('button', { name: 'Clear the workbench' }).click();
+  await p.reload({ waitUntil: 'domcontentloaded' });
+  await p.waitForFunction(() => window.MolAstriaWorkbench && !window.MolAstriaWorkbench.S.frames.length);
+  assert.equal(await p.getByRole('button', { name: 'Save project' }).isDisabled(), true);
+  await finish(p);
+});
+
 check('nmrium: samples, a practice spectrum, your own files and a Bruker folder go into the embedded NMRium; links from the NMR and Spectra pages; English phone', async () => {
   const { spawnSync } = await import('node:child_process');
   const p = await open({ reducedMotion: 'reduce' });
@@ -8059,11 +8245,13 @@ try {
     await new Promise((r) => setTimeout(r, 500));
   }
   if (REAL) console.log(`models checks run against tools/uma-server/server.py --fake (${UMA_PY})`);
-  browser = await chromium.launch({ channel: 'chrome', headless: true });
+  const executablePath = process.env.E2E_CHROME;
+  browser = await chromium.launch({ ...(executablePath ? { executablePath } : { channel: 'chrome' }), headless: true });
   for (const [name, fn] of checks) {
     if (only && !name.toLowerCase().includes(only.toLowerCase())) continue;
     try { await fn(); console.log(`ok   ${name}`); }
     catch (e) { failed++; console.log(`FAIL ${name}\n     ${String(e.message).split('\n').slice(0, 24).join('\n     ')}`); }
+    finally { await Promise.allSettled(browser.contexts().map((context) => context.close())); }
   }
 } finally {
   await browser?.close();

@@ -686,7 +686,8 @@ async function umaOrigin(env, path, init = {}) {
     },
     signal: AbortSignal.timeout(Number(env.UMA_TIMEOUT_MS || 8000))
   });
-  const data = await res.json().catch(() => ({}));
+  const data = await res.json();
+  if (!data || typeof data !== 'object' || Array.isArray(data)) throw new Error('Invalid calculation service response');
   return { status: res.status, data };
 }
 /** `api` is set for a program calling with an API key (/v1): { email, pro }. */
@@ -765,9 +766,10 @@ async function uma(request, env, cors, path, ip, api = null) {
     }
     Object.assign(out, { job, model }); // the same field order as API v2, so old requests reach the computer unchanged
     for (const [k, lo, hi] of [['charge', -2, 2], ['spin', 1, 4]]) {
-      if (body[k] === undefined || body[k] === null || body[k] === '') continue;
-      const v = Number(body[k]);
-      if (!Number.isInteger(v) || v < lo || v > hi) throw fail(400, '电荷要在 -2 到 2 之间，自旋多重度在 1 到 4 之间', 'Charge must be between -2 and 2, spin multiplicity between 1 and 4');
+      const rawValue = body[k];
+      if (rawValue === undefined || rawValue === null || rawValue === '') continue;
+      const v = ['number', 'string'].includes(typeof rawValue) ? Number(rawValue) : NaN;
+      if (!Number.isInteger(v) || v < lo || v > hi) throw fail(400, '电荷和自旋多重度必须为整数，范围分别为 -2 到 2 和 1 到 4', 'Charge and spin multiplicity must be integers between -2 and 2 and between 1 and 4, respectively');
       out[k] = v;
     }
     if (!UMA_CHARGED.has(model) && ((out.charge ?? 0) !== 0 || (out.spin ?? 1) !== 1)) throw fail(400, '这个模型只算中性闭壳层分子：电荷要为 0，自旋多重度为 1', 'This model takes neutral closed-shell molecules only: charge 0 and multiplicity 1');
@@ -821,7 +823,7 @@ async function uma(request, env, cors, path, ip, api = null) {
     if (status >= 400) { // refused on the computer (busy visitor, full queue, unknown element): not counted
       await giveBack();
       if (status === 429) throw fail(429, '你已经有一个任务在排队或计算，等它完成再提交下一个', 'You already have a job queued or running; wait for it to finish before submitting the next one', 'job_in_progress');
-      throw fail(status === 503 ? 503 : 400, data.error ? `计算服务：${data.error}` : '计算服务暂时不可用', data.error ? `Calculation service: ${data.error}` : 'The calculation service is not available right now');
+      throw fail(status >= 500 ? 503 : 400, data.error ? `计算服务：${data.error}` : '计算服务暂时不可用', data.error ? `Calculation service: ${data.error}` : 'The calculation service is not available right now');
     }
     if (api) { // a program cannot see the site's counter, so the answer says what the job cost and what is left
       const usage = { used: Math.min(n, limit), limit, remaining: Math.max(0, limit - n), reset: (await windowOf(env, counter)).reset };
@@ -1278,6 +1280,7 @@ async function route(request, env, cors) {
   if (raw.length > (path === '/ai/chat' ? AI_MAX_BODY : Number(env.MAX_BODY || 200000))) throw fail(413, path === '/ai/chat' ? '内容太大：图片太多或太大，少附几张再试' : '请求内容过大');
   let body = {};
   if (raw) { try { body = JSON.parse(raw); } catch { throw fail(400, '请求不是合法的 JSON'); } }
+  if (!body || typeof body !== 'object' || Array.isArray(body)) throw fail(400, '请求内容必须是 JSON 对象');
   const key = `${request.method} ${path}`;
 
   if (key === 'POST /auth/checkout') {

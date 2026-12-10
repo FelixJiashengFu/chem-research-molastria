@@ -369,7 +369,10 @@
     menuBtn.hidden = true;
     grpBtns.forEach((b) => { b.hidden = false; });
     compact = phone.matches;
+    nav.classList.remove('cr-hide-tagline');
     if (!compact) {
+      // Give the reader's pinned sections the space used by the optional subtitle before hiding any links.
+      if (items.length && !fits()) nav.classList.add('cr-hide-tagline');
       for (let i = items.length - 1; i >= 0 && !fits(); i--) items[i].hidden = true;
       compact = !fits();
     }
@@ -1269,7 +1272,11 @@
   const desktopApp = !!(window.__MOLASTRIA_DESKTOP__ && window.__TAURI_INTERNALS__);
   const homeScreenApp = matchMedia('(display-mode: standalone)').matches || navigator.standalone === true;
   const store = { get: (k) => { try { return localStorage.getItem(k); } catch { return null; } }, set: (k, v) => { try { if (v === null) localStorage.removeItem(k); else localStorage.setItem(k, v); } catch {} } };
-  const display = () => ({ zoom: Number(store.get('molastria-zoom')) || 1, text: Number(store.get('molastria-text')) || 1, font: store.get('molastria-font') || '' });
+  const savedScale = (key) => {
+    const v = Number(store.get(`molastria-${key}`));
+    return DISPLAY[key].includes(v) ? v : 1;
+  };
+  const display = () => ({ zoom: savedScale('zoom'), text: savedScale('text'), font: store.get('molastria-font') || '' });
   // CSS zoom does not change the width that media queries see, so the page keeps its wide layout in less room. Cap the combined
   // factor to what this window holds: at least 520 px of layout on tablets and desktops, 330 px on phones. The desktop app's own
   // zoom does change that width, so there only the reading size counts. Saved choices stay; the shown values are the capped ones.
@@ -1284,23 +1291,23 @@
   }
   function applyDisplay() {
     const d = display(), e = effective(d);
-    if (desktopApp) { root.style.zoom = ''; window.__TAURI_INTERNALS__.invoke('set_zoom', { value: d.zoom }).catch(() => { root.style.zoom = e.zoom === 1 ? '' : String(e.zoom); }); }
-    else root.style.zoom = e.zoom === 1 ? '' : String(e.zoom);
+    const applyZoom = (zoom) => {
+      root.style.zoom = zoom === 1 ? '' : String(zoom);
+      root.style.setProperty('--cr-interface-zoom', String(zoom));
+      displayFrames(e);
+    };
     if (e.text === 1) root.style.removeProperty('--cr-text-zoom'); else root.style.setProperty('--cr-text-zoom', String(e.text));
     if (d.font) root.dataset.font = d.font; else delete root.dataset.font;
-    displayFrames(e);
+    applyZoom(desktopApp ? 1 : e.zoom);
+    if (desktopApp) window.__TAURI_INTERNALS__.invoke('set_zoom', { value: d.zoom }).catch(() => applyZoom(e.zoom));
   }
-  // Pages that show a whole app in a frame (PreprintRadar, QChem Web; marked data-display-frame): the frame cancels the page's
-  // CSS zoom and the app is scaled inside its own document, which shares the site's origin. Engines differ on a zoomed frame:
-  // Chrome lays the app out at the smaller width, WebKit (iPad Safari) at the full width and then clips it, so the page's zoom
-  // must not reach the frame. In the desktop app the WebView's own zoom already scales frames; only the reading size goes inside.
-  // Embedded apps (radar, qchem) live in iframes marked data-display-frame. CSS zoom does not reach into a frame the
-  // same way in every engine (Chrome passes it in; WebKit, so iPad Safari, lays the app out at full width and clips
-  // it), so the frame cancels the page's zoom and is scaled with a transform: its viewport is its box divided by the
-  // factor, which media queries inside the app also see. The frame sits at the top left of a positioned box.
-  function displayFrames(e = effective()) {
+  // Cancel inherited CSS zoom (including the reading size when the frame is inside main). Scale the frame's
+  // narrower viewport with a transform, so Chromium and WebKit see the same size in its media queries.
+  function displayFrames(e) {
+    const pageZoom = parseFloat(root.style.zoom) || 1, k = pageZoom * e.text;
     for (const f of document.querySelectorAll('iframe[data-display-frame]')) {
-      const outer = desktopApp ? 1 : e.zoom, k = outer * e.text, s = f.style, on = k !== 1;
+      const main = f.closest('main'), readingZoom = main ? parseFloat(getComputedStyle(main).zoom) || 1 : 1;
+      const outer = pageZoom * readingZoom, s = f.style, on = k !== 1;
       s.zoom = outer === 1 ? '' : String(1 / outer);
       s.width = s.height = on ? `${100 / k}%` : '';
       s.transform = on ? `scale(${k})` : '';
@@ -1474,13 +1481,20 @@
   restore();
   nav.querySelector('#cr-lang').addEventListener('click', () => {
     const next = en ? 'zh' : 'en';
-    try { localStorage.setItem('chemhub-lang', next); } catch {}
-    const loc = window.__CHEM_LOCATION__ ? null : new URL(location.href);
-    const dropLang = loc && loc.searchParams.has('lang');
-    if (dropLang) loc.searchParams.delete('lang');
-    try { const s = snapshot(); if (dropLang) s.url = loc.href; sessionStorage.setItem(RESTORE, JSON.stringify(s)); } catch { /* storage off: plain reload */ }
+    let saved = false;
+    try { localStorage.setItem('chemhub-lang', next); saved = true; } catch {}
+    const embedded = window.__CHEM_LOCATION__;
+    const loc = embedded ? null : new URL(location.href);
+    const params = loc?.searchParams || new URLSearchParams(embedded.search);
+    if (saved) params.delete('lang');
+    else params.set('lang', next);
+    try { const s = snapshot(); if (loc) s.url = loc.href; sessionStorage.setItem(RESTORE, JSON.stringify(s)); } catch { /* storage off: plain reload */ }
     document.dispatchEvent(new CustomEvent('molastria:lang-switch', { detail: { lang: next } }));
-    if (dropLang) location.replace(loc); else location.reload();
+    if (embedded) {
+      const search = params.toString();
+      window.__CHEM_HISTORY__.reload(search ? `?${search}` : '');
+    } else if (loc.href !== location.href) location.replace(loc);
+    else location.reload();
   });
 
   // AI 助手：首次点击时再加载 ai/ai.js，平时不增加页面体积。

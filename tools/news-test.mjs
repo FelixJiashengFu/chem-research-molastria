@@ -202,7 +202,7 @@ test('briefs: newest first, both languages, every fact has a source, company cla
     assert.ok(b.facts.length, `${b.id} facts`);
     for (const [k, v, src, n] of b.facts) { bi(k, `${b.id} fact`); assert.ok(D.srcLabel[src], `${b.id} source`); if (typeof v !== 'string') bi(v, `${b.id} fact value`); if (n) bi(n, `${b.id} fact note`); }
     if (b.kind === 'industry') assert.ok(b.facts.every((f) => f[2] === 'press') && b.links.length, `${b.id}: company numbers are press-release numbers and the release is linked`);
-    if (b.kind === 'review') { assert.ok(refIds.has(b.ref), `${b.id} ref`); assert.ok(b.facts.some((f) => f[2] === 'paper')); }
+    if (b.kind !== 'industry') { assert.ok(refIds.has(b.ref), `${b.id} ref`); assert.ok(b.facts.some((f) => f[2] === 'paper')); }
     for (const [u] of b.links) assert.match(u, /^https:\/\//);
     for (const k of b.related) { const s = D.site[k]; assert.ok(s, `${b.id} related ${k}`); assert.ok(existsSync(new URL(s[0].split('#')[0], new URL('../public/news/', import.meta.url))), `link target exists: ${s[0]}`); }
   }

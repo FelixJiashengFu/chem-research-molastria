@@ -27,6 +27,8 @@ jobs:
         with:
           deno-version: v2.x
       - run: npm ci --prefix tools/e2e
+      - name: Service worker offline checks
+        run: node tools/e2e/pwa.mjs
       - name: End-to-end checks
         run: node tools/e2e/run.mjs
       - name: Live site

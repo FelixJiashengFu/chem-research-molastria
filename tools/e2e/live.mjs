@@ -196,7 +196,8 @@ check('catalogue page lists its sources, ChemRxiv among them', async () => {
 });
 
 let failed = 0;
-browser = await chromium.launch({ channel: 'chrome', headless: true });
+const executablePath = process.env.E2E_CHROME;
+browser = await chromium.launch({ ...(executablePath ? { executablePath } : { channel: 'chrome' }), headless: true });
 for (const [name, fn] of checks) {
   try { await fn(); console.log(`ok   ${name}`); }
   catch (e) { failed++; console.log(`FAIL ${name}\n     ${String(e.message).split('\n').slice(0, 6).join('\n     ')}`); }

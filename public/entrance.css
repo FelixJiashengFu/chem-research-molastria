@@ -33,7 +33,7 @@ html[data-entrance] .ent{display:grid}
 .ent-glow{position:absolute;left:50%;top:43%;width:min(92vmin,760px);aspect-ratio:1;transform:translate(-50%,-50%);border-radius:50%;background:radial-gradient(closest-side,var(--ent-bloom),transparent 72%);animation:ent-bloom calc(1.6s*var(--ent-k)) calc(1.55s*var(--ent-k)) cubic-bezier(.2,.7,.2,1) both}
 
 .ent-stage{position:relative;display:flex;flex-direction:column;align-items:center;text-align:center;padding:0 22px;margin-top:-4vh;max-width:100%}
-.ent-mark{display:block;width:clamp(104px,23vmin,172px);height:auto;aspect-ratio:1;overflow:visible;margin-bottom:clamp(14px,3.4vmin,30px);will-change:transform}
+.ent-mark{display:block;width:clamp(104px,23vmin,172px);height:auto;aspect-ratio:1;overflow:visible;margin-bottom:clamp(14px,3.4vmin,30px)}
 .ent-mark .ent-a *{fill:none;stroke:var(--ent-ink);stroke-linejoin:round;stroke-linecap:round}
 .ent-mark .ent-hex{stroke-width:1.7;stroke-dasharray:1;animation:ent-draw calc(1s*var(--ent-k)) calc(.15s*var(--ent-k)) cubic-bezier(.6,0,.2,1) both}
 .ent-mark .ent-ring{stroke-width:1;stroke-dasharray:1;animation:ent-draw calc(.7s*var(--ent-k)) calc(.6s*var(--ent-k)) cubic-bezier(.6,0,.2,1) both}
@@ -71,7 +71,7 @@ html[data-entrance=brief] .ent-foot{display:none}
 @keyframes ent-star{from{opacity:0;transform:scale(0) rotate(-120deg)}60%{opacity:1;transform:scale(1.32) rotate(8deg)}to{opacity:1;transform:none}}
 @keyframes ent-flare{from{opacity:.55;transform:scale(.2)}to{opacity:0;transform:scale(3.4)}}
 @keyframes ent-bloom{from{opacity:0;transform:translate(-50%,-50%) scale(.55)}to{opacity:1;transform:translate(-50%,-50%) scale(1)}}
-@keyframes ent-wipe{from{clip-path:inset(-10% 100% -10% -4%);opacity:0;transform:translateY(.16em);filter:blur(7px)}55%{opacity:1;filter:blur(0)}to{clip-path:inset(-10% -6% -10% -4%);opacity:1;transform:none;filter:blur(0)}}
+@keyframes ent-wipe{from{clip-path:inset(-10% 100% -10% -4%);opacity:0}55%{opacity:1}to{clip-path:inset(-10% -6% -10% -4%);opacity:1}}
 @keyframes ent-sheen{from{background-position:100% 0}to{background-position:0 0}}
 @keyframes ent-rise{from{opacity:0;transform:translateY(14px)}to{opacity:1;transform:none}}
 @keyframes ent-track{from{opacity:0;letter-spacing:.16em}to{opacity:1;letter-spacing:.5em}}

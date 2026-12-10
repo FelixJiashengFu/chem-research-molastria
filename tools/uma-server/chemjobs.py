@@ -332,9 +332,9 @@ def max_force(atoms):
     return float(np.sqrt((f ** 2).sum(axis=1)).max())
 
 
-def relax(atoms, budget, fmax=OPT_FMAX, steps=MAX_STEPS):
+def relax(atoms, budget, fmax=OPT_FMAX, steps=MAX_STEPS, *, maxstep=None):
     """LBFGS to fmax (eV/Angstrom) -> (energy, steps, converged)."""
-    opt = LBFGS(atoms, logfile=None)
+    opt = LBFGS(atoms, logfile=None, maxstep=maxstep)
     opt.attach(budget.check)
     converged = bool(opt.run(fmax=fmax, steps=steps))
     return float(atoms.get_potential_energy()), int(opt.nsteps), converged
@@ -543,7 +543,8 @@ def run_scan(st, calc, budget, label, atoms_idx, start=-180.0, end=180.0, points
         atoms.set_constraint()
         atoms.set_dihedral(i, j, k, l, float(angle) % 360.0, indices=mask)
         atoms.set_constraint(FixInternals(dihedrals_deg=[[float(angle) % 360.0, [i, j, k, l]]]))
-        e, steps, converged = relax(atoms, budget, fmax)
+        # Large LBFGS steps can make the dihedral projection diverge on strained frames.
+        e, _, converged = relax(atoms, budget, fmax, maxstep=0.1)
         rows.append({"angle_deg": round(float(angle), 4), "energy_ev": _r(e), "converged": converged})
         frames.append(xyz_text(st.symbols, atoms.get_positions(), f"{label} dihedral {angle:.2f} deg E = {e:.6f} eV"))
         budget.progress(n + 1, points, "scan points")

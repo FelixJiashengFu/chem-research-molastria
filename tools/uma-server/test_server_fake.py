@@ -404,6 +404,8 @@ class FakeServer(unittest.TestCase):
         self.assertTrue(r["xyz"].startswith("3\n"))
         r = self.run_job({"model": UMA, "job": "ipea", "xyz": "3\n\nO 0 0 0\nH 0.96 0 0\nH -0.24 0.93 0", "charge": 1})
         self.assertEqual((r["charge"], r["spin"]), (1, 2))  # charged XYZ input: the default multiplicity fits
+        r = self.run_job({"model": UMA, "job": "sp", "smiles": "C", "charge": 1})
+        self.assertEqual((r["charge"], r["spin"]), (1, 2))  # same rule for a charge override on SMILES input
         r = self.run_job({"model": "mace-omol-0", "job": "sp", "smiles": "[SiH4]"})
         self.assertIn("energy_ev", r)
         r = self.run_job({"model": "mace-off23-large", "job": "opt", "smiles": "CCBr"})
@@ -501,6 +503,7 @@ class FakeServer(unittest.TestCase):
         self.refused({"model": UMA, "job": "adsgen", "params": ok}, text="supports only")
 
     def test_refusals(self):
+        self.refused([], text="must be a JSON object")
         self.refused({"model": "nope", "job": "sp", "smiles": "C"}, text="unknown model")
         self.refused({"model": "mace-mdp", "job": "sp", "smiles": "C"}, text="supports only")
         self.refused({"model": "mace-off23-small", "job": "ipea", "smiles": "C"}, text="supports only")
@@ -563,6 +566,9 @@ class FakeServer(unittest.TestCase):
         self.refused({"model": UMA, "job": "pa", "smiles": "N", "params": {"site": 1}}, text="params.site")
         self.refused({"model": UMA, "job": "pa", "smiles": "N", "charge": 2, "params": {"site": 0}}, text="within -2..2")
         self.refused({"model": UMA, "job": "sp", "smiles": "C", "charge": 3}, text="charge must be")
+        self.refused({"model": UMA, "job": "sp", "smiles": "C", "charge": 0.5}, text="must be integers")
+        self.refused({"model": UMA, "job": "sp", "smiles": "C", "spin": True}, text="must be integers")
+        self.refused({"model": UMA, "job": "sp", "smiles": "C", "spin": 2}, text="do not fit")
         self.refused({"model": UMA, "job": "sp", "xyz": "2\n\nH 0 0 0\nH 0 0 0.74", "spin": 2}, text="do not fit")
         self.refused({"model": UMA, "job": "sp", "xyz": "2\n\nH 0 0 0\nH 0 0 0.3"}, text="closer")
         self.refused({"model": UMA, "job": "sp", "xyz": "121\n\n" + "H 0 0 0\n" * 121}, text="1 to 120")
@@ -875,11 +881,7 @@ class CacheStoreTests(unittest.TestCase):
             svc.cache_store.put = slow_put
             new_key = f"v3|{UMA}|md|NEW|0|1|{{}}"
             new_val = {"model": UMA, "job": "md", "xyz": big_xyz, "idx": 999}
-            with svc.lock:
-                svc.cache[new_key] = new_val
-                svc.cache.move_to_end(new_key)
-
-            saver = server.threading.Thread(target=svc.save_cache, args=(new_key, new_val, ()))
+            saver = server.threading.Thread(target=svc.save_cache, args=(new_key, new_val))
             saver.start()
             self.assertTrue(save_entered.wait(timeout=5), "save_cache did not enter CacheStore.put")
 
@@ -923,32 +925,19 @@ class CacheStoreTests(unittest.TestCase):
             # Insert k0, k1, k2 (k0 is oldest)
             for i in range(3):
                 k = f"v3|{UMA}|sp|C{'C' * i}|0|1|{{}}"
-                val = {"energy_ev": -1.0 * i}
-                with svc.lock:
-                    svc.cache[k] = val
-                    svc.cache.move_to_end(k)
-                svc.save_cache(k, val, ())
+                val = {"energy_ev": -1.0 * i, "fake": True}
+                svc.save_cache(k, val)
 
             # Hit k0 via submit() so k0 becomes MRU and k1 becomes LRU
             status, hit = svc.submit({"model": UMA, "job": "sp", "smiles": "C"})
             self.assertEqual(status, 200)
             self.assertTrue(hit["cached"])
-            self.assertEqual(hit["result"], {"energy_ev": -0.0})
+            self.assertEqual(hit["result"], {"energy_ev": -0.0, "fake": True})
             self.assertEqual(list(svc.cache.keys())[-1], f"v3|{UMA}|sp|C|0|1|{{}}")
 
             # Insert k3 -> k1 (smiles="CC") must be evicted, while k0 (smiles="C") survives
             k3 = f"v3|{UMA}|sp|CCCC|0|1|{{}}"
-            val3 = {"energy_ev": -3.0}
-            evicted = []
-            with svc.lock:
-                svc.cache[k3] = val3
-                svc.cache.move_to_end(k3)
-                while len(svc.cache) > svc.cache_max:
-                    ek, _ = svc.cache.popitem(last=False)
-                    evicted.append(ek)
-            svc.save_cache(k3, val3, evicted)
-
-            self.assertEqual(evicted, [f"v3|{UMA}|sp|CC|0|1|{{}}"])
+            svc.save_cache(k3, {"energy_ev": -3.0, "fake": True})
             self.assertEqual(len(svc.cache), 3)
             self.assertIn(f"v3|{UMA}|sp|C|0|1|{{}}", svc.cache)
             self.assertNotIn(f"v3|{UMA}|sp|CC|0|1|{{}}", svc.cache)
@@ -966,6 +955,51 @@ class CacheStoreTests(unittest.TestCase):
             self.assertIn(f"v3|{UMA}|sp|CCCC|0|1|{{}}", loaded)
         finally:
             reopened.close()
+
+    def test_concurrent_writes_keep_the_latest_entry_on_disk(self):
+        svc = self._make_service(os.path.join(self.tmp, "ordered.json"), cache_max=1)
+        first_write = server.threading.Event()
+        release = server.threading.Event()
+        put = svc.cache_store.put
+
+        def slow_first(key, payload, evicted):
+            if key == "first":
+                first_write.set()
+                release.wait(5)
+            put(key, payload, evicted)
+
+        svc.cache_store.put = slow_first
+        first = server.threading.Thread(target=svc.save_cache, args=("first", {"energy_ev": 1}))
+        second = server.threading.Thread(target=svc.save_cache, args=("second", {"energy_ev": 2}))
+        try:
+            first.start()
+            self.assertTrue(first_write.wait(5))
+            second.start()
+            release.set()
+            first.join(5)
+            second.join(5)
+            self.assertFalse(first.is_alive() or second.is_alive())
+            self.assertEqual(dict(svc.cache_store.load()), dict(svc.cache))
+            self.assertEqual(list(svc.cache), ["second"])
+        finally:
+            release.set()
+            svc.close()
+
+    def test_invalid_or_wrong_mode_results_are_not_served(self):
+        svc = self._make_service(os.path.join(self.tmp, "values.json"))
+        key = f"v3|{UMA}|sp|C|0|1|{{}}"
+        try:
+            with self.assertRaises(ValueError):
+                svc.save_cache(key, {"energy_ev": float("nan")})
+            self.assertNotIn(key, svc.cache)
+            svc.cache_store.put(key, '{"energy_ev": Infinity}')
+            self.assertNotIn(key, svc.cache_store.load())
+            svc.save_cache(key, {"energy_ev": -1.0, "fake": True})
+            svc.fake = False
+            status, _ = svc.submit({"model": UMA, "job": "sp", "smiles": "C"})
+            self.assertEqual(status, 202)
+        finally:
+            svc.close()
 
     def test_crash_safe_reload_after_restart(self):
         """Committed WAL writes survive an abrupt process/connection stop and reload identically on restart."""
@@ -1034,7 +1068,8 @@ class CacheStoreTests(unittest.TestCase):
 
             svc.cache_store.put = broken_put
             # Must not raise
-            svc.save_cache("k1", {"energy_ev": -1.0}, ())
+            svc.save_cache("k1", {"energy_ev": -1.0})
+            self.assertIn("k1", svc.cache)
         finally:
             svc.close()
 

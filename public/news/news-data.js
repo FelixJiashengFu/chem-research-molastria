@@ -17,10 +17,14 @@ window.MOLASTRIA_NEWS = (() => {
   };
 
   const refs = [
+    { id: 'hellyar2026', authors: 'T. Hellyar, P. T. Salzbrenner, P. I. C. Cooke, C. J. Pickard, S. Habershon, L. B. Pártay', year: 2026, title: 'Benchmarking Empirical and Machine-Learned Interatomic Potentials Using Phase Diagram Predictions for Lead', journal: 'The Journal of Physical Chemistry C', vol: 'ASAP', pages: 'published online 10 Dec 2026', doi: '10.1021/acs.jpcc.6c05462', registry: 'crossref', checked: 'Crossref (publisher abstract and metadata, 2026-12-10)' },
+    { id: 'parker2026', authors: 'I. J. Parker, M. J. Hoffmann, W. J. Baldwin, S. Han, S. Gupta, K. D. Fong, A. Michaelides, C. Schran, S. De, G. Csányi', year: 2026, title: 'False Metallization in Short-Ranged Machine Learned Interatomic Potentials', journal: 'PRX Intelligence', vol: '1', pages: '023025', doi: '10.1103/1k6f-cltn', registry: 'crossref', checked: 'Crossref (publisher abstract and metadata, 2026-12-10); arXiv:2603.04228' },
+    { id: 'hill2026', authors: 'A. F. Hill, M. M. Montemore', year: 2026, title: 'Data-efficient adaptation of machine-learned interatomic potentials for catalysis without fine-tuning', journal: 'The Journal of Chemical Physics', vol: '165', pages: '224701', doi: '10.1063/5.0361467', registry: 'crossref', checked: 'Crossref (publisher abstract and metadata, 2026-12-10)' },
+    { id: 'yang2026unipotbench', authors: 'H. Yang, Q. Yu, H. Li, G. Sun, Z. Ouyang, W. Luo', year: 2026, title: 'Benchmarking Universal Machine Learning Interatomic Potentials for Ion Transport and Lattice Response', journal: 'ChemRxiv (preprint)', vol: 'v1', pages: '15013442/v1', doi: '10.26434/chemrxiv.15013442/v1', registry: 'crossref', checked: 'Crossref (deposited abstract and metadata, 2026-12-10)' },
     { id: 'haenseroth2026', authors: 'J. Hänseroth, C. Dreßler', year: 2026, title: 'ILMlip: fast and universal machine-learning interatomic potentials', journal: 'arXiv (preprint, not peer-reviewed)', vol: 'v1', pages: 'arXiv:2611.33538', doi: '10.48550/arXiv.2611.33538', oa: true, checked: 'arXiv API, OpenAlex' },
     { id: 'riebesell2025', authors: 'J. Riebesell, R. E. A. Goodall, P. Benner, Y. Chiang, B. Deng, G. Ceder, M. Asta, A. A. Lee, A. Jain, K. A. Persson', year: 2025, title: 'A framework to evaluate machine learning crystal stability predictions', journal: 'Nature Machine Intelligence', vol: '7', pages: '836–847', doi: '10.1038/s42256-025-01055-1', checked: 'OpenAlex' },
     { id: 'batatia2022', authors: 'I. Batatia, D. P. Kovács, G. N. C. Simm, C. Ortner, G. Csányi', year: 2022, title: 'MACE: Higher Order Equivariant Message Passing Neural Networks for Fast and Accurate Force Fields', journal: 'Advances in Neural Information Processing Systems (NeurIPS 2022)', vol: '35', pages: '11423–11436', doi: '10.48550/arXiv.2206.07697', checked: 'OpenAlex (arXiv record)' },
-    { id: 'bickerton2026', authors: 'L. E. Bickerton, T. K. Piskorz, B. Norris, J. Zhou, Y. Liu, J. Wang, G. S. Nichol, J. E. M. Lewis, F. Duarte, P. J. Lusby', year: 2026, title: 'Expanding Chemical Space Enables Data–Driven Structure–Activity Relationships in Cage Catalysis', journal: 'Journal of the American Chemical Society', vol: 'ASAP', pages: 'published online 16 Nov 2026', doi: '10.1021/jacs.6c11940', checked: 'OpenAlex (abstract; preprint chemrxiv.15003838)' },
+    { id: 'bickerton2026', authors: 'L. E. Bickerton, T. K. Piskorz, B. Norris, J. Zhou, Y. Liu, J. Wang, G. S. Nichol, J. E. M. Lewis, F. Duarte, P. J. Lusby', year: 2026, title: 'Expanding Chemical Space Enables Data–Driven Structure–Activity Relationships in Cage Catalysis', journal: 'Journal of the American Chemical Society', vol: '148', pages: '51309–51319', doi: '10.1021/jacs.6c11940', registry: 'crossref', checked: 'Crossref (publisher abstract and metadata, 2026-12-10); OpenAlex' },
     { id: 'young2019', authors: 'T. A. Young, V. Martí-Centelles, J. Wang, P. J. Lusby, F. Duarte', year: 2019, title: 'Rationalizing the Activity of an “Artificial Diels-Alderase”: Establishing Efficient and Accurate Protocols for Calculating Supramolecular Catalysis', journal: 'Journal of the American Chemical Society', vol: '142', pages: '1300–1310', doi: '10.1021/jacs.9b10302', checked: 'OpenAlex' },
     { id: 'breiman2001', authors: 'L. Breiman', year: 2001, title: 'Random Forests', journal: 'Machine Learning', vol: '45', pages: '5–32', doi: '10.1023/A:1010933404324', checked: 'OpenAlex' },
     { id: 'lundberg2017', authors: 'S. M. Lundberg, S.-I. Lee', year: 2017, title: 'A Unified Approach to Interpreting Model Predictions', journal: 'Advances in Neural Information Processing Systems (NeurIPS 2017)', vol: '30', pages: '4765–4774', doi: '10.48550/arXiv.1705.07874', checked: 'OpenAlex (arXiv record)' },
@@ -416,8 +420,70 @@ window.MOLASTRIA_NEWS = (() => {
     },
   ];
 
-  // 快讯与书目：不配图解的短条目（公司动态、综述）。src 和关键数字一样标出处；ref 指 refs 里的文献；link 是 [网址, 中文, 英文]。
+  // 快讯与书目：研究、预印本、综述与公司动态。src 和关键数字一样标出处；ref 指 refs 里的文献；links 每项是 [网址, 中文, 英文]。
   const briefs = [
+    {
+      id: 'lead-phase-diagram',
+      date: '2026-12-10',
+      kind: 'research',
+      ref: 'hellyar2026',
+      title: T('用铅的高压相图检验原子间势', 'Testing interatomic potentials on the high-pressure phase diagram of lead'),
+      text: [
+        T('作者用嵌套采样和副本交换嵌套采样，比较 EAM、MEAM 和机器学习势 EDDP 对铅的熔化与固相稳定性的预测。在这项比较中，两种经验势都让面心立方（FCC）相一直保持稳定到约 60 GPa，EDDP 则在约 15 GPa 给出了实验观察到的面心立方到六方密堆积（HCP）的转变。', 'The authors use nested sampling and replica-exchange nested sampling to compare predictions of lead melting and solid-phase stability from EAM, MEAM, and the learned EDDP model. In this comparison, both empirical models keep the face-centred cubic phase stable up to about 60 GPa, whereas EDDP captures the experimentally observed transition to hexagonal close packing around 15 GPa.'),
+        T('做高压相图时，可以把竞争相的转变压力作为验证指标，并把亚稳结构和偏离平衡的构型纳入测试。这里比较的是铅以及论文选用的三种势。', 'For high-pressure phase diagrams, the transition pressure between competing phases makes a useful validation target, alongside tests on metastable and out-of-equilibrium structures. The comparison covers lead and the three potentials chosen in the paper.'),
+      ],
+      facts: [
+        [T('计算覆盖的压力', 'Pressure range covered'), T('最高 60 GPa', 'Up to 60 GPa'), 'paper'],
+        [T('EDDP 给出的相变', 'Transition captured by EDDP'), T('约 15 GPa，FCC → HCP', 'About 15 GPa, FCC → HCP'), 'paper'],
+      ],
+      links: [],
+      related: ['dftsolids', 'nqpractice'],
+    },
+    {
+      id: 'false-metallization',
+      date: '2026-12-09',
+      kind: 'research',
+      ref: 'parker2026',
+      title: T('短程机器学习势可能让模拟中的水层呈现金属性', 'Short-range machine-learned potentials can make simulated water appear metallic'),
+      text: [
+        T('论文研究了极性液体。当原子间势忽略长程静电时，界面远处可能出现非物理的偶极取向，总偶极涨落也可能偏大。作者观察到这会使模拟中的水层出现虚假的金属化信号，在周期性溶剂体系中也发现了类似伪影。测试中，显式包含长程、守恒电荷的静电模型消除了该信号。', 'The paper studies polar liquids. When an interatomic potential omits long-range electrostatics, dipoles can line up unphysically far from an interface and the total dipole can fluctuate excessively. The authors observe spurious metallisation of the simulated water layer and similar artefacts in periodic solvent systems. A model with explicit long-range, charge-conserving electrostatics removes the signal in their tests.'),
+        T('用机器学习势模拟含水界面时，可以把溶剂偶极取向随距离的变化、总体偶极涨落和目标电子性质一同纳入验证。', 'When using a machine-learned potential at an aqueous interface, validate solvent dipole orientation as a function of distance and total dipole fluctuations alongside the electronic property of interest.'),
+      ],
+      facts: [[T('对照物理项', 'Physical term tested'), T('显式长程静电，保持总电荷守恒', 'Explicit long-range electrostatics with charge conservation'), 'paper']],
+      links: [['https://arxiv.org/abs/2603.04228', '作者预印本', 'Authors’ preprint']],
+      related: ['nqpractice', 'cmleval'],
+    },
+    {
+      id: 'adapt-potentials-catalysis',
+      date: '2026-12-08',
+      kind: 'research',
+      ref: 'hill2026',
+      title: T('催化吸附预测如何适配现成的机器学习势', 'Adapting off-the-shelf machine-learned potentials for catalyst adsorption'),
+      text: [
+        T('作者在金属、氧化物和大吸附物的基准集上评估了现成的机器学习势。先过滤异常弛豫，再比较平均残差校正、线性集成、正则化线性集成与核岭回归。标注较少时，简单的校正往往更有效，数据更多时，灵活的集成方法可能更有优势。', 'The authors evaluate off-the-shelf potentials on benchmarks spanning metals, oxides, and large adsorbates. They filter anomalous relaxation results and compare mean-residual correction, linear ensembles, regularised linear ensembles, and kernel ridge regression. Simple corrections often work better with few labels, while more flexible ensembles can benefit from larger sets.'),
+        T('比较过滤策略时，把保留结构上的误差与覆盖率一起报告。论文摘要里的最大误差降幅针对同一批保留结构的零样本基线。', 'When comparing filters, report coverage alongside errors on the retained structures. The largest error reduction in the abstract is relative to a zero-shot baseline on the same retained structures.'),
+      ],
+      facts: [
+        [T('比较规模', 'Comparison size'), T('10 个势、8 个吸附基准集', '10 potentials across 8 adsorption benchmarks'), 'paper'],
+        [T('保留结构上的 RMSE 降幅', 'RMSE reduction on retained structures'), T('最高 31.8%', 'Up to 31.8%'), 'paper'],
+      ],
+      links: [],
+      related: ['catcage', 'cmleval'],
+    },
+    {
+      id: 'unipotbench',
+      date: '2026-12-06',
+      kind: 'preprint',
+      ref: 'yang2026unipotbench',
+      title: T('UniPotBench 分开检验固态电解质的离子输运与晶格性质', 'UniPotBench separates ion transport and lattice tests for solid electrolytes'),
+      text: [
+        T('这项预印本对照 DFT 测试了锂离子扩散、迁移势垒、声子和弹性。作者报告，输运和稳定相的平衡晶格性质偏好的模型及训练数据并不相同，部分模型还把动力学不稳定的结构判断为稳定。', 'This preprint tests lithium diffusion, migration barriers, phonons, and elasticity against DFT. The authors report that model and training-data preferences differ between transport and equilibrium lattice properties of stable phases, and some models misclassify dynamically unstable structures as stable.'),
+        T('选势时先定义要预测的性质和相，并用同一参考 DFT 设置复核目标体系的稳定性。下列结果来自 ChemRxiv 第一版，尚未经同行评审。', 'Choose a potential for the target property and phase, and verify stability for that system with a consistent reference DFT setup. These findings come from version 1 on ChemRxiv and have yet to be peer-reviewed.'),
+      ],
+      facts: [[T('基准规模', 'Benchmark size'), T('7 个模型家族中的 16 个通用机器学习势', '16 universal machine-learned potentials across 7 model families'), 'paper']],
+      links: [],
+      related: ['dftsolids', 'nqpractice', 'cmleval'],
+    },
     {
       id: 'albert-series-b',
       date: '2026-10-13',
@@ -544,7 +610,7 @@ window.MOLASTRIA_NEWS = (() => {
       honesty: T('新闻稿常把“第一步”写成“突破”。这里每个数字都标出处：论文原文、由论文常数算出，或新闻稿；演示是教学模型，写明假设。', 'Press releases often turn a first step into a breakthrough. Here every number says where it comes from: the paper itself, a calculation from the paper’s constants, or a press release. Demos are teaching models with their assumptions written out.'),
     },
     srcLabel: { paper: T('论文', 'Paper'), calc: T('算出', 'Computed'), press: T('新闻稿', 'Press') },
-    briefKinds: { industry: T('业界', 'Industry'), review: T('综述', 'Review') },
+    briefKinds: { research: T('研究论文', 'Research'), preprint: T('预印本', 'Preprint'), industry: T('业界', 'Industry'), review: T('综述', 'Review') },
     fields, refs, site, items, briefs, demos,
   };
 })();
