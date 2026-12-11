@@ -170,7 +170,7 @@ function makeOptimizedEngine() {
 }
 
 // Lightweight DOM + timer harness to exercise public/open-chem-index/index.js directly
-async function mountIndexJs(initialUrl = 'https://molastria.com/open-chem-index/index.html') {
+async function mountIndexJs(initialUrl = 'https://molastria.com/open-chem-index/index.html', searchReady) {
   const makeEl = (tag = 'div', id = '') => {
     const attrs = new Map();
     const el = {
@@ -258,6 +258,7 @@ async function mountIndexJs(initialUrl = 'https://molastria.com/open-chem-index/
       if (path === 'catalog-meta.json') return { ok: true, status: 200, json: async () => meta };
       if (path === 'catalog-search.json') {
         fetchSearchCount += 1;
+        await searchReady;
         return { ok: true, status: 200, json: async () => searchData };
       }
       throw new Error(`Unexpected fetch: ${path}`);
@@ -445,6 +446,26 @@ test('public/open-chem-index/index.js debounces input, cancels stale timers, ski
       `page 1 mismatch for ${JSON.stringify(q)}`
     );
   }
+});
+
+test('reset during the first search keeps the unfiltered catalogue after the index arrives', async () => {
+  let release;
+  const searchReady = new Promise(resolve => { release = resolve; });
+  const app = await mountIndexJs(undefined, searchReady);
+  const firstPage = app.renderedNames();
+  const query = app.byId.get('query');
+  query.value = 'pyscf';
+  query.oninput();
+  await app.advance(150);
+  assert.equal(app.getFetchSearchCount(), 1);
+  assert.equal(app.byId.get('loading').hidden, false);
+
+  app.byId.get('reset').onclick();
+  release();
+  await app.advance(0);
+  assert.equal(query.value, '');
+  assert.equal(app.byId.get('loading').hidden, true);
+  assert.deepEqual(app.renderedNames(), firstPage);
 });
 
 test('Benchmark: before-and-after cold, warm, and 22-keystroke timings', () => {

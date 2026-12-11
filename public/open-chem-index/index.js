@@ -281,6 +281,8 @@
       }
       return;
     }
+    // A return to the last rendered filter must also invalidate this pending request.
+    lastAppliedKey = null;
     if (resetPage) page = 1;
     const id = ++reqId;
     syncFilters();
