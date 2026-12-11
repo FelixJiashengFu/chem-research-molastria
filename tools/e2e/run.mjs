@@ -2059,36 +2059,42 @@ check('top bar search: Ctrl+K opens it on every route, / focuses local catalog s
     assert.equal(rankedIds[0], expectedId, `query "${q}" ranks ${expectedId} first (got ${rankedIds.slice(0, 3)})`);
     assert.equal(await p.getAttribute('.cr-item.cr-hit', 'data-id'), expectedId, `query "${q}" marks ${expectedId} with .cr-hit`);
   }
-  // ArrowDown / ArrowUp traverse ranked results in visual score order
+  // ArrowDown / ArrowUp traverse ranked results in visual score order (first ArrowDown moves directly from result 1 to result 2)
   await p.fill('.cr-find input', 'quantum');
-  const qIds = await p.$$eval('.cr-ranked .cr-item', (a) => a.map((x) => x.dataset.id));
+  const qIds = await p.$$eval('.cr-ranked .cr-item[data-id]', (a) => a.map((x) => x.dataset.id));
   assert.ok(qIds.length >= 2);
-  await p.keyboard.press('ArrowDown');
-  assert.equal(await p.evaluate(() => document.activeElement.dataset.id), qIds[0]);
   await p.keyboard.press('ArrowDown');
   assert.equal(await p.evaluate(() => document.activeElement.dataset.id), qIds[1]);
   assert.equal(await p.getAttribute('.cr-item.cr-hit', 'data-id'), qIds[1]);
   await p.keyboard.press('ArrowUp');
   assert.equal(await p.evaluate(() => document.activeElement.dataset.id), qIds[0]);
-  // Clearing restores all 5 groups and removes .cr-hit
+  assert.equal(await p.getAttribute('.cr-item.cr-hit', 'data-id'), qIds[0]);
+  // Clearing restores all 5 groups, removes .cr-hit, and Enter on blank input does not navigate
   await p.fill('.cr-find input', '');
   assert.equal(await p.locator('.cr-item.cr-hit').count(), 0);
   assert.equal(await p.locator('.cr-sec:not([hidden])').count(), 5);
-  // Empty state and Enter navigation
-  await p.fill('.cr-find input', '没有这样的栏目zzz');
+  const urlBeforeBlankEnter = p.url();
+  await p.keyboard.press('Enter');
+  assert.equal(p.url(), urlBeforeBlankEnter, 'Enter on blank Ctrl+K input performs no navigation');
+  // Empty state renders interactive catalog handoff rows and Enter navigates to Unified Search
+  await p.fill('.cr-find input', 'PubChem');
   assert.ok(await p.locator('.cr-none').isVisible());
+  assert.equal(await p.locator('.cr-ranked .cr-handoff-item').count(), 2, 'zero-hit query renders two handoff links');
+  assert.equal(await p.getAttribute('.cr-item.cr-hit', 'data-handoff'), 'search', 'Unified Search handoff is active by default');
   await p.fill('.cr-find input', 'quantum');
   await p.keyboard.press('Enter');
   await p.waitForURL(/\/quantum\/index\.html/);
   assert.equal(await p.getAttribute('.cr-mega a[data-id=quantum]', 'aria-current'), 'page');
   await p.evaluate(() => localStorage.setItem('chemhub-lang', 'zh'));
-  // phones: Enter on Sections focuses .cr-find input immediately; Escape returns focus to trigger
+  // phones: Enter/tap on Sections keeps .cr-find input unfocused, focuses current section, hides .cr-mega-foot; Escape returns focus to trigger
   const m = await open({ viewport: { width: 390, height: 844 } });
   await go(m, '/manual/index.html');
   await m.focus('.cr-menu-btn');
   await m.keyboard.press('Enter');
   assert.ok(await m.evaluate(() => document.getElementById('cr-mega').classList.contains('cr-all')));
-  assert.ok(await m.evaluate(() => document.activeElement.matches('.cr-find input')), 'mobile Enter focuses .cr-find input');
+  assert.ok(await m.evaluate(() => !document.activeElement.matches('.cr-find input')), 'mobile Sections does not focus .cr-find input');
+  assert.equal(await m.evaluate(() => document.activeElement.dataset.id), 'manual', 'mobile Sections focuses current section item');
+  assert.equal(await m.evaluate(() => getComputedStyle(document.querySelector('.cr-mega-foot')).display), 'none', 'mobile hides .cr-mega-foot');
   assert.equal(await m.$$eval('.cr-sec', (s) => s.filter((x) => x.offsetHeight).length), 5);
   const box = await m.$eval('#cr-mega', (el) => { const r = el.getBoundingClientRect(); return { l: r.left, r: r.right }; });
   assert.ok(box.l >= -1 && box.r <= 391, `sheet inside the screen: ${box.l}–${box.r}`);
