@@ -111,7 +111,7 @@ const hostedModels = (env) => (list(env.HOSTED_MODELS).length ? list(env.HOSTED_
 const modelWeight = (env, model) => Number(list(env.HOSTED_MODEL_WEIGHTS ?? 'deepseek-v4-pro:3').map((w) => w.split(':')).find(([m]) => m === model)?.[1]) || 1;
 const normEmail = (v) => {
   const e = String(v || '').trim().toLowerCase();
-  return e.length <= 254 && /^[^\s@]+@[^\s@]+\.[^\s@]+$/.test(e) ? e : '';
+  return e.length <= 254 && /^[^\s@"\\\x00-\x1f\x7f]+@[^\s@"\\\x00-\x1f\x7f]+\.[^\s@"\\\x00-\x1f\x7f]+$/.test(e) ? e : '';
 };
 // `en` is the same message in English and `code` a word a program can branch on: the compute API (/v1) answers with all three;
 // the site shows the Chinese and translates it itself.
@@ -184,12 +184,16 @@ async function planFromStripe(env, email, known) {
   let allSubs;
   if (!ids.size) {
     // The list filter is case-sensitive; search also finds "Name@Example.com" typed at checkout.
+    const escapedEmail = String(email).replace(/[\\"]/g, '\\$&');
     const [found, searched] = await Promise.all([
       stripe(env, `customers?limit=20&email=${encodeURIComponent(email)}`),
-      stripe(env, `customers/search?limit=20&query=${encodeURIComponent(`email:"${email}"`)}`).catch(() => null)
+      stripe(env, `customers/search?limit=20&query=${encodeURIComponent(`email:"${escapedEmail}"`)}`).catch(() => null)
     ]);
     for (const c of found?.data || []) ids.add(c.id);
-    for (const c of searched?.data || []) ids.add(c.id);
+    for (const c of searched?.data || []) {
+      const ce = normEmail(c?.email);
+      if (c?.id && ce && ce === email) ids.add(c.id);
+    }
     allSubs = await mapLimit([...ids], STRIPE_CONCURRENCY, fetchSubs);
   } else {
     const knownIds = [...ids];
