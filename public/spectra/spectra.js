@@ -382,25 +382,53 @@
   renderRefs();
 
   // ── 地址里的 #… ───────────────────────────────────────────────────────
-  const scrollTo = (el) => { if (!el) return; const still = matchMedia('(prefers-reduced-motion: reduce)').matches; el.scrollIntoView({ behavior: still ? 'auto' : 'smooth', block: 'start' }); };
-  function openFromHash(record) {
+  const scrollTo = (el, instant = false) => { if (!el) return; const still = instant || matchMedia('(prefers-reduced-motion: reduce)').matches; el.scrollIntoView({ behavior: still ? 'auto' : 'smooth', block: 'start' }); };
+  function scheduleScroll(el, initial = false, after = null) {
+    if (!el) return;
+    if (!initial) {
+      setTimeout(() => { scrollTo(el); after?.(); }, 60);
+      return;
+    }
+    let userMoved = false;
+    const markMoved = () => { userMoved = true; };
+    for (const ev of ['wheel', 'touchstart', 'pointerdown', 'keydown']) window.addEventListener(ev, markMoved, { once: true, passive: true });
+    let ranAfter = false;
+    const place = () => {
+      if (userMoved) return;
+      scrollTo(el, true);
+      if (!ranAfter) { ranAfter = true; after?.(); }
+    };
+    requestAnimationFrame(() => requestAnimationFrame(place));
+    const ready = window.ChemI18n?.ready;
+    if (ready && typeof ready.then === 'function') {
+      ready.then(() => requestAnimationFrame(place));
+    }
+    const onLoad = () => requestAnimationFrame(() => {
+      if (userMoved) return;
+      const r = el.getBoundingClientRect();
+      if (r.top < 0 || r.top > window.innerHeight * 0.5) place();
+    });
+    if (document.readyState === 'complete') setTimeout(onLoad, 60);
+    else window.addEventListener('load', onLoad, { once: true });
+  }
+  function openFromHash(record, initial = false) {
     const h = decodeURIComponent(location.hash.slice(1));
     if (h.startsWith('m-')) {
       const id = h.slice(2), target = byId[id];
       if (target && ((fam === 'core' && !target.core) || (fam && fam !== 'core' && target.fam !== fam))) { fam = ''; renderGrid(); }
-      if (showMethod(id, record)) setTimeout(() => scrollTo($('#sp-reader')), 60);
+      if (showMethod(id, record)) scheduleScroll($('#sp-reader'), initial);
       return;
     }
-    if (h.startsWith('t-')) { const d = document.getElementById(h); if (d) { d.open = true; fillTable(d); setTimeout(() => scrollTo(d), 60); } return; }
-    if (h.startsWith('case-')) { if (D.cases.some((c) => `case-${c.id}` === h)) { caseId = h.slice(5); renderCase(); setTimeout(() => scrollTo($('#sp-cases')), 60); } return; }
-    if (h.startsWith('pr-')) { if (PR && PR.problems.some((p) => `pr-${p.id}` === h)) { prId = h.slice(3); renderPractice(); setTimeout(() => scrollTo($('#sp-practice')), 60); } return; }
+    if (h.startsWith('t-')) { const d = document.getElementById(h); if (d) { d.open = true; fillTable(d); scheduleScroll(d, initial); } return; }
+    if (h.startsWith('case-')) { if (D.cases.some((c) => `case-${c.id}` === h)) { caseId = h.slice(5); renderCase(); scheduleScroll($('#sp-cases'), initial); } return; }
+    if (h.startsWith('pr-')) { if (PR && PR.problems.some((p) => `pr-${p.id}` === h)) { prId = h.slice(3); renderPractice(); scheduleScroll($('#sp-practice'), initial); } return; }
     if (h.startsWith('ref-')) {
       if (!document.getElementById(h)) { areaSel.value = ''; renderRefs(); }
       const el = document.getElementById(h);
-      if (el) setTimeout(() => { scrollTo(el); el.classList.add('flash'); setTimeout(() => el.classList.remove('flash'), 2400); }, 60);
+      if (el) scheduleScroll(el, initial, () => { el.classList.add('flash'); setTimeout(() => el.classList.remove('flash'), 2400); });
       return;
     }
-    if (h) { const el = document.getElementById(h); if (el) setTimeout(() => scrollTo(el), 60); }
+    if (h) { const el = document.getElementById(h); if (el) scheduleScroll(el, initial); }
   }
   let fromPop = false;
   window.addEventListener('popstate', () => {
@@ -414,6 +442,6 @@
     openFromHash(true);
   });
   if (!/^#m-/.test(location.hash) || !byId[location.hash.slice(3)]) showMethod('ir', false);
-  openFromHash(false);
   document.body.classList.remove('js-render');
+  openFromHash(false, true);
 })();

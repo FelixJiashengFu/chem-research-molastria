@@ -2585,14 +2585,66 @@ check('home hero: the book of figures draws a real plot for each of its plates, 
   await pullTo(0.86); assert.equal(await p.textContent('#st-no'), was, 'a short pull falls back'); assert.match(p.url(), /index\.html$/);
   await pullTo(0.2); assert.notEqual(await p.textContent('#st-no'), was, 'a long pull turns the page'); assert.match(p.url(), /index\.html$/);
   await p.click('#st-prev'); await p.waitForFunction(() => document.querySelector('.st-curl').hidden, null, { timeout: 3000 }); assert.equal(await p.textContent('#st-no'), was);
-  // A click on the figure goes to its section.
-  await Promise.all([p.waitForURL(/\/spectra\/index\.html/), p.click('#st-fig')]);
+  // A click on the figure goes to its section with its deep anchor.
+  await Promise.all([p.waitForURL(/\/spectra\/index\.html#m-ir$/), p.click('#st-fig')]);
   // A quick keyword fills the bar; the figures under the hero are doors.
   await go(p, '/index.html');
   await p.click('.hero-try [data-query="PubChem"]');
   assert.equal(await p.inputValue('#intro-q'), 'PubChem'); assert.equal(await p.inputValue('#search'), 'PubChem');
   assert.deepEqual(await p.$$eval('.metrics > a', (as) => as.map((a) => a.getAttribute('href'))), ['#catalog', 'atlas/index.html', 'hub/index.html#overview', 'manual/index.html']);
   await finish(p);
+  // Deep-linked hero figures (FIG. 01, FIG. 10, FIG. 12), homepage footer -> bilingual manual, and 25-chapter static guide archive.
+  const dl = await open({ viewport: { width: 1440, height: 900 } });
+  const readerInViewport = () => dl.evaluate(() => {
+    const r = document.getElementById('sp-reader')?.getBoundingClientRect();
+    return !!r && r.top >= -2 && r.top < innerHeight * 0.75 && r.bottom > 0;
+  });
+  // FIG. 01 -> spectra/index.html#m-ir (FTIR active, #sp-reader scrolled into viewport)
+  await go(dl, '/index.html?lang=en');
+  await dl.waitForFunction(() => document.getElementById('hero-stage').classList.contains('is-live'));
+  assert.equal(await dl.getAttribute('#st-go', 'href'), 'spectra/index.html#m-ir');
+  await Promise.all([dl.waitForURL(/\/spectra\/index\.html#m-ir$/), dl.click('#st-go')]);
+  await dl.waitForFunction(() => document.querySelector('#sp-m-title .sp-abbr')?.textContent === 'FTIR');
+  await dl.waitForFunction(() => { const r = document.getElementById('sp-reader')?.getBoundingClientRect(); return !!r && r.top >= -2 && r.top < innerHeight * 0.75; }, null, { timeout: 5000 });
+  assert.equal(await readerInViewport(), true, 'FIG. 01 scrolls #sp-reader into view');
+  // FIG. 12 -> spectra/index.html#m-isotope (HRMS active, #sp-reader scrolled into viewport)
+  await go(dl, '/index.html?lang=en');
+  await dl.waitForFunction(() => document.getElementById('hero-stage').classList.contains('is-live'));
+  await dl.evaluate(() => document.querySelector('.st-chip[data-i="11"]').click());
+  await dl.waitForFunction(() => document.getElementById('st-no').textContent === 'FIG. 12');
+  assert.equal(await dl.getAttribute('#st-go', 'href'), 'spectra/index.html#m-isotope');
+  await Promise.all([dl.waitForURL(/\/spectra\/index\.html#m-isotope$/), dl.click('#st-go')]);
+  await dl.waitForFunction(() => document.querySelector('#sp-m-title .sp-abbr')?.textContent === 'HRMS');
+  await dl.waitForFunction(() => { const r = document.getElementById('sp-reader')?.getBoundingClientRect(); return !!r && r.top >= -2 && r.top < innerHeight * 0.75; }, null, { timeout: 5000 });
+  assert.equal(await readerInViewport(), true, 'FIG. 12 scrolls #sp-reader into view');
+  // FIG. 10 -> manual/index.html#p12-cat10a (English chapter with H2 potential curve Try It exercise)
+  await go(dl, '/index.html?lang=en');
+  await dl.waitForFunction(() => document.getElementById('hero-stage').classList.contains('is-live'));
+  await dl.evaluate(() => document.querySelector('.st-chip[data-i="9"]').click());
+  await dl.waitForFunction(() => document.getElementById('st-no').textContent === 'FIG. 10');
+  assert.equal(await dl.getAttribute('#st-go', 'href'), 'manual/index.html#p12-cat10a');
+  await Promise.all([dl.waitForURL(/\/manual\/index\.html#p12-cat10a$/), dl.click('#st-go')]);
+  await dl.waitForFunction(() => document.querySelector('.guide-try[data-try="p12-cat10a"]') && document.getElementById('guide-article')?.lang === 'en');
+  assert.match(await dl.textContent('.guide-try[data-try="p12-cat10a"] .guide-try-intro'), /H₂.*potential energy curve/i);
+  // Homepage footer handbook link -> manual/index.html with 25 English chapters
+  await go(dl, '/index.html?lang=en');
+  await dl.waitForFunction(() => document.documentElement.lang === 'en' && !document.documentElement.dataset.i18n);
+  const footManual = dl.locator('footer .site-links a[href="manual/index.html"]');
+  assert.equal(await footManual.count(), 1, 'homepage footer routes 25-chapter handbook to manual/index.html');
+  await Promise.all([dl.waitForURL(/\/manual\/index\.html$/), footManual.click()]);
+  await dl.waitForFunction(() => document.querySelectorAll('#guide-toc [data-guide]').length === 25 && document.getElementById('guide-article')?.lang === 'en');
+  assert.equal(await dl.locator('#guide-toc [data-guide]').count(), 25);
+  assert.doesNotMatch(await dl.textContent('#guide-toc'), HAN, 'all 25 chapter titles are in English');
+  // Static guide archive reflects all 25 chapters, shows English notice banner, and links to ../manual/index.html
+  await go(dl, '/guide/index.html?lang=en');
+  assert.equal(await dl.locator('.sg-toc li').count(), 25, 'static guide TOC lists all 25 chapters');
+  assert.equal(await dl.locator('.guide-article ol li').count(), 25, 'static guide index lists all 25 chapters');
+  assert.equal(await dl.getAttribute('.sg-tools > a', 'href'), '../manual/index.html');
+  assert.equal(await dl.isVisible('.en-only'), true, 'static guide index displays English notice banner');
+  await go(dl, '/guide/p12-cat10a.html?lang=en');
+  assert.equal(await dl.getAttribute('.sg-tools > a', 'href'), '../manual/index.html#p12-cat10a');
+  assert.equal(await dl.isVisible('.en-only'), true, 'static chapter page displays English notice banner');
+  await finish(dl);
   // By itself the page turns after a while.
   const a = await open({ viewport: { width: 1440, height: 900 } });
   await go(a, '/index.html'); await a.mouse.move(200, 300);

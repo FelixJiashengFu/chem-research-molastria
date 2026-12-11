@@ -1,0 +1,196 @@
+<!doctype html>
+<html lang="zh-CN">
+<head>
+  <meta charset="utf-8">
+  <meta name="viewport" content="width=device-width,initial-scale=1">
+  <title>周期体系与凝聚态第一性原理 · 计算化学数据库说明讲解手册 · MolAstria</title>
+  <meta name="description" content="数据库第 13 类收录 16 个程序（编号 129–142、232、252）。第 10 类已经有 Quantum ESPRESSO、VASP、CP2K 这三个用得最多的固体程序；这里是同一领域的其余主力：几条不同的基组路线（平面波、全电子 LAPW、数值原子轨道、实空间网格），计算激发态的多体微扰…">
+  <meta name="theme-color" content="#173f34">
+  <!-- seo:start -->
+  <link rel="canonical" href="https://molastria.com/guide/p14c-cat13.html">
+  <meta property="og:type" content="article">
+  <meta property="og:site_name" content="MolAstria">
+  <meta property="og:title" content="周期体系与凝聚态第一性原理 · 计算化学数据库说明讲解手册 · MolAstria">
+  <meta property="og:description" content="数据库第 13 类收录 16 个程序（编号 129–142、232、252）。第 10 类已经有 Quantum ESPRESSO、VASP、CP2K 这三个用得最多的固体程序；这里是同一领域的其余主力：几条不同的基组路线（平面波、全电子 LAPW、数值原子轨道、实空间网格），计算激发态的多体微扰…">
+  <meta property="og:url" content="https://molastria.com/guide/p14c-cat13.html">
+  <meta property="og:image" content="https://molastria.com/og.png">
+  <meta property="og:image:width" content="1200"><meta property="og:image:height" content="630">
+  <meta property="og:locale" content="zh_CN"><meta property="og:locale:alternate" content="en_US">
+  <meta name="twitter:card" content="summary_large_image">
+  <script type="application/ld+json">[{"@context":"https://schema.org","@type":"TechArticle","headline":"周期体系与凝聚态第一性原理","description":"数据库第 13 类收录 16 个程序（编号 129–142、232、252）。第 10 类已经有 Quantum ESPRESSO、VASP、CP2K 这三个用得最多的固体程序；这里是同一领域的其余主力：几条不同的基组路线（平面波、全电子 LAPW、数值原子轨道、实空间网格），计算激发态的多体微扰…","inLanguage":"zh-CN","datePublished":"2026-11-05","dateModified":"2026-12-11","isPartOf":{"@type":"WebSite","name":"MolAstria","url":"https://molastria.com/"},"mainEntityOfPage":"https://molastria.com/guide/p14c-cat13.html","image":"https://molastria.com/og.png","publisher":{"@type":"Organization","name":"MolAstria","url":"https://molastria.com/"}},{"@context":"https://schema.org","@type":"BreadcrumbList","itemListElement":[{"@type":"ListItem","position":1,"name":"首页","item":"https://molastria.com/"},{"@type":"ListItem","position":2,"name":"说明讲解手册","item":"https://molastria.com/guide/"},{"@type":"ListItem","position":3,"name":"13 · 周期体系与凝聚态","item":"https://molastria.com/guide/p14c-cat13.html"}]}]</script>
+  <!-- seo:end -->
+  <link rel="icon" href="../favicon.svg" type="image/svg+xml">
+  <script>try{var d=document.documentElement,s=localStorage,t=s.getItem("chemhub-theme"),l=(location.search.match(/[?&]lang=(en|zh)/)||[])[1]||s.getItem("chemhub-lang");if(t==="dark"||t==="light")d.dataset.theme=t;d.dataset.bg=s.getItem("chemhub-bg")||"stars";var z=+s.getItem("molastria-zoom");if(z&&z!==1&&!window.__MOLASTRIA_DESKTOP__)d.style.zoom=z;var x=+s.getItem("molastria-text");if(x&&x!==1)d.style.setProperty("--cr-text-zoom",x);var f=s.getItem("molastria-font");if(f)d.dataset.font=f;var g=s.getItem("chemhub-bg-strength");if(g)d.style.setProperty("--bg-strength",g);if(l==="en"){d.lang="en";d.dataset.i18n="pending";setTimeout(function(){delete d.dataset.i18n},3000);if(!window.__CHEM_LOCATION__&&!window.CHEMHUB_I18N_EN){var i=document.createElement("script");i.async=true;i.src="../i18n/en.js";i.onload=function(){i.__ok=1};i.onerror=function(){i.__err=1};window.__CHEM_I18N_SCRIPT__=i;document.head.appendChild(i)}}}catch(e){}</script>
+  <script src="../i18n.js" defer></script>
+  <script src="../backdrop.js" defer></script>
+  <link rel="stylesheet" href="../shared-nav.css">
+  <link rel="stylesheet" href="../theme-auto.css">
+  <link rel="stylesheet" href="../guide/guide.css">
+  <script src="../shared-nav.js" defer></script>
+</head>
+<body data-section="manual">
+<main class="sg">
+<nav class="sg-toc" aria-label="讲解目录"><h2>说明讲解手册 · 25 章</h2><ol><li><a href="p00-cover.html"><span>01</span>封面与阅读地图</a></li><li><a href="p01-intro.html"><span>02</span>三分钟导读</a></li><li><a href="p02-panorama.html"><span>03</span>全景与分层逻辑</a></li><li><a href="p03-cat01.html"><span>04</span>01 · 综合化合物与化学信息</a></li><li><a href="p04-cat02.html"><span>05</span>02 · 量子化学基准与参数</a></li><li><a href="p05-cat03a.html"><span>06</span>03 · 材料与晶体：计算库</a></li><li><a href="p06-cat03b.html"><span>07</span>03 · 材料与晶体：实验库</a></li><li><a href="p07-cat04.html"><span>08</span>04 · 生物大分子结构</a></li><li><a href="p08-cat05.html"><span>09</span>05 · 药物与化学空间</a></li><li><a href="p09-cat06-07.html"><span>10</span>06–07 · 代谢与反应通路</a></li><li><a href="p10-cat08.html"><span>11</span>08 · 光谱与波谱</a></li><li><a href="p11-cat09.html"><span>12</span>09 · 机器学习：分子与催化</a></li><li><a href="p11b-cat09b.html"><span>13</span>09 · 机器学习：材料与工具</a></li><li><a href="p12-cat10a.html"><span>14</span>10 · 软件：量化与动力学</a></li><li><a href="p13-cat10b.html"><span>15</span>10 · 软件：分析与工作流</a></li><li><a href="p14-cat11.html"><span>16</span>11 · 社区与中文入口</a></li><li><a href="p14b-cat12.html"><span>17</span>12 · 量子化学程序与方法库</a></li><li><a href="p14c-cat13.html" aria-current="page"><span>18</span>13 · 周期体系与凝聚态</a></li><li><a href="p14d-cat14.html"><span>19</span>14 · 波函数分析与动力学</a></li><li><a href="p14e-cat15.html"><span>20</span>15 · 量子力学与量子化学课程</a></li><li><a href="p14f-cat16.html"><span>21</span>16 · 量子计算与量子化学算法</a></li><li><a href="p11c-cat17.html"><span>22</span>17 · 科学语言模型与多模态</a></li><li><a href="p15-integration.html"><span>23</span>接入实况与边界</a></li><li><a href="p16-critique.html"><span>24</span>细读质疑与使用提醒</a></li><li><a href="p17-glossary.html"><span>25</span>关键术语与附录</a></li></ol></nav>
+<div class="sg-main">
+  <div class="sg-tools"><nav class="sg-crumbs" aria-label="位置"><a href="../index.html">首页</a><span>/</span><a href="index.html">说明讲解手册</a><span>/</span><span>13 · 周期体系与凝聚态</span></nav><a href="../manual/index.html#p14c-cat13">在阅读器中打开 <i class="ico-ext" aria-hidden="true"></i></a></div>
+  <p class="en-only" translate="no">This chapter is written in Chinese. Your browser’s translate feature gives a full English version.</p>
+  <article class="guide-article">
+<section class="page">
+
+  <div class="chap">
+    <div class="num">13<small>SOLIDS</small></div>
+    <div class="tt">
+      <div class="kicker">计算化学数据库与资源导航 2026 · 目录增补</div>
+      <h1>周期体系与凝聚态第一性原理</h1>
+      <div class="en">Periodic systems &amp; first-principles condensed matter</div>
+    </div>
+  </div>
+  <p class="lead">数据库第 13 类收录 16 个程序（编号 129–142、232、252）。第 10 类已经有 Quantum ESPRESSO、VASP、CP2K 这三个用得最多的固体程序；这里是同一领域的其余主力：几条不同的基组路线（平面波、全电子 LAPW、数值原子轨道、实空间网格），计算激发态的多体微扰程序（GW、BSE），以及几乎每个固体计算都会用到的后处理工具（Wannier 函数、声子）。贯穿例子是硅：最简单的半导体之一，却同时暴露出 k 点收敛、赝势选择和“DFT 带隙偏小”这三个固体计算的核心问题。</p>
+
+  <div class="callout callout--ink">
+    <div class="lbl">和分子计算的三点不同</div>
+    <ul class="bul">
+      <li><strong>布里渊区要积分。</strong>周期体系的波函数带一个晶体动量 k，能量要在布里渊区里对 k 取平均，k 点网格（常用 Monkhorst–Pack 网格）必须收敛；金属的费米面附近还要加展宽（smearing）。</li>
+      <li><strong>基组通常是平面波。</strong>精度由一个截断能控制，收敛很系统；代价是核附近剧烈振荡的波函数没法用平面波表示，要用赝势或投影缀加波（PAW）替换掉内层电子。</li>
+      <li><strong>真空也要算钱。</strong>平面波填满整个晶胞，做表面、二维材料或孤立分子时，真空层越厚越贵，还要检查层厚和偶极修正。</li>
+    </ul>
+  </div>
+
+  <h2>一、四条基组路线</h2>
+  <table class="tbl tbl--tight"><thead><tr><th>路线</th><th>做法</th><th>长处</th><th>代价</th><th>程序</th></tr></thead><tbody>
+<tr><td>平面波 + 赝势 / PAW</td><td>价电子用平面波展开，内层电子换成赝势或 PAW</td><td>只调一个截断能就能系统收敛；力和应力干净；并行好</td><td>真空和杂化泛函都贵；结果依赖赝势质量</td><td>CASTEP、ABINIT、JDFTx、DFTK.jl、GPAW（可选）；第 10 类的 Quantum ESPRESSO、VASP</td></tr>
+<tr><td>全电子 (L)APW+lo</td><td>原子球内用类原子函数，球间用平面波，所有电子都算</td><td>不依赖赝势，常作精度参考；能算芯能级、超精细场</td><td>慢，设置参数多</td><td>WIEN2k、exciting、Elk</td></tr>
+<tr><td>数值原子轨道</td><td>以原子为中心、数值表示的局域轨道</td><td>真空几乎不花钱；可做线性标度、上千原子；FHI-aims 是全电子</td><td>基组收敛不如平面波系统；有基组叠加误差</td><td>FHI-aims、SIESTA；第 10 类的 CP2K（高斯与平面波混合）</td></tr>
+<tr><td>实空间网格</td><td>波函数直接放在实空间格点上</td><td>适合有限体系和实时传播，边界条件灵活</td><td>格点会带来“蛋盒效应”（能量随原子相对格点的位置轻微波动）</td><td>Octopus、GPAW（默认表示之一）</td></tr>
+</tbody></table>
+  <p>同一个泛函，不同程序算出来差多少？2016 年 Lejaeghere 等 69 位作者在 <i>Science</i> 上比较了 15 个固体程序、40 种赝势或基组，算 71 种单质晶体的 PBE 状态方程，结论是：较新的程序和赝势彼此一致，差别和不同高精度实验之间的差别相当；较老的方法差得多。2024 年 Bosoni 等把这个检验扩展到 1 到 96 号元素、每种元素 10 个立方化合物（960 条状态方程），先让两个全电子程序互相核对，再拿来检验九种赝势方案。这两项工作回答的是<strong>精密度</strong>（程序之间是否一致），不是<strong>准确度</strong>（泛函离实验多远），两者要分开谈。</p>
+
+  <h2>二、贯穿例子：硅的带隙</h2>
+  <p>硅是金刚石结构，实验晶格常数 5.431 Å，间接带隙 1.17 eV（低温），导带底在 Γ 到 X 的连线上、靠近 X 点。几个层级的方法给出的带隙：</p>
+  <table class="tbl tbl--tight"><thead><tr><th>方法</th><th>间接带隙（eV）</th><th>出处</th></tr></thead><tbody>
+<tr><td>PBE（GGA）</td><td>0.57–0.62</td><td>本站用 PySCF 2.15 计算：GTH 赝势、实验晶格常数；gth-dzvp 基组 6×6×6 k 点得 0.62，更大的 gth-tzv2p 基组 4×4×4 k 点得 0.57</td></tr>
+<tr><td>GW（以 LDA 为起点）</td><td>1.29</td><td>Hybertsen 与 Louie 1986</td></tr>
+<tr><td>实验</td><td>1.17</td><td>同上文献引用的实验值</td></tr>
+</tbody></table>
+  <p>PBE 的带隙只有实验值的一半左右，这不是程序的问题，换任何一个程序都一样：Kohn–Sham 本征值之差本来就不等于基本带隙，LDA、GGA 一类泛函普遍低估带隙。修正的路有两条：杂化泛函（如 HSE06）便宜一些；GW 近似从电子的自能出发，算的是光电子能谱测到的准粒子能级，Hybertsen 和 Louie 用它把硅的带隙算到 1.29 eV，金刚石 5.5 eV（实验 5.48），锗 0.75 eV（实验 0.744）。要算光吸收谱，还要在 GW 之上解 Bethe–Salpeter 方程（BSE），把电子和空穴之间的吸引（激子）算进去。</p>
+  <p>表里的 PBE 数值用的是高斯基组，换大一档基组带隙变化 0.04 eV，加密 k 点变化约 0.02 eV，说明它离收敛值已经不远；导带底落在 Γ 到 X 约 85% 处，位置也和实验一致。复现脚本在本站仓库 <span class="lat">tools/handbook-calcs.py</span>。</p>
+
+  <h2>三、基态与通用程序</h2>
+  <table class="tbl tbl--tight"><thead><tr><th class="n">编号</th><th>程序</th><th>基组路线</th><th>擅长</th><th>获取与许可</th></tr></thead><tbody>
+<tr><td class="n">134</td><td><b>CASTEP</b><br><span class="muted">www.castep.org</span></td><td>平面波 + 赝势</td><td>结构、声子、NMR（GIPAW）与光谱；能按需生成赝势</td><td>学术免费；商业版在 BIOVIA Materials Studio</td></tr>
+<tr><td class="n">232</td><td><b>ABINIT</b><br><span class="muted">www.abinit.org</span></td><td>平面波 + 赝势 / PAW</td><td>密度泛函微扰理论（声子、介电、弹性），GW 和 BSE 激发态</td><td>免费，主体 GPL-3.0</td></tr>
+<tr><td class="n">131</td><td><b>GPAW</b><br><span class="muted">gpaw.readthedocs.io</span></td><td>PAW；实空间网格、平面波或原子轨道三选一</td><td>Python 写成，和 ASE 深度集成</td><td>免费，GPL-3.0</td></tr>
+<tr><td class="n">129</td><td><b>FHI-aims</b><br><span class="muted">fhi-aims.org</span></td><td>数值原子轨道，全电子</td><td>分子和周期体系通用，杂化泛函和 GW 效率高</td><td>注册，向开发方申请许可</td></tr>
+<tr><td class="n">130</td><td><b>SIESTA</b><br><span class="muted">siesta-project.org</span></td><td>数值原子轨道 + 赝势</td><td>线性标度，含数千原子的大体系</td><td>免费，GPL-3.0</td></tr>
+<tr><td class="n">133</td><td><b>WIEN2k</b><br><span class="muted">www.wien2k.at</span></td><td>全电子 APW+lo</td><td>能带和电子结构的高精度参考，芯能级、电场梯度</td><td>商业许可</td></tr>
+<tr><td class="n">136</td><td><b>Elk</b><br><span class="muted">elk.sourceforge.io</span></td><td>全电子 FP-LAPW</td><td>磁性和非共线自旋体系</td><td>免费，GPL-3.0</td></tr>
+<tr><td class="n">141</td><td><b>DFTK.jl</b><br><span class="muted">docs.dftk.org</span></td><td>平面波</td><td>Julia 写成，代码短，适合方法开发和教学</td><td>免费，MIT</td></tr>
+<tr><td class="n">142</td><td><b>JDFTx</b><br><span class="muted">jdftx.org</span></td><td>平面波</td><td>联合密度泛函（JDFT）溶剂模型，电化学界面</td><td>免费，GPL-3.0</td></tr>
+</tbody></table>
+  <h3>平面波家族：CASTEP、ABINIT、GPAW、DFTK.jl、JDFTx</h3>
+  <p>CASTEP 由英国的开发组维护（2005 年 <i>Z. Kristallogr.</i>），学术用户可以免费拿到源码，商业版本集成在 Materials Studio 里；它的 GIPAW 方法常用来算固体 NMR 化学位移。ABINIT（2020 年 CPC、JCP 两篇综述）的特色是密度泛函微扰理论：不用超胞，直接对微扰求响应，一次得到声子、介电张量、弹性和压电常数，也自带 GW 和 BSE。GPAW（2024 年 JCP）用 PAW，可以在实空间网格、平面波和原子轨道三种表示之间切换，整个程序是 Python，和 ASE（第 10 类）配合写工作流很顺手。DFTK.jl（2021 年 JuliaCon）用 Julia 写，几千行就是一个完整的平面波程序，适合做方法和误差分析研究，也适合教学。JDFTx（2017 年 SoftwareX）把液体溶剂当成连续的密度泛函来处理，常用于电极–电解液界面和恒电位计算。</p>
+  <h3>全电子：WIEN2k 与 Elk</h3>
+  <p>WIEN2k 用 APW+lo 方法（2020 年 JCP 综述），所有电子都显式计算，不依赖赝势，所以常被当作“精度参考”，上面提到的精密度比较也以全电子程序为基准。它还能算芯能级、电场梯度、超精细场这类依赖核附近波函数的量。Elk 是开源的全电子 FP-LAPW 程序，强项是磁性：非共线磁结构、自旋螺旋、自旋–轨道耦合。</p>
+  <h3>原子轨道：FHI-aims 与 SIESTA</h3>
+  <p>FHI-aims（2009 年 CPC）用数值原子轨道做全电子计算，分子和周期体系用同一套设置，杂化泛函和 GW 的效率在全电子程序里很突出。SIESTA（2002 年 JPCM；2020 年 JCP 新综述）用数值原子轨道加赝势，局域基组让它可以做线性标度计算，含几千个原子的体系也能算。原子轨道基组的收敛不如平面波系统，同一个结果要报告用的是哪一档基组。</p>
+
+  <h2>四、激发态：GW、BSE 与含时密度泛函</h2>
+  <table class="tbl tbl--tight"><thead><tr><th class="n">编号</th><th>程序</th><th>擅长</th><th>获取与许可</th></tr></thead><tbody>
+<tr><td class="n">137</td><td><b>Yambo</b><br><span class="muted">www.yambo-code.eu</span></td><td>在 Quantum ESPRESSO、ABINIT 结果之上算 GW 准粒子能级和 BSE 激子光谱</td><td>免费，GPL-2.0</td></tr>
+<tr><td class="n">138</td><td><b>BerkeleyGW</b><br><span class="muted">berkeleygw.org</span></td><td>大规模并行的 GW / BSE，准粒子能带和激子效应</td><td>免费，修改版 BSD 许可</td></tr>
+<tr><td class="n">135</td><td><b>exciting</b><br><span class="muted">www.exciting-code.org</span></td><td>全电子 LAPW+lo 上的 GW、BSE 和 TDDFT 光谱</td><td>免费，GPL-2.0 或以后版本</td></tr>
+<tr><td class="n">132</td><td><b>Octopus</b><br><span class="muted">octopus-code.org</span></td><td>实空间、实时 TDDFT：光吸收、强场和光驱动动力学</td><td>免费，GPL-3.0</td></tr>
+</tbody></table>
+  <p>GW 来自 Hedin 1965 年的多体微扰理论：电子的自能写成格林函数 G 和屏蔽库仑作用 W 的乘积。实际做法多半是 G₀W₀，在一次 DFT 计算的轨道上做一阶修正，所以结果会依赖起点泛函（“G₀W₀@PBE”和“G₀W₀@HSE”可以差零点几 eV），报告时要写明。GW 的收敛参数（空带数目、介电矩阵截断、k 点）出了名地难收敛，Golze、Dvorak、Rinke 2019 年的《GW Compendium》是很好的实用指南。BSE 在 GW 之上加入电子–空穴相互作用，能得到激子和光吸收谱；含时密度泛函（TDDFT，Runge–Gross 1984）对分子的激发很实用，但常用的绝热近似核在固体里抓不住激子，这一点 Onida、Reining、Rubio 2002 年的综述讲得很清楚。Yambo（2019 年 JPCM）和 BerkeleyGW（2012 年 CPC）都读平面波程序的结果做 GW / BSE；exciting（2014 年 JPCM）在全电子框架里做同样的事；Octopus（2020 年 JCP）在实空间里做实时传播，适合激光驱动、强场和光与物质耦合的问题。</p>
+
+  <h2>五、后处理：Wannier 函数与声子</h2>
+  <table class="tbl tbl--tight"><thead><tr><th class="n">编号</th><th>程序</th><th>擅长</th><th>获取与许可</th></tr></thead><tbody>
+<tr><td class="n">139</td><td><b>Wannier90</b><br><span class="muted">wannier.org</span></td><td>最局域化 Wannier 函数：能带插值、Berry 相相关性质、输运、紧束缚模型</td><td>免费，LGPL-2.1 或以后版本（3.1 及更早的发行版是 GPL-2.0）</td></tr>
+<tr><td class="n">140</td><td><b>phonopy</b><br><span class="muted">phonopy.github.io</span></td><td>有限位移法算声子谱、声子态密度、热力学性质和准简谐热膨胀</td><td>免费，BSD-3-Clause</td></tr>
+</tbody></table>
+  <p>Bloch 函数在 k 空间里有一个可以任意选的相位，Marzari 和 Vanderbilt（1997）利用这个自由度构造出在实空间里最局域的 Wannier 函数。它们像化学里的“键轨道”，可以看出成键；更实用的是能带插值：用粗 k 网格的 DFT 结果插值出很密的能带，再去算电导、反常霍尔电导、拓扑不变量，或者给多体计算（如 DMFT）提供紧束缚模型。Wannier90（2020 年 JPCM）有接口连到 Quantum ESPRESSO、VASP、ABINIT 等多数平面波程序。</p>
+  <p>声子有两种算法。密度泛函微扰理论（Baroni 等 2001 年 RMP 综述）直接算力常数对波矢的响应，ABINIT 和 Quantum ESPRESSO 都有；phonopy（2015 年 <i>Scripta Mater.</i>，2023 年 JPCM）用有限位移法：在超胞里把原子挪一点，读回各原子受的力，拼出力常数。它不在乎背后用哪个 DFT 程序，所以几乎能接所有程序。超胞大小和位移幅度要收敛；出现虚频时，先检查结构是不是真的稳定、超胞是不是太小。</p>
+
+  <div class="callout">
+    <div class="lbl">一个固体计算的收敛清单</div>
+    <ol class="steps">
+      <li>截断能（或数值轨道的基组档次）：加大到所关心的量不再变化，常见标准是总能量变化小于约 1 meV/原子。</li>
+      <li>k 点网格：半导体和绝缘体收敛快；金属要更密的网格加展宽，还要检查展宽宽度的影响。</li>
+      <li>赝势：用经过验证的库，例如 SSSP（第 2 类，按全电子状态方程、声子、能带等多项标准检验）或 PseudoDojo，不要随手拿一份。</li>
+      <li>结构：先优化晶格常数和原子位置（PBE 一般把晶格常数高估约 1%），或者固定实验晶格常数，在文中写明选的是哪一种。</li>
+      <li>自旋：可能有磁性的体系，试几种初始磁矩，比较能量。</li>
+      <li>表面与二维材料：检查真空层厚度，极性表面加偶极修正。</li>
+    </ol>
+  </div>
+
+  <h2>六、表面与界面：slab、台阶能与固液界面</h2>
+  <p>催化、电化学和腐蚀都发生在表面上。周期程序算表面的标准做法是 slab 模型：沿表面法向切出若干层原子，上下留出真空层，面内保持周期性。三件事要收敛：层数（中间几层要像体相）、真空厚度（相邻周期像里的 slab 互相“看不见”），以及面内超胞的大小（吸附物不要和自己的周期像相互作用）。只在一侧吸附或两面不对称时，slab 带一个净偶极，周期边界会在真空里造出一个不存在的电场，要加偶极修正（Neugebauer 和 Scheffler 1992）。</p>
+  <p><b>表面能。</b>一块含 N 个原子、上下两个相同表面（每面面积 A）的 slab，表面能 γ = (E<sub>slab</sub> − N·E<sub>bulk</sub>) / (2A)，E<sub>bulk</sub> 是体相每个原子的能量。这个式子对 E<sub>bulk</sub> 很敏感：体相和 slab 的 k 点、截断能只要稍有不一致，误差就随层数线性累积，γ 随层数增加反而发散。Fiorentini 和 Methfessel 的办法是用同一套参数算几种层数，把 E<sub>slab</sub> 对 N 做直线拟合，用斜率当 E<sub>bulk</sub>。</p>
+  <p><b>台阶能。</b>真实表面有台阶，台阶边上的原子配位数更低，常常就是催化的活性位点。做法是切一个邻晶面（vicinal surface），例如 fcc 金属的 (211) 面就是 (111) 台面加上单原子高的台阶。从邻晶面 slab 的多余能量里扣掉台面本身的表面能，剩下的归台阶：β = (E<sub>slab</sub> − N·E<sub>bulk</sub> − 2γ<sub>台面</sub>A<sub>p</sub>) / (2L)。A<sub>p</sub> 是晶胞在台面方向上的投影面积，L 是每一面上台阶在晶胞里的长度，β 的单位是能量每长度（如 eV/Å）。台阶之间要隔得足够远，否则算出来的混进了台阶之间的相互作用；最稳妥的检查是换两种台面宽度，β 不变才算数。</p>
+  <p><b>固液界面。</b>“铜水界面”这类问题比真空中的表面难一层：室温下水的结构一直在变，界面上还有双电层和电极电势。常见的三种处理，代价由低到高：</p>
+  <ol class="steps">
+    <li>隐式溶剂：把水当成连续介电体。平面波程序里常用 VASPsol（Mathew 等 2014）和 Environ（Andreussi、Dabo、Marzari 2012，接 Quantum ESPRESSO）。便宜，但没有氢键，也没有具体的水分子取向。</li>
+    <li>显式水层：在 slab 上放一两层冰状的水或几个水分子，做静态优化。能看到吸附物和水之间的氢键，但结果依赖你选的那一个水构型。</li>
+    <li>从头算分子动力学（AIMD）：几十到上百个水分子和 slab 一起跑几十皮秒，再对轨迹取平均。最接近真实，也最贵。Groß 和 Sakong 2022 年的综述把这几种做法在水/金属界面上的结果放在一起比较过。</li>
+  </ol>
+  <p><b>现成的例子：铜电极上的 CO₂ 还原。</b>铜是唯一能把 CO₂ 大量还原成甲烷、乙烯等烃类的纯金属。Peterson 等 2010 年在 Cu(211) 台阶面上算了每一步质子–电子转移的自由能，用的是 Nørskov 等提出的计算氢电极：在可逆氢电极（RHE）的 0 V 下，H⁺ + e⁻ 的自由能取成 ½H₂ 的自由能，电极电势 U 的影响写成每转移一个电子加 −eU。结果是吸附的 CO 加氢成 CHO（*CO → *CHO）这一步最难，由它定出的极限电位约 −0.74 V（相对 RHE），和实验上甲烷开始出现的电位相近。这个例子把本节的东西都用上了：台阶面 slab、吸附能、溶剂修正，以及把电势写进自由能的计算氢电极。</p>
+  <table class="tbl tbl--tight"><thead><tr><th class="n">编号</th><th>程序</th><th>做法</th><th>接哪个程序</th><th>获取与许可</th></tr></thead><tbody>
+<tr><td class="n">252</td><td><b>Environ</b><br><span class="muted">www.quantum-environ.org</span></td><td>连续介质嵌入：隐式溶剂、电解质和外加电场，自洽连续溶剂模型（SCCS）</td><td>Quantum ESPRESSO（作为插件编译进 pw.x 等）</td><td>免费，GPL-2.0</td></tr>
+</tbody></table>
+  <p>相关的数据：第 3 类的 Catalysis-Hub 汇总了多个研究组在各种表面上算的吸附能和反应能，第 9 类的 OC20 / OC22 是表面吸附的大规模 DFT 数据集，查到别人算过同一个体系时，先对一下设置再比较数字。</p>
+
+  <h2>七、怎么选：一张速查表</h2>
+  <table class="tbl tbl--tight"><thead><tr><th>你的问题</th><th>先用</th><th>再核对</th></tr></thead><tbody>
+<tr><td>晶体结构、形成能、表面吸附</td><td>平面波程序（QE、VASP、CASTEP、ABINIT、GPAW）</td><td>截断能、k 点、赝势；和材料数据库（第 3 类）的同口径结果对照</td></tr>
+<tr><td>需要不依赖赝势的参考值</td><td>WIEN2k、exciting、Elk、FHI-aims</td><td>LAPW 的基组参数</td></tr>
+<tr><td>几千个原子、或大量真空</td><td>SIESTA、FHI-aims、CP2K</td><td>基组档次和基组叠加误差</td></tr>
+<tr><td>带隙、光电子能谱</td><td>杂化泛函，或 GW（Yambo、BerkeleyGW、exciting、FHI-aims、ABINIT）</td><td>起点泛函、空带数目、介电截断</td></tr>
+<tr><td>光吸收谱、激子</td><td>BSE（Yambo、BerkeleyGW、exciting）；有限体系用 TDDFT</td><td>BSE 的 k 点和能带数</td></tr>
+<tr><td>激光驱动、强场动力学</td><td>Octopus（实时 TDDFT）</td><td>格点间距和时间步长</td></tr>
+<tr><td>声子、热力学性质、热膨胀</td><td>phonopy，或 ABINIT / QE 的 DFPT</td><td>超胞大小、虚频</td></tr>
+<tr><td>能带插值、拓扑、输运</td><td>Wannier90</td><td>Wannier 函数的展开度与能窗</td></tr>
+<tr><td>电极–电解液界面、恒电位</td><td>JDFTx</td><td>溶剂模型的参数化范围</td></tr>
+<tr><td>学方法、写新算法</td><td>DFTK.jl、GPAW</td><td>和成熟程序比对</td></tr>
+</tbody></table>
+
+  <div class="callout">
+    <div class="lbl">讲解</div>
+    <p>固体计算的结果能不能复现，主要看三样东西有没有写全：赝势或 PAW 数据集的名字和版本，截断能和 k 点网格，晶格常数是优化的还是实验的。材料数据库（第 3 类）里同一个化合物的形成能、带隙往往来自不同的泛函和校正方案，拿来和自己的计算比之前，先确认口径一致。另外记住硅的例子：PBE 带隙偏小是泛函的系统误差，不是“没收敛”，加 k 点、加截断能都不会让它变成 1.17 eV。</p>
+  </div>
+
+  <h2>参考文献</h2>
+  <ul class="bul">
+    <li>P. Hohenberg, W. Kohn，Inhomogeneous Electron Gas，<i>Phys. Rev.</i> 136, B864 (1964)，<a href="https://doi.org/10.1103/PhysRev.136.B864" target="_blank" rel="noopener">doi:10.1103/PhysRev.136.B864</a>；W. Kohn, L. J. Sham，<i>Phys. Rev.</i> 140, A1133 (1965)，<a href="https://doi.org/10.1103/PhysRev.140.A1133" target="_blank" rel="noopener">doi:10.1103/PhysRev.140.A1133</a></li>
+    <li>J. P. Perdew, K. Burke, M. Ernzerhof（PBE），<i>Phys. Rev. Lett.</i> 77, 3865 (1996)，<a href="https://doi.org/10.1103/PhysRevLett.77.3865" target="_blank" rel="noopener">doi:10.1103/PhysRevLett.77.3865</a>；J. Heyd, G. E. Scuseria, M. Ernzerhof（HSE），<i>J. Chem. Phys.</i> 118, 8207 (2003)，<a href="https://doi.org/10.1063/1.1564060" target="_blank" rel="noopener">doi:10.1063/1.1564060</a></li>
+    <li>H. J. Monkhorst, J. D. Pack，Special points for Brillouin-zone integrations，<i>Phys. Rev. B</i> 13, 5188 (1976)，<a href="https://doi.org/10.1103/PhysRevB.13.5188" target="_blank" rel="noopener">doi:10.1103/PhysRevB.13.5188</a>；P. E. Blöchl，Projector augmented-wave method，<i>Phys. Rev. B</i> 50, 17953 (1994)，<a href="https://doi.org/10.1103/PhysRevB.50.17953" target="_blank" rel="noopener">doi:10.1103/PhysRevB.50.17953</a></li>
+    <li>K. Lejaeghere 等，Reproducibility in density functional theory calculations of solids，<i>Science</i> 351, aad3000 (2016)，<a href="https://doi.org/10.1126/science.aad3000" target="_blank" rel="noopener">doi:10.1126/science.aad3000</a>；E. Bosoni 等，How to verify the precision of density-functional-theory implementations via reproducible and universal workflows，<i>Nat. Rev. Phys.</i> 6, 45 (2024)，<a href="https://doi.org/10.1038/s42254-023-00655-3" target="_blank" rel="noopener">doi:10.1038/s42254-023-00655-3</a></li>
+    <li>G. Prandini 等（SSSP），<i>npj Comput. Mater.</i> 4, 72 (2018)，<a href="https://doi.org/10.1038/s41524-018-0127-2" target="_blank" rel="noopener">doi:10.1038/s41524-018-0127-2</a>；M. J. van Setten 等（PseudoDojo），<i>Comput. Phys. Commun.</i> 226, 39 (2018)，<a href="https://doi.org/10.1016/j.cpc.2018.01.012" target="_blank" rel="noopener">doi:10.1016/j.cpc.2018.01.012</a></li>
+    <li>S. J. Clark 等，First principles methods using CASTEP，<i>Z. Kristallogr.</i> 220, 567 (2005)，<a href="https://doi.org/10.1524/zkri.220.5.567.65075" target="_blank" rel="noopener">doi:10.1524/zkri.220.5.567.65075</a></li>
+    <li>X. Gonze 等，The Abinit project，<i>Comput. Phys. Commun.</i> 248, 107042 (2020)，<a href="https://doi.org/10.1016/j.cpc.2019.107042" target="_blank" rel="noopener">doi:10.1016/j.cpc.2019.107042</a>；A. H. Romero 等，ABINIT，<i>J. Chem. Phys.</i> 152, 124102 (2020)，<a href="https://doi.org/10.1063/1.5144261" target="_blank" rel="noopener">doi:10.1063/1.5144261</a></li>
+    <li>J. J. Mortensen 等，GPAW: An open Python package for electronic structure calculations，<i>J. Chem. Phys.</i> 160, 092503 (2024)，<a href="https://doi.org/10.1063/5.0182685" target="_blank" rel="noopener">doi:10.1063/5.0182685</a></li>
+    <li>M. F. Herbst, A. Levitt, E. Cancès，DFTK: A Julian approach for simulating electrons in solids，<i>JuliaCon Proc.</i> 3, 69 (2021)，<a href="https://doi.org/10.21105/jcon.00069" target="_blank" rel="noopener">doi:10.21105/jcon.00069</a>；R. Sundararaman 等，JDFTx，<i>SoftwareX</i> 6, 278 (2017)，<a href="https://doi.org/10.1016/j.softx.2017.10.006" target="_blank" rel="noopener">doi:10.1016/j.softx.2017.10.006</a></li>
+    <li>P. Blaha 等，WIEN2k: An APW+lo program for calculating the properties of solids，<i>J. Chem. Phys.</i> 152, 074101 (2020)，<a href="https://doi.org/10.1063/1.5143061" target="_blank" rel="noopener">doi:10.1063/1.5143061</a></li>
+    <li>V. Blum 等，Ab initio molecular simulations with numeric atom-centered orbitals，<i>Comput. Phys. Commun.</i> 180, 2175 (2009)，<a href="https://doi.org/10.1016/j.cpc.2009.06.022" target="_blank" rel="noopener">doi:10.1016/j.cpc.2009.06.022</a></li>
+    <li>J. M. Soler 等，The SIESTA method for ab initio order-N materials simulation，<i>J. Phys.: Condens. Matter</i> 14, 2745 (2002)，<a href="https://doi.org/10.1088/0953-8984/14/11/302" target="_blank" rel="noopener">doi:10.1088/0953-8984/14/11/302</a>；A. García 等，<i>J. Chem. Phys.</i> 152, 204108 (2020)，<a href="https://doi.org/10.1063/5.0005077" target="_blank" rel="noopener">doi:10.1063/5.0005077</a></li>
+    <li>L. Hedin，<i>Phys. Rev.</i> 139, A796 (1965)，<a href="https://doi.org/10.1103/PhysRev.139.A796" target="_blank" rel="noopener">doi:10.1103/PhysRev.139.A796</a>；M. S. Hybertsen, S. G. Louie，Electron correlation in semiconductors and insulators: Band gaps and quasiparticle energies，<i>Phys. Rev. B</i> 34, 5390 (1986)，<a href="https://doi.org/10.1103/PhysRevB.34.5390" target="_blank" rel="noopener">doi:10.1103/PhysRevB.34.5390</a></li>
+    <li>D. Golze, M. Dvorak, P. Rinke，The GW Compendium，<i>Front. Chem.</i> 7, 377 (2019)，<a href="https://doi.org/10.3389/fchem.2019.00377" target="_blank" rel="noopener">doi:10.3389/fchem.2019.00377</a>；G. Onida, L. Reining, A. Rubio，<i>Rev. Mod. Phys.</i> 74, 601 (2002)，<a href="https://doi.org/10.1103/RevModPhys.74.601" target="_blank" rel="noopener">doi:10.1103/RevModPhys.74.601</a></li>
+    <li>E. E. Salpeter, H. A. Bethe，<i>Phys. Rev.</i> 84, 1232 (1951)，<a href="https://doi.org/10.1103/PhysRev.84.1232" target="_blank" rel="noopener">doi:10.1103/PhysRev.84.1232</a>；E. Runge, E. K. U. Gross，<i>Phys. Rev. Lett.</i> 52, 997 (1984)，<a href="https://doi.org/10.1103/PhysRevLett.52.997" target="_blank" rel="noopener">doi:10.1103/PhysRevLett.52.997</a></li>
+    <li>D. Sangalli 等，Many-body perturbation theory calculations using the yambo code，<i>J. Phys.: Condens. Matter</i> 31, 325902 (2019)，<a href="https://doi.org/10.1088/1361-648X/ab15d0" target="_blank" rel="noopener">doi:10.1088/1361-648X/ab15d0</a>；J. Deslippe 等，BerkeleyGW，<i>Comput. Phys. Commun.</i> 183, 1269 (2012)，<a href="https://doi.org/10.1016/j.cpc.2011.12.006" target="_blank" rel="noopener">doi:10.1016/j.cpc.2011.12.006</a></li>
+    <li>A. Gulans 等，exciting，<i>J. Phys.: Condens. Matter</i> 26, 363202 (2014)，<a href="https://doi.org/10.1088/0953-8984/26/36/363202" target="_blank" rel="noopener">doi:10.1088/0953-8984/26/36/363202</a>；N. Tancogne-Dejean 等，Octopus，<i>J. Chem. Phys.</i> 152, 124119 (2020)，<a href="https://doi.org/10.1063/1.5142502" target="_blank" rel="noopener">doi:10.1063/1.5142502</a></li>
+    <li>N. Marzari, D. Vanderbilt，<i>Phys. Rev. B</i> 56, 12847 (1997)，<a href="https://doi.org/10.1103/PhysRevB.56.12847" target="_blank" rel="noopener">doi:10.1103/PhysRevB.56.12847</a>；N. Marzari 等，Maximally localized Wannier functions: Theory and applications，<i>Rev. Mod. Phys.</i> 84, 1419 (2012)，<a href="https://doi.org/10.1103/RevModPhys.84.1419" target="_blank" rel="noopener">doi:10.1103/RevModPhys.84.1419</a>；G. Pizzi 等，Wannier90 as a community code，<i>J. Phys.: Condens. Matter</i> 32, 165902 (2020)，<a href="https://doi.org/10.1088/1361-648X/ab51ff" target="_blank" rel="noopener">doi:10.1088/1361-648X/ab51ff</a></li>
+    <li>S. Baroni 等，Phonons and related crystal properties from density-functional perturbation theory，<i>Rev. Mod. Phys.</i> 73, 515 (2001)，<a href="https://doi.org/10.1103/RevModPhys.73.515" target="_blank" rel="noopener">doi:10.1103/RevModPhys.73.515</a>；A. Togo, I. Tanaka，<i>Scr. Mater.</i> 108, 1 (2015)，<a href="https://doi.org/10.1016/j.scriptamat.2015.07.021" target="_blank" rel="noopener">doi:10.1016/j.scriptamat.2015.07.021</a>；A. Togo 等，Implementation strategies in phonopy and phono3py，<i>J. Phys.: Condens. Matter</i> 35, 353001 (2023)，<a href="https://doi.org/10.1088/1361-648X/acd831" target="_blank" rel="noopener">doi:10.1088/1361-648X/acd831</a></li>
+    <li>J. Neugebauer, M. Scheffler，<i>Phys. Rev. B</i> 46, 16067 (1992)，<a href="https://doi.org/10.1103/PhysRevB.46.16067" target="_blank" rel="noopener">doi:10.1103/PhysRevB.46.16067</a>；V. Fiorentini, M. Methfessel，Extracting convergent surface energies from slab calculations，<i>J. Phys.: Condens. Matter</i> 8, 6525 (1996)，<a href="https://doi.org/10.1088/0953-8984/8/36/005" target="_blank" rel="noopener">doi:10.1088/0953-8984/8/36/005</a></li>
+    <li>K. Mathew 等，Implicit solvation model for density-functional study of nanocrystal surfaces and reaction pathways，<i>J. Chem. Phys.</i> 140, 084106 (2014)，<a href="https://doi.org/10.1063/1.4865107" target="_blank" rel="noopener">doi:10.1063/1.4865107</a>；O. Andreussi, I. Dabo, N. Marzari，Revised self-consistent continuum solvation in electronic-structure calculations，<i>J. Chem. Phys.</i> 136, 064102 (2012)，<a href="https://doi.org/10.1063/1.3676407" target="_blank" rel="noopener">doi:10.1063/1.3676407</a>；A. Groß, S. Sakong，Ab Initio Simulations of Water/Metal Interfaces，<i>Chem. Rev.</i> 122, 10746 (2022)，<a href="https://doi.org/10.1021/acs.chemrev.1c00679" target="_blank" rel="noopener">doi:10.1021/acs.chemrev.1c00679</a></li>
+    <li>J. K. Nørskov 等，Origin of the Overpotential for Oxygen Reduction at a Fuel-Cell Cathode，<i>J. Phys. Chem. B</i> 108, 17886 (2004)，<a href="https://doi.org/10.1021/jp047349j" target="_blank" rel="noopener">doi:10.1021/jp047349j</a>；A. A. Peterson 等，How copper catalyzes the electroreduction of carbon dioxide into hydrocarbon fuels，<i>Energy Environ. Sci.</i> 3, 1311 (2010)，<a href="https://doi.org/10.1039/c0ee00071j" target="_blank" rel="noopener">doi:10.1039/c0ee00071j</a></li>
+  </ul>
+  <p class="kicker">文献在 OpenAlex 逐条核对过；许可证按各项目官方仓库里的许可文件或官网说明核对，2026-11-10；“表面与界面”一节和 Environ 2026-11-12 补充。示例数值由 PySCF 2.15.0 计算，复现脚本在本站仓库 <span class="lat">tools/handbook-calcs.py</span>。</p>
+
+</section>
+
+  </article>
+  <nav class="sg-pager" aria-label="翻页"><a href="p14b-cat12.html"><small><i class="ico-ext ico-left" aria-hidden="true"></i> 上一章</small>12 · 量子化学程序与方法库</a><a href="p14d-cat14.html"><small>下一章 <i class="ico-ext ico-right" aria-hidden="true"></i></small>14 · 波函数分析与动力学</a></nav>
+</div>
+<footer class="sg-foot">MolAstria · 计算化学数据库与资源导航说明讲解手册，材料版本 2026-11-05。全文、更新日期与使用许可以各资源原站为准。</footer>
+</main>
+</body>
+</html>
