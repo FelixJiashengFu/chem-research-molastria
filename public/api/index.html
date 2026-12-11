@@ -133,7 +133,7 @@
   <pre class="api-code" id="run-code" translate="no" tabindex="0"><code></code></pre>
 
   <h3>接口</h3>
-  <div class="api-table"><table>
+  <div class="api-table" tabindex="0" role="region" aria-label="计算接口列表"><table>
     <thead><tr><th>请求</th><th>作用</th></tr></thead>
     <tbody>
       <tr><td><code translate="no">GET /v1</code></td><td>这套接口的说明和文档地址，不用 key</td></tr>
@@ -145,7 +145,7 @@
     </tbody>
   </table></div>
   <p>结果和在线模型页拿到的是同一份，能量单位是 eV。提交时的字段： <code translate="no">model</code> （模型代号）、 <code translate="no">job</code> （计算代号）、 <code translate="no">smiles</code> / <code translate="no">xyz</code> （分子，二选一）、 <code translate="no">charge</code> （电荷，-2 到 2）、 <code translate="no">spin</code> （自旋多重度，1 到 4）、 <code translate="no">params</code> （这种计算自己的参数，都可以不给，标了“必填”的除外）</p>
-  <div class="api-table"><table>
+  <div class="api-table" tabindex="0" role="region" aria-label="计算代号与参数表"><table>
     <thead><tr><th>计算代号</th><th>算什么</th><th>花费（次）</th><th>参数（params）</th></tr></thead>
     <tbody id="run-jobs"></tbody>
   </table></div>

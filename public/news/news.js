@@ -50,7 +50,7 @@
 
   // ── 示意图 ────────────────────────────────────────────────────────────
   // 能级示意（不按比例）：S1 → 电荷分离（单重态自由基对）→ 三重态自由基对，只填 T₀；旁边是卟啉自己的系间窜越
-  const schemeRP = () => `<figure class="nw-scheme"><svg viewBox="0 0 720 300" role="img" aria-label="${esc(L('能级示意', 'Energy-level sketch'))}">
+  const schemeRP = () => `<figure class="nw-scheme" tabindex="0" role="region" aria-label="${esc(L('能级示意', 'Energy-level sketch'))}"><svg viewBox="0 0 720 300" role="img" aria-label="${esc(L('能级示意', 'Energy-level sketch'))}">
     <defs><marker id="nw-ah" viewBox="0 0 10 10" refX="9" refY="5" markerWidth="7" markerHeight="7" orient="auto"><path d="M0 0L10 5L0 10z" class="nw-ahead"/></marker></defs>
     <line class="nw-lv" x1="40" x2="170" y1="60" y2="60"/><text class="nw-t" x="105" y="50" text-anchor="middle">${esc(L('卟啉激发单重态 S₁', 'Porphyrin S₁'))}</text>
     <line class="nw-lv" x1="40" x2="170" y1="270" y2="270"/><text class="nw-t" x="105" y="290" text-anchor="middle">${esc(L('基态 S₀', 'Ground state S₀'))}</text>
@@ -66,7 +66,7 @@
     <path class="nw-ar nw-dim" d="M140 64V186" stroke-dasharray="4 4" marker-end="url(#nw-ah)"/><text class="nw-t nw-dim-t" x="146" y="150">ISC</text>
   </svg><figcaption>${C(esc(L('示意，不按比例。强磁场里 T₊、T₋ 被塞曼能推开，单重态只和 T₀ 混合，所以金色的布居只落在 T₀。', 'Sketch, not to scale. In a strong field the Zeeman energy pushes T₊ and T₋ away, so the singlet mixes only with T₀ and the gold population lands on T₀ alone.')))}</figcaption></figure>`;
   // ODMR 示意：三重态三个零场能级、发光、微波搬布居
-  const schemeODMR = () => `<figure class="nw-scheme"><svg viewBox="0 0 720 280" role="img" aria-label="${esc(L('ODMR 示意', 'ODMR sketch'))}">
+  const schemeODMR = () => `<figure class="nw-scheme" tabindex="0" role="region" aria-label="${esc(L('ODMR 示意', 'ODMR sketch'))}"><svg viewBox="0 0 720 280" role="img" aria-label="${esc(L('ODMR 示意', 'ODMR sketch'))}">
     <defs><marker id="nw-ah2" viewBox="0 0 10 10" refX="9" refY="5" markerWidth="7" markerHeight="7" orient="auto"><path d="M0 0L10 5L0 10z" class="nw-ahead"/></marker></defs>
     <line class="nw-lv" x1="40" x2="170" y1="40" y2="40"/><text class="nw-t" x="105" y="30" text-anchor="middle">S₁</text>
     <line class="nw-lv" x1="40" x2="170" y1="250" y2="250"/><text class="nw-t" x="105" y="272" text-anchor="middle">S₀</text>
@@ -83,7 +83,7 @@
   // DBCata 的流程：规则初猜 → 20 步布朗桥 → 化学规则 + 置信度 → 正常的直接算能量，可疑的补做 DFT
   const schemeDB = () => {
     const box = (x, y, w, t1, t2, cls = '') => `<rect class="nw-box${cls}" x="${x}" y="${y}" width="${w}" height="58" rx="6"/><text class="nw-t nw-bt" x="${x + w / 2}" y="${y + 24}" text-anchor="middle">${esc(t1)}</text><text class="nw-t nw-dim-t" x="${x + w / 2}" y="${y + 43}" text-anchor="middle">${esc(t2)}</text>`;
-    return `<figure class="nw-scheme"><svg viewBox="0 0 720 230" role="img" aria-label="${esc(L('DBCata 的流程', 'The DBCata workflow'))}">
+    return `<figure class="nw-scheme" tabindex="0" role="region" aria-label="${esc(L('DBCata 的流程', 'The DBCata workflow'))}"><svg viewBox="0 0 720 230" role="img" aria-label="${esc(L('DBCata 的流程', 'The DBCata workflow'))}">
     <defs><marker id="nw-ah3" viewBox="0 0 10 10" refX="9" refY="5" markerWidth="7" markerHeight="7" orient="auto"><path d="M0 0L10 5L0 10z" class="nw-ahead"/></marker></defs>
     ${box(8, 76, 130, L('规则初猜', 'Rule-based guess'), L('CatKit 枚举位点', 'CatKit sites'))}
     ${box(172, 76, 152, L('布朗桥 20 步', 'Bridge, 20 steps'), L('PaiNN 预测 x_t − x₀', 'PaiNN predicts x_t − x₀'), ' nw-box-hot')}
@@ -122,7 +122,7 @@
       <section class="nw-sec"><h3>${L('一步步怎么做到的', 'How it worked, step by step')}</h3>
         <ol class="nw-steps">${it.steps.map((s, i) => `<li><span class="nw-step-n">${i + 1}</span><div>${C(esc(tx(s.t)), 'h4')}${C(rich(tx(s.text)), 'p')}</div></li>`).join('')}</ol>
         ${schemes[it.id] ? schemes[it.id]() : ''}</section>
-      <section class="nw-sec"><h3>${L('关键数字', 'Key numbers')}</h3><div class="nw-table-wrap"><table class="nw-nums"><thead><tr><th>${L('量', 'Quantity')}</th><th>${L('数值', 'Value')}</th><th>${L('出处', 'Source')}</th></tr></thead><tbody>
+      <section class="nw-sec"><h3>${L('关键数字', 'Key numbers')}</h3><div class="nw-table-wrap" tabindex="0" role="region" aria-label="${esc(L('关键数字表', 'Key numbers table'))}"><table class="nw-nums"><thead><tr><th>${L('量', 'Quantity')}</th><th>${L('数值', 'Value')}</th><th>${L('出处', 'Source')}</th></tr></thead><tbody>
         ${it.numbers.map(([k, v, s, n]) => `<tr><th scope="row">${C(rich(tx(k)))}${n ? C(rich(tx(n)), 'small') : ''}</th><td translate="no">${rich(tx(v))}</td><td><span class="nw-src" data-s="${s}">${esc(tx(D.srcLabel[s]))}</span></td></tr>`).join('')}
       </tbody></table></div></section>
       <div class="nw-two"><section class="nw-sec"><h3>${L('为什么重要', 'Why it matters')}</h3><ul class="nw-list nw-why">${it.why.map((p) => C(rich(tx(p)), 'li')).join('')}</ul></section>
@@ -146,7 +146,7 @@
         <p class="nw-meta"><time datetime="${b.date}">${date(b.date)}</time><span class="nw-field" data-kind="${b.kind}">${esc(tx(D.briefKinds[b.kind]))}</span></p>
         ${C(esc(tx(b.title)), 'h3').replace('<h3', `<h3 id="b-${b.id}-h"`)}
         ${b.text.map((p) => C(rich(tx(p)), 'p')).join('')}
-        <div class="nw-table-wrap"><table class="nw-nums nw-facts"><tbody>${b.facts.map(([k, v, src, n]) => `<tr><th scope="row">${C(rich(tx(k)))}${n ? C(rich(tx(n)), 'small') : ''}</th><td translate="no">${rich(tx(v))}</td><td><span class="nw-src" data-s="${src}">${esc(tx(D.srcLabel[src]))}</span></td></tr>`).join('')}</tbody></table></div>
+        <div class="nw-table-wrap" tabindex="0" role="region" aria-label="${esc(L('关键事实表', 'Key facts table'))}"><table class="nw-nums nw-facts"><tbody>${b.facts.map(([k, v, src, n]) => `<tr><th scope="row">${C(rich(tx(k)))}${n ? C(rich(tx(n)), 'small') : ''}</th><td translate="no">${rich(tx(v))}</td><td><span class="nw-src" data-s="${src}">${esc(tx(D.srcLabel[src]))}</span></td></tr>`).join('')}</tbody></table></div>
         ${r ? `<ol class="nw-refs">${refLine(r).replace(`id="ref-${r.id}"`, `id="ref-b-${b.id}-${r.id}"`)}</ol>` : ''}
         ${b.links.length ? `<p class="nw-brief-links">${b.links.map(([u, z, e]) => `<a href="${esc(u)}" rel="noopener" target="_blank" translate="no">${esc(en ? e : z)} ${ext}</a>`).join(' · ')}</p>` : ''}
         <ul class="nw-related">${b.related.map((k) => D.site[k]).filter(Boolean).map(([h, z, e]) => `<li><a class="button" href="${esc(h)}" translate="no">${esc(en ? e : z)} <i class="ico-ext ico-right" aria-hidden="true"></i></a></li>`).join('')}</ul>

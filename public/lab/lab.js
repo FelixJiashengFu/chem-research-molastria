@@ -184,7 +184,10 @@
     const next = tabs[(i + (e.key === 'ArrowRight' ? 1 : tabs.length - 1)) % tabs.length];
     showTab(next.dataset.tab); next.focus();
   });
-  document.querySelectorAll('.loop-node').forEach((n) => n.addEventListener('click', () => showTab(n.dataset.step === 'memory' ? 'propose' : n.dataset.step, true)));
+  document.querySelectorAll('.loop-btn').forEach((b) => b.addEventListener('click', () => {
+    const step = b.dataset.step || b.closest('.loop-node')?.dataset.step;
+    if (step) showTab(step === 'memory' ? 'propose' : step, true);
+  }));
 
   function renderTab(id) {
     ({ propose: renderPropose, filter: renderFilter, results: renderResults, reliability: renderReliability, pareto: renderPareto, cards: renderCards })[id]?.();

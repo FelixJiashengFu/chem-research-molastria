@@ -81,7 +81,7 @@
       <label>要做的事<select id="goal"><option value="infer">本地推理</option><option value="sft" selected>LoRA / QLoRA 微调</option><option value="grpo">GRPO 强化学习</option></select></label>
       <output id="pick-out" aria-live="polite"></output>
     </div>
-    <div class="table-wrap"><table>
+    <div class="table-wrap" tabindex="0" role="region" aria-labelledby="pick-h"><table>
       <thead><tr><th>显存</th><th>能做什么</th><th>推荐</th></tr></thead>
       <tbody>
         <tr><td class="num">无独显 / Mac 16 GB</td><td>推理 ≤4B；用 MLX-LM 做 ≤2B 的 LoRA</td><td>LFM3-1.7B、Qwen3.5-2B、Gemma 4 E2B</td></tr>
@@ -107,7 +107,7 @@
       <button type="button" class="expand-all" aria-pressed="false">全部展开</button>
     </div>
     <div id="model-news" class="model-news" hidden></div>
-    <div class="table-wrap"><table class="models">
+    <div class="table-wrap" tabindex="0" role="region" aria-labelledby="models-h"><table class="models">
       <thead><tr><th>模型</th><th>参数</th><th>许可证</th><th>发布</th><th>一句话</th><th>链接</th></tr></thead>
       <tbody>
         <tr data-p="1.73" data-tags="new tool edge"><td class="m">LFM3-1.7B <span class="tag new">新</span><small>Liquid AI</small></td><td class="num">1.7B</td><td>LFM Open License 1.0</td><td class="num">2026-10-23</td><td>专为本地 Agent 和单卡微调设计，4-bit 约 1 GB</td><td><a href="https://huggingface.co/LiquidAI/LFM3-1.7B" target="_blank" rel="noopener">HF <i class="ico-ext" aria-hidden="true"></i></a></td></tr>
@@ -214,7 +214,7 @@
   <section id="moe" aria-labelledby="moe-h">
     <h2 id="moe-h"><span class="n">03</span>低显存 MoE：总参数大，每次只激活一小部分</h2>
     <p>混合专家（MoE）模型每个 token 只用到少量参数，推理快、能力强，但显存按总参数算。适合当本地“老师”来造数据，或者在 24–80 GB 上做更强的 Agent。</p>
-    <div class="table-wrap"><table class="models">
+    <div class="table-wrap" tabindex="0" role="region" aria-labelledby="moe-h"><table class="models">
       <thead><tr><th>模型</th><th>总参数 / 激活</th><th>许可证</th><th>发布</th><th>一句话</th><th>链接</th></tr></thead>
       <tbody>
         <tr data-p="20.91" data-tags="tool commercial"><td class="m">gpt-oss-20b<small>OpenAI</small></td><td class="num">21B / 3.6B</td><td>Apache-2.0</td><td class="num">2025-08</td><td>16 GB 内存可跑，推理强度可调</td><td><a href="https://huggingface.co/openai/gpt-oss-20b" target="_blank" rel="noopener">HF <i class="ico-ext" aria-hidden="true"></i></a></td></tr>
@@ -258,7 +258,7 @@
   <section id="chem" aria-labelledby="chem-h">
     <h2 id="chem-h"><span class="n">04</span>化学专用模型</h2>
     <p>已经在化学数据上继续训练或强化学习过的模型，可以直接用，也可以作为你继续微调的起点。</p>
-    <div class="table-wrap"><table class="models">
+    <div class="table-wrap" tabindex="0" role="region" aria-labelledby="chem-h"><table class="models">
       <thead><tr><th>模型</th><th>参数</th><th>许可证</th><th>发布</th><th>一句话</th><th>链接</th></tr></thead>
       <tbody>
         <tr data-p="23.57" data-tags="chem commercial"><td class="m">ether0<small>FutureHouse</small></td><td class="num">24B</td><td>Apache-2.0</td><td class="num">2025-06</td><td>用强化学习训练的化学推理模型，输出 SMILES</td><td><a href="https://huggingface.co/futurehouse/ether0" target="_blank" rel="noopener">HF <i class="ico-ext" aria-hidden="true"></i></a> <a href="https://arxiv.org/abs/2506.17238" target="_blank" rel="noopener">论文 <i class="ico-ext" aria-hidden="true"></i></a></td></tr>
@@ -295,7 +295,7 @@
   <section id="retrieval" aria-labelledby="ret-h">
     <h2 id="ret-h"><span class="n">05</span>检索、重排与分子表示</h2>
     <p>小模型记不住全部化学知识，要配检索（RAG）：把论文、SI、组内笔记切块向量化，回答前先查。分子表示模型则把 SMILES 变成向量，用来做相似性搜索和性质预测。</p>
-    <div class="table-wrap"><table>
+    <div class="table-wrap" tabindex="0" role="region" aria-labelledby="ret-h"><table>
       <thead><tr><th>模型</th><th>用途</th><th>许可证</th><th>说明</th></tr></thead>
       <tbody>
         <tr><td class="m"><a href="https://huggingface.co/Qwen/Qwen3-Embedding-0.6B" target="_blank" rel="noopener">Qwen3-Embedding 0.6B</a> / <a href="https://huggingface.co/Qwen/Qwen3-Embedding-4B" target="_blank" rel="noopener">4B</a></td><td>文本向量</td><td>Apache-2.0</td><td>多语言，中文文献检索首选；0.6B 可在 CPU 上跑</td></tr>
@@ -311,7 +311,7 @@
   <section id="teachers" aria-labelledby="teach-h">
     <h2 id="teach-h"><span class="n">06</span>老师模型：用来造训练数据</h2>
     <p>小模型的训练数据最好来自更强的模型带着工具把任务做对的过程。下面的老师可以通过 API 调用，部分也有开放权重。</p>
-    <div class="table-wrap"><table>
+    <div class="table-wrap" tabindex="0" role="region" aria-labelledby="teach-h"><table>
       <thead><tr><th>老师</th><th>怎么用</th><th>说明</th></tr></thead>
       <tbody>
         <tr><td class="m">DeepSeek V4.1 Flash / V4 Pro</td><td>API：<code>deepseek-flash</code>、<code>deepseek-v4-pro</code>；开放权重 <a href="https://huggingface.co/deepseek-ai/DeepSeek-V4.1-Flash" target="_blank" rel="noopener">HF <i class="ico-ext" aria-hidden="true"></i></a></td><td>价格低、支持工具调用和思考强度调节；本站 AI 助手已接入</td></tr>
@@ -326,7 +326,7 @@
   <section id="data" aria-labelledby="data-h">
     <h2 id="data-h"><span class="n">07</span>第 1 步：造数据——老师带工具做题，只留做对的</h2>
     <p>写一份任务清单（<code>tasks.txt</code>，每行一个问题，例如“给出 3 个含两个 F、不超过 12 个重原子的碳酸酯溶剂并核对分子式”），让老师模型在真实工具环境里作答，把完整的对话和工具调用记下来。<b>只保留能被程序验证为正确的轨迹</b>（拒绝采样），这样小模型学到的是“正确地用工具”，而不是老师的幻觉。</p>
-    <div class="code"><div class="code-bar"><span>make_traces.py</span><button type="button" data-copy>复制</button></div><pre><code># pip install openai rdkit
+    <div class="code"><div class="code-bar"><span id="code-make-traces">make_traces.py</span><button type="button" data-copy>复制</button></div><pre tabindex="0" role="region" aria-labelledby="code-make-traces"><code># pip install openai rdkit
 # Generate tool-use trajectories with a teacher model and keep only the ones RDKit can verify.
 import json, os
 from openai import OpenAI
@@ -393,7 +393,7 @@ with open("traces.jsonl", "w", encoding="utf-8") as out:
   <section id="sft" aria-labelledby="sft-h">
     <h2 id="sft-h"><span class="n">08</span>第 2 步：LoRA 微调——让小模型学会格式与工具</h2>
     <p>用 TRL + PEFT 做 LoRA：只训练少量附加参数，单卡几小时完成。想更快、更省显存可以换成 <a href="https://docs.unsloth.ai/" target="_blank" rel="noopener">Unsloth</a>；不想写代码可以用 <a href="https://github.com/hiyouga/LlamaFactory" target="_blank" rel="noopener">LlamaFactory</a> 的网页界面。</p>
-    <div class="code"><div class="code-bar"><span>train_sft.py</span><button type="button" data-copy>复制</button></div><pre><code># pip install "trl>=0.20" peft datasets accelerate
+    <div class="code"><div class="code-bar"><span id="code-train-sft">train_sft.py</span><button type="button" data-copy>复制</button></div><pre tabindex="0" role="region" aria-labelledby="code-train-sft"><code># pip install "trl>=0.20" peft datasets accelerate
 # LoRA fine-tuning on the verified traces. A 2–4B model fits on one 16–24 GB GPU.
 from datasets import load_dataset
 from peft import LoraConfig
@@ -423,7 +423,7 @@ trainer = SFTTrainer(
 )
 trainer.train()
 trainer.save_model("chem-agent-lora")</code></pre></div>
-    <div class="code"><div class="code-bar"><span>merge_lora.py</span><button type="button" data-copy>复制</button></div><pre><code># Merge the adapter into the base weights so vLLM / llama.cpp can load a single model.
+    <div class="code"><div class="code-bar"><span id="code-merge-lora">merge_lora.py</span><button type="button" data-copy>复制</button></div><pre tabindex="0" role="region" aria-labelledby="code-merge-lora"><code># Merge the adapter into the base weights so vLLM / llama.cpp can load a single model.
 from peft import AutoPeftModelForCausalLM
 from transformers import AutoTokenizer
 
@@ -436,7 +436,7 @@ AutoTokenizer.from_pretrained("chem-agent-lora").save_pretrained("chem-agent-mer
   <section id="grpo" aria-labelledby="grpo-h">
     <h2 id="grpo-h"><span class="n">09</span>第 3 步：强化学习——用化学规则当裁判</h2>
     <p>GRPO（<a href="https://arxiv.org/abs/2402.03300" target="_blank" rel="noopener">DeepSeekMath 提出</a>）让模型对同一题生成多个答案，按奖励比较优劣，不需要单独的奖励模型。化学特别适合这种“可验证奖励”：结构合不合法、元素和大小是否满足约束、性质是否落在目标范围，都能用 RDKit 或计算平台自动判断。ether0 就是这样训练出来的。</p>
-    <div class="code"><div class="code-bar"><span>train_grpo.py</span><button type="button" data-copy>复制</button></div><pre><code># pip install "trl>=0.20" rdkit datasets
+    <div class="code"><div class="code-bar"><span id="code-train-grpo">train_grpo.py</span><button type="button" data-copy>复制</button></div><pre tabindex="0" role="region" aria-labelledby="code-train-grpo"><code># pip install "trl>=0.20" rdkit datasets
 # GRPO with a verifiable chemistry reward: RDKit grades every answer, no reward model needed.
 import re
 from datasets import Dataset
@@ -506,11 +506,11 @@ trainer.save_model("chem-agent-grpo")</code></pre></div>
     <h2 id="deploy-h"><span class="n">11</span>第 5 步：部署，并接入 MolAstria</h2>
     <p>把模型跑成 OpenAI 兼容的本地服务，然后在本站右上角 <b>AI 助手 → 设置 → 其他兼容接口</b> 里填上地址，AI 助手和 AI 实验室就会使用你自己的模型。请求只在你的浏览器和你的电脑之间往返。</p>
     <div class="grid2">
-      <div class="code"><div class="code-bar"><span>vLLM（Linux / WSL，NVIDIA 显卡）</span><button type="button" data-copy>复制</button></div><pre><code># Serve the trained model with tool calling (pick the parser your base model's card recommends)
+      <div class="code"><div class="code-bar"><span id="code-deploy-vllm">vLLM（Linux / WSL，NVIDIA 显卡）</span><button type="button" data-copy>复制</button></div><pre tabindex="0" role="region" aria-labelledby="code-deploy-vllm"><code># Serve the trained model with tool calling (pick the parser your base model's card recommends)
 vllm serve ./chem-agent-grpo --served-model-name chem-agent --port 8000 \
   --enable-auto-tool-choice --tool-call-parser hermes
 # MolAstria settings: address http://localhost:8000/v1, model chem-agent, key: any text</code></pre></div>
-      <div class="code"><div class="code-bar"><span>Ollama（Windows / macOS / Linux）</span><button type="button" data-copy>复制</button></div><pre><code># 1) Convert to GGUF with llama.cpp, then register it with Ollama
+      <div class="code"><div class="code-bar"><span id="code-deploy-ollama">Ollama（Windows / macOS / Linux）</span><button type="button" data-copy>复制</button></div><pre tabindex="0" role="region" aria-labelledby="code-deploy-ollama"><code># 1) Convert to GGUF with llama.cpp, then register it with Ollama
 python llama.cpp/convert_hf_to_gguf.py chem-agent-grpo --outfile chem-agent.gguf
 echo "FROM ./chem-agent.gguf" > Modelfile
 ollama create chem-agent -f Modelfile
@@ -522,7 +522,7 @@ OLLAMA_ORIGINS=https://molastria.com ollama serve
     <p class="muted small">浏览器第一次从网页访问本机服务时，可能弹出“允许访问本地网络设备”的提示，选择允许即可。<code>OLLAMA_ORIGINS</code> 的说明见 <a href="https://docs.ollama.com/faq" target="_blank" rel="noopener">Ollama 文档</a>，OpenAI 兼容接口见 <a href="https://docs.ollama.com/api/openai-compatibility" target="_blank" rel="noopener">这里</a>；vLLM 的工具调用参数见 <a href="https://docs.vllm.ai/en/latest/features/tool_calling.html" target="_blank" rel="noopener">vLLM 文档</a>。</p>
     <h3>把化学工具做成 MCP 服务</h3>
     <p>用 <a href="https://modelcontextprotocol.io/" target="_blank" rel="noopener">MCP</a> 把 RDKit 等工具包装一次，你的小模型、Claude、以及其他支持 MCP 的客户端都能直接调用。</p>
-    <div class="code"><div class="code-bar"><span>chem_tools_mcp.py</span><button type="button" data-copy>复制</button></div><pre><code># pip install mcp rdkit
+    <div class="code"><div class="code-bar"><span id="code-chem-mcp">chem_tools_mcp.py</span><button type="button" data-copy>复制</button></div><pre tabindex="0" role="region" aria-labelledby="code-chem-mcp"><code># pip install mcp rdkit
 from mcp.server.fastmcp import FastMCP
 from rdkit import Chem
 from rdkit.Chem import Descriptors, rdMolDescriptors
@@ -544,7 +544,7 @@ if __name__ == "__main__":
 
   <section id="tools" aria-labelledby="tools-h">
     <h2 id="tools-h"><span class="n">12</span>工具、框架与数据集</h2>
-    <div class="table-wrap"><table>
+    <div class="table-wrap" tabindex="0" role="region" aria-labelledby="tools-h"><table>
       <thead><tr><th>类别</th><th>项目</th><th>用途</th></tr></thead>
       <tbody>
         <tr><td>微调</td><td><a href="https://github.com/unslothai/unsloth" target="_blank" rel="noopener">Unsloth</a> · <a href="https://github.com/huggingface/trl" target="_blank" rel="noopener">TRL</a> · <a href="https://github.com/huggingface/peft" target="_blank" rel="noopener">PEFT</a> · <a href="https://github.com/hiyouga/LlamaFactory" target="_blank" rel="noopener">LlamaFactory</a> · <a href="https://github.com/axolotl-ai-cloud/axolotl" target="_blank" rel="noopener">Axolotl</a></td><td>LoRA / QLoRA、SFT、DPO、GRPO；LlamaFactory 有网页界面</td></tr>
