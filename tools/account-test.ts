@@ -18,6 +18,8 @@ let braveDown = false;
 let lastUpstream: any = null;
 let stripeCalls = 0;
 let stripeDelayMs = 0, stripeInFlight = 0, maxStripeInFlight = 0;
+const stripeSearchQueries: string[] = [];
+let stripeSearchOverride: ((query: string) => unknown[]) | null = null;
 const umaCalls: { path: string; key: string | null; access: string | null; body: unknown }[] = [];
 let umaOffline = false;
 let umaReply: Response | null = null;
@@ -55,7 +57,10 @@ globalThis.fetch = (async (input: Request | URL | string, init?: RequestInit) =>
     const p = url.pathname.replace("/v1/", "");
     if (p === "customers") return ok({ data: Object.values(customers).filter((c) => c.email === url.searchParams.get("email")) });
     if (p === "customers/search") {
-      const want = /email:"(.*)"/.exec(url.searchParams.get("query") || "")?.[1]?.toLowerCase();
+      const q = url.searchParams.get("query") || "";
+      stripeSearchQueries.push(q);
+      if (stripeSearchOverride) return ok({ data: stripeSearchOverride(q) });
+      const want = /email:"(.*)"/.exec(q)?.[1]?.toLowerCase();
       return ok({ data: Object.values(customers).filter((c) => c.email.toLowerCase() === want) });
     }
     if (p === "subscriptions") return ok({ data: subs[url.searchParams.get("customer") || ""] || [] });
@@ -2267,6 +2272,69 @@ await test("concurrency: stale team-member GET /me overlaps caller and owner Str
     if (ms >= 3 * stripeDelayMs) throw new Error(`expected 1 concurrent phase (< ${3 * stripeDelayMs}ms), took ${ms.toFixed(1)}ms`);
   } finally {
     stripeDelayMs = 0;
+  }
+});
+
+await test("security: normEmail rejects quotes, backslashes, and control characters while allowing standard addresses", async () => {
+  for (const bad of ['"test"@example.com', 'a\\b@example.com', 'test"user@example.com', 'user@ex"ample.com', 'user@ex\\ample.com', 'user\x00@example.com', 'user\x1f@example.com', 'user\x7f@example.com']) {
+    eq((await call("POST", "/auth/start", { email: bad })).status, 400, `reject ${JSON.stringify(bad)}`);
+  }
+  const standard = "user+tag_1.2-3%4@sub.example.com";
+  eq((await call("POST", "/auth/start", { email: standard })).status, 200, "standard email accepted");
+  sqlite.prepare("DELETE FROM codes WHERE email = ?").run(standard);
+  sqlite.prepare("DELETE FROM throttle WHERE key LIKE ?").run(`start:${standard}`);
+});
+
+await test("security: planFromStripe escapes quotes and backslashes in customers/search queries and verifies returned emails", async () => {
+  const t = nowS();
+  const sha = async (s: string) => [...new Uint8Array(await crypto.subtle.digest("SHA-256", new TextEncoder().encode(s)))].map((b) => b.toString(16).padStart(2, "0")).join("");
+
+  // 1. Defense in depth: even if a legacy session email contains quotes/backslashes, customers/search escapes them
+  const legacyEmail = '"test"\\x@example.com';
+  const legacyTok = "tok_legacy_escape";
+  sqlite.prepare("INSERT OR REPLACE INTO sessions (hash, email, created, expires) VALUES (?, ?, ?, ?)").run(await sha(legacyTok), legacyEmail, t, t + 86400);
+  addCustomer("cus_victim_search", "victim@example.com", { interval: "year" });
+  addCustomer("cus_null_email", "", { interval: "year" });
+  addCustomer("cus_missing_email", "", { interval: "year" });
+
+  const queriesBefore = stripeSearchQueries.length;
+  stripeSearchOverride = () => [
+    { id: "cus_victim_search", email: "victim@example.com" },
+    { id: "cus_null_email", email: null },
+    { id: "cus_missing_email" },
+  ];
+  try {
+    const legacyRes = await call("GET", "/me", undefined, legacyTok);
+    eq([legacyRes.status, legacyRes.data.plan, legacyRes.data.pro], [200, "free", false], "legacy injected email gets no victim pro");
+    const captured = stripeSearchQueries.slice(queriesBefore);
+    eq(captured, ['email:"\\"test\\"\\\\x@example.com"'], "escaped customers/search query");
+
+    // 2. Normal user: mismatched, null, and missing-email customers returned by customers/search are ignored
+    const normalEmail = "safe-search@example.com";
+    const normalTok = "tok_safe_search";
+    sqlite.prepare("INSERT OR REPLACE INTO sessions (hash, email, created, expires) VALUES (?, ?, ?, ?)").run(await sha(normalTok), normalEmail, t, t + 86400);
+    const normalRes = await call("GET", "/me", undefined, normalTok);
+    eq([normalRes.status, normalRes.data.plan, normalRes.data.pro], [200, "free", false], "mismatched/null search results ignored");
+
+    // 3. Case-insensitive matching customer returned alongside mismatched/null results still grants Pro
+    const caseEmail = "case.match+1@example.com";
+    const caseTok = "tok_case_match";
+    addCustomer("cus_case_match", "Case.Match+1@Example.com", { interval: "month" });
+    sqlite.prepare("INSERT OR REPLACE INTO sessions (hash, email, created, expires) VALUES (?, ?, ?, ?)").run(await sha(caseTok), caseEmail, t, t + 86400);
+    stripeSearchOverride = () => [
+      { id: "cus_victim_search", email: "victim@example.com" },
+      { id: "cus_null_email", email: null },
+      { id: "cus_missing_email" },
+      { id: "cus_case_match", email: "Case.Match+1@Example.com" },
+    ];
+    const caseRes = await call("GET", "/me", undefined, caseTok);
+    eq([caseRes.status, caseRes.data.plan, caseRes.data.pro], [200, "pro", true], "case-insensitive matching customer accepted");
+  } finally {
+    stripeSearchOverride = null;
+    for (const e of [legacyEmail, "safe-search@example.com", "case.match+1@example.com"]) {
+      sqlite.prepare("DELETE FROM sessions WHERE email = ?").run(e);
+      sqlite.prepare("DELETE FROM accounts WHERE email = ?").run(e);
+    }
   }
 });
 
