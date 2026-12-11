@@ -63,10 +63,25 @@
       document.head.append(s);
     });
   }
+  async function unpackDiskWasm(encoded) {
+    const binary = atob(encoded);
+    const compressed = new Uint8Array(binary.length);
+    for (let i = 0; i < binary.length; i++) compressed[i] = binary.charCodeAt(i);
+    const stream = new Blob([compressed]).stream().pipeThrough(new DecompressionStream('gzip'));
+    return new Uint8Array(await new Response(stream).arrayBuffer());
+  }
   async function initRDKitFrom(base, source) {
-    await loadScript(base + 'RDKit_minimal.js', source === 'cdn');
+    const embedded = source === 'local' && typeof root.MOLASTRIA_RDKIT_GZIP === 'string' && typeof root.initRDKitModule === 'function';
+    if (!embedded) await loadScript(base + 'RDKit_minimal.js', source === 'cdn');
     if (typeof root.initRDKitModule !== 'function') throw new Error('initRDKitModule unavailable');
-    const mod = await root.initRDKitModule({ locateFile: () => base + 'RDKit_minimal.wasm' });
+    const options = { locateFile: () => base + 'RDKit_minimal.wasm' };
+    if (embedded || (source === 'local' && base.startsWith('file:'))) {
+      // File pages can load adjacent classic scripts, but cannot fetch adjacent WASM.
+      if (!embedded) await loadScript(base + 'RDKit_wasm_gzip.js');
+      options.wasmBinary = await unpackDiskWasm(root.MOLASTRIA_RDKIT_GZIP);
+    }
+    const mod = await root.initRDKitModule(options);
+    if (options.wasmBinary) delete root.MOLASTRIA_RDKIT_GZIP;
     root.RDKitModule = mod;
     rdkitLoadedFrom = source;
     return mod;

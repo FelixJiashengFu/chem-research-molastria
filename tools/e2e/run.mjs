@@ -11,7 +11,7 @@ import { mkdtempSync, readFileSync, rmSync } from 'node:fs';
 import { tmpdir } from 'node:os';
 import { join } from 'node:path';
 import assert from 'node:assert/strict';
-import { fileURLToPath } from 'node:url';
+import { fileURLToPath, pathToFileURL } from 'node:url';
 import { chromium } from 'playwright-core';
 
 const ROOT = fileURLToPath(new URL('../../', import.meta.url));
@@ -121,6 +121,38 @@ check('route resilience: deep 404 returns to the same site, and narrow headers f
       }
     }
     await finish(p);
+  }
+});
+
+check('RDKit runs offline from both the extracted lab and the single-file edition', async () => {
+  const dir = mkdtempSync(join(tmpdir(), 'molastria-disk-lab-'));
+  const ctx = await browser.newContext({ offline: true, reducedMotion: 'reduce' });
+  const networkRDKit = [];
+  ctx.on('request', req => { if (/^https?:.*RDKit_minimal/.test(req.url())) networkRDKit.push(req.url()); });
+  async function verify(scope) {
+    const pill = scope.locator('#bench-status .rdkit-ok');
+    await pill.waitFor();
+    const result = await pill.evaluate(async () => {
+      const rdkit = await window.ChemLab.loadRDKit();
+      const mol = rdkit.get_mol('CCO');
+      try { return [window.ChemLab.rdkitSource(), mol.get_smiles()]; }
+      finally { mol.delete(); }
+    });
+    assert.deepEqual(result, ['local', 'CCO']);
+  }
+  try {
+    const p = await ctx.newPage();
+    await p.goto(pathToFileURL(join(ROOT, 'public/lab/index.html')).href);
+    await verify(p);
+    const out = join(dir, 'lab.html');
+    const build = spawnSync('deno', ['run', '--allow-read', '--allow-write', 'tools/bundle-single.ts', out], { cwd: ROOT, encoding: 'utf8' });
+    assert.equal(build.status, 0, build.stderr || build.error?.message);
+    await p.goto(pathToFileURL(out).href + '#page=lab');
+    await verify(p.frameLocator('#site'));
+    assert.deepEqual(networkRDKit, []);
+  } finally {
+    await ctx.close();
+    rmSync(dir, { recursive: true, force: true });
   }
 });
 
