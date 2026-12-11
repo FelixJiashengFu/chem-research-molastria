@@ -31,7 +31,8 @@ const d1 = (...args) => {
 };
 d1('--file', 'schema.sql');
 // Signing in looks the account up at Stripe unless a recent row says what plan it has; there is no Stripe here.
-d1('--command', "INSERT INTO accounts (email, plan, checked) VALUES ('ada@example.com', 'free', unixepoch()), ('ben@example.com', 'free', unixepoch())");
+d1('--command', "INSERT INTO accounts (email, plan, checked) VALUES ('ada@example.com', 'free', unixepoch()), ('ben@example.com', 'free', unixepoch()), ('mod@example.com', 'free', unixepoch()), ('evict@example.com', 'free', unixepoch())");
+d1('--command', "INSERT INTO grants (email, source, expires, created) VALUES ('mod@example.com', 'admin', NULL, unixepoch())");
 
 let log = '';
 // detached: wrangler starts workerd as a child, and both must go when the test ends
@@ -65,6 +66,9 @@ async function browser(token) {
     frames.push(f);
     for (const w of [...waiting]) if (w.test(f)) { waiting.splice(waiting.indexOf(w), 1); w.resolve(f); }
   });
+  const closed = new Promise((resolve) => {
+    ws.addEventListener('close', (e) => resolve({ code: e.code, reason: e.reason }), { once: true });
+  });
   await new Promise((ok, no) => { ws.addEventListener('open', ok, { once: true }); ws.addEventListener('error', () => no(new Error('the WebSocket did not open')), { once: true }); });
   const until = (test, what = 'a frame') => {
     const hit = frames.find(test);
@@ -74,7 +78,7 @@ async function browser(token) {
       setTimeout(() => reject(new Error(`timed out waiting for ${what}; got ${JSON.stringify(frames.slice(-4))}`)), 8000);
     });
   };
-  return { ws, frames, texts, until, send: (f) => ws.send(typeof f === 'string' ? f : JSON.stringify(f)), close: () => ws.close() };
+  return { ws, frames, texts, until, closed, send: (f) => ws.send(typeof f === 'string' ? f : JSON.stringify(f)), close: () => ws.close() };
 }
 
 let failed = false;
@@ -152,8 +156,50 @@ try {
   again.send({ t: 'join', room: 'qc' });
   const back = await again.until((f) => f.t === 'room');
   assert.deepEqual(back.msgs.map((m) => [m.name, m.text, m.del || 0]), [['Ada', '', 1], ['小本', 'TPSSh', 0], ['小本', '给首页卡片的一句话', 0]]);
-  for (const x of [again, b, guest]) x.close();
-  console.log('ok   chat under workerd: sign-in, WebSocket upgrade through the Worker, rooms, messages, replies, deletion, ping, summary');
+
+  // Signing out immediately revokes an already-open WebSocket so subsequent say frames cannot succeed.
+  assert.equal((await call('POST', '/auth/signout', {}, tokenA)).status, 200);
+  assert.equal((await call('GET', '/me', null, tokenA)).status, 401);
+  const expiredFrame = await again.until((f) => f.t === 'err' && f.re === 'connect' && f.code === 'expired', 'signout expired err');
+  assert.equal(expiredFrame.code, 'expired');
+  const closedA = await again.closed;
+  assert.equal(closedA.code, 4004);
+  try { again.send({ t: 'say', room: 'qc', text: 'canary-after-signout', cid: 'post-signout' }); } catch { /* already closed */ }
+  await sleep(200);
+  assert.equal(b.frames.some((f) => f.t === 'msg' && f.m?.text === 'canary-after-signout'), false, 'signed-out socket cannot post');
+
+  // Evicting the oldest session past MAX_SESSIONS (5) revokes its open WebSocket.
+  const evictTokens = [await signIn('evict@example.com')];
+  const evictWs = await browser(evictTokens[0]);
+  await evictWs.until((f) => f.t === 'hello', 'evict hello');
+  for (let i = 1; i < 6; i++) {
+    if (i === 5) d1('--command', "DELETE FROM throttle WHERE key LIKE 'start:%'");
+    evictTokens.push(await signIn('evict@example.com'));
+  }
+  const evictErr = await evictWs.until((f) => f.t === 'err' && f.re === 'connect' && f.code === 'expired', 'eviction expired err');
+  assert.equal(evictErr.code, 'expired');
+  assert.equal((await evictWs.closed).code, 4004);
+
+  // Revoking an admin grant + sign-out closes the open admin WebSocket and blocks mod/rmroom on reconnect.
+  const modToken = await signIn('mod@example.com');
+  const modWs = await browser(modToken);
+  const helloMod = await modWs.until((f) => f.t === 'hello', 'mod hello');
+  assert.equal(helloMod.me.role, 'admin');
+  modWs.send({ t: 'mod', op: 'list' });
+  assert.equal((await modWs.until((f) => f.t === 'mod', 'mod list')).t, 'mod');
+  d1('--command', "DELETE FROM grants WHERE email = 'mod@example.com'");
+  assert.equal((await call('POST', '/auth/signout', {}, modToken)).status, 200);
+  assert.equal((await modWs.until((f) => f.t === 'err' && f.re === 'connect' && f.code === 'expired', 'mod signout expired')).code, 'expired');
+  assert.equal((await modWs.closed).code, 4004);
+  const modToken2 = await signIn('mod@example.com');
+  const modWs2 = await browser(modToken2);
+  const helloMod2 = await modWs2.until((f) => f.t === 'hello', 'mod2 hello');
+  assert.equal(helloMod2.me.role, 'user');
+  modWs2.send({ t: 'mod', op: 'list' });
+  assert.equal((await modWs2.until((f) => f.t === 'err' && f.re === 'mod', 'mod forbidden')).code, 'forbidden');
+
+  for (const x of [modWs2, b, guest]) x.close();
+  console.log('ok   chat under workerd: sign-in, WebSocket upgrade through the Worker, rooms, messages, replies, deletion, ping, summary, session/admin revocation');
 } catch (e) {
   failed = true;
   console.error('FAIL chat under workerd\n', e);

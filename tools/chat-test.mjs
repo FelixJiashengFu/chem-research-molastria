@@ -1374,3 +1374,94 @@ test('socket indexes: zero sockets() scans after hydration, room-targeted 200-me
   assert.equal(w.hub.online('qc'), before.qc + 1);
   assert.equal(w.hub.online('mlip'), before.mlip - 1);
 });
+
+test('session expiry: expired sessions are dropped on the next frame (4004) and ignored across hibernation; guests are unaffected', db, () => {
+  const w = world();
+  const alice = w.user('Alice', { sid: 'sid-alice-1', exp: w.t + 60_000 });
+  const guest = w.open();
+  w.do(alice, { t: 'join', room: 'lobby' });
+  w.do(guest, { t: 'join', room: 'lobby' });
+  assert.equal(w.post(alice, 'lobby', 'before expiry').text, 'before expiry');
+
+  w.tick(60_000);
+  const res = w.do(alice, { t: 'say', room: 'lobby', text: 'after expiry', cid: 'e1' });
+  assert.deepEqual(res, [{ t: 'err', re: 'connect', code: 'expired' }]);
+  assert.deepEqual(alice.closed, [4004, 'expired']);
+  assert.equal(w.rows("SELECT COUNT(*) AS n FROM msgs WHERE text = 'after expiry'")[0].n, 0);
+
+  // Across hibernation, the dropped socket stays dead and costs zero storage.
+  w.wake();
+  w.log.length = 0;
+  alice.clear();
+  w.hub.message(alice, JSON.stringify({ t: 'say', room: 'lobby', text: 'still dead' }));
+  assert.deepEqual([w.log, alice.sent], [[], []]);
+
+  // Guests are unaffected, and an already-expired session is refused on connect.
+  assert.equal(w.do(guest, { t: 'who', room: 'lobby' })[0].t, 'who');
+  const stale = w.open({ uid: alice.uid, auth: 'ok', sid: 'sid-stale', exp: w.t - 1 });
+  assert.deepEqual(stale.closed, [4004, 'expired']);
+  assert.deepEqual(stale.last('err'), { t: 'err', re: 'connect', code: 'expired' });
+});
+
+test('revoke: sids drops matching sockets across hibernation without affecting other sessions or guests', db, () => {
+  const w = world();
+  const alice1 = w.user('Alice', { sid: 'sid-a1', exp: w.t + DAY });
+  const alice2 = w.open({ uid: alice1.uid, auth: 'ok', sid: 'sid-a2', exp: w.t + DAY });
+  const bob = w.user('Bob', { sid: 'sid-b1', exp: w.t + DAY });
+  const guest = w.open();
+  for (const ws of [alice1, alice2, bob, guest]) w.do(ws, { t: 'join', room: 'lobby' });
+
+  // Simulate hibernation before revoking sid-a1.
+  w.wake();
+  assert.deepEqual(w.hub.revoke({ sids: ['sid-a1'] }), { dropped: 1, demoted: 0 });
+  assert.deepEqual(alice1.closed, [4004, 'expired']);
+  assert.deepEqual(alice1.last('err'), { t: 'err', re: 'connect', code: 'expired' });
+  assert.equal(alice2.closed, null);
+  assert.equal(bob.closed, null);
+  assert.equal(guest.closed, null);
+
+  alice1.clear();
+  assert.deepEqual(w.do(alice1, { t: 'say', room: 'lobby', text: 'canary-after-revoke' }), []);
+  assert.equal(w.rows("SELECT COUNT(*) AS n FROM msgs WHERE text = 'canary-after-revoke'")[0].n, 0);
+  assert.equal(w.post(alice2, 'lobby', 'other device still works').text, 'other device still works');
+  assert.equal(w.post(bob, 'lobby', 'bob still works').text, 'bob still works');
+});
+
+test('admin grant expiry and revocation: demotes admin sockets, blocks mod/rmroom, stops report badges, and persists across hibernation', db, () => {
+  const w = world();
+  const alice = w.user('Alice', { sid: 'sid-alice', exp: w.t + DAY });
+  const room = type(w.do(alice, { t: 'mkroom', title: '测试房间' }), 'ok').room;
+  const boss = w.user('Fe', { admin: true, sid: 'sid-boss', exp: w.t + DAY, aexp: w.t + 15 * 60_000 });
+  assert.equal(w.do(boss, { t: 'mod', op: 'list' })[0].t, 'mod');
+
+  // Reach admin revalidation TTL: boss is demoted in place and blocked from mod & rmroom.
+  w.tick(15 * 60_000);
+  const modRes = w.do(boss, { t: 'mod', op: 'list' });
+  assert.deepEqual(modRes.map((f) => f.t), ['me', 'err']);
+  assert.equal(modRes[0].me.role, 'user');
+  assert.equal(modRes[1].code, 'forbidden');
+  assert.equal(code(w.do(boss, { t: 'rmroom', room })), 'forbidden');
+
+  // Persists across hibernation, stops report badges, but normal chat still works.
+  w.wake();
+  assert.equal(code(w.do(boss, { t: 'mod', op: 'list' })), 'forbidden');
+  assert.equal(code(w.do(boss, { t: 'rmroom', room })), 'forbidden');
+  const m = w.post(alice, 'lobby', 'something to report');
+  boss.clear();
+  w.do(w.user('Reporter'), { t: 'report', id: m.id });
+  assert.deepEqual(boss.frames('reports'), []);
+  assert.equal(w.post(boss, 'lobby', 'normal user message').text, 'normal user message');
+
+  // Explicit revocation via adminUids sync and uid + demoteAdmin.
+  const boss2 = w.user('ModTwo', { admin: true, sid: 'sid-boss2', exp: w.t + DAY });
+  const boss3 = w.user('ModThree', { admin: true, sid: 'sid-boss3', exp: w.t + DAY });
+  w.wake();
+  assert.deepEqual(w.hub.revoke({ adminUids: [boss3.uid] }), { dropped: 0, demoted: 1 });
+  assert.equal(code(w.do(boss2, { t: 'mod', op: 'list' })), 'forbidden');
+  assert.equal(w.rows('SELECT role FROM users WHERE uid = ?', boss2.uid)[0].role, 'user');
+  assert.equal(w.do(boss3, { t: 'mod', op: 'list' })[0].t, 'mod');
+
+  assert.deepEqual(w.hub.revoke({ uid: boss3.uid, demoteAdmin: true }), { dropped: 0, demoted: 1 });
+  assert.equal(code(w.do(boss3, { t: 'mod', op: 'list' })), 'forbidden');
+  assert.equal(code(w.do(boss3, { t: 'rmroom', room })), 'forbidden');
+});

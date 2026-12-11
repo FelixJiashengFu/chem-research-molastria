@@ -57,12 +57,17 @@ export function chatLocal(env: Record<string, unknown>) {
 
   // What ChatHub.fetch does in deploy/chat.js.
   const stub = {
-    fetch: (request: Request) => {
+    fetch: async (request: Request) => {
       const path = new URL(request.url).pathname;
-      if (path === "/summary") return Promise.resolve(Response.json(hub.summary()));
-      if (path === "/pending") return Promise.resolve(Response.json(hub.pending()));
+      if (path === "/summary") return Response.json(hub.summary());
+      if (path === "/pending") return Response.json(hub.pending());
+      if (path === "/revoke" && request.method === "POST") {
+        let body = null;
+        try { body = await request.json(); } catch { body = null; }
+        return Response.json(hub.revoke(body && typeof body === "object" ? body : {}));
+      }
       const original = waiting.get(request.headers.get("Sec-WebSocket-Key") ?? "");
-      if (path !== "/ws" || !original) return Promise.resolve(new Response("expected a WebSocket", { status: 426 }));
+      if (path !== "/ws" || !original) return new Response("expected a WebSocket", { status: 426 });
       let who = null;
       try { who = JSON.parse(request.headers.get("X-Chat-Who") ?? "null"); } catch { /* a guest */ }
       const offered = (request.headers.get("Sec-WebSocket-Protocol") ?? "").split(",").some((p) => p.trim() === PROTO);

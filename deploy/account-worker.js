@@ -57,7 +57,7 @@
 
 import { forward, list, reply } from './ai-proxy-worker.js';
 import { buildDigest, digestMail, latestDigest, mailFor, previewOf, sendPending, unsubscribe } from './digest.js';
-import { chatCron, chatRoute } from './chat.js';
+import { chatCron, chatRevoke, chatRoute } from './chat.js';
 // The discussion rooms' Durable Object (wrangler.toml binds it as env.CHAT); Cloudflare looks for the class on this module.
 export { ChatHub } from './chat.js';
 
@@ -474,15 +474,17 @@ async function growth(env) {
 async function createSession(env, email) {
   const token = randomToken();
   const t = now();
-  await env.DB.batch([
+  const res = await env.DB.batch([
     env.DB.prepare('DELETE FROM sessions WHERE expires < ?1').bind(t),
     // First sign-in of this email (the owner's growth card). An email that already has a session predates the signups
     // table: its time is only an upper bound (exact = 0). (Not accounts: /auth/verify writes that row just before this.)
     env.DB.prepare('INSERT OR IGNORE INTO signups (email, created, exact) SELECT ?1, COALESCE((SELECT MIN(created) FROM sessions WHERE email = ?1), ?2), ' +
       'CASE WHEN EXISTS (SELECT 1 FROM sessions WHERE email = ?1) THEN 0 ELSE 1 END').bind(email, t),
     env.DB.prepare('INSERT INTO sessions (hash, email, created, expires) VALUES (?1, ?2, ?3, ?4)').bind(await sha256(token), email, t, t + SESSION_DAYS * 86400),
-    env.DB.prepare('DELETE FROM sessions WHERE email = ?1 AND hash NOT IN (SELECT hash FROM sessions WHERE email = ?1 ORDER BY created DESC, rowid DESC LIMIT ?2)').bind(email, MAX_SESSIONS)
+    env.DB.prepare('DELETE FROM sessions WHERE email = ?1 AND hash NOT IN (SELECT hash FROM sessions WHERE email = ?1 ORDER BY created DESC, rowid DESC LIMIT ?2) RETURNING hash').bind(email, MAX_SESSIONS)
   ]);
+  const evicted = (res?.[3]?.results || []).map((r) => r.hash).filter(Boolean);
+  if (evicted.length) await chatRevoke(env, { sids: evicted });
   return token;
 }
 const bearer = (request) => /^Bearer\s+(\S+)$/.exec(request.headers.get('Authorization') || '')?.[1] || '';
@@ -1414,7 +1416,11 @@ async function route(request, env, cors) {
 
   if (key === 'POST /auth/signout') {
     const token = bearer(request);
-    if (token) await env.DB.prepare('DELETE FROM sessions WHERE hash = ?1').bind(await sha256(token)).run();
+    if (token) {
+      const hash = await sha256(token);
+      await env.DB.prepare('DELETE FROM sessions WHERE hash = ?1').bind(hash).run();
+      await chatRevoke(env, { sids: [hash] });
+    }
     return json({ ok: true }, cors);
   }
 

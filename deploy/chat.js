@@ -48,7 +48,7 @@
      m    = {id, room, uid, name, role, text, t, reply: {id, name, text} | null, del?: 1 作者删 | 2 站长删, hidden?: true}
      err 的 code：bad signin name-needed name-bad name-taken name-wait muted banned readonly closed slow flood dup empty long word
        no-room no-msg forbidden rooms-max rooms-full room-wait title-bad title-taken reports-max self，
-       连接本身的 full（关闭码 4001）、flood（4002）、off（4003），以及存储出错时的 server。
+       连接本身的 full（关闭码 4001）、flood（4002）、off（4003）、expired（4004），以及存储出错时的 server。
    被隐藏或删掉的消息，原文不会发给任何浏览器（引用、首页摘要里也没有）；只有站长的 mod list 能看到被举报消息的原文。 */
 
 const PROTO = 'molastria-chat';
@@ -70,6 +70,7 @@ const REPORTS_DAY = 20, HIDE_AT = 3;
 const IN_MAX = 80;                                                 // a Durable Object query takes at most 100 bound parameters
 const CACHED_ROOMS = 24, MAP_MAX = 5000;                           // what is kept in memory between two sleeps
 const SUMMARY_TTL = 30;
+const ADMIN_TTL_MS = 15 * 60_000;                                  // bounded revalidation window for admin privileges
 
 /** The official rooms: id, 中文 title, English title, 中文 topic, English topic. The order is the order on the page. */
 export const OFFICIAL = [
@@ -571,6 +572,15 @@ export class Hub {
     this.close(ws);
     try { ws.close(code, reason); } catch { /* already closed */ }
   }
+  /** Strips admin privileges from a live socket and persists the updated attachment. */
+  demoteSocket(ws, a) {
+    if (!a?.a) return;
+    a.a = 0;
+    a.aexp = 0;
+    this.admins.delete(ws);
+    this.save(ws, a);
+    this.send(ws, { t: 'me', me: this.me(a) });
+  }
 
   /** Why this socket may not write: [code, extra], or null. Admins are only asked for a nickname. */
   bar(a, needName = true) {
@@ -661,11 +671,15 @@ export class Hub {
   }
 
   // ── a socket connects, speaks, leaves ─────────────────────────────────
-  /** `who` is what the Worker found out: { uid | null, admin, auth: 'ok' | 'none' | 'expired', iph }. */
+  /** `who` is what the Worker found out: { uid | null, admin, auth: 'ok' | 'none' | 'expired', iph, sid?, exp?, aexp? }. */
   connect(ws, who) {
     const w = who && typeof who === 'object' ? who : {};
     const uid = typeof w.uid === 'string' && /^[a-z0-9]{6,32}$/.test(w.uid) ? w.uid : null;
-    const a = { u: uid, a: uid && w.admin === true ? 1 : 0, r: null, i: typeof w.iph === 'string' ? w.iph.slice(0, 32) : '' };
+    const isAdmin = uid && w.admin === true ? 1 : 0;
+    const sid = uid && typeof w.sid === 'string' ? w.sid.slice(0, 64) : '';
+    const exp = uid && Number.isFinite(w.exp) && w.exp > 0 ? Math.floor(w.exp) : 0;
+    const aexp = isAdmin && Number.isFinite(w.aexp) && w.aexp > 0 ? Math.floor(w.aexp) : 0;
+    const a = { u: uid, a: isAdmin, r: null, i: typeof w.iph === 'string' ? w.iph.slice(0, 32) : '', ...(sid ? { sid } : {}), ...(exp ? { exp } : {}), ...(aexp ? { aexp } : {}) };
     const refuse = (code, close) => { // no attachment: after a sleep too, att() makes it nobody without asking storage
       this.meta.set(ws, null);
       this.gone.add(ws);
@@ -673,6 +687,9 @@ export class Hub {
       try { ws.close(close, code); } catch { /* already closed */ }
     };
     if (this.state() === 'off') return refuse('off', 4003);
+    const t = this.now();
+    if (a.u && a.exp && t >= a.exp) return refuse('expired', 4004);
+    if (a.a && a.aexp && t >= a.aexp) { a.a = 0; a.aexp = 0; }
     this.ensureIndex();
     const selfIn = this.liveSockets.has(ws);
     const total = this.liveSockets.size - (selfIn ? 1 : 0);
@@ -720,6 +737,11 @@ export class Hub {
       this.send(ws, { t: 'err', re: 'connect', code: 'off' });
       return this.drop(ws, 4003, 'off');
     }
+    if (a.u && a.exp && t >= a.exp) {
+      this.send(ws, { t: 'err', re: 'connect', code: 'expired' });
+      return this.drop(ws, 4004, 'expired');
+    }
+    if (a.a && a.aexp && t >= a.aexp) this.demoteSocket(ws, a);
     let m = null;
     if (typeof data === 'string') { try { m = JSON.parse(data); } catch { m = null; } }
     if (!m || typeof m !== 'object' || Array.isArray(m) || typeof m.t !== 'string') return this.err(ws, '', 'bad');
@@ -1106,6 +1128,66 @@ export class Hub {
   }
   /** For the report mail: how many reported messages wait for an admin. */
   pending() { return { reports: this.openReports() }; }
+  /** Drops sockets matching revoked session ids (or uid), or demotes revoked admin sockets. */
+  revoke({ sids, uid, demoteAdmin, adminUids } = {}) {
+    this.ensureIndex();
+    const sidSet = Array.isArray(sids) ? new Set(sids.filter((s) => typeof s === 'string' && s).map((s) => s.slice(0, 64))) : null;
+    const dropSockets = [];
+    const demoteSockets = [];
+    if (sidSet && sidSet.size) {
+      for (const [ws, a] of this.liveSockets) {
+        if (a.sid && sidSet.has(a.sid)) dropSockets.push(ws);
+      }
+    }
+    if (typeof uid === 'string' && uid) {
+      const sockets = this.byUid.get(uid);
+      if (sockets) {
+        for (const ws of sockets) {
+          const a = this.liveSockets.get(ws);
+          if (!a) continue;
+          if (demoteAdmin) {
+            if (a.a) demoteSockets.push([ws, a]);
+          } else {
+            dropSockets.push(ws);
+          }
+        }
+      }
+    }
+    if (Array.isArray(adminUids)) {
+      const keep = new Set(adminUids.filter((u) => typeof u === 'string' && u));
+      for (const ws of this.admins) {
+        const a = this.liveSockets.get(ws);
+        if (a && a.u && !keep.has(a.u)) demoteSockets.push([ws, a]);
+      }
+    }
+    let dropped = 0, demoted = 0;
+    const seenDrop = new Set();
+    for (const ws of dropSockets) {
+      if (seenDrop.has(ws) || this.gone.has(ws)) continue;
+      seenDrop.add(ws);
+      this.send(ws, { t: 'err', re: 'connect', code: 'expired' });
+      this.drop(ws, 4004, 'expired');
+      dropped++;
+    }
+    const demotedUids = new Set();
+    for (const [ws, a] of demoteSockets) {
+      if (seenDrop.has(ws) || this.gone.has(ws) || !a.a) continue;
+      this.demoteSocket(ws, a);
+      if (a.u) demotedUids.add(a.u);
+      demoted++;
+    }
+    for (const uId of demotedUids) {
+      const u = this.user(uId);
+      if (u && u.role === 'admin') {
+        const stillAdmin = [...(this.byUid.get(uId) || [])].some((ws) => this.liveSockets.get(ws)?.a);
+        if (!stillAdmin) {
+          this.sql("UPDATE users SET role = 'user' WHERE uid = ?", uId);
+          u.role = 'user';
+        }
+      }
+    }
+    return { dropped, demoted };
+  }
 }
 
 // ── the Durable Object ──────────────────────────────────────────────────
@@ -1127,6 +1209,11 @@ export class ChatHub {
     const path = new URL(request.url).pathname;
     if (path === '/summary') return Response.json(this.hub.summary());
     if (path === '/pending') return Response.json(this.hub.pending());
+    if (path === '/revoke' && request.method === 'POST') {
+      let body = null;
+      try { body = await request.json(); } catch { body = null; }
+      return Response.json(this.hub.revoke(body && typeof body === 'object' ? body : {}));
+    }
     if (path !== '/ws') return new Response('not found', { status: 404 });
     if ((request.headers.get('Upgrade') || '').toLowerCase() !== 'websocket') return new Response('expected a WebSocket', { status: 426 });
     let who = null;
@@ -1156,6 +1243,21 @@ const FORWARD = ['Upgrade', 'Connection', 'Sec-WebSocket-Key', 'Sec-WebSocket-Ve
 const TOKEN = /^[A-Za-z0-9_-]{20,128}$/;
 const hubOf = (env) => env.CHAT.get(env.CHAT.idFromName('hub'));
 const chatOn = (env) => typeof env.CHAT?.idFromName === 'function' && chatState(env) !== 'off';
+
+/** Tells ChatHub to drop revoked sessions or demote revoked admins; never throws (D1 is already updated). */
+export async function chatRevoke(env, payload) {
+  if (!chatOn(env) || !payload || typeof payload !== 'object') return;
+  try {
+    const res = await hubOf(env).fetch(new Request('https://chat/revoke', {
+      method: 'POST',
+      headers: { 'Content-Type': 'application/json' },
+      body: JSON.stringify(payload)
+    }));
+    if (!res.ok) console.error(`chat: revoke HTTP ${res.status}`);
+  } catch (e) {
+    console.error('chat: revoke failed', e);
+  }
+}
 
 /** The random id an account is known by in the rooms; made the first time it connects. */
 async function uidFor(env, email, t) {
@@ -1204,10 +1306,16 @@ export async function chatRoute(request, env, cors, path, url, ip, h) {
     const who = { uid: null, admin: false, auth: token ? 'expired' : 'none', iph };
     if (TOKEN.test(token)) {
       const t = h.now();
+      const hash = await h.sha256(token);
       const row = await env.DB.prepare(
-        "SELECT s.email AS email, c.uid AS uid, g.source AS source FROM sessions s LEFT JOIN chat_users c ON c.email = s.email LEFT JOIN grants g ON g.email = s.email AND g.source = 'admin' AND (g.expires IS NULL OR g.expires > ?2) WHERE s.hash = ?1 AND s.expires > ?2"
-      ).bind(await h.sha256(token), t).first();
-      if (row) Object.assign(who, { uid: row.uid || await uidFor(env, row.email, t), admin: row.source === 'admin', auth: 'ok' });
+        "SELECT s.email AS email, s.expires AS session_exp, c.uid AS uid, g.source AS source, g.expires AS grant_exp FROM sessions s LEFT JOIN chat_users c ON c.email = s.email LEFT JOIN grants g ON g.email = s.email AND g.source = 'admin' AND (g.expires IS NULL OR g.expires > ?2) WHERE s.hash = ?1 AND s.expires > ?2"
+      ).bind(hash, t).first();
+      if (row) {
+        const isAdmin = row.source === 'admin';
+        const exp = Number(row.session_exp) * 1000;
+        const aexp = isAdmin ? Math.min(row.grant_exp != null ? Number(row.grant_exp) * 1000 : Infinity, t * 1000 + ADMIN_TTL_MS) : 0;
+        Object.assign(who, { uid: row.uid || await uidFor(env, row.email, t), admin: isAdmin, auth: 'ok', sid: hash, exp, ...(aexp ? { aexp } : {}) });
+      }
     }
     // An unknown or expired token is not an error: the visitor reads along as a guest and the page offers to sign in again.
     // The rooms get the handshake and who it is, nothing else the browser or Cloudflare sent: no address, no cookie, no token.
@@ -1226,13 +1334,18 @@ export async function chatRoute(request, env, cors, path, url, ip, h) {
     First it forgets the connection counters whose ten minutes are over: their keys are hashes of addresses, and the
     privacy page says these are kept for a short while only. (A range on the key and not LIKE, so the index is used.) */
 export async function chatCron(env, h) {
-  await env.DB.prepare("DELETE FROM throttle WHERE key >= 'chat-ws:' AND key < 'chat-ws;' AND reset < ?1").bind(Math.floor(Date.now() / 1000)).run()
+  const nowSec = Math.floor(Date.now() / 1000);
+  await env.DB.prepare("DELETE FROM throttle WHERE key >= 'chat-ws:' AND key < 'chat-ws;' AND reset < ?1").bind(nowSec).run()
     .catch((e) => console.error('chat: clearing connection counters failed', e));
-  if (env.CHAT_REPORT_MAIL === '0' || !chatOn(env)) return;
+  if (!chatOn(env)) return;
+  const admins = (await env.DB.prepare(
+    "SELECT g.email AS email, c.uid AS uid FROM grants g LEFT JOIN chat_users c ON c.email = g.email WHERE g.source = 'admin' AND (g.expires IS NULL OR g.expires > ?1)"
+  ).bind(nowSec).all()).results;
+  await chatRevoke(env, { adminUids: admins.map((a) => a.uid).filter(Boolean) });
+  if (env.CHAT_REPORT_MAIL === '0') return;
   const res = await hubOf(env).fetch(new Request('https://chat/pending'));
   const n = res.ok ? num((await res.json()).reports, 0) : 0;
   if (!n || !(await h.allow(env, 'chat-report-mail', 1, 43200))) return;
-  const admins = (await env.DB.prepare("SELECT email FROM grants WHERE source = 'admin' AND (expires IS NULL OR expires > ?1)").bind(Math.floor(Date.now() / 1000)).all()).results;
   for (const a of admins) {
     await h.sendMail(env, a.email, `讨论室有 ${n} 条举报待处理`, `MolAstria 讨论室里有 ${n} 条被举报的消息等你处理（被三个账号举报的消息已经先隐藏了）。\n打开 https://molastria.com/chat/#mod 查看。\n\n处理完之前，这封提醒每 12 小时最多发一次。`)
       .catch((e) => console.error('chat: report mail failed', e));
