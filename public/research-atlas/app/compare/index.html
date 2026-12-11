@@ -81,7 +81,7 @@ app.innerHTML = `
     ${fig("c3", 3, "研究结构", "每个国家全部论文（2000–2025）在六个方向上的分布", "美国的产出更均衡，理论方法类（电子结构 + 激发态 + 反应动力学）合计约四成；中国接近四成集中在计算材料与 DFT。")}
   </div>
   <div class="tbl-title" style="margin-top:30px">表 1 · 细分领域对比总表</div>
-  <div class="tbl-wrap"><table class="data"><thead><tr><th>细分方向</th><th class="n">论文 美</th><th class="n">论文 中</th><th class="n">2020–24 美</th><th class="n">2020–24 中</th><th class="n">增长率 美</th><th class="n">增长率 中</th><th class="n">篇均被引 美</th><th class="n">篇均被引 中</th><th class="n">前10% 美</th><th class="n">前10% 中</th><th class="n">作者数 美</th><th class="n">作者数 中</th><th class="n">PI 美</th><th class="n">PI 中</th></tr></thead><tbody>
+  <div class="tbl-wrap" tabindex="0" role="region" aria-label="表 1 · 细分领域对比总表"><table class="data"><thead><tr><th>细分方向</th><th class="n">论文 美</th><th class="n">论文 中</th><th class="n">2020–24 美</th><th class="n">2020–24 中</th><th class="n">增长率 美</th><th class="n">增长率 中</th><th class="n">篇均被引 美</th><th class="n">篇均被引 中</th><th class="n">前10% 美</th><th class="n">前10% 中</th><th class="n">作者数 美</th><th class="n">作者数 中</th><th class="n">PI 美</th><th class="n">PI 中</th></tr></thead><tbody>
   ${AREAS.map(([a, n]) => { const u = A.US[a], c = A.CN[a]; const cell = (x, y, f, hi = true) => { const [wu, wc] = win(x, y, hi); return `<td class="n ${wu}">${f(x)}</td><td class="n ${wc}">${f(y)}</td>`; };
     return `<tr><td class="ar"><span class="dot" style="background:var(--a-${a})"></span> ${n}</td>${cell(u.n, c.n, F.int)}${cell(u.n21, c.n21, F.int)}${cell(C.cagr.US[a], C.cagr.CN[a], v => v == null ? "—" : v.toFixed(1) + "%")}${cell(u.mcit, c.mcit, F.f1)}${cell(u.top10, c.top10, v => v.toFixed(1) + "%")}<td class="n">${u.team}</td><td class="n">${c.team}</td>${cell(C.pi.US.area[a] || 0, C.pi.CN.area[a] || 0, F.int)}</tr>`; }).join("")}
   <tr><td><b>合计</b></td>${(() => { const u = C.all.US, c = C.all.CN; return `<td class="n">${F.int(u.n)}</td><td class="n">${F.int(c.n)}</td><td class="n">${F.int(u.n21)}</td><td class="n">${F.int(c.n21)}</td><td class="n">—</td><td class="n">—</td><td class="n">${u.mcit}</td><td class="n">${c.mcit}</td><td class="n">${u.top10}%</td><td class="n">${c.top10}%</td><td class="n">${u.team}</td><td class="n">${c.team}</td><td class="n">${C.pi.US.n}</td><td class="n">${C.pi.CN.n}</td>`; })()}</tr>
@@ -115,8 +115,8 @@ app.innerHTML = `
     ${fig("c12", 12, "核心理论期刊发表占比", "发表在 J. Chem. Phys.、JCTC、J. Comput. Chem.、WIREs CMS、IJQC、TCA 的论文比例", "美国约四分之一的论文发在核心理论期刊上，中国不到一成，更多发表在应用与材料类期刊，这与研究结构的差异一致。")}
   </div>
   <div class="vs" style="margin-top:26px">
-    <div><div class="tbl-title"><span class="flag"><span class="dot" style="background:var(--us)"></span>美国</span> · 2021 年后最常用期刊</div><div class="tbl-wrap"><table class="data"><tbody>${C.venues.US.slice(0, 10).map(([v, k], i) => `<tr><td class="n" style="width:32px">${i + 1}</td><td style="white-space:normal">${esc(v)}</td><td class="n">${F.int(k)}</td></tr>`).join("")}</tbody></table></div></div>
-    <div><div class="tbl-title"><span class="flag"><span class="dot" style="background:var(--cn)"></span>中国</span> · 2021 年后最常用期刊</div><div class="tbl-wrap"><table class="data"><tbody>${C.venues.CN.slice(0, 10).map(([v, k], i) => `<tr><td class="n" style="width:32px">${i + 1}</td><td style="white-space:normal">${esc(v)}</td><td class="n">${F.int(k)}</td></tr>`).join("")}</tbody></table></div></div>
+    <div><div class="tbl-title"><span class="flag"><span class="dot" style="background:var(--us)"></span>美国</span> · 2021 年后最常用期刊</div><div class="tbl-wrap" tabindex="0" role="region" aria-label="美国 2021 年后最常用期刊"><table class="data"><tbody>${C.venues.US.slice(0, 10).map(([v, k], i) => `<tr><td class="n" style="width:32px">${i + 1}</td><td style="white-space:normal">${esc(v)}</td><td class="n">${F.int(k)}</td></tr>`).join("")}</tbody></table></div></div>
+    <div><div class="tbl-title"><span class="flag"><span class="dot" style="background:var(--cn)"></span>中国</span> · 2021 年后最常用期刊</div><div class="tbl-wrap" tabindex="0" role="region" aria-label="中国 2021 年后最常用期刊"><table class="data"><tbody>${C.venues.CN.slice(0, 10).map(([v, k], i) => `<tr><td class="n" style="width:32px">${i + 1}</td><td style="white-space:normal">${esc(v)}</td><td class="n">${F.int(k)}</td></tr>`).join("")}</tbody></table></div></div>
   </div>
 </section>
 
@@ -127,7 +127,7 @@ app.innerHTML = `
     ${fig("c15", 15, "PI 的学术代际", "首篇语料内论文的年份（五年一档），占本国 PI 的百分比", "美国七成 PI 在 2005 年前已有相关论文；中国 PI 更年轻，2010 年后起步的占比约为美国的两倍。")}
   </div>
   <div class="tbl-title" style="margin-top:30px">表 2 · 合作网络结构</div>
-  <div class="tbl-wrap"><table class="data"><thead><tr><th>指标</th><th class="n">美国</th><th class="n">中国</th><th>含义</th></tr></thead><tbody>
+  <div class="tbl-wrap" tabindex="0" role="region" aria-label="表 2 · 合作网络结构"><table class="data"><thead><tr><th>指标</th><th class="n">美国</th><th class="n">中国</th><th>含义</th></tr></thead><tbody>
     ${[["PI 人数", "pis", F.int, "两张地图中识别出的课题组负责人"], ["合作连线", "edges", F.int, "至少合写 1 篇语料内论文的 PI 对"], ["平均合作者数", "mean_degree", F.f2, "每位 PI 在网内的合作者"], ["网络密度", "density", v => v.toFixed(4), "实际连线 ÷ 可能连线"], ["孤立 PI 比例", "isolated_pct", F.pct, "网内没有合作者的 PI"], ["最大连通分量", "giant_pct", F.pct, "通过合作链能互相到达的最大群体"], ["聚类系数", "clustering", F.f2, "合作者之间彼此也合作的程度"], ["同单位合作占比", "same_inst_edge_pct", F.pct, "连线两端在同一所学校"], ["平均合写篇数", "mean_weight", F.f2, "每对合作者的共同论文"]]
       .map(([n, k, f, d]) => `<tr><td>${n}</td><td class="n">${f(C.net.US[k])}</td><td class="n">${f(C.net.CN[k])}</td><td class="muted" style="white-space:normal">${d}</td></tr>`).join("")}
   </tbody></table></div>
@@ -139,14 +139,14 @@ app.innerHTML = `
     ${fig("c17", 17, "PI 最多的地区", "美国按州，中国按省级行政区（前 10）", "美国以加州、纽约州、得州为三极；中国以北京、上海、山东、江苏为主，东部沿海集中度更高。")}
   </div>
   <div class="vs" style="margin-top:26px">
-    <div><div class="tbl-title"><span class="flag"><span class="dot" style="background:var(--us)"></span>美国</span> · PI 最多的机构</div><div class="tbl-wrap"><table class="data"><tbody>${C.pi.US.top_inst.slice(0, 12).map(([z, e, k], i) => `<tr><td class="n" style="width:32px">${i + 1}</td><td style="white-space:normal">${esc(e)}</td><td class="n">${k}</td></tr>`).join("")}</tbody></table></div></div>
-    <div><div class="tbl-title"><span class="flag"><span class="dot" style="background:var(--cn)"></span>中国</span> · PI 最多的机构</div><div class="tbl-wrap"><table class="data"><tbody>${C.pi.CN.top_inst.slice(0, 12).map(([z, e, k], i) => `<tr><td class="n" style="width:32px">${i + 1}</td><td style="white-space:normal">${esc(z)} <span class="muted" style="font-size:12px">${esc(e)}</span></td><td class="n">${k}</td></tr>`).join("")}</tbody></table></div></div>
+    <div><div class="tbl-title"><span class="flag"><span class="dot" style="background:var(--us)"></span>美国</span> · PI 最多的机构</div><div class="tbl-wrap" tabindex="0" role="region" aria-label="美国 PI 最多的机构"><table class="data"><tbody>${C.pi.US.top_inst.slice(0, 12).map(([z, e, k], i) => `<tr><td class="n" style="width:32px">${i + 1}</td><td style="white-space:normal">${esc(e)}</td><td class="n">${k}</td></tr>`).join("")}</tbody></table></div></div>
+    <div><div class="tbl-title"><span class="flag"><span class="dot" style="background:var(--cn)"></span>中国</span> · PI 最多的机构</div><div class="tbl-wrap" tabindex="0" role="region" aria-label="中国 PI 最多的机构"><table class="data"><tbody>${C.pi.CN.top_inst.slice(0, 12).map(([z, e, k], i) => `<tr><td class="n" style="width:32px">${i + 1}</td><td style="white-space:normal">${esc(z)} <span class="muted" style="font-size:12px">${esc(e)}</span></td><td class="n">${k}</td></tr>`).join("")}</tbody></table></div></div>
   </div>
 </section>
 
 <section class="block" id="s9"><div class="sec-head"><div class="no">I</div><div><h2>代表学者与代表论文</h2><p>两国按同一综合分（40% 语料被引 + 20% h 指数 + 20% 论文数 + 20% 网内合作者，各取本国百分位）排出的前 20 位，以及 2021 年后被引最高的论文。</p></div></div>
   <div class="vs">
-    ${["US", "CN"].map(c => `<div><div class="tbl-title"><span class="flag"><span class="dot" style="background:var(--${c.toLowerCase()})"></span>${c === "US" ? "美国" : "中国"}</span> · 前 20 位</div><div class="tbl-wrap"><table class="data"><thead><tr><th>#</th><th>学者</th><th>方向</th><th class="n">被引</th><th class="n">h</th></tr></thead><tbody>
+    ${["US", "CN"].map(c => `<div><div class="tbl-title"><span class="flag"><span class="dot" style="background:var(--${c.toLowerCase()})"></span>${c === "US" ? "美国" : "中国"}</span> · 前 20 位</div><div class="tbl-wrap" tabindex="0" role="region" aria-label="${c === "US" ? "美国" : "中国"}代表学者前 20 位"><table class="data"><thead><tr><th>#</th><th>学者</th><th>方向</th><th class="n">被引</th><th class="n">h</th></tr></thead><tbody>
       ${C.rank[c].map((r, i) => `<tr><td class="n">${i + 1}</td><td style="white-space:normal"><a href="${c === "US" ? "../top20/#" + r.id : "../cn-quantum-chem-map/#p=" + r.id}">${esc(r.n)}</a><div class="muted" style="font-size:12px">${esc(r.inst)}</div></td><td><span class="dot" style="background:var(--a-${r.a})" title="${AN[r.a]}"></span> <span style="font-size:12px">${AN[r.a].slice(0, 6)}</span></td><td class="n">${F.int(r.cit)}</td><td class="n">${r.h}</td></tr>`).join("")}</tbody></table></div></div>`).join("")}
   </div>
   <div class="vs" style="margin-top:26px">

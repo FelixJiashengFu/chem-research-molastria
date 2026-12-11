@@ -1505,6 +1505,55 @@
   }
   applyDisplay();
   window.MolAstriaDisplay = { open: openDisplay, close: closeDisplay, set: setDisplay, get: display };
+  // Shared roving-tabindex helper for [role="tablist"] controls.
+  function bindTablist(root, opts = {}) {
+    if (!root) return { sync() {}, destroy() {} };
+    const selector = opts.tabSelector || '[role="tab"]';
+    const vertical = opts.orientation === 'vertical';
+    const getTabs = () => [...root.querySelectorAll(selector)].filter((t) => !t.disabled && !t.hidden);
+    const sync = () => {
+      const tabs = getTabs();
+      if (!tabs.length) return;
+      let activeIdx = tabs.findIndex((t) => t.getAttribute('aria-selected') === 'true');
+      if (activeIdx < 0) activeIdx = 0;
+      tabs.forEach((t, i) => t.setAttribute('tabindex', i === activeIdx ? '0' : '-1'));
+    };
+    const onKeydown = (e) => {
+      if (e.altKey || e.ctrlKey || e.metaKey) return;
+      const prevKey = vertical ? 'ArrowUp' : 'ArrowLeft';
+      const nextKey = vertical ? 'ArrowDown' : 'ArrowRight';
+      if (![prevKey, nextKey, 'Home', 'End'].includes(e.key)) return;
+      const cur = e.target.closest && e.target.closest(selector);
+      if (!cur || !root.contains(cur)) return;
+      const tabs = getTabs();
+      const idx = tabs.indexOf(cur);
+      if (idx < 0 || !tabs.length) return;
+      e.preventDefault();
+      let nextIdx = idx;
+      if (e.key === nextKey) nextIdx = (idx + 1) % tabs.length;
+      else if (e.key === prevKey) nextIdx = (idx - 1 + tabs.length) % tabs.length;
+      else if (e.key === 'Home') nextIdx = 0;
+      else if (e.key === 'End') nextIdx = tabs.length - 1;
+      const nextTab = tabs[nextIdx];
+      tabs.forEach((t, i) => t.setAttribute('tabindex', i === nextIdx ? '0' : '-1'));
+      if (typeof opts.onSelect === 'function') opts.onSelect(nextTab, nextIdx);
+      else nextTab.click();
+      sync();
+      const freshTabs = getTabs();
+      const target = nextTab.isConnected
+        ? nextTab
+        : (freshTabs.find((t) => t.getAttribute('aria-selected') === 'true') || freshTabs[nextIdx]);
+      if (target) target.focus();
+    };
+    root.addEventListener('keydown', onKeydown);
+    sync();
+    return {
+      sync,
+      destroy() { root.removeEventListener('keydown', onKeydown); },
+    };
+  }
+  window.MolAstriaA11y = Object.freeze({ bindTablist });
+  window.bindTablist = bindTablist;
   // Language: remembered per browser; the page reloads so every module renders once in the chosen language. What the
   // reader was looking at survives the reload: the address (embedded apps keep their view in it), the scroll position,
   // and the tabs, filters and search boxes on the page, which a reload would otherwise put back to their defaults.

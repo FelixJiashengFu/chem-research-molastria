@@ -55,7 +55,8 @@ code{font-family:var(--font-mono);font-size:12.5px;background:var(--surface-2);p
 .md-row>.muted{flex-basis:100%}
 .md-run-row{align-items:center}
 .md-run-row>.muted{flex:1 1 200px}
-.md-file{cursor:pointer;display:inline-flex!important;flex-direction:row!important}
+.md-file{position:relative;cursor:pointer;display:inline-flex!important;flex-direction:row!important}
+.md-file:focus-within{outline:3px solid var(--gold);outline-offset:2px}
 .md-seg{display:flex;gap:16px;margin-bottom:8px}
 .md-seg label{flex-direction:row!important;align-items:center;gap:6px}
 .md-checkbox{flex-direction:row!important;gap:8px!important;align-items:flex-start;margin:12px 0 0;line-height:1.6}

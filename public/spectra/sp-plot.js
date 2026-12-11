@@ -129,10 +129,12 @@
     for (const t of o.texts || []) out.push(`<text class="sp-lbl sp-c${t.c ?? 5}" x="${sx(t.x).toFixed(1)}" y="${sy(t.y).toFixed(1)}" text-anchor="${t.anchor || 'middle'}">${svgRich(tx(t.t))}</text>`);
     const legend = series.filter((s) => s.label).map((s, i) => ({ c: s.c ?? series.indexOf(s), dash: s.dash, t: tx(s.label) })).concat((o.legend || []).map((l) => ({ c: l.c, dash: l.dash, t: tx(l.t), dot: l.dot })));
     const leg = legend.length ? `<ul class="sp-legend">${legend.map((l) => `<li><i class="sp-key sp-c${l.c}${l.dash ? ' is-dash' : ''}${l.dot ? ' is-dot' : ''}"></i>${rich(l.t)}</li>`).join('')}</ul>` : '';
-    const svg = `<svg class="sp-plot" viewBox="0 0 ${W} ${H}" role="img" aria-label="${esc(tx(o.aria || o.yl || o.xl || ''))}" preserveAspectRatio="xMidYMid meet">${out.join('')}<line class="sp-cross" x1="0" x2="0" y1="${box.t}" y2="${box.b}" visibility="hidden"/><text class="sp-cur" x="${box.r - 4}" y="${box.t + 12}" text-anchor="end"></text></svg>${leg}`;
+    const interactiveSticks = sticks.filter((s) => s.x >= x0 && s.x <= x1 && (s.tip || s.data || s.pick));
+    const focusable = interactiveSticks.length > 0;
+    const svg = `<svg class="sp-plot" viewBox="0 0 ${W} ${H}" role="img"${focusable ? ' tabindex="0"' : ''} aria-label="${esc(tx(o.aria || o.yl || o.xl || ''))}" preserveAspectRatio="xMidYMid meet">${out.join('')}<line class="sp-cross" x1="0" x2="0" y1="${box.t}" y2="${box.b}" visibility="hidden"/><text class="sp-cur" x="${box.r - 4}" y="${box.t + 12}" text-anchor="end"></text></svg>${focusable ? '<p class="sr-only sp-live" aria-live="polite"></p>' : ''}${leg}`;
     const inv = (px) => { const u = (px - box.l) / box.w, v = ax + (bx - ax) * (o.rev ? 1 - u : u); return o.logx ? 10 ** v : v; };
     const invY = (py) => { const v = ay + (by - ay) * (1 - (py - box.t) / box.h); return o.logy ? 10 ** v : v; };
-    return { svg, meta: { W, H, box, sx, sy, inv, invY, sticks: sticks.filter((s) => s.x >= x0 && s.x <= x1 && (s.tip || s.data || s.pick)), o } };
+    return { svg, meta: { W, H, box, sx, sy, inv, invY, sticks: interactiveSticks, o } };
   }
 
   // 横向的条形图：rows [[名字, lo, hi]]，lo = hi 时画成从坐标起点到这个值的一条。
@@ -207,7 +209,21 @@
       list.forEach((p, i) => {
         let el = plotsEl.children[i];
         if (!el) { el = document.createElement('div'); el.className = 'sp-plot-host'; plotsEl.append(el); }
-        if (p.html != null) { el.innerHTML = p.html; el._sp = null; } else { const g = plot(p); el.innerHTML = (p.title ? `<p class="sp-plot-t">${rich(tx(p.title))}</p>` : '') + g.svg; el._sp = g.meta; el._pick = view.pick ? (st) => view.pick(st, s, api) : null; }
+        if (p.html != null) { el.innerHTML = p.html; el._sp = null; } else {
+          const hadFocus = document.activeElement && el.contains(document.activeElement) && document.activeElement.matches('svg.sp-plot');
+          const prevIdx = el._kbIdx;
+          const g = plot(p);
+          el.innerHTML = (p.title ? `<p class="sp-plot-t">${rich(tx(p.title))}</p>` : '') + g.svg;
+          el._sp = g.meta;
+          el._pick = view.pick ? (st) => view.pick(st, s, api) : null;
+          if (hadFocus && g.meta.sticks.length) {
+            const nextSvg = el.querySelector('svg.sp-plot[tabindex="0"]');
+            el._kbIdx = Math.max(0, Math.min(prevIdx ?? 0, g.meta.sticks.length - 1));
+            if (nextSvg) nextSvg.focus({ preventScroll: true });
+          } else {
+            el._kbIdx = -1;
+          }
+        }
       });
       if (!r.error || !plotsEl.children.length || r.plots) { /* keep */ }
       outEl.innerHTML = (r.out || []).map(([k, v]) => `<div><dt>${rich(tx(k))}</dt><dd>${typeof v === 'object' && v && v.html ? v.html : rich(tx(v))}</dd></div>`).join('');
@@ -245,9 +261,29 @@
     return api;
   }
 
-  // 悬停读数和点选：整页只挂一次
+  // 悬停读数、键盘巡峰和点选：整页只挂一次
   const nearest = (meta, px) => { let best = null, d = 14; for (const st of meta.sticks) { const dd = Math.abs(meta.sx(st.x) - px); if (dd < d || (dd === d && best && st.y > best.y)) { d = dd; best = st; } } return best; };
   const local = (svg, e) => { const r = svg.getBoundingClientRect(), vb = svg.viewBox.baseVal; return { x: ((e.clientX - r.left) / r.width) * vb.width, y: ((e.clientY - r.top) / r.height) * vb.height }; };
+  const sortedSticks = (meta) => meta._sorted || (meta._sorted = [...meta.sticks].sort((a, b) => meta.sx(a.x) - meta.sx(b.x) || b.y - a.y));
+  const stickText = (meta, st) => {
+    const o = meta.o, xf = o.curfmt || ((v) => num(v, Math.abs(meta.inv(meta.box.r) - meta.inv(meta.box.l)) < 5 ? 4 : 2));
+    return st.tip ? tx(st.tip) : `${xf(st.x)}${o.noy ? '' : `, ${num(st.y, 3)}`}`;
+  };
+  const showStick = (svg, host, meta, idx) => {
+    const list = sortedSticks(meta);
+    if (!list.length) return null;
+    const clamped = Math.max(0, Math.min(idx, list.length - 1));
+    host._kbIdx = clamped;
+    const st = list[clamped], X = meta.sx(st.x);
+    const cross = svg.querySelector('.sp-cross'), cur = svg.querySelector('.sp-cur'), live = host.querySelector('.sp-live');
+    if (cross) { cross.setAttribute('x1', X); cross.setAttribute('x2', X); cross.setAttribute('visibility', 'visible'); }
+    const text = stickText(meta, st);
+    if (cur) cur.textContent = text;
+    if (live) live.textContent = `${text} (${clamped + 1}/${list.length})`;
+    return st;
+  };
+  let lastPointerDown = 0;
+  document.addEventListener('pointerdown', () => { lastPointerDown = Date.now(); }, true);
   document.addEventListener('pointermove', (e) => {
     const svg = e.target.closest && e.target.closest('svg.sp-plot'), host = svg && svg.parentElement, meta = host && host._sp;
     if (!meta) return;
@@ -259,12 +295,48 @@
     cur.textContent = st && st.tip ? tx(st.tip) : `${xf(meta.inv(p.x))}${o.noy ? '' : `, ${num(meta.invY(p.y), 3)}`}`;
     svg.style.cursor = st && host._pick ? 'pointer' : '';
   });
-  document.addEventListener('pointerleave', (e) => { const svg = e.target.closest && e.target.closest('svg.sp-plot'); if (svg) { svg.querySelector('.sp-cross')?.setAttribute('visibility', 'hidden'); const c = svg.querySelector('.sp-cur'); if (c) c.textContent = ''; } }, true);
+  document.addEventListener('pointerleave', (e) => { const svg = e.target.closest && e.target.closest('svg.sp-plot'); if (svg && document.activeElement !== svg) { svg.querySelector('.sp-cross')?.setAttribute('visibility', 'hidden'); const c = svg.querySelector('.sp-cur'); if (c) c.textContent = ''; } }, true);
   document.addEventListener('click', (e) => {
     const svg = e.target.closest && e.target.closest('svg.sp-plot'), host = svg && svg.parentElement, meta = host && host._sp;
     if (!meta || !host._pick) return;
     const st = nearest(meta, local(svg, e).x);
     if (st) host._pick(st);
+  });
+  document.addEventListener('focusin', (e) => {
+    const svg = e.target.closest && e.target.closest('svg.sp-plot'), host = svg && svg.parentElement, meta = host && host._sp;
+    if (!meta || !meta.sticks.length) return;
+    if (Date.now() - lastPointerDown < 400) return;
+    showStick(svg, host, meta, host._kbIdx >= 0 ? host._kbIdx : 0);
+  });
+  document.addEventListener('focusout', (e) => {
+    const svg = e.target.closest && e.target.closest('svg.sp-plot');
+    if (!svg) return;
+    svg.querySelector('.sp-cross')?.setAttribute('visibility', 'hidden');
+    const c = svg.querySelector('.sp-cur');
+    if (c) c.textContent = '';
+  });
+  document.addEventListener('keydown', (e) => {
+    if (e.altKey || e.ctrlKey || e.metaKey) return;
+    const svg = e.target.closest && e.target.closest('svg.sp-plot'), host = svg && svg.parentElement, meta = host && host._sp;
+    if (!meta || !meta.sticks.length) return;
+    const list = sortedSticks(meta);
+    if (e.key === 'ArrowRight') {
+      e.preventDefault();
+      showStick(svg, host, meta, host._kbIdx < 0 ? 0 : Math.min(list.length - 1, host._kbIdx + 1));
+    } else if (e.key === 'ArrowLeft') {
+      e.preventDefault();
+      showStick(svg, host, meta, host._kbIdx < 0 ? list.length - 1 : Math.max(0, host._kbIdx - 1));
+    } else if (e.key === 'Home') {
+      e.preventDefault();
+      showStick(svg, host, meta, 0);
+    } else if (e.key === 'End') {
+      e.preventDefault();
+      showStick(svg, host, meta, list.length - 1);
+    } else if (e.key === 'Enter' || e.key === ' ') {
+      e.preventDefault();
+      const st = showStick(svg, host, meta, host._kbIdx >= 0 ? host._kbIdx : 0);
+      if (st && host._pick) host._pick(st);
+    }
   });
 
   window.MOLASTRIA_SPECTRA_KIT = { en, lang, esc, tx, L, rich, svgRich, chem, num, fix, ticks, logTicks, pow10, nmColor, plot, barChart, ctl, mount };

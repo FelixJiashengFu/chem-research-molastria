@@ -21,6 +21,7 @@
 
 /* ── SVG 图 ── */
 .sp-plot{display:block;width:100%;height:auto;border:1px solid var(--line);border-radius:6px;background:var(--paper);font-family:var(--font-sans);-webkit-user-select:none;user-select:none}
+.sp-plot:focus-visible{outline:3px solid var(--gold);outline-offset:2px}
 .sp-plot text{fill:var(--muted);font-size:11px}
 .sp-plot .sp-axis{fill:var(--ink-2);font-size:12px}
 .sp-plot .sp-tick{font-family:var(--font-num);font-size:11px}

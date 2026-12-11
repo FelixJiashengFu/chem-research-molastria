@@ -40,7 +40,7 @@
     try {
       const key = figKey(f), view = f.gen ? G[f.gen](f.args || {}) : V[key](f);
       K.mount(host, view);
-      if (view.pick) host.insertAdjacentHTML('beforeend', `<p class="sp-hint">${L('这张图可以点：点一个峰看它的详情。', 'This figure is clickable: click a peak for its details.')}</p>`);
+      if (view.pick) host.insertAdjacentHTML('beforeend', `<p class="sp-hint">${L('这张图可以点选或用键盘查看：点击峰，或聚焦谱图后用左右方向键切换峰、按回车或空格看详情。', 'This figure is interactive: click a peak, or focus the plot and use Left/Right Arrow keys with Enter or Space for peak details.')}</p>`);
     } catch (err) { host.innerHTML = `<p class="sp-wait">${L('这张图没能画出来：', 'This figure could not be drawn: ')}${esc(err.message || err)}</p>`; }
   }
   const io = 'IntersectionObserver' in window ? new IntersectionObserver((list) => { for (const e of list) if (e.isIntersecting) { io.unobserve(e.target); mountFig(e.target); } }, { rootMargin: '500px 0px' }) : null;
@@ -278,13 +278,16 @@
   const COMPUTED = window.MOLASTRIA_SPECTRA_COMPUTED || { vib: {}, uv: {} };
   const hasData = (st) => !st.fig || (!(st.fig.vib && !COMPUTED.vib[st.fig.vib]) && !(st.fig.uv && !COMPUTED.uv[st.fig.uv]));
   let caseId = D.cases[0].id;
+  let caseTablist;
   function renderCase() {
     const c = D.cases.find((x) => x.id === caseId) || D.cases[0];
-    $('#sp-case-tabs').innerHTML = D.cases.map((x) => `<button type="button" class="fs-tab" role="tab" id="case-${x.id}" data-case="${x.id}" aria-selected="${x.id === c.id}" aria-controls="sp-case-panel"><b translate="no">${esc(x.formula)}</b>${C(esc(tx(x.name)))}</button>`).join('');
+    $('#sp-case-tabs').innerHTML = D.cases.map((x) => `<button type="button" class="fs-tab" role="tab" id="case-${x.id}" data-case="${x.id}" aria-selected="${x.id === c.id}" tabindex="${x.id === c.id ? '0' : '-1'}" aria-controls="sp-case-panel"><b translate="no">${esc(x.formula)}</b>${C(esc(tx(x.name)))}</button>`).join('');
     $('#sp-case-panel').innerHTML = `<div class="fs-panel sp-case" role="tabpanel" aria-labelledby="case-${c.id}">${C(T(c.intro), 'p', 'lead')}<ol class="sp-steps">${c.steps.filter(hasData).map((s, i) => `<li><div class="sp-step-t"><span class="sp-step-n">${i + 1}</span>${mLink(s.method)}${C(T(s.text), 'p')}</div>${s.fig ? figHtml({ ...s.fig, kind: s.kind || s.fig.kind }) : ''}</li>`).join('')}</ol></div>`;
     arm($('#sp-case-panel'));
+    caseTablist?.sync();
   }
   $('#sp-case-tabs').addEventListener('click', (e) => { const b = e.target.closest('[data-case]'); if (!b) return; caseId = b.dataset.case; renderCase(); });
+  caseTablist = window.MolAstriaA11y?.bindTablist($('#sp-case-tabs'), { onSelect: (b) => { if (!b?.dataset.case) return; caseId = b.dataset.case; renderCase(); } });
   renderCase();
 
   // ── 练习题（sp-practice.js）：题目和数据在上，提示和解析折叠在下面 ─────────
@@ -299,9 +302,10 @@
     if (!figs.length) return '';
     return `<p class="sp-chips sp-pr-nmrium" translate="no" lang="${lang}"><span class="muted">${L('在 NMRium 里处理（按峰位重画的谱，不是实测）：', 'Process in NMRium (redrawn from the peak positions, not measured):')}</span>${figs.map(([f, i]) => `<a class="sp-chip" data-nmrium="${esc(p.id)}-${i}" href="../nmr/nmrium/index.html#practice=${esc(p.id)}-${i}">${C(T(f.title))} ${ext}</a>`).join('')}<a class="sp-chip" href="../nmr/nmrium/index.html">${L('处理自己的数据', 'Process your own data')} ${ext}</a></p>`;
   };
+  let prTablist;
   function renderPractice() {
     const p = PR.problems.find((x) => x.id === prId) || PR.problems[0];
-    $('#sp-pr-tabs').innerHTML = PR.problems.map((x) => `<button type="button" class="fs-tab" role="tab" id="pr-${x.id}" data-pr="${x.id}" aria-selected="${x.id === p.id}" aria-controls="sp-pr-panel"><b translate="no">${L(`第 ${x.no} 题`, `Problem ${x.no}`)}</b>${C(esc(x.formula === '?' ? tx(x.name) : `${x.formula} · ${tx(x.name)}`))}</button>`).join('');
+    $('#sp-pr-tabs').innerHTML = PR.problems.map((x) => `<button type="button" class="fs-tab" role="tab" id="pr-${x.id}" data-pr="${x.id}" aria-selected="${x.id === p.id}" tabindex="${x.id === p.id ? '0' : '-1'}" aria-controls="sp-pr-panel"><b translate="no">${L(`第 ${x.no} 题`, `Problem ${x.no}`)}</b>${C(esc(x.formula === '?' ? tx(x.name) : `${x.formula} · ${tx(x.name)}`))}</button>`).join('');
     $('#sp-pr-panel').innerHTML = `<div class="fs-panel sp-pr" role="tabpanel" aria-labelledby="pr-${p.id}">
       <section class="sp-pr-ask"><h3>${L('题目', 'Problem')}</h3><ul translate="no" lang="${lang}">${p.ask.map((a) => `<li>${T(a)}${en ? '' : `<span class="sp-pr-orig" lang="en">${rich(a.en)}</span>`}</li>`).join('')}</ul>
         <dl class="sp-nums sp-pr-data" translate="no" lang="${lang}">${p.data.map(([a, b]) => `<div><dt>${T(a)}</dt><dd>${T(b)}</dd></div>`).join('')}</dl></section>
@@ -318,11 +322,13 @@
       </details></div>`;
     arm($('#sp-pr-panel'));
     $('.sp-pr-sol', $('#sp-pr-panel')).addEventListener('toggle', (e) => { if (e.target.open) { try { window.MolAstriaActivity && window.MolAstriaActivity('practice'); } catch { /* 记不上不要紧 */ } } });
+    prTablist?.sync();
   }
   if (PR) {
     $('#sp-practice-intro').innerHTML = C(T(PR.intro));
     $('#sp-practice-source').innerHTML = C(T(PR.source));
     $('#sp-pr-tabs').addEventListener('click', (e) => { const b = e.target.closest('[data-pr]'); if (!b) return; prId = b.dataset.pr; renderPractice(); });
+    prTablist = window.MolAstriaA11y?.bindTablist($('#sp-pr-tabs'), { onSelect: (b) => { if (!b?.dataset.pr) return; prId = b.dataset.pr; renderPractice(); } });
     renderPractice();
   } else $('#sp-practice').hidden = true;
 

@@ -22,6 +22,7 @@ code{background:var(--surface-2);padding:1px 5px;border-radius:3px}
 .button.small{min-height:32px;padding:5px 12px;font-size:12.5px}
 .button:disabled{opacity:.5;cursor:default}
 .button.file{position:relative}
+.button.file:focus-within,.drop:focus-within{outline:3px solid var(--gold);outline-offset:2px}
 .text-button{border:0;background:none;color:var(--accent-text);cursor:pointer;font-size:12.5px;padding:6px 4px;font-weight:600;white-space:nowrap}
 .text-button:hover{text-decoration:underline;text-underline-offset:3px}
 
@@ -34,7 +35,8 @@ code{background:var(--surface-2);padding:1px 5px;border-radius:3px}
 .fine{font-size:12px;color:var(--muted);margin:18px 0 0;max-width:60ch}
 .loop{margin:0;padding:22px;border:1px solid var(--line);background:var(--surface);border-radius:6px;position:relative}
 .loop-grid{list-style:none;margin:0;padding:0;display:grid;grid-template-columns:repeat(3,1fr);gap:34px 30px;position:relative}
-.loop-node{position:relative;border:1px solid var(--line-strong);border-radius:6px;background:var(--paper);padding:12px 13px 13px;cursor:pointer;transition:border-color .15s,transform .15s}
+.loop-node{position:relative;border:1px solid var(--line-strong);border-radius:6px;background:var(--paper);transition:border-color .15s,transform .15s}
+.loop-btn{display:block;width:100%;height:100%;margin:0;padding:12px 13px 13px;border:0;border-radius:inherit;background:none;color:inherit;text-align:left;cursor:pointer;font:inherit}
 .loop-node:hover{border-color:var(--accent-2);transform:translateY(-1px)}
 .loop-node.cloud{background:var(--surface-2)}
 .loop-node.judge{border:2px solid var(--accent-2);box-shadow:0 0 0 4px var(--accent-soft)}
@@ -165,7 +167,7 @@ textarea{width:100%;resize:vertical;line-height:1.6}
 .code-bar span{margin-right:auto}
 .code-box pre{margin:0;padding:12px 14px;max-height:360px;overflow:auto;background:var(--paper)}
 .code-box code{background:none;padding:0;font-size:11.8px;line-height:1.6;white-space:pre}
-.drop{display:grid;place-items:center;gap:2px;border:1.5px dashed var(--line-strong);border-radius:6px;padding:18px;margin-bottom:10px;cursor:pointer;background:var(--paper);text-align:center}
+.drop{position:relative;display:grid;place-items:center;gap:2px;border:1.5px dashed var(--line-strong);border-radius:6px;padding:18px;margin-bottom:10px;cursor:pointer;background:var(--paper);text-align:center}
 .drop b{font-size:13px}.drop span{font-size:12px;color:var(--muted)}
 .drop.over{border-color:var(--accent-2);background:var(--accent-soft)}
 .cols{font-size:12.5px;color:var(--muted);margin-top:12px}
@@ -238,7 +240,7 @@ textarea{width:100%;resize:vertical;line-height:1.6}
 .method h2{font-size:26px;margin:0 0 10px;letter-spacing:-.5px}
 .method h3{font-size:15px;margin:0 0 8px}
 .method-grid{display:grid;grid-template-columns:1fr 1fr;gap:28px;margin:6px 0 26px}
-.method-grid>*{min-width:0;overflow-x:auto}
+.method-grid>*{min-width:0}
 .method-grid p,.method-grid li{font-size:13.5px;line-height:1.85;color:var(--ink-2)}
 .method-grid ul{padding-left:18px;margin:0}
 .sources ul{padding-left:18px;font-size:13px;line-height:1.9;color:var(--ink-2)}

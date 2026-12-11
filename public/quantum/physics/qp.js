@@ -332,7 +332,7 @@
         <h4>${L('关键公式', 'Key formulas')}</h4>${s.formulas.map(formula).join('')}
         <h4>${L('在化学里出现在哪里', 'Where it shows up in chemistry')}</h4><ul class="fm-bul">${s.inChem.map((t) => R(t, 'li')).join('')}</ul>
         <h4>${L('动手练习', 'Hands-on exercise')}</h4><div class="fm-practice"><p class="fm-practice-t">${R(s.practice.title)}</p>${R(s.practice.body, 'p')}
-          <div class="fm-code"><button type="button" class="button fm-copy" data-copy="${s.id}">${L('复制代码', 'Copy code')}</button><pre translate="no"><code>${esc(s.practice.code)}</code></pre></div></div>
+          <div class="fm-code"><button type="button" class="button fm-copy" data-copy="${s.id}">${L('复制代码', 'Copy code')}</button><pre translate="no" tabindex="0" role="region" aria-label="${esc(L('动手练习代码', 'Hands-on exercise code'))}"><code>${esc(s.practice.code)}</code></pre></div></div>
         ${pyBlock(s.id)}
         <h4>${L('常见误区', 'Common pitfalls')}</h4><ul class="fm-bul fm-pit">${s.pitfalls.map((t) => R(t, 'li')).join('')}</ul>
       </div><aside class="fm-col-side">
