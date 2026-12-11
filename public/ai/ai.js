@@ -1072,9 +1072,31 @@
     setTimeout(() => { if (!film) { f.el.hidden = true; f.el.innerHTML = ''; } }, 480);
   }
 
+  let drawerDlg = null;
+  function ensureDrawerDialog() {
+    if (drawerDlg || !window.MolAstriaDialog?.create) return drawerDlg;
+    drawerDlg = window.MolAstriaDialog.create({
+      getPanel: () => drawer,
+      isOpen: () => !!drawer && drawer.dataset.open === 'true',
+      onClose: (focusBack) => closeDrawer(focusBack),
+      trigger: () => document.getElementById('cr-ai'),
+      controlsId: 'cai-drawer',
+      dismissOnOutsideClick: false,
+      dismissOnFocusOut: false,
+      onEscape: (e) => {
+        if (document.querySelector('dialog[open]')) return false;
+        if (film) { e.preventDefault(); endFilm(); return false; }
+        if (voice.active()) { e.preventDefault(); voice.stop(); return false; }
+        return true;
+      },
+    });
+    return drawerDlg;
+  }
+
   function buildDrawer() {
     installStyles();
     drawer = document.createElement('aside');
+    drawer.id = 'cai-drawer';
     drawer.className = 'cai-drawer';
     drawer.setAttribute('role', 'dialog');
     drawer.setAttribute('aria-modal', 'false');
@@ -1176,7 +1198,7 @@
     drawer.addEventListener('dragleave', (e) => { if (!drawer.contains(e.relatedTarget)) delete drawer.dataset.drop; });
     drawer.addEventListener('drop', (e) => { delete drawer.dataset.drop; const files = droppedFiles(e.dataTransfer); if (files.length) { e.preventDefault(); attach(files); } });
     drawer.addEventListener('change', (e) => { if (e.target.matches?.('[data-attach]')) { attach([...e.target.files]); e.target.value = ''; } });
-    document.addEventListener('keydown', (e) => { if (e.key === 'Escape' && drawer.dataset.open === 'true' && !document.querySelector('dialog[open]')) { if (film) endFilm(); else if (voice.active()) voice.stop(); else closeDrawer(); } });
+    document.addEventListener('keydown', (e) => { if (!drawerDlg && e.key === 'Escape' && drawer.dataset.open === 'true' && !document.querySelector('dialog[open]')) { if (film) endFilm(); else if (voice.active()) voice.stop(); else closeDrawer(true); } });
     document.addEventListener('chemhub:ai-config', refreshDrawer);
   }
   // Photos waiting to go with the next question: {url (sent), thumb (shown and kept in the conversation)}.
@@ -1484,9 +1506,17 @@
     if (opts.mode) mode = opts.mode;
     // e.g. the account page's quota card asks for the hosted quota even when an own key is saved
     if (PROVIDERS[opts.provider]) { const s = settings(); if (s.provider !== opts.provider) { s.provider = opts.provider; save(s); } }
-    lastFocus = document.activeElement;
     const opening = drawer.dataset.open !== 'true';
+    if (opening || !drawer.contains(document.activeElement)) lastFocus = document.activeElement;
     drawer.dataset.open = 'true';
+    const dlg = ensureDrawerDialog();
+    const aiTrigger = document.getElementById('cr-ai');
+    if (dlg) {
+      dlg.open(lastFocus || aiTrigger);
+    } else if (aiTrigger) {
+      aiTrigger.setAttribute('aria-expanded', 'true');
+      aiTrigger.setAttribute('aria-controls', 'cai-drawer');
+    }
     refreshDrawer();
     if (opening) playFilm();
     const input = drawer.querySelector('textarea');
@@ -1497,11 +1527,16 @@
     else if (film) setTimeout(() => { if (film) drawer.querySelector('.cai-skip')?.focus({ preventScroll: true }); }, 60);
     else setTimeout(() => input.focus(), 60);
   }
-  function closeDrawer() {
-    if (!drawer) return;
+  function closeDrawer(restoreFocus = true) {
+    if (!drawer || drawer.dataset.open !== 'true') return;
     endFilm({ focusInput: false });
     drawer.dataset.open = 'false';
-    if (lastFocus?.isConnected) lastFocus.focus();
+    if (drawerDlg) {
+      drawerDlg.close(restoreFocus);
+    } else {
+      document.getElementById('cr-ai')?.setAttribute('aria-expanded', 'false');
+      if (restoreFocus && lastFocus?.isConnected) lastFocus.focus();
+    }
   }
 
   window.ChemAI = { chat, parseJSON, retrieve, openDrawer, closeDrawer, openSettings, settings, isReady: () => isReady(), providers: PROVIDERS, markdown, costOf, readImage, imageFiles, droppedFiles, withImages, visionModel: () => visionModel(), canSee, MAX_IMAGES, readFile, loadFilesCore, dictation, canListen, systemDictation };
