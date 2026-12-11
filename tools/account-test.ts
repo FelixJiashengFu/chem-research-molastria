@@ -1988,6 +1988,34 @@ await test("D1: cards_redeemed_by covering index eliminates full table scan and 
   if (plan.includes("USE TEMP B-TREE FOR ORDER BY")) throw new Error(`unexpected temp B-tree in plan: ${plan}`);
 });
 
+await test("D1: secondary indexes eliminate full scans and temp B-tree on sessions, digest_sends, api_jobs, and net_misses", async () => {
+  const explain = (sql: string, ...args: unknown[]) =>
+    (sqlite.prepare(`EXPLAIN QUERY PLAN ${sql}`).all(...(args as any[])) as { detail: string }[]).map((r) => r.detail).join(" | ");
+
+  const sessionsPlan = explain("DELETE FROM sessions WHERE expires < ?1", 1_700_000_000);
+  if (!sessionsPlan.includes("INDEX sessions_expires")) throw new Error(`expected sessions_expires in plan: ${sessionsPlan}`);
+  if (sessionsPlan.includes("SCAN sessions")) throw new Error(`unexpected full scan in plan: ${sessionsPlan}`);
+
+  const digestSendsPlan = explain("DELETE FROM digest_sends WHERE email = ?1", "pro@example.com");
+  if (!digestSendsPlan.includes("INDEX digest_sends_email")) throw new Error(`expected digest_sends_email in plan: ${digestSendsPlan}`);
+  if (digestSendsPlan.includes("SCAN digest_sends")) throw new Error(`unexpected full scan in plan: ${digestSendsPlan}`);
+
+  const apiJobsPlan = explain("DELETE FROM api_jobs WHERE created < ?1", 1_700_000_000);
+  if (!apiJobsPlan.includes("INDEX api_jobs_created")) throw new Error(`expected api_jobs_created in plan: ${apiJobsPlan}`);
+  if (apiJobsPlan.includes("SCAN api_jobs")) throw new Error(`unexpected full scan in plan: ${apiJobsPlan}`);
+
+  const netMissEvictPlan = explain(
+    "DELETE FROM net_misses WHERE term IN (SELECT term FROM net_misses ORDER BY n ASC, last ASC LIMIT MAX((SELECT COUNT(*) FROM net_misses) - ?1, 0))",
+    3000,
+  );
+  if (!netMissEvictPlan.includes("COVERING INDEX net_misses_n_last")) throw new Error(`expected covering index net_misses_n_last in plan: ${netMissEvictPlan}`);
+  if (netMissEvictPlan.includes("USE TEMP B-TREE FOR ORDER BY")) throw new Error(`unexpected temp B-tree in plan: ${netMissEvictPlan}`);
+
+  const missListPlan = explain("SELECT shown AS q, n, hits, first, last FROM net_misses ORDER BY n DESC, last DESC LIMIT 300");
+  if (!missListPlan.includes("INDEX net_misses_n_last")) throw new Error(`expected net_misses_n_last in plan: ${missListPlan}`);
+  if (missListPlan.includes("USE TEMP B-TREE FOR ORDER BY")) throw new Error(`unexpected temp B-tree in plan: ${missListPlan}`);
+});
+
 await test("D1: GET /me, POST /ai/chat, GET /sync, and /v1/* stay within round-trip and query budgets", async () => {
   const t = nowS();
   const sha = async (s: string) => [...new Uint8Array(await crypto.subtle.digest("SHA-256", new TextEncoder().encode(s)))].map((b) => b.toString(16).padStart(2, "0")).join("");
