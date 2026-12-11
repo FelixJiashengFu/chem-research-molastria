@@ -20,7 +20,7 @@ const I18N_EN = new URL('i18n/en.js', self.registration.scope).href;
 const PINNED = new Set([OFFLINE, I18N, I18N_EN]);
 const NAV_WAIT = 3000, PAGE_MAX = 60, ASSET_MAX = 250;
 const PAGE = /(?:\/|\.html|\/[^/.]+)$/; // a directory, an .html file or an extensionless address
-const STATIC = /\.(?:js|mjs|css|json|svg|png|jpe?g|webp|gif|ico|woff2?|ttf|otf)$/i;
+const STATIC = /\.(?:js|mjs|css|json|svg|png|jpe?g|webp|gif|ico|woff2?|ttf|otf|wasm)$/i;
 const MEDIA = /\.(?:mp4|m4v|webm|mov|mp3|m4a|aac|ogg|oga|wav)$/i;
 
 // One copy per page: no query string, and "dir/" is "dir/index.html" (GitHub Pages serves the same file).
