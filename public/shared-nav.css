@@ -482,7 +482,7 @@ footer>.cr-legal{flex:1 0 100%;grid-column:1/-1;width:100%}
 .cr-subs{display:flex;flex-wrap:wrap;gap:var(--nav-sub-gap-y) var(--nav-sub-gap-x);padding:0 12px 11px 14px;margin-top:4px}
 .cr-subs a{display:inline-flex;align-items:center;justify-content:center;min-height:var(--nav-sub-min);min-width:var(--nav-sub-min);padding:5px 11px;border-radius:99px;border:1px solid var(--line);font-size:11.5px;line-height:1.35;color:var(--ink-2)!important;text-decoration:none!important;background:color-mix(in srgb,var(--surface) 80%,transparent)}
 .cr-subs a:hover{border-color:var(--accent-2);color:var(--accent-text)!important}
-.cr-none{margin:18px 6px;color:var(--muted);font-size:13px}
+.cr-none{margin:4px 6px 12px;color:var(--muted);font-size:12.5px;line-height:1.5}
 .cr-mega-foot{display:flex;align-items:center;gap:12px;padding:9px 18px;border-top:1px solid var(--line);font-size:11.5px;color:var(--muted)}
 .cr-mega-foot small{flex:1}
 /* searching, or a narrow window: every group at once, one under another */
@@ -511,6 +511,19 @@ footer>.cr-legal{flex:1 0 100%;grid-column:1/-1;width:100%}
 .cr-enter-hint{display:none;flex:none;padding:4px 8px;border-radius:6px;border:1px solid var(--line-strong);border-bottom-width:2px;background:var(--surface);color:var(--accent-text);font:600 11px/1 var(--font-mono);white-space:nowrap}
 .cr-rank-cell .cr-item.cr-hit .cr-enter-hint{display:inline-flex;align-items:center}
 .cr-rank-cell .cr-item:focus-visible{outline:2px solid var(--gold);outline-offset:1px}
+.cr-handoff-list{gap:8px}
+.cr-handoff-cell .cr-item{gap:13px;padding:12px 15px;border-radius:14px;border:1.5px solid var(--line);background:color-mix(in srgb,var(--surface-2) 55%,var(--surface))}
+.cr-handoff-cell .cr-item:hover{background:color-mix(in srgb,var(--surface-2) 92%,var(--surface));border-color:var(--line-strong)}
+.cr-handoff-cell .cr-item.cr-hit{border-color:var(--accent);background:color-mix(in srgb,var(--accent-soft) 72%,var(--surface))}
+.cr-handoff-ic{flex:none;width:32px;height:32px;border-radius:9px;display:grid;place-items:center;background:var(--surface-2);color:var(--ink-2)}
+.cr-handoff-cell .cr-item.cr-hit .cr-handoff-ic{background:color-mix(in srgb,var(--accent) 14%,transparent);color:var(--accent-text)}
+.cr-handoff-meta{flex:none;display:inline-flex;align-items:center;gap:8px}
+.cr-handoff-arrow{font-size:14px}
+.cr-handoff-cell .cr-item.cr-hit .cr-handoff-arrow{display:none}
+.cr-handoff-foot{margin-top:10px;padding-top:10px;border-top:1px solid var(--line)}
+.cr-handoff-compact .cr-item{padding:9px 14px;border-radius:12px}
+.cr-handoff-compact .cr-handoff-ic{width:28px;height:28px;border-radius:8px}
+.cr-handoff-compact .cr-item-t{font-size:13.5px}
 .cr-compact .cr-mega{width:min(860px,calc(100% - 24px))}
 @media(max-width:760px){
   /* phones: the five group buttons give way to 栏目 at once, before the script re-fits (a window resized straight to phone width) */
@@ -525,7 +538,8 @@ footer>.cr-legal{flex:1 0 100%;grid-column:1/-1;width:100%}
   .cr-rank-cell .cr-item{padding:10px 12px}
   .cr-rank-cell .cr-item-d{white-space:normal}
   .cr-enter-hint{display:none!important}
-  .cr-mega-foot small{display:none}
+  .cr-handoff-cell .cr-item.cr-hit .cr-handoff-arrow{display:inline-block}
+  .cr-mega-foot{display:none}
   .cr-menu-btn{flex:0 1 auto;min-width:0}
   .cr-menu-btn>svg,.cr-menu-btn>span{flex:none}
   .cr-pins{flex:1;overflow-x:auto;scrollbar-width:none;border-left:0;margin-left:0;padding-left:2px}

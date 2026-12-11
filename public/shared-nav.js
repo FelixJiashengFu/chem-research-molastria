@@ -39,6 +39,7 @@
   //    文字自带中英两版（translate="no"），不经过 i18n.js。
   const en = document.documentElement.lang === 'en';
   const L = (zh, e) => (en ? e : zh);
+  const esc = (v) => String(v ?? '').replace(/[&<>"']/g, (c) => ({ '&': '&amp;', '<': '&lt;', '>': '&gt;', '"': '&quot;', "'": '&#39;' }[c]));
   const GROUPS = [
     { id: 'find', zh: '发现', en: 'Discover', hint: ['找资源、读新论文、看研究版图', 'Find resources, new papers and the research landscape'], items: [
       ['search', 'index.html', '统一搜索', 'Search', '一次搜遍目录、讲解手册和收藏夹', 'One search across the catalogue, handbook and saved items', 0, 'search 搜索 home 首页 收藏'],
@@ -211,8 +212,7 @@
     + `<div class="cr-mega-head"><label class="cr-find">${lens}<span class="cr-sr">${L('搜索栏目', 'Search sections')}</span><input type="text" role="searchbox" inputmode="search" placeholder="${L('搜索栏目，比如“量子”“AlphaFold”“Python”', 'Search sections, e.g. “quantum”, “AlphaFold”, “Python”')}" autocomplete="off" spellcheck="false" enterkeyhint="go"></label><kbd class="cr-kbd">${/Mac|iPhone|iPad/.test(navigator.platform) ? '⌘' : 'Ctrl'} K</kbd><button type="button" class="cr-mega-x" aria-label="${L('关闭', 'Close')}">×</button></div>`
     + `<div class="cr-mega-pins" hidden><b>${L('常用', 'Pinned')}</b><span></span><button type="button" class="cr-pins-edit">${L('整理', 'Arrange')}</button></div>`
     + `<div class="cr-mega-body"><div class="cr-rail-wrap"><div class="cr-rail" role="tablist" aria-orientation="vertical" aria-label="${L('分组', 'Groups')}">${GROUPS.map((g) => `<button type="button" role="tab" id="cr-tab-${g.id}" data-rail="${g.id}" aria-selected="false" aria-controls="cr-panel-${g.id}" tabindex="-1"><i class="cr-glyph">${GLYPH[g.id]}</i><span><b>${en ? g.en : g.zh}</b><small>${L(...g.hint)}</small></span></button>`).join('')}</div></div>`
-    + `<div class="cr-sections"><div class="cr-ranked" hidden></div>${GROUPS.map((g) => `<section class="cr-sec" id="cr-panel-${g.id}" data-group="${g.id}" role="tabpanel" aria-labelledby="cr-tab-${g.id}"><h3 id="cr-sec-h-${g.id}"><i class="cr-glyph">${GLYPH[g.id]}</i>${en ? g.en : g.zh}<small>${L(...g.hint)}</small></h3><div class="cr-cells">${ITEMS.filter((x) => x.group === g.id).map(cell).join('')}</div></section>`).join('')}`
-    + `<p class="cr-none" hidden>${L('没有找到这个栏目。可以换个说法，或者到“统一搜索”里搜资源。', 'No section matches. Try other words, or search resources in Search.')}</p></div></div>`
+    + `<div class="cr-sections"><p class="cr-none" hidden>${L('没有找到匹配的栏目，可直接搜索全站资源', 'No matching sections found — search site resources directly')}</p><div class="cr-ranked" hidden></div>${GROUPS.map((g) => `<section class="cr-sec" id="cr-panel-${g.id}" data-group="${g.id}" role="tabpanel" aria-labelledby="cr-tab-${g.id}"><h3 id="cr-sec-h-${g.id}"><i class="cr-glyph">${GLYPH[g.id]}</i>${en ? g.en : g.zh}<small>${L(...g.hint)}</small></h3><div class="cr-cells">${ITEMS.filter((x) => x.group === g.id).map(cell).join('')}</div></section>`).join('')}</div></div>`
     + `<div class="cr-mega-foot"><small>${L('点栏目旁边的图钉把它固定到顶栏；顶栏上的分组和按钮按住就能拖动换位；方向键选择，回车打开，Esc 关闭', 'Pin a section to the header with its pin; hold and drag the groups and buttons in the header to reorder them; arrows to move, Enter to open, Esc to close')}</small></div></div>`
     + `<div class="cr-tools">${toolOrder.map((k) => TOOLS[k]).join('')}</div>`
     + `<div class="cr-acct-pop" id="cr-acct-pop" hidden translate="no" role="dialog" aria-label="${L('账号', 'Account')}"></div>`;
@@ -500,13 +500,15 @@
     place();
     placePet();
     requestAnimationFrame(() => mega.classList.add('open'));
+    const curItem = mega.querySelector('.cr-item[aria-current]');
+    const closeBtn = mega.querySelector('.cr-mega-x');
     const focusTarget = opts.focus === false ? null
       : opts.search ? findIn
         : opts.focus === 'item' ? (mega.querySelector(`.cr-sec[data-group="${active}"] .cr-item`) || findIn)
-          : mega.classList.contains('cr-all') ? findIn
+          : mega.classList.contains('cr-all') ? (curItem || closeBtn)
             : (mega.querySelector(`.cr-rail [data-rail="${active}"]`) || mega.querySelector(`.cr-sec[data-group="${active}"] .cr-item`) || findIn);
     megaDlg.open(opener, focusTarget);
-    if (compact && !opts.search) { const cur = mega.querySelector('.cr-item[aria-current]'); cur?.scrollIntoView({ block: 'center' }); }
+    if (compact && !opts.search) { curItem?.scrollIntoView({ block: 'center' }); }
   }
   function closeMenu(focusBack) {
     if (mega.hidden) return;
@@ -537,7 +539,7 @@
     b.addEventListener('click', () => showGroup(b.dataset.rail));
     b.addEventListener('pointerenter', (e) => { if (e.pointerType === 'mouse') showGroup(b.dataset.rail); });
   });
-  menuBtn.addEventListener('click', () => { opener = menuBtn; if (isOpen()) closeMenu(); else openMenu(null, { search: true }); });
+  menuBtn.addEventListener('click', () => { opener = menuBtn; if (isOpen()) closeMenu(); else openMenu(null, { search: false }); });
   jumpBtn.addEventListener('click', () => { opener = jumpBtn; if (isOpen() && document.activeElement === findIn) closeMenu(); else openMenu(compact ? null : activeGroup(), { search: true }); });
   mega.querySelector('.cr-mega-x').addEventListener('click', () => closeMenu(true));
   mega.addEventListener('click', (e) => {
@@ -622,8 +624,48 @@
     if (target) target.classList.add('cr-hit');
   };
   const rankRow = (x, isTop, curId) => `<div class="cr-cell cr-rank-cell" data-id="${x.id}"><a class="cr-item${isTop ? ' cr-hit' : ''}" href="${link(x.path)}" data-id="${x.id}"${x.id === curId ? ' aria-current="page"' : ''}><span class="cr-rank-main"><span class="cr-item-t"><span class="cr-rank-name">${name(x)}</span>${fresh(x)}<span class="cr-grp-tag">${groupLabel.get(x.group) || ''}</span></span><span class="cr-item-d">${en ? x.de : x.dz}</span></span><kbd class="cr-enter-hint" aria-hidden="true">Enter ↵</kbd></a></div>`;
+  const handoffRow = ({ kind, href, icon, title, desc, tag, active: isHit, compact: isCompact }) => `<div class="cr-cell cr-rank-cell cr-handoff-cell${isCompact ? ' cr-handoff-compact' : ''}"><a class="cr-item cr-handoff-item${isHit ? ' cr-hit' : ''}" href="${href}" data-handoff="${kind}"><span class="cr-handoff-ic" aria-hidden="true">${icon}</span><span class="cr-rank-main"><span class="cr-item-t"><span class="cr-rank-name">${title}</span></span>${desc ? `<span class="cr-item-d">${desc}</span>` : ''}</span><span class="cr-handoff-meta">${tag ? `<span class="cr-grp-tag">${tag}</span>` : ''}<kbd class="cr-enter-hint" aria-hidden="true">Enter ↵</kbd><i class="ico-ext ico-right cr-handoff-arrow" aria-hidden="true"></i></span></a></div>`;
+  const handoffRows = (rawQ, empty) => {
+    const safeQ = esc(rawQ), encQ = encodeURIComponent(rawQ);
+    const searchHref = link(`index.html?q=${encQ}#catalog`);
+    const searchTitle = L(`在「统一搜索」中搜索「${safeQ}」`, `Search “${safeQ}” in Unified Search`);
+    const searchTag = L('统一搜索', 'Search');
+    if (!empty) {
+      return `<div class="cr-handoff-foot">${handoffRow({
+        kind: 'search',
+        href: searchHref,
+        icon: lens,
+        title: searchTitle,
+        desc: '',
+        tag: searchTag,
+        active: false,
+        compact: true,
+      })}</div>`;
+    }
+    const atlasHref = link(`open-chem-index/index.html?q=${encQ}`);
+    return `<div class="cr-rank-list cr-handoff-list">${handoffRow({
+      kind: 'search',
+      href: searchHref,
+      icon: lens,
+      title: searchTitle,
+      desc: L('检索全站 2,600+ 条数据库、软件、教程与论文资源', 'Search 2,600+ databases, software, tutorials, and papers across the site'),
+      tag: searchTag,
+      active: true,
+      compact: false,
+    })}${handoffRow({
+      kind: 'openchemindex',
+      href: atlasHref,
+      icon: grid4,
+      title: L(`在「化学软件图谱」中搜索「${safeQ}」`, `Search “${safeQ}” in Chemistry Software Atlas`),
+      desc: L('按学科与平台检索 OpenChemIndex 开源化学工具', 'Search OpenChemIndex chemistry software by discipline and platform'),
+      tag: '',
+      active: false,
+      compact: false,
+    })}</div>`;
+  };
   function filter() {
-    const q = norm(findIn.value), words = q ? q.split(' ') : [];
+    const rawQ = findIn.value.trim();
+    const q = norm(rawQ), words = q ? q.split(' ') : [];
     const searching = words.length > 0;
     mega.classList.toggle('cr-all', compact || searching);
     mega.classList.toggle('cr-searching', searching);
@@ -647,13 +689,13 @@
     mega.querySelectorAll('.cr-sec .cr-cell').forEach((c) => { c.hidden = true; });
     mega.querySelector('.cr-none').hidden = hits.length > 0;
     if (!hits.length) {
-      rankedBox.hidden = true;
-      rankedBox.innerHTML = '';
+      rankedBox.innerHTML = handoffRows(rawQ, true);
+      rankedBox.hidden = false;
       return;
     }
     const curId = currentId();
     const countText = en ? `${hits.length} matching ${hits.length === 1 ? 'section' : 'sections'}` : `找到 ${hits.length} 个匹配栏目`;
-    rankedBox.innerHTML = `<div class="cr-rank-count">${countText}</div><div class="cr-rank-list">${hits.map((h, i) => rankRow(h.rec.x, i === 0, curId)).join('')}</div>`;
+    rankedBox.innerHTML = `<div class="cr-rank-count">${countText}</div><div class="cr-rank-list">${hits.map((h, i) => rankRow(h.rec.x, i === 0, curId)).join('')}</div>${handoffRows(rawQ, false)}`;
     rankedBox.hidden = false;
   }
   findIn.addEventListener('input', filter);
@@ -678,15 +720,22 @@
       next.focus({ preventScroll: false });
       return;
     }
-    if (e.target === findIn && e.key === 'Enter') { const hit = mega.querySelector('.cr-item.cr-hit') || visibleLinks()[0]; if (hit) { e.preventDefault(); hit.click(); } return; }
+    if (e.target === findIn && e.key === 'Enter') {
+      if (!mega.classList.contains('cr-searching')) return;
+      const hit = mega.querySelector('.cr-item.cr-hit') || visibleLinks()[0];
+      if (hit) { e.preventDefault(); hit.click(); }
+      return;
+    }
     if (e.key !== 'ArrowDown' && e.key !== 'ArrowUp') return;
     const list = visibleLinks(), i = list.indexOf(document.activeElement);
     if (!list.length) return;
     e.preventDefault();
-    const j = e.target === findIn ? (e.key === 'ArrowDown' ? 0 : list.length - 1) : Math.max(-1, Math.min(list.length - 1, i + (e.key === 'ArrowDown' ? 1 : -1)));
+    const searching = mega.classList.contains('cr-searching');
+    const firstDown = searching && list[0]?.classList.contains('cr-hit') && list.length > 1 ? 1 : 0;
+    const j = e.target === findIn ? (e.key === 'ArrowDown' ? firstDown : list.length - 1) : Math.max(-1, Math.min(list.length - 1, i + (e.key === 'ArrowDown' ? 1 : -1)));
     const next = j < 0 ? findIn : list[j];
     next.focus({ preventScroll: false });
-    if (mega.classList.contains('cr-searching')) setHit(j < 0 ? list[0] : list[j]);
+    if (searching) setHit(j < 0 ? list[0] : list[j]);
   });
   addEventListener('resize', () => { if (isOpen()) place(); });
 
@@ -1084,7 +1133,6 @@
   //    to: signing in, the plan and this period's AI allowance, API keys, the weekly picks, Pro, the desktop app, and signing out.
   //    Everything comes from the cached summary (molastria-account); nothing is fetched to draw it.
   const acctBtn = nav.querySelector('#cr-acct'), acctPop = nav.querySelector('#cr-acct-pop');
-  const esc = (v) => String(v ?? '').replace(/[&<>"']/g, (c) => ({ '&': '&amp;', '<': '&lt;', '>': '&gt;', '"': '&quot;', "'": '&#39;' }[c]));
   const planOf = (a) => {
     // the same reading as the account page: a grant without a billing cycle is a VIP card or the site admin's own access
     const gifted = !!a.grant && a.role === 'pro' && !a.cycle;
