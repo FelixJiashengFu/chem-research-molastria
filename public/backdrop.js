@@ -190,9 +190,34 @@
   }
 
   // ── picker ──────────────────────────────────────────────────────────────
-  let picker = null, anchor = null;
+  let picker = null, anchor = null, pickerDlg = null, fallbackBound = false;
+  function ensureDialog() {
+    if (pickerDlg || !window.MolAstriaDialog?.create) return pickerDlg;
+    pickerDlg = window.MolAstriaDialog.create({
+      getPanel: () => picker,
+      isOpen: () => !!picker && picker.dataset.open === 'true',
+      onClose: (focusBack) => close(focusBack),
+      trigger: () => anchor || document.getElementById('cr-bg'),
+      controlsId: 'cr-bgpick',
+      contains: (t) => (picker && picker.contains(t)) || (anchor && anchor.contains(t)),
+    });
+    return pickerDlg;
+  }
+  function bindFallbackListeners() {
+    if (fallbackBound) return;
+    fallbackBound = true;
+    document.addEventListener('pointerdown', (e) => {
+      if (pickerDlg) return;
+      if (picker?.dataset.open === 'true' && !picker.contains(e.target) && !anchor?.contains(e.target)) close(false);
+    });
+    document.addEventListener('keydown', (e) => {
+      if (pickerDlg) return;
+      if (e.key === 'Escape' && picker?.dataset.open === 'true') { close(true); }
+    });
+  }
   function buildPicker() {
     picker = document.createElement('div');
+    picker.id = 'cr-bgpick';
     picker.className = 'cr-bgpick';
     picker.setAttribute('role', 'dialog');
     picker.setAttribute('aria-label', zh() ? '选择背景' : 'Choose a background');
@@ -206,33 +231,70 @@
     picker.addEventListener('click', (e) => {
       const b = e.target.closest('[data-bg-id]');
       if (b) apply(b.dataset.bgId);
-      if (e.target.closest('.cr-bgpick-x')) close();
+      if (e.target.closest('.cr-bgpick-x')) close(true);
     });
     picker.querySelector('input[type=range]').addEventListener('input', (e) => setStrength(e.target.value));
     picker.querySelector('input[type=checkbox]').addEventListener('change', (e) => setMotion(e.target.checked));
     picker.querySelector('input[data-logo-motion]').addEventListener('change', (e) => setLogoMotion(e.target.checked));
-    document.addEventListener('pointerdown', (e) => { if (picker.dataset.open === 'true' && !picker.contains(e.target) && !anchor?.contains(e.target)) close(); });
-    document.addEventListener('keydown', (e) => { if (e.key === 'Escape' && picker.dataset.open === 'true') { close(); anchor?.focus(); } });
   }
   function place() {
-    if (!anchor || !picker) return;
+    if (!anchor || !picker || picker.dataset.open !== 'true') return;
+    if (window.MolAstriaDialog?.placePopover) {
+      window.MolAstriaDialog.placePopover(picker, anchor);
+      return;
+    }
+    const z = parseFloat(root.style.zoom) || 1;
+    const vw = innerWidth / z, m = 8 / z;
     const r = anchor.getBoundingClientRect();
-    picker.style.top = `${Math.round(r.bottom + 8)}px`;
-    picker.style.right = `${Math.max(8, Math.round(innerWidth - r.right))}px`;
+    if (innerWidth <= 760) {
+      const header = anchor.closest('.cr-header');
+      const topEdge = header ? header.getBoundingClientRect().bottom : r.bottom;
+      picker.style.top = `${Math.round(topEdge / z + 6 / z)}px`;
+      picker.style.left = `${Math.round(m)}px`;
+      picker.style.right = `${Math.round(m)}px`;
+      picker.style.width = 'auto';
+      picker.style.maxWidth = 'none';
+    } else {
+      picker.style.top = `${Math.round(r.bottom / z + 8 / z)}px`;
+      picker.style.width = '';
+      picker.style.maxWidth = `${Math.max(160, Math.floor(vw - 2 * m))}px`;
+      picker.style.left = '';
+      picker.style.right = '';
+      const pw = Math.min(picker.offsetWidth || (picker.getBoundingClientRect().width / z) || 0, vw - 2 * m);
+      picker.style.left = `${Math.round(Math.max(m, Math.min(r.right / z - pw, vw - m - pw)))}px`;
+      picker.style.right = 'auto';
+    }
   }
   function open(btn) {
-    anchor = btn || anchor;
+    anchor = btn || anchor || document.getElementById('cr-bg');
     if (!picker) buildPicker();
-    place();
+    window.MolAstriaDisplay?.close?.();
     picker.dataset.open = 'true';
-    anchor?.setAttribute('aria-expanded', 'true');
-    picker.querySelector('[aria-pressed=true]')?.focus();
+    place();
+    const dlg = ensureDialog();
+    if (dlg) {
+      dlg.open(anchor, () => picker.querySelector('[aria-pressed=true]') || picker.querySelector('.cr-bgpick-x'));
+    } else {
+      bindFallbackListeners();
+      anchor?.setAttribute('aria-expanded', 'true');
+      anchor?.setAttribute('aria-controls', 'cr-bgpick');
+      (picker.querySelector('[aria-pressed=true]') || picker.querySelector('.cr-bgpick-x'))?.focus();
+    }
   }
-  function close() { if (picker) picker.dataset.open = 'false'; anchor?.setAttribute('aria-expanded', 'false'); }
+  function close(restoreFocus = false) {
+    if (!picker || picker.dataset.open !== 'true') return;
+    picker.dataset.open = 'false';
+    if (pickerDlg) {
+      pickerDlg.close(restoreFocus);
+    } else {
+      anchor?.setAttribute('aria-expanded', 'false');
+      if (restoreFocus && anchor?.isConnected) anchor.focus();
+    }
+  }
   addEventListener('resize', place);
 
   setStrength(store.get('chemhub-bg-strength', '0.7'), false);
   setMotion(store.get('chemhub-bg-motion', matchMedia('(prefers-reduced-motion: reduce)').matches ? 'off' : 'on') === 'on', false);
   apply(store.get('chemhub-bg', DEFAULT), false);
-  window.ChemBackdrop = { list: BGS, apply, open, close, toggle: (btn) => (picker?.dataset.open === 'true' ? close() : open(btn)) };
+  window.ChemBackdrop = { list: BGS, apply, open, close, toggle: (btn) => (picker?.dataset.open === 'true' ? close(false) : open(btn)) };
 })();

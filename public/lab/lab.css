@@ -97,12 +97,13 @@ code{background:var(--surface-2);padding:1px 5px;border-radius:3px}
 .card h3{margin:0 0 6px;font-size:16px}
 .card h4{margin:18px 0 8px;font-size:13px;color:var(--muted)}
 .card>p.muted{margin:0 0 14px;font-size:13px}
-.form-row{display:flex;gap:12px;align-items:flex-end;margin:12px 0}
+.form-row{display:flex;flex-wrap:wrap;gap:12px;align-items:flex-end;margin:12px 0}
 .form-row.wrap{flex-wrap:wrap}
+.form-row>*{min-width:0;max-width:100%}
 .form-row label,.block{display:grid;gap:5px;font-size:12px;color:var(--muted)}
 .form-row label.check{display:flex;align-items:center;gap:6px;min-height:40px}
 .block{margin:10px 0}
-input[type=number],select,textarea,input[type=text]{background:var(--paper);border:1px solid var(--line-strong);border-radius:4px;padding:8px 10px;min-height:38px;color:var(--ink);font-size:13.5px}
+input[type=number],select,textarea,input[type=text]{box-sizing:border-box;min-width:0;max-width:100%;background:var(--paper);border:1px solid var(--line-strong);border-radius:4px;padding:8px 10px;min-height:38px;color:var(--ink);font-size:13.5px}
 input[type=number]{width:110px}
 textarea{width:100%;resize:vertical;line-height:1.6}
 .checks{border:0;padding:0;margin:0;display:flex;gap:10px;flex-wrap:wrap;align-items:center;font-size:13px}

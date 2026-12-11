@@ -189,9 +189,9 @@
     acct: `<button class="cr-acct" type="button" id="cr-acct" data-tool="acct" aria-haspopup="dialog" aria-expanded="false" aria-controls="cr-acct-pop"></button>`,
     lang: `<button class="cr-icon-btn cr-lang" type="button" id="cr-lang" data-tool="lang" translate="no" lang="${en ? 'zh-CN' : 'en'}" aria-label="${en ? '中：切换到中文' : 'EN: Switch to English'}" title="${en ? '切换到中文' : 'Switch to English'}">${en ? '中' : 'EN'}</button>`,
     disp: `<button class="cr-icon-btn" type="button" id="cr-disp" data-tool="disp" translate="no" aria-label="${en ? 'Display: scale, text size and typeface' : '显示设置：缩放、字号与字体'}" title="${en ? 'Display' : '显示设置'}" aria-haspopup="dialog" aria-expanded="false" aria-controls="cr-disp-panel">${textSize}</button>`,
-    bg: `<button class="cr-icon-btn" type="button" id="cr-bg" data-tool="bg" aria-label="${L('更换背景', 'Change background')}" title="${L('更换背景', 'Change background')}" aria-haspopup="dialog" aria-expanded="false">${palette}</button>`,
+    bg: `<button class="cr-icon-btn" type="button" id="cr-bg" data-tool="bg" aria-label="${L('更换背景', 'Change background')}" title="${L('更换背景', 'Change background')}" aria-haspopup="dialog" aria-expanded="false" aria-controls="cr-bgpick">${palette}</button>`,
     theme: `<button class="cr-icon-btn" type="button" id="cr-theme" data-tool="theme" aria-label="${L('深色主题', 'Dark theme')}" title="${L('切换浅色 / 深色', 'Toggle light / dark')}" aria-pressed="false">${moon}${sun}</button>`,
-    ai: `<button class="cr-ai-btn" type="button" id="cr-ai" data-tool="ai" aria-haspopup="dialog">${spark}<span class="cr-label">${L('AI 助手', 'AI assistant')}</span><span class="cr-dot" aria-hidden="true"></span></button>`,
+    ai: `<button class="cr-ai-btn" type="button" id="cr-ai" data-tool="ai" aria-haspopup="dialog" aria-expanded="false" aria-controls="cai-drawer">${spark}<span class="cr-label">${L('AI 助手', 'AI assistant')}</span><span class="cr-dot" aria-hidden="true"></span></button>`,
   };
   const TOOL_IDS = Object.keys(TOOLS);
   const toolOrder = ordered(TOOL_IDS, readOrder(TORDER));
@@ -212,7 +212,7 @@
     + `<div class="cr-mega-head"><label class="cr-find">${lens}<span class="cr-sr">${L('搜索栏目', 'Search sections')}</span><input type="text" role="searchbox" inputmode="search" placeholder="${L('搜索栏目，比如“量子”“AlphaFold”“Python”', 'Search sections, e.g. “quantum”, “AlphaFold”, “Python”')}" autocomplete="off" spellcheck="false" enterkeyhint="go"></label><kbd class="cr-kbd">${/Mac|iPhone|iPad/.test(navigator.platform) ? '⌘' : 'Ctrl'} K</kbd><button type="button" class="cr-mega-x" aria-label="${L('关闭', 'Close')}">×</button></div>`
     + `<div class="cr-mega-pins" hidden><b>${L('常用', 'Pinned')}</b><span></span><button type="button" class="cr-pins-edit">${L('整理', 'Arrange')}</button></div>`
     + `<div class="cr-mega-body"><div class="cr-rail-wrap"><div class="cr-rail" role="tablist" aria-orientation="vertical" aria-label="${L('分组', 'Groups')}">${GROUPS.map((g) => `<button type="button" role="tab" id="cr-tab-${g.id}" data-rail="${g.id}" aria-selected="false" aria-controls="cr-panel-${g.id}" tabindex="-1"><i class="cr-glyph">${GLYPH[g.id]}</i><span><b>${en ? g.en : g.zh}</b><small>${L(...g.hint)}</small></span></button>`).join('')}</div></div>`
-    + `<div class="cr-sections"><p class="cr-none" hidden>${L('没有找到匹配的栏目，可直接搜索全站资源', 'No matching sections found — search site resources directly')}</p><div class="cr-ranked" hidden></div>${GROUPS.map((g) => `<section class="cr-sec" id="cr-panel-${g.id}" data-group="${g.id}" role="tabpanel" aria-labelledby="cr-tab-${g.id}"><h3 id="cr-sec-h-${g.id}"><i class="cr-glyph">${GLYPH[g.id]}</i>${en ? g.en : g.zh}<small>${L(...g.hint)}</small></h3><div class="cr-cells">${ITEMS.filter((x) => x.group === g.id).map(cell).join('')}</div></section>`).join('')}</div></div>`
+    + `<div class="cr-sections"><p class="cr-mega-status sr-only" role="status" aria-live="polite" aria-atomic="true"></p><p class="cr-none" hidden>${L('没有找到匹配的栏目，可直接搜索全站资源', 'No matching sections found — search site resources directly')}</p><div class="cr-ranked" hidden></div>${GROUPS.map((g) => `<section class="cr-sec" id="cr-panel-${g.id}" data-group="${g.id}" role="tabpanel" aria-labelledby="cr-tab-${g.id}"><h3 id="cr-sec-h-${g.id}"><i class="cr-glyph">${GLYPH[g.id]}</i>${en ? g.en : g.zh}<small>${L(...g.hint)}</small></h3><div class="cr-cells">${ITEMS.filter((x) => x.group === g.id).map(cell).join('')}</div></section>`).join('')}</div></div>`
     + `<div class="cr-mega-foot"><small>${L('点栏目旁边的图钉把它固定到顶栏；顶栏上的分组和按钮按住就能拖动换位；方向键选择，回车打开，Esc 关闭', 'Pin a section to the header with its pin; hold and drag the groups and buttons in the header to reorder them; arrows to move, Enter to open, Esc to close')}</small></div></div>`
     + `<div class="cr-tools">${toolOrder.map((k) => TOOLS[k]).join('')}</div>`
     + `<div class="cr-acct-pop" id="cr-acct-pop" hidden translate="no" role="dialog" aria-label="${L('账号', 'Account')}"></div>`;
@@ -269,7 +269,7 @@
   const row = nav.querySelector('.cr-links'), pinBox = row.querySelector('.cr-pins'), menuBtn = row.querySelector('.cr-menu-btn');
   const grpBox = row.querySelector('.cr-grps'), toolBox = nav.querySelector('.cr-tools');
   const grpBtns = [...row.querySelectorAll('.cr-grp-btn')];
-  const mega = nav.querySelector('.cr-mega'), findIn = mega.querySelector('.cr-find input'), sections = mega.querySelector('.cr-sections'), rankedBox = mega.querySelector('.cr-ranked');
+  const mega = nav.querySelector('.cr-mega'), findIn = mega.querySelector('.cr-find input'), sections = mega.querySelector('.cr-sections'), rankedBox = mega.querySelector('.cr-ranked'), megaStatus = mega.querySelector('.cr-mega-status');
   const jumpBtn = nav.querySelector('#cr-jump');
   let items = [...pinBox.children]; // the pinned links in the bar
   const currentId = () => {
@@ -386,15 +386,56 @@
     markCurrent();
   };
 
-  // ── Shared dialog controller for #cr-mega, .cr-arrange, #cr-acct-pop, and #cr-disp-panel.
+  // ── Shared dialog controller for #cr-mega, .cr-arrange, #cr-acct-pop, #cr-disp-panel, #cr-bgpick, and #cai-drawer.
   const FOCUSABLE = 'a[href], button:not([disabled]), input:not([disabled]), select:not([disabled]), textarea:not([disabled]), [tabindex]:not([tabindex="-1"])';
   const focusablesOf = (el) => (el ? [...el.querySelectorAll(FOCUSABLE)].filter((n) => !n.hidden && n.offsetParent !== null) : []);
   const DialogController = (() => {
     const stack = [];
+    const resolveEl = (ref) => (typeof ref === 'function' ? ref() : ref);
+    function placePopover(panel, anchorEl, opts = {}) {
+      if (!panel || !anchorEl) return;
+      const margin = opts.margin ?? 8;
+      const gap = opts.gap ?? 8;
+      const mobileMax = opts.mobileMax ?? 760;
+      const z = parseFloat(document.documentElement.style.zoom) || 1;
+      const vw = innerWidth / z;
+      const m = margin / z;
+      const r = anchorEl.getBoundingClientRect();
+      const isMobile = innerWidth <= mobileMax;
+      if (isMobile) {
+        const header = anchorEl.closest('.cr-header');
+        const topEdge = header ? header.getBoundingClientRect().bottom : r.bottom;
+        panel.style.top = `${Math.round(topEdge / z + 6 / z)}px`;
+        panel.style.left = `${Math.round(m)}px`;
+        panel.style.right = `${Math.round(m)}px`;
+        panel.style.width = 'auto';
+        panel.style.maxWidth = 'none';
+      } else {
+        panel.style.top = `${Math.round(r.bottom / z + gap / z)}px`;
+        panel.style.width = '';
+        panel.style.maxWidth = `${Math.max(160, Math.floor(vw - 2 * m))}px`;
+        panel.style.left = '';
+        panel.style.right = '';
+        const pw = Math.min(panel.offsetWidth || (panel.getBoundingClientRect().width / z) || 0, vw - 2 * m);
+        let left = r.right / z - pw;
+        left = Math.min(left, vw - m - pw);
+        left = Math.max(m, left);
+        panel.style.left = `${Math.round(left)}px`;
+        panel.style.right = 'auto';
+      }
+      // Chrome multiplies the 100vh in the panel's max-height by the page zoom, so at 150 % it ran past the window:
+      // shrink it to what is left below the button (measured, so it holds whatever the engine does with vh).
+      panel.style.maxHeight = '';
+      const pr = panel.getBoundingClientRect();
+      if (pr.height && pr.bottom > innerHeight - margin) {
+        panel.style.maxHeight = `${Math.max(160, Math.floor((panel.offsetHeight * (innerHeight - margin - pr.top)) / pr.height))}px`;
+      }
+    }
     document.addEventListener('keydown', (e) => {
       const top = [...stack].reverse().find((d) => d.isOpen());
       if (!top) return;
       if (e.key === 'Escape' && !e.defaultPrevented) {
+        if (typeof top.onEscape === 'function' && top.onEscape(e) === false) return;
         e.preventDefault();
         e.stopPropagation();
         top.onClose(true);
@@ -413,41 +454,92 @@
         } else if (e.shiftKey && top.onShiftTabFirst && (i === 0 || document.activeElement === panel)) {
           e.preventDefault();
           top.onShiftTabFirst();
+        } else if (top.dismissOnFocusOut !== false && panel && panel.parentNode === document.body) {
+          const openerEl = top.getOpener();
+          if (!e.shiftKey && i === list.length - 1) {
+            if (openerEl && document.contains(openerEl)) {
+              const all = focusablesOf(document.body).filter((el) => !panel.contains(el));
+              const tIdx = all.indexOf(openerEl);
+              const nextEl = tIdx >= 0 ? all[tIdx + 1] : null;
+              if (nextEl) {
+                e.preventDefault();
+                top.onClose(false);
+                nextEl.focus({ preventScroll: true });
+              }
+            }
+          } else if (e.shiftKey && (i === 0 || document.activeElement === panel)) {
+            if (openerEl && document.contains(openerEl)) {
+              e.preventDefault();
+              top.onClose(false);
+              openerEl.focus({ preventScroll: true });
+            }
+          }
         }
       }
     });
     document.addEventListener('pointerdown', (e) => {
       for (const d of [...stack]) {
-        if (!d.isOpen() || d.modal) continue;
-        const inside = d.contains ? d.contains(e.target) : d.getPanel()?.contains(e.target);
+        if (!d.isOpen() || d.modal || d.dismissOnOutsideClick === false) continue;
+        const inside = d.contains ? d.contains(e.target) : (d.getPanel()?.contains(e.target) || d.getOpener()?.contains(e.target));
+        if (!inside) d.onClose(false);
+      }
+    });
+    document.addEventListener('focusout', (e) => {
+      const next = e.relatedTarget;
+      if (!next) return;
+      for (const d of [...stack]) {
+        if (!d.isOpen() || d.modal || d.dismissOnFocusOut === false) continue;
+        const inside = d.contains ? d.contains(next) : (d.getPanel()?.contains(next) || d.getOpener()?.contains(next));
         if (!inside) d.onClose(false);
       }
     });
     return {
-      create({ getPanel, isOpen, onClose, modal = false, contains, onShiftTabFirst }) {
-        let trigger = null;
+      placePopover,
+      create({ getPanel, isOpen, onClose, modal = false, contains, onShiftTabFirst, trigger: triggerOpt, controlsId, dismissOnOutsideClick, dismissOnFocusOut, onEscape }) {
+        let openerEl = null;
+        const syncAria = (expanded) => {
+          if (triggerOpt === undefined && !controlsId) return;
+          const el = resolveEl(triggerOpt) || openerEl;
+          if (!el || typeof el.setAttribute !== 'function') return;
+          el.setAttribute('aria-expanded', String(!!expanded));
+          if (controlsId) el.setAttribute('aria-controls', controlsId);
+        };
         const dlg = {
-          getPanel, isOpen, onClose, modal, contains, onShiftTabFirst,
-          setOpener(el) { if (el) trigger = el; },
-          getOpener() { return trigger; },
+          getPanel,
+          isOpen,
+          onClose,
+          modal,
+          contains,
+          onShiftTabFirst,
+          onEscape,
+          dismissOnOutsideClick: dismissOnOutsideClick ?? !modal,
+          dismissOnFocusOut: dismissOnFocusOut ?? !modal,
+          setOpener(el) { if (el) openerEl = el; },
+          getOpener() { return openerEl || resolveEl(triggerOpt) || null; },
+          syncAria,
           open(el, initialFocus) {
-            if (el !== undefined) trigger = el;
+            if (el !== undefined) openerEl = el;
             const idx = stack.indexOf(dlg);
             if (idx >= 0) stack.splice(idx, 1);
             stack.push(dlg);
+            syncAria(true);
             const target = typeof initialFocus === 'function' ? initialFocus() : initialFocus;
             if (target && typeof target.focus === 'function') target.focus({ preventScroll: true });
           },
           close(restoreFocus) {
             const idx = stack.indexOf(dlg);
             if (idx >= 0) stack.splice(idx, 1);
-            if (restoreFocus && trigger && document.contains(trigger)) trigger.focus({ preventScroll: true });
+            syncAria(false);
+            const target = openerEl || resolveEl(triggerOpt);
+            if (restoreFocus && target && document.contains(target)) target.focus({ preventScroll: true });
           },
         };
+        syncAria(isOpen());
         return dlg;
       },
     };
   })();
+  window.MolAstriaDialog = DialogController;
 
   // ── The menu
   let active = '', opener = null, hoverTimer = 0;
@@ -553,7 +645,6 @@
     if (e.target.closest('.cr-pins-edit')) { const backTo = opener || (compact ? menuBtn : grpBtns[0]); closeMenu(); arrange.open(null, backTo); return; }
     if (e.target.closest('a[href]')) closeMenu();
   });
-  nav.addEventListener('focusout', (e) => { if (isOpen() && e.relatedTarget && !nav.contains(e.relatedTarget)) closeMenu(); });
   // Ctrl / ⌘ + K opens or toggles the global section search menu on every page.
   window.addEventListener('keydown', (e) => {
     if (e.defaultPrevented && !isOpen()) return;
@@ -676,6 +767,7 @@
       mega.querySelectorAll('.cr-sec').forEach((s) => { s.hidden = false; });
       mega.querySelectorAll('.cr-sec .cr-cell').forEach((c) => { c.hidden = false; });
       mega.querySelector('.cr-none').hidden = true;
+      if (megaStatus) megaStatus.textContent = '';
       setHit(null);
       return;
     }
@@ -687,14 +779,17 @@
     hits.sort((a, b) => b.score - a.score || a.rec.idx - b.rec.idx);
     mega.querySelectorAll('.cr-sec').forEach((s) => { s.hidden = true; });
     mega.querySelectorAll('.cr-sec .cr-cell').forEach((c) => { c.hidden = true; });
-    mega.querySelector('.cr-none').hidden = hits.length > 0;
+    const noneEl = mega.querySelector('.cr-none');
+    noneEl.hidden = hits.length > 0;
     if (!hits.length) {
+      if (megaStatus) megaStatus.textContent = noneEl.textContent;
       rankedBox.innerHTML = handoffRows(rawQ, true);
       rankedBox.hidden = false;
       return;
     }
     const curId = currentId();
     const countText = en ? `${hits.length} matching ${hits.length === 1 ? 'section' : 'sections'}` : `找到 ${hits.length} 个匹配栏目`;
+    if (megaStatus) megaStatus.textContent = countText;
     rankedBox.innerHTML = `<div class="cr-rank-count">${countText}</div><div class="cr-rank-list">${hits.map((h, i) => rankRow(h.rec.x, i === 0, curId)).join('')}</div>${handoffRows(rawQ, false)}`;
     rankedBox.hidden = false;
   }
@@ -1264,6 +1359,8 @@
     getPanel: () => acctPop,
     isOpen: () => !acctPop.hidden,
     onClose: (focusBack) => closeAcct(focusBack),
+    trigger: () => acctBtn,
+    controlsId: 'cr-acct-pop',
     contains: (t) => acctPop.contains(t) || acctBtn.contains(t),
     onShiftTabFirst: () => closeAcct(true),
   });
@@ -1320,7 +1417,6 @@
     }
     if (e.target.closest('a[href]')) closeAcct();
   });
-  nav.addEventListener('focusout', (e) => { if (!acctPop.hidden && e.relatedTarget && !acctPop.contains(e.relatedTarget) && e.relatedTarget !== acctBtn) closeAcct(); });
   addEventListener('resize', () => { if (!acctPop.hidden) placeAcct(); });
   // another tab signing in or out
   addEventListener('storage', (e) => { if (e.key === 'molastria-account' || e.key === 'molastria-session') { paintAcct(); refreshDot(); } });
@@ -1434,6 +1530,8 @@
     getPanel: () => dispPanel,
     isOpen: () => !!dispPanel && dispPanel.dataset.open === 'true',
     onClose: (focusBack) => closeDisplay(focusBack),
+    trigger: () => dispBtn,
+    controlsId: 'cr-disp-panel',
     contains: (t) => (dispPanel && dispPanel.contains(t)) || dispBtn.contains(t),
   });
   function buildDisplay() {
@@ -1469,14 +1567,7 @@
   }
   function placeDisplay() {
     if (!dispPanel || dispPanel.dataset.open !== 'true') return;
-    const r = dispBtn.getBoundingClientRect(), z = parseFloat(root.style.zoom) || 1;
-    dispPanel.style.top = `${Math.round(r.bottom / z + 8)}px`;
-    dispPanel.style.right = `${Math.max(8, Math.round(innerWidth / z - r.right / z))}px`;
-    // Chrome multiplies the 100vh in the panel's max-height by the page zoom, so at 150 % it ran past the window:
-    // shrink it to what is left below the button (measured, so it holds whatever the engine does with vh).
-    dispPanel.style.maxHeight = '';
-    const pr = dispPanel.getBoundingClientRect();
-    if (pr.height && pr.bottom > innerHeight - 8) dispPanel.style.maxHeight = `${Math.max(160, Math.floor((dispPanel.offsetHeight * (innerHeight - 8 - pr.top)) / pr.height))}px`;
+    DialogController.placePopover(dispPanel, dispBtn);
   }
   function openDisplay() {
     if (!dispPanel) buildDisplay();

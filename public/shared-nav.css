@@ -138,7 +138,7 @@ html{padding-left:env(safe-area-inset-left,0px);padding-right:env(safe-area-inse
 @media print{.cr-bg,.cr-bgpick{display:none!important}}
 
 /* 背景选择面板 */
-.cr-bgpick{position:fixed;z-index:85;width:min(372px,calc(100vw - 16px));max-height:calc(100vh - 90px);overflow:auto;background:var(--surface);color:var(--ink);border:1px solid var(--line-strong);border-radius:10px;box-shadow:var(--shadow);padding:14px;font:13px/1.5 var(--font-sans);display:none}
+.cr-bgpick{position:fixed;z-index:85;box-sizing:border-box;width:min(372px,calc(100vw - 16px));max-height:calc(100vh - 90px);overflow:auto;background:var(--surface);color:var(--ink);border:1px solid var(--line-strong);border-radius:10px;box-shadow:var(--shadow);padding:14px;font:13px/1.5 var(--font-sans);display:none}
 .cr-bgpick[data-open=true]{display:block}
 .cr-bgpick-head{display:flex;align-items:center;justify-content:space-between;margin-bottom:10px}
 .cr-bgpick-head b{font-size:14px}
@@ -308,7 +308,7 @@ main{zoom:var(--cr-text-zoom,1);--cr-layout-height:calc(100dvh / var(--cr-interf
 :root[data-font=system]{--font-sans:system-ui,-apple-system,"Segoe UI","PingFang SC","Microsoft YaHei",sans-serif}
 :root[data-font=serif]{--font-sans:"Songti SC","Noto Serif SC","Source Han Serif SC",STSong,SimSun,Georgia,serif}
 :root[data-font=kai]{--font-sans:"Kaiti SC",STKaiti,KaiTi,"Kaiti TC",serif}
-.cr-disp{position:fixed;z-index:86;display:none;width:min(340px,calc(100vw - 16px));max-height:calc(100vh - 90px);overflow:auto;padding:14px 16px 12px;background:var(--surface);color:var(--ink);border:1px solid var(--line-strong);border-radius:12px;box-shadow:var(--shadow);font:13px/1.5 var(--font-sans)}
+.cr-disp{position:fixed;z-index:86;box-sizing:border-box;display:none;width:min(340px,calc(100vw - 16px));max-height:calc(100vh - 90px);overflow:auto;padding:14px 16px 12px;background:var(--surface);color:var(--ink);border:1px solid var(--line-strong);border-radius:12px;box-shadow:var(--shadow);font:13px/1.5 var(--font-sans)}
 .cr-disp[data-open=true]{display:block}
 .cr-disp-head{display:flex;align-items:center;justify-content:space-between;margin-bottom:6px}
 .cr-disp-head b{font-size:14px}
@@ -335,6 +335,7 @@ main{zoom:var(--cr-text-zoom,1);--cr-layout-height:calc(100dvh / var(--cr-interf
 .cr-disp-reset{border:1px solid var(--line-strong);border-radius:8px;background:var(--paper);color:var(--ink);padding:7px 12px;min-height:34px;cursor:pointer;font-size:12.5px;white-space:nowrap}
 .cr-disp-reset:disabled{opacity:.45;cursor:default}
 .cr-disp :focus-visible{outline:3px solid var(--gold);outline-offset:2px}
+@media(max-width:760px){.cr-disp,.cr-bgpick{left:8px;right:8px;width:auto;max-width:none}}
 @media print{.cr-disp{display:none!important}main{zoom:1}}
 .cr-disp-note{margin:10px 0 0;padding:8px 10px;border-radius:8px;background:color-mix(in srgb,var(--warn) 10%,transparent);color:var(--ink);font-size:12px;line-height:1.55}
 /* The display-settings button made the first header row 12 px too wide on 390 px phones: narrower tool buttons there. */
