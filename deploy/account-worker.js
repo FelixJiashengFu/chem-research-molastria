@@ -162,19 +162,50 @@ async function stripe(env, path) {
   return j;
 }
 
+const STRIPE_CONCURRENCY = 6;
+async function mapLimit(items, limit, fn) {
+  if (!items.length) return [];
+  const results = new Array(items.length);
+  let next = 0;
+  const workers = Array.from({ length: Math.min(limit, items.length) }, async () => {
+    while (next < items.length) {
+      const i = next++;
+      results[i] = await fn(items[i], i);
+    }
+  });
+  await Promise.all(workers);
+  return results;
+}
+
 /** The best live subscription for this email across every Stripe customer that uses it. */
 async function planFromStripe(env, email, known) {
   const ids = new Set(known);
-  const found = await stripe(env, `customers?limit=20&email=${encodeURIComponent(email)}`);
-  for (const c of found?.data || []) ids.add(c.id);
+  const fetchSubs = (id) => stripe(env, `subscriptions?limit=20&status=all&customer=${encodeURIComponent(id)}`);
+  let allSubs;
   if (!ids.size) {
     // The list filter is case-sensitive; search also finds "Name@Example.com" typed at checkout.
-    const s = await stripe(env, `customers/search?limit=20&query=${encodeURIComponent(`email:"${email}"`)}`).catch(() => null);
-    for (const c of s?.data || []) ids.add(c.id);
+    const [found, searched] = await Promise.all([
+      stripe(env, `customers?limit=20&email=${encodeURIComponent(email)}`),
+      stripe(env, `customers/search?limit=20&query=${encodeURIComponent(`email:"${email}"`)}`).catch(() => null)
+    ]);
+    for (const c of found?.data || []) ids.add(c.id);
+    for (const c of searched?.data || []) ids.add(c.id);
+    allSubs = await mapLimit([...ids], STRIPE_CONCURRENCY, fetchSubs);
+  } else {
+    const knownIds = [...ids];
+    const [found, knownSubs] = await Promise.all([
+      stripe(env, `customers?limit=20&email=${encodeURIComponent(email)}`),
+      mapLimit(knownIds, STRIPE_CONCURRENCY, fetchSubs)
+    ]);
+    const newIds = [];
+    for (const c of found?.data || []) {
+      if (!ids.has(c.id)) { ids.add(c.id); newIds.push(c.id); }
+    }
+    const extraSubs = await mapLimit(newIds, STRIPE_CONCURRENCY, fetchSubs);
+    allSubs = [...knownSubs, ...extraSubs];
   }
   let best = null;
-  for (const id of ids) {
-    const subs = await stripe(env, `subscriptions?limit=20&status=all&customer=${encodeURIComponent(id)}`);
+  for (const subs of allSubs) {
     for (const s of subs?.data || []) {
       if (!ACTIVE.includes(s.status)) continue;
       const item = s.items?.data?.[0] || {};
@@ -244,14 +275,24 @@ async function access(env, email) {
     env.DB.prepare('SELECT days, redeemed_at FROM cards WHERE redeemed_by = ?1 AND revoked = 0 ORDER BY redeemed_at, code').bind(email),
     env.DB.prepare('SELECT m.owner, a.email, a.plan, a.seats, a.cycle, a.renews, a.status, a.customers, a.checked FROM members m LEFT JOIN accounts a ON a.email = m.owner WHERE m.member = ?1').bind(email)
   ]);
-  const own = await ensureFreshAccount(env, email, accRes.results[0] || null);
+  const accRow = accRes.results[0] || null;
   const grant = resolveGrant(grantRes.results[0] || null, cardsRes.results, t);
+  const m = memRes.results[0] || null;
+  const ownerRow = m?.email ? { email: m.email, plan: m.plan, seats: m.seats, cycle: m.cycle, renews: m.renews, status: m.status, customers: m.customers, checked: m.checked } : null;
+  let own, team = null, teamErr = null;
+  if (m && !grant && (!accRow || accRow.plan === 'free')) {
+    [own, team] = await Promise.all([
+      ensureFreshAccount(env, email, accRow),
+      ensureFreshAccount(env, m.owner, ownerRow).catch((e) => { teamErr = e; return null; })
+    ]);
+  } else {
+    own = await ensureFreshAccount(env, email, accRow);
+  }
   if (own.plan !== 'free') return { ...own, pro: true, role: own.plan === 'team' ? 'owner' : 'pro', grant };
   if (grant) return { ...own, plan: 'pro', seats: 1, cycle: '', renews: grant.expires || 0, status: 'active', pro: true, role: 'pro', grant };
-  const m = memRes.results[0] || null;
   if (m) {
-    const ownerRow = m.email ? { email: m.email, plan: m.plan, seats: m.seats, cycle: m.cycle, renews: m.renews, status: m.status, customers: m.customers, checked: m.checked } : null;
-    const team = await ensureFreshAccount(env, m.owner, ownerRow);
+    if (teamErr) throw teamErr;
+    if (!team) team = await ensureFreshAccount(env, m.owner, ownerRow);
     if (team.plan === 'team') return { ...team, email, customers: '[]', pro: true, role: 'member', owner: m.owner };
   }
   return { ...own, pro: false, role: 'free' };
@@ -289,22 +330,26 @@ async function owned(env, email, grant) {
 /** Asks Stripe for this email's completed one-off payments and records the ones that are a product. → number newly found */
 async function restorePurchases(env, email) {
   const list = await stripe(env, `checkout/sessions?limit=100&status=complete&customer_details[email]=${encodeURIComponent(email)}`);
-  let found = 0;
+  const byProduct = new Map();
   for (const s of list?.data || []) {
     if (normEmail(s.customer_details?.email || s.customer_email) !== email) continue;
     const product = productOf(env, s);
-    if (!product) continue;
-    const had = await env.DB.prepare('SELECT 1 AS x FROM purchases WHERE email = ?1 AND product = ?2').bind(email, product).first();
-    if (!had) { await recordPurchase(env, email, product, s); found++; }
+    if (product && !byProduct.has(product)) byProduct.set(product, s);
   }
-  return found;
+  if (!byProduct.size) return 0;
+  const t = now();
+  const stmt = env.DB.prepare('INSERT INTO purchases (email, product, session, amount, currency, created) VALUES (?1, ?2, ?3, ?4, ?5, ?6) ON CONFLICT(email, product) DO NOTHING RETURNING product');
+  const results = await env.DB.batch([...byProduct.entries()].map(([product, s]) =>
+    stmt.bind(email, product, String(s.id || ''), Number(s.amount_total || 0), String(s.currency || ''), Number(s.created || t))
+  ));
+  return results.reduce((n, r) => n + (r.results?.length || 0), 0);
 }
 async function premium(request, env, cors, path, url) {
   const me = await signedIn(env, request);
   if (request.method === 'POST' && path === '/premium/restore') {
     if (!(await allow(env, `restore:${me}`, 6, 3600))) throw fail(429, '核对得太频繁，请一小时后再试');
-    const found = await restorePurchases(env, me);
-    return json({ found, account: await view(env, await access(env, me)) }, cors);
+    const [found, acc] = await Promise.all([restorePurchases(env, me), access(env, me)]);
+    return json({ found, account: await view(env, acc) }, cors);
   }
   const product = path.slice('/premium/'.length);
   if (request.method !== 'GET' || !Object.hasOwn(PRODUCTS, product)) throw fail(404, '没有这个接口');
@@ -1251,17 +1296,23 @@ async function googleCallback(request, env, url) {
   return out(`google=${handoff}`);
 }
 
+/** Shared sign-in finalization: refreshes Stripe subscription & purchases and creates a session concurrently. */
+async function finishSignIn(env, email, cors) {
+  const [, , token] = await Promise.all([
+    account(env, email, { fresh: true }).catch(() => {}), // a fresh look at Stripe; Stripe being down must not block signing in
+    restorePurchases(env, email).catch(() => {}), // sections bought once, e.g. on another device
+    createSession(env, email)
+  ]);
+  return json({ token, account: await view(env, await access(env, email)) }, cors);
+}
+
 /** POST /auth/google/finish {handoff}: the one-time code from the callback, traded once for a session token. */
 async function googleFinish(env, body, cors) {
   const handoff = String(body.handoff || '');
   if (!/^[A-Za-z0-9_-]{20,100}$/.test(handoff)) throw fail(400, 'Google 登录的交接码格式不对');
   const row = await env.DB.prepare('DELETE FROM handoffs WHERE hash = ?1 RETURNING email, expires').bind(await sha256(handoff)).first();
   if (!row || row.expires < now()) throw fail(400, 'Google 登录已过期，请再点一次“用 Google 登录”');
-  const email = row.email;
-  await account(env, email, { fresh: true }).catch(() => {}); // the same as /auth/verify: a fresh look at Stripe
-  await restorePurchases(env, email).catch(() => {});
-  const token = await createSession(env, email);
-  return json({ token, account: await view(env, await access(env, email)) }, cors);
+  return finishSignIn(env, row.email, cors);
 }
 
 async function route(request, env, cors) {
@@ -1351,10 +1402,7 @@ async function route(request, env, cors) {
     const consumed = await env.DB.prepare('DELETE FROM codes WHERE email = ?1 AND hash = ?2 RETURNING card').bind(email, want).first();
     if (!consumed) throw fail(400, '验证码已过期，请重新获取');
     if (consumed.card) await redeem(env, email, consumed.card);
-    await account(env, email, { fresh: true }).catch(() => {}); // a fresh look at Stripe; Stripe being down must not block signing in
-    await restorePurchases(env, email).catch(() => {}); // sections bought once, e.g. on another device
-    const token = await createSession(env, email);
-    return json({ token, account: await view(env, await access(env, email)) }, cors);
+    return finishSignIn(env, email, cors);
   }
 
   if (key === 'GET /auth/google') return json({ on: googleOn(env) }, cors); // whether the page shows the Google button
