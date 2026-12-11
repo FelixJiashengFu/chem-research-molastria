@@ -486,8 +486,8 @@ test('page and stylesheet: keyboard reach, focus, sleep, clicks, the ban button,
   const composer = pageSource.slice(pageSource.indexOf('function renderComposer('), pageSource.indexOf('function renderReply('));
   assert.match(composer, /const held = ta && document\.activeElement === ta \?/);
   assert.match(composer, /if \(held && held\.room === room\.id\) \{\s*ta\.value = held\.text;\s*ta\.focus\(\{ preventScroll: true \}\);\s*try \{ ta\.setSelectionRange\(held\.from, held\.to\); \}/);
-  // a tab opened in the background waits until it is looked at
-  assert.match(pageSource, /if \(document\.visibilityState === 'hidden'\) \{ V\.asleep = true; setConn\('asleep'\); \} else connect\(\);\s*\}\)\(\);\s*$/);
+  // a tab opened in the background waits until it is looked at; Google OAuth return waits for finishGoogle before connect()
+  assert.match(pageSource, /if \(document\.visibilityState === 'hidden'\) \{ V\.asleep = true; setConn\('asleep'\); \}\s*else if \(finishGoogle\) \{ setConn\('connecting'\); finishGoogle\.finally\(\(\) => \{ if \(!ws && !V\.asleep\) connect\(\); \}\); \}\s*else connect\(\);\s*\}\)\(\);\s*$/);
   assert.match(pageSource, /if \(V\.asleep\) reconnectNow\(\);/);
   // the room list is not rebuilt under a pressed pointer
   assert.match(pageSource, /roomsEl\.addEventListener\('pointerdown', \(\) => \{ roomsHeld = true; \}\);/);
