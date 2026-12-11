@@ -745,6 +745,7 @@ check('OpenChemIndex: homepage handoff, real catalogue records, bilingual filter
   assert.equal(await text(mobile, '#query-label'), 'Search software');
   if (process.env.MOLASTRIA_SHOTS) await mobile.screenshot({ path: join(process.env.MOLASTRIA_SHOTS, 'openchem-en.png') });
   await mobile.fill('#query', 'zzzz-no-such-project');
+  await mobile.waitForSelector('#empty:not([hidden])');
   assert.equal(await mobile.isVisible('#empty'), true);
   await mobile.click('#reset');
   assert.equal(await mobile.locator('.entry').count(), 30);
