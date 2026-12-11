@@ -17,6 +17,7 @@ const braveCalls: string[] = [];
 let braveDown = false;
 let lastUpstream: any = null;
 let stripeCalls = 0;
+let stripeDelayMs = 0, stripeInFlight = 0, maxStripeInFlight = 0;
 const umaCalls: { path: string; key: string | null; access: string | null; body: unknown }[] = [];
 let umaOffline = false;
 let umaReply: Response | null = null;
@@ -44,6 +45,12 @@ globalThis.fetch = (async (input: Request | URL | string, init?: RequestInit) =>
   }
   if (url.hostname === "api.stripe.com") {
     stripeCalls++;
+    if (stripeDelayMs > 0) {
+      stripeInFlight++;
+      if (stripeInFlight > maxStripeInFlight) maxStripeInFlight = stripeInFlight;
+      try { await new Promise((r) => setTimeout(r, stripeDelayMs)); }
+      finally { stripeInFlight--; }
+    }
     if (req.headers.get("Authorization") !== "Bearer rk_test_fake") return ok({ error: { message: "bad key" } }, 401);
     const p = url.pathname.replace("/v1/", "");
     if (p === "customers") return ok({ data: Object.values(customers).filter((c) => c.email === url.searchParams.get("email")) });
@@ -2056,6 +2063,183 @@ await test("D1: GET /me, POST /ai/chat, GET /sync, and /v1/* stay within round-t
   const afterCancel = await call("GET", "/me", undefined, memberTok);
   eq([afterCancel.status, afterCancel.data.pro, afterCancel.data.role], [200, false, "free"], "member loses Pro when owner cancels");
   if (stripeCalls === 0) throw new Error("expected Stripe refresh for stale team owner");
+});
+
+// ── Stripe concurrency & D1 purchase batching regressions ───────────────
+await test("concurrency: POST /auth/verify and POST /auth/google/finish overlap Stripe lookups and session creation", async () => {
+  const emailVerify = "par-verify@example.com";
+  const emailGoogle = "par-google@example.com";
+  await call("POST", "/auth/start", { email: emailVerify });
+  const verifyCode = codeFor(emailVerify);
+  const { end } = await googleRound(good(emailGoogle));
+  const handoff = fragment(end).slice("google=".length);
+
+  stripeDelayMs = 30;
+  try {
+    // Free user email-code sign-in: customers, customers/search, and checkout/sessions all overlap in 1 round-trip
+    maxStripeInFlight = 0;
+    stripeCalls = 0;
+    const t0 = performance.now();
+    const vr = await call("POST", "/auth/verify", { email: emailVerify, code: verifyCode });
+    const verifyMs = performance.now() - t0;
+    eq([vr.status, vr.data.account.role], [200, "free"], "verify");
+    if (stripeCalls < 3) throw new Error(`verify: expected >= 3 Stripe calls, got ${stripeCalls}`);
+    if (maxStripeInFlight < 3) throw new Error(`verify: expected >= 3 concurrent Stripe calls, got ${maxStripeInFlight}`);
+    if (verifyMs >= stripeCalls * stripeDelayMs) throw new Error(`verify: expected overlap (< ${stripeCalls * stripeDelayMs}ms), took ${verifyMs.toFixed(1)}ms`);
+
+    // Free user Google sign-in: same concurrent finalization
+    maxStripeInFlight = 0;
+    stripeCalls = 0;
+    const t1 = performance.now();
+    const gr = await call("POST", "/auth/google/finish", { handoff });
+    const googleMs = performance.now() - t1;
+    eq([gr.status, gr.data.account.role], [200, "free"], "google finish");
+    if (stripeCalls < 3) throw new Error(`google finish: expected >= 3 Stripe calls, got ${stripeCalls}`);
+    if (maxStripeInFlight < 3) throw new Error(`google finish: expected >= 3 concurrent Stripe calls, got ${maxStripeInFlight}`);
+    if (googleMs >= stripeCalls * stripeDelayMs) throw new Error(`google finish: expected overlap (< ${stripeCalls * stripeDelayMs}ms), took ${googleMs.toFixed(1)}ms`);
+  } finally {
+    stripeDelayMs = 0;
+  }
+});
+
+await test("concurrency: planFromStripe fetches subscriptions for multiple customers concurrently with bounded parallelism and tie-breaking", async () => {
+  const email = "multi-cus@example.com";
+  const t = nowS();
+  const sha = async (s: string) => [...new Uint8Array(await crypto.subtle.digest("SHA-256", new TextEncoder().encode(s)))].map((b) => b.toString(16).padStart(2, "0")).join("");
+  // 8 customers for one email: mix of pro and team with different renewal dates
+  const ids: string[] = [];
+  for (let i = 0; i < 8; i++) {
+    const cid = `cus_multi_${i}`;
+    ids.push(cid);
+    customers[cid] = { id: cid, email };
+    subs[cid] = [{
+      status: "active",
+      cancel_at_period_end: false,
+      items: { data: [{
+        quantity: i === 3 || i === 6 ? 5 : 1,
+        current_period_end: i === 6 ? t + 86400 * 400 : i === 3 ? t + 86400 * 200 : t + 86400 * 900,
+        price: { recurring: { interval: "year" } },
+      }] },
+    }];
+  }
+  sqlite.prepare("INSERT OR REPLACE INTO accounts (email, plan, seats, cycle, renews, status, customers, checked) VALUES (?, ?, ?, ?, ?, ?, ?, ?)")
+    .run(email, "pro", 1, "month", t + 86400, "active", JSON.stringify(ids), 0);
+  const tok = "tok_multi_cus";
+  sqlite.prepare("INSERT OR REPLACE INTO sessions (hash, email, created, expires) VALUES (?, ?, ?, ?)").run(await sha(tok), email, t, t + 86400);
+
+  stripeDelayMs = 30;
+  try {
+    maxStripeInFlight = 0;
+    stripeCalls = 0;
+    const t0 = performance.now();
+    const me = await call("GET", "/me", undefined, tok);
+    const ms = performance.now() - t0;
+    // Team wins over Pro (even with shorter renews), and highest team renews (cus_multi_6) wins
+    eq([me.status, me.data.plan, me.data.role, me.data.renews], [200, "team", "owner", t + 86400 * 400], "tie-breaking");
+    if (stripeCalls < 9) throw new Error(`expected >= 9 Stripe calls (1 customers + 8 subs), got ${stripeCalls}`);
+    if (maxStripeInFlight < 4) throw new Error(`expected concurrent subscription fetches, peak in-flight was ${maxStripeInFlight}`);
+    if (maxStripeInFlight > 7) throw new Error(`expected bounded concurrency (<= 1 customers + 6 subs), peak in-flight was ${maxStripeInFlight}`);
+    if (ms >= 8 * stripeDelayMs) throw new Error(`expected concurrent execution (< ${8 * stripeDelayMs}ms), took ${ms.toFixed(1)}ms`);
+  } finally {
+    stripeDelayMs = 0;
+  }
+});
+
+await test("D1: restorePurchases batches writes into 1 round-trip and skips D1 when no product matches", async () => {
+  const t = nowS();
+  const sha = async (s: string) => [...new Uint8Array(await crypto.subtle.digest("SHA-256", new TextEncoder().encode(s)))].map((b) => b.toString(16).padStart(2, "0")).join("");
+  const buyerEmail = "batch-buyer@example.com";
+  const noMatchEmail = "batch-nomatch@example.com";
+  sqlite.prepare("INSERT OR REPLACE INTO accounts (email, plan, seats, cycle, renews, status, customers, checked) VALUES (?, ?, ?, ?, ?, ?, ?, ?)")
+    .run(buyerEmail, "free", 0, "", 0, "", "[]", t);
+  sqlite.prepare("INSERT OR REPLACE INTO accounts (email, plan, seats, cycle, renews, status, customers, checked) VALUES (?, ?, ?, ?, ?, ?, ?, ?)")
+    .run(noMatchEmail, "free", 0, "", 0, "", "[]", t);
+  const buyerTok = "tok_batch_buyer";
+  const noMatchTok = "tok_batch_nomatch";
+  sqlite.prepare("INSERT OR REPLACE INTO sessions (hash, email, created, expires) VALUES (?, ?, ?, ?)").run(await sha(buyerTok), buyerEmail, t, t + 86400);
+  sqlite.prepare("INSERT OR REPLACE INTO sessions (hash, email, created, expires) VALUES (?, ?, ?, ?)").run(await sha(noMatchTok), noMatchEmail, t, t + 86400);
+
+  for (let i = 0; i < 10; i++) {
+    sessions[`cs_test_batch_${i}`] = {
+      id: `cs_test_batch_${i}`,
+      status: "complete",
+      payment_status: "paid",
+      mode: "payment",
+      amount_total: 19900,
+      currency: "cny",
+      created: t - 60 - i,
+      customer_details: { email: buyerEmail },
+    };
+  }
+  for (let i = 0; i < 5; i++) {
+    sessions[`cs_test_nomatch_${i}`] = {
+      id: `cs_test_nomatch_${i}`,
+      status: "complete",
+      payment_status: "paid",
+      mode: "payment",
+      amount_total: 5000,
+      currency: "cny",
+      created: t - 60 - i,
+      customer_details: { email: noMatchEmail },
+    };
+  }
+
+  Object.assign(env, { V1_AMOUNT: "19900", V1_CURRENCY: "cny" });
+  try {
+    // 10 matching sessions: 1 batched INSERT round-trip, 0 per-session SELECT probes
+    const trMatch = await traceD1(() => call("POST", "/premium/restore", {}, buyerTok));
+    eq([trMatch.result.status, trMatch.result.data.found, trMatch.result.data.account.owns], [200, 1, ["v1"]], "batch restore");
+    const insertQueries = trMatch.sqls.filter((s) => /INSERT INTO purchases/i.test(s));
+    const probeQueries = trMatch.sqls.filter((s) => /SELECT 1 AS x FROM purchases/i.test(s));
+    eq(insertQueries.length, 1, "deduplicated to 1 INSERT in batch");
+    eq(probeQueries.length, 0, "no per-session SELECT probes");
+
+    // 5 non-matching sessions: 0 purchase writes / probes
+    const trNone = await traceD1(() => call("POST", "/premium/restore", {}, noMatchTok));
+    eq([trNone.result.status, trNone.result.data.found], [200, 0], "no-match restore");
+    eq(trNone.sqls.filter((s) => /INSERT INTO purchases/i.test(s)).length, 0, "0 purchase INSERTs when nothing matches");
+    eq(trNone.sqls.filter((s) => /SELECT 1 AS x FROM purchases/i.test(s)).length, 0, "0 purchase SELECT probes when nothing matches");
+
+    // Refunded purchase (revoked = 1) must not be overwritten or re-counted
+    sqlite.prepare("UPDATE purchases SET revoked = 1 WHERE email = ? AND product = 'v1'").run(buyerEmail);
+    const trRevoked = await call("POST", "/premium/restore", {}, buyerTok);
+    eq([trRevoked.status, trRevoked.data.found, trRevoked.data.account.owns], [200, 0, undefined], "revoked purchase stays revoked");
+    eq((sqlite.prepare("SELECT revoked FROM purchases WHERE email = ? AND product = 'v1'").get(buyerEmail) as any).revoked, 1, "revoked flag preserved");
+  } finally {
+    delete env.V1_AMOUNT;
+    delete env.V1_CURRENCY;
+  }
+});
+
+await test("concurrency: stale team-member GET /me overlaps caller and owner Stripe refreshes", async () => {
+  const t = nowS();
+  const sha = async (s: string) => [...new Uint8Array(await crypto.subtle.digest("SHA-256", new TextEncoder().encode(s)))].map((b) => b.toString(16).padStart(2, "0")).join("");
+  const ownerEmail = "par-team-owner@example.com";
+  const memberEmail = "par-team-member@example.com";
+  addCustomer("cus_par_team", ownerEmail, { quantity: 5 });
+  sqlite.prepare("INSERT OR REPLACE INTO accounts (email, plan, seats, cycle, renews, status, customers, checked) VALUES (?, ?, ?, ?, ?, ?, ?, ?)")
+    .run(ownerEmail, "team", 5, "year", t + 86400 * 300, "active", '["cus_par_team"]', 0);
+  sqlite.prepare("INSERT OR REPLACE INTO accounts (email, plan, seats, cycle, renews, status, customers, checked) VALUES (?, ?, ?, ?, ?, ?, ?, ?)")
+    .run(memberEmail, "free", 0, "", 0, "", "[]", 0);
+  sqlite.prepare("INSERT OR REPLACE INTO members (member, owner, added) VALUES (?, ?, ?)").run(memberEmail, ownerEmail, t);
+  const memberTok = "tok_par_team_member";
+  sqlite.prepare("INSERT OR REPLACE INTO sessions (hash, email, created, expires) VALUES (?, ?, ?, ?)").run(await sha(memberTok), memberEmail, t, t + 86400);
+
+  stripeDelayMs = 30;
+  try {
+    maxStripeInFlight = 0;
+    stripeCalls = 0;
+    const t0 = performance.now();
+    const me = await call("GET", "/me", undefined, memberTok);
+    const ms = performance.now() - t0;
+    eq([me.status, me.data.pro, me.data.role, me.data.owner], [200, true, "member", ownerEmail], "stale member refresh");
+    // Member (customers + customers/search) and owner (customers + subscriptions) all overlap in 1 phase
+    if (stripeCalls < 4) throw new Error(`expected >= 4 Stripe calls, got ${stripeCalls}`);
+    if (maxStripeInFlight < 4) throw new Error(`expected >= 4 concurrent Stripe calls (member + owner), got ${maxStripeInFlight}`);
+    if (ms >= 3 * stripeDelayMs) throw new Error(`expected 1 concurrent phase (< ${3 * stripeDelayMs}ms), took ${ms.toFixed(1)}ms`);
+  } finally {
+    stripeDelayMs = 0;
+  }
 });
 
 console.log(failed ? `\n${failed} failed` : "\nall passed");
