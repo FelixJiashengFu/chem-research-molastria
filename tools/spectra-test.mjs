@@ -311,3 +311,177 @@ test('practice: three NMR problems, complete in both languages, numbers follow f
     for (const x of Object.keys(f.args.sets)) { const r = view.draw({ x }); const svg = K.plot(r.plots[0]).svg; assert.ok(!/NaN|undefined/.test(svg), x); }
   }
 });
+
+test('mobile UI: layout order, same-hash card/chip taps, and clear-filter button', () => {
+  const html = readFileSync(new URL('index.html', dir), 'utf8');
+  const css = readFileSync(new URL('spectra.css', dir), 'utf8');
+  const methodsPos = html.indexOf('id="sp-methods"');
+  const ladderPos = html.indexOf('id="sp-ladder"');
+  const questionsPos = html.indexOf('id="sp-questions"');
+  assert.ok(methodsPos > 0 && ladderPos > 0 && questionsPos > 0, 'all three sections exist');
+  assert.ok(methodsPos < ladderPos && ladderPos < questionsPos, '#sp-methods precedes #sp-ladder and #sp-questions');
+  assert.match(css, /@media\s*\(max-width:\s*959px\)\s*\{[\s\S]*?\.sp-grid\{[^}]*max-height:\s*48vh[^}]*overflow-y:\s*auto/);
+
+  function bootMobile(lang) {
+    const els = new Map();
+    const makeEl = (id = '') => {
+      const listeners = new Map();
+      const el = {
+        id,
+        value: '',
+        innerHTML: '',
+        textContent: '',
+        lang: '',
+        hidden: false,
+        dataset: {},
+        attrs: {},
+        scrollCalls: 0,
+        focusCalls: [],
+        classList: {
+          set: new Set(),
+          add(c) { this.set.add(c); },
+          remove(c) { this.set.delete(c); },
+          toggle(c, on) { if (on) this.set.add(c); else this.set.delete(c); },
+        },
+        addEventListener(type, fn) {
+          if (!listeners.has(type)) listeners.set(type, []);
+          listeners.get(type).push(fn);
+        },
+        dispatch(type, event) {
+          for (const fn of listeners.get(type) || []) fn(event);
+        },
+        setAttribute(k, v) { this.attrs[k] = String(v); },
+        removeAttribute(k) { delete this.attrs[k]; },
+        getAttribute(k) { return this.attrs[k] ?? null; },
+        insertAdjacentHTML(_pos, chunk) { this.innerHTML += chunk; },
+        querySelector(sel) { return sel === '.sp-pr-sol' ? makeEl() : null; },
+        querySelectorAll() { return []; },
+        scrollIntoView() { this.scrollCalls++; },
+        focus(opts) { this.focusCalls.push(opts || null); },
+        getBoundingClientRect() { return { top: 400 }; },
+      };
+      if (id) els.set(id, el);
+      return el;
+    };
+    const getEl = (id) => (els.has(id) ? els.get(id) : makeEl(id));
+    const win = {
+      console,
+      setTimeout: (fn) => { fn(); return 0; },
+      clearTimeout() {},
+      matchMedia: (q) => ({ matches: /prefers-reduced-motion/.test(q) }),
+      location: { hash: '' },
+      history: {
+        pushed: [],
+        replaced: [],
+        pushState(_s, _t, url) { this.pushed.push(url); win.location.hash = url; },
+        replaceState(_s, _t, url) { this.replaced.push(url); win.location.hash = url; },
+      },
+      listeners: new Map(),
+      addEventListener(type, fn) {
+        if (!this.listeners.has(type)) this.listeners.set(type, []);
+        this.listeners.get(type).push(fn);
+      },
+    };
+    win.window = win;
+    win.globalThis = win;
+    win.document = {
+      documentElement: { lang },
+      body: { classList: { remove() {} } },
+      addEventListener() {},
+      getElementById: (id) => getEl(id),
+      querySelector: (sel) => {
+        if (sel.startsWith('#')) return getEl(sel.slice(1));
+        return makeEl();
+      },
+      querySelectorAll: () => [],
+    };
+    const ctx = vm.createContext(win);
+    const files = [
+      'sp-tables.js', 'sp-models.js', 'sp-macro.js', 'sp-computed.js', 'sp-data.js',
+      ...readdirSync(dir).filter((f) => /^sp-m-.*\.js$/.test(f)).sort(),
+      'sp-atlas.js', 'sp-refs.js', 'sp-measured.js', 'sp-plot.js', 'sp-figs.js',
+      'sp-gens.js', 'sp-gens2.js', 'sp-gens3.js', 'sp-practice.js', 'spectra.js',
+    ];
+    for (const f of files) vm.runInContext(readFileSync(new URL(f, dir), 'utf8'), ctx, { filename: f });
+    return { win, getEl };
+  }
+
+  for (const [lang, expectedLabel] of [['zh-CN', '清除筛选'], ['en', 'Clear filter']]) {
+    const { win, getEl } = bootMobile(lang);
+    const grid = getEl('sp-grid');
+    const reader = getEl('sp-reader');
+    const qInput = getEl('sp-q');
+    const fams = getEl('sp-fams');
+    const ladder = getEl('sp-ladder');
+    const questions = getEl('sp-questions');
+
+    // 1. Mobile tap on a method card pushes history, scrolls to reader, and focuses reader.
+    let prevented = false;
+    grid.dispatch('click', {
+      button: 0,
+      preventDefault() { prevented = true; },
+      target: { closest: (sel) => (sel === 'a.sp-card[data-id]' ? { dataset: { id: 'raman' } } : null) },
+    });
+    assert.equal(prevented, true, `${lang}: primary card click calls preventDefault`);
+    assert.equal(win.location.hash, '#m-raman');
+    assert.deepEqual(win.history.pushed, ['#m-raman']);
+    assert.equal(reader.scrollCalls, 1);
+    assert.equal(reader.focusCalls[0]?.preventScroll, true);
+
+    // 2. Re-tapping the same active card still scrolls and focuses reader without duplicating pushState.
+    prevented = false;
+    grid.dispatch('click', {
+      button: 0,
+      preventDefault() { prevented = true; },
+      target: { closest: (sel) => (sel === 'a.sp-card[data-id]' ? { dataset: { id: 'raman' } } : null) },
+    });
+    assert.equal(prevented, true, `${lang}: same-hash card re-tap calls preventDefault`);
+    assert.equal(win.history.pushed.length, 1, `${lang}: same-hash re-tap does not duplicate pushState`);
+    assert.deepEqual(win.history.replaced, ['#m-raman']);
+    assert.equal(reader.scrollCalls, 2, `${lang}: same-hash re-tap triggers scrollTo`);
+    assert.equal(reader.focusCalls.length, 2);
+
+    // 3. Same-hash chip clicks in #sp-ladder and #sp-questions scroll to reader.
+    for (const container of [ladder, questions]) {
+      const before = reader.scrollCalls;
+      prevented = false;
+      container.dispatch('click', {
+        button: 0,
+        preventDefault() { prevented = true; },
+        target: { closest: (sel) => (sel === 'a.sp-chip[href^="#m-"]' ? { getAttribute: () => '#m-raman' } : null) },
+      });
+      assert.equal(prevented, true, `${lang}: same-hash chip click in #${container.id} prevented`);
+      assert.equal(reader.scrollCalls, before + 1, `${lang}: same-hash chip click in #${container.id} scrolls to reader`);
+    }
+
+    // 4. Modifier-key click on a card is not intercepted.
+    prevented = false;
+    grid.dispatch('click', {
+      button: 0,
+      ctrlKey: true,
+      preventDefault() { prevented = true; },
+      target: { closest: (sel) => (sel === 'a.sp-card[data-id]' ? { dataset: { id: 'ir' } } : null) },
+    });
+    assert.equal(prevented, false, `${lang}: ctrl+click is not intercepted`);
+
+    // 5. Empty search while a family filter is active shows localized clear-filter button; clicking restores all 91 methods.
+    fams.dispatch('click', {
+      target: { closest: (sel) => (sel === 'button[data-fam]' ? { dataset: { fam: 'ms' } } : null) },
+    });
+    qInput.value = 'zzzznotamethod';
+    qInput.dispatch('input', { target: qInput });
+    assert.match(grid.innerHTML, /class="sp-empty"/, `${lang}: renders .sp-empty container`);
+    assert.match(grid.innerHTML, /data-clear-filter/, `${lang}: renders clear-filter button`);
+    assert.ok(grid.innerHTML.includes(`>${expectedLabel}</button>`), `${lang}: button label is ${expectedLabel}`);
+
+    grid.dispatch('click', {
+      button: 0,
+      preventDefault() {},
+      target: { closest: (sel) => (sel === '[data-clear-filter]' ? {} : null) },
+    });
+    assert.equal(qInput.value, '', `${lang}: clears search input value`);
+    assert.equal(qInput.focusCalls.length, 1, `${lang}: returns focus to #sp-q`);
+    const cardCount = (grid.innerHTML.match(/<a class="sp-card\b/g) || []).length;
+    assert.equal(cardCount, 91, `${lang}: clear filter restores all 91 methods`);
+  }
+});
