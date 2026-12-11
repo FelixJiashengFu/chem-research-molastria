@@ -1428,7 +1428,7 @@ await test("sync: a record bigger than the limit for one record is refused befor
 // ── discussion rooms (deploy/chat.js): the Worker's side ─────────────────
 // The rooms themselves (class Hub) are tested in tools/chat-test.mjs, and under workerd in tools/chat-workerd-test.mjs.
 // Here a stand-in for the Durable Object records what the Worker hands it.
-const chatSeen: { path: string; who: any; proto: string | null; names: string[] }[] = [];
+const chatSeen: { path: string; who: any; body?: any; proto: string | null; names: string[] }[] = [];
 let chatReports = 0;
 const fakeChat = {
   idFromName: (name: string) => name,
@@ -1437,9 +1437,15 @@ const fakeChat = {
       const path = new URL(req.url).pathname;
       let who = null;
       try { who = JSON.parse(req.headers.get("X-Chat-Who") || "null"); } catch { /* none */ }
-      chatSeen.push({ path, who, proto: req.headers.get("Sec-WebSocket-Protocol"), names: [...req.headers.keys()].sort() });
+      let body: any = undefined;
+      if (req.method === "POST") {
+        try { body = await req.json(); } catch { body = null; }
+      }
+      chatSeen.push({ path, who, ...(body !== undefined ? { body } : {}), proto: req.headers.get("Sec-WebSocket-Protocol"), names: [...req.headers.keys()].sort() });
       if (path === "/summary") return Response.json({ state: "on", online: 3, rooms: 7, top: [], latest: [{ room: "lobby", title: "大厅", title_en: "Lobby", name: "阿澈", text: "你好", t: 1 }] });
       if (path === "/pending") return Response.json({ reports: chatReports });
+      if (path === "/reconcile") return new Response(null, { status: 204 });
+      if (path === "/revoke") return Response.json({ dropped: 0, demoted: 0 });
       return Response.json({ upgraded: true }); // a real one answers 101; Deno cannot build that response
     },
   }),
@@ -2335,6 +2341,69 @@ await test("security: planFromStripe escapes quotes and backslashes in customers
       sqlite.prepare("DELETE FROM sessions WHERE email = ?").run(e);
       sqlite.prepare("DELETE FROM accounts WHERE email = ?").run(e);
     }
+  }
+});
+
+await test("security: chatRoute passes session deadlines, signout and eviction notify the hub, and cron reconciles live sessions", async () => {
+  const sha = async (s: string) => [...new Uint8Array(await crypto.subtle.digest("SHA-256", new TextEncoder().encode(s)))].map((b) => b.toString(16).padStart(2, "0")).join("");
+  env.CHAT = fakeChat;
+  try {
+    // 1. chatRoute includes sid and exp for normal users, plus bounded aexp for admins.
+    sqlite.prepare("DELETE FROM throttle WHERE key LIKE 'start%' OR key LIKE 'verify%'").run();
+    const uTok = (await signIn("ws-rev@uni.edu")).data.token;
+    const uHash = await sha(uTok);
+    chatSeen.length = 0;
+    eq((await chatWs(["molastria-chat", `t.${uTok}`], "198.51.100.70")).status, 200);
+    eq([chatSeen[0].path, chatSeen[0].who.sid, "aexp" in chatSeen[0].who], ["/ws", uHash, false]);
+    if (!(chatSeen[0].who.exp > Date.now())) throw new Error(`expected future exp: ${JSON.stringify(chatSeen[0].who)}`);
+
+    chatSeen.length = 0;
+    eq((await chatWs(["molastria-chat", `t.${syncPro}`], "198.51.100.71")).status, 200);
+    const adminWho = chatSeen[0].who;
+    eq([adminWho.admin, adminWho.sid], [true, await sha(syncPro)]);
+    if (!(adminWho.aexp > Date.now() && adminWho.aexp <= Date.now() + 15 * 60_000 + 5000)) {
+      throw new Error(`expected bounded aexp within 15m: ${JSON.stringify(adminWho)}`);
+    }
+
+    // 2. POST /auth/signout sends POST /revoke with the session hash.
+    chatSeen.length = 0;
+    eq((await call("POST", "/auth/signout", {}, uTok)).status, 200);
+    eq(chatSeen.map((c) => [c.path, c.body]), [["/revoke", { sids: [uHash] }]]);
+
+    // 3. POST /auth/signout remains resilient if env.CHAT throws or CHAT_STATE is off.
+    const uTok2 = (await signIn("ws-rev2@uni.edu")).data.token;
+    env.CHAT = { idFromName: () => "hub", get: () => ({ fetch: async () => { throw new Error("DO down"); } }) };
+    eq((await call("POST", "/auth/signout", {}, uTok2)).status, 200);
+    env.CHAT = fakeChat;
+    env.CHAT_STATE = "off";
+    const uTok3 = (await signIn("ws-rev3@uni.edu")).data.token;
+    chatSeen.length = 0;
+    eq((await call("POST", "/auth/signout", {}, uTok3)).status, 200);
+    eq(chatSeen.length, 0, "no DO call when CHAT_STATE = off");
+    delete env.CHAT_STATE;
+
+    // 4. Session eviction past MAX_SESSIONS (5) forwards evicted hash to /revoke.
+    const evictEmail = "ws-evict@uni.edu";
+    const tokens: string[] = [];
+    for (let i = 0; i < 6; i++) {
+      sqlite.prepare("DELETE FROM throttle WHERE key LIKE 'start%' OR key LIKE 'verify%'").run();
+      chatSeen.length = 0;
+      tokens.push((await signIn(evictEmail)).data.token);
+      if (i < 5) eq(chatSeen.length, 0, `no eviction on session ${i + 1}`);
+    }
+    const firstHash = await sha(tokens[0]);
+    eq(chatSeen.map((c) => [c.path, c.body]), [["/revoke", { sids: [firstHash] }]], "oldest session hash revoked on eviction");
+
+    // 5. Cron also checks idle sessions when report email is disabled.
+    chatSeen.length = 0;
+    env.CHAT_REPORT_MAIL = "0";
+    await tick("send");
+    delete env.CHAT_REPORT_MAIL;
+    eq(chatSeen.map((c) => c.path), ["/reconcile"]);
+  } finally {
+    delete env.CHAT;
+    delete env.CHAT_STATE;
+    delete env.CHAT_REPORT_MAIL;
   }
 });
 

@@ -1,6 +1,6 @@
 /* MolAstria · 讨论室（账号服务的 /chat/*；Durable Object ChatHub）
    所有人都能看，发言要登录 MolAstria 账号并起一个昵称。邮箱只留在 D1：chat_users 表把邮箱对成一个随机代号 uid，
-   Durable Object 里只有 uid，邮箱和 IP 都不进来，也不发给任何浏览器。只有文字，没有图片、文件和 HTML。
+   ChatHub 用 uid 识别人，用会话哈希核对登录。邮箱和原始 IP 不进入 ChatHub，也不发给浏览器。只有文字，没有图片、文件和 HTML。
    官方话题房间之外，登录用户可以自己开房间。消息一直保留：只有作者本人或站长能删，用户可以一次删掉自己的全部消息和昵称。
 
    这个文件里有：
@@ -9,7 +9,7 @@
                     tools/chat-test.mjs 用 node:sqlite 和假连接测它；tools/chat-local.ts 在 Deno 里用它给浏览器测试当服务端。
      class ChatHub  Durable Object 的薄壳（SQLite 存储，WebSocket Hibernation）：没人说话时休眠，不计时长。全站只有一个实例 hub。
      chatRoute      Worker 这一侧：/chat/ws 用一次 D1 查询认出是谁，再把连接交给 ChatHub；/chat/summary 给首页卡片。
-     chatCron       有举报没处理时给站长发一封邮件，每 12 小时最多一封。
+     chatCron       每 15 分钟核对现有连接，有待处理举报时每 12 小时最多发一封提醒。
 
    免费套餐每天 10 万次请求、10 万行写入、500 万行读取，所以：一条消息写 5 行（消息、两个索引、自增计数、房间的最后发言时间）；
    发言频率记在内存里，不写库（每天 300 条的上限在休眠醒来后从这个账号最近的消息里重新数出来）；房间列表、昵称和最近打开的房间的
@@ -48,7 +48,7 @@
      m    = {id, room, uid, name, role, text, t, reply: {id, name, text} | null, del?: 1 作者删 | 2 站长删, hidden?: true}
      err 的 code：bad signin name-needed name-bad name-taken name-wait muted banned readonly closed slow flood dup empty long word
        no-room no-msg forbidden rooms-max rooms-full room-wait title-bad title-taken reports-max self，
-       连接本身的 full（关闭码 4001）、flood（4002）、off（4003），以及存储出错时的 server。
+       连接本身的 full（关闭码 4001）、flood（4002）、off（4003）、expired（4004），以及存储出错时的 server。
    被隐藏或删掉的消息，原文不会发给任何浏览器（引用、首页摘要里也没有）；只有站长的 mod list 能看到被举报消息的原文。 */
 
 const PROTO = 'molastria-chat';
@@ -70,6 +70,7 @@ const REPORTS_DAY = 20, HIDE_AT = 3;
 const IN_MAX = 80;                                                 // a Durable Object query takes at most 100 bound parameters
 const CACHED_ROOMS = 24, MAP_MAX = 5000;                           // what is kept in memory between two sleeps
 const SUMMARY_TTL = 30;
+const ADMIN_TTL_MS = 15 * 60_000;                                  // bounded revalidation window for admin privileges
 
 /** The official rooms: id, 中文 title, English title, 中文 topic, English topic. The order is the order on the page. */
 export const OFFICIAL = [
@@ -207,15 +208,16 @@ const MSG_COLS = 'id, room, uid, text, reply, t, del, hidden, kept';
 const OPS = { join: 'onJoin', more: 'onMore', who: 'onWho', say: 'onSay', del: 'onDel', name: 'onName', report: 'onReport', mkroom: 'onMkroom', edroom: 'onEdroom', rmroom: 'onRmroom', wipe: 'onWipe', mod: 'onMod' };
 const official = (r) => r.kind === 'official';
 
-/** All of the chat. Everything is synchronous: one frame is handled from start to finish before the next one.
+/** Chat operations run synchronously after admission. Authenticated frames are authorized in arrival order.
     sql(query, ...params) → rows; tx(fn) runs fn in a transaction; sockets() → every connected socket (send, close,
     serializeAttachment, deserializeAttachment); env holds the CHAT_* settings; now() → ms.
-    A socket's attachment is { u: uid | null, a: admin 0/1, r: room | null, i: hash of the address }. After a sleep a new Hub
+    The attachment keeps uid, role, room and address hash; signed-in sockets also keep the session hash and deadlines.
+    The account email is never needed by the Hub. After a sleep a new Hub
     is made over the same storage and sockets, so nothing in memory is needed to carry on: it is all read again when asked for.
     Storage is not touched before something needs it (ready()): a frame from a socket that was refused or closed wakes the
     object, and must then cost nothing more. */
 export class Hub {
-  constructor({ sql, tx, sockets, env, now }) {
+  constructor({ sql, tx, sockets, env, now, withSession, waitUntil }) {
     this.raw = sql;
     this.up = false;
     this.sql = (query, ...params) => { this.ready(); return sql(query, ...params); };
@@ -223,6 +225,9 @@ export class Hub {
     this.all = sockets;
     this.env = env || {};
     this.now = now || (() => Date.now());
+    this.withSession = withSession || this.readLiveSession;
+    this.waitUntil = waitUntil;
+    this.sessionQueues = new WeakMap();
     this.meta = new WeakMap();   // socket → its attachment, read once
     this.gone = new WeakSet();   // sockets that closed, or that were closed here; the platform may still list them for a moment
     this.frames = new WeakMap(); // socket → { t, n } frames in the current window
@@ -556,7 +561,12 @@ export class Hub {
     this.ensureIndex();
     if (!this.admins.size) return;
     const s = JSON.stringify({ t: 'reports', open: this.openReports() });
-    for (const ws of this.admins) this.send(ws, s);
+    for (const ws of this.admins) {
+      const a = this.liveSockets.get(ws);
+      if (a) this.withSession(ws, a, row => {
+        if (this.applySession(ws, a, row) && a.a) this.send(ws, s);
+      });
+    }
   }
   reply(ws, t, re, m, extra) {
     const cid = m && typeof m.cid === 'string' && m.cid.length <= CID_MAX ? { cid: m.cid } : null;
@@ -570,6 +580,92 @@ export class Hub {
     if (a) { try { ws.serializeAttachment({ ...a, x: 1 }); } catch { /* already closed */ } }
     this.close(ws);
     try { ws.close(code, reason); } catch { /* already closed */ }
+  }
+  /** Strips admin privileges from a live socket and persists the updated attachment. */
+  demoteSocket(ws, a) {
+    if (!a?.a) return;
+    a.a = 0;
+    a.aexp = 0;
+    this.admins.delete(ws);
+    this.save(ws, a);
+    const user = this.user(a.u);
+    if (user?.role === 'admin' && ![...(this.byUid.get(a.u) || [])].some(s => this.liveSockets.get(s)?.a)) {
+      this.sql("UPDATE users SET role = 'user' WHERE uid = ?", a.u);
+      user.role = 'user';
+    }
+    this.send(ws, { t: 'me', me: this.me(a) });
+  }
+  expireSocket(ws) {
+    this.send(ws, { t: 'err', re: 'connect', code: 'expired' });
+    this.drop(ws, 4004, 'expired');
+  }
+  // The handshake and individual notifications may precede a revocation. D1 owns the live session.
+  // Only application frames from signed-in sockets (and private moderator notifications) need this read.
+  readLiveSession(ws, a, apply) {
+    if (this.gone.has(ws)) return;
+    if (!a.sid || !a.exp || this.now() >= a.exp) return this.expireSocket(ws);
+    let queue = this.sessionQueues.get(ws);
+    if (!queue) {
+      queue = { tail: Promise.resolve(), count: 0 };
+      this.sessionQueues.set(ws, queue);
+    }
+    if (queue.count >= FRAME_BURST) return this.drop(ws, 4002, 'too many pending frames');
+    queue.count++;
+    queue.tail = queue.tail.then(async () => {
+      if (this.gone.has(ws)) return;
+      const row = await chatSessions(this.env, [a.sid], Math.floor(this.now() / 1000)).first();
+      if (!this.gone.has(ws)) apply(row);
+    }).catch(e => {
+      if (this.gone.has(ws)) return;
+      console.error('chat: live session check failed', e);
+      this.send(ws, { t: 'err', re: 'connect', code: 'server' });
+      this.drop(ws, 1011, 'session check unavailable');
+    }).finally(() => {
+      if (--queue.count === 0) this.sessionQueues.delete(ws);
+    });
+    this.waitUntil?.(queue.tail);
+    return queue.tail;
+  }
+  applySession(ws, a, row) {
+    if (this.gone.has(ws)) return false;
+    const t = this.now(), expires = Number(row?.session_exp) * 1000;
+    if (!a.sid || !a.exp || t >= a.exp || row?.uid !== a.u || !Number.isFinite(expires) || t >= expires) {
+      this.expireSocket(ws);
+      return false;
+    }
+    const grantDeadline = row.grant_exp == null ? Infinity : Number(row.grant_exp) * 1000;
+    const deadline = Math.min(a.exp, expires);
+    const adminUntil = a.a && row.source === 'admin' && grantDeadline > t
+      ? Math.min(deadline, grantDeadline, t + ADMIN_TTL_MS) : 0;
+    if (a.a && !adminUntil) {
+      a.exp = deadline;
+      this.demoteSocket(ws, a);
+    } else if (a.exp !== deadline || (a.a && a.aexp !== adminUntil)) {
+      a.exp = deadline;
+      if (a.a) a.aexp = adminUntil;
+      this.save(ws, a);
+    }
+    return true;
+  }
+  // A missed disconnect notification also reaches idle and hibernated sockets on the next cron tick.
+  async reconcileSessions() {
+    this.ensureIndex();
+    const groups = new Map();
+    for (const [ws, a] of this.liveSockets) {
+      if (!a.u) continue;
+      if (!a.sid || !a.exp || a.exp <= this.now()) { this.expireSocket(ws); continue; }
+      if (!groups.has(a.sid)) groups.set(a.sid, []);
+      groups.get(a.sid).push([ws, a]);
+    }
+    const ids = [...groups.keys()];
+    for (let offset = 0; offset < ids.length; offset += IN_MAX) {
+      const batch = ids.slice(offset, offset + IN_MAX);
+      const { results } = await chatSessions(this.env, batch, Math.floor(this.now() / 1000)).all();
+      const rows = new Map(results.map(row => [row.sid, row]));
+      for (const sid of batch) {
+        for (const [ws, a] of groups.get(sid)) this.applySession(ws, a, rows.get(sid));
+      }
+    }
   }
 
   /** Why this socket may not write: [code, extra], or null. Admins are only asked for a nickname. */
@@ -661,11 +757,15 @@ export class Hub {
   }
 
   // ── a socket connects, speaks, leaves ─────────────────────────────────
-  /** `who` is what the Worker found out: { uid | null, admin, auth: 'ok' | 'none' | 'expired', iph }. */
+  /** `who` is what the Worker found out: { uid | null, admin, auth: 'ok' | 'none' | 'expired', iph, sid?, exp?, aexp? }. */
   connect(ws, who) {
     const w = who && typeof who === 'object' ? who : {};
     const uid = typeof w.uid === 'string' && /^[a-z0-9]{6,32}$/.test(w.uid) ? w.uid : null;
-    const a = { u: uid, a: uid && w.admin === true ? 1 : 0, r: null, i: typeof w.iph === 'string' ? w.iph.slice(0, 32) : '' };
+    const isAdmin = uid && w.admin === true ? 1 : 0;
+    const sid = uid && typeof w.sid === 'string' ? w.sid.slice(0, 64) : '';
+    const exp = uid && Number.isFinite(w.exp) && w.exp > 0 ? Math.floor(w.exp) : 0;
+    const aexp = isAdmin && Number.isFinite(w.aexp) && w.aexp > 0 ? Math.floor(w.aexp) : 0;
+    const a = { u: uid, a: isAdmin, r: null, i: typeof w.iph === 'string' ? w.iph.slice(0, 32) : '', ...(sid ? { sid } : {}), ...(exp ? { exp } : {}), ...(aexp ? { aexp } : {}) };
     const refuse = (code, close) => { // no attachment: after a sleep too, att() makes it nobody without asking storage
       this.meta.set(ws, null);
       this.gone.add(ws);
@@ -673,6 +773,9 @@ export class Hub {
       try { ws.close(close, code); } catch { /* already closed */ }
     };
     if (this.state() === 'off') return refuse('off', 4003);
+    const t = this.now();
+    if (a.u && (!a.sid || !a.exp || t >= a.exp)) return refuse('expired', 4004);
+    if (a.a && (!a.aexp || t >= a.aexp)) { a.a = 0; a.aexp = 0; }
     this.ensureIndex();
     const selfIn = this.liveSockets.has(ws);
     const total = this.liveSockets.size - (selfIn ? 1 : 0);
@@ -720,10 +823,17 @@ export class Hub {
       this.send(ws, { t: 'err', re: 'connect', code: 'off' });
       return this.drop(ws, 4003, 'off');
     }
+    if (a.u && (!a.sid || !a.exp || t >= a.exp)) return this.expireSocket(ws);
     let m = null;
     if (typeof data === 'string') { try { m = JSON.parse(data); } catch { m = null; } }
     if (!m || typeof m !== 'object' || Array.isArray(m) || typeof m.t !== 'string') return this.err(ws, '', 'bad');
     if (!Object.hasOwn(OPS, m.t)) return this.err(ws, m.t.slice(0, 20), 'bad');
+    if (a.u) return this.withSession(ws, a, row => {
+      if (this.applySession(ws, a, row)) this.dispatch(ws, a, m);
+    });
+    this.dispatch(ws, a, m);
+  }
+  dispatch(ws, a, m) {
     try {
       this[OPS[m.t]](ws, a, m);
     } catch (e) { // storage refused (the plan's daily limit, a full disk): say so, and trust nothing that was in memory
@@ -1106,6 +1216,53 @@ export class Hub {
   }
   /** For the report mail: how many reported messages wait for an admin. */
   pending() { return { reports: this.openReports() }; }
+  /** Drops sockets matching revoked session ids (or uid), or demotes revoked admin sockets. */
+  revoke({ sids, uid, demoteAdmin, adminUids } = {}) {
+    this.ensureIndex();
+    const sidSet = Array.isArray(sids) ? new Set(sids.filter((s) => typeof s === 'string' && s).map((s) => s.slice(0, 64))) : null;
+    const dropSockets = [];
+    const demoteSockets = [];
+    if (sidSet && sidSet.size) {
+      for (const [ws, a] of this.liveSockets) {
+        if (a.sid && sidSet.has(a.sid)) dropSockets.push(ws);
+      }
+    }
+    if (typeof uid === 'string' && uid) {
+      const sockets = this.byUid.get(uid);
+      if (sockets) {
+        for (const ws of sockets) {
+          const a = this.liveSockets.get(ws);
+          if (!a) continue;
+          if (demoteAdmin) {
+            if (a.a) demoteSockets.push([ws, a]);
+          } else {
+            dropSockets.push(ws);
+          }
+        }
+      }
+    }
+    if (Array.isArray(adminUids)) {
+      const keep = new Set(adminUids.filter((u) => typeof u === 'string' && u));
+      for (const ws of this.admins) {
+        const a = this.liveSockets.get(ws);
+        if (a && a.u && !keep.has(a.u)) demoteSockets.push([ws, a]);
+      }
+    }
+    let dropped = 0, demoted = 0;
+    const seenDrop = new Set();
+    for (const ws of dropSockets) {
+      if (seenDrop.has(ws) || this.gone.has(ws)) continue;
+      seenDrop.add(ws);
+      this.expireSocket(ws);
+      dropped++;
+    }
+    for (const [ws, a] of demoteSockets) {
+      if (seenDrop.has(ws) || this.gone.has(ws) || !a.a) continue;
+      this.demoteSocket(ws, a);
+      demoted++;
+    }
+    return { dropped, demoted };
+  }
 }
 
 // ── the Durable Object ──────────────────────────────────────────────────
@@ -1118,6 +1275,7 @@ export class ChatHub {
       sql: (query, ...params) => ctx.storage.sql.exec(query, ...params).toArray(),
       tx: (fn) => ctx.storage.transactionSync(fn),
       sockets: () => ctx.getWebSockets(),
+      waitUntil: task => ctx.waitUntil(task),
       env
     });
     // "ping" is answered by the platform without waking this object.
@@ -1127,6 +1285,15 @@ export class ChatHub {
     const path = new URL(request.url).pathname;
     if (path === '/summary') return Response.json(this.hub.summary());
     if (path === '/pending') return Response.json(this.hub.pending());
+    if (path === '/reconcile' && request.method === 'POST') {
+      await this.hub.reconcileSessions();
+      return new Response(null, { status: 204 });
+    }
+    if (path === '/revoke' && request.method === 'POST') {
+      let body = null;
+      try { body = await request.json(); } catch { body = null; }
+      return Response.json(this.hub.revoke(body && typeof body === 'object' ? body : {}));
+    }
     if (path !== '/ws') return new Response('not found', { status: 404 });
     if ((request.headers.get('Upgrade') || '').toLowerCase() !== 'websocket') return new Response('expected a WebSocket', { status: 426 });
     let who = null;
@@ -1138,7 +1305,7 @@ export class ChatHub {
     const offered = (request.headers.get('Sec-WebSocket-Protocol') || '').split(',').some((p) => p.trim() === PROTO);
     return new Response(null, { status: 101, webSocket: pair[0], headers: offered ? { 'Sec-WebSocket-Protocol': PROTO } : {} });
   }
-  webSocketMessage(ws, data) { this.hub.message(ws, data); }
+  webSocketMessage(ws, data) { return this.hub.message(ws, data); }
   webSocketClose(ws, code, reason) {
     this.hub.close(ws);
     // Answered by the platform itself from compatibility date 2026-04-07 on; before that the handshake is finished here.
@@ -1156,6 +1323,32 @@ const FORWARD = ['Upgrade', 'Connection', 'Sec-WebSocket-Key', 'Sec-WebSocket-Ve
 const TOKEN = /^[A-Za-z0-9_-]{20,128}$/;
 const hubOf = (env) => env.CHAT.get(env.CHAT.idFromName('hub'));
 const chatOn = (env) => typeof env.CHAT?.idFromName === 'function' && chatState(env) !== 'off';
+
+function chatSessions(env, hashes, nowSec, { includeEmail = false } = {}) {
+  // Each lookup needs the latest committed revocations, including with D1 read replication enabled.
+  const db = env.DB.withSession?.('first-primary') ?? env.DB;
+  const slots = hashes.map((_, i) => `?${i + 2}`).join(',');
+  // Only the public Worker needs the email when assigning an account's first chat uid.
+  return db.prepare(`SELECT s.hash AS sid, ${includeEmail ? 's.email,' : ''} s.expires AS session_exp, c.uid, g.source, g.expires AS grant_exp
+    FROM sessions s LEFT JOIN chat_users c ON c.email = s.email
+    LEFT JOIN grants g ON g.email = s.email AND g.source = 'admin' AND (g.expires IS NULL OR g.expires > ?1)
+    WHERE s.expires > ?1 AND s.hash IN (${slots})`).bind(nowSec, ...hashes);
+}
+
+/** Tells ChatHub to drop revoked sessions or demote revoked admins; never throws (D1 is already updated). */
+export async function chatRevoke(env, payload) {
+  if (!chatOn(env) || !payload || typeof payload !== 'object') return;
+  try {
+    const res = await hubOf(env).fetch(new Request('https://chat/revoke', {
+      method: 'POST',
+      headers: { 'Content-Type': 'application/json' },
+      body: JSON.stringify(payload)
+    }));
+    if (!res.ok) console.error(`chat: revoke HTTP ${res.status}`);
+  } catch (e) {
+    console.error('chat: revoke failed', e);
+  }
+}
 
 /** The random id an account is known by in the rooms; made the first time it connects. */
 async function uidFor(env, email, t) {
@@ -1204,10 +1397,14 @@ export async function chatRoute(request, env, cors, path, url, ip, h) {
     const who = { uid: null, admin: false, auth: token ? 'expired' : 'none', iph };
     if (TOKEN.test(token)) {
       const t = h.now();
-      const row = await env.DB.prepare(
-        "SELECT s.email AS email, c.uid AS uid, g.source AS source FROM sessions s LEFT JOIN chat_users c ON c.email = s.email LEFT JOIN grants g ON g.email = s.email AND g.source = 'admin' AND (g.expires IS NULL OR g.expires > ?2) WHERE s.hash = ?1 AND s.expires > ?2"
-      ).bind(await h.sha256(token), t).first();
-      if (row) Object.assign(who, { uid: row.uid || await uidFor(env, row.email, t), admin: row.source === 'admin', auth: 'ok' });
+      const hash = await h.sha256(token);
+      const row = await chatSessions(env, [hash], t, { includeEmail: true }).first();
+      if (row) {
+        const isAdmin = row.source === 'admin';
+        const exp = Number(row.session_exp) * 1000;
+        const aexp = isAdmin ? Math.min(row.grant_exp != null ? Number(row.grant_exp) * 1000 : Infinity, t * 1000 + ADMIN_TTL_MS) : 0;
+        Object.assign(who, { uid: row.uid || await uidFor(env, row.email, t), admin: isAdmin, auth: 'ok', sid: hash, exp, ...(aexp ? { aexp } : {}) });
+      }
     }
     // An unknown or expired token is not an error: the visitor reads along as a guest and the page offers to sign in again.
     // The rooms get the handshake and who it is, nothing else the browser or Cloudflare sent: no address, no cookie, no token.
@@ -1221,18 +1418,22 @@ export async function chatRoute(request, env, cors, path, url, ip, h) {
   throw h.fail(404, '没有这个接口');
 }
 
-/** Every 15 minutes: when reports wait, one mail to each site admin, at most every 12 hours. `h` = { allow, sendMail }.
-    Costs one request to the rooms each time, so nothing is asked while they are switched off.
+/** Every 15 minutes: reconcile live sessions, and mail waiting reports to admins at most every 12 hours.
+    Skip room requests while chat is off. `h` = { allow, sendMail }.
     First it forgets the connection counters whose ten minutes are over: their keys are hashes of addresses, and the
     privacy page says these are kept for a short while only. (A range on the key and not LIKE, so the index is used.) */
 export async function chatCron(env, h) {
-  await env.DB.prepare("DELETE FROM throttle WHERE key >= 'chat-ws:' AND key < 'chat-ws;' AND reset < ?1").bind(Math.floor(Date.now() / 1000)).run()
+  const nowSec = Math.floor(Date.now() / 1000);
+  await env.DB.prepare("DELETE FROM throttle WHERE key >= 'chat-ws:' AND key < 'chat-ws;' AND reset < ?1").bind(nowSec).run()
     .catch((e) => console.error('chat: clearing connection counters failed', e));
-  if (env.CHAT_REPORT_MAIL === '0' || !chatOn(env)) return;
+  if (!chatOn(env)) return;
+  const sync = await hubOf(env).fetch(new Request('https://chat/reconcile', { method: 'POST' }));
+  if (!sync.ok) throw new Error(`chat: session reconciliation failed (HTTP ${sync.status})`);
+  if (env.CHAT_REPORT_MAIL === '0') return;
   const res = await hubOf(env).fetch(new Request('https://chat/pending'));
   const n = res.ok ? num((await res.json()).reports, 0) : 0;
   if (!n || !(await h.allow(env, 'chat-report-mail', 1, 43200))) return;
-  const admins = (await env.DB.prepare("SELECT email FROM grants WHERE source = 'admin' AND (expires IS NULL OR expires > ?1)").bind(Math.floor(Date.now() / 1000)).all()).results;
+  const admins = (await env.DB.prepare("SELECT email FROM grants WHERE source = 'admin' AND (expires IS NULL OR expires > ?1)").bind(nowSec).all()).results;
   for (const a of admins) {
     await h.sendMail(env, a.email, `讨论室有 ${n} 条举报待处理`, `MolAstria 讨论室里有 ${n} 条被举报的消息等你处理（被三个账号举报的消息已经先隐藏了）。\n打开 https://molastria.com/chat/#mod 查看。\n\n处理完之前，这封提醒每 12 小时最多发一次。`)
       .catch((e) => console.error('chat: report mail failed', e));

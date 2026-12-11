@@ -280,6 +280,7 @@
     'reports-max': ['你今天举报的次数已经到上限（20 次），明天再来。', 'You have reached today’s limit of 20 reports. Try again tomorrow.'],
     self: ['不能举报自己的消息。', 'You cannot report your own message.'],
     full: ['讨论室现在人满了，稍后会自动再试。', 'The rooms are full right now. The page will keep trying.'],
+    expired: ['登录已过期，请重新登录。', 'Your sign-in has expired. Sign in again.'],
     server: ['服务器这边出了点问题，稍后再试。', 'Something went wrong on the server. Try again in a little while.'],
     // raised by the page, never sent by the server
     lost: ['没发出去：连接断了。', 'Not sent: the connection dropped.'],
@@ -302,7 +303,7 @@
     return ERRORS[key][en ? 1 : 0].replace(/\{(\w+)\}/g, (all, k) => (k in fill ? fill[k] : all));
   }
   /** Why the server closed the socket, as one of our error codes ('' = an ordinary drop). */
-  const closeCode = (code) => ({ 4001: 'full', 4002: 'kicked', 1009: 'toobig' }[code] || '');
+  const closeCode = (code) => ({ 4001: 'full', 4002: 'kicked', 4004: 'expired', 1009: 'toobig' }[code] || '');
 
   // ── Reconnect schedule ─────────────────────────────────────────────────
   /** Milliseconds before reconnect attempt n (0-based): doubles from 1 s to 30 s, and the upper half is random so a crowd that dropped together does not come back together. */
