@@ -1735,6 +1735,8 @@ check('AI settings: vendor presets fill the endpoint, list models and adapt to t
 
 check('handbook: its own page, Chinese and English chapters, the choice is remembered, the English site opens in English', async () => {
   const p = await open();
+  await go(p, '/manual/index.html');
+  assert.equal(await text(p, '#reader-progress'), '01 / 25 · 封面与阅读地图');
   await go(p, '/manual/index.html#p08-cat05');
   await p.waitForSelector('#guide-article h1');
   assert.match(await text(p, '#view-guide .page-intro h1'), /^说明讲解手册/);
@@ -1799,7 +1801,7 @@ check('handbook: old atlas #guide addresses open the same chapter in manual/, th
   const p = await open();
   await oldAddress(p, '/atlas/index.html#guide/p08-cat05', /\/manual\/index\.html#p08-cat05$/);
   assert.equal(await text(p, '#guide-article h1'), '药物、生物活性与化学空间');
-  await oldAddress(p, '/atlas/index.html#guide', /\/manual\/index\.html$/);
+  await oldAddress(p, '/atlas/index.html#guide', /\/manual\/index\.html#p01-intro$/);
   assert.equal(await text(p, '#reader-progress'), '02 / 25 · 三分钟导读');
   await finish(p);
   const en = await open();
@@ -2693,8 +2695,12 @@ check('handbook: the five chapters for categories 12–16 open in both languages
   await go(p, '/manual/index.html#p14f-cat16');
   await p.waitForSelector('#guide-article h1');
   assert.equal(await text(p, '#guide-article h1'), '量子计算与量子化学算法');
-  assert.match(await text(p, '#reader-progress'), /^22 \/ 25 · 16 · /);
+  assert.match(await text(p, '#reader-progress'), /^21 \/ 25 · 16 · /);
   assert.ok(await p.locator('#guide-article a[href="../quantum/algorithms/index.html"]').count() > 0);
+  await p.click('#guide-next');
+  assert.equal(new URL(p.url()).hash, '#p11c-cat17');
+  assert.match(await text(p, '#reader-progress'), /^22 \/ 25 · 17 · /);
+  await p.click('#guide-prev');
   await p.click('[data-guide-lang=en]');
   assert.match(await text(p, '#guide-article h1'), /^Quantum computing/);
   for (const [id, h1] of [['p14b-cat12', /^Quantum chemistry programs/], ['p14c-cat13', /^Periodic systems/], ['p14d-cat14', /^Wavefunction analysis/], ['p14e-cat15', /^Courses/]]) {

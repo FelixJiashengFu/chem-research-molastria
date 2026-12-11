@@ -125,7 +125,7 @@
   document.addEventListener('keydown',e=>{if(e.key!=='/'||e.ctrlKey||e.metaKey||e.altKey||e.defaultPrevented)return;const t=e.target;if(t&&(t.isContentEditable||/^(INPUT|TEXTAREA|SELECT)$/.test(t.tagName)||t.closest?.('#cr-mega, dialog')))return;e.preventDefault();showView('resources',false);$('#search').focus();$('#catalog').scrollIntoView({behavior:'smooth'});});
   // The handbook has its own page now: old #guide and #guide/<chapter> addresses open the same chapter in manual/.
   function openManual(id){
-    const target=`../manual/index.html${location.search}${id?`#${id}`:''}`;
+    const target=`../manual/index.html${location.search}#${id || 'p01-intro'}`;
     if(!window.__CHEM_LOCATION__){location.replace(target);return;}
     // Single-file edition: pages run in a srcdoc frame whose link shim turns in-site links into page switches.
     const a=document.createElement('a');a.href=target;document.body.append(a);a.click();a.remove();
