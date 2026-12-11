@@ -10,6 +10,7 @@ CREATE TABLE IF NOT EXISTS sessions (
   expires INTEGER NOT NULL
 );
 CREATE INDEX IF NOT EXISTS sessions_email ON sessions (email);
+CREATE INDEX IF NOT EXISTS sessions_expires ON sessions (expires);
 
 -- 从 Stripe 查到的订阅摘要。plan: free / pro / team；seats 为课题组席位数。
 CREATE TABLE IF NOT EXISTS accounts (
@@ -104,6 +105,7 @@ CREATE TABLE IF NOT EXISTS digest_sends (
   PRIMARY KEY (week, email)
 );
 CREATE INDEX IF NOT EXISTS digest_sends_sent ON digest_sends (sent);
+CREATE INDEX IF NOT EXISTS digest_sends_email ON digest_sends (email);
 
 -- 给程序用的 API key（计算接口 /v1/*）。只存 key 的 SHA-256，原文只在生成时显示一次；prefix 是开头几位，给账号页认 key 用。
 -- 撤销就是删掉这一行。last_used 最多每小时更新一次。
@@ -130,6 +132,7 @@ CREATE TABLE IF NOT EXISTS api_jobs (
   created INTEGER NOT NULL
 );
 CREATE INDEX IF NOT EXISTS api_jobs_email ON api_jobs (email, created);
+CREATE INDEX IF NOT EXISTS api_jobs_created ON api_jobs (created);
 
 -- 服务状态，每样一行 JSON。uptime：定时任务每 15 分钟探测一次站长的 GPU，body 是
 -- { last: { slot, online, gpu }, days: { "2026-11-09": [在线次数, 探测次数], … } }，保留 35 天；/v1/status 读它。
@@ -173,6 +176,7 @@ CREATE TABLE IF NOT EXISTS net_misses (
   first INTEGER NOT NULL,
   last INTEGER NOT NULL
 );
+CREATE INDEX IF NOT EXISTS net_misses_n_last ON net_misses (n, last, term);
 
 -- 注册时间（2026-11-11）：每个邮箱第一次登录成功时写一行（createSession 里 INSERT OR IGNORE），站长账号页的“增长”一栏读它。
 -- exact = 1 是真实的第一次登录时间；exact = 0 是这张表上线前就有的账号（登录时已经有会话），
