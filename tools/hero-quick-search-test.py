@@ -103,6 +103,12 @@ def check_desktop_zh(browser, base_url: str, shots_dir: Path | None) -> int:
     assert btn_info["fullText"] == "搜索全部资源", btn_info
     assert btn_info["fontSize"] >= 12, btn_info
 
+    # Verify differentiated placeholders and initially hidden #intro-status.
+    intro_ph = page.get_attribute("#intro-q", "placeholder")
+    search_ph = page.get_attribute("#search", "placeholder")
+    assert intro_ph and search_ph and intro_ph != search_ph, (intro_ph, search_ph)
+    assert page.is_hidden("#intro-status"), "#intro-status should be hidden when query is empty"
+
     # Verify default ZH data-query attributes.
     hero_queries = page.eval_on_selector_all(".hero-try [data-query]", "els => els.map(e => e.dataset.query)")
     topic_queries = page.eval_on_selector_all(".quick-topics [data-query]", "els => els.map(e => e.dataset.query)")
@@ -111,6 +117,25 @@ def check_desktop_zh(browser, base_url: str, shots_dir: Path | None) -> int:
 
     if shots_dir:
         page.screenshot(path=str(shots_dir / "hero-desktop-zh.png"))
+
+    # Typing in #intro-q shows live #intro-status without jumping, syncs #search, and hides immediately on whitespace.
+    page.fill("#intro-q", "PubChem")
+    assert page.input_value("#search") == "PubChem"
+    page.wait_for_function("() => { const s = document.getElementById('intro-status'); return s && !s.hidden && /找到\\s+[\\d,]+\\s+条匹配结果\\s*·\\s*查看目录\\s*↓/.test(s.textContent || ''); }", timeout=5000)
+    assert page.evaluate("() => window.scrollY") == 0
+    pubchem_total = page.evaluate("() => window.MOLASTRIA_RESULTS?.total || 0")
+    assert pubchem_total > 0, "expected catalog matches for PubChem"
+    status_text = page.text_content("#intro-status") or ""
+    assert f"找到 {pubchem_total:,} 条匹配结果 · 查看目录 ↓" == status_text, status_text
+
+    if shots_dir:
+        page.screenshot(path=str(shots_dir / "hero-desktop-zh-active.png"))
+
+    # Whitespace-only query hides #intro-status immediately.
+    page.fill("#intro-q", "   ")
+    assert page.is_hidden("#intro-status"), "#intro-status should hide immediately on whitespace-only query"
+    page.wait_for_timeout(180)
+    assert page.is_hidden("#intro-status")
 
     # Click hero quick-search chip: must scroll to #catalog, sync both inputs, and fire web search.
     assert page.evaluate("() => window.scrollY") == 0
@@ -135,12 +160,13 @@ def check_desktop_zh(browser, base_url: str, shots_dir: Path | None) -> int:
     assert page.input_value("#intro-q") == "分子动力学"
     assert abs(y_after_topic - y_before_topic) < 40, f"unexpected scroll jump on .quick-topics click: {y_before_topic} -> {y_after_topic}"
 
-    # Clicking #reset must clear both #search and #intro-q.
+    # Clicking #reset must clear both #search and #intro-q and hide #intro-status.
     page.click("#reset")
     assert page.input_value("#search") == ""
     assert page.input_value("#intro-q") == ""
+    assert page.is_hidden("#intro-status")
 
-    # Clicking #fav-open must also clear #intro-q.
+    # Clicking #fav-open must also clear #intro-q and hide #intro-status.
     page.evaluate("() => window.scrollTo(0, 0)")
     page.click('.hero-try [data-query="PubChem"]')
     page.wait_for_function("() => document.getElementById('intro-q').value === 'PubChem'", timeout=5000)
@@ -148,6 +174,22 @@ def check_desktop_zh(browser, base_url: str, shots_dir: Path | None) -> int:
     page.click("#fav-open")
     assert page.input_value("#search") == ""
     assert page.input_value("#intro-q") == ""
+    assert page.is_hidden("#intro-status")
+
+    # Re-enter PubChem from hero and click #intro-status to jump to #catalog, then verify #search -> #intro-q sync.
+    page.click("#reset")
+    page.evaluate("() => window.scrollTo(0, 0)")
+    page.fill("#intro-q", "PubChem")
+    page.wait_for_function("() => { const s = document.getElementById('intro-status'); return s && !s.hidden && s.textContent.includes('查看目录'); }", timeout=5000)
+    page.click("#intro-status")
+    page.wait_for_function("() => window.scrollY > 100 && Math.abs(document.getElementById('catalog').getBoundingClientRect().top) < 160", timeout=5000)
+
+    page.fill("#search", "ORCA")
+    assert page.input_value("#intro-q") == "ORCA", "typing in #search must sync to #intro-q"
+    page.press("#search", "Enter")
+    page.wait_for_function("() => window.MOLASTRIA_RESULTS?.q === 'ORCA'", timeout=5000)
+    assert page.input_value("#intro-q") == "ORCA"
+    assert not page.is_hidden("#intro-status")
 
     assert not errors, f"desktop ZH page errors: {errors}"
     ctx.close()
@@ -185,8 +227,30 @@ def check_desktop_en(browser, base_url: str, zh_basis_total: int, shots_dir: Pat
     assert btn_info["fullVisible"] and btn_info["shortHidden"], btn_info
     assert btn_info["fullText"] == "Search all resources", btn_info
 
+    # English placeholder differentiation and live #intro-status cue.
+    en_intro_ph = page.get_attribute("#intro-q", "placeholder") or ""
+    en_search_ph = page.get_attribute("#search", "placeholder") or ""
+    assert en_intro_ph != en_search_ph and not HAN_RE.search(en_search_ph), (en_intro_ph, en_search_ph)
+    assert page.is_hidden("#intro-status")
+
     if shots_dir:
         page.screenshot(path=str(shots_dir / "hero-desktop-en.png"))
+
+    page.fill("#intro-q", "PubChem")
+    page.wait_for_function("() => { const s = document.getElementById('intro-status'); return s && !s.hidden && /Found\\s+[\\d,]+\\s+match/.test(s.textContent || ''); }", timeout=5000)
+    en_status = page.text_content("#intro-status") or ""
+    assert "View catalogue ↓" in en_status and not HAN_RE.search(en_status), en_status
+    if shots_dir:
+        page.screenshot(path=str(shots_dir / "hero-desktop-en-active.png"))
+    page.click("#intro-status")
+    page.wait_for_function("() => window.scrollY > 100 && Math.abs(document.getElementById('catalog').getBoundingClientRect().top) < 160", timeout=5000)
+
+    # Bidirectional sync in EN mode.
+    page.fill("#search", "ORCA")
+    assert page.input_value("#intro-q") == "ORCA"
+    page.click("#reset")
+    assert page.is_hidden("#intro-status")
+    page.evaluate("() => window.scrollTo(0, 0)")
 
     # Clicking translated chip injects English query, scrolls to #catalog, and matches same count.
     page.click('.hero-try [data-query="Basis set"]')
@@ -257,6 +321,26 @@ def check_mobile(browser, base_url: str, lang: str, viewport: dict[str, int], sh
     if shots_dir and viewport["width"] == 390:
         page.screenshot(path=str(shots_dir / f"hero-mobile-{lang}.png"))
 
+    # Typing in #intro-q on mobile reveals #intro-status without shifting submit CTA or causing overflow.
+    page.fill("#intro-q", "PubChem")
+    page.wait_for_function("() => { const s = document.getElementById('intro-status'); return s && !s.hidden && s.textContent.trim().length > 0; }", timeout=5000)
+    active_mobile = page.evaluate(
+        """() => {
+            const btn = document.querySelector('#intro-search button[type="submit"]');
+            const inp = document.getElementById('intro-q');
+            const br = btn.getBoundingClientRect();
+            const ir = inp.getBoundingClientRect();
+            return {
+                sameRow: Math.abs((br.top + br.bottom) / 2 - (ir.top + ir.bottom) / 2) < 6,
+                overflow: document.documentElement.scrollWidth - window.innerWidth,
+            };
+        }"""
+    )
+    assert active_mobile["sameRow"], active_mobile
+    assert active_mobile["overflow"] <= 1, active_mobile
+    if shots_dir and viewport["width"] == 390:
+        page.screenshot(path=str(shots_dir / f"hero-mobile-{lang}-active.png"))
+
     # Mobile hero chip click scrolls to #catalog and syncs inputs.
     target_q = "Basis set" if lang == "en" else "基组"
     page.click(f'.hero-try [data-query="{target_q}"]')
@@ -265,6 +349,37 @@ def check_mobile(browser, base_url: str, lang: str, viewport: dict[str, int], sh
     assert page.input_value("#search") == target_q
 
     assert not errors, f"mobile {lang} ({viewport}) page errors: {errors}"
+    ctx.close()
+
+
+def check_initial_query_scroll(browser, base_url: str) -> None:
+    web_calls: list[str] = []
+    ctx = browser.new_context(viewport={"width": 1280, "height": 800}, color_scheme="light")
+    stub_external_routes(ctx, web_calls)
+    page = ctx.new_page()
+    errors: list[str] = []
+    page.on("pageerror", lambda err: errors.append(str(err)))
+
+    # Direct /?q=PubChem visit must render results and scroll to #catalog.
+    page.goto(f"{base_url}/index.html?q=PubChem", wait_until="networkidle")
+    wait_for_ready(page, expect_en=False)
+    page.wait_for_function("() => window.scrollY > 100 && Math.abs(document.getElementById('catalog').getBoundingClientRect().top) < 160", timeout=5000)
+    assert page.input_value("#intro-q") == "PubChem"
+    assert page.input_value("#search") == "PubChem"
+    assert not page.is_hidden("#intro-status")
+
+    first_record_id = page.get_attribute("#results [data-detail]", "data-detail")
+    assert first_record_id, "expected a detail record id for PubChem results"
+
+    # Direct /?q=PubChem#record-<id> visit must open the detail modal instead of scrolling away.
+    page2 = ctx.new_page()
+    page2.on("pageerror", lambda err: errors.append(str(err)))
+    page2.goto(f"{base_url}/index.html?q=PubChem#record-{first_record_id}", wait_until="networkidle")
+    page2.wait_for_function("() => document.getElementById('details')?.open === true", timeout=5000)
+    page2.wait_for_timeout(200)
+    assert page2.evaluate("() => window.scrollY") == 0, "expected #record-<id> deep link to keep scroll at top"
+
+    assert not errors, f"initial query scroll page errors: {errors}"
     ctx.close()
 
 
@@ -284,6 +399,8 @@ def main() -> int:
                 print(f"PASS desktop ZH (1280x800): hero scroll, quick-topics no-jump, reset/#fav-open sync, 基组={zh_basis_total}")
                 check_desktop_en(browser, base_url, zh_basis_total, args.screenshots)
                 print(f"PASS desktop EN (1280x800): data-query i18n, Basis set={zh_basis_total}, reset sync")
+                check_initial_query_scroll(browser, base_url)
+                print("PASS direct /?q=PubChem initial scroll & #record-<id> modal preservation")
                 check_mobile(browser, base_url, "zh", {"width": 390, "height": 844}, args.screenshots)
                 print("PASS mobile ZH (390x844): compact CTA label, aria-label, single-row, hero scroll")
                 check_mobile(browser, base_url, "en", {"width": 390, "height": 844}, args.screenshots)
