@@ -7269,5 +7269,6 @@
  "现在打开": "Open it now",
  "锁区 · 一次买断": "Locked section · one-time purchase",
  "请求内容必须是 JSON 对象": "The request body must be a JSON object.",
- "电荷和自旋多重度必须为整数，范围分别为 -2 到 2 和 1 到 4": "Charge and spin multiplicity must be integers between -2 and 2 and between 1 and 4, respectively."
+ "电荷和自旋多重度必须为整数，范围分别为 -2 到 2 和 1 到 4": "Charge and spin multiplicity must be integers between -2 and 2 and between 1 and 4, respectively.",
+ "在目录中筛选名称、摘要或关键词…": "Filter catalogue by name, excerpt, or keyword…"
 }
