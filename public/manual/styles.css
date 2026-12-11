@@ -1,9 +1,31 @@
 /* 说明讲解手册：阅读器样式沿用 atlas/styles.css（tools/build-seo.ts 也从那里取 .guide-article 规则），这里只放本页没有侧栏时的位置。 */
 .guide-toc{top:calc(var(--cr-layout-nav,76px) + 20px);max-height:calc(var(--cr-layout-height,100vh) - var(--cr-layout-nav,76px) - 40px)}
 .guide-toc button{min-height:44px}
+.guide-toc-toggle{display:none}
 .skip-link{z-index:1000}
 .skip-link:focus{top:calc(var(--cr-nav-height,76px) + 8px)}
-@media(max-width:600px){.guide-toc{max-height:180px}.reader-pagination{gap:8px}}
+/* 相关 MolAstria 工具导流条（位于正文与翻页之间） */
+.guide-modules{margin:0 0 24px;padding:14px 18px;border:1px solid var(--line);border-radius:10px;background:color-mix(in srgb,var(--accent-soft,var(--t-edf2e7)) 75%,var(--surface,var(--t-ffffff)));display:flex;flex-wrap:wrap;align-items:center;justify-content:space-between;gap:12px 20px}
+.guide-modules-head{font-size:13px;font-weight:600;color:var(--ink);white-space:nowrap}
+.guide-modules-links{display:flex;flex-wrap:wrap;align-items:stretch;gap:8px 14px;flex:1;justify-content:flex-end;min-width:0}
+.guide-mod-link{display:flex;flex-direction:column;gap:2px;padding:6px 10px;border-radius:7px;color:var(--ink-2);text-decoration:none;transition:background-color .15s,color .15s;min-width:0}
+.guide-mod-link:hover{background:color-mix(in srgb,var(--accent-soft,var(--t-e6edda)) 90%,transparent);color:var(--ink)}
+.guide-mod-name{font-size:13px;font-weight:500;color:var(--accent-text,var(--ink));display:inline-flex;align-items:center;gap:5px;white-space:nowrap}
+.guide-mod-link:hover .guide-mod-name{text-decoration:underline;text-underline-offset:3px}
+.guide-mod-desc{font-size:11.5px;line-height:1.45;color:var(--muted)}
+@media(max-width:600px){
+  .guide-toc-toggle{display:flex;align-items:center;justify-content:space-between;gap:10px;width:100%;min-height:44px;padding:10px 14px;border:1px solid var(--line);border-radius:8px;background:var(--surface-2,var(--t-edf1e5));color:var(--ink);font-size:12.5px;text-align:left}
+  .guide-toc-toggle-title{font-weight:600;overflow:hidden;text-overflow:ellipsis;white-space:nowrap;min-width:0}
+  .guide-toc-toggle-meta{flex-shrink:0;font-size:11.5px;color:var(--muted);display:inline-flex;align-items:center;gap:4px}
+  .guide-toc-chevron{display:inline-block;transition:transform .15s}
+  .guide-toc-toggle[aria-expanded="true"] .guide-toc-chevron{transform:rotate(180deg)}
+  .guide-toc:not(.is-open){display:none}
+  .guide-toc{max-height:200px}
+  .guide-modules{flex-direction:column;align-items:stretch;padding:12px 14px;gap:10px}
+  .guide-modules-links{justify-content:flex-start;flex-direction:column;gap:6px}
+  .guide-mod-link{padding:6px 8px;background:color-mix(in srgb,var(--surface,var(--t-ffffff)) 55%,transparent);border:1px solid color-mix(in srgb,var(--line) 70%,transparent)}
+  .reader-pagination{gap:8px}
+}
 /* 动手算（app.js 的 TRY，代码框是 viewer/pyrun.js） */
 .guide-try{margin:0 0 28px;padding:22px 0 4px;border-top:1px solid var(--line);color:var(--ink-2);font-size:14px;line-height:1.9;min-width:0}
 .guide-try-k{font:10px/1.7 var(--font-mono);letter-spacing:1.7px;color:var(--accent-text)}
@@ -11,4 +33,4 @@
 .guide-try>p{margin:8px 0}
 .guide-try-note{font-size:12px;color:var(--muted)}
 .guide-try-note a{color:var(--accent-text);text-decoration:underline;text-underline-offset:3px}
-@media print{.guide-try{display:none!important}}
+@media print{.guide-try,.guide-modules,.guide-toc-toggle{display:none!important}}
