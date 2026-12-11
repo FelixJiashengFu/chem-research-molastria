@@ -1136,15 +1136,45 @@
     if (upUnseen()) acctBtn.insertAdjacentHTML('beforeend', `<i class="cr-up-dot" aria-hidden="true"></i>`);
     if (!acctPop.hidden) fillAcct();
   }
+  const acctDesktop = !!(window.__MOLASTRIA_DESKTOP__ || window.__TAURI__ || window.__TAURI_INTERNALS__);
+  let acctGoogleReady = false, acctGoogleChecked = false, acctGoogleCheck = null;
+  const acctGuestDesc = () => (acctGoogleReady && !acctDesktop
+    ? L('支持 Google 或邮箱 6 位验证码登录，不需要密码。所有内容不登录也能看。', 'Sign in with Google or a 6-digit email code, no password. Everything on the site works without an account too.')
+    : L('邮箱收一个 6 位验证码就能登录，不需要密码。所有内容不登录也能看。', 'A 6-digit code by email, no password. Everything on the site works without an account too.'));
+  function checkAcctGoogle(loadScripts) {
+    if (acctDesktop) { acctGoogleChecked = true; return Promise.resolve(false); }
+    if (acctGoogleChecked) return Promise.resolve(acctGoogleReady);
+    if (!acctGoogleCheck) {
+      const ready = window.MolAstriaAccount?.googleOn
+        ? Promise.resolve(window.MolAstriaAccount)
+        : loadScripts
+          ? (window.MOLASTRIA_PAY ? Promise.resolve() : addScript('pay/config.js'))
+            .then(() => window.MolAstriaAccount || addScript('pay/account.js'))
+            .then(() => window.MolAstriaAccount)
+          : null;
+      if (!ready) return Promise.resolve(false);
+      acctGoogleCheck = ready
+        .then((A) => (A?.enabled && A.googleOn ? A.googleOn() : false))
+        .catch(() => false)
+        .then((on) => {
+          const prev = acctGoogleReady;
+          acctGoogleReady = !!on;
+          acctGoogleChecked = true;
+          if (acctGoogleReady && !prev && !acctPop.hidden && !readAccount()) {
+            const sm = acctPop.querySelector('.cr-ap-head small');
+            if (sm) sm.textContent = acctGuestDesc();
+          }
+          return acctGoogleReady;
+        });
+    }
+    return acctGoogleCheck;
+  }
   function fillAcct() {
     const a = readAccount();
     if (!a) {
-      const desktop = !!(window.__MOLASTRIA_DESKTOP__ || window.__TAURI__ || window.__TAURI_INTERNALS__);
       const here = /^https?:$/.test(location.protocol) && !/\/pro\/account\.html$/.test(location.pathname) ? location.pathname + location.search + location.hash : '';
       const signInHref = here ? `${link('pro/account.html')}?next=${encodeURIComponent(here)}` : link('pro/account.html');
-      const desc = desktop
-        ? L('邮箱收一个 6 位验证码就能登录，不需要密码。所有内容不登录也能看。', 'A 6-digit code by email, no password. Everything on the site works without an account too.')
-        : L('支持 Google 或邮箱 6 位验证码登录，不需要密码。所有内容不登录也能看。', 'Sign in with Google or a 6-digit email code, no password. Everything on the site works without an account too.');
+      const desc = acctGuestDesc();
       acctPop.innerHTML = `<div class="cr-ap-head"><span class="cr-avatar cr-ghost" aria-hidden="true">${person}</span><div><b>${L('登录 MolAstria', 'Sign in to MolAstria')}</b><small>${desc}</small></div></div>`
         + `<a class="cr-ap-go" href="${signInHref}">${L('登录', 'Sign in')}</a>`
         + `<div class="cr-ap-list">${upRow()}${apRow('pro/index.html', IC.star, L('Pro 支持者', 'Pro supporter'), L('支持 MolAstria，AI 托管额度和在线模型次数更多', 'Support MolAstria and get more hosted AI and online-model runs'))}`
@@ -1198,7 +1228,11 @@
     acctBtn.setAttribute('aria-expanded', 'true');
     requestAnimationFrame(() => acctPop.classList.add('open'));
     acctDlg.open(acctBtn, () => acctPop.querySelector('a, button'));
+    if (!readAccount() && !acctGoogleChecked) checkAcctGoogle(true);
   }
+  const warmAcctGoogle = () => { if (!readAccount() && window.MolAstriaAccount?.googleOn) checkAcctGoogle(false); };
+  if (document.readyState === 'loading') document.addEventListener('DOMContentLoaded', warmAcctGoogle, { once: true });
+  else warmAcctGoogle();
   function closeAcct(focusBack) {
     if (!acctPop || acctPop.hidden) return;
     acctPop.classList.remove('open');

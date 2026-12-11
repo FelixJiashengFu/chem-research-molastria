@@ -45,6 +45,7 @@
   }
   const signedIn = (r) => (r.token ? store(r.token, r.account) : r);
   const updated = (a) => store(null, a);
+  let googlePromise = null, googleApi = '';
 
   window.MolAstriaAccount = {
     get enabled() { return !!api(); },
@@ -53,9 +54,17 @@
     start: (email, card) => call('/auth/start', { method: 'POST', auth: false, body: { email, card: card || undefined, lang: document.documentElement.lang === 'en' ? 'en' : 'zh' } }),
     verify: (email, code) => call('/auth/verify', { method: 'POST', auth: false, body: { email, code } }).then((r) => signedIn(r)),
     fromCheckout: (sessionId) => call('/auth/checkout', { method: 'POST', auth: false, body: { session_id: sessionId } }).then((r) => signedIn(r)),
-    // 用 Google 登录：googleOn() 问账号服务开通了没有；googleUrl(back) 是按钮要去的地址（先到账号服务、再到 Google，最后回到 back，
+    // 用 Google 登录：googleOn() 问账号服务开通了没有（同一次页面载入内共用同一个 Promise）；googleUrl(back) 是按钮要去的地址（先到账号服务、再到 Google，最后回到 back，
     // # 后面带一次性交接码）；googleFinish(交接码) 换成登录令牌。
-    googleOn: () => call('/auth/google', { auth: false }).then((r) => !!r.on).catch(() => false),
+    googleOn: () => {
+      const base = api();
+      if (!base) return Promise.resolve(false);
+      if (!googlePromise || googleApi !== base) {
+        googleApi = base;
+        googlePromise = call('/auth/google', { auth: false }).then((r) => !!r.on).catch(() => false);
+      }
+      return googlePromise;
+    },
     googleUrl: (back) => `${api()}/auth/google/start?back=${encodeURIComponent(back)}&lang=${document.documentElement.lang === 'en' ? 'en' : 'zh'}`,
     googleFinish: (handoff) => call('/auth/google/finish', { method: 'POST', auth: false, body: { handoff } }).then((r) => signedIn(r)),
     signOut: () => (token() ? call('/auth/signout', { method: 'POST' }).catch(() => {}) : Promise.resolve()).finally(clear),

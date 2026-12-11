@@ -4,6 +4,7 @@
   const $ = (id) => document.getElementById(id);
   const T = (s) => window.ChemI18n?.t(s) ?? s;
   const en = () => document.documentElement.lang === 'en';
+  const L = (zh, e) => (en() ? e : zh);
   const A = window.MolAstriaAccount;
   const PAY = window.MOLASTRIA_PAY || {};
   const EMAIL = /^[^\s@]+@[^\s@]+\.[^\s@]+$/;
@@ -17,13 +18,64 @@
     } catch { return ''; }
   };
   const nextUrl = safeNext(new URLSearchParams(location.search).get('next'));
+  const NEXT_LABELS = [
+    ['/chat', ['讨论室', 'Discussion rooms']],
+    ['/models', ['模型接口', 'Model API']],
+    ['/digest', ['每周精选', 'Weekly Picks']],
+    ['/api', ['开放数据接口', 'Open Data API']],
+    ['/me', ['我的学习', 'My Study']],
+    ['/lab', ['AI 实验室', 'AI Lab']],
+    ['/learn', ['研习台', 'Study Desk']],
+    ['/code', ['开源代码台', 'Code Desk']],
+    ['/workbench', ['计算工作台', 'Workbench']],
+    ['/paper', ['论文工坊', 'Paper Studio']],
+    ['/extract', ['文献信息抽取', 'Literature Extractor']],
+    ['/shelf', ['书架', 'Bookshelf']],
+    ['/review', ['复习卡片', 'Flashcards']],
+    ['/pet', ['小宠物', 'Pets']],
+    ['/manual', ['讲解手册', 'Handbook']],
+    ['/atlas', ['数据库', 'Databases']],
+    ['/radar', ['预印本雷达', 'Preprint Radar']],
+    ['/hub', ['论文与社区', 'Papers & Community']],
+    ['/pro', ['Pro 页面', 'MolAstria Pro']],
+  ];
+  const nextSection = (url) => {
+    if (!url) return null;
+    try {
+      const path = new URL(url, location.origin).pathname;
+      if (path === '/' || path === '/index.html') return ['首页', 'Home'];
+      for (const [prefix, pair] of NEXT_LABELS) {
+        if (path === prefix || path.startsWith(`${prefix}/`)) return pair;
+      }
+      return ['刚才浏览的页面', 'the page you came from'];
+    } catch { return null; }
+  };
+  const nextLabel = nextSection(nextUrl);
   const date = (s) => new Date(s * 1000).toLocaleDateString(en() ? 'en-CA' : 'zh-CN', { year: 'numeric', month: 'long', day: 'numeric' });
   let account = null, pendingEmail = '', pendingCard = '', cardsLoaded = false, missesLoaded = false, growthLoaded = false, fresh = new Set(), digestState = null, digestAsked = false, keysAsked = false, keyRows = null, keyUse = null;
 
   const esc = (v) => String(v ?? '').replace(/[&<>"]/g, (c) => `&#${c.charCodeAt(0)};`);
   // Pro that comes from a VIP card or the admin grant rather than a Stripe subscription
   const gifted = (a) => !!a.grant && a.role === 'pro' && !a.cycle;
-  const show = (which) => ['acct-off', 'acct-login', 'acct-main'].forEach((id) => { $(id).hidden = id !== which; });
+  function paintLoginContext() {
+    const onLogin = !$('acct-login').hidden && $('card-field').hidden;
+    const showNext = onLogin && !!nextLabel;
+    const eyebrow = $('acct-eyebrow');
+    if (eyebrow) eyebrow.textContent = showNext ? 'MOLASTRIA' : 'MOLASTRIA PRO';
+    const nextEl = $('login-next'), freeEl = $('login-free');
+    if (nextEl) {
+      nextEl.hidden = !showNext;
+      if (showNext) nextEl.textContent = L(`登录完成后会返回「${nextLabel[0]}」。`, `After signing in, you’ll return to ${nextLabel[1]}.`);
+    }
+    if (freeEl) {
+      freeEl.hidden = !showNext;
+      if (showNext) freeEl.textContent = L('站内阅读和讨论室都免费，不需要开通 Pro；免费账号即可在讨论室发言。', 'Reading and discussion rooms are free with no Pro plan required. A free account unlocks chat posting.');
+    }
+  }
+  const show = (which) => {
+    ['acct-off', 'acct-login', 'acct-main'].forEach((id) => { $(id).hidden = id !== which; });
+    paintLoginContext();
+  };
   const say = (el, text, tone = '') => { el.textContent = text; el.className = `co-msg ${tone}`; };
 
   function planLine(a) {
@@ -144,6 +196,7 @@
     $('login-sub').hidden = !on;
     if (on) $('login-h').textContent = T('用 VIP 卡开通 Pro');
     googleBox();
+    paintLoginContext();
   }
   $('card-toggle').addEventListener('click', () => { cardMode(true); $('login-card').focus(); });
   function codeStep(on) {
@@ -527,5 +580,5 @@
   }
   init();
   // Re-render dates and labels when the language switches without a reload.
-  document.addEventListener('chemhub:i18n', () => { if (account) paint(account); if (cardRows.length) renderCards(cardRows); if (keyRows) renderKeys({ keys: keyRows, ...(keyUse || {}) }); if (digestState) renderDigest(); renderSync(); if (!$('card-field').hidden) cardMode(true); });
+  document.addEventListener('chemhub:i18n', () => { if (account) paint(account); if (cardRows.length) renderCards(cardRows); if (keyRows) renderKeys({ keys: keyRows, ...(keyUse || {}) }); if (digestState) renderDigest(); renderSync(); if (!$('card-field').hidden) cardMode(true); else googleBox(); paintLoginContext(); });
 })();
