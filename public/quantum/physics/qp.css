@@ -4,7 +4,7 @@
 .qp-time{list-style:none;margin:12px 0 0;padding:4px 2px 12px;display:grid;grid-auto-flow:column;grid-auto-columns:minmax(220px,250px);gap:12px;overflow-x:auto;scroll-snap-type:x proximity;overscroll-behavior-x:contain}
 .qp-time li{scroll-snap-align:start;position:relative;padding:14px 14px 12px;border:1px solid var(--line);border-top:3px solid var(--fm-c,var(--gold));border-radius:8px;background:var(--surface);display:flex;flex-direction:column;gap:8px}
 .qp-time li>p{margin:0;font-size:13.5px;line-height:1.55;color:var(--ink)}
-.qp-year{font:600 22px/1 var(--font-num,inherit);color:var(--fm-c,var(--gold))}
+.qp-year{font:600 22px/1 var(--font-num,inherit);color:var(--fm-c,var(--gold-ink))}
 .qp-time .qp-time-ref{font-size:12px;color:var(--muted);margin-top:auto}
 .qp-time .qp-time-ref a{color:var(--accent-text);word-break:break-word}
 .qp-time .fm-chip{align-self:flex-start}
@@ -32,7 +32,7 @@
 .qp-link{font-size:13px;color:var(--muted)}
 .qp-hall{font-weight:600;color:var(--accent-text)}
 .qp-hall[data-soon]{color:var(--muted);font-weight:500}
-.qp-hall[data-hall=physics]{color:color-mix(in srgb,var(--gold) 70%,var(--ink))}
+.qp-hall[data-hall=physics]{color:var(--gold-ink)}
 .qp-hall[data-hall=computing]{color:color-mix(in srgb,var(--info) 80%,var(--ink))}
 .qp-hall[data-hall=algorithms]{color:color-mix(in srgb,var(--violet,var(--info)) 80%,var(--ink))}
 .qp-hall[data-hall=biology]{color:color-mix(in srgb,var(--ok) 80%,var(--ink))}

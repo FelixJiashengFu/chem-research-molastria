@@ -3,13 +3,14 @@
 html{scroll-behavior:smooth;scroll-padding-top:calc(var(--cr-nav-height,64px) + 16px)}
 body{margin:0;background:var(--paper);color:var(--ink);font:14px/1.75 var(--font-sans)}
 button,input,select{font:inherit;color:inherit}
+select{background:var(--surface);color:var(--ink)}
 a{color:var(--accent-text)}
 [hidden]{display:none!important}
 a:focus-visible,button:focus-visible,input:focus-visible,select:focus-visible,summary:focus-visible,canvas:focus-visible{outline:3px solid var(--gold);outline-offset:2px}
 .skip{position:fixed;top:-100px;left:16px;background:var(--accent);color:var(--accent-ink);padding:10px 14px;z-index:1000}
 .skip:focus{top:calc(var(--cr-nav-height,64px) + 8px)}
 main{max-width:1280px;margin:0 auto;padding:0 40px}
-:root{--fs-gold-text:color-mix(in srgb,var(--gold) 68%,var(--ink))} /* small gold numerals: blended toward the ink colour for AA contrast in both themes */
+:root{--fs-gold-text:var(--gold-ink)} /* small gold numerals: uses text-safe --gold-ink for AA contrast in both themes */
 .eyebrow{font-size:11px;letter-spacing:2px;font-weight:700;color:var(--muted);margin:0 0 12px}
 .muted{color:var(--muted)}
 .button{display:inline-flex;align-items:center;justify-content:center;gap:8px;min-height:40px;padding:8px 16px;border:1px solid var(--line-strong);border-radius:4px;background:var(--surface);color:var(--ink);text-decoration:none;cursor:pointer;font-size:13px;font-weight:500}
@@ -68,7 +69,7 @@ math{font-family:"Cambria Math","STIX Two Math","Latin Modern Math","Noto Sans M
 .fs-pillar-grid{display:grid;grid-template-columns:repeat(auto-fit,minmax(220px,1fr));gap:12px}
 .fs-pillar{display:flex;flex-direction:column;gap:6px;padding:16px;border:1px solid var(--line);border-radius:6px;background:var(--surface);text-decoration:none;color:var(--ink);transition:border-color .15s,transform .15s}
 .fs-pillar:hover{border-color:var(--accent-2);transform:translateY(-1px)}
-.fs-pillar .fs-num{font:600 22px/1 var(--font-num);color:var(--gold)}
+.fs-pillar .fs-num{font:600 22px/1 var(--font-num);color:var(--gold-ink)}
 .fs-pillar h3{margin:4px 0 0;font-size:15.5px;line-height:1.45}
 .fs-pillar p{margin:0;font-size:13px;color:var(--ink-2);flex:1}
 .fs-pillar .fs-more{font-size:12.5px;font-weight:600;color:var(--accent-text)}
@@ -117,7 +118,7 @@ math{font-family:"Cambria Math","STIX Two Math","Latin Modern Math","Noto Sans M
 .fs-dir-grid{display:grid;grid-template-columns:repeat(auto-fit,minmax(330px,1fr));gap:14px;align-items:start}
 .fs-dir{border:1px solid var(--line);border-radius:6px;background:var(--surface);padding:18px}
 .fs-dir-top{display:flex;justify-content:space-between;align-items:flex-start;gap:10px}
-.fs-dir .fs-num{font:600 26px/1 var(--font-num);color:var(--gold)}
+.fs-dir .fs-num{font:600 26px/1 var(--font-num);color:var(--gold-ink)}
 .fs-dir h3{margin:8px 0 2px;font-size:16px;line-height:1.45}
 .fs-dir .fs-en{margin:0 0 6px;font:italic 13px/1.45 var(--font-num);color:var(--muted)}
 .fs-dir .fs-tag{margin:0 0 10px;font-size:13px;color:var(--ink-2)}

@@ -1,8 +1,8 @@
 /* 愿景页（/vision/）：只用 shared-nav.css 的变量。第一部分（原文）是书页式的衬线排版，第二部分（展望）是卡片。 */
-body{margin:0}
+body{margin:0;background:var(--paper);color:var(--ink)}
 .vision{max-width:820px;margin:0 auto;padding:44px 24px 72px}
 .vision a{color:var(--accent-text)}
-.vision .eyebrow{margin:0 0 8px;font-size:12px;letter-spacing:2.6px;color:var(--gold);text-transform:uppercase}
+.vision .eyebrow{margin:0 0 8px;font-size:12px;letter-spacing:2.6px;color:var(--gold-ink);text-transform:uppercase}
 
 .vs-hero{text-align:center;padding:8px 0 22px}
 .vs-mark{width:min(240px,72%);height:auto;color:var(--gold);display:block;margin:0 auto 12px}
@@ -21,7 +21,7 @@ html[lang=en] .vs-sub{font-family:var(--font-num);font-style:italic}
 .vs-jump a:hover{color:var(--ink);box-shadow:inset 0 0 0 1px var(--gold)}
 .vs-jump a.vs-jump-o{color:var(--accent-text);box-shadow:inset 0 0 0 1px color-mix(in srgb,var(--accent-2) 50%,transparent)}
 .vs-bi{position:absolute;top:12px;right:14px;font:inherit;font-size:12px;padding:3px 10px;border-radius:99px;border:1px solid var(--line-strong);background:var(--surface);color:var(--ink-2);cursor:pointer}
-.vs-bi[aria-pressed=true]{border-color:var(--gold);color:var(--gold)}
+.vs-bi[aria-pressed=true]{border-color:var(--gold);color:var(--gold-ink)}
 .vs-guide:has(.vs-bi) p{padding-right:82px}
 
 .vs-label{font-size:12px;letter-spacing:2px;color:var(--muted);text-transform:uppercase;margin:0 0 6px;text-align:center}
@@ -32,7 +32,7 @@ html[lang=en] .vs-sub{font-family:var(--font-num);font-style:italic}
 .vs-part h3{display:flex;align-items:baseline;flex-wrap:wrap;gap:4px 12px;margin:0 0 14px;font-family:var(--font-serif);font-size:19px;font-weight:600;color:var(--ink)}
 html[lang=en] .vs-part h3{font-family:var(--font-num)}
 .vs-part h3 small{font:italic 400 13px var(--font-num);color:var(--muted)}
-.vs-num{font:400 22px/1 var(--font-num);color:var(--gold);min-width:30px}
+.vs-num{font:400 22px/1 var(--font-num);color:var(--gold-ink);min-width:30px}
 .vs-para{margin:0 0 14px}
 .vs-para p{margin:0;font-family:var(--font-serif);font-size:16px;line-height:2;color:var(--ink-2)}
 html[lang=en] .vs-para p{font-family:var(--font-num);font-size:16.5px;line-height:1.8}
@@ -43,7 +43,7 @@ html[lang=en] .vs-key p{font-style:italic;font-size:17.5px}
 .vs-essay.bi .vs-key p.vs-en{padding-left:16px}
 .vs-src{display:inline-flex;align-items:center;gap:3px;font-family:var(--font-sans);font-size:12.5px;padding:0 8px;border-radius:99px;background:var(--gold-soft);color:var(--ink-2)!important;text-decoration:none;white-space:nowrap;vertical-align:1px}
 .vs-src:hover{box-shadow:inset 0 0 0 1px var(--gold)}
-.vs-sign{max-width:660px;margin:28px auto 0;text-align:right;font:italic 400 17px var(--font-num);color:var(--gold)}
+.vs-sign{max-width:660px;margin:28px auto 0;text-align:right;font:italic 400 17px var(--font-num);color:var(--gold-ink)}
 .vs-note{max-width:660px;margin:6px auto 0;text-align:right;font-size:12px;color:var(--muted)}
 
 .vs-eras{margin:22px 0 22px;padding:0}
@@ -53,7 +53,7 @@ html[lang=en] .vs-key p{font-style:italic;font-size:17.5px}
 .vs-eras li.now{min-height:122px;border:2px solid var(--gold);background:linear-gradient(180deg,var(--gold-soft),var(--surface))}
 .vs-eras b{font-size:13.5px;color:var(--ink)}
 .vs-eras span{font-size:12px;line-height:1.5;color:var(--muted)}
-.vs-eras li.now b::after{content:" 2.5";font:400 13px var(--font-num);color:var(--gold)}
+.vs-eras li.now b::after{content:" 2.5";font:400 13px var(--font-num);color:var(--gold-ink)}
 .vs-eras figcaption{font-size:11.5px;color:var(--muted);margin-top:8px;text-align:center}
 
 /* 第二部分：展望 */
@@ -69,7 +69,7 @@ html[lang=en] .vo h2{font-family:var(--font-num)}
 .vo-idea .vo-tag{background:var(--surface-2);color:var(--muted);box-shadow:inset 0 0 0 1px var(--line-strong)}
 .vo-grid{display:grid;grid-template-columns:repeat(2,minmax(0,1fr));gap:12px}
 .vo-card{background:var(--surface);border:1px solid var(--line);border-radius:12px;padding:14px 16px 12px;min-width:0}
-.vo-n{margin:0;font:400 15px var(--font-num);color:var(--gold)}
+.vo-n{margin:0;font:400 15px var(--font-num);color:var(--gold-ink)}
 .vo-card h3{margin:2px 0 6px;font-size:16.5px;color:var(--ink)}
 .vo-card blockquote{margin:0 0 10px;padding:6px 10px;border-left:2px solid var(--gold);background:var(--gold-soft);border-radius:0 8px 8px 0}
 .vo-card blockquote p{margin:0;font-family:var(--font-serif);font-size:13.5px;line-height:1.7;color:var(--ink-2)}

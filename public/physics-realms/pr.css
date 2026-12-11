@@ -20,9 +20,9 @@ main{max-width:1320px;margin:0 auto;padding:0 40px}
 
 /* 分支的颜色 */
 :root{
-  --pr-classical:#94642a;--pr-em:#a7780a;--pr-thermo:#bb532b;--pr-rel:#3767a3;--pr-quantum:#6a55a6;--pr-chem:#2c7848;
+  --pr-classical:#94642a;--pr-em:#7a5506;--pr-thermo:#bb532b;--pr-rel:#3767a3;--pr-quantum:#6a55a6;--pr-chem:#2c7848;
   --pr-qft:#a03a74;--pr-cm:#1c7676;--pr-cosmo:#56677e;--pr-complex:#647f1f;--pr-frontier:#3a3f3c;
-  --pr-gold-text:color-mix(in srgb,var(--gold) 68%,var(--ink));
+  --pr-gold-text:var(--gold-ink);
   --pr-canvas:var(--surface)}
 :root[data-theme=dark]{
   --pr-classical:#d9a35f;--pr-em:#e6c04f;--pr-thermo:#f08a5d;--pr-rel:#86aee0;--pr-quantum:#b3a3e3;--pr-chem:#7cc493;

@@ -1,6 +1,6 @@
 /* 数学基础与探索：在 fundamental.css 的版式上加梯队配色、关系图、路线、详解阅读器和卡片。只用 shared-nav.css 的颜色变量，深浅主题都生效。
    宽元素都要能在约 520 px 的排版宽度里放下（Tт 放大时），关系图在窄屏上横向滚动。 */
-:root{--fm-t1:var(--gold);--fm-t2:var(--info);--fm-t3:var(--violet)}
+:root{--fm-t1:var(--gold-ink);--fm-t2:var(--info);--fm-t3:var(--violet)}
 [data-tier="1"]{--fm-c:var(--fm-t1)}
 [data-tier="2"]{--fm-c:var(--fm-t2)}
 [data-tier="3"]{--fm-c:var(--fm-t3)}
@@ -121,7 +121,7 @@ a.fm-chip:hover{background:color-mix(in srgb,var(--fm-c,var(--accent)) 18%,trans
 .fm-book,.fm-video{padding:12px 14px;border:1px solid var(--line);border-radius:8px;background:var(--paper)}
 .fm-tags{display:flex;flex-wrap:wrap;gap:5px;margin-bottom:6px}
 .fm-tag{font-size:11px;font-weight:600;padding:2px 7px;border-radius:4px;background:var(--surface-2);color:var(--ink-2);line-height:1.5}
-.fm-tag[data-role=main]{background:color-mix(in srgb,var(--gold) 20%,transparent);color:color-mix(in srgb,var(--gold) 70%,var(--ink))}
+.fm-tag[data-role=main]{background:var(--gold-soft);color:var(--gold-ink)}
 .fm-tag[data-role=chem]{background:color-mix(in srgb,var(--ok) 15%,transparent);color:color-mix(in srgb,var(--ok) 75%,var(--ink))}
 .fm-tag[data-role=paper]{background:color-mix(in srgb,var(--info) 15%,transparent);color:color-mix(in srgb,var(--info) 75%,var(--ink))}
 .fm-free{background:color-mix(in srgb,var(--ok) 18%,transparent);color:color-mix(in srgb,var(--ok) 75%,var(--ink))}

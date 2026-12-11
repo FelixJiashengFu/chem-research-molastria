@@ -14,7 +14,7 @@ a:focus-visible,button:focus-visible{outline:3px solid var(--gold);outline-offse
 .dg-lead{max-width:34em;margin:18px auto 0;color:var(--ink-2);font-size:16px;line-height:1.9}
 .dg-issue{display:inline-flex;align-items:center;gap:10px;margin:22px 0 0;padding:6px 16px;border:1px solid color-mix(in srgb,var(--gold) 45%,transparent);border-radius:999px;background:var(--gold-soft);font-size:13.5px;color:var(--ink)}
 .dg-issue:empty{display:none}
-.dg-issue b{font:600 14px/1 var(--font-num);color:color-mix(in srgb,var(--gold) 70%,var(--ink))}
+.dg-issue b{font:600 14px/1 var(--font-num);color:var(--gold-ink)}
 
 .dg-letter{margin-top:22px;padding:34px 38px 30px;border:1px solid var(--line);border-radius:18px;background:var(--surface);box-shadow:var(--shadow)}
 .dg-overview{position:relative;margin:0 0 26px;padding:0 0 22px;border-bottom:1px solid var(--line);font:500 17px/1.95 var(--font-serif);color:var(--ink)}
@@ -23,7 +23,7 @@ a:focus-visible,button:focus-visible{outline:3px solid var(--gold);outline-offse
 .dg-picks{list-style:none;margin:0;padding:0;counter-reset:pick}
 .dg-pick{position:relative;display:grid;grid-template-columns:52px minmax(0,1fr);gap:0 16px;padding:20px 0;border-top:1px dashed var(--line)}
 .dg-pick:first-child{border-top:0;padding-top:6px}
-.dg-pick::before{counter-increment:pick;content:counter(pick,decimal-leading-zero);font:500 30px/1.1 var(--font-num);color:var(--gold)}
+.dg-pick::before{counter-increment:pick;content:counter(pick,decimal-leading-zero);font:500 30px/1.1 var(--font-num);color:var(--gold-ink)}
 .dg-meta{display:flex;flex-wrap:wrap;align-items:center;gap:8px;margin:0 0 4px;font-size:12.5px;color:var(--muted)}
 .dg-src{padding:1px 9px;border:1px solid var(--line-strong);border-radius:999px;font-weight:600;color:var(--ink-2)}
 .dg-title{margin:0;font:600 18px/1.5 var(--font-num);color:var(--ink)}

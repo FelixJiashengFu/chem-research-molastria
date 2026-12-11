@@ -1,6 +1,6 @@
 /* 量子算法：在 fundamental.css 和 math/fm.css 的版式上，加证据等级、加速账本、线路模拟器和资源表。
    只用 shared-nav.css 的颜色变量，深浅主题都生效；宽元素都能在约 520 px 的排版宽度里放下（表格和线路横向滚动）。 */
-:root{--fm-t1:var(--gold);--fm-t2:var(--info);--fm-t3:var(--violet)}
+:root{--fm-t1:var(--gold-ink);--fm-t2:var(--info);--fm-t3:var(--violet)}
 .fm-app rect{fill:var(--accent-soft);stroke:var(--accent-2);stroke-width:1.6}
 .fm-app text{font-size:13.5px;fill:var(--accent-text)}
 
@@ -72,7 +72,7 @@
 .qa-bar .qa-p{text-align:right;color:var(--ink)}
 .qa-bar .qa-ph{display:flex;align-items:center;gap:5px;color:var(--muted)}
 .qa-bar .qa-ph svg{flex:none}
-.qa-bar[data-zero]{opacity:.45}
+.qa-bar[data-zero] code,.qa-bar[data-zero] .qa-p{color:var(--muted)}
 .qa-legend-mini{display:flex;flex-wrap:wrap;gap:4px 14px;margin-top:6px;font-size:12px;color:var(--muted)}
 .qa-legend-mini i{display:inline-block;width:14px;height:8px;border-radius:2px;margin-right:5px;vertical-align:middle}
 

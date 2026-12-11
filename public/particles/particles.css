@@ -126,6 +126,10 @@ body.pt-page {
   opacity: .78;
 }
 
+.pt-preset.is-active small {
+  opacity: 1;
+}
+
 .pt-actions {
   display: flex;
   align-items: center;

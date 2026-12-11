@@ -22,7 +22,7 @@
   };
   const CSS = `
     :host{display:block;max-width:560px;margin:16px 0;font:14px/1.6 system-ui,-apple-system,"Segoe UI","PingFang SC","Microsoft YaHei",sans-serif;text-align:left;
-      --bg:#fffdf8;--ink:#17231f;--ink2:#3c4a45;--muted:#6b7772;--line:#e2ddd0;--accent:#173f34;--gold:#9a7424;--chip:#f1ecdf}
+      --bg:#fffdf8;--ink:#17231f;--ink2:#3c4a45;--muted:#6b7772;--line:#e2ddd0;--accent:#173f34;--gold:#745420;--chip:#f1ecdf}
     :host([data-theme=dark]){--bg:#111a17;--ink:#eef2ee;--ink2:#c5cfc9;--muted:#8d9a94;--line:#27332e;--accent:#9ed3bd;--gold:#d9b25c;--chip:#1b2622}
     @media(prefers-color-scheme:dark){:host(:not([data-theme=light])){--bg:#111a17;--ink:#eef2ee;--ink2:#c5cfc9;--muted:#8d9a94;--line:#27332e;--accent:#9ed3bd;--gold:#d9b25c;--chip:#1b2622}}
     *{box-sizing:border-box}
