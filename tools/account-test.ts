@@ -1444,6 +1444,7 @@ const fakeChat = {
       chatSeen.push({ path, who, ...(body !== undefined ? { body } : {}), proto: req.headers.get("Sec-WebSocket-Protocol"), names: [...req.headers.keys()].sort() });
       if (path === "/summary") return Response.json({ state: "on", online: 3, rooms: 7, top: [], latest: [{ room: "lobby", title: "大厅", title_en: "Lobby", name: "阿澈", text: "你好", t: 1 }] });
       if (path === "/pending") return Response.json({ reports: chatReports });
+      if (path === "/reconcile") return new Response(null, { status: 204 });
       if (path === "/revoke") return Response.json({ dropped: 0, demoted: 0 });
       return Response.json({ upgraded: true }); // a real one answers 101; Deno cannot build that response
     },
@@ -2343,7 +2344,7 @@ await test("security: planFromStripe escapes quotes and backslashes in customers
   }
 });
 
-await test("security: chatRoute passes sid/exp/aexp; signout, session eviction, and chatCron notify ChatHub /revoke", async () => {
+await test("security: chatRoute passes session deadlines, signout and eviction notify the hub, and cron reconciles live sessions", async () => {
   const sha = async (s: string) => [...new Uint8Array(await crypto.subtle.digest("SHA-256", new TextEncoder().encode(s)))].map((b) => b.toString(16).padStart(2, "0")).join("");
   env.CHAT = fakeChat;
   try {
@@ -2393,15 +2394,12 @@ await test("security: chatRoute passes sid/exp/aexp; signout, session eviction, 
     const firstHash = await sha(tokens[0]);
     eq(chatSeen.map((c) => [c.path, c.body]), [["/revoke", { sids: [firstHash] }]], "oldest session hash revoked on eviction");
 
-    // 5. chatCron syncs active adminUids to /revoke.
+    // 5. Cron also checks idle sessions when report email is disabled.
     chatSeen.length = 0;
     env.CHAT_REPORT_MAIL = "0";
     await tick("send");
     delete env.CHAT_REPORT_MAIL;
-    const revCall = chatSeen.find((c) => c.path === "/revoke");
-    if (!revCall || !Array.isArray(revCall.body?.adminUids) || !revCall.body.adminUids.includes(adminWho.uid)) {
-      throw new Error(`expected chatCron to sync adminUids including ${adminWho.uid}: ${JSON.stringify(chatSeen)}`);
-    }
+    eq(chatSeen.map((c) => c.path), ["/reconcile"]);
   } finally {
     delete env.CHAT;
     delete env.CHAT_STATE;

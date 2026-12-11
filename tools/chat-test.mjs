@@ -28,7 +28,8 @@ const HOUR = 3_600_000, DAY = 24 * HOUR;
 
 function world(env = {}) {
   const sqlite = new DatabaseSync(':memory:');
-  const w = { sqlite, env: { ...env }, t: Date.UTC(2026, 10, 11, 12), socks: new Set(), log: [], fail: null };
+  const w = { sqlite, env: { ...env }, t: Date.UTC(2026, 10, 11, 12), socks: new Set(), sessions: new Map(), log: [], fail: null };
+  w.withSession = (_ws, a, apply) => apply(w.sessions.get(a.sid));
   w.sql = (q, ...p) => {
     if (w.fail && w.fail.test(q)) throw new Error('storage says no');
     w.log.push(q);
@@ -39,7 +40,7 @@ function world(env = {}) {
     try { const out = fn(); sqlite.exec('COMMIT'); return out; } catch (e) { sqlite.exec('ROLLBACK'); throw e; }
   };
   /** What a wake after hibernation is: a new Hub over the same storage and the same sockets. */
-  w.wake = () => { w.hub = new Hub({ sql: w.sql, tx: w.tx, sockets: () => [...w.socks], env: w.env, now: () => w.t }); return w.hub; };
+  w.wake = () => { w.hub = new Hub({ sql: w.sql, tx: w.tx, sockets: () => [...w.socks], env: w.env, now: () => w.t, withSession: w.withSession }); return w.hub; };
   w.wake();
   w.tick = (ms) => { w.t += ms; };
   w.writes = () => w.log.filter((q) => /^(INSERT|UPDATE|DELETE)/.test(q));
@@ -47,7 +48,15 @@ function world(env = {}) {
   w.open = (who = {}) => {
     const ws = new Sock();
     w.socks.add(ws);
-    w.hub.connect(ws, { uid: null, admin: false, auth: 'none', iph: `addr-${++n}`, ...who });
+    const auth = { uid: null, admin: false, auth: 'none', iph: `addr-${++n}`, ...who };
+    if (auth.uid) {
+      auth.sid ??= `session-${n}`;
+      auth.exp ??= w.t + 365 * DAY;
+      if (auth.admin) auth.aexp ??= w.t + 15 * 60_000;
+      w.sessions.set(auth.sid, { sid: auth.sid, uid: auth.uid, session_exp: auth.exp / 1000,
+        source: auth.admin ? 'admin' : null, grant_exp: null });
+    }
+    w.hub.connect(ws, auth);
     return ws;
   };
   /** Sends one frame; → the frames this socket got back. */
@@ -1246,7 +1255,7 @@ test('socket indexes: zero sockets() scans after hydration, room-targeted 200-me
   let scans = 0;
   const wakeCounted = () => {
     w.hub = new Hub({
-      sql: w.sql, tx: w.tx, env: w.env, now: () => w.t,
+      sql: w.sql, tx: w.tx, env: w.env, now: () => w.t, withSession: w.withSession,
       sockets: () => { scans++; return [...w.socks]; }
     });
     return w.hub;
@@ -1434,7 +1443,13 @@ test('admin grant expiry and revocation: demotes admin sockets, blocks mod/rmroo
   const boss = w.user('Fe', { admin: true, sid: 'sid-boss', exp: w.t + DAY, aexp: w.t + 15 * 60_000 });
   assert.equal(w.do(boss, { t: 'mod', op: 'list' })[0].t, 'mod');
 
-  // Reach admin revalidation TTL: boss is demoted in place and blocked from mod & rmroom.
+  // A permanent grant survives its revalidation deadline, including a wake.
+  w.wake();
+  w.tick(15 * 60_000);
+  assert.equal(type(w.do(boss, { t: 'mod', op: 'list' }), 'mod').t, 'mod');
+  assert.ok(boss.att.aexp > w.t);
+  // The actual grant expiry, independently of the connection lifetime, removes the role.
+  w.sessions.get('sid-boss').grant_exp = (w.t + 15 * 60_000) / 1000;
   w.tick(15 * 60_000);
   const modRes = w.do(boss, { t: 'mod', op: 'list' });
   assert.deepEqual(modRes.map((f) => f.t), ['me', 'err']);
@@ -1464,4 +1479,68 @@ test('admin grant expiry and revocation: demotes admin sockets, blocks mod/rmroo
   assert.deepEqual(w.hub.revoke({ uid: boss3.uid, demoteAdmin: true }), { dropped: 0, demoted: 1 });
   assert.equal(code(w.do(boss3, { t: 'mod', op: 'list' })), 'forbidden');
   assert.equal(code(w.do(boss3, { t: 'rmroom', room })), 'forbidden');
+});
+
+// Exercise the asynchronous production gate over the account rows, independently of a socket's attachment.
+function useAccountStore(w, beforeRead = async () => {}) {
+  w.env.DB = { withSession(constraint) {
+    assert.equal(constraint, 'first-primary');
+    return { prepare: () => ({ bind: (now, ...sids) => {
+      const rows = async () => {
+        await beforeRead();
+        return sids.map(sid => w.sessions.get(sid)).filter(row => row && row.session_exp > now);
+      };
+      return { first: async () => (await rows())[0], all: async () => ({ results: await rows() }) };
+    } }) };
+  } };
+  w.withSession = undefined;
+  w.wake();
+}
+
+test('live and idle sockets recover a missed session notification, including after hibernation', db, async () => {
+  const w = world();
+  const active = w.user('Active'), idle = w.user('Idle'), legacy = w.user('Legacy'), guest = w.open();
+  const admin = w.admin('Keeper');
+  w.sessions.delete(active.att.sid);
+  w.sessions.delete(idle.att.sid);
+  delete legacy.att.sid; // An attachment saved by the version predating session metadata.
+  useAccountStore(w);
+  const originalDeadline = admin.att.aexp;
+  w.tick(16 * 60_000);
+  await w.hub.message(active, JSON.stringify({ t: 'who', room: 'lobby' }));
+  assert.deepEqual(active.closed, [4004, 'expired']);
+  await w.hub.reconcileSessions();
+  assert.deepEqual(idle.closed, [4004, 'expired']);
+  assert.deepEqual(legacy.closed, [4004, 'expired']);
+  assert.equal(guest.closed, null);
+  assert.equal(admin.att.a, 1);
+  assert.ok(admin.att.aexp > originalDeadline);
+  await w.hub.message(admin, JSON.stringify({ t: 'mod', op: 'list' }));
+  assert.ok(admin.last('mod'));
+  // A private badge is authorized even if the moderator has sent no more frames.
+  admin.clear();
+  w.sessions.get(admin.att.sid).source = null;
+  const pending = [];
+  w.hub.waitUntil = p => pending.push(p);
+  w.hub.sendReports();
+  await Promise.all(pending);
+  assert.deepEqual(admin.frames('reports'), []);
+  assert.equal(admin.last('me').me.role, 'user');
+});
+
+test('authenticated frames preserve arrival order and a failed authority read stops dispatch', db, async () => {
+  const w = world(), member = w.user('Reader');
+  let release, unavailable = false;
+  const gate = new Promise(resolve => { release = resolve; });
+  useAccountStore(w, async () => { await gate; if (unavailable) throw new Error('account store unavailable'); });
+  const join = room => w.hub.message(member, JSON.stringify({ t: 'join', room }));
+  const first = join('qc'), second = join('papers');
+  release();
+  await Promise.all([first, second]);
+  assert.deepEqual(member.frames('room').map(f => f.room), ['qc', 'papers']);
+  unavailable = true;
+  await join('lobby');
+  assert.equal(member.closed?.[0], 1011);
+  assert.equal(member.last('err').code, 'server');
+  assert.equal(member.frames('room').length, 2);
 });

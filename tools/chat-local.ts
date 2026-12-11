@@ -61,6 +61,10 @@ export function chatLocal(env: Record<string, unknown>) {
       const path = new URL(request.url).pathname;
       if (path === "/summary") return Response.json(hub.summary());
       if (path === "/pending") return Response.json(hub.pending());
+      if (path === "/reconcile" && request.method === "POST") {
+        await hub.reconcileSessions();
+        return new Response(null, { status: 204 });
+      }
       if (path === "/revoke" && request.method === "POST") {
         let body = null;
         try { body = await request.json(); } catch { body = null; }

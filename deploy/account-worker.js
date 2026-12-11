@@ -1418,8 +1418,8 @@ async function route(request, env, cors) {
     const token = bearer(request);
     if (token) {
       const hash = await sha256(token);
-      await env.DB.prepare('DELETE FROM sessions WHERE hash = ?1').bind(hash).run();
-      await chatRevoke(env, { sids: [hash] });
+      const removed = await env.DB.prepare('DELETE FROM sessions WHERE hash = ?1 RETURNING hash').bind(hash).first();
+      if (removed) await chatRevoke(env, { sids: [hash] });
     }
     return json({ ok: true }, cors);
   }
@@ -1627,7 +1627,7 @@ export default {
       if (event.cron === BUILD_CRON) await buildDigest(env);
       else {
         await probeUptime(env).catch((e) => console.error('uptime probe failed', e)); // its own catch: mail still goes out
-        await chatCron(env, { allow, sendMail }).catch((e) => console.error('chat report mail failed', e)); // the same
+        await chatCron(env, { allow, sendMail }).catch((e) => console.error('chat maintenance failed', e));
         await sendPending(env, { access, sendMail });
       }
     } catch (e) { console.error('scheduled task failed', event.cron, e); }

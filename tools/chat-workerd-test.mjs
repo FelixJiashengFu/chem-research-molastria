@@ -188,6 +188,8 @@ try {
   modWs.send({ t: 'mod', op: 'list' });
   assert.equal((await modWs.until((f) => f.t === 'mod', 'mod list')).t, 'mod');
   d1('--command', "DELETE FROM grants WHERE email = 'mod@example.com'");
+  modWs.send({ t: 'who', room: 'lobby' });
+  assert.equal((await modWs.until(f => f.t === 'me' && f.me.role === 'user', 'updated grant')).me.role, 'user');
   assert.equal((await call('POST', '/auth/signout', {}, modToken)).status, 200);
   assert.equal((await modWs.until((f) => f.t === 'err' && f.re === 'connect' && f.code === 'expired', 'mod signout expired')).code, 'expired');
   assert.equal((await modWs.closed).code, 4004);
@@ -198,7 +200,12 @@ try {
   modWs2.send({ t: 'mod', op: 'list' });
   assert.equal((await modWs2.until((f) => f.t === 'err' && f.re === 'mod', 'mod forbidden')).code, 'forbidden');
 
-  for (const x of [modWs2, b, guest]) x.close();
+  // D1 remains authoritative if a session changes without a disconnect notification.
+  d1('--command', "UPDATE sessions SET expires = 0 WHERE email = 'ben@example.com'");
+  b.send({ t: 'who', room: 'lobby' });
+  await b.until(f => f.t === 'err' && f.code === 'expired', 'account session expiry');
+  assert.equal((await b.closed).code, 4004);
+  for (const x of [modWs2, guest]) x.close();
   console.log('ok   chat under workerd: sign-in, WebSocket upgrade through the Worker, rooms, messages, replies, deletion, ping, summary, session/admin revocation');
 } catch (e) {
   failed = true;
