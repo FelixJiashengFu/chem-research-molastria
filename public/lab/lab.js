@@ -46,11 +46,26 @@
     sceToLi: 3.28, redoxMode: 'RAPID', umaModel: 'uma_s_1_2_omol'
   };
   const FOCUS = {
-    balance: '同时兼顾抗氧化、抗还原与适中的 Li⁺ 结合能',
-    oxidation: '优先提高抗氧化性（更高的 IP / 氧化电位），面向高电压正极',
-    reduction: '优先提高抗还原性（更低的 EA / 更负的还原电位），面向负极稳定',
-    solvation: '优先让 Li⁺ 结合能落在参考溶剂范围的中段',
-    additive: '设计易被还原、能在负极形成稳定 SEI 的添加剂（与溶剂目标相反：EA 较高）'
+    balance: {
+      zh: '同时兼顾抗氧化、抗还原与适中的 Li⁺ 结合能',
+      en: 'Balance oxidation stability, reduction stability, and moderate Li⁺ binding energy'
+    },
+    oxidation: {
+      zh: '优先提高抗氧化性（更高的 IP / 氧化电位），面向高电压正极',
+      en: 'Prioritize oxidation stability (higher IP / oxidation potential) for high-voltage cathodes'
+    },
+    reduction: {
+      zh: '优先提高抗还原性（更低的 EA / 更负的还原电位），面向负极稳定',
+      en: 'Prioritize reduction stability (lower EA / more negative reduction potential) for anode stability'
+    },
+    solvation: {
+      zh: '优先让 Li⁺ 结合能落在参考溶剂范围的中段',
+      en: 'Keep Li⁺ binding energy near the middle of the reference solvent window'
+    },
+    additive: {
+      zh: '设计易被还原、能在负极形成稳定 SEI 的添加剂（与溶剂目标相反：EA 较高）',
+      en: 'Design an easily reduced SEI-forming additive for the anode (opposite of solvent target: higher EA)'
+    }
   };
 
   // ── state ───────────────────────────────────────────────────────────────
@@ -81,7 +96,7 @@
     if (!win) { const w = L.seedLiWindow(active()); win = w ? [w[0] - c.liMargin, w[1] + c.liMargin] : null; }
     return { ...c, liWindow: win };
   }
-  const rel = (m) => L.reliability(m, cfg());
+  const rel = (m) => L.reliability(m, cfg(), isEn() ? 'en' : 'zh');
   function ensureSeeds() {
     L.SEEDS.forEach((s, i) => {
       const key = `seed-${s.id}`;
@@ -91,15 +106,30 @@
   ensureSeeds();
 
   // ── RDKit ───────────────────────────────────────────────────────────────
-  let R = null, rdkitError = '', seedFps = [];
+  let R = null, rdkitError = '', rdkitTask = null, seedFps = [];
   const svgCache = new Map();
-  const ready = L.loadRDKit().then((mod) => {
-    R = mod;
-    seedFps = L.SEEDS.map((s) => ({ id: s.id, fp: L.fingerprint(R, s.smiles) }));
-    refilterAll(false);
-    renderAll();
-    return mod;
-  }).catch((e) => { rdkitError = e.message; renderStatus(); renderFilter(); throw e; });
+  function ensureRDKit() {
+    if (R) return Promise.resolve(R);
+    if (rdkitTask) return rdkitTask;
+    rdkitError = '';
+    if ($('bench-status')) renderStatus();
+    if (tab === 'filter' && $('filter-table')) renderFilter();
+    rdkitTask = L.loadRDKit().then((mod) => {
+      R = mod;
+      rdkitError = '';
+      seedFps = L.SEEDS.map((s) => ({ id: s.id, fp: L.fingerprint(R, s.smiles) }));
+      refilterAll(false);
+      renderAll();
+      return mod;
+    }).catch((e) => {
+      rdkitError = e?.message || bi('RDKit 载入失败', 'Failed to load RDKit');
+      rdkitTask = null;
+      renderStatus();
+      renderFilter();
+      throw e;
+    });
+    return rdkitTask;
+  }
   function molSVG(smiles, w = 220, h = 150) {
     if (!R) return '';
     const k = `${w}x${h}:${smiles}`;
@@ -112,8 +142,9 @@
     if (!R) return;
     const known = new Map();
     const c = cfg();
+    const lang = isEn() ? 'en' : 'zh';
     for (const m of all()) {
-      m.filter = L.filterMolecule(R, m.smiles, c, m.origin === 'seed' ? new Map() : known, seedFps);
+      m.filter = L.filterMolecule(R, m.smiles, c, m.origin === 'seed' ? new Map() : known, seedFps, lang);
       if (m.filter.info) m.canonical = m.filter.info.canonical;
       if (m.filter.pass) known.set(m.filter.id, m.label);
     }
@@ -122,8 +153,9 @@
   function filterNew(list) {
     const known = new Map(active().map((m) => [m.filter.id, m.label]));
     const c = cfg();
+    const lang = isEn() ? 'en' : 'zh';
     for (const m of list) {
-      m.filter = L.filterMolecule(R, m.smiles, c, known, seedFps);
+      m.filter = L.filterMolecule(R, m.smiles, c, known, seedFps, lang);
       if (m.filter.info) m.canonical = m.filter.info.canonical;
       if (m.filter.pass) known.set(m.filter.id, m.label);
     }
@@ -141,9 +173,21 @@
   async function copy(text, what) {
     try { await navigator.clipboard.writeText(text); toast(`已复制${what}`); } catch { download('copy.txt', text); }
   }
-  const LEVEL = { trusted: ['可信', 'ok'], doubtful: ['存疑', 'warn'], untrusted: ['不可信', 'bad'], pending: ['待计算', ''] };
-  const levelTag = (r) => `<span class="tag ${LEVEL[r.level][1]}">${LEVEL[r.level][0]}${r.level !== 'pending' ? ` · ${r.doubt.toFixed(2)}` : ''}</span>`;
-  const originTag = (m) => m.origin === 'seed' ? '<span class="tag gold">种子</span>' : m.origin === 'ai' ? `<span class="tag">AI · 第 ${m.round} 轮</span>` : m.origin === 'demo' ? `<span class="tag demo">演示 · 第 ${m.round} 轮</span>` : `<span class="tag">${m.origin === 'import' ? '导入' : '手动'} · 第 ${m.round} 轮</span>`;
+  const LEVEL = {
+    trusted: { zh: '可信', en: 'Trusted', cls: 'ok' },
+    doubtful: { zh: '存疑', en: 'Doubtful', cls: 'warn' },
+    untrusted: { zh: '不可信', en: 'Untrusted', cls: 'bad' },
+    pending: { zh: '待计算', en: 'Pending', cls: '' }
+  };
+  const levelLabel = (lvl) => LEVEL[lvl]?.[isEn() ? 'en' : 'zh'] || lvl;
+  const levelTag = (r) => `<span class="tag ${LEVEL[r.level].cls}">${esc(levelLabel(r.level))}${r.level !== 'pending' ? ` · ${r.doubt.toFixed(2)}` : ''}</span>`;
+  const originTag = (m) => m.origin === 'seed'
+    ? `<span class="tag gold">${bi('种子', 'Seed')}</span>`
+    : m.origin === 'ai'
+      ? `<span class="tag">${bi(`AI · 第 ${m.round} 轮`, `AI · Round ${m.round}`)}</span>`
+      : m.origin === 'demo'
+        ? `<span class="tag demo">${bi(`演示 · 第 ${m.round} 轮`, `Demo · Round ${m.round}`)}</span>`
+        : `<span class="tag">${m.origin === 'import' ? bi(`导入 · 第 ${m.round} 轮`, `Import · Round ${m.round}`) : bi(`手动 · 第 ${m.round} 轮`, `Manual · Round ${m.round}`)}</span>`;
   const toLi = (v) => (v === null || v === undefined || v === '' ? null : Number(v) + Number(project.cfg.sceToLi));
 
   // ── tabs ────────────────────────────────────────────────────────────────
@@ -208,15 +252,22 @@
     const ai = window.ChemAI;
     const s = ai?.settings?.();
     const aiOk = ai?.isReady?.();
+    const src = L.rdkitSource?.();
+    const srcSuffix = src === 'local' ? ` · ${bi('本地', 'Local')}` : src === 'cdn' ? ' · CDN' : '';
+    const rdkitPill = R
+      ? `<span class="pill rdkit-ok" data-ok="true"><i></i>RDKit <b>${esc(R.version?.() || L.RDKIT_VERSION)}${esc(srcSuffix)}</b></span>`
+      : rdkitError
+        ? `<span class="pill" data-ok="false"><i></i>RDKit ${bi('载入失败', 'Failed to load')}</span><button type="button" class="button small retry-rdkit" data-retry-rdkit>${bi('重试 RDKit', 'Retry RDKit')}</button>`
+        : `<span class="pill" data-ok=""><i></i>RDKit ${bi('载入中…', 'Loading…')}</span>`;
     $('bench-status').innerHTML = [
-      `<span class="pill" data-ok="${R ? 'true' : rdkitError ? 'false' : ''}"><i></i>RDKit ${R ? `<b>${esc(R.version?.() || L.RDKIT_VERSION)}</b>` : rdkitError ? '载入失败' : '载入中…'}</span>`,
-      `<span class="pill" data-ok="${aiOk ? 'true' : 'false'}"><i></i>AI ${aiOk ? `<b>${esc(ai.providers[s.provider]?.label)} · ${esc(s.models[s.provider] || '')}</b>` : '未配置'}</span>`,
-      `<span class="pill">已完成 <b>${project.rounds.length}</b> 轮</span>`,
-      `<span class="pill">通过过滤 <b>${a.length}</b> / ${all().length}</span>`,
-      `<span class="pill">有 Tier 1 <b>${d.length}</b></span>`,
-      `<span class="pill">DFT 验证 <b>${verified}</b></span>`,
+      rdkitPill,
+      `<span class="pill" data-ok="${aiOk ? 'true' : 'false'}"><i></i>AI ${aiOk ? `<b>${esc(ai.providers[s.provider]?.label)} · ${esc(s.models[s.provider] || '')}</b>` : bi('未配置', 'Not configured')}</span>`,
+      `<span class="pill">${bi('已完成', 'Completed')} <b>${project.rounds.length}</b> ${bi('轮', 'Rounds')}</span>`,
+      `<span class="pill">${bi('通过过滤', 'Passed filter')} <b>${a.length}</b> / ${all().length}</span>`,
+      `<span class="pill">${bi('有 Tier 1', 'Has Tier 1')} <b>${d.length}</b></span>`,
+      `<span class="pill">${bi('DFT 验证', 'DFT verification')} <b>${verified}</b></span>`,
       // the numbers are synthetic: the page always says so, even after the long note is closed
-      project.demo ? `<button type="button" class="pill demo-pill" data-demo-note title="数值由规则随机生成，不是计算结果；点击查看说明">合成演示数据</button>` : ''
+      project.demo ? `<button type="button" class="pill demo-pill" data-demo-note title="${bi('数值由规则随机生成，不是计算结果；点击查看说明', 'Values are randomly generated by simple rules, not real calculations; click to view note')}">${bi('合成演示数据', 'Synthetic demo data')}</button>` : ''
     ].join('');
     $('demo-banner').hidden = !project.demo || demoNoteClosed();
     renderDemoStep();
@@ -225,22 +276,33 @@
   // ── ① propose ───────────────────────────────────────────────────────────
   function renderAILine() {
     const ai = window.ChemAI;
-    if (!ai) { $('ai-line').innerHTML = '<span class="err">AI 模块未载入。</span>'; return; }
+    if (!ai) { $('ai-line').innerHTML = `<span class="err">${bi('AI 模块未载入。', 'AI module not loaded.')}</span>`; return; }
     const s = ai.settings();
     $('ai-line').innerHTML = ai.isReady()
-      ? `<span>使用</span><b>${esc(ai.providers[s.provider].label)} · ${esc(s.models[s.provider] || '')}</b><span class="muted">思考强度 ${esc(s.effort[s.provider])}</span><button type="button" class="text-button" data-ai-settings>更换</button>`
-      : `<span>${bi('还没有配置 AI。支持 DeepSeek、Meta Muse（推荐 Muse Wonder 1.0 作为化学家）或任意 OpenAI 兼容接口。', 'AI not configured yet. Supports DeepSeek, Meta Muse (recommended Muse Wonder 1.0 as chemist) or any OpenAI-compatible endpoint.')}</span><span class="ai-actions"><button type="button" class="button small primary" data-ai-settings>${bi('配置 API key', 'Configure API key')}</button><button type="button" class="button small" data-load-demo>${bi('载入演示数据', 'Load demo data')}</button></span>`;
+      ? `<span>${bi('使用', 'Using')}</span><b>${esc(ai.providers[s.provider].label)} · ${esc(s.models[s.provider] || '')}</b><span class="muted">${bi('思考强度', 'Reasoning effort')} ${esc(s.effort[s.provider])}</span><button type="button" class="text-button" data-ai-settings>${bi('更换', 'Change')}</button>`
+      : project.demo
+        ? `<span>${bi('当前为合成演示模式。配置 API key 后可运行实时 AI 提出新候选。', 'Currently viewing synthetic demo data. Configure an API key to run live AI proposals.')}</span><span class="ai-actions"><button type="button" class="button small primary" data-ai-settings>${bi('配置 API key', 'Configure API key')}</button></span>`
+        : `<span>${bi('还没有配置 AI。支持 DeepSeek、Meta Muse（推荐 Muse Wonder 1.0 作为化学家）或任意 OpenAI 兼容接口。', 'AI not configured yet. Supports DeepSeek, Meta Muse (recommended Muse Wonder 1.0 as chemist) or any OpenAI-compatible endpoint.')}</span><span class="ai-actions"><button type="button" class="button small primary" data-ai-settings>${bi('配置 API key', 'Configure API key')}</button><button type="button" class="button small" data-load-demo>${bi('载入演示数据', 'Load demo data')}</button></span>`;
   }
   document.addEventListener('click', (e) => {
     if (e.target.closest('[data-ai-settings]')) window.ChemAI?.openSettings();
     else if (e.target.closest('[data-load-demo]')) loadDemo();
+    else if (e.target.closest('[data-retry-rdkit]')) ensureRDKit().catch(() => {});
   });
   document.addEventListener('chemhub:ai-config', () => {
     renderAILine();
     renderStatus();
     if (window.ChemAI?.isReady?.() && $('propose-out')?.querySelector('.propose-notice')) $('propose-out').innerHTML = '';
   });
-  document.addEventListener('chemhub:i18n', () => { renderAll(); });
+  document.addEventListener('chemhub:i18n', () => {
+    if (R) refilterAll(false);
+    renderAll();
+    const pre = $('prompt-preview');
+    if (pre && !pre.hidden) {
+      const msgs = buildPrompt(Number($('n-propose').value), nextRound());
+      pre.textContent = msgs.map((m) => isEn() ? `[${m.role.toUpperCase()}]\n${m.content}` : `【${m.role}】\n${m.content}`).join('\n\n');
+    }
+  });
 
   function renderPropose() {
     renderAILine();
@@ -255,28 +317,49 @@
     const c = cfg();
     return L.paretoFront(withData(), c).slice(0, limit).map((m) => {
       const o = L.objectives(m), r = rel(m);
-      return `- ${m.canonical || m.smiles} | IP ${f2(o.ip)} | EA ${f2(o.ea)} | Li⁺ ${f2(o.li)} | ${LEVEL[r.level][0]}`;
+      return `- ${m.canonical || m.smiles} | IP ${f2(o.ip)} | EA ${f2(o.ea)} | Li⁺ ${f2(o.li)} | ${levelLabel(r.level)}`;
     });
   }
   function buildPrompt(n, round) {
+    const en = isEn();
     const c = cfg();
-    const extraEl = c.extraElements.length ? `、${c.extraElements.join('、')}` : '';
-    const system = `你是一位电解液分子设计化学家（代号 Wonder），在一个闭环发现系统里工作：你提出分子 → RDKit 过滤 → UMA 机器学习势计算 → 可靠性层挑选可疑者做 DFT 验证 → 结果反馈给你。
+    const focusObj = FOCUS[$('focus').value] || FOCUS.balance;
+    const focusText = en ? focusObj.en : focusObj.zh;
+    const extraEl = c.extraElements.length ? (en ? `, ${c.extraElements.join(', ')}` : `、${c.extraElements.join('、')}`) : '';
+    const system = en
+      ? `You are an electrolyte molecule design chemist (codename Wonder) working inside a closed-loop discovery system: you propose molecules -> RDKit filter -> UMA machine-learning potential calculations -> reliability layer selects doubtful candidates for DFT verification -> results feed back to you.
+Objective: discover new lithium-battery solvent molecules combining strong oxidation stability (high adiabatic ionization potential, IP), strong reduction stability (low adiabatic electron affinity, EA), and Li⁺ binding energy within the reference solvent window.
+Hard constraints: elements restricted to C, H, O, F${extraEl}; at most ${c.maxHeavy} heavy atoms; neutral closed-shell single molecule; no unstable or hazardous functional groups (peroxide, azide, diazo, acyl halide, epoxide, etc.); simple and synthetically accessible; do not repeat previously evaluated molecules or submit alternate SMILES for them.
+Provide a concise one-sentence chemical design rationale for each molecule explaining why it improves the target properties.
+Output ONLY a single JSON object with no extra text: {"candidates":[{"smiles":"...","name":"English name","rationale":"concise design rationale","target":"oxidation|reduction|solvation|balance"}]}`
+      : `你是一位电解液分子设计化学家（代号 Wonder），在一个闭环发现系统里工作：你提出分子 → RDKit 过滤 → UMA 机器学习势计算 → 可靠性层挑选可疑者做 DFT 验证 → 结果反馈给你。
 目标：为锂电池找到新的溶剂分子，同时具备强抗氧化性（高绝热电离能 IP）、强抗还原性（低绝热电子亲和能 EA）、与 Li⁺ 的结合能落在常用溶剂的范围内。
 硬约束：只含 C、H、O、F${extraEl}；不超过 ${c.maxHeavy} 个重原子；中性闭壳层的单个分子；不含过氧、叠氮、重氮、酰卤、环氧等不稳定或危险基团；结构简单、可合成；不要重复已评估过的分子，也不要只换写法。
 每个分子给出一句化学上的设计理由（为什么会改善目标性质）。
-只输出一个 JSON 对象，不要任何额外文字：{"candidates":[{"smiles":"…","name":"中文或英文名","rationale":"不超过 40 字的设计理由","target":"oxidation|reduction|solvation|balance"}]}${document.documentElement.lang === 'en' ? '\nThe reader uses the English site: write "name" and "rationale" in English.' : ''}`;
+只输出一个 JSON 对象，不要任何额外文字：{"candidates":[{"smiles":"…","name":"中文或英文名","rationale":"不超过 40 字的设计理由","target":"oxidation|reduction|solvation|balance"}]}`;
     const seen = active().map((m) => m.canonical || m.smiles);
     const last = project.rounds[project.rounds.length - 1];
-    const rejected = last ? all().filter((m) => m.round === last.n && m.filter && !m.filter.pass).map((m) => `- ${m.smiles}：${m.filter.reasons.join('；')}`) : [];
+    const rejected = last ? all().filter((m) => m.round === last.n && m.filter && !m.filter.pass).map((m) => `- ${m.smiles}${en ? ': ' : '：'}${m.filter.reasons.join(en ? '; ' : '；')}`) : [];
     const overturned = active().map((m) => ({ m, v: L.verdict(m, c) })).filter((x) => x.v && !x.v.confirmed)
-      .map(({ m, v }) => `- ${m.canonical || m.smiles}：${v.checks.filter((k) => !k.ok).map((k) => `${k.label} UMA ${f2(k.uma)} → DFT ${f2(k.dft)} eV`).join('，')}`);
+      .map(({ m, v }) => `- ${m.canonical || m.smiles}${en ? ': ' : '：'}${v.checks.filter((k) => !k.ok).map((k) => `${k.label} UMA ${f2(k.uma)} → DFT ${f2(k.dft)} eV`).join(en ? ', ' : '，')}`);
     const confirmed = active().map((m) => ({ m, v: L.verdict(m, c) })).filter((x) => x.v && x.v.confirmed).map(({ m }) => `- ${m.canonical || m.smiles}`);
-    const doubtful = withData().filter((m) => rel(m).level !== 'trusted').slice(0, 8).map((m) => `- ${m.canonical || m.smiles}：${rel(m).reasons[0]}`);
+    const doubtful = withData().filter((m) => rel(m).level !== 'trusted').slice(0, 8).map((m) => `- ${m.canonical || m.smiles}${en ? ': ' : '：'}${rel(m).reasons[0]}`);
     const front = frontSummary();
-    const user = [
+    const user = (en ? [
+      `Round ${round}. Please propose exactly ${n} new candidate molecules.`,
+      `Round focus: ${focusText}.`,
+      `\n[Reference set / seed solvents]\n${L.SEEDS.map((s) => `- ${s.id} (${s.en}) ${s.smiles}`).join('\n')}`,
+      front.length ? `\n[Current Pareto front (UMA-S, eV; higher IP and lower EA are better)]\n${front.join('\n')}` : '\n[Current Pareto front] No Tier 1 results yet; start with reasonable structural modifications around the seed solvents.',
+      c.liWindow ? `\nTarget Li⁺ binding energy window: ${f2(c.liWindow[0])} to ${f2(c.liWindow[1])} eV.` : '',
+      overturned.length ? `\n[Overturned by DFT: UMA is unreliable in this chemical space — avoid or pivot]\n${overturned.join('\n')}` : '',
+      confirmed.length ? `\n[Confirmed by DFT]\n${confirmed.join('\n')}` : '',
+      doubtful.length ? `\n[Flagged as doubtful by the reliability layer]\n${doubtful.join('\n')}` : '',
+      rejected.length ? `\n[Filtered out in the previous round — do not repeat]\n${rejected.join('\n')}` : '',
+      seen.length ? `\n[Already evaluated molecules (do not repeat)]\n${seen.join(', ')}` : '',
+      $('extra').value.trim() ? `\n[Additional instructions]\n${$('extra').value.trim()}` : ''
+    ] : [
       `第 ${round} 轮。请正好提出 ${n} 个新的候选分子。`,
-      `本轮侧重：${FOCUS[$('focus').value] || FOCUS.balance}。`,
+      `本轮侧重：${focusText}。`,
       `\n【参考集 / 种子溶剂】\n${L.SEEDS.map((s) => `- ${s.id}（${s.en}）${s.smiles}`).join('\n')}`,
       front.length ? `\n【当前 Pareto 前沿（UMA-S，eV；IP 越高越好，EA 越低越好）】\n${front.join('\n')}` : '\n【当前 Pareto 前沿】还没有 Tier 1 结果，先在种子溶剂周围做合理的结构修饰。',
       c.liWindow ? `\nLi⁺ 结合能的目标区间：${f2(c.liWindow[0])} 到 ${f2(c.liWindow[1])} eV。` : '',
@@ -286,7 +369,7 @@
       rejected.length ? `\n【上一轮被过滤掉的分子与原因，不要再犯】\n${rejected.join('\n')}` : '',
       seen.length ? `\n【已评估过的分子（不要重复）】\n${seen.join(', ')}` : '',
       $('extra').value.trim() ? `\n【额外要求】\n${$('extra').value.trim()}` : ''
-    ].filter(Boolean).join('\n');
+    ]).filter(Boolean).join('\n');
     return [{ role: 'system', content: system }, { role: 'user', content: user }];
   }
   const nextRound = () => (project.rounds.length ? Math.max(...project.rounds.map((r) => r.n)) : 0) + 1;
@@ -296,7 +379,7 @@
     const pre = $('prompt-preview');
     if (!pre.hidden) { pre.hidden = true; return; }
     const msgs = buildPrompt(Number($('n-propose').value), nextRound());
-    pre.textContent = msgs.map((m) => `【${m.role}】\n${m.content}`).join('\n\n');
+    pre.textContent = msgs.map((m) => isEn() ? `[${m.role.toUpperCase()}]\n${m.content}` : `【${m.role}】\n${m.content}`).join('\n\n');
     pre.hidden = false;
   });
   $('propose-stop').addEventListener('click', () => proposing?.abort());
@@ -315,7 +398,7 @@
     proposing = new AbortController();
     $('propose-btn').disabled = true; $('propose-stop').hidden = false;
     try {
-      await ready.catch(() => { throw new Error('RDKit 未能载入，无法过滤候选；请检查网络后刷新'); });
+      await ensureRDKit().catch(() => { throw new Error(bi('RDKit 未能载入，无法过滤候选；请点击「重试 RDKit」或检查网络', 'RDKit failed to load and cannot filter candidates; click Retry RDKit or check your connection')); });
       const r = await ai.chat({
         messages: buildPrompt(n, round), json: true, maxTokens: 12000, signal: proposing.signal,
         onReasoning: (_, full) => { think.textContent = full.slice(-4000); },
@@ -354,7 +437,7 @@
   $('manual-add').addEventListener('click', async () => {
     const lines = $('manual-smiles').value.split(/\r?\n/).map((l) => l.trim()).filter(Boolean);
     if (!lines.length) return;
-    try { await ready; } catch { toast('RDKit 未能载入，无法过滤'); return; }
+    try { await ensureRDKit(); } catch { toast(bi('RDKit 未能载入，无法过滤；请点击重试 RDKit', 'RDKit failed to load; click Retry RDKit to try again')); return; }
     const cands = lines.map((l) => { const [smiles, ...why] = l.split(/\s+/); return { smiles, rationale: why.join(' ') }; });
     const r = addRound(cands, { origin: 'manual', label: '手动添加' });
     $('manual-smiles').value = '';
@@ -373,7 +456,12 @@
     syncFilterInputs();
     const rows = all().filter((m) => filterView === 'all' || (filterView === 'pass' && m.filter?.pass && m.origin !== 'seed') || (filterView === 'fail' && m.filter && !m.filter.pass) || (filterView === 'seed' && m.origin === 'seed'));
     const head = '<thead><tr><th>结构</th><th>名称 / 来源</th><th>SMILES（规范化）</th><th>分子式</th><th class="num">重原子</th><th class="num">复杂度</th><th>最近种子</th><th>结果</th></tr></thead>';
-    if (!R) { $('filter-table').innerHTML = `${head}<tbody><tr><td colspan="8" class="muted">${rdkitError ? esc(rdkitError) : 'RDKit 载入中…'}</td></tr></tbody>`; return; }
+    if (!R) {
+      $('filter-table').innerHTML = `${head}<tbody><tr><td colspan="8" class="muted">${rdkitError
+        ? `<div class="empty-inline"><span>${esc(rdkitError)}</span><button type="button" class="button small" data-retry-rdkit>${bi('重试 RDKit', 'Retry RDKit')}</button></div>`
+        : bi('RDKit 载入中…', 'Loading RDKit…')}</td></tr></tbody>`;
+      return;
+    }
     $('filter-table').innerHTML = head + '<tbody>' + (rows.map((m) => {
       const f = m.filter || {};
       const why = rationaleText(m);
@@ -464,7 +552,7 @@
   }
   function pick(obj, field) { for (const k of ALIASES[field]) if (obj[k] !== undefined && obj[k] !== '') return obj[k]; return undefined; }
   async function importRows(records) {
-    await ready;
+    await ensureRDKit();
     const byId = new Map(all().filter((m) => m.filter?.id).map((m) => [m.filter.id, m]));
     let updated = 0, added = 0, skipped = 0;
     const fresh = [];
@@ -591,9 +679,9 @@
     g += xt.map((v) => `<line class="gridline" x1="${sx(v)}" x2="${sx(v)}" y1="${P.t}" y2="${H - P.b}"/><text class="tick" x="${sx(v)}" y="${H - P.b + 18}" text-anchor="middle">${v}</text>`).join('');
     g += yt.map((v) => `<line class="gridline" x1="${P.l}" x2="${W - P.r}" y1="${sy(v)}" y2="${sy(v)}"/><text class="tick" x="${P.l - 8}" y="${sy(v) + 4}" text-anchor="end">${v}</text>`).join('');
     g += `<line class="axis" x1="${P.l}" x2="${W - P.r}" y1="${H - P.b}" y2="${H - P.b}"/><line class="axis" x1="${P.l}" x2="${P.l}" y1="${P.t}" y2="${H - P.b}"/>`;
-    g += `<text class="label" x="${(P.l + W - P.r) / 2}" y="${H - 10}" text-anchor="middle">绝热电离能 IP（UMA-S，eV）→ 越抗氧化</text>`;
-    g += `<text class="label" transform="translate(16 ${(P.t + H - P.b) / 2}) rotate(-90)" text-anchor="middle">电子亲和能 EA（eV，向上越低）→ 越抗还原</text>`;
-    g += `<text class="better" x="${W - P.r - 18}" y="${P.t - 10}" text-anchor="end">更好：高 IP、低 EA</text><path class="better-arrow" d="M${W - P.r - 13} ${P.t - 11}l8-8m-5.5 0h5.5v5.5" aria-hidden="true"/>`;
+    g += `<text class="label" x="${(P.l + W - P.r) / 2}" y="${H - 10}" text-anchor="middle">${bi('绝热电离能 IP（UMA-S，eV）→ 越抗氧化', 'Adiabatic IP (UMA-S, eV) → higher oxidation stability')}</text>`;
+    g += `<text class="label" transform="translate(16 ${(P.t + H - P.b) / 2}) rotate(-90)" text-anchor="middle">${bi('电子亲和能 EA（eV，向上越低）→ 越抗还原', 'Electron affinity EA (eV, lower at top) → higher reduction stability')}</text>`;
+    g += `<text class="better" x="${W - P.r - 18}" y="${P.t - 10}" text-anchor="end">${bi('更好：高 IP、低 EA', 'Better: high IP, low EA')}</text><path class="better-arrow" d="M${W - P.r - 13} ${P.t - 11}l8-8m-5.5 0h5.5v5.5" aria-hidden="true"/>`;
     if (prev.length) g += `<path class="front-old" d="${step(prev)}"/>`;
     g += `<path class="front" d="${step(front.map((x) => x.o))}"/>`;
     // Uncertainty boxes (± prior MAE) around front points: overlapping boxes are rule 1's ties.
@@ -607,7 +695,7 @@
       const ring = r.level === 'doubtful' ? `<circle cx="${x}" cy="${y}" r="11" fill="none" stroke="var(--warn)" stroke-width="1.6" stroke-dasharray="3 3"/>` : r.level === 'untrusted' ? `<circle cx="${x}" cy="${y}" r="11" fill="none" stroke="var(--danger)" stroke-width="1.8"/>` : '';
       const mark = v ? `<text x="${x + 10}" y="${y - 8}" font-size="13" font-weight="700" fill="${v.confirmed ? 'var(--ok)' : 'var(--danger)'}">${v.confirmed ? '✓' : '✗'}</text>` : '';
       const name = m.origin === 'seed' ? `<text x="${x}" y="${y + 20}" text-anchor="middle" font-size="10.5" fill="var(--muted)">${esc(m.label)}</text>` : '';
-      g += `<g class="pt" data-key="${esc(m.key)}" tabindex="0" role="button" aria-label="${esc(`${m.label}，IP ${f2(o.ip)}，EA ${f2(o.ea)}，${LEVEL[r.level][0]}`)}">${ring}${shape}${mark}${name}</g>`;
+      g += `<g class="pt" data-key="${esc(m.key)}" tabindex="0" role="button" aria-label="${esc(bi(`${m.label}，IP ${f2(o.ip)}，EA ${f2(o.ea)}，${levelLabel(r.level)}`, `${m.label}, IP ${f2(o.ip)}, EA ${f2(o.ea)}, ${levelLabel(r.level)}`))}">${ring}${shape}${mark}${name}</g>`;
     }
     box.innerHTML = `<svg viewBox="0 0 ${W} ${H}" role="img" aria-label="Pareto 前沿散点图：横轴电离能，纵轴电子亲和能">${g}</svg>`;
     const sw = (inner) => `<svg width="22" height="16" viewBox="0 0 22 16">${inner}</svg>`;
@@ -661,7 +749,7 @@
     if (!g) { tip.hidden = true; return; }
     const m = project.molecules[g.dataset.key]; if (!m) return;
     const o = L.objectives(m), r = rel(m);
-    tip.innerHTML = `<b>${esc(m.label)}</b> ${originTag(m)}<div class="smi">${esc(m.canonical || m.smiles)}</div>IP ${f2(o.ip)} · EA ${f2(o.ea)} · Li⁺ ${f2(o.li)} eV<br>${LEVEL[r.level][0]}：${esc(r.reasons[0])}${m.props.demo ? '<br><span class="tag demo">合成演示值</span>' : ''}`;
+    tip.innerHTML = `<div class="tip-head"><b>${esc(m.label)}</b> ${originTag(m)}</div><div class="smi">${esc(m.canonical || m.smiles)}</div><div class="tip-metrics">IP ${f2(o.ip)} · EA ${f2(o.ea)} · Li⁺ ${f2(o.li)} eV</div><div class="tip-rel ${LEVEL[r.level].cls}"><span class="tip-level">${esc(levelLabel(r.level))}${bi('：', ': ')}</span><span class="tip-reason">${esc(r.reasons[0])}</span></div>${m.props.demo ? `<div class="tip-foot"><span class="tag demo">${bi('合成演示值', 'Synthetic demo value')}</span></div>` : ''}`;
     tip.hidden = false;
     const x = Math.min(innerWidth - tip.offsetWidth - 12, e.clientX + 14), y = Math.min(innerHeight - tip.offsetHeight - 12, e.clientY + 14);
     tip.style.left = `${x}px`; tip.style.top = `${y}px`;
@@ -767,7 +855,7 @@
     const c = cfg(), d = withData();
     const front = L.paretoFront(d, c);
     const cal = L.calibrate(active());
-    const line = (m) => { const p = m.props, r = rel(m), v = L.verdict(m, c); return `| ${m.label} | \`${m.canonical || m.smiles}\` | ${f2(p.ip_s)} | ${f2(p.ea_s)} | ${f2(p.li_s)} | ${LEVEL[r.level][0]} (${r.doubt}) | ${v ? (v.confirmed ? '确认' : '推翻') : '—'} | ${m.pubchem?.status === 'listed' ? `CID ${m.pubchem.cid}` : m.pubchem?.status === 'new' ? '未收录' : '—'} |`; };
+    const line = (m) => { const p = m.props, r = rel(m), v = L.verdict(m, c); return `| ${m.label} | \`${m.canonical || m.smiles}\` | ${f2(p.ip_s)} | ${f2(p.ea_s)} | ${f2(p.li_s)} | ${levelLabel(r.level)} (${r.doubt}) | ${v ? (v.confirmed ? '确认' : '推翻') : '—'} | ${m.pubchem?.status === 'listed' ? `CID ${m.pubchem.cid}` : m.pubchem?.status === 'new' ? '未收录' : '—'} |`; };
     const md = `# 闭环电解液溶剂发现 · 结果报告\n\n生成于 ${new Date().toLocaleString('zh-CN')}，MolAstria AI 实验室。${project.demo ? '\n\n> **注意：本报告基于合成演示数据，数值不是计算结果。**' : ''}\n\n- 轮次：${project.rounds.length}；通过过滤的分子：${active().length}；有 Tier 1 结果：${d.length}\n- 先验误差：IP ${c.priorIP} eV，EA ${c.priorEA} eV；模型分歧阈值 IP ${c.disagreeIP} / EA ${c.disagreeEA} eV\n${cal.ip ? `- UMA-S 对 DFT 的 IP 误差：MAE ${cal.ip.mae} eV（n = ${cal.ip.n}，ρ = ${cal.ip.rho ?? '—'}）\n` : ''}${cal.ea ? `- UMA-S 对 DFT 的 EA 误差：MAE ${cal.ea.mae} eV（n = ${cal.ea.n}，ρ = ${cal.ea.rho ?? '—'}）\n` : ''}\n## Pareto 前沿（差距小于先验误差视为并列）\n\n| 名称 | SMILES | IP | EA | Li⁺ | 可靠性 | DFT | PubChem |\n|---|---|---|---|---|---|---|---|\n${front.map(line).join('\n')}\n\n## 已验证的候选\n\n| 名称 | SMILES | IP | EA | Li⁺ | 可靠性 | DFT | PubChem |\n|---|---|---|---|---|---|---|---|\n${d.filter((m) => L.verdict(m, c)).map(line).join('\n') || '| — |'}\n\n## 局限\n\n- 电位工作流的溶剂固定为乙腈，只适合相对排序。\n- 忽略阴离子与电极界面；不考虑黏度、熔点、闪点、电导率。\n- 合成可及性为启发式分数，没有实验验证；PubChem 未收录只说明新，不说明好或可合成。\n`;
     download('chemhub-report.md', md, 'text/markdown');
   });
@@ -795,8 +883,8 @@
 
   /** Synthetic demo: three rounds run through the real RDKit gate, with made-up tier values and simulated DFT picks. */
   async function loadDemo() {
-    if (project.rounds.length && !confirm('载入演示数据会替换当前项目（建议先导出）。继续？')) return;
-    try { await ready; } catch { toast('RDKit 未能载入，无法生成演示'); return; }
+    if (project.rounds.length && !confirm(bi('载入演示数据会替换当前项目（建议先导出）。继续？', 'Loading demo data will replace the current project (export first if needed). Continue?'))) return;
+    try { await ensureRDKit(); } catch { toast(bi('RDKit 未能载入，无法生成演示；请点击重试 RDKit', 'RDKit failed to load; click Retry RDKit to try again')); return; }
     const p = blank();
     p.demo = true;
     project = p; ensureSeeds(); svgCache.clear();
@@ -829,8 +917,8 @@
     if ($('propose-out')?.querySelector('.propose-notice')) $('propose-out').innerHTML = '';
     setDemoNote(false);
     save(); renderAll();
-    showTab('propose', true);
-    toast('已载入演示：3 轮、21 个提案；数值为合成值');
+    showTab('pareto', true);
+    toast(bi('已载入演示：3 轮、21 个提案；数值为合成值', 'Demo loaded: 3 rounds, 21 proposals (synthetic values)'));
   }
   $('load-demo').addEventListener('click', loadDemo);
   $('hero-demo').addEventListener('click', loadDemo);
@@ -839,6 +927,7 @@
   // ai.js is loaded (deferred) before this file; if it failed, the lab still works without the propose step.
   showTab(tab);
   renderStatus();
+  ensureRDKit().catch(() => {});
   // The desktop app's "run on this computer" (Meta page) hands over a finished UMA IP / EA result as CSV.
   try {
     const handoff = localStorage.getItem('molastria-lab-import');

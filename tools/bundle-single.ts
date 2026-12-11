@@ -133,7 +133,12 @@ async function bundlePage(file: string) {
       html = html.replace("</head>", () => `${css}\n</head>`);
     }
     if (path.startsWith("ai/")) sawAI = true;
-    const code = path.startsWith("ai/") ? await read(path) : rewrite(await read(path));
+    let code = path.startsWith("ai/") ? await read(path) : rewrite(await read(path));
+    if (path === "lab/chem.js") {
+      const rdkit = await read("lab/vendor/rdkit/RDKit_minimal.js");
+      const wasm = await read("lab/vendor/rdkit/RDKit_wasm_gzip.js");
+      code = [rdkit, wasm, code].join("\n");
+    }
     const inline = `<script>\n${safeScript(code)}\n</script>`;
     if (defer) { deferred.push(inline); html = html.replace(tag, ""); } else html = html.replace(tag, () => inline);
   }

@@ -4,7 +4,17 @@
   'use strict';
 
   const RDKIT_VERSION = '2025.3.4-1.0.0';
-  const RDKIT_BASE = `https://cdn.jsdelivr.net/npm/@rdkit/rdkit@${RDKIT_VERSION}/dist/`;
+  const RDKIT_CDN_BASE = `https://cdn.jsdelivr.net/npm/@rdkit/rdkit@${RDKIT_VERSION}/dist/`;
+  const CHEM_SCRIPT_SRC = (typeof document !== 'undefined' && (document.currentScript?.src || [...document.scripts].reverse().find((s) => /(?:^|\/)chem\.js(?:[?#]|$)/.test(s.src))?.src)) || '';
+  function rdkitLocalBase() {
+    if (CHEM_SCRIPT_SRC) {
+      try { return new URL('vendor/rdkit/', CHEM_SCRIPT_SRC).href; } catch { /* fall back */ }
+    }
+    if (typeof location !== 'undefined') {
+      try { return new URL('vendor/rdkit/', location.href).href; } catch { /* fall back */ }
+    }
+    return 'vendor/rdkit/';
+  }
 
   /** Nine common solvents from the plan: seeds and the reference set. SMILES only — no property values are bundled. */
   const SEEDS = [
@@ -21,20 +31,20 @@
 
   /** Unstable or hazardous groups excluded before any compute is spent. */
   const HAZARDS = [
-    ['过氧键 O–O', '[OX2][OX2]'],
-    ['臭氧化物 / 多氧链', '[OX2][OX2][OX2]'],
-    ['叠氮', '[NX2]=[NX2+]=[NX1-]'],
-    ['叠氮', 'N=[N+]=[N-]'],
-    ['重氮', '[CX3]=[NX2+]=[NX1-]'],
-    ['酰卤', '[CX3](=O)[F,Cl,Br,I]'],
-    ['硝基', '[NX3+](=O)[O-]'],
-    ['亚硝基', '[#6][NX2]=O'],
-    ['异氰酸酯', 'N=C=O'],
-    ['乙烯酮', '[CX3]=[CX2]=O'],
-    ['三元环醚（环氧）', 'C1OC1'],
-    ['醛基', '[CX3H1](=O)[#6]'],
-    ['累积双键', '[CX3]=[CX2]=[CX3]'],
-    ['碳–碳三键', 'C#C']
+    ['过氧键 O–O', '[OX2][OX2]', 'Peroxide bond (O–O)'],
+    ['臭氧化物 / 多氧链', '[OX2][OX2][OX2]', 'Ozonide / polyoxide chain'],
+    ['叠氮', '[NX2]=[NX2+]=[NX1-]', 'Azide'],
+    ['叠氮', 'N=[N+]=[N-]', 'Azide'],
+    ['重氮', '[CX3]=[NX2+]=[NX1-]', 'Diazo'],
+    ['酰卤', '[CX3](=O)[F,Cl,Br,I]', 'Acyl halide'],
+    ['硝基', '[NX3+](=O)[O-]', 'Nitro'],
+    ['亚硝基', '[#6][NX2]=O', 'Nitroso'],
+    ['异氰酸酯', 'N=C=O', 'Isocyanate'],
+    ['乙烯酮', '[CX3]=[CX2]=O', 'Ketene'],
+    ['三元环醚（环氧）', 'C1OC1', 'Epoxide (3-membered cyclic ether)'],
+    ['醛基', '[CX3H1](=O)[#6]', 'Aldehyde'],
+    ['累积双键', '[CX3]=[CX2]=[CX3]', 'Cumulene'],
+    ['碳–碳三键', 'C#C', 'Carbon–carbon triple bond']
   ];
 
   const SYMBOLS = ['', ...'H He Li Be B C N O F Ne Na Mg Al Si P S Cl Ar K Ca Sc Ti V Cr Mn Fe Co Ni Cu Zn Ga Ge As Se Br Kr Rb Sr Y Zr Nb Mo Tc Ru Rh Pd Ag Cd In Sn Sb Te I Xe Cs Ba La Ce Pr Nd Pm Sm Eu Gd Tb Dy Ho Er Tm Yb Lu Hf Ta W Re Os Ir Pt Au Hg Tl Pb Bi Po At Rn'.split(' ')];
@@ -42,19 +52,60 @@
 
   // ── RDKit ───────────────────────────────────────────────────────────────
   let rdkitPromise = null;
+  let rdkitLoadedFrom = '';
+  function loadScript(src, crossOrigin) {
+    return new Promise((resolve, reject) => {
+      const s = document.createElement('script');
+      s.src = src;
+      if (crossOrigin) s.crossOrigin = 'anonymous';
+      s.onload = () => resolve(s);
+      s.onerror = () => { s.remove(); reject(new Error(`Failed to load ${src}`)); };
+      document.head.append(s);
+    });
+  }
+  async function unpackDiskWasm(encoded) {
+    const binary = atob(encoded);
+    const compressed = new Uint8Array(binary.length);
+    for (let i = 0; i < binary.length; i++) compressed[i] = binary.charCodeAt(i);
+    const stream = new Blob([compressed]).stream().pipeThrough(new DecompressionStream('gzip'));
+    return new Uint8Array(await new Response(stream).arrayBuffer());
+  }
+  async function initRDKitFrom(base, source) {
+    const embedded = source === 'local' && typeof root.MOLASTRIA_RDKIT_GZIP === 'string' && typeof root.initRDKitModule === 'function';
+    if (!embedded) await loadScript(base + 'RDKit_minimal.js', source === 'cdn');
+    if (typeof root.initRDKitModule !== 'function') throw new Error('initRDKitModule unavailable');
+    const options = { locateFile: () => base + 'RDKit_minimal.wasm' };
+    if (embedded || (source === 'local' && base.startsWith('file:'))) {
+      // File pages can load adjacent classic scripts, but cannot fetch adjacent WASM.
+      if (!embedded) await loadScript(base + 'RDKit_wasm_gzip.js');
+      options.wasmBinary = await unpackDiskWasm(root.MOLASTRIA_RDKIT_GZIP);
+    }
+    const mod = await root.initRDKitModule(options);
+    if (options.wasmBinary) delete root.MOLASTRIA_RDKIT_GZIP;
+    root.RDKitModule = mod;
+    rdkitLoadedFrom = source;
+    return mod;
+  }
   function loadRDKit() {
     if (root.RDKitModule) return Promise.resolve(root.RDKitModule);
     if (rdkitPromise) return rdkitPromise;
-    rdkitPromise = new Promise((resolve, reject) => {
-      const s = document.createElement('script');
-      s.src = RDKIT_BASE + 'RDKit_minimal.js';
-      s.crossOrigin = 'anonymous';
-      s.onload = () => root.initRDKitModule({ locateFile: () => RDKIT_BASE + 'RDKit_minimal.wasm' }).then((m) => { root.RDKitModule = m; resolve(m); }, reject);
-      s.onerror = () => reject(new Error('RDKit.js 载入失败（需要联网访问 cdn.jsdelivr.net）'));
-      document.head.append(s);
-    }).catch((e) => { rdkitPromise = null; throw e; });
+    rdkitPromise = (async () => {
+      try {
+        return await initRDKitFrom(rdkitLocalBase(), 'local');
+      } catch {
+        try {
+          return await initRDKitFrom(RDKIT_CDN_BASE, 'cdn');
+        } catch {
+          const en = typeof document !== 'undefined' && document.documentElement?.lang === 'en';
+          throw new Error(en
+            ? 'Failed to load RDKit (local bundle and cdn.jsdelivr.net both unreachable)'
+            : 'RDKit.js 载入失败（本地包与 cdn.jsdelivr.net 均无法访问）');
+        }
+      }
+    })().catch((e) => { rdkitPromise = null; throw e; });
     return rdkitPromise;
   }
+  function rdkitSource() { return rdkitLoadedFrom; }
 
   function withMol(R, smiles, fn) {
     let mol = null;
@@ -107,16 +158,17 @@
   function fingerprint(R, smiles) {
     return withMol(R, smiles, (mol) => mol ? mol.get_morgan_fp(JSON.stringify({ radius: 2, nBits: 2048 })) : null);
   }
-  function hazards(R, smiles) {
+  function hazards(R, smiles, lang = 'zh') {
+    const en = lang === 'en';
     return withMol(R, smiles, (mol) => {
       if (!mol) return [];
       const hits = [];
-      for (const [label, smarts] of HAZARDS) {
+      for (const [label, smarts, enLabel] of HAZARDS) {
         let q = null;
         try {
           q = R.get_qmol(smarts);
           const match = JSON.parse(mol.get_substruct_match(q) || '{}');
-          if (match.atoms?.length) hits.push(label);
+          if (match.atoms?.length) hits.push(en ? (enLabel || label) : label);
         } catch { /* skip a pattern this build cannot parse */ } finally { q?.delete?.(); }
       }
       return [...new Set(hits)];
@@ -148,24 +200,25 @@
    * The RDKit gate from the plan: allowed elements, ≤ maxHeavy heavy atoms, parsable, complexity below threshold,
    * no hazardous groups, neutral closed-shell single fragment, and InChIKey de-duplication against `known`.
    */
-  function filterMolecule(R, smiles, opts, known, seedFps) {
+  function filterMolecule(R, smiles, opts, known, seedFps, lang = 'zh') {
+    const en = lang === 'en';
     const reasons = [];
     const info = describe(R, smiles);
-    if (!info) return { pass: false, reasons: ['SMILES 无法解析'], info: null };
+    if (!info) return { pass: false, reasons: [en ? 'SMILES could not be parsed' : 'SMILES 无法解析'], info: null };
     const allowed = new Set(['C', 'H', 'O', 'F', ...(opts.extraElements || [])]);
     const bad = info.elements.filter((e) => !allowed.has(e));
-    if (bad.length) reasons.push(`含不允许的元素：${bad.join('、')}`);
-    if (info.heavy > opts.maxHeavy) reasons.push(`重原子 ${info.heavy} 个，超过 ${opts.maxHeavy}`);
-    if (info.fragments > 1) reasons.push('包含多个片段（盐或混合物）');
-    if (info.charge !== 0) reasons.push(`净电荷 ${info.charge}，应输入中性分子`);
-    if (info.radicals) reasons.push('含自由基');
-    const hz = hazards(R, smiles);
-    if (hz.length) reasons.push(`危险或不稳定基团：${hz.join('、')}`);
+    if (bad.length) reasons.push(en ? `Disallowed elements: ${bad.join(', ')}` : `含不允许的元素：${bad.join('、')}`);
+    if (info.heavy > opts.maxHeavy) reasons.push(en ? `${info.heavy} heavy atoms (limit ${opts.maxHeavy})` : `重原子 ${info.heavy} 个，超过 ${opts.maxHeavy}`);
+    if (info.fragments > 1) reasons.push(en ? 'Multiple fragments (salt or mixture)' : '包含多个片段（盐或混合物）');
+    if (info.charge !== 0) reasons.push(en ? `Net charge ${info.charge}; neutral molecule required` : `净电荷 ${info.charge}，应输入中性分子`);
+    if (info.radicals) reasons.push(en ? 'Contains radical center' : '含自由基');
+    const hz = hazards(R, smiles, lang);
+    if (hz.length) reasons.push(en ? `Hazardous or unstable group: ${hz.join(', ')}` : `危险或不稳定基团：${hz.join('、')}`);
     const cx = complexity(info);
-    if (cx > opts.maxComplexity) reasons.push(`合成复杂度近似值 ${cx}，超过 ${opts.maxComplexity}`);
+    if (cx > opts.maxComplexity) reasons.push(en ? `Synthetic complexity proxy ${cx} exceeds ${opts.maxComplexity}` : `合成复杂度近似值 ${cx}，超过 ${opts.maxComplexity}`);
     const id = info.inchikey || info.canonical;
     const dup = known.get(id);
-    if (dup) reasons.push(`与已评估的分子重复（${dup}）`);
+    if (dup) reasons.push(en ? `Duplicate of already evaluated molecule (${dup})` : `与已评估的分子重复（${dup}）`);
     const fp = fingerprint(R, info.canonical);
     let nearest = null, sim = 0;
     for (const s of seedFps) { const t = tanimoto(fp, s.fp); if (t > sim) { sim = t; nearest = s.id; } }
@@ -178,47 +231,53 @@
    * Six rules from the plan. Returns {level: 'trusted'|'doubtful'|'untrusted'|'pending', doubt: 0..1, reasons[]}.
    * Thresholds come from `cfg` so the calibration step can update them.
    */
-  function reliability(m, cfg) {
+  function reliability(m, cfg, lang = 'zh') {
+    const en = lang === 'en';
     const p = m.props || {};
     const ipS = num(p.ip_s), ipM = num(p.ip_m), eaS = num(p.ea_s), eaM = num(p.ea_m), liS = num(p.li_s), liM = num(p.li_m);
-    if (ipS === null && eaS === null) return { level: 'pending', doubt: 0, reasons: ['尚无 Tier 1 结果'] };
+    if (ipS === null && eaS === null) return { level: 'pending', doubt: 0, reasons: [en ? 'No Tier 1 results yet' : '尚无 Tier 1 结果'] };
     const reasons = [];
     let doubt = 0;
     // Rule 2 — UMA-S vs UMA-M disagreement.
     const gaps = [];
-    if (ipS !== null && ipM !== null && Math.abs(ipS - ipM) > cfg.disagreeIP) gaps.push(`IP 相差 ${Math.abs(ipS - ipM).toFixed(2)} eV`);
-    if (eaS !== null && eaM !== null && Math.abs(eaS - eaM) > cfg.disagreeEA) gaps.push(`EA 相差 ${Math.abs(eaS - eaM).toFixed(2)} eV`);
-    if (liS !== null && liM !== null && Math.abs(liS - liM) > cfg.disagreeLi) gaps.push(`Li⁺ 结合能相差 ${Math.abs(liS - liM).toFixed(2)} eV`);
-    if (gaps.length) { doubt += 0.45; reasons.push(`UMA-S 与 UMA-M 不一致：${gaps.join('，')}`); }
-    if (ipM === null && eaM === null && m.origin !== 'seed') { doubt += 0.1; reasons.push('缺少 UMA-M 对照单点，无法检查模型分歧'); }
+    if (ipS !== null && ipM !== null && Math.abs(ipS - ipM) > cfg.disagreeIP) gaps.push(en ? `IP differs by ${Math.abs(ipS - ipM).toFixed(2)} eV` : `IP 相差 ${Math.abs(ipS - ipM).toFixed(2)} eV`);
+    if (eaS !== null && eaM !== null && Math.abs(eaS - eaM) > cfg.disagreeEA) gaps.push(en ? `EA differs by ${Math.abs(eaS - eaM).toFixed(2)} eV` : `EA 相差 ${Math.abs(eaS - eaM).toFixed(2)} eV`);
+    if (liS !== null && liM !== null && Math.abs(liS - liM) > cfg.disagreeLi) gaps.push(en ? `Li⁺ binding differs by ${Math.abs(liS - liM).toFixed(2)} eV` : `Li⁺ 结合能相差 ${Math.abs(liS - liM).toFixed(2)} eV`);
+    if (gaps.length) { doubt += 0.45; reasons.push(en ? `UMA-S and UMA-M disagree (${gaps.join(', ')})` : `UMA-S 与 UMA-M 不一致：${gaps.join('，')}`); }
+    if (ipM === null && eaM === null && m.origin !== 'seed') { doubt += 0.1; reasons.push(en ? 'Missing UMA-M single point; cannot check model disagreement' : '缺少 UMA-M 对照单点，无法检查模型分歧'); }
     // Rule 2b — an independent model. MACE-OFF23 (different architecture and training data; neutral molecules only)
     // relaxes the neutral UMA geometry: a large heavy-atom RMSD or a large relaxation energy means the two models
     // disagree about the structure the IP and EA were computed from. (MACE forces on the UMA geometry are not used:
     // stiff bond stretches make them large even when the structures agree.)
     const mRmsd = num(p.mace_rmsd), mRelax = num(p.mace_erelax);
     const crossGaps = [];
-    if (mRmsd !== null && mRmsd > (cfg.disagreeGeom ?? 0.3)) crossGaps.push(`优化结构相差 ${mRmsd.toFixed(2)} Å`);
-    if (mRelax !== null && mRelax > (cfg.disagreeRelax ?? 0.2)) crossGaps.push(`MACE 弛豫能 ${mRelax.toFixed(2)} eV`);
-    if (crossGaps.length) { doubt += 0.3; reasons.push(`UMA 与 MACE-OFF23 不一致：${crossGaps.join('，')}`); }
+    if (mRmsd !== null && mRmsd > (cfg.disagreeGeom ?? 0.3)) crossGaps.push(en ? `optimized geometry differs by ${mRmsd.toFixed(2)} Å` : `优化结构相差 ${mRmsd.toFixed(2)} Å`);
+    if (mRelax !== null && mRelax > (cfg.disagreeRelax ?? 0.2)) crossGaps.push(en ? `MACE relaxation energy ${mRelax.toFixed(2)} eV` : `MACE 弛豫能 ${mRelax.toFixed(2)} eV`);
+    if (crossGaps.length) { doubt += 0.3; reasons.push(en ? `UMA and MACE-OFF23 disagree (${crossGaps.join(', ')})` : `UMA 与 MACE-OFF23 不一致：${crossGaps.join('，')}`); }
     // Rule 3 — applicability domain.
     const info = m.filter?.info;
     if (info) {
       const outside = info.elements.filter((e) => !['C', 'H', 'O', 'F'].includes(e));
-      if (outside.length) { doubt += 0.2; reasons.push(`含 ${outside.join('、')}，超出主要验证的 C/H/O/F 范围`); }
-      if (info.heavy > 20) { doubt += 0.15; reasons.push('体系超过 20 个重原子'); }
+      if (outside.length) { doubt += 0.2; reasons.push(en ? `Contains ${outside.join(', ')}, outside the primary C/H/O/F domain` : `含 ${outside.join('、')}，超出主要验证的 C/H/O/F 范围`); }
+      if (info.heavy > 20) { doubt += 0.15; reasons.push(en ? 'Exceeds 20 heavy atoms' : '体系超过 20 个重原子'); }
     }
     // Rule 4 — distance from the reference set.
     const sim = m.filter?.sim;
     if (m.origin !== 'seed' && typeof sim === 'number') {
-      if (sim < cfg.simMin * 0.6) { doubt += 0.3; reasons.push(`与最近的种子溶剂相似度仅 ${sim.toFixed(2)}，远离参考集`); }
-      else if (sim < cfg.simMin) { doubt += 0.15; reasons.push(`与最近的种子溶剂相似度 ${sim.toFixed(2)}，偏离参考集`); }
+      if (sim < cfg.simMin * 0.6) { doubt += 0.3; reasons.push(en ? `Nearest seed similarity is only ${sim.toFixed(2)}, far from the reference set` : `与最近的种子溶剂相似度仅 ${sim.toFixed(2)}，远离参考集`); }
+      else if (sim < cfg.simMin) { doubt += 0.15; reasons.push(en ? `Nearest seed similarity is ${sim.toFixed(2)}, outside the reference set` : `与最近的种子溶剂相似度 ${sim.toFixed(2)}，偏离参考集`); }
     }
     // Rule 5 — workflow warnings.
-    if (p.warn && String(p.warn).trim()) { doubt += 0.4; reasons.push(`Rowan 警告：${String(p.warn).trim()}`); }
+    if (p.warn && String(p.warn).trim()) {
+      const rawWarn = String(p.warn).trim();
+      const warnText = en && rawWarn === '还原态出现碎片化' ? 'Fragmentation observed in reduced state' : rawWarn;
+      doubt += 0.4;
+      reasons.push(en ? `Rowan warning: ${warnText}` : `Rowan 警告：${rawWarn}`);
+    }
     // Rule 1 is applied in ranking (epsilon-dominance with the prior MAE); rule 6 lives in calibrate().
     doubt = Math.min(1, doubt);
     const level = doubt >= 0.7 ? 'untrusted' : doubt >= 0.3 ? 'doubtful' : 'trusted';
-    if (!reasons.length) reasons.push('UMA-S / UMA-M 一致，处于参考集附近');
+    if (!reasons.length) reasons.push(en ? 'UMA-S and UMA-M agree, near the reference set' : 'UMA-S / UMA-M 一致，处于参考集附近');
     return { level, doubt: Math.round(doubt * 100) / 100, reasons };
   }
 
@@ -470,7 +529,7 @@ ${en ? '# Submit once estimated credits fit within BUDGET_CREDITS; import result
   }
 
   root.ChemLab = {
-    RDKIT_VERSION, SEEDS, HAZARDS, SYMBOLS, loadRDKit, describe, svg, fingerprint, hazards, tanimoto, complexity, filterMolecule,
+    RDKIT_VERSION, SEEDS, HAZARDS, SYMBOLS, loadRDKit, rdkitSource, describe, svg, fingerprint, hazards, tanimoto, complexity, filterMolecule,
     reliability, verdict, calibrate, spearman, objectives, paretoFront, strictFront, hypervolume, referencePoint,
     seedLiWindow, pickForDFT, inWindow, rowanScript, rng, DEMO_ROUNDS, demoProps, num
   };

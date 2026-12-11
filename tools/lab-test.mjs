@@ -1,7 +1,7 @@
 // Unit tests for the RDKit-free parts of public/lab/chem.js:  node --test tools/lab-test.mjs
 import test from 'node:test';
 import assert from 'node:assert/strict';
-import { readFileSync } from 'node:fs';
+import { existsSync, readFileSync, statSync } from 'node:fs';
 
 new Function(readFileSync(new URL('../public/lab/chem.js', import.meta.url), 'utf8'))();
 const L = globalThis.ChemLab;
@@ -123,4 +123,83 @@ test('bilingual demo rationales and English Rowan scripts contain no Chinese in 
     const zhScript = L.rowanScript(tier, mols, { redoxMode: 'RAPID', roundBudget: 60 }, 'zh');
     assert.match(zhScript, HAN, `ZH ${tier} script should contain Chinese comments`);
   }
+});
+
+test('reliability supports English output without Chinese characters across all rules', () => {
+  const HAN = /[\u3400-\u9fff]/;
+  const checkEn = (m, label) => {
+    const r = L.reliability(m, cfg, 'en');
+    assert.ok(r.reasons.length > 0, `${label}: expected at least one reason`);
+    for (const reason of r.reasons) {
+      assert.doesNotMatch(reason, HAN, `${label}: EN reason leaked Chinese: ${reason}`);
+    }
+    return r;
+  };
+
+  // Pending
+  assert.equal(checkEn({ key: 'p', origin: 'ai', props: {} }, 'pending').level, 'pending');
+
+  // Trusted
+  const ok = mol('ok', 11, -0.5);
+  assert.equal(checkEn(ok, 'trusted').level, 'trusted');
+
+  // UMA-S vs UMA-M disagreement (IP, EA, Li+)
+  const split = mol('split', 11, -0.5, -1.9);
+  split.props.ip_m = 10.3;
+  split.props.ea_m = 0.2;
+  split.props.li_m = -1.5;
+  const rSplit = checkEn(split, 'uma-split');
+  assert.equal(rSplit.level, 'doubtful');
+  assert.match(rSplit.reasons[0], /UMA-S and UMA-M disagree/);
+
+  // Missing UMA-M
+  const noM = mol('nom', 11, -0.5);
+  noM.props.ip_m = null;
+  noM.props.ea_m = null;
+  const rNoM = checkEn(noM, 'missing-uma-m');
+  assert.ok(rNoM.reasons.some((x) => /Missing UMA-M/.test(x)));
+
+  // MACE-OFF23 disagreement
+  const mace = mol('mace', 11, -0.5);
+  Object.assign(mace.props, { mace_rmsd: 0.62, mace_erelax: 0.41 });
+  const rMace = checkEn(mace, 'mace');
+  assert.ok(rMace.reasons.some((x) => /UMA and MACE-OFF23 disagree/.test(x) && /0\.62 Å/.test(x)));
+
+  // Outside C/H/O/F domain and >20 heavy atoms
+  const domain = mol('domain', 11, -0.5);
+  domain.filter.info = { elements: ['C', 'H', 'O', 'N', 'S'], heavy: 24 };
+  const rDomain = checkEn(domain, 'domain');
+  assert.ok(rDomain.reasons.some((x) => /N, S/.test(x)));
+  assert.ok(rDomain.reasons.some((x) => /20 heavy atoms/.test(x)));
+
+  // Low reference similarity (both thresholds)
+  const far = mol('far', 11, -0.5);
+  far.filter.sim = 0.1;
+  assert.ok(checkEn(far, 'far').reasons.some((x) => /far from the reference set/.test(x)));
+  const mid = mol('mid', 11, -0.5);
+  mid.filter.sim = 0.22;
+  assert.ok(checkEn(mid, 'mid').reasons.some((x) => /outside the reference set/.test(x)));
+
+  // Built-in demo Rowan warning
+  const warn = mol('warn', 11, -0.5);
+  warn.props.warn = '还原态出现碎片化';
+  const rWarn = checkEn(warn, 'demo-warn');
+  assert.equal(rWarn.level, 'doubtful');
+  assert.ok(rWarn.reasons.some((x) => /Rowan warning: Fragmentation observed in reduced state/.test(x)));
+
+  // Default (omitted lang) remains Chinese
+  const rZh = L.reliability(split, cfg);
+  assert.match(rZh.reasons[0], /UMA-S 与 UMA-M 不一致/);
+});
+
+test('vendored RDKit bundle and license notice exist for pinned version', () => {
+  const dir = new URL('../public/lab/vendor/rdkit/', import.meta.url);
+  for (const name of ['RDKit_minimal.js', 'RDKit_minimal.wasm', 'THIRD-PARTY-rdkit.md']) {
+    const fileUrl = new URL(name, dir);
+    assert.ok(existsSync(fileUrl), `Missing vendored RDKit file: ${name}`);
+    assert.ok(statSync(fileUrl).size > 0, `Empty vendored RDKit file: ${name}`);
+  }
+  const notice = readFileSync(new URL('THIRD-PARTY-rdkit.md', dir), 'utf8');
+  assert.ok(notice.includes(L.RDKIT_VERSION), `License notice should reference ${L.RDKIT_VERSION}`);
+  assert.match(notice, /BSD|Redistribution and use in source and binary forms/);
 });
