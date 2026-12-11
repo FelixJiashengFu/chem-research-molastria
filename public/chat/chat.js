@@ -111,11 +111,27 @@
   const saveReplies = () => { try { sessionStorage.setItem(REPLY_KEY, JSON.stringify(replies)); } catch {} };
   const token = () => { try { return window.MolAstriaAccount?.token?.() || localStorage.getItem('molastria-session') || ''; } catch { return ''; } };
   let googleReady = false, googleChecked = false, googlePromise = null;
+  const canGoogle = () => googleReady && !desktop;
+  function onGoogleReady() {
+    if (!S.me) {
+      if (S.cur) {
+        renderComposer(false);
+        if (logEl && logEl.dataset.empty !== undefined) renderLog('keep');
+      }
+      if (authDlg && authDlg.dlg.open && authDlg.syncGoogle) authDlg.syncGoogle();
+    }
+  }
   function checkGoogle() {
     const A = window.MolAstriaAccount;
     if (desktop || !A?.enabled || !A.googleOn) { googleChecked = true; return Promise.resolve(false); }
     if (googleChecked) return Promise.resolve(googleReady);
-    if (!googlePromise) googlePromise = A.googleOn().then((on) => { googleReady = !!on; googleChecked = true; return googleReady; }, () => { googleChecked = true; return false; });
+    if (!googlePromise) googlePromise = A.googleOn().then((on) => {
+      const prev = googleReady;
+      googleReady = !!on;
+      googleChecked = true;
+      if (googleReady && !prev) onGoogleReady();
+      return googleReady;
+    }, () => { googleChecked = true; return false; });
     return googlePromise;
   }
 
@@ -855,8 +871,32 @@
     } else if (!log.msgs.length && !mine.length) {
       logEl.dataset.empty = '';
       const can = C.composerState(S, room, now());
-      kids.push(h('div', { class: 'ch-empty' }, icon('bubbles', 44), h('h3', { text: t('这里还没有人说话', 'Nobody has said anything here yet') }),
-        h('p', { text: can === 'ok' ? t('说第一句吧：一个问题、一篇刚读的论文、一个卡住的报错，都可以。', 'Say the first thing: a question, a paper you just read, an error you are stuck on.') : room.closed ? t('这个房间已经关闭。', 'This room is closed.') : t('登录后就能说第一句。', 'Sign in and say the first thing.') })));
+      const needSignIn = !room.closed && S.mode !== 'readonly' && !!api && (can === 'guest' || can === 'expired');
+      const promptText = can === 'ok'
+        ? t('说第一句吧：一个问题、一篇刚读的论文、一个卡住的报错，都可以。', 'Say the first thing: a question, a paper you just read, an error you are stuck on.')
+        : room.closed ? t('这个房间已经关闭。', 'This room is closed.')
+        : S.mode === 'readonly' ? t('讨论室目前处于只读模式。', 'The rooms are currently read-only.')
+        : can === 'expired' ? t('登录已过期，重新登录后就能说第一句。', 'Your sign-in has expired. Sign in again to say the first thing.')
+        : t('登录后就能说第一句。', 'Sign in and say the first thing.');
+      const emptyKids = [icon('bubbles', 44), h('h3', { text: t('这里还没有人说话', 'Nobody has said anything here yet') }), h('p', { text: promptText })];
+      if (needSignIn) {
+        emptyKids.push(
+          h('button', {
+            type: 'button',
+            class: 'ch-btn primary ch-empty-cta',
+            id: 'ch-empty-signin',
+            text: can === 'expired' ? t('重新登录并开始发言', 'Sign in again to post') : t('登录并开始发言', 'Sign in to post'),
+            onclick: () => openSignIn({ reason: can === 'expired' ? 'expired' : 'empty' })
+          }),
+          h('p', {
+            class: 'ch-empty-note',
+            text: canGoogle()
+              ? t('免费账号 · 支持 Google 或邮箱验证码登录，无需密码', 'Free account · Google or email code, no password')
+              : t('免费账号 · 邮箱验证码登录，无需密码', 'Free account · Email verification code, no password')
+          })
+        );
+      }
+      kids.push(h('div', { class: 'ch-empty' }, ...emptyKids));
     } else {
       kids.push(log.more
         ? h('div', { class: 'ch-top' }, h('button', { type: 'button', class: 'ch-btn small', id: 'ch-older', disabled: log.older, text: log.older ? t('正在加载…', 'Loading…') : t('加载更早的消息', 'Load earlier messages'), onclick: loadOlder }))
@@ -979,7 +1019,7 @@
   function renderComposer(force) {
     const room = cur();
     const kind = V.pane !== 'room' || !room ? 'none' : C.composerState(S, room, now());
-    const key = `${kind}|${room ? room.id : ''}|${S.me ? `${S.me.uid}${S.me.name || ''}${S.me.muted}` : ''}`;
+    const key = `${kind}|${room ? room.id : ''}|${S.me ? `${S.me.uid}${S.me.name || ''}${S.me.muted}` : ''}|${canGoogle() ? 'g' : 'e'}`;
     if (!force && key === composeKey) { updateSend(); return; }
     // The box is built again below (after every hello, for one). Someone typing in it must not lose their place.
     const held = ta && document.activeElement === ta ? { room: ta.dataset.room, text: ta.value, from: ta.selectionStart, to: ta.selectionEnd } : null;
@@ -1019,13 +1059,22 @@
     countEl = h('span', { class: 'ch-count', 'aria-live': 'off' });
     const hintText = guest
       ? (kind === 'expired'
-        ? (desktop ? t('登录已过期 · 用邮箱验证码重新登录后即可发送', 'Sign-in expired · Sign in again with an email code to post.') : t('登录已过期 · 用 Google 或邮箱验证码重新登录后即可发送', 'Sign-in expired · Sign in again with Google or an email code to post.'))
-        : (desktop ? t('发言需要免费账号 · 用邮箱收一个 6 位验证码即可登录', 'Free account required to post · Sign in with a 6-digit email code.') : t('发言需要免费账号 · 支持 Google 或邮箱验证码登录', 'Free account required to post · Sign in with Google or an email code.')))
+        ? (canGoogle() ? t('登录已过期 · 用 Google 或邮箱验证码重新登录后即可发送', 'Sign-in expired · Sign in again with Google or an email code to post.') : t('登录已过期 · 用邮箱验证码重新登录后即可发送', 'Sign-in expired · Sign in again with an email code to post.'))
+        : (canGoogle() ? t('发言需要免费账号 · 支持 Google 或邮箱验证码登录', 'Free account required to post · Sign in with Google or an email code.') : t('发言需要免费账号 · 邮箱验证码登录', 'Free account required to post · Sign in with an email code.')))
       : t('Enter 发送 · Shift + Enter 换行 · `代码` 和 ``` 代码块会按代码显示', 'Enter to send · Shift + Enter for a new line · `code` and ``` blocks are shown as code');
+    const signInBtn = guest && api
+      ? h('button', {
+          type: 'button',
+          class: 'ch-link ch-under-signin',
+          id: 'ch-composer-signin',
+          text: kind === 'expired' ? t('重新登录', 'Sign in again') : t('立即登录', 'Sign in'),
+          onclick: () => openSignIn({ reason: kind === 'expired' ? 'expired' : 'composer' })
+        })
+      : null;
     composeEl.replaceChildren(
       h('div', { class: 'ch-replying', id: 'ch-replying', hidden: true }),
       h('div', { class: 'ch-box' }, ta, sendBtn),
-      h('div', { class: 'ch-under' }, errEl, h('span', { class: 'ch-hint', id: 'ch-hint', data: guest ? { guest: '' } : null, text: hintText }), countEl));
+      h('div', { class: 'ch-under' }, h('span', { class: 'ch-under-left' }, errEl, h('span', { class: 'ch-hint', id: 'ch-hint', data: guest ? { guest: '' } : null, text: hintText })), signInBtn, countEl));
     if (held && held.room === room.id) {
       ta.value = held.text;
       ta.focus({ preventScroll: true });
@@ -1139,15 +1188,16 @@
       : o.reason === 'report' ? t('登录后举报这条消息', 'Sign in to report this message')
       : expired ? t('登录已过期', 'Your sign-in has expired') : t('登录 MolAstria', 'Sign in to MolAstria');
     const hasDraft = !!(room && ((ta && ta.value.trim()) || (drafts[room.id] && drafts[room.id].trim())));
-    const subtitle = o.reason === 'send'
+    const authSubtitle = () => o.reason === 'send'
       ? (V.replyTo && hasDraft
         ? t(`你的草稿和对 ${nameOf(V.replyTo.name)} 的回复已保存在这个房间。免费账号，无需密码。`, `Your draft and reply to ${nameOf(V.replyTo.name)} are saved in this room. Free account, no password needed.`)
         : V.replyTo
           ? t(`你对 ${nameOf(V.replyTo.name)} 的回复已保存在这个房间。免费账号，无需密码。`, `Your reply to ${nameOf(V.replyTo.name)} is saved in this room. Free account, no password needed.`)
           : t('你的草稿已保存在这个房间。免费账号，无需密码。', 'Your draft is saved in this room. Free account, no password needed.'))
-      : (desktop
-        ? t('看消息不需要账号。免费登录，用邮箱收一个 6 位验证码即可，无需密码。', 'Reading needs no account. Sign in for free with a 6-digit email code, no password needed.')
-        : t('看消息不需要账号。免费登录，支持 Google 或邮箱验证码，无需密码。', 'Reading needs no account. Sign in for free with Google or an email code, no password needed.'));
+      : (canGoogle()
+        ? t('看消息不需要账号。免费登录，支持 Google 或邮箱验证码，无需密码。', 'Reading needs no account. Sign in for free with Google or an email code, no password needed.')
+        : t('看消息不需要账号。免费登录，用邮箱收一个 6 位验证码即可，无需密码。', 'Reading needs no account. Sign in for free with a 6-digit email code, no password needed.'));
+    const subEl = h('p', { class: 'ch-auth-sub', text: authSubtitle() });
 
     let pendingEmail = '', busy = false, signedOk = false;
     const googleBtn = h('button', { type: 'button', class: 'ch-btn ch-gbtn', id: 'ch-auth-google', onclick: () => {
@@ -1190,7 +1240,7 @@
     authDlg = dialog({
       title: heading,
       body: [
-        h('p', { class: 'ch-auth-sub', text: subtitle }),
+        subEl,
         googleBox,
         h('label', { class: 'ch-field' }, t('邮箱地址', 'Email address'), emailIn),
         codeField,
@@ -1232,7 +1282,11 @@
       }
     });
     authDlg.dlg.classList.add('ch-auth-dlg');
-    if (!desktop && !googleChecked) checkGoogle().then((on) => { if (authDlg && authDlg.dlg.open) googleBox.hidden = !on; });
+    authDlg.syncGoogle = () => {
+      googleBox.hidden = !canGoogle();
+      subEl.textContent = authSubtitle();
+    };
+    if (!desktop && !googleChecked) checkGoogle().then(() => { if (authDlg && authDlg.dlg.open && authDlg.syncGoogle) authDlg.syncGoogle(); });
   }
   /** Handle #google=<handoff> and #google-error=<code> before room routing. */
   function googleReturn() {
