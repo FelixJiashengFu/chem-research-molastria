@@ -2241,11 +2241,28 @@ check('what’s new: a dot on the account button, a row in its panel, the sheet 
   await q.reload({ waitUntil: 'networkidle' });
   await q.waitForTimeout(3200);
   assert.equal(await q.locator('.up-scrim.open').count(), 0, 'only once');
-  // a first visit: no dot, no popup
+  // a first visit: no dot, no popup (including ?lang=en on subpages and reduced-motion home)
   const r = await open({ init: () => Object.defineProperty(navigator, 'webdriver', { get: () => false }) });
   await go(r, '/dft/index.html');
   assert.equal(await r.locator('#cr-acct .cr-up-dot').count(), 0);
-  assert.deepEqual([...q.errors, ...r.errors], []);
+  const enManual = await open({ init: () => Object.defineProperty(navigator, 'webdriver', { get: () => false }) });
+  await go(enManual, '/manual/index.html?lang=en');
+  const enManualUp = await enManual.evaluate(() => JSON.parse(localStorage.getItem('molastria-updates') || 'null'));
+  assert.match(enManualUp?.seen || '', /^\d{4}-\d{2}-\d{2}$/, 'manual ?lang=en first visit sets seen');
+  assert.equal(enManualUp?.pop, enManualUp?.seen, 'manual ?lang=en first visit sets pop');
+  assert.equal(await enManual.locator('#cr-acct .cr-up-dot').count(), 0, 'manual ?lang=en first visit has no dot');
+  assert.equal(await enManual.locator('.up-scrim.open').count(), 0, 'manual ?lang=en first visit does not open sheet');
+  const enHome = await open({ reducedMotion: 'reduce', init: () => Object.defineProperty(navigator, 'webdriver', { get: () => false }) });
+  await go(enHome, '/?lang=en');
+  await enHome.waitForTimeout(2000);
+  const enHomeUp = await enHome.evaluate(() => JSON.parse(localStorage.getItem('molastria-updates') || 'null'));
+  assert.match(enHomeUp?.seen || '', /^\d{4}-\d{2}-\d{2}$/, 'reduced-motion /?lang=en first visit sets seen');
+  assert.equal(enHomeUp?.pop, enHomeUp?.seen, 'reduced-motion /?lang=en first visit sets pop');
+  assert.equal(await enHome.locator('#cr-acct .cr-up-dot').count(), 0, 'reduced-motion /?lang=en first visit has no dot');
+  assert.equal(await enHome.locator('.up-scrim.open').count(), 0, 'reduced-motion /?lang=en first visit does not auto-open sheet');
+  assert.deepEqual([...q.errors, ...r.errors, ...enManual.errors, ...enHome.errors], []);
+  await enManual.context().close();
+  await enHome.context().close();
 });
 
 check('open model hall: thirteen pavilions (Shanghai AI Lab with Sage-S2.1-Flash, SenseTime with SenseNova-Loop-9B and its how-to), task comparison, filters; a pavilion page with crumbs, releases and the switcher; Meta joins in; English', async () => {
