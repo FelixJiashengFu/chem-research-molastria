@@ -1,0 +1,137 @@
+<!doctype html>
+<html lang="zh-CN">
+<head>
+  <meta charset="utf-8">
+  <meta name="viewport" content="width=device-width,initial-scale=1">
+  <title>量子计算与量子化学算法 · 计算化学数据库说明讲解手册 · MolAstria</title>
+  <meta name="description" content="数据库第 16 类收录 8 个软件（编号 158–163、219、220）：把分子哈密顿量变成量子比特上的算符、在模拟器或真机上跑变分算法的程序库，一个在浏览器里搭线路的工具，以及一个开放量子系统的模拟工具箱。算法本身（相位估计、变分本征求解器、块编码等）的原理、证据等级和资源估算，在本站量子嘉年…">
+  <meta name="theme-color" content="#173f34">
+  <!-- seo:start -->
+  <link rel="canonical" href="https://molastria.com/guide/p14f-cat16.html">
+  <meta property="og:type" content="article">
+  <meta property="og:site_name" content="MolAstria">
+  <meta property="og:title" content="量子计算与量子化学算法 · 计算化学数据库说明讲解手册 · MolAstria">
+  <meta property="og:description" content="数据库第 16 类收录 8 个软件（编号 158–163、219、220）：把分子哈密顿量变成量子比特上的算符、在模拟器或真机上跑变分算法的程序库，一个在浏览器里搭线路的工具，以及一个开放量子系统的模拟工具箱。算法本身（相位估计、变分本征求解器、块编码等）的原理、证据等级和资源估算，在本站量子嘉年…">
+  <meta property="og:url" content="https://molastria.com/guide/p14f-cat16.html">
+  <meta property="og:image" content="https://molastria.com/og.png">
+  <meta property="og:image:width" content="1200"><meta property="og:image:height" content="630">
+  <meta property="og:locale" content="zh_CN"><meta property="og:locale:alternate" content="en_US">
+  <meta name="twitter:card" content="summary_large_image">
+  <script type="application/ld+json">[{"@context":"https://schema.org","@type":"TechArticle","headline":"量子计算与量子化学算法","description":"数据库第 16 类收录 8 个软件（编号 158–163、219、220）：把分子哈密顿量变成量子比特上的算符、在模拟器或真机上跑变分算法的程序库，一个在浏览器里搭线路的工具，以及一个开放量子系统的模拟工具箱。算法本身（相位估计、变分本征求解器、块编码等）的原理、证据等级和资源估算，在本站量子嘉年…","inLanguage":"zh-CN","datePublished":"2026-11-05","dateModified":"2026-12-11","isPartOf":{"@type":"WebSite","name":"MolAstria","url":"https://molastria.com/"},"mainEntityOfPage":"https://molastria.com/guide/p14f-cat16.html","image":"https://molastria.com/og.png","publisher":{"@type":"Organization","name":"MolAstria","url":"https://molastria.com/"}},{"@context":"https://schema.org","@type":"BreadcrumbList","itemListElement":[{"@type":"ListItem","position":1,"name":"首页","item":"https://molastria.com/"},{"@type":"ListItem","position":2,"name":"说明讲解手册","item":"https://molastria.com/guide/"},{"@type":"ListItem","position":3,"name":"16 · 量子计算与量子化学算法","item":"https://molastria.com/guide/p14f-cat16.html"}]}]</script>
+  <!-- seo:end -->
+  <link rel="icon" href="../favicon.svg" type="image/svg+xml">
+  <script>try{var d=document.documentElement,s=localStorage,t=s.getItem("chemhub-theme"),l=(location.search.match(/[?&]lang=(en|zh)/)||[])[1]||s.getItem("chemhub-lang");if(t==="dark"||t==="light")d.dataset.theme=t;d.dataset.bg=s.getItem("chemhub-bg")||"stars";var z=+s.getItem("molastria-zoom");if(z&&z!==1&&!window.__MOLASTRIA_DESKTOP__)d.style.zoom=z;var x=+s.getItem("molastria-text");if(x&&x!==1)d.style.setProperty("--cr-text-zoom",x);var f=s.getItem("molastria-font");if(f)d.dataset.font=f;var g=s.getItem("chemhub-bg-strength");if(g)d.style.setProperty("--bg-strength",g);if(l==="en"){d.lang="en";d.dataset.i18n="pending";setTimeout(function(){delete d.dataset.i18n},3000);if(!window.__CHEM_LOCATION__&&!window.CHEMHUB_I18N_EN){var i=document.createElement("script");i.async=true;i.src="../i18n/en.js";i.onload=function(){i.__ok=1};i.onerror=function(){i.__err=1};window.__CHEM_I18N_SCRIPT__=i;document.head.appendChild(i)}}}catch(e){}</script>
+  <script src="../i18n.js" defer></script>
+  <script src="../backdrop.js" defer></script>
+  <link rel="stylesheet" href="../shared-nav.css">
+  <link rel="stylesheet" href="../theme-auto.css">
+  <link rel="stylesheet" href="../guide/guide.css">
+  <script src="../shared-nav.js" defer></script>
+</head>
+<body data-section="manual">
+<main class="sg">
+<nav class="sg-toc" aria-label="讲解目录"><h2>说明讲解手册 · 25 章</h2><ol><li><a href="p00-cover.html"><span>01</span>封面与阅读地图</a></li><li><a href="p01-intro.html"><span>02</span>三分钟导读</a></li><li><a href="p02-panorama.html"><span>03</span>全景与分层逻辑</a></li><li><a href="p03-cat01.html"><span>04</span>01 · 综合化合物与化学信息</a></li><li><a href="p04-cat02.html"><span>05</span>02 · 量子化学基准与参数</a></li><li><a href="p05-cat03a.html"><span>06</span>03 · 材料与晶体：计算库</a></li><li><a href="p06-cat03b.html"><span>07</span>03 · 材料与晶体：实验库</a></li><li><a href="p07-cat04.html"><span>08</span>04 · 生物大分子结构</a></li><li><a href="p08-cat05.html"><span>09</span>05 · 药物与化学空间</a></li><li><a href="p09-cat06-07.html"><span>10</span>06–07 · 代谢与反应通路</a></li><li><a href="p10-cat08.html"><span>11</span>08 · 光谱与波谱</a></li><li><a href="p11-cat09.html"><span>12</span>09 · 机器学习：分子与催化</a></li><li><a href="p11b-cat09b.html"><span>13</span>09 · 机器学习：材料与工具</a></li><li><a href="p12-cat10a.html"><span>14</span>10 · 软件：量化与动力学</a></li><li><a href="p13-cat10b.html"><span>15</span>10 · 软件：分析与工作流</a></li><li><a href="p14-cat11.html"><span>16</span>11 · 社区与中文入口</a></li><li><a href="p14b-cat12.html"><span>17</span>12 · 量子化学程序与方法库</a></li><li><a href="p14c-cat13.html"><span>18</span>13 · 周期体系与凝聚态</a></li><li><a href="p14d-cat14.html"><span>19</span>14 · 波函数分析与动力学</a></li><li><a href="p14e-cat15.html"><span>20</span>15 · 量子力学与量子化学课程</a></li><li><a href="p14f-cat16.html" aria-current="page"><span>21</span>16 · 量子计算与量子化学算法</a></li><li><a href="p11c-cat17.html"><span>22</span>17 · 科学语言模型与多模态</a></li><li><a href="p15-integration.html"><span>23</span>接入实况与边界</a></li><li><a href="p16-critique.html"><span>24</span>细读质疑与使用提醒</a></li><li><a href="p17-glossary.html"><span>25</span>关键术语与附录</a></li></ol></nav>
+<div class="sg-main">
+  <div class="sg-tools"><nav class="sg-crumbs" aria-label="位置"><a href="../index.html">首页</a><span>/</span><a href="index.html">说明讲解手册</a><span>/</span><span>16 · 量子计算与量子化学算法</span></nav><a href="../manual/index.html#p14f-cat16">在阅读器中打开 <i class="ico-ext" aria-hidden="true"></i></a></div>
+  <p class="en-only" translate="no">This chapter is written in Chinese. Your browser’s translate feature gives a full English version.</p>
+  <article class="guide-article">
+<section class="page">
+
+  <div class="chap">
+    <div class="num">16<small>QUANTUM</small></div>
+    <div class="tt">
+      <div class="kicker">计算化学数据库与资源导航 2026 · 目录增补</div>
+      <h1>量子计算与量子化学算法</h1>
+      <div class="en">Quantum computing &amp; quantum chemistry algorithms</div>
+    </div>
+  </div>
+  <p class="lead">数据库第 16 类收录 8 个软件（编号 158–163、219、220）：把分子哈密顿量变成量子比特上的算符、在模拟器或真机上跑变分算法的程序库，一个在浏览器里搭线路的工具，以及一个开放量子系统的模拟工具箱。算法本身（相位估计、变分本征求解器、块编码等）的原理、证据等级和资源估算，在本站量子嘉年华的<a href="../quantum/algorithms/index.html">量子算法</a>展馆里有详细讲解，硬件和纠错在<a href="../quantum/computing/index.html">量子计算机</a>展馆；这一章讲的是做化学的人上手时会用到的软件，以及一条从分子到量子线路的完整流程。</p>
+
+  <div class="callout callout--warn">
+    <div class="lbl">先说现状</div>
+    <p>到 2026 年，还没有哪一个化学问题被证明在量子计算机上算得比最好的经典方法更快或更准。已经发表的真机化学计算都是很小的体系（几个到十几个量子比特），经典计算机可以精确求解；面向容错量子计算机的资源估算显示，像固氮酶 FeMoco 这样的有意义的体系需要数百万个物理比特。2023 年 Lee 等系统检查了“化学基态问题有指数级量子优势”的证据，结论是目前缺乏普遍成立的证据。这些库的价值在于学习、方法研究和为将来的硬件做准备，不是替代现有的量子化学程序。</p>
+  </div>
+
+  <h2>一、从分子到量子线路：五步</h2>
+  <ol class="steps">
+    <li><strong>经典部分先做完。</strong>选几何和基组，用 PySCF、Psi4 等经典程序做 Hartree–Fock，得到分子轨道上的单电子和双电子积分。这一步和普通量子化学计算完全一样。</li>
+    <li><strong>选活性空间。</strong>量子比特数等于自旋轨道数，所以通常冻结内层轨道、只保留费米能级附近的几个轨道，做法和第 12 章讲的 CASSCF 选活性空间相同。</li>
+    <li><strong>费米子到量子比特的映射。</strong>电子是费米子，交换要变号；量子比特不是。Jordan–Wigner 变换（1928）用一串 Z 算符记住这个符号，最直观，但算符长度随轨道数线性增长；Bravyi–Kitaev 变换（2002）把长度降到对数级；奇偶映射配合对称性还能再省掉两个量子比特。</li>
+    <li><strong>选算法和拟设。</strong>近期设备上常用变分本征求解器（VQE，Peruzzo 等 2014）：量子线路准备一个带参数的试探态，测量能量，经典优化器调参数。拟设可以是化学启发的 UCCSD，也可以是贴合硬件的“硬件高效”线路（Kandala 等 2017）。容错时代的主角是量子相位估计（Aspuru-Guzik 等 2005），它直接读出本征能量。</li>
+    <li><strong>测量与误差缓解。</strong>哈密顿量是许多泡利串之和，每一项都要反复测量取平均；噪声要用零噪声外推等误差缓解方法压低（Temme 等 2017；Kandala 等 2019）。</li>
+  </ol>
+
+  <h2>二、贯穿例子：量子比特数和泡利串有多少</h2>
+  <p>三个分子，STO-3G 基组，不冻结轨道，Jordan–Wigner 映射：</p>
+  <table class="tbl tbl--tight"><thead><tr><th>分子</th><th class="n">量子比特</th><th class="n">泡利串项数</th><th class="n">系数绝对值之和 λ（Eh）</th><th class="n">逐项测量的次数估计</th><th>能量核对</th></tr></thead><tbody>
+<tr><td>H₂（0.74 Å）</td><td class="n">4</td><td class="n">15</td><td class="n">1.89</td><td class="n">约 1.4×10⁶</td><td>16×16 矩阵的最低本征值 −1.137284 Eh，与 FCI 在机器精度内一致</td></tr>
+<tr><td>LiH（1.595 Å）</td><td class="n">12</td><td class="n">631</td><td class="n">12.3</td><td class="n">约 6×10⁷</td><td>4096×4096 矩阵的最低本征值 −7.882403 Eh，与 FCI 一致到 10⁻¹³</td></tr>
+<tr><td>H₂O（实验几何）</td><td class="n">14</td><td class="n">1086</td><td class="n">72.0</td><td class="n">约 2×10⁹</td><td>只统计项数</td></tr>
+</tbody></table>
+  <p class="muted">本站用 PySCF 2.15 的积分和自己写的 Jordan–Wigner 变换计算（项数含恒等项），复现脚本在本站仓库 <span class="lat">tools/handbook-calcs.py</span>。测量次数按 N ≈ (λ/ε)²、目标精度 ε = 1.6 mEh（约 1 kcal/mol）估算，这是 Wecker、Hastings、Troyer 2015 年给出的逐项测量上界。</p>
+  <p>这张表说明了两件事。第一，映射本身没有近似：H₂ 的 15 项泡利串拼成的 16×16 矩阵、LiH 的 631 项拼成的 4096×4096 矩阵，最低本征值都和经典的全组态相互作用（FCI）结果在数值精度内相同，量子算法要做的只是“求这个矩阵的最低本征值”。第二，测量是 VQE 的真正瓶颈：项数随轨道数大约按四次方增长，λ 也随之变大，要把能量测到化学精度，水分子用最朴素的逐项测量就要约二十亿次。把互相对易的泡利串分组同时测量、换一组更紧凑的轨道或分解方式，都能把这个数降低几个数量级，但测量开销仍然是近期设备上做化学的主要障碍之一。</p>
+
+  <h2>三、程序库</h2>
+  <table class="tbl tbl--tight"><thead><tr><th class="n">编号</th><th>库</th><th>擅长</th><th>许可</th></tr></thead><tbody>
+<tr><td class="n">159</td><td><b>OpenFermion</b><br><span class="muted">quantumai.google/openfermion</span></td><td>构造费米子哈密顿量，做各种映射和变换；不少别的库在底层用它，接 PySCF、Psi4 取积分</td><td>Apache-2.0</td></tr>
+<tr><td class="n">158</td><td><b>Qiskit Nature</b><br><span class="muted">qiskit-community.github.io/qiskit-nature</span></td><td>Qiskit 的化学和物理模块：读 PySCF 的结果，选活性空间，映射到量子比特，配合 VQE 求解</td><td>Apache-2.0</td></tr>
+<tr><td class="n">160</td><td><b>PennyLane</b> 量子化学模块<br><span class="muted">docs.pennylane.ai</span></td><td>可微分编程：线路参数和分子几何都能自动求导，适合变分算法研究</td><td>Apache-2.0</td></tr>
+<tr><td class="n">161</td><td><b>Tequila</b><br><span class="muted">github.com/tequilahub/tequila</span></td><td>抽象层：同一段算法代码换不同的模拟后端运行，方便原型开发</td><td>MIT</td></tr>
+<tr><td class="n">162</td><td><b>TenCirChem</b><br><span class="muted">github.com/tencent-quantum-lab/TenCirChem</span></td><td>高效的 UCC / VQE 模拟，也做含时动力学；建立在 TensorCircuit 之上</td><td>自有学术许可，仅限非商业的学术用途，商业用途要另外取得许可</td></tr>
+<tr><td class="n">163</td><td><b>CUDA-Q</b><br><span class="muted">nvidia.github.io/cuda-quantum</span></td><td>NVIDIA 的量子–经典混合编程平台，在 GPU 上快速模拟大量子比特数的线路</td><td>Apache-2.0</td></tr>
+<tr><td class="n">219</td><td><b>Quirk</b><br><span class="muted">algassert.com/quirk</span></td><td>浏览器里拖拽搭线路，实时显示振幅、Bloch 球和密度矩阵；建立直觉最快的工具</td><td>Apache-2.0</td></tr>
+<tr><td class="n">220</td><td><b>QuTiP</b><br><span class="muted">qutip.org</span></td><td>开放量子系统：Lindblad 主方程、蒙特卡洛轨迹，模拟噪声、退相干和量子光学</td><td>BSD-3-Clause</td></tr>
+</tbody></table>
+  <p>OpenFermion（2020 年 <i>Quantum Sci. Technol.</i>）是这一领域的“公共基础设施”：它负责把二次量子化的哈密顿量写出来、做各种映射，以及生成相位估计需要的分解。Qiskit Nature 和 PennyLane 各自绑定一个主流的线路框架，好处是从分子一路写到真机提交都在同一个生态里；PennyLane 的特点是可微分，能对分子几何求导，用来做量子线路上的几何优化。Tequila（2021 年 <i>Quantum Sci. Technol.</i>）把算法和后端分开，适合研究新的拟设或优化方法。TenCirChem（2023 年 JCTC）注重模拟速度，<strong>注意它的许可证不是开源许可</strong>：仅限非商业的学术用途，商业用途需要另外联系腾讯取得许可。CUDA-Q 的强项是在 GPU 上模拟大量子比特的线路，适合在没有真机时检验算法的规模化表现。</p>
+  <p>后两个工具不专门做化学，但很有用。Quirk 让你在几分钟里看到 Hadamard、CNOT、相位门对振幅做了什么，是理解第一节第 3、4 步的最好起点；本站量子算法展馆的线路模拟器借了它的思路。QuTiP（2012、2013 年 CPC）解开放量子系统的主方程：真实的量子比特会和环境耦合，QuTiP 可以模拟退相干、弛豫和噪声对一个小线路或一个光物理过程的影响，也是量子生物学模型（如光合作用中的能量传递）常用的工具之一。</p>
+
+  <h2>四、算法地图：近期和容错</h2>
+  <table class="tbl tbl--tight"><thead><tr><th>算法</th><th>适用阶段</th><th>优点</th><th>主要困难</th></tr></thead><tbody>
+<tr><td>VQE</td><td>近期带噪设备</td><td>线路浅，可以和误差缓解配合</td><td>测量次数巨大；优化可能遇到“贫瘠高原”（McClean 等 2018）；结果只是变分上界</td></tr>
+<tr><td>量子相位估计</td><td>容错量子计算机</td><td>直接给出本征能量，精度可以系统提高</td><td>线路很深，需要纠错；初态要和真实基态有足够重叠</td></tr>
+<tr><td>块编码与 qubitization</td><td>容错量子计算机</td><td>大幅降低相位估计的门数（Babbush 等 2018；Lee 等 2021）</td><td>资源估算仍在数百万物理比特的量级</td></tr>
+<tr><td>含时演化（Trotter 等）</td><td>两者都有</td><td>动力学和光谱问题的自然表述</td><td>Trotter 误差和线路深度</td></tr>
+</tbody></table>
+  <p>真机上的化学计算，代表性的里程碑有：Peruzzo 等 2014 年在光子芯片上用 VQE 算 HeH⁺；Kandala 等 2017 年用硬件高效拟设在超导芯片上算到 BeH₂；Google 2020 年在 12 个量子比特上做 Hartree–Fock（氢链和二氮烯异构化），配合误差缓解。这些体系都能在笔记本电脑上精确求解，它们证明的是“流程走得通”，不是“算得比经典快”。容错一侧，Reiher 等 2017 年第一次以 FeMoco 为例给出包含纠错开销的完整估算，Lee 等 2021 年用张量超收缩（THC）块编码把它降到约四百万物理比特、运行不到四天（假设 1 μs 的纠错周期、物理门错误率不高于 0.1%）。</p>
+
+  <h2>五、怎么选：一张速查表</h2>
+  <table class="tbl tbl--tight"><thead><tr><th>你的目的</th><th>先用</th></tr></thead><tbody>
+<tr><td>理解量子门和量子线路在做什么</td><td>Quirk；本站量子算法展馆和游乐场</td></tr>
+<tr><td>把一个分子变成量子比特哈密顿量</td><td>OpenFermion，或 Qiskit Nature / PennyLane 的化学模块</td></tr>
+<tr><td>跑一个 VQE，最好还能上 IBM 的真机</td><td>Qiskit Nature</td></tr>
+<tr><td>变分算法里要对参数或几何求导</td><td>PennyLane</td></tr>
+<tr><td>快速试新的拟设或优化器</td><td>Tequila；学术用途也可用 TenCirChem</td></tr>
+<tr><td>在 GPU 上模拟较大的线路</td><td>CUDA-Q</td></tr>
+<tr><td>研究噪声、退相干或开放体系动力学</td><td>QuTiP</td></tr>
+<tr><td>判断一个“量子优势”的说法是否站得住</td><td>Lee 等 2023；本站量子算法展馆的证据等级</td></tr>
+</tbody></table>
+
+  <div class="callout">
+    <div class="lbl">讲解</div>
+    <p>读量子化学的量子计算论文，先问三个问题：用了多少量子比特、多少个轨道和电子，经典方法能不能精确算同一个体系；能量和什么比较，是 FCI 还是只是 Hartree–Fock；测量次数和误差缓解的开销有没有报告。用本章的库自己复现一个 H₂ 或 LiH 的 VQE 并不难，做一遍之后，对“量子比特数”“泡利串”“测量次数”这些数字会有切实的感觉。</p>
+  </div>
+
+  <h2>参考文献</h2>
+  <ul class="bul">
+    <li>P. Jordan, E. Wigner，Über das Paulische Äquivalenzverbot，<i>Z. Phys.</i> 47, 631 (1928)，<a href="https://doi.org/10.1007/BF01331938" target="_blank" rel="noopener">doi:10.1007/BF01331938</a>；S. B. Bravyi, A. Yu. Kitaev，Fermionic Quantum Computation，<i>Ann. Phys.</i> 298, 210 (2002)，<a href="https://doi.org/10.1006/aphy.2002.6254" target="_blank" rel="noopener">doi:10.1006/aphy.2002.6254</a>；J. T. Seeley, M. J. Richard, P. J. Love，<i>J. Chem. Phys.</i> 137, 224109 (2012)，<a href="https://doi.org/10.1063/1.4768229" target="_blank" rel="noopener">doi:10.1063/1.4768229</a></li>
+    <li>A. Aspuru-Guzik, A. D. Dutoi, P. J. Love, M. Head-Gordon，Simulated Quantum Computation of Molecular Energies，<i>Science</i> 309, 1704 (2005)，<a href="https://doi.org/10.1126/science.1113479" target="_blank" rel="noopener">doi:10.1126/science.1113479</a></li>
+    <li>A. Peruzzo 等，A variational eigenvalue solver on a photonic quantum processor，<i>Nat. Commun.</i> 5, 4213 (2014)，<a href="https://doi.org/10.1038/ncomms5213" target="_blank" rel="noopener">doi:10.1038/ncomms5213</a>；A. Kandala 等，Hardware-efficient variational quantum eigensolver for small molecules and quantum magnets，<i>Nature</i> 549, 242 (2017)，<a href="https://doi.org/10.1038/nature23879" target="_blank" rel="noopener">doi:10.1038/nature23879</a></li>
+    <li>D. Wecker, M. B. Hastings, M. Troyer，Progress towards practical quantum variational algorithms，<i>Phys. Rev. A</i> 92, 042303 (2015)，<a href="https://doi.org/10.1103/PhysRevA.92.042303" target="_blank" rel="noopener">doi:10.1103/PhysRevA.92.042303</a>；J. R. McClean 等，Barren plateaus in quantum neural network training landscapes，<i>Nat. Commun.</i> 9, 4812 (2018)，<a href="https://doi.org/10.1038/s41467-018-07090-4" target="_blank" rel="noopener">doi:10.1038/s41467-018-07090-4</a></li>
+    <li>K. Temme, S. Bravyi, J. M. Gambetta，Error Mitigation for Short-Depth Quantum Circuits，<i>Phys. Rev. Lett.</i> 119, 180509 (2017)，<a href="https://doi.org/10.1103/PhysRevLett.119.180509" target="_blank" rel="noopener">doi:10.1103/PhysRevLett.119.180509</a>；A. Kandala 等，<i>Nature</i> 567, 491 (2019)，<a href="https://doi.org/10.1038/s41586-019-1040-7" target="_blank" rel="noopener">doi:10.1038/s41586-019-1040-7</a>；Google AI Quantum and Collaborators，Hartree-Fock on a superconducting qubit quantum computer，<i>Science</i> 369, 1084 (2020)，<a href="https://doi.org/10.1126/science.abb9811" target="_blank" rel="noopener">doi:10.1126/science.abb9811</a></li>
+    <li>M. Reiher 等，Elucidating reaction mechanisms on quantum computers，<i>PNAS</i> 114, 7555 (2017)，<a href="https://doi.org/10.1073/pnas.1619152114" target="_blank" rel="noopener">doi:10.1073/pnas.1619152114</a>；R. Babbush 等，<i>Phys. Rev. X</i> 8, 041015 (2018)，<a href="https://doi.org/10.1103/PhysRevX.8.041015" target="_blank" rel="noopener">doi:10.1103/PhysRevX.8.041015</a>；J. Lee 等，Even More Efficient Quantum Computations of Chemistry Through Tensor Hypercontraction，<i>PRX Quantum</i> 2, 030305 (2021)，<a href="https://doi.org/10.1103/PRXQuantum.2.030305" target="_blank" rel="noopener">doi:10.1103/PRXQuantum.2.030305</a></li>
+    <li>S. Lee 等，Evaluating the evidence for exponential quantum advantage in ground-state quantum chemistry，<i>Nat. Commun.</i> 14, 1952 (2023)，<a href="https://doi.org/10.1038/s41467-023-37587-6" target="_blank" rel="noopener">doi:10.1038/s41467-023-37587-6</a></li>
+    <li>Y. Cao 等，Quantum Chemistry in the Age of Quantum Computing，<i>Chem. Rev.</i> 119, 10856 (2019)，<a href="https://doi.org/10.1021/acs.chemrev.8b00803" target="_blank" rel="noopener">doi:10.1021/acs.chemrev.8b00803</a>；S. McArdle 等，Quantum computational chemistry，<i>Rev. Mod. Phys.</i> 92, 015003 (2020)，<a href="https://doi.org/10.1103/RevModPhys.92.015003" target="_blank" rel="noopener">doi:10.1103/RevModPhys.92.015003</a>；B. Bauer 等，<i>Chem. Rev.</i> 120, 12685 (2020)，<a href="https://doi.org/10.1021/acs.chemrev.9b00829" target="_blank" rel="noopener">doi:10.1021/acs.chemrev.9b00829</a></li>
+    <li>J. R. McClean 等，OpenFermion: the electronic structure package for quantum computers，<i>Quantum Sci. Technol.</i> 5, 034014 (2020)，<a href="https://doi.org/10.1088/2058-9565/ab8ebc" target="_blank" rel="noopener">doi:10.1088/2058-9565/ab8ebc</a>；J. S. Kottmann 等，TEQUILA，<i>Quantum Sci. Technol.</i> 6, 024009 (2021)，<a href="https://doi.org/10.1088/2058-9565/abe567" target="_blank" rel="noopener">doi:10.1088/2058-9565/abe567</a>；W. Li 等，TenCirChem，<i>J. Chem. Theory Comput.</i> 19, 3966 (2023)，<a href="https://doi.org/10.1021/acs.jctc.3c00319" target="_blank" rel="noopener">doi:10.1021/acs.jctc.3c00319</a></li>
+    <li>J. R. Johansson, P. D. Nation, F. Nori，QuTiP，<i>Comput. Phys. Commun.</i> 183, 1760 (2012)，<a href="https://doi.org/10.1016/j.cpc.2012.02.021" target="_blank" rel="noopener">doi:10.1016/j.cpc.2012.02.021</a>；QuTiP 2，<i>Comput. Phys. Commun.</i> 184, 1234 (2013)，<a href="https://doi.org/10.1016/j.cpc.2012.11.019" target="_blank" rel="noopener">doi:10.1016/j.cpc.2012.11.019</a></li>
+  </ul>
+  <p class="kicker">文献在 OpenAlex 逐条核对过，和本站量子算法展馆共用同一批已核对的条目；许可证按各项目官方仓库里的许可文件核对，2026-11-10。示例数值由 PySCF 2.15.0 计算，复现脚本在本站仓库 <span class="lat">tools/handbook-calcs.py</span>。</p>
+
+</section>
+
+  </article>
+  <nav class="sg-pager" aria-label="翻页"><a href="p14e-cat15.html"><small><i class="ico-ext ico-left" aria-hidden="true"></i> 上一章</small>15 · 量子力学与量子化学课程</a><a href="p11c-cat17.html"><small>下一章 <i class="ico-ext ico-right" aria-hidden="true"></i></small>17 · 科学语言模型与多模态</a></nav>
+</div>
+<footer class="sg-foot">MolAstria · 计算化学数据库与资源导航说明讲解手册，材料版本 2026-11-05。全文、更新日期与使用许可以各资源原站为准。</footer>
+</main>
+</body>
+</html>

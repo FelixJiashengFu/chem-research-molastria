@@ -101,7 +101,7 @@
 
   // ── the plates. draw(t): t = seconds since the page was turned to it; still: the moment shown without motion. ──
   const FIGS = [
-    { id: 'ir', href: 'spectra/index.html', sec: ['谱图馆', 'Spectra Hall'], q: ['一张谱图，怎么读出一个分子？', 'How does one spectrum give a molecule away?'],
+    { id: 'ir', href: 'spectra/index.html#m-ir', sec: ['谱图馆', 'Spectra Hall'], q: ['一张谱图，怎么读出一个分子？', 'How does one spectrum give a molecule away?'],
       cap: ['乙醇、丙酮、乙酸的红外谱：B3LYP/def2-SVPD 谐振频率（未标度），PySCF 计算。每个峰是一种键的振动。', 'Infrared spectra of ethanol, acetone and acetic acid: B3LYP/def2-SVPD harmonic frequencies (unscaled), computed with PySCF. Each band is one kind of bond vibrating.'],
       still: 2.6, draw(t) {
         const names = [['ethanol', '乙醇', 'ethanol'], ['acetone', '丙酮', 'acetone'], ['aceticacid', '乙酸', 'acetic acid']], k = Math.floor(t / 3) % 3, u = t % 3, mol = M.IR[names[k][0]];
@@ -224,7 +224,7 @@
         text(r < 3 ? tx('一个定点', 'one fixed point') : r < 3.449 ? tx('周期 2', 'period 2') : r < 3.544 ? tx('周期 4', 'period 4') : r < 3.5699 ? tx('周期 8、16、…', 'period 8, 16, …') : tx('混沌', 'chaos'), b.x0 + 12, b.y0 + 42, { color: P.gold });
         frame(b); xticks(b, [2.8, 3, 3.2, 3.4, 3.6, 3.8, 4], X, tx('参数 r', 'parameter r'), (v) => v.toFixed(1)); yticks(b, [0, 0.5, 1], Y, tx('x 最后停在哪', 'where x settles'), (v) => v.toFixed(1));
       } },
-    { id: 'morse', href: 'manual/index.html', sec: ['讲解手册 · 势能面', 'Handbook · Potential Energy'], q: ['两个氢原子靠多近，才算成了键？', 'How close must two hydrogen atoms come to be bonded?'],
+    { id: 'morse', href: 'manual/index.html#p12-cat10a', sec: ['讲解手册 · 势能面', 'Handbook · Potential Energy'], q: ['两个氢原子靠多近，才算成了键？', 'How close must two hydrogen atoms come to be bonded?'],
       cap: ['H₂ 的 Morse 势能曲线和 18 个振动能级（参数取自光谱常数 ωe、ωexe）。能级越往上越挤，挤到顶，键就断了。', 'The Morse potential of H₂ and its 18 vibrational levels (from the spectroscopic constants ωe, ωexe). The levels crowd together towards the top; at the top the bond breaks.'],
       still: 8, draw(t) {
         const b = box(), R0 = 0.25, R1 = 3.6, E1 = 5.6, X = (r) => b.x0 + (r - R0) / (R1 - R0) * b.w, Y = (e) => b.y1 - e / E1 * b.h, shown = clamp(Math.floor((t - 0.6) / 0.3) + 1, 0, M.H2.vmax + 1);
@@ -247,7 +247,7 @@
         text('T = ' + Math.round(T) + ' K', b.x1 - 12, b.y0 + 24, { align: 'right', color: P.ink, size: 15, w: 600 }); text(tx('最概然速率 ', 'most probable ') + Math.round(vp) + ' m/s', b.x1 - 12, b.y0 + 42, { align: 'right', color: P.gold });
         frame(b); xticks(b, [0, 500, 1000, 1500, 2000], X, tx('速率 / m·s⁻¹', 'speed / m·s⁻¹')); yticks(b, [0, 1e-3, 2e-3, 3e-3], Y, 'f(v) / 10⁻³ s·m⁻¹', (v) => String(Math.round(v * 1e3)));
       } },
-    { id: 'chlorine', href: 'spectra/index.html', sec: ['谱图馆 · 质谱', 'Spectra Hall · Mass Spectrometry'], q: ['质谱里那一簇峰，怎么数出分子里有几个氯？', 'How does a cluster of peaks count the chlorines in a molecule?'],
+    { id: 'chlorine', href: 'spectra/index.html#m-isotope', sec: ['谱图馆 · 质谱', 'Spectra Hall · Mass Spectrometry'], q: ['质谱里那一簇峰，怎么数出分子里有几个氯？', 'How does a cluster of peaks count the chlorines in a molecule?'],
       cap: ['氯有两种稳定同位素（³⁵Cl 75.76%，³⁷Cl 24.24%）。分子里有 n 个氯，峰簇的高度就是二项分布：一个氯 3 : 1，两个氯 9 : 6 : 1。', 'Chlorine has two stable isotopes (³⁵Cl 75.76%, ³⁷Cl 24.24%). With n chlorines the cluster follows the binomial distribution: 3 : 1 for one, 9 : 6 : 1 for two.'],
       still: 3.9, draw(t) {
         const kf = (t / 2.2) % 4, k = Math.floor(kf), w = ease((kf - k) / 0.5), A = M.chlorinePattern(((k + 3) % 4) + 1), B = M.chlorinePattern(k + 1), b = box(), slots = 5, sw = b.w / slots, Y = (v) => b.y1 - v * (b.h - 40);

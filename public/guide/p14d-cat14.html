@@ -1,0 +1,164 @@
+<!doctype html>
+<html lang="zh-CN">
+<head>
+  <meta charset="utf-8">
+  <meta name="viewport" content="width=device-width,initial-scale=1">
+  <title>波函数分析、可视化与动力学 · 计算化学数据库说明讲解手册 · MolAstria</title>
+  <meta name="description" content="数据库第 14 类收录 22 项（编号 143–157、221–223、234–236、253），都是“算完之后”的工具：从波函数或电子密度里读出电荷、化学键和弱相互作用；把轨道、密度和轨迹画出来；让原子核在多个电子态上运动，模拟光激发之后发生的事；以及把各家程序的输出和轨迹统一读进 Python…">
+  <meta name="theme-color" content="#173f34">
+  <!-- seo:start -->
+  <link rel="canonical" href="https://molastria.com/guide/p14d-cat14.html">
+  <meta property="og:type" content="article">
+  <meta property="og:site_name" content="MolAstria">
+  <meta property="og:title" content="波函数分析、可视化与动力学 · 计算化学数据库说明讲解手册 · MolAstria">
+  <meta property="og:description" content="数据库第 14 类收录 22 项（编号 143–157、221–223、234–236、253），都是“算完之后”的工具：从波函数或电子密度里读出电荷、化学键和弱相互作用；把轨道、密度和轨迹画出来；让原子核在多个电子态上运动，模拟光激发之后发生的事；以及把各家程序的输出和轨迹统一读进 Python…">
+  <meta property="og:url" content="https://molastria.com/guide/p14d-cat14.html">
+  <meta property="og:image" content="https://molastria.com/og.png">
+  <meta property="og:image:width" content="1200"><meta property="og:image:height" content="630">
+  <meta property="og:locale" content="zh_CN"><meta property="og:locale:alternate" content="en_US">
+  <meta name="twitter:card" content="summary_large_image">
+  <script type="application/ld+json">[{"@context":"https://schema.org","@type":"TechArticle","headline":"波函数分析、可视化与动力学","description":"数据库第 14 类收录 22 项（编号 143–157、221–223、234–236、253），都是“算完之后”的工具：从波函数或电子密度里读出电荷、化学键和弱相互作用；把轨道、密度和轨迹画出来；让原子核在多个电子态上运动，模拟光激发之后发生的事；以及把各家程序的输出和轨迹统一读进 Python…","inLanguage":"zh-CN","datePublished":"2026-11-05","dateModified":"2026-12-11","isPartOf":{"@type":"WebSite","name":"MolAstria","url":"https://molastria.com/"},"mainEntityOfPage":"https://molastria.com/guide/p14d-cat14.html","image":"https://molastria.com/og.png","publisher":{"@type":"Organization","name":"MolAstria","url":"https://molastria.com/"}},{"@context":"https://schema.org","@type":"BreadcrumbList","itemListElement":[{"@type":"ListItem","position":1,"name":"首页","item":"https://molastria.com/"},{"@type":"ListItem","position":2,"name":"说明讲解手册","item":"https://molastria.com/guide/"},{"@type":"ListItem","position":3,"name":"14 · 波函数分析与动力学","item":"https://molastria.com/guide/p14d-cat14.html"}]}]</script>
+  <!-- seo:end -->
+  <link rel="icon" href="../favicon.svg" type="image/svg+xml">
+  <script>try{var d=document.documentElement,s=localStorage,t=s.getItem("chemhub-theme"),l=(location.search.match(/[?&]lang=(en|zh)/)||[])[1]||s.getItem("chemhub-lang");if(t==="dark"||t==="light")d.dataset.theme=t;d.dataset.bg=s.getItem("chemhub-bg")||"stars";var z=+s.getItem("molastria-zoom");if(z&&z!==1&&!window.__MOLASTRIA_DESKTOP__)d.style.zoom=z;var x=+s.getItem("molastria-text");if(x&&x!==1)d.style.setProperty("--cr-text-zoom",x);var f=s.getItem("molastria-font");if(f)d.dataset.font=f;var g=s.getItem("chemhub-bg-strength");if(g)d.style.setProperty("--bg-strength",g);if(l==="en"){d.lang="en";d.dataset.i18n="pending";setTimeout(function(){delete d.dataset.i18n},3000);if(!window.__CHEM_LOCATION__&&!window.CHEMHUB_I18N_EN){var i=document.createElement("script");i.async=true;i.src="../i18n/en.js";i.onload=function(){i.__ok=1};i.onerror=function(){i.__err=1};window.__CHEM_I18N_SCRIPT__=i;document.head.appendChild(i)}}}catch(e){}</script>
+  <script src="../i18n.js" defer></script>
+  <script src="../backdrop.js" defer></script>
+  <link rel="stylesheet" href="../shared-nav.css">
+  <link rel="stylesheet" href="../theme-auto.css">
+  <link rel="stylesheet" href="../guide/guide.css">
+  <script src="../shared-nav.js" defer></script>
+</head>
+<body data-section="manual">
+<main class="sg">
+<nav class="sg-toc" aria-label="讲解目录"><h2>说明讲解手册 · 25 章</h2><ol><li><a href="p00-cover.html"><span>01</span>封面与阅读地图</a></li><li><a href="p01-intro.html"><span>02</span>三分钟导读</a></li><li><a href="p02-panorama.html"><span>03</span>全景与分层逻辑</a></li><li><a href="p03-cat01.html"><span>04</span>01 · 综合化合物与化学信息</a></li><li><a href="p04-cat02.html"><span>05</span>02 · 量子化学基准与参数</a></li><li><a href="p05-cat03a.html"><span>06</span>03 · 材料与晶体：计算库</a></li><li><a href="p06-cat03b.html"><span>07</span>03 · 材料与晶体：实验库</a></li><li><a href="p07-cat04.html"><span>08</span>04 · 生物大分子结构</a></li><li><a href="p08-cat05.html"><span>09</span>05 · 药物与化学空间</a></li><li><a href="p09-cat06-07.html"><span>10</span>06–07 · 代谢与反应通路</a></li><li><a href="p10-cat08.html"><span>11</span>08 · 光谱与波谱</a></li><li><a href="p11-cat09.html"><span>12</span>09 · 机器学习：分子与催化</a></li><li><a href="p11b-cat09b.html"><span>13</span>09 · 机器学习：材料与工具</a></li><li><a href="p12-cat10a.html"><span>14</span>10 · 软件：量化与动力学</a></li><li><a href="p13-cat10b.html"><span>15</span>10 · 软件：分析与工作流</a></li><li><a href="p14-cat11.html"><span>16</span>11 · 社区与中文入口</a></li><li><a href="p14b-cat12.html"><span>17</span>12 · 量子化学程序与方法库</a></li><li><a href="p14c-cat13.html"><span>18</span>13 · 周期体系与凝聚态</a></li><li><a href="p14d-cat14.html" aria-current="page"><span>19</span>14 · 波函数分析与动力学</a></li><li><a href="p14e-cat15.html"><span>20</span>15 · 量子力学与量子化学课程</a></li><li><a href="p14f-cat16.html"><span>21</span>16 · 量子计算与量子化学算法</a></li><li><a href="p11c-cat17.html"><span>22</span>17 · 科学语言模型与多模态</a></li><li><a href="p15-integration.html"><span>23</span>接入实况与边界</a></li><li><a href="p16-critique.html"><span>24</span>细读质疑与使用提醒</a></li><li><a href="p17-glossary.html"><span>25</span>关键术语与附录</a></li></ol></nav>
+<div class="sg-main">
+  <div class="sg-tools"><nav class="sg-crumbs" aria-label="位置"><a href="../index.html">首页</a><span>/</span><a href="index.html">说明讲解手册</a><span>/</span><span>14 · 波函数分析与动力学</span></nav><a href="../manual/index.html#p14d-cat14">在阅读器中打开 <i class="ico-ext" aria-hidden="true"></i></a></div>
+  <p class="en-only" translate="no">This chapter is written in Chinese. Your browser’s translate feature gives a full English version.</p>
+  <article class="guide-article">
+<section class="page">
+
+  <div class="chap">
+    <div class="num">14<small>ANALYSIS</small></div>
+    <div class="tt">
+      <div class="kicker">计算化学数据库与资源导航 2026 · 目录增补</div>
+      <h1>波函数分析、可视化与动力学</h1>
+      <div class="en">Wavefunction analysis, visualization &amp; dynamics</div>
+    </div>
+  </div>
+  <p class="lead">数据库第 14 类收录 22 项（编号 143–157、221–223、234–236、253），都是“算完之后”的工具：从波函数或电子密度里读出电荷、化学键和弱相互作用；把轨道、密度和轨迹画出来；让原子核在多个电子态上运动，模拟光激发之后发生的事；以及把各家程序的输出和轨迹统一读进 Python。第 10 类的 Multiwfn、Avogadro 属于同一个工具箱，这里会顺带提到。贯穿例子是一个看似简单的问题：水分子里的氧原子带多少电荷？</p>
+
+  <div class="callout callout--ink">
+    <div class="lbl">先记住一句话</div>
+    <p>原子电荷不是可观测量。量子力学给出的是整个分子的电子密度，把它切给各个原子有许多种切法，每种切法给出不同的数，也都有各自的道理。偶极矩、电子密度本身是可观测量，可以和实验比；原子电荷只能在同一种切法、同一个基组里互相比较。</p>
+  </div>
+
+  <h2>一、贯穿例子：水里的氧带多少电荷</h2>
+  <p>同一个水分子（实验几何：O–H 0.9572 Å，键角 104.52°），同一个泛函 B3LYP，只换基组，看三种电荷和偶极矩怎么变：</p>
+  <table class="tbl tbl--tight"><thead><tr><th>基组</th><th class="n">基函数数</th><th class="n">Mulliken</th><th class="n">Löwdin</th><th class="n">IAO</th><th class="n">偶极矩（D）</th></tr></thead><tbody>
+<tr><td>STO-3G</td><td class="n">7</td><td class="n">−0.37</td><td class="n">−0.25</td><td class="n">−0.47</td><td class="n">1.68</td></tr>
+<tr><td>def2-SVP</td><td class="n">24</td><td class="n">−0.29</td><td class="n">−0.14</td><td class="n">−0.68</td><td class="n">1.98</td></tr>
+<tr><td>def2-TZVP</td><td class="n">43</td><td class="n">−0.63</td><td class="n">−0.30</td><td class="n">−0.72</td><td class="n">2.07</td></tr>
+<tr><td>aug-cc-pVTZ</td><td class="n">92</td><td class="n">−0.35</td><td class="n">+1.04</td><td class="n">−0.739</td><td class="n">1.853</td></tr>
+<tr><td>aug-cc-pVQZ</td><td class="n">172</td><td class="n">−0.58</td><td class="n">+1.59</td><td class="n">−0.738</td><td class="n">1.853</td></tr>
+</tbody></table>
+  <p class="muted">本站用 PySCF 2.15 计算，复现脚本在本站仓库 <span class="lat">tools/handbook-calcs.py</span>。实验偶极矩（Stark 效应，振动基态）1.855 D（Clough 等 1973）。</p>
+  <p>三件事一眼可见。Mulliken 电荷随基组来回跳，没有收敛的迹象：它把两个原子之间的重叠电子对半分，基组越大、函数越弥散，“哪个函数属于哪个原子”就越没有意义。Löwdin 电荷在加入弥散函数之后变成了 <strong>正</strong> 一点几，氧原子“带正电”显然不是化学事实，而是对称正交化把弥散函数的电子分摊错了地方。IAO 电荷（内禀原子轨道，Knizia 2013）从三重 ζ 基组起就稳定在 −0.72 到 −0.74，因为它先把分子轨道投影到一个固定的极小基上再数电子，几乎不受基组大小影响。偶极矩在加了弥散函数的大基组下收敛到 1.853 D，和实验的 1.85 D 很接近，这才是可以拿去和实验比的量（B3LYP 本身也有误差，这里吻合得这么好有几分运气）。</p>
+
+  <h2>二、电荷与成键分析：几种切法</h2>
+  <table class="tbl tbl--tight"><thead><tr><th>方法</th><th>怎么切</th><th>基组依赖</th><th>常用工具</th></tr></thead><tbody>
+<tr><td>Mulliken（1955）</td><td>按基函数归属，重叠部分对半分</td><td>很强，只适合同一基组内比较趋势</td><td>几乎所有量化程序</td></tr>
+<tr><td>Löwdin（1950）</td><td>先对称正交化基函数再数</td><td>强，有弥散函数时会失真</td><td>多数量化程序</td></tr>
+<tr><td>Hirshfeld（1977）</td><td>按孤立原子密度的比例分配分子密度</td><td>弱；电荷数值偏小</td><td>Multiwfn、critic2、多数程序</td></tr>
+<tr><td>QTAIM / Bader（1991）</td><td>沿电子密度梯度的零通量面把空间切成原子盆</td><td>弱；只需要电子密度，固体也能用</td><td>Bader 程序、critic2、Multiwfn</td></tr>
+<tr><td>NPA / NBO（1985）</td><td>构造自然原子轨道，再找最像 Lewis 结构的成键轨道</td><td>弱</td><td>NBO 7，许多程序内置旧版 NBO</td></tr>
+<tr><td>IAO / IBO（2013）</td><td>把占据轨道投影到极小基上的内禀原子轨道</td><td>很弱</td><td>IboView、PySCF</td></tr>
+</tbody></table>
+  <h3>实空间方法：critic2、Bader 与 ChemTools</h3>
+  <p>Bader 的分子中的原子理论（QTAIM）只看电子密度：密度的梯度场把空间分成一个个“原子盆”，盆的边界上密度梯度的通量为零；两个原子之间的键临界点上的密度和拉普拉斯量，常用来区分共价键、离子键和弱相互作用。Henkelman 组的 Bader 程序（2006 年 <i>Comput. Mater. Sci.</i>）在格点上做这种划分，速度快，直接读 VASP 的 CHGCAR 和 cube 文件，是固体里算 Bader 电荷的常用工具；用 PAW 时要把芯电子密度加回去再划分，否则结果偏差大。critic2（2014 年 CPC）同样做 QTAIM，但分子和周期体系都能读，还能画 NCI 图、比较晶体结构。NCI 方法（Johnson 等 2010）用约化密度梯度在实空间里找出氢键、范德华作用和空间位阻，显示成彩色等值面。电子定域函数 ELF（Becke 与 Edgecombe 1990）衡量在某一点找到同自旋电子对的难易，常用来显示孤对电子和成键区域。ChemTools 是 Python 库，算 ELF、NCI 和概念密度泛函的描述符：Fukui 函数（Parr 与 Yang 1984）指出分子最容易接受或给出电子的位置，配合电负性、硬度等量（Geerlings 等 2003 综述）讨论反应性。</p>
+  <h3>轨道方法：NBO 7、IboView 与 LOBSTER</h3>
+  <p>NBO 把波函数改写成化学家熟悉的语言：一中心的孤对、二中心的键、空的反键，再用二阶微扰估计“给体轨道到受体反键”的超共轭稳定化能。NBO 7（2019 年 JCC）是商业程序；Gaussian 等程序里内置的是较旧的 NBO 3.1，功能少一些。IboView 计算并显示内禀成键轨道（IBO），它们由 IAO 定域化而来，好处是能沿着反应路径追踪“哪一对电子从哪里流到哪里”，用弯箭头描述机理有了量子化学的依据。固体用的是平面波，没有原子轨道可以分析，LOBSTER（2016、2020 年 JCC）把 VASP、Quantum ESPRESSO、ABINIT 的结果投影到局域基组上，算晶体轨道哈密顿布居（COHP，Dronskowski 与 Blöchl 1993）：按能量分辨地看一对原子之间是成键还是反键，费米能级附近的反键态往往对应结构的不稳定性。</p>
+
+  <h2>三、可视化</h2>
+  <table class="tbl tbl--tight"><thead><tr><th class="n">编号</th><th>工具</th><th>擅长</th><th>获取与许可</th></tr></thead><tbody>
+<tr><td class="n">153</td><td><b>Molden</b><br><span class="muted">www.theochem.ru.nl/molden</span></td><td>量化结果的经典查看器：轨道、密度、振动；Molden 格式已成为许多程序互通轨道的格式</td><td>学术免费</td></tr>
+<tr><td class="n">151</td><td><b>IQmol</b><br><span class="muted">www.iqmol.org</span></td><td>建模和查看轨道、振动，也是 Q-Chem 的图形前端</td><td>免费，GPL-3.0</td></tr>
+<tr><td class="n">149</td><td><b>Jmol</b><br><span class="muted">jmol.sourceforge.net</span></td><td>分子与晶体，轨道和表面；有网页版 JSmol</td><td>免费，LGPL-2.1</td></tr>
+<tr><td class="n">150</td><td><b>VMD</b><br><span class="muted">www.ks.uiuc.edu/Research/vmd</span></td><td>分子动力学轨迹和体数据，Tcl / Python 脚本</td><td>注册后免费（自有许可）</td></tr>
+<tr><td class="n">152</td><td><b>ChimeraX</b><br><span class="muted">www.cgl.ucsf.edu/chimerax</span></td><td>大分子结构、冷冻电镜密度，出版级图片</td><td>非商业用途免费</td></tr>
+<tr><td class="n">221</td><td><b>3Dmol.js</b><br><span class="muted">3dmol.csb.pitt.edu</span></td><td>网页里的 WebGL 查看器，读 PDB、SDF、XYZ、cube；本站的 3D 查看器用它</td><td>免费，BSD-3-Clause</td></tr>
+<tr><td class="n">222</td><td><b>Mol*</b><br><span class="muted">molstar.org</span></td><td>RCSB PDB、PDBe 官网用的大分子查看器，体积数据和大型结构</td><td>免费，MIT</td></tr>
+<tr><td class="n">223</td><td><b>Chemiscope</b><br><span class="muted">chemiscope.org</span></td><td>结构与性质的联动浏览：散点图上点一个点看对应结构</td><td>免费，BSD-3-Clause</td></tr>
+</tbody></table>
+  <p>画轨道和密度，最通用的中间格式是 cube 文件（格点上的标量场），几乎所有量化程序都能写、所有查看器都能读；Molden 格式存的是基组和轨道系数，查看器自己在格点上计算，文件更小。画等值面时要说明取的等值是多少，同一个轨道取 0.02 和 0.05 看起来可以很不一样。Chemiscope 解决的是另一类问题：手上有几千个结构和它们的能量或描述符时，用散点图找出离群点，再点开看是哪个结构。</p>
+
+  <h2>四、非绝热与量子动力学</h2>
+  <p>Born–Oppenheimer 近似假设原子核只在一个电子态的势能面上运动。光激发之后，分子常常经过两个势能面靠得很近甚至相交的地方（锥形交叉），电子态之间的跃迁在飞秒尺度上发生，这时必须让核同时“感受”几个电子态。</p>
+  <table class="tbl tbl--tight"><thead><tr><th class="n">编号</th><th>程序</th><th>方法</th><th>适合</th><th>获取与许可</th></tr></thead><tbody>
+<tr><td class="n">154</td><td><b>Newton-X</b><br><span class="muted">newtonx.org</span></td><td>面跳跃（核走经典轨迹），核系综法算吸收和发射谱</td><td>全维的有机分子光化学，可对接多种量化程序</td><td>免费，GPL-3.0 或以后版本</td></tr>
+<tr><td class="n">155</td><td><b>SHARC</b><br><span class="muted">sharc-md.org</span></td><td>面跳跃，任意耦合（非绝热、自旋–轨道、激光场）</td><td>系间窜越、三重态参与的光物理</td><td>免费，GPL-3.0</td></tr>
+<tr><td class="n">156</td><td><b>MCTDH</b><br><span class="muted">www.pci.uni-heidelberg.de/tc/usr/mctdh</span></td><td>多组态含时 Hartree，核也做完整的量子力学处理</td><td>少数几十个模式的模型哈密顿量，振动光谱、隧穿</td><td>学术免费，向海德堡组申请</td></tr>
+<tr><td class="n">157</td><td><b>Quantics</b><br><span class="muted">www.chem.ucl.ac.uk/quantics</span></td><td>MCTDH、高斯波包 G-MCTDH 和直接动力学</td><td>想把量子核动力学和在线量化计算结合时</td><td>学术免费</td></tr>
+<tr><td class="n">253</td><td><b>VOTCA</b><br><span class="muted">www.votca.org</span></td><td>粗粒化（CSG：迭代 Boltzmann 反演、力匹配等）和激发态电子结构与电荷输运（XTP：GW-BSE、QM/MM、动力学蒙特卡洛）</td><td>从原子模拟到介观尺度：有机半导体薄膜里的电荷和激子怎么走</td><td>免费，Apache-2.0</td></tr>
+</tbody></table>
+  <p>VOTCA 处理的是另一种“多尺度”：一部分（CSG）把全原子的分子动力学系统地粗化成珠子模型，让模拟能到更大的尺寸和更长的时间；另一部分（XTP）在分子动力学得到的薄膜形貌上，用 GW-BSE 和 QM/MM 算每个分子的激发能和分子之间的电荷转移速率，再用动力学蒙特卡洛模拟电荷或激子在薄膜里的运动。前者见 Rühle 等 2009 年的 JCTC，后者见 Tirimbò 等 2020 年的 J. Chem. Phys.。</p>
+  <p>面跳跃（Tully 1990 年提出的“最少跳跃”算法）把核当作经典粒子，电子态的布居按含时薛定谔方程演化，每一步按概率决定是否跳到另一个面，跳的时候调整速度让能量守恒。它便宜，能做全维分子，但跳跃后的“退相干”需要额外修正，结果要用很多条轨迹取平均，通常几十到几百条。Newton-X（2022 年 JCTC 的平台综述）和 SHARC（2018 年 WIREs）都用这种方法，并且都把电子结构交给外部程序（如 OpenMolcas、ORCA、TURBOMOLE、Gaussian 或机器学习势）。MCTDH（Meyer、Manthe、Cederbaum 1990；Beck 等 2000 年 <i>Phys. Rep.</i> 综述）则把核波函数写成低维函数乘积的组合，让每个因子随时间变化，计算量随自由度增长得比直接格点慢得多，可以做几十个模式的完整量子动力学；代价是需要事先拟合好的势能面，通常是振动耦合模型。Quantics（2020 年 CPC）在 MCTDH 之外加入高斯波包方法，允许边传播边算电子结构。</p>
+
+  <h2>五、读输出与轨迹：Python 库</h2>
+  <table class="tbl tbl--tight"><thead><tr><th class="n">编号</th><th>库</th><th>做什么</th><th>许可</th></tr></thead><tbody>
+<tr><td class="n">234</td><td><b>cclib</b></td><td>读 Gaussian、ORCA、Psi4、Q-Chem 等十几种程序的输出，得到统一的能量、几何、轨道、频率</td><td>BSD-3-Clause</td></tr>
+<tr><td class="n">235</td><td><b>MDAnalysis</b></td><td>读几十种分子动力学轨迹格式，算 RMSD、氢键、径向分布函数</td><td>LGPL-3.0 或以后版本</td></tr>
+<tr><td class="n">236</td><td><b>MDTraj</b></td><td>快速读写轨迹，RMSD、DSSP 二级结构、接触图，直接给 NumPy 数组</td><td>LGPL-2.1</td></tr>
+</tbody></table>
+  <p>cclib（2008 年 JCC）的价值在于“换程序不换脚本”：同一段分析代码可以处理来自不同程序的输出，适合批量整理计算结果；本站开源代码台的输出解读借鉴了它的思路。MDAnalysis（2011 年 JCC）和 MDTraj（2015 年 <i>Biophys. J.</i>）都能读主流分子动力学程序的轨迹，前者功能更全，后者更轻更快，两者常一起用。</p>
+
+  <h2>六、怎么选：一张速查表</h2>
+  <table class="tbl tbl--tight"><thead><tr><th>你的问题</th><th>先用</th><th>注意</th></tr></thead><tbody>
+<tr><td>原子电荷的趋势（同一系列分子）</td><td>IAO、Hirshfeld 或 NPA</td><td>别用 Mulliken 比较不同基组的结果</td></tr>
+<tr><td>固体里的电荷转移</td><td>Bader 程序、critic2</td><td>PAW 计算要把芯电荷加回去；格点要够密</td></tr>
+<tr><td>键的性质、超共轭</td><td>NBO 7；或 IboView 看 IBO</td><td>NBO 的二阶稳定化能是解释工具，不是可测量</td></tr>
+<tr><td>反应中电子怎么流动</td><td>IboView 沿反应路径追踪 IBO</td><td>沿路径各点要用同一种定域化</td></tr>
+<tr><td>氢键、色散、空间位阻</td><td>NCI 图（critic2、Multiwfn、ChemTools）</td><td>等值面的阈值要写明</td></tr>
+<tr><td>固体中的成键 / 反键</td><td>LOBSTER（COHP）</td><td>检查投影的“电荷溢出”是否够小</td></tr>
+<tr><td>看轨道和振动</td><td>Molden、IQmol、Jmol、Avogadro</td><td>写明等值面取值</td></tr>
+<tr><td>分子动力学轨迹</td><td>VMD 看图，MDAnalysis / MDTraj 算数</td><td>先去掉周期性边界造成的“断裂”</td></tr>
+<tr><td>网页里嵌一个分子</td><td>3Dmol.js，大分子用 Mol*</td><td>注意文件大小和格式</td></tr>
+<tr><td>光激发后的动力学（全维）</td><td>Newton-X、SHARC</td><td>轨迹数要够，电子结构方法要能描述交叉区域</td></tr>
+<tr><td>小体系的精确量子核动力学</td><td>MCTDH、Quantics</td><td>先要有可靠的模型势能面</td></tr>
+<tr><td>批量读计算输出</td><td>cclib</td><td>核对它读出的字段和程序版本</td></tr>
+</tbody></table>
+
+  <div class="callout">
+    <div class="lbl">讲解</div>
+    <p>分析工具最容易出问题的地方不是算错，而是“把解释当成测量”。报告原子电荷时写明方法和基组；比较两个分子时只在同一种方法、同一个基组下比；需要和实验对照时，优先选偶极矩、电子密度、光谱这类真正可观测的量。非绝热动力学也一样：几十条面跳跃轨迹给出的量子产率有统计误差，文中要报告轨迹数和误差估计。</p>
+  </div>
+
+  <h2>参考文献</h2>
+  <ul class="bul">
+    <li>R. S. Mulliken，Electronic Population Analysis on LCAO–MO Molecular Wave Functions. I，<i>J. Chem. Phys.</i> 23, 1833 (1955)，<a href="https://doi.org/10.1063/1.1740588" target="_blank" rel="noopener">doi:10.1063/1.1740588</a>；P.-O. Löwdin，<i>J. Chem. Phys.</i> 18, 365 (1950)，<a href="https://doi.org/10.1063/1.1747632" target="_blank" rel="noopener">doi:10.1063/1.1747632</a></li>
+    <li>F. L. Hirshfeld，Bonded-atom fragments for describing molecular charge densities，<i>Theor. Chim. Acta</i> 44, 129 (1977)，<a href="https://doi.org/10.1007/BF00549096" target="_blank" rel="noopener">doi:10.1007/BF00549096</a>；R. F. W. Bader，A quantum theory of molecular structure and its applications，<i>Chem. Rev.</i> 91, 893 (1991)，<a href="https://doi.org/10.1021/cr00005a013" target="_blank" rel="noopener">doi:10.1021/cr00005a013</a></li>
+    <li>A. E. Reed, R. B. Weinstock, F. Weinhold，Natural population analysis，<i>J. Chem. Phys.</i> 83, 735 (1985)，<a href="https://doi.org/10.1063/1.449486" target="_blank" rel="noopener">doi:10.1063/1.449486</a>；E. D. Glendening, C. R. Landis, F. Weinhold，NBO 7.0，<i>J. Comput. Chem.</i> 40, 2234 (2019)，<a href="https://doi.org/10.1002/jcc.25873" target="_blank" rel="noopener">doi:10.1002/jcc.25873</a></li>
+    <li>G. Knizia，Intrinsic Atomic Orbitals: An Unbiased Bridge between Quantum Theory and Chemical Concepts，<i>J. Chem. Theory Comput.</i> 9, 4834 (2013)，<a href="https://doi.org/10.1021/ct400687b" target="_blank" rel="noopener">doi:10.1021/ct400687b</a></li>
+    <li>S. A. Clough 等，Dipole moment of water from Stark measurements of H2O, HDO, and D2O，<i>J. Chem. Phys.</i> 59, 2254 (1973)，<a href="https://doi.org/10.1063/1.1680328" target="_blank" rel="noopener">doi:10.1063/1.1680328</a></li>
+    <li>G. Henkelman, A. Arnaldsson, H. Jónsson，A fast and robust algorithm for Bader decomposition of charge density，<i>Comput. Mater. Sci.</i> 36, 354 (2006)，<a href="https://doi.org/10.1016/j.commatsci.2005.04.010" target="_blank" rel="noopener">doi:10.1016/j.commatsci.2005.04.010</a>；A. Otero-de-la-Roza, E. R. Johnson, V. Luaña，Critic2，<i>Comput. Phys. Commun.</i> 185, 1007 (2014)，<a href="https://doi.org/10.1016/j.cpc.2013.10.026" target="_blank" rel="noopener">doi:10.1016/j.cpc.2013.10.026</a></li>
+    <li>E. R. Johnson 等，Revealing Noncovalent Interactions，<i>J. Am. Chem. Soc.</i> 132, 6498 (2010)，<a href="https://doi.org/10.1021/ja100936w" target="_blank" rel="noopener">doi:10.1021/ja100936w</a>；A. D. Becke, K. E. Edgecombe，A simple measure of electron localization in atomic and molecular systems，<i>J. Chem. Phys.</i> 92, 5397 (1990)，<a href="https://doi.org/10.1063/1.458517" target="_blank" rel="noopener">doi:10.1063/1.458517</a></li>
+    <li>R. G. Parr, W. Yang，Density functional approach to the frontier-electron theory of chemical reactivity，<i>J. Am. Chem. Soc.</i> 106, 4049 (1984)，<a href="https://doi.org/10.1021/ja00326a036" target="_blank" rel="noopener">doi:10.1021/ja00326a036</a>；P. Geerlings, F. De Proft, W. Langenaeker，Conceptual Density Functional Theory，<i>Chem. Rev.</i> 103, 1793 (2003)，<a href="https://doi.org/10.1021/cr990029p" target="_blank" rel="noopener">doi:10.1021/cr990029p</a></li>
+    <li>R. Dronskowski, P. E. Blöchl，Crystal orbital Hamilton populations (COHP)，<i>J. Phys. Chem.</i> 97, 8617 (1993)，<a href="https://doi.org/10.1021/j100135a014" target="_blank" rel="noopener">doi:10.1021/j100135a014</a>；S. Maintz 等，LOBSTER，<i>J. Comput. Chem.</i> 37, 1030 (2016)，<a href="https://doi.org/10.1002/jcc.24300" target="_blank" rel="noopener">doi:10.1002/jcc.24300</a>；R. Nelson 等，<i>J. Comput. Chem.</i> 41, 1931 (2020)，<a href="https://doi.org/10.1002/jcc.26353" target="_blank" rel="noopener">doi:10.1002/jcc.26353</a></li>
+    <li>T. Lu, F. Chen，Multiwfn: A multifunctional wavefunction analyzer，<i>J. Comput. Chem.</i> 33, 580 (2012)，<a href="https://doi.org/10.1002/jcc.22885" target="_blank" rel="noopener">doi:10.1002/jcc.22885</a>；T. Lu，<i>J. Chem. Phys.</i> 161 (2024)，<a href="https://doi.org/10.1063/5.0216272" target="_blank" rel="noopener">doi:10.1063/5.0216272</a></li>
+    <li>G. Schaftenaar, J. H. Noordik，Molden，<i>J. Comput.-Aided Mol. Des.</i> 14, 123 (2000)，<a href="https://doi.org/10.1023/A:1008193805436" target="_blank" rel="noopener">doi:10.1023/A:1008193805436</a>；W. Humphrey, A. Dalke, K. Schulten，VMD: Visual molecular dynamics，<i>J. Mol. Graph.</i> 14, 33 (1996)，<a href="https://doi.org/10.1016/0263-7855(96)00018-5" target="_blank" rel="noopener">doi:10.1016/0263-7855(96)00018-5</a>；E. C. Meng 等，UCSF ChimeraX，<i>Protein Sci.</i> 32, e4792 (2023)，<a href="https://doi.org/10.1002/pro.4792" target="_blank" rel="noopener">doi:10.1002/pro.4792</a></li>
+    <li>N. Rego, D. Koes，3Dmol.js，<i>Bioinformatics</i> 31, 1322 (2015)，<a href="https://doi.org/10.1093/bioinformatics/btu829" target="_blank" rel="noopener">doi:10.1093/bioinformatics/btu829</a>；D. Sehnal 等，Mol* Viewer，<i>Nucleic Acids Res.</i> 49, W431 (2021)，<a href="https://doi.org/10.1093/nar/gkab314" target="_blank" rel="noopener">doi:10.1093/nar/gkab314</a>；G. Fraux, R. K. Cersonsky, M. Ceriotti，Chemiscope，<i>J. Open Source Softw.</i> 5, 2117 (2020)，<a href="https://doi.org/10.21105/joss.02117" target="_blank" rel="noopener">doi:10.21105/joss.02117</a></li>
+    <li>J. C. Tully，Molecular dynamics with electronic transitions，<i>J. Chem. Phys.</i> 93, 1061 (1990)，<a href="https://doi.org/10.1063/1.459170" target="_blank" rel="noopener">doi:10.1063/1.459170</a>；M. Barbatti 等，Newton-X Platform，<i>J. Chem. Theory Comput.</i> 18, 6851 (2022)，<a href="https://doi.org/10.1021/acs.jctc.2c00804" target="_blank" rel="noopener">doi:10.1021/acs.jctc.2c00804</a>；S. Mai, P. Marquetand, L. González，Nonadiabatic dynamics: The SHARC approach，<i>WIREs Comput. Mol. Sci.</i> 8, e1370 (2018)，<a href="https://doi.org/10.1002/wcms.1370" target="_blank" rel="noopener">doi:10.1002/wcms.1370</a></li>
+    <li>H.-D. Meyer, U. Manthe, L. S. Cederbaum，The multi-configurational time-dependent Hartree approach，<i>Chem. Phys. Lett.</i> 165, 73 (1990)，<a href="https://doi.org/10.1016/0009-2614(90)87014-I" target="_blank" rel="noopener">doi:10.1016/0009-2614(90)87014-I</a>；M. H. Beck 等，The MCTDH method，<i>Phys. Rep.</i> 324, 1 (2000)，<a href="https://doi.org/10.1016/S0370-1573(99)00047-2" target="_blank" rel="noopener">doi:10.1016/S0370-1573(99)00047-2</a>；G. A. Worth，Quantics，<i>Comput. Phys. Commun.</i> 248, 107040 (2020)，<a href="https://doi.org/10.1016/j.cpc.2019.107040" target="_blank" rel="noopener">doi:10.1016/j.cpc.2019.107040</a></li>
+    <li>N. M. O’Boyle, A. L. Tenderholt, K. M. Langner，cclib，<i>J. Comput. Chem.</i> 29, 839 (2008)，<a href="https://doi.org/10.1002/jcc.20823" target="_blank" rel="noopener">doi:10.1002/jcc.20823</a>；N. Michaud-Agrawal 等，MDAnalysis，<i>J. Comput. Chem.</i> 32, 2319 (2011)，<a href="https://doi.org/10.1002/jcc.21787" target="_blank" rel="noopener">doi:10.1002/jcc.21787</a>；R. T. McGibbon 等，MDTraj，<i>Biophys. J.</i> 109, 1528 (2015)，<a href="https://doi.org/10.1016/j.bpj.2015.08.015" target="_blank" rel="noopener">doi:10.1016/j.bpj.2015.08.015</a></li>
+    <li>V. Rühle 等，Versatile Object-Oriented Toolkit for Coarse-Graining Applications，<i>J. Chem. Theory Comput.</i> 5, 3211 (2009)，<a href="https://doi.org/10.1021/ct900369w" target="_blank" rel="noopener">doi:10.1021/ct900369w</a>；G. Tirimbò 等，Excited-state electronic structure of molecules using many-body Green’s functions: Quasiparticles and electron–hole excitations with VOTCA-XTP，<i>J. Chem. Phys.</i> 152, 114103 (2020)，<a href="https://doi.org/10.1063/1.5144277" target="_blank" rel="noopener">doi:10.1063/1.5144277</a></li>
+  </ul>
+  <p class="kicker">文献在 OpenAlex 逐条核对过；开源项目的许可证按官方仓库里的许可文件核对，其他按官网说明，2026-11-10；VOTCA 2026-11-12 补充。示例数值由 PySCF 2.15.0 计算，复现脚本在本站仓库 <span class="lat">tools/handbook-calcs.py</span>。</p>
+
+</section>
+
+  </article>
+  <nav class="sg-pager" aria-label="翻页"><a href="p14c-cat13.html"><small><i class="ico-ext ico-left" aria-hidden="true"></i> 上一章</small>13 · 周期体系与凝聚态</a><a href="p14e-cat15.html"><small>下一章 <i class="ico-ext ico-right" aria-hidden="true"></i></small>15 · 量子力学与量子化学课程</a></nav>
+</div>
+<footer class="sg-foot">MolAstria · 计算化学数据库与资源导航说明讲解手册，材料版本 2026-11-05。全文、更新日期与使用许可以各资源原站为准。</footer>
+</main>
+</body>
+</html>
