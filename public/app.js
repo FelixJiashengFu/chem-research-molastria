@@ -55,7 +55,7 @@
     return fullCatalogPromise;
   }
   const params = new URLSearchParams(location.search);
-  const state = {q:params.get('q')||'',collection:params.get('collection')||'',source:params.get('source')||'',type:params.get('type')||'',sort:'relevance',shown:24};
+  const state = {q:(params.get('q')||'').trim(),collection:params.get('collection')||'',source:params.get('source')||'',type:params.get('type')||'',sort:'relevance',shown:24};
   const needsFull = () => Boolean(state.q || state.collection || state.source || state.type || state.sort !== 'relevance' || state.shown > 24);
   // Favourites live in two stores, both kept in their original format: this page's 'chemresearch-saved' (merged item ids)
   // and the database page's 'chemdb-atlas-saved' (atlas resource numbers). An item counts as saved if either store has it.
@@ -124,6 +124,21 @@
     const cs = $('catalog-state');
     if (cs) { cs.hidden = true; cs.removeAttribute('aria-busy'); }
   }
+  const introQ = $('intro-q');
+  const introStatus = $('intro-status');
+  function updateIntroStatus(mode, count = 0) {
+    if (!introStatus) return;
+    if (!state.q) { introStatus.hidden = true; introStatus.textContent = ''; return; }
+    const nStr = en ? count.toLocaleString('en-US') : format(count);
+    let label;
+    if (mode === 'loading') label = en ? 'Loading full catalogue…' : '正在载入完整目录…';
+    else if (mode === 'error') label = en ? 'Could not load full catalogue · View catalogue ↓' : '未能载入完整目录 · 查看目录 ↓';
+    else if (mode === 'fuzzy') label = en ? `Found ${nStr} related ${count === 1 ? 'match' : 'matches'} · View catalogue ↓` : `找到 ${nStr} 条近似结果 · 查看目录 ↓`;
+    else if (count === 0) label = en ? 'No matches found · View catalogue ↓' : '未找到匹配结果 · 查看目录 ↓';
+    else label = en ? `Found ${nStr} ${count === 1 ? 'match' : 'matches'} · View catalogue ↓` : `找到 ${nStr} 条匹配结果 · 查看目录 ↓`;
+    introStatus.textContent = label;
+    introStatus.hidden = false;
+  }
   function render() {
     const inSaved = state.collection === 'saved';
     if (!fullLoaded) {
@@ -136,6 +151,7 @@
         $('results').innerHTML = '';
         $('empty').hidden = true; $('empty-saved').hidden = false; $('search-next').hidden = true;
         $('more').hidden = true; $('page-count').textContent = '';
+        updateIntroStatus('ready', 0);
         syncURL();
         window.MOLASTRIA_RESULTS = { q: state.q, type: state.type, total: 0, types: {} };
         dispatchEvent(new CustomEvent('molastria:results', { detail: window.MOLASTRIA_RESULTS }));
@@ -161,6 +177,7 @@
             if ($('catalog-state-actions')) $('catalog-state-actions').hidden = true;
           }
         }
+        updateIntroStatus(fullLoadError ? 'error' : 'loading');
         syncURL();
         return;
       }
@@ -174,6 +191,7 @@
       $('next-radar').href = 'radar/index.html?q=';
       $('more').hidden = total <= state.shown;
       $('page-count').textContent = total ? `已显示 ${format(Math.min(state.shown, total))} / ${format(total)} 条` : '';
+      updateIntroStatus('ready', total);
       web?.update('', total);
       syncURL();
       const by = { ...(boot.typeCounts || {}) };
@@ -194,6 +212,7 @@
     $('next-radar').href='radar/index.html?q='+encodeURIComponent(state.q);
     $('more').hidden=list.length<=state.shown;
     $('page-count').textContent=list.length?`已显示 ${format(Math.min(state.shown,list.length))} / ${format(list.length)} 条`:'';
+    updateIntroStatus(fuzzy ? 'fuzzy' : 'ready', list.length);
     web?.update(state.q,fuzzy?0:list.length);
     syncURL();
     // The home hero's map (home-hero.js) shows these counts by type and follows every search.
@@ -276,7 +295,8 @@
   $('close-details').onclick=()=>$('details').close();
   $('details').addEventListener('click',e=>{if(e.target===$('details')){const r=e.target.getBoundingClientRect();if(e.clientX<r.left||e.clientX>r.right||e.clientY<r.top||e.clientY>r.bottom)e.target.close();}});
   const list0=()=>document.querySelectorAll('#results .result-row').length;
-  const scrollCatalog=()=>{const cat=$('catalog');cat.scrollIntoView({block:'start'});setTimeout(()=>{if(Math.abs(cat.getBoundingClientRect().top)>140)cat.scrollIntoView({block:'start'});},900);};
+  let scrollTimer;
+  const scrollCatalog=()=>{clearTimeout(scrollTimer);const cat=$('catalog');cat.scrollIntoView({block:'start'});scrollTimer=setTimeout(()=>{if(Math.abs(cat.getBoundingClientRect().top)>140)cat.scrollIntoView({block:'start'});},900);};
   document.addEventListener('click',e=>{
     const detail=e.target.closest('[data-detail]');if(detail){showDetails(detail.dataset.detail,detail);return;}
     const save=e.target.closest('[data-save]');if(save){toggleSaved(save.dataset.save);return;}
@@ -300,12 +320,13 @@
     render();
     if(now)web?.update(state.q,list0(),{now:true});
   };
-  const later=v=>{clearTimeout(typing);if(v.trim())prefetchFull();typing=setTimeout(()=>runSearch(v),140);};
+  const later=v=>{clearTimeout(typing);if(v.trim())prefetchFull();else if(introStatus){introStatus.hidden=true;introStatus.textContent='';}typing=setTimeout(()=>runSearch(v),140);};
   $('search').addEventListener('focus',prefetchFull);
-  $('search').addEventListener('keydown',e=>{if(e.key==='Enter')runSearch($('search').value,{now:true});});
-  $('search').addEventListener('input',()=>later($('search').value));
-  // The search box at the top of the page feeds the same list; Enter (or the button) jumps down to the results.
-  const introQ=$('intro-q');if(introQ){introQ.value=state.q;introQ.addEventListener('focus',prefetchFull);introQ.addEventListener('input',()=>{$('search').value=introQ.value;later(introQ.value);});$('intro-search').addEventListener('submit',e=>{e.preventDefault();$('search').value=introQ.value;runSearch(introQ.value,{now:true});introQ.blur();scrollCatalog();});}
+  $('search').addEventListener('keydown',e=>{if(e.key==='Enter'){if(introQ)introQ.value=$('search').value;runSearch($('search').value,{now:true});}});
+  $('search').addEventListener('input',()=>{if(introQ)introQ.value=$('search').value;later($('search').value);});
+  // The search box at the top of the page feeds the same list; Enter (or the button / live result cue) jumps down to the results.
+  if(introQ){introQ.value=state.q;introQ.addEventListener('focus',prefetchFull);introQ.addEventListener('input',()=>{$('search').value=introQ.value;later(introQ.value);});$('intro-search').addEventListener('submit',e=>{e.preventDefault();$('search').value=introQ.value;runSearch(introQ.value,{now:true});introQ.blur();scrollCatalog();});}
+  if(introStatus){introStatus.addEventListener('click',()=>{const q=introQ?introQ.value:$('search').value;$('search').value=q;if(introQ)introQ.value=q;runSearch(q,{now:true});introQ?.blur();scrollCatalog();});}
   $('next-ai').onclick=()=>window.ChemHub?.loadAI().then(ai=>ai.openDrawer({mode:'free',question:state.q})).catch(e=>alert(e.message));
   $('reset').onclick=reset;$('empty-reset').onclick=reset;$('saved-browse').onclick=reset;if($('catalog-retry'))$('catalog-retry').onclick=()=>loadAndRender();if($('catalog-reset'))$('catalog-reset').onclick=reset;$('more').onclick=()=>{state.shown+=24;if(!fullLoaded)loadAndRender();else render();};
   // The 收藏夹 button opens this page's saved-items view in place (内容范围 = 收藏夹) with every favourite listed.
@@ -337,10 +358,12 @@
   $('merge-note').textContent=`两站 ${format(meta.stats.hubEntries+meta.stats.atlasEntries)} 条目录记录，合并 ${meta.stats.duplicates} 条重复地址，保留 ${format(meta.stats.uniqueEntries)} 条资源及全部出处。`;
   render();
   const hasRecordHash = /^#record-[a-f0-9]{16}$/.test(location.hash);
+  const shouldScrollInitialQuery = Boolean(state.q) && !location.hash;
   if (!fullLoaded && (needsFull() || hasRecordHash || saved.size > 0 || atlasSaved.size > 0)) {
-    ensureFullCatalog().then(() => { render(); openLinkedRecord(); }).catch(() => { render(); });
+    ensureFullCatalog().then(() => { render(); openLinkedRecord(); if (shouldScrollInitialQuery && window.scrollY === 0) scrollCatalog(); }).catch(() => { render(); });
   } else {
     openLinkedRecord();
+    if (shouldScrollInitialQuery && window.scrollY === 0) scrollCatalog();
     if (!fullLoaded && 'IntersectionObserver' in window) {
       const cat = $('catalog');
       if (cat) {

@@ -7280,5 +7280,6 @@
  "未能载入完整目录，请重试": "Could not load the full catalogue. Please try again.",
  "重新载入": "Retry loading",
  "返回初始 24 条资源": "Back to initial 24 resources",
- "正在载入详情…": "Loading details…"
+ "正在载入详情…": "Loading details…",
+ "在目录中筛选名称、摘要或关键词…": "Filter catalogue by name, excerpt, or keyword…"
 }
