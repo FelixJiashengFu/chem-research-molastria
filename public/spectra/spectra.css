@@ -136,6 +136,9 @@
 .sp-card p{margin:0;font-size:12px;line-height:1.55;color:var(--ink-2);display:-webkit-box;-webkit-line-clamp:2;-webkit-box-orient:vertical;overflow:hidden}
 .sp-card-k{display:flex;flex-wrap:wrap;align-items:center;gap:5px;margin-top:3px}
 .sp-card-k .sp-kind{font-size:10.5px;padding:3px 6px}
+.sp-empty{display:flex;flex-direction:column;align-items:flex-start;gap:10px;padding:14px 16px;border:1px solid var(--line);border-radius:8px;background:var(--surface)}
+.sp-empty p{margin:0;font-size:13px;line-height:1.6;color:var(--ink)}
+.sp-clear-filter{border-radius:6px;min-height:36px;padding:6px 14px}
 .sp-reader-pane{min-width:0}
 .sp-reader-bar{display:flex;align-items:flex-start;justify-content:space-between;gap:12px;margin:0 0 10px}
 .sp-reader-head h2{font-size:18px;font-weight:600;margin:0 0 2px;line-height:1.35}
@@ -192,7 +195,7 @@
 
 @media (max-width:959px){
   .sp-workbench{grid-template-columns:1fr;gap:22px}
-  .sp-grid{position:static;max-height:none;overflow-y:visible;padding-right:0}
+  .sp-grid{position:static;max-height:48vh;overflow-y:auto;padding-right:4px;-webkit-overflow-scrolling:touch}
   .sp-cards{grid-template-columns:repeat(auto-fill,minmax(min(100%,240px),1fr));gap:8px}
   .sp-card{padding:10px 12px}
   .sp-reader-bar{position:sticky;top:calc(var(--cr-nav-height,64px) + 6px);z-index:5;background:color-mix(in srgb,var(--paper) 94%,transparent);backdrop-filter:blur(6px);padding:8px 0;margin:0 0 10px;border-bottom:1px solid var(--line);align-items:center}

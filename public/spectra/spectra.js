@@ -189,22 +189,61 @@
     $('#sp-grid').innerHTML = groups.length ? groups.map(([f, l]) => `<section class="sp-fam" data-fam="${f.id}"><header><h3>${C(esc(tx(f.name)))}</h3>${C(T(f.blurb), 'p')}</header><div class="sp-cards">${l.map((m) => {
       const kinds = [...new Set((m.figs || []).map(kindOf))], isOn = m.id === current;
       return `<a class="sp-card${isOn ? ' is-on' : ''}" href="#m-${m.id}" data-id="${m.id}"${isOn ? ' aria-current="true"' : ''}><span class="sp-abbr" translate="no">${esc(m.abbr || '')}</span><h4>${C(esc(tx(m.name)))}${m.core ? `<span class="sp-core">${L('常用', 'Core')}</span>` : ''}</h4>${C(T(m.one), 'p')}<span class="sp-card-k">${kinds.map(kindTag).join('')}<span class="sp-n">${L(`${(m.figs || []).length} 张图`, `${(m.figs || []).length} figure${(m.figs || []).length === 1 ? '' : 's'}`)}</span></span></a>`;
-    }).join('')}</div></section>`).join('') : `<p class="muted">${L('没有符合的方法。换个词，或者清掉筛选。', 'No method matches. Try another word or clear the filter.')}</p>`;
+    }).join('')}</div></section>`).join('') : `<div class="sp-empty" translate="no" lang="${lang}"><p>${L('没有符合的方法。换个词，或者清掉筛选。', 'No method matches. Try another word or clear the filter.')}</p><button type="button" class="button primary sp-clear-filter" data-clear-filter>${L('清除筛选', 'Clear filter')}</button></div>`;
   }
   $('#sp-fams').addEventListener('click', (e) => { const b = e.target.closest('button[data-fam]'); if (!b) return; fam = b.dataset.fam; renderGrid(); });
   $('#sp-q').addEventListener('input', (e) => { query = e.target.value; renderGrid(); });
   const isDesktopSplit = () => matchMedia('(min-width: 960px)').matches;
+  const focusReader = (el) => { if (!el) return; try { el.focus({ preventScroll: true }); } catch { /* ignore */ } };
   $('#sp-grid').addEventListener('click', (e) => {
+    const clearBtn = e.target.closest('[data-clear-filter]');
+    if (clearBtn) {
+      query = '';
+      const qInput = $('#sp-q');
+      if (qInput) qInput.value = '';
+      fam = '';
+      renderGrid();
+      if (qInput) qInput.focus();
+      return;
+    }
     const card = e.target.closest('a.sp-card[data-id]');
-    if (!card || e.metaKey || e.ctrlKey || e.shiftKey || e.altKey || !isDesktopSplit()) return;
+    if (!card || e.metaKey || e.ctrlKey || e.shiftKey || e.altKey || (e.button != null && e.button !== 0)) return;
     e.preventDefault();
     const id = card.dataset.id;
+    const nextHash = `#m-${id}`;
+    const isSameHash = location.hash === nextHash;
     if (showMethod(id, true)) {
-      try { history.replaceState(null, '', `#m-${id}`); } catch { /* ignore */ }
-      const r = $('#sp-reader').getBoundingClientRect();
-      if (r.top < 0 || r.top > window.innerHeight * 0.75) scrollTo($('#sp-reader'));
+      const desktop = isDesktopSplit();
+      try {
+        if (!desktop && !isSameHash) history.pushState(null, '', nextHash);
+        else history.replaceState(null, '', nextHash);
+      } catch { /* ignore */ }
+      const reader = $('#sp-reader');
+      if (desktop) {
+        const r = reader.getBoundingClientRect();
+        if (r.top < 0 || r.top > window.innerHeight * 0.75) scrollTo(reader);
+      } else {
+        scrollTo(reader);
+        focusReader(reader);
+      }
     }
   });
+  const onChipClick = (e) => {
+    const chip = e.target.closest('a.sp-chip[href^="#m-"]');
+    if (!chip || e.metaKey || e.ctrlKey || e.shiftKey || e.altKey || (e.button != null && e.button !== 0)) return;
+    const chipHref = chip.getAttribute('href');
+    if (location.hash !== chipHref) return;
+    e.preventDefault();
+    const id = chipHref.slice(3), target = byId[id];
+    if (target && ((fam === 'core' && !target.core) || (fam && fam !== 'core' && target.fam !== fam))) { fam = ''; renderGrid(); }
+    if (showMethod(id, true)) {
+      const reader = $('#sp-reader');
+      scrollTo(reader);
+      if (!isDesktopSplit()) focusReader(reader);
+    }
+  };
+  $('#sp-ladder').addEventListener('click', onChipClick);
+  $('#sp-questions').addEventListener('click', onChipClick);
   renderGrid();
 
   // ── 方法详解 ──────────────────────────────────────────────────────────
@@ -357,7 +396,17 @@
     }
     if (h) { const el = document.getElementById(h); if (el) setTimeout(() => scrollTo(el), 60); }
   }
-  window.addEventListener('hashchange', () => openFromHash(true));
+  let fromPop = false;
+  window.addEventListener('popstate', () => {
+    fromPop = true;
+    if (!location.hash && current !== 'ir') showMethod('ir', false);
+    else openFromHash(false);
+    setTimeout(() => { fromPop = false; }, 0);
+  });
+  window.addEventListener('hashchange', () => {
+    if (fromPop) { fromPop = false; return; }
+    openFromHash(true);
+  });
   if (!/^#m-/.test(location.hash) || !byId[location.hash.slice(3)]) showMethod('ir', false);
   openFromHash(false);
   document.body.classList.remove('js-render');
