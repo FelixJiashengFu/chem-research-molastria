@@ -89,12 +89,24 @@
   let searchData = null;
   let searchPromise = null;
   let searchText = null;
+  let nameLower = null;
+  let shortName = null;
+  let platformMasks = null;
+  let inputTimer = 0;
+  let lastAppliedKey = null;
+
+  function cancelDebounce() {
+    if (inputTimer) {
+      clearTimeout(inputTimer);
+      inputTimer = 0;
+    }
+  }
 
   for (const [key, value] of Object.entries(modes)) {
     const btn = textNode('button', value);
     btn.type = 'button';
     btn.dataset.view = key;
-    btn.onclick = () => { mode = key; apply(); };
+    btn.onclick = () => { cancelDebounce(); mode = key; apply(); };
     $('views').append(btn);
   }
 
@@ -109,7 +121,13 @@
   const rowSearch = (idx, row) => {
     let s = searchText[idx];
     if (s === undefined) {
-      s = [row[I_NAME], ...row[I_ALIASES], row[I_DESC], row[I_ZH], langOf(row), licOf(row), ...row[I_TOPICS]].join(' ').toLowerCase();
+      const aliases = row[I_ALIASES];
+      const topics = row[I_TOPICS];
+      s = row[I_NAME] || '';
+      for (let i = 0; i < aliases.length; i++) s += ' ' + aliases[i];
+      s += ' ' + (row[I_DESC] || '') + ' ' + (row[I_ZH] || '') + ' ' + langOf(row) + ' ' + licOf(row);
+      for (let i = 0; i < topics.length; i++) s += ' ' + topics[i];
+      s = s.toLowerCase();
       searchText[idx] = s;
     }
     return s;
@@ -131,7 +149,17 @@
       searchPromise = fetchJson('catalog-search.json').then(data => {
         if (!Array.isArray(data?.rows)) throw new Error('Invalid search dataset');
         searchData = data;
-        searchText = new Array(data.rows.length);
+        const n = data.rows.length;
+        searchText = new Array(n);
+        nameLower = new Array(n);
+        shortName = new Array(n);
+        platformMasks = new Int32Array(n);
+        for (let i = 0; i < n; i++) {
+          const ps = data.rows[i][I_PLATFORMS];
+          let mask = 0;
+          for (let j = 0; j < ps.length; j++) mask |= 1 << ps[j];
+          platformMasks[i] = mask;
+        }
         return data;
       }).catch(err => {
         searchPromise = null;
@@ -244,13 +272,22 @@
   }
 
   async function apply(resetPage = true) {
+    const query = q.value.trim().toLowerCase();
+    const stateKey = `${query}\0${domain.value}\0${platform.value}\0${mode}`;
+    if (stateKey === lastAppliedKey) {
+      if (resetPage && page !== 1) {
+        page = 1;
+        await showPage(++reqId);
+      }
+      return;
+    }
     if (resetPage) page = 1;
     const id = ++reqId;
-    const query = q.value.trim().toLowerCase();
     syncFilters();
     if (!query && !domain.value && !platform.value && mode === 'all') {
       currentMatches = null;
-      await showPage(id);
+      const ok = await showPage(id);
+      if (ok && id === reqId) lastAppliedKey = stateKey;
       return;
     }
     if (!searchData) {
@@ -269,45 +306,68 @@
     const domainIdx = domains.findIndex(item => item[0] === domain.value);
     const platformIdx = platforms.findIndex(item => item[0] === platform.value);
     const domainBit = domainIdx < 0 ? 0 : (1 << domainIdx);
-    const tokens = terms.tokens(query).map(token => ({
-      token,
-      domains: domainText.reduce((mask, s, i) => terms.matchesToken(s, token) ? mask | (1 << i) : mask, 0),
-      platforms: platformText.map(s => terms.matchesToken(s, token))
-    }));
+    const platformBit = platformIdx < 0 ? 0 : (1 << platformIdx);
+    const tokens = terms.tokens(query).map(token => {
+      const match = terms.compileToken(token);
+      return {
+        match,
+        domains: domainText.reduce((mask, s, i) => match(s) ? mask | (1 << i) : mask, 0),
+        platforms: platformText.reduce((mask, s, i) => match(s) ? mask | (1 << i) : mask, 0)
+      };
+    });
+    const tokenCount = tokens.length;
     const allRows = data.rows;
-    const matched = [];
+    const exact = [];
+    const nameHit = [];
+    const other = [];
     for (let i = 0; i < allRows.length; i++) {
       const r = allRows[i];
       if (mode === 'known' && !r[I_CATALOGUE]) continue;
       if (mode === 'new' && !(r[I_FLAGS] & 2)) continue;
       if (domainBit && !(r[I_DOMAINS] & domainBit)) continue;
-      if (platformIdx >= 0 && !r[I_PLATFORMS].includes(platformIdx)) continue;
-      if (tokens.length) {
-        const text = rowSearch(i, r);
-        if (!tokens.every(f => terms.matchesToken(text, f.token) || (r[I_DOMAINS] & f.domains) || r[I_PLATFORMS].some(p => f.platforms[p]))) continue;
+      const pMask = platformMasks[i];
+      if (platformBit && !(pMask & platformBit)) continue;
+      if (tokenCount) {
+        let text = null;
+        let ok = true;
+        for (let j = 0; j < tokenCount; j++) {
+          const f = tokens[j];
+          if ((r[I_DOMAINS] & f.domains) || (pMask & f.platforms)) continue;
+          if (text === null) text = rowSearch(i, r);
+          if (!f.match(text)) { ok = false; break; }
+        }
+        if (!ok) continue;
       }
-      matched.push(r);
+      if (query) {
+        let nl = nameLower[i];
+        if (nl === undefined) {
+          nl = r[I_NAME].toLowerCase();
+          nameLower[i] = nl;
+          const sep = Math.max(nl.lastIndexOf(':'), nl.lastIndexOf('/'));
+          shortName[i] = sep < 0 ? nl : nl.slice(sep + 1);
+        }
+        if (shortName[i] === query || nl === query) exact.push(r);
+        else if (nl.includes(query)) nameHit.push(r);
+        else other.push(r);
+      } else {
+        other.push(r);
+      }
     }
-    if (query) {
-      // Preserve upstream quality order within each group, while putting a project's own name ahead of mentions.
-      const ranked = matched.map(r => {
-        const nameLower = r[I_NAME].toLowerCase();
-        const shortName = nameLower.split(/[:/]/).pop();
-        const score = shortName === query || nameLower === query ? 0 : nameLower.includes(query) ? 1 : 2;
-        return [score, r];
-      });
-      ranked.sort((a, b) => a[0] - b[0]);
-      currentMatches = ranked.map(item => item[1]);
-    } else {
-      currentMatches = matched;
-    }
-    await showPage(id);
+    currentMatches = query && (exact.length || nameHit.length) ? exact.concat(nameHit, other) : other;
+    const ok = await showPage(id);
+    if (ok && id === reqId) lastAppliedKey = stateKey;
   }
 
-  $('filters').onsubmit = event => { event.preventDefault(); apply(); };
-  q.oninput = () => apply();
-  domain.onchange = platform.onchange = () => apply();
-  $('reset').onclick = () => { q.value = domain.value = platform.value = ''; mode = 'all'; apply(); q.focus(); };
+  $('filters').onsubmit = event => { event.preventDefault(); cancelDebounce(); apply(); };
+  q.oninput = () => {
+    cancelDebounce();
+    inputTimer = setTimeout(() => {
+      inputTimer = 0;
+      apply();
+    }, 150);
+  };
+  domain.onchange = platform.onchange = () => { cancelDebounce(); apply(); };
+  $('reset').onclick = () => { cancelDebounce(); q.value = domain.value = platform.value = ''; mode = 'all'; apply(); q.focus(); };
   for (const [id, step] of [['previous', -1], ['next', 1]]) {
     $(id).onclick = () => {
       const pages = Math.max(1, Math.ceil(currentTotal / size));

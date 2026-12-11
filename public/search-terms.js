@@ -1,7 +1,7 @@
 /* 搜索用的中英术语表：目录里中文和英文条目混在一起，搜“电解液”也应该找到 electrolyte。
    统一搜索（app.js）和 AI 助手的目录检索（ai/ai.js）共用。每组里的词互为同义；要加词直接加在这里。
    网状查询（hub/net-engine.js）把每组当成一个概念节点。
-   Public API: MolAstriaTerms.{tokens(), matchesToken(), groupsIn(), has(), groups} */
+   Public API: MolAstriaTerms.{tokens(), matchesToken(), compileToken(), groupsIn(), has(), groups} */
 (() => {
   'use strict';
   const GROUPS = [
@@ -198,10 +198,35 @@
     const g = byTerm.get(token);
     return !!g && g.some((t) => t !== token && has(text, t));
   }
+  /** Precompiles a reusable matcher for one query token and its synonym group. */
+  function compileToken(token) {
+    const g = byTerm.get(token);
+    if (!g) return (text) => text.includes(token);
+    const plain = [token];
+    const shortTerms = [];
+    for (let i = 0; i < g.length; i++) {
+      const t = g[i];
+      if (t === token) continue;
+      if (/^[a-z0-9]{1,4}$/.test(t)) shortTerms.push(t);
+      else plain.push(t);
+    }
+    const re = shortTerms.length ? new RegExp(`(^|[^a-z0-9])(?:${shortTerms.join('|')})($|[^a-z0-9])`) : null;
+    if (plain.length === 1 && !re) return (text) => text.includes(token);
+    if (!re) {
+      return (text) => {
+        for (let i = 0; i < plain.length; i++) if (text.includes(plain[i])) return true;
+        return false;
+      };
+    }
+    return (text) => {
+      for (let i = 0; i < plain.length; i++) if (text.includes(plain[i])) return true;
+      return re.test(text);
+    };
+  }
   /** The term groups mentioned anywhere in a query, for natural questions like “锂电池电解液用什么溶剂”. */
   function groupsIn(query) {
     const q = String(query || '').toLowerCase();
     return GROUPS.filter((g) => g.some((t) => has(q, t)));
   }
-  window.MolAstriaTerms = { tokens, matchesToken, groupsIn, has, groups: GROUPS };
+  window.MolAstriaTerms = { tokens, matchesToken, compileToken, groupsIn, has, groups: GROUPS };
 })();
