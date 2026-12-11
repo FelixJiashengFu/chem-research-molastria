@@ -7358,6 +7358,87 @@ check('chat: English and a phone: the page speaks English by itself, list first,
   await finish(p);
 });
 
+check('chat: post-sign-in actions resume for room creation, first-time drafts, and single-socket Google OAuth boot', async () => {
+  const modalSignIn = async (p, email) => {
+    await p.waitForSelector('#ch-auth-email');
+    await p.fill('#ch-auth-email', email);
+    await p.click('#ch-auth-submit');
+    await p.waitForFunction(() => document.getElementById('ch-auth-code')?.value.length === 6, null, { timeout: 10000 });
+    await p.click('#ch-auth-submit');
+    await p.waitForSelector('#ch-auth-email', { state: 'detached' });
+  };
+
+  // 1. First-time user drafts as a guest, signs in via email OTP, sets nickname → draft auto-sends.
+  const p1 = await open();
+  await go(p1, '/chat/index.html#r-qc');
+  await p1.waitForSelector('#ch-input');
+  const firstDraft = `e2e 首条草稿 ${randomBytes(3).toString('hex')}`;
+  await p1.fill('#ch-input', firstDraft);
+  await p1.click('#ch-send');
+  assert.equal(await text(p1, 'dialog.ch-dlg[open] h2'), '登录后发布你的消息');
+  await modalSignIn(p1, 'chat-first-send@example.com');
+  await chatNickname(p1, 'FirstSend_e2e');
+  await chatSaid(p1, firstDraft);
+  assert.equal(await p1.inputValue('#ch-input'), '');
+  await finish(p1);
+
+  // Returning user (already has a nickname) drafts as a guest, signs in → draft stays in box with toast, not auto-sent.
+  const p2 = await open();
+  await go(p2, '/chat/index.html#r-qc');
+  await p2.waitForSelector('#ch-input');
+  const keptDraft = `e2e 保留草稿 ${randomBytes(3).toString('hex')}`;
+  await p2.fill('#ch-input', keptDraft);
+  await p2.click('#ch-send');
+  await modalSignIn(p2, 'chat-first-send@example.com');
+  await p2.waitForFunction(() => /草稿已保留/.test(document.querySelector('.ch-toast')?.textContent || ''));
+  assert.equal(await p2.inputValue('#ch-input'), keptDraft);
+  assert.equal(await chatRow(p2, keptDraft).count(), 0);
+  await finish(p2);
+
+  // 2. Guest clicks #ch-new-room, signs in via email OTP (first-time user) → nickname dialog → room dialog → room created.
+  const p3 = await open();
+  await go(p3, '/chat/index.html#r-lobby');
+  await p3.waitForSelector('#ch-new-room');
+  await p3.click('#ch-new-room');
+  assert.equal(await text(p3, 'dialog.ch-dlg[open] h2'), '登录后开启新房间');
+  await modalSignIn(p3, 'chat-room-otp@example.com');
+  await chatNickname(p3, 'RoomOtp_e2e');
+  await p3.waitForSelector('#ch-room-title');
+  assert.equal(await text(p3, 'dialog.ch-dlg[open] h2'), '开一个房间');
+  await p3.fill('#ch-room-title', 'OTP resumed room');
+  await p3.click('dialog.ch-dlg button[type=submit]');
+  await p3.waitForFunction(() => /^#r-[a-z0-9]+$/.test(location.hash) && document.querySelector('#ch-pane h2')?.textContent.includes('OTP resumed room'));
+  await finish(p3);
+
+  // 3. Guest clicks #ch-new-room, signs in via Google OAuth → single WebSocket on #google= boot and room dialog resumes.
+  const gUser = await chatPerson('chat-room-google@example.com', 'RoomGoogle_e2e');
+  gUser.close();
+  const p4 = await open();
+  await p4.context().route(/^https:\/\/accounts\.google\.com\/o\/oauth2\/v2\/auth/, (route) => {
+    const q = new URL(route.request().url()).searchParams;
+    const mail = Buffer.from('chat-room-google@example.com').toString('base64url');
+    const back = `${q.get('redirect_uri')}?code=e2e.${mail}.${q.get('nonce')}&state=${q.get('state')}`;
+    return route.fulfill({ status: 302, headers: { Location: back } });
+  });
+  await p4.context().route(`${API}/auth/google/start?*`, async (route) => {
+    const res = await route.fetch({ maxRedirects: 0 });
+    const h = res.headers();
+    return route.fulfill({ status: 200, headers: { 'Content-Type': 'text/html', 'Set-Cookie': h['set-cookie'] }, body: `<script>location.replace(${JSON.stringify(h.location)})</script>` });
+  });
+  await go(p4, '/chat/index.html#r-lobby');
+  await p4.waitForSelector('#ch-new-room');
+  await p4.click('#ch-new-room');
+  await p4.waitForSelector('#ch-auth-google-box:not([hidden])');
+  let bootSockets = 0;
+  p4.on('websocket', (ws) => { if (ws.url().includes('/chat/ws')) bootSockets++; });
+  await p4.click('#ch-auth-google');
+  await p4.waitForSelector('#ch-room-title');
+  assert.equal(await text(p4, 'dialog.ch-dlg[open] h2'), '开一个房间');
+  assert.equal(await p4.evaluate(() => location.hash), '#r-lobby');
+  assert.equal(bootSockets, 1, 'Google OAuth return should open only one authenticated WebSocket');
+  await finish(p4);
+});
+
 check('home: the chat card and the pill on the first screen show who is online and the latest messages, and step aside when the rooms are closed', async () => {
   const mia = await chatPerson('chat-mia@example.com', 'Mia_e2e');
   const said = `e2e home ${randomBytes(3).toString('hex')} <b>not bold</b> & co`;

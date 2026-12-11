@@ -144,7 +144,7 @@
     pane: 'room',    // what the right column holds: 'room' or 'mod'
     filter: '', replyTo: null, atBottom: true, newCount: 0, newFrom: 0, opening: false,
     gotoRoom: '',    // a room I just opened that the room list has not delivered yet
-    pendingSend: false
+    pendingAction: ''
   };
   function setReply(reply, roomId = S.cur) {
     V.replyTo = reply || null;
@@ -433,12 +433,16 @@
       send(C.rejoin(S));
     }
     route();
-    if (V.pendingSend && S.me) {
-      V.pendingSend = false;
-      if (!S.me.name) askName(() => { if (ta) ta.focus(); });
-      else {
-        toast(t('已登录，草稿已保留，点发送即可发布。', 'Signed in. Your draft is ready to send.'));
-        if (ta && !touch) ta.focus();
+    if (V.pendingAction && S.me) {
+      const action = V.pendingAction;
+      V.pendingAction = '';
+      if (action === 'room') askRoom();
+      else if (action === 'send') {
+        if (!S.me.name) askName(trySend);
+        else {
+          toast(t('已登录，草稿已保留，点发送即可发布。', 'Signed in. Your draft is ready to send.'));
+          if (ta && !touch) ta.focus();
+        }
       }
     }
   }
@@ -1106,7 +1110,6 @@
     if (!S.me) {
       stashDraft();
       setReply(V.replyTo, room.id);
-      V.pendingSend = true;
       openSignIn({ reason: 'send' });
       return;
     }
@@ -1180,6 +1183,8 @@
   /** In-room sign-in modal backed by window.MolAstriaAccount (Google OAuth + 6-digit email OTP). */
   function openSignIn(o = {}) {
     if (authDlg && authDlg.dlg.open) return;
+    const action = o.reason === 'send' || o.reason === 'room' ? o.reason : '';
+    V.pendingAction = action;
     const A = window.MolAstriaAccount;
     const room = cur(), expired = S.auth === 'expired' || o.reason === 'expired';
     const heading = o.reason === 'send'
@@ -1205,7 +1210,7 @@
       stashDraft();
       saveReplies();
       try {
-        sessionStorage.setItem(AUTH_KEY, JSON.stringify({ room: S.cur || prefs.room || '', reply: V.replyTo || null, wantSend: o.reason === 'send', at: Date.now() }));
+        sessionStorage.setItem(AUTH_KEY, JSON.stringify({ room: S.cur || prefs.room || '', reply: V.replyTo || null, action, at: Date.now() }));
       } catch {}
       googleBtn.setAttribute('aria-disabled', 'true');
       location.href = A.googleUrl(location.href.split('#')[0]);
@@ -1278,7 +1283,7 @@
       },
       onClose: () => {
         authDlg = null;
-        if (!signedOk && o.reason === 'send' && !token()) V.pendingSend = false;
+        if (!signedOk && action && !token()) V.pendingAction = '';
       }
     });
     authDlg.dlg.classList.add('ch-auth-dlg');
@@ -1288,10 +1293,10 @@
     };
     if (!desktop && !googleChecked) checkGoogle().then(() => { if (authDlg && authDlg.dlg.open && authDlg.syncGoogle) authDlg.syncGoogle(); });
   }
-  /** Handle #google=<handoff> and #google-error=<code> before room routing. */
+  /** Handle #google=<handoff> and #google-error=<code> before room routing. → a promise when signing in, else null. */
   function googleReturn() {
     const m = /^#google(-error)?=([A-Za-z0-9_-]+)$/.exec(location.hash);
-    if (!m) return;
+    if (!m) return null;
     let saved = null;
     try {
       const raw = JSON.parse(sessionStorage.getItem(AUTH_KEY) || 'null');
@@ -1305,17 +1310,20 @@
       saveReplies();
     }
     if (m[1]) {
-      V.pendingSend = false;
+      V.pendingAction = '';
       const pair = GOOGLE_ERRORS[m[2]] || GOOGLE_ERRORS.failed;
       toast(t(pair[0], pair[1]), true);
-      return;
+      return null;
     }
-    V.pendingSend = !!(saved && saved.wantSend);
+    const savedAction = saved && (saved.action === 'send' || saved.action === 'room')
+      ? saved.action
+      : (saved && saved.wantSend ? 'send' : '');
+    V.pendingAction = savedAction;
     const A = window.MolAstriaAccount;
-    if (!A?.enabled || !A.googleFinish) { V.pendingSend = false; return; }
+    if (!A?.enabled || !A.googleFinish) { V.pendingAction = ''; return null; }
     toast(t('正在用 Google 登录…', 'Signing in with Google…'));
-    A.googleFinish(m[2]).catch((err) => {
-      V.pendingSend = false;
+    return A.googleFinish(m[2]).catch((err) => {
+      V.pendingAction = '';
       toast((err && err.message) || t(GOOGLE_ERRORS.failed[0], GOOGLE_ERRORS.failed[1]), true);
     });
   }
@@ -1642,9 +1650,11 @@
   if (en) document.title = BASE_TITLE;
   checkGoogle();
   renderTop(); renderFoot(); renderMe(); renderRooms();
-  googleReturn();
+  const finishGoogle = googleReturn();
   route();
   // A tab opened in the background holds no connection: the sleep timer only starts on a visibilitychange, which
   // such a tab never gets. It connects when it is first looked at (the visibilitychange handler wakes it).
-  if (document.visibilityState === 'hidden') { V.asleep = true; setConn('asleep'); } else connect();
+  if (document.visibilityState === 'hidden') { V.asleep = true; setConn('asleep'); }
+  else if (finishGoogle) { setConn('connecting'); finishGoogle.finally(() => { if (!ws && !V.asleep) connect(); }); }
+  else connect();
 })();
