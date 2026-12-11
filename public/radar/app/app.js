@@ -7,6 +7,22 @@ const $ = (s, r = document) => r.querySelector(s);
 const $$ = (s, r = document) => [...r.querySelectorAll(s)];
 const esc = (s) =>
   String(s ?? "").replace(/[&<>"']/g, (c) => ({ "&": "&amp;", "<": "&lt;", ">": "&gt;", '"': "&quot;", "'": "&#39;" })[c]);
+function safeHttpUrl(raw) {
+  try {
+    const u = new URL(String(raw ?? ""));
+    return u.protocol === "http:" || u.protocol === "https:" ? u.href : "";
+  } catch {
+    return "";
+  }
+}
+function safeOutputUrl(raw) {
+  try {
+    const u = new URL(String(raw ?? ""));
+    return u.protocol === "http:" || u.protocol === "https:" || u.protocol === "blob:" ? u.href : "";
+  } catch {
+    return "";
+  }
+}
 const main = $("#main");
 const modal = $("#modal");
 /** The web version (radar-web.js) answers the same /api/* requests inside the browser. */
@@ -454,9 +470,13 @@ function renderSide() {
     line = `<div class="row"><span class="dot on"></span><span>自动推荐</span> · <span>${scheduleText(s)}</span></div>` +
       (a.nextRunAt ? `<div>下次：${fmtWhen(a.nextRunAt)}</div>` : "");
   }
+  const webLink = (href, label) => {
+    const u = safeHttpUrl(href);
+    return u ? `<a href="${esc(u)}" target="_blank" rel="noopener noreferrer">${label}</a>` : label;
+  };
   $("#side-foot").innerHTML = line + (WEB
-    ? `<div class="web-links">网页版 · <a href="${esc(a.links.download)}" target="_blank" rel="noopener">下载桌面版</a> · ` +
-      `<a href="${esc(a.links.repo)}" target="_blank" rel="noopener">GitHub</a></div>`
+    ? `<div class="web-links">网页版 · ${webLink(a.links.download, "下载桌面版")} · ` +
+      `${webLink(a.links.repo, "GitHub")}</div>`
     : "");
 }
 
@@ -487,11 +507,14 @@ function jobCard(j) {
   const btns = [];
   if (j.status === "waiting") btns.push(`<button class="btn small" data-job="skip" data-id="${j.id}">不等了，先导出</button>`);
   if (j.status === "done" && j.output && WEB) {
-    btns.push(
-      j.openLabel
-        ? `<a class="btn small primary" href="${esc(j.output)}" target="_blank" rel="noopener">${esc(j.openLabel)}</a>`
-        : `<a class="btn small primary" href="${esc(j.output)}" download="${esc(j.filename ?? "")}">再次下载</a>`,
-    );
+    const outUrl = safeOutputUrl(j.output);
+    if (outUrl) {
+      btns.push(
+        j.openLabel
+          ? `<a class="btn small primary" href="${esc(outUrl)}" target="_blank" rel="noopener">${esc(j.openLabel)}</a>`
+          : `<a class="btn small primary" href="${esc(outUrl)}" download="${esc(j.filename ?? "")}">再次下载</a>`,
+      );
+    }
   } else if (j.status === "done" && j.output) {
     btns.push(
       `<button class="btn small primary" data-job="open" data-path="${esc(j.output)}">${j.mode === "separate" ? "打开文件夹" : "打开 PDF"}</button>`,
@@ -508,7 +531,12 @@ function jobCard(j) {
     `</div>${busy && j.mode !== "digest" ? `<div class="bar"><span style="width:${pct}%"></span></div>` : ""}` +
     `<div class="msg ${cls}">${esc(msg)}</div>${btns.length ? `<div class="btns">${btns.join("")}</div>` : ""}` +
     (j.links?.length
-      ? `<div class="links">${j.links.map((l) => `<a href="${esc(l.url)}" target="_blank" rel="noopener"><span>${esc(l.source)}</span>${esc(l.title)}</a>`).join("")}</div>`
+      ? `<div class="links">${j.links.map((l) => {
+        const u = safeHttpUrl(l.url);
+        return u
+          ? `<a href="${esc(u)}" target="_blank" rel="noopener noreferrer"><span>${esc(l.source)}</span>${esc(l.title)}</a>`
+          : `<span><span>${esc(l.source)}</span>${esc(l.title)}</span>`;
+      }).join("")}</div>`
       : "") + "</div>";
 }
 
@@ -541,6 +569,8 @@ function card(p) {
   const tags = topics.map((n) => `<span class="tag">${esc(n)}</span>`).join("") +
     (p.matched ?? []).slice(0, 6).map((k) => `<span class="tag kw">${esc(k)}</span>`).join("");
   const cls = ["paper", sel && "selected", p.isRec && !p.read && "unread", p.rating < 0 && "disliked"].filter(Boolean).join(" ");
+  const paperUrl = safeHttpUrl(p.url);
+  const pdfUrl = safeHttpUrl(p.pdfUrl);
   return `<article class="${cls}" data-uid="${esc(p.uid)}">
   <div class="pick"><input type="checkbox" data-act="select" ${sel ? "checked" : ""} title="选中后可批量导出 PDF"></div>
   <div>
@@ -551,13 +581,13 @@ function card(p) {
       ${p.categories.slice(0, 3).map((c) => `<span class="cat">${esc(c)}</span>`).join("")}
       ${p.score != null ? `<span class="score ${scoreClass(p.score)}" title="相关度（0–100）">${p.score}</span>` : ""}
     </div>
-    <h3 class="title" lang="en"><a href="${esc(p.url)}" target="_blank" rel="noopener" data-act="read">${p.titleHtml}</a></h3>
+    <h3 class="title" lang="en">${paperUrl ? `<a href="${esc(paperUrl)}" target="_blank" rel="noopener noreferrer" data-act="read">${p.titleHtml}</a>` : p.titleHtml}</h3>
     <div class="authors">${authorsShort(p.authors)}</div>
     ${tags ? `<div class="tags">${tags}</div>` : ""}
     <div class="abstract collapsed" lang="en" data-act="expand">${p.abstractHtml || "<p>（没有摘要）</p>"}</div>
     <div class="actions">
       <button class="btn ghost" data-act="toggle">${I("chev")}<span>展开摘要</span></button>
-      <a class="btn ghost" href="${esc(p.pdfUrl)}" target="_blank" rel="noopener" data-act="read">${I("file")}PDF</a>
+      ${pdfUrl ? `<a class="btn ghost" href="${esc(pdfUrl)}" target="_blank" rel="noopener noreferrer" data-act="read">${I("file")}PDF</a>` : ""}
       ${p.hasPdf ? `<button class="btn ghost" data-act="local" title="用本机的 PDF 阅读器打开已下载的文件">${I("folder")}本地PDF</button>` : ""}
       <button class="btn ghost${p.starred ? " on" : ""}" data-act="star">${I("star")}${p.starred ? "已收藏" : "收藏"}</button>
       <span class="sep"></span>
@@ -1259,7 +1289,10 @@ function renderSettings() {
   const sw = (id, on, extra = "") => `<label class="switch"><input type="checkbox" id="${id}" ${on ? "checked" : ""} ${extra}><span></span></label>`;
   const field = (title, help, ctl) =>
     `<div class="field"><div><b>${title}</b>${help ? `<small>${help}</small>` : ""}</div><div class="ctl">${ctl}</div></div>`;
-  const link = (href, text) => `<a href="${esc(href)}" target="_blank" rel="noopener">${text}</a>`;
+  const link = (href, text) => {
+    const u = safeHttpUrl(href);
+    return u ? `<a href="${esc(u)}" target="_blank" rel="noopener noreferrer">${text}</a>` : text;
+  };
   // 每日简报: "next at" as a sentence
   const briefNext = !a.brief
     ? "—"

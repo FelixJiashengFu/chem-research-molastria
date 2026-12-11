@@ -47,9 +47,78 @@ app = app.replaceAll("esc(s.interpreted)", "esc(ops(s.interpreted))").replaceAll
 app = app.replace(/^(async function api\()/m, `${OPS}$1`);
 // "收藏" is both the Save button and the list's name; call the list 我的收藏 so English can say Save / My saved papers.
 app = app.replace('["saved", "star", "收藏"]', '["saved", "star", "我的收藏"]').replace("<h1>收藏</h1>", "<h1>我的收藏</h1>");
+// Ensure external anchor sinks in app.js only emit http:/https: URLs (and blob: for locally generated j.output).
+if (!app.includes("function safeHttpUrl(")) {
+  const URL_GUARDS = `function safeHttpUrl(raw) {
+  try {
+    const u = new URL(String(raw ?? ""));
+    return u.protocol === "http:" || u.protocol === "https:" ? u.href : "";
+  } catch {
+    return "";
+  }
+}
+function safeOutputUrl(raw) {
+  try {
+    const u = new URL(String(raw ?? ""));
+    return u.protocol === "http:" || u.protocol === "https:" || u.protocol === "blob:" ? u.href : "";
+  } catch {
+    return "";
+  }
+}\n`;
+  app = app.replace(/^(const main = )/m, `${URL_GUARDS}$1`);
+  const replacements: Array<[string, string]> = [
+    [
+      '  $("#side-foot").innerHTML = line + (WEB\n    ? `<div class="web-links">网页版 · <a href="${esc(a.links.download)}" target="_blank" rel="noopener">下载桌面版</a> · ` +\n      `<a href="${esc(a.links.repo)}" target="_blank" rel="noopener">GitHub</a></div>`\n    : "");',
+      '  const webLink = (href, label) => {\n    const u = safeHttpUrl(href);\n    return u ? `<a href="${esc(u)}" target="_blank" rel="noopener noreferrer">${label}</a>` : label;\n  };\n  $("#side-foot").innerHTML = line + (WEB\n    ? `<div class="web-links">网页版 · ${webLink(a.links.download, "下载桌面版")} · ` +\n      `${webLink(a.links.repo, "GitHub")}</div>`\n    : "");',
+    ],
+    [
+      '  if (j.status === "done" && j.output && WEB) {\n    btns.push(\n      j.openLabel\n        ? `<a class="btn small primary" href="${esc(j.output)}" target="_blank" rel="noopener">${esc(j.openLabel)}</a>`\n        : `<a class="btn small primary" href="${esc(j.output)}" download="${esc(j.filename ?? "")}">再次下载</a>`,\n    );\n  }',
+      '  if (j.status === "done" && j.output && WEB) {\n    const outUrl = safeOutputUrl(j.output);\n    if (outUrl) {\n      btns.push(\n        j.openLabel\n          ? `<a class="btn small primary" href="${esc(outUrl)}" target="_blank" rel="noopener">${esc(j.openLabel)}</a>`\n          : `<a class="btn small primary" href="${esc(outUrl)}" download="${esc(j.filename ?? "")}">再次下载</a>`,\n      );\n    }\n  }',
+    ],
+    [
+      '      ? `<div class="links">${j.links.map((l) => `<a href="${esc(l.url)}" target="_blank" rel="noopener"><span>${esc(l.source)}</span>${esc(l.title)}</a>`).join("")}</div>`',
+      '      ? `<div class="links">${j.links.map((l) => {\n        const u = safeHttpUrl(l.url);\n        return u\n          ? `<a href="${esc(u)}" target="_blank" rel="noopener noreferrer"><span>${esc(l.source)}</span>${esc(l.title)}</a>`\n          : `<span><span>${esc(l.source)}</span>${esc(l.title)}</span>`;\n      }).join("")}</div>`',
+    ],
+    [
+      '  const cls = ["paper", sel && "selected", p.isRec && !p.read && "unread", p.rating < 0 && "disliked"].filter(Boolean).join(" ");\n  return `<article class="${cls}" data-uid="${esc(p.uid)}">',
+      '  const cls = ["paper", sel && "selected", p.isRec && !p.read && "unread", p.rating < 0 && "disliked"].filter(Boolean).join(" ");\n  const paperUrl = safeHttpUrl(p.url);\n  const pdfUrl = safeHttpUrl(p.pdfUrl);\n  return `<article class="${cls}" data-uid="${esc(p.uid)}">',
+    ],
+    [
+      '    <h3 class="title" lang="en"><a href="${esc(p.url)}" target="_blank" rel="noopener" data-act="read">${p.titleHtml}</a></h3>',
+      '    <h3 class="title" lang="en">${paperUrl ? `<a href="${esc(paperUrl)}" target="_blank" rel="noopener noreferrer" data-act="read">${p.titleHtml}</a>` : p.titleHtml}</h3>',
+    ],
+    [
+      '      <a class="btn ghost" href="${esc(p.pdfUrl)}" target="_blank" rel="noopener" data-act="read">${I("file")}PDF</a>',
+      '      ${pdfUrl ? `<a class="btn ghost" href="${esc(pdfUrl)}" target="_blank" rel="noopener noreferrer" data-act="read">${I("file")}PDF</a>` : ""}',
+    ],
+    [
+      '  const link = (href, text) => `<a href="${esc(href)}" target="_blank" rel="noopener">${text}</a>`;',
+      '  const link = (href, text) => {\n    const u = safeHttpUrl(href);\n    return u ? `<a href="${esc(u)}" target="_blank" rel="noopener noreferrer">${text}</a>` : text;\n  };',
+    ],
+  ];
+  for (const [before, after] of replacements) {
+    if (!app.includes(before)) throw new Error("app.js: expected anchor sink changed; update URL scheme guard in tools/vendor-radar.ts");
+    app = app.replace(before, after);
+  }
+}
+for (const unsafe of ['href="${esc(p.url)}"', 'href="${esc(p.pdfUrl)}"', 'href="${esc(l.url)}"', 'href="${esc(a.links.download)}"', 'href="${esc(a.links.repo)}"', 'href="${esc(href)}"', 'href="${esc(j.output)}"']) {
+  if (app.includes(unsafe)) throw new Error(`app.js: unguarded anchor sink (${unsafe}); update tools/vendor-radar.ts`);
+}
 await Deno.writeTextFile(`${out}app.js`, app);
 
-for (const f of ["radar-web.js", "icon.svg", "assets/icon.png"]) await Deno.copyFile(`${site}${f}`, `${out}${f}`);
+const web = await Deno.readTextFile(`${site}radar-web.js`);
+if (
+  !/protocol\s*===\s*["']http:["'][\s\S]{0,80}protocol\s*===\s*["']https:["']/.test(web) ||
+  web.includes("f=r.url||i.landing(n)") ||
+  web.includes("u=t.resource?.primary?.URL??") ||
+  web.includes('<a href="${Ae(t.url)}">') ||
+  web.includes('<a href="${Ae(t.pdfUrl)}">')
+) {
+  throw new Error("radar-web.js: missing http/https URL scheme validation in parsers or digest exporter; update PreprintRadar before vendoring");
+}
+await Deno.writeTextFile(`${out}radar-web.js`, web);
+
+for (const f of ["icon.svg", "assets/icon.png"]) await Deno.copyFile(`${site}${f}`, `${out}${f}`);
 
 // The radar's own page, minus its standalone SEO head and the crawler text inside <main>.
 const html = await Deno.readTextFile(`${site}index.html`);
