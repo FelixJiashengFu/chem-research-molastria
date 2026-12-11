@@ -7269,5 +7269,16 @@
  "现在打开": "Open it now",
  "锁区 · 一次买断": "Locked section · one-time purchase",
  "请求内容必须是 JSON 对象": "The request body must be a JSON object.",
- "电荷和自旋多重度必须为整数，范围分别为 -2 到 2 和 1 到 4": "Charge and spin multiplicity must be integers between -2 and 2 and between 1 and 4, respectively."
+ "电荷和自旋多重度必须为整数，范围分别为 -2 到 2 和 1 到 4": "Charge and spin multiplicity must be integers between -2 and 2 and between 1 and 4, respectively.",
+ "收藏夹里有 0 条资源": "0 saved resources",
+ "正在载入完整目录…": "Loading the full catalogue…",
+ "正在载入完整目录，稍候片刻即可显示筛选结果。": "Loading the full catalogue. Filtered results will appear shortly.",
+ "未能载入完整目录。": "Could not load the full catalogue.",
+ "未能载入完整目录": "Could not load the full catalogue",
+ "请检查网络连接或本地文件后重试。": "Check your network connection or local files, then try again.",
+ "未能载入完整目录，请重试或检查网络与本地文件。": "Could not load the full catalogue. Please retry or check your network and local files.",
+ "未能载入完整目录，请重试": "Could not load the full catalogue. Please try again.",
+ "重新载入": "Retry loading",
+ "返回初始 24 条资源": "Back to initial 24 resources",
+ "正在载入详情…": "Loading details…"
 }

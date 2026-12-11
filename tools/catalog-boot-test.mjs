@@ -167,3 +167,235 @@ test('tools/bundle-single.ts strips catalog-boot.js alongside merged-data.js', (
   assert.match(src, /DATA_FILES\s*=\s*new Set\(\[[^\]]*"catalog-boot\.js"/);
   assert.match(src, /DATA_FILES\s*=\s*new Set\(\[[^\]]*"merged-data\.js"/);
 });
+
+test('public/index.html defines #catalog-state with retry and reset controls', () => {
+  const html = read('public/index.html');
+  assert.match(html, /id="catalog-state"[^>]*class="[^"]*catalog-state[^"]*"/);
+  assert.match(html, /id="catalog-retry"/);
+  assert.match(html, /id="catalog-reset"/);
+});
+
+test('i18n/en.json and public/i18n/en.js include English translations for all catalog bootstrap states', () => {
+  const enJson = JSON.parse(read('i18n/en.json'));
+  const box = { window: {} };
+  vm.runInNewContext(read('public/i18n/en.js'), box);
+  const enDict = box.window.CHEMHUB_I18N_EN;
+  const requiredKeys = [
+    '收藏夹里有 0 条资源',
+    '正在载入完整目录…',
+    '正在载入完整目录，稍候片刻即可显示筛选结果。',
+    '未能载入完整目录。',
+    '未能载入完整目录',
+    '请检查网络连接或本地文件后重试。',
+    '未能载入完整目录，请重试',
+    '重新载入',
+    '返回初始 24 条资源',
+    '正在载入详情…',
+  ];
+  for (const key of requiredKeys) {
+    assert.ok(typeof enJson[key] === 'string' && enJson[key].trim().length > 0, `i18n/en.json missing ${key}`);
+    assert.equal(enDict[key], enJson[key], `public/i18n/en.js out of sync for ${key}`);
+    assert.doesNotMatch(enDict[key], /[\u3400-\u9fff]/, `English translation for ${key} must not contain Chinese`);
+  }
+});
+
+test('public/app.js bootstrap state machine handles pre-hydration saved counts, pending/failed search, retry, reset, and detail busy state', async () => {
+  const bootBox = { window: {} };
+  vm.runInNewContext(read('public/catalog-boot.js'), bootBox);
+  const boot = structuredClone(bootBox.window.CHEMRESEARCH_BOOT);
+  const firstBootItem = boot.initialItems[0];
+  const bootAtlasNum = firstBootItem.atlasNumbers?.[0];
+
+  const makeEl = (id = '', extra = {}) => {
+    const attrs = new Map();
+    const listeners = new Map();
+    const classes = new Set();
+    return {
+      id,
+      tagName: extra.tagName || 'DIV',
+      value: extra.value ?? '',
+      hidden: Boolean(extra.hidden),
+      disabled: false,
+      innerHTML: '',
+      textContent: '',
+      href: '',
+      dataset: { ...(extra.dataset || {}) },
+      options: extra.options || [],
+      onclick: null,
+      isConnected: true,
+      classList: {
+        add: (c) => classes.add(c),
+        remove: (c) => classes.delete(c),
+        contains: (c) => classes.has(c),
+      },
+      setAttribute: (k, v) => attrs.set(k, String(v)),
+      getAttribute: (k) => (attrs.has(k) ? attrs.get(k) : null),
+      removeAttribute: (k) => attrs.delete(k),
+      hasAttribute: (k) => attrs.has(k),
+      addEventListener: (type, fn) => {
+        if (!listeners.has(type)) listeners.set(type, []);
+        listeners.get(type).push(fn);
+      },
+      dispatch(type, evt = {}) {
+        for (const fn of listeners.get(type) || []) fn(evt);
+      },
+      matches: (sel) => sel === '[data-detail]' && Boolean(extra.dataset?.detail),
+      closest: () => null,
+      focus() {},
+      scrollIntoView() {},
+      showModal() { this.open = true; },
+      close() { this.open = false; },
+      append() {},
+      ...extra,
+    };
+  };
+
+  const elements = new Map([
+    ['result-count', makeEl('result-count')],
+    ['saved-count', makeEl('saved-count')],
+    ['fav-count', makeEl('fav-count')],
+    ['fav-open', makeEl('fav-open', { dataset: { count: '0' } })],
+    ['results', makeEl('results')],
+    ['catalog', makeEl('catalog')],
+    ['catalog-state', makeEl('catalog-state', { hidden: true })],
+    ['catalog-state-title', makeEl('catalog-state-title')],
+    ['catalog-state-desc', makeEl('catalog-state-desc')],
+    ['catalog-state-actions', makeEl('catalog-state-actions', { hidden: true })],
+    ['catalog-retry', makeEl('catalog-retry', { tagName: 'BUTTON' })],
+    ['catalog-reset', makeEl('catalog-reset', { tagName: 'BUTTON' })],
+    ['empty', makeEl('empty', { hidden: true })],
+    ['empty-saved', makeEl('empty-saved', { hidden: true })],
+    ['search-next', makeEl('search-next', { hidden: true })],
+    ['next-network', makeEl('next-network')],
+    ['next-radar', makeEl('next-radar')],
+    ['more', makeEl('more')],
+    ['page-count', makeEl('page-count')],
+    ['search', makeEl('search', { tagName: 'INPUT' })],
+    ['collection', makeEl('collection', { tagName: 'SELECT', options: [{ value: '' }, { value: 'saved' }] })],
+    ['source', makeEl('source', { tagName: 'SELECT', options: [{ value: '' }] })],
+    ['type', makeEl('type', { tagName: 'SELECT', options: [{ value: '' }] })],
+    ['sort', makeEl('sort', { tagName: 'SELECT', options: [{ value: 'relevance' }, { value: 'date' }] })],
+    ['software-query', makeEl('software-query')],
+    ['network-query', makeEl('network-query')],
+    ['reset', makeEl('reset', { tagName: 'BUTTON' })],
+    ['empty-reset', makeEl('empty-reset', { tagName: 'BUTTON' })],
+    ['saved-browse', makeEl('saved-browse', { tagName: 'BUTTON' })],
+    ['next-ai', makeEl('next-ai', { tagName: 'BUTTON' })],
+    ['export', makeEl('export', { tagName: 'BUTTON' })],
+    ['details', makeEl('details', { tagName: 'DIALOG' })],
+    ['detail-body', makeEl('detail-body')],
+    ['close-details', makeEl('close-details', { tagName: 'BUTTON' })],
+    ['toast', makeEl('toast')],
+    ['stat-total', makeEl('stat-total')],
+    ['snapshot-date', makeEl('snapshot-date')],
+    ['stat-atlas', makeEl('stat-atlas')],
+    ['stat-hub', makeEl('stat-hub')],
+    ['merge-note', makeEl('merge-note')],
+  ]);
+
+  const scripts = [];
+  const docListeners = new Map();
+  const detailBtn = makeEl('', { tagName: 'BUTTON', dataset: { detail: firstBootItem.id } });
+  const storage = new Map([
+    ['chemresearch-saved', JSON.stringify(['non-boot-item-id', firstBootItem.id])],
+    ['chemdb-atlas-saved', JSON.stringify(bootAtlasNum != null ? [bootAtlasNum] : [])],
+  ]);
+
+  const sandbox = {
+    URL,
+    URLSearchParams,
+    CustomEvent: class CustomEvent { constructor(type, init) { this.type = type; this.detail = init?.detail; } },
+    setTimeout,
+    clearTimeout,
+    dispatchEvent() {},
+    addEventListener() {},
+    location: { search: '', pathname: '/', hash: '' },
+    history: { state: null, replaceState() {} },
+    localStorage: {
+      getItem: (k) => (storage.has(k) ? storage.get(k) : null),
+      setItem: (k, v) => storage.set(k, String(v)),
+    },
+    document: {
+      documentElement: { lang: 'zh-CN' },
+      activeElement: null,
+      head: { append: (el) => scripts.push(el) },
+      getElementById: (id) => elements.get(id) || null,
+      createElement: (tag) => ({ tagName: tag.toUpperCase(), remove() {} }),
+      querySelector: () => null,
+      querySelectorAll: (sel) => (sel === '[data-detail]' ? [detailBtn] : []),
+      addEventListener: (type, fn) => {
+        if (!docListeners.has(type)) docListeners.set(type, []);
+        docListeners.get(type).push(fn);
+      },
+    },
+    window: {
+      CHEMRESEARCH_BOOT: boot,
+      addEventListener() {},
+    },
+  };
+  sandbox.globalThis = sandbox;
+  vm.runInNewContext(read('public/app.js'), sandbox);
+
+  // 1. Pre-hydration savedN counts non-boot saved ID + deduplicates boot item's atlas number (= 2, not 3).
+  assert.equal(elements.get('fav-count').textContent, '2');
+  assert.equal(elements.get('saved-count').textContent, '收藏 2');
+  // Background load was started because saved.size > 0.
+  assert.equal(scripts.length, 1);
+
+  // 2. Clicking [data-detail] while merged-data.js is pending disables the button and sets aria-busy="true".
+  for (const fn of docListeners.get('click') || []) {
+    fn({ target: { closest: (sel) => (sel === '[data-detail]' ? detailBtn : null) } });
+  }
+  assert.equal(detailBtn.disabled, true);
+  assert.equal(detailBtn.getAttribute('aria-busy'), 'true');
+  assert.equal(detailBtn.textContent, '正在载入详情…');
+
+  // 3. Searching while merged-data.js is still pending clears #results and shows loading #catalog-state.
+  elements.get('search').value = 'Gaussian';
+  elements.get('search').dispatch('keydown', { key: 'Enter' });
+  assert.equal(elements.get('results').innerHTML, '');
+  assert.equal(elements.get('catalog-state').hidden, false);
+  assert.equal(elements.get('catalog-state').getAttribute('aria-busy'), 'true');
+  assert.equal(elements.get('catalog-state-actions').hidden, true);
+
+  // 4. Failing the pending merged-data.js request resets the detail button, shows error toast, and renders retry UI.
+  scripts[0].onerror();
+  await new Promise((r) => setTimeout(r, 10));
+  assert.equal(detailBtn.disabled, false);
+  assert.equal(detailBtn.getAttribute('aria-busy'), null);
+  assert.equal(elements.get('toast').textContent, '未能载入完整目录，请重试');
+  assert.equal(elements.get('results').innerHTML, '');
+  assert.equal(elements.get('catalog-state').hidden, false);
+  assert.equal(elements.get('catalog-state').getAttribute('aria-busy'), null);
+  assert.equal(elements.get('catalog-state-title').textContent, '未能载入完整目录');
+  assert.equal(elements.get('catalog-state-actions').hidden, false);
+
+  // 5. Clicking #catalog-retry immediately switches back to loading and recovers when merged-data.js succeeds.
+  elements.get('catalog-retry').onclick();
+  assert.equal(scripts.length, 2);
+  assert.equal(elements.get('catalog-state').getAttribute('aria-busy'), 'true');
+  assert.equal(elements.get('catalog-state-actions').hidden, true);
+
+  sandbox.window.CHEMRESEARCH_DATA = {
+    generatedAt: boot.generatedAt,
+    stats: boot.stats,
+    sources: boot.sources,
+    items: [
+      ...boot.initialItems,
+      {
+        id: 'non-boot-item-id',
+        title: 'Gaussian 16 Manual',
+        excerpt: 'Quantum chemistry package',
+        url: 'https://gaussian.com/',
+        type: 'software',
+        sourceIds: [boot.sources[0].id],
+        origins: ['hub'],
+      },
+    ],
+  };
+  scripts[1].onload();
+  await new Promise((r) => setTimeout(r, 10));
+  assert.equal(elements.get('catalog-state').hidden, true);
+  assert.match(elements.get('results').innerHTML, /Gaussian 16 Manual/);
+  assert.equal(elements.get('fav-count').textContent, '2');
+});
