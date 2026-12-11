@@ -39,6 +39,22 @@ function oklabToRgb({ L, a, b }: Lab): number[] {
   ];
 }
 const inGamut = (rgb: number[]) => rgb.every((c) => c >= -1e-4 && c <= 1 + 1e-4);
+const relativeLuminance = ([r, g, b]: number[]) => {
+  const [lr, lg, lb] = [r, g, b].map((c) => Math.min(1, Math.max(0, c)));
+  return 0.2126 * lr + 0.7152 * lg + 0.0722 * lb;
+};
+const contrastRatio = (l1: number, l2: number) => (Math.max(l1, l2) + 0.05) / (Math.min(l1, l2) + 0.05);
+const DARK_SURFACES_LUM = ["#101613", "#15180d"].map((h) => relativeLuminance(hexToRgba(h).slice(0, 3).map(toLinear)));
+
+function projectInGamut(L: number, C: number, h: number): number[] {
+  let c = C;
+  let rgb = oklabToRgb({ L, a: c * Math.cos(h), b: c * Math.sin(h) });
+  while (!inGamut(rgb) && c > 0.001) {
+    c *= 0.92;
+    rgb = oklabToRgb({ L, a: c * Math.cos(h), b: c * Math.sin(h) });
+  }
+  return rgb;
+}
 
 // Paper #f6f5ee -> ~#111814, ink #1d392e -> ~#e3e9df; mid-tones (accents) move up modestly.
 function darkVariant(hex: string): string {
@@ -50,11 +66,15 @@ function darkVariant(hex: string): string {
   let L = 1.289 - 1.1496 * lab.L;
   L = Math.min(0.955, Math.max(0.17, L));
   // Light washes become dark surfaces: keep a hint of their hue, no more.
-  let C2 = lab.L > 0.8 ? Math.min(C, 0.03) * 0.9 : C * 0.92;
-  let rgb = oklabToRgb({ L, a: C2 * Math.cos(h), b: C2 * Math.sin(h) });
-  while (!inGamut(rgb) && C2 > 0.001) {
-    C2 *= 0.92;
-    rgb = oklabToRgb({ L, a: C2 * Math.cos(h), b: C2 * Math.sin(h) });
+  const C2 = lab.L > 0.8 ? Math.min(C, 0.03) * 0.9 : C * 0.92;
+  let rgb = projectInGamut(L, C2, h);
+  // Enforce WCAG 2.2 SC 1.4.3 (>= 4.5:1) against dark paper (#101613) and dark surface (#15180d)
+  // for opaque foreground/mid-tone colors (original light-theme L <= 0.78).
+  if (alpha === 1 && lab.L <= 0.78) {
+    while (L < 0.955 && DARK_SURFACES_LUM.some((bgL) => contrastRatio(relativeLuminance(rgb), bgL) < 4.5)) {
+      L = Math.min(0.955, L + 0.01);
+      rgb = projectInGamut(L, C2, h);
+    }
   }
   const out = rgb.map((c) => Math.round(Math.min(1, Math.max(0, toGamma(Math.min(1, Math.max(0, c))))) * 255));
   const parts = [...out, ...(alpha < 1 ? [Math.round(alpha * 255)] : [])];

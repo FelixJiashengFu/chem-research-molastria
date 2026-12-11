@@ -54,8 +54,10 @@ a:focus-visible,button:focus-visible,summary:focus-visible,input:focus-visible,s
 
 /* 智能体 */
 .ex-steps{list-style:none;margin:0;padding:0;display:grid;grid-template-columns:repeat(auto-fill,minmax(250px,1fr));gap:10px}
-.ex-step{display:flex;gap:10px;padding:12px 14px;border:1px solid var(--line);border-radius:12px;background:var(--paper);min-width:0;transition:border-color .2s,opacity .2s}
-.ex-step[data-status=skip],.ex-step[data-status=off]{opacity:.55}
+.ex-step{display:flex;gap:10px;padding:12px 14px;border:1px solid var(--line);border-radius:12px;background:var(--paper);color:var(--ink);min-width:0;transition:border-color .2s}
+.ex-step[data-status=skip],.ex-step[data-status=off]{border-style:dashed;border-color:var(--line-strong);color:var(--ink-2)}
+.ex-step[data-status=skip] .ex-step-n,.ex-step[data-status=off] .ex-step-n{background:var(--surface-2);color:var(--ink-2)}
+.ex-step[data-status=skip] .ex-chip,.ex-step[data-status=off] .ex-chip{background:var(--surface-2);color:var(--muted)}
 .ex-step[data-status=run]{border-color:var(--gold)}
 .ex-step[data-status=done]{border-color:color-mix(in srgb,var(--ok) 55%,var(--line))}
 .ex-step[data-status=fail]{border-color:var(--danger)}
