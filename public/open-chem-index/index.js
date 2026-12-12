@@ -8,8 +8,10 @@
   $('upstream').textContent = t('高级筛选与导出', 'Advanced filters and export');
   $('weekly').textContent = t('上游每周动态', 'Upstream weekly digest');
   const loadError = () => {
-    $('loading').textContent = t('未能载入本地快照。请刷新页面，或打开上方的 OpenChemIndex 原站。', 'The local snapshot could not be loaded. Reload or open OpenChemIndex above.');
+    const msg = t('未能载入本地快照。请刷新页面，或打开上方的 OpenChemIndex 原站。', 'The local snapshot could not be loaded. Reload or open OpenChemIndex above.');
+    $('loading').textContent = msg;
     $('loading').hidden = false;
+    window.MolAstriaWidgets?.announce(msg, { politeness: 'assertive' });
   };
   const fetchJson = async path => {
     const res = await fetch(path);
@@ -217,12 +219,15 @@
     }
   }
 
+  let hasRendered = false;
+  let pendingAnnounce = '';
   function renderRows(slice, total) {
     currentTotal = total;
     const pages = Math.max(1, Math.ceil(total / size));
     page = Math.min(page, pages);
     $('entries').replaceChildren(...slice.map(entry));
-    $('count').textContent = t(`${fmt(total)} 个项目链接`, `${fmt(total)} project ${total === 1 ? 'link' : 'links'}`);
+    const countText = t(`${fmt(total)} 个项目链接`, `${fmt(total)} project ${total === 1 ? 'link' : 'links'}`);
+    $('count').textContent = countText;
     $('empty').hidden = total !== 0;
     $('pages').hidden = pages === 1;
     $('page').textContent = fmt(page) + ' / ' + fmt(pages);
@@ -231,6 +236,20 @@
     syncFilters();
     $('browser').hidden = false;
     $('loading').hidden = true;
+    const reason = pendingAnnounce;
+    pendingAnnounce = '';
+    if (hasRendered) {
+      if (reason === 'page') {
+        const pageMsg = t(`第 ${fmt(page)} / ${fmt(pages)} 页，共 ${countText}`, `Page ${fmt(page)} of ${fmt(pages)}, ${countText}`);
+        window.MolAstriaWidgets?.announce(pageMsg, { politeness: 'polite' });
+      } else {
+        const filterMsg = total === 0
+          ? ($('empty').textContent.trim() || countText)
+          : (pages > 1 ? t(`${countText}，第 ${fmt(page)} / ${fmt(pages)} 页`, `${countText}, page ${fmt(page)} of ${fmt(pages)}`) : countText);
+        window.MolAstriaWidgets?.announce(filterMsg, { politeness: 'polite', debounce: reason === 'input' ? 300 : 0, key: 'oci-filter' });
+      }
+    }
+    hasRendered = true;
   }
 
   async function showPage(id = ++reqId) {
@@ -293,9 +312,11 @@
       return;
     }
     if (!searchData) {
-      $('loading').textContent = t('正在载入软件图谱…', 'Loading chemistry software atlas…');
+      const loadingMsg = t('正在载入软件图谱…', 'Loading chemistry software atlas…');
+      $('loading').textContent = loadingMsg;
       $('loading').hidden = false;
       $('previous').disabled = $('next').disabled = true;
+      window.MolAstriaWidgets?.announce(loadingMsg, { politeness: 'polite' });
     }
     let data;
     try {
@@ -365,15 +386,17 @@
     cancelDebounce();
     inputTimer = setTimeout(() => {
       inputTimer = 0;
+      pendingAnnounce = 'input';
       apply();
     }, 150);
   };
-  domain.onchange = platform.onchange = () => { cancelDebounce(); apply(); };
-  $('reset').onclick = () => { cancelDebounce(); q.value = domain.value = platform.value = ''; mode = 'all'; apply(); q.focus(); };
+  domain.onchange = platform.onchange = () => { cancelDebounce(); pendingAnnounce = 'filter'; apply(); };
+  $('reset').onclick = () => { cancelDebounce(); q.value = domain.value = platform.value = ''; mode = 'all'; pendingAnnounce = 'filter'; apply(); q.focus(); };
   for (const [id, step] of [['previous', -1], ['next', 1]]) {
     $(id).onclick = () => {
       const pages = Math.max(1, Math.ceil(currentTotal / size));
       page = Math.max(1, Math.min(pages, page + step));
+      pendingAnnounce = 'page';
       showPage().then(ok => { if (ok) $('count').scrollIntoView({ block: 'center' }); });
     };
   }

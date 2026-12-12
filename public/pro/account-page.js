@@ -6,6 +6,7 @@
   const en = () => document.documentElement.lang === 'en';
   const L = (zh, e) => (en() ? e : zh);
   const A = window.MolAstriaAccount;
+  const MW = window.MolAstriaWidgets;
   const PAY = window.MOLASTRIA_PAY || {};
   const EMAIL = /^[^\s@]+@[^\s@]+\.[^\s@]+$/;
   const safeNext = (raw) => {
@@ -77,6 +78,11 @@
     paintLoginContext();
   };
   const say = (el, text, tone = '') => { el.textContent = text; el.className = `co-msg ${tone}`; };
+  const failField = (inputEl, msgEl, text) => {
+    say(msgEl, text, 'err');
+    if (MW?.bindFieldError) MW.bindFieldError(inputEl, msgEl, text, { focus: true });
+    else inputEl?.focus();
+  };
 
   function planLine(a) {
     if (a.role === 'free') return T('免费账号');
@@ -191,6 +197,7 @@
     return A.googleFinish(m[2]).then((a) => { say(msg, ''); if (nextUrl) { location.replace(nextUrl); return; } paint(a); }).catch((err) => { show('acct-login'); say(msg, err.message, 'err'); });
   }
   function cardMode(on) {
+    MW?.clearFieldErrors(form);
     $('card-field').hidden = !on;
     $('card-toggle').hidden = on;
     $('login-sub').hidden = !on;
@@ -200,6 +207,7 @@
   }
   $('card-toggle').addEventListener('click', () => { cardMode(true); $('login-card').focus(); });
   function codeStep(on) {
+    MW?.clearFieldErrors(form);
     $('code-field').hidden = !on;
     $('login-card').readOnly = on;
     $('login-back').hidden = !on;
@@ -209,13 +217,14 @@
   }
   form.addEventListener('submit', async (e) => {
     e.preventDefault();
+    MW?.clearFieldErrors(form);
     btn.disabled = true;
     try {
       if (!pendingEmail) {
         const email = $('login-email').value.trim();
-        if (!EMAIL.test(email)) { say(msg, T('邮箱格式不对。'), 'err'); $('login-email').focus(); return; }
+        if (!EMAIL.test(email)) { failField($('login-email'), msg, T('邮箱格式不对。')); return; }
         const card = $('card-field').hidden ? '' : $('login-card').value.trim();
-        if (!$('card-field').hidden && !card) { say(msg, T('请填写 VIP 卡号。'), 'err'); $('login-card').focus(); return; }
+        if (!$('card-field').hidden && !card) { failField($('login-card'), msg, T('请填写 VIP 卡号。')); return; }
         const r = await A.start(email, card);
         pendingEmail = email;
         pendingCard = card;
@@ -226,7 +235,7 @@
         $('login-code').focus();
       } else {
         const code = $('login-code').value.replace(/\D/g, '');
-        if (code.length !== 6) { say(msg, T('请输入邮件里的 6 位验证码。'), 'err'); $('login-code').focus(); return; }
+        if (code.length !== 6) { failField($('login-code'), msg, T('请输入邮件里的 6 位验证码。')); return; }
         const viaCard = !!pendingCard;
         const a = await A.verify(pendingEmail, code);
         if (nextUrl && !viaCard) { location.replace(nextUrl); return; }
@@ -236,7 +245,7 @@
         if (viaCard) { cardMode(false); $('login-card').value = ''; say($('redeem-msg'), T('VIP 卡兑换成功，Pro 已开通。'), 'ok'); }
       }
     } catch (err) {
-      say(msg, err.message, 'err');
+      failField(pendingEmail ? $('login-code') : $('login-email'), msg, err.message);
     } finally {
       btn.disabled = false;
     }
@@ -265,13 +274,14 @@
   const mmsg = $('member-msg');
   $('member-form').addEventListener('submit', async (e) => {
     e.preventDefault();
+    MW?.clearFieldErrors($('member-form'));
     const email = $('member-email').value.trim();
-    if (!EMAIL.test(email)) { say(mmsg, T('邮箱格式不对。'), 'err'); return; }
+    if (!EMAIL.test(email)) { failField($('member-email'), mmsg, T('邮箱格式不对。')); return; }
     try {
       paint(await A.addMember(email));
       $('member-email').value = '';
       say(mmsg, T(`已添加 ${email}，我们给 TA 发了一封邀请邮件。`), 'ok');
-    } catch (err) { say(mmsg, err.message, 'err'); }
+    } catch (err) { failField($('member-email'), mmsg, err.message); }
   });
   $('member-list').addEventListener('click', async (e) => {
     const b = e.target.closest('[data-member]');
@@ -355,6 +365,7 @@
   function loadKeys() { A.keys().then(renderKeys).catch((err) => say(kmsg, err.message, 'err')); }
   $('key-form').addEventListener('submit', async (e) => {
     e.preventDefault();
+    MW?.clearFieldErrors($('key-form'));
     try {
       const r = await A.createKey($('key-name').value.trim());
       $('key-name').value = '';
@@ -362,7 +373,8 @@
       $('key-new').hidden = false;
       renderKeys(r);
       say(kmsg, '');
-    } catch (err) { say(kmsg, err.message, 'err'); }
+      MW?.announce(L('新的 API key 已生成，只显示这一次，请现在复制并保存好。', 'New API key generated. It is only shown once; copy and save it now.'), { politeness: 'polite' });
+    } catch (err) { failField($('key-name'), kmsg, err.message); }
   });
   $('key-copy').addEventListener('click', async () => {
     const key = $('key-value').textContent;
@@ -385,13 +397,14 @@
   const rmsg = $('redeem-msg');
   $('redeem-form').addEventListener('submit', async (e) => {
     e.preventDefault();
+    MW?.clearFieldErrors($('redeem-form'));
     const code = $('redeem-code').value.trim();
-    if (!code) { say(rmsg, T('请填写 VIP 卡号。'), 'err'); return; }
+    if (!code) { failField($('redeem-code'), rmsg, T('请填写 VIP 卡号。')); return; }
     try {
       paint(await A.redeemCard(code));
       $('redeem-code').value = '';
       say(rmsg, T('VIP 卡兑换成功，Pro 已开通。'), 'ok');
-    } catch (err) { say(rmsg, err.message, 'err'); }
+    } catch (err) { failField($('redeem-code'), rmsg, err.message); }
   });
 
   const cmsg = $('card-msg');
@@ -419,15 +432,17 @@
   function loadCards() { A.cards().then((r) => renderCards(r.cards)).catch((err) => say(cmsg, err.message, 'err')); }
   $('card-form').addEventListener('submit', async (e) => {
     e.preventDefault();
-    const count = Math.round(Number($('card-count').value) || 1);
-    if (count < 1 || count > 50) { say(cmsg, T('一次可以生成 1–50 张。'), 'err'); return; }
+    MW?.clearFieldErrors($('card-form'));
+    const rawCount = Number($('card-count').value);
+    const count = Number.isFinite(rawCount) ? Math.round(rawCount) : 0;
+    if (count < 1 || count > 50) { failField($('card-count'), cmsg, T('一次可以生成 1–50 张。')); return; }
     const days = $('card-days').value ? Number($('card-days').value) : null;
     try {
       const r = await A.createCards(count, days, $('card-note').value.trim());
       fresh = new Set(r.created);
       renderCards(r.cards);
       say(cmsg, T(`已生成 ${r.created.length} 张，点“复制邀请”发给朋友。`), 'ok');
-    } catch (err) { say(cmsg, err.message, 'err'); }
+    } catch (err) { failField($('card-count'), cmsg, err.message); }
   });
   $('card-list').addEventListener('click', async (e) => {
     const copy = e.target.closest('[data-copy]')?.dataset.copy;
@@ -575,7 +590,11 @@
     A.refresh().then((a) => { $('synced').textContent = ''; if (nextUrl) { location.replace(nextUrl); return; } paint(a); }).catch((err) => {
       if (err.status === 401) { show('acct-login'); say(msg, T('登录已过期，请重新登录。'), 'err'); }
       else if (!account) { show('acct-login'); say(msg, err.message, 'err'); }
-      else $('synced').textContent = T('暂时连不上账号服务，这里显示的是上次同步的信息。');
+      else {
+        const offlineMsg = T('暂时连不上账号服务，这里显示的是上次同步的信息。');
+        $('synced').textContent = offlineMsg;
+        MW?.announce(offlineMsg, { politeness: 'polite' });
+      }
     });
   }
   init();

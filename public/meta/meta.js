@@ -599,7 +599,12 @@ If the image shows no chemical structure, return {"molecules":[],"note":"<what t
     $('u-run').addEventListener('click', async () => {
       if (R && !mol) { toast('RDKit 无法解析这个 SMILES，请先修正。'); return; }
       try { await invoke('uma_start', { python: info.executable, params: params() }); }
-      catch (e) { $('u-result').innerHTML = `<div class="mx-err">${esc(why(e))}</div>`; return; }
+      catch (e) {
+        const msg = why(e);
+        $('u-result').innerHTML = `<div class="mx-err">${esc(msg)}</div>`;
+        window.MolAstriaWidgets?.announce(msg, { politeness: 'assertive' });
+        return;
+      }
       log = []; next = 0; ending = false;
       $('u-log').textContent = ''; $('u-log').hidden = false; $('u-result').innerHTML = ''; $('u-dir').hidden = false;
       busy(true);
@@ -631,9 +636,18 @@ If the image shows no chemical structure, return {"molecules":[],"note":"<what t
       const pick = (tag) => { const l = [...log].reverse().find((x) => x.startsWith(tag)); try { return l ? JSON.parse(l.slice(tag.length)) : null; } catch { return null; } };
       const res = pick('@@RESULT '), err = pick('@@ERROR ');
       const out = $('u-result');
-      if (res) out.innerHTML = resultCard(res);
-      else if (err?.kind === 'hf_access') out.innerHTML = '<div class="mx-err">Hugging Face 拒绝下载 UMA：这个账号还没有 facebook/UMA 的权限，或者 token 失效。申请或重新登录后再试。</div>';
-      else out.innerHTML = `<div class="mx-err">${code === 0 ? '计算结束了，但没有读到结果。' : err ? `计算出错：${esc(err.message)}` : `计算被停止，或 Python 意外退出（退出码 ${code}）。`}</div>`;
+      if (res) {
+        out.innerHTML = resultCard(res);
+        window.MolAstriaWidgets?.announce(document.documentElement.lang === 'en' ? `Calculation complete · ${res.model}` : `计算完成 · ${res.model}`, { politeness: 'polite' });
+      } else if (err?.kind === 'hf_access') {
+        const msg = 'Hugging Face 拒绝下载 UMA：这个账号还没有 facebook/UMA 的权限，或者 token 失效。申请或重新登录后再试。';
+        out.innerHTML = `<div class="mx-err">${msg}</div>`;
+        window.MolAstriaWidgets?.announce(msg, { politeness: 'assertive' });
+      } else {
+        const msg = code === 0 ? '计算结束了，但没有读到结果。' : err ? `计算出错：${err.message}` : `计算被停止，或 Python 意外退出（退出码 ${code}）。`;
+        out.innerHTML = `<div class="mx-err">${esc(msg)}</div>`;
+        window.MolAstriaWidgets?.announce(msg, { politeness: 'assertive' });
+      }
     }
     const f4 = (v) => (Number.isFinite(v) ? v.toFixed(3) : '—');
     function resultCard(r) {
@@ -675,7 +689,7 @@ If the image shows no chemical structure, return {"molecules":[],"note":"<what t
   const items = [...document.querySelectorAll('#o-grid .mx-item')];
   const chips = [...document.querySelectorAll('.mx-filter button')];
   let kind = '';
-  function filter() {
+  function filter(debounceMs = 0) {
     const q = $('o-q').value.trim().toLowerCase();
     let shown = 0;
     for (const it of items) {
@@ -684,13 +698,18 @@ If the image shows no chemical structure, return {"molecules":[],"note":"<what t
       if (hit) shown++;
     }
     $('o-empty').hidden = shown > 0;
+    const isEn = document.documentElement.lang === 'en';
+    const msg = shown === 0
+      ? ($('o-empty').textContent.trim() || (isEn ? 'No matching resources. Try another keyword.' : '没有匹配的资源，换个关键词试试。'))
+      : (isEn ? `Showing ${shown} matching ${shown === 1 ? 'resource' : 'resources'}.` : `显示 ${shown} 条匹配的资源。`);
+    window.MolAstriaWidgets?.announce(msg, { politeness: 'polite', debounce: debounceMs, key: 'meta-open-filter' });
   }
   chips.forEach((b) => b.addEventListener('click', () => {
     kind = b.dataset.kind;
     chips.forEach((c) => c.setAttribute('aria-pressed', String(c === b)));
-    filter();
+    filter(0);
   }));
-  $('o-q').addEventListener('input', filter);
+  $('o-q').addEventListener('input', () => filter(300));
 
   // ── fairchem 最新版本（GitHub releases + Hugging Face facebook/UMA）────
   const LIVE = 'molastria-meta-live';

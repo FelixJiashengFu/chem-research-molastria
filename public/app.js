@@ -120,9 +120,12 @@
     const busy = pendingDetailId === i.id;
     return `<article class="result-row"><div class="row-kind"><span class="kind-icon" aria-hidden="true">${icons[i.type]||'<i class="ico-ext" aria-hidden="true"></i>'}</span><span class="kind-name">${esc(labels[i.type]||i.type)}</span></div><div class="row-main"><h3><a href="${esc(safeURL(i.url))}" target="_blank" rel="noopener noreferrer">${esc(i.title)} <span aria-hidden="true"><i class="ico-ext" aria-hidden="true"></i></span></a></h3><p class="excerpt">${esc(i.excerpt||i.atlasRecords?.[0]?.description||'原站目录未提供摘要，请点击标题查看原文。')}</p><div class="row-meta">${sourceNames(i).map(name=>`<span class="source-tag">${esc(name)}</span>`).join('')}${i.origins.length>1?'<span class="shared-tag">两站共同收录</span>':''}${i.mirror?'<span>目录交叉引用</span>':''}${i.date?`<time>${esc(i.date)}</time>`:''}${i.category?`<span>${esc(i.category)}</span>`:''}</div></div><div class="row-actions"><button class="save" data-save="${i.id}" translate="no" aria-label="${en?(isSaved(i)?'Remove from saved':'Save'):(isSaved(i)?'取消收藏':'收藏')} ${esc(i.title)}" aria-pressed="${isSaved(i)}"><span aria-hidden="true">${isSaved(i)?'★':'☆'}</span></button><small>${esc(new URL(safeURL(i.url),'https://invalid.local').hostname)}</small><button class="detail-link" data-detail="${i.id}"${busy?' disabled aria-busy="true"':''}>${busy?'正在载入详情…':'来源与资源说明 <i class="ico-ext" aria-hidden="true"></i>'}</button></div></article>`;
   };
+  let lastCatalogStateAnnouncement = '';
+  let announcePageCount = false;
   function hideCatalogState() {
     const cs = $('catalog-state');
     if (cs) { cs.hidden = true; cs.removeAttribute('aria-busy'); }
+    lastCatalogStateAnnouncement = '';
   }
   const introQ = $('intro-q');
   const introStatus = $('intro-status');
@@ -138,6 +141,11 @@
     else label = en ? `Found ${nStr} ${count === 1 ? 'match' : 'matches'} · View catalogue ↓` : `找到 ${nStr} 条匹配结果 · 查看目录 ↓`;
     introStatus.textContent = label;
     introStatus.hidden = false;
+    window.MolAstriaWidgets?.announce(label, {
+      politeness: mode === 'error' ? 'assertive' : 'polite',
+      debounce: mode === 'error' ? 0 : 300,
+      key: 'home-intro-status',
+    });
   }
   function render() {
     const inSaved = state.collection === 'saved';
@@ -170,11 +178,19 @@
             if ($('catalog-state-title')) $('catalog-state-title').textContent = '未能载入完整目录';
             if ($('catalog-state-desc')) $('catalog-state-desc').textContent = '请检查网络连接或本地文件后重试。';
             if ($('catalog-state-actions')) $('catalog-state-actions').hidden = false;
+            if (lastCatalogStateAnnouncement !== 'error') {
+              lastCatalogStateAnnouncement = 'error';
+              window.MolAstriaWidgets?.announce(en ? 'Could not load full catalogue. Check your connection and try again.' : '未能载入完整目录，请检查网络连接或本地文件后重试。', { politeness: 'assertive' });
+            }
           } else {
             cs.setAttribute('aria-busy', 'true');
             if ($('catalog-state-title')) $('catalog-state-title').textContent = '正在载入完整目录…';
             if ($('catalog-state-desc')) $('catalog-state-desc').textContent = '正在载入完整目录，稍候片刻即可显示筛选结果。';
             if ($('catalog-state-actions')) $('catalog-state-actions').hidden = true;
+            if (lastCatalogStateAnnouncement !== 'loading') {
+              lastCatalogStateAnnouncement = 'loading';
+              window.MolAstriaWidgets?.announce(en ? 'Loading full catalogue…' : '正在载入完整目录…', { politeness: 'polite' });
+            }
           }
         }
         updateIntroStatus(fullLoadError ? 'error' : 'loading');
@@ -190,7 +206,12 @@
       $('next-network').href = 'hub/network.html?q=';
       $('next-radar').href = 'radar/index.html?q=';
       $('more').hidden = total <= state.shown;
-      $('page-count').textContent = total ? `已显示 ${format(Math.min(state.shown, total))} / ${format(total)} 条` : '';
+      const bootPageText = total ? `已显示 ${format(Math.min(state.shown, total))} / ${format(total)} 条` : '';
+      $('page-count').textContent = bootPageText;
+      if (announcePageCount) {
+        announcePageCount = false;
+        if (bootPageText) window.MolAstriaWidgets?.announce(bootPageText, { politeness: 'polite' });
+      }
       updateIntroStatus('ready', total);
       web?.update('', total);
       syncURL();
@@ -211,7 +232,12 @@
     $('next-network').href='hub/network.html?q='+encodeURIComponent(state.q);
     $('next-radar').href='radar/index.html?q='+encodeURIComponent(state.q);
     $('more').hidden=list.length<=state.shown;
-    $('page-count').textContent=list.length?`已显示 ${format(Math.min(state.shown,list.length))} / ${format(list.length)} 条`:'';
+    const pageCountText=list.length?`已显示 ${format(Math.min(state.shown,list.length))} / ${format(list.length)} 条`:'';
+    $('page-count').textContent=pageCountText;
+    if(announcePageCount){
+      announcePageCount=false;
+      if(pageCountText)window.MolAstriaWidgets?.announce(pageCountText,{politeness:'polite'});
+    }
     updateIntroStatus(fuzzy ? 'fuzzy' : 'ready', list.length);
     web?.update(state.q,fuzzy?0:list.length);
     syncURL();
@@ -239,7 +265,7 @@
     (document.querySelector(`[data-save="${id}"]`)||$('results').querySelector('[data-save]')||$('saved-browse'))?.focus();
     toast(on?(persistent?'已收藏，保存在当前浏览器':'已收藏，本次访问期间有效'):'已取消收藏');
   }
-  function reset() {Object.assign(state,{q:'',collection:'',source:'',type:'',sort:'relevance',shown:24}); for(const k of ['q','collection','source','type','sort'])$(k==='q'?'search':k).value=state[k];if($('intro-q'))$('intro-q').value='';render();}
+  function reset() {clearTimeout(typing);Object.assign(state,{q:'',collection:'',source:'',type:'',sort:'relevance',shown:24}); for(const k of ['q','collection','source','type','sort'])$(k==='q'?'search':k).value=state[k];if($('intro-q'))$('intro-q').value='';render();}
   function setDetailBusy(id, busy, el) {
     const btn = (el?.matches?.('[data-detail]') && el.dataset?.detail === id ? el : null)
       || [...document.querySelectorAll('[data-detail]')].find(n => n.dataset?.detail === id);
@@ -328,7 +354,7 @@
   if(introQ){introQ.value=state.q;introQ.addEventListener('focus',prefetchFull);introQ.addEventListener('input',()=>{$('search').value=introQ.value;later(introQ.value);});$('intro-search').addEventListener('submit',e=>{e.preventDefault();$('search').value=introQ.value;runSearch(introQ.value,{now:true});introQ.blur();scrollCatalog();});}
   if(introStatus){introStatus.addEventListener('click',()=>{const q=introQ?introQ.value:$('search').value;$('search').value=q;if(introQ)introQ.value=q;runSearch(q,{now:true});introQ?.blur();scrollCatalog();});}
   $('next-ai').onclick=()=>window.ChemHub?.loadAI().then(ai=>ai.openDrawer({mode:'free',question:state.q})).catch(e=>alert(e.message));
-  $('reset').onclick=reset;$('empty-reset').onclick=reset;$('saved-browse').onclick=reset;if($('catalog-retry'))$('catalog-retry').onclick=()=>loadAndRender();if($('catalog-reset'))$('catalog-reset').onclick=reset;$('more').onclick=()=>{state.shown+=24;if(!fullLoaded)loadAndRender();else render();};
+  $('reset').onclick=reset;$('empty-reset').onclick=reset;$('saved-browse').onclick=reset;if($('catalog-retry'))$('catalog-retry').onclick=()=>loadAndRender();if($('catalog-reset'))$('catalog-reset').onclick=reset;$('more').onclick=()=>{state.shown+=24;announcePageCount=true;if(!fullLoaded)loadAndRender();else render();};
   // The 收藏夹 button opens this page's saved-items view in place (内容范围 = 收藏夹) with every favourite listed.
   $('fav-open').onclick=()=>{Object.assign(state,{q:'',collection:'saved',source:'',type:'',shown:24});$('search').value='';if($('intro-q'))$('intro-q').value='';for(const k of ['collection','source','type'])$(k).value=state[k];if(!fullLoaded)loadAndRender();else render();document.querySelector('.filterbar').scrollIntoView({block:'start'});};
   // Favourites changed elsewhere (another tab, or the database page before Back restored this page from the cache).

@@ -65,7 +65,7 @@ a:focus-visible,button:focus-visible,summary:focus-visible,input:focus-visible,s
 .wb-status{margin:10px 0 0;font-size:13px;color:var(--ok);overflow-wrap:anywhere}
 .wb-status[data-bad=true]{color:var(--danger)}
 .wb-status[data-warn=true]{color:var(--warn)}
-.wb-status:empty{display:none}
+.wb-status:empty{margin:0;min-height:0}
 .wb-prog{height:6px;margin-top:10px;border-radius:99px;background:var(--surface-2);overflow:hidden}
 .wb-prog i{display:block;height:100%;width:0;background:var(--gold);transition:width .2s}
 

@@ -26,6 +26,7 @@
   <link rel="stylesheet" href="../shared-nav.css">
   <link rel="stylesheet" href="lab.css">
   <script src="../shared-nav.js" defer></script>
+  <script src="../shared-widgets.js" defer></script>
   <script src="../ai/config.js" defer></script>
   <script src="../ai/ai.js" defer></script>
   <script src="chem.js" defer></script>
@@ -99,7 +100,7 @@
           </div>
           <label class="block">额外指令（可选）<textarea id="extra" rows="3" placeholder="例如：优先考虑线性碳酸酯；避免 CF3 直接连在羰基上；给出能买到前体的结构"></textarea></label>
           <div class="btn-row"><button class="button primary" type="button" id="propose-btn">让 AI 提出候选</button><button class="button" type="button" id="propose-stop" hidden>停止</button><button class="button ghost" type="button" id="show-prompt">查看提示词</button></div>
-          <div id="propose-out" class="stream" aria-live="polite"></div>
+          <div id="propose-out" class="stream"></div>
         </div>
         <div class="card">
           <h3>手动添加分子</h3>

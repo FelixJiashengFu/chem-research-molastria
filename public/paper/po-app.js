@@ -43,9 +43,7 @@
   const tag = (text, kind) => h('span', { class: 'po-tag', 'data-kind': kind || null, text });
   const extLink = (href, text) => h('a', { href, target: '_blank', rel: 'noopener noreferrer' }, text, ' ', ico());
   function status(el, msg, kind) {
-    el.textContent = msg || '';
-    el.dataset.bad = String(kind === 'bad');
-    el.dataset.warn = String(kind === 'warn');
+    MW.setStatus(el, msg, kind);
   }
   const wait = (ms, signal) => new Promise((resolve, reject) => {
     if (signal?.aborted) return reject(new DOMException('aborted', 'AbortError'));
@@ -60,7 +58,11 @@
     setTimeout(() => URL.revokeObjectURL(a.href), 5000);
   }
   async function copyText(text, el) {
-    try { await navigator.clipboard.writeText(text); if (el) { const t = el.textContent; el.textContent = L('已复制', 'Copied'); setTimeout(() => (el.textContent = t), 1400); } } catch { /* 剪贴板不可用 */ }
+    try {
+      await navigator.clipboard.writeText(text);
+      MW.announce(L('已复制到剪贴板', 'Copied to clipboard'), { politeness: 'polite' });
+      if (el) { const t = el.textContent; el.textContent = L('已复制', 'Copied'); setTimeout(() => (el.textContent = t), 1400); }
+    } catch { /* 剪贴板不可用 */ }
   }
   const fmtK = (n) => (n >= 1e6 ? `${(n / 1e6).toFixed(2)}M` : n >= 1e4 ? `${Math.round(n / 1e3)}k` : String(n || 0));
   const hex = (buf) => [...new Uint8Array(buf)].map((b) => b.toString(16).padStart(2, '0')).join('');
@@ -384,7 +386,7 @@
     if (!panels[id]) id = 'write';
     for (const [k, x] of Object.entries(panels)) { x.b.setAttribute('aria-selected', String(k === id)); x.panel.hidden = k !== id; }
     const x = panels[id];
-    if (!x.built) { x.built = true; try { x.t.build(A, x.panel); } catch (e) { console.error(e); x.panel.append(h('p', { class: 'po-status', 'data-bad': 'true', text: String(e?.message || e) })); } }
+    if (!x.built) { x.built = true; try { x.t.build(A, x.panel); } catch (e) { console.error(e); const errEl = h('p', { class: 'po-status' }); x.panel.append(errEl); status(errEl, String(e?.message || e), 'bad'); } }
     if (push && location.hash !== `#${id}`) history.replaceState(null, '', `#${id}`);
     savePrefs({ tab: id });
     emit('tab', id);
@@ -670,9 +672,11 @@ NOTE: illustrative example data for trying the tool, not real measurements.
       ta.addEventListener('change', () => { try { const v = JSON.parse(ta.value); S.run.outline = { outline: v, problems: P.checkOutline(v) }; status(st, L('大纲已改：从下一步重跑就会用改过的大纲。', 'Outline changed: rerun from the next step to use it.')); persist(); } catch { status(st, L('不是合法的 JSON，没有保存。', 'Not valid JSON; not saved.'), 'bad'); } });
       const secs = (o.outline.section_plan || []).map((s) => s.section_title || s.title || '').filter(Boolean);
       const figs = (o.outline.plotting_plan || []).length, tasks = P.searchTasks(o.outline).length;
+      const warnEl = o.problems?.length ? h('p', { class: 'po-status' }) : null;
       add(b, h('p', { class: 'po-p', text: L(`${secs.length} 节（${secs.join(' / ')}），${figs} 张图，${tasks} 个文献检索任务。`, `${secs.length} sections (${secs.join(' / ')}), ${figs} figures, ${tasks} literature search tasks.`) }),
-        o.problems?.length ? h('p', { class: 'po-status', 'data-warn': 'true', text: L(`大纲不完整：${o.problems.join('，')}`, `Outline incomplete: ${o.problems.join(', ')}`) }) : null,
+        warnEl,
         h('details', {}, h('summary', { text: L('看 / 改 outline.json', 'View / edit outline.json') }), ta, st));
+      if (warnEl) status(warnEl, L(`大纲不完整：${o.problems.join('，')}`, `Outline incomplete: ${o.problems.join(', ')}`), 'warn');
     }
     function drawLiterature() {
       const r = S.run.literature, b = steps.literature.body;
@@ -705,7 +709,13 @@ NOTE: illustrative example data for trying the tool, not real measurements.
       const r = S.run.sections, b = steps.sections.body;
       b.replaceChildren();
       if (!r) return;
-      add(b, h('p', { class: r.complete ? 'po-p' : 'po-status', 'data-warn': r.complete ? null : 'true', text: r.complete ? L(`全文 ${r.tex.length} 字符，有 \\end{document}。`, `Full text, ${r.tex.length} characters, ends with \\end{document}.`) : L('回答可能被截断了（没有 \\end{document}）：换一个输出上限更大的模型，或者从这一步重跑。', 'The reply may be cut off (no \\end{document}): use a model with a larger output limit, or rerun this step.') }));
+      if (r.complete) {
+        add(b, h('p', { class: 'po-p', text: L(`全文 ${r.tex.length} 字符，有 \\end{document}。`, `Full text, ${r.tex.length} characters, ends with \\end{document}.`) }));
+      } else {
+        const warnEl = h('p', { class: 'po-status' });
+        add(b, warnEl);
+        status(warnEl, L('回答可能被截断了（没有 \\end{document}）：换一个输出上限更大的模型，或者从这一步重跑。', 'The reply may be cut off (no \\end{document}): use a model with a larger output limit, or rerun this step.'), 'warn');
+      }
     }
     function reviewTable(versions) {
       const axes = P.AXES.map(([a]) => a);
@@ -721,14 +731,16 @@ NOTE: illustrative example data for trying the tool, not real measurements.
       const vs = r.versions.map((v) => ({ ...v, outcome: v.v ? T(OUTCOME[r.worklogs?.[`v${v.v}`]?.outcome] || [r.worklogs?.[`v${v.v}`]?.outcome || '', '']) : '' }));
       const rev = r.review || {};
       const list = (x) => (Array.isArray(x) ? x : x ? [x] : []).map((s) => h('li', { text: typeof s === 'string' ? s : JSON.stringify(s) }));
+      const revErrEl = 'Error' in rev ? h('p', { class: 'po-status' }) : null;
       add(b, reviewTable(vs),
-        'Error' in rev ? h('p', { class: 'po-status', 'data-bad': 'true', text: L(`审稿没有成功：${rev.Error}`, `Review failed: ${rev.Error}`) }) : null,
+        revErrEl,
         rev.Weaknesses ? h('details', {}, h('summary', { text: L('最后一版的审稿意见', 'Review of the final version') }),
           rev.Summary ? h('p', { class: 'po-p', text: String(rev.Summary) }) : null,
           h('h3', { class: 'po-h3', text: 'Strengths' }), h('ul', {}, list(rev.Strengths)),
           h('h3', { class: 'po-h3', text: 'Weaknesses' }), h('ul', {}, list(rev.Weaknesses)),
           rev.Questions ? [h('h3', { class: 'po-h3', text: 'Questions' }), h('ul', {}, list(rev.Questions))] : null) : null,
         h('p', { class: 'po-small', text: L('审稿人读的是 LaTeX 源码（浏览器里不能编译 PDF），分数只是参考：它说明不了结论对不对。', 'Reviewers read the LaTeX source (the browser cannot compile a PDF); the scores are a guide, not a judgement of correctness.') }));
+      if (revErrEl) status(revErrEl, L(`审稿没有成功：${rev.Error}`, `Review failed: ${rev.Error}`), 'bad');
     }
     const finalTex = () => S.finalTex || S.run.refine?.tex || S.run.sections?.tex || '';
     async function exportFiles() {

@@ -52,9 +52,7 @@
   const val = (input, dflt = 0) => { const v = Number(input.value); return Number.isFinite(v) ? v : dflt; };
   const safeName = (s) => String(s || 'molecule').replace(/[^\w.-]+/g, '_').replace(/^_+|_+$/g, '').slice(0, 40) || 'molecule';
   function status(el, msg, kind) {
-    el.textContent = msg || '';
-    el.dataset.bad = String(kind === 'bad');
-    el.dataset.warn = String(kind === 'warn');
+    MW.setStatus(el, msg, kind);
   }
   const fmt = (v, d = 3) => (Number.isFinite(v) ? v.toFixed(d) : '—');
   const pct = (v) => `${(100 * v).toFixed(1)} %`;
@@ -66,7 +64,11 @@
     setTimeout(() => URL.revokeObjectURL(a.href), 5000);
   }
   async function copyText(text, el) {
-    try { await navigator.clipboard.writeText(text); if (el) { const t = el.textContent; el.textContent = L('已复制', 'Copied'); setTimeout(() => (el.textContent = t), 1400); } } catch { /* 剪贴板不可用 */ }
+    try {
+      await navigator.clipboard.writeText(text);
+      MW.announce(L('已复制到剪贴板', 'Copied to clipboard'), { politeness: 'polite' });
+      if (el) { const t = el.textContent; el.textContent = L('已复制', 'Copied'); setTimeout(() => (el.textContent = t), 1400); }
+    } catch { /* 剪贴板不可用 */ }
   }
 
   /** 选文件 / 拖进来 / 粘贴。onText(text, name)；太大的文件 onText(null, name, 'big')。 */
@@ -1195,7 +1197,7 @@ H 2.030342 1.005280 0.709193`) },
 
   // ── 画出全部标签 ─────────────────────────────────────────────────────
   for (const t of TABS) {
-    try { t.build(ctx, t.panel); } catch (e) { console.error(e); t.panel.append(card('', h('p', { class: 'wb-status', 'data-bad': 'true', text: errText(e) }))); }
+    try { t.build(ctx, t.panel); } catch (e) { console.error(e); const errEl = h('p', { class: 'wb-status' }); t.panel.append(card('', errEl)); status(errEl, errText(e), 'bad'); }
   }
   const hash = location.hash.replace(/^#/, '');
   show(TABS.some((t) => t.id === hash) ? hash : prefs.tab || 'build', false);

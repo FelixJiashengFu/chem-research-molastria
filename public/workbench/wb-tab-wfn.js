@@ -29,8 +29,10 @@
       const fm = F.frontierMos(w);
       pick = fm.alpha.homo >= 0 ? { spin: 'alpha', i: fm.alpha.homo } : null;
       const occ = w.mos.reduce((s, m) => s + m.occ, 0);
+      const noMoEl = w.warnings.includes('no-mo') ? h('p', { class: 'wb-status' }) : null;
       mInfo.replaceChildren(...[h('div', { class: 'wb-kv' }, [[L('原子', 'Atoms'), w.atoms.length], [L('基函数', 'Basis functions'), w.nbf], [L('轨道', 'Orbitals'), w.mos.length], [L('占据数之和', 'Total occupation'), occ.toFixed(2)], [L('自旋', 'Spin'), w.mos.some((m) => m.spin === 'beta') ? L('非限制（α、β 分开）', 'unrestricted (α and β)') : L('限制性', 'restricted')]].map(([k, v]) => h('div', {}, h('small', { text: k }), h('b', { text: String(v) })))),
-        w.warnings.includes('no-mo') ? h('p', { class: 'wb-status', 'data-warn': 'true', text: L('文件里没有分子轨道（[MO] 段），只能看结构。', 'The file has no molecular orbitals ([MO] section); only the structure can be shown.') }) : null].filter(Boolean));
+        noMoEl].filter(Boolean));
+      if (noMoEl) status(noMoEl, L('文件里没有分子轨道（[MO] 段），只能看结构。', 'The file has no molecular orbitals ([MO] section); only the structure can be shown.'), 'warn');
       const opt = (m, i) => {
         const tag = i === fm.alpha.homo ? ' HOMO' : i === fm.alpha.lumo ? ' LUMO' : fm.beta && i === fm.beta.homo ? ' β-HOMO' : fm.beta && i === fm.beta.lumo ? ' β-LUMO' : '';
         return h('option', { value: String(i), text: `#${i + 1} ${m.spin === 'beta' ? 'β' : 'α'} ${(m.e * C.HARTREE_EV).toFixed(3)} eV occ ${m.occ.toFixed(2)}${m.sym ? ` ${m.sym}` : ''}${tag}` });

@@ -66,7 +66,7 @@ a:focus-visible,button:focus-visible,summary:focus-visible,input:focus-visible,s
 .po-status{margin:10px 0 0;font-size:13px;color:var(--ok);overflow-wrap:anywhere}
 .po-status[data-bad=true]{color:var(--danger)}
 .po-status[data-warn=true]{color:var(--warn)}
-.po-status:empty{display:none}
+.po-status:empty{margin:0;min-height:0}
 .po-drop{display:grid;gap:4px;place-items:center;min-height:80px;padding:12px;border:1.5px dashed var(--line-strong);border-radius:12px;background:var(--paper);cursor:pointer;text-align:center}
 .po-drop[data-over=true]{border-color:var(--accent);background:var(--accent-soft)}
 .po-drop b{font-size:13.5px;color:var(--ink)}
