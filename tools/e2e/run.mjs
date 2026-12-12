@@ -7736,7 +7736,12 @@ check('literature extractor: MolNexTR on the fake computer reads the boxed struc
   p.on('request', (r) => { if (r.method() === 'POST' && r.url().endsWith('/uma/jobs')) posts.push(JSON.parse(r.postData() || '{}')); });
   await go(p, '/extract/index.html');
   await p.waitForFunction(() => document.getElementById('ex-ocsr-state')?.dataset.ready === 'true', null, { timeout: 30000 });
+  // the fake computer has both recognisers; DECIMER is the default, MolNexTR one pick away (and remembered)
+  assert.match(await text(p, '#ex-ocsr-state'), /DECIMER 在线/);
+  await p.selectOption('#ex-engine', 'molnextr');
   assert.match(await text(p, '#ex-ocsr-state'), /MolNexTR 在线/);
+  assert.equal(JSON.parse(await p.evaluate(() => localStorage.getItem('molastria-extract'))).engine, 'molnextr');
+  assert.equal(await p.isVisible('#ex-hand'), false, 'no hand-drawn model for MolNexTR');
   assert.equal(await p.isChecked('#ex-ocsr'), true, 'on by default');
   // the fake model gives each drawn molecule a box (thousandths of the figure) and one standalone molecule it misreads
   const D = await p.evaluate(() => window.MOLASTRIA_EXTRACT_DEMO.replies);
@@ -7769,7 +7774,7 @@ check('literature extractor: MolNexTR on the fake computer reads the boxed struc
   const tags = await p.locator(`${row0} .ex-srctag`).allTextContents();
   assert.deepEqual(tags, ['两者一致 · 0.98', '视觉模型', '视觉模型'], 'reactant 1 agrees; the R-group structures keep the vision answer');
   assert.equal(await p.getAttribute(`${row0} td:nth-child(2) .ex-mol >> nth=1 >> .ex-src`, 'data-disagree'), 'true');
-  assert.match(await text(p, `${row0} .ex-c-conf`), /MolNexTR 和视觉模型读出的结构不一样：2, 3/);
+  assert.match(await text(p, `${row0} .ex-c-conf`), /结构识别模型（MolNexTR \/ DECIMER）和视觉模型读出的结构不一样：2, 3/);
   assert.equal(await p.locator('#ex-table tr[data-row="2"] td:nth-child(4) .ex-srctag').textContent(), '规则代入', 'enumerated products say they came from the rule');
   // the misread standalone molecule: MolNexTR is confident, so it wins; the vision answer is one click away
   const L1 = p.locator('.ex-mols .ex-mol').first();
@@ -7817,6 +7822,7 @@ check('literature extractor: MolNexTR on the fake computer reads the boxed struc
   const e = await open({ viewport: { width: 390, height: 844 }, reducedMotion: 'reduce', colorScheme: 'dark' });
   await go(e, '/extract/index.html?lang=en');
   await e.waitForFunction(() => document.getElementById('ex-ocsr-state')?.dataset.ready === 'true', null, { timeout: 30000 });
+  await e.selectOption('#ex-engine', 'molnextr');
   assert.match(await text(e, '#ex-ocsr-state'), /^MolNexTR is online/);
   await e.click('#ex-sample');
   await e.locator('#ex-canvas').scrollIntoViewIfNeeded();
@@ -7831,6 +7837,74 @@ check('literature extractor: MolNexTR on the fake computer reads the boxed struc
   assert.doesNotMatch(await e.innerText('#ex'), /[一-鿿]/, 'no Chinese left on the English page');
   assert.ok(await e.evaluate(() => document.documentElement.scrollWidth <= innerWidth + 1), 'no sideways scroll on a phone');
   if (process.env.MOLASTRIA_SHOTS) await e.screenshot({ path: `${process.env.MOLASTRIA_SHOTS}/extract-molnextr-en-phone-dark.png`, fullPage: true });
+  await finish(e);
+});
+
+check('literature extractor: DECIMER finds every structure on a page without an AI key, numbered boxes, the hand-drawn model, links to the Workbench, English phone', async () => {
+  const p = await open({ reducedMotion: 'reduce' });
+  const posts = [];
+  let ai = 0;
+  p.on('request', (r) => { if (r.method() === 'POST' && r.url().endsWith('/uma/jobs')) posts.push(JSON.parse(r.postData() || '{}')); if (/api\.deepseek\.com|\/ai\/chat/.test(r.url())) ai++; });
+  await go(p, '/extract/index.html');
+  await p.waitForFunction(() => document.getElementById('ex-ocsr-state')?.dataset.ready === 'true', null, { timeout: 30000 });
+  assert.match(await text(p, '#ex-ocsr-state'), /^DECIMER 在线/);
+  assert.equal(await p.locator('#ex-engine option').count(), 2);
+  assert.equal(await p.isVisible('#ex-hand'), true);
+  assert.match(await text(p, '#ex-page-note'), /不用 AI key[\s\S]*4 次在线计算/);
+  assert.equal(await p.getAttribute('#ex-page-note a', 'href'), 'https://decimer.ai');
+  assert.equal(await p.isDisabled('#ex-page'), true, 'nothing to read yet');
+  await p.click('#ex-sample');
+  await p.waitForFunction(() => !document.getElementById('ex-page').disabled);
+  await p.click('#ex-page');
+  await p.waitForFunction(() => /DECIMER 在这一页找到 2 个结构，读出 2 个/.test(document.getElementById('ex-status').textContent), null, { timeout: 30000 });
+  assert.match(await text(p, '#ex-status'), /测试用的假结果/);
+  const page = posts.filter((b) => b.job === 'docseg');
+  assert.equal(page.length, 1);
+  assert.equal(page[0].model, 'decimer');
+  assert.ok(/^(iVBORw0KGgo|\/9j\/)/.test(page[0].params.page) && page[0].params.page.length * 3 / 4 <= 400000, 'one bare PNG / JPEG under the page limit');
+  assert.equal(ai, 0, 'no AI call');
+  const mols = p.locator('.ex-mols .ex-mol');
+  assert.equal(await mols.count(), 2);
+  assert.deepEqual(await p.locator('.ex-mols .ex-lab').evaluateAll((els) => els.map((x) => x.value)), ['D1', 'D2']);
+  assert.deepEqual(await p.locator('.ex-mols .ex-srctag').allTextContents(), ['DECIMER · 0.95', 'DECIMER · 0.95']);
+  assert.equal(await p.getAttribute('.ex-mols .ex-mol >> nth=1 >> .ex-wb', 'href'), '../workbench/?smiles=CC(%3DO)Oc1ccccc1C(%3DO)O');
+  // the boxes are drawn on the preview in gold
+  assert.ok(await p.evaluate(() => { const c = document.getElementById('ex-canvas'), g = c.getContext('2d'); const d = g.getImageData(Math.round(c.width * 0.08), Math.round(c.height * 0.2), 1, 1).data; return d[0] > 150 && d[2] < 90; }), 'a gold box edge at the first structure');
+  // the Workbench opens on that molecule
+  const wb = await p.context().newPage();
+  await wb.goto(new URL(await p.getAttribute('.ex-mols .ex-mol >> nth=1 >> .ex-wb', 'href'), p.url()).href);
+  await wb.waitForFunction(() => /\?smiles=/.test(location.search), null, { timeout: 15000 });
+  await wb.close();
+  // one boxed structure with the hand-drawn model
+  await p.check('#ex-hand');
+  assert.equal(JSON.parse(await p.evaluate(() => localStorage.getItem('molastria-extract'))).hand, true);
+  await p.locator('#ex-canvas').scrollIntoViewIfNeeded();
+  const c = await p.locator('#ex-canvas').boundingBox();
+  await p.mouse.move(c.x + c.width * 0.05, c.y + c.height * 0.1);
+  await p.mouse.down();
+  await p.mouse.move(c.x + c.width * 0.3, c.y + c.height * 0.4, { steps: 4 });
+  await p.mouse.up();
+  await p.waitForFunction(() => !document.getElementById('ex-ocsr-one').disabled);
+  assert.match(await text(p, '#ex-ocsr-one'), /（DECIMER）/);
+  await p.click('#ex-ocsr-one');
+  await p.waitForFunction(() => /^DECIMER 读出 CC\(=O\)c1ccc\(Br\)cc1/.test(document.getElementById('ex-status').textContent), null, { timeout: 30000 });
+  assert.deepEqual(posts.at(-1), { model: 'decimer', job: 'ocsr', params: { images: posts.at(-1).params.images, hand_drawn: true } });
+  assert.equal(await mols.count(), 3);
+  assert.equal(ai, 0);
+  if (process.env.MOLASTRIA_SHOTS) await p.screenshot({ path: `${process.env.MOLASTRIA_SHOTS}/extract-decimer.png`, fullPage: true });
+  await finish(p);
+  const e = await open({ viewport: { width: 390, height: 844 }, reducedMotion: 'reduce', colorScheme: 'dark' });
+  await go(e, '/extract/index.html?lang=en');
+  await e.waitForFunction(() => document.getElementById('ex-ocsr-state')?.dataset.ready === 'true', null, { timeout: 30000 });
+  assert.match(await text(e, '#ex-ocsr-state'), /^DECIMER is online/);
+  await e.click('#ex-sample');
+  await e.waitForFunction(() => !document.getElementById('ex-page').disabled);
+  await e.click('#ex-page');
+  await e.waitForFunction(() => /^DECIMER found 2 structures on the page and read 2/.test(document.getElementById('ex-status').textContent), null, { timeout: 30000 });
+  assert.equal(await e.locator('.ex-mols .ex-wb').first().textContent(), 'Open in Workbench ');
+  assert.doesNotMatch(await e.innerText('#ex'), /[一-鿿]/, 'no Chinese left on the English page');
+  assert.ok(await e.evaluate(() => document.documentElement.scrollWidth <= innerWidth + 1), 'no sideways scroll on a phone');
+  if (process.env.MOLASTRIA_SHOTS) await e.screenshot({ path: `${process.env.MOLASTRIA_SHOTS}/extract-decimer-en-phone-dark.png`, fullPage: true });
   await finish(e);
 });
 

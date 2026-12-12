@@ -2,6 +2,14 @@
 
 记录做过的取舍和原因，免得以后重新争论。新的写在最上面。要改某个决定，就新加一条说明为什么改，不要删旧的。
 
+## 2026-12-12 文献抽取加 DECIMER：两个识别模型可选，整页找结构不经过视觉模型
+
+- 站长要“把 DECIMER.ai 嵌进 MolAstria 的工作流”。DECIMER.ai 本身是 Docker 起的整站（React + Ketcher + TensorFlow），没有照搬它的网页，而是把它的两个 Python 包（decimer、decimer-segmentation，都是 MIT）放到站长电脑上当第十一条通道，文献抽取页接上去，页面上另给 decimer.ai 的链接。模型都是 CC BY 4.0，在页面和 THIRD-PARTY-decimer.md 里署名。
+- MolNexTR 的自查在站长电脑上没过（八个错三个，2026-11-23），所以 DECIMER 在两个都在线时是默认的识别模型；访客可以换，选择存在本机。两者共用同一套“用谁的答案”规则和 0.85 / 0.5 两个阈值：DECIMER 的置信度是各个 SMILES 记号分数的几何平均，同样没有校准。
+- 新增 job docseg（一页最多 24 个结构，一页算 4 次）：DECIMER Segmentation 自己找结构的位置，不靠视觉模型给框，所以不用 AI key 也能把一页 PDF 的结构全部读出来。结果放进“单独的分子”，不去猜它们属于哪条反应。
+- 不装 decimer-segmentation 的可选依赖 PyMuPDF（AGPL）：浏览器已经用 pdf.js 把 PDF 页渲染成图片，服务端只收 PNG / JPEG。
+- 手写模型只有 DECIMER 有，请求里 hand_drawn 只对 decimer 有效，别的模型带它会被拒。
+
 ## 2026-11-27 人工催化剂：只写核对得到的数字，演示一律用自己生成的玩具数据
 
 - 这一栏的锚点是 2026-11-16 的那篇 JACS（笼催化的数据驱动构效关系）。云端会话打不开 ACS、ChemRxiv 和 Crossref 的全文，只能拿到 OpenAlex 上的记录（DOI、作者、日期、完整摘要），所以**正文只写摘要里有的数字**，第三章专门有一段说明核对到了哪一步；站长截图里那几条摘要以外的细节（四条设计原则、“咬合角是最强的特征”）没有写进页面。

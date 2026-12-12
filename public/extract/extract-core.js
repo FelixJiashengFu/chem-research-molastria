@@ -577,7 +577,7 @@ The deciding question between scope_panel and rgroup_table is what a cell holds:
     dupLabel: ['产物编号重复：{x}', 'Product label used twice: {x}'],
     review_no: ['模型复核说不对：{x}', 'Model review says no: {x}'],
     review_unsure: ['模型复核拿不准：{x}', 'Model review unsure: {x}'],
-    ocsrDisagree: ['MolNexTR 和视觉模型读出的结构不一样：{x}', 'MolNexTR and the vision model read different structures: {x}']
+    ocsrDisagree: ['结构识别模型（MolNexTR / DECIMER）和视觉模型读出的结构不一样：{x}', 'The structure recogniser (MolNexTR / DECIMER) and the vision model read different structures: {x}']
   };
   const flagText = (f, en) => (FLAG_TEXT[f.code] ? FLAG_TEXT[f.code][en ? 1 : 0].replace('{x}', f.detail || '') : f.code);
   const level = (score) => (score >= 0.85 ? 'high' : score >= 0.5 ? 'medium' : 'low');
@@ -637,9 +637,11 @@ The deciding question between scope_panel and rgroup_table is what a cell holds:
     const s = (ms) => ms.map((m) => m.smiles).filter(Boolean).join('.');
     return `${s(rx.reactants)}>${rx.conditions.map((c) => c.smiles).filter(Boolean).join('.')}>${s(rx.products)}`;
   }
-  /** One molecule in the export: where its SMILES came from, and what MolNexTR read when the structure lane ran. */
+  /** One molecule in the export: where its SMILES came from, and what the recogniser (MolNexTR or DECIMER, under its
+   *  own key) read when the structure lane ran; a structure DECIMER found on a page keeps its box. */
   const molJSON = (m) => ({ label: m.label, smiles: m.smiles, ...(m.name ? { name: m.name } : {}), ...(m.source ? { source: m.source } : {}),
-    ...(m.ocsr ? { molnextr: { smiles: m.ocsr.smiles, confidence: m.ocsr.confidence, ...(m.ocsr.alt ? { other: m.ocsr.alt } : {}), agrees: m.source === 'both' } } : {}) });
+    ...(m.ocsr ? { [m.ocsr.engine === 'decimer' ? 'decimer' : 'molnextr']: { smiles: m.ocsr.smiles, confidence: m.ocsr.confidence, ...(m.ocsr.alt ? { other: m.ocsr.alt } : {}), agrees: m.source === 'both' } } : {}),
+    ...(m.page && Array.isArray(m.box) ? { box: m.box } : {}) });
   /** The JSON people download: the reactions in ChemEAGLE's shape, plus molecules, entities and where the ideas came from. */
   function toJSON(result, meta = {}) {
     return {

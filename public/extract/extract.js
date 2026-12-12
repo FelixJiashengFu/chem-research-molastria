@@ -27,8 +27,8 @@
     return el;
   }
   const ico = (dir = '') => h('i', { class: `ico-ext${dir ? ' ico-' + dir : ''}`, 'aria-hidden': 'true' });
-  const opts = (() => { try { return { net: true, verify: false, ocsr: true, ...JSON.parse(localStorage.getItem(STORE) || '{}') }; } catch { return { net: true, verify: false, ocsr: true }; } })();
-  const saveOpts = () => { try { localStorage.setItem(STORE, JSON.stringify({ net: opts.net, verify: opts.verify, ocsr: opts.ocsr })); } catch { /* private mode */ } };
+  const opts = (() => { const d = { net: true, verify: false, ocsr: true, engine: '', hand: false }; try { return { ...d, ...JSON.parse(localStorage.getItem(STORE) || '{}') }; } catch { return d; } })();
+  const saveOpts = () => { try { localStorage.setItem(STORE, JSON.stringify({ net: opts.net, verify: opts.verify, ocsr: opts.ocsr, engine: opts.engine, hand: !!opts.hand })); } catch { /* private mode */ } };
 
   const state = { src: null, name: '', crop: null, pdf: null, page: 1, pages: 0, running: false, ctl: null, steps: {}, result: null, demo: false, model: '', calls: 0, started: 0 };
 
@@ -74,10 +74,16 @@
           h('div', { class: 'ex-checks' },
             h('label', {}, h('input', { type: 'checkbox', id: 'ex-net', checked: opts.net }), L('联网查化学名（只把名字发给 PubChem）', 'Look up chemical names (only the names go to PubChem)')),
             h('label', {}, h('input', { type: 'checkbox', id: 'ex-verify', checked: opts.verify }), L('最后让模型对着原图复核一遍（多一次调用）', 'Have the model review the result against the figure (one more call)')),
-            O ? h('label', {}, h('input', { type: 'checkbox', id: 'ex-ocsr', checked: opts.ocsr }), L('结构先交给 MolNexTR 识别，视觉模型的答案作对照（站长的电脑，每个结构用掉 1 次在线计算）', 'Read structures with MolNexTR first, the vision model’s answer as the cross-check (the site owner’s computer; one online run per structure)')) : null),
+            O ? h('label', {}, h('input', { type: 'checkbox', id: 'ex-ocsr', checked: opts.ocsr }), L('结构先交给结构识别模型（DECIMER 或 MolNexTR），视觉模型的答案作对照（站长的电脑，每个结构用掉 1 次在线计算）', 'Read structures with a structure recogniser (DECIMER or MolNexTR) first, the vision model’s answer as the cross-check (the site owner’s computer; one online run per structure)')) : null),
           O ? h('div', { class: 'ex-ocsr', id: 'ex-ocsr-box' },
             h('p', { class: 'ex-small', id: 'ex-ocsr-state' }, L('正在看站长的电脑在不在线…', 'Checking whether the site owner’s computer is online…')),
-            h('button', { type: 'button', class: 'ex-btn', id: 'ex-ocsr-one', disabled: true, text: L('识别框里的结构（MolNexTR）', 'Read the boxed structure (MolNexTR)') })) : null,
+            h('div', { class: 'ex-ocsr-opts' },
+              h('label', { id: 'ex-engine-wrap', hidden: true }, L('识别模型 ', 'Recogniser '), h('select', { id: 'ex-engine' })),
+              h('label', { id: 'ex-hand-wrap', hidden: true }, h('input', { type: 'checkbox', id: 'ex-hand', checked: !!opts.hand }), L('手写的结构（DECIMER 的手写模型）', 'Hand-drawn structures (DECIMER’s hand-drawn model)'))),
+            h('div', { class: 'ex-ocsr-btns' },
+              h('button', { type: 'button', class: 'ex-btn', id: 'ex-ocsr-one', disabled: true, text: L('识别框里的结构', 'Read the boxed structure') }),
+              h('button', { type: 'button', class: 'ex-btn', id: 'ex-page', disabled: true, text: L('找出整页的结构（DECIMER）', 'Find every structure on the page (DECIMER)') })),
+            h('p', { class: 'ex-small', id: 'ex-page-note' }, L('整页找结构不用 AI key：DECIMER 先把页面上每个结构切出来再逐个识别，按阅读顺序放进“单独的分子”，每页用掉 4 次在线计算。框住一部分就只找框里的。', 'Finding the structures on a page needs no AI key: DECIMER cuts out every structure on the page and reads each one, in reading order, into the standalone molecules; one page uses 4 online runs. With a box drawn, only the boxed part is searched.'), ' ', h('a', { href: 'https://decimer.ai', target: '_blank', rel: 'noopener' }, L('DECIMER 官方网页版', 'DECIMER’s own web app'), ' ', ico()))) : null,
           h('p', { class: 'ex-model', id: 'ex-model' }),
           h('div', { class: 'ex-go' },
             h('button', { type: 'button', class: 'ex-btn primary', id: 'ex-run', text: L('开始抽取', 'Extract') }),
@@ -119,6 +125,10 @@
             h('li', { text: L('复杂的结构（多环、立体化学、金属配合物）大模型常画错，一定要看缩略图。', 'Complex structures (polycycles, stereochemistry, metal complexes) are often misread by the model: always look at the thumbnails.') }),
             h('li', { text: L('分数高只说明内部自洽，不说明和原图一致；打开“复核”能多一道检查。', 'A high score means the result is self-consistent, not that it matches the figure; the review option adds one more check.') }),
             h('li', { text: L('示范图的产率是编的，只用来演示流程。', 'The yields in the sample figure are made up; it only demonstrates the pipeline.') })),
+          h('h3', { text: L('结构识别模型', 'Structure recognisers') }),
+          h('p', { class: 'ex-small' }, L('站长的电脑在线时，结构可以交给专门的识别模型：', 'When the site owner’s computer is online, structures can go to a dedicated recogniser: '),
+            h('a', { href: 'https://doi.org/10.1038/s41467-023-40782-0', target: '_blank', rel: 'noopener', text: 'DECIMER' }), L('（Rajan 等，Nat. Commun. 2023；整页切分：J. Cheminform. 2021；手写模型：J. Cheminform. 2024；代码 MIT，模型 CC BY 4.0）或 ', ' (Rajan et al., Nat. Commun. 2023; page segmentation: J. Cheminform. 2021; hand-drawn model: J. Cheminform. 2024; code MIT, models CC BY 4.0) or '),
+            h('a', { href: 'https://github.com/CYF2000127/MolNexTR', target: '_blank', rel: 'noopener', text: 'MolNexTR' }), L('（Apache-2.0）。两者给的置信度都没有校准，只用来排先后。', ' (Apache-2.0). Neither confidence is calibrated; they only rank answers.')),
           h('p', { class: 'ex-small' }, L('原论文：', 'Paper: '), h('a', { href: 'https://arxiv.org/abs/2507.20230', target: '_blank', rel: 'noopener', text: 'Chen et al., A Multi-Agent System Enables Versatile Information Extraction from the Chemical Literature, arXiv:2507.20230' }), L('。原版代码：', '. Original code: '), h('a', { href: 'https://github.com/CYF2000127/ChemEagle', target: '_blank', rel: 'noopener', text: 'github.com/CYF2000127/ChemEagle' }), L('（MIT，Copyright © 2025 Yufan Chen）。', ' (MIT, Copyright © 2025 Yufan Chen).')))
       )
     )
@@ -168,7 +178,7 @@
   window.addEventListener('focus', paintModel);
   window.addEventListener('storage', paintModel);
 
-  // ── MolNexTR（站长电脑上的结构识别，账号服务 /uma/jobs）──────────────────────
+  // ── 结构识别：DECIMER 和 MolNexTR（站长电脑上，账号服务 /uma/jobs）──────────────────────
   const ocsr = { health: null, busy: false };
   const token = () => { try { return localStorage.getItem('molastria-session') || ''; } catch { return ''; } };
   const api = () => String(window.MOLASTRIA_PAY?.accountApi || '').replace(/\/+$/, '');
@@ -186,17 +196,32 @@
   }
   /** An error's text in the page language: errors from umaCall and ocsr-core carry an English line in e.en. */
   const errText = (e) => (en && e?.en ? e.en : e?.message || String(e));
-  const laneReady = () => !!(O && ocsr.health?.online && ocsr.health.models?.[O.MODEL]?.ready);
+  /** The recogniser in use: the visitor's pick when it is ready, else the first ready one (DECIMER first), else null. */
+  const engine = () => (O ? O.pickEngine(ocsr.health, opts.engine) : null);
+  const laneReady = () => !!engine();
+  const handOn = (eng) => eng === 'decimer' && !!opts.hand;
   function paintOcsr() {
     const line = $('ex-ocsr-state'), one = $('ex-ocsr-one');
     if (!line) return;
-    const hl = ocsr.health;
-    line.dataset.ready = laneReady() ? 'true' : 'false';
+    const hl = ocsr.health, eng = engine(), ready = O.readyEngines(hl), name = O.engineName(eng);
+    line.dataset.ready = eng ? 'true' : 'false';
+    const queue = eng ? hl.models[eng].queue : 0;
     line.textContent = hl === null ? L('正在看站长的电脑在不在线…', 'Checking whether the site owner’s computer is online…')
-      : !hl.online ? L('MolNexTR：站长的电脑现在离线，结构只由视觉模型读。', 'MolNexTR: the site owner’s computer is offline; structures are read by the vision model only.')
-      : !laneReady() ? L('MolNexTR：站长的电脑在线，但还没装 MolNexTR，结构只由视觉模型读。', 'MolNexTR: the computer is online but MolNexTR is not set up there; structures are read by the vision model only.')
-      : L(`MolNexTR 在线${hl.models[O.MODEL].queue ? `，前面排着 ${hl.models[O.MODEL].queue} 个任务` : ''}。在预览上框住一个结构，可以不经过 AI 直接识别。`, `MolNexTR is online${hl.models[O.MODEL].queue ? `, ${hl.models[O.MODEL].queue} jobs ahead` : ''}. Box one structure on the preview to read it without the AI.`);
-    one.disabled = !laneReady() || ocsr.busy || state.running || !state.src || !state.crop;
+      : !hl.online ? L('结构识别：站长的电脑现在离线，结构只由视觉模型读。', 'Structure recognition: the site owner’s computer is offline; structures are read by the vision model only.')
+      : !eng ? L('结构识别：站长的电脑在线，但还没装 DECIMER 或 MolNexTR，结构只由视觉模型读。', 'Structure recognition: the computer is online but neither DECIMER nor MolNexTR is set up there; structures are read by the vision model only.')
+      : L(`${name} 在线${queue ? `，前面排着 ${queue} 个任务` : ''}。在预览上框住一个结构，可以不经过 AI 直接识别。`, `${name} is online${queue ? `, ${queue} jobs ahead` : ''}. Box one structure on the preview to read it without the AI.`);
+    const pick = $('ex-engine'), wrap = $('ex-engine-wrap');
+    if (pick) {
+      const ids = ready.join(',');
+      if (pick.dataset.ids !== ids) { pick.replaceChildren(...ready.map((id) => h('option', { value: id, text: O.engineName(id) }))); pick.dataset.ids = ids; }
+      if (eng) pick.value = eng;
+      wrap.hidden = ready.length < 2;
+    }
+    if ($('ex-hand-wrap')) $('ex-hand-wrap').hidden = eng !== 'decimer';
+    one.textContent = eng ? L(`识别框里的结构（${name}）`, `Read the boxed structure (${name})`) : L('识别框里的结构', 'Read the boxed structure');
+    one.disabled = !eng || ocsr.busy || state.running || !state.src || !state.crop;
+    const page = $('ex-page');
+    if (page) { page.hidden = $('ex-page-note').hidden = !O.pageReady(hl); page.disabled = page.hidden || ocsr.busy || state.running || !state.src; }
   }
   async function refreshOcsr() {
     if (!O) return;
@@ -221,18 +246,56 @@
     }
     return null;
   }
-  /** Send crops, wait for the computer, return MolNexTR's items in the same order. */
-  async function recognise(images, signal, say) {
-    let r = await umaCall('/uma/jobs', { method: 'POST', body: JSON.stringify(O.body(images)), signal });
-    const until = Date.now() + 5 * 60 * 1000;
+  /** Submit one job to the computer and wait for it (minutes is how long to wait); returns the finished job. */
+  async function runJob(req, name, signal, say, minutes = 5) {
+    let r = await umaCall('/uma/jobs', { method: 'POST', body: JSON.stringify(req), signal });
+    const until = Date.now() + minutes * 60 * 1000;
     while (r.status !== 'done' && r.status !== 'error') {
-      say?.(r.status === 'running' ? L('MolNexTR 正在识别结构…', 'MolNexTR is reading the structures…') : L(`MolNexTR 排队中，前面还有 ${Math.max(0, (r.position || 1) - 1)} 个任务…`, `MolNexTR: queued, ${Math.max(0, (r.position || 1) - 1)} jobs ahead…`));
-      if (Date.now() > until) throw new Error(L('MolNexTR 等了 5 分钟还没结果。', 'No answer from MolNexTR after 5 minutes.'));
+      say?.(r.status === 'running' ? L(`${name} 正在识别结构…`, `${name} is reading the structures…`) : L(`${name} 排队中，前面还有 ${Math.max(0, (r.position || 1) - 1)} 个任务…`, `${name}: queued, ${Math.max(0, (r.position || 1) - 1)} jobs ahead…`));
+      if (Date.now() > until) throw new Error(L(`${name} 等了 ${minutes} 分钟还没结果。`, `No answer from ${name} after ${minutes} minutes.`));
       await sleep(1200, signal);
       r = await umaCall(`/uma/jobs/${r.id}`, { signal });
     }
-    if (r.status === 'error') throw new Error(r.error || L('MolNexTR 识别失败。', 'MolNexTR failed.'));
+    if (r.status === 'error') throw new Error(r.error || L(`${name} 识别失败。`, `${name} failed.`));
+    return r;
+  }
+  /** Send crops to one recogniser, wait for the computer, return its items in the same order. */
+  async function recognise(images, signal, say, eng = engine()) {
+    const r = await runJob(O.body(images, eng, { handDrawn: handOn(eng) }), O.engineName(eng), signal, say);
     return { items: r.result?.items || [], fake: !!r.result?.fake, cached: !!r.cached };
+  }
+  /** The page (or the boxed part of it) as bare base64 for DECIMER Segmentation: PNG, else JPEG, at most PAGE.maxBytes. */
+  function pageB64() {
+    const r = O.toPixels({ x: 0, y: 0, w: 1, h: 1 }, state.crop, state.src.width, state.src.height);
+    const fit = O.pageSize(r.sw, r.sh);
+    if (!fit) return null;
+    const c = document.createElement('canvas');
+    c.width = fit.w; c.height = fit.h;
+    const g = c.getContext('2d');
+    g.fillStyle = '#fff'; g.fillRect(0, 0, c.width, c.height);
+    g.drawImage(state.src, r.sx, r.sy, r.sw, r.sh, 0, 0, c.width, c.height);
+    for (const [type, q] of [['image/png'], ['image/jpeg', 0.9], ['image/jpeg', 0.75], ['image/jpeg', 0.6], ['image/jpeg', 0.45]]) {
+      const d = O.fromDataUrl(c.toDataURL(type, q));
+      if (d && d.bytes <= O.PAGE.maxBytes) return d.b64;
+    }
+    return null;
+  }
+  /** Numbered boxes on the preview for the structures DECIMER found (boxes are fractions of the full source). */
+  function markBoxes(mols) {
+    if (!state.src || canvas.hidden) return;
+    const g = canvas.getContext('2d');
+    g.fillStyle = '#fff'; g.fillRect(0, 0, canvas.width, canvas.height);
+    g.drawImage(state.src, 0, 0, canvas.width, canvas.height);
+    g.lineWidth = Math.max(2, canvas.width / 400);
+    g.font = `600 ${Math.max(12, Math.round(canvas.width / 60))}px system-ui, sans-serif`;
+    mols.forEach((m, i) => {
+      if (!m.box) return;
+      const [x0, y0, x1, y1] = m.box, x = x0 * canvas.width, y = y0 * canvas.height;
+      g.strokeStyle = 'rgb(176,132,40)'; g.strokeRect(x, y, (x1 - x0) * canvas.width, (y1 - y0) * canvas.height);
+      const t = String(m.label || i + 1), w = g.measureText(t).width + 8, hh = Math.max(16, canvas.width / 50);
+      g.fillStyle = 'rgb(176,132,40)'; g.fillRect(x, Math.max(0, y - hh), w, hh);
+      g.fillStyle = '#fff'; g.fillText(t, x + 4, Math.max(hh - 4, y - 4));
+    });
   }
   /** RDKit's canonical SMILES (null without RDKit or for what it cannot read): two answers agree when these match. */
   function canon(smiles) {
@@ -241,25 +304,26 @@
     try { m = R.get_mol(String(smiles)); return m && (!m.is_valid || m.is_valid()) ? m.get_smiles() : null; } catch { return null; } finally { m?.delete?.(); }
   }
   const sameMol = (a, b) => { const x = canon(a), y = canon(b); return x != null && x === y; };
-  /** The structure step of a run: crop every boxed molecule, one MolNexTR job, then decide molecule by molecule. */
+  /** The structure step of a run: crop every boxed molecule, one job for the recogniser, then decide molecule by molecule. */
   async function structureStep(result, signal) {
+    const eng = engine(), name = O.engineName(eng);
     const { targets, skipped } = O.targets(result);
-    if (!targets.length) { result.notes.push({ zh: 'MolNexTR 没有用上：模型没给出结构的位置。', en: 'MolNexTR was not used: the model gave no positions for the structures.' }); return; }
+    if (!targets.length) { result.notes.push({ zh: `${name} 没有用上：模型没给出结构的位置。`, en: `${name} was not used: the model gave no positions for the structures.` }); return; }
     // crops that do not fit what is left of one job's size limit are tried again smaller; the rest are counted
     const { sent, images, dropped } = O.pack(targets, (t, maxBytes, side) => cropB64(O.toPixels(O.padBox(O.normBox(t.box)), state.crop, state.src.width, state.src.height), maxBytes, side));
     const leftZh = [skipped ? `另有 ${skipped} 个超出一次的上限` : '', dropped ? `${dropped} 个裁不出来或超出一次的大小上限` : ''].filter(Boolean).join('，');
     const leftEn = [skipped ? `${skipped} more were over one job’s limit` : '', dropped ? `${dropped} could not be cropped or did not fit one job’s size limit` : ''].filter(Boolean).join('; ');
-    if (!images.length) { result.notes.push({ zh: `MolNexTR 没有用上：${leftZh}，没送。结构用的是视觉模型的答案。`, en: `MolNexTR was not used: ${leftEn}, so nothing was sent. The structures are the vision model’s.` }); return; }
-    status(L(`正在把 ${images.length} 个结构交给 MolNexTR…`, `Sending ${images.length} structures to MolNexTR…`));
+    if (!images.length) { result.notes.push({ zh: `${name} 没有用上：${leftZh}，没送。结构用的是视觉模型的答案。`, en: `${name} was not used: ${leftEn}, so nothing was sent. The structures are the vision model’s.` }); return; }
+    status(L(`正在把 ${images.length} 个结构交给 ${name}…`, `Sending ${images.length} structures to ${name}…`));
     await rdkit();
-    const got = await recognise(images, signal, status);
-    sent.forEach((t, i) => { for (const m of t.mols) O.apply(m, O.decide(m.smiles, got.items[i], sameMol), got.items[i]); });
+    const got = await recognise(images, signal, status, eng);
+    sent.forEach((t, i) => { for (const m of t.mols) O.apply(m, O.decide(m.smiles, got.items[i], sameMol, eng), got.items[i], eng); });
     // every other molecule says where its SMILES came from too
     for (const rx of result.reactions) for (const m of [...rx.reactants, ...rx.products]) if (!m.source) m.source = rx.source === 'rtable' && rx.kind === 'variant' ? 'rule' : m.from ? 'pubchem' : 'vision';
     for (const m of result.molecules) if (!m.source) m.source = m.from ? 'pubchem' : 'vision';
     const n = O.tally(sent.map((t) => t.mols[0])); // per structure sent, not per copy in the table
-    result.notes.push({ zh: `MolNexTR 识别了 ${images.length} 个结构${leftZh ? `（${leftZh}，没送）` : ''}：两者一致 ${n.both} 个，用 MolNexTR 的 ${n.molnextr} 个，保留视觉模型的 ${n.vision} 个${n.disagree ? `，其中 ${n.disagree} 个两边不一样，表里标出来了` : ''}。${got.fake ? '（测试用的假结果）' : ''}`,
-      en: `MolNexTR read ${images.length} structures${leftEn ? ` (${leftEn}; not sent)` : ''}: ${n.both} agree, ${n.molnextr} use MolNexTR, ${n.vision} keep the vision model’s answer${n.disagree ? `; ${n.disagree} differ and are flagged in the table` : ''}.${got.fake ? ' (fake test results)' : ''}` });
+    result.notes.push({ zh: `${name}${handOn(eng) ? '（手写模型）' : ''} 识别了 ${images.length} 个结构${leftZh ? `（${leftZh}，没送）` : ''}：两者一致 ${n.both} 个，用 ${name} 的 ${n[eng] || 0} 个，保留视觉模型的 ${n.vision} 个${n.disagree ? `，其中 ${n.disagree} 个两边不一样，表里标出来了` : ''}。${got.fake ? '（测试用的假结果）' : ''}`,
+      en: `${name}${handOn(eng) ? ' (hand-drawn model)' : ''} read ${images.length} structures${leftEn ? ` (${leftEn}; not sent)` : ''}: ${n.both} agree, ${n[eng] || 0} use ${name}, ${n.vision} keep the vision model’s answer${n.disagree ? `; ${n.disagree} differ and are flagged in the table` : ''}.${got.fake ? ' (fake test results)' : ''}` });
   }
 
   // ── 读图 ────────────────────────────────────────────────────────────────
@@ -518,7 +582,7 @@
       if (useOcsr) {
         try { await structureStep(result, signal); } catch (e) {
           if (e.name === 'AbortError') throw e;
-          result.notes.push({ zh: `MolNexTR 这一步没成：${e.message}。结构用的是视觉模型的答案。`, en: `The MolNexTR step failed: ${e.en || e.message}. The structures are the vision model’s.` });
+          result.notes.push({ zh: `结构识别（${O.engineName(engine())}）这一步没成：${e.message}。结构用的是视觉模型的答案。`, en: `The structure-recognition step (${O.engineName(engine())}) failed: ${e.en || e.message}. The structures are the vision model’s.` });
         }
       }
       step('merge', { status: 'done', ms: performance.now() - t0, reply: X.toJSON(result), note: [L(`${result.reactions.length} 条反应，${result.molecules.length} 个单独的分子。`, `${result.reactions.length} reactions, ${result.molecules.length} standalone molecules.`), ...result.notes.map((n) => L(n.zh, n.en))].join(' ') });
@@ -552,26 +616,54 @@
   $('ex-stop').addEventListener('click', () => state.ctl?.abort());
   $('ex-net').addEventListener('change', (e) => { opts.net = e.target.checked; saveOpts(); });
   $('ex-ocsr')?.addEventListener('change', (e) => { opts.ocsr = e.target.checked; saveOpts(); });
-  // one boxed structure straight to MolNexTR: no AI key needed; the answer joins the standalone molecules
+  $('ex-engine')?.addEventListener('change', (e) => { opts.engine = e.target.value; saveOpts(); paintOcsr(); });
+  $('ex-hand')?.addEventListener('change', (e) => { opts.hand = e.target.checked; saveOpts(); });
+  const emptyResult = () => (state.result ||= { reactions: [], molecules: [], entities: [], notes: [] });
+  // one boxed structure straight to the recogniser: no AI key needed; the answer joins the standalone molecules
   $('ex-ocsr-one')?.addEventListener('click', async () => {
-    if (!laneReady() || !state.src || !state.crop || ocsr.busy) return;
+    const eng = engine(), name = O.engineName(eng);
+    if (!eng || !state.src || !state.crop || ocsr.busy) return;
     ocsr.busy = true; paintOcsr();
     try {
       const b64 = cropB64(O.toPixels({ x: 0, y: 0, w: 1, h: 1 }, state.crop, state.src.width, state.src.height));
       if (!b64) throw new Error(L('框太小了，或者图太大，换一个框试试。', 'The box is too small or the image too large; try another box.'));
-      status(L('正在交给 MolNexTR…', 'Sending to MolNexTR…'));
+      status(L(`正在交给 ${name}…`, `Sending to ${name}…`));
       await rdkit();
-      const got = await recognise([b64], null, status);
+      const got = await recognise([b64], null, status, eng);
       const it = got.items[0];
-      if (!it?.ok || it.valid === false) throw new Error(L(`MolNexTR 没读出这个结构${it?.error ? `：${it.error}` : ''}。`, `MolNexTR could not read this structure${it?.error ? `: ${it.error}` : ''}.`));
-      if (!state.result) state.result = { reactions: [], molecules: [], entities: [], notes: [] };
-      // asked for by hand: MolNexTR's answer is used whatever its score (the score is shown next to it)
-      const m = O.apply({ label: '', smiles: '', name: '', role: 'other' }, { source: 'molnextr', smiles: it.canonical || it.smiles, alt: '', disagree: false, confidence: Number.isFinite(it.confidence) ? it.confidence : null, reason: 'boxed' }, it);
-      state.result.molecules.push(m);
+      if (!it?.ok || it.valid === false) throw new Error(L(`${name} 没读出这个结构${it?.error ? `：${it.error}` : ''}。`, `${name} could not read this structure${it?.error ? `: ${it.error}` : ''}.`));
+      // asked for by hand: the recogniser's answer is used whatever its score (the score is shown next to it)
+      const m = O.apply({ label: '', smiles: '', name: '', role: 'other' }, { source: eng, smiles: it.canonical || it.smiles, alt: '', disagree: false, confidence: Number.isFinite(it.confidence) ? it.confidence : null, reason: 'boxed' }, it, eng);
+      emptyResult().molecules.push(m);
       X.check(state.result, { validate });
       paintResult();
-      status(L(`MolNexTR 读出 ${it.canonical || it.smiles}（${it.formula || ''}，置信度 ${it.confidence != null ? it.confidence.toFixed(2) : '—'}）。加到了“单独的分子”里。${got.fake ? '（测试用的假结果）' : ''}`,
-        `MolNexTR read ${it.canonical || it.smiles} (${it.formula || ''}, confidence ${it.confidence != null ? it.confidence.toFixed(2) : '—'}); added to the standalone molecules.${got.fake ? ' (fake test result)' : ''}`));
+      status(L(`${name} 读出 ${it.canonical || it.smiles}（${it.formula || ''}，置信度 ${it.confidence != null ? it.confidence.toFixed(2) : '—'}）。加到了“单独的分子”里。${got.fake ? '（测试用的假结果）' : ''}`,
+        `${name} read ${it.canonical || it.smiles} (${it.formula || ''}, confidence ${it.confidence != null ? it.confidence.toFixed(2) : '—'}); added to the standalone molecules.${got.fake ? ' (fake test result)' : ''}`));
+      window.MolAstriaActivity?.('practice');
+    } catch (e) { status(errText(e), true); } finally { ocsr.busy = false; paintOcsr(); refreshOcsr(); }
+  });
+  // the whole page (or the boxed part) to DECIMER Segmentation + DECIMER: every structure, in reading order, no AI key
+  $('ex-page')?.addEventListener('click', async () => {
+    if (!O.pageReady(ocsr.health) || !state.src || ocsr.busy || state.running) return;
+    ocsr.busy = true; paintOcsr();
+    try {
+      const b64 = pageB64();
+      if (!b64) throw new Error(L('这一页太小，或者压缩后还是太大，框一部分再试。', 'The page is too small, or still too large after compression; box a part of it and try again.'));
+      status(L('正在把这一页交给 DECIMER…', 'Sending the page to DECIMER…'));
+      await rdkit();
+      const r = await runJob(O.pageBody(b64), 'DECIMER', null, status, 6);
+      const got = O.pageMolecules(r.result, state.crop);
+      const res = emptyResult();
+      const before = res.molecules.length;
+      got.mols.forEach((m, i) => { m.label = `D${before + i + 1}`; });
+      res.molecules.push(...got.mols);
+      X.check(res, { validate });
+      paintResult();
+      markBoxes(got.mols);
+      const more = [got.failed ? L(`${got.failed} 个没读出来`, `${got.failed} could not be read`) : '', got.dropped ? L(`${got.dropped} 个超出一页的上限没读`, `${got.dropped} over one page’s limit were skipped`) : ''].filter(Boolean).join(L('，', '; '));
+      status(got.found
+        ? L(`DECIMER 在这一页找到 ${got.found} 个结构，读出 ${got.mols.length} 个${more ? `（${more}）` : ''}，加到了“单独的分子”里，预览上标了编号。${r.result?.fake ? '（测试用的假结果）' : ''}`, `DECIMER found ${got.found} structures on the page and read ${got.mols.length}${more ? ` (${more})` : ''}; they are in the standalone molecules and numbered on the preview.${r.result?.fake ? ' (fake test results)' : ''}`)
+        : L('DECIMER 在这一页没找到结构。', 'DECIMER found no structures on this page.'), !got.found);
       window.MolAstriaActivity?.('practice');
     } catch (e) { status(errText(e), true); } finally { ocsr.busy = false; paintOcsr(); refreshOcsr(); }
   });
@@ -597,9 +689,11 @@
     const o = m.ocsr;
     const src = m.source && O ? h('div', { class: 'ex-src', 'data-src': m.source, 'data-disagree': o?.disagree && m.source !== 'both' && m.source !== 'manual' ? 'true' : 'false' },
       h('span', { class: 'ex-srctag', title: L('这个 SMILES 是谁给的', 'Where this SMILES came from'), text: O.sourceText(m.source, en) + (o?.confidence != null && m.source !== 'vision' && m.source !== 'manual' ? ` · ${o.confidence.toFixed(2)}` : '') }),
-      o?.alt ? h('button', { type: 'button', class: 'ex-swap', title: o.alt, text: m.source === 'molnextr' ? L('换回视觉模型的', 'Use the vision model’s') : L('换成 MolNexTR 的', 'Use MolNexTR’s'), onclick: () => { O.swap(m); after(); } }) : null,
-      o?.reason === 'failed' ? h('small', { text: L('MolNexTR 没读出来', 'MolNexTR could not read it') }) : null) : null;
-    return h('div', { class: 'ex-mol' }, thumb, h('div', { class: 'ex-mol-f' }, h('div', { class: 'ex-mol-top' }, lab, del), smi, src, m.name ? h('small', { text: m.name }) : null, m.from ? h('small', { class: 'ex-from', text: m.from }) : null));
+      o?.alt ? h('button', { type: 'button', class: 'ex-swap', title: o.alt, text: m.source !== 'vision' ? L('换回视觉模型的', 'Use the vision model’s') : L(`换成 ${O.engineName(o.engine || O.MODEL)} 的`, `Use ${O.engineName(o.engine || O.MODEL)}’s`), onclick: () => { O.swap(m); after(); } }) : null,
+      o?.reason === 'failed' ? h('small', { text: L(`${O.engineName(o.engine || O.MODEL)} 没读出来`, `${O.engineName(o.engine || O.MODEL)} could not read it`) }) : null) : null;
+    // a structure RDKit can draw can be opened in the Workbench (3D, formats, inputs for the Code Desk)
+    const wb = svg && O ? h('a', { class: 'ex-wb', href: O.workbenchUrl(m.smiles), target: '_blank', rel: 'noopener', title: L('在计算工作台里生成三维结构、换格式、写计算输入', 'Build 3D coordinates, convert formats and write inputs in the Workbench') }, L('在计算工作台打开', 'Open in Workbench'), ' ', ico()) : null;
+    return h('div', { class: 'ex-mol' }, thumb, h('div', { class: 'ex-mol-f' }, h('div', { class: 'ex-mol-top' }, lab, del), smi, src, m.name ? h('small', { text: m.name }) : null, m.from ? h('small', { class: 'ex-from', text: m.from }) : null, wb));
   }
   function condEditor(rx, i, ri) {
     const c = rx.conditions[i];
@@ -654,7 +748,7 @@
       h('span', { class: 'ex-level', 'data-level': 'high', text: `${L('高', 'High')} ${s.high}` }),
       h('span', { class: 'ex-level', 'data-level': 'medium', text: `${L('中', 'Medium')} ${s.medium}` }),
       h('span', { class: 'ex-level', 'data-level': 'low', text: `${L('低', 'Low')} ${s.low}` }),
-      state.demo ? h('span', { class: 'ex-demo-tag', text: L('示范：产率是编的', 'Demo: made-up yields') }) : null);
+      ...(state.demo ? [h('span', { class: 'ex-demo-tag', text: L('示范：产率是编的', 'Demo: made-up yields') })] : [])); // replaceChildren would print a null
   }
   function paintResult() {
     const r = state.result;

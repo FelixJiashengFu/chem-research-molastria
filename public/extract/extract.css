@@ -180,3 +180,15 @@ a:focus-visible,button:focus-visible,summary:focus-visible,input:focus-visible,s
 .ex-src[data-disagree=true] .ex-srctag{border-color:var(--gold);color:var(--gold-ink);background:var(--gold-soft)}
 .ex-swap{font:inherit;font-size:11.5px;padding:1px 8px;border-radius:999px;border:1px solid var(--line-strong);background:transparent;color:var(--accent-text);cursor:pointer}
 .ex-swap:hover{background:var(--accent-soft)}
+/* DECIMER：选识别模型、手写模型、整页找结构、送到计算工作台 */
+.ex-ocsr-opts{display:flex;flex-wrap:wrap;gap:6px 16px;font-size:13px;color:var(--ink-2)}
+.ex-ocsr-opts:empty{display:none}
+.ex-ocsr-opts label{display:inline-flex;align-items:center;gap:6px}
+#ex-engine-wrap{white-space:nowrap}
+.ex-ocsr-opts label[hidden]{display:none}
+.ex-ocsr-opts select{font:inherit;font-size:13px;padding:2px 6px;border-radius:8px;border:1px solid var(--line-strong);background:var(--paper);color:var(--ink)}
+.ex-ocsr-btns{display:flex;flex-wrap:wrap;gap:8px}
+.ex-ocsr-btns .ex-btn[hidden]{display:none}
+.ex-src[data-src=decimer] .ex-srctag{border-color:var(--info);color:var(--info)}
+.ex-wb{display:inline-flex;align-items:center;gap:4px;font-size:12px;color:var(--accent-text);text-decoration:none;margin-top:2px}
+.ex-wb:hover{text-decoration:underline}

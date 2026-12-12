@@ -1,14 +1,38 @@
-/* 文献信息抽取的“结构识别”一步：把图里每个结构的框裁下来交给站长电脑上的 MolNexTR（账号服务 /uma/jobs，
-   模型 molnextr、任务 ocsr），再决定每个分子用谁的答案。这里是纯逻辑，没有 DOM，tools/ocsr-test.mjs 测。
-   MolNexTR（Chen 等，J. Cheminform. 16, 141 (2024)；github.com/CYF2000127/MolNexTR，Apache-2.0）在站长电脑上作为
-   库调用，这个仓库里没有它的代码（tools/uma-server/THIRD-PARTY-molnextr.md）。
-   LIMITS 和 deploy/account-worker.js 的 OCSR、tools/uma-server/ocsr_backend.py 的常量是同一组数，ocsr-test 核对三处。 */
+/* 文献信息抽取的“结构识别”一步：把图里每个结构的框裁下来交给站长电脑上的识别模型（账号服务 /uma/jobs，
+   任务 ocsr），再决定每个分子用谁的答案；DECIMER 还能整页找结构（任务 docseg）。这里是纯逻辑，没有 DOM，
+   tools/ocsr-test.mjs 测。两个识别模型都在站长电脑上作为库调用，这个仓库里没有它们的代码：
+     MolNexTR（Chen 等，J. Cheminform. 16, 141 (2024)；github.com/CYF2000127/MolNexTR，Apache-2.0；THIRD-PARTY-molnextr.md）
+     DECIMER（Rajan 等，Nat. Commun. 14, 5045 (2023)；github.com/Kohulan/DECIMER-Image_Transformer 和
+       DECIMER-Image-Segmentation，MIT，模型 CC BY 4.0；tools/uma-server/THIRD-PARTY-decimer.md）
+   LIMITS 和 deploy/account-worker.js 的 OCSR、tools/uma-server/ocsr_backend.py 的常量是同一组数；PAGE 和
+   account-worker.js 的 DOCSEG、decimer_backend.py 的常量也是；ocsr-test 核对三处。 */
 (function (root) {
   'use strict';
 
-  const MODEL = 'molnextr', JOB = 'ocsr';
+  const MODEL = 'molnextr', JOB = 'ocsr', PAGE_JOB = 'docseg';
   const LIMITS = { maxImages: 8, maxBytes: 150000, maxTotal: 400000, maxSide: 2000, minSide: 16 };
   const COST = 1; // 每张图用掉一次今天的在线计算次数（账号服务 UMA_COST.ocsr）
+  // 整页（DECIMER Segmentation）：一张图最多 maxBytes，边长 minSide–maxSide，最多读 maxSegments 个结构，一页 4 次
+  const PAGE = { maxBytes: 400000, maxSide: 4000, minSide: 64, maxSegments: 24 };
+  const PAGE_COST = 4;
+  const PAGE_SIDE = 2400; // 浏览器送整页时最长边；PDF 那一页已经按这个大小渲染
+  // 两个识别模型。hand：有手写结构的模型；page：能整页找结构。名字两种语言一样。
+  const ENGINES = {
+    molnextr: { id: 'molnextr', name: 'MolNexTR', hand: false, page: false, url: 'https://github.com/CYF2000127/MolNexTR' },
+    decimer: { id: 'decimer', name: 'DECIMER', hand: true, page: true, url: 'https://decimer.ai' }
+  };
+  const engineName = (id) => ENGINES[id]?.name || String(id || '');
+  /** The engines a health answer of the account service says are ready, DECIMER first (it also reads pages). */
+  function readyEngines(health) {
+    if (!health?.online || !health.models) return [];
+    return ['decimer', 'molnextr'].filter((id) => health.models[id]?.ready && (health.models[id].jobs || ['ocsr']).includes(JOB));
+  }
+  /** The engine to use: the visitor's choice when it is ready, else the first ready one, else null. */
+  function pickEngine(health, wanted) {
+    const ready = readyEngines(health);
+    return ready.includes(wanted) ? wanted : ready[0] || null;
+  }
+  const pageReady = (health) => !!(health?.online && health.models?.decimer?.ready && (health.models.decimer.jobs || []).includes(PAGE_JOB));
   const CROP_SIDE = 1024; // 裁下来的图最长边；MolNexTR 自己会缩到 384 × 384
   // MolNexTR 的置信度是每个原子和键的分数的几何平均，没有在文献图上校准成“对的概率”。这两个阈值是经验值。
   const HIGH = 0.85, MID = 0.5;
@@ -71,8 +95,10 @@
   // 报错带两种语言：message 是中文，en 是英文（页面整页 translate="no"，i18n.js 不会翻译它）
   const err = (zh, en, code) => Object.assign(new Error(zh), { en, code });
 
-  /** The request body for one job; throws when the images break a limit (the service would refuse them anyway). */
-  function body(images) {
+  /** The request body for one job; throws when the images break a limit (the service would refuse them anyway).
+   *  engine: 'molnextr' (default) or 'decimer'; opts.handDrawn asks DECIMER for its hand-drawn model. */
+  function body(images, engine = MODEL, opts = {}) {
+    if (!ENGINES[engine]) throw err('没有这个识别模型', 'No such recognition model', 'engine');
     if (!Array.isArray(images) || !images.length) throw err('没有要识别的结构图', 'No structure images to read', 'none');
     if (images.length > LIMITS.maxImages) throw err(`一次最多识别 ${LIMITS.maxImages} 个结构`, `At most ${LIMITS.maxImages} structures in one job`, 'many');
     let total = 0;
@@ -83,8 +109,47 @@
       total += n;
     }
     if (total > LIMITS.maxTotal) throw err(`一次的结构图合起来最多 ${LIMITS.maxTotal} 字节`, `The structure images of one job may be at most ${LIMITS.maxTotal} bytes together`, 'total');
-    return { model: MODEL, job: JOB, params: { images } };
+    const params = { images };
+    if (opts.handDrawn) {
+      if (!ENGINES[engine].hand) throw err(`${engineName(engine)} 没有手写结构的模型`, `${engineName(engine)} has no model for hand-drawn structures`, 'hand');
+      params.hand_drawn = true;
+    }
+    return { model: engine, job: JOB, params };
   }
+
+  /** The request body for a whole page (DECIMER Segmentation); throws when the page breaks a limit. */
+  function pageBody(b64) {
+    if (typeof b64 !== 'string' || !/^(?:iVBORw0KGgo|\/9j\/)[A-Za-z0-9+/]*={0,2}$/.test(b64) || b64.length % 4) throw err('整页只能是 PNG 或 JPEG', 'The page must be PNG or JPEG', 'format');
+    if (b64Bytes(b64) > PAGE.maxBytes) throw err(`整页图片最多 ${PAGE.maxBytes} 字节`, `The page image may be at most ${PAGE.maxBytes} bytes`, 'big');
+    return { model: 'decimer', job: PAGE_JOB, params: { page: b64 } };
+  }
+  /** The output size of a page: longest side at most PAGE_SIDE, never upscaled; null when a side is under PAGE.minSide. */
+  function pageSize(w, h, max = PAGE_SIDE) {
+    const k = Math.min(1, max / Math.max(w, h));
+    const out = { w: Math.round(w * k), h: Math.round(h * k), k };
+    return out.w >= PAGE.minSide && out.h >= PAGE.minSide ? out : null;
+  }
+  /**
+   * A docseg result → standalone molecules for the table, in reading order, each with its box on the page that was
+   * sent (fractions) mapped back onto the full source when the visitor had boxed a part (crop). Items DECIMER could
+   * not read stay out of the table and are counted. Returns {mols, failed, found, read, dropped}.
+   */
+  function pageMolecules(result, crop) {
+    const c = crop || { x: 0, y: 0, w: 1, h: 1 };
+    const mols = [];
+    let failed = 0;
+    for (const it of result?.items || []) {
+      const b = it && normBox(it.box);
+      if (!it?.ok || it.valid === false || !(it.canonical || it.smiles)) { failed++; continue; }
+      const box = b ? { x: c.x + b.x * c.w, y: c.y + b.y * c.h, w: b.w * c.w, h: b.h * c.h } : null;
+      const m = { label: '', smiles: '', name: '', role: 'other', ...(box ? { box: [box.x, box.y, box.x + box.w, box.y + box.h].map((t) => Math.round(t * 1e5) / 1e5), page: true } : {}) };
+      apply(m, { source: 'decimer', smiles: String(it.canonical || it.smiles), alt: '', disagree: false, confidence: Number.isFinite(it.confidence) ? it.confidence : null, reason: 'page' }, it, 'decimer');
+      mols.push(m);
+    }
+    return { mols, failed, found: Number(result?.n_found) || mols.length + failed, read: (result?.items || []).length, dropped: Number(result?.n_dropped) || 0 };
+  }
+  /** The Workbench opened on one molecule (it builds 3D coordinates from ?smiles= and can pass them on to the Code Desk). */
+  const workbenchUrl = (smiles, base = '../workbench/') => `${base}?smiles=${encodeURIComponent(String(smiles || '').trim().slice(0, 400))}`;
 
   /**
    * The English line for an error of the account service's /uma/* on the site path, which sends only the Chinese
@@ -164,17 +229,20 @@
   }
 
   /**
-   * Which answer a molecule keeps. vision: the SMILES the vision model wrote (may be ""); item: MolNexTR's item for its
-   * crop; same(a, b) says whether two SMILES are the same molecule (RDKit canonical forms in the page).
-   *   - MolNexTR failed or wrote something RDKit cannot read  → the vision answer, nothing else.
-   *   - the vision answer has R groups ([*:n])                 → it stays (the R names matter); MolNexTR only cross-checks.
-   *   - both agree                                             → "both".
-   *   - MolNexTR at least HIGH                                 → MolNexTR, the vision answer kept as the alternative.
-   *   - no vision answer and MolNexTR at least MID             → MolNexTR.
-   *   - otherwise                                              → the vision answer, MolNexTR kept as the alternative.
-   * @returns {{source:'vision'|'molnextr'|'both', smiles:string, alt:string, disagree:boolean, confidence:number|null, reason:string}}
+   * Which answer a molecule keeps. vision: the SMILES the vision model wrote (may be ""); item: the recogniser's item
+   * for its crop; same(a, b) says whether two SMILES are the same molecule (RDKit canonical forms in the page); engine:
+   * which recogniser read it ('molnextr' or 'decimer'), the source of its answers.
+   *   - the recogniser failed or wrote something RDKit cannot read → the vision answer, nothing else.
+   *   - the vision answer has R groups ([*:n])                     → it stays (the R names matter); the recogniser only cross-checks.
+   *   - both agree                                                 → "both".
+   *   - the recogniser at least HIGH                               → the recogniser, the vision answer kept as the alternative.
+   *   - no vision answer and the recogniser at least MID           → the recogniser.
+   *   - otherwise                                                  → the vision answer, the recogniser's kept as the alternative.
+   * MolNexTR scores atoms and bonds, DECIMER the tokens of its SMILES; both are geometric means and neither is
+   * calibrated as a chance of being right, so the same two thresholds serve both.
+   * @returns {{source:'vision'|'molnextr'|'decimer'|'both', smiles:string, alt:string, disagree:boolean, confidence:number|null, reason:string}}
    */
-  function decide(vision, item, same = (a, b) => a === b) {
+  function decide(vision, item, same = (a, b) => a === b, engine = MODEL) {
     const v = String(vision || '').trim();
     const keep = (reason, extra = {}) => ({ source: 'vision', smiles: v, alt: '', disagree: false, confidence: null, reason, ...extra });
     if (!item || !item.ok || item.valid === false || !(item.canonical || item.smiles)) return keep('failed', { error: String(item?.error || '') });
@@ -184,16 +252,16 @@
     try { agree = !!v && !!same(v, o); } catch { agree = false; }
     if (agree) return { source: 'both', smiles: v, alt: '', disagree: false, confidence: conf, reason: 'agree' };
     if (v && DUMMY.test(v)) return keep('rgroups', { alt: o, disagree: !DUMMY.test(o), confidence: conf });
-    if (conf != null && conf >= HIGH) return { source: 'molnextr', smiles: o, alt: v, disagree: !!v, confidence: conf, reason: 'high' };
-    if (!v && conf != null && conf >= MID) return { source: 'molnextr', smiles: o, alt: '', disagree: false, confidence: conf, reason: 'fill' };
+    if (conf != null && conf >= HIGH) return { source: engine, smiles: o, alt: v, disagree: !!v, confidence: conf, reason: 'high' };
+    if (!v && conf != null && conf >= MID) return { source: engine, smiles: o, alt: '', disagree: false, confidence: conf, reason: 'fill' };
     return keep(conf == null ? 'unscored' : 'low', { alt: o, disagree: !!v, confidence: conf });
   }
 
-  /** Write a decision onto a molecule: smiles, source and what MolNexTR read (kept for the swap button and the export). */
-  function apply(m, d, item) {
+  /** Write a decision onto a molecule: smiles, source and what the recogniser read (kept for the swap button and the export). */
+  function apply(m, d, item, engine = MODEL) {
     m.smiles = d.smiles;
     m.source = d.source;
-    m.ocsr = { smiles: item?.ok ? String(item.canonical || item.smiles || '') : '', confidence: d.confidence, min: Number.isFinite(item?.min_confidence) ? item.min_confidence : null, alt: d.alt, disagree: d.disagree, reason: d.reason, ...(d.error ? { error: d.error } : {}) };
+    m.ocsr = { engine, smiles: item?.ok ? String(item.canonical || item.smiles || '') : '', confidence: d.confidence, min: Number.isFinite(item?.min_confidence) ? item.min_confidence : null, alt: d.alt, disagree: d.disagree, reason: d.reason, ...(d.error ? { error: d.error } : {}) };
     return m;
   }
 
@@ -204,13 +272,13 @@
     const was = m.smiles;
     m.smiles = o.alt;
     o.alt = was;
-    m.source = m.source === 'molnextr' ? 'vision' : 'molnextr';
+    m.source = m.source === 'vision' ? o.engine || MODEL : 'vision';
     return m;
   }
 
-  /** Counts for the note under the table. */
+  /** Counts for the note under the table: both, vision, disagree, failed, and one count per recogniser (molnextr, decimer). */
   function tally(mols) {
-    const t = { both: 0, molnextr: 0, vision: 0, disagree: 0, failed: 0 };
+    const t = { both: 0, molnextr: 0, decimer: 0, vision: 0, disagree: 0, failed: 0 };
     for (const m of mols) {
       if (!m.ocsr) continue;
       t[m.source] = (t[m.source] || 0) + 1;
@@ -223,6 +291,7 @@
   const SOURCE = {
     vision: ['视觉模型', 'Vision model'],
     molnextr: ['MolNexTR', 'MolNexTR'],
+    decimer: ['DECIMER', 'DECIMER'],
     both: ['两者一致', 'Both agree'],
     manual: ['手改', 'Edited'],
     pubchem: ['PubChem', 'PubChem'],
@@ -230,6 +299,6 @@
   };
   const sourceText = (s, en) => (SOURCE[s] ? SOURCE[s][en ? 1 : 0] : '');
 
-  const API = { MODEL, JOB, LIMITS, COST, CROP_SIDE, HIGH, MID, normBox, padBox, toPixels, fitSize, b64Bytes, fromDataUrl, body, errorEn, pack, cost, targets, decide, apply, swap, tally, SOURCE, sourceText };
+  const API = { MODEL, JOB, PAGE_JOB, LIMITS, COST, PAGE, PAGE_COST, PAGE_SIDE, ENGINES, CROP_SIDE, HIGH, MID, engineName, readyEngines, pickEngine, pageReady, normBox, padBox, toPixels, fitSize, b64Bytes, fromDataUrl, body, pageBody, pageSize, pageMolecules, workbenchUrl, errorEn, pack, cost, targets, decide, apply, swap, tally, SOURCE, sourceText };
   root.MolAstriaOCSR = API;
 })(typeof window !== 'undefined' ? window : globalThis);

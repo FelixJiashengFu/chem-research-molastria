@@ -7,6 +7,13 @@
 window.MOLASTRIA_UPDATES = {
   items: [
     {
+      id: 'decimer', date: '2026-12-12', path: 'extract/index.html', group: 'make', icon: 'extract',
+      zh: '文献抽取接上 DECIMER', en: 'DECIMER in the Literature Extractor',
+      note: ['整页 PDF 或图片里的结构一次找出来、转成 SMILES，不用 AI key；也认手写的结构', 'Every structure on a PDF page or image found and turned into SMILES at once, no AI key needed; hand-drawn structures too'],
+      more: ['DECIMER（Steinbeck 组，代码 MIT，模型 CC BY 4.0）跑在站长的电脑上：点“找出整页的结构”，它先把页面上每个结构切出来，再逐个转成 SMILES，按阅读顺序放进表里，预览上标出编号；结构识别可以在 DECIMER 和 MolNexTR 之间选，DECIMER 还有手写结构的模型。每个分子都能一键在计算工作台打开，生成三维结构、换格式、写计算输入。计算接口 /v1 也多了 docseg 这项计算。',
+        'DECIMER (Steinbeck lab; code MIT, models CC BY 4.0) runs on the site owner’s computer: press “Find every structure on the page” and it cuts out each structure on the page, turns each into SMILES, lists them in reading order and numbers them on the preview. Structure recognition can use DECIMER or MolNexTR, and DECIMER has a model for hand-drawn structures. Every molecule opens in the Workbench in one click for 3D coordinates, formats and calculation inputs. The compute API /v1 gains a docseg job too.'],
+    },
+    {
       id: 'dft-exc-history', date: '2026-12-06', path: 'dft/history/index.html', group: 'explore', icon: 'density',
       zh: 'E_xc 百年数学史转盘与 DFT 2026 前沿更新', en: 'E_xc Mathematical History Dial & 2026 DFT Frontier Update',
       note: ['七条路线、49 个节点、35 段完整推导与六语同步交互转盘接入 DFT 专题，正文与文献更新至 2026 年 12 月', 'Seven-route, 49-node, 6-language interactive rotating dial integrated into DFT, with chapters and 88 verified references updated through December 2026'],

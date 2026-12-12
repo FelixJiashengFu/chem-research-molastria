@@ -112,6 +112,23 @@ function fakeOcsr(images: string[]) {
   return { engine: "MolNexTR", version: "fake", weights: "", device: "cpu", items, n_ok: items.length };
 }
 
+/** DECIMER as server.py --fake answers it (decimer_backend.toy_ocsr / toy_page): crops read like MolNexTR's toy but
+ * with token scores (0.95; 0.42 for an image under 200 base64 characters) and an RDKit molfile; a page holds two
+ * structures, 4-bromoacetophenone and aspirin, at fixed places. */
+function fakeDecimer(images: string[], hand: boolean) {
+  const r = fakeOcsr(images);
+  const items = r.items.map((it) => {
+    const { n_atoms: _a, n_bonds: _b, atoms: _c, ...rest } = it;
+    return { ...rest, confidence: it.confidence === 0.42 ? 0.42 : 0.95, min_confidence: it.confidence === 0.42 ? 0.2 : 0.95, n_tokens: 18 };
+  });
+  return { ...r, engine: "DECIMER", reader: hand ? "hand-drawn" : "printed", items };
+}
+function fakePage(page: string) {
+  const mol = (smiles: string, formula: string, box: Record<string, number>, i: number) => ({ index: i, box, ok: true, smiles, molfile: "\n  fake\n\n  0  0  0  0  0  0  0  0  0  0999 V2000\nM  END\n", confidence: 0.95, min_confidence: 0.9, n_tokens: smiles.length, valid: true, canonical: smiles, formula, r_groups: 0 });
+  const items = [mol("CC(=O)c1ccc(Br)cc1", "C8H7BrO", { x: 0.08, y: 0.12, w: 0.34, h: 0.3 }, 0), mol("CC(=O)Oc1ccccc1C(=O)O", "C9H8O4", { x: 0.55, y: 0.14, w: 0.36, h: 0.32 }, 1)];
+  return { engine: "DECIMER", version: "fake", segmentation: "fake", device: "cpu", page: { format: page.startsWith("/9j/") ? "jpeg" : "png", width: 1200, height: 900 }, n_found: 2, n_read: 2, n_dropped: 0, n_ok: 2, items };
+}
+
 /** A result with the fields of API v3 for each job; the numbers are made up (fake: true). */
 function fakeResult(b: any) {
   const p = b.params || {}, job = b.job || "ipea", model = b.model || "uma-s-1p2p1";
@@ -119,6 +136,8 @@ function fakeResult(b: any) {
   const E = -2079.62, T = p.temperature ?? 298.15, kcal = 23.0605;
   if (job === "pmd") return { model, job, smiles: null, charge: 0, spin: null, params: p, seconds: 4.2, fake: true, ...fakeProtein(p) };
   if (job === "phon") return { model, job, smiles: null, charge: 0, spin: null, params: p, seconds: 1.4, fake: true, ...PHONON_CU, note: undefined };
+  if (job === "ocsr" && model === "decimer") return { model, job, smiles: null, charge: 0, spin: null, params: { ...(p.hand_drawn ? { hand_drawn: true } : {}), n_images: (p.images || []).length }, seconds: 1.1, fake: true, ...fakeDecimer(p.images || [], !!p.hand_drawn) };
+  if (job === "docseg") { const pg = fakePage(p.page || ""); return { model, job, smiles: null, charge: 0, spin: null, params: { page: { format: pg.page.format, width: pg.page.width, height: pg.page.height } }, seconds: 2.4, fake: true, ...pg }; }
   if (job === "ocsr") return { model, job, smiles: null, charge: 0, spin: null, params: { n_images: (p.images || []).length }, seconds: 0.8, fake: true, ...fakeOcsr(p.images || []) };
   if (job === "qflow" || job === "qslab") return { model, job, smiles: null, charge: 0, spin: null, params: p, seconds: 2.1, fake: true, ...fakeQuacc(b) };
   const base: any = { model, job, smiles: b.smiles ?? null, charge: b.charge ?? 0, spin: b.spin ?? 1, params: p, seconds: 1, fake: true, xyz };
@@ -184,7 +203,7 @@ globalThis.fetch = (async (input: Request | URL | string, init?: RequestInit) =>
   if (url.hostname === "uma.test") { // e2e: a pretend owner computer speaking API v3 (tools/uma-server --fake behaves the same)
     const geom = ["sp", "opt", "freq", "conf", "scan", "md", "rxn", "ts", "neb"], charged = [...geom, "ipea", "spin", "bde", "pa"], xtb = charged.filter((j) => j !== "ipea");
     const ids = { charged: ["uma-s-1p2p1", "uma-s-1p2", "uma-s-1p2p1-ft-d4rev", "allscaip-md-conserving-all-omol", "allscaip-md-direct-all-omol"], neutral: ["uma-s-1p1", "esen-sm-conserving-all-omol", "esen-sm-direct-all-omol", "esen-md-direct-all-omol", "mace-omol-0", "mace-off23-small", "mace-off23-medium", "mace-off23-large", "ani-2x", "gfn-ff"] };
-    const jobs: Record<string, string[]> = { ...Object.fromEntries(ids.charged.map((m) => [m, charged])), ...Object.fromEntries(ids.neutral.map((m) => [m, geom])), "mace-mdp": ["polar", "ir"], "gfn2-xtb": xtb, "gfn2-xtb-alpb-water": xtb, "gfn1-xtb": xtb, "openmm-amber14": ["pmd"], "quacc-gfn2": ["qflow"], "quacc-psi4": ["qflow"], "quacc-emt": ["qslab"], "aimnet2": [...geom, "pa"], "phonopy-emt": ["phon"], "molnextr": ["ocsr"] };
+    const jobs: Record<string, string[]> = { ...Object.fromEntries(ids.charged.map((m) => [m, charged])), ...Object.fromEntries(ids.neutral.map((m) => [m, geom])), "mace-mdp": ["polar", "ir"], "gfn2-xtb": xtb, "gfn2-xtb-alpb-water": xtb, "gfn1-xtb": xtb, "openmm-amber14": ["pmd"], "quacc-gfn2": ["qflow"], "quacc-psi4": ["qflow"], "quacc-emt": ["qslab"], "aimnet2": [...geom, "pa"], "phonopy-emt": ["phon"], "molnextr": ["ocsr"], "decimer": ["ocsr", "docseg"] };
     for (const m of ["uma-s-1p2p1", "uma-s-1p2", "uma-s-1p1"]) jobs[m] = [...jobs[m], "phon"]; // UMA's omat task: crystals
     if (url.pathname === "/health") return reply({ ok: true, ready: true, api: 3, model: "uma-s-1p2p1", gpu: "Test GPU", queue: 0, running: false, done: 0, cached: 0, models: Object.fromEntries(Object.entries(jobs).map(([id, j]) => [id, { ready: true, jobs: j, queue: 0, running: false }])) });
     if (url.pathname === "/jobs") {

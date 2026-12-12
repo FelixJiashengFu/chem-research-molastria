@@ -2,6 +2,7 @@
 
 ## 未发版
 
+- **DECIMER：** `run_calculation` 多了模型 `decimer`（DECIMER，MIT，模型 CC BY 4.0）和计算 `docseg`：结构图片识别成 SMILES（`ocsr`，可选手写结构的模型 `hand_drawn`），以及在一整页图片里找出每个结构并识别（`docseg`，4 次）。模型 23 个，计算 20 种。
 - **计算工具跟上计算接口：** `run_calculation` 能用的模型从 UMA、eSEN、AllScAIP、ANI-2x 增加到 22 个（加了 GFN2-xTB、GFN2-xTB + ALPB 水、GFN1-xTB、GFN-FF、OpenMM、quacc 三个、AIMNet2、phonopy-emt、MolNexTR、DBCata），计算种类从 11 种增加到 19 种（加了 ts、neb、pmd、qflow、qslab、phon、ocsr、adsgen）。
 - **资源目录与网站同步：** 从 214 条增加到 253 条（2026-11-10 新收录 psi4numpy、Psi4Education、Quirk、QuTiP、3Dmol.js、Mol*、ColabFold 等 14 条，又补上 PySCF、xTB、MACE、cclib、QCSchema、Software Heritage 等 23 条；2026-11-12 加了 Environ 和 VOTCA），仍是 17 类。
 
