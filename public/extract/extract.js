@@ -46,12 +46,14 @@
       h('h2', { class: 'ex-h2', id: 'ex-in-h', text: L('一、给它一张图', '1 · Give it a figure') }),
       h('div', { class: 'ex-grid' },
         h('div', { class: 'ex-left' },
-          h('div', { class: 'ex-drop', id: 'ex-drop', tabindex: '0', role: 'button', 'aria-label': L('选择或拖入图片、PDF', 'Choose or drop an image or PDF') },
+          h('div', { class: 'ex-drop', id: 'ex-drop', tabindex: '0', role: 'button', 'aria-labelledby': 'ex-drop-title ex-drop-formats' },
+            h('span', { class: 'cr-sr', id: 'ex-drop-sr', hidden: true, text: L('已载入图预览，拖一个框可只读其中一块', 'Loaded figure preview; drag a box to read only part of it') }),
             h('canvas', { id: 'ex-canvas', hidden: true, 'aria-label': L('图的预览，可以拖一个框只读其中一块', 'Figure preview; drag a box to read only part of it') }),
             h('div', { class: 'ex-sel', id: 'ex-sel', hidden: true }),
             h('div', { class: 'ex-drop-hint', id: 'ex-drop-hint' },
-              h('b', { text: L('把图拖到这里、粘贴截图，或点这里选文件', 'Drop a figure here, paste a screenshot, or click to choose a file') }),
-              h('small', { text: L('PNG、JPG、WebP 或 PDF。一张图里最好只有一个反应式和它的底物表。', 'PNG, JPG, WebP or PDF. One scheme with its scope table per figure works best.') })),
+              h('b', { id: 'ex-drop-title', text: L('把图拖到这里、粘贴截图，或点这里选文件', 'Drop a figure here, paste a screenshot, or click to choose a file') }),
+              ' ',
+              h('small', { id: 'ex-drop-formats', text: L('PNG、JPG、WebP 或 PDF。一张图里最好只有一个反应式和它的底物表。', 'PNG, JPG, WebP or PDF. One scheme with its scope table per figure works best.') })),
             h('input', { type: 'file', id: 'ex-file', accept: 'image/*,.pdf,application/pdf', hidden: true })
           ),
           h('div', { class: 'ex-tools' },
@@ -335,7 +337,7 @@
     const g = canvas.getContext('2d');
     g.fillStyle = '#fff'; g.fillRect(0, 0, canvas.width, canvas.height);
     g.drawImage(src, 0, 0, canvas.width, canvas.height);
-    canvas.hidden = false; $('ex-drop-hint').hidden = true; sel.hidden = true;
+    canvas.hidden = false; $('ex-drop-hint').hidden = true; $('ex-drop-sr').hidden = false; drop.setAttribute('aria-labelledby', 'ex-drop-sr'); drop.setAttribute('aria-describedby', 'ex-drop-formats'); sel.hidden = true;
     $('ex-clear').hidden = false; $('ex-clearsel').hidden = true;
     drop.dataset.has = 'true';
     paintOcsr();
@@ -414,7 +416,7 @@
   });
   $('ex-clear').addEventListener('click', () => {
     state.src = null; state.crop = null; state.pdf?.destroy?.(); state.pdf = null; showLow([]);
-    canvas.hidden = true; sel.hidden = true; $('ex-drop-hint').hidden = false; $('ex-clear').hidden = true; $('ex-clearsel').hidden = true; $('ex-pdfnav').hidden = true; delete drop.dataset.has;
+    canvas.hidden = true; sel.hidden = true; $('ex-drop-hint').hidden = false; $('ex-drop-sr').hidden = true; drop.setAttribute('aria-labelledby', 'ex-drop-title ex-drop-formats'); drop.removeAttribute('aria-describedby'); $('ex-clear').hidden = true; $('ex-clearsel').hidden = true; $('ex-pdfnav').hidden = true; delete drop.dataset.has;
     paintOcsr();
   });
   $('ex-prev').addEventListener('click', () => state.page > 1 && renderPage(state.page - 1));

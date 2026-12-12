@@ -635,13 +635,16 @@
   function roomRow(r) {
     const n = C.unread(prefs, r), here = r.id === S.cur && V.pane === 'room', name = title(r);
     const topic = C.roomTopic(r, en) || (r.kind === 'official' ? '' : r.owner_name ? t(`${r.owner_name} 开的房间`, `Opened by ${r.owner_name}`) : t('大家开的房间', 'Community room'));
-    const label = [name, r.closed ? t('已关闭', 'closed') : '', r.online ? t(`${r.online} 人在线`, `${r.online} online`) : '', n ? t(`${n} 条未读`, pl(n, 'unread message')) : ''].filter(Boolean).join(en ? ', ' : '，');
-    const a = h('a', { class: 'ch-room', href: C.roomHash(r.id), 'aria-label': label, 'aria-current': here ? 'true' : null, data: { room: r.id, kind: r.kind },
+    const a = h('a', { class: 'ch-room', href: C.roomHash(r.id), 'aria-current': here ? 'true' : null, data: { room: r.id, kind: r.kind },
       onclick: (e) => { if (e.metaKey || e.ctrlKey || e.shiftKey || e.button) return; e.preventDefault(); openRoom(r.id, { push: !isWide(), focus: true }); } },
       h('span', { class: 'ch-glyph', 'aria-hidden': 'true', style: r.kind === 'official' ? null : `--av:${C.avatarColor(r.owner || r.id)}` }, r.closed ? icon('lock', 17) : r.kind === 'official' ? icon(ICONS[r.id] ? r.id : 'hash', 19) : C.initial(name)),
-      h('span', { class: 'ch-room-l1' }, h('span', { class: 'ch-room-t', text: name }), r.n > 0 && r.last ? h('span', { class: 'ch-room-time', text: C.relTime(r.last, now(), en) }) : null),
+      h('span', { class: 'ch-room-l1' }, h('span', { class: 'ch-room-t', text: name }), r.n > 0 && r.last ? ' ' : null, r.n > 0 && r.last ? h('span', { class: 'ch-room-time', text: C.relTime(r.last, now(), en) }) : null),
+      ' ',
       h('span', { class: 'ch-room-l2' }, h('span', { class: 'ch-room-s', text: r.closed ? t('已关闭，只能阅读', 'Closed, read-only') : topic }),
-        r.online > 0 ? h('span', { class: 'ch-room-on', text: String(r.online) }) : null, n > 0 && !(here && looking()) ? h('span', { class: 'ch-badge', text: n > 99 ? '99+' : String(n) }) : null));
+        r.online > 0 ? ' ' : null,
+        r.online > 0 ? h('span', { class: 'ch-room-on' }, String(r.online), h('span', { class: 'cr-sr', text: t(' 人在线', ' online') })) : null,
+        n > 0 && !(here && looking()) ? ' ' : null,
+        n > 0 && !(here && looking()) ? h('span', { class: 'ch-badge' }, n > 99 ? '99+' : String(n), h('span', { class: 'cr-sr', text: t(' 条未读', n === 1 ? ' unread message' : ' unread messages') })) : null));
     if (n > 0 && !(here && looking())) a.dataset.unread = '';
     if (r.closed) a.dataset.closed = '';
     return h('li', null, a);
@@ -815,8 +818,11 @@
   }
   function quoteEl(reply, inert) {
     const who = nameOf(reply.name), gone = !reply.text;
-    return h(inert ? 'div' : 'button', { class: 'ch-quote', type: inert ? null : 'button', 'aria-label': inert ? null : t(`回复 ${who} 的消息，跳到原文`, `In reply to ${who}. Jump to the original`), onclick: inert ? null : () => jumpTo(reply.id) },
-      h('b', { text: who }), h('span', { text: gone ? t('原消息已经不在了', 'The original is gone') : reply.text }));
+    return h(inert ? 'div' : 'button', { class: 'ch-quote', type: inert ? null : 'button', onclick: inert ? null : () => jumpTo(reply.id) },
+      h('b', { text: who }),
+      ' ',
+      h('span', { text: gone ? t('原消息已经不在了', 'The original is gone') : reply.text }),
+      inert ? null : h('span', { class: 'cr-sr', text: t('，跳到原文', ' — Jump to the original') }));
   }
   function jumpTo(id) {
     const el = $(`m-${id}`);

@@ -87,11 +87,12 @@
   }
 
   // 中文书名一个字一行竖着排（不靠 writing-mode：有的字体没有竖排字宽，字会叠在一起）
+  let spineDescSeq = 0;
   function cjkStack(t, room) {
     const ch = Array.from(String(t).replace(/\s+/g, ''));
     const n = Math.max(3, Math.floor(room / 14.6));
     const shown = ch.length > n ? [...ch.slice(0, n - 1), '⋮'] : ch;
-    return `<span class="sp-t cjk" aria-hidden="true">${shown.map((c) => `<i>${esc(c)}</i>`).join('')}</span>`;
+    return `<span class="sp-t cjk">${shown.map((c) => `<i>${esc(c)}</i>`).join('')}</span>`;
   }
   function spineHtml(b, i) {
     const sp = C.spine(b.id, b);
@@ -107,12 +108,13 @@
     const t = cols === 2 && t0.length > cap * 2 + 2 ? t0.slice(0, cap * 2).replace(/\s+\S*$/, '') + '…' : t0;
     const st = it.s ? `<span class="sp-mark sp-${it.s}" aria-hidden="true"></span>` : '';
     const label = `${b.title}${b.a && !series ? ' · ' + b.a : ''}${it.s ? ' · ' + SN(it.s) : ''}`;
+    const descId = `sh-sp-d-${++spineDescSeq}`;
     return `<div class="sp-slot" data-id="${esc(b.id)}" style="--i:${i}"><button type="button" class="sp ${sp.light && !series ? 'sp-light' : ''} ${series ? 'sp-series' : ''} ${series ? "" : "sp-band" + sp.band}" data-id="${esc(b.id)}"
-      style="--w:${w}px;--h:${h}px;--bg:${series ? '#173f34' : sp.bg};--hi:${series ? '#25604d' : sp.hi}" aria-label="${esc(label)}" title="${esc(label)}">
+      style="--w:${w}px;--h:${h}px;--bg:${series ? '#173f34' : sp.bg};--hi:${series ? '#25604d' : sp.hi}" aria-describedby="${descId}" title="${esc(label)}">
       ${series ? `<span class="sp-vol">${String(b.vol).padStart(2, '0')}</span>` : ''}
       ${cjk(t0) ? cjkStack(t0, h - (series ? 66 : 62)) : `<span class="sp-t ${cols === 2 ? 'two' : ''}">${esc(t)}</span>`}
       ${series ? '<span class="sp-star" aria-hidden="true"></span>' : `<span class="sp-a ${cjk(b.a) ? 'cjk' : ''}">${esc(surname(b.a))}</span>`}
-      ${b.free ? '<span class="sp-free" aria-hidden="true"></span>' : ''}${st}</button></div>`;
+      ${b.free ? '<span class="sp-free" aria-hidden="true"></span>' : ''}${st}</button><span class="cr-sr" id="${descId}">${esc(label)}</span></div>`;
   }
   function faceHtml(b, i) {
     const it = C.item(state, b.id) || {};

@@ -64,11 +64,12 @@
     ].join('');
     const url = pageUrl(v);
     const where = v.p === 'yt' ? '在 YouTube 打开' : '在哔哩哔哩打开';
-    const action = canEmbed(v) ? `<button type="button" class="vd-cover" data-play="${esc(v.id)}" aria-label="${en ? 'Play here: ' : '在本页播放：'}${esc(v.title)}">`
-      : `<a class="vd-cover" href="${esc(url)}" target="_blank" rel="noopener noreferrer" aria-label="${en ? 'Open the video: ' : '打开原视频：'}${esc(v.title)}">`;
+    const action = canEmbed(v) ? `<button type="button" class="vd-cover" data-play="${esc(v.id)}">`
+      : `<a class="vd-cover" href="${esc(url)}" target="_blank" rel="noopener noreferrer">`;
     const close = canEmbed(v) ? '</button>' : '</a>';
+    const srAction = canEmbed(v) ? `<span class="cr-sr" translate="no" lang="${lang}">${en ? ' — Play here' : '，在本页播放'}</span>` : '';
     return `<article class="vd-card" id="v-${esc(v.id)}" data-id="${esc(v.id)}">
-  <div class="vd-media">${action}<img src="thumbs/${esc(v.id)}.jpg" data-remote="${esc(remoteThumb(v))}" alt="" width="320" height="180" loading="lazy" decoding="async" referrerpolicy="no-referrer"><span class="vd-ph" aria-hidden="true"><b translate="no">${esc(L(PLATFORM[v.p]))}</b><span translate="no">${esc(v.title)}</span></span>${play}${canEmbed(v) ? '' : `<span class="vd-out">${where}</span>`}${close}</div>
+  <div class="vd-media">${action}<img src="thumbs/${esc(v.id)}.jpg" data-remote="${esc(remoteThumb(v))}" alt="" width="320" height="180" loading="lazy" decoding="async" referrerpolicy="no-referrer"><span class="vd-ph"><b translate="no">${esc(L(PLATFORM[v.p]))}</b> <span translate="no">${esc(v.title)}</span></span>${play}${canEmbed(v) ? '' : `<span class="vd-out">${where}</span>`}${srAction}${close}</div>
   <h4><a href="${esc(url)}" target="_blank" rel="noopener noreferrer" translate="no" lang="${v.lang === 'zh' ? 'zh-CN' : esc(v.lang || 'en')}">${esc(v.title)}</a></h4>
   <p class="vd-channel" translate="no">${esc(v.channel)}</p>
   <p class="vd-facts" translate="no" lang="${lang}">${facts.map((f) => `<span>${esc(f)}</span>`).join('')}</p>
@@ -86,14 +87,29 @@
 
   // Covers: the copy saved at release time, then the platform's image, then a drawn placeholder.
   listEl.querySelectorAll('.vd-cover img').forEach((img) => {
+    const cover = img.closest('.vd-cover');
+    const ph = cover.querySelector('.vd-ph');
+    const loaded = () => {
+      if (ph) {
+        img.alt = ph.querySelector('span')?.textContent || '';
+        ph.hidden = true;
+      }
+      cover.classList.add('has-img');
+    };
     const fail = () => {
       const next = img.dataset.remote;
       if (next) { img.dataset.remote = ''; img.src = next; return; }
-      img.closest('.vd-cover').classList.add('no-img');
+      if (ph) ph.hidden = false;
+      cover.classList.remove('has-img');
+      cover.classList.add('no-img');
       img.remove();
     };
+    img.addEventListener('load', loaded);
     img.addEventListener('error', fail);
-    if (img.complete && !img.naturalWidth) fail();
+    if (img.complete) {
+      if (img.naturalWidth) loaded();
+      else fail();
+    }
   });
 
   listEl.addEventListener('click', (e) => {
