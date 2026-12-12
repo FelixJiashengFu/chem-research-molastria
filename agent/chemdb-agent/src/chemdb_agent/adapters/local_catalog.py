@@ -58,17 +58,22 @@ def _index(conn: sqlite3.Connection, manifest: dict[str, Any], records: list[Uni
         ),
     )
     conn.execute("DELETE FROM records WHERE shard_id = ?", (manifest["shard_id"],))
-    conn.executemany(
-        "INSERT OR REPLACE INTO records VALUES (?,?,?,?,?,?,?,?)",
-        [
+    rows = []
+    for i, r in enumerate(records):
+        atoms = r.atoms
+        rows.append(
             (
-                r.record_id, manifest["shard_id"], i, r.atoms.get_chemical_formula(),
-                "," + ",".join(sorted(set(r.atoms.get_chemical_symbols()))) + ",", len(r.atoms),
-                int(r.energy is not None), r.mix_key,
+                r.record_id,
+                manifest["shard_id"],
+                i,
+                atoms.get_chemical_formula(),
+                "," + ",".join(sorted(set(atoms.get_chemical_symbols()))) + ",",
+                len(atoms),
+                int(r.energy is not None),
+                r.mix_key,
             )
-            for i, r in enumerate(records)
-        ],
-    )
+        )
+    conn.executemany("INSERT OR REPLACE INTO records VALUES (?,?,?,?,?,?,?,?)", rows)
 
 
 def write_shard(

@@ -252,3 +252,98 @@ def test_extra_fields_rejected(si_atoms, lot, source):
         make_record(si_atoms, lot, source, bogus_field=1)
     with pytest.raises(ValidationError):
         LevelOfTheory(method="PBE", bogus=1)
+
+
+def test_atoms_parsed_once_across_readers(si_atoms, lot, source, monkeypatch, tmp_path):
+    from chemdb_agent import export, server
+    from chemdb_agent.adapters import local_catalog
+
+    calls = 0
+    real_parse = schema._parse_extxyz_frames
+
+    def spy_parse(text: str):
+        nonlocal calls
+        calls += 1
+        return real_parse(text)
+
+    monkeypatch.setattr(schema, "_parse_extxyz_frames", spy_parse)
+
+    rec = make_record(si_atoms, lot, source)
+    assert calls == 1
+
+    assert len(rec.atoms) == len(si_atoms)
+    assert rec.atoms.get_chemical_symbols() == si_atoms.get_chemical_symbols()
+    assert rec.is_periodic is True
+    summary = server._summary(rec)
+    assert summary["formula"] == si_atoms.get_chemical_formula()
+    assert summary["periodic"] is True
+    assert calls == 1
+
+    local_catalog.write_shard(
+        tmp_path,
+        source="materials_project",
+        dataset="SiTest",
+        dataset_id=1,
+        specification="pbe",
+        start=0,
+        records=[rec],
+        license="CC-BY-4.0",
+        level_of_theory={"method": "PBE"},
+    )
+    assert calls == 1
+
+    export.export_training_set([rec], tmp_path / "train.extxyz")
+    assert calls == 1
+
+    # rebuild_index deserializes 1 record from JSONL (1 parse) and indexes it without reparsing
+    assert local_catalog.rebuild_index(tmp_path) == 1
+    assert calls == 2
+
+
+def test_unified_record_frozen_mutation_safety_and_model_copy(si_atoms, water_atoms, lot, source, monkeypatch):
+    rec = make_record(si_atoms, lot, source)
+
+    with pytest.raises(ValidationError):
+        rec.structure = "mutated"
+
+    # PrivateAttr must not appear in serialized outputs
+    assert "_parsed_atoms" not in rec.model_dump()
+    assert "_parsed_atoms" not in rec.model_dump_json()
+
+    # Mutating returned Atoms must not affect cached state or is_periodic
+    mutated = rec.atoms
+    orig_pos0 = mutated.positions[0].copy()
+    mutated.set_pbc(False)
+    mutated.positions[0] += 10.0
+    mutated.info["dirty"] = "yes"
+
+    assert rec.is_periodic is True
+    fresh = rec.atoms
+    assert fresh is not mutated
+    assert bool(fresh.get_pbc().any()) is True
+    assert "dirty" not in fresh.info
+    assert fresh.positions[0] == pytest.approx(orig_pos0)
+
+    # model_copy with updated structure refreshes the cache without mutating the original
+    water_rec = make_record(water_atoms, lot, source, charge=0, multiplicity=1)
+    calls = 0
+    real_parse = schema._parse_extxyz_frames
+
+    def spy_parse(text: str):
+        nonlocal calls
+        calls += 1
+        return real_parse(text)
+
+    monkeypatch.setattr(schema, "_parse_extxyz_frames", spy_parse)
+
+    copied = rec.model_copy(update={"structure": water_rec.structure, "charge": 0, "multiplicity": 1})
+    assert copied.is_periodic is False
+    assert copied.atoms.get_chemical_symbols() == water_atoms.get_chemical_symbols()
+    assert calls == 1
+
+    # Subsequent reads on copied and original hit their respective caches
+    assert copied.is_periodic is False
+    assert len(copied.atoms) == len(water_atoms)
+    assert rec.is_periodic is True
+    assert rec.atoms.get_chemical_symbols() == si_atoms.get_chemical_symbols()
+    assert calls == 1

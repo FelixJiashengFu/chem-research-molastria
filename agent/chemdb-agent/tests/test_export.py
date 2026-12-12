@@ -139,3 +139,23 @@ def test_license_notes():
     assert any("相同许可" in n for n in notes)
     assert any("没有明确许可" in n for n in notes)
     assert len(notes) == 3
+
+
+def test_export_atoms_does_not_mutate_cached_record(tmp_path):
+    rec = crystal(0)
+    atoms, info = export._atoms(rec)
+    assert atoms.calc is not None
+    assert atoms.info["record_id"] == rec.record_id
+    assert info["record_id"] == rec.record_id
+
+    # Cached Atoms on rec must remain clean after export._atoms and export_training_set
+    clean = rec.atoms
+    assert clean.calc is None
+    assert "record_id" not in clean.info
+    assert rec.is_periodic is True
+
+    export.export_training_set([rec], tmp_path / "clean.extxyz")
+    clean_after = rec.atoms
+    assert clean_after.calc is None
+    assert "record_id" not in clean_after.info
+    assert rec.is_periodic is True
