@@ -28,7 +28,7 @@
        room    {room, msgs（最后 50 条，从旧到新）, more, online}      回答 join
        older   {room, msgs, more}                                    回答 more
        msg     {m, cid?}        房间里的每个连接；cid 只在发言人自己那一份里
-       act     {room, last, n}  不在那个房间的连接：那里有新消息
+       act     {room, last, n}  （兼容旧客户端，不再由 onSay 广播；房间计数改由 GET /chat/activity 同步）
        upd     {m}              一条消息变了（删除、被举报隐藏、站长恢复）
        rooms   {rooms}          房间建了、改了、关了、删了之后发给所有人
        pres    {room, online}   有人进出房间
@@ -69,7 +69,7 @@ const OWNED_FACTOR = 3;                                            // rooms one 
 const REPORTS_DAY = 20, HIDE_AT = 3;
 const IN_MAX = 80;                                                 // a Durable Object query takes at most 100 bound parameters
 const CACHED_ROOMS = 24, MAP_MAX = 5000;                           // what is kept in memory between two sleeps
-const SUMMARY_TTL = 30;
+const SUMMARY_TTL = 30, ACTIVITY_TTL = 10;
 const ADMIN_TTL_MS = 15 * 60_000;                                  // bounded revalidation window for admin privileges
 
 /** The official rooms: id, 中文 title, English title, 中文 topic, English topic. The order is the order on the page. */
@@ -949,8 +949,9 @@ export class Hub {
     }
     const msg = this.view([row], { known: quoted ? [quoted] : [] })[0];
     this.ensureIndex();
-    const there = JSON.stringify({ t: 'msg', m: msg }), elsewhere = JSON.stringify({ t: 'act', room: room.id, last: t, n: room.n });
-    for (const [x, b] of this.liveSockets) if (x !== ws) this.send(x, b.r === room.id ? there : elsewhere);
+    const there = JSON.stringify({ t: 'msg', m: msg });
+    const sockets = this.byRoom.get(room.id);
+    if (sockets) for (const x of sockets) if (x !== ws) this.send(x, there);
     this.send(ws, typeof m.cid === 'string' ? { t: 'msg', m: msg, cid: m.cid } : there);
   }
 
@@ -1214,6 +1215,15 @@ export class Hub {
       })
     };
   }
+  /** Compact activity counters for every room (read from memory after warm-up; no extra SQL queries). */
+  activity() {
+    this.ensureIndex();
+    const rooms = [];
+    for (const r of this.rooms().values()) {
+      rooms.push({ id: r.id, last: r.last, n: r.n, online: this.roomOnline.get(r.id) || 0 });
+    }
+    return { rooms };
+  }
   /** For the report mail: how many reported messages wait for an admin. */
   pending() { return { reports: this.openReports() }; }
   /** Drops sockets matching revoked session ids (or uid), or demotes revoked admin sockets. */
@@ -1284,6 +1294,7 @@ export class ChatHub {
   async fetch(request) {
     const path = new URL(request.url).pathname;
     if (path === '/summary') return Response.json(this.hub.summary());
+    if (path === '/activity') return Response.json(this.hub.activity());
     if (path === '/pending') return Response.json(this.hub.pending());
     if (path === '/reconcile' && request.method === 'POST') {
       await this.hub.reconcileSessions();
@@ -1362,18 +1373,20 @@ async function uidFor(env, email, t) {
 
 /** /chat/*. `h` are the account worker's helpers { fail, json, sha256, now, allow, visitorId }; this file imports nothing from it. */
 export async function chatRoute(request, env, cors, path, url, ip, h) {
-  if (request.method === 'GET' && path === '/chat/summary') {
-    // The home page asks this on every visit: the answer is kept at Cloudflare's edge for a while, and in the browser.
+  if (request.method === 'GET' && (path === '/chat/summary' || path === '/chat/activity')) {
+    const isActivity = path === '/chat/activity';
+    const ttl = isActivity ? ACTIVITY_TTL : SUMMARY_TTL;
+    // Cached at Cloudflare's edge and in the browser so room counters and the home card do not wake ChatHub per visitor.
     const out = (body, cache) => new Response(body, { headers: { ...cors, 'Content-Type': 'application/json; charset=utf-8', 'Cache-Control': cache } });
-    const fresh = `public, max-age=${SUMMARY_TTL}`;
+    const fresh = `public, max-age=${ttl}`;
     if (!chatOn(env)) return out('{"state":"off"}', fresh);
     try {
       const cache = globalThis.caches?.default; // absent in Deno and in the tests
-      const key = new Request(`${url.origin}/chat/summary`);
+      const key = new Request(`${url.origin}${path}`);
       const hit = cache && await cache.match(key);
       if (hit) return out(await hit.text(), fresh);
-      const res = await hubOf(env).fetch(new Request('https://chat/summary'));
-      if (!res.ok) throw new Error(`chat summary: HTTP ${res.status}`);
+      const res = await hubOf(env).fetch(new Request(isActivity ? 'https://chat/activity' : 'https://chat/summary'));
+      if (!res.ok) throw new Error(`chat ${isActivity ? 'activity' : 'summary'}: HTTP ${res.status}`);
       const body = await res.text();
       if (cache) await cache.put(key, new Response(body, { headers: { 'Content-Type': 'application/json', 'Cache-Control': fresh } }));
       return out(body, fresh);

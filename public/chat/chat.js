@@ -253,12 +253,34 @@
   }
 
   // ── Connection ─────────────────────────────────────────────────────────
-  let ws = null, wsToken = '', opened = false, retryTimer = 0, tickTimer = 0, sleepTimer = 0, lastFrame = 0, helloAt = 0;
+  let ws = null, wsToken = '', opened = false, retryTimer = 0, tickTimer = 0, sleepTimer = 0, activityTimer = 0, activityInFlight = false, lastFrame = 0, helloAt = 0;
   let lastUid = prefs.uid; // the account the drafts in this tab were typed under
+  function stopActivitySync() {
+    clearInterval(activityTimer);
+    activityTimer = 0;
+  }
+  function startActivitySync() {
+    if (activityTimer || !api || V.conn !== 'open' || V.asleep || document.visibilityState !== 'visible') return;
+    activityTimer = setInterval(syncActivity, 15000);
+  }
+  async function syncActivity() {
+    if (!api || activityInFlight || V.conn !== 'open' || V.asleep || document.visibilityState !== 'visible') return;
+    activityInFlight = true;
+    try {
+      const r = await fetch(`${api}/chat/activity`);
+      if (!r.ok) return;
+      const body = await r.json().catch(() => null);
+      if (!body || !Array.isArray(body.rooms)) return;
+      if (V.conn !== 'open' || V.asleep) return;
+      onFrame({ t: 'acts', rooms: body.rooms });
+    } catch { /* silent: next interval or reconnect will retry */ }
+    finally { activityInFlight = false; }
+  }
   function setConn(c) {
     V.conn = c;
     clearInterval(tickTimer);
     if (c === 'retry' || c === 'full') tickTimer = setInterval(renderStatus, 1000);
+    if (c === 'open') startActivitySync(); else stopActivitySync();
     renderStatus();
     if (!S.rooms.length) renderRooms();
     renderPlaceholder();
@@ -366,6 +388,7 @@
   document.addEventListener('visibilitychange', () => {
     clearTimeout(sleepTimer);
     if (document.visibilityState === 'hidden') {
+      stopActivitySync();
       sleepTimer = setTimeout(() => {
         if (document.visibilityState !== 'hidden') return;
         V.asleep = true;
@@ -375,7 +398,10 @@
       return;
     }
     if (V.asleep) reconnectNow();
-    else if (ws && ws.readyState === 1) { try { ws.send('ping'); } catch {} }
+    else {
+      if (ws && ws.readyState === 1) { try { ws.send('ping'); } catch {} }
+      if (V.conn === 'open') { syncActivity(); startActivitySync(); }
+    }
     seen();
   });
   addEventListener('online', () => { if (!ws && !V.asleep) reconnectNow(); });
@@ -398,6 +424,7 @@
       case 'older': if (ev.room === S.cur) renderLog('anchor'); break;
       case 'msg': onMsg(ev); break;
       case 'act': seen(); break;
+      case 'acts': seen(); if (S.cur && V.pane === 'room') renderHere(); break;
       case 'upd': onUpd(ev); break;
       case 'rooms': onRooms(ev); break;
       case 'pres': if (ev.room === S.cur) renderHere(); scheduleRooms(); renderStatus(); break;
@@ -574,6 +601,7 @@
     stashDraft();
     setScreen('list');
     scheduleRooms(); updateTitle();
+    syncActivity();
   }
   function showMod() {
     stashDraft();

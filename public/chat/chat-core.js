@@ -621,6 +621,24 @@
         room.last = Math.max(room.last, time(f.last)); room.n = Math.max(room.n, int(f.n));
         return { t: 'act', room: room.id };
       }
+      case 'acts': {
+        let changed = false;
+        for (const r of arr(f.rooms).slice(0, MAX_ROOMS)) {
+          if (!isObj(r)) continue;
+          const room = roomById(s, str(r.id));
+          if (!room) continue;
+          const last = Math.max(room.last, time(r.last));
+          const n = Math.max(room.n, int(r.n));
+          const online = r.online !== undefined ? int(r.online) : room.online;
+          if (last !== room.last || n !== room.n || online !== room.online) {
+            room.last = last;
+            room.n = n;
+            room.online = online;
+            changed = true;
+          }
+        }
+        return changed ? { t: 'acts' } : null;
+      }
       case 'upd': {
         const m = cleanMsg(f.m);
         if (!m) return null;
