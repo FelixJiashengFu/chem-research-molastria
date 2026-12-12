@@ -26,6 +26,7 @@
       <label class="button nmrium-file">${en ? 'Bruker folder' : 'Bruker 文件夹'}<input type="file" id="nmrium-folder" webkitdirectory multiple></label>
       <a class="button" href="${esc(N.BUILD.app)}" target="_blank" rel="noopener">${en ? 'Full window' : '整窗打开'} <i class="ico-ext" aria-hidden="true"></i></a></div>
     <p class="nmrium-status" id="nmrium-status" role="status" aria-live="polite">${esc(L(TX.loading))}</p>
+    <p class="nmrium-summary" id="nmrium-summary" aria-live="polite"></p>
     <p class="nmrium-phone">${en ? 'NMRium is built for a mouse and a wide screen; on a phone, use it to look rather than to process.' : 'NMRium 是给鼠标和大屏幕设计的；手机上适合看谱，处理谱图请用电脑。'}</p>
     <details class="nmrium-more" id="nmrium-more"><summary>${en ? 'What you can do here, data and licences' : '能做什么、数据和许可'}</summary>
       <div class="nmrium-notes">
@@ -50,7 +51,24 @@
     </details>`;
 
   const status = $('#nmrium-status');
+  const summaryEl = $('#nmrium-summary');
   const say = (text, kind = '') => { status.textContent = text; if (kind) status.dataset.kind = kind; else delete status.dataset.kind; };
+  const updateSummary = (data) => {
+    if (!summaryEl || !N.summarizeData) return;
+    const s = N.summarizeData(data);
+    if (!s) return;
+    if (s.count === 0) {
+      summaryEl.textContent = en ? 'No spectra loaded.' : '当前未载入谱图。';
+      return;
+    }
+    const parts = [];
+    if (s.nuclei.length) parts.push(s.nuclei.join(en ? ', ' : '、'));
+    if (s.activeTab) parts.push(en ? `active tab: ${s.activeTab}` : `当前标签：${s.activeTab}`);
+    const detail = parts.length ? (en ? ` (${parts.join(' · ')})` : `（${parts.join(' · ')}）`) : '';
+    summaryEl.textContent = en
+      ? `Loaded spectra: ${s.count}${detail}`
+      : `已载入谱图：${s.count} 张${detail}`;
+  };
 
   // ── iframe 和消息 ──────────────────────────────────────────────────────
   let ready = false, queue = null;
@@ -72,6 +90,7 @@
     } else if (m.kind === 'data-change') {
       const n = N.spectraCount(m.data); // 只数谱，供页面和测试看是不是载入了
       if (n != null) document.body.dataset.spectra = String(n);
+      updateSummary(m.data);
     } else if (m.kind === 'error') {
       const t = N.errorText(m.data);
       if (t) say(L(TX.error) + t, 'error');

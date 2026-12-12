@@ -84,6 +84,20 @@ test('localStorage helpers encode KAML recentProjectPaths and apply/clear preset
   api.clearRecentPreset(st);
   assert.equal(st.getItem('recentProjectPaths'), '[]');
   assert.equal(api.activePresetId(st), null);
+
+  // summarizeYaml + custom YAML storage round-trip
+  const sum = api.summarizeYaml(api.PRESETS[0].yaml);
+  assert.ok(sum.count >= 64 && sum.count % 64 === 0, 'parsed particle count');
+  assert.ok(Array.isArray(sum.species) && sum.species.length >= 1, 'parsed species list');
+  assert.ok(Array.isArray(sum.potentials) && sum.potentials.length >= 1, 'parsed potentials list');
+  assert.ok(sum.dimensions === '2D' || sum.dimensions === '3D', 'parsed dimensions');
+
+  const customYaml = api.PRESETS[0].yaml.replace(/count:\s*\d+/, 'count: 512');
+  api.applyCustomYamlToStorage(st, 'custom-test.yml', customYaml);
+  const stored = api.activeStoredYaml(st);
+  assert.equal(stored.filename, 'custom-test.yml');
+  assert.equal(stored.yaml, customYaml.trim());
+  assert.equal(api.summarizeYaml(stored.yaml).count, 512);
 });
 
 test('outer /particles/ page follows MolAstria HTML/CSS/nav conventions', () => {

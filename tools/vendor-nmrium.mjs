@@ -22,6 +22,8 @@
 //   4. no source maps; the wrapper's demo data (public/data) is not copied.
 //   5. a small build plugin lists the npm packages that end up in the bundle; their licences go to
 //      THIRD-PARTY-LICENSES.md next to the app.
+//   6. WCAG 2.2 accessible-name observer: labels icon-only buttons and role="button" controls inside NMRium
+//      (mapped by SVG path signature / title / data-icon / fallback) so screen readers announce every toolbar control.
 import { cpSync, rmSync, readFileSync, writeFileSync, readdirSync, statSync, existsSync, mkdtempSync, mkdirSync } from 'node:fs';
 import { join, dirname } from 'node:path';
 import { tmpdir } from 'node:os';
@@ -81,6 +83,80 @@ patch('src/NMRiumWrapper.tsx', `  return (
     <RootLayout style={styles.container}>`, `  // MolAstria: tell the embedding page that the listeners above are in place (effects run in order).
   useEffect(() => {
     events.trigger('ready', {} as never);
+  }, []);
+
+  // MolAstria: WCAG 2.2 accessible names for icon-only buttons and role="button" controls inside NMRium.
+  useEffect(() => {
+    const PATH_LABELS: Array<[string, string]> = [
+      ['M268 416h24', 'Delete spectrum'],
+      ['M320 400c-75.85', 'Hide all spectra'],
+      ['M572.52 241.4', 'Show all spectra'],
+      ['M24.1 10.06', 'File and import menu'],
+      ['M433.941 129.941', 'Save workspace locally in browser'],
+      ['M370 378c28.89', 'Workspace settings'],
+      ['M504 256c0 136.997', 'Help and information'],
+      ['M488 64h-8v20', 'Activity logs'],
+      ['M507.73 109.1', 'General settings'],
+      ['M464 32H48', 'Toggle fullscreen'],
+      ['M304 192v32', 'Zoom tool'],
+      ['M0 180V56', 'Full zoom out'],
+      ['M16 288c-8.8', 'Spectrum tools menu'],
+      ['M384 121.9', 'Export menu'],
+      ['M430.11 347.9', 'Toggle spectrum scale'],
+      ['M0 0h24v24H0z', 'Spectra display options'],
+      ['M487.4 315.7', 'Spectra panel settings'],
+    ];
+    const inferLabel = (el: HTMLElement): string => {
+      const own = (el.getAttribute('title') || el.getAttribute('data-testid') || '').trim();
+      if (own) return own;
+      if (el.id === 'windowButton') return 'Toggle fullscreen';
+      const paths = el.querySelectorAll('svg path');
+      for (let i = 0; i < paths.length; i++) {
+        const d = (paths[i].getAttribute('d') || '').trim();
+        for (const [prefix, label] of PATH_LABELS) {
+          if (d.startsWith(prefix)) return label;
+        }
+      }
+      const iconEl = el.querySelector('[data-icon]');
+      const icon = iconEl?.getAttribute('data-icon')?.trim();
+      if (icon) return icon.replace(/[-_]+/g, ' ');
+      const titled = el.closest('[title]')?.getAttribute('title')?.trim();
+      if (titled) return titled;
+      return 'NMRium toolbar control';
+    };
+    const labelAll = () => {
+      const nodes = document.querySelectorAll<HTMLElement>('button, [role="button"]');
+      for (let i = 0; i < nodes.length; i++) {
+        const el = nodes[i];
+        if (el.tagName === 'A' && !el.hasAttribute('href') && !el.hasAttribute('tabindex')) {
+          el.setAttribute('tabindex', '0');
+        }
+        const hasName = Boolean(
+          el.getAttribute('aria-label')?.trim() ||
+          el.getAttribute('aria-labelledby')?.trim() ||
+          el.textContent?.trim(),
+        );
+        if (!hasName) {
+          el.setAttribute('aria-label', inferLabel(el));
+        }
+        const svgs = el.querySelectorAll('svg');
+        for (let j = 0; j < svgs.length; j++) {
+          if (!svgs[j].hasAttribute('aria-hidden')) svgs[j].setAttribute('aria-hidden', 'true');
+        }
+      }
+    };
+    let raf = 0;
+    const schedule = () => {
+      if (raf) return;
+      raf = window.requestAnimationFrame(() => { raf = 0; labelAll(); });
+    };
+    labelAll();
+    const obs = new MutationObserver(schedule);
+    obs.observe(document.body, { childList: true, subtree: true, attributes: true, attributeFilter: ['aria-label', 'title'] });
+    return () => {
+      obs.disconnect();
+      if (raf) window.cancelAnimationFrame(raf);
+    };
   }, []);
 
   return (
@@ -147,6 +223,10 @@ html = html.replace(/\s*<link rel="manifest"[^>]*>/g, '').replace(/\s*<script id
   .replace('<head>', '<head>\n  <meta name="robots" content="noindex">').replace(/<title>[^<]*<\/title>/, '<title>NMRium</title>');
 if (html.includes('manifest.webmanifest') || html.includes('registerSW')) throw new Error('index.html still points at the PWA files');
 writeFileSync(join(out, 'index.html'), html);
+const builtJs = [...html.matchAll(/src="\.\/(assets\/[^"]+\.js)"/g)].map((m) => readFileSync(join(out, m[1]), 'utf8')).join('\n');
+if (!builtJs.includes('File and import menu') || !builtJs.includes('NMRium toolbar control')) {
+  throw new Error('NMRium a11y labeler patch missing from built bundle');
+}
 const wrapperLicense = readFileSync(join(src, 'LICENSE'), 'utf8').trim();
 writeFileSync(join(out, 'LICENSE.txt'), `NMRium wrapper ${TAG} (https://github.com/NFDI4Chem/nmrium-react-wrapper), built with NMRium ${nmrium}
 (https://github.com/cheminfo/nmrium, MIT). Built by tools/vendor-nmrium.mjs in the MolAstria repository, with the
