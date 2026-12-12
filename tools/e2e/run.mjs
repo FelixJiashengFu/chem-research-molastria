@@ -2764,37 +2764,40 @@ check('English address: hreflang alternates come from the build; at ?lang=en the
   await finish(p);
 });
 
-check('English early i18n boot: i18n/en.js starts fetching before i18n.js executes, with no duplicate requests and zero fetch in Chinese', async () => {
+check('English early i18n boot: i18n/en-core.js and section chunk start fetching before i18n.js executes, with no duplicate requests and zero fetch in Chinese', async () => {
   const p = await open();
-  let enReqs = 0;
-  p.on('request', (req) => { if (/\/i18n\/en\.js(\?|$)/.test(req.url())) enReqs++; });
+  const enReqs = [];
+  p.on('request', (req) => { const m = req.url().match(/\/i18n\/(en(?:-[a-z]+)?\.js)(?:\?|$)/); if (m) enReqs.push(m[1]); });
   await p.route(/\/i18n\.js(\?|$)/, async (route) => {
     const res = await route.fetch();
-    const body = `window.__i18nExecStart=performance.now();window.__hadEarlyI18n=!!window.__CHEM_I18N_SCRIPT__;\n${await res.text()}\nwindow.__i18nExecEnd=performance.now();`;
+    const body = `window.__i18nExecStart=performance.now();window.__hadEarlyI18n=Array.isArray(window.__CHEM_I18N_SCRIPTS__)&&window.__CHEM_I18N_SCRIPTS__.length>0;\n${await res.text()}\nwindow.__i18nExecEnd=performance.now();`;
     await route.fulfill({ response: res, body });
   });
   await go(p, '/index.html?lang=en');
   await p.waitForFunction(() => document.documentElement.lang === 'en' && !document.documentElement.dataset.i18n);
   const timing = await p.evaluate(() => {
-    const en = performance.getEntriesByType('resource').find((r) => /\/i18n\/en\.js(\?|$)/.test(r.name));
+    const chunks = performance.getEntriesByType('resource').filter((r) => /\/i18n\/en-[a-z]+\.js(\?|$)/.test(r.name));
     return {
       hadEarly: window.__hadEarlyI18n,
       i18nExecStart: window.__i18nExecStart,
       i18nExecEnd: window.__i18nExecEnd,
-      enStart: en ? en.startTime : null,
+      starts: chunks.map((c) => ({ name: c.name, start: c.startTime })),
     };
   });
-  assert.equal(enReqs, 1, 'exactly one request for i18n/en.js');
-  assert.equal(timing.hadEarly, true, 'early boot script created window.__CHEM_I18N_SCRIPT__ before i18n.js ran');
-  assert.ok(timing.enStart !== null && timing.enStart < timing.i18nExecStart, `i18n/en.js started at ${timing.enStart}ms, expected before i18n.js started at ${timing.i18nExecStart}ms`);
-  assert.ok(timing.enStart < timing.i18nExecEnd, `i18n/en.js started at ${timing.enStart}ms, expected before i18n.js finished at ${timing.i18nExecEnd}ms`);
+  assert.deepEqual([...enReqs].sort(), ['en-core.js', 'en-home.js'], 'exactly en-core.js and en-home.js requested with no duplicates or full en.js');
+  assert.equal(timing.hadEarly, true, 'early boot script created window.__CHEM_I18N_SCRIPTS__ before i18n.js ran');
+  assert.equal(timing.starts.length, 2, 'both chunk resource timings recorded');
+  for (const s of timing.starts) {
+    assert.ok(s.start < timing.i18nExecStart, `${s.name} started at ${s.start}ms, expected before i18n.js started at ${timing.i18nExecStart}ms`);
+    assert.ok(s.start < timing.i18nExecEnd, `${s.name} started at ${s.start}ms, expected before i18n.js finished at ${timing.i18nExecEnd}ms`);
+  }
   await finish(p);
 
   const zh = await open();
   let zhEnReqs = 0;
-  zh.on('request', (req) => { if (/\/i18n\/en\.js(\?|$)/.test(req.url())) zhEnReqs++; });
+  zh.on('request', (req) => { if (/\/i18n\/en(?:-[a-z]+)?\.js(\?|$)/.test(req.url())) zhEnReqs++; });
   await go(zh, '/index.html');
-  assert.equal(zhEnReqs, 0, 'Chinese page issues zero requests for i18n/en.js');
+  assert.equal(zhEnReqs, 0, 'Chinese page issues zero requests for i18n/en*.js');
   await finish(zh);
 });
 
@@ -3634,7 +3637,7 @@ check('quantum algorithms: ledger, map, circuit simulator, four demos, Shor calc
   assert.ok(await p.evaluate(() => document.documentElement.scrollWidth <= innerWidth), 'no sideways scroll');
   await finish(p);
   const e = await open();
-  await e.route('**/i18n/en.js', (route) => route.abort());
+  await e.route('**/i18n/en*.js', (route) => route.abort());
   await go(e, '/quantum/algorithms/index.html?lang=en');
   await e.waitForFunction(() => !document.documentElement.dataset.i18n);
   assert.equal(await e.title(), 'Quantum Algorithms · MolAstria');

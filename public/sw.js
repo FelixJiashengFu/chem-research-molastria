@@ -16,7 +16,7 @@ const KILL = false;
 const PAGES = `molastria-pages-${VERSION}`, ASSETS = `molastria-assets-${VERSION}`;
 const OFFLINE = new URL('offline.html', self.registration.scope).href;
 const I18N = new URL('i18n.js', self.registration.scope).href;
-const I18N_EN = new URL('i18n/en.js', self.registration.scope).href;
+const I18N_EN = new URL('i18n/en-core.js', self.registration.scope).href;
 const PINNED = new Set([OFFLINE, I18N, I18N_EN]);
 const NAV_WAIT = 3000, PAGE_MAX = 60, ASSET_MAX = 250;
 const PAGE = /(?:\/|\.html|\/[^/.]+)$/; // a directory, an .html file or an extensionless address

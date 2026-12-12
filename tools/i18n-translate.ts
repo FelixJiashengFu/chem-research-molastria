@@ -3,10 +3,13 @@
 //   ... tools/i18n-translate.ts --offline   only rebuild public/i18n/en.js from what en.json has (hand-filled values), no DeepSeek
 // Only empty values are sent; hand edits in en.json are never overwritten. Every answer must keep the
 // same {0} {1} … slots as its key, or it is retried on its own.
+import { CORE_SOURCES, CORE_HAND_FILES, SECTION_SOURCES, chunkForPage } from "./i18n-sections.mjs";
+
 const repo = new URL("../", import.meta.url);
 const enUrl = new URL("i18n/en.json", repo);
 const en: Record<string, string> = JSON.parse(await Deno.readTextFile(enUrl));
-const key = Deno.env.get("DEEPSEEK_API_KEY");
+const offline = Deno.args.includes("--offline");
+const key = offline ? undefined : Deno.env.get("DEEPSEEK_API_KEY");
 const todo = Object.keys(en).filter((k) => !en[k]);
 
 const SYSTEM = `You translate the user interface of MolAstria (molastria.com), a Chinese website for computational chemistry: a searchable catalogue of databases, software, tutorials, papers and open-source tools; an interactive resource network; a 25-chapter Chinese guide; a journal directory with a publishing guide; and an "AI Lab" for closed-loop discovery of lithium-battery electrolyte solvent molecules (LLM proposes molecules → RDKit filter → UMA machine-learned potential on Rowan → reliability layer → DFT verification).
@@ -64,6 +67,94 @@ else {
 }
 
 const filled = Object.fromEntries(Object.entries(en).filter(([, v]) => v));
+const sources: Record<string, string[]> = JSON.parse(await Deno.readTextFile(new URL("i18n/sources.json", repo)));
+const escJson = (obj: Record<string, string>) => JSON.stringify(obj).replace(/<\//g, "<\\/");
+const sortedObj = (entries: [string, string][]) => Object.fromEntries(entries.sort((a, b) => a[0] < b[0] ? -1 : a[0] > b[0] ? 1 : 0));
+
+// Verify every source recorded in i18n/sources.json is mapped to core or at least one section.
+const coreSourceSet = new Set(CORE_SOURCES);
+const allMappedSources = new Set<string>([...CORE_SOURCES, ...Object.values(SECTION_SOURCES).flat()]);
+const unmappedSources = new Set<string>();
+for (const list of Object.values(sources)) {
+  for (const s of list) if (!allMappedSources.has(s)) unmappedSources.add(s);
+}
+if (unmappedSources.size) {
+  throw new Error(`Unmapped i18n/sources.json entries: ${[...unmappedSources].sort().join(", ")}`);
+}
+
+// Helper to match hand-added entries (in i18n/en.json but absent from i18n/sources.json) against source files.
+const handKeys = Object.keys(filled).filter((k) => !(k in sources));
+const matchesText = (k: string, text: string) => {
+  const parts = k.split(/\{\d\}/).filter((p) => p.length > 0);
+  return parts.length > 0 && parts.every((p) => text.includes(p));
+};
+const readTextSafe = async (rel: string) => {
+  try { return await Deno.readTextFile(new URL(rel, repo)); } catch { return ""; }
+};
+
+// 1. Core bundle: entries from CORE_SOURCES plus hand-added entries referenced by CORE_HAND_FILES.
+const coreHandText = (await Promise.all(CORE_HAND_FILES.map(readTextSafe))).join("\n");
+const coreEntries: [string, string][] = [];
+const coreKeys = new Set<string>();
+for (const [k, v] of Object.entries(filled)) {
+  const srcs = sources[k];
+  if (srcs ? srcs.some((s) => coreSourceSet.has(s)) : matchesText(k, coreHandText)) {
+    coreEntries.push([k, v]);
+    coreKeys.add(k);
+  }
+}
+const coreDict = sortedObj(coreEntries);
+
+// 2. Per-section bundles: entries from SECTION_SOURCES[section] not in core, plus matching hand-added entries.
+const sectionDicts: Record<string, Record<string, string>> = {};
+for (const [section, srcList] of Object.entries(SECTION_SOURCES)) {
+  const srcSet = new Set(srcList);
+  const filePaths = srcList.filter((s) => /\.(?:html|js|mjs|ts)$/.test(s)).map((s) => s.startsWith("tools/") || s.startsWith("deploy/") ? s : `public/${s}`);
+  const secHandText = (await Promise.all(filePaths.map(readTextSafe))).join("\n");
+  const entries: [string, string][] = [];
+  for (const [k, v] of Object.entries(filled)) {
+    if (coreKeys.has(k)) continue;
+    const srcs = sources[k];
+    if (srcs ? srcs.some((s) => srcSet.has(s)) : (secHandText && matchesText(k, secHandText))) {
+      entries.push([k, v]);
+    }
+  }
+  sectionDicts[section] = sortedObj(entries);
+}
+
+// 3. Build-time coverage check: every translated key from each page or its scripts in i18n/sources.json
+//    must be present in en-core.js or that page's section chunk.
+const coveredByChunk = (chunk: string | null, k: string) => (k in coreDict) || Boolean(chunk && sectionDicts[chunk] && (k in sectionDicts[chunk]));
+const missingCoverage: string[] = [];
+for (const [k, srcs] of Object.entries(sources)) {
+  if (!(k in filled)) continue;
+  for (const s of srcs) {
+    if (!s.endsWith(".html")) continue;
+    const chunk = chunkForPage(s);
+    if (!coveredByChunk(chunk, k)) {
+      missingCoverage.push(`${s} (chunk=${chunk ?? "core-only"}): ${k.slice(0, 60)}`);
+    }
+  }
+}
+if (missingCoverage.length) {
+  throw new Error(`i18n bundle coverage check failed (${missingCoverage.length} missing):\n${missingCoverage.slice(0, 10).join("\n")}`);
+}
+
+// 4. Write public/i18n/en.js (compatibility aggregate), en-core.js, and en-<section>.js chunks.
 await Deno.mkdir(new URL("public/i18n/", repo), { recursive: true });
-await Deno.writeTextFile(new URL("public/i18n/en.js", repo), `/* Generated from i18n/en.json by tools/i18n-translate.ts. ${Object.keys(filled).length} strings. */\nwindow.CHEMHUB_I18N_EN=${JSON.stringify(filled).replace(/<\//g, "<\\/")};\n`);
-console.log(`public/i18n/en.js: ${Object.keys(filled).length} of ${Object.keys(en).length} strings translated`);
+await Deno.writeTextFile(
+  new URL("public/i18n/en.js", repo),
+  `/* Generated from i18n/en.json by tools/i18n-translate.ts. ${Object.keys(filled).length} strings. */\nwindow.CHEMHUB_I18N_EN=${escJson(filled)};\n`,
+);
+await Deno.writeTextFile(
+  new URL("public/i18n/en-core.js", repo),
+  `/* Generated from i18n/en.json and i18n/sources.json by tools/i18n-translate.ts. ${Object.keys(coreDict).length} core strings. */\n(window.__CHEM_I18N_CHUNKS__=window.__CHEM_I18N_CHUNKS__||[]).push(${escJson(coreDict)});\n`,
+);
+for (const [section, dict] of Object.entries(sectionDicts)) {
+  await Deno.writeTextFile(
+    new URL(`public/i18n/en-${section}.js`, repo),
+    `/* Generated from i18n/en.json and i18n/sources.json by tools/i18n-translate.ts. ${Object.keys(dict).length} ${section} strings. */\n(window.__CHEM_I18N_CHUNKS__=window.__CHEM_I18N_CHUNKS__||[]).push(${escJson(dict)});\n`,
+  );
+}
+console.log(`public/i18n/en.js: ${Object.keys(filled).length} of ${Object.keys(en).length} strings translated; en-core.js: ${Object.keys(coreDict).length}; ${Object.keys(sectionDicts).length} section chunks`);
+

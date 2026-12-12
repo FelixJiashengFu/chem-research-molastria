@@ -8,7 +8,8 @@ import { chromium } from 'playwright-core';
 const files = new Map([
   ['/sw.js', ['text/javascript', 'sw.js']],
   ['/i18n.js', ['text/javascript', 'i18n.js']],
-  ['/i18n/en.js', ['text/javascript', 'i18n/en.js']],
+  ['/i18n/en-core.js', ['text/javascript', 'i18n/en-core.js']],
+  ['/i18n/en-home.js', ['text/javascript', 'i18n/en-home.js']],
   ['/offline.html', ['text/html', 'offline.html']],
 ].map(([path, [type, file]]) => [path, [type, readFileSync(new URL(`../../public/${file}`, import.meta.url))]]));
 let chapterStatus = 200;
@@ -47,7 +48,10 @@ try {
   await page.waitForFunction(() => navigator.serviceWorker.controller);
   const cached = (path) => page.waitForFunction(async (key) => Boolean(await caches.match(key)), path);
   await cached('/i18n.js');
-  await cached('/i18n/en.js');
+  await cached('/i18n/en-core.js');
+  const homeChunk = await page.evaluate(() => fetch('/i18n/en-home.js').then((r) => r.text()));
+  assert.match(homeChunk, /__CHEM_I18N_CHUNKS__/);
+  await cached('/i18n/en-home.js');
   await page.goto(`${site}/chapter/`);
   await cached('/chapter/index.html');
   const lesson = () => page.evaluate(() => fetch('/assets/lesson.js').then((r) => r.text()));
