@@ -137,17 +137,26 @@ function randomToken() {
 }
 
 // ── rate limits ─────────────────────────────────────────────────────────
+/** Prepared statement that adds `cost` uses to this window's count and returns `{ n, reset }`. */
+function bumpStmt(env, key, seconds, cost = 1, t = now()) {
+  return env.DB.prepare(
+    'INSERT INTO throttle (key, n, reset) VALUES (?1, ?4, ?2) ON CONFLICT(key) DO UPDATE SET n = CASE WHEN reset < ?3 THEN ?4 ELSE n + ?4 END, reset = CASE WHEN reset < ?3 THEN ?2 ELSE reset END RETURNING n, reset'
+  ).bind(key, t + seconds, t, cost);
+}
+/** Adds `cost` uses to this window's count and returns `{ n, reset }`. */
+async function bumpWindow(env, key, seconds, cost = 1) {
+  return await bumpStmt(env, key, seconds, cost).first();
+}
 /** Adds `cost` uses to this window's count and returns the new count. */
 async function bump(env, key, seconds, cost = 1) {
-  const t = now();
-  const row = await env.DB.prepare(
-    'INSERT INTO throttle (key, n, reset) VALUES (?1, ?4, ?2) ON CONFLICT(key) DO UPDATE SET n = CASE WHEN reset < ?3 THEN ?4 ELSE n + ?4 END, reset = CASE WHEN reset < ?3 THEN ?2 ELSE reset END RETURNING n'
-  ).bind(key, t + seconds, t, cost).first();
-  return row.n;
+  return (await bumpWindow(env, key, seconds, cost)).n;
 }
 async function allow(env, key, limit, seconds) { return (await bump(env, key, seconds)) <= limit; }
+function refundStmt(env, key, cost = 1) {
+  return env.DB.prepare('UPDATE throttle SET n = MAX(n - ?2, 0) WHERE key = ?1').bind(key, cost);
+}
 async function refund(env, key, cost = 1) { // give back the uses counted by allow() / bump() for a request that was not served
-  await env.DB.prepare('UPDATE throttle SET n = MAX(n - ?2, 0) WHERE key = ?1').bind(key, cost).run().catch(() => {});
+  await refundStmt(env, key, cost).run().catch(() => {});
 }
 
 // ── Stripe (read-only restricted key: Customers, Checkout Sessions, Subscriptions) ──
@@ -270,15 +279,18 @@ async function grantOf(env, email) {
   return resolveGrant(null, cards, t);
 }
 
-/** What this email may use: its own subscription, a gift of Pro, or a seat in someone's team. */
-async function access(env, email) {
-  const t = now();
-  const [accRes, grantRes, cardsRes, memRes] = await env.DB.batch([
-    env.DB.prepare('SELECT * FROM accounts WHERE email = ?1').bind(email),
-    env.DB.prepare('SELECT source, expires FROM grants WHERE email = ?1 AND (expires IS NULL OR expires > ?2)').bind(email, t),
-    env.DB.prepare('SELECT days, redeemed_at FROM cards WHERE redeemed_by = ?1 AND revoked = 0 ORDER BY redeemed_at, code').bind(email),
-    env.DB.prepare('SELECT m.owner, a.email, a.plan, a.seats, a.cycle, a.renews, a.status, a.customers, a.checked FROM members m LEFT JOIN accounts a ON a.email = m.owner WHERE m.member = ?1').bind(email)
-  ]);
+/** The four entitlement queries for an account, bound either directly or via a token primary-key subquery. */
+function accessStmts(env, emailExpr, args, t) {
+  const tIdx = args.length + 1;
+  return [
+    env.DB.prepare(`SELECT * FROM accounts WHERE email = ${emailExpr}`).bind(...args),
+    env.DB.prepare(`SELECT source, expires FROM grants WHERE email = ${emailExpr} AND (expires IS NULL OR expires > ?${tIdx})`).bind(...args, t),
+    env.DB.prepare(`SELECT days, redeemed_at FROM cards WHERE redeemed_by = ${emailExpr} AND revoked = 0 ORDER BY redeemed_at, code`).bind(...args),
+    env.DB.prepare(`SELECT m.owner, a.email, a.plan, a.seats, a.cycle, a.renews, a.status, a.customers, a.checked FROM members m LEFT JOIN accounts a ON a.email = m.owner WHERE m.member = ${emailExpr}`).bind(...args)
+  ];
+}
+/** Resolves entitlement rows from `accessStmts` and refreshes stale Stripe caches when needed. */
+async function resolveAccess(env, email, [accRes, grantRes, cardsRes, memRes], t) {
   const accRow = accRes.results[0] || null;
   const grant = resolveGrant(grantRes.results[0] || null, cardsRes.results, t);
   const m = memRes.results[0] || null;
@@ -300,6 +312,12 @@ async function access(env, email) {
     if (team.plan === 'team') return { ...team, email, customers: '[]', pro: true, role: 'member', owner: m.owner };
   }
   return { ...own, pro: false, role: 'free' };
+}
+/** What this email may use: its own subscription, a gift of Pro, or a seat in someone's team. */
+async function access(env, email) {
+  const t = now();
+  const res = await env.DB.batch(accessStmts(env, '?1', [email], t));
+  return resolveAccess(env, email, res, t);
 }
 
 // ── one-off purchases (sections sold once, outside Pro) ─────────────────
@@ -488,12 +506,28 @@ async function createSession(env, email) {
   return token;
 }
 const bearer = (request) => /^Bearer\s+(\S+)$/.exec(request.headers.get('Authorization') || '')?.[1] || '';
+const SESSION_EMAIL_SQL = '(SELECT email FROM sessions WHERE hash = ?1 AND expires > ?2)';
 async function signedIn(env, request) {
   const token = bearer(request);
   if (!token) throw fail(401, '请先登录 MolAstria Pro');
   const row = await env.DB.prepare('SELECT email FROM sessions WHERE hash = ?1 AND expires > ?2').bind(await sha256(token), now()).first();
   if (!row) throw fail(401, '登录已过期，请重新登录');
   return row.email;
+}
+/** Session lookup, four entitlement queries, and optional route read statements in one D1 batch. */
+async function authAccess(env, request, extra = null) {
+  const token = bearer(request);
+  if (!token) throw fail(401, '请先登录 MolAstria Pro');
+  const hash = await sha256(token), t = now();
+  const extraStmts = typeof extra === 'function' ? extra(SESSION_EMAIL_SQL, hash, t) : (extra || []);
+  const res = await env.DB.batch([
+    env.DB.prepare('SELECT email FROM sessions WHERE hash = ?1 AND expires > ?2').bind(hash, t),
+    ...accessStmts(env, SESSION_EMAIL_SQL, [hash, t], t),
+    ...extraStmts
+  ]);
+  const session = res[0].results[0];
+  if (!session) throw fail(401, '登录已过期，请重新登录');
+  return { email: session.email, access: await resolveAccess(env, session.email, res.slice(1, 5), t), extra: res.slice(5) };
 }
 
 // ── mail (Resend) ───────────────────────────────────────────────────────
@@ -753,7 +787,7 @@ async function umaOrigin(env, path, init = {}) {
   return { status: res.status, data };
 }
 /** `api` is set for a program calling with an API key (/v1): { email, pro }. */
-async function uma(request, env, cors, path, ip, api = null) {
+async function uma(request, env, cors, path, ip, api = null, ctx = null) {
   const key = `${request.method} ${path}`;
   if (key === 'GET /uma/health') {
     try {
@@ -854,8 +888,11 @@ async function uma(request, env, cors, path, ip, api = null) {
     // Protein MD longer than the default 20 ps holds the GPU longer: 10 uses.
     const cost = QUACC_JOBS[model] ? quaccCost(model, job, params) : job === 'ocsr' ? params.images.length * UMA_COST.ocsr : job === 'adsgen' ? dbcataCost(params)
       : job === 'pmd' && (params.ps ?? 20) > 20 ? 10 : (job === 'polar' && params.average) || (['rxn', 'bde', 'pa'].includes(job) && params.thermo) ? 5 : UMA_COST[job];
-    const email = api ? api.email : await signedIn(env, request).catch(() => null);
-    const pro = api ? api.pro : email ? (await access(env, email)).pro : false;
+    let email = api ? api.email : null, pro = api ? api.pro : false;
+    if (!api && bearer(request)) {
+      try { ({ email, pro } = (await authAccess(env, request)).access); }
+      catch (e) { if (e.status !== 401) throw e; }
+    }
     let counter, limit, used, more = '', moreEn = '';
     if (tier === 'asl') { // the same for everyone: an account or a paid plan must not buy more of an academic-only model
       [counter, limit, used] = [`asl:${ip}`, Number(env.ASL_DAILY || 40), '今天的 MACE 计算次数已用完'];
@@ -866,20 +903,40 @@ async function uma(request, env, cors, path, ip, api = null) {
     } else {
       [counter, limit, used, more] = [`uma:${ip}`, Number(env.UMA_DAILY || 40), '今天的在线模型计算次数已用完', '，登录免费账号每天更多'];
     }
-    // A job costs UMA_COST uses at once; one that does not fit in what is left is refused and costs nothing.
-    const n = await bump(env, counter, 86400, cost);
-    if (n > limit) {
-      await refund(env, counter, cost);
-      const left = Math.max(0, limit - (n - cost));
-      if (!left) throw fail(429, `${used}（每天 ${limit} 次${more}），明天再来`, `Today's online model uses are used up (${limit} a day${moreEn}); come back tomorrow`, 'quota_exceeded');
-      throw fail(429, `今天还剩 ${left} 次，这项计算要用 ${cost} 次（每天 ${limit} 次${more}）；换一项花费少的计算，或明天再来`, `${left} uses left today and this calculation needs ${cost} (${limit} a day${moreEn}); choose a cheaper calculation or come back tomorrow`, 'quota_exceeded');
-    }
     // Programs together get a share of the day, so scripts cannot crowd the site's own visitors off one home GPU.
     const total = api ? Math.max(0, Number(env.API_DAILY_TOTAL ?? 2000) || 0) : 0;
-    const giveBack = async () => { await refund(env, counter, cost); if (total) await refund(env, 'v1:all', cost); };
-    if (total && (await bump(env, 'v1:all', 86400, cost)) > total) {
-      await giveBack();
-      throw fail(429, '今天通过 API 提交的计算已经到了总量上限，明天再来，或者到网站的在线模型页上算', 'The API as a whole has reached its total for today; come back tomorrow, or use the online models page of the site', 'api_busy');
+    const giveBack = async () => {
+      if (total) await env.DB.batch([refundStmt(env, counter, cost), refundStmt(env, 'v1:all', cost)]).catch(() => {});
+      else await refund(env, counter, cost);
+    };
+    // A job costs UMA_COST uses at once; one that does not fit in what is left is refused and costs nothing.
+    let n, reset;
+    if (total) {
+      const t = now();
+      const [userRes, allRes] = await env.DB.batch([
+        bumpStmt(env, counter, 86400, cost, t),
+        bumpStmt(env, 'v1:all', 86400, cost, t)
+      ]);
+      ({ n, reset } = userRes.results[0]);
+      const allN = allRes.results[0].n;
+      if (n > limit) {
+        await giveBack();
+        const left = Math.max(0, limit - (n - cost));
+        if (!left) throw fail(429, `${used}（每天 ${limit} 次${more}），明天再来`, `Today's online model uses are used up (${limit} a day${moreEn}); come back tomorrow`, 'quota_exceeded');
+        throw fail(429, `今天还剩 ${left} 次，这项计算要用 ${cost} 次（每天 ${limit} 次${more}）；换一项花费少的计算，或明天再来`, `${left} uses left today and this calculation needs ${cost} (${limit} a day${moreEn}); choose a cheaper calculation or come back tomorrow`, 'quota_exceeded');
+      }
+      if (allN > total) {
+        await giveBack();
+        throw fail(429, '今天通过 API 提交的计算已经到了总量上限，明天再来，或者到网站的在线模型页上算', 'The API as a whole has reached its total for today; come back tomorrow, or use the online models page of the site', 'api_busy');
+      }
+    } else {
+      ({ n, reset } = await bumpWindow(env, counter, 86400, cost));
+      if (n > limit) {
+        await refund(env, counter, cost);
+        const left = Math.max(0, limit - (n - cost));
+        if (!left) throw fail(429, `${used}（每天 ${limit} 次${more}），明天再来`, `Today's online model uses are used up (${limit} a day${moreEn}); come back tomorrow`, 'quota_exceeded');
+        throw fail(429, `今天还剩 ${left} 次，这项计算要用 ${cost} 次（每天 ${limit} 次${more}）；换一项花费少的计算，或明天再来`, `${left} uses left today and this calculation needs ${cost} (${limit} a day${moreEn}); choose a cheaper calculation or come back tomorrow`, 'quota_exceeded');
+      }
     }
     out.who = await visitorId(env, email || ip); // one job at a time per visitor, checked on the computer
     let status, data;
@@ -895,10 +952,12 @@ async function uma(request, env, cors, path, ip, api = null) {
       throw fail(status >= 500 ? 503 : 400, data.error ? `计算服务：${data.error}` : '计算服务暂时不可用', data.error ? `Calculation service: ${data.error}` : 'The calculation service is not available right now');
     }
     if (api) { // a program cannot see the site's counter, so the answer says what the job cost and what is left
-      const usage = { used: Math.min(n, limit), limit, remaining: Math.max(0, limit - n), reset: (await windowOf(env, counter)).reset };
+      const usage = { used: Math.min(n, limit), limit, remaining: Math.max(0, limit - n), reset };
       // For the account page: which key ran what and what it cost. Never the molecule.
-      await env.DB.prepare('INSERT INTO api_jobs (id, email, key_id, model, job, cost, cached, created) VALUES (?1, ?2, ?3, ?4, ?5, ?6, ?7, ?8)')
+      const logJob = env.DB.prepare('INSERT INTO api_jobs (id, email, key_id, model, job, cost, cached, created) VALUES (?1, ?2, ?3, ?4, ?5, ?6, ?7, ?8)')
         .bind(typeof data.id === 'string' ? data.id.slice(0, 16) : '', api.email, api.key || '', model, job, cost, data.cached ? 1 : 0, now()).run().catch((e) => console.error('api_jobs', e));
+      if (ctx?.waitUntil) ctx.waitUntil(logJob);
+      else await logJob;
       return json({ ...data, cost, usage }, { ...cors, ...rateHeaders(usage) }, status);
     }
     return json(data, cors, status);
@@ -1011,18 +1070,45 @@ function uptimeView(state) {
     note: V1_NOTE
   };
 }
+const KEY_EMAIL_SQL = '(SELECT email FROM api_keys WHERE hash = ?1)';
 /** The account behind this request's API key. Only keys are taken here, never the sign-in token of a browser. */
-async function keyOwner(env, request) {
+async function keyOwner(env, request, ctx = null) {
   const key = bearer(request);
   if (!key) throw fail(401, '请在请求头里带上 API key：Authorization: Bearer mola_…', 'Send your API key in the request header: Authorization: Bearer mola_…');
   const hash = KEY_RE.test(key) ? await sha256(key) : '';
   const row = hash && await env.DB.prepare('SELECT substr(hash, 1, 16) AS id, email, prefix, name, created, last_used FROM api_keys WHERE hash = ?1').bind(hash).first();
   if (!row) throw fail(401, '这个 API key 无效或已撤销，在账号页可以重新生成', 'This API key is not valid or has been revoked; make a new one on the account page');
   const t = now();
-  if (!row.last_used || row.last_used < t - 3600) await env.DB.prepare('UPDATE api_keys SET last_used = ?2 WHERE hash = ?1').bind(hash, t).run().catch(() => {});
+  if (!row.last_used || row.last_used < t - 3600) {
+    const touch = env.DB.prepare('UPDATE api_keys SET last_used = ?2 WHERE hash = ?1').bind(hash, t).run().catch(() => {});
+    if (ctx?.waitUntil) ctx.waitUntil(touch);
+    else await touch;
+  }
   return row;
 }
-async function v1(request, env, path, ip) {
+/** API key lookup, four entitlement queries, and optional route read statements in one D1 batch. */
+async function keyAccess(env, request, ctx = null, extra = null) {
+  const key = bearer(request);
+  if (!key) throw fail(401, '请在请求头里带上 API key：Authorization: Bearer mola_…', 'Send your API key in the request header: Authorization: Bearer mola_…');
+  const hash = KEY_RE.test(key) ? await sha256(key) : '';
+  if (!hash) throw fail(401, '这个 API key 无效或已撤销，在账号页可以重新生成', 'This API key is not valid or has been revoked; make a new one on the account page');
+  const t = now();
+  const extraStmts = typeof extra === 'function' ? extra(KEY_EMAIL_SQL, hash, t) : (extra || []);
+  const res = await env.DB.batch([
+    env.DB.prepare('SELECT substr(hash, 1, 16) AS id, email, prefix, name, created, last_used FROM api_keys WHERE hash = ?1').bind(hash),
+    ...accessStmts(env, KEY_EMAIL_SQL, [hash], t),
+    ...extraStmts
+  ]);
+  const owner = res[0].results[0];
+  if (!owner) throw fail(401, '这个 API key 无效或已撤销，在账号页可以重新生成', 'This API key is not valid or has been revoked; make a new one on the account page');
+  if (!owner.last_used || owner.last_used < t - 3600) {
+    const touch = env.DB.prepare('UPDATE api_keys SET last_used = ?2 WHERE hash = ?1').bind(hash, t).run().catch(() => {});
+    if (ctx?.waitUntil) ctx.waitUntil(touch);
+    else await touch;
+  }
+  return { owner, access: await resolveAccess(env, owner.email, res.slice(1, 5), t), extra: res.slice(5) };
+}
+async function v1(request, env, path, ip, ctx = null) {
   const cors = V1_CORS;
   const key = `${request.method} ${path}`;
   if (key === 'GET /v1') { // what this is and where the documentation lives; needs no key
@@ -1036,14 +1122,21 @@ async function v1(request, env, path, ip) {
   }
   if (env.API_COMPUTE === '0') throw fail(503, '计算接口暂时关闭', 'The compute API is switched off for now');
   if (UMA_BLOCKED.has(request.cf?.country || '')) throw fail(451, '按照模型许可要求遵守的出口管制规定，这个地区不能使用在线计算服务', 'Under the export control rules the model licences require us to follow, the online calculation service is not available in this region');
-  const owner = await keyOwner(env, request);
   if (key === 'GET /v1/me') {
-    const pro = (await access(env, owner.email)).pro;
+    const { owner, access: a, extra } = await keyAccess(env, request, ctx, (emailExpr, hash, t) => [
+      env.DB.prepare(`SELECT n, reset FROM throttle WHERE key = 'uma:' || ${emailExpr} AND reset >= ?2`).bind(hash, t)
+    ]);
+    const pro = a.pro;
     const limit = Number(pro ? env.UMA_DAILY_PRO || 200 : env.UMA_DAILY_ACCOUNT || 100);
-    const w = await windowOf(env, `uma:${owner.email}`);
+    const w = extra[0].results[0] || { n: 0, reset: 0 };
     const usage = { used: Math.min(w.n, limit), limit, remaining: Math.max(0, limit - w.n), reset: w.reset };
     return json({ tier: pro ? 'pro' : 'free', usage, key: { prefix: owner.prefix, name: owner.name, created: owner.created } }, { ...cors, ...rateHeaders(usage) });
   }
+  if (key === 'POST /v1/jobs') {
+    const { owner, access: a } = await keyAccess(env, request, ctx);
+    return uma(request, env, cors, '/uma/jobs', ip, { email: owner.email, pro: a.pro, key: owner.id }, ctx);
+  }
+  const owner = await keyOwner(env, request, ctx);
   if (key === 'GET /v1/models') {
     if (!(await allow(env, `v1-poll:${owner.email}`, 1200, 3600))) throw fail(429, '查询太频繁，请稍后再试', 'Too many requests, try again later');
     let health = null;
@@ -1060,12 +1153,8 @@ async function v1(request, env, path, ip) {
     const more = dbcataOn(env) ? { dbcata_costs: { adsgen: 3, adsgen_polish: 5 } } : {};
     return json({ online: !!health?.ready, gpu: String(health?.gpu || ''), models, costs, cost_with_thermo: 5, quacc_costs: { per_molecule: QUACC_ITEM_COST, psi4_per_molecule: 2, qslab: 3, qslab_max_index_2: 5 }, ...more, note: V1_NOTE }, cors);
   }
-  if (key === 'POST /v1/jobs') {
-    const pro = (await access(env, owner.email)).pro;
-    return uma(request, env, cors, '/uma/jobs', ip, { email: owner.email, pro, key: owner.id });
-  }
   if (request.method === 'GET' && /^\/v1\/jobs\/[0-9a-f]{16}$/.test(path)) {
-    return uma(request, env, cors, path.replace('/v1/', '/uma/'), ip, { email: owner.email, pro: false, key: owner.id });
+    return uma(request, env, cors, path.replace('/v1/', '/uma/'), ip, { email: owner.email, pro: false, key: owner.id }, ctx);
   }
   throw fail(404, '没有这个接口', 'No such endpoint');
 }
@@ -1079,35 +1168,40 @@ async function v1(request, env, path, ip) {
 // Space: SYNC_FREE_KB for free accounts (0 = Pro only), SYNC_PRO_KB for Pro supporters.
 const SYNC_KEY = /^[a-z0-9-]{1,48}$/, SYNC_MAX_KEYS = 32, SYNC_MAX_ITEM = 1_500_000, SYNC_MAX_BODY = 3_200_000;
 const utf8 = (s) => new TextEncoder().encode(s).length;
-async function syncLimit(env, email) {
-  const pro = (await access(env, email)).pro;
-  return { pro, limit: 1024 * Math.max(0, Number(pro ? env.SYNC_PRO_KB ?? 10240 : env.SYNC_FREE_KB ?? 1024) || 0) };
-}
+const syncLimitOf = (env, a) => ({ pro: a.pro, limit: 1024 * Math.max(0, Number(a.pro ? env.SYNC_PRO_KB ?? 10240 : env.SYNC_FREE_KB ?? 1024) || 0) });
+const syncStateFrom = (rows) => ({
+  versions: Object.fromEntries(rows.map((r) => [r.key, r.v])),
+  used: rows.reduce((n, r) => n + r.size, 0),
+  cursor: rows.reduce((n, r) => Math.max(n, r.v), 0),
+  updated: rows.reduce((n, r) => Math.max(n, r.updated), 0)
+});
 async function syncState(env, email) {
   const rows = (await env.DB.prepare('SELECT key, v, size, updated FROM sync_items WHERE email = ?1').bind(email).all()).results;
-  return {
-    versions: Object.fromEntries(rows.map((r) => [r.key, r.v])),
-    used: rows.reduce((n, r) => n + r.size, 0),
-    cursor: rows.reduce((n, r) => Math.max(n, r.v), 0),
-    updated: rows.reduce((n, r) => Math.max(n, r.updated), 0)
-  };
+  return syncStateFrom(rows);
 }
 async function sync(request, env, cors, url) {
-  const me = await signedIn(env, request);
-  const { pro, limit } = await syncLimit(env, me);
+  if (request.method === 'GET') {
+    const since = Math.max(0, Math.floor(Number(url.searchParams.get('since')) || 0));
+    const { access: a, extra } = await authAccess(env, request, (emailExpr, hash, t) => [
+      env.DB.prepare(
+        `SELECT key, v, size, updated, CASE WHEN v > ?3 OR ?3 > COALESCE((SELECT MAX(v) FROM sync_items WHERE email = ${emailExpr}), 0) THEN body ELSE NULL END AS body FROM sync_items WHERE email = ${emailExpr}`
+      ).bind(hash, t, since)
+    ]);
+    const { pro, limit } = syncLimitOf(env, a);
+    if (!limit) throw fail(403, '云同步是 Pro 支持者的功能');
+    const rows = extra[0].results;
+    const state = syncStateFrom(rows);
+    // a version newer than anything stored means the cloud copy was deleted (or this is another account's cursor): send all
+    const items = rows.filter((r) => r.body !== null).map(({ key, v, body }) => ({ key, v, body }));
+    return json({ ...state, items, limit, pro, reset: since > state.cursor }, cors);
+  }
+  const { email: me, access: a } = await authAccess(env, request);
+  const { pro, limit } = syncLimitOf(env, a);
   if (request.method === 'DELETE') {
     await env.DB.prepare('DELETE FROM sync_items WHERE email = ?1').bind(me).run();
     return json({ ok: true, ...(await syncState(env, me)), limit, pro }, cors);
   }
   if (!limit) throw fail(403, '云同步是 Pro 支持者的功能');
-  if (request.method === 'GET') {
-    const since = Math.max(0, Math.floor(Number(url.searchParams.get('since')) || 0));
-    const state = await syncState(env, me);
-    // a version newer than anything stored means the cloud copy was deleted (or this is another account's cursor): send all
-    const from = since > state.cursor ? 0 : since;
-    const items = (await env.DB.prepare('SELECT key, v, body FROM sync_items WHERE email = ?1 AND v > ?2').bind(me, from).all()).results;
-    return json({ ...state, items, limit, pro, reset: since > state.cursor }, cors);
-  }
   if (request.method !== 'POST') throw fail(405, '不支持这种请求');
   const raw = await request.text();
   if (raw.length > SYNC_MAX_BODY) throw fail(413, '一次传的内容过大');
@@ -1196,16 +1290,22 @@ const webText = (v, max) => {
   return t.replace(/[<>]/g, '').replace(/\s+/g, ' ').trim().slice(0, max);
 };
 async function webSearch(request, env, cors, body) {
-  const email = await signedIn(env, request);
-  const a = await access(env, email);
+  const { email, access: a } = await authAccess(env, request);
   if (!a.pro) throw fail(403, '网页搜索只给 Pro 支持者');
   if (!env.BRAVE_SEARCH_KEY) throw fail(503, '网页搜索还没有开通');
   const q = String(body.q || '').replace(/\s+/g, ' ').trim();
   if (!q || q.length > 200) throw fail(400, '搜索词要在 1 到 200 个字之间');
   const daily = Number(env.WEB_DAILY_PRO || 50), monthly = Number(env.WEB_MONTHLY_ALL || 1500);
   const mine = `web:${email}`, all = 'web-all';
-  if (!(await allow(env, mine, daily, 86400))) throw fail(429, '今天的网页搜索次数用完了，明天再来');
-  if (!(await allow(env, all, monthly, 30 * 86400))) { await refund(env, mine); throw fail(503, '本月全站的网页搜索额度用完了'); }
+  const t = now();
+  const [mineRes, allRes] = await env.DB.batch([
+    bumpStmt(env, mine, 86400, 1, t),
+    bumpStmt(env, all, 30 * 86400, 1, t)
+  ]);
+  const used = mineRes.results[0].n, allUsed = allRes.results[0].n;
+  const refundBoth = () => env.DB.batch([refundStmt(env, mine), refundStmt(env, all)]).catch(() => {});
+  if (used > daily) { await refundBoth(); throw fail(429, '今天的网页搜索次数用完了，明天再来'); }
+  if (allUsed > monthly) { await refundBoth(); throw fail(503, '本月全站的网页搜索额度用完了'); }
   const lang = /[㐀-鿿]/.test(q) ? 'zh-hans' : 'en';
   let res;
   try {
@@ -1214,7 +1314,7 @@ async function webSearch(request, env, cors, body) {
     });
   } catch { res = null; }
   if (!res || !res.ok) {
-    await refund(env, mine); await refund(env, all);
+    await refundBoth();
     if (res) await res.text().catch(() => {});
     throw fail(502, res?.status === 429 ? '网页搜索暂时太忙，请稍后再试' : '网页搜索暂时连不上');
   }
@@ -1224,7 +1324,6 @@ async function webSearch(request, env, cors, body) {
     try { const u = new URL(r.url); if (u.protocol === 'https:' || u.protocol === 'http:') url = u.href; } catch { /* dropped */ }
     return { title: webText(r.title, 200), url, snippet: webText(r.description, 300), site: webText(r.profile?.name || r.meta_url?.hostname || '', 80) };
   }).filter((r) => r.title && r.url);
-  const used = (await windowOf(env, mine)).n;
   return json({ results, used, limit: daily }, cors);
 }
 
@@ -1344,7 +1443,7 @@ async function route(request, env, cors) {
   const path = url.pathname.replace(/\/+$/, '') || '/';
   const ip = request.headers.get('CF-Connecting-IP') || 'local';
   if (request.method === 'GET' && path === '/') return json({ ok: true, service: 'molastria-account' }, cors);
-  if (request.method === 'GET' && path === '/me') return json(await view(env, await access(env, await signedIn(env, request))), cors);
+  if (request.method === 'GET' && path === '/me') return json(await view(env, (await authAccess(env, request)).access), cors);
   if (path === '/uma' || path.startsWith('/uma/')) return uma(request, env, cors, path, ip);
   if (path.startsWith('/premium/')) return premium(request, env, cors, path, url);
   if (path === '/sync') return sync(request, env, cors, url); // larger bodies than the rest, read there
@@ -1469,9 +1568,29 @@ async function route(request, env, cors) {
   }
 
   if (path === '/keys') { // API keys of the signed-in account, free or paid
+    if (request.method === 'GET') {
+      const { access: a, extra } = await authAccess(env, request, (emailExpr, hash, t) => [
+        env.DB.prepare(
+          `SELECT substr(k.hash, 1, 16) AS id, k.prefix, k.name, k.created, k.last_used,
+             (SELECT COALESCE(SUM(j.cost), 0) FROM api_jobs j WHERE j.email = k.email AND j.key_id = substr(k.hash, 1, 16) AND j.created > ?3) AS used_24h
+           FROM api_keys k WHERE k.email = ${emailExpr} ORDER BY k.created, k.rowid`
+        ).bind(hash, t, t - 86400),
+        env.DB.prepare(
+          `SELECT n, reset FROM throttle WHERE key = 'uma:' || ${emailExpr} AND reset >= ?2`
+        ).bind(hash, t),
+        env.DB.prepare(
+          `SELECT j.id, j.model, j.job, j.cost, j.cached, j.created, k.prefix AS key_prefix, k.name AS key_name
+           FROM api_jobs j LEFT JOIN api_keys k ON k.email = j.email AND substr(k.hash, 1, 16) = j.key_id
+           WHERE j.email = ${emailExpr} ORDER BY j.created DESC, j.rowid DESC LIMIT ?3`
+        ).bind(hash, t, JOBS_SHOWN)
+      ]);
+      const limit = Number(a.pro ? env.UMA_DAILY_PRO || 200 : env.UMA_DAILY_ACCOUNT || 100);
+      const w = extra[1].results[0] || { n: 0, reset: 0 };
+      const jobs = extra[2].results.map((j) => ({ ...j, cached: !!j.cached }));
+      return json({ keys: extra[0].results, max: MAX_KEYS, usage: { used: Math.min(w.n, limit), limit, remaining: Math.max(0, limit - w.n), reset: w.reset }, jobs }, cors);
+    }
     const me = await signedIn(env, request);
     const listed = async (extra = {}) => json({ ...extra, keys: await keyRows(env, me), max: MAX_KEYS, ...(await keyUsage(env, me)) }, cors);
-    if (request.method === 'GET') return listed();
     if (request.method === 'POST') {
       if (!(await allow(env, `keys:${me}`, 10, 3600))) throw fail(429, '生成得太频繁，请一小时后再试');
       const name = String(body.name || '').replace(/[\u0000-\u001f\u007f]/g, '').trim().slice(0, 40);
@@ -1582,8 +1701,7 @@ async function route(request, env, cors) {
   }
 
   if (key === 'POST /ai/chat') {
-    const me = await signedIn(env, request);
-    const a = await access(env, me);
+    const { email: me, access: a } = await authAccess(env, request);
     if (!a.pro && !freeQuota(env)) throw fail(403, '免配 key 的 AI 托管额度是 Pro 支持者的服务；也可以在 AI 设置里填自己的 key，永久免费');
     if (!(await allow(env, `ai:${me}`, 30, 60))) throw fail(429, '请求太频繁，请稍后再试');
     const checked = hostedMessages(Array.isArray(body.messages) ? body.messages : []);
@@ -1623,7 +1741,19 @@ async function route(request, env, cors) {
 /** Hosted AI for a free account: FREE_DAILY_ASKS answers in 24 hours (short calls get twice as many), counted like Pro's. */
 async function freeChat(env, cors, me, body, { units, aux }) {
   const limit = freeQuota(env), key = `${aux ? 'aifree-aux' : 'aifree'}:${me}`, cap = aux ? limit * 2 : limit;
-  const n = await bump(env, key, 86400, units);
+  let n, used;
+  if (aux) {
+    const t = now();
+    const [bumpRes, askRes] = await env.DB.batch([
+      bumpStmt(env, key, 86400, units, t),
+      env.DB.prepare('SELECT n, reset FROM throttle WHERE key = ?1 AND reset >= ?2').bind(`aifree:${me}`, t)
+    ]);
+    n = bumpRes.results[0].n;
+    used = askRes.results[0]?.n || 0;
+  } else {
+    n = await bump(env, key, 86400, units);
+    used = n;
+  }
   if (n > cap) {
     await refund(env, key, units);
     const left = Math.max(0, cap - (n - units));
@@ -1632,7 +1762,6 @@ async function freeChat(env, cors, me, body, { units, aux }) {
   }
   const res = await forward(body, env, cors, hostedModels(env));
   if (!res.ok) { await refund(env, key, units); return res; }
-  const used = aux ? (await windowOf(env, `aifree:${me}`)).n : n;
   res.headers.set('X-MolAstria-Usage', `${used}/${limit}`);
   return res;
 }
@@ -1651,7 +1780,7 @@ export default {
     } catch (e) { console.error('scheduled task failed', event.cron, e); }
   },
 
-  async fetch(request, env) {
+  async fetch(request, env, ctx) {
     // Linked from emails and posted to by mail apps, so it comes before the check of which sites may call this service.
     if (new URL(request.url).pathname.replace(/\/+$/, '') === '/digest/unsubscribe' && ['GET', 'POST'].includes(request.method)) return unsubscribe(request, env);
     // Signing in with Google: page navigations (to Google and back), not calls from a page, so no Origin to check.
@@ -1668,7 +1797,7 @@ export default {
     if (path === '/v1' || path.startsWith('/v1/')) {
       if (request.method === 'OPTIONS') return new Response(null, { status: 204, headers: V1_CORS });
       try {
-        return await v1(request, env, path, request.headers.get('CF-Connecting-IP') || 'local');
+        return await v1(request, env, path, request.headers.get('CF-Connecting-IP') || 'local', ctx);
       } catch (e) {
         if (!e.status) console.error(e);
         const status = e.status || 500;
