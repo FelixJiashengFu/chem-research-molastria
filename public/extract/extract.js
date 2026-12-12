@@ -82,7 +82,8 @@
               h('label', { id: 'ex-hand-wrap', hidden: true }, h('input', { type: 'checkbox', id: 'ex-hand', checked: !!opts.hand }), L('手写的结构（DECIMER 的手写模型）', 'Hand-drawn structures (DECIMER’s hand-drawn model)'))),
             h('div', { class: 'ex-ocsr-btns' },
               h('button', { type: 'button', class: 'ex-btn', id: 'ex-ocsr-one', disabled: true, text: L('识别框里的结构', 'Read the boxed structure') }),
-              h('button', { type: 'button', class: 'ex-btn', id: 'ex-page', disabled: true, text: L('找出整页的结构（DECIMER）', 'Find every structure on the page (DECIMER)') })),
+              h('button', { type: 'button', class: 'ex-btn', id: 'ex-page', disabled: true, text: L('找出整页的结构（DECIMER）', 'Find every structure on the page (DECIMER)') }),
+              h('button', { type: 'button', class: 'ex-btn', id: 'ex-page-low', hidden: true })),
             h('p', { class: 'ex-small', id: 'ex-page-note' }, L('整页找结构不用 AI key：DECIMER 先把页面上每个结构切出来再逐个识别，按阅读顺序放进“单独的分子”，每页用掉 4 次在线计算。框住一部分就只找框里的。', 'Finding the structures on a page needs no AI key: DECIMER cuts out every structure on the page and reads each one, in reading order, into the standalone molecules; one page uses 4 online runs. With a box drawn, only the boxed part is searched.'), ' ', h('a', { href: 'https://decimer.ai', target: '_blank', rel: 'noopener' }, L('DECIMER 官方网页版', 'DECIMER’s own web app'), ' ', ico()))) : null,
           h('p', { class: 'ex-model', id: 'ex-model' }),
           h('div', { class: 'ex-go' },
@@ -328,7 +329,7 @@
 
   // ── 读图 ────────────────────────────────────────────────────────────────
   function showCanvas(src, name) {
-    state.src = src; state.name = name; state.crop = null;
+    state.src = src; state.name = name; state.crop = null; showLow([]);
     const k = Math.min(1, 1200 / Math.max(src.width, src.height));
     canvas.width = Math.round(src.width * k); canvas.height = Math.round(src.height * k);
     const g = canvas.getContext('2d');
@@ -412,7 +413,7 @@
     if (f) { e.preventDefault(); takeFile(f); }
   });
   $('ex-clear').addEventListener('click', () => {
-    state.src = null; state.crop = null; state.pdf?.destroy?.(); state.pdf = null;
+    state.src = null; state.crop = null; state.pdf?.destroy?.(); state.pdf = null; showLow([]);
     canvas.hidden = true; sel.hidden = true; $('ex-drop-hint').hidden = false; $('ex-clear').hidden = true; $('ex-clearsel').hidden = true; $('ex-pdfnav').hidden = true; delete drop.dataset.has;
     paintOcsr();
   });
@@ -653,19 +654,44 @@
       await rdkit();
       const r = await runJob(O.pageBody(b64), 'DECIMER', null, status, 6);
       const got = O.pageMolecules(r.result, state.crop);
-      const res = emptyResult();
-      const before = res.molecules.length;
-      got.mols.forEach((m, i) => { m.label = `D${before + i + 1}`; });
-      res.molecules.push(...got.mols);
-      X.check(res, { validate });
-      paintResult();
-      markBoxes(got.mols);
-      const more = [got.failed ? L(`${got.failed} 个没读出来`, `${got.failed} could not be read`) : '', got.dropped ? L(`${got.dropped} 个超出一页的上限没读`, `${got.dropped} over one page’s limit were skipped`) : ''].filter(Boolean).join(L('，', '; '));
+      addPage(got.mols);
+      showLow(got.low);
+      const more = [got.failed ? L(`${got.failed} 个没读出来`, `${got.failed} could not be read`) : '', got.dropped ? L(`${got.dropped} 个超出一页的上限没读`, `${got.dropped} over one page’s limit were skipped`) : '',
+        got.low.length ? L(`另有 ${got.low.length} 个置信度低于 ${O.PAGE_MIN}，多半是文字被当成了结构，先没加进来`, `${got.low.length} more scored under ${O.PAGE_MIN}, most likely text taken for a structure, and were left out`) : ''].filter(Boolean).join(L('，', '; '));
       status(got.found
         ? L(`DECIMER 在这一页找到 ${got.found} 个结构，读出 ${got.mols.length} 个${more ? `（${more}）` : ''}，加到了“单独的分子”里，预览上标了编号。${r.result?.fake ? '（测试用的假结果）' : ''}`, `DECIMER found ${got.found} structures on the page and read ${got.mols.length}${more ? ` (${more})` : ''}; they are in the standalone molecules and numbered on the preview.${r.result?.fake ? ' (fake test results)' : ''}`)
         : L('DECIMER 在这一页没找到结构。', 'DECIMER found no structures on this page.'), !got.found);
       window.MolAstriaActivity?.('practice');
     } catch (e) { status(errText(e), true); } finally { ocsr.busy = false; paintOcsr(); refreshOcsr(); }
+  });
+  // page results join the standalone molecules as D1, D2…, with their boxes on the preview
+  var pageShown = []; // the last page's molecules, whose boxes are on the preview
+  function addPage(mols, more) {
+    const res = emptyResult();
+    const before = res.molecules.length;
+    mols.forEach((m, i) => { m.label = `D${before + i + 1}`; });
+    res.molecules.push(...mols);
+    X.check(res, { validate });
+    paintResult();
+    pageShown = more ? pageShown.concat(mols) : mols;
+    markBoxes(pageShown);
+  }
+  // the low-scoring ones of the last page wait behind a button (one page's worth; a new page replaces them)
+  var pageLow = []; // var: showCanvas may clear it before this line has run
+  function showLow(list) {
+    pageLow = list || [];
+    const b = $('ex-page-low');
+    if (!b) return;
+    b.hidden = !pageLow.length;
+    b.textContent = L(`也加上 ${pageLow.length} 个低置信度的结果`, `Also add the ${pageLow.length} low-scoring result${pageLow.length === 1 ? '' : 's'}`);
+    b.title = pageLow.map((m) => `${m.smiles} · ${m.ocsr?.confidence?.toFixed(2) ?? '—'}`).join('\n');
+  }
+  $('ex-page-low')?.addEventListener('click', () => {
+    const n = pageLow.length;
+    if (!n) return;
+    addPage(pageLow, true);
+    showLow([]);
+    status(L(`加上了 ${n} 个低置信度的结果，核对一下再用。`, `Added ${n} low-scoring result${n === 1 ? '' : 's'}; check them before use.`));
   });
   $('ex-verify').addEventListener('change', (e) => { opts.verify = e.target.checked; saveOpts(); if (!state.running) { state.steps.verify = { status: opts.verify ? 'wait' : 'off' }; paintSteps(); } });
 
@@ -690,7 +716,8 @@
     const src = m.source && O ? h('div', { class: 'ex-src', 'data-src': m.source, 'data-disagree': o?.disagree && m.source !== 'both' && m.source !== 'manual' ? 'true' : 'false' },
       h('span', { class: 'ex-srctag', title: L('这个 SMILES 是谁给的', 'Where this SMILES came from'), text: O.sourceText(m.source, en) + (o?.confidence != null && m.source !== 'vision' && m.source !== 'manual' ? ` · ${o.confidence.toFixed(2)}` : '') }),
       o?.alt ? h('button', { type: 'button', class: 'ex-swap', title: o.alt, text: m.source !== 'vision' ? L('换回视觉模型的', 'Use the vision model’s') : L(`换成 ${O.engineName(o.engine || O.MODEL)} 的`, `Use ${O.engineName(o.engine || O.MODEL)}’s`), onclick: () => { O.swap(m); after(); } }) : null,
-      o?.reason === 'failed' ? h('small', { text: L(`${O.engineName(o.engine || O.MODEL)} 没读出来`, `${O.engineName(o.engine || O.MODEL)} could not read it`) }) : null) : null;
+      o?.reason === 'failed' ? h('small', { text: L(`${O.engineName(o.engine || O.MODEL)} 没读出来`, `${O.engineName(o.engine || O.MODEL)} could not read it`) }) : null,
+      o?.labels?.length && /\*/.test(m.smiles) ? h('small', { class: 'ex-rlab', text: L(`* 是图上的 ${o.labels.join('、')}`, `* is ${o.labels.join(', ')} as drawn`) }) : null) : null;
     // a structure RDKit can draw can be opened in the Workbench (3D, formats, inputs for the Code Desk)
     const wb = svg && O ? h('a', { class: 'ex-wb', href: O.workbenchUrl(m.smiles), target: '_blank', rel: 'noopener', title: L('在计算工作台里生成三维结构、换格式、写计算输入', 'Build 3D coordinates, convert formats and write inputs in the Workbench') }, L('在计算工作台打开', 'Open in Workbench'), ' ', ico()) : null;
     return h('div', { class: 'ex-mol' }, thumb, h('div', { class: 'ex-mol-f' }, h('div', { class: 'ex-mol-top' }, lab, del), smi, src, m.name ? h('small', { text: m.name }) : null, m.from ? h('small', { class: 'ex-from', text: m.from }) : null, wb));

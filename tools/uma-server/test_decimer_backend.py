@@ -95,6 +95,28 @@ class Pure(unittest.TestCase):
         kept, dropped = db.page_items(many, 100, 1000)
         self.assertEqual((len(kept), dropped), (db.MAX_SEGMENTS, 30 - db.MAX_SEGMENTS + 1))
 
+    def test_pseudo_atoms(self):
+        # what DECIMER 2.8.1 wrote for 4-acetylphenyl-<label>, drawn by RDKit with each label
+        cases = {"CC(=O)C1=CC=C(C=C1)[At]": ("CC(=O)C1=CC=C(C=C1)*", ["Ar"]),
+                 "CC(=O)C1=CC=C(C=C1)[R19a]": ("CC(=O)C1=CC=C(C=C1)*", ["R"]),
+                 "CC(=O)C1=CC=C(C=C1)[R1]": ("CC(=O)C1=CC=C(C=C1)[1*]", ["R1"]),
+                 "CC(=O)C1=CC=C(C=C1)[X]": ("CC(=O)C1=CC=C(C=C1)*", ["X"]),
+                 "[R2]C1=CC=CC=C1[Ar]": ("[2*]C1=CC=CC=C1*", ["R2", "Ar"]),
+                 "CC(=O)C1=CC=C(C=C1)Br": ("CC(=O)C1=CC=C(C=C1)Br", [])}
+        for raw, want in cases.items():
+            self.assertEqual(db.pseudo_atoms(raw), want, raw)
+
+    @unittest.skipUnless(Chem, "RDKit is not installed")
+    def test_finish_reads_r_groups(self):
+        it = db.finish(db.summarize("CC(=O)C1=CC=C(C=C1)[R1]", [("C", 0.9)]), Chem)
+        self.assertEqual((it["valid"], it["r_groups"], it["r_labels"], it["decimer_smiles"]), (True, 1, ["R1"], "CC(=O)C1=CC=C(C=C1)[R1]"))
+        self.assertIn("*", it["canonical"])
+        ar = db.finish(db.summarize("CC(=O)C1=CC=C(C=C1)[At]", [("C", 0.9)]), Chem)
+        self.assertEqual((ar["valid"], ar["r_groups"], ar["r_labels"]), (True, 1, ["Ar"]))
+        self.assertNotIn("At", ar["formula"])
+        plain = db.finish(db.summarize("CCO", [("C", 0.9)]), Chem)
+        self.assertNotIn("r_labels", plain)
+
     @unittest.skipUnless(Chem, "RDKit is not installed")
     def test_results(self):
         decoded = ob.check_images([b64(png(200, 100))])

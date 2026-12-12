@@ -25,11 +25,31 @@ if (-not $cloudflared) { $cloudflared = @("${env:ProgramFiles(x86)}\cloudflared\
 if (-not $cloudflared) { Write-Error 'cloudflared is not installed: winget install --id Cloudflare.cloudflared'; exit 2 }
 $isAdmin = ([Security.Principal.WindowsPrincipal][Security.Principal.WindowsIdentity]::GetCurrent()).IsInRole([Security.Principal.WindowsBuiltInRole]::Administrator)
 if ($isAdmin) { Write-Warning 'This window runs as administrator. Start it from a normal window instead.'; exit 2 }
+function Test-Port {
+  $probe = New-Object Net.Sockets.TcpClient
+  try { $probe.Connect('127.0.0.1', 8765); $true } catch { $false } finally { $probe.Close() }
+}
+# PreprintRadar (the owner's tray app, D:\ChemDraw\PreprintRadar) also starts on 8765 and moves to the next free port
+# only when 8765 is taken. When it started first at sign-in it held 8765, this script took that for the model service
+# and stopped, and the models stayed offline (found 2026-12-12). So: ask it to quit through its own /api/quit and start
+# it again with --port=8766. Anything else on 8765 is left alone.
+function Move-Radar {
+  try { $ping = Invoke-RestMethod -Uri 'http://127.0.0.1:8765/api/ping' -TimeoutSec 2 } catch { return $false }
+  if ($ping.app -ne 'PreprintRadar') { return $false }
+  $owner = (Get-NetTCPConnection -LocalPort 8765 -State Listen -ErrorAction SilentlyContinue | Select-Object -First 1).OwningProcess
+  $exe = if ($owner) { (Get-Process -Id $owner -ErrorAction SilentlyContinue).Path }
+  try { Invoke-RestMethod -Method Post -Uri 'http://127.0.0.1:8765/api/quit' -Headers @{ 'X-Radar' = '1' } -TimeoutSec 5 | Out-Null } catch { }
+  for ($i = 0; $i -lt 20 -and (Test-Port); $i++) { Start-Sleep -Milliseconds 500 }
+  if (Test-Port) { Write-Warning 'PreprintRadar holds port 8765 and did not quit; close it from its tray icon and start this again.'; return $false }
+  # only the packaged app is started again (a development copy under deno is the developer's to restart)
+  if ($exe -and (Split-Path $exe -Leaf) -eq 'PreprintRadar.exe') { Start-Process $exe -ArgumentList '--background', '--port=8766' }
+  Write-Host 'PreprintRadar was on port 8765; it now runs on 8766.'
+  return $true
+}
 # One copy only: a second service cannot take the port, and a second tunnel would only add a connection to the same
 # place. This is what happens when the models start at sign-in and the script is then run by hand.
-$probe = New-Object Net.Sockets.TcpClient
-try { $probe.Connect('127.0.0.1', 8765); $running = $true } catch { $running = $false } finally { $probe.Close() }
-if ($running) { Write-Host 'The model service is already running on this computer (port 8765 answers). Nothing to start.'; exit 0 }
+if (Test-Port) { [void](Move-Radar) }
+if (Test-Port) { Write-Host 'The model service is already running on this computer (port 8765 answers). Nothing to start.'; exit 0 }
 
 # The model files are already on this computer: no calls to Hugging Face while serving (download new models by hand).
 $env:HF_HUB_OFFLINE = '1'
@@ -57,6 +77,8 @@ $quick = 0  # how many times in a row the service stopped within two minutes of 
 try {
   while ($true) {
     if ($tunnelProcess.HasExited) { Write-Note 'The tunnel had stopped; starting it again.'; $tunnelProcess = Start-Tunnel }
+    # after a crash PreprintRadar may have started meanwhile and taken the port
+    if ($KeepAlive -and (Test-Port) -and (Move-Radar)) { Write-Note 'PreprintRadar had taken port 8765; moved it to 8766.' }
     $began = Get-Date
     # UTF-8 mode: on a Chinese-locale Windows, fairchem otherwise reads its own data files as GBK and fails.
     & $Python -X utf8 -u (Join-Path $PSScriptRoot 'server.py') @extra

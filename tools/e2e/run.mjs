@@ -7856,7 +7856,7 @@ check('literature extractor: DECIMER finds every structure on a page without an 
   await p.click('#ex-sample');
   await p.waitForFunction(() => !document.getElementById('ex-page').disabled);
   await p.click('#ex-page');
-  await p.waitForFunction(() => /DECIMER 在这一页找到 2 个结构，读出 2 个/.test(document.getElementById('ex-status').textContent), null, { timeout: 30000 });
+  await p.waitForFunction(() => /DECIMER 在这一页找到 3 个结构，读出 2 个（另有 1 个置信度低于 0\.7/.test(document.getElementById('ex-status').textContent), null, { timeout: 30000 });
   assert.match(await text(p, '#ex-status'), /测试用的假结果/);
   const page = posts.filter((b) => b.job === 'docseg');
   assert.equal(page.length, 1);
@@ -7891,6 +7891,13 @@ check('literature extractor: DECIMER finds every structure on a page without an 
   assert.deepEqual(posts.at(-1), { model: 'decimer', job: 'ocsr', params: { images: posts.at(-1).params.images, hand_drawn: true } });
   assert.equal(await mols.count(), 3);
   assert.equal(ai, 0);
+  // the low-scoring one waits behind a button and joins as D3 when asked
+  assert.equal(await text(p, '#ex-page-low'), '也加上 1 个低置信度的结果');
+  await p.click('#ex-page-low');
+  assert.equal(await p.isHidden('#ex-page-low'), true);
+  assert.equal(await mols.count(), 4);
+  assert.deepEqual(await p.locator('.ex-mols .ex-lab').evaluateAll((els) => els.map((x) => x.value)), ['D1', 'D2', '', 'D4']);
+  assert.match(await text(p, '#ex-status'), /加上了 1 个低置信度的结果/);
   if (process.env.MOLASTRIA_SHOTS) await p.screenshot({ path: `${process.env.MOLASTRIA_SHOTS}/extract-decimer.png`, fullPage: true });
   await finish(p);
   const e = await open({ viewport: { width: 390, height: 844 }, reducedMotion: 'reduce', colorScheme: 'dark' });
@@ -7900,7 +7907,8 @@ check('literature extractor: DECIMER finds every structure on a page without an 
   await e.click('#ex-sample');
   await e.waitForFunction(() => !document.getElementById('ex-page').disabled);
   await e.click('#ex-page');
-  await e.waitForFunction(() => /^DECIMER found 2 structures on the page and read 2/.test(document.getElementById('ex-status').textContent), null, { timeout: 30000 });
+  await e.waitForFunction(() => /^DECIMER found 3 structures on the page and read 2 \(1 more scored under 0\.7/.test(document.getElementById('ex-status').textContent), null, { timeout: 30000 });
+  assert.equal(await text(e, '#ex-page-low'), 'Also add the 1 low-scoring result');
   assert.equal(await e.locator('.ex-mols .ex-wb').first().textContent(), 'Open in Workbench ');
   assert.doesNotMatch(await e.innerText('#ex'), /[一-鿿]/, 'no Chinese left on the English page');
   assert.ok(await e.evaluate(() => document.documentElement.scrollWidth <= innerWidth + 1), 'no sideways scroll on a phone');

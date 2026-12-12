@@ -309,17 +309,26 @@ test('DECIMER: a whole page becomes standalone molecules with boxes on the sourc
   const result = { n_found: 4, n_dropped: 1, items: [
     { index: 0, ok: true, valid: true, smiles: 'CC(=O)c1ccc(Br)cc1', canonical: 'CC(=O)c1ccc(Br)cc1', confidence: 0.95, box: { x: 0.1, y: 0.2, w: 0.3, h: 0.2 } },
     { index: 1, ok: false, error: 'no SMILES', box: { x: 0.5, y: 0.5, w: 0.2, h: 0.2 } },
-    { index: 2, ok: true, valid: true, smiles: 'CCO', canonical: 'CCO', confidence: 0.6, box: null }] };
+    { index: 2, ok: true, valid: true, smiles: 'CCO', canonical: 'CCO', confidence: 0.85, box: null },
+    { index: 3, ok: true, valid: true, smiles: 'COC(=O)O', canonical: 'COC(=O)O', confidence: 0.6, box: { x: 0.4, y: 0.6, w: 0.1, h: 0.04 } },
+    { index: 4, ok: true, valid: true, smiles: 'CC(=O)c1ccc(*)cc1', canonical: 'CC(=O)c1ccc(*)cc1', confidence: 0.97, r_labels: ['Ar'], box: { x: 0.8, y: 0.1, w: 0.15, h: 0.2 } },
+    { index: 5, ok: true, valid: true, smiles: 'C'.repeat(300), canonical: 'C'.repeat(300), confidence: 0.85, box: { x: 0.37, y: 0.68, w: 0.1, h: 0.03 } }] };
   const whole = O.pageMolecules(result, null);
-  assert.equal(whole.mols.length, 2);
-  assert.deepEqual([whole.found, whole.read, whole.failed, whole.dropped], [4, 3, 1, 1]);
+  assert.equal(whole.mols.length, 3);
+  assert.deepEqual([whole.found, whole.read, whole.failed, whole.dropped], [4, 6, 1, 1]);
+  // under PAGE_MIN (table text taken for a structure, as on the sample page) waits in low; R groups keep their labels
+  assert.equal(O.PAGE_MIN, 0.7);
+  assert.deepEqual(plain(whole.low.map((m) => m.smiles.slice(0, 8))), ['COC(=O)O', 'CCCCCCCC'], 'low score, and text read as an endless chain');
+  assert.deepEqual(plain(whole.mols[2].ocsr.labels), ['Ar']);
+  assert.equal(whole.mols[0].ocsr.labels, undefined);
+  assert.equal(O.pageMolecules(result, null, 0.5).low.length, 1, 'the threshold can be lowered; the chain stays out');
   assert.deepEqual(plain(whole.mols[0].box), [0.1, 0.2, 0.4, 0.4]);
   assert.deepEqual([whole.mols[0].source, whole.mols[0].smiles, whole.mols[0].ocsr.engine, whole.mols[0].ocsr.reason, whole.mols[0].page], ['decimer', 'CC(=O)c1ccc(Br)cc1', 'decimer', 'page', true]);
   assert.equal(whole.mols[1].box, undefined, 'no box, no box');
   // the visitor had boxed the right half: the boxes land on the right half of the source
   const half = O.pageMolecules(result, { x: 0.5, y: 0, w: 0.5, h: 1 });
   assert.deepEqual(plain(half.mols[0].box), [0.55, 0.2, 0.7, 0.4]);
-  assert.deepEqual(plain(O.pageMolecules({}, null)), { mols: [], failed: 0, found: 0, read: 0, dropped: 0 });
+  assert.deepEqual(plain(O.pageMolecules({}, null)), { mols: [], low: [], failed: 0, found: 0, read: 0, dropped: 0 });
   // the server's toy page reads the same way
   const py = readFileSync(`${ROOT}tools/uma-server/decimer_backend.py`, 'utf8');
   assert.match(py, /TOY_PAGE = /);
