@@ -107,7 +107,7 @@
     const t = cols === 2 && t0.length > cap * 2 + 2 ? t0.slice(0, cap * 2).replace(/\s+\S*$/, '') + '…' : t0;
     const st = it.s ? `<span class="sp-mark sp-${it.s}" aria-hidden="true"></span>` : '';
     const label = `${b.title}${b.a && !series ? ' · ' + b.a : ''}${it.s ? ' · ' + SN(it.s) : ''}`;
-    return `<div class="sp-slot" data-id="${esc(b.id)}" style="--i:${i}"><button type="button" class="sp ${sp.light && !series ? 'sp-light' : ''} ${series ? 'sp-series' : ''} ${series ? "" : "sp-band" + sp.band}" data-id="${esc(b.id)}"
+    return `<div class="sp-slot" role="listitem" data-id="${esc(b.id)}" style="--i:${i}"><button type="button" class="sp ${sp.light && !series ? 'sp-light' : ''} ${series ? 'sp-series' : ''} ${series ? "" : "sp-band" + sp.band}" data-id="${esc(b.id)}"
       style="--w:${w}px;--h:${h}px;--bg:${series ? '#173f34' : sp.bg};--hi:${series ? '#25604d' : sp.hi}" aria-label="${esc(label)}" title="${esc(label)}">
       ${series ? `<span class="sp-vol">${String(b.vol).padStart(2, '0')}</span>` : ''}
       ${cjk(t0) ? cjkStack(t0, h - (series ? 66 : 62)) : `<span class="sp-t ${cols === 2 ? 'two' : ''}">${esc(t)}</span>`}
@@ -117,7 +117,7 @@
   function faceHtml(b, i) {
     const it = C.item(state, b.id) || {};
     const label = `${b.title}${b.a ? ' · ' + b.a : ''}${it.s ? ' · ' + SN(it.s) : ''}`;
-    return `<div class="sp-slot face" data-id="${esc(b.id)}" style="--i:${i}"><button type="button" class="face-btn" data-id="${esc(b.id)}" aria-label="${esc(label)}" title="${esc(label)}">
+    return `<div class="sp-slot face" role="listitem" data-id="${esc(b.id)}" style="--i:${i}"><button type="button" class="face-btn" data-id="${esc(b.id)}" aria-label="${esc(label)}" title="${esc(label)}">
       ${coverHtml(b)}${it.s ? `<span class="face-st face-${it.s}">${esc(SN(it.s))}</span>` : ''}</button></div>`;
   }
 
@@ -182,7 +182,7 @@
       <div class="sh-plaque"><h2 id="sh-h-${esc(sh.id)}">${esc(T(sh) || L(sh.zh, sh.en))}</h2>
         <span class="sh-count">${L(`${list.length} 本`, `${list.length} ${list.length === 1 ? 'book' : 'books'}`)}</span>
         ${opts.extra || ''}${sh.hint ? `<p>${esc(T(sh.hint))}</p>` : ''}</div>
-      <div class="sh-row ${ui.view === 'cover' ? 'covers' : ''}" role="list">${books}${opts.empty && !list.length ? opts.empty : ''}</div>
+      <div class="sh-row ${ui.view === 'cover' ? 'covers' : ''}"${list.length ? ' role="list"' : ''}>${books}${opts.empty && !list.length ? opts.empty : ''}</div>
     </section>`;
   }
   function draw() {

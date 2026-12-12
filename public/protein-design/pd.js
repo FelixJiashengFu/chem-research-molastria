@@ -286,8 +286,30 @@
     const QUIZ = D.quiz || [];
     const right = new Set((Array.isArray(mine().quiz) ? mine().quiz : []).filter((i) => Number.isInteger(i) && i < QUIZ.length));
     const score = () => { $('#chm-score').textContent = L(`答对过 ${right.size} / ${QUIZ.length} 题`, `${right.size} of ${QUIZ.length} answered correctly`); };
+    const mathPlain = (node) => {
+      if (node.nodeType === 3) return node.nodeValue || '';
+      if (node.nodeType !== 1) return '';
+      const tag = node.localName;
+      if (tag === 'annotation' || tag === 'annotation-xml') return '';
+      const kids = [...node.childNodes];
+      if (tag === 'msup' && kids.length >= 2) return `${mathPlain(kids[0])}^${mathPlain(kids[1])}`;
+      if (tag === 'msub' && kids.length >= 2) return `${mathPlain(kids[0])}_${mathPlain(kids[1])}`;
+      if (tag === 'mfrac' && kids.length >= 2) return `${mathPlain(kids[0])}/${mathPlain(kids[1])}`;
+      return kids.map(mathPlain).join('');
+    };
+    const optSr = (q, o, j) => {
+      if (q.optText?.[j]) return `<span class="chm-sr">${esc(q.optText[j])}</span>`;
+      if (!o.includes('<math')) return '';
+      const tmp = document.createElement('div');
+      tmp.innerHTML = o;
+      const nonMath = tmp.cloneNode(true);
+      nonMath.querySelectorAll('math').forEach((m) => m.remove());
+      if (nonMath.textContent.trim()) return '';
+      const txt = mathPlain(tmp).replace(/\s+/g, ' ').trim();
+      return txt ? `<span class="chm-sr">${esc(txt)}</span>` : '';
+    };
     $('#chm-quiz-list').innerHTML = QUIZ.map((q, i) => `<div class="chm-q" data-q="${i}"><p><b>${i + 1}</b>${q.q}</p>
-      <fieldset class="chm-opts"><legend class="chm-sr">${L(`第 ${i + 1} 题的选项`, `Options for question ${i + 1}`)}</legend>${q.opts.map((o, j) => `<label><input type="radio" name="q${i}" value="${j}"><span>${o}</span></label>`).join('')}</fieldset>
+      <fieldset class="chm-opts"><legend class="chm-sr">${L(`第 ${i + 1} 题的选项`, `Options for question ${i + 1}`)}</legend>${q.opts.map((o, j) => `<label><input type="radio" name="q${i}" value="${j}"><span>${o}</span>${optSr(q, o, j)}</label>`).join('')}</fieldset>
       <p class="chm-why" hidden></p></div>`).join('');
     $('#chm-quiz-list').addEventListener('change', (e) => {
       const qb = e.target.closest('.chm-q');

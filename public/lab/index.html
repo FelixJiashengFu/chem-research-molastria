@@ -104,7 +104,7 @@
         <div class="card">
           <h3>手动添加分子</h3>
           <p class="muted">每行一个 SMILES，后面可以跟空格和设计理由。也可以贴入从论文或数据库里挑出的结构。</p>
-          <textarea id="manual-smiles" rows="7" class="mono" placeholder="COC(=O)OCC(F)(F)F 末端三氟乙基提高抗氧化性&#10;FC(F)OCCOC(F)F"></textarea>
+          <label class="block" for="manual-smiles">分子 SMILES 列表（每行一条）<textarea id="manual-smiles" rows="7" class="mono" placeholder="COC(=O)OCC(F)(F)F 末端三氟乙基提高抗氧化性&#10;FC(F)OCCOC(F)F"></textarea></label>
           <div class="btn-row"><button class="button" type="button" id="manual-add">加入并过滤</button></div>
           <h4>历次轮次</h4>
           <div id="round-list" class="round-list"></div>
@@ -140,7 +140,7 @@
           <h3>2 · 导入计算结果</h3>
           <p class="muted">CSV 或 JSON，按 SMILES / InChIKey 对应到分子；空单元格保留原值。</p>
           <label class="drop" id="drop"><input type="file" id="import-results" accept=".csv,.json,text/csv,application/json" class="sr-only"><b>拖入或点选文件</b><span>也可以把 CSV 直接粘贴到下面</span></label>
-          <textarea id="paste-results" rows="5" class="mono" placeholder="smiles,ip_uma_s,ip_uma_m,ea_uma_s,ea_uma_m,li_uma_s,li_uma_m,e_ox,e_red,rowan_warning,ip_dft,ea_dft,rowan_url"></textarea>
+          <label class="block" for="paste-results">粘贴 CSV 或 JSON 结果<textarea id="paste-results" rows="5" class="mono" placeholder="smiles,ip_uma_s,ip_uma_m,ea_uma_s,ea_uma_m,li_uma_s,li_uma_m,e_ox,e_red,rowan_warning,ip_dft,ea_dft,rowan_url"></textarea></label>
           <div class="btn-row"><button class="button" type="button" id="apply-paste">导入粘贴内容</button><button class="text-button" type="button" id="template">下载 CSV 模板</button></div>
           <p class="muted small">没有 Rowan？ <a href="../meta/index.html#uma">用 Meta × 化学页的 UMA 脚本</a>在自己的 GPU 上算出 IP / EA 和 UMA-S / M 对照，再把 CSV 导入这里。</p>
           <details class="cols"><summary>列说明</summary><ul>

@@ -221,27 +221,47 @@
    */
   function openMenu(anchor, items, o = {}) {
     if (menuDlg && menuDlg.open) menuDlg.close();
-    const dlg = h('dialog', { class: 'ch-menu', 'aria-label': o.label || t('操作', 'Actions') });
+    const label = o.label || t('操作', 'Actions');
+    const dlg = h('dialog', { class: 'ch-menu', 'aria-label': label });
     if (o.who) dlg.append(h('p', { class: 'ch-menu-who', text: o.who }));
-    for (const it of items) dlg.append(it === '-' ? h('hr') : h('button', { type: 'button', class: it.danger ? 'danger' : null, onclick: () => { dlg.close(); it.run(); } }, icon(it.icon, 16), it.label));
+    const menuList = h('div', { class: 'ch-menu-list', role: 'menu', 'aria-label': label });
+    for (const it of items) {
+      menuList.append(
+        it === '-'
+          ? h('hr', { role: 'separator' })
+          : h('button', { type: 'button', role: 'menuitem', class: it.danger ? 'danger' : null, onclick: () => { dlg.close(); it.run(); } }, icon(it.icon, 16), it.label)
+      );
+    }
+    dlg.append(menuList);
     const sheet = touch || !isWide();
     if (sheet) dlg.dataset.sheet = '';
     const acts = anchor && anchor.closest('.ch-acts');
     if (acts) acts.dataset.open = '';
-    dlg.addEventListener('close', () => { dlg.remove(); if (acts) delete acts.dataset.open; if (anchor && anchor.isConnected && document.activeElement === document.body) anchor.focus(); });
+    dlg.addEventListener('close', () => {
+      dlg.remove();
+      if (acts) delete acts.dataset.open;
+      if (anchor && anchor.isConnected && (!document.activeElement || document.activeElement === document.body || document.activeElement === document.documentElement || dlg.contains(document.activeElement))) anchor.focus();
+    });
     dlg.addEventListener('click', (e) => {
       const r = dlg.getBoundingClientRect();
       if (e.target === dlg && (e.clientX < r.left || e.clientX > r.right || e.clientY < r.top || e.clientY > r.bottom)) dlg.close();
     });
     dlg.addEventListener('keydown', (e) => {
-      if (e.key !== 'ArrowDown' && e.key !== 'ArrowUp') return;
-      const list = [...dlg.querySelectorAll('button')], i = list.indexOf(document.activeElement);
+      if (e.key === 'Escape') { e.preventDefault(); dlg.close(); return; }
+      if (e.key !== 'ArrowDown' && e.key !== 'ArrowUp' && e.key !== 'Home' && e.key !== 'End') return;
+      const list = [...menuList.querySelectorAll('[role="menuitem"]')];
+      if (!list.length) return;
+      const i = list.indexOf(document.activeElement);
       e.preventDefault();
-      list[(i + (e.key === 'ArrowDown' ? 1 : list.length - 1)) % list.length].focus();
+      if (e.key === 'Home') list[0].focus();
+      else if (e.key === 'End') list[list.length - 1].focus();
+      else list[(i + (e.key === 'ArrowDown' ? 1 : list.length - 1)) % list.length].focus();
     });
     layer.append(dlg);
     menuDlg = dlg;
     dlg.showModal();
+    const firstItem = menuList.querySelector('[role="menuitem"]');
+    if (firstItem) firstItem.focus();
     if (!sheet && anchor) {
       // Rectangles are in window pixels, style lengths in the page's zoomed pixels: k converts between them.
       const r = dlg.getBoundingClientRect(), a = anchor.getBoundingClientRect(), k = dlg.offsetWidth ? r.width / dlg.offsetWidth || 1 : 1;
@@ -996,11 +1016,13 @@
     if (ta.value.trim()) drafts[id] = ta.value; else delete drafts[id];
     saveDrafts();
   }
+  const bindFieldError = (control, errorEl, invalid) => window.MolAstriaWidgets?.bindFieldError?.(control, errorEl, invalid);
   function showError(ev, soft) {
     if (!errEl) return;
     clearTimeout(errTimer);
     errEl.textContent = ev ? (typeof ev === 'string' ? ev : errText(ev)) : '';
     errEl.toggleAttribute('data-soft', !!soft);
+    bindFieldError(ta, errEl, !!(ev && !soft));
     if (ev && !soft) errTimer = setTimeout(() => showError(null), Math.max(8000, ((ev.wait || 0) + 2) * 1000));
     if (!ev) updateSend();
   }
@@ -1234,13 +1256,17 @@
       submitBtn.textContent = codeStep ? t('登录', 'Sign in') : t('发送 6 位验证码', 'Send 6-digit code');
       if (!codeStep) { pendingEmail = ''; codeIn.value = ''; }
     };
-    backBtn.addEventListener('click', () => { setStep(false); say.textContent = ''; say.removeAttribute('data-bad'); say.removeAttribute('data-ok'); emailIn.focus(); });
-
-    const setMsg = (text, tone) => {
+    const setMsg = (text, tone, field) => {
       say.textContent = text || '';
       say.toggleAttribute('data-bad', tone === 'bad');
       say.toggleAttribute('data-ok', tone === 'ok');
+      bindFieldError(emailIn, say, false);
+      bindFieldError(codeIn, say, false);
+      if (tone === 'bad' && text) bindFieldError(field || (pendingEmail ? codeIn : emailIn), say, true);
     };
+    backBtn.addEventListener('click', () => { setStep(false); setMsg('', ''); emailIn.focus(); });
+    emailIn.addEventListener('input', () => { if (say.hasAttribute('data-bad')) setMsg('', ''); else bindFieldError(emailIn, say, false); });
+    codeIn.addEventListener('input', () => { if (say.hasAttribute('data-bad')) setMsg('', ''); else bindFieldError(codeIn, say, false); });
 
     authDlg = dialog({
       title: heading,

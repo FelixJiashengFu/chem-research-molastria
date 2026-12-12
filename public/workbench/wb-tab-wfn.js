@@ -141,7 +141,7 @@
       h('p', { class: 'wb-p', text: L('没有静电势 cube 时的快捷办法：用输出里的原子电荷算 V(r) = Σ q_A / |r − R_A|，画在原子密度叠加的 ρ = 0.001 a.u. 面上。它只反映电荷分布的大致样子，孤对电子、σ 穴这类细节看不出来；精确的静电势请让程序写 cube 再用上面那一块。', 'A shortcut when no ESP cube is at hand: V(r) = Σ q_A / |r − R_A| from the output’s atomic charges, drawn on the ρ = 0.001 a.u. surface of the summed atomic densities. It only shows the rough charge distribution, not lone pairs or σ-holes; for the real ESP have the program write a cube and use the box above.') }),
       fileBox({ accept: '.log,.out,.txt', paste: false, title: L('读一个 Gaussian / ORCA 输出取电荷', 'Read a Gaussian / ORCA output for charges'), onText: (t) => (t == null ? status(qSt, L('读不出来。', 'Could not read it.'), 'bad') : takeCharges(t)) }),
       h('div', { class: 'wb-row' }, field(L('电荷', 'Charges'), qSel, 'm'), field(L('色标 ± (a.u.)', 'Scale ± (a.u.)'), qRange, 'n'), field(L('格点', 'Grid'), qQual, 's')),
-      h('div', { style: 'margin-top:8px' }, qText),
+      h('div', { style: 'margin-top:8px' }, field(L('自定义原子电荷（每行一个）', 'Custom atomic charges (one per line)'), qText)),
       h('div', { class: 'wb-row' },
         btn(L('画静电势面', 'Draw the ESP surface'), async () => {
           const fr = current(), q = currentQ();

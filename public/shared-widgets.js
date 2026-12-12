@@ -1,11 +1,15 @@
 /* MolAstria 共享无障碍控件（shared-widgets.js）：
    - fileBox：原生 <button type="button"> + 同级隐藏 <input type="file">，不写会截断可见文字的 aria-label（满足 WCAG 2.5.3 Label in Name 与 4.1.2 Name, Role, Value），支持点击、键盘、拖放与可选粘贴抽屉。
    - scrollableOutput：带 tabindex="0"、role="region" 和可访问名称的滚动输出块（<pre> 或 diff 容器），满足 WCAG 2.1.1 Keyboard 与 4.1.2 Name, Role, Value。
+   - labeledField：为表单控件提供持久可见的 <label> 并通过 for/id 绑定（WCAG 3.3.2 / H44 / G131）。
+   - bindFieldError：同步 aria-invalid 与 aria-describedby，保留已有提示 ID（WCAG 3.3.1 / ARIA1 / ARIA21 / G83）。
    零外部依赖；按 document.documentElement.lang === 'en' 区分中英文，不依赖 i18n.js。 */
 (function () {
   'use strict';
   const isEn = () => document.documentElement.lang === 'en';
   const L = (zh, en) => (isEn() ? en : zh);
+  let uid = 0;
+  const nextId = (prefix) => `${prefix}-${++uid}`;
 
   function h(tag, attrs, ...kids) {
     const el = document.createElement(tag);
@@ -20,6 +24,60 @@
       if (kid != null && kid !== false) el.append(kid.nodeType ? kid : document.createTextNode(String(kid)));
     }
     return el;
+  }
+
+  function describedByTokens(el) {
+    return String(el.getAttribute('aria-describedby') || '')
+      .split(/\s+/)
+      .filter(Boolean);
+  }
+
+  function setDescribedByTokens(el, tokens) {
+    if (tokens.length) el.setAttribute('aria-describedby', tokens.join(' '));
+    else el.removeAttribute('aria-describedby');
+  }
+
+  /**
+   * 为控件包裹持久可见的 <label> 并显式建立 for/id 关联（WCAG H44 / G131）。
+   * 可选 hint 会在控件下方渲染提示并追加到 aria-describedby。
+   */
+  function labeledField({ label, control, id, className = 'mw-field', hint, hintId } = {}) {
+    if (!control) return null;
+    const ctlId = id || control.id || nextId('mw-field');
+    if (!control.id) control.id = ctlId;
+    const kids = [h('span', { class: 'mw-field-label', text: label || '' }), control];
+    if (hint) {
+      const hid = hintId || `${ctlId}-hint`;
+      kids.push(h('small', { class: 'mw-field-hint', id: hid, text: hint }));
+      const tokens = describedByTokens(control);
+      if (!tokens.includes(hid)) {
+        tokens.push(hid);
+        setDescribedByTokens(control, tokens);
+      }
+    }
+    return h('label', { class: className || null, for: ctlId }, ...kids);
+  }
+
+  /**
+   * 绑定或清除字段校验错误（WCAG ARIA21 / ARIA1 / G83）：
+   * - invalid 为真时设置 aria-invalid="true" 并将 errorEl.id 追加到 aria-describedby（保留已有 token）；
+   * - invalid 为假时移除 aria-invalid 并仅移除 errorEl.id。
+   * opts 可传布尔值（表示 invalid）或对象 { invalid, message }。
+   */
+  function bindFieldError(control, errorEl, opts = false) {
+    if (!control || !errorEl) return;
+    const isObj = opts && typeof opts === 'object';
+    const invalid = isObj ? Boolean(opts.invalid) : Boolean(opts);
+    if (isObj && opts.message !== undefined) errorEl.textContent = opts.message || '';
+    const errId = errorEl.id || (errorEl.id = nextId('mw-err'));
+    const tokens = describedByTokens(control).filter((tok) => tok !== errId);
+    if (invalid) {
+      control.setAttribute('aria-invalid', 'true');
+      tokens.push(errId);
+    } else {
+      control.removeAttribute('aria-invalid');
+    }
+    setDescribedByTokens(control, tokens);
   }
 
   /**
@@ -99,6 +157,10 @@
         spellcheck: 'false',
         placeholder: pasteHint || L('把文件内容贴在这里', 'Paste the file contents here'),
       });
+      const taField = labeledField({
+        label: L('粘贴文件内容', 'Paste file contents'),
+        control: ta,
+      });
       const readBtn = h(
         'button',
         {
@@ -115,7 +177,7 @@
           'details',
           { class: pasteClass },
           h('summary', { text: L('或者粘贴文字', 'Or paste text') }),
-          ta,
+          taField,
           h('div', { class: rowClass }, readBtn)
         )
       );
@@ -143,5 +205,5 @@
     return el;
   }
 
-  window.MolAstriaWidgets = { fileBox, scrollableOutput };
+  window.MolAstriaWidgets = { fileBox, scrollableOutput, labeledField, bindFieldError };
 })();

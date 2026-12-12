@@ -130,8 +130,8 @@
       h('div', {},
         card(L('任务', 'Task'), h('div', { class: 'po-row' }, field(L('做什么', 'What to do'), sopSel, 'grow')), sopNote,
           h('div', { class: 'po-row' }, field(L('主题', 'Topic'), topicIn, 'full')), exRow,
-          h('h3', { class: 'po-h3', text: L('补充说明', 'Notes') }), notesIn,
-          h('h3', { class: 'po-h3', text: L('长期偏好', 'Standing preferences') }), prefsIn),
+          h('div', { class: 'po-row' }, field(L('补充说明（可选）', 'Notes (optional)'), notesIn, 'full')),
+          h('div', { class: 'po-row' }, field(L('长期偏好（可选）', 'Standing preferences (optional)'), prefsIn, 'full'))),
         card(L('附件', 'Attachments'), filesBox, fileList, fst, benchBox)),
       card(L('来源池', 'Source pool'), h('div', { class: 'po-row' }, field(L('检索', 'Search'), qIn, 'grow'), field(L('数据库', 'Database'), srcSel, 'm'), btn(L('检索', 'Search'), doSearch)), qst, hits, poolBox)),
     card(L('报告', 'Report'), h('div', { class: 'po-row' }, runBtn, stopBtn), rst, report, after));
@@ -147,6 +147,7 @@
     const fst = h('p', { class: 'po-status', 'aria-live': 'polite' });
     const mainSel = h('select', { 'aria-label': L('主文档', 'Main document') });
     const pasteIn = h('textarea', { rows: 8, class: 'mono', spellcheck: 'false', placeholder: L('或者直接把 main.tex 贴在这里', 'or paste main.tex here') });
+    const pasteField = field(L('直接粘贴 main.tex', 'Paste main.tex directly'), pasteIn, 'full');
     const bibIn = h('textarea', { rows: 4, class: 'mono', spellcheck: 'false', placeholder: L('references.bib（可选）', 'references.bib (optional)') });
     const logIn = h('textarea', { rows: 4, class: 'mono', spellcheck: 'false', placeholder: L('编译日志 main.log（可选，从 Overleaf 的“日志和输出文件”里复制）', 'Compile log main.log (optional; copy it from Overleaf’s “Logs and output files”)') });
     const venueSel = sel([['', L('自动判断', 'Detect automatically')], ...A.TEMPLATES.filter((t) => t.venue).map((t) => [t.id, L(t.zh, t.en)])], '', { 'aria-label': L('期刊要求', 'Venue') });
@@ -157,7 +158,7 @@
       const keep = mainSel.value;
       mainSel.replaceChildren(...texs.map((n) => h('option', { value: n, text: n })));
       mainSel.value = texs.includes(keep) ? keep : texs.find((n) => /\\documentclass/.test(files[n])) || texs[0] || '';
-      pasteIn.hidden = !!texs.length;
+      pasteField.hidden = !!texs.length;
     };
     const box = A.fileBox({ multiple: true, accept: '.tex,.bib,.bbl,.log,.sty,.cls,.bst,.pdf,.png,.jpg,.jpeg,.eps', title: L('把论文的文件拖进来：.tex、.bib、.bbl、.log、图、编译好的 PDF', 'Drop the paper’s files: .tex, .bib, .bbl, .log, figures, the compiled PDF'), hint: L('只在你的浏览器里检查，不上传', 'Checked in your browser only, nothing is uploaded'), onFiles: async (list) => {
       for (const f of list) {
@@ -270,8 +271,8 @@
     panel.append(
       card(L('论文的文件', 'The paper’s files'), box, fileList, fst,
         h('div', { class: 'po-row' }, field(L('主文档', 'Main document'), mainSel, 'grow'), field(L('按哪家的要求查', 'Check against'), venueSel, 'grow')),
-        pasteIn,
-        h('details', {}, h('summary', { text: L('.bib 和编译日志', '.bib and compile log') }), h('h3', { class: 'po-h3', text: 'references.bib' }), bibIn, h('h3', { class: 'po-h3', text: L('编译日志', 'Compile log') }), logIn),
+        h('div', { class: 'po-row' }, pasteField),
+        h('details', {}, h('summary', { text: L('.bib 和编译日志', '.bib and compile log') }), h('div', { class: 'po-row' }, field('references.bib', bibIn, 'full')), h('div', { class: 'po-row' }, field(L('编译日志（main.log）', 'Compile log (main.log)'), logIn, 'full'))),
         h('div', { class: 'po-row' }, btn(L('检查', 'Check'), runAll, 'primary')),
         h('p', { class: 'po-small', text: L('照 PaperOrchestra Studio 的投稿工具（部分改编自 Lattice 和 Nature-Paper-Skills）。浏览器里不能编译，也不查 PDF 的字体；字数、图表引用、AI 写作痕迹、统计报告、期刊声明、双盲、编译错误、引用都在这里查。', 'Follows PaperOrchestra Studio’s submission tools (partly adapted from Lattice and Nature-Paper-Skills). The browser cannot compile or check PDF fonts; word counts, figure references, AI tells, statistics, statements, anonymity, compile errors and citations are checked here.') })),
       out,
@@ -368,11 +369,11 @@
     }
     A.on('to-copilot', (d) => { if (src.value && src.value !== d.tex) { history.push(src.value); undoBtn.disabled = false; } src.value = d.tex; nameIn.value = d.name || 'main.tex'; });
     panel.append(h('div', { class: 'po-grid' },
-      card(L('源码', 'Source'), h('div', { class: 'po-row' }, field(L('文件名', 'File name'), nameIn, 'grow'), undoBtn, btn(L('下载', 'Download'), () => A.download(nameIn.value || 'main.tex', src.value), 'small')), box, src),
+      card(L('源码', 'Source'), h('div', { class: 'po-row' }, field(L('文件名', 'File name'), nameIn, 'grow'), undoBtn, btn(L('下载', 'Download'), () => A.download(nameIn.value || 'main.tex', src.value), 'small')), box, h('div', { class: 'po-row' }, field(L('LaTeX 源码', 'LaTeX source'), src, 'full'))),
       h('div', {},
-        card(L('按指令改', 'Edit by instruction'), instr,
+        card(L('按指令改', 'Edit by instruction'), h('div', { class: 'po-row' }, field(L('修改指令', 'Edit instruction'), instr, 'full')),
           h('div', { class: 'po-row' }, field(L('从第几行', 'From line'), fromIn, 's'), field(L('到第几行', 'To line'), toIn, 's'), pickSel),
-          h('details', {}, h('summary', { text: L('附上编译报错', 'Attach compile errors') }), errIn),
+          h('details', {}, h('summary', { text: L('附上编译报错', 'Attach compile errors') }), h('div', { class: 'po-row' }, field(L('编译报错（可选）', 'Compile errors (optional)'), errIn, 'full'))),
           h('div', { class: 'po-row' }, runBtn, stopBtn), st, diffBox,
           h('p', { class: 'po-small', text: L('只给行号时，模型只看到那几行和前后各 15 行，只改那几行；不给就改整篇。改动先列出来，你点“采用”才写进去。', 'With line numbers the model sees only those lines plus 15 on each side and edits only them; without, it edits the whole file. Changes are shown first and only applied when you click “Apply”.') })),
         card(L('摘要', 'Abstract'), h('p', { class: 'po-p', text: L('诊断不调用模型：七个要素（任务、前人方法、缺口和原因、核心洞察、方法、结果、意义）和文风。改写按 Best-Paper-Writing-Skill（CC BY 4.0）的规则逐句改，不编数字。', 'Diagnosis uses no model: seven elements (task, prior approach, gap and cause, key insight, method, results, significance) and style. The rewrite follows Best-Paper-Writing-Skill (CC BY 4.0) sentence by sentence, inventing no numbers.') }),

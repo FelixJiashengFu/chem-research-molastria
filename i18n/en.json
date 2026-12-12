@@ -7283,5 +7283,7 @@
  "正在载入详情…": "Loading details…",
  "在目录中筛选名称、摘要或关键词…": "Filter catalogue by name, excerpt, or keyword…",
  "手写结构的模型只有 DECIMER 有": "Only DECIMER has a model for hand-drawn structures",
- "整页找结构读的是一页图片（参数 page），不要另给 SMILES 或 XYZ": "Page segmentation reads one page image (params.page); do not also give SMILES or XYZ"
+ "整页找结构读的是一页图片（参数 page），不要另给 SMILES 或 XYZ": "Page segmentation reads one page image (params.page); do not also give SMILES or XYZ",
+  "分子 SMILES 列表（每行一条）": "Molecule SMILES list (one per line)",
+  "粘贴 CSV 或 JSON 结果": "Paste CSV or JSON results"
 }
