@@ -63,6 +63,113 @@ test('validate catches the usual mistakes', () => {
   assert.deepEqual(W.validate(null).errors, ['spec must be an object']);
 });
 
+test('validate enforces http and https schemes for sources[].url', () => {
+  const badUrls = [
+    "javascript:void('molastria-canary')",
+    '  JaVaScRiPt:alert(1)  ',
+    'data:text/html,<script>alert(1)</script>',
+    'vbscript:msgbox(1)',
+    'file:///etc/passwd',
+    'not a valid url',
+    '/relative/path',
+    123,
+    true,
+    {},
+    Object.create(null),
+  ];
+  for (const url of badUrls) {
+    const s = ex('ethyl-crotonate');
+    s.sources = [{ label: 'Canary source', url }];
+    const { errors } = W.validate(s);
+    assert.ok(errors.length > 0, `expected error for url=${typeof url === 'string' ? url : typeof url}`);
+    assert.throws(() => W.build(TPL, s), /Invalid walkthrough spec/);
+  }
+
+  const goodSources = [
+    { label: 'HTTPS source', url: 'https://example.com/nmr?id=1' },
+    { label: 'HTTP source', url: 'http://example.com/nmr' },
+    { label: 'Padded uppercase scheme', url: '  HTTPS://Example.COM/path  ' },
+    { url: 'https://example.com/url-only' },
+    { label: 'Label only without url' },
+    { label: 'Label with empty url', url: '' },
+    { label: 'Label with whitespace url', url: '   ' },
+  ];
+  for (const src of goodSources) {
+    const s = ex('ethyl-crotonate');
+    s.sources = [src];
+    assert.deepEqual(W.validate(s).errors, [], `expected valid source: ${JSON.stringify(src)}`);
+  }
+
+  const emptyBoth = ex('ethyl-crotonate');
+  emptyBoth.sources = [{ label: '', url: '   ' }];
+  assert.ok(W.validate(emptyBoth).errors.some((m) => /each source needs a label or url/.test(m)));
+});
+
+test('player.html sourcesHtml() never emits unsafe anchor hrefs for crafted specs', () => {
+  const s = ex('ethyl-crotonate');
+  s.sources = [
+    { label: 'Canary source', url: "javascript:void('molastria-canary')" },
+    { label: 'Mixed case JS', url: '  JaVaScRiPt:alert(1)  ' },
+    { label: 'Data URL', url: 'data:text/html,<script>alert(1)</script>' },
+    { label: 'VBScript', url: 'vbscript:msgbox(1)' },
+    { url: 'javascript:void(0)' },
+    { label: 'Valid HTTPS', url: 'https://example.com/nmr?a=1&b=2' },
+    { label: 'Valid HTTP', url: 'http://example.com/legacy' },
+    { label: 'Plain text only' },
+  ];
+  const m = TPL.match(/<script>([\s\S]*?)<\/script>/);
+  assert.ok(m, 'player.html has inline script');
+  const script = m[1]
+    .replace('/*__SPEC__*/null', () => JSON.stringify(s).replace(/</g, '\\u003c'))
+    .replace('show(0);', 'globalThis.__sourcesHtml = sourcesHtml;');
+  const stubEl = () => ({
+    dataset: {},
+    style: {},
+    classList: { toggle() {}, contains() { return false; } },
+    children: [],
+    addEventListener() {},
+    setAttribute() {},
+    querySelector() { return null; },
+    parentElement: {},
+  });
+  const elements = new Map();
+  const getEl = (sel) => {
+    if (!elements.has(sel)) elements.set(sel, stubEl());
+    return elements.get(sel);
+  };
+  const sandbox = {
+    URL,
+    document: {
+      querySelector: getEl,
+      querySelectorAll: () => [],
+      addEventListener() {},
+    },
+    window: {},
+    matchMedia: () => ({ matches: true }),
+    addEventListener() {},
+    cancelAnimationFrame() {},
+    requestAnimationFrame() { return 0; },
+    setTimeout() { return 0; },
+    clearTimeout() {},
+    localStorage: { getItem() { return null; }, setItem() {} },
+    performance: { now: () => 0 },
+  };
+  sandbox.globalThis = sandbox;
+  vm.runInNewContext(script, sandbox);
+  const stageHtml = sandbox.__sourcesHtml();
+  assert.equal(/<a\s[^>]*href="javascript:/i.test(stageHtml), false);
+  assert.equal(/<a\s[^>]*href="data:/i.test(stageHtml), false);
+  assert.equal(/<a\s[^>]*href="vbscript:/i.test(stageHtml), false);
+  assert.ok(stageHtml.includes('<li>Canary source</li>'));
+  assert.ok(stageHtml.includes('<li>Mixed case JS</li>'));
+  assert.ok(stageHtml.includes('<li>Data URL</li>'));
+  assert.ok(stageHtml.includes('<li>VBScript</li>'));
+  assert.ok(stageHtml.includes('<li>javascript:void(0)</li>'));
+  assert.ok(stageHtml.includes('<a href="https://example.com/nmr?a=1&amp;b=2" target="_blank" rel="noopener">Valid HTTPS</a>'));
+  assert.ok(stageHtml.includes('<a href="http://example.com/legacy" target="_blank" rel="noopener">Valid HTTP</a>'));
+  assert.ok(stageHtml.includes('<li>Plain text only</li>'));
+});
+
 test('the page HTML: theme goes on <html>, "<" in text cannot close the script, title escaped', () => {
   const s = ex('ethyl-crotonate');
   s.shortTitle = 'a <b> & c';
