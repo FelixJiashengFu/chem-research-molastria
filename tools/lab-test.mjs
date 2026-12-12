@@ -203,3 +203,12 @@ test('vendored RDKit bundle and license notice exist for pinned version', () => 
   assert.ok(notice.includes(L.RDKIT_VERSION), `License notice should reference ${L.RDKIT_VERSION}`);
   assert.match(notice, /BSD|Redistribution and use in source and binary forms/);
 });
+
+test('public/lab/lab.js does not eagerly call ensureRDKit() during boot', () => {
+  const src = readFileSync(new URL('../public/lab/lab.js', import.meta.url), 'utf8');
+  const bootIdx = src.indexOf('// ── boot');
+  assert.ok(bootIdx !== -1, 'Expected boot section marker in public/lab/lab.js');
+  const bootSection = src.slice(bootIdx);
+  assert.doesNotMatch(bootSection, /\bensureRDKit\s*\(/, 'Boot section must not unconditionally call ensureRDKit()');
+});
+

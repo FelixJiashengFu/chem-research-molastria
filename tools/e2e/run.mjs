@@ -128,8 +128,16 @@ check('RDKit runs offline from both the extracted lab and the single-file editio
   const dir = mkdtempSync(join(tmpdir(), 'molastria-disk-lab-'));
   const ctx = await browser.newContext({ offline: true, reducedMotion: 'reduce' });
   const networkRDKit = [];
-  ctx.on('request', req => { if (/^https?:.*RDKit_minimal/.test(req.url())) networkRDKit.push(req.url()); });
+  const rdkitRequests = [];
+  ctx.on('request', req => {
+    if (/RDKit_minimal/.test(req.url())) rdkitRequests.push(req.url());
+    if (/^https?:.*RDKit_minimal/.test(req.url())) networkRDKit.push(req.url());
+  });
   async function verify(scope) {
+    await scope.locator('#bench-status .pill').first().waitFor();
+    assert.deepEqual(rdkitRequests, []);
+    assert.equal(await scope.locator('#bench-status .rdkit-ok').count(), 0);
+    await scope.locator('[data-tab="filter"]').click();
     const pill = scope.locator('#bench-status .rdkit-ok');
     await pill.waitFor();
     const result = await pill.evaluate(async () => {
@@ -147,8 +155,10 @@ check('RDKit runs offline from both the extracted lab and the single-file editio
     const out = join(dir, 'lab.html');
     const build = spawnSync('deno', ['run', '--allow-read', '--allow-write', 'tools/bundle-single.ts', out], { cwd: ROOT, encoding: 'utf8' });
     assert.equal(build.status, 0, build.stderr || build.error?.message);
-    await p.goto(pathToFileURL(out).href + '#page=lab');
-    await verify(p.frameLocator('#site'));
+    rdkitRequests.length = 0;
+    const p2 = await ctx.newPage();
+    await p2.goto(pathToFileURL(out).href + '#page=lab');
+    await verify(p2.frameLocator('#site'));
     assert.deepEqual(networkRDKit, []);
   } finally {
     await ctx.close();
