@@ -116,7 +116,7 @@
       <header class="nw-head"><p class="nw-meta"><time datetime="${it.date}">${date(it.date)}</time>${it.fields.map(fieldTag).join('')}</p>
         ${C(esc(tx(it.title)), 'h2').replace('<h2', `<h2 id="n-${it.id}-h"`)}${C(rich(tx(it.dek)), 'p', 'nw-dek')}
         <div class="nw-paper"><span class="nw-paper-l">${L('原始论文', 'Original paper')}</span><span translate="no">${esc(firstAuthor(r))} et al., <i>${esc(r.journal)}</i> ${esc(r.vol)}, ${esc(r.pages)} (${r.year}) · <a href="https://doi.org/${esc(r.doi)}" rel="noopener" target="_blank">doi:${esc(r.doi)} ${ext}</a></span>
-        ${it.press.length ? `<span class="nw-paper-l">${L('新闻报道', 'Coverage')}</span><span>${it.press.map(([u, z, e]) => `<a href="${esc(u)}" rel="noopener" target="_blank" translate="no">${esc(en ? e : z)} ${ext}</a>`).join('<br>')}</span>` : ''}
+        ${it.press.length ? `<span class="nw-paper-l">${L('新闻报道', 'Coverage')}</span><span class="nw-paper-links">${it.press.map(([u, z, e]) => `<a href="${esc(u)}" rel="noopener" target="_blank" translate="no">${esc(en ? e : z)} ${ext}</a>`).join('')}</span>` : ''}
         ${it.code ? `<span class="nw-paper-l">${L('代码', 'Code')}</span><span><a href="${esc(it.code[0])}" rel="noopener" target="_blank" translate="no">${esc(en ? it.code[2] : it.code[1])} ${ext}</a></span>` : ''}</div></header>
       <section class="nw-sec"><h3>${L('白话讲', 'In plain words')}</h3><div class="fs-prose">${it.plain.map((p) => C(rich(tx(p)), 'p')).join('')}</div></section>
       <section class="nw-sec"><h3>${L('一步步怎么做到的', 'How it worked, step by step')}</h3>
