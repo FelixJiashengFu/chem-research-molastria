@@ -13,6 +13,8 @@
   'use strict';
   const stage = document.getElementById('hero-stage'), M = window.MOLASTRIA_HOME_FIGS;
   const reduce = matchMedia('(prefers-reduced-motion: reduce)');
+  let userPaused = document.documentElement.dataset.logoMotion === 'off';
+  const motionOff = () => reduce.matches || userPaused;
   const en = document.documentElement.lang === 'en', tx = (zh, e) => (en ? e : zh);
   const fmt = (n) => Math.round(n).toLocaleString('zh-CN');
   const TAU = Math.PI * 2, clamp = (x, a = 0, b = 1) => Math.min(b, Math.max(a, x)), ease = (x) => { x = clamp(x); return x * x * (3 - 2 * x); };
@@ -24,13 +26,13 @@
   function roll(el, to, ms = 650) {
     const from = +el.dataset.n || 0; el.dataset.n = to;
     cancelAnimationFrame(rolling.get(el));
-    if (reduce.matches || from === to || document.hidden) { el.textContent = fmt(to); return; }
+    if (motionOff() || from === to || document.hidden) { el.textContent = fmt(to); return; }
     const t0 = performance.now();
     const step = (now) => { const u = Math.min(1, (now - t0) / ms), v = from + (to - from) * (1 - Math.pow(1 - u, 4)); el.textContent = fmt(v); if (u < 1) rolling.set(el, requestAnimationFrame(step)); };
     rolling.set(el, requestAnimationFrame(step));
   }
   const figures = [...document.querySelectorAll('.metrics strong')];
-  if (figures.length && 'IntersectionObserver' in window && !reduce.matches) {
+  if (figures.length && 'IntersectionObserver' in window && !motionOff()) {
     const late = performance.now() > 1800;
     const io = new IntersectionObserver((es, o) => {
       for (const e of es) {
@@ -46,7 +48,7 @@
 
   if (!stage || !M) return;
   const plate = document.getElementById('st-plate'), page = document.getElementById('st-page'), canvas = document.getElementById('st-fig'), g = canvas.getContext('2d');
-  const $no = document.getElementById('st-no'), $of = document.getElementById('st-of'), $sec = document.getElementById('st-sec'), $q = document.getElementById('st-q'), $cap = document.getElementById('st-cap'), $go = document.getElementById('st-go'), foot = page.querySelector('.st-foot');
+  const $no = document.getElementById('st-no'), $of = document.getElementById('st-of'), $sec = document.getElementById('st-sec'), $q = document.getElementById('st-q'), $cap = document.getElementById('st-cap'), $go = document.getElementById('st-go'), $pause = document.getElementById('st-pause'), foot = page.querySelector('.st-foot');
   const track = stage.querySelector('.st-track');
 
   // ── drawing kit ──
@@ -271,17 +273,43 @@
   }
   function paint(now) {
     if (cur < 0 || !P) return;
-    const f = FIGS[cur], t = reduce.matches ? f.still : (now - t0) / 1000;
+    const f = FIGS[cur], t = motionOff() ? f.still : (now - t0) / 1000;
     g.save(); g.setTransform(1, 0, 0, 1, 0, 0); g.fillStyle = P.bg; g.fillRect(0, 0, canvas.width, canvas.height); g.restore();
     g.globalAlpha = 1; g.textBaseline = 'alphabetic';
     try { f.draw(Math.max(0, t)); } catch (e) { console.error(e); }
   }
   const frame_ = (now) => { paint(now); raf = requestAnimationFrame(frame_); };
   function sync() { // run only while it can be seen and motion is welcome
-    const go = seen && !document.hidden && !reduce.matches;
+    const go = seen && !document.hidden && !motionOff();
     if (go && !raf) raf = requestAnimationFrame(frame_); else if (!go && raf) { cancelAnimationFrame(raf); raf = 0; }
     if (!go) paint(performance.now());
     clearTimeout(timer); if (go && !held && !gripped) timer = setTimeout(() => show(cur + 1, 1, true), Math.max(1200, DWELL * 1000 - (performance.now() - t0)));
+  }
+  function updatePauseBtn() {
+    if (!$pause) return;
+    const off = motionOff();
+    $pause.setAttribute('aria-pressed', String(off));
+    if (reduce.matches) {
+      const label = tx('已按系统减少动态效果暂停动画', 'Animations paused by system reduced motion');
+      $pause.setAttribute('aria-label', label);
+      $pause.setAttribute('title', label);
+      $pause.setAttribute('aria-disabled', 'true');
+    } else {
+      const label = off ? tx('继续动画', 'Play animations') : tx('暂停动画', 'Pause animations');
+      $pause.setAttribute('aria-label', label);
+      $pause.setAttribute('title', label);
+      $pause.removeAttribute('aria-disabled');
+    }
+  }
+  function setMotionPref(on) {
+    if (window.ChemBackdrop?.setLogoMotion) {
+      window.ChemBackdrop.setLogoMotion(on);
+      return;
+    }
+    const root = document.documentElement;
+    if (on) delete root.dataset.logoMotion; else root.dataset.logoMotion = 'off';
+    try { localStorage.setItem('chemhub-logo-motion', on ? 'on' : 'off'); } catch {}
+    dispatchEvent(new CustomEvent('molastria:logo-motion', { detail: { on } }));
   }
   function words(i) {
     const f = FIGS[i]; $no.textContent = 'FIG. ' + pad(i); $sec.textContent = tx(...f.sec); $q.textContent = tx(...f.q); $cap.textContent = tx(...f.cap);
@@ -298,13 +326,13 @@
   // finger or the mouse can pull the page over. Without WebGL the old page is copied onto a leaf that swings shut.
   const curl = window.MolAstriaCurl?.(plate, {
     turn: (dir, to = cur + dir) => { const u = swap((to % N + N) % N); return u; },
-    allowed: () => cur >= 0, reduce: () => reduce.matches,
+    allowed: () => cur >= 0, reduce: () => motionOff(),
     hold: (on) => { gripped = on; if (on) stage.dataset.picked = '1'; sync(); },
   }) || null;
   function show(i, dir = 1, auto = false) {
     i = (i % N + N) % N; if (i === cur) return;
     if (!auto) stage.dataset.picked = '1';
-    const turn = cur >= 0 && !reduce.matches && seen && !document.hidden && canvas.width;
+    const turn = cur >= 0 && !motionOff() && seen && !document.hidden && canvas.width;
     if (turn && curl) { curl.play(dir, i); return; }
     if (turn) { // the old page becomes a leaf and turns
       plate.querySelectorAll('.st-leaf').forEach((l) => l.remove());
@@ -329,19 +357,38 @@
   track.addEventListener('click', (e) => { const b = e.target.closest('.st-chip'); if (b) show(+b.dataset.i, +b.dataset.i < cur ? -1 : 1); });
   document.getElementById('st-prev').addEventListener('click', () => show(cur - 1, -1));
   document.getElementById('st-next').addEventListener('click', () => show(cur + 1, 1));
+  $pause?.addEventListener('click', () => {
+    if (reduce.matches) { updatePauseBtn(); return; }
+    setMotionPref(userPaused);
+  });
+  const onMotionChange = () => {
+    const wasOff = motionOff();
+    userPaused = document.documentElement.dataset.logoMotion === 'off';
+    const nowOff = motionOff();
+    if (nowOff) {
+      if (curl?.busy()) curl.finish();
+      plate.querySelectorAll('.st-leaf').forEach((l) => l.remove());
+    } else if (wasOff) {
+      t0 = performance.now();
+    }
+    updatePauseBtn();
+    sync();
+  };
+  addEventListener('molastria:logo-motion', onMotionChange);
   stage.addEventListener('keydown', (e) => { if (e.key === 'ArrowRight') show(cur + 1, 1); else if (e.key === 'ArrowLeft') show(cur - 1, -1); });
   canvas.addEventListener('click', () => { location.href = FIGS[cur].href; });
   const hold = (on) => { held = on; sync(); };
   plate.addEventListener('pointerenter', () => hold(true)); plate.addEventListener('pointerleave', () => hold(false));
   stage.addEventListener('focusin', () => hold(true)); stage.addEventListener('focusout', () => hold(false));
 
+  updatePauseBtn();
   palette(); size(); level(); stage.classList.add('is-live'); show(0, 1, true);
   let lastW = canvas.clientWidth;
   const resized = () => { if (!size()) return; if (canvas.clientWidth !== lastW) { lastW = canvas.clientWidth; level(); size(); } paint(performance.now()); };
   if ('ResizeObserver' in window) new ResizeObserver(resized).observe(canvas); else addEventListener('resize', resized);
   if ('IntersectionObserver' in window) new IntersectionObserver((es) => { seen = es[es.length - 1].isIntersecting; sync(); }, { rootMargin: '60px' }).observe(plate);
   document.addEventListener('visibilitychange', sync);
-  reduce.addEventListener?.('change', sync);
+  reduce.addEventListener?.('change', onMotionChange);
   // The theme: repaint with the other palette.
   const themed = () => { palette(); cache.clear(); paint(performance.now()); };
   new MutationObserver(themed).observe(document.documentElement, { attributes: true, attributeFilter: ['data-theme'] });
