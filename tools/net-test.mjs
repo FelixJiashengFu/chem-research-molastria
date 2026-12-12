@@ -295,3 +295,69 @@ test('MolAstriaNet.build does not fall back to full-corpus scans for topic, cate
   assert.ok(win.__hitCalls < 100, `expected indexed candidate pools (<100 hit() calls), got ${win.__hitCalls}`);
 });
 
+test('indexed mention lookup matches full-scan ent.docs, ent.W, and docs[i].ents across the full corpus', () => {
+  const src = readFileSync(new URL('hub/net-engine.js', root), 'utf8');
+  assert.ok(src.includes('for (const d of pool) {'), 'expected indexed candidate pool loop');
+  const fullScanSrc = src.replace('for (const d of pool) {', 'for (const d of docs) {');
+  const refWin = {};
+  new Function('window', fullScanSrc)(refWin);
+
+  const reference = refWin.MolAstriaNet.build(window.CHEMRESEARCH_DATA, window.CHEMDB_CONTENT.guides, window.MolAstriaTerms);
+  assert.equal(net.docs.length, reference.docs.length);
+  assert.equal(net.entities.length, reference.entities.length);
+
+  for (let i = 0; i < reference.entities.length; i++) {
+    const got = net.entities[i];
+    const exp = reference.entities[i];
+    assert.equal(got.key, exp.key);
+    assert.equal(got.W, exp.W, `full-corpus W mismatch for ${exp.name}`);
+    assert.deepEqual(
+      [...got.docs.entries()].sort((a, b) => a[0] - b[0]),
+      [...exp.docs.entries()].sort((a, b) => a[0] - b[0]),
+      `full-corpus ent.docs mismatch for ${exp.name}`,
+    );
+  }
+  for (let i = 0; i < reference.docs.length; i++) {
+    assert.deepEqual(
+      [...net.docs[i].ents.entries()].sort((a, b) => a[0] - b[0]),
+      [...reference.docs[i].ents.entries()].sort((a, b) => a[0] - b[0]),
+      `full-corpus docs[${i}].ents mismatch for ${reference.docs[i].id}`,
+    );
+  }
+});
+
+test('MolAstriaNet.build deduplicates strip() calls and indexes only entity-needed tokens and Han n-grams', () => {
+  const src = readFileSync(new URL('hub/net-engine.js', root), 'utf8');
+  assert.ok(src.includes('const strip = (html) => {'), 'expected strip() helper');
+  assert.ok(src.includes('const tokenDocs = new Map();'), 'expected tokenDocs index');
+  assert.ok(src.includes('const han2Docs = new Map();'), 'expected han2Docs index');
+
+  const instrumented = src
+    .replace('const strip = (html) => {', 'const strip = (html) => { window.__stripCalls++;')
+    .replace('return { dedupe, docs, entities: live,', 'window.__indexSizes = { tokens: tokenDocs.size, han1: han1Docs.size, han2: han2Docs.size }; return { dedupe, docs, entities: live,');
+  const win = { __stripCalls: 0, __indexSizes: null };
+  new Function('window', instrumented)(win);
+
+  const items = [
+    { id: 'e1', title: '<b>ORCA</b> tutorial', excerpt: 'Shared crawler boilerplate', source: 'resdir', type: 'software', category: '量子化学', tags: [] },
+  ];
+  for (let i = 0; i < 60; i++) {
+    items.push({
+      id: `noise-${i}`,
+      title: `Unrelated alpha${i} beta${i} gamma${i} 噪声明细${i}`,
+      excerpt: i < 30 ? 'Shared crawler boilerplate' : `Unique noise${i} delta${i} 冗余字符${i}`,
+      source: 'arxiv',
+      type: 'preprint',
+      tags: [],
+    });
+  }
+  const built = win.MolAstriaNet.build({ sources: [], items }, [], { groups: [['量子化学', 'quantum chemistry']] });
+  assert.equal(built.docs.length, 61);
+  // 61 titles + 1 shared boilerplate excerpt + 30 unique excerpts = 92 strip() calls (duplicate strip() would be 2x = 184+).
+  assert.ok(win.__stripCalls <= 95, `expected deduplicated strip() calls (<=95), got ${win.__stripCalls}`);
+  // Filtered indexing: noise tokens/Han bigrams from unrelated docs must not bloat tokenDocs or han2Docs.
+  assert.ok(win.__indexSizes.tokens < 20, `expected filtered tokenDocs (<20 keys), got ${win.__indexSizes.tokens}`);
+  assert.ok(win.__indexSizes.han2 < 20, `expected filtered han2Docs (<20 keys), got ${win.__indexSizes.han2}`);
+});
+
+
