@@ -46,7 +46,7 @@ code{font-family:var(--font-mono);font-size:12.5px;background:var(--surface-2);p
 .md-step{font-size:12px;letter-spacing:1px;color:var(--muted);margin:14px 0 8px;font-weight:700}
 .md-step:first-child{margin-top:0}
 .md-card label{display:flex;flex-direction:column;gap:4px;font-size:12.5px;color:var(--ink-2)}
-.md-card input[type=text],.md-card input[type=number],.md-card select,.md-card textarea{width:100%;min-height:36px;padding:6px 9px;border:1px solid var(--line-strong);border-radius:4px;background:var(--paper)}
+.md-card input[type=text],.md-card input[type=number],.md-card select,.md-card textarea{width:100%;min-height:36px;padding:6px 9px;border:1px solid var(--control-border);border-radius:4px;background:var(--paper)}
 .md-card textarea{font:12.5px/1.5 var(--font-mono);resize:vertical}
 .md-card input[type=text]#m-smiles,.md-params input[data-k=reaction]{font-family:var(--font-mono)}
 .md-wide{margin-bottom:8px}

@@ -63,11 +63,11 @@ code{font-family:var(--font-mono);font-size:12.5px;background:var(--surface-2);p
 .mx-row.wrap{flex-wrap:wrap}
 .mx-row label,.mx-fields label,.mx-wide{display:grid;gap:5px;font-size:12px;color:var(--muted)}
 .mx-wide{margin-top:14px}
-input[type=text],input[type=number],input[type=search],select{background:var(--paper);border:1px solid var(--line-strong);border-radius:4px;padding:8px 10px;min-height:38px;color:var(--ink);font-size:13.5px;min-width:0}
+input[type=text],input[type=number],input[type=search],select{background:var(--paper);border:1px solid var(--control-border);border-radius:4px;padding:8px 10px;min-height:38px;color:var(--ink);font-size:13.5px;min-width:0}
 input[type=number]{width:88px}
 #u-smiles{font-family:var(--font-mono);font-size:13px}
 .mx-note{font-size:12px;color:var(--muted);margin:14px 0 0}
-.mx-drop{display:grid;place-items:center;min-height:220px;border:1.5px dashed var(--line-strong);border-radius:6px;background:var(--paper);cursor:pointer;text-align:center;padding:14px;transition:border-color .15s,background .15s}
+.mx-drop{display:grid;place-items:center;min-height:220px;border:1.5px dashed var(--control-border);border-radius:6px;background:var(--paper);cursor:pointer;text-align:center;padding:14px;transition:border-color .15s,background .15s}
 .mx-drop:hover,.mx-drop[data-over=true]{border-color:var(--accent-2);background:var(--accent-soft)}
 .mx-drop span{display:grid;gap:4px}
 .mx-drop small{font-size:12px;color:var(--muted)}

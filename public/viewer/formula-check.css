@@ -19,7 +19,7 @@
 .fq-box{flex:1 1 auto;min-width:0;display:flex}
 .fq-wait{flex:1;display:flex;align-items:center;min-height:44px;padding:0 12px;border:1px dashed var(--line-strong);border-radius:6px;color:var(--muted);font-size:13px}
 .fq-row .fq-check{flex:none;min-width:84px}
-math-field.fq-mf{display:block;flex:1;min-width:0;min-height:44px;padding:6px 10px;border:1px solid var(--line-strong);border-radius:6px;background:var(--surface);color:var(--ink);font-size:20px;
+math-field.fq-mf{display:block;flex:1;min-width:0;min-height:44px;padding:6px 10px;border:1px solid var(--control-border);border-radius:6px;background:var(--surface);color:var(--ink);font-size:20px;
   --caret-color:var(--accent);--selection-background-color:var(--accent-soft);--selection-color:var(--ink);--contains-highlight-background-color:var(--surface-3);--placeholder-color:var(--muted);--smart-fence-color:var(--muted)}
 math-field.fq-mf:focus-within{outline:2px solid var(--accent);outline-offset:1px}
 math-field.fq-mf::part(menu-toggle){display:none}

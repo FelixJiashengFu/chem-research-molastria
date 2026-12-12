@@ -45,7 +45,7 @@ a:focus-visible,button:focus-visible,summary:focus-visible,input:focus-visible,s
 .wb-f.n{width:86px}
 .wb-f.s{width:120px}
 .wb-f.m{width:170px}
-.wb input[type=text],.wb input[type=number],.wb select,.wb textarea{width:100%;min-height:34px;padding:5px 8px;border:1px solid var(--line-strong);border-radius:8px;background:var(--paper);color:var(--ink);font:13.5px/1.5 var(--font-sans)}
+.wb input[type=text],.wb input[type=number],.wb select,.wb textarea{width:100%;min-height:34px;padding:5px 8px;border:1px solid var(--control-border);border-radius:8px;background:var(--paper);color:var(--ink);font:13.5px/1.5 var(--font-sans)}
 .wb input[type=number]{font-family:var(--font-num)}
 .wb textarea{font:12.5px/1.5 var(--font-mono);resize:vertical}
 .wb input.mono{font-family:var(--font-mono);font-size:13px}
@@ -70,7 +70,7 @@ a:focus-visible,button:focus-visible,summary:focus-visible,input:focus-visible,s
 .wb-prog i{display:block;height:100%;width:0;background:var(--gold);transition:width .2s}
 
 /* 文件框 */
-.wb-drop{display:grid;gap:4px;place-items:center;min-height:92px;padding:12px;border:1.5px dashed var(--line-strong);border-radius:12px;background:var(--paper);cursor:pointer;text-align:center}
+.wb-drop{display:grid;gap:4px;place-items:center;min-height:92px;padding:12px;border:1.5px dashed var(--control-border);border-radius:12px;background:var(--paper);cursor:pointer;text-align:center}
 .wb-drop[data-over=true]{border-color:var(--accent);background:var(--accent-soft)}
 .wb-drop b{font-size:13.5px;color:var(--ink)}
 .wb-drop small{font-size:12px;color:var(--muted);line-height:1.5}

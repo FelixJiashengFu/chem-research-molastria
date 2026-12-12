@@ -27,7 +27,7 @@
 /* 化学机器学习多出来的：SMILES 输入框、可以点的图、生成的字符串列表 */
 .cml-inputs{display:grid;grid-template-columns:1fr 1fr;gap:10px}
 .cml-inputs label{display:flex;flex-direction:column;gap:4px;font-size:12.5px;color:var(--muted)}
-.cml-inputs input{font:inherit;font-family:ui-monospace,SFMono-Regular,Menlo,Consolas,monospace;font-size:14px;padding:7px 10px;border:1px solid var(--line);border-radius:8px;background:var(--surface);color:var(--ink);min-width:0}
+.cml-inputs input{font:inherit;font-family:ui-monospace,SFMono-Regular,Menlo,Consolas,monospace;font-size:14px;padding:7px 10px;border:1px solid var(--control-border);border-radius:8px;background:var(--surface);color:var(--ink);min-width:0}
 .cml-inputs input:focus-visible{outline:2px solid var(--gold);outline-offset:1px}
 @media(max-width:560px){.cml-inputs{grid-template-columns:1fr}}
 .chm-figs canvas.cml-click{cursor:crosshair;touch-action:none}

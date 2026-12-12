@@ -28,7 +28,7 @@
 .pl-filter button[aria-pressed=true]{background:var(--accent);border-color:var(--accent);color:var(--accent-ink)}
 .pl-filter button[aria-pressed=true] small{color:inherit}
 .pl-search{margin-left:auto;min-width:220px}
-.pl-search input{width:100%;border:1px solid var(--line-strong);border-radius:99px;padding:6px 14px;background:var(--surface);font-size:13px}
+.pl-search input{width:100%;border:1px solid var(--control-border);border-radius:99px;padding:6px 14px;background:var(--surface);font-size:13px}
 .pl-grid{display:grid;grid-template-columns:repeat(auto-fill,minmax(340px,1fr));gap:14px}
 .pl-card{display:flex;flex-direction:column;gap:2px;padding:18px 18px 14px;border:1px solid var(--line);border-radius:10px;background:var(--surface);transition:box-shadow .3s,border-color .3s;scroll-margin-top:calc(var(--cr-nav-height,64px) + 16px)}
 .pl-card.pl-flash{border-color:var(--gold);box-shadow:0 0 0 3px color-mix(in srgb,var(--gold) 30%,transparent)}

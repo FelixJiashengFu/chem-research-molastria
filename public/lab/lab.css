@@ -103,7 +103,7 @@ code{background:var(--surface-2);padding:1px 5px;border-radius:3px}
 .form-row label,.block{display:grid;gap:5px;font-size:12px;color:var(--muted)}
 .form-row label.check{display:flex;align-items:center;gap:6px;min-height:40px}
 .block{margin:10px 0}
-input[type=number],select,textarea,input[type=text]{box-sizing:border-box;min-width:0;max-width:100%;background:var(--paper);border:1px solid var(--line-strong);border-radius:4px;padding:8px 10px;min-height:38px;color:var(--ink);font-size:13.5px}
+input[type=number],select,textarea,input[type=text]{box-sizing:border-box;min-width:0;max-width:100%;background:var(--paper);border:1px solid var(--control-border);border-radius:4px;padding:8px 10px;min-height:38px;color:var(--ink);font-size:13.5px}
 input[type=number]{width:110px}
 textarea{width:100%;resize:vertical;line-height:1.6}
 .checks{border:0;padding:0;margin:0;display:flex;gap:10px;flex-wrap:wrap;align-items:center;font-size:13px}
@@ -171,7 +171,7 @@ textarea{width:100%;resize:vertical;line-height:1.6}
 .code-bar span{margin-right:auto}
 .code-box pre{margin:0;padding:12px 14px;max-height:360px;overflow:auto;background:var(--paper)}
 .code-box code{background:none;padding:0;font-size:11.8px;line-height:1.6;white-space:pre}
-.drop{position:relative;display:grid;place-items:center;gap:2px;border:1.5px dashed var(--line-strong);border-radius:6px;padding:18px;margin-bottom:10px;cursor:pointer;background:var(--paper);text-align:center}
+.drop{position:relative;display:grid;place-items:center;gap:2px;border:1.5px dashed var(--control-border);border-radius:6px;padding:18px;margin-bottom:10px;cursor:pointer;background:var(--paper);text-align:center}
 .drop b{font-size:13px}.drop span{font-size:12px;color:var(--muted)}
 .drop.over{border-color:var(--accent-2);background:var(--accent-soft)}
 .cols{font-size:12.5px;color:var(--muted);margin-top:12px}

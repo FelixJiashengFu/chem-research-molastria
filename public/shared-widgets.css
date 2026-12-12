@@ -1,7 +1,7 @@
 /* MolAstria 共享无障碍控件样式（shared-widgets.css）：复用 shared-nav.css 的主题变量。 */
 pre:focus-visible,[role="region"]:focus-visible{outline:3px solid var(--gold);outline-offset:2px}
 .mw-filebox{min-width:0}
-button.mw-drop{appearance:none;-webkit-appearance:none;display:grid;gap:4px;place-items:center;width:100%;min-height:80px;margin:0;padding:12px;border:1.5px dashed var(--line-strong);border-radius:12px;background:var(--paper);color:var(--ink);font:inherit;cursor:pointer;text-align:center}
+button.mw-drop{appearance:none;-webkit-appearance:none;display:grid;gap:4px;place-items:center;width:100%;min-height:80px;margin:0;padding:12px;border:1.5px dashed var(--control-border);border-radius:12px;background:var(--paper);color:var(--ink);font:inherit;cursor:pointer;text-align:center}
 button.mw-drop[data-over=true]{border-color:var(--accent);background:var(--accent-soft)}
 button.mw-drop b{font-size:13.5px;color:var(--ink)}
 button.mw-drop small{font-size:12px;color:var(--muted);line-height:1.5}
