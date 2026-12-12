@@ -519,3 +519,23 @@ test('connection state syncs empty room list and chat card hides on fetch errors
   assert.match(cardSource, /if \(status !== 200 \|\| !d \|\| d\.state === 'off'\) close\(\);/, 'chat-card closes on non-200 or off summary');
   assert.match(cardSource, /\.catch\(close\);/, 'chat-card closes when /chat/summary fetch rejects');
 });
+
+test('direct sign-in preserves intent, auto-opens nickname setup, and renders in-pane nickname prompts', () => {
+  for (const reason of ['send', 'room', 'empty', 'composer', 'sidebar', 'expired', 'report']) {
+    assert.match(pageSource, new RegExp(`SIGNIN_ACTIONS = new Set\\(\\[[^\\]]*'${reason}'`), `SIGNIN_ACTIONS includes "${reason}"`);
+  }
+  const openSignIn = pageSource.slice(pageSource.indexOf('function openSignIn('), pageSource.indexOf('function googleReturn('));
+  assert.match(openSignIn, /SIGNIN_ACTIONS\.has\(o\.reason\)/, 'openSignIn preserves direct sign-in reasons');
+  const googleReturn = pageSource.slice(pageSource.indexOf('function googleReturn('), pageSource.indexOf('function needAccount('));
+  assert.match(googleReturn, /SIGNIN_ACTIONS\.has\(saved\.action\)/, 'googleReturn restores direct sign-in reasons');
+  const onHello = pageSource.slice(pageSource.indexOf('function onHello('), pageSource.indexOf('function onRoom('));
+  assert.match(onHello, /SIGNIN_ACTIONS\.has\(action\)/, 'onHello handles direct sign-in actions');
+  assert.match(onHello, /askName\(focusComposer\)/, 'onHello opens askName with composer focus callback');
+  assert.match(onHello, /Signed in as \$\{S\.me\.name\}/, 'onHello toasts returning users with their nickname');
+  const renderLog = pageSource.slice(pageSource.indexOf('function renderLog('), pageSource.indexOf('function appendMsg('));
+  assert.match(renderLog, /id: 'ch-empty-name'/, 'empty room renders #ch-empty-name for signed-in users without a nickname');
+  const renderComposer = pageSource.slice(pageSource.indexOf('function renderComposer('), pageSource.indexOf('function renderReply('));
+  assert.match(renderComposer, /id: 'ch-name-bar'/, 'composer renders #ch-name-bar above .ch-box');
+  assert.match(renderComposer, /id: 'ch-pane-name-btn'/, 'composer prompt strip includes #ch-pane-name-btn');
+  assert.match(cssSource, /\.ch-cta\.ch-name-bar\{/, 'chat.css styles .ch-cta.ch-name-bar');
+});

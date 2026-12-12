@@ -25,6 +25,7 @@
   const desktop = !!(window.__MOLASTRIA_DESKTOP__ || window.__TAURI__ || window.__TAURI_INTERNALS__);
   const EMAIL = /^[^\s@]+@[^\s@]+\.[^\s@]+$/;
   const REPLY_KEY = 'molastria-chat-reply', AUTH_KEY = 'molastria-chat-auth';
+  const SIGNIN_ACTIONS = new Set(['send', 'room', 'empty', 'composer', 'sidebar', 'expired', 'report', 'settings']);
 
   // ── Small DOM helpers ──────────────────────────────────────────────────
   /** h('button', { class, text, onclick, data: {…}, 'aria-label': … }, ...children): strings become text nodes. */
@@ -436,12 +437,21 @@
     if (V.pendingAction && S.me) {
       const action = V.pendingAction;
       V.pendingAction = '';
+      const focusComposer = () => { if (S.cur && ta && !touch) ta.focus(); };
       if (action === 'room') askRoom();
       else if (action === 'send') {
         if (!S.me.name) askName(trySend);
         else {
           toast(t('已登录，草稿已保留，点发送即可发布。', 'Signed in. Your draft is ready to send.'));
-          if (ta && !touch) ta.focus();
+          focusComposer();
+        }
+      } else if (SIGNIN_ACTIONS.has(action)) {
+        if (!S.me.name) {
+          toast(t('已登录，取个昵称就能开始发言。', 'Signed in. Pick a nickname to start posting.'));
+          askName(focusComposer);
+        } else {
+          toast(t(`已作为“${S.me.name}”登录。`, `Signed in as ${S.me.name}.`));
+          focusComposer();
         }
       }
     }
@@ -706,7 +716,7 @@
       kids = [avatar(S.me.uid, S.me.name), h('span', { class: 'ch-me-t' }, h('b', { text: S.me.name }), h('span', { text: isAdmin() ? t('站长', 'Site owner') : S.me.banned ? t('已被禁止发言', 'Banned from posting') : S.me.muted > now() ? t('禁言中', 'Muted') : t('已登录，可以发言', 'Signed in') })), gear];
     } else if (S.me) {
       kids = [avatar('', null), h('span', { class: 'ch-me-t' }, h('b', { text: t('还没有昵称', 'No nickname yet') }), h('span', { text: t('取一个就能发言', 'Pick one to start posting') })),
-        h('button', { type: 'button', class: 'ch-btn small', id: 'ch-name-btn', text: t('取昵称', 'Pick one'), onclick: () => askName() }), gear];
+        h('button', { type: 'button', class: 'ch-btn small', id: 'ch-name-btn', text: t('取昵称', 'Pick one'), onclick: () => askName(() => { if (S.cur && ta && !touch) ta.focus(); }) }), gear];
     } else {
       const expired = S.auth === 'expired';
       kids = [avatar('', null), h('span', { class: 'ch-me-t' }, h('b', { text: expired ? t('登录已过期', 'Sign-in expired') : t('游客', 'Guest') }), h('span', { text: expired ? t('重新登录后可以发言', 'Sign in again to post') : t('可以看，登录后发言', 'Reading only. Sign in to post') })),
@@ -876,6 +886,7 @@
       logEl.dataset.empty = '';
       const can = C.composerState(S, room, now());
       const needSignIn = !room.closed && S.mode !== 'readonly' && !!api && (can === 'guest' || can === 'expired');
+      const needName = !room.closed && S.mode !== 'readonly' && can === 'ok' && !!S.me && !S.me.name;
       const promptText = can === 'ok'
         ? t('说第一句吧：一个问题、一篇刚读的论文、一个卡住的报错，都可以。', 'Say the first thing: a question, a paper you just read, an error you are stuck on.')
         : room.closed ? t('这个房间已经关闭。', 'This room is closed.')
@@ -897,6 +908,16 @@
             text: canGoogle()
               ? t('免费账号 · 支持 Google 或邮箱验证码登录，无需密码', 'Free account · Google or email code, no password')
               : t('免费账号 · 邮箱验证码登录，无需密码', 'Free account · Email verification code, no password')
+          })
+        );
+      } else if (needName) {
+        emptyKids.push(
+          h('button', {
+            type: 'button',
+            class: 'ch-btn primary ch-empty-cta',
+            id: 'ch-empty-name',
+            text: t('取个昵称并开始发言', 'Pick a nickname to post'),
+            onclick: () => askName(() => { if (S.cur && ta && !touch) ta.focus(); })
           })
         );
       }
@@ -1075,10 +1096,26 @@
           onclick: () => openSignIn({ reason: kind === 'expired' ? 'expired' : 'composer' })
         })
       : null;
-    composeEl.replaceChildren(
+    const needName = !!(S.me && !S.me.name && !room.closed && S.mode !== 'readonly');
+    const nameBar = needName
+      ? h('div', { class: 'ch-cta ch-name-bar', id: 'ch-name-bar' },
+          h('div', null,
+            h('b', { text: t('还没有昵称', 'No nickname yet') }),
+            h('span', { text: t('取一个就能发言', 'Pick one to start posting') })),
+          h('button', {
+            type: 'button',
+            class: 'ch-btn primary small',
+            id: 'ch-pane-name-btn',
+            text: t('取昵称', 'Pick nickname'),
+            onclick: () => askName(() => { if (S.cur && ta && !touch) ta.focus(); })
+          }))
+      : null;
+    composeEl.replaceChildren(...[
+      nameBar,
       h('div', { class: 'ch-replying', id: 'ch-replying', hidden: true }),
       h('div', { class: 'ch-box' }, ta, sendBtn),
-      h('div', { class: 'ch-under' }, h('span', { class: 'ch-under-left' }, errEl, h('span', { class: 'ch-hint', id: 'ch-hint', data: guest ? { guest: '' } : null, text: hintText })), signInBtn, countEl));
+      h('div', { class: 'ch-under' }, h('span', { class: 'ch-under-left' }, errEl, h('span', { class: 'ch-hint', id: 'ch-hint', data: guest ? { guest: '' } : null, text: hintText })), signInBtn, countEl)
+    ].filter(Boolean));
     if (held && held.room === room.id) {
       ta.value = held.text;
       ta.focus({ preventScroll: true });
@@ -1183,7 +1220,7 @@
   /** In-room sign-in modal backed by window.MolAstriaAccount (Google OAuth + 6-digit email OTP). */
   function openSignIn(o = {}) {
     if (authDlg && authDlg.dlg.open) return;
-    const action = o.reason === 'send' || o.reason === 'room' ? o.reason : '';
+    const action = SIGNIN_ACTIONS.has(o.reason) ? o.reason : '';
     V.pendingAction = action;
     const A = window.MolAstriaAccount;
     const room = cur(), expired = S.auth === 'expired' || o.reason === 'expired';
@@ -1315,7 +1352,7 @@
       toast(t(pair[0], pair[1]), true);
       return null;
     }
-    const savedAction = saved && (saved.action === 'send' || saved.action === 'room')
+    const savedAction = saved && SIGNIN_ACTIONS.has(saved.action)
       ? saved.action
       : (saved && saved.wantSend ? 'send' : '');
     V.pendingAction = savedAction;
