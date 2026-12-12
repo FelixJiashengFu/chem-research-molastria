@@ -2907,9 +2907,50 @@ check('sign in with Google: the button, the round trip to (a pretend) Google and
   deny = false; as = 'unverified@example.com';
   await p.click('#google-btn');
   await p.waitForFunction(() => /还没有验证/.test(document.getElementById('login-msg').textContent));
-  // a VIP card needs the emailed code, so the Google button steps aside
-  await p.click('#card-toggle');
+  // a VIP card needs the emailed code, so the Google button steps aside — and switching back to Sign in restores it
+  await p.click('#tab-vip');
   assert.ok(await p.locator('#google-box').isHidden());
+  assert.equal(await p.getAttribute('#tab-vip', 'aria-selected'), 'true');
+  assert.equal(await p.evaluate(() => location.hash), '#vip');
+  await p.click('#tab-signin');
+  assert.ok(await p.locator('#google-box').isVisible());
+  assert.equal(await p.getAttribute('#tab-signin', 'aria-selected'), 'true');
+  assert.equal(await p.evaluate(() => location.hash), '');
+  await finish(p);
+});
+
+check('account sign-in mode tabs: reversible #vip hash sync, clean footer, mid-OTP lock, and live language switch', async () => {
+  const p = await open();
+  await go(p, '/pro/account.html?next=%2Fchat%2F#vip');
+  await p.waitForSelector('#card-field:not([hidden])');
+  assert.equal(await p.getAttribute('#tab-vip', 'aria-selected'), 'true');
+  assert.equal(await p.getAttribute('#tab-signin', 'aria-selected'), 'false');
+  assert.equal(await text(p, '#acct-login .acct-fine'), '看看 Pro 支持者');
+  assert.ok(!/·/.test(await text(p, '#acct-login .acct-fine')), 'no dangling separator in .acct-fine');
+  assert.equal(await p.locator('#card-toggle').count(), 0);
+  // Switch back to standard Sign in: restores Google button + return context and strips #vip so reload stays on Sign in
+  await p.click('#tab-signin');
+  await p.waitForSelector('#card-field', { state: 'hidden' });
+  assert.equal(await p.getAttribute('#tab-signin', 'aria-selected'), 'true');
+  assert.equal(await p.getAttribute('#tab-vip', 'aria-selected'), 'false');
+  assert.equal(await p.evaluate(() => location.hash), '');
+  assert.ok(await p.locator('#login-next').isVisible());
+  assert.ok(await p.locator('#login-free').isVisible());
+  await p.reload({ waitUntil: 'domcontentloaded' });
+  await p.waitForSelector('#acct-login:not([hidden])');
+  assert.equal(await p.getAttribute('#tab-signin', 'aria-selected'), 'true');
+  assert.ok(await p.locator('#card-field').isHidden());
+  // Mid-OTP: mode tabs are disabled and re-enabled on Change email
+  await p.fill('#login-email', 'tabs-e2e@example.com');
+  await p.click('#login-btn');
+  await p.waitForSelector('#code-field:not([hidden])');
+  assert.ok(await p.locator('#tab-signin').isDisabled());
+  assert.ok(await p.locator('#tab-vip').isDisabled());
+  assert.ok(await p.locator('#card-field').isHidden());
+  await p.click('#login-back');
+  await p.waitForSelector('#code-field', { state: 'hidden' });
+  assert.ok(await p.locator('#tab-signin').isEnabled());
+  assert.ok(await p.locator('#tab-vip').isEnabled());
   await finish(p);
 });
 
