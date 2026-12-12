@@ -7281,5 +7281,7 @@
  "重新载入": "Retry loading",
  "返回初始 24 条资源": "Back to initial 24 resources",
  "正在载入详情…": "Loading details…",
- "在目录中筛选名称、摘要或关键词…": "Filter catalogue by name, excerpt, or keyword…"
+ "在目录中筛选名称、摘要或关键词…": "Filter catalogue by name, excerpt, or keyword…",
+ "手写结构的模型只有 DECIMER 有": "Only DECIMER has a model for hand-drawn structures",
+ "整页找结构读的是一页图片（参数 page），不要另给 SMILES 或 XYZ": "Page segmentation reads one page image (params.page); do not also give SMILES or XYZ"
 }

@@ -511,6 +511,18 @@ AIMNet2 要 torch 2.10 以上，uma-env 里的 fairchem 用的是旧版本，所
 5. 启动服务时加 `-MolnextrPython D:\ChemDraw\molnextr-env\Scripts\python.exe`（start.ps1 和 autostart.ps1 都支持，也可以设 MOLASTRIA_MOLNEXTR_PYTHON）。/health 里 molnextr 显示 ready: true 就是好了；不加这个参数时 molnextr 显示没准备好，文献抽取页会自动只用视觉模型。
 6. 上线后在文献抽取页框住一个结构，点“识别框里的结构（MolNexTR）”试一次。
 
+### DECIMER 结构识别和整页找结构（decimer / ocsr、docseg）
+DECIMER（Steinbeck 组）的代码是 MIT，三套模型（DECIMER V2、手写模型、DECIMER Segmentation 的 Mask R-CNN）都是 Zenodo 上的 CC BY 4.0，只在站长电脑上 `pip install` 后当库调用，代码和模型不进仓库（说明在 `tools/uma-server/THIRD-PARTY-decimer.md`）。
+1. 新建环境（Python 3.11 或 3.12）：`py -3.12 -m venv D:\ChemDraw\decimer-env`（没有 py -3.12 就用 uv：`uv python install 3.12` 再 `uv venv --python 3.12 D:\ChemDraw\decimer-env`）。
+2. 装包：`D:\ChemDraw\decimer-env\Scripts\python.exe -m pip install decimer==2.8.1 decimer-segmentation==1.7.1 rdkit`。**不要装 PyMuPDF**（decimer-segmentation 的可选依赖，AGPL）：页面由浏览器渲染成图片再送过来，服务端不读 PDF。
+   - TensorFlow 2.11 以后在原生 Windows 上只用 CPU（GPU 要在 WSL2 里跑）。DECIMER 在 CPU 上一个结构约一两秒，整页切分十几秒到一分钟，够用；以后要 GPU 再考虑 WSL2。
+3. 下载模型并自测：`D:\ChemDraw\decimer-env\Scripts\python.exe -X utf8 tools\uma-server\decimer_selftest.py --download`
+   - 模型放在 pystow 的目录（`%USERPROFILE%\.data\DECIMER-V2\`、`%USERPROFILE%\.data\DECIMER-Segmentation_model\`，设 `PYSTOW_HOME` 可以换地方），三套合起来约 0.9 GB。服务启动时缺模型会直接拒绝，不会在线下载。
+   - 显示 PASS（八个分子至少 7 个完全对；一页三个结构全部找到、至少 2 个对）才继续。
+4. 启动服务时加 `-DecimerPython D:\ChemDraw\decimer-env\Scripts\python.exe`（start.ps1 和 autostart.ps1 都支持，也可以设 MOLASTRIA_DECIMER_PYTHON）；自动启动的话带上同样的参数重新 `autostart.ps1 -Install`。`/uma/health` 里 decimer 显示 ready: true、jobs 有 ocsr 和 docseg 就是好了。
+5. 账号服务要部署含 decimer 的 Worker（合并后从最新的 main 部署）才会转发这两项。
+6. 上线后在文献抽取页载入示范图，点“找出整页的结构（DECIMER）”试一次（应找出反应式里画出来的结构），再框住一个结构点“识别框里的结构（DECIMER）”。
+
 ## 云端 GPU 批量计算（UMA + MACE-OFF23）
 
 站长自己的谷歌云 L4 虚拟机，只给 AI 实验室跑批量计算，不对外服务：没有公网端口，全部经 `gcloud compute ssh` / `scp`。

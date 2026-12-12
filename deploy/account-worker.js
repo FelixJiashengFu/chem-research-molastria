@@ -534,6 +534,8 @@ const inviteMail = (owner) => [
 //         AIMNet2 (MIT, isayevlab/aimnetcentral; wB97M-D3 quality for neutral and charged closed-shell molecules) too,
 //         and phonopy with ASE's EMT (phonons of fcc metals on the CPU; phonopy and spglib BSD-3-Clause, seekpath MIT).
 //         MolNexTR (Apache-2.0, CYF2000127/MolNexTR) reads drawn structures from images: SMILES + molfile + confidence.
+//         DECIMER (MIT, Kohulan/DECIMER-Image_Transformer + DECIMER-Image-Segmentation; models CC BY 4.0) reads the same
+//         crops (also hand-drawn ones) and finds every structure on a whole page (job docseg).
 //         DBCata (GPL-3.0, run as a separate process on the owner's computer; an adsorbate on a binary-alloy surface,
 //         from fixed lists only) is open too, but stays switched off until DBCATA_ENABLED is "1" (docs/DECISIONS.md).
 //   asl: the MACE models are licensed for academic non-commercial use only, so they stay outside Pro: the same
@@ -551,10 +553,11 @@ const UMA_MODELS = {
   'aimnet2': 'open',
   'phonopy-emt': 'open',
   'molnextr': 'open',
+  'decimer': 'open',
   'dbcata': 'open'
 };
 // Online model API v3 (the same contract as tools/uma-server/server.py): each job costs this many of the day's uses.
-const UMA_COST = { sp: 1, opt: 1, ipea: 1, polar: 1, spin: 2, bde: 2, pa: 2, freq: 3, ir: 3, rxn: 3, conf: 5, scan: 5, md: 5, ts: 5, neb: 8, pmd: 5, qflow: 1, qslab: 3, phon: 5, ocsr: 1, adsgen: 3 };
+const UMA_COST = { sp: 1, opt: 1, ipea: 1, polar: 1, spin: 2, bde: 2, pa: 2, freq: 3, ir: 3, rxn: 3, conf: 5, scan: 5, md: 5, ts: 5, neb: 8, pmd: 5, qflow: 1, qslab: 3, phon: 5, ocsr: 1, docseg: 4, adsgen: 3 };
 // A quacc batch costs per molecule (tools/uma-server/quacc_backend.py ITEM_COST): a single point or a relaxation 1, a
 // relaxation and frequencies 3; Psi4 2 per molecule (single points only). Slabs up to (2,1,1) cost 5 instead of 3.
 const QUACC_ITEM_COST = { static: 1, relax: 1, relax_freq: 3 };
@@ -580,6 +583,12 @@ const ocsrImages = (v) => {
   }
   return total <= OCSR.maxTotal ? v : undefined;
 };
+// A whole page for DECIMER (tools/uma-server/decimer_backend.py check_page): one PNG / JPEG, at most maxBytes (as large
+// as one job of crops), which the computer segments and reads; 4 uses whatever it finds (at most 24 are read).
+// public/extract/ocsr-core.js PAGE has the same numbers.
+const DOCSEG = { maxBytes: 400000, maxSide: 4000, minSide: 64, maxSegments: 24 };
+const ocsrPage = (v) => (typeof v === 'string' && v.length % 4 === 0 && /^(?:iVBORw0KGgo|\/9j\/)[A-Za-z0-9+/]*={0,2}$/.test(v) && b64Bytes(v) <= DOCSEG.maxBytes ? v : undefined);
+const IMAGE_JOBS = new Set(['ocsr', 'docseg']); // the only jobs whose body may be larger than 16000 characters
 // DBCata (tools/uma-server/dbcata_core.py, the same lists and the same canonical form): every site of one adsorbate on one
 // alloy surface; 3 uses, 5 with the UMA polish (on by default). Only the systems it was trained on.
 const DBCATA_METALS = ['Sc', 'Ti', 'V', 'Cr', 'Mn', 'Fe', 'Co', 'Ni', 'Cu', 'Zn', 'Y', 'Zr', 'Nb', 'Mo', 'Ru', 'Rh', 'Pd', 'Ag', 'Cd',
@@ -643,7 +652,7 @@ const UMA_NO_IPEA = new Set(['gfn2-xtb', 'gfn2-xtb-alpb-water', 'gfn1-xtb']);
 const UMA_OMAT = new Set(['uma-s-1p2p1', 'uma-s-1p2', 'uma-s-1p1']);
 const PHONON = { maxText: 8000, supercellMax: 4, presets: ['Cu', 'Al', 'Ag', 'Au', 'Ni', 'Pd', 'Pt', 'Si', 'C', 'NaCl', 'MgO'], emt: ['Al', 'Cu', 'Ag', 'Au', 'Ni', 'Pd', 'Pt'] };
 // Which jobs each kind of model does: charge-and-spin molecular models, neutral models, and MACE-MDP's properties.
-const umaJobsOf = (model) => (QUACC_JOBS[model] || (model === 'dbcata' ? ['adsgen'] : model === 'mace-mdp' ? ['polar', 'ir'] : model === 'openmm-amber14' ? ['pmd'] : model === 'phonopy-emt' ? ['phon'] : model === 'molnextr' ? ['ocsr']
+const umaJobsOf = (model) => (QUACC_JOBS[model] || (model === 'dbcata' ? ['adsgen'] : model === 'mace-mdp' ? ['polar', 'ir'] : model === 'openmm-amber14' ? ['pmd'] : model === 'phonopy-emt' ? ['phon'] : model === 'molnextr' ? ['ocsr'] : model === 'decimer' ? ['ocsr', 'docseg']
   : [...(UMA_CLOSED.has(model) ? [...UMA_GEOM, 'pa'] : UMA_CHARGED.has(model) ? [...UMA_GEOM, ...(UMA_NO_IPEA.has(model) ? [] : ['ipea']), 'spin', 'bde', 'pa'] : UMA_GEOM), ...(UMA_OMAT.has(model) ? ['phon'] : [])]));
 const SMILES_RE = /^[A-Za-z0-9@+\-[\]()=#$%/\\.:~*]{1,200}$/;
 const UMA_SMILES_ONLY = new Set(['conf', 'rxn', 'bde', 'pa']);
@@ -691,11 +700,13 @@ const UMA_PARAMS = {
     structure: (v) => (typeof v === 'string' && v.trim() && v.length <= PHONON.maxText && !/[^\x20-\x7e\t\r\n]/.test(v) ? v.replace(/\r/g, '') : undefined),
     supercell: (v) => (Array.isArray(v) && v.length === 3 && v.every((x) => Number.isInteger(x) && x >= 1 && x <= PHONON.supercellMax) ? v : undefined),
     displacement: pnum(0.005, 0.05), relax: pbool, mesh: pnum(4, 32, true), t_max: pnum(100, 2000, true) },
-  // structure images: bare base64 PNG / JPEG crops (MolNexTR on the computer)
-  ocsr: { images: ocsrImages }
+  // structure images: bare base64 PNG / JPEG crops (MolNexTR or DECIMER on the computer); hand_drawn is DECIMER's
+  ocsr: { images: ocsrImages, hand_drawn: pbool },
+  // one whole page for DECIMER Segmentation
+  docseg: { page: ocsrPage }
 };
 // No default for these; spins and pa's mode have one on the computer (the two lowest multiplicities, protonate).
-const UMA_REQUIRED = { scan: ['atoms'], rxn: ['reaction'], bde: ['bond'], pa: ['site'], pmd: ['pdb_id'], qflow: ['items'], qslab: ['element'], neb: ['product_xyz'], ocsr: ['images'] };
+const UMA_REQUIRED = { scan: ['atoms'], rxn: ['reaction'], bde: ['bond'], pa: ['site'], pmd: ['pdb_id'], qflow: ['items'], qslab: ['element'], neb: ['product_xyz'], ocsr: ['images'], docseg: ['page'] };
 function umaParams(job, raw) {
   if (raw !== undefined && raw !== null && (typeof raw !== 'object' || Array.isArray(raw))) throw fail(400, '参数（params）必须是一个对象', 'params must be an object');
   const out = {};
@@ -769,7 +780,7 @@ async function uma(request, env, cors, path, ip, api = null) {
     let body;
     try { body = JSON.parse(raw || '{}'); } catch { throw fail(400, '请求不是合法的 JSON', 'The request is not valid JSON'); }
     if (!body || typeof body !== 'object' || Array.isArray(body)) throw fail(400, '请求不是合法的 JSON', 'The request is not valid JSON');
-    if (raw.length > 16000 && body.job !== 'ocsr') throw fail(413, '请求内容过大', 'Request too large'); // only images may be this large
+    if (raw.length > 16000 && !IMAGE_JOBS.has(body.job)) throw fail(413, '请求内容过大', 'Request too large'); // only images may be this large
     const job = String(body.job || 'ipea');
     const model = String(body.model || 'uma-s-1p2p1');
     if (!Object.hasOwn(UMA_MODELS, model)) throw fail(400, '没有这个在线模型', 'No such online model');
@@ -791,6 +802,9 @@ async function uma(request, env, cors, path, ip, api = null) {
       if (given(body.smiles) || given(body.xyz)) throw fail(400, 'quacc 批量计算的分子写在参数 items 里，不要另给 SMILES 或 XYZ', 'A quacc batch takes its molecules in params.items; do not also give SMILES or XYZ');
     } else if (job === 'qslab') {
       if (given(body.smiles) || given(body.xyz)) throw fail(400, '表面能计算按金属元素建结构，不要另给 SMILES 或 XYZ', 'Surface energies build the structure from the metal; do not also give SMILES or XYZ');
+    } else if (job === 'docseg') {
+      if (given(body.smiles) || given(body.xyz)) throw fail(400, '整页找结构读的是一页图片（参数 page），不要另给 SMILES 或 XYZ', 'Page segmentation reads one page image in params.page; do not also give SMILES or XYZ');
+      if (given(body.charge) && Number(body.charge) !== 0 || given(body.spin) && Number(body.spin) !== 1) throw fail(400, '结构识别读的是图片，不要给电荷和自旋多重度', 'Structure recognition reads images; do not give a charge or spin multiplicity');
     } else if (job === 'ocsr') {
       if (given(body.smiles) || given(body.xyz)) throw fail(400, '结构识别读的是图片（参数 images），不要另给 SMILES 或 XYZ', 'Structure recognition reads the images in params.images; do not also give SMILES or XYZ');
       if (given(body.charge) && Number(body.charge) !== 0 || given(body.spin) && Number(body.spin) !== 1) throw fail(400, '结构识别读的是图片，不要给电荷和自旋多重度', 'Structure recognition reads images; do not give a charge or spin multiplicity');
@@ -826,6 +840,10 @@ async function uma(request, env, cors, path, ip, api = null) {
     if (!UMA_CHARGED.has(model) && ((out.charge ?? 0) !== 0 || (out.spin ?? 1) !== 1)) throw fail(400, '这个模型只算中性闭壳层分子：电荷要为 0，自旋多重度为 1', 'This model takes neutral closed-shell molecules only: charge 0 and multiplicity 1');
     if (UMA_CLOSED.has(model) && (out.spin ?? 1) !== 1) throw fail(400, '这个模型只算闭壳层分子（离子可以，自由基不行）：自旋多重度要为 1', 'This model takes closed-shell molecules only (ions are fine, radicals are not): multiplicity 1');
     const params = job === 'adsgen' ? dbcataParams(body.params) : umaParams(job, body.params);
+    if (job === 'ocsr' && params.hand_drawn !== undefined) {
+      if (model !== 'decimer') throw fail(400, '手写结构的模型只有 DECIMER 有', 'Only DECIMER has a model for hand-drawn structures');
+      if (!params.hand_drawn) delete params.hand_drawn; // false is the default: one form, so the computer's cache finds it
+    }
     if (job === 'neb' && xyzAtoms(params.product_xyz).join(' ') !== xyzAtoms(out.xyz).join(' ')) throw fail(400, '产物要和反应物是同样的原子、同样的顺序', 'The product must have the same atoms as the reactant, in the same order');
     if (job === 'phon') {
       if (('preset' in params) === ('structure' in params)) throw fail(400, '声子计算要给一个预设晶体（preset）或者一段 POSCAR / CIF（structure），二者选一', 'A phonon job takes either a preset crystal (preset) or POSCAR / CIF text (structure), not both and not neither');

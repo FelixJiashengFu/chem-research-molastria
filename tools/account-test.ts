@@ -809,6 +809,10 @@ await test("API v3: every job passes with valid params and only the checked fiel
     [{ xyz: HCN, job: "neb", model: "mace-off23-small", academic: true, params: { product_xyz: "\r\n" + HNC.replace(/\n/g, "\r\n"), images: 5, irc: false } }, { xyz: HCN, job: "neb", model: "mace-off23-small", params: { irc: false, images: 5, product_xyz: HNC } }],
     // structure images: bare base64 PNG / JPEG, forwarded as sent; no molecule, no charge
     [{ job: "ocsr", model: "molnextr", params: { images: [PNG_B64, JPG_B64], bogus: 1 } }, { job: "ocsr", model: "molnextr", params: { images: [PNG_B64, JPG_B64] } }],
+    // DECIMER: the same crops, the hand-drawn model on request (false is the default and is dropped), and whole pages
+    [{ job: "ocsr", model: "decimer", params: { images: [PNG_B64], hand_drawn: true } }, { job: "ocsr", model: "decimer", params: { images: [PNG_B64], hand_drawn: true } }],
+    [{ job: "ocsr", model: "decimer", params: { images: [JPG_B64], hand_drawn: false } }, { job: "ocsr", model: "decimer", params: { images: [JPG_B64] } }],
+    [{ job: "docseg", model: "decimer", params: { page: PNG_B64, bogus: 1 } }, { job: "docseg", model: "decimer", params: { page: PNG_B64 } }],
   ];
   for (const [body, want] of cases) {
     const r = await call("POST", "/uma/jobs", body);
@@ -935,7 +939,17 @@ await test("API v3: unknown jobs, wrong models, bad params and oversized XYZ are
     [{ smiles: "CCO", job: "ocsr", model: "molnextr", params: { images: [PNG_B64] } }, "ocsr takes no SMILES"],
     [{ job: "ocsr", model: "molnextr", charge: 1, params: { images: [PNG_B64] } }, "ocsr takes no charge"],
     [{ smiles: "CCO", job: "opt", model: "molnextr" }, "MolNexTR reads images only"],
-    [{ job: "ocsr", model: "uma-s-1p2p1", params: { images: [PNG_B64] } }, "only MolNexTR reads images"],
+    [{ job: "ocsr", model: "uma-s-1p2p1", params: { images: [PNG_B64] } }, "only MolNexTR and DECIMER read images"],
+    [{ job: "ocsr", model: "molnextr", params: { images: [PNG_B64], hand_drawn: true } }, "the hand-drawn model is DECIMER's"],
+    [{ job: "ocsr", model: "decimer", params: { images: [PNG_B64], hand_drawn: "yes" } }, "hand_drawn is true or false"],
+    [{ job: "docseg", model: "decimer" }, "a page segmentation needs the page"],
+    [{ job: "docseg", model: "decimer", params: { page: [PNG_B64] } }, "one page, not a list"],
+    [{ job: "docseg", model: "decimer", params: { page: "R0lGODlhAQABAAAAACw=" } }, "a GIF page is not read"],
+    [{ job: "docseg", model: "decimer", params: { page: "data:image/png;base64," + PNG_B64 } }, "a page in bare base64"],
+    [{ smiles: "CCO", job: "docseg", model: "decimer", params: { page: PNG_B64 } }, "docseg takes no SMILES"],
+    [{ job: "docseg", model: "decimer", spin: 2, params: { page: PNG_B64 } }, "docseg takes no spin"],
+    [{ job: "docseg", model: "molnextr", params: { page: PNG_B64 } }, "MolNexTR does not segment pages"],
+    [{ smiles: "CCO", job: "sp", model: "decimer" }, "DECIMER reads images only"],
   ];
   for (const [body, why] of refused) {
     const r = await call("POST", "/uma/jobs", body);
@@ -958,6 +972,12 @@ await test("API v3: unknown jobs, wrong models, bad params and oversized XYZ are
   resetUses();
   const three = await call("POST", "/uma/jobs", { job: "ocsr", model: "molnextr", params: { images: [img, img, img] } });
   eq([three.status, used("uma:local")], [202, 3], "three images of 100000 bytes go through and cost one use each");
+  // a whole page for DECIMER: up to 400000 bytes in one image, 4 uses whatever it holds
+  const page = "iVBORw0KGgo" + "A".repeat(533332 - 11); // 399999 bytes
+  const pageJob = await call("POST", "/uma/jobs", { job: "docseg", model: "decimer", params: { page } });
+  eq([pageJob.status, used("uma:local")], [202, 7], "a page of almost 400000 bytes goes through and costs 4");
+  const pageOver = await call("POST", "/uma/jobs", { job: "docseg", model: "decimer", params: { page: "iVBORw0KGgo" + "A".repeat(533340 - 11) } });
+  eq([pageOver.status, used("uma:local")], [400, 7], "a page over 400000 bytes is refused and costs nothing");
 });
 
 await test("API v3: uses are counted by cost, a job that does not fit is refused, refusals give the whole cost back", async () => {
@@ -1178,9 +1198,11 @@ await test("compute API: models without MACE, jobs on the account's own allowanc
   const models = await call("GET", "/v1/models", undefined, freeKey, elsewhere);
   eq([models.status, models.data.online, models.data.gpu], [200, true, "NVIDIA GeForce RTX 2080"]);
   const ids: string[] = models.data.models.map((m: any) => m.id);
-  eq([ids.length, ids.filter((id) => id.startsWith("mace")).length, ids.includes("ani-2x"), ids.includes("gfn2-xtb"), ids.includes("openmm-amber14"), ids.includes("quacc-emt"), ids.includes("aimnet2"), ids.includes("phonopy-emt"), ids.includes("molnextr"), ids.includes("dbcata")], [22, 0, true, true, true, true, true, true, true, true], "the twenty-two models whose licence allows it");
+  eq([ids.length, ids.filter((id) => id.startsWith("mace")).length, ids.includes("ani-2x"), ids.includes("gfn2-xtb"), ids.includes("openmm-amber14"), ids.includes("quacc-emt"), ids.includes("aimnet2"), ids.includes("phonopy-emt"), ids.includes("molnextr"), ids.includes("decimer"), ids.includes("dbcata")], [23, 0, true, true, true, true, true, true, true, true, true], "the twenty-three models whose licence allows it");
   eq(models.data.models.find((m: any) => m.id === "molnextr"), { id: "molnextr", ready: false, queue: 0, charged: false, jobs: ["ocsr"] }, "MolNexTR (Apache-2.0): structure images only, in the API too");
   eq(models.data.costs.ocsr, 1, "one use per image");
+  eq(models.data.models.find((m: any) => m.id === "decimer"), { id: "decimer", ready: false, queue: 0, charged: false, jobs: ["ocsr", "docseg"] }, "DECIMER (MIT, models CC BY 4.0): crops and whole pages");
+  eq(models.data.costs.docseg, 4, "a page costs 4");
   eq(models.data.models.find((m: any) => m.id === "phonopy-emt"), { id: "phonopy-emt", ready: false, queue: 0, charged: false, jobs: ["phon"] }, "phonopy with EMT: phonons only");
   eq(models.data.models.find((m: any) => m.id === "uma-s-1p1")?.jobs, ["sp", "opt", "freq", "conf", "scan", "md", "rxn", "ts", "neb", "phon"], "UMA's omat task does crystals");
   eq(models.data.costs.phon, 5, "a phonon job costs 5");
@@ -1196,7 +1218,7 @@ await test("compute API: models without MACE, jobs on the account's own allowanc
   const page = await Deno.readTextFile(new URL("../public/api/compute.js", import.meta.url));
   const listed = Object.fromEntries([...page.matchAll(/^    \['([a-z]+)', '[^']+', (\d), '/gm)].map((m) => [m[1], Number(m[2])]));
   eq(Object.entries(listed).sort(), Object.entries(models.data.costs).sort(), "the costs on the documentation page");
-  eq([...page.matchAll(/\['([a-z0-9-]+)', (?:CHARGED|GEOM|XTB|IONS|PROTEIN|QFLOW|QSLAB|PHON|OCSR|ADSGEN)(?:_PH)?\]/g)].map((m) => m[1]).sort(), [...ids].sort(), "the models on the documentation page");
+  eq([...page.matchAll(/\['([a-z0-9-]+)', (?:CHARGED|GEOM|XTB|IONS|PROTEIN|QFLOW|QSLAB|PHON|OCSR|DOCSEG|ADSGEN)(?:_PH)?\]/g)].map((m) => m[1]).sort(), [...ids].sort(), "the models on the documentation page");
   for (const m of [...page.matchAll(/\['([a-z0-9-]+)', (CHARGED|GEOM)(?:_PH)?\]/g)]) eq(m[2] === "CHARGED", models.data.models.find((x: any) => x.id === m[1]).charged, m[1]);
   // So does the OpenAPI description (generated by tools/build-api.mjs).
   const spec = JSON.parse(await Deno.readTextFile(new URL("../public/api/v1/openapi.json", import.meta.url)));
@@ -1260,7 +1282,7 @@ await test("compute API: offline, switched off, blocked regions", async () => {
   const off = await call("POST", "/v1/jobs", { smiles: "CCO", job: "opt" }, freeKey, elsewhere);
   eq([off.status, off.data.error.code, used("uma:a@lab.edu")], [503, "offline", 0], "an offline GPU costs nothing");
   const models = await call("GET", "/v1/models", undefined, freeKey, elsewhere);
-  eq([models.status, models.data.online, models.data.models.length, models.data.models[0].ready], [200, false, 21, false], "the list still says what exists");
+  eq([models.status, models.data.online, models.data.models.length, models.data.models[0].ready], [200, false, 22, false], "the list still says what exists");
   umaOffline = false;
   for (const upstream of [
     new Response("<html>Gateway error</html>", { status: 502 }),

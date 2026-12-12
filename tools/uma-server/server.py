@@ -5,7 +5,7 @@ Runs on the owner's computer in the UMA environment. Cloudflare Tunnel connects 
 terms and quotas, and adds the shared secret. This service requires that secret and listens on 127.0.0.1 only.
 
     python -X utf8 tools/uma-server/server.py [--port 8765] [--device auto|cuda|cpu] [--mace-python PATH]
-        [--aimnet-python PATH] [--molnextr-python PATH] [--xtb PATH] [--dbcata-python PATH --dbcata-dir PATH]
+        [--aimnet-python PATH] [--molnextr-python PATH] [--decimer-python PATH] [--xtb PATH] [--dbcata-python PATH --dbcata-dir PATH]
 
 Models: the fairchem checkpoints (UMA-S 1.2.1, 1.2, 1.2.1 D4rev, 1.1; eSEN and AllScAIP trained on OMol25) and
 ANI-2x (TorchANI) run in this process; MACE-OFF23 small / medium / large,
@@ -20,17 +20,20 @@ then OpenCL, then the CPU). quacc (Quantum-Accelerators/quacc, BSD 3-Clause, pip
 through its recipes (quacc_backend.py): GFN2-xTB with tblite or the xtb program, Psi4 single points, and EMT bulk-to-
 slab surface energies. MolNexTR (CYF2000127/MolNexTR, Apache-2.0) reads drawn structures from images (job ocsr,
 model molnextr) in molnextr_worker.py under its own environment's Python (--molnextr-python); ocsr_backend.py holds its
-limits and checks. DBCata (Huo & Cao, Nat Commun 2026, GPL-3.0) generates adsorbate-on-alloy-surface structures
+limits and checks. DECIMER (Kohulan/DECIMER-Image_Transformer and DECIMER-Image-Segmentation, MIT; TensorFlow) reads
+structures the same way (job ocsr, model decimer, with a hand-drawn model too) and finds every structure on a whole page
+(job docseg) in decimer_worker.py under its own environment's Python (--decimer-python); decimer_backend.py holds its
+page limits and checks. DBCata (Huo & Cao, Nat Commun 2026, GPL-3.0) generates adsorbate-on-alloy-surface structures
 in its own environment (--dbcata-python, --dbcata-dir): dbcata_worker.py, the only GPL-3.0 file here, runs as a
 separate process and talks JSON lines with this MIT service, which never imports DBCata (THIRD-PARTY-DBCata.md);
 the structures, sites, heuristics and energies are dbcata_core.py. A model whose package or environment is missing is
 simply reported as not ready. Every model is one ASE calculator (charge and spin multiplicity in atoms.info), and every
 calculation is written once against that calculator in chemjobs.py.
 
-Queues: models in a lane share one queue, with one job running at a time per lane. Ten lanes run side by side:
+Queues: models in a lane share one queue, with one job running at a time per lane. Eleven lanes run side by side:
 the fairchem models (they take turns on one GPU worker; UMA-S 1.2.1 stays loaded, two
 others are kept), ANI-2x, the MACE models (one GPU process, taking turns), AIMNet2 (its own GPU process), MolNexTR
-(its own GPU process), xTB (the CPU), OpenMM (protein MD), quacc (its recipes, on the CPU), phonopy-EMT phonons (the
+(its own GPU process), DECIMER (its own TensorFlow process), xTB (the CPU), OpenMM (protein MD), quacc (its recipes, on the CPU), phonopy-EMT phonons (the
 CPU) and DBCata (one GPU process with DBCata and UMA-S 1.1). A visitor has at
 most one job waiting or running at a time (the account service passes a hashed visitor id, never the IP).
 Finished results are cached in memory and SQLite by model, job, input, charge, spin and params.
@@ -41,7 +44,7 @@ environment variable MOLASTRIA_UMA_SECRET (with --fake the environment variable 
 API v3 (JSON; every request carries the header X-MolAstria-Key):
     GET  /health      {ok, api: 3, ready, model, device, gpu, queue, running, done, cached, models: {id: {ready, jobs, queue, running}}}
     POST /jobs        {model, job, smiles? | xyz?, charge?, spin?, params?, who?}  ->  {id, status, position} or a cached result
-                      job: sp opt freq conf scan md rxn ts neb ipea spin bde pa polar ir pmd qflow qslab phon ocsr adsgen. pmd (model
+                      job: sp opt freq conf scan md rxn ts neb ipea spin bde pa polar ir pmd qflow qslab phon ocsr docseg adsgen. pmd (model
                       openmm-amber14) takes no structure: params {pdb_id, chains?, ps?, temperature?}. qflow (quacc-gfn2,
                       quacc-psi4) takes a batch in params {items: [SMILES, up to 8], recipe: static | relax | relax_freq,
                       fmax?, temperature?, method?, basis?}; qslab (quacc-emt) params {element, max_index?}. ts and neb
@@ -51,7 +54,10 @@ API v3 (JSON; every request carries the header X-MolAstria-Key):
                       omat; phonon_backend.py) takes a crystal in params {preset | structure + format (poscar | cif),
                       supercell?, displacement?, relax?, mesh?, t_max?}, not smiles or xyz. ocsr (molnextr) takes
                       params {images: [base64 PNG or JPEG, 1 to 8]} and returns one SMILES + molfile + confidence
-                      per image; the result's params say only how many images there were. adsgen (dbcata) takes no structure either:
+                      per image; the result's params say only how many images there were. ocsr (decimer) takes the same,
+                      plus params.hand_drawn (bool) for DECIMER's hand-drawn model. docseg (decimer) takes one page in
+                      params {page: base64 PNG or JPEG} and returns every structure DECIMER Segmentation finds on it, each
+                      with its box (fractions of the page) and SMILES; at most decimer_backend.MAX_SEGMENTS are read. adsgen (dbcata) takes no structure either:
                       params {metal_a, metal_b, ratio, facet, adsorbate, polish?, steps?, lattice?}, only inside
                       DBCata's training domain (dbcata_core.check). The old form {smiles, model?, job:
                       ipea | opt | polar, charge?, spin?} (the desktop app's Meta page) works as before.
@@ -82,6 +88,7 @@ import numpy as np
 
 import chemjobs as cj
 import ocsr_backend as ocb
+import decimer_backend as decb
 import dbcata_core as dc
 import openmm_backend as ob
 import phonon_backend as pb
@@ -109,14 +116,16 @@ P_JOBS = ("pmd",)  # protein MD from a PDB ID (OpenMM)
 Q_JOBS = ("qflow", "qslab")  # quacc: a batch of molecules through one recipe; EMT bulk -> slabs
 PH_JOBS = ("phon",)  # phonons of a crystal (phonopy + spglib + seekpath; phonon_backend.py): UMA's omat task, or EMT
 O_JOBS = ("ocsr",)  # structure images -> SMILES (MolNexTR; ocsr_backend.py, molnextr_worker.py)
+DEC_JOBS = ("ocsr", "docseg")  # DECIMER: crops -> SMILES, and a whole page -> every structure on it (decimer_backend.py)
+IMAGE_JOBS = ("ocsr", "docseg")  # the only jobs whose request may be larger than MAX_BODY
 G_JOBS = ("adsgen",)  # DBCata: an adsorbate on a binary-alloy surface, every site, then UMA-OC20 energies
-JOBS = A_JOBS + D_JOBS + P_JOBS + Q_JOBS + PH_JOBS + O_JOBS + G_JOBS
-NO_STRUCTURE_JOBS = ("rxn", "pmd", "qflow", "qslab", "phon", "ocsr", "adsgen")  # the input is in params, not smiles or xyz
+JOBS = A_JOBS + D_JOBS + P_JOBS + Q_JOBS + PH_JOBS + DEC_JOBS + G_JOBS
+NO_STRUCTURE_JOBS = ("rxn", "pmd", "qflow", "qslab", "phon", "ocsr", "docseg", "adsgen")  # the input is in params, not smiles or xyz
 SMILES_JOBS = ("conf", "rxn", "bde", "pa")  # and polar with params.average
 TS_JOBS = ("ts", "neb")  # transition states with Sella (tsjobs.py); XYZ input only, at most tj.MAX_ATOMS atoms
 INDEX_JOBS = ("scan", "bde", "pa")  # params name atoms by index
 TIME_LIMITS = {"sp": 120, "opt": 120, "pmd": 900, "qflow": 900, "qslab": 300, "ts": 900, "neb": 1200, "phon": 900, "ocsr": 120,
-               "adsgen": 900}  # seconds; every other job 600
+               "docseg": 300, "adsgen": 900}  # seconds; every other job 600
 DEFAULT_LIMIT = 600
 
 
@@ -185,6 +194,8 @@ MODELS = {
     # structure images -> SMILES + molfile (MolNexTR, Apache-2.0; molnextr_worker.py in molnextr-env): no molecule in
     # the request, the pictures come in params.images
     "molnextr": {"name": "MolNexTR", "lane": "molnextr", "jobs": O_JOBS, "charged": False, "elements": (), "direct": False},
+    # DECIMER (MIT; TensorFlow in decimer-env, decimer_worker.py): the same crops, a hand-drawn model, and whole pages
+    "decimer": {"name": "DECIMER", "lane": "decimer", "jobs": DEC_JOBS, "charged": False, "elements": (), "direct": False},
     # DBCata (dbcata_worker.py, its own environment); the alloy and the adsorbate come in params, from fixed lists
     "dbcata": {"name": "DBCata + UMA-OC20", "lane": "dbcata", "jobs": G_JOBS, "charged": False,
                "elements": dc.METALS, "direct": False},
@@ -194,7 +205,7 @@ WHO_OK = re.compile(r"^[0-9a-f]{16}$")
 MAX_HEAVY, MAX_ATOMS, MAX_QUEUE = 30, 120, 25
 MAX_CACHE_ENTRIES = 500
 MAX_BODY = 32768  # bytes; an XYZ of 120 atoms fits easily
-OCSR_BODY = (ocb.MAX_TOTAL + 2) // 3 * 4 + 8192  # an ocsr job's images in base64, and room for the rest; no other job
+OCSR_BODY = (ocb.MAX_TOTAL + 2) // 3 * 4 + 8192  # an ocsr job's images (or a docseg page) in base64, and room for the rest
 MACE_TIMEOUT = 900  # seconds one MACE call may take before its process is restarted
 DBCATA_LOAD = 600  # seconds DBCata, its classifier and UMA may take to load
 
@@ -342,7 +353,15 @@ def job_params(job, raw):
         images = raw.get("images")
         if not (isinstance(images, list) and 1 <= len(images) <= ocb.MAX_IMAGES and all(isinstance(x, str) for x in images)):
             raise BadRequest(f"params.images must be a list of 1 to {ocb.MAX_IMAGES} base64 PNG or JPEG images")
-        return {"images": list(images)}
+        out = {"images": list(images)}
+        if _flag(raw, "hand_drawn", False):
+            out["hand_drawn"] = True
+        return out
+    if job == "docseg":
+        page = raw.get("page")
+        if not isinstance(page, str) or not page:
+            raise BadRequest("params.page must be one base64 PNG or JPEG image of the page")
+        return {"page": page}
     if job == "phon":
         preset, structure = raw.get("preset"), raw.get("structure")
         if (preset in (None, "")) == (structure in (None, "")):
@@ -521,6 +540,29 @@ class MolnextrBackend(MaceBackend):
 
     def dp(self, symbols, positions):
         raise RuntimeError("MolNexTR reads images; it has no polarizabilities")
+
+
+class DecimerBackend(MaceBackend):
+    """decimer_worker.py in decimer-env (TensorFlow): the same JSON lines; crops in, one item per crop out, or one page
+    in, every structure on it out."""
+
+    SCRIPT, NAME = "decimer_worker.py", "DECIMER"
+
+    def __init__(self, python):
+        self.python, self.proc, self.lines = python, None, None
+        self.info = self.call({"op": "ping"}, timeout=600)  # TensorFlow and three models take a while to load
+
+    def recognise(self, images, hand_drawn=False, timeout=ocb.MAX_IMAGES * 30):
+        return self.call({"op": "ocsr", "images": images, "hand_drawn": bool(hand_drawn)}, timeout=timeout)["items"]
+
+    def segment(self, page, timeout=TIME_LIMITS["docseg"]):
+        return self.call({"op": "docseg", "page": page}, timeout=timeout)
+
+    def ef(self, model):
+        raise RuntimeError("DECIMER reads images; it has no energies")
+
+    def dp(self, symbols, positions):
+        raise RuntimeError("DECIMER reads images; it has no polarizabilities")
 
 
 class DbcataBackend:
@@ -784,9 +826,10 @@ class CacheStore:
 
 class Service:
     def __init__(self, device, cache_path, fake=False, mace_python="", xtb="", openmm_platform="", psi4_python="",
-                 aimnet_python="", molnextr_python="", dbcata_python="", dbcata_dir="", cache_max=MAX_CACHE_ENTRIES):
+                 aimnet_python="", molnextr_python="", decimer_python="", dbcata_python="", dbcata_dir="",
+                 cache_max=MAX_CACHE_ENTRIES):
         self.device_wanted, self.cache_path, self.fake, self.mace_python = device, cache_path, fake, mace_python
-        self.aimnet_python, self.molnextr_python = aimnet_python, molnextr_python
+        self.aimnet_python, self.molnextr_python, self.decimer_python = aimnet_python, molnextr_python, decimer_python
         self.xtb, self.openmm_platform, self.psi4_python = xtb, openmm_platform, psi4_python
         self.dbcata_python, self.dbcata_dir = dbcata_python, dbcata_dir
         self.device, self.gpu = "", ""
@@ -796,7 +839,7 @@ class Service:
         self.loading = True
         self.lock = threading.Lock()
         self.save_lock = threading.Lock()
-        self.queues = {lane: collections.deque() for lane in ("fair", "ani", "mace", "aimnet", "molnextr", "xtb", "openmm", "quacc", "phonon", "dbcata")}
+        self.queues = {lane: collections.deque() for lane in ("fair", "ani", "mace", "aimnet", "molnextr", "decimer", "xtb", "openmm", "quacc", "phonon", "dbcata")}
         self.wakes = {lane: threading.Event() for lane in self.queues}
         self.running = {lane: None for lane in self.queues}
         self.jobs = {}
@@ -837,7 +880,8 @@ class Service:
             for lane, make in (("fair", lambda: FairchemBackend(self.device)), ("ani", lambda: AniBackend(self.device)),
                                ("mace", lambda: MaceBackend(self.mace_python)),
                                ("aimnet", lambda: AimnetBackend(self.aimnet_python)),
-                               ("molnextr", lambda: MolnextrBackend(self.molnextr_python))):
+                               ("molnextr", lambda: MolnextrBackend(self.molnextr_python)),
+                               ("decimer", lambda: DecimerBackend(self.decimer_python))):
                 if lane == "mace" and not self.mace_python:
                     self.errors[lane] = "no MACE environment (start with --mace-python)"
                     continue
@@ -846,6 +890,9 @@ class Service:
                     continue
                 if lane == "molnextr" and not self.molnextr_python:
                     self.errors[lane] = "no MolNexTR environment (start with --molnextr-python)"
+                    continue
+                if lane == "decimer" and not self.decimer_python:
+                    self.errors[lane] = "no DECIMER environment (start with --decimer-python)"
                     continue
                 print(f"Loading the {lane} models on {self.device} {self.gpu}".rstrip(), flush=True)
                 try:
@@ -1009,6 +1056,15 @@ class Service:
             r = self.backends["quacc"].flow(model, items, prm["recipe"], prm, budget)
         elif job == "qslab":
             r = self.backends["quacc"].slabs(prm["element"], prm["max_index"], budget)
+        elif job == "ocsr" and model == "decimer":
+            decoded = ocb.check_images(spec["images"])
+            hand = bool(prm.get("hand_drawn"))
+            if self.fake:
+                items, info = decb.toy_ocsr(decoded), {"version": "fake", "device": "fake"}
+            else:
+                backend = self.backends["decimer"]
+                items, info = backend.recognise(spec["images"], hand), backend.info
+            r = decb.result([decb.finish(it, Chem) for it in items], decoded, info, hand)
         elif job == "ocsr":
             decoded = ocb.check_images(spec["images"])
             if self.fake:
@@ -1017,6 +1073,15 @@ class Service:
                 backend = self.backends["molnextr"]
                 items, info = backend.recognise(spec["images"]), backend.info
             r = ocb.result([ocb.finish(it, Chem) for it in items], decoded, info)
+        elif job == "docseg":
+            _, fmt, w, h = decb.check_page(spec["page"])
+            if self.fake:
+                seg, info = {"found": len(decb.TOY_PAGE), "dropped": 0, "items": decb.toy_page()}, {"version": "fake", "segmentation": "fake", "device": "fake"}
+            else:
+                backend = self.backends["decimer"]
+                seg, info = backend.segment(spec["page"]), backend.info
+            read = [{**decb.finish({k: v for k, v in it.items() if k != "box"}, Chem), "box": it.get("box")} for it in seg["items"]]
+            r = decb.page_result(int(seg.get("found", len(read))), read, (fmt, w, h), info, int(seg.get("dropped", 0)))
         elif job == "phon":
             r = pb.run_phonon(prm, self.periodic_calculator(model), budget, MODELS[model]["name"], MODELS[model]["elements"])
         elif job == "adsgen":
@@ -1115,6 +1180,7 @@ class Service:
         if job in NO_STRUCTURE_JOBS:
             if has_smiles or has_xyz:
                 raise BadRequest({"ocsr": "ocsr takes its images in params.images, not smiles or xyz",
+                                  "docseg": "docseg takes the page in params.page, not smiles or xyz",
                                   "phon": "phon takes the crystal in params.preset or params.structure, not smiles or xyz",
                                   "rxn": "rxn takes the reaction in params.reaction, not smiles or xyz",
                                   "pmd": "pmd takes the PDB ID in params, not smiles or xyz",
@@ -1161,8 +1227,20 @@ class Service:
                 decoded = ocb.check_images(images)
             except ocb.OcsrError as e:
                 raise BadRequest(str(e)) from None
+            if params.get("hand_drawn") and model != "decimer":
+                raise BadRequest("params.hand_drawn is for DECIMER only")
             params["n_images"] = len(images)  # the result says how many; the pictures themselves stay out of it
             spec.update(charge=0, spin=None, images=images, input="img:" + ocb.digest(decoded))
+        elif job == "docseg":
+            if body.get("charge") not in (None, "", 0) or body.get("spin") not in (None, "", 1):
+                raise BadRequest("docseg reads a page: no charge or spin")
+            page = params.pop("page")
+            try:
+                decoded = decb.check_page(page)
+            except ocb.OcsrError as e:
+                raise BadRequest(str(e)) from None
+            params["page"] = {"format": decoded[1], "width": decoded[2], "height": decoded[3]}  # not the picture itself
+            spec.update(charge=0, spin=None, page=page, input="page:" + ocb.digest([decoded]))
         elif job == "qslab":
             spec.update(charge=0, spin=None, input="slab:" + params["element"])
         elif job == "phon":
@@ -1441,7 +1519,7 @@ def make_handler(service, secret):
                 body = json.loads(self.rfile.read(n) or b"{}", parse_constant=reject_json_constant)
             except ValueError:
                 return self.reply(400, {"error": "not JSON"})
-            if n > MAX_BODY and not (isinstance(body, dict) and body.get("job") == "ocsr"):
+            if n > MAX_BODY and not (isinstance(body, dict) and body.get("job") in IMAGE_JOBS):
                 return self.reply(413, {"error": "request too large"})  # only image jobs may be this large
             if not isinstance(body, dict):
                 return self.reply(400, {"error": "request must be a JSON object"})
@@ -1461,6 +1539,8 @@ def main():
                     help="python.exe of the environment with aimnet (AIMNet2 is off without it)")
     ap.add_argument("--molnextr-python", default=os.environ.get("MOLASTRIA_MOLNEXTR_PYTHON", ""),
                     help="python.exe of the environment with MolNexTR (structure images -> SMILES are off without it)")
+    ap.add_argument("--decimer-python", default=os.environ.get("MOLASTRIA_DECIMER_PYTHON", ""),
+                    help="python.exe of the environment with decimer and decimer-segmentation (TensorFlow); DECIMER is off without it")
     ap.add_argument("--xtb", default="", help="the xtb executable (default: MOLASTRIA_XTB, this Python environment, PATH)")
     ap.add_argument("--psi4-python", default=os.environ.get("MOLASTRIA_PSI4_PYTHON", ""),
                     help="python.exe of a conda environment with psi4 and quacc (quacc-psi4 is off without it, unless this environment imports psi4)")
@@ -1485,7 +1565,7 @@ def main():
     cache = args.cache or os.path.join(HERE, "cache.fake.local.json" if args.fake else "cache.local.json")
     service = Service(args.device, cache, fake=args.fake, mace_python=args.mace_python, xtb=args.xtb,
                       openmm_platform=args.openmm_platform, psi4_python=args.psi4_python,
-                      aimnet_python=args.aimnet_python, molnextr_python=args.molnextr_python,
+                      aimnet_python=args.aimnet_python, molnextr_python=args.molnextr_python, decimer_python=args.decimer_python,
                       dbcata_python=args.dbcata_python, dbcata_dir=args.dbcata_dir, cache_max=args.cache_max)
     server = ThreadingHTTPServer(("127.0.0.1", args.port), make_handler(service, secret))
     print(f"MolAstria online models on http://127.0.0.1:{args.port} (only reachable through the tunnel and the account service)", flush=True)

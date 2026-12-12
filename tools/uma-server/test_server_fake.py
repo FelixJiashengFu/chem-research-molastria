@@ -44,6 +44,7 @@ PH = ["phonopy-emt"]
 QUACC_ALL = {"quacc-gfn2", "quacc-psi4", "quacc-emt"}
 G = ["dbcata"]  # DBCata: the fake server runs dbcata_worker.py in toy mode (dbcata_core.ToyEngine)
 OC = ["molnextr"]  # MolNexTR: structure images -> SMILES; the fake server reads every image as TOY_SMILES
+DEC = ["decimer"]  # DECIMER: the same crops, and a whole page (docseg); the fake page holds two structures
 A_JOBS = ["sp", "opt", "freq", "conf", "scan", "md", "rxn", "ts", "neb", "ipea", "spin", "bde", "pa"]
 BC_JOBS = ["sp", "opt", "freq", "conf", "scan", "md", "rxn", "ts", "neb"]
 D_JOBS = ["polar", "ir"]
@@ -52,7 +53,7 @@ X_JOBS = [j for j in A_JOBS if j != "ipea"]
 I_JOBS = BC_JOBS + ["pa"]
 GROUPS = ((AM, A_JOBS + ["phon"]), (A, A_JOBS), (BM, BC_JOBS + ["phon"]), (B, BC_JOBS), (C, BC_JOBS), (D, D_JOBS),
           (X, X_JOBS), (XN, BC_JOBS), (P, P_JOBS), (I, I_JOBS), (QF, ["qflow"]), (QS, ["qslab"]), (PH, ["phon"]),
-          (OC, ["ocsr"]), (G, ["adsgen"]))
+          (OC, ["ocsr"]), (DEC, ["ocsr", "docseg"]), (G, ["adsgen"]))
 
 
 def live(jobs):
@@ -85,6 +86,7 @@ FIELDS = {
     "qslab": {"element", "engine", "quacc_version", "max_index", "a_angstrom", "e_bulk_ev_atom", "bulk_converged",
               "slabs", "lowest"},
     "ocsr": {"engine", "version", "weights", "device", "items", "n_ok"},
+    "docseg": {"engine", "version", "segmentation", "device", "page", "n_found", "n_read", "n_dropped", "n_ok", "items"},
     "phon": {"method", "versions", "source", "formula", "symmetry", "supercell", "n_supercell", "n_displacements",
              "displacement_a", "lattice_input", "relax", "lattice", "poscar", "max_residual_force_ev_a", "band", "dos",
              "thermal", "gamma_thz", "min_frequency_thz", "max_frequency_thz", "imaginary", "imag_threshold_thz",
@@ -116,6 +118,8 @@ ITEMS = {
     ("ts", "irc"): {"forward", "reverse"},
     ("ocsr", "items"): {"index", "format", "width", "height", "ok", "smiles", "molfile", "confidence", "min_confidence",
                         "n_atoms", "n_bonds", "atoms", "valid", "canonical", "formula", "r_groups"},
+    ("docseg", "items"): {"index", "box", "ok", "smiles", "molfile", "confidence", "min_confidence", "n_tokens", "valid",
+                          "canonical", "formula", "r_groups"},
     ("qslab", "slabs"): {"miller", "family", "atoms", "energy_ev", "area_a2", "gamma_j_m2", "gamma_ev_a2", "converged", "steps"},
     ("adsgen", "sites"): ADS_SITE | ADS_POLISH,
     ("adsgen", "slabs"): {"termination", "top", "composition", "energy_ev", "steps", "converged", "xyz"},
@@ -160,6 +164,9 @@ REQUESTS = {
     "adsgen": {"params": {"metal_a": "Ni", "metal_b": "Pt", "ratio": 0.25, "facet": "111", "adsorbate": "OH"}},
 }
 FIELDS["neb"] = FIELDS["ts"] | {"neb"}
+# DECIMER's crops: a SMILES and token scores (no atoms with positions, unlike MolNexTR), and which of its two models read them
+DEC_OCSR_ITEM = {"index", "format", "width", "height", "ok", "smiles", "molfile", "confidence", "min_confidence", "n_tokens",
+                 "valid", "canonical", "formula", "r_groups"}
 
 
 def png_b64(w, h):
@@ -174,11 +181,12 @@ def png_b64(w, h):
 
 
 REQUESTS["ocsr"]["params"]["images"] = [png_b64(120, 80), png_b64(64, 64)]
+REQUESTS["docseg"] = {"params": {"page": png_b64(600, 800)}}
 
 
 def expected_keys(model, job, params):
     # a protein comes back as PDB text; a quacc batch has one XYZ per molecule, a slab job none
-    keys = (COMMON - {"xyz"} if job in ("pmd", "qflow", "qslab", "phon", "ocsr", "adsgen") else COMMON) | FIELDS[job]
+    keys = (COMMON - {"xyz"} if job in ("pmd", "qflow", "qslab", "phon", "ocsr", "docseg", "adsgen") else COMMON) | FIELDS[job]
     if job == "rxn" and params.get("thermo"):
         keys |= {"delta_g_ev", "delta_g_kcal", "temperature_k"}
     if job == "ipea":
@@ -194,6 +202,8 @@ def expected_keys(model, job, params):
         keys |= {"conformers", "weights"}
     if model in DIRECT:
         keys |= {"direct_forces"}
+    if model == "decimer" and job == "ocsr":  # which of DECIMER's two models read the crops: printed or hand-drawn
+        keys |= {"reader"}
     return keys
 
 
@@ -272,6 +282,8 @@ class FakeServer(unittest.TestCase):
             if j != job:
                 continue
             value = r[field]
+            if (model, j) == ("decimer", "ocsr"):
+                keys = DEC_OCSR_ITEM
             for item in value if isinstance(value, list) else [value]:
                 want = keys | ({"g_ev"} if (job, params.get("thermo")) == ("rxn", True) else set())
                 self.assertEqual(set(item), want, f"{model} {job} {field}")
@@ -319,7 +331,7 @@ class FakeServer(unittest.TestCase):
                 self.assertEqual(h["models"][model]["jobs"], live(jobs), model)
                 self.assertEqual(h["models"][model]["ready"], model not in PH or PHONOPY, model)
         self.assertEqual(set(h["models"]) - (QUACC_ALL - set(QF + QS)),
-                         set(AM + A + BM + B + C + D + X + XN + P + I + QF + QS + PH + OC + G))
+                         set(AM + A + BM + B + C + D + X + XN + P + I + QF + QS + PH + OC + DEC + G))
         for key in ("ok", "ready", "model", "device", "gpu", "queue", "running", "done", "cached", "models"):
             self.assertIn(key, h)
 
@@ -336,7 +348,7 @@ class FakeServer(unittest.TestCase):
                         params.update(recipe="static", method="b3lyp-d3bj", basis="def2-svp")
                     self.check_result(model, job, r, params)
                     count += 1
-        self.assertEqual(count, 5 * 13 + 9 * 9 + 2 + 3 * 12 + 9 + 1 + 10 + (3 if QUACC else 0) + (4 if PHONOPY else 0) + 1 + 1)
+        self.assertEqual(count, 5 * 13 + 9 * 9 + 2 + 3 * 12 + 9 + 1 + 10 + (3 if QUACC else 0) + (4 if PHONOPY else 0) + 1 + 2 + 1)
 
     @staticmethod
     def full_params(job, given):
@@ -357,6 +369,8 @@ class FakeServer(unittest.TestCase):
             out = {**PHON, **given}
         if job == "ocsr":  # the images are not echoed back, only how many there were
             out = {"n_images": len(given["images"])}
+        if job == "docseg":  # nor is the page: its format and size are
+            out = {"page": {"format": "png", "width": 600, "height": 800}}
         if job in ("bde", "pa"):
             out = {"thermo": False, "temperature": 298.15, **given}
             if job == "pa":
@@ -643,6 +657,34 @@ class FakeServer(unittest.TestCase):
         self.refused({"model": "molnextr", "job": "sp", "smiles": "CCO"})
         self.refused({"model": UMA, "job": "ocsr", "params": {"images": images}})
 
+    def test_decimer(self):
+        """DECIMER: crops with the printed and the hand-drawn model (separate cache entries), a whole page with boxes in
+        reading order, the refusals."""
+        images = [png_b64(200, 120)]
+        r = self.run_job({"model": "decimer", "job": "ocsr", "params": {"images": images}})
+        it = r["items"][0]
+        self.assertEqual((r["engine"], r["reader"], it["canonical"], it["formula"], it["valid"]),
+                         ("DECIMER", "printed", "CC(=O)c1ccc(Br)cc1", "C8H7BrO", True))
+        self.assertIn("M  END", it["molfile"])  # made by RDKit: DECIMER itself predicts a SMILES only
+        self.assertAlmostEqual(it["confidence"], 0.95, places=4)
+        r = self.run_job({"model": "decimer", "job": "ocsr", "params": {"images": images, "hand_drawn": True}})
+        self.assertEqual((r["reader"], r["params"]), ("hand-drawn", {"hand_drawn": True, "n_images": 1}))
+        page = png_b64(900, 1200)
+        r = self.run_job({"model": "decimer", "job": "docseg", "params": {"page": page}})
+        self.assertEqual((r["engine"], r["n_found"], r["n_read"], r["n_ok"], r["params"]),
+                         ("DECIMER", 2, 2, 2, {"page": {"format": "png", "width": 900, "height": 1200}}))
+        self.assertEqual([x["canonical"] for x in r["items"]], ["CC(=O)c1ccc(Br)cc1", "CC(=O)Oc1ccccc1C(=O)O"])
+        self.assertTrue(all(0 <= x["box"]["x"] and x["box"]["x"] + x["box"]["w"] <= 1 for x in r["items"]))
+        status, again = self.call("POST", "/jobs", {"model": "decimer", "job": "docseg", "params": {"page": page}})
+        self.assertEqual((status, again.get("cached")), (200, True))
+        self.refused({"model": "decimer", "job": "docseg", "params": {}}, text="params.page")
+        self.refused({"model": "decimer", "job": "docseg", "params": {"page": png_b64(40, 40)}}, text="64 to 4000 pixels")
+        self.refused({"model": "decimer", "job": "docseg", "smiles": "CCO", "params": {"page": page}}, text="not smiles or xyz")
+        self.refused({"model": "decimer", "job": "docseg", "charge": 1, "params": {"page": page}}, text="no charge or spin")
+        self.refused({"model": "molnextr", "job": "docseg", "params": {"page": page}}, text="supports only")
+        self.refused({"model": "molnextr", "job": "ocsr", "params": {"images": images, "hand_drawn": True}}, text="DECIMER only")
+        self.refused({"model": "decimer", "job": "sp", "smiles": "CCO"}, text="supports only")
+
     def test_phonons(self):
         """A crystal as POSCAR text and as CIF, the same answer either way, and the refusals before anything is queued."""
         poscar = "Cu fcc\n1.0\n0 1.8 1.8\n1.8 0 1.8\n1.8 1.8 0\nCu\n1\nDirect\n0 0 0\n"
@@ -740,10 +782,10 @@ class Contract(unittest.TestCase):
                 self.assertEqual(bool(server.MODELS[model].get("closed")), group is I, model)
                 self.assertEqual(server.MODELS[model]["direct"], model in DIRECT, model)
         # quacc's models are in the table even where quacc is not installed (they are then not ready)
-        self.assertEqual(set(server.MODELS), set(AM + A + BM + B + C + D + X + XN + P + I + PH + OC + G) | QUACC_ALL)
-        self.assertEqual(len(server.MODELS), 27)
+        self.assertEqual(set(server.MODELS), set(AM + A + BM + B + C + D + X + XN + P + I + PH + OC + DEC + G) | QUACC_ALL)
+        self.assertEqual(len(server.MODELS), 28)
         self.assertEqual(server.TIME_LIMITS, {"sp": 120, "opt": 120, "pmd": 900, "qflow": 900, "qslab": 300, "ts": 900, "neb": 1200,
-                                              "phon": 900, "ocsr": 120, "adsgen": 900})
+                                              "phon": 900, "ocsr": 120, "docseg": 300, "adsgen": 900})
         self.assertEqual(server.DEFAULT_LIMIT, 600)
     def test_aimnet_proxy(self):
         """AIMNet2 reaches chemjobs through aimnet_worker.py with the same JSON lines as MACE (stubbed here)."""
@@ -840,7 +882,7 @@ class CacheStoreTests(unittest.TestCase):
         svc.loading = False
         svc.lock = server.threading.Lock()
         svc.save_lock = server.threading.Lock()
-        svc.queues = {lane: server.collections.deque() for lane in ("fair", "ani", "mace", "aimnet", "molnextr", "xtb", "openmm", "quacc", "phonon", "dbcata")}
+        svc.queues = {lane: server.collections.deque() for lane in ("fair", "ani", "mace", "aimnet", "molnextr", "decimer", "xtb", "openmm", "quacc", "phonon", "dbcata")}
         svc.wakes = {lane: server.threading.Event() for lane in svc.queues}
         svc.running = {lane: None for lane in svc.queues}
         svc.jobs = {}

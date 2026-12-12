@@ -1,7 +1,8 @@
 // Tests for the structure step of the Literature Extractor (public/extract/ocsr-core.js: boxes, crops, the request,
 // which answer each molecule keeps) and its hooks in extract-core.js (boxes kept, the box rule in the prompts, the
 // disagreement flag, the export). The limits are compared with deploy/account-worker.js (OCSR, UMA_COST.ocsr) and
-// tools/uma-server/ocsr_backend.py, which must hold the same numbers.
+// tools/uma-server/ocsr_backend.py, which must hold the same numbers; the DECIMER lane (engines, whole pages) is checked
+// against tools/uma-server/decimer_backend.py and the worker's DOCSEG.
 //   node --test tools/ocsr-test.mjs
 import { test } from 'node:test';
 import assert from 'node:assert/strict';
@@ -192,8 +193,8 @@ test('apply, swap and tally; the disagreement shows in the check and the export'
   X.check(r);
   assert.ok(r.reactions[0].confidence.flags.some((f) => f.code === 'ocsrDisagree' && f.detail === '1'));
   near(r.reactions[0].confidence.score, X.PENALTY.ocsrDisagree * (r.reactions[0].confidence.flags.length > 1 ? r.reactions[0].confidence.flags.filter((f) => f.code !== 'ocsrDisagree').reduce((s, f) => s * X.PENALTY[f.code], 1) : 1), 'one factor of 0.85');
-  assert.match(X.flagText({ code: 'ocsrDisagree', detail: '1' }, false), /MolNexTR 和视觉模型/);
-  assert.match(X.flagText({ code: 'ocsrDisagree', detail: '1' }, true), /^MolNexTR and the vision model/);
+  assert.match(X.flagText({ code: 'ocsrDisagree', detail: '1' }, false), /MolNexTR \/ DECIMER）和视觉模型/);
+  assert.match(X.flagText({ code: 'ocsrDisagree', detail: '1' }, true), /^The structure recogniser \(MolNexTR \/ DECIMER\) and the vision model/);
   const j = X.toJSON(r);
   assert.deepEqual(plain(j.reactions[0].reactants[0]), { label: '1', smiles: 'CC(=O)c1ccc(Cl)cc1', source: 'molnextr', molnextr: { smiles: 'CC(=O)c1ccc(Cl)cc1', confidence: 0.95, other: 'CC(=O)c1ccc(Br)cc1', agrees: false } });
   assert.equal(j.reactions[0].reactants[1].source, undefined, 'molecules MolNexTR never saw carry nothing extra');
@@ -205,7 +206,7 @@ test('apply, swap and tally; the disagreement shows in the check and the export'
   m.source = 'manual';
   X.check(r);
   assert.ok(!r.reactions[0].confidence.flags.some((f) => f.code === 'ocsrDisagree'), 'a hand edit settles it');
-  assert.deepEqual(plain(O.tally([m, { source: 'both', ocsr: { disagree: false } }, { source: 'vision', ocsr: { disagree: false, reason: 'failed' } }, { source: 'vision' }])), { both: 1, molnextr: 0, vision: 1, disagree: 1, failed: 1, manual: 1 });
+  assert.deepEqual(plain(O.tally([m, { source: 'both', ocsr: { disagree: false } }, { source: 'vision', ocsr: { disagree: false, reason: 'failed' } }, { source: 'vision' }])), { both: 1, molnextr: 0, decimer: 0, vision: 1, disagree: 1, failed: 1, manual: 1 });
   for (const s of ['vision', 'molnextr', 'both', 'manual', 'pubchem', 'rule']) assert.ok(O.sourceText(s, false) && O.sourceText(s, true) && !/[一-鿿]/.test(O.sourceText(s, true)), s);
 });
 
@@ -236,4 +237,108 @@ test('the licence notice and the self-test script are in place', () => {
   assert.match(self, /6f6502b4ed9733dba8b1ee45d2da474576683194/);
   const worker = readFileSync(`${ROOT}tools/uma-server/molnextr_worker.py`, 'utf8');
   assert.doesNotMatch(worker, /pystow\.ensure|hf_hub_download|urlopen/, 'the service never downloads weights');
+});
+
+test('DECIMER: the page limits are the same in the page, the account service and the owner computer', () => {
+  const worker = readFileSync(`${ROOT}deploy/account-worker.js`, 'utf8');
+  const w = /const DOCSEG = \{ maxBytes: (\d+), maxSide: (\d+), minSide: (\d+), maxSegments: (\d+) \};/.exec(worker);
+  assert.ok(w, 'deploy/account-worker.js defines DOCSEG');
+  assert.deepEqual(w.slice(1).map(Number), [O.PAGE.maxBytes, O.PAGE.maxSide, O.PAGE.minSide, O.PAGE.maxSegments]);
+  assert.equal(+/UMA_COST = \{[^}]*\bdocseg: (\d+)/.exec(worker)[1], O.PAGE_COST);
+  assert.match(worker, /'decimer': 'open'/, 'DECIMER is MIT, its models CC BY 4.0: open to the API too');
+  const py = readFileSync(`${ROOT}tools/uma-server/decimer_backend.py`, 'utf8');
+  const num = (name) => +new RegExp(`^${name} = (\\d+)`, 'm').exec(py)[1];
+  assert.match(py, /^PAGE_MAX_BYTES = ob\.MAX_TOTAL/m);
+  assert.equal(O.PAGE.maxBytes, O.LIMITS.maxTotal, 'one page is as large as one crop job');
+  assert.deepEqual([num('PAGE_MAX_SIDE'), num('PAGE_MIN_SIDE'), num('MAX_SEGMENTS'), num('DOCSEG_COST')], [O.PAGE.maxSide, O.PAGE.minSide, O.PAGE.maxSegments, O.PAGE_COST]);
+  assert.match(py, /^MODEL = "decimer"/m);
+  assert.equal(O.PAGE_JOB, 'docseg');
+  assert.ok(O.PAGE_SIDE <= O.PAGE.maxSide);
+  const server = readFileSync(`${ROOT}tools/uma-server/server.py`, 'utf8');
+  assert.match(server, /DEC_JOBS = \("ocsr", "docseg"\)/);
+});
+
+test('DECIMER: which engine, the request bodies, hand-drawn only for DECIMER', () => {
+  const png = 'iVBORw0KGgo' + 'A'.repeat(8) + '=';
+  assert.equal(png.length % 4, 0);
+  const health = (m) => ({ online: true, models: m });
+  assert.deepEqual(plain(O.readyEngines(null)), []);
+  assert.deepEqual(plain(O.readyEngines({ online: false, models: { decimer: { ready: true, jobs: ['ocsr'] } } })), []);
+  const both = health({ molnextr: { ready: true, jobs: ['ocsr'] }, decimer: { ready: true, jobs: ['ocsr', 'docseg'] } });
+  assert.deepEqual(plain(O.readyEngines(both)), ['decimer', 'molnextr'], 'DECIMER first');
+  assert.equal(O.pickEngine(both, ''), 'decimer');
+  assert.equal(O.pickEngine(both, 'molnextr'), 'molnextr');
+  const onlyM = health({ molnextr: { ready: true, jobs: ['ocsr'] }, decimer: { ready: false } });
+  assert.equal(O.pickEngine(onlyM, 'decimer'), 'molnextr', 'a choice that is not ready falls back');
+  assert.equal(O.pickEngine(health({}), 'decimer'), null);
+  assert.ok(O.pageReady(both) && !O.pageReady(onlyM));
+  assert.ok(!O.pageReady(health({ decimer: { ready: true, jobs: ['ocsr'] } })), 'an older DECIMER lane without docseg');
+  assert.deepEqual(plain(O.body([png], 'decimer')), { model: 'decimer', job: 'ocsr', params: { images: [png] } });
+  assert.deepEqual(plain(O.body([png], 'decimer', { handDrawn: true })), { model: 'decimer', job: 'ocsr', params: { images: [png], hand_drawn: true } });
+  assert.throws(() => O.body([png], 'molnextr', { handDrawn: true }), (e) => e.code === 'hand' && /MolNexTR/.test(e.en));
+  assert.throws(() => O.body([png], 'nope'), (e) => e.code === 'engine');
+  assert.deepEqual(plain(O.pageBody(png)), { model: 'decimer', job: 'docseg', params: { page: png } });
+  assert.throws(() => O.pageBody('R0lGODlh'), (e) => e.code === 'format', 'GIF refused');
+  assert.throws(() => O.pageBody('/9j/' + 'A'.repeat(Math.ceil(O.PAGE.maxBytes / 3) * 4)), (e) => e.code === 'big');
+  assert.deepEqual(plain(O.pageSize(4800, 2400)), { w: 2400, h: 1200, k: 0.5 });
+  assert.deepEqual(plain(O.pageSize(800, 600)), { w: 800, h: 600, k: 1 }, 'never upscaled');
+  assert.equal(O.pageSize(4000, 40), null, 'too thin');
+  assert.equal(O.engineName('decimer'), 'DECIMER');
+  assert.ok(O.ENGINES.decimer.hand && O.ENGINES.decimer.page && !O.ENGINES.molnextr.hand && !O.ENGINES.molnextr.page);
+});
+
+test('DECIMER: decisions carry the engine; swap and tally know it', () => {
+  const item = { ok: true, valid: true, smiles: 'CC(=O)Oc1ccccc1C(=O)O', canonical: 'CC(=O)Oc1ccccc1C(=O)O', confidence: 0.93 };
+  const d = O.decide('CC(=O)Oc1ccccc1', item, undefined, 'decimer');
+  assert.deepEqual([d.source, d.reason, d.disagree], ['decimer', 'high', true]);
+  const m = O.apply({ label: '2', smiles: 'CC(=O)Oc1ccccc1' }, d, item, 'decimer');
+  assert.equal(m.ocsr.engine, 'decimer');
+  O.swap(m);
+  assert.equal(m.source, 'vision');
+  O.swap(m);
+  assert.equal(m.source, 'decimer', 'swaps back to the engine that read it');
+  assert.equal(O.tally([m]).decimer, 1);
+  assert.equal(O.decide('', item, undefined, 'decimer').source, 'decimer', 'fills an empty answer');
+  const j = X.toJSON({ reactions: [], molecules: [m], entities: [], notes: [] });
+  assert.equal(j.molecules[0].source, 'decimer');
+  assert.ok(j.molecules[0].decimer && !j.molecules[0].molnextr, 'the export names the engine');
+  assert.ok(O.sourceText('decimer', true) === 'DECIMER');
+});
+
+test('DECIMER: a whole page becomes standalone molecules with boxes on the source', () => {
+  const result = { n_found: 4, n_dropped: 1, items: [
+    { index: 0, ok: true, valid: true, smiles: 'CC(=O)c1ccc(Br)cc1', canonical: 'CC(=O)c1ccc(Br)cc1', confidence: 0.95, box: { x: 0.1, y: 0.2, w: 0.3, h: 0.2 } },
+    { index: 1, ok: false, error: 'no SMILES', box: { x: 0.5, y: 0.5, w: 0.2, h: 0.2 } },
+    { index: 2, ok: true, valid: true, smiles: 'CCO', canonical: 'CCO', confidence: 0.6, box: null }] };
+  const whole = O.pageMolecules(result, null);
+  assert.equal(whole.mols.length, 2);
+  assert.deepEqual([whole.found, whole.read, whole.failed, whole.dropped], [4, 3, 1, 1]);
+  assert.deepEqual(plain(whole.mols[0].box), [0.1, 0.2, 0.4, 0.4]);
+  assert.deepEqual([whole.mols[0].source, whole.mols[0].smiles, whole.mols[0].ocsr.engine, whole.mols[0].ocsr.reason, whole.mols[0].page], ['decimer', 'CC(=O)c1ccc(Br)cc1', 'decimer', 'page', true]);
+  assert.equal(whole.mols[1].box, undefined, 'no box, no box');
+  // the visitor had boxed the right half: the boxes land on the right half of the source
+  const half = O.pageMolecules(result, { x: 0.5, y: 0, w: 0.5, h: 1 });
+  assert.deepEqual(plain(half.mols[0].box), [0.55, 0.2, 0.7, 0.4]);
+  assert.deepEqual(plain(O.pageMolecules({}, null)), { mols: [], failed: 0, found: 0, read: 0, dropped: 0 });
+  // the server's toy page reads the same way
+  const py = readFileSync(`${ROOT}tools/uma-server/decimer_backend.py`, 'utf8');
+  assert.match(py, /TOY_PAGE = /);
+});
+
+test('the Workbench link, the page wiring and the DECIMER notice', () => {
+  assert.equal(O.workbenchUrl('CC(=O)O'), '../workbench/?smiles=CC(%3DO)O');
+  assert.equal(O.workbenchUrl(' c1ccccc1 ', '/workbench/'), '/workbench/?smiles=c1ccccc1');
+  assert.equal(O.workbenchUrl('C'.repeat(500)).length, '../workbench/?smiles='.length + 400);
+  const wb = readFileSync(`${ROOT}public/workbench/workbench.js`, 'utf8');
+  assert.match(wb, /get\('smiles'\)/, 'the Workbench reads ?smiles=');
+  const page = readFileSync(`${ROOT}public/extract/extract.js`, 'utf8');
+  for (const id of ['ex-engine', 'ex-hand', 'ex-page', 'ex-wb']) assert.ok(page.includes(id), id);
+  assert.match(page, /https:\/\/decimer\.ai/);
+  assert.match(page, /10\.1038\/s41467-023-40782-0/);
+  const notice = readFileSync(`${ROOT}tools/uma-server/THIRD-PARTY-decimer.md`, 'utf8');
+  assert.match(notice, /MIT License/);
+  assert.match(notice, /CC BY 4\.0/);
+  assert.match(notice, /Kohulan Rajan/);
+  const worker = readFileSync(`${ROOT}tools/uma-server/decimer_worker.py`, 'utf8');
+  assert.doesNotMatch(worker, /pystow\.ensure|hf_hub_download|urlopen|import fitz|PyMuPDF/, 'the service never downloads models and never loads AGPL PyMuPDF');
 });
