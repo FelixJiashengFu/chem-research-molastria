@@ -1835,6 +1835,7 @@
   const tablet = /iPad/.test(ua) || (/Macintosh/.test(ua) && navigator.maxTouchPoints > 1) || (/Android/.test(ua) && !/Mobile/.test(ua))
     || (matchMedia('(hover:none) and (pointer:coarse)').matches && Math.min(screen.width, screen.height) >= 600 && !/iPhone|iPod|Mobile/.test(ua));
   const standalone = navigator.standalone === true || matchMedia('(display-mode: standalone)').matches;
+  let dlEl = null;
   if (!window.__MOLASTRIA_DESKTOP__ && !window.__TAURI_INTERNALS__ && !standalone && !/\/download\/(index\.html)?$/.test(here) && (tablet || !/Android|iPhone|iPad|iPod|Mobile/i.test(ua))) {
     const FOLD = 'molastria-dl-folded';
     const offline = location.protocol === 'file:' || !!window.__CHEM_LOCATION__; // disk copy or single-file build
@@ -1842,15 +1843,19 @@
     const plus = (size) => `<svg width="${size}" height="${size}" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.9" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true"><rect x="4" y="4" width="16" height="16" rx="4.5"/><path d="M12 8.5v7M8.5 12h7"/></svg>`;
     const icon = tablet ? plus : arrow, to = tablet ? '#home-screen' : '';
     const dl = document.createElement('aside');
+    dlEl = dl;
     dl.className = 'cr-dl';
     if (tablet) dl.dataset.variant = 'home';
     dl.setAttribute('aria-label', tablet ? '添加到主屏幕' : '桌面版下载');
     dl.innerHTML = `<a class="cr-dl-card" href="${offline ? `https://molastria.com/download/${to}` : link(`download/index.html${to}`)}"${offline ? ' target="_blank" rel="noopener"' : ''}><span class="cr-dl-ic">${icon(18)}</span><span class="cr-dl-tx"><b>${tablet ? '添加到主屏幕' : '下载桌面版'}</b><small>${tablet ? '全屏使用 · 离线可读' : /Mac/.test(ua) ? 'macOS · Windows' : 'Windows · macOS'}</small></span></a>`
       + `<button type="button" class="cr-dl-x" aria-label="${tablet ? '收起添加到主屏幕卡片' : '收起下载卡片'}" title="收起"><svg width="12" height="12" viewBox="0 0 12 12" fill="none" stroke="currentColor" stroke-width="1.6" stroke-linecap="round" aria-hidden="true"><path d="m3 3 6 6M9 3 3 9"/></svg></button>`
       + `<button type="button" class="cr-dl-fab" aria-label="${tablet ? '展开添加到主屏幕卡片' : '展开桌面版下载'}" title="${tablet ? '添加到主屏幕' : '下载桌面版'}">${icon(19)}</button>`;
+    const setDlClearance = (value) => root.style.setProperty('--cr-dl-clearance', value);
+    let place = () => {};
     const fold = (on, focus) => {
       dl.dataset.folded = String(on);
       try { if (on) localStorage.setItem(FOLD, '1'); else localStorage.removeItem(FOLD); } catch {}
+      place();
       if (focus) dl.querySelector(on ? '.cr-dl-fab' : '.cr-dl-card').focus();
     };
     try { dl.dataset.folded = String(localStorage.getItem(FOLD) === '1'); } catch { dl.dataset.folded = 'false'; }
@@ -1869,8 +1874,12 @@
       return null;
     };
     const under = (x, y) => document.elementsFromPoint(Math.max(0, Math.min(x, innerWidth - 1)), Math.max(0, Math.min(y, innerHeight - 1))).filter((el) => !dl.contains(el));
-    const place = () => {
-      if (getComputedStyle(dl).display === 'none') { space.remove(); return; }
+    place = () => {
+      if (getComputedStyle(dl).display === 'none') {
+        space.remove();
+        setDlClearance('0px');
+        return;
+      }
       let left = 18;
       for (const x of [8, 40, 120]) for (const el of under(x, innerHeight - 40).slice(0, 3)) {
         const r = pinned(el)?.getBoundingClientRect(); // a column: near the left edge, narrow, tall
@@ -1880,15 +1889,148 @@
       const b = dl.getBoundingClientRect();
       const blocked = [0.12, 0.5, 0.88].some((f) => under(b.left + b.width * f, b.top + b.height / 2).some((el) => el.tagName === 'IFRAME' || pinned(el)));
       dl.toggleAttribute('data-blocked', blocked);
+      if (blocked || dl.dataset.folded === 'true' || !b.height) {
+        setDlClearance('0px');
+      } else {
+        setDlClearance(`calc(${Math.ceil(b.height) + 34}px + env(safe-area-inset-bottom, 0px))`);
+      }
       if (!blocked && getComputedStyle(document.body).display === 'block' && root.scrollHeight > innerHeight + 4) document.body.append(space); else space.remove();
     };
     let wait = 0;
     const later = () => { clearTimeout(wait); wait = setTimeout(place, 200); };
+    requestAnimationFrame(place);
     addEventListener('load', () => { place(); setTimeout(place, 1200); });
     new ResizeObserver(later).observe(document.body); // pages that render their columns after load
     addEventListener('resize', later);
     addEventListener('scroll', later, { passive: true });
     document.addEventListener('chemhub:i18n', later);
+  } else {
+    root.style.setProperty('--cr-dl-clearance', '0px');
+  }
+
+  // Shared focus-clearance guard (WCAG 2.2 SC 2.4.11 / SC 2.4.12): ensure keyboard-focused controls are never obscured
+  // by .cr-header, sticky page subheaders (such as .wb-tabs), or .cr-dl. Yields .cr-dl temporarily when a control at
+  // the bottom of a short or non-scrollable page still intersects it.
+  {
+    const reduceMotion = matchMedia('(prefers-reduced-motion: reduce)');
+    let pointerActive = false;
+    let pointerTimer = 0;
+    const clearYield = () => { if (dlEl) dlEl.removeAttribute('data-focus-yield'); };
+    document.addEventListener('pointerdown', () => {
+      pointerActive = true;
+      clearTimeout(pointerTimer);
+      pointerTimer = setTimeout(() => { pointerActive = false; }, 500);
+      clearYield();
+    }, true);
+    document.addEventListener('keydown', () => {
+      pointerActive = false;
+      clearTimeout(pointerTimer);
+    }, true);
+    document.addEventListener('focusout', (e) => {
+      if (!e.relatedTarget || e.relatedTarget === document.body || e.relatedTarget === root) clearYield();
+    }, true);
+
+    const rectsOverlap = (a, b, pad = 0) => (
+      a.width > 0 && a.height > 0 && b.width > 0 && b.height > 0
+      && a.left - pad < b.right && a.right + pad > b.left
+      && a.top - pad < b.bottom && a.bottom + pad > b.top
+    );
+    const isScrollableY = (el) => {
+      const s = getComputedStyle(el);
+      return /(auto|scroll)/.test(s.overflowY) && el.scrollHeight > el.clientHeight + 1;
+    };
+    const topObstructionBottom = (target, targetRect) => {
+      let bottom = 0;
+      const checkObs = (obs) => {
+        if (!obs || obs === target || obs.contains(target) || target.contains(obs)) return;
+        const cs = getComputedStyle(obs);
+        if (cs.display === 'none' || cs.visibility === 'hidden' || cs.opacity === '0') return;
+        const r = obs.getBoundingClientRect();
+        if (r.height <= 0 || r.height > 180 || r.bottom <= 0) return;
+        if (r.left < targetRect.right && r.right > targetRect.left) bottom = Math.max(bottom, r.bottom);
+      };
+      checkObs(nav);
+      for (const sub of document.querySelectorAll('.wb-tabs, [data-sticky-header]')) {
+        const r = sub.getBoundingClientRect();
+        if (r.top <= bottom + 24) checkObs(sub);
+      }
+      const probeX = Math.max(4, Math.min(innerWidth - 4, targetRect.left + targetRect.width / 2));
+      const probeY = Math.max(0, Math.min(innerHeight - 1, Math.round(bottom + 6)));
+      for (const hit of document.elementsFromPoint(probeX, probeY)) {
+        for (let p = hit; p && p !== document.body && p !== root; p = p.parentElement) {
+          if (p === target || p.contains(target) || target.contains(p)) break;
+          if (/fixed|sticky/.test(getComputedStyle(p).position)) {
+            const r = p.getBoundingClientRect();
+            if (r.top <= bottom + 24 && r.height <= 160) checkObs(p);
+            break;
+          }
+        }
+      }
+      return bottom;
+    };
+    const activeDlRect = (target) => {
+      if (!dlEl || dlEl.contains(target) || dlEl.hasAttribute('data-blocked')) return null;
+      if (getComputedStyle(dlEl).display === 'none') return null;
+      const r = dlEl.getBoundingClientRect();
+      return r.width > 0 && r.height > 0 ? r : null;
+    };
+
+    document.addEventListener('focusin', (e) => {
+      const el = e.target;
+      if (!(el instanceof HTMLElement)) { clearYield(); return; }
+      if (el === document.body || el === root || el.tagName === 'MAIN') { clearYield(); return; }
+      if (dlEl && dlEl.contains(el)) { clearYield(); return; }
+      if (el.closest('.cr-header, .cr-arrange, .cr-bgpick, .cr-disp, .cr-acct-pop, .cr-mega, .cr-update, dialog, [role="dialog"]')) {
+        clearYield();
+        return;
+      }
+      if (pointerActive) return;
+
+      const behavior = reduceMotion.matches ? 'auto' : 'instant';
+      // 1. Keep focused control visible inside its nearest vertically scrollable container (e.g. .guide-toc).
+      for (let p = el.parentElement; p && p !== document.body && p !== root; p = p.parentElement) {
+        if (!isScrollableY(p)) continue;
+        const pr = p.getBoundingClientRect();
+        const er = el.getBoundingClientRect();
+        const pad = 8;
+        if (er.top - pad < pr.top) p.scrollTop += (er.top - pad) - pr.top;
+        else if (er.bottom + pad > pr.bottom) p.scrollTop += (er.bottom + pad) - pr.bottom;
+        break;
+      }
+
+      // 2. Ensure focused control clears .cr-header and sticky page subheaders at the top of the viewport.
+      const pad = 6;
+      const margin = 10;
+      let er = el.getBoundingClientRect();
+      if (!er.width || !er.height) { clearYield(); return; }
+      let topLimit = topObstructionBottom(el, er);
+      if (topLimit > 0 && er.top - pad < topLimit) {
+        const deltaUp = er.top - (topLimit + margin);
+        if (deltaUp < 0) {
+          window.scrollBy({ top: deltaUp, behavior });
+          er = el.getBoundingClientRect();
+          topLimit = topObstructionBottom(el, er);
+        }
+      }
+
+      // 3. Ensure focused control clears .cr-dl at the bottom; yield .cr-dl if still overlapping.
+      const dlr = activeDlRect(el);
+      if (!dlr) { clearYield(); return; }
+      if (rectsOverlap(er, dlr, pad)) {
+        const deltaDown = (er.bottom + margin) - dlr.top;
+        const safeTop = topLimit + margin;
+        if (deltaDown > 0 && (er.top - deltaDown) >= safeTop) {
+          window.scrollBy({ top: deltaDown, behavior });
+          er = el.getBoundingClientRect();
+        }
+      }
+      const dlrAfter = activeDlRect(el);
+      if (dlrAfter && rectsOverlap(er, dlrAfter, pad)) {
+        dlEl.setAttribute('data-focus-yield', 'true');
+      } else {
+        clearYield();
+      }
+    }, true);
   }
 
   // Website only: sw.js keeps visited pages readable offline and makes the site installable (home screen on iPad,
