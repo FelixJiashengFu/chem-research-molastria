@@ -386,12 +386,20 @@
     markCurrent();
   };
 
-  // ── Shared dialog controller for #cr-mega, .cr-arrange, #cr-acct-pop, #cr-disp-panel, #cr-bgpick, and #cai-drawer.
+  // ── Shared dialog controller for #cr-mega, .cr-arrange, #cr-acct-pop, #cr-disp-panel, #cr-bgpick, #cai-drawer, .cai-mascots, .up-sheet, #pb-bub, and .sh-dlg-box.
   const FOCUSABLE = 'a[href], button:not([disabled]), input:not([disabled]), select:not([disabled]), textarea:not([disabled]), [tabindex]:not([tabindex="-1"])';
-  const focusablesOf = (el) => (el ? [...el.querySelectorAll(FOCUSABLE)].filter((n) => !n.hidden && n.offsetParent !== null) : []);
+  const focusablesOf = (el) => (el ? [...el.querySelectorAll(FOCUSABLE)].filter((n) => !n.hidden && n.offsetParent !== null && !n.closest('[hidden]')) : []);
   const DialogController = (() => {
     const stack = [];
-    const resolveEl = (ref) => (typeof ref === 'function' ? ref() : ref);
+    const resolveEl = (ref) => {
+      if (typeof ref === 'function') return ref();
+      if (typeof ref === 'string') return document.querySelector(ref);
+      return ref || null;
+    };
+    const isModal = (d) => (typeof d.modal === 'function' ? !!d.modal() : !!d.modal);
+    const shouldDismissOutside = (d) => (d.dismissOnOutsideClick !== undefined ? !!d.dismissOnOutsideClick : !isModal(d));
+    const shouldDismissFocusOut = (d) => (d.dismissOnFocusOut !== undefined ? !!d.dismissOnFocusOut : !isModal(d));
+    const isVisibleInDoc = (el) => !!el && document.contains(el) && el.getClientRects().length > 0;
     function placePopover(panel, anchorEl, opts = {}) {
       if (!panel || !anchorEl) return;
       const margin = opts.margin ?? 8;
@@ -443,18 +451,25 @@
       }
       if (e.key === 'Tab') {
         const panel = top.getPanel();
+        const modalNow = isModal(top);
         const list = focusablesOf(panel);
-        if (!list.length) return;
+        if (!list.length) {
+          if (modalNow && panel) {
+            e.preventDefault();
+            if (typeof panel.focus === 'function') panel.focus({ preventScroll: true });
+          }
+          return;
+        }
         const i = list.indexOf(document.activeElement);
-        if (top.modal) {
-          if (i < 0 || (e.shiftKey ? i === 0 : i === list.length - 1)) {
+        if (modalNow) {
+          if (document.activeElement === panel || i < 0 || (e.shiftKey ? i === 0 : i === list.length - 1)) {
             e.preventDefault();
             list[e.shiftKey ? list.length - 1 : 0].focus({ preventScroll: true });
           }
         } else if (e.shiftKey && top.onShiftTabFirst && (i === 0 || document.activeElement === panel)) {
           e.preventDefault();
           top.onShiftTabFirst();
-        } else if (top.dismissOnFocusOut !== false && panel && panel.parentNode === document.body) {
+        } else if (shouldDismissFocusOut(top) && panel && panel.parentNode === document.body) {
           const openerEl = top.getOpener();
           if (!e.shiftKey && i === list.length - 1) {
             if (openerEl && document.contains(openerEl)) {
@@ -479,7 +494,7 @@
     });
     document.addEventListener('pointerdown', (e) => {
       for (const d of [...stack]) {
-        if (!d.isOpen() || d.modal || d.dismissOnOutsideClick === false) continue;
+        if (!d.isOpen() || isModal(d) || !shouldDismissOutside(d)) continue;
         const inside = d.contains ? d.contains(e.target) : (d.getPanel()?.contains(e.target) || d.getOpener()?.contains(e.target));
         if (!inside) d.onClose(false);
       }
@@ -488,14 +503,14 @@
       const next = e.relatedTarget;
       if (!next) return;
       for (const d of [...stack]) {
-        if (!d.isOpen() || d.modal || d.dismissOnFocusOut === false) continue;
+        if (!d.isOpen() || isModal(d) || !shouldDismissFocusOut(d)) continue;
         const inside = d.contains ? d.contains(next) : (d.getPanel()?.contains(next) || d.getOpener()?.contains(next));
         if (!inside) d.onClose(false);
       }
     });
     return {
       placePopover,
-      create({ getPanel, isOpen, onClose, modal = false, contains, onShiftTabFirst, trigger: triggerOpt, controlsId, dismissOnOutsideClick, dismissOnFocusOut, onEscape }) {
+      create({ getPanel, isOpen, onClose, modal = false, contains, onShiftTabFirst, trigger: triggerOpt, controlsId, dismissOnOutsideClick, dismissOnFocusOut, onEscape, fallbackFocus }) {
         let openerEl = null;
         const syncAria = (expanded) => {
           if (triggerOpt === undefined && !controlsId) return;
@@ -512,8 +527,9 @@
           contains,
           onShiftTabFirst,
           onEscape,
-          dismissOnOutsideClick: dismissOnOutsideClick ?? !modal,
-          dismissOnFocusOut: dismissOnFocusOut ?? !modal,
+          dismissOnOutsideClick,
+          dismissOnFocusOut,
+          fallbackFocus,
           setOpener(el) { if (el) openerEl = el; },
           getOpener() { return openerEl || resolveEl(triggerOpt) || null; },
           syncAria,
@@ -526,12 +542,21 @@
             const target = typeof initialFocus === 'function' ? initialFocus() : initialFocus;
             if (target && typeof target.focus === 'function') target.focus({ preventScroll: true });
           },
-          close(restoreFocus) {
+          close(restoreFocus, fallbackOverride) {
             const idx = stack.indexOf(dlg);
             if (idx >= 0) stack.splice(idx, 1);
             syncAria(false);
+            if (!restoreFocus) return;
             const target = openerEl || resolveEl(triggerOpt);
-            if (restoreFocus && target && document.contains(target)) target.focus({ preventScroll: true });
+            if (isVisibleInDoc(target) && typeof target.focus === 'function') {
+              target.focus({ preventScroll: true });
+              return;
+            }
+            const fb = resolveEl(fallbackOverride !== undefined ? fallbackOverride : fallbackFocus);
+            if (fb && document.contains(fb) && typeof fb.focus === 'function') {
+              if (!fb.hasAttribute('tabindex') && !fb.matches(FOCUSABLE)) fb.setAttribute('tabindex', '-1');
+              fb.focus({ preventScroll: true });
+            }
           },
         };
         syncAria(isOpen());
@@ -540,6 +565,7 @@
     };
   })();
   window.MolAstriaDialog = DialogController;
+  window.MolAstriaDialogController = DialogController;
 
   // ── The menu
   let active = '', opener = null, hoverTimer = 0;

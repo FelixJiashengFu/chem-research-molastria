@@ -236,7 +236,8 @@ html.sh-lock{overflow:hidden}
 .sh-dlg-box{position:relative;display:grid;grid-template-columns:minmax(260px,330px) minmax(0,1fr);gap:28px;width:min(940px,100%);max-height:calc(100% - 8px);overflow:auto;padding:30px 30px 26px;
   border-radius:20px;border:1px solid var(--line);background:
   radial-gradient(90% 60% at 0 0,color-mix(in srgb,var(--gold) 12%,transparent),transparent 70%),var(--surface);color:var(--ink);box-shadow:0 30px 80px rgb(0 0 0/.45);
-  opacity:0;transform:translateY(14px) scale(.98);transition:opacity .22s,transform .3s cubic-bezier(.2,.9,.3,1.1);outline:none}
+  opacity:0;transform:translateY(14px) scale(.98);transition:opacity .22s,transform .3s cubic-bezier(.2,.9,.3,1.1)}
+.sh-dlg-box:focus-visible{outline:2px solid var(--gold);outline-offset:2px}
 .sh-dlg.on .sh-dlg-box{opacity:1;transform:none}
 .bk-x{position:absolute;top:12px;right:12px;width:34px;height:34px;border:1px solid var(--line-strong);border-radius:50%;background:var(--surface);cursor:pointer;z-index:2}
 .bk-x::before,.bk-x::after{content:"";position:absolute;left:50%;top:50%;width:14px;height:1.8px;margin:-1px 0 0 -7px;background:var(--ink-2);transform:rotate(45deg)}
