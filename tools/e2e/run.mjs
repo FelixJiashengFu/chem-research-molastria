@@ -5469,6 +5469,43 @@ check('Spectra Hall: nav entry, 91 methods, Core default, filter and search, a m
     assert.equal(await p.locator(`.sp-card[data-id=${id}]`).count(), 1, `chirality matches ${id}`);
   }
   await p.fill('#sp-q', '');
+  await go(p, '/spectra/index.html#m-isotope');
+  await p.waitForFunction(() => {
+    const nav = document.querySelector('.cr-header');
+    const reader = document.getElementById('sp-reader');
+    const grid = document.getElementById('sp-grid');
+    const card = grid?.querySelector('.sp-card.is-on');
+    if (!nav || !reader || !grid || !card || card.dataset.id !== 'isotope') return false;
+    const gr = grid.getBoundingClientRect(), cr = card.getBoundingClientRect();
+    return Math.abs(reader.getBoundingClientRect().top - (nav.offsetHeight + 16)) <= 2
+      && grid.scrollTop > 0 && cr.top >= gr.top - 1 && cr.bottom <= gr.bottom + 1;
+  }, null, { timeout: 5000 });
+  assert.match(await text(p, '#sp-m-title'), /HRMS/);
+  assert.equal(await p.evaluate(() => getComputedStyle(document.getElementById('sp-reader')).scrollMarginTop), '0px', '#sp-reader has no duplicate scroll-margin-top');
+  // Clicking an already-visible card in #sp-grid updates the reader without jumping #sp-grid.
+  const visibleOther = await p.evaluate(() => {
+    const grid = document.getElementById('sp-grid'), gr = grid.getBoundingClientRect();
+    const other = [...grid.querySelectorAll('.sp-card')].find((c) => !c.classList.contains('is-on') && c.getBoundingClientRect().top >= gr.top + 2 && c.getBoundingClientRect().bottom <= gr.bottom - 2);
+    return other ? { id: other.dataset.id, scrollTop: grid.scrollTop } : null;
+  });
+  assert.ok(visibleOther, 'another visible card exists in #sp-grid');
+  await p.click(`#sp-grid .sp-card[data-id="${visibleOther.id}"]`);
+  await p.waitForTimeout(200);
+  const afterClickTop = await p.evaluate(() => document.getElementById('sp-grid').scrollTop);
+  assert.ok(Math.abs(afterClickTop - visibleOther.scrollTop) < 1, '#sp-grid stays put when clicking a visible card');
+  // Non-core deep link expands to All, aligns #sp-reader, and scrolls #sp-grid to the active card.
+  await go(p, '/spectra/index.html#m-vcd');
+  await p.waitForFunction(() => {
+    const nav = document.querySelector('.cr-header');
+    const reader = document.getElementById('sp-reader');
+    const grid = document.getElementById('sp-grid');
+    const card = grid?.querySelector('.sp-card.is-on');
+    if (!nav || !reader || !grid || !card || card.dataset.id !== 'vcd') return false;
+    const gr = grid.getBoundingClientRect(), cr = card.getBoundingClientRect();
+    return document.querySelector('#sp-fams button[data-fam=""]')?.getAttribute('aria-pressed') === 'true'
+      && Math.abs(reader.getBoundingClientRect().top - (nav.offsetHeight + 16)) <= 2
+      && grid.scrollTop > 0 && cr.top >= gr.top - 1 && cr.bottom <= gr.bottom + 1;
+  }, null, { timeout: 5000 });
   await go(p, '/spectra/index.html#m-gcms');
   await p.waitForTimeout(400);
   assert.match(await text(p, '#sp-m-title'), /GC-MS/);

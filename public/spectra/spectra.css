@@ -180,7 +180,7 @@
 /* ── 实验台、速查表、数据来源 ── */
 .sp-lab .sp-fig{margin-top:12px;border:0;border-left:3px solid var(--k);border-radius:0;padding:0 0 0 14px;background:none}
 .sp-atlas{display:grid;gap:8px}
-.sp-atlas-item{border:1px solid var(--line);border-radius:6px;background:var(--surface);padding:0 14px;scroll-margin-top:calc(var(--cr-nav-height,64px) + 16px)}
+.sp-atlas-item{border:1px solid var(--line);border-radius:6px;background:var(--surface);padding:0 14px}
 .sp-atlas-item summary{cursor:pointer;display:flex;flex-wrap:wrap;align-items:baseline;justify-content:space-between;gap:4px 12px;min-height:46px;padding:10px 0;font-size:14.5px}
 .sp-atlas-item[open]{padding-bottom:12px}
 .sp-atlas-item .muted{margin:0 0 10px;font-size:13px;max-width:105ch}
@@ -191,7 +191,6 @@
 .sp-unverified p{margin:0 0 8px;max-width:110ch}
 .sp-unverified ul{margin:0;padding-left:1.3em;display:grid;gap:4px}
 .sp-records .sp-table{font-size:12.5px}
-#sp-reader,#sp-cases,.sp-lab,#sp-method{scroll-margin-top:calc(var(--cr-nav-height,64px) + 12px)}
 #sp-cite{margin:8px 0}
 
 @media (max-width:959px){
