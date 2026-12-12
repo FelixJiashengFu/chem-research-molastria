@@ -1,10 +1,15 @@
 'use strict';
 // 谱图馆 · 交互演示（下）：原子光谱、电化学、色谱、热分析、X 射线与散射、其他方法。写法同 sp-gens.js。
 (() => {
-  const K = window.MOLASTRIA_SPECTRA_KIT, M = window.MOLASTRIA_SPECTRA_MODELS, ATLAS = window.MOLASTRIA_SPECTRA_ATLAS, TABLES = window.MOLASTRIA_SPECTRA_TABLES, G = window.MOLASTRIA_SPECTRA_GENS, MS = window.MOLASTRIA_SPECTRA_MS;
-  const MEAS = window.MOLASTRIA_SPECTRA_MEASURED || { ms: {} };
-  if (!K || !M || !G || !ATLAS) return;
-  const { L, tx, esc, num, fix, chem, ctl, lin, logs, gauss } = K;
+  const K = window.MOLASTRIA_SPECTRA_KIT, M = window.MOLASTRIA_SPECTRA_MODELS, TABLES = window.MOLASTRIA_SPECTRA_TABLES, MS = window.MOLASTRIA_SPECTRA_MS;
+  if (!K || !M) return;
+  const G = (window.MOLASTRIA_SPECTRA_GENS = window.MOLASTRIA_SPECTRA_GENS || {});
+  const getAtlas = () => window.MOLASTRIA_SPECTRA_ATLAS;
+  const getMeas = () => window.MOLASTRIA_SPECTRA_MEASURED || { ms: {} };
+  const { L, tx, esc, num, fix, chem, ctl } = K;
+  const lin = K.lin || ((a, b, n) => Array.from({ length: n }, (_, i) => a + ((b - a) * i) / (n - 1)));
+  const logs = K.logs || ((a, b, n) => lin(Math.log10(a), Math.log10(b), n).map((v) => 10 ** v));
+  const gauss = K.gauss || ((x, x0, fwhm) => Math.exp((-4 * Math.LN2 * (x - x0) ** 2) / (fwhm * fwhm)));
   const nm1 = (id) => MS.msName(id).split(' · ')[0];
   const F = M.K.F, R = M.K.R, T0 = 298.15;
   const area = (x, x0, sd) => Math.exp(-((x - x0) ** 2) / (2 * sd * sd)) / (sd * Math.sqrt(2 * Math.PI));
@@ -25,6 +30,7 @@
   });
 
   G.flame = (a) => {
+    const ATLAS = getAtlas();
     const els = Object.keys(ATLAS.ALINES).filter((e) => ATLAS.ALINES[e].flame || ATLAS.ALINES[e].bands);
     return {
       ctl: [ctl.checks('on', L('元素', 'Elements'), els.map((e) => [e, e]), a.on)],
@@ -43,6 +49,7 @@
   };
 
   G.icplines = (a) => {
+    const ATLAS = getAtlas();
     const els = Object.keys(ATLAS.ALINES).filter((e) => ATLAS.ALINES[e].icp);
     return {
       ctl: [ctl.checks('on', L('元素', 'Elements'), els.map((e) => [e, e]), a.on)],
@@ -127,6 +134,7 @@
 
   G.ritable = (a) => ({
     draw: () => {
+      const MEAS = getMeas();
       const rows = a.ids.map((id) => [id, MEAS.ms[id]]).filter((r) => r[1]).sort((p, q) => p[1].ri - q[1].ri), alk = /^(ethane|propane|hexane|heptane|decane)$/i;
       return { plots: [{ html: `<div class="sp-scroll"><table class="sp-table"><thead><tr><th>${L('化合物', 'Compound')}</th><th>${L('分子式', 'Formula')}</th><th>${L('保留指数', 'Retention index')}</th><th>${L('基峰 m/z', 'Base peak m/z')}</th><th>MassBank</th></tr></thead><tbody>${rows.map(([id, r]) => { const b = r.peaks.reduce((x, y) => (y[1] > x[1] ? y : x)); return `<tr${alk.test(r.names[0]) ? ' class="is-ref"' : ''}><td>${esc(MS.msName(id))}</td><td>${chem(r.formula)}</td><td>${r.ri}</td><td>${b[0].toFixed(3)}</td><td><a href="${esc(MEAS.sources.massbank.record + r.acc)}" target="_blank" rel="noopener noreferrer">${esc(r.acc)}</a></td></tr>`; }).join('')}</tbody></table></div>` }] };
     },
@@ -134,6 +142,7 @@
 
   const eic = (r, mz, tol) => { const tot = r.peaks.reduce((x, p) => x + p[1], 0); return r.peaks.filter((p) => Math.abs(p[0] - mz) <= tol).reduce((x, p) => x + p[1], 0) / tot; };
   G.gcms = (a) => {
+    const MEAS = getMeas();
     const ids = a.ids.filter((id) => MEAS.ms[id]).sort((p, q) => MEAS.ms[p].ri - MEAS.ms[q].ri);
     return {
       ctl: [ctl.seg('tr', L('画哪一条', 'Trace'), [['tic', L('总离子流', 'Total ion current')], [91, 'm/z 91'], [112, 'm/z 112'], [57, 'm/z 57']], 'tic'), ctl.select('sel', L('看哪个化合物的质谱', 'Mass spectrum of'), ids.map((id) => [id, `${MEAS.ms[id].ri} · ${nm1(id)}`]), 'ei-toluene')],
@@ -148,6 +157,7 @@
   };
 
   G.lcms = (a) => {
+    const MEAS = getMeas();
     const ids = a.ids.filter((id) => MEAS.ms[id]).sort((p, q) => MEAS.ms[p].rt - MEAS.ms[q].rt), short = (id) => nm1(id);
     const chrom = (hts) => { const xs = lin(0, 20, 2400), sd = 0.045; return { xs, ys: xs.map((x) => ids.reduce((y, id, i) => y + (Math.abs(x - MEAS.ms[id].rt) < 0.4 ? hts[i] * Math.exp(-((x - MEAS.ms[id].rt) ** 2) / (2 * sd * sd)) : 0), 0)) }; };
     if (a.mode === 'uv') return { draw: () => { const c = chrom(ids.map(() => 1)); return { plots: [{ x: [0, 20], y: [0, 1.75], noy: true, series: [{ xs: c.xs, ys: c.ys, c: 0 }], sticks: ids.map((id) => ({ x: MEAS.ms[id].rt, y: 1, w: 0.6, c: 0, label: short(id), tip: `${short(id)} · ${MEAS.ms[id].rt} min` })), xl: L('保留时间（min，实测）', 'retention time (min, measured)'), yl: L('检测器信号（等响应的模型）', 'detector signal (equal-response model)'), h: 290, curfmt: (v) => `${v.toFixed(2)} min` }],
@@ -293,6 +303,7 @@
   G.xrf = (a) => ({
     ctl: [ctl.checks('on', L('元素', 'Elements'), a.pick.map((e) => [e, e]), a.on)],
     draw: (s) => {
+      const ATLAS = getAtlas();
       const lines = [];
       s.on.forEach((e, i) => { const z = ATLAS.XLINES[e]; if (z.ka && z.ka < 30) lines.push([z.ka, 1, `${e} Kα`, i], [z.kb, 0.15, `${e} Kβ`, i]); else lines.push([z.la, 1, `${e} Lα`, i], [z.lb, 0.7, `${e} Lβ`, i]); if (z.ka && z.ka < 30 && z.la && z.la > 1) lines.push([z.la, 0.25, `${e} Lα`, i]); });
       const xs = lin(1, 30, 2400), fw = (E) => Math.sqrt(130 ** 2 + 2330 * (E - 5.9)) / 1000, ys = xs.map((x) => lines.reduce((y, [E, h]) => { const w = fw(E); return Math.abs(x - E) < 4 * w ? y + h * (fw(5.9) / w) * gauss(x, E, w) : y; }, 0));
@@ -303,6 +314,7 @@
 
   G.moseley = () => ({
     draw: () => {
+      const ATLAS = getAtlas();
       const els = Object.entries(ATLAS.XLINES).filter(([, z]) => z.ka).sort((p, q) => p[1].Z - q[1].Z), zs = lin(5, 60, 2);
       const worst = els.reduce((b, [e, z]) => { const d = (100 * (M.moseleyKa(z.Z) - z.ka)) / z.ka; return Math.abs(d) > Math.abs(b[1]) ? [e, d] : b; }, ['', 0]);
       return { plots: [{ x: [5, 60], y: [0, 6], pts: els.map(([e, z], i) => ({ x: z.Z, y: Math.sqrt(z.ka), c: 0, label: i % 3 === 0 ? e : '' })), series: [{ xs: zs, ys: zs.map((Z) => Math.sqrt(M.moseleyKa(Z))), c: 1, label: 'E = 10.2 eV × (Z − 1)²' }], xl: L('原子序数 Z', 'atomic number Z'), yl: '√E (keV¹ᐟ²)', h: 300 }],
