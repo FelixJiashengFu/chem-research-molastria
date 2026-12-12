@@ -1,0 +1,101 @@
+import test from 'node:test';
+import assert from 'node:assert/strict';
+import { readFileSync } from 'node:fs';
+import { createRequire } from 'node:module';
+
+const require = createRequire(import.meta.url);
+const starters = require('../public/chat/chat-starters.js');
+const personaMod = require('../public/home-persona.js');
+
+const indexHtml = readFileSync(new URL('../public/index.html', import.meta.url), 'utf8');
+const navSource = readFileSync(new URL('../public/shared-nav.js', import.meta.url), 'utf8');
+const chatJs = readFileSync(new URL('../public/chat/chat.js', import.meta.url), 'utf8');
+
+const OFFICIAL_ROOMS = ['lobby', 'qc', 'mlip', 'software', 'papers', 'study', 'site'];
+
+test('chat-starters: every official room has bilingual curated starter prompts', () => {
+  assert.equal(starters.DRAFT_KEY, 'molastria-chat-draft');
+  for (const id of OFFICIAL_ROOMS) {
+    const meta = starters.roomMeta(id);
+    assert.ok(meta, `roomMeta exists for ${id}`);
+    assert.ok(meta.zh && meta.en, `roomMeta(${id}) has zh and en labels`);
+    const zhList = starters.startersFor(id, false);
+    const enList = starters.startersFor(id, true);
+    assert.ok(Array.isArray(zhList) && zhList.length >= 2, `startersFor(${id}, false) has at least 2 prompts`);
+    assert.equal(enList.length, zhList.length, `startersFor(${id}) has matching zh/en counts`);
+    for (let i = 0; i < zhList.length; i++) {
+      assert.ok(typeof zhList[i] === 'string' && zhList[i].trim().length > 4, `${id} zh prompt ${i} is non-empty`);
+      assert.ok(typeof enList[i] === 'string' && enList[i].trim().length > 4, `${id} en prompt ${i} is non-empty`);
+      assert.ok(!/[㐀-鿿]/.test(enList[i]), `${id} English prompt contains no Han characters: ${enList[i]}`);
+    }
+  }
+  assert.ok(starters.HOME_FEATURED.length >= 3, 'HOME_FEATURED has at least 3 prompts');
+  for (const item of starters.HOME_FEATURED) {
+    assert.ok(OFFICIAL_ROOMS.includes(item.room), `HOME_FEATURED room ${item.room} is an official room`);
+    assert.ok(item.zh && item.en && !/[㐀-鿿]/.test(item.en), 'HOME_FEATURED prompts are bilingual');
+  }
+});
+
+test('chat-starters: startersFor falls back cleanly for custom rooms and draft helpers work with storage', () => {
+  const fallback = starters.startersFor('custom-user-room', true);
+  assert.ok(fallback.length >= 2, 'custom room falls back to lobby starters');
+  assert.deepEqual(starters.readDrafts(null), Object.create(null), 'readDrafts returns empty map when storage is unavailable');
+  assert.equal(starters.saveDraft('qc', 'test prompt', null), false, 'saveDraft returns false safely without storage');
+
+  const bag = new Map();
+  const fakeStorage = {
+    getItem: (k) => (bag.has(k) ? bag.get(k) : null),
+    setItem: (k, v) => { bag.set(k, String(v)); }
+  };
+  assert.equal(starters.saveDraft('qc', 'ORCA SCF help', fakeStorage), true);
+  assert.equal(starters.readDrafts(fakeStorage).qc, 'ORCA SCF help');
+});
+
+test('home-persona: 4 personas have bilingual copy, valid official rooms, and valid section IDs', () => {
+  assert.equal(personaMod.STORAGE_KEY, 'molastria-persona');
+  assert.equal(personaMod.DEFAULT_ID, 'compchem');
+  assert.deepEqual(
+    personaMod.PERSONAS.map((p) => p.id),
+    ['learner', 'compchem', 'mlai', 'builder']
+  );
+
+  // Extract valid section IDs from public/shared-nav.js GROUPS tuples: ['id', 'href', ...]
+  const navIds = new Set(Array.from(navSource.matchAll(/\[\s*'([a-z0-9-]+)'\s*,\s*'[^']+\.html/g), (m) => m[1]));
+  assert.ok(navIds.size >= 50, `extracted full section catalog IDs from shared-nav.js (got ${navIds.size})`);
+
+  for (const p of personaMod.PERSONAS) {
+    assert.ok(p.zh && p.en && !/[㐀-鿿]/.test(p.en), `${p.id} label is bilingual`);
+    assert.ok(p.roomZh && p.roomEn && !/[㐀-鿿]/.test(p.roomEn), `${p.id} room label is bilingual`);
+    assert.ok(p.links.length === 3, `${p.id} has 3 curated starter links`);
+    for (const link of p.links) {
+      assert.ok(link.zh && link.en && !/[㐀-鿿]/.test(link.en), `${p.id} link "${link.href}" is bilingual`);
+      assert.ok(link.href && link.href.includes('index.html'), `${p.id} link href points to a valid section page`);
+    }
+    assert.ok(Array.isArray(p.sections) && p.sections.length >= 5, `${p.id} has sections list`);
+    for (const sid of p.sections) {
+      assert.ok(navIds.has(sid), `${p.id} section id "${sid}" exists in shared-nav.js`);
+    }
+    assert.ok(OFFICIAL_ROOMS.includes(p.room), `${p.id} room "${p.room}" is an official room`);
+    assert.ok(starters.startersFor(p.room, false).length >= 2, `${p.id} room "${p.room}" has starter prompts`);
+  }
+});
+
+test('home index.html: persona router is inside #hero above the fold and buried .paths section is removed', () => {
+  const heroStart = indexHtml.indexOf('<section class="intro" id="hero">');
+  const metricsStart = indexHtml.indexOf('<section class="metrics"');
+  assert.ok(heroStart > 0 && metricsStart > heroStart, '#hero section appears before .metrics');
+  const heroHtml = indexHtml.slice(heroStart, metricsStart);
+  assert.ok(heroHtml.includes('id="persona-router"'), '#persona-router is rendered inside #hero');
+  assert.ok(heroHtml.includes('id="hero-chat-bar"'), '#hero-chat-bar is rendered inside #hero');
+  assert.ok(heroHtml.includes('id="chat-pill"'), '#chat-pill is rendered inside #hero');
+  assert.ok(!/<section[^>]*class="paths"/.test(indexHtml), 'buried <section class="paths"> has been removed');
+  assert.ok(indexHtml.includes('src="chat/chat-starters.js"'), 'index.html loads chat/chat-starters.js');
+  assert.ok(indexHtml.includes('src="home-persona.js"'), 'index.html loads home-persona.js');
+});
+
+test('chat.js: persists guest drafts in localStorage and exposes starter chips in empty and disconnected states', () => {
+  assert.match(chatJs, /localStorage\.getItem\(C\.DRAFT_KEY\)/, 'chat.js reads drafts from localStorage');
+  assert.match(chatJs, /localStorage\.setItem\(C\.DRAFT_KEY/, 'chat.js writes drafts to localStorage');
+  assert.match(chatJs, /function starterChips\(/, 'chat.js defines starterChips helper');
+  assert.match(chatJs, /function applyStarter\(/, 'chat.js defines applyStarter helper');
+});

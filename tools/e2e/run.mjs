@@ -7587,13 +7587,13 @@ check('home: the chat card and the pill on the first screen show who is online a
   await finish(p);
   mia.close();
 
-  // Closed by the owner, an account service without rooms, or a failed /chat/summary fetch: both entries go away.
+  // Closed by the owner, an account service without rooms, or a failed /chat/summary fetch: both entries stay visible with curated starters and working room links.
   const cors = { 'Access-Control-Allow-Origin': '*' };
-  for (const [how, gone] of [[{ status: 200, headers: cors, json: { state: 'off' } }, true], [{ status: 404, headers: cors, json: { error: { message: '没有这个接口' } } }, true], [{ status: 503, headers: cors, json: { error: { message: '暂不可用' } } }, true], [null, true]]) {
+  for (const how of [{ status: 200, headers: cors, json: { state: 'off' } }, { status: 404, headers: cors, json: { error: { message: '没有这个接口' } } }, { status: 503, headers: cors, json: { error: { message: '暂不可用' } } }, null]) {
     p = await open();
     await p.route('**/chat/summary', (route) => (how ? route.fulfill(how) : route.abort()));
     await go(p, '/index.html');
-    await p.waitForFunction((g) => document.getElementById('chat-card').hidden === g && document.getElementById('chat-pill').hidden === g, gone);
+    await p.waitForFunction(() => document.getElementById('chat-card').hidden === false && document.getElementById('chat-pill').hidden === false && document.querySelectorAll('#cc-feed a.cc-starter').length >= 3 && document.querySelectorAll('#cc-rooms a').length >= 7);
     await finish(p);
   }
 });

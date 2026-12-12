@@ -94,8 +94,24 @@
   let prefs = C.migratePrefs(store.get(C.PREFS_KEY));
   const savePrefs = () => store.set(C.PREFS_KEY, JSON.stringify(prefs));
   // Keyed by room id, so a table without a prototype: a room called "constructor" must find no draft, not a function.
-  const drafts = (() => { try { const d = JSON.parse(sessionStorage.getItem(C.DRAFT_KEY) || '{}'); return Object.assign(C.table(), d && typeof d === 'object' && !Array.isArray(d) ? d : null); } catch { return C.table(); } })();
-  const saveDrafts = () => { try { sessionStorage.setItem(C.DRAFT_KEY, JSON.stringify(drafts)); } catch {} };
+  // Stored in localStorage so drafts created from starter prompts survive reloads and OAuth sign-in redirects.
+  const drafts = (() => {
+    const out = C.table();
+    for (const s of [() => sessionStorage.getItem(C.DRAFT_KEY), () => localStorage.getItem(C.DRAFT_KEY)]) {
+      try {
+        const d = JSON.parse(s() || '{}');
+        if (d && typeof d === 'object' && !Array.isArray(d)) {
+          for (const [k, v] of Object.entries(d)) if (C.isRoomId(k) && typeof v === 'string' && v.trim()) out[k] = v;
+        }
+      } catch {}
+    }
+    return out;
+  })();
+  const saveDrafts = () => {
+    const json = JSON.stringify(drafts);
+    try { localStorage.setItem(C.DRAFT_KEY, json); } catch {}
+    try { sessionStorage.setItem(C.DRAFT_KEY, json); } catch {}
+  };
   const replies = (() => {
     const out = C.table();
     try {
@@ -262,6 +278,7 @@
     renderStatus();
     if (!S.rooms.length) renderRooms();
     renderPlaceholder();
+    if (!S.known) renderComposer(false);
     updateSend();
   }
   function send(frame) {
@@ -856,6 +873,42 @@
     return msgRow(r.m, r.head);
   }
   let pendEl = null;
+  const STARTERS = window.MOLASTRIA_CHAT_STARTERS;
+  function targetRoomId() {
+    const fromHash = C.parseHash(location.hash).room;
+    const cand = S.cur || fromHash || prefs.room || 'lobby';
+    return C.isRoomId(cand) ? cand : 'lobby';
+  }
+  function previewRoom(id) {
+    const meta = STARTERS ? STARTERS.roomMeta(id) : { id, zh: id, en: id };
+    return { id, kind: 'official', title: meta.zh, title_en: meta.en, topic: '', topic_en: '', closed: false, online: 0 };
+  }
+  function applyStarter(roomId, text) {
+    if (!C.isRoomId(roomId) || !text) return;
+    drafts[roomId] = text;
+    saveDrafts();
+    if (!ta || ta.dataset.room !== roomId) renderComposer(true);
+    if (ta) {
+      ta.value = text;
+      autosize();
+      updateSend();
+      ta.focus({ preventScroll: true });
+    }
+  }
+  function starterChips(roomId) {
+    if (!STARTERS) return null;
+    const list = STARTERS.startersFor(roomId, en);
+    if (!list.length) return null;
+    return h('div', { class: 'ch-starters', data: { room: roomId } },
+      h('p', { class: 'ch-starters-label', text: t('点一个起步问题填入输入框：', 'Pick a starter question to fill the box:') }),
+      h('div', { class: 'ch-starter-list' }, list.map((prompt) => h('button', {
+        type: 'button',
+        class: 'ch-starter-chip',
+        text: prompt,
+        onclick: () => applyStarter(roomId, prompt)
+      }))));
+  }
+
   /**
    * Draw the whole list. mode: 'open' (a room was just opened: go to the "new" line, or the end), 'anchor' (earlier
    * messages were added on top: keep what is in view where it is), 'keep' (stay put, or stay at the end).
@@ -883,6 +936,10 @@
         : can === 'expired' ? t('登录已过期，重新登录后就能说第一句。', 'Your sign-in has expired. Sign in again to say the first thing.')
         : t('登录后就能说第一句。', 'Sign in and say the first thing.');
       const emptyKids = [icon('bubbles', 44), h('h3', { text: t('这里还没有人说话', 'Nobody has said anything here yet') }), h('p', { text: promptText })];
+      if (!room.closed && S.mode !== 'readonly') {
+        const chips = starterChips(room.id);
+        if (chips) emptyKids.push(chips);
+      }
       if (needSignIn) {
         emptyKids.push(
           h('button', {
@@ -956,15 +1013,24 @@
     if (logEl.dataset.empty !== undefined && mine.length) renderLog('keep');
   }
   function placeholder() {
-    const big = (ico, head, text, more) => h('div', { class: 'ch-empty' }, icon(ico, 44), h('h3', { text: head }), h('p', { text }), more || null);
+    const rid = targetRoomId();
+    const chips = starterChips(rid);
+    const signInCta = api && !S.me && V.conn !== 'connecting' && V.conn !== 'idle'
+      ? h('button', { type: 'button', class: 'ch-btn primary ch-empty-cta', id: 'ch-empty-signin', text: t('登录并开始发言', 'Sign in to post'), onclick: () => openSignIn({ reason: 'empty' }) })
+      : null;
+    const big = (ico, head, text, more) => {
+      const actions = [signInCta, more].filter(Boolean);
+      return h('div', { class: 'ch-empty' }, icon(ico, 44), h('h3', { text: head }), h('p', { text }), chips,
+        actions.length ? h('div', { class: 'ch-empty-actions' }, ...actions) : null);
+    };
     const again = () => h('button', { type: 'button', class: 'ch-btn', text: t('再试一次', 'Try again'), onclick: reconnectNow });
     switch (V.conn) {
       case 'none': return big('bubbles', t('这里用不了讨论室', 'The rooms are not available here'), t('这个版本没有配置账号服务。讨论室在 molastria.com 上可以用，其他栏目不受影响。', 'This copy has no account service configured. The rooms work on molastria.com; everything else here is unaffected.'));
       case 'missing': return big('bubbles', t('讨论室还没开张', 'The rooms are not open yet'), t('账号服务还没有更新到带讨论室的版本。这不是你的问题，过一会儿再来就好。', 'The account service has not been updated with the rooms yet. Nothing is wrong on your side; check back in a little while.'), again());
       case 'off': return big('lock', t('讨论室暂时关闭', 'The rooms are closed for now'), t('站长暂时关闭了讨论室，过一会儿再来。', 'The owner has closed the rooms for the moment. Come back a little later.'), again());
-      case 'offline': return big('bubbles', t('网络断开了', 'You are offline'), t('网络恢复后会自动重连。', 'The page reconnects by itself when the network is back.'));
+      case 'offline': return big('bubbles', t('网络断开了', 'You are offline'), t('网络恢复后会自动重连。你可以先挑一个起步问题写好草稿。', 'The page reconnects by itself when the network is back. You can draft a question below meanwhile.'));
       case 'full': return big('bubbles', t('讨论室人满了', 'The rooms are full'), errText({ code: 'full' }));
-      case 'retry': return big('bubbles', t('连接断了', 'Disconnected'), t('正在重连，稍等一下。', 'Reconnecting. One moment.'), again());
+      case 'retry': return big('bubbles', t('连接断了', 'Disconnected'), t('正在重连，稍等一下。你可以先选一个问题写好草稿。', 'Reconnecting. One moment — you can draft a question below meanwhile.'), again());
       default: return big('bubbles', t('正在走进讨论室…', 'Walking into the rooms…'), t('马上就好。', 'One moment.'));
     }
   }
@@ -1021,9 +1087,11 @@
     else if (S.ready && errEl.hasAttribute('data-soft')) showError(null);
   }
   function renderComposer(force) {
-    const room = cur();
-    const kind = V.pane !== 'room' || !room ? 'none' : C.composerState(S, room, now());
-    const key = `${kind}|${room ? room.id : ''}|${S.me ? `${S.me.uid}${S.me.name || ''}${S.me.muted}` : ''}|${canGoogle() ? 'g' : 'e'}`;
+    const realRoom = cur();
+    const offlineDraft = V.pane === 'room' && !realRoom && !S.known && V.conn !== 'connecting' && V.conn !== 'idle';
+    const room = realRoom || (offlineDraft ? previewRoom(targetRoomId()) : null);
+    const kind = V.pane !== 'room' || !room ? 'none' : offlineDraft ? 'guest' : C.composerState(S, room, now());
+    const key = `${kind}|${room ? room.id : ''}|${S.me ? `${S.me.uid}${S.me.name || ''}${S.me.muted}` : ''}|${canGoogle() ? 'g' : 'e'}|${offlineDraft ? 'off' : 'on'}`;
     if (!force && key === composeKey) { updateSend(); return; }
     // The box is built again below (after every hello, for one). Someone typing in it must not lose their place.
     const held = ta && document.activeElement === ta ? { room: ta.dataset.room, text: ta.value, from: ta.selectionStart, to: ta.selectionEnd } : null;
@@ -1047,7 +1115,7 @@
     ta = h('textarea', { id: 'ch-input', rows: '1', autocomplete: 'off', enterkeyhint: touch ? 'enter' : 'send', 'aria-label': t(`在“${title(room)}”里发言`, `Message ${title(room)}`), 'aria-describedby': 'ch-hint',
       placeholder: guest ? t('说点什么…', 'Write a message…') : S.me.name ? t('说点什么…', 'Write a message…') : t('说点什么…（发第一条前会请你取一个昵称）', 'Write a message… (you will pick a nickname first)'), data: { room: room.id } });
     ta.value = drafts[room.id] || '';
-    ta.addEventListener('input', () => { autosize(); updateSend(); if (errEl.textContent && !errEl.hasAttribute('data-soft')) showError(null); });
+    ta.addEventListener('input', () => { autosize(); stashDraft(); updateSend(); if (errEl.textContent && !errEl.hasAttribute('data-soft')) showError(null); });
     ta.addEventListener('blur', stashDraft);
     ta.addEventListener('keydown', (e) => {
       if (e.key === 'Escape' && V.replyTo) { e.preventDefault(); setReply(null); renderReply(); return; }

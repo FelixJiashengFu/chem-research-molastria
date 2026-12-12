@@ -128,6 +128,13 @@ a:focus-visible,button:focus-visible,input:focus-visible,textarea:focus-visible,
 .ch-empty .ch-btn{margin-top:10px}
 .ch-empty .ch-empty-cta{margin-top:14px;min-height:40px;padding:8px 24px;border-radius:99px}
 .ch-empty .ch-empty-note{margin-top:4px;font-size:11.5px;line-height:1.5;color:var(--muted)}
+.ch-starters{width:100%;margin-top:12px;display:grid;gap:8px;text-align:left}
+.ch-starters-label{margin:0;font-size:12px;font-weight:600;color:var(--muted);text-align:center}
+.ch-starter-list{display:flex;flex-wrap:wrap;justify-content:center;gap:8px}
+.ch-starter-chip{display:inline-flex;align-items:center;max-width:100%;min-height:34px;padding:6px 12px;border:1px solid var(--line-strong);border-radius:12px;background:var(--paper);color:var(--ink);font:500 12.5px/1.45 var(--font-sans);text-align:left;cursor:pointer;transition:border-color .15s,background .15s,color .15s}
+.ch-starter-chip:hover{border-color:var(--accent-2);background:var(--accent-soft);color:var(--accent-text)}
+.ch-empty-actions{display:flex;flex-wrap:wrap;align-items:center;justify-content:center;gap:8px;margin-top:10px}
+.ch-empty-actions .ch-btn{margin-top:0}
 .ch-log[data-empty]{display:flex;flex-direction:column}
 .ch-day,.ch-newline{display:flex;align-items:center;gap:12px;margin:14px 20px 8px;font:500 12px/1.4 var(--font-sans);color:var(--muted);user-select:none}
 .ch-day::before,.ch-day::after,.ch-newline::before,.ch-newline::after{content:"";flex:1;height:1px;background:var(--line)}

@@ -503,7 +503,7 @@ test('page and stylesheet: keyboard reach, focus, sleep, clicks, the ban button,
   for (const [name, src] of [['chat-core.js', coreSource], ['chat.js', pageSource], ['chat.css', cssSource]]) assert.ok(!/[\p{Cc}\p{Cf}\p{Zl}\p{Zp}]/u.test(src.replace(/[\n]/g, '')), `${name} holds a raw control or format character`);
 });
 
-test('connection state syncs empty room list and chat card hides on fetch errors', () => {
+test('connection state syncs empty room list and chat card falls back to curated starters on fetch errors', () => {
   const setConn = pageSource.slice(pageSource.indexOf('function setConn('), pageSource.indexOf('function send('));
   assert.match(setConn, /if \(!S\.rooms\.length\) renderRooms\(\);/, 'setConn refreshes #ch-rooms when no rooms are loaded');
   const renderRooms = pageSource.slice(pageSource.indexOf('function renderRooms('), pageSource.indexOf('function renderFoot('));
@@ -516,6 +516,7 @@ test('connection state syncs empty room list and chat card hides on fetch errors
   const wide = cssSource.slice(cssSource.indexOf('@container (min-width:860px){'), cssSource.indexOf('/* ── Buttons ── */'));
   assert.match(wide, /\.ch-none \.ch-btn\{display:none!important\}/, 'wide layout hides .ch-none .ch-btn');
   const cardSource = readFileSync(new URL('../public/chat/chat-card.js', import.meta.url), 'utf8');
-  assert.match(cardSource, /if \(status !== 200 \|\| !d \|\| d\.state === 'off'\) close\(\);/, 'chat-card closes on non-200 or off summary');
-  assert.match(cardSource, /\.catch\(close\);/, 'chat-card closes when /chat/summary fetch rejects');
+  assert.match(cardSource, /if \(status !== 200 \|\| !d \|\| d\.state === 'off'\) paintStarters\(\);/, 'chat-card keeps curated starters on non-200 or off summary');
+  assert.match(cardSource, /\.catch\(paintStarters\);/, 'chat-card keeps curated starters when /chat/summary fetch rejects');
+  assert.doesNotMatch(cardSource, /card\.hidden\s*=\s*true/, 'chat-card never hides itself on summary failure');
 });
