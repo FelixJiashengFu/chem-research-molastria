@@ -311,15 +311,16 @@ test('DECIMER: a whole page becomes standalone molecules with boxes on the sourc
     { index: 1, ok: false, error: 'no SMILES', box: { x: 0.5, y: 0.5, w: 0.2, h: 0.2 } },
     { index: 2, ok: true, valid: true, smiles: 'CCO', canonical: 'CCO', confidence: 0.6, box: null }] };
   const whole = O.pageMolecules(result, null);
-  assert.equal(whole.mols.length, 2);
+  assert.equal(whole.mols.length, 1);
+  assert.deepEqual(plain(whole.low.map((m) => m.smiles)), ['CCO'], 'confidence 0.6 is kept aside');
   assert.deepEqual([whole.found, whole.read, whole.failed, whole.dropped], [4, 3, 1, 1]);
   assert.deepEqual(plain(whole.mols[0].box), [0.1, 0.2, 0.4, 0.4]);
   assert.deepEqual([whole.mols[0].source, whole.mols[0].smiles, whole.mols[0].ocsr.engine, whole.mols[0].ocsr.reason, whole.mols[0].page], ['decimer', 'CC(=O)c1ccc(Br)cc1', 'decimer', 'page', true]);
-  assert.equal(whole.mols[1].box, undefined, 'no box, no box');
+  assert.equal(whole.low[0].box, undefined, 'no box, no box');
   // the visitor had boxed the right half: the boxes land on the right half of the source
   const half = O.pageMolecules(result, { x: 0.5, y: 0, w: 0.5, h: 1 });
   assert.deepEqual(plain(half.mols[0].box), [0.55, 0.2, 0.7, 0.4]);
-  assert.deepEqual(plain(O.pageMolecules({}, null)), { mols: [], failed: 0, found: 0, read: 0, dropped: 0 });
+  assert.deepEqual(plain(O.pageMolecules({}, null)), { mols: [], low: [], failed: 0, found: 0, read: 0, dropped: 0 });
   // the server's toy page reads the same way
   const py = readFileSync(`${ROOT}tools/uma-server/decimer_backend.py`, 'utf8');
   assert.match(py, /TOY_PAGE = /);
@@ -341,4 +342,27 @@ test('the Workbench link, the page wiring and the DECIMER notice', () => {
   assert.match(notice, /Kohulan Rajan/);
   const worker = readFileSync(`${ROOT}tools/uma-server/decimer_worker.py`, 'utf8');
   assert.doesNotMatch(worker, /pystow\.ensure|hf_hub_download|urlopen|import fitz|PyMuPDF/, 'the service never downloads models and never loads AGPL PyMuPDF');
+});
+
+test('DECIMER: “Ar” read as astatine goes back to an R group; low-confidence page answers are kept aside', () => {
+  const at = { ok: true, valid: true, smiles: 'CC(=O)c1ccc([At])cc1', canonical: 'CC(=O)c1ccc([At])cc1', formula: 'C8H7AtO', confidence: 0.97, r_groups: 0 };
+  const c = O.cleanItem(at, 'decimer');
+  assert.deepEqual([c.smiles, c.canonical, c.formula, c.r_groups, c.at_fixed], ['CC(=O)c1ccc([*:0])cc1', 'CC(=O)c1ccc([*:0])cc1', '', 1, 1]);
+  assert.equal(O.cleanItem(at, 'molnextr'), at, 'other engines untouched');
+  assert.equal(O.cleanItem({ ok: true, smiles: 'CCO', canonical: 'CCO' }, 'decimer').smiles, 'CCO');
+  assert.equal(O.cleanItem({ ok: true, smiles: '[At]c1ccc([211At])cc1', canonical: '' }, 'decimer').smiles, '[*:0]c1ccc([*:0])cc1');
+  assert.equal(O.cleanItem({ ok: false, error: 'x' }, 'decimer').ok, false);
+  assert.equal(O.PAGE_MIN, 0.7);
+  const page = O.pageMolecules({ n_found: 3, items: [
+    { ok: true, valid: true, smiles: at.smiles, canonical: at.canonical, confidence: 0.97, box: { x: 0.1, y: 0.1, w: 0.2, h: 0.2 } },
+    { ok: true, valid: true, smiles: 'COc1ccc(cc1)C(F)', canonical: 'COc1ccc(cc1)C(F)', confidence: 0.6, box: { x: 0.1, y: 0.6, w: 0.2, h: 0.05 } },
+    { ok: true, valid: true, smiles: 'CCO', canonical: 'CCO', confidence: null }] }, null);
+  assert.deepEqual(plain(page.mols.map((m) => m.smiles)), ['CC(=O)c1ccc([*:0])cc1', 'CCO'], 'unscored answers stay in');
+  assert.equal(page.mols[0].ocsr.rlabels, 1);
+  assert.deepEqual(plain(page.low.map((m) => m.smiles)), ['COc1ccc(cc1)C(F)']);
+  assert.equal(page.found, 3);
+  assert.equal(O.pageMolecules({ items: page.low.length ? [{ ok: true, smiles: 'C', canonical: 'C', confidence: 0.6 }] : [] }, null, 0.5).mols.length, 1, 'the threshold is a parameter');
+  const js = readFileSync(`${ROOT}public/extract/extract.js`, 'utf8');
+  assert.match(js, /O\.cleanItem\(it, eng\)/, 'crops get the same clean-up');
+  assert.ok(js.includes('ex-page-low'));
 });

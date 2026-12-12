@@ -130,23 +130,41 @@
     return out.w >= PAGE.minSide && out.h >= PAGE.minSide ? out : null;
   }
   /**
+   * DECIMER reads the label “Ar” (and other two-letter R labels it has not learnt) as astatine, [At]. Astatine does not
+   * turn up in papers, so on DECIMER's answers every [At] becomes an R group, [*:0], the way the rest of the page
+   * writes them; the formula, which counted At, is dropped. Other engines' items come back unchanged.
+   */
+  const AT = /\[(?:\d+)?At(?:H\d?)?(?:[+-]\d*)?(?::\d+)?\]/g;
+  function cleanItem(item, engine = MODEL) {
+    if (engine !== 'decimer' || !item || !item.ok) return item;
+    const fix = (s) => (typeof s === 'string' ? s.replace(AT, '[*:0]') : s);
+    const n = ((item.canonical || item.smiles || '').match(AT) || []).length;
+    if (!n) return item;
+    return { ...item, smiles: fix(item.smiles), canonical: fix(item.canonical), formula: '', r_groups: (Number(item.r_groups) || 0) + n, at_fixed: n };
+  }
+  /** On a whole page, answers under this confidence are mostly text or arrows taken for a structure: kept aside. */
+  const PAGE_MIN = 0.7;
+  /**
    * A docseg result → standalone molecules for the table, in reading order, each with its box on the page that was
    * sent (fractions) mapped back onto the full source when the visitor had boxed a part (crop). Items DECIMER could
-   * not read stay out of the table and are counted. Returns {mols, failed, found, read, dropped}.
+   * not read stay out of the table and are counted; answers under min confidence go to low (shown on request). Returns
+   * {mols, low, failed, found, read, dropped}.
    */
-  function pageMolecules(result, crop) {
+  function pageMolecules(result, crop, min = PAGE_MIN) {
     const c = crop || { x: 0, y: 0, w: 1, h: 1 };
-    const mols = [];
+    const mols = [], low = [];
     let failed = 0;
-    for (const it of result?.items || []) {
+    for (const raw of result?.items || []) {
+      const it = cleanItem(raw, 'decimer');
       const b = it && normBox(it.box);
       if (!it?.ok || it.valid === false || !(it.canonical || it.smiles)) { failed++; continue; }
       const box = b ? { x: c.x + b.x * c.w, y: c.y + b.y * c.h, w: b.w * c.w, h: b.h * c.h } : null;
       const m = { label: '', smiles: '', name: '', role: 'other', ...(box ? { box: [box.x, box.y, box.x + box.w, box.y + box.h].map((t) => Math.round(t * 1e5) / 1e5), page: true } : {}) };
       apply(m, { source: 'decimer', smiles: String(it.canonical || it.smiles), alt: '', disagree: false, confidence: Number.isFinite(it.confidence) ? it.confidence : null, reason: 'page' }, it, 'decimer');
-      mols.push(m);
+      if (it.at_fixed) m.ocsr.rlabels = it.at_fixed;
+      (Number.isFinite(it.confidence) && it.confidence < min ? low : mols).push(m);
     }
-    return { mols, failed, found: Number(result?.n_found) || mols.length + failed, read: (result?.items || []).length, dropped: Number(result?.n_dropped) || 0 };
+    return { mols, low, failed, found: Number(result?.n_found) || mols.length + low.length + failed, read: (result?.items || []).length, dropped: Number(result?.n_dropped) || 0 };
   }
   /** The Workbench opened on one molecule (it builds 3D coordinates from ?smiles= and can pass them on to the Code Desk). */
   const workbenchUrl = (smiles, base = '../workbench/') => `${base}?smiles=${encodeURIComponent(String(smiles || '').trim().slice(0, 400))}`;
@@ -299,6 +317,6 @@
   };
   const sourceText = (s, en) => (SOURCE[s] ? SOURCE[s][en ? 1 : 0] : '');
 
-  const API = { MODEL, JOB, PAGE_JOB, LIMITS, COST, PAGE, PAGE_COST, PAGE_SIDE, ENGINES, CROP_SIDE, HIGH, MID, engineName, readyEngines, pickEngine, pageReady, normBox, padBox, toPixels, fitSize, b64Bytes, fromDataUrl, body, pageBody, pageSize, pageMolecules, workbenchUrl, errorEn, pack, cost, targets, decide, apply, swap, tally, SOURCE, sourceText };
+  const API = { MODEL, JOB, PAGE_JOB, LIMITS, COST, PAGE, PAGE_COST, PAGE_SIDE, ENGINES, CROP_SIDE, HIGH, MID, engineName, readyEngines, pickEngine, pageReady, normBox, padBox, toPixels, fitSize, b64Bytes, fromDataUrl, body, pageBody, pageSize, pageMolecules, cleanItem, PAGE_MIN, workbenchUrl, errorEn, pack, cost, targets, decide, apply, swap, tally, SOURCE, sourceText };
   root.MolAstriaOCSR = API;
 })(typeof window !== 'undefined' ? window : globalThis);

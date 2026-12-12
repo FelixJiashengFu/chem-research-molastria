@@ -398,7 +398,7 @@ AI 家教，全部在浏览器里：`learn-core.js` 是纯逻辑，`learn-source
 **登录后自动启动（装一次）：** 普通 PowerShell 里运行 `powershell -ExecutionPolicy Bypass -File tools\uma-server\autostart.ps1 -Install -Python D:\ChemDraw\uma-env\Scripts\python.exe -MacePython D:\ChemDraw\mace-env\Scripts\python.exe`。它只在你自己的“启动”文件夹里放一个快捷方式（不要管理员权限，不建计划任务或服务），以后每次登录 Windows 都会最小化启动 `start.ps1 -KeepAlive`：服务自己停了（崩溃、驱动重置）会在 5 秒到 2 分钟后重新启动，隧道没了也会重新拉起；两分钟内连续停五次就放弃（说明有要修的问题）。每次重启记在 `tools\uma-server\keepalive.log`（不进 git）。
 
 - 看状态：`autostart.ps1 -Status`（装了没有、现在在不在跑、最近几次重启）。取消：`autostart.ps1 -Remove`（不会停掉正在跑的，关窗口才停）。
-- 已经在跑时再运行 `start.ps1` 会直接退出（8765 端口有应答），不会起第二份。
+- 已经在跑时再运行 `start.ps1` 会直接退出（8765 端口上是 server.py），不会起第二份。开机时预印本雷达（PreprintRadar.exe）有时先占了 8765：start.ps1 会先关掉它，等模型服务占好 8765 再把它打开（它自动换到 8766）；8765 被别的程序占着时报错退出，不再假装“已经在跑”（2026-12-11 因此在线模型停了不知多久）。
 - 是“登录后”启动，不是“开机后”：电脑重启后停在登录界面时模型是离线的。电脑睡眠时也离线，想一直在线就在电源设置里关掉睡眠。
 - 仓库换了位置要重新 `-Install`（快捷方式里是绝对路径）。
 - 在线了多久看 `https://api.molastria.com/v1/status` 或 `/api/#compute` 页上的 7 天记录。

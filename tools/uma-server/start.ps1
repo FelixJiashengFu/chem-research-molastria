@@ -27,9 +27,44 @@ $isAdmin = ([Security.Principal.WindowsPrincipal][Security.Principal.WindowsIden
 if ($isAdmin) { Write-Warning 'This window runs as administrator. Start it from a normal window instead.'; exit 2 }
 # One copy only: a second service cannot take the port, and a second tunnel would only add a connection to the same
 # place. This is what happens when the models start at sign-in and the script is then run by hand.
-$probe = New-Object Net.Sockets.TcpClient
-try { $probe.Connect('127.0.0.1', 8765); $running = $true } catch { $running = $false } finally { $probe.Close() }
-if ($running) { Write-Host 'The model service is already running on this computer (port 8765 answers). Nothing to start.'; exit 0 }
+# Port 8765 answering is not enough: at sign-in the Preprint Radar desktop app (PreprintRadar.exe, which also starts
+# on 8765 and moves on to the next free port when 8765 is taken) can get there first, and the models then stayed off
+# for days while this script said "already running". So look at who listens: our server.py means nothing to do;
+# Preprint Radar is closed, and opened again once the model service holds 8765 (it then takes 8766); anything else
+# is reported and the script stops.
+function Get-PortOwner {
+  $c = Get-NetTCPConnection -LocalPort 8765 -State Listen -ErrorAction SilentlyContinue | Select-Object -First 1
+  if (-not $c) { return $null }
+  Get-CimInstance Win32_Process -Filter "ProcessId=$($c.OwningProcess)" -ErrorAction SilentlyContinue
+}
+# Makes port 8765 free for server.py. Returns 'ours' (server.py already listens), 'free', or 'taken' (something
+# other than Preprint Radar holds it). Preprint Radar is closed and opened again in the background once something
+# listens on 8765 again, so that it moves on to the next port.
+function Clear-Port {
+  $owner = Get-PortOwner
+  if (-not $owner) { return 'free' }
+  if ($owner.CommandLine -match 'server\.py') { return 'ours' }
+  if ($owner.Name -notmatch '^PreprintRadar') {
+    Write-Warning "Port 8765 is taken by $($owner.Name) (process $($owner.ProcessId)), not by the model service. Close it and start again."
+    return 'taken'
+  }
+  $exe = $owner.ExecutablePath
+  Write-Host "Preprint Radar (process $($owner.ProcessId)) holds port 8765; closing it. It is opened again once the model service is up."
+  $p = Get-Process -Id $owner.ProcessId -ErrorAction SilentlyContinue
+  if ($p) { [void]$p.CloseMainWindow(); [void]$p.WaitForExit(5000); if (-not $p.HasExited) { Stop-Process -Id $p.Id -ErrorAction SilentlyContinue } }
+  for ($i = 0; $i -lt 20 -and (Get-PortOwner); $i++) { Start-Sleep -Milliseconds 500 }
+  if (Get-PortOwner) { Write-Warning 'Port 8765 is still taken after closing Preprint Radar.'; return 'taken' }
+  if ($exe) {
+    # Loading the models takes minutes before server.py listens; wait for that (up to 15 minutes) in the background.
+    $exeQuoted = $exe.Replace("'", "''")
+    $wait = "for (`$i = 0; `$i -lt 900; `$i++) { if (Get-NetTCPConnection -LocalPort 8765 -State Listen -ErrorAction SilentlyContinue) { break }; Start-Sleep -Seconds 1 }; Start-Process -FilePath '$exeQuoted'"
+    Start-Process powershell -WindowStyle Hidden -ArgumentList '-NoProfile', '-Command', $wait | Out-Null
+  }
+  return 'free'
+}
+$port = Clear-Port
+if ($port -eq 'ours') { Write-Host 'The model service is already running on this computer (port 8765). Nothing to start.'; exit 0 }
+if ($port -eq 'taken') { exit 1 }
 
 # The model files are already on this computer: no calls to Hugging Face while serving (download new models by hand).
 $env:HF_HUB_OFFLINE = '1'
@@ -57,6 +92,8 @@ $quick = 0  # how many times in a row the service stopped within two minutes of 
 try {
   while ($true) {
     if ($tunnelProcess.HasExited) { Write-Note 'The tunnel had stopped; starting it again.'; $tunnelProcess = Start-Tunnel }
+    # Preprint Radar may have taken the port while the models were loading (it starts at sign-in too): free it again.
+    if ((Clear-Port) -ne 'free') { Write-Note 'Port 8765 is not free; the model service is not started again.'; break }
     $began = Get-Date
     # UTF-8 mode: on a Chinese-locale Windows, fairchem otherwise reads its own data files as GBK and fails.
     & $Python -X utf8 -u (Join-Path $PSScriptRoot 'server.py') @extra

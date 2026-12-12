@@ -82,7 +82,8 @@
               h('label', { id: 'ex-hand-wrap', hidden: true }, h('input', { type: 'checkbox', id: 'ex-hand', checked: !!opts.hand }), L('手写的结构（DECIMER 的手写模型）', 'Hand-drawn structures (DECIMER’s hand-drawn model)'))),
             h('div', { class: 'ex-ocsr-btns' },
               h('button', { type: 'button', class: 'ex-btn', id: 'ex-ocsr-one', disabled: true, text: L('识别框里的结构', 'Read the boxed structure') }),
-              h('button', { type: 'button', class: 'ex-btn', id: 'ex-page', disabled: true, text: L('找出整页的结构（DECIMER）', 'Find every structure on the page (DECIMER)') })),
+              h('button', { type: 'button', class: 'ex-btn', id: 'ex-page', disabled: true, text: L('找出整页的结构（DECIMER）', 'Find every structure on the page (DECIMER)') }),
+              h('button', { type: 'button', class: 'ex-btn', id: 'ex-page-low', hidden: true })),
             h('p', { class: 'ex-small', id: 'ex-page-note' }, L('整页找结构不用 AI key：DECIMER 先把页面上每个结构切出来再逐个识别，按阅读顺序放进“单独的分子”，每页用掉 4 次在线计算。框住一部分就只找框里的。', 'Finding the structures on a page needs no AI key: DECIMER cuts out every structure on the page and reads each one, in reading order, into the standalone molecules; one page uses 4 online runs. With a box drawn, only the boxed part is searched.'), ' ', h('a', { href: 'https://decimer.ai', target: '_blank', rel: 'noopener' }, L('DECIMER 官方网页版', 'DECIMER’s own web app'), ' ', ico()))) : null,
           h('p', { class: 'ex-model', id: 'ex-model' }),
           h('div', { class: 'ex-go' },
@@ -262,7 +263,7 @@
   /** Send crops to one recogniser, wait for the computer, return its items in the same order. */
   async function recognise(images, signal, say, eng = engine()) {
     const r = await runJob(O.body(images, eng, { handDrawn: handOn(eng) }), O.engineName(eng), signal, say);
-    return { items: r.result?.items || [], fake: !!r.result?.fake, cached: !!r.cached };
+    return { items: (r.result?.items || []).map((it) => O.cleanItem(it, eng)), fake: !!r.result?.fake, cached: !!r.cached };
   }
   /** The page (or the boxed part of it) as bare base64 for DECIMER Segmentation: PNG, else JPEG, at most PAGE.maxBytes. */
   function pageB64() {
@@ -328,7 +329,7 @@
 
   // ── 读图 ────────────────────────────────────────────────────────────────
   function showCanvas(src, name) {
-    state.src = src; state.name = name; state.crop = null;
+    state.src = src; state.name = name; state.crop = null; state.pageLow = []; paintLow();
     const k = Math.min(1, 1200 / Math.max(src.width, src.height));
     canvas.width = Math.round(src.width * k); canvas.height = Math.round(src.height * k);
     const g = canvas.getContext('2d');
@@ -642,6 +643,25 @@
       window.MolAstriaActivity?.('practice');
     } catch (e) { status(errText(e), true); } finally { ocsr.busy = false; paintOcsr(); refreshOcsr(); }
   });
+  // answers of the last page under PAGE_MIN: kept aside, one click puts them in the table too
+  function paintLow() {
+    const b = $('ex-page-low');
+    if (!b) return;
+    const n = state.pageLow?.length || 0;
+    b.hidden = !n;
+    b.textContent = L(`把 ${n} 个低置信度的结果也放进来`, `Add the ${n} low-confidence results too`);
+  }
+  $('ex-page-low')?.addEventListener('click', () => {
+    if (!state.pageLow?.length) return;
+    const res = emptyResult();
+    res.molecules.push(...state.pageLow);
+    const all = res.molecules.filter((m) => m.page);
+    state.pageLow = [];
+    paintLow();
+    X.check(res, { validate });
+    paintResult();
+    markBoxes(all);
+  });
   // the whole page (or the boxed part) to DECIMER Segmentation + DECIMER: every structure, in reading order, no AI key
   $('ex-page')?.addEventListener('click', async () => {
     if (!O.pageReady(ocsr.health) || !state.src || ocsr.busy || state.running) return;
@@ -655,12 +675,15 @@
       const got = O.pageMolecules(r.result, state.crop);
       const res = emptyResult();
       const before = res.molecules.length;
-      got.mols.forEach((m, i) => { m.label = `D${before + i + 1}`; });
+      [...got.mols, ...got.low].forEach((m, i) => { m.label = `D${before + i + 1}`; });
       res.molecules.push(...got.mols);
+      state.pageLow = got.low;
+      paintLow();
       X.check(res, { validate });
       paintResult();
       markBoxes(got.mols);
-      const more = [got.failed ? L(`${got.failed} 个没读出来`, `${got.failed} could not be read`) : '', got.dropped ? L(`${got.dropped} 个超出一页的上限没读`, `${got.dropped} over one page’s limit were skipped`) : ''].filter(Boolean).join(L('，', '; '));
+      const at = got.mols.filter((m) => m.ocsr?.rlabels).length;
+      const more = [got.low.length ? L(`${got.low.length} 个置信度低于 ${O.PAGE_MIN}，多半是把文字当成了结构，先没放进表`, `${got.low.length} under confidence ${O.PAGE_MIN}, mostly text taken for a structure, were left out of the table`) : '', got.failed ? L(`${got.failed} 个没读出来`, `${got.failed} could not be read`) : '', got.dropped ? L(`${got.dropped} 个超出一页的上限没读`, `${got.dropped} over one page’s limit were skipped`) : '', at ? L(`${at} 个结构里的 “Ar” 等标签被 DECIMER 读成了砹（At），已经换回 R 基团 [*:0]`, `in ${at} structures DECIMER read a label such as “Ar” as astatine (At); it was put back as an R group, [*:0]`) : ''].filter(Boolean).join(L('；', '; '));
       status(got.found
         ? L(`DECIMER 在这一页找到 ${got.found} 个结构，读出 ${got.mols.length} 个${more ? `（${more}）` : ''}，加到了“单独的分子”里，预览上标了编号。${r.result?.fake ? '（测试用的假结果）' : ''}`, `DECIMER found ${got.found} structures on the page and read ${got.mols.length}${more ? ` (${more})` : ''}; they are in the standalone molecules and numbered on the preview.${r.result?.fake ? ' (fake test results)' : ''}`)
         : L('DECIMER 在这一页没找到结构。', 'DECIMER found no structures on this page.'), !got.found);
