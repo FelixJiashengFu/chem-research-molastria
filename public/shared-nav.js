@@ -277,9 +277,24 @@
     if (section === 'atlas' && hash.startsWith('#agent')) return 'agent';
     return sectionItem[section] || section;
   };
+  const normPathname = (p) => {
+    try { return decodeURIComponent(p || '').replace(/\/index\.html$/, '/'); }
+    catch { return String(p || '').replace(/\/index\.html$/, '/'); }
+  };
+  const isCurrentSub = (path) => {
+    try {
+      const cur = window.__CHEM_LOCATION__ || location;
+      const target = new URL(link(path), cur.href);
+      if (normPathname(target.pathname) !== normPathname(cur.pathname)) return false;
+      return target.hash ? target.hash === (cur.hash || '') : true;
+    } catch { return false; }
+  };
   const markCurrent = () => {
     const id = currentId(), x = byId.get(id);
-    nav.querySelectorAll('a[data-id]').forEach((a) => { if (a.dataset.id === id) a.setAttribute('aria-current', 'page'); else a.removeAttribute('aria-current'); });
+    nav.querySelectorAll('a[data-id]').forEach((a) => {
+      const active = a.dataset.subPath ? isCurrentSub(a.dataset.subPath) : a.dataset.id === id;
+      if (active) a.setAttribute('aria-current', 'page'); else a.removeAttribute('aria-current');
+    });
     grpBtns.forEach((b) => b.toggleAttribute('data-current', !!x && x.group === b.dataset.group));
     mega.querySelectorAll('[data-rail]').forEach((b) => b.toggleAttribute('data-current', !!x && x.group === b.dataset.rail));
     const g = x && GROUPS.find((y) => y.id === x.group);
@@ -663,7 +678,8 @@
     if (!/[a-z0-9]/i.test(term)) return text.includes(term);
     return new RegExp(`(?:^|[^a-z0-9])${escRe(term)}(?=$|[^a-z0-9])`).test(text);
   };
-  const SEARCH_INDEX = ITEMS.map((x, idx) => {
+  const SEARCH_INDEX = [];
+  for (const x of ITEMS) {
     const id = norm(x.id);
     const title = norm(en ? x.en : x.zh);
     const altTitle = norm(en ? x.zh : x.en);
@@ -673,36 +689,65 @@
     const desc = norm(en ? x.de : x.dz);
     const altDesc = norm(en ? x.dz : x.de);
     const hay = [id, title, altTitle, desc, altDesc, kw, ...subs.flatMap((s) => [s.main, s.alt])].join(' ');
-    return { x, idx, id, title, altTitle, subs, kw, kwTokens, desc, altDesc, hay };
-  });
+    SEARCH_INDEX.push({ kind: 'section', x, idx: SEARCH_INDEX.length, id, title, altTitle, subs, kw, kwTokens, desc, altDesc, hay });
+    for (const [sz, se, sp] of x.subs) {
+      const subTitle = norm(en ? se : sz);
+      const subAltTitle = norm(en ? sz : se);
+      const subHay = [subTitle, subAltTitle, id, title, altTitle].join(' ');
+      SEARCH_INDEX.push({
+        kind: 'sub',
+        x: { id: x.id, parentId: x.id, parentZh: x.zh, parentEn: x.en, path: sp, zh: sz, en: se, group: x.group },
+        idx: SEARCH_INDEX.length,
+        id: '',
+        parentId: id,
+        parentTitle: title,
+        parentAltTitle: altTitle,
+        title: subTitle,
+        altTitle: subAltTitle,
+        subs: [],
+        kw: '',
+        kwTokens: [],
+        desc: '',
+        altDesc: '',
+        hay: subHay,
+      });
+    }
+  }
   function scoreItem(rec, q, words) {
     if (!words.every((w) => rec.hay.includes(w))) return 0;
     let s = 0;
     // Whole-query tier scoring
-    if (rec.id === q || rec.title === q) s += 1000;
+    if ((rec.id && rec.id === q) || rec.title === q) s += 1000;
     else if (rec.altTitle === q) s += 900;
     else if (rec.title.startsWith(q)) s += hasWord(rec.title, q) ? 700 : 600;
-    else if (rec.id.startsWith(q)) s += 600;
+    else if (rec.id && rec.id.startsWith(q)) s += 600;
     else if (rec.altTitle.startsWith(q)) s += hasWord(rec.altTitle, q) ? 550 : 500;
     else if (hasWord(rec.title, q)) s += 450;
     else if (rec.title.includes(q)) s += 350;
     else if (hasWord(rec.altTitle, q)) s += 320;
     else if (rec.altTitle.includes(q)) s += 250;
     else if (rec.subs.some((u) => u.main === q || u.alt === q || u.main.startsWith(q) || u.alt.startsWith(q))) s += 220;
+    else if (rec.kind === 'sub' && (rec.parentId === q || rec.parentTitle === q || rec.parentAltTitle === q)) s += 200;
     else if (rec.subs.some((u) => u.main.includes(q) || u.alt.includes(q))) s += 180;
     else if (rec.kwTokens.includes(q) || hasWord(rec.kw, q)) s += 140;
+    else if (rec.kind === 'sub' && (rec.parentTitle.startsWith(q) || rec.parentAltTitle.startsWith(q) || rec.parentId.startsWith(q))) s += 120;
     else if (rec.kw.includes(q)) s += 80;
+    else if (rec.kind === 'sub' && (rec.parentTitle.includes(q) || rec.parentAltTitle.includes(q))) s += 80;
     else if (hasWord(rec.desc, q) || hasWord(rec.altDesc, q)) s += 50;
     else if (rec.desc.includes(q) || rec.altDesc.includes(q)) s += 25;
     // Per-word scoring for multi-word and partial matches
     for (const w of words) {
-      if (rec.id === w) s += 120;
+      if (rec.id && rec.id === w) s += 120;
       if (hasWord(rec.title, w)) s += 100;
       else if (rec.title.startsWith(w)) s += 80;
       else if (rec.title.includes(w)) s += 60;
       if (hasWord(rec.altTitle, w)) s += 85;
       else if (rec.altTitle.includes(w)) s += 50;
       if (rec.subs.some((u) => u.main.includes(w) || u.alt.includes(w))) s += 45;
+      if (rec.kind === 'sub') {
+        if (rec.parentId === w || hasWord(rec.parentTitle, w) || hasWord(rec.parentAltTitle, w)) s += 40;
+        else if (rec.parentTitle.includes(w) || rec.parentAltTitle.includes(w)) s += 20;
+      }
       if (rec.kwTokens.includes(w) || hasWord(rec.kw, w)) s += 30;
       else if (rec.kw.includes(w)) s += 15;
       if (rec.desc.includes(w)) s += 10;
@@ -714,7 +759,15 @@
     mega.querySelectorAll('.cr-item.cr-hit').forEach((a) => a.classList.remove('cr-hit'));
     if (target) target.classList.add('cr-hit');
   };
-  const rankRow = (x, isTop, curId) => `<div class="cr-cell cr-rank-cell" data-id="${x.id}"><a class="cr-item${isTop ? ' cr-hit' : ''}" href="${link(x.path)}" data-id="${x.id}"${x.id === curId ? ' aria-current="page"' : ''}><span class="cr-rank-main"><span class="cr-item-t"><span class="cr-rank-name">${name(x)}</span>${fresh(x)}<span class="cr-grp-tag">${groupLabel.get(x.group) || ''}</span></span><span class="cr-item-d">${en ? x.de : x.dz}</span></span><kbd class="cr-enter-hint" aria-hidden="true">Enter ↵</kbd></a></div>`;
+  const rankRow = (rec, isTop, curId) => {
+    const x = rec.x;
+    if (rec.kind === 'sub') {
+      const parentName = en ? x.parentEn : x.parentZh;
+      const subDesc = en ? `Sub-page of ${parentName}` : `${parentName} · 子页面`;
+      return `<div class="cr-cell cr-rank-cell cr-rank-sub" data-id="${x.parentId}" data-sub="${x.parentId}"><a class="cr-item${isTop ? ' cr-hit' : ''}" href="${link(x.path)}" data-id="${x.parentId}" data-sub="${x.parentId}" data-sub-path="${esc(x.path)}"${isCurrentSub(x.path) ? ' aria-current="page"' : ''}><span class="cr-rank-main"><span class="cr-item-t"><span class="cr-rank-name">${esc(name(x))}</span><span class="cr-parent-tag">${esc(parentName)}</span><span class="cr-grp-tag">${groupLabel.get(x.group) || ''}</span></span><span class="cr-item-d">${esc(subDesc)}</span></span><kbd class="cr-enter-hint" aria-hidden="true">Enter ↵</kbd></a></div>`;
+    }
+    return `<div class="cr-cell cr-rank-cell" data-id="${x.id}"><a class="cr-item${isTop ? ' cr-hit' : ''}" href="${link(x.path)}" data-id="${x.id}"${x.id === curId ? ' aria-current="page"' : ''}><span class="cr-rank-main"><span class="cr-item-t"><span class="cr-rank-name">${name(x)}</span>${fresh(x)}<span class="cr-grp-tag">${groupLabel.get(x.group) || ''}</span></span><span class="cr-item-d">${en ? x.de : x.dz}</span></span><kbd class="cr-enter-hint" aria-hidden="true">Enter ↵</kbd></a></div>`;
+  };
   const handoffRow = ({ kind, href, icon, title, desc, tag, active: isHit, compact: isCompact }) => `<div class="cr-cell cr-rank-cell cr-handoff-cell${isCompact ? ' cr-handoff-compact' : ''}"><a class="cr-item cr-handoff-item${isHit ? ' cr-hit' : ''}" href="${href}" data-handoff="${kind}"><span class="cr-handoff-ic" aria-hidden="true">${icon}</span><span class="cr-rank-main"><span class="cr-item-t"><span class="cr-rank-name">${title}</span></span>${desc ? `<span class="cr-item-d">${desc}</span>` : ''}</span><span class="cr-handoff-meta">${tag ? `<span class="cr-grp-tag">${tag}</span>` : ''}<kbd class="cr-enter-hint" aria-hidden="true">Enter ↵</kbd><i class="ico-ext ico-right cr-handoff-arrow" aria-hidden="true"></i></span></a></div>`;
   const handoffRows = (rawQ, empty) => {
     const safeQ = esc(rawQ), encQ = encodeURIComponent(rawQ);
@@ -788,9 +841,9 @@
       return;
     }
     const curId = currentId();
-    const countText = en ? `${hits.length} matching ${hits.length === 1 ? 'section' : 'sections'}` : `找到 ${hits.length} 个匹配栏目`;
+    const countText = en ? `${hits.length} matching ${hits.length === 1 ? 'result' : 'results'}` : `找到 ${hits.length} 个匹配结果`;
     if (megaStatus) megaStatus.textContent = countText;
-    rankedBox.innerHTML = `<div class="cr-rank-count">${countText}</div><div class="cr-rank-list">${hits.map((h, i) => rankRow(h.rec.x, i === 0, curId)).join('')}</div>${handoffRows(rawQ, false)}`;
+    rankedBox.innerHTML = `<div class="cr-rank-count">${countText}</div><div class="cr-rank-list">${hits.map((h, i) => rankRow(h.rec, i === 0, curId)).join('')}</div>${handoffRows(rawQ, false)}`;
     rankedBox.hidden = false;
   }
   findIn.addEventListener('input', filter);
