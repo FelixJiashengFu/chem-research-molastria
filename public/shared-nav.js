@@ -392,6 +392,22 @@
   const DialogController = (() => {
     const stack = [];
     const resolveEl = (ref) => (typeof ref === 'function' ? ref() : ref);
+    function clampViewportHeight(panel, opts = {}) {
+      if (!panel) return;
+      const margin = opts.margin ?? 8;
+      const minHeight = opts.minHeight ?? 160;
+      // Chrome multiplies 100vh by CSS zoom, so at 150% overlays ran past the window:
+      // measure in viewport coordinates and convert back into the panel's own CSS pixels.
+      panel.style.maxHeight = '';
+      const pr = panel.getBoundingClientRect();
+      const hasTransform = getComputedStyle(panel).transform !== 'none';
+      const scale = opts.scale
+        || (!hasTransform && panel.offsetHeight && pr.height ? pr.height / panel.offsetHeight : (parseFloat(document.documentElement.style.zoom) || 1));
+      const top = opts.top ?? pr.top;
+      if (opts.always || (pr.height && pr.bottom > innerHeight - margin)) {
+        panel.style.maxHeight = `${Math.max(minHeight, Math.floor((innerHeight - margin - top) / scale))}px`;
+      }
+    }
     function placePopover(panel, anchorEl, opts = {}) {
       if (!panel || !anchorEl) return;
       const margin = opts.margin ?? 8;
@@ -423,13 +439,7 @@
         panel.style.left = `${Math.round(left)}px`;
         panel.style.right = 'auto';
       }
-      // Chrome multiplies the 100vh in the panel's max-height by the page zoom, so at 150 % it ran past the window:
-      // shrink it to what is left below the button (measured, so it holds whatever the engine does with vh).
-      panel.style.maxHeight = '';
-      const pr = panel.getBoundingClientRect();
-      if (pr.height && pr.bottom > innerHeight - margin) {
-        panel.style.maxHeight = `${Math.max(160, Math.floor((panel.offsetHeight * (innerHeight - margin - pr.top)) / pr.height))}px`;
-      }
+      clampViewportHeight(panel, { margin });
     }
     document.addEventListener('keydown', (e) => {
       const top = [...stack].reverse().find((d) => d.isOpen());
@@ -494,6 +504,7 @@
       }
     });
     return {
+      clampViewportHeight,
       placePopover,
       create({ getPanel, isOpen, onClose, modal = false, contains, onShiftTabFirst, trigger: triggerOpt, controlsId, dismissOnOutsideClick, dismissOnFocusOut, onEscape }) {
         let openerEl = null;
@@ -870,7 +881,7 @@
   const arrange = (() => {
     const t = L;
     const reduced = () => matchMedia('(prefers-reduced-motion: reduce)').matches;
-    let layer = null, grid = null, pool = null, live = null, drag = null, openState = false, hideTimer = 0;
+    let layer = null, glass = null, grid = null, pool = null, live = null, drag = null, openState = false, hideTimer = 0;
     const arrDlg = DialogController.create({
       getPanel: () => layer,
       isOpen: () => openState,
@@ -927,12 +938,15 @@
       layer.setAttribute('translate', 'no');
       layer.innerHTML = `<div class="cr-arr-glass" role="dialog" aria-modal="true" aria-labelledby="cr-arr-h">
         <div class="cr-arr-head"><b id="cr-arr-h">${t('顶栏上的常用入口', 'Pinned in the header')}</b><small>${t('固定的栏目直接显示在顶栏上。拖动排成你习惯的顺序，也可以用方向键；点 × 或按 Delete 取下。只保存在这台设备上。', 'Pinned sections show right in the header. Drag them into your order, or use the arrow keys; × or Delete unpins. Saved on this device only.')}</small></div>
-        <div class="cr-arr-grid" role="list" aria-label="${t('已固定', 'Pinned')}"></div>
-        <p class="cr-arr-empty">${t('还没有固定任何栏目。从下面选几个常用的：', 'Nothing pinned yet. Pick a few you use often:')}</p>
-        <div class="cr-arr-pool"></div>
+        <div class="cr-arr-body">
+          <div class="cr-arr-grid" role="list" aria-label="${t('已固定', 'Pinned')}"></div>
+          <p class="cr-arr-empty">${t('还没有固定任何栏目。从下面选几个常用的：', 'Nothing pinned yet. Pick a few you use often:')}</p>
+          <div class="cr-arr-pool"></div>
+        </div>
         <p class="cr-arr-live" aria-live="polite"></p>
         <div class="cr-arr-foot"><small>${t('顶栏上的入口、五个分组和右边的按钮都能按住直接拖动换位', 'Pinned links, the five groups and the buttons on the right can all be held and dragged right in the header')}</small><button type="button" class="cr-arr-order">${t('分组和按钮恢复默认顺序', 'Default order for groups and buttons')}</button><button type="button" class="cr-arr-reset">${t('清空', 'Clear')}</button><button type="button" class="cr-arr-done">${t('完成', 'Done')}</button></div></div>`;
       document.body.append(layer);
+      glass = layer.querySelector('.cr-arr-glass');
       grid = layer.querySelector('.cr-arr-grid');
       pool = layer.querySelector('.cr-arr-pool');
       live = layer.querySelector('.cr-arr-live');
@@ -1015,6 +1029,13 @@
       grid.addEventListener('pointerup', drop);
       grid.addEventListener('pointercancel', drop);
     }
+    function placeArrange() {
+      if (!layer || !glass || layer.hidden) return;
+      const z = nav.offsetWidth ? nav.getBoundingClientRect().width / nav.offsetWidth || 1 : (parseFloat(document.documentElement.style.zoom) || 1);
+      const padTop = parseFloat(getComputedStyle(layer).paddingTop) || (nav.offsetHeight + 18);
+      const top = layer.getBoundingClientRect().top + padTop * z;
+      DialogController.clampViewportHeight(glass, { top, margin: 16, minHeight: 200, scale: z, always: true });
+    }
     function open(id, trigger) {
       if (!layer) build();
       clearTimeout(hideTimer);
@@ -1025,6 +1046,7 @@
       closeMenu();
       layer.hidden = false;
       openState = true;
+      placeArrange();
       requestAnimationFrame(() => layer.classList.add('open'));
       const target = grid.querySelector(`.cr-arr-tile[data-id="${id}"]`) || grid.querySelector('.cr-arr-tile') || pool.querySelector('button');
       arrDlg.open(back, target);
@@ -1036,7 +1058,7 @@
       hideTimer = setTimeout(() => { if (!openState) layer.hidden = true; }, reduced() ? 0 : 200);
       arrDlg.close(true);
     }
-    return { open };
+    return { open, place: placeArrange };
   })();
 
   // ── Dragging in the header: the pinned links, the five group buttons and the buttons on the right each reorder within their
@@ -1348,12 +1370,20 @@
       + `</div><div class="cr-ap-foot"><button type="button" class="cr-ap-out">${L('退出登录', 'Sign out')}</button><a href="${link('pro/index.html')}">${L('价格与条款', 'Pricing and terms')}</a></div>`;
   }
   function placeAcct() {
-    if (phone.matches) { acctPop.style.left = ''; acctPop.style.right = ''; return; }
-    // under the button, right edges aligned, kept inside the header (CSS zoom scales the rects, not the box)
-    const z = nav.offsetWidth ? nav.getBoundingClientRect().width / nav.offsetWidth || 1 : 1;
-    const nr = nav.getBoundingClientRect(), br = acctBtn.getBoundingClientRect();
-    acctPop.style.right = `${Math.max(10, (nr.right - br.right) / z)}px`;
-    acctPop.style.left = 'auto';
+    // CSS zoom scales getBoundingClientRect, not the box's own CSS pixels
+    const z = nav.offsetWidth ? nav.getBoundingClientRect().width / nav.offsetWidth || 1 : (parseFloat(document.documentElement.style.zoom) || 1);
+    const nr = nav.getBoundingClientRect();
+    if (phone.matches) {
+      acctPop.style.left = '';
+      acctPop.style.right = '';
+    } else {
+      // under the button, right edges aligned, kept inside the header
+      const br = acctBtn.getBoundingClientRect();
+      acctPop.style.right = `${Math.max(10, (nr.right - br.right) / z)}px`;
+      acctPop.style.left = 'auto';
+    }
+    const gap = phone.matches ? 6 : 8;
+    DialogController.clampViewportHeight(acctPop, { top: nr.bottom + gap * z, margin: 10, minHeight: 160, scale: z, always: true });
   }
   const acctDlg = DialogController.create({
     getPanel: () => acctPop,
@@ -1417,10 +1447,16 @@
     }
     if (e.target.closest('a[href]')) closeAcct();
   });
-  addEventListener('resize', () => { if (!acctPop.hidden) placeAcct(); });
+  function reclampOverlays() {
+    if (isOpen()) place();
+    if (!acctPop.hidden) placeAcct();
+    arrange.place();
+    if (typeof placeDisplay === 'function') placeDisplay();
+  }
+  addEventListener('resize', reclampOverlays);
   // another tab signing in or out
   addEventListener('storage', (e) => { if (e.key === 'molastria-account' || e.key === 'molastria-session') { paintAcct(); refreshDot(); } });
-  document.addEventListener('molastria:sync', () => { if (!acctPop.hidden) fillAcct(); });
+  document.addEventListener('molastria:sync', () => { if (!acctPop.hidden) { fillAcct(); placeAcct(); } });
   paintAcct();
 
   // 主题：未手动选择时跟随系统；点击后在浅色 / 深色之间切换并记住。
@@ -1473,6 +1509,7 @@
       root.style.zoom = zoom === 1 ? '' : String(zoom);
       root.style.setProperty('--cr-interface-zoom', String(zoom));
       displayFrames(e);
+      reclampOverlays();
     };
     if (e.text === 1) root.style.removeProperty('--cr-text-zoom'); else root.style.setProperty('--cr-text-zoom', String(e.text));
     if (d.font) root.dataset.font = d.font; else delete root.dataset.font;
@@ -1821,7 +1858,7 @@
   aiButton.addEventListener('click', () => loadAI().then((ai) => ai.openDrawer()).catch((e) => alert(e.message)));
   window.ChemHub = Object.assign(window.ChemHub || {}, { link, loadAI, isDark });
 
-  const measure = () => root.style.setProperty('--cr-nav-height', `${nav.offsetHeight}px`);
+  const measure = () => { root.style.setProperty('--cr-nav-height', `${nav.offsetHeight}px`); reclampOverlays(); };
   measure();
   new ResizeObserver(measure).observe(nav);
 
