@@ -106,9 +106,11 @@ test('player.html escapes nucleus, axis labels, nH and guards numAt when renderi
   assert.ok(sp1dIndex >= 0 && sp2dIndex >= 0);
 
   // Run player.html's script directly with the unvalidated canary spec in a minimal DOM mock
-  const scriptMatch = TPL.match(/<script>([\s\S]*?)<\/script>/);
-  assert.ok(scriptMatch, 'player.html contains script');
-  const code = scriptMatch[1].replace('/*__SPEC__*/null', () => JSON.stringify(s).replace(/</g, '\\u003c'));
+  const scriptStart = TPL.indexOf('<script>');
+  const scriptEnd = TPL.indexOf('</script>', scriptStart);
+  assert.ok(scriptStart >= 0 && scriptEnd > scriptStart, 'player.html contains script');
+  const code = TPL.slice(scriptStart + '<script>'.length, scriptEnd)
+    .replace('/*__SPEC__*/null', () => JSON.stringify(s).replace(/</g, '\\u003c'));
   const makeEl = () => {
     const el = {
       innerHTML: '', className: '', dataset: {}, hidden: false, disabled: false,
