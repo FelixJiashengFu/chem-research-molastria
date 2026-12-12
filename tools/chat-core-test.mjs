@@ -519,3 +519,28 @@ test('connection state syncs empty room list and chat card hides on fetch errors
   assert.match(cardSource, /if \(status !== 200 \|\| !d \|\| d\.state === 'off'\) close\(\);/, 'chat-card closes on non-200 or off summary');
   assert.match(cardSource, /\.catch\(close\);/, 'chat-card closes when /chat/summary fetch rejects');
 });
+
+test('pane connection banner and room online indicator stay in sync with connection state', () => {
+  assert.match(pageSource, /const paneStatusEl = h\('div', \{ class: 'ch-status ch-pane-status', id: 'ch-pane-status', role: 'status', 'aria-live': 'polite', hidden: true \}\);/);
+  assert.match(pageSource, /pane\.append\(headEl, paneStatusEl, bannerEl, bodyEl, modEl, composeEl\);/, 'paneStatusEl sits directly below headEl and above bannerEl');
+  const setConn = pageSource.slice(pageSource.indexOf('function setConn('), pageSource.indexOf('function send('));
+  assert.match(setConn, /renderStatus\(\);/, 'setConn refreshes status bars');
+  assert.match(setConn, /renderHere\(\);/, 'setConn refreshes #ch-here');
+  const statusBlock = pageSource.slice(pageSource.indexOf('function buildStatusNodes('), pageSource.indexOf('let roomsFrame = 0;'));
+  assert.match(statusBlock, /function updateStatusEl\(el\)/, 'shared status updater');
+  assert.match(statusBlock, /el\.setAttribute\('aria-live', V\.conn === 'retry' \|\| V\.conn === 'full' \? 'off' : 'polite'\);/, 'countdown sets aria-live="off" while ticking');
+  assert.match(statusBlock, /const had = el\.contains\(document\.activeElement\);[\s\S]*if \(had\) \{ const b = el\.querySelector\('button'\); if \(b\) b\.focus\(\{ preventScroll: true \}\); \}/, 'focus stays on Reconnect now across 1s ticks');
+  assert.match(statusBlock, /const showPane = S\.known && V\.conn !== 'open';/, 'pane status bar shows only when S.known and disconnected');
+  assert.match(statusBlock, /updateStatusEl\(statusEl\);[\s\S]*if \(showPane\) updateStatusEl\(paneStatusEl\);/, 'both #ch-top and #ch-pane share the status builder');
+  const renderHere = pageSource.slice(pageSource.indexOf('function renderHere('), pageSource.indexOf('function renderHead('));
+  assert.match(renderHere, /if \(!S\.ready\) \{[\s\S]*hereEl\.disabled = true;[\s\S]*hereEl\.dataset\.offline = '';/, 'disconnected #ch-here is disabled and marked offline');
+  assert.match(renderHere, /hereEl\.disabled = false;[\s\S]*delete hereEl\.dataset\.offline;/, 'reconnected #ch-here restores interactive online state');
+  const updateSend = pageSource.slice(pageSource.indexOf('function updateSend('), pageSource.indexOf('function renderComposer('));
+  assert.match(updateSend, /if \(!S\.ready && S\.known && isWide\(\)/, 'soft disconnect #ch-err only renders on wide viewports');
+  assert.match(updateSend, /else if \(\(S\.ready \|\| !isWide\(\)\) && errEl\.hasAttribute\('data-soft'\)\) showError\(null\);/, 'soft disconnect #ch-err clears on narrow viewports or reconnect');
+  const wide = cssSource.slice(cssSource.indexOf('@container (min-width:860px){'), cssSource.indexOf('/* ── Buttons ── */'));
+  assert.match(wide, /\.ch-pane-status\{display:none!important\}/, 'wide layout hides .ch-pane-status');
+  assert.match(cssSource, /\.ch-here\[data-offline\]\{[^}]*color:var\(--muted\)/, 'offline #ch-here uses muted text token');
+  assert.match(cssSource, /\.ch-here\[data-offline\]::before\{background:var\(--faint\)\}/, 'offline #ch-here uses neutral muted dot token');
+});
+

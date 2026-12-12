@@ -162,6 +162,7 @@
 
   // ── The right column, built once ───────────────────────────────────────
   const headEl = h('header', { class: 'ch-head' });
+  const paneStatusEl = h('div', { class: 'ch-status ch-pane-status', id: 'ch-pane-status', role: 'status', 'aria-live': 'polite', hidden: true });
   const bannerEl = h('p', { class: 'ch-banner', hidden: true });
   const logEl = h('div', { class: 'ch-log', role: 'log', 'aria-live': 'polite', 'aria-relevant': 'additions', tabindex: '0', 'aria-label': t('消息', 'Messages') });
   const pillEl = h('button', { class: 'ch-pill', type: 'button', hidden: true, onclick: () => { toBottom(true); logEl.focus({ preventScroll: true }); } });
@@ -169,7 +170,7 @@
   const modEl = h('div', { class: 'ch-mod', hidden: true });
   const composeEl = h('div', { class: 'ch-compose' });
   const bodyEl = h('div', { class: 'ch-body' }, logEl, pillEl, toastEl);
-  pane.append(headEl, bannerEl, bodyEl, modEl, composeEl);
+  pane.append(headEl, paneStatusEl, bannerEl, bodyEl, modEl, composeEl);
   pane.setAttribute('aria-label', t('当前房间', 'Current room'));
   roomsEl.setAttribute('aria-label', t('房间', 'Rooms'));
 
@@ -260,6 +261,7 @@
     clearInterval(tickTimer);
     if (c === 'retry' || c === 'full') tickTimer = setInterval(renderStatus, 1000);
     renderStatus();
+    renderHere();
     if (!S.rooms.length) renderRooms();
     renderPlaceholder();
     updateSend();
@@ -603,8 +605,7 @@
       h('label', { class: 'ch-filter' }, icon('search', 15), input));
     renderStatus();
   }
-  function renderStatus() {
-    if (!statusEl) return;
+  function buildStatusNodes() {
     const left = Math.max(1, Math.ceil((V.retryAt - Date.now()) / 1000));
     const retry = () => h('button', { type: 'button', class: 'ch-link', text: t('现在重连', 'Reconnect now'), onclick: reconnectNow });
     const kids = [h('span', { class: 'ch-dot', 'aria-hidden': 'true' })];
@@ -619,12 +620,23 @@
       case 'asleep': kids.push(h('span', { text: t('已暂停，回到这一页时重连', 'Paused. Reconnects when you come back') })); break;
       default: kids.push(h('span', { text: t('这里用不了讨论室', 'The rooms are not available here') })); break;
     }
+    return kids;
+  }
+  function updateStatusEl(el) {
+    if (!el) return;
     // The countdown changes every second; only the state is worth announcing.
-    statusEl.setAttribute('aria-live', V.conn === 'retry' || V.conn === 'full' ? 'off' : 'polite');
-    statusEl.dataset.s = V.conn;
-    const had = statusEl.contains(document.activeElement);
-    statusEl.replaceChildren(...kids);
-    if (had) { const b = statusEl.querySelector('button'); if (b) b.focus(); }
+    el.setAttribute('aria-live', V.conn === 'retry' || V.conn === 'full' ? 'off' : 'polite');
+    el.dataset.s = V.conn;
+    const had = el.contains(document.activeElement);
+    el.replaceChildren(...buildStatusNodes());
+    if (had) { const b = el.querySelector('button'); if (b) b.focus({ preventScroll: true }); }
+  }
+  function renderStatus() {
+    updateStatusEl(statusEl);
+    const showPane = S.known && V.conn !== 'open';
+    paneStatusEl.hidden = !showPane;
+    if (showPane) updateStatusEl(paneStatusEl);
+    else paneStatusEl.replaceChildren();
   }
   let roomsFrame = 0;
   /** Several frames can change the list in one tick (a message, a presence change); draw it once per frame. */
@@ -720,6 +732,15 @@
   function renderHere() {
     const room = cur();
     if (!hereEl || !room) return;
+    if (!S.ready) {
+      hereEl.disabled = true;
+      hereEl.dataset.offline = '';
+      hereEl.replaceChildren('—', h('span', { text: t(' 离线', ' offline') }));
+      hereEl.setAttribute('aria-label', t('已断开连接，无法查看在线成员', 'Disconnected. Online members unavailable'));
+      return;
+    }
+    hereEl.disabled = false;
+    delete hereEl.dataset.offline;
     hereEl.replaceChildren(String(room.online), h('span', { text: t(' 人在线', ' online') }));
     hereEl.setAttribute('aria-label', t(`${room.online} 人在线，看看都有谁`, `${room.online} online. See who is here`));
   }
@@ -738,7 +759,7 @@
       return;
     }
     const topic = C.roomTopic(room, en);
-    hereEl = h('button', { type: 'button', class: 'ch-here', id: 'ch-here', onclick: () => { if (!send(C.askWho(S, room.id))) { S.whoAsk = ''; fail({ code: 'lost' }); } } });
+    hereEl = h('button', { type: 'button', class: 'ch-here', id: 'ch-here', onclick: () => { if (!S.ready) return; if (!send(C.askWho(S, room.id))) { S.whoAsk = ''; fail({ code: 'lost' }); } } });
     headEl.replaceChildren(back,
       h('div', { class: 'ch-head-t' },
         h('h2', null, h('span', { text: title(room) }), room.closed ? h('span', { class: 'ch-tag' }, icon('lock', 11), t('已关闭', 'Closed')) : null),
@@ -1017,8 +1038,8 @@
     countEl.textContent = near ? `${len} / ${max}` : '';
     countEl.toggleAttribute('data-over', len > max);
     sendBtn.disabled = !len || len > max || !S.ready;
-    if (!S.ready && S.known && (!errEl.textContent || errEl.hasAttribute('data-soft'))) showError(V.conn === 'offline' ? t('网络断开了，恢复后可以继续发言。', 'You are offline. You can post again when the network is back.') : t('连接断了，正在重连…', 'Disconnected. Reconnecting…'), true);
-    else if (S.ready && errEl.hasAttribute('data-soft')) showError(null);
+    if (!S.ready && S.known && isWide() && (!errEl.textContent || errEl.hasAttribute('data-soft'))) showError(V.conn === 'offline' ? t('网络断开了，恢复后可以继续发言。', 'You are offline. You can post again when the network is back.') : t('连接断了，正在重连…', 'Disconnected. Reconnecting…'), true);
+    else if ((S.ready || !isWide()) && errEl.hasAttribute('data-soft')) showError(null);
   }
   function renderComposer(force) {
     const room = cur();
@@ -1630,7 +1651,7 @@
     if (w === wasWide) return;
     const first = wasWide === null;
     wasWide = w;
-    if (!first) route();
+    if (!first) { route(); updateSend(); }
   }).observe(app);
   addEventListener('focus', seen);
 
