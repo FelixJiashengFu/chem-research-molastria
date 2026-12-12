@@ -21,6 +21,7 @@ deploy/account-worker.js (DOCSEG) and public/extract/ocsr-core.js (PAGE); tools/
 """
 import math
 import os
+import re
 
 import ocsr_backend as ob
 
@@ -102,9 +103,44 @@ def summarize(smiles, tokens=None):
     return item
 
 
+# DECIMER writes a drawn variable group as a bracket atom RDKit cannot read ([R], [R1], [R19a], [X], [Y], [Z]: the
+# tokens of its vocabulary), and a drawn "Ar" as astatine ([At]; [Ar] is in the vocabulary too). Checked on this
+# DECIMER 2.8.1: "R" and "R'" both come out as [R19a], "R1" as [R1], "X" as [X], "Ar" as [At]. Left alone, every
+# structure with an R group failed RDKit and was dropped, and every aryl placeholder became a real astatine compound.
+# They become RDKit's dummy atom (*, or [n*] when the label had a number), which the page already treats as an R group;
+# the labels as drawn are kept in r_labels and DECIMER's own SMILES in decimer_smiles. Astatine and argon do not occur
+# in drawn organic structures, so reading [At] and [Ar] as "Ar" loses nothing real (docs/DECISIONS.md 2026-12-12).
+PSEUDO = re.compile(r"\[(R(\d*)[a-z]?'*|([XYZ])(\d*)|At|Ar)\]")
+
+
+def pseudo_atoms(smiles):
+    """DECIMER's SMILES -> (SMILES with RDKit dummy atoms, the labels as drawn in order). Unchanged without any."""
+    labels = []
+
+    def swap(m):
+        whole, r_num, xyz, xyz_num = m.group(1), m.group(2), m.group(3), m.group(4)
+        if whole in ("At", "Ar"):
+            labels.append("Ar")
+            return "*"
+        num = r_num if xyz is None else xyz_num
+        if xyz is None and m.group(0) == "[R19a]":
+            labels.append("R")  # what this DECIMER writes for a plain R (and R')
+            return "*"
+        labels.append(("R" if xyz is None else xyz) + (num or ""))
+        return f"[{int(num)}*]" if num and 0 < int(num) < 1000 else "*"
+
+    out = PSEUDO.sub(swap, str(smiles or ""))
+    return out, labels
+
+
 def finish(item, Chem):
     """RDKit on the service side (canonical form, formula, R groups), then a molfile from RDKit's own 2D layout: DECIMER
-    predicts a SMILES only, and the page and the API promise a molfile with every recognised structure."""
+    predicts a SMILES only, and the page and the API promise a molfile with every recognised structure. DECIMER's
+    pseudo-atoms become R groups first (pseudo_atoms)."""
+    if item.get("ok"):
+        fixed, labels = pseudo_atoms(item.get("smiles"))
+        if labels:
+            item.update(decimer_smiles=item["smiles"], smiles=fixed, r_labels=labels)
     item = ob.finish(item, Chem)
     if item.get("valid") and not item.get("molfile"):
         try:

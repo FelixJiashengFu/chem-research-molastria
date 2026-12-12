@@ -399,6 +399,8 @@ AI 家教，全部在浏览器里：`learn-core.js` 是纯逻辑，`learn-source
 
 - 看状态：`autostart.ps1 -Status`（装了没有、现在在不在跑、最近几次重启）。取消：`autostart.ps1 -Remove`（不会停掉正在跑的，关窗口才停）。
 - 已经在跑时再运行 `start.ps1` 会直接退出（8765 端口有应答），不会起第二份。
+- 预印本雷达（PreprintRadar 桌面版）默认也用 8765，登录时它先起来就占住了，以前 `start.ps1` 会以为模型服务已经在跑而退出，网站的在线模型一直离线（2026-12-12 发现）。现在 `start.ps1` 先问 8765 的 `/api/ping`：是预印本雷达就请它退出（它自己的 `/api/quit`），再用 `--background --port=8766` 重新打开它，然后照常启动；`-KeepAlive` 每次重启服务前也查一遍。8765 上是别的程序就不动它。
+- 自己手动启动时，不要从 Claude 的工具 shell 里 `Start-Process` 快捷方式：那个 shell 回收时会连带结束服务（2026-12-12 掉线过一次）。用 `explorer.exe "<快捷方式>"` 或者直接双击。
 - 是“登录后”启动，不是“开机后”：电脑重启后停在登录界面时模型是离线的。电脑睡眠时也离线，想一直在线就在电源设置里关掉睡眠。
 - 仓库换了位置要重新 `-Install`（快捷方式里是绝对路径）。
 - 在线了多久看 `https://api.molastria.com/v1/status` 或 `/api/#compute` 页上的 7 天记录。
@@ -518,7 +520,7 @@ DECIMER（Steinbeck 组）的代码是 MIT，三套模型（DECIMER V2、手写�
    - TensorFlow 2.11 以后在原生 Windows 上只用 CPU（GPU 要在 WSL2 里跑）。DECIMER 在 CPU 上一个结构约一两秒，整页切分十几秒到一分钟，够用；以后要 GPU 再考虑 WSL2。
 3. 下载模型并自测：`D:\ChemDraw\decimer-env\Scripts\python.exe -X utf8 tools\uma-server\decimer_selftest.py --download`
    - 模型放在 pystow 的目录（`%USERPROFILE%\.data\DECIMER-V2\`、`%USERPROFILE%\.data\DECIMER-Segmentation_model\`，设 `PYSTOW_HOME` 可以换地方），三套合起来约 0.9 GB。服务启动时缺模型会直接拒绝，不会在线下载。
-   - 显示 PASS（八个分子至少 7 个完全对；一页三个结构全部找到、至少 2 个对）才继续。
+   - 显示 PASS（八个分子至少 7 个完全对；一页三个结构全部找到、至少 2 个对）才继续。2026-12-12 在站长电脑（CPU）上：八个全对，每个 0.6 秒，整页 1.7 秒，载入模型约 40 秒；示范图整页 6.6 秒。
 4. 启动服务时加 `-DecimerPython D:\ChemDraw\decimer-env\Scripts\python.exe`（start.ps1 和 autostart.ps1 都支持，也可以设 MOLASTRIA_DECIMER_PYTHON）；自动启动的话带上同样的参数重新 `autostart.ps1 -Install`。`/uma/health` 里 decimer 显示 ready: true、jobs 有 ocsr 和 docseg 就是好了。
 5. 账号服务要部署含 decimer 的 Worker（合并后从最新的 main 部署）才会转发这两项。
 6. 上线后在文献抽取页载入示范图，点“找出整页的结构（DECIMER）”试一次（应找出反应式里画出来的结构），再框住一个结构点“识别框里的结构（DECIMER）”。

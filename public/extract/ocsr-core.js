@@ -16,6 +16,11 @@
   const PAGE = { maxBytes: 400000, maxSide: 4000, minSide: 64, maxSegments: 24 };
   const PAGE_COST = 4;
   const PAGE_SIDE = 2400; // 浏览器送整页时最长边；PDF 那一页已经按这个大小渲染
+  // 整页结果里置信度低于这个数的先不放进表（多半是表格里的文字被当成了结构），按一下才加上。在示范图上：两个真结构
+  // 0.96 / 0.97，表格里三行文字 0.57–0.65；八个分子的自测里读对的最低 0.79（2026-12-12，DECIMER 2.8.1）
+  const PAGE_MIN = 0.7;
+  // 同一页换个分辨率再跑，一行表格文字读成了 300 个 C 的长链，置信度却有 0.85：同一个字符连着 30 个以上的也先不放进表
+  const DEGENERATE = /(.)\1{29,}/;
   // 两个识别模型。hand：有手写结构的模型；page：能整页找结构。名字两种语言一样。
   const ENGINES = {
     molnextr: { id: 'molnextr', name: 'MolNexTR', hand: false, page: false, url: 'https://github.com/CYF2000127/MolNexTR' },
@@ -132,21 +137,24 @@
   /**
    * A docseg result → standalone molecules for the table, in reading order, each with its box on the page that was
    * sent (fractions) mapped back onto the full source when the visitor had boxed a part (crop). Items DECIMER could
-   * not read stay out of the table and are counted. Returns {mols, failed, found, read, dropped}.
+   * not read stay out of the table and are counted; items read with a confidence under min, or degenerate (one
+   * character 30 times in a row: text read as an endless chain), go into low (the page offers to add them). Returns {mols, low, failed, found, read, dropped}.
    */
-  function pageMolecules(result, crop) {
+  function pageMolecules(result, crop, min = PAGE_MIN) {
     const c = crop || { x: 0, y: 0, w: 1, h: 1 };
-    const mols = [];
+    const mols = [], low = [];
     let failed = 0;
     for (const it of result?.items || []) {
       const b = it && normBox(it.box);
       if (!it?.ok || it.valid === false || !(it.canonical || it.smiles)) { failed++; continue; }
       const box = b ? { x: c.x + b.x * c.w, y: c.y + b.y * c.h, w: b.w * c.w, h: b.h * c.h } : null;
       const m = { label: '', smiles: '', name: '', role: 'other', ...(box ? { box: [box.x, box.y, box.x + box.w, box.y + box.h].map((t) => Math.round(t * 1e5) / 1e5), page: true } : {}) };
-      apply(m, { source: 'decimer', smiles: String(it.canonical || it.smiles), alt: '', disagree: false, confidence: Number.isFinite(it.confidence) ? it.confidence : null, reason: 'page' }, it, 'decimer');
-      mols.push(m);
+      const conf = Number.isFinite(it.confidence) ? it.confidence : null;
+      apply(m, { source: 'decimer', smiles: String(it.canonical || it.smiles), alt: '', disagree: false, confidence: conf, reason: 'page' }, it, 'decimer');
+      if (Array.isArray(it.r_labels) && it.r_labels.length) m.ocsr.labels = it.r_labels.map(String).slice(0, 8); // R groups as drawn (Ar, R1…)
+      (conf != null && conf < min || DEGENERATE.test(m.smiles) ? low : mols).push(m);
     }
-    return { mols, failed, found: Number(result?.n_found) || mols.length + failed, read: (result?.items || []).length, dropped: Number(result?.n_dropped) || 0 };
+    return { mols, low, failed, found: Number(result?.n_found) || mols.length + low.length + failed, read: (result?.items || []).length, dropped: Number(result?.n_dropped) || 0 };
   }
   /** The Workbench opened on one molecule (it builds 3D coordinates from ?smiles= and can pass them on to the Code Desk). */
   const workbenchUrl = (smiles, base = '../workbench/') => `${base}?smiles=${encodeURIComponent(String(smiles || '').trim().slice(0, 400))}`;
@@ -299,6 +307,6 @@
   };
   const sourceText = (s, en) => (SOURCE[s] ? SOURCE[s][en ? 1 : 0] : '');
 
-  const API = { MODEL, JOB, PAGE_JOB, LIMITS, COST, PAGE, PAGE_COST, PAGE_SIDE, ENGINES, CROP_SIDE, HIGH, MID, engineName, readyEngines, pickEngine, pageReady, normBox, padBox, toPixels, fitSize, b64Bytes, fromDataUrl, body, pageBody, pageSize, pageMolecules, workbenchUrl, errorEn, pack, cost, targets, decide, apply, swap, tally, SOURCE, sourceText };
+  const API = { MODEL, JOB, PAGE_JOB, LIMITS, COST, PAGE, PAGE_COST, PAGE_SIDE, PAGE_MIN, ENGINES, CROP_SIDE, HIGH, MID, engineName, readyEngines, pickEngine, pageReady, normBox, padBox, toPixels, fitSize, b64Bytes, fromDataUrl, body, pageBody, pageSize, pageMolecules, workbenchUrl, errorEn, pack, cost, targets, decide, apply, swap, tally, SOURCE, sourceText };
   root.MolAstriaOCSR = API;
 })(typeof window !== 'undefined' ? window : globalThis);

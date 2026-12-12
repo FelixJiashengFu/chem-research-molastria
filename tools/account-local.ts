@@ -124,9 +124,10 @@ function fakeDecimer(images: string[], hand: boolean) {
   return { ...r, engine: "DECIMER", reader: hand ? "hand-drawn" : "printed", items };
 }
 function fakePage(page: string) {
-  const mol = (smiles: string, formula: string, box: Record<string, number>, i: number) => ({ index: i, box, ok: true, smiles, molfile: "\n  fake\n\n  0  0  0  0  0  0  0  0  0  0999 V2000\nM  END\n", confidence: 0.95, min_confidence: 0.9, n_tokens: smiles.length, valid: true, canonical: smiles, formula, r_groups: 0 });
-  const items = [mol("CC(=O)c1ccc(Br)cc1", "C8H7BrO", { x: 0.08, y: 0.12, w: 0.34, h: 0.3 }, 0), mol("CC(=O)Oc1ccccc1C(=O)O", "C9H8O4", { x: 0.55, y: 0.14, w: 0.36, h: 0.32 }, 1)];
-  return { engine: "DECIMER", version: "fake", segmentation: "fake", device: "cpu", page: { format: page.startsWith("/9j/") ? "jpeg" : "png", width: 1200, height: 900 }, n_found: 2, n_read: 2, n_dropped: 0, n_ok: 2, items };
+  const mol = (smiles: string, formula: string, box: Record<string, number>, i: number, confidence = 0.95) => ({ index: i, box, ok: true, smiles, molfile: "\n  fake\n\n  0  0  0  0  0  0  0  0  0  0999 V2000\nM  END\n", confidence, min_confidence: confidence - 0.05, n_tokens: smiles.length, valid: true, canonical: smiles, formula, r_groups: 0 });
+  // the third is what DECIMER does with a line of table text (as on the sample page): read, but with a low score
+  const items = [mol("CC(=O)c1ccc(Br)cc1", "C8H7BrO", { x: 0.08, y: 0.12, w: 0.34, h: 0.3 }, 0), mol("CC(=O)Oc1ccccc1C(=O)O", "C9H8O4", { x: 0.55, y: 0.14, w: 0.36, h: 0.32 }, 1), mol("COC(=O)O", "C2H4O3", { x: 0.38, y: 0.62, w: 0.1, h: 0.04 }, 2, 0.58)];
+  return { engine: "DECIMER", version: "fake", segmentation: "fake", device: "cpu", page: { format: page.startsWith("/9j/") ? "jpeg" : "png", width: 1200, height: 900 }, n_found: 3, n_read: 3, n_dropped: 0, n_ok: 3, items };
 }
 
 /** A result with the fields of API v3 for each job; the numbers are made up (fake: true). */
