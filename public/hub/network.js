@@ -356,6 +356,56 @@
       zoomAt(p.sx, p.sy, Math.exp(-Math.max(-60, Math.min(60, ev.deltaY)) * 0.0045));
     }, { passive: false });
     window.addEventListener('resize', () => { if (R) fitView(); });
+
+    let kbdIdx = -1;
+    const panBy = (dx, dy) => {
+      goal = null; inertia = null;
+      view.x += dx; view.y += dy;
+    };
+    const focusNode = (step) => {
+      const list = nodes.filter((n) => !n.center);
+      if (!list.length) return EN ? 'No neighbour nodes available' : '当前没有可切换的节点';
+      kbdIdx = ((kbdIdx + step) % list.length + list.length) % list.length;
+      const n = list[kbdIdx];
+      hover = n;
+      goal = { k: view.k, x: -n.x * view.k, y: -n.y * view.k };
+      if (REDUCED) { view = goal; goal = null; }
+      tooltip(n, { sx: c.clientWidth / 2, sy: c.clientHeight / 2 });
+      const kind = tr(KIND_LABEL[n.kind] || n.kind);
+      return EN ? `Focused node ${kbdIdx + 1}/${list.length}: ${n.label} (${kind}) — press Enter to open` : `已定位节点 ${kbdIdx + 1}/${list.length}：${n.label}（${kind}）— 按回车打开`;
+    };
+    const openFocused = () => {
+      const target = hover && !hover.center ? hover : nodes.find((n) => !n.center);
+      if (!target) return EN ? 'No node selected' : '未选中节点';
+      const label = target.label;
+      activate(target);
+      kbdIdx = -1;
+      return EN ? `Opened ${label}` : `已打开 ${label}`;
+    };
+    const viewStatus = () => (EN
+      ? `Graph view: zoom ${Math.round((goal || view).k * 100)}%, offset (${Math.round((goal || view).x)}, ${Math.round((goal || view).y)})`
+      : `视图：缩放 ${Math.round((goal || view).k * 100)}%，偏移 (${Math.round((goal || view).x)}, ${Math.round((goal || view).y)})`);
+    window.MolAstriaWidgets?.canvasControls(c, {
+      insertAfter: $('graphWrap'),
+      mode: 'pan',
+      compact: true,
+      label: ['实体关系网画布：方向键平移，+/- 缩放，[ / ] 切换节点，回车打开节点，Home 复位', 'Entity network graph: arrow keys to pan, +/- to zoom, [ / ] to cycle nodes, Enter to open node, Home to reset'],
+      toolbarLabel: ['关系网视图与节点控制', 'Graph viewport and node controls'],
+      prevLabel: ['上一节点', 'Prev node'],
+      nextLabel: ['下一节点', 'Next node'],
+      activateLabel: ['打开节点', 'Open node'],
+      resetLabel: ['复位', 'Reset'],
+      onLeft: () => { panBy(64, 0); return viewStatus(); },
+      onRight: () => { panBy(-64, 0); return viewStatus(); },
+      onUp: () => { panBy(0, 64); return viewStatus(); },
+      onDown: () => { panBy(0, -64); return viewStatus(); },
+      onZoomIn: () => { zoomAt(c.clientWidth / 2, c.clientHeight / 2, 1.3); return viewStatus(); },
+      onZoomOut: () => { zoomAt(c.clientWidth / 2, c.clientHeight / 2, 1 / 1.3); return viewStatus(); },
+      onPrev: () => focusNode(-1),
+      onNext: () => focusNode(1),
+      onActivate: () => openFocused(),
+      onReset: () => { hover = null; tooltip(null); kbdIdx = -1; fitView(); return EN ? 'View reset to fit all nodes' : '视图已复位'; },
+    });
   }
 
   /* ---------- results ---------- */

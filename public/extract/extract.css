@@ -30,7 +30,7 @@ a:focus-visible,button:focus-visible,summary:focus-visible,input:focus-visible,s
 .ex-drop-hint{display:grid;gap:6px;max-width:30em;text-align:center}
 .ex-drop-hint b{font-size:15px;color:var(--ink)}
 .ex-drop-hint small{font-size:12.5px;color:var(--muted);line-height:1.6}
-.ex-sel{position:absolute;border:2px solid var(--gold);background:color-mix(in srgb,var(--gold) 14%,transparent);border-radius:3px;pointer-events:none;box-shadow:0 0 0 9999px rgb(0 0 0/.18)}
+.ex-sel{position:absolute;border:2px dashed var(--accent);background:color-mix(in srgb,var(--accent) 6%,transparent);border-radius:3px;pointer-events:none;box-shadow:0 0 0 9999px rgb(0 0 0/.12)}
 .ex-tools,.ex-samples,.ex-go{display:flex;flex-wrap:wrap;align-items:center;gap:8px;margin-top:10px}
 .ex-pdfnav{display:inline-flex;align-items:center;gap:6px;font:600 13px var(--font-num)}
 .ex-btn{display:inline-flex;align-items:center;justify-content:center;gap:6px;min-height:36px;padding:5px 14px;border:1px solid var(--line-strong);border-radius:9px;background:var(--surface);color:var(--ink);cursor:pointer;font:600 13.5px var(--font-sans);text-decoration:none}
