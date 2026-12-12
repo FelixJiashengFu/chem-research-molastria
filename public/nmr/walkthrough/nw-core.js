@@ -15,6 +15,8 @@
   // ── 校验（nmr-walkthrough 的 lib/build.mjs，原样） ─────────────────────
   const isText = (v) => typeof v === 'string' || (v && typeof v === 'object' && (typeof v.zh === 'string' || typeof v.en === 'string'));
   const isRange = (r) => Array.isArray(r) && r.length === 2 && r.every(Number.isFinite) && r[0] !== r[1];
+  const isNumAt = (v) => Array.isArray(v) && v.length === 2 && v.every(Number.isFinite);
+  const isNucleus = (n) => typeof n === 'string' && n.trim().length > 0 && /^[A-Za-z0-9{}\s\-+()]+$/.test(n);
 
   function validate(spec) {
     const errors = [], warnings = [];
@@ -29,6 +31,7 @@
     if (spec.molecule) {
       for (const a of spec.molecule.atoms || []) {
         if (!a.id || !Number.isFinite(a.x) || !Number.isFinite(a.y)) err(`atom ${JSON.stringify(a.id)} needs id, x, y`);
+        if (a.numAt !== undefined && !isNumAt(a.numAt)) err(`atom ${JSON.stringify(a.id)}: numAt must be [dx, dy] of finite numbers`);
         if (atomIds.has(a.id)) err(`duplicate atom id ${a.id}`);
         atomIds.add(a.id);
       }
@@ -45,13 +48,14 @@
       if (!Array.isArray(sp.peaks)) { err(`spectrum ${sp.id}: peaks must be an array`); continue; }
       if (sp.kind === '2d') {
         if (!sp.type) err(`spectrum ${sp.id}: 2D spectra need a type (COSY, HSQC, HMBC, ...)`);
-        for (const ax of ['x', 'y']) if (!sp[ax] || !isRange(sp[ax].range) || !sp[ax].nucleus) err(`spectrum ${sp.id}: ${ax} needs {nucleus, range:[hi,lo]}`);
+        for (const ax of ['x', 'y']) if (!sp[ax] || !isRange(sp[ax].range) || !isNucleus(sp[ax].nucleus)) err(`spectrum ${sp.id}: ${ax} needs {nucleus, range:[hi,lo]}`);
         for (const p of sp.peaks) if (!Number.isFinite(p.x) || !Number.isFinite(p.y)) err(`spectrum ${sp.id}: peak ${p.id} needs numeric x and y`);
       } else {
-        if (!sp.nucleus) err(`spectrum ${sp.id}: nucleus is required (e.g. "1H")`);
+        if (!isNucleus(sp.nucleus)) err(`spectrum ${sp.id}: nucleus is required (e.g. "1H")`);
         if (!isRange(sp.range)) err(`spectrum ${sp.id}: range must be [hi, lo] in ppm`);
         for (const p of sp.peaks) {
           if (!Number.isFinite(p.ppm)) err(`spectrum ${sp.id}: peak ${p.id} needs numeric ppm`);
+          if (p.nH !== undefined && !Number.isFinite(p.nH)) err(`spectrum ${sp.id}: peak ${p.id}: nH must be a finite number`);
           if (p.mult && !/^(sext|sept|quint|br|[sdtqpm]|\s)+$/.test(p.mult)) warn(`peak ${p.id}: multiplicity "${p.mult}" is not understood and is drawn as a singlet`);
         }
       }
