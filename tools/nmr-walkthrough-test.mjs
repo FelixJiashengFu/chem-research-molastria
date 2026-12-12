@@ -117,9 +117,12 @@ test('player.html sourcesHtml() never emits unsafe anchor hrefs for crafted spec
     { label: 'Valid HTTP', url: 'http://example.com/legacy' },
     { label: 'Plain text only' },
   ];
-  const m = TPL.match(/<script>([\s\S]*?)<\/script>/);
-  assert.ok(m, 'player.html has inline script');
-  const script = m[1]
+  const openTag = '<script>';
+  const closeTag = '</script>';
+  const start = TPL.indexOf(openTag);
+  const end = start === -1 ? -1 : TPL.indexOf(closeTag, start + openTag.length);
+  assert.ok(start !== -1 && end !== -1, 'player.html has inline script');
+  const script = TPL.slice(start + openTag.length, end)
     .replace('/*__SPEC__*/null', () => JSON.stringify(s).replace(/</g, '\\u003c'))
     .replace('show(0);', 'globalThis.__sourcesHtml = sourcesHtml;');
   const stubEl = () => ({
