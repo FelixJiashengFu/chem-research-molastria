@@ -1507,7 +1507,7 @@ test('live and idle sockets recover a missed session notification, including aft
   useAccountStore(w);
   const originalDeadline = admin.att.aexp;
   w.tick(16 * 60_000);
-  await w.hub.message(active, JSON.stringify({ t: 'who', room: 'lobby' }));
+  await w.hub.message(active, JSON.stringify({ t: 'say', room: 'lobby', text: 'expired write' }));
   assert.deepEqual(active.closed, [4004, 'expired']);
   await w.hub.reconcileSessions();
   assert.deepEqual(idle.closed, [4004, 'expired']);
@@ -1533,14 +1533,175 @@ test('authenticated frames preserve arrival order and a failed authority read st
   let release, unavailable = false;
   const gate = new Promise(resolve => { release = resolve; });
   useAccountStore(w, async () => { await gate; if (unavailable) throw new Error('account store unavailable'); });
-  const join = room => w.hub.message(member, JSON.stringify({ t: 'join', room }));
-  const first = join('qc'), second = join('papers');
+  w.tick(5000);
+  const first = w.hub.message(member, JSON.stringify({ t: 'say', room: 'lobby', text: 'ordered write' }));
+  const second = w.hub.message(member, JSON.stringify({ t: 'join', room: 'papers' }));
   release();
   await Promise.all([first, second]);
-  assert.deepEqual(member.frames('room').map(f => f.room), ['qc', 'papers']);
+  assert.deepEqual(member.frames().slice(-2).map(f => f.t), ['msg', 'room']);
+  assert.equal(member.last('room').room, 'papers');
+  w.tick(30_000); // expire the 30s session cache so the next write hits D1
   unavailable = true;
-  await join('lobby');
+  await w.hub.message(member, JSON.stringify({ t: 'say', room: 'papers', text: 'must fail closed' }));
   assert.equal(member.closed?.[0], 1011);
   assert.equal(member.last('err').code, 'server');
-  assert.equal(member.frames('room').length, 2);
+  assert.equal(member.frames('msg').length, 1);
+});
+
+test('session cache: read-only frames bypass D1, non-admin writes cache for 30s, and admin operations bypass cache', db, async () => {
+  const w = world();
+  const alice = w.user('Alice');
+  const boss = w.admin('Boss');
+  let queries = 0, waitUntils = 0;
+  useAccountStore(w, async () => { queries++; });
+  w.hub.waitUntil = () => { waitUntils++; };
+
+  // Read-only frames (join, who, more) trigger 0 D1 queries and 0 waitUntil calls.
+  for (const frame of [
+    { t: 'join', room: 'lobby' },
+    { t: 'who', room: 'lobby' },
+    { t: 'more', room: 'lobby', before: 10 }
+  ]) {
+    const res = w.hub.message(alice, JSON.stringify(frame));
+    assert.equal(res, undefined, `${frame.t} runs synchronously`);
+  }
+  assert.deepEqual([queries, waitUntils], [0, 0]);
+
+  // First non-admin write warms the 30s cache (1 D1 query, 1 waitUntil).
+  w.tick(2000);
+  await w.hub.message(alice, JSON.stringify({ t: 'say', room: 'lobby', text: 'first message' }));
+  assert.deepEqual([queries, waitUntils], [1, 1]);
+
+  // Subsequent non-admin writes within 30s hit the cache synchronously with 0 D1 queries and 0 waitUntil calls.
+  for (let i = 0; i < 5; i++) {
+    w.tick(2000);
+    const res = w.hub.message(alice, JSON.stringify({ t: 'say', room: 'lobby', text: `cached ${i}` }));
+    assert.equal(res, undefined, 'cached write runs synchronously');
+  }
+  assert.deepEqual([queries, waitUntils], [1, 1]);
+  assert.equal(alice.frames('msg').length, 6);
+
+  // After 30s TTL expiry, the next write revalidates against D1.
+  w.tick(30_000);
+  await w.hub.message(alice, JSON.stringify({ t: 'say', room: 'lobby', text: 'after ttl' }));
+  assert.deepEqual([queries, waitUntils], [2, 2]);
+
+  // Local a.exp expiry still drops read-only frames synchronously with 0 D1 queries.
+  const expiring = w.open({ uid: 'exp000000001', auth: 'ok', sid: 'sid-exp', exp: w.t + 1000 });
+  w.tick(1000);
+  const expRes = w.hub.message(expiring, JSON.stringify({ t: 'who', room: 'lobby' }));
+  assert.equal(expRes, undefined);
+  assert.deepEqual(expiring.closed, [4004, 'expired']);
+  assert.equal(queries, 2);
+
+  // Admin operations (mod, rmroom, and admin writes) always bypass the TTL cache.
+  await w.hub.message(boss, JSON.stringify({ t: 'mod', op: 'list' }));
+  assert.equal(queries, 3);
+  w.tick(1000);
+  await w.hub.message(boss, JSON.stringify({ t: 'mod', op: 'list' }));
+  assert.equal(queries, 4);
+  w.sessions.get(boss.att.sid).source = null;
+  boss.clear();
+  await w.hub.message(boss, JSON.stringify({ t: 'mod', op: 'list' }));
+  assert.equal(queries, 5);
+  assert.equal(boss.last('me').me.role, 'user');
+  assert.equal(boss.last('err').code, 'forbidden');
+});
+
+test('session cache: coalesces concurrent lookups for the same sid and evicts on revoke and forget', db, async () => {
+  const w = world();
+  const tab1 = w.user('MultiTab', { sid: 'sid-shared' });
+  const tab2 = w.open({ uid: tab1.uid, auth: 'ok', sid: 'sid-shared' });
+  let queries = 0, release;
+  const gate = new Promise(resolve => { release = resolve; });
+  useAccountStore(w, async () => { queries++; await gate; });
+
+  w.tick(5000);
+  const p1 = w.hub.message(tab1, JSON.stringify({ t: 'say', room: 'lobby', text: 'from tab 1' }));
+  const p2 = w.hub.message(tab2, JSON.stringify({ t: 'mkroom', title: '共享标签页' }));
+  release();
+  await Promise.all([p1, p2]);
+  assert.equal(queries, 1, 'concurrent tabs with the same sid coalesce into 1 D1 query');
+  assert.equal(tab1.last('msg').m.text, 'from tab 1');
+  assert.equal(tab2.last('ok').re, 'mkroom');
+
+  // Hub.forget() clears sessionCache so the next write re-queries D1.
+  w.hub.forget();
+  w.tick(5000);
+  await w.hub.message(tab1, JSON.stringify({ t: 'say', room: 'lobby', text: 'after forget' }));
+  assert.equal(queries, 2);
+
+  // Hub.revoke() evicts sessionCache entries and drops matching sockets immediately.
+  assert.ok(w.hub.sessionCache.has('sid-shared'));
+  assert.deepEqual(w.hub.revoke({ sids: ['sid-shared'] }), { dropped: 2, demoted: 0 });
+  assert.equal(w.hub.sessionCache.has('sid-shared'), false);
+  assert.deepEqual(tab1.closed, [4004, 'expired']);
+  assert.deepEqual(tab2.closed, [4004, 'expired']);
+});
+
+test('applySession throttles serializeAttachment writes when a.aexp stays above half of ADMIN_TTL_MS', db, async () => {
+  const w = world();
+  const boss = w.admin('QuietAdmin');
+  let attWrites = 0;
+  const origSerialize = boss.serializeAttachment.bind(boss);
+  boss.serializeAttachment = (v) => { attWrites++; origSerialize(v); };
+  useAccountStore(w);
+
+  // 1 minute later: a.aexp - t = 14m >= 7.5m -> skip serializeAttachment.
+  w.tick(60_000);
+  await w.hub.message(boss, JSON.stringify({ t: 'mod', op: 'list' }));
+  assert.equal(attWrites, 0, 'skips attachment write while a.aexp >= half ADMIN_TTL_MS');
+
+  // 7 more minutes later (8m total): a.aexp - t = 7m < 7.5m -> refresh a.aexp and persist.
+  w.tick(7 * 60_000);
+  await w.hub.message(boss, JSON.stringify({ t: 'mod', op: 'list' }));
+  assert.equal(attWrites, 1, 'persists attachment once a.aexp drops below half ADMIN_TTL_MS');
+
+  // Shrinking grant_exp forces an immediate attachment write.
+  w.sessions.get(boss.att.sid).grant_exp = (w.t + 10 * 60_000) / 1000;
+  await w.hub.message(boss, JSON.stringify({ t: 'mod', op: 'list' }));
+  assert.equal(attWrites, 2, 'persists attachment when a.aexp shrinks');
+  assert.equal(boss.att.aexp, w.t + 10 * 60_000);
+});
+
+test('sendReports batches connected admins into 1 D1 query and reconcileSessions runs batches concurrently', db, async () => {
+  const w = world();
+  const admins = [];
+  for (let i = 0; i < 10; i++) admins.push(w.admin(`Admin${i}`));
+  // Revoke admin 9 in D1 directly.
+  w.sessions.get(admins[9].att.sid).source = null;
+
+  let queries = 0, active = 0, maxConcurrent = 0;
+  const waitUntilCalls = [];
+  useAccountStore(w, async () => {
+    queries++;
+    active++;
+    if (active > maxConcurrent) maxConcurrent = active;
+    await new Promise(r => setTimeout(r, 15));
+    active--;
+  });
+  w.hub.waitUntil = p => waitUntilCalls.push(p);
+
+  w.hub.sendReports();
+  await Promise.all(waitUntilCalls);
+  assert.equal(queries, 1, '10 connected admins checked in 1 batched D1 query');
+  assert.equal(waitUntilCalls.length, 1);
+  for (let i = 0; i < 9; i++) assert.equal(admins[i].frames('reports').length, 1);
+  assert.deepEqual(admins[9].frames('reports'), []);
+  assert.equal(admins[9].last('me').me.role, 'user');
+
+  // Parallel reconcileSessions: 10 admins + 480 users = 490 sockets (7 batches of 80) -> runs with bounded concurrency (4..6) and warms sessionCache.
+  const users = [];
+  for (let i = 0; i < 480; i++) {
+    users.push(w.open({ uid: `rec${String(i).padStart(9, '0')}`, auth: 'ok', sid: `sid-rec-${i}` }));
+  }
+  queries = 0; maxConcurrent = 0;
+  await w.hub.reconcileSessions();
+  assert.equal(queries, 7);
+  assert.ok(maxConcurrent >= 4 && maxConcurrent <= 6, `expected concurrency in 4..6, got ${maxConcurrent}`);
+  // reconcileSessions refreshed sessionCache, so a non-admin write runs synchronously with 0 D1 queries.
+  const res = w.hub.message(users[0], JSON.stringify({ t: 'name', name: 'WarmUser' }));
+  assert.equal(res, undefined);
+  assert.equal(queries, 7);
+  assert.equal(users[0].last('ok').re, 'name');
 });
