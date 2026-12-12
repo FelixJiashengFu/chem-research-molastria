@@ -10,6 +10,7 @@ from __future__ import annotations
 
 import functools
 import os
+import time
 from concurrent.futures import ThreadPoolExecutor, wait
 from dataclasses import asdict
 from pathlib import Path
@@ -44,6 +45,9 @@ DATA_DIR = Path(os.environ.get("CHEMDB_DATA_DIR", PROJECT_DIR / "data"))
 _POOL = ThreadPoolExecutor(max_workers=8, thread_name_prefix="chemdb-source")
 SHARD_CONFIRM_BYTES = 2 * 1024**3
 DEFAULT_STRUCTURE_DATABASES = ["optimade-alexandria-pbe", "optimade-mp", "optimade-cod", "nomad"]
+QCA_METADATA_TTL_S = 24 * 3600
+QCA_SCAN_CAP = 40
+QCA_SCAN_WORKERS = 6
 
 
 def source_timeout_s() -> float:
@@ -92,6 +96,8 @@ def _run_sources(tasks: dict[str, Callable[[], Any]]) -> dict[str, tuple[str, An
             out[name] = ("ok", fut.result())
         except net.MissingKeyError as e:
             out[name] = ("missing_key", str(e))
+        except TimeoutError as e:
+            out[name] = ("timeout", _message(e))
         except Exception as e:  # noqa: BLE001 - 单个来源失败不能拖垮整次检索
             out[name] = ("error", _message(e))
     return out
@@ -328,27 +334,96 @@ def find_qm_data(
     want = normalize_elements(elements) if elements else []
 
     def scan() -> dict[str, Any]:
-        candidates = qcarchive.list_datasets(server, query)
+        timeout_s = source_timeout_s()
+        deadline = time.monotonic() + timeout_s
+        cache = _cache()
+        list_key = f"qca:datasets:{server}"
+        all_datasets = cache.get(list_key, ttl=QCA_METADATA_TTL_S)
+        if all_datasets is None:
+            all_datasets = qcarchive.list_datasets(server, "")
+            cache.put(list_key, all_datasets)
+        q = query.strip().lower()
+        candidates = [d for d in all_datasets if not q or q in str(d.get("name", "")).lower()]
+        capped = candidates[:QCA_SCAN_CAP]
+        cached_summaries = cache.get_many(
+            [f"qca:summary:{server}:{d['dataset_id']}" for d in capped], ttl=QCA_METADATA_TTL_S
+        )
         found, scanned = [], 0
-        for d in candidates:
-            if len(found) >= limit or scanned >= 40:
-                break
-            scanned += 1
-            summ = qcarchive.dataset_summary(server, qcarchive.get_dataset(server, d["dataset_id"]))
-            specs = [
-                s for s in summ["specifications"]
-                if not s["is_correction_only"]
-                and (method is None or units.normalize_method(s["method"]) == units.normalize_method(method))
-                and (basis is None or (s["basis"] or "").lower() == basis.strip().lower())
-            ]
-            if not specs:
-                continue
-            checked = summ["elements"] is not None
-            if want and checked and not set(want) <= set(summ["elements"]):
-                continue
-            summ["specifications"] = specs
-            summ["elements_checked"] = checked or not want
-            found.append(summ)
+        executor: ThreadPoolExecutor | None = None
+        timed_out = False
+
+        def _fetch_summary(item: dict[str, Any]) -> dict[str, Any]:
+            ds = qcarchive.get_dataset(server, item["dataset_id"])
+            return qcarchive.dataset_summary(server, ds, record_count=item.get("record_count"))
+
+        try:
+            for offset in range(0, len(capped), QCA_SCAN_WORKERS):
+                if len(found) >= limit or scanned >= QCA_SCAN_CAP:
+                    break
+                wave = capped[offset : offset + QCA_SCAN_WORKERS]
+                wave_summaries: dict[int, dict[str, Any]] = {}
+                wave_errors: dict[int, BaseException] = {}
+                uncached: list[tuple[int, dict[str, Any]]] = []
+                for idx, d in enumerate(wave):
+                    cached_summ = cached_summaries.get(f"qca:summary:{server}:{d['dataset_id']}")
+                    if cached_summ is not None:
+                        wave_summaries[idx] = cached_summ
+                    else:
+                        uncached.append((idx, d))
+                if uncached:
+                    remaining = deadline - time.monotonic()
+                    if remaining <= 0:
+                        timed_out = True
+                        raise TimeoutError(
+                            f"qcarchive-{server}：超过 {timeout_s:g} 秒没有返回，已跳过（可调 CHEMDB_SOURCE_TIMEOUT）"
+                        )
+                    if executor is None:
+                        executor = ThreadPoolExecutor(
+                            max_workers=QCA_SCAN_WORKERS, thread_name_prefix="chemdb-qca-scan"
+                        )
+                    futs = {idx: executor.submit(_fetch_summary, d) for idx, d in uncached}
+                    _done, not_done = wait(futs.values(), timeout=remaining)
+                    if not_done:
+                        for fut in not_done:
+                            fut.cancel()
+                        timed_out = True
+                        raise TimeoutError(
+                            f"qcarchive-{server}：超过 {timeout_s:g} 秒没有返回，已跳过（可调 CHEMDB_SOURCE_TIMEOUT）"
+                        )
+                    to_cache: dict[str, Any] = {}
+                    for idx, d in uncached:
+                        fut = futs[idx]
+                        exc = fut.exception()
+                        if exc is not None:
+                            wave_errors[idx] = exc
+                        else:
+                            summ = fut.result()
+                            wave_summaries[idx] = summ
+                            to_cache[f"qca:summary:{server}:{d['dataset_id']}"] = summ
+                    if to_cache:
+                        cache.put_many(to_cache)
+                for idx in range(len(wave)):
+                    if len(found) >= limit or scanned >= QCA_SCAN_CAP:
+                        break
+                    if idx in wave_errors:
+                        raise wave_errors[idx]
+                    scanned += 1
+                    summ = wave_summaries[idx]
+                    specs = [
+                        s for s in summ["specifications"]
+                        if not s["is_correction_only"]
+                        and (method is None or units.normalize_method(s["method"]) == units.normalize_method(method))
+                        and (basis is None or (s["basis"] or "").lower() == basis.strip().lower())
+                    ]
+                    if not specs:
+                        continue
+                    checked = summ["elements"] is not None
+                    if want and checked and not set(want) <= set(summ["elements"]):
+                        continue
+                    found.append({**summ, "specifications": specs, "elements_checked": checked or not want})
+        finally:
+            if executor is not None:
+                executor.shutdown(wait=not timed_out, cancel_futures=True)
         return {"candidates": len(candidates), "scanned": scanned, "datasets": found}
 
     status, value = _run_sources({f"qcarchive-{server}": scan})[f"qcarchive-{server}"]

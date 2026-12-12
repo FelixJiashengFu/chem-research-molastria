@@ -34,13 +34,16 @@ class Cache:
         conn.execute("CREATE TABLE IF NOT EXISTS cache (key TEXT PRIMARY KEY, value TEXT NOT NULL, created REAL NOT NULL)")
         return conn
 
-    def get(self, key: str) -> Any | None:
-        ttl = ttl_s()
-        if ttl <= 0:
+    def get(self, key: str, ttl: float | None = None) -> Any | None:
+        env_ttl = ttl_s()
+        if env_ttl <= 0:
+            return None
+        effective_ttl = env_ttl if ttl is None else min(env_ttl, max(0.0, float(ttl)))
+        if effective_ttl <= 0:
             return None
         with closing(self._connect()) as conn:
             row = conn.execute("SELECT value, created FROM cache WHERE key = ?", (key,)).fetchone()
-        if row is None or time.time() - row[1] > ttl:
+        if row is None or time.time() - row[1] > effective_ttl:
             return None
         return json.loads(row[0])
 
@@ -48,6 +51,32 @@ class Cache:
         text = json.dumps(value, ensure_ascii=False)
         with closing(self._connect()) as conn, conn:
             conn.execute("INSERT OR REPLACE INTO cache (key, value, created) VALUES (?, ?, ?)", (key, text, time.time()))
+
+    def get_many(self, keys: list[str], ttl: float | None = None) -> dict[str, Any]:
+        if not keys:
+            return {}
+        env_ttl = ttl_s()
+        if env_ttl <= 0:
+            return {}
+        effective_ttl = env_ttl if ttl is None else min(env_ttl, max(0.0, float(ttl)))
+        if effective_ttl <= 0:
+            return {}
+        now = time.time()
+        placeholders = ",".join("?" for _ in keys)
+        with closing(self._connect()) as conn:
+            rows = conn.execute(
+                f"SELECT key, value, created FROM cache WHERE key IN ({placeholders})",
+                keys,
+            ).fetchall()
+        return {k: json.loads(v) for k, v, created in rows if now - created <= effective_ttl}
+
+    def put_many(self, items: dict[str, Any]) -> None:
+        if not items:
+            return
+        now = time.time()
+        rows = [(k, json.dumps(v, ensure_ascii=False), now) for k, v in items.items()]
+        with closing(self._connect()) as conn, conn:
+            conn.executemany("INSERT OR REPLACE INTO cache (key, value, created) VALUES (?, ?, ?)", rows)
 
     def stats(self) -> dict[str, Any]:
         if not self.path.exists():

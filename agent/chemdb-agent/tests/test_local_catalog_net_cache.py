@@ -113,10 +113,20 @@ def test_cache_ttl(tmp_path, monkeypatch):
     c.put("record:a", {"x": 1})
     assert c.get("record:a") == {"x": 1}
     assert c.stats()["entries"] == 1
+    # per-call ttl shorter than default 7-day TTL
+    real = time.time
+    monkeypatch.setattr(cache.time, "time", lambda: real() + 10)
+    assert c.get("record:a", ttl=5) is None
+    assert c.get("record:a", ttl=60) == {"x": 1}
+    assert c.get("record:a", ttl=0) is None
+    # CHEMDB_CACHE_TTL=0 always disables cache reads, even with per-call ttl
+    monkeypatch.setattr(cache.time, "time", real)
     monkeypatch.setenv("CHEMDB_CACHE_TTL", "0")
     assert c.get("record:a") is None
+    assert c.get("record:a", ttl=3600) is None
+    # smaller CHEMDB_CACHE_TTL takes precedence over larger per-call ttl
     monkeypatch.setenv("CHEMDB_CACHE_TTL", "1")
-    real = time.time
     monkeypatch.setattr(cache.time, "time", lambda: real() + 5)
     assert c.get("record:a") is None
+    assert c.get("record:a", ttl=3600) is None
     assert c.get("record:missing") is None
