@@ -519,3 +519,39 @@ test('connection state syncs empty room list and chat card hides on fetch errors
   assert.match(cardSource, /if \(status !== 200 \|\| !d \|\| d\.state === 'off'\) close\(\);/, 'chat-card closes on non-200 or off summary');
   assert.match(cardSource, /\.catch\(close\);/, 'chat-card closes when /chat/summary fetch rejects');
 });
+
+test('reducer: batch acts updates room counters, clamps values, preserves monotonic last/n, and returns null on no-op', () => {
+  const s = connected();
+  const lobby = C.roomById(s, 'lobby'), qc = C.roomById(s, 'qc');
+  lobby.last = 5000; lobby.n = 2; lobby.online = 1;
+  qc.last = 8000; qc.n = 10; qc.online = 4;
+
+  // No-op: identical or older last/n and same online returns null.
+  assert.equal(C.reduce(s, { t: 'acts', rooms: [{ id: 'lobby', last: 4000, n: 1, online: 1 }, { id: 'qc', last: 8000, n: 10, online: 4 }, { id: 'unknown', last: 99999, n: 99, online: 5 }] }), null);
+  assert.deepEqual([lobby.last, lobby.n, lobby.online], [5000, 2, 1]);
+  assert.deepEqual([qc.last, qc.n, qc.online], [8000, 10, 4]);
+
+  // Real change: updates last, n, online (online can decrease); clamps timestamps and negative/NaN counts.
+  const ev = C.reduce(s, { t: 'acts', rooms: [null, 42, { id: 'lobby', last: 1e300, n: 7.4, online: -3 }, { id: 'qc', last: 7000, n: 9, online: 2 }] });
+  assert.deepEqual(ev, { t: 'acts' });
+  assert.equal(lobby.last <= 4102444800000 && lobby.last > 5000, true, 'last clamped by time()');
+  assert.deepEqual([lobby.n, lobby.online], [7, 0]);
+  assert.deepEqual([qc.last, qc.n, qc.online], [8000, 10, 2], 'last and n stay monotonic while online updates');
+
+  // Re-applying same snapshot returns null (no redundant redraw).
+  assert.equal(C.reduce(s, { t: 'acts', rooms: [{ id: 'lobby', last: lobby.last, n: 7, online: 0 }, { id: 'qc', last: 8000, n: 10, online: 2 }] }), null);
+
+  // Malformed payloads return null.
+  for (const bad of [{ t: 'acts' }, { t: 'acts', rooms: null }, { t: 'acts', rooms: [] }, { t: 'acts', rooms: ['lobby'] }]) {
+    assert.equal(C.reduce(s, bad), null, JSON.stringify(bad));
+  }
+
+  // Legacy single-room act still works.
+  assert.deepEqual(C.reduce(s, { t: 'act', room: 'qc', last: 9500, n: 11 }), { t: 'act', room: 'qc' });
+  assert.deepEqual([qc.last, qc.n], [9500, 11]);
+
+  // Page wires visibility-aware 15s polling and triggers sync on showList and visibilitychange.
+  assert.match(pageSource, /setInterval\(syncActivity, 15000\)/);
+  assert.match(pageSource, /fetch\(`\$\{api\}\/chat\/activity`\)/);
+  assert.match(pageSource, /case 'acts':\s*seen\(\);/);
+});

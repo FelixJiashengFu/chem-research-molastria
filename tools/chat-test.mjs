@@ -267,8 +267,9 @@ test('say: who may, what comes back to whom, and what it costs in writes', db, (
   assert.deepEqual(mine, [{ t: 'msg', m, cid: 'c1' }]);
   assert.deepEqual(bob.frames(), [{ t: 'msg', m }], 'no cid on anyone else’s copy');
   assert.deepEqual(guest.frames(), [{ t: 'msg', m }]);
-  assert.deepEqual(far.frames(), [{ t: 'act', room: 'lobby', last: w.t, n: 1 }], 'in another room: only that something was said');
-  assert.deepEqual(nameless.frames(), [{ t: 'act', room: 'lobby', last: w.t, n: 1 }], 'in no room at all: the same');
+  assert.deepEqual(far.frames(), [], 'in another room: no frames emitted by onSay');
+  assert.deepEqual(nameless.frames(), [], 'in no room at all: no frames emitted by onSay');
+  assert.deepEqual(w.hub.activity().rooms.find((r) => r.id === 'lobby'), { id: 'lobby', last: w.t, n: 1, online: 3 });
   assert.deepEqual(w.writes().map((q) => q.split(' ').slice(0, 3).join(' ')), ['INSERT INTO msgs', 'UPDATE rooms SET'], 'one message: its row and the room’s last time, nothing per user');
   // Refusals, each with the cid so the page can mark the right bubble.
   w.tick(5000);
@@ -787,7 +788,8 @@ test('hibernation: a new Hub over the same storage and sockets carries on where 
   const m = w.do(alice, { t: 'say', room: 'qc', text: 'after the sleep', reply: before.id, cid: 'z' })[0];
   assert.deepEqual([m.cid, m.m.id, m.m.name, m.m.reply], ['z', before.id + 1, 'Alice', { id: before.id, name: 'Alice', text: 'before the sleep' }]);
   assert.deepEqual([bob.frames(), guest.frames()], [[{ t: 'msg', m: m.m }], [{ t: 'msg', m: m.m }]]);
-  assert.deepEqual([far.frames(), boss.frames()], [[{ t: 'act', room: 'qc', last: w.t, n: 2 }], [{ t: 'act', room: 'qc', last: w.t, n: 2 }]]);
+  assert.deepEqual([far.frames(), boss.frames()], [[], []]);
+  assert.deepEqual(w.hub.activity().rooms.find((r) => r.id === 'qc'), { id: 'qc', last: w.t, n: 2, online: 3 });
   // The admin is still the admin, the owner still the owner.
   assert.equal(type(w.do(boss, { t: 'del', id: m.m.id }), 'ok').id, m.m.id);
   assert.equal(type(w.do(alice, { t: 'edroom', room, closed: true }), 'ok').room, room);
@@ -822,9 +824,10 @@ test('a socket that throws on send does not stop the others', db, () => {
   for (const ws of [alice, dead, dead2, bob]) w.do(ws, { t: 'join', room: 'lobby' });
   dead.broken = true;
   dead2.broken = true;
+  far.clear();
   const m = w.post(alice, 'lobby', 'still delivered');
   assert.deepEqual(bob.last('msg').m, m);
-  assert.equal(far.last('act').n, 1);
+  assert.deepEqual(far.frames(), []);
   assert.equal(type(w.do(alice, { t: 'mkroom', title: '照样能开房间' }), 'ok').re, 'mkroom');
   assert.equal(bob.last('rooms').rooms.length, 8);
   // Its own frames go nowhere, and nothing is thrown.
@@ -1280,10 +1283,11 @@ test('socket indexes: zero sockets() scans after hydration, room-targeted 200-me
   scans = 0;
 
   // onSay()
+  for (const ws of bystanders) ws.clear();
   const m1 = w.post(alice, 'qc', 'indexed say');
   assert.equal(scans, 0, 'onSay performs 0 sockets() calls');
   assert.equal(guestsQc[0].last('msg').m.id, m1.id);
-  assert.equal(bystanders[0].last('act').room, 'qc');
+  assert.equal(bystanders.every((ws) => ws.sent.length === 0), true, 'bystanders in other rooms get no frames on say');
 
   // onJoin() room switch (qc -> mlip -> qc): 0 sockets() calls, only affected rooms notified.
   for (const ws of [...guestsQc, ...guestsMlip, ...bystanders]) ws.clear();
@@ -1543,4 +1547,120 @@ test('authenticated frames preserve arrival order and a failed authority read st
   assert.equal(member.closed?.[0], 1011);
   assert.equal(member.last('err').code, 'server');
   assert.equal(member.frames('room').length, 2);
+});
+
+test('say regression: zero frames sent to bystanders outside target room; off-room sender still receives cid msg', db, () => {
+  const w = world();
+  const alice = w.user('Alice'), bob = w.user('Bob'), carol = w.user('Carol'), guestInQc = w.open(), idle = w.open();
+  w.do(alice, { t: 'join', room: 'lobby' });
+  w.do(bob, { t: 'join', room: 'qc' });
+  w.do(guestInQc, { t: 'join', room: 'qc' });
+  w.do(carol, { t: 'join', room: 'mlip' });
+  for (const ws of [alice, bob, carol, guestInQc, idle]) ws.clear();
+
+  // Alice is in lobby and posts to qc (off-room sender): only qc sockets + Alice receive frames.
+  w.tick(5000);
+  const ack = w.do(alice, { t: 'say', room: 'qc', text: 'cross-room post', cid: 'cid-offroom' });
+  assert.equal(ack.length, 1);
+  assert.equal(ack[0].t, 'msg');
+  assert.equal(ack[0].cid, 'cid-offroom');
+  assert.equal(ack[0].m.room, 'qc');
+  assert.equal(bob.frames('msg').length, 1);
+  assert.equal(bob.frames('msg')[0].cid, undefined);
+  assert.equal(guestInQc.frames('msg').length, 1);
+  assert.deepEqual(carol.frames(), [], 'bystander in unrelated room must receive zero frames');
+  assert.deepEqual(idle.frames(), [], 'bystander in no room must receive zero frames');
+});
+
+test('activity: returns compact room counters from memory with zero SQL queries after warm-up and zero writes', db, () => {
+  const w = world();
+  const alice = w.user('Alice'), bob = w.user('Bob'), guest = w.open();
+  w.do(alice, { t: 'join', room: 'lobby' });
+  w.do(bob, { t: 'join', room: 'lobby' });
+  w.do(guest, { t: 'join', room: 'qc' });
+  w.post(alice, 'lobby', 'hello activity');
+  const postTime = w.t;
+
+  // Warm state: activity() performs 0 SQL queries and 0 writes.
+  w.log.length = 0;
+  const snap = w.hub.activity();
+  assert.equal(w.log.length, 0, 'activity() performs zero SQL queries after warm-up');
+  assert.equal(w.writes().length, 0, 'activity() performs zero SQLite writes');
+  assert.equal(snap.rooms.length, OFFICIAL.length);
+  assert.deepEqual(snap.rooms.find((r) => r.id === 'lobby'), { id: 'lobby', last: postTime, n: 1, online: 2 });
+  assert.deepEqual(snap.rooms.find((r) => r.id === 'qc'), { id: 'qc', last: snap.rooms.find((r) => r.id === 'qc').last, n: 0, online: 1 });
+  assert.deepEqual(Object.keys(snap.rooms[0]).sort(), ['id', 'last', 'n', 'online']);
+
+  // After hibernation wake, activity() reads rooms once with zero writes, then zero queries on subsequent calls.
+  w.wake();
+  w.log.length = 0;
+  const cold = w.hub.activity();
+  assert.equal(w.writes().length, 0, 'cold activity() performs zero SQLite writes');
+  assert.deepEqual(cold.rooms.find((r) => r.id === 'lobby'), { id: 'lobby', last: postTime, n: 1, online: 2 });
+  w.log.length = 0;
+  w.hub.activity();
+  assert.equal(w.log.length, 0, 'subsequent activity() after wake performs zero SQL queries');
+});
+
+test('benchmark: 2000 sockets across 20 rooms confirms 95% drop in per-message sends and zero bystander frames', db, () => {
+  const w = world({ CHAT_MAX_SOCKETS: '2500', CHAT_USER_ROOMS: '100' });
+  const boss = w.admin('Fe');
+  for (let i = 0; i < 13; i++) {
+    assert.equal(type(w.do(boss, { t: 'mkroom', title: `Bench Room ${i}` }), 'ok').re, 'mkroom');
+  }
+  const rooms = [...w.hub.rooms().keys()].slice(0, 20);
+  assert.equal(rooms.length, 20);
+
+  const byRoom = new Map(rooms.map((id) => [id, []]));
+  w.do(boss, { t: 'join', room: rooms[0] });
+  byRoom.get(rooms[0]).push(boss);
+
+  for (let i = 1; i < 2000; i++) {
+    const ws = w.open();
+    const roomId = rooms[i % 20];
+    w.do(ws, { t: 'join', room: roomId });
+    byRoom.get(roomId).push(ws);
+  }
+  assert.equal(w.socks.size, 2000);
+  for (const list of byRoom.values()) assert.equal(list.length, 100);
+
+  // Measure simulated O(S) global fan-out baseline vs post-fix O(S_r) Hub.onSay.
+  const target = rooms[0];
+  const targetSet = new Set(byRoom.get(target));
+  const bystanders = [...w.socks].filter((ws) => !targetSet.has(ws));
+  assert.equal(bystanders.length, 1900);
+
+  const MSGS = 20;
+  const sampleMsg = JSON.stringify({ t: 'msg', m: { id: 1, room: target, uid: boss.uid, name: 'Fe', role: 'admin', text: 'bench', t: w.t, reply: null } });
+  const sampleAct = JSON.stringify({ t: 'act', room: target, last: w.t, n: 1 });
+  for (const ws of w.socks) ws.clear();
+  const baseStart = performance.now();
+  let baselineSends = 0;
+  for (let i = 0; i < MSGS; i++) {
+    for (const [x, b] of w.hub.liveSockets) {
+      x.send(b.r === target ? sampleMsg : sampleAct);
+      baselineSends++;
+    }
+  }
+  const baselineMs = performance.now() - baseStart;
+
+  for (const ws of w.socks) ws.clear();
+  const postStart = performance.now();
+  for (let i = 0; i < MSGS; i++) {
+    w.post(boss, target, `room-scoped ${i}`, { cid: `b${i}` });
+  }
+  const postMs = performance.now() - postStart;
+
+  let postSends = 0;
+  for (const ws of w.socks) postSends += ws.sent.length;
+  const baselinePerMsg = baselineSends / MSGS;
+  const postPerMsg = postSends / MSGS;
+  const reductionPct = ((baselinePerMsg - postPerMsg) / baselinePerMsg) * 100;
+
+  assert.equal(baselinePerMsg, 2000, 'O(S) baseline sends 2000 frames per message');
+  assert.equal(postPerMsg, 100, 'O(S_r) post-fix sends 100 frames per message (99 peers + sender)');
+  assert.equal(reductionPct, 95, '95% reduction in per-message sends');
+  assert.equal(bystanders.every((ws) => ws.sent.length === 0), true, 'zero frames sent to 1900 bystanders');
+  assert.equal(byRoom.get(target).every((ws) => ws.sent.length === MSGS), true, 'every socket in target room receives all messages');
+  assert.ok(Number.isFinite(baselineMs) && Number.isFinite(postMs));
 });

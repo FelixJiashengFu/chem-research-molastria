@@ -1465,6 +1465,7 @@ const fakeChat = {
       }
       chatSeen.push({ path, who, ...(body !== undefined ? { body } : {}), proto: req.headers.get("Sec-WebSocket-Protocol"), names: [...req.headers.keys()].sort() });
       if (path === "/summary") return Response.json({ state: "on", online: 3, rooms: 7, top: [], latest: [{ room: "lobby", title: "大厅", title_en: "Lobby", name: "阿澈", text: "你好", t: 1 }] });
+      if (path === "/activity") return Response.json({ rooms: [{ id: "lobby", last: 100, n: 5, online: 3 }] });
       if (path === "/pending") return Response.json({ reports: chatReports });
       if (path === "/reconcile") return new Response(null, { status: 204 });
       if (path === "/revoke") return Response.json({ dropped: 0, demoted: 0 });
@@ -1487,6 +1488,8 @@ await test("chat: without the Durable Object binding the rooms are closed, and t
   eq([r.status, r.data.error.code], [503, "off"]);
   const s = await call("GET", "/chat/summary");
   eq([s.status, s.data], [200, { state: "off" }]);
+  const a = await call("GET", "/chat/activity");
+  eq([a.status, a.data], [200, { state: "off" }]);
 });
 
 await test("chat: a guest connects without a token; the rooms get a hash of the address, never the address", async () => {
@@ -1587,11 +1590,35 @@ await test("chat: the summary for the home card is passed on and may be cached f
   eq((await call("POST", "/chat/summary", { a: 1 })).status, 404);
 });
 
+await test("chat: /chat/activity returns room counters, caches at the edge for 10 seconds, and refuses POST", async () => {
+  chatSeen.length = 0;
+  const store = new Map<string, string>();
+  const origCaches = (globalThis as any).caches;
+  (globalThis as any).caches = {
+    default: {
+      match: async (req: Request) => store.has(req.url) ? new Response(store.get(req.url)) : undefined,
+      put: async (req: Request, res: Response) => { store.set(req.url, await res.text()); },
+    },
+  };
+  try {
+    const a1 = await call("GET", "/chat/activity");
+    eq([a1.status, a1.data, a1.headers.get("Cache-Control")], [200, { rooms: [{ id: "lobby", last: 100, n: 5, online: 3 }] }, "public, max-age=10"]);
+    const a2 = await call("GET", "/chat/activity");
+    eq([a2.status, a2.data, a2.headers.get("Cache-Control")], [200, { rooms: [{ id: "lobby", last: 100, n: 5, online: 3 }] }, "public, max-age=10"]);
+    eq(chatSeen.filter((x) => x.path === "/activity").length, 1, "second GET /chat/activity served from edge cache");
+    eq((await call("POST", "/chat/activity", { a: 1 })).status, 404);
+  } finally {
+    if (origCaches === undefined) delete (globalThis as any).caches;
+    else (globalThis as any).caches = origCaches;
+  }
+});
+
 await test("chat: CHAT_STATE = off closes the door at the Worker and nothing is asked of the rooms", async () => {
   env.CHAT_STATE = "off";
   chatSeen.length = 0;
   eq((await chatWs(["molastria-chat", `t.${chatUser}`])).status, 503);
   eq((await call("GET", "/chat/summary")).data, { state: "off" });
+  eq((await call("GET", "/chat/activity")).data, { state: "off" });
   chatReports = 2;
   mails.length = 0;
   await tick("send");
