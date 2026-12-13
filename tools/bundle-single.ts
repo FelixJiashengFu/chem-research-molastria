@@ -143,6 +143,7 @@ async function bundlePage(file: string) {
     if (defer) { deferred.push(inline); html = html.replace(tag, ""); } else html = html.replace(tag, () => inline);
   }
   if (!sawAI) for (const p of ["ai/config.js", "ai/ai.js"]) deferred.push(`<script>\n${safeScript(await read(p))}\n</script>`);
+  for (const p of ["nav/nav-panels.js", "nav/nav-lang-restore.js"]) deferred.push(`<script>\n${safeScript(rewrite(await read(p)))}\n</script>`);
   html = html.replace("</body>", () => `${deferred.join("\n")}\n</body>`);
   // The shim runs first, before the theme boot and any page script.
   html = html.replace(/<head>/, () => `<head>\n<script>${SHIM}</script>`);

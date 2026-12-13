@@ -80,6 +80,13 @@ function fakeWeb(url) {
 const go = (p, path) => p.goto(SITE + path, { waitUntil: 'networkidle' });
 const text = (p, sel) => p.textContent(sel);
 const finish = async (p) => { assert.deepEqual(p.errors, [], 'page errors'); await p.context().close(); };
+async function ensureMega(p) {
+  if (await p.locator('.cr-mega a[data-id]').count()) return;
+  await p.evaluate(() => (document.querySelector('.cr-grp-btn') || document.querySelector('.cr-menu-btn'))?.click());
+  await p.waitForSelector('#cr-mega:not([hidden]) a.cr-item[data-id]');
+  await p.keyboard.press('Escape');
+  await p.waitForSelector('#cr-mega', { state: 'hidden' });
+}
 
 /** Signs in on the account page with an emailed code; the local server hands the code to the page. */
 async function signIn(p, email) {
@@ -734,6 +741,7 @@ check('AI drawer: drag to resize, width kept, double-click restores', async () =
 check('PreprintRadar: loads in its frame and follows the site theme', async () => {
   const p = await open();
   await go(p, '/radar/index.html');
+  await ensureMega(p);
   assert.equal(await p.getAttribute('.cr-mega a[data-id=radar]', 'aria-current'), 'page');
   const f = p.frame({ url: /radar\/app\/index\.html/ });
   await f.waitForSelector('#nav a');
@@ -828,6 +836,7 @@ check('OpenChemIndex: sharded bootstrap payload stays under 500 KiB and loads se
 check('research atlas: the copied site loads in its frame, follows the theme, mirrors its page in the address and opens other sites outside', async () => {
   const p = await open();
   await go(p, '/research-atlas/index.html#/cn-top20/');
+  await ensureMega(p);
   assert.equal(await p.getAttribute('.cr-mega a[data-id=research]', 'aria-current'), 'page');
   const f = p.frame({ url: /research-atlas\/app\/cn-top20\// });
   await f.waitForSelector('.rank-tbl tbody tr');
@@ -919,6 +928,7 @@ check('desktop app on macOS: the handbook\'s print button opens the system print
 check('playground calculator (QChem Web): loads in its frame, computes a quantum dot, and follows the site language', async () => {
   const p = await open();
   await go(p, '/qchem/index.html#qd'); // a hash the playground does not know goes to the calculator
+  await ensureMega(p);
   assert.equal(await p.getAttribute('.cr-mega a[data-id=qchem]', 'aria-current'), 'page');
   assert.equal(await p.getAttribute('#play-tabs a[data-view=lab]', 'aria-current'), 'page');
   const f = p.frame({ url: /qchem\/app\/index\.html/ });
@@ -938,6 +948,7 @@ check('playground calculator (QChem Web): loads in its frame, computes a quantum
 check('playground: overview, then each game plays by its rules (configuration, spectrum, tunnelling, orbitals, rings, box)', async () => {
   const p = await open();
   await go(p, '/qchem/index.html');
+  await ensureMega(p);
   assert.equal((await text(p, '.cr-mega a[data-id=qchem]')).trim().startsWith('游乐场'), true, 'nav label');
   assert.equal(await p.locator('.play-card').count(), 21, 'calculator + 20 games in four zones');
   assert.equal(await p.getAttribute('#qchem-frame', 'src'), null, 'the calculator loads only when its tab opens');
@@ -1102,6 +1113,7 @@ check('Meta page: Muse reads a sample image, RDKit checks it, and the UMA script
   await p.context().route('https://api.github.com/**', (route) => route.fulfill({ status: 200, contentType: 'application/json', body: JSON.stringify([{ name: 'fairchem-core-9.9.9', html_url: 'https://github.com/facebookresearch/fairchem/releases/tag/x', published_at: '2026-10-27T00:00:00Z' }]) }));
   await p.context().route('https://huggingface.co/api/**', (route) => route.fulfill({ status: 200, contentType: 'application/json', body: JSON.stringify({ lastModified: '2026-10-27T14:58:57.000Z' }) }));
   await go(p, '/meta/index.html');
+  await ensureMega(p);
   assert.equal(await p.getAttribute('.cr-mega a[data-id=openmodels]', 'aria-current'), 'page');
   // The generator fills in once RDKit has loaded: FEC, IP / EA with the UMA-M single points.
   await p.waitForFunction(() => /C3H3FO3/.test(document.getElementById('u-check').textContent), null, { timeout: 30000 });
@@ -1268,6 +1280,7 @@ async function runJob(p, job, setup) {
 
 check('models page: each window lists only its own models and jobs, and the button shows the cost', async () => {
   const p = await openModels();
+  await ensureMega(p);
   assert.equal(await p.getAttribute('.cr-mega a[data-id=models]', 'aria-current'), 'page');
   assert.match(await text(p, '.md-disclaim'), /不是 DFT 计算/);
   for (const [win, want] of Object.entries(MODEL_WINDOWS)) {
@@ -1783,6 +1796,7 @@ check('handbook: its own page, Chinese and English chapters, the choice is remem
   await go(p, '/manual/index.html#p08-cat05');
   await p.waitForSelector('#guide-article h1');
   assert.match(await text(p, '#view-guide .page-intro h1'), /^说明讲解手册/);
+  await ensureMega(p);
   assert.equal(await p.getAttribute('.cr-mega a[data-id=manual]', 'aria-current'), 'page');
   assert.equal(await p.locator('#guide-toc button').count(), 25);
   assert.equal(await p.locator('.sidebar, #view-resources, #view-agent').count(), 0, 'no database views on the handbook page');
@@ -1890,6 +1904,7 @@ check('handbook: old atlas #guide addresses open the same chapter in manual/, th
   assert.deepEqual(await db.$$eval('.main-nav [data-view]', (b) => b.map((x) => x.dataset.view)), ['resources', 'agent']);
   assert.ok(await db.locator('#category-nav .category-button').count() > 10);
   assert.equal(await db.locator('#view-guide, [data-view=guide], [data-open-guide], .reading-banner, script[src*="guides-en"]').count(), 0);
+  await ensureMega(db);
   assert.equal(await db.getAttribute('.cr-mega a[data-id=atlas]', 'aria-current'), 'page');
   await db.evaluate(() => { location.hash = '#agent'; });
   await db.waitForFunction(() => document.querySelector('.cr-mega a[data-id=agent]').getAttribute('aria-current') === 'page' && !document.getElementById('view-agent').hidden);
@@ -1983,6 +1998,7 @@ check('top bar: five groups in one row at desktop widths in both languages, a si
   // Every section of the old flat list is still one click away, and every link in the menu resolves to a page.
   const p = await open({ viewport: { width: 1366, height: 800 } });
   await go(p, '/manual/index.html');
+  await ensureMega(p);
   const ids = await p.$$eval('.cr-mega a.cr-item[data-id]', (a) => a.map((x) => x.dataset.id));
   for (const id of ['search', 'atlas', 'network', 'research', 'radar', 'digest', 'hub', 'chat', 'manual', 'videos', 'programming', 'learn', 'review', 'shelf', 'pet', 'qchem', 'quantum', 'fundamental', 'realms', 'openmodels', 'aimath', 'scimodels', 'models', 'lab', 'train', 'agent', 'code', 'journals', 'api', 'download']) assert.ok(ids.includes(id), `menu has ${id}`);
   assert.ok(!ids.includes('meta'), 'Meta is no longer its own section; it sits under 开放模型馆');
@@ -2104,6 +2120,7 @@ check('top bar search: Ctrl+K opens it on every route, / focuses local catalog s
   for (const route of ['/index.html', '/atlas/index.html', '/manual/index.html', '/lab/index.html', '/spectra/index.html']) {
     await go(p, route);
     await p.keyboard.press('Control+k');
+    await p.waitForSelector('#cr-mega:not([hidden])');
     assert.ok(await p.locator('#cr-mega').isVisible(), `${route}: Ctrl+K opens #cr-mega`);
     assert.ok(await p.evaluate(() => document.activeElement.matches('.cr-find input')), `${route}: Ctrl+K focuses search input`);
     assert.ok(await p.locator('#cr-mega .cr-kbd').isVisible(), `${route}: .cr-kbd is visible`);
@@ -2124,6 +2141,7 @@ check('top bar search: Ctrl+K opens it on every route, / focuses local catalog s
   await go(p, '/index.html?lang=en');
   await p.focus('.cr-grp-btn[data-group=find]');
   await p.keyboard.press('Enter');
+  await p.waitForSelector('#cr-mega:not([hidden])');
   assert.ok(await p.locator('#cr-mega').isVisible());
   assert.ok(await p.evaluate(() => document.getElementById('cr-mega').contains(document.activeElement)), 'desktop Enter moves focus inside #cr-mega');
   await p.keyboard.press('Escape');
@@ -2162,6 +2180,7 @@ check('top bar search: Ctrl+K opens it on every route, / focuses local catalog s
   await p.fill('.cr-find input', 'quantum');
   await p.keyboard.press('Enter');
   await p.waitForURL(/\/quantum\/index\.html/);
+  await ensureMega(p);
   assert.equal(await p.getAttribute('.cr-mega a[data-id=quantum]', 'aria-current'), 'page');
   await p.evaluate(() => localStorage.setItem('chemhub-lang', 'zh'));
   // phones: Enter/tap on Sections keeps .cr-find input unfocused, focuses current section, hides .cr-mega-foot; Escape returns focus to trigger
@@ -2169,6 +2188,7 @@ check('top bar search: Ctrl+K opens it on every route, / focuses local catalog s
   await go(m, '/manual/index.html');
   await m.focus('.cr-menu-btn');
   await m.keyboard.press('Enter');
+  await m.waitForSelector('#cr-mega.cr-all:not([hidden])');
   assert.ok(await m.evaluate(() => document.getElementById('cr-mega').classList.contains('cr-all')));
   assert.ok(await m.evaluate(() => !document.activeElement.matches('.cr-find input')), 'mobile Sections does not focus .cr-find input');
   assert.equal(await m.evaluate(() => document.activeElement.dataset.id), 'manual', 'mobile Sections focuses current section item');
@@ -2217,6 +2237,7 @@ check('header order and account: groups and buttons drag into a new order that i
   assert.equal(o.t[1], 'theme');
   // a plain click still opens the group
   await p.click('.cr-grp-btn[data-group=learn]');
+  await p.waitForSelector('#cr-mega:not([hidden])');
   assert.ok(await p.locator('#cr-mega').isVisible());
   await p.keyboard.press('Escape');
   // the arrange panel puts the default order back
@@ -2231,6 +2252,7 @@ check('header order and account: groups and buttons drag into a new order that i
   // signed out: "登录" opens a panel that leads to sign-in, Pro, the API, the weekly picks and the desktop app
   assert.equal(await text(p, '#cr-acct'), '登录');
   await p.click('#cr-acct');
+  await p.waitForSelector('#cr-acct-pop:not([hidden])');
   assert.ok(await p.locator('#cr-acct-pop').isVisible());
   const hrefs = await p.$$eval('#cr-acct-pop a', (a) => a.map((x) => new URL(x.href).pathname + new URL(x.href).hash));
   for (const h of ['/pro/account.html', '/pro/index.html', '/api/index.html', '/digest/index.html', '/download/index.html', '/pro/account.html#vip']) assert.ok(hrefs.includes(h), `panel links ${h}: ${hrefs}`);
@@ -2246,6 +2268,7 @@ check('header order and account: groups and buttons drag into a new order that i
   assert.equal(await p.getAttribute('#cr-acct', 'data-state'), 'pro');
   assert.equal(await text(p, '#cr-acct .cr-avatar'), 'A');
   await p.click('#cr-acct');
+  await p.waitForSelector('#cr-acct-pop:not([hidden])');
   assert.equal(await text(p, '.cr-ap-mail'), 'ada@example.edu');
   assert.equal(await text(p, '.cr-ap-plan'), 'Pro');
   assert.match(await text(p, '.cr-ap-meter'), /42 \/ 300/);
@@ -2264,6 +2287,7 @@ check('header order and account: groups and buttons drag into a new order that i
   assert.ok(await m.evaluate(() => document.getElementById('cr-acct').parentElement.matches('.cr-links')));
   assert.ok(await m.evaluate(() => document.documentElement.scrollWidth <= innerWidth), 'no sideways scroll');
   await m.click('#cr-acct');
+  await m.waitForSelector('#cr-acct-pop:not([hidden])');
   const box = await m.$eval('#cr-acct-pop', (el) => { const r = el.getBoundingClientRect(); return { l: r.left, r: r.right }; });
   assert.ok(box.l >= 0 && box.r <= 390, `panel inside the screen: ${box.l}–${box.r}`);
   await finish(m);
@@ -2276,6 +2300,7 @@ check('what’s new: a dot on the account button, a row in its panel, the sheet 
   await go(p, '/dft/index.html');
   assert.equal(await p.locator('#cr-acct .cr-up-dot').count(), 1, 'a returning visitor sees the dot');
   await p.click('#cr-acct');
+  await p.waitForSelector('#cr-acct-pop:not([hidden])');
   assert.equal(await p.locator('.cr-acct-pop [data-updates] .cr-up-new').count(), 1);
   await p.click('.cr-acct-pop [data-updates]');
   await p.waitForSelector('.up-scrim.open');
@@ -2347,6 +2372,7 @@ check('open model hall: thirteen pavilions (Shanghai AI Lab with Sage-S2.1-Flash
   const p = await open({ viewport: { width: 1366, height: 900 } });
   await p.context().route(/^https:\/\/api\.github\.com\/repos\/[^/]+\/[^/]+\/releases/, (r) => r.fulfill({ contentType: 'application/json', body: JSON.stringify([{ tag_name: 'v9.9.9', name: 'Stand-in release', html_url: 'https://github.com/example/example/releases/tag/v9.9.9', published_at: '2026-11-01T00:00:00Z' }]) }));
   await go(p, '/open-models/index.html');
+  await ensureMega(p);
   assert.equal(await p.getAttribute('.cr-mega a[data-id=openmodels]', 'aria-current'), 'page');
   assert.equal(await p.locator('.om-org-card').count(), 13);
   assert.match(await p.getAttribute('.om-org-card[data-org=meta]', 'href'), /^\.\.\/meta\/index\.html$/);
@@ -2372,6 +2398,7 @@ check('open model hall: thirteen pavilions (Shanghai AI Lab with Sage-S2.1-Flash
   await p.waitForURL(/\/meta\/index\.html/);
   assert.match(await text(p, '#om-crumbs'), /开放模型馆/);
   assert.equal(await p.locator('#om-switch a').count(), 14);
+  await ensureMega(p);
   assert.equal(await p.getAttribute('.cr-mega a[data-id=openmodels]', 'aria-current'), 'page', 'Meta counts as part of the hall');
   await finish(p);
   const e = await open({ viewport: { width: 390, height: 844 } });
@@ -2407,6 +2434,7 @@ check('programming: twenty languages, filters and search, the same task in every
   const p = await open({ viewport: { width: 1366, height: 900 } });
   if (!NET) await p.context().route(/^https:\/\/cdn\.jsdelivr\.net\/pyodide\/v[\d.]+\/full\/pyodide\.mjs$/, (r) => r.fulfill({ contentType: 'text/javascript', headers: { 'access-control-allow-origin': '*' }, body: FAKE_PYODIDE }));
   await go(p, '/programming/index.html');
+  await ensureMega(p);
   assert.equal(await p.getAttribute('.cr-mega a[data-id=programming]', 'aria-current'), 'page');
   assert.equal(await p.locator('.pl-card').count(), 20);
   await p.click('.pl-filter button[data-tier=parallel]');
@@ -3176,6 +3204,7 @@ check('journals: the guide has a table of contents that jumps to each chapter, i
 check('journals: the top bar marks 期刊发表 current under 工具', async () => {
   const p = await open({ viewport: { width: 1366, height: 800 } });
   await go(p, '/journals/index.html');
+  await ensureMega(p);
   assert.equal(await p.getAttribute('.cr-mega a[data-id=journals]', 'aria-current'), 'page');
   assert.ok(await p.evaluate(() => document.querySelector('.cr-grp-btn[data-group=make]').hasAttribute('data-current')));
   await finish(p);
@@ -3184,6 +3213,7 @@ check('journals: the top bar marks 期刊发表 current under 工具', async () 
 check('scimodels: 27 model cards by subcategory with official links, filters and search, details by address, price chart with its table', async () => {
   const p = await open();
   await go(p, '/scimodels/index.html');
+  await ensureMega(p);
   assert.equal(await p.getAttribute('.cr-mega a[data-id=scimodels]', 'aria-current'), 'page');
   const visible = () => p.$$eval('.sm-card:not([hidden])', (c) => c.map((x) => x.dataset.slug).sort());
   const all = await visible();
@@ -3256,6 +3286,7 @@ check('teaching videos: cards by topic with original links, covers with fallback
   const p = await open();
   await stub(p, true);
   await go(p, '/videos/index.html');
+  await ensureMega(p);
   assert.equal(await p.getAttribute('.cr-mega a[data-id=videos]', 'aria-current'), 'page');
   const data = await p.evaluate(() => window.MOLASTRIA_VIDEOS);
   const n = data.items.length;
@@ -3535,6 +3566,7 @@ check('fundamental science: nav entry, pillars and tabs, MathML formulas, three 
   const p = await open();
   await go(p, '/fundamental-science/index.html');
   const setRange = (sel, v) => p.$eval(sel, (el, val) => { el.value = val; el.dispatchEvent(new Event('input', { bubbles: true })); }, String(v));
+  await ensureMega(p);
   assert.equal(await p.locator('.cr-header a[data-id=fundamental]').count(), 1, 'nav entry');
   assert.equal(await p.locator('.fs-pillar').count(), 5);
   assert.equal(await p.locator('.fs-tab').count(), 6);
@@ -3589,6 +3621,7 @@ check('math foundations: sub-module page, relations map, subject reader, self-ch
   await go(p, '/fundamental-science/index.html');
   await p.click('.fs-module');
   await p.waitForURL(/fundamental-science\/math\/index\.html/);
+  await ensureMega(p);
   assert.equal(await p.getAttribute('.cr-header a[data-id=fundamental]', 'aria-current'), 'page', 'nav marks the parent section');
   assert.equal(await p.locator('.fm-tier').count(), 3);
   assert.equal(await p.locator('#fm-graph .fm-node').count(), 12, '10 subjects + 2 goals');
@@ -3637,6 +3670,7 @@ check('math foundations: sub-module page, relations map, subject reader, self-ch
 check('realms of physics: nav entry, graph selects from the hash, panel, filters, local graph, cube, English', async () => {
   const p = await open({ viewport: { width: 1440, height: 1000 } });
   await go(p, '/physics-realms/index.html#n-gr');
+  await ensureMega(p);
   assert.equal(await p.getAttribute('.cr-header a[data-id=realms]', 'aria-current'), 'page', 'nav entry marks the section');
   assert.equal(await p.locator('#pr-graph .pr-node').count(), await p.evaluate(() => window.MOLASTRIA_REALMS.theories.length + window.MOLASTRIA_REALMS.problems.length));
   assert.match(await text(p, '#pr-panel'), /广义相对论/);
@@ -3688,11 +3722,13 @@ check('realms of physics: nav entry, graph selects from the hash, panel, filters
 check('quantum carnival: the hub links its live pavilions, the physics page computes its demos, opens chapters and is English in English', async () => {
   const h = await open();
   await go(h, '/quantum/index.html');
+  await ensureMega(h);
   assert.equal(await h.getAttribute('.cr-mega a[data-id=quantum]', 'aria-current'), 'page', 'nav marks the carnival');
   assert.equal(await h.locator('#qc-hall-grid .qc-hall').count(), 4, 'four pavilions');
   await h.click('#qc-hall-grid a[href="physics/index.html"]');
   await h.waitForSelector('#qp-panels .fm-panel');
   assert.match(h.url(), /\/quantum\/physics\/index\.html$/);
+  await ensureMega(h);
   assert.equal(await h.getAttribute('.cr-mega a[data-id=quantum]', 'aria-current'), 'page', 'nav still marks the carnival');
   assert.match(await text(h, '#qp-crumbs'), /量子嘉年华/);
   await finish(h);
@@ -4094,6 +4130,7 @@ check('study desk: probe, plan, one step with a check and a repair, practice, kn
   assert.equal(await p.getAttribute('#c-birth a[href$="learn/index.html#goal=qp:birth"]', 'href'), '../../learn/index.html#goal=qp:birth');
   await p.click('#c-birth a[href$="#goal=qp:birth"]');
   await p.waitForFunction(() => document.querySelector('#ln-goal')?.value.length > 0);
+  await ensureMega(p);
   assert.equal(await p.getAttribute('.cr-mega a[data-id=learn]', 'aria-current'), 'page', 'nav marks the Study Desk');
   assert.equal(await p.locator('.ln-chip-src').count(), 1, 'chapter chosen as grounding');
   // Probe: three questions, the model's HTML is shown as text, confidence is required.
@@ -4274,6 +4311,7 @@ check('display settings: scale, reading size and typeface apply, carry to other 
   await go(p, '/index.html');
   assert.ok(await p.evaluate(() => document.documentElement.scrollWidth <= innerWidth), 'no sideways scroll');
   await p.click('#cr-disp');
+  await p.waitForSelector('.cr-disp[data-open=true]');
   assert.equal(await p.isVisible('.cr-disp-note'), true);
   assert.equal(await p.isDisabled('[data-step=text][data-dir="1"]'), true);
   await p.click('.cr-disp-reset');
@@ -4317,6 +4355,7 @@ check('weekly picks: the page, the homepage card and the pricing page show the f
   assert.match(await text(p, '#dg-overview'), /机器学习势/);
   assert.match(await text(p, '#dg-more'), /还有 5 篇/);
   assert.match(await text(p, '#dg-issue'), /下一期/);
+  await ensureMega(p);
   assert.equal(await p.getAttribute('.cr-mega a[data-id=digest]', 'aria-current'), 'page');
   await go(p, '/digest/index.html?lang=en');
   await p.waitForFunction(() => /English comment 1/.test(document.querySelector('.dg-pick .dg-why')?.textContent || ''));
@@ -4442,6 +4481,7 @@ check('quantum computers: under the Quantum Carnival nav entry, seven parts, six
   await go(p, '/quantum/computing/index.html');
   const setRange = (sel, v) => p.$eval(sel, (el, val) => { el.value = val; el.dispatchEvent(new Event('input', { bubbles: true })); }, String(v));
   const settle = () => p.waitForTimeout(80); // demos redraw on the next animation frame
+  await ensureMega(p);
   assert.equal(await p.getAttribute('.cr-header a[data-id=quantum]', 'aria-current'), 'page', 'the Quantum Carnival nav entry is current');
   assert.equal(await p.getAttribute('.qc-crumbs a', 'href'), '../index.html');
   assert.equal(await p.locator('.qc-level').count(), 3);
@@ -4497,6 +4537,7 @@ check('Frontier AI Maths: nav entry, 44 topics and 12 appendices, working demos,
   await p.waitForFunction(() => window.MOLASTRIA_AIM_READY);
   const settle = () => p.waitForTimeout(150); // demos redraw on the next animation frame
   const read = () => text(p, '#aim-panel .fs-readout');
+  await ensureMega(p);
   assert.equal(await p.getAttribute('.cr-header a[data-id=aimath]', 'aria-current'), 'page', 'the nav entry is current');
   assert.equal(await p.locator('.aim-card').count(), 56);
   assert.equal(await p.locator('#aim-select option').count(), 56);
@@ -4552,6 +4593,7 @@ check('Heat, Statistics and Flow: nav entry, four chapters, ten live demos (Isin
   await p.waitForFunction(() => window.MOLASTRIA_MACRO_READY);
   const settle = () => p.waitForTimeout(150);
   const read = () => text(p, '#chm-panel .fs-readout');
+  await ensureMega(p);
   assert.equal(await p.getAttribute('.cr-header a[data-id=macro]', 'aria-current'), 'page', 'the nav entry is current');
   assert.equal(await p.locator('.chm-ch').count(), 4);
   assert.equal(await p.locator('#chm-demo-list li').count(), 10);
@@ -4614,6 +4656,7 @@ check('Optics: nav entry, eight chapters, twelve live demos (wave tank, Bragg, J
   await p.waitForFunction(() => window.MOLASTRIA_OPTICS_READY);
   const settle = () => p.waitForTimeout(200);
   const read = (id) => text(p, `#chm-panel [data-demo=${id}] .fs-readout`);
+  await ensureMega(p);
   assert.equal(await p.getAttribute('.cr-header a[data-id=optics]', 'aria-current'), 'page', 'the nav entry is current');
   assert.equal(await p.locator('.chm-ch').count(), 8);
   assert.equal(await p.locator('#chm-demo-list li').count(), 12);
@@ -4665,6 +4708,7 @@ check('NequIP: nav entry, eight chapters, ten live demos (equivariance, spherica
   await p.waitForFunction(() => window.MOLASTRIA_NEQUIP_READY);
   const settle = () => p.waitForTimeout(200);
   const read = (id) => text(p, `#chm-panel [data-demo=${id}] .fs-readout`);
+  await ensureMega(p);
   assert.equal(await p.getAttribute('.cr-header a[data-id=nequip]', 'aria-current'), 'page', 'the nav entry is current');
   assert.equal(await p.locator('.chm-ch').count(), 8);
   assert.equal(await p.locator('#chm-demo-list li').count(), 10);
@@ -4710,6 +4754,7 @@ check('Quasiparticles: nav entry, twelve chapters, thirteen live demos (spectral
   await p.waitForFunction(() => window.MOLASTRIA_QUASI_READY);
   const settle = () => p.waitForTimeout(200);
   const read = (id) => text(p, `#chm-panel [data-demo=${id}] .fs-readout`);
+  await ensureMega(p);
   assert.equal(await p.getAttribute('.cr-header a[data-id=quasi]', 'aria-current'), 'page', 'the nav entry is current');
   assert.equal(await p.locator('.chm-ch').count(), 12);
   assert.equal(await p.locator('#chm-demo-list li').count(), 13);
@@ -4761,6 +4806,7 @@ check('Phonon hall: under Quasiparticles in the nav, nine chapters, eleven live 
   await go(p, '/quasiparticles/phonons/index.html');
   await p.waitForFunction(() => window.MOLASTRIA_PHONON_READY);
   const settle = () => p.waitForTimeout(200);
+  await ensureMega(p);
   assert.equal(await p.getAttribute('.cr-header a[data-id=quasi]', 'aria-current'), 'page', 'the Quasiparticles nav entry is current');
   assert.equal(await p.locator('.chm-ch').count(), 9);
   assert.equal(await p.locator('#chm-demo-list li').count(), 11);
@@ -4792,6 +4838,7 @@ check('Group theory: nav entry, twelve chapters, fifteen live demos (the clickab
   const settle = () => p.waitForTimeout(250);
   const read = (id) => text(p, `#chm-panel [data-demo=${id}] .fs-readout`);
   const painted = () => p.evaluate(() => [...document.querySelectorAll('#chm-panel canvas')].every((c) => { const d = c.getContext('2d').getImageData(0, 0, c.width, c.height).data; for (let i = 3; i < d.length; i += 4) if (d[i]) return true; return false; }));
+  await ensureMega(p);
   assert.equal(await p.getAttribute('.cr-header a[data-id=group]', 'aria-current'), 'page', 'the nav entry is current');
   assert.equal(await p.locator('.chm-ch').count(), 12);
   assert.equal(await p.locator('#chm-demo-list li').count(), 15);
@@ -4845,6 +4892,7 @@ check('Density functional theory: nav entry, ten chapters, twelve live demos, qu
   const settle = () => p.waitForTimeout(250);
   const read = (id) => text(p, `#chm-panel [data-demo=${id}] .fs-readout`);
   const painted = () => p.evaluate(() => [...document.querySelectorAll('#chm-panel canvas')].every((c) => { const d = c.getContext('2d').getImageData(0, 0, c.width, c.height).data; for (let i = 3; i < d.length; i += 4) if (d[i]) return true; return false; }));
+  await ensureMega(p);
   assert.equal(await p.getAttribute('.cr-header a[data-id=dft]', 'aria-current'), 'page', 'the nav entry is current');
   assert.equal(await p.locator('.chm-ch').count(), 10);
   assert.equal(await p.locator('#chm-demo-list li').count(), 12);
@@ -4885,6 +4933,7 @@ check('Reaction kinetics: nav entry, eight chapters, thirteen live demos (statio
   await p.waitForFunction(() => window.MOLASTRIA_RXN_READY);
   const settle = () => p.waitForTimeout(200);
   const read = (id) => text(p, `#chm-panel [data-demo=${id}] .fs-readout`);
+  await ensureMega(p);
   assert.equal(await p.getAttribute('.cr-header a[data-id=reaction]', 'aria-current'), 'page', 'the nav entry is current');
   assert.equal(await p.locator('.chm-ch').count(), 8);
   assert.equal(await p.locator('#chm-demo-list li').count(), 13);
@@ -4935,6 +4984,7 @@ check('Photochemistry: nav entry, eleven chapters, fifteen live demos, excited-s
   const settle = () => p.waitForTimeout(250);
   const read = (id) => text(p, `#chm-panel [data-demo=${id}] .fs-readout`);
   const painted = () => p.evaluate(() => [...document.querySelectorAll('#chm-panel canvas')].every((c) => { const d = c.getContext('2d').getImageData(0, 0, c.width, c.height).data; for (let i = 3; i < d.length; i += 4) if (d[i]) return true; return false; }));
+  await ensureMega(p);
   assert.equal(await p.getAttribute('.cr-header a[data-id=photochem]', 'aria-current'), 'page', 'the nav entry is current');
   assert.equal(await p.locator('.chm-ch').count(), 11);
   assert.equal(await p.locator('#chm-demo-list li').count(), 15);
@@ -4976,6 +5026,7 @@ check('Chemistry ML: nav entry, ten chapters, eighteen live demos (fingerprints,
   await p.waitForFunction(() => window.MOLASTRIA_CHEMML_READY);
   const settle = () => p.waitForTimeout(250);
   const read = (id) => text(p, `#chm-panel [data-demo=${id}] .fs-readout`);
+  await ensureMega(p);
   assert.equal(await p.getAttribute('.cr-header a[data-id=chemml]', 'aria-current'), 'page', 'the nav entry is current');
   assert.equal(await p.locator('.chm-ch').count(), 10);
   assert.equal(await p.locator('#chm-demo-list li').count(), 18);
@@ -5081,6 +5132,7 @@ check('Electromagnetism: nav entry, twelve chapters, fifteen live demos, quiz, r
   const settle = () => p.waitForTimeout(250);
   const read = (id) => text(p, `#chm-panel [data-demo=${id}] .fs-readout`);
   const painted = () => p.evaluate(() => [...document.querySelectorAll('#chm-panel canvas')].every((c) => { const d = c.getContext('2d').getImageData(0, 0, c.width, c.height).data; for (let i = 3; i < d.length; i += 4) if (d[i]) return true; return false; }));
+  await ensureMega(p);
   assert.equal(await p.getAttribute('.cr-header a[data-id=em]', 'aria-current'), 'page', 'the nav entry is current');
   assert.equal(await p.locator('.chm-ch').count(), 12);
   assert.equal(await p.locator('#chm-demo-list li').count(), 15);
@@ -5118,6 +5170,7 @@ check('Tensor networks: nav entry, ten chapters, fourteen live demos (a real DMR
   const settle = () => p.waitForTimeout(250);
   const read = (id) => text(p, `#chm-panel [data-demo=${id}] .fs-readout`);
   const painted = () => p.evaluate(() => [...document.querySelectorAll('#chm-panel canvas')].every((c) => { const d = c.getContext('2d').getImageData(0, 0, c.width, c.height).data; for (let i = 3; i < d.length; i += 4) if (d[i]) return true; return false; }));
+  await ensureMega(p);
   assert.equal(await p.getAttribute('.cr-header a[data-id=tensor]', 'aria-current'), 'page', 'the nav entry is current');
   assert.equal(await p.locator('.chm-ch').count(), 10);
   assert.equal(await p.locator('#chm-demo-list li').count(), 14);
@@ -5162,6 +5215,7 @@ check('Molecular dynamics: nav entry, ten chapters, twelve live demos, quiz, ref
   await p.waitForFunction(() => window.MOLASTRIA_MD_READY);
   const settle = () => p.waitForTimeout(300);
   const painted = () => p.evaluate(() => [...document.querySelectorAll('#chm-panel canvas')].every((c) => { const d = c.getContext('2d').getImageData(0, 0, c.width, c.height).data; for (let i = 3; i < d.length; i += 4) if (d[i]) return true; return false; }));
+  await ensureMega(p);
   assert.equal(await p.getAttribute('.cr-header a[data-id=md]', 'aria-current'), 'page', 'the nav entry is current');
   assert.equal(await p.locator('.chm-ch').count(), 10);
   assert.equal(await p.locator('#chm-demo-list li').count(), 12);
@@ -5198,6 +5252,7 @@ check('World models: nav entry, eleven chapters, thirteen live demos, chemistry 
   await p.waitForFunction(() => window.MOLASTRIA_WM_READY);
   const settle = () => p.waitForTimeout(300);
   const painted = () => p.evaluate(() => [...document.querySelectorAll('#chm-panel canvas')].every((c) => { const d = c.getContext('2d').getImageData(0, 0, c.width, c.height).data; for (let i = 3; i < d.length; i += 4) if (d[i]) return true; return false; }));
+  await ensureMega(p);
   assert.equal(await p.getAttribute('.cr-header a[data-id=world]', 'aria-current'), 'page', 'the nav entry is current');
   assert.equal(await p.locator('.chm-ch').count(), 11);
   assert.equal(await p.locator('#chm-demo-list li').count(), 13);
@@ -5252,6 +5307,7 @@ check('Artificial catalysts: nav entry, ten chapters, fourteen live demos, overv
   await p.waitForFunction(() => window.MOLASTRIA_CAT_READY);
   const settle = () => p.waitForTimeout(300);
   const painted = () => p.evaluate(() => [...document.querySelectorAll('#chm-panel canvas')].every((c) => { const d = c.getContext('2d').getImageData(0, 0, c.width, c.height).data; for (let i = 3; i < d.length; i += 4) if (d[i]) return true; return false; }));
+  await ensureMega(p);
   assert.equal(await p.getAttribute('.cr-header a[data-id=catalyst]', 'aria-current'), 'page', 'the nav entry is current');
   assert.equal(await p.locator('.chm-ch').count(), 10);
   assert.equal(await p.locator('#chm-demo-list li').count(), 14);
@@ -5306,6 +5362,7 @@ check('AI protein design: nav entry, eleven chapters, twelve live demos, results
   await p.waitForFunction(() => window.MOLASTRIA_PD_READY);
   const settle = () => p.waitForTimeout(300);
   const painted = () => p.evaluate(() => [...document.querySelectorAll('#chm-panel canvas')].every((c) => { const d = c.getContext('2d').getImageData(0, 0, c.width, c.height).data; for (let i = 3; i < d.length; i += 4) if (d[i]) return true; return false; }));
+  await ensureMega(p);
   assert.equal(await p.getAttribute('.cr-header a[data-id=protein]', 'aria-current'), 'page', 'the nav entry is current');
   assert.equal(await p.locator('.chm-ch').count(), 11);
   assert.equal(await p.locator('#chm-demo-list li').count(), 12);
@@ -5362,6 +5419,7 @@ check('NMR: nav entry, eleven parts, eight method families, timeline, five worki
   const p = await open();
   await go(p, '/nmr/index.html');
   const settle = () => p.waitForTimeout(120); // demos redraw on the next animation frame
+  await ensureMega(p);
   assert.equal(await p.getAttribute('.cr-header a[data-id=nmr]', 'aria-current'), 'page', 'the NMR nav entry is current');
   assert.equal(await p.locator('.nmr-level').count(), 3);
   assert.equal(await p.locator('.fs-pillar').count(), 11);
@@ -5426,6 +5484,7 @@ check('NMR: nav entry, eleven parts, eight method families, timeline, five worki
 check('U of T zone and company map: nav entries, graph, filters, cross-links both ways, English', async () => {
   const p = await open();
   await go(p, '/toronto/index.html');
+  await ensureMega(p);
   assert.equal(await p.getAttribute('.cr-header a[data-id=toronto]', 'aria-current'), 'page', 'the U of T nav entry is current');
   const orgs = await p.evaluate(() => window.MOLASTRIA_UOFT.orgs.length);
   assert.equal(await p.locator('.to-org').count(), orgs);
@@ -5440,6 +5499,7 @@ check('U of T zone and company map: nav entries, graph, filters, cross-links bot
   await p.click('#o-cel .to-chip[href$="#co-meta"]');
   await p.waitForURL(/industry\/index\.html#co-meta$/);
   await p.waitForSelector('#co-meta.is-target');
+  await ensureMega(p);
   assert.equal(await p.getAttribute('.cr-header a[data-id=industry]', 'aria-current'), 'page', 'the company map nav entry is current');
   const total = await p.evaluate(() => window.MOLASTRIA_IND.companies.length);
   assert.ok(total >= 80);
@@ -5471,6 +5531,7 @@ check('U of T zone and company map: nav entries, graph, filters, cross-links bot
 check('News explainers: nav entry, item list and filter, six explainers with key numbers, eight working demos, briefs, English', async () => {
   const p = await open();
   await go(p, '/news/index.html');
+  await ensureMega(p);
   assert.equal(await p.getAttribute('.cr-header a[data-id=news]', 'aria-current'), 'page', 'the news nav entry is current');
   assert.equal(await p.locator('.nw-card').count(), 6);
   assert.equal(await p.locator('.nw-item').count(), 6);
@@ -5554,6 +5615,7 @@ check('Chemistry Disciplines: nav entry, fourteen halls, map, every chapter and 
   const demoErrors = [];
   p.on('console', (m) => { if (m.type() === 'error') demoErrors.push(m.text()); });
   await go(p, '/chemistry/index.html');
+  await ensureMega(p);
   assert.equal(await p.getAttribute('.cr-header a[data-id=chemistry]', 'aria-current'), 'page', 'the chemistry nav entry is current');
   assert.equal(await p.locator('a.chm-card').count(), 14, 'fourteen halls, all links');
   assert.equal(await p.locator('.chm-card.is-soon').count(), 0);
@@ -5626,6 +5688,7 @@ check('Spectra Hall practice: three NMR problems, hidden solutions, redrawn spec
 check('Spectra Hall: nav entry, 91 methods, Core default, filter and search, a method opens with drawn spectra, atlas, references, English', async () => {
   const p = await open();
   await go(p, '/spectra/index.html');
+  await ensureMega(p);
   assert.equal(await p.getAttribute('.cr-header a[data-id=spectra]', 'aria-current'), 'page', 'the Spectra Hall nav entry is current');
   assert.equal(await p.getAttribute('#sp-fams button[data-fam=core]', 'aria-pressed'), 'true', 'Core filter is active by default');
   assert.equal(await p.locator('.sp-card').count(), 33, 'Core filter shows 33 methods by default');
@@ -5713,6 +5776,7 @@ check('quantum biology: under Quantum Carnival, seven directions, evidence ledge
   await go(p, '/quantum/biology/index.html');
   const setRange = (sel, v) => p.$eval(sel, (el, val) => { el.value = val; el.dispatchEvent(new Event('input', { bubbles: true })); }, String(v));
   assert.equal(await p.getAttribute('body', 'data-section'), 'quantum', 'part of Quantum Carnival');
+  await ensureMega(p);
   assert.equal(await p.locator('.cr-header a[data-id=quantumbio]').count(), 0, 'no nav entry of its own');
   assert.equal(await p.getAttribute('.cr-header a[data-id=quantum]', 'aria-current'), 'page', 'the 量子嘉年华 entry is current');
   assert.equal(await p.getAttribute('#qb-crumbs a', 'href'), '../index.html', 'breadcrumb back to the hub');
