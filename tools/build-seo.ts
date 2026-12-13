@@ -148,12 +148,24 @@ a{color:var(--accent-text)}
 .sg-main{min-width:0}
 .sg-tools{display:flex;gap:14px;align-items:center;justify-content:space-between;border-bottom:1px solid var(--line);padding-bottom:12px;flex-wrap:wrap}
 .sg-tools a{font-size:12.5px;font-weight:600}
+.sg-actions{display:inline-flex;align-items:center;gap:8px;flex-wrap:wrap}
+.sg-actions .sg-en-link{color:var(--accent-text);text-decoration:none}
+.sg-actions .sg-en-link:hover{text-decoration:underline}
+.sg-actions .sg-sep{color:var(--faint);user-select:none}
+:root[lang=en] .en-only.sg-handoff{display:flex;align-items:center;justify-content:space-between;gap:12px 18px;margin:14px 0 4px;padding:11px 16px;border-left:4px solid var(--gold);border-radius:0 4px 4px 0;background:var(--gold-soft);color:var(--ink-2)}
+.sg-handoff-copy{min-width:0;line-height:1.45}
+.sg-handoff-title{margin:0;font-size:13px;font-weight:650;color:var(--ink)}
+.sg-handoff-desc{margin:2px 0 0;font-size:12.5px;color:var(--muted)}
+.sg-handoff-btn{flex-shrink:0;display:inline-flex;align-items:center;gap:6px;padding:8px 14px;border-radius:6px;background:var(--accent);color:var(--accent-ink);font-size:12.5px;font-weight:600;line-height:1.2;text-decoration:none;white-space:nowrap;transition:background .15s}
+.sg-handoff-btn:hover{background:var(--accent-hover);color:var(--accent-ink);text-decoration:none}
+.sg-handoff-btn:focus-visible{outline:2.5px solid var(--gold);outline-offset:2px}
 .sg-pager{display:flex;justify-content:space-between;gap:12px;border-top:1px solid var(--line);margin-top:26px;padding-top:16px}
 .sg-pager a{display:grid;gap:2px;max-width:46%;padding:10px 14px;border:1px solid var(--line);border-radius:6px;background:var(--surface);text-decoration:none;color:var(--ink)}
 .sg-pager a small{color:var(--muted);font-size:11.5px}
 .sg-pager a:last-child{text-align:right;margin-left:auto}
 .sg-foot{grid-column:1/-1;border-top:1px solid var(--line);padding-top:16px;font-size:12px;color:var(--muted)}
 @media(max-width:900px){.sg{grid-template-columns:1fr;padding:20px 16px 48px;gap:16px}.sg-toc{position:static;max-height:none;border-right:0;border-bottom:1px solid var(--line);padding:0 0 12px}.sg-toc ol{grid-template-columns:1fr 1fr}}
+@media(max-width:600px){:root[lang=en] .en-only.sg-handoff{flex-direction:column;align-items:flex-start;padding:10px 12px}}
 ${guideCss}`;
 await write("guide/guide.css", guideCss);
 
@@ -181,8 +193,8 @@ for (const [i, g] of guides.entries()) {
   const body = `<main class="sg">
 ${toc(i)}
 <div class="sg-main">
-  <div class="sg-tools"><nav class="sg-crumbs" aria-label="位置"><a href="../index.html">首页</a><span>/</span><a href="index.html">说明讲解手册</a><span>/</span><span>${esc(LABELS[i] || g.title)}</span></nav><a href="../manual/index.html#${esc(g.id)}">在阅读器中打开 <i class="ico-ext" aria-hidden="true"></i></a></div>
-  <p class="en-only" translate="no">This chapter is written in Chinese. Your browser’s translate feature gives a full English version.</p>
+  <div class="sg-tools"><nav class="sg-crumbs" aria-label="位置"><a href="../index.html">首页</a><span>/</span><a href="index.html">说明讲解手册</a><span>/</span><span>${esc(LABELS[i] || g.title)}</span></nav><div class="sg-actions"><a class="sg-en-link" href="../manual/index.html?lang=en#${esc(g.id)}" translate="no">English edition</a><span class="sg-sep" aria-hidden="true">·</span><a class="sg-reader-link" href="../manual/index.html#${esc(g.id)}">在阅读器中打开 <i class="ico-ext" aria-hidden="true"></i></a></div></div>
+  <section class="en-only sg-handoff" aria-label="English edition notice" translate="no"><div class="sg-handoff-copy"><p class="sg-handoff-title">Full English edition available</p><p class="sg-handoff-desc">This static archive page is in Chinese. Open this exact chapter in the bilingual reader.</p></div><a class="sg-handoff-btn" href="../manual/index.html?lang=en#${esc(g.id)}">Read this chapter in English <span aria-hidden="true">↗</span></a></section>
   <article class="guide-article">
 ${html}
   </article>
@@ -202,7 +214,7 @@ await write("guide/index.html", page({
   rel: "../", path: "guide/", section: "manual", css: ["theme-auto.css", "guide/guide.css"],
   title: `计算化学数据库说明讲解手册（${guides.length} 章）· ${NAME}`,
   description: `从化合物、量子化学基准、晶体材料、生物大分子、药物、光谱到机器学习数据集与计算软件，${guides.length} 章讲解帮你判断该去哪个数据库、能拿到什么、边界在哪里。`,
-  body: `<main class="sg">${toc(-1)}<div class="sg-main"><div class="sg-tools"><nav class="sg-crumbs" aria-label="位置"><a href="../index.html">首页</a><span>/</span><span>说明讲解手册</span></nav><a href="../manual/index.html">在阅读器中打开 <i class="ico-ext" aria-hidden="true"></i></a></div><p class="en-only" translate="no">This static archive is written in Chinese. <a href="../manual/index.html">Open the bilingual reader</a> for the full English edition.</p><article class="guide-article"><h1>计算化学数据库说明讲解手册</h1><p class="lead">一百零三个数据库与资源入口，按研究问题分层讲解：先分清去哪一层，再决定用哪个库。下面是全部 ${guides.length} 章。</p><ol>${guides.map((g, i) => `<li><a href="${esc(g.id)}.html">${esc(LABELS[i] || g.title)}</a> — ${esc(g.title)}</li>`).join("")}</ol></article></div><footer class="sg-foot">材料版本 ${esc(content.date)}。</footer></main>`,
+  body: `<main class="sg">${toc(-1)}<div class="sg-main"><div class="sg-tools"><nav class="sg-crumbs" aria-label="位置"><a href="../index.html">首页</a><span>/</span><span>说明讲解手册</span></nav><div class="sg-actions"><a class="sg-en-link" href="../manual/index.html?lang=en" translate="no">English edition</a><span class="sg-sep" aria-hidden="true">·</span><a class="sg-reader-link" href="../manual/index.html">在阅读器中打开 <i class="ico-ext" aria-hidden="true"></i></a></div></div><section class="en-only sg-handoff" aria-label="English edition notice" translate="no"><div class="sg-handoff-copy"><p class="sg-handoff-title">Full English edition available</p><p class="sg-handoff-desc">This static archive is written in Chinese. Open the bilingual reader for all ${guides.length} chapters in English.</p></div><a class="sg-handoff-btn" href="../manual/index.html?lang=en">Read handbook in English <span aria-hidden="true">↗</span></a></section><article class="guide-article"><h1>计算化学数据库说明讲解手册</h1><p class="lead">一百零三个数据库与资源入口，按研究问题分层讲解：先分清去哪一层，再决定用哪个库。下面是全部 ${guides.length} 章。</p><ol>${guides.map((g, i) => `<li><a href="${esc(g.id)}.html">${esc(LABELS[i] || g.title)}</a> — ${esc(g.title)}</li>`).join("")}</ol></article></div><footer class="sg-foot">材料版本 ${esc(content.date)}。</footer></main>`,
   jsonld: [{ "@context": "https://schema.org", "@type": "CollectionPage", name: "计算化学数据库说明讲解手册", inLanguage: "zh-CN", url: SITE + "guide/", hasPart: guides.map((g) => ({ "@type": "TechArticle", headline: g.title, url: `${SITE}guide/${g.id}.html` })) }, crumbs([["首页", ""], ["说明讲解手册", "guide/"]])],
 }));
 
@@ -263,7 +275,7 @@ await write("resources/index.html", page({
   rel: "../", path: "resources/", section: "search", css: ["resources/resources.css"],
   title: `计算化学资源目录：数据库、软件、教程与论文 · ${NAME}`,
   description: `${items.length} 条去重后的计算化学资源：${content.resources.length} 个数据库与研究资源、量化与分子模拟软件、Sobereva 与计算化学公社教程、arXiv 预印本、期刊论文与 GitHub 开源项目。`,
-  body: `<main class="rs"><nav class="rs-crumbs" aria-label="位置"><a href="../index.html">首页</a> / 资源目录</nav><h1>计算化学资源目录</h1><p class="lead">${items.length} 条去重后的资源，快照日期 ${esc(DATA_DATE)}。按类型浏览，或回到 <a href="../index.html">统一搜索</a>、<a href="../hub/network.html">网状查询</a>。</p><ul class="rs-types">${typeOrder.map((t) => `<li><a href="${SLUG[t] || t}.html">${esc(TYPES[t])}<span>${byType.get(t)!.length}</span></a></li>`).join("")}</ul><h2>数据库与研究资源（ChemDB Atlas · ${content.resources.length} 条）</h2>${[...atlasCats.entries()].map(([c, arr]) => `<h2>${esc(c)} <small class="muted">${arr.length}</small></h2><ul class="rs-list">${arr.map((r) => `<li><a href="${esc(r.url)}" target="_blank" rel="noopener">${esc(r.name)}</a><small>${esc(r.access)}</small><p>${esc(r.description)}</p></li>`).join("")}</ul>`).join("")}<p class="rs-foot">讲解手册见 <a href="../guide/index.html">${guides.length} 章讲解</a>。</p></main>`,
+  body: `<main class="rs"><nav class="rs-crumbs" aria-label="位置"><a href="../index.html">首页</a> / 资源目录</nav><h1>计算化学资源目录</h1><p class="lead">${items.length} 条去重后的资源，快照日期 ${esc(DATA_DATE)}。按类型浏览，或回到 <a href="../index.html">统一搜索</a>、<a href="../hub/network.html">网状查询</a>。</p><ul class="rs-types">${typeOrder.map((t) => `<li><a href="${SLUG[t] || t}.html">${esc(TYPES[t])}<span>${byType.get(t)!.length}</span></a></li>`).join("")}</ul><h2>数据库与研究资源（ChemDB Atlas · ${content.resources.length} 条）</h2>${[...atlasCats.entries()].map(([c, arr]) => `<h2>${esc(c)} <small class="muted">${arr.length}</small></h2><ul class="rs-list">${arr.map((r) => `<li><a href="${esc(r.url)}" target="_blank" rel="noopener">${esc(r.name)}</a><small>${esc(r.access)}</small><p>${esc(r.description)}</p></li>`).join("")}</ul>`).join("")}<p class="rs-foot">讲解手册见 <a href="../manual/index.html">${guides.length} 章讲解</a>。</p></main>`,
   jsonld: [{ "@context": "https://schema.org", "@type": "CollectionPage", name: "计算化学资源目录", inLanguage: "zh-CN", url: SITE + "resources/", numberOfItems: items.length }, crumbs([["首页", ""], ["资源目录", "resources/"]])],
 }));
 
@@ -389,8 +401,8 @@ await write("404.html", `<!doctype html>
 </html>
 `);
 const urls = [
-  ["", "1.0", "weekly"], ["lab/", "0.9", "weekly"], ["meta/", "0.8", "monthly"], ["models/", "0.8", "weekly"], ["train/", "0.9", "weekly"], ["radar/", "0.8", "weekly"], ["research-atlas/", "0.8", "monthly"], ["open-chem-index/", "0.8", "weekly"], ["qchem/", "0.8", "monthly"], ["download/", "0.8", "monthly"], ["about/", "0.5", "yearly"], ["pro/", "0.7", "monthly"], ["pro/terms.html", "0.2", "yearly"], ["pro/refund.html", "0.2", "yearly"], ["pro/privacy.html", "0.2", "yearly"], ["resources/", "0.9", "weekly"], ["guide/", "0.8", "monthly"],
-  ["manual/", "0.8", "monthly"], ["journals/", "0.8", "monthly"], ["scimodels/", "0.8", "monthly"], ["videos/", "0.8", "monthly"], ["fundamental-science/", "0.8", "monthly"], ["fundamental-science/math/", "0.8", "monthly"], ["digest/", "0.8", "weekly"], ["atlas/", "0.8", "monthly"], ["hub/", "0.7", "weekly"], ["hub/network.html", "0.6", "monthly"],
+  ["", "1.0", "weekly"], ["lab/", "0.9", "weekly"], ["meta/", "0.8", "monthly"], ["models/", "0.8", "weekly"], ["train/", "0.9", "weekly"], ["radar/", "0.8", "weekly"], ["research-atlas/", "0.8", "monthly"], ["open-chem-index/", "0.8", "weekly"], ["qchem/", "0.8", "monthly"], ["download/", "0.8", "monthly"], ["about/", "0.5", "yearly"], ["pro/", "0.7", "monthly"], ["pro/terms.html", "0.2", "yearly"], ["pro/refund.html", "0.2", "yearly"], ["pro/privacy.html", "0.2", "yearly"], ["resources/", "0.9", "weekly"], ["guide/", "0.7", "monthly"],
+  ["manual/", "0.9", "monthly"], ["journals/", "0.8", "monthly"], ["scimodels/", "0.8", "monthly"], ["videos/", "0.8", "monthly"], ["fundamental-science/", "0.8", "monthly"], ["fundamental-science/math/", "0.8", "monthly"], ["digest/", "0.8", "weekly"], ["atlas/", "0.8", "monthly"], ["hub/", "0.7", "weekly"], ["hub/network.html", "0.6", "monthly"],
   ["api/", "0.7", "monthly"],
   ["quantum/", "0.8", "monthly"],
   ["quantum/biology/", "0.8", "monthly"],

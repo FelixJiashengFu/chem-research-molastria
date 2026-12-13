@@ -179,7 +179,9 @@ jobs:
           deno test --allow-read tools/chat-test.mjs
           node --test tools/chat-core-test.mjs
       - name: Rebuild SEO pages and sitemap
-        run: deno run --allow-read --allow-write tools/build-seo.ts
+        run: |
+          deno run --allow-read --allow-write tools/build-seo.ts
+          node --test tools/seo-sync-test.mjs
       - name: Teaching-video covers (never fails the build; gone videos show as warnings)
         run: node tools/video-thumbs.mjs --check
       - uses: actions/configure-pages@983d7736d9b0ae728b81ab479565c72886d7745b # v5.0.0

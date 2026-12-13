@@ -2710,15 +2710,34 @@ check('home hero: the book of figures draws a real plot for each of its plates, 
   await dl.waitForFunction(() => document.querySelectorAll('#guide-toc [data-guide]').length === 25 && document.getElementById('guide-article')?.lang === 'en');
   assert.equal(await dl.locator('#guide-toc [data-guide]').count(), 25);
   assert.doesNotMatch(await dl.textContent('#guide-toc'), HAN, 'all 25 chapter titles are in English');
-  // Static guide archive reflects all 25 chapters, shows English notice banner, and links to ../manual/index.html
+  // Static guide archive reflects all 25 chapters, shows English handoff banner, and links to ../manual/index.html
   await go(dl, '/guide/index.html?lang=en');
   assert.equal(await dl.locator('.sg-toc li').count(), 25, 'static guide TOC lists all 25 chapters');
   assert.equal(await dl.locator('.guide-article ol li').count(), 25, 'static guide index lists all 25 chapters');
-  assert.equal(await dl.getAttribute('.sg-tools > a', 'href'), '../manual/index.html');
-  assert.equal(await dl.isVisible('.en-only'), true, 'static guide index displays English notice banner');
+  assert.equal(await dl.getAttribute('.sg-tools .sg-en-link', 'href'), '../manual/index.html?lang=en');
+  assert.equal(await dl.getAttribute('.sg-tools .sg-reader-link', 'href'), '../manual/index.html');
+  assert.equal(await dl.isVisible('.en-only.sg-handoff'), true, 'static guide index displays English handoff banner');
+  assert.equal(await dl.getAttribute('.sg-handoff-btn', 'href'), '../manual/index.html?lang=en');
+  // Chinese view without ?lang=en still exposes the always-visible English edition link in .sg-tools
+  await go(dl, '/guide/p12-cat10a.html?lang=zh');
+  assert.equal(await dl.isVisible('.sg-tools .sg-en-link'), true, 'English edition toolbar link is visible without ?lang=en');
+  assert.equal(await dl.getAttribute('.sg-tools .sg-en-link', 'href'), '../manual/index.html?lang=en#p12-cat10a');
+  // English view shows compact handoff banner (no browser-translation notice) and opens Chapter 14 in English
   await go(dl, '/guide/p12-cat10a.html?lang=en');
-  assert.equal(await dl.getAttribute('.sg-tools > a', 'href'), '../manual/index.html#p12-cat10a');
-  assert.equal(await dl.isVisible('.en-only'), true, 'static chapter page displays English notice banner');
+  assert.equal(await dl.getAttribute('.sg-tools .sg-en-link', 'href'), '../manual/index.html?lang=en#p12-cat10a');
+  assert.equal(await dl.getAttribute('.sg-tools .sg-reader-link', 'href'), '../manual/index.html#p12-cat10a');
+  assert.equal(await dl.isVisible('.en-only.sg-handoff'), true, 'static chapter page displays English handoff banner');
+  assert.doesNotMatch(await dl.textContent('.en-only.sg-handoff'), /browser.?s translate feature/i);
+  assert.equal(await dl.getAttribute('.sg-handoff-btn', 'href'), '../manual/index.html?lang=en#p12-cat10a');
+  await Promise.all([dl.waitForURL(/\/manual\/index\.html\?lang=en#p12-cat10a$/), dl.click('.sg-handoff-btn')]);
+  await dl.waitForFunction(() => document.getElementById('guide-article')?.lang === 'en' && /14 \/ 25/.test(document.getElementById('reader-progress')?.textContent || ''));
+  // Mesh Query and Resource Directory footers route handbook links to ../manual/index.html
+  await go(dl, '/hub/network.html');
+  assert.equal(await dl.locator('footer a[href="../guide/index.html"]').count(), 0, 'network.html footer has no legacy guide link');
+  assert.equal(await dl.locator('footer a[href="../manual/index.html"]').count(), 1, 'network.html footer routes handbook to manual');
+  await go(dl, '/resources/index.html');
+  assert.equal(await dl.locator('a[href="../guide/index.html"]').count(), 0, 'resources/index.html has no legacy guide link');
+  assert.equal(await dl.locator('.rs-foot a[href="../manual/index.html"]').count(), 1, 'resources/index.html footer routes handbook to manual');
   await finish(dl);
   // By itself the page turns after a while.
   const a = await open({ viewport: { width: 1440, height: 900 } });
