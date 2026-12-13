@@ -3,7 +3,7 @@
 <head>
   <meta charset="utf-8">
   <meta name="viewport" content="width=device-width,initial-scale=1">
-  <meta name="description" content="MolAstria 计算工作台：在浏览器里读写九种结构格式、搭晶体和表面、写反应路径（扫描、过渡态、IRC、NEB）的输入并画能量曲线、生成和归簇构象、标 R/S 和 E/Z、画分子轨道和电子密度、Hirshfeld 面和指纹图、IGM / IGMH / IRI 弱相互作用图、读红外拉曼紫外光谱和优化收敛、批量写输入和作业脚本。功能清单参照 Ester Studio，代码是 MolAstria 自己按公开的格式和文献写的。">
+  <meta name="description" content="MolAstria 计算工作台：在浏览器里读写九种结构格式、搭晶体和表面、用 CHGNet 和 MACE-MP 做周期晶体单点和弛豫、写反应路径（扫描、过渡态、IRC、NEB）的输入并画能量曲线、生成和归簇构象、标 R/S 和 E/Z、画分子轨道和电子密度、Hirshfeld 面和指纹图、IGM / IGMH / IRI 弱相互作用图、读红外拉曼紫外光谱和优化收敛、批量写输入和作业脚本。功能清单参照 Ester Studio，代码是 MolAstria 自己按公开的格式和文献写的。">
   <meta name="theme-color" content="#173f34">
   <title>计算工作台 · 结构、路径、构象、轨道和弱相互作用 · MolAstria</title>
   <link rel="icon" href="../favicon.svg" type="image/svg+xml">
@@ -15,6 +15,7 @@
   <link rel="stylesheet" href="../viewer/mol3d.css">
   <link rel="stylesheet" href="workbench.css">
   <link rel="stylesheet" href="../code/thermo.css">
+  <link rel="stylesheet" href="materials.css">
   <script src="../shared-nav.js" defer></script>
   <script src="../shared-live.js" defer></script>
   <script src="../shared-widgets.js" defer></script>
@@ -32,6 +33,9 @@
   <script src="wb-tab-path.js" defer></script>
   <script src="wb-tab-wfn.js" defer></script>
   <script src="wb-tab-spec.js" defer></script>
+  <script src="../pay/config.js" defer></script>
+  <script src="materials-core.js" defer></script>
+  <script src="wb-materials.js" defer></script>
   <script src="workbench.js" defer></script>
 </head>
 <body data-section="workbench" class="js-render">

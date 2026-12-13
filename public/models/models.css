@@ -1,3 +1,5 @@
+.md-materials-link{font-weight:600;color:var(--accent-text)}
+:root[lang=en] .md-materials-link [lang=zh],:root:not([lang=en]) .md-materials-link [lang=en]{display:none}
 /* 量子化学模型接口：只用 shared-nav.css 的颜色与字体变量，深色模式自动生效。 */
 *{box-sizing:border-box}
 html{scroll-behavior:smooth;scroll-padding-top:calc(var(--cr-nav-height,64px) + 16px)}

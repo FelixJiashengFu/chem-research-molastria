@@ -11,7 +11,8 @@
 
   const SYMBOLS = ('H He Li Be B C N O F Ne Na Mg Al Si P S Cl Ar K Ca Sc Ti V Cr Mn Fe Co Ni Cu Zn Ga Ge As Se Br Kr '
     + 'Rb Sr Y Zr Nb Mo Tc Ru Rh Pd Ag Cd In Sn Sb Te I Xe Cs Ba La Ce Pr Nd Pm Sm Eu Gd Tb Dy Ho Er Tm Yb Lu '
-    + 'Hf Ta W Re Os Ir Pt Au Hg Tl Pb Bi Po At Rn').split(' ');
+    + 'Hf Ta W Re Os Ir Pt Au Hg Tl Pb Bi Po At Rn Fr Ra Ac Th Pa U Np Pu Am Cm Bk Cf Es Fm Md No Lr '
+    + 'Rf Db Sg Bh Hs Mt Ds Rg Cn Nh Fl Mc Lv Ts Og').split(' ');
   const ZOF = Object.fromEntries(SYMBOLS.map((s, i) => [s, i + 1]));
   const BOHR = 0.529177210903; // Å per bohr (CODATA 2018)
   const HARTREE_KCAL = 627.509474, HARTREE_EV = 27.211386245988, HARTREE_KJ = 2625.4996394799;
@@ -50,6 +51,7 @@
     return frames.map((f) => ({
       a: f.atoms.map((a) => [a.el, a.x, a.y, a.z, a.frozen ? 1 : 0]),
       c: f.cell || null,
+      ...(f.crystalWarning ? { crystalWarning: true } : {}),
       e: Number.isFinite(f.energy) ? f.energy : null,
       t: f.comment || '',
       ...(f.ff && Number.isFinite(f.energy) ? { ff: f.ff } : {}),
@@ -72,7 +74,7 @@
         if (!Number.isFinite(volume) || volume === 0) throw new Error('project:cell');
       }
       const energy = Number.isFinite(f.e) ? f.e : null;
-      return { atoms, cell, energy, comment: typeof f.t === 'string' ? f.t : '', ...(energy !== null && typeof f.ff === 'string' ? { ff: f.ff } : {}) };
+      return { ...(f.crystalWarning ? { crystalWarning: true } : {}), atoms, cell, energy, comment: typeof f.t === 'string' ? f.t : '', ...(energy !== null && typeof f.ff === 'string' ? { ff: f.ff } : {}) };
     });
   }
 
@@ -178,7 +180,9 @@
     if (/^\s*#[a-z ]/im.test(t) && /^\s*-?\d+\s+\d+\s*$/m.test(t)) return 'gjf';
     const lines = t.replace(/\r/g, '').split('\n');
     if (/^\s*\d+\s*$/.test(lines[0] || '')) return 'xyz';
-    if (lines.length > 3 && /^\s*\d+(\.\d+)?\s*$/.test(lines[1] || '') && lines.slice(2, 5).every((l) => (l.trim().split(/\s+/).length === 3 && l.trim().split(/\s+/).every((v) => Number.isFinite(Number(v)))))) return 'poscar';
+    const scale = (lines[1] || '').trim().split(/\s+/).map(Number);
+    if (lines.length >= 8 && [1, 3].includes(scale.length) && scale.every(v => Number.isFinite(v) && v !== 0)
+        && lines.slice(2, 5).every((l) => (l.trim().split(/\s+/).length === 3 && l.trim().split(/\s+/).every((v) => Number.isFinite(Number(v)))))) return 'poscar';
     if (lines.length > 6 && /^\s*-?\d+\s+-?\d+\.\d+\s+-?\d+\.\d+\s+-?\d+\.\d+/.test(lines[2] || '')) return 'cube';
     return 'xyz';
   }
@@ -278,43 +282,59 @@
     if (parts.length !== 3) return null;
     const rows = parts.map((p) => {
       const r = [0, 0, 0, 0];
-      const re = /([+-]?)(\d*\.?\d+(?:\/\d+)?)?\*?([xyz])?/g;
-      let m, any = false;
-      while ((m = re.exec(p)) && m[0]) {
-        any = true;
+      // Match each term in full. A partially parsed operation must not create a different crystal.
+      const re = /([+-]?)(?:(\d*\.?\d+(?:\/\d+)?)(?:\*?([xyz]))?|([xyz]))/y;
+      if (!p) return null;
+      while (re.lastIndex < p.length) {
+        const start = re.lastIndex, m = re.exec(p);
+        if (!m || (start && !m[1])) return null;
         const sign = m[1] === '-' ? -1 : 1;
         const v = m[2] ? (m[2].includes('/') ? m[2].split('/').reduce((a, b) => a / b) : Number(m[2])) : 1;
-        if (m[3]) r['xyz'.indexOf(m[3])] += sign * (m[2] ? v : 1);
+        if (!Number.isFinite(v)) return null;
+        if (m[3] || m[4]) r['xyz'.indexOf(m[3] || m[4])] += sign * v;
         else r[3] += sign * v;
       }
-      return any ? r : null;
+      return r;
     });
-    return rows.every(Boolean) ? rows : null;
+    return rows.every(row => row && row.slice(0, 3).every(Number.isInteger)) && Math.abs(det3(rows)) === 1 ? rows : null;
   }
   function cifLoops(t) {
     const lines = t.replace(/\r/g, '').split('\n'), loops = [], tags = {};
+    if (lines.filter(s => /^\s*data_/i.test(s)).length > 1) throw new Error('cif:atoms');
     for (let i = 0; i < lines.length; i++) {
       const l = lines[i].trim();
       if (/^loop_/i.test(l)) {
         const head = [];
         let j = i + 1;
-        while (j < lines.length && lines[j].trim().startsWith('_')) head.push(lines[j++].trim().split(/\s+/)[0].toLowerCase());
-        const rows = [];
-        let buf = [];
         while (j < lines.length) {
           const s = lines[j].trim();
-          if (!s || s.startsWith('_') || /^loop_|^data_/i.test(s)) break;
-          if (!s.startsWith('#')) {
-            buf.push(...(s.match(/'[^']*'|"[^"]*"|\S+/g) || []).map((v) => v.replace(/^['"]|['"]$/g, '')));
-            while (buf.length >= head.length) rows.push(buf.splice(0, head.length));
+          if (s.startsWith('_')) head.push(s.split(/\s+/)[0].toLowerCase());
+          else if (s && !s.startsWith('#')) break;
+          j++;
+        }
+        if (!head.length || new Set(head).size !== head.length) throw new Error('cif:atoms');
+        const rows = [];
+        const buf = [];
+        while (j < lines.length) {
+          const s = lines[j].trim();
+          if (s.startsWith('_') || /^loop_|^data_|^stop_/i.test(s)) break;
+          for (const token of s.match(/'[^']*'|"[^"]*"|\S+/g) || []) {
+            if (token.startsWith('#')) break;
+            buf.push(token.replace(/^['"]|['"]$/g, ''));
+            if (buf.length === head.length) rows.push(buf.splice(0));
           }
           j++;
         }
+        if (buf.length) throw new Error('cif:atoms');
         loops.push({ head, rows });
         i = j - 1;
       } else if (l.startsWith('_')) {
         const m = /^(\S+)\s+(.+)$/.exec(l);
-        if (m) tags[m[1].toLowerCase()] = m[2].replace(/^['"]|['"]$/g, '');
+        if (m) {
+          const key = m[1].toLowerCase();
+          if (Object.hasOwn(tags, key) && /^_(cell|space_group|symmetry)/.test(key)) throw new Error('cif:cell');
+          tags[key] = m[2].replace(/\s+#.*$/, '').trim().replace(/^['"]|['"]$/g, '');
+        }
       }
     }
     return { loops, tags };
@@ -322,66 +342,102 @@
   function readCif(t) {
     const { loops, tags } = cifLoops(t);
     const p = ['_cell_length_a', '_cell_length_b', '_cell_length_c', '_cell_angle_alpha', '_cell_angle_beta', '_cell_angle_gamma'].map((k) => num(tags[k]));
-    if (!p.slice(0, 3).every(Number.isFinite)) throw new Error('cif:cell');
-    const cell = cellFromParams(p[0], p[1], p[2], Number.isFinite(p[3]) ? p[3] : 90, Number.isFinite(p[4]) ? p[4] : 90, Number.isFinite(p[5]) ? p[5] : 90);
-    const opLoop = loops.find((L) => L.head.some((h) => /_symmetry_equiv_pos_as_xyz|_space_group_symop_operation_xyz/.test(h)));
+    if (!p.every(v => Number.isFinite(v) && v > 0) || p.slice(3).some(v => v >= 180)) throw new Error('cif:cell');
+    const cell = cellFromParams(...p);
+    if (!Number.isFinite(det3(cell)) || det3(cell) <= 0) throw new Error('cif:cell');
+    const isOp = h => ['_symmetry_equiv_pos_as_xyz', '_space_group_symop_operation_xyz', '_space_group_symop.operation_xyz'].includes(h);
+    const opLoops = loops.filter(L => L.head.some(isOp));
+    if (opLoops.length > 1) throw new Error('cif:atoms');
+    const [opLoop] = opLoops;
     let ops = [];
     if (opLoop) {
-      const k = opLoop.head.findIndex((h) => /_as_xyz|_operation_xyz/.test(h));
+      const k = opLoop.head.findIndex(isOp);
+      if (opLoop.rows.length > 192) throw new Error('cif:atoms');
       ops = opLoop.rows.map((r) => symop(r[k])).filter(Boolean);
     }
+    const groups = ['_space_group_it_number', '_symmetry_int_tables_number', '_space_group_name_h-m_alt',
+      '_space_group_name_h-m', '_symmetry_space_group_name_h-m', '_space_group_name_hall', '_symmetry_space_group_name_hall'];
+    const nonP1 = groups.some(k => tags[k] && !/^(?:1|p\s*1)$/i.test(tags[k]));
+    const hasIdentity = ops.some(op => op.every((r, i) => r.every((v, j) => v === (i === j ? 1 : 0))));
+    let lossy = (nonP1 && ops.length < 2) || Object.keys(tags).some(isOp) ||
+      (opLoop && (!hasIdentity || ops.length !== opLoop.rows.length));
     if (!ops.length) ops = [symop('x,y,z')];
-    const at = loops.find((L) => L.head.includes('_atom_site_fract_x'));
-    if (!at) throw new Error('cif:atoms');
+    const sites = loops.filter(L => L.head.includes('_atom_site_fract_x'));
+    if (sites.length !== 1) throw new Error('cif:atoms');
+    const [at] = sites;
     const col = (n) => at.head.indexOf(n);
     const ix = col('_atom_site_fract_x'), iy = col('_atom_site_fract_y'), iz = col('_atom_site_fract_z');
-    const it = col('_atom_site_type_symbol'), il = col('_atom_site_label'), io = col('_atom_site_occupancy');
-    const inv = inv3(cell), atoms = [];
+    const it = col('_atom_site_type_symbol'), il = col('_atom_site_label');
+    const occ = ['_atom_site_occupancy', '_atom_site.occupancy'].map(col).filter(i => i >= 0);
+    if (iy < 0 || iz < 0 || (it < 0 && il < 0)) throw new Error('cif:atoms');
+    const atoms = [], fractions = [];
     let partial = 0;
     for (const r of at.rows) {
-      const el = element(it >= 0 ? r[it] : r[il]);
-      const f = [num(r[ix]), num(r[iy]), num(r[iz])];
-      if (!el || !f.every(Number.isFinite)) continue;
-      if (io >= 0 && num(r[io]) < 0.99) partial++;
+      // Allow oxidation labels (Fe3+) or, in the absence of a symbol column, numbered labels (Fe1).
+      const symbol = it >= 0 ? /^([A-Z][a-z]?)(?:\d*[+-]|[+-]\d*)?$/.exec(r[it]) : /^([A-Z][a-z]?)(?:[_-]?\d+)?$/.exec(r[il]);
+      const el = symbol?.[1];
+      const f = [ix, iy, iz].map(i => r[i].trim() ? num(r[i]) : NaN);
+      if (!Object.hasOwn(ZOF, el) || !f.every(Number.isFinite)) throw new Error('cif:atoms');
+      if (occ.some(i => num(r[i]) !== 1)) partial++;
+      const first = atoms.length;
       for (const op of ops) {
         const g = op.map((row) => wrap01(row[0] * f[0] + row[1] * f[1] + row[2] * f[2] + row[3]));
-        const c = fracToCart(g, cell);
-        const dup = atoms.some((a) => {
-          const d = cartToFrac(sub(P(a), c), cell, inv).map((v) => v - Math.round(v));
-          return norm(fracToCart(d, cell)) < 0.05;
-        });
-        if (!dup) atoms.push(atom(el, ...c));
+        // A special position repeats within one orbit. Two distinct input rows must never silently merge.
+        const dup = fractions.findIndex(a => a.every((x, i) => Math.abs(x - g[i] - Math.round(x - g[i])) < 1e-5));
+        if (dup < 0) { fractions.push(g); atoms.push(atom(el, ...fracToCart(g, cell))); }
+        else if (dup < first) lossy = true;
       }
     }
-    return { frames: [{ atoms, cell, energy: null, comment: tags._chemical_formula_sum || tags['_chemical_name_common'] || '' }], energyUnit: 'eh', partial, ops: ops.length };
+    return { frames: [{ ...(partial || lossy ? { crystalWarning: true } : {}), atoms, cell, energy: null, comment: tags._chemical_formula_sum || tags['_chemical_name_common'] || '' }], energyUnit: 'eh', partial, ops: ops.length };
   }
 
   function readPoscar(t) {
-    const lines = t.replace(/\r/g, '').split('\n');
-    const scale = Number(lines[1]);
-    let cell = [2, 3, 4].map((k) => lines[k].trim().split(/\s+/).slice(0, 3).map(Number));
-    if (!Number.isFinite(scale) || !cell.flat().every(Number.isFinite)) throw new Error('poscar:cell');
-    if (scale < 0) { const f = Math.cbrt(-scale / Math.abs(det3(cell))); cell = cell.map((v) => mul(v, f)); } else cell = cell.map((v) => mul(v, scale));
-    let k = 5, names = lines[k].trim().split(/\s+/);
-    let counts;
-    if (names.every((s) => /^\d+$/.test(s))) { counts = names.map(Number); names = (lines[0].trim().split(/\s+/)).filter((s) => element(s)); }
-    else { counts = lines[++k].trim().split(/\s+/).map(Number); }
-    k++;
-    let selective = false;
-    if (/^\s*s/i.test(lines[k])) { selective = true; k++; }
-    const direct = /^\s*d/i.test(lines[k]); k++;
+    const lines = t.trimEnd().split('\n');
+    const fields = i => (lines[i] || '').trim().split(/\s+/);
+    const scale = fields(1).map(Number);
+    const raw = [2, 3, 4].map(i => fields(i).map(Number));
+    if (!raw.every(v => v.length === 3 && v.every(Number.isFinite)) ||
+        ![1, 3].includes(scale.length) || !scale.every(x => Number.isFinite(x) && x !== 0) ||
+        (scale.length === 3 && scale.some(x => x < 0))) throw new Error('poscar:cell');
+    // A single negative number specifies a target volume. Cartesian coordinates use the same factors as the cell.
+    if (scale[0] < 0) scale[0] = Math.cbrt(-scale[0] / Math.abs(det3(raw)));
+    const applyScale = v => v.map((x, i) => x * (scale[i] ?? scale[0]));
+    const cell = raw.map(applyScale);
+    if (!Number.isFinite(det3(cell)) || !det3(cell)) throw new Error('poscar:cell');
+    const legacy = fields(5).every(s => /^\d+$/.test(s));
+    const names = fields(legacy ? 0 : 5);
+    const counts = fields(legacy ? 5 : 6);
+    if (!names.every(s => Object.hasOwn(ZOF, s)) || names.length !== counts.length ||
+        !counts.every(n => /^\d+$/.test(n) && Number(n) > 0)) throw new Error('poscar:atoms');
+    let k = legacy ? 6 : 7;
+    const selective = /^\s*s(?:elective(?:\s+dynamics)?)?\s*$/i.test(lines[k]);
+    if (selective) k++;
+    const mode = (lines[k++] || '').trim();
+    if (!/^(?:d(?:irect)?|c(?:artesian)?|k(?:points)?)$/i.test(mode)) throw new Error('poscar:atoms');
+    const direct = /^d/i.test(mode);
+    const count = counts.reduce((sum, n) => sum + Number(n), 0);
+    if (count > lines.length - k) throw new Error('poscar:atoms');
+    // Keep legacy input and velocities viewable but do not submit guessed species or unsupported constraints.
+    let lossy = legacy || count !== lines.length - k;
     const atoms = [];
     counts.forEach((c, s) => {
-      for (let q = 0; q < c; q++) {
-        const f = lines[k++].trim().split(/\s+/);
+      for (let q = 0; q < Number(c); q++) {
+        const f = fields(k++);
         const v = f.slice(0, 3).map(Number);
-        const p = direct ? fracToCart(v, cell) : v.map((x) => x * (scale > 0 ? scale : 1));
-        const a = atom(element(names[s]) || 'X', ...p);
-        if (selective && f.slice(3, 6).every((x) => /^f/i.test(x))) a.frozen = true;
+        const end = selective ? 6 : 3;
+        if (v.length !== 3 || !v.every(Number.isFinite) ||
+            (f.length !== end && !(f.length === end + 1 && f[end] === names[s]))) throw new Error('poscar:atoms');
+        const a = atom(names[s], ...(direct ? fracToCart(v, cell) : applyScale(v)));
+        if (selective) {
+          const flags = f.slice(3, 6).map(x => x.toUpperCase());
+          if (!flags.every(x => x === 'T' || x === 'F')) throw new Error('poscar:atoms');
+          if (flags.every(x => x === 'F')) a.frozen = true;
+          else if (flags.includes('F')) lossy = true;
+        }
         atoms.push(a);
       }
     });
-    return { frames: [{ atoms, cell, energy: null, comment: lines[0].trim() }], energyUnit: 'eh' };
+    return { frames: [{ ...(lossy ? { crystalWarning: true } : {}), atoms, cell, energy: null, comment: lines[0].trim() }], energyUnit: 'eh' };
   }
 
   function readGjf(t) {
@@ -615,7 +671,7 @@
       const t = fracToCart([i, j, k], fr.cell);
       for (const a of fr.atoms) atoms.push(atom(a.el, a.x + t[0], a.y + t[1], a.z + t[2], a.frozen ? { frozen: true } : null));
     }
-    return { atoms, cell: [mul(fr.cell[0], na), mul(fr.cell[1], nb), mul(fr.cell[2], nc)], energy: null, comment: `${fr.comment || ''} ${na}x${nb}x${nc}`.trim() };
+    return { ...(fr.crystalWarning ? { crystalWarning: true } : {}), atoms, cell: [mul(fr.cell[0], na), mul(fr.cell[1], nb), mul(fr.cell[2], nc)], energy: null, comment: `${fr.comment || ''} ${na}x${nb}x${nc}`.trim() };
   }
   const gcd = (a, b) => (b ? gcd(b, a % b) : Math.abs(a));
   /**
@@ -662,12 +718,12 @@
     // 新坐标系：e1 沿 v1，e3 沿法线，e2 = e3 × e1
     const e1 = mul(B[0], 1 / norm(B[0])), e3 = nhat, e2 = cross(e3, e1);
     const rot = (p) => [dot(p, e1), dot(p, e2), dot(p, e3)];
-    const base = fr.atoms.map((a) => ({ el: a.el, f: cartToFrac(P(a), B, inv).map(wrap01) }));
+    const base = fr.atoms.map((a) => ({ el: a.el, frozen: a.frozen, f: cartToFrac(P(a), B, inv).map(wrap01) }));
     // 一个 v3 重复单元里可能有好几层原子面（比如面心立方的 (100)），所以多叠几份，再只留最下面 layers 层原子面
     let atoms = [];
     for (let L = 0; L < layers; L++) for (const a of base) {
       const p = rot(fracToCart([a.f[0], a.f[1], a.f[2] + L], B));
-      atoms.push({ el: a.el, x: p[0], y: p[1], z: p[2] });
+      atoms.push(atom(a.el, ...p, a.frozen ? { frozen: true } : null));
     }
     const planes = [];
     for (const z of atoms.map((a) => a.z).sort((x, y) => x - y)) if (!planes.length || z - planes[planes.length - 1] > 0.05) planes.push(z);
@@ -683,7 +739,7 @@
     const zmin = Math.min(...atoms.map((a) => a.z)), zmax = Math.max(...atoms.map((a) => a.z));
     const thick = zmax - zmin, cz = thick + vacuum;
     for (const a of atoms) a.z = a.z - zmin + vacuum / 2;
-    let out = { atoms: atoms.map((a) => atom(a.el, a.x, a.y, a.z)), cell: [[...a2[0].slice(0, 2), 0], [...a2[1].slice(0, 2), 0], [0, 0, cz || 10]], energy: null, comment: `(${hkl.join(' ')}) slab, ${layers} layers` };
+    let out = { ...(fr.crystalWarning ? { crystalWarning: true } : {}), atoms, cell: [[...a2[0].slice(0, 2), 0], [...a2[1].slice(0, 2), 0], [0, 0, cz || 10]], energy: null, comment: `(${hkl.join(' ')}) slab, ${layers} layers` };
     const [ra, rb] = opts.repeat || [1, 1];
     if (ra > 1 || rb > 1) out = supercell(out, ra, rb, 1);
     if (opts.fixBottom > 0) {

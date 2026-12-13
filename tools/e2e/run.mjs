@@ -6125,7 +6125,7 @@ check('cloud sync: two devices on one account merge favourites and progress, an 
   await finish(phone);
 });
 
-check('compute API on the docs page: is the computer on and how often it was, a job with a key, code that follows the choice (Python client first), MACE refused, English', async () => {
+check('compute API on the docs page: is the computer on and how often it was, a job with a key, code that follows the choice (Python client first), MACE-OFF23 refused, English', async () => {
   const p = await open();
   // A key, made the way the account page makes one.
   const post = async (path, data, token) => (await p.request.post(API + path, { data, headers: { Origin: SITE, ...(token ? { Authorization: `Bearer ${token}` } : {}) } })).json();
@@ -6144,13 +6144,14 @@ check('compute API on the docs page: is the computer on and how often it was, a 
   assert.match(await p.getAttribute('#gpu-days .api-upday:first-child', 'title'), /：没有记录$/);
   const status = await (await p.request.get(`${API}/v1/status`, { headers: { Origin: 'https://elsewhere.example' } })).json();
   assert.deepEqual([status.online, status.uptime.samples, status.uptime.days.length], [true, 1, 7], 'the same record is public, without a key');
-  assert.equal(await p.locator('#run-jobs tr').count(), 20);
+  assert.equal(await p.locator('#run-jobs tr').count(), 21);
+  assert.match(await text(p, '#run-jobs tr:nth-child(20)'), /^crystal周期晶体能量、力和应力/);
   assert.match(await text(p, '#run-jobs tr:nth-child(19)'), /^docseg整页找结构（DECIMER/);
   assert.match(await text(p, '#run-jobs tr:nth-child(5)'), /^scan二面角扫描5atoms 必填 start end points$/);
   assert.match(await text(p, '#run-jobs tr:last-child'), /^adsgenDBCata 合金表面吸附结构/, 'the DBCata lane, open since 2026-11-22');
   const models = await p.locator('#run-model option').evaluateAll((os) => os.map((o) => o.value));
   assert.equal(models.length, 15); // ten machine-learning potentials, the four xTB models (#123) and AIMNet2
-  assert.ok(!models.some((m) => m.startsWith('mace')), 'no MACE model is offered');
+  assert.ok(!models.some((m) => m.startsWith('mace')), 'the SMILES form offers no MACE model');
   // The code follows the form and never holds the key.
   await p.fill('#run-key', key);
   await p.fill('#run-smiles', 'c1ccccc1O');
@@ -6192,6 +6193,7 @@ check('compute API on the docs page: is the computer on and how often it was, a 
   await p.waitForSelector('#gpu-live[data-state=off]');
   assert.match(await text(p, '#gpu-text'), /offline right now/);
   assert.match(await text(p, '.api-gpu'), /RTX 2080.*best effort.*may be offline/);
+  assert.match(await text(p, '#run-jobs tr:nth-child(20)'), /^crystalPeriodic crystal/);
   assert.match(await text(p, '#run-jobs tr:nth-child(5)'), /^scanDihedral scan5atoms required/);
   assert.ok(!HAN.test(await p.evaluate(() => { const out = []; for (let n = document.getElementById('compute'); n; n = n.nextElementSibling) out.push(n.innerText); return out.join('\n'); })), 'the compute section is fully in English');
   await p.setViewportSize({ width: 390, height: 844 });
@@ -8272,6 +8274,64 @@ check('paper studio: key only in this tab and only sent to the chosen provider, 
   assert.deepEqual(e.errors, []);
   await e.context().close();
 });
+check('materials lab: one-click handoff, queue recovery, saved report, offline example, English phone', async () => {
+  const p = await open();
+  const fixture = JSON.parse(readFileSync(join(ROOT, 'public/workbench/si-mace-report.json'), 'utf8'));
+  let submissions = 0;
+  const headers = { 'Access-Control-Allow-Origin': SITE, 'Access-Control-Allow-Headers': 'Content-Type' };
+  const id = 'a0123456789bcdef';
+  await p.route('**/uma/**', async route => {
+    const req = route.request();
+    const reply = json => route.fulfill({ headers, json });
+    if (req.method() === 'OPTIONS') return route.fulfill({ headers, status: 204 });
+    if (req.url().endsWith('/health')) return reply({ online: true, models: { 'mace-mp-small': { ready:true, jobs:['crystal'] } } });
+    if (req.method() === 'POST') {
+      submissions++;
+      assert.deepEqual(req.postDataJSON(), fixture.request);
+      return reply({ id, status:'queued', position:1 });
+    }
+    assert.ok(req.url().endsWith('/jobs/' + id));
+    return reply({ id, status:'done', result:fixture.result });
+  });
+  await go(p, '/workbench/index.html#crystal');
+  await p.locator('#wb-p-crystal select').first().selectOption('si');
+  await p.locator('#wb-p-crystal').getByRole('button', { name:'载入', exact:true }).click();
+  await p.locator('#wb-p-crystal').getByRole('button', { name:'送到计算材料实验室' }).first().click();
+  assert.equal(await p.getAttribute('body','data-tab'), 'materials');
+  await p.selectOption('#mat-model', 'mace-mp-small');
+  await p.selectOption('#mat-relax', 'cell');
+  assert.equal(submissions, 0);
+  await p.click('#mat-run');
+  await p.waitForFunction(() => sessionStorage.getItem('molastria-materials-pending-v1'));
+  await p.reload();
+  await p.waitForSelector('#mat-json');
+  assert.equal(submissions, 1);
+  assert.equal(await p.locator('#mat-results table').last().locator('tbody tr').count(), 8);
+  assert.match(await text(p, '#mat-results'), /已收敛/);
+  await p.click('#mat-apply');
+  assert.ok((await p.evaluate(() => window.MolAstriaWorkbench.current().cell[0][0])) > 5.45);
+  await p.click('#mat-restore');
+  assert.equal(await p.inputValue('#mat-relax'), 'cell');
+  assert.equal(await p.evaluate(() => window.MolAstriaWorkbench.current().cell[0][0]), 5.431);
+  const [dl] = await Promise.all([p.waitForEvent('download'), p.click('#mat-json')]);
+  const data = JSON.parse(readFileSync(await dl.path(), 'utf8'));
+  assert.deepEqual(data.request, fixture.request);
+  assert.equal(data.result.provenance.input_sha256, fixture.result.provenance.input_sha256);
+  await p.reload(); await p.waitForSelector('#mat-json');
+  assert.equal(await p.locator('#mat-archive option').count(), 1);
+  assert.equal(submissions, 1);
+  await finish(p);
+  const e = await open({ viewport: { width:390, height:844 }, colorScheme:'dark' });
+  await e.route('**/uma/health', route => route.fulfill({ headers, json:{ online:false } }));
+  await go(e, '/workbench/index.html?lang=en#materials');
+  assert.equal(await e.isDisabled('#mat-run'), true);
+  await e.click('#mat-example');
+  await e.waitForSelector('#mat-restore');
+  assert.match(await text(e, '#mat-results'), /Converged/);
+  assert.ok(await e.evaluate(() => document.documentElement.scrollWidth <= innerWidth + 1));
+  await finish(e);
+});
+
 check('workbench: R/S labels, Hirshfeld + IGMH on the water dimer, spectra from real outputs, a Slurm batch zip, hand-off to the code desk, English phone', async () => {
   const p = await open({ reducedMotion: 'reduce' });
   await localOCL(p.context());

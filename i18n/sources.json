@@ -20550,5 +20550,38 @@
  ],
  "分子模拟": [
   "categories"
+ ],
+ "UMA、eSEN 和 AllScAIP 采用 FAIR Chemistry License。ANI-2x、AIMNet2、OpenMM 和 MACE-MP-0a small 采用 MIT 许可，CHGNet 采用 BSD 类许可，xTB 是 LGPL-3.0，quacc 和 phonopy 是 BSD-3-Clause，MolNexTR 是 Apache-2.0，DECIMER 的代码是 MIT、模型是 CC BY 4.0，DBCata 是 GPL-3.0。请遵守各自的许可并引用原论文。MACE-OFF23、MACE-OMOL-0 和 MACE-MDP 采用学术软件许可（ASL），只限学术、非商业研究，可在在线模型页使用。": [
+  "api/index.html"
+ ],
+ "周期晶体能量、力和应力（弛豫花 5 次）": [
+  "api/compute.js"
+ ],
+ "晶体计算只接受电荷 0 和自旋多重度 1": [
+  "deploy/account-worker.js"
+ ],
+ "用 chgnet、mace-mp-small 或 crystal-emt 做周期晶体计算。将 POSCAR 或 CIF 原文写入 params.structure，params.format 设为 poscar 或 cif，不传 smiles 或 xyz。限 128 个原子、32768 个 ASCII 字符。params.relax 默认为 none（单点），也可选 positions（固定晶胞）或 cell（同时弛豫晶胞和原子）。力的单位为 eV/Å，应力单位为 GPa，拉伸为正。": [
+  "api/index.html"
+ ],
+ "程序可以提交分子和晶体计算、识别图片中的结构、查找合金表面的吸附位点。提交的任务进入": [
+  "api/index.html"
+ ],
+ "计算材料实验室": [
+  "api/index.html"
+ ],
+ "计算材料实验室 · 晶体单点与弛豫": [
+  "models/index.html"
+ ],
+ "计算材料实验室、晶体与表面、九种结构格式、写反应路径和批量作业的输入、构象归簇、R/S 标记，画分子轨道、Hirshfeld 面和 IGM / IGMH 弱相互作用，读红外拉曼紫外和优化收敛": [
+  "shared-nav.js"
+ ],
+ "该 MACE 模型采用学术软件许可（ASL），仅在网站的在线模型页提供": [
+  "deploy/account-worker.js"
+ ],
+ "该 MACE 模型采用学术软件许可（ASL），请先勾选“只用于学术、非商业研究”": [
+  "deploy/account-worker.js"
+ ],
+ "请在 params.structure 中提交 POSCAR 或 CIF，不要附上 SMILES 或 XYZ": [
+  "deploy/account-worker.js"
  ]
 }

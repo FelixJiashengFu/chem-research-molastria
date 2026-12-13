@@ -146,7 +146,7 @@
     if (changed) { emit('used'); autosave(); }
   };
   const cloneAtom = (a) => ({ el: a.el, x: +a.x, y: +a.y, z: +a.z, ...(a.frozen ? { frozen: true } : {}) });
-  const cloneFrame = (f) => ({ atoms: (f.atoms || []).map(cloneAtom), cell: f.cell ? f.cell.map((v) => v.slice()) : null, energy: Number.isFinite(f.energy) ? f.energy : null, comment: f.comment || '', ...(f.ff && Number.isFinite(f.energy) ? { ff: f.ff } : {}) });
+  const cloneFrame = (f) => ({ ...(f.crystalWarning ? { crystalWarning: true } : {}), atoms: (f.atoms || []).map(cloneAtom), cell: f.cell ? f.cell.map((v) => v.slice()) : null, energy: Number.isFinite(f.energy) ? f.energy : null, comment: f.comment || '', ...(f.ff && Number.isFinite(f.energy) ? { ff: f.ff } : {}) });
   const electrons = (atoms, charge = S.charge) => atoms.reduce((s, a) => s + (WB.ZOF[a.el] || 0), 0) - charge;
   const xyzOf = (atoms, title = '') => `${atoms.length}\n${title}\n${atoms.map((a) => `${a.el} ${a.x.toFixed(6)} ${a.y.toFixed(6)} ${a.z.toFixed(6)}`).join('\n')}\n`;
   const formula = (atoms) => (window.MolAstriaMol3D?.formula ? window.MolAstriaMol3D.formula(atoms.map((a) => [a.el])) : ''); // mol3d.js 认 [元素, x, y, z]
@@ -325,7 +325,13 @@
       applyStyle();
       v.setClickable({}, true, (atom, _v, ev) => onAtomClick(atom.index, ev));
       decorate();
-      if (o.fit) v.zoomTo();
+      if (o.fit) {
+        v.zoomTo();
+        if (document.body.dataset.tab === 'materials' && fr.cell) {
+          const view = v.getView(); v.setView([...view.slice(0, 4), 0, 0, 0, 1]);
+          v.rotate(20, 'x'); v.rotate(-19, 'y');
+        }
+      }
       v.render();
     }
     function infoText() {
@@ -741,6 +747,9 @@ H 2.030342 1.005280 0.709193`) },
     if (!TABS.some((t) => t.id === id)) id = 'build';
     for (const t of TABS) { t.tabEl.setAttribute('aria-selected', String(t.id === id)); t.tabEl.tabIndex = t.id === id ? 0 : -1; t.panel.hidden = t.id !== id; }
     document.body.dataset.tab = id;
+    const active = TABS.find(t => t.id === id).tabEl;
+    if (active.offsetLeft < tabBar.scrollLeft || active.offsetLeft + active.offsetWidth > tabBar.scrollLeft + tabBar.clientWidth)
+      tabBar.scrollLeft = active.offsetLeft - 10;
     if (push) { try { history.replaceState(null, '', `${location.pathname}${location.search}#${id}`); } catch { /* file:// */ } }
     savePrefs({ tab: id });
     emit('tab', id);
@@ -830,10 +839,12 @@ H 2.030342 1.005280 0.709193`) },
     h('header', { class: 'wb-mast' },
       h('p', { class: 'wb-eyebrow', text: 'MOLASTRIA · WORKBENCH' }),
       h('h1', {}, L('计算工作台', 'Computational Workbench'), en ? null : h('span', { lang: 'en', text: 'Computational Workbench' })),
-      h('p', { class: 'wb-lead', text: L('一个放在浏览器里的计算化学工作台：读写九种结构格式、搭晶体和表面；量键长键角、冻结原子、标 R/S 和 E/Z，写扫描、过渡态、IRC 和 NEB 的输入，读回结果画能量曲线；生成构象并按 RMSD 归簇、算 Boltzmann 布居；从 Molden 画分子轨道和电子密度，做 Hirshfeld 面、指纹图和 IGM / IGMH / IRI 弱相互作用图；读红外、拉曼、紫外光谱和优化收敛；一次给很多结构写好输入和集群作业脚本。全部在你的浏览器里算，文件不上传。',
-        'A computational chemistry workbench in the browser: read and write nine structure formats and build crystals and surfaces; measure, freeze atoms, label R/S and E/Z, and write scan, transition-state, IRC and NEB inputs, then read the results back as energy profiles; generate conformers, cluster them by RMSD and get Boltzmann populations; draw orbitals and densities from a Molden file, Hirshfeld surfaces with fingerprint plots and IGM / IGMH / IRI weak-interaction maps; read IR, Raman and UV spectra and optimisation convergence; and write inputs and cluster job scripts for many structures at once. Everything runs in your browser and no file is uploaded.') }),
+      h('p', { class: 'wb-lead', text: L('一个放在浏览器里的计算化学工作台：读写九种结构格式、搭晶体和表面；量键长键角、冻结原子、标 R/S 和 E/Z，写扫描、过渡态、IRC 和 NEB 的输入，读回结果画能量曲线；生成构象并按 RMSD 归簇、算 Boltzmann 布居；从 Molden 画分子轨道和电子密度，做 Hirshfeld 面、指纹图和 IGM / IGMH / IRI 弱相互作用图；读红外、拉曼、紫外光谱和优化收敛；一次给很多结构写好输入和集群作业脚本。结构编辑和文件分析在本机完成。计算材料实验室仅在你提交任务时发送当前晶胞。',
+        'A computational chemistry workbench in the browser: read and write nine structure formats and build crystals and surfaces; measure, freeze atoms, label R/S and E/Z, and write scan, transition-state, IRC and NEB inputs, then read the results back as energy profiles; generate conformers, cluster them by RMSD and get Boltzmann populations; draw orbitals and densities from a Molden file, Hirshfeld surfaces with fingerprint plots and IGM / IGMH / IRI weak-interaction maps; read IR, Raman and UV spectra and optimisation convergence; and write inputs and cluster job scripts for many structures at once. Editing and file analysis stay on this device. Materials Lab sends the current cell only when you submit a job.') }),
       h('p', { class: 'wb-credit' }, L('功能清单参照 ', 'The feature list follows '), h('a', { href: 'https://github.com/Ahey1/Ester-Studio', target: '_blank', rel: 'noopener', text: 'Ester Studio' }),
         L('（张子轩的 Windows 桌面程序）。这里的代码是 MolAstria 按公开的文件格式和文献自己写的，不是 Ester Studio 本身，也没有用它的代码；怎样引用两者见“项目与引用”。', ' (a Windows desktop program by Zixuan Zhang). The code here is MolAstria’s own, written from public file formats and papers; it is not Ester Studio and uses none of its code. How to cite both is under “Project & citations”.'))),
+    h('header', { class: 'mat-mast' }, h('h1', { text: L('计算材料实验室', 'Computational Materials Lab') }),
+      h('span', { text: L('周期性晶体 · 能量、力与应力', 'Periodic crystals · Energy, forces and stress') })),
     tabBar,
     h('div', { class: 'wb-layout' }, panels, side));
 
@@ -1111,7 +1122,15 @@ H 2.030342 1.005280 0.709193`) },
             status(slSt, L(`(${hkl.map((x) => Math.round(val(x))).join(' ')}) 面：面间距 d = ${out.d.toFixed(4)} Å，${out.atoms.length} 个原子${nf ? `，冻结 ${nf} 个` : ''}。`, `(${hkl.map((x) => Math.round(val(x))).join(' ')}) surface: interplanar spacing d = ${out.d.toFixed(4)} Å, ${out.atoms.length} atoms${nf ? `, ${nf} frozen` : ''}.`));
           } catch (e) { status(slSt, errText(e), 'bad'); }
         }, 'primary')), slSt));
+    const toLab = () => {
+      show('materials', true);
+      document.getElementById('wb-t-materials').focus({ preventScroll: true });
+      tabBar.scrollIntoView({ block: 'start' });
+    };
+    const send = () => btn(L('送到计算材料实验室', 'Open in Materials Lab'), toLab, 'primary');
+    panel.firstElementChild.append(h('div', { class: 'wb-row' }, send()));
     panel.append(card(L('导出晶体', 'Export the crystal'),
+      send(),
       h('p', { class: 'wb-p', text: L('CIF 写成 P1（全部原子都列出来），POSCAR 用分数坐标、按元素排好，extxyz 把晶胞写在注释行。', 'CIF is written in P1 (every atom listed), POSCAR in fractional coordinates sorted by element, extxyz with the cell on the comment line.') }),
       h('div', { class: 'wb-row' }, ...[['cif', 'CIF'], ['poscar', 'POSCAR'], ['xyz', 'extxyz']].map(([f, t]) => btn(t, () => {
         const fr = current();
@@ -1199,6 +1218,10 @@ H 2.030342 1.005280 0.709193`) },
   for (const t of TABS) {
     try { t.build(ctx, t.panel); } catch (e) { console.error(e); const errEl = h('p', { class: 'wb-status' }); t.panel.append(card('', errEl)); status(errEl, errText(e), 'bad'); }
   }
+  window.addEventListener('hashchange', () => {
+    const id = location.hash.slice(1);
+    if (TABS.some(t => t.id === id)) show(id, false);
+  });
   const hash = location.hash.replace(/^#/, '');
   show(TABS.some((t) => t.id === hash) ? hash : prefs.tab || 'build', false);
 
@@ -1210,6 +1233,8 @@ H 2.030342 1.005280 0.709193`) },
     smilesTo3D(qs).then((r) => setFrames([r.frames[0]], { name: 'smiles', smiles: qs, charge: r.charge, mult: r.mult, source: 'url' })).catch(() => { /* 留着阿司匹林 */ });
   } else if (prefs.last) {
     try { restoreProject(prefs.last, 'restore'); } catch { loadExample('aspirin'); }
+  } else if (hash === 'materials' && !prefs.cleared) {
+    setFrames([WB.crystal('si')], { name: 'si', charge: 0, mult: 1, source: 'preset' });
   } else if (!prefs.cleared) loadExample('aspirin');
   window.MolAstriaWorkbench = ctx; // 给浏览器测试和控制台用
 })();

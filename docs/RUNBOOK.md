@@ -393,6 +393,8 @@ AI 家教，全部在浏览器里：`learn-core.js` 是纯逻辑，`learn-source
 5. 在 `deploy/wrangler.toml` 的 `[vars]` 加 `UMA_ORIGIN = "https://uma-origin.molastria.com"`，部署账号服务（`/ship-worker`）。
 6. **推荐：** Cloudflare Zero Trust → Access → 为 `uma-origin.molastria.com` 建一个 Self-hosted 应用，策略选 Service Auth，绑定一个 Service Token；把令牌的 ID 和 Secret 用 `wrangler secret put UMA_ACCESS_ID` / `UMA_ACCESS_SECRET` 交给账号服务。这样不是账号服务发来的请求在 Cloudflare 就被拦下，到不了电脑。
 
+**计算材料实验室**　保留已有启动参数，另加 `-MaterialsPython D:\ChemDraw\materials-env\Scripts\python.exe -MaceMpModel D:\ChemDraw\materials-models\2023-12-10-mace-128-L0_energy_epoch-249.model`。启动和登录快捷方式都支持这两项。用 `/uma/health` 检查 `chgnet`、`mace-mp-small`、`crystal-emt` 各自的 `ready` 和 `jobs`。更换依赖或计算代码后须重启服务，以刷新缓存标识。参见[安装和验算](materials-lab.md)。使用 `-KeepAlive` 时，即使 Python 仍在运行，隧道退出也会重试。可从 `keepalive.log`、`cloudflared.err.log` 排查。
+
 **每次上线：** 普通（非管理员）PowerShell 里运行 `powershell -ExecutionPolicy Bypass -File tools\uma-server\start.ps1 -Python D:\ChemDraw\uma-env\Scripts\python.exe -MacePython D:\ChemDraw\mace-env\Scripts\python.exe`（不给 `-MacePython` 时 MACE 模型不上线）。启动约 1 分钟；关掉这个窗口就同时下线服务和隧道。服务运行时设 `HF_HUB_OFFLINE=1`，不连 Hugging Face。
 
 **登录后自动启动（装一次）：** 普通 PowerShell 里运行 `powershell -ExecutionPolicy Bypass -File tools\uma-server\autostart.ps1 -Install -Python D:\ChemDraw\uma-env\Scripts\python.exe -MacePython D:\ChemDraw\mace-env\Scripts\python.exe`。它只在你自己的“启动”文件夹里放一个快捷方式（不要管理员权限，不建计划任务或服务），以后每次登录 Windows 都会最小化启动 `start.ps1 -KeepAlive`：服务自己停了（崩溃、驱动重置）会在 5 秒到 2 分钟后重新启动，隧道没了也会重新拉起；两分钟内连续停五次就放弃（说明有要修的问题）。每次重启记在 `tools\uma-server\keepalive.log`（不进 git）。
