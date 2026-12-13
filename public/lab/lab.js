@@ -618,11 +618,26 @@ Output ONLY a single JSON object with no extra text: {"candidates":[{"smiles":".
   $('calibrate').addEventListener('click', () => {
     const cal = L.calibrate(active());
     const parts = [];
-    if (cal.ip) { project.cfg.priorIP = cal.ip.mae; parts.push(`IP：n = ${cal.ip.n}，MAE ${cal.ip.mae} eV，平均偏差 ${cal.ip.bias} eV${cal.ip.rho != null ? `，Spearman ρ = ${cal.ip.rho}` : ''}`); }
-    if (cal.ea) { project.cfg.priorEA = cal.ea.mae; parts.push(`EA：n = ${cal.ea.n}，MAE ${cal.ea.mae} eV，平均偏差 ${cal.ea.bias} eV${cal.ea.rho != null ? `，Spearman ρ = ${cal.ea.rho}` : ''}`); }
-    if (!parts.length) { toast('至少需要 2 个同时有 UMA-S 与 DFT 结果的分子'); return; }
+    if (cal.ip) {
+      project.cfg.priorIP = cal.ip.mae;
+      parts.push(bi(
+        `IP：n = ${cal.ip.n}，MAE ${cal.ip.mae} eV，平均偏差 ${cal.ip.bias} eV${cal.ip.rho != null ? `，Spearman ρ = ${cal.ip.rho}` : ''}`,
+        `IP: n = ${cal.ip.n}, MAE ${cal.ip.mae} eV, mean bias ${cal.ip.bias} eV${cal.ip.rho != null ? `, Spearman ρ = ${cal.ip.rho}` : ''}`
+      ));
+    }
+    if (cal.ea) {
+      project.cfg.priorEA = cal.ea.mae;
+      parts.push(bi(
+        `EA：n = ${cal.ea.n}，MAE ${cal.ea.mae} eV，平均偏差 ${cal.ea.bias} eV${cal.ea.rho != null ? `，Spearman ρ = ${cal.ea.rho}` : ''}`,
+        `EA: n = ${cal.ea.n}, MAE ${cal.ea.mae} eV, mean bias ${cal.ea.bias} eV${cal.ea.rho != null ? `, Spearman ρ = ${cal.ea.rho}` : ''}`
+      ));
+    }
+    if (!parts.length) { toast(bi('至少需要 2 个同时有 UMA-S 与 DFT 结果的分子', 'Need at least 2 molecules with both UMA-S and DFT results')); return; }
     save(); renderReliability();
-    $('calib-msg').textContent = `已用 UMA-S 与 DFT 的配对结果更新先验：${parts.join('；')}。${project.demo ? '（演示数据，仅示意）' : ''}`;
+    $('calib-msg').textContent = bi(
+      `已用 UMA-S 与 DFT 的配对结果更新先验：${parts.join('；')}。${project.demo ? '（演示数据，仅示意）' : ''}`,
+      `Updated priors from paired UMA-S and DFT results: ${parts.join('; ')}.${project.demo ? ' (Synthetic demo data, for illustration only)' : ''}`
+    );
   });
   function renderReliability() {
     syncRelInputs();
@@ -852,11 +867,7 @@ Output ONLY a single JSON object with no extra text: {"candidates":[{"smiles":".
     download('chemhub-candidates.csv', '﻿' + [head.join(','), ...rows].join('\r\n'), 'text/csv');
   });
   $('export-md').addEventListener('click', () => {
-    const c = cfg(), d = withData();
-    const front = L.paretoFront(d, c);
-    const cal = L.calibrate(active());
-    const line = (m) => { const p = m.props, r = rel(m), v = L.verdict(m, c); return `| ${m.label} | \`${m.canonical || m.smiles}\` | ${f2(p.ip_s)} | ${f2(p.ea_s)} | ${f2(p.li_s)} | ${levelLabel(r.level)} (${r.doubt}) | ${v ? (v.confirmed ? '确认' : '推翻') : '—'} | ${m.pubchem?.status === 'listed' ? `CID ${m.pubchem.cid}` : m.pubchem?.status === 'new' ? '未收录' : '—'} |`; };
-    const md = `# 闭环电解液溶剂发现 · 结果报告\n\n生成于 ${new Date().toLocaleString('zh-CN')}，MolAstria AI 实验室。${project.demo ? '\n\n> **注意：本报告基于合成演示数据，数值不是计算结果。**' : ''}\n\n- 轮次：${project.rounds.length}；通过过滤的分子：${active().length}；有 Tier 1 结果：${d.length}\n- 先验误差：IP ${c.priorIP} eV，EA ${c.priorEA} eV；模型分歧阈值 IP ${c.disagreeIP} / EA ${c.disagreeEA} eV\n${cal.ip ? `- UMA-S 对 DFT 的 IP 误差：MAE ${cal.ip.mae} eV（n = ${cal.ip.n}，ρ = ${cal.ip.rho ?? '—'}）\n` : ''}${cal.ea ? `- UMA-S 对 DFT 的 EA 误差：MAE ${cal.ea.mae} eV（n = ${cal.ea.n}，ρ = ${cal.ea.rho ?? '—'}）\n` : ''}\n## Pareto 前沿（差距小于先验误差视为并列）\n\n| 名称 | SMILES | IP | EA | Li⁺ | 可靠性 | DFT | PubChem |\n|---|---|---|---|---|---|---|---|\n${front.map(line).join('\n')}\n\n## 已验证的候选\n\n| 名称 | SMILES | IP | EA | Li⁺ | 可靠性 | DFT | PubChem |\n|---|---|---|---|---|---|---|---|\n${d.filter((m) => L.verdict(m, c)).map(line).join('\n') || '| — |'}\n\n## 局限\n\n- 电位工作流的溶剂固定为乙腈，只适合相对排序。\n- 忽略阴离子与电极界面；不考虑黏度、熔点、闪点、电导率。\n- 合成可及性为启发式分数，没有实验验证；PubChem 未收录只说明新，不说明好或可合成。\n`;
+    const md = L.markdownReport({ cfg: cfg(), active: active(), rounds: project.rounds, demo: project.demo }, isEn() ? 'en' : 'zh');
     download('chemhub-report.md', md, 'text/markdown');
   });
 
@@ -876,9 +887,9 @@ Output ONLY a single JSON object with no extra text: {"candidates":[{"smiles":".
     try { const j = JSON.parse(await f.text()); if (j.version !== 1 || !j.molecules) throw new Error('不是 AI 实验室导出的项目文件'); replaceProject(j); toast('已载入项目'); } catch (err) { toast(`导入失败：${err.message}`); }
   });
   $('reset-project').addEventListener('click', () => {
-    if (!confirm('清空当前项目？种子溶剂会保留，其他分子、轮次与结果都会删除（建议先导出）。')) return;
+    if (!confirm(bi('清空当前项目？种子溶剂会保留，其他分子、轮次与结果都会删除（建议先导出）。', 'Clear the current project? Seed solvents will be kept, while all other molecules, rounds, and results will be deleted (export first if needed).'))) return;
     replaceProject(blank());
-    toast('已清空');
+    toast(bi('已清空', 'Project cleared'));
   });
 
   /** Synthetic demo: three rounds run through the real RDKit gate, with made-up tier values and simulated DFT picks. */
