@@ -112,7 +112,7 @@
 .aim-round h3{margin:0 0 2px;font-size:15px;display:flex;flex-direction:column;gap:4px}
 .aim-round h3 span{font:600 12px/1 var(--font-num);letter-spacing:1px;color:var(--fs-gold-text);text-transform:uppercase}
 .aim-round .aim-check{display:flex}
-.fs-qa details p a{margin-left:4px;white-space:nowrap}
+.fs-qa details p a{margin-left:4px;white-space:normal;overflow-wrap:anywhere}
 .aim-audit-grid{display:grid;grid-template-columns:repeat(auto-fit,minmax(300px,1fr));gap:12px}
 .aim-audit{padding:14px 16px;border:1px solid var(--line);border-radius:6px;background:var(--surface);border-top:3px solid var(--line-strong);min-width:0}
 .aim-audit[data-k=done]{border-top-color:var(--ok)}
