@@ -108,7 +108,7 @@ class XtbBackend:
     def env():
         return dict(os.environ, OMP_NUM_THREADS=THREADS, MKL_NUM_THREADS=THREADS, OMP_STACKSIZE="1G")
 
-    def run(self, model, symbols, positions, q, s, extra=()):
+    def run(self, model, symbols, positions, q, s, extra=(), read_charges=True):
         n = len(symbols)
         with tempfile.TemporaryDirectory(prefix="molastria-xtb-") as d:
             with open(os.path.join(d, "in.xyz"), "w", encoding="ascii") as f:
@@ -121,26 +121,14 @@ class XtbBackend:
                 tail = " ".join(ln.strip() for ln in out.strip().splitlines()[-4:])
                 raise RuntimeError(f"xtb failed: {tail[-240:]}")
             files = {}
-            for name in ("gradient", "charges"):
+            for name in (("gradient", "charges") if read_charges else ("gradient",)):
                 p = os.path.join(d, name)
                 if os.path.exists(p):
                     with open(p, encoding="utf-8", errors="replace") as f:
                         files[name] = f.read()
             return out, files, n
 
-    def ef(self, model):
-        def ef(symbols, positions, q, s):
-            _, files, n = self.run(model, symbols, positions, q, s, ("--grad",))
-            if "gradient" not in files:
-                raise RuntimeError("xtb wrote no gradient file")
-            e, g = parse_gradient(files["gradient"], n)
-            return e * HARTREE_EV, -g * HARTREE_EV / BOHR_A
-
-        return ef
-
-    def properties(self, model, symbols, positions, q, s):
-        """Single-point extras for the result: gap, frontier orbitals, dipole, atomic charges."""
-        out, files, n = self.run(model, symbols, positions, q, s)
+    def _build_properties(self, out, files, n):
         props = parse_properties(out)
         if "charges" in files:
             ch = parse_charges(files["charges"], n)
@@ -148,3 +136,34 @@ class XtbBackend:
                 props["charges"] = [round(c, 4) for c in ch]
         props["xtb_version"] = self.version
         return props
+
+    def ef(self, model, capture_properties=False):
+        last = None
+
+        def ef(symbols, positions, q, s):
+            nonlocal last
+            out, files, n = self.run(model, symbols, positions, q, s, ("--grad",), read_charges=capture_properties)
+            if "gradient" not in files:
+                raise RuntimeError("xtb wrote no gradient file")
+            e, g = parse_gradient(files["gradient"], n)
+            if capture_properties:
+                last = (model, tuple(symbols), np.array(positions, float), int(q), int(s), out, files, n)
+            return e * HARTREE_EV, -g * HARTREE_EV / BOHR_A
+
+        def properties_for(symbols, positions, q, s):
+            if not capture_properties or last is None:
+                return None
+            last_model, last_symbols, last_positions, last_q, last_s, out, files, n = last
+            pos = np.asarray(positions, float)
+            if (last_model != model or last_symbols != tuple(symbols) or last_q != int(q) or last_s != int(s)
+                    or pos.shape != last_positions.shape or not np.allclose(pos, last_positions, atol=1e-6, rtol=0)):
+                return None
+            return self._build_properties(out, files, n)
+
+        ef.properties_for = properties_for
+        return ef
+
+    def properties(self, model, symbols, positions, q, s):
+        """Single-point extras for the result: gap, frontier orbitals, dipole, atomic charges."""
+        out, files, n = self.run(model, symbols, positions, q, s)
+        return self._build_properties(out, files, n)

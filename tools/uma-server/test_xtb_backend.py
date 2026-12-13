@@ -4,9 +4,12 @@ optimisation and the force check against finite differences.
 
     python -X utf8 -m unittest tools/uma-server/test_xtb_backend.py -v
 """
+import builtins
 import os
+import subprocess
 import sys
 import unittest
+from unittest.mock import patch
 
 import numpy as np
 
@@ -72,6 +75,180 @@ class Parsers(unittest.TestCase):
 
     def test_methods(self):
         self.assertEqual(set(xb.METHODS), {"gfn2-xtb", "gfn2-xtb-alpb-water", "gfn1-xtb", "gfn-ff"})
+
+
+class PropertyReuse(unittest.TestCase):
+    TARGET = np.array([[0.0, 0.0, 0.15], [0.0, 0.80, -0.50], [0.0, -0.80, -0.50]])
+
+    def _fake_subprocess_run(self, calls):
+        def fake_run(cmd, cwd=None, **kwargs):
+            if "--version" in cmd:
+                return subprocess.CompletedProcess(cmd, 0, "xtb version 6.7.1\n", "")
+            calls.append(list(cmd))
+            import chemjobs as cj
+
+            with open(os.path.join(cwd, "in.xyz"), encoding="ascii") as f:
+                syms, pos = cj.parse_xyz(f.read())
+            diff = pos - self.TARGET
+            e_ev = 0.5 * 5.0 * float(np.sum(diff ** 2))
+            f_ev_a = -5.0 * diff
+            e_h = e_ev / xb.HARTREE_EV
+            g_hb = -f_ev_a * xb.BOHR_A / xb.HARTREE_EV
+            if "--grad" in cmd:
+                lines = ["$grad", f"  cycle = 1  SCF energy = {e_h:.12f}  |dE/dxyz| = 0.001"]
+                for s, p in zip(syms, pos / xb.BOHR_A):
+                    lines.append(f"  {p[0]:.10f}  {p[1]:.10f}  {p[2]:.10f}  {s}")
+                for g in g_hb:
+                    lines.append(f"  {g[0]:.12E}  {g[1]:.12E}  {g[2]:.12E}")
+                lines.append("$end\n")
+                with open(os.path.join(cwd, "gradient"), "w", encoding="utf-8") as f:
+                    f.write("\n".join(lines))
+            # Write coordinates-dependent charges with >4 decimals to verify 4-decimal rounding & geometry parity
+            q0 = -0.56126 + 0.01 * float(pos[0, 2])
+            q1 = -0.5 * q0
+            with open(os.path.join(cwd, "charges"), "w", encoding="utf-8") as f:
+                f.write(f"{q0:.7f}\n{q1:.7f}\n{q1:.7f}\n")
+            if "--gfnff" in cmd:
+                out = "GFN-FF has no orbitals\nnormal termination of xtb\n"
+            else:
+                out = OUTPUT + "\nnormal termination of xtb\n"
+            return subprocess.CompletedProcess(cmd, 0, out, "")
+
+        return fake_run
+
+    def _service_with_backend(self, backend):
+        import server
+
+        svc = object.__new__(server.Service)
+        svc.fake = False
+        svc.backends = {"xtb": backend}
+        return svc
+
+    def test_service_compute_sp_and_opt_reuse_properties_and_counts(self):
+        import chemjobs as cj
+
+        water_xyz = cj.xyz_text(*WATER)
+        for model in ("gfn2-xtb", "gfn-ff"):
+            with self.subTest(model=model):
+                calls = []
+                with patch("xtb_backend.subprocess.run", side_effect=self._fake_subprocess_run(calls)):
+                    backend = xb.XtbBackend("/fake/xtb")
+                    svc = self._service_with_backend(backend)
+
+                    # sp: 1 subprocess instead of 2
+                    calls.clear()
+                    sp_spec = {"model": model, "job": "sp", "smiles": "", "source": "", "xyz": water_xyz,
+                               "charge": 0, "spin": 1, "params": {}}
+                    r_sp = svc.compute(sp_spec, cj.Budget(60))
+                    self.assertEqual(len(calls), 1)
+                    self.assertIn("--grad", calls[0])
+                    sp_syms, sp_pos = cj.parse_xyz(r_sp["xyz"])
+                    expected_sp = backend.properties(model, sp_syms, sp_pos, 0, 1)
+                    self.assertEqual(r_sp["xtb"], expected_sp)
+                    if model == "gfn2-xtb":
+                        self.assertIn("gap_ev", r_sp["xtb"])
+                        self.assertIn("dipole_debye", r_sp["xtb"])
+                        self.assertIn("homo_ev", r_sp["xtb"])
+                        self.assertIn("lumo_ev", r_sp["xtb"])
+                    else:
+                        self.assertNotIn("gap_ev", r_sp["xtb"])
+                    self.assertEqual(r_sp["xtb"]["xtb_version"], "6.7.1")
+                    self.assertEqual(len(r_sp["xtb"]["charges"]), 3)
+
+                    # multi-step opt: N subprocesses instead of N + 1 (all --grad, zero extra properties call)
+                    calls.clear()
+                    opt_spec = {"model": model, "job": "opt", "smiles": "", "source": "", "xyz": water_xyz,
+                                "charge": 0, "spin": 1, "params": {"fmax": 0.02}}
+                    r_opt = svc.compute(opt_spec, cj.Budget(60))
+                    self.assertTrue(r_opt["converged"])
+                    self.assertGreater(r_opt["steps"], 0)
+                    self.assertEqual(len(calls), r_opt["steps"] + 1)
+                    self.assertTrue(all("--grad" in cmd for cmd in calls))
+                    opt_syms, opt_pos = cj.parse_xyz(r_opt["xyz"])
+                    expected_opt = backend.properties(model, opt_syms, opt_pos, 0, 1)
+                    self.assertEqual(r_opt["xtb"], expected_opt)
+
+    def test_properties_for_mismatches_and_service_fallback(self):
+        import chemjobs as cj
+
+        calls = []
+        with patch("xtb_backend.subprocess.run", side_effect=self._fake_subprocess_run(calls)):
+            backend = xb.XtbBackend("/fake/xtb")
+            ef_plain = backend.ef("gfn2-xtb")
+            ef_plain(*WATER, 0, 1)
+            self.assertIsNone(ef_plain.properties_for(*WATER, 0, 1))
+
+            ef_cap = backend.ef("gfn2-xtb", capture_properties=True)
+            self.assertIsNone(ef_cap.properties_for(*WATER, 0, 1))  # before any ef call
+            ef_cap(*WATER, 0, 1)
+
+            # Within tolerance (1e-6) matches; outside tolerance or mismatched species returns None
+            syms, pos = WATER[0], np.array(WATER[1], float)
+            self.assertIsNotNone(ef_cap.properties_for(syms, pos + 1e-7, 0, 1))
+            self.assertIsNone(ef_cap.properties_for(syms, pos + 1e-5, 0, 1))
+            self.assertIsNone(ef_cap.properties_for(["O", "H", "F"], pos, 0, 1))
+            self.assertIsNone(ef_cap.properties_for(syms, pos, 1, 1))
+            self.assertIsNone(ef_cap.properties_for(syms, pos, 0, 3))
+            self.assertIsNone(ef_cap.properties_for(syms, pos[:2], 0, 1))
+
+            # Service.compute falls back to XtbBackend.properties if properties_for returns None
+            svc = self._service_with_backend(backend)
+            water_xyz = cj.xyz_text(*WATER)
+            sp_spec = {"model": "gfn2-xtb", "job": "sp", "smiles": "", "source": "", "xyz": water_xyz,
+                       "charge": 0, "spin": 1, "params": {}}
+            orig_calc = svc.calculator
+
+            def calc_without_hit(model, capture_properties=False):
+                c = orig_calc(model, capture_properties=capture_properties)
+                c.ef.properties_for = lambda *a: None
+                return c
+
+            calls.clear()
+            with patch.object(svc, "calculator", side_effect=calc_without_hit):
+                r_sp = svc.compute(sp_spec, cj.Budget(60))
+            self.assertEqual(len(calls), 2)
+            self.assertIn("--grad", calls[0])
+            self.assertNotIn("--grad", calls[1])
+            self.assertEqual(r_sp["xtb"]["xtb_version"], "6.7.1")
+
+    def test_per_closure_isolation_on_shared_backend(self):
+        calls = []
+        with patch("xtb_backend.subprocess.run", side_effect=self._fake_subprocess_run(calls)):
+            backend = xb.XtbBackend("/fake/xtb")
+            ef1 = backend.ef("gfn2-xtb", capture_properties=True)
+            ef2 = backend.ef("gfn-ff", capture_properties=True)
+            pos1 = np.array(WATER[1], float)
+            pos2 = pos1 + np.array([[0.0, 0.0, 0.2], [0.0, 0.0, 0.0], [0.0, 0.0, 0.0]])
+            ef1(WATER[0], pos1, 0, 1)
+            ef2(WATER[0], pos2, 0, 1)
+            p1 = ef1.properties_for(WATER[0], pos1, 0, 1)
+            p2 = ef2.properties_for(WATER[0], pos2, 0, 1)
+            self.assertIn("gap_ev", p1)
+            self.assertNotIn("gap_ev", p2)
+            self.assertNotEqual(p1["charges"], p2["charges"])
+
+    def test_quacc_calc_skips_reading_charges(self):
+        import quacc_backend as qb
+
+        calls = []
+        charges_reads = []
+        real_open = builtins.open
+
+        def tracking_open(file, mode="r", *args, **kwargs):
+            if "r" in mode and os.path.basename(str(file)) == "charges":
+                charges_reads.append(str(file))
+            return real_open(file, mode, *args, **kwargs)
+
+        with patch("xtb_backend.subprocess.run", side_effect=self._fake_subprocess_run(calls)):
+            backend = xb.XtbBackend("/fake/xtb")
+            quacc = object.__new__(qb.QuaccBackend)
+            quacc.toy_ef = None
+            quacc.xtb = backend
+            calc = quacc._calc(0, 1)
+            with patch("builtins.open", side_effect=tracking_open):
+                calc.ef(*WATER, 0, 1)
+            self.assertEqual(charges_reads, [])
+            self.assertIsNone(calc.ef.properties_for(*WATER, 0, 1))
 
 
 EXE = xb.find_xtb()
