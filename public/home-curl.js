@@ -129,6 +129,24 @@ float a=u_dark*pow(1.0-clamp(d/w,0.0,1.0),1.7);gl_FragColor=vec4(0.0,0.0,0.0,a);
         for (const d of ICONS[kind]) x.stroke(new Path2D(d));
         x.restore();
       }
+      for (const svg of plate.querySelectorAll('.st-nav svg')) { // inline SVG icons (e.g. #st-pause)
+        const st = getComputedStyle(svg), [l, t, w, h] = at(svg.getBoundingClientRect());
+        if (!w || st.display === 'none' || st.visibility === 'hidden') continue;
+        const vb = (svg.getAttribute('viewBox') || '0 0 16 16').split(/[\s,]+/).map(Number);
+        const vw = vb[2] || 16, vh = vb[3] || 16;
+        x.save(); x.translate(l, t); x.scale(w / vw, h / vh); x.fillStyle = st.color;
+        for (const el of svg.querySelectorAll('rect, path')) {
+          const est = getComputedStyle(el);
+          if (est.display === 'none' || est.visibility === 'hidden' || (el.parentElement && getComputedStyle(el.parentElement).display === 'none')) continue;
+          if (el.tagName === 'rect') {
+            const rx = +el.getAttribute('x') || 0, ry = +el.getAttribute('y') || 0, rw = +el.getAttribute('width') || 0, rh = +el.getAttribute('height') || 0, rr = +el.getAttribute('rx') || 0;
+            x.beginPath(); if (x.roundRect && rr) x.roundRect(rx, ry, rw, rh, rr); else x.rect(rx, ry, rw, rh); x.fill();
+          } else {
+            const d = el.getAttribute('d'); if (d) x.fill(new Path2D(d));
+          }
+        }
+        x.restore();
+      }
       return c;
     }
     function upload(t, c) {

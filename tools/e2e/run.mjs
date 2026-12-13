@@ -2767,6 +2767,10 @@ check('home hero: the book of figures draws a real plot for each of its plates, 
   const q = await open({ viewport: { width: 1440, height: 900 }, reducedMotion: 'reduce' });
   await go(q, '/index.html');
   await q.waitForFunction(() => document.getElementById('hero-stage').classList.contains('is-live'));
+  assert.equal(await q.getAttribute('#st-pause', 'aria-pressed'), 'true', 'pause button reflects OS reduced motion');
+  assert.equal(await q.getAttribute('#st-pause', 'aria-disabled'), 'true');
+  await q.click('#st-pause', { force: true });
+  assert.equal(await q.getAttribute('#st-pause', 'aria-pressed'), 'true', 'clicking pause under OS reduced motion does not pretend to resume');
   const sum = () => q.$eval('#st-fig', (c) => { const d = c.getContext('2d').getImageData(0, 0, c.width, c.height).data; let s = 0; for (let i = 0; i < d.length; i += 64) s += d[i] * (1 + (i % 251)); return s; });
   const f0 = await sum(); await q.waitForTimeout(700); assert.equal(await sum(), f0);
   assert.equal(await q.$eval('.st-track', (t) => getComputedStyle(t).animationName), 'none');
@@ -2777,6 +2781,68 @@ check('home hero: the book of figures draws a real plot for each of its plates, 
   assert.equal(await q.$$eval('.st-curl:not([hidden])', (l) => l.length), 0); await q.mouse.up();
   assert.equal(await q.textContent('#st-no'), 'FIG. 03');
   await finish(q);
+  // Persistent motion pause toggle (#st-pause): freezes all four animations, prevents auto-advance, persists, and syncs with #cr-bg.
+  const pm = await open({ viewport: { width: 1440, height: 900 } });
+  await go(pm, '/index.html');
+  await pm.waitForFunction(() => document.getElementById('hero-stage').classList.contains('is-live'));
+  assert.equal(await pm.getAttribute('#st-pause', 'aria-pressed'), 'false');
+  assert.equal(await pm.getAttribute('#st-pause', 'aria-label'), '暂停动画');
+  const pmTall = await pm.$eval('#st-plate', (e) => e.offsetHeight);
+  await pm.click('#st-pause');
+  await pm.mouse.move(200, 300);
+  await pm.evaluate(() => document.activeElement?.blur());
+  assert.equal(await pm.getAttribute('#st-pause', 'aria-pressed'), 'true');
+  assert.equal(await pm.getAttribute('#st-pause', 'aria-label'), '继续动画');
+  assert.equal(await pm.evaluate(() => document.documentElement.dataset.logoMotion), 'off');
+  assert.equal(await pm.evaluate(() => localStorage.getItem('chemhub-logo-motion')), 'off');
+  assert.equal(await pm.$eval('.st-track', (t) => getComputedStyle(t).animationName), 'none', 'marquee stops when paused');
+  assert.equal(await pm.$eval('.intro-search', (el) => getComputedStyle(el, '::before').animationName), 'none', 'search rim stops when paused');
+  assert.deepEqual(await pm.$eval('.brand-loop video', (v) => [v.paused, v.getAttribute('src')]), [true, null], 'brand logo video pauses');
+  const pmShot = () => pm.$eval('#st-fig', (c) => { const d = c.getContext('2d').getImageData(0, 0, c.width, c.height).data; let s = 0; for (let i = 0; i < d.length; i += 64) s += d[i] * (1 + (i % 251)); return s; });
+  const ps0 = await pmShot(); await pm.waitForTimeout(800); assert.equal(await pmShot(), ps0, 'canvas freezes when paused');
+  // Manual navigation still works without curl/leaf or layout shift while paused.
+  await pm.click('#st-next'); assert.equal(await pm.textContent('#st-no'), 'FIG. 02');
+  assert.equal(await pm.$$eval('.st-leaf, .st-curl:not([hidden])', (l) => l.length), 0, 'no curl when paused');
+  await pm.click('#st-prev'); assert.equal(await pm.textContent('#st-no'), 'FIG. 01');
+  assert.equal(await pm.$eval('#st-plate', (e) => e.offsetHeight), pmTall, 'no height shift while paused');
+  await pm.mouse.move(200, 300); await pm.evaluate(() => document.activeElement?.blur());
+  // Auto-advance (9s DWELL) does not trigger while paused.
+  await pm.waitForTimeout(9600);
+  assert.equal(await pm.textContent('#st-no'), 'FIG. 01', 'no auto-advance while paused');
+  // Persists across reload and syncs bidirectionally with #cr-bg picker.
+  await pm.reload({ waitUntil: 'networkidle' });
+  await pm.waitForFunction(() => document.getElementById('hero-stage').classList.contains('is-live'));
+  assert.equal(await pm.getAttribute('#st-pause', 'aria-pressed'), 'true', 'pause persists across reload');
+  assert.equal(await pm.$eval('.st-track', (t) => getComputedStyle(t).animationName), 'none');
+  const ps1 = await pmShot(); await pm.waitForTimeout(700); assert.equal(await pmShot(), ps1, 'canvas stays frozen after reload');
+  await pm.click('#cr-bg');
+  await pm.waitForSelector('.cr-bgpick[data-open=true]');
+  assert.equal(await pm.isChecked('.cr-bgpick input[data-logo-motion]'), false, '#cr-bg checkbox reflects paused state');
+  await pm.check('.cr-bgpick input[data-logo-motion]');
+  assert.equal(await pm.getAttribute('#st-pause', 'aria-pressed'), 'false', '#st-pause syncs when #cr-bg re-enables motion');
+  assert.notEqual(await pm.$eval('.st-track', (t) => getComputedStyle(t).animationName), 'none');
+  await pm.keyboard.press('Escape');
+  await pm.click('#st-pause');
+  await pm.click('#cr-bg');
+  await pm.waitForSelector('.cr-bgpick[data-open=true]');
+  assert.equal(await pm.isChecked('.cr-bgpick input[data-logo-motion]'), false, '#cr-bg checkbox updates after #st-pause click');
+  await finish(pm);
+  // English aria-labels and private-browsing localStorage failure fallback.
+  const enPm = await open({
+    viewport: { width: 1440, height: 900 },
+    init: () => {
+      Object.defineProperty(Storage.prototype, 'getItem', { value: () => { throw new DOMException('Blocked', 'SecurityError'); } });
+      Object.defineProperty(Storage.prototype, 'setItem', { value: () => { throw new DOMException('Blocked', 'SecurityError'); } });
+    },
+  });
+  await go(enPm, '/index.html?lang=en');
+  await enPm.waitForFunction(() => document.getElementById('hero-stage').classList.contains('is-live'));
+  assert.equal(await enPm.getAttribute('#st-pause', 'aria-label'), 'Pause animations');
+  await enPm.click('#st-pause');
+  assert.equal(await enPm.getAttribute('#st-pause', 'aria-pressed'), 'true');
+  assert.equal(await enPm.getAttribute('#st-pause', 'aria-label'), 'Play animations');
+  assert.equal(await enPm.$eval('.st-track', (t) => getComputedStyle(t).animationName), 'none');
+  await finish(enPm);
 });
 check('first screen: the home search box is at the top, typing waits for a pause, Enter jumps to the results; touch inputs are 16 px; the header and drawn pages do not jump', async () => {
   const p = await open({ viewport: { width: 390, height: 844 }, isMobile: true, hasTouch: true });

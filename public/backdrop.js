@@ -292,9 +292,13 @@
     }
   }
   addEventListener('resize', place);
+  addEventListener('molastria:logo-motion', (e) => {
+    const cb = picker?.querySelector('input[data-logo-motion]');
+    if (cb) cb.checked = typeof e.detail?.on === 'boolean' ? e.detail.on : root.dataset.logoMotion !== 'off';
+  });
 
   setStrength(store.get('chemhub-bg-strength', '0.7'), false);
   setMotion(store.get('chemhub-bg-motion', matchMedia('(prefers-reduced-motion: reduce)').matches ? 'off' : 'on') === 'on', false);
   apply(store.get('chemhub-bg', DEFAULT), false);
-  window.ChemBackdrop = { list: BGS, apply, open, close, toggle: (btn) => (picker?.dataset.open === 'true' ? close(false) : open(btn)) };
+  window.ChemBackdrop = { list: BGS, apply, open, close, setLogoMotion, toggle: (btn) => (picker?.dataset.open === 'true' ? close(false) : open(btn)) };
 })();

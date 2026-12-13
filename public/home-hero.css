@@ -76,13 +76,20 @@ html[lang=en] .intro h1{font-size:clamp(30px,3.15vw,54px);font-size:clamp(28px,6
 .st-foot h2{margin:0 0 7px;padding-right:0;font:500 clamp(19px,3.9cqw,25px)/1.36 var(--font-num),"Songti SC","Noto Serif SC",serif;letter-spacing:.01em;color:var(--st-ink);text-wrap:balance}
 html[lang=en] .st-foot h2{font-size:clamp(18px,3.6cqw,23px);line-height:1.3}
 .st-foot p{margin:0;max-width:none;font-size:12.5px;line-height:1.72;color:var(--st-dim);text-align:left}
-.st-go{display:inline-flex;align-items:center;gap:8px;margin-top:auto;padding:12px 0 2px;border-bottom:2px solid var(--st-gold);color:var(--st-gold);font-size:13px;font-weight:650;text-decoration:none;--metal:var(--st-gold)}
+.st-go{display:inline-flex;align-items:center;gap:8px;max-width:calc(100% - 142px);margin-top:auto;padding:12px 0 2px;border-bottom:2px solid var(--st-gold);color:var(--st-gold);font-size:13px;font-weight:650;text-decoration:none;--metal:var(--st-gold)}
 .st-go:hover{color:var(--st-ink);border-color:var(--st-ink);--metal:var(--st-ink)}
 .st-nav{position:absolute;z-index:3;right:16px;bottom:16px;display:flex;gap:8px}
 .st-nav button{display:grid;place-items:center;width:38px;height:38px;border:1px solid var(--st-frame);border-radius:50%;background:var(--st-bg);color:var(--st-ink);font-size:14px;cursor:pointer;--metal:var(--st-ink);transition:background .2s,border-color .2s,transform .2s cubic-bezier(.34,1.56,.64,1)}
-.st-nav button:hover{background:var(--st-gold);border-color:var(--st-gold);--metal:var(--st-bg)}
+.st-nav button:hover{background:var(--st-gold);border-color:var(--st-gold);color:var(--st-bg);--metal:var(--st-bg)}
 .st-nav button:hover .ico-ext{transform:none}
 .st-nav button:active{transform:scale(.92)}
+#st-pause .st-pause-ico{display:block}
+#st-pause .st-ico-play{display:none}
+#st-pause[aria-pressed=true]{background:var(--st-green);border-color:var(--st-green);color:var(--st-bg)}
+#st-pause[aria-pressed=true]:hover{background:var(--st-gold);border-color:var(--st-gold);color:var(--st-bg)}
+#st-pause[aria-pressed=true] .st-ico-pause{display:none}
+#st-pause[aria-pressed=true] .st-ico-play{display:block}
+#st-pause[aria-disabled=true]{cursor:default;opacity:.88}
 /* Turning a page: the old page is copied onto a leaf over the new one and swings shut on the spine (the left edge). */
 .st-leaf{position:absolute;z-index:2;inset:0;transform-origin:0 50%;backface-visibility:hidden;pointer-events:none;animation:st-turn 1.9s cubic-bezier(.45,0,.55,1) forwards;box-shadow:24px 0 44px -22px rgba(0,0,0,.55)}
 .st-leaf.is-back{transform-origin:100% 50%;animation-name:st-turn-back;box-shadow:-24px 0 44px -22px rgba(0,0,0,.55)}
@@ -107,7 +114,7 @@ html[lang=en] .st-foot h2{font-size:clamp(18px,3.6cqw,23px);line-height:1.3}
 @container (max-width:470px){
   .st-head{padding:11px 14px;font-size:10px;letter-spacing:.08em}
   .st-fig{aspect-ratio:470/330}
-  .st-foot{padding:13px 14px 16px}.st-foot p{font-size:12px}
+  .st-foot{padding:13px 14px 16px}.st-foot p{font-size:12px}.st-go{max-width:calc(100% - 134px)}
   .st-nav{right:12px;bottom:12px}.st-nav button{width:36px;height:36px}
 }
 
@@ -169,4 +176,8 @@ html[lang=en] .st-foot h2{font-size:clamp(18px,3.6cqw,23px);line-height:1.3}
   .intro-search::before{animation:none;opacity:.5}
   .st-track{animation:none}.st-belt{overflow-x:auto;scrollbar-width:none}.st-leaf{display:none}
 }
+:root[data-logo-motion=off] .intro-search::before{animation:none;opacity:.5}
+:root[data-logo-motion=off] .st-track{animation:none}
+:root[data-logo-motion=off] .st-belt{overflow-x:auto;scrollbar-width:none}
+:root[data-logo-motion=off] .st-leaf{display:none}
 @media print{.intro::before,.st-belt,.st-nav,.st-curl{display:none}}
