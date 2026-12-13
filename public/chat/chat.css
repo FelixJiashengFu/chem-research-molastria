@@ -216,6 +216,10 @@ a:focus-visible,button:focus-visible,input:focus-visible,textarea:focus-visible,
 .ch-cta b{font:600 16px/1.5 var(--font-serif);letter-spacing:.02em}
 .ch-cta span{font-size:12.5px;line-height:1.6;color:var(--ink-2)}
 .ch-cta.plain{border-color:var(--line);background:var(--surface-2)}
+.ch-cta.ch-name-bar{margin-bottom:8px;padding:9px 12px 9px 14px;gap:8px 12px}
+.ch-cta.ch-name-bar div{flex:1 1 140px}
+.ch-cta.ch-name-bar b{font:600 13.5px/1.35 var(--font-sans);letter-spacing:0}
+.ch-cta.ch-name-bar span{font-size:12px;line-height:1.45}
 
 /* ── Dialogs and menus ── */
 .ch-dlg{width:min(460px,calc(100% - 24px));max-height:calc(100% - 24px);padding:0;border:1px solid var(--line-strong);border-radius:16px;background:var(--surface);color:var(--ink);box-shadow:var(--shadow);overflow:hidden}
