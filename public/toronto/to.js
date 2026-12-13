@@ -30,7 +30,7 @@
       const [x, y] = POS[o.id], r = o.id === 'ac' ? 30 : 20;
       return `<a class="to-node" href="#o-${o.id}" data-id="${o.id}"><circle cx="${x}" cy="${y}" r="${r}" style="--k:${KC[o.kind]}"/><text x="${x}" y="${y + 4}" class="to-node-abbr">${esc(o.abbr.length > 7 ? o.abbr.split(' ')[0] : o.abbr)}</text><text x="${x}" y="${y + r + 15}" class="to-node-name">${esc(en ? o.name.en.replace(/\s*\(.*\)$/, '') : o.name.zh.replace(/（.*）$/, ''))}</text></a>`;
     }).join('');
-    return `<svg class="to-graph" viewBox="0 0 800 500" role="img" aria-labelledby="to-map-h"><g class="to-edges">${edges}</g>${nodes}</svg>`;
+    return `<svg class="to-graph" viewBox="0 0 800 500" role="group" aria-labelledby="to-map-h"><g class="to-edges">${edges}</g>${nodes}</svg>`;
   }
 
   const kinds = [...new Set(D.orgs.map((o) => o.kind))];

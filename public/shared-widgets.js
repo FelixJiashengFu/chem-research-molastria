@@ -5,6 +5,7 @@
    - semanticAction：为自定义 SVG/HTML 可点元素补齐 tabindex="0"、role="button"、双语 aria-label、可选 aria-pressed 及 Enter/Space 激活，满足 WCAG 2.1.1 与 4.1.2。
    - announce / setStatus：持久化屏幕外礼貌/紧急实时区域播报（ARIA22 / ARIA19，满足 WCAG 4.1.3 Status Messages）。
    - bindFieldError / clearFieldErrors：表单字段错误绑定 aria-invalid 与 aria-describedby（ARIA21 / ARIA1，满足 WCAG 3.3.1 Error Identification）。
+   - labeledField：为表单控件提供持久可见的 <label> 并通过 for/id 绑定（WCAG 3.3.2 / H44 / G131）。
    零外部依赖；按 document.documentElement.lang === 'en' 区分中英文，不依赖 i18n.js。 */
 (function () {
   'use strict';
@@ -14,6 +15,8 @@
     if (Array.isArray(v)) return L(v[0], v[1]);
     return v == null ? fallback : String(v);
   };
+  let uid = 0;
+  const nextId = (prefix) => `${prefix}-${++uid}`;
 
   function h(tag, attrs, ...kids) {
     const el = document.createElement(tag);
@@ -28,6 +31,38 @@
       if (kid != null && kid !== false) el.append(kid.nodeType ? kid : document.createTextNode(String(kid)));
     }
     return el;
+  }
+
+  function describedByTokens(el) {
+    return String(el.getAttribute('aria-describedby') || '')
+      .split(/\s+/)
+      .filter(Boolean);
+  }
+
+  function setDescribedByTokens(el, tokens) {
+    if (tokens.length) el.setAttribute('aria-describedby', tokens.join(' '));
+    else el.removeAttribute('aria-describedby');
+  }
+
+  /**
+   * 为控件包裹持久可见的 <label> 并显式建立 for/id 关联（WCAG H44 / G131）。
+   * 可选 hint 会在控件下方渲染提示并追加到 aria-describedby。
+   */
+  function labeledField({ label, control, id, className = 'mw-field', hint, hintId } = {}) {
+    if (!control) return null;
+    const ctlId = control.id || id || nextId('mw-field');
+    if (!control.id) control.id = ctlId;
+    const kids = [h('span', { class: 'mw-field-label', text: label || '' }), control];
+    if (hint) {
+      const hid = hintId || `${ctlId}-hint`;
+      kids.push(h('small', { class: 'mw-field-hint', id: hid, text: hint }));
+      const tokens = describedByTokens(control);
+      if (!tokens.includes(hid)) {
+        tokens.push(hid);
+        setDescribedByTokens(control, tokens);
+      }
+    }
+    return h('label', { class: className || null, for: ctlId }, ...kids);
   }
 
   /**
@@ -107,6 +142,10 @@
         spellcheck: 'false',
         placeholder: pasteHint || L('把文件内容贴在这里', 'Paste the file contents here'),
       });
+      const taField = labeledField({
+        label: L('粘贴文件内容', 'Paste file contents'),
+        control: ta,
+      });
       const readBtn = h(
         'button',
         {
@@ -123,7 +162,7 @@
           'details',
           { class: pasteClass },
           h('summary', { text: L('或者粘贴文字', 'Or paste text') }),
-          ta,
+          taField,
           h('div', { class: rowClass }, readBtn)
         )
       );
@@ -491,6 +530,19 @@
    * 标记无效字段（aria-invalid="true"）、经 aria-describedby 关联错误提示、播报错误并在用户修改时自动清除。
    */
   function bindFieldError(inputEl, messageEl, errorText, options = {}) {
+    // Callers with a pre-rendered message pass its validity flag instead of text.
+    if (typeof errorText === 'boolean' || (errorText && typeof errorText === 'object')) {
+      const state = typeof errorText === 'boolean' ? { invalid: errorText } : errorText;
+      if (messageEl && state.message !== undefined) messageEl.textContent = state.message || '';
+      if (!state.invalid) {
+        detachFieldError(inputEl);
+        if (inputEl && messageEl?.id) {
+          setDescribedByTokens(inputEl, describedByTokens(inputEl).filter(id => id !== messageEl.id));
+        }
+        return;
+      }
+      errorText = state.message;
+    }
     const opts = options || {};
     const text = errorText == null ? '' : String(errorText);
     if (messageEl && errorText !== undefined && errorText !== null) {
@@ -537,6 +589,7 @@
   window.MolAstriaWidgets = {
     fileBox,
     scrollableOutput,
+    labeledField,
     canvasControls,
     semanticAction,
     announce,
