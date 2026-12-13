@@ -128,7 +128,7 @@ async function bundlePage(file: string) {
   }
   // Scripts: data files come from the wrapper; the AI modules are inlined so nothing loads lazily.
   // Deferred scripts move to the end of <body> in their original order, which keeps their timing.
-  const scripts = [...html.matchAll(/<script src="([^"]+)"( defer)?><\/script>/g)];
+  const scripts = [...html.matchAll(/<script src="([^"]+)"( defer)?><\/script\s*>/gi)];
   const deferred: string[] = [];
   let sawAI = false;
   for (const [tag, src, defer] of scripts) {

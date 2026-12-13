@@ -105,6 +105,12 @@ for (const [k, v] of Object.entries(filled)) {
 }
 const coreDict = sortedObj(coreEntries);
 
+// Cross-section strings assembled dynamically, including labels passed from Models to Code Desk.
+const extraKeys: Record<string, Set<string>> = {
+  review: new Set(["1 天后", "1 小时后", "1 个月后", "1 年后"]),
+  code: new Set(["许可", "直接受力型", ...Object.keys(filled).filter((k) => k.endsWith(" 直接受力型"))]),
+};
+
 // 2. Per-section bundles: entries from SECTION_SOURCES[section] not in core, plus matching hand-added entries.
 const sectionDicts: Record<string, Record<string, string>> = {};
 for (const [section, srcList] of Object.entries(SECTION_SOURCES)) {
@@ -115,7 +121,7 @@ for (const [section, srcList] of Object.entries(SECTION_SOURCES)) {
   for (const [k, v] of Object.entries(filled)) {
     if (coreKeys.has(k)) continue;
     const srcs = sources[k];
-    if (srcs ? srcs.some((s) => srcSet.has(s)) : (secHandText && matchesText(k, secHandText))) {
+    if (extraKeys[section]?.has(k) || (srcs ? srcs.some((s) => srcSet.has(s)) : (secHandText && matchesText(k, secHandText)))) {
       entries.push([k, v]);
     }
   }

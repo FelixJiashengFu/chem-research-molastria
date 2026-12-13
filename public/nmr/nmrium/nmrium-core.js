@@ -252,7 +252,12 @@
   }
   /** 读回 toJcamp 写的 X++(Y..Y)（测试和自检用）：→ { hz, y, mhz, npoints }。 */
   function readJcamp(text) {
-    const get = (k) => { const m = new RegExp(`^##${k.replace(/[.$]/g, '\\$&')}=\\s*(.*)$`, 'm').exec(text); return m ? m[1].trim() : null; };
+    const headers = text.split('\n');
+    const get = (k) => {
+      const prefix = '##' + k + '=';
+      const line = headers.find((s) => s.startsWith(prefix));
+      return line == null ? null : line.slice(prefix.length).trim();
+    };
     const start = text.indexOf('##XYDATA=(X++(Y..Y))');
     if (start < 0) return null;
     const lines = text.slice(start).split('\n').slice(1), hz = [], y = [];

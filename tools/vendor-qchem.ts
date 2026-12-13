@@ -47,6 +47,9 @@ if (!inPlace) {
   version = m ? m[1] : "";
 }
 
+// Benchmark errors appear in both text and quoted attributes.
+html = patchOnce(html, "const esc = s => String(s).replace(/[&<>]/g, c => ({ '&': '&amp;', '<': '&lt;', '>': '&gt;' }[c]));", "const esc = s => String(s).replace(/[&<>\"']/g, c => ({ '&': '&amp;', '<': '&lt;', '>': '&gt;', '\"': '&quot;', \"'\": '&#39;' }[c]));", "attribute escaping");
+
 // 1. Add English translations for newly added accessibility labels/buttons in QCHEM_I18N_EN.
 const EXTRA_I18N = `"左转": "Rotate left", "右转": "Rotate right", "上仰": "Tilt up", "下俯": "Tilt down", "重置视角": "Reset view", "3D 分子视图（方向键旋转，R 重置）": "3D molecular view (arrow keys rotate, R resets)", "简正模式 3D 视图（方向键旋转，R 重置）": "Normal mode 3D view (arrow keys rotate, R resets)", "硅纳米团簇 3D 视图（方向键旋转，R 重置）": "Silicon nanocluster 3D view (arrow keys rotate, R resets)", "视角控制": "View rotation controls", `;
 if (!html.includes('"重置视角": "Reset view"')) {
@@ -63,6 +66,7 @@ html = patchOnce(
 
 // 3. CSS for keyboard-focusable MO row buttons and single-pointer 3D rotation toolbars.
 const A11Y_CSS = `#moTable tr{cursor:pointer}
+label.ck input[type="checkbox"]{width:24px;height:24px;flex:none;margin:0}
 .mo-sel{background:none;border:0;color:inherit;font:inherit;padding:2px 4px;margin:-2px -4px;cursor:pointer;text-align:left;width:100%;border-radius:4px}
 .mo-sel:focus-visible,.rot-bar button:focus-visible,canvas[tabindex="0"]:focus-visible{outline:2px solid var(--accent);outline-offset:2px}
 .rot-bar{display:flex;flex-wrap:wrap;gap:4px;margin-top:6px}

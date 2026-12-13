@@ -273,6 +273,12 @@
   let pending = new Set(), pendingAttrs = new Set(), scheduled = false, observer = null;
   const flush = () => {
     scheduled = false;
+    // Include external mutations made after the observer callback, before this microtask.
+    for (const record of observer?.takeRecords() || []) {
+      if (record.type === 'childList') record.addedNodes.forEach((node) => pending.add(node));
+      else if (record.type === 'characterData') pending.add(record.target);
+      else if (record.type === 'attributes') pendingAttrs.add(record.target);
+    }
     const nodes = pending;
     const attrs = pendingAttrs;
     pending = new Set();
@@ -282,7 +288,7 @@
       if (el.tagName === 'TEXTAREA') translatePlaceholder(el);
       translateAttrs(el);
     }
-    if (observer) observer.takeRecords();
+    observer?.takeRecords(); // Discard only writes made during the synchronous translation pass.
   };
   const queue = (n) => { pending.add(n); if (!scheduled) { scheduled = true; queueMicrotask(flush); } };
   const queueAttr = (el) => { pendingAttrs.add(el); if (!scheduled) { scheduled = true; queueMicrotask(flush); } };

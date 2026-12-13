@@ -113,6 +113,12 @@
     return n;
   }
 
+  function arrow() {
+    const el = mk('i', 'pr-arr ico-ext');
+    el.setAttribute('aria-hidden', 'true');
+    return el;
+  }
+
   function emitPersona(p) {
     window.MolAstriaPersona = {
       id: p.id,
@@ -133,7 +139,7 @@
       roomLink.href = `chat/index.html#r-${p.room}`;
       roomLink.replaceChildren(
         mk('span', '', en ? p.roomEn : p.roomZh),
-        mk('span', 'pr-arr', ' ↗')
+        arrow()
       );
     }
 
@@ -155,7 +161,7 @@
       const nodes = p.links.map((item) => {
         const a = mk('a', 'pr-link');
         a.href = item.href;
-        a.append(mk('span', 'pr-link-t', en ? item.en : item.zh), mk('span', 'pr-arr', '↗'));
+        a.append(mk('span', 'pr-link-t', en ? item.en : item.zh), arrow());
         return a;
       });
       linksBox.replaceChildren(...nodes);

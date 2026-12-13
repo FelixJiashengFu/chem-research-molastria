@@ -438,6 +438,19 @@ test('MutationObserver regression: translating dynamic subtree and attributes em
   assert.equal(observer.callbackInvocations, 2, 'own attribute write must not trigger a follow-up observer callback');
 });
 
+test('a second render between observer delivery and translation flush is preserved', async () => {
+  const { body, MockElement, MockText } = createMockEnv({ lang: 'en', dict: { '统一搜索': 'Search', '关闭': 'Close' } });
+  const panel = new MockElement('div');
+  const label = new MockText('统一搜索');
+  panel.append(label);
+  body.append(panel);
+  await Promise.resolve();
+  panel.setAttribute('title', '关闭');
+  await new Promise((resolve) => setTimeout(resolve, 20));
+  assert.equal(panel.getAttribute('title'), 'Close');
+  assert.equal(label.nodeValue, 'Search');
+});
+
 test('chunk merging, single-chunk, parent reuse, error fallback, and Chinese mode early exit', async () => {
   const coreDict = evalChunk('public/i18n/en-core.js');
   const homeDict = evalChunk('public/i18n/en-home.js');

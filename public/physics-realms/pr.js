@@ -573,7 +573,7 @@
     if (ev.key === 'Enter') { ev.preventDefault(); const m = matches(q.value); if (m.length) select(m[0].id); }
     if (ev.key === 'Escape') { q.value = ''; q.dispatchEvent(new Event('input')); }
   });
-  document.addEventListener('keydown', (ev) => { if (ev.key === 'Escape' && picked && document.activeElement !== q) select(null); });
+  document.addEventListener('keydown', (ev) => { if (!ev.defaultPrevented && ev.key === 'Escape' && picked && document.activeElement !== q) select(null); });
 
   // ── 启动：先在后台算好布局，再显示 ────────────────────────────────────
   applyVisibility();

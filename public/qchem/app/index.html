@@ -226,6 +226,7 @@ th{color:var(--muted);font-weight:500;font-size:12px;position:sticky;top:0;backg
 td.r,th.r{text-align:right}
 .scroll{max-height:380px;overflow:auto;border:1px solid var(--line);border-radius:8px}
 #moTable tr{cursor:pointer}
+label.ck input[type="checkbox"]{width:24px;height:24px;flex:none;margin:0}
 .mo-sel{background:none;border:0;color:inherit;font:inherit;padding:2px 4px;margin:-2px -4px;cursor:pointer;text-align:left;width:100%;border-radius:4px}
 .mo-sel:focus-visible,.rot-bar button:focus-visible,canvas[tabindex="0"]:focus-visible{outline:2px solid var(--accent);outline-offset:2px}
 .rot-bar{display:flex;flex-wrap:wrap;gap:4px;margin-top:6px}
@@ -4577,7 +4578,7 @@ const S = {
 };
 const minus = s => String(s).replace(/-/g, '−');
 const fx = (x, d) => minus(x.toFixed(d));
-const esc = s => String(s).replace(/[&<>]/g, c => ({ '&': '&amp;', '<': '&lt;', '>': '&gt;' }[c]));
+const esc = s => String(s).replace(/[&<>"']/g, c => ({ '&': '&amp;', '<': '&lt;', '>': '&gt;', '"': '&quot;', "'": '&#39;' }[c]));
 // 画布上的文字不经过 DOM，界面为英文时直接查词典
 const tr = s => (window.QCI18N ? window.QCI18N.t(s) : s);
 

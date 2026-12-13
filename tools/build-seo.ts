@@ -2,6 +2,7 @@
 // canonical / Open Graph / JSON-LD, sitemap.xml, robots.txt and 404.html. Re-runnable.
 //   deno run --allow-read --allow-write tools/build-seo.ts
 // The site address and the Search Console token live in site.config.json.
+import { parseFragment, serialize, type DefaultTreeAdapterMap } from "npm:parse5@7.3.0";
 import { chunkForPage } from "./i18n-sections.mjs";
 
 const repo = new URL("../", import.meta.url);
@@ -11,7 +12,9 @@ const SITE: string = cfg.siteUrl.endsWith("/") ? cfg.siteUrl : cfg.siteUrl + "/"
 const NAME: string = cfg.siteName;
 const TODAY = new Date().toISOString().slice(0, 10);
 const esc = (v: unknown) => String(v ?? "").replace(/[&<>"']/g, (c) => ({ "&": "&amp;", "<": "&lt;", ">": "&gt;", '"': "&quot;", "'": "&#39;" }[c]!));
-const strip = (html: string) => html.replace(/<[^>]+>/g, " ").replace(/&nbsp;/g, " ").replace(/&amp;/g, "&").replace(/&lt;/g, "<").replace(/&gt;/g, ">").replace(/\s+/g, " ").trim();
+const strip = (html: string) => html.replace(/<[^>]+>/g, " ")
+  .replace(/&(nbsp|amp|lt|gt);/g, (_, k: string) => ({ nbsp: " ", amp: "&", lt: "<", gt: ">" }[k]!))
+  .replace(/\s+/g, " ").trim();
 const clip = (s: string, n: number) => (s.length > n ? s.slice(0, n - 1) + "…" : s);
 const write = async (path: string, text: string) => {
   const url = new URL(path, pub);
@@ -174,13 +177,32 @@ await write("guide/guide.css", guideCss);
 
 // ── guide chapters ───────────────────────────────────────────────────────
 const LABELS = ["封面与阅读地图", "三分钟导读", "全景与分层逻辑", "01 · 综合化合物与化学信息", "02 · 量子化学基准与参数", "03 · 材料与晶体：计算库", "03 · 材料与晶体：实验库", "04 · 生物大分子结构", "05 · 药物与化学空间", "06–07 · 代谢与反应通路", "08 · 光谱与波谱", "09 · 机器学习：分子与催化", "09 · 机器学习：材料与工具", "10 · 软件：量化与动力学", "10 · 软件：分析与工作流", "11 · 社区与中文入口", "12 · 量子化学程序与方法库", "13 · 周期体系与凝聚态", "14 · 波函数分析与动力学", "15 · 量子力学与量子化学课程", "16 · 量子计算与量子化学算法", "17 · 科学语言模型与多模态", "接入实况与边界", "细读质疑与使用提醒", "关键术语与附录"];
+// The handbook uses static prose, tables, links and percentage column widths.
+const guideTags = new Set("section div span b h1 h2 h3 h4 h5 h6 br small p ul ol li strong table thead tr th tbody td pre em a i sub sup dt dd dl code blockquote".split(" "));
 function cleanGuide(html: string) {
-  return html
-    .replace(/<(script|style|iframe|object|embed|form)\b[\s\S]*?<\/\1>/gi, "")
-    .replace(/<(link|meta|base)\b[^>]*>/gi, "")
-    .replace(/\s+on\w+\s*=\s*("[^"]*"|'[^']*'|[^\s>]+)/gi, "")
-    .replace(/(href|src)\s*=\s*("|')\s*(javascript|data):[^"']*\2/gi, "")
-    .replace(/<a\s+([^>]*href=("|')https?:[^"']+\2[^>]*)>/gi, (m, attrs) => /target=/.test(attrs) ? m : `<a ${attrs} target="_blank" rel="noopener">`);
+  const fragment = parseFragment(html);
+  function clean(parent: DefaultTreeAdapterMap["documentFragment"] | DefaultTreeAdapterMap["element"]) {
+    parent.childNodes = parent.childNodes.filter((node) => {
+      if (!("tagName" in node)) return node.nodeName === "#text";
+      if (!guideTags.has(node.tagName) || node.namespaceURI !== "http://www.w3.org/1999/xhtml") return false;
+      node.attrs = node.attrs.filter(({ name, value }) => {
+        if (name === "class" || name === "id" || name === "lang") return true;
+        if (name === "rowspan" || name === "colspan") return /^\d+$/.test(value);
+        if (name === "style") return /^width:\s*(?:100|\d{1,2})%;?$/i.test(value);
+        if (node.tagName !== "a" || name !== "href") return false;
+        try { return ["https:", "http:"].includes(new URL(value, SITE).protocol); }
+        catch { return false; }
+      });
+      const href = node.attrs.find((attr) => attr.name === "href")?.value;
+      if (href && /^https?:/i.test(href)) {
+        node.attrs.push({ name: "target", value: "_blank" }, { name: "rel", value: "noopener" });
+      }
+      clean(node);
+      return true;
+    });
+  }
+  clean(fragment);
+  return serialize(fragment);
 }
 const guides = content.guides as { id: string; title: string; html: string }[];
 const guidePages: string[] = [];

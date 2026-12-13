@@ -993,7 +993,7 @@
 
   // Keep keyboard focus clear of sticky headers and the download card (WCAG 2.4.11).
   {
-    const reduceMotion = matchMedia('(prefers-reduced-motion: reduce)');
+    let tabFrame = 0;
     let pointerActive = false;
     let pointerTimer = 0;
     const clearYield = () => { if (dlEl) dlEl.removeAttribute('data-focus-yield'); };
@@ -1003,7 +1003,14 @@
       pointerTimer = setTimeout(() => { pointerActive = false; }, 500);
       clearYield();
     }, true);
-    document.addEventListener('keydown', () => {
+    document.addEventListener('keydown', (e) => {
+      // Cancel an in-flight smooth scroll before the browser moves focus on Tab.
+      if (e.key === 'Tab') {
+        root.setAttribute('data-cr-tabbing', '');
+        window.scrollTo({ top: scrollY, behavior: 'instant' });
+        cancelAnimationFrame(tabFrame);
+        tabFrame = requestAnimationFrame(() => root.removeAttribute('data-cr-tabbing'));
+      }
       pointerActive = false;
       clearTimeout(pointerTimer);
     }, true);
@@ -1067,7 +1074,7 @@
       }
       if (pointerActive) return;
 
-      const behavior = reduceMotion.matches ? 'auto' : 'instant';
+      const behavior = 'instant';
       // 1. Keep focused control visible inside its nearest vertically scrollable container (e.g. .guide-toc).
       for (let p = el.parentElement; p && p !== document.body && p !== root; p = p.parentElement) {
         if (!isScrollableY(p)) continue;

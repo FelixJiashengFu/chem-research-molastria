@@ -1787,7 +1787,7 @@ check('AI settings: vendor presets fill the endpoint, list models and adapt to t
   await p.selectOption('select[name=vendor]', 'anthropic');
   await p.click('[data-act=models]');
   await p.waitForFunction(() => document.querySelectorAll('#cai-models option').length === 1);
-  const claude = calls.find((c) => c.url.startsWith('https://api.anthropic.com'));
+  const claude = calls.find((c) => new URL(c.url).origin === 'https://api.anthropic.com');
   assert.equal(claude.headers['anthropic-dangerous-direct-browser-access'], 'true');
   await finish(p);
 });
@@ -1916,7 +1916,7 @@ check('handbook: old atlas #guide addresses open the same chapter in manual/, th
   const home = await open();
   await go(home, '/index.html');
   assert.deepEqual(await home.$$eval('a[href*="atlas/index.html#guide"]', (a) => a.length), 0);
-  assert.equal(await home.locator('.intro-actions a[href="manual/index.html"]').count(), 1);
+  assert.equal(await home.locator('#pr-links a[href="manual/index.html"]').count(), 1);
   await go(home, '/hub/network.html?q=PubChem');
   const card = home.locator('#netResults a[href*="manual/index.html#"]').first();
   await card.waitFor();
@@ -4261,7 +4261,7 @@ check('study desk: probe, plan, one step with a check and a repair, practice, kn
   const hanLeft = async (where) => {
     await e.waitForFunction(() => !document.documentElement.dataset.i18n);
     await e.waitForTimeout(300);
-    const han = await e.evaluate(() => { const out = [], w = document.createTreeWalker(document.querySelector('main'), NodeFilter.SHOW_TEXT); for (let n = w.nextNode(); n; n = w.nextNode()) if (/[㐀-鿿]/.test(n.nodeValue) && !n.parentElement.closest('script,style,noscript,textarea,[translate=no]:not([lang])')) out.push(n.nodeValue.trim()); return out; });
+    const han = await e.evaluate(() => { const out = [], w = document.createTreeWalker(document.querySelector('main'), NodeFilter.SHOW_TEXT); for (let n = w.nextNode(); n; n = w.nextNode()) if (/[㐀-鿿]/.test(n.nodeValue) && !n.parentElement.closest('script,style,noscript,textarea,[translate=no]:not([lang]),[translate=no][lang="zh-CN"]')) out.push(n.nodeValue.trim()); return out; });
     assert.deepEqual(han, [], `no Chinese left on the English page (${where})`);
     assert.ok(await e.evaluate(() => document.documentElement.scrollWidth <= innerWidth), `no sideways scroll on a phone (${where})`);
   };
@@ -6144,7 +6144,8 @@ check('compute API on the docs page: is the computer on and how often it was, a 
   assert.match(await p.getAttribute('#gpu-days .api-upday:first-child', 'title'), /：没有记录$/);
   const status = await (await p.request.get(`${API}/v1/status`, { headers: { Origin: 'https://elsewhere.example' } })).json();
   assert.deepEqual([status.online, status.uptime.samples, status.uptime.days.length], [true, 1, 7], 'the same record is public, without a key');
-  assert.equal(await p.locator('#run-jobs tr').count(), 19); // with ts, neb, phon, ocsr and adsgen
+  assert.equal(await p.locator('#run-jobs tr').count(), 20);
+  assert.match(await text(p, '#run-jobs tr:nth-child(19)'), /^docseg整页找结构（DECIMER/);
   assert.match(await text(p, '#run-jobs tr:nth-child(5)'), /^scan二面角扫描5atoms 必填 start end points$/);
   assert.match(await text(p, '#run-jobs tr:last-child'), /^adsgenDBCata 合金表面吸附结构/, 'the DBCata lane, open since 2026-11-22');
   const models = await p.locator('#run-model option').evaluateAll((os) => os.map((o) => o.value));
@@ -6875,7 +6876,8 @@ check('pets: adopt one of three mascots, pat / feed / play / sleep, outfits by l
   await p.click('#pt-reset-yes');
   await p.waitForSelector('#pt-adopt-form');
   assert.equal(await p.evaluate(() => localStorage.getItem('molastria-pet')), null);
-  // 顶栏菜单里有这一栏
+  // The navigation panel is built on demand.
+  await ensureMega(p);
   assert.ok(await p.evaluate(() => [...document.querySelectorAll('a[href]')].some((a) => /\/pet\/index\.html$/.test(a.href))), 'nav links to the pet page');
   await finish(p);
 
@@ -7055,6 +7057,8 @@ check('bookshelf: site shelves, pull a book out, status / stars / notes, my shel
   s = await saved();
   assert.equal(s.mine.length, 1);
   assert.deepEqual(s.order, ['helgaker', 'szabo-ostlund', fake]);
+  await p.locator('.sh-dlg').waitFor({ state: 'hidden' });
+  await ensureMega(p);
   assert.ok(await p.evaluate(() => [...document.querySelectorAll('a[href]')].some((a) => /\/shelf\/index\.html$/.test(a.href))), 'nav links to the shelf');
   await finish(p);
 
@@ -7063,11 +7067,13 @@ check('bookshelf: site shelves, pull a book out, status / stars / notes, my shel
   await e.waitForFunction(() => !document.documentElement.dataset.i18n);
   assert.equal(await e.locator('[data-shelf="mine"] .sp').count(), 2);
   assert.match(await text(e, 'h1'), /Bookshelf/);
+  const desc = await e.locator('.sp[data-id="qp-zeng"]').getAttribute('aria-describedby');
+  assert.ok(desc && await e.locator(`#${desc}`).textContent(), 'original book label remains available to screen readers');
   await e.click('.sp[data-id="hb-p14e-cat15"]');
   assert.equal(await text(e, '#bk-title'), '15 · Quantum courses & textbooks');
   await e.keyboard.press('Escape');
   // 书脊上的书名是原文（这本书本来就是中文书），其余都要是英文
-  const main = (await e.evaluate(() => { const m = document.querySelector('main').cloneNode(true); m.querySelectorAll('.sp').forEach((x) => x.remove()); return m.textContent; })).replace(/书架/g, '');
+  const main = (await e.evaluate(() => { const m = document.querySelector('main').cloneNode(true); m.querySelectorAll('.sp, .sp-slot > .cr-sr[id^="sh-sp-d-"]').forEach((x) => x.remove()); return m.textContent; })).replace(/书架/g, '');
   assert.doesNotMatch(main, HAN, 'no Chinese left on the English page apart from book titles');
   await finish(e);
 });
@@ -8807,7 +8813,7 @@ try {
   for (const [name, fn] of selected) {
     if (only && !name.toLowerCase().includes(only.toLowerCase())) continue;
     try { await fn(); console.log(`ok   ${name}`); }
-    catch (e) { failed++; console.log(`FAIL ${name}\n     ${String(e.message).split('\n').slice(0, 24).join('\n     ')}`); }
+    catch (e) { failed++; console.log(`FAIL ${name}\n     ${String(e.stack || e.message).split('\n').slice(0, 24).join('\n     ')}`); }
     finally { await Promise.allSettled(browser.contexts().map((context) => context.close())); }
   }
 } finally {
