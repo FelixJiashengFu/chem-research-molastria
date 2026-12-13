@@ -462,7 +462,7 @@
   const levels = { intro: ['入门', 'Intro'], intermediate: ['进阶', 'Intermediate'], advanced: ['深入', 'Advanced'] };
   const videoCard = ({ v }) => `<li class="fm-video" data-p="${v.p}">
       <div class="fm-tags"><span class="fm-tag fm-plat" data-p="${v.p}" translate="no">${esc(plat[v.p])}</span><span class="fm-tag">${L(...levels[v.level] || ['', ''])}</span><span class="fm-tag">${v.lang === 'zh' ? L('中文', 'Chinese') : L('英文', 'English')}</span>${v.parts ? `<span class="fm-tag">${L(`共 ${v.parts} 集`, `${v.parts} parts`)}</span>` : v.duration ? `<span class="fm-tag" translate="no">${esc(v.duration)}</span>` : ''}</div>
-      <p class="fm-cite"><a class="fm-title" href="${esc(vidUrl(v))}" target="_blank" rel="noopener noreferrer" translate="no" lang="${v.lang === 'zh' ? 'zh-CN' : 'en'}">${esc(v.title)} ${ext}</a><br><span class="fm-au" translate="no">${esc(v.channel)}</span> · <a href="../../videos/index.html#v-${esc(v.id)}">${L('在本站教学视频里看', 'Watch in the site’s video library')}</a></p>
+      <p class="fm-cite"><span class="fm-cite-line"><a class="fm-title" href="${esc(vidUrl(v))}" target="_blank" rel="noopener noreferrer" translate="no" lang="${v.lang === 'zh' ? 'zh-CN' : 'en'}">${esc(v.title)} ${ext}</a></span><span class="fm-cite-line"><span class="fm-au" translate="no">${esc(v.channel)}</span><span aria-hidden="true">·</span><a href="../../videos/index.html#v-${esc(v.id)}">${L('在本站教学视频里看', 'Watch in the site’s video library')}</a></span></p>
       ${R(v.note, 'p', 'fm-note')}</li>`;
   const rels = (id, side) => D.relations.filter((r) => (side === 'in' ? r[1] === id : r[0] === id));
   const demoLink = (a) => {

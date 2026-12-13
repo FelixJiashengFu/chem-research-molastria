@@ -16,6 +16,7 @@
   --glass-tint:rgb(255 255 255/.5);--glass-tint-2:rgb(255 255 255/.22);--glass-rim:rgb(255 255 255/.72);--glass-hi:rgb(255 255 255/.95);--glass-shade:rgb(16 40 28/.4);
   --glass-tile:rgb(255 255 255/.62);--glass-tile-2:rgb(255 255 255/.32);
   --nav-sub-min:24px;--nav-sub-gap-y:6px;--nav-sub-gap-x:8px;
+  --target-min:24px;--target-gap-y:8px;--target-gap-x:8px;
 }
 @media (prefers-color-scheme:dark){:root:not([data-theme=light]){
   color-scheme:dark;
@@ -403,7 +404,7 @@ main{zoom:var(--cr-text-zoom,1);--cr-layout-height:calc(100dvh / var(--cr-interf
 @media (prefers-reduced-motion:reduce){.cr-arrange,.cr-arr-glass,.cr-arr-tile,.cr-pins a,.cr-mega,.cr-mega *{transition:none!important;animation:none!important}}
 
 /* 品牌说明（每页一行，见 TRADEMARKS.md） */
-.cr-legal{box-sizing:border-box;clear:both;max-width:1200px;margin:22px auto 10px;padding:0 16px;font:12px/1.7 var(--font-sans);color:var(--muted);text-align:center}
+.cr-legal{box-sizing:border-box;clear:both;max-width:1200px;margin:22px auto 10px;padding:0 16px;font:12px/2.1 var(--font-sans);color:var(--muted);text-align:center}
 footer:has(>.cr-legal){flex-wrap:wrap}
 footer>.cr-legal{flex:1 0 100%;grid-column:1/-1;width:100%}
 .cr-legal-foot{display:block}
@@ -601,8 +602,9 @@ body:not(.no-cr-nav):not(:has(> .cr-header))::before{content:"";display:block;he
 @media (min-width:761px){body.js-render:not(.cr-ready)>:not(.cr-header){visibility:hidden;animation:cr-reveal 0s .8s forwards}}
 @keyframes cr-reveal{to{visibility:visible}}
 /* 锁区的入口：一把金色的锁，不写名字。手机上第一行放不下，收起来（锁区从“全部栏目”的搜索框旁边进）。写在文件最后，见 CLAUDE.md“顶栏的媒体查询顺序”。 */
-.cr-legal .cr-lock{display:inline-flex;vertical-align:-2px;margin-left:6px;padding:4px;color:inherit;opacity:.45;text-decoration:none;border-radius:6px;transition:opacity .2s,color .2s}
+.cr-legal .cr-lock{box-sizing:border-box;display:inline-flex;align-items:center;justify-content:center;min-width:var(--target-min,24px);min-height:var(--target-min,24px);vertical-align:middle;margin-left:var(--target-gap-x,8px);padding:4px;color:inherit;opacity:.45;text-decoration:none;border-radius:6px;transition:opacity .2s,color .2s}
 .cr-legal .cr-lock:hover,.cr-legal .cr-lock:focus-visible,.cr-legal .cr-lock[aria-current=page]{opacity:1;color:var(--gold-ink)}
+.cr-legal .cr-lock:focus-visible{outline:3px solid var(--gold);outline-offset:2px}
 @media print{.cr-legal .cr-lock{display:none}}
 /* 最近更新（updates/）：账号按钮上的小点和账号面板里的“新”字 */
 .cr-up-dot{position:absolute;top:2px;right:2px;width:9px;height:9px;border-radius:50%;background:var(--gold);box-shadow:0 0 0 2px var(--surface);pointer-events:none}

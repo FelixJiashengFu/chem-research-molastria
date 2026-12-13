@@ -61,7 +61,7 @@
 .pl-badge{font-size:11px;font-weight:700;padding:1px 8px;border-radius:99px}
 .pl-badge.ok{background:color-mix(in srgb,var(--ok) 16%,transparent);color:var(--ok)}
 .pl-badge.warn{background:color-mix(in srgb,var(--warn) 16%,transparent);color:var(--warn)}
-.pl-tocard{font-size:12.5px;font-weight:600;text-decoration:none;margin-right:auto}
+.pl-tocard{display:inline-flex;align-items:center;min-height:var(--target-min,24px);padding:2px 0;font-size:12.5px;font-weight:600;text-decoration:none;margin-right:auto}
 .pl-pre{margin:0;padding:16px 18px;overflow:auto;max-height:520px;font:12.8px/1.65 var(--font-mono);background:var(--paper);color:var(--ink);tab-size:4}
 .pl-pre code{background:none;padding:0;font:inherit}
 .pl-cmd{display:flex;flex-wrap:wrap;gap:8px;align-items:baseline;margin:0;padding:10px 14px;border-top:1px solid var(--line);font-size:12px}
