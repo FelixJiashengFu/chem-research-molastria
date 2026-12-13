@@ -897,15 +897,58 @@
       <div class="cai-field" data-for="custom"><label for="cai-custom-model">模型 ID</label><div class="cai-key"><input id="cai-custom-model" type="text" name="customModel" list="cai-models" placeholder="填好 key 后点「获取模型列表」" value="${esc(s.models.custom)}" autocomplete="off" spellcheck="false"><button type="button" class="cai-btn" data-act="models">获取模型列表</button></div><datalist id="cai-models"></datalist></div>
       <div class="cai-field" data-for="key"><label for="cai-api-key">API key</label><div class="cai-key"><input id="cai-api-key" type="password" name="key" autocomplete="off" spellcheck="false"><button type="button" class="cai-btn" data-act="reveal" aria-pressed="false">显示</button></div><a data-keyurl target="_blank" rel="noopener noreferrer" style="font-size:12px;color:var(--accent-text)"></a></div>
       <label class="cai-check" data-for="key"><input type="checkbox" name="remember" ${s.remember ? 'checked' : ''}><span>在这台设备上记住 key（存入本浏览器的 localStorage）。不勾选时，关掉标签页后 key 即清除。公用电脑请不要勾选。</span></label>
-      <div class="cai-status" role="status" aria-live="polite"></div>
+      <div class="cai-status" id="cai-settings-status" role="status" aria-live="polite"></div>
       <div class="cai-actions"><button type="button" class="cai-btn" data-act="test">测试连接</button><button type="button" class="cai-btn danger" data-act="clear">清除 key</button><span class="cai-sp"></span><button type="button" class="cai-btn" data-act="cancel">取消</button><button type="submit" class="cai-btn primary" data-act="save">保存</button></div>
       <div class="cai-fineprint">费用由你的服务商账户结算。参考价（美元 / 百万 token，输入 / 输出）：Muse Wonder 1.0 为 4 / 20，Muse Spark 1.3 为 1.25 / 4.25；DeepSeek 以官方价目为准。实验室里的「提出候选」每轮约 1 万 token。</div>
     </form>`;
     const f = dialog.querySelector('form');
     const status = dialog.querySelector('.cai-status');
     const setStatus = (text, tone = '') => { status.textContent = text; status.dataset.tone = tone; };
+    const bindFieldError = (inputEl, msgEl, text, opts = {}) => {
+      if (window.MolAstriaWidgets?.bindFieldError) {
+        window.MolAstriaWidgets.bindFieldError(inputEl, msgEl, text, opts);
+        return;
+      }
+      if (msgEl && text != null) msgEl.textContent = String(text);
+      if (inputEl) {
+        inputEl.setAttribute('aria-invalid', 'true');
+        if (msgEl?.id) {
+          const cur = (inputEl.getAttribute('aria-describedby') || '').split(/\s+/).filter(Boolean);
+          if (!cur.includes(msgEl.id)) cur.push(msgEl.id);
+          inputEl.setAttribute('aria-describedby', cur.join(' '));
+        }
+        const onEdit = () => {
+          inputEl.removeAttribute('aria-invalid');
+          if (msgEl?.id) {
+            const kept = (inputEl.getAttribute('aria-describedby') || '').split(/\s+/).filter((id) => id && id !== msgEl.id);
+            if (kept.length) inputEl.setAttribute('aria-describedby', kept.join(' '));
+            else inputEl.removeAttribute('aria-describedby');
+          }
+          inputEl.removeEventListener('input', onEdit);
+          inputEl.removeEventListener('change', onEdit);
+        };
+        inputEl.addEventListener('input', onEdit);
+        inputEl.addEventListener('change', onEdit);
+        if (opts.focus) inputEl.focus();
+      }
+    };
+    const clearFieldErrors = (formEl) => {
+      if (window.MolAstriaWidgets?.clearFieldErrors) {
+        window.MolAstriaWidgets.clearFieldErrors(formEl);
+        return;
+      }
+      for (const el of formEl.querySelectorAll('[aria-invalid="true"]')) {
+        el.removeAttribute('aria-invalid');
+        if (status.id) {
+          const kept = (el.getAttribute('aria-describedby') || '').split(/\s+/).filter((id) => id && id !== status.id);
+          if (kept.length) el.setAttribute('aria-describedby', kept.join(' '));
+          else el.removeAttribute('aria-describedby');
+        }
+      }
+    };
     const current = () => f.provider.value;
     const sync = () => {
+      clearFieldErrors(f);
       const id = current(), p = PROVIDERS[id];
       f.model.innerHTML = p.models.map(([v, l]) => `<option value="${esc(v)}" ${v === s.models[id] ? 'selected' : ''}>${esc(l)}</option>`).join('') || '<option value="">（在下方填写模型 ID）</option>';
       f.model.disabled = !p.models.length;
@@ -955,7 +998,13 @@
       if (act === 'reveal') { f.key.type = f.key.type === 'password' ? 'text' : 'password'; e.target.textContent = f.key.type === 'password' ? '显示' : '隐藏'; e.target.setAttribute('aria-pressed', String(f.key.type === 'text')); return; }
       if (act === 'clear') { f.key.value = ''; const id = current(); save(s, { [id]: '' }); setStatus('已清除这个服务商的 key。', 'ok'); return; }
       if (act === 'models') {
-        if (!f.customBase.value.trim()) { setStatus('先选服务商或填写接口地址。', 'err'); return; }
+        clearFieldErrors(f);
+        if (!f.customBase.value.trim()) {
+          const errMsg = '先选服务商或填写接口地址。';
+          setStatus(errMsg, 'err');
+          bindFieldError(f.customBase, status, errMsg, { focus: true });
+          return;
+        }
         setStatus('正在获取模型列表…');
         try {
           const ids = await listModels(f.customBase.value, f.key.value.trim() || keyFor(s, 'custom'));
@@ -966,6 +1015,7 @@
         return;
       }
       if (act === 'test') {
+        clearFieldErrors(f);
         save(s, collect());
         setStatus('正在测试…');
         try {
@@ -976,13 +1026,23 @@
     });
     f.addEventListener('submit', (e) => {
       e.preventDefault();
+      clearFieldErrors(f);
       const keys = collect();
-      if (s.provider === 'custom' && (!s.customBase || !s.models.custom)) { setStatus('自定义接口需要填写接口地址和模型 ID。', 'err'); return; }
+      if (s.provider === 'custom' && (!s.customBase || !s.models.custom)) {
+        const errMsg = '自定义接口需要填写接口地址和模型 ID。';
+        setStatus(errMsg, 'err');
+        let first = null;
+        if (!s.customBase) { bindFieldError(f.customBase, status, errMsg); first = f.customBase; }
+        if (!s.models.custom) { bindFieldError(f.customModel, status, errMsg, { announce: !first }); first = first || f.customModel; }
+        first?.focus();
+        return;
+      }
       // With a Pro account a provider without a key would quietly fall back to the hosted quota on the next read
       // (see settings()), which looks like the switch did nothing: say so instead of saving.
       if (PROVIDERS.hosted && !PROVIDERS[s.provider].proxy && s.provider !== 'custom' && !keys[s.provider] && !keyFor(s)) {
-        setStatus(`${PROVIDERS[s.provider].label} 要用你自己的 API key。不想填 key，就选「MolAstria 托管」，托管额度使用 V4.1 Flash-1017。`, 'err');
-        f.key.focus();
+        const errMsg = `${PROVIDERS[s.provider].label} 要用你自己的 API key。不想填 key，就选「MolAstria 托管」，托管额度使用 V4.1 Flash-1017。`;
+        setStatus(errMsg, 'err');
+        bindFieldError(f.key, status, errMsg, { focus: true });
         return;
       }
       save(s, keys);

@@ -399,6 +399,7 @@ Output ONLY a single JSON object with no extra text: {"candidates":[{"smiles":".
     const think = out.querySelector('[data-think]'), live = out.querySelector('[data-live]');
     proposing = new AbortController();
     $('propose-btn').disabled = true; $('propose-stop').hidden = false;
+    window.MolAstriaWidgets?.announce(bi(`第 ${round} 轮：正在让 AI 提出候选分子…`, `Round ${round}: asking AI to propose candidates…`), { politeness: 'polite' });
     try {
       await ensureRDKit().catch(() => { throw new Error(bi('RDKit 未能载入，无法过滤候选；请点击「重试 RDKit」或检查网络', 'RDKit failed to load and cannot filter candidates; click Retry RDKit or check your connection')); });
       const r = await ai.chat({
@@ -412,9 +413,14 @@ Output ONLY a single JSON object with no extra text: {"candidates":[{"smiles":".
       if (!list.length) throw new Error('模型没有给出可用的 SMILES');
       const meta = { origin: 'ai', label: `${ai.providers[r.provider]?.label || r.provider} · ${r.model}`, usage: r.usage, cost: r.cost };
       const res = addRound(list.slice(0, n + 5), meta);
-      live.insertAdjacentHTML('afterend', `<p class="ok">第 ${res.n} 轮：收到 ${res.total} 个，通过过滤 ${res.passed} 个${r.cost != null ? `，本次约 $${r.cost.toFixed(3)}` : ''}${r.usage ? `（${r.usage.prompt_tokens} / ${r.usage.completion_tokens} token）` : ''}。</p><button type="button" class="button small" data-goto="filter">查看过滤结果 <i class="ico-ext ico-right" aria-hidden="true"></i></button>`);
+      const doneText = `第 ${res.n} 轮：收到 ${res.total} 个，通过过滤 ${res.passed} 个${r.cost != null ? `，本次约 $${r.cost.toFixed(3)}` : ''}${r.usage ? `（${r.usage.prompt_tokens} / ${r.usage.completion_tokens} token）` : ''}。`;
+      live.insertAdjacentHTML('afterend', `<p class="ok">${doneText}</p><button type="button" class="button small" data-goto="filter">查看过滤结果 <i class="ico-ext ico-right" aria-hidden="true"></i></button>`);
+      window.MolAstriaWidgets?.announce(bi(doneText, `Round ${res.n}: received ${res.total} candidates, ${res.passed} passed filtering.`), { politeness: 'polite' });
     } catch (err) {
-      out.insertAdjacentHTML('beforeend', `<p class="err">${esc(err.name === 'AbortError' ? '已停止。' : err.message)}</p>`);
+      const stopped = err.name === 'AbortError';
+      const msgText = stopped ? '已停止。' : err.message;
+      out.insertAdjacentHTML('beforeend', `<p class="err">${esc(msgText)}</p>`);
+      window.MolAstriaWidgets?.announce(stopped ? bi('已停止生成候选分子。', 'Stopped proposing candidates.') : msgText, { politeness: stopped ? 'polite' : 'assertive' });
       if (err.code === 'no-key') ai.openSettings();
     } finally {
       proposing = null;
@@ -639,10 +645,12 @@ Output ONLY a single JSON object with no extra text: {"candidates":[{"smiles":".
     }
     if (!parts.length) { toast(bi('至少需要 2 个同时有 UMA-S 与 DFT 结果的分子', 'Need at least 2 molecules with both UMA-S and DFT results')); return; }
     save(); renderReliability();
-    $('calib-msg').textContent = bi(
+    const calibText = bi(
       `已用 UMA-S 与 DFT 的配对结果更新先验：${parts.join('；')}。${project.demo ? '（演示数据，仅示意）' : ''}`,
       `Updated priors from paired UMA-S and DFT results: ${parts.join('; ')}.${project.demo ? ' (Synthetic demo data, for illustration only)' : ''}`
     );
+    $('calib-msg').textContent = calibText;
+    window.MolAstriaWidgets?.announce(calibText, { politeness: 'polite' });
   });
   function renderReliability() {
     syncRelInputs();

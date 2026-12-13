@@ -137,8 +137,13 @@
     )
   );
   const $ = (id) => document.getElementById(id);
+  const MW = window.MolAstriaWidgets;
   const canvas = $('ex-canvas'), sel = $('ex-sel'), drop = $('ex-drop');
-  const status = (msg, bad = false) => { const s = $('ex-status'); s.textContent = msg || ''; s.dataset.bad = bad ? 'true' : 'false'; };
+  const status = (msg, bad = false) => {
+    const s = $('ex-status');
+    if (MW?.setStatus) MW.setStatus(s, msg, bad ? 'bad' : '');
+    else if (s) { s.textContent = msg || ''; s.dataset.bad = bad ? 'true' : 'false'; }
+  };
 
   // ── 智能体列表 ───────────────────────────────────────────────────────────
   const STATUS = { wait: ['等待', 'Waiting'], run: ['进行中', 'Running'], done: ['完成', 'Done'], skip: ['跳过', 'Skipped'], fail: ['失败', 'Failed'], off: ['没开', 'Off'] };
@@ -161,7 +166,19 @@
       return li;
     }));
   }
-  const step = (id, patch) => { state.steps[id] = { ...(state.steps[id] || {}), ...patch }; paintSteps(); };
+  const step = (id, patch) => {
+    state.steps[id] = { ...(state.steps[id] || {}), ...patch };
+    paintSteps();
+    const agent = X.AGENTS.find((a) => a.id === id);
+    const label = agent ? agentName(agent) : id;
+    if (patch?.error || patch?.status === 'fail') {
+      const detail = patch.error || L('失败', 'Failed');
+      MW?.announce(`${label}：${detail}`, { politeness: 'assertive' });
+    } else if (patch?.status === 'done') {
+      const detail = patch.note ? `${L('完成', 'Done')}，${patch.note}` : L('完成', 'Done');
+      MW?.announce(`${label}：${detail}`, { politeness: 'polite' });
+    }
+  };
   paintSteps();
 
   // ── 模型那一行 ───────────────────────────────────────────────────────────

@@ -15,6 +15,7 @@
   <script src="../i18n.js" defer></script>
   <script src="../backdrop.js" defer></script>
   <script src="../shared-nav.js" defer></script>
+  <script src="../shared-widgets.js" defer></script>
   <script src="../search-terms.js" defer></script>
   <script src="index.js" defer></script>
 </head>
@@ -38,12 +39,12 @@
       <label><span id="platform-label">平台</span><select id="platform"></select></label>
     </form>
     <div class="toolbar"><div class="views" id="views"></div><button type="button" id="reset">清除筛选</button></div>
-    <h2 id="count" role="status" aria-live="polite"></h2>
+    <h2 id="count"></h2>
     <ol id="entries"></ol>
     <p id="empty" hidden></p>
     <nav id="pages" aria-label="分页"><button id="previous" type="button"></button><span id="page"></span><button id="next" type="button"></button></nav>
   </section>
-  <p id="loading" role="status">正在载入软件图谱…</p>
+  <p id="loading">正在载入软件图谱…</p>
   <noscript><a href="https://github.com/FelixJiashengFu/open-chem-index">OpenChemIndex on GitHub</a></noscript>
 </main>
 </body>

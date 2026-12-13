@@ -50,7 +50,7 @@ a:focus-visible,button:focus-visible,summary:focus-visible,input:focus-visible,s
 .ex-dot[data-ready=true]{background:var(--ok);box-shadow:0 0 0 3px color-mix(in srgb,var(--ok) 22%,transparent)}
 .ex-status{margin:10px 0 0;font-size:13.5px;color:var(--ok)}
 .ex-status[data-bad=true]{color:var(--danger)}
-.ex-status:empty{display:none}
+.ex-status:empty{margin:0;min-height:0}
 
 /* 智能体 */
 .ex-steps{list-style:none;margin:0;padding:0;display:grid;grid-template-columns:repeat(auto-fill,minmax(250px,1fr));gap:10px}

@@ -185,7 +185,7 @@
     async function runAll() {
       const { name, tex } = merged();
       out.replaceChildren();
-      if (!tex.trim()) { out.append(h('p', { class: 'po-status', 'data-bad': 'true', text: L('先放进 .tex 文件，或者贴上 main.tex。', 'Add a .tex file or paste main.tex first.') })); return; }
+      if (!tex.trim()) { const errEl = h('p', { class: 'po-status' }); out.append(errEl); status(errEl, L('先放进 .tex 文件，或者贴上 main.tex。', 'Add a .tex file or paste main.tex first.'), 'bad'); return; }
       const tpl = A.TEMPLATES.find((t) => t.id === venueSel.value);
       const ms = AU.manuscriptAudit(tex, tpl?.venue || null);
       out.append(section(L('稿件体检', 'Manuscript check'), h('p', { class: 'po-p', text: T(ms.summary) }), A.renderChecks(ms.checks)));
@@ -254,7 +254,7 @@
       const main = mainSel.value;
       const fs = { ...files };
       let mainName = main;
-      if (!main) { if (!pasteIn.value.trim()) { pkgOut.replaceChildren(h('p', { class: 'po-status', 'data-bad': 'true', text: L('先放进论文的文件。', 'Add the paper’s files first.') })); return; } mainName = 'main.tex'; fs[mainName] = A.W.pyText(pasteIn.value); if (bibIn.value && !Object.keys(fs).some((n) => /\.bib$/i.test(n))) fs['references.bib'] = bibIn.value; }
+      if (!main) { if (!pasteIn.value.trim()) { const errEl = h('p', { class: 'po-status' }); pkgOut.replaceChildren(errEl); status(errEl, L('先放进论文的文件。', 'Add the paper’s files first.'), 'bad'); return; } mainName = 'main.tex'; fs[mainName] = A.W.pyText(pasteIn.value); if (bibIn.value && !Object.keys(fs).some((n) => /\.bib$/i.test(n))) fs['references.bib'] = bibIn.value; }
       const r = AU.arxivPackage(fs, mainName, { mergeInputs: mergeChk.querySelector('input').checked, keepComments: keepChk.querySelector('input').checked });
       pkgOut.replaceChildren(A.renderChecks(r.checks), h('div', { class: 'po-row' }, btn(L(`下载 arXiv 包（${Object.keys(r.files).length} 个文件）`, `Download the arXiv package (${Object.keys(r.files).length} files)`), () => A.exportZip('arxiv', Object.entries(r.files).map(([name, data]) => ({ name, data }))), r.blocked ? '' : 'primary'),
         r.blocked ? h('span', { class: 'po-small', style: 'margin:0', text: L('有阻塞项：先改，不然 arXiv 上很可能编不过。', 'There are blocking items: fix them first, or arXiv will likely fail to build it.') }) : null));
