@@ -486,7 +486,7 @@ test('public/app.js rowHTML marks empty and whitespace-only excerpts with excerp
   const html = elements.get('results').innerHTML;
   assert.ok(html.includes('<p class="excerpt">真实爬取摘要</p>'), 'real excerpt keeps plain class="excerpt"');
   assert.ok(html.includes('<p class="excerpt">Atlas 原始说明</p>'), 'atlas description keeps plain class="excerpt"');
-  assert.ok(html.includes('<p class="excerpt">Atlas fallback</p>'), 'whitespace excerpt falls back to atlas description with plain class="excerpt"');
+  assert.ok(html.includes('<p class="excerpt" lang="en">Atlas fallback</p>'), 'whitespace excerpt falls back to atlas description with plain class="excerpt"');
   const emptyFallback = '<p class="excerpt excerpt-empty">原站目录未提供摘要，请点击标题查看原文。</p>';
   const emptyMatches = html.split(emptyFallback).length - 1;
   assert.equal(emptyMatches, 2, 'empty and whitespace-only excerpts both emit class="excerpt excerpt-empty"');

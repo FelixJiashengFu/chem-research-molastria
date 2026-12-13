@@ -114,6 +114,12 @@ async function bundlePage(file: string) {
     const type = poster.endsWith(".webp") ? "image/webp" : "image/png";
     html = html.replace(tag, () => `<img src="data:${type};base64,${btoa(bin)}" alt="">`);
   }
+  // Inline optional assets for disk use before their callers run.
+  if (file === "index.html") {
+    html = html.replace('<script src="app.js" defer>', '<script src="websearch/web-core.js" defer></script><script src="websearch/web.js" defer></script><script src="app.js" defer>');
+  }
+  const panelStyles = await style("nav/nav-panels.css");
+  html = html.replace("</head>", () => panelStyles + "</head>");
   // Stylesheets.
   const links = [...html.matchAll(/<link rel="stylesheet" href="([^"]+)">/g)];
   for (const [tag, href] of links) {
@@ -134,6 +140,7 @@ async function bundlePage(file: string) {
     }
     if (path.startsWith("ai/")) sawAI = true;
     let code = path.startsWith("ai/") ? await read(path) : rewrite(await read(path));
+    if (path === "shared-nav.js") code = rewrite(await read("nav/nav-download.js")) + "\n" + code;
     if (path === "lab/chem.js") {
       const rdkit = await read("lab/vendor/rdkit/RDKit_minimal.js");
       const wasm = await read("lab/vendor/rdkit/RDKit_wasm_gzip.js");

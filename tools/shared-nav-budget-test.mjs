@@ -64,6 +64,7 @@ test('eager raw payload stays under budget on homepage and open-chem-index', () 
 test('lazy nav chunks exist, parse cleanly, and are kept out of shared-nav.js', () => {
   const chunks = [
     'nav/nav-panels.js',
+    'nav/nav-download.js',
     'nav/nav-lang-restore.js',
     'nav/nav-desktop-updater.js',
   ];
@@ -91,7 +92,14 @@ test('service worker cache list and single-file bundler include lazy nav chunks'
   assert.ok(navSrc.includes("link('nav/nav-panels.js')"), 'SW cache list missing nav/nav-panels.js');
   assert.ok(navSrc.includes("link('nav/nav-lang-restore.js')"), 'SW cache list missing nav/nav-lang-restore.js');
 
+  for (const asset of ['nav/nav-panels.css', 'nav/nav-download.js', 'websearch/web-core.js', 'websearch/web.js']) {
+    assert.ok(navSrc.includes(`link('${asset}')`), `SW cache list missing ${asset}`);
+    assert.ok(fs.existsSync(path.join(PUB, asset)), `Missing offline asset ${asset}`);
+  }
   const bundlerSrc = fs.readFileSync(path.join(ROOT, 'tools/bundle-single.ts'), 'utf8');
+  for (const asset of ['nav/nav-panels.css', 'nav/nav-download.js', 'websearch/web-core.js', 'websearch/web.js']) {
+    assert.ok(bundlerSrc.includes(asset), `Single-file edition missing ${asset}`);
+  }
   assert.ok(bundlerSrc.includes('nav/nav-panels.js'), 'tools/bundle-single.ts missing nav/nav-panels.js');
   assert.ok(bundlerSrc.includes('nav/nav-lang-restore.js'), 'tools/bundle-single.ts missing nav/nav-lang-restore.js');
 });

@@ -226,7 +226,8 @@
     if (!p || p.closest(SKIP)) return;
     let out = punct ? v.replace(/[。，；：！？、]/, (c) => ({ '。': '.', '，': ',', '；': ';', '：': ':', '！': '!', '？': '?', '、': ',' })[c]) : tr(v);
     if (out === v && p.childNodes.length === 2 && p.firstChild.nodeType === 1 && p.lastChild === node) {
-      const fullTr = exact.get(norm(p.textContent)), prefix = norm(p.firstChild.textContent);
+      const key = norm(p.textContent), prefix = norm(p.firstChild.textContent);
+      const fullTr = rawDict && Object.hasOwn(rawDict, key) ? rawDict[key] : undefined;
       if (fullTr && prefix && fullTr.startsWith(prefix)) out = fullTr.slice(prefix.length);
     }
     done.set(node, out);
@@ -287,7 +288,7 @@
   const queueAttr = (el) => { pendingAttrs.add(el); if (!scheduled) { scheduled = true; queueMicrotask(flush); } };
 
   function mergeChunks() {
-    const out = Object.assign({}, window.CHEMHUB_I18N_EN || null);
+    const out = Object.assign(Object.create(null), window.CHEMHUB_I18N_EN || null);
     const list = window.__CHEM_I18N_CHUNKS__;
     if (Array.isArray(list)) for (let i = 0; i < list.length; i++) if (list[i] && typeof list[i] === 'object') Object.assign(out, list[i]);
     return out;

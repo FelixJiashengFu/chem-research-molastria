@@ -86,14 +86,14 @@ try {
 
   // First-visit replay: skip precached/already-cached URLs, cache missing assets, skip oversized payloads.
   const i18nBefore = hits.get('/i18n.js') || 0;
-  const i18nEnBefore = hits.get('/i18n/en.js') || 0;
+  const i18nEnBefore = hits.get('/i18n/en-core.js') || 0;
   await page.evaluate(() => navigator.serviceWorker.controller.postMessage({
-    cache: ['/i18n.js', '/i18n/en.js', '/assets/lesson.js', '/assets/replay.js', '/assets/replay.js', '/assets/big.json'],
+    cache: ['/i18n.js', '/i18n/en-core.js', '/assets/lesson.js', '/assets/replay.js', '/assets/replay.js', '/assets/big.json'],
   }));
   await cached('/assets/replay.js');
   await page.waitForTimeout(150);
   assert.equal(hits.get('/i18n.js') || 0, i18nBefore, 'precached /i18n.js is not refetched on replay');
-  assert.equal(hits.get('/i18n/en.js') || 0, i18nEnBefore, 'precached /i18n/en.js is not refetched on replay');
+  assert.equal(hits.get('/i18n/en-core.js') || 0, i18nEnBefore, 'precached /i18n/en-core.js is not refetched on replay');
   assert.equal(hits.get('/assets/lesson.js'), 1, 'already-cached asset is not refetched on replay');
   assert.equal(hits.get('/assets/replay.js'), 1, 'duplicate replay URL is fetched once');
   assert.equal(await page.evaluate(async () => Boolean(await caches.match('/assets/big.json'))), false, 'oversized payload is skipped during background replay');

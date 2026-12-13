@@ -261,4 +261,3 @@ test('public/lab/lab.js does not eagerly call ensureRDKit() during boot', () => 
   const bootSection = src.slice(bootIdx);
   assert.doesNotMatch(bootSection, /\bensureRDKit\s*\(/, 'Boot section must not unconditionally call ensureRDKit()');
 });
-

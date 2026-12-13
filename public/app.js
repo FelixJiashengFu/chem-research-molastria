@@ -98,7 +98,21 @@
   function grams(q){const out=new Set(q.match(/[a-z0-9][a-z0-9+#.\-]{1,}/g)||[]);for(const run of q.match(/[㐀-鿿]+/g)||[]){if(run.length<=2)out.add(run);for(let i=0;i+2<=run.length;i++)out.add(run.slice(i,i+2));for(let i=0;i+3<=run.length;i++)out.add(run.slice(i,i+3));}return [...out].filter(t=>!STOP.has(t));}
   let fuzzy=false;
   // 联网搜索 (websearch/web.js): the best matches from OpenAlex, Wikipedia, PubChem and GitHub, above the catalogue list.
-  const webBox=$('web-results'),web=webBox&&window.MolAstriaWebSearch?.mount(webBox,{catalog:()=>fullLoaded?items:[]});
+  const webBox = $('web-results');
+  const mountWeb = () => webBox && window.MolAstriaWebSearch?.mount(webBox, { catalog: () => fullLoaded ? items : [] });
+  let mountedWeb = mountWeb(), webLoading, latestQuery;
+  const web = webBox && {
+    update(query, count, opts) {
+      if (mountedWeb) return mountedWeb.update(query, count, opts);
+      latestQuery = [query, count, opts];
+      if (!query || webLoading) return;
+      webLoading = loadScript('websearch/web-core.js').then(() => loadScript('websearch/web.js'))
+        .then(() => {
+          mountedWeb = mountWeb();
+          mountedWeb?.update(...latestQuery);
+        }).catch(() => { webLoading = null; });
+    }
+  };
   function matches() {
     const T=window.MolAstriaTerms, terms=T?T.tokens(state.q):state.q.toLocaleLowerCase().split(/\s+/).filter(Boolean);
     const found=(text,t)=>T?T.matchesToken(text,t):text.includes(t);

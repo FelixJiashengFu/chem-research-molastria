@@ -1593,13 +1593,14 @@ await test("chat: the summary for the home card is passed on and may be cached f
 await test("chat: /chat/activity returns room counters, caches at the edge for 10 seconds, and refuses POST", async () => {
   chatSeen.length = 0;
   const store = new Map<string, string>();
-  const origCaches = (globalThis as any).caches;
-  (globalThis as any).caches = {
+  const origCaches = Object.getOwnPropertyDescriptor(globalThis, "caches");
+  const fakeCaches = {
     default: {
       match: async (req: Request) => store.has(req.url) ? new Response(store.get(req.url)) : undefined,
       put: async (req: Request, res: Response) => { store.set(req.url, await res.text()); },
     },
   };
+  Object.defineProperty(globalThis, "caches", { configurable: true, value: fakeCaches });
   try {
     const a1 = await call("GET", "/chat/activity");
     eq([a1.status, a1.data, a1.headers.get("Cache-Control")], [200, { rooms: [{ id: "lobby", last: 100, n: 5, online: 3 }] }, "public, max-age=10"]);
@@ -1609,7 +1610,7 @@ await test("chat: /chat/activity returns room counters, caches at the edge for 1
     eq((await call("POST", "/chat/activity", { a: 1 })).status, 404);
   } finally {
     if (origCaches === undefined) delete (globalThis as any).caches;
-    else (globalThis as any).caches = origCaches;
+    else Object.defineProperty(globalThis, "caches", origCaches);
   }
 });
 

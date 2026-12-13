@@ -8,15 +8,13 @@
     const s = document.createElement('script');
     s.src = link(path);
     s.onload = resolve;
-    s.onerror = () => reject(new Error('AI 模块加载失败'));
+    s.onerror = () => reject(new Error(en ? 'Module failed to load' : '模块加载失败'));
     document.head.append(s);
   });
   const section = document.body.dataset.section || 'search';
   // Pages whose content is drawn by script (body.js-render) stay hidden until every deferred script has run; see shared-nav.css.
   document.addEventListener('DOMContentLoaded', () => document.body.classList.add('cr-ready'), { once: true });
   if (document.readyState === 'complete') document.body.classList.add('cr-ready');
-  // 我的学习（me/）的打卡：页面做完一件学习的事（答对一道题、复习一张卡、研习台走一步……）时调用 window.MolAstriaActivity('quiz')。
-  // 记在 molastria-me 的当天（本地日期）一格里，只留最近 400 天；格式和清洗规则在 me/me-core.js，这里是同一套的最小写法。
   if (!window.MolAstriaActivity) {
     const KINDS = ['learn', 'practice', 'review', 'quiz', 'check', 'play', 'read', 'code', 'other'];
     const p2 = (n) => String(n).padStart(2, '0');
@@ -40,10 +38,7 @@
       } catch { /* private mode */ }
     };
   }
-  // ── 全站导航（2026-11-10 改版）：二十多个栏目分成五组，每组一个按钮，点开是一块大菜单（每个栏目一句说明，大的栏目带子展馆）；
-  //    窄屏（iPad 竖屏、手机）只留一个“栏目”按钮，打开后五组从上到下排开。菜单顶部能搜索栏目，Ctrl / ⌘ + K 在任何页面直接打开。
-  //    常用的栏目可以“固定到顶栏”：固定的入口直接显示在分组按钮后面（放不下就只留在菜单里），能在顶栏上拖动换位，存 molastria-nav-pins。
-  //    文字自带中英两版（translate="no"），不经过 i18n.js。
+  // Bilingual groups, pinned links and search. Panels load on first use.
   const en = document.documentElement.lang === 'en';
   const L = (zh, e) => (en ? e : zh);
   const esc = (v) => String(v ?? '').replace(/[&<>"']/g, (c) => ({ '&': '&amp;', '<': '&lt;', '>': '&gt;', '"': '&quot;', "'": '&#39;' }[c]));
@@ -117,12 +112,8 @@
       ['download', 'download/index.html', '桌面版', 'Desktop App', 'Windows 和 macOS 应用，可在本机跑 UMA', 'Windows and macOS app that can run UMA locally', 0],
     ] },
   ];
-  // A read-only copy of the sections in their default order, for pages that list them (the home page's "全部栏目").
-  // Paths are written from the site root.
   window.MolAstriaNav = Object.freeze({ groups: GROUPS.map((g) => Object.freeze({ id: g.id, zh: g.zh, en: g.en, hint: g.hint,
     items: g.items.map(([id, path, zh, e, dz, de, , subs]) => Object.freeze({ id, path, zh, en: e, dz, de, subs: (subs || []).map(([sz, se, sp]) => ({ zh: sz, en: se, path: sp })) })) })) });
-  // Each person's own order of the five groups and of the buttons on the right (dragged in the header, saved per browser).
-  // Unknown or missing ids fall back to the default order, so a new group or button simply appears at its usual place.
   const GORDER = 'molastria-nav-groups', TORDER = 'molastria-nav-tools';
   const readOrder = (k) => { try { const v = JSON.parse(localStorage.getItem(k) || 'null'); return Array.isArray(v) ? v.map(String) : []; } catch { return []; } };
   const ordered = (ids, saved) => [...saved.filter((id, i) => ids.includes(id) && saved.indexOf(id) === i), ...ids.filter((id) => !saved.includes(id))];
@@ -155,9 +146,7 @@
   // Pro account summary cached by pay/account.js; signed-in Pro users go straight to their account page.
   const readAccount = () => { try { return localStorage.getItem('molastria-session') ? JSON.parse(localStorage.getItem('molastria-account') || 'null') : null; } catch { return null; } };
 
-  // ── 最近更新（updates/）：UPDATES_LATEST 是 updates/updates-data.js 里最新一条的日期（tools/updates-test.mjs 核对两边一致）。
-  //    每页载入时把这一页记进 molastria-updates.p（进度圈用：打开过就算看过；同一套写法在 updates-core.js 的 normPath / visit）；
-  //    第一次来的人（首页进场动画是 full，或者本机没有任何 MolAstria 存档）直接记成看过最新一版，不弹也不亮小点。
+  // Keep UPDATES_LATEST and visit tracking in sync with updates/updates-core.js.
   const UPDATES_LATEST = '2026-12-12', UKEY = 'molastria-updates';
   const readUp = () => { try { const v = JSON.parse(localStorage.getItem(UKEY) || 'null'); return v && typeof v === 'object' && !Array.isArray(v) ? v : null; } catch { return null; } };
   const firstVisit = (() => {
@@ -176,10 +165,6 @@
   }
   const upUnseen = () => { const u = readUp(); return !!u && !(typeof u.seen === 'string' && u.seen >= UPDATES_LATEST); };
 
-  // The buttons on the right, by id; drawn in each person's saved order. The account button replaces the old "Pro" pill: it
-  // reads "登录 / Sign in" until someone signs in, then shows their initial; it opens a small glass panel (see "Account" below).
-  // the lock: the one-off-purchase section (vault/). No name on it, on purpose, and out of the way on purpose: a small glyph at the end
-  // of the legal line under every page (not in the header or the menu). It shows open once this account owns it.
   const lockShut = '<svg width="17" height="17" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.9" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true"><rect x="5" y="11" width="14" height="10" rx="2.2"/><path d="M8 11V7.5a4 4 0 0 1 8 0V11"/><path d="M12 15v2.5"/></svg>';
   const lockOpen = '<svg width="17" height="17" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.9" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true"><rect x="5" y="11" width="14" height="10" rx="2.2"/><path d="M8 11V7.5a4 4 0 0 1 7.6-1.7"/><path d="M12 15v2.5"/></svg>';
   const TOOLS = {
@@ -295,8 +280,7 @@
   };
   const saveOrder = (ids) => { savePins(ids); renderPins(); };
 
-  // ── Bar or compact. The bar shows the five group buttons and as many pinned links as fit; when even the groups do not fit
-  //    (iPad portrait, phones, large interface scale) a single "栏目" button opens every group at once.
+  // ── Fit the five groups and pinned links, or switch to a compact menu.
   const phone = matchMedia('(max-width:760px)');
   let compact = false;
   const fits = () => row.scrollWidth <= row.clientWidth + 0.5;
@@ -325,7 +309,7 @@
     markCurrent();
   };
 
-  // ── Shared dialog controller for #cr-mega, .cr-arrange, #cr-acct-pop, #cr-disp-panel, #cr-bgpick, #cai-drawer, .cai-mascots, .up-sheet, #pb-bub, and .sh-dlg-box.
+  // ── Dialog controller shared by navigation, account and page overlays.
   const FOCUSABLE = 'a[href], button:not([disabled]), input:not([disabled]), select:not([disabled]), textarea:not([disabled]), [tabindex]:not([tabindex="-1"])';
   const focusablesOf = (el) => (el ? [...el.querySelectorAll(FOCUSABLE)].filter((n) => !n.hidden && n.offsetParent !== null && !n.closest('[hidden]')) : []);
   const DialogController = (() => {
@@ -546,12 +530,20 @@
   let navCtx = null;
   const loadNavPanels = () => {
     if (panels) return Promise.resolve(panels);
-    if (window.__MOLASTRIA_NAV_PANELS_INIT__) {
+    if (window.__CHEM_LINK__ && window.__MOLASTRIA_NAV_PANELS_INIT__) {
       panels = window.__MOLASTRIA_NAV_PANELS_INIT__(navCtx);
       return Promise.resolve(panels);
     }
     if (!panelsPromise) {
-      panelsPromise = addScript('nav/nav-panels.js')
+      const styles = new Promise((resolve, reject) => {
+        const sheet = document.createElement('link');
+        sheet.rel = 'stylesheet';
+        sheet.href = link('nav/nav-panels.css');
+        sheet.onload = resolve;
+        sheet.onerror = () => { sheet.remove(); reject(new Error('Navigation styles unavailable')); };
+        document.head.append(sheet);
+      });
+      panelsPromise = Promise.all([styles, addScript('nav/nav-panels.js')])
         .then(() => {
           panels = window.__MOLASTRIA_NAV_PANELS_INIT__(navCtx);
           return panels;
@@ -663,10 +655,7 @@
   });
 
 
-  // ── Account. One button in place of the old "Pro" pill: "登录 / Sign in" until someone signs in, then their initial (a gold
-  //    ring for Pro, VIP and lab plans). It opens a small glass panel with everything the Pro pill and the account page lead
-  //    to: signing in, the plan and this period's AI allowance, API keys, the weekly picks, Pro, the desktop app, and signing out.
-  //    Everything comes from the cached summary (molastria-account); nothing is fetched to draw it.
+  // ── Account summary and entry point.
   const acctBtn = nav.querySelector('#cr-acct'), acctPop = nav.querySelector('#cr-acct-pop');
   const planOf = (a) => {
     // the same reading as the account page: a grant without a billing cycle is a VIP card or the site admin's own access
@@ -693,8 +682,6 @@
     if (upUnseen()) acctBtn.insertAdjacentHTML('beforeend', `<i class="cr-up-dot" aria-hidden="true"></i>`);
     if (!acctPop.hidden) { panels?.fillAcct?.(); panels?.reclampOverlays(); }
   }
-  // Phones have no room for one more button in the first row: there the account button sits at the end of the second row,
-  // opposite 栏目 (where the Pro link used to be), and goes back to its saved place among the buttons on wider screens.
   const homeAcct = () => {
     if (phone.matches) { if (acctBtn.parentNode !== row) row.append(acctBtn); return; }
     if (acctBtn.parentNode === toolBox) return;
@@ -725,8 +712,6 @@
   darkMQ.addEventListener?.('change', () => { if (!root.dataset.theme) announce(); });
   nav.querySelector('#cr-bg').addEventListener('click', (e) => window.ChemBackdrop?.toggle(e.currentTarget));
 
-  // 显示设置：界面缩放（整个页面）、正文字号（<main> 里的内容）、字体。每页 <head> 的小脚本先套用保存的值，避免页面跳一下。
-  // 桌面版用 WebView 自己的缩放（Rust 命令 set_zoom，排版和浏览器缩放一样重新流动）；网站和 iPad 主屏幕应用用 CSS zoom。
   const DISPLAY = {
     zoom: [0.8, 0.9, 1, 1.1, 1.25, 1.4, 1.5],
     text: [0.9, 1, 1.1, 1.2, 1.3, 1.4],
@@ -741,9 +726,6 @@
     return DISPLAY[key].includes(v) ? v : 1;
   };
   const display = () => ({ zoom: savedScale('zoom'), text: savedScale('text'), font: store.get('molastria-font') || '' });
-  // CSS zoom does not change the width that media queries see, so the page keeps its wide layout in less room. Cap the combined
-  // factor to what this window holds: at least 520 px of layout on tablets and desktops, 330 px on phones. The desktop app's own
-  // zoom does change that width, so there only the reading size counts. Saved choices stay; the shown values are the capped ones.
   const roomFor = () => { const w = innerWidth; return w >= 760 ? w / 520 : w / 330; };
   const below = (key, v) => { const list = DISPLAY[key], i = list.findIndex((x) => Math.abs(x - v) < 1e-6); return i > 0 ? list[i - 1] : v; };
   function effective(d = display()) {
@@ -766,8 +748,6 @@
     applyZoom(desktopApp ? 1 : e.zoom);
     if (desktopApp) window.__TAURI_INTERNALS__.invoke('set_zoom', { value: d.zoom }).catch(() => applyZoom(e.zoom));
   }
-  // Cancel inherited CSS zoom (including the reading size when the frame is inside main). Scale the frame's
-  // narrower viewport with a transform, so Chromium and WebKit see the same size in its media queries.
   function displayFrames(e) {
     const pageZoom = parseFloat(root.style.zoom) || 1, k = pageZoom * e.text;
     for (const f of document.querySelectorAll('iframe[data-display-frame]')) {
@@ -906,8 +886,6 @@
   if (readAccount() && syncOn() && location.protocol !== 'file:' && !window.MolAstriaSync) {
     (window.MOLASTRIA_SYNC_CORE ? Promise.resolve() : addScript('sync/sync-core.js')).then(() => window.MolAstriaSync || addScript('sync/sync.js')).catch(() => {});
   }
-  // 小宠物（pet/）：领养过的人在别的页面右下角看到它。关掉（molastria-pet-buddy = off）或这个会话收起了就不载。
-  // 嵌着整个应用的页面（雷达、研究图谱、游乐场）和讨论室的右下角留给页面自己。
   if (section !== 'pet' && !['chat', 'radar', 'research', 'qchem'].includes(section) && !window.__CHEM_LINK__) {
     let want = false;
     try { want = !!localStorage.getItem('molastria-pet') && localStorage.getItem('molastria-pet-buddy') !== 'off' && sessionStorage.getItem('molastria-pet-buddy-hide') !== '1'; } catch { /* private mode */ }
@@ -998,11 +976,7 @@
   measure();
   new ResizeObserver(measure).observe(nav);
 
-  // Floating card, bottom-left, on the web pages only: not in the desktop app, not on the download page itself, not on
-  // phones, and not when the site already runs as a home-screen app. Computers get "download the desktop app" (shared-nav.css
-  // also hides that one on narrow or touch-only screens); iPads and other tablets get "添加到主屏幕", which links to
-  // the download page's home-screen steps. iPadOS Safari reports itself as a Mac: its touch screen tells it apart.
-  // × folds the card into a round icon, remembered per browser; the icon unfolds it again.
+  // Desktop download or tablet home-screen card. iPadOS can report a Mac user agent.
   const here = (window.__CHEM_LOCATION__ || location).pathname || '';
   const ua = navigator.userAgent;
   const tablet = /iPad/.test(ua) || (/Macintosh/.test(ua) && navigator.maxTouchPoints > 1) || (/Android/.test(ua) && !/Mobile/.test(ua))
@@ -1010,80 +984,14 @@
   const standalone = navigator.standalone === true || matchMedia('(display-mode: standalone)').matches;
   let dlEl = null;
   if (!window.__MOLASTRIA_DESKTOP__ && !window.__TAURI_INTERNALS__ && !standalone && !/\/download\/(index\.html)?$/.test(here) && (tablet || !/Android|iPhone|iPad|iPod|Mobile/i.test(ua))) {
-    const FOLD = 'molastria-dl-folded';
-    const offline = location.protocol === 'file:' || !!window.__CHEM_LOCATION__; // disk copy or single-file build
-    const arrow = (size) => `<svg width="${size}" height="${size}" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.9" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true"><path d="M12 4v11M7 10.5l5 5 5-5M5 19.5h14"/></svg>`;
-    const plus = (size) => `<svg width="${size}" height="${size}" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.9" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true"><rect x="4" y="4" width="16" height="16" rx="4.5"/><path d="M12 8.5v7M8.5 12h7"/></svg>`;
-    const icon = tablet ? plus : arrow, to = tablet ? '#home-screen' : '';
-    const dl = document.createElement('aside');
-    dlEl = dl;
-    dl.className = 'cr-dl';
-    if (tablet) dl.dataset.variant = 'home';
-    dl.setAttribute('aria-label', tablet ? '添加到主屏幕' : '桌面版下载');
-    dl.innerHTML = `<a class="cr-dl-card" href="${offline ? `https://molastria.com/download/${to}` : link(`download/index.html${to}`)}"${offline ? ' target="_blank" rel="noopener"' : ''}><span class="cr-dl-ic">${icon(18)}</span><span class="cr-dl-tx"><b>${tablet ? '添加到主屏幕' : '下载桌面版'}</b><small>${tablet ? '全屏使用 · 离线可读' : /Mac/.test(ua) ? 'macOS · Windows' : 'Windows · macOS'}</small></span></a>`
-      + `<button type="button" class="cr-dl-x" aria-label="${tablet ? '收起添加到主屏幕卡片' : '收起下载卡片'}" title="收起"><svg width="12" height="12" viewBox="0 0 12 12" fill="none" stroke="currentColor" stroke-width="1.6" stroke-linecap="round" aria-hidden="true"><path d="m3 3 6 6M9 3 3 9"/></svg></button>`
-      + `<button type="button" class="cr-dl-fab" aria-label="${tablet ? '展开添加到主屏幕卡片' : '展开桌面版下载'}" title="${tablet ? '添加到主屏幕' : '下载桌面版'}">${icon(19)}</button>`;
-    const setDlClearance = (value) => root.style.setProperty('--cr-dl-clearance', value);
-    let place = () => {};
-    const fold = (on, focus) => {
-      dl.dataset.folded = String(on);
-      try { if (on) localStorage.setItem(FOLD, '1'); else localStorage.removeItem(FOLD); } catch {}
-      place();
-      if (focus) dl.querySelector(on ? '.cr-dl-fab' : '.cr-dl-card').focus();
-    };
-    try { dl.dataset.folded = String(localStorage.getItem(FOLD) === '1'); } catch { dl.dataset.folded = 'false'; }
-    dl.querySelector('.cr-dl-x').addEventListener('click', () => fold(true, true));
-    dl.querySelector('.cr-dl-fab').addEventListener('click', () => fold(false, true));
-    document.body.append(dl);
-    // Keep clear of the page: start right of a fixed or sticky left column (atlas sidebar, handbook contents), stay
-    // hidden where the corner holds an embedded app or another pinned element (radar, qchem), and give scrolling
-    // pages room at the end so their footer can scroll above the card.
-    const space = document.createElement('div');
-    space.className = 'cr-dl-space';
-    space.setAttribute('aria-hidden', 'true');
-    const pinned = (el) => {
-      if (el.closest('.cr-bg, .cr-header')) return null;
-      for (; el && el !== document.body && el !== root; el = el.parentElement) if (/fixed|sticky/.test(getComputedStyle(el).position)) return el;
-      return null;
-    };
-    const under = (x, y) => document.elementsFromPoint(Math.max(0, Math.min(x, innerWidth - 1)), Math.max(0, Math.min(y, innerHeight - 1))).filter((el) => !dl.contains(el));
-    place = () => {
-      if (getComputedStyle(dl).display === 'none') {
-        space.remove();
-        setDlClearance('0px');
-        return;
-      }
-      let left = 18;
-      for (const x of [8, 40, 120]) for (const el of under(x, innerHeight - 40).slice(0, 3)) {
-        const r = pinned(el)?.getBoundingClientRect(); // a column: near the left edge, narrow, tall
-        if (r && r.left < 160 && r.width < innerWidth * 0.45 && r.height > innerHeight * 0.3) left = Math.max(left, Math.round(r.right + 18));
-      }
-      dl.style.setProperty('--cr-dl-left', `${left}px`);
-      const b = dl.getBoundingClientRect();
-      const blocked = [0.12, 0.5, 0.88].some((f) => under(b.left + b.width * f, b.top + b.height / 2).some((el) => el.tagName === 'IFRAME' || pinned(el)));
-      dl.toggleAttribute('data-blocked', blocked);
-      if (blocked || dl.dataset.folded === 'true' || !b.height) {
-        setDlClearance('0px');
-      } else {
-        setDlClearance(`calc(${Math.ceil(b.height) + 34}px + env(safe-area-inset-bottom, 0px))`);
-      }
-      if (!blocked && getComputedStyle(document.body).display === 'block' && root.scrollHeight > innerHeight + 4) document.body.append(space); else space.remove();
-    };
-    let wait = 0;
-    const later = () => { clearTimeout(wait); wait = setTimeout(place, 200); };
-    requestAnimationFrame(place);
-    addEventListener('load', () => { place(); setTimeout(place, 1200); });
-    new ResizeObserver(later).observe(document.body); // pages that render their columns after load
-    addEventListener('resize', later);
-    addEventListener('scroll', later, { passive: true });
-    document.addEventListener('chemhub:i18n', later);
+    const mount = () => { dlEl = window.__MOLASTRIA_DOWNLOAD_CARD__({ tablet, link, root }); };
+    if (window.__MOLASTRIA_DOWNLOAD_CARD__) mount();
+    else addScript('nav/nav-download.js').then(mount).catch(() => {});
   } else {
     root.style.setProperty('--cr-dl-clearance', '0px');
   }
 
-  // Shared focus-clearance guard (WCAG 2.2 SC 2.4.11 / SC 2.4.12): ensure keyboard-focused controls are never obscured
-  // by .cr-header, sticky page subheaders (such as .wb-tabs), or .cr-dl. Yields .cr-dl temporarily when a control at
-  // the bottom of a short or non-scrollable page still intersects it.
+  // Keep keyboard focus clear of sticky headers and the download card (WCAG 2.4.11).
   {
     const reduceMotion = matchMedia('(prefers-reduced-motion: reduce)');
     let pointerActive = false;
@@ -1206,11 +1114,7 @@
     }, true);
   }
 
-  // Website only: sw.js keeps visited pages readable offline and makes the site installable (home screen on iPad,
-  // iPhone, Android). Not registered in the desktop app (tauri: on macOS, http://tauri.localhost on Windows), the
-  // single-file build, a disk copy, or a local preview on localhost / 127.0.0.1: the browser tests (tools/e2e) mock
-  // same-origin files there, which a service worker would bypass. SW = false is the page half of the kill switch
-  // (docs/RUNBOOK.md, with KILL in sw.js): it removes the worker and its caches instead of registering it.
+  // Website only. SW=false is the client half of the kill switch in docs/RUNBOOK.md.
   const SW = true;
   const sw = navigator.serviceWorker;
   if (sw && window.isSecureContext && /^https?:$/.test(location.protocol) && !window.__CHEM_LOCATION__ && !window.__MOLASTRIA_DESKTOP__
@@ -1225,7 +1129,11 @@
       const first = !sw.controller;
       sw.register(link('sw.js')).then(() => sw.ready).then((r) => {
         if (!first || !r.active) return;
-        const seen = new Set([location.href, link('nav/nav-panels.js'), link('nav/nav-lang-restore.js')]);
+        const seen = new Set([location.href, link('nav/nav-panels.js'), link('nav/nav-panels.css'), link('nav/nav-lang-restore.js'), link('nav/nav-download.js')]);
+        if (section === 'search') {
+          seen.add(link('websearch/web-core.js'));
+          seen.add(link('websearch/web.js'));
+        }
         for (const e of performance.getEntriesByType('resource')) {
           if (typeof e.name !== 'string') continue;
           const size = e.decodedBodySize || e.encodedBodySize || 0;
@@ -1240,11 +1148,7 @@
     });
   }
 
-  // Visit counts: Cloudflare Web Analytics (no cookies, no localStorage, nothing tied to a person; privacy policy
-  // "访问统计"). Off while ANALYTICS is empty: the site token comes from the Cloudflare dashboard (Web Analytics → Add a
-  // site → molastria.com); it is public by design (it sits in every page), not a secret. Only on molastria.com itself,
-  // never in the desktop app, a disk copy, a local preview or the browser tests; a browser sending Global Privacy
-  // Control or Do Not Track is not counted.
+  // Public analytics token on molastria.com only. Respect GPC and Do Not Track.
   const ANALYTICS = '';
   if (ANALYTICS && /(^|\.)molastria\.com$/.test(location.hostname) && !window.__MOLASTRIA_DESKTOP__ && !window.__TAURI_INTERNALS__
     && !navigator.globalPrivacyControl && navigator.doNotTrack !== '1' && !navigator.webdriver) {

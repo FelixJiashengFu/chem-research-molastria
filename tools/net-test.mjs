@@ -359,5 +359,3 @@ test('MolAstriaNet.build deduplicates strip() calls and indexes only entity-need
   assert.ok(win.__indexSizes.tokens < 20, `expected filtered tokenDocs (<20 keys), got ${win.__indexSizes.tokens}`);
   assert.ok(win.__indexSizes.han2 < 20, `expected filtered han2Docs (<20 keys), got ${win.__indexSizes.han2}`);
 });
-
-

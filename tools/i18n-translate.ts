@@ -157,4 +157,3 @@ for (const [section, dict] of Object.entries(sectionDicts)) {
   );
 }
 console.log(`public/i18n/en.js: ${Object.keys(filled).length} of ${Object.keys(en).length} strings translated; en-core.js: ${Object.keys(coreDict).length}; ${Object.keys(sectionDicts).length} section chunks`);
-

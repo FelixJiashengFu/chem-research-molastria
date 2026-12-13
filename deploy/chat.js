@@ -71,7 +71,6 @@ const IN_MAX = 80;                                                 // a Durable 
 const CACHED_ROOMS = 24, MAP_MAX = 5000;                           // what is kept in memory between two sleeps
 const SUMMARY_TTL = 30, ACTIVITY_TTL = 10;
 const ADMIN_TTL_MS = 15 * 60_000;                                  // bounded revalidation window for admin privileges
-const SESSION_TTL_MS = 30_000;                                     // short in-memory session cache for non-admin write frames
 const RECONCILE_CONCURRENCY = 5;                                   // bounded parallel D1 batches during reconciliation
 
 /** The official rooms: id, 中文 title, English title, 中文 topic, English topic. The order is the order on the page. */
@@ -209,7 +208,6 @@ const SCHEMA = [
 const MSG_COLS = 'id, room, uid, text, reply, t, del, hidden, kept';
 const OPS = { join: 'onJoin', more: 'onMore', who: 'onWho', say: 'onSay', del: 'onDel', name: 'onName', report: 'onReport', mkroom: 'onMkroom', edroom: 'onEdroom', rmroom: 'onRmroom', wipe: 'onWipe', mod: 'onMod' };
 const READ_OPS = new Set(['join', 'more', 'who']);
-const ADMIN_OPS = new Set(['mod', 'rmroom']);
 const official = (r) => r.kind === 'official';
 
 /** Chat operations run synchronously after admission. Authenticated frames are authorized in arrival order.
@@ -232,7 +230,6 @@ export class Hub {
     this.withSession = withSession || this.readLiveSession;
     this.waitUntil = waitUntil;
     this.sessionQueues = new WeakMap();
-    this.sessionCache = new Map(); // sid → { row, at } (bounded at MAP_MAX, TTL = SESSION_TTL_MS)
     this.sessionInflight = new Map(); // sid → Promise<row> (coalesces concurrent D1 lookups)
     this.meta = new WeakMap();   // socket → its attachment, read once
     this.gone = new WeakSet();   // sockets that closed, or that were closed here; the platform may still list them for a moment
@@ -287,7 +284,7 @@ export class Hub {
   // ── what is kept in memory, and how it is read back ───────────────────
   state() { return chatState(this.env); }
   perUser() { return num(this.env.CHAT_ROOMS_PER_USER, 3); }
-  forget() { this.users.clear(); this.roomMap = null; this.recent.clear(); this.reads.clear(); this.sessionCache.clear(); this.sessionInflight.clear(); this.clearIndex(); }
+  forget() { this.users.clear(); this.roomMap = null; this.recent.clear(); this.reads.clear(); this.sessionInflight.clear(); this.clearIndex(); }
   clearIndex() {
     this.indexed = false;
     this.liveSockets.clear();
@@ -612,10 +609,8 @@ export class Hub {
             continue;
           }
           const rows = new Map(results.map(row => [row.sid, row]));
-          const now = this.now();
           for (const sid of batch) {
             const row = rows.get(sid);
-            this.cacheSession(sid, row || null, now);
             for (const [ws, a] of groups.get(sid)) {
               if (this.applySession(ws, a, row) && a.a) this.send(ws, s);
             }
@@ -658,36 +653,14 @@ export class Hub {
     this.send(ws, { t: 'err', re: 'connect', code: 'expired' });
     this.drop(ws, 4004, 'expired');
   }
-  cachedSession(sid, t = this.now()) {
-    const entry = this.sessionCache.get(sid);
-    if (!entry) return undefined;
-    if (t - entry.at >= SESSION_TTL_MS) {
-      this.sessionCache.delete(sid);
-      return undefined;
-    }
-    return entry.row;
-  }
-  cacheSession(sid, row, t = this.now()) {
-    if (!sid) return;
-    if (!row) {
-      this.sessionCache.delete(sid);
-      return;
-    }
-    if (this.sessionCache.has(sid)) this.sessionCache.delete(sid);
-    else if (this.sessionCache.size >= MAP_MAX) this.sessionCache.delete(this.sessionCache.keys().next().value);
-    this.sessionCache.set(sid, { row, at: t });
-  }
+  // Only frames waiting for the same not-yet-started primary read may share it.
+  // A later write can never inherit an earlier authorization, even if /revoke is lost.
   fetchLiveSession(sid) {
     let pending = this.sessionInflight.get(sid);
     if (!pending) {
-      pending = Promise.resolve().then(async () => {
-        const row = await chatSessions(this.env, [sid], Math.floor(this.now() / 1000)).first();
-        if (this.sessionInflight.get(sid) === pending) {
-          this.cacheSession(sid, row || null, this.now());
-        }
-        return row;
-      }).finally(() => {
+      pending = Promise.resolve().then(() => {
         if (this.sessionInflight.get(sid) === pending) this.sessionInflight.delete(sid);
+        return chatSessions(this.env, [sid], Math.floor(this.now() / 1000)).first();
       });
       this.sessionInflight.set(sid, pending);
     }
@@ -707,20 +680,11 @@ export class Hub {
     return queue.tail;
   }
   // The handshake and individual notifications may precede a revocation. D1 owns the live session.
-  // Non-admin writes reuse a short-TTL cache; admin operations and cache misses read D1 primary.
-  readLiveSession(ws, a, apply, { fresh = false } = {}) {
+  readLiveSession(ws, a, apply) {
     if (this.gone.has(ws)) return;
     const t = this.now();
     if (!a.sid || !a.exp || t >= a.exp) return this.expireSocket(ws);
-    const existingQueue = this.sessionQueues.get(ws);
-    if (!fresh && !existingQueue) {
-      const cached = this.cachedSession(a.sid, t);
-      if (cached !== undefined) {
-        apply(cached);
-        return;
-      }
-    }
-    let queue = existingQueue;
+    let queue = this.sessionQueues.get(ws);
     if (!queue) {
       queue = { tail: Promise.resolve(), count: 0 };
       this.sessionQueues.set(ws, queue);
@@ -731,9 +695,7 @@ export class Hub {
       if (this.gone.has(ws)) return;
       const now = this.now();
       if (!a.sid || !a.exp || now >= a.exp) return this.expireSocket(ws);
-      let row;
-      if (!fresh) row = this.cachedSession(a.sid, now);
-      if (row === undefined) row = await this.fetchLiveSession(a.sid);
+      const row = await this.fetchLiveSession(a.sid);
       if (!this.gone.has(ws)) apply(row);
     }).catch(e => {
       if (this.gone.has(ws)) return;
@@ -795,10 +757,8 @@ export class Hub {
         const batch = batches[next++];
         const { results } = await chatSessions(this.env, batch, Math.floor(this.now() / 1000)).all();
         const rows = new Map(results.map(row => [row.sid, row]));
-        const now = this.now();
         for (const sid of batch) {
           const row = rows.get(sid);
-          this.cacheSession(sid, row || null, now);
           for (const [ws, a] of groups.get(sid)) this.applySession(ws, a, row);
         }
       }
@@ -967,15 +927,14 @@ export class Hub {
     if (!m || typeof m !== 'object' || Array.isArray(m) || typeof m.t !== 'string') return this.err(ws, '', 'bad');
     if (!Object.hasOwn(OPS, m.t)) return this.err(ws, m.t.slice(0, 20), 'bad');
     if (a.u) {
-      if (READ_OPS.has(m.t)) {
+      if (!a.a && READ_OPS.has(m.t)) {
         if (this.sessionQueues.has(ws)) return this.enqueueFrame(ws, () => this.dispatch(ws, a, m));
         this.dispatch(ws, a, m);
         return;
       }
-      const fresh = ADMIN_OPS.has(m.t) || Boolean(a.a);
       return this.withSession(ws, a, row => {
         if (this.applySession(ws, a, row)) this.dispatch(ws, a, m);
-      }, { fresh });
+      });
     }
     this.dispatch(ws, a, m);
   }
@@ -1380,7 +1339,6 @@ export class Hub {
     const demoteSockets = [];
     if (sidSet && sidSet.size) {
       for (const sid of sidSet) {
-        this.sessionCache.delete(sid);
         this.sessionInflight.delete(sid);
       }
       for (const [ws, a] of this.liveSockets) {
@@ -1388,21 +1346,12 @@ export class Hub {
       }
     }
     if (typeof uid === 'string' && uid) {
-      for (const [sid, entry] of this.sessionCache) {
-        if (entry.row?.uid === uid) {
-          this.sessionCache.delete(sid);
-          this.sessionInflight.delete(sid);
-        }
-      }
       const sockets = this.byUid.get(uid);
       if (sockets) {
         for (const ws of sockets) {
           const a = this.liveSockets.get(ws);
           if (!a) continue;
-          if (a.sid) {
-            this.sessionCache.delete(a.sid);
-            this.sessionInflight.delete(a.sid);
-          }
+          if (a.sid) this.sessionInflight.delete(a.sid);
           if (demoteAdmin) {
             if (a.a) demoteSockets.push([ws, a]);
           } else {
@@ -1413,19 +1362,10 @@ export class Hub {
     }
     if (Array.isArray(adminUids)) {
       const keep = new Set(adminUids.filter((u) => typeof u === 'string' && u));
-      for (const [sid, entry] of this.sessionCache) {
-        if (entry.row?.source === 'admin' && entry.row?.uid && !keep.has(entry.row.uid)) {
-          this.sessionCache.delete(sid);
-          this.sessionInflight.delete(sid);
-        }
-      }
       for (const ws of this.admins) {
         const a = this.liveSockets.get(ws);
         if (a && a.u && !keep.has(a.u)) {
-          if (a.sid) {
-            this.sessionCache.delete(a.sid);
-            this.sessionInflight.delete(a.sid);
-          }
+          if (a.sid) this.sessionInflight.delete(a.sid);
           demoteSockets.push([ws, a]);
         }
       }

@@ -374,24 +374,24 @@
   const tabBar = h('div', { class: 'po-tabs', role: 'tablist', 'aria-label': L('论文工坊', 'Paper Studio') });
   const meterEl = h('div', { class: 'po-meter', 'aria-live': 'polite', title: L(`价格按各家的列表价估算（核对于 ${P.PRICES_CHECKED}），不算免费额度和折扣`, `Estimated at list prices (checked ${P.PRICES_CHECKED}); free tiers and discounts not counted`) });
   app.append(h('div', { class: 'po-bar' }, tabBar, meterEl));
-  const panels = {};
+  const panels = new Map();
   for (const t of tabs) {
     const b = h('button', { type: 'button', class: 'po-tab', role: 'tab', id: `po-t-${t.id}`, 'aria-controls': `po-p-${t.id}`, 'aria-selected': 'false', onclick: () => show(t.id, true) }, h('b', { text: String(tabs.indexOf(t) + 1) }), L(t.zh, t.en));
     tabBar.append(b);
     const panel = h('section', { class: 'po-panel', id: `po-p-${t.id}`, role: 'tabpanel', 'aria-labelledby': `po-t-${t.id}`, hidden: true });
     app.append(panel);
-    panels[t.id] = { t, b, panel, built: false };
+    panels.set(t.id, { t, b, panel, built: false });
   }
   function show(id, push) {
-    if (!panels[id]) id = 'write';
-    for (const [k, x] of Object.entries(panels)) { x.b.setAttribute('aria-selected', String(k === id)); x.panel.hidden = k !== id; }
-    const x = panels[id];
+    if (!panels.get(id)) id = 'write';
+    for (const [k, x] of panels) { x.b.setAttribute('aria-selected', String(k === id)); x.panel.hidden = k !== id; }
+    const x = panels.get(id);
     if (!x.built) { x.built = true; try { x.t.build(A, x.panel); } catch (e) { console.error(e); const errEl = h('p', { class: 'po-status' }); x.panel.append(errEl); status(errEl, String(e?.message || e), 'bad'); } }
     if (push && location.hash !== `#${id}`) history.replaceState(null, '', `#${id}`);
     savePrefs({ tab: id });
     emit('tab', id);
   }
-  A.go = (id) => { show(id, true); panels[id]?.panel.scrollIntoView({ block: 'start' }); };
+  A.go = (id) => { show(id, true); panels.get(id)?.panel.scrollIntoView({ block: 'start' }); };
   function meter() {
     const t = P.totals(calls);
     meterEl.dataset.none = String(!ready());
@@ -950,8 +950,8 @@ NOTE: illustrative example data for trying the tool, not real measurements.
   }
 
   const start = (location.hash || '').slice(1) || prefs.tab || 'write';
-  show(panels[start] ? start : 'write', false);
-  window.addEventListener('hashchange', () => { const id = location.hash.slice(1); if (panels[id]) show(id, false); });
+  show(panels.has(start) ? start : 'write', false);
+  window.addEventListener('hashchange', () => { const id = location.hash.slice(1); if (panels.get(id)) show(id, false); });
   // 顶栏脚本先跑，把版权那一行放进了 <main>：挪回最后
   const legal = app.querySelector(':scope > .cr-legal');
   if (legal) app.append(legal);
