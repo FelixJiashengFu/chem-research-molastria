@@ -112,8 +112,6 @@
     if (R) return Promise.resolve(R);
     if (rdkitTask) return rdkitTask;
     rdkitError = '';
-    if ($('bench-status')) renderStatus();
-    if (tab === 'filter' && $('filter-table')) renderFilter();
     rdkitTask = L.loadRDKit().then((mod) => {
       R = mod;
       rdkitError = '';
@@ -128,6 +126,8 @@
       renderFilter();
       throw e;
     });
+    if ($('bench-status')) renderStatus();
+    if (tab === 'filter' && $('filter-table')) renderFilter();
     return rdkitTask;
   }
   function molSVG(smiles, w = 220, h = 150) {
@@ -258,7 +258,9 @@
       ? `<span class="pill rdkit-ok" data-ok="true"><i></i>RDKit <b>${esc(R.version?.() || L.RDKIT_VERSION)}${esc(srcSuffix)}</b></span>`
       : rdkitError
         ? `<span class="pill" data-ok="false"><i></i>RDKit ${bi('载入失败', 'Failed to load')}</span><button type="button" class="button small retry-rdkit" data-retry-rdkit>${bi('重试 RDKit', 'Retry RDKit')}</button>`
-        : `<span class="pill" data-ok=""><i></i>RDKit ${bi('载入中…', 'Loading…')}</span>`;
+        : rdkitTask
+          ? `<span class="pill" data-ok=""><i></i>RDKit ${bi('载入中…', 'Loading…')}</span>`
+          : `<span class="pill" data-ok=""><i></i>RDKit ${bi('按需载入', 'On demand')}</span>`;
     $('bench-status').innerHTML = [
       rdkitPill,
       `<span class="pill" data-ok="${aiOk ? 'true' : 'false'}"><i></i>AI ${aiOk ? `<b>${esc(ai.providers[s.provider]?.label)} · ${esc(s.models[s.provider] || '')}</b>` : bi('未配置', 'Not configured')}</span>`,
@@ -457,6 +459,7 @@ Output ONLY a single JSON object with no extra text: {"candidates":[{"smiles":".
     const rows = all().filter((m) => filterView === 'all' || (filterView === 'pass' && m.filter?.pass && m.origin !== 'seed') || (filterView === 'fail' && m.filter && !m.filter.pass) || (filterView === 'seed' && m.origin === 'seed'));
     const head = '<thead><tr><th>结构</th><th>名称 / 来源</th><th>SMILES（规范化）</th><th>分子式</th><th class="num">重原子</th><th class="num">复杂度</th><th>最近种子</th><th>结果</th></tr></thead>';
     if (!R) {
+      if (!rdkitTask && !rdkitError) ensureRDKit().catch(() => {});
       $('filter-table').innerHTML = `${head}<tbody><tr><td colspan="8" class="muted">${rdkitError
         ? `<div class="empty-inline"><span>${esc(rdkitError)}</span><button type="button" class="button small" data-retry-rdkit>${bi('重试 RDKit', 'Retry RDKit')}</button></div>`
         : bi('RDKit 载入中…', 'Loading RDKit…')}</td></tr></tbody>`;
@@ -475,11 +478,12 @@ Output ONLY a single JSON object with no extra text: {"candidates":[{"smiles":".
     $('filter-view').querySelectorAll('button').forEach((x) => x.setAttribute('aria-pressed', String(x === b)));
     renderFilter();
   });
-  $('refilter').addEventListener('click', () => {
+  $('refilter').addEventListener('click', async () => {
     const c = project.cfg;
     c.extraElements = [...document.querySelectorAll('[data-el]:checked')].map((cb) => cb.dataset.el);
     c.maxHeavy = Math.max(4, Number($('max-heavy').value) || 20);
     c.maxComplexity = Math.max(1, Number($('max-cx').value) || 6);
+    try { await ensureRDKit(); } catch { toast(bi('RDKit 未能载入，无法重新过滤；请点击重试 RDKit', 'RDKit failed to load; click Retry RDKit to try again')); return; }
     refilterAll(); renderAll(); toast('已按新条件重新过滤全部分子');
   });
   $('copy-passed').addEventListener('click', () => copy(active().filter((m) => m.origin !== 'seed').map((m) => m.canonical || m.smiles).join('\n'), '通过过滤的 SMILES'));
@@ -515,6 +519,7 @@ Output ONLY a single JSON object with no extra text: {"candidates":[{"smiles":".
     renderScript();
     $('sce-li').value = project.cfg.sceToLi;
     const rows = active().filter((m) => Object.keys(m.props || {}).some((k) => k !== 'demo' && m.props[k] !== null && m.props[k] !== ''));
+    if (rows.length && !R && !rdkitTask && !rdkitError) ensureRDKit().catch(() => {});
     $('results-table').innerHTML = '<thead><tr><th>结构</th><th>名称</th><th class="num">IP S</th><th class="num">IP M</th><th class="num">EA S</th><th class="num">EA M</th><th class="num">Li⁺ S</th><th class="num">Li⁺ M</th><th class="num">E<sub>ox</sub> vs Li</th><th class="num">E<sub>red</sub> vs Li</th><th class="num">IP DFT</th><th class="num">EA DFT</th><th>备注</th></tr></thead><tbody>'
       + (rows.map((m) => {
         const p = m.props;
@@ -643,6 +648,7 @@ Output ONLY a single JSON object with no extra text: {"candidates":[{"smiles":".
     syncRelInputs();
     const c = cfg();
     const rows = active().filter((m) => m.origin !== 'seed' || L.objectives(m)).map((m) => ({ m, r: rel(m), v: L.verdict(m, c) })).sort((a, b) => b.r.doubt - a.r.doubt);
+    if (rows.length && !R && !rdkitTask && !rdkitError) ensureRDKit().catch(() => {});
     $('rel-table').innerHTML = '<thead><tr><th>结构</th><th>名称</th><th>判定</th><th>原因</th><th>最近种子</th><th>DFT 判决</th></tr></thead><tbody>' + (rows.map(({ m, r, v }) => `<tr><td class="mol">${molSVG(m.canonical || m.smiles, 184, 128)}</td><td><b>${esc(m.label)}</b><br>${originTag(m)}</td><td>${levelTag(r)}</td><td><ul class="reasons">${r.reasons.map((x) => `<li>${esc(x)}</li>`).join('')}</ul></td><td>${m.filter?.nearest ? `${esc(m.filter.nearest)} · ${m.filter.sim.toFixed(2)}` : '—'}</td><td>${verdictHTML(v)}</td></tr>`).join('') || `<tr><td colspan="6" class="muted"><div class="empty-inline"><span>${bi('还没有分子。载入演示数据可查看可靠性层评分与 DFT 判决。', 'No molecules yet. Load demo data to inspect reliability checks and DFT verdicts.')}</span><button type="button" class="button small" data-load-demo>${bi('载入演示数据', 'Load demo data')}</button></div></td></tr>`) + '</tbody>';
   }
   function verdictHTML(v) {
@@ -826,6 +832,7 @@ Output ONLY a single JSON object with no extra text: {"candidates":[{"smiles":".
   function renderCards() {
     $('card-view').querySelectorAll('button').forEach((b) => b.setAttribute('aria-pressed', String(b.dataset.v === cardView)));
     const c = cfg(), list = cardList();
+    if (list.length && !R && !rdkitTask && !rdkitError) ensureRDKit().catch(() => {});
     $('cards').innerHTML = list.length ? list.map((m) => {
       const p = m.props, r = rel(m), v = L.verdict(m, c), link = safeURL(p.rowan_url), why = rationaleText(m);
       return `<article class="mcard${selected === m.key ? ' sel' : ''}" data-key="${esc(m.key)}"><div class="art">${molSVG(m.canonical || m.smiles, 300, 150)}</div><div class="body"><div class="badges">${originTag(m)}${levelTag(r)}${p.demo ? '<span class="tag demo">合成值</span>' : ''}</div><h4>${esc(m.label)}${m.filter?.info ? ` <span class="muted small">${esc(m.filter.info.formula)}</span>` : ''}</h4><div class="smi">${esc(m.canonical || m.smiles)}</div>${why ? `<p class="why">${esc(why)}</p>` : ''}<table><thead><tr><th></th><th>UMA-S</th><th>UMA-M</th><th>DFT</th></tr></thead><tbody><tr><td>IP / eV</td><td>${f2(p.ip_s)}</td><td>${f2(p.ip_m)}</td><td>${f2(p.ip_dft)}</td></tr><tr><td>EA / eV</td><td>${f2(p.ea_s)}</td><td>${f2(p.ea_m)}</td><td>${f2(p.ea_dft)}</td></tr><tr><td>Li⁺ / eV</td><td>${f2(p.li_s)}</td><td>${f2(p.li_m)}</td><td>—</td></tr>${p.e_ox != null || p.e_red != null ? `<tr><td>E vs Li/Li⁺</td><td colspan="3">氧化 ${f2(toLi(p.e_ox))} V · 还原 ${f2(toLi(p.e_red))} V</td></tr>` : ''}</tbody></table><ul class="reasons">${r.reasons.slice(0, 3).map((x) => `<li>${esc(x)}</li>`).join('')}</ul><div class="foot">${verdictHTML(v)}${pubchemHTML(m)}${link ? `<a href="${esc(link)}" target="_blank" rel="noopener noreferrer">Rowan <i class="ico-ext" aria-hidden="true"></i></a>` : ''}<button type="button" class="text-button" data-copy="${esc(m.canonical || m.smiles)}">复制 SMILES</button></div></div></article>`;
@@ -938,7 +945,6 @@ Output ONLY a single JSON object with no extra text: {"candidates":[{"smiles":".
   // ai.js is loaded (deferred) before this file; if it failed, the lab still works without the propose step.
   showTab(tab);
   renderStatus();
-  ensureRDKit().catch(() => {});
   // The desktop app's "run on this computer" (Meta page) hands over a finished UMA IP / EA result as CSV.
   try {
     const handoff = localStorage.getItem('molastria-lab-import');
