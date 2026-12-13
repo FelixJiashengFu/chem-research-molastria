@@ -62,7 +62,7 @@
 .sp-ctl-seg .fs-btns{display:flex;flex-wrap:wrap;gap:6px}
 .sp-ctl .button,.sp-fams .button{min-height:34px;padding:5px 11px;font-size:12.5px}
 .sp-ctl .button[aria-pressed=true],.sp-fams .button[aria-pressed=true]{background:var(--accent);border-color:var(--accent);color:var(--accent-ink)}
-.sp-ctl-sel select,.sp-ctl-text input{width:100%;min-height:38px;padding:6px 9px;border:1px solid var(--line-strong);border-radius:4px;background:var(--paper);color:var(--ink);font:inherit;font-size:13px;min-width:0}
+.sp-ctl-sel select,.sp-ctl-text input{width:100%;min-height:38px;padding:6px 9px;border:1px solid var(--control-border);border-radius:4px;background:var(--paper);color:var(--ink);font:inherit;font-size:13px;min-width:0}
 .sp-ctl-text input{font-family:var(--font-mono)}
 .sp-ctl-check{flex-direction:row!important;align-items:center;gap:8px!important;min-height:38px}
 .sp-ctl-check input{accent-color:var(--accent);width:16px;height:16px}
@@ -116,7 +116,7 @@
 /* ── 方法目录与左右分栏工作台 ── */
 .sp-find{display:grid;gap:12px;padding:14px 16px;border:1px solid var(--line);border-radius:8px;background:var(--surface)}
 .sp-find-q{display:flex;flex-direction:column;gap:5px;font-size:12.5px;font-weight:600;color:var(--ink-2);max-width:420px}
-.sp-find-q input{min-height:40px;padding:6px 12px;border:1px solid var(--line-strong);border-radius:6px;background:var(--paper);color:var(--ink);font:inherit;font-weight:400}
+.sp-find-q input{min-height:40px;padding:6px 12px;border:1px solid var(--control-border);border-radius:6px;background:var(--paper);color:var(--ink);font:inherit;font-weight:400}
 .sp-fams{display:flex;flex-wrap:wrap;gap:6px}
 .sp-fams .button{border-radius:6px}
 .sp-fams .button[aria-pressed=true] .sp-n{color:inherit}

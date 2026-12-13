@@ -194,4 +194,4 @@ a.fm-title:hover{text-decoration:underline}
 .fm-prob .fs-demo{background:var(--paper)}
 .fm-prob .fs-demo>header h3{font-size:16px}
 @media (max-width:1280px){.fm-prob .fs-demo-body{grid-template-columns:minmax(0,1fr)}}
-.fm-prob .fs-controls select{min-height:36px;padding:4px 8px;border:1px solid var(--line-strong);border-radius:4px;background:var(--surface)}
+.fm-prob .fs-controls select{min-height:36px;padding:4px 8px;border:1px solid var(--control-border);border-radius:4px;background:var(--surface)}

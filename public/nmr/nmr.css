@@ -41,7 +41,7 @@
 .nmr-figs{display:grid;gap:12px;min-width:0}
 .nmr-presets .button[aria-pressed=true]{border-color:var(--accent-text);color:var(--accent-text);font-weight:700}
 .nmr-num>span{display:flex;gap:8px;align-items:center}
-.nmr-num input[type=number],.nmr-num select{flex:1 1 auto;min-width:0;width:100%;max-width:220px;padding:6px 8px;border:1px solid var(--line-strong);border-radius:6px;background:var(--surface);color:var(--ink);font:inherit}
+.nmr-num input[type=number],.nmr-num select{flex:1 1 auto;min-width:0;width:100%;max-width:220px;padding:6px 8px;border:1px solid var(--control-border);border-radius:6px;background:var(--surface);color:var(--ink);font:inherit}
 #nmr-lab .fs-readout{grid-template-columns:minmax(0,1fr) auto}
 #nmr-lab .fs-readout dd{text-align:right}
 

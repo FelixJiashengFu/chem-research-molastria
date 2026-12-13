@@ -23,7 +23,7 @@
 /* 实验室：右侧两张图上下排列 */
 .qb-figs{display:grid;gap:12px;min-width:0}
 .qb-polar{max-width:380px}
-.fs-controls select{flex:1;min-height:36px;padding:4px 8px;border:1px solid var(--line-strong);border-radius:4px;background:var(--paper)}
+.fs-controls select{flex:1;min-height:36px;padding:4px 8px;border:1px solid var(--control-border);border-radius:4px;background:var(--paper)}
 
 /* 学习路线里的站内链接 */
 .qb-links{display:flex;flex-wrap:wrap;gap:6px 12px;margin:6px 0 0;padding:0;list-style:none;font-size:12.5px}

@@ -31,7 +31,7 @@ main{max-width:1280px;margin:0 auto;padding:0 40px}
 .vd-directory>.muted{margin:0 0 14px;font-size:13px}
 .vd-filters{display:grid;grid-template-columns:minmax(200px,2fr) repeat(4,minmax(0,1fr)) auto;gap:10px;align-items:end;padding:14px 16px;border:1px solid var(--line);border-radius:6px;background:var(--surface)}
 .vd-filters label{display:flex;flex-direction:column;gap:4px;font-size:12px;color:var(--ink-2);min-width:0}
-.vd-filters input,.vd-filters select{width:100%;min-height:40px;padding:6px 9px;border:1px solid var(--line-strong);border-radius:4px;background:var(--paper)}
+.vd-filters input,.vd-filters select{width:100%;min-height:40px;padding:6px 9px;border:1px solid var(--control-border);border-radius:4px;background:var(--paper)}
 .vd-count{margin:12px 0 4px;font-size:13px;color:var(--muted)}
 
 .vd-group{margin-top:24px}

@@ -51,7 +51,7 @@ a:focus-visible,button:focus-visible,summary:focus-visible,input:focus-visible,s
 .po-f.full{flex:1 1 100%}
 .po-f.s{width:130px}
 .po-f.m{width:190px}
-.po input[type=text],.po input[type=password],.po input[type=number],.po input[type=month],.po input[type=url],.po select,.po textarea{width:100%;min-height:34px;padding:5px 8px;border:1px solid var(--line-strong);border-radius:8px;background:var(--paper);color:var(--ink);font:13.5px/1.5 var(--font-sans)}
+.po input[type=text],.po input[type=password],.po input[type=number],.po input[type=month],.po input[type=url],.po select,.po textarea{width:100%;min-height:34px;padding:5px 8px;border:1px solid var(--control-border);border-radius:8px;background:var(--paper);color:var(--ink);font:13.5px/1.5 var(--font-sans)}
 .po textarea{font:13px/1.6 var(--font-sans);resize:vertical}
 .po textarea.mono,.po input.mono{font:12.5px/1.55 var(--font-mono)}
 .po-check{display:inline-flex;align-items:center;gap:7px;min-height:34px;font-size:13px;color:var(--ink-2)}
@@ -67,7 +67,7 @@ a:focus-visible,button:focus-visible,summary:focus-visible,input:focus-visible,s
 .po-status[data-bad=true]{color:var(--danger)}
 .po-status[data-warn=true]{color:var(--warn)}
 .po-status:empty{margin:0;min-height:0}
-.po-drop{display:grid;gap:4px;place-items:center;min-height:80px;padding:12px;border:1.5px dashed var(--line-strong);border-radius:12px;background:var(--paper);cursor:pointer;text-align:center}
+.po-drop{display:grid;gap:4px;place-items:center;min-height:80px;padding:12px;border:1.5px dashed var(--control-border);border-radius:12px;background:var(--paper);cursor:pointer;text-align:center}
 .po-drop[data-over=true]{border-color:var(--accent);background:var(--accent-soft)}
 .po-drop b{font-size:13.5px;color:var(--ink)}
 .po-drop small{font-size:12px;color:var(--muted);line-height:1.5}

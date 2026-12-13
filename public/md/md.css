@@ -38,7 +38,7 @@
 .mdp-card h3{margin:0;font-size:15px}
 .mdp-card p{margin:0}
 .mdp-row{display:flex;flex-wrap:wrap;align-items:center;gap:8px;font-size:13px}
-.mdp-row select,.mdp-row input:not([type=file]){font:inherit;padding:4px 8px;border:1px solid var(--line);border-radius:8px;background:var(--paper);color:var(--ink)}
+.mdp-row select,.mdp-row input:not([type=file]){font:inherit;padding:4px 8px;border:1px solid var(--control-border);border-radius:8px;background:var(--paper);color:var(--ink)}
 .mdp-row input#mdp-id{width:8em;font-family:var(--font-mono)}
 .mdp-row input[type=file]{max-width:100%;font-size:12.5px;color:var(--ink-2)}
 .mdp-card .button{justify-self:start}
