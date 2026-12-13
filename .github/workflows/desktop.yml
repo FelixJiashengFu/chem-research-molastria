@@ -60,6 +60,19 @@ jobs:
           case "$GITHUB_REF_NAME" in desktop-v*) VERSION="${GITHUB_REF_NAME#desktop-v}";; *) VERSION="$(jq -r .version src-tauri/tauri.conf.json)";; esac
           echo "Building MolAstria $VERSION"
           npx tauri build ${{ matrix.args }} --config "{\"version\":\"$VERSION\"}"
+      - name: Exercise the packaged Particle/Dance engine
+        shell: bash
+        run: |
+          if [ "$RUNNER_OS" = "Windows" ]; then
+            engine=desktop/src-tauri/target/release/particle-dance.exe
+          else
+            engine=desktop/src-tauri/target/universal-apple-darwin/release/bundle/macos/MolAstria.app/Contents/MacOS/particle-dance
+            lipo -archs "$engine" | grep -w arm64 | grep -w x86_64
+          fi
+          "$engine" --version | grep -F '0.12.0'
+          "$engine" run --backend cpu --preset 21 --seed 42 --steps 10 --out-csv dance-smoke.csv
+          grep '^10,' dance-smoke.csv
+          node --test tools/dance-test.mjs
       - name: Collect installer and update files
         shell: bash
         run: |
@@ -120,6 +133,9 @@ jobs:
           name: MolAstria Desktop ${{ github.ref_type == 'tag' && github.ref_name || 'latest' }}
           body: |
             MolAstria 桌面版 · Desktop app
+
+            Particle/Dance v0.12.0 · 探索 → Particle/Dance。桌面版内置原生 Studio、材料实验室和 ZAO 面板。离线 HTML 可直接运行 27 套 Rust 模拟。
+            Open Explore → Particle/Dance for 27 Rust presets. Desktop builds also bundle native Studio, Materials Lab and the ZAO panel.
 
             - Windows 10 / 11 (64-bit): `MolAstria-Windows-x64-setup.exe`
             - macOS 11+ (Apple silicon & Intel): `MolAstria-macOS-universal.dmg`

@@ -8796,6 +8796,60 @@ check('Keyboard focus indicators: Quantum World (#gl) and Group Theory (.gt-ct t
   }
 });
 
+check('Particle/Dance: browser worker, parameter sweep, XYZ exchange and standalone HTML offline', async () => {
+  const p = await open({ reducedMotion: 'reduce' });
+  await go(p, '/dance/index.html?lang=en');
+  await p.locator('#play:enabled').waitFor();
+  assert.equal(await p.locator('#preset option').count(), 27);
+  assert.match(await text(p, '#system'), /392/);
+  await p.click('#step');
+  await p.locator('#clock').filter({ hasText: 'Step 1 ·' }).waitFor();
+  await p.click('#rdf');
+  await p.locator('#gr').waitFor();
+  await p.click('#batch summary');
+  await p.selectOption('#parameter', { index: 1 });
+  await p.fill('#values', '4,65');
+  await p.fill('#seeds', '17,42');
+  await p.fill('#steps', '12');
+  await p.click('#compare');
+  await p.locator('#results tr').nth(3).waitFor();
+  const [download] = await Promise.all([p.waitForEvent('download'), p.click('#xyz')]);
+  assert.equal(download.suggestedFilename(), 'dance.xyz');
+  await p.setInputFiles('#file', { name: 'test.xyz', mimeType: 'text/plain', buffer: readFileSync(await download.path()) });
+  await p.locator('#live').filter({hasText: 'Trajectory'}).waitFor();
+  await p.click('#latest');
+  await p.locator('#clock').filter({ hasText: 'Step 1 ·' }).waitFor();
+  await p.click('#molecules summary');
+  await p.selectOption('#conformer', '1');
+  assert.match(await text(p, '#energy-zao'), /kcal/);
+  await p.click('#edit');
+  await p.fill('#yaml', 'simulation: [bad');
+  await p.click('#apply');
+  await p.locator('#error').waitFor();
+  await p.selectOption('#preset', '22_mos2');
+  await p.locator('#system').filter({hasText: '3D'}).waitFor();
+  await p.click('#play');
+  await p.locator('#live').filter({hasText:'Running'}).waitFor();
+  await p.click('#play');
+  await p.locator('#live').filter({hasText:'Paused'}).waitFor();
+  await finish(p);
+
+  const tmp = mkdtempSync(join(tmpdir(), 'molastria-dance-'));
+  try {
+    const out = join(tmp, 'offline.html');
+    const result = spawnSync('deno', ['run','--allow-read','--allow-write','tools/bundle-single.ts',out], {cwd: ROOT, encoding:'utf8'});
+    assert.equal(result.status, 0, result.stderr);
+    const offline = await open({ offline:true, viewport:{width:320, height:720}, colorScheme:'dark' });
+    await offline.goto(pathToFileURL(out).href+'#page=dance');
+    const scope = offline.frameLocator('#site');
+    await scope.locator('#step:enabled').waitFor();
+    await scope.locator('#step').click();
+    await scope.locator('#frame').filter({hasText:'2 / 2'}).waitFor();
+    assert.ok(await scope.locator('main.dance').evaluate(el=>el.scrollWidth<=el.clientWidth+1));
+    await finish(offline);
+  } finally { rmSync(tmp,{recursive:true,force:true}); }
+});
+
 // ── run ─────────────────────────────────────────────────────────────────
 let failed = 0;
 try {

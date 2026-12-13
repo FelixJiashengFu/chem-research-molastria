@@ -20,6 +20,7 @@ const I18N_EN = new URL('i18n/en-core.js', self.registration.scope).href;
 const PINNED = new Set([OFFLINE, I18N, I18N_EN]);
 const NAV_WAIT = 3000, PAGE_MAX = 60, ASSET_MAX = 250;
 const TRIM_EVERY = 16, REPLAY_CONCURRENCY = 5, REPLAY_MAX_BYTES = 1024 * 1024;
+const DANCE_ENGINE = new URL('dance/engine.js', self.registration.scope).href;
 const PAGE = /(?:\/|\.html|\/[^/.]+)$/; // a directory, an .html file or an extensionless address
 const STATIC = /\.(?:js|mjs|css|json|svg|png|jpe?g|webp|gif|ico|woff2?|ttf|otf|wasm)$/i;
 const MEDIA = /\.(?:mp4|m4v|webm|mov|mp3|m4a|aac|ogg|oga|wav)$/i;
@@ -147,16 +148,18 @@ if (!KILL) {
             if (!keep(res)) return;
             if (!asPage) {
               if (isHtml(res)) return;
+              // The self-contained Particle/Dance engine is 1.1 MB decoded. Keep the normal limit elsewhere.
+              const limit = url.href === DANCE_ENGINE ? 1536 * 1024 : REPLAY_MAX_BYTES;
               const cl = res.headers.get('content-length');
               if (cl !== null && cl.trim() !== '') {
                 const len = Number(cl);
-                if (Number.isFinite(len) && len > REPLAY_MAX_BYTES) {
+                if (Number.isFinite(len) && len > limit) {
                   res.body?.cancel?.().catch(() => {});
                   return;
                 }
               } else {
                 const buf = await res.clone().arrayBuffer();
-                if (buf.byteLength > REPLAY_MAX_BYTES) return;
+                if (buf.byteLength > limit) return;
               }
               if (await save(ASSETS, key, res, ASSET_MAX, true)) wroteAssets = true;
             } else if (isHtml(res)) {

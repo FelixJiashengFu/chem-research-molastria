@@ -1,0 +1,90 @@
+body.dance-page { margin:0; background:var(--paper); color:var(--ink); font:15px/1.55 var(--font-sans); }
+.dance { max-width:1320px; margin:auto; padding:clamp(16px,2.6vw,40px) clamp(12px,3vw,48px) 70px; }
+.dance * { box-sizing:border-box; min-width:0; }
+.dance [hidden] { display:none !important; }
+.dance a { color:var(--accent-text); text-underline-offset:4px; }
+.dance :is(h1,h2,p,dl,dd) { margin:0; }
+.dance :is(button,select,input,textarea) { font:inherit; color:var(--ink); background:var(--surface); border:1px solid var(--control-border); border-radius:9px; padding:7px 11px; font-size:14px; max-width:100%; }
+.dance :is(button,select,input) { min-height:40px; }
+.dance :is(button,select,summary) { cursor:pointer; }
+.dance button { font-weight:600; }
+.dance button:hover:not(:disabled) { background:var(--surface-2); }
+.dance button.primary { color:var(--accent-ink); background:var(--accent); border-color:var(--accent); }
+.dance button.primary:hover:not(:disabled) { background:var(--accent-hover); }
+.dance :disabled { opacity:.55; cursor:default; }
+.dance :focus-visible { outline:3px solid var(--gold); outline-offset:3px; }
+.dance :is(.d-title,.d-tools,.d-actions,.d-transport,.d-overlay,.d-caption,.d-history,footer,nav) { display:flex; flex-wrap:wrap; align-items:center; gap:10px; }
+.dance :is(.d-title,.d-overlay,.d-caption,footer) { justify-content:space-between; }
+.dance .d-title { margin-bottom:20px; }
+.d-title nav { gap:22px; font-size:14px; }
+.dance h1 { font:600 clamp(30px,3.2vw,46px)/1.12 Georgia,serif; letter-spacing:-.04em; }
+.dance h1 span { color:var(--gold); margin:0 .04em; }
+.dance h1 small { display:inline-block; vertical-align:middle; font:600 13px var(--font-mono); letter-spacing:0; border:1px solid var(--line-strong); border-radius:20px; padding:5px 10px; }
+.dance :is(h2,summary) { font-size:18px; line-height:1.45; font-weight:650; }
+.dance :is(p,footer,label,dt) { font-size:14px; color:var(--muted); }
+.dance p { margin-top:7px; overflow-wrap:anywhere; }
+.dance label { display:flex; align-items:center; gap:8px; }
+.dance label span { flex:none; }
+.d-tools { margin-bottom:16px; }
+.d-preset,.d-preset select { flex:1; }
+.dance .d-preset { min-width:min(100%,320px); }
+.d-preset select { font-weight:600; width:100%; text-overflow:ellipsis; }
+.d-tools input { width:110px; }
+.d-grid { display:grid; grid-template-columns:minmax(0,1.95fr) minmax(340px,1fr); gap:16px; }
+.d-card,.d-stage { background:var(--surface); border:1px solid var(--line); border-radius:18px; padding:clamp(14px,1.5vw,24px); box-shadow:var(--shadow); }
+.dance #editor { margin-bottom:14px; }
+.dance #yaml { margin:10px 0; width:100%; background:var(--paper); font:13px/1.6 var(--font-mono); resize:vertical; }
+.dance .d-error { padding:12px 16px; color:var(--danger); background:var(--surface); border-left:4px solid currentColor; margin:12px 0; }
+.d-stage,#molecule { color:#e2f4ee; background:radial-gradient(ellipse at 45% 40%,#163736,#0b2124 78%); border-color:#294745; }
+.d-stage { display:flex; flex-direction:column; }
+.dance canvas { width:100%; display:block; }
+#scene,#molecule { touch-action:none; cursor:grab; height:320px; }
+#scene { flex:1; min-height:280px; }
+#scene:active,#molecule:active { cursor:grabbing; }
+#scene:focus-visible,#molecule:focus-visible { outline-color:#95ecbc; }
+.d-caption,.d-overlay { font:13px/1.45 var(--font-mono); overflow-wrap:anywhere; }
+.d-caption { color:#c0d6d2; }
+#live { color:#a5f4c6; }
+#key { display:flex; flex-wrap:wrap; gap:8px; }
+#key span::before { content:""; display:inline-block; vertical-align:middle; width:9px; height:9px; margin-right:5px; border-radius:100%; background:var(--species); }
+.d-transport { margin-top:16px; padding-top:14px; border-top:1px solid #385051; }
+.d-transport label { color:#d3e1de; }
+.dance .d-transport :is(button,select) { color:#f5fafa; background:#213e3f; border-color:#819c99; }
+.dance .d-transport button:hover:not(:disabled) { background:#355753; }
+.dance .d-transport .primary { min-width:95px; color:#0d3227; background:#a7ebbc; border-color:transparent; }
+.dance .d-transport .primary:hover:not(:disabled) { background:#dbffe1; }
+#center { margin-left:auto; }
+.d-stats { display:flex; flex-direction:column; gap:14px; }
+.d-stats dl { display:grid; grid-template-columns:1fr 1fr; gap:14px 8px; padding:14px 0; border-block:1px solid var(--line); }
+.d-stats dd { font:500 clamp(17px,1.65vw,24px)/1.5 var(--font-mono); font-variant-numeric:tabular-nums; }
+.d-stats select { flex:1; }
+#chart { height:150px; margin:auto 0; }
+.d-history { margin-top:14px; }
+.dance input[type=range] { flex:1; padding:0; min-height:32px; min-width:60px; accent-color:var(--accent); }
+.dance output { font:13px var(--font-mono); }
+.dance :is(details,#native,footer) { margin-top:18px; }
+.dance details[open] summary { margin-bottom:12px; }
+.dance details input { max-width:165px; }
+.dance #steps { max-width:90px; }
+.dance #batch .d-actions { margin-top:12px; }
+.d-table { overflow:auto; }
+.dance table { width:100%; font:14px/1.5 var(--font-mono); border-collapse:collapse; }
+.dance :is(td,th) { padding:6px; text-align:right; border-bottom:1px solid var(--line); }
+#molecule { border-radius:12px; }
+.d-zao { display:flex; flex-direction:column; gap:12px; align-self:center; }
+.d-zao h2 { overflow-wrap:anywhere; }
+@media(max-width:900px) {
+  .d-grid { grid-template-columns:1fr; }
+  .d-stats dl { grid-template-columns:repeat(4,1fr); }
+  .dance .d-preset { flex-basis:100%; }
+}
+@media(max-width:600px) {
+  .d-stats dl { grid-template-columns:1fr 1fr; }
+  .dance :is(button,select,input) { font-size:14px; padding-inline:8px; min-height:42px; }
+  .dance :is(.d-tools,.d-transport,.d-history,.d-actions) { gap:8px; }
+  .d-tools input { width:88px; }
+  #scene { height:260px; min-height:240px; }
+  #center { margin-left:0; }
+  .d-caption,.d-overlay { font-size:12px; }
+  #position { flex-basis:35%; }
+}

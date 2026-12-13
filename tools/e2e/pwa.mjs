@@ -6,6 +6,11 @@ import { once } from 'node:events';
 import { chromium } from 'playwright-core';
 
 const files = new Map([
+  ...['index.html','dance.css','dance.js','engine.js','runtime.js','plot.js'].map(f =>
+    ['/dance/'+f, [f.endsWith('.js') ? 'text/javascript' : f.endsWith('.css') ? 'text/css' : 'text/html; charset=utf-8', 'dance/'+f]]),
+  ['/shared-nav.js', ['text/javascript','shared-nav.js']],
+  ['/shared-nav.css', ['text/css','shared-nav.css']],
+  ['/particles/particles-presets.js', ['text/javascript','particles/particles-presets.js']],
   ['/sw.js', ['text/javascript', 'sw.js']],
   ['/i18n.js', ['text/javascript', 'i18n.js']],
   ['/i18n/en-core.js', ['text/javascript', 'i18n/en-core.js']],
@@ -88,9 +93,10 @@ try {
   const i18nBefore = hits.get('/i18n.js') || 0;
   const i18nEnBefore = hits.get('/i18n/en-core.js') || 0;
   await page.evaluate(() => navigator.serviceWorker.controller.postMessage({
-    cache: ['/i18n.js', '/i18n/en-core.js', '/assets/lesson.js', '/assets/replay.js', '/assets/replay.js', '/assets/big.json'],
+    cache: ['/dance/engine.js', '/i18n.js', '/i18n/en-core.js', '/assets/lesson.js', '/assets/replay.js', '/assets/replay.js', '/assets/big.json'],
   }));
   await cached('/assets/replay.js');
+  await cached('/dance/engine.js');
   await page.waitForTimeout(150);
   assert.equal(hits.get('/i18n.js') || 0, i18nBefore, 'precached /i18n.js is not refetched on replay');
   assert.equal(hits.get('/i18n/en-core.js') || 0, i18nEnBefore, 'precached /i18n/en-core.js is not refetched on replay');
@@ -98,10 +104,18 @@ try {
   assert.equal(hits.get('/assets/replay.js'), 1, 'duplicate replay URL is fetched once');
   assert.equal(await page.evaluate(async () => Boolean(await caches.match('/assets/big.json'))), false, 'oversized payload is skipped during background replay');
 
+  await page.goto(site+'/dance/index.html');
+  await page.locator('#play:enabled').waitFor();
+  await cached('/dance/index.html');
+  await cached('/dance/dance.js');
   const stopped = once(server, 'close');
   server.close();
   server.closeAllConnections();
   await stopped;
+  await page.goto(site+'/dance/?lang=en');
+  await page.locator('#step:enabled').click();
+  await page.locator('#frame').filter({hasText:'2 / 2'}).waitFor();
+  assert.match(await page.locator('#system').textContent(), /392/);
   await page.goto(`${site}/chapter/index.html?lang=en`);
   assert.equal(await page.locator('h1').textContent(), 'Cached chapter');
   assert.match(await lesson(), /cached script/);
