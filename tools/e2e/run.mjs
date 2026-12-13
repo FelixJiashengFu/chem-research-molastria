@@ -2,6 +2,7 @@
 // with Stripe, mail and DeepSeek faked (tools/account-local.ts), so this is free and sends nothing.
 //   npm ci --prefix tools/e2e       once
 //   node tools/e2e/run.mjs          all checks
+//   E2E_SHARD=1/6 node tools/e2e/run.mjs  first of six disjoint CI shards
 //   node tools/e2e/run.mjs vip      only checks whose name contains "vip"
 //   node tools/e2e/run.mjs --net    also run a real PreprintRadar search (calls Crossref and DataCite)
 //   E2E_CHROME=/usr/bin/chromium node tools/e2e/run.mjs   use an alternate Chromium binary
@@ -19,6 +20,8 @@ const SITE_PORT = 8840, API_PORT = 8842;
 const SITE = `http://localhost:${SITE_PORT}`, API = `http://127.0.0.1:${API_PORT}`;
 const args = process.argv.slice(2);
 const NET = args.includes('--net');
+const shard = /^(\d+)\/(\d+)$/.exec(process.env.E2E_SHARD ?? '1/1');
+if (!shard || +shard[1] < 1 || +shard[1] > +shard[2]) throw new Error('Expected E2E_SHARD=i/n with 1 <= i <= n');
 const only = args.find((a) => !a.startsWith('--'));
 const HAN = /[㐀-鿿]/;
 
@@ -8798,7 +8801,10 @@ try {
   if (REAL) console.log(`models checks run against tools/uma-server/server.py --fake (${UMA_PY})`);
   const executablePath = process.env.E2E_CHROME;
   browser = await chromium.launch({ ...(executablePath ? { executablePath } : { channel: 'chrome' }), headless: true });
-  for (const [name, fn] of checks) {
+  const selected = checks.filter((_, i) => i % Number(shard[2]) === Number(shard[1]) - 1);
+  if (!selected.length) throw new Error('Empty browser test shard');
+  console.log(`Running ${selected.length} of ${checks.length} browser checks (shard ${shard[0]})`);
+  for (const [name, fn] of selected) {
     if (only && !name.toLowerCase().includes(only.toLowerCase())) continue;
     try { await fn(); console.log(`ok   ${name}`); }
     catch (e) { failed++; console.log(`FAIL ${name}\n     ${String(e.message).split('\n').slice(0, 24).join('\n     ')}`); }
