@@ -1701,8 +1701,9 @@
     if (document.readyState === 'complete') go(); else addEventListener('load', go, { once: true });
   }
   restore();
-  nav.querySelector('#cr-lang').addEventListener('click', () => {
-    const next = en ? 'zh' : 'en';
+  function switchLang(target) {
+    const next = target === 'en' || target === 'zh' ? target : (en ? 'zh' : 'en');
+    if (next === (en ? 'en' : 'zh')) return;
     let saved = false;
     try { localStorage.setItem('chemhub-lang', next); saved = true; } catch {}
     const embedded = window.__CHEM_LOCATION__;
@@ -1717,7 +1718,9 @@
       window.__CHEM_HISTORY__.reload(search ? `?${search}` : '');
     } else if (loc.href !== location.href) location.replace(loc);
     else location.reload();
-  });
+  }
+  window.MolAstriaSwitchLang = switchLang;
+  nav.querySelector('#cr-lang').addEventListener('click', () => switchLang());
 
   // AI 助手：首次点击时再加载 ai/ai.js，平时不增加页面体积。
   const aiButton = nav.querySelector('#cr-ai');

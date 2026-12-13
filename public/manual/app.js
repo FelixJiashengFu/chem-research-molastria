@@ -140,13 +140,12 @@
       { key: 'spectra', zh: '查阅分析谱图与实验方法', en: 'Explore analytical spectra & methods' },
     ],
   };
-  // The handbook ships in Chinese and English (guides-en.js). It follows the site language until the reader picks one here;
-  // the pick is remembered per site language, so switching the whole site switches the handbook too.
+  // The handbook ships in Chinese and English (guides-en.js). It always follows the site language (document.documentElement.lang);
+  // picking a language in #guide-lang switches the whole site via shared-nav.js so chrome and module handoffs stay in sync.
   const english = window.CHEMDB_GUIDES_EN;
   const hasEnglish = Boolean(english && english.guides.length === guides.length);
   const siteLang = document.documentElement.lang === 'en' ? 'en' : 'zh';
-  let guideLang = hasEnglish ? siteLang : 'zh';
-  try { const [site, lang] = (localStorage.getItem('molastria-guide-lang') || '').split(':'); if (hasEnglish && site === siteLang && (lang === 'zh' || lang === 'en')) guideLang = lang; } catch {}
+  const guideLang = hasEnglish ? siteLang : 'zh';
   const guideText = () => guideLang === 'en' ? { list: english.guides, labels: english.labels } : { list: guides, labels: guideLabels };
   const isMobileToc = () => window.matchMedia && window.matchMedia('(max-width: 600px)').matches;
   function scrollActiveTocIntoView() {
@@ -163,17 +162,14 @@
     if (open) scrollActiveTocIntoView();
   }
   function setGuideLang(lang) {
-    if (!hasEnglish || lang === guideLang) return;
-    guideLang = lang;
-    try {
-      if (lang === siteLang) localStorage.removeItem('molastria-guide-lang');
-      else localStorage.setItem('molastria-guide-lang', `${siteLang}:${lang}`);
-    } catch {}
-    renderGuide();
+    if (!hasEnglish || (lang !== 'zh' && lang !== 'en') || lang === guideLang) return;
+    if (typeof window.MolAstriaSwitchLang === 'function') {
+      window.MolAstriaSwitchLang(lang);
+      return;
+    }
+    const btn = $('#cr-lang');
+    if (btn) btn.click();
   }
-  document.addEventListener('molastria:lang-switch', () => {
-    try { localStorage.removeItem('molastria-guide-lang'); } catch {}
-  });
   function renderModules() {
     const el = $('#guide-modules');
     if (!el) return;

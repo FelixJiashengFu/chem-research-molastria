@@ -1788,10 +1788,32 @@ check('handbook: its own page, Chinese and English chapters, the choice is remem
   assert.equal(await p.locator('.sidebar, #view-resources, #view-agent').count(), 0, 'no database views on the handbook page');
   assert.equal(await p.locator('#view-guide .page-intro p').count(), 0);
   assert.equal(await text(p, '#guide-article h1'), '药物、生物活性与化学空间');
-  await p.click('[data-guide-lang=en]');
+  // Switching via #guide-lang (zh -> en) syncs the whole site language, preserves hash & scroll, and hands off to /atlas/ in English.
+  await p.evaluate(() => scrollTo({ top: 360, behavior: 'instant' }));
+  await Promise.all([p.waitForNavigation({ waitUntil: 'networkidle' }), p.$eval('[data-guide-lang=en]', (b) => b.click())]);
+  await p.waitForSelector('#guide-article h1');
+  await p.waitForTimeout(400);
+  assert.equal(new URL(p.url()).hash, '#p08-cat05');
+  assert.ok(await p.evaluate(() => scrollY > 200), 'scroll position survives #guide-lang reload');
+  assert.equal(await p.evaluate(() => document.documentElement.lang), 'en');
+  assert.equal(await p.evaluate(() => localStorage.getItem('chemhub-lang')), 'en');
+  assert.equal(await p.evaluate(() => localStorage.getItem('molastria-guide-lang')), null);
+  assert.equal(await p.getAttribute('[data-guide-lang=en]', 'aria-pressed'), 'true');
+  assert.equal(await p.getAttribute('[data-guide-lang=zh]', 'aria-pressed'), 'false');
+  assert.equal((await text(p, '.cr-grp-btn[data-group=learn]')).trim(), 'Learn');
+  assert.match(await text(p, '#view-guide .page-intro h1'), /^Explainer Handbook/);
   assert.equal(await text(p, '#guide-article h1'), 'Drugs, bioactivity & chemical space');
   assert.equal(await p.getAttribute('#guide-article', 'lang'), 'en');
+  assert.equal(await p.getAttribute('#guide-toc', 'lang'), 'en');
   assert.equal(await text(p, '#reader-progress'), '09 / 25 · 05 · Drugs & chemical space');
+  assert.equal(await text(p, '#guide-modules .guide-modules-head'), 'Continue in MolAstria');
+  assert.match(await text(p, '#guide-modules a[href="../atlas/"]'), /Database Atlas/);
+  assert.ok(!HAN.test(await text(p, 'footer')), 'footer renders in English');
+  await Promise.all([p.waitForNavigation({ waitUntil: 'networkidle' }), p.click('#guide-modules a[href="../atlas/"]')]);
+  assert.match(p.url(), /\/atlas\/(index\.html)?$/);
+  assert.equal(await p.evaluate(() => document.documentElement.lang), 'en');
+  await go(p, '/manual/index.html#p08-cat05');
+  await p.waitForSelector('#guide-article h1');
   await p.click('#guide-next');
   assert.equal(await text(p, '#guide-article h1'), 'Metabolites, natural products & reaction pathways');
   await p.reload({ waitUntil: 'networkidle' });
@@ -1801,11 +1823,15 @@ check('handbook: its own page, Chinese and English chapters, the choice is remem
   assert.equal(await p.evaluate(() => window.CHEMDB_GUIDES_EN.guides.filter((g) => /<div class="en"/.test(g.html)).length), 0);
   const left = await p.evaluate(() => window.CHEMDB_GUIDES_EN.guides.flatMap((g) => g.html.replace(/\([^)]*\)/g, '').match(/[一-鿿]+/g) || []));
   assert.deepEqual(left, []);
-  // Selecting the active site language clears the override instead of storing a redundant value.
-  await p.click('[data-guide-lang=zh]');
+  // Switching back via #guide-lang (en -> zh) updates site language without writing molastria-guide-lang.
+  await Promise.all([p.waitForNavigation({ waitUntil: 'networkidle' }), p.click('[data-guide-lang=zh]')]);
+  await p.waitForSelector('#guide-article h1');
+  assert.equal(await p.evaluate(() => document.documentElement.lang), 'zh-CN');
+  assert.equal(await p.evaluate(() => localStorage.getItem('chemhub-lang')), 'zh');
   assert.equal(await p.getAttribute('#guide-article', 'lang'), 'zh-CN');
+  assert.equal(await p.getAttribute('[data-guide-lang=zh]', 'aria-pressed'), 'true');
   assert.equal(await p.evaluate(() => localStorage.getItem('molastria-guide-lang')), null);
-  // Switching site language via #cr-lang (zh -> en) switches the handbook and persists across reloads without a sticky override.
+  // Switching site language via #cr-lang (zh -> en) also switches the handbook and persists across reloads.
   await Promise.all([p.waitForNavigation({ waitUntil: 'networkidle' }), p.click('#cr-lang')]);
   await p.waitForSelector('#guide-article h1');
   assert.equal(await p.evaluate(() => localStorage.getItem('chemhub-lang')), 'en');
@@ -1818,23 +1844,30 @@ check('handbook: its own page, Chinese and English chapters, the choice is remem
   assert.equal(await p.evaluate(() => localStorage.getItem('molastria-guide-lang')), null);
   await finish(p);
   const en = await open();
-  await go(en, '/manual/index.html?lang=en#p00-cover');
+  await go(en, '/manual/index.html?lang=en#p08-cat05');
   await en.waitForSelector('#guide-article h1');
-  assert.match(await text(en, '#guide-article h1'), /^103 entry points/);
+  assert.equal(await text(en, '#guide-article h1'), 'Drugs, bioactivity & chemical space');
   assert.equal(await en.getAttribute('[data-guide-lang=en]', 'aria-pressed'), 'true');
-  // Switching back (en -> zh) via #cr-lang drops ?lang=en, clears any older override, and keeps Chinese across reloads.
-  await en.evaluate(() => localStorage.setItem('molastria-guide-lang', 'zh:en'));
-  await Promise.all([en.waitForNavigation({ waitUntil: 'networkidle' }), en.click('#cr-lang')]);
+  // Switching back (en -> zh) via #guide-lang drops ?lang=en, preserves #p08-cat05, updates full chrome, and hands off to /atlas/ in Chinese.
+  await Promise.all([en.waitForNavigation({ waitUntil: 'networkidle' }), en.click('[data-guide-lang=zh]')]);
   await en.waitForSelector('#guide-article h1');
   assert.ok(!en.url().includes('lang=en'), 'query lang=en dropped after switching to Chinese');
+  assert.equal(new URL(en.url()).hash, '#p08-cat05');
+  assert.equal(await en.evaluate(() => document.documentElement.lang), 'zh-CN');
   assert.equal(await en.evaluate(() => localStorage.getItem('chemhub-lang')), 'zh');
+  assert.equal(await en.evaluate(() => localStorage.getItem('molastria-guide-lang')), null);
+  assert.equal((await text(en, '.cr-grp-btn[data-group=learn]')).trim(), '学习');
+  assert.match(await text(en, '#view-guide .page-intro h1'), /^说明讲解手册/);
+  assert.equal(await text(en, '#guide-article h1'), '药物、生物活性与化学空间');
   assert.equal(await en.getAttribute('#guide-article', 'lang'), 'zh-CN');
   assert.equal(await en.getAttribute('[data-guide-lang=zh]', 'aria-pressed'), 'true');
-  assert.equal(await en.evaluate(() => localStorage.getItem('molastria-guide-lang')), null);
-  await en.reload({ waitUntil: 'networkidle' });
-  await en.waitForSelector('#guide-article h1');
-  assert.equal(await en.getAttribute('#guide-article', 'lang'), 'zh-CN');
-  assert.equal(await en.evaluate(() => localStorage.getItem('molastria-guide-lang')), null);
+  assert.equal(await en.getAttribute('[data-guide-lang=en]', 'aria-pressed'), 'false');
+  assert.equal(await text(en, '#guide-modules .guide-modules-head'), '在 MolAstria 中继续');
+  assert.match(await text(en, '#guide-modules a[href="../atlas/"]'), /数据库图谱/);
+  assert.ok(HAN.test(await text(en, 'footer')), 'footer renders in Chinese');
+  await Promise.all([en.waitForNavigation({ waitUntil: 'networkidle' }), en.click('#guide-modules a[href="../atlas/"]')]);
+  assert.match(en.url(), /\/atlas\/(index\.html)?$/);
+  assert.equal(await en.evaluate(() => document.documentElement.lang), 'zh-CN');
   await finish(en);
 });
 
@@ -2819,7 +2852,8 @@ check('handbook: the five chapters for categories 12–16 open in both languages
   assert.equal(new URL(p.url()).hash, '#p11c-cat17');
   assert.match(await text(p, '#reader-progress'), /^22 \/ 25 · 17 · /);
   await p.click('#guide-prev');
-  await p.click('[data-guide-lang=en]');
+  await Promise.all([p.waitForNavigation({ waitUntil: 'networkidle' }), p.click('[data-guide-lang=en]')]);
+  await p.waitForSelector('#guide-article h1');
   assert.match(await text(p, '#guide-article h1'), /^Quantum computing/);
   for (const [id, h1] of [['p14b-cat12', /^Quantum chemistry programs/], ['p14c-cat13', /^Periodic systems/], ['p14d-cat14', /^Wavefunction analysis/], ['p14e-cat15', /^Courses/]]) {
     await go(p, `/manual/index.html#${id}`);
