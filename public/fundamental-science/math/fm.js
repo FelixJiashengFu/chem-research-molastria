@@ -78,8 +78,8 @@
   svg.setAttribute('aria-label', en ? 'Map of relations between the subjects' : '学科关系图');
   const nodeSvg = (id) => {
     const [x, y] = POS[id], t = TG[id], s = S[id];
-    if (t) return `<g class="fm-node fm-target" data-id="${id}" tabindex="0" role="button" aria-label="${esc(sn(id))}"><rect x="${x - TW / 2}" y="${y - 34}" width="${TW}" height="68" rx="12"/><text x="${x}" y="${y + 5}" text-anchor="middle" translate="no">${esc(sn(id))}</text></g>`;
-    return `<g class="fm-node" data-id="${id}" data-tier="${s.tier}" tabindex="0" role="button" aria-label="${esc(sn(id))}"><rect x="${x - W / 2}" y="${y - H / 2}" width="${W}" height="${H}" rx="9"/><circle cx="${x - W / 2 + 22}" cy="${y}" r="14"/><text class="fm-node-g" x="${x - W / 2 + 22}" y="${y + 4.5}" text-anchor="middle" translate="no">${esc(s.glyph)}</text><text x="${x - W / 2 + 44}" y="${y + 4.5}" translate="no">${esc(sn(id))}</text></g>`;
+    if (t) return `<g class="fm-node fm-target" data-id="${id}" tabindex="0" role="button"><rect x="${x - TW / 2}" y="${y - 34}" width="${TW}" height="68" rx="12"/><text x="${x}" y="${y + 5}" text-anchor="middle" translate="no">${esc(sn(id))}</text></g>`;
+    return `<g class="fm-node" data-id="${id}" data-tier="${s.tier}" tabindex="0" role="button"><rect x="${x - W / 2}" y="${y - H / 2}" width="${W}" height="${H}" rx="9"/><circle cx="${x - W / 2 + 22}" cy="${y}" r="14"/><text class="fm-node-g" x="${x - W / 2 + 22}" y="${y + 4.5}" text-anchor="middle" translate="no">${esc(s.glyph)}</text><text x="${x - W / 2 + 44}" y="${y + 4.5}" translate="no">${esc(sn(id))}</text></g>`;
   };
   svg.innerHTML = `<defs><marker id="fm-arrow" viewBox="0 0 10 10" refX="9" refY="5" markerWidth="7" markerHeight="7" orient="auto-start-reverse"><path d="M0 0L10 5L0 10z"/></marker></defs>`
     + D.tiers.map((t, i) => `<text class="fm-col-label" x="${[150, 432, 692][i]}" y="30" text-anchor="middle" translate="no">${esc(tx(t.name))} · ${esc(tx(t.tag))}</text>`).join('')
@@ -154,7 +154,7 @@
         <h4>${L('关键公式', 'Key formulas')}</h4>${s.formulas.map(formula).join('')}
         <h4>${L('在量子化学里出现在哪里', 'Where it shows up in quantum chemistry')}</h4><ul class="fm-bul">${s.inQC.map((t) => R(t, 'li')).join('')}</ul>
         <h4>${L('动手练习', 'Hands-on exercise')}</h4><div class="fm-practice"><p class="fm-practice-t">${R(s.practice.title)}</p>${R(s.practice.body, 'p')}
-          <div class="fm-code"><button type="button" class="button fm-copy" data-copy="${s.id}">${L('复制代码', 'Copy code')}</button><pre translate="no"><code>${esc(s.practice.code)}</code></pre></div></div>
+          <div class="fm-code"><button type="button" class="button fm-copy" data-copy="${s.id}">${L('复制代码', 'Copy code')}</button><pre translate="no" tabindex="0" role="region" aria-label="${esc(en ? 'Hands-on exercise code' : '动手练习代码')}"><code>${esc(s.practice.code)}</code></pre></div></div>
         <h4>${L('常见误区', 'Common pitfalls')}</h4><ul class="fm-bul fm-pit">${s.pitfalls.map((t) => R(t, 'li')).join('')}</ul>
       </div><aside class="fm-col-side">
         <h4>${L('分周大纲', 'Week-by-week outline')}</h4><ol class="fm-outline">${s.outline.map(([t, w]) => `<li><span class="fm-wk">${L(`第 ${w} 周`, `Wk ${w}`)}</span>${R(t)}</li>`).join('')}</ol>

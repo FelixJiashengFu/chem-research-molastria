@@ -25,13 +25,13 @@
   const view = () => (saved ? C.advance(saved, now()) : null);
 
   // ── 3D 舞台（整页只有一个，领养前后共用）
-  const stageHtml = (label) => `<div class="pt-stage" id="pt-stage" data-mode="loading">
+  const stageHtml = (label) => `<div class="pt-stage-wrap"><div class="pt-stage" id="pt-stage" data-mode="loading">
       <canvas id="pt-canvas" role="img" aria-label="${esc(label)}"></canvas>
       <img id="pt-still" alt="" hidden>
       <div class="pt-fx" id="pt-fx" aria-hidden="true"></div>
       <p class="pt-say" id="pt-say" role="status" aria-live="polite" hidden></p>
       <p class="pt-hint" id="pt-hint">${L('拖动转身 · 点一下摸摸它', 'Drag to turn · tap to pat')}</p>
-    </div>`;
+    </div></div>`;
   function mountStage(kind, acc, mood) {
     const canvas = document.getElementById('pt-canvas'), still = document.getElementById('pt-still'), box = document.getElementById('pt-stage');
     const showStill = () => {

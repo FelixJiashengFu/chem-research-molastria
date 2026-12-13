@@ -970,11 +970,15 @@ class Service:
             return lane in self.backends and self.backends[lane].ready(model)
         return lane in self.backends
 
-    def calculator(self, model):
+    def calculator(self, model, capture_properties=False):
         """The model as one ASE calculator."""
         if self.fake:
             return cj.EFCalculator(cj.toy_ef)
-        return cj.EFCalculator(self.backends[MODELS[model]["lane"]].ef(model))
+        lane = MODELS[model]["lane"]
+        backend = self.backends[lane]
+        if lane == "xtb":
+            return cj.EFCalculator(backend.ef(model, capture_properties=capture_properties))
+        return cj.EFCalculator(backend.ef(model))
 
     def periodic_calculator(self, model):
         """For phon: symbols -> an ASE calculator for a periodic cell."""
@@ -1042,6 +1046,7 @@ class Service:
             symbols, positions = cj.embed(Chem.Mol(mol_h))
             st = cj.Structure(symbols, positions, q, s, spec["smiles"], mol_h)
         label = f"{st.title} {MODELS[model]['name']}" if st else ""
+        calc = None
         if job == "pmd":
             run = (lambda *a: ob.toy_run(*a)) if self.fake else self.backends["openmm"].run
             r = run(prm["pdb_id"], prm["chains"], prm["ps"], prm["temperature"], budget)
@@ -1093,7 +1098,7 @@ class Service:
             else:
                 r = cj.run_ir(st, geo, self.dp(), budget)
         else:
-            calc = self.calculator(model)
+            calc = self.calculator(model, capture_properties=(MODELS[model]["lane"] == "xtb" and job in ("sp", "opt")))
             if job == "sp":
                 r = cj.run_sp(st, calc, budget, label)
             elif job == "opt":
@@ -1132,7 +1137,9 @@ class Service:
         if MODELS[model]["lane"] == "xtb" and job in ("sp", "opt") and not self.fake:
             # what the xtb run prints besides the energy, on the final structure: gap, frontier orbitals, dipole, charges
             symbols, positions = cj.parse_xyz(out["xyz"])
-            out["xtb"] = self.backends["xtb"].properties(model, symbols, positions, q, s)
+            props_for = getattr(getattr(calc, "ef", None), "properties_for", None)
+            props = props_for(symbols, positions, q, s) if props_for else None
+            out["xtb"] = props if props is not None else self.backends["xtb"].properties(model, symbols, positions, q, s)
         if job == "ipea" and model == UMA and "ip_ev" in out:  # the AI Lab's column names
             out.update(ip_uma_s=out["ip_ev"], ea_uma_s=out["ea_ev"])
         if MODELS[model]["direct"]:

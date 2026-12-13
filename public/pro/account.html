@@ -6,12 +6,14 @@
   <meta name="robots" content="noindex">
   <title>我的账号 · MolAstria</title>
   <link rel="icon" href="../favicon.svg" type="image/svg+xml">
-  <script>try{var d=document.documentElement,s=localStorage,t=s.getItem("chemhub-theme"),l=(location.search.match(/[?&]lang=(en|zh)/)||[])[1]||s.getItem("chemhub-lang");if(t==="dark"||t==="light")d.dataset.theme=t;d.dataset.bg=s.getItem("chemhub-bg")||"stars";var z=+s.getItem("molastria-zoom");if(z&&z!==1&&!window.__MOLASTRIA_DESKTOP__)d.style.zoom=z;var x=+s.getItem("molastria-text");if(x&&x!==1)d.style.setProperty("--cr-text-zoom",x);var f=s.getItem("molastria-font");if(f)d.dataset.font=f;var g=s.getItem("chemhub-bg-strength");if(g)d.style.setProperty("--bg-strength",g);if(l==="en"){d.lang="en";d.dataset.i18n="pending";setTimeout(function(){delete d.dataset.i18n},3000);if(!window.__CHEM_LOCATION__&&!window.CHEMHUB_I18N_EN){var i=document.createElement("script");i.async=true;i.src="../i18n/en.js";i.onload=function(){i.__ok=1};i.onerror=function(){i.__err=1};window.__CHEM_I18N_SCRIPT__=i;document.head.appendChild(i)}}}catch(e){}</script>
+  <script>try{var d=document.documentElement,s=localStorage,t=s.getItem("chemhub-theme"),l=(location.search.match(/[?&]lang=(en|zh)/)||[])[1]||s.getItem("chemhub-lang");if(t==="dark"||t==="light")d.dataset.theme=t;d.dataset.bg=s.getItem("chemhub-bg")||"stars";var z=+s.getItem("molastria-zoom");if(z&&z!==1&&!window.__MOLASTRIA_DESKTOP__)d.style.zoom=z;var x=+s.getItem("molastria-text");if(x&&x!==1)d.style.setProperty("--cr-text-zoom",x);var f=s.getItem("molastria-font");if(f)d.dataset.font=f;var g=s.getItem("chemhub-bg-strength");if(g)d.style.setProperty("--bg-strength",g);if(l==="en"){d.lang="en";d.dataset.i18n="pending";setTimeout(function(){delete d.dataset.i18n},3000);if(!window.__CHEM_LOCATION__&&!window.CHEMHUB_I18N_EN){var u=["../i18n/en-core.js","../i18n/en-pro.js"],a=window.__CHEM_I18N_SCRIPTS__=[];u.forEach(function(p){var i=document.createElement("script");i.async=true;i.src=p;i.onload=function(){i.__ok=1};i.onerror=function(){i.__err=1};a.push(i);document.head.appendChild(i)});window.__CHEM_I18N_SCRIPT__=a[0]}}}catch(e){}</script>
   <script src="../i18n.js" defer></script>
   <script src="../backdrop.js" defer></script>
   <link rel="stylesheet" href="../shared-nav.css">
   <link rel="stylesheet" href="pro.css">
   <script src="../shared-nav.js" defer></script>
+  <script src="../shared-live.js" defer></script>
+  <script src="../shared-widgets.js" defer></script>
   <script src="../pay/config.js" defer></script>
   <script src="../pay/account.js" defer></script>
   <script src="../sync/sync-core.js" defer></script>
@@ -30,10 +32,14 @@
   </section>
 
   <section class="acct-card" id="acct-login" hidden aria-labelledby="login-h">
-    <h2 id="login-h">登录</h2>
+    <div class="acct-tabs" id="login-tabs" role="tablist" aria-label="账号登录方式" translate="no">
+      <button type="button" class="acct-tab" id="tab-signin" role="tab" aria-selected="true" aria-controls="login-form">登录</button>
+      <button type="button" class="acct-tab" id="tab-vip" role="tab" aria-selected="false" aria-controls="login-form">VIP 卡</button>
+    </div>
+    <h2 id="login-h" translate="no">登录</h2>
     <p class="acct-return" id="login-next" hidden translate="no"></p>
     <p class="acct-sub" id="login-free" hidden translate="no"></p>
-    <p class="acct-sub" id="login-sub" hidden>填你的邮箱和 VIP 卡号，我们会发一个 6 位验证码；验证通过后 Pro 立即生效。</p>
+    <p class="acct-sub" id="login-sub" hidden translate="no">填你的邮箱和 VIP 卡号，我们会发一个 6 位验证码；验证通过后 Pro 立即生效。</p>
     <div class="acct-google" id="google-box" hidden>
       <a class="btn acct-gbtn" id="google-btn" href="#"><svg class="acct-g" viewBox="0 0 48 48" width="18" height="18" aria-hidden="true"><path fill="#EA4335" d="M24 9.5c3.54 0 6.71 1.22 9.21 3.6l6.85-6.85C35.9 2.38 30.47 0 24 0 14.62 0 6.51 5.38 2.56 13.22l7.98 6.19C12.43 13.72 17.74 9.5 24 9.5z"/><path fill="#4285F4" d="M46.98 24.55c0-1.57-.15-3.09-.38-4.55H24v9.02h12.94c-.58 2.96-2.26 5.48-4.78 7.18l7.73 6c4.51-4.18 7.09-10.36 7.09-17.65z"/><path fill="#FBBC05" d="M10.53 28.59c-.48-1.45-.76-2.99-.76-4.59s.27-3.14.76-4.59l-7.98-6.19C.92 16.46 0 20.12 0 24c0 3.88.92 7.54 2.56 10.78l7.97-6.19z"/><path fill="#34A853" d="M24 48c6.48 0 11.93-2.13 15.89-5.81l-7.73-6c-2.15 1.45-4.92 2.3-8.16 2.3-6.26 0-11.57-4.22-13.47-9.91l-7.98 6.19C6.51 42.62 14.62 48 24 48z"/></svg><span>用 Google 登录</span></a>
       <p class="acct-or"><span>或者</span></p>
@@ -45,7 +51,7 @@
       <p class="co-msg" id="login-msg" role="status" aria-live="polite"></p>
       <div class="acct-actions"><button type="button" class="btn" id="login-back" hidden>换个邮箱</button><button type="submit" class="btn primary" id="login-btn">发送验证码</button></div>
     </form>
-    <p class="acct-fine"><a href="index.html">看看 Pro 支持者</a> · <button type="button" class="acct-link" id="card-toggle">我有 VIP 卡</button></p>
+    <p class="acct-fine"><a href="index.html">看看 Pro 支持者</a></p>
   </section>
 
   <section id="acct-main" hidden>

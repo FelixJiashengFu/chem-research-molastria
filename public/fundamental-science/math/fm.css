@@ -129,7 +129,10 @@ a.fm-chip:hover{background:color-mix(in srgb,var(--fm-c,var(--accent)) 18%,trans
 .fm-plat[data-p=yt]{background:color-mix(in srgb,var(--danger) 14%,transparent);color:color-mix(in srgb,var(--danger) 75%,var(--ink))}
 .fm-plat[data-p=bili]{background:color-mix(in srgb,var(--info) 15%,transparent);color:color-mix(in srgb,var(--info) 75%,var(--ink))}
 .fm-cite{margin:0 0 6px;font-size:13px;line-height:1.6;color:var(--ink-2)}
+.fm-cite-line{display:flex;flex-wrap:wrap;align-items:center;gap:4px 6px}
+.fm-cite-line+.fm-cite-line{margin-top:var(--target-gap-y,8px)}
 .fm-title{font:600 14.5px/1.45 var(--font-num);color:var(--ink)}
+a.fm-title,.fm-cite a{display:inline-block;min-height:var(--target-min,24px);padding:2px 0}
 a.fm-title{text-decoration:none}
 a.fm-title:hover{text-decoration:underline}
 .fm-ed{font-size:12px;color:var(--muted)}
@@ -191,4 +194,4 @@ a.fm-title:hover{text-decoration:underline}
 .fm-prob .fs-demo{background:var(--paper)}
 .fm-prob .fs-demo>header h3{font-size:16px}
 @media (max-width:1280px){.fm-prob .fs-demo-body{grid-template-columns:minmax(0,1fr)}}
-.fm-prob .fs-controls select{min-height:36px;padding:4px 8px;border:1px solid var(--line-strong);border-radius:4px;background:var(--surface)}
+.fm-prob .fs-controls select{min-height:36px;padding:4px 8px;border:1px solid var(--control-border);border-radius:4px;background:var(--surface)}

@@ -192,6 +192,56 @@ test('reliability supports English output without Chinese characters across all 
   assert.match(rZh.reasons[0], /UMA-S 与 UMA-M 不一致/);
 });
 
+test('markdownReport outputs zero Chinese in EN and preserves Chinese in ZH or omitted lang', () => {
+  const HAN = /[\u3400-\u9fff]/;
+  const m1 = mol('m1', 11.45, -0.62, -1.85, { label: 'R1-1', smiles: 'COC(=O)OCC(F)(F)F', pubchem: { status: 'listed', cid: 12345 } });
+  m1.props.ip_dft = 11.35;
+  m1.props.ea_dft = -0.58;
+  const m2 = mol('m2', 11.12, -0.48, -1.92, { label: 'R1-2', smiles: 'FC(F)COC(=O)OC', pubchem: { status: 'new' } });
+  m2.props.ip_m = 10.50; // doubtful
+  m2.props.ip_dft = 10.40; // overturned
+  m2.props.ea_dft = -0.50;
+  const m3 = mol('m3', 10.80, -0.35, -1.88, { label: 'R2-1', smiles: 'O=C1OCC(F)O1' });
+  m3.props.ip_dft = 10.75;
+  m3.props.ea_dft = -0.30;
+  const now = new Date('2026-11-04T15:30:00Z');
+  const state = { cfg, active: [m1, m2, m3], rounds: [{ n: 1 }, { n: 2 }], demo: true, now };
+
+  const enReport = L.markdownReport(state, 'en');
+  assert.doesNotMatch(enReport, HAN, `EN markdownReport leaked Chinese:\n${enReport}`);
+  assert.match(enReport, /^# Closed-Loop Electrolyte Solvent Discovery · Results Report/m);
+  assert.match(enReport, new RegExp(`Generated on ${now.toLocaleString('en-US').replace(/[.*+?^${}()|[\]\\]/g, '\\$&')}, MolAstria AI Lab\\.`));
+  assert.match(enReport, /synthetic demo data/i);
+  assert.match(enReport, /Rounds: 2; Molecules passing filter: 3; With Tier 1 results: 3/);
+  assert.match(enReport, /UMA-S vs\. DFT IP error: MAE .* eV \(n = 3, ρ = /);
+  assert.match(enReport, /UMA-S vs\. DFT EA error: MAE .* eV \(n = 3, ρ = /);
+  assert.match(enReport, /\| Name \| SMILES \| IP \| EA \| Li⁺ \| Reliability \| DFT \| PubChem \|/);
+  assert.match(enReport, /\| R1-1 \| `COC\(=O\)OCC\(F\)\(F\)F` \| 11\.45 \| -0\.62 \| -1\.85 \| Trusted \(0\) \| Confirmed \| CID 12345 \|/);
+  assert.match(enReport, /\| R1-2 \| `FC\(F\)COC\(=O\)OC` \| 11\.12 \| -0\.48 \| -1\.92 \| Doubtful \(0\.45\) \| Overturned \| Not listed \|/);
+  assert.match(enReport, /## Verified Candidates/);
+  assert.match(enReport, /## Limitations/);
+
+  // Explicit 'zh' and omitted lang preserve Chinese output
+  for (const zhReport of [L.markdownReport(state, 'zh'), L.markdownReport(state)]) {
+    assert.match(zhReport, /^# 闭环电解液溶剂发现 · 结果报告/m);
+    assert.match(zhReport, /注意：本报告基于合成演示数据，数值不是计算结果。/);
+    assert.match(zhReport, /轮次：2；通过过滤的分子：3；有 Tier 1 结果：3/);
+    assert.match(zhReport, /UMA-S 对 DFT 的 IP 误差：MAE .* eV（n = 3，ρ = /);
+    assert.match(zhReport, /UMA-S 对 DFT 的 EA 误差：MAE .* eV（n = 3，ρ = /);
+    assert.match(zhReport, /\| 名称 \| SMILES \| IP \| EA \| Li⁺ \| 可靠性 \| DFT \| PubChem \|/);
+    assert.match(zhReport, /\| R1-1 \| `COC\(=O\)OCC\(F\)\(F\)F` \| 11\.45 \| -0\.62 \| -1\.85 \| 可信 \(0\) \| 确认 \| CID 12345 \|/);
+    assert.match(zhReport, /\| R1-2 \| `FC\(F\)COC\(=O\)OC` \| 11\.12 \| -0\.48 \| -1\.92 \| 存疑 \(0\.45\) \| 推翻 \| 未收录 \|/);
+    assert.match(zhReport, /## 已验证的候选/);
+    assert.match(zhReport, /## 局限/);
+  }
+
+  // Non-demo state with no DFT verdicts omits demo notice and keeps empty table fallback
+  const plainEn = L.markdownReport({ cfg, active: [mol('p1', 11.0, -0.5, -1.9, { label: 'EC', smiles: 'O=C1OCCO1' })], rounds: 0, demo: false, now }, 'en');
+  assert.doesNotMatch(plainEn, HAN);
+  assert.doesNotMatch(plainEn, /synthetic demo data/i);
+  assert.match(plainEn, /## Verified Candidates[\s\S]*\| — \|/);
+});
+
 test('vendored RDKit bundle and license notice exist for pinned version', () => {
   const dir = new URL('../public/lab/vendor/rdkit/', import.meta.url);
   for (const name of ['RDKit_minimal.js', 'RDKit_minimal.wasm', 'THIRD-PARTY-rdkit.md']) {
@@ -202,4 +252,12 @@ test('vendored RDKit bundle and license notice exist for pinned version', () => 
   const notice = readFileSync(new URL('THIRD-PARTY-rdkit.md', dir), 'utf8');
   assert.ok(notice.includes(L.RDKIT_VERSION), `License notice should reference ${L.RDKIT_VERSION}`);
   assert.match(notice, /BSD|Redistribution and use in source and binary forms/);
+});
+
+test('public/lab/lab.js does not eagerly call ensureRDKit() during boot', () => {
+  const src = readFileSync(new URL('../public/lab/lab.js', import.meta.url), 'utf8');
+  const bootIdx = src.indexOf('// ── boot');
+  assert.ok(bootIdx !== -1, 'Expected boot section marker in public/lab/lab.js');
+  const bootSection = src.slice(bootIdx);
+  assert.doesNotMatch(bootSection, /\bensureRDKit\s*\(/, 'Boot section must not unconditionally call ensureRDKit()');
 });

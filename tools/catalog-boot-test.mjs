@@ -399,3 +399,238 @@ test('public/app.js bootstrap state machine handles pre-hydration saved counts, 
   assert.match(elements.get('results').innerHTML, /Gaussian 16 Manual/);
   assert.equal(elements.get('fav-count').textContent, '2');
 });
+
+test('public/app.js rowHTML marks empty and whitespace-only excerpts with excerpt-empty while keeping real excerpts plain', () => {
+  const makeEl = (id = '', extra = {}) => ({
+    id,
+    tagName: extra.tagName || 'DIV',
+    value: extra.value ?? '',
+    hidden: Boolean(extra.hidden),
+    disabled: false,
+    innerHTML: '',
+    textContent: '',
+    href: '',
+    dataset: { ...(extra.dataset || {}) },
+    options: extra.options || [],
+    onclick: null,
+    isConnected: true,
+    classList: { add() {}, remove() {}, contains: () => false },
+    setAttribute() {},
+    getAttribute: () => null,
+    removeAttribute() {},
+    hasAttribute: () => false,
+    addEventListener() {},
+    matches: () => false,
+    closest: () => null,
+    focus() {},
+    scrollIntoView() {},
+    showModal() {},
+    close() {},
+    append() {},
+    ...extra,
+  });
+
+  const ids = [
+    'result-count', 'saved-count', 'fav-count', 'fav-open', 'results', 'catalog',
+    'catalog-state', 'catalog-state-title', 'catalog-state-desc', 'catalog-state-actions',
+    'catalog-retry', 'catalog-reset', 'empty', 'empty-saved', 'search-next',
+    'next-network', 'next-radar', 'more', 'page-count', 'search', 'collection',
+    'source', 'type', 'sort', 'software-query', 'network-query', 'reset',
+    'empty-reset', 'saved-browse', 'next-ai', 'export', 'details', 'detail-body',
+    'close-details', 'toast', 'stat-total', 'snapshot-date', 'stat-atlas', 'stat-hub', 'merge-note',
+  ];
+  const elements = new Map(ids.map((id) => [id, makeEl(id)]));
+  elements.get('sort').options = [{ value: 'relevance' }];
+  elements.get('sort').value = 'relevance';
+  const data = {
+    generatedAt: '2026-01-01',
+    stats: { uniqueEntries: 5, atlasEntries: 2, hubEntries: 3, duplicates: 0 },
+    sources: [{ id: 'src1', name: 'Source 1', itemCount: 5 }],
+    types: ['software'],
+    typeCounts: { software: 5 },
+    items: [
+      { id: 'r1', title: 'Item Real', excerpt: '真实爬取摘要', url: 'https://example.org/1', type: 'software', sourceIds: ['src1'], origins: ['hub'] },
+      { id: 'r2', title: 'Item Atlas', excerpt: '', atlasRecords: [{ description: 'Atlas 原始说明' }], url: 'https://example.org/2', type: 'software', sourceIds: ['src1'], origins: ['atlas'] },
+      { id: 'r3', title: 'Item Empty', excerpt: '', url: 'https://example.org/3', type: 'software', sourceIds: ['src1'], origins: ['hub'] },
+      { id: 'r4', title: 'Item Spaces', excerpt: '   \n\t  ', url: 'https://example.org/4', type: 'software', sourceIds: ['src1'], origins: ['hub'] },
+      { id: 'r5', title: 'Item SpaceAtlas', excerpt: '   ', atlasRecords: [{ description: 'Atlas fallback' }], url: 'https://example.org/5', type: 'software', sourceIds: ['src1'], origins: ['atlas'] },
+    ],
+  };
+
+  const sandbox = {
+    URL,
+    URLSearchParams,
+    CustomEvent: class CustomEvent { constructor(type, init) { this.type = type; this.detail = init?.detail; } },
+    setTimeout,
+    clearTimeout,
+    dispatchEvent() {},
+    addEventListener() {},
+    location: { search: '', pathname: '/', hash: '' },
+    history: { state: null, replaceState() {} },
+    localStorage: { getItem: () => null, setItem() {} },
+    document: {
+      documentElement: { lang: 'zh-CN' },
+      activeElement: null,
+      head: { append() {} },
+      getElementById: (id) => elements.get(id) || null,
+      createElement: (tag) => ({ tagName: tag.toUpperCase(), remove() {} }),
+      querySelector: () => null,
+      querySelectorAll: () => [],
+      addEventListener() {},
+    },
+    window: { CHEMRESEARCH_DATA: data, addEventListener() {} },
+  };
+  sandbox.globalThis = sandbox;
+  vm.runInNewContext(read('public/app.js'), sandbox);
+
+  const html = elements.get('results').innerHTML;
+  assert.ok(html.includes('<p class="excerpt">真实爬取摘要</p>'), 'real excerpt keeps plain class="excerpt"');
+  assert.ok(html.includes('<p class="excerpt">Atlas 原始说明</p>'), 'atlas description keeps plain class="excerpt"');
+  assert.ok(html.includes('<p class="excerpt" lang="en">Atlas fallback</p>'), 'whitespace excerpt falls back to atlas description with plain class="excerpt"');
+  const emptyFallback = '<p class="excerpt excerpt-empty">原站目录未提供摘要，请点击标题查看原文。</p>';
+  const emptyMatches = html.split(emptyFallback).length - 1;
+  assert.equal(emptyMatches, 2, 'empty and whitespace-only excerpts both emit class="excerpt excerpt-empty"');
+});
+
+test('public/hub/app.js cardHTML marks empty and whitespace-only excerpts with excerpt-empty while keeping real excerpts plain', () => {
+  const dummyEl = () => ({
+    innerHTML: '',
+    textContent: '',
+    value: '',
+    addEventListener() {},
+    setAttribute() {},
+    querySelectorAll: () => [],
+  });
+  const sandbox = {
+    window: {},
+    document: { getElementById: () => dummyEl() },
+    fetch: () => Promise.reject(new Error('offline')),
+  };
+  sandbox.globalThis = sandbox;
+  vm.runInNewContext(read('public/hub/app.js'), sandbox);
+
+  const realHtml = sandbox.cardHTML({
+    source: 'sobereva',
+    type: 'tutorial',
+    title: 'Real Hub Entry',
+    url: 'https://example.org/real',
+    excerpt: '真实目录摘要',
+  });
+  assert.ok(realHtml.includes('<p class="excerpt">真实目录摘要</p>'), 'real hub excerpt keeps plain class="excerpt"');
+  assert.ok(!realHtml.includes('excerpt-empty'), 'real hub excerpt must not include excerpt-empty');
+
+  for (const blank of ['', '   \t\n  ', null, undefined]) {
+    const emptyHtml = sandbox.cardHTML({
+      source: 'sobereva',
+      type: 'tutorial',
+      title: 'Empty Hub Entry',
+      url: 'https://example.org/empty',
+      excerpt: blank,
+    });
+    assert.ok(
+      emptyHtml.includes('<p class="excerpt excerpt-empty">（原站未在目录页提供摘要，点「原文」阅读全文）</p>'),
+      `blank hub excerpt (${JSON.stringify(blank)}) emits class="excerpt excerpt-empty"`
+    );
+  }
+});
+
+test('public/i18n.js SKIP skips real .excerpt nodes while allowing .excerpt.excerpt-empty fallback translations', () => {
+  const src = read('public/i18n.js');
+  const skipMatch = src.match(/const\s+SKIP\s*=\s*'([^']+)'/);
+  assert.ok(skipMatch, 'SKIP selector found in public/i18n.js');
+  const selectors = skipMatch[1].split(',').map((s) => s.trim());
+  assert.ok(selectors.includes('.excerpt:not(.excerpt-empty)'), 'SKIP includes .excerpt:not(.excerpt-empty)');
+  assert.ok(!selectors.includes('.excerpt'), 'SKIP must not include bare .excerpt');
+
+  const enJson = JSON.parse(read('i18n/en.json'));
+  const dictBox = { window: {} };
+  vm.runInNewContext(read('public/i18n/en.js'), dictBox);
+  const enDict = dictBox.window.CHEMHUB_I18N_EN;
+
+  const catalogFallback = '原站目录未提供摘要，请点击标题查看原文。';
+  const hubFallback = '（原站未在目录页提供摘要，点「原文」阅读全文）';
+  for (const key of [catalogFallback, hubFallback]) {
+    assert.ok(typeof enJson[key] === 'string' && enJson[key].trim().length > 0, `i18n/en.json missing ${key}`);
+    assert.equal(enDict[key], enJson[key], `public/i18n/en.js out of sync for ${key}`);
+    assert.doesNotMatch(enDict[key], /[\u3400-\u9fff]/, `English translation for ${key} must not contain Chinese`);
+  }
+
+  // Verify SKIP matching in public/i18n.js translates .excerpt.excerpt-empty but leaves .excerpt untouched.
+  const makeNode = (classes, text) => {
+    const classSet = new Set(classes);
+    const el = {
+      nodeType: 1,
+      tagName: 'P',
+      isConnected: true,
+      getAttribute: () => null,
+      setAttribute() {},
+      matches(sel) {
+        return sel.split(',').some((part) => {
+          const s = part.trim();
+          if (s === '.excerpt:not(.excerpt-empty)') return classSet.has('excerpt') && !classSet.has('excerpt-empty');
+          if (s === '.excerpt') return classSet.has('excerpt');
+          return false;
+        });
+      },
+      closest(sel) {
+        return this.matches(sel) ? this : null;
+      },
+    };
+    const textNode = { nodeType: 3, nodeValue: text, parentElement: el, isConnected: true };
+    el.children = [textNode];
+    return { el, textNode };
+  };
+
+  const realExcerpt = makeNode(['excerpt'], catalogFallback);
+  const emptyCatalogExcerpt = makeNode(['excerpt', 'excerpt-empty'], catalogFallback);
+  const emptyHubExcerpt = makeNode(['excerpt', 'excerpt-empty'], hubFallback);
+  const rootEl = {
+    nodeType: 1,
+    tagName: 'HTML',
+    lang: 'en',
+    dataset: { i18n: '1' },
+    isConnected: true,
+    getAttribute: () => null,
+    setAttribute() {},
+    matches: () => false,
+    closest: () => null,
+    children: [realExcerpt.el, emptyCatalogExcerpt.el, emptyHubExcerpt.el],
+  };
+
+  const i18nSandbox = {
+    URL,
+    URLSearchParams,
+    Event: class Event { constructor(t) { this.type = t; } },
+    MutationObserver: class MutationObserver { observe() {} },
+    NodeFilter: { SHOW_TEXT: 4, SHOW_ELEMENT: 1, FILTER_ACCEPT: 1, FILTER_REJECT: 2 },
+    location: { search: '' },
+    localStorage: { getItem: () => null, setItem() {} },
+    window: { CHEMHUB_I18N_EN: enDict },
+    document: {
+      documentElement: rootEl,
+      title: '',
+      querySelector: () => null,
+      querySelectorAll: () => [],
+      dispatchEvent() {},
+      createTreeWalker(rootNode, _what, filter) {
+        const list = [];
+        const visit = (node) => {
+          for (const child of node.children || []) {
+            if (filter.acceptNode(child) === 2) continue;
+            list.push(child);
+            visit(child);
+          }
+        };
+        visit(rootNode);
+        let idx = 0;
+        return { nextNode: () => (idx < list.length ? list[idx++] : null) };
+      },
+    },
+  };
+  i18nSandbox.globalThis = i18nSandbox;
+  vm.runInNewContext(read('public/i18n.js'), i18nSandbox);
+
+  assert.equal(realExcerpt.textNode.nodeValue, catalogFallback, 'real .excerpt remains untranslated');
+  assert.equal(emptyCatalogExcerpt.textNode.nodeValue, enDict[catalogFallback], 'catalog .excerpt.excerpt-empty translates to English');
+  assert.equal(emptyHubExcerpt.textNode.nodeValue, enDict[hubFallback], 'hub .excerpt.excerpt-empty translates to English');
+});

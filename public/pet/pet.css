@@ -58,7 +58,7 @@ a:focus-visible,button:focus-visible,summary:focus-visible,input:focus-visible,c
 .pt-name label{display:block;margin-bottom:6px;font-weight:600}
 .pt-row{display:flex;gap:10px}
 .pt-row input{flex:1;min-width:0}
-input{font:inherit;font-size:16px;height:42px;padding:0 12px;border:1px solid var(--line-strong);border-radius:10px;background:var(--paper);color:var(--ink)}
+input{font:inherit;font-size:16px;height:42px;padding:0 12px;border:1px solid var(--control-border);border-radius:10px;background:var(--paper);color:var(--ink)}
 .pt-btn{display:inline-flex;align-items:center;justify-content:center;gap:6px;height:42px;padding:0 18px;border:1px solid var(--line-strong);border-radius:10px;background:var(--surface);color:var(--ink);font:600 14px/1 var(--font-sans);text-decoration:none;cursor:pointer;white-space:nowrap}
 .pt-btn:hover{border-color:var(--gold)}
 .pt-primary{background:var(--accent);border-color:var(--accent);color:var(--accent-ink)}

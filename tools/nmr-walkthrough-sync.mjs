@@ -26,6 +26,10 @@ export function generate(src) {
   let player = read('lib/player.html');
   if (!/^\s*<!doctype\s+html>/i.test(player)) player = `<!doctype html>\n<html lang="zh-CN">\n${player}`;
   else if (!/<html\b[^>]*\blang\s*=/i.test(player)) player = player.replace(/<html\b([^>]*)>/i, '<html lang="zh-CN"$1>');
+  player = player
+    .replace('.script li.now>b{color:var(--hot)}\n.script li>b{cursor:pointer}', '.script li.now>.step-jump{color:var(--hot)}\n.script li>.step-jump{appearance:none;-webkit-appearance:none;display:inline-block;margin:0;padding:2px 4px;margin-left:-4px;border:0;border-radius:6px;background:none;color:inherit;font:inherit;font-weight:700;text-align:left;cursor:pointer}\n.script li>.step-jump:hover{text-decoration:underline;text-underline-offset:3px}')
+    .replace('<b>${bi(s.title)}</b>', '<button type="button" class="step-jump">${bi(s.title)}</button>')
+    .replace('const li = e.target.closest(\'.script li>b\'); if (li) show(+li.parentElement.dataset.k, true); });\nstage.addEventListener(\'keydown\', e => { if (e.key === \'Enter\'){ e.preventDefault(); next(); } });', 'const btn = e.target.closest(\'.script li>.step-jump\'); if (btn) show(+btn.parentElement.dataset.k, true); });\nstage.addEventListener(\'keydown\', e => { if (e.key === \'Enter\' && !e.target.closest(\'button,a\')){ e.preventDefault(); next(); } });');
   const guide = read('STYLE-GUIDE.md'), schema = read('SCHEMA.md');
   const rank = (id) => (ORDER.includes(id) ? ORDER.indexOf(id) : ORDER.length);
   const ids = readdirSync(join(src, 'examples')).filter((f) => f.endsWith('.json')).map((f) => f.slice(0, -5))

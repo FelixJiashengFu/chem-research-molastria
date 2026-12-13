@@ -56,6 +56,97 @@ def test_rebuild_index_from_manifests(tmp_path):
     assert lc.get(tmp_path, "qcarchive-ml:1000") is not None
 
 
+def _tamper_db_path(root, new_path):
+    import sqlite3
+
+    with sqlite3.connect(root / "catalog.sqlite") as conn:
+        conn.execute("UPDATE shards SET path = ?", (new_path,))
+
+
+@pytest.mark.parametrize("kind", ["traversal", "absolute", "empty", "shard_root", "symlink"])
+def test_db_tampered_shard_path_rejected(tmp_path, kind):
+    root = tmp_path / "data"
+    outside = tmp_path / "outside.jsonl"
+    outside.write_text(rec(0).model_dump_json() + "\n", encoding="utf-8")
+
+    write(root, 0, [rec(0)])
+    if kind == "traversal":
+        bad_path = "../outside.jsonl"
+    elif kind == "absolute":
+        bad_path = str(outside.resolve())
+    elif kind == "empty":
+        bad_path = ""
+    elif kind == "shard_root":
+        bad_path = "shards"
+    else:
+        link = root / "shards" / "escape.jsonl"
+        link.symlink_to(outside)
+        bad_path = "shards/escape.jsonl"
+
+    _tamper_db_path(root, bad_path)
+
+    with pytest.raises(ValueError):
+        lc.get(root, "qcarchive-ml:1000")
+    with pytest.raises(ValueError):
+        lc.load_dataset(root, "SPICE T")
+    with pytest.raises(ValueError):
+        lc.stats(root)
+
+
+@pytest.mark.parametrize("kind", ["traversal", "absolute", "empty", "symlink_data", "symlink_manifest"])
+def test_rebuild_index_rejects_escaping_paths(tmp_path, kind):
+    root = tmp_path / "data"
+    outside_jsonl = tmp_path / "outside.jsonl"
+    outside_jsonl.write_text(rec(0).model_dump_json() + "\n", encoding="utf-8")
+
+    m = write(root, 0, [rec(0)])
+    mpath = root / m["file"].replace(".jsonl", ".manifest.json")
+    manifest = json.loads(mpath.read_text(encoding="utf-8"))
+
+    if kind == "traversal":
+        manifest["file"] = "../outside.jsonl"
+        mpath.write_text(json.dumps(manifest), encoding="utf-8")
+    elif kind == "absolute":
+        manifest["file"] = str(outside_jsonl.resolve())
+        mpath.write_text(json.dumps(manifest), encoding="utf-8")
+    elif kind == "empty":
+        manifest["file"] = ""
+        mpath.write_text(json.dumps(manifest), encoding="utf-8")
+    elif kind == "symlink_data":
+        link = root / "shards" / "escape.jsonl"
+        link.symlink_to(outside_jsonl)
+        manifest["file"] = "shards/escape.jsonl"
+        mpath.write_text(json.dumps(manifest), encoding="utf-8")
+    else:
+        outside_manifest = tmp_path / "outside.manifest.json"
+        outside_manifest.write_text(json.dumps(manifest), encoding="utf-8")
+        mpath.unlink()
+        mpath.symlink_to(outside_manifest)
+
+    (root / "catalog.sqlite").unlink()
+    with pytest.raises(ValueError):
+        lc.rebuild_index(root)
+    with pytest.raises(ValueError):
+        lc.stats(root)
+
+
+def test_rebuild_index_normalizes_valid_shard_path(tmp_path):
+    import sqlite3
+
+    m = write(tmp_path, 0, [rec(0)])
+    mpath = tmp_path / m["file"].replace(".jsonl", ".manifest.json")
+    manifest = json.loads(mpath.read_text(encoding="utf-8"))
+    # Insert a redundant sub/.. segment that still resolves inside shards/
+    manifest["file"] = manifest["file"].replace("shards/", "shards/./sub/../", 1)
+    mpath.write_text(json.dumps(manifest), encoding="utf-8")
+
+    assert lc.rebuild_index(tmp_path) == 1
+    with sqlite3.connect(tmp_path / "catalog.sqlite") as conn:
+        stored = conn.execute("SELECT path FROM shards").fetchone()[0]
+    assert stored == m["file"]
+    assert lc.get(tmp_path, "qcarchive-ml:1000") is not None
+
+
 class FakeResp:
     def __init__(self, code, body=None, text="", headers=None):
         self.status_code, self._body, self.text, self.headers = code, body, text, headers or {}
@@ -113,10 +204,20 @@ def test_cache_ttl(tmp_path, monkeypatch):
     c.put("record:a", {"x": 1})
     assert c.get("record:a") == {"x": 1}
     assert c.stats()["entries"] == 1
+    # per-call ttl shorter than default 7-day TTL
+    real = time.time
+    monkeypatch.setattr(cache.time, "time", lambda: real() + 10)
+    assert c.get("record:a", ttl=5) is None
+    assert c.get("record:a", ttl=60) == {"x": 1}
+    assert c.get("record:a", ttl=0) is None
+    # CHEMDB_CACHE_TTL=0 always disables cache reads, even with per-call ttl
+    monkeypatch.setattr(cache.time, "time", real)
     monkeypatch.setenv("CHEMDB_CACHE_TTL", "0")
     assert c.get("record:a") is None
+    assert c.get("record:a", ttl=3600) is None
+    # smaller CHEMDB_CACHE_TTL takes precedence over larger per-call ttl
     monkeypatch.setenv("CHEMDB_CACHE_TTL", "1")
-    real = time.time
     monkeypatch.setattr(cache.time, "time", lambda: real() + 5)
     assert c.get("record:a") is None
+    assert c.get("record:a", ttl=3600) is None
     assert c.get("record:missing") is None

@@ -63,6 +63,216 @@ test('validate catches the usual mistakes', () => {
   assert.deepEqual(W.validate(null).errors, ['spec must be an object']);
 });
 
+test('validate rejects non-numeric numAt and nH and markup in nucleus', () => {
+  const s = ex('ethyl-crotonate');
+  s.molecule.atoms[0].numAt = ['0" data-molastria-canary="numAt', 0];
+  s.molecule.atoms[1].numAt = [1];
+  s.molecule.atoms[2].numAt = [1, Number.NaN];
+  s.spectra[0].nucleus = '1H</text><g data-molastria-canary="nucleus-1d"></g><text>';
+  s.spectra[0].peaks[0].nH = '<span data-molastria-canary="nH">3</span>';
+  s.spectra[0].peaks[1].nH = '2';
+  const sp2d = s.spectra.find((sp) => sp.kind === '2d');
+  sp2d.x.nucleus = '1H</text><g data-molastria-canary="nucleus-2d-x"></g><text>';
+  sp2d.y.nucleus = '13C</text><g data-molastria-canary="nucleus-2d-y"></g><text>';
+  const { errors } = W.validate(s);
+  assert.ok(errors.some((m) => /atom "C4": numAt must be \[dx, dy\] of finite numbers/.test(m)));
+  assert.ok(errors.some((m) => /atom "C3": numAt must be \[dx, dy\] of finite numbers/.test(m)));
+  assert.ok(errors.some((m) => /atom "C2": numAt must be \[dx, dy\] of finite numbers/.test(m)));
+  assert.ok(errors.some((m) => /spectrum h1: nucleus is required/.test(m)));
+  assert.ok(errors.some((m) => /peak hA: nH must be a finite number/.test(m)));
+  assert.ok(errors.some((m) => /peak hB: nH must be a finite number/.test(m)));
+  assert.ok(errors.some((m) => new RegExp(`spectrum ${sp2d.id}: x needs`).test(m)));
+  assert.ok(errors.some((m) => new RegExp(`spectrum ${sp2d.id}: y needs`).test(m)));
+
+  // Valid numeric numAt, numeric nH, and standard nuclei still validate cleanly
+  const ok = ex('ethyl-crotonate');
+  ok.molecule.atoms[0].numAt = [10, -8];
+  ok.spectra[1].nucleus = '19F';
+  assert.deepEqual(W.validate(ok), { errors: [], warnings: [] });
+});
+
+test('player.html escapes nucleus, axis labels, nH and guards numAt when rendering', () => {
+  const s = ex('ethyl-crotonate');
+  s.molecule.atoms[0].numAt = ['0" data-molastria-canary="numAt', 0];
+  s.spectra[0].nucleus = '1H</text><g data-molastria-canary="nucleus-1d"></g><text>';
+  // Keep one spectrum with nucleus === '1H' so tablePanel() exercises the p.nH column
+  s.spectra[1].nucleus = '1H';
+  s.spectra[1].peaks[0].nH = '<span data-molastria-canary="nH">3</span>';
+  const sp2d = s.spectra.find((sp) => sp.kind === '2d');
+  sp2d.x.nucleus = '1H</text><g data-molastria-canary="nucleus-2d-x"></g><text>';
+  sp2d.y.nucleus = '13C</text><g data-molastria-canary="nucleus-2d-y"></g><text>';
+  const sp1dIndex = s.steps.findIndex((st) => st.spectrum === s.spectra[0].id);
+  const sp2dIndex = s.steps.findIndex((st) => st.spectrum === sp2d.id);
+  assert.ok(sp1dIndex >= 0 && sp2dIndex >= 0);
+
+  // Run player.html's script directly with the unvalidated canary spec in a minimal DOM mock
+  const scriptStart = TPL.indexOf('<script>');
+  const scriptEnd = TPL.indexOf('</script>', scriptStart);
+  assert.ok(scriptStart >= 0 && scriptEnd > scriptStart, 'player.html contains script');
+  const code = TPL.slice(scriptStart + '<script>'.length, scriptEnd)
+    .replace('/*__SPEC__*/null', () => JSON.stringify(s).replace(/</g, '\\u003c'));
+  const makeEl = () => {
+    const el = {
+      innerHTML: '', className: '', dataset: {}, hidden: false, disabled: false,
+      clientWidth: 640, clientHeight: 400, scrollHeight: 100, scrollTop: 0,
+      children: [], parentElement: { hidden: false }, listeners: {},
+      classList: { toggle() {}, contains() { return false; } },
+      setAttribute() {}, querySelector() { return null; },
+      addEventListener(ev, fn) { (el.listeners[ev] = el.listeners[ev] || []).push(fn); },
+    };
+    return el;
+  };
+  const els = Object.fromEntries(['#app', '#stage', '#mol', '#legend', '#answer', '#stepcard', '#tabs', '#dots', '#prev', '#next', '#auto', '#saybox', '#title'].map((k) => [k, makeEl()]));
+  els['#dots'].children = s.steps.map((_, k) => ({ className: '', _k: k }));
+  const rendered = [];
+  for (const id of ['#stage', '#mol', '#tabs']) {
+    let val = '';
+    Object.defineProperty(els[id], 'innerHTML', {
+      get() { return val; },
+      set(v) { val = String(v); rendered.push({ id, html: val }); },
+    });
+  }
+  const sandbox = {
+    window: {},
+    document: {
+      querySelector: (sel) => els[sel] || makeEl(),
+      querySelectorAll: () => [],
+      addEventListener() {},
+    },
+    matchMedia: () => ({ matches: true }),
+    addEventListener() {},
+    requestAnimationFrame() { return 0; },
+    cancelAnimationFrame() {},
+    performance: { now: () => 0 },
+    localStorage: { getItem: () => null, setItem() {} },
+    setTimeout, clearTimeout,
+  };
+  vm.runInNewContext(code, sandbox);
+  // Step to 1D spectrum, 2D spectrum, final step (all atoms revealed), and open Table tab
+  const clickDot = (idx) => els['#dots'].listeners.click[0]({ target: els['#dots'].children[idx] });
+  clickDot(sp1dIndex);
+  clickDot(sp2dIndex);
+  clickDot(s.steps.length - 1);
+  els['#tabs'].listeners.click[0]({ target: { closest: () => ({ dataset: { sp: '#table' } }) } });
+
+  const allHtml = rendered.map((r) => r.html).join('\n');
+  assert.doesNotMatch(allHtml, /<g\s+data-molastria-canary=/, 'no injected <g> canary in SVG');
+  assert.doesNotMatch(allHtml, /<span\s+data-molastria-canary=/, 'no injected <span> canary in table');
+  assert.doesNotMatch(allHtml, /data-molastria-canary="numAt"/, 'no injected numAt attribute in molecule SVG');
+  const tableHtml = rendered.filter((r) => r.id === '#stage').at(-1).html;
+  assert.ok(tableHtml.includes('&lt;span data-molastria-canary=&quot;nH&quot;&gt;3&lt;/span&gt;H'), 'tablePanel escapes p.nH');
+});
+
+test('validate enforces http and https schemes for sources[].url', () => {
+  const badUrls = [
+    "javascript:void('molastria-canary')",
+    '  JaVaScRiPt:alert(1)  ',
+    'data:text/html,<script>alert(1)</script>',
+    'vbscript:msgbox(1)',
+    'file:///etc/passwd',
+    'not a valid url',
+    '/relative/path',
+    123,
+    true,
+    {},
+    Object.create(null),
+  ];
+  for (const url of badUrls) {
+    const s = ex('ethyl-crotonate');
+    s.sources = [{ label: 'Canary source', url }];
+    const { errors } = W.validate(s);
+    assert.ok(errors.length > 0, `expected error for url=${typeof url === 'string' ? url : typeof url}`);
+    assert.throws(() => W.build(TPL, s), /Invalid walkthrough spec/);
+  }
+
+  const goodSources = [
+    { label: 'HTTPS source', url: 'https://example.com/nmr?id=1' },
+    { label: 'HTTP source', url: 'http://example.com/nmr' },
+    { label: 'Padded uppercase scheme', url: '  HTTPS://Example.COM/path  ' },
+    { url: 'https://example.com/url-only' },
+    { label: 'Label only without url' },
+    { label: 'Label with empty url', url: '' },
+    { label: 'Label with whitespace url', url: '   ' },
+  ];
+  for (const src of goodSources) {
+    const s = ex('ethyl-crotonate');
+    s.sources = [src];
+    assert.deepEqual(W.validate(s).errors, [], `expected valid source: ${JSON.stringify(src)}`);
+  }
+
+  const emptyBoth = ex('ethyl-crotonate');
+  emptyBoth.sources = [{ label: '', url: '   ' }];
+  assert.ok(W.validate(emptyBoth).errors.some((m) => /each source needs a label or url/.test(m)));
+});
+
+test('player.html sourcesHtml() never emits unsafe anchor hrefs for crafted specs', () => {
+  const s = ex('ethyl-crotonate');
+  s.sources = [
+    { label: 'Canary source', url: "javascript:void('molastria-canary')" },
+    { label: 'Mixed case JS', url: '  JaVaScRiPt:alert(1)  ' },
+    { label: 'Data URL', url: 'data:text/html,<script>alert(1)</script>' },
+    { label: 'VBScript', url: 'vbscript:msgbox(1)' },
+    { url: 'javascript:void(0)' },
+    { label: 'Valid HTTPS', url: 'https://example.com/nmr?a=1&b=2' },
+    { label: 'Valid HTTP', url: 'http://example.com/legacy' },
+    { label: 'Plain text only' },
+  ];
+  const openTag = '<script>';
+  const closeTag = '</script>';
+  const start = TPL.indexOf(openTag);
+  const end = start === -1 ? -1 : TPL.indexOf(closeTag, start + openTag.length);
+  assert.ok(start !== -1 && end !== -1, 'player.html has inline script');
+  const script = TPL.slice(start + openTag.length, end)
+    .replace('/*__SPEC__*/null', () => JSON.stringify(s).replace(/</g, '\\u003c'))
+    .replace('show(0);', 'globalThis.__sourcesHtml = sourcesHtml;');
+  const stubEl = () => ({
+    dataset: {},
+    style: {},
+    classList: { toggle() {}, contains() { return false; } },
+    children: [],
+    addEventListener() {},
+    setAttribute() {},
+    querySelector() { return null; },
+    parentElement: {},
+  });
+  const elements = new Map();
+  const getEl = (sel) => {
+    if (!elements.has(sel)) elements.set(sel, stubEl());
+    return elements.get(sel);
+  };
+  const sandbox = {
+    URL,
+    document: {
+      querySelector: getEl,
+      querySelectorAll: () => [],
+      addEventListener() {},
+    },
+    window: {},
+    matchMedia: () => ({ matches: true }),
+    addEventListener() {},
+    cancelAnimationFrame() {},
+    requestAnimationFrame() { return 0; },
+    setTimeout() { return 0; },
+    clearTimeout() {},
+    localStorage: { getItem() { return null; }, setItem() {} },
+    performance: { now: () => 0 },
+  };
+  sandbox.globalThis = sandbox;
+  vm.runInNewContext(script, sandbox);
+  const stageHtml = sandbox.__sourcesHtml();
+  assert.equal(/<a\s[^>]*href="javascript:/i.test(stageHtml), false);
+  assert.equal(/<a\s[^>]*href="data:/i.test(stageHtml), false);
+  assert.equal(/<a\s[^>]*href="vbscript:/i.test(stageHtml), false);
+  assert.ok(stageHtml.includes('<li>Canary source</li>'));
+  assert.ok(stageHtml.includes('<li>Mixed case JS</li>'));
+  assert.ok(stageHtml.includes('<li>Data URL</li>'));
+  assert.ok(stageHtml.includes('<li>VBScript</li>'));
+  assert.ok(stageHtml.includes('<li>javascript:void(0)</li>'));
+  assert.ok(stageHtml.includes('<a href="https://example.com/nmr?a=1&amp;b=2" target="_blank" rel="noopener">Valid HTTPS</a>'));
+  assert.ok(stageHtml.includes('<a href="http://example.com/legacy" target="_blank" rel="noopener">Valid HTTP</a>'));
+  assert.ok(stageHtml.includes('<li>Plain text only</li>'));
+});
+
 test('the page HTML: theme goes on <html>, "<" in text cannot close the script, title escaped', () => {
   const s = ex('ethyl-crotonate');
   s.shortTitle = 'a <b> & c';

@@ -53,22 +53,27 @@ def _index(conn: sqlite3.Connection, manifest: dict[str, Any], records: list[Uni
         "INSERT OR REPLACE INTO shards VALUES (?,?,?,?,?,?,?,?,?,?)",
         (
             manifest["shard_id"], manifest["source"], manifest["dataset"], str(manifest["dataset_id"]),
-            manifest["specification"], str(Path(manifest["file"])), manifest["n_records"], manifest["license"],
+            manifest["specification"], Path(manifest["file"]).as_posix(), manifest["n_records"], manifest["license"],
             json.dumps(manifest["theory_keys"], ensure_ascii=False), manifest["created_at"],
         ),
     )
     conn.execute("DELETE FROM records WHERE shard_id = ?", (manifest["shard_id"],))
-    conn.executemany(
-        "INSERT OR REPLACE INTO records VALUES (?,?,?,?,?,?,?,?)",
-        [
+    rows = []
+    for i, r in enumerate(records):
+        atoms = r.atoms
+        rows.append(
             (
-                r.record_id, manifest["shard_id"], i, r.atoms.get_chemical_formula(),
-                "," + ",".join(sorted(set(r.atoms.get_chemical_symbols()))) + ",", len(r.atoms),
-                int(r.energy is not None), r.mix_key,
+                r.record_id,
+                manifest["shard_id"],
+                i,
+                atoms.get_chemical_formula(),
+                "," + ",".join(sorted(set(atoms.get_chemical_symbols()))) + ",",
+                len(atoms),
+                int(r.energy is not None),
+                r.mix_key,
             )
-            for i, r in enumerate(records)
-        ],
-    )
+        )
+    conn.executemany("INSERT OR REPLACE INTO records VALUES (?,?,?,?,?,?,?,?)", rows)
 
 
 def write_shard(
@@ -122,21 +127,45 @@ def write_shard(
     return manifest
 
 
+def _resolve_shard_path(root: Path, rel_file: str) -> Path:
+    if not isinstance(rel_file, str) or not rel_file.strip():
+        raise ValueError("分片路径不能为空")
+    rel = Path(rel_file)
+    if rel.is_absolute():
+        raise ValueError(f"分片路径必须为相对路径：{rel_file!r}")
+    shard_root = (root / SHARD_DIR).resolve()
+    resolved = (root / rel).resolve()
+    if resolved == shard_root or not resolved.is_relative_to(shard_root):
+        raise ValueError(f"分片路径必须位于 {SHARD_DIR}/ 目录内：{rel_file!r}")
+    return resolved
+
+
 def _read_shard(root: Path, rel_file: str) -> list[UnifiedRecord]:
-    path = root / rel_file
+    path = _resolve_shard_path(root, rel_file)
     return [UnifiedRecord.model_validate_json(line) for line in path.read_text(encoding="utf-8").splitlines() if line.strip()]
 
 
 def rebuild_index(root: Path) -> int:
     """按 shards/ 下的 manifest 重建索引；返回登记的分片数。"""
-    manifests = sorted((root / SHARD_DIR).rglob("*.manifest.json")) if (root / SHARD_DIR).exists() else []
+    shard_dir = root / SHARD_DIR
+    shard_root = shard_dir.resolve()
+    manifests = sorted(shard_dir.rglob("*.manifest.json")) if shard_dir.exists() else []
+    entries: list[tuple[dict[str, Any], list[UnifiedRecord]]] = []
+    for mpath in manifests:
+        resolved_manifest = mpath.resolve()
+        if resolved_manifest == shard_root or not resolved_manifest.is_relative_to(shard_root):
+            raise ValueError(f"分片清单路径必须位于 {SHARD_DIR}/ 目录内：{mpath.name!r}")
+        manifest = json.loads(resolved_manifest.read_text(encoding="utf-8"))
+        resolved_shard = _resolve_shard_path(root, manifest.get("file"))
+        normalized_rel = (Path(SHARD_DIR) / resolved_shard.relative_to(shard_root)).as_posix()
+        normalized_manifest = {**manifest, "file": normalized_rel}
+        entries.append((normalized_manifest, _read_shard(root, normalized_rel)))
     with closing(_connect(root)) as conn, conn:
         conn.execute("DELETE FROM shards")
         conn.execute("DELETE FROM records")
-        for mpath in manifests:
-            manifest = json.loads(mpath.read_text(encoding="utf-8"))
-            _index(conn, manifest, _read_shard(root, manifest["file"]))
-    return len(manifests)
+        for manifest, records in entries:
+            _index(conn, manifest, records)
+    return len(entries)
 
 
 def get(root: Path, record_id: str) -> UnifiedRecord | None:
@@ -150,7 +179,8 @@ def get(root: Path, record_id: str) -> UnifiedRecord | None:
         ).fetchone()
     if row is None:
         return None
-    with open(root / row[0], encoding="utf-8") as f:
+    path = _resolve_shard_path(root, row[0])
+    with open(path, encoding="utf-8") as f:
         for i, line in enumerate(f):
             if i == row[1]:
                 return UnifiedRecord.model_validate_json(line)
@@ -207,7 +237,7 @@ def stats(root: Path) -> dict[str, Any]:
         ).fetchall()
     shards = []
     for sid, src, ds, spec, n, lic, path in rows:
-        p = root / path
+        p = _resolve_shard_path(root, path)
         shards.append({
             "shard_id": sid, "source": src, "dataset": ds, "specification": spec, "n_records": n,
             "license": lic, "size_bytes": p.stat().st_size if p.exists() else None,

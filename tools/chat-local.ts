@@ -60,6 +60,7 @@ export function chatLocal(env: Record<string, unknown>) {
     fetch: async (request: Request) => {
       const path = new URL(request.url).pathname;
       if (path === "/summary") return Response.json(hub.summary());
+      if (path === "/activity") return Response.json(hub.activity());
       if (path === "/pending") return Response.json(hub.pending());
       if (path === "/reconcile" && request.method === "POST") {
         await hub.reconcileSessions();

@@ -55,10 +55,10 @@ main{max-width:1320px;margin:0 auto;padding:0 40px}
 
 /* 工具栏 */
 .pr-tools{display:grid;gap:10px;margin:0 0 12px}
-.pr-search input{width:min(100%,420px);min-height:40px;padding:8px 12px;border:1px solid var(--line-strong);border-radius:6px;background:var(--surface)}
+.pr-search input{width:min(100%,420px);min-height:40px;padding:8px 12px;border:1px solid var(--control-border);border-radius:6px;background:var(--surface)}
 .pr-toggles{display:flex;flex-wrap:wrap;gap:8px 18px;align-items:center;font-size:13px}
 .pr-toggles label{display:inline-flex;align-items:center;gap:6px;cursor:pointer;min-height:32px}
-.pr-toggles select{min-height:32px;padding:2px 8px;border:1px solid var(--line-strong);border-radius:4px;background:var(--surface)}
+.pr-toggles select{min-height:32px;padding:2px 8px;border:1px solid var(--control-border);border-radius:4px;background:var(--surface)}
 .pr-filter{display:flex;flex-wrap:wrap;gap:6px}
 .pr-bchip,.pr-echip{display:inline-flex;align-items:center;gap:6px;min-height:32px;padding:3px 11px;border-radius:99px;font-size:12px;font-weight:600;cursor:pointer;border:1px solid var(--line-strong);background:var(--surface);color:var(--muted)}
 .pr-bchip::before{content:"";width:9px;height:9px;border-radius:50%;background:var(--c);opacity:.35}
@@ -167,7 +167,7 @@ main{max-width:1320px;margin:0 auto;padding:0 40px}
 /* 疆界一览与未解决的问题 */
 .pr-bounds-filter{margin:0 0 12px;font-size:13px}
 .pr-bounds-filter label{display:inline-flex;align-items:center;gap:8px}
-.pr-bounds-filter select{min-height:36px;padding:4px 10px;border:1px solid var(--line-strong);border-radius:4px;background:var(--surface)}
+.pr-bounds-filter select{min-height:36px;padding:4px 10px;border:1px solid var(--control-border);border-radius:4px;background:var(--surface)}
 .pr-bounds,.pr-open{display:grid;grid-template-columns:repeat(auto-fill,minmax(330px,1fr));gap:12px}
 .pr-bound,.pr-oq{padding:14px 16px;border:1px solid var(--line);border-top:3px solid var(--c);border-radius:8px;background:var(--surface)}
 .pr-bound header,.pr-oq header{display:flex;flex-wrap:wrap;align-items:center;gap:6px 8px;margin:0 0 8px}

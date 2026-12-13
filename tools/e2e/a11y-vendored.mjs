@@ -1,0 +1,393 @@
+// Automated WCAG 2.2 Level A & AA regression suite for all 5 vendored sub-apps (45 embedded HTML pages)
+// plus interactive keyboard/ARIA verification for each sub-app.
+// Usage:
+//   node tools/e2e/a11y-vendored.mjs
+//   node tools/e2e/a11y-vendored.mjs --only research-atlas
+//   node tools/e2e/a11y-vendored.mjs --only qchem
+//   node tools/e2e/a11y-vendored.mjs --only dft
+//   node tools/e2e/a11y-vendored.mjs --only nmrium
+//   node tools/e2e/a11y-vendored.mjs --only particles
+import assert from 'node:assert/strict';
+import { existsSync, readdirSync, readFileSync } from 'node:fs';
+import { createServer } from 'node:http';
+import { extname, join, relative } from 'node:path';
+import { fileURLToPath } from 'node:url';
+import { chromium } from 'playwright-core';
+
+const ROOT = fileURLToPath(new URL('../../', import.meta.url));
+const PUBLIC = join(ROOT, 'public');
+const AXE_PATH = fileURLToPath(new URL('./node_modules/axe-core/axe.min.js', import.meta.url));
+
+const SUBAPPS = {
+  'research-atlas': 'public/research-atlas/app',
+  qchem: 'public/qchem/app',
+  dft: 'public/dft/history/app',
+  nmrium: 'public/nmr/nmrium/app',
+  particles: 'public/particles/app',
+};
+
+const MIME = {
+  '.html': 'text/html; charset=utf-8',
+  '.js': 'text/javascript; charset=utf-8',
+  '.mjs': 'text/javascript; charset=utf-8',
+  '.css': 'text/css; charset=utf-8',
+  '.json': 'application/json; charset=utf-8',
+  '.svg': 'image/svg+xml',
+  '.png': 'image/png',
+  '.webp': 'image/webp',
+  '.ico': 'image/x-icon',
+  '.txt': 'text/plain; charset=utf-8',
+  '.wasm': 'application/wasm',
+  '.woff2': 'font/woff2',
+  '.woff': 'font/woff',
+  '.ttf': 'font/ttf',
+  '.zip': 'application/zip',
+  '.dx': 'text/plain; charset=utf-8',
+  '.mol': 'text/plain; charset=utf-8',
+};
+
+function parseArgs(argv) {
+  const onlyIdx = argv.indexOf('--only');
+  if (onlyIdx >= 0) {
+    const target = argv[onlyIdx + 1];
+    if (!target || !SUBAPPS[target]) {
+      throw new Error(`Invalid --only value "${target}". Expected one of: ${Object.keys(SUBAPPS).join(', ')}`);
+    }
+    return [target];
+  }
+  return Object.keys(SUBAPPS);
+}
+
+function walkHtml(dir, out = []) {
+  for (const e of readdirSync(dir, { withFileTypes: true })) {
+    const p = join(dir, e.name);
+    if (e.isDirectory()) walkHtml(p, out);
+    else if (e.name.endsWith('.html')) out.push('/' + relative(PUBLIC, p).replace(/\\/g, '/'));
+  }
+  return out;
+}
+
+function buildPublicFileMap(dir, urlPrefix = '', map = new Map()) {
+  for (const entry of readdirSync(dir, { withFileTypes: true })) {
+    const fullPath = join(dir, entry.name);
+    const entryUrl = `${urlPrefix}/${entry.name}`;
+    if (entry.isDirectory()) {
+      buildPublicFileMap(fullPath, entryUrl, map);
+    } else if (entry.isFile()) {
+      map.set(entryUrl, fullPath);
+      if (entry.name === 'index.html') {
+        map.set(`${urlPrefix}/`, fullPath);
+        if (urlPrefix) map.set(urlPrefix, fullPath);
+      }
+    }
+  }
+  return map;
+}
+
+function startStaticServer() {
+  const publicFiles = buildPublicFileMap(PUBLIC);
+  return new Promise((resolveServer) => {
+    const server = createServer((req, res) => {
+      let urlPath;
+      try {
+        urlPath = decodeURIComponent((req.url || '/').split('?')[0]);
+      } catch {
+        res.writeHead(400);
+        res.end('Bad request');
+        return;
+      }
+      const filePath = publicFiles.get(urlPath);
+      if (!filePath) {
+        res.writeHead(404);
+        res.end('Not found');
+        return;
+      }
+      const type = MIME[extname(filePath).toLowerCase()] || 'application/octet-stream';
+      res.writeHead(200, { 'Content-Type': type });
+      res.end(readFileSync(filePath));
+    });
+    server.listen(0, '127.0.0.1', () => {
+      const { port } = server.address();
+      resolveServer({ server, baseUrl: `http://127.0.0.1:${port}` });
+    });
+  });
+}
+
+function findChrome() {
+  for (const candidate of [
+    process.env.CHROME_PATH,
+    '/usr/bin/google-chrome',
+    '/usr/bin/chromium',
+    '/usr/bin/chromium-browser',
+  ]) {
+    if (candidate && existsSync(candidate)) return candidate;
+  }
+  return undefined;
+}
+
+const WCAG_TAGS = ['wcag2a', 'wcag2aa', 'wcag21a', 'wcag21aa', 'wcag22aa'];
+
+async function runAxeSweep(browser, baseUrl, pages) {
+  const failures = [];
+  for (const theme of ['light', 'dark']) {
+    const ctx = await browser.newContext({ viewport: { width: 1280, height: 900 }, colorScheme: theme });
+    await ctx.route(/^https?:\/\/(?!127\.0\.0\.1|localhost)/, (r) => r.abort());
+    const page = await ctx.newPage();
+    await page.addInitScript((th) => {
+      try {
+        localStorage.setItem('theme', th);
+        localStorage.setItem('chemhub-theme', th);
+      } catch {}
+    }, theme);
+
+    for (const route of pages) {
+      await page.goto(baseUrl + route, { waitUntil: 'domcontentloaded', timeout: 30000 });
+      await page.evaluate((th) => {
+        document.documentElement.dataset.theme = th;
+      }, theme);
+      const waitMs = route.includes('nmrium') ? 2500 : 450;
+      await page.waitForTimeout(waitMs);
+      await page.addScriptTag({ path: AXE_PATH });
+      const res = await page.evaluate(async (tags) => {
+        return await window.axe.run(document, {
+          runOnly: { type: 'tag', values: tags },
+        });
+      }, WCAG_TAGS);
+
+      const nodeCount = res.violations.reduce((s, v) => s + v.nodes.length, 0);
+      if (nodeCount > 0) {
+        const detail = res.violations.map((v) =>
+          `${v.id}(${v.nodes.length}): ${v.nodes.slice(0, 2).map((n) => `${n.target.join(' ')} — ${n.failureSummary?.replace(/\s+/g, ' ').slice(0, 120)}`).join(' | ')}`,
+        ).join('\n    ');
+        failures.push(`[${theme}] ${route} (${nodeCount} violations)\n    ${detail}`);
+      }
+    }
+    await ctx.close();
+  }
+  assert.equal(failures.length, 0, `WCAG 2.2 A/AA axe violations found:\n${failures.join('\n')}`);
+}
+
+async function testResearchAtlasInteractive(browser, baseUrl) {
+  const ctx = await browser.newContext({ viewport: { width: 1280, height: 900 }, colorScheme: 'light' });
+  await ctx.route(/^https?:\/\/(?!127\.0\.0\.1|localhost)/, (r) => r.abort());
+  const page = await ctx.newPage();
+
+  // 1. School page: #colorBy label, #q accessible name, 24x24 checkbox target, focusable <aside>
+  await page.goto(baseUrl + '/research-atlas/app/schools/mit/index.html', { waitUntil: 'domcontentloaded' });
+  await page.waitForTimeout(400);
+  const schoolCheck = await page.evaluate(() => {
+    const colorBy = document.getElementById('colorBy');
+    const colorLabel = document.querySelector('label[for="colorBy"]');
+    const q = document.getElementById('q');
+    const aside = document.querySelector('aside');
+    const cb = document.querySelector('label input[type="checkbox"]');
+    const cbRect = cb ? cb.getBoundingClientRect() : null;
+    return {
+      hasColorBy: Boolean(colorBy),
+      hasColorLabel: Boolean(colorLabel && colorLabel.textContent.trim()),
+      hasQLabel: Boolean(q && (q.getAttribute('aria-label') || document.querySelector('label[for="q"]'))),
+      asideTabIndex: aside ? aside.getAttribute('tabindex') : null,
+      cbWidth: cbRect ? cbRect.width : 0,
+      cbHeight: cbRect ? cbRect.height : 0,
+    };
+  });
+  assert.ok(schoolCheck.hasColorBy && schoolCheck.hasColorLabel, 'mit/index.html #colorBy must have <label for="colorBy">');
+  assert.ok(schoolCheck.hasQLabel, 'mit/index.html #q must have an accessible name');
+  assert.equal(schoolCheck.asideTabIndex, '0', 'mit/index.html <aside> must be keyboard-focusable');
+  assert.ok(schoolCheck.cbWidth >= 24 && schoolCheck.cbHeight >= 24, `checkbox target must be >=24x24, got ${schoolCheck.cbWidth}x${schoolCheck.cbHeight}`);
+
+  // 2. na-companies/index.html: native <button class="th-sort"> with aria-sort updated via keyboard
+  await page.goto(baseUrl + '/research-atlas/app/na-companies/index.html', { waitUntil: 'domcontentloaded' });
+  await page.waitForTimeout(400);
+  const sortBtn = page.locator('th button.th-sort').first();
+  assert.ok(await sortBtn.count() > 0, 'na-companies.html must use native <button class="th-sort">');
+  await sortBtn.focus();
+  await page.keyboard.press('Enter');
+  const ariaSort = await page.evaluate(() => {
+    const th = document.querySelector('th[aria-sort]:not([aria-sort="none"])');
+    return th ? th.getAttribute('aria-sort') : null;
+  });
+  assert.ok(ariaSort === 'ascending' || ariaSort === 'descending', `aria-sort should update on Enter, got ${ariaSort}`);
+
+  // 3. nav.js school reordering via single-pointer .ra-mv buttons
+  await page.goto(baseUrl + '/research-atlas/app/index.html', { waitUntil: 'domcontentloaded' });
+  await page.waitForTimeout(400);
+  const toggle = page.locator('button[aria-haspopup], .ra-nav-schools-btn').first();
+  if (await toggle.count() > 0) {
+    await toggle.click();
+    await page.waitForTimeout(200);
+  }
+  const mvCount = await page.locator('.ra-mv').count();
+  assert.ok(mvCount > 0, 'research-atlas nav.js must expose single-pointer .ra-mv reorder buttons');
+
+  await ctx.close();
+}
+
+async function testQchemInteractive(browser, baseUrl) {
+  const ctx = await browser.newContext({ viewport: { width: 1280, height: 900 }, colorScheme: 'dark' });
+  await ctx.route(/^https?:\/\/(?!127\.0\.0\.1|localhost)/, (r) => r.abort());
+  const page = await ctx.newPage();
+
+  await page.goto(baseUrl + '/qchem/app/index.html', { waitUntil: 'domcontentloaded' });
+  await page.waitForTimeout(500);
+  const check = await page.evaluate(() => {
+    const status = document.getElementById('status');
+    const qStatus = document.getElementById('qStatus');
+    const labels = ['offset', 'zoom', 'modeAmp'].map((id) => Boolean(document.querySelector(`label[for="${id}"]`)));
+    const mol3d = document.getElementById('mol3d');
+    const rotBtns = document.querySelectorAll('.rot-bar button');
+    return {
+      statusRole: status?.getAttribute('role'),
+      statusLive: status?.getAttribute('aria-live'),
+      qStatusRole: qStatus?.getAttribute('role'),
+      qStatusLive: qStatus?.getAttribute('aria-live'),
+      labels,
+      mol3dTab: mol3d?.getAttribute('tabindex'),
+      rotBtnCount: rotBtns.length,
+    };
+  });
+  assert.equal(check.statusRole, 'status');
+  assert.equal(check.statusLive, 'polite');
+  assert.equal(check.qStatusRole, 'status');
+  assert.equal(check.qStatusLive, 'polite');
+  assert.deepEqual(check.labels, [true, true, true], 'offset, zoom, modeAmp must have associated <label>');
+  assert.equal(check.mol3dTab, '0', '#mol3d canvas must be keyboard focusable');
+  assert.ok(check.rotBtnCount >= 4, 'single-pointer rotation controls must exist');
+
+  // Verify keyboard arrow rotation does not throw
+  await page.locator('#mol3d').focus();
+  await page.keyboard.press('ArrowRight');
+  await page.keyboard.press('r');
+
+  await ctx.close();
+}
+
+async function testDftInteractive(browser, baseUrl) {
+  const ctx = await browser.newContext({ viewport: { width: 1280, height: 900 }, colorScheme: 'light' });
+  await ctx.route(/^https?:\/\/(?!127\.0\.0\.1|localhost)/, (r) => r.abort());
+  const page = await ctx.newPage();
+
+  await page.goto(baseUrl + '/dft/history/app/index.html', { waitUntil: 'domcontentloaded' });
+  await page.waitForTimeout(500);
+  const mismatch = await page.evaluate(() => {
+    const btns = [...document.querySelectorAll('button.nd')];
+    const bad = [];
+    for (const b of btns) {
+      const visible = (b.innerText || b.textContent || '').replace(/\s+/g, ' ').trim();
+      const aria = (b.getAttribute('aria-label') || '').replace(/\s+/g, ' ').trim();
+      if (!aria || !aria.toLowerCase().includes(visible.toLowerCase())) {
+        bad.push({ visible, aria });
+      }
+    }
+    return { total: btns.length, bad };
+  });
+  assert.ok(mismatch.total >= 40, `Expected >=40 DFT timeline node buttons, got ${mismatch.total}`);
+  assert.deepEqual(mismatch.bad, [], `WCAG 2.5.3 Label in Name mismatch in DFT history: ${JSON.stringify(mismatch.bad)}`);
+
+  await ctx.close();
+}
+
+async function testNmriumInteractive(browser, baseUrl) {
+  const ctx = await browser.newContext({ viewport: { width: 1280, height: 900 }, colorScheme: 'light' });
+  await ctx.route(/^https?:\/\/(?!127\.0\.0\.1|localhost)/, (r) => r.abort());
+  const page = await ctx.newPage();
+
+  // Check vendored app controls all have accessible names
+  await page.goto(baseUrl + '/nmr/nmrium/app/index.html', { waitUntil: 'domcontentloaded' });
+  await page.waitForTimeout(2500);
+  const unlabeled = await page.evaluate(() => {
+    const els = [...document.querySelectorAll('button, [role="button"]')];
+    return els.filter((el) => {
+      const style = window.getComputedStyle(el);
+      if (style.display === 'none' || style.visibility === 'hidden') return false;
+      const name = (el.getAttribute('aria-label') || el.textContent || el.getAttribute('title') || '').trim();
+      return !name;
+    }).length;
+  });
+  assert.equal(unlabeled, 0, `NMRium should have 0 unlabeled buttons, found ${unlabeled}`);
+
+  // Check outer wrapper exposes live summary region
+  await page.goto(baseUrl + '/nmr/nmrium/index.html', { waitUntil: 'domcontentloaded' });
+  await page.waitForTimeout(500);
+  const wrapperCheck = await page.evaluate(() => ({
+    hasStatus: Boolean(document.querySelector('#nmrium-status[role="status"][aria-live="polite"]')),
+    hasSummary: Boolean(document.querySelector('#nmrium-summary[aria-live="polite"]')),
+  }));
+  assert.ok(wrapperCheck.hasStatus && wrapperCheck.hasSummary, 'NMRium outer wrapper must expose #nmrium-status and #nmrium-summary');
+
+  await ctx.close();
+}
+
+async function testParticlesInteractive(browser, baseUrl) {
+  const ctx = await browser.newContext({ viewport: { width: 1280, height: 900 }, colorScheme: 'dark' });
+  await ctx.route(/^https?:\/\/(?!127\.0\.0\.1|localhost)/, (r) => r.abort());
+  const page = await ctx.newPage();
+
+  // Vendored app canvas accessibility
+  await page.goto(baseUrl + '/particles/app/index.html', { waitUntil: 'domcontentloaded' });
+  await page.waitForTimeout(400);
+  const canvasCheck = await page.evaluate(() => {
+    const c = document.getElementById('glCanvas');
+    return {
+      role: c?.getAttribute('role'),
+      label: c?.getAttribute('aria-label'),
+    };
+  });
+  assert.equal(canvasCheck.role, 'img');
+  assert.ok(canvasCheck.label && canvasCheck.label.length > 10, 'glCanvas must have descriptive aria-label');
+
+  // Outer wrapper accessible preset + parameter summary + YAML editor
+  await page.goto(baseUrl + '/particles/index.html', { waitUntil: 'domcontentloaded' });
+  await page.waitForTimeout(500);
+  const outerCheck = await page.evaluate(() => ({
+    hasSummary: Boolean(document.getElementById('pt-summary')?.textContent.trim()),
+    hasLive: Boolean(document.querySelector('#pt-live[role="status"][aria-live="polite"]')),
+    presetCount: document.querySelectorAll('[data-preset]').length,
+  }));
+  assert.ok(outerCheck.hasSummary, 'Particle HIVE outer wrapper must render parameter summary');
+  assert.ok(outerCheck.hasLive, 'Particle HIVE outer wrapper must expose #pt-live status region');
+  assert.equal(outerCheck.presetCount, 5, 'Particle HIVE outer wrapper must render 5 presets');
+
+  await ctx.close();
+}
+
+const INTERACTIVE_TESTS = {
+  'research-atlas': testResearchAtlasInteractive,
+  qchem: testQchemInteractive,
+  dft: testDftInteractive,
+  nmrium: testNmriumInteractive,
+  particles: testParticlesInteractive,
+};
+
+async function main() {
+  const selected = parseArgs(process.argv.slice(2));
+  const pages = selected.flatMap((key) => walkHtml(join(ROOT, SUBAPPS[key]))).sort();
+  assert.ok(pages.length > 0, 'No vendored HTML pages found');
+
+  const { server, baseUrl } = await startStaticServer();
+  const browser = await chromium.launch({
+    executablePath: findChrome(),
+    headless: true,
+    args: ['--no-sandbox', '--disable-dev-shm-usage'],
+  });
+
+  try {
+    console.log(`Running WCAG 2.2 A/AA axe-core sweep on ${pages.length} vendored page(s) [${selected.join(', ')}] in light & dark themes...`);
+    await runAxeSweep(browser, baseUrl, pages);
+    console.log(`PASS: 0 axe-core violations across all ${pages.length} page(s) in both light and dark themes.`);
+
+    for (const key of selected) {
+      console.log(`Running interactive a11y checks for ${key}...`);
+      await INTERACTIVE_TESTS[key](browser, baseUrl);
+      console.log(`PASS: ${key} interactive checks.`);
+    }
+  } finally {
+    await browser.close();
+    server.close();
+  }
+}
+
+main().catch((err) => {
+  console.error(err);
+  process.exit(1);
+});

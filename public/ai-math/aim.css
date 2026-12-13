@@ -34,7 +34,7 @@
 
 /* 阅读器 */
 .aim-bar{position:sticky;top:calc(var(--cr-nav-height,64px) + 6px);z-index:5;display:flex;gap:8px;align-items:center;margin:0 0 14px;padding:8px;border:1px solid var(--line);border-radius:8px;background:var(--surface);box-shadow:var(--shadow)}
-.aim-bar select{flex:1 1 auto;min-width:0;min-height:40px;padding:6px 10px;border:1px solid var(--line-strong);border-radius:6px;background:var(--paper);color:var(--ink);font:inherit;font-size:16px}
+.aim-bar select{flex:1 1 auto;min-width:0;min-height:40px;padding:6px 10px;border:1px solid var(--control-border);border-radius:6px;background:var(--paper);color:var(--ink);font:inherit;font-size:16px}
 .aim-bar .button{flex:none;min-width:44px;min-height:40px;justify-content:center}
 #aim-reader{scroll-margin-top:calc(var(--cr-nav-height,64px) + 8px)}
 .aim-topic{min-width:0}
@@ -112,7 +112,7 @@
 .aim-round h3{margin:0 0 2px;font-size:15px;display:flex;flex-direction:column;gap:4px}
 .aim-round h3 span{font:600 12px/1 var(--font-num);letter-spacing:1px;color:var(--fs-gold-text);text-transform:uppercase}
 .aim-round .aim-check{display:flex}
-.fs-qa details p a{margin-left:4px;white-space:nowrap}
+.fs-qa details p a{margin-left:4px;white-space:normal;overflow-wrap:anywhere}
 .aim-audit-grid{display:grid;grid-template-columns:repeat(auto-fit,minmax(300px,1fr));gap:12px}
 .aim-audit{padding:14px 16px;border:1px solid var(--line);border-radius:6px;background:var(--surface);border-top:3px solid var(--line-strong);min-width:0}
 .aim-audit[data-k=done]{border-top-color:var(--ok)}

@@ -503,7 +503,7 @@ test('page and stylesheet: keyboard reach, focus, sleep, clicks, the ban button,
   for (const [name, src] of [['chat-core.js', coreSource], ['chat.js', pageSource], ['chat.css', cssSource]]) assert.ok(!/[\p{Cc}\p{Cf}\p{Zl}\p{Zp}]/u.test(src.replace(/[\n]/g, '')), `${name} holds a raw control or format character`);
 });
 
-test('connection state syncs empty room list and chat card hides on fetch errors', () => {
+test('connection state syncs empty room list and chat card falls back to curated starters on fetch errors', () => {
   const setConn = pageSource.slice(pageSource.indexOf('function setConn('), pageSource.indexOf('function send('));
   assert.match(setConn, /if \(!S\.rooms\.length\) renderRooms\(\);/, 'setConn refreshes #ch-rooms when no rooms are loaded');
   const renderRooms = pageSource.slice(pageSource.indexOf('function renderRooms('), pageSource.indexOf('function renderFoot('));
@@ -516,6 +516,87 @@ test('connection state syncs empty room list and chat card hides on fetch errors
   const wide = cssSource.slice(cssSource.indexOf('@container (min-width:860px){'), cssSource.indexOf('/* ── Buttons ── */'));
   assert.match(wide, /\.ch-none \.ch-btn\{display:none!important\}/, 'wide layout hides .ch-none .ch-btn');
   const cardSource = readFileSync(new URL('../public/chat/chat-card.js', import.meta.url), 'utf8');
-  assert.match(cardSource, /if \(status !== 200 \|\| !d \|\| d\.state === 'off'\) close\(\);/, 'chat-card closes on non-200 or off summary');
-  assert.match(cardSource, /\.catch\(close\);/, 'chat-card closes when /chat/summary fetch rejects');
+  assert.match(cardSource, /if \(status !== 200 \|\| !d \|\| d\.state === 'off'\) paintStarters\(\);/, 'chat-card keeps curated starters on non-200 or off summary');
+  assert.match(cardSource, /\.catch\(paintStarters\);/, 'chat-card keeps curated starters when /chat/summary fetch rejects');
+  assert.doesNotMatch(cardSource, /card\.hidden\s*=\s*true/, 'chat-card never hides itself on summary failure');
+});
+
+test('reducer: batch acts updates room counters, clamps values, preserves monotonic last/n, and returns null on no-op', () => {
+  const s = connected();
+  const lobby = C.roomById(s, 'lobby'), qc = C.roomById(s, 'qc');
+  lobby.last = 5000; lobby.n = 2; lobby.online = 1;
+  qc.last = 8000; qc.n = 10; qc.online = 4;
+
+  // No-op: identical or older last/n and same online returns null.
+  assert.equal(C.reduce(s, { t: 'acts', rooms: [{ id: 'lobby', last: 4000, n: 1, online: 1 }, { id: 'qc', last: 8000, n: 10, online: 4 }, { id: 'unknown', last: 99999, n: 99, online: 5 }] }), null);
+  assert.deepEqual([lobby.last, lobby.n, lobby.online], [5000, 2, 1]);
+  assert.deepEqual([qc.last, qc.n, qc.online], [8000, 10, 4]);
+
+  // Real change: updates last, n, online (online can decrease); clamps timestamps and negative/NaN counts.
+  const ev = C.reduce(s, { t: 'acts', rooms: [null, 42, { id: 'lobby', last: 1e300, n: 7.4, online: -3 }, { id: 'qc', last: 7000, n: 9, online: 2 }] });
+  assert.deepEqual(ev, { t: 'acts' });
+  assert.equal(lobby.last <= 4102444800000 && lobby.last > 5000, true, 'last clamped by time()');
+  assert.deepEqual([lobby.n, lobby.online], [7, 0]);
+  assert.deepEqual([qc.last, qc.n, qc.online], [8000, 10, 2], 'last and n stay monotonic while online updates');
+
+  // Re-applying same snapshot returns null (no redundant redraw).
+  assert.equal(C.reduce(s, { t: 'acts', rooms: [{ id: 'lobby', last: lobby.last, n: 7, online: 0 }, { id: 'qc', last: 8000, n: 10, online: 2 }] }), null);
+
+  // Malformed payloads return null.
+  for (const bad of [{ t: 'acts' }, { t: 'acts', rooms: null }, { t: 'acts', rooms: [] }, { t: 'acts', rooms: ['lobby'] }]) {
+    assert.equal(C.reduce(s, bad), null, JSON.stringify(bad));
+  }
+
+  // Legacy single-room act still works.
+  assert.deepEqual(C.reduce(s, { t: 'act', room: 'qc', last: 9500, n: 11 }), { t: 'act', room: 'qc' });
+  assert.deepEqual([qc.last, qc.n], [9500, 11]);
+
+  // Page wires visibility-aware 15s polling and triggers sync on showList and visibilitychange.
+  assert.match(pageSource, /setInterval\(syncActivity, 15000\)/);
+  assert.match(pageSource, /fetch\(`\$\{api\}\/chat\/activity`\)/);
+  assert.match(pageSource, /case 'acts':\s*seen\(\);/);
+});
+
+test('pane connection banner and room online indicator stay in sync with connection state', () => {
+  assert.match(pageSource, /const paneStatusEl = h\('div', \{ class: 'ch-status ch-pane-status', id: 'ch-pane-status', role: 'status', 'aria-live': 'polite', hidden: true \}\);/);
+  assert.match(pageSource, /pane\.append\(headEl, paneStatusEl, bannerEl, bodyEl, modEl, composeEl\);/, 'paneStatusEl sits directly below headEl and above bannerEl');
+  const setConn = pageSource.slice(pageSource.indexOf('function setConn('), pageSource.indexOf('function send('));
+  assert.match(setConn, /renderStatus\(\);/, 'setConn refreshes status bars');
+  assert.match(setConn, /renderHere\(\);/, 'setConn refreshes #ch-here');
+  const statusBlock = pageSource.slice(pageSource.indexOf('function buildStatusNodes('), pageSource.indexOf('let roomsFrame = 0;'));
+  assert.match(statusBlock, /function updateStatusEl\(el\)/, 'shared status updater');
+  assert.match(statusBlock, /el\.setAttribute\('aria-live', V\.conn === 'retry' \|\| V\.conn === 'full' \? 'off' : 'polite'\);/, 'countdown sets aria-live="off" while ticking');
+  assert.match(statusBlock, /const had = el\.contains\(document\.activeElement\);[\s\S]*if \(had\) \{ const b = el\.querySelector\('button'\); if \(b\) b\.focus\(\{ preventScroll: true \}\); \}/, 'focus stays on Reconnect now across 1s ticks');
+  assert.match(statusBlock, /const showPane = S\.known && V\.conn !== 'open';/, 'pane status bar shows only when S.known and disconnected');
+  assert.match(statusBlock, /updateStatusEl\(statusEl\);[\s\S]*if \(showPane\) updateStatusEl\(paneStatusEl\);/, 'both #ch-top and #ch-pane share the status builder');
+  const renderHere = pageSource.slice(pageSource.indexOf('function renderHere('), pageSource.indexOf('function renderHead('));
+  assert.match(renderHere, /if \(!S\.ready\) \{[\s\S]*hereEl\.disabled = true;[\s\S]*hereEl\.dataset\.offline = '';/, 'disconnected #ch-here is disabled and marked offline');
+  assert.match(renderHere, /hereEl\.disabled = false;[\s\S]*delete hereEl\.dataset\.offline;/, 'reconnected #ch-here restores interactive online state');
+  const updateSend = pageSource.slice(pageSource.indexOf('function updateSend('), pageSource.indexOf('function renderComposer('));
+  assert.match(updateSend, /if \(!S\.ready && S\.known && isWide\(\)/, 'soft disconnect #ch-err only renders on wide viewports');
+  assert.match(updateSend, /else if \(\(S\.ready \|\| !isWide\(\)\) && errEl\.hasAttribute\('data-soft'\)\) showError\(null\);/, 'soft disconnect #ch-err clears on narrow viewports or reconnect');
+  const wide = cssSource.slice(cssSource.indexOf('@container (min-width:860px){'), cssSource.indexOf('/* ── Buttons ── */'));
+  assert.match(wide, /\.ch-pane-status\{display:none!important\}/, 'wide layout hides .ch-pane-status');
+  assert.match(cssSource, /\.ch-here\[data-offline\]\{[^}]*color:var\(--muted\)/, 'offline #ch-here uses muted text token');
+  assert.match(cssSource, /\.ch-here\[data-offline\]::before\{background:var\(--faint\)\}/, 'offline #ch-here uses neutral muted dot token');
+});
+
+test('direct sign-in preserves intent, auto-opens nickname setup, and renders in-pane nickname prompts', () => {
+  for (const reason of ['send', 'room', 'empty', 'composer', 'sidebar', 'expired', 'report']) {
+    assert.match(pageSource, new RegExp(`SIGNIN_ACTIONS = new Set\\(\\[[^\\]]*'${reason}'`), `SIGNIN_ACTIONS includes "${reason}"`);
+  }
+  const openSignIn = pageSource.slice(pageSource.indexOf('function openSignIn('), pageSource.indexOf('function googleReturn('));
+  assert.match(openSignIn, /SIGNIN_ACTIONS\.has\(o\.reason\)/, 'openSignIn preserves direct sign-in reasons');
+  const googleReturn = pageSource.slice(pageSource.indexOf('function googleReturn('), pageSource.indexOf('function needAccount('));
+  assert.match(googleReturn, /SIGNIN_ACTIONS\.has\(saved\.action\)/, 'googleReturn restores direct sign-in reasons');
+  const onHello = pageSource.slice(pageSource.indexOf('function onHello('), pageSource.indexOf('function onRoom('));
+  assert.match(onHello, /SIGNIN_ACTIONS\.has\(action\)/, 'onHello handles direct sign-in actions');
+  assert.match(onHello, /askName\(focusComposer\)/, 'onHello opens askName with composer focus callback');
+  assert.match(onHello, /Signed in as \$\{S\.me\.name\}/, 'onHello toasts returning users with their nickname');
+  const renderLog = pageSource.slice(pageSource.indexOf('function renderLog('), pageSource.indexOf('function appendMsg('));
+  assert.match(renderLog, /id: 'ch-empty-name'/, 'empty room renders #ch-empty-name for signed-in users without a nickname');
+  const renderComposer = pageSource.slice(pageSource.indexOf('function renderComposer('), pageSource.indexOf('function renderReply('));
+  assert.match(renderComposer, /id: 'ch-name-bar'/, 'composer renders #ch-name-bar above .ch-box');
+  assert.match(renderComposer, /id: 'ch-pane-name-btn'/, 'composer prompt strip includes #ch-pane-name-btn');
+  assert.match(cssSource, /\.ch-cta\.ch-name-bar\{/, 'chat.css styles .ch-cta.ch-name-bar');
 });

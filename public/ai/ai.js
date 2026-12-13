@@ -679,7 +679,7 @@
 .cai-grip{position:absolute;left:-6px;top:0;bottom:0;width:12px;cursor:ew-resize;touch-action:none;z-index:3}
 .cai-grip::after{content:"";position:absolute;left:4px;top:50%;width:4px;height:48px;margin-top:-24px;border-radius:3px;background:var(--line-strong);opacity:0;transition:opacity .15s}
 .cai-grip:hover::after,.cai-grip:focus-visible::after,.cai-drawer[data-resizing] .cai-grip::after{opacity:1}
-.cai-grip:focus-visible{outline:none}
+.cai-grip:focus-visible{outline:2px solid var(--accent-2);outline-offset:-2px}
 .cai-head{display:flex;align-items:center;gap:11px;padding:14px 10px 10px 16px}
 .cai-orb{flex:none;width:34px;height:34px;border-radius:11px;display:grid;place-items:center;font-size:15px;line-height:1;color:var(--gold);background:radial-gradient(130% 130% at 22% 12%,var(--gold-soft),var(--accent-soft) 72%);box-shadow:inset 0 0 0 1px color-mix(in srgb,var(--gold) 20%,transparent)}
 .cai-id{flex:1;min-width:0;display:grid;justify-items:start}
@@ -897,15 +897,58 @@
       <div class="cai-field" data-for="custom"><label for="cai-custom-model">模型 ID</label><div class="cai-key"><input id="cai-custom-model" type="text" name="customModel" list="cai-models" placeholder="填好 key 后点「获取模型列表」" value="${esc(s.models.custom)}" autocomplete="off" spellcheck="false"><button type="button" class="cai-btn" data-act="models">获取模型列表</button></div><datalist id="cai-models"></datalist></div>
       <div class="cai-field" data-for="key"><label for="cai-api-key">API key</label><div class="cai-key"><input id="cai-api-key" type="password" name="key" autocomplete="off" spellcheck="false"><button type="button" class="cai-btn" data-act="reveal" aria-pressed="false">显示</button></div><a data-keyurl target="_blank" rel="noopener noreferrer" style="font-size:12px;color:var(--accent-text)"></a></div>
       <label class="cai-check" data-for="key"><input type="checkbox" name="remember" ${s.remember ? 'checked' : ''}><span>在这台设备上记住 key（存入本浏览器的 localStorage）。不勾选时，关掉标签页后 key 即清除。公用电脑请不要勾选。</span></label>
-      <div class="cai-status" role="status" aria-live="polite"></div>
+      <div class="cai-status" id="cai-settings-status" role="status" aria-live="polite"></div>
       <div class="cai-actions"><button type="button" class="cai-btn" data-act="test">测试连接</button><button type="button" class="cai-btn danger" data-act="clear">清除 key</button><span class="cai-sp"></span><button type="button" class="cai-btn" data-act="cancel">取消</button><button type="submit" class="cai-btn primary" data-act="save">保存</button></div>
       <div class="cai-fineprint">费用由你的服务商账户结算。参考价（美元 / 百万 token，输入 / 输出）：Muse Wonder 1.0 为 4 / 20，Muse Spark 1.3 为 1.25 / 4.25；DeepSeek 以官方价目为准。实验室里的「提出候选」每轮约 1 万 token。</div>
     </form>`;
     const f = dialog.querySelector('form');
     const status = dialog.querySelector('.cai-status');
     const setStatus = (text, tone = '') => { status.textContent = text; status.dataset.tone = tone; };
+    const bindFieldError = (inputEl, msgEl, text, opts = {}) => {
+      if (window.MolAstriaWidgets?.bindFieldError) {
+        window.MolAstriaWidgets.bindFieldError(inputEl, msgEl, text, opts);
+        return;
+      }
+      if (msgEl && text != null) msgEl.textContent = String(text);
+      if (inputEl) {
+        inputEl.setAttribute('aria-invalid', 'true');
+        if (msgEl?.id) {
+          const cur = (inputEl.getAttribute('aria-describedby') || '').split(/\s+/).filter(Boolean);
+          if (!cur.includes(msgEl.id)) cur.push(msgEl.id);
+          inputEl.setAttribute('aria-describedby', cur.join(' '));
+        }
+        const onEdit = () => {
+          inputEl.removeAttribute('aria-invalid');
+          if (msgEl?.id) {
+            const kept = (inputEl.getAttribute('aria-describedby') || '').split(/\s+/).filter((id) => id && id !== msgEl.id);
+            if (kept.length) inputEl.setAttribute('aria-describedby', kept.join(' '));
+            else inputEl.removeAttribute('aria-describedby');
+          }
+          inputEl.removeEventListener('input', onEdit);
+          inputEl.removeEventListener('change', onEdit);
+        };
+        inputEl.addEventListener('input', onEdit);
+        inputEl.addEventListener('change', onEdit);
+        if (opts.focus) inputEl.focus();
+      }
+    };
+    const clearFieldErrors = (formEl) => {
+      if (window.MolAstriaWidgets?.clearFieldErrors) {
+        window.MolAstriaWidgets.clearFieldErrors(formEl);
+        return;
+      }
+      for (const el of formEl.querySelectorAll('[aria-invalid="true"]')) {
+        el.removeAttribute('aria-invalid');
+        if (status.id) {
+          const kept = (el.getAttribute('aria-describedby') || '').split(/\s+/).filter((id) => id && id !== status.id);
+          if (kept.length) el.setAttribute('aria-describedby', kept.join(' '));
+          else el.removeAttribute('aria-describedby');
+        }
+      }
+    };
     const current = () => f.provider.value;
     const sync = () => {
+      clearFieldErrors(f);
       const id = current(), p = PROVIDERS[id];
       f.model.innerHTML = p.models.map(([v, l]) => `<option value="${esc(v)}" ${v === s.models[id] ? 'selected' : ''}>${esc(l)}</option>`).join('') || '<option value="">（在下方填写模型 ID）</option>';
       f.model.disabled = !p.models.length;
@@ -955,7 +998,13 @@
       if (act === 'reveal') { f.key.type = f.key.type === 'password' ? 'text' : 'password'; e.target.textContent = f.key.type === 'password' ? '显示' : '隐藏'; e.target.setAttribute('aria-pressed', String(f.key.type === 'text')); return; }
       if (act === 'clear') { f.key.value = ''; const id = current(); save(s, { [id]: '' }); setStatus('已清除这个服务商的 key。', 'ok'); return; }
       if (act === 'models') {
-        if (!f.customBase.value.trim()) { setStatus('先选服务商或填写接口地址。', 'err'); return; }
+        clearFieldErrors(f);
+        if (!f.customBase.value.trim()) {
+          const errMsg = '先选服务商或填写接口地址。';
+          setStatus(errMsg, 'err');
+          bindFieldError(f.customBase, status, errMsg, { focus: true });
+          return;
+        }
         setStatus('正在获取模型列表…');
         try {
           const ids = await listModels(f.customBase.value, f.key.value.trim() || keyFor(s, 'custom'));
@@ -966,6 +1015,7 @@
         return;
       }
       if (act === 'test') {
+        clearFieldErrors(f);
         save(s, collect());
         setStatus('正在测试…');
         try {
@@ -976,13 +1026,23 @@
     });
     f.addEventListener('submit', (e) => {
       e.preventDefault();
+      clearFieldErrors(f);
       const keys = collect();
-      if (s.provider === 'custom' && (!s.customBase || !s.models.custom)) { setStatus('自定义接口需要填写接口地址和模型 ID。', 'err'); return; }
+      if (s.provider === 'custom' && (!s.customBase || !s.models.custom)) {
+        const errMsg = '自定义接口需要填写接口地址和模型 ID。';
+        setStatus(errMsg, 'err');
+        let first = null;
+        if (!s.customBase) { bindFieldError(f.customBase, status, errMsg); first = f.customBase; }
+        if (!s.models.custom) { bindFieldError(f.customModel, status, errMsg, { announce: !first }); first = first || f.customModel; }
+        first?.focus();
+        return;
+      }
       // With a Pro account a provider without a key would quietly fall back to the hosted quota on the next read
       // (see settings()), which looks like the switch did nothing: say so instead of saving.
       if (PROVIDERS.hosted && !PROVIDERS[s.provider].proxy && s.provider !== 'custom' && !keys[s.provider] && !keyFor(s)) {
-        setStatus(`${PROVIDERS[s.provider].label} 要用你自己的 API key。不想填 key，就选「MolAstria 托管」，托管额度使用 V4.1 Flash-1017。`, 'err');
-        f.key.focus();
+        const errMsg = `${PROVIDERS[s.provider].label} 要用你自己的 API key。不想填 key，就选「MolAstria 托管」，托管额度使用 V4.1 Flash-1017。`;
+        setStatus(errMsg, 'err');
+        bindFieldError(f.key, status, errMsg, { focus: true });
         return;
       }
       save(s, keys);
@@ -1072,13 +1132,21 @@
     setTimeout(() => { if (!film) { f.el.hidden = true; f.el.innerHTML = ''; } }, 480);
   }
 
-  let drawerDlg = null;
+  const mobileDrawerMQ = matchMedia('(max-width:560px)');
+  const isMobileDrawer = () => mobileDrawerMQ.matches;
+  const syncDrawerModal = () => { if (drawer) drawer.setAttribute('aria-modal', String(isMobileDrawer())); };
+  mobileDrawerMQ.addEventListener?.('change', syncDrawerModal);
+  addEventListener('resize', syncDrawerModal);
+
+  let drawerDlg = null, mascotsDlg = null;
   function ensureDrawerDialog() {
-    if (drawerDlg || !window.MolAstriaDialog?.create) return drawerDlg;
-    drawerDlg = window.MolAstriaDialog.create({
+    const DC = window.MolAstriaDialogController || window.MolAstriaDialog;
+    if (drawerDlg || !DC?.create) return drawerDlg;
+    drawerDlg = DC.create({
       getPanel: () => drawer,
       isOpen: () => !!drawer && drawer.dataset.open === 'true',
       onClose: (focusBack) => closeDrawer(focusBack),
+      modal: isMobileDrawer,
       trigger: () => document.getElementById('cr-ai'),
       controlsId: 'cai-drawer',
       dismissOnOutsideClick: false,
@@ -1092,6 +1160,24 @@
     });
     return drawerDlg;
   }
+  function ensureMascotsDialog() {
+    const DC = window.MolAstriaDialogController || window.MolAstriaDialog;
+    if (mascotsDlg || !DC?.create || !drawer) return mascotsDlg;
+    mascotsDlg = DC.create({
+      getPanel: () => drawer?.querySelector('.cai-mascots'),
+      isOpen: () => {
+        const m = drawer?.querySelector('.cai-mascots');
+        return !!m && !m.hidden;
+      },
+      onClose: (focusBack) => toggleMascots(false, focusBack),
+      modal: true,
+      trigger: () => drawer?.querySelector('.cai-orb-btn'),
+      controlsId: 'cai-mascots',
+      dismissOnOutsideClick: false,
+      dismissOnFocusOut: false,
+    });
+    return mascotsDlg;
+  }
 
   function buildDrawer() {
     installStyles();
@@ -1099,9 +1185,9 @@
     drawer.id = 'cai-drawer';
     drawer.className = 'cai-drawer';
     drawer.setAttribute('role', 'dialog');
-    drawer.setAttribute('aria-modal', 'false');
+    syncDrawerModal();
     drawer.setAttribute('aria-labelledby', 'cai-title');
-    drawer.innerHTML = `<div class="cai-grip" role="separator" aria-orientation="vertical" aria-label="拖动调整宽度" title="拖动调整宽度，双击恢复默认" tabindex="0"></div><div class="cai-head"><button type="button" class="cai-orb cai-orb-btn" data-act="mascot" data-mascot="${mascotOf().id}" aria-haspopup="dialog" aria-expanded="false" title="更换助手的形象" aria-label="更换助手的形象">${mascotSvg()}</button><div class="cai-mascots" role="dialog" aria-labelledby="cai-mascots-title" hidden translate="no"></div><div class="cai-id"><h2 id="cai-title">AI 研究助手</h2><button type="button" class="cai-chip" data-act="settings" title="切换服务商或模型"><span></span>${svgIcon(ICON.caret, 14)}</button></div><div class="cai-tools"><button type="button" class="cai-ib" data-act="clear" title="清空对话" aria-label="清空对话">${svgIcon(ICON.reset)}</button><button type="button" class="cai-ib" data-act="settings" title="AI 设置" aria-label="AI 设置">${svgIcon(ICON.tune)}</button><button type="button" class="cai-ib" data-act="close" title="关闭" aria-label="关闭">${svgIcon(ICON.close)}</button></div></div>
+    drawer.innerHTML = `<div class="cai-grip" role="separator" aria-orientation="vertical" aria-label="拖动调整宽度" title="拖动调整宽度，双击恢复默认" tabindex="0"></div><div class="cai-head"><button type="button" class="cai-orb cai-orb-btn" data-act="mascot" data-mascot="${mascotOf().id}" aria-haspopup="dialog" aria-expanded="false" aria-controls="cai-mascots" title="更换助手的形象" aria-label="更换助手的形象">${mascotSvg()}</button><div class="cai-mascots" id="cai-mascots" role="dialog" aria-modal="true" aria-labelledby="cai-mascots-title" hidden translate="no"></div><div class="cai-id"><h2 id="cai-title">AI 研究助手</h2><button type="button" class="cai-chip" data-act="settings" title="切换服务商或模型"><span></span>${svgIcon(ICON.caret, 14)}</button></div><div class="cai-tools"><button type="button" class="cai-ib" data-act="clear" title="清空对话" aria-label="清空对话">${svgIcon(ICON.reset)}</button><button type="button" class="cai-ib" data-act="settings" title="AI 设置" aria-label="AI 设置">${svgIcon(ICON.tune)}</button><button type="button" class="cai-ib" data-act="close" title="关闭" aria-label="关闭">${svgIcon(ICON.close)}</button></div></div>
       <div class="cai-modes" role="tablist" aria-label="提问方式"><button type="button" role="tab" id="cai-tab-catalog" data-mode="catalog" aria-controls="cai-panel" aria-selected="true" tabindex="0">问目录（带出处）</button><button type="button" role="tab" id="cai-tab-free" data-mode="free" aria-controls="cai-panel" aria-selected="false" tabindex="-1">自由提问</button></div>
       <div class="cai-panel" id="cai-panel" role="tabpanel" aria-labelledby="cai-tab-catalog"><div class="cai-log" id="cai-log" role="log" aria-live="off"></div></div>
       <div class="cai-log-status cai-sr" role="status" aria-live="polite" aria-atomic="true"></div>
@@ -1155,7 +1241,20 @@
     drawer.addEventListener('keydown', (e) => {
       const menu = drawer.querySelector('.cai-mascots');
       if (menu.hidden) return;
-      if (e.key === 'Escape') { e.stopPropagation(); toggleMascots(false); drawer.querySelector('.cai-orb-btn').focus(); return; }
+      if (!mascotsDlg) {
+        if (e.key === 'Escape') { e.preventDefault(); e.stopPropagation(); toggleMascots(false, true); return; }
+        if (e.key === 'Tab') {
+          const focusables = [...menu.querySelectorAll('a[href], button:not([disabled]), input:not([disabled]), [tabindex]:not([tabindex="-1"])')].filter((el) => !el.hidden && el.offsetParent !== null);
+          if (focusables.length) {
+            const idx = focusables.indexOf(document.activeElement);
+            if (idx < 0 || (e.shiftKey ? idx === 0 : idx === focusables.length - 1)) {
+              e.preventDefault();
+              focusables[e.shiftKey ? focusables.length - 1 : 0].focus({ preventScroll: true });
+            }
+          }
+          return;
+        }
+      }
       const opts = [...menu.querySelectorAll('[data-mascot-pick]')], i = opts.indexOf(document.activeElement);
       if (i < 0) return;
       let nextIdx = -1;
@@ -1253,25 +1352,37 @@
     const status = drawer.querySelector('.cai-tray-status');
     if (status) status.textContent = note || '';
   }
-  function toggleMascots(open) {
+  function toggleMascots(open, restoreFocus = false) {
     const menu = drawer?.querySelector('.cai-mascots'), btn = drawer?.querySelector('.cai-orb-btn');
     if (!menu) return;
     const show = open ?? menu.hidden;
+    if (show === !menu.hidden) return;
     if (show) {
       const en = document.documentElement.lang === 'en';
       menu.innerHTML = `<p class="cai-mascots-h" id="cai-mascots-title">${en ? 'Who keeps you company?' : '选一位陪你做研究的伙伴'}</p><div class="cai-mascots-grid" role="radiogroup" aria-labelledby="cai-mascots-title">${MASCOTS.map((m) => `<button type="button" role="radio" aria-checked="${m.id === mascot}" tabindex="${m.id === mascot ? '0' : '-1'}" data-mascot-pick="${m.id}"><span class="cai-orb" data-mascot="${m.id}" aria-hidden="true">${mascotSvg(m.id)}</span><b>${en ? m.en : m.zh}</b><small>${m.note[en ? 1 : 0]}</small></button>`).join('')}</div><div class="cai-intro-row"><label><input type="checkbox" data-intro-toggle ${introOn() ? 'checked' : ''}><span>${en ? 'Entrance animation when the panel opens' : '打开面板时的进场动画'}</span></label><button type="button" data-intro-play>${en ? 'Play once' : '看一遍'}</button></div>`;
     }
     menu.hidden = !show;
-    btn?.setAttribute('aria-expanded', String(show));
-    if (show) (menu.querySelector('[aria-checked=true]') || menu.querySelector('button')).focus({ preventScroll: true });
+    const mDlg = ensureMascotsDialog();
+    if (show) {
+      const target = menu.querySelector('[aria-checked=true]') || menu.querySelector('button');
+      if (mDlg) mDlg.open(btn, target);
+      else {
+        btn?.setAttribute('aria-expanded', 'true');
+        target?.focus({ preventScroll: true });
+      }
+    } else if (mDlg) {
+      mDlg.close(restoreFocus);
+    } else {
+      btn?.setAttribute('aria-expanded', 'false');
+      if (restoreFocus && btn?.isConnected) btn.focus({ preventScroll: true });
+    }
   }
   function chooseMascot(id) {
     mascot = mascotOf(id).id;
     safe(() => (mascot === 'astra' ? localStorage.removeItem(MASCOT_KEY) : localStorage.setItem(MASCOT_KEY, mascot)));
     // every face in the panel changes at once
     for (const el of drawer.querySelectorAll('.cai-orb:not(.cai-mascots .cai-orb)')) { el.dataset.mascot = mascot; el.innerHTML = mascotSvg(); }
-    toggleMascots(false);
-    drawer.querySelector('.cai-orb-btn').focus({ preventScroll: true });
+    toggleMascots(false, true);
   }
   // Drag the left edge (or use ←/→ on it) to change the drawer's width; double-click restores 460 px.
   const WIDTH_KEY = 'chemhub-ai-width', DEFAULT_W = 460, MIN_W = 340;
@@ -1509,6 +1620,7 @@
     const opening = drawer.dataset.open !== 'true';
     if (opening || !drawer.contains(document.activeElement)) lastFocus = document.activeElement;
     drawer.dataset.open = 'true';
+    syncDrawerModal();
     const dlg = ensureDrawerDialog();
     const aiTrigger = document.getElementById('cr-ai');
     if (dlg) {
@@ -1529,6 +1641,7 @@
   }
   function closeDrawer(restoreFocus = true) {
     if (!drawer || drawer.dataset.open !== 'true') return;
+    toggleMascots(false, false);
     endFilm({ focusInput: false });
     drawer.dataset.open = 'false';
     if (drawerDlg) {

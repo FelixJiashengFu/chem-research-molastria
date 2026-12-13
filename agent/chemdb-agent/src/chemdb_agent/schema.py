@@ -20,7 +20,7 @@ from typing import Any
 from ase import Atoms
 from ase.io import read as ase_read
 from ase.io.extxyz import write_extxyz
-from pydantic import BaseModel, ConfigDict, Field, field_validator, model_validator
+from pydantic import BaseModel, ConfigDict, Field, PrivateAttr, model_validator
 
 from chemdb_agent import units
 
@@ -71,7 +71,9 @@ class Source(BaseModel):
 class UnifiedRecord(BaseModel):
     """跨库统一记录。能量 eV、长度 Å、力 eV/Å、应力 eV/Å³。"""
 
-    model_config = ConfigDict(extra="forbid")
+    model_config = ConfigDict(extra="forbid", frozen=True)
+
+    _parsed_atoms: tuple[str, Atoms] | None = PrivateAttr(default=None)
 
     record_id: str = Field(..., pattern=r"^[^:\s]+:[^:\s].*$", description="来源:原始ID，如 mp:mp-149")
     structure: str = Field(..., description="extxyz 文本（单个构型，坐标 Å）")
@@ -119,16 +121,23 @@ class UnifiedRecord(BaseModel):
             **kwargs,
         )
 
+    def _get_atoms(self) -> Atoms:
+        cached = self._parsed_atoms
+        if cached is not None and cached[0] == self.structure:
+            return cached[1]
+        atoms = _parse_extxyz_frames(self.structure)[0]
+        object.__setattr__(self, "_parsed_atoms", (self.structure, atoms))
+        return atoms
+
     @property
     def atoms(self) -> Atoms:
         """结构对应的 ASE Atoms（坐标 Å）。构造时已校验，此处必能解析。"""
-        images = _parse_extxyz_frames(self.structure)
-        return images[0]
+        return self._get_atoms().copy()
 
     @property
     def is_periodic(self) -> bool:
         """是否有任一方向的周期性。"""
-        return bool(self.atoms.get_pbc().any())
+        return bool(self._get_atoms().get_pbc().any())
 
     @property
     def mix_key(self) -> str:
@@ -149,22 +158,18 @@ class UnifiedRecord(BaseModel):
 
     # -- 校验 ------------------------------------------------------------
 
-    @field_validator("structure")
-    @classmethod
-    def _structure_must_be_single_extxyz(cls, v: str) -> str:
+    @model_validator(mode="after")
+    def _check_consistency(self) -> "UnifiedRecord":
         try:
-            images = _parse_extxyz_frames(v)
+            images = _parse_extxyz_frames(self.structure)
         except Exception as e:
             raise ValueError(f"structure 不是合法 extxyz：{e}") from e
         if len(images) != 1:
             raise ValueError(f"structure 必须恰好包含 1 个构型，实际 {len(images)} 个")
-        if len(images[0]) == 0:
+        atoms = images[0]
+        if len(atoms) == 0:
             raise ValueError("structure 不包含任何原子")
-        return v
-
-    @model_validator(mode="after")
-    def _check_consistency(self) -> "UnifiedRecord":
-        atoms = self.atoms  # structure 字段校验已保证可解析
+        object.__setattr__(self, "_parsed_atoms", (self.structure, atoms))
         natoms = len(atoms)
         if self.forces is not None:
             if len(self.forces) != natoms or any(len(f) != 3 for f in self.forces):
@@ -179,6 +184,6 @@ class UnifiedRecord(BaseModel):
             raise ValueError("energy 与 energy_type 必须同有同无")
         if self.energy_correction is not None and self.energy is None:
             raise ValueError("energy_correction 需要 energy 非空")
-        if not self.is_periodic and (self.charge is None or self.multiplicity is None):
+        if not bool(atoms.get_pbc().any()) and (self.charge is None or self.multiplicity is None):
             raise ValueError("分子（无周期性）必须给出 charge 与 multiplicity")
         return self

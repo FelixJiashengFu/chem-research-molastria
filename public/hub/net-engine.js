@@ -25,10 +25,119 @@
   const TYPE_RANK = { tutorial: 3, database: 3, software: 3, handbook: 3, tool: 2, qa: 2, paper: 2, preprint: 2, repo: 2, resource: 1, discipline: 0, archive: 1, job: 0, conference: 0, announcement: 0 };
 
   const HAN = /[㐀-鿿]/;
-  const norm = (s) => String(s ?? '').normalize('NFKC').toLowerCase().replace(/\s+/g, ' ').trim();
-  const latinTokens = (s) => s.split(/[^a-z0-9+]+/).filter(Boolean);
+  const NEED_NFKC = /[^\x00-\x7f\u4e00-\u9fff\u00b7\u2010\u3001\u3002\u300a\u300b\u300c\u300d\u3010\u3011\u2013\u2014\u2018\u2019\u201c\u201d]/;
+  const REAL_NFKC = /[^\x00-\x7f\u4e00-\u9fff\u00b7\u2010\u3000-\u3002\u300a\u300b\u300c\u300d\u3010\u3011\u2013\u2014\u2018\u2019\u201c\u201d\u2026\uff01-\uff5e]/;
+  const FW_RE = /[\u3000\u2026\uff01-\uff5e]/g;
+  const mapFw = (ch) => {
+    const c = ch.charCodeAt(0);
+    if (c === 0x2026) return '...';
+    if (c === 0x3000) return ' ';
+    return String.fromCharCode(c - 0xfee0);
+  };
+  const WS_INNER = /[\t\n\r\f\v\u00a0\u1680\u2000-\u200a\u2028\u2029\u202f\u205f\u3000\ufeff]| {2}/;
+  const HTML_ENTITIES = { '&nbsp;': ' ', '&amp;': '&', '&lt;': '<', '&gt;': '>', '&quot;': '"', '&#39;': "'" };
+  const HTML_ENTITY_RE = /&(?:nbsp|amp|lt|gt|quot|#39);/g;
+  const NAME_RE = /[A-Za-z][A-Za-z0-9-]*[A-Za-z0-9]|[A-Za-z]{2,}/g;
+  const normNfkcClean = (s) => {
+    if (!REAL_NFKC.test(s)) {
+      const t = s.replace(FW_RE, mapFw).toLowerCase();
+      if (s.indexOf('\u3000') !== -1) return t.replace(/\s+/g, ' ').trim();
+      return t;
+    }
+    let t = s.normalize('NFKC').toLowerCase();
+    const len = t.length;
+    if (len && (t.charCodeAt(0) <= 32 || t.charCodeAt(len - 1) <= 32)) t = t.trim();
+    return WS_INNER.test(t) ? t.replace(/\s+/g, ' ').trim() : t;
+  };
+  const normNfkc = (s) => {
+    let t = (!REAL_NFKC.test(s) ? s.replace(FW_RE, mapFw) : s.normalize('NFKC')).toLowerCase();
+    const len = t.length;
+    if (len && (t.charCodeAt(0) <= 32 || t.charCodeAt(len - 1) <= 32)) t = t.trim();
+    return WS_INNER.test(t) ? t.replace(/\s+/g, ' ').trim() : t;
+  };
+  const norm = (s) => {
+    if (s == null || s === '') return '';
+    let t = typeof s === 'string' ? s : String(s);
+    if (NEED_NFKC.test(t)) return normNfkc(t);
+    t = t.toLowerCase();
+    const len = t.length;
+    if (len && (t.charCodeAt(0) <= 32 || t.charCodeAt(len - 1) <= 32)) t = t.trim();
+    return WS_INNER.test(t) ? t.replace(/\s+/g, ' ').trim() : t;
+  };
+  function latinTokens(s) {
+    const out = [];
+    let start = -1;
+    for (let i = 0; i < s.length; i++) {
+      const c = s.charCodeAt(i);
+      if ((c >= 97 && c <= 122) || (c >= 48 && c <= 57) || c === 43) {
+        if (start < 0) start = i;
+      } else if (start >= 0) {
+        out.push(s.slice(start, i));
+        start = -1;
+      }
+    }
+    if (start >= 0) out.push(s.slice(start));
+    return out;
+  }
+  function addLatinTokens(s, out) {
+    let start = -1;
+    for (let i = 0; i < s.length; i++) {
+      const c = s.charCodeAt(i);
+      if ((c >= 97 && c <= 122) || (c >= 48 && c <= 57) || c === 43) {
+        if (start < 0) start = i;
+      } else if (start >= 0) {
+        out.add(s.slice(start, i));
+        start = -1;
+      }
+    }
+    if (start >= 0) out.add(s.slice(start));
+    return out;
+  }
   const reEscape = (s) => s.replace(/[.*+?^${}()|[\]\\]/g, '\\$&');
-  const strip = (html) => String(html || '').replace(/<(script|style)[\s\S]*?<\/\1>/gi, ' ').replace(/<[^>]+>/g, ' ').replace(/&nbsp;/g, ' ').replace(/&amp;/g, '&').replace(/&lt;/g, '<').replace(/&gt;/g, '>').replace(/&quot;/g, '"').replace(/&#39;/g, "'").replace(/\s+/g, ' ').trim();
+  function stripTags(s) {
+    let out = '';
+    let pos = 0;
+    let lower = null;
+    while (pos < s.length) {
+      const lt = s.indexOf('<', pos);
+      if (lt < 0) { out += s.slice(pos); break; }
+      const c1 = s.charCodeAt(lt + 1);
+      if (c1 === 115 || c1 === 83) { // 's' or 'S'
+        const c2 = s.charCodeAt(lt + 2);
+        if (c2 === 99 || c2 === 67 || c2 === 116 || c2 === 84) { // 'c'/'C' (script) or 't'/'T' (style)
+          if (lower === null) lower = s.toLowerCase();
+          const tag = lower.startsWith('script', lt + 1) ? '</script>' : lower.startsWith('style', lt + 1) ? '</style>' : '';
+          if (tag) {
+            const close = lower.indexOf(tag, lt + tag.length - 2);
+            if (close >= 0) {
+              out += s.slice(pos, lt) + ' ';
+              pos = close + tag.length;
+              continue;
+            }
+          }
+        }
+      }
+      const gt = s.indexOf('>', lt + 1);
+      if (gt < 0) { out += s.slice(pos); break; }
+      if (gt === lt + 1) {
+        out += s.slice(pos, gt + 1);
+        pos = gt + 1;
+        continue;
+      }
+      out += s.slice(pos, lt) + ' ';
+      pos = gt + 1;
+    }
+    return out;
+  }
+  const strip = (html) => {
+    if (!html) return '';
+    let s = typeof html === 'string' ? html : String(html);
+    if (s.indexOf('<') !== -1) s = stripTags(s);
+    if (s.indexOf('&') !== -1) s = s.replace(HTML_ENTITY_RE, (m) => HTML_ENTITIES[m]);
+    const len = s.length;
+    if (len && (s.charCodeAt(0) <= 32 || s.charCodeAt(len - 1) <= 32)) s = s.trim();
+    return WS_INNER.test(s) ? s.replace(/\s+/g, ' ').trim() : s;
+  };
 
   /** Edit distance with transpositions, stopping early once it exceeds max. */
   function distance(a, b, max) {
@@ -47,42 +156,504 @@
     return prev[b.length];
   }
 
+  const EMPTY_SET = new Set();
+  class Doc {
+    constructor(i, id, title, excerpt, url, source, sources, type, tags, category, date, metric, authors, official, essay, raw) {
+      this.i = i;
+      this.id = id;
+      this.title = title;
+      this.excerpt = excerpt;
+      this.url = url;
+      this.source = source;
+      this.sources = sources;
+      this.type = type;
+      this.tags = tags;
+      this.category = category;
+      this.date = date;
+      this.metric = metric;
+      this.authors = authors;
+      this.official = official;
+      this.essay = essay;
+      this.raw = raw;
+      this.low = null;
+      this.ents = new Map();
+      this.autoTags = false;
+      this.tagSet = EMPTY_SET;
+    }
+    get tok() {
+      const t = {
+        title: addLatinTokens(this.low.title, new Set()),
+        tags: addLatinTokens(this.low.tags, new Set()),
+        body: addLatinTokens(this.low.body, new Set()),
+      };
+      Object.defineProperty(this, 'tok', { value: t, writable: true, enumerable: true, configurable: true });
+      return t;
+    }
+  }
+
+  const HAN_FLAGS = new Uint8Array(65536); // bit 1: han1Need, bit 2: han2First, bit 4: han2Second (cleared after each build)
+  const HAN2_TABLE = new Array(4096); // direct-mapped Han bigram lookup (cleared after each build)
+  const TOK_TABLE = new Array(8192); // direct-mapped token lookup (cleared after each build)
+  const TOK_COLLISION = {};
+  const IS_LATIN = new Uint8Array(128);
+  for (let c = 97; c <= 122; c++) IS_LATIN[c] = 1;
+  for (let c = 48; c <= 57; c++) IS_LATIN[c] = 1;
+  IS_LATIN[43] = 1; // '+'
+  function hashTok(s) {
+    let h = s.charCodeAt(0);
+    for (let i = 1; i < s.length; i++) h = (Math.imul(h, 31) + s.charCodeAt(i)) | 0;
+    return h;
+  }
+  function addDocTok(tokArr, di, tok) {
+    const cur = tokArr[di];
+    if (cur === undefined) tokArr[di] = tok;
+    else if (typeof cur === 'string') {
+      if (cur !== tok) { const st = new Set(); st.add(cur); st.add(tok); tokArr[di] = st; }
+    } else cur.add(tok);
+  }
+  function intersectIntoPool(a, b, poolSeen, stamp, pool) {
+    let i = 0, j = 0;
+    const la = a.length, lb = b.length;
+    while (i < la && j < lb) {
+      const da = a[i], db = b[j];
+      const ia = da.i, ib = db.i;
+      if (ia === ib) {
+        if (poolSeen[ia] !== stamp) { poolSeen[ia] = stamp; pool.push(da); }
+        i++; j++;
+      } else if (ia < ib) {
+        i++;
+      } else {
+        j++;
+      }
+    }
+  }
+  function scanLatin(s, d, tokArr, di, tokenDocs) {
+    const len = s.length;
+    let start = -1;
+    let h = 0;
+    let cur = undefined;
+    for (let i = 0; i < len; i++) {
+      const code = s.charCodeAt(i);
+      if (code < 128 && IS_LATIN[code] !== 0) {
+        if (start < 0) { start = i; h = code; }
+        else h = (Math.imul(h, 31) + code) | 0;
+      } else if (start >= 0) {
+        const entry = TOK_TABLE[h & 8191];
+        if (entry !== undefined) {
+          let tok, list;
+          if (entry !== TOK_COLLISION) {
+            if (i - start === entry.len && s.startsWith(entry.tok, start)) { tok = entry.tok; list = entry.list; }
+          } else {
+            tok = s.slice(start, i);
+            list = tokenDocs.get(tok);
+          }
+          if (list !== undefined) {
+            if (cur === undefined) cur = tok;
+            else if (typeof cur === 'string') { if (cur !== tok) { const st = new Set(); st.add(cur); st.add(tok); cur = st; } }
+            else cur.add(tok);
+            if (list[list.length - 1] !== d) list.push(d);
+          }
+        }
+        start = -1;
+      }
+    }
+    if (start >= 0) {
+      const entry = TOK_TABLE[h & 8191];
+      if (entry !== undefined) {
+        let tok, list;
+        if (entry !== TOK_COLLISION) {
+          if (len - start === entry.len && s.startsWith(entry.tok, start)) { tok = entry.tok; list = entry.list; }
+        } else {
+          tok = s.slice(start);
+          list = tokenDocs.get(tok);
+        }
+        if (list !== undefined) {
+          if (cur === undefined) cur = tok;
+          else if (typeof cur === 'string') { if (cur !== tok) { const st = new Set(); st.add(cur); st.add(tok); cur = st; } }
+          else cur.add(tok);
+          if (list[list.length - 1] !== d) list.push(d);
+        }
+      }
+    }
+    if (cur !== undefined) tokArr[di] = cur;
+  }
+  function scanHan(s, d, han1Docs, han2Docs) {
+    const len = s.length;
+    const last = len - 1;
+    for (let i = 0; i < len; i++) {
+      const code = s.charCodeAt(i);
+      const fl = HAN_FLAGS[code];
+      if ((fl & 3) !== 0) {
+        if ((fl & 1) !== 0) {
+          const list = han1Docs.get(code);
+          if (list[list.length - 1] !== d) list.push(d);
+        }
+        if ((fl & 2) !== 0 && i < last) {
+          const c1 = s.charCodeAt(i + 1);
+          if ((HAN_FLAGS[c1] & 4) !== 0) {
+            const key = (code << 16) | c1;
+            const entry = HAN2_TABLE[key & 4095];
+            if (entry !== undefined) {
+              let list;
+              if (entry !== TOK_COLLISION) {
+                if (entry.key === key) list = entry.list;
+              } else {
+                list = han2Docs.get(key);
+              }
+              if (list !== undefined && list[list.length - 1] !== d) list.push(d);
+            }
+          }
+        }
+      }
+    }
+  }
+
+  function buildItemDocs(items, docs, titleHasHanArr, tagInfo, normCatCache, categories, officialDocs) {
+    const excerptCount = new Map();
+    for (let i = 0; i < items.length; i++) {
+      const ex = items[i].excerpt;
+      if (ex) excerptCount.set(ex, (excerptCount.get(ex) || 0) + 1);
+    }
+    const strippedExcerptCache = new Map();
+    for (let i = 0; i < items.length; i++) {
+      const it = items[i];
+      const official = it.source === 'resdir' || (it.origins ? it.origins.includes('atlas') : false);
+      const tags = it.tags || [];
+      const title = strip(it.title);
+      let cleanExcerpt = '';
+      let bodyExcerpt = '';
+      if (it.excerpt) {
+        const cnt = excerptCount.get(it.excerpt);
+        if (cnt > 1) {
+          cleanExcerpt = strippedExcerptCache.get(it.excerpt);
+          if (cleanExcerpt === undefined) {
+            cleanExcerpt = strip(it.excerpt);
+            strippedExcerptCache.set(it.excerpt, cleanExcerpt);
+          }
+        } else {
+          cleanExcerpt = strip(it.excerpt);
+        }
+        // An excerpt repeated across many entries is a crawler note, not content.
+        if (cnt < 5) bodyExcerpt = cleanExcerpt;
+      }
+      const cat = it.category || '';
+      const auth = it.authors || '';
+      const sids = it.sourceIds;
+      let srcs;
+      if (!sids || !sids.length) srcs = [it.source];
+      else if (sids.length === 1) srcs = [sids[0]];
+      else if (sids.length === 2) srcs = sids[0] === sids[1] ? [sids[0]] : [sids[0], sids[1]];
+      else srcs = [...new Set(sids)];
+      const rawBody = `${bodyExcerpt} ${cat} ${auth}`;
+      const tlen = tags.length;
+      let lowTags = '';
+      let rawTags = '';
+      let tagSet = EMPTY_SET;
+      let essay = false;
+      if (tlen === 1) {
+        const rawTag = tags[0];
+        rawTags = rawTag;
+        if (rawTag === '站长随笔') essay = true;
+        let info = tagInfo.get(rawTag);
+        if (info === undefined) {
+          const nt = norm(rawTag);
+          info = { raw: rawTag, norm: nt, count: 1, toks: latinTokens(nt), singleSet: new Set([nt]), needToks: null, hasHan: false, hanLists: null };
+          tagInfo.set(rawTag, info);
+        } else {
+          info.count++;
+        }
+        lowTags = info.norm;
+        tagSet = info.singleSet;
+      } else if (tlen > 1) {
+        tagSet = new Set();
+        let hasEmpty = false;
+        for (let ti = 0; ti < tlen; ti++) {
+          const rawTag = tags[ti];
+          if (rawTag === '站长随笔') essay = true;
+          let info = tagInfo.get(rawTag);
+          if (info === undefined) {
+            const nt = norm(rawTag);
+            info = { raw: rawTag, norm: nt, count: 1, toks: latinTokens(nt), singleSet: new Set([nt]), needToks: null, hasHan: false, hanLists: null };
+            tagInfo.set(rawTag, info);
+          } else {
+            info.count++;
+          }
+          const nt = info.norm;
+          if (!nt) hasEmpty = true;
+          tagSet.add(nt);
+          if (ti === 0) { rawTags = rawTag; lowTags = nt; }
+          else { rawTags += ' | ' + rawTag; lowTags += ' | ' + nt; }
+        }
+        if (hasEmpty) lowTags = lowTags.replace(/\s+/g, ' ').trim();
+      }
+      const d = new Doc(
+        i, it.id, title, cleanExcerpt, it.url || '', it.source, srcs, it.type || 'resource',
+        tags, cat, it.date || '', it.metric || '', auth,
+        official, essay,
+        { title, tags: rawTags, body: rawBody },
+      );
+      const lowTitle = !title ? '' : !NEED_NFKC.test(title) ? title.toLowerCase() : normNfkcClean(title);
+      let lowBody;
+      if (!cat && !auth) {
+        lowBody = !bodyExcerpt ? '' : !NEED_NFKC.test(bodyExcerpt) ? bodyExcerpt.toLowerCase() : normNfkcClean(bodyExcerpt);
+      } else {
+        let lowCat = '';
+        if (cat) {
+          lowCat = normCatCache.get(cat);
+          if (lowCat === undefined) { lowCat = norm(cat); normCatCache.set(cat, lowCat); }
+        }
+        const lowAuth = auth ? norm(auth) : '';
+        const joined = bodyExcerpt
+          ? (lowCat ? (lowAuth ? `${bodyExcerpt} ${lowCat} ${lowAuth}` : `${bodyExcerpt} ${lowCat}`) : (lowAuth ? `${bodyExcerpt} ${lowAuth}` : bodyExcerpt))
+          : (lowCat ? (lowAuth ? `${lowCat} ${lowAuth}` : lowCat) : lowAuth);
+        lowBody = !joined ? '' : !NEED_NFKC.test(joined) ? joined.toLowerCase() : normNfkcClean(joined);
+      }
+      d.low = { title: lowTitle, tags: lowTags, body: lowBody };
+      const th = HAN.test(title) ? 1 : 0;
+      titleHasHanArr[i] = th;
+      // English entries get their topic tags from keyword rules over their own text (maintenance/crawler.py):
+      // for them only a whole tag counts as a mention, not a name inside a tag label (VASP in "VASP/第一性原理", 碳环 in "碳环与材料").
+      d.autoTags = !official && !th;
+      d.tagSet = tagSet;
+      if (official) {
+        officialDocs.push(d);
+        if (cat) categories.add(cat);
+      }
+      docs[i] = d;
+    }
+  }
+  function indexDocs(docs, titleHasHanArr, tagInfo, tagDocs, catDocs, normTagDocs, tokenDocs, han1Docs, han2Docs, docHanMask, docTokTitle, docTokTags, docTokBody, hasTokens, hasHan, hasNormTag) {
+    for (let di = 0; di < docs.length; di++) {
+      const d = docs[di];
+      let mask = 0;
+      const notAutoTags = !d.autoTags;
+      for (let ti = 0; ti < d.tags.length; ti++) {
+        const t = d.tags[ti];
+        const tlist = tagDocs.get(t);
+        if (tlist !== undefined && tlist[tlist.length - 1] !== d) tlist.push(d);
+        if (notAutoTags) {
+          const info = tagInfo.get(t);
+          if (info !== undefined) {
+            const needToks = info.needToks;
+            if (needToks !== null) {
+              for (let j = 0; j < needToks.length; j++) {
+                const tok = needToks[j];
+                addDocTok(docTokTags, di, tok);
+                const list = tokenDocs.get(tok);
+                if (list[list.length - 1] !== d) list.push(d);
+              }
+            }
+            if (hasHan && info.hasHan) {
+              mask |= 2;
+              const hanLists = info.hanLists;
+              if (hanLists !== null) {
+                for (let j = 0; j < hanLists.length; j++) {
+                  const list = hanLists[j];
+                  if (list[list.length - 1] !== d) list.push(d);
+                }
+              }
+            }
+          }
+        }
+      }
+      if (d.category) {
+        const clist = catDocs.get(d.category);
+        if (clist !== undefined && clist[clist.length - 1] !== d) clist.push(d);
+      }
+      if (d.autoTags && hasNormTag) {
+        for (const t of d.tagSet) {
+          const nlist = normTagDocs.get(t);
+          if (nlist !== undefined && nlist[nlist.length - 1] !== d) nlist.push(d);
+        }
+      }
+      const lt = d.low.title;
+      if (lt.length) {
+        if (hasTokens) scanLatin(lt, d, docTokTitle, di, tokenDocs);
+        if (hasHan && (d.type === 'handbook' ? HAN.test(lt) : titleHasHanArr[di] !== 0)) { mask |= 1; scanHan(lt, d, han1Docs, han2Docs); }
+      }
+      const lb = d.low.body;
+      if (lb.length) {
+        if (hasTokens) scanLatin(lb, d, docTokBody, di, tokenDocs);
+        if (hasHan && HAN.test(lb)) { mask |= 4; scanHan(lb, d, han1Docs, han2Docs); }
+      }
+      docHanMask[di] = mask;
+    }
+  }
+  function matchEntities(entities, docs, entAliases, entMetas, tagDocs, catDocs, normTagDocs, tokenDocs, han1Docs, han2Docs, docHanMask, docTokTitle, docTokTags, docTokBody, hit) {
+    const poolSeen = new Int32Array(docs.length);
+    const pool = [];
+    for (let ei = 0; ei < entities.length; ei++) {
+      const ent = entities[ei];
+      const aliases = entAliases[ei];
+      const metas = entMetas[ei];
+      const tagEntity = ent.kind === 'topic' || ent.kind === 'category';
+      const stamp = ei + 1;
+      pool.length = 0;
+      if (tagEntity) {
+        const list = tagDocs.get(ent.name);
+        if (list) for (let j = 0; j < list.length; j++) { const d = list[j]; if (poolSeen[d.i] !== stamp) { poolSeen[d.i] = stamp; pool.push(d); } }
+      }
+      if (ent.kind === 'category') {
+        const list = catDocs.get(ent.name);
+        if (list) for (let j = 0; j < list.length; j++) { const d = list[j]; if (poolSeen[d.i] !== stamp) { poolSeen[d.i] = stamp; pool.push(d); } }
+      }
+      for (let ai = 0; ai < aliases.length; ai++) {
+        const a = aliases[ai];
+        const meta = metas[ai];
+        if (meta.han) {
+          if (meta.han1) {
+            const docsForHan = han1Docs.get(meta.hanKey);
+            if (docsForHan && docsForHan.length) for (let j = 0; j < docsForHan.length; j++) { const d = docsForHan[j]; if (poolSeen[d.i] !== stamp) { poolSeen[d.i] = stamp; pool.push(d); } }
+          } else {
+            const l1 = han2Docs.get(meta.hanKey);
+            if (l1 && l1.length) {
+              if (meta.hanKey2) {
+                const l2 = han2Docs.get(meta.hanKey2);
+                if (l2 && l2.length) intersectIntoPool(l1, l2, poolSeen, stamp, pool);
+              } else {
+                for (let j = 0; j < l1.length; j++) { const d = l1[j]; if (poolSeen[d.i] !== stamp) { poolSeen[d.i] = stamp; pool.push(d); } }
+              }
+            }
+          }
+          const docsForTag = normTagDocs.get(a);
+          if (docsForTag && docsForTag.length) for (let j = 0; j < docsForTag.length; j++) { const d = docsForTag[j]; if (poolSeen[d.i] !== stamp) { poolSeen[d.i] = stamp; pool.push(d); } }
+        } else {
+          const toks = meta.toks;
+          if (toks.length === 1) {
+            const docsForTok = tokenDocs.get(toks[0]);
+            if (docsForTok && docsForTok.length) for (let j = 0; j < docsForTok.length; j++) { const d = docsForTok[j]; if (poolSeen[d.i] !== stamp) { poolSeen[d.i] = stamp; pool.push(d); } }
+          } else if (toks.length === 2) {
+            const l1 = tokenDocs.get(toks[0]);
+            const l2 = tokenDocs.get(toks[1]);
+            if (l1 && l1.length && l2 && l2.length) intersectIntoPool(l1, l2, poolSeen, stamp, pool);
+          } else if (toks.length > 2) {
+            let best1 = null, best2 = null;
+            for (let ti = 0; ti < toks.length; ti++) {
+              const list = tokenDocs.get(toks[ti]);
+              if (!list || !list.length) { best1 = null; break; }
+              if (!best1 || list.length < best1.length) { best2 = best1; best1 = list; }
+              else if (!best2 || list.length < best2.length) { best2 = list; }
+            }
+            if (best1 && best2) intersectIntoPool(best1, best2, poolSeen, stamp, pool);
+          }
+          const docsForTag = normTagDocs.get(a);
+          if (docsForTag && docsForTag.length) for (let j = 0; j < docsForTag.length; j++) { const d = docsForTag[j]; if (poolSeen[d.i] !== stamp) { poolSeen[d.i] = stamp; pool.push(d); } }
+        }
+      }
+      const entSimpleOk = !ent.cased && !OTHER_SENSE[ent.key];
+      const hadPreset = ent.docs.size > 0;
+      for (const d of pool) {
+        let w = 0;
+        if (tagEntity && d.tags.includes(ent.name)) w = 3;
+        else if (ent.kind === 'category' && d.category === ent.name) w = 2;
+        if (w < 3) {
+          const di = d.i;
+          const mask = docHanMask[di];
+          const titleHasHan = (mask & 1) !== 0;
+          const titleTok = docTokTitle[di];
+          const titleTokStr = typeof titleTok === 'string' ? titleTok : null;
+          const lt = d.low.title;
+          if (lt.length > 0) {
+            for (let ai = 0; ai < aliases.length; ai++) {
+              const m = metas[ai];
+              if (m.han) {
+                if (titleHasHan && lt.includes(aliases[ai])) { w = 3; break; }
+              } else if (titleTok !== undefined) {
+                const t0 = m.toks[0];
+                if (t0 !== undefined && (titleTokStr !== null ? titleTokStr === t0 : titleTok.has(t0))) {
+                  if ((entSimpleOk && m.simple) || hit(d, 'title', ent, aliases[ai])) { w = 3; break; }
+                }
+              }
+            }
+          }
+          const ltg = d.low.tags;
+          if (w < 2 && ltg.length > 0) {
+            if (d.autoTags) {
+              const ts = d.tagSet;
+              for (let ai = 0; ai < aliases.length; ai++) {
+                if (ts.has(aliases[ai])) { w = 2; break; }
+              }
+            } else {
+              const tagsHasHan = (mask & 2) !== 0;
+              const tagsTok = docTokTags[di];
+              const tagsTokStr = typeof tagsTok === 'string' ? tagsTok : null;
+              for (let ai = 0; ai < aliases.length; ai++) {
+                const m = metas[ai];
+                if (m.han) {
+                  if (tagsHasHan && ltg.includes(aliases[ai])) { w = 2; break; }
+                } else if (tagsTok !== undefined) {
+                  const t0 = m.toks[0];
+                  if (t0 !== undefined && (tagsTokStr !== null ? tagsTokStr === t0 : tagsTok.has(t0))) {
+                    if ((entSimpleOk && m.simple) || hit(d, 'tags', ent, aliases[ai])) { w = 2; break; }
+                  }
+                }
+              }
+            }
+          }
+          const lb = d.low.body;
+          if (w < 1 && lb.length > 0) {
+            const bodyHasHan = (mask & 4) !== 0;
+            const bodyTok = docTokBody[di];
+            const bodyTokStr = typeof bodyTok === 'string' ? bodyTok : null;
+            for (let ai = 0; ai < aliases.length; ai++) {
+              const m = metas[ai];
+              if (m.han) {
+                if (bodyHasHan && lb.includes(aliases[ai])) { w = 1; break; }
+              } else if (bodyTok !== undefined) {
+                const t0 = m.toks[0];
+                if (t0 !== undefined && (bodyTokStr !== null ? bodyTokStr === t0 : bodyTok.has(t0))) {
+                  if ((entSimpleOk && m.simple) || hit(d, 'body', ent, aliases[ai])) { w = 1; break; }
+                }
+              }
+            }
+          }
+        }
+        if (w > 0) {
+          if (!hadPreset) {
+            ent.docs.set(d.i, w);
+            d.ents.set(ent.idx, w);
+            ent.W += w;
+          } else {
+            const prev = ent.docs.get(d.i) || 0;
+            if (w > prev) {
+              ent.docs.set(d.i, w);
+              d.ents.set(ent.idx, w);
+              ent.W += w - prev;
+            }
+          }
+        }
+      }
+    }
+  }
+
   function build(data, guides = [], terms = null) {
     const sources = [...(data.sources || []).map((s) => ({ ...s }))];
     if (guides.length) sources.push({ id: 'handbook', name: '说明讲解手册', color: '#b08a4f', role: `本站 ${guides.length} 章讲解`, url: '../manual/index.html' });
     const sourceById = new Map(sources.map((s) => [s.id, s]));
 
     // ---------- documents ----------
-    const excerptCount = new Map();
-    for (const it of data.items) if (it.excerpt) excerptCount.set(it.excerpt, (excerptCount.get(it.excerpt) || 0) + 1);
-    const docs = data.items.map((it, i) => {
-      const official = it.source === 'resdir' || (it.origins || []).includes('atlas');
-      // An excerpt repeated across many entries is a crawler note, not content.
-      const excerpt = it.excerpt && excerptCount.get(it.excerpt) < 5 ? it.excerpt : '';
-      return {
-        i, id: it.id, title: strip(it.title), excerpt: strip(it.excerpt), url: it.url || '', source: it.source,
-        sources: [...new Set(it.sourceIds?.length ? it.sourceIds : [it.source])], type: it.type || 'resource',
-        tags: it.tags || [], category: it.category || '', date: it.date || '', metric: it.metric || '', authors: it.authors || '',
-        official, essay: (it.tags || []).includes('站长随笔'),
-        raw: { title: strip(it.title), tags: (it.tags || []).join(' | '), body: [strip(excerpt), it.category || '', it.authors || ''].join(' ') },
-      };
-    });
-    guides.forEach((g, k) => {
+    const tagInfo = new Map();
+    const normCatCache = new Map();
+    const categories = new Set();
+    const officialDocs = [];
+    const totalDocs = data.items.length + guides.length;
+    const docs = new Array(totalDocs);
+    const titleHasHanArr = new Uint8Array(totalDocs);
+    buildItemDocs(data.items, docs, titleHasHanArr, tagInfo, normCatCache, categories, officialDocs);
+    for (let k = 0; k < guides.length; k++) {
+      const g = guides[k];
       const lead = strip((g.html.match(/<p class="lead">([\s\S]*?)<\/p>/) || g.html.match(/<div class="deck">([\s\S]*?)<\/div>/) || [])[1] || '');
-      docs.push({
-        i: docs.length, id: 'guide:' + g.id, title: `说明讲解手册 · ${String(k + 1).padStart(2, '0')} ${g.title}`, excerpt: lead,
-        url: '../manual/index.html#' + g.id, source: 'handbook', sources: ['handbook'], type: 'handbook', tags: [], category: '说明讲解手册',
-        date: '', metric: '', authors: '', official: false, essay: false, raw: { title: g.title, tags: '', body: strip(g.html) },
-      });
-    });
-    for (const d of docs) {
-      d.low = { title: norm(d.raw.title), tags: norm(d.raw.tags), body: norm(d.raw.body) };
-      d.tok = { title: new Set(latinTokens(d.low.title)), tags: new Set(latinTokens(d.low.tags)), body: new Set(latinTokens(d.low.body)) };
-      d.ents = new Map();
-      // English entries get their topic tags from keyword rules over their own text (maintenance/crawler.py):
-      // for them only a whole tag counts as a mention, not a name inside a tag label (VASP in "VASP/第一性原理", 碳环 in "碳环与材料").
-      d.autoTags = !d.official && d.type !== 'handbook' && !HAN.test(d.title);
-      d.tagSet = new Set(d.tags.map(norm));
+      const idx = data.items.length + k;
+      const bodyStr = strip(g.html);
+      const fullTitle = `说明讲解手册 · ${String(k + 1).padStart(2, '0')} ${g.title}`;
+      const d = new Doc(
+        idx, 'guide:' + g.id, fullTitle, lead,
+        '../manual/index.html#' + g.id, 'handbook', ['handbook'], 'handbook', [], '说明讲解手册',
+        '', '', '', false, false, { title: g.title, tags: '', body: bodyStr },
+      );
+      d.low = { title: norm(g.title), tags: '', body: !bodyStr ? '' : !NEED_NFKC.test(bodyStr) ? bodyStr.toLowerCase() : normNfkcClean(bodyStr) };
+      titleHasHanArr[idx] = 1;
+      docs[idx] = d;
     }
 
     // ---------- entities ----------
@@ -105,25 +676,39 @@
       return ent;
     }
 
-    const categories = new Set(docs.filter((d) => d.official && d.category).map((d) => d.category));
     // 1. Catalogue: software and databases with their own page and description.
-    for (const d of docs.filter((x) => x.official)) {
+    for (let oi = 0; oi < officialDocs.length; oi++) {
+      const d = officialDocs[oi];
       const parts = d.title.split(/\s+\/\s+/);
-      const aliases = parts.flatMap((p) => [p, p.replace(/\s+v?\d+(\.\d+)*$/i, ''), p.replace(/\s+DB$/, '')]);
-      const ent = addEntity({ name: d.title, kind: d.type === 'database' ? 'database' : 'software', aliases, desc: d.excerpt, url: d.url, category: d.category, item: d, cased: CASED.has(norm(d.title)) });
-      if (ent) ent.docs.set(d.i, 3);
+      const aliases = [];
+      for (let pi = 0; pi < parts.length; pi++) {
+        const p = parts[pi];
+        aliases.push(p, p.replace(/\s+v?\d+(\.\d+)*$/i, ''), p.replace(/\s+DB$/, ''));
+      }
+      const ent = addEntity({ name: d.title, kind: d.type === 'database' ? 'database' : 'software', aliases, desc: d.excerpt, url: d.url, category: d.category, item: d, cased: CASED.has(d.low.title) });
+      if (ent && !ent.docs.has(d.i)) { ent.docs.set(d.i, 3); d.ents.set(ent.idx, 3); ent.W += 3; }
     }
     // 2. Names that recur in titles: programs, methods, molecules (Shermo, IGMH, sobEDA, C18 ...).
     const seen = new Map();
-    for (const d of docs) {
-      if (d.essay || !HAN.test(d.title)) continue;
-      const found = new Set();
-      for (const m of d.title.normalize('NFKC').matchAll(/[A-Za-z][A-Za-z0-9-]*[A-Za-z0-9]|[A-Za-z]{2,}/g)) {
-        const w = m[0].replace(/-+$/, ''), k = w.toLowerCase();
-        if ((k.length < 3 && !/^[A-Z]{2}$/.test(w)) || NOT_NAMES.has(k) || /^comicdive/.test(k) || /^\d/.test(k)) continue;
-        if (found.has(k)) continue; found.add(k);
-        const s = seen.get(k) || { n: 0, forms: new Map() };
-        s.n++; s.forms.set(w, (s.forms.get(w) || 0) + 1); seen.set(k, s);
+    const found = new Set();
+    for (let di = 0; di < docs.length; di++) {
+      const d = docs[di];
+      if (d.essay || !titleHasHanArr[di]) continue;
+      found.clear();
+      const t = NEED_NFKC.test(d.title) ? d.title.normalize('NFKC') : d.title;
+      NAME_RE.lastIndex = 0;
+      let m;
+      while ((m = NAME_RE.exec(t)) !== null) {
+        let w = m[0];
+        if (w.charCodeAt(w.length - 1) === 45) w = w.replace(/-+$/, '');
+        const k = w.toLowerCase();
+        if ((k.length < 3 && !(w.length === 2 && w.charCodeAt(0) >= 65 && w.charCodeAt(0) <= 90 && w.charCodeAt(1) >= 65 && w.charCodeAt(1) <= 90)) || NOT_NAMES.has(k) || k.startsWith('comicdive') || (k.charCodeAt(0) >= 48 && k.charCodeAt(0) <= 57)) continue;
+        if (found.has(k)) continue;
+        found.add(k);
+        let s = seen.get(k);
+        if (!s) seen.set(k, (s = { n: 0, forms: new Map() }));
+        s.n++;
+        s.forms.set(w, (s.forms.get(w) || 0) + 1);
       }
     }
     for (const [k, s] of seen) {
@@ -137,59 +722,70 @@
       addEntity({ name: g[0], nameEn: en, kind: 'concept', aliases: g });
     }
     // 4. Topic tags and catalogue categories.
-    const tagCount = new Map();
-    for (const d of docs) for (const t of d.tags) tagCount.set(t, (tagCount.get(t) || 0) + 1);
-    for (const [t, n] of tagCount) {
-      if (META_TAGS.has(t) || n < 2) continue;
+    for (const [t, info] of tagInfo) {
+      if (META_TAGS.has(t) || info.count < 2) continue;
       addEntity({ name: t, kind: categories.has(t) ? 'category' : 'topic', aliases: t.split('/').filter((x) => x.length > 1) });
     }
     for (const c of categories) addEntity({ name: c, kind: 'category' });
     for (const e of entities) for (const a of e.aliases) { if (!byAlias.has(a)) byAlias.set(a, []); byAlias.get(a).push(e); }
 
     // ---------- who mentions whom ----------
-    const boundary = new Map();
     const casedRe = new Map();
-    // An alias is checked against every document, so its tokens are worked out once (this alone was half of build() on a phone).
-    const aliasToks = new Map();
-    function latinHit(field, set, alias) {
-      let toks = aliasToks.get(alias);
-      if (!toks) aliasToks.set(alias, (toks = latinTokens(alias)));
-      if (!toks.length || !toks.every((t) => set.has(t))) return false;
-      if (toks.length === 1 && toks[0] === alias) return true;
-      if (!boundary.has(alias)) boundary.set(alias, new RegExp(`(^|[^a-z0-9])${reEscape(alias)}($|[^a-z0-9])`));
-      return boundary.get(alias).test(field);
+    // Precompute per-alias metadata once before indexing so hot loops avoid repeated regex/token work.
+    const aliasMeta = new Map();
+    function getAliasMeta(alias) {
+      let meta = aliasMeta.get(alias);
+      if (meta) return meta;
+      const han = HAN.test(alias);
+      if (han) {
+        const len = alias.length;
+        const han1 = len === 1;
+        const hanKey = han1 ? alias.charCodeAt(0) : ((alias.charCodeAt(0) << 16) | alias.charCodeAt(1));
+        const hanKey2 = len >= 3 ? ((alias.charCodeAt(len - 2) << 16) | alias.charCodeAt(len - 1)) : 0;
+        meta = { han: true, han1, hanKey, hanKey2, toks: null, simple: false, re: null };
+      } else {
+        const rawToks = latinTokens(alias);
+        const simple = rawToks.length === 1 && rawToks[0] === alias;
+        const toks = rawToks.length > 1 ? [...new Set(rawToks)] : rawToks;
+        const re = (!simple && toks.length) ? new RegExp(`(^|[^a-z0-9])${reEscape(alias)}($|[^a-z0-9])`) : null;
+        meta = { han: false, han1: false, hanKey: 0, hanKey2: 0, toks, simple, re };
+      }
+      aliasMeta.set(alias, meta);
+      return meta;
+    }
+    function latinHit(field, set, alias, meta = getAliasMeta(alias)) {
+      const toks = meta.toks;
+      const len = toks.length;
+      if (!len) return false;
+      if (typeof set === 'string') {
+        if (len !== 1 || set !== toks[0]) return false;
+        if (meta.simple) return true;
+        return meta.re.test(field);
+      }
+      if (len === 1) {
+        if (!set.has(toks[0])) return false;
+        if (meta.simple) return true;
+      } else {
+        for (let i = 0; i < len; i++) if (!set.has(toks[i])) return false;
+      }
+      return meta.re.test(field);
     }
     function hit(d, field, ent, alias) {
       if (field === 'tags' && d.autoTags) return d.tagSet.has(alias);
-      if (HAN.test(alias)) return d.low[field].includes(alias);
-      if (!latinHit(d.low[field], d.tok[field], alias)) return false;
+      const meta = aliasMeta.get(alias) || getAliasMeta(alias);
+      const text = field === 'title' ? d.low.title : field === 'tags' ? d.low.tags : d.low.body;
+      if (meta.han) return text.includes(alias);
+      const tokSet = field === 'title' ? docTokTitle[d.i] : field === 'tags' ? docTokTags[d.i] : docTokBody[d.i];
+      if (!tokSet || !latinHit(text, tokSet, alias, meta)) return false;
       const other = OTHER_SENSE[ent.key];
       if (other) {
-        const rest = d.low[field].replace(other, ' ');
-        if (!latinHit(rest, new Set(latinTokens(rest)), alias)) return false;
+        const rest = text.replace(other, ' ');
+        if (!latinHit(rest, addLatinTokens(rest, new Set()), alias, meta)) return false;
       }
       if (!ent.cased) return true;
-      if (!casedRe.has(ent.name)) casedRe.set(ent.name, new RegExp(`(^|[^A-Za-z0-9])${reEscape(ent.name)}($|[^A-Za-z0-9])`));
-      return casedRe.get(ent.name).test(d.raw[field]);
-    }
-    const addIndex = (map, key, d) => {
-      let set = map.get(key);
-      if (!set) map.set(key, (set = new Set()));
-      set.add(d);
-    };
-    const han1Need = new Set();
-    const han2Need = new Set();
-    const han2First = new Set();
-    for (const ent of entities) {
-      for (const a of ent.aliases) {
-        if (!HAN.test(a)) continue;
-        if (a.length === 1) han1Need.add(a.charCodeAt(0));
-        else {
-          const p = a.slice(0, 2);
-          han2Need.add(p);
-          han2First.add(p.charCodeAt(0));
-        }
-      }
+      let re = casedRe.get(ent.name);
+      if (!re) casedRe.set(ent.name, (re = new RegExp(`(^|[^A-Za-z0-9])${reEscape(ent.name)}($|[^A-Za-z0-9])`)));
+      return re.test(field === 'title' ? d.raw.title : field === 'tags' ? d.raw.tags : d.raw.body);
     }
     const tokenDocs = new Map();
     const tagDocs = new Map();
@@ -197,64 +793,135 @@
     const normTagDocs = new Map();
     const han1Docs = new Map();
     const han2Docs = new Map();
-    const hasHan1 = han1Need.size > 0;
-    const hasHan2 = han2Need.size > 0;
-    for (const d of docs) {
-      for (const t of d.tags) addIndex(tagDocs, t, d);
-      if (d.category) addIndex(catDocs, d.category, d);
-      if (d.autoTags) for (const t of d.tagSet) addIndex(normTagDocs, t, d);
-      for (const f of ['title', 'tags', 'body']) {
-        for (const t of d.tok[f]) addIndex(tokenDocs, t, d);
-        if (hasHan1 || hasHan2) {
-          const s = d.low[f];
-          if (HAN.test(s)) {
-            const len = s.length;
-            for (let i = 0; i < len; i++) {
-              const code = s.charCodeAt(i);
-              if (hasHan1 && han1Need.has(code)) addIndex(han1Docs, s[i], d);
-              if (hasHan2 && i + 1 < len && han2First.has(code)) {
-                const p = s.slice(i, i + 2);
-                if (han2Need.has(p)) addIndex(han2Docs, p, d);
+    const touchedHanCodes = [];
+    const touchedHan2Slots = [];
+    const touchedSlots = [];
+    let hasHan1 = false;
+    let hasHan2 = false;
+    let hasTokens = false;
+    const registerHan2 = (key) => {
+      if (han2Docs.has(key)) return;
+      const list = [];
+      han2Docs.set(key, list);
+      const slot = key & 4095;
+      if (HAN2_TABLE[slot] === undefined) {
+        HAN2_TABLE[slot] = { key, list };
+        touchedHan2Slots.push(slot);
+      } else {
+        HAN2_TABLE[slot] = TOK_COLLISION;
+      }
+    };
+    const entAliases = new Array(entities.length);
+    const entMetas = new Array(entities.length);
+    for (let ei = 0; ei < entities.length; ei++) {
+      const ent = entities[ei];
+      if ((ent.kind === 'topic' || ent.kind === 'category') && !tagDocs.has(ent.name)) tagDocs.set(ent.name, []);
+      if (ent.kind === 'category' && !catDocs.has(ent.name)) catDocs.set(ent.name, []);
+      if (ent.cased && !casedRe.has(ent.name)) {
+        casedRe.set(ent.name, new RegExp(`(^|[^A-Za-z0-9])${reEscape(ent.name)}($|[^A-Za-z0-9])`));
+      }
+      const list = [...ent.aliases];
+      const metas = new Array(list.length);
+      entAliases[ei] = list;
+      entMetas[ei] = metas;
+      for (let ai = 0; ai < list.length; ai++) {
+        const a = list[ai];
+        const meta = getAliasMeta(a);
+        metas[ai] = meta;
+        if (meta.han) {
+          if (meta.han1) {
+            if (!han1Docs.has(meta.hanKey)) han1Docs.set(meta.hanKey, []);
+            if (HAN_FLAGS[meta.hanKey] === 0) touchedHanCodes.push(meta.hanKey);
+            HAN_FLAGS[meta.hanKey] |= 1;
+            hasHan1 = true;
+          } else {
+            registerHan2(meta.hanKey);
+            const c0 = a.charCodeAt(0);
+            const c1 = a.charCodeAt(1);
+            if (HAN_FLAGS[c0] === 0) touchedHanCodes.push(c0);
+            HAN_FLAGS[c0] |= 2;
+            if (HAN_FLAGS[c1] === 0) touchedHanCodes.push(c1);
+            HAN_FLAGS[c1] |= 4;
+            if (meta.hanKey2) {
+              registerHan2(meta.hanKey2);
+              const c2 = a.charCodeAt(a.length - 2);
+              const c3 = a.charCodeAt(a.length - 1);
+              if (HAN_FLAGS[c2] === 0) touchedHanCodes.push(c2);
+              HAN_FLAGS[c2] |= 2;
+              if (HAN_FLAGS[c3] === 0) touchedHanCodes.push(c3);
+              HAN_FLAGS[c3] |= 4;
+            }
+            hasHan2 = true;
+          }
+          if (!normTagDocs.has(a)) normTagDocs.set(a, []);
+        } else {
+          const toks = meta.toks;
+          for (let ti = 0; ti < toks.length; ti++) {
+            const tok = toks[ti];
+            if (!tokenDocs.has(tok)) {
+              const tlist = [];
+              tokenDocs.set(tok, tlist);
+              hasTokens = true;
+              const slot = hashTok(tok) & 8191;
+              if (TOK_TABLE[slot] === undefined) {
+                TOK_TABLE[slot] = { tok, len: tok.length, list: tlist };
+                touchedSlots.push(slot);
+              } else {
+                TOK_TABLE[slot] = TOK_COLLISION;
               }
             }
           }
+          if (!normTagDocs.has(a)) normTagDocs.set(a, []);
         }
       }
     }
-    for (const ent of entities) {
-      const tagEntity = ent.kind === 'topic' || ent.kind === 'category';
-      const pool = new Set();
-      if (tagEntity) for (const d of tagDocs.get(ent.name) || []) pool.add(d);
-      if (ent.kind === 'category') for (const d of catDocs.get(ent.name) || []) pool.add(d);
-      for (const a of ent.aliases) {
-        if (HAN.test(a)) {
-          const docsForHan = a.length === 1 ? han1Docs.get(a) : han2Docs.get(a.slice(0, 2));
-          if (docsForHan) for (const d of docsForHan) pool.add(d);
-        } else {
-          let toks = aliasToks.get(a);
-          if (!toks) aliasToks.set(a, (toks = latinTokens(a)));
-          if (toks.length) {
-            const docsForTok = tokenDocs.get(toks[0]);
-            if (docsForTok) for (const d of docsForTok) pool.add(d);
+    const hasHan = hasHan1 || hasHan2;
+    const hasNormTag = normTagDocs.size > 0;
+    const docHanMask = new Uint8Array(docs.length); // bit 0: title, bit 1: tags, bit 2: body
+    const docTokTitle = new Array(docs.length);
+    const docTokTags = new Array(docs.length);
+    const docTokBody = new Array(docs.length);
+    for (const info of tagInfo.values()) {
+      const toks = info.toks;
+      let filtered = null;
+      for (let i = 0; i < toks.length; i++) {
+        if (tokenDocs.has(toks[i])) {
+          if (!filtered) filtered = [toks[i]];
+          else filtered.push(toks[i]);
+        }
+      }
+      info.needToks = filtered;
+      if (hasHan) {
+        const nt = info.norm;
+        if (nt && HAN.test(nt)) {
+          info.hasHan = true;
+          const lists = [];
+          const seenLists = new Set();
+          const last = nt.length - 1;
+          for (let i = 0; i < nt.length; i++) {
+            const code = nt.charCodeAt(i);
+            const fl = HAN_FLAGS[code];
+            if ((fl & 1) !== 0) {
+              const l = han1Docs.get(code);
+              if (l && !seenLists.has(l)) { seenLists.add(l); lists.push(l); }
+            }
+            if ((fl & 2) !== 0 && i < last) {
+              const c1 = nt.charCodeAt(i + 1);
+              if ((HAN_FLAGS[c1] & 4) !== 0) {
+                const l = han2Docs.get((code << 16) | c1);
+                if (l && !seenLists.has(l)) { seenLists.add(l); lists.push(l); }
+              }
+            }
           }
-          const docsForTag = normTagDocs.get(a);
-          if (docsForTag) for (const d of docsForTag) pool.add(d);
+          if (lists.length) info.hanLists = lists;
         }
       }
-      for (const d of pool) {
-        let w = 0;
-        if (tagEntity && d.tags.includes(ent.name)) w = 3;
-        else if (ent.kind === 'category' && d.category === ent.name) w = 2;
-        for (const a of ent.aliases) {
-          if (w >= 3) break;
-          if (hit(d, 'title', ent, a)) w = 3;
-          else if (w < 2 && hit(d, 'tags', ent, a)) w = 2;
-          else if (w < 1 && hit(d, 'body', ent, a)) w = 1;
-        }
-        if (w > (ent.docs.get(d.i) || 0)) ent.docs.set(d.i, w);
-      }
-      for (const [i, w] of ent.docs) { docs[i].ents.set(ent.idx, w); ent.W += w; }
     }
+    indexDocs(docs, titleHasHanArr, tagInfo, tagDocs, catDocs, normTagDocs, tokenDocs, han1Docs, han2Docs, docHanMask, docTokTitle, docTokTags, docTokBody, hasTokens, hasHan, hasNormTag);
+    for (let i = 0; i < touchedHanCodes.length; i++) HAN_FLAGS[touchedHanCodes[i]] = 0;
+    for (let i = 0; i < touchedHan2Slots.length; i++) HAN2_TABLE[touchedHan2Slots[i]] = undefined;
+    for (let i = 0; i < touchedSlots.length; i++) TOK_TABLE[touchedSlots[i]] = undefined;
+    matchEntities(entities, docs, entAliases, entMetas, tagDocs, catDocs, normTagDocs, tokenDocs, han1Docs, han2Docs, docHanMask, docTokTitle, docTokTags, docTokBody, hit);
     const N = docs.length;
     const live = entities.filter((e) => e.docs.size > 0);
     for (const e of entities) e.broad = BROAD.has(e.key) || e.docs.size > N * 0.12;

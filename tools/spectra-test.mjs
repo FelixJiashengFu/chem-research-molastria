@@ -4,6 +4,7 @@ import test from 'node:test';
 import assert from 'node:assert/strict';
 import { readFileSync, readdirSync } from 'node:fs';
 import vm from 'node:vm';
+import { buildIndexCode } from './spectra/build-index.mjs';
 
 const dir = new URL('../public/spectra/', import.meta.url);
 function load(lang) {
@@ -483,5 +484,299 @@ test('mobile UI: layout order, same-hash card/chip taps, and clear-filter button
     assert.equal(qInput.focusCalls.length, 1, `${lang}: returns focus to #sp-q`);
     const cardCount = (grid.innerHTML.match(/<a class="sp-card\b/g) || []).length;
     assert.equal(cardCount, 91, `${lang}: clear filter restores all 91 methods`);
+  }
+});
+
+test('index: sp-index.js is fresh, matches all 91 sp-m-*.js methods, and html has 8 boot scripts', () => {
+  const html = readFileSync(new URL('index.html', dir), 'utf8');
+  const bootScripts = [...html.matchAll(/<script src="(sp-[^"]+|spectra\.js)" defer><\/script>/g)].map((m) => m[1]);
+  assert.deepEqual(bootScripts, [
+    'sp-tables.js', 'sp-models.js', 'sp-computed.js', 'sp-data.js',
+    'sp-index.js', 'sp-plot.js', 'sp-figs.js', 'spectra.js',
+  ]);
+
+  const actual = readFileSync(new URL('sp-index.js', dir), 'utf8');
+  const expected = buildIndexCode(dir);
+  assert.equal(actual, expected, 'public/spectra/sp-index.js is stale — run: node tools/spectra/build-index.mjs');
+
+  const win = { console };
+  win.window = win;
+  win.globalThis = win;
+  vm.runInContext(actual, vm.createContext(win), { filename: 'sp-index.js' });
+  const idx = win.MOLASTRIA_SPECTRA_INDEX;
+  assert.equal(idx.length, 91);
+
+  const fullById = Object.fromEntries(METHODS.map((m) => [m.id, m]));
+  const genKind = {};
+  for (const [k, list] of Object.entries(D.genKinds)) for (const g of list) genKind[g] = k;
+  const figKey = (f) => (f.gen ? 'gen' : Object.keys(D.figKinds).find((k) => f[k] != null));
+  const kindOf = (f) => f.kind || (f.gen ? genKind[f.gen] : D.figKinds[figKey(f)]) || 'sketch';
+
+  for (const e of idx) {
+    const m = fullById[e.id];
+    assert.ok(m, `index method ${e.id} exists in sp-m-*.js`);
+    assert.equal(e.fam, m.fam);
+    assert.equal(e.file, `sp-m-${m.fam}.js`);
+    assert.equal(!!e.core, !!m.core);
+    assert.equal(e.abbr || '', m.abbr || '');
+    assert.equal(e.name.zh, m.name.zh);
+    assert.equal(e.name.en, m.name.en);
+    assert.equal(e.one.zh, m.one.zh);
+    assert.equal(e.one.en, m.one.en);
+    assert.deepEqual([...e.figKinds].sort(), [...new Set((m.figs || []).map(kindOf))].sort());
+    assert.equal(e.figCount, (m.figs || []).length);
+    assert.equal(e.table || '', m.table || '');
+    assert.equal(typeof e.tells, 'string');
+  }
+});
+
+test('lazy loader: 8-script boot, deduplication, stale switch cancellation, search parity, and deep links', async () => {
+  const flush = () => new Promise((r) => setTimeout(r, 0));
+
+  function bootLazy({ hash = '', deferScripts = false, useIO = true } = {}) {
+    const els = new Map();
+    const dynamicEls = new Map();
+    const makeEl = (id = '', tag = 'div') => {
+      const listeners = new Map();
+      const el = {
+        id,
+        tagName: tag.toUpperCase(),
+        value: '',
+        innerHTML: '',
+        textContent: '',
+        lang: '',
+        open: false,
+        hidden: false,
+        dataset: {},
+        attrs: {},
+        scrollCalls: 0,
+        focusCalls: [],
+        firstChild: null,
+        classList: {
+          set: new Set(),
+          add(c) { this.set.add(c); },
+          remove(c) { this.set.delete(c); },
+          toggle(c, on) { if (on) this.set.add(c); else this.set.delete(c); },
+        },
+        addEventListener(type, fn) {
+          if (!listeners.has(type)) listeners.set(type, []);
+          listeners.get(type).push(fn);
+        },
+        dispatch(type, event) {
+          for (const fn of listeners.get(type) || []) fn(event);
+        },
+        setAttribute(k, v) { this.attrs[k] = String(v); },
+        removeAttribute(k) { delete this.attrs[k]; },
+        getAttribute(k) { return this.attrs[k] ?? null; },
+        insertAdjacentHTML(_pos, chunk) { this.innerHTML += chunk; },
+        querySelector(sel) {
+          if (sel === '.sp-pr-sol' || sel === '.sp-view' || sel === '.sp-atlas-body') return makeEl();
+          return null;
+        },
+        querySelectorAll(sel) {
+          if (sel === '.sp-fig:not([data-done])') {
+            const matches = [...this.innerHTML.matchAll(/data-fig="(\d+)"/g)];
+            return matches.map((m) => {
+              const figEl = makeEl('', 'figure');
+              figEl.dataset.fig = m[1];
+              const viewEl = makeEl('', 'div');
+              figEl.querySelector = (s) => (s === '.sp-view' ? viewEl : null);
+              figEl._view = viewEl;
+              return figEl;
+            });
+          }
+          return [];
+        },
+        scrollIntoView() { this.scrollCalls++; },
+        focus(opts) { this.focusCalls.push(opts || null); },
+        getBoundingClientRect() { return { top: 400 }; },
+      };
+      if (id) els.set(id, el);
+      return el;
+    };
+    const getEl = (id) => (els.has(id) ? els.get(id) : makeEl(id));
+
+    const loaded = [];
+    const pending = new Map();
+    const ctxRef = {};
+    const execScript = (src, s) => {
+      vm.runInContext(readFileSync(new URL(src, dir), 'utf8'), ctxRef.ctx, { filename: src });
+      s.onload?.();
+    };
+
+    const bodyClasses = new Set(['js-render']);
+    const win = {
+      console,
+      setTimeout,
+      clearTimeout,
+      requestAnimationFrame: (fn) => { fn(); return 0; },
+      matchMedia: (q) => ({ matches: /prefers-reduced-motion/.test(q) }),
+      location: { hash },
+      history: {
+        pushState(_s, _t, url) { win.location.hash = url; },
+        replaceState(_s, _t, url) { win.location.hash = url; },
+      },
+      listeners: new Map(),
+      addEventListener(type, fn) {
+        if (!this.listeners.has(type)) this.listeners.set(type, []);
+        this.listeners.get(type).push(fn);
+      },
+      dispatch(type) {
+        for (const fn of this.listeners.get(type) || []) fn({});
+      },
+      ...(useIO ? {
+        IntersectionObserver: class {
+          constructor(cb) { this.cb = cb; }
+          observe() {}
+          unobserve() {}
+        },
+      } : {}),
+    };
+    win.window = win;
+    win.globalThis = win;
+    win.document = {
+      readyState: 'complete',
+      documentElement: { lang: 'zh-CN' },
+      body: { classList: { remove: (c) => bodyClasses.delete(c), has: (c) => bodyClasses.has(c) } },
+      head: {
+        appendChild(s) {
+          loaded.push(s.src);
+          if (deferScripts) {
+            pending.set(s.src, () => execScript(s.src, s));
+          } else {
+            queueMicrotask(() => execScript(s.src, s));
+          }
+          return s;
+        },
+      },
+      createElement(tag) { return makeEl('', tag); },
+      addEventListener() {},
+      getElementById(id) {
+        if (dynamicEls.has(id)) return dynamicEls.get(id);
+        const atlasList = els.get('sp-atlas-list');
+        if (id.startsWith('t-') && atlasList && atlasList.innerHTML.includes(`id="${id}"`)) {
+          const d = makeEl(id, 'details');
+          const body = makeEl('', 'div');
+          d.querySelector = (s) => (s === '.sp-atlas-body' ? body : null);
+          d._body = body;
+          dynamicEls.set(id, d);
+          return d;
+        }
+        const refsEl = els.get('sp-refs');
+        if (id.startsWith('ref-') && refsEl && refsEl.innerHTML.includes(`id="${id}"`)) {
+          const li = makeEl(id, 'li');
+          dynamicEls.set(id, li);
+          return li;
+        }
+        const labList = els.get('sp-lab-list');
+        if (id.startsWith('lab-') && labList && labList.innerHTML.includes(`id="${id}"`)) {
+          const art = makeEl(id, 'article');
+          const re = new RegExp(`id="${id}"[\\s\\S]*?</article>`);
+          const m = labList.innerHTML.match(re);
+          art.innerHTML = m ? m[0] : '';
+          dynamicEls.set(id, art);
+          return art;
+        }
+        return getEl(id);
+      },
+      querySelector(sel) {
+        if (sel.startsWith('#')) return getEl(sel.slice(1));
+        return makeEl();
+      },
+      querySelectorAll: () => [],
+    };
+
+    const ctx = vm.createContext(win);
+    ctxRef.ctx = ctx;
+    const bootFiles = ['sp-tables.js', 'sp-models.js', 'sp-computed.js', 'sp-data.js', 'sp-index.js', 'sp-plot.js', 'sp-figs.js', 'spectra.js'];
+    for (const f of bootFiles) vm.runInContext(readFileSync(new URL(f, dir), 'utf8'), ctx, { filename: f });
+    return { win, getEl, loaded, pending, bodyClasses };
+  }
+
+  // 1. Default #m-ir boot clears body.js-render, renders 33 Core cards, and only fetches vib/atlas/refs.
+  {
+    const { getEl, loaded, bodyClasses } = bootLazy({ hash: '#m-ir' });
+    assert.equal(bodyClasses.has('js-render'), false, 'body.js-render removed after 8 boot scripts');
+    const coreCards = (getEl('sp-grid').innerHTML.match(/<a class="sp-card\b/g) || []).length;
+    assert.equal(coreCards, 33, 'initial grid renders 33 Core cards synchronously');
+    await flush();
+    await flush();
+    assert.ok(loaded.includes('sp-m-vib.js'), '#m-ir loads sp-m-vib.js');
+    for (const forbidden of ['sp-practice.js', 'sp-measured.js', 'sp-gens.js', 'sp-gens2.js', 'sp-gens3.js', 'sp-macro.js', 'sp-m-mag.js', 'sp-m-macro.js']) {
+      assert.ok(!loaded.includes(forbidden), `#m-ir does not eagerly load ${forbidden}`);
+    }
+    assert.match(getEl('sp-method').innerHTML, /id="sp-m-title"[\s\S]*红外吸收光谱/, '#m-ir renders full IR method');
+
+    // Synchronous search in #sp-q requires zero additional script loads.
+    const beforeSearch = loaded.length;
+    const qInput = getEl('sp-q');
+    for (const [q, expectedId] of [['手性', 'cd'], ['chiral', 'cd'], ['GC-MS', 'gcms']]) {
+      qInput.value = q;
+      qInput.dispatch('input', { target: qInput });
+      assert.match(getEl('sp-grid').innerHTML, new RegExp(`data-id="${expectedId}"`), `search "${q}" matches ${expectedId}`);
+    }
+    assert.equal(loaded.length, beforeSearch, '#sp-q search triggers zero network script loads');
+  }
+
+  // 2. Stale method-switch cancellation & script deduplication.
+  {
+    const { win, getEl, loaded, pending } = bootLazy({ hash: '#m-epr', deferScripts: true });
+    // Triggering the same hash again should not duplicate the script tag for sp-m-mag.js.
+    win.dispatch('hashchange');
+    assert.equal(loaded.filter((s) => s === 'sp-m-mag.js').length, 1, 'deduplicates concurrent sp-m-mag.js requests');
+    // Switch to #m-cryoem before sp-m-mag.js finishes.
+    win.location.hash = '#m-cryoem';
+    win.dispatch('hashchange');
+    assert.ok(pending.has('sp-m-macro.js'), 'starts loading sp-m-macro.js for #m-cryoem');
+    // Resolve sp-m-macro.js first, then stale sp-m-mag.js second.
+    pending.get('sp-m-macro.js')();
+    await flush();
+    pending.get('sp-m-mag.js')();
+    await flush();
+    assert.match(getEl('sp-method').innerHTML, /冷冻电镜/, 'stale #m-epr response does not overwrite #m-cryoem');
+  }
+
+  // 3. Deep links: #t-ir-groups, #pr-1, #ref-griffiths1983, #lab-epr (G.epr -> sp-m-mag.js).
+  {
+    const { win, getEl, loaded } = bootLazy({ hash: '#t-ir-groups' });
+    await flush();
+    await flush();
+    assert.ok(loaded.includes('sp-atlas.js'), '#t-ir-groups loads sp-atlas.js');
+    const tbl = win.document.getElementById('t-ir-groups');
+    assert.equal(tbl.open, true, '#t-ir-groups opens');
+    assert.match(tbl._body.innerHTML, /<table class="sp-table"/, '#t-ir-groups populates table');
+
+    win.location.hash = '#pr-1';
+    win.dispatch('hashchange');
+    await flush();
+    await flush();
+    assert.ok(loaded.includes('sp-practice.js'), '#pr-1 loads sp-practice.js');
+    assert.match(getEl('sp-pr-panel').innerHTML, /aria-labelledby="pr-etoac"/, '#pr-1 renders Problem 1 (etoac)');
+
+    win.location.hash = '#ref-griffiths1983';
+    win.dispatch('hashchange');
+    await flush();
+    await flush();
+    assert.ok(loaded.includes('sp-refs.js'), '#ref-griffiths1983 loads sp-refs.js');
+    assert.match(getEl('sp-refs').innerHTML, /id="ref-griffiths1983"/, '#ref-griffiths1983 renders reference');
+
+    win.location.hash = '#lab-epr';
+    win.dispatch('hashchange');
+    await flush();
+    await flush();
+    assert.ok(loaded.includes('sp-gens.js'), '#lab-epr loads sp-gens.js');
+    assert.ok(loaded.includes('sp-m-mag.js'), '#lab-epr loads sp-m-mag.js for G.epr presets');
+  }
+
+  // 4. sp-gens3.js loads sp-macro.js first when mounting a cryo-EM figure.
+  {
+    const { loaded } = bootLazy({ hash: '#m-cryoem', useIO: false });
+    await flush();
+    await flush();
+    await flush();
+    const macroIdx = loaded.indexOf('sp-macro.js');
+    const gens3Idx = loaded.indexOf('sp-gens3.js');
+    assert.ok(loaded.includes('sp-m-macro.js'), '#m-cryoem loads sp-m-macro.js');
+    assert.ok(macroIdx >= 0 && gens3Idx > macroIdx, 'sp-macro.js loads before sp-gens3.js');
   }
 });

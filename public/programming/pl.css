@@ -28,7 +28,7 @@
 .pl-filter button[aria-pressed=true]{background:var(--accent);border-color:var(--accent);color:var(--accent-ink)}
 .pl-filter button[aria-pressed=true] small{color:inherit}
 .pl-search{margin-left:auto;min-width:220px}
-.pl-search input{width:100%;border:1px solid var(--line-strong);border-radius:99px;padding:6px 14px;background:var(--surface);font-size:13px}
+.pl-search input{width:100%;border:1px solid var(--control-border);border-radius:99px;padding:6px 14px;background:var(--surface);font-size:13px}
 .pl-grid{display:grid;grid-template-columns:repeat(auto-fill,minmax(340px,1fr));gap:14px}
 .pl-card{display:flex;flex-direction:column;gap:2px;padding:18px 18px 14px;border:1px solid var(--line);border-radius:10px;background:var(--surface);transition:box-shadow .3s,border-color .3s;scroll-margin-top:calc(var(--cr-nav-height,64px) + 16px)}
 .pl-card.pl-flash{border-color:var(--gold);box-shadow:0 0 0 3px color-mix(in srgb,var(--gold) 30%,transparent)}
@@ -61,7 +61,7 @@
 .pl-badge{font-size:11px;font-weight:700;padding:1px 8px;border-radius:99px}
 .pl-badge.ok{background:color-mix(in srgb,var(--ok) 16%,transparent);color:var(--ok)}
 .pl-badge.warn{background:color-mix(in srgb,var(--warn) 16%,transparent);color:var(--warn)}
-.pl-tocard{font-size:12.5px;font-weight:600;text-decoration:none;margin-right:auto}
+.pl-tocard{display:inline-flex;align-items:center;min-height:var(--target-min,24px);padding:2px 0;font-size:12.5px;font-weight:600;text-decoration:none;margin-right:auto}
 .pl-pre{margin:0;padding:16px 18px;overflow:auto;max-height:520px;font:12.8px/1.65 var(--font-mono);background:var(--paper);color:var(--ink);tab-size:4}
 .pl-pre code{background:none;padding:0;font:inherit}
 .pl-cmd{display:flex;flex-wrap:wrap;gap:8px;align-items:baseline;margin:0;padding:10px 14px;border-top:1px solid var(--line);font-size:12px}

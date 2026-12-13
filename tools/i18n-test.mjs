@@ -1,0 +1,495 @@
+import test from 'node:test';
+import assert from 'node:assert/strict';
+import { readFileSync, readdirSync } from 'node:fs';
+import { join, posix } from 'node:path';
+import { fileURLToPath } from 'node:url';
+import vm from 'node:vm';
+import { CORE_SOURCES, SECTION_SOURCES, chunkForPage } from './i18n-sections.mjs';
+
+const ROOT = fileURLToPath(new URL('..', import.meta.url));
+const PUBLIC = join(ROOT, 'public');
+const read = (rel) => readFileSync(join(ROOT, rel), 'utf8');
+
+function evalChunk(relPath) {
+  const box = { window: {} };
+  vm.runInNewContext(read(relPath), box);
+  if (Array.isArray(box.window.__CHEM_I18N_CHUNKS__)) {
+    return Object.assign({}, ...box.window.__CHEM_I18N_CHUNKS__);
+  }
+  return box.window.CHEMHUB_I18N_EN || {};
+}
+
+// Reference pre-change compile/tr/glue implementation for exact equivalence testing.
+function makeReferenceRuntime(dict) {
+  const HAN = /[㐀-鿿]/;
+  const norm = (s) => s.replace(/\s+/g, ' ').trim();
+  const exact = new Map();
+  const patterns = [];
+  for (const [k, v] of Object.entries(dict)) {
+    if (!v) continue;
+    if (!/\{\d\}/.test(k)) { exact.set(k, v); continue; }
+    const parts = k.split(/\{(\d)\}/);
+    let re = '^';
+    const order = [];
+    let literal = '';
+    parts.forEach((p, i) => {
+      if (i % 2) { re += '([\\s\\S]*?)'; order.push(Number(p)); }
+      else { re += p.replace(/[.*+?^${}()|[\]\\]/g, '\\$&'); literal += p; }
+    });
+    if ((literal.match(new RegExp(HAN.source, 'g')) || []).length < 2) continue;
+    const runs = parts.filter((_, i) => i % 2 === 0).flatMap((p) => p.match(/[㐀-鿿]+/g) || []);
+    const anchor = runs.sort((a, b) => b.length - a.length)[0] || '';
+    patterns.push({ re: new RegExp(re + '$'), order, en: v, weight: literal.length, anchor: anchor.slice(0, 2) });
+  }
+  patterns.sort((a, b) => b.weight - a.weight);
+  const pieces = [...exact].filter(([k]) => HAN.test(k) && k.length <= 40).sort((a, b) => b[0].length - a[0].length);
+  const hasHan = (s) => HAN.test(s);
+  function glue(core) {
+    let s = core;
+    for (const [k, v] of pieces) {
+      if (!s.includes(k)) continue;
+      s = s.split(k).join(`\u0001${v}\u0001`);
+      if (!hasHan(s.replace(/\u0001[^\u0001]*\u0001/g, ''))) break;
+    }
+    if (hasHan(s.replace(/\u0001[^\u0001]*\u0001/g, ''))) return undefined;
+    return s.replace(/([\w)\]%])\u0001/g, '$1 ').replace(/\u0001(?=[\w(\[])/g, ' ').replace(/\u0001/g, '')
+      .replace(/（/g, ' (').replace(/）/g, ')').replace(/：/g, ': ').replace(/，/g, ', ').replace(/；/g, '; ').replace(/。/g, '. ')
+      .replace(/\s+([,.;:)])/g, '$1').replace(/\s{2,}/g, ' ').trim();
+  }
+  function tr(raw, depth = 0) {
+    if (!raw || !HAN.test(raw)) return raw;
+    const lead = raw.match(/^\s*/)[0], trail = raw.match(/\s*$/)[0], core = norm(raw);
+    let out = exact.get(core);
+    if (out === undefined && depth < 3) {
+      for (const p of patterns) {
+        if (p.anchor && !core.includes(p.anchor)) continue;
+        const m = core.match(p.re);
+        if (!m) continue;
+        const caps = m.slice(1).map((c) => tr(c, depth + 1));
+        if (caps.some(hasHan)) continue;
+        out = p.en.replace(/\{(\d)\}/g, (_, n) => { const i = p.order.indexOf(Number(n)); return i < 0 ? '' : caps[i]; });
+        break;
+      }
+    }
+    if (out === undefined) out = glue(core);
+    return out === undefined ? raw : lead + out + trail;
+  }
+  return { t: (s) => tr(String(s ?? '')) };
+}
+
+// Lightweight mock DOM for exercising public/i18n.js in Node VM.
+function createMockEnv({ lang = 'en', search = '', dict = null, parentDict = null, earlyScripts = null, chunks = null } = {}) {
+  const listeners = new Map();
+  let observerInstance = null;
+  let treeWalkerCount = 0;
+
+  let root = null;
+  class MockNode {
+    constructor(nodeType) {
+      this.nodeType = nodeType;
+      this.parentElement = null;
+      this.childNodes = [];
+    }
+    get isConnected() {
+      let cur = this;
+      while (cur) {
+        if (cur === root) return true;
+        cur = cur.parentElement;
+      }
+      return false;
+    }
+  }
+  class MockText extends MockNode {
+    constructor(value) {
+      super(3);
+      this._value = value;
+    }
+    get nodeValue() { return this._value; }
+    set nodeValue(v) {
+      this._value = v;
+      if (observerInstance && observerInstance._active && this.isConnected) {
+        observerInstance._records.push({ type: 'characterData', target: this });
+        observerInstance._schedule();
+      }
+    }
+  }
+  class MockElement extends MockNode {
+    constructor(tagName, attrs = {}) {
+      super(1);
+      this.tagName = tagName.toUpperCase();
+      this._attrs = new Map(Object.entries(attrs));
+      this.dataset = {};
+      this.lang = '';
+    }
+    getAttribute(k) { return this._attrs.has(k) ? this._attrs.get(k) : null; }
+    setAttribute(k, v) {
+      this._attrs.set(k, String(v));
+      if (observerInstance && observerInstance._active && this.isConnected && observerInstance._attrFilter?.includes(k)) {
+        observerInstance._records.push({ type: 'attributes', target: this, attributeName: k });
+        observerInstance._schedule();
+      }
+    }
+    append(child) {
+      child.parentElement = this;
+      this.childNodes.push(child);
+      if (observerInstance && observerInstance._active && this.isConnected) {
+        observerInstance._records.push({ type: 'childList', target: this, addedNodes: [child] });
+        observerInstance._schedule();
+      }
+      return child;
+    }
+    matches(sel) {
+      if (sel.includes('[translate=no]') && this.getAttribute('translate') === 'no') return true;
+      if (this.tagName === 'TEXTAREA' && sel.includes('textarea')) return true;
+      return false;
+    }
+    closest(sel) {
+      let cur = this;
+      while (cur) {
+        if (cur.matches(sel)) return cur;
+        cur = cur.parentElement;
+      }
+      return null;
+    }
+  }
+
+  class MockMutationObserver {
+    constructor(cb) {
+      this._cb = cb;
+      this._records = [];
+      this._active = false;
+      this._scheduled = false;
+      this._attrFilter = null;
+      this.callbackInvocations = 0;
+      if (!observerInstance) observerInstance = this;
+    }
+    observe(_target, opts) {
+      this._active = true;
+      this._attrFilter = opts?.attributeFilter || null;
+    }
+    takeRecords() {
+      const out = this._records;
+      this._records = [];
+      return out;
+    }
+    _schedule() {
+      if (this._scheduled) return;
+      this._scheduled = true;
+      queueMicrotask(() => {
+        this._scheduled = false;
+        const recs = this.takeRecords();
+        if (recs.length) {
+          this.callbackInvocations++;
+          this._cb(recs, this);
+        }
+      });
+    }
+  }
+
+  root = new MockElement('html');
+  root.lang = lang;
+  root.dataset.i18n = 'pending';
+  const head = new MockElement('head');
+  const body = new MockElement('body');
+  root.append(head);
+  root.append(body);
+
+  const document = {
+    documentElement: root,
+    head,
+    body,
+    title: '统一搜索 · MolAstria',
+    currentScript: { src: 'https://molastria.com/i18n.js' },
+    createElement: (tag) => new MockElement(tag),
+    querySelector: () => null,
+    querySelectorAll: () => [],
+    dispatchEvent: (ev) => {
+      const list = listeners.get(ev.type) || [];
+      for (const fn of list) fn(ev);
+    },
+    addEventListener: (type, fn) => {
+      if (!listeners.has(type)) listeners.set(type, []);
+      listeners.get(type).push(fn);
+    },
+    createTreeWalker: (rootNode, _whatToShow, filter) => {
+      treeWalkerCount++;
+      const flat = [];
+      const visit = (node) => {
+        for (const child of node.childNodes || []) {
+          const decision = filter ? filter.acceptNode(child) : 1;
+          if (decision === 1) {
+            flat.push(child);
+            if (child.nodeType === 1) visit(child);
+          }
+        }
+      };
+      visit(rootNode);
+      let idx = 0;
+      return { nextNode: () => (idx < flat.length ? flat[idx++] : null) };
+    },
+  };
+
+  const parentWin = parentDict ? { CHEMHUB_I18N_EN: parentDict } : null;
+  const win = {
+    document,
+    location: { search },
+    localStorage: { getItem: () => null, setItem: () => {} },
+    URL,
+    URLSearchParams,
+    Event: class Event { constructor(type) { this.type = type; } },
+    MutationObserver: MockMutationObserver,
+    NodeFilter: { SHOW_TEXT: 4, SHOW_ELEMENT: 1, FILTER_ACCEPT: 1, FILTER_REJECT: 2 },
+    queueMicrotask,
+  };
+  win.window = win;
+  win.parent = parentWin || win;
+  if (dict) win.CHEMHUB_I18N_EN = dict;
+  if (earlyScripts) win.__CHEM_I18N_SCRIPTS__ = earlyScripts;
+  if (chunks) win.__CHEM_I18N_CHUNKS__ = chunks;
+
+  const ctx = vm.createContext(win);
+  vm.runInContext(read('public/i18n.js'), ctx);
+
+  return {
+    win,
+    document,
+    root,
+    body,
+    MockElement,
+    MockText,
+    getObserver: () => observerInstance,
+    getTreeWalkerCount: () => treeWalkerCount,
+    resetTreeWalkerCount: () => { treeWalkerCount = 0; },
+  };
+}
+
+function makeFakeScript() {
+  const map = new Map();
+  return {
+    __ok: 0,
+    __err: 0,
+    addEventListener(type, fn) {
+      if (!map.has(type)) map.set(type, []);
+      map.get(type).push(fn);
+    },
+    fire(type) {
+      if (type === 'load') this.__ok = 1;
+      if (type === 'error') this.__err = 1;
+      for (const fn of map.get(type) || []) fn();
+    },
+  };
+}
+
+test('build-time coverage: every page and script key in i18n/sources.json is covered by en-core.js or its section chunk', () => {
+  const en = JSON.parse(read('i18n/en.json'));
+  const sources = JSON.parse(read('i18n/sources.json'));
+  const coreDict = evalChunk('public/i18n/en-core.js');
+  const fullDict = evalChunk('public/i18n/en.js');
+
+  // Verify en-core.js size reduction (>85% smaller than en.js)
+  const fullBytes = Buffer.byteLength(read('public/i18n/en.js'));
+  const coreBytes = Buffer.byteLength(read('public/i18n/en-core.js'));
+  assert.ok(coreBytes < fullBytes * 0.15, `expected en-core.js (${coreBytes} B) to be >85% smaller than en.js (${fullBytes} B)`);
+
+  // Verify every source in sources.json is mapped
+  const mapped = new Set([...CORE_SOURCES, ...Object.values(SECTION_SOURCES).flat()]);
+  const unmapped = new Set();
+  for (const list of Object.values(sources)) {
+    for (const s of list) if (!mapped.has(s)) unmapped.add(s);
+  }
+  assert.deepEqual([...unmapped], [], 'all sources in i18n/sources.json must be mapped');
+
+  // Load all section chunks
+  const sectionDicts = {};
+  for (const sec of Object.keys(SECTION_SOURCES)) {
+    sectionDicts[sec] = evalChunk(`public/i18n/en-${sec}.js`);
+  }
+
+  // Every translated HTML page key in sources.json must exist in en-core.js or that page's chunk
+  for (const [k, srcList] of Object.entries(sources)) {
+    if (!en[k]) continue;
+    assert.equal(fullDict[k], en[k], `compatibility en.js missing ${k}`);
+    for (const s of srcList) {
+      if (!s.endsWith('.html')) continue;
+      const chunk = chunkForPage(s);
+      const present = (k in coreDict) || Boolean(chunk && sectionDicts[chunk] && (k in sectionDicts[chunk]));
+      assert.ok(present, `missing translation for ${s} (chunk=${chunk ?? 'core-only'}): ${k}`);
+    }
+  }
+
+  // Every HTML page in public/ with a boot script must load en-core.js (and section chunk if any), never en.js
+  const walkHtml = (dir, out = []) => {
+    for (const e of readdirSync(dir, { withFileTypes: true })) {
+      const p = join(dir, e.name);
+      if (e.isDirectory()) walkHtml(p, out);
+      else if (e.name.endsWith('.html')) out.push(p);
+    }
+    return out;
+  };
+  const htmlFiles = walkHtml(PUBLIC);
+  let checkedBoot = 0;
+  for (const abs of htmlFiles) {
+    const rel = abs.slice(PUBLIC.length + 1).replace(/\\/g, '/');
+    const html = readFileSync(abs, 'utf8');
+    if (!html.includes('dataset.i18n="pending"')) continue;
+    checkedBoot++;
+    assert.ok(!html.includes('i18n/en.js'), `${rel} must not load monolithic i18n/en.js`);
+    assert.ok(html.includes('i18n/en-core.js'), `${rel} must load i18n/en-core.js`);
+    const chunk = chunkForPage(rel);
+    if (chunk) {
+      assert.ok(html.includes(`i18n/en-${chunk}.js`), `${rel} must load i18n/en-${chunk}.js`);
+    } else {
+      assert.ok(!/i18n\/en-(?!core\.js)[a-z]+\.js/.test(html), `${rel} is core-only and must not load a section chunk`);
+    }
+    // Check that all page scripts listed in sources.json are covered by core or page chunk
+    if (chunk) {
+      const dir = posix.dirname(rel);
+      const scriptSrcs = [...html.matchAll(/<script[^>]+src="([^"]+)"/g)].map((m) => posix.normalize(posix.join(dir === '.' ? '' : dir, m[1])));
+      for (const sc of scriptSrcs) {
+        for (const [k, srcList] of Object.entries(sources)) {
+          if (!en[k] || !srcList.includes(sc)) continue;
+          const present = (k in coreDict) || (k in sectionDicts[chunk]);
+          assert.ok(present, `${rel} loads ${sc} which needs key "${k.slice(0, 40)}" in core or en-${chunk}.js`);
+        }
+      }
+    }
+  }
+  assert.ok(checkedBoot >= 138, `expected at least 138 HTML pages with i18n boot script, found ${checkedBoot}`);
+});
+
+test('runtime equivalence: tr() and glue() match reference output across all 7,285 entries and representative slotted/glued strings', () => {
+  const fullDict = evalChunk('public/i18n/en.js');
+  const ref = makeReferenceRuntime(fullDict);
+  const { win } = createMockEnv({ lang: 'en', dict: fullDict });
+  const actual = win.ChemI18n;
+
+  // 1. Exact check over every single entry in i18n/en.json
+  let exactChecked = 0;
+  let patternTested = 0;
+  for (const [k] of Object.entries(fullDict)) {
+    if (!/\{\d\}/.test(k)) {
+      assert.equal(actual.t(k), ref.t(k), `exact mismatch for: ${k}`);
+      exactChecked++;
+    } else {
+      // Instantiate every pattern with ASCII slot fillers and verify exact match
+      const sample = k.replace(/\{(\d)\}/g, (_, n) => `VAL${n}`);
+      assert.equal(actual.t(sample), ref.t(sample), `pattern mismatch for: ${sample}`);
+      patternTested++;
+    }
+  }
+  assert.ok(exactChecked > 6000, `checked ${exactChecked} exact entries`);
+  assert.ok(patternTested > 700, `checked ${patternTested} pattern entries`);
+
+  // 2. Representative glued strings, whitespace, punctuation, and worst-case misses
+  const samples = [
+    '  统一搜索  ',
+    '数据库：分子动力学（教程）',
+    '来源：计算化学公社，共 42 条目',
+    '过滤：通过 / 未通过',
+    '无法翻译的随机汉字组合甲乙丙丁戊己庚辛壬癸',
+    '另一段完全不存在于字典里的长中文测试文本用于触发缓存未命中逻辑',
+    'Already English text 123',
+    '',
+  ];
+  for (const s of samples) {
+    assert.equal(actual.t(s), ref.t(s), `sample mismatch for: ${s}`);
+    // Second call exercises miss cache
+    assert.equal(actual.t(s), ref.t(s), `cached sample mismatch for: ${s}`);
+  }
+});
+
+test('MutationObserver regression: translating dynamic subtree and attributes emits zero follow-up walk() calls', async () => {
+  const dict = {
+    '统一搜索': 'Search',
+    '数据库': 'Databases',
+    '搜索目录': 'Search catalogue',
+    '关闭': 'Close',
+  };
+  const { body, MockElement, MockText, getObserver, getTreeWalkerCount, resetTreeWalkerCount } = createMockEnv({ lang: 'en', dict });
+  const observer = getObserver();
+  assert.ok(observer, 'MutationObserver should be registered');
+  resetTreeWalkerCount();
+
+  // Add a dynamic subtree with text nodes and ATTRS
+  const panel = new MockElement('div', { title: '数据库', 'aria-label': '关闭' });
+  const input = new MockElement('input', { placeholder: '搜索目录' });
+  const label = new MockText('统一搜索');
+  panel.append(input);
+  panel.append(label);
+  body.append(panel);
+
+  // Flush microtasks twice to ensure any spurious follow-up walk would have fired
+  await new Promise((r) => setTimeout(r, 20));
+
+  assert.equal(label.nodeValue, 'Search');
+  assert.equal(panel.getAttribute('title'), 'Databases');
+  assert.equal(panel.getAttribute('aria-label'), 'Close');
+  assert.equal(input.getAttribute('placeholder'), 'Search catalogue');
+  assert.equal(getTreeWalkerCount(), 1, 'exactly one walk() on added subtree, zero follow-up walks from own writes');
+  assert.equal(observer.callbackInvocations, 1, 'MutationObserver callback fired only once for the external insert');
+
+  // Now mutate an attribute on panel — should call translateAttrs only, NOT walk()
+  resetTreeWalkerCount();
+  panel.setAttribute('title', '统一搜索');
+  await new Promise((r) => setTimeout(r, 20));
+
+  assert.equal(panel.getAttribute('title'), 'Search');
+  assert.equal(getTreeWalkerCount(), 0, 'attribute mutation must dispatch to translateAttrs, not walk()');
+  assert.equal(observer.callbackInvocations, 2, 'own attribute write must not trigger a follow-up observer callback');
+});
+
+test('a second render between observer delivery and translation flush is preserved', async () => {
+  const { body, MockElement, MockText } = createMockEnv({ lang: 'en', dict: { '统一搜索': 'Search', '关闭': 'Close' } });
+  const panel = new MockElement('div');
+  const label = new MockText('统一搜索');
+  panel.append(label);
+  body.append(panel);
+  await Promise.resolve();
+  panel.setAttribute('title', '关闭');
+  await new Promise((resolve) => setTimeout(resolve, 20));
+  assert.equal(panel.getAttribute('title'), 'Close');
+  assert.equal(label.nodeValue, 'Search');
+});
+
+test('chunk merging, single-chunk, parent reuse, error fallback, and Chinese mode early exit', async () => {
+  const coreDict = evalChunk('public/i18n/en-core.js');
+  const homeDict = evalChunk('public/i18n/en-home.js');
+
+  // 1. Multi-chunk async merge
+  const s1 = makeFakeScript();
+  const s2 = makeFakeScript();
+  const chunks = [];
+  const env1 = createMockEnv({ lang: 'en', earlyScripts: [s1, s2], chunks });
+  assert.equal(env1.root.dataset.i18n, 'pending');
+  chunks.push(coreDict);
+  s1.fire('load');
+  // Still pending until s2 settles
+  assert.equal(env1.root.dataset.i18n, 'pending');
+  chunks.push(homeDict);
+  s2.fire('load');
+  await env1.win.ChemI18n.ready;
+  assert.equal(env1.root.dataset.i18n, undefined);
+  assert.equal(env1.win.ChemI18N_EN || env1.win.CHEMHUB_I18N_EN ? true : false, true);
+  assert.equal(env1.win.ChemI18n.t('统一搜索'), 'Search');
+  assert.equal(env1.win.ChemI18n.t('正在载入完整目录…'), 'Loading the full catalogue…');
+
+  // 2. All chunks error -> graceful fallback clears data-i18n="pending"
+  const e1 = makeFakeScript();
+  const e2 = makeFakeScript();
+  const envErr = createMockEnv({ lang: 'en', earlyScripts: [e1, e2], chunks: [] });
+  e1.fire('error');
+  e2.fire('error');
+  await envErr.win.ChemI18n.ready;
+  assert.equal(envErr.root.dataset.i18n, undefined, 'data-i18n cleared when all chunks fail');
+
+  // 3. Iframe parent reuse
+  const envFrame = createMockEnv({ lang: 'en', parentDict: { '统一搜索': 'Search' } });
+  assert.equal(envFrame.root.dataset.i18n, undefined);
+  assert.equal(envFrame.win.ChemI18n.t('统一搜索'), 'Search');
+
+  // 4. Chinese mode early exit
+  const envZh = createMockEnv({ lang: 'zh-CN' });
+  assert.equal(envZh.root.dataset.i18n, undefined);
+  assert.equal(envZh.win.ChemI18n.lang, 'zh');
+  assert.equal(envZh.win.ChemI18n.t('统一搜索'), '统一搜索');
+});

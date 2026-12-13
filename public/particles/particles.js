@@ -9,6 +9,7 @@
   var root = document.documentElement;
   var bar = document.getElementById('pt-bar');
   var summary = document.getElementById('pt-summary');
+  var live = document.getElementById('pt-live');
   var frame = document.getElementById('particles-frame');
   var drawer = document.getElementById('pt-drawer');
   if (!bar || !summary || !frame || !drawer) return;
@@ -17,6 +18,13 @@
   var gpuState = { state: 'checking', labelZh: '检测 WebGPU…', labelEn: 'Checking WebGPU…', detail: '' };
   var drawerOpen = false;
   var copiedTimer = null;
+  var yamlStatus = '';
+
+  function announce(msg) {
+    if (!live || !msg) return;
+    live.textContent = '';
+    requestAnimationFrame(function () { live.textContent = msg; });
+  }
 
   function isEn() {
     return root.lang === 'en';
@@ -69,16 +77,20 @@
     var preset = findPreset(id);
     if (!preset) return;
     api.applyPresetToStorage(localStorage, preset);
+    yamlStatus = '';
     if (typeof window.MolAstriaActivity === 'function') {
       try { window.MolAstriaActivity('play'); } catch (_) {}
     }
     render();
+    announce(L('已切换到预设：' + preset.nameZh, 'Switched preset to ' + preset.nameEn));
     if (shouldReload) reloadFrame();
   }
 
   function resetToDefault() {
     api.clearRecentPreset(localStorage);
+    yamlStatus = '';
     render();
+    announce(L('已恢复内置默认模拟配置', 'Reset to built-in default simulation'));
     reloadFrame();
   }
 
@@ -127,28 +139,49 @@
         '</a>' +
       '</div>';
 
+    var stored = typeof api.activeStoredYaml === 'function' ? api.activeStoredYaml(localStorage) : null;
+    var activeYaml = (stored && stored.yaml) || (active && active.yaml) || '';
+    var info = typeof api.summarizeYaml === 'function' && activeYaml ? api.summarizeYaml(activeYaml) : null;
+    var paramChips = '';
+    if (info) {
+      var items = [];
+      if (info.count != null) items.push(esc(L('粒子 ', 'N=') + info.count.toLocaleString()));
+      if (info.dT) items.push('dT=' + esc(info.dT));
+      items.push(esc(info.dimensions));
+      if (info.box) items.push(esc(L('盒 ', 'Box ') + info.box));
+      if (info.potentials && info.potentials.length) items.push(esc(info.potentials.join(' + ')));
+      if (items.length) {
+        paramChips = '<ul class="pt-params" aria-label="' + esc(L('力场参数摘要', 'Force-field parameter summary')) + '">' +
+          items.map(function (t) { return '<li>' + t + '</li>'; }).join('') +
+        '</ul>';
+      }
+    }
+
+    summary.setAttribute('aria-label', L('当前模拟参数摘要', 'Active simulation parameters'));
     if (active) {
       summary.innerHTML =
         '<span><strong>' + esc(L(active.nameZh, active.nameEn)) + '</strong> · ' +
         esc(L(active.summaryZh, active.summaryEn)) + '</span>' +
-        '<span class="pt-summary-note">' +
-          esc(L('在右侧内置面板中可实时调节力场参数、颜色、聚簇检测与速率统计', 'Use in-canvas panels to tweak live parameters, coloring, clustering, and MSQV stats')) +
-        '</span>';
+        paramChips;
     } else {
       summary.innerHTML =
         '<span><strong>' + esc(L('当前：内置默认或自定义 YAML 配置', 'Active: built-in default or custom YAML project')) + '</strong> · ' +
-        esc(L('点击上方预设即可一键注入经典力场算例，或在画布内置 Projects / Config file 中自由编辑。', 'Pick any preset above or edit your own YAML in the built-in Projects / Config file panels.')) +
-        '</span>';
+        esc(L('点击上方预设即可一键注入经典力场算例，或在“指南与 YAML”抽屉中直接编辑并应用。', 'Pick any preset above or edit and apply your own YAML in the Guide & YAML drawer.')) +
+        '</span>' +
+        paramChips;
     }
 
-    renderDrawer(active);
+    renderDrawer(active, stored);
   }
 
-  function renderDrawer(active) {
+  function renderDrawer(active, stored) {
     drawer.hidden = !drawerOpen;
     if (!drawerOpen) return;
 
     var shownPreset = active || api.PRESETS[0];
+    var shownFilename = (stored && stored.filename) || shownPreset.filename;
+    var shownYaml = (stored && stored.yaml) || shownPreset.yaml;
+    drawer.setAttribute('aria-label', L('Particle HIVE 使用指南与 YAML 配置', 'Particle HIVE guide and YAML configuration'));
     drawer.innerHTML =
       '<div class="pt-drawer-head">' +
         '<h2>' + esc(L('Particle HIVE 使用指南与力场原理', 'Particle HIVE Guide & Force Models')) + '</h2>' +
@@ -186,10 +219,16 @@
       '</section>' +
       '<section class="pt-sec">' +
         '<div class="pt-yaml-head">' +
-          '<h3>' + esc(L('3. 当前预设 YAML：', '3. Active Preset YAML: ') + shownPreset.filename) + '</h3>' +
-          '<button type="button" class="pt-btn" id="pt-copy-yaml">' + esc(L('复制 YAML', 'Copy YAML')) + '</button>' +
+          '<h3>' + esc(L('3. 当前预设 YAML：', '3. Active Preset YAML: ') + shownFilename) + '</h3>' +
+          '<div class="pt-yaml-actions">' +
+            '<button type="button" class="pt-btn" id="pt-apply-yaml">' + esc(L('应用 YAML', 'Apply YAML')) + '</button>' +
+            '<button type="button" class="pt-btn" id="pt-copy-yaml">' + esc(L('复制 YAML', 'Copy YAML')) + '</button>' +
+            '<button type="button" class="pt-btn" id="pt-export-yaml">' + esc(L('导出 .yml', 'Export .yml')) + '</button>' +
+          '</div>' +
         '</div>' +
-        '<pre class="pt-yaml">' + esc(shownPreset.yaml) + '</pre>' +
+        '<label class="pt-yaml-label" for="pt-yaml-editor">' + esc(L('使用键盘编辑力场 YAML 配置，点击“应用 YAML”即可重载模拟：', 'Edit the force-field YAML with keyboard and choose Apply YAML to reload the simulation:')) + '</label>' +
+        '<textarea id="pt-yaml-editor" class="pt-yaml-editor" spellcheck="false">' + esc(shownYaml) + '</textarea>' +
+        (yamlStatus ? '<p class="pt-yaml-msg" role="status" aria-live="polite">' + esc(yamlStatus) + '</p>' : '') +
       '</section>' +
       '<section class="pt-sec">' +
         '<h3>' + esc(L('延伸阅读 · MolAstria 相关模块', 'Further Reading on MolAstria')) + '</h3>' +
@@ -226,20 +265,55 @@
     if (ev.target.closest('#pt-close')) {
       drawerOpen = false;
       render();
+      var guideBtn = document.getElementById('pt-guide');
+      if (guideBtn) guideBtn.focus();
+      return;
+    }
+    var editor = document.getElementById('pt-yaml-editor');
+    var active = currentActivePreset();
+    var stored = typeof api.activeStoredYaml === 'function' ? api.activeStoredYaml(localStorage) : null;
+    var filename = (stored && stored.filename) || (active && active.filename) || api.PRESETS[0].filename;
+    var yamlText = editor ? editor.value : ((stored && stored.yaml) || (active && active.yaml) || api.PRESETS[0].yaml);
+
+    if (ev.target.closest('#pt-apply-yaml')) {
+      try {
+        api.applyCustomYamlToStorage(localStorage, filename, yamlText);
+        yamlStatus = L('已应用 YAML 并重载模拟。', 'Applied YAML and reloaded simulation.');
+        render();
+        announce(yamlStatus);
+        reloadFrame();
+      } catch (err) {
+        yamlStatus = L('无法应用 YAML：', 'Cannot apply YAML: ') + String(err && err.message || err);
+        render();
+        announce(yamlStatus);
+      }
       return;
     }
     var copyBtn = ev.target.closest('#pt-copy-yaml');
     if (copyBtn) {
-      var shownPreset = currentActivePreset() || api.PRESETS[0];
       if (navigator.clipboard && typeof navigator.clipboard.writeText === 'function') {
-        navigator.clipboard.writeText(shownPreset.yaml).then(function () {
+        navigator.clipboard.writeText(yamlText).then(function () {
           copyBtn.textContent = L('已复制', 'Copied');
+          announce(L('已复制当前 YAML 配置', 'Copied active YAML configuration'));
           clearTimeout(copiedTimer);
           copiedTimer = setTimeout(function () {
-            if (drawerOpen) renderDrawer(currentActivePreset());
+            if (drawerOpen) render();
           }, 1500);
         }).catch(function () {});
       }
+      return;
+    }
+    if (ev.target.closest('#pt-export-yaml')) {
+      var blob = new Blob([yamlText], { type: 'text/yaml;charset=utf-8' });
+      var url = URL.createObjectURL(blob);
+      var a = document.createElement('a');
+      a.href = url;
+      a.download = filename;
+      document.body.appendChild(a);
+      a.click();
+      a.remove();
+      setTimeout(function () { URL.revokeObjectURL(url); }, 1000);
+      announce(L('已导出 YAML 文件：' + filename, 'Exported YAML file: ' + filename));
     }
   });
 

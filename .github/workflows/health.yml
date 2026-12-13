@@ -14,23 +14,56 @@ on:
       - '**.md'
       - '.claude/**'
 
+permissions:
+  contents: read
+
 jobs:
   check:
     runs-on: ubuntu-latest
     timeout-minutes: 15
+    strategy:
+      fail-fast: false
+      matrix:
+        shard: [1, 2, 3, 4, 5, 6]
     steps:
-      - uses: actions/checkout@v4
-      - uses: actions/setup-node@v4
+      - uses: actions/checkout@11d5960a326750d5838078e36cf38b85af677262 # v4.4.0
+        with:
+          persist-credentials: false
+      - uses: actions/setup-node@49933ea5288caeca8642d1e84afbd3f7d6820020 # v4.4.0
         with:
           node-version: 22
-      - uses: denoland/setup-deno@v2
+      - uses: denoland/setup-deno@22d081ff2d3a40755e97629de92e3bcbfa7cf2ed # v2.0.5
         with:
           deno-version: v2.x
       - run: npm ci --prefix tools/e2e
       - name: Service worker offline checks
+        if: matrix.shard == 1
         run: node tools/e2e/pwa.mjs
       - name: End-to-end checks
+        env:
+          E2E_SHARD: ${{ matrix.shard }}/${{ strategy.job-total }}
         run: node tools/e2e/run.mjs
+      - name: Navigation, translation and catalogue checks
+        if: matrix.shard == 1
+        run: node --test tools/shared-nav-budget-test.mjs tools/i18n-test.mjs tools/catalog-boot-test.mjs tools/persona-chat-test.mjs
+      - name: Widget accessibility
+        if: matrix.shard == 2
+        run: node tools/e2e/a11y-widgets.mjs
+      - name: Vendored accessibility
+        if: matrix.shard == 3
+        run: node tools/e2e/a11y-vendored.mjs
+      - name: Narrow viewport reflow
+        if: matrix.shard == 4
+        run: node tools/e2e/reflow-320.mjs
+      - name: Keyboard focus clearance
+        if: matrix.shard == 5
+        run: node tools/e2e/a11y-focus-clearance.mjs
+      - name: Account and chat
+        if: matrix.shard == 6
+        run: |
+          deno run --allow-read tools/account-test.ts
+          deno test --allow-read tools/chat-test.mjs
+          node --test tools/chat-core-test.mjs
       - name: Live site
-        if: github.event_name != 'push'
+        if: matrix.shard == 1 && github.event_name != 'push' && github.ref == 'refs/heads/main'
         run: node tools/e2e/live.mjs

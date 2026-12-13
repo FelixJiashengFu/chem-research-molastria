@@ -25,6 +25,7 @@
   const desktop = !!(window.__MOLASTRIA_DESKTOP__ || window.__TAURI__ || window.__TAURI_INTERNALS__);
   const EMAIL = /^[^\s@]+@[^\s@]+\.[^\s@]+$/;
   const REPLY_KEY = 'molastria-chat-reply', AUTH_KEY = 'molastria-chat-auth';
+  const SIGNIN_ACTIONS = new Set(['send', 'room', 'empty', 'composer', 'sidebar', 'expired', 'report', 'settings']);
 
   // ── Small DOM helpers ──────────────────────────────────────────────────
   /** h('button', { class, text, onclick, data: {…}, 'aria-label': … }, ...children): strings become text nodes. */
@@ -94,8 +95,24 @@
   let prefs = C.migratePrefs(store.get(C.PREFS_KEY));
   const savePrefs = () => store.set(C.PREFS_KEY, JSON.stringify(prefs));
   // Keyed by room id, so a table without a prototype: a room called "constructor" must find no draft, not a function.
-  const drafts = (() => { try { const d = JSON.parse(sessionStorage.getItem(C.DRAFT_KEY) || '{}'); return Object.assign(C.table(), d && typeof d === 'object' && !Array.isArray(d) ? d : null); } catch { return C.table(); } })();
-  const saveDrafts = () => { try { sessionStorage.setItem(C.DRAFT_KEY, JSON.stringify(drafts)); } catch {} };
+  // Stored in localStorage so drafts created from starter prompts survive reloads and OAuth sign-in redirects.
+  const drafts = (() => {
+    const out = C.table();
+    for (const s of [() => sessionStorage.getItem(C.DRAFT_KEY), () => localStorage.getItem(C.DRAFT_KEY)]) {
+      try {
+        const d = JSON.parse(s() || '{}');
+        if (d && typeof d === 'object' && !Array.isArray(d)) {
+          for (const [k, v] of Object.entries(d)) if (C.isRoomId(k) && typeof v === 'string' && v.trim()) out[k] = v;
+        }
+      } catch {}
+    }
+    return out;
+  })();
+  const saveDrafts = () => {
+    const json = JSON.stringify(drafts);
+    try { localStorage.setItem(C.DRAFT_KEY, json); } catch {}
+    try { sessionStorage.setItem(C.DRAFT_KEY, json); } catch {}
+  };
   const replies = (() => {
     const out = C.table();
     try {
@@ -162,6 +179,7 @@
 
   // ── The right column, built once ───────────────────────────────────────
   const headEl = h('header', { class: 'ch-head' });
+  const paneStatusEl = h('div', { class: 'ch-status ch-pane-status', id: 'ch-pane-status', role: 'status', 'aria-live': 'polite', hidden: true });
   const bannerEl = h('p', { class: 'ch-banner', hidden: true });
   const logEl = h('div', { class: 'ch-log', role: 'log', 'aria-live': 'polite', 'aria-relevant': 'additions', tabindex: '0', 'aria-label': t('消息', 'Messages') });
   const pillEl = h('button', { class: 'ch-pill', type: 'button', hidden: true, onclick: () => { toBottom(true); logEl.focus({ preventScroll: true }); } });
@@ -169,7 +187,7 @@
   const modEl = h('div', { class: 'ch-mod', hidden: true });
   const composeEl = h('div', { class: 'ch-compose' });
   const bodyEl = h('div', { class: 'ch-body' }, logEl, pillEl, toastEl);
-  pane.append(headEl, bannerEl, bodyEl, modEl, composeEl);
+  pane.append(headEl, paneStatusEl, bannerEl, bodyEl, modEl, composeEl);
   pane.setAttribute('aria-label', t('当前房间', 'Current room'));
   roomsEl.setAttribute('aria-label', t('房间', 'Rooms'));
 
@@ -221,27 +239,47 @@
    */
   function openMenu(anchor, items, o = {}) {
     if (menuDlg && menuDlg.open) menuDlg.close();
-    const dlg = h('dialog', { class: 'ch-menu', 'aria-label': o.label || t('操作', 'Actions') });
+    const label = o.label || t('操作', 'Actions');
+    const dlg = h('dialog', { class: 'ch-menu', 'aria-label': label });
     if (o.who) dlg.append(h('p', { class: 'ch-menu-who', text: o.who }));
-    for (const it of items) dlg.append(it === '-' ? h('hr') : h('button', { type: 'button', class: it.danger ? 'danger' : null, onclick: () => { dlg.close(); it.run(); } }, icon(it.icon, 16), it.label));
+    const menuList = h('div', { class: 'ch-menu-list', role: 'menu', 'aria-label': label });
+    for (const it of items) {
+      menuList.append(
+        it === '-'
+          ? h('hr', { role: 'separator' })
+          : h('button', { type: 'button', role: 'menuitem', class: it.danger ? 'danger' : null, onclick: () => { dlg.close(); it.run(); } }, icon(it.icon, 16), it.label)
+      );
+    }
+    dlg.append(menuList);
     const sheet = touch || !isWide();
     if (sheet) dlg.dataset.sheet = '';
     const acts = anchor && anchor.closest('.ch-acts');
     if (acts) acts.dataset.open = '';
-    dlg.addEventListener('close', () => { dlg.remove(); if (acts) delete acts.dataset.open; if (anchor && anchor.isConnected && document.activeElement === document.body) anchor.focus(); });
+    dlg.addEventListener('close', () => {
+      dlg.remove();
+      if (acts) delete acts.dataset.open;
+      if (anchor && anchor.isConnected && (!document.activeElement || document.activeElement === document.body || document.activeElement === document.documentElement || dlg.contains(document.activeElement))) anchor.focus();
+    });
     dlg.addEventListener('click', (e) => {
       const r = dlg.getBoundingClientRect();
       if (e.target === dlg && (e.clientX < r.left || e.clientX > r.right || e.clientY < r.top || e.clientY > r.bottom)) dlg.close();
     });
     dlg.addEventListener('keydown', (e) => {
-      if (e.key !== 'ArrowDown' && e.key !== 'ArrowUp') return;
-      const list = [...dlg.querySelectorAll('button')], i = list.indexOf(document.activeElement);
+      if (e.key === 'Escape') { e.preventDefault(); dlg.close(); return; }
+      if (e.key !== 'ArrowDown' && e.key !== 'ArrowUp' && e.key !== 'Home' && e.key !== 'End') return;
+      const list = [...menuList.querySelectorAll('[role="menuitem"]')];
+      if (!list.length) return;
+      const i = list.indexOf(document.activeElement);
       e.preventDefault();
-      list[(i + (e.key === 'ArrowDown' ? 1 : list.length - 1)) % list.length].focus();
+      if (e.key === 'Home') list[0].focus();
+      else if (e.key === 'End') list[list.length - 1].focus();
+      else list[(i + (e.key === 'ArrowDown' ? 1 : list.length - 1)) % list.length].focus();
     });
     layer.append(dlg);
     menuDlg = dlg;
     dlg.showModal();
+    const firstItem = menuList.querySelector('[role="menuitem"]');
+    if (firstItem) firstItem.focus();
     if (!sheet && anchor) {
       // Rectangles are in window pixels, style lengths in the page's zoomed pixels: k converts between them.
       const r = dlg.getBoundingClientRect(), a = anchor.getBoundingClientRect(), k = dlg.offsetWidth ? r.width / dlg.offsetWidth || 1 : 1;
@@ -253,15 +291,39 @@
   }
 
   // ── Connection ─────────────────────────────────────────────────────────
-  let ws = null, wsToken = '', opened = false, retryTimer = 0, tickTimer = 0, sleepTimer = 0, lastFrame = 0, helloAt = 0;
+  let ws = null, wsToken = '', opened = false, retryTimer = 0, tickTimer = 0, sleepTimer = 0, activityTimer = 0, activityInFlight = false, lastFrame = 0, helloAt = 0;
   let lastUid = prefs.uid; // the account the drafts in this tab were typed under
+  function stopActivitySync() {
+    clearInterval(activityTimer);
+    activityTimer = 0;
+  }
+  function startActivitySync() {
+    if (activityTimer || !api || V.conn !== 'open' || V.asleep || document.visibilityState !== 'visible') return;
+    activityTimer = setInterval(syncActivity, 15000);
+  }
+  async function syncActivity() {
+    if (!api || activityInFlight || V.conn !== 'open' || V.asleep || document.visibilityState !== 'visible') return;
+    activityInFlight = true;
+    try {
+      const r = await fetch(`${api}/chat/activity`);
+      if (!r.ok) return;
+      const body = await r.json().catch(() => null);
+      if (!body || !Array.isArray(body.rooms)) return;
+      if (V.conn !== 'open' || V.asleep) return;
+      onFrame({ t: 'acts', rooms: body.rooms });
+    } catch { /* silent: next interval or reconnect will retry */ }
+    finally { activityInFlight = false; }
+  }
   function setConn(c) {
     V.conn = c;
     clearInterval(tickTimer);
     if (c === 'retry' || c === 'full') tickTimer = setInterval(renderStatus, 1000);
+    if (c === 'open') startActivitySync(); else stopActivitySync();
     renderStatus();
+    renderHere();
     if (!S.rooms.length) renderRooms();
     renderPlaceholder();
+    if (!S.known) renderComposer(false);
     updateSend();
   }
   function send(frame) {
@@ -366,6 +428,7 @@
   document.addEventListener('visibilitychange', () => {
     clearTimeout(sleepTimer);
     if (document.visibilityState === 'hidden') {
+      stopActivitySync();
       sleepTimer = setTimeout(() => {
         if (document.visibilityState !== 'hidden') return;
         V.asleep = true;
@@ -375,7 +438,10 @@
       return;
     }
     if (V.asleep) reconnectNow();
-    else if (ws && ws.readyState === 1) { try { ws.send('ping'); } catch {} }
+    else {
+      if (ws && ws.readyState === 1) { try { ws.send('ping'); } catch {} }
+      if (V.conn === 'open') { syncActivity(); startActivitySync(); }
+    }
     seen();
   });
   addEventListener('online', () => { if (!ws && !V.asleep) reconnectNow(); });
@@ -398,6 +464,7 @@
       case 'older': if (ev.room === S.cur) renderLog('anchor'); break;
       case 'msg': onMsg(ev); break;
       case 'act': seen(); break;
+      case 'acts': seen(); if (S.cur && V.pane === 'room') renderHere(); break;
       case 'upd': onUpd(ev); break;
       case 'rooms': onRooms(ev); break;
       case 'pres': if (ev.room === S.cur) renderHere(); scheduleRooms(); renderStatus(); break;
@@ -436,12 +503,21 @@
     if (V.pendingAction && S.me) {
       const action = V.pendingAction;
       V.pendingAction = '';
+      const focusComposer = () => { if (S.cur && ta && !touch) ta.focus(); };
       if (action === 'room') askRoom();
       else if (action === 'send') {
         if (!S.me.name) askName(trySend);
         else {
           toast(t('已登录，草稿已保留，点发送即可发布。', 'Signed in. Your draft is ready to send.'));
-          if (ta && !touch) ta.focus();
+          focusComposer();
+        }
+      } else if (SIGNIN_ACTIONS.has(action)) {
+        if (!S.me.name) {
+          toast(t('已登录，取个昵称就能开始发言。', 'Signed in. Pick a nickname to start posting.'));
+          askName(focusComposer);
+        } else {
+          toast(t(`已作为“${S.me.name}”登录。`, `Signed in as ${S.me.name}.`));
+          focusComposer();
         }
       }
     }
@@ -574,6 +650,7 @@
     stashDraft();
     setScreen('list');
     scheduleRooms(); updateTitle();
+    syncActivity();
   }
   function showMod() {
     stashDraft();
@@ -603,8 +680,7 @@
       h('label', { class: 'ch-filter' }, icon('search', 15), input));
     renderStatus();
   }
-  function renderStatus() {
-    if (!statusEl) return;
+  function buildStatusNodes() {
     const left = Math.max(1, Math.ceil((V.retryAt - Date.now()) / 1000));
     const retry = () => h('button', { type: 'button', class: 'ch-link', text: t('现在重连', 'Reconnect now'), onclick: reconnectNow });
     const kids = [h('span', { class: 'ch-dot', 'aria-hidden': 'true' })];
@@ -619,12 +695,23 @@
       case 'asleep': kids.push(h('span', { text: t('已暂停，回到这一页时重连', 'Paused. Reconnects when you come back') })); break;
       default: kids.push(h('span', { text: t('这里用不了讨论室', 'The rooms are not available here') })); break;
     }
+    return kids;
+  }
+  function updateStatusEl(el) {
+    if (!el) return;
     // The countdown changes every second; only the state is worth announcing.
-    statusEl.setAttribute('aria-live', V.conn === 'retry' || V.conn === 'full' ? 'off' : 'polite');
-    statusEl.dataset.s = V.conn;
-    const had = statusEl.contains(document.activeElement);
-    statusEl.replaceChildren(...kids);
-    if (had) { const b = statusEl.querySelector('button'); if (b) b.focus(); }
+    el.setAttribute('aria-live', V.conn === 'retry' || V.conn === 'full' ? 'off' : 'polite');
+    el.dataset.s = V.conn;
+    const had = el.contains(document.activeElement);
+    el.replaceChildren(...buildStatusNodes());
+    if (had) { const b = el.querySelector('button'); if (b) b.focus({ preventScroll: true }); }
+  }
+  function renderStatus() {
+    updateStatusEl(statusEl);
+    const showPane = S.known && V.conn !== 'open';
+    paneStatusEl.hidden = !showPane;
+    if (showPane) updateStatusEl(paneStatusEl);
+    else paneStatusEl.replaceChildren();
   }
   let roomsFrame = 0;
   /** Several frames can change the list in one tick (a message, a presence change); draw it once per frame. */
@@ -635,13 +722,16 @@
   function roomRow(r) {
     const n = C.unread(prefs, r), here = r.id === S.cur && V.pane === 'room', name = title(r);
     const topic = C.roomTopic(r, en) || (r.kind === 'official' ? '' : r.owner_name ? t(`${r.owner_name} 开的房间`, `Opened by ${r.owner_name}`) : t('大家开的房间', 'Community room'));
-    const label = [name, r.closed ? t('已关闭', 'closed') : '', r.online ? t(`${r.online} 人在线`, `${r.online} online`) : '', n ? t(`${n} 条未读`, pl(n, 'unread message')) : ''].filter(Boolean).join(en ? ', ' : '，');
-    const a = h('a', { class: 'ch-room', href: C.roomHash(r.id), 'aria-label': label, 'aria-current': here ? 'true' : null, data: { room: r.id, kind: r.kind },
+    const a = h('a', { class: 'ch-room', href: C.roomHash(r.id), 'aria-current': here ? 'true' : null, data: { room: r.id, kind: r.kind },
       onclick: (e) => { if (e.metaKey || e.ctrlKey || e.shiftKey || e.button) return; e.preventDefault(); openRoom(r.id, { push: !isWide(), focus: true }); } },
       h('span', { class: 'ch-glyph', 'aria-hidden': 'true', style: r.kind === 'official' ? null : `--av:${C.avatarColor(r.owner || r.id)}` }, r.closed ? icon('lock', 17) : r.kind === 'official' ? icon(ICONS[r.id] ? r.id : 'hash', 19) : C.initial(name)),
-      h('span', { class: 'ch-room-l1' }, h('span', { class: 'ch-room-t', text: name }), r.n > 0 && r.last ? h('span', { class: 'ch-room-time', text: C.relTime(r.last, now(), en) }) : null),
+      h('span', { class: 'ch-room-l1' }, h('span', { class: 'ch-room-t', text: name }), r.n > 0 && r.last ? ' ' : null, r.n > 0 && r.last ? h('span', { class: 'ch-room-time', text: C.relTime(r.last, now(), en) }) : null),
+      ' ',
       h('span', { class: 'ch-room-l2' }, h('span', { class: 'ch-room-s', text: r.closed ? t('已关闭，只能阅读', 'Closed, read-only') : topic }),
-        r.online > 0 ? h('span', { class: 'ch-room-on', text: String(r.online) }) : null, n > 0 && !(here && looking()) ? h('span', { class: 'ch-badge', text: n > 99 ? '99+' : String(n) }) : null));
+        r.online > 0 ? ' ' : null,
+        r.online > 0 ? h('span', { class: 'ch-room-on' }, String(r.online), h('span', { class: 'cr-sr', text: t(' 人在线', ' online') })) : null,
+        n > 0 && !(here && looking()) ? ' ' : null,
+        n > 0 && !(here && looking()) ? h('span', { class: 'ch-badge' }, n > 99 ? '99+' : String(n), h('span', { class: 'cr-sr', text: t(' 条未读', n === 1 ? ' unread message' : ' unread messages') })) : null));
     if (n > 0 && !(here && looking())) a.dataset.unread = '';
     if (r.closed) a.dataset.closed = '';
     return h('li', null, a);
@@ -706,7 +796,7 @@
       kids = [avatar(S.me.uid, S.me.name), h('span', { class: 'ch-me-t' }, h('b', { text: S.me.name }), h('span', { text: isAdmin() ? t('站长', 'Site owner') : S.me.banned ? t('已被禁止发言', 'Banned from posting') : S.me.muted > now() ? t('禁言中', 'Muted') : t('已登录，可以发言', 'Signed in') })), gear];
     } else if (S.me) {
       kids = [avatar('', null), h('span', { class: 'ch-me-t' }, h('b', { text: t('还没有昵称', 'No nickname yet') }), h('span', { text: t('取一个就能发言', 'Pick one to start posting') })),
-        h('button', { type: 'button', class: 'ch-btn small', id: 'ch-name-btn', text: t('取昵称', 'Pick one'), onclick: () => askName() }), gear];
+        h('button', { type: 'button', class: 'ch-btn small', id: 'ch-name-btn', text: t('取昵称', 'Pick one'), onclick: () => askName(() => { if (S.cur && ta && !touch) ta.focus(); }) }), gear];
     } else {
       const expired = S.auth === 'expired';
       kids = [avatar('', null), h('span', { class: 'ch-me-t' }, h('b', { text: expired ? t('登录已过期', 'Sign-in expired') : t('游客', 'Guest') }), h('span', { text: expired ? t('重新登录后可以发言', 'Sign in again to post') : t('可以看，登录后发言', 'Reading only. Sign in to post') })),
@@ -720,6 +810,15 @@
   function renderHere() {
     const room = cur();
     if (!hereEl || !room) return;
+    if (!S.ready) {
+      hereEl.disabled = true;
+      hereEl.dataset.offline = '';
+      hereEl.replaceChildren('—', h('span', { text: t(' 离线', ' offline') }));
+      hereEl.setAttribute('aria-label', t('已断开连接，无法查看在线成员', 'Disconnected. Online members unavailable'));
+      return;
+    }
+    hereEl.disabled = false;
+    delete hereEl.dataset.offline;
     hereEl.replaceChildren(String(room.online), h('span', { text: t(' 人在线', ' online') }));
     hereEl.setAttribute('aria-label', t(`${room.online} 人在线，看看都有谁`, `${room.online} online. See who is here`));
   }
@@ -738,7 +837,7 @@
       return;
     }
     const topic = C.roomTopic(room, en);
-    hereEl = h('button', { type: 'button', class: 'ch-here', id: 'ch-here', onclick: () => { if (!send(C.askWho(S, room.id))) { S.whoAsk = ''; fail({ code: 'lost' }); } } });
+    hereEl = h('button', { type: 'button', class: 'ch-here', id: 'ch-here', onclick: () => { if (!S.ready) return; if (!send(C.askWho(S, room.id))) { S.whoAsk = ''; fail({ code: 'lost' }); } } });
     headEl.replaceChildren(back,
       h('div', { class: 'ch-head-t' },
         h('h2', null, h('span', { text: title(room) }), room.closed ? h('span', { class: 'ch-tag' }, icon('lock', 11), t('已关闭', 'Closed')) : null),
@@ -815,8 +914,11 @@
   }
   function quoteEl(reply, inert) {
     const who = nameOf(reply.name), gone = !reply.text;
-    return h(inert ? 'div' : 'button', { class: 'ch-quote', type: inert ? null : 'button', 'aria-label': inert ? null : t(`回复 ${who} 的消息，跳到原文`, `In reply to ${who}. Jump to the original`), onclick: inert ? null : () => jumpTo(reply.id) },
-      h('b', { text: who }), h('span', { text: gone ? t('原消息已经不在了', 'The original is gone') : reply.text }));
+    return h(inert ? 'div' : 'button', { class: 'ch-quote', type: inert ? null : 'button', onclick: inert ? null : () => jumpTo(reply.id) },
+      h('b', { text: who }),
+      ' ',
+      h('span', { text: gone ? t('原消息已经不在了', 'The original is gone') : reply.text }),
+      inert ? null : h('span', { class: 'cr-sr', text: t('，跳到原文', ' — Jump to the original') }));
   }
   function jumpTo(id) {
     const el = $(`m-${id}`);
@@ -856,6 +958,42 @@
     return msgRow(r.m, r.head);
   }
   let pendEl = null;
+  const STARTERS = window.MOLASTRIA_CHAT_STARTERS;
+  function targetRoomId() {
+    const fromHash = C.parseHash(location.hash).room;
+    const cand = S.cur || fromHash || prefs.room || 'lobby';
+    return C.isRoomId(cand) ? cand : 'lobby';
+  }
+  function previewRoom(id) {
+    const meta = STARTERS ? STARTERS.roomMeta(id) : { id, zh: id, en: id };
+    return { id, kind: 'official', title: meta.zh, title_en: meta.en, topic: '', topic_en: '', closed: false, online: 0 };
+  }
+  function applyStarter(roomId, text) {
+    if (!C.isRoomId(roomId) || !text) return;
+    drafts[roomId] = text;
+    saveDrafts();
+    if (!ta || ta.dataset.room !== roomId) renderComposer(true);
+    if (ta) {
+      ta.value = text;
+      autosize();
+      updateSend();
+      ta.focus({ preventScroll: true });
+    }
+  }
+  function starterChips(roomId) {
+    if (!STARTERS) return null;
+    const list = STARTERS.startersFor(roomId, en);
+    if (!list.length) return null;
+    return h('div', { class: 'ch-starters', data: { room: roomId } },
+      h('p', { class: 'ch-starters-label', text: t('点一个起步问题填入输入框：', 'Pick a starter question to fill the box:') }),
+      h('div', { class: 'ch-starter-list' }, list.map((prompt) => h('button', {
+        type: 'button',
+        class: 'ch-starter-chip',
+        text: prompt,
+        onclick: () => applyStarter(roomId, prompt)
+      }))));
+  }
+
   /**
    * Draw the whole list. mode: 'open' (a room was just opened: go to the "new" line, or the end), 'anchor' (earlier
    * messages were added on top: keep what is in view where it is), 'keep' (stay put, or stay at the end).
@@ -876,6 +1014,7 @@
       logEl.dataset.empty = '';
       const can = C.composerState(S, room, now());
       const needSignIn = !room.closed && S.mode !== 'readonly' && !!api && (can === 'guest' || can === 'expired');
+      const needName = !room.closed && S.mode !== 'readonly' && can === 'ok' && !!S.me && !S.me.name;
       const promptText = can === 'ok'
         ? t('说第一句吧：一个问题、一篇刚读的论文、一个卡住的报错，都可以。', 'Say the first thing: a question, a paper you just read, an error you are stuck on.')
         : room.closed ? t('这个房间已经关闭。', 'This room is closed.')
@@ -883,6 +1022,10 @@
         : can === 'expired' ? t('登录已过期，重新登录后就能说第一句。', 'Your sign-in has expired. Sign in again to say the first thing.')
         : t('登录后就能说第一句。', 'Sign in and say the first thing.');
       const emptyKids = [icon('bubbles', 44), h('h3', { text: t('这里还没有人说话', 'Nobody has said anything here yet') }), h('p', { text: promptText })];
+      if (!room.closed && S.mode !== 'readonly') {
+        const chips = starterChips(room.id);
+        if (chips) emptyKids.push(chips);
+      }
       if (needSignIn) {
         emptyKids.push(
           h('button', {
@@ -897,6 +1040,16 @@
             text: canGoogle()
               ? t('免费账号 · 支持 Google 或邮箱验证码登录，无需密码', 'Free account · Google or email code, no password')
               : t('免费账号 · 邮箱验证码登录，无需密码', 'Free account · Email verification code, no password')
+          })
+        );
+      } else if (needName) {
+        emptyKids.push(
+          h('button', {
+            type: 'button',
+            class: 'ch-btn primary ch-empty-cta',
+            id: 'ch-empty-name',
+            text: t('取个昵称并开始发言', 'Pick a nickname to post'),
+            onclick: () => askName(() => { if (S.cur && ta && !touch) ta.focus(); })
           })
         );
       }
@@ -956,15 +1109,24 @@
     if (logEl.dataset.empty !== undefined && mine.length) renderLog('keep');
   }
   function placeholder() {
-    const big = (ico, head, text, more) => h('div', { class: 'ch-empty' }, icon(ico, 44), h('h3', { text: head }), h('p', { text }), more || null);
+    const rid = targetRoomId();
+    const chips = starterChips(rid);
+    const signInCta = api && !S.me && V.conn !== 'connecting' && V.conn !== 'idle'
+      ? h('button', { type: 'button', class: 'ch-btn primary ch-empty-cta', id: 'ch-empty-signin', text: t('登录并开始发言', 'Sign in to post'), onclick: () => openSignIn({ reason: 'empty' }) })
+      : null;
+    const big = (ico, head, text, more) => {
+      const actions = [signInCta, more].filter(Boolean);
+      return h('div', { class: 'ch-empty' }, icon(ico, 44), h('h3', { text: head }), h('p', { text }), chips,
+        actions.length ? h('div', { class: 'ch-empty-actions' }, ...actions) : null);
+    };
     const again = () => h('button', { type: 'button', class: 'ch-btn', text: t('再试一次', 'Try again'), onclick: reconnectNow });
     switch (V.conn) {
       case 'none': return big('bubbles', t('这里用不了讨论室', 'The rooms are not available here'), t('这个版本没有配置账号服务。讨论室在 molastria.com 上可以用，其他栏目不受影响。', 'This copy has no account service configured. The rooms work on molastria.com; everything else here is unaffected.'));
       case 'missing': return big('bubbles', t('讨论室还没开张', 'The rooms are not open yet'), t('账号服务还没有更新到带讨论室的版本。这不是你的问题，过一会儿再来就好。', 'The account service has not been updated with the rooms yet. Nothing is wrong on your side; check back in a little while.'), again());
       case 'off': return big('lock', t('讨论室暂时关闭', 'The rooms are closed for now'), t('站长暂时关闭了讨论室，过一会儿再来。', 'The owner has closed the rooms for the moment. Come back a little later.'), again());
-      case 'offline': return big('bubbles', t('网络断开了', 'You are offline'), t('网络恢复后会自动重连。', 'The page reconnects by itself when the network is back.'));
+      case 'offline': return big('bubbles', t('网络断开了', 'You are offline'), t('网络恢复后会自动重连。你可以先挑一个起步问题写好草稿。', 'The page reconnects by itself when the network is back. You can draft a question below meanwhile.'));
       case 'full': return big('bubbles', t('讨论室人满了', 'The rooms are full'), errText({ code: 'full' }));
-      case 'retry': return big('bubbles', t('连接断了', 'Disconnected'), t('正在重连，稍等一下。', 'Reconnecting. One moment.'), again());
+      case 'retry': return big('bubbles', t('连接断了', 'Disconnected'), t('正在重连，稍等一下。你可以先选一个问题写好草稿。', 'Reconnecting. One moment — you can draft a question below meanwhile.'), again());
       default: return big('bubbles', t('正在走进讨论室…', 'Walking into the rooms…'), t('马上就好。', 'One moment.'));
     }
   }
@@ -996,11 +1158,13 @@
     if (ta.value.trim()) drafts[id] = ta.value; else delete drafts[id];
     saveDrafts();
   }
+  const bindFieldError = (control, errorEl, invalid) => window.MolAstriaWidgets?.bindFieldError?.(control, errorEl, invalid);
   function showError(ev, soft) {
     if (!errEl) return;
     clearTimeout(errTimer);
     errEl.textContent = ev ? (typeof ev === 'string' ? ev : errText(ev)) : '';
     errEl.toggleAttribute('data-soft', !!soft);
+    bindFieldError(ta, errEl, !!(ev && !soft));
     if (ev && !soft) errTimer = setTimeout(() => showError(null), Math.max(8000, ((ev.wait || 0) + 2) * 1000));
     if (!ev) updateSend();
   }
@@ -1017,13 +1181,15 @@
     countEl.textContent = near ? `${len} / ${max}` : '';
     countEl.toggleAttribute('data-over', len > max);
     sendBtn.disabled = !len || len > max || !S.ready;
-    if (!S.ready && S.known && (!errEl.textContent || errEl.hasAttribute('data-soft'))) showError(V.conn === 'offline' ? t('网络断开了，恢复后可以继续发言。', 'You are offline. You can post again when the network is back.') : t('连接断了，正在重连…', 'Disconnected. Reconnecting…'), true);
-    else if (S.ready && errEl.hasAttribute('data-soft')) showError(null);
+    if (!S.ready && S.known && isWide() && (!errEl.textContent || errEl.hasAttribute('data-soft'))) showError(V.conn === 'offline' ? t('网络断开了，恢复后可以继续发言。', 'You are offline. You can post again when the network is back.') : t('连接断了，正在重连…', 'Disconnected. Reconnecting…'), true);
+    else if ((S.ready || !isWide()) && errEl.hasAttribute('data-soft')) showError(null);
   }
   function renderComposer(force) {
-    const room = cur();
-    const kind = V.pane !== 'room' || !room ? 'none' : C.composerState(S, room, now());
-    const key = `${kind}|${room ? room.id : ''}|${S.me ? `${S.me.uid}${S.me.name || ''}${S.me.muted}` : ''}|${canGoogle() ? 'g' : 'e'}`;
+    const realRoom = cur();
+    const offlineDraft = V.pane === 'room' && !realRoom && !S.known && V.conn !== 'connecting' && V.conn !== 'idle';
+    const room = realRoom || (offlineDraft ? previewRoom(targetRoomId()) : null);
+    const kind = V.pane !== 'room' || !room ? 'none' : offlineDraft ? 'guest' : C.composerState(S, room, now());
+    const key = `${kind}|${room ? room.id : ''}|${S.me ? `${S.me.uid}${S.me.name || ''}${S.me.muted}` : ''}|${canGoogle() ? 'g' : 'e'}|${offlineDraft ? 'off' : 'on'}`;
     if (!force && key === composeKey) { updateSend(); return; }
     // The box is built again below (after every hello, for one). Someone typing in it must not lose their place.
     const held = ta && document.activeElement === ta ? { room: ta.dataset.room, text: ta.value, from: ta.selectionStart, to: ta.selectionEnd } : null;
@@ -1047,7 +1213,7 @@
     ta = h('textarea', { id: 'ch-input', rows: '1', autocomplete: 'off', enterkeyhint: touch ? 'enter' : 'send', 'aria-label': t(`在“${title(room)}”里发言`, `Message ${title(room)}`), 'aria-describedby': 'ch-hint',
       placeholder: guest ? t('说点什么…', 'Write a message…') : S.me.name ? t('说点什么…', 'Write a message…') : t('说点什么…（发第一条前会请你取一个昵称）', 'Write a message… (you will pick a nickname first)'), data: { room: room.id } });
     ta.value = drafts[room.id] || '';
-    ta.addEventListener('input', () => { autosize(); updateSend(); if (errEl.textContent && !errEl.hasAttribute('data-soft')) showError(null); });
+    ta.addEventListener('input', () => { autosize(); stashDraft(); updateSend(); if (errEl.textContent && !errEl.hasAttribute('data-soft')) showError(null); });
     ta.addEventListener('blur', stashDraft);
     ta.addEventListener('keydown', (e) => {
       if (e.key === 'Escape' && V.replyTo) { e.preventDefault(); setReply(null); renderReply(); return; }
@@ -1075,10 +1241,26 @@
           onclick: () => openSignIn({ reason: kind === 'expired' ? 'expired' : 'composer' })
         })
       : null;
-    composeEl.replaceChildren(
+    const needName = !!(S.me && !S.me.name && !room.closed && S.mode !== 'readonly');
+    const nameBar = needName
+      ? h('div', { class: 'ch-cta ch-name-bar', id: 'ch-name-bar' },
+          h('div', null,
+            h('b', { text: t('还没有昵称', 'No nickname yet') }),
+            h('span', { text: t('取一个就能发言', 'Pick one to start posting') })),
+          h('button', {
+            type: 'button',
+            class: 'ch-btn primary small',
+            id: 'ch-pane-name-btn',
+            text: t('取昵称', 'Pick nickname'),
+            onclick: () => askName(() => { if (S.cur && ta && !touch) ta.focus(); })
+          }))
+      : null;
+    composeEl.replaceChildren(...[
+      nameBar,
       h('div', { class: 'ch-replying', id: 'ch-replying', hidden: true }),
       h('div', { class: 'ch-box' }, ta, sendBtn),
-      h('div', { class: 'ch-under' }, h('span', { class: 'ch-under-left' }, errEl, h('span', { class: 'ch-hint', id: 'ch-hint', data: guest ? { guest: '' } : null, text: hintText })), signInBtn, countEl));
+      h('div', { class: 'ch-under' }, h('span', { class: 'ch-under-left' }, errEl, h('span', { class: 'ch-hint', id: 'ch-hint', data: guest ? { guest: '' } : null, text: hintText })), signInBtn, countEl)
+    ].filter(Boolean));
     if (held && held.room === room.id) {
       ta.value = held.text;
       ta.focus({ preventScroll: true });
@@ -1183,7 +1365,7 @@
   /** In-room sign-in modal backed by window.MolAstriaAccount (Google OAuth + 6-digit email OTP). */
   function openSignIn(o = {}) {
     if (authDlg && authDlg.dlg.open) return;
-    const action = o.reason === 'send' || o.reason === 'room' ? o.reason : '';
+    const action = SIGNIN_ACTIONS.has(o.reason) ? o.reason : '';
     V.pendingAction = action;
     const A = window.MolAstriaAccount;
     const room = cur(), expired = S.auth === 'expired' || o.reason === 'expired';
@@ -1234,13 +1416,17 @@
       submitBtn.textContent = codeStep ? t('登录', 'Sign in') : t('发送 6 位验证码', 'Send 6-digit code');
       if (!codeStep) { pendingEmail = ''; codeIn.value = ''; }
     };
-    backBtn.addEventListener('click', () => { setStep(false); say.textContent = ''; say.removeAttribute('data-bad'); say.removeAttribute('data-ok'); emailIn.focus(); });
-
-    const setMsg = (text, tone) => {
+    const setMsg = (text, tone, field) => {
       say.textContent = text || '';
       say.toggleAttribute('data-bad', tone === 'bad');
       say.toggleAttribute('data-ok', tone === 'ok');
+      bindFieldError(emailIn, say, false);
+      bindFieldError(codeIn, say, false);
+      if (tone === 'bad' && text) bindFieldError(field || (pendingEmail ? codeIn : emailIn), say, true);
     };
+    backBtn.addEventListener('click', () => { setStep(false); setMsg('', ''); emailIn.focus(); });
+    emailIn.addEventListener('input', () => { if (say.hasAttribute('data-bad')) setMsg('', ''); else bindFieldError(emailIn, say, false); });
+    codeIn.addEventListener('input', () => { if (say.hasAttribute('data-bad')) setMsg('', ''); else bindFieldError(codeIn, say, false); });
 
     authDlg = dialog({
       title: heading,
@@ -1315,7 +1501,7 @@
       toast(t(pair[0], pair[1]), true);
       return null;
     }
-    const savedAction = saved && (saved.action === 'send' || saved.action === 'room')
+    const savedAction = saved && SIGNIN_ACTIONS.has(saved.action)
       ? saved.action
       : (saved && saved.wantSend ? 'send' : '');
     V.pendingAction = savedAction;
@@ -1630,7 +1816,7 @@
     if (w === wasWide) return;
     const first = wasWide === null;
     wasWide = w;
-    if (!first) route();
+    if (!first) { route(); updateSend(); }
   }).observe(app);
   addEventListener('focus', seen);
 

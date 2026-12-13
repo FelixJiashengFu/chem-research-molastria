@@ -528,9 +528,42 @@ ${en ? '# Submit once estimated credits fit within BUDGET_CREDITS; import result
     return { ip_s: f(ipS), ip_m: f(ipM), ea_s: f(eaS), ea_m: f(eaM), li_s: f(liS), li_m: f(liM), demo: true };
   }
 
+  // ── Markdown report ─────────────────────────────────────────────────────
+  const LEVEL_LABELS = {
+    trusted: ['可信', 'Trusted'],
+    doubtful: ['存疑', 'Doubtful'],
+    untrusted: ['不可信', 'Untrusted'],
+    pending: ['待计算', 'Pending']
+  };
+  const f2 = (v) => (v === null || v === undefined || v === '' || Number.isNaN(Number(v)) ? '—' : Number(v).toFixed(2));
+  /** Pure Markdown report generator mirroring rowanScript() and reliability(). */
+  function markdownReport(state, lang = 'zh') {
+    const en = lang === 'en';
+    const c = state?.cfg || state?.project?.cfg || {};
+    const act = state?.active || (state?.molecules ? (Array.isArray(state.molecules) ? state.molecules : Object.values(state.molecules)) : []);
+    const d = state?.withData || act.filter((m) => objectives(m));
+    const roundCount = typeof state?.rounds === 'number' ? state.rounds : (state?.rounds?.length ?? state?.project?.rounds?.length ?? 0);
+    const isDemo = Boolean(state?.demo ?? state?.project?.demo);
+    const date = state?.now instanceof Date ? state.now : (state?.now ? new Date(state.now) : new Date());
+    const front = paretoFront(d, c);
+    const cal = calibrate(act);
+    const levelName = (lvl) => (LEVEL_LABELS[lvl] ? LEVEL_LABELS[lvl][en ? 1 : 0] : lvl);
+    const line = (m) => {
+      const p = m.props || {}, r = reliability(m, c, en ? 'en' : 'zh'), v = verdict(m, c);
+      const dftText = v ? (v.confirmed ? (en ? 'Confirmed' : '确认') : (en ? 'Overturned' : '推翻')) : '—';
+      const pubchemText = m.pubchem?.status === 'listed' ? `CID ${m.pubchem.cid}` : m.pubchem?.status === 'new' ? (en ? 'Not listed' : '未收录') : '—';
+      return `| ${m.label} | \`${m.canonical || m.smiles}\` | ${f2(p.ip_s)} | ${f2(p.ea_s)} | ${f2(p.li_s)} | ${levelName(r.level)} (${r.doubt}) | ${dftText} | ${pubchemText} |`;
+    };
+    const verifiedRows = d.filter((m) => verdict(m, c)).map(line).join('\n') || '| — |';
+    if (en) {
+      return `# Closed-Loop Electrolyte Solvent Discovery · Results Report\n\nGenerated on ${date.toLocaleString('en-US')}, MolAstria AI Lab.${isDemo ? '\n\n> **Note: This report is based on synthetic demo data; values are not computed results.**' : ''}\n\n- Rounds: ${roundCount}; Molecules passing filter: ${act.length}; With Tier 1 results: ${d.length}\n- Prior errors: IP ${c.priorIP} eV, EA ${c.priorEA} eV; Model disagreement thresholds: IP ${c.disagreeIP} / EA ${c.disagreeEA} eV\n${cal.ip ? `- UMA-S vs. DFT IP error: MAE ${cal.ip.mae} eV (n = ${cal.ip.n}, ρ = ${cal.ip.rho ?? '—'})\n` : ''}${cal.ea ? `- UMA-S vs. DFT EA error: MAE ${cal.ea.mae} eV (n = ${cal.ea.n}, ρ = ${cal.ea.rho ?? '—'})\n` : ''}\n## Pareto Front (gaps within prior error treated as ties)\n\n| Name | SMILES | IP | EA | Li⁺ | Reliability | DFT | PubChem |\n|---|---|---|---|---|---|---|---|\n${front.map(line).join('\n')}\n\n## Verified Candidates\n\n| Name | SMILES | IP | EA | Li⁺ | Reliability | DFT | PubChem |\n|---|---|---|---|---|---|---|---|\n${verifiedRows}\n\n## Limitations\n\n- The redox potential workflow uses implicit acetonitrile solvent and is suitable for relative ranking only.\n- Anions and electrode interfaces are omitted; viscosity, melting point, flash point, and ionic conductivity are not considered.\n- Synthetic accessibility is a heuristic score without experimental validation; being not listed in PubChem only indicates novelty, not quality or synthesizability.\n`;
+    }
+    return `# 闭环电解液溶剂发现 · 结果报告\n\n生成于 ${date.toLocaleString('zh-CN')}，MolAstria AI 实验室。${isDemo ? '\n\n> **注意：本报告基于合成演示数据，数值不是计算结果。**' : ''}\n\n- 轮次：${roundCount}；通过过滤的分子：${act.length}；有 Tier 1 结果：${d.length}\n- 先验误差：IP ${c.priorIP} eV，EA ${c.priorEA} eV；模型分歧阈值 IP ${c.disagreeIP} / EA ${c.disagreeEA} eV\n${cal.ip ? `- UMA-S 对 DFT 的 IP 误差：MAE ${cal.ip.mae} eV（n = ${cal.ip.n}，ρ = ${cal.ip.rho ?? '—'}）\n` : ''}${cal.ea ? `- UMA-S 对 DFT 的 EA 误差：MAE ${cal.ea.mae} eV（n = ${cal.ea.n}，ρ = ${cal.ea.rho ?? '—'}）\n` : ''}\n## Pareto 前沿（差距小于先验误差视为并列）\n\n| 名称 | SMILES | IP | EA | Li⁺ | 可靠性 | DFT | PubChem |\n|---|---|---|---|---|---|---|---|\n${front.map(line).join('\n')}\n\n## 已验证的候选\n\n| 名称 | SMILES | IP | EA | Li⁺ | 可靠性 | DFT | PubChem |\n|---|---|---|---|---|---|---|---|\n${verifiedRows}\n\n## 局限\n\n- 电位工作流的溶剂固定为乙腈，只适合相对排序。\n- 忽略阴离子与电极界面；不考虑黏度、熔点、闪点、电导率。\n- 合成可及性为启发式分数，没有实验验证；PubChem 未收录只说明新，不说明好或可合成。\n`;
+  }
+
   root.ChemLab = {
     RDKIT_VERSION, SEEDS, HAZARDS, SYMBOLS, loadRDKit, rdkitSource, describe, svg, fingerprint, hazards, tanimoto, complexity, filterMolecule,
     reliability, verdict, calibrate, spearman, objectives, paretoFront, strictFront, hypervolume, referencePoint,
-    seedLiWindow, pickForDFT, inWindow, rowanScript, rng, DEMO_ROUNDS, demoProps, num
+    seedLiWindow, pickForDFT, inWindow, rowanScript, markdownReport, rng, DEMO_ROUNDS, demoProps, num
   };
 })(typeof window !== 'undefined' ? window : globalThis);

@@ -4,6 +4,7 @@
 // messages to the wrapper, which swaps pages and keeps #page=…&query=…&anchor=… in the address bar.
 // The two data catalogs are embedded once in the wrapper and handed to the pages through `parent`.
 // Links to pages that only exist online (static guide / resource directory, downloads) open the live site.
+import { parse, type DefaultTreeAdapterMap } from 'npm:parse5@7.3.0';
 import { dirname } from 'node:path';
 import { fileURLToPath } from 'node:url';
 
@@ -101,6 +102,24 @@ const SHIM = `window.__CHEM_PAGE_CONFIG__ = __CHEM_CONFIG_PLACEHOLDER__;
   });
 })();`;
 
+// Use the HTML parser for tag boundaries, keeping the original page source intact.
+function localScripts(html: string) {
+  const scripts: [string, string, boolean][] = [];
+  function visit(node: DefaultTreeAdapterMap["node"]) {
+    if ("tagName" in node && node.tagName === "script") {
+      const src = node.attrs.find((a) => a.name === "src")?.value;
+      if (!src || node.attrs.some((a) => a.name !== "src" && a.name !== "defer")) return;
+      const loc = node.sourceCodeLocation;
+      if (!loc?.endTag) throw new Error(`Unclosed script tag for ${src}`);
+      scripts.push([html.slice(loc.startOffset, loc.endOffset), src, node.attrs.some((a) => a.name === "defer")]);
+    } else if ("childNodes" in node) {
+      for (const child of node.childNodes) visit(child);
+    }
+  }
+  visit(parse(html, { sourceCodeLocationInfo: true }));
+  return scripts;
+}
+
 async function bundlePage(file: string) {
   let html = await read(file);
   html = html.replace(/\s*<!-- seo:start -->[\s\S]*?<!-- seo:end -->/, "");
@@ -114,6 +133,12 @@ async function bundlePage(file: string) {
     const type = poster.endsWith(".webp") ? "image/webp" : "image/png";
     html = html.replace(tag, () => `<img src="data:${type};base64,${btoa(bin)}" alt="">`);
   }
+  // Inline optional assets for disk use before their callers run.
+  if (file === "index.html") {
+    html = html.replace('<script src="app.js" defer>', '<script src="websearch/web-core.js" defer></script><script src="websearch/web.js" defer></script><script src="app.js" defer>');
+  }
+  const panelStyles = await style("nav/nav-panels.css");
+  html = html.replace("</head>", () => panelStyles + "</head>");
   // Stylesheets.
   const links = [...html.matchAll(/<link rel="stylesheet" href="([^"]+)">/g)];
   for (const [tag, href] of links) {
@@ -122,7 +147,7 @@ async function bundlePage(file: string) {
   }
   // Scripts: data files come from the wrapper; the AI modules are inlined so nothing loads lazily.
   // Deferred scripts move to the end of <body> in their original order, which keeps their timing.
-  const scripts = [...html.matchAll(/<script src="([^"]+)"( defer)?><\/script>/g)];
+  const scripts = localScripts(html);
   const deferred: string[] = [];
   let sawAI = false;
   for (const [tag, src, defer] of scripts) {
@@ -134,6 +159,7 @@ async function bundlePage(file: string) {
     }
     if (path.startsWith("ai/")) sawAI = true;
     let code = path.startsWith("ai/") ? await read(path) : rewrite(await read(path));
+    if (path === "shared-nav.js") code = rewrite(await read("nav/nav-download.js")) + "\n" + code;
     if (path === "lab/chem.js") {
       const rdkit = await read("lab/vendor/rdkit/RDKit_minimal.js");
       const wasm = await read("lab/vendor/rdkit/RDKit_wasm_gzip.js");
@@ -143,6 +169,7 @@ async function bundlePage(file: string) {
     if (defer) { deferred.push(inline); html = html.replace(tag, ""); } else html = html.replace(tag, () => inline);
   }
   if (!sawAI) for (const p of ["ai/config.js", "ai/ai.js"]) deferred.push(`<script>\n${safeScript(await read(p))}\n</script>`);
+  for (const p of ["nav/nav-panels.js", "nav/nav-lang-restore.js"]) deferred.push(`<script>\n${safeScript(rewrite(await read(p)))}\n</script>`);
   html = html.replace("</body>", () => `${deferred.join("\n")}\n</body>`);
   // The shim runs first, before the theme boot and any page script.
   html = html.replace(/<head>/, () => `<head>\n<script>${SHIM}</script>`);

@@ -192,9 +192,11 @@
   };
 
   // ── 画图：一维（按给定峰位）和二维（按给定交叉峰） ──────────────────────
-  const K = window.MOLASTRIA_SPECTRA_KIT, G = window.MOLASTRIA_SPECTRA_GENS;
-  if (!K || !G) return;
-  const { L, tx, fix, lin } = K;
+  const K = window.MOLASTRIA_SPECTRA_KIT;
+  if (!K) return;
+  const G = (window.MOLASTRIA_SPECTRA_GENS = window.MOLASTRIA_SPECTRA_GENS || {});
+  const { L, tx, fix } = K;
+  const lin = K.lin || ((a, b, n) => Array.from({ length: n }, (_, i) => a + ((b - a) * i) / (n - 1)));
   const lorA = (x, x0, h) => (h * h) / ((x - x0) ** 2 + h * h); // 峰高为 1 的 Lorentz 线，h 是半高半宽
 
   G.prLines = (a) => ({

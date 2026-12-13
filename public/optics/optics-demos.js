@@ -108,6 +108,32 @@ window.MOLASTRIA_OPTICS_DEMOS = (K, DEMOS) => {
       }
       pv.classList.add('opt-point');
       pv.onpointerdown = pv.onpointermove = (e) => { if (e.type === 'pointermove' && !e.buttons) return; if (s.lens) s.probe = Math.max(-1, Math.min(1, pointerX(pv, e, -1, 1))); else s.probeY = Math.max(-TK.y1, Math.min(TK.y1, pointerX(pv, e, -TK.y1, TK.y1))); s.redraw?.(); };
+      const stepProbe = (dir) => {
+        if (s.lens) s.probe = Math.max(-1, Math.min(1, +(s.probe + dir * 0.04).toFixed(4)));
+        else s.probeY = Math.max(-TK.y1, Math.min(TK.y1, +(s.probeY + dir * (TK.y1 * 0.06)).toFixed(3)));
+        s.redraw?.();
+      };
+      const resetProbe = () => {
+        if (s.lens) s.probe = 0; else s.probeY = 0;
+        s.redraw?.();
+      };
+      window.MolAstriaWidgets?.canvasControls(pv, {
+        mode: 'probe',
+        compact: true,
+        toolbarLabel: ['探测点位置控制', 'Probe position controls'],
+        resetLabel: ['中心', 'Centre'],
+        onLeft: () => stepProbe(-1),
+        onRight: () => stepProbe(1),
+        onDown: () => stepProbe(-1),
+        onUp: () => stepProbe(1),
+        onReset: resetProbe,
+        getStatus: () => (s.lens ? L(`探测点：sin θ = ${fix(s.probe, 3)}`, `Probe: sin θ = ${fix(s.probe, 3)}`) : L(`探测点：y = ${fix(s.probeY, 2)} μm`, `Probe: y = ${fix(s.probeY, 2)} μm`)),
+        rows: [[
+          { id: 'left', label: ['向左', 'Left'], action: () => stepProbe(-1) },
+          { id: 'right', label: ['向右', 'Right'], action: () => stepProbe(1) },
+          { id: 'reset', label: ['中心', 'Centre'], action: resetProbe },
+        ]],
+      });
       phasorChain(phv, phs, c, { label, color: rgb(wave) });
       // 读数
       const out = [];

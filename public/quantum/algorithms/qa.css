@@ -40,7 +40,7 @@
 .qa-pal:hover{background:var(--surface-2)}
 .qa-pal[aria-pressed=true]{background:var(--accent);border-color:var(--accent);color:var(--accent-ink)}
 .qa-pal[data-g=erase]{font:500 12.5px/1 var(--font-sans)}
-.fs-btns select,.fs-controls select{min-height:38px;padding:4px 8px;border:1px solid var(--line-strong);border-radius:4px;background:var(--surface);font-size:13px}
+.fs-btns select,.fs-controls select{min-height:38px;padding:4px 8px;border:1px solid var(--control-border);border-radius:4px;background:var(--surface);font-size:13px}
 .qa-circ-wrap{overflow-x:auto;border:1px solid var(--line);border-radius:8px;background:var(--paper);-webkit-overflow-scrolling:touch}
 .qa-circuit{display:grid;grid-template-columns:76px repeat(var(--cols),44px) 1fr;min-width:max-content;padding:10px 12px}
 .qa-q{display:flex;align-items:center;gap:6px;height:48px;font:500 12.5px var(--font-num);color:var(--muted)}
@@ -80,7 +80,7 @@
 .qa-shor{margin:6px 0 0;padding:14px 16px;border:1px solid var(--line);border-radius:8px;background:var(--paper)}
 .qa-shor-row{display:flex;flex-wrap:wrap;gap:12px;align-items:end;margin-bottom:10px}
 .qa-shor label{display:flex;flex-direction:column;gap:4px;font-size:12.5px;color:var(--ink-2)}
-.qa-shor input{width:120px;min-height:38px;padding:6px 9px;border:1px solid var(--line-strong);border-radius:4px;background:var(--surface)}
+.qa-shor input{width:120px;min-height:38px;padding:6px 9px;border:1px solid var(--control-border);border-radius:4px;background:var(--surface)}
 .qa-shor ol{margin:0;padding-left:20px;display:grid;gap:5px;font-size:13px;color:var(--ink-2)}
 .qa-shor b{font-family:var(--font-num);color:var(--ink)}
 .qa-shor .qa-ok{color:color-mix(in srgb,var(--ok) 80%,var(--ink));font-weight:600}
@@ -105,7 +105,7 @@
 
 /* 旋转门、测量、逐列查看与 Bloch 球 */
 .qa-angle{display:inline-flex;align-items:center;gap:4px;margin-left:4px;font:600 13px var(--font-num);color:var(--muted)}
-.qa-angle input{width:68px;min-height:38px;padding:4px 6px;border:1px solid var(--line-strong);border-radius:6px;background:var(--surface);color:var(--ink);font:600 13px var(--font-num)}
+.qa-angle input{width:68px;min-height:38px;padding:4px 6px;border:1px solid var(--control-border);border-radius:6px;background:var(--surface);color:var(--ink);font:600 13px var(--font-num)}
 .qa-g-rot{flex-direction:column;gap:1px;font-size:11px;line-height:1}
 .qa-g-rot b{font-size:12px}
 .qa-g-rot small{font-size:9.5px;font-weight:500;color:var(--muted)}

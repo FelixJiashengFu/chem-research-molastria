@@ -255,6 +255,55 @@
     return null;
   }
 
+  function activeStoredYaml(storage) {
+    var recent = parseRecentProjectsYaml(storage.getItem(STORAGE_KEYS.RECENT_KEY));
+    if (!recent.length) return null;
+    var filename = recent[0];
+    var yaml = storage.getItem(STORAGE_KEYS.PROJECT_PREFIX + filename);
+    return yaml ? { filename: filename, yaml: yaml } : null;
+  }
+
+  function applyCustomYamlToStorage(storage, filename, yaml) {
+    var cleanName = String(filename || 'custom.yml').trim().replace(/[^a-z0-9._-]/gi, '-');
+    if (!/\.ya?ml$/i.test(cleanName)) cleanName += '.yml';
+    var text = String(yaml || '').trim();
+    if (!text) throw new Error('YAML cannot be empty');
+    return applyPresetToStorage(storage, { filename: cleanName, yaml: text });
+  }
+
+  function summarizeYaml(yaml) {
+    var text = String(yaml || '');
+    var countMatch = /^\s*count:\s*(\d+)/m.exec(text);
+    var dtMatch = /^\s*dT:\s*([0-9.eE+-]+)/m.exec(text);
+    var dimMatch = /^\s*threeDimensions:\s*(true|false)/m.exec(text);
+    var wMatch = /^\s*width:\s*([0-9.]+)/m.exec(text);
+    var hMatch = /^\s*height:\s*([0-9.]+)/m.exec(text);
+    var dMatch = /^\s*depth:\s*([0-9.]+)/m.exec(text);
+    var is3d = !!(dimMatch && dimMatch[1] === 'true');
+    var box = wMatch && hMatch ? (is3d && dMatch ? wMatch[1] + ' × ' + hMatch[1] + ' × ' + dMatch[1] : wMatch[1] + ' × ' + hMatch[1]) : '';
+    var section = '';
+    var species = [];
+    var potentials = [];
+    var lines = text.split(/\r?\n/);
+    for (var i = 0; i < lines.length; i++) {
+      var line = lines[i];
+      var top = /^([a-zA-Z0-9_]+):\s*$/.exec(line);
+      if (top) { section = top[1]; continue; }
+      var sub = /^  ([a-zA-Z0-9_-]+):\s*/.exec(line);
+      if (!sub) continue;
+      if (section === 'particles' && species.indexOf(sub[1]) < 0) species.push(sub[1]);
+      if (section === 'interactions' && potentials.indexOf(sub[1]) < 0) potentials.push(sub[1]);
+    }
+    return {
+      count: countMatch ? Number(countMatch[1]) : null,
+      dT: dtMatch ? dtMatch[1] : null,
+      dimensions: is3d ? '3D' : '2D',
+      box: box,
+      species: species,
+      potentials: potentials,
+    };
+  }
+
   var api = {
     STORAGE_KEYS: STORAGE_KEYS,
     PRESETS: PRESETS,
@@ -262,8 +311,11 @@
     encodeRecentProjectsYaml: encodeRecentProjectsYaml,
     buildPresetStoragePatch: buildPresetStoragePatch,
     applyPresetToStorage: applyPresetToStorage,
+    applyCustomYamlToStorage: applyCustomYamlToStorage,
     clearRecentPreset: clearRecentPreset,
     activePresetId: activePresetId,
+    activeStoredYaml: activeStoredYaml,
+    summarizeYaml: summarizeYaml,
   };
 
   root.MOLASTRIA_PARTICLES = api;

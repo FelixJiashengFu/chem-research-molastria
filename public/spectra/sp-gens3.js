@@ -1,9 +1,13 @@
 'use strict';
 // 谱图馆 · 交互演示（三）：大分子与高分子一族。数学在 sp-macro.js（纯函数），写法同 sp-gens.js。
 (() => {
-  const K = window.MOLASTRIA_SPECTRA_KIT, M = window.MOLASTRIA_SPECTRA_MODELS, X = window.MOLASTRIA_SPECTRA_MACRO, ATLAS = window.MOLASTRIA_SPECTRA_ATLAS, G = window.MOLASTRIA_SPECTRA_GENS;
-  if (!K || !M || !X || !G || !ATLAS) return;
-  const { L, esc, num, fix, chem, ctl, lin, logs, gauss } = K;
+  const K = window.MOLASTRIA_SPECTRA_KIT, M = window.MOLASTRIA_SPECTRA_MODELS, X = window.MOLASTRIA_SPECTRA_MACRO;
+  if (!K || !M || !X) return;
+  const G = (window.MOLASTRIA_SPECTRA_GENS = window.MOLASTRIA_SPECTRA_GENS || {});
+  const { L, esc, num, fix, chem, ctl } = K;
+  const lin = K.lin || ((a, b, n) => Array.from({ length: n }, (_, i) => a + ((b - a) * i) / (n - 1)));
+  const logs = K.logs || ((a, b, n) => lin(Math.log10(a), Math.log10(b), n).map((v) => 10 ** v));
+  const gauss = K.gauss || ((x, x0, fwhm) => Math.exp((-4 * Math.LN2 * (x - x0) ** 2) / (fwhm * fwhm)));
   const lor = (x, x0, fwhm) => 1 / (1 + (2 * (x - x0) / fwhm) ** 2);
   const sci = (v, d = 2) => { if (!v) return '0'; const e = Math.floor(Math.log10(Math.abs(v))), m = v / 10 ** e; return `${fix(m, d)} × 10${String(e).replace(/-/, '⁻').replace(/\d/g, (c) => '⁰¹²³⁴⁵⁶⁷⁸⁹'[c])}`; };
   const jitter = (i) => { const x = Math.sin(i * 12.9898 + 78.233) * 43758.5453; return x - Math.floor(x); }; // 固定的伪随机数，0–1
@@ -33,6 +37,7 @@
     ctl: [ctl.select('smp', L('样品', 'Sample'), EDS_SAMPLES.map((x) => [x.id, x.name]), 'steel'), ctl.seg('det', L('谱仪', 'Spectrometer'), [['eds', L('能量色散 EDS（129 eV）', 'Energy-dispersive EDS (129 eV)')], ['wds', L('波长色散 WDS（约 10 eV）', 'Wavelength-dispersive WDS (about 10 eV)')]], 'eds')],
     draw: (s) => {
       const smp = EDS_SAMPLES.find((x) => x.id === s.smp) || EDS_SAMPLES[0], E0 = 20, step = 0.002, xs = lin(0.1, 10.5, Math.round(10.4 / step) + 1);
+      const ATLAS = window.MOLASTRIA_SPECTRA_ATLAS;
       const lines = [];
       for (const [el, w] of Object.entries(smp.w)) {
         const z = ATLAS.XLINES[el] || LIGHT[el];

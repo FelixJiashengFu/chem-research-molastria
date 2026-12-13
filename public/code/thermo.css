@@ -7,8 +7,8 @@
 .th-controls{display:flex;flex-wrap:wrap;gap:8px 18px;margin:12px 0 6px;font-size:13px;color:var(--ink-2)}
 .th-controls label{display:inline-flex;flex-wrap:wrap;align-items:center;gap:6px}
 .th-controls label[hidden]{display:none}
-.th-controls input[type=number]{width:5.8em;padding:4px 6px;border:1px solid var(--line-strong);border-radius:6px;background:var(--surface);color:var(--ink);font:13px var(--font-num)}
-.th-controls select{max-width:100%;padding:4px 6px;border:1px solid var(--line-strong);border-radius:6px;background:var(--surface);color:var(--ink);font:inherit}
+.th-controls input[type=number]{width:5.8em;padding:4px 6px;border:1px solid var(--control-border);border-radius:6px;background:var(--surface);color:var(--ink);font:13px var(--font-num)}
+.th-controls select{max-width:100%;padding:4px 6px;border:1px solid var(--control-border);border-radius:6px;background:var(--surface);color:var(--ink);font:inherit}
 .th-controls input[type=checkbox]{accent-color:var(--accent)}
 .th-sig{flex-basis:100%;font-size:12.5px;color:var(--muted)}
 .th-tablewrap{overflow-x:auto;margin:10px 0 0}

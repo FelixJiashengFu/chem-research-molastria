@@ -62,7 +62,20 @@
       + '</svg></span></span>';
   };
 
-  let scrim = null, sheet = null, opener = null, onBack = null;
+  let scrim = null, sheet = null, opener = null, onBack = null, sheetDlg = null, sheetOpen = false;
+  function ensureSheetDialog() {
+    const DC = window.MolAstriaDialogController || window.MolAstriaDialog;
+    if (sheetDlg || !DC?.create || !sheet) return sheetDlg;
+    sheetDlg = DC.create({
+      getPanel: () => sheet,
+      isOpen: () => sheetOpen && !!scrim && !scrim.hidden,
+      onClose: (focusBack) => close(focusBack),
+      modal: true,
+      dismissOnOutsideClick: false,
+      dismissOnFocusOut: false,
+    });
+    return sheetDlg;
+  }
 
   function row(x, s, now) {
     const p = C.progress(x, s, read);
@@ -130,12 +143,13 @@
       if (e.target.closest('a[href]')) close(false);
     });
     scrim.addEventListener('keydown', (e) => {
+      if (sheetDlg) return;
       if (e.key === 'Escape') { e.preventDefault(); e.stopPropagation(); close(); return; }
       if (e.key !== 'Tab') return;
       const list = [...sheet.querySelectorAll('a[href]:not([tabindex="-1"]), button:not([disabled])')].filter((el) => el.offsetParent !== null);
       if (!list.length) return;
       const first = list[0], last = list[list.length - 1];
-      if (e.shiftKey && document.activeElement === first) { e.preventDefault(); last.focus(); }
+      if (e.shiftKey && (document.activeElement === first || document.activeElement === sheet)) { e.preventDefault(); last.focus(); }
       else if (!e.shiftKey && document.activeElement === last) { e.preventDefault(); first.focus(); }
     });
   }
@@ -148,23 +162,32 @@
     paint();
     save(C.markOpened(items, state()));
     changed();
-    if (!scrim.hidden) return;
+    if (!scrim.hidden && sheetOpen) return;
     scrim.hidden = false;
+    sheetOpen = true;
     document.documentElement.classList.add('up-lock');
     sheet.querySelector('.up-body').scrollTop = 0;
     if (reduced()) scrim.classList.add('open');
     else requestAnimationFrame(() => requestAnimationFrame(() => scrim.classList.add('open')));
-    (onBack ? sheet.querySelector('.up-back') : sheet).focus({ preventScroll: true });
+    const initial = onBack ? sheet.querySelector('.up-back') : sheet;
+    const dlg = ensureSheetDialog();
+    if (dlg) dlg.open(opener, initial);
+    else initial.focus({ preventScroll: true });
   }
 
   function close(focusBack = true) {
-    if (!scrim || scrim.hidden) return;
+    if (!scrim || !sheetOpen) return;
+    sheetOpen = false;
     scrim.classList.remove('open');
     document.documentElement.classList.remove('up-lock');
-    const done = () => { if (!scrim.classList.contains('open')) scrim.hidden = true; };
+    const done = () => { if (!sheetOpen && !scrim.classList.contains('open')) scrim.hidden = true; };
     if (reduced()) done(); else setTimeout(done, 200);
-    if (focusBack && opener && opener.isConnected) opener.focus?.({ preventScroll: true });
+    if (sheetDlg) {
+      sheetDlg.close(focusBack);
+    } else if (focusBack && opener && opener.isConnected) {
+      opener.focus?.({ preventScroll: true });
+    }
   }
 
-  window.MolAstriaUpdates = { open, close, isOpen: () => !!scrim && !scrim.hidden, items };
+  window.MolAstriaUpdates = { open, close, isOpen: () => sheetOpen && !!scrim && !scrim.hidden, items };
 })();

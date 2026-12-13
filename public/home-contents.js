@@ -17,4 +17,26 @@
   </section>`).join('');
   const count = document.getElementById('ct-count');
   if (count) count.textContent = en ? `${items.length} sections in ${nav.groups.length} groups, the same as the header menu` : `${nav.groups.length} 个分组、${items.length} 个栏目，和顶栏菜单一致`;
+
+  const badgeText = en ? 'Recommended' : '推荐起点';
+  function applyPersona(sections) {
+    const match = new Set(Array.isArray(sections) ? sections : []);
+    for (const a of box.querySelectorAll('.ct-item[data-id]')) {
+      const li = a.closest('li');
+      const hit = match.has(a.dataset.id);
+      a.classList.toggle('is-persona-match', hit);
+      if (li) li.classList.toggle('is-persona-match', hit);
+      let tag = a.querySelector('.ct-match-tag');
+      if (hit && !tag) {
+        tag = document.createElement('em');
+        tag.className = 'ct-match-tag';
+        tag.textContent = badgeText;
+        a.querySelector('b')?.append(tag);
+      } else if (!hit && tag) {
+        tag.remove();
+      }
+    }
+  }
+  if (window.MolAstriaPersona?.sections) applyPersona(window.MolAstriaPersona.sections);
+  window.addEventListener('molastria:persona', (e) => applyPersona(e.detail?.sections));
 })();

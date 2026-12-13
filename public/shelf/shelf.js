@@ -87,11 +87,12 @@
   }
 
   // 中文书名一个字一行竖着排（不靠 writing-mode：有的字体没有竖排字宽，字会叠在一起）
+  let spineDescSeq = 0;
   function cjkStack(t, room) {
     const ch = Array.from(String(t).replace(/\s+/g, ''));
     const n = Math.max(3, Math.floor(room / 14.6));
     const shown = ch.length > n ? [...ch.slice(0, n - 1), '⋮'] : ch;
-    return `<span class="sp-t cjk" aria-hidden="true">${shown.map((c) => `<i>${esc(c)}</i>`).join('')}</span>`;
+    return `<span class="sp-t cjk">${shown.map((c) => `<i>${esc(c)}</i>`).join('')}</span>`;
   }
   function spineHtml(b, i) {
     const sp = C.spine(b.id, b);
@@ -107,17 +108,18 @@
     const t = cols === 2 && t0.length > cap * 2 + 2 ? t0.slice(0, cap * 2).replace(/\s+\S*$/, '') + '…' : t0;
     const st = it.s ? `<span class="sp-mark sp-${it.s}" aria-hidden="true"></span>` : '';
     const label = `${b.title}${b.a && !series ? ' · ' + b.a : ''}${it.s ? ' · ' + SN(it.s) : ''}`;
-    return `<div class="sp-slot" data-id="${esc(b.id)}" style="--i:${i}"><button type="button" class="sp ${sp.light && !series ? 'sp-light' : ''} ${series ? 'sp-series' : ''} ${series ? "" : "sp-band" + sp.band}" data-id="${esc(b.id)}"
-      style="--w:${w}px;--h:${h}px;--bg:${series ? '#173f34' : sp.bg};--hi:${series ? '#25604d' : sp.hi}" aria-label="${esc(label)}" title="${esc(label)}">
+    const descId = `sh-sp-d-${++spineDescSeq}`;
+    return `<div class="sp-slot" role="listitem" data-id="${esc(b.id)}" style="--i:${i}"><button type="button" class="sp ${sp.light && !series ? 'sp-light' : ''} ${series ? 'sp-series' : ''} ${series ? "" : "sp-band" + sp.band}" data-id="${esc(b.id)}"
+      style="--w:${w}px;--h:${h}px;--bg:${series ? '#173f34' : sp.bg};--hi:${series ? '#25604d' : sp.hi}" aria-describedby="${descId}" title="${esc(label)}">
       ${series ? `<span class="sp-vol">${String(b.vol).padStart(2, '0')}</span>` : ''}
       ${cjk(t0) ? cjkStack(t0, h - (series ? 66 : 62)) : `<span class="sp-t ${cols === 2 ? 'two' : ''}">${esc(t)}</span>`}
       ${series ? '<span class="sp-star" aria-hidden="true"></span>' : `<span class="sp-a ${cjk(b.a) ? 'cjk' : ''}">${esc(surname(b.a))}</span>`}
-      ${b.free ? '<span class="sp-free" aria-hidden="true"></span>' : ''}${st}</button></div>`;
+      ${b.free ? '<span class="sp-free" aria-hidden="true"></span>' : ''}${st}</button><span class="cr-sr" id="${descId}">${esc(label)}</span></div>`;
   }
   function faceHtml(b, i) {
     const it = C.item(state, b.id) || {};
     const label = `${b.title}${b.a ? ' · ' + b.a : ''}${it.s ? ' · ' + SN(it.s) : ''}`;
-    return `<div class="sp-slot face" data-id="${esc(b.id)}" style="--i:${i}"><button type="button" class="face-btn" data-id="${esc(b.id)}" aria-label="${esc(label)}" title="${esc(label)}">
+    return `<div class="sp-slot face" role="listitem" data-id="${esc(b.id)}" style="--i:${i}"><button type="button" class="face-btn" data-id="${esc(b.id)}" aria-label="${esc(label)}" title="${esc(label)}">
       ${coverHtml(b)}${it.s ? `<span class="face-st face-${it.s}">${esc(SN(it.s))}</span>` : ''}</button></div>`;
   }
 
@@ -182,7 +184,7 @@
       <div class="sh-plaque"><h2 id="sh-h-${esc(sh.id)}">${esc(T(sh) || L(sh.zh, sh.en))}</h2>
         <span class="sh-count">${L(`${list.length} 本`, `${list.length} ${list.length === 1 ? 'book' : 'books'}`)}</span>
         ${opts.extra || ''}${sh.hint ? `<p>${esc(T(sh.hint))}</p>` : ''}</div>
-      <div class="sh-row ${ui.view === 'cover' ? 'covers' : ''}" role="list">${books}${opts.empty && !list.length ? opts.empty : ''}</div>
+      <div class="sh-row ${ui.view === 'cover' ? 'covers' : ''}"${list.length ? ' role="list"' : ''}>${books}${opts.empty && !list.length ? opts.empty : ''}</div>
     </section>`;
   }
   function draw() {
@@ -305,7 +307,20 @@
   dlg.innerHTML = '<div class="sh-dlg-back" data-act="close"></div><div class="sh-dlg-box" role="dialog" aria-modal="true" aria-labelledby="bk-title" tabindex="-1"></div>';
   document.body.append(dlg);
   const box = dlg.querySelector('.sh-dlg-box');
-  let openId = null, lastFocus = null, noteTimer = 0;
+  let openId = null, lastFocus = null, noteTimer = 0, bookDlg = null;
+  function ensureBookDialog() {
+    const DC = window.MolAstriaDialogController || window.MolAstriaDialog;
+    if (bookDlg || !DC?.create) return bookDlg;
+    bookDlg = DC.create({
+      getPanel: () => box,
+      isOpen: () => !!openId && !dlg.hidden,
+      onClose: (focusBack) => closeBook(focusBack),
+      modal: true,
+      dismissOnOutsideClick: false,
+      dismissOnFocusOut: false,
+    });
+    return bookDlg;
+  }
 
   function visibleIds() { return [...body.querySelectorAll('.sp-slot[data-id]')].map((x) => x.dataset.id); }
   function linkFor(href) { return /^https?:/.test(href) ? href : UP + href; }
@@ -358,21 +373,28 @@
         </div>
       </div>`;
   }
-  function openBook(id, fromEl) {
+  function openBook(id, fromEl, opts = {}) {
     const b = book(id);
     if (!b) return;
-    if (!openId) lastFocus = fromEl || document.activeElement;
+    const wasClosed = !openId;
+    if (wasClosed) lastFocus = fromEl || document.activeElement;
     openId = id;
     box.innerHTML = bookDetail(b);
     box.dataset.series = b.shelf?.series ? '1' : '';
     if (dlg.hidden) { dlg.hidden = false; document.documentElement.classList.add('sh-lock'); requestAnimationFrame(() => dlg.classList.add('on')); }
     try { history.replaceState(null, '', '#b-' + id); } catch { /* file:// */ }
-    box.focus({ preventScroll: true });
+    const shouldFocusBox = opts.focusTarget !== false;
+    const bd = ensureBookDialog();
+    if (bd && wasClosed) {
+      bd.open(lastFocus, shouldFocusBox ? box : null);
+    } else if (shouldFocusBox) {
+      box.focus({ preventScroll: true });
+    }
     const note = document.getElementById('bk-note');
     note.oninput = () => { clearTimeout(noteTimer); noteTimer = setTimeout(() => { save(C.setNote(state, openId, note.value)); syncBar(); }, 400); };
     tilt();
   }
-  function closeBook() {
+  function closeBook(restoreFocus = true) {
     if (!openId) return;
     const note = document.getElementById('bk-note');
     if (note) { clearTimeout(noteTimer); const cur = C.item(state, openId)?.n || ''; if (note.value.trim() !== cur) save(C.setNote(state, openId, note.value)); }
@@ -384,9 +406,33 @@
     try { history.replaceState(null, '', location.pathname + location.search + (ui.tab === 'mine' ? '#mine' : '')); } catch { /* ignore */ }
     draw();
     const back = body.querySelector(`.sp-slot[data-id="${CSS.escape(id)}"] button`);
-    (back || lastFocus)?.focus?.({ preventScroll: true });
+    if (bookDlg) {
+      if (back) bookDlg.setOpener(back);
+      bookDlg.close(restoreFocus);
+    } else if (restoreFocus) {
+      (back || lastFocus)?.focus?.({ preventScroll: true });
+    }
   }
-  function refreshBook() { if (!openId) return; const y = box.scrollTop; openBook(openId); box.scrollTop = y; document.getElementById('bk3d')?.classList.remove('pull'); }
+  function focusSelectorFor(el) {
+    if (!el || !box.contains(el)) return null;
+    if (el.dataset?.status) return `button[data-status="${CSS.escape(el.dataset.status)}"]`;
+    if (el.dataset?.rate) return `button[data-rate="${CSS.escape(el.dataset.rate)}"]`;
+    if (el.dataset?.act === 'shelve') return 'button[data-act="unshelve"]';
+    if (el.dataset?.act === 'unshelve') return 'button[data-act="shelve"]';
+    if (el.dataset?.move) return `button[data-move="${CSS.escape(el.dataset.move)}"]`;
+    if (el.id === 'bk-note') return '#bk-note';
+    return null;
+  }
+  function refreshBook(focusSel) {
+    if (!openId) return;
+    const sel = focusSel || focusSelectorFor(document.activeElement);
+    const y = box.scrollTop;
+    openBook(openId, null, { focusTarget: false });
+    box.scrollTop = y;
+    document.getElementById('bk3d')?.classList.remove('pull');
+    const target = (sel && box.querySelector(sel)) || box;
+    target.focus({ preventScroll: true });
+  }
   // 跟着指针稍微转一点书（电脑上）
   function tilt() {
     const stage = box.querySelector('.bk-stage'), bk = document.getElementById('bk3d');
@@ -400,25 +446,26 @@
     if (!t) return;
     if (t.dataset.act === 'close') return closeBook();
     if (t.dataset.step) { const ids = visibleIds(), k = ids.indexOf(openId) + +t.dataset.step; if (ids[k]) openBook(ids[k]); return; }
-    if (t.dataset.status) { const cur = C.item(state, openId)?.s; save(C.setStatus(state, openId, cur === t.dataset.status ? '' : t.dataset.status)); return refreshBook(); }
-    if (t.dataset.rate) { const cur = C.item(state, openId)?.r; save(C.setRating(state, openId, cur === +t.dataset.rate ? 0 : +t.dataset.rate)); return refreshBook(); }
-    if (t.dataset.act === 'shelve') { save(C.addToMine(state, openId)); return refreshBook(); }
+    if (t.dataset.status) { const cur = C.item(state, openId)?.s; save(C.setStatus(state, openId, cur === t.dataset.status ? '' : t.dataset.status)); return refreshBook(`button[data-status="${CSS.escape(t.dataset.status)}"]`); }
+    if (t.dataset.rate) { const cur = C.item(state, openId)?.r; save(C.setRating(state, openId, cur === +t.dataset.rate ? 0 : +t.dataset.rate)); return refreshBook(`button[data-rate="${CSS.escape(t.dataset.rate)}"]`); }
+    if (t.dataset.act === 'shelve') { save(C.addToMine(state, openId)); return refreshBook('button[data-act="unshelve"]'); }
     if (t.dataset.act === 'unshelve') {
       const own = openId.startsWith('u-');
       save(C.removeFromMine(state, openId));
       if (own) return closeBook();
-      return refreshBook();
+      return refreshBook('button[data-act="shelve"]');
     }
-    if (t.dataset.move) { save(C.moveBy(state, openId, +t.dataset.move)); draw(); return refreshBook(); }
+    if (t.dataset.move) { save(C.moveBy(state, openId, +t.dataset.move)); draw(); return refreshBook(`button[data-move="${CSS.escape(t.dataset.move)}"]`); }
   });
   dlg.addEventListener('keydown', (e) => {
-    if (e.key === 'Escape') { e.preventDefault(); closeBook(); return; }
     if ((e.key === 'ArrowLeft' || e.key === 'ArrowRight') && !e.target.closest('textarea, input')) {
       const ids = visibleIds(), k = ids.indexOf(openId) + (e.key === 'ArrowLeft' ? -1 : 1);
       if (ids[k]) { e.preventDefault(); openBook(ids[k]); }
       return;
     }
-    if (e.key === 'Tab') { // 焦点留在对话框里
+    if (bookDlg) return;
+    if (e.key === 'Escape') { e.preventDefault(); closeBook(); return; }
+    if (e.key === 'Tab') { // fallback when DialogController is unavailable
       const f = [...box.querySelectorAll('button:not([disabled]), a[href], textarea, input')];
       if (!f.length) return;
       const first = f[0], last = f[f.length - 1];

@@ -637,7 +637,7 @@
     if (fx.replaced?.length) fixes.push(`把非标准残基换成了标准残基（${esc(fx.replaced.join('、'))}）`);
     if (fx.removed_heterogens) fixes.push(`去掉了 ${fx.removed_heterogens} 个配体、离子或水`);
     const top = [...fl].sort((a, b) => b.a - a.a).slice(0, 5);
-    const html = `<p><b translate="no">${esc(r.pdb_id)}</b> · 所选的链 <span translate="no">${esc(r.chains)}</span> · ${r.residues} 个残基 · ${r.atoms} 个原子（含氢）· 在 ${esc(r.platform)} 上以 ${f(r.temperature_k, 0)} K 跑了 ${r.ps} ps${Number.isFinite(r.ns_per_day) ? `（${f(r.ns_per_day, 1)} ns/天）` : ''}。</p>`
+    const html = `<p><b translate="no">${esc(r.pdb_id)}</b> · 所选的链 <span translate="no">${esc(r.chains)}</span> · ${r.residues} 个残基 · ${r.atoms} 个原子（含氢）· 在 ${esc(r.platform)} 上以 ${f(r.temperature_k, 0)} K 跑了 ${r.ps} ps${Number.isFinite(r.ns_per_day) ? `（${f(r.ns_per_day, 1)} ns/${document.documentElement.lang === 'en' ? 'day' : '天'}）` : ''}。</p>`
       + `<p>最终 Cα RMSD <b>${f(r.final_rmsd_a, 2)} Å</b>（相对能量最小化后的结构），后一半时间的平均温度 ${f(r.mean_temperature_k, 1)} K；能量最小化把势能从 ${f(r.energy_start_kj, 0)} 降到 ${f(r.energy_minimised_kj, 0)} kJ/mol。</p>`
       + (fixes.length ? `<p class="muted small">PDBFixer：${fixes.join('；')}。</p>` : '')
       + plot({ series: [{ pts: pts('rmsd_a'), dots: true }], xlabel: '时间（ps）', ylabel: 'Cα RMSD（Å）' })

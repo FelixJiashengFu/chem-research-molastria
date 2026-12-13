@@ -96,9 +96,9 @@
   svg.setAttribute('aria-label', en ? 'Map of relations between the algorithms' : '算法关系图');
   const nodeSvg = (id) => {
     const [x, y] = POS[id];
-    if (AP[id]) return `<g class="fm-node fm-app" data-id="${id}" tabindex="0" role="button" aria-label="${esc(sn(id))}"><rect x="${x - TW / 2}" y="${y - 26}" width="${TW}" height="52" rx="12"/><text x="${x}" y="${y + 5}" text-anchor="middle" translate="no">${esc(sn(id))}</text></g>`;
+    if (AP[id]) return `<g class="fm-node fm-app" data-id="${id}" tabindex="0" role="button"><rect x="${x - TW / 2}" y="${y - 26}" width="${TW}" height="52" rx="12"/><text x="${x}" y="${y + 5}" text-anchor="middle" translate="no">${esc(sn(id))}</text></g>`;
     const a = A[id], g = a.glyph.length > 3 ? a.glyph.slice(0, 3) : a.glyph;
-    return `<g class="fm-node" data-id="${id}" data-tier="${a.tier}" tabindex="0" role="button" aria-label="${esc(sn(id))}"><rect x="${x - W / 2}" y="${y - H / 2}" width="${W}" height="${H}" rx="9"/><circle cx="${x - W / 2 + 22}" cy="${y}" r="15"/><text class="fm-node-g" x="${x - W / 2 + 22}" y="${y + 4.5}" text-anchor="middle" translate="no">${esc(g)}</text><text x="${x - W / 2 + 44}" y="${y + 4.5}" translate="no">${esc(sn(id))}</text></g>`;
+    return `<g class="fm-node" data-id="${id}" data-tier="${a.tier}" tabindex="0" role="button"><rect x="${x - W / 2}" y="${y - H / 2}" width="${W}" height="${H}" rx="9"/><circle cx="${x - W / 2 + 22}" cy="${y}" r="15"/><text class="fm-node-g" x="${x - W / 2 + 22}" y="${y + 4.5}" text-anchor="middle" translate="no">${esc(g)}</text><text x="${x - W / 2 + 44}" y="${y + 4.5}" translate="no">${esc(sn(id))}</text></g>`;
   };
   svg.innerHTML = `<defs><marker id="qa-arrow" viewBox="0 0 10 10" refX="9" refY="5" markerWidth="7" markerHeight="7" orient="auto-start-reverse"><path d="M0 0L10 5L0 10z"/></marker></defs>`
     + D.tiers.map((t, i) => `<text class="fm-col-label" x="${COLX[i]}" y="34" text-anchor="middle" translate="no">${esc(tx(t.name))} · ${esc(tx(t.tag))}</text>`).join('')
@@ -462,7 +462,7 @@
   const levels = { intro: ['入门', 'Intro'], intermediate: ['进阶', 'Intermediate'], advanced: ['深入', 'Advanced'] };
   const videoCard = ({ v }) => `<li class="fm-video" data-p="${v.p}">
       <div class="fm-tags"><span class="fm-tag fm-plat" data-p="${v.p}" translate="no">${esc(plat[v.p])}</span><span class="fm-tag">${L(...levels[v.level] || ['', ''])}</span><span class="fm-tag">${v.lang === 'zh' ? L('中文', 'Chinese') : L('英文', 'English')}</span>${v.parts ? `<span class="fm-tag">${L(`共 ${v.parts} 集`, `${v.parts} parts`)}</span>` : v.duration ? `<span class="fm-tag" translate="no">${esc(v.duration)}</span>` : ''}</div>
-      <p class="fm-cite"><a class="fm-title" href="${esc(vidUrl(v))}" target="_blank" rel="noopener noreferrer" translate="no" lang="${v.lang === 'zh' ? 'zh-CN' : 'en'}">${esc(v.title)} ${ext}</a><br><span class="fm-au" translate="no">${esc(v.channel)}</span> · <a href="../../videos/index.html#v-${esc(v.id)}">${L('在本站教学视频里看', 'Watch in the site’s video library')}</a></p>
+      <p class="fm-cite"><span class="fm-cite-line"><a class="fm-title" href="${esc(vidUrl(v))}" target="_blank" rel="noopener noreferrer" translate="no" lang="${v.lang === 'zh' ? 'zh-CN' : 'en'}">${esc(v.title)} ${ext}</a></span><span class="fm-cite-line"><span class="fm-au" translate="no">${esc(v.channel)}</span><span aria-hidden="true">·</span><a href="../../videos/index.html#v-${esc(v.id)}">${L('在本站教学视频里看', 'Watch in the site’s video library')}</a></span></p>
       ${R(v.note, 'p', 'fm-note')}</li>`;
   const rels = (id, side) => D.relations.filter((r) => (side === 'in' ? r[1] === id : r[0] === id));
   const demoLink = (a) => {
@@ -480,7 +480,7 @@
         <h4>${L('讲解', 'Explanation')}</h4><div class="fs-prose">${a.explain.map((p) => R(p, 'p')).join('')}</div>
         <h4>${L('关键公式', 'Key formulas')}</h4>${a.formulas.map(formula).join('')}
         <h4>${L('和化学的关系', 'Where chemistry comes in')}</h4><ul class="fm-bul">${a.inChem.map((t) => R(t, 'li')).join('')}</ul>
-        ${a.practice ? `<h4>${L('动手练习', 'Hands-on exercise')}</h4><div class="fm-practice"><p class="fm-practice-t">${R(a.practice.title)}</p>${R(a.practice.body, 'p')}<div class="fm-code"><button type="button" class="button fm-copy" data-copy="${a.id}">${L('复制代码', 'Copy code')}</button><pre translate="no"><code>${esc(a.practice.code)}</code></pre></div></div>` : ''}
+        ${a.practice ? `<h4>${L('动手练习', 'Hands-on exercise')}</h4><div class="fm-practice"><p class="fm-practice-t">${R(a.practice.title)}</p>${R(a.practice.body, 'p')}<div class="fm-code"><button type="button" class="button fm-copy" data-copy="${a.id}">${L('复制代码', 'Copy code')}</button><pre translate="no" tabindex="0" role="region" aria-label="${esc(en ? 'Hands-on exercise code' : '动手练习代码')}"><code>${esc(a.practice.code)}</code></pre></div></div>` : ''}
         ${demoLink(a)}
         <h4>${L('常见误区', 'Common pitfalls')}</h4><ul class="fm-bul fm-pit">${a.pitfalls.map((t) => R(t, 'li')).join('')}</ul>
       </div><aside class="fm-col-side">

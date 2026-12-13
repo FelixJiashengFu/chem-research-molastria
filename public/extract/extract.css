@@ -23,14 +23,14 @@ a:focus-visible,button:focus-visible,summary:focus-visible,input:focus-visible,s
 
 /* 输入 */
 .ex-grid{display:grid;grid-template-columns:minmax(0,6fr) minmax(0,5fr);gap:22px;align-items:start}
-.ex-drop{position:relative;display:grid;place-items:center;min-height:240px;padding:12px;border:1.5px dashed var(--line-strong);border-radius:14px;background:var(--paper);cursor:pointer;overflow:hidden}
+.ex-drop{position:relative;display:grid;place-items:center;min-height:240px;padding:12px;border:1.5px dashed var(--control-border);border-radius:14px;background:var(--paper);cursor:pointer;overflow:hidden}
 .ex-drop[data-has=true]{cursor:crosshair;padding:8px;border-style:solid}
 .ex-drop[data-over=true]{border-color:var(--accent);background:var(--accent-soft)}
 .ex-drop canvas{display:block;max-width:100%;height:auto;border-radius:6px;touch-action:none;background:#fff}
 .ex-drop-hint{display:grid;gap:6px;max-width:30em;text-align:center}
 .ex-drop-hint b{font-size:15px;color:var(--ink)}
 .ex-drop-hint small{font-size:12.5px;color:var(--muted);line-height:1.6}
-.ex-sel{position:absolute;border:2px solid var(--gold);background:color-mix(in srgb,var(--gold) 14%,transparent);border-radius:3px;pointer-events:none;box-shadow:0 0 0 9999px rgb(0 0 0/.18)}
+.ex-sel{position:absolute;border:2px dashed var(--accent);background:color-mix(in srgb,var(--accent) 6%,transparent);border-radius:3px;pointer-events:none;box-shadow:0 0 0 9999px rgb(0 0 0/.12)}
 .ex-tools,.ex-samples,.ex-go{display:flex;flex-wrap:wrap;align-items:center;gap:8px;margin-top:10px}
 .ex-pdfnav{display:inline-flex;align-items:center;gap:6px;font:600 13px var(--font-num)}
 .ex-btn{display:inline-flex;align-items:center;justify-content:center;gap:6px;min-height:36px;padding:5px 14px;border:1px solid var(--line-strong);border-radius:9px;background:var(--surface);color:var(--ink);cursor:pointer;font:600 13.5px var(--font-sans);text-decoration:none}
@@ -39,7 +39,7 @@ a:focus-visible,button:focus-visible,summary:focus-visible,input:focus-visible,s
 .ex-btn.primary{background:var(--accent);border-color:var(--accent);color:var(--accent-ink);padding:5px 22px}
 .ex-btn.primary:hover{background:var(--accent-hover)}
 .ex-field{display:block;margin-bottom:6px;font-size:13px;color:var(--ink-2)}
-.ex textarea,.ex input[type=text],.ex select{width:100%;min-height:36px;padding:6px 9px;border:1px solid var(--line-strong);border-radius:8px;background:var(--paper);color:var(--ink);font:14px/1.5 var(--font-sans)}
+.ex textarea,.ex input[type=text],.ex select{width:100%;min-height:36px;padding:6px 9px;border:1px solid var(--control-border);border-radius:8px;background:var(--paper);color:var(--ink);font:14px/1.5 var(--font-sans)}
 .ex textarea{font-size:13.5px;resize:vertical}
 .ex-checks{display:grid;gap:8px;margin-top:12px}
 .ex-checks label{display:flex;align-items:flex-start;gap:9px;font-size:13.5px;color:var(--ink-2);line-height:1.5}
@@ -50,7 +50,7 @@ a:focus-visible,button:focus-visible,summary:focus-visible,input:focus-visible,s
 .ex-dot[data-ready=true]{background:var(--ok);box-shadow:0 0 0 3px color-mix(in srgb,var(--ok) 22%,transparent)}
 .ex-status{margin:10px 0 0;font-size:13.5px;color:var(--ok)}
 .ex-status[data-bad=true]{color:var(--danger)}
-.ex-status:empty{display:none}
+.ex-status:empty{margin:0;min-height:0}
 
 /* 智能体 */
 .ex-steps{list-style:none;margin:0;padding:0;display:grid;grid-template-columns:repeat(auto-fill,minmax(250px,1fr));gap:10px}
@@ -186,7 +186,7 @@ a:focus-visible,button:focus-visible,summary:focus-visible,input:focus-visible,s
 .ex-ocsr-opts label{display:inline-flex;align-items:center;gap:6px}
 #ex-engine-wrap{white-space:nowrap}
 .ex-ocsr-opts label[hidden]{display:none}
-.ex-ocsr-opts select{font:inherit;font-size:13px;padding:2px 6px;border-radius:8px;border:1px solid var(--line-strong);background:var(--paper);color:var(--ink)}
+.ex-ocsr-opts select{font:inherit;font-size:13px;padding:2px 6px;border-radius:8px;border:1px solid var(--control-border);background:var(--paper);color:var(--ink)}
 .ex-ocsr-btns{display:flex;flex-wrap:wrap;gap:8px}
 .ex-ocsr-btns .ex-btn[hidden]{display:none}
 .ex-src[data-src=decimer] .ex-srctag{border-color:var(--info);color:var(--info)}

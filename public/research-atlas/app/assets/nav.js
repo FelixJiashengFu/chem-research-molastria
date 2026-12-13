@@ -126,6 +126,21 @@
     });
     box.addEventListener("contextmenu", e => { if (dragging || e.target.closest(sel)) e.pointerType !== "mouse" && e.preventDefault(); });
     box.addEventListener("dragstart", e => e.preventDefault());
+    box.addEventListener("keydown", e => {
+      if (!e.altKey) return;
+      const delta = (e.key === "ArrowUp" || e.key === "ArrowLeft") ? -1 : (e.key === "ArrowDown" || e.key === "ArrowRight") ? 1 : 0;
+      if (!delta) return;
+      const it = e.target.closest(sel);
+      if (!it || !box.contains(it)) return;
+      const L = [...box.querySelectorAll(sel)].filter(n => n.parentNode === it.parentNode);
+      const idx = L.indexOf(it), next = idx + delta;
+      if (idx < 0 || next < 0 || next >= L.length) return;
+      e.preventDefault();
+      it.parentNode.insertBefore(it, delta < 0 ? L[next] : L[next].nextSibling);
+      onEnd([...box.querySelectorAll(sel)].filter(n => n.parentNode === it.parentNode).map(n => n.dataset.key));
+      const focusEl = it.matches("a,button,[tabindex]") ? it : (it.querySelector("a,button") || it);
+      focusEl.focus();
+    });
   }
 
   /* ---------- styles: liquid glass ---------- */
@@ -141,7 +156,7 @@
   .ra-links{display:flex;gap:4px;overflow-x:auto;scrollbar-width:none;flex:1;padding:4px 2px;position:relative}
   .ra-links::-webkit-scrollbar{display:none}
   .ra-pill{white-space:nowrap;font-size:13px;color:var(--ink-2,#48545c);padding:6px 11px;border-radius:99px;text-decoration:none!important;border:1px solid transparent;user-select:none;-webkit-user-select:none;-webkit-touch-callout:none;cursor:grab;position:relative;background:transparent;font-family:inherit;display:inline-flex;align-items:center;gap:2px}
-  .ra-pill i{font:500 10.5px var(--mono,monospace);font-style:normal;color:var(--muted,#6b767d);margin-right:4px}
+  .ra-pill i{font:500 10.5px var(--mono,monospace);font-style:normal;color:var(--muted,#59646b);margin-right:4px}
   .ra-pill:hover{background:var(--glass-2);border-color:var(--glass-edge)}
   .ra-pill[aria-current]{color:var(--accent,#1f5f8b);background:var(--glass-2);border-color:var(--glass-edge);box-shadow:inset 0 1px 0 var(--glass-hi),0 2px 8px var(--glass-shade)}
   .ra-pill .car{font-size:9px;margin-left:4px;opacity:.7;transition:transform .2s}
@@ -151,7 +166,7 @@
   .ra-theme{font:500 12px var(--body,system-ui);border:1px solid var(--glass-edge);background:var(--glass-2);color:var(--ink,#1d262c);border-radius:99px;width:34px;height:32px;cursor:pointer;flex:none}
   .ra-pop{position:fixed;z-index:70;width:min(360px,calc(100vw - 24px));max-height:min(70vh,620px);overflow:auto;border-radius:20px;padding:10px;font-family:var(--body,system-ui);overscroll-behavior:contain}
   .ra-pop[hidden]{display:none}
-  .ra-pop .hd{display:flex;justify-content:space-between;align-items:baseline;padding:4px 8px 8px;font-size:12px;color:var(--muted,#6b767d)}
+  .ra-pop .hd{display:flex;justify-content:space-between;align-items:baseline;padding:4px 8px 8px;font-size:12px;color:var(--muted,#59646b)}
   .ra-pop .hd b{font:600 15px var(--display,serif);color:var(--ink,#1d262c)}
   .ra-pop .ft{display:flex;justify-content:space-between;gap:8px;padding:8px 6px 2px;font-size:12.5px}
   .ra-pop .ft a,.ra-pop .ft button{color:var(--accent,#1f5f8b);background:none;border:0;font:inherit;cursor:pointer;padding:4px}
@@ -162,10 +177,14 @@
   .ra-sch .fl.US{background:var(--us,#2a78d6)}.ra-sch .fl.CA{background:var(--ca,#1baf7a)}.ra-sch .fl.CN{background:var(--cn,#e0542a)}
   .ra-sch .nm{flex:1;min-width:0;line-height:1.3}
   .ra-sch .nm a,.ra-sch .nm span.t{font-size:14px;color:var(--ink,#1d262c);text-decoration:none}
-  .ra-sch .nm small{display:block;font-size:11px;color:var(--muted,#6b767d);white-space:nowrap;overflow:hidden;text-overflow:ellipsis}
-  .ra-sch .st{font-size:10.5px;padding:1px 7px;border-radius:99px;border:1px solid var(--line,#dedbd2);color:var(--muted,#6b767d);white-space:nowrap}
+  .ra-sch .nm small{display:block;font-size:11px;color:var(--muted,#59646b);white-space:nowrap;overflow:hidden;text-overflow:ellipsis}
+  .ra-sch .st{font-size:10.5px;padding:1px 7px;border-radius:99px;border:1px solid var(--line,#dedbd2);color:var(--muted,#59646b);white-space:nowrap}
   .ra-sch .st.on{color:var(--accent,#1f5f8b);border-color:var(--accent,#1f5f8b)}
-  .ra-sch .grip{color:var(--muted,#6b767d);opacity:.55;font-size:13px;letter-spacing:-2px}
+  .ra-sch .grip{color:var(--muted,#59646b);opacity:.55;font-size:13px;letter-spacing:-2px}
+  .ra-mv-grp{display:inline-flex;gap:2px;flex:none}
+  .ra-mv{border:1px solid var(--line,#dedbd2);background:var(--glass-2);color:var(--ink,#1d262c);border-radius:6px;min-width:24px;min-height:24px;padding:0;font-size:10px;line-height:1;cursor:pointer;display:inline-grid;place-items:center}
+  .ra-mv:hover{border-color:var(--accent,#1f5f8b);color:var(--accent,#1f5f8b)}
+  .ra-mv:disabled{opacity:.35;cursor:default}
   .ra-sch li[aria-current] .nm a{color:var(--accent,#1f5f8b);font-weight:500}
   .ra-fab{position:fixed;z-index:60;left:50%;transform:translateX(-50%);top:calc(10px + env(safe-area-inset-top,0px));font-family:var(--body,system-ui)}
   .ra-fab>button{font:500 12.5px var(--body,system-ui);color:var(--ink,#1d262c);border-radius:99px;padding:6px 14px;cursor:pointer}
@@ -174,8 +193,8 @@
   .ra-fab .menu .ra-pill{display:flex;padding:8px 10px;border-radius:12px;font-size:13.5px;color:var(--ink,#1d262c)}
   .ra-fab .menu .ra-pop{position:static;width:auto;max-height:none;box-shadow:none;border:0;background:transparent;backdrop-filter:none;-webkit-backdrop-filter:none;padding:2px 0 6px 10px}
   .ra-fab .menu .home{display:block;padding:8px 10px;font-size:13.5px;color:var(--ink,#1d262c);text-decoration:none;border-radius:12px}
-  .ra-fab .menu .home i{font:500 10.5px var(--mono,monospace);font-style:normal;color:var(--muted,#6b767d);margin-right:4px}
-  .ra-fab .menu .tip{font-size:11px;color:var(--muted,#6b767d);padding:6px 10px 2px}
+  .ra-fab .menu .home i{font:500 10.5px var(--mono,monospace);font-style:normal;color:var(--muted,#59646b);margin-right:4px}
+  .ra-fab .menu .tip{font-size:11px;color:var(--muted,#59646b);padding:6px 10px 2px}
   .ra-fab.inline{position:relative;left:auto;top:auto;transform:none;z-index:60}.ra-fab.inline .menu{left:0;transform:none}
   @media (max-width:760px){.ra-fab:not(.inline){left:10px;transform:none}.ra-fab .menu{left:0;transform:none}.ra-bar{padding:6px 6px 0}.ra-bar .in{gap:8px;padding-left:12px}.ra-brand{font-size:14px}}
   html[data-embed] #themeBtn{display:none}
@@ -195,10 +214,13 @@
       : `<a class="ra-pill" data-key="${k}" href="${R(p)}"${isCur(p) ? ' aria-current="page"' : ""}><i>${no}</i>${nm}</a>`).join("");
   }
   function schoolItems() {
-    const cs = curSchool();
-    return ordered(SCHOOLS, "schools").map(([k, zh, en, cc, p]) => `<li data-key="${k}"${cs && cs[0] === k ? ' aria-current="page"' : ""}><span class="fl ${cc}">${FLAG[cc]}</span>
+    const cs = curSchool(), list = ordered(SCHOOLS, "schools"), isEn = document.documentElement.lang === "en";
+    return list.map(([k, zh, en, cc, p], idx) => {
+      const nm = isEn ? en : zh;
+      return `<li data-key="${k}"${cs && cs[0] === k ? ' aria-current="page"' : ""}><span class="fl ${cc}">${FLAG[cc]}</span>
       <span class="nm">${p ? `<a href="${R(p)}">${zh}</a>` : `<a href="${R("schools/#" + k)}">${zh}</a>`}<small>${en}</small></span>
-      <span class="st${p ? " on" : ""}">${p ? "已上线" : "建设中"}</span><span class="grip" aria-hidden="true">⋮⋮</span></li>`).join("");
+      <span class="st${p ? " on" : ""}">${p ? "已上线" : "建设中"}</span><span class="ra-mv-grp" data-nodrag><button type="button" class="ra-mv" data-move="-1" data-nodrag aria-label="${isEn ? "Move " + nm + " up" : "上移 " + nm}"${idx === 0 ? " disabled" : ""}><span aria-hidden="true">▲</span></button><button type="button" class="ra-mv" data-move="1" data-nodrag aria-label="${isEn ? "Move " + nm + " down" : "下移 " + nm}"${idx === list.length - 1 ? " disabled" : ""}><span aria-hidden="true">▼</span></button></span><span class="grip" aria-hidden="true">⋮⋮</span></li>`;
+    }).join("");
   }
   function schoolPanel() {
     const pop = document.createElement("div"); pop.className = "ra-pop ra-glass"; pop.hidden = true;
@@ -210,6 +232,20 @@
     paint();
     sortable(pop, ".ra-sch li", keys => save("schools", keys));
     pop.addEventListener("click", e => {
+      const mv = e.target.closest("button.ra-mv");
+      if (mv) {
+        e.stopPropagation();
+        const li = mv.closest(".ra-sch li");
+        if (!li) return;
+        const delta = Number(mv.dataset.move), items = [...pop.querySelectorAll(".ra-sch li")], idx = items.indexOf(li), next = idx + delta;
+        if (idx < 0 || next < 0 || next >= items.length) return;
+        const key = li.dataset.key;
+        li.parentNode.insertBefore(li, delta < 0 ? items[next] : items[next].nextSibling);
+        save("schools", [...pop.querySelectorAll(".ra-sch li")].map(n => n.dataset.key));
+        const btn = pop.querySelector(`.ra-sch li[data-key="${key}"] button.ra-mv[data-move="${delta}"]`);
+        if (btn && !btn.disabled) btn.focus();
+        return;
+      }
       if (e.target.closest("a, button")) return;
       const li = e.target.closest(".ra-sch li"); if (li) { const a = li.querySelector("a"); a && (location.href = a.href); }
     });

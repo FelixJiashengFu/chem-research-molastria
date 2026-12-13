@@ -29,23 +29,30 @@ SERVERS: dict[str, str] = {
 CORRECTION_PROGRAMS = frozenset({"dftd3", "dftd4", "gcp", "mp2d", "dftd3_mctc", "s-dftd3"})
 UNSPECIFIED_LICENSE = "unspecified (QCArchive dataset; check its citation)"
 
-_clients: dict[str, Any] = {}
+_clients: dict[tuple[str, int], Any] = {}
 _lock = threading.Lock()
 
 
 def client(server: str):
-    """取（并复用）某个公共服务器的 PortalClient。"""
+    """取（并复用）当前线程对应公共服务器的 PortalClient。"""
     if server not in SERVERS:
         raise ValueError(f"未知 QCArchive 服务器 {server!r}，可选：{sorted(SERVERS)}")
+    key = (server, threading.get_ident())
     with _lock:
-        if server not in _clients:
-            from qcportal import PortalClient
+        c = _clients.get(key)
+    if c is None:
+        from qcportal import PortalClient
 
-            try:
-                _clients[server] = PortalClient(SERVERS[server], show_motd=False)
-            except Exception as e:
-                raise SourceError(f"QCArchive {server}", f"连接失败：{e}") from e
-        return _clients[server]
+        try:
+            c = PortalClient(SERVERS[server], show_motd=False)
+        except Exception as e:
+            raise SourceError(f"QCArchive {server}", f"连接失败：{e}") from e
+        with _lock:
+            alive = {t.ident for t in threading.enumerate()}
+            for k in [k for k in _clients if isinstance(k, tuple) and len(k) == 2 and k[1] not in alive]:
+                _clients.pop(k, None)
+            _clients[key] = c
+    return c
 
 
 def license_for(dataset_name: str | None) -> str:
@@ -99,7 +106,7 @@ def get_dataset(server: str, dataset: str | int):
     return ds
 
 
-def dataset_summary(server: str, ds: Any) -> dict[str, Any]:
+def dataset_summary(server: str, ds: Any, record_count: int | None = None) -> dict[str, Any]:
     extras = ds.extras or {}
     elements = extras.get("elements")
     if isinstance(elements, str):  # 服务器上常存成 "['C', 'H']" 这样的字符串
@@ -108,7 +115,7 @@ def dataset_summary(server: str, ds: Any) -> dict[str, Any]:
         "server": server,
         "dataset_id": ds.id,
         "name": ds.name,
-        "record_count": ds.record_count,
+        "record_count": ds.record_count if record_count is None else record_count,
         "description": (ds.description or extras.get("short_description") or "")[:300],
         "elements": sorted(elements) if isinstance(elements, list) else None,
         "doi": _citation_doi(ds),

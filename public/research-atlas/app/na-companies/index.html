@@ -21,7 +21,7 @@ body{background:var(--paper)}
 .filters input,.filters select{font:inherit;font-size:14px;padding:7px 10px;border:1px solid var(--line);border-radius:8px;background:var(--raise);color:var(--ink)}
 .filters input{flex:1 1 240px}
 .conf{font:500 10.5px var(--mono);border:1px solid var(--line);border-radius:4px;padding:0 4px;color:var(--muted);margin-left:3px}
-table.sortable th{cursor:pointer} table.sortable th:hover{color:var(--accent)}
+table.sortable th{padding:0} table.sortable th button.th-sort{all:unset;box-sizing:border-box;display:inline-flex;align-items:center;gap:4px;width:100%;padding:8px 12px;cursor:pointer;color:inherit;font:inherit;text-align:inherit} table.sortable th.n button.th-sort{justify-content:flex-end} table.sortable th button.th-sort:hover{color:var(--accent)} table.sortable th button.th-sort:focus-visible{outline:2px solid var(--accent);outline-offset:-2px}
 table.data td{vertical-align:top}
 .mapleg .pill.off{opacity:.35}
 .part{margin:0;padding:64px 0 8px;border-top:1px solid var(--line)}
@@ -337,11 +337,30 @@ AI 材料与自主实验室 · 初创 · 成立 "/><circle class="mdot" data-cat
   document.querySelectorAll('.mapfig').forEach(fg=>{const on=new Set();fg.querySelectorAll('.mapleg .pill').forEach(p=>p.addEventListener('click',()=>{const c=p.dataset.cat;on.has(c)?on.delete(c):on.add(c);
     fg.querySelectorAll('.mapleg .pill').forEach(q=>q.classList.toggle('off',on.size&&!on.has(q.dataset.cat)));
     fg.querySelectorAll('.mdot').forEach(d=>d.style.display=(!on.size||on.has(d.dataset.cat))?'':'none');}));});
-  // sortable tables
-  document.querySelectorAll('table.sortable').forEach(tb=>{tb.querySelectorAll('th').forEach((th,i)=>th.addEventListener('click',()=>{
-    const body=tb.tBodies[0],rows=[...body.rows],dir=th.dataset.dir==='d'?1:-1;th.dataset.dir=dir===1?'a':'d';
-    const val=r=>{const c=r.cells[i];if(c.dataset.v!==undefined)return +c.dataset.v;const t=c.textContent.trim();const n=parseFloat(t.replace(/[^0-9.\-]/g,''));return th.classList.contains('n')&&!isNaN(n)?n:t;};
-    rows.sort((a,b)=>{const x=val(a),y=val(b);return (x>y?1:x<y?-1:0)*dir;});rows.forEach(r=>body.appendChild(r));}));});
+  // sortable tables (native <button> inside <th> with aria-sort per WCAG 2.1.1 / G202)
+  document.querySelectorAll('table.sortable').forEach(tb=>{
+    const ths=[...tb.querySelectorAll('th')];
+    ths.forEach((th,i)=>{
+      th.setAttribute('aria-sort','none');
+      let btn=th.querySelector('button.th-sort');
+      if(!btn){
+        btn=document.createElement('button');
+        btn.type='button';
+        btn.className='th-sort';
+        while(th.firstChild)btn.appendChild(th.firstChild);
+        th.appendChild(btn);
+      }
+      btn.addEventListener('click',()=>{
+        const body=tb.tBodies[0],rows=[...body.rows],dir=th.dataset.dir==='d'?1:-1;
+        ths.forEach(h=>{delete h.dataset.dir;h.setAttribute('aria-sort','none');});
+        th.dataset.dir=dir===1?'a':'d';
+        th.setAttribute('aria-sort',dir===1?'ascending':'descending');
+        const val=r=>{const c=r.cells[i];if(c.dataset.v!==undefined)return +c.dataset.v;const t=c.textContent.trim();const n=parseFloat(t.replace(/[^0-9.\-]/g,''));return th.classList.contains('n')&&!isNaN(n)?n:t;};
+        rows.sort((a,b)=>{const x=val(a),y=val(b);return (x>y?1:x<y?-1:0)*dir;});
+        rows.forEach(r=>body.appendChild(r));
+      });
+    });
+  });
   // filters
   function filt(){const q=(document.getElementById('q').value||'').toLowerCase(),c=document.getElementById('fcat').value,t=document.getElementById('ftier').value,k=document.getElementById('fcountry').value;let n=0;
     document.querySelectorAll('#ctab tbody tr').forEach(r=>{const ok=(!q||r.textContent.toLowerCase().includes(q))&&(!c||r.dataset.cat===c)&&(!t||r.dataset.tier===t)&&(!k||r.dataset.country===k);r.style.display=ok?'':'none';n+=ok;});

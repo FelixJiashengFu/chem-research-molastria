@@ -137,7 +137,17 @@
     const g = document.createElementNS(SVGNS, 'g');
     g.setAttribute('class', `pr-node pr-${n.kind}`);
     g.dataset.id = n.id; g.dataset.b = n.b; g.dataset.st = n.st;
-    g.innerHTML = `<circle r="${n.r.toFixed(1)}"></circle><text y="${(n.r + 12).toFixed(1)}" translate="no" lang="${lang}">${esc(tx(n.name).replace(/\s*[（(][^）)]*[）)]\s*$/, ''))}</text>`;
+    const nodeName = tx(n.name);
+    g.innerHTML = `<circle r="${n.r.toFixed(1)}"></circle><text y="${(n.r + 12).toFixed(1)}" translate="no" lang="${lang}">${esc(nodeName.replace(/\s*[（(][^）)]*[）)]\s*$/, ''))}</text>`;
+    window.MolAstriaWidgets?.semanticAction(g, {
+      label: [
+        `${n.kind === 't' ? '理论' : '问题'}：${nodeName}`,
+        `${n.kind === 't' ? 'Theory' : 'Problem'}: ${nodeName}`,
+      ],
+      pressed: false,
+      bindClick: false,
+      onActivate: () => select(n.id === picked ? null : n.id, { center: false }),
+    });
     n.el = g; gN.appendChild(g);
   }
   const cam = { x: 0, y: 0, k: 1 };
@@ -189,6 +199,7 @@
       if (local) n.vis = local.has(n.id);
       if (n.id === picked) n.vis = true;
       n.el.classList.toggle('gone', !n.vis);
+      n.el.setAttribute('tabindex', n.vis ? '0' : '-1');
     }
     for (const e of edges) { e.vis = e.s.vis && e.t.vis && view.edges.includes(edgeKey(e.type)); e.el.classList.toggle('gone', !e.vis); }
     svg.classList.toggle('pr-all-labels', view.labels || !!local);
@@ -435,6 +446,7 @@
       if (n.kind === 'p' && view.openOnly && n.st === 'solved') view.openOnly = false, $('#pr-openonly').checked = false;
     }
     applyVisibility(); focus(id); showPanel(id);
+    for (const n of nodes) n.el.setAttribute('aria-pressed', String(n.id === picked));
     if (view.local) { reheat(0.25); setTimeout(() => fit(), 30); } else if (id && center) centerOn(N.get(id));
     if (hash) history.replaceState(null, '', id ? `#n-${id}` : location.pathname + location.search);
   };
@@ -497,6 +509,30 @@
     const z = ev.target.closest('[data-z]')?.dataset.z; if (!z) return;
     if (z === 'fit') fit(); else zoomAt([W / 2, H / 2], z === 'in' ? 1.3 : 1 / 1.3);
   });
+  const panCam = (dx, dy) => {
+    cancelAnimationFrame(anim);
+    cam.x += dx; cam.y += dy;
+    applyCam();
+  };
+  const camStatus = () => [
+    `视图：缩放 ${Math.round(cam.k * 100)}%，偏移 (${Math.round(cam.x)}, ${Math.round(cam.y)})`,
+    `Graph view: zoom ${Math.round(cam.k * 100)}%, offset (${Math.round(cam.x)}, ${Math.round(cam.y)})`,
+  ];
+  window.MolAstriaWidgets?.canvasControls(svg, {
+    insertAfter: wrap,
+    mode: 'pan',
+    compact: true,
+    label: ['物理理论与问题网状图：方向键平移，+/- 缩放，Home 适配全图，Tab 选择节点', 'Graph of physical theories and problems: arrow keys to pan, +/- to zoom, Home to fit, Tab to select nodes'],
+    toolbarLabel: ['网状图平移与缩放控制', 'Graph pan and zoom controls'],
+    resetLabel: ['全图', 'Fit'],
+    onLeft: () => { panCam(64, 0); return camStatus(); },
+    onRight: () => { panCam(-64, 0); return camStatus(); },
+    onUp: () => { panCam(0, 64); return camStatus(); },
+    onDown: () => { panCam(0, -64); return camStatus(); },
+    onZoomIn: () => { zoomAt([W / 2, H / 2], 1.3); return camStatus(); },
+    onZoomOut: () => { zoomAt([W / 2, H / 2], 1 / 1.3); return camStatus(); },
+    onReset: () => { fit(); return ['已适配全图', 'Fit entire graph']; },
+  });
 
   // ── 工具栏事件 ────────────────────────────────────────────────────────
   document.addEventListener('click', (ev) => {
@@ -537,7 +573,7 @@
     if (ev.key === 'Enter') { ev.preventDefault(); const m = matches(q.value); if (m.length) select(m[0].id); }
     if (ev.key === 'Escape') { q.value = ''; q.dispatchEvent(new Event('input')); }
   });
-  document.addEventListener('keydown', (ev) => { if (ev.key === 'Escape' && picked && document.activeElement !== q) select(null); });
+  document.addEventListener('keydown', (ev) => { if (!ev.defaultPrevented && ev.key === 'Escape' && picked && document.activeElement !== q) select(null); });
 
   // ── 启动：先在后台算好布局，再显示 ────────────────────────────────────
   applyVisibility();

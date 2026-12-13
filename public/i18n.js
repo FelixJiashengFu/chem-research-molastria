@@ -17,56 +17,183 @@
 
   const CJK = /[㐀-鿿！-～、-〿]/;
   const HAN = /[㐀-鿿]/;
-  const SKIP = 'script,style,code,pre,textarea,[translate=no],.paper .title,.paper .authors,.paper .abstract,.paper .tag,.acct-digest,#digest-overview,.digest-preview li,.cai-msg.user,.cai-body,.cai-refs span,.guide-article,.smi,.why,.row-main h3,.excerpt,article.card h3,.net-item h4,.net-item p,.rs-list,.cr-bgpick-name,.mcard h4,.mx-mol h4';
+  const HAN_G = /[㐀-鿿]/g;
+  const HAN_RUN = /[㐀-鿿]+/g;
+  const SLOT_RE = /\{(\d)\}/;
+  const MISS_MAX = 2048;
+  const SKIP = 'script,style,code,pre,textarea,[translate=no],.paper .title,.paper .authors,.paper .abstract,.paper .tag,.acct-digest,#digest-overview,.digest-preview li,.cai-msg.user,.cai-body,.cai-refs span,.guide-article,.smi,.why,.row-main h3,.excerpt:not(.excerpt-empty),article.card h3,.net-item h4,.net-item p,.rs-list,.cr-bgpick-name,.mcard h4,.mx-mol h4';
   const ATTRS = ['placeholder', 'title', 'aria-label', 'alt', 'data-query'];
   const norm = (s) => s.replace(/\s+/g, ' ').trim();
 
-  let exact = new Map(), patterns = [], pieces = [];
+  const pairKey = (s, i) => (s.charCodeAt(i) << 16) | s.charCodeAt(i + 1);
+  let rawDict = null, pat2 = new Map(), pat1 = new Map(), pat0 = [], piece1 = null, piece2 = null, misses = new Set();
   function compile(dict) {
-    exact = new Map();
-    patterns = [];
-    for (const [k, v] of Object.entries(dict)) {
-      if (!v) continue;
-      if (!/\{\d\}/.test(k)) { exact.set(k, v); continue; }
+    rawDict = dict;
+    pat2 = new Map();
+    pat1 = new Map();
+    pat0 = [];
+    piece1 = null;
+    piece2 = null;
+    misses = new Set();
+    const rawPatterns = [];
+    for (const k in dict) {
+      if (k.indexOf('{') < 0 || !Object.hasOwn(dict, k)) continue;
+      const v = dict[k];
+      if (!v || !SLOT_RE.test(k)) continue;
       const parts = k.split(/\{(\d)\}/);
-      let re = '^', order = [], literal = '';
-      parts.forEach((p, i) => {
-        if (i % 2) { re += '([\\s\\S]*?)'; order.push(Number(p)); } else { re += p.replace(/[.*+?^${}()|[\]\\]/g, '\\$&'); literal += p; }
-      });
-      if ((literal.match(new RegExp(HAN.source, 'g')) || []).length < 2) continue;
+      let literal = '', anchor = '';
+      for (let i = 0; i < parts.length; i += 2) {
+        const p = parts[i];
+        literal += p;
+        const runs = p.match(HAN_RUN);
+        if (runs) for (let j = 0; j < runs.length; j++) if (runs[j].length > anchor.length) anchor = runs[j];
+      }
+      const hanMatches = literal.match(HAN_G);
+      if (!hanMatches || hanMatches.length < 2) continue;
       // Anchor: the longest unbroken run of Chinese inside one literal piece (never spliced across a slot).
-      const runs = parts.filter((_, i) => i % 2 === 0).flatMap((p) => p.match(/[㐀-鿿]+/g) || []);
-      const anchor = runs.sort((a, b) => b.length - a.length)[0] || '';
-      patterns.push({ re: new RegExp(re + '$'), order, en: v, weight: literal.length, anchor: anchor.slice(0, 2) });
+      rawPatterns.push({ parts, en: v, weight: literal.length, anchor: anchor.slice(0, 2), re: null, order: null, idx: 0 });
     }
-    patterns.sort((a, b) => b.weight - a.weight);
-    // Pieces for text that scripts glue together with `+`: longest first, Chinese keys only.
-    pieces = [...exact].filter(([k]) => HAN.test(k) && k.length <= 40).sort((a, b) => b[0].length - a[0].length);
+    rawPatterns.sort((a, b) => b.weight - a.weight);
+    for (let i = 0; i < rawPatterns.length; i++) {
+      const p = rawPatterns[i];
+      p.idx = i;
+      if (p.anchor.length === 2) {
+        const key = pairKey(p.anchor, 0);
+        let list = pat2.get(key);
+        if (!list) { list = []; pat2.set(key, list); }
+        list.push(p);
+      } else if (p.anchor.length === 1) {
+        const key = p.anchor.charCodeAt(0);
+        let list = pat1.get(key);
+        if (!list) { list = []; pat1.set(key, list); }
+        list.push(p);
+      } else {
+        pat0.push(p);
+      }
+    }
+  }
+  function ensurePieces() {
+    if (piece1) return;
+    piece1 = new Map();
+    piece2 = new Map();
+    let seq = 0;
+    for (const k in rawDict) {
+      if (k.length > 40 || !Object.hasOwn(rawDict, k)) continue;
+      const v = rawDict[k];
+      if (!v || (k.indexOf('{') >= 0 && SLOT_RE.test(k)) || !HAN.test(k)) continue;
+      const item = [k, v, seq++];
+      if (k.length === 1) {
+        piece1.set(k.charCodeAt(0), item);
+      } else {
+        const pre = pairKey(k, 0);
+        let list = piece2.get(pre);
+        if (!list) { list = []; piece2.set(pre, list); }
+        list.push(item);
+      }
+    }
+  }
+  function ensureRegex(p) {
+    if (p.re) return;
+    let re = '^';
+    const order = [];
+    const parts = p.parts;
+    for (let i = 0; i < parts.length; i++) {
+      if (i % 2) { re += '([\\s\\S]*?)'; order.push(Number(parts[i])); }
+      else { re += parts[i].replace(/[.*+?^${}()|[\]\\]/g, '\\$&'); }
+    }
+    p.re = new RegExp(re + '$');
+    p.order = order;
+    p.parts = null;
   }
   const hasHan = (s) => HAN.test(s);
   function tr(raw, depth = 0) {
     if (!raw || !HAN.test(raw)) return raw;
     const lead = raw.match(/^\s*/)[0], trail = raw.match(/\s*$/)[0], core = norm(raw);
-    let out = exact.get(core);
+    if (depth === 0 && misses.has(core)) return raw;
+    const ev = rawDict && Object.hasOwn(rawDict, core) ? rawDict[core] : '';
+    let out = ev && (core.indexOf('{') < 0 || !SLOT_RE.test(core)) ? ev : undefined;
     if (out === undefined && depth < 3) {
-      for (const p of patterns) {
-        if (p.anchor && !core.includes(p.anchor)) continue;
+      const cands = [];
+      let seen = null;
+      const addList = (list) => {
+        for (let j = 0; j < list.length; j++) {
+          const p = list[j];
+          if (!seen) seen = new Set();
+          if (!seen.has(p)) { seen.add(p); cands.push(p); }
+        }
+      };
+      if (pat0.length) addList(pat0);
+      const len = core.length;
+      if (pat2.size) {
+        for (let i = 0; i + 1 < len; i++) {
+          const list = pat2.get(pairKey(core, i));
+          if (list) addList(list);
+        }
+      }
+      if (pat1.size) {
+        for (let i = 0; i < len; i++) {
+          const list = pat1.get(core.charCodeAt(i));
+          if (list) addList(list);
+        }
+      }
+      if (cands.length > 1) cands.sort((a, b) => a.idx - b.idx);
+      for (let i = 0; i < cands.length; i++) {
+        const p = cands[i];
+        ensureRegex(p);
         const m = core.match(p.re);
         if (!m) continue;
         // A slot that still holds untranslatable Chinese means the pattern matched the wrong text.
         const caps = m.slice(1).map((c) => tr(c, depth + 1));
         if (caps.some(hasHan)) continue;
-        out = p.en.replace(/\{(\d)\}/g, (_, n) => { const i = p.order.indexOf(Number(n)); return i < 0 ? '' : caps[i]; });
+        out = p.en.replace(/\{(\d)\}/g, (_, n) => { const idx = p.order.indexOf(Number(n)); return idx < 0 ? '' : caps[idx]; });
         break;
       }
     }
     if (out === undefined) out = glue(core); // also for slot captures, e.g. a list followed by "等"
-    return out === undefined ? raw : lead + out + trail;
+    if (out === undefined) {
+      if (depth === 0) {
+        if (misses.size >= MISS_MAX) misses.delete(misses.values().next().value);
+        misses.add(core);
+      }
+      return raw;
+    }
+    return lead + out + trail;
   }
   /** Replace known pieces inside a string; accepted only when no Chinese is left over. */
   function glue(core) {
+    ensurePieces();
+    const cands = [];
+    let seen = null, coveredEnd = 0;
+    const len = core.length;
+    for (let i = 0; i < len; i++) {
+      const ch = core.charCodeAt(i);
+      const p1 = piece1.get(ch);
+      if (p1) {
+        if (i + 1 > coveredEnd) coveredEnd = i + 1;
+        if (!seen) seen = new Set();
+        if (!seen.has(p1)) { seen.add(p1); cands.push(p1); }
+      }
+      if (i + 1 < len) {
+        const list = piece2.get(pairKey(core, i));
+        if (list) {
+          for (let j = 0; j < list.length; j++) {
+            const item = list[j];
+            if (core.startsWith(item[0], i)) {
+              const end = i + item[0].length;
+              if (end > coveredEnd) coveredEnd = end;
+              if (!seen) seen = new Set();
+              if (!seen.has(item)) { seen.add(item); cands.push(item); }
+            }
+          }
+        }
+      }
+      if (i >= coveredEnd && ch >= 0x3400 && ch <= 0x9fff) return undefined;
+    }
+    if (!cands.length) return undefined;
+    if (cands.length > 1) cands.sort((a, b) => b[0].length - a[0].length || a[2] - b[2]);
     let s = core;
-    for (const [k, v] of pieces) {
+    for (let i = 0; i < cands.length; i++) {
+      const k = cands[i][0], v = cands[i][1];
       if (!s.includes(k)) continue;
       s = s.split(k).join(`\u0001${v}\u0001`);
       if (!hasHan(s.replace(/\u0001[^\u0001]*\u0001/g, ''))) break;
@@ -79,6 +206,16 @@
   api.t = (s) => tr(String(s ?? ''));
 
   const done = new WeakMap();
+  const autoLang = new WeakSet();
+  function markSkippedLang(el) {
+    if (el.tagName === 'SCRIPT' || el.tagName === 'STYLE') return;
+    if (HAN.test(el.textContent)) {
+      if (!el.hasAttribute('lang')) { el.setAttribute('lang', 'zh-CN'); autoLang.add(el); }
+    } else if (autoLang.has(el)) {
+      el.removeAttribute('lang');
+      autoLang.delete(el);
+    }
+  }
   function translateText(node) {
     const v = node.nodeValue;
     if (!v || done.get(node) === v) return;
@@ -87,7 +224,12 @@
     if (!HAN.test(v) && !punct) return;
     const p = node.parentElement;
     if (!p || p.closest(SKIP)) return;
-    const out = punct ? v.replace(/[。，；：！？、]/, (c) => ({ '。': '.', '，': ',', '；': ';', '：': ':', '！': '!', '？': '?', '、': ',' })[c]) : tr(v);
+    let out = punct ? v.replace(/[。，；：！？、]/, (c) => ({ '。': '.', '，': ',', '；': ';', '：': ':', '！': '!', '？': '?', '、': ',' })[c]) : tr(v);
+    if (out === v && p.childNodes.length === 2 && p.firstChild.nodeType === 1 && p.lastChild === node) {
+      const key = norm(p.textContent), prefix = norm(p.firstChild.textContent);
+      const fullTr = rawDict && Object.hasOwn(rawDict, key) ? rawDict[key] : undefined;
+      if (fullTr && prefix && fullTr.startsWith(prefix)) out = fullTr.slice(prefix.length);
+    }
     done.set(node, out);
     if (out !== v) node.nodeValue = out;
   }
@@ -107,24 +249,59 @@
     if (out !== v) el.setAttribute('placeholder', out);
   }
   function walk(rootNode) {
-    if (rootNode.nodeType === 3) { translateText(rootNode); return; }
+    if (rootNode.nodeType === 3) {
+      const skipped = rootNode.parentElement?.closest(SKIP);
+      if (skipped) { markSkippedLang(skipped); return; }
+      translateText(rootNode);
+      return;
+    }
     if (rootNode.nodeType !== 1) return;
     if (rootNode.tagName === 'TEXTAREA') translatePlaceholder(rootNode);
+    const skipped = rootNode.closest(SKIP);
+    if (skipped) { markSkippedLang(skipped); return; }
     translateAttrs(rootNode);
     const w = document.createTreeWalker(rootNode, NodeFilter.SHOW_TEXT | NodeFilter.SHOW_ELEMENT, {
       acceptNode: (n) => {
         if (n.nodeType !== 1 || !n.matches(SKIP)) return NodeFilter.FILTER_ACCEPT;
         if (n.tagName === 'TEXTAREA') translatePlaceholder(n);
+        markSkippedLang(n);
         return NodeFilter.FILTER_REJECT;
       }
     });
     for (let n = w.nextNode(); n; n = w.nextNode()) n.nodeType === 3 ? translateText(n) : translateAttrs(n);
   }
-  let pending = new Set(), scheduled = false;
-  const flush = () => { scheduled = false; const list = [...pending]; pending = new Set(); for (const n of list) if (n.isConnected) walk(n); };
+  let pending = new Set(), pendingAttrs = new Set(), scheduled = false, observer = null;
+  const flush = () => {
+    scheduled = false;
+    // Include external mutations made after the observer callback, before this microtask.
+    for (const record of observer?.takeRecords() || []) {
+      if (record.type === 'childList') record.addedNodes.forEach((node) => pending.add(node));
+      else if (record.type === 'characterData') pending.add(record.target);
+      else if (record.type === 'attributes') pendingAttrs.add(record.target);
+    }
+    const nodes = pending;
+    const attrs = pendingAttrs;
+    pending = new Set();
+    pendingAttrs = new Set();
+    for (const n of nodes) if (n.isConnected) walk(n);
+    for (const el of attrs) if (el.isConnected && !nodes.has(el)) {
+      if (el.tagName === 'TEXTAREA') translatePlaceholder(el);
+      translateAttrs(el);
+    }
+    observer?.takeRecords(); // Discard only writes made during the synchronous translation pass.
+  };
   const queue = (n) => { pending.add(n); if (!scheduled) { scheduled = true; queueMicrotask(flush); } };
+  const queueAttr = (el) => { pendingAttrs.add(el); if (!scheduled) { scheduled = true; queueMicrotask(flush); } };
+
+  function mergeChunks() {
+    const out = Object.assign(Object.create(null), window.CHEMHUB_I18N_EN || null);
+    const list = window.__CHEM_I18N_CHUNKS__;
+    if (Array.isArray(list)) for (let i = 0; i < list.length; i++) if (list[i] && typeof list[i] === 'object') Object.assign(out, list[i]);
+    return out;
+  }
 
   function start(dict) {
+    if (!window.CHEMHUB_I18N_EN) window.CHEMHUB_I18N_EN = dict;
     compile(dict);
     walk(document.documentElement);
     document.title = tr(document.title);
@@ -134,13 +311,14 @@
       if (t && t !== v) m.setAttribute('content', t);
     });
     document.querySelector('meta[property="og:locale"]')?.setAttribute('content', 'en_US');
-    new MutationObserver((records) => {
+    observer = new MutationObserver((records) => {
       for (const r of records) {
         if (r.type === 'childList') r.addedNodes.forEach(queue);
         else if (r.type === 'characterData') queue(r.target);
-        else if (r.type === 'attributes') queue(r.target);
+        else if (r.type === 'attributes') queueAttr(r.target);
       }
-    }).observe(document.documentElement, { subtree: true, childList: true, characterData: true, attributes: true, attributeFilter: ATTRS });
+    });
+    observer.observe(document.documentElement, { subtree: true, childList: true, characterData: true, attributes: true, attributeFilter: ATTRS });
     const titleEl = document.querySelector('title');
     if (titleEl) new MutationObserver(() => { const t = tr(document.title); if (t !== document.title) document.title = t; }).observe(titleEl, { childList: true });
     delete root.dataset.i18n;
@@ -149,13 +327,23 @@
   const fromParent = () => { try { return window.parent !== window ? window.parent.CHEMHUB_I18N_EN : null; } catch { return null; } };
   const dict = window.CHEMHUB_I18N_EN || fromParent();
   if (dict) { start(dict); return; }
-  const early = window.__CHEM_I18N_SCRIPT__;
-  if (early) {
-    if (early.__err) { delete root.dataset.i18n; return; }
-    if (early.__ok) { start(window.CHEMHUB_I18N_EN || {}); return; }
+  const earlyList = Array.isArray(window.__CHEM_I18N_SCRIPTS__) && window.__CHEM_I18N_SCRIPTS__.length
+    ? window.__CHEM_I18N_SCRIPTS__
+    : (window.__CHEM_I18N_SCRIPT__ ? [window.__CHEM_I18N_SCRIPT__] : null);
+  if (earlyList) {
+    const finish = () => {
+      if (earlyList.some((s) => s.__ok)) start(mergeChunks());
+      else delete root.dataset.i18n;
+    };
+    const waiting = earlyList.filter((s) => !s.__ok && !s.__err);
+    if (!waiting.length) { finish(); return; }
     api.ready = new Promise((resolve) => {
-      early.addEventListener('load', () => { start(window.CHEMHUB_I18N_EN || {}); resolve(); }, { once: true });
-      early.addEventListener('error', () => { delete root.dataset.i18n; resolve(); }, { once: true });
+      let left = waiting.length;
+      const step = () => { if (--left === 0) { finish(); resolve(); } };
+      for (const s of waiting) {
+        s.addEventListener('load', () => { s.__ok = 1; step(); }, { once: true });
+        s.addEventListener('error', () => { s.__err = 1; step(); }, { once: true });
+      }
     });
     return;
   }

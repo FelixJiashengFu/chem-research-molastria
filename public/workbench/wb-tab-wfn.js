@@ -29,8 +29,10 @@
       const fm = F.frontierMos(w);
       pick = fm.alpha.homo >= 0 ? { spin: 'alpha', i: fm.alpha.homo } : null;
       const occ = w.mos.reduce((s, m) => s + m.occ, 0);
+      const noMoEl = w.warnings.includes('no-mo') ? h('p', { class: 'wb-status' }) : null;
       mInfo.replaceChildren(...[h('div', { class: 'wb-kv' }, [[L('原子', 'Atoms'), w.atoms.length], [L('基函数', 'Basis functions'), w.nbf], [L('轨道', 'Orbitals'), w.mos.length], [L('占据数之和', 'Total occupation'), occ.toFixed(2)], [L('自旋', 'Spin'), w.mos.some((m) => m.spin === 'beta') ? L('非限制（α、β 分开）', 'unrestricted (α and β)') : L('限制性', 'restricted')]].map(([k, v]) => h('div', {}, h('small', { text: k }), h('b', { text: String(v) })))),
-        w.warnings.includes('no-mo') ? h('p', { class: 'wb-status', 'data-warn': 'true', text: L('文件里没有分子轨道（[MO] 段），只能看结构。', 'The file has no molecular orbitals ([MO] section); only the structure can be shown.') }) : null].filter(Boolean));
+        noMoEl].filter(Boolean));
+      if (noMoEl) status(noMoEl, L('文件里没有分子轨道（[MO] 段），只能看结构。', 'The file has no molecular orbitals ([MO] section); only the structure can be shown.'), 'warn');
       const opt = (m, i) => {
         const tag = i === fm.alpha.homo ? ' HOMO' : i === fm.alpha.lumo ? ' LUMO' : fm.beta && i === fm.beta.homo ? ' β-HOMO' : fm.beta && i === fm.beta.lumo ? ' β-LUMO' : '';
         return h('option', { value: String(i), text: `#${i + 1} ${m.spin === 'beta' ? 'β' : 'α'} ${(m.e * C.HARTREE_EV).toFixed(3)} eV occ ${m.occ.toFixed(2)}${m.sym ? ` ${m.sym}` : ''}${tag}` });
@@ -141,7 +143,7 @@
       h('p', { class: 'wb-p', text: L('没有静电势 cube 时的快捷办法：用输出里的原子电荷算 V(r) = Σ q_A / |r − R_A|，画在原子密度叠加的 ρ = 0.001 a.u. 面上。它只反映电荷分布的大致样子，孤对电子、σ 穴这类细节看不出来；精确的静电势请让程序写 cube 再用上面那一块。', 'A shortcut when no ESP cube is at hand: V(r) = Σ q_A / |r − R_A| from the output’s atomic charges, drawn on the ρ = 0.001 a.u. surface of the summed atomic densities. It only shows the rough charge distribution, not lone pairs or σ-holes; for the real ESP have the program write a cube and use the box above.') }),
       fileBox({ accept: '.log,.out,.txt', paste: false, title: L('读一个 Gaussian / ORCA 输出取电荷', 'Read a Gaussian / ORCA output for charges'), onText: (t) => (t == null ? status(qSt, L('读不出来。', 'Could not read it.'), 'bad') : takeCharges(t)) }),
       h('div', { class: 'wb-row' }, field(L('电荷', 'Charges'), qSel, 'm'), field(L('色标 ± (a.u.)', 'Scale ± (a.u.)'), qRange, 'n'), field(L('格点', 'Grid'), qQual, 's')),
-      h('div', { style: 'margin-top:8px' }, qText),
+      h('div', { style: 'margin-top:8px' }, field(L('自定义原子电荷（每行一个）', 'Custom atomic charges (one per line)'), qText)),
       h('div', { class: 'wb-row' },
         btn(L('画静电势面', 'Draw the ESP surface'), async () => {
           const fr = current(), q = currentQ();

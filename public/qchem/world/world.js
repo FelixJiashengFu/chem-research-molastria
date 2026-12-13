@@ -639,6 +639,21 @@ const ptrUp=e=>{ptrs.delete(e.pointerId);pinch0=0;if(!ptrs.size)canvas.classList
 canvas.addEventListener('pointerup',ptrUp);canvas.addEventListener('pointercancel',ptrUp);
 // 嵌在游乐场里时，没点过画面的滚轮留给外面的页面滚动
 canvas.addEventListener('wheel',e=>{if(EMBED&&!e.ctrlKey&&document.activeElement!==canvas)return;e.preventDefault();cam.g.zoom=clamp(cam.g.zoom*Math.exp(e.deltaY*.0012),.3,2.6);lastInput=time},{passive:false});
+window.MolAstriaWidgets?.canvasControls(canvas,{
+  mode:'rotate',
+  compact:true,
+  className:'mw-canvas-float',
+  container:document.body,
+  toolbarLabel:['三维相机控制','3D camera controls'],
+  onLeft:()=>{cam.g.yaw+=.22;lastInput=time},
+  onRight:()=>{cam.g.yaw-=.22;lastInput=time},
+  onUp:()=>{cam.g.pitch=clamp(cam.g.pitch-.16,-.25,1.45);lastInput=time},
+  onDown:()=>{cam.g.pitch=clamp(cam.g.pitch+.16,-.25,1.45);lastInput=time},
+  onZoomIn:()=>{cam.g.zoom=clamp(cam.g.zoom*.82,.3,2.6);lastInput=time},
+  onZoomOut:()=>{cam.g.zoom=clamp(cam.g.zoom*1.22,.3,2.6);lastInput=time},
+  onReset:()=>{goTo(active);lastInput=time},
+  getStatus:()=>L(`相机：方位 ${Math.round((((cam.g.yaw*180)/Math.PI)%360+360)%360)}°，俯仰 ${Math.round((cam.g.pitch*180)/Math.PI)}°，缩放 ${Math.round(100/cam.g.zoom)}%`,`Camera: yaw ${Math.round((((cam.g.yaw*180)/Math.PI)%360+360)%360)}°, pitch ${Math.round((cam.g.pitch*180)/Math.PI)}°, zoom ${Math.round(100/cam.g.zoom)}%`),
+});
 
 /* ───────── 渲染循环 ───────── */
 let dprCap=Math.min(2,window.devicePixelRatio||1);

@@ -465,6 +465,194 @@ async function main() {
       }
     }
 
+    // 7. Verify static and script-based inline lang attributes (WCAG 3.1.2 / H58) in zh and en.
+    {
+      const { ctx, page, errors } = await openPage(browser, baseUrl, '/');
+      try {
+        const zhCheck = await page.evaluate(() => {
+          const rows = [...document.querySelectorAll('#results .result-row')].map((row) => ({
+            title: row.querySelector('.row-main h3')?.textContent.trim() || '',
+            titleLang: row.querySelector('.row-main h3')?.getAttribute('lang'),
+            excerpt: row.querySelector('.excerpt')?.textContent.trim() || '',
+            excerptLang: row.querySelector('.excerpt')?.getAttribute('lang'),
+          }));
+          return {
+            htmlLang: document.documentElement.lang,
+            navTaglineLang: document.querySelector('.cr-brand small')?.getAttribute('lang'),
+            heroEyebrowLang: document.querySelector('#hero .eyebrow')?.getAttribute('lang'),
+            catalogEyebrowLang: document.querySelector('#catalog .eyebrow')?.getAttribute('lang'),
+            glassEyebrowLang: document.querySelector('#glass-duo .eyebrow')?.getAttribute('lang'),
+            glassPrefixLang: document.querySelector('#glass-duo .eyebrow > span')?.getAttribute('lang'),
+            glassPrefixText: document.querySelector('#glass-duo .eyebrow > span')?.textContent.trim(),
+            contentsEyebrowLang: document.querySelector('#contents .eyebrow')?.getAttribute('lang'),
+            contentsPrefixLang: document.querySelector('#contents .eyebrow > span')?.getAttribute('lang'),
+            contentsPrefixText: document.querySelector('#contents .eyebrow > span')?.textContent.trim(),
+            rows,
+          };
+        });
+        assert.equal(zhCheck.htmlLang, 'zh-CN');
+        assert.equal(zhCheck.navTaglineLang, 'en', 'shared-nav tagline <small> must have lang="en"');
+        assert.equal(zhCheck.heroEyebrowLang, 'en', 'hero eyebrow must have lang="en"');
+        assert.equal(zhCheck.catalogEyebrowLang, 'en', 'catalog eyebrow must have lang="en"');
+        assert.equal(zhCheck.glassEyebrowLang, null, 'mixed glass-duo eyebrow <p> must not force lang');
+        assert.equal(zhCheck.glassPrefixLang, 'en', 'glass-duo eyebrow prefix span must have lang="en"');
+        assert.equal(zhCheck.glassPrefixText, 'SOUND & LIGHT');
+        assert.equal(zhCheck.contentsEyebrowLang, null, 'mixed contents eyebrow <p> must not force lang');
+        assert.equal(zhCheck.contentsPrefixLang, 'en', 'contents eyebrow prefix span must have lang="en"');
+        assert.equal(zhCheck.contentsPrefixText, 'CONTENTS');
+
+        const multiWordRow = zhCheck.rows.find((r) => r.title === 'Quantum ESPRESSO');
+        assert.ok(multiWordRow, 'initial catalog includes Quantum ESPRESSO');
+        assert.equal(multiWordRow.titleLang, 'en', 'multi-word English title must have lang="en" in zh mode');
+        assert.equal(multiWordRow.excerptLang, 'en', 'English excerpt must have lang="en" in zh mode');
+
+        for (const acronym of ['ORCA', 'VASP', 'RDKit']) {
+          const row = zhCheck.rows.find((r) => r.title === acronym);
+          assert.ok(row, `initial catalog includes ${acronym}`);
+          assert.equal(row.titleLang, null, `single-word acronym ${acronym} must not force lang="en"`);
+        }
+
+        // Open detail dialog for Quantum ESPRESSO and verify eyebrow + English metadata.
+        await page.locator('#results .result-row', { hasText: 'Quantum ESPRESSO' }).locator('.detail-link').click();
+        await page.locator('#details[open]').waitFor({ timeout: 5000 });
+        const zhDetail = await page.evaluate(() => ({
+          eyebrowLang: document.querySelector('#detail-body .eyebrow')?.getAttribute('lang'),
+          titleLang: document.querySelector('#detail-title')?.getAttribute('lang'),
+        }));
+        assert.equal(zhDetail.eyebrowLang, 'en', 'detail RESOURCE / PROVENANCE eyebrow must have lang="en"');
+        assert.equal(zhDetail.titleLang, 'en', 'multi-word English detail title must have lang="en" in zh mode');
+        await page.locator('#close-details').click();
+
+        // Search a Chinese query and ensure bilingual/Chinese rows keep zh-CN (no lang="en").
+        await page.fill('#search', '基组');
+        await page.keyboard.press('Enter');
+        await page.waitForFunction(() => [...document.querySelectorAll('#results .row-main h3')].some((el) => /[㐀-鿿]/.test(el.textContent)));
+        const zhHanRows = await page.evaluate(() =>
+          [...document.querySelectorAll('#results .result-row')]
+            .filter((row) => /[㐀-鿿]/.test(row.querySelector('.row-main h3')?.textContent || ''))
+            .map((row) => ({
+              titleLang: row.querySelector('.row-main h3')?.getAttribute('lang'),
+              excerptHasHan: /[㐀-鿿]/.test(row.querySelector('.excerpt')?.textContent || ''),
+              excerptLang: row.querySelector('.excerpt')?.getAttribute('lang'),
+            }))
+        );
+        assert.ok(zhHanRows.length > 0, 'Chinese search returns rows with Han titles');
+        for (const r of zhHanRows) {
+          assert.equal(r.titleLang, null, 'Chinese/bilingual title must not get lang="en" in zh mode');
+          if (r.excerptHasHan) assert.equal(r.excerptLang, null, 'Chinese/bilingual excerpt must not get lang="en" in zh mode');
+        }
+        assert.deepEqual(errors, [], 'zh inline lang check page errors');
+        console.log('PASS inline lang attributes (zh-CN mode)');
+      } finally {
+        await ctx.close();
+      }
+    }
+
+    {
+      const { ctx, page, errors } = await openPage(browser, baseUrl, '/?lang=en');
+      try {
+        await page.evaluate(() => window.ChemI18n?.ready);
+        await page.waitForTimeout(250);
+        const enCheck = await page.evaluate(() => ({
+          htmlLang: document.documentElement.lang,
+          navTaglineLang: document.querySelector('.cr-brand small')?.getAttribute('lang'),
+          glassText: document.querySelector('#glass-duo .eyebrow')?.textContent.replace(/\s+/g, ' ').trim(),
+          contentsText: document.querySelector('#contents .eyebrow')?.textContent.replace(/\s+/g, ' ').trim(),
+          enOnlyLang: document.querySelector('.en-only')?.getAttribute('lang'),
+          heroStageLang: document.querySelector('#hero-stage')?.getAttribute('lang'),
+          taggedScriptOrStyle: [...document.querySelectorAll('script[lang="zh-CN"], style[lang="zh-CN"]')].length,
+        }));
+        assert.equal(enCheck.htmlLang, 'en');
+        assert.equal(enCheck.navTaglineLang, 'en');
+        assert.equal(enCheck.glassText, 'SOUND & LIGHT · GLASS SWITCHES', 'mixed glass-duo eyebrow translates cleanly in en mode');
+        assert.equal(enCheck.contentsText, 'CONTENTS · All sections', 'mixed contents eyebrow translates cleanly in en mode');
+        assert.equal(enCheck.enOnlyLang, null, 'English-only translate="no" .en-only must not get lang="zh-CN"');
+        assert.equal(enCheck.heroStageLang, null, 'English-localized #hero-stage must not keep lang="zh-CN"');
+        assert.equal(enCheck.taggedScriptOrStyle, 0, 'script and style elements must never receive lang="zh-CN"');
+
+        // Search a Chinese term in English mode and verify skipped Chinese catalog rows + detail metadata get lang="zh-CN".
+        await page.fill('#search', '基组');
+        await page.keyboard.press('Enter');
+        await page.waitForFunction(() => [...document.querySelectorAll('#results .row-main h3')].some((el) => /[㐀-鿿]/.test(el.textContent)));
+        await page.waitForTimeout(150);
+        const enHanRows = await page.evaluate(() =>
+          [...document.querySelectorAll('#results .result-row')]
+            .filter((row) => /[㐀-鿿]/.test(row.querySelector('.row-main h3')?.textContent || ''))
+            .map((row) => ({
+              title: row.querySelector('.row-main h3')?.textContent.trim(),
+              titleLang: row.querySelector('.row-main h3')?.getAttribute('lang'),
+              excerptHasHan: /[㐀-鿿]/.test(row.querySelector('.excerpt')?.textContent || ''),
+              excerptLang: row.querySelector('.excerpt')?.getAttribute('lang'),
+            }))
+        );
+        assert.ok(enHanRows.length > 0, 'en mode Chinese search returns Han rows');
+        for (const r of enHanRows) {
+          assert.equal(r.titleLang, 'zh-CN', `Chinese title "${r.title}" must have lang="zh-CN" in en mode`);
+          if (r.excerptHasHan) assert.equal(r.excerptLang, 'zh-CN', 'Chinese excerpt must have lang="zh-CN" in en mode');
+        }
+
+        // Open detail dialog for the first Chinese catalog row.
+        await page.evaluate(() => {
+          const row = [...document.querySelectorAll('#results .result-row')].find((r) => /[㐀-鿿]/.test(r.querySelector('.row-main h3')?.textContent || ''));
+          row?.querySelector('.detail-link')?.click();
+        });
+        await page.locator('#details[open]').waitFor({ timeout: 5000 });
+        await page.waitForTimeout(100);
+        const enDetail = await page.evaluate(() => ({
+          eyebrowLang: document.querySelector('#detail-body .eyebrow')?.getAttribute('lang'),
+          titleLang: document.querySelector('#detail-title')?.getAttribute('lang'),
+          originLinkLangs: [...document.querySelectorAll('#detail-body .origin-list a')]
+            .filter((a) => /[㐀-鿿]/.test(a.textContent || ''))
+            .map((a) => a.getAttribute('lang')),
+        }));
+        assert.equal(enDetail.eyebrowLang, 'en', 'detail RESOURCE / PROVENANCE eyebrow must have lang="en"');
+        assert.equal(enDetail.titleLang, 'zh-CN', 'Chinese detail title must have lang="zh-CN" in en mode');
+        assert.ok(enDetail.originLinkLangs.length > 0 && enDetail.originLinkLangs.every((l) => l === 'zh-CN'), 'Chinese origin record links must have lang="zh-CN" in en mode');
+        await page.locator('#close-details').click();
+
+        // Verify MutationObserver tags dynamically inserted SKIP nodes with Han text while preserving explicit lang / English-only nodes.
+        const dynCheck = await page.evaluate(async () => {
+          const host = document.createElement('div');
+          host.id = 'test-skip-lang-host';
+          const directSkip = document.createElement('p');
+          directSkip.className = 'why';
+          directSkip.textContent = '动态插入的中文跳过节点';
+          const nestedWrap = document.createElement('div');
+          nestedWrap.className = 'net-item';
+          const nestedH4 = document.createElement('h4');
+          nestedH4.textContent = '动态嵌套中文标题';
+          nestedWrap.append(nestedH4);
+          const existingLang = document.createElement('p');
+          existingLang.className = 'why';
+          existingLang.setAttribute('lang', 'ja');
+          existingLang.textContent = '日本語テスト';
+          const englishSkip = document.createElement('p');
+          englishSkip.className = 'why';
+          englishSkip.textContent = 'English only skipped note';
+          host.append(directSkip, nestedWrap, existingLang, englishSkip);
+          document.body.append(host);
+          await new Promise((r) => setTimeout(r, 50));
+          const out = {
+            directLang: directSkip.getAttribute('lang'),
+            nestedLang: nestedH4.getAttribute('lang'),
+            existingLang: existingLang.getAttribute('lang'),
+            englishLang: englishSkip.getAttribute('lang'),
+          };
+          host.remove();
+          return out;
+        });
+        assert.equal(dynCheck.directLang, 'zh-CN', 'dynamically inserted SKIP node with Han must get lang="zh-CN"');
+        assert.equal(dynCheck.nestedLang, 'zh-CN', 'dynamically inserted nested SKIP node with Han must get lang="zh-CN"');
+        assert.equal(dynCheck.existingLang, 'ja', 'existing lang attribute on SKIP node must be preserved');
+        assert.equal(dynCheck.englishLang, null, 'English-only SKIP node must not get lang="zh-CN"');
+
+        assert.deepEqual(errors, [], 'en inline lang check page errors');
+        console.log('PASS inline lang attributes (en mode)');
+      } finally {
+        await ctx.close();
+      }
+    }
+
     console.log('\nALL A11Y WIDGET REGRESSION CHECKS PASSED');
   } finally {
     await browser.close();

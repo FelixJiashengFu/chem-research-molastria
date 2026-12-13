@@ -1,11 +1,22 @@
 /* MolAstria 共享无障碍控件（shared-widgets.js）：
    - fileBox：原生 <button type="button"> + 同级隐藏 <input type="file">，不写会截断可见文字的 aria-label（满足 WCAG 2.5.3 Label in Name 与 4.1.2 Name, Role, Value），支持点击、键盘、拖放与可选粘贴抽屉。
    - scrollableOutput：带 tabindex="0"、role="region" 和可访问名称的滚动输出块（<pre> 或 diff 容器），满足 WCAG 2.1.1 Keyboard 与 4.1.2 Name, Role, Value。
+   - canvasControls：为交互画布或 SVG 视图提供键盘操作（方向键、+/-、Home 等）、单点触控按钮栏与 aria-live="polite" 状态读数，满足 WCAG 2.1.1 Keyboard 与 2.5.7 Dragging Movements。
+   - semanticAction：为自定义 SVG/HTML 可点元素补齐 tabindex="0"、role="button"、双语 aria-label、可选 aria-pressed 及 Enter/Space 激活，满足 WCAG 2.1.1 与 4.1.2。
+   - announce / setStatus：持久化屏幕外礼貌/紧急实时区域播报（ARIA22 / ARIA19，满足 WCAG 4.1.3 Status Messages）。
+   - bindFieldError / clearFieldErrors：表单字段错误绑定 aria-invalid 与 aria-describedby（ARIA21 / ARIA1，满足 WCAG 3.3.1 Error Identification）。
+   - labeledField：为表单控件提供持久可见的 <label> 并通过 for/id 绑定（WCAG 3.3.2 / H44 / G131）。
    零外部依赖；按 document.documentElement.lang === 'en' 区分中英文，不依赖 i18n.js。 */
 (function () {
   'use strict';
   const isEn = () => document.documentElement.lang === 'en';
   const L = (zh, en) => (isEn() ? en : zh);
+  const pickLabel = (v, fallback = '') => {
+    if (Array.isArray(v)) return L(v[0], v[1]);
+    return v == null ? fallback : String(v);
+  };
+  let uid = 0;
+  const nextId = (prefix) => `${prefix}-${++uid}`;
 
   function h(tag, attrs, ...kids) {
     const el = document.createElement(tag);
@@ -20,6 +31,38 @@
       if (kid != null && kid !== false) el.append(kid.nodeType ? kid : document.createTextNode(String(kid)));
     }
     return el;
+  }
+
+  function describedByTokens(el) {
+    return String(el.getAttribute('aria-describedby') || '')
+      .split(/\s+/)
+      .filter(Boolean);
+  }
+
+  function setDescribedByTokens(el, tokens) {
+    if (tokens.length) el.setAttribute('aria-describedby', tokens.join(' '));
+    else el.removeAttribute('aria-describedby');
+  }
+
+  /**
+   * 为控件包裹持久可见的 <label> 并显式建立 for/id 关联（WCAG H44 / G131）。
+   * 可选 hint 会在控件下方渲染提示并追加到 aria-describedby。
+   */
+  function labeledField({ label, control, id, className = 'mw-field', hint, hintId } = {}) {
+    if (!control) return null;
+    const ctlId = control.id || id || nextId('mw-field');
+    if (!control.id) control.id = ctlId;
+    const kids = [h('span', { class: 'mw-field-label', text: label || '' }), control];
+    if (hint) {
+      const hid = hintId || `${ctlId}-hint`;
+      kids.push(h('small', { class: 'mw-field-hint', id: hid, text: hint }));
+      const tokens = describedByTokens(control);
+      if (!tokens.includes(hid)) {
+        tokens.push(hid);
+        setDescribedByTokens(control, tokens);
+      }
+    }
+    return h('label', { class: className || null, for: ctlId }, ...kids);
   }
 
   /**
@@ -99,6 +142,10 @@
         spellcheck: 'false',
         placeholder: pasteHint || L('把文件内容贴在这里', 'Paste the file contents here'),
       });
+      const taField = labeledField({
+        label: L('粘贴文件内容', 'Paste file contents'),
+        control: ta,
+      });
       const readBtn = h(
         'button',
         {
@@ -115,7 +162,7 @@
           'details',
           { class: pasteClass },
           h('summary', { text: L('或者粘贴文字', 'Or paste text') }),
-          ta,
+          taField,
           h('div', { class: rowClass }, readBtn)
         )
       );
@@ -143,5 +190,302 @@
     return el;
   }
 
-  window.MolAstriaWidgets = { fileBox, scrollableOutput };
+  /**
+   * 为交互画布或 SVG 视图提供键盘控制、单点按钮栏和 polite 状态读数。
+   * 多次对同一个 target 调用时幂等更新回调与状态，不会重复插入工具栏或事件监听。
+   */
+  function canvasControls(target, opts = {}) {
+    if (!target) return null;
+    if (target._mwCanvasCtl) {
+      target._mwCanvasCtl.update(opts);
+      return target._mwCanvasCtl;
+    }
+
+    let cur = { ...opts };
+    const buttonsById = new Map();
+
+    target.dataset.mwCanvas = '1';
+    if (!target.hasAttribute('tabindex')) target.setAttribute('tabindex', '0');
+
+    const applyLabel = (o) => {
+      if (o.label != null) target.setAttribute('aria-label', pickLabel(o.label));
+      else if (!target.getAttribute('aria-label')) target.setAttribute('aria-label', L('交互画布：可用方向键和下方按钮操作', 'Interactive canvas: use arrow keys or the buttons below'));
+      if (o.role) target.setAttribute('role', o.role);
+    };
+    applyLabel(cur);
+
+    const wrap = h('div', { class: ['mw-canvas-ctl', cur.compact ? 'mw-canvas-compact' : '', cur.className || ''].filter(Boolean).join(' ') });
+    if (cur.hidden) wrap.hidden = true;
+
+    const toolbar = h('div', {
+      class: 'mw-canvas-bar',
+      role: 'toolbar',
+      'aria-label': pickLabel(cur.toolbarLabel, L('画布操作', 'Canvas controls')),
+    });
+    const statusEl = h('p', {
+      class: 'mw-canvas-status',
+      role: 'status',
+      'aria-live': 'polite',
+      'aria-atomic': 'true',
+    });
+
+    const announce = (msg) => {
+      if (msg == null) return;
+      statusEl.textContent = pickLabel(msg);
+    };
+
+    const runAction = (fn, e) => {
+      if (typeof fn !== 'function') return;
+      const res = fn(e, ctl);
+      if (typeof res === 'string' || Array.isArray(res)) announce(res);
+      else if (typeof cur.getStatus === 'function') announce(cur.getStatus());
+    };
+
+    const buildDefaultRows = (o) => {
+      const mode = o.mode || 'pan';
+      const dirLabels = mode === 'rotate'
+        ? { left: ['左转', 'Left'], right: ['右转', 'Right'], up: ['上仰', 'Up'], down: ['下俯', 'Down'] }
+        : mode === 'probe'
+          ? { left: ['向左', 'Left'], right: ['向右', 'Right'], up: ['向上', 'Up'], down: ['向下', 'Down'] }
+          : { left: ['左移', 'Left'], right: ['右移', 'Right'], up: ['上移', 'Up'], down: ['下移', 'Down'] };
+      const row = [];
+      if (o.onLeft) row.push({ id: 'left', label: o.leftLabel || dirLabels.left, action: () => cur.onLeft?.() });
+      if (o.onRight) row.push({ id: 'right', label: o.rightLabel || dirLabels.right, action: () => cur.onRight?.() });
+      if (o.onUp) row.push({ id: 'up', label: o.upLabel || dirLabels.up, action: () => cur.onUp?.() });
+      if (o.onDown) row.push({ id: 'down', label: o.downLabel || dirLabels.down, action: () => cur.onDown?.() });
+      if (o.onZoomIn) row.push({ id: 'zoomIn', label: o.zoomInLabel || ['放大', 'Zoom in'], action: () => cur.onZoomIn?.() });
+      if (o.onZoomOut) row.push({ id: 'zoomOut', label: o.zoomOutLabel || ['缩小', 'Zoom out'], action: () => cur.onZoomOut?.() });
+      if (o.onPrev) row.push({ id: 'prev', label: o.prevLabel || ['上一个', 'Prev'], action: () => cur.onPrev?.() });
+      if (o.onNext) row.push({ id: 'next', label: o.nextLabel || ['下一个', 'Next'], action: () => cur.onNext?.() });
+      if (o.onActivate) row.push({ id: 'activate', label: o.activateLabel || ['打开', 'Open'], action: () => cur.onActivate?.() });
+      if (o.onReset) row.push({ id: 'reset', label: o.resetLabel || ['复位', 'Reset'], action: () => cur.onReset?.() });
+      if (o.onClear) row.push({ id: 'clear', label: o.clearLabel || ['清除', 'Clear'], push: true, action: () => cur.onClear?.() });
+      return row.length ? [row] : [];
+    };
+
+    const makeBtn = (item) => {
+      const btn = h('button', {
+        type: 'button',
+        class: ['mw-canvas-btn', item.push ? 'mw-push' : '', item.className || ''].filter(Boolean).join(' '),
+        'aria-label': item.ariaLabel ? pickLabel(item.ariaLabel) : null,
+        'aria-pressed': item.pressed != null ? String(!!item.pressed) : null,
+        disabled: !!item.disabled,
+        text: pickLabel(item.label),
+      });
+      btn.addEventListener('click', (e) => runAction(item.action || item.onClick, e));
+      if (item.id) buttonsById.set(item.id, btn);
+      return btn;
+    };
+
+    const renderButtons = (o) => {
+      buttonsById.clear();
+      toolbar.replaceChildren();
+      const rows = Array.isArray(o.rows) ? o.rows : buildDefaultRows(o);
+      for (const rowSpec of rows) {
+        const rowEl = h('div', { class: 'mw-canvas-row' });
+        const items = Array.isArray(rowSpec) ? rowSpec : [rowSpec];
+        for (const item of items) {
+          if (!item) continue;
+          if (Array.isArray(item.group)) {
+            const grp = h('div', { class: 'mw-canvas-group' });
+            for (const sub of item.group) if (sub) grp.append(makeBtn(sub));
+            rowEl.append(grp);
+          } else {
+            rowEl.append(makeBtn(item));
+          }
+        }
+        if (rowEl.childNodes.length) toolbar.append(rowEl);
+      }
+    };
+
+    renderButtons(cur);
+    wrap.append(toolbar, statusEl);
+    if (cur.initialStatus != null) announce(cur.initialStatus);
+
+    if (cur.container) {
+      cur.container.append(wrap);
+    } else if (cur.insertAfter && cur.insertAfter.parentNode) {
+      cur.insertAfter.parentNode.insertBefore(wrap, cur.insertAfter.nextSibling);
+    } else if (target.parentNode) {
+      target.parentNode.insertBefore(wrap, target.nextSibling);
+    }
+
+    const onKeyDown = (e) => {
+      if (e.metaKey || e.ctrlKey || e.altKey) return;
+      if (e.target !== target && e.target?.closest?.('button,a,input,select,textarea,[role="button"]')) return;
+      let fn = null;
+      if (cur.keys && typeof cur.keys[e.key] === 'function') fn = cur.keys[e.key];
+      else if (e.key === 'ArrowLeft') fn = cur.onLeft;
+      else if (e.key === 'ArrowRight') fn = cur.onRight;
+      else if (e.key === 'ArrowUp') fn = cur.onUp;
+      else if (e.key === 'ArrowDown') fn = cur.onDown;
+      else if (e.key === '+' || e.key === '=') fn = cur.onZoomIn;
+      else if (e.key === '-' || e.key === '_') fn = cur.onZoomOut;
+      else if (e.key === 'Home') fn = cur.onReset;
+      else if (e.key === 'Escape') fn = cur.onClear;
+      else if (e.key === '[') fn = cur.onPrev;
+      else if (e.key === ']') fn = cur.onNext;
+      else if (e.key === 'Enter' || e.key === ' ') fn = cur.onActivate;
+      if (!fn) return;
+      e.preventDefault();
+      e.stopPropagation();
+      runAction(fn, e);
+    };
+    target.addEventListener('keydown', onKeyDown);
+
+    const ctl = {
+      wrap,
+      toolbar,
+      statusEl,
+      announce,
+      getButton: (id) => buttonsById.get(id) || null,
+      setPressed(activeId) {
+        for (const [id, btn] of buttonsById.entries()) {
+          if (btn.hasAttribute('aria-pressed')) btn.setAttribute('aria-pressed', String(id === activeId));
+        }
+      },
+      setVisible(show) {
+        wrap.hidden = !show;
+      },
+      update(nextOpts = {}) {
+        cur = { ...cur, ...nextOpts };
+        applyLabel(cur);
+        if (nextOpts.rows) renderButtons(cur);
+        if (nextOpts.hidden !== undefined) wrap.hidden = !!nextOpts.hidden;
+      },
+      destroy() {
+        target.removeEventListener('keydown', onKeyDown);
+        delete target.dataset.mwCanvas;
+        delete target._mwCanvasCtl;
+        wrap.remove();
+      },
+    };
+    target._mwCanvasCtl = ctl;
+    return ctl;
+  }
+
+  /**
+   * 为自定义 SVG 或 HTML 可点击元素（如 <g>、<tr>）补齐语义和键盘激活：
+   * tabindex="0"、role="button"、双语 aria-label、可选 aria-pressed，以及 Enter / Space 激活。
+   */
+  function semanticAction(el, { label, role = 'button', pressed, onActivate, bindClick = true } = {}) {
+    if (!el) return null;
+    const isSvg = el instanceof SVGElement;
+    el.setAttribute('tabindex', '0');
+    if (isSvg) el.setAttribute('focusable', 'true');
+    if (role) el.setAttribute('role', role);
+    if (label != null) el.setAttribute('aria-label', pickLabel(label));
+    if (pressed != null) el.setAttribute('aria-pressed', String(!!pressed));
+    el.classList.add('mw-action');
+
+    el._mwActionHandler = onActivate;
+    if (!el._mwActionBound) {
+      el._mwActionBound = true;
+      el.addEventListener('keydown', (e) => {
+        if (e.key !== 'Enter' && e.key !== ' ') return;
+        e.preventDefault();
+        e.stopPropagation();
+        if (typeof el._mwActionHandler === 'function') el._mwActionHandler(e, el);
+        else el.click?.();
+      });
+      if (bindClick) {
+        el.addEventListener('click', (e) => {
+          if (typeof el._mwActionHandler === 'function') el._mwActionHandler(e, el);
+        });
+      }
+    }
+    return el;
+  }
+
+  const { announce, setStatus } = window.MolAstriaWidgets || {};
+  // ── 表单错误绑定（ARIA21 aria-invalid / ARIA1 aria-describedby）──────────
+  let errIdSeq = 0;
+  const fieldErrorState = new WeakMap();
+
+  function detachFieldError(inputEl) {
+    if (!inputEl) return;
+    const st = fieldErrorState.get(inputEl);
+    if (st) {
+      inputEl.removeEventListener('input', st.onEdit);
+      inputEl.removeEventListener('change', st.onEdit);
+      const cur = (inputEl.getAttribute('aria-describedby') || '').split(/\s+/).filter(Boolean);
+      const kept = cur.filter((id) => !st.ids.has(id));
+      if (kept.length) inputEl.setAttribute('aria-describedby', kept.join(' '));
+      else inputEl.removeAttribute('aria-describedby');
+      fieldErrorState.delete(inputEl);
+    }
+    inputEl.removeAttribute('aria-invalid');
+  }
+
+  /**
+   * 标记无效字段（aria-invalid="true"）、经 aria-describedby 关联错误提示、播报错误并在用户修改时自动清除。
+   */
+  function bindFieldError(inputEl, messageEl, errorText, options = {}) {
+    // Callers with a pre-rendered message pass its validity flag instead of text.
+    if (typeof errorText === 'boolean' || (errorText && typeof errorText === 'object')) {
+      const state = typeof errorText === 'boolean' ? { invalid: errorText } : errorText;
+      if (messageEl && state.message !== undefined) messageEl.textContent = state.message || '';
+      if (!state.invalid) {
+        detachFieldError(inputEl);
+        if (inputEl && messageEl?.id) {
+          setDescribedByTokens(inputEl, describedByTokens(inputEl).filter(id => id !== messageEl.id));
+        }
+        return;
+      }
+      errorText = state.message;
+    }
+    const opts = options || {};
+    const text = errorText == null ? '' : String(errorText);
+    if (messageEl && errorText !== undefined && errorText !== null) {
+      messageEl.textContent = text;
+    }
+    if (inputEl) {
+      inputEl.setAttribute('aria-invalid', 'true');
+      let st = fieldErrorState.get(inputEl);
+      if (!st) {
+        const onEdit = () => detachFieldError(inputEl);
+        st = { ids: new Set(), onEdit };
+        fieldErrorState.set(inputEl, st);
+        inputEl.addEventListener('input', onEdit);
+        inputEl.addEventListener('change', onEdit);
+      }
+      if (messageEl) {
+        if (!messageEl.id) messageEl.id = `mw-field-err-${++errIdSeq}`;
+        const cur = (inputEl.getAttribute('aria-describedby') || '').split(/\s+/).filter(Boolean);
+        if (!cur.includes(messageEl.id)) cur.push(messageEl.id);
+        inputEl.setAttribute('aria-describedby', cur.join(' '));
+        st.ids.add(messageEl.id);
+      }
+      if (opts.focus) inputEl.focus();
+    }
+    if (opts.announce !== false && text.trim()) {
+      announce?.(text.trim(), { politeness: opts.politeness || 'assertive' });
+    }
+  }
+
+  /**
+   * 清除表单（或单个控件）内所有失效的错误标记和 aria-describedby 关联。
+   */
+  function clearFieldErrors(formEl) {
+    if (!formEl) return;
+    if (formEl.getAttribute?.('aria-invalid') === 'true' || fieldErrorState.has(formEl)) {
+      detachFieldError(formEl);
+    }
+    if (typeof formEl.querySelectorAll === 'function') {
+      const invalids = formEl.querySelectorAll('[aria-invalid="true"]');
+      for (const el of invalids) detachFieldError(el);
+    }
+  }
+
+  window.MolAstriaWidgets = {
+    fileBox,
+    scrollableOutput,
+    labeledField,
+    canvasControls,
+    semanticAction,
+    announce,
+    setStatus,
+    bindFieldError,
+    clearFieldErrors,
+  };
 })();

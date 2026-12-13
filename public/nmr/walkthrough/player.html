@@ -102,8 +102,9 @@ td.num{font-family:var(--mono)}
 tr.on td{background:var(--hot-soft)}
 td.as{color:var(--ok);font-weight:700}
 .script{margin:6px 0 0;padding-left:22px;display:flex;flex-direction:column;gap:12px;max-width:78ch}
-.script li.now>b{color:var(--hot)}
-.script li>b{cursor:pointer}
+.script li.now>.step-jump{color:var(--hot)}
+.script li>.step-jump{appearance:none;-webkit-appearance:none;display:inline-block;margin:0;padding:2px 4px;margin-left:-4px;border:0;border-radius:6px;background:none;color:inherit;font:inherit;font-weight:700;text-align:left;cursor:pointer}
+.script li>.step-jump:hover{text-decoration:underline;text-underline-offset:3px}
 .script p{margin:3px 0}
 .script p::after{content:"";display:block;clear:both}
 .note{margin:10px 0 0;font-size:12px;color:var(--muted);max-width:78ch}
@@ -166,7 +167,7 @@ svg .mono{font-family:var(--mono)}
       <div class="controls">
         <div class="dots" id="dots"></div>
         <button type="button" id="prev" aria-label="Back">←</button>
-        <button type="button" id="next" class="next inl"></button>
+        <button type="button" id="next" class="next inl"><span class="zh">下一步 →</span><span class="en">Next</span></button>
         <button type="button" id="auto" class="inl" aria-pressed="false"><span class="zh">自动</span><span class="en">Auto</span></button>
       </div>
     </aside>
@@ -177,11 +178,12 @@ svg .mono{font-family:var(--mono)}
 const SPEC = /*__SPEC__*/null;
 const $ = s => document.querySelector(s);
 const esc = s => String(s).replace(/[&<>"]/g, c => ({'&':'&amp;','<':'&lt;','>':'&gt;','"':'&quot;'}[c]));
+const safeUrl = u => { if (typeof u !== 'string') return null; const s = u.trim(); if (!s) return null; try { const p = new URL(s); return p.protocol === 'http:' || p.protocol === 'https:' ? p.href : null; } catch { return null; } };
 const fmt = s => esc(s).replace(/\*\*(.+?)\*\*/g,'<b>$1</b>').replace(/_\{(.+?)\}/g,'<sub>$1</sub>').replace(/\^\{(.+?)\}/g,'<sup>$1</sup>');
 const bi = v => v == null ? '' : typeof v === 'string' ? `<span>${fmt(v)}</span>` : `<span class="zh" lang="zh">${fmt(v.zh||'')}</span><span class="en" lang="en">${fmt(v.en||'')}</span>`;
 const formulaHtml = f => esc(f).replace(/(\d+)/g,'<sub>$1</sub>');
 const SUP = {'0':'⁰','1':'¹','2':'²','3':'³','4':'⁴','5':'⁵','6':'⁶','7':'⁷','8':'⁸','9':'⁹'};
-const nuc = n => String(n||'').replace(/^\d+/, d => [...d].map(c => SUP[c]).join(''));
+const nuc = n => esc(String(n||'').replace(/^\d+/, d => [...d].map(c => SUP[c]).join('')));
 const reduced = matchMedia('(prefers-reduced-motion: reduce)').matches;
 const spById = Object.fromEntries(SPEC.spectra.map(s => [s.id, s]));
 const steps = SPEC.steps;
@@ -266,7 +268,7 @@ function draw(hl, moving){
 function axisX(hi, lo, X, y, label, W){
   const t = ticks(hi, lo, W < 480 ? 5 : 9); let o = `<line x1="${X(hi)}" x2="${X(lo)}" y1="${y}" y2="${y}" stroke="var(--ink)"/>`;
   for (const v of t.out) o += `<line x1="${X(v)}" x2="${X(v)}" y1="${y}" y2="${y+5}" stroke="var(--ink)"/><text class="mono" x="${X(v)}" y="${y+18}" font-size="11" text-anchor="middle">${v.toFixed(t.dec)}</text>`;
-  return o + `<text x="${X(lo)}" y="${y+34}" font-size="11.5" text-anchor="end" style="fill:var(--muted)">${label}</text>`;
+  return o + `<text x="${X(lo)}" y="${y+34}" font-size="11.5" text-anchor="end" style="fill:var(--muted)">${esc(label)}</text>`;
 }
 function draw1d(W, H, hl){
   const {sp, x:[hi,lo]} = cur;
@@ -354,7 +356,7 @@ function drawMol(){
     o += `<g${isNew(a.id) ? ' class="pop"' : ''}>`;
     if (hot.has(a.id)) o += `<circle class="pulse" cx="${x}" cy="${y}" r="${Math.max(15, 8+4.4*t.length)*fs/15}" fill="var(--hot-soft)" stroke="var(--hot)" stroke-width="1.6"/>`;
     if (t) o += `<text x="${x}" y="${y+fs/3}" font-size="${fs}" font-weight="600" text-anchor="middle">${esc(t).replace(/(\d+)/g,'<tspan dy="4" font-size="'+(fs*.7)+'">$1</tspan><tspan dy="-4" font-size="0"> </tspan>')}</text>`;
-    if (a.num != null && a.numAt) o += `<text class="mono" x="${x+a.numAt[0]}" y="${y+a.numAt[1]+3.5}" font-size="10" text-anchor="middle" style="fill:var(--muted)">${esc(a.num)}</text>`;
+    if (a.num != null && Array.isArray(a.numAt) && Number.isFinite(a.numAt[0]) && Number.isFinite(a.numAt[1])) o += `<text class="mono" x="${x+a.numAt[0]}" y="${y+a.numAt[1]+3.5}" font-size="10" text-anchor="middle" style="fill:var(--muted)">${esc(a.num)}</text>`;
     else if (a.num != null) o += `<text class="mono" x="${x}" y="${y+(a.numBelow ? (hot.has(a.id) ? 32 : 25) : (hot.has(a.id) ? -22 : -14))}" font-size="10.5" text-anchor="middle" style="fill:var(--muted)">${esc(a.num)}</text>`;
     o += `</g>`; }
   const kinds = new Set();
@@ -373,7 +375,7 @@ const TAGS = {ask:{zh:'想一想',en:'Think'}, text:{zh:'观察',en:'Observe'}, 
 function sourcesHtml(){
   const anyEst = SPEC.spectra.some(sp => sp.peaks.some(p => p.est || p.Jest || p.expected));
   return `<h3 class="inl"><span class="zh">数据来源</span><span class="en">Data sources</span></h3>` +
-    ((SPEC.sources||[]).length ? `<ul class="src">${SPEC.sources.map(q => `<li>${q.url ? `<a href="${esc(q.url)}" target="_blank" rel="noopener">${esc(q.label||q.url)}</a>` : esc(q.label||'')}${q.covers ? `<div>${bi(q.covers)}</div>` : ''}</li>`).join('')}</ul>`
+    ((SPEC.sources||[]).length ? `<ul class="src">${SPEC.sources.map(q => { const safe = safeUrl(q.url); return `<li>${safe ? `<a href="${esc(safe)}" target="_blank" rel="noopener">${esc(q.label||safe)}</a>` : esc(q.label||q.url||'')}${q.covers ? `<div>${bi(q.covers)}</div>` : ''}</li>`; }).join('')}</ul>`
       : `<p class="note warn inl"><span class="zh">这份讲解没有注明数据来源，数值未经核对。</span><span class="en">No data source is given for this walkthrough. The values are unverified.</span></p>`) +
     (anyEst ? `<p class="note"><span class="zh">"≈" 表示文献典型值，不是所引实测谱的读数。2D 谱里灰色虚线圈和带 * 的标签表示按结构预期的相关峰，所引来源没有逐个列出。</span><span class="en">"≈" marks a typical literature value, not a reading from the cited spectrum. In 2D maps, grey dashed rings and labels with * are correlations expected from the structure that the cited source does not list individually.</span></p>` : '') +
     `<p class="note"><span class="zh">谱线形状由程序根据峰表画出，是示意图，不是原始谱图。</span><span class="en">Line shapes are drawn by the program from the peak list. They are schematic, not the original spectra.</span></p>`;
@@ -382,11 +384,11 @@ function tablePanel(){
   const on = new Set(steps[i].peaks||[]), as = state().assign;
   return SPEC.spectra.filter(sp => sp.kind !== '2d').map(sp => { const h = sp.nucleus === '1H';
     return `<h3>${esc(spName(sp))}</h3><div class="tw"><table><thead><tr><th>δ / ppm</th>${h ? '<th class="inl"><span class="zh">裂分</span><span class="en">mult.</span></th><th>∫</th>' : '<th class="inl"><span class="zh">类型</span><span class="en">type</span></th>'}<th class="inl"><span class="zh">归属</span><span class="en">assignment</span></th></tr></thead><tbody>` +
-      [...sp.peaks].sort((a,b) => b.ppm-a.ppm).map(p => `<tr${on.has(p.id) ? ' class="on"' : ''}><td class="num">${p.est ? '≈' : ''}${p.ppm.toFixed(h ? 2 : 1)}</td>${h ? `<td class="num">${esc(multText(p))}</td><td class="num">${p.nH ? p.nH+'H' : ''}</td>` : `<td class="num">${esc(p.type||'')}</td>`}<td class="as">${esc(as[p.id]||'')}</td></tr>`).join('') + `</tbody></table></div>`;
+      [...sp.peaks].sort((a,b) => b.ppm-a.ppm).map(p => `<tr${on.has(p.id) ? ' class="on"' : ''}><td class="num">${p.est ? '≈' : ''}${p.ppm.toFixed(h ? 2 : 1)}</td>${h ? `<td class="num">${esc(multText(p))}</td><td class="num">${p.nH ? esc(p.nH)+'H' : ''}</td>` : `<td class="num">${esc(p.type||'')}</td>`}<td class="as">${esc(as[p.id]||'')}</td></tr>`).join('') + `</tbody></table></div>`;
   }).join('') + `<p class="note inl"><span class="zh">归属一栏随步骤逐行填上。</span><span class="en">The assignment column fills in as the steps proceed.</span></p>` + sourcesHtml();
 }
 function scriptPanel(){
-  return (SPEC.prompt ? `<div class="q">${bi(SPEC.prompt)}</div>` : '') + `<ol class="script">` + steps.map((s,k) => `<li data-k="${k}"${k === i ? ' class="now"' : ''}><b>${bi(s.title)}</b>${['ask','text','rule','so','check'].map(q => s[q] ? `<p><span class="tag inl short">${bi(TAGS[q])}</span><span>${bi(s[q])}</span></p>` : '').join('')}</li>`).join('') + `</ol>` + (SPEC.note ? `<div class="note">${bi(SPEC.note)}</div>` : '') + sourcesHtml();
+  return (SPEC.prompt ? `<div class="q">${bi(SPEC.prompt)}</div>` : '') + `<ol class="script">` + steps.map((s,k) => `<li data-k="${k}"${k === i ? ' class="now"' : ''}><button type="button" class="step-jump">${bi(s.title)}</button>${['ask','text','rule','so','check'].map(q => s[q] ? `<p><span class="tag inl short">${bi(TAGS[q])}</span><span>${bi(s[q])}</span></p>` : '').join('')}</li>`).join('') + `</ol>` + (SPEC.note ? `<div class="note">${bi(SPEC.note)}</div>` : '') + sourcesHtml();
 }
 function panel(kind){ cancelAnimationFrame(raf); cur = null; stage.className = 'stage panel'; stage.innerHTML = kind === '#table' ? tablePanel() : scriptPanel();
   if (kind === '#script') stage.querySelector('li.now')?.scrollIntoView({block:'start'}); }
@@ -418,8 +420,8 @@ $('#tabs').addEventListener('click', e => { const b = e.target.closest('button')
   peek = b.dataset.sp; tabs();
   if (peek[0] === '#') panel(peek); else { stage.className = 'stage plot'; cur = null; go(targetView({spectrum:peek}), []); } });
 stage.addEventListener('click', e => { if (stage.classList.contains('plot')) return next();
-  const li = e.target.closest('.script li>b'); if (li) show(+li.parentElement.dataset.k, true); });
-stage.addEventListener('keydown', e => { if (e.key === 'Enter'){ e.preventDefault(); next(); } });
+  const btn = e.target.closest('.script li>.step-jump'); if (btn) show(+btn.parentElement.dataset.k, true); });
+stage.addEventListener('keydown', e => { if (e.key === 'Enter' && !e.target.closest('button,a')){ e.preventDefault(); next(); } });
 $('#next').addEventListener('click', next);
 $('#prev').addEventListener('click', () => show(i-1));
 $('#dots').innerHTML = steps.map((s,k) => `<button type="button" aria-label="Step ${k+1}"></button>`).join('');

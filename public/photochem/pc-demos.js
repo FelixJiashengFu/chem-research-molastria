@@ -203,6 +203,18 @@ window.MOLASTRIA_PHOTOCHEM_DEMOS = (K, DEMOS) => {
         cv.dataset.drag = '1'; cv.classList.add('pc-drag');
         cv.onpointerdown = (e) => { const x0 = e.clientX, y0 = e.clientY, a0 = s.yaw, b0 = s.pitch; try { cv.setPointerCapture(e.pointerId); } catch { /* 旧浏览器 */ } cv.onpointermove = (ev) => { s.yaw = a0 + (ev.clientX - x0) * 0.012; s.pitch = clamp(b0 + (ev.clientY - y0) * 0.012, -0.2, 1.4); s.redraw(); }; cv.onpointerup = cv.onpointercancel = () => { cv.onpointermove = null; }; };
       }
+      const deg = (r) => Math.round((((r * 180) / PI) % 360 + 360) % 360);
+      window.MolAstriaWidgets?.canvasControls(cv, {
+        mode: 'rotate',
+        compact: true,
+        toolbarLabel: ['锥形交叉视角控制', 'Conical intersection view controls'],
+        onLeft: () => { s.yaw -= 0.22; s.redraw(); },
+        onRight: () => { s.yaw += 0.22; s.redraw(); },
+        onUp: () => { s.pitch = clamp(s.pitch - 0.14, -0.2, 1.4); s.redraw(); },
+        onDown: () => { s.pitch = clamp(s.pitch + 0.14, -0.2, 1.4); s.redraw(); },
+        onReset: () => { s.yaw = 0.7; s.pitch = 0.55; s.redraw(); },
+        getStatus: () => L(`视角：方位 ${deg(s.yaw)}°，俯仰 ${Math.round((s.pitch * 180) / PI)}°`, `View: yaw ${deg(s.yaw)}°, pitch ${Math.round((s.pitch * 180) / PI)}°`),
+      });
       const { ctx, w, h } = fit(cv), cy = Math.cos(s.yaw), sy = Math.sin(s.yaw), cp = Math.cos(s.pitch), sp = Math.sin(s.pitch), k = Math.min(w, h) * 0.32;
       const P = (x, y, z) => { const x1 = cy * x - sy * y, y1 = sy * x + cy * y; return [w / 2 + x1 * k, h * 0.55 - (z * 0.55 * cp - y1 * sp) * k]; };
       const n = 24, grid = lin(-1, 1, n + 1);

@@ -28,7 +28,7 @@
        room    {room, msgs（最后 50 条，从旧到新）, more, online}      回答 join
        older   {room, msgs, more}                                    回答 more
        msg     {m, cid?}        房间里的每个连接；cid 只在发言人自己那一份里
-       act     {room, last, n}  不在那个房间的连接：那里有新消息
+       act     {room, last, n}  （兼容旧客户端，不再由 onSay 广播；房间计数改由 GET /chat/activity 同步）
        upd     {m}              一条消息变了（删除、被举报隐藏、站长恢复）
        rooms   {rooms}          房间建了、改了、关了、删了之后发给所有人
        pres    {room, online}   有人进出房间
@@ -69,8 +69,9 @@ const OWNED_FACTOR = 3;                                            // rooms one 
 const REPORTS_DAY = 20, HIDE_AT = 3;
 const IN_MAX = 80;                                                 // a Durable Object query takes at most 100 bound parameters
 const CACHED_ROOMS = 24, MAP_MAX = 5000;                           // what is kept in memory between two sleeps
-const SUMMARY_TTL = 30;
+const SUMMARY_TTL = 30, ACTIVITY_TTL = 10;
 const ADMIN_TTL_MS = 15 * 60_000;                                  // bounded revalidation window for admin privileges
+const RECONCILE_CONCURRENCY = 5;                                   // bounded parallel D1 batches during reconciliation
 
 /** The official rooms: id, 中文 title, English title, 中文 topic, English topic. The order is the order on the page. */
 export const OFFICIAL = [
@@ -206,6 +207,7 @@ const SCHEMA = [
 ];
 const MSG_COLS = 'id, room, uid, text, reply, t, del, hidden, kept';
 const OPS = { join: 'onJoin', more: 'onMore', who: 'onWho', say: 'onSay', del: 'onDel', name: 'onName', report: 'onReport', mkroom: 'onMkroom', edroom: 'onEdroom', rmroom: 'onRmroom', wipe: 'onWipe', mod: 'onMod' };
+const READ_OPS = new Set(['join', 'more', 'who']);
 const official = (r) => r.kind === 'official';
 
 /** Chat operations run synchronously after admission. Authenticated frames are authorized in arrival order.
@@ -228,6 +230,7 @@ export class Hub {
     this.withSession = withSession || this.readLiveSession;
     this.waitUntil = waitUntil;
     this.sessionQueues = new WeakMap();
+    this.sessionInflight = new Map(); // sid → Promise<row> (coalesces concurrent D1 lookups)
     this.meta = new WeakMap();   // socket → its attachment, read once
     this.gone = new WeakSet();   // sockets that closed, or that were closed here; the platform may still list them for a moment
     this.frames = new WeakMap(); // socket → { t, n } frames in the current window
@@ -281,7 +284,7 @@ export class Hub {
   // ── what is kept in memory, and how it is read back ───────────────────
   state() { return chatState(this.env); }
   perUser() { return num(this.env.CHAT_ROOMS_PER_USER, 3); }
-  forget() { this.users.clear(); this.roomMap = null; this.recent.clear(); this.reads.clear(); this.clearIndex(); }
+  forget() { this.users.clear(); this.roomMap = null; this.recent.clear(); this.reads.clear(); this.sessionInflight.clear(); this.clearIndex(); }
   clearIndex() {
     this.indexed = false;
     this.liveSockets.clear();
@@ -561,12 +564,63 @@ export class Hub {
     this.ensureIndex();
     if (!this.admins.size) return;
     const s = JSON.stringify({ t: 'reports', open: this.openReports() });
-    for (const ws of this.admins) {
-      const a = this.liveSockets.get(ws);
-      if (a) this.withSession(ws, a, row => {
-        if (this.applySession(ws, a, row) && a.a) this.send(ws, s);
-      });
+    if (this.withSession !== this.readLiveSession) {
+      for (const ws of [...this.admins]) {
+        const a = this.liveSockets.get(ws);
+        if (a) this.withSession(ws, a, row => {
+          if (this.applySession(ws, a, row) && a.a) this.send(ws, s);
+        });
+      }
+      return;
     }
+    const t = this.now();
+    const groups = new Map();
+    for (const ws of [...this.admins]) {
+      if (this.gone.has(ws)) continue;
+      const a = this.liveSockets.get(ws);
+      if (!a) continue;
+      if (!a.sid || !a.exp || t >= a.exp) { this.expireSocket(ws); continue; }
+      if (!groups.has(a.sid)) groups.set(a.sid, []);
+      groups.get(a.sid).push([ws, a]);
+    }
+    const ids = [...groups.keys()];
+    if (!ids.length) return;
+    const batches = [];
+    for (let offset = 0; offset < ids.length; offset += IN_MAX) {
+      batches.push(ids.slice(offset, offset + IN_MAX));
+    }
+    const task = (async () => {
+      let next = 0;
+      const worker = async () => {
+        while (next < batches.length) {
+          const batch = batches[next++];
+          let results;
+          try {
+            ({ results } = await chatSessions(this.env, batch, Math.floor(this.now() / 1000)).all());
+          } catch (e) {
+            console.error('chat: live session check failed', e);
+            for (const sid of batch) {
+              for (const [ws] of groups.get(sid)) {
+                if (this.gone.has(ws)) continue;
+                this.send(ws, { t: 'err', re: 'connect', code: 'server' });
+                this.drop(ws, 1011, 'session check unavailable');
+              }
+            }
+            continue;
+          }
+          const rows = new Map(results.map(row => [row.sid, row]));
+          for (const sid of batch) {
+            const row = rows.get(sid);
+            for (const [ws, a] of groups.get(sid)) {
+              if (this.applySession(ws, a, row) && a.a) this.send(ws, s);
+            }
+          }
+        }
+      };
+      await Promise.all(Array.from({ length: Math.min(RECONCILE_CONCURRENCY, batches.length) }, worker));
+    })();
+    this.waitUntil?.(task);
+    return task;
   }
   reply(ws, t, re, m, extra) {
     const cid = m && typeof m.cid === 'string' && m.cid.length <= CID_MAX ? { cid: m.cid } : null;
@@ -599,11 +653,37 @@ export class Hub {
     this.send(ws, { t: 'err', re: 'connect', code: 'expired' });
     this.drop(ws, 4004, 'expired');
   }
+  // Only frames waiting for the same not-yet-started primary read may share it.
+  // A later write can never inherit an earlier authorization, even if /revoke is lost.
+  fetchLiveSession(sid) {
+    let pending = this.sessionInflight.get(sid);
+    if (!pending) {
+      pending = Promise.resolve().then(() => {
+        if (this.sessionInflight.get(sid) === pending) this.sessionInflight.delete(sid);
+        return chatSessions(this.env, [sid], Math.floor(this.now() / 1000)).first();
+      });
+      this.sessionInflight.set(sid, pending);
+    }
+    return pending;
+  }
+  enqueueFrame(ws, fn) {
+    const queue = this.sessionQueues.get(ws);
+    if (!queue) { fn(); return; }
+    if (queue.count >= FRAME_BURST) return this.drop(ws, 4002, 'too many pending frames');
+    queue.count++;
+    queue.tail = queue.tail.then(() => {
+      if (!this.gone.has(ws)) fn();
+    }).finally(() => {
+      if (--queue.count === 0) this.sessionQueues.delete(ws);
+    });
+    this.waitUntil?.(queue.tail);
+    return queue.tail;
+  }
   // The handshake and individual notifications may precede a revocation. D1 owns the live session.
-  // Only application frames from signed-in sockets (and private moderator notifications) need this read.
   readLiveSession(ws, a, apply) {
     if (this.gone.has(ws)) return;
-    if (!a.sid || !a.exp || this.now() >= a.exp) return this.expireSocket(ws);
+    const t = this.now();
+    if (!a.sid || !a.exp || t >= a.exp) return this.expireSocket(ws);
     let queue = this.sessionQueues.get(ws);
     if (!queue) {
       queue = { tail: Promise.resolve(), count: 0 };
@@ -613,7 +693,9 @@ export class Hub {
     queue.count++;
     queue.tail = queue.tail.then(async () => {
       if (this.gone.has(ws)) return;
-      const row = await chatSessions(this.env, [a.sid], Math.floor(this.now() / 1000)).first();
+      const now = this.now();
+      if (!a.sid || !a.exp || now >= a.exp) return this.expireSocket(ws);
+      const row = await this.fetchLiveSession(a.sid);
       if (!this.gone.has(ws)) apply(row);
     }).catch(e => {
       if (this.gone.has(ws)) return;
@@ -640,10 +722,15 @@ export class Hub {
     if (a.a && !adminUntil) {
       a.exp = deadline;
       this.demoteSocket(ws, a);
-    } else if (a.exp !== deadline || (a.a && a.aexp !== adminUntil)) {
-      a.exp = deadline;
-      if (a.a) a.aexp = adminUntil;
-      this.save(ws, a);
+    } else {
+      const expChanged = a.exp !== deadline;
+      const aexpShrank = Boolean(a.a && adminUntil < (a.aexp || 0));
+      const aexpNeedsRefresh = Boolean(a.a && ((a.aexp || 0) - t < ADMIN_TTL_MS / 2) && a.aexp !== adminUntil);
+      if (expChanged || aexpShrank || aexpNeedsRefresh) {
+        a.exp = deadline;
+        if (a.a && (aexpShrank || aexpNeedsRefresh)) a.aexp = adminUntil;
+        this.save(ws, a);
+      }
     }
     return true;
   }
@@ -651,21 +738,32 @@ export class Hub {
   async reconcileSessions() {
     this.ensureIndex();
     const groups = new Map();
+    const t = this.now();
     for (const [ws, a] of this.liveSockets) {
       if (!a.u) continue;
-      if (!a.sid || !a.exp || a.exp <= this.now()) { this.expireSocket(ws); continue; }
+      if (!a.sid || !a.exp || a.exp <= t) { this.expireSocket(ws); continue; }
       if (!groups.has(a.sid)) groups.set(a.sid, []);
       groups.get(a.sid).push([ws, a]);
     }
     const ids = [...groups.keys()];
+    if (!ids.length) return;
+    const batches = [];
     for (let offset = 0; offset < ids.length; offset += IN_MAX) {
-      const batch = ids.slice(offset, offset + IN_MAX);
-      const { results } = await chatSessions(this.env, batch, Math.floor(this.now() / 1000)).all();
-      const rows = new Map(results.map(row => [row.sid, row]));
-      for (const sid of batch) {
-        for (const [ws, a] of groups.get(sid)) this.applySession(ws, a, rows.get(sid));
-      }
+      batches.push(ids.slice(offset, offset + IN_MAX));
     }
+    let next = 0;
+    const worker = async () => {
+      while (next < batches.length) {
+        const batch = batches[next++];
+        const { results } = await chatSessions(this.env, batch, Math.floor(this.now() / 1000)).all();
+        const rows = new Map(results.map(row => [row.sid, row]));
+        for (const sid of batch) {
+          const row = rows.get(sid);
+          for (const [ws, a] of groups.get(sid)) this.applySession(ws, a, row);
+        }
+      }
+    };
+    await Promise.all(Array.from({ length: Math.min(RECONCILE_CONCURRENCY, batches.length) }, worker));
   }
 
   /** Why this socket may not write: [code, extra], or null. Admins are only asked for a nickname. */
@@ -828,9 +926,16 @@ export class Hub {
     if (typeof data === 'string') { try { m = JSON.parse(data); } catch { m = null; } }
     if (!m || typeof m !== 'object' || Array.isArray(m) || typeof m.t !== 'string') return this.err(ws, '', 'bad');
     if (!Object.hasOwn(OPS, m.t)) return this.err(ws, m.t.slice(0, 20), 'bad');
-    if (a.u) return this.withSession(ws, a, row => {
-      if (this.applySession(ws, a, row)) this.dispatch(ws, a, m);
-    });
+    if (a.u) {
+      if (!a.a && READ_OPS.has(m.t)) {
+        if (this.sessionQueues.has(ws)) return this.enqueueFrame(ws, () => this.dispatch(ws, a, m));
+        this.dispatch(ws, a, m);
+        return;
+      }
+      return this.withSession(ws, a, row => {
+        if (this.applySession(ws, a, row)) this.dispatch(ws, a, m);
+      });
+    }
     this.dispatch(ws, a, m);
   }
   dispatch(ws, a, m) {
@@ -949,8 +1054,9 @@ export class Hub {
     }
     const msg = this.view([row], { known: quoted ? [quoted] : [] })[0];
     this.ensureIndex();
-    const there = JSON.stringify({ t: 'msg', m: msg }), elsewhere = JSON.stringify({ t: 'act', room: room.id, last: t, n: room.n });
-    for (const [x, b] of this.liveSockets) if (x !== ws) this.send(x, b.r === room.id ? there : elsewhere);
+    const there = JSON.stringify({ t: 'msg', m: msg });
+    const sockets = this.byRoom.get(room.id);
+    if (sockets) for (const x of sockets) if (x !== ws) this.send(x, there);
     this.send(ws, typeof m.cid === 'string' ? { t: 'msg', m: msg, cid: m.cid } : there);
   }
 
@@ -1214,6 +1320,15 @@ export class Hub {
       })
     };
   }
+  /** Compact activity counters for every room (read from memory after warm-up; no extra SQL queries). */
+  activity() {
+    this.ensureIndex();
+    const rooms = [];
+    for (const r of this.rooms().values()) {
+      rooms.push({ id: r.id, last: r.last, n: r.n, online: this.roomOnline.get(r.id) || 0 });
+    }
+    return { rooms };
+  }
   /** For the report mail: how many reported messages wait for an admin. */
   pending() { return { reports: this.openReports() }; }
   /** Drops sockets matching revoked session ids (or uid), or demotes revoked admin sockets. */
@@ -1223,6 +1338,9 @@ export class Hub {
     const dropSockets = [];
     const demoteSockets = [];
     if (sidSet && sidSet.size) {
+      for (const sid of sidSet) {
+        this.sessionInflight.delete(sid);
+      }
       for (const [ws, a] of this.liveSockets) {
         if (a.sid && sidSet.has(a.sid)) dropSockets.push(ws);
       }
@@ -1233,6 +1351,7 @@ export class Hub {
         for (const ws of sockets) {
           const a = this.liveSockets.get(ws);
           if (!a) continue;
+          if (a.sid) this.sessionInflight.delete(a.sid);
           if (demoteAdmin) {
             if (a.a) demoteSockets.push([ws, a]);
           } else {
@@ -1245,7 +1364,10 @@ export class Hub {
       const keep = new Set(adminUids.filter((u) => typeof u === 'string' && u));
       for (const ws of this.admins) {
         const a = this.liveSockets.get(ws);
-        if (a && a.u && !keep.has(a.u)) demoteSockets.push([ws, a]);
+        if (a && a.u && !keep.has(a.u)) {
+          if (a.sid) this.sessionInflight.delete(a.sid);
+          demoteSockets.push([ws, a]);
+        }
       }
     }
     let dropped = 0, demoted = 0;
@@ -1284,6 +1406,7 @@ export class ChatHub {
   async fetch(request) {
     const path = new URL(request.url).pathname;
     if (path === '/summary') return Response.json(this.hub.summary());
+    if (path === '/activity') return Response.json(this.hub.activity());
     if (path === '/pending') return Response.json(this.hub.pending());
     if (path === '/reconcile' && request.method === 'POST') {
       await this.hub.reconcileSessions();
@@ -1362,18 +1485,20 @@ async function uidFor(env, email, t) {
 
 /** /chat/*. `h` are the account worker's helpers { fail, json, sha256, now, allow, visitorId }; this file imports nothing from it. */
 export async function chatRoute(request, env, cors, path, url, ip, h) {
-  if (request.method === 'GET' && path === '/chat/summary') {
-    // The home page asks this on every visit: the answer is kept at Cloudflare's edge for a while, and in the browser.
+  if (request.method === 'GET' && (path === '/chat/summary' || path === '/chat/activity')) {
+    const isActivity = path === '/chat/activity';
+    const ttl = isActivity ? ACTIVITY_TTL : SUMMARY_TTL;
+    // Cached at Cloudflare's edge and in the browser so room counters and the home card do not wake ChatHub per visitor.
     const out = (body, cache) => new Response(body, { headers: { ...cors, 'Content-Type': 'application/json; charset=utf-8', 'Cache-Control': cache } });
-    const fresh = `public, max-age=${SUMMARY_TTL}`;
+    const fresh = `public, max-age=${ttl}`;
     if (!chatOn(env)) return out('{"state":"off"}', fresh);
     try {
       const cache = globalThis.caches?.default; // absent in Deno and in the tests
-      const key = new Request(`${url.origin}/chat/summary`);
+      const key = new Request(`${url.origin}${path}`);
       const hit = cache && await cache.match(key);
       if (hit) return out(await hit.text(), fresh);
-      const res = await hubOf(env).fetch(new Request('https://chat/summary'));
-      if (!res.ok) throw new Error(`chat summary: HTTP ${res.status}`);
+      const res = await hubOf(env).fetch(new Request(isActivity ? 'https://chat/activity' : 'https://chat/summary'));
+      if (!res.ok) throw new Error(`chat ${isActivity ? 'activity' : 'summary'}: HTTP ${res.status}`);
       const body = await res.text();
       if (cache) await cache.put(key, new Response(body, { headers: { 'Content-Type': 'application/json', 'Cache-Control': fresh } }));
       return out(body, fresh);

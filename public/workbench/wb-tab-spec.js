@@ -51,7 +51,11 @@
         r.freqs.length && [L('虚频', 'Imaginary'), r.imaginary.length ? r.imaginary.map((f) => `${Math.abs(f).toFixed(1)}i`).join(', ') : L('没有', 'none')],
         out.uv.length && [L('激发态', 'Excited states'), out.uv.length],
       ]));
-      if (r.imaginary && r.imaginary.length) sum.append(h('p', { class: 'wb-status', 'data-warn': 'true', text: r.imaginary.length === 1 ? L('有 1 个虚频：如果这是过渡态，正好；如果本该是极小点，沿虚频方向推一下结构再优化。', 'One imaginary frequency: fine for a transition state; if this should be a minimum, displace along that mode and reoptimise.') : L(`有 ${r.imaginary.length} 个虚频，这不是极小点，也不是一阶鞍点。`, `${r.imaginary.length} imaginary frequencies: neither a minimum nor a first-order saddle point.`) }));
+      if (r.imaginary && r.imaginary.length) {
+        const imEl = h('p', { class: 'wb-status' });
+        sum.append(imEl);
+        status(imEl, r.imaginary.length === 1 ? L('有 1 个虚频：如果这是过渡态，正好；如果本该是极小点，沿虚频方向推一下结构再优化。', 'One imaginary frequency: fine for a transition state; if this should be a minimum, displace along that mode and reoptimise.') : L(`有 ${r.imaginary.length} 个虚频，这不是极小点，也不是一阶鞍点。`, `${r.imaginary.length} imaginary frequencies: neither a minimum nor a first-order saddle point.`), 'warn');
+      }
       if (r.geoms.length) sum.append(h('div', { class: 'wb-row' }, btn(L(`把 ${r.geoms.length} 个结构放进查看器`, r.geoms.length === 1 ? 'Put this geometry in the viewer' : `Put the ${r.geoms.length} geometries in the viewer`), () => {
         const E = r.steps.length === r.geoms.length ? r.steps : [];
         setFrames(r.geoms.map((g, k) => ({ atoms: g, cell: null, energy: Number.isFinite(E[k]) ? E[k] : null, comment: `${out.program} step ${k + 1}` })), { name: out.name, charge: S.charge, mult: S.mult, frame: r.geoms.length - 1, source: 'output' });
@@ -199,7 +203,7 @@
   TABS.push({ id: 'batch', n: 7, zh: '批量作业', en: 'Batch jobs', build(ctx, panel) {
     const { h, L, btn, field, sel, numIn, check, card, status, val, C, S, on, use, filesView, pre } = ctx;
     const Code = window.MolAstriaCode;
-    if (!Code) { panel.append(card(L('批量作业', 'Batch jobs'), h('p', { class: 'wb-status', 'data-bad': 'true', text: L('开源代码台的输入生成没有载入。', 'The Code Desk input generator did not load.') }))); return; }
+    if (!Code) { const errEl = h('p', { class: 'wb-status' }); panel.append(card(L('批量作业', 'Batch jobs'), errEl)); status(errEl, L('开源代码台的输入生成没有载入。', 'The Code Desk input generator did not load.'), 'bad'); return; }
     const TASK_EN = { sp: 'Single point', opt: 'Optimisation', freq: 'Frequencies', optfreq: 'Optimisation + frequencies' };
     const XTB = (m) => Code.METHODS[m]?.kind === 'xtb';
     const progSel = sel(Code.PROGRAMS.map(([id, n]) => [id, n]), 'orca', { 'aria-label': L('程序', 'Program') });

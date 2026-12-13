@@ -127,6 +127,24 @@
     const s = data && data.state && data.state.data && data.state.data.spectra;
     return Array.isArray(s) ? s.length : null;
   }
+  /** data-change 里的谱图摘要（供外层工具栏可访问性读出）：→ { count, nuclei, activeTab, titles } 或 null。 */
+  function summarizeData(data) {
+    const s = data && data.state && data.state.data && data.state.data.spectra;
+    if (!Array.isArray(s)) return null;
+    const nuclei = [], titles = [];
+    for (const sp of s) {
+      const nuc = sp && sp.info && sp.info.nucleus;
+      const nStr = Array.isArray(nuc) ? nuc.join(',') : (nuc ? String(nuc) : '');
+      if (nStr && !nuclei.includes(nStr)) nuclei.push(nStr);
+      const t = sp && ((sp.display && sp.display.name) || (sp.info && sp.info.name) || (sp.meta && sp.meta.TITLE));
+      if (t) {
+        const ts = String(t).trim();
+        if (ts && !titles.includes(ts)) titles.push(ts);
+      }
+    }
+    const activeTab = (data && data.state && data.state.view && data.state.view.spectra && data.state.view.spectra.activeTab) || '';
+    return { count: s.length, nuclei, activeTab: String(activeTab), titles: titles.slice(0, 5) };
+  }
   /** 报错的一句话（NMRium 发来的是 Error 的结构化复制，可能只剩 message）。 */
   function errorText(data) {
     if (!data) return '';
@@ -234,7 +252,12 @@
   }
   /** 读回 toJcamp 写的 X++(Y..Y)（测试和自检用）：→ { hz, y, mhz, npoints }。 */
   function readJcamp(text) {
-    const get = (k) => { const m = new RegExp(`^##${k.replace(/[.$]/g, '\\$&')}=\\s*(.*)$`, 'm').exec(text); return m ? m[1].trim() : null; };
+    const headers = text.split('\n');
+    const get = (k) => {
+      const prefix = '##' + k + '=';
+      const line = headers.find((s) => s.startsWith(prefix));
+      return line == null ? null : line.slice(prefix.length).trim();
+    };
     const start = text.indexOf('##XYDATA=(X++(Y..Y))');
     if (start < 0) return null;
     const lines = text.slice(start).split('\n').slice(1), hz = [], y = [];
@@ -281,6 +304,6 @@
     nopractice: T('没找到这道练习题的谱。', 'This practice spectrum was not found.'),
   };
 
-  const API = { BUILD, NS, SAMPLES, classify, pick, zipPath, zipName, MAX_BYTES, crc32, zip, loadMessage, actionMessage, readMessage, spectraCount, errorText, frameSrc, parseHash, NOMINAL, practiceLines, practiceSpectrum, toJcamp, readJcamp, practiceFigures, practiceFile, TEXT };
+  const API = { BUILD, NS, SAMPLES, classify, pick, zipPath, zipName, MAX_BYTES, crc32, zip, loadMessage, actionMessage, readMessage, spectraCount, summarizeData, errorText, frameSrc, parseHash, NOMINAL, practiceLines, practiceSpectrum, toJcamp, readJcamp, practiceFigures, practiceFile, TEXT };
   root.MolAstriaNMRium = API;
 })(typeof window !== 'undefined' ? window : globalThis);

@@ -22,7 +22,7 @@ window.MOLASTRIA_MD_PROTEIN = (el, L) => {
         <p class="mdp-why small" id="mdp-why" aria-live="polite"></p></div>
       <div class="mdp-card"><h3>${L('3 · 自己的文件', '3 · Your own file')}</h3>
         <p class="muted small">${L('.pdb（可以多帧：MODEL … ENDMDL）或 .cif，只在这台电脑上读，不上传。模型接口“蛋白质分子动力学”下载的 Cα 轨迹就能放进来；那边的结果上也可以直接用 Mol* 看。', 'A .pdb (several frames as MODEL … ENDMDL are fine) or a .cif, read on this computer only, never uploaded. The Cα trajectory downloaded from the model interface’s protein MD works here; its results can also be opened in Mol* directly.')}</p>
-        <div class="mdp-row"><input type="file" id="mdp-file" accept=".pdb,.ent,.cif,.mmcif,.txt"></div>
+        <label class="mdp-row"><span>${L('选择 .pdb 或 .cif 文件', 'Choose a .pdb or .cif file')}</span><input type="file" id="mdp-file" accept=".pdb,.ent,.cif,.mmcif,.txt"></label>
         <p class="small"><a href="../models/index.html#protein">${L('在模型接口跑一段 OpenMM 蛋白质分子动力学', 'Run an OpenMM protein MD on the model interface')} <i class="ico-ext ico-right" aria-hidden="true"></i></a></p></div>
     </div>
     <div class="mdp-view" id="mdp-view"><p class="muted small">${L('选一个来源，Mol* 会出现在这里（第一次要下载约 5 MB）。', 'Pick a source and Mol* appears here (about 5 MB the first time).')}</p></div>

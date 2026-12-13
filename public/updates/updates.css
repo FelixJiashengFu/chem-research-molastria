@@ -15,7 +15,7 @@
   background:var(--surface);border:1px solid var(--up-line);
   box-shadow:0 1px 0 color-mix(in srgb,var(--ink) 4%,transparent),0 24px 60px -24px rgb(0 0 0/.45);
   transform:translateY(6px);transition:transform .18s ease}
-.up-sheet:focus{outline:none}
+.up-sheet:focus-visible{outline:2px solid var(--gold);outline-offset:2px}
 .up-scrim.open .up-sheet{transform:none}
 /* 顶部：左边标题 + 一行等宽的说明，右边两个方形按钮 */
 .up-head{display:grid;grid-template-columns:auto 1fr auto;align-items:center;gap:10px;padding:14px 16px 12px;border-bottom:1px solid var(--up-line)}
@@ -89,6 +89,7 @@
 @media (max-width:600px){
   .up-scrim{place-items:end stretch;padding:0}
   .up-sheet{width:100%;max-height:calc(100dvh - 40px);border-radius:12px 12px 0 0;border-bottom:0;transform:translateY(24px);padding-bottom:env(safe-area-inset-bottom)}
+  .up-sheet:focus-visible{outline-offset:-2px}
   .up-head{padding:12px 12px 10px}
   .up-body{padding:0 12px 14px}
   .up-all{margin:0 -12px;padding:9px 12px}

@@ -60,7 +60,7 @@ a:focus-visible,button:focus-visible,summary:focus-visible,input:focus-visible,s
 .nw-form{display:flex;flex-direction:column;gap:12px;margin-top:12px;padding:20px 22px;border:1px solid var(--line);border-radius:16px;background:var(--surface);box-shadow:var(--shadow)}
 .nw-grid{display:grid;grid-template-columns:repeat(auto-fit,minmax(220px,1fr));gap:12px}
 .nw-form label{display:flex;flex-direction:column;gap:4px;min-width:0;font-size:13px;font-weight:600;color:var(--ink-2)}
-.nw-form input:not([type=checkbox]):not([type=file]),.nw-form select,.nw-form textarea{width:100%;min-height:38px;padding:7px 10px;border:1px solid var(--line-strong);border-radius:6px;background:var(--paper);color:var(--ink);font:400 14px var(--font-sans)}
+.nw-form input:not([type=checkbox]):not([type=file]),.nw-form select,.nw-form textarea{width:100%;min-height:38px;padding:7px 10px;border:1px solid var(--control-border);border-radius:6px;background:var(--paper);color:var(--ink);font:400 14px var(--font-sans)}
 .nw-form textarea{min-height:180px;resize:vertical;font:13.5px/1.6 var(--font-mono,ui-monospace,monospace)}
 .nw-imgs{display:flex;flex-wrap:wrap;align-items:center;gap:6px 12px}
 .nw-small{flex-basis:100%;margin:0;font-size:12.5px;line-height:1.7}

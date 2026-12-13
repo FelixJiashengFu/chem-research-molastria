@@ -5,6 +5,14 @@
   const fullAtStart = window.CHEMRESEARCH_DATA?.items?.length ? window.CHEMRESEARCH_DATA : null;
   const boot = window.CHEMRESEARCH_BOOT?.initialItems?.length ? window.CHEMRESEARCH_BOOT : null;
   const esc = value => String(value ?? '').replace(/[&<>"']/g, c => ({'&':'&amp;','<':'&lt;','>':'&gt;','"':'&quot;',"'":'&#39;'}[c]));
+  const HAN = /[㐀-鿿]/;
+  const LATIN_PHRASE = /(?:[A-Za-z]{2,}\s+[A-Za-z]+|[A-Za-z]+\s+[A-Za-z]{2,})/;
+  const langAttr = text => {
+    const s = String(text ?? '');
+    if (!s) return '';
+    if (en) return HAN.test(s) ? ' lang="zh-CN"' : '';
+    return !HAN.test(s) && LATIN_PHRASE.test(s) ? ' lang="en"' : '';
+  };
   const safeURL = value => { try { const u = new URL(value); return ['http:','https:','ftp:'].includes(u.protocol) ? u.href : '#'; } catch { return '#'; } };
   const labels = {tutorial:'深度教程',qa:'论坛帖',discipline:'学科频道',tool:'平台工具',software:'软件官网',archive:'邮件归档',resource:'资源索引',job:'学术招聘',conference:'学术会议',announcement:'公告',preprint:'预印本',paper:'期刊论文',repo:'开源仓库',database:'数据库'};
   const icons = {tutorial:'文',qa:'问',preprint:'P',paper:'P',repo:'⌘',software:'⌘',database:'◈',resource:'▦'};
@@ -90,7 +98,21 @@
   function grams(q){const out=new Set(q.match(/[a-z0-9][a-z0-9+#.\-]{1,}/g)||[]);for(const run of q.match(/[㐀-鿿]+/g)||[]){if(run.length<=2)out.add(run);for(let i=0;i+2<=run.length;i++)out.add(run.slice(i,i+2));for(let i=0;i+3<=run.length;i++)out.add(run.slice(i,i+3));}return [...out].filter(t=>!STOP.has(t));}
   let fuzzy=false;
   // 联网搜索 (websearch/web.js): the best matches from OpenAlex, Wikipedia, PubChem and GitHub, above the catalogue list.
-  const webBox=$('web-results'),web=webBox&&window.MolAstriaWebSearch?.mount(webBox,{catalog:()=>fullLoaded?items:[]});
+  const webBox = $('web-results');
+  const mountWeb = () => webBox && window.MolAstriaWebSearch?.mount(webBox, { catalog: () => fullLoaded ? items : [] });
+  let mountedWeb = mountWeb(), webLoading, latestQuery;
+  const web = webBox && {
+    update(query, count, opts) {
+      if (mountedWeb) return mountedWeb.update(query, count, opts);
+      latestQuery = [query, count, opts];
+      if (!query || webLoading) return;
+      webLoading = loadScript('websearch/web-core.js').then(() => loadScript('websearch/web.js'))
+        .then(() => {
+          mountedWeb = mountWeb();
+          mountedWeb?.update(...latestQuery);
+        }).catch(() => { webLoading = null; });
+    }
+  };
   function matches() {
     const T=window.MolAstriaTerms, terms=T?T.tokens(state.q):state.q.toLocaleLowerCase().split(/\s+/).filter(Boolean);
     const found=(text,t)=>T?T.matchesToken(text,t):text.includes(t);
@@ -118,11 +140,15 @@
   }
   const rowHTML = i => {
     const busy = pendingDetailId === i.id;
-    return `<article class="result-row"><div class="row-kind"><span class="kind-icon" aria-hidden="true">${icons[i.type]||'<i class="ico-ext" aria-hidden="true"></i>'}</span><span class="kind-name">${esc(labels[i.type]||i.type)}</span></div><div class="row-main"><h3><a href="${esc(safeURL(i.url))}" target="_blank" rel="noopener noreferrer">${esc(i.title)} <span aria-hidden="true"><i class="ico-ext" aria-hidden="true"></i></span></a></h3><p class="excerpt">${esc(i.excerpt||i.atlasRecords?.[0]?.description||'原站目录未提供摘要，请点击标题查看原文。')}</p><div class="row-meta">${sourceNames(i).map(name=>`<span class="source-tag">${esc(name)}</span>`).join('')}${i.origins.length>1?'<span class="shared-tag">两站共同收录</span>':''}${i.mirror?'<span>目录交叉引用</span>':''}${i.date?`<time>${esc(i.date)}</time>`:''}${i.category?`<span>${esc(i.category)}</span>`:''}</div></div><div class="row-actions"><button class="save" data-save="${i.id}" translate="no" aria-label="${en?(isSaved(i)?'Remove from saved':'Save'):(isSaved(i)?'取消收藏':'收藏')} ${esc(i.title)}" aria-pressed="${isSaved(i)}"><span aria-hidden="true">${isSaved(i)?'★':'☆'}</span></button><small>${esc(new URL(safeURL(i.url),'https://invalid.local').hostname)}</small><button class="detail-link" data-detail="${i.id}"${busy?' disabled aria-busy="true"':''}>${busy?'正在载入详情…':'来源与资源说明 <i class="ico-ext" aria-hidden="true"></i>'}</button></div></article>`;
+    const excerpt = String(i.excerpt || '').trim() || String(i.atlasRecords?.[0]?.description || '').trim();
+    return `<article class="result-row"><div class="row-kind"><span class="kind-icon" aria-hidden="true">${icons[i.type]||'<i class="ico-ext" aria-hidden="true"></i>'}</span><span class="kind-name">${esc(labels[i.type]||i.type)}</span></div><div class="row-main"><h3${langAttr(i.title)}><a href="${esc(safeURL(i.url))}" target="_blank" rel="noopener noreferrer">${esc(i.title)} <span aria-hidden="true"><i class="ico-ext" aria-hidden="true"></i></span></a></h3><p class="excerpt${excerpt?'':' excerpt-empty'}"${langAttr(excerpt)}>${esc(excerpt||'原站目录未提供摘要，请点击标题查看原文。')}</p><div class="row-meta">${sourceNames(i).map(name=>`<span class="source-tag">${esc(name)}</span>`).join('')}${i.origins.length>1?'<span class="shared-tag">两站共同收录</span>':''}${i.mirror?'<span>目录交叉引用</span>':''}${i.date?`<time>${esc(i.date)}</time>`:''}${i.category?`<span>${esc(i.category)}</span>`:''}</div></div><div class="row-actions"><button class="save" data-save="${i.id}" translate="no" aria-label="${en?(isSaved(i)?'Remove from saved':'Save'):(isSaved(i)?'取消收藏':'收藏')} ${esc(i.title)}" aria-pressed="${isSaved(i)}"><span aria-hidden="true">${isSaved(i)?'★':'☆'}</span></button><small>${esc(new URL(safeURL(i.url),'https://invalid.local').hostname)}</small><button class="detail-link" data-detail="${i.id}"${busy?' disabled aria-busy="true"':''}>${busy?'正在载入详情…':'来源与资源说明 <i class="ico-ext" aria-hidden="true"></i>'}</button></div></article>`;
   };
+  let lastCatalogStateAnnouncement = '';
+  let announcePageCount = false;
   function hideCatalogState() {
     const cs = $('catalog-state');
     if (cs) { cs.hidden = true; cs.removeAttribute('aria-busy'); }
+    lastCatalogStateAnnouncement = '';
   }
   const introQ = $('intro-q');
   const introStatus = $('intro-status');
@@ -138,6 +164,11 @@
     else label = en ? `Found ${nStr} ${count === 1 ? 'match' : 'matches'} · View catalogue ↓` : `找到 ${nStr} 条匹配结果 · 查看目录 ↓`;
     introStatus.textContent = label;
     introStatus.hidden = false;
+    window.MolAstriaWidgets?.announce(label, {
+      politeness: mode === 'error' ? 'assertive' : 'polite',
+      debounce: mode === 'error' ? 0 : 300,
+      key: 'home-intro-status',
+    });
   }
   function render() {
     const inSaved = state.collection === 'saved';
@@ -170,11 +201,19 @@
             if ($('catalog-state-title')) $('catalog-state-title').textContent = '未能载入完整目录';
             if ($('catalog-state-desc')) $('catalog-state-desc').textContent = '请检查网络连接或本地文件后重试。';
             if ($('catalog-state-actions')) $('catalog-state-actions').hidden = false;
+            if (lastCatalogStateAnnouncement !== 'error') {
+              lastCatalogStateAnnouncement = 'error';
+              window.MolAstriaWidgets?.announce(en ? 'Could not load full catalogue. Check your connection and try again.' : '未能载入完整目录，请检查网络连接或本地文件后重试。', { politeness: 'assertive' });
+            }
           } else {
             cs.setAttribute('aria-busy', 'true');
             if ($('catalog-state-title')) $('catalog-state-title').textContent = '正在载入完整目录…';
             if ($('catalog-state-desc')) $('catalog-state-desc').textContent = '正在载入完整目录，稍候片刻即可显示筛选结果。';
             if ($('catalog-state-actions')) $('catalog-state-actions').hidden = true;
+            if (lastCatalogStateAnnouncement !== 'loading') {
+              lastCatalogStateAnnouncement = 'loading';
+              window.MolAstriaWidgets?.announce(en ? 'Loading full catalogue…' : '正在载入完整目录…', { politeness: 'polite' });
+            }
           }
         }
         updateIntroStatus(fullLoadError ? 'error' : 'loading');
@@ -190,7 +229,12 @@
       $('next-network').href = 'hub/network.html?q=';
       $('next-radar').href = 'radar/index.html?q=';
       $('more').hidden = total <= state.shown;
-      $('page-count').textContent = total ? `已显示 ${format(Math.min(state.shown, total))} / ${format(total)} 条` : '';
+      const bootPageText = total ? `已显示 ${format(Math.min(state.shown, total))} / ${format(total)} 条` : '';
+      $('page-count').textContent = bootPageText;
+      if (announcePageCount) {
+        announcePageCount = false;
+        if (bootPageText) window.MolAstriaWidgets?.announce(bootPageText, { politeness: 'polite' });
+      }
       updateIntroStatus('ready', total);
       web?.update('', total);
       syncURL();
@@ -211,7 +255,12 @@
     $('next-network').href='hub/network.html?q='+encodeURIComponent(state.q);
     $('next-radar').href='radar/index.html?q='+encodeURIComponent(state.q);
     $('more').hidden=list.length<=state.shown;
-    $('page-count').textContent=list.length?`已显示 ${format(Math.min(state.shown,list.length))} / ${format(list.length)} 条`:'';
+    const pageCountText=list.length?`已显示 ${format(Math.min(state.shown,list.length))} / ${format(list.length)} 条`:'';
+    $('page-count').textContent=pageCountText;
+    if(announcePageCount){
+      announcePageCount=false;
+      if(pageCountText)window.MolAstriaWidgets?.announce(pageCountText,{politeness:'polite'});
+    }
     updateIntroStatus(fuzzy ? 'fuzzy' : 'ready', list.length);
     web?.update(state.q,fuzzy?0:list.length);
     syncURL();
@@ -239,7 +288,7 @@
     (document.querySelector(`[data-save="${id}"]`)||$('results').querySelector('[data-save]')||$('saved-browse'))?.focus();
     toast(on?(persistent?'已收藏，保存在当前浏览器':'已收藏，本次访问期间有效'):'已取消收藏');
   }
-  function reset() {Object.assign(state,{q:'',collection:'',source:'',type:'',sort:'relevance',shown:24}); for(const k of ['q','collection','source','type','sort'])$(k==='q'?'search':k).value=state[k];if($('intro-q'))$('intro-q').value='';render();}
+  function reset() {clearTimeout(typing);Object.assign(state,{q:'',collection:'',source:'',type:'',sort:'relevance',shown:24}); for(const k of ['q','collection','source','type','sort'])$(k==='q'?'search':k).value=state[k];if($('intro-q'))$('intro-q').value='';render();}
   function setDetailBusy(id, busy, el) {
     const btn = (el?.matches?.('[data-detail]') && el.dataset?.detail === id ? el : null)
       || [...document.querySelectorAll('[data-detail]')].find(n => n.dataset?.detail === id);
@@ -277,7 +326,8 @@
     const i=items.find(x=>x.id===id);if(!i)return;
     lastFocus=focusEl||document.activeElement;
     const atlas=i.atlasRecords||[];
-    $('detail-body').innerHTML=`<p class="eyebrow">RESOURCE / PROVENANCE</p><h2 id="detail-title">${esc(i.title)}</h2><div class="detail-tags">${sourceNames(i).map(n=>`<span class="source-tag">${esc(n)}</span>`).join('')}</div><p>${esc(i.excerpt||atlas[0]?.description||'原站未提供摘要。')}</p>${i.authors?`<p>作者：${esc(i.authors)}</p>`:''}<div class="origin-list"><strong>保留的原始出处</strong>${(i.sourceRecords||[]).map(r=>`<p>${esc(sources.get(r.source)?.name||r.source)} · ${esc(r.date||'无单独日期')}<br><a href="${esc(safeURL(r.url))}" target="_blank" rel="noopener noreferrer">${esc(r.title)}</a>${r.mirror?' · 目录交叉引用':''}</p>`).join('')}${atlas.map(r=>`<p>ChemDB Atlas 目录第 ${r.number} 条 · ${esc(r.category)}<br>${esc(r.name)} · ${esc(r.access)}<br>${esc(r.description)}</p>`).join('')}</div>${atlas.map(r=>`<h3>数据库使用说明</h3><p>${esc(r.detail||r.description)}</p><p>接入状态：${esc(({adapter:'已有独立适配器',optimade:'已有 OPTIMADE 模块',catalog:'资源目录',stub:'待实现'})[r.integration]||r.integration)}。适配器状态不代表 MCP 工具入口已完成。</p><a class="button" href="atlas/index.html#resources/${r.number}">查看数据库详情与工程说明 <i class="ico-ext" aria-hidden="true"></i></a>`).join('')}<p>合并目录仅整理已有快照。访问条件、最新内容与使用许可请以原始网站为准。</p><a class="button primary" href="${esc(safeURL(i.url))}" target="_blank" rel="noopener noreferrer">访问原始资源 <i class="ico-ext" aria-hidden="true"></i></a>`;
+    const rawExcerpt=i.excerpt||atlas[0]?.description||'';
+    $('detail-body').innerHTML=`<p class="eyebrow" lang="en">RESOURCE / PROVENANCE</p><h2 id="detail-title"${langAttr(i.title)}>${esc(i.title)}</h2><div class="detail-tags">${sourceNames(i).map(n=>`<span class="source-tag">${esc(n)}</span>`).join('')}</div><p${langAttr(rawExcerpt)}>${esc(rawExcerpt||'原站未提供摘要。')}</p>${i.authors?`<p>作者：<span${langAttr(i.authors)}>${esc(i.authors)}</span></p>`:''}<div class="origin-list"><strong>保留的原始出处</strong>${(i.sourceRecords||[]).map(r=>`<p>${esc(sources.get(r.source)?.name||r.source)} · ${esc(r.date||'无单独日期')}<br><a href="${esc(safeURL(r.url))}" target="_blank" rel="noopener noreferrer"${langAttr(r.title)}>${esc(r.title)}</a>${r.mirror?' · 目录交叉引用':''}</p>`).join('')}${atlas.map(r=>`<p>ChemDB Atlas 目录第 ${r.number} 条 · ${esc(r.category)}<br><span${langAttr(r.name)}>${esc(r.name)}</span> · ${esc(r.access)}<br><span${langAttr(r.description)}>${esc(r.description)}</span></p>`).join('')}</div>${atlas.map(r=>`<h3>数据库使用说明</h3><p${langAttr(r.detail||r.description)}>${esc(r.detail||r.description)}</p><p>接入状态：${esc(({adapter:'已有独立适配器',optimade:'已有 OPTIMADE 模块',catalog:'资源目录',stub:'待实现'})[r.integration]||r.integration)}。适配器状态不代表 MCP 工具入口已完成。</p><a class="button" href="atlas/index.html#resources/${r.number}">查看数据库详情与工程说明 <i class="ico-ext" aria-hidden="true"></i></a>`).join('')}<p>合并目录仅整理已有快照。访问条件、最新内容与使用许可请以原始网站为准。</p><a class="button primary" href="${esc(safeURL(i.url))}" target="_blank" rel="noopener noreferrer">访问原始资源 <i class="ico-ext" aria-hidden="true"></i></a>`;
     if(window.MolAstriaCite)$('detail-body').append(window.MolAstriaCite.bar([window.MolAstriaCite.fromCatalogue(i)],{name:'molastria-'+String(i.title||'ref').toLowerCase().replace(/[^a-z0-9]+/g,'-').replace(/^-|-$/g,'').slice(0,40)||'molastria-ref'}));
     $('details').showModal();
   }
@@ -328,7 +378,7 @@
   if(introQ){introQ.value=state.q;introQ.addEventListener('focus',prefetchFull);introQ.addEventListener('input',()=>{$('search').value=introQ.value;later(introQ.value);});$('intro-search').addEventListener('submit',e=>{e.preventDefault();$('search').value=introQ.value;runSearch(introQ.value,{now:true});introQ.blur();scrollCatalog();});}
   if(introStatus){introStatus.addEventListener('click',()=>{const q=introQ?introQ.value:$('search').value;$('search').value=q;if(introQ)introQ.value=q;runSearch(q,{now:true});introQ?.blur();scrollCatalog();});}
   $('next-ai').onclick=()=>window.ChemHub?.loadAI().then(ai=>ai.openDrawer({mode:'free',question:state.q})).catch(e=>alert(e.message));
-  $('reset').onclick=reset;$('empty-reset').onclick=reset;$('saved-browse').onclick=reset;if($('catalog-retry'))$('catalog-retry').onclick=()=>loadAndRender();if($('catalog-reset'))$('catalog-reset').onclick=reset;$('more').onclick=()=>{state.shown+=24;if(!fullLoaded)loadAndRender();else render();};
+  $('reset').onclick=reset;$('empty-reset').onclick=reset;$('saved-browse').onclick=reset;if($('catalog-retry'))$('catalog-retry').onclick=()=>loadAndRender();if($('catalog-reset'))$('catalog-reset').onclick=reset;$('more').onclick=()=>{state.shown+=24;announcePageCount=true;if(!fullLoaded)loadAndRender();else render();};
   // The 收藏夹 button opens this page's saved-items view in place (内容范围 = 收藏夹) with every favourite listed.
   $('fav-open').onclick=()=>{Object.assign(state,{q:'',collection:'saved',source:'',type:'',shown:24});$('search').value='';if($('intro-q'))$('intro-q').value='';for(const k of ['collection','source','type'])$(k).value=state[k];if(!fullLoaded)loadAndRender();else render();document.querySelector('.filterbar').scrollIntoView({block:'start'});};
   // Favourites changed elsewhere (another tab, or the database page before Back restored this page from the cache).

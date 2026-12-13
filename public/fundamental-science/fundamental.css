@@ -1,6 +1,6 @@
 /* 进一步基础科学发现：沿用科学大模型、期刊发表页的版式，只用 shared-nav.css 的颜色与字体变量，深色模式自动生效。 */
 *{box-sizing:border-box}
-html{scroll-behavior:smooth;scroll-padding-top:calc(var(--cr-nav-height,64px) + 16px)}
+html{scroll-behavior:smooth}
 body{margin:0;background:var(--paper);color:var(--ink);font:14px/1.75 var(--font-sans)}
 button,input,select{font:inherit;color:inherit}
 select{background:var(--surface);color:var(--ink)}
@@ -20,9 +20,10 @@ main{max-width:1280px;margin:0 auto;padding:0 40px}
 
 /* 公式：KaTeX 预先生成的 MathML，浏览器原生排版；宽公式在窄屏上横向滚动 */
 math{font-family:"Cambria Math","STIX Two Math","Latin Modern Math","Noto Sans Math",math;font-size:1.08em}
+math:not([display=block]){max-width:100%;overflow-x:auto;overflow-y:hidden;vertical-align:-.12em;-webkit-overflow-scrolling:touch;scrollbar-width:thin;scrollbar-color:color-mix(in srgb,var(--gold) 45%,transparent) transparent}
 .fs-formula{margin:10px 0 4px;padding:12px 14px;border:1px solid var(--line);border-radius:6px;background:var(--surface);overflow-x:auto;overflow-y:hidden;-webkit-overflow-scrolling:touch}
 .fs-formula math[display=block]{margin:0;font-size:1.12em}
-.fs-formula:focus-visible{outline:3px solid var(--gold);outline-offset:2px}
+.fs-formula:focus-visible,math:not([display=block]):focus-visible{outline:3px solid var(--gold);outline-offset:2px}
 .fs-tex{font:12.5px/1.5 var(--font-mono);color:var(--ink-2);white-space:pre-wrap}
 
 /* 状态标注 */
@@ -95,8 +96,8 @@ math{font-family:"Cambria Math","STIX Two Math","Latin Modern Math","Noto Sans M
 .fs-topic p{margin:0;font-size:13px;color:var(--ink-2)}
 .fs-cite{font-size:12px;color:var(--muted);margin-top:6px!important}
 .fs-cite a{text-decoration:none;border-bottom:1px dotted currentColor}
-.fs-qa{display:grid;gap:10px}
-.fs-qa details{border:1px solid var(--line);border-radius:6px;background:var(--paper)}
+.fs-qa{display:grid;grid-template-columns:minmax(0,1fr);gap:10px}
+.fs-qa details{border:1px solid var(--line);border-radius:6px;background:var(--paper);min-width:0;overflow-wrap:anywhere}
 .fs-qa summary{cursor:pointer;padding:12px 14px;font-weight:600;font-size:14px;list-style:none;display:flex;gap:10px}
 .fs-qa summary::-webkit-details-marker{display:none}
 .fs-qa summary::before{content:"+";font:600 16px/1.2 var(--font-num);color:var(--fs-gold-text);width:12px;flex:none}
@@ -110,7 +111,7 @@ math{font-family:"Cambria Math","STIX Two Math","Latin Modern Math","Noto Sans M
 .fs-calc h4{margin:0 0 10px;font-size:14px}
 .fs-calc-row{display:flex;flex-wrap:wrap;gap:16px;align-items:end}
 .fs-calc label{display:flex;flex-direction:column;gap:4px;font-size:12.5px;color:var(--ink-2)}
-.fs-calc input{width:110px;min-height:40px;padding:6px 9px;border:1px solid var(--line-strong);border-radius:4px;background:var(--surface)}
+.fs-calc input{width:110px;min-height:40px;padding:6px 9px;border:1px solid var(--control-border);border-radius:4px;background:var(--surface)}
 .fs-calc-out{margin:12px 0 0;display:grid;gap:4px;font-size:13px}
 .fs-calc-out b{font:600 15px/1.4 var(--font-num);overflow-wrap:anywhere}
 
@@ -191,10 +192,10 @@ math{font-family:"Cambria Math","STIX Two Math","Latin Modern Math","Noto Sans M
 /* 文献 */
 .fs-lib-filters{display:grid;grid-template-columns:repeat(3,minmax(0,220px));gap:10px;align-items:end;padding:12px 14px;border:1px solid var(--line);border-radius:6px;background:var(--surface)}
 .fs-lib-filters label{display:flex;flex-direction:column;gap:4px;font-size:12px;color:var(--ink-2);min-width:0}
-.fs-lib-filters select{width:100%;min-height:40px;padding:6px 9px;border:1px solid var(--line-strong);border-radius:4px;background:var(--paper)}
+.fs-lib-filters select{width:100%;min-height:40px;padding:6px 9px;border:1px solid var(--control-border);border-radius:4px;background:var(--paper)}
 .fs-count{margin:10px 0 6px;font-size:13px;color:var(--muted)}
-.fs-refs{margin:0;padding:0;list-style:none;display:grid;gap:8px}
-.fs-ref{padding:10px 14px;border:1px solid var(--line);border-radius:6px;background:var(--surface);font-size:13px;line-height:1.7;scroll-margin-top:calc(var(--cr-nav-height,64px) + 16px)}
+.fs-refs{margin:0;padding:0;list-style:none;display:grid;grid-template-columns:minmax(0,1fr);gap:8px}
+.fs-ref{padding:10px 14px;border:1px solid var(--line);border-radius:6px;background:var(--surface);font-size:13px;line-height:1.7;min-width:0;overflow-wrap:anywhere}
 .fs-ref:target,.fs-ref.flash{box-shadow:0 0 0 2px var(--gold)}
 .fs-ref-title{font-weight:600;color:var(--ink)}
 .fs-ref-meta{display:flex;flex-wrap:wrap;gap:6px 12px;align-items:center;margin-top:4px;font-size:12px;color:var(--muted)}
