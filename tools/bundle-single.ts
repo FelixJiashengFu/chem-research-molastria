@@ -4,6 +4,7 @@
 // messages to the wrapper, which swaps pages and keeps #page=…&query=…&anchor=… in the address bar.
 // The two data catalogs are embedded once in the wrapper and handed to the pages through `parent`.
 // Links to pages that only exist online (static guide / resource directory, downloads) open the live site.
+import { parse, type DefaultTreeAdapterMap } from 'npm:parse5@7.3.0';
 import { dirname } from 'node:path';
 import { fileURLToPath } from 'node:url';
 
@@ -101,6 +102,24 @@ const SHIM = `window.__CHEM_PAGE_CONFIG__ = __CHEM_CONFIG_PLACEHOLDER__;
   });
 })();`;
 
+// Use the HTML parser for tag boundaries, keeping the original page source intact.
+function localScripts(html: string) {
+  const scripts: [string, string, boolean][] = [];
+  function visit(node: DefaultTreeAdapterMap["node"]) {
+    if ("tagName" in node && node.tagName === "script") {
+      const src = node.attrs.find((a) => a.name === "src")?.value;
+      if (!src || node.attrs.some((a) => a.name !== "src" && a.name !== "defer")) return;
+      const loc = node.sourceCodeLocation;
+      if (!loc?.endTag) throw new Error(`Unclosed script tag for ${src}`);
+      scripts.push([html.slice(loc.startOffset, loc.endOffset), src, node.attrs.some((a) => a.name === "defer")]);
+    } else if ("childNodes" in node) {
+      for (const child of node.childNodes) visit(child);
+    }
+  }
+  visit(parse(html, { sourceCodeLocationInfo: true }));
+  return scripts;
+}
+
 async function bundlePage(file: string) {
   let html = await read(file);
   html = html.replace(/\s*<!-- seo:start -->[\s\S]*?<!-- seo:end -->/, "");
@@ -128,7 +147,7 @@ async function bundlePage(file: string) {
   }
   // Scripts: data files come from the wrapper; the AI modules are inlined so nothing loads lazily.
   // Deferred scripts move to the end of <body> in their original order, which keeps their timing.
-  const scripts = [...html.matchAll(/<script src="([^"]+)"( defer)?><\/script\s*>/gi)];
+  const scripts = localScripts(html);
   const deferred: string[] = [];
   let sawAI = false;
   for (const [tag, src, defer] of scripts) {

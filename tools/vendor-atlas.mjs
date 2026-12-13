@@ -148,6 +148,11 @@ const walk = (dir) => {
       else if (!/<html\b[^>]*\blang\s*=/i.test(next)) next = next.replace(/<html\b([^>]*)>/i, '<html lang="zh-CN"$1>');
       if (!next.includes('name="robots"')) next = next.replace(/<head>/i, '<head>\n<meta name="robots" content="noindex">');
 
+      // The map filters need a full-size checkbox even on systems with compact native controls.
+      if (p.endsWith('-quantum-chem-map/index.html')) {
+        next = next.replace('.area input { margin: 0; accent-color: var(--accent); }', '.area input { width: 24px; height: 24px; flex: none; margin: 0; accent-color: var(--accent); }');
+      }
+
       // School pages (all 33): select#colorBy label, checkbox 24x24 target size, focusable scrollable <aside>, #q aria-label.
       if (next.includes('id="colorBy"')) {
         schoolPages++;
