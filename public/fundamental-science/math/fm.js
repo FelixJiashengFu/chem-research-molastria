@@ -78,8 +78,8 @@
   svg.setAttribute('aria-label', en ? 'Map of relations between the subjects' : '学科关系图');
   const nodeSvg = (id) => {
     const [x, y] = POS[id], t = TG[id], s = S[id];
-    if (t) return `<g class="fm-node fm-target" data-id="${id}" tabindex="0" role="button" aria-label="${esc(sn(id))}"><rect x="${x - TW / 2}" y="${y - 34}" width="${TW}" height="68" rx="12"/><text x="${x}" y="${y + 5}" text-anchor="middle" translate="no">${esc(sn(id))}</text></g>`;
-    return `<g class="fm-node" data-id="${id}" data-tier="${s.tier}" tabindex="0" role="button" aria-label="${esc(sn(id))}"><rect x="${x - W / 2}" y="${y - H / 2}" width="${W}" height="${H}" rx="9"/><circle cx="${x - W / 2 + 22}" cy="${y}" r="14"/><text class="fm-node-g" x="${x - W / 2 + 22}" y="${y + 4.5}" text-anchor="middle" translate="no">${esc(s.glyph)}</text><text x="${x - W / 2 + 44}" y="${y + 4.5}" translate="no">${esc(sn(id))}</text></g>`;
+    if (t) return `<g class="fm-node fm-target" data-id="${id}" tabindex="0" role="button"><rect x="${x - TW / 2}" y="${y - 34}" width="${TW}" height="68" rx="12"/><text x="${x}" y="${y + 5}" text-anchor="middle" translate="no">${esc(sn(id))}</text></g>`;
+    return `<g class="fm-node" data-id="${id}" data-tier="${s.tier}" tabindex="0" role="button"><rect x="${x - W / 2}" y="${y - H / 2}" width="${W}" height="${H}" rx="9"/><circle cx="${x - W / 2 + 22}" cy="${y}" r="14"/><text class="fm-node-g" x="${x - W / 2 + 22}" y="${y + 4.5}" text-anchor="middle" translate="no">${esc(s.glyph)}</text><text x="${x - W / 2 + 44}" y="${y + 4.5}" translate="no">${esc(sn(id))}</text></g>`;
   };
   svg.innerHTML = `<defs><marker id="fm-arrow" viewBox="0 0 10 10" refX="9" refY="5" markerWidth="7" markerHeight="7" orient="auto-start-reverse"><path d="M0 0L10 5L0 10z"/></marker></defs>`
     + D.tiers.map((t, i) => `<text class="fm-col-label" x="${[150, 432, 692][i]}" y="30" text-anchor="middle" translate="no">${esc(tx(t.name))} · ${esc(tx(t.tag))}</text>`).join('')

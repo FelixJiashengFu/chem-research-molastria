@@ -96,9 +96,9 @@
   svg.setAttribute('aria-label', en ? 'Map of relations between the algorithms' : '算法关系图');
   const nodeSvg = (id) => {
     const [x, y] = POS[id];
-    if (AP[id]) return `<g class="fm-node fm-app" data-id="${id}" tabindex="0" role="button" aria-label="${esc(sn(id))}"><rect x="${x - TW / 2}" y="${y - 26}" width="${TW}" height="52" rx="12"/><text x="${x}" y="${y + 5}" text-anchor="middle" translate="no">${esc(sn(id))}</text></g>`;
+    if (AP[id]) return `<g class="fm-node fm-app" data-id="${id}" tabindex="0" role="button"><rect x="${x - TW / 2}" y="${y - 26}" width="${TW}" height="52" rx="12"/><text x="${x}" y="${y + 5}" text-anchor="middle" translate="no">${esc(sn(id))}</text></g>`;
     const a = A[id], g = a.glyph.length > 3 ? a.glyph.slice(0, 3) : a.glyph;
-    return `<g class="fm-node" data-id="${id}" data-tier="${a.tier}" tabindex="0" role="button" aria-label="${esc(sn(id))}"><rect x="${x - W / 2}" y="${y - H / 2}" width="${W}" height="${H}" rx="9"/><circle cx="${x - W / 2 + 22}" cy="${y}" r="15"/><text class="fm-node-g" x="${x - W / 2 + 22}" y="${y + 4.5}" text-anchor="middle" translate="no">${esc(g)}</text><text x="${x - W / 2 + 44}" y="${y + 4.5}" translate="no">${esc(sn(id))}</text></g>`;
+    return `<g class="fm-node" data-id="${id}" data-tier="${a.tier}" tabindex="0" role="button"><rect x="${x - W / 2}" y="${y - H / 2}" width="${W}" height="${H}" rx="9"/><circle cx="${x - W / 2 + 22}" cy="${y}" r="15"/><text class="fm-node-g" x="${x - W / 2 + 22}" y="${y + 4.5}" text-anchor="middle" translate="no">${esc(g)}</text><text x="${x - W / 2 + 44}" y="${y + 4.5}" translate="no">${esc(sn(id))}</text></g>`;
   };
   svg.innerHTML = `<defs><marker id="qa-arrow" viewBox="0 0 10 10" refX="9" refY="5" markerWidth="7" markerHeight="7" orient="auto-start-reverse"><path d="M0 0L10 5L0 10z"/></marker></defs>`
     + D.tiers.map((t, i) => `<text class="fm-col-label" x="${COLX[i]}" y="34" text-anchor="middle" translate="no">${esc(tx(t.name))} · ${esc(tx(t.tag))}</text>`).join('')
