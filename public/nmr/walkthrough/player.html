@@ -102,8 +102,9 @@ td.num{font-family:var(--mono)}
 tr.on td{background:var(--hot-soft)}
 td.as{color:var(--ok);font-weight:700}
 .script{margin:6px 0 0;padding-left:22px;display:flex;flex-direction:column;gap:12px;max-width:78ch}
-.script li.now>b{color:var(--hot)}
-.script li>b{cursor:pointer}
+.script li.now>.step-jump{color:var(--hot)}
+.script li>.step-jump{appearance:none;-webkit-appearance:none;display:inline-block;margin:0;padding:2px 4px;margin-left:-4px;border:0;border-radius:6px;background:none;color:inherit;font:inherit;font-weight:700;text-align:left;cursor:pointer}
+.script li>.step-jump:hover{text-decoration:underline;text-underline-offset:3px}
 .script p{margin:3px 0}
 .script p::after{content:"";display:block;clear:both}
 .note{margin:10px 0 0;font-size:12px;color:var(--muted);max-width:78ch}
@@ -387,7 +388,7 @@ function tablePanel(){
   }).join('') + `<p class="note inl"><span class="zh">归属一栏随步骤逐行填上。</span><span class="en">The assignment column fills in as the steps proceed.</span></p>` + sourcesHtml();
 }
 function scriptPanel(){
-  return (SPEC.prompt ? `<div class="q">${bi(SPEC.prompt)}</div>` : '') + `<ol class="script">` + steps.map((s,k) => `<li data-k="${k}"${k === i ? ' class="now"' : ''}><b>${bi(s.title)}</b>${['ask','text','rule','so','check'].map(q => s[q] ? `<p><span class="tag inl short">${bi(TAGS[q])}</span><span>${bi(s[q])}</span></p>` : '').join('')}</li>`).join('') + `</ol>` + (SPEC.note ? `<div class="note">${bi(SPEC.note)}</div>` : '') + sourcesHtml();
+  return (SPEC.prompt ? `<div class="q">${bi(SPEC.prompt)}</div>` : '') + `<ol class="script">` + steps.map((s,k) => `<li data-k="${k}"${k === i ? ' class="now"' : ''}><button type="button" class="step-jump">${bi(s.title)}</button>${['ask','text','rule','so','check'].map(q => s[q] ? `<p><span class="tag inl short">${bi(TAGS[q])}</span><span>${bi(s[q])}</span></p>` : '').join('')}</li>`).join('') + `</ol>` + (SPEC.note ? `<div class="note">${bi(SPEC.note)}</div>` : '') + sourcesHtml();
 }
 function panel(kind){ cancelAnimationFrame(raf); cur = null; stage.className = 'stage panel'; stage.innerHTML = kind === '#table' ? tablePanel() : scriptPanel();
   if (kind === '#script') stage.querySelector('li.now')?.scrollIntoView({block:'start'}); }
@@ -419,8 +420,8 @@ $('#tabs').addEventListener('click', e => { const b = e.target.closest('button')
   peek = b.dataset.sp; tabs();
   if (peek[0] === '#') panel(peek); else { stage.className = 'stage plot'; cur = null; go(targetView({spectrum:peek}), []); } });
 stage.addEventListener('click', e => { if (stage.classList.contains('plot')) return next();
-  const li = e.target.closest('.script li>b'); if (li) show(+li.parentElement.dataset.k, true); });
-stage.addEventListener('keydown', e => { if (e.key === 'Enter'){ e.preventDefault(); next(); } });
+  const btn = e.target.closest('.script li>.step-jump'); if (btn) show(+btn.parentElement.dataset.k, true); });
+stage.addEventListener('keydown', e => { if (e.key === 'Enter' && !e.target.closest('button,a')){ e.preventDefault(); next(); } });
 $('#next').addEventListener('click', next);
 $('#prev').addEventListener('click', () => show(i-1));
 $('#dots').innerHTML = steps.map((s,k) => `<button type="button" aria-label="Step ${k+1}"></button>`).join('');

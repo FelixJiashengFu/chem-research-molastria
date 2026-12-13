@@ -20,12 +20,26 @@ window.MOLASTRIA_GROUP_DEMOS = (K, DEMOS) => {
   }
   function draggable(cv, s) {
     cv.classList.add('gt-drag');
+    if (cv.dataset.yaw0 == null) { cv.dataset.yaw0 = String(s.yaw); cv.dataset.pitch0 = String(s.pitch); }
     cv.onpointerdown = (e) => {
       const x0 = e.clientX, y0 = e.clientY, a0 = s.yaw, b0 = s.pitch;
       try { cv.setPointerCapture(e.pointerId); } catch { /* 旧浏览器 */ }
       cv.onpointermove = (ev) => { s.yaw = a0 + (ev.clientX - x0) * 0.012; s.pitch = clamp(b0 + (ev.clientY - y0) * 0.012, -1.5, 1.5); s.redraw(); };
       cv.onpointerup = cv.onpointercancel = () => { cv.onpointermove = null; };
     };
+    const deg = (r) => Math.round((((r * 180) / PI) % 360 + 360) % 360);
+    const status = () => L(`视角：方位 ${deg(s.yaw)}°，俯仰 ${Math.round((s.pitch * 180) / PI)}°`, `View: yaw ${deg(s.yaw)}°, pitch ${Math.round((s.pitch * 180) / PI)}°`);
+    window.MolAstriaWidgets?.canvasControls(cv, {
+      mode: 'rotate',
+      compact: true,
+      toolbarLabel: ['三维视图旋转控制', '3D view rotation controls'],
+      onLeft: () => { s.yaw -= 0.22; s.redraw(); },
+      onRight: () => { s.yaw += 0.22; s.redraw(); },
+      onUp: () => { s.pitch = clamp(s.pitch - 0.18, -1.5, 1.5); s.redraw(); },
+      onDown: () => { s.pitch = clamp(s.pitch + 0.18, -1.5, 1.5); s.redraw(); },
+      onReset: () => { s.yaw = Number(cv.dataset.yaw0); s.pitch = Number(cv.dataset.pitch0); s.redraw(); },
+      getStatus: status,
+    });
   }
   // atoms: [{ el, r }]；opt：{ bonds, ghost（原位置）, els（对称元素）, sel, hi（高亮的原子下标集合）, arrows（[[i, 向量]]）}
   function drawMolecule(cv, s, atoms, c, opt = {}) {
@@ -112,6 +126,28 @@ window.MOLASTRIA_GROUP_DEMOS = (K, DEMOS) => {
       ctx.strokeStyle = c.gold; ctx.lineWidth = 2.5; ctx.strokeRect(pad, pad + s.a * cell, n * cell, cell);
       cv.style.cursor = 'pointer';
       cv.onclick = (e) => { const r = cv.getBoundingClientRect(), y = ((e.clientY - r.top) / r.height) * h, i = Math.floor((y - pad) / cell); if (i >= 0 && i < n) { s.a = i; s.redraw(); } };
+      const cayleyStatus = () => L(`已选元素 ${g.names[s.a]}（第 ${s.a + 1} / ${n} 行，阶 ${g.order[s.a]}）`, `Selected element ${g.names[s.a]} (row ${s.a + 1} of ${n}, order ${g.order[s.a]})`);
+      const stepEl = (d) => { s.a = (s.a + d + n) % n; s.redraw(); };
+      window.MolAstriaWidgets?.canvasControls(cv, {
+        compact: true,
+        toolbarLabel: ['乘法表元素选择', 'Cayley table element controls'],
+        prevLabel: ['上一元素', 'Prev element'],
+        nextLabel: ['下一元素', 'Next element'],
+        resetLabel: ['回到单位元', 'Identity'],
+        onUp: () => stepEl(-1),
+        onLeft: () => stepEl(-1),
+        onDown: () => stepEl(1),
+        onRight: () => stepEl(1),
+        onPrev: () => stepEl(-1),
+        onNext: () => stepEl(1),
+        onReset: () => { s.a = 0; s.redraw(); },
+        getStatus: cayleyStatus,
+        rows: [[
+          { id: 'prev', label: ['上一元素', 'Prev element'], action: () => stepEl(-1) },
+          { id: 'next', label: ['下一元素', 'Next element'], action: () => stepEl(1) },
+          { id: 'reset', label: ['单位元', 'Identity'], action: () => { s.a = 0; s.redraw(); } },
+        ]],
+      });
       const ax = M.checkAxioms(g), all = Object.values(ax).every(Boolean), normal = g.normal(H);
       return [
         [L('阶 |G|', 'Order |G|'), String(n), true],
@@ -243,7 +279,29 @@ window.MOLASTRIA_GROUP_DEMOS = (K, DEMOS) => {
       const key = `${s.mol}|${s.el}|${s.step}|${c.gold}|${c.ink}`;
       if (box.dataset.key !== key) { box.dataset.key = key; box.innerHTML = `<div class="gt-flow-wrap">${flowSVG(res, c, focus)}</div>
         <ol class="gt-steps">${res.steps.map((st, i) => `<li${i === s.step ? ' class="is-on"' : ''}><button type="button" data-step="${i}">${esc(stepText(st, res))}</button></li>`).join('')}</ol>
-        <p class="gt-chips-h">${esc(L(`找到的对称元素（${res.els.length} 个，点一个画出来）`, `Symmetry elements found (${res.els.length}; click one to draw it)`))}</p><div class="gt-chips">${elChips}</div>`; }
+        <p class="gt-chips-h">${esc(L(`找到的对称元素（${res.els.length} 个，点一个画出来）`, `Symmetry elements found (${res.els.length}; click one to draw it)`))}</p><div class="gt-chips">${elChips}</div>`;
+        const sa = window.MolAstriaWidgets?.semanticAction;
+        if (sa) {
+          box.querySelectorAll('g[data-node].is-on').forEach((nodeEl) => {
+            const id = nodeEl.dataset.node, idx = res.steps.findIndex((st) => st.node === id), nd = NODES[id];
+            const q = nd?.q ? nd.q.join(' ') : id;
+            sa(nodeEl, {
+              label: [L(`流程图步骤：${q}`, `Flowchart step: ${q}`), `Flowchart step: ${q}`],
+              pressed: id === focus,
+              bindClick: false,
+              onActivate: () => {
+                if (idx >= 0) {
+                  s.step = idx;
+                  if (res.steps[idx].use.length) s.el = res.steps[idx].use[0];
+                  s.t = 0;
+                  s.redraw();
+                  requestAnimationFrame(() => box.querySelector(`g[data-node="${id}"]`)?.focus());
+                }
+              },
+            });
+          });
+        }
+      }
       box.onclick = (e) => {
         const b = e.target.closest('[data-step],[data-el],[data-node]');
         if (!b) return;
@@ -324,6 +382,26 @@ window.MOLASTRIA_GROUP_DEMOS = (K, DEMOS) => {
           <ol class="gt-steps">${res.steps.map((st, i) => `<li${i === s.step ? ' class="is-on"' : ''}><button type="button" data-step="${i}">${esc(stepText(st, res))}</button></li>`).join('')}</ol>
           <p class="gt-chips-h">${esc(L(`找到的对称元素（${res.els.length} 个，点一个画出来）`, `Symmetry elements found (${res.els.length}; click one to draw it)`))}</p><div class="gt-chips">${elChips}</div>
           <details class="gt-xyz-out"><summary>${esc(L('对称化以后的坐标（可以复制）', 'Symmetrised coordinates (copy them)'))}</summary><textarea class="gt-xyz" rows="8" wrap="off" readonly spellcheck="false" translate="no">${esc(M.toXYZ(out.atoms, `symmetrised to ${res.pg}, centre of mass at the origin`))}</textarea></details>`;
+        const sa = window.MolAstriaWidgets?.semanticAction;
+        if (sa) {
+          box.querySelectorAll('g[data-node].is-on').forEach((nodeEl) => {
+            const id = nodeEl.dataset.node, idx = res.steps.findIndex((st) => st.node === id), nd = NODES[id];
+            const q = nd?.q ? nd.q.join(' ') : id;
+            sa(nodeEl, {
+              label: [L(`流程图步骤：${q}`, `Flowchart step: ${q}`), `Flowchart step: ${q}`],
+              pressed: id === focus,
+              bindClick: false,
+              onActivate: () => {
+                if (idx >= 0) {
+                  s.step = idx;
+                  if (res.steps[idx].use.length) s.el = res.steps[idx].use[0];
+                  s.redraw?.();
+                  requestAnimationFrame(() => box.querySelector(`g[data-node="${id}"]`)?.focus());
+                }
+              },
+            });
+          });
+        }
       }
       box.onclick = (e) => {
         const b = e.target.closest('[data-step],[data-el],[data-node]');
@@ -361,7 +439,29 @@ window.MOLASTRIA_GROUP_DEMOS = (K, DEMOS) => {
       const rows = T.irreps.map((ir, i) => `<tr data-row="${i}" class="${i === s.a ? 'is-a' : ''}${i === s.b ? ' is-b' : ''}"><th>${subH(ir[0])}</th>${ir[1].map((x) => `<td class="num">${String(x).replace('-', '−')}</td>`).join('')}<td>${ir[2].map(subH).join(', ')}</td><td>${ir[3].map(subH).join(', ')}</td></tr>`).join('');
       const prod = `<tr class="gt-prod"><th>${subH(A[0])} ⊗ ${subH(B[0])}</th>${P.map((x) => `<td class="num">${String(x).replace('-', '−')}</td>`).join('')}<td colspan="2">= ${esc(M.decompName(T, M.reduce(T, P)))}</td></tr>`;
       box.innerHTML = `<div class="chm-wrap"><table class="chm-table gt-ct">${head}${rows}${prod}</table></div>`;
-      box.onclick = (e) => { const r = e.target.closest('tr[data-row]'); if (!r) return; const i = +r.dataset.row; if (s.turn % 2 === 0) s.a = i; else s.b = i; s.turn++; s.redraw(); };
+      const pickRow = (i, refocus) => {
+        if (s.turn % 2 === 0) s.a = i; else s.b = i;
+        s.turn++;
+        s.redraw();
+        if (refocus) requestAnimationFrame(() => box.querySelector(`tr[data-row="${i}"]`)?.focus());
+      };
+      const sa = window.MolAstriaWidgets?.semanticAction;
+      if (sa) {
+        box.querySelectorAll('tr[data-row]').forEach((tr) => {
+          const i = +tr.dataset.row, name = T.irreps[i][0];
+          const tags = [i === s.a ? 'Γa' : '', i === s.b ? 'Γb' : ''].filter(Boolean).join(', ');
+          sa(tr, {
+            label: [
+              `不可约表示 ${name}${tags ? `（已选 ${tags}）` : ''}`,
+              `Irreducible representation ${name}${tags ? ` (selected ${tags})` : ''}`,
+            ],
+            pressed: i === s.a || i === s.b,
+            bindClick: false,
+            onActivate: () => pickRow(i, true),
+          });
+        });
+      }
+      box.onclick = (e) => { const r = e.target.closest('tr[data-row]'); if (!r) return; pickRow(+r.dataset.row, false); };
       const h = M.tableOrder(T), sq = T.irreps.reduce((t, ir) => t + ir[1][0] ** 2, 0);
       return [
         [L('群的阶 h', 'Order h'), String(h), true],

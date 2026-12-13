@@ -480,7 +480,7 @@
         <h4>${L('讲解', 'Explanation')}</h4><div class="fs-prose">${a.explain.map((p) => R(p, 'p')).join('')}</div>
         <h4>${L('关键公式', 'Key formulas')}</h4>${a.formulas.map(formula).join('')}
         <h4>${L('和化学的关系', 'Where chemistry comes in')}</h4><ul class="fm-bul">${a.inChem.map((t) => R(t, 'li')).join('')}</ul>
-        ${a.practice ? `<h4>${L('动手练习', 'Hands-on exercise')}</h4><div class="fm-practice"><p class="fm-practice-t">${R(a.practice.title)}</p>${R(a.practice.body, 'p')}<div class="fm-code"><button type="button" class="button fm-copy" data-copy="${a.id}">${L('复制代码', 'Copy code')}</button><pre translate="no"><code>${esc(a.practice.code)}</code></pre></div></div>` : ''}
+        ${a.practice ? `<h4>${L('动手练习', 'Hands-on exercise')}</h4><div class="fm-practice"><p class="fm-practice-t">${R(a.practice.title)}</p>${R(a.practice.body, 'p')}<div class="fm-code"><button type="button" class="button fm-copy" data-copy="${a.id}">${L('复制代码', 'Copy code')}</button><pre translate="no" tabindex="0" role="region" aria-label="${esc(en ? 'Hands-on exercise code' : '动手练习代码')}"><code>${esc(a.practice.code)}</code></pre></div></div>` : ''}
         ${demoLink(a)}
         <h4>${L('常见误区', 'Common pitfalls')}</h4><ul class="fm-bul fm-pit">${a.pitfalls.map((t) => R(t, 'li')).join('')}</ul>
       </div><aside class="fm-col-side">

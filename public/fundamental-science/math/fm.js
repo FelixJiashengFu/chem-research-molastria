@@ -154,7 +154,7 @@
         <h4>${L('关键公式', 'Key formulas')}</h4>${s.formulas.map(formula).join('')}
         <h4>${L('在量子化学里出现在哪里', 'Where it shows up in quantum chemistry')}</h4><ul class="fm-bul">${s.inQC.map((t) => R(t, 'li')).join('')}</ul>
         <h4>${L('动手练习', 'Hands-on exercise')}</h4><div class="fm-practice"><p class="fm-practice-t">${R(s.practice.title)}</p>${R(s.practice.body, 'p')}
-          <div class="fm-code"><button type="button" class="button fm-copy" data-copy="${s.id}">${L('复制代码', 'Copy code')}</button><pre translate="no"><code>${esc(s.practice.code)}</code></pre></div></div>
+          <div class="fm-code"><button type="button" class="button fm-copy" data-copy="${s.id}">${L('复制代码', 'Copy code')}</button><pre translate="no" tabindex="0" role="region" aria-label="${esc(en ? 'Hands-on exercise code' : '动手练习代码')}"><code>${esc(s.practice.code)}</code></pre></div></div>
         <h4>${L('常见误区', 'Common pitfalls')}</h4><ul class="fm-bul fm-pit">${s.pitfalls.map((t) => R(t, 'li')).join('')}</ul>
       </div><aside class="fm-col-side">
         <h4>${L('分周大纲', 'Week-by-week outline')}</h4><ol class="fm-outline">${s.outline.map(([t, w]) => `<li><span class="fm-wk">${L(`第 ${w} 周`, `Wk ${w}`)}</span>${R(t)}</li>`).join('')}</ol>

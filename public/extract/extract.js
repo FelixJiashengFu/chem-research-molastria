@@ -340,6 +340,9 @@
     canvas.hidden = false; $('ex-drop-hint').hidden = true; $('ex-drop-sr').hidden = false; drop.setAttribute('aria-labelledby', 'ex-drop-sr'); drop.setAttribute('aria-describedby', 'ex-drop-formats'); sel.hidden = true;
     $('ex-clear').hidden = false; $('ex-clearsel').hidden = true;
     drop.dataset.has = 'true';
+    cropCtl?.setVisible(true);
+    cropCtl?.setPressed('full');
+    cropCtl?.announce(cropStatus());
     paintOcsr();
   }
   function toCanvas(img, w, h0) {
@@ -417,6 +420,8 @@
   $('ex-clear').addEventListener('click', () => {
     state.src = null; state.crop = null; state.pdf?.destroy?.(); state.pdf = null; showLow([]);
     canvas.hidden = true; sel.hidden = true; $('ex-drop-hint').hidden = false; $('ex-drop-sr').hidden = true; drop.setAttribute('aria-labelledby', 'ex-drop-title ex-drop-formats'); drop.removeAttribute('aria-describedby'); $('ex-clear').hidden = true; $('ex-clearsel').hidden = true; $('ex-pdfnav').hidden = true; delete drop.dataset.has;
+    cropCtl?.setVisible(false);
+    cropCtl?.announce('');
     paintOcsr();
   });
   $('ex-prev').addEventListener('click', () => state.page > 1 && renderPage(state.page - 1));
@@ -424,10 +429,103 @@
   $('ex-pagetext').addEventListener('click', async () => { const t = await pageText(state.page); $('ex-text').value = t.slice(0, 12000); status(L(`已填入第 ${state.page} 页的文字（${t.length} 字），可以删到只剩图注。`, `Page ${state.page}’s text is in (${t.length} characters); trim it to the caption if you like.`)); });
   $('ex-sample').addEventListener('click', () => takeSample().catch((e) => status(e.message, true)));
 
-  // 框选：在预览上拖一个矩形
+  // 框选：在预览上拖一个矩形，或用键盘与单点按钮调整
   let dragFrom = null;
   const rel = (e) => { const r = canvas.getBoundingClientRect(); return { x: Math.min(1, Math.max(0, (e.clientX - r.left) / r.width)), y: Math.min(1, Math.max(0, (e.clientY - r.top) / r.height)) }; };
+  const CROP_PRESETS = {
+    full: { x: 0, y: 0, w: 1, h: 1 },
+    top: { x: 0.04, y: 0.05, w: 0.92, h: 0.44 },
+    bottom: { x: 0.04, y: 0.50, w: 0.92, h: 0.46 },
+  };
+  const sameBox = (a, b) => a && b && Math.abs(a.x - b.x) < 0.005 && Math.abs(a.y - b.y) < 0.005 && Math.abs(a.w - b.w) < 0.005 && Math.abs(a.h - b.h) < 0.005;
+  const presetOf = (c) => {
+    if (!c) return 'full';
+    for (const [id, box] of Object.entries(CROP_PRESETS)) if (sameBox(c, box)) return id;
+    return null;
+  };
+  const cropStatus = () => {
+    if (!state.src) return '';
+    const c = state.crop;
+    if (!c) return L('当前为整张图 — 可用方向键、上方按钮或在预览上拖框选择区域', 'Full figure — use arrow keys, buttons above, or drag on the preview to crop');
+    const px = Math.round(c.x * 100), py = Math.round(c.y * 100), pw = Math.round(c.w * 100), ph = Math.round(c.h * 100);
+    return L(`已选区域：X ${px}%，Y ${py}%，宽 ${pw}%，高 ${ph}% — 可用方向键或按钮调整`, `Selected crop: X ${px}%, Y ${py}%, W ${pw}%, H ${ph}% — use arrow keys or buttons to adjust`);
+  };
+  const ensureCrop = () => {
+    if (!state.crop) state.crop = { x: 0.08, y: 0.08, w: 0.84, h: 0.84 };
+  };
+  const nudgeCrop = (dx, dy) => {
+    if (!state.src || state.running) return;
+    ensureCrop();
+    const c = state.crop;
+    c.x = Math.max(0, Math.min(1 - c.w, c.x + dx));
+    c.y = Math.max(0, Math.min(1 - c.h, c.y + dy));
+    paintSel();
+  };
+  const scaleCrop = (delta) => {
+    if (!state.src || state.running) return;
+    ensureCrop();
+    const c = state.crop;
+    const nw = Math.max(0.08, Math.min(1, c.w + delta * 2));
+    const nh = Math.max(0.08, Math.min(1, c.h + delta * 2));
+    const cx = c.x + c.w / 2, cy = c.y + c.h / 2;
+    c.w = nw; c.h = nh;
+    c.x = Math.max(0, Math.min(1 - nw, cx - nw / 2));
+    c.y = Math.max(0, Math.min(1 - nh, cy - nh / 2));
+    paintSel();
+  };
+  const applyPreset = (id) => {
+    if (!state.src || state.running) return;
+    state.crop = id === 'full' ? null : { ...CROP_PRESETS[id] };
+    paintSel();
+  };
+  const clearCrop = () => {
+    if (!state.src || state.running) return;
+    state.crop = null;
+    paintSel();
+  };
+  const cropCtl = window.MolAstriaWidgets?.canvasControls(canvas, {
+    insertAfter: drop,
+    hidden: true,
+    compact: true,
+    label: ['图的预览：可用方向键移动框选、+/- 缩放选区、Home 选整张图、Escape 清除选区，或直接拖框', 'Figure preview: use arrow keys to move the crop box, +/- to resize, Home for full figure, Escape to clear, or drag a box'],
+    toolbarLabel: ['框选区域控制', 'Crop selection controls'],
+    onLeft: () => nudgeCrop(-0.04, 0),
+    onRight: () => nudgeCrop(0.04, 0),
+    onUp: () => nudgeCrop(0, -0.04),
+    onDown: () => nudgeCrop(0, 0.04),
+    onZoomIn: () => scaleCrop(0.04),
+    onZoomOut: () => scaleCrop(-0.04),
+    onReset: () => applyPreset('full'),
+    onClear: () => clearCrop(),
+    getStatus: cropStatus,
+    rows: [
+      [
+        {
+          group: [
+            { id: 'full', label: ['整张图', 'Full figure'], pressed: true, action: () => applyPreset('full') },
+            { id: 'top', label: ['上半部分', 'Top half'], pressed: false, action: () => applyPreset('top') },
+            { id: 'bottom', label: ['下半部分', 'Bottom half'], pressed: false, action: () => applyPreset('bottom') },
+          ],
+        },
+      ],
+      [
+        {
+          group: [
+            { id: 'left', label: ['左移', 'Left'], action: () => nudgeCrop(-0.04, 0) },
+            { id: 'right', label: ['右移', 'Right'], action: () => nudgeCrop(0.04, 0) },
+            { id: 'up', label: ['上移', 'Up'], action: () => nudgeCrop(0, -0.04) },
+            { id: 'down', label: ['下移', 'Down'], action: () => nudgeCrop(0, 0.04) },
+            { id: 'expand', label: ['放大', 'Expand'], action: () => scaleCrop(0.04) },
+            { id: 'shrink', label: ['缩小', 'Shrink'], action: () => scaleCrop(-0.04) },
+          ],
+        },
+        { id: 'clear', label: ['取消框选', 'Clear selection'], push: true, action: () => clearCrop() },
+      ],
+    ],
+  });
   function paintSel() {
+    cropCtl?.setPressed(presetOf(state.crop));
+    cropCtl?.announce(cropStatus());
     if (!state.crop) { sel.hidden = true; $('ex-clearsel').hidden = true; paintOcsr(); return; }
     const { x, y, w, h: hh } = state.crop;
     Object.assign(sel.style, { left: `${canvas.offsetLeft + x * canvas.offsetWidth}px`, top: `${canvas.offsetTop + y * canvas.offsetHeight}px`, width: `${w * canvas.offsetWidth}px`, height: `${hh * canvas.offsetHeight}px` });
@@ -443,7 +541,7 @@
   });
   canvas.addEventListener('pointerup', () => { dragFrom = null; if (state.crop && (state.crop.w < 0.03 || state.crop.h < 0.03)) state.crop = null; paintSel(); });
   window.addEventListener('resize', paintSel);
-  $('ex-clearsel').addEventListener('click', () => { state.crop = null; paintSel(); });
+  $('ex-clearsel').addEventListener('click', clearCrop);
 
   /** The figure (or the boxed part) as a JPEG data URL for the model. */
   async function figureUrl() {

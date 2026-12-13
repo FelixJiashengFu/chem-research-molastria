@@ -454,6 +454,23 @@
     canvas.addEventListener('pointerup', onUp);
     canvas.addEventListener('pointercancel', () => { down = null; });
     canvas.addEventListener('pointerleave', onLeave);
+    const enPet = document.documentElement.lang === 'en';
+    const petStatus = () => {
+      const deg = Math.round((((yawUser * 180) / Math.PI) % 360 + 360) % 360);
+      return enPet ? `Facing ${deg}°` : `朝向 ${deg}°`;
+    };
+    const camCtl = window.MolAstriaWidgets?.canvasControls(canvas, {
+      insertAfter: canvas.parentElement?.classList?.contains('pt-stage') ? canvas.parentElement : canvas,
+      mode: 'rotate',
+      compact: true,
+      toolbarLabel: ['3D 宠物视角控制', '3D pet view controls'],
+      activateLabel: ['摸摸', 'Pat'],
+      onLeft: () => { yawUser -= 0.32; lastTouch = performance.now(); frame(); },
+      onRight: () => { yawUser += 0.32; lastTouch = performance.now(); frame(); },
+      onReset: () => { yawUser = 0; yawLook = 0; lastTouch = performance.now(); frame(); },
+      onActivate: opts.onTap ? () => { opts.onTap(); return enPet ? 'Patted your pet' : '摸了摸小宠物'; } : null,
+      getStatus: petStatus,
+    });
     const ro = new ResizeObserver(resize);
     ro.observe(canvas);
     const io = new IntersectionObserver((es) => { visible = es.some((x) => x.isIntersecting) && !document.hidden; frame(); });
@@ -466,6 +483,7 @@
       frame();
     }
     function dispose() {
+      camCtl?.destroy();
       cancelAnimationFrame(raf); raf = 0; pet = null;
       ro.disconnect(); io.disconnect();
       document.removeEventListener('visibilitychange', onVis);
