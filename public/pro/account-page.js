@@ -2,8 +2,8 @@
 (() => {
   'use strict';
   const $ = (id) => document.getElementById(id);
-  const T = (s) => window.ChemI18n?.t(s) ?? s;
   const en = () => document.documentElement.lang === 'en';
+  const T = (s) => (en() ? window.ChemI18n?.t(s) ?? s : s);
   const L = (zh, e) => (en() ? e : zh);
   const A = window.MolAstriaAccount;
   const PAY = window.MOLASTRIA_PAY || {};
@@ -165,7 +165,7 @@
   const googleBox = () => {
     const off = !googleReady || desktop || !$('card-field').hidden;
     $('google-box').hidden = off;
-    if ($('card-field').hidden) $('login-h').textContent = T(off ? '用邮箱登录' : '登录');
+    if ($('card-field').hidden) $('login-h').textContent = off ? L('用邮箱登录', 'Sign in with email') : L('登录', 'Sign in');
   };
   $('google-btn').addEventListener('click', (e) => {
     e.preventDefault();
@@ -190,20 +190,47 @@
     say(msg, T('正在用 Google 登录…'), '');
     return A.googleFinish(m[2]).then((a) => { say(msg, ''); if (nextUrl) { location.replace(nextUrl); return; } paint(a); }).catch((err) => { show('acct-login'); say(msg, err.message, 'err'); });
   }
-  function cardMode(on) {
-    $('card-field').hidden = !on;
-    $('card-toggle').hidden = on;
-    $('login-sub').hidden = !on;
-    if (on) $('login-h').textContent = T('用 VIP 卡开通 Pro');
+  function paintLoginTabs() {
+    const tabs = $('login-tabs');
+    if (tabs) tabs.setAttribute('aria-label', L('账号登录方式', 'Account sign-in method'));
+    const signInTab = $('tab-signin'), vipTab = $('tab-vip');
+    if (signInTab) signInTab.textContent = L('登录', 'Sign in');
+    if (vipTab) vipTab.textContent = L('VIP 卡', 'VIP card');
+    const sub = $('login-sub');
+    if (sub) sub.textContent = L('填你的邮箱和 VIP 卡号，我们会发一个 6 位验证码；验证通过后 Pro 立即生效。', 'Enter your email and VIP card number, we will send a 6-digit verification code; after verification, Pro takes effect immediately.');
+  }
+  function syncVipHash(on) {
+    const isVip = (() => { try { return decodeURIComponent(location.hash.slice(1)) === 'vip'; } catch { return false; } })();
+    if (on && !isVip) history.replaceState(null, '', location.pathname + location.search + '#vip');
+    else if (!on && isVip) history.replaceState(null, '', location.pathname + location.search);
+  }
+  function cardMode(on, { syncHash = true, clearMsg = true } = {}) {
+    const active = !!on;
+    $('card-field').hidden = !active;
+    $('login-sub').hidden = !active;
+    $('tab-signin').setAttribute('aria-selected', String(!active));
+    $('tab-vip').setAttribute('aria-selected', String(active));
+    if (clearMsg) say(msg, '');
+    if (active) $('login-h').textContent = L('用 VIP 卡开通 Pro', 'Activate Pro with VIP card');
+    if (syncHash) syncVipHash(active);
     googleBox();
     paintLoginContext();
   }
-  $('card-toggle').addEventListener('click', () => { cardMode(true); $('login-card').focus(); });
+  $('tab-signin').addEventListener('click', () => { if (!pendingEmail) cardMode(false); });
+  $('tab-vip').addEventListener('click', () => { if (!pendingEmail) cardMode(true); });
+  $('login-tabs').addEventListener('keydown', (e) => {
+    if (pendingEmail || (e.key !== 'ArrowLeft' && e.key !== 'ArrowRight')) return;
+    e.preventDefault();
+    const next = document.activeElement === $('tab-signin') ? $('tab-vip') : $('tab-signin');
+    next.focus();
+  });
   function codeStep(on) {
     $('code-field').hidden = !on;
     $('login-card').readOnly = on;
     $('login-back').hidden = !on;
     $('login-email').readOnly = on;
+    $('tab-signin').disabled = on;
+    $('tab-vip').disabled = on;
     btn.textContent = T(on ? '登录' : '发送验证码');
     if (!on) { pendingEmail = ''; pendingCard = ''; $('login-code').value = ''; }
   }
@@ -554,7 +581,7 @@
   const jump = () => {
     const id = decodeURIComponent(location.hash.slice(1));
     if (jumped || !id) return;
-    if (id === 'vip') { if (!$('acct-login').hidden) { jumped = true; cardMode(true); $('login-card').focus(); } return; }
+    if (id === 'vip') { if (!$('acct-login').hidden && !pendingEmail) { jumped = true; cardMode(true, { syncHash: false }); $('login-card').focus(); } return; }
     const el = document.getElementById(id);
     if (el && !el.hidden && el.offsetParent) { jumped = true; requestAnimationFrame(() => el.scrollIntoView({ block: 'start', behavior: 'smooth' })); }
   };
@@ -563,9 +590,10 @@
   addEventListener('hashchange', () => { jumped = false; jump(); });
 
   function init() {
+    paintLoginTabs();
     // An invitation link: ?card=VIP-…
     const card = new URLSearchParams(location.search).get('card');
-    if (card) { $('login-card').value = card; $('redeem-code').value = card; cardMode(true); }
+    if (card) { $('login-card').value = card; $('redeem-code').value = card; cardMode(true, { syncHash: false, clearMsg: false }); }
     if (!A?.enabled) { show('acct-off'); return; }
     if (!desktop) A.googleOn().then((on) => { googleReady = on; googleBox(); });
     const back = googleReturn();
@@ -580,5 +608,5 @@
   }
   init();
   // Re-render dates and labels when the language switches without a reload.
-  document.addEventListener('chemhub:i18n', () => { if (account) paint(account); if (cardRows.length) renderCards(cardRows); if (keyRows) renderKeys({ keys: keyRows, ...(keyUse || {}) }); if (digestState) renderDigest(); renderSync(); if (!$('card-field').hidden) cardMode(true); else googleBox(); paintLoginContext(); });
+  document.addEventListener('chemhub:i18n', () => { if (account) paint(account); if (cardRows.length) renderCards(cardRows); if (keyRows) renderKeys({ keys: keyRows, ...(keyUse || {}) }); if (digestState) renderDigest(); renderSync(); paintLoginTabs(); if (!$('card-field').hidden) cardMode(true, { syncHash: false, clearMsg: false }); else googleBox(); btn.textContent = T(pendingEmail ? '登录' : '发送验证码'); paintLoginContext(); });
 })();
