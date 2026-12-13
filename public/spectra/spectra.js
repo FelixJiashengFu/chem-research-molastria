@@ -3,45 +3,115 @@
 // 图由 sp-figs.js（实测、计算、示意）和 sp-gens.js / sp-gens2.js（交互演示）给出“视图”，这里只负责装进页面、滚到跟前再画。
 // 内容文字自带中英两版（translate="no"），index.html 里的固定文字走 i18n。写法照 nmr/nmr.js。
 (() => {
-  const D = window.MOLASTRIA_SPECTRA, METHODS = window.MOLASTRIA_SPECTRA_METHODS || [], ATLAS = window.MOLASTRIA_SPECTRA_ATLAS, REFS = window.MOLASTRIA_SPECTRA_REFS, MEAS = window.MOLASTRIA_SPECTRA_MEASURED;
-  const K = window.MOLASTRIA_SPECTRA_KIT, V = window.MOLASTRIA_SPECTRA_VIEWS, G = window.MOLASTRIA_SPECTRA_GENS, M = window.MOLASTRIA_SPECTRA_MODELS, TABLES = window.MOLASTRIA_SPECTRA_TABLES, MS = window.MOLASTRIA_SPECTRA_MS;
-  if (!D || !K || !V || !G || !ATLAS || !REFS) { document.body.classList.remove('js-render'); return; }
+  const D = window.MOLASTRIA_SPECTRA, K = window.MOLASTRIA_SPECTRA_KIT, V = window.MOLASTRIA_SPECTRA_VIEWS;
+  const M = window.MOLASTRIA_SPECTRA_MODELS, TABLES = window.MOLASTRIA_SPECTRA_TABLES, MS = window.MOLASTRIA_SPECTRA_MS;
+  if (!D || !K || !V) { document.body.classList.remove('js-render'); return; }
   const { en, lang, esc, tx, L, rich, chem } = K;
   const $ = (s, r = document) => r.querySelector(s);
   const C = (html, tag = 'span', cls = '') => `<${tag}${cls ? ` class="${cls}"` : ''} translate="no" lang="${lang}">${html}</${tag}>`;
   const T = (t) => rich(tx(t));
   const ext = '<i class="ico-ext" aria-hidden="true"></i>';
+
+  // ── 同源脚本按需载入（去重、缓存 Promise，兼容 file:// 与桌面 CSP） ──────
+  const scriptCache = new Map();
+  function loadScript(file, ready) {
+    if (ready && ready()) return Promise.resolve();
+    if (scriptCache.has(file)) return scriptCache.get(file);
+    const p = new Promise((resolve, reject) => {
+      const s = document.createElement('script');
+      s.src = file;
+      s.async = true;
+      s.onload = () => resolve();
+      s.onerror = () => { scriptCache.delete(file); reject(new Error(`Failed to load ${file}`)); };
+      (document.head || document.documentElement).appendChild(s);
+    });
+    scriptCache.set(file, p);
+    return p;
+  }
+
   const famById = Object.fromEntries(D.families.map((f) => [f.id, f]));
-  const order = D.families.flatMap((f) => METHODS.filter((m) => m.fam === f.id));
-  const byId = Object.fromEntries(order.map((m) => [m.id, m]));
-  const refById = Object.fromEntries(REFS.refs.map((r) => [r.id, r]));
   const genKind = {}; for (const [k, list] of Object.entries(D.genKinds)) for (const g of list) genKind[g] = k;
   const figKey = (f) => (f.gen ? 'gen' : Object.keys(D.figKinds).find((k) => f[k] != null));
   const kindOf = (f) => f.kind || (f.gen ? genKind[f.gen] : D.figKinds[figKey(f)]) || 'sketch';
   const kindTag = (k) => `<span class="sp-kind" data-kind="${k}" translate="no" lang="${lang}">${esc(tx(D.kinds[k]))}</span>`;
+
+  const fullById = {};
+  const syncFull = () => { for (const m of window.MOLASTRIA_SPECTRA_METHODS || []) fullById[m.id] = m; };
+  syncFull();
+  const rawIndex = window.MOLASTRIA_SPECTRA_INDEX || (window.MOLASTRIA_SPECTRA_METHODS || []).map((m) => ({
+    id: m.id, fam: m.fam, file: `sp-m-${m.fam}.js`, core: m.core, abbr: m.abbr, name: m.name, one: m.one,
+    figKinds: [...new Set((m.figs || []).map(kindOf))], figCount: (m.figs || []).length, table: m.table, tells: m.tells,
+  }));
+  const order = D.families.flatMap((f) => rawIndex.filter((m) => m.fam === f.id));
+  const byId = Object.fromEntries(order.map((m) => [m.id, m]));
+  let refById = {};
   const mLink = (id) => (byId[id] ? `<a class="sp-chip" href="#m-${id}" translate="no" lang="${lang}">${esc(byId[id].abbr || tx(byId[id].name))}</a>` : '');
   const surname = (a) => a.trim().replace(/ et al\..*/, '').split(' ').pop();
   const shortRef = (r) => { const list = r.authors.replace(/,? et al\..*/, '').split(/,\s*|;\s*| and /).filter(Boolean), many = list.length > 2 || /et al/.test(r.authors); return `${surname(list[0])}${many ? ' et al.' : list.length === 2 ? ` & ${surname(list[1])}` : ''} ${r.year}`; };
   const cite = (ids) => (ids?.length ? `<p class="fs-cite">${ids.filter((id) => refById[id]).map((id) => `<a href="#ref-${id}" data-ref="${id}" translate="no">${esc(shortRef(refById[id]))}</a>`).join(' · ')}</p>` : '');
   const href = (h) => (h.startsWith('#') || /^https?:/.test(h) ? h : `../${h}`);
 
-  // ── 图：先放一个空壳，滚到跟前再画 ────────────────────────────────────
+  // ── 图：先放一个空壳，滚到跟前再按需载入依赖并画图 ─────────────────────
+  const GEN_BUNDLES = [
+    ['sp-gens.js', 'isotope resolve envelope adducts polymer tof breakdown bars analyzers crossSections peptide elements decay14c depth rovib overtones rotational atrDepth twoD beer jablonski decay kinetics tauc nmr1h epr deer mossbauer'],
+    ['sp-gens2.js', 'hydrogen flame icplines cv rde nyquist titration vandeemter resolution ritable gcms lcms suppression sec chiral tlc gcxgc tga dsc dma tpd pxrd fourier1d xrf moseley exafs saxs eels dls gamma chn bet itc spr'],
+    ['sp-gens3.js', 'ctf eds ewave strips nmr2d karplus p31 sanger helix gel hdx tacticity zimm visc auc melt'],
+    ['sp-practice.js', 'prLines pr2d'],
+  ];
+  const genFile = {};
+  for (const [file, names] of GEN_BUNDLES) for (const n of names.split(' ')) genFile[n] = file;
+  const GEN_MEAS = new Set(['breakdown', 'ritable', 'gcms', 'lcms']);
+  const GEN_ATLAS = new Set(['analyzers', 'flame', 'icplines', 'xrf', 'moseley', 'eds']);
+
+  let refsReady = false, atlasReady = false, practiceReady = false, measReady = false;
+  const ensureRefs = () => loadScript('sp-refs.js', () => !!window.MOLASTRIA_SPECTRA_REFS).then(() => { if (!refsReady && window.MOLASTRIA_SPECTRA_REFS) { refsReady = true; initRefs(); } });
+  const ensureAtlas = () => loadScript('sp-atlas.js', () => !!window.MOLASTRIA_SPECTRA_ATLAS).then(() => { if (!atlasReady && window.MOLASTRIA_SPECTRA_ATLAS) { atlasReady = true; initAtlas(); } });
+  const ensureMeasured = () => loadScript('sp-measured.js', () => !!window.MOLASTRIA_SPECTRA_MEASURED).then(() => { if (!measReady && window.MOLASTRIA_SPECTRA_MEASURED) { measReady = true; initMeasured(); } });
+  const ensurePractice = () => loadScript('sp-practice.js', () => !!window.MOLASTRIA_SPECTRA_PRACTICE).then(() => { if (!practiceReady && window.MOLASTRIA_SPECTRA_PRACTICE) { practiceReady = true; initPractice(); } });
+  const ensureMethodFile = (file, id) => loadScript(file, () => { syncFull(); return !!fullById[id]; }).then(() => syncFull());
+
   const FIGS = [];
   function figHtml(f, title) {
     FIGS.push(f);
     const k = kindOf(f), t = title || f.title;
     return `<figure class="sp-fig" data-kind="${k}" data-fig="${FIGS.length - 1}"><header class="sp-fig-h">${kindTag(k)}${t ? C(T(t), 'b') : ''}</header><div class="sp-view"><p class="sp-wait">${L('滚到这里时开始画……', 'Drawn when scrolled into view…')}</p></div>${f.cap ? `<figcaption translate="no" lang="${lang}">${T(f.cap)}</figcaption>` : ''}</figure>`;
   }
+  function figDeps(f) {
+    const deps = [];
+    if (f.gen) {
+      if (!window.MOLASTRIA_SPECTRA_GENS?.[f.gen]) {
+        const file = genFile[f.gen];
+        if (file === 'sp-gens3.js') {
+          deps.push(loadScript('sp-macro.js', () => !!window.MOLASTRIA_SPECTRA_MACRO).then(() => loadScript('sp-gens3.js', () => !!window.MOLASTRIA_SPECTRA_GENS?.[f.gen])));
+        } else if (file) {
+          deps.push(loadScript(file, () => !!window.MOLASTRIA_SPECTRA_GENS?.[f.gen]));
+        }
+      }
+      if (f.gen === 'epr') { syncFull(); if (!fullById.epr) deps.push(ensureMethodFile('sp-m-mag.js', 'epr')); }
+      if (GEN_MEAS.has(f.gen) && !window.MOLASTRIA_SPECTRA_MEASURED) deps.push(ensureMeasured());
+      if (GEN_ATLAS.has(f.gen) && !window.MOLASTRIA_SPECTRA_ATLAS) deps.push(ensureAtlas());
+    } else {
+      const key = figKey(f);
+      if ((key === 'ms' || key === 'msseries' || key === 'xy') && !window.MOLASTRIA_SPECTRA_MEASURED) deps.push(ensureMeasured());
+    }
+    return deps;
+  }
   function mountFig(el) {
     if (el.dataset.done) return;
     el.dataset.done = '1';
     const f = FIGS[+el.dataset.fig], host = $('.sp-view', el);
     host.setAttribute('translate', 'no'); host.lang = lang;
-    try {
-      const key = figKey(f), view = f.gen ? G[f.gen](f.args || {}) : V[key](f);
-      K.mount(host, view);
-      if (view.pick) host.insertAdjacentHTML('beforeend', `<p class="sp-hint">${L('这张图可以点选或用键盘查看：点击峰，或聚焦谱图后用左右方向键切换峰、按回车或空格看详情。', 'This figure is interactive: click a peak, or focus the plot and use Left/Right Arrow keys with Enter or Space for peak details.')}</p>`);
-    } catch (err) { host.innerHTML = `<p class="sp-wait">${L('这张图没能画出来：', 'This figure could not be drawn: ')}${esc(err.message || err)}</p>`; }
+    const drawNow = () => {
+      try {
+        const key = figKey(f), G = window.MOLASTRIA_SPECTRA_GENS || {}, view = f.gen ? G[f.gen](f.args || {}) : V[key](f);
+        K.mount(host, view);
+        if (view.pick) host.insertAdjacentHTML('beforeend', `<p class="sp-hint">${L('这张图可以点选或用键盘查看：点击峰，或聚焦谱图后用左右方向键切换峰、按回车或空格看详情。', 'This figure is interactive: click a peak, or focus the plot and use Left/Right Arrow keys with Enter or Space for peak details.')}</p>`);
+      } catch (err) { host.innerHTML = `<p class="sp-wait">${L('这张图没能画出来：', 'This figure could not be drawn: ')}${esc(err.message || err)}</p>`; }
+    };
+    const deps = figDeps(f);
+    if (!deps.length) { drawNow(); return; }
+    host.innerHTML = `<p class="sp-wait">${L('正在载入谱图数据……', 'Loading figure data…')}</p>`;
+    Promise.all(deps).then(drawNow, (err) => { host.innerHTML = `<p class="sp-wait">${L('这张图没能画出来：', 'This figure could not be drawn: ')}${esc(err.message || err)}</p>`; });
   }
   const io = 'IntersectionObserver' in window ? new IntersectionObserver((list) => { for (const e of list) if (e.isIntersecting) { io.unobserve(e.target); mountFig(e.target); } }, { rootMargin: '500px 0px' }) : null;
   const arm = (root) => { for (const el of root.querySelectorAll('.sp-fig:not([data-done])')) { if (io) io.observe(el); else mountFig(el); } };
@@ -123,7 +193,7 @@
     }
   }
   const searchIndex = new Map(order.map((m) => {
-    const tellsText = (m.tells || []).map((t) => `${t.zh} ${t.en}`).join(' ');
+    const tellsText = typeof m.tells === 'string' ? m.tells : (m.tells || []).map((t) => `${t.zh} ${t.en}`).join(' ');
     const text = normText(`${m.id} ${m.abbr || ''} ${m.name.zh} ${m.name.en} ${m.one.zh} ${m.one.en} ${famById[m.fam].name.zh} ${famById[m.fam].name.en} ${tellsText}`);
     return [m.id, { text, tokens: extractTokens(text) }];
   }));
@@ -187,8 +257,8 @@
     }
     const groups = D.families.map((f) => [f, list.filter((m) => m.fam === f.id)]).filter(([, l]) => l.length);
     $('#sp-grid').innerHTML = groups.length ? groups.map(([f, l]) => `<section class="sp-fam" data-fam="${f.id}"><header><h3>${C(esc(tx(f.name)))}</h3>${C(T(f.blurb), 'p')}</header><div class="sp-cards">${l.map((m) => {
-      const kinds = [...new Set((m.figs || []).map(kindOf))], isOn = m.id === current;
-      return `<a class="sp-card${isOn ? ' is-on' : ''}" href="#m-${m.id}" data-id="${m.id}"${isOn ? ' aria-current="true"' : ''}><span class="sp-abbr" translate="no">${esc(m.abbr || '')}</span><h4>${C(esc(tx(m.name)))}${m.core ? `<span class="sp-core">${L('常用', 'Core')}</span>` : ''}</h4>${C(T(m.one), 'p')}<span class="sp-card-k">${kinds.map(kindTag).join('')}<span class="sp-n">${L(`${(m.figs || []).length} 张图`, `${(m.figs || []).length} figure${(m.figs || []).length === 1 ? '' : 's'}`)}</span></span></a>`;
+      const kinds = m.figKinds || [...new Set((m.figs || []).map(kindOf))], figCount = m.figCount != null ? m.figCount : (m.figs || []).length, isOn = m.id === current;
+      return `<a class="sp-card${isOn ? ' is-on' : ''}" href="#m-${m.id}" data-id="${m.id}"${isOn ? ' aria-current="true"' : ''}><span class="sp-abbr" translate="no">${esc(m.abbr || '')}</span><h4>${C(esc(tx(m.name)))}${m.core ? `<span class="sp-core">${L('常用', 'Core')}</span>` : ''}</h4>${C(T(m.one), 'p')}<span class="sp-card-k">${kinds.map(kindTag).join('')}<span class="sp-n">${L(`${figCount} 张图`, `${figCount} figure${figCount === 1 ? '' : 's'}`)}</span></span></a>`;
     }).join('')}</div></section>`).join('') : `<div class="sp-empty" translate="no" lang="${lang}"><p>${L('没有符合的方法。换个词，或者清掉筛选。', 'No method matches. Try another word or clear the filter.')}</p><button type="button" class="button primary sp-clear-filter" data-clear-filter>${L('清除筛选', 'Clear filter')}</button></div>`;
   }
   $('#sp-fams').addEventListener('click', (e) => { const b = e.target.closest('button[data-fam]'); if (!b) return; fam = b.dataset.fam; renderGrid(); });
@@ -267,19 +337,44 @@
     if (still || typeof grid.scrollTo !== 'function') grid.scrollTop = targetTop;
     else grid.scrollTo({ top: targetTop, behavior: 'smooth' });
   }
-  function showMethod(id, record, instant = false) {
-    const m = byId[id];
-    if (!m) return false;
-    current = id;
-    const i = order.indexOf(m), prev = order[i - 1], next = order[i + 1], f = famById[m.fam], table = m.table && ATLAS.TABLES.find((t) => t.id === m.table);
+  let methodSeq = 0;
+  function renderMethod(m, seq, record) {
+    const meta = byId[m.id], i = order.indexOf(meta), prev = order[i - 1], next = order[i + 1], f = famById[m.fam];
+    const ATLAS = window.MOLASTRIA_SPECTRA_ATLAS;
+    const table = m.table && ATLAS ? ATLAS.TABLES.find((t) => t.id === m.table) : null;
+    const tableChip = (t) => `<a class="sp-chip" href="#t-${t.id}">${L('速查表：', 'Table: ')}${C(esc(tx(t.title)))}</a>`;
+    const needTable = !!(m.table && !table);
     const nav = `<nav class="sp-pn" aria-label="${L('前后的方法', 'Previous and next method')}">${prev ? `<a class="button" href="#m-${prev.id}"><i class="ico-ext ico-left" aria-hidden="true"></i> ${C(esc(prev.abbr || tx(prev.name)))}</a>` : '<span></span>'}<a class="button" href="#sp-methods">${L('回到目录', 'Back to the catalogue')}</a>${next ? `<a class="button" href="#m-${next.id}">${C(esc(next.abbr || tx(next.name)))} <i class="ico-ext ico-right" aria-hidden="true"></i></a>` : '<span></span>'}</nav>`;
+    const hasRefs = !!window.MOLASTRIA_SPECTRA_REFS;
     $('#sp-method').innerHTML = `<header class="sp-m-h"><p class="sp-m-fam">${C(esc(tx(f.name)))}${m.core ? ` · <span class="sp-core">${L('常用', 'Core')}</span>` : ''}</p><h3 id="sp-m-title"><span class="sp-abbr" translate="no">${esc(m.abbr || '')}</span>${C(esc(tx(m.name)))}${en ? '' : `<span class="sp-m-en" lang="en" translate="no">${esc(m.name.en)}</span>`}</h3>${C(T(m.one), 'p', 'lead')}</header>
       ${(m.figs || []).length ? `<section class="sp-sec sp-figs"><h4>${L('谱图', 'Spectra')}</h4>${m.figs.map((fg) => figHtml(fg)).join('')}</section>` : ''}
       <div class="sp-cols"><div>${block(L('原理', 'How it works'), paras(m.how))}${block(L('坐标轴', 'The axes'), paras([m.axes]))}${block(L('怎样读谱', 'How to read it'), items(m.read, 'ol'))}</div>
       <div>${block(L('能回答什么', 'What it tells you'), items(m.tells))}${block(L('样品', 'Sample'), paras([m.sample]))}${block(L('关键数字', 'Key numbers'), m.nums?.length ? `<dl class="sp-nums" translate="no" lang="${lang}">${m.nums.map(([a, b]) => `<div><dt>${T(a)}</dt><dd>${T(b)}</dd></div>`).join('')}</dl>` : '')}${block(L('常见的坑', 'Pitfalls'), items(m.traps))}</div></div>
-      ${table || m.see?.length ? `<section class="sp-sec sp-see"><h4>${L('接着看', 'See also')}</h4><p class="sp-chips">${table ? `<a class="sp-chip" href="#t-${table.id}">${L('速查表：', 'Table: ')}${C(esc(tx(table.title)))}</a>` : ''}${(m.see || []).map(([h, t]) => `<a class="sp-chip" href="${esc(href(h))}">${C(T(t))}${h.startsWith('#') ? '' : ` ${ext}`}</a>`).join('')}</p></section>` : ''}
-      ${m.refs?.length ? `<section class="sp-sec"><h4>${L('文献', 'References')}</h4>${cite(m.refs)}</section>` : ''}${nav}`;
+      ${table || needTable || m.see?.length ? `<section class="sp-sec sp-see"><h4>${L('接着看', 'See also')}</h4><p class="sp-chips">${table ? tableChip(table) : needTable ? '<span id="sp-m-table-slot"></span>' : ''}${(m.see || []).map(([h, t]) => `<a class="sp-chip" href="${esc(href(h))}">${C(T(t))}${h.startsWith('#') ? '' : ` ${ext}`}</a>`).join('')}</p></section>` : ''}
+      ${m.refs?.length ? `<section class="sp-sec" id="sp-m-refs-slot"><h4>${L('文献', 'References')}</h4>${hasRefs ? cite(m.refs) : `<p class="sp-wait">${L('正在载入文献……', 'Loading references…')}</p>`}</section>` : ''}${nav}`;
     arm($('#sp-method'));
+    if (needTable) {
+      ensureAtlas().then(() => {
+        if (seq !== methodSeq) return;
+        const t = window.MOLASTRIA_SPECTRA_ATLAS?.TABLES.find((x) => x.id === m.table);
+        const slot = document.getElementById('sp-m-table-slot');
+        if (t && slot) slot.outerHTML = tableChip(t);
+      }).catch(() => {});
+    }
+    if (m.refs?.length && !hasRefs) {
+      ensureRefs().then(() => {
+        if (seq !== methodSeq) return;
+        const slot = document.getElementById('sp-m-refs-slot');
+        if (slot) slot.innerHTML = `<h4>${L('文献', 'References')}</h4>${cite(m.refs)}`;
+      }).catch(() => {});
+    }
+    if (record) { try { window.MolAstriaActivity && window.MolAstriaActivity('read'); } catch { /* 记不上不要紧 */ } }
+  }
+  function showMethod(id, record, instant = false) {
+    const meta = byId[id];
+    if (!meta) return false;
+    current = id;
+    const seq = ++methodSeq;
     for (const a of document.querySelectorAll('.sp-card')) {
       const on = a.dataset.id === id;
       a.classList.toggle('is-on', on);
@@ -287,7 +382,19 @@
       else a.removeAttribute('aria-current');
     }
     scrollGridToActive(instant);
-    if (record) { try { window.MolAstriaActivity && window.MolAstriaActivity('read'); } catch { /* 记不上不要紧 */ } }
+    syncFull();
+    if (fullById[id]) {
+      renderMethod(fullById[id], seq, record);
+      return true;
+    }
+    const f = famById[meta.fam];
+    $('#sp-method').innerHTML = `<header class="sp-m-h"><p class="sp-m-fam">${C(esc(tx(f.name)))}${meta.core ? ` · <span class="sp-core">${L('常用', 'Core')}</span>` : ''}</p><h3 id="sp-m-title"><span class="sp-abbr" translate="no">${esc(meta.abbr || '')}</span>${C(esc(tx(meta.name)))}${en ? '' : `<span class="sp-m-en" lang="en" translate="no">${esc(meta.name.en)}</span>`}</h3>${C(T(meta.one), 'p', 'lead')}</header><p class="sp-wait">${L('正在载入方法详解……', 'Loading method details…')}</p>`;
+    ensureMethodFile(meta.file, id).then(() => {
+      if (seq !== methodSeq) return;
+      if (fullById[id]) renderMethod(fullById[id], seq, record);
+    }, (err) => {
+      if (seq === methodSeq) $('#sp-method').innerHTML = `<p class="sp-wait">${L('方法详解没能载入：', 'Could not load method details: ')}${esc(err.message || err)}</p>`;
+    });
     return true;
   }
 
@@ -309,20 +416,20 @@
   renderCase();
 
   // ── 练习题（sp-practice.js）：题目和数据在上，提示和解析折叠在下面 ─────────
-  const PR = window.MOLASTRIA_SPECTRA_PRACTICE;
-  let prId = PR ? PR.problems[0].id : '';
+  let prId = '', prTablist;
   const prTable = (t) => `<div class="sp-scroll"><table class="sp-table" translate="no" lang="${lang}"><thead><tr>${t.cols.map((c) => `<th>${T(c)}</th>`).join('')}</tr></thead><tbody>${t.rows.map((r) => `<tr>${r.map((c, i) => (i ? `<td>${T(c)}</td>` : `<th>${T(c)}</th>`)).join('')}</tr>`).join('')}</tbody></table></div>`;
-  const prStruct = (k, cap) => (PR.svg[k] ? `<figure class="sp-struct">${PR.svg[k]}<figcaption translate="no" lang="${lang}">${T(cap)}</figcaption></figure>` : '');
+  const prStruct = (PR, k, cap) => (PR.svg[k] ? `<figure class="sp-struct">${PR.svg[k]}<figcaption translate="no" lang="${lang}">${T(cap)}</figcaption></figure>` : '');
   const bold = (s) => s.replace(/\*\*(.+?)\*\*/g, '<strong>$1</strong>');
-  // 一维谱（prLines）可以交给 NMRium 自己积分、找峰：那一页按同样的峰位写成 JCAMP-DX（../nmr/nmrium/nmrium-core.js）
   const prNmrium = (p) => {
     const figs = p.figs.map((f, i) => [f, i]).filter(([f]) => f.gen === 'prLines');
     if (!figs.length) return '';
     return `<p class="sp-chips sp-pr-nmrium" translate="no" lang="${lang}"><span class="muted">${L('在 NMRium 里处理（按峰位重画的谱，不是实测）：', 'Process in NMRium (redrawn from the peak positions, not measured):')}</span>${figs.map(([f, i]) => `<a class="sp-chip" data-nmrium="${esc(p.id)}-${i}" href="../nmr/nmrium/index.html#practice=${esc(p.id)}-${i}">${C(T(f.title))} ${ext}</a>`).join('')}<a class="sp-chip" href="../nmr/nmrium/index.html">${L('处理自己的数据', 'Process your own data')} ${ext}</a></p>`;
   };
-  let prTablist;
   function renderPractice() {
+    const PR = window.MOLASTRIA_SPECTRA_PRACTICE;
+    if (!PR) return;
     const p = PR.problems.find((x) => x.id === prId) || PR.problems[0];
+    prId = p.id;
     $('#sp-pr-tabs').innerHTML = PR.problems.map((x) => `<button type="button" class="fs-tab" role="tab" id="pr-${x.id}" data-pr="${x.id}" aria-selected="${x.id === p.id}" tabindex="${x.id === p.id ? '0' : '-1'}" aria-controls="sp-pr-panel"><b translate="no">${L(`第 ${x.no} 题`, `Problem ${x.no}`)}</b>${C(esc(x.formula === '?' ? tx(x.name) : `${x.formula} · ${tx(x.name)}`))}</button>`).join('');
     $('#sp-pr-panel').innerHTML = `<div class="fs-panel sp-pr" role="tabpanel" aria-labelledby="pr-${p.id}">
       <section class="sp-pr-ask"><h3>${L('题目', 'Problem')}</h3><ul translate="no" lang="${lang}">${p.ask.map((a) => `<li>${T(a)}${en ? '' : `<span class="sp-pr-orig" lang="en">${rich(a.en)}</span>`}</li>`).join('')}</ul>
@@ -332,7 +439,7 @@
       <details class="fs-notes sp-pr-more"><summary>${L(`提示（${p.hints.length} 条）`, `Hints (${p.hints.length})`)}</summary><ol translate="no" lang="${lang}">${p.hints.map((h) => `<li>${T(h)}</li>`).join('')}</ol></details>
       <details class="fs-notes sp-pr-more sp-pr-sol"><summary>${L('解析', 'Solution')}</summary>
         <ol class="sp-steps">${p.steps.map((s, i) => `<li><div class="sp-step-t"><span class="sp-step-n">${i + 1}</span><p translate="no" lang="${lang}">${bold(T(s))}</p></div></li>`).join('')}</ol>
-        <div class="sp-pr-structs">${prStruct(p.struct, p.structCap)}${p.struct2 ? prStruct(p.struct2, p.struct2Cap) : ''}</div>
+        <div class="sp-pr-structs">${prStruct(PR, p.struct, p.structCap)}${p.struct2 ? prStruct(PR, p.struct2, p.struct2Cap) : ''}</div>
         <h4>${L('归属', 'Assignment')}</h4>${prTable(p.table)}${p.table2 ? prTable(p.table2) : ''}${p.tableNote ? C(T(p.tableNote), 'p', 'muted') : ''}
         <p class="sp-pr-answer"><strong>${L('答案', 'Answer')}</strong>${C(T(p.answer))}</p>
         ${C(T(p.check), 'p', 'muted')}
@@ -342,13 +449,17 @@
     $('.sp-pr-sol', $('#sp-pr-panel')).addEventListener('toggle', (e) => { if (e.target.open) { try { window.MolAstriaActivity && window.MolAstriaActivity('practice'); } catch { /* 记不上不要紧 */ } } });
     prTablist?.sync();
   }
-  if (PR) {
+  function initPractice() {
+    const PR = window.MOLASTRIA_SPECTRA_PRACTICE;
+    if (!PR) return;
+    if (!prId) prId = PR.problems[0].id;
     $('#sp-practice-intro').innerHTML = C(T(PR.intro));
     $('#sp-practice-source').innerHTML = C(T(PR.source));
     $('#sp-pr-tabs').addEventListener('click', (e) => { const b = e.target.closest('[data-pr]'); if (!b) return; prId = b.dataset.pr; renderPractice(); });
     prTablist = window.MolAstriaA11y?.bindTablist($('#sp-pr-tabs'), { onSelect: (b) => { if (!b?.dataset.pr) return; prId = b.dataset.pr; renderPractice(); } });
     renderPractice();
-  } else $('#sp-practice').hidden = true;
+  }
+  if (window.MOLASTRIA_SPECTRA_PRACTICE) { practiceReady = true; initPractice(); }
 
   // ── 动手实验台 ────────────────────────────────────────────────────────
   $('#sp-lab-list').innerHTML = D.labs.map((l, i) => `<article class="fs-demo sp-lab" id="lab-${l.id}" aria-labelledby="lab-${l.id}-h"><header><p class="fs-demo-n">${L(`实验台 ${i + 1}`, `Bench ${i + 1}`)}</p><h3 id="lab-${l.id}-h">${C(esc(tx(l.title)))}</h3>${C(T(l.intro), 'p', 'muted')}</header>${figHtml(l.fig)}</article>`).join('');
@@ -357,6 +468,7 @@
   // ── 速查表 ────────────────────────────────────────────────────────────
   const cell = (c) => (c == null ? '' : T(c));
   function tableRows(t) {
+    const ATLAS = window.MOLASTRIA_SPECTRA_ATLAS;
     if (!t.compute) return t.rows;
     if (t.compute === 'losses') return t.rows.map(([f, note]) => [chem(f), String(Math.round(M.monoMass(f))), M.monoMass(f).toFixed(4), note]);
     if (t.compute === 'isotopes') return t.els.map((e) => [e, TABLES.isotopes[e].i.filter((x) => x[2] > 0).map(([A, m, ab]) => `${A}${e}: ${m.toFixed(5)} (${(100 * ab).toFixed(ab < 0.001 ? 4 : 2)})`).join(' · ')]);
@@ -368,26 +480,37 @@
     return [];
   }
   const tableHtml = (t) => `<div class="sp-scroll"><table class="sp-table" translate="no" lang="${lang}"><thead><tr>${t.cols.map((c) => `<th>${cell(c)}</th>`).join('')}</tr></thead><tbody>${tableRows(t).map((r) => `<tr>${r.map((c, i) => (i ? `<td>${cell(c)}</td>` : `<th>${cell(c)}</th>`)).join('')}</tr>`).join('')}</tbody></table></div>`;
-  $('#sp-atlas-list').innerHTML = ATLAS.TABLES.map((t) => `<details class="sp-atlas-item" id="t-${t.id}"><summary>${C(esc(tx(t.title)), 'b')}<span class="sp-n">${C(esc(tx(famById[t.fam].name)))}${t.compute && !['analyzers', 'alines', 'xlines'].includes(t.compute) ? ` · ${L('现算', 'computed live')}` : ''}</span></summary>${C(T(t.note), 'p', 'muted')}<div class="sp-atlas-body"></div></details>`).join('');
-  const fillTable = (d) => { const body = $('.sp-atlas-body', d); if (!body.firstChild) body.innerHTML = tableHtml(ATLAS.TABLES.find((t) => `t-${t.id}` === d.id)); };
-  for (const d of document.querySelectorAll('.sp-atlas-item')) d.addEventListener('toggle', () => { if (d.open) fillTable(d); });
+  const fillTable = (d) => { const ATLAS = window.MOLASTRIA_SPECTRA_ATLAS, body = $('.sp-atlas-body', d); if (ATLAS && body && !body.firstChild) body.innerHTML = tableHtml(ATLAS.TABLES.find((t) => `t-${t.id}` === d.id)); };
+  function initAtlas() {
+    const ATLAS = window.MOLASTRIA_SPECTRA_ATLAS;
+    if (!ATLAS) return;
+    $('#sp-atlas-list').innerHTML = ATLAS.TABLES.map((t) => `<details class="sp-atlas-item" id="t-${t.id}"><summary>${C(esc(tx(t.title)), 'b')}<span class="sp-n">${C(esc(tx(famById[t.fam].name)))}${t.compute && !['analyzers', 'alines', 'xlines'].includes(t.compute) ? ` · ${L('现算', 'computed live')}` : ''}</span></summary>${C(T(t.note), 'p', 'muted')}<div class="sp-atlas-body"></div></details>`).join('');
+    for (const d of document.querySelectorAll('.sp-atlas-item')) d.addEventListener('toggle', () => { if (d.open) fillTable(d); });
+  }
+  if (window.MOLASTRIA_SPECTRA_ATLAS) { atlasReady = true; initAtlas(); }
 
   // ── 数据来源 ──────────────────────────────────────────────────────────
   $('#sp-ledger-intro').innerHTML = C(T(D.ledger.intro));
   $('#sp-ledger-grid').innerHTML = D.ledger.items.map((it) => `<article class="fs-theory sp-ledger"><h3>${C(T(it.title))}</h3><p class="fs-theory-meta">${kindTag(it.kind)}</p>${C(T(it.text), 'p')}</article>`).join('');
   $('#sp-unverified').innerHTML = `<h3>${C(T(D.ledger.unverified.title))}</h3>${C(T(D.ledger.unverified.intro), 'p')}${items(D.ledger.unverified.items)}`;
-  if (MEAS) {
+  function initMeasured() {
+    const MEAS = window.MOLASTRIA_SPECTRA_MEASURED;
+    if (!MEAS) return;
     const src = MEAS.sources.massbank;
-    $('.sp-records summary').textContent = L(`${Object.keys(MEAS.ms).length} 张实测质谱的记录清单（MassBank，${src.date} 的版本）`, `The ${Object.keys(MEAS.ms).length} measured mass spectra, record by record (MassBank, version of ${src.date})`);
+    const sum = $('.sp-records summary');
+    if (sum) sum.textContent = L(`${Object.keys(MEAS.ms).length} 张实测质谱的记录清单（MassBank，${src.date} 的版本）`, `The ${Object.keys(MEAS.ms).length} measured mass spectra, record by record (MassBank, version of ${src.date})`);
     $('#sp-records').innerHTML = `<thead><tr>${[L('化合物', 'Compound'), L('分子式', 'Formula'), L('仪器与类型', 'Instrument and type'), L('记录', 'Record'), L('作者', 'Authors'), L('许可证', 'Licence')].map((h) => `<th>${h}</th>`).join('')}</tr></thead><tbody translate="no">${Object.entries(MEAS.ms).map(([id, r]) => `<tr><th>${esc(MS.msName(id))}</th><td>${chem(r.formula)}</td><td>${esc(r.inst || '')}${r.type ? ` · ${esc(r.type)}` : ''}${r.ce ? ` · CE ${esc(r.ce)}` : ''}</td><td><a href="${esc(src.record + r.acc)}" target="_blank" rel="noopener noreferrer">${esc(r.acc)}</a></td><td>${esc(r.authors)}</td><td>${esc(r.lic)}</td></tr>`).join('')}</tbody>`;
   }
+  if (window.MOLASTRIA_SPECTRA_MEASURED) { measReady = true; initMeasured(); }
+  const recDetails = $('.sp-records');
+  if (recDetails) recDetails.addEventListener('toggle', () => { if (recDetails.open && !measReady) ensureMeasured(); });
 
   // ── 文献 ──────────────────────────────────────────────────────────────
   const areaSel = $('#sp-lib-area'), sortSel = $('#sp-lib-sort'), areaName = (a) => (famById[a] ? tx(famById[a].name) : L('量化计算方法', 'Computational methods'));
-  areaSel.insertAdjacentHTML('beforeend', [...D.families.map((f) => f.id), 'calc'].filter((a) => REFS.refs.some((r) => r.area === a)).map((a) => `<option value="${a}" translate="no" lang="${lang}">${esc(areaName(a))}</option>`).join(''));
-  $('#sp-lib-intro').innerHTML = L(`共 ${REFS.refs.length} 篇：各种方法的原始论文、综述和标准教材里引用最多的工作。每篇的题目、年份、卷期按 DOI 在 OpenAlex 核对（核对日期 ${REFS.checked}）；没能核对上的列在“数据来源与核对”里。`, `${REFS.refs.length} entries: the original papers, reviews and most-cited works for each method. Title, year and volume were checked by DOI against OpenAlex (checked ${REFS.checked}); anything that could not be confirmed is listed under “Data sources and checks”.`);
   let libRefs = [];
   function renderRefs() {
+    const REFS = window.MOLASTRIA_SPECTRA_REFS;
+    if (!REFS) return;
     const a = areaSel.value, desc = sortSel.value === 'year-desc';
     const list = REFS.refs.filter((r) => !a || r.area === a).sort((x, y) => (desc ? y.year - x.year : x.year - y.year) || x.id.localeCompare(y.id));
     libRefs = list;
@@ -396,8 +519,39 @@
     $('#sp-refs').innerHTML = list.map((r) => `<li class="fs-ref" id="ref-${r.id}"><span translate="no">${esc(r.authors)} (${r.year}). <span class="fs-ref-title">${esc(r.title)}</span>. <i>${esc(r.journal)}</i>${r.vol ? ` ${esc(r.vol)}` : ''}${r.pages ? `, ${esc(r.pages)}` : ''}.</span>
       <div class="fs-ref-meta"><span translate="no" lang="${lang}">${esc(areaName(r.area))}</span>${r.doi ? `<a href="https://doi.org/${esc(r.doi)}" target="_blank" rel="noopener noreferrer" translate="no">doi:${esc(r.doi)} ${ext}</a>` : ''}</div></li>`).join('');
   }
-  areaSel.addEventListener('change', renderRefs); sortSel.addEventListener('change', renderRefs);
-  renderRefs();
+  function initRefs() {
+    const REFS = window.MOLASTRIA_SPECTRA_REFS;
+    if (!REFS) return;
+    refById = Object.fromEntries(REFS.refs.map((r) => [r.id, r]));
+    areaSel.insertAdjacentHTML('beforeend', [...D.families.map((f) => f.id), 'calc'].filter((a) => REFS.refs.some((r) => r.area === a)).map((a) => `<option value="${a}" translate="no" lang="${lang}">${esc(areaName(a))}</option>`).join(''));
+    $('#sp-lib-intro').innerHTML = L(`共 ${REFS.refs.length} 篇：各种方法的原始论文、综述和标准教材里引用最多的工作。每篇的题目、年份、卷期按 DOI 在 OpenAlex 核对（核对日期 ${REFS.checked}）；没能核对上的列在“数据来源与核对”里。`, `${REFS.refs.length} entries: the original papers, reviews and most-cited works for each method. Title, year and volume were checked by DOI against OpenAlex (checked ${REFS.checked}); anything that could not be confirmed is listed under “Data sources and checks”.`);
+    renderRefs();
+  }
+  areaSel.addEventListener('change', () => (refsReady ? renderRefs() : ensureRefs().then(renderRefs)));
+  sortSel.addEventListener('change', () => (refsReady ? renderRefs() : ensureRefs().then(renderRefs)));
+  if (window.MOLASTRIA_SPECTRA_REFS) { refsReady = true; initRefs(); }
+
+  // ── 折叠区按视野懒加载（提前 500px 触发） ─────────────────────────────
+  const lazySections = [
+    ['sp-practice', () => !practiceReady, ensurePractice],
+    ['sp-atlas', () => !atlasReady, ensureAtlas],
+    ['sp-ledger', () => !measReady, ensureMeasured],
+    ['sp-library', () => !refsReady, ensureRefs],
+  ];
+  if ('IntersectionObserver' in window) {
+    const secIo = new IntersectionObserver((list) => {
+      for (const e of list) {
+        if (!e.isIntersecting) continue;
+        secIo.unobserve(e.target);
+        const item = lazySections.find(([id]) => id === e.target.id);
+        if (item && item[1]()) item[2]().catch(() => {});
+      }
+    }, { rootMargin: '500px 0px' });
+    for (const [id, need] of lazySections) {
+      const el = document.getElementById(id);
+      if (el && need()) secIo.observe(el);
+    }
+  }
 
   // ── 地址里的 #… ───────────────────────────────────────────────────────
   const scrollTo = (el, instant = false) => { if (!el) return; const still = instant || matchMedia('(prefers-reduced-motion: reduce)').matches; el.scrollIntoView({ behavior: still ? 'instant' : 'smooth', block: 'start' }); };
@@ -437,15 +591,38 @@
       if (showMethod(id, record, initial)) scheduleScroll($('#sp-reader'), initial, () => scrollGridToActive(initial));
       return;
     }
-    if (h.startsWith('t-')) { const d = document.getElementById(h); if (d) { d.open = true; fillTable(d); scheduleScroll(d, initial); } return; }
-    if (h.startsWith('case-')) { if (D.cases.some((c) => `case-${c.id}` === h)) { caseId = h.slice(5); renderCase(); scheduleScroll($('#sp-cases'), initial); } return; }
-    if (h.startsWith('pr-')) { if (PR && PR.problems.some((p) => `pr-${p.id}` === h)) { prId = h.slice(3); renderPractice(); scheduleScroll($('#sp-practice'), initial); } return; }
-    if (h.startsWith('ref-')) {
-      if (!document.getElementById(h)) { areaSel.value = ''; renderRefs(); }
-      const el = document.getElementById(h);
-      if (el) scheduleScroll(el, initial, () => { el.classList.add('flash'); setTimeout(() => el.classList.remove('flash'), 2400); });
+    if (h.startsWith('t-')) {
+      const openTable = () => { const d = document.getElementById(h); if (d) { d.open = true; fillTable(d); scheduleScroll(d, initial); } };
+      if (atlasReady) openTable(); else ensureAtlas().then(openTable).catch(() => {});
       return;
     }
+    if (h.startsWith('case-')) { if (D.cases.some((c) => `case-${c.id}` === h)) { caseId = h.slice(5); renderCase(); scheduleScroll($('#sp-cases'), initial); } return; }
+    if (h.startsWith('pr-')) {
+      const openPr = () => { const PR = window.MOLASTRIA_SPECTRA_PRACTICE, found = PR && PR.problems.find((p) => `pr-${p.id}` === h || `pr-${p.no}` === h); if (found) { prId = found.id; renderPractice(); scheduleScroll($('#sp-practice'), initial); } };
+      if (practiceReady) openPr(); else ensurePractice().then(openPr).catch(() => {});
+      return;
+    }
+    if (h.startsWith('ref-')) {
+      const openRef = () => {
+        if (!document.getElementById(h)) { areaSel.value = ''; renderRefs(); }
+        const el = document.getElementById(h);
+        if (el) scheduleScroll(el, initial, () => { el.classList.add('flash'); setTimeout(() => el.classList.remove('flash'), 2400); });
+      };
+      if (refsReady) openRef(); else ensureRefs().then(openRef).catch(() => {});
+      return;
+    }
+    if (h.startsWith('lab-')) {
+      const el = document.getElementById(h);
+      if (el) {
+        for (const fg of el.querySelectorAll('.sp-fig:not([data-done])')) { if (io) io.unobserve(fg); mountFig(fg); }
+        scheduleScroll(el, initial);
+      }
+      return;
+    }
+    if (h === 'sp-ledger' && !measReady) ensureMeasured().catch(() => {});
+    else if (h === 'sp-atlas' && !atlasReady) ensureAtlas().catch(() => {});
+    else if (h === 'sp-practice' && !practiceReady) ensurePractice().catch(() => {});
+    else if (h === 'sp-library' && !refsReady) ensureRefs().catch(() => {});
     if (h) { const el = document.getElementById(h); if (el) scheduleScroll(el, initial); }
   }
   let fromPop = false;

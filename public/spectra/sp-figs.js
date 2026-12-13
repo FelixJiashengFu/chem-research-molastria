@@ -3,20 +3,22 @@
 // 每种图是一个“视图”（控件 + draw），由 sp-plot.js 的 mount 装进页面。交互演示在 sp-gens.js。
 (() => {
   const K = window.MOLASTRIA_SPECTRA_KIT, M = window.MOLASTRIA_SPECTRA_MODELS, D = window.MOLASTRIA_SPECTRA;
-  const MEAS = window.MOLASTRIA_SPECTRA_MEASURED || { ms: {}, xy: {}, sources: {} }, COMP = window.MOLASTRIA_SPECTRA_COMPUTED || { vib: {}, uv: {} }, MARKS = window.MOLASTRIA_SPECTRA_MSMARKS || {};
+  const getMeas = () => window.MOLASTRIA_SPECTRA_MEASURED || { ms: {}, xy: {}, sources: {} };
+  const getMarks = () => window.MOLASTRIA_SPECTRA_MSMARKS || {};
+  const COMP = window.MOLASTRIA_SPECTRA_COMPUTED || { vib: {}, uv: {} };
   if (!K || !M || !D) return;
   const { L, tx, esc, num, fix, chem, ctl } = K;
   const ext = '<i class="ico-ext" aria-hidden="true"></i>';
   const V = {};
 
   // ── 实测质谱 ──────────────────────────────────────────────────────────
-  const msName = (id) => { const r = MEAS.ms[id]; if (!r) return id; const n = r.names[r.names.length > 1 && /^[a-z]/.test(r.names[0]) && r.names[1].length < r.names[0].length ? 1 : 0]; return `${n.charAt(0).toUpperCase()}${n.slice(1)} · ${chem(r.formula)}${r.ms === 'MS2' ? ` · MS²${r.ce ? ` (CE ${r.ce})` : ''}` : ` · ${r.ion || r.type}`}`; };
+  const msName = (id) => { const r = getMeas().ms[id]; if (!r) return id; const n = r.names[r.names.length > 1 && /^[a-z]/.test(r.names[0]) && r.names[1].length < r.names[0].length ? 1 : 0]; return `${n.charAt(0).toUpperCase()}${n.slice(1)} · ${chem(r.formula)}${r.ms === 'MS2' ? ` · MS²${r.ce ? ` (CE ${r.ce})` : ''}` : ` · ${r.ion || r.type}`}`; };
   const msDec = (r) => (/QFT|ITFT|QTOF/.test(r.type) ? 4 : 0);
   function msPlot(id, o = {}) {
-    const r = MEAS.ms[id], top = Math.max(...r.peaks.map((p) => p[1])), dec = msDec(r);
+    const r = getMeas().ms[id], top = Math.max(...r.peaks.map((p) => p[1])), dec = msDec(r);
     const sticks = r.peaks.map(([mz, i]) => ({ x: mz, y: (100 * i) / top, tip: `m/z ${mz.toFixed(4)} · ${fix((100 * i) / top, 1)} %` }));
     const used = new Set();
-    for (const [m, text] of MARKS[id] || []) {
+    for (const [m, text] of getMarks()[id] || []) {
       const near = sticks.filter((s) => Math.abs(s.x - m) <= 0.3).sort((a, b) => b.y - a.y)[0];
       if (near && !used.has(near)) { near.label = `${dec ? near.x.toFixed(dec) : Math.round(near.x)} ${text}`; near.c = 1; used.add(near); }
     }
@@ -30,7 +32,7 @@
     return p;
   }
   function msOut(id) {
-    const r = MEAS.ms[id], out = [[L('化合物', 'Compound'), `${r.names[0]} · ${chem(r.formula)}`], [L('单同位素质量', 'Monoisotopic mass'), `${r.mass.toFixed(4)} Da`]];
+    const r = getMeas().ms[id], out = [[L('化合物', 'Compound'), `${r.names[0]} · ${chem(r.formula)}`], [L('单同位素质量', 'Monoisotopic mass'), `${r.mass.toFixed(4)} Da`]];
     out.push([L('仪器', 'Instrument'), `${r.inst}${r.res ? ` · R ≈ ${r.res}` : ''}`]);
     out.push([L('电离', 'Ionisation'), `${r.ion || r.type}${r.mode ? ` (${r.mode === 'POSITIVE' ? L('正离子', 'positive') : L('负离子', 'negative')})` : ''}${r.matrix ? ` · ${L('基质', 'matrix')} ${r.matrix}` : ''}`]);
     if (r.prec) out.push([L('母离子', 'Precursor'), `${r.adduct || ''} m/z ${r.prec.toFixed(4)}${r.ce ? ` · ${r.frag || 'CID'} ${L('碰撞能量', 'collision energy')} ${r.ce}` : r.frag ? ` · ${r.frag}` : ''}`]);
@@ -38,16 +40,16 @@
     if (r.ri != null) out.push([L('保留指数', 'Retention index'), `${r.ri}`]);
     return out;
   }
-  const msSrc = (id) => { const r = MEAS.ms[id]; return `<p class="sp-src">${L('数据', 'Data')}: MassBank <a href="${esc(MEAS.sources.massbank.record + r.acc)}" target="_blank" rel="noopener noreferrer">${esc(r.acc)} ${ext}</a> · ${esc(r.authors)} · ${L('许可证', 'licence')} ${esc(r.lic)}${r.of ? ` · ${L(`这条记录有 ${r.of} 个峰，这里画最强的 ${r.peaks.length} 个`, `this record has ${r.of} peaks; the ${r.peaks.length} strongest are drawn`)}` : ''}</p>`; };
+  const msSrc = (id) => { const MEAS = getMeas(), r = MEAS.ms[id]; return `<p class="sp-src">${L('数据', 'Data')}: MassBank <a href="${esc(MEAS.sources.massbank.record + r.acc)}" target="_blank" rel="noopener noreferrer">${esc(r.acc)} ${ext}</a> · ${esc(r.authors)} · ${L('许可证', 'licence')} ${esc(r.lic)}${r.of ? ` · ${L(`这条记录有 ${r.of} 个峰，这里画最强的 ${r.peaks.length} 个`, `this record has ${r.of} peaks; the ${r.peaks.length} strongest are drawn`)}` : ''}</p>`; };
   V.ms = (f) => {
-    const ids = (f.pick || [f.ms]).filter((id) => MEAS.ms[id]);
+    const MEAS = getMeas(), ids = (f.pick || [f.ms]).filter((id) => MEAS.ms[id]);
     return {
       ctl: ids.length > 1 ? [ctl.select('id', L('实测记录', 'Measured record'), ids.map((id) => [id, msName(id)]), f.ms)] : [],
       draw: (s) => { const id = s.id || f.ms; return { plots: [msPlot(id, { overlay: f.overlay })], out: msOut(id), html: msSrc(id) }; },
     };
   };
   V.msseries = (f) => {
-    const ids = f.msseries.filter((id) => MEAS.ms[id]), also = (f.also || []).filter((id) => MEAS.ms[id]);
+    const MEAS = getMeas(), ids = f.msseries.filter((id) => MEAS.ms[id]), also = (f.also || []).filter((id) => MEAS.ms[id]);
     const hi = Math.max(...[...ids, ...also].flatMap((id) => MEAS.ms[id].peaks.map((p) => p[0])));
     const defs = [];
     if (also.length) defs.push(ctl.seg('which', L('化合物', 'Compound'), [['', MEAS.ms[ids[0]].names[0]], ...also.map((id) => [id, MEAS.ms[id].names[0]])], ''));
@@ -58,7 +60,7 @@
   // ── 实测的 xy 谱 ──────────────────────────────────────────────────────
   V.xy = (f) => ({
     draw: () => {
-      const r = MEAS.xy[f.xy];
+      const r = getMeas().xy[f.xy];
       return { plots: [{ series: [{ xs: r.x, ys: r.y, c: 0 }], rev: f.rev, xl: f.xl, yl: f.yl, marks: (f.marks || []).map(([x, t]) => [x, t]), h: 300 }],
         html: `<p class="sp-src">${L('数据', 'Data')}: ${esc(r.what)} · ${esc(r.by)} · ${esc(r.from)} · ${L('许可证', 'licence')} ${esc(r.lic)}${r.doi ? ` · <a href="https://doi.org/${esc(r.doi)}" target="_blank" rel="noopener noreferrer">doi:${esc(r.doi)} ${ext}</a>` : ''}</p>` };
     },

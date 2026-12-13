@@ -2,11 +2,10 @@
 // 谱图馆 · 交互演示（上）：质谱、振动与电子光谱、磁共振。每个演示是一个“视图”（控件 + draw），数学全部在 sp-models.js。
 // 其余的（色谱、X 射线、原子光谱、热分析、电化学和其他方法）在 sp-gens2.js。
 (() => {
-  const K = window.MOLASTRIA_SPECTRA_KIT, M = window.MOLASTRIA_SPECTRA_MODELS, D = window.MOLASTRIA_SPECTRA, ATLAS = window.MOLASTRIA_SPECTRA_ATLAS, TABLES = window.MOLASTRIA_SPECTRA_TABLES;
-  const MEAS = window.MOLASTRIA_SPECTRA_MEASURED || { ms: {} };
+  const K = window.MOLASTRIA_SPECTRA_KIT, M = window.MOLASTRIA_SPECTRA_MODELS, D = window.MOLASTRIA_SPECTRA, TABLES = window.MOLASTRIA_SPECTRA_TABLES;
   if (!K || !M || !D) return;
   const { L, tx, esc, num, fix, chem, ctl } = K;
-  const G = (window.MOLASTRIA_SPECTRA_GENS = {});
+  const G = (window.MOLASTRIA_SPECTRA_GENS = window.MOLASTRIA_SPECTRA_GENS || {});
   const lin = (a, b, n) => Array.from({ length: n }, (_, i) => a + ((b - a) * i) / (n - 1));
   const logs = (a, b, n) => lin(Math.log10(a), Math.log10(b), n).map((v) => 10 ** v);
   const gauss = (x, x0, fwhm) => Math.exp((-4 * Math.LN2 * (x - x0) ** 2) / (fwhm * fwhm));
@@ -101,6 +100,7 @@
 
   G.breakdown = (a) => ({
     draw: () => {
+      const MEAS = window.MOLASTRIA_SPECTRA_MEASURED || { ms: {} };
       const recs = a.ids.map((id) => MEAS.ms[id]).filter(Boolean), series = [], pts = [];
       a.ions.forEach(([mz, label], i) => {
         const ys = recs.map((r) => { const tot = r.peaks.reduce((x, p) => x + p[1], 0); return (100 * r.peaks.filter((p) => Math.abs(p[0] - mz) < 0.01).reduce((x, p) => x + p[1], 0)) / tot; }), xs = recs.map((r) => +r.ce);
@@ -111,7 +111,7 @@
   });
 
   G.bars = (a) => ({ draw: () => ({ plots: [{ html: K.barChart(a) }] }) });
-  G.analyzers = () => ({ draw: () => ({ plots: [{ html: K.barChart({ log: true, xl: L('分辨本领 m/Δm（半高宽定义，对数刻度）', 'resolving power m/Δm (FWHM definition, log scale)'), rows: ATLAS.ANALYZERS.map((z) => [z.name, z.R[0], z.R[1]]) }) }] }) });
+  G.analyzers = () => ({ draw: () => ({ plots: [{ html: K.barChart({ log: true, xl: L('分辨本领 m/Δm（半高宽定义，对数刻度）', 'resolving power m/Δm (FWHM definition, log scale)'), rows: window.MOLASTRIA_SPECTRA_ATLAS.ANALYZERS.map((z) => [z.name, z.R[0], z.R[1]]) }) }] }) });
   G.crossSections = () => ({ draw: () => ({ plots: [{ html: K.barChart({ log: true, xl: L('每个分子的截面（cm²，对数刻度）', 'cross-section per molecule (cm², log scale)'), rows: [
     [L('紫外–可见吸收（强发色团）', 'UV–visible absorption (strong chromophore)'), 1e-17, 1e-15], [L('荧光（吸收 × 量子产率）', 'Fluorescence (absorption × quantum yield)'), 1e-18, 1e-16], [L('表面增强拉曼（热点里）', 'Surface-enhanced Raman (in hot spots)'), 1e-21, 1e-16],
     [L('红外吸收', 'Infrared absorption'), 1e-21, 1e-18], [L('共振拉曼', 'Resonance Raman'), 1e-26, 1e-23], [L('Rayleigh 散射', 'Rayleigh scattering'), 1e-27, 1e-25], [L('普通拉曼', 'Ordinary Raman'), 1e-31, 1e-28]] }) }] }) });
