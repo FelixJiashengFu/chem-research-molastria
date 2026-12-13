@@ -45,7 +45,7 @@ function Move-Radar {
   for ($i = 0; $i -lt 20 -and (Test-Port); $i++) { Start-Sleep -Milliseconds 500 }
   if (Test-Port) { Write-Warning 'PreprintRadar holds port 8765 and did not quit; close it from its tray icon and start this again.'; return $false }
   # only the packaged app is started again (a development copy under deno is the developer's to restart)
-  if ($exe -and (Split-Path $exe -Leaf) -eq 'PreprintRadar.exe') { Start-Process $exe -ArgumentList '--background', '--port=8766' }
+  if ($exe -and (Split-Path $exe -Leaf) -eq 'PreprintRadar.exe') { Start-Process $exe -ArgumentList '--background', '--port=8766' -WindowStyle Hidden }
   Write-Host 'PreprintRadar was on port 8765; it now runs on 8766.'
   return $true
 }
@@ -68,20 +68,78 @@ if ($MaceMpModel) { $extra += @('--mace-mp-model', $MaceMpModel) }
 if ($DbcataPython -and $DbcataDir) { $extra += @('--dbcata-python', $DbcataPython, '--dbcata-dir', $DbcataDir) }
 elseif ($DbcataPython -or $DbcataDir) { Write-Warning 'DBCata needs both -DbcataPython and -DbcataDir; it stays off.' }
 
-function Start-Tunnel { Start-Process $cloudflared -ArgumentList 'tunnel', 'run', $Tunnel -PassThru -WindowStyle Minimized }
+# Run in a separate, in-process PowerShell runspace. A foreground Python server can stay
+# alive for weeks, so checking the tunnel only between Python launches misses outages.
+function Watch-MolAstriaTunnel {
+  param($Exe, $Name, $Folder, $Restart, $Stop)
+  function Write-TunnelNote([string]$Message) {
+    $line = "$(Get-Date -Format 'yyyy-MM-dd HH:mm:ss')  Tunnel: $Message"
+    Add-Content -LiteralPath (Join-Path $Folder 'keepalive.log') -Value $line -Encoding UTF8 -ErrorAction SilentlyContinue
+  }
+  $outLog = Join-Path $Folder 'cloudflared.out.log'
+  $errLog = Join-Path $Folder 'cloudflared.err.log'
+  $filter = "Name = '" + ([IO.Path]::GetFileName($Exe) -replace "'", "''") + "'"
+  $pattern = '\btunnel\s+.*\brun\s+"?' + [regex]::Escape($Name) + '"?\s*$'
+  $delay = 5
+  $owned = $null
+  try {
+    while (-not $Stop.WaitOne(0)) {
+      # Respect an independently started connector for this named tunnel. Never stop it,
+      # nor include its command line or any credentials in the supervisor log.
+      $other = Get-CimInstance Win32_Process -Filter $filter -OperationTimeoutSec 5 -ErrorAction SilentlyContinue |
+        Where-Object { $_.CommandLine -match $pattern } | Select-Object -First 1 -ExpandProperty ProcessId
+      if ($other) {
+        if (-not $Restart -or $Stop.WaitOne(10000)) { break }
+        continue
+      }
+      if ($Stop.WaitOne(0)) { break }
+      $start = Get-Date
+      try {
+        $owned = Start-Process -FilePath $Exe -ArgumentList 'tunnel', '--loglevel', 'error', 'run', ('"' + $Name + '"') -WindowStyle Hidden -PassThru -RedirectStandardOutput $outLog -RedirectStandardError $errLog -ErrorAction Stop
+        Write-TunnelNote "started process $($owned.Id)."
+        while (-not $owned.HasExited) { if ($Stop.WaitOne(1000)) { return } }
+        Write-TunnelNote "process $($owned.Id) exited with code $($owned.ExitCode)."
+        $owned.Dispose()
+        $owned = $null
+      } catch {
+        if ($owned) { throw }  # a live process must be cleaned up, never launch a second one
+        Write-TunnelNote 'launch failed. Check cloudflared and the local log folder.'
+      }
+      if (-not $Restart) { break }
+      if (((Get-Date) - $start).TotalSeconds -ge 120) { $delay = 5 }
+      Write-TunnelNote "retrying in $delay s."
+      if ($Stop.WaitOne($delay * 1000)) { break }
+      $delay = [Math]::Min(120, $delay * 2)
+    }
+  } finally {
+    if ($owned) {
+      try { if (-not $owned.HasExited) { $owned.Kill(); [void]$owned.WaitForExit(3000) } }
+      catch [InvalidOperationException] { }  # exited during shutdown
+      finally { $owned.Dispose() }
+    }
+  }
+}
 function Write-Note([string]$Text) {
   $line = "$(Get-Date -Format 'yyyy-MM-dd HH:mm:ss')  $Text"
   Write-Host $line
   if ($KeepAlive) { Add-Content -Path (Join-Path $PSScriptRoot 'keepalive.log') -Value $line -Encoding UTF8 }
 }
 
-$tunnelProcess = Start-Tunnel
-Write-Host "Tunnel $Tunnel started (process $($tunnelProcess.Id)). Starting the model service; close this window to stop both."
-if ($KeepAlive) { Write-Note 'Started with -KeepAlive.' }
+if ($Tunnel -notmatch '^[a-zA-Z0-9][a-zA-Z0-9_. -]*$') { throw 'Pass a named Cloudflare tunnel or its UUID.' }
+# Serialize simultaneous launches, including the interval before Python binds its local port.
+$lease = [Threading.Mutex]::new($false, 'Local\MolAstria-UMA-8765')
+try { $locked = $lease.WaitOne(0) } catch [Threading.AbandonedMutexException] { $locked = $true }
+if (-not $locked) { $lease.Dispose(); Write-Host 'The model launcher is already active.'; exit 0 }
+$stop = [Threading.ManualResetEvent]::new($false)
+$watch = [PowerShell]::Create()
+$pending = $null
 $quick = 0  # how many times in a row the service stopped within two minutes of starting
 try {
+  [void]$watch.AddScript(${function:Watch-MolAstriaTunnel}.ToString()).AddArgument($cloudflared).AddArgument($Tunnel).AddArgument($PSScriptRoot).AddArgument([bool]$KeepAlive).AddArgument($stop)
+  $pending = $watch.BeginInvoke()
+  Write-Host 'Starting the tunnel and model service. Close this window to stop both.'
+  if ($KeepAlive) { Write-Note 'Started with -KeepAlive.' }
   while ($true) {
-    if ($tunnelProcess.HasExited) { Write-Note 'The tunnel had stopped; starting it again.'; $tunnelProcess = Start-Tunnel }
     # after a crash PreprintRadar may have started meanwhile and taken the port
     if ($KeepAlive -and (Test-Port) -and (Move-Radar)) { Write-Note 'PreprintRadar had taken port 8765; moved it to 8766.' }
     $began = Get-Date
@@ -98,6 +156,12 @@ try {
     Start-Sleep -Seconds $wait
   }
 } finally {
-  Stop-Process -Id $tunnelProcess.Id -ErrorAction SilentlyContinue
+  [void]$stop.Set()
+  try { if ($pending) { [void]$watch.EndInvoke($pending) } } finally {
+    $watch.Dispose()
+    $stop.Dispose()
+    $lease.ReleaseMutex()
+    $lease.Dispose()
+  }
   Write-Host 'Model service and tunnel stopped.'
 }
