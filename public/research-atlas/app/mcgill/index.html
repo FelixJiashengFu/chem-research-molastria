@@ -27,7 +27,8 @@ aside{background:var(--panel);overflow:auto;padding:12px 14px;border-right:1px s
 aside.right{border-right:0;border-left:1px solid var(--line)}
 #graph{position:relative;background:var(--canvas)}
 h3{font-size:12px;text-transform:uppercase;letter-spacing:.06em;color:var(--muted);margin:14px 0 6px}
-label{display:flex;align-items:center;gap:6px;margin:3px 0;cursor:pointer}
+label{display:flex;align-items:center;gap:6px;min-height:24px;margin:3px 0;cursor:pointer}
+label input[type=checkbox]{min-width:24px;min-height:24px;width:24px;height:24px;margin:0;padding:4px;accent-color:var(--accent);flex:none}
 .dot{width:10px;height:10px;border-radius:50%;display:inline-block;flex:none}
 input[type=search]{width:100%;padding:7px 9px;border:1px solid var(--line);border-radius:8px;background:var(--bg);color:var(--ink)}
 #sugg{list-style:none;margin:4px 0 0;padding:0;max-height:220px;overflow:auto}
@@ -65,14 +66,14 @@ footer{height:34px;padding:8px 16px;font-size:11.5px;color:var(--muted);border-t
   <button id="themeBtn" title="切换明暗">◐</button>
 </header>
 <main>
-  <aside>
+  <aside tabindex="0" aria-label="筛选面板">
     <div id="desc"></div>
     <div id="stats"></div>
     <h3>搜索教授 / 主题</h3>
-    <input id="q" type="search" placeholder="例如 Darmon、Kaspi、Green Chemistry…">
+    <input id="q" type="search" aria-label="搜索教授或主题" placeholder="例如 Darmon、Kaspi、Green Chemistry…">
     <ul id="sugg"></ul>
-    <h3>着色</h3>
-    <select id="colorBy">
+    <h3><label for="colorBy">着色</label></h3>
+    <select id="colorBy" aria-label="着色方式">
       <option value="dept">按院系</option>
       <option value="community">按研究社群（Louvain）</option>
     </select>
@@ -84,7 +85,7 @@ footer{height:34px;padding:8px 16px;font-size:11.5px;color:var(--muted);border-t
     <div id="edgeF"></div>
   </aside>
   <div id="graph"><div id="loading">加载中…</div><div id="hint">滚轮缩放 · 拖动平移 · 点击节点看详情 · 悬停高亮邻居</div></div>
-  <aside class="right"><div id="detail" class="card"><p class="meta">点击任意节点查看详情。<br><br>
+  <aside class="right" tabindex="0" aria-label="节点详情"><div id="detail" class="card"><p class="meta">点击任意节点查看详情。<br><br>
     <b>节点</b>：圆点颜色代表院系（教授）或学科领域（研究主题）；灰色小点是合作论文。<br>
     <b>边</b>：深灰＝合写论文；浅灰＝大型合作（&gt;100 作者）；橙色＝研究主题相似；细灰＝教授↔主题 / 教授↔论文；浅橙＝与企业合写；红色＝教授创办的公司；粉红＝实验室衍生公司；浅蓝＝与校外研究机构合写。</p></div></aside>
 </main>

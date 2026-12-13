@@ -46,6 +46,18 @@ try {
     '<head>',
     `<head>\n<!-- Vendored from https://github.com/FelixJiashengFu/exc-functional-history @ ${COMMIT.slice(0, 7)} via tools/vendor-exc-history.mjs -->\n<meta name="robots" content="noindex">`
   );
+  // WCAG 2.2 SC 2.5.3 (Label in Name): ensure each dial node button's aria-label begins with its exact visible text (.y + .t).
+  const oldLabels = `  ORDER.forEach(function(id){\n    var n=NODES[id], s=L.sections[id];\n    n.el.querySelector('.y').textContent=firstYear(s.y);\n    n.el.querySelector('.t').textContent=L.ui.short[id]||id;\n    n.el.setAttribute('aria-label',s.y+' '+(L.ui.short[id]||id));\n  });`;
+  const newLabels = `  ORDER.forEach(function(id){\n    var n=NODES[id], s=L.sections[id], fy=firstYear(s.y), sh=L.ui.short[id]||id;\n    n.el.querySelector('.y').textContent=fy;\n    n.el.querySelector('.t').textContent=sh;\n    n.el.setAttribute('aria-label',fy+' '+sh+(s.y&&s.y!==fy?' ('+s.y+')':''));\n  });`;
+  if (html.includes(oldLabels)) {
+    html = html.replace(oldLabels, newLabels);
+  }
+  if (html.includes("n.el.setAttribute('aria-label',s.y+' '+(L.ui.short[id]||id))")) {
+    throw new Error('exc-functional-history: Label in Name mismatch still present in labels(); update tools/vendor-exc-history.mjs');
+  }
+  if (!html.includes("n.el.setAttribute('aria-label',fy+' '+sh")) {
+    throw new Error('exc-functional-history: expected accessible aria-label prefix in labels(); update tools/vendor-exc-history.mjs');
+  }
   writeFileSync(join(out, 'index.html'), html);
 
   writeFileSync(join(out, 'VERSION.txt'), [

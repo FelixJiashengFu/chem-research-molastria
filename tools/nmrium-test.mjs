@@ -74,6 +74,19 @@ test('messages to and from the wrapper', () => {
   assert.equal(N.errorText({ message: 'x'.repeat(400) }).length, 300);
   assert.equal(N.spectraCount({ state: { data: { spectra: [1, 2] } } }), 2);
   assert.equal(N.spectraCount({}), null);
+  assert.deepEqual(plain(N.summarizeData({
+    state: {
+      data: {
+        spectra: [
+          { info: { nucleus: '1H', name: 'Aspirin' } },
+          { info: { nucleus: ['1H', '1H'] }, display: { name: 'COSY' } },
+        ],
+      },
+      view: { spectra: { activeTab: '1H' } },
+    },
+  })), { count: 2, nuclei: ['1H', '1H,1H'], activeTab: '1H', titles: ['Aspirin', 'COSY'] });
+  assert.deepEqual(plain(N.summarizeData({ state: { data: { spectra: [] } } })), { count: 0, nuclei: [], activeTab: '', titles: [] });
+  assert.equal(N.summarizeData({}), null);
   assert.equal(N.frameSrc({ workspace: 'default' }), 'app/index.html?workspace=default');
   assert.equal(N.frameSrc(), 'app/index.html');
   assert.deepEqual(plain(N.parseHash('#sample=aspirin')), { sample: 'aspirin' });

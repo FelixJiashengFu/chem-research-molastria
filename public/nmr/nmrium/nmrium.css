@@ -21,6 +21,8 @@ body.nmrium-page { display: flex; flex-direction: column; height: 100%; margin: 
 .nmrium-status { flex: 1 1 220px; min-width: 0; margin: 0; color: var(--muted); font-size: 13px; overflow-wrap: anywhere; }
 .nmrium-status[data-kind="error"] { color: var(--danger); }
 .nmrium-status[data-kind="ok"] { color: var(--ok); }
+.nmrium-summary { flex-basis: 100%; margin: 0; color: var(--ink-2); font-size: 12.5px; }
+.nmrium-summary:empty { display: none; }
 .nmrium-more { flex-basis: 100%; }
 .nmrium-more > summary { width: max-content; color: var(--accent-text); font-size: 13px; cursor: pointer; }
 .nmrium-more[open] { max-height: 42vh; overflow: auto; }

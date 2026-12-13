@@ -22,7 +22,8 @@
      All interactive panels inside #pt-bar/#pt-summary/#pt-drawer use translate="no" bilingual rendering. -->
 <main class="pt" id="pt">
   <header class="pt-bar" id="pt-bar" translate="no"></header>
-  <div class="pt-summary" id="pt-summary" translate="no"></div>
+  <section class="pt-summary" id="pt-summary" translate="no" aria-label="Active simulation parameters"></section>
+  <p class="pt-live" id="pt-live" role="status" aria-live="polite" translate="no"></p>
   <div class="pt-stage">
     <iframe
       class="pt-frame"

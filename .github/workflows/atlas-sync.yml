@@ -57,11 +57,12 @@ jobs:
         run: |
           (cd atlas-src && ./build_site.sh)
           node tools/vendor-atlas.mjs atlas-src
-      - name: Check the atlas pages (theme, English, font)
+      - name: Check the atlas pages (theme, English, font, accessibility)
         if: steps.check.outputs.new == 'true'
         run: |
           npm ci --prefix tools/e2e
           node tools/e2e/run.mjs "research atlas"
+          node tools/e2e/a11y-vendored.mjs --only research-atlas
       - name: Upload vendored atlas
         if: steps.check.outputs.new == 'true'
         uses: actions/upload-artifact@ea165f8d65b6e75b540449e92b4886f43607fa02 # v4.6.2
