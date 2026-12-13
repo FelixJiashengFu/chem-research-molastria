@@ -101,9 +101,13 @@ html[lang=en] .st-foot h2{font-size:clamp(18px,3.6cqw,23px);line-height:1.3}
 @keyframes st-turn-back{to{transform:rotateY(93deg)}}
 @keyframes st-shade{from{opacity:0}to{opacity:1}}
 /* The belt: the plates' names go round like plates on a sushi belt; it stops under the pointer or the keyboard. */
-.st-belt{position:relative;margin-top:14px;overflow:hidden;-webkit-mask-image:linear-gradient(90deg,transparent,#000 7%,#000 93%,transparent);mask-image:linear-gradient(90deg,transparent,#000 7%,#000 93%,transparent)}
-.st-track{display:flex;gap:8px;width:max-content;padding:2px 0;animation:st-belt calc(var(--st-n,12)*4.2s) linear infinite}
-.st-belt:hover .st-track,.st-belt:focus-within .st-track{animation-play-state:paused}
+.st-belt{position:relative;margin-top:14px;overflow:hidden;scroll-padding-inline:12px;-webkit-mask-image:linear-gradient(90deg,transparent,#000 7%,#000 93%,transparent);mask-image:linear-gradient(90deg,transparent,#000 7%,#000 93%,transparent)}
+.st-belt::-webkit-scrollbar{display:none}
+.st-track{display:flex;gap:8px;width:max-content;padding:6px 4px;animation:st-belt calc(var(--st-n,12)*4.2s) linear infinite}
+.st-belt:hover .st-track{animation-play-state:paused}
+.st-belt:focus-within{overflow-x:auto;scrollbar-width:none;-webkit-mask-image:none;mask-image:none}
+.st-belt:focus-within .st-track{animation:none;transform:none;padding:6px}
+.st-belt:focus-within .st-chip[aria-hidden=true]{display:none}
 @keyframes st-belt{to{transform:translateX(calc(-50% - 4px))}}
 .st-chip{flex:none;display:inline-flex;align-items:center;gap:8px;min-height:40px;padding:0 15px;border:1px solid var(--line-strong);border-radius:8px;background:color-mix(in srgb,var(--surface) 88%,transparent);color:var(--ink-2);font:500 12.5px/1 var(--font-sans);white-space:nowrap;cursor:pointer;transition:background .2s,border-color .2s,color .2s}
 .st-chip b{font:500 10px var(--font-mono);color:var(--faint);letter-spacing:.06em}
@@ -174,7 +178,7 @@ html[lang=en] .st-foot h2{font-size:clamp(18px,3.6cqw,23px);line-height:1.3}
 }
 @media(prefers-reduced-motion:reduce){
   .intro-search::before{animation:none;opacity:.5}
-  .st-track{animation:none}.st-belt{overflow-x:auto;scrollbar-width:none}.st-leaf{display:none}
+  .st-track{animation:none;transform:none;padding:6px}.st-belt{overflow-x:auto;scrollbar-width:none;-webkit-mask-image:none;mask-image:none}.st-belt .st-chip[aria-hidden=true]{display:none}.st-leaf{display:none}
 }
 :root[data-logo-motion=off] .intro-search::before{animation:none;opacity:.5}
 :root[data-logo-motion=off] .st-track{animation:none}

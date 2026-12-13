@@ -377,9 +377,19 @@
   addEventListener('molastria:logo-motion', onMotionChange);
   stage.addEventListener('keydown', (e) => { if (e.key === 'ArrowRight') show(cur + 1, 1); else if (e.key === 'ArrowLeft') show(cur - 1, -1); });
   canvas.addEventListener('click', () => { location.href = FIGS[cur].href; });
+  const belt = document.getElementById('st-belt');
   const hold = (on) => { held = on; sync(); };
   plate.addEventListener('pointerenter', () => hold(true)); plate.addEventListener('pointerleave', () => hold(false));
   stage.addEventListener('focusin', () => hold(true)); stage.addEventListener('focusout', () => hold(false));
+  if (belt) {
+    belt.addEventListener('focusin', (e) => {
+      const chip = e.target.closest?.('.st-chip');
+      if (chip) chip.scrollIntoView({ behavior: reduce.matches ? 'auto' : 'auto', block: 'nearest', inline: 'center' });
+    });
+    belt.addEventListener('focusout', (e) => {
+      if (!belt.contains(e.relatedTarget)) belt.scrollLeft = 0;
+    });
+  }
 
   updatePauseBtn();
   palette(); size(); level(); stage.classList.add('is-live'); show(0, 1, true);
