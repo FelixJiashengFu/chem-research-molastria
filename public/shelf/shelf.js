@@ -305,7 +305,20 @@
   dlg.innerHTML = '<div class="sh-dlg-back" data-act="close"></div><div class="sh-dlg-box" role="dialog" aria-modal="true" aria-labelledby="bk-title" tabindex="-1"></div>';
   document.body.append(dlg);
   const box = dlg.querySelector('.sh-dlg-box');
-  let openId = null, lastFocus = null, noteTimer = 0;
+  let openId = null, lastFocus = null, noteTimer = 0, bookDlg = null;
+  function ensureBookDialog() {
+    const DC = window.MolAstriaDialogController || window.MolAstriaDialog;
+    if (bookDlg || !DC?.create) return bookDlg;
+    bookDlg = DC.create({
+      getPanel: () => box,
+      isOpen: () => !!openId && !dlg.hidden,
+      onClose: (focusBack) => closeBook(focusBack),
+      modal: true,
+      dismissOnOutsideClick: false,
+      dismissOnFocusOut: false,
+    });
+    return bookDlg;
+  }
 
   function visibleIds() { return [...body.querySelectorAll('.sp-slot[data-id]')].map((x) => x.dataset.id); }
   function linkFor(href) { return /^https?:/.test(href) ? href : UP + href; }
@@ -358,21 +371,28 @@
         </div>
       </div>`;
   }
-  function openBook(id, fromEl) {
+  function openBook(id, fromEl, opts = {}) {
     const b = book(id);
     if (!b) return;
-    if (!openId) lastFocus = fromEl || document.activeElement;
+    const wasClosed = !openId;
+    if (wasClosed) lastFocus = fromEl || document.activeElement;
     openId = id;
     box.innerHTML = bookDetail(b);
     box.dataset.series = b.shelf?.series ? '1' : '';
     if (dlg.hidden) { dlg.hidden = false; document.documentElement.classList.add('sh-lock'); requestAnimationFrame(() => dlg.classList.add('on')); }
     try { history.replaceState(null, '', '#b-' + id); } catch { /* file:// */ }
-    box.focus({ preventScroll: true });
+    const shouldFocusBox = opts.focusTarget !== false;
+    const bd = ensureBookDialog();
+    if (bd && wasClosed) {
+      bd.open(lastFocus, shouldFocusBox ? box : null);
+    } else if (shouldFocusBox) {
+      box.focus({ preventScroll: true });
+    }
     const note = document.getElementById('bk-note');
     note.oninput = () => { clearTimeout(noteTimer); noteTimer = setTimeout(() => { save(C.setNote(state, openId, note.value)); syncBar(); }, 400); };
     tilt();
   }
-  function closeBook() {
+  function closeBook(restoreFocus = true) {
     if (!openId) return;
     const note = document.getElementById('bk-note');
     if (note) { clearTimeout(noteTimer); const cur = C.item(state, openId)?.n || ''; if (note.value.trim() !== cur) save(C.setNote(state, openId, note.value)); }
@@ -384,9 +404,33 @@
     try { history.replaceState(null, '', location.pathname + location.search + (ui.tab === 'mine' ? '#mine' : '')); } catch { /* ignore */ }
     draw();
     const back = body.querySelector(`.sp-slot[data-id="${CSS.escape(id)}"] button`);
-    (back || lastFocus)?.focus?.({ preventScroll: true });
+    if (bookDlg) {
+      if (back) bookDlg.setOpener(back);
+      bookDlg.close(restoreFocus);
+    } else if (restoreFocus) {
+      (back || lastFocus)?.focus?.({ preventScroll: true });
+    }
   }
-  function refreshBook() { if (!openId) return; const y = box.scrollTop; openBook(openId); box.scrollTop = y; document.getElementById('bk3d')?.classList.remove('pull'); }
+  function focusSelectorFor(el) {
+    if (!el || !box.contains(el)) return null;
+    if (el.dataset?.status) return `button[data-status="${CSS.escape(el.dataset.status)}"]`;
+    if (el.dataset?.rate) return `button[data-rate="${CSS.escape(el.dataset.rate)}"]`;
+    if (el.dataset?.act === 'shelve') return 'button[data-act="unshelve"]';
+    if (el.dataset?.act === 'unshelve') return 'button[data-act="shelve"]';
+    if (el.dataset?.move) return `button[data-move="${CSS.escape(el.dataset.move)}"]`;
+    if (el.id === 'bk-note') return '#bk-note';
+    return null;
+  }
+  function refreshBook(focusSel) {
+    if (!openId) return;
+    const sel = focusSel || focusSelectorFor(document.activeElement);
+    const y = box.scrollTop;
+    openBook(openId, null, { focusTarget: false });
+    box.scrollTop = y;
+    document.getElementById('bk3d')?.classList.remove('pull');
+    const target = (sel && box.querySelector(sel)) || box;
+    target.focus({ preventScroll: true });
+  }
   // 跟着指针稍微转一点书（电脑上）
   function tilt() {
     const stage = box.querySelector('.bk-stage'), bk = document.getElementById('bk3d');
@@ -400,25 +444,26 @@
     if (!t) return;
     if (t.dataset.act === 'close') return closeBook();
     if (t.dataset.step) { const ids = visibleIds(), k = ids.indexOf(openId) + +t.dataset.step; if (ids[k]) openBook(ids[k]); return; }
-    if (t.dataset.status) { const cur = C.item(state, openId)?.s; save(C.setStatus(state, openId, cur === t.dataset.status ? '' : t.dataset.status)); return refreshBook(); }
-    if (t.dataset.rate) { const cur = C.item(state, openId)?.r; save(C.setRating(state, openId, cur === +t.dataset.rate ? 0 : +t.dataset.rate)); return refreshBook(); }
-    if (t.dataset.act === 'shelve') { save(C.addToMine(state, openId)); return refreshBook(); }
+    if (t.dataset.status) { const cur = C.item(state, openId)?.s; save(C.setStatus(state, openId, cur === t.dataset.status ? '' : t.dataset.status)); return refreshBook(`button[data-status="${CSS.escape(t.dataset.status)}"]`); }
+    if (t.dataset.rate) { const cur = C.item(state, openId)?.r; save(C.setRating(state, openId, cur === +t.dataset.rate ? 0 : +t.dataset.rate)); return refreshBook(`button[data-rate="${CSS.escape(t.dataset.rate)}"]`); }
+    if (t.dataset.act === 'shelve') { save(C.addToMine(state, openId)); return refreshBook('button[data-act="unshelve"]'); }
     if (t.dataset.act === 'unshelve') {
       const own = openId.startsWith('u-');
       save(C.removeFromMine(state, openId));
       if (own) return closeBook();
-      return refreshBook();
+      return refreshBook('button[data-act="shelve"]');
     }
-    if (t.dataset.move) { save(C.moveBy(state, openId, +t.dataset.move)); draw(); return refreshBook(); }
+    if (t.dataset.move) { save(C.moveBy(state, openId, +t.dataset.move)); draw(); return refreshBook(`button[data-move="${CSS.escape(t.dataset.move)}"]`); }
   });
   dlg.addEventListener('keydown', (e) => {
-    if (e.key === 'Escape') { e.preventDefault(); closeBook(); return; }
     if ((e.key === 'ArrowLeft' || e.key === 'ArrowRight') && !e.target.closest('textarea, input')) {
       const ids = visibleIds(), k = ids.indexOf(openId) + (e.key === 'ArrowLeft' ? -1 : 1);
       if (ids[k]) { e.preventDefault(); openBook(ids[k]); }
       return;
     }
-    if (e.key === 'Tab') { // 焦点留在对话框里
+    if (bookDlg) return;
+    if (e.key === 'Escape') { e.preventDefault(); closeBook(); return; }
+    if (e.key === 'Tab') { // fallback when DialogController is unavailable
       const f = [...box.querySelectorAll('button:not([disabled]), a[href], textarea, input')];
       if (!f.length) return;
       const first = f[0], last = f[f.length - 1];

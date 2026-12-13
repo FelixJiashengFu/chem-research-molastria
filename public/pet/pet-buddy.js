@@ -18,7 +18,7 @@
 
   const css = document.createElement('style');
   css.textContent = `
-.pb{position:fixed;right:16px;bottom:calc(14px + env(safe-area-inset-bottom,0px));z-index:54;font:13.5px/1.5 var(--font-sans);display:flex;flex-direction:column;align-items:flex-end;gap:8px;pointer-events:none}
+.pb{position:fixed;right:16px;bottom:calc(14px + env(safe-area-inset-bottom,0px));z-index:54;font:13.5px/1.5 var(--font-sans);display:flex;flex-direction:column-reverse;align-items:flex-end;gap:8px;pointer-events:none}
 .pb>*{pointer-events:auto}
 .pb-pet{position:relative;width:64px;height:64px;padding:0;border:0;background:none;cursor:pointer;animation:pb-in .5s ease-out .8s both}
 .pb-pet img{width:100%;height:100%;object-fit:contain;filter:drop-shadow(0 6px 8px rgb(0 0 0/.22));animation:pb-bob 3.4s ease-in-out infinite;display:block}
@@ -44,10 +44,39 @@
   box.className = 'pb';
   box.id = 'pb-buddy';
   box.setAttribute('translate', 'no');
-  box.innerHTML = `<div class="pb-bub" id="pb-bub" role="status" hidden></div><button type="button" class="pb-pet" id="pb-pet" aria-expanded="false" aria-controls="pb-bub"><img alt="" width="64" height="64"></button>`;
+  const esc = (s) => String(s).replace(/[&<>"']/g, (c) => ({ '&': '&amp;', '<': '&lt;', '>': '&gt;', '"': '&quot;', "'": '&#39;' }[c]));
+  box.innerHTML = `<button type="button" class="pb-pet" id="pb-pet" aria-expanded="false" aria-controls="pb-bub"><img alt="" width="64" height="64"></button><div class="pb-bub" id="pb-bub" role="region" aria-label="${esc(L('宠物伙伴消息', 'Pet buddy message'))}" hidden></div>`;
   document.body.append(box);
   const btn = box.querySelector('#pb-pet'), bub = box.querySelector('#pb-bub'), img = btn.querySelector('img');
-  const esc = (s) => String(s).replace(/[&<>"']/g, (c) => ({ '&': '&amp;', '<': '&lt;', '>': '&gt;', '"': '&quot;', "'": '&#39;' }[c]));
+  const FOCUSABLE = 'a[href], button:not([disabled]), input:not([disabled]), select:not([disabled]), textarea:not([disabled]), [tabindex]:not([tabindex="-1"])';
+  const fallbackTarget = () => document.getElementById('main')
+    || document.querySelector('main')
+    || document.querySelector('.cr-nav a, .cr-nav button, header a, header button')
+    || document.querySelector('a[href], button:not([disabled])');
+  const focusFallback = () => {
+    const fb = fallbackTarget();
+    if (!fb || !document.contains(fb) || typeof fb.focus !== 'function') return;
+    if (!fb.hasAttribute('tabindex') && !fb.matches(FOCUSABLE)) fb.setAttribute('tabindex', '-1');
+    fb.focus({ preventScroll: true });
+  };
+  let bubDlg = null;
+  function ensureBubDialog() {
+    const DC = window.MolAstriaDialogController || window.MolAstriaDialog;
+    if (bubDlg || !DC?.create) return bubDlg;
+    bubDlg = DC.create({
+      getPanel: () => bub,
+      isOpen: () => box.isConnected && !bub.hidden,
+      onClose: (focusBack) => close(focusBack),
+      modal: false,
+      trigger: () => btn,
+      controlsId: 'pb-bub',
+      contains: (target) => box.contains(target),
+      dismissOnOutsideClick: true,
+      dismissOnFocusOut: true,
+      fallbackFocus: fallbackTarget,
+    });
+    return bubDlg;
+  }
 
   function paint() {
     const s = C.advance(saved, Date.now()), m = C.mood(s);
@@ -55,6 +84,7 @@
     btn.dataset.mood = m;
     btn.dataset.alert = String(m === 'hungry' || m === 'tired' || m === 'sad');
     btn.setAttribute('aria-label', L(`你的宠物 ${s.name}${MOOD[m][0]}，点开看看`, `Your pet ${s.name} ${MOOD[m][1]}. Open`));
+    bub.setAttribute('aria-label', L(`宠物伙伴 ${s.name}`, `Pet buddy ${s.name}`));
     return s;
   }
   function open() {
@@ -62,16 +92,29 @@
     bub.innerHTML = `<p><b>${esc(s.name)}</b> ${L(MOOD[m][0], MOOD[m][1])}</p><p class="pb-line">“${esc(en ? l.en : l.zh)}”</p>
       <div class="pb-row"><a href="${new URL('index.html', base).href}">${L(m === 'hungry' ? '去喂它' : '去看看它', m === 'hungry' ? 'Feed it' : 'Visit')}</a><button type="button" id="pb-hide">${L('今天先收起', 'Hide for today')}</button></div>`;
     bub.hidden = false;
-    btn.setAttribute('aria-expanded', 'true');
+    const dlg = ensureBubDialog();
+    if (dlg) dlg.open(btn);
+    else btn.setAttribute('aria-expanded', 'true');
     bub.querySelector('#pb-hide').addEventListener('click', () => {
       try { sessionStorage.setItem(HIDE, '1'); } catch { /* ignore */ }
+      focusFallback();
+      close(false);
       box.remove();
     });
   }
-  const close = () => { bub.hidden = true; btn.setAttribute('aria-expanded', 'false'); };
-  btn.addEventListener('click', () => (bub.hidden ? open() : close()));
-  document.addEventListener('keydown', (e) => { if (e.key === 'Escape' && !bub.hidden) { close(); btn.focus(); } });
-  document.addEventListener('pointerdown', (e) => { if (!bub.hidden && !box.contains(e.target)) close(); });
+  const close = (restoreFocus = false) => {
+    if (bub.hidden) return;
+    bub.hidden = true;
+    if (bubDlg) {
+      bubDlg.close(restoreFocus);
+    } else {
+      btn.setAttribute('aria-expanded', 'false');
+      if (restoreFocus && btn.isConnected) btn.focus({ preventScroll: true });
+    }
+  };
+  btn.addEventListener('click', () => (bub.hidden ? open() : close(false)));
+  document.addEventListener('keydown', (e) => { if (!bubDlg && e.key === 'Escape' && !bub.hidden) close(true); });
+  document.addEventListener('pointerdown', (e) => { if (!bubDlg && !bub.hidden && !box.contains(e.target)) close(false); });
   addEventListener('storage', (e) => {
     if (e.key === C.KEY) { saved = read(); if (!saved) box.remove(); else paint(); }
     if (e.key === C.BUDDY_KEY && e.newValue === 'off') box.remove();

@@ -196,7 +196,26 @@
     $$('[data-guide-lang]').forEach(b => { b.classList.toggle('active', b.dataset.guideLang === guideLang); b.setAttribute('aria-pressed', String(b.dataset.guideLang === guideLang)); });
     $('#guide-toc').lang = $('#guide-article').lang = $('#reader-progress').lang = langAttr;
     $('#guide-toc').setAttribute('aria-label', ui.tocLabel);
-    $('#guide-toc').innerHTML = list.map((g,i)=>`<button type="button" data-guide="${i}" class="${i===guideIndex?'active':''}" ${i===guideIndex?'aria-current="true"':''}><span>${String(i+1).padStart(2,'0')}</span>${escape(labels[i])}</button>`).join('');
+    const toc = $('#guide-toc');
+    const tocFocused = toc.contains(document.activeElement);
+    const existing = [...toc.querySelectorAll('button[data-guide]')];
+    if (existing.length === list.length) {
+      existing.forEach((btn, i) => {
+        const active = i === guideIndex;
+        btn.classList.toggle('active', active);
+        if (active) btn.setAttribute('aria-current', 'true');
+        else btn.removeAttribute('aria-current');
+        if (toc.dataset.lang !== guideLang) {
+          btn.innerHTML = `<span>${String(i + 1).padStart(2, '0')}</span>${escape(labels[i])}`;
+        }
+      });
+    } else {
+      toc.innerHTML = list.map((g, i) => `<button type="button" data-guide="${i}" class="${i === guideIndex ? 'active' : ''}" ${i === guideIndex ? 'aria-current="true"' : ''}><span>${String(i + 1).padStart(2, '0')}</span>${escape(labels[i])}</button>`).join('');
+    }
+    toc.dataset.lang = guideLang;
+    if (tocFocused && !toc.contains(document.activeElement)) {
+      toc.querySelector(`button[data-guide="${guideIndex}"]`)?.focus({ preventScroll: true });
+    }
     const tocToggle = $('#guide-toc-toggle');
     if (tocToggle) {
       tocToggle.lang = langAttr;
