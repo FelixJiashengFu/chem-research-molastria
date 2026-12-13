@@ -177,6 +177,7 @@ svg .mono{font-family:var(--mono)}
 const SPEC = /*__SPEC__*/null;
 const $ = s => document.querySelector(s);
 const esc = s => String(s).replace(/[&<>"]/g, c => ({'&':'&amp;','<':'&lt;','>':'&gt;','"':'&quot;'}[c]));
+const safeUrl = u => { if (typeof u !== 'string') return null; const s = u.trim(); if (!s) return null; try { const p = new URL(s); return p.protocol === 'http:' || p.protocol === 'https:' ? p.href : null; } catch { return null; } };
 const fmt = s => esc(s).replace(/\*\*(.+?)\*\*/g,'<b>$1</b>').replace(/_\{(.+?)\}/g,'<sub>$1</sub>').replace(/\^\{(.+?)\}/g,'<sup>$1</sup>');
 const bi = v => v == null ? '' : typeof v === 'string' ? `<span>${fmt(v)}</span>` : `<span class="zh" lang="zh">${fmt(v.zh||'')}</span><span class="en" lang="en">${fmt(v.en||'')}</span>`;
 const formulaHtml = f => esc(f).replace(/(\d+)/g,'<sub>$1</sub>');
@@ -373,7 +374,7 @@ const TAGS = {ask:{zh:'想一想',en:'Think'}, text:{zh:'观察',en:'Observe'}, 
 function sourcesHtml(){
   const anyEst = SPEC.spectra.some(sp => sp.peaks.some(p => p.est || p.Jest || p.expected));
   return `<h3 class="inl"><span class="zh">数据来源</span><span class="en">Data sources</span></h3>` +
-    ((SPEC.sources||[]).length ? `<ul class="src">${SPEC.sources.map(q => `<li>${q.url ? `<a href="${esc(q.url)}" target="_blank" rel="noopener">${esc(q.label||q.url)}</a>` : esc(q.label||'')}${q.covers ? `<div>${bi(q.covers)}</div>` : ''}</li>`).join('')}</ul>`
+    ((SPEC.sources||[]).length ? `<ul class="src">${SPEC.sources.map(q => { const safe = safeUrl(q.url); return `<li>${safe ? `<a href="${esc(safe)}" target="_blank" rel="noopener">${esc(q.label||safe)}</a>` : esc(q.label||q.url||'')}${q.covers ? `<div>${bi(q.covers)}</div>` : ''}</li>`; }).join('')}</ul>`
       : `<p class="note warn inl"><span class="zh">这份讲解没有注明数据来源，数值未经核对。</span><span class="en">No data source is given for this walkthrough. The values are unverified.</span></p>`) +
     (anyEst ? `<p class="note"><span class="zh">"≈" 表示文献典型值，不是所引实测谱的读数。2D 谱里灰色虚线圈和带 * 的标签表示按结构预期的相关峰，所引来源没有逐个列出。</span><span class="en">"≈" marks a typical literature value, not a reading from the cited spectrum. In 2D maps, grey dashed rings and labels with * are correlations expected from the structure that the cited source does not list individually.</span></p>` : '') +
     `<p class="note"><span class="zh">谱线形状由程序根据峰表画出，是示意图，不是原始谱图。</span><span class="en">Line shapes are drawn by the program from the peak list. They are schematic, not the original spectra.</span></p>`;

@@ -17,6 +17,15 @@
   const isRange = (r) => Array.isArray(r) && r.length === 2 && r.every(Number.isFinite) && r[0] !== r[1];
   const isNumAt = (v) => Array.isArray(v) && v.length === 2 && v.every(Number.isFinite);
   const isNucleus = (n) => typeof n === 'string' && n.trim().length > 0 && /^[A-Za-z0-9{}\s\-+()]+$/.test(n);
+  const isHttpUrl = (u) => {
+    if (typeof u !== 'string') return false;
+    const s = u.trim();
+    if (!s) return false;
+    try {
+      const { protocol } = new URL(s);
+      return protocol === 'http:' || protocol === 'https:';
+    } catch { return false; }
+  };
 
   function validate(spec) {
     const errors = [], warnings = [];
@@ -102,7 +111,12 @@
     if (!Array.isArray(spec.sources) || !spec.sources.length) {
       const m = 'no sources: every shift, J value and correlation must be traceable to measured data (the user\'s own spectra or peak list, or a cited source). Add sources:[{label,url?,covers}] and mark anything the source does not give with est / Jest / expected';
       if (spec.unverified === true) warn(m + '. Built as UNVERIFIED: the page carries a red notice'); else err(m + '. Never fill in numbers from memory. Only if the user explicitly accepts unverified data, set unverified:true (the page then carries a red notice)');
-    } else for (const q of spec.sources) if (!q.label && !q.url) err('each source needs a label or url');
+    } else for (const q of spec.sources) {
+      if (!q || typeof q !== 'object') { err('each source needs a label or url'); continue; }
+      const hasUrl = q.url != null && (typeof q.url !== 'string' || q.url.trim() !== '');
+      if (!q.label && !hasUrl) err('each source needs a label or url');
+      else if (hasUrl && !isHttpUrl(q.url)) err(`source url must use http or https: ${typeof q.url === 'string' ? q.url : typeof q.url}`);
+    }
     if (!spec.steps.at(-1).final) warn('last step is not marked final:true (the verification step that shows the answer)');
     if (spec.steps.length < 6) warn('fewer than 6 steps: one click should carry one idea, so most problems need 8 to 16');
     return { errors, warnings };
