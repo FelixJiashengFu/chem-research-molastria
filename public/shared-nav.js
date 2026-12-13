@@ -431,6 +431,29 @@
         panel.style.maxHeight = `${Math.max(minHeight, Math.floor((innerHeight - margin - top) / scale))}px`;
       }
     }
+    const isVisibleEl = (el) => {
+      if (!el || !el.isConnected) return false;
+      if (el.closest('[hidden], [aria-hidden="true"]')) return false;
+      const style = getComputedStyle(el);
+      if (style.display === 'none' || style.visibility === 'hidden' || style.visibility === 'collapse') return false;
+      const r = el.getBoundingClientRect();
+      return r.width > 0 || r.height > 0;
+    };
+    const hasNativeModal = () => {
+      try {
+        return !!document.querySelector('dialog:modal');
+      } catch {
+        return !!document.querySelector('dialog[open]');
+      }
+    };
+    const isTrackedModalPanel = (el) => stack.some((d) => {
+      if (!isModal(d)) return false;
+      const p = d.getPanel();
+      return !!p && p.contains(el);
+    });
+    const hasUntrackedModal = () => hasNativeModal()
+      || [...document.querySelectorAll('[aria-modal="true"]')].some((el) => !isTrackedModalPanel(el) && isVisibleEl(el));
+    const hasActiveModal = () => stack.some((d) => isModal(d) && d.isOpen()) || hasUntrackedModal();
     function placePopover(panel, anchorEl, opts = {}) {
       if (!panel || !anchorEl) return;
       const margin = opts.margin ?? 8;
@@ -468,6 +491,7 @@
       const top = [...stack].reverse().find((d) => d.isOpen());
       if (!top) return;
       if (e.key === 'Escape' && !e.defaultPrevented) {
+        if (!isModal(top) && hasUntrackedModal()) return;
         if (typeof top.onEscape === 'function' && top.onEscape(e) === false) return;
         e.preventDefault();
         e.stopPropagation();
@@ -536,6 +560,7 @@
     return {
       clampViewportHeight,
       placePopover,
+      hasActiveModal,
       create({ getPanel, isOpen, onClose, modal = false, contains, onShiftTabFirst, trigger: triggerOpt, controlsId, dismissOnOutsideClick, dismissOnFocusOut, onEscape, fallbackFocus }) {
         let openerEl = null;
         const syncAria = (expanded) => {
@@ -632,6 +657,7 @@
     contains: (t) => nav.contains(t),
   });
   function openMenu(g, opts = {}) {
+    if (DialogController.hasActiveModal()) return;
     closeAcct();
     mega.hidden = false;
     mega.classList.toggle('cr-all', compact || !!findIn.value.trim());
@@ -701,6 +727,7 @@
   window.addEventListener('keydown', (e) => {
     if (e.defaultPrevented && !isOpen()) return;
     if ((e.metaKey || e.ctrlKey) && !e.altKey && !e.shiftKey && (e.key === 'k' || e.key === 'K')) {
+      if (DialogController.hasActiveModal()) return;
       e.preventDefault();
       if (isOpen() && document.activeElement === findIn) closeMenu(true);
       else { if (!isOpen()) opener = document.activeElement; openMenu(compact ? null : activeGroup(), { search: true }); }
