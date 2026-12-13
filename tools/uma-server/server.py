@@ -6,6 +6,7 @@ terms and quotas, and adds the shared secret. This service requires that secret 
 
     python -X utf8 tools/uma-server/server.py [--port 8765] [--device auto|cuda|cpu] [--mace-python PATH]
         [--aimnet-python PATH] [--molnextr-python PATH] [--decimer-python PATH] [--xtb PATH] [--dbcata-python PATH --dbcata-dir PATH]
+        [--materials-python PATH] [--mace-mp-model PATH]
 
 Models: the fairchem checkpoints (UMA-S 1.2.1, 1.2, 1.2.1 D4rev, 1.1; eSEN and AllScAIP trained on OMol25) and
 ANI-2x (TorchANI) run in this process; MACE-OFF23 small / medium / large,
@@ -26,15 +27,16 @@ structures the same way (job ocsr, model decimer, with a hand-drawn model too) a
 page limits and checks. DBCata (Huo & Cao, Nat Commun 2026, GPL-3.0) generates adsorbate-on-alloy-surface structures
 in its own environment (--dbcata-python, --dbcata-dir): dbcata_worker.py, the only GPL-3.0 file here, runs as a
 separate process and talks JSON lines with this MIT service, which never imports DBCata (THIRD-PARTY-DBCata.md);
-the structures, sites, heuristics and energies are dbcata_core.py. A model whose package or environment is missing is
+the structures, sites, heuristics and energies are dbcata_core.py. Periodic CHGNet, MACE-MP small and EMT run in an
+isolated CPU process for each crystal, using only local weights. A model whose package or environment is missing is
 simply reported as not ready. Every model is one ASE calculator (charge and spin multiplicity in atoms.info), and every
 calculation is written once against that calculator in chemjobs.py.
 
-Queues: models in a lane share one queue, with one job running at a time per lane. Eleven lanes run side by side:
+Queues: models in a lane share one queue, with one job running at a time per lane. Twelve lanes run side by side:
 the fairchem models (they take turns on one GPU worker; UMA-S 1.2.1 stays loaded, two
 others are kept), ANI-2x, the MACE models (one GPU process, taking turns), AIMNet2 (its own GPU process), MolNexTR
 (its own GPU process), DECIMER (its own TensorFlow process), xTB (the CPU), OpenMM (protein MD), quacc (its recipes, on the CPU), phonopy-EMT phonons (the
-CPU) and DBCata (one GPU process with DBCata and UMA-S 1.1). A visitor has at
+CPU), materials (periodic single points and relaxations) and DBCata (one GPU process with DBCata and UMA-S 1.1). A visitor has at
 most one job waiting or running at a time (the account service passes a hashed visitor id, never the IP).
 Finished results are cached in memory and SQLite by model, job, input, charge, spin and params.
 
@@ -44,7 +46,7 @@ environment variable MOLASTRIA_UMA_SECRET (with --fake the environment variable 
 API v3 (JSON; every request carries the header X-MolAstria-Key):
     GET  /health      {ok, api: 3, ready, model, device, gpu, queue, running, done, cached, models: {id: {ready, jobs, queue, running}}}
     POST /jobs        {model, job, smiles? | xyz?, charge?, spin?, params?, who?}  ->  {id, status, position} or a cached result
-                      job: sp opt freq conf scan md rxn ts neb ipea spin bde pa polar ir pmd qflow qslab phon ocsr docseg adsgen. pmd (model
+                      job: sp opt freq conf scan md rxn ts neb ipea spin bde pa polar ir pmd qflow qslab phon crystal ocsr docseg adsgen. pmd (model
                       openmm-amber14) takes no structure: params {pdb_id, chains?, ps?, temperature?}. qflow (quacc-gfn2,
                       quacc-psi4) takes a batch in params {items: [SMILES, up to 8], recipe: static | relax | relax_freq,
                       fmax?, temperature?, method?, basis?}; qslab (quacc-emt) params {element, max_index?}. ts and neb
@@ -52,7 +54,9 @@ API v3 (JSON; every request carries the header X-MolAstria-Key):
                       {fmax?, irc?, irc_steps?}; neb takes the reactant as xyz and params {product_xyz, images?, fmax?,
                       irc?, irc_steps?}. phon (phonopy-emt, and the UMA checkpoints with the inorganic-materials task
                       omat; phonon_backend.py) takes a crystal in params {preset | structure + format (poscar | cif),
-                      supercell?, displacement?, relax?, mesh?, t_max?}, not smiles or xyz. ocsr (molnextr) takes
+                      supercell?, displacement?, relax?, mesh?, t_max?}, not smiles or xyz. crystal (chgnet, mace-mp-small,
+                      crystal-emt) takes params {structure, format: poscar | cif, relax?: none | positions | cell,
+                      steps?, fmax?}. ocsr (molnextr) takes
                       params {images: [base64 PNG or JPEG, 1 to 8]} and returns one SMILES + molfile + confidence
                       per image; the result's params say only how many images there were. ocsr (decimer) takes the same,
                       plus params.hand_drawn (bool) for DECIMER's hand-drawn model. docseg (decimer) takes one page in
@@ -90,6 +94,7 @@ import chemjobs as cj
 import ocsr_backend as ocb
 import decimer_backend as decb
 import dbcata_core as dc
+import materials_backend as mb
 import openmm_backend as ob
 import phonon_backend as pb
 import quacc_backend as qb
@@ -115,17 +120,18 @@ X_JOBS = tuple(j for j in A_JOBS if j != "ipea")
 P_JOBS = ("pmd",)  # protein MD from a PDB ID (OpenMM)
 Q_JOBS = ("qflow", "qslab")  # quacc: a batch of molecules through one recipe; EMT bulk -> slabs
 PH_JOBS = ("phon",)  # phonons of a crystal (phonopy + spglib + seekpath; phonon_backend.py): UMA's omat task, or EMT
+CRYSTAL_JOBS = ("crystal",)  # energy, forces, stress and optional geometry / cell relaxation
 O_JOBS = ("ocsr",)  # structure images -> SMILES (MolNexTR; ocsr_backend.py, molnextr_worker.py)
 DEC_JOBS = ("ocsr", "docseg")  # DECIMER: crops -> SMILES, and a whole page -> every structure on it (decimer_backend.py)
-IMAGE_JOBS = ("ocsr", "docseg")  # the only jobs whose request may be larger than MAX_BODY
+IMAGE_JOBS = ("ocsr", "docseg")
 G_JOBS = ("adsgen",)  # DBCata: an adsorbate on a binary-alloy surface, every site, then UMA-OC20 energies
-JOBS = A_JOBS + D_JOBS + P_JOBS + Q_JOBS + PH_JOBS + DEC_JOBS + G_JOBS
-NO_STRUCTURE_JOBS = ("rxn", "pmd", "qflow", "qslab", "phon", "ocsr", "docseg", "adsgen")  # the input is in params, not smiles or xyz
+JOBS = A_JOBS + D_JOBS + P_JOBS + Q_JOBS + PH_JOBS + CRYSTAL_JOBS + DEC_JOBS + G_JOBS
+NO_STRUCTURE_JOBS = ("rxn", "pmd", "qflow", "qslab", "phon", "crystal", "ocsr", "docseg", "adsgen")  # input in params
 SMILES_JOBS = ("conf", "rxn", "bde", "pa")  # and polar with params.average
 TS_JOBS = ("ts", "neb")  # transition states with Sella (tsjobs.py); XYZ input only, at most tj.MAX_ATOMS atoms
 INDEX_JOBS = ("scan", "bde", "pa")  # params name atoms by index
 TIME_LIMITS = {"sp": 120, "opt": 120, "pmd": 900, "qflow": 900, "qslab": 300, "ts": 900, "neb": 1200, "phon": 900, "ocsr": 120,
-               "docseg": 300, "adsgen": 900}  # seconds; every other job 600
+               "docseg": 300, "adsgen": 900, "crystal": 900}  # seconds; every other job 600
 DEFAULT_LIMIT = 600
 
 
@@ -191,6 +197,13 @@ MODELS = {
     # phonons of crystals on the CPU with ASE's EMT (its seven fcc metals): the fully local path, no model weights
     "phonopy-emt": {"name": "phonopy · EMT", "lane": "phonon", "jobs": PH_JOBS, "charged": False,
                     "elements": pb.EMT_METALS, "direct": False},
+    # The materials worker checks the elements against the selected periodic potential after parsing the cell.
+    "chgnet": {"name": "CHGNet", "lane": "materials", "jobs": CRYSTAL_JOBS, "charged": False,
+               "elements": (), "direct": False},
+    "mace-mp-small": {"name": "MACE-MP small", "lane": "materials", "jobs": CRYSTAL_JOBS, "charged": False,
+                      "elements": (), "direct": False},
+    "crystal-emt": {"name": "ASE · EMT", "lane": "materials", "jobs": CRYSTAL_JOBS, "charged": False,
+                    "elements": pb.EMT_METALS, "direct": False},
     # structure images -> SMILES + molfile (MolNexTR, Apache-2.0; molnextr_worker.py in molnextr-env): no molecule in
     # the request, the pictures come in params.images
     "molnextr": {"name": "MolNexTR", "lane": "molnextr", "jobs": O_JOBS, "charged": False, "elements": (), "direct": False},
@@ -205,6 +218,7 @@ WHO_OK = re.compile(r"^[0-9a-f]{16}$")
 MAX_HEAVY, MAX_ATOMS, MAX_QUEUE = 30, 120, 25
 MAX_CACHE_ENTRIES = 500
 MAX_BODY = 32768  # bytes; an XYZ of 120 atoms fits easily
+CRYSTAL_BODY = 2 * mb.MAX_TEXT + 8192  # JSON escaping of ASCII quotes, tabs and newlines plus request metadata
 OCSR_BODY = (ocb.MAX_TOTAL + 2) // 3 * 4 + 8192  # an ocsr job's images (or a docseg page) in base64, and room for the rest
 MACE_TIMEOUT = 900  # seconds one MACE call may take before its process is restarted
 DBCATA_LOAD = 600  # seconds DBCata, its classifier and UMA may take to load
@@ -381,6 +395,11 @@ def job_params(job, raw):
                 raise BadRequest(f"params.structure must be POSCAR or CIF text of at most {pb.MAX_TEXT} characters")
             out.update(structure=structure.replace("\r", ""), format=_choice(raw, "format", pb.FORMATS, "poscar"))
         return out
+    if job == "crystal":
+        try:
+            return mb.validate_params(raw)
+        except ValueError as e:
+            raise BadRequest(str(e)) from None
     if job == "adsgen":
         try:  # the whole domain check is in dbcata_core, shared with the worker and its tests
             return dc.check(raw)
@@ -827,11 +846,13 @@ class CacheStore:
 class Service:
     def __init__(self, device, cache_path, fake=False, mace_python="", xtb="", openmm_platform="", psi4_python="",
                  aimnet_python="", molnextr_python="", decimer_python="", dbcata_python="", dbcata_dir="",
-                 cache_max=MAX_CACHE_ENTRIES):
+                 cache_max=MAX_CACHE_ENTRIES, materials_python="", mace_mp_model=""):
         self.device_wanted, self.cache_path, self.fake, self.mace_python = device, cache_path, fake, mace_python
         self.aimnet_python, self.molnextr_python, self.decimer_python = aimnet_python, molnextr_python, decimer_python
         self.xtb, self.openmm_platform, self.psi4_python = xtb, openmm_platform, psi4_python
         self.dbcata_python, self.dbcata_dir = dbcata_python, dbcata_dir
+        self.materials_python = sys.executable if fake else materials_python
+        self.mace_mp_model = "" if fake else mace_mp_model
         self.device, self.gpu = "", ""
         self.backends, self.errors = {}, {}
         self.sella = ""
@@ -839,7 +860,7 @@ class Service:
         self.loading = True
         self.lock = threading.Lock()
         self.save_lock = threading.Lock()
-        self.queues = {lane: collections.deque() for lane in ("fair", "ani", "mace", "aimnet", "molnextr", "decimer", "xtb", "openmm", "quacc", "phonon", "dbcata")}
+        self.queues = {m["lane"]: collections.deque() for m in MODELS.values()}
         self.wakes = {lane: threading.Event() for lane in self.queues}
         self.running = {lane: None for lane in self.queues}
         self.jobs = {}
@@ -858,7 +879,7 @@ class Service:
         dbcata_later = False
         if self.fake:  # for tests: no models; a toy calculator, numbers marked as made up
             self.device = "fake"
-            self.backends = {lane: None for lane in self.queues if lane not in ("quacc", "dbcata")}
+            self.backends = {lane: None for lane in self.queues if lane not in ("quacc", "dbcata", "materials")}
             try:  # quacc's own Runner and schemas around the toy calculator; EMT is real (it is part of ASE)
                 self.backends["quacc"] = qb.QuaccBackend(toy_ef=cj.toy_ef)
             except Exception as e:  # noqa: BLE001 - quacc not installed here: that lane is not ready
@@ -927,6 +948,7 @@ class Service:
             else:
                 self.errors["dbcata"] = "DBCata is still loading"
                 dbcata_later = True
+        self.load_materials()
         self.sella = tj.sella_version()  # transition states (ts, neb) need Sella; without it those two jobs are off
         if not self.sella:
             self.errors["sella"] = "no sella package (pip install sella): no transition-state jobs"
@@ -950,6 +972,24 @@ class Service:
         """The model's jobs this computer can run now: without Sella, no ts and neb; without phonopy, no phon."""
         return [j for j in MODELS[model]["jobs"] if (j not in TS_JOBS or self.sella) and (j not in PH_JOBS or self.phonopy)]
 
+    def load_materials(self):
+        # No imports from the materials environment here. Each fingerprint covers package versions and local
+        # weights. Restart after replacing them so the cache and all subsequent runs use the new identity.
+        if not self.materials_python:
+            self.errors["materials"] = "no materials environment (start with --materials-python)"
+            return
+        try:
+            ids = mb.fingerprints(self.materials_python, self.mace_mp_model)
+            if self.fake:  # exercise ASE in its own subprocess, never pretend EMT came from a learned potential
+                ids = {k: v for k, v in ids.items() if k == "crystal-emt"}
+            if ids:
+                self.backends["materials"] = ids
+            for mid, m in MODELS.items():
+                if m["lane"] == "materials" and mid not in ids:
+                    self.errors[mid] = f"{m['name']} is missing its dependencies or local checkpoint"
+        except Exception as e:  # noqa: BLE001 - a broken optional environment must leave other lanes available
+            self.errors["materials"] = f"{type(e).__name__}: {e}"[:400]
+
     def load_dbcata(self):
         print("Loading DBCata and UMA-S 1.1 (oc20) in DBCata's environment", flush=True)
         try:
@@ -968,6 +1008,8 @@ class Service:
         lane = MODELS[model]["lane"]
         if lane == "quacc":  # one lane, three engines: Psi4 or GFN2 may be missing while EMT works
             return lane in self.backends and self.backends[lane].ready(model)
+        if lane == "materials":
+            return model in self.backends.get(lane, {})
         return lane in self.backends
 
     def calculator(self, model, capture_properties=False):
@@ -1033,8 +1075,9 @@ class Service:
             self.prune()
 
     def compute(self, spec, budget):
-        Chem = cj._rdkit()
         model, job, q, s, prm = spec["model"], spec["job"], spec["charge"], spec["spin"], spec["params"]
+        if job != "crystal":
+            Chem = cj._rdkit()
         t = time.time()
         out = {"model": model, "job": job, "smiles": spec["smiles"], "charge": q, "spin": s, "params": prm}
         st = None
@@ -1089,6 +1132,12 @@ class Service:
             r = decb.page_result(int(seg.get("found", len(read))), read, (fmt, w, h), info, int(seg.get("dropped", 0)))
         elif job == "phon":
             r = pb.run_phonon(prm, self.periodic_calculator(model), budget, MODELS[model]["name"], MODELS[model]["elements"])
+        elif job == "crystal":
+            budget.progress(0, 1, MODELS[model]["name"])
+            r = mb.run(model, prm, self.materials_python, self.mace_mp_model, budget.limit)
+            if r["model"] != model or r["provenance"]["fingerprint"] != self.backends["materials"][model]:
+                raise RuntimeError("materials model changed, restart the service before running again")
+            budget.progress(1, 1, MODELS[model]["name"])
         elif job == "adsgen":
             r = self.backends["dbcata"].run(prm, budget)
         elif job in D_JOBS:
@@ -1176,10 +1225,11 @@ class Service:
     # ---- requests -------------------------------------------------------------------------------------------
     def parse(self, body):
         """A request -> the job's spec {model, job, smiles, xyz, charge, spin, params, input}. Raises BadRequest."""
-        from rdkit.Chem import Descriptors
-
-        Chem = cj._rdkit()  # visitors send broken SMILES; the reply says so, the console stays readable
         model, job = str(body.get("model") or UMA), str(body.get("job", "ipea"))
+        if job != "crystal":
+            from rdkit.Chem import Descriptors
+
+            Chem = cj._rdkit()  # visitors send broken SMILES; the reply says so, the console stays readable
         m = MODELS[model]
         smiles, xyz = body.get("smiles"), body.get("xyz")
         has_smiles, has_xyz = smiles not in (None, ""), xyz not in (None, "")
@@ -1189,6 +1239,7 @@ class Service:
                 raise BadRequest({"ocsr": "ocsr takes its images in params.images, not smiles or xyz",
                                   "docseg": "docseg takes the page in params.page, not smiles or xyz",
                                   "phon": "phon takes the crystal in params.preset or params.structure, not smiles or xyz",
+                                  "crystal": "crystal takes the cell in params.structure, not smiles or xyz",
                                   "rxn": "rxn takes the reaction in params.reaction, not smiles or xyz",
                                   "pmd": "pmd takes the PDB ID in params, not smiles or xyz",
                                   "qflow": "qflow takes its molecules in params.items, not smiles or xyz",
@@ -1261,6 +1312,10 @@ class Service:
             spec.update(charge=0, spin=None, input=f"crystal:{crystal}:{prep['n_supercell']}:{prep['n_displacements']}")
         elif job == "adsgen":
             spec.update(charge=0, spin=None, input=dc.key(params))
+        elif job == "crystal":
+            if charge_spin(0, lambda q: 1) != (0, 1):
+                raise BadRequest("crystal takes neutral structures only (charge 0, spin 1)")
+            spec.update(charge=0, spin=1, input=self.backends["materials"][model])
         elif job == "qflow":
             psi4 = model == "quacc-psi4"
             if psi4:
@@ -1421,6 +1476,8 @@ class Service:
         # v4: adsgen landing/same_as/distinct and the scan-specific LBFGS step size.
         key = "|".join(["v4" if job in ("adsgen", "scan") else "v3", model, job, spec.pop("input"), str(spec["charge"]), str(spec["spin"]),
                         json.dumps(spec["params"], sort_keys=True)])
+        if job == "crystal":  # avoid storing large structure strings again in the SQLite index
+            key = "crystal:v1:" + hashlib.sha256(key.encode()).hexdigest()
         lane = m["lane"]
         with self.lock:
             cached = self.cache.get(key)
@@ -1526,10 +1583,11 @@ def make_handler(service, secret):
                 body = json.loads(self.rfile.read(n) or b"{}", parse_constant=reject_json_constant)
             except ValueError:
                 return self.reply(400, {"error": "not JSON"})
-            if n > MAX_BODY and not (isinstance(body, dict) and body.get("job") in IMAGE_JOBS):
-                return self.reply(413, {"error": "request too large"})  # only image jobs may be this large
             if not isinstance(body, dict):
                 return self.reply(400, {"error": "request must be a JSON object"})
+            limit = CRYSTAL_BODY if body.get("job") == "crystal" else MAX_BODY
+            if n > limit and body.get("job") not in IMAGE_JOBS:
+                return self.reply(413, {"error": "request too large"})
             status, data = service.submit(body)
             self.reply(status, data)
 
@@ -1542,6 +1600,10 @@ def main():
     ap.add_argument("--device", default="auto", choices=["auto", "cuda", "cpu"])
     ap.add_argument("--mace-python", default=os.environ.get("MOLASTRIA_MACE_PYTHON", ""),
                     help="python.exe of the environment with mace-torch (the MACE models are off without it)")
+    ap.add_argument("--materials-python", default=os.environ.get("MOLASTRIA_MATERIALS_PYTHON", ""),
+                    help="isolated Python environment for periodic CHGNet, MACE-MP small and EMT")
+    ap.add_argument("--mace-mp-model", default=os.environ.get("MOLASTRIA_MACE_MP_MODEL", ""),
+                    help="trusted local MACE-MP small checkpoint for the materials environment")
     ap.add_argument("--aimnet-python", default=os.environ.get("MOLASTRIA_AIMNET_PYTHON", ""),
                     help="python.exe of the environment with aimnet (AIMNet2 is off without it)")
     ap.add_argument("--molnextr-python", default=os.environ.get("MOLASTRIA_MOLNEXTR_PYTHON", ""),
@@ -1571,6 +1633,7 @@ def main():
         sys.exit("No secret: run  node tools/uma-server/new-secret.mjs  first (it also gives the account service the same value).")
     cache = args.cache or os.path.join(HERE, "cache.fake.local.json" if args.fake else "cache.local.json")
     service = Service(args.device, cache, fake=args.fake, mace_python=args.mace_python, xtb=args.xtb,
+                      materials_python=args.materials_python, mace_mp_model=args.mace_mp_model,
                       openmm_platform=args.openmm_platform, psi4_python=args.psi4_python,
                       aimnet_python=args.aimnet_python, molnextr_python=args.molnextr_python, decimer_python=args.decimer_python,
                       dbcata_python=args.dbcata_python, dbcata_dir=args.dbcata_dir, cache_max=args.cache_max)

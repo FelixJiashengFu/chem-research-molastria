@@ -36,7 +36,9 @@
   频率、构象、扫描这类计算一次花不止一次。结果里的 `usage` 是今天还剩多少。
 - **等待：** `run_calculation` 默认最多等 120 秒；到时间还没算完会返回任务编号，任务继续算，
   用 `get_calculation` 接着取。
-- **许可：** MACE 系列是学术许可（ASL），不通过接口提供。
+- **许可：** 接口支持 MIT 许可的 MACE-MP-0a small。MACE-OFF23、MACE-OMOL-0 和 MACE-MDP 采用学术软件许可（ASL），不通过接口提供。
+
+晶体计算用 `run_calculation(job="crystal", model="chgnet", params={"format": "poscar", "structure": text, "relax": "positions"})`，`text` 为 POSCAR 原文。也可指定 `format="cif"` 并传入 CIF 原文。支持 `chgnet`、`mace-mp-small` 和 `crystal-emt`，最多 128 个原子。省略 `relax` 时做单点（1 次），`positions` 弛豫原子，`cell` 同时弛豫原子和晶胞（均为 5 次）。输出含能量、原子受力、应力张量和计算记录。
 
 ## 数据源
 

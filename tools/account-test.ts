@@ -39,7 +39,7 @@ globalThis.fetch = (async (input: Request | URL | string, init?: RequestInit) =>
     if (umaReply && url.pathname === "/jobs") return umaReply.clone();
     umaCalls.push({ path: url.pathname, key: req.headers.get("X-MolAstria-Key"), access: req.headers.get("CF-Access-Client-Id"), body: req.method === "POST" ? await req.json() : null });
     if (req.headers.get("X-MolAstria-Key") !== "uma-secret-for-tests-0123456789abcdef") return ok({ error: "unauthorized" }, 401);
-    if (url.pathname === "/health") return ok({ ok: true, ready: true, api: 3, model: "uma-s-1p2p1", gpu: "NVIDIA GeForce RTX 2080", queue: 1, running: true, done: 3, cached: 7, models: { "uma-s-1p2p1": { ready: true, jobs: ["ipea", "opt", "md", "bde", "rm -rf"], queue: 1, running: true }, "mace-mdp": { ready: false, jobs: ["polar", "ir", "md", "rm -rf"], queue: 0, running: false }, "dbcata": { ready: true, jobs: ["adsgen", "sp"], queue: 0, running: false }, "evil-model": { ready: true, jobs: ["opt"] } } });
+    if (url.pathname === "/health") return ok({ ok: true, ready: true, api: 3, model: "uma-s-1p2p1", gpu: "NVIDIA GeForce RTX 2080", queue: 1, running: true, done: 3, cached: 7, models: { "uma-s-1p2p1": { ready: true, jobs: ["ipea", "opt", "md", "bde", "rm -rf"], queue: 1, running: true }, "mace-mdp": { ready: false, jobs: ["polar", "ir", "md", "rm -rf"], queue: 0, running: false }, "dbcata": { ready: true, jobs: ["adsgen", "sp"], queue: 0, running: false }, "chgnet": { ready: true, jobs: ["crystal", "opt"], queue: 1 }, "evil-model": { ready: true, jobs: ["opt"] } } });
     if (url.pathname === "/jobs" && (umaCalls.at(-1)?.body as any)?.smiles === "CCCC") return ok({ error: "one job at a time" }, 429);
     if (url.pathname === "/jobs") return ok({ id: "0123456789abcdef", status: "queued", position: 2 }, 202);
     if (url.pathname === "/jobs/0123456789abcdef") return ok({ id: "0123456789abcdef", status: "done", result: { ip_uma_s: 10.9, ea_uma_s: -0.4 } });
@@ -701,7 +701,7 @@ await test("UMA: off until configured, then health, jobs and polling through the
   eq(await call("GET", "/uma/health").then((r) => r.data), { online: false, configured: false });
   Object.assign(env, { UMA_ORIGIN: "https://uma.test/", UMA_SERVER_SECRET: "uma-secret-for-tests-0123456789abcdef", UMA_DAILY: "2" });
   const h = await call("GET", "/uma/health");
-  eq(h.data, { online: true, model: "uma-s-1p2p1", gpu: "NVIDIA GeForce RTX 2080", queue: 1, running: true, cached: 7, api: 3, models: { "uma-s-1p2p1": { ready: true, jobs: ["ipea", "opt", "md", "bde"], queue: 1, running: true, tier: "fair" }, "mace-mdp": { ready: false, jobs: ["polar", "ir"], queue: 0, running: false, tier: "asl" } } }, "only known models and each model's own jobs are passed on, with the API version");
+  eq(h.data, { online: true, model: "uma-s-1p2p1", gpu: "NVIDIA GeForce RTX 2080", queue: 1, running: true, cached: 7, api: 3, models: { "uma-s-1p2p1": { ready: true, jobs: ["ipea", "opt", "md", "bde"], queue: 1, running: true, tier: "fair" }, "mace-mdp": { ready: false, jobs: ["polar", "ir"], queue: 0, running: false, tier: "asl" }, "chgnet": { ready: true, jobs: ["crystal"], queue: 1, running: false, tier: "open" } } }, "only known models and each model's own jobs are passed on, with the API version");
   if (JSON.stringify(h.data).includes("secret")) throw new Error("health leaked the secret");
   eq(umaCalls.at(-1)?.key, "uma-secret-for-tests-0123456789abcdef", "secret sent to the computer");
   const bad = await call("POST", "/uma/jobs", { smiles: "C; rm -rf /", job: "ipea" });
@@ -980,6 +980,36 @@ await test("API v3: unknown jobs, wrong models, bad params and oversized XYZ are
   eq([pageOver.status, used("uma:local")], [400, 7], "a page over 400000 bytes is refused and costs nothing");
 });
 
+await test("crystal: bounded POSCAR / CIF, only periodic models, one use or five with relaxation", async () => {
+  resetUses();
+  Object.assign(env, { UMA_DAILY: "11" });
+  const params = { structure: POSCAR_SI, format: "poscar" };
+  const request = { job: "crystal", model: "chgnet", params };
+  const calls = umaCalls.length;
+  for (const body of [
+    { model: "uma-s-1p2p1" }, { model: "mace-off23-small", academic: true }, { job: "opt", smiles: "O" },
+    { smiles: "O" }, { xyz: WATER }, { charge: 1 }, { spin: 2 }, { params: { format: "poscar" } }, { params: { structure: POSCAR_SI } },
+    ...[{ format: "xyz" }, { structure: "\n\t" }, { structure: "Å" }, { structure: "x\u0000" }, { structure: "a".repeat(32769) },
+      { relax: true }, { relax: "volume" }, { steps: 1.5 }, { steps: 0 }, { steps: 101 }, { fmax: 0.004 }, { fmax: 0.51 }]
+      .map((p) => ({ params: { ...params, ...p } }))
+  ]) {
+    eq((await call("POST", "/uma/jobs", { ...request, ...body })).status, 400, JSON.stringify(body).slice(0, 100));
+  }
+  const big = await call("POST", "/uma/jobs", { ...request, extra: "a".repeat(73728) });
+  eq([big.status, used("uma:local"), umaCalls.length - calls], [413, 0, 0], "validation precedes accounting and forwarding");
+  const long = { structure: POSCAR_SI.replaceAll("\n", "\r\n").padEnd(32768, "\t"), format: "poscar" };
+  eq((await call("POST", "/uma/jobs", { ...request, params: { ...long, extra: 2 } })).status, 202);
+  eq(sentBody(), { ...request, params: { format: "poscar", structure: long.structure } }, "preserve original input for hashes; drop unrecognised fields");
+  eq(used("uma:local"), 1);
+  for (const [model, relax] of [["mace-mp-small", "cell"], ["crystal-emt", "positions"]]) {
+    const calc = { job: "crystal", model, params: { format: "cif", structure: "data_Cu\n", relax, steps: 100, fmax: 0.005 } };
+    eq((await call("POST", "/uma/jobs", calc)).status, 202);
+    eq(sentBody(), calc, "relaxation settings reach the worker");
+  }
+  eq([used("uma:local"), used("asl:local")], [11, 0]);
+  eq((await call("POST", "/uma/jobs", request)).status, 429);
+});
+
 await test("API v3: uses are counted by cost, a job that does not fit is refused, refusals give the whole cost back", async () => {
   resetUses();
   Object.assign(env, { UMA_DAILY: "6" });
@@ -1192,13 +1222,15 @@ await test("compute API: every refusal a program can get has an English sentence
 });
 
 const root_endpoints = () => ["/v1/status", "/v1/me", "/v1/models", "/v1/jobs", "/v1/jobs/{id}"];
-await test("compute API: models without MACE, jobs on the account's own allowance, polling", async () => {
+await test("compute API: only MIT MACE-MP among MACE models, jobs on the account's own allowance, polling", async () => {
   const elsewhere = "https://someone-elses-lab.example";
   env.DBCATA_ENABLED = "1"; // as deploy/wrangler.toml sets it: the DBCata lane is open, so the documentation lists it
   const models = await call("GET", "/v1/models", undefined, freeKey, elsewhere);
   eq([models.status, models.data.online, models.data.gpu], [200, true, "NVIDIA GeForce RTX 2080"]);
   const ids: string[] = models.data.models.map((m: any) => m.id);
-  eq([ids.length, ids.filter((id) => id.startsWith("mace")).length, ids.includes("ani-2x"), ids.includes("gfn2-xtb"), ids.includes("openmm-amber14"), ids.includes("quacc-emt"), ids.includes("aimnet2"), ids.includes("phonopy-emt"), ids.includes("molnextr"), ids.includes("decimer"), ids.includes("dbcata")], [23, 0, true, true, true, true, true, true, true, true, true], "the twenty-three models whose licence allows it");
+  eq([ids.length, ids.filter((id) => id.startsWith("mace")).length, ids.includes("ani-2x"), ids.includes("gfn2-xtb"), ids.includes("openmm-amber14"), ids.includes("quacc-emt"), ids.includes("aimnet2"), ids.includes("phonopy-emt"), ids.includes("molnextr"), ids.includes("decimer"), ids.includes("dbcata")], [26, 1, true, true, true, true, true, true, true, true, true], "the twenty-six models whose licence allows it");
+  for (const id of ["chgnet", "mace-mp-small", "crystal-emt"]) eq(models.data.models.find((m: any) => m.id === id)?.jobs, ["crystal"], id);
+  eq([models.data.costs.crystal, models.data.crystal_costs], [1, { none: 1, positions: 5, cell: 5 }]);
   eq(models.data.models.find((m: any) => m.id === "molnextr"), { id: "molnextr", ready: false, queue: 0, charged: false, jobs: ["ocsr"] }, "MolNexTR (Apache-2.0): structure images only, in the API too");
   eq(models.data.costs.ocsr, 1, "one use per image");
   eq(models.data.models.find((m: any) => m.id === "decimer"), { id: "decimer", ready: false, queue: 0, charged: false, jobs: ["ocsr", "docseg"] }, "DECIMER (MIT, models CC BY 4.0): crops and whole pages");
@@ -1218,7 +1250,7 @@ await test("compute API: models without MACE, jobs on the account's own allowanc
   const page = await Deno.readTextFile(new URL("../public/api/compute.js", import.meta.url));
   const listed = Object.fromEntries([...page.matchAll(/^    \['([a-z]+)', '[^']+', (\d), '/gm)].map((m) => [m[1], Number(m[2])]));
   eq(Object.entries(listed).sort(), Object.entries(models.data.costs).sort(), "the costs on the documentation page");
-  eq([...page.matchAll(/\['([a-z0-9-]+)', (?:CHARGED|GEOM|XTB|IONS|PROTEIN|QFLOW|QSLAB|PHON|OCSR|DOCSEG|ADSGEN)(?:_PH)?\]/g)].map((m) => m[1]).sort(), [...ids].sort(), "the models on the documentation page");
+  eq([...page.matchAll(/\['([a-z0-9-]+)', (?:CHARGED|GEOM|XTB|IONS|PROTEIN|QFLOW|QSLAB|PHON|CRYSTAL|OCSR|DOCSEG|ADSGEN)(?:_PH)?\]/g)].map((m) => m[1]).sort(), [...ids].sort(), "the models on the documentation page");
   for (const m of [...page.matchAll(/\['([a-z0-9-]+)', (CHARGED|GEOM)(?:_PH)?\]/g)]) eq(m[2] === "CHARGED", models.data.models.find((x: any) => x.id === m[1]).charged, m[1]);
   // So does the OpenAPI description (generated by tools/build-api.mjs).
   const spec = JSON.parse(await Deno.readTextFile(new URL("../public/api/v1/openapi.json", import.meta.url)));
@@ -1249,7 +1281,7 @@ await test("compute API: models without MACE, jobs on the account's own allowanc
   eq((await call("POST", "/uma/jobs", { smiles: "CCO", job: "opt" }, memberToken)).status, 202);
   eq([used("uma:a@lab.edu"), (umaCalls.at(-1)?.body as any).who], [4, who], "shared with what the account uses on the site");
   eq((await call("GET", "/v1/me", undefined, freeKey, elsewhere)).data.usage.remaining, 96);
-  // MACE: academic licence, not through the API, whatever the request says; nothing is counted or sent.
+  // Molecular MACE: academic licence, not through the API, whatever the request says; nothing is counted or sent.
   const sentBefore = umaCalls.length;
   for (const model of ["mace-off23-small", "mace-off23-medium", "mace-off23-large", "mace-omol-0", "mace-mdp"]) {
     const r = await call("POST", "/v1/jobs", { smiles: "CCO", job: model === "mace-mdp" ? "polar" : "opt", model, academic: true }, proKey, elsewhere);
@@ -1275,6 +1307,16 @@ await test("compute API: models without MACE, jobs on the account's own allowanc
   eq([used("v1-poll:a@lab.edu") > 0, used("uma-poll:local") - polls0], [true, 0]);
 });
 
+await test("compute API: MACE-MP-0a small shares normal account uses and honours the crystal charge restriction", async () => {
+  resetUses();
+  const req = { job: "crystal", model: "mace-mp-small", params: { format: "poscar", structure: POSCAR_SI, relax: "cell" } };
+  const invalid = await call("POST", "/v1/jobs", { ...req, charge: -1 }, freeKey);
+  eq([invalid.status, invalid.data.error.code, used("uma:a@lab.edu")], [400, "invalid_request", 0]);
+  const reply = await call("POST", "/v1/jobs", req, freeKey);
+  eq([reply.status, reply.data.cost, used("uma:a@lab.edu")], [202, 5, 5]);
+  eq(sentBody(), req);
+});
+
 await test("compute API: offline, switched off, blocked regions", async () => {
   const elsewhere = "https://someone-elses-lab.example";
   resetUses();
@@ -1282,7 +1324,7 @@ await test("compute API: offline, switched off, blocked regions", async () => {
   const off = await call("POST", "/v1/jobs", { smiles: "CCO", job: "opt" }, freeKey, elsewhere);
   eq([off.status, off.data.error.code, used("uma:a@lab.edu")], [503, "offline", 0], "an offline GPU costs nothing");
   const models = await call("GET", "/v1/models", undefined, freeKey, elsewhere);
-  eq([models.status, models.data.online, models.data.models.length, models.data.models[0].ready], [200, false, 22, false], "the list still says what exists");
+  eq([models.status, models.data.online, models.data.models.length, models.data.models[0].ready], [200, false, 25, false], "the list still says what exists");
   umaOffline = false;
   for (const upstream of [
     new Response("<html>Gateway error</html>", { status: 502 }),

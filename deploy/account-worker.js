@@ -45,7 +45,7 @@
      GET  /v1/status                    GPU 最近一次探测是否在线、最近 7 天的在线率，不用 key
      GET  /v1/me                        这个 key 的档位和今天的次数
      GET  /v1/models                    可用的模型、每种计算花几次、GPU 在不在线
-     POST /v1/jobs                      提交一个计算（和网站的 /uma/jobs 同一个队列、同一份每天次数；MACE 系列是学术许可，不提供）
+     POST /v1/jobs                      提交一个计算（和网站的 /uma/jobs 同一个队列、同一份每天次数；ASL 许可的 MACE 模型不提供）
      GET  /v1/jobs/<id>                 查询进度和结果
    定时任务见 wrangler.toml 的 [triggers]：周一生成每周精选，每 15 分钟发一小批邮件（deploy/digest.js），同一次里探测一下站长的 GPU 在不在线，
    讨论室有举报没处理时给站长发一封提醒（每 12 小时最多一封）。
@@ -572,7 +572,9 @@ const inviteMail = (owner) => [
 //         crops (also hand-drawn ones) and finds every structure on a whole page (job docseg).
 //         DBCata (GPL-3.0, run as a separate process on the owner's computer; an adsorbate on a binary-alloy surface,
 //         from fixed lists only) is open too, but stays switched off until DBCATA_ENABLED is "1" (docs/DECISIONS.md).
-//   asl: the MACE models are licensed for academic non-commercial use only, so they stay outside Pro: the same
+//         The periodic calculators (CHGNet, MACE-MP-0a small and ASE EMT) accept only the crystal job. The original
+//         MACE-MP-0a checkpoint is MIT, unlike the molecular MACE weights (github.com/ACEsuit/mace#pretrained-foundation-models).
+//   asl: the molecular MACE models are licensed for academic non-commercial use only, so they stay outside Pro: the same
 //        free allowance for everyone, and the visitor confirms academic use with each job.
 const UMA_BLOCKED = new Set(['CU', 'IR', 'KP', 'SY']);
 const UMA_MODELS = {
@@ -586,12 +588,13 @@ const UMA_MODELS = {
   'quacc-gfn2': 'open', 'quacc-psi4': 'open', 'quacc-emt': 'open',
   'aimnet2': 'open',
   'phonopy-emt': 'open',
+  'chgnet': 'open', 'mace-mp-small': 'open', 'crystal-emt': 'open',
   'molnextr': 'open',
   'decimer': 'open',
   'dbcata': 'open'
 };
 // Online model API v3 (the same contract as tools/uma-server/server.py): each job costs this many of the day's uses.
-const UMA_COST = { sp: 1, opt: 1, ipea: 1, polar: 1, spin: 2, bde: 2, pa: 2, freq: 3, ir: 3, rxn: 3, conf: 5, scan: 5, md: 5, ts: 5, neb: 8, pmd: 5, qflow: 1, qslab: 3, phon: 5, ocsr: 1, docseg: 4, adsgen: 3 };
+const UMA_COST = { sp: 1, opt: 1, ipea: 1, polar: 1, spin: 2, bde: 2, pa: 2, freq: 3, ir: 3, rxn: 3, conf: 5, scan: 5, md: 5, ts: 5, neb: 8, pmd: 5, qflow: 1, qslab: 3, phon: 5, ocsr: 1, docseg: 4, adsgen: 3, crystal: 1 };
 // A quacc batch costs per molecule (tools/uma-server/quacc_backend.py ITEM_COST): a single point or a relaxation 1, a
 // relaxation and frequencies 3; Psi4 2 per molecule (single points only). Slabs up to (2,1,1) cost 5 instead of 3.
 const QUACC_ITEM_COST = { static: 1, relax: 1, relax_freq: 3 };
@@ -685,8 +688,14 @@ const UMA_NO_IPEA = new Set(['gfn2-xtb', 'gfn2-xtb-alpb-water', 'gfn1-xtb']);
 // (PHONON in public/code/phonon-core.js has the same numbers; tools/phonon-job-test.mjs compares the three).
 const UMA_OMAT = new Set(['uma-s-1p2p1', 'uma-s-1p2', 'uma-s-1p1']);
 const PHONON = { maxText: 8000, supercellMax: 4, presets: ['Cu', 'Al', 'Ag', 'Au', 'Ni', 'Pd', 'Pt', 'Si', 'C', 'NaCl', 'MgO'], emt: ['Al', 'Cu', 'Ag', 'Au', 'Ni', 'Pd', 'Pt'] };
+// Keep the structure intact, including line endings. Allow room for JSON escapes of tabs, newlines and quotes.
+// The isolated worker parses the sites, checks the geometry and enforces the atom cap after symmetry expansion.
+const CRYSTAL_MAX_TEXT = 32768;
+const CRYSTAL_BODY = 2 * CRYSTAL_MAX_TEXT + 8192;
+const CRYSTAL_COSTS = { none: UMA_COST.crystal, positions: 5, cell: 5 };
+const CRYSTAL_MODELS = new Set(['chgnet', 'mace-mp-small', 'crystal-emt']);
 // Which jobs each kind of model does: charge-and-spin molecular models, neutral models, and MACE-MDP's properties.
-const umaJobsOf = (model) => (QUACC_JOBS[model] || (model === 'dbcata' ? ['adsgen'] : model === 'mace-mdp' ? ['polar', 'ir'] : model === 'openmm-amber14' ? ['pmd'] : model === 'phonopy-emt' ? ['phon'] : model === 'molnextr' ? ['ocsr'] : model === 'decimer' ? ['ocsr', 'docseg']
+const umaJobsOf = (model) => CRYSTAL_MODELS.has(model) ? ['crystal'] : (QUACC_JOBS[model] || (model === 'dbcata' ? ['adsgen'] : model === 'mace-mdp' ? ['polar', 'ir'] : model === 'openmm-amber14' ? ['pmd'] : model === 'phonopy-emt' ? ['phon'] : model === 'molnextr' ? ['ocsr'] : model === 'decimer' ? ['ocsr', 'docseg']
   : [...(UMA_CLOSED.has(model) ? [...UMA_GEOM, 'pa'] : UMA_CHARGED.has(model) ? [...UMA_GEOM, ...(UMA_NO_IPEA.has(model) ? [] : ['ipea']), 'spin', 'bde', 'pa'] : UMA_GEOM), ...(UMA_OMAT.has(model) ? ['phon'] : [])]));
 const SMILES_RE = /^[A-Za-z0-9@+\-[\]()=#$%/\\.:~*]{1,200}$/;
 const UMA_SMILES_ONLY = new Set(['conf', 'rxn', 'bde', 'pa']);
@@ -729,6 +738,9 @@ const UMA_PARAMS = {
   ts: { fmax: pnum(0.001, 0.05), irc: pbool, irc_steps: pnum(10, 200, true) },
   neb: { fmax: pnum(0.001, 0.05), irc: pbool, irc_steps: pnum(10, 200, true), images: pnum(3, 11, true),
     product_xyz: (v) => { try { return umaXyz(v); } catch { return undefined; } } },
+  crystal: { format: pone('poscar', 'cif'),
+    structure: (v) => (typeof v === 'string' && v.length <= CRYSTAL_MAX_TEXT && v.trim() && !/[^\x20-\x7e\t\r\n]/.test(v) ? v : undefined),
+    relax: pone('none', 'positions', 'cell'), steps: pnum(1, 100, true), fmax: pnum(0.005, 0.5) },
   // phonons: a preset or the crystal's POSCAR / CIF text (plain ASCII); the computer reads and standardises it
   phon: { preset: pone(...PHONON.presets), format: pone('poscar', 'cif'),
     structure: (v) => (typeof v === 'string' && v.trim() && v.length <= PHONON.maxText && !/[^\x20-\x7e\t\r\n]/.test(v) ? v.replace(/\r/g, '') : undefined),
@@ -740,7 +752,7 @@ const UMA_PARAMS = {
   docseg: { page: ocsrPage }
 };
 // No default for these; spins and pa's mode have one on the computer (the two lowest multiplicities, protonate).
-const UMA_REQUIRED = { scan: ['atoms'], rxn: ['reaction'], bde: ['bond'], pa: ['site'], pmd: ['pdb_id'], qflow: ['items'], qslab: ['element'], neb: ['product_xyz'], ocsr: ['images'], docseg: ['page'] };
+const UMA_REQUIRED = { scan: ['atoms'], rxn: ['reaction'], bde: ['bond'], pa: ['site'], pmd: ['pdb_id'], qflow: ['items'], qslab: ['element'], crystal: ['format', 'structure'], neb: ['product_xyz'], ocsr: ['images'], docseg: ['page'] };
 function umaParams(job, raw) {
   if (raw !== undefined && raw !== null && (typeof raw !== 'object' || Array.isArray(raw))) throw fail(400, '参数（params）必须是一个对象', 'params must be an object');
   const out = {};
@@ -814,7 +826,7 @@ async function uma(request, env, cors, path, ip, api = null, ctx = null) {
     let body;
     try { body = JSON.parse(raw || '{}'); } catch { throw fail(400, '请求不是合法的 JSON', 'The request is not valid JSON'); }
     if (!body || typeof body !== 'object' || Array.isArray(body)) throw fail(400, '请求不是合法的 JSON', 'The request is not valid JSON');
-    if (raw.length > 16000 && !IMAGE_JOBS.has(body.job)) throw fail(413, '请求内容过大', 'Request too large'); // only images may be this large
+    if (!IMAGE_JOBS.has(body.job) && raw.length > (body.job === 'crystal' ? CRYSTAL_BODY : 16000)) throw fail(413, '请求内容过大', 'Request too large');
     const job = String(body.job || 'ipea');
     const model = String(body.model || 'uma-s-1p2p1');
     if (!Object.hasOwn(UMA_MODELS, model)) throw fail(400, '没有这个在线模型', 'No such online model');
@@ -823,8 +835,8 @@ async function uma(request, env, cors, path, ip, api = null, ctx = null) {
     const tier = UMA_MODELS[model];
     if (model === 'dbcata' && !dbcataOn(env)) throw fail(503, 'DBCata 通道还没有开放', 'The DBCata lane is not open yet', 'not_open');
     // A tick in a browser is how a visitor confirms academic use; a program cannot give that, so the API leaves these models out.
-    if (tier === 'asl' && api) throw fail(403, 'MACE 模型采用学术软件许可（ASL），不通过 API 提供；可以在网站的在线模型页上使用', V1_ASL, 'licence');
-    if (tier === 'asl' && body.academic !== true) throw fail(400, 'MACE 模型采用学术软件许可（ASL），请先勾选“只用于学术、非商业研究”');
+    if (tier === 'asl' && api) throw fail(403, '该 MACE 模型采用学术软件许可（ASL），仅在网站的在线模型页提供', V1_ASL, 'licence');
+    if (tier === 'asl' && body.academic !== true) throw fail(400, '该 MACE 模型采用学术软件许可（ASL），请先勾选“只用于学术、非商业研究”');
     // Structure: exactly one of SMILES and XYZ; a reaction brings its species in params.reaction instead.
     const given = (v) => v !== undefined && v !== null && v !== '';
     const out = {};
@@ -842,6 +854,9 @@ async function uma(request, env, cors, path, ip, api = null, ctx = null) {
     } else if (job === 'ocsr') {
       if (given(body.smiles) || given(body.xyz)) throw fail(400, '结构识别读的是图片（参数 images），不要另给 SMILES 或 XYZ', 'Structure recognition reads the images in params.images; do not also give SMILES or XYZ');
       if (given(body.charge) && Number(body.charge) !== 0 || given(body.spin) && Number(body.spin) !== 1) throw fail(400, '结构识别读的是图片，不要给电荷和自旋多重度', 'Structure recognition reads images; do not give a charge or spin multiplicity');
+    } else if (job === 'crystal') {
+      if (given(body.smiles) || given(body.xyz)) throw fail(400, '请在 params.structure 中提交 POSCAR 或 CIF，不要附上 SMILES 或 XYZ', 'Submit POSCAR or CIF in params.structure without SMILES or XYZ');
+      if ((given(body.charge) && Number(body.charge) !== 0) || (given(body.spin) && Number(body.spin) !== 1)) throw fail(400, '晶体计算只接受电荷 0 和自旋多重度 1', 'Crystal calculations require charge 0 and multiplicity 1');
     } else if (job === 'phon') {
       if (given(body.smiles) || given(body.xyz)) throw fail(400, '声子计算的晶体写在参数里（preset，或 structure 的 POSCAR / CIF），不要另给 SMILES 或 XYZ', 'A phonon job takes its crystal in params (preset, or POSCAR / CIF text in structure); do not also give SMILES or XYZ');
       if (given(body.charge) && Number(body.charge) !== 0 || given(body.spin) && Number(body.spin) !== 1) throw fail(400, '声子计算的晶体是中性的，不要给电荷和自旋多重度', 'A phonon job takes a neutral crystal; do not give a charge or spin multiplicity');
@@ -887,6 +902,7 @@ async function uma(request, env, cors, path, ip, api = null, ctx = null) {
     // Conformer-averaged polarisability and the thermochemistry options need frequency runs: 5 uses each.
     // Protein MD longer than the default 20 ps holds the GPU longer: 10 uses.
     const cost = QUACC_JOBS[model] ? quaccCost(model, job, params) : job === 'ocsr' ? params.images.length * UMA_COST.ocsr : job === 'adsgen' ? dbcataCost(params)
+      : job === 'crystal' ? CRYSTAL_COSTS[params.relax ?? 'none']
       : job === 'pmd' && (params.ps ?? 20) > 20 ? 10 : (job === 'polar' && params.average) || (['rxn', 'bde', 'pa'].includes(job) && params.thermo) ? 5 : UMA_COST[job];
     let email = api ? api.email : null, pro = api ? api.pro : false;
     if (!api && bearer(request)) {
@@ -985,7 +1001,7 @@ async function uma(request, env, cors, path, ip, api = null, ctx = null) {
 const KEY_PREFIX = 'mola_', MAX_KEYS = 3;
 const KEY_RE = /^mola_[A-Za-z0-9_-]{43}$/;
 const V1_DOCS = 'https://molastria.com/api/#compute';
-const V1_ASL = 'The MACE models are under the Academic Software License (ASL) and are not offered through the API; use them on the online models page of the site';
+const V1_ASL = 'This MACE model uses the Academic Software License (ASL) and is available only on the online models page';
 const V1_NOTE = {
   zh: '算力是站长电脑上的 RTX 2080，尽力而为，可能离线；不要用在有时限的任务上。',
   en: "The compute is the RTX 2080 in the site owner's computer: best effort, and it may be offline. Do not build anything with a deadline on it."
@@ -1151,7 +1167,7 @@ async function v1(request, env, path, ip, ctx = null) {
     });
     const costs = dbcataOn(env) ? v1Costs : Object.fromEntries(Object.entries(v1Costs).filter(([job]) => job !== 'adsgen'));
     const more = dbcataOn(env) ? { dbcata_costs: { adsgen: 3, adsgen_polish: 5 } } : {};
-    return json({ online: !!health?.ready, gpu: String(health?.gpu || ''), models, costs, cost_with_thermo: 5, quacc_costs: { per_molecule: QUACC_ITEM_COST, psi4_per_molecule: 2, qslab: 3, qslab_max_index_2: 5 }, ...more, note: V1_NOTE }, cors);
+    return json({ online: !!health?.ready, gpu: String(health?.gpu || ''), models, costs, cost_with_thermo: 5, crystal_costs: CRYSTAL_COSTS, quacc_costs: { per_molecule: QUACC_ITEM_COST, psi4_per_molecule: 2, qslab: 3, qslab_max_index_2: 5 }, ...more, note: V1_NOTE }, cors);
   }
   if (request.method === 'GET' && /^\/v1\/jobs\/[0-9a-f]{16}$/.test(path)) {
     return uma(request, env, cors, path.replace('/v1/', '/uma/'), ip, { email: owner.email, pro: false, key: owner.id }, ctx);

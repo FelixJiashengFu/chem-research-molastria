@@ -91,6 +91,19 @@ def test_run_submits_polls_and_returns_the_result(service):
     assert [c[1] for c in service.calls[1:]] == ["/jobs/0123456789abcdef"] * 2
 
 
+def test_crystal_submits_periodic_structure_in_params_only(service):
+    params = {"format": "poscar", "structure": "Cu\n1\n0 1.8 1.8\n1.8 0 1.8\n1.8 1.8 0\nCu\n1\nDirect\n0 0 0\n", "relax": "cell"}
+    for model in ("chgnet", "mace-mp-small", "crystal-emt"):
+        body = {"job": "crystal", "model": model, "params": params}
+        call("run_calculation", {**body, "wait_s": 0})
+        assert service.calls[-1][2] == body
+    with pytest.raises(ToolError, match="params.format"):
+        call("run_calculation", {"job": "crystal", "model": "chgnet"})
+    with pytest.raises(ToolError, match="smiles"):
+        call("run_calculation", {**body, "smiles": "CCO"})
+    assert len(service.calls) == 3
+
+
 def test_cached_result_and_optional_fields(service):
     res = call("run_calculation", {"smiles": "C1CC1", "job": "sp"})
     assert res["status"] == "ok" and res["cached"] is True and res["result"]["energy_ev"] == -3200.1

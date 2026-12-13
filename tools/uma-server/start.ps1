@@ -2,6 +2,7 @@
 # offline; the site then shows "the owner's GPU is offline". Do not run it as administrator: the service needs no
 # rights beyond reading its secret and model files and writing its result cache in this folder.
 #   powershell -ExecutionPolicy Bypass -File tools\uma-server\start.ps1 -Python D:\ChemDraw\uma-env\Scripts\python.exe [-MacePython D:\ChemDraw\mace-env\Scripts\python.exe] [-AimnetPython D:\ChemDraw\aimnet-env\Scripts\python.exe] [-MolnextrPython D:\ChemDraw\molnextr-env\Scripts\python.exe] [-DecimerPython D:\ChemDraw\decimer-env\Scripts\python.exe] [-Xtb C:\path\to\xtb.exe] [-Psi4Python D:\ChemDraw\psi4-env\python.exe] [-DbcataPython D:\ChemDraw\DBCata\.venv\Scripts\python.exe -DbcataDir D:\ChemDraw\DBCata]
+# For the Materials Lab add -MaterialsPython <path to isolated python.exe> [-MaceMpModel <local checkpoint>].
 # -KeepAlive starts the service again when it stops by itself (a crash, a driver reset) and the tunnel when it has
 # gone; restarts are written to keepalive.log in this folder. autostart.ps1 uses it to start the models at sign-in.
 param(
@@ -15,7 +16,9 @@ param(
   [string]$DbcataPython = $env:MOLASTRIA_DBCATA_PYTHON,  # python.exe of DBCata's own venv (GPL-3.0, a separate process); without it DBCata stays off
   [string]$DbcataDir = $env:MOLASTRIA_DBCATA_DIR,        # the DBCata checkout with checkpoints\
   [string]$Tunnel = 'molastria-uma',
-  [switch]$KeepAlive
+  [switch]$KeepAlive,
+  [string]$MaterialsPython = $env:MOLASTRIA_MATERIALS_PYTHON, # periodic CHGNet, MACE-MP small and ASE EMT
+  [string]$MaceMpModel = $env:MOLASTRIA_MACE_MP_MODEL        # trusted local MACE-MP small checkpoint
 )
 if (-not $Python) { Write-Error 'Pass -Python (the python.exe of the environment with fairchem-core and rdkit) or set MOLASTRIA_UMA_PYTHON.'; exit 2 }
 if (-not (Test-Path (Join-Path $PSScriptRoot 'secret.local'))) { Write-Error 'No secret yet: run  node tools/uma-server/new-secret.mjs  first.'; exit 2 }
@@ -60,6 +63,8 @@ if ($MolnextrPython) { $extra += @('--molnextr-python', $MolnextrPython) }
 if ($DecimerPython) { $extra += @('--decimer-python', $DecimerPython) }
 if ($Xtb) { $extra += @('--xtb', $Xtb) }
 if ($Psi4Python) { $extra += @('--psi4-python', $Psi4Python) }
+if ($MaterialsPython) { $extra += @('--materials-python', $MaterialsPython) }
+if ($MaceMpModel) { $extra += @('--mace-mp-model', $MaceMpModel) }
 if ($DbcataPython -and $DbcataDir) { $extra += @('--dbcata-python', $DbcataPython, '--dbcata-dir', $DbcataDir) }
 elseif ($DbcataPython -or $DbcataDir) { Write-Warning 'DBCata needs both -DbcataPython and -DbcataDir; it stays off.' }
 

@@ -2,7 +2,7 @@
 
 和网站的在线模型是同一个队列：站长电脑上的一块 RTX 2080，尽力而为，可能离线，一个账号同时只能有一个任务。
 key 是免费的，在 https://molastria.com/pro/account.html 登录后生成，放进环境变量 ``MOLASTRIA_API_KEY``。
-MACE 系列是学术许可（ASL），不通过接口提供。
+接口支持 MIT 许可的 MACE-MP-0a small。MACE-OFF23、MACE-OMOL-0 和 MACE-MDP 采用学术软件许可（ASL），不通过接口提供。
 
 这里不走 :func:`chemdb_agent.net.request`：那边遇到 429 和 5xx 会重试，而这里的 429（次数用完、已有任务）和
 503（电脑离线）重试没有意义，还会把一次请求拖成十几秒。
@@ -27,8 +27,9 @@ MODELS = (
     "esen-sm-conserving-all-omol", "esen-sm-direct-all-omol", "esen-md-direct-all-omol", "ani-2x",
     "gfn2-xtb", "gfn2-xtb-alpb-water", "gfn1-xtb", "gfn-ff", "openmm-amber14",
     "quacc-gfn2", "quacc-psi4", "quacc-emt", "aimnet2", "phonopy-emt", "molnextr", "decimer", "dbcata",
+    "chgnet", "mace-mp-small", "crystal-emt",
 )
-JOBS = ("sp", "opt", "freq", "conf", "scan", "md", "rxn", "ts", "neb", "ipea", "spin", "bde", "pa", "pmd", "qflow", "qslab", "phon", "ocsr", "docseg", "adsgen")
+JOBS = ("sp", "opt", "freq", "conf", "scan", "md", "rxn", "ts", "neb", "ipea", "spin", "bde", "pa", "pmd", "qflow", "qslab", "phon", "ocsr", "docseg", "adsgen", "crystal")
 POLL_S = 3.0
 NOTE = "算力是站长电脑上的 RTX 2080，尽力而为，可能离线；不要用在有时限的任务上。"
 

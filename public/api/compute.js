@@ -30,6 +30,7 @@
     ['phon', '晶体的声子（phonopy：色散、态密度、热容）', 5, 'preset | structure + format, supercell, displacement, relax, mesh, t_max'],
     ['ocsr', '结构图片识别成 SMILES（MolNexTR 或 DECIMER，每张图 1 次，一次最多 8 张；DECIMER 可选手写模型）', 1, 'images*, hand_drawn'],
     ['docseg', '整页找结构（DECIMER：一页图片里的每个结构的位置和 SMILES，最多读 24 个）', 4, 'page*'],
+    ['crystal', '周期晶体能量、力和应力（弛豫花 5 次）', 1, 'format*, structure*, relax, steps, fmax'],
     ['adsgen', 'DBCata 合金表面吸附结构（默认带 UMA 短程优化 5 次，不优化 3 次）', 3, 'metal_a*, metal_b*, ratio*, facet*, adsorbate*, polish, steps, lattice']
   ];
   const NAME = Object.fromEntries(JOBS.map(([id, name]) => [id, name]));
@@ -42,6 +43,7 @@
   const QFLOW = ['qflow'], QSLAB = ['qslab']; // quacc recipes: a batch of SMILES in params.items; EMT slabs by element
   const OCSR = ['ocsr']; // MolNexTR: base64 PNG / JPEG crops of drawn structures in params.images -> SMILES + molfile
   const DOCSEG = ['ocsr', 'docseg']; // DECIMER: the same crops (hand_drawn for the hand-drawn model), and one whole page in params.page
+  const CRYSTAL = ['crystal'];
   const PHON = ['phon']; // phonopy with EMT: phonons of an fcc metal; the UMA checkpoints with the omat task do phon too
   const CHARGED_PH = [...CHARGED, 'phon'], GEOM_PH = [...GEOM, 'phon'];
   const ADSGEN = ['adsgen']; // DBCata: every site of one adsorbate on one bimetallic slab, chosen in params; no SMILES
@@ -50,7 +52,8 @@
     ['allscaip-md-conserving-all-omol', CHARGED], ['allscaip-md-direct-all-omol', CHARGED],
     ['esen-sm-conserving-all-omol', GEOM], ['esen-sm-direct-all-omol', GEOM], ['esen-md-direct-all-omol', GEOM], ['ani-2x', GEOM],
     ['gfn2-xtb', XTB], ['gfn2-xtb-alpb-water', XTB], ['gfn1-xtb', XTB], ['gfn-ff', GEOM], ['openmm-amber14', PROTEIN],
-    ['quacc-gfn2', QFLOW], ['quacc-psi4', QFLOW], ['quacc-emt', QSLAB], ['aimnet2', IONS], ['phonopy-emt', PHON], ['molnextr', OCSR], ['decimer', DOCSEG], ['dbcata', ADSGEN]
+    ['quacc-gfn2', QFLOW], ['quacc-psi4', QFLOW], ['quacc-emt', QSLAB], ['aimnet2', IONS], ['phonopy-emt', PHON], ['molnextr', OCSR], ['decimer', DOCSEG], ['dbcata', ADSGEN],
+    ['chgnet', CRYSTAL], ['mace-mp-small', CRYSTAL], ['crystal-emt', CRYSTAL]
   ].map(([id, jobs]) => ({ id, jobs, ready: null }));
 
   function drawJobs() {

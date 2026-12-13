@@ -133,7 +133,9 @@ test('OpenAPI 与 llms.txt：每个数据集都有路径和结构，链接指向
   for (const p of ['/v1/status', '/v1/me', '/v1/models', '/v1/jobs', '/v1/jobs/{id}']) assert.equal(o.paths[p].servers[0].url, 'https://api.molastria.com', p);
   assert.deepEqual(o.components.securitySchemes.apiKey, { type: 'http', scheme: 'bearer', description: o.components.securitySchemes.apiKey.description });
   assert.deepEqual([o.paths['/v1/status'].get.security, o.paths['/v1/jobs'].post.security, o.paths['/index.json'].get.security], [[], [{ apiKey: [] }], []]);
-  assert.ok(!o.components.schemas.ComputeJobRequest.properties.model.enum.some((m) => m.startsWith('mace')), 'no MACE model in the API');
+  assert.deepEqual(o.components.schemas.ComputeJobRequest.properties.model.enum.filter((m) => m.startsWith('mace')), ['mace-mp-small'], 'only MIT MACE-MP-0a is offered through the API');
+  assert.ok(o.components.schemas.ComputeJobRequest.properties.job.enum.includes('crystal'));
+  assert.equal(o.components.schemas.CrystalParams.properties.structure.maxLength, 32768);
   assert.match(o.info.description, /RTX 2080[^\n]*best effort[^\n]*may be offline/);
   for (const ref of JSON.stringify(o).match(/#\/components\/schemas\/\w+/g)) assert.ok(o.components.schemas[ref.split('/').pop()], ref);
   const llms = built['public/llms.txt'];

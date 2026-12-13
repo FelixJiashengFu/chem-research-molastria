@@ -54,8 +54,8 @@ class Service(BaseHTTPRequestHandler):
         if method == "POST" and self.path == "/v1/jobs":
             if body.get("smiles") == "cached":
                 return self.answer(200, {"status": "done", "cached": True, "result": {"energy_ev": -1.0}, "cost": 1, "usage": USAGE})
-            if body.get("model", "").startswith("mace"):
-                return fail(403, "licence", "The MACE models are not offered through the API", "MACE 不通过 API 提供")
+            if body.get("model", "").startswith("mace") and body["model"] != "mace-mp-small":
+                return fail(403, "licence", "This MACE model is not offered through the API", "该 MACE 模型不通过 API 提供")
             if body.get("smiles") == "offline":
                 return fail(503, "offline", "The site owner's GPU is offline right now, try again later", "站长的 GPU 现在离线")
             jid = "bad0bad0bad0bad0" if body.get("smiles") == "broken" else "0123456789abcdef"
@@ -116,6 +116,11 @@ class Client(unittest.TestCase):
         steps = []
         done = self.mol.wait(job, poll=0.01, progress=lambda j: steps.append(j["status"]))
         self.assertEqual((done["status"], steps), ("done", ["queued", "running", "done"]))
+
+    def test_crystal_uses_params_without_molecular_fields(self):
+        params = {"format": "poscar", "structure": "Si\n1\n0 2.71 2.71\n2.71 0 2.71\n2.71 2.71 0\nSi\n2\nDirect\n0 0 0\n0.25 0.25 0.25\n"}
+        self.mol.submit(job="crystal", model="mace-mp-small", params=params)
+        self.assertEqual(seen[0][4], {"job": "crystal", "model": "mace-mp-small", "params": params})
 
     def test_a_cached_result_needs_no_polling(self):
         self.assertEqual(self.mol.run(smiles="cached"), {"energy_ev": -1.0})
@@ -181,7 +186,7 @@ class Client(unittest.TestCase):
             os.environ.pop("MOLASTRIA_KEY", None)
         self.assertIn('"energy_ev": -4215.5', out.getvalue())
         self.assertIn('"online": true', out.getvalue())
-        self.assertEqual(err.getvalue().strip(), "licence: The MACE models are not offered through the API")
+        self.assertEqual(err.getvalue().strip(), "licence: This MACE model is not offered through the API")
         self.assertEqual(seen[0][4]["params"], {"fmax": 0.02})
 
     def test_the_documentation_matches(self):

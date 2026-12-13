@@ -14,6 +14,7 @@ import sys
 import tempfile
 import time
 import unittest
+from unittest.mock import patch
 import urllib.error
 import urllib.request
 
@@ -41,6 +42,8 @@ QS = ["quacc-emt"] if QUACC else []
 # phonons (phonon_backend.py): phonopy, spglib and seekpath (pip install phonopy spglib seekpath); EMT is part of ASE
 PHONOPY = bool(server.pb.versions())
 PH = ["phonopy-emt"]
+CRYSTAL_MODELS = {"chgnet", "mace-mp-small", "crystal-emt"}
+CU = {"format": "poscar", "structure": "Cu fcc\n1.0\n0 1.8 1.8\n1.8 0 1.8\n1.8 1.8 0\nCu\n1\nDirect\n0 0 0\n"}
 QUACC_ALL = {"quacc-gfn2", "quacc-psi4", "quacc-emt"}
 G = ["dbcata"]  # DBCata: the fake server runs dbcata_worker.py in toy mode (dbcata_core.ToyEngine)
 OC = ["molnextr"]  # MolNexTR: structure images -> SMILES; the fake server reads every image as TOY_SMILES
@@ -331,7 +334,10 @@ class FakeServer(unittest.TestCase):
                 self.assertEqual(h["models"][model]["jobs"], live(jobs), model)
                 self.assertEqual(h["models"][model]["ready"], model not in PH or PHONOPY, model)
         self.assertEqual(set(h["models"]) - (QUACC_ALL - set(QF + QS)),
-                         set(AM + A + BM + B + C + D + X + XN + P + I + QF + QS + PH + OC + DEC + G))
+                         set(AM + A + BM + B + C + D + X + XN + P + I + QF + QS + PH + OC + DEC + G) | CRYSTAL_MODELS)
+        for mid in CRYSTAL_MODELS:
+            self.assertEqual(h["models"][mid]["jobs"], ["crystal"])
+            self.assertEqual(h["models"][mid]["ready"], mid == "crystal-emt", mid)
         for key in ("ok", "ready", "model", "device", "gpu", "queue", "running", "done", "cached", "models"):
             self.assertIn(key, h)
 
@@ -722,6 +728,37 @@ class FakeServer(unittest.TestCase):
             f"{rng.random():.4f} {rng.random():.4f} {rng.random():.4f}\n" for _ in range(16))
         self.refused({"model": pm, "job": "phon", "params": {"structure": p1, "supercell": [1, 1, 1]}}, text="at most 48")
 
+    def test_crystal(self):
+        # --fake uses the real isolated ASE EMT worker. Missing ML checkpoints must return 503, never EMT.
+        body = {"model": "crystal-emt", "job": "crystal", "params": CU}
+        for mid in CRYSTAL_MODELS - {"crystal-emt"}:
+            self.refused(dict(body, model=mid), 503, "not available")
+        self.refused(dict(body, job="sp"), text="supports only")
+        self.refused(dict(body, model=UMA), text="supports only")
+        for invalid in ({"charge": 1}, {"spin": 2}, {"charge": False}, {"xyz": "1\n\nCu 0 0 0"}, {"smiles": "[Cu]"}):
+            self.refused({**body, **invalid})
+        for bad in ({"format": "xyz"}, {"steps": 101}, {"relax": True}, {"fmax": 0.0}, {"structure": "x" * 32769},
+                    {"structure": "Δ"}, {"model_path": "weights.pt"}):
+            self.refused(dict(body, params={**CU, **bad}))
+        self.refused(dict(body, params={"structure": CU["structure"]}))
+        self.refused(dict(body, params={**CU, "structure": "x" * server.CRYSTAL_BODY}), 413)
+        result = self.run_job(body)
+        self.assertEqual((result["model"], result["job"], result["fake"]), ("crystal-emt", "crystal", True))
+        self.assertEqual(result["params"], {**CU, "relax": "none", "steps": 40, "fmax": 0.05})
+        self.assertEqual(result["symbols"], ["Cu"])
+        self.assertEqual(len(result["forces_ev_a"]), 1)
+        self.assertEqual([len(row) for row in result["stress_gpa"]], [3, 3, 3])
+        self.assertRegex(result["provenance"]["fingerprint"], r"^[a-f0-9]{64}$")
+        status, hit = self.call("POST", "/jobs", dict(body, params=result["params"]))
+        self.assertEqual((status, hit["cached"], hit["result"]), (200, True, result))
+        # A valid 32 KiB file makes a larger JSON body. Changing a parameter must still miss the cache.
+        long = CU["structure"].ljust(32768)
+        prm = {**CU, "structure": long, "relax": "cell", "steps": 2}
+        relaxed = self.run_job(dict(body, params=prm))
+        self.assertEqual(relaxed["params"]["relax"], "cell")
+        self.assertLessEqual(relaxed["steps"], 2)
+        self.assertIn("Cu", relaxed["final_poscar"])
+
     def test_key(self):
         status, data = self.call("GET", "/health", key="")
         self.assertEqual((status, data), (401, {"error": "unauthorized"}))
@@ -782,10 +819,14 @@ class Contract(unittest.TestCase):
                 self.assertEqual(bool(server.MODELS[model].get("closed")), group is I, model)
                 self.assertEqual(server.MODELS[model]["direct"], model in DIRECT, model)
         # quacc's models are in the table even where quacc is not installed (they are then not ready)
-        self.assertEqual(set(server.MODELS), set(AM + A + BM + B + C + D + X + XN + P + I + PH + OC + DEC + G) | QUACC_ALL)
-        self.assertEqual(len(server.MODELS), 28)
+        self.assertEqual(set(server.MODELS), set(AM + A + BM + B + C + D + X + XN + P + I + PH + OC + DEC + G) | QUACC_ALL | CRYSTAL_MODELS)
+        self.assertEqual(len(server.MODELS), 31)
+        self.assertEqual(set(server.mb.MODELS), CRYSTAL_MODELS)
+        for model in CRYSTAL_MODELS:
+            self.assertEqual(server.MODELS[model]["jobs"], ("crystal",))
+            self.assertEqual(server.MODELS[model]["lane"], "materials")
         self.assertEqual(server.TIME_LIMITS, {"sp": 120, "opt": 120, "pmd": 900, "qflow": 900, "qslab": 300, "ts": 900, "neb": 1200,
-                                              "phon": 900, "ocsr": 120, "docseg": 300, "adsgen": 900})
+                                              "phon": 900, "ocsr": 120, "docseg": 300, "adsgen": 900, "crystal": 900})
         self.assertEqual(server.DEFAULT_LIMIT, 600)
     def test_aimnet_proxy(self):
         """AIMNet2 reaches chemjobs through aimnet_worker.py with the same JSON lines as MACE (stubbed here)."""
@@ -882,7 +923,7 @@ class CacheStoreTests(unittest.TestCase):
         svc.loading = False
         svc.lock = server.threading.Lock()
         svc.save_lock = server.threading.Lock()
-        svc.queues = {lane: server.collections.deque() for lane in ("fair", "ani", "mace", "aimnet", "molnextr", "decimer", "xtb", "openmm", "quacc", "phonon", "dbcata")}
+        svc.queues = {m["lane"]: server.collections.deque() for m in server.MODELS.values()}
         svc.wakes = {lane: server.threading.Event() for lane in svc.queues}
         svc.running = {lane: None for lane in svc.queues}
         svc.jobs = {}
@@ -891,6 +932,35 @@ class CacheStoreTests(unittest.TestCase):
         svc.cache_store = server.CacheStore(cache_path, max_entries=svc.cache_max)
         svc.cache = svc.cache_store.load()
         return svc
+
+    def test_materials_availability_and_cache_identity(self):
+        path = os.path.join(self.tmp, "materials.json")
+        body = {"job": "crystal", "model": "chgnet", "params": CU}
+        svc = self._make_service(path)
+        try:
+            svc.fake, svc.materials_python, svc.mace_mp_model = False, "python", ""
+            with patch.object(server.mb, "fingerprints", return_value={"chgnet": "a" * 64}):
+                svc.load_materials()
+            self.assertTrue(svc.ready("chgnet"))
+            self.assertFalse(svc.ready("mace-mp-small"))
+            code, first = svc.submit(body)
+            self.assertEqual(code, 202)
+            j = svc.jobs[first["id"]]
+            result = {"model": "chgnet", "provenance": {"fingerprint": "a" * 64}}
+            with patch.object(server.mb, "run", return_value=result) as run:
+                data = svc.compute(j["spec"], server.cj.Budget(900))
+                run.assert_called_once_with("chgnet", data["params"], "python", "", 900)
+                svc.save_cache(j["key"], data)
+                self.assertEqual(svc.submit(body)[0], 200)
+                with patch.object(server.mb, "fingerprints", return_value={"chgnet": "b" * 64}):
+                    svc.load_materials()
+                code, second = svc.submit(body)
+                self.assertEqual(code, 202)
+                self.assertNotEqual(svc.jobs[second["id"]]["key"], j["key"])
+                with self.assertRaisesRegex(RuntimeError, "model changed"):
+                    svc.compute(j["spec"], server.cj.Budget(900))
+        finally:
+            svc.close()
 
     def test_concurrent_health_and_lock_under_50ms_during_save(self):
         """Populating the cache and triggering save_cache must not stall GET /health or self.lock beyond 50 ms."""
