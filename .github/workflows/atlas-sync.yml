@@ -14,23 +14,29 @@ on:
   workflow_dispatch:
 
 permissions:
-  contents: write
-  actions: write
+  contents: read
 
 concurrency:
   group: atlas-sync
   cancel-in-progress: false
 
 jobs:
-  sync:
+  build:
     runs-on: ubuntu-latest
     timeout-minutes: 30
+    permissions:
+      contents: read
+    outputs:
+      new: ${{ steps.check.outputs.new }}
     steps:
-      - uses: actions/checkout@v4
-      - uses: actions/checkout@v4
+      - uses: actions/checkout@11d5960a326750d5838078e36cf38b85af677262 # v4.4.0
+        with:
+          persist-credentials: false
+      - uses: actions/checkout@11d5960a326750d5838078e36cf38b85af677262 # v4.4.0
         with:
           repository: FelixJiashengFu/university-science-research-network
           path: atlas-src
+          persist-credentials: false
       - name: Skip when the atlas has not changed
         id: check
         run: |
@@ -38,11 +44,11 @@ jobs:
           have=$(head -1 public/research-atlas/app/VERSION.txt | awk '{print $NF}')
           echo "atlas $head, copied $have"
           if [ "$head" = "$have" ] && [ "${{ github.event_name }}" != "workflow_dispatch" ]; then echo "new=false" >> "$GITHUB_OUTPUT"; else echo "new=true" >> "$GITHUB_OUTPUT"; fi
-      - uses: actions/setup-node@v4
+      - uses: actions/setup-node@49933ea5288caeca8642d1e84afbd3f7d6820020 # v4.4.0
         if: steps.check.outputs.new == 'true'
         with:
           node-version: 22
-      - uses: denoland/setup-deno@v2
+      - uses: denoland/setup-deno@22d081ff2d3a40755e97629de92e3bcbfa7cf2ed # v2.0.5
         if: steps.check.outputs.new == 'true'
         with:
           deno-version: v2.x
@@ -56,14 +62,39 @@ jobs:
         run: |
           npm ci --prefix tools/e2e
           node tools/e2e/run.mjs "research atlas"
-      - name: Commit and redeploy the site
+      - name: Upload vendored atlas
         if: steps.check.outputs.new == 'true'
+        uses: actions/upload-artifact@ea165f8d65b6e75b540449e92b4886f43607fa02 # v4.6.2
+        with:
+          name: research-atlas-app
+          path: public/research-atlas/app
+          if-no-files-found: error
+          retention-days: 1
+
+  commit:
+    needs: build
+    if: needs.build.outputs.new == 'true'
+    runs-on: ubuntu-latest
+    timeout-minutes: 10
+    permissions:
+      contents: write
+      actions: write
+    steps:
+      - uses: actions/checkout@11d5960a326750d5838078e36cf38b85af677262 # v4.4.0
+      - name: Clean existing vendored atlas
+        run: rm -rf public/research-atlas/app
+      - name: Download vendored atlas
+        uses: actions/download-artifact@d3f86a106a0bac45b974a628896c90dbdf5c8093 # v4.3.0
+        with:
+          name: research-atlas-app
+          path: public/research-atlas/app
+      - name: Commit and redeploy the site
         env:
           GH_TOKEN: ${{ github.token }}
         run: |
           git config user.name "github-actions[bot]"
           git config user.email "41898282+github-actions[bot]@users.noreply.github.com"
-          git add public/research-atlas/app
+          git add -A public/research-atlas/app
           if git diff --cached --quiet; then echo "Atlas unchanged"; exit 0; fi
           git commit -m "Research atlas sync ($(head -1 public/research-atlas/app/VERSION.txt | awk '{print $NF}'), $(date -u +%F))"
           git pull --rebase origin main
