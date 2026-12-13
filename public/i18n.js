@@ -79,6 +79,16 @@
   api.t = (s) => tr(String(s ?? ''));
 
   const done = new WeakMap();
+  const autoLang = new WeakSet();
+  function markSkippedLang(el) {
+    if (el.tagName === 'SCRIPT' || el.tagName === 'STYLE') return;
+    if (HAN.test(el.textContent)) {
+      if (!el.hasAttribute('lang')) { el.setAttribute('lang', 'zh-CN'); autoLang.add(el); }
+    } else if (autoLang.has(el)) {
+      el.removeAttribute('lang');
+      autoLang.delete(el);
+    }
+  }
   function translateText(node) {
     const v = node.nodeValue;
     if (!v || done.get(node) === v) return;
@@ -87,7 +97,11 @@
     if (!HAN.test(v) && !punct) return;
     const p = node.parentElement;
     if (!p || p.closest(SKIP)) return;
-    const out = punct ? v.replace(/[。，；：！？、]/, (c) => ({ '。': '.', '，': ',', '；': ';', '：': ':', '！': '!', '？': '?', '、': ',' })[c]) : tr(v);
+    let out = punct ? v.replace(/[。，；：！？、]/, (c) => ({ '。': '.', '，': ',', '；': ';', '：': ':', '！': '!', '？': '?', '、': ',' })[c]) : tr(v);
+    if (out === v && p.childNodes.length === 2 && p.firstChild.nodeType === 1 && p.lastChild === node) {
+      const fullTr = exact.get(norm(p.textContent)), prefix = norm(p.firstChild.textContent);
+      if (fullTr && prefix && fullTr.startsWith(prefix)) out = fullTr.slice(prefix.length);
+    }
     done.set(node, out);
     if (out !== v) node.nodeValue = out;
   }
@@ -107,14 +121,22 @@
     if (out !== v) el.setAttribute('placeholder', out);
   }
   function walk(rootNode) {
-    if (rootNode.nodeType === 3) { translateText(rootNode); return; }
+    if (rootNode.nodeType === 3) {
+      const skipped = rootNode.parentElement?.closest(SKIP);
+      if (skipped) { markSkippedLang(skipped); return; }
+      translateText(rootNode);
+      return;
+    }
     if (rootNode.nodeType !== 1) return;
     if (rootNode.tagName === 'TEXTAREA') translatePlaceholder(rootNode);
+    const skipped = rootNode.closest(SKIP);
+    if (skipped) { markSkippedLang(skipped); return; }
     translateAttrs(rootNode);
     const w = document.createTreeWalker(rootNode, NodeFilter.SHOW_TEXT | NodeFilter.SHOW_ELEMENT, {
       acceptNode: (n) => {
         if (n.nodeType !== 1 || !n.matches(SKIP)) return NodeFilter.FILTER_ACCEPT;
         if (n.tagName === 'TEXTAREA') translatePlaceholder(n);
+        markSkippedLang(n);
         return NodeFilter.FILTER_REJECT;
       }
     });
