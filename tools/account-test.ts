@@ -126,11 +126,11 @@ globalThis.fetch = (async (input: Request | URL | string, init?: RequestInit) =>
 }) as typeof fetch;
 
 const env: Record<string, unknown> = { DB, STRIPE_KEY: "rk_test_fake", RESEND_API_KEY: "re_fake", DEEPSEEK_API_KEY: "sk-fake", MONTHLY_ASKS: "3", ALLOWED_ORIGINS: "https://molastria.com,http://tauri.localhost" };
-async function call(method: string, path: string, body?: unknown, token?: string, origin = "https://molastria.com") {
+async function call(method: string, path: string, body?: unknown, token?: string, origin = "https://molastria.com", ctx?: { waitUntil(p: Promise<unknown>): void }) {
   const headers: Record<string, string> = { Origin: origin };
   if (body) headers["Content-Type"] = "application/json";
   if (token) headers.Authorization = `Bearer ${token}`;
-  const res = await worker.fetch(new Request(`https://api.test${path}`, { method, headers, body: body ? JSON.stringify(body) : undefined }), env);
+  const res = await worker.fetch(new Request(`https://api.test${path}`, { method, headers, body: body ? JSON.stringify(body) : undefined }), env, ctx);
   const text = await res.text();
   let data: any = null;
   try { data = JSON.parse(text); } catch { data = text; }
@@ -2016,32 +2016,46 @@ await test("email code: verify enforces per-email and per-IP rate limits", async
 });
 
 // ── D1 query plans, batching, and round-trip budgets ────────────────────
-async function traceD1<T>(fn: () => Promise<T>) {
+async function traceD1<T>(fn: () => Promise<T>, { delayMs = 0 } = {}) {
   const orig = env.DB as typeof DB;
   let roundTrips = 0;
+  let criticalRoundTrips = 0;
+  let done = false;
   const sqls: string[] = [];
+  const criticalSqls: string[] = [];
+  const record = async <R>(sqlList: string[], exec: () => Promise<R>): Promise<R> => {
+    roundTrips++;
+    sqls.push(...sqlList);
+    if (delayMs > 0) await new Promise((r) => setTimeout(r, delayMs));
+    const out = await exec();
+    if (!done) {
+      criticalRoundTrips++;
+      criticalSqls.push(...sqlList);
+    }
+    return out;
+  };
   env.DB = {
     prepare(sql: string) {
       const wrap = (stmt: any): any => ({
         bind: (...a: unknown[]) => wrap(stmt.bind(...a)),
-        first: async () => { roundTrips++; sqls.push(sql); return stmt.first(); },
-        all: async () => { roundTrips++; sqls.push(sql); return stmt.all(); },
-        run: async () => { roundTrips++; sqls.push(sql); return stmt.run(); },
+        first: () => record([sql], () => stmt.first()),
+        all: () => record([sql], () => stmt.all()),
+        run: () => record([sql], () => stmt.run()),
         _raw: stmt,
         _sql: sql,
       });
       return wrap(orig.prepare(sql));
     },
-    async batch(list: any[]) {
-      roundTrips++;
-      for (const s of list) sqls.push(s._sql);
-      return orig.batch(list.map((s) => s._raw));
+    batch(list: any[]) {
+      return record(list.map((s) => s._sql), () => orig.batch(list.map((s) => s._raw)));
     },
   };
   try {
     const result = await fn();
-    return { result, roundTrips, sqls };
+    done = true;
+    return { result, roundTrips, criticalRoundTrips, sqls, criticalSqls };
   } finally {
+    done = true;
     env.DB = orig;
   }
 }
@@ -2453,6 +2467,182 @@ await test("security: chatRoute passes session deadlines, signout and eviction n
     delete env.CHAT;
     delete env.CHAT_STATE;
     delete env.CHAT_REPORT_MAIL;
+  }
+});
+
+await test("D1: unified token-keyed batching hits round-trip targets across all six routes and avoids post-bump windowOf", async () => {
+  const t = nowS();
+  const sha = async (s: string) => [...new Uint8Array(await crypto.subtle.digest("SHA-256", new TextEncoder().encode(s)))].map((b) => b.toString(16).padStart(2, "0")).join("");
+  const proEmail = "batch6-pro@example.com";
+  const freeEmail = "batch6-free@example.com";
+  sqlite.prepare("INSERT OR REPLACE INTO accounts (email, plan, seats, cycle, renews, status, customers, checked) VALUES (?, ?, ?, ?, ?, ?, ?, ?)")
+    .run(proEmail, "pro", 1, "month", t + 86400 * 30, "active", "[]", t);
+  sqlite.prepare("INSERT OR REPLACE INTO accounts (email, plan, seats, cycle, renews, status, customers, checked) VALUES (?, ?, ?, ?, ?, ?, ?, ?)")
+    .run(freeEmail, "free", 0, "", 0, "", "[]", t);
+  const proTok = "tok_batch6_pro";
+  const freeTok = "tok_batch6_free";
+  sqlite.prepare("INSERT OR REPLACE INTO sessions (hash, email, created, expires) VALUES (?, ?, ?, ?)").run(await sha(proTok), proEmail, t, t + 86400);
+  sqlite.prepare("INSERT OR REPLACE INTO sessions (hash, email, created, expires) VALUES (?, ?, ?, ?)").run(await sha(freeTok), freeEmail, t, t + 86400);
+  const v1Key = "mola_" + "C".repeat(43);
+  const v1Hash = await sha(v1Key);
+  sqlite.prepare("INSERT OR REPLACE INTO api_keys (hash, email, prefix, name, created, last_used) VALUES (?, ?, ?, ?, ?, ?)")
+    .run(v1Hash, proEmail, v1Key.slice(0, 10), "batch6", t - 10, t);
+  sqlite.prepare("INSERT OR REPLACE INTO sync_items (email, key, v, body, size, updated) VALUES (?, ?, ?, ?, ?, ?)")
+    .run(proEmail, "fav", 1, '{"a":1}', 7, t - 20);
+  sqlite.prepare("INSERT OR REPLACE INTO sync_items (email, key, v, body, size, updated) VALUES (?, ?, ?, ?, ?, ?)")
+    .run(proEmail, "notes", 2, '{"b":2}', 7, t - 10);
+
+  const assertNoWindowOfAfterBump = (sqls: string[], label: string) => {
+    const bumpIdx = sqls.findIndex((s) => /INSERT INTO throttle/i.test(s));
+    if (bumpIdx < 0) throw new Error(`${label}: expected throttle bump`);
+    const after = sqls.slice(bumpIdx + 1).filter((s) => /SELECT\s+n,\s*reset\s+FROM\s+throttle/i.test(s));
+    eq(after.length, 0, `${label}: unexpected windowOf after bump`);
+  };
+
+  Object.assign(env, { UMA_ORIGIN: "https://uma.test/", UMA_SERVER_SECRET: "uma-secret-for-tests-0123456789abcdef", BRAVE_SEARCH_KEY: "brave-fake" });
+  try {
+    // 1. GET /keys <= 1 round-trip
+    const keysTr = await traceD1(() => call("GET", "/keys", undefined, proTok));
+    eq([keysTr.result.status, keysTr.result.data.keys.length], [200, 1], "GET /keys");
+    if (keysTr.roundTrips > 1) throw new Error(`GET /keys: expected <= 1 round-trip, got ${keysTr.roundTrips}`);
+
+    // 2. GET /sync <= 1 round-trip and only 1 sync_items query; incremental since=1 omits unchanged body
+    const sync0 = await traceD1(() => call("GET", "/sync?since=0", undefined, proTok));
+    eq([sync0.result.status, sync0.result.data.items.length, sync0.result.data.reset], [200, 2, false], "GET /sync?since=0");
+    if (sync0.roundTrips > 1) throw new Error(`GET /sync?since=0: expected <= 1 round-trip, got ${sync0.roundTrips}`);
+    eq(sync0.sqls.filter((s) => /FROM\s+sync_items/i.test(s)).length, 1, "GET /sync queries sync_items once");
+
+    const sync1 = await traceD1(() => call("GET", "/sync?since=1", undefined, proTok));
+    eq([sync1.result.status, sync1.result.data.cursor, sync1.result.data.reset, sync1.result.data.items.map((x: any) => x.key)], [200, 2, false, ["notes"]], "GET /sync?since=1");
+    if (sync1.roundTrips > 1) throw new Error(`GET /sync?since=1: expected <= 1 round-trip, got ${sync1.roundTrips}`);
+    eq(sync1.sqls.filter((s) => /FROM\s+sync_items/i.test(s)).length, 1, "GET /sync?since=1 queries sync_items once");
+
+    const syncReset = await traceD1(() => call("GET", "/sync?since=99", undefined, proTok));
+    eq([syncReset.result.status, syncReset.result.data.reset, syncReset.result.data.items.length], [200, true, 2], "GET /sync?since=99");
+    if (syncReset.roundTrips > 1) throw new Error(`GET /sync?since=99: expected <= 1 round-trip, got ${syncReset.roundTrips}`);
+
+    // 3. POST /web/search <= 2 round-trips and no windowOf after bump
+    const webTr = await traceD1(() => call("POST", "/web/search", { q: "PySCF" }, proTok));
+    eq([webTr.result.status, webTr.result.data.used], [200, 1], "POST /web/search");
+    if (webTr.roundTrips > 2) throw new Error(`POST /web/search: expected <= 2 round-trips, got ${webTr.roundTrips}`);
+    assertNoWindowOfAfterBump(webTr.sqls, "POST /web/search");
+
+    // 4. POST /ai/chat (Pro, free, and free aux) <= 3 round-trips; free aux batches aifree SELECT with aifree-aux bump
+    const proChat = await traceD1(() => call("POST", "/ai/chat", { provider: "deepseek", model: "deepseek-flash", messages: [{ role: "user", content: "hi" }] }, proTok));
+    eq(proChat.result.status, 200, "POST /ai/chat pro");
+    if (proChat.roundTrips > 3) throw new Error(`POST /ai/chat pro: expected <= 3 round-trips, got ${proChat.roundTrips}`);
+
+    const freeChatTr = await traceD1(() => call("POST", "/ai/chat", { provider: "deepseek", model: "deepseek-flash", messages: [{ role: "user", content: "hi" }] }, freeTok));
+    eq([freeChatTr.result.status, freeChatTr.result.headers.get("X-MolAstria-Usage")], [200, "1/5"], "POST /ai/chat free");
+    if (freeChatTr.roundTrips > 3) throw new Error(`POST /ai/chat free: expected <= 3 round-trips, got ${freeChatTr.roundTrips}`);
+
+    const freeAux = await traceD1(() => call("POST", "/ai/chat", { provider: "deepseek", model: "deepseek-flash", messages: [{ role: "user", content: "keywords" }], max_tokens: 100 }, freeTok));
+    eq([freeAux.result.status, freeAux.result.headers.get("X-MolAstria-Usage")], [200, "1/5"], "POST /ai/chat free aux");
+    if (freeAux.roundTrips > 3) throw new Error(`POST /ai/chat free aux: expected <= 3 round-trips, got ${freeAux.roundTrips}`);
+    // Ensure aifree SELECT ran inside the same batch as bump (not as an extra round-trip after forward)
+    if (freeAux.sqls.filter((s) => /SELECT\s+n,\s*reset\s+FROM\s+throttle/i.test(s)).length !== 1) {
+      throw new Error(`POST /ai/chat free aux: expected 1 batched throttle SELECT, got ${freeAux.sqls.join(" ; ")}`);
+    }
+    eq(freeAux.roundTrips, 3, "POST /ai/chat free aux runs in 3 round-trips (no post-forward windowOf)");
+
+    // 5. POST /uma/jobs (signed-in) <= 2 round-trips
+    const umaTr = await traceD1(() => call("POST", "/uma/jobs", { smiles: "O", job: "opt", model: "uma-s-1p2p1" }, proTok));
+    eq(umaTr.result.status, 202, "POST /uma/jobs");
+    if (umaTr.roundTrips > 2) throw new Error(`POST /uma/jobs: expected <= 2 round-trips, got ${umaTr.roundTrips}`);
+
+    // 6. POST /v1/jobs <= 2 critical-path round-trips with mock ctx.waitUntil, no windowOf after bump, and deferred writes flush
+    const pendingWarm: Promise<unknown>[] = [];
+    const warmCtx = { waitUntil(p: Promise<unknown>) { pendingWarm.push(p); } };
+    const v1Warm = await traceD1(() => call("POST", "/v1/jobs", { smiles: "O", job: "opt", model: "uma-s-1p2p1" }, v1Key, "https://molastria.com", warmCtx), { delayMs: 5 });
+    eq([v1Warm.result.status, v1Warm.result.data.cost, v1Warm.result.data.usage.used > 0, v1Warm.result.data.usage.reset > t], [202, 1, true, true], "POST /v1/jobs warm");
+    if (v1Warm.criticalRoundTrips > 2) throw new Error(`POST /v1/jobs warm: expected <= 2 critical-path round-trips, got ${v1Warm.criticalRoundTrips}`);
+    assertNoWindowOfAfterBump(v1Warm.criticalSqls, "POST /v1/jobs");
+    eq(pendingWarm.length, 1, "POST /v1/jobs warm schedules api_jobs via ctx.waitUntil");
+    await Promise.all(pendingWarm);
+    const loggedJobs = sqlite.prepare("SELECT COUNT(*) AS n FROM api_jobs WHERE email = ?").get(proEmail) as any;
+    if (!(loggedJobs?.n >= 1)) throw new Error("POST /v1/jobs: expected api_jobs row after waitUntil flush");
+
+    // Stale last_used is also deferred via ctx.waitUntil (does not block response)
+    sqlite.prepare("UPDATE api_keys SET last_used = NULL WHERE hash = ?").run(v1Hash);
+    const pendingCold: Promise<unknown>[] = [];
+    const coldCtx = { waitUntil(p: Promise<unknown>) { pendingCold.push(p); } };
+    const v1Cold = await call("POST", "/v1/jobs", { smiles: "O", job: "opt", model: "uma-s-1p2p1" }, v1Key, "https://molastria.com", coldCtx);
+    eq(v1Cold.status, 202, "POST /v1/jobs cold last_used");
+    eq(pendingCold.length, 2, "POST /v1/jobs cold schedules last_used and api_jobs via ctx.waitUntil");
+    await Promise.all(pendingCold);
+    const updatedKey = sqlite.prepare("SELECT last_used FROM api_keys WHERE hash = ?").get(v1Hash) as any;
+    if (!updatedKey?.last_used) throw new Error("POST /v1/jobs: expected last_used updated after waitUntil flush");
+
+    // 7. Invalid session throws 401 before Stripe refresh
+    stripeCalls = 0;
+    eq((await call("GET", "/keys", undefined, "bad-token-xyz")).status, 401, "invalid session 401");
+    eq(stripeCalls, 0, "no Stripe refresh on invalid session");
+  } finally {
+    delete env.UMA_ORIGIN;
+    delete env.UMA_SERVER_SECRET;
+    delete env.BRAVE_SEARCH_KEY;
+  }
+});
+
+await test("D1: batched throttle limits preserve error precedence and refund both keys on failure", async () => {
+  const t = nowS();
+  const sha = async (s: string) => [...new Uint8Array(await crypto.subtle.digest("SHA-256", new TextEncoder().encode(s)))].map((b) => b.toString(16).padStart(2, "0")).join("");
+  const email = "quota-order@example.com";
+  sqlite.prepare("INSERT OR REPLACE INTO accounts (email, plan, seats, cycle, renews, status, customers, checked) VALUES (?, ?, ?, ?, ?, ?, ?, ?)")
+    .run(email, "pro", 1, "month", t + 86400 * 30, "active", "[]", t);
+  const tok = "tok_quota_order";
+  sqlite.prepare("INSERT OR REPLACE INTO sessions (hash, email, created, expires) VALUES (?, ?, ?, ?)").run(await sha(tok), email, t, t + 86400);
+  const v1Key = "mola_" + "D".repeat(43);
+  sqlite.prepare("INSERT OR REPLACE INTO api_keys (hash, email, prefix, name, created, last_used) VALUES (?, ?, ?, ?, ?, ?)")
+    .run(await sha(v1Key), email, v1Key.slice(0, 10), "quota", t, t);
+
+  Object.assign(env, {
+    UMA_ORIGIN: "https://uma.test/",
+    UMA_SERVER_SECRET: "uma-secret-for-tests-0123456789abcdef",
+    UMA_DAILY_PRO: "2",
+    API_DAILY_TOTAL: "2",
+    BRAVE_SEARCH_KEY: "brave-fake",
+    WEB_DAILY_PRO: "1",
+    WEB_MONTHLY_ALL: "1",
+  });
+  try {
+    // POST /v1/jobs: both user and global at cap -> user 429 (quota_exceeded) precedes global (api_busy) and both refund
+    sqlite.prepare("INSERT OR REPLACE INTO throttle (key, n, reset) VALUES (?, ?, ?)").run(`uma:${email}`, 2, t + 3600);
+    sqlite.prepare("INSERT OR REPLACE INTO throttle (key, n, reset) VALUES (?, ?, ?)").run("v1:all", 2, t + 3600);
+    const rBoth = await call("POST", "/v1/jobs", { smiles: "O", job: "opt", model: "uma-s-1p2p1" }, v1Key);
+    eq([rBoth.status, rBoth.data.error.code], [429, "quota_exceeded"], "v1 user 429 precedes global");
+    eq((sqlite.prepare("SELECT n FROM throttle WHERE key = ?").get(`uma:${email}`) as any).n, 2, "v1 user refunded");
+    eq((sqlite.prepare("SELECT n FROM throttle WHERE key = ?").get("v1:all") as any).n, 2, "v1:all refunded");
+
+    // POST /v1/jobs: only global at cap -> api_busy and both refund
+    sqlite.prepare("INSERT OR REPLACE INTO throttle (key, n, reset) VALUES (?, ?, ?)").run(`uma:${email}`, 0, t + 3600);
+    const rGlobal = await call("POST", "/v1/jobs", { smiles: "O", job: "opt", model: "uma-s-1p2p1" }, v1Key);
+    eq([rGlobal.status, rGlobal.data.error.code], [429, "api_busy"], "v1 global 429");
+    eq((sqlite.prepare("SELECT n FROM throttle WHERE key = ?").get(`uma:${email}`) as any).n, 0, "v1 user refunded on global cap");
+    eq((sqlite.prepare("SELECT n FROM throttle WHERE key = ?").get("v1:all") as any).n, 2, "v1:all refunded on global cap");
+
+    // POST /web/search: both user and global at cap -> user 429 precedes global 503 and both refund
+    sqlite.prepare("INSERT OR REPLACE INTO throttle (key, n, reset) VALUES (?, ?, ?)").run(`web:${email}`, 1, t + 3600);
+    sqlite.prepare("INSERT OR REPLACE INTO throttle (key, n, reset) VALUES (?, ?, ?)").run("web-all", 1, t + 3600);
+    const wBoth = await call("POST", "/web/search", { q: "dft" }, tok);
+    eq(wBoth.status, 429, "web user 429 precedes global 503");
+    eq((sqlite.prepare("SELECT n FROM throttle WHERE key = ?").get(`web:${email}`) as any).n, 1, "web user refunded");
+    eq((sqlite.prepare("SELECT n FROM throttle WHERE key = ?").get("web-all") as any).n, 1, "web-all refunded");
+
+    // POST /web/search: only global at cap -> global 503 and both refund
+    sqlite.prepare("INSERT OR REPLACE INTO throttle (key, n, reset) VALUES (?, ?, ?)").run(`web:${email}`, 0, t + 3600);
+    const wGlobal = await call("POST", "/web/search", { q: "dft" }, tok);
+    eq(wGlobal.status, 503, "web global 503");
+    eq((sqlite.prepare("SELECT n FROM throttle WHERE key = ?").get(`web:${email}`) as any).n, 0, "web user refunded on global cap");
+    eq((sqlite.prepare("SELECT n FROM throttle WHERE key = ?").get("web-all") as any).n, 1, "web-all refunded on global cap");
+  } finally {
+    delete env.UMA_ORIGIN;
+    delete env.UMA_SERVER_SECRET;
+    delete env.UMA_DAILY_PRO;
+    delete env.API_DAILY_TOTAL;
+    delete env.BRAVE_SEARCH_KEY;
+    delete env.WEB_DAILY_PRO;
+    delete env.WEB_MONTHLY_ALL;
   }
 });
 
