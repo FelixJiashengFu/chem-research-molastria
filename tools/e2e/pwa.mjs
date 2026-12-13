@@ -12,16 +12,23 @@ const files = new Map([
   ['/offline.html', ['text/html', 'offline.html']],
 ].map(([path, [type, file]]) => [path, [type, readFileSync(new URL(`../../public/${file}`, import.meta.url))]]));
 let chapterStatus = 200;
-let htmlInsteadOfScript = false;
+const hits = new Map();
+const bigPayload = 'x'.repeat(1024 * 1024 + 64);
 const server = createServer((req, res) => {
   res.setHeader('Cache-Control', 'no-store');
   const { pathname } = new URL(req.url, 'http://localhost');
+  hits.set(pathname, (hits.get(pathname) || 0) + 1);
   if (files.has(pathname)) {
     const [type, body] = files.get(pathname);
     res.writeHead(200, { 'Content-Type': type }).end(body);
   } else if (pathname === '/assets/lesson.js') {
-    const type = htmlInsteadOfScript ? 'text/html' : 'text/javascript';
-    res.writeHead(200, { 'Content-Type': type }).end(htmlInsteadOfScript ? '<h1>Wrong response</h1>' : 'window.lesson = "cached script";');
+    res.writeHead(200, { 'Content-Type': 'text/javascript' }).end('window.lesson = "cached script";');
+  } else if (pathname === '/assets/html-fallback.js') {
+    res.writeHead(200, { 'Content-Type': 'text/html' }).end('<h1>Wrong response</h1>');
+  } else if (pathname === '/assets/replay.js') {
+    res.writeHead(200, { 'Content-Type': 'text/javascript' }).end('window.replay = "replayed";');
+  } else if (pathname === '/assets/big.json') {
+    res.writeHead(200, { 'Content-Type': 'application/json', 'Content-Length': Buffer.byteLength(bigPayload) }).end(bigPayload);
   } else if (pathname === '/chapter/' || pathname === '/chapter/index.html') {
     res.writeHead(chapterStatus, { 'Content-Type': 'text/html' })
       .end(`<h1>${chapterStatus === 200 ? 'Cached chapter' : `Origin ${chapterStatus}`}</h1>`);
@@ -53,6 +60,12 @@ try {
   const lesson = () => page.evaluate(() => fetch('/assets/lesson.js').then((r) => r.text()));
   assert.match(await lesson(), /cached script/);
   await cached('/assets/lesson.js');
+  assert.equal(hits.get('/assets/lesson.js'), 1, 'first fetch hits origin once');
+
+  // Cache-first: a second fetch of a cached static asset must not contact the origin.
+  assert.match(await lesson(), /cached script/);
+  await page.waitForTimeout(150);
+  assert.equal(hits.get('/assets/lesson.js'), 1, 'cached static asset triggers zero origin refetches');
 
   chapterStatus = 503;
   await page.goto(`${site}/chapter/?lang=en`);
@@ -60,12 +73,26 @@ try {
   chapterStatus = 404;
   assert.equal((await page.goto(`${site}/chapter/`)).status(), 404);
 
-  htmlInsteadOfScript = true;
-  const refresh = once(server, 'request');
-  assert.match(await lesson(), /cached script/);
-  const [request, response] = await refresh;
-  assert.equal(request.url, '/assets/lesson.js');
-  if (!response.writableFinished) await once(response, 'finish');
+  // Cache miss returning 200 text/html for a .js URL must not populate ASSETS.
+  const htmlFallback = await page.evaluate(() => fetch('/assets/html-fallback.js').then((r) => r.text()));
+  assert.match(htmlFallback, /Wrong response/);
+  assert.equal(hits.get('/assets/html-fallback.js'), 1);
+  await page.waitForTimeout(150);
+  assert.equal(await page.evaluate(async () => Boolean(await caches.match('/assets/html-fallback.js'))), false, 'HTML fallback must not be cached in ASSETS');
+
+  // First-visit replay: skip precached/already-cached URLs, cache missing assets, skip oversized payloads.
+  const i18nBefore = hits.get('/i18n.js') || 0;
+  const i18nEnBefore = hits.get('/i18n/en.js') || 0;
+  await page.evaluate(() => navigator.serviceWorker.controller.postMessage({
+    cache: ['/i18n.js', '/i18n/en.js', '/assets/lesson.js', '/assets/replay.js', '/assets/replay.js', '/assets/big.json'],
+  }));
+  await cached('/assets/replay.js');
+  await page.waitForTimeout(150);
+  assert.equal(hits.get('/i18n.js') || 0, i18nBefore, 'precached /i18n.js is not refetched on replay');
+  assert.equal(hits.get('/i18n/en.js') || 0, i18nEnBefore, 'precached /i18n/en.js is not refetched on replay');
+  assert.equal(hits.get('/assets/lesson.js'), 1, 'already-cached asset is not refetched on replay');
+  assert.equal(hits.get('/assets/replay.js'), 1, 'duplicate replay URL is fetched once');
+  assert.equal(await page.evaluate(async () => Boolean(await caches.match('/assets/big.json'))), false, 'oversized payload is skipped during background replay');
 
   const stopped = once(server, 'close');
   server.close();
@@ -79,7 +106,7 @@ try {
   await page.evaluate(() => localStorage.setItem('chemhub-lang', 'en'));
   await page.goto(`${site}/unvisited/?lang=zh`);
   assert.equal(await page.locator('h1').innerText(), '现在没有网络');
-  console.log('PWA: bilingual assets, offline pages, status fallback, 404 and HTML asset recovery passed');
+  console.log('PWA: cache-first static assets, replay dedupe, offline pages, status fallback, 404 and HTML asset rejection passed');
 } finally {
   await browser?.close();
   server.close();

@@ -1965,7 +1965,18 @@
       // On the first visit this page loaded before the worker existed: tell it what to keep, so it also opens offline.
       const first = !sw.controller;
       sw.register(link('sw.js')).then(() => sw.ready).then((r) => {
-        if (first) r.active?.postMessage({ cache: [location.href, ...performance.getEntriesByType('resource').map((e) => e.name)] });
+        if (!first || !r.active) return;
+        const seen = new Set([location.href]);
+        for (const e of performance.getEntriesByType('resource')) {
+          if (typeof e.name !== 'string') continue;
+          const size = e.decodedBodySize || e.encodedBodySize || 0;
+          if (size > 1024 * 1024) continue;
+          try {
+            const u = new URL(e.name, location.href);
+            if (u.origin === location.origin) seen.add(u.href);
+          } catch {}
+        }
+        r.active.postMessage({ cache: [...seen] });
       }).catch(() => {});
     });
   }
