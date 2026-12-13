@@ -12,9 +12,10 @@ const sourceMeta = (id) => (state.data?.sources || []).find((s) => s.id === id) 
 function cardHTML(it){
   const sm = sourceMeta(it.source);
   const chips = (it.tags || []).map((t) => '<button class="chip" type="button" data-tag="' + esc(t) + '">' + esc(t) + "</button>").join("");
-  const excerpt = it.excerpt
-    ? '<p class="excerpt">' + esc(it.excerpt) + "</p>"
-    : '<p class="excerpt">（原站未在目录页提供摘要，点「原文」阅读全文）</p>';
+  const rawExcerpt = String(it.excerpt || "").trim();
+  const excerpt = rawExcerpt
+    ? '<p class="excerpt">' + esc(rawExcerpt) + "</p>"
+    : '<p class="excerpt excerpt-empty">（原站未在目录页提供摘要，点「原文」阅读全文）</p>';
   const mirror = it.mirror ? '<div class="mirror-note">⇄ 经 Sobereva 官方目录交叉引用收录' +
     (it.sob_url ? ' · <a href="' + esc(it.sob_url) + '" target="_blank" rel="noopener">对应博文</a>' : "") + "</div>" : "";
   const meta = [it.date, it.metric || (it.views ? ("👁 " + it.views) : ""), it.authors ? ("✎ " + it.authors) : "", it.category].filter(Boolean).map(esc).join(" · ");
