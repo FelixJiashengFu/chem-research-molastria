@@ -3,6 +3,7 @@
 // sends every download through the system Save dialog (save.rs), and turns page notifications into system ones (notify.rs).
 #![cfg_attr(not(debug_assertions), windows_subsystem = "windows")]
 
+mod dance;
 mod notify;
 mod save;
 mod uma;
@@ -132,6 +133,7 @@ fn main() {
         .manage(save::Saving::default())
         .invoke_handler(tauri::generate_handler![
             check_update,
+            dance::open_dance,
             install_update,
             update_progress,
             set_zoom,

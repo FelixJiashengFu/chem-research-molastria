@@ -5,8 +5,8 @@
   "identifier": "com.molastria.desktop",
   "build": {
     "frontendDist": "../web",
-    "beforeBuildCommand": "node stage-web.mjs",
-    "beforeDevCommand": "node stage-web.mjs"
+    "beforeBuildCommand": "node stage-web.mjs && node stage-dance.mjs",
+    "beforeDevCommand": "node stage-web.mjs && node stage-dance.mjs"
   },
   "app": {
     "windows": [],

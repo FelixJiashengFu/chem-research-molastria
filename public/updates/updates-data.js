@@ -7,6 +7,13 @@
 window.MOLASTRIA_UPDATES = {
   items: [
     {
+      id: 'dance', date: '2026-12-13', path: 'dance/index.html', group: 'explore', icon: 'md',
+      zh: 'Particle/Dance 分子动力学实验室', en: 'Particle/Dance molecular dynamics lab',
+      note: ['本地运行 27 套模型，比较不同参数和随机种子下的轨迹', 'Run 27 models locally and compare parameters and random seeds'],
+      more: ['Particle/Dance v0.12.0 的 Rust 内核现可在浏览器和离线版中运行。试试石墨烯，观察温度、均方位移和径向分布，导出 YAML、CSV 和扩展 XYZ。新版桌面应用还可以打开原生 Studio、材料实验室和 ZAO 工作台。原有的 Particle HIVE 仍可使用。',
+        'Run the Rust engine from Particle/Dance v0.12.0 in your browser or offline. Start with graphene, track temperature, MSD and radial distribution, and export YAML, CSV or Extended XYZ. The updated desktop application also opens native Studio, Materials Lab and ZAO Workbench. Particle HIVE remains available.'],
+    },
+    {
       id: 'decimer', date: '2026-12-12', path: 'extract/index.html', group: 'make', icon: 'extract',
       zh: '文献抽取接上 DECIMER', en: 'DECIMER in the Literature Extractor',
       note: ['整页 PDF 或图片里的结构一次找出来、转成 SMILES，不用 AI key；也认手写的结构', 'Every structure on a PDF page or image found and turned into SMILES at once, no AI key needed; hand-drawn structures too'],

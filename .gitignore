@@ -44,3 +44,5 @@ tmp-videos/
 
 # Psi4 writes this into the working directory
 tools/uma-server/timer.dat
+tools/particle-dance/target/
+desktop/src-tauri/binaries/

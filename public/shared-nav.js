@@ -85,6 +85,7 @@
       ['md', 'md/index.html', '分子动力学与自由能', 'Molecular Dynamics & Free Energy', '从牛顿方程、积分器和恒温器讲到力场、炼金术自由能、伞形采样、元动力学、Jarzynski 等式和马尔可夫态模型，十章，附十二个现算的演示', 'Ten chapters from Newton’s equations, integrators and thermostats to force fields, alchemical free energies, umbrella sampling, metadynamics, the Jarzynski equality and Markov state models, with twelve live demos', 0],
       ['catalyst', 'catalysts/index.html', '人工催化剂', 'Artificial Catalysts', '自组装的笼、MOF 和沸石、人工金属酶、从头设计的酶、有机小分子、单原子和纳米酶：怎么加速，怎么判断一个加速是真的，十章十四个演示', 'Self-assembled cages, MOFs and zeolites, artificial metalloenzymes, de novo enzymes, organocatalysts, single atoms and nanozymes: how they accelerate, and how to tell a real acceleration from a claimed one, in ten chapters with fourteen demos', 1],
       ['realms', 'physics-realms/index.html', '物理疆界图', 'Realms of Physics', '42 个物理理论和它们之间的关系图', '42 physical theories and how they connect', 0],
+      ['dance', 'dance/index.html', 'Particle/Dance', 'Particle/Dance', 'Rust 分子动力学实验室，27 套模型、参数扫描、轨迹与 ZAO 构象', 'Rust molecular dynamics with 27 presets, sweeps, trajectories and ZAO conformers', 1],
       ['particles', 'particles/index.html', 'GPU 粒子力场', 'GPU Particle HIVE', 'WebGPU 实时万级粒子与多体势模拟：Lennard-Jones、Morse 自组装、Tersoff 共价网络与重力凝聚', 'Real-time WebGPU particle compute simulator with Lennard-Jones, Morse self-assembly, simplified Tersoff covalent networks, and 3D mixtures', 1],
       ['vision', 'vision/index.html', '愿景：工业革命2.5', 'Vision: Industrial Revolution 2.5', '站长的文章，和 MolAstria 接下来能做什么', 'The operator’s essay, and what MolAstria can do next', 0],
     ] },
@@ -147,7 +148,7 @@
   const readAccount = () => { try { return localStorage.getItem('molastria-session') ? JSON.parse(localStorage.getItem('molastria-account') || 'null') : null; } catch { return null; } };
 
   // Keep UPDATES_LATEST and visit tracking in sync with updates/updates-core.js.
-  const UPDATES_LATEST = '2026-12-12', UKEY = 'molastria-updates';
+  const UPDATES_LATEST = '2026-12-13', UKEY = 'molastria-updates';
   const readUp = () => { try { const v = JSON.parse(localStorage.getItem(UKEY) || 'null'); return v && typeof v === 'object' && !Array.isArray(v) ? v : null; } catch { return null; } };
   const firstVisit = (() => {
     if (document.documentElement.dataset.entrance === 'full') return true;
@@ -1137,6 +1138,7 @@
       sw.register(link('sw.js')).then(() => sw.ready).then((r) => {
         if (!first || !r.active) return;
         const seen = new Set([location.href, link('nav/nav-panels.js'), link('nav/nav-panels.css'), link('nav/nav-lang-restore.js'), link('nav/nav-download.js')]);
+        if (section === 'dance') seen.add(link('dance/engine.js')); // bundled WASM exceeds 1 MiB
         if (section === 'search') {
           seen.add(link('websearch/web-core.js'));
           seen.add(link('websearch/web.js'));
