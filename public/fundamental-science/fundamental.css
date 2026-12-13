@@ -1,6 +1,6 @@
 /* 进一步基础科学发现：沿用科学大模型、期刊发表页的版式，只用 shared-nav.css 的颜色与字体变量，深色模式自动生效。 */
 *{box-sizing:border-box}
-html{scroll-behavior:smooth;scroll-padding-top:calc(var(--cr-nav-height,64px) + 16px)}
+html{scroll-behavior:smooth}
 body{margin:0;background:var(--paper);color:var(--ink);font:14px/1.75 var(--font-sans)}
 button,input,select{font:inherit;color:inherit}
 select{background:var(--surface);color:var(--ink)}
@@ -194,7 +194,7 @@ math{font-family:"Cambria Math","STIX Two Math","Latin Modern Math","Noto Sans M
 .fs-lib-filters select{width:100%;min-height:40px;padding:6px 9px;border:1px solid var(--line-strong);border-radius:4px;background:var(--paper)}
 .fs-count{margin:10px 0 6px;font-size:13px;color:var(--muted)}
 .fs-refs{margin:0;padding:0;list-style:none;display:grid;gap:8px}
-.fs-ref{padding:10px 14px;border:1px solid var(--line);border-radius:6px;background:var(--surface);font-size:13px;line-height:1.7;scroll-margin-top:calc(var(--cr-nav-height,64px) + 16px)}
+.fs-ref{padding:10px 14px;border:1px solid var(--line);border-radius:6px;background:var(--surface);font-size:13px;line-height:1.7}
 .fs-ref:target,.fs-ref.flash{box-shadow:0 0 0 2px var(--gold)}
 .fs-ref-title{font-weight:600;color:var(--ink)}
 .fs-ref-meta{display:flex;flex-wrap:wrap;gap:6px 12px;align-items:center;margin-top:4px;font-size:12px;color:var(--muted)}

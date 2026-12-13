@@ -250,7 +250,24 @@
   const block = (title, html) => (html ? `<section class="sp-sec"><h4>${title}</h4>${html}</section>` : '');
   const paras = (list) => (list || []).map((p) => C(T(p), 'p')).join('');
   const items = (list, tag = 'ul') => (list?.length ? `<${tag} translate="no" lang="${lang}">${list.map((p) => `<li>${T(p)}</li>`).join('')}</${tag}>` : '');
-  function showMethod(id, record) {
+  function scrollGridToActive(instant = false) {
+    const grid = $('#sp-grid');
+    if (!grid || grid.scrollHeight <= grid.clientHeight + 1) return;
+    const card = $('.sp-card.is-on', grid);
+    if (!card) return;
+    const gr = grid.getBoundingClientRect();
+    const cr = card.getBoundingClientRect();
+    if (!gr.height || !cr.height) return;
+    if (cr.top >= gr.top - 1 && cr.bottom <= gr.bottom + 1) return;
+    const cardTopInContent = grid.scrollTop + (cr.top - gr.top);
+    const pad = Math.max(0, (grid.clientHeight - cr.height) / 2);
+    const maxScroll = Math.max(0, grid.scrollHeight - grid.clientHeight);
+    const targetTop = Math.max(0, Math.min(maxScroll, cardTopInContent - pad));
+    const still = instant || matchMedia('(prefers-reduced-motion: reduce)').matches;
+    if (still || typeof grid.scrollTo !== 'function') grid.scrollTop = targetTop;
+    else grid.scrollTo({ top: targetTop, behavior: 'smooth' });
+  }
+  function showMethod(id, record, instant = false) {
     const m = byId[id];
     if (!m) return false;
     current = id;
@@ -269,6 +286,7 @@
       if (on) a.setAttribute('aria-current', 'true');
       else a.removeAttribute('aria-current');
     }
+    scrollGridToActive(instant);
     if (record) { try { window.MolAstriaActivity && window.MolAstriaActivity('read'); } catch { /* 记不上不要紧 */ } }
     return true;
   }
@@ -382,7 +400,7 @@
   renderRefs();
 
   // ── 地址里的 #… ───────────────────────────────────────────────────────
-  const scrollTo = (el, instant = false) => { if (!el) return; const still = instant || matchMedia('(prefers-reduced-motion: reduce)').matches; el.scrollIntoView({ behavior: still ? 'auto' : 'smooth', block: 'start' }); };
+  const scrollTo = (el, instant = false) => { if (!el) return; const still = instant || matchMedia('(prefers-reduced-motion: reduce)').matches; el.scrollIntoView({ behavior: still ? 'instant' : 'smooth', block: 'start' }); };
   function scheduleScroll(el, initial = false, after = null) {
     if (!el) return;
     if (!initial) {
@@ -416,7 +434,7 @@
     if (h.startsWith('m-')) {
       const id = h.slice(2), target = byId[id];
       if (target && ((fam === 'core' && !target.core) || (fam && fam !== 'core' && target.fam !== fam))) { fam = ''; renderGrid(); }
-      if (showMethod(id, record)) scheduleScroll($('#sp-reader'), initial);
+      if (showMethod(id, record, initial)) scheduleScroll($('#sp-reader'), initial, () => scrollGridToActive(initial));
       return;
     }
     if (h.startsWith('t-')) { const d = document.getElementById(h); if (d) { d.open = true; fillTable(d); scheduleScroll(d, initial); } return; }
@@ -441,7 +459,7 @@
     if (fromPop) { fromPop = false; return; }
     openFromHash(true);
   });
-  if (!/^#m-/.test(location.hash) || !byId[location.hash.slice(3)]) showMethod('ir', false);
+  if (!/^#m-/.test(location.hash) || !byId[location.hash.slice(3)]) showMethod('ir', false, true);
   document.body.classList.remove('js-render');
   openFromHash(false, true);
 })();
