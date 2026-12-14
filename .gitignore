@@ -31,6 +31,9 @@ docs/manual/manual.html
 tools/cloud/cloud.local.json
 cloud-results/
 tools/uma-server/secret.local
+tools/uma-server/low-memory.local
+tools/uma-server/cache.local.sqlite*
+tools/uma-server/cache.local.json.migrated.bak
 tools/uma-server/cache*.json
 tools/uma-server/cache*.json.tmp
 tools/e2e/shots/

@@ -73,6 +73,7 @@ LBFGS to fmax 0.02 eV/A; adiabatic IP = E(+1) - E(0) and EA = E(0) - E(-1) in eV
 """
 import argparse
 import collections
+from contextlib import contextmanager
 import hashlib
 import hmac
 import json
@@ -843,10 +844,33 @@ class CacheStore:
         self.conn = None
 
 
+AUX_LANES = frozenset({"mace", "aimnet", "molnextr", "decimer", "dbcata"})
+
+
+def release_aux(backend):
+    # Only the child we launched. Each JSON-lines worker exits on EOF.
+    proc, backend.proc = backend.proc, None
+    if proc is None:
+        return
+    try:
+        proc.stdin.close()
+    except OSError:
+        pass
+    try:
+        proc.wait(timeout=12)
+    except subprocess.TimeoutExpired:
+        proc.kill()
+        proc.wait(timeout=10)
+    proc.stdout.close()
+    backend.lines = None
+
+
 class Service:
     def __init__(self, device, cache_path, fake=False, mace_python="", xtb="", openmm_platform="", psi4_python="",
                  aimnet_python="", molnextr_python="", decimer_python="", dbcata_python="", dbcata_dir="",
-                 cache_max=MAX_CACHE_ENTRIES, materials_python="", mace_mp_model=""):
+                 cache_max=MAX_CACHE_ENTRIES, materials_python="", mace_mp_model="", low_memory=False):
+        self.low_memory = bool(low_memory and not fake)
+        self.aux_slot = threading.Lock()
         self.device_wanted, self.cache_path, self.fake, self.mace_python = device, cache_path, fake, mace_python
         self.aimnet_python, self.molnextr_python, self.decimer_python = aimnet_python, molnextr_python, decimer_python
         self.xtb, self.openmm_platform, self.psi4_python = xtb, openmm_platform, psi4_python
@@ -874,9 +898,41 @@ class Service:
         with self.save_lock:
             self.cache_store.close()
 
+    def probe_backend(self, lane, make):
+        if not self.low_memory or lane not in AUX_LANES:
+            return make()
+        # Test the real checkpoint before advertising readiness, but keep only the adapter when idle.
+        with self.aux_slot:
+            backend = make()
+            release_aux(backend)
+            return backend
+
+    @contextmanager
+    def task_slot(self, lane):
+        if not self.low_memory or (lane not in AUX_LANES and lane != "materials"):
+            yield
+            return
+        # This lock never protects queue state. Polling and unrelated lanes stay responsive.
+        with self.aux_slot:
+            if lane == "materials":
+                yield
+                return
+            backend = self.backends[lane]
+            try:
+                timeout = DBCATA_LOAD if lane == "dbcata" else 600 if lane == "decimer" else 180
+                ping = backend.call({"op": "ping"}, timeout=timeout)
+                backend.info = ping["engine"] if lane == "dbcata" else ping
+                yield
+            finally:
+                release_aux(backend)
+
     # ---- loading --------------------------------------------------------------------------------------------
     def load(self):
         dbcata_later = False
+        if self.low_memory:
+            self.load_materials()
+            if "materials" in self.backends:
+                threading.Thread(target=self.work, args=("materials",), daemon=True).start()
         if self.fake:  # for tests: no models; a toy calculator, numbers marked as made up
             self.device = "fake"
             self.backends = {lane: None for lane in self.queues if lane not in ("quacc", "dbcata", "materials")}
@@ -917,7 +973,9 @@ class Service:
                     continue
                 print(f"Loading the {lane} models on {self.device} {self.gpu}".rstrip(), flush=True)
                 try:
-                    self.backends[lane] = make()
+                    self.backends[lane] = self.probe_backend(lane, make)
+                    if self.low_memory and lane == "fair":
+                        self.backends[lane].KEEP = 1
                 except Exception as e:  # noqa: BLE001 - that lane is reported as not ready, the others still work
                     self.errors[lane] = f"{type(e).__name__}: {e}"[:400]
                     print(f"  not available: {self.errors[lane]}", flush=True)
@@ -948,7 +1006,8 @@ class Service:
             else:
                 self.errors["dbcata"] = "DBCata is still loading"
                 dbcata_later = True
-        self.load_materials()
+        if not self.low_memory:
+            self.load_materials()
         self.sella = tj.sella_version()  # transition states (ts, neb) need Sella; without it those two jobs are off
         if not self.sella:
             self.errors["sella"] = "no sella package (pip install sella): no transition-state jobs"
@@ -961,6 +1020,8 @@ class Service:
             self.errors["phonopy"] = "no phonopy / spglib / seekpath (pip install phonopy spglib seekpath): no phonon jobs"
         self.loading = False
         for lane in list(self.backends):
+            if self.low_memory and lane == "materials":
+                continue
             threading.Thread(target=self.work, args=(lane,), daemon=True).start()
         if not self.fake and dbcata_later:
             # DBCata, its classifier and a second UMA take a while (up to DBCATA_LOAD): load them in the background so
@@ -993,7 +1054,7 @@ class Service:
     def load_dbcata(self):
         print("Loading DBCata and UMA-S 1.1 (oc20) in DBCata's environment", flush=True)
         try:
-            b = DbcataBackend(self.dbcata_python, self.dbcata_dir)
+            b = self.probe_backend("dbcata", lambda: DbcataBackend(self.dbcata_python, self.dbcata_dir))
             info = b.info
             print(f"DBCata {info.get('dbcata')}: {info.get('checkpoint')}, classifier {info.get('classifier') or 'none'}, "
                   f"{info.get('uma')} on {info.get('device')}", flush=True)
@@ -1058,7 +1119,8 @@ class Service:
                         job["progress"] = progress
 
                 try:
-                    result = self.compute(spec, cj.Budget(TIME_LIMITS.get(spec["job"], DEFAULT_LIMIT), report))
+                    with self.task_slot(lane):
+                        result = self.compute(spec, cj.Budget(TIME_LIMITS.get(spec["job"], DEFAULT_LIMIT), report))
                     self.save_cache(job["key"], result)
                     with self.lock:
                         job.update(status="done", result=result)
@@ -1600,6 +1662,8 @@ def main():
     ap.add_argument("--device", default="auto", choices=["auto", "cuda", "cpu"])
     ap.add_argument("--mace-python", default=os.environ.get("MOLASTRIA_MACE_PYTHON", ""),
                     help="python.exe of the environment with mace-torch (the MACE models are off without it)")
+    ap.add_argument("--low-memory", action="store_true",
+                    help="probe auxiliary models sequentially, release them after use and share a slot with crystal jobs")
     ap.add_argument("--materials-python", default=os.environ.get("MOLASTRIA_MATERIALS_PYTHON", ""),
                     help="isolated Python environment for periodic CHGNet, MACE-MP small and EMT")
     ap.add_argument("--mace-mp-model", default=os.environ.get("MOLASTRIA_MACE_MP_MODEL", ""),
@@ -1633,7 +1697,7 @@ def main():
         sys.exit("No secret: run  node tools/uma-server/new-secret.mjs  first (it also gives the account service the same value).")
     cache = args.cache or os.path.join(HERE, "cache.fake.local.json" if args.fake else "cache.local.json")
     service = Service(args.device, cache, fake=args.fake, mace_python=args.mace_python, xtb=args.xtb,
-                      materials_python=args.materials_python, mace_mp_model=args.mace_mp_model,
+                      materials_python=args.materials_python, mace_mp_model=args.mace_mp_model, low_memory=args.low_memory,
                       openmm_platform=args.openmm_platform, psi4_python=args.psi4_python,
                       aimnet_python=args.aimnet_python, molnextr_python=args.molnextr_python, decimer_python=args.decimer_python,
                       dbcata_python=args.dbcata_python, dbcata_dir=args.dbcata_dir, cache_max=args.cache_max)

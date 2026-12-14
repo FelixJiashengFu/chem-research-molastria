@@ -63,6 +63,7 @@ if ($MolnextrPython) { $extra += @('--molnextr-python', $MolnextrPython) }
 if ($DecimerPython) { $extra += @('--decimer-python', $DecimerPython) }
 if ($Xtb) { $extra += @('--xtb', $Xtb) }
 if ($Psi4Python) { $extra += @('--psi4-python', $Psi4Python) }
+if (Test-Path -LiteralPath (Join-Path $PSScriptRoot 'low-memory.local')) { $extra += @('--low-memory') }
 if ($MaterialsPython) { $extra += @('--materials-python', $MaterialsPython) }
 if ($MaceMpModel) { $extra += @('--mace-mp-model', $MaceMpModel) }
 if ($DbcataPython -and $DbcataDir) { $extra += @('--dbcata-python', $DbcataPython, '--dbcata-dir', $DbcataDir) }

@@ -810,6 +810,53 @@ class FakeServer(unittest.TestCase):
         self.assertEqual(r["charge"], 1)
 
 
+class CompactWorkers(unittest.TestCase):
+    def setUp(self):
+        self.svc = server.Service.__new__(server.Service)
+        self.svc.low_memory = True
+        self.svc.aux_slot = server.threading.Lock()
+        self.svc.backends = {}
+
+    def test_probe_and_failed_job_release_their_child(self):
+        from unittest.mock import Mock
+        backend = Mock()
+        child = backend.proc
+        b = self.svc.probe_backend("decimer", lambda: backend)
+        self.assertIsNone(b.proc)
+        child.stdin.close.assert_called_once()
+        child.wait.assert_called_once()
+        self.svc.backends["decimer"] = b
+        b.proc = Mock()
+        child = b.proc
+        with self.assertRaisesRegex(ValueError, "inference"):
+            with self.svc.task_slot("decimer"):
+                b.call.assert_called_once_with({"op": "ping"}, timeout=600)
+                self.assertTrue(self.svc.aux_slot.locked())
+                raise ValueError("inference")
+        self.assertIsNone(b.proc)
+        child.stdin.close.assert_called_once()
+        self.assertFalse(self.svc.aux_slot.locked())
+
+    def test_materials_shares_slot_and_ordinary_jobs_do_not(self):
+        with self.svc.task_slot("materials"):
+            self.assertTrue(self.svc.aux_slot.locked())
+        for lane in ("fair", "xtb", "openmm"):
+            with self.svc.task_slot(lane):
+                self.assertFalse(self.svc.aux_slot.locked())
+        self.svc.low_memory = False
+        with self.svc.task_slot("mace"):
+            self.assertFalse(self.svc.aux_slot.locked())
+
+    def test_dbcata_real_protocol_restarts(self):
+        make = lambda: server.DbcataBackend(sys.executable, toy=True)
+        self.svc.backends["dbcata"] = b = self.svc.probe_backend("dbcata", make)
+        self.assertIsNone(b.proc)
+        with self.svc.task_slot("dbcata"):
+            self.assertIsNotNone(b.proc)
+            self.assertIsNone(b.proc.poll())
+        self.assertIsNone(b.proc)
+
+
 class Contract(unittest.TestCase):
     def test_model_table(self):
         for group, jobs in GROUPS:
