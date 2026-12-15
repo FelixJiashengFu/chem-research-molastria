@@ -4,6 +4,7 @@
 (() => {
   'use strict';
 
+  // Primary keywords represent a section's core destination; secondary keywords represent related/incidental mentions.
   const KEYWORDS = {
     search: 'search 搜索 home 首页 收藏',
     atlas: 'database catalogue 目录',
@@ -13,11 +14,11 @@
     toronto: 'toronto uoft u of t 多伦多 多大 university acceleration consortium 加速联盟 self-driving lab sdl 自驱实验室 自动化实验 matter lab aspuru-guzik clean energy lab voznyy a3md vector lilienfeld scinet trillium',
     radar: 'arxiv chemrxiv preprint',
     digest: 'weekly digest newsletter',
-    news: 'news 新闻 最新 研究进展 material 材料 mof 金属有机框架 多孔 porous qubit 量子传感 quantum sensing epr odmr 自旋 spin',
+    news: { primary: 'news 新闻 最新 研究进展', secondary: 'material 材料 mof 金属有机框架 多孔 porous qubit 量子传感 quantum sensing epr odmr 自旋 spin' },
     hub: 'forum community papers',
     chat: 'chat room discuss talk live 聊天 讨论 房间 实时 交流 提问',
     manual: 'handbook guide 手册',
-    chemistry: 'chemistry 化学 学科 inorganic 无机 organic 有机 physical 物理化学 analytical 分析 structural 结构 computational 计算 coordination 配位 金属有机 organometallic electrochemistry 电化学 polymer 高分子 biochemistry 生物化学 materials 材料 environmental 环境 nuclear 核化学 放射化学 chemical engineering 化工 化学工程 course 课程 大学',
+    chemistry: { primary: 'chemistry 化学 学科 inorganic 无机 organic 有机 physical 物理化学 analytical 分析 structural 结构 computational 计算 coordination 配位 金属有机 organometallic electrochemistry 电化学 polymer 高分子 biochemistry 生物化学 environmental 环境 nuclear 核化学 放射化学 chemical engineering 化工 化学工程 course 课程 大学', secondary: 'materials 材料' },
     videos: 'video youtube bilibili course',
     programming: 'python fortran c++ julia code language 编程 语言',
     learn: 'tutor ai 家教',
@@ -46,7 +47,7 @@
     particles: 'particle hive webgpu gpu simulation 粒子 模拟 力场 lennard jones morse tersoff verlet dbscan',
     vision: 'vision 愿景 essay manhattan 曼哈顿 roadmap 路线图 future',
     openmodels: 'meta uma omol25 deepmind alphafold microsoft mattergen nvidia 深势 字节 书生 intern sage 上海人工智能实验室 商汤 sensetime sensenova loop open models',
-    industry: 'company companies industry 企业 公司 产业 startup 初创 meta merck emd lg cura schrodinger 薛定谔 orca gaussian xanadu periodic lila cuspai orbital 晶泰 深势 battery 电池 semiconductor 半导体',
+    industry: { primary: 'company companies industry 企业 公司 产业 startup 初创', secondary: 'meta merck emd lg cura schrodinger 薛定谔 orca gaussian xanadu periodic lila cuspai orbital 晶泰 深势 battery 电池 semiconductor 半导体' },
     scimodels: 'llm language model price 价格',
     aimath: 'ai math 数学 transformer attention 注意力 diffusion 扩散 flow matching 流匹配 score sde 强化学习 rl ppo grpo dpo lora muon adam fisher kl vae 最优传输 sinkhorn 双下降 保形 conformal 因果 等变 神经算子',
     nequip: 'nequip allegro mace e3nn 等变 equivariant 机器学习势 machine learning potential mlip 原子间势 interatomic potential 力场 force field 球谐 spherical harmonics 张量积 tensor product clebsch gordan 图神经网络 gnn 消息传递 message passing 分子动力学 md',
@@ -59,11 +60,41 @@
     agent: 'mcp agent chemdb',
     code: 'pyscf orca gaussian xtb nwchem cp2k qchem smiles 3d input 输入 坐标 quacc 流水线 phonopy phonon 声子 热化学 thermochemistry goodvibes rdkit cheminformatics 化学信息学 ir 红外 cclib',
     extract: 'extract extraction literature paper pdf figure scheme reaction scope table ocr chemeagle agent multi-agent smiles yield 抽取 提取 文献 论文 反应图 底物表 智能体 识别 molnextr ocsr 结构识别',
-    workbench: 'workbench ester studio structure xyz cif poscar pdb mol sdf crystal surface slab supercell scan ts irc neb idpp conformer rmsd boltzmann molden orbital homo lumo cube esp hirshfeld fingerprint igm igmh iri nci raman uv tddft convergence slurm pbs batch job cip chirality 工作台 结构 晶体 表面 反应路径 过渡态 构象 轨道 静电势 弱相互作用 拉曼 紫外 批量 作业脚本 手性',
+    workbench: { primary: 'workbench ester studio structure xyz cif poscar pdb mol sdf crystal surface slab supercell scan ts irc neb idpp conformer rmsd boltzmann molden orbital homo lumo cube esp hirshfeld fingerprint igm igmh iri nci raman uv tddft convergence slurm pbs batch job cip chirality 工作台 结构 晶体 表面 反应路径 过渡态 构象 轨道 静电势 弱相互作用 拉曼 紫外 批量 作业脚本 手性', secondary: 'materials chgnet mace-mp 计算材料实验室 材料' },
     paper: 'paper writing latex manuscript paperorchestra paper orchestra byok api key outline literature review citation bibtex overleaf arxiv peer review referee double blind abstract copilot research studio reproduction math modeling mcm cumcm 写论文 论文写作 投稿 审稿 文献综述 引用核对 摘要 选题 复现 数学建模 美赛 国赛',
     journals: 'journal submit 投稿',
-    api: 'api json openapi python',
+    api: { primary: 'api json openapi', secondary: 'python' },
     download: 'desktop download windows mac app 下载',
+  };
+
+  // Per-sub-page keywords and concise bilingual descriptions for direct Ctrl+K indexing.
+  const SUB_META = {
+    'workbench/index.html#materials': {
+      primary: 'materials chgnet mace-mp crystal cif poscar mlip relax relaxation 晶体 弛豫 机器学习势 材料 计算材料',
+      secondary: 'cell lattice structure 晶胞 晶格 结构',
+      dz: '基于 CHGNet 与 MACE-MP 的晶体结构弛豫、CIF / POSCAR 载入与材料计算',
+      de: 'Crystal relaxation and MLIP calculations with CHGNet and MACE-MP (CIF / POSCAR)',
+    },
+    'nmr/nmrium/index.html': {
+      primary: 'nmrium fid jcamp bruker 相位 积分 谱图处理',
+      dz: '浏览器内处理真实核磁谱图：FID、相位、积分、找峰与二维谱',
+      de: 'Process real NMR spectra in the browser: FIDs, phasing, integrals, peak picking and 2D',
+    },
+    'nmr/walkthrough/index.html': {
+      primary: 'walkthrough 解谱 逐步解谱 结构解析 structure elucidation',
+      dz: '逐步放大信号与归属表的核磁解谱讲解，支持贴峰表生成',
+      de: 'Step-by-step NMR structure elucidation with live signal zoom and assignment table',
+    },
+    'quasiparticles/phonons/index.html': {
+      primary: 'phonon phonons 声子 晶格振动 dispersion 色散',
+      dz: '九章声子专馆：晶格动力学、声子色散、热容与中子散射',
+      de: 'Nine-chapter Phonon hall: lattice dynamics, dispersion, heat capacity and scattering',
+    },
+    'dft/history/index.html': {
+      primary: 'exc history dial 数学史 转盘 exchange correlation',
+      dz: '六语交互转盘：交换关联泛函百年数学史与代表作谱系',
+      de: 'Six-language interactive dial tracing a century of exchange–correlation functionals',
+    },
   };
 
   const pinIcon = '<svg width="14" height="14" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.9" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true"><path d="M9 4h6l-1 6 3 3H7l3-3-1-6Z"/><path d="M12 16v4.5"/></svg>';
@@ -281,34 +312,67 @@
     const norm = (s) => String(s).toLowerCase().replace(/\s+/g, ' ').trim();
     const groupLabel = new Map(GROUPS.map((g) => [g.id, en ? g.en : g.zh]));
     const escRe = (s) => s.replace(/[.*+?^${}()|[\]\\]/g, '\\$&');
-    const hasWord = (text, term) => {
+    const wordRe = (term) => (term && /[a-z0-9]/i.test(term) ? new RegExp(`(?:^|[^a-z0-9])${escRe(term)}(?=$|[^a-z0-9])`) : null);
+    const hasWord = (text, term, re) => {
       if (!text || !term) return false;
-      if (!/[a-z0-9]/i.test(term)) return text.includes(term);
-      return new RegExp(`(?:^|[^a-z0-9])${escRe(term)}(?=$|[^a-z0-9])`).test(text);
+      return re ? re.test(text) : text.includes(term);
     };
+    const splitKw = (entry) => {
+      const primary = norm(typeof entry === 'string' ? entry : (entry?.primary || ''));
+      const secondary = norm(typeof entry === 'object' && entry ? (entry.secondary || '') : '');
+      return {
+        primary,
+        primaryTokens: primary ? primary.split(' ') : [],
+        secondary,
+        secondaryTokens: secondary ? secondary.split(' ') : [],
+      };
+    };
+    const defaultGroupRank = new Map(GROUP_IDS.map((id, i) => [id, i]));
     let searchIndex = null;
     const getSearchIndex = () => {
       if (!searchIndex) {
         searchIndex = [];
-        for (const x of ITEMS) {
+        // Build index in default catalog order (GROUP_IDS) so tie-breaking is invariant to user header reordering.
+        const defaultItems = [...ITEMS].sort((a, b) => (defaultGroupRank.get(a.group) ?? 99) - (defaultGroupRank.get(b.group) ?? 99));
+        for (const x of defaultItems) {
           const id = norm(x.id);
           const title = norm(en ? x.en : x.zh);
           const altTitle = norm(en ? x.zh : x.en);
           const subs = x.subs.map(([sz, se]) => ({ main: norm(en ? se : sz), alt: norm(en ? sz : se) }));
-          const kw = norm(KEYWORDS[x.id] || '');
-          const kwTokens = kw ? kw.split(' ') : [];
+          const kw = splitKw(KEYWORDS[x.id]);
           const desc = norm(en ? x.de : x.dz);
           const altDesc = norm(en ? x.dz : x.de);
-          const hay = [id, title, altTitle, desc, altDesc, kw, ...subs.flatMap((s) => [s.main, s.alt])].join(' ');
-          searchIndex.push({ kind: 'section', x, idx: searchIndex.length, id, title, altTitle, subs, kw, kwTokens, desc, altDesc, hay });
+          const hay = [id, title, altTitle, desc, altDesc, kw.primary, kw.secondary, ...subs.flatMap((s) => [s.main, s.alt])].filter(Boolean).join(' ');
+          searchIndex.push({
+            kind: 'section',
+            x,
+            catalogIdx: searchIndex.length,
+            id,
+            title,
+            altTitle,
+            subs,
+            primaryKw: kw.primary,
+            primaryKwTokens: kw.primaryTokens,
+            secondaryKw: kw.secondary,
+            secondaryKwTokens: kw.secondaryTokens,
+            desc,
+            altDesc,
+            hay,
+          });
           for (const [sz, se, sp] of x.subs) {
             const subTitle = norm(en ? se : sz);
             const subAltTitle = norm(en ? sz : se);
-            const subHay = [subTitle, subAltTitle, id, title, altTitle].join(' ');
+            const meta = SUB_META[sp];
+            const subKw = splitKw(meta);
+            const subDz = meta?.dz || '';
+            const subDe = meta?.de || '';
+            const subDesc = norm(en ? subDe : subDz);
+            const subAltDesc = norm(en ? subDz : subDe);
+            const subHay = [subTitle, subAltTitle, id, title, altTitle, subKw.primary, subKw.secondary, subDesc, subAltDesc].filter(Boolean).join(' ');
             searchIndex.push({
               kind: 'sub',
-              x: { id: x.id, parentId: x.id, parentZh: x.zh, parentEn: x.en, path: sp, zh: sz, en: se, group: x.group },
-              idx: searchIndex.length,
+              x: { id: x.id, parentId: x.id, parentZh: x.zh, parentEn: x.en, path: sp, zh: sz, en: se, dz: subDz, de: subDe, group: x.group },
+              catalogIdx: searchIndex.length,
               id: '',
               parentId: id,
               parentTitle: title,
@@ -316,10 +380,12 @@
               title: subTitle,
               altTitle: subAltTitle,
               subs: [],
-              kw: '',
-              kwTokens: [],
-              desc: '',
-              altDesc: '',
+              primaryKw: subKw.primary,
+              primaryKwTokens: subKw.primaryTokens,
+              secondaryKw: subKw.secondary,
+              secondaryKwTokens: subKw.secondaryTokens,
+              desc: subDesc,
+              altDesc: subAltDesc,
               hay: subHay,
             });
           }
@@ -327,47 +393,53 @@
       }
       return searchIndex;
     };
-    function scoreItem(rec, q, words) {
-      if (!words.every((w) => rec.hay.includes(w))) return 0;
-      let s = 0;
-      // Whole-query tier scoring
-      if ((rec.id && rec.id === q) || rec.title === q) s += 1000;
-      else if (rec.altTitle === q) s += 900;
-      else if (rec.title.startsWith(q)) s += hasWord(rec.title, q) ? 700 : 600;
-      else if (rec.id && rec.id.startsWith(q)) s += 600;
-      else if (rec.altTitle.startsWith(q)) s += hasWord(rec.altTitle, q) ? 550 : 500;
-      else if (hasWord(rec.title, q)) s += 450;
-      else if (rec.title.includes(q)) s += 350;
-      else if (hasWord(rec.altTitle, q)) s += 320;
-      else if (rec.altTitle.includes(q)) s += 250;
-      else if (rec.subs.some((u) => u.main === q || u.alt === q || u.main.startsWith(q) || u.alt.startsWith(q))) s += 220;
-      else if (rec.kind === 'sub' && (rec.parentId === q || rec.parentTitle === q || rec.parentAltTitle === q)) s += 200;
-      else if (rec.subs.some((u) => u.main.includes(q) || u.alt.includes(q))) s += 180;
-      else if (rec.kwTokens.includes(q) || hasWord(rec.kw, q)) s += 140;
-      else if (rec.kind === 'sub' && (rec.parentTitle.startsWith(q) || rec.parentAltTitle.startsWith(q) || rec.parentId.startsWith(q))) s += 120;
-      else if (rec.kw.includes(q)) s += 80;
-      else if (rec.kind === 'sub' && (rec.parentTitle.includes(q) || rec.parentAltTitle.includes(q))) s += 80;
-      else if (hasWord(rec.desc, q) || hasWord(rec.altDesc, q)) s += 50;
-      else if (rec.desc.includes(q) || rec.altDesc.includes(q)) s += 25;
+    function scoreItem(rec, q, words, qRe, wordRes) {
+      if (!words.every((w) => rec.hay.includes(w))) return { score: 0, tier: 0 };
+      let tier = 0;
+      // Whole-query tier scoring (higher tier = stronger match specificity)
+      if ((rec.id && rec.id === q) || rec.title === q) tier = 1000;
+      else if (rec.altTitle === q) tier = 900;
+      else if (rec.title.startsWith(q)) tier = hasWord(rec.title, q, qRe) ? 700 : 600;
+      else if (rec.id && rec.id.startsWith(q)) tier = 600;
+      else if (rec.altTitle.startsWith(q)) tier = hasWord(rec.altTitle, q, qRe) ? 550 : 500;
+      else if (hasWord(rec.title, q, qRe)) tier = 450;
+      else if (rec.title.includes(q)) tier = 350;
+      else if (hasWord(rec.altTitle, q, qRe)) tier = 320;
+      else if (rec.altTitle.includes(q)) tier = 250;
+      else if (rec.subs.some((u) => u.main === q || u.alt === q || u.main.startsWith(q) || u.alt.startsWith(q))) tier = 220;
+      else if (rec.kind === 'sub' && (rec.parentId === q || rec.parentTitle === q || rec.parentAltTitle === q)) tier = 200;
+      else if (rec.subs.some((u) => u.main.includes(q) || u.alt.includes(q))) tier = 180;
+      else if (rec.primaryKwTokens.includes(q) || hasWord(rec.primaryKw, q, qRe)) tier = 160;
+      else if (rec.kind === 'sub' && (rec.parentTitle.startsWith(q) || rec.parentAltTitle.startsWith(q) || rec.parentId.startsWith(q))) tier = 130;
+      else if (rec.primaryKw.includes(q)) tier = 110;
+      else if (rec.secondaryKwTokens.includes(q) || hasWord(rec.secondaryKw, q, qRe)) tier = 95;
+      else if (rec.kind === 'sub' && (rec.parentTitle.includes(q) || rec.parentAltTitle.includes(q))) tier = 80;
+      else if (rec.secondaryKw.includes(q)) tier = 65;
+      else if (hasWord(rec.desc, q, qRe) || hasWord(rec.altDesc, q, qRe)) tier = 45;
+      else if (rec.desc.includes(q) || rec.altDesc.includes(q)) tier = 20;
+      let s = tier;
       // Per-word scoring for multi-word and partial matches
-      for (const w of words) {
+      for (let i = 0; i < words.length; i++) {
+        const w = words[i], wRe = wordRes[i];
         if (rec.id && rec.id === w) s += 120;
-        if (hasWord(rec.title, w)) s += 100;
+        if (hasWord(rec.title, w, wRe)) s += 100;
         else if (rec.title.startsWith(w)) s += 80;
         else if (rec.title.includes(w)) s += 60;
-        if (hasWord(rec.altTitle, w)) s += 85;
+        if (hasWord(rec.altTitle, w, wRe)) s += 85;
         else if (rec.altTitle.includes(w)) s += 50;
         if (rec.subs.some((u) => u.main.includes(w) || u.alt.includes(w))) s += 45;
         if (rec.kind === 'sub') {
-          if (rec.parentId === w || hasWord(rec.parentTitle, w) || hasWord(rec.parentAltTitle, w)) s += 40;
+          if (rec.parentId === w || hasWord(rec.parentTitle, w, wRe) || hasWord(rec.parentAltTitle, w, wRe)) s += 40;
           else if (rec.parentTitle.includes(w) || rec.parentAltTitle.includes(w)) s += 20;
         }
-        if (rec.kwTokens.includes(w) || hasWord(rec.kw, w)) s += 30;
-        else if (rec.kw.includes(w)) s += 15;
-        if (rec.desc.includes(w)) s += 10;
-        else if (rec.altDesc.includes(w)) s += 5;
+        if (rec.primaryKwTokens.includes(w) || hasWord(rec.primaryKw, w, wRe)) s += 35;
+        else if (rec.primaryKw.includes(w)) s += 18;
+        else if (rec.secondaryKwTokens.includes(w) || hasWord(rec.secondaryKw, w, wRe)) s += 15;
+        else if (rec.secondaryKw.includes(w)) s += 8;
+        if (rec.desc.includes(w)) s += 6;
+        else if (rec.altDesc.includes(w)) s += 3;
       }
-      return s;
+      return { score: s, tier };
     }
     const setHit = (target) => {
       mega.querySelectorAll('.cr-item.cr-hit').forEach((a) => a.classList.remove('cr-hit'));
@@ -377,7 +449,7 @@
       const x = rec.x;
       if (rec.kind === 'sub') {
         const parentName = en ? x.parentEn : x.parentZh;
-        const subDesc = en ? `Sub-page of ${parentName}` : `${parentName} · 子页面`;
+        const subDesc = (en ? x.de : x.dz) || (en ? `Sub-page of ${parentName}` : `${parentName} · 子页面`);
         return `<div class="cr-cell cr-rank-cell cr-rank-sub" data-id="${x.parentId}" data-sub="${x.parentId}"><a class="cr-item${isTop ? ' cr-hit' : ''}" href="${link(x.path)}" data-id="${x.parentId}" data-sub="${x.parentId}" data-sub-path="${esc(x.path)}"${isCurrentSub(x.path) ? ' aria-current="page"' : ''}><span class="cr-rank-main"><span class="cr-item-t"><span class="cr-rank-name">${esc(name(x))}</span><span class="cr-parent-tag">${esc(parentName)}</span><span class="cr-grp-tag">${groupLabel.get(x.group) || ''}</span></span><span class="cr-item-d">${esc(subDesc)}</span></span><kbd class="cr-enter-hint" aria-hidden="true">Enter ↵</kbd></a></div>`;
       }
       return `<div class="cr-cell cr-rank-cell" data-id="${x.id}"><a class="cr-item${isTop ? ' cr-hit' : ''}" href="${link(x.path)}" data-id="${x.id}"${x.id === curId ? ' aria-current="page"' : ''}><span class="cr-rank-main"><span class="cr-item-t"><span class="cr-rank-name">${name(x)}</span>${fresh(x)}<span class="cr-grp-tag">${groupLabel.get(x.group) || ''}</span></span><span class="cr-item-d">${en ? x.de : x.dz}</span></span><kbd class="cr-enter-hint" aria-hidden="true">Enter ↵</kbd></a></div>`;
@@ -421,32 +493,43 @@
         compact: false,
       })}</div>`;
     };
+    const secEls = [...mega.querySelectorAll('.cr-sec')];
+    const secCellEls = [...mega.querySelectorAll('.cr-sec .cr-cell')];
+    const noneEl = mega.querySelector('.cr-none');
+    let wasSearching = false;
     function filter() {
       const rawQ = findIn.value.trim();
       const q = norm(rawQ), words = q ? q.split(' ') : [];
       const searching = words.length > 0;
       mega.classList.toggle('cr-all', getCompact() || searching);
       mega.classList.toggle('cr-searching', searching);
-      syncPanelRoles();
+      if (searching !== wasSearching) syncPanelRoles();
       if (!searching) {
         rankedBox.hidden = true;
         rankedBox.innerHTML = '';
-        mega.querySelectorAll('.cr-sec').forEach((s) => { s.hidden = false; });
-        mega.querySelectorAll('.cr-sec .cr-cell').forEach((c) => { c.hidden = false; });
-        mega.querySelector('.cr-none').hidden = true;
+        if (wasSearching) {
+          secEls.forEach((s) => { s.hidden = false; });
+          secCellEls.forEach((c) => { c.hidden = false; });
+        }
+        noneEl.hidden = true;
         if (megaStatus) megaStatus.textContent = '';
         setHit(null);
+        wasSearching = false;
         return;
       }
+      const qRe = wordRe(q);
+      const wordRes = words.map(wordRe);
       const hits = [];
       for (const rec of getSearchIndex()) {
-        const score = scoreItem(rec, q, words);
-        if (score > 0) hits.push({ rec, score });
+        const { score, tier } = scoreItem(rec, q, words, qRe, wordRes);
+        if (score > 0) hits.push({ rec, score, tier });
       }
-      hits.sort((a, b) => b.score - a.score || a.rec.idx - b.rec.idx);
-      mega.querySelectorAll('.cr-sec').forEach((s) => { s.hidden = true; });
-      mega.querySelectorAll('.cr-sec .cr-cell').forEach((c) => { c.hidden = true; });
-      const noneEl = mega.querySelector('.cr-none');
+      hits.sort((a, b) => b.score - a.score || b.tier - a.tier || a.rec.catalogIdx - b.rec.catalogIdx);
+      if (!wasSearching) {
+        secEls.forEach((s) => { s.hidden = true; });
+        secCellEls.forEach((c) => { c.hidden = true; });
+      }
+      wasSearching = true;
       noneEl.hidden = hits.length > 0;
       if (!hits.length) {
         if (megaStatus) megaStatus.textContent = noneEl.textContent;
