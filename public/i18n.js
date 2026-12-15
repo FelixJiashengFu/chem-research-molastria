@@ -21,7 +21,7 @@
   const HAN_RUN = /[㐀-鿿]+/g;
   const SLOT_RE = /\{(\d)\}/;
   const MISS_MAX = 2048;
-  const SKIP = 'script,style,code,pre,textarea,[translate=no],.paper .title,.paper .authors,.paper .abstract,.paper .tag,.acct-digest,#digest-overview,.digest-preview li,.cai-msg.user,.cai-body,.cai-refs span,.guide-article,.smi,.why,.row-main h3,.excerpt:not(.excerpt-empty),article.card h3,.net-item h4,.net-item p,.rs-list,.cr-bgpick-name,.mcard h4,.mx-mol h4';
+  const SKIP = 'script,style,code,pre,textarea,[translate=no],.paper .title,.paper .authors,.paper .abstract,.paper .tag,.acct-digest,#digest-overview,.digest-preview li,.cai-msg.user,.cai-body,.cai-refs span,.guide-article,.smi,.why,.row-main h3,.excerpt:not(.excerpt-empty),article.card h3,.net-item h4,.net-item p,.rs-list,.cr-bgpick-name,.mcard h4,.mx-mol h4,.kind-icon';
   const ATTRS = ['placeholder', 'title', 'aria-label', 'alt', 'data-query'];
   const norm = (s) => s.replace(/\s+/g, ' ').trim();
 
