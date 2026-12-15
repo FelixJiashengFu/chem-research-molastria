@@ -360,3 +360,164 @@ test('drawPareto clips .err-box rectangles to the plot frame with #pareto-plot-c
     'drawPareto must wrap .err-box rectangles in a clipped <g class="err-boxes"> group'
   );
 });
+
+function loadLabNormalizer() {
+  const src = readFileSync(new URL('../public/lab/lab.js', import.meta.url), 'utf8');
+  const start = src.indexOf('const DEFAULT_CFG =');
+  const end = src.indexOf('function load()', start);
+  assert.ok(start !== -1 && end !== -1, 'Expected DEFAULT_CFG and normalize() before load() in public/lab/lab.js');
+  return new Function(`${src.slice(start, end)}\nreturn { DEFAULT_CFG, normalize, blank };`)();
+}
+
+test('normalize() coerces malformed string and HTML fields in rounds, molecules, and cfg', () => {
+  const { DEFAULT_CFG, normalize } = loadLabNormalizer();
+  const canary = '1<span data-molastria-canary="1"></span>';
+  const out = normalize({
+    version: 1,
+    cfg: {
+      maxHeavy: canary,
+      maxComplexity: '-5',
+      roundBudget: canary,
+      creditUSD: 'not-a-number',
+      sceToLi: '<img src=x onerror=alert(1)>',
+      maxDFT: '0',
+      liWindow: [canary, -1.5],
+      credits: { t1: canary, t2: '12', t3: null },
+      plan: { rounds: canary, perRound: '', t2Total: '30', t3Total: -2, margin: canary }
+    },
+    rounds: [
+      { n: canary, label: 'canary-round', passed: canary, total: '<b>2</b>', cost: canary, at: '2026-01-01T00:00:00Z' },
+      'not-an-object',
+      null,
+      { n: '2', label: 'valid-round', passed: '3', total: 4, cost: '0.125', at: '2026-01-02T00:00:00Z' }
+    ],
+    molecules: {
+      bad: 'skip-me',
+      constructor: { key: 'constructor', smiles: 'CO' },
+      m1: {
+        key: 'm1',
+        smiles: 'COC(=O)OC',
+        label: 'M1',
+        round: canary,
+        order: '<b>0</b>',
+        origin: 'ai',
+        rationale: { zh: '说明', en: 'rationale' },
+        props: { ip_s: '11.2', ea_s: '-0.45', li_s: canary, ip_dft: null, demo: true },
+        filter: {
+          pass: true,
+          complexity: canary,
+          sim: 'bad-sim',
+          nearest: 'EC',
+          info: { canonical: 'COC(=O)OC', formula: 'C3H6O3', heavy: canary, elements: ['C', 42, 'O'] }
+        }
+      }
+    }
+  });
+
+  // cfg defaults and valid numeric coercions
+  assert.equal(out.cfg.maxHeavy, DEFAULT_CFG.maxHeavy);
+  assert.equal(out.cfg.maxComplexity, DEFAULT_CFG.maxComplexity);
+  assert.equal(out.cfg.roundBudget, DEFAULT_CFG.roundBudget);
+  assert.equal(out.cfg.creditUSD, DEFAULT_CFG.creditUSD);
+  assert.equal(out.cfg.sceToLi, DEFAULT_CFG.sceToLi);
+  assert.equal(out.cfg.maxDFT, DEFAULT_CFG.maxDFT);
+  assert.equal(out.cfg.liWindow, null);
+  assert.deepEqual(out.cfg.credits, { t1: DEFAULT_CFG.credits.t1, t2: 12, t3: DEFAULT_CFG.credits.t3 });
+  assert.deepEqual(out.cfg.plan, {
+    rounds: DEFAULT_CFG.plan.rounds,
+    perRound: DEFAULT_CFG.plan.perRound,
+    t2Total: 30,
+    t3Total: DEFAULT_CFG.plan.t3Total,
+    margin: DEFAULT_CFG.plan.margin
+  });
+
+  // rounds
+  assert.equal(out.rounds.length, 2);
+  assert.equal(out.rounds[0].n, 1);
+  assert.equal(out.rounds[0].passed, 0);
+  assert.equal(out.rounds[0].total, 0);
+  assert.equal(out.rounds[0].cost, null);
+  assert.equal(out.rounds[1].n, 2);
+  assert.equal(out.rounds[1].passed, 3);
+  assert.equal(out.rounds[1].total, 4);
+  assert.equal(out.rounds[1].cost, 0.125);
+
+  // molecules
+  assert.equal(Object.hasOwn(out.molecules, 'bad'), false);
+  assert.equal(Object.hasOwn(out.molecules, 'constructor'), false);
+  assert.equal(out.molecules.m1.round, 0);
+  assert.equal(out.molecules.m1.order, 0);
+  assert.deepEqual(out.molecules.m1.rationale, { zh: '说明', en: 'rationale' });
+  assert.deepEqual(out.molecules.m1.props, { ip_s: 11.2, ea_s: -0.45, demo: true });
+  assert.equal(out.molecules.m1.filter.complexity, null);
+  assert.equal(out.molecules.m1.filter.sim, null);
+  assert.equal(out.molecules.m1.filter.info.heavy, null);
+  assert.deepEqual(out.molecules.m1.filter.info.elements, ['C', 'O']);
+});
+
+test('normalize() handles legacy/partial snapshots and rejects non-object roots or non-array rounds', () => {
+  const { DEFAULT_CFG, normalize } = loadLabNormalizer();
+
+  for (const invalid of [null, undefined, 'string', 123, []]) {
+    const res = normalize(invalid);
+    assert.equal(res.version, 1);
+    assert.deepEqual(res.rounds, []);
+    assert.deepEqual(res.molecules, {});
+    assert.equal(res.cfg.roundBudget, DEFAULT_CFG.roundBudget);
+  }
+
+  const partial = normalize({
+    version: 1,
+    cfg: { liWindow: null },
+    rounds: 'not-an-array',
+    molecules: {
+      m1: { key: 'm1', smiles: 'CO', label: 'MeOH', round: 1, order: 0, origin: 'manual', filter: null }
+    }
+  });
+  assert.deepEqual(partial.rounds, []);
+  assert.equal(partial.cfg.liWindow, null);
+  assert.equal(partial.molecules.m1.filter, undefined);
+  assert.deepEqual(partial.molecules.m1.props, {});
+
+  const legacyRound = normalize({
+    version: 1,
+    rounds: [{ n: 1, label: 'legacy', passed: 2, total: 3 }],
+    molecules: {}
+  });
+  assert.equal(legacyRound.rounds[0].cost, null);
+  assert.equal(legacyRound.rounds[0].usage, null);
+});
+
+test('public/lab/lab.js escapes interpolated values in originTag, renderPropose, renderFilter, renderDFT, and renderBudget', () => {
+  const src = readFileSync(new URL('../public/lab/lab.js', import.meta.url), 'utf8');
+  const sliceBetween = (startMark, endMark) => {
+    const s = src.indexOf(startMark);
+    const e = src.indexOf(endMark, s);
+    assert.ok(s !== -1 && e !== -1, `Missing section ${startMark} .. ${endMark}`);
+    return src.slice(s, e);
+  };
+
+  const originSection = sliceBetween('const originTag =', 'const toLi =');
+  assert.doesNotMatch(originSection, /\$\{m\.round\}/, 'originTag must escape m.round');
+  assert.match(originSection, /\$\{esc\(m\.round\)\}/);
+
+  const proposeSection = sliceBetween('function renderPropose()', 'function frontSummary(');
+  for (const raw of [/\$\{r\.n\}/, /\$\{r\.passed\}/, /\$\{r\.total\}/, /\$\{cost\}/]) {
+    assert.doesNotMatch(proposeSection, raw, `renderPropose must escape ${raw}`);
+  }
+
+  const filterSection = sliceBetween('function renderFilter()', "$('filter-view')");
+  assert.match(filterSection, /\$\{esc\(f\.info\?\.heavy \?\? '—'\)\}/);
+  assert.match(filterSection, /\$\{esc\(f\.complexity \?\? '—'\)\}/);
+
+  const dftSection = sliceBetween('function renderDFT()', "$('round-budget')");
+  for (const raw of [/\$\{p\.priority\}/, /\$\{c\.credits\.t3\}/, /\$\{spent\}/, /\$\{c\.roundBudget\}/]) {
+    assert.doesNotMatch(dftSection, raw, `renderDFT must escape ${raw}`);
+  }
+
+  const budgetSection = sliceBetween("$('budget').innerHTML =", "document.addEventListener('change'");
+  assert.match(budgetSection, /\$\{esc\(note\)\}/);
+  for (const raw of [/\$\{n\}/, /\$\{c\.credits\[k\]\}/, /\$\{p\.margin\}/, /\$\{total\}/, /\$\{c\.creditUSD\}/, /\$\{p\.rounds\}/, /\$\{p\.perRound\}/]) {
+    assert.doesNotMatch(budgetSection, raw, `renderBudget must escape ${raw}`);
+  }
+});
