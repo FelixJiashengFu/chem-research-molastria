@@ -468,7 +468,78 @@ test('hidden people and drafts belong to the account, not the device', () => {
   assert.equal(C.switchAccount(prefs, '__proto__'), '');
   const hello = pageSource.slice(pageSource.indexOf('function onHello('), pageSource.indexOf('function onRoom('));
   assert.match(hello, /C\.switchAccount\(prefs, uid\)/);
-  assert.match(hello, /for \(const k of Object\.keys\(drafts\)\) delete drafts\[k\];\s*saveDrafts\(\);/);
+  assert.match(hello, /C\.reconcileScoped\(drafts, uid\)/);
+  assert.match(hello, /C\.reconcileScoped\(replies, uid\)/);
+});
+
+test('author-scoped drafts and replies: backwards-compatible parsing, visibility, sign-in claim, and cross-account clearing', () => {
+  // Plain strings from starters or older sessions normalize as guest-owned (owner: '').
+  const drafts = C.migrateDrafts(JSON.stringify({
+    qc: 'ORCA convergence question',
+    mlip: { text: 'Alice MLIP note', owner: 'alice1' },
+    lobby: { text: 'Guest typed', owner: '' },
+    badOwner: { text: 'Fallback guest', owner: '__proto__' },
+    empty: '   ',
+    '../evil': 'ignored',
+    __proto__: 'ignored'
+  }));
+  assert.equal(Object.getPrototypeOf(drafts), null);
+  assert.deepEqual(plain(drafts), {
+    qc: { text: 'ORCA convergence question', owner: '' },
+    mlip: { text: 'Alice MLIP note', owner: 'alice1' },
+    lobby: { text: 'Guest typed', owner: '' },
+    badOwner: { text: 'Fallback guest', owner: '' }
+  });
+  for (const raw of [null, undefined, 'not json', '[]', 42]) assert.deepEqual(plain(C.migrateDrafts(raw)), {});
+
+  // Replies normalize with optional owner (defaulting to '').
+  const replies = C.migrateReplies(JSON.stringify({
+    qc: { id: 12, name: 'Ada', text: 'Try tightopt' },
+    mlip: { id: 34, name: 'Ben', text: 'Check forces', owner: 'alice1' },
+    bad: { id: 'nope', name: 'x', text: 'y' }
+  }));
+  assert.deepEqual(plain(replies), {
+    qc: { id: 12, name: 'Ada', text: 'Try tightopt', owner: '' },
+    mlip: { id: 34, name: 'Ben', text: 'Check forces', owner: 'alice1' }
+  });
+
+  // Visibility: guests only see guest-owned drafts/replies; signed-in user drafts are hidden after sign-out.
+  assert.equal(C.draftText(drafts, 'qc', ''), 'ORCA convergence question');
+  assert.equal(C.draftText(drafts, 'mlip', ''), '', 'signed-out guest cannot see Alice draft');
+  assert.equal(C.draftText(drafts, 'mlip', 'alice1'), 'Alice MLIP note', 'Alice sees her own draft');
+  assert.equal(C.draftText(drafts, 'mlip', 'bob222'), '', 'Bob cannot see Alice draft');
+  assert.equal(C.replyFor(replies, 'qc', '')?.id, 12);
+  assert.equal(C.replyFor(replies, 'mlip', ''), null, 'signed-out guest cannot see Alice reply');
+  assert.equal(C.replyFor(replies, 'mlip', 'alice1')?.id, 34);
+  assert.equal(C.replyFor(replies, 'mlip', 'bob222'), null);
+
+  // Signing out (empty uid) does not destroy stored entries (same account can return; UI hides via draftText/replyFor).
+  assert.deepEqual(C.reconcileScoped(drafts, ''), { changed: false, claimed: 0, cleared: 0 });
+  assert.equal(drafts.mlip.owner, 'alice1');
+
+  // Signing in as Bob claims guest-owned entries and deletes Alice's owned entries.
+  const dRes = C.reconcileScoped(drafts, 'bob222');
+  assert.deepEqual(dRes, { changed: true, claimed: 3, cleared: 1 });
+  assert.deepEqual(plain(drafts), {
+    qc: { text: 'ORCA convergence question', owner: 'bob222' },
+    lobby: { text: 'Guest typed', owner: 'bob222' },
+    badOwner: { text: 'Fallback guest', owner: 'bob222' }
+  });
+  const rRes = C.reconcileScoped(replies, 'bob222');
+  assert.deepEqual(rRes, { changed: true, claimed: 1, cleared: 1 });
+  assert.deepEqual(plain(replies), {
+    qc: { id: 12, name: 'Ada', text: 'Try tightopt', owner: 'bob222' }
+  });
+
+  // Same account reconnecting is a no-op.
+  assert.deepEqual(C.reconcileScoped(drafts, 'bob222'), { changed: false, claimed: 0, cleared: 0 });
+
+  // Page guards V.pendingAction === 'send' so an empty composer never shows the ready-to-send toast or calls askName(trySend).
+  const hello = pageSource.slice(pageSource.indexOf('function onHello('), pageSource.indexOf('function onRoom('));
+  assert.match(hello, /const hasDraft = !!\(S\.cur && C\.draftText\(drafts, S\.cur, uid\)\.trim\(\)\);/);
+  assert.match(hello, /if \(hasDraft\)\s*\{\s*if \(!S\.me\.name\) askName\(trySend\);/);
+  assert.match(hello, /The previous account’s draft was cleared\./);
+  assert.match(hello, /上一个账号的草稿已清除/);
 });
 
 // What follows cannot run without a browser; these read the page and the stylesheet for the fix itself.

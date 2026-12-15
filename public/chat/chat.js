@@ -100,10 +100,7 @@
     const out = C.table();
     for (const s of [() => sessionStorage.getItem(C.DRAFT_KEY), () => localStorage.getItem(C.DRAFT_KEY)]) {
       try {
-        const d = JSON.parse(s() || '{}');
-        if (d && typeof d === 'object' && !Array.isArray(d)) {
-          for (const [k, v] of Object.entries(d)) if (C.isRoomId(k) && typeof v === 'string' && v.trim()) out[k] = v;
-        }
+        Object.assign(out, C.migrateDrafts(s()));
       } catch {}
     }
     return out;
@@ -114,16 +111,7 @@
     try { sessionStorage.setItem(C.DRAFT_KEY, json); } catch {}
   };
   const replies = (() => {
-    const out = C.table();
-    try {
-      const d = JSON.parse(sessionStorage.getItem(REPLY_KEY) || '{}');
-      if (d && typeof d === 'object' && !Array.isArray(d)) {
-        for (const [k, v] of Object.entries(d)) {
-          if (C.isRoomId(k) && v && typeof v === 'object' && Number.isInteger(v.id)) out[k] = { id: v.id, name: typeof v.name === 'string' ? v.name : null, text: typeof v.text === 'string' ? v.text : '' };
-        }
-      }
-    } catch {}
-    return out;
+    try { return C.migrateReplies(sessionStorage.getItem(REPLY_KEY)); } catch { return C.table(); }
   })();
   const saveReplies = () => { try { sessionStorage.setItem(REPLY_KEY, JSON.stringify(replies)); } catch {} };
   const token = () => { try { return window.MolAstriaAccount?.token?.() || localStorage.getItem('molastria-session') || ''; } catch { return ''; } };
@@ -163,10 +151,13 @@
     gotoRoom: '',    // a room I just opened that the room list has not delivered yet
     pendingAction: ''
   };
+  const currentOwner = () => (S.me ? S.me.uid : '');
   function setReply(reply, roomId = S.cur) {
-    V.replyTo = reply || null;
+    const owner = currentOwner();
+    V.replyTo = reply ? { id: reply.id, name: typeof reply.name === 'string' ? reply.name : null, text: typeof reply.text === 'string' ? reply.text : '', owner } : null;
     if (roomId && C.isRoomId(roomId)) {
-      if (V.replyTo) replies[roomId] = V.replyTo; else delete replies[roomId];
+      if (V.replyTo) replies[roomId] = V.replyTo;
+      else if (replies[roomId] && (!replies[roomId].owner || replies[roomId].owner === owner)) delete replies[roomId];
       saveReplies();
     }
   }
@@ -480,16 +471,17 @@
   function onHello(ev) {
     helloAt = Date.now();
     // Hidden people and drafts belong to the account that made them, not to the device.
+    // Guest-authored drafts/replies (owner: '') are claimed on sign-in; other accounts' owned entries are cleared.
     const uid = S.me ? S.me.uid : '', acct = C.switchAccount(prefs, uid);
+    const switched = acct === 'switched' || (!!uid && !!lastUid && uid !== lastUid);
     if (acct) savePrefs();
-    if (acct === 'switched' || (uid && lastUid && uid !== lastUid)) {
-      for (const k of Object.keys(drafts)) delete drafts[k];
-      saveDrafts();
-      for (const k of Object.keys(replies)) delete replies[k];
-      saveReplies();
-      if (ta) ta.value = '';
-      V.replyTo = null;
-    }
+    const draftSync = uid ? C.reconcileScoped(drafts, uid) : { changed: false, claimed: 0, cleared: 0 };
+    const replySync = uid ? C.reconcileScoped(replies, uid) : { changed: false, claimed: 0, cleared: 0 };
+    if (draftSync.changed) saveDrafts();
+    if (replySync.changed) saveReplies();
+    const clearedPrior = draftSync.cleared > 0 || replySync.cleared > 0;
+    if (ta && ta.dataset.room) ta.value = C.draftText(drafts, ta.dataset.room, uid);
+    V.replyTo = S.cur ? C.replyFor(replies, S.cur, uid) : null;
     if (uid) lastUid = uid;
     if (C.syncRead(prefs, S.rooms)) savePrefs();
     setConn('open');
@@ -506,20 +498,41 @@
       const focusComposer = () => { if (S.cur && ta && !touch) ta.focus(); };
       if (action === 'room') askRoom();
       else if (action === 'send') {
-        if (!S.me.name) askName(trySend);
-        else {
-          toast(t('已登录，草稿已保留，点发送即可发布。', 'Signed in. Your draft is ready to send.'));
+        const hasDraft = !!(S.cur && C.draftText(drafts, S.cur, uid).trim());
+        if (hasDraft) {
+          if (!S.me.name) askName(trySend);
+          else {
+            toast(t('已登录，草稿已保留，点发送即可发布。', 'Signed in. Your draft is ready to send.'));
+            focusComposer();
+          }
+        } else if (!S.me.name) {
+          toast(clearedPrior || switched
+            ? t('已登录并切换账号，上一个账号的草稿已清除。取个昵称就能开始发言。', 'Signed in to a different account. The previous account’s draft was cleared. Pick a nickname to start posting.')
+            : t('已登录，取个昵称就能开始发言。', 'Signed in. Pick a nickname to start posting.'));
+          askName(focusComposer);
+        } else {
+          toast(clearedPrior || switched
+            ? t(`已作为“${S.me.name}”登录，上一个账号的草稿已清除。`, `Signed in as ${S.me.name}. The previous account’s draft was cleared.`)
+            : t(`已作为“${S.me.name}”登录。`, `Signed in as ${S.me.name}.`));
           focusComposer();
         }
       } else if (SIGNIN_ACTIONS.has(action)) {
         if (!S.me.name) {
-          toast(t('已登录，取个昵称就能开始发言。', 'Signed in. Pick a nickname to start posting.'));
+          toast(clearedPrior
+            ? t('已登录，上一个账号的草稿已清除。取个昵称就能开始发言。', 'Signed in. The previous account’s draft was cleared. Pick a nickname to start posting.')
+            : t('已登录，取个昵称就能开始发言。', 'Signed in. Pick a nickname to start posting.'));
           askName(focusComposer);
         } else {
-          toast(t(`已作为“${S.me.name}”登录。`, `Signed in as ${S.me.name}.`));
+          toast(clearedPrior
+            ? t(`已作为“${S.me.name}”登录，上一个账号的草稿已清除。`, `Signed in as ${S.me.name}. The previous account’s draft was cleared.`)
+            : t(`已作为“${S.me.name}”登录。`, `Signed in as ${S.me.name}.`));
           focusComposer();
         }
       }
+    } else if (S.me && clearedPrior) {
+      toast(S.me.name
+        ? t(`已作为“${S.me.name}”登录，上一个账号的草稿已清除。`, `Signed in as ${S.me.name}. The previous account’s draft was cleared.`)
+        : t('已登录，上一个账号的草稿已清除。', 'Signed in. The previous account’s draft was cleared.'));
     }
   }
   function onRoom(ev) {
@@ -637,7 +650,7 @@
     const frame = C.enter(S, id);
     if (prefs.room !== id) { prefs.room = id; savePrefs(); }
     V.pane = 'room';
-    if (!same) { V.replyTo = replies[id] || null; V.newCount = 0; V.newFrom = 0; V.opening = true; V.atBottom = true; }
+    if (!same) { V.replyTo = C.replyFor(replies, id, currentOwner()); V.newCount = 0; V.newFrom = 0; V.opening = true; V.atBottom = true; }
     if (!o.keepHash) setHash(C.roomHash(id), o.push);
     setScreen('pane');
     renderPane();
@@ -970,7 +983,7 @@
   }
   function applyStarter(roomId, text) {
     if (!C.isRoomId(roomId) || !text) return;
-    drafts[roomId] = text;
+    drafts[roomId] = { text, owner: currentOwner() };
     saveDrafts();
     if (!ta || ta.dataset.room !== roomId) renderComposer(true);
     if (ta) {
@@ -1154,8 +1167,9 @@
   let ta = null, sendBtn = null, errEl = null, countEl = null, composeKey = '', errTimer = 0, muteTimer = 0, lastSay = 0;
   function stashDraft() {
     if (!ta || !ta.dataset.room) return;
-    const id = ta.dataset.room;
-    if (ta.value.trim()) drafts[id] = ta.value; else delete drafts[id];
+    const id = ta.dataset.room, owner = currentOwner();
+    if (ta.value.trim()) drafts[id] = { text: ta.value, owner };
+    else if (drafts[id] && (!drafts[id].owner || drafts[id].owner === owner)) delete drafts[id];
     saveDrafts();
   }
   const bindFieldError = (control, errorEl, invalid) => window.MolAstriaWidgets?.bindFieldError?.(control, errorEl, invalid);
@@ -1212,7 +1226,7 @@
     if (kind === 'closed' || (guest && room.closed)) { composeEl.replaceChildren(note(t('房间已关闭', 'Room closed'), errText({ code: 'closed' }))); return; }
     ta = h('textarea', { id: 'ch-input', rows: '1', autocomplete: 'off', enterkeyhint: touch ? 'enter' : 'send', 'aria-label': t(`在“${title(room)}”里发言`, `Message ${title(room)}`), 'aria-describedby': 'ch-hint',
       placeholder: guest ? t('说点什么…', 'Write a message…') : S.me.name ? t('说点什么…', 'Write a message…') : t('说点什么…（发第一条前会请你取一个昵称）', 'Write a message… (you will pick a nickname first)'), data: { room: room.id } });
-    ta.value = drafts[room.id] || '';
+    ta.value = C.draftText(drafts, room.id, currentOwner());
     ta.addEventListener('input', () => { autosize(); stashDraft(); updateSend(); if (errEl.textContent && !errEl.hasAttribute('data-soft')) showError(null); });
     ta.addEventListener('blur', stashDraft);
     ta.addEventListener('keydown', (e) => {
@@ -1330,10 +1344,10 @@
     renderPending();
     const p = ev.lost;
     if (ta && p.room === S.cur) {
-      if (!ta.value.trim()) ta.value = p.text;
+      if (!ta.value.trim()) { ta.value = p.text; stashDraft(); }
       if (p.reply && !V.replyTo) { setReply(p.reply, p.room); renderReply(); }
       autosize(); updateSend();
-    } else { drafts[p.room] = p.text; saveDrafts(); }
+    } else { drafts[p.room] = { text: p.text, owner: currentOwner() }; saveDrafts(); }
     if (ev.code === 'name-needed') { askName(trySend); return; }
     if (ev.code === 'muted' || ev.code === 'banned' || ev.code === 'closed' || ev.code === 'readonly') renderComposer(true);
     if (errEl) showError(ev); else fail(ev);
@@ -1374,7 +1388,7 @@
       : o.reason === 'room' ? t('登录后开启新房间', 'Sign in to open a room')
       : o.reason === 'report' ? t('登录后举报这条消息', 'Sign in to report this message')
       : expired ? t('登录已过期', 'Your sign-in has expired') : t('登录 MolAstria', 'Sign in to MolAstria');
-    const hasDraft = !!(room && ((ta && ta.value.trim()) || (drafts[room.id] && drafts[room.id].trim())));
+    const hasDraft = !!(room && ((ta && ta.value.trim()) || C.draftText(drafts, room.id, currentOwner()).trim()));
     const authSubtitle = () => o.reason === 'send'
       ? (V.replyTo && hasDraft
         ? t(`你的草稿和对 ${nameOf(V.replyTo.name)} 的回复已保存在这个房间。免费账号，无需密码。`, `Your draft and reply to ${nameOf(V.replyTo.name)} are saved in this room. Free account, no password needed.`)
@@ -1492,8 +1506,8 @@
     const room = saved && C.isRoomId(saved.room) ? saved.room : '';
     history.replaceState(null, '', location.pathname + location.search + (room ? C.roomHash(room) : ''));
     if (room && saved.reply && Number.isInteger(saved.reply.id)) {
-      replies[room] = { id: saved.reply.id, name: typeof saved.reply.name === 'string' ? saved.reply.name : null, text: typeof saved.reply.text === 'string' ? saved.reply.text : '' };
-      saveReplies();
+      const migrated = C.migrateReplies({ [room]: saved.reply })[room];
+      if (migrated) { replies[room] = migrated; saveReplies(); }
     }
     if (m[1]) {
       V.pendingAction = '';
@@ -1825,9 +1839,10 @@
   window.MolAstriaChat = {
     draft(id, text) {
       stashDraft();
-      if (!id || !text || (drafts[id] && drafts[id].trim())) return false;
-      drafts[id] = String(text); saveDrafts();
-      if (ta && ta.dataset.room === id && !ta.value.trim()) { ta.value = drafts[id]; ta.dispatchEvent(new Event('input')); }
+      const owner = currentOwner();
+      if (!id || !text || C.draftText(drafts, id, owner).trim()) return false;
+      drafts[id] = { text: String(text), owner }; saveDrafts();
+      if (ta && ta.dataset.room === id && !ta.value.trim()) { ta.value = drafts[id].text; ta.dispatchEvent(new Event('input')); }
       return true;
     },
   };

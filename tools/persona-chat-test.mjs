@@ -49,6 +49,16 @@ test('chat-starters: startersFor falls back cleanly for custom rooms and draft h
   };
   assert.equal(starters.saveDraft('qc', 'ORCA SCF help', fakeStorage), true);
   assert.equal(starters.readDrafts(fakeStorage).qc, 'ORCA SCF help');
+
+  // Preserves author-scoped drafts in other rooms while writing a guest starter draft for the target room.
+  fakeStorage.setItem(starters.DRAFT_KEY, JSON.stringify({
+    mlip: { text: 'Alice private draft', owner: 'alice1' }
+  }));
+  assert.equal(starters.saveDraft('qc', 'ORCA opt help', fakeStorage), true);
+  const raw = JSON.parse(fakeStorage.getItem(starters.DRAFT_KEY));
+  assert.deepEqual(raw.mlip, { text: 'Alice private draft', owner: 'alice1' });
+  assert.equal(raw.qc, 'ORCA opt help');
+  assert.equal(starters.readDrafts(fakeStorage).mlip, 'Alice private draft');
 });
 
 test('home-persona: 4 personas have bilingual copy, valid official rooms, and valid section IDs', () => {
