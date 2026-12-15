@@ -239,8 +239,11 @@
     syncFamButtons();
     const clauses = parseQuery(query), searching = clauses.length > 0;
     const autoExpanded = searching && fam === 'core';
+    const famFiltered = !!(fam && fam !== 'core' && famById[fam]);
     const base = autoExpanded || !fam ? order : fam === 'core' ? order.filter((m) => m.core) : order.filter((m) => m.fam === fam);
-    const list = searching ? base.filter((m) => matchesMethod(m, clauses)) : base;
+    const allMatches = searching ? order.filter((m) => matchesMethod(m, clauses)) : null;
+    const list = !searching ? base : (autoExpanded || !fam) ? allMatches : allMatches.filter((m) => m.fam === fam);
+    const otherCount = searching && famFiltered ? allMatches.length - list.length : 0;
     const hasNonCore = autoExpanded && list.some((m) => !m.core);
     const countEl = $('#sp-count');
     countEl.lang = lang;
@@ -250,22 +253,37 @@
         : L(`显示 ${list.length} / ${order.length} 种方法 · 已搜索全部 ${order.length} 种`, `${list.length} of ${order.length} methods · searched all ${order.length}`);
     } else if (fam === 'core') {
       countEl.textContent = L(`显示 ${list.length} / ${order.length} 种方法（常用）`, `${list.length} of ${order.length} methods (Core)`);
-    } else if (fam && famById[fam]) {
-      countEl.textContent = L(`显示 ${list.length} / ${order.length} 种方法（${tx(famById[fam].name)}）`, `${list.length} of ${order.length} methods (${tx(famById[fam].name)})`);
+    } else if (famFiltered) {
+      const famName = tx(famById[fam].name);
+      countEl.textContent = list.length > 0 && otherCount > 0
+        ? L(`显示 ${list.length} / ${order.length} 种方法（${famName}） · 其他家族另有 ${otherCount} 种匹配`, `${list.length} of ${order.length} methods (${famName}) · ${otherCount} more in other families`)
+        : L(`显示 ${list.length} / ${order.length} 种方法（${famName}）`, `${list.length} of ${order.length} methods (${famName})`);
     } else {
       countEl.textContent = L(`显示 ${list.length} / ${order.length} 种方法`, `${list.length} of ${order.length} methods`);
     }
     const groups = D.families.map((f) => [f, list.filter((m) => m.fam === f.id)]).filter(([, l]) => l.length);
+    const crossFamBar = groups.length && otherCount > 0
+      ? `<div class="sp-cross-fam" translate="no" lang="${lang}"><p>${L(`其他家族另有 ${otherCount} 种匹配。`, `${otherCount} more ${otherCount === 1 ? 'match' : 'matches'} in other families.`)}</p><button type="button" class="button sp-expand-all" data-expand-all>${L(`显示全部 ${allMatches.length} 种`, `Show all ${allMatches.length}`)}</button></div>`
+      : '';
+    const emptyHtml = otherCount > 0
+      ? `<div class="sp-empty" translate="no" lang="${lang}"><p>${L(`${esc(tx(famById[fam].name))}中没有匹配。其他家族另有 ${otherCount} 种匹配。`, `No matches in ${esc(tx(famById[fam].name))}. ${otherCount} ${otherCount === 1 ? 'match' : 'matches'} in other families.`)}</p><div class="sp-empty-actions"><button type="button" class="button primary sp-expand-all" data-expand-all>${L(`搜索全部 ${order.length} 种方法`, `Search all ${order.length} methods`)}</button><button type="button" class="button sp-clear-filter" data-clear-filter>${L('清除筛选', 'Clear filter')}</button></div></div>`
+      : `<div class="sp-empty" translate="no" lang="${lang}"><p>${L('没有符合的方法。换个词，或者清掉筛选。', 'No method matches. Try another word or clear the filter.')}</p><button type="button" class="button primary sp-clear-filter" data-clear-filter>${L('清除筛选', 'Clear filter')}</button></div>`;
     $('#sp-grid').innerHTML = groups.length ? groups.map(([f, l]) => `<section class="sp-fam" data-fam="${f.id}"><header><h3>${C(esc(tx(f.name)))}</h3>${C(T(f.blurb), 'p')}</header><div class="sp-cards">${l.map((m) => {
       const kinds = m.figKinds || [...new Set((m.figs || []).map(kindOf))], figCount = m.figCount != null ? m.figCount : (m.figs || []).length, isOn = m.id === current;
       return `<a class="sp-card${isOn ? ' is-on' : ''}" href="#m-${m.id}" data-id="${m.id}"${isOn ? ' aria-current="true"' : ''}><span class="sp-abbr" translate="no">${esc(m.abbr || '')}</span><h4>${C(esc(tx(m.name)))}${m.core ? `<span class="sp-core">${L('常用', 'Core')}</span>` : ''}</h4>${C(T(m.one), 'p')}<span class="sp-card-k">${kinds.map(kindTag).join('')}<span class="sp-n">${L(`${figCount} 张图`, `${figCount} figure${figCount === 1 ? '' : 's'}`)}</span></span></a>`;
-    }).join('')}</div></section>`).join('') : `<div class="sp-empty" translate="no" lang="${lang}"><p>${L('没有符合的方法。换个词，或者清掉筛选。', 'No method matches. Try another word or clear the filter.')}</p><button type="button" class="button primary sp-clear-filter" data-clear-filter>${L('清除筛选', 'Clear filter')}</button></div>`;
+    }).join('')}</div></section>`).join('') + crossFamBar : emptyHtml;
   }
   $('#sp-fams').addEventListener('click', (e) => { const b = e.target.closest('button[data-fam]'); if (!b) return; fam = b.dataset.fam; renderGrid(); });
   $('#sp-q').addEventListener('input', (e) => { query = e.target.value; renderGrid(); });
   const isDesktopSplit = () => matchMedia('(min-width: 960px)').matches;
   const focusReader = (el) => { if (!el) return; try { el.focus({ preventScroll: true }); } catch { /* ignore */ } };
   $('#sp-grid').addEventListener('click', (e) => {
+    const expandBtn = e.target.closest('[data-expand-all]');
+    if (expandBtn) {
+      fam = '';
+      renderGrid();
+      return;
+    }
     const clearBtn = e.target.closest('[data-clear-filter]');
     if (clearBtn) {
       query = '';
@@ -298,6 +316,24 @@
       }
     }
   });
+  function ensureMethodVisible(target) {
+    if (!target) return;
+    let changed = false;
+    const clauses = parseQuery(query);
+    if (clauses.length > 0 && !matchesMethod(target, clauses)) {
+      query = '';
+      const qInput = $('#sp-q');
+      if (qInput) qInput.value = '';
+      changed = true;
+    }
+    const remainingClauses = parseQuery(query);
+    const autoExpanded = remainingClauses.length > 0 && fam === 'core';
+    if (!autoExpanded && ((fam === 'core' && !target.core) || (fam && fam !== 'core' && target.fam !== fam))) {
+      fam = '';
+      changed = true;
+    }
+    if (changed) renderGrid();
+  }
   const onChipClick = (e) => {
     const chip = e.target.closest('a.sp-chip[href^="#m-"]');
     if (!chip || e.metaKey || e.ctrlKey || e.shiftKey || e.altKey || (e.button != null && e.button !== 0)) return;
@@ -305,7 +341,7 @@
     if (location.hash !== chipHref) return;
     e.preventDefault();
     const id = chipHref.slice(3), target = byId[id];
-    if (target && ((fam === 'core' && !target.core) || (fam && fam !== 'core' && target.fam !== fam))) { fam = ''; renderGrid(); }
+    ensureMethodVisible(target);
     if (showMethod(id, true)) {
       const reader = $('#sp-reader');
       scrollTo(reader);
@@ -587,7 +623,7 @@
     const h = decodeURIComponent(location.hash.slice(1));
     if (h.startsWith('m-')) {
       const id = h.slice(2), target = byId[id];
-      if (target && ((fam === 'core' && !target.core) || (fam && fam !== 'core' && target.fam !== fam))) { fam = ''; renderGrid(); }
+      ensureMethodVisible(target);
       if (showMethod(id, record, initial)) scheduleScroll($('#sp-reader'), initial, () => scrollGridToActive(initial));
       return;
     }
