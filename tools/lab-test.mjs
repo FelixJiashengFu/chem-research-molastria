@@ -254,14 +254,6 @@ test('vendored RDKit bundle and license notice exist for pinned version', () => 
   assert.match(notice, /BSD|Redistribution and use in source and binary forms/);
 });
 
-test('public/lab/lab.js does not eagerly call ensureRDKit() during boot', () => {
-  const src = readFileSync(new URL('../public/lab/lab.js', import.meta.url), 'utf8');
-  const bootIdx = src.indexOf('// ── boot');
-  assert.ok(bootIdx !== -1, 'Expected boot section marker in public/lab/lab.js');
-  const bootSection = src.slice(bootIdx);
-  assert.doesNotMatch(bootSection, /\bensureRDKit\s*\(/, 'Boot section must not unconditionally call ensureRDKit()');
-});
-
 test('public/lab/lab.css retains literal hex colors in .molsvg attribute selectors', () => {
   const css = readFileSync(new URL('../public/lab/lab.css', import.meta.url), 'utf8');
   assert.match(css, /\.molsvg\s+path\[style\*="stroke:#000000"(?:\s+i)?\]\{[^}]*stroke:\s*var\(--ink\)\s*!important/);
@@ -288,4 +280,12 @@ test('tools/theme.ts excludes lab/lab.css and skips hex colors in attribute sele
   assert.match(out, /color:var\(--t-abcdef\)/);
   assert.match(out, /background:var\(--t-ffffff\)/);
   assert.match(out, /border-color:var\(--t-00ff00\)/);
+});
+
+test('public/lab/lab.js does not eagerly call ensureRDKit() during boot', () => {
+  const src = readFileSync(new URL('../public/lab/lab.js', import.meta.url), 'utf8');
+  const bootIdx = src.indexOf('// ── boot');
+  assert.ok(bootIdx !== -1, 'Expected boot section marker in public/lab/lab.js');
+  const bootSection = src.slice(bootIdx);
+  assert.doesNotMatch(bootSection, /\bensureRDKit\s*\(/, 'Boot section must not unconditionally call ensureRDKit()');
 });
