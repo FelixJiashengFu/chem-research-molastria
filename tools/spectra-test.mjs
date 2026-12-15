@@ -382,6 +382,9 @@ test('mobile UI: layout order, same-hash card/chip taps, and clear-filter button
         if (!this.listeners.has(type)) this.listeners.set(type, []);
         this.listeners.get(type).push(fn);
       },
+      dispatch(type, event) {
+        for (const fn of this.listeners.get(type) || []) fn(event);
+      },
     };
     win.window = win;
     win.globalThis = win;
@@ -465,7 +468,7 @@ test('mobile UI: layout order, same-hash card/chip taps, and clear-filter button
     });
     assert.equal(prevented, false, `${lang}: ctrl+click is not intercepted`);
 
-    // 5. Empty search while a family filter is active shows localized clear-filter button; clicking restores all 91 methods.
+    // 5. Empty search while a family filter is active shows localized clear-filter button (and no expand button for 0 global matches); clicking restores all 91 methods.
     fams.dispatch('click', {
       target: { closest: (sel) => (sel === 'button[data-fam]' ? { dataset: { fam: 'ms' } } : null) },
     });
@@ -473,6 +476,7 @@ test('mobile UI: layout order, same-hash card/chip taps, and clear-filter button
     qInput.dispatch('input', { target: qInput });
     assert.match(grid.innerHTML, /class="sp-empty"/, `${lang}: renders .sp-empty container`);
     assert.match(grid.innerHTML, /data-clear-filter/, `${lang}: renders clear-filter button`);
+    assert.doesNotMatch(grid.innerHTML, /data-expand-all/, `${lang}: omits expand button when 0 global matches`);
     assert.ok(grid.innerHTML.includes(`>${expectedLabel}</button>`), `${lang}: button label is ${expectedLabel}`);
 
     grid.dispatch('click', {
@@ -484,6 +488,86 @@ test('mobile UI: layout order, same-hash card/chip taps, and clear-filter button
     assert.equal(qInput.focusCalls.length, 1, `${lang}: returns focus to #sp-q`);
     const cardCount = (grid.innerHTML.match(/<a class="sp-card\b/g) || []).length;
     assert.equal(cardCount, 91, `${lang}: clear filter restores all 91 methods`);
+
+    // 6. Cross-family empty state: IR on Mass spectrometry shows 12 cross-family matches and query-preserving expand button.
+    const countEl = getEl('sp-count');
+    fams.dispatch('click', {
+      target: { closest: (sel) => (sel === 'button[data-fam]' ? { dataset: { fam: 'ms' } } : null) },
+    });
+    qInput.value = 'IR';
+    qInput.dispatch('input', { target: qInput });
+    assert.match(grid.innerHTML, /class="sp-empty"/, `${lang}: cross-family empty state renders .sp-empty`);
+    assert.match(grid.innerHTML, /data-expand-all/, `${lang}: cross-family empty state renders expand button`);
+    assert.match(grid.innerHTML, /data-clear-filter/, `${lang}: cross-family empty state renders clear-filter button`);
+    const expectedExpandAll = lang === 'en' ? 'Search all 91 methods' : '搜索全部 91 种方法';
+    assert.ok(grid.innerHTML.includes(`>${expectedExpandAll}</button>`), `${lang}: expand button label is ${expectedExpandAll}`);
+    assert.ok(grid.innerHTML.includes(lang === 'en' ? '12 matches in other families' : '其他家族另有 12 种匹配'), `${lang}: states 12 cross-family matches`);
+
+    grid.dispatch('click', {
+      button: 0,
+      preventDefault() {},
+      target: { closest: (sel) => (sel === '[data-expand-all]' ? {} : null) },
+    });
+    assert.equal(qInput.value, 'IR', `${lang}: expand-all preserves search input value`);
+    assert.doesNotMatch(grid.innerHTML, /class="sp-empty"/, `${lang}: expand-all clears empty state`);
+    assert.equal((grid.innerHTML.match(/<a class="sp-card\b/g) || []).length, 12, `${lang}: expand-all shows all 12 IR matches`);
+
+    // 7. Partial cross-family matches: Raman on Vibrational spectroscopy shows 3 cards + count note + .sp-cross-fam bar.
+    fams.dispatch('click', {
+      target: { closest: (sel) => (sel === 'button[data-fam]' ? { dataset: { fam: 'vib' } } : null) },
+    });
+    qInput.value = 'Raman';
+    qInput.dispatch('input', { target: qInput });
+    assert.equal((grid.innerHTML.match(/<a class="sp-card\b/g) || []).length, 3, `${lang}: shows 3 Raman matches in vib`);
+    assert.ok(countEl.textContent.includes(lang === 'en' ? '2 more in other families' : '其他家族另有 2 种匹配'), `${lang}: #sp-count appends cross-family count`);
+    assert.match(grid.innerHTML, /class="sp-cross-fam"/, `${lang}: renders .sp-cross-fam footer bar`);
+    const expectedShowAll = lang === 'en' ? 'Show all 5' : '显示全部 5 种';
+    assert.ok(grid.innerHTML.includes(`>${expectedShowAll}</button>`), `${lang}: partial expand button label is ${expectedShowAll}`);
+
+    grid.dispatch('click', {
+      button: 0,
+      preventDefault() {},
+      target: { closest: (sel) => (sel === '[data-expand-all]' ? {} : null) },
+    });
+    assert.equal(qInput.value, 'Raman', `${lang}: partial expand-all preserves Raman query`);
+    assert.equal((grid.innerHTML.match(/<a class="sp-card\b/g) || []).length, 5, `${lang}: partial expand-all shows all 5 Raman matches`);
+    assert.doesNotMatch(grid.innerHTML, /class="sp-cross-fam"/, `${lang}: .sp-cross-fam disappears once expanded to All`);
+
+    // 8. Chip and hash navigation clears incompatible query, but keeps compatible query when opening a method.
+    fams.dispatch('click', {
+      target: { closest: (sel) => (sel === 'button[data-fam]' ? { dataset: { fam: 'ms' } } : null) },
+    });
+    qInput.value = 'IR';
+    qInput.dispatch('input', { target: qInput });
+    win.location.hash = '#m-xps';
+    win.dispatch('hashchange', {});
+    assert.equal(qInput.value, '', `${lang}: hash navigation clears incompatible query`);
+    assert.match(grid.innerHTML, /data-id="xps"/, `${lang}: hash navigation renders target card in grid`);
+
+    // Same-hash chip click also clears incompatible query.
+    fams.dispatch('click', {
+      target: { closest: (sel) => (sel === 'button[data-fam]' ? { dataset: { fam: 'ms' } } : null) },
+    });
+    qInput.value = 'IR';
+    qInput.dispatch('input', { target: qInput });
+    ladder.dispatch('click', {
+      button: 0,
+      preventDefault() {},
+      target: { closest: (sel) => (sel === 'a.sp-chip[href^="#m-"]' ? { getAttribute: () => '#m-xps' } : null) },
+    });
+    assert.equal(qInput.value, '', `${lang}: same-hash chip click clears incompatible query`);
+    assert.match(grid.innerHTML, /data-id="xps"/, `${lang}: same-hash chip click renders target card in grid`);
+
+    // Compatible query is preserved when navigating to a matching out-of-family method.
+    fams.dispatch('click', {
+      target: { closest: (sel) => (sel === 'button[data-fam]' ? { dataset: { fam: 'ms' } } : null) },
+    });
+    qInput.value = 'Raman';
+    qInput.dispatch('input', { target: qInput });
+    win.location.hash = '#m-raman';
+    win.dispatch('hashchange', {});
+    assert.equal(qInput.value, 'Raman', `${lang}: compatible query is preserved on hash navigation`);
+    assert.match(grid.innerHTML, /data-id="raman"/, `${lang}: target card is visible after resetting family`);
   }
 });
 
