@@ -478,6 +478,7 @@ test('chunk merging, single-chunk, parent reuse, error fallback, and Chinese mod
   assert.equal(env1.root.dataset.i18n, undefined);
   assert.equal(env1.win.ChemI18N_EN || env1.win.CHEMHUB_I18N_EN ? true : false, true);
   assert.equal(env1.win.ChemI18n.t('统一搜索'), 'Search');
+  assert.equal(env1.win.ChemI18n.t('搜索'), 'Search');
   assert.equal(env1.win.ChemI18n.t('正在载入完整目录…'), 'Loading the full catalogue…');
 
   // 2. All chunks error -> graceful fallback clears data-i18n="pending"
