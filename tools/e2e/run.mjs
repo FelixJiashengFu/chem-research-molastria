@@ -1244,6 +1244,65 @@ check('AI Lab demo data: the long note can be closed, the status row still says 
   await finish(p);
 });
 
+check('AI Lab dark mode: RDKit svg.molsvg carbon strokes follow var(--ink) with high contrast while heteroatoms keep their colors', async () => {
+  const p = await open();
+  await go(p, '/lab/index.html');
+  await p.evaluate(() => {
+    localStorage.setItem('chemhub-theme', 'dark');
+    document.documentElement.dataset.theme = 'dark';
+  });
+  await p.click('#load-demo');
+  await p.waitForSelector('#demo-banner:not([hidden])', { timeout: 30000 });
+  await p.click('[data-tab=cards]');
+  await p.waitForSelector('#tab-cards:not([hidden]) svg.molsvg path[style*="stroke:#000000" i]', { timeout: 30000 });
+  const checkSvg = await p.evaluate(() => {
+    const parseRgb = (s) => {
+      const m = String(s).match(/rgba?\((\d+),\s*(\d+),\s*(\d+)/);
+      return m ? [+m[1], +m[2], +m[3]] : null;
+    };
+    const lum = ([r, g, b]) => {
+      const lin = [r, g, b].map((v) => {
+        const c = v / 255;
+        return c <= 0.04045 ? c / 12.92 : ((c + 0.055) / 1.055) ** 2.4;
+      });
+      return 0.2126 * lin[0] + 0.7152 * lin[1] + 0.0722 * lin[2];
+    };
+    const contrast = (c1, c2) => {
+      const l1 = lum(c1), l2 = lum(c2);
+      return (Math.max(l1, l2) + 0.05) / (Math.min(l1, l2) + 0.05);
+    };
+    const inkProbe = document.createElement('span');
+    inkProbe.style.color = 'var(--ink)';
+    document.body.appendChild(inkProbe);
+    const inkRgb = parseRgb(getComputedStyle(inkProbe).color);
+    inkProbe.remove();
+
+    const cards = [...document.querySelectorAll('#tab-cards .mcard .art')];
+    let carbonCount = 0, mismatched = 0, minContrast = Infinity, heteroCount = 0;
+    for (const art of cards) {
+      const bgRgb = parseRgb(getComputedStyle(art).backgroundColor);
+      for (const path of art.querySelectorAll('svg.molsvg path[style*="stroke:"]')) {
+        const inline = path.getAttribute('style') || '';
+        const computed = parseRgb(getComputedStyle(path).stroke);
+        if (/stroke:\s*#000000/i.test(inline)) {
+          carbonCount++;
+          if (!computed || !inkRgb || computed.join(',') !== inkRgb.join(',')) mismatched++;
+          if (computed && bgRgb) minContrast = Math.min(minContrast, contrast(computed, bgRgb));
+        } else if (computed && inkRgb && computed.join(',') !== inkRgb.join(',')) {
+          heteroCount++;
+        }
+      }
+    }
+    return { svgCount: document.querySelectorAll('#tab-cards svg.molsvg').length, carbonCount, mismatched, minContrast, heteroCount, inkRgb };
+  });
+  assert.ok(checkSvg.svgCount > 0, 'Expected rendered svg.molsvg cards');
+  assert.ok(checkSvg.carbonCount > 0, 'Expected inline stroke:#000000 paths');
+  assert.equal(checkSvg.mismatched, 0, `All carbon strokes must follow var(--ink) (${checkSvg.inkRgb})`);
+  assert.ok(checkSvg.minContrast >= 4.5, `Dark-mode carbon stroke contrast too low: ${checkSvg.minContrast.toFixed(2)}`);
+  assert.ok(checkSvg.heteroCount > 0, 'Expected non-black heteroatom paths to keep their own colors');
+  await finish(p);
+});
+
 // ── models page (public/models/): the online model API v3 through the account service and the fake computer ──
 const MODEL_WINDOWS = {
   charged: { models: ['uma-s-1p2p1', 'uma-s-1p2', 'uma-s-1p2p1-ft-d4rev', 'allscaip-md-conserving-all-omol', 'allscaip-md-direct-all-omol', 'aimnet2'], jobs: ['sp', 'opt', 'freq', 'conf', 'scan', 'md', 'rxn', 'ts', 'neb', 'ipea', 'spin', 'bde', 'pa', 'flow'] },

@@ -261,3 +261,31 @@ test('public/lab/lab.js does not eagerly call ensureRDKit() during boot', () => 
   const bootSection = src.slice(bootIdx);
   assert.doesNotMatch(bootSection, /\bensureRDKit\s*\(/, 'Boot section must not unconditionally call ensureRDKit()');
 });
+
+test('public/lab/lab.css retains literal hex colors in .molsvg attribute selectors', () => {
+  const css = readFileSync(new URL('../public/lab/lab.css', import.meta.url), 'utf8');
+  assert.match(css, /\.molsvg\s+path\[style\*="stroke:#000000"(?:\s+i)?\]\{[^}]*stroke:\s*var\(--ink\)\s*!important/);
+  assert.match(css, /\.molsvg\s+path\[style\*="fill:#000000"(?:\s+i)?\][^{]*\.molsvg\s+text\[style\*="fill:#000000"(?:\s+i)?\]\{[^}]*fill:\s*var\(--ink\)\s*!important/);
+  assert.match(css, /\.molsvg\s+rect\[style\*="fill:#(?:FFFFFF|ffffff)"(?:\s+i)?\][^{]*\{[^}]*fill:\s*transparent\s*!important/);
+  assert.doesNotMatch(css, /\[style\*="[^"]*var\(--t-/, 'Attribute selectors in lab.css must not contain var(--t-...) tokens');
+});
+
+test('tools/theme.ts excludes lab/lab.css and skips hex colors in attribute selectors and quoted strings', async () => {
+  const { files, replaceCssHexColors } = await import('./theme.ts');
+  assert.ok(!files.includes('lab/lab.css'), 'tools/theme.ts must not rewrite public/lab/lab.css');
+  const sample = [
+    '/* keep #123456 in comment */',
+    '.molsvg path[style*="stroke:#000000" i]{stroke:var(--ink)!important;color:#abcdef}',
+    '.molsvg rect[style*=\'fill:#FFFFFF\']{background:#fff;content:"literal #112233 \\"#445566\\""}',
+    'a[data-color=#ff00aa]{border-color:#0f0}',
+  ].join('\n');
+  const out = replaceCssHexColors(sample);
+  assert.match(out, /\/\* keep #123456 in comment \*\//);
+  assert.match(out, /\[style\*="stroke:#000000" i\]/);
+  assert.match(out, /\[style\*='fill:#FFFFFF'\]/);
+  assert.match(out, /\[data-color=#ff00aa\]/);
+  assert.match(out, /content:"literal #112233 \\"#445566\\""/);
+  assert.match(out, /color:var\(--t-abcdef\)/);
+  assert.match(out, /background:var\(--t-ffffff\)/);
+  assert.match(out, /border-color:var\(--t-00ff00\)/);
+});
