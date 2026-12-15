@@ -1273,7 +1273,7 @@ await test("compute API: only MIT MACE-MP among MACE models, jobs on the account
   eq({ ...job.data.usage, reset: 0 }, { used: 3, limit: 100, remaining: 97, reset: 0 });
   if (!(job.data.usage.reset > nowS() + 86000)) throw new Error("reset is when the day's count starts again");
   eq([job.headers.get("X-RateLimit-Limit"), job.headers.get("X-RateLimit-Remaining"), job.headers.get("X-RateLimit-Reset")], ["100", "97", String(job.data.usage.reset)]);
-  eq(job.headers.get("Access-Control-Expose-Headers"), "X-RateLimit-Limit, X-RateLimit-Remaining, X-RateLimit-Reset");
+  eq(job.headers.get("Access-Control-Expose-Headers"), "X-RateLimit-Limit, X-RateLimit-Remaining, X-RateLimit-Reset, Retry-After");
   eq(sentBody(), { smiles: "CCO", job: "freq", model: "uma-s-1p2p1" }, "only checked fields reach the computer");
   const who = (umaCalls.at(-1)?.body as any).who;
   eq([used("uma:a@lab.edu"), used("uma:local")], [3, 0], "counted on the account, not on the address");
@@ -2686,6 +2686,49 @@ await test("D1: batched throttle limits preserve error precedence and refund bot
     delete env.BRAVE_SEARCH_KEY;
     delete env.WEB_DAILY_PRO;
     delete env.WEB_MONTHLY_ALL;
+  }
+});
+
+await test("UMA job polling: HTTP 429 includes numeric Retry-After and exposes it via CORS", async () => {
+  const t = nowS();
+  const sha = async (s: string) => [...new Uint8Array(await crypto.subtle.digest("SHA-256", new TextEncoder().encode(s)))].map((b) => b.toString(16).padStart(2, "0")).join("");
+  const email = "poll-retry-after@example.com";
+  sqlite.prepare("INSERT OR REPLACE INTO accounts (email, plan, seats, cycle, renews, status, customers, checked) VALUES (?, ?, ?, ?, ?, ?, ?, ?)")
+    .run(email, "pro", 1, "month", t + 86400 * 30, "active", "[]", t);
+  const v1Key = "mola_" + "R".repeat(43);
+  sqlite.prepare("INSERT OR REPLACE INTO api_keys (hash, email, prefix, name, created, last_used) VALUES (?, ?, ?, ?, ?, ?)")
+    .run(await sha(v1Key), email, v1Key.slice(0, 10), "poll-429", t, t);
+
+  Object.assign(env, {
+    UMA_ORIGIN: "https://uma.test/",
+    UMA_SERVER_SECRET: "uma-secret-for-tests-0123456789abcdef",
+  });
+  try {
+    // Seed throttle at the 1,200/hr cap so the next poll triggers 429
+    sqlite.prepare("INSERT OR REPLACE INTO throttle (key, n, reset) VALUES (?, ?, ?)").run("uma-poll:local", 1200, t + 1800);
+    const rSite = await call("GET", "/uma/jobs/0123456789abcdef");
+    eq(rSite.status, 429, "site GET /uma/jobs/<id> 429 when over 1200/hr");
+    const raSite = rSite.headers.get("Retry-After") || "";
+    if (!/^\d+$/.test(raSite) || Number(raSite) < 1 || Number(raSite) > 1800) {
+      throw new Error(`unexpected site Retry-After: ${raSite}`);
+    }
+    if (!(rSite.headers.get("Access-Control-Expose-Headers") || "").includes("Retry-After")) {
+      throw new Error(`site Access-Control-Expose-Headers missing Retry-After: ${rSite.headers.get("Access-Control-Expose-Headers")}`);
+    }
+
+    sqlite.prepare("INSERT OR REPLACE INTO throttle (key, n, reset) VALUES (?, ?, ?)").run(`v1-poll:${email}`, 1200, t + 900);
+    const rV1 = await call("GET", "/v1/jobs/0123456789abcdef", undefined, v1Key, "https://other.example");
+    eq([rV1.status, rV1.data.error.code], [429, "too_many_requests"], "v1 GET /v1/jobs/<id> 429 when over 1200/hr");
+    const raV1 = rV1.headers.get("Retry-After") || "";
+    if (!/^\d+$/.test(raV1) || Number(raV1) < 1 || Number(raV1) > 900) {
+      throw new Error(`unexpected v1 Retry-After: ${raV1}`);
+    }
+    if (!(rV1.headers.get("Access-Control-Expose-Headers") || "").includes("Retry-After")) {
+      throw new Error(`v1 Access-Control-Expose-Headers missing Retry-After: ${rV1.headers.get("Access-Control-Expose-Headers")}`);
+    }
+  } finally {
+    delete env.UMA_ORIGIN;
+    delete env.UMA_SERVER_SECRET;
   }
 });
 
