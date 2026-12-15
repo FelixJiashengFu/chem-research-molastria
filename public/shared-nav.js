@@ -197,11 +197,12 @@
     skip.className = 'cr-skip';
     if (staticSkip) {
       const href = staticSkip.getAttribute('href') || '#main';
-      const label = staticSkip.textContent.trim() || L('跳到主要内容', 'Skip to main content');
       const id = staticSkip.id;
       const zh = staticSkip.getAttribute('data-zh');
       const enText = staticSkip.getAttribute('data-en');
       const tr = staticSkip.getAttribute('translate');
+      const enLabel = enText && enText.trim();
+      const label = (en && enLabel) ? enLabel : (staticSkip.textContent.trim() || L('跳到主要内容', 'Skip to main content'));
       staticSkip.remove();
       skip.setAttribute('href', href);
       skip.textContent = label;
@@ -209,6 +210,7 @@
       if (zh != null) skip.setAttribute('data-zh', zh);
       if (enText != null) skip.setAttribute('data-en', enText);
       if (tr != null) skip.setAttribute('translate', tr);
+      else if (en && enLabel) skip.setAttribute('translate', 'no');
     } else {
       skip.setAttribute('href', '#main');
       skip.setAttribute('translate', 'no');

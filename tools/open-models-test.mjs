@@ -67,3 +67,148 @@ test('页面：母栏目页、每个展馆页、Meta 页都接上了', () => {
   assert.match(meta, /id="om-crumbs"/);
   assert.match(meta, /id="om-switch"/);
 });
+
+test('英文模式标题无汉字无重复，母栏目页与展馆页 skip 链接带双语属性且 shared-nav.js 在英文模式输出 Skip to content', () => {
+  const hubHtml = readFileSync(new URL('open-models/index.html', root), 'utf8');
+  assert.match(hubHtml, /<a class="skip" href="#om-orgs" data-zh="跳到内容" data-en="Skip to content" translate="no">跳到内容<\/a>/);
+  for (const o of D.orgs) {
+    if (o.path) continue;
+    const h = readFileSync(new URL(`open-models/${o.id}/index.html`, root), 'utf8');
+    assert.match(h, /<a class="skip" href="#om-open" data-zh="跳到内容" data-en="Skip to content" translate="no">跳到内容<\/a>/, `${o.id} 缺双语 skip 链接`);
+  }
+
+  const omSrc = readFileSync(new URL('open-models/om.js', root), 'utf8');
+  const hubStaticTitle = hubHtml.match(/<title>([^<]+)<\/title>/)?.[1];
+  assert.ok(hubStaticTitle);
+  const runOmTitle = (lang, orgId = '') => {
+    const mkEl = () => ({
+      innerHTML: '',
+      className: '',
+      hidden: false,
+      attrs: {},
+      setAttribute(k, v) { this.attrs[k] = String(v); },
+      getAttribute(k) { return k in this.attrs ? this.attrs[k] : null; },
+      before() {},
+      querySelector: () => mkEl(),
+      querySelectorAll: () => [],
+      addEventListener() {},
+      parentElement: { querySelector: () => ({ hidden: false }) },
+    });
+    const doc = {
+      title: hubStaticTitle,
+      documentElement: { lang },
+      body: { dataset: orgId ? { org: orgId } : {} },
+      getElementById: () => mkEl(),
+      createElement: () => mkEl(),
+    };
+    const ctxOm = {
+      window: { MOLASTRIA_OM: D },
+      document: doc,
+      localStorage: { getItem: () => null, setItem: () => {} },
+      fetch: () => Promise.resolve({ ok: false }),
+      setTimeout: () => 0,
+    };
+    vm.runInNewContext(omSrc, ctxOm);
+    return doc.title;
+  };
+
+  const enHubTitle = runOmTitle('en');
+  assert.equal(enHubTitle, 'Open Model Hall · MolAstria');
+  assert.doesNotMatch(enHubTitle, /[\u4e00-\u9fff]/);
+  const hubParts = enHubTitle.split(' · ');
+  assert.equal(new Set(hubParts).size, hubParts.length, `母栏目页标题有重复片段: ${enHubTitle}`);
+  assert.equal(runOmTitle('zh-CN'), hubStaticTitle);
+
+  const enPavTitle = runOmTitle('en', 'deepmind');
+  assert.doesNotMatch(enPavTitle, /[\u4e00-\u9fff]/);
+  const pavParts = enPavTitle.split(' · ');
+  assert.equal(new Set(pavParts).size, pavParts.length, `展馆页标题有重复片段: ${enPavTitle}`);
+
+  const navSrc = readFileSync(new URL('shared-nav.js', root), 'utf8');
+  const runSharedNavSkip = (lang, staticSkipSpec) => {
+    const STOP = Symbol('stop');
+    const mkNode = (tag, attrs = {}, text = '') => ({
+      tagName: tag.toUpperCase(),
+      id: attrs.id || '',
+      className: '',
+      textContent: text,
+      innerHTML: '',
+      attrs: { ...attrs },
+      removed: false,
+      prepended: [],
+      setAttribute(k, v) { this.attrs[k] = String(v); },
+      getAttribute(k) { return k in this.attrs ? this.attrs[k] : null; },
+      hasAttribute(k) { return k in this.attrs; },
+      remove() { this.removed = true; },
+      addEventListener() {},
+      prepend(child) { this.prepended.push(child); throw STOP; },
+    });
+    const staticSkip = staticSkipSpec ? mkNode('a', staticSkipSpec.attrs, staticSkipSpec.text) : null;
+    let navEl = null;
+    const doc = {
+      readyState: 'loading',
+      documentElement: { lang, dataset: {}, classList: { add() {}, remove() {}, toggle() {} } },
+      body: { dataset: { section: 'openmodels' }, prepend() {}, appendChild() {}, classList: { add() {} } },
+      head: { appendChild() {} },
+      currentScript: { src: 'https://molastria.com/shared-nav.js', getAttribute: () => '../shared-nav.js' },
+      querySelector: (sel) => (sel.includes('a.skip') ? staticSkip : null),
+      querySelectorAll: () => [],
+      getElementById: () => null,
+      createElement: (tag) => {
+        const n = mkNode(tag);
+        if (tag === 'header') navEl = n;
+        return n;
+      },
+      addEventListener() {},
+    };
+    const win = {
+      location: { pathname: '/open-models/index.html', search: '', hash: '', href: 'https://molastria.com/open-models/index.html', protocol: 'https:' },
+      matchMedia: () => ({ matches: false, addEventListener() {} }),
+      addEventListener() {},
+    };
+    try {
+      vm.runInNewContext(navSrc, {
+        window: win,
+        document: doc,
+        location: win.location,
+        localStorage: { getItem: () => null, setItem: () => {} },
+        sessionStorage: { getItem: () => null, setItem: () => {} },
+        navigator: { userAgent: '' },
+        URL,
+      });
+    } catch (e) {
+      if (e !== STOP) throw e;
+    }
+    return { skip: navEl?.prepended[0], staticSkip };
+  };
+
+  const enOm = runSharedNavSkip('en', {
+    attrs: { href: '#om-orgs', 'data-zh': '跳到内容', 'data-en': 'Skip to content', translate: 'no' },
+    text: '跳到内容',
+  });
+  assert.equal(enOm.skip.textContent, 'Skip to content');
+  assert.equal(enOm.skip.getAttribute('translate'), 'no');
+  assert.equal(enOm.skip.getAttribute('href'), '#om-orgs');
+  assert.equal(enOm.staticSkip.removed, true);
+
+  const zhOm = runSharedNavSkip('zh-CN', {
+    attrs: { href: '#om-orgs', 'data-zh': '跳到内容', 'data-en': 'Skip to content', translate: 'no' },
+    text: '跳到内容',
+  });
+  assert.equal(zhOm.skip.textContent, '跳到内容');
+  assert.equal(zhOm.skip.getAttribute('translate'), 'no');
+
+  const enDataEnOnly = runSharedNavSkip('en', {
+    attrs: { href: '#om-orgs', 'data-en': 'Skip to content' },
+    text: '跳到内容',
+  });
+  assert.equal(enDataEnOnly.skip.textContent, 'Skip to content');
+  assert.equal(enDataEnOnly.skip.getAttribute('translate'), 'no');
+
+  const enNoDataEn = runSharedNavSkip('en', {
+    attrs: { href: '#search' },
+    text: '跳到统一搜索',
+  });
+  assert.equal(enNoDataEn.skip.textContent, '跳到统一搜索');
+  assert.equal(enNoDataEn.skip.getAttribute('translate'), null);
+});
