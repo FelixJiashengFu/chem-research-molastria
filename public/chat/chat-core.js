@@ -385,6 +385,74 @@
     return 'switched';
   }
 
+  // ── Scoped drafts & replies ────────────────────────────────────────────
+  // Each room's draft or reply carries an author scope: '' for a guest, or the signed-in account's uid.
+  // Old clients stored plain strings even for signed-in users. Keep those with the last known
+  // account when one is available. New guest drafts (including starter prompts) use owner: ''.
+  const cleanOwner = (v) => (typeof v === 'string' && UID.test(v) ? v : '');
+  /** Whatever was stored (object or JSON string) → table of { text, owner } keyed by room id. Never throws. */
+  function migrateDrafts(raw, legacyUid = '') {
+    const out = table();
+    let r = raw;
+    if (typeof r === 'string') try { r = JSON.parse(r); } catch { r = null; }
+    if (!isObj(r)) return out;
+    for (const [k, v] of Object.entries(r)) {
+      if (!isRoomId(k)) continue;
+      if (typeof v === 'string' && v.trim()) out[k] = { text: v, owner: cleanOwner(legacyUid) };
+      else if (isObj(v) && typeof v.text === 'string' && v.text.trim()) {
+        const owner = v.owner === undefined ? legacyUid : v.owner;
+        if (owner === '' || cleanOwner(owner)) out[k] = { text: v.text, owner };
+      }
+    }
+    return out;
+  }
+  /** Whatever was stored (object or JSON string) → table of { id, name, text, owner } keyed by room id. Never throws. */
+  function migrateReplies(raw, legacyUid = '') {
+    const out = table();
+    let r = raw;
+    if (typeof r === 'string') try { r = JSON.parse(r); } catch { r = null; }
+    if (!isObj(r)) return out;
+    for (const [k, v] of Object.entries(r)) {
+      if (!isRoomId(k) || !isObj(v) || !Number.isInteger(v.id)) continue;
+      const owner = v.owner === undefined ? legacyUid : v.owner;
+      if (owner !== '' && !cleanOwner(owner)) continue;
+      out[k] = { id: v.id, name: typeof v.name === 'string' ? v.name : null, text: typeof v.text === 'string' ? v.text : '', owner };
+    }
+    return out;
+  }
+  /** Can viewer uid ('' for guest) see an entry with entry.owner? Guests only see guest-owned entries. */
+  function canSeeScoped(entry, uid = '') {
+    if (!entry) return false;
+    return entry.owner === '' || entry.owner === cleanOwner(uid);
+  }
+  /** Visible draft text for roomId under viewer uid ('' for guest). */
+  function draftText(drafts, roomId, uid = '') {
+    const entry = isObj(drafts) && isRoomId(roomId) ? drafts[roomId] : null;
+    return entry && typeof entry.text === 'string' && canSeeScoped(entry, uid) ? entry.text : '';
+  }
+  /** Visible reply quote for roomId under viewer uid ('' for guest), or null. */
+  function replyFor(replies, roomId, uid = '') {
+    const entry = isObj(replies) && isRoomId(roomId) ? replies[roomId] : null;
+    return entry && Number.isInteger(entry.id) && canSeeScoped(entry, uid) ? entry : null;
+  }
+  /**
+   * Reconcile a scoped draft or reply table when uid signs in: guest-owned entries (owner: '') are claimed by uid,
+   * while entries owned by any other non-empty uid are deleted. When uid is empty (signed out), storage is left
+   * untouched so the same account keeps its drafts if it signs back in (guests still see an empty box via draftText).
+   */
+  function reconcileScoped(entries, uid) {
+    const viewer = cleanOwner(uid);
+    if (!isObj(entries) || !viewer) return { changed: false, claimed: 0, cleared: 0 };
+    let claimed = 0, cleared = 0;
+    for (const [k, entry] of Object.entries(entries)) {
+      if (!isObj(entry)) { delete entries[k]; cleared++; continue; }
+      const owner = entry.owner;
+      if (owner === '') { entry.owner = viewer; claimed++; }
+      else if (owner !== viewer) { delete entries[k]; cleared++; }
+    }
+    return { changed: claimed > 0 || cleared > 0, claimed, cleared };
+  }
+
   // ── Unread ─────────────────────────────────────────────────────────────
   // A room reports n, the number of messages ever posted in it. The page remembers n as of the last time the reader
   // was at the bottom of that room; the difference is what they have not seen. A room met for the first time starts
@@ -569,8 +637,10 @@
         s.ready = true; s.known = true;
         s.mode = f.state === 'readonly' ? 'readonly' : 'on';
         s.auth = ['ok', 'none', 'expired'].includes(f.auth) ? f.auth : 'none';
-        s.me = cleanMe(f.me);
-        if (s.auth !== 'ok') s.me = null;
+        const nextMe = s.auth === 'ok' ? cleanMe(f.me) : null;
+        // A failed send carries both text and a quote. Never offer it for retry as a different user.
+        if (s.me?.uid !== nextMe?.uid) s.pending = [];
+        s.me = nextMe;
         s.rooms = cleanRooms(f.rooms);
         s.online = int(f.online);
         s.reports = int(f.reports);
@@ -799,7 +869,7 @@
     errorText, closeCode, backoff, settle, wsUrl, wsProtocols,
     avatarColor, initial, hash,
     roomTitle, roomTopic, sortRooms, filterRooms, parseHash, roomHash, pageTitle,
-    isRoomId, table, emptyPrefs, migratePrefs, switchAccount, syncRead, unread, totalUnread, markRead, firstUnread,
+    isRoomId, table, emptyPrefs, migratePrefs, switchAccount, migrateDrafts, migrateReplies, draftText, replyFor, reconcileScoped, syncRead, unread, totalUnread, markRead, firstUnread,
     createState, roomById, reduce, say, ask, askWho, enter, rejoin, older, dropConnection, trimLog,
     joins, groupMessages, composerState, actionsFor, roomRights
   };

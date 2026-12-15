@@ -84,9 +84,12 @@
     if (!store) return out;
     try {
       const raw = JSON.parse(store.getItem(DRAFT_KEY) || '{}');
+      const lastUid = JSON.parse(store.getItem('molastria-chat') || '{}')?.uid;
       if (raw && typeof raw === 'object' && !Array.isArray(raw)) {
         for (const [k, v] of Object.entries(raw)) {
-          if (isRoomId(k) && typeof v === 'string' && v.trim()) out[k] = v;
+          if (!isRoomId(k)) continue;
+          if (!lastUid && typeof v === 'string' && v.trim()) out[k] = v;
+          else if (v?.owner === '' && typeof v.text === 'string' && v.text.trim()) out[k] = v.text;
         }
       }
     } catch { /* private mode or invalid JSON */ }
@@ -98,8 +101,20 @@
     const clean = typeof text === 'string' ? text.trim() : '';
     const store = storage || (typeof localStorage !== 'undefined' ? localStorage : null);
     if (!store) return false;
-    const all = readDrafts(store);
-    if (clean) all[roomId] = clean;
+    const all = Object.create(null);
+    try {
+      const raw = JSON.parse(store.getItem(DRAFT_KEY) || '{}');
+      if (raw && typeof raw === 'object' && !Array.isArray(raw)) {
+        for (const [k, v] of Object.entries(raw)) {
+          if (!isRoomId(k)) continue;
+          if (typeof v === 'string' && v.trim()) all[k] = v;
+          else if (v && typeof v === 'object' && !Array.isArray(v) && typeof v.text === 'string' && v.text.trim()) {
+            all[k] = { text: v.text, owner: v.owner };
+          }
+        }
+      }
+    } catch { /* private mode or invalid JSON */ }
+    if (clean) all[roomId] = { text: clean, owner: '' };
     else delete all[roomId];
     try {
       store.setItem(DRAFT_KEY, JSON.stringify(all));

@@ -77,7 +77,7 @@
       else {
         try {
           const all = JSON.parse(localStorage.getItem('molastria-chat-draft') || '{}');
-          if (all && typeof all === 'object' && !Array.isArray(all)) { all[item.room] = prompt; localStorage.setItem('molastria-chat-draft', JSON.stringify(all)); }
+          if (all && typeof all === 'object' && !Array.isArray(all)) { all[item.room] = { text: prompt, owner: '' }; localStorage.setItem('molastria-chat-draft', JSON.stringify(all)); }
         } catch { /* private mode */ }
       }
     });
