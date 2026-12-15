@@ -2172,7 +2172,7 @@ await test("D1: GET /me, POST /ai/chat, GET /sync, and /v1/* stay within round-t
   ] as const) {
     const tr = await traceD1(() => call("GET", "/me", undefined, tok));
     eq([tr.result.status, tr.result.data.role], [200, role], `/me ${label}`);
-    if (tr.roundTrips > 3) throw new Error(`/me ${label}: expected <= 3 round-trips, got ${tr.roundTrips}`);
+    if (tr.roundTrips > 1) throw new Error(`/me ${label}: expected <= 1 round-trip, got ${tr.roundTrips}`);
     const grantsQ = tr.sqls.filter((s) => /\bFROM\s+grants\b/i.test(s)).length;
     const cardsQ = tr.sqls.filter((s) => /\bFROM\s+cards\b/i.test(s)).length;
     if (grantsQ > 1 || cardsQ > 1) throw new Error(`/me ${label}: duplicate grant/card queries (grants=${grantsQ}, cards=${cardsQ})`);
@@ -2570,23 +2570,23 @@ await test("D1: unified token-keyed batching hits round-trip targets across all 
     if (webTr.roundTrips > 2) throw new Error(`POST /web/search: expected <= 2 round-trips, got ${webTr.roundTrips}`);
     assertNoWindowOfAfterBump(webTr.sqls, "POST /web/search");
 
-    // 4. POST /ai/chat (Pro, free, and free aux) <= 3 round-trips; free aux batches aifree SELECT with aifree-aux bump
+    // 4. POST /ai/chat (Pro, free, and free aux) <= 2 round-trips; free aux batches aifree SELECT with ai + aifree-aux bumps
     const proChat = await traceD1(() => call("POST", "/ai/chat", { provider: "deepseek", model: "deepseek-flash", messages: [{ role: "user", content: "hi" }] }, proTok));
     eq(proChat.result.status, 200, "POST /ai/chat pro");
-    if (proChat.roundTrips > 3) throw new Error(`POST /ai/chat pro: expected <= 3 round-trips, got ${proChat.roundTrips}`);
+    if (proChat.roundTrips > 2) throw new Error(`POST /ai/chat pro: expected <= 2 round-trips, got ${proChat.roundTrips}`);
 
     const freeChatTr = await traceD1(() => call("POST", "/ai/chat", { provider: "deepseek", model: "deepseek-flash", messages: [{ role: "user", content: "hi" }] }, freeTok));
     eq([freeChatTr.result.status, freeChatTr.result.headers.get("X-MolAstria-Usage")], [200, "1/5"], "POST /ai/chat free");
-    if (freeChatTr.roundTrips > 3) throw new Error(`POST /ai/chat free: expected <= 3 round-trips, got ${freeChatTr.roundTrips}`);
+    if (freeChatTr.roundTrips > 2) throw new Error(`POST /ai/chat free: expected <= 2 round-trips, got ${freeChatTr.roundTrips}`);
 
     const freeAux = await traceD1(() => call("POST", "/ai/chat", { provider: "deepseek", model: "deepseek-flash", messages: [{ role: "user", content: "keywords" }], max_tokens: 100 }, freeTok));
     eq([freeAux.result.status, freeAux.result.headers.get("X-MolAstria-Usage")], [200, "1/5"], "POST /ai/chat free aux");
-    if (freeAux.roundTrips > 3) throw new Error(`POST /ai/chat free aux: expected <= 3 round-trips, got ${freeAux.roundTrips}`);
+    if (freeAux.roundTrips > 2) throw new Error(`POST /ai/chat free aux: expected <= 2 round-trips, got ${freeAux.roundTrips}`);
     // Ensure aifree SELECT ran inside the same batch as bump (not as an extra round-trip after forward)
     if (freeAux.sqls.filter((s) => /SELECT\s+n,\s*reset\s+FROM\s+throttle/i.test(s)).length !== 1) {
       throw new Error(`POST /ai/chat free aux: expected 1 batched throttle SELECT, got ${freeAux.sqls.join(" ; ")}`);
     }
-    eq(freeAux.roundTrips, 3, "POST /ai/chat free aux runs in 3 round-trips (no post-forward windowOf)");
+    eq(freeAux.roundTrips, 2, "POST /ai/chat free aux runs in 2 round-trips (no post-forward windowOf)");
 
     // 5. POST /uma/jobs (signed-in) <= 2 round-trips
     const umaTr = await traceD1(() => call("POST", "/uma/jobs", { smiles: "O", job: "opt", model: "uma-s-1p2p1" }, proTok));
@@ -2687,6 +2687,131 @@ await test("D1: batched throttle limits preserve error precedence and refund bot
     delete env.WEB_DAILY_PRO;
     delete env.WEB_MONTHLY_ALL;
   }
+});
+
+await test("D1: hot-route batching on GET /premium/v1, POST/DELETE /sync, and validation-before-throttle on POST /ai/chat and POST /sync", async () => {
+  const t = nowS();
+  const sha = async (s: string) => [...new Uint8Array(await crypto.subtle.digest("SHA-256", new TextEncoder().encode(s)))].map((b) => b.toString(16).padStart(2, "0")).join("");
+  const seedAcc = (email: string, plan: string) =>
+    sqlite.prepare("INSERT OR REPLACE INTO accounts (email, plan, seats, cycle, renews, status, customers, checked) VALUES (?, ?, ?, ?, ?, ?, ?, ?)")
+      .run(email, plan, plan === "pro" ? 1 : 0, plan === "pro" ? "month" : "", plan === "pro" ? t + 86400 * 30 : 0, plan === "pro" ? "active" : "", "[]", t);
+  const seedSess = async (email: string, tok: string) => {
+    sqlite.prepare("INSERT OR REPLACE INTO sessions (hash, email, created, expires) VALUES (?, ?, ?, ?)").run(await sha(tok), email, t, t + 86400);
+    return tok;
+  };
+
+  // 1. GET /premium/v1: 1 round trip for buyers and admins + 401 -> 404 -> 402 -> 400 -> 404 precedence
+  const buyerEmail = "hot-buyer@example.com";
+  const adminEmail = "hot-admin@example.com";
+  const nonBuyerEmail = "hot-nonbuyer@example.com";
+  seedAcc(buyerEmail, "free");
+  seedAcc(adminEmail, "free");
+  seedAcc(nonBuyerEmail, "free");
+  const buyerTok = await seedSess(buyerEmail, "tok_hot_buyer");
+  const adminTok = await seedSess(adminEmail, "tok_hot_admin");
+  const nonBuyerTok = await seedSess(nonBuyerEmail, "tok_hot_nonbuyer");
+  sqlite.prepare("INSERT OR REPLACE INTO purchases (email, product, session, amount, currency, created, revoked) VALUES (?, 'v1', 'cs_hot', 19900, 'cny', ?, 0)").run(buyerEmail, t);
+  sqlite.prepare("INSERT OR REPLACE INTO grants (email, source, expires, created) VALUES (?, 'admin', NULL, ?)").run(adminEmail, t);
+  sqlite.prepare("INSERT OR REPLACE INTO premium (product, part, lang, body, updated) VALUES ('v1', 'index', 'zh', '{\"ok\":true,\"chapter\":\"index\"}', ?)").run(t);
+
+  const buyerTr = await traceD1(() => call("GET", "/premium/v1", undefined, buyerTok));
+  eq([buyerTr.result.status, buyerTr.result.data.chapter, buyerTr.roundTrips], [200, "index", 1], "GET /premium/v1 buyer in 1 round-trip");
+
+  const adminTr = await traceD1(() => call("GET", "/premium/v1", undefined, adminTok));
+  eq([adminTr.result.status, adminTr.result.data.chapter, adminTr.roundTrips], [200, "index", 1], "GET /premium/v1 admin in 1 round-trip");
+
+  // 401 before 404 on expired token + unknown product
+  const expUnknown = await traceD1(() => call("GET", "/premium/nope", undefined, "tok_nonexistent_expired"));
+  eq([expUnknown.result.status, expUnknown.roundTrips], [401, 1], "GET /premium/nope expired token -> 401");
+
+  // 404 on unknown product with valid token
+  const validUnknown = await traceD1(() => call("GET", "/premium/nope", undefined, nonBuyerTok));
+  eq([validUnknown.result.status, validUnknown.roundTrips], [404, 1], "GET /premium/nope valid token -> 404");
+
+  // 402 (need_purchase) precedes 400 (bad part) for non-buyer
+  const unownedBadPart = await traceD1(() => call("GET", "/premium/v1?part=BAD!PART", undefined, nonBuyerTok));
+  eq([unownedBadPart.result.status, unownedBadPart.result.data.error.message, unownedBadPart.roundTrips], [402, "这个专区需要单独购买", 1], "GET /premium/v1 402 precedes 400");
+
+  // 400 (bad part) for buyer skips premium table query
+  const buyerBadPart = await traceD1(() => call("GET", "/premium/v1?part=BAD!PART", undefined, buyerTok));
+  eq([buyerBadPart.result.status, buyerBadPart.roundTrips], [400, 1], "GET /premium/v1 buyer bad part -> 400");
+  eq(buyerBadPart.sqls.filter((s) => /\bFROM\s+premium\b/i.test(s)).length, 0, "GET /premium/v1 skips premium query on bad part");
+
+  // 404 (missing part) for buyer
+  const buyerMissingPart = await traceD1(() => call("GET", "/premium/v1?part=missing-ch", undefined, buyerTok));
+  eq([buyerMissingPart.result.status, buyerMissingPart.roundTrips], [404, 1], "GET /premium/v1 missing part -> 404");
+
+  // 2. Invalid/oversized POST /ai/chat: 1 round trip and 0 throttle writes
+  const aiProEmail = "hot-aipro@example.com";
+  const aiFreeEmail = "hot-aifree@example.com";
+  seedAcc(aiProEmail, "pro");
+  seedAcc(aiFreeEmail, "free");
+  const aiProTok = await seedSess(aiProEmail, "tok_hot_aipro");
+  const aiFreeTok = await seedSess(aiFreeEmail, "tok_hot_aifree");
+
+  const badRole = await traceD1(() => call("POST", "/ai/chat", { provider: "deepseek", model: "deepseek-flash", messages: [{ role: "tool", content: "x" }] }, aiProTok));
+  eq([badRole.result.status, badRole.roundTrips], [400, 1], "POST /ai/chat invalid role -> 400 in 1 round-trip");
+  eq(badRole.sqls.filter((s) => /INTO\s+throttle/i.test(s)).length, 0, "POST /ai/chat invalid role does not write throttle");
+
+  const tooLong = await traceD1(() => call("POST", "/ai/chat", { provider: "deepseek", model: "deepseek-flash", messages: [{ role: "user", content: "a".repeat(48001) }] }, aiProTok));
+  eq([tooLong.result.status, tooLong.roundTrips], [413, 1], "POST /ai/chat oversized input -> 413 in 1 round-trip");
+  eq(tooLong.sqls.filter((s) => /INTO\s+throttle/i.test(s)).length, 0, "POST /ai/chat oversized input does not write throttle");
+  eq(sqlite.prepare("SELECT n FROM throttle WHERE key = ?").get(`ai:${aiProEmail}`), undefined, "no throttle row created on invalid/oversized POST /ai/chat");
+
+  // 3. Rate-limited POST /ai/chat (Pro & free) returns 429 without mutating usage or aifree
+  sqlite.prepare("INSERT OR REPLACE INTO throttle (key, n, reset) VALUES (?, ?, ?)").run(`ai:${aiProEmail}`, 30, t + 60);
+  const rlPro = await traceD1(() => call("POST", "/ai/chat", { provider: "deepseek", model: "deepseek-flash", messages: [{ role: "user", content: "hi" }] }, aiProTok));
+  eq([rlPro.result.status, rlPro.roundTrips], [429, 2], "POST /ai/chat Pro rate-limited -> 429 in 2 round-trips");
+  eq(sqlite.prepare("SELECT asks, aux FROM usage WHERE email = ?").get(aiProEmail), undefined, "rate-limited Pro POST /ai/chat does not mutate usage");
+
+  sqlite.prepare("INSERT OR REPLACE INTO throttle (key, n, reset) VALUES (?, ?, ?)").run(`ai:${aiFreeEmail}`, 30, t + 60);
+  const rlFree = await traceD1(() => call("POST", "/ai/chat", { provider: "deepseek", model: "deepseek-flash", messages: [{ role: "user", content: "hi" }] }, aiFreeTok));
+  eq([rlFree.result.status, rlFree.roundTrips], [429, 2], "POST /ai/chat free rate-limited -> 429 in 2 round-trips");
+  eq(sqlite.prepare("SELECT n FROM throttle WHERE key = ?").get(`aifree:${aiFreeEmail}`), undefined, "rate-limited free POST /ai/chat does not mutate aifree");
+
+  const rlFreeAux = await traceD1(() => call("POST", "/ai/chat", { provider: "deepseek", model: "deepseek-flash", messages: [{ role: "user", content: "kw" }], max_tokens: 100 }, aiFreeTok));
+  eq([rlFreeAux.result.status, rlFreeAux.roundTrips], [429, 2], "POST /ai/chat free aux rate-limited -> 429 in 2 round-trips");
+  eq(sqlite.prepare("SELECT n FROM throttle WHERE key = ?").get(`aifree-aux:${aiFreeEmail}`), undefined, "rate-limited free aux POST /ai/chat does not mutate aifree-aux");
+
+  // 4. POST /sync and DELETE /sync: validation before throttle, 2 RTs normal/full, 3 RTs conflict, 2 RTs DELETE, 429 non-mutation
+  const syncEmail = "hot-sync@example.com";
+  seedAcc(syncEmail, "pro");
+  const syncTok = await seedSess(syncEmail, "tok_hot_sync");
+
+  const badSync = await traceD1(() => call("POST", "/sync", { items: [{ key: "BAD KEY!", base: 0, body: "{}" }] }, syncTok));
+  eq([badSync.result.status, badSync.roundTrips], [400, 1], "POST /sync bad key -> 400 in 1 round-trip");
+  eq(badSync.sqls.filter((s) => /INTO\s+throttle/i.test(s)).length, 0, "POST /sync bad key does not write throttle");
+
+  const bigSync = await traceD1(() => call("POST", "/sync", { items: [{ key: "big-item", base: 0, body: "x".repeat(1_500_001) }] }, syncTok));
+  eq([bigSync.result.status, bigSync.roundTrips], [413, 1], "POST /sync oversized item -> 413 in 1 round-trip");
+  eq(bigSync.sqls.filter((s) => /INTO\s+throttle/i.test(s)).length, 0, "POST /sync oversized item does not write throttle");
+  eq(sqlite.prepare("SELECT n FROM throttle WHERE key = ?").get(`sync:${syncEmail}`), undefined, "no throttle row created on invalid/oversized POST /sync");
+
+  const syncWrite = await traceD1(() => call("POST", "/sync", { items: [{ key: "fav", base: 0, body: '{"a":1}' }] }, syncTok));
+  eq([syncWrite.result.status, syncWrite.result.data.saved.fav, syncWrite.result.data.cursor, syncWrite.roundTrips], [200, 1, 1, 2], "POST /sync normal write in 2 round-trips");
+
+  const syncConflict = await traceD1(() => call("POST", "/sync", { items: [{ key: "fav", base: 0, body: '{"a":2}' }] }, syncTok));
+  eq([syncConflict.result.status, syncConflict.result.data.conflicts.length, syncConflict.result.data.conflicts[0].body, syncConflict.roundTrips], [200, 1, '{"a":1}', 3], "POST /sync version conflict in 3 round-trips");
+
+  // Full space limit rejection still completes in 2 round-trips (no conflict body query)
+  const prevSyncKb = env.SYNC_PRO_KB;
+  env.SYNC_PRO_KB = "1";
+  try {
+    const syncFull = await traceD1(() => call("POST", "/sync", { items: [{ key: "huge", base: 0, body: "z".repeat(2048) }] }, syncTok));
+    eq([syncFull.result.status, syncFull.result.data.full, syncFull.result.data.conflicts, syncFull.roundTrips], [200, ["huge"], [], 2], "POST /sync full quota reject in 2 round-trips");
+  } finally {
+    if (prevSyncKb === undefined) delete env.SYNC_PRO_KB; else env.SYNC_PRO_KB = prevSyncKb;
+  }
+
+  // Rate-limited POST /sync returns 429 without mutating sync_items
+  sqlite.prepare("INSERT OR REPLACE INTO throttle (key, n, reset) VALUES (?, ?, ?)").run(`sync:${syncEmail}`, 360, t + 3600);
+  const rlSync = await traceD1(() => call("POST", "/sync", { items: [{ key: "fav", base: 1, body: '{"a":3}' }] }, syncTok));
+  eq([rlSync.result.status, rlSync.roundTrips], [429, 2], "POST /sync rate-limited -> 429 in 2 round-trips");
+  eq((sqlite.prepare("SELECT v, body FROM sync_items WHERE email = ? AND key = 'fav'").get(syncEmail) as any), { v: 1, body: '{"a":1}' }, "rate-limited POST /sync does not mutate sync_items");
+
+  // DELETE /sync completes in 2 round-trips
+  const delSync = await traceD1(() => call("DELETE", "/sync", undefined, syncTok));
+  eq([delSync.result.status, delSync.result.data.ok, delSync.result.data.used, delSync.roundTrips], [200, true, 0, 2], "DELETE /sync in 2 round-trips");
 });
 
 console.log(failed ? `\n${failed} failed` : "\nall passed");
