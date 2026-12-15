@@ -653,6 +653,145 @@ async function main() {
       }
     }
 
+    // 8. Verify homepage '/' shortcut is guarded when custom [aria-modal="true"] modals are open.
+    {
+      const { ctx, page, errors } = await openPage(browser, baseUrl, '/');
+      try {
+        const assertSlashBlockedInModal = async (selector, label) => {
+          const state = await page.evaluate((sel) => {
+            const modal = document.querySelector(sel);
+            return {
+              scrollY: window.scrollY,
+              focusInside: !!modal && modal.contains(document.activeElement),
+              activeId: document.activeElement?.id || '',
+            };
+          }, selector);
+          assert.equal(state.scrollY, 0, `${label}: scrollY should start at 0`);
+          assert.equal(state.focusInside, true, `${label}: focus should start inside modal`);
+          await page.keyboard.press('/');
+          await page.waitForTimeout(80);
+          const after = await page.evaluate((sel) => {
+            const modal = document.querySelector(sel);
+            return {
+              scrollY: window.scrollY,
+              focusInside: !!modal && modal.contains(document.activeElement),
+              activeId: document.activeElement?.id || '',
+            };
+          }, selector);
+          assert.equal(after.focusInside, true, `${label}: pressing / must keep focus inside modal`);
+          assert.notEqual(after.activeId, 'search', `${label}: pressing / must not focus #search`);
+          assert.equal(after.scrollY, 0, `${label}: pressing / must keep window.scrollY at 0`);
+        };
+
+        const assertSlashFocusesSearchAfterClose = async (label) => {
+          await page.evaluate(() => {
+            if (document.activeElement && document.activeElement !== document.body) document.activeElement.blur();
+            window.scrollTo(0, 0);
+          });
+          await page.keyboard.press('/');
+          await page.waitForTimeout(80);
+          const activeId = await page.evaluate(() => document.activeElement?.id || '');
+          assert.equal(activeId, 'search', `${label}: pressing / after closing modal must focus #search`);
+          await page.evaluate(() => {
+            document.getElementById('search')?.blur();
+            window.scrollTo(0, 0);
+          });
+        };
+
+        // 8a. Updates modal (.up-sheet) + fallback when window.MolAstriaDialog is unavailable.
+        await page.evaluate(() => window.MolAstriaOpenUpdates?.());
+        await page.locator('.up-sheet').waitFor({ state: 'visible', timeout: 5000 });
+        await assertSlashBlockedInModal('.up-sheet', 'Updates modal');
+
+        // Verify DOM [aria-modal="true"] fallback still blocks / if MolAstriaDialog is undefined.
+        await page.evaluate(() => {
+          window.__savedMolAstriaDialog = window.MolAstriaDialog;
+          window.MolAstriaDialog = undefined;
+        });
+        await assertSlashBlockedInModal('.up-sheet', 'Updates modal (DOM fallback)');
+        await page.evaluate(() => {
+          window.MolAstriaDialog = window.__savedMolAstriaDialog;
+          delete window.__savedMolAstriaDialog;
+        });
+
+        await page.locator('.up-sheet .up-x').click();
+        await page.locator('.up-sheet').waitFor({ state: 'hidden', timeout: 5000 });
+        await assertSlashFocusesSearchAfterClose('Updates modal');
+
+        // 8b. Arrange modal (.cr-arr-glass).
+        await page.locator('#cr-jump').click();
+        await page.locator('#cr-mega .cr-pin-t').first().waitFor({ state: 'visible', timeout: 5000 });
+        if (!(await page.locator('#cr-mega .cr-pins-edit').isVisible())) {
+          await page.locator('#cr-mega .cr-pin-t').first().click();
+        }
+        await page.locator('#cr-mega .cr-pins-edit').waitFor({ state: 'visible', timeout: 5000 });
+        await page.locator('#cr-mega .cr-pins-edit').click();
+        await page.locator('.cr-arr-glass').waitFor({ state: 'visible', timeout: 5000 });
+        await page.evaluate(() => window.scrollTo(0, 0));
+        await assertSlashBlockedInModal('.cr-arr-glass', 'Arrange modal');
+        await page.locator('.cr-arr-glass .cr-arr-done').click();
+        await page.locator('.cr-arr-glass').waitFor({ state: 'hidden', timeout: 5000 });
+        await assertSlashFocusesSearchAfterClose('Arrange modal');
+
+        assert.deepEqual(errors, [], 'homepage slash modal guard (desktop) page errors');
+        console.log('PASS homepage slash guard (Updates & Arrange modals)');
+      } finally {
+        await ctx.close();
+      }
+    }
+
+    // 8c. Mobile AI drawer (#cai-drawer at <= 560px viewport).
+    {
+      const ctx = await browser.newContext({ viewport: { width: 480, height: 900 }, colorScheme: 'light' });
+      await ctx.route(/^https?:\/\/(?!127\.0\.0\.1|localhost)/, (r) => r.abort());
+      const page = await ctx.newPage();
+      const errors = [];
+      page.on('pageerror', (e) => errors.push(e.message));
+      try {
+        await page.goto(`${baseUrl}/`, { waitUntil: 'domcontentloaded' });
+        await page.waitForTimeout(350);
+        await page.locator('#cr-ai').click();
+        await page.locator('#cai-drawer[data-open="true"][aria-modal="true"]').waitFor({ state: 'visible', timeout: 8000 });
+        const skipBtn = page.locator('.cai-skip');
+        if (await skipBtn.isVisible().catch(() => false)) {
+          await skipBtn.click();
+          await page.waitForTimeout(100);
+        }
+        // Focus a non-input control inside #cai-drawer so we exercise the modal guard (not TEXTAREA).
+        await page.locator('#cai-drawer [data-act="close"]').focus();
+        await page.evaluate(() => window.scrollTo(0, 0));
+        await page.keyboard.press('/');
+        await page.waitForTimeout(80);
+        const mobileState = await page.evaluate(() => {
+          const drawer = document.getElementById('cai-drawer');
+          return {
+            scrollY: window.scrollY,
+            focusInside: !!drawer && drawer.contains(document.activeElement),
+            activeId: document.activeElement?.id || '',
+          };
+        });
+        assert.equal(mobileState.focusInside, true, 'Mobile AI drawer: pressing / must keep focus inside #cai-drawer');
+        assert.notEqual(mobileState.activeId, 'search', 'Mobile AI drawer: pressing / must not focus #search');
+        assert.equal(mobileState.scrollY, 0, 'Mobile AI drawer: pressing / must keep window.scrollY at 0');
+
+        await page.locator('#cai-drawer [data-act="close"]').click();
+        await page.waitForFunction(() => document.getElementById('cai-drawer')?.dataset.open !== 'true', { timeout: 5000 });
+        await page.evaluate(() => {
+          if (document.activeElement && document.activeElement !== document.body) document.activeElement.blur();
+          window.scrollTo(0, 0);
+        });
+        await page.keyboard.press('/');
+        await page.waitForTimeout(80);
+        const afterCloseId = await page.evaluate(() => document.activeElement?.id || '');
+        assert.equal(afterCloseId, 'search', 'Mobile AI drawer: pressing / after closing must focus #search');
+
+        assert.deepEqual(errors, [], 'homepage slash modal guard (mobile AI drawer) page errors');
+        console.log('PASS homepage slash guard (mobile AI drawer)');
+      } finally {
+        await ctx.close();
+      }
+    }
+
     console.log('\nALL A11Y WIDGET REGRESSION CHECKS PASSED');
   } finally {
     await browser.close();
