@@ -4,8 +4,10 @@ seconds), plus the symmetry, the readers and the limits. Skipped where phonopy, 
     python -X utf8 -m unittest tools/uma-server/test_phonon_backend.py -v
 """
 import os
+import subprocess
 import sys
 import unittest
+from unittest.mock import patch
 
 import numpy as np
 
@@ -133,6 +135,96 @@ class Structures(unittest.TestCase):
 
     def test_labels(self):
         self.assertEqual([pb._label(x) for x in ("$\\Gamma$", "$\\mathrm{X}$", "$\\mathrm{X_1}$", "GAMMA")], ["Γ", "X", "X₁", "Γ"])
+
+    def test_preflight_and_geometry_guards(self):
+        # 1. Oversized POSCAR atom count (> 4 * MAX_CELL_ATOMS = 128)
+        oversized_poscar = "Big\n1.0\n20 0 0\n0 20 0\n0 0 20\nCu\n129\nDirect\n" + "0 0 0\n" * 129
+        with self.assertRaisesRegex(pb.PhononError, "at most 128 atoms"):
+            pb.read_structure(oversized_poscar, "poscar")
+
+        # 2. CIF symmetry expansion exceeding 128 atoms (Fm-3m general position -> 192 sites)
+        oversized_cif = (
+            "data_big\n_cell_length_a 10.0\n_cell_length_b 10.0\n_cell_length_c 10.0\n"
+            "_cell_angle_alpha 90\n_cell_angle_beta 90\n_cell_angle_gamma 90\n"
+            "_symmetry_Int_Tables_number 225\nloop_\n_atom_site_type_symbol\n"
+            "_atom_site_fract_x\n_atom_site_fract_y\n_atom_site_fract_z\n"
+            "Cu 0.123 0.217 0.313\n"
+        )
+        with self.assertRaisesRegex(pb.PhononError, "Symmetry expansion exceeds 128 atoms"):
+            pb.read_structure(oversized_cif, "cif")
+
+        # 3. NaN lattice vectors
+        nan_poscar = "NaN\n1.0\nNaN 0 0\n0 3.6 0\n0 0 3.6\nCu\n1\nDirect\n0 0 0\n"
+        with self.assertRaisesRegex(pb.PhononError, "Invalid coordinates, atom count or lattice vectors"):
+            pb.read_structure(nan_poscar, "poscar")
+
+        # 4. Thin cell (height 0.1 A) with coincident atoms (0.01 A apart)
+        thin_coincident = "Cu\n1.0\n0.1 0 0\n0 100 0\n0 0 100\nCu\n2\nCartesian\n0 0 0\n0.01 0 0\n"
+        with self.assertRaises(pb.PhononError):
+            pb.prepare({"structure": thin_coincident, "format": "poscar", "supercell": [1, 1, 1]})
+
+        # 5. Thin cell (height 0.1 A, well-conditioned? No, also tests thin height specifically)
+        thin_only = "Cu\n1.0\n0.1 0 0\n0 8.0 0\n0 0 8.0\nCu\n1\nDirect\n0 0 0\n"
+        with self.assertRaisesRegex(pb.PhononError, "Cell heights must be at least 1.4 A|well-conditioned"):
+            pb.read_structure(thin_only, "poscar")
+
+        # 6. Coincident atoms (0.01 A apart in a normal cubic cell)
+        coincident = "Cu\n1.0\n3.6 0 0\n0 3.6 0\n0 0 3.6\nCu\n2\nCartesian\n0 0 0\n0.01 0 0\n"
+        with self.assertRaisesRegex(pb.PhononError, "closer than 0.6 A"):
+            pb.read_structure(coincident, "poscar")
+
+        # 7. High condition number cell (cond > 100, height >= 1.4 A, volume >= 2.5 * n)
+        ill_cond = "Cu\n1.0\n1.4 0 0\n0 150 0\n0 0 2.0\nCu\n1\nDirect\n0 0 0\n"
+        with self.assertRaisesRegex(pb.PhononError, "well-conditioned"):
+            pb.read_structure(ill_cond, "poscar")
+
+    def test_valid_poscar_and_cif_round_trip(self):
+        cu = pb.preset_atoms("Cu")
+        poscar = pb._poscar(cu, "Cu roundtrip")
+        p_pos = pb.prepare({"structure": poscar, "format": "poscar", "supercell": [2, 2, 2]}, pb.EMT_METALS)
+        self.assertEqual((p_pos["symmetry"]["number"], len(p_pos["atoms"]), p_pos["n_supercell"]), (225, 4, 32))
+
+        cif = (
+            "data_Cu\n_cell_length_a 3.615\n_cell_length_b 3.615\n_cell_length_c 3.615\n"
+            "_cell_angle_alpha 90\n_cell_angle_beta 90\n_cell_angle_gamma 90\n"
+            "_symmetry_Int_Tables_number 225\nloop_\n_atom_site_type_symbol\n"
+            "_atom_site_fract_x\n_atom_site_fract_y\n_atom_site_fract_z\n"
+            "Cu 0 0 0\n"
+        )
+        p_cif = pb.prepare({"structure": cif, "format": "cif", "supercell": [2, 2, 2]}, pb.EMT_METALS)
+        self.assertEqual((p_cif["symmetry"]["number"], len(p_cif["atoms"]), p_cif["n_supercell"]), (225, 4, 32))
+        self.assertAlmostEqual(p_pos["atoms"].cell.cellpar()[0], p_cif["atoms"].cell.cellpar()[0], places=4)
+
+    def test_relax_guard_aborts_collapsed_cell(self):
+        from ase.calculators.calculator import Calculator, all_changes
+
+        class CollapsingCalc(Calculator):
+            implemented_properties = ["energy", "forces", "stress"]
+
+            def calculate(self, atoms=None, properties=("energy",), system_changes=all_changes):
+                super().calculate(atoms, properties, system_changes)
+                # Huge positive tensile stress drives BFGS + FrechetCellFilter to shrink the cell rapidly.
+                self.results = {
+                    "energy": 0.0,
+                    "forces": np.zeros((len(atoms), 3)),
+                    "stress": np.array([50.0, 50.0, 50.0, 0.0, 0.0, 0.0]),
+                }
+
+        atoms = pb.preset_atoms("Cu")
+        with self.assertRaises(pb.PhononError):
+            pb._relax(atoms, CollapsingCalc(), cj.Budget(30))
+
+    def test_prepare_isolated(self):
+        res = pb.prepare_isolated({"preset": "Cu", "supercell": [2, 2, 2]}, pb.EMT_METALS)
+        self.assertEqual(res, {"n_supercell": 32, "n_displacements": 1})
+
+        bad = "Cu\n1.0\n0.1 0 0\n0 100 0\n0 0 100\nCu\n2\nCartesian\n0 0 0\n0.01 0 0\n"
+        with self.assertRaises(pb.PhononError):
+            pb.prepare_isolated({"structure": bad, "format": "poscar", "supercell": [1, 1, 1]}, pb.EMT_METALS)
+
+        with patch.object(subprocess, "run", side_effect=subprocess.TimeoutExpired("python", 1)):
+            with self.assertRaisesRegex(pb.PhononError, "time limit"):
+                pb.prepare_isolated({"preset": "Cu", "supercell": [2, 2, 2]}, pb.EMT_METALS, timeout=1)
 
 
 if __name__ == "__main__":

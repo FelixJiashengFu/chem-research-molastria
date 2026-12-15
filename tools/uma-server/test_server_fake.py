@@ -724,8 +724,10 @@ class FakeServer(unittest.TestCase):
         self.refused({"model": "esen-sm-conserving-all-omol", "job": "phon", "params": {"preset": "Si"}}, text="supports only")
         # a cell without symmetry: 16 atoms in P1 need 3 x 16 x 2 = 96 displaced supercells
         rng = __import__("random").Random(7)
-        p1 = "P1\n1.0\n5.1 0 0\n0.3 5.3 0\n0.2 0.4 5.6\nCu\n16\nDirect\n" + "".join(
-            f"{rng.random():.4f} {rng.random():.4f} {rng.random():.4f}\n" for _ in range(16))
+        coords = (((i + 0.1 * rng.random()) / 2, (j + 0.1 * rng.random()) / 2, (k + 0.1 * rng.random()) / 4)
+                  for i in range(2) for j in range(2) for k in range(4))
+        p1 = "P1\n1.0\n5.1 0 0\n0.3 5.3 0\n0.2 0.4 10.6\nCu\n16\nDirect\n" + "".join(
+            f"{x:.4f} {y:.4f} {z:.4f}\n" for x, y, z in coords)
         self.refused({"model": pm, "job": "phon", "params": {"structure": p1, "supercell": [1, 1, 1]}}, text="at most 48")
 
     def test_crystal(self):
