@@ -16,17 +16,23 @@
     return 'vendor/rdkit/';
   }
 
-  /** Nine common solvents from the plan: seeds and the reference set. SMILES only — no property values are bundled. */
+  /** Precomputed default RDKit gate metadata for the nine static seeds (overwritten by live RDKit once loaded). */
+  const seedFilter = (id, canonical, inchikey, formula, counts, heavy, mw, { rings = 0, aromatic = 0, stereo = 0, rotors = 0 } = {}) => {
+    const info = { canonical, inchikey, formula, counts, elements: Object.keys(counts), heavy, mw, rings, aromatic, stereo, spiro: 0, bridge: 0, rotors, charge: 0, radicals: 0, fragments: 1 };
+    return { pass: true, reasons: [], info, id: inchikey, complexity: complexity(info), sim: 1, nearest: id, hazards: [] };
+  };
+
+  /** Nine common solvents from the plan: seeds and the reference set. SMILES and default filter metadata only — no property values are bundled. */
   const SEEDS = [
-    { id: 'EC', name: '碳酸乙烯酯', en: 'ethylene carbonate', smiles: 'O=C1OCCO1' },
-    { id: 'PC', name: '碳酸丙烯酯', en: 'propylene carbonate', smiles: 'CC1COC(=O)O1' },
-    { id: 'DMC', name: '碳酸二甲酯', en: 'dimethyl carbonate', smiles: 'COC(=O)OC' },
-    { id: 'DEC', name: '碳酸二乙酯', en: 'diethyl carbonate', smiles: 'CCOC(=O)OCC' },
-    { id: 'EMC', name: '碳酸甲乙酯', en: 'ethyl methyl carbonate', smiles: 'CCOC(=O)OC' },
-    { id: 'FEC', name: '氟代碳酸乙烯酯', en: 'fluoroethylene carbonate', smiles: 'O=C1OCC(F)O1' },
-    { id: 'VC', name: '碳酸亚乙烯酯', en: 'vinylene carbonate', smiles: 'O=C1OC=CO1' },
-    { id: 'DME', name: '乙二醇二甲醚', en: '1,2-dimethoxyethane', smiles: 'COCCOC' },
-    { id: 'DOL', name: '1,3-二氧戊环', en: '1,3-dioxolane', smiles: 'C1COCO1' }
+    { id: 'EC', name: '碳酸乙烯酯', en: 'ethylene carbonate', smiles: 'O=C1OCCO1', filter: seedFilter('EC', 'O=C1OCCO1', 'KMTRUDSVKNLOMY-UHFFFAOYSA-N', 'C3H4O3', { O: 3, C: 3, H: 4 }, 6, 88.01604, { rings: 1 }) },
+    { id: 'PC', name: '碳酸丙烯酯', en: 'propylene carbonate', smiles: 'CC1COC(=O)O1', filter: seedFilter('PC', 'CC1COC(=O)O1', 'RUOJZAUFBMNUDX-UHFFFAOYSA-N', 'C4H6O3', { C: 4, O: 3, H: 6 }, 7, 102.03169, { rings: 1, stereo: 1 }) },
+    { id: 'DMC', name: '碳酸二甲酯', en: 'dimethyl carbonate', smiles: 'COC(=O)OC', filter: seedFilter('DMC', 'COC(=O)OC', 'IEJIGPNLZYLLBP-UHFFFAOYSA-N', 'C3H6O3', { C: 3, O: 3, H: 6 }, 6, 90.03169) },
+    { id: 'DEC', name: '碳酸二乙酯', en: 'diethyl carbonate', smiles: 'CCOC(=O)OCC', filter: seedFilter('DEC', 'CCOC(=O)OCC', 'OIFBSDVPJOWBCH-UHFFFAOYSA-N', 'C5H10O3', { C: 5, O: 3, H: 10 }, 8, 118.06299, { rotors: 2 }) },
+    { id: 'EMC', name: '碳酸甲乙酯', en: 'ethyl methyl carbonate', smiles: 'CCOC(=O)OC', filter: seedFilter('EMC', 'CCOC(=O)OC', 'JBTWLSYIZRCDFO-UHFFFAOYSA-N', 'C4H8O3', { C: 4, O: 3, H: 8 }, 7, 104.04734, { rotors: 1 }) },
+    { id: 'FEC', name: '氟代碳酸乙烯酯', en: 'fluoroethylene carbonate', smiles: 'O=C1OCC(F)O1', filter: seedFilter('FEC', 'O=C1OCC(F)O1', 'SBLRHMKNNHXPHG-UHFFFAOYSA-N', 'C3H3FO3', { O: 3, C: 3, F: 1, H: 3 }, 7, 106.00662, { rings: 1, stereo: 1 }) },
+    { id: 'VC', name: '碳酸亚乙烯酯', en: 'vinylene carbonate', smiles: 'O=C1OC=CO1', filter: seedFilter('VC', 'O=c1occo1', 'VAYTZRYEBVHVLE-UHFFFAOYSA-N', 'C3H2O3', { O: 3, C: 3, H: 2 }, 6, 86.00039, { rings: 1, aromatic: 1 }) },
+    { id: 'DME', name: '乙二醇二甲醚', en: '1,2-dimethoxyethane', smiles: 'COCCOC', filter: seedFilter('DME', 'COCCOC', 'XTHFKEDIFFGKHM-UHFFFAOYSA-N', 'C4H10O2', { C: 4, O: 2, H: 10 }, 6, 90.06807, { rotors: 3 }) },
+    { id: 'DOL', name: '1,3-二氧戊环', en: '1,3-dioxolane', smiles: 'C1COCO1', filter: seedFilter('DOL', 'C1COCO1', 'WNXJIVFYUVYPPR-UHFFFAOYSA-N', 'C3H6O2', { C: 3, O: 2, H: 6 }, 5, 74.03677, { rings: 1 }) }
   ];
 
   /** Unstable or hazardous groups excluded before any compute is spent. */
@@ -223,6 +229,15 @@
     let nearest = null, sim = 0;
     for (const s of seedFps) { const t = tanimoto(fp, s.fp); if (t > sim) { sim = t; nearest = s.id; } }
     return { pass: reasons.length === 0, reasons, info, id, complexity: cx, sim: Math.round(sim * 100) / 100, nearest, hazards: hz };
+  }
+
+  // Imported projects may change the constraints or even reuse a seed key for different
+  // SMILES. Leave those entries for RDKit instead of stamping them with a default pass.
+  function seedFilterFor(seed, molecule, opts) {
+    const f = seed.filter;
+    if (!f || molecule.origin !== 'seed' || molecule.smiles !== seed.smiles) return null;
+    if (f.info.heavy > opts.maxHeavy || f.complexity > opts.maxComplexity) return null;
+    return structuredClone(f);
   }
 
   // ── reliability layer ───────────────────────────────────────────────────
@@ -562,7 +577,7 @@ ${en ? '# Submit once estimated credits fit within BUDGET_CREDITS; import result
   }
 
   root.ChemLab = {
-    RDKIT_VERSION, SEEDS, HAZARDS, SYMBOLS, loadRDKit, rdkitSource, describe, svg, fingerprint, hazards, tanimoto, complexity, filterMolecule,
+    RDKIT_VERSION, SEEDS, HAZARDS, SYMBOLS, loadRDKit, rdkitSource, describe, svg, fingerprint, hazards, tanimoto, complexity, filterMolecule, seedFilterFor,
     reliability, verdict, calibrate, spearman, objectives, paretoFront, strictFront, hypervolume, referencePoint,
     seedLiWindow, pickForDFT, inWindow, rowanScript, markdownReport, rng, DEMO_ROUNDS, demoProps, num
   };
