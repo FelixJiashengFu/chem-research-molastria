@@ -1200,10 +1200,11 @@
   }
   function renderComposer(force) {
     const realRoom = cur();
-    const offlineDraft = V.pane === 'room' && !realRoom && !S.known && V.conn !== 'connecting' && V.conn !== 'idle';
+    const offlineDraft = V.pane === 'room' && !realRoom && !S.known;
+    const preConnect = V.conn === 'connecting' || V.conn === 'idle';
     const room = realRoom || (offlineDraft ? previewRoom(targetRoomId()) : null);
     const kind = V.pane !== 'room' || !room ? 'none' : offlineDraft ? 'guest' : C.composerState(S, room, now());
-    const key = `${kind}|${room ? room.id : ''}|${S.me ? `${S.me.uid}${S.me.name || ''}${S.me.muted}` : ''}|${canGoogle() ? 'g' : 'e'}|${offlineDraft ? 'off' : 'on'}`;
+    const key = `${kind}|${room ? room.id : ''}|${S.me ? `${S.me.uid}${S.me.name || ''}${S.me.muted}` : ''}|${canGoogle() ? 'g' : 'e'}|${offlineDraft ? (preConnect ? 'conn' : 'off') : 'on'}`;
     if (!force && key === composeKey) { updateSend(); return; }
     // The box is built again below (after every hello, for one). Someone typing in it must not lose their place.
     const held = ta && document.activeElement === ta ? { room: ta.dataset.room, text: ta.value, from: ta.selectionStart, to: ta.selectionEnd } : null;
@@ -1241,12 +1242,14 @@
     sendBtn = h('button', { type: 'button', class: 'ch-send', id: 'ch-send', 'aria-label': t('发送', 'Send'), onclick: () => { trySend(); if (ta && S.me) ta.focus(); } }, icon('send', 17), h('span', { text: t('发送', 'Send') }));
     errEl = h('span', { class: 'ch-err', id: 'ch-err', role: 'status', 'aria-live': 'polite' });
     countEl = h('span', { class: 'ch-count', 'aria-live': 'off' });
-    const hintText = guest
+    const hintText = offlineDraft && preConnect
+      ? t('正在连接讨论室… 你可以先写好草稿，连上后就能发送。', 'Connecting to the rooms… You can draft your message now and send once connected.')
+      : guest
       ? (kind === 'expired'
         ? (canGoogle() ? t('登录已过期 · 用 Google 或邮箱验证码重新登录后即可发送', 'Sign-in expired · Sign in again with Google or an email code to post.') : t('登录已过期 · 用邮箱验证码重新登录后即可发送', 'Sign-in expired · Sign in again with an email code to post.'))
         : (canGoogle() ? t('发言需要免费账号 · 支持 Google 或邮箱验证码登录', 'Free account required to post · Sign in with Google or an email code.') : t('发言需要免费账号 · 邮箱验证码登录', 'Free account required to post · Sign in with an email code.')))
       : t('Enter 发送 · Shift + Enter 换行 · `代码` 和 ``` 代码块会按代码显示', 'Enter to send · Shift + Enter for a new line · `code` and ``` blocks are shown as code');
-    const signInBtn = guest && api
+    const signInBtn = guest && api && !(offlineDraft && preConnect)
       ? h('button', {
           type: 'button',
           class: 'ch-link ch-under-signin',
