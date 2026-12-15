@@ -71,11 +71,9 @@
   // ── state ───────────────────────────────────────────────────────────────
   const blank = () => ({ version: 1, cfg: structuredClone(DEFAULT_CFG), molecules: {}, rounds: [], demo: false, created: new Date().toISOString() });
   function normalize(p) {
-    p.cfg = { ...structuredClone(DEFAULT_CFG), ...(p.cfg || {}) };
-    p.cfg.credits = { ...DEFAULT_CFG.credits, ...(p.cfg.credits || {}) };
-    p.cfg.plan = { ...DEFAULT_CFG.plan, ...(p.cfg.plan || {}) };
-    p.molecules = p.molecules || {};
-    p.rounds = p.rounds || [];
+    p.cfg = L.sanitizeConfig(p.cfg, DEFAULT_CFG);
+    p.molecules = p.molecules && typeof p.molecules === 'object' && !Array.isArray(p.molecules) ? p.molecules : {};
+    p.rounds = Array.isArray(p.rounds) ? p.rounds : [];
     return p;
   }
   function load() {
