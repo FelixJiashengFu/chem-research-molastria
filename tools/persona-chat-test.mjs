@@ -98,4 +98,9 @@ test('chat.js: persists guest drafts in localStorage and exposes starter chips i
   assert.match(chatJs, /localStorage\.setItem\(C\.DRAFT_KEY/, 'chat.js writes drafts to localStorage');
   assert.match(chatJs, /function starterChips\(/, 'chat.js defines starterChips helper');
   assert.match(chatJs, /function applyStarter\(/, 'chat.js defines applyStarter helper');
+  assert.match(chatJs, /const offlineDraft = V\.pane === 'room' && !realRoom && !S\.known;/, 'renderComposer allows preview draft composer while connecting or idle');
+  assert.match(chatJs, /const preConnect = V\.conn === 'connecting' \|\| V\.conn === 'idle';/, 'renderComposer tracks preConnect state');
+  assert.match(chatJs, /offlineDraft \? \(preConnect \? 'conn' : 'off'\) : 'on'/, 'composeKey distinguishes preConnect from offline/retry');
+  assert.match(chatJs, /Connecting to the rooms… You can draft your message now and send once connected\./, 'renderComposer shows neutral connecting-draft hint');
+  assert.match(chatJs, /const signInBtn = guest && api && !\(offlineDraft && preConnect\)/, 'renderComposer omits signInBtn while connecting before hello resolves auth');
 });
