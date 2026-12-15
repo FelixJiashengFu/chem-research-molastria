@@ -261,3 +261,27 @@ test('public/lab/lab.js does not eagerly call ensureRDKit() during boot', () => 
   const bootSection = src.slice(bootIdx);
   assert.doesNotMatch(bootSection, /\bensureRDKit\s*\(/, 'Boot section must not unconditionally call ensureRDKit()');
 });
+
+test('Pareto chart disables pointer-events on .err-box and enables interior hits on .dot', () => {
+  const css = readFileSync(new URL('../public/lab/lab.css', import.meta.url), 'utf8');
+  assert.match(css, /\.chart\s+\.err-box[^{]*\{[^}]*pointer-events\s*:\s*none/, '.chart .err-box must set pointer-events: none');
+  assert.match(css, /\.chart\s+\.pt\s+\.dot[^{]*\{[^}]*pointer-events\s*:\s*all/, '.chart .pt .dot must set pointer-events: all');
+});
+
+test('drawPareto clips .err-box rectangles to the plot frame with #pareto-plot-clip', () => {
+  const src = readFileSync(new URL('../public/lab/lab.js', import.meta.url), 'utf8');
+  const start = src.indexOf('function drawPareto()');
+  const end = src.indexOf('function drawHV(', start);
+  assert.ok(start !== -1 && end !== -1, 'Expected drawPareto() definition in public/lab/lab.js');
+  const body = src.slice(start, end);
+  assert.match(
+    body,
+    /<defs>\s*<clipPath id="pareto-plot-clip">\s*<rect x="\$\{P\.l\}" y="\$\{P\.t\}" width="\$\{W - P\.l - P\.r\}" height="\$\{H - P\.t - P\.b\}"\/>\s*<\/clipPath>\s*<\/defs>/,
+    'drawPareto must define #pareto-plot-clip matching the plot frame'
+  );
+  assert.match(
+    body,
+    /<g class="err-boxes" clip-path="url\(#pareto-plot-clip\)">[\s\S]*class="err-box"[\s\S]*<\/g>/,
+    'drawPareto must wrap .err-box rectangles in a clipped <g class="err-boxes"> group'
+  );
+});

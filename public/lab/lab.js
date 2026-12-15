@@ -704,7 +704,7 @@ Output ONLY a single JSON object with no extra text: {"candidates":[{"smiles":".
     const prev = roundLimit > 0 ? L.strictFront(withData().filter((m) => m.round < roundLimit), c).map(L.objectives).sort((a, b) => a.ip - b.ip) : [];
     const step = (pts) => pts.length ? pts.map((o, i) => `${i ? 'L' : 'M'}${sx(o.ip).toFixed(1)},${sy(o.ea).toFixed(1)}${i < pts.length - 1 ? ` L${sx(pts[i + 1].ip).toFixed(1)},${sy(o.ea).toFixed(1)}` : ''}`).join(' ') : '';
     const xt = niceTicks(x0, x1), yt = niceTicks(y0, y1);
-    let g = '';
+    let g = `<defs><clipPath id="pareto-plot-clip"><rect x="${P.l}" y="${P.t}" width="${W - P.l - P.r}" height="${H - P.t - P.b}"/></clipPath></defs>`;
     g += xt.map((v) => `<line class="gridline" x1="${sx(v)}" x2="${sx(v)}" y1="${P.t}" y2="${H - P.b}"/><text class="tick" x="${sx(v)}" y="${H - P.b + 18}" text-anchor="middle">${v}</text>`).join('');
     g += yt.map((v) => `<line class="gridline" x1="${P.l}" x2="${W - P.r}" y1="${sy(v)}" y2="${sy(v)}"/><text class="tick" x="${P.l - 8}" y="${sy(v) + 4}" text-anchor="end">${v}</text>`).join('');
     g += `<line class="axis" x1="${P.l}" x2="${W - P.r}" y1="${H - P.b}" y2="${H - P.b}"/><line class="axis" x1="${P.l}" x2="${P.l}" y1="${P.t}" y2="${H - P.b}"/>`;
@@ -714,7 +714,9 @@ Output ONLY a single JSON object with no extra text: {"candidates":[{"smiles":".
     if (prev.length) g += `<path class="front-old" d="${step(prev)}"/>`;
     g += `<path class="front" d="${step(front.map((x) => x.o))}"/>`;
     // Uncertainty boxes (± prior MAE) around front points: overlapping boxes are rule 1's ties.
+    g += '<g class="err-boxes" clip-path="url(#pareto-plot-clip)">';
     for (const { o } of front) g += `<rect class="err-box" x="${sx(o.ip - c.priorIP).toFixed(1)}" y="${sy(o.ea - c.priorEA).toFixed(1)}" width="${(sx(o.ip + c.priorIP) - sx(o.ip - c.priorIP)).toFixed(1)}" height="${(sy(o.ea + c.priorEA) - sy(o.ea - c.priorEA)).toFixed(1)}" rx="3"/>`;
+    g += '</g>';
     for (const m of data.sort((a, b) => a.round - b.round)) {
       const o = L.objectives(m), r = rel(m), v = L.verdict(m, c);
       const x = sx(o.ip), y = sy(o.ea), inside = L.inWindow(o.li, c.liWindow);
