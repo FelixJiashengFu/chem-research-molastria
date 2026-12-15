@@ -151,6 +151,7 @@
   }
 
   // ── 母栏目页
+  if (en) document.title = 'Open Model Hall · MolAstria';
   const all = D.orgs.flatMap((o) => o.items.map((it) => ({ it, o })));
   const byKey = new Map(all.map((x) => [`${x.o.id}:${x.it.id}`, x]));
   const permissive = all.filter((x) => x.it.use === 'open').length;

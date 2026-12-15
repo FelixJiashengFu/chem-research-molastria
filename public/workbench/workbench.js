@@ -10,6 +10,7 @@
   const app = document.getElementById('wb');
   if (!WB || !C || !F || !app) return;
   const en = document.documentElement.lang === 'en';
+  if (en) document.title = 'Workbench · Structures, Paths, Conformers, Orbitals & NCI · MolAstria';
   const L = (zh, e) => (en ? e : zh);
   const STORE = 'molastria-workbench';
   const MAX_SAVE = 400000, MAX_FILE = 80e6;
