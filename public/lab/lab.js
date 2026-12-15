@@ -97,15 +97,15 @@
     return { ...c, liWindow: win };
   }
   const rel = (m) => L.reliability(m, cfg(), isEn() ? 'en' : 'zh');
-  const needsRDKit = () => all().some((m) => m.origin !== 'seed' && !m.filter);
+  const needsRDKit = () => Object.values(project.molecules).some((m) => !m.filter);
   function ensureSeeds() {
     L.SEEDS.forEach((s, i) => {
       const key = `seed-${s.id}`;
       if (!project.molecules[key]) project.molecules[key] = { key, smiles: s.smiles, label: s.id, name: s.name, en: s.en, round: 0, order: i, origin: 'seed', rationale: { zh: `${s.name}（${s.en}）· 参考溶剂`, en: `${s.en} · reference solvent` }, props: {} };
       const m = project.molecules[key];
-      if (!m.filter && s.filter) {
-        m.filter = structuredClone(s.filter);
-        if (!m.canonical && m.filter.info?.canonical) m.canonical = m.filter.info.canonical;
+      if (!m.filter) {
+        m.filter = L.seedFilterFor(s, m, project.cfg);
+        if (!m.canonical && m.filter?.info?.canonical) m.canonical = m.filter.info.canonical;
       }
     });
   }

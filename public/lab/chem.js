@@ -231,6 +231,15 @@
     return { pass: reasons.length === 0, reasons, info, id, complexity: cx, sim: Math.round(sim * 100) / 100, nearest, hazards: hz };
   }
 
+  // Imported projects may change the constraints or even reuse a seed key for different
+  // SMILES. Leave those entries for RDKit instead of stamping them with a default pass.
+  function seedFilterFor(seed, molecule, opts) {
+    const f = seed.filter;
+    if (!f || molecule.origin !== 'seed' || molecule.smiles !== seed.smiles) return null;
+    if (f.info.heavy > opts.maxHeavy || f.complexity > opts.maxComplexity) return null;
+    return structuredClone(f);
+  }
+
   // ── reliability layer ───────────────────────────────────────────────────
   const num = (v) => (v === '' || v === null || v === undefined || Number.isNaN(Number(v)) ? null : Number(v));
   /**
@@ -568,7 +577,7 @@ ${en ? '# Submit once estimated credits fit within BUDGET_CREDITS; import result
   }
 
   root.ChemLab = {
-    RDKIT_VERSION, SEEDS, HAZARDS, SYMBOLS, loadRDKit, rdkitSource, describe, svg, fingerprint, hazards, tanimoto, complexity, filterMolecule,
+    RDKIT_VERSION, SEEDS, HAZARDS, SYMBOLS, loadRDKit, rdkitSource, describe, svg, fingerprint, hazards, tanimoto, complexity, filterMolecule, seedFilterFor,
     reliability, verdict, calibrate, spearman, objectives, paretoFront, strictFront, hypervolume, referencePoint,
     seedLiWindow, pickForDFT, inWindow, rowanScript, markdownReport, rng, DEMO_ROUNDS, demoProps, num
   };

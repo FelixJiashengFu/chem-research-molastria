@@ -138,6 +138,19 @@ test('seed solvents bundle valid precomputed default filter metadata', () => {
   for (const s of L.SEEDS) assert.ok(script.includes(`("${s.id}", "${s.smiles}")`), `Missing ${s.id} in Tier 1 script`);
 });
 
+test('precomputed passes only apply to matching seeds within the active project limits', () => {
+  const standard = { maxHeavy: 20, maxComplexity: 6 };
+  const forSeed = (s, opts = standard) => L.seedFilterFor(s, { origin: 'seed', smiles: s.smiles }, opts);
+  const seed = L.SEEDS[0];
+  const copy = forSeed(seed);
+  assert.deepEqual(copy, seed.filter);
+  assert.notEqual(copy.info, seed.filter.info);
+  assert.deepEqual(L.SEEDS.filter(s => forSeed(s, { ...standard, maxHeavy: 5 })).map(s => s.id), ['DOL']);
+  assert.equal(forSeed(seed, { ...standard, maxComplexity: seed.filter.complexity - 0.5 }), null);
+  assert.equal(L.seedFilterFor(seed, { origin: 'seed', smiles: 'CO' }, standard), null);
+  assert.equal(L.seedFilterFor(seed, { origin: 'manual', smiles: seed.smiles }, standard), null);
+});
+
 test('bilingual demo rationales and English Rowan scripts contain no Chinese in EN', () => {
   const HAN = /[\u3400-\u9fff]/;
   assert.equal(L.DEMO_ROUNDS.length, 3);
