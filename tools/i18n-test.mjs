@@ -141,6 +141,13 @@ function createMockEnv({ lang = 'en', search = '', dict = null, parentDict = nul
     matches(sel) {
       if (sel.includes('[translate=no]') && this.getAttribute('translate') === 'no') return true;
       if (this.tagName === 'TEXTAREA' && sel.includes('textarea')) return true;
+      const cls = (this.getAttribute('class') || '').split(/\s+/).filter(Boolean);
+      if (cls.length) {
+        for (const part of sel.split(',')) {
+          const s = part.trim();
+          if (s.startsWith('.') && !s.includes(' ') && !s.includes(':') && cls.includes(s.slice(1))) return true;
+        }
+      }
       return false;
     }
     closest(sel) {
@@ -492,4 +499,46 @@ test('chunk merging, single-chunk, parent reuse, error fallback, and Chinese mod
   assert.equal(envZh.root.dataset.i18n, undefined);
   assert.equal(envZh.win.ChemI18n.lang, 'zh');
   assert.equal(envZh.win.ChemI18n.t('统一搜索'), '统一搜索');
+});
+
+test('public/i18n.js SKIP excludes .kind-icon while still translating .kind-name', async () => {
+  const src = read('public/i18n.js');
+  const skipMatch = src.match(/const\s+SKIP\s*=\s*'([^']+)'/);
+  assert.ok(skipMatch, 'SKIP selector found in public/i18n.js');
+  const selectors = skipMatch[1].split(',').map((s) => s.trim());
+  assert.ok(selectors.includes('.kind-icon'), 'SKIP includes .kind-icon');
+
+  const homeDict = evalChunk('public/i18n/en-home.js');
+  const { body, MockElement, MockText } = createMockEnv({ lang: 'en', dict: homeDict });
+
+  const row = new MockElement('div', { class: 'row-kind' });
+  // Even without translate="no", .kind-icon must be skipped by SKIP.
+  const tutIcon = new MockElement('span', { class: 'kind-icon' });
+  const tutIconText = new MockText('文');
+  tutIcon.append(tutIconText);
+
+  const qaIcon = new MockElement('span', { class: 'kind-icon' });
+  const qaIconText = new MockText('问');
+  qaIcon.append(qaIconText);
+
+  const tutName = new MockElement('span', { class: 'kind-name' });
+  const tutNameText = new MockText('深度教程');
+  tutName.append(tutNameText);
+
+  const qaName = new MockElement('span', { class: 'kind-name' });
+  const qaNameText = new MockText('论坛帖');
+  qaName.append(qaNameText);
+
+  row.append(tutIcon);
+  row.append(qaIcon);
+  row.append(tutName);
+  row.append(qaName);
+  body.append(row);
+
+  await new Promise((r) => setTimeout(r, 20));
+
+  assert.equal(tutIconText.nodeValue, '文', '.kind-icon tutorial glyph must not be translated to Papers');
+  assert.equal(qaIconText.nodeValue, '问', '.kind-icon qa glyph must not be translated to Ask');
+  assert.equal(tutNameText.nodeValue, homeDict['深度教程'], '.kind-name tutorial label translates normally');
+  assert.equal(qaNameText.nodeValue, homeDict['论坛帖'], '.kind-name qa label translates normally');
 });

@@ -634,3 +634,105 @@ test('public/i18n.js SKIP skips real .excerpt nodes while allowing .excerpt.exce
   assert.equal(emptyCatalogExcerpt.textNode.nodeValue, enDict[catalogFallback], 'catalog .excerpt.excerpt-empty translates to English');
   assert.equal(emptyHubExcerpt.textNode.nodeValue, enDict[hubFallback], 'hub .excerpt.excerpt-empty translates to English');
 });
+
+test('public/app.js rowHTML emits locale-aware .kind-icon glyphs with translate="no" and preserves fallback icons', () => {
+  const renderRows = (lang) => {
+    const makeEl = (id = '', extra = {}) => ({
+      id,
+      tagName: extra.tagName || 'DIV',
+      value: extra.value ?? '',
+      hidden: Boolean(extra.hidden),
+      disabled: false,
+      innerHTML: '',
+      textContent: '',
+      href: '',
+      dataset: { ...(extra.dataset || {}) },
+      options: extra.options || [],
+      onclick: null,
+      isConnected: true,
+      classList: { add() {}, remove() {}, contains: () => false },
+      setAttribute() {},
+      getAttribute: () => null,
+      removeAttribute() {},
+      hasAttribute: () => false,
+      addEventListener() {},
+      matches: () => false,
+      closest: () => null,
+      focus() {},
+      scrollIntoView() {},
+      showModal() {},
+      close() {},
+      append() {},
+      ...extra,
+    });
+    const ids = [
+      'result-count', 'saved-count', 'fav-count', 'fav-open', 'results', 'catalog',
+      'catalog-state', 'catalog-state-title', 'catalog-state-desc', 'catalog-state-actions',
+      'catalog-retry', 'catalog-reset', 'empty', 'empty-saved', 'search-next',
+      'next-network', 'next-radar', 'more', 'page-count', 'search', 'collection',
+      'source', 'type', 'sort', 'software-query', 'network-query', 'reset',
+      'empty-reset', 'saved-browse', 'next-ai', 'export', 'details', 'detail-body',
+      'close-details', 'toast', 'stat-total', 'snapshot-date', 'stat-atlas', 'stat-hub', 'merge-note',
+    ];
+    const elements = new Map(ids.map((id) => [id, makeEl(id)]));
+    elements.get('sort').options = [{ value: 'relevance' }];
+    elements.get('sort').value = 'relevance';
+    const data = {
+      generatedAt: '2026-01-01',
+      stats: { uniqueEntries: 7, atlasEntries: 0, hubEntries: 7, duplicates: 0 },
+      sources: [{ id: 'src1', name: 'Source 1', itemCount: 7 }],
+      types: ['tutorial', 'qa', 'preprint', 'software', 'database', 'resource', 'conference'],
+      typeCounts: { tutorial: 1, qa: 1, preprint: 1, software: 1, database: 1, resource: 1, conference: 1 },
+      items: [
+        { id: 't1', title: 'Tutorial Row', excerpt: 'e', url: 'https://example.org/t1', type: 'tutorial', sourceIds: ['src1'], origins: ['hub'] },
+        { id: 'q1', title: 'QA Row', excerpt: 'e', url: 'https://example.org/q1', type: 'qa', sourceIds: ['src1'], origins: ['hub'] },
+        { id: 'p1', title: 'Preprint Row', excerpt: 'e', url: 'https://example.org/p1', type: 'preprint', sourceIds: ['src1'], origins: ['hub'] },
+        { id: 's1', title: 'Software Row', excerpt: 'e', url: 'https://example.org/s1', type: 'software', sourceIds: ['src1'], origins: ['hub'] },
+        { id: 'd1', title: 'Database Row', excerpt: 'e', url: 'https://example.org/d1', type: 'database', sourceIds: ['src1'], origins: ['hub'] },
+        { id: 'r1', title: 'Resource Row', excerpt: 'e', url: 'https://example.org/r1', type: 'resource', sourceIds: ['src1'], origins: ['hub'] },
+        { id: 'u1', title: 'Unknown Icon Row', excerpt: 'e', url: 'https://example.org/u1', type: 'conference', sourceIds: ['src1'], origins: ['hub'] },
+      ],
+    };
+    const sandbox = {
+      URL,
+      URLSearchParams,
+      CustomEvent: class CustomEvent { constructor(type, init) { this.type = type; this.detail = init?.detail; } },
+      setTimeout,
+      clearTimeout,
+      dispatchEvent() {},
+      addEventListener() {},
+      location: { search: '', pathname: '/', hash: '' },
+      history: { state: null, replaceState() {} },
+      localStorage: { getItem: () => null, setItem() {} },
+      document: {
+        documentElement: { lang },
+        activeElement: null,
+        head: { append() {} },
+        getElementById: (id) => elements.get(id) || null,
+        createElement: (tag) => ({ tagName: tag.toUpperCase(), remove() {} }),
+        querySelector: () => null,
+        querySelectorAll: () => [],
+        addEventListener() {},
+      },
+      window: { CHEMRESEARCH_DATA: data, addEventListener() {} },
+    };
+    sandbox.globalThis = sandbox;
+    vm.runInNewContext(read('public/app.js'), sandbox);
+    return elements.get('results').innerHTML;
+  };
+
+  const enHtml = renderRows('en');
+  assert.ok(enHtml.includes('<span class="kind-icon" aria-hidden="true" translate="no">T</span><span class="kind-name">深度教程</span>'), 'English tutorial row uses T with translate="no"');
+  assert.ok(enHtml.includes('<span class="kind-icon" aria-hidden="true" translate="no">Q</span><span class="kind-name">论坛帖</span>'), 'English qa row uses Q with translate="no"');
+  assert.ok(enHtml.includes('<span class="kind-icon" aria-hidden="true" translate="no">P</span>'), 'preprint icon remains P with translate="no"');
+  assert.ok(enHtml.includes('<span class="kind-icon" aria-hidden="true" translate="no">⌘</span>'), 'software icon remains ⌘ with translate="no"');
+  assert.ok(enHtml.includes('<span class="kind-icon" aria-hidden="true" translate="no">◈</span>'), 'database icon remains ◈ with translate="no"');
+  assert.ok(enHtml.includes('<span class="kind-icon" aria-hidden="true" translate="no">▦</span>'), 'resource icon remains ▦ with translate="no"');
+  assert.ok(enHtml.includes('<span class="kind-icon" aria-hidden="true" translate="no"><i class="ico-ext" aria-hidden="true"></i></span>'), 'unknown icon falls back to ico-ext with translate="no"');
+
+  const zhHtml = renderRows('zh-CN');
+  assert.ok(zhHtml.includes('<span class="kind-icon" aria-hidden="true" translate="no">文</span><span class="kind-name">深度教程</span>'), 'Chinese tutorial row keeps 文 with translate="no"');
+  assert.ok(zhHtml.includes('<span class="kind-icon" aria-hidden="true" translate="no">问</span><span class="kind-name">论坛帖</span>'), 'Chinese qa row keeps 问 with translate="no"');
+  assert.ok(zhHtml.includes('<span class="kind-icon" aria-hidden="true" translate="no"><i class="ico-ext" aria-hidden="true"></i></span>'), 'Chinese unknown icon falls back to ico-ext');
+});
+
