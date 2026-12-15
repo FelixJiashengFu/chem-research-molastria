@@ -361,6 +361,7 @@
     if (reduce.matches) { updatePauseBtn(); return; }
     setMotionPref(userPaused);
   });
+  const belt = document.getElementById('st-belt');
   const onMotionChange = () => {
     const wasOff = motionOff();
     userPaused = document.documentElement.dataset.logoMotion === 'off';
@@ -370,6 +371,7 @@
       plate.querySelectorAll('.st-leaf').forEach((l) => l.remove());
     } else if (wasOff) {
       t0 = performance.now();
+      if (belt) belt.scrollLeft = 0;
     }
     updatePauseBtn();
     sync();
@@ -377,7 +379,6 @@
   addEventListener('molastria:logo-motion', onMotionChange);
   stage.addEventListener('keydown', (e) => { if (e.key === 'ArrowRight') show(cur + 1, 1); else if (e.key === 'ArrowLeft') show(cur - 1, -1); });
   canvas.addEventListener('click', () => { location.href = FIGS[cur].href; });
-  const belt = document.getElementById('st-belt');
   const hold = (on) => { held = on; sync(); };
   plate.addEventListener('pointerenter', () => hold(true)); plate.addEventListener('pointerleave', () => hold(false));
   stage.addEventListener('focusin', () => hold(true)); stage.addEventListener('focusout', () => hold(false));
