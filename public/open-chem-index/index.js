@@ -39,6 +39,9 @@
   const label = item => item[en ? 2 : 1];
   const { domains, platforms, totalRows, page1 } = meta;
   const shardSize = meta.shardSize || 300;
+  const searchChunkSize = meta.searchChunkSize || 3000;
+  const searchChunkCount = meta.searchChunkCount || 0;
+  const knownFlagBit = meta.knownFlagBit || (1 << 16);
   const terms = window.MolAstriaTerms;
   // Domain membership is a bit mask. Match bilingual category names once per query, not once per entry.
   const domainText = domains.map(item => item.join(' ').toLowerCase());
@@ -85,15 +88,19 @@
   let page = Number(url.searchParams.get('page'));
   if (!Number.isSafeInteger(page) || page < 1) page = 1;
   let reqId = 0;
-  let currentMatches = null;
+  let currentSource = { kind: 'all' };
   let currentTotal = totalRows;
   const shardCache = new Map();
-  let searchData = null;
-  let searchPromise = null;
-  let searchText = null;
-  let nameLower = null;
-  let shortName = null;
-  let platformMasks = null;
+  const viewCache = new Map();
+  const viewLoaded = new Set();
+  let facetsData = null;
+  let facetsPromise = null;
+  let chunkData = null;
+  let chunkPromise = null;
+  let searchWorker = null;
+  let workerFailed = false;
+  let workerReady = false;
+  const workerPending = new Map();
   let inputTimer = 0;
   let lastAppliedKey = null;
 
@@ -112,16 +119,10 @@
     $('views').append(btn);
   }
 
-  const langOf = row => {
-    const v = row[I_LANGUAGE];
-    return typeof v === 'number' ? (searchData.languages[v] || '') : (v || '');
-  };
-  const licOf = row => {
-    const v = row[I_LICENSE];
-    return typeof v === 'number' ? (searchData.licenses[v] || '') : (v || '');
-  };
-  const rowSearch = (idx, row) => {
-    let s = searchText[idx];
+  const langOf = row => row[I_LANGUAGE] || '';
+  const licOf = row => row[I_LICENSE] || '';
+  const rowSearch = (view, idx, row) => {
+    let s = view.searchText[idx];
     if (s === undefined) {
       const aliases = row[I_ALIASES];
       const topics = row[I_TOPICS];
@@ -130,10 +131,18 @@
       s += ' ' + (row[I_DESC] || '') + ' ' + (row[I_ZH] || '') + ' ' + langOf(row) + ' ' + licOf(row);
       for (let i = 0; i < topics.length; i++) s += ' ' + topics[i];
       s = s.toLowerCase();
-      searchText[idx] = s;
+      view.searchText[idx] = s;
     }
     return s;
   };
+
+  function showLoading() {
+    const loadingMsg = t('正在载入软件图谱…', 'Loading chemistry software atlas…');
+    $('loading').textContent = loadingMsg;
+    $('loading').hidden = false;
+    $('previous').disabled = $('next').disabled = true;
+    window.MolAstriaWidgets?.announce(loadingMsg, { politeness: 'polite' });
+  }
 
   function loadShard(idx) {
     let promise = shardCache.get(idx);
@@ -145,30 +154,235 @@
     return promise;
   }
 
-  function loadSearch() {
-    if (searchData) return Promise.resolve(searchData);
-    if (!searchPromise) {
-      searchPromise = fetchJson('catalog-search.json').then(data => {
-        if (!Array.isArray(data?.rows)) throw new Error('Invalid search dataset');
-        searchData = data;
-        const n = data.rows.length;
-        searchText = new Array(n);
-        nameLower = new Array(n);
-        shortName = new Array(n);
-        platformMasks = new Int32Array(n);
+  async function hydrateIndices(indices, id) {
+    if (!indices.length) return [];
+    const needed = new Set();
+    for (let i = 0; i < indices.length; i++) needed.add(Math.floor(indices[i] / shardSize));
+    const entries = await Promise.all([...needed].map(sIdx => loadShard(sIdx).then(shard => [sIdx, shard])));
+    if (id !== reqId) return null;
+    const byShard = new Map(entries);
+    const out = new Array(indices.length);
+    for (let i = 0; i < indices.length; i++) {
+      const rowIdx = indices[i];
+      out[i] = byShard.get(Math.floor(rowIdx / shardSize))[rowIdx % shardSize];
+    }
+    return out;
+  }
+
+  function loadView(name) {
+    let promise = viewCache.get(name);
+    if (!promise) {
+      promise = fetchJson('views/' + name + '.json').then(rows => {
+        if (!Array.isArray(rows)) throw new Error('Invalid view dataset');
+        const n = rows.length;
+        const platformMasks = new Int32Array(n);
         for (let i = 0; i < n; i++) {
-          const ps = data.rows[i][I_PLATFORMS];
+          const ps = rows[i][I_PLATFORMS];
           let mask = 0;
           for (let j = 0; j < ps.length; j++) mask |= 1 << ps[j];
           platformMasks[i] = mask;
         }
+        viewLoaded.add(name);
+        return {
+          rows,
+          platformMasks,
+          searchText: new Array(n),
+          nameLower: new Array(n),
+          shortName: new Array(n),
+        };
+      }).catch(err => {
+        viewCache.delete(name);
+        throw err;
+      });
+      viewCache.set(name, promise);
+    }
+    return promise;
+  }
+
+  function loadFacets() {
+    if (facetsData) return Promise.resolve(facetsData);
+    if (!facetsPromise) {
+      facetsPromise = fetchJson('catalog-facets.json').then(data => {
+        if (!Array.isArray(data)) throw new Error('Invalid facets dataset');
+        facetsData = data;
         return data;
       }).catch(err => {
-        searchPromise = null;
+        facetsPromise = null;
         throw err;
       });
     }
-    return searchPromise;
+    return facetsPromise;
+  }
+
+  function loadSearchChunks() {
+    if (chunkData) return Promise.resolve(chunkData);
+    if (!chunkPromise) {
+      const tasks = [];
+      for (let i = 0; i < searchChunkCount; i++) {
+        tasks.push(fetchJson('search/c-' + String(i).padStart(2, '0') + '.json'));
+      }
+      chunkPromise = Promise.all(tasks).then(loaded => {
+        chunkData = loaded;
+        return loaded;
+      }).catch(err => {
+        chunkPromise = null;
+        throw err;
+      });
+    }
+    return chunkPromise;
+  }
+
+  function compileTokens(query) {
+    return terms.tokens(query).map(token => {
+      const match = terms.compileToken(token);
+      return {
+        match,
+        domains: domainText.reduce((mask, s, i) => match(s) ? mask | (1 << i) : mask, 0),
+        platforms: platformText.reduce((mask, s, i) => match(s) ? mask | (1 << i) : mask, 0)
+      };
+    });
+  }
+
+  function filterView(view, query, domainBit, platformBit) {
+    const tokens = query ? compileTokens(query) : [];
+    const tokenCount = tokens.length;
+    const allRows = view.rows;
+    const pMasks = view.platformMasks;
+    const exact = [];
+    const nameHit = [];
+    const other = [];
+    for (let i = 0; i < allRows.length; i++) {
+      const r = allRows[i];
+      if (domainBit && !(r[I_DOMAINS] & domainBit)) continue;
+      const pMask = pMasks[i];
+      if (platformBit && !(pMask & platformBit)) continue;
+      if (tokenCount) {
+        let text = null;
+        let ok = true;
+        for (let j = 0; j < tokenCount; j++) {
+          const f = tokens[j];
+          if ((r[I_DOMAINS] & f.domains) || (pMask & f.platforms)) continue;
+          if (text === null) text = rowSearch(view, i, r);
+          if (!f.match(text)) { ok = false; break; }
+        }
+        if (!ok) continue;
+      }
+      if (query) {
+        let nl = view.nameLower[i];
+        if (nl === undefined) {
+          nl = r[I_NAME].toLowerCase();
+          view.nameLower[i] = nl;
+          const sep = Math.max(nl.lastIndexOf(':'), nl.lastIndexOf('/'));
+          view.shortName[i] = sep < 0 ? nl : nl.slice(sep + 1);
+        }
+        if (view.shortName[i] === query || nl === query) exact.push(r);
+        else if (nl.includes(query)) nameHit.push(r);
+        else other.push(r);
+      } else {
+        other.push(r);
+      }
+    }
+    return query && (exact.length || nameHit.length) ? exact.concat(nameHit, other) : other;
+  }
+
+  function searchChunksMainThread(loadedChunks, query, domainBit, platformBit, activeMode) {
+    const tokens = compileTokens(query);
+    const tokenCount = tokens.length;
+    const exact = [];
+    const nameHit = [];
+    const other = [];
+    for (let c = 0; c < loadedChunks.length; c++) {
+      const chunk = loadedChunks[c];
+      const base = c * searchChunkSize;
+      for (let i = 0; i < chunk.length; i++) {
+        const r = chunk[i];
+        const dMask = r[0];
+        const pMask = r[1];
+        const flags = r[2];
+        if (activeMode === 'known' && !(flags & knownFlagBit)) continue;
+        if (activeMode === 'new' && !(flags & 2)) continue;
+        if (domainBit && !(dMask & domainBit)) continue;
+        if (platformBit && !(pMask & platformBit)) continue;
+        if (tokenCount) {
+          const text = r[4];
+          let ok = true;
+          for (let j = 0; j < tokenCount; j++) {
+            const f = tokens[j];
+            if ((dMask & f.domains) || (pMask & f.platforms)) continue;
+            if (!f.match(text)) { ok = false; break; }
+          }
+          if (!ok) continue;
+        }
+        const rowIdx = base + i;
+        if (query) {
+          const nl = r[3];
+          const sep = Math.max(nl.lastIndexOf(':'), nl.lastIndexOf('/'));
+          const sn = sep < 0 ? nl : nl.slice(sep + 1);
+          if (sn === query || nl === query) exact.push(rowIdx);
+          else if (nl.includes(query)) nameHit.push(rowIdx);
+          else other.push(rowIdx);
+        } else {
+          other.push(rowIdx);
+        }
+      }
+    }
+    return query && (exact.length || nameHit.length) ? exact.concat(nameHit, other) : other;
+  }
+
+  function ensureWorker() {
+    if (workerFailed || typeof Worker !== 'function') return null;
+    if (!searchWorker) {
+      try {
+        searchWorker = new Worker('search-worker.js');
+      } catch {
+        workerFailed = true;
+        return null;
+      }
+      searchWorker.onmessage = event => {
+        const msg = event.data;
+        if (!msg) return;
+        const pending = workerPending.get(msg.id);
+        if (!pending) return;
+        workerPending.delete(msg.id);
+        if (msg.error) pending.reject(new Error(msg.error));
+        else {
+          workerReady = true;
+          pending.resolve(msg);
+        }
+      };
+      searchWorker.onerror = () => {
+        workerFailed = true;
+        const w = searchWorker;
+        searchWorker = null;
+        if (w) { try { w.terminate(); } catch { /* ignore */ } }
+        for (const [key, pending] of workerPending) {
+          workerPending.delete(key);
+          pending.reject(new Error('Worker failed'));
+        }
+      };
+      searchWorker.postMessage({
+        type: 'init',
+        domains,
+        platforms,
+        chunkCount: searchChunkCount,
+        chunkSize: searchChunkSize,
+        knownFlagBit,
+      });
+    }
+    return searchWorker;
+  }
+
+  function postWorker(w, msg) {
+    if (msg.type === 'search') {
+      for (const [key, pending] of workerPending) {
+        workerPending.delete(key);
+        pending.resolve(null);
+      }
+    }
+    return new Promise((resolve, reject) => {
+      workerPending.set(msg.id, { resolve, reject });
+      w.postMessage(msg);
+    });
   }
 
   function entry(row) {
@@ -253,12 +467,48 @@
   }
 
   async function showPage(id = ++reqId) {
-    if (currentMatches !== null) {
-      const pages = Math.max(1, Math.ceil(currentMatches.length / size));
+    if (currentSource.kind === 'rows') {
+      const rows = currentSource.rows;
+      const pages = Math.max(1, Math.ceil(rows.length / size));
       page = Math.min(page, pages);
       const start = (page - 1) * size;
-      renderRows(currentMatches.slice(start, start + size), currentMatches.length);
+      renderRows(rows.slice(start, start + size), rows.length);
       return true;
+    }
+    if (currentSource.kind === 'indices') {
+      const indices = currentSource.indices;
+      const pages = Math.max(1, Math.ceil(indices.length / size));
+      page = Math.min(page, pages);
+      const start = (page - 1) * size;
+      try {
+        const rows = await hydrateIndices(indices.slice(start, start + size), id);
+        if (rows === null || id !== reqId) return false;
+        renderRows(rows, indices.length);
+        return true;
+      } catch {
+        if (id === reqId) loadError();
+        return false;
+      }
+    }
+    if (currentSource.kind === 'worker') {
+      const w = ensureWorker();
+      if (!w) {
+        lastAppliedKey = null;
+        await apply(false);
+        return true;
+      }
+      try {
+        const res = await postWorker(w, { type: 'page', id, page, size });
+        if (!res || id !== reqId) return false;
+        page = res.page;
+        const rows = await hydrateIndices(res.indices, id);
+        if (rows === null || id !== reqId) return false;
+        renderRows(rows, res.total);
+        return true;
+      } catch {
+        if (id === reqId) loadError();
+        return false;
+      }
     }
     const pages = Math.max(1, Math.ceil(totalRows / size));
     page = Math.min(page, pages);
@@ -267,10 +517,6 @@
       return true;
     }
     const start = (page - 1) * size;
-    if (searchData) {
-      renderRows(searchData.rows.slice(start, start + size), totalRows);
-      return true;
-    }
     const shardIdx = Math.floor(start / shardSize);
     const offset = start % shardSize;
     try {
@@ -306,77 +552,99 @@
     const id = ++reqId;
     syncFilters();
     if (!query && !domain.value && !platform.value && mode === 'all') {
-      currentMatches = null;
+      currentSource = { kind: 'all' };
       const ok = await showPage(id);
       if (ok && id === reqId) lastAppliedKey = stateKey;
       return;
     }
-    if (!searchData) {
-      const loadingMsg = t('正在载入软件图谱…', 'Loading chemistry software atlas…');
-      $('loading').textContent = loadingMsg;
-      $('loading').hidden = false;
-      $('previous').disabled = $('next').disabled = true;
-      window.MolAstriaWidgets?.announce(loadingMsg, { politeness: 'polite' });
+    const domainIdx = domains.findIndex(item => item[0] === domain.value);
+    const platformIdx = platforms.findIndex(item => item[0] === platform.value);
+    const domainBit = domainIdx < 0 ? 0 : (1 << domainIdx);
+    const platformBit = platformIdx < 0 ? 0 : (1 << platformIdx);
+
+    if (mode === 'known' || mode === 'new') {
+      if (!viewLoaded.has(mode)) showLoading();
+      let view;
+      try {
+        view = await loadView(mode);
+      } catch {
+        if (id === reqId) loadError();
+        return;
+      }
+      if (id !== reqId) return;
+      currentSource = { kind: 'rows', rows: filterView(view, query, domainBit, platformBit) };
+      const ok = await showPage(id);
+      if (ok && id === reqId) lastAppliedKey = stateKey;
+      return;
     }
-    let data;
+
+    if (!query) {
+      if (!facetsData) showLoading();
+      let facets;
+      try {
+        facets = await loadFacets();
+      } catch {
+        if (id === reqId) loadError();
+        return;
+      }
+      if (id !== reqId) return;
+      const matched = [];
+      for (let i = 0; i < facets.length; i++) {
+        const f = facets[i];
+        if (domainBit && !(f[0] & domainBit)) continue;
+        if (platformBit && !(f[1] & platformBit)) continue;
+        matched.push(i);
+      }
+      currentSource = { kind: 'indices', indices: matched };
+      const ok = await showPage(id);
+      if (ok && id === reqId) lastAppliedKey = stateKey;
+      return;
+    }
+
+    const w = ensureWorker();
+    if (w) {
+      if (!workerReady) showLoading();
+      try {
+        const res = await postWorker(w, {
+          type: 'search',
+          id,
+          query,
+          domainBit,
+          platformBit,
+          mode,
+          page,
+          size,
+        });
+        if (!res || id !== reqId) return;
+        page = res.page;
+        currentSource = { kind: 'worker', total: res.total };
+        const rows = await hydrateIndices(res.indices, id);
+        if (rows === null || id !== reqId) return;
+        renderRows(rows, res.total);
+        if (id === reqId) lastAppliedKey = stateKey;
+        return;
+      } catch (err) {
+        if (id !== reqId) return;
+        if (!workerFailed) {
+          loadError();
+          return;
+        }
+      }
+    }
+
+    if (!chunkData) showLoading();
+    let loadedChunks;
     try {
-      data = await loadSearch();
+      loadedChunks = await loadSearchChunks();
     } catch {
       if (id === reqId) loadError();
       return;
     }
     if (id !== reqId) return;
-    const domainIdx = domains.findIndex(item => item[0] === domain.value);
-    const platformIdx = platforms.findIndex(item => item[0] === platform.value);
-    const domainBit = domainIdx < 0 ? 0 : (1 << domainIdx);
-    const platformBit = platformIdx < 0 ? 0 : (1 << platformIdx);
-    const tokens = terms.tokens(query).map(token => {
-      const match = terms.compileToken(token);
-      return {
-        match,
-        domains: domainText.reduce((mask, s, i) => match(s) ? mask | (1 << i) : mask, 0),
-        platforms: platformText.reduce((mask, s, i) => match(s) ? mask | (1 << i) : mask, 0)
-      };
-    });
-    const tokenCount = tokens.length;
-    const allRows = data.rows;
-    const exact = [];
-    const nameHit = [];
-    const other = [];
-    for (let i = 0; i < allRows.length; i++) {
-      const r = allRows[i];
-      if (mode === 'known' && !r[I_CATALOGUE]) continue;
-      if (mode === 'new' && !(r[I_FLAGS] & 2)) continue;
-      if (domainBit && !(r[I_DOMAINS] & domainBit)) continue;
-      const pMask = platformMasks[i];
-      if (platformBit && !(pMask & platformBit)) continue;
-      if (tokenCount) {
-        let text = null;
-        let ok = true;
-        for (let j = 0; j < tokenCount; j++) {
-          const f = tokens[j];
-          if ((r[I_DOMAINS] & f.domains) || (pMask & f.platforms)) continue;
-          if (text === null) text = rowSearch(i, r);
-          if (!f.match(text)) { ok = false; break; }
-        }
-        if (!ok) continue;
-      }
-      if (query) {
-        let nl = nameLower[i];
-        if (nl === undefined) {
-          nl = r[I_NAME].toLowerCase();
-          nameLower[i] = nl;
-          const sep = Math.max(nl.lastIndexOf(':'), nl.lastIndexOf('/'));
-          shortName[i] = sep < 0 ? nl : nl.slice(sep + 1);
-        }
-        if (shortName[i] === query || nl === query) exact.push(r);
-        else if (nl.includes(query)) nameHit.push(r);
-        else other.push(r);
-      } else {
-        other.push(r);
-      }
-    }
-    currentMatches = query && (exact.length || nameHit.length) ? exact.concat(nameHit, other) : other;
+    currentSource = {
+      kind: 'indices',
+      indices: searchChunksMainThread(loadedChunks, query, domainBit, platformBit, mode),
+    };
     const ok = await showPage(id);
     if (ok && id === reqId) lastAppliedKey = stateKey;
   }
