@@ -472,8 +472,34 @@ test('hidden people and drafts belong to the account, not the device', () => {
   assert.match(hello, /C\.reconcileScoped\(replies, uid\)/);
 });
 
+test('legacy drafts and quotes stay with the last known account while explicit guest drafts transfer', () => {
+  const drafts = C.migrateDrafts({ qc: 'private note', lobby: { text: 'new prompt', owner: '' } }, 'alice1');
+  const replies = C.migrateReplies({ qc: { id: 14, text: 'old quote' }, bad: { id: 1, owner: 45 } }, 'alice1');
+  assert.equal(C.draftText(drafts, 'qc', 'alice1'), 'private note');
+  assert.equal(C.replyFor(replies, 'qc', 'alice1').id, 14);
+  for (const uid of ['', 'bob222']) {
+    assert.equal(C.draftText(drafts, 'qc', uid), '');
+    assert.equal(C.replyFor(replies, 'qc', uid), null);
+    assert.equal(C.replyFor(replies, 'bad', uid), null);
+  }
+  assert.equal(C.draftText(drafts, 'lobby'), 'new prompt');
+  C.reconcileScoped(drafts, 'bob222');
+  assert.deepEqual(plain(drafts), { lobby: { text: 'new prompt', owner: 'bob222' } });
+});
+
+test('only the same account can retry pending messages after reconnecting', () => {
+  for (const uid of ['alice1', 'bob222', '']) {
+    const s = connected({ uid: 'alice1', name: 'Alice' });
+    C.say(s, { room: 'qc', text: 'unsent', reply: { id: 1, text: 'quote' } });
+    C.dropConnection(s);
+    C.reduce(s, { t: 'hello', auth: uid ? 'ok' : 'none', me: { uid, name: uid }, rooms: [room('qc')] });
+    assert.equal(s.pending.length, uid === 'alice1' ? 1 : 0);
+    if (uid === 'alice1') assert.equal(s.pending[0].state, 'failed');
+  }
+});
+
 test('author-scoped drafts and replies: backwards-compatible parsing, visibility, sign-in claim, and cross-account clearing', () => {
-  // Plain strings from starters or older sessions normalize as guest-owned (owner: '').
+  // Without a previous account, legacy drafts belong to the guest. Invalid owners are not guests.
   const drafts = C.migrateDrafts(JSON.stringify({
     qc: 'ORCA convergence question',
     mlip: { text: 'Alice MLIP note', owner: 'alice1' },
@@ -487,8 +513,7 @@ test('author-scoped drafts and replies: backwards-compatible parsing, visibility
   assert.deepEqual(plain(drafts), {
     qc: { text: 'ORCA convergence question', owner: '' },
     mlip: { text: 'Alice MLIP note', owner: 'alice1' },
-    lobby: { text: 'Guest typed', owner: '' },
-    badOwner: { text: 'Fallback guest', owner: '' }
+    lobby: { text: 'Guest typed', owner: '' }
   });
   for (const raw of [null, undefined, 'not json', '[]', 42]) assert.deepEqual(plain(C.migrateDrafts(raw)), {});
 
@@ -519,11 +544,10 @@ test('author-scoped drafts and replies: backwards-compatible parsing, visibility
 
   // Signing in as Bob claims guest-owned entries and deletes Alice's owned entries.
   const dRes = C.reconcileScoped(drafts, 'bob222');
-  assert.deepEqual(dRes, { changed: true, claimed: 3, cleared: 1 });
+  assert.deepEqual(dRes, { changed: true, claimed: 2, cleared: 1 });
   assert.deepEqual(plain(drafts), {
     qc: { text: 'ORCA convergence question', owner: 'bob222' },
-    lobby: { text: 'Guest typed', owner: 'bob222' },
-    badOwner: { text: 'Fallback guest', owner: 'bob222' }
+    lobby: { text: 'Guest typed', owner: 'bob222' }
   });
   const rRes = C.reconcileScoped(replies, 'bob222');
   assert.deepEqual(rRes, { changed: true, claimed: 1, cleared: 1 });

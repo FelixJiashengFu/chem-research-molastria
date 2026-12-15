@@ -57,8 +57,12 @@ test('chat-starters: startersFor falls back cleanly for custom rooms and draft h
   assert.equal(starters.saveDraft('qc', 'ORCA opt help', fakeStorage), true);
   const raw = JSON.parse(fakeStorage.getItem(starters.DRAFT_KEY));
   assert.deepEqual(raw.mlip, { text: 'Alice private draft', owner: 'alice1' });
-  assert.equal(raw.qc, 'ORCA opt help');
-  assert.equal(starters.readDrafts(fakeStorage).mlip, 'Alice private draft');
+  assert.deepEqual(raw.qc, { text: 'ORCA opt help', owner: '' });
+  assert.equal(starters.readDrafts(fakeStorage).mlip, undefined);
+  fakeStorage.setItem('molastria-chat', JSON.stringify({ uid: 'alice1' }));
+  fakeStorage.setItem(starters.DRAFT_KEY, JSON.stringify({ ...raw, study: 'old note' }));
+  assert.equal(starters.readDrafts(fakeStorage).study, undefined);
+  assert.equal(starters.readDrafts(fakeStorage).qc, 'ORCA opt help');
 });
 
 test('home-persona: 4 personas have bilingual copy, valid official rooms, and valid section IDs', () => {

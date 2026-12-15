@@ -100,7 +100,7 @@
     const out = C.table();
     for (const s of [() => sessionStorage.getItem(C.DRAFT_KEY), () => localStorage.getItem(C.DRAFT_KEY)]) {
       try {
-        Object.assign(out, C.migrateDrafts(s()));
+        Object.assign(out, C.migrateDrafts(s(), prefs.uid));
       } catch {}
     }
     return out;
@@ -111,7 +111,7 @@
     try { sessionStorage.setItem(C.DRAFT_KEY, json); } catch {}
   };
   const replies = (() => {
-    try { return C.migrateReplies(sessionStorage.getItem(REPLY_KEY)); } catch { return C.table(); }
+    try { return C.migrateReplies(sessionStorage.getItem(REPLY_KEY), prefs.uid); } catch { return C.table(); }
   })();
   const saveReplies = () => { try { sessionStorage.setItem(REPLY_KEY, JSON.stringify(replies)); } catch {} };
   const token = () => { try { return window.MolAstriaAccount?.token?.() || localStorage.getItem('molastria-session') || ''; } catch { return ''; } };
@@ -1506,7 +1506,7 @@
     const room = saved && C.isRoomId(saved.room) ? saved.room : '';
     history.replaceState(null, '', location.pathname + location.search + (room ? C.roomHash(room) : ''));
     if (room && saved.reply && Number.isInteger(saved.reply.id)) {
-      const migrated = C.migrateReplies({ [room]: saved.reply })[room];
+      const migrated = C.migrateReplies({ [room]: saved.reply }, prefs.uid)[room];
       if (migrated) { replies[room] = migrated; saveReplies(); }
     }
     if (m[1]) {
