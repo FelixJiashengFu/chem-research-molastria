@@ -46,6 +46,7 @@ a:focus-visible,button:focus-visible,summary:focus-visible,input:focus-visible,s
 .wb-f.s{width:120px}
 .wb-f.m{width:170px}
 .wb input[type=text],.wb input[type=number],.wb select,.wb textarea{width:100%;min-height:34px;padding:5px 8px;border:1px solid var(--control-border);border-radius:8px;background:var(--paper);color:var(--ink);font:13.5px/1.5 var(--font-sans)}
+.wb input[aria-invalid="true"],.wb select[aria-invalid="true"],.wb textarea[aria-invalid="true"]{border-color:var(--danger);box-shadow:0 0 0 1px var(--danger)}
 .wb input[type=number]{font-family:var(--font-num)}
 .wb textarea{font:12.5px/1.5 var(--font-mono);resize:vertical}
 .wb input.mono{font-family:var(--font-mono);font-size:13px}
