@@ -695,3 +695,16 @@ test('direct sign-in preserves intent, auto-opens nickname setup, and renders in
   assert.match(renderComposer, /id: 'ch-pane-name-btn'/, 'composer prompt strip includes #ch-pane-name-btn');
   assert.match(cssSource, /\.ch-cta\.ch-name-bar\{/, 'chat.css styles .ch-cta.ch-name-bar');
 });
+
+test('expired hello clears session storage and syncs nav without reconnecting; cancelling sign-in clears pendingAction', () => {
+  const onHello = pageSource.slice(pageSource.indexOf('function onHello('), pageSource.indexOf('function onRoom('));
+  assert.match(onHello, /if \(S\.auth === 'expired' && wsToken && token\(\) === wsToken\)/, 'onHello guards expired cleanup on matching wsToken');
+  assert.match(onHello, /try \{\s*localStorage\.removeItem\('molastria-session'\);\s*localStorage\.removeItem\('molastria-account'\);\s*\} catch \{\}/, 'onHello removes both session keys inside try/catch');
+  const resetIdx = onHello.indexOf("wsToken = '';");
+  const dispatchIdx = onHello.indexOf("document.dispatchEvent(new CustomEvent('molastria:account', { detail: null }))");
+  assert.ok(resetIdx > 0 && dispatchIdx > resetIdx, 'onHello resets wsToken before dispatching molastria:account so tokenChanged does not reconnect');
+  const openSignIn = pageSource.slice(pageSource.indexOf('function openSignIn('), pageSource.indexOf('function googleReturn('));
+  assert.match(openSignIn, /if \(!signedOk && action\) V\.pendingAction = '';/, 'openSignIn onClose clears V.pendingAction unconditionally when cancelled');
+  assert.doesNotMatch(openSignIn, /!signedOk && action && !token\(\)/, 'openSignIn onClose does not gate pendingAction clearing on !token()');
+});
+

@@ -90,38 +90,74 @@ def build(src, catalogue):
 
 PAGE_SIZE = 30
 SHARD_SIZE = 300
+SEARCH_CHUNK_SIZE = 3000
+KNOWN_FLAG_BIT = 1 << 16
 COLUMNS = ["name", "url", "desc", "zh", "platforms", "domains", "topics", "aliases",
            "language", "license", "stars", "flags", "catalogue"]
 
 
-def write_outputs(out_dir, head, rows, shard_size=SHARD_SIZE, page_size=PAGE_SIZE):
+def _platform_mask(platforms):
+    mask = 0
+    for idx in platforms:
+        mask |= 1 << idx
+    return mask
+
+
+def _search_text(row):
+    parts = [row["name"]]
+    parts.extend(row["aliases"])
+    parts.append(row["desc"])
+    parts.append(row["zh"])
+    parts.append(row["language"])
+    parts.append(row["license"])
+    parts.extend(row["topics"])
+    return " ".join(parts).lower()
+
+
+def _replace_json_dir(tmp_dir, dst_dir, expected_names, glob_pattern):
+    dst_dir.mkdir(exist_ok=True)
+    expected = set(expected_names)
+    for name in expected_names:
+        (tmp_dir / name).replace(dst_dir / name)
+    for existing in dst_dir.glob(glob_pattern):
+        if existing.name not in expected:
+            existing.unlink()
+
+
+def write_outputs(out_dir, head, rows, shard_size=SHARD_SIZE, page_size=PAGE_SIZE,
+                  search_chunk_size=SEARCH_CHUNK_SIZE):
     out_dir = Path(out_dir)
     out_dir.mkdir(parents=True, exist_ok=True)
     positional = [[r[k] for k in COLUMNS] for r in rows]
-    lang_col = COLUMNS.index("language")
-    lic_col = COLUMNS.index("license")
-    languages, lang_index = [], {}
-    licenses, lic_index = [], {}
+    known_rows = []
+    new_rows = []
+    facets = []
     search_rows = []
-    for row in positional:
-        lang = row[lang_col]
-        if lang not in lang_index:
-            lang_index[lang] = len(languages)
-            languages.append(lang)
-        lic = row[lic_col]
-        if lic not in lic_index:
-            lic_index[lic] = len(licenses)
-            licenses.append(lic)
-        interned = list(row)
-        interned[lang_col] = lang_index[lang]
-        interned[lic_col] = lic_index[lic]
-        search_rows.append(interned)
+    for row, pos in zip(rows, positional, strict=True):
+        p_mask = _platform_mask(row["platforms"])
+        flags_with_known = row["flags"] | (KNOWN_FLAG_BIT if row["catalogue"] else 0)
+        if row["catalogue"]:
+            known_rows.append(pos)
+        if row["flags"] & 2:
+            new_rows.append(pos)
+        facets.append([row["domains"], p_mask, flags_with_known])
+        search_rows.append([
+            row["domains"],
+            p_mask,
+            flags_with_known,
+            row["name"].lower(),
+            _search_text(row),
+        ])
 
+    search_chunk_count = (len(search_rows) + search_chunk_size - 1) // search_chunk_size if search_rows else 0
     meta_payload = {
         **head,
         "totalRows": len(positional),
         "columns": COLUMNS,
         "shardSize": shard_size,
+        "searchChunkSize": search_chunk_size,
+        "searchChunkCount": search_chunk_count,
+        "knownFlagBit": KNOWN_FLAG_BIT,
         "page1": positional[:page_size],
     }
 
@@ -138,28 +174,33 @@ def write_outputs(out_dir, head, rows, shard_size=SHARD_SIZE, page_size=PAGE_SIZ
                 js(positional[start:start + shard_size]), encoding="utf-8"
             )
 
-        with (tmp_path / "catalog-search.json").open("w", encoding="utf-8") as stream:
-            stream.write(
-                '{"columns":' + js(COLUMNS)
-                + ',"languages":' + js(languages)
-                + ',"licenses":' + js(licenses)
-                + ',"rows":[\n'
-            )
-            stream.write(",\n".join(js(r) for r in search_rows))
-            stream.write("]}\n")
+        tmp_views = tmp_path / "views"
+        tmp_views.mkdir()
+        view_names = ["known.json", "new.json"]
+        (tmp_views / "known.json").write_text(js(known_rows), encoding="utf-8")
+        (tmp_views / "new.json").write_text(js(new_rows), encoding="utf-8")
 
+        tmp_search = tmp_path / "search"
+        tmp_search.mkdir()
+        search_names = []
+        for idx, start in enumerate(range(0, len(search_rows), search_chunk_size)):
+            name = f"c-{idx:02d}.json"
+            search_names.append(name)
+            (tmp_search / name).write_text(
+                js(search_rows[start:start + search_chunk_size]), encoding="utf-8"
+            )
+
+        (tmp_path / "catalog-facets.json").write_text(js(facets) + "\n", encoding="utf-8")
         (tmp_path / "catalog-meta.json").write_text(js(meta_payload) + "\n", encoding="utf-8")
 
-        shards_dir = out_dir / "shards"
-        shards_dir.mkdir(exist_ok=True)
-        expected = set(shard_names)
-        for name in shard_names:
-            (tmp_shards / name).replace(shards_dir / name)
-        for existing in shards_dir.glob("p-*.json"):
-            if existing.name not in expected:
-                existing.unlink()
-        (tmp_path / "catalog-search.json").replace(out_dir / "catalog-search.json")
+        _replace_json_dir(tmp_shards, out_dir / "shards", shard_names, "p-*.json")
+        _replace_json_dir(tmp_views, out_dir / "views", view_names, "*.json")
+        _replace_json_dir(tmp_search, out_dir / "search", search_names, "c-*.json")
+        (tmp_path / "catalog-facets.json").replace(out_dir / "catalog-facets.json")
         (tmp_path / "catalog-meta.json").replace(out_dir / "catalog-meta.json")
+        legacy_search = out_dir / "catalog-search.json"
+        if legacy_search.exists():
+            legacy_search.unlink()
     return len(shard_names)
 
 

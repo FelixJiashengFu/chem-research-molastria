@@ -115,7 +115,7 @@ const normEmail = (v) => {
 };
 // `en` is the same message in English and `code` a word a program can branch on: the compute API (/v1) answers with all three;
 // the site shows the Chinese and translates it itself.
-const fail = (status, message, en, code) => Object.assign(new Error(message), { status, en, code });
+const fail = (status, message, en, code, headers) => Object.assign(new Error(message), { status, en, code, headers });
 
 function json(data, headers, status = 200) {
   return new Response(JSON.stringify(data), { status, headers: { ...headers, 'Content-Type': 'application/json; charset=utf-8', 'Cache-Control': 'no-store' } });
@@ -1015,7 +1015,11 @@ async function uma(request, env, cors, path, ip, api = null, ctx = null) {
   }
   const m = /^\/uma\/jobs\/([0-9a-f]{16})$/.exec(path);
   if (request.method === 'GET' && m) {
-    if (!(await allow(env, api ? `v1-poll:${api.email}` : `uma-poll:${ip}`, 1200, 3600))) throw fail(429, '查询太频繁，请稍后再试', 'Too many requests, try again later');
+    const { n, reset } = await bumpWindow(env, api ? `v1-poll:${api.email}` : `uma-poll:${ip}`, 3600);
+    if (n > 1200) {
+      const retryAfter = Math.max(1, reset - now());
+      throw fail(429, '查询太频繁，请稍后再试', 'Too many requests, try again later', undefined, { 'Retry-After': String(retryAfter) });
+    }
     try {
       const { status, data } = await umaOrigin(env, `/jobs/${m[1]}`);
       if (status === 404) throw fail(404, '没有找到这个任务（完成后保留一小时）', 'No such job (finished jobs are kept for an hour)');
@@ -1045,7 +1049,7 @@ const V1_CORS = {
   'Access-Control-Allow-Origin': '*',
   'Access-Control-Allow-Methods': 'GET, POST, OPTIONS',
   'Access-Control-Allow-Headers': 'Content-Type, Authorization',
-  'Access-Control-Expose-Headers': 'X-RateLimit-Limit, X-RateLimit-Remaining, X-RateLimit-Reset',
+  'Access-Control-Expose-Headers': 'X-RateLimit-Limit, X-RateLimit-Remaining, X-RateLimit-Reset, Retry-After',
   'Access-Control-Max-Age': '86400'
 };
 const V1_CODES = { 400: 'invalid_request', 401: 'unauthorized', 403: 'forbidden', 404: 'not_found', 413: 'too_large', 429: 'too_many_requests', 451: 'region', 503: 'unavailable' };
@@ -1887,7 +1891,7 @@ export default {
         const error = e.status
           ? { code: e.code || V1_CODES[status] || 'error', message: e.en || e.message, message_zh: e.message }
           : { code: 'server_error', message: 'The service failed, try again later', message_zh: '账号服务出错了，请稍后再试' };
-        return json({ error }, V1_CORS, status);
+        return json({ error }, { ...V1_CORS, ...(e.headers || {}) }, status);
       }
     }
     const origin = request.headers.get('Origin') || '';
@@ -1897,7 +1901,7 @@ export default {
       'Access-Control-Allow-Origin': originOk ? origin || '*' : 'null',
       'Access-Control-Allow-Methods': 'GET, POST, DELETE, OPTIONS',
       'Access-Control-Allow-Headers': 'Content-Type, Authorization',
-      'Access-Control-Expose-Headers': 'X-MolAstria-Usage',
+      'Access-Control-Expose-Headers': 'X-MolAstria-Usage, Retry-After',
       'Access-Control-Max-Age': '86400',
       Vary: 'Origin'
     };
@@ -1907,7 +1911,7 @@ export default {
       return await route(request, env, cors);
     } catch (e) {
       if (!e.status) console.error(e);
-      return reply(e.status || 500, e.status ? e.message : '账号服务出错了，请稍后再试', cors);
+      return reply(e.status || 500, e.status ? e.message : '账号服务出错了，请稍后再试', { ...cors, ...(e.headers || {}) });
     }
   }
 };

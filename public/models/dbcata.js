@@ -142,7 +142,7 @@
     const t = token();
     const res = await fetch(api() + path, { ...opts, headers: { 'Content-Type': 'application/json', ...(t ? { Authorization: `Bearer ${t}` } : {}) } });
     const data = await res.json().catch(() => ({}));
-    if (!res.ok) throw new Error(data.error?.message || data.error || `HTTP ${res.status}`);
+    if (!res.ok) throw Object.assign(new Error(data.error?.message || data.error || `HTTP ${res.status}`), { status: res.status, retryAfter: res.headers.get('Retry-After') });
     return data;
   }
   const NOTES = { 'bulk lattice': L('弛豫体相晶格', 'relaxing the bulk lattice'), DBCata: L('DBCata 生成吸附结构', 'DBCata generating the structures'), done: L('整理结果', 'collecting the results') };
@@ -164,14 +164,26 @@
     try {
       let r = await call('/uma/jobs', { method: 'POST', body: JSON.stringify(C.body(c.params)) });
       const t0 = Date.now();
-      while (r.status === 'queued' || r.status === 'running') {
-        const secs = Math.round((Date.now() - t0) / 1000);
-        say(r.status === 'queued'
-          ? esc(L(`排队中，前面还有 ${r.position || 0} 个任务（${secs} 秒）`, `Queued, ${r.position || 0} ahead (${secs} s)`))
-          : esc(`${L('计算中', 'Running')}${r.progress ? ` · ${note(r.progress)}` : ''} (${secs} ${L('秒', 's')})`));
-        await sleep(1500);
-        r = await call(`/uma/jobs/${r.id}`);
-      }
+      r = await window.MolAstriaUmaPoll.pollJob({
+        initialJob: r,
+        jobId: r.id,
+        fetchJob: () => call(`/uma/jobs/${r.id}`),
+        isTerminal: (j) => j.status !== 'queued' && j.status !== 'running',
+        initialIntervalMs: 1500,
+        maxIntervalMs: 30000,
+        timeoutMs: 30 * 60 * 1000,
+        timeoutError: () => new Error(L('等了 30 分钟还没算完，请稍后再试', 'Timed out after 30 minutes. Try again later.')),
+        onUpdate: (j) => {
+          const secs = Math.round((Date.now() - t0) / 1000);
+          say(j.status === 'queued'
+            ? esc(L(`排队中，前面还有 ${j.position || 0} 个任务（${secs} 秒）`, `Queued, ${j.position || 0} ahead (${secs} s)`))
+            : esc(`${L('计算中', 'Running')}${j.progress ? ` · ${note(j.progress)}` : ''} (${secs} ${L('秒', 's')})`));
+        },
+        onRateLimit: (waitMs) => {
+          const s = Math.max(1, Math.ceil(waitMs / 1000));
+          say(esc(L(`查询频率受限，${s} 秒后继续查询…`, `Rate limited, checking again in ${s} s…`)));
+        },
+      });
       if (r.status === 'error') throw new Error(r.error || L('计算失败', 'The calculation failed'));
       last = r.result;
       show(last, r.cached);

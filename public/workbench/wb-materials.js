@@ -42,7 +42,7 @@
       ...(body ? { body: JSON.stringify(body) } : {}),
     });
     const data = await res.json();
-    if (!res.ok) throw Object.assign(Error(data.error?.message || data.error || 'HTTP ' + res.status), { status: res.status });
+    if (!res.ok) throw Object.assign(Error(data.error?.message || data.error || 'HTTP ' + res.status), { status: res.status, retryAfter: res.headers.get('Retry-After') });
     return data;
   }
   tabs.push({ id: 'materials', n: 2.5, zh: '计算材料实验室', en: 'Materials Lab', build(ctx, panel) {
@@ -214,22 +214,28 @@
         const body = resume?.body || payload();
         update(); status(progress, resume ? L('继续查看上次任务…', 'Reconnecting to job…') : L('提交当前晶胞…', 'Submitting cell…'));
         let job = resume || await api('jobs', body);
-        const until = Date.now() + 1000 * 60 * 60 * 8;
-        let retries = 0;
         if (job.id) rememberJob({ id: job.id, body });
-        while (!['done', 'error'].includes(job.status)) {
-          if (Date.now() > until) throw Error('timeout');
+        if (!['done', 'error'].includes(job.status)) {
           if (!/^[a-f0-9]{16}$/.test(job.id)) throw Error('result');
-          status(progress, job.status === 'running' ? L('正在计算，结果将自动保存…', 'Computing. The report will save automatically…') : L('排队中，前方任务数 ', 'Jobs ahead · ') + Math.max(0, (job.position || 1) - 1));
-          await new Promise(r => setTimeout(r, retries ? Math.min(30000, 3500 * 2 ** retries) : 3500));
-          try {
-            job = await api('jobs/' + job.id);
-            retries = 0;
-          } catch (e) {
-            if (e.status === 404) { rememberJob(null); throw e; }
-            if (++retries > 6) throw e;
-            status(progress, L('连接中断，将重新查询同一任务。', 'Connection lost. Retrying the same job.'));
-          }
+          job = await window.MolAstriaUmaPoll.pollJob({
+            initialJob: job,
+            jobId: job.id,
+            fetchJob: () => api('jobs/' + job.id),
+            initialIntervalMs: 3500,
+            maxIntervalMs: 30000,
+            timeoutMs: 1000 * 60 * 60 * 8,
+            timeoutError: () => Error('timeout'),
+            maxRetries: 6,
+            pollImmediately: Boolean(resume),
+            coordinate: true,
+            onUpdate: (j) => status(progress, j.status === 'running' ? L('正在计算，结果将自动保存…', 'Computing. The report will save automatically…') : L('排队中，前方任务数 ', 'Jobs ahead · ') + Math.max(0, (j.position || 1) - 1)),
+            onRetry: () => status(progress, L('连接中断，将重新查询同一任务。', 'Connection lost. Retrying the same job.')),
+            onRateLimit: (waitMs) => {
+              const s = Math.max(1, Math.ceil(waitMs / 1000));
+              status(progress, L(`查询频率受限，${s} 秒后继续查询…`, `Rate limited. Checking again in ${s} s…`));
+            },
+            onNotFound: () => rememberJob(null),
+          });
         }
         rememberJob(null);
         if (job.status === 'error') throw Error(job.error || 'result');

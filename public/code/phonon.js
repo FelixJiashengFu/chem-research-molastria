@@ -132,7 +132,7 @@
     const t = token();
     const res = await fetch(api() + path, { ...opts, headers: { 'Content-Type': 'application/json', ...(t ? { Authorization: `Bearer ${t}` } : {}) } });
     const data = await res.json().catch(() => ({}));
-    if (!res.ok) throw Object.assign(new Error(data.error?.message || data.error || `HTTP ${res.status}`), { status: res.status });
+    if (!res.ok) throw Object.assign(new Error(data.error?.message || data.error || `HTTP ${res.status}`), { status: res.status, retryAfter: res.headers.get('Retry-After') });
     return data;
   }
   async function refresh() {
@@ -149,14 +149,23 @@
     status(tr('已提交，正在排队…'));
     try {
       let r = await call('/uma/jobs', { method: 'POST', body: JSON.stringify(b) });
-      const until = Date.now() + 20 * 60 * 1000;
-      while (r.status !== 'done' && r.status !== 'error') {
-        const p = r.progress && Number(r.progress.total) ? ` ${Number(r.progress.done) || 0}/${Number(r.progress.total)}${r.progress.note ? ` · ${r.progress.note}` : ''}` : '';
-        status(r.status === 'running' ? `${tr('phonopy 正在计算')}${p}` : `${tr('排队中，前面还有')} ${Math.max(0, (r.position || 1) - 1)} ${tr('个任务')}`);
-        if (Date.now() > until) throw new Error(tr('等了 20 分钟还没算完，请稍后再试'));
-        await new Promise((ok) => setTimeout(ok, 1500));
-        r = await call(`/uma/jobs/${r.id}`);
-      }
+      r = await window.MolAstriaUmaPoll.pollJob({
+        initialJob: r,
+        jobId: r.id,
+        fetchJob: () => call(`/uma/jobs/${r.id}`),
+        initialIntervalMs: 1500,
+        maxIntervalMs: 30000,
+        timeoutMs: 20 * 60 * 1000,
+        timeoutError: () => new Error(tr('等了 20 分钟还没算完，请稍后再试')),
+        onUpdate: (j) => {
+          const p = j.progress && Number(j.progress.total) ? ` ${Number(j.progress.done) || 0}/${Number(j.progress.total)}${j.progress.note ? ` · ${j.progress.note}` : ''}` : '';
+          status(j.status === 'running' ? `${tr('phonopy 正在计算')}${p}` : `${tr('排队中，前面还有')} ${Math.max(0, (j.position || 1) - 1)} ${tr('个任务')}`);
+        },
+        onRateLimit: (waitMs) => {
+          const s = Math.max(1, Math.ceil(waitMs / 1000));
+          status(`${tr('查询频率受限，将在')} ${s} ${tr('秒后继续查询…')}`);
+        },
+      });
       if (r.status === 'error') throw new Error(r.error || tr('计算失败'));
       last = r.result;
       status(r.cached ? tr('完成（这个晶体以前算过，直接给了存下的结果，没有再算）') : tr('完成'));
