@@ -1968,6 +1968,68 @@ check('handbook: its own page, Chinese and English chapters, the choice is remem
   await finish(en);
 });
 
+check('handbook: chapter switches record browser history for Back and Forward navigation', async () => {
+  const p = await open();
+  await go(p, '/');
+  await go(p, '/manual/?lang=en');
+  await p.waitForSelector('#guide-article h1');
+  assert.equal(new URL(p.url()).hash, '');
+  assert.equal(await text(p, '#reader-progress'), '01 / 25 · Cover & reading map');
+  const startLen = await p.evaluate(() => history.length);
+
+  // Switch to chapter 2 via #guide-toc.
+  await p.click('#guide-toc button[data-guide="1"]');
+  assert.equal(new URL(p.url()).hash, '#p01-intro');
+  assert.equal(await text(p, '#reader-progress'), '02 / 25 · Three-minute overview');
+  assert.equal(await p.evaluate(() => history.length), startLen + 1, 'TOC switch pushes a history entry');
+
+  // Clicking the active chapter again does not push a duplicate history entry.
+  await p.click('#guide-toc button[data-guide="1"]');
+  assert.equal(new URL(p.url()).hash, '#p01-intro');
+  assert.equal(await p.evaluate(() => history.length), startLen + 1, 're-clicking active TOC item does not duplicate history');
+
+  // Switch to chapter 3 via #guide-next.
+  await p.click('#guide-next');
+  assert.equal(new URL(p.url()).hash, '#p02-panorama');
+  assert.equal(await text(p, '#reader-progress'), '03 / 25 · The big picture: layers');
+  assert.equal(await p.evaluate(() => history.length), startLen + 2, '#guide-next pushes a history entry');
+
+  // Visiting #main anchor link leaves the active chapter open, and Back returns to #p02-panorama on chapter 3.
+  await p.click('footer a[href="#main"]');
+  await p.waitForFunction(() => location.hash === '#main');
+  assert.equal(await text(p, '#reader-progress'), '03 / 25 · The big picture: layers');
+  await p.goBack();
+  await p.waitForFunction(() => location.hash === '#p02-panorama');
+  assert.equal(await text(p, '#reader-progress'), '03 / 25 · The big picture: layers');
+
+  // Back steps from chapter 3 -> chapter 2 -> chapter 1 (empty hash).
+  await p.goBack();
+  await p.waitForFunction(() => location.hash === '#p01-intro');
+  assert.equal(await text(p, '#reader-progress'), '02 / 25 · Three-minute overview');
+  await p.goBack();
+  await p.waitForFunction(() => location.hash === '');
+  assert.equal(await text(p, '#reader-progress'), '01 / 25 · Cover & reading map');
+
+  // Forward steps from chapter 1 -> chapter 2 -> chapter 3.
+  await p.goForward();
+  await p.waitForFunction(() => location.hash === '#p01-intro');
+  assert.equal(await text(p, '#reader-progress'), '02 / 25 · Three-minute overview');
+  await p.goForward();
+  await p.waitForFunction(() => location.hash === '#p02-panorama');
+  assert.equal(await text(p, '#reader-progress'), '03 / 25 · The big picture: layers');
+
+  // Stepping Back through chapters 2 and 1 and once more exits /manual/ back to /.
+  await p.goBack();
+  await p.waitForFunction(() => location.hash === '#p01-intro');
+  assert.equal(await text(p, '#reader-progress'), '02 / 25 · Three-minute overview');
+  await p.goBack();
+  await p.waitForFunction(() => location.hash === '');
+  assert.equal(await text(p, '#reader-progress'), '01 / 25 · Cover & reading map');
+  await p.goBack({ waitUntil: 'networkidle' });
+  assert.equal(new URL(p.url()).pathname, '/', 'Back after chapter 1 returns to /');
+  await finish(p);
+});
+
 check('handbook: old atlas #guide addresses open the same chapter in manual/, the database page has no handbook left', async () => {
   // The old address runs the database page first, which replaces itself with the handbook.
   const oldAddress = async (p, path, url) => { await p.goto(SITE + path, { waitUntil: 'commit' }); await p.waitForURL(url); await p.waitForSelector('#guide-article h1'); };
