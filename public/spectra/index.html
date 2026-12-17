@@ -57,7 +57,10 @@
       <label class="sp-find-q">搜索方法<input type="search" id="sp-q" placeholder="例如 红外、GC-MS、XPS、手性" autocomplete="off" spellcheck="false"></label>
       <div class="sp-fams" id="sp-fams" role="group" aria-label="按家族筛选"></div>
     </div>
-    <p class="fs-count" id="sp-count" role="status" aria-live="polite" translate="no"></p>
+    <div class="sp-count-bar">
+      <p class="fs-count" id="sp-count" role="status" aria-live="polite" translate="no"></p>
+      <div class="sp-cross-fam" id="sp-cross-fam" hidden translate="no"></div>
+    </div>
     <div class="sp-workbench" id="sp-workbench">
       <div class="sp-grid" id="sp-grid"></div>
       <section class="fs-reader sp-reader-pane" id="sp-reader" aria-labelledby="sp-reader-h" tabindex="-1">

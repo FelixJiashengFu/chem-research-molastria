@@ -43,7 +43,9 @@
     const weekLine = wk.met ? L('本周目标达成', 'Weekly goal reached')
       : wk.left > wk.daysLeft + (wk.days.find((d) => d.today)?.n ? 0 : 1) ? L(`还差 ${wk.left} 天，这周有点悬了`, `${wk.left} days to go, this week is tight`)
       : L(`还差 ${wk.left} 天`, `${wk.left} more day${wk.left === 1 ? '' : 's'}`);
-    $('me-top').innerHTML = `
+    const topEl = $('me-top');
+    topEl.setAttribute('aria-label', L('连续天数和本周目标', 'Streak and weekly goal'));
+    topEl.innerHTML = `
       <div class="me-stat me-stat-streak"><span class="me-stat-k">${L('连续学习', 'Current streak')}</span>
         <b class="me-stat-n">${st.current}<small>${L('天', st.current === 1 ? 'day' : 'days')}</small></b><span class="me-stat-note">${streakLine}</span></div>
       <div class="me-stat me-stat-week">${ring(wk.done, wk.goal)}<div><span class="me-stat-k">${L('本周', 'This week')}</span>
@@ -51,6 +53,7 @@
         <span class="me-stat-note">${weekLine}</span></div></div>
       <div class="me-stat"><span class="me-stat-k">${L('最长连续', 'Longest streak')}</span><b class="me-stat-n">${st.longest}<small>${L('天', st.longest === 1 ? 'day' : 'days')}</small></b></div>
       <div class="me-stat"><span class="me-stat-k">${L('累计学习', 'Days studied')}</span><b class="me-stat-n">${st.total}<small>${L('天', st.total === 1 ? 'day' : 'days')}</small></b></div>`;
+    $('me-goal').setAttribute('aria-label', L('每周学几天', 'Study days per week'));
     for (const b of document.querySelectorAll('#me-goal button')) b.setAttribute('aria-pressed', String(Number(b.dataset.goal) === state.goal));
     return wk;
   }

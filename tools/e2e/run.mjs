@@ -777,7 +777,7 @@ check('OpenChemIndex: homepage handoff, real catalogue records, bilingual filter
   await p.selectOption('#platform', 'github');
   await p.click('[data-view="known"]');
   assert.equal(new URL(p.url()).searchParams.get('view'), 'known');
-  await p.context().route('**/open-chem-index/catalog-search.json', async (route) => {
+  await p.context().route('**/open-chem-index/views/known.json', async (route) => {
     await new Promise((resolve) => setTimeout(resolve, 600));
     await route.continue();
   });
@@ -812,7 +812,7 @@ check('OpenChemIndex: homepage handoff, real catalogue records, bilingual filter
   await finish(mobile);
 });
 
-check('OpenChemIndex: sharded bootstrap payload stays under 500 KiB and loads search dataset lazily', async () => {
+check('OpenChemIndex: sharded bootstrap payload stays under 500 KiB and loads partitioned views, facets, and worker search lazily', async () => {
   const p = await open();
   const responses = [];
   p.on('response', (res) => responses.push(res));
@@ -823,16 +823,37 @@ check('OpenChemIndex: sharded bootstrap payload stays under 500 KiB and loads se
   const initialTotal = initialSizes.reduce((sum, bytes) => sum + bytes, 0);
   assert.ok(initialTotal < 500 * 1024, `expected default load under 500 KiB, got ${(initialTotal / 1024).toFixed(1)} KiB`);
   assert.equal(responses.some(r => r.url().includes('catalog-meta.json')), true, 'should fetch catalog-meta.json');
-  assert.equal(responses.some(r => r.url().includes('catalog-search.json')), false, 'should not fetch catalog-search.json on default load');
+  assert.equal(responses.some(r => r.url().includes('/search/c-')), false, 'should not fetch search chunks on default load');
+  assert.equal(responses.some(r => r.url().includes('/views/')), false, 'should not fetch views on default load');
+  assert.equal(responses.some(r => r.url().includes('catalog-facets.json')), false, 'should not fetch facets on default load');
   assert.equal(responses.some(r => r.url().includes('/shards/')), false, 'should not fetch any shard on default load');
+
   const top1 = await p.locator('.entry h3').first().innerText();
   await p.click('#next');
   await p.waitForFunction((prev) => document.querySelector('.entry h3')?.textContent !== prev, top1);
   assert.equal(responses.some(r => r.url().includes('shards/p-000.json')), true, 'should fetch shards/p-000.json on page 2');
-  assert.equal(responses.some(r => r.url().includes('catalog-search.json')), false, 'should still not fetch catalog-search.json on unfiltered page 2');
+  assert.equal(responses.some(r => r.url().includes('/search/c-')), false, 'should still not fetch search chunks on unfiltered page 2');
+
+  await p.click('[data-view="known"]');
+  await p.waitForFunction(() => document.querySelector('[data-view="known"]')?.getAttribute('aria-pressed') === 'true' && document.getElementById('loading')?.hidden === true);
+  assert.equal(responses.some(r => r.url().includes('views/known.json')), true, 'known toggle should fetch views/known.json');
+  assert.equal(responses.some(r => r.url().includes('/search/c-')), false, 'known toggle must not fetch search chunks');
+
+  await p.click('[data-view="new"]');
+  await p.waitForFunction(() => document.querySelector('[data-view="new"]')?.getAttribute('aria-pressed') === 'true' && document.getElementById('loading')?.hidden === true);
+  assert.equal(responses.some(r => r.url().includes('views/new.json')), true, 'new toggle should fetch views/new.json');
+  assert.equal(responses.some(r => r.url().includes('/search/c-')), false, 'new toggle must not fetch search chunks');
+
+  await p.click('#reset');
+  await p.selectOption('#domain', 'quantum-chemistry');
+  await p.waitForFunction(() => document.getElementById('loading')?.hidden === true && document.querySelectorAll('.entry').length > 0);
+  assert.equal(responses.some(r => r.url().includes('catalog-facets.json')), true, 'domain filter should fetch catalog-facets.json');
+  assert.equal(responses.some(r => r.url().includes('/search/c-')), false, 'domain filter without text must not fetch search chunks');
+
+  await p.click('#reset');
   await p.fill('#query', 'pyscf');
   await p.waitForFunction(() => document.querySelector('.entry h3 a')?.getAttribute('href') === 'https://github.com/pyscf/pyscf');
-  assert.equal(responses.filter(r => r.url().includes('catalog-search.json')).length, 1, 'should fetch catalog-search.json once on search');
+  assert.equal(responses.some(r => r.url().includes('search-worker.js')), true, 'full-text search should load search-worker.js');
   await finish(p);
 });
 
@@ -1947,6 +1968,68 @@ check('handbook: its own page, Chinese and English chapters, the choice is remem
   await finish(en);
 });
 
+check('handbook: chapter switches record browser history for Back and Forward navigation', async () => {
+  const p = await open();
+  await go(p, '/');
+  await go(p, '/manual/?lang=en');
+  await p.waitForSelector('#guide-article h1');
+  assert.equal(new URL(p.url()).hash, '');
+  assert.equal(await text(p, '#reader-progress'), '01 / 25 · Cover & reading map');
+  const startLen = await p.evaluate(() => history.length);
+
+  // Switch to chapter 2 via #guide-toc.
+  await p.click('#guide-toc button[data-guide="1"]');
+  assert.equal(new URL(p.url()).hash, '#p01-intro');
+  assert.equal(await text(p, '#reader-progress'), '02 / 25 · Three-minute overview');
+  assert.equal(await p.evaluate(() => history.length), startLen + 1, 'TOC switch pushes a history entry');
+
+  // Clicking the active chapter again does not push a duplicate history entry.
+  await p.click('#guide-toc button[data-guide="1"]');
+  assert.equal(new URL(p.url()).hash, '#p01-intro');
+  assert.equal(await p.evaluate(() => history.length), startLen + 1, 're-clicking active TOC item does not duplicate history');
+
+  // Switch to chapter 3 via #guide-next.
+  await p.click('#guide-next');
+  assert.equal(new URL(p.url()).hash, '#p02-panorama');
+  assert.equal(await text(p, '#reader-progress'), '03 / 25 · The big picture: layers');
+  assert.equal(await p.evaluate(() => history.length), startLen + 2, '#guide-next pushes a history entry');
+
+  // Visiting #main anchor link leaves the active chapter open, and Back returns to #p02-panorama on chapter 3.
+  await p.click('footer a[href="#main"]');
+  await p.waitForFunction(() => location.hash === '#main');
+  assert.equal(await text(p, '#reader-progress'), '03 / 25 · The big picture: layers');
+  await p.goBack();
+  await p.waitForFunction(() => location.hash === '#p02-panorama');
+  assert.equal(await text(p, '#reader-progress'), '03 / 25 · The big picture: layers');
+
+  // Back steps from chapter 3 -> chapter 2 -> chapter 1 (empty hash).
+  await p.goBack();
+  await p.waitForFunction(() => location.hash === '#p01-intro');
+  assert.equal(await text(p, '#reader-progress'), '02 / 25 · Three-minute overview');
+  await p.goBack();
+  await p.waitForFunction(() => location.hash === '');
+  assert.equal(await text(p, '#reader-progress'), '01 / 25 · Cover & reading map');
+
+  // Forward steps from chapter 1 -> chapter 2 -> chapter 3.
+  await p.goForward();
+  await p.waitForFunction(() => location.hash === '#p01-intro');
+  assert.equal(await text(p, '#reader-progress'), '02 / 25 · Three-minute overview');
+  await p.goForward();
+  await p.waitForFunction(() => location.hash === '#p02-panorama');
+  assert.equal(await text(p, '#reader-progress'), '03 / 25 · The big picture: layers');
+
+  // Stepping Back through chapters 2 and 1 and once more exits /manual/ back to /.
+  await p.goBack();
+  await p.waitForFunction(() => location.hash === '#p01-intro');
+  assert.equal(await text(p, '#reader-progress'), '02 / 25 · Three-minute overview');
+  await p.goBack();
+  await p.waitForFunction(() => location.hash === '');
+  assert.equal(await text(p, '#reader-progress'), '01 / 25 · Cover & reading map');
+  await p.goBack({ waitUntil: 'networkidle' });
+  assert.equal(new URL(p.url()).pathname, '/', 'Back after chapter 1 returns to /');
+  await finish(p);
+});
+
 check('handbook: old atlas #guide addresses open the same chapter in manual/, the database page has no handbook left', async () => {
   // The old address runs the database page first, which replaces itself with the handbook.
   const oldAddress = async (p, path, url) => { await p.goto(SITE + path, { waitUntil: 'commit' }); await p.waitForURL(url); await p.waitForSelector('#guide-article h1'); };
@@ -1975,6 +2058,7 @@ check('handbook: old atlas #guide addresses open the same chapter in manual/, th
   const home = await open();
   await go(home, '/index.html');
   assert.deepEqual(await home.$$eval('a[href*="atlas/index.html#guide"]', (a) => a.length), 0);
+  await home.click('#persona-router [data-persona="learner"]');
   assert.equal(await home.locator('#pr-links a[href="manual/index.html"]').count(), 1);
   await go(home, '/hub/network.html?q=PubChem');
   const card = home.locator('#netResults a[href*="manual/index.html#"]').first();
@@ -3147,6 +3231,10 @@ check('account sign-in mode tabs: reversible #vip hash sync, clean footer, mid-O
   await p.waitForSelector('#card-field:not([hidden])');
   assert.equal(await p.getAttribute('#tab-vip', 'aria-selected'), 'true');
   assert.equal(await p.getAttribute('#tab-signin', 'aria-selected'), 'false');
+  assert.equal(await p.getAttribute('#tab-vip', 'tabindex'), '0');
+  assert.equal(await p.getAttribute('#tab-signin', 'tabindex'), '-1');
+  assert.equal(await p.getAttribute('#login-form', 'role'), 'tabpanel');
+  assert.equal(await p.getAttribute('#login-form', 'aria-labelledby'), 'tab-vip');
   assert.equal(await text(p, '#acct-login .acct-fine'), '看看 Pro 支持者');
   assert.ok(!/·/.test(await text(p, '#acct-login .acct-fine')), 'no dangling separator in .acct-fine');
   assert.equal(await p.locator('#card-toggle').count(), 0);
@@ -3155,12 +3243,48 @@ check('account sign-in mode tabs: reversible #vip hash sync, clean footer, mid-O
   await p.waitForSelector('#card-field', { state: 'hidden' });
   assert.equal(await p.getAttribute('#tab-signin', 'aria-selected'), 'true');
   assert.equal(await p.getAttribute('#tab-vip', 'aria-selected'), 'false');
+  assert.equal(await p.getAttribute('#tab-signin', 'tabindex'), '0');
+  assert.equal(await p.getAttribute('#tab-vip', 'tabindex'), '-1');
+  assert.equal(await p.getAttribute('#login-form', 'aria-labelledby'), 'tab-signin');
   assert.equal(await p.evaluate(() => location.hash), '');
   assert.ok(await p.locator('#login-next').isVisible());
   assert.ok(await p.locator('#login-free').isVisible());
+  // Keyboard navigation: ArrowRight, Home, End, and ArrowLeft keep selection, roving tabindex, panel label, and focus in sync
+  await p.focus('#tab-signin');
+  await p.keyboard.press('ArrowRight');
+  await p.waitForSelector('#card-field:not([hidden])');
+  assert.equal(await p.evaluate(() => document.activeElement?.id), 'tab-vip');
+  assert.equal(await p.getAttribute('#tab-vip', 'aria-selected'), 'true');
+  assert.equal(await p.getAttribute('#tab-vip', 'tabindex'), '0');
+  assert.equal(await p.getAttribute('#tab-signin', 'tabindex'), '-1');
+  assert.equal(await p.getAttribute('#login-form', 'aria-labelledby'), 'tab-vip');
+  await p.keyboard.press('Home');
+  await p.waitForSelector('#card-field', { state: 'hidden' });
+  assert.equal(await p.evaluate(() => document.activeElement?.id), 'tab-signin');
+  assert.equal(await p.getAttribute('#tab-signin', 'aria-selected'), 'true');
+  assert.equal(await p.getAttribute('#tab-signin', 'tabindex'), '0');
+  assert.equal(await p.getAttribute('#tab-vip', 'tabindex'), '-1');
+  assert.equal(await p.getAttribute('#login-form', 'aria-labelledby'), 'tab-signin');
+  await p.keyboard.press('End');
+  await p.waitForSelector('#card-field:not([hidden])');
+  assert.equal(await p.evaluate(() => document.activeElement?.id), 'tab-vip');
+  assert.equal(await p.getAttribute('#tab-vip', 'aria-selected'), 'true');
+  assert.equal(await p.getAttribute('#tab-vip', 'tabindex'), '0');
+  assert.equal(await p.getAttribute('#tab-signin', 'tabindex'), '-1');
+  assert.equal(await p.getAttribute('#login-form', 'aria-labelledby'), 'tab-vip');
+  await p.keyboard.press('ArrowLeft');
+  await p.waitForSelector('#card-field', { state: 'hidden' });
+  assert.equal(await p.evaluate(() => document.activeElement?.id), 'tab-signin');
+  assert.equal(await p.getAttribute('#tab-signin', 'aria-selected'), 'true');
+  assert.equal(await p.getAttribute('#tab-signin', 'tabindex'), '0');
+  assert.equal(await p.getAttribute('#tab-vip', 'tabindex'), '-1');
+  assert.equal(await p.getAttribute('#login-form', 'aria-labelledby'), 'tab-signin');
   await p.reload({ waitUntil: 'domcontentloaded' });
   await p.waitForSelector('#acct-login:not([hidden])');
   assert.equal(await p.getAttribute('#tab-signin', 'aria-selected'), 'true');
+  assert.equal(await p.getAttribute('#tab-signin', 'tabindex'), '0');
+  assert.equal(await p.getAttribute('#tab-vip', 'tabindex'), '-1');
+  assert.equal(await p.getAttribute('#login-form', 'aria-labelledby'), 'tab-signin');
   assert.ok(await p.locator('#card-field').isHidden());
   // Mid-OTP: mode tabs are disabled and re-enabled on Change email
   await p.fill('#login-email', 'tabs-e2e@example.com');
@@ -3173,6 +3297,69 @@ check('account sign-in mode tabs: reversible #vip hash sync, clean footer, mid-O
   await p.waitForSelector('#code-field', { state: 'hidden' });
   assert.ok(await p.locator('#tab-signin').isEnabled());
   assert.ok(await p.locator('#tab-vip').isEnabled());
+  assert.equal(await p.getAttribute('#tab-signin', 'tabindex'), '0');
+  assert.equal(await p.getAttribute('#tab-vip', 'tabindex'), '-1');
+  await finish(p);
+});
+
+check('account sign-in return URL: strips lang so language switch survives while keeping other query params and hash', async () => {
+  // 1) lang as the only query param: no dangling ? in ?next= or after OTP redirect, and switching to zh persists
+  let p = await open();
+  await go(p, '/index.html?lang=en');
+  await p.waitForFunction(() => document.documentElement.lang === 'en' && !document.documentElement.dataset.i18n);
+  await p.click('#cr-acct');
+  await p.waitForSelector('#cr-acct-pop:not([hidden])');
+  const bareNext = new URL(await p.locator('#cr-acct-pop .cr-ap-go').evaluate((a) => a.href)).searchParams.get('next');
+  assert.equal(bareNext, '/index.html', 'lang-only query param is stripped with no dangling ?');
+  await Promise.all([p.waitForNavigation({ waitUntil: 'networkidle' }), p.click('#cr-acct-pop .cr-ap-go')]);
+  await p.waitForSelector('#acct-login:not([hidden])');
+  await Promise.all([p.waitForNavigation({ waitUntil: 'networkidle' }), p.click('#cr-lang')]);
+  await p.waitForSelector('#acct-login:not([hidden])');
+  assert.equal(await p.evaluate(() => localStorage.getItem('chemhub-lang')), 'zh');
+  await p.fill('#login-email', 'lang-return-bare@example.com');
+  await p.click('#login-btn');
+  await p.waitForFunction(() => document.getElementById('login-code').value.length === 6, null, { timeout: 10000 });
+  await Promise.all([p.waitForNavigation({ waitUntil: 'networkidle' }), p.click('#login-btn')]);
+  const bareLanded = await p.evaluate(() => ({ href: location.href, path: location.pathname, search: location.search, hash: location.hash, docLang: document.documentElement.lang, savedLang: localStorage.getItem('chemhub-lang') }));
+  assert.equal(bareLanded.path, '/index.html');
+  assert.equal(bareLanded.search, '', 'return URL omits lang with no dangling ?');
+  assert.ok(!bareLanded.href.includes('?'), 'no dangling ? in return URL');
+  assert.equal(bareLanded.savedLang, 'zh');
+  assert.equal(bareLanded.docLang, 'zh-CN');
+  await finish(p);
+
+  // 2) non-lang query params + #hash survive via #cr-acct, and manually shared ?next= with multiple lang params is normalized by safeNext()
+  p = await open();
+  await go(p, '/index.html?lang=en&q=aspirin#contents');
+  await p.waitForFunction(() => document.documentElement.lang === 'en' && !document.documentElement.dataset.i18n);
+  await p.click('#cr-acct');
+  await p.waitForSelector('#cr-acct-pop:not([hidden])');
+  const keptNext = new URL(await p.locator('#cr-acct-pop .cr-ap-go').evaluate((a) => a.href)).searchParams.get('next');
+  assert.equal(keptNext, '/index.html?q=aspirin#contents');
+  await Promise.all([p.waitForNavigation({ waitUntil: 'networkidle' }), p.click('#cr-acct-pop .cr-ap-go')]);
+  await p.waitForSelector('#acct-login:not([hidden])');
+  await Promise.all([p.waitForNavigation({ waitUntil: 'networkidle' }), p.click('#cr-lang')]);
+  await p.waitForSelector('#acct-login:not([hidden])');
+  await p.fill('#login-email', 'lang-return-params@example.com');
+  await p.click('#login-btn');
+  await p.waitForFunction(() => document.getElementById('login-code').value.length === 6, null, { timeout: 10000 });
+  await Promise.all([p.waitForNavigation({ waitUntil: 'networkidle' }), p.click('#login-btn')]);
+  const keptLanded = await p.evaluate(() => ({ path: location.pathname, search: location.search, hash: location.hash, docLang: document.documentElement.lang, savedLang: localStorage.getItem('chemhub-lang') }));
+  assert.equal(keptLanded.path, '/index.html');
+  assert.equal(keptLanded.search, '?q=aspirin');
+  assert.equal(keptLanded.hash, '#contents');
+  assert.equal(keptLanded.savedLang, 'zh');
+  assert.equal(keptLanded.docLang, 'zh-CN');
+
+  // Manually shared ?next= with multiple lang params is also stripped on signed-in refresh() redirect
+  await go(p, '/pro/account.html?next=%2Findex.html%3Flang%3Den%26q%3Dwater%26lang%3Dzh%23contents');
+  await p.waitForFunction(() => location.pathname === '/index.html');
+  const manualLanded = await p.evaluate(() => ({ path: location.pathname, search: location.search, hash: location.hash, docLang: document.documentElement.lang, savedLang: localStorage.getItem('chemhub-lang') }));
+  assert.equal(manualLanded.path, '/index.html');
+  assert.equal(manualLanded.search, '?q=water');
+  assert.equal(manualLanded.hash, '#contents');
+  assert.equal(manualLanded.savedLang, 'zh');
+  assert.equal(manualLanded.docLang, 'zh-CN');
   await finish(p);
 });
 

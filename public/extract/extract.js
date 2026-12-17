@@ -8,6 +8,7 @@
   const app = document.getElementById('ex');
   if (!X || !app) return;
   const en = document.documentElement.lang === 'en';
+  if (en) document.title = 'Literature Extractor · Reactions, Conditions & Yields from Figures · MolAstria';
   const L = (zh, e) => (en ? e : zh);
   const STORE = 'molastria-extract';
   const PDFJS = 'https://cdn.jsdelivr.net/npm/pdfjs-dist@6.4.299/build/';
@@ -210,7 +211,7 @@
       // the site path of the account service answers in Chinese only (data.error); the English line is made here
       const zh = String(data.error?.message_zh || data.error?.message || data.error || `HTTP ${res.status}`);
       const enMsg = data.error?.message_zh ? data.error.message : O ? O.errorEn(res.status, zh) : zh;
-      throw Object.assign(new Error(zh), { status: res.status, en: enMsg });
+      throw Object.assign(new Error(zh), { status: res.status, en: enMsg, retryAfter: res.headers.get('Retry-After') });
     }
     return data;
   }
@@ -269,13 +270,21 @@
   /** Submit one job to the computer and wait for it (minutes is how long to wait); returns the finished job. */
   async function runJob(req, name, signal, say, minutes = 5) {
     let r = await umaCall('/uma/jobs', { method: 'POST', body: JSON.stringify(req), signal });
-    const until = Date.now() + minutes * 60 * 1000;
-    while (r.status !== 'done' && r.status !== 'error') {
-      say?.(r.status === 'running' ? L(`${name} 正在识别结构…`, `${name} is reading the structures…`) : L(`${name} 排队中，前面还有 ${Math.max(0, (r.position || 1) - 1)} 个任务…`, `${name}: queued, ${Math.max(0, (r.position || 1) - 1)} jobs ahead…`));
-      if (Date.now() > until) throw new Error(L(`${name} 等了 ${minutes} 分钟还没结果。`, `No answer from ${name} after ${minutes} minutes.`));
-      await sleep(1200, signal);
-      r = await umaCall(`/uma/jobs/${r.id}`, { signal });
-    }
+    r = await window.MolAstriaUmaPoll.pollJob({
+      initialJob: r,
+      jobId: r.id,
+      fetchJob: () => umaCall(`/uma/jobs/${r.id}`, { signal }),
+      initialIntervalMs: 1200,
+      maxIntervalMs: 30000,
+      timeoutMs: minutes * 60 * 1000,
+      timeoutError: () => new Error(L(`${name} 等了 ${minutes} 分钟还没结果。`, `No answer from ${name} after ${minutes} minutes.`)),
+      signal,
+      onUpdate: (j) => say?.(j.status === 'running' ? L(`${name} 正在识别结构…`, `${name} is reading the structures…`) : L(`${name} 排队中，前面还有 ${Math.max(0, (j.position || 1) - 1)} 个任务…`, `${name}: queued, ${Math.max(0, (j.position || 1) - 1)} jobs ahead…`)),
+      onRateLimit: (waitMs) => {
+        const s = Math.max(1, Math.ceil(waitMs / 1000));
+        say?.(L(`${name} 查询频率受限，${s} 秒后继续查询…`, `${name}: rate limited, checking again in ${s} s…`));
+      },
+    });
     if (r.status === 'error') throw new Error(r.error || L(`${name} 识别失败。`, `${name} failed.`));
     return r;
   }

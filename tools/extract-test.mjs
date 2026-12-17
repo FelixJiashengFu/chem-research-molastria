@@ -347,3 +347,35 @@ test('the sample figure is up to date and says its yields are made up', { skip: 
   const run = spawnSync(process.execPath, [`${ROOT}tools/extract-sample.mjs`, '--check'], { encoding: 'utf8' });
   assert.equal(run.status, 0, run.stderr);
 });
+
+test('document.title: English mode sets a clean English title, Chinese mode keeps the static title', () => {
+  const src = readFileSync(`${ROOT}public/extract/extract.js`, 'utf8');
+  const staticTitle = readFileSync(`${ROOT}public/extract/index.html`, 'utf8').match(/<title>([^<]+)<\/title>/)?.[1];
+  assert.ok(staticTitle);
+  const runTitle = (lang) => {
+    const STOP = Symbol('stop');
+    const doc = {
+      title: staticTitle,
+      documentElement: { lang },
+      getElementById: (id) => (id === 'ex' ? {} : null),
+      createElement: () => { throw STOP; },
+    };
+    const win = { MolAstriaExtract: X, MOLASTRIA_EXTRACT_DEMO: DEMO, addEventListener: () => { throw STOP; } };
+    try {
+      vm.runInNewContext(src, {
+        window: win,
+        document: doc,
+        localStorage: { getItem: () => '{}', setItem: () => {} },
+      });
+    } catch (e) {
+      if (e !== STOP) throw e;
+    }
+    return doc.title;
+  };
+  const enTitle = runTitle('en');
+  assert.equal(enTitle, 'Literature Extractor · Reactions, Conditions & Yields from Figures · MolAstria');
+  assert.doesNotMatch(enTitle, /[\u4e00-\u9fff]/);
+  const parts = enTitle.split(' · ');
+  assert.equal(new Set(parts).size, parts.length, `duplicate title segments: ${enTitle}`);
+  assert.equal(runTitle('zh-CN'), staticTitle);
+});

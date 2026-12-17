@@ -17,11 +17,11 @@
     news: { primary: 'news 新闻 最新 研究进展', secondary: 'material 材料 mof 金属有机框架 多孔 porous qubit 量子传感 quantum sensing epr odmr 自旋 spin' },
     hub: 'forum community papers',
     chat: 'chat room discuss talk live 聊天 讨论 房间 实时 交流 提问',
-    manual: 'handbook guide 手册',
-    chemistry: { primary: 'chemistry 化学 学科 inorganic 无机 organic 有机 physical 物理化学 analytical 分析 structural 结构 computational 计算 coordination 配位 金属有机 organometallic electrochemistry 电化学 polymer 高分子 biochemistry 生物化学 environmental 环境 nuclear 核化学 放射化学 chemical engineering 化工 化学工程 course 课程 大学', secondary: 'materials 材料' },
-    videos: 'video youtube bilibili course',
-    programming: 'python fortran c++ julia code language 编程 语言',
-    learn: 'tutor ai 家教',
+    manual: 'handbook guide beginner getting started intro 手册 入门',
+    chemistry: { primary: 'chemistry 化学 学科 inorganic 无机 organic 有机 physical 物理化学 analytical 分析 structural 结构 computational 计算 coordination 配位 金属有机 organometallic electrochemistry 电化学 polymer 高分子 biochemistry 生物化学 environmental 环境 nuclear 核化学 放射化学 chemical engineering 化工 化学工程 course 课程 大学 beginner getting started intro 入门', secondary: 'materials 材料' },
+    videos: 'video youtube bilibili course beginner getting started intro 入门',
+    programming: { primary: 'python fortran c++ julia code language 编程 语言', secondary: 'beginner' },
+    learn: 'tutor ai beginner getting started intro 家教 入门',
     me: 'me my progress streak dashboard 打卡 进度 我的 学习记录 目标',
     review: 'anki flashcard fsrs',
     qchem: 'game 游戏 calculator 3d vsepr chirality 手性 miller 密勒 bloch',
@@ -30,7 +30,7 @@
     quantum: 'quantum 量子',
     fundamental: 'fundamental science physics',
     nmr: 'nmr 核磁 核磁共振 mri 磁共振 spectroscopy 波谱 谱学 化学位移 chemical shift cosy noesy hsqc mas dnp 超极化 固体核磁 弛豫 nmrium 处理谱图 jcamp bruker fid 相位 积分 峰 解谱 逐步 讲解 walkthrough 结构解析 structure elucidation',
-    spectra: 'spectra spectrum 谱图 谱 光谱 波谱 分析方法 仪器分析 红外 ir ftir 拉曼 raman 紫外 uv vis 荧光 质谱 ms gcms gc-ms lcms lc-ms maldi esi 色谱 hplc gc 气相 液相 xrd 衍射 xps xrf 顺磁 epr 穆斯堡尔 热重 tga dsc 循环伏安 cv 阻抗 eis icp 原子吸收 圆二色 同位素 isotope massbank 解谱 冷冻电镜 cryo-em 电镜 sem tem eds 蛋白质核磁 hsqc cosy hmbc 测序 sanger 凝胶电泳 sds-page 氢氘交换 hdx 高分子 polymer 立构 光散射 mals 黏度 超速离心 auc 热迁移 dsf 练习 练习题 practice chmd11 解谱练习',
+    spectra: 'spectra spectrum gallery 谱图 谱 光谱 波谱 分析方法 仪器分析 红外 ir ftir 拉曼 raman 紫外 uv vis 荧光 质谱 ms gcms gc-ms lcms lc-ms maldi esi 色谱 hplc gc 气相 液相 xrd 衍射 xps xrf 顺磁 epr 穆斯堡尔 热重 tga dsc 循环伏安 cv 阻抗 eis icp 原子吸收 圆二色 同位素 isotope massbank 解谱 冷冻电镜 cryo-em 电镜 sem tem eds 蛋白质核磁 hsqc cosy hmbc 测序 sanger 凝胶电泳 sds-page 氢氘交换 hdx 高分子 polymer 立构 光散射 mals 黏度 超速离心 auc 热迁移 dsf 练习 练习题 practice chmd11 解谱练习',
     macro: 'thermodynamics statistical mechanics fluid 热力学 统计力学 流体力学 熵 entropy navier stokes lattice boltzmann 格子 kac ising q2r 元胞自动机 phase transition 相变 critical 临界 临界指数 critical exponent renormalization renormalisation 重整化 重整化群 universality 普适性 landau monte carlo 蒙特卡罗 wolff kadanoff wilson cellular automaton landauer 黑洞 black hole',
     optics: 'optics 光学 光 light wave 波动 干涉 interference 衍射 diffraction 单缝 双缝 slit young 杨氏 光栅 grating 菲涅耳 fresnel 夫琅禾费 fraunhofer 艾里斑 airy 瑞利 rayleigh 布拉格 bragg x射线 xrd 偏振 polarization polarisation 布儒斯特 brewster jones 透镜 lens 像差 aberration 光纤 fiber 傅里叶光学 fourier 阿贝 abbe 相衬 phase contrast 全息 hologram 超分辨 super-resolution 惠更斯 huygens 迈克耳孙 michelson 相干 coherence 薄膜 thin film',
     quasi: 'quasiparticle quasiparticles 准粒子 元激发 elementary excitation 声子 phonon 晶格振动 lattice vibration 空穴 hole 有效质量 effective mass 费米液体 fermi liquid landau 重费米子 heavy fermion 磁振子 magnon 自旋波 spin wave 激子 exciton rydberg 极化子 polaron frohlich feynman 等离激元 plasmon 极化激元 polariton 库珀对 cooper pair bcs bogoliubov 超导 superconductivity 任意子 anyon majorana kitaev 分数量子霍尔 fractional quantum hall arpes 光电子能谱 debye 热容 heat capacity 热导率 thermal conductivity 中子散射 neutron scattering phonopy',
@@ -96,6 +96,28 @@
       de: 'Six-language interactive dial tracing a century of exchange–correlation functionals',
     },
   };
+
+  // Utility destinations indexed in Ctrl+K search without altering the five academic GROUPS.
+  const UTILITY_ITEMS = [
+    {
+      id: 'account',
+      path: 'pro/account.html',
+      zh: '我的账号',
+      en: 'My Account',
+      dz: '登录、云同步、API key、每周精选订阅与套餐管理',
+      de: 'Sign in, cloud sync, API keys, Weekly Picks email and plan management',
+      keywords: 'account login signin sign in sign-in log in auth email code vip sync api key billing 账号 账户 登录 登陆 退出 注册 会员 同步 账单 个人中心',
+    },
+    {
+      id: 'pro',
+      path: 'pro/index.html',
+      zh: 'MolAstria Pro',
+      en: 'MolAstria Pro',
+      dz: 'Pro 支持者套餐、AI 托管额度、在线模型次数与课题组方案',
+      de: 'Pro supporter plans, hosted AI allowance, online model runs and lab plans',
+      keywords: 'pro pricing plan plans subscribe subscription supporter upgrade lab vip billing membership 订阅 会员 套餐 价格 付费 支持者 升级 课题组',
+    },
+  ];
 
   const pinIcon = '<svg width="14" height="14" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.9" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true"><path d="M9 4h6l-1 6 3 3H7l3-3-1-6Z"/><path d="M12 16v4.5"/></svg>';
   const GLYPH = {
@@ -312,10 +334,16 @@
     const norm = (s) => String(s).toLowerCase().replace(/\s+/g, ' ').trim();
     const groupLabel = new Map(GROUPS.map((g) => [g.id, en ? g.en : g.zh]));
     const escRe = (s) => s.replace(/[.*+?^${}()|[\]\\]/g, '\\$&');
-    const wordRe = (term) => (term && /[a-z0-9]/i.test(term) ? new RegExp(`(?:^|[^a-z0-9])${escRe(term)}(?=$|[^a-z0-9])`) : null);
+    const isLatin = (term) => !!term && /[a-z0-9]/i.test(term);
+    const wordRe = (term) => (isLatin(term) ? new RegExp(`(?:^|[^a-z0-9])${escRe(term)}(?=$|[^a-z0-9])`) : null);
+    const prefixRe = (term) => (isLatin(term) ? new RegExp(`(?:^|[^a-z0-9])${escRe(term)}`) : null);
     const hasWord = (text, term, re) => {
       if (!text || !term) return false;
       return re ? re.test(text) : text.includes(term);
+    };
+    const hasPrefix = (text, term, pRe) => {
+      if (!text || !term) return false;
+      return pRe ? pRe.test(text) : text.includes(term);
     };
     const splitKw = (entry) => {
       const primary = norm(typeof entry === 'string' ? entry : (entry?.primary || ''));
@@ -390,11 +418,36 @@
             });
           }
         }
+        for (const u of UTILITY_ITEMS) {
+          const id = norm(u.id);
+          const title = norm(en ? u.en : u.zh);
+          const altTitle = norm(en ? u.zh : u.en);
+          const kw = splitKw(u.keywords);
+          const desc = norm(en ? u.de : u.dz);
+          const altDesc = norm(en ? u.dz : u.de);
+          const hay = [id, title, altTitle, desc, altDesc, kw.primary, kw.secondary].filter(Boolean).join(' ');
+          searchIndex.push({
+            kind: 'utility',
+            x: { id: u.id, path: u.path, zh: u.zh, en: u.en, dz: u.dz, de: u.de, fresh: 0, group: '' },
+            catalogIdx: searchIndex.length,
+            id,
+            title,
+            altTitle,
+            subs: [],
+            primaryKw: kw.primary,
+            primaryKwTokens: kw.primaryTokens,
+            secondaryKw: kw.secondary,
+            secondaryKwTokens: kw.secondaryTokens,
+            desc,
+            altDesc,
+            hay,
+          });
+        }
       }
       return searchIndex;
     };
-    function scoreItem(rec, q, words, qRe, wordRes) {
-      if (!words.every((w) => rec.hay.includes(w))) return { score: 0, tier: 0 };
+    function scoreItem(rec, q, words, qRe, wordRes, qPRe, wordPRes) {
+      if (!words.every((w, i) => hasPrefix(rec.hay, w, wordPRes[i]))) return { score: 0, tier: 0 };
       let tier = 0;
       // Whole-query tier scoring (higher tier = stronger match specificity)
       if ((rec.id && rec.id === q) || rec.title === q) tier = 1000;
@@ -403,41 +456,41 @@
       else if (rec.id && rec.id.startsWith(q)) tier = 600;
       else if (rec.altTitle.startsWith(q)) tier = hasWord(rec.altTitle, q, qRe) ? 550 : 500;
       else if (hasWord(rec.title, q, qRe)) tier = 450;
-      else if (rec.title.includes(q)) tier = 350;
+      else if (hasPrefix(rec.title, q, qPRe)) tier = 350;
       else if (hasWord(rec.altTitle, q, qRe)) tier = 320;
-      else if (rec.altTitle.includes(q)) tier = 250;
+      else if (hasPrefix(rec.altTitle, q, qPRe)) tier = 250;
       else if (rec.subs.some((u) => u.main === q || u.alt === q || u.main.startsWith(q) || u.alt.startsWith(q))) tier = 220;
       else if (rec.kind === 'sub' && (rec.parentId === q || rec.parentTitle === q || rec.parentAltTitle === q)) tier = 200;
-      else if (rec.subs.some((u) => u.main.includes(q) || u.alt.includes(q))) tier = 180;
+      else if (rec.subs.some((u) => hasPrefix(u.main, q, qPRe) || hasPrefix(u.alt, q, qPRe))) tier = 180;
       else if (rec.primaryKwTokens.includes(q) || hasWord(rec.primaryKw, q, qRe)) tier = 160;
       else if (rec.kind === 'sub' && (rec.parentTitle.startsWith(q) || rec.parentAltTitle.startsWith(q) || rec.parentId.startsWith(q))) tier = 130;
-      else if (rec.primaryKw.includes(q)) tier = 110;
+      else if (hasPrefix(rec.primaryKw, q, qPRe)) tier = 110;
       else if (rec.secondaryKwTokens.includes(q) || hasWord(rec.secondaryKw, q, qRe)) tier = 95;
-      else if (rec.kind === 'sub' && (rec.parentTitle.includes(q) || rec.parentAltTitle.includes(q))) tier = 80;
-      else if (rec.secondaryKw.includes(q)) tier = 65;
+      else if (rec.kind === 'sub' && (hasPrefix(rec.parentTitle, q, qPRe) || hasPrefix(rec.parentAltTitle, q, qPRe))) tier = 80;
+      else if (hasPrefix(rec.secondaryKw, q, qPRe)) tier = 65;
       else if (hasWord(rec.desc, q, qRe) || hasWord(rec.altDesc, q, qRe)) tier = 45;
-      else if (rec.desc.includes(q) || rec.altDesc.includes(q)) tier = 20;
+      else if (hasPrefix(rec.desc, q, qPRe) || hasPrefix(rec.altDesc, q, qPRe)) tier = 20;
       let s = tier;
       // Per-word scoring for multi-word and partial matches
       for (let i = 0; i < words.length; i++) {
-        const w = words[i], wRe = wordRes[i];
+        const w = words[i], wRe = wordRes[i], wPRe = wordPRes[i];
         if (rec.id && rec.id === w) s += 120;
         if (hasWord(rec.title, w, wRe)) s += 100;
         else if (rec.title.startsWith(w)) s += 80;
-        else if (rec.title.includes(w)) s += 60;
+        else if (hasPrefix(rec.title, w, wPRe)) s += 60;
         if (hasWord(rec.altTitle, w, wRe)) s += 85;
-        else if (rec.altTitle.includes(w)) s += 50;
-        if (rec.subs.some((u) => u.main.includes(w) || u.alt.includes(w))) s += 45;
+        else if (hasPrefix(rec.altTitle, w, wPRe)) s += 50;
+        if (rec.subs.some((u) => hasPrefix(u.main, w, wPRe) || hasPrefix(u.alt, w, wPRe))) s += 45;
         if (rec.kind === 'sub') {
           if (rec.parentId === w || hasWord(rec.parentTitle, w, wRe) || hasWord(rec.parentAltTitle, w, wRe)) s += 40;
-          else if (rec.parentTitle.includes(w) || rec.parentAltTitle.includes(w)) s += 20;
+          else if (hasPrefix(rec.parentTitle, w, wPRe) || hasPrefix(rec.parentAltTitle, w, wPRe)) s += 20;
         }
         if (rec.primaryKwTokens.includes(w) || hasWord(rec.primaryKw, w, wRe)) s += 35;
-        else if (rec.primaryKw.includes(w)) s += 18;
+        else if (hasPrefix(rec.primaryKw, w, wPRe)) s += 18;
         else if (rec.secondaryKwTokens.includes(w) || hasWord(rec.secondaryKw, w, wRe)) s += 15;
-        else if (rec.secondaryKw.includes(w)) s += 8;
-        if (rec.desc.includes(w)) s += 6;
-        else if (rec.altDesc.includes(w)) s += 3;
+        else if (hasPrefix(rec.secondaryKw, w, wPRe)) s += 8;
+        if (hasPrefix(rec.desc, w, wPRe)) s += 6;
+        else if (hasPrefix(rec.altDesc, w, wPRe)) s += 3;
       }
       return { score: s, tier };
     }
@@ -452,7 +505,9 @@
         const subDesc = (en ? x.de : x.dz) || (en ? `Sub-page of ${parentName}` : `${parentName} · 子页面`);
         return `<div class="cr-cell cr-rank-cell cr-rank-sub" data-id="${x.parentId}" data-sub="${x.parentId}"><a class="cr-item${isTop ? ' cr-hit' : ''}" href="${link(x.path)}" data-id="${x.parentId}" data-sub="${x.parentId}" data-sub-path="${esc(x.path)}"${isCurrentSub(x.path) ? ' aria-current="page"' : ''}><span class="cr-rank-main"><span class="cr-item-t"><span class="cr-rank-name">${esc(name(x))}</span><span class="cr-parent-tag">${esc(parentName)}</span><span class="cr-grp-tag">${groupLabel.get(x.group) || ''}</span></span><span class="cr-item-d">${esc(subDesc)}</span></span><kbd class="cr-enter-hint" aria-hidden="true">Enter ↵</kbd></a></div>`;
       }
-      return `<div class="cr-cell cr-rank-cell" data-id="${x.id}"><a class="cr-item${isTop ? ' cr-hit' : ''}" href="${link(x.path)}" data-id="${x.id}"${x.id === curId ? ' aria-current="page"' : ''}><span class="cr-rank-main"><span class="cr-item-t"><span class="cr-rank-name">${name(x)}</span>${fresh(x)}<span class="cr-grp-tag">${groupLabel.get(x.group) || ''}</span></span><span class="cr-item-d">${en ? x.de : x.dz}</span></span><kbd class="cr-enter-hint" aria-hidden="true">Enter ↵</kbd></a></div>`;
+      const tag = rec.kind === 'utility' ? L('账号', 'Account') : (groupLabel.get(x.group) || '');
+      const active = rec.kind === 'utility' ? isCurrentSub(x.path) : x.id === curId;
+      return `<div class="cr-cell cr-rank-cell" data-id="${x.id}"><a class="cr-item${isTop ? ' cr-hit' : ''}" href="${link(x.path)}" data-id="${x.id}"${active ? ' aria-current="page"' : ''}><span class="cr-rank-main"><span class="cr-item-t"><span class="cr-rank-name">${name(x)}</span>${fresh(x)}${tag ? `<span class="cr-grp-tag">${tag}</span>` : ''}</span><span class="cr-item-d">${en ? x.de : x.dz}</span></span><kbd class="cr-enter-hint" aria-hidden="true">Enter ↵</kbd></a></div>`;
     };
     const handoffRow = ({ kind, href, icon, title, desc, tag, active: isHit, compact: isCompact }) => `<div class="cr-cell cr-rank-cell cr-handoff-cell${isCompact ? ' cr-handoff-compact' : ''}"><a class="cr-item cr-handoff-item${isHit ? ' cr-hit' : ''}" href="${href}" data-handoff="${kind}"><span class="cr-handoff-ic" aria-hidden="true">${icon}</span><span class="cr-rank-main"><span class="cr-item-t"><span class="cr-rank-name">${title}</span></span>${desc ? `<span class="cr-item-d">${desc}</span>` : ''}</span><span class="cr-handoff-meta">${tag ? `<span class="cr-grp-tag">${tag}</span>` : ''}<kbd class="cr-enter-hint" aria-hidden="true">Enter ↵</kbd><i class="ico-ext ico-right cr-handoff-arrow" aria-hidden="true"></i></span></a></div>`;
     const handoffRows = (rawQ, empty) => {
@@ -519,9 +574,11 @@
       }
       const qRe = wordRe(q);
       const wordRes = words.map(wordRe);
+      const qPRe = prefixRe(q);
+      const wordPRes = words.map(prefixRe);
       const hits = [];
       for (const rec of getSearchIndex()) {
-        const { score, tier } = scoreItem(rec, q, words, qRe, wordRes);
+        const { score, tier } = scoreItem(rec, q, words, qRe, wordRes, qPRe, wordPRes);
         if (score > 0) hits.push({ rec, score, tier });
       }
       hits.sort((a, b) => b.score - a.score || b.tier - a.tier || a.rec.catalogIdx - b.rec.catalogIdx);
@@ -1009,7 +1066,13 @@
     function fillAcct() {
       const a = readAccount();
       if (!a) {
-        const here = /^https?:$/.test(location.protocol) && !/\/pro\/account\.html$/.test(location.pathname) ? location.pathname + location.search + location.hash : '';
+        let here = '';
+        if (/^https?:$/.test(location.protocol) && !/\/pro\/account\.html$/.test(location.pathname)) {
+          const sp = new URLSearchParams(location.search);
+          sp.delete('lang');
+          const qs = sp.toString();
+          here = location.pathname + (qs ? `?${qs}` : '') + location.hash;
+        }
         const signInHref = here ? `${link('pro/account.html')}?next=${encodeURIComponent(here)}` : link('pro/account.html');
         const desc = acctGuestDesc();
         acctPop.innerHTML = `<div class="cr-ap-head"><span class="cr-avatar cr-ghost" aria-hidden="true">${person}</span><div><b>${L('登录 MolAstria', 'Sign in to MolAstria')}</b><small>${desc}</small></div></div>`

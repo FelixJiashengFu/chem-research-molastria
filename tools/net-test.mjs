@@ -359,3 +359,91 @@ test('MolAstriaNet.build deduplicates strip() calls and indexes only entity-need
   assert.ok(win.__indexSizes.tokens < 20, `expected filtered tokenDocs (<20 keys), got ${win.__indexSizes.tokens}`);
   assert.ok(win.__indexSizes.han2 < 20, `expected filtered han2Docs (<20 keys), got ${win.__indexSizes.han2}`);
 });
+
+test('HAN2_TABLE distributes Han bigrams sharing a trailing character and keeps lookup tables hole-free', () => {
+  const src = readFileSync(new URL('hub/net-engine.js', root), 'utf8');
+  const indexCall = 'indexDocs(docs, titleHasHanArr, tagInfo, tagDocs, catDocs, normTagDocs, tokenDocs, han1Docs, han2Docs, docHanMask, docTokTitle, docTokTags, docTokBody, hasTokens, hasHan, hasNormTag);';
+  assert.ok(src.includes(indexCall), 'expected indexDocs() call');
+  const instrumented = src
+    .replace(
+      indexCall,
+      `(() => {
+        let han2Direct = 0, han2Collisions = 0, han2Holes = 0, tokHoles = 0;
+        for (let i = 0; i < HAN2_TABLE.length; i++) {
+          if (!(i in HAN2_TABLE)) han2Holes++;
+          else if (HAN2_TABLE[i] === TOK_COLLISION) han2Collisions++;
+          else if (HAN2_TABLE[i] !== null) han2Direct++;
+        }
+        for (let i = 0; i < TOK_TABLE.length; i++) {
+          if (!(i in TOK_TABLE)) tokHoles++;
+        }
+        window.__during = { han2Direct, han2Collisions, han2Holes, tokHoles, han2Size: han2Docs.size };
+      })(); ${indexCall}`,
+    )
+    .replace(
+      'return { dedupe, docs, entities: live,',
+      `(() => {
+        let han2NonNull = 0, han2Holes = 0, tokNonNull = 0, tokHoles = 0;
+        for (let i = 0; i < HAN2_TABLE.length; i++) {
+          if (!(i in HAN2_TABLE)) han2Holes++;
+          else if (HAN2_TABLE[i] !== null) han2NonNull++;
+        }
+        for (let i = 0; i < TOK_TABLE.length; i++) {
+          if (!(i in TOK_TABLE)) tokHoles++;
+          else if (TOK_TABLE[i] !== null) tokNonNull++;
+        }
+        window.__after = { han2NonNull, han2Holes, tokNonNull, tokHoles };
+      })(); return { dedupe, docs, entities: live,`,
+    );
+
+  const win = {};
+  new Function('window', instrumented)(win);
+  const bigrams = ['化学', '力学', '光学', '声学', '热学', '电学', '磁学', '数学', '药学', '医学'];
+  const items = bigrams.map((bg, i) => ({
+    id: `bg-${i}`,
+    title: `${bg}与 ORCA 研究`,
+    excerpt: `关于${bg}的计算方法`,
+    source: 'sobereva',
+    type: 'tutorial',
+    tags: [],
+  }));
+  const terms = { groups: bigrams.map((bg) => [bg]) };
+  const built = win.MolAstriaNet.build({ sources: [], items }, [], terms);
+
+  assert.equal(win.__during.han2Size, bigrams.length);
+  assert.equal(win.__during.han2Holes, 0, 'HAN2_TABLE must have zero holes during build');
+  assert.equal(win.__during.tokHoles, 0, 'TOK_TABLE must have zero holes during build');
+  // With multiplicative mixing, bigrams sharing trailing char '学' spread across distinct slots (old key & 4095 gave 0 direct slots).
+  assert.ok(win.__during.han2Direct >= 8, `expected >=8 direct HAN2_TABLE slots for shared-suffix bigrams, got ${win.__during.han2Direct}`);
+  assert.deepEqual(win.__after, { han2NonNull: 0, han2Holes: 0, tokNonNull: 0, tokHoles: 0 });
+  for (const bg of bigrams) {
+    assert.ok(built.entities.some((e) => e.name === bg && e.docs.size === 1), `expected entity match for ${bg}`);
+  }
+});
+
+test('MolAstriaNet.build cleans up lookup tables and hit context when matching throws', () => {
+  const src = readFileSync(new URL('hub/net-engine.js', root), 'utf8');
+  const instrumented = src
+    .replace(
+      'for (const d of pool) {',
+      'if (window.__failOnce) { window.__failOnce = false; throw new Error("injected match failure"); } for (const d of pool) {',
+    )
+    .replace(
+      'window.MolAstriaNet = { build, distance };',
+      'window.__inspectTables = () => ({ activeHitCtx, hanFlagsNonZero: HAN_FLAGS.reduce((n, v) => n + (v !== 0 ? 1 : 0), 0), han2NonNull: HAN2_TABLE.filter((v) => v !== null).length, tokNonNull: TOK_TABLE.filter((v) => v !== null).length }); window.MolAstriaNet = { build, distance };',
+    );
+  const win = { __failOnce: true };
+  new Function('window', instrumented)(win);
+  const data = {
+    sources: [],
+    items: [{ id: 'd1', title: 'Gaussian 量子化学教程', excerpt: 'DFT 计算', source: 'resdir', type: 'software', tags: [] }],
+  };
+  const terms = { groups: [['量子化学', 'quantum chemistry'], ['密度泛函', 'dft']] };
+
+  assert.throws(() => win.MolAstriaNet.build(data, [], terms), /injected match failure/);
+  assert.deepEqual(win.__inspectTables(), { activeHitCtx: null, hanFlagsNonZero: 0, han2NonNull: 0, tokNonNull: 0 });
+
+  const rebuilt = win.MolAstriaNet.build(data, [], terms);
+  assert.ok(rebuilt.entities.some((e) => e.name === '量子化学' && e.docs.size === 1));
+  assert.deepEqual(win.__inspectTables(), { activeHitCtx: null, hanFlagsNonZero: 0, han2NonNull: 0, tokNonNull: 0 });
+});

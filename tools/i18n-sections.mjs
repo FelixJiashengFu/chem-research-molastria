@@ -51,6 +51,7 @@ export const SECTION_SOURCES = {
   code: ["code/index.html", "code/code.js", "code/code-core.js", "code/cheminf.js", "code/cheminf-core.js", "code/quacc.js", "code/quacc-core.js", "code/phonon.js", "code/phonon-core.js", "viewer/mol3d.js", "viewer/sketch.js", "lab/chem.js"],
   chat: ["chat/index.html"],
   realms: ["physics-realms/index.html"],
+  me: ["me/index.html"],
 };
 
 /**
@@ -87,5 +88,6 @@ export function chunkForPage(relPath) {
   if (p.startsWith("code/")) return "code";
   if (p.startsWith("chat/")) return "chat";
   if (p.startsWith("physics-realms/")) return "realms";
+  if (p.startsWith("me/")) return "me";
   return null;
 }

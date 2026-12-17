@@ -1254,10 +1254,12 @@ export class Hub {
         for (const r of this.sql(`SELECT ${MSG_COLS} FROM msgs WHERE id IN (${marks(part)})`, ...part)) rows.set(r.id, r);
         for (const r of this.sql(`SELECT msg, reason FROM reports WHERE open = 1 AND reason <> '' AND msg IN (${marks(part)}) ORDER BY t`, ...part)) reasons.set(r.msg, [...(reasons.get(r.msg) || []), r.reason]);
       }
-      const reports = groups.filter((g) => rows.has(g.msg)).map((g) => {
-        const row = rows.get(g.msg);
-        return { id: g.msg, m: this.view([row], { real: true })[0], title: this.rooms().get(row.room)?.title ?? '', n: g.n, reasons: (reasons.get(g.msg) || []).slice(0, 20), t: g.t };
-      });
+      const listed = groups.filter((g) => rows.has(g.msg));
+      const listedRows = listed.map((g) => rows.get(g.msg));
+      const viewed = listedRows.length ? this.view(listedRows, { real: true }) : [];
+      const reports = listed.map((g, i) => ({
+        id: g.msg, m: viewed[i], title: this.rooms().get(listedRows[i].room)?.title ?? '', n: g.n, reasons: (reasons.get(g.msg) || []).slice(0, 20), t: g.t
+      }));
       // Written so that the partial index users_held answers it; a mute that has run out is left out here.
       const users = this.sql('SELECT uid, name, muted, banned FROM users WHERE (banned = 1 OR muted > 0) LIMIT 500')
         .filter((u) => u.banned || u.muted > t).map((u) => ({ uid: u.uid, name: u.name ?? null, muted: u.muted > t ? u.muted : 0, banned: !!u.banned }));

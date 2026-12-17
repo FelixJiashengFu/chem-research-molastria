@@ -207,10 +207,14 @@
     target.dataset.mwCanvas = '1';
     if (!target.hasAttribute('tabindex')) target.setAttribute('tabindex', '0');
 
+    const FOCUSABLE_DESCENDANTS = '[tabindex], button, a[href], [role="button"]';
     const applyLabel = (o) => {
       if (o.label != null) target.setAttribute('aria-label', pickLabel(o.label));
       else if (!target.getAttribute('aria-label')) target.setAttribute('aria-label', L('交互画布：可用方向键和下方按钮操作', 'Interactive canvas: use arrow keys or the buttons below'));
       if (o.role) target.setAttribute('role', o.role);
+      else if (target.getAttribute('role') === 'img' && typeof target.querySelector === 'function' && target.querySelector(FOCUSABLE_DESCENDANTS)) {
+        target.setAttribute('role', 'group');
+      }
     };
     applyLabel(cur);
 
