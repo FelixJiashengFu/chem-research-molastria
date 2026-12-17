@@ -11,7 +11,8 @@ const pub = new URL('../public/', import.meta.url);
 const readPub = (rel) => readFileSync(new URL(rel, pub), 'utf8');
 
 const win = {};
-new Function('window', readPub('atlas/content.js'))(win);
+new Function('window', readPub('atlas/resources.js'))(win);
+new Function('window', readPub('atlas/guides-zh.js'))(win);
 new Function('window', readPub('merged-data.js'))(win);
 
 const content = win.CHEMDB_CONTENT;

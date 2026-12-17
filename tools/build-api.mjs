@@ -45,7 +45,7 @@ const rows = (list) => list.map(([id, zh, e]) => ({ id, zh, en: e }));
 const tidy = (o) => Object.fromEntries(Object.entries(o).filter(([, v]) => v !== undefined));
 
 function resources() {
-  const { CHEMDB_CONTENT: c } = load('public/atlas/content.js');
+  const { CHEMDB_CONTENT: c } = load('public/atlas/resources.js');
   const cats = new Map();
   for (const r of c.resources) {
     const cat = cats.get(r.category_code) || { code: r.category_code, ...both(r.category), count: 0 };
@@ -203,7 +203,7 @@ function videos() {
 
 function terms() {
   const { MolAstriaTerms: t } = load('public/search-terms.js');
-  const { CHEMDB_CONTENT: c } = load('public/atlas/content.js');
+  const { CHEMDB_CONTENT: c } = load('public/atlas/resources.js');
   return {
     // No date of its own: it changes with the catalogue it serves.
     body: { updated: c.date, count: t.groups.length, items: t.groups.map((g) => ({ terms: g })) },
@@ -370,7 +370,7 @@ function llms(index) {
     '## Pages for people',
     '',
     ...index.endpoints.filter((e) => e.page !== `${SITE}/`).map((e) => `- [${e.title.en}](${e.page})`),
-    `- [Explainer handbook](${SITE}/manual/): ${load('public/atlas/content.js').CHEMDB_CONTENT.guides.length} chapters on how to choose and use these resources`,
+    `- [Explainer handbook](${SITE}/manual/): ${load('public/atlas/guides-zh.js').CHEMDB_CONTENT.guides.length} chapters on how to choose and use these resources`,
     `- [Online models](${SITE}/models/): machine-learned potentials (UMA, MACE, AIMNet2, ANI-2x), xTB, OpenMM protein MD and DBCata in the browser`,
     `- [All sections](${SITE}/#contents): every section of the site in five groups (discover, learn, explore, models & AI, tools), the same list as the header menu`,
     `- [Code Desk](${SITE}/code/): input files and output reading for quantum-chemistry programs, cheminformatics, quacc pipelines and crystal phonons`,

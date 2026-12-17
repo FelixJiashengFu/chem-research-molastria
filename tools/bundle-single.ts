@@ -30,7 +30,7 @@ const PAGES: Record<string, { file: string; title: string }> = {
   dance: { file: "dance/index.html", title: "Particle/Dance" },
   train: { file: "train/index.html", title: "训练 Agent" },
 };
-const DATA_FILES = new Set(["merged-data.js", "catalog-boot.js", "hub/data.js"]);
+const DATA_FILES = new Set(["merged-data.js", "catalog-boot.js", "hub/data.js", "atlas/resources.js", "atlas/guides-zh.js", "atlas/guides-en.js"]);
 const read = (path: string) => Deno.readTextFile(new URL(path, pub));
 const resolve = (from: string, ref: string) => new URL(ref, new URL(from, "https://x.invalid/")).pathname.slice(1);
 const favicon = `data:image/svg+xml;base64,${btoa(await read("favicon.svg"))}`;
@@ -55,7 +55,7 @@ const SHIM = `window.__CHEM_PAGE_CONFIG__ = __CHEM_CONFIG_PLACEHOLDER__;
   const currentFile = files[config.page];
   const address = {pathname:'/'+currentFile, search:config.search||'', hash:config.hash||''};
   window.__CHEM_LOCATION__ = address;
-  try { window.CHEMRESEARCH_DATA = window.CHEMRESEARCH_DATA || parent.CHEMRESEARCH_DATA; window.CHEMVIS_DATA = window.CHEMVIS_DATA || parent.CHEMVIS_DATA; } catch {}
+  try { window.CHEMRESEARCH_DATA = window.CHEMRESEARCH_DATA || parent.CHEMRESEARCH_DATA; window.CHEMVIS_DATA = window.CHEMVIS_DATA || parent.CHEMVIS_DATA; window.CHEMDB_CONTENT = window.CHEMDB_CONTENT || parent.CHEMDB_CONTENT; window.CHEMDB_GUIDES_EN = window.CHEMDB_GUIDES_EN || parent.CHEMDB_GUIDES_EN; } catch {}
   const route = () => ({page:config.page,search:address.search,hash:address.hash});
   const publish = () => parent.postMessage({type:'chem-state',route:route()},'*');
   window.__CHEM_HISTORY__ = {
@@ -182,8 +182,11 @@ for (const [key, p] of Object.entries(PAGES)) pages[key] = await bundlePage(p.fi
 const json = (path: string, name: string) => read(path).then((js) => js.replace(new RegExp(`^\\s*window\\.${name}\\s*=\\s*`), "").replace(/;\s*$/, ""));
 const merged = await json("merged-data.js", "CHEMRESEARCH_DATA");
 const hub = await json("hub/data.js", "CHEMVIS_DATA");
+const atlasResources = (await read("atlas/resources.js")).replace(/^[\s\S]*?Object\.assign\(window\.CHEMDB_CONTENT\s*\|\|\s*\{\},\s*/, "").replace(/\);\s*$/, "");
+const atlasGuidesZh = (await read("atlas/guides-zh.js")).replace(/^[\s\S]*?Object\.assign\(window\.CHEMDB_CONTENT\s*\|\|\s*\{\},\s*/, "").replace(/\);\s*$/, "");
+const atlasGuidesEn = (await read("atlas/guides-en.js")).replace(/^[\s\S]*?window\.CHEMDB_GUIDES_EN\s*=\s*/, "").replace(/;\s*$/, "");
 const english = (await read("i18n/en.js")).replace(/^\/\*[\s\S]*?\*\/\s*window\.CHEMHUB_I18N_EN\s*=\s*/, "").replace(/;\s*$/, "");
-JSON.parse(merged); JSON.parse(hub); JSON.parse(english);
+JSON.parse(merged); JSON.parse(hub); JSON.parse(atlasResources); JSON.parse(atlasGuidesZh); JSON.parse(atlasGuidesEn); JSON.parse(english);
 const embed = (s: string) => s.replace(/<\//g, "<\\/");
 
 const wrapper = `<!doctype html>
@@ -195,10 +198,15 @@ const wrapper = `<!doctype html>
 <body><div id="loading" role="status">正在打开 Integrated Chemical Research & Computing Foundry…</div><iframe id="site" title="Integrated Chemical Research & Computing Foundry" allow="clipboard-write"></iframe><noscript>请在浏览器中启用 JavaScript 后重新打开此文件。</noscript>
 <script type="application/json" id="data-merged">${embed(merged)}</script>
 <script type="application/json" id="data-hub">${embed(hub)}</script>
+<script type="application/json" id="data-atlas-resources">${embed(atlasResources)}</script>
+<script type="application/json" id="data-atlas-guides-zh">${embed(atlasGuidesZh)}</script>
+<script type="application/json" id="data-atlas-guides-en">${embed(atlasGuidesEn)}</script>
 <script type="application/json" id="data-en">${embed(english)}</script>
 <script>
 window.CHEMRESEARCH_DATA=JSON.parse(document.getElementById('data-merged').textContent);
 window.CHEMVIS_DATA=JSON.parse(document.getElementById('data-hub').textContent);
+window.CHEMDB_CONTENT=Object.assign(JSON.parse(document.getElementById('data-atlas-resources').textContent),JSON.parse(document.getElementById('data-atlas-guides-zh').textContent));
+window.CHEMDB_GUIDES_EN=JSON.parse(document.getElementById('data-atlas-guides-en').textContent);
 window.CHEMHUB_I18N_EN=JSON.parse(document.getElementById('data-en').textContent);
 const CHEM_PAGES=${JSON.stringify(pages).replace(/<\//g, "<\\/")};
 const TITLES=${JSON.stringify(Object.fromEntries(Object.entries(PAGES).map(([k, v]) => [k, v.title])))};

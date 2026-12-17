@@ -26,7 +26,8 @@ const load = (file: string) => {
   g.window = g;
   new Function(Deno.readTextFileSync(new URL(file, pub)))();
 };
-load("atlas/content.js");
+load("atlas/resources.js");
+load("atlas/guides-zh.js");
 load("merged-data.js");
 const content = (globalThis as any).CHEMDB_CONTENT;
 const data = (globalThis as any).CHEMRESEARCH_DATA;

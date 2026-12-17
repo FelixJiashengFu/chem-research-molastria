@@ -129,7 +129,7 @@ export function build() {
   // 讲解手册：一套 25 册的“丛书”，书脊统一
   const appJs = fs.readFileSync(path.join(ROOT, 'public/manual/app.js'), 'utf8');
   const zhLabels = JSON.parse(appJs.match(/const guideLabels = (\[[^\]]+\])/)[1].replace(/'/g, '"'));
-  const content = load('public/atlas/content.js', 'CHEMDB_CONTENT');
+  const content = load('public/atlas/guides-zh.js', 'CHEMDB_CONTENT');
   const enG = load('public/atlas/guides-en.js', 'CHEMDB_GUIDES_EN');
   if (zhLabels.length !== content.guides.length || enG.labels.length !== content.guides.length) throw new Error('讲解手册的章数对不上');
   const hb = { id: 'handbook', zh: 'MolAstria 讲解手册', en: 'The MolAstria Handbook', hint: T('本站自己写的 25 章，中英双语，点开就读', 'Our own 25 bilingual chapters; open one and start reading'), motif: 'star', series: 1, books: [] };

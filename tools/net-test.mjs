@@ -6,7 +6,7 @@ import { readFileSync } from 'node:fs';
 
 const root = new URL('../public/', import.meta.url);
 const window = {};
-for (const f of ['search-terms.js', 'atlas/content.js', 'merged-data.js', 'hub/net-engine.js', 'hub/net-misses.js']) new Function('window', readFileSync(new URL(f, root), 'utf8'))(window);
+for (const f of ['search-terms.js', 'atlas/guides-zh.js', 'merged-data.js', 'hub/net-engine.js', 'hub/net-misses.js']) new Function('window', readFileSync(new URL(f, root), 'utf8'))(window);
 const net = window.MolAstriaNet.build(window.CHEMRESEARCH_DATA, window.CHEMDB_CONTENT.guides, window.MolAstriaTerms);
 const names = (list) => list.map((x) => (x.entity || x).name);
 

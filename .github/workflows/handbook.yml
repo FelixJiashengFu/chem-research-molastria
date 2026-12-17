@@ -7,14 +7,16 @@ on:
   pull_request:
     branches: [main]
     paths:
-      - 'public/atlas/content.js'
+      - 'public/atlas/resources.js'
+      - 'public/atlas/guides-zh.js'
       - 'public/atlas/guides-en.js'
       - 'tools/handbook-calcs.py'
       - 'tools/handbook-test.mjs'
   push:
     branches: [main]
     paths:
-      - 'public/atlas/content.js'
+      - 'public/atlas/resources.js'
+      - 'public/atlas/guides-zh.js'
       - 'public/atlas/guides-en.js'
       - 'tools/handbook-calcs.py'
       - 'tools/handbook-test.mjs'
