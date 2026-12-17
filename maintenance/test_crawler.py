@@ -508,6 +508,7 @@ http://bbs.keinsci.com/thread-12345-1-1.html
             "posts_count": 2, "views": 10, "tags": [], "posters": [{"user_id": 1, "description": "Original Poster"}]}]}})
 
         def fake_fetch(url, source_key, delay=1.15, timeout=22):
+            host = (urlparse(url).hostname or "").lower()
             if url == "http://sobereva.com/":
                 return sob_home, "ok"
             if url == "http://sobereva.com/list.html":
@@ -520,9 +521,9 @@ http://bbs.keinsci.com/thread-12345-1-1.html
                 return xmol_html, "ok"
             if url == "http://bbs.keinsci.com/forum.php":
                 return None, "blocked"
-            if "server.ccl.net" in url:
+            if host == "server.ccl.net":
                 return ccl_html, "ok"
-            if "export.arxiv.org" in url:
+            if host == "export.arxiv.org":
                 return arxiv_xml, "ok"
             if "api.crossref.org/journals/" in url:
                 return crossref_json, "ok"
@@ -532,9 +533,9 @@ http://bbs.keinsci.com/thread-12345-1-1.html
                 return github_json, "ok"
             if "api.github.com/repos/" in url:
                 return ghrel_json, "ok"
-            if "api.stackexchange.com" in url:
+            if host == "api.stackexchange.com":
                 return se_json, "ok"
-            if "matsci.org" in url:
+            if host == "matsci.org":
                 return None, "error-503"
             if url.endswith("categories.json?include_subcategories=true"):
                 return discourse_cats, "ok"
@@ -543,7 +544,7 @@ http://bbs.keinsci.com/thread-12345-1-1.html
             if source_key in ("cch", "mmb", "rzepa", "cheminf", "molssi", "psik"):
                 return RSS, "ok"
             if source_key.startswith("res_"):
-                if "gaussian.com" in url:
+                if host == "gaussian.com":
                     return None, "error-503"
                 return f"<html><head><title>{source_key} title</title><meta name='description' content='desc {source_key}'></head></html>", "ok"
             return None, "error"
