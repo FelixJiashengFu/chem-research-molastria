@@ -3176,6 +3176,67 @@ check('account sign-in mode tabs: reversible #vip hash sync, clean footer, mid-O
   await finish(p);
 });
 
+check('account sign-in return URL: strips lang so language switch survives while keeping other query params and hash', async () => {
+  // 1) lang as the only query param: no dangling ? in ?next= or after OTP redirect, and switching to zh persists
+  let p = await open();
+  await go(p, '/index.html?lang=en');
+  await p.waitForFunction(() => document.documentElement.lang === 'en' && !document.documentElement.dataset.i18n);
+  await p.click('#cr-acct');
+  await p.waitForSelector('#cr-acct-pop:not([hidden])');
+  const bareNext = new URL(await p.locator('#cr-acct-pop .cr-ap-go').evaluate((a) => a.href)).searchParams.get('next');
+  assert.equal(bareNext, '/index.html', 'lang-only query param is stripped with no dangling ?');
+  await Promise.all([p.waitForNavigation({ waitUntil: 'networkidle' }), p.click('#cr-acct-pop .cr-ap-go')]);
+  await p.waitForSelector('#acct-login:not([hidden])');
+  await Promise.all([p.waitForNavigation({ waitUntil: 'networkidle' }), p.click('#cr-lang')]);
+  await p.waitForSelector('#acct-login:not([hidden])');
+  assert.equal(await p.evaluate(() => localStorage.getItem('chemhub-lang')), 'zh');
+  await p.fill('#login-email', 'lang-return-bare@example.com');
+  await p.click('#login-btn');
+  await p.waitForFunction(() => document.getElementById('login-code').value.length === 6, null, { timeout: 10000 });
+  await Promise.all([p.waitForNavigation({ waitUntil: 'networkidle' }), p.click('#login-btn')]);
+  const bareLanded = await p.evaluate(() => ({ href: location.href, path: location.pathname, search: location.search, hash: location.hash, docLang: document.documentElement.lang, savedLang: localStorage.getItem('chemhub-lang') }));
+  assert.equal(bareLanded.path, '/index.html');
+  assert.equal(bareLanded.search, '', 'return URL omits lang with no dangling ?');
+  assert.ok(!bareLanded.href.includes('?'), 'no dangling ? in return URL');
+  assert.equal(bareLanded.savedLang, 'zh');
+  assert.equal(bareLanded.docLang, 'zh-CN');
+  await finish(p);
+
+  // 2) non-lang query params + #hash survive via #cr-acct, and manually shared ?next= with multiple lang params is normalized by safeNext()
+  p = await open();
+  await go(p, '/index.html?lang=en&q=aspirin#contents');
+  await p.waitForFunction(() => document.documentElement.lang === 'en' && !document.documentElement.dataset.i18n);
+  await p.click('#cr-acct');
+  await p.waitForSelector('#cr-acct-pop:not([hidden])');
+  const keptNext = new URL(await p.locator('#cr-acct-pop .cr-ap-go').evaluate((a) => a.href)).searchParams.get('next');
+  assert.equal(keptNext, '/index.html?q=aspirin#contents');
+  await Promise.all([p.waitForNavigation({ waitUntil: 'networkidle' }), p.click('#cr-acct-pop .cr-ap-go')]);
+  await p.waitForSelector('#acct-login:not([hidden])');
+  await Promise.all([p.waitForNavigation({ waitUntil: 'networkidle' }), p.click('#cr-lang')]);
+  await p.waitForSelector('#acct-login:not([hidden])');
+  await p.fill('#login-email', 'lang-return-params@example.com');
+  await p.click('#login-btn');
+  await p.waitForFunction(() => document.getElementById('login-code').value.length === 6, null, { timeout: 10000 });
+  await Promise.all([p.waitForNavigation({ waitUntil: 'networkidle' }), p.click('#login-btn')]);
+  const keptLanded = await p.evaluate(() => ({ path: location.pathname, search: location.search, hash: location.hash, docLang: document.documentElement.lang, savedLang: localStorage.getItem('chemhub-lang') }));
+  assert.equal(keptLanded.path, '/index.html');
+  assert.equal(keptLanded.search, '?q=aspirin');
+  assert.equal(keptLanded.hash, '#contents');
+  assert.equal(keptLanded.savedLang, 'zh');
+  assert.equal(keptLanded.docLang, 'zh-CN');
+
+  // Manually shared ?next= with multiple lang params is also stripped on signed-in refresh() redirect
+  await go(p, '/pro/account.html?next=%2Findex.html%3Flang%3Den%26q%3Dwater%26lang%3Dzh%23contents');
+  await p.waitForFunction(() => location.pathname === '/index.html');
+  const manualLanded = await p.evaluate(() => ({ path: location.pathname, search: location.search, hash: location.hash, docLang: document.documentElement.lang, savedLang: localStorage.getItem('chemhub-lang') }));
+  assert.equal(manualLanded.path, '/index.html');
+  assert.equal(manualLanded.search, '?q=water');
+  assert.equal(manualLanded.hash, '#contents');
+  assert.equal(manualLanded.savedLang, 'zh');
+  assert.equal(manualLanded.docLang, 'zh-CN');
+  await finish(p);
+});
+
 check('English: account page and radar are translated, paper-free UI has no Chinese left', async () => {
   const p = await open();
   await go(p, '/pro/account.html?lang=en');

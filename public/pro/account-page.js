@@ -15,6 +15,7 @@
     try {
       const u = new URL(s, location.origin);
       if (u.origin !== location.origin || u.pathname === location.pathname) return '';
+      u.searchParams.delete('lang');
       return u.pathname + u.search + u.hash;
     } catch { return ''; }
   };
