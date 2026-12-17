@@ -138,47 +138,10 @@
   }
   function normalize(p) {
     if (!isPlainObject(p)) return blank();
-    const rawCfg = isPlainObject(p.cfg) ? p.cfg : {};
-    const rawCredits = isPlainObject(rawCfg.credits) ? rawCfg.credits : {};
-    const rawPlan = isPlainObject(rawCfg.plan) ? rawCfg.plan : {};
-    const liWin = Array.isArray(rawCfg.liWindow) && rawCfg.liWindow.length === 2
-      ? [nullableFiniteNum(rawCfg.liWindow[0]), nullableFiniteNum(rawCfg.liWindow[1])]
-      : null;
-    const normCfg = {
-      extraElements: Array.isArray(rawCfg.extraElements) ? rawCfg.extraElements.filter((x) => typeof x === 'string') : [],
-      maxHeavy: posNum(rawCfg.maxHeavy, DEFAULT_CFG.maxHeavy),
-      maxComplexity: posNum(rawCfg.maxComplexity, DEFAULT_CFG.maxComplexity),
-      priorIP: nonNegNum(rawCfg.priorIP, DEFAULT_CFG.priorIP),
-      priorEA: nonNegNum(rawCfg.priorEA, DEFAULT_CFG.priorEA),
-      priorRP: nonNegNum(rawCfg.priorRP, DEFAULT_CFG.priorRP),
-      disagreeIP: nonNegNum(rawCfg.disagreeIP, DEFAULT_CFG.disagreeIP),
-      disagreeEA: nonNegNum(rawCfg.disagreeEA, DEFAULT_CFG.disagreeEA),
-      disagreeLi: nonNegNum(rawCfg.disagreeLi, DEFAULT_CFG.disagreeLi),
-      disagreeGeom: nonNegNum(rawCfg.disagreeGeom, DEFAULT_CFG.disagreeGeom),
-      disagreeRelax: nonNegNum(rawCfg.disagreeRelax, DEFAULT_CFG.disagreeRelax),
-      simMin: nonNegNum(rawCfg.simMin, DEFAULT_CFG.simMin),
-      tieWithPrior: typeof rawCfg.tieWithPrior === 'boolean' ? rawCfg.tieWithPrior : DEFAULT_CFG.tieWithPrior,
-      liWindow: liWin && liWin[0] !== null && liWin[1] !== null ? liWin : null,
-      liMargin: nonNegNum(rawCfg.liMargin, DEFAULT_CFG.liMargin),
-      credits: {
-        t1: nonNegNum(rawCredits.t1, DEFAULT_CFG.credits.t1),
-        t2: nonNegNum(rawCredits.t2, DEFAULT_CFG.credits.t2),
-        t3: nonNegNum(rawCredits.t3, DEFAULT_CFG.credits.t3)
-      },
-      creditUSD: nonNegNum(rawCfg.creditUSD, DEFAULT_CFG.creditUSD),
-      roundBudget: nonNegNum(rawCfg.roundBudget, DEFAULT_CFG.roundBudget),
-      maxDFT: Math.max(1, Math.floor(posNum(rawCfg.maxDFT, DEFAULT_CFG.maxDFT))),
-      plan: {
-        rounds: nonNegNum(rawPlan.rounds, DEFAULT_CFG.plan.rounds),
-        perRound: nonNegNum(rawPlan.perRound, DEFAULT_CFG.plan.perRound),
-        t2Total: nonNegNum(rawPlan.t2Total, DEFAULT_CFG.plan.t2Total),
-        t3Total: nonNegNum(rawPlan.t3Total, DEFAULT_CFG.plan.t3Total),
-        margin: nonNegNum(rawPlan.margin, DEFAULT_CFG.plan.margin)
-      },
-      sceToLi: finiteNum(rawCfg.sceToLi, DEFAULT_CFG.sceToLi),
-      redoxMode: typeof rawCfg.redoxMode === 'string' && rawCfg.redoxMode ? rawCfg.redoxMode : DEFAULT_CFG.redoxMode,
-      umaModel: typeof rawCfg.umaModel === 'string' && rawCfg.umaModel ? rawCfg.umaModel : DEFAULT_CFG.umaModel
-    };
+    const normCfg = L.sanitizeConfig(p.cfg, DEFAULT_CFG);
+    normCfg.maxHeavy = posNum(normCfg.maxHeavy, DEFAULT_CFG.maxHeavy);
+    normCfg.maxComplexity = posNum(normCfg.maxComplexity, DEFAULT_CFG.maxComplexity);
+    normCfg.maxDFT = Math.max(1, Math.floor(posNum(normCfg.maxDFT, DEFAULT_CFG.maxDFT)));
     const rounds = Array.isArray(p.rounds)
       ? p.rounds.filter(isPlainObject).map((r, idx) => ({
         n: nonNegNum(r.n, idx + 1),

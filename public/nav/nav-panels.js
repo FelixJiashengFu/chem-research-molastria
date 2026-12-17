@@ -1009,7 +1009,13 @@
     function fillAcct() {
       const a = readAccount();
       if (!a) {
-        const here = /^https?:$/.test(location.protocol) && !/\/pro\/account\.html$/.test(location.pathname) ? location.pathname + location.search + location.hash : '';
+        let here = '';
+        if (/^https?:$/.test(location.protocol) && !/\/pro\/account\.html$/.test(location.pathname)) {
+          const sp = new URLSearchParams(location.search);
+          sp.delete('lang');
+          const qs = sp.toString();
+          here = location.pathname + (qs ? `?${qs}` : '') + location.hash;
+        }
         const signInHref = here ? `${link('pro/account.html')}?next=${encodeURIComponent(here)}` : link('pro/account.html');
         const desc = acctGuestDesc();
         acctPop.innerHTML = `<div class="cr-ap-head"><span class="cr-avatar cr-ghost" aria-hidden="true">${person}</span><div><b>${L('登录 MolAstria', 'Sign in to MolAstria')}</b><small>${desc}</small></div></div>`

@@ -17,7 +17,19 @@ function loadTerms() {
 
 const terms = loadTerms();
 const meta = JSON.parse(read('public/open-chem-index/catalog-meta.json'));
-const searchData = JSON.parse(read('public/open-chem-index/catalog-search.json'));
+const facetsData = JSON.parse(read('public/open-chem-index/catalog-facets.json'));
+const knownViewData = JSON.parse(read('public/open-chem-index/views/known.json'));
+const newViewData = JSON.parse(read('public/open-chem-index/views/new.json'));
+const searchChunks = Array.from({ length: meta.searchChunkCount }, (_, i) =>
+  JSON.parse(read(`public/open-chem-index/search/c-${String(i).padStart(2, '0')}.json`))
+);
+
+const shardCount = Math.ceil(meta.totalRows / meta.shardSize);
+const shards = Array.from({ length: shardCount }, (_, i) =>
+  JSON.parse(read(`public/open-chem-index/shards/p-${String(i).padStart(3, '0')}.json`))
+);
+const allCanonicalRows = shards.flat();
+assert.equal(allCanonicalRows.length, meta.totalRows);
 
 const col = Object.fromEntries(meta.columns.map((key, i) => [key, i]));
 const I_NAME = col.name, I_URL = col.url, I_DESC = col.desc, I_ZH = col.zh,
@@ -28,18 +40,12 @@ const I_NAME = col.name, I_URL = col.url, I_DESC = col.desc, I_ZH = col.zh,
 const domainText = meta.domains.map((item) => item.join(' ').toLowerCase());
 const platformText = meta.platforms.map((item) => item.join(' ').toLowerCase());
 
-const langOf = (row) => {
-  const v = row[I_LANGUAGE];
-  return typeof v === 'number' ? (searchData.languages[v] || '') : (v || '');
-};
-const licOf = (row) => {
-  const v = row[I_LICENSE];
-  return typeof v === 'number' ? (searchData.licenses[v] || '') : (v || '');
-};
+const langOf = (row) => row[I_LANGUAGE] || '';
+const licOf = (row) => row[I_LICENSE] || '';
 
-// Baseline (pre-optimization) scan + sort engine
+// Baseline (pre-optimization) scan + sort engine across all 33,918 canonical rows
 function makeBaselineEngine() {
-  const searchText = new Array(searchData.rows.length);
+  const searchText = new Array(allCanonicalRows.length);
   const rowSearch = (idx, row) => {
     let s = searchText[idx];
     if (s === undefined) {
@@ -58,10 +64,9 @@ function makeBaselineEngine() {
       domains: domainText.reduce((mask, s, i) => (terms.matchesToken(s, token) ? mask | (1 << i) : mask), 0),
       platforms: platformText.map((s) => terms.matchesToken(s, token)),
     }));
-    const allRows = searchData.rows;
     const matched = [];
-    for (let i = 0; i < allRows.length; i++) {
-      const r = allRows[i];
+    for (let i = 0; i < allCanonicalRows.length; i++) {
+      const r = allCanonicalRows[i];
       if (mode === 'known' && !r[I_CATALOGUE]) continue;
       if (mode === 'new' && !(r[I_FLAGS] & 2)) continue;
       if (domainBit && !(r[I_DOMAINS] & domainBit)) continue;
@@ -86,39 +91,72 @@ function makeBaselineEngine() {
   };
 }
 
-// Optimized scan + three-bucket ranking engine (mirrors public/open-chem-index/index.js)
+// Partitioned chunk + view + facet engine (mirrors public/open-chem-index/index.js & search-worker.js)
 function makeOptimizedEngine() {
-  const n = searchData.rows.length;
-  const searchText = new Array(n);
-  const nameLower = new Array(n);
-  const shortName = new Array(n);
-  const platformMasks = new Int32Array(n);
-  for (let i = 0; i < n; i++) {
-    const ps = searchData.rows[i][I_PLATFORMS];
-    let mask = 0;
-    for (let j = 0; j < ps.length; j++) mask |= 1 << ps[j];
-    platformMasks[i] = mask;
-  }
-  const rowSearch = (idx, row) => {
-    let s = searchText[idx];
-    if (s === undefined) {
-      const aliases = row[I_ALIASES];
-      const topics = row[I_TOPICS];
-      s = row[I_NAME] || '';
-      for (let i = 0; i < aliases.length; i++) s += ' ' + aliases[i];
-      s += ' ' + (row[I_DESC] || '') + ' ' + (row[I_ZH] || '') + ' ' + langOf(row) + ' ' + licOf(row);
-      for (let i = 0; i < topics.length; i++) s += ' ' + topics[i];
-      s = s.toLowerCase();
-      searchText[idx] = s;
-    }
-    return s;
-  };
+  const chunkSize = meta.searchChunkSize;
+  const knownFlagBit = meta.knownFlagBit;
   return function run(rawQuery, { domain = '', platform = '', mode = 'all' } = {}) {
     const query = rawQuery.trim().toLowerCase();
     const domainIdx = meta.domains.findIndex((item) => item[0] === domain);
     const platformIdx = meta.platforms.findIndex((item) => item[0] === platform);
     const domainBit = domainIdx < 0 ? 0 : (1 << domainIdx);
     const platformBit = platformIdx < 0 ? 0 : (1 << platformIdx);
+
+    if (mode === 'known' || mode === 'new') {
+      const subset = mode === 'known' ? knownViewData : newViewData;
+      const tokens = query ? terms.tokens(query).map((token) => {
+        const match = terms.compileToken(token);
+        return {
+          match,
+          domains: domainText.reduce((mask, s, i) => (match(s) ? mask | (1 << i) : mask), 0),
+          platforms: platformText.reduce((mask, s, i) => (match(s) ? mask | (1 << i) : mask), 0),
+        };
+      }) : [];
+      const exact = [], nameHit = [], other = [];
+      for (let i = 0; i < subset.length; i++) {
+        const r = subset[i];
+        if (domainBit && !(r[I_DOMAINS] & domainBit)) continue;
+        let pMask = 0;
+        for (let j = 0; j < r[I_PLATFORMS].length; j++) pMask |= 1 << r[I_PLATFORMS][j];
+        if (platformBit && !(pMask & platformBit)) continue;
+        if (tokens.length) {
+          let text = null;
+          let ok = true;
+          for (let j = 0; j < tokens.length; j++) {
+            const f = tokens[j];
+            if ((r[I_DOMAINS] & f.domains) || (pMask & f.platforms)) continue;
+            if (text === null) {
+              text = [r[I_NAME], ...r[I_ALIASES], r[I_DESC], r[I_ZH], langOf(r), licOf(r), ...r[I_TOPICS]].join(' ').toLowerCase();
+            }
+            if (!f.match(text)) { ok = false; break; }
+          }
+          if (!ok) continue;
+        }
+        if (query) {
+          const nl = r[I_NAME].toLowerCase();
+          const sep = Math.max(nl.lastIndexOf(':'), nl.lastIndexOf('/'));
+          const sn = sep < 0 ? nl : nl.slice(sep + 1);
+          if (sn === query || nl === query) exact.push(r);
+          else if (nl.includes(query)) nameHit.push(r);
+          else other.push(r);
+        } else {
+          other.push(r);
+        }
+      }
+      return query && (exact.length || nameHit.length) ? exact.concat(nameHit, other) : other;
+    }
+
+    if (!query) {
+      const matched = [];
+      for (let i = 0; i < facetsData.length; i++) {
+        const f = facetsData[i];
+        if (domainBit && !(f[0] & domainBit)) continue;
+        if (platformBit && !(f[1] & platformBit)) continue;
+        matched.push(allCanonicalRows[i]);
+      }
+      return matched;
+    }
+
     const tokens = terms.tokens(query).map((token) => {
       const match = terms.compileToken(token);
       return {
@@ -128,44 +166,37 @@ function makeOptimizedEngine() {
       };
     });
     const tokenCount = tokens.length;
-    const allRows = searchData.rows;
-    const exact = [];
-    const nameHit = [];
-    const other = [];
-    for (let i = 0; i < allRows.length; i++) {
-      const r = allRows[i];
-      if (mode === 'known' && !r[I_CATALOGUE]) continue;
-      if (mode === 'new' && !(r[I_FLAGS] & 2)) continue;
-      if (domainBit && !(r[I_DOMAINS] & domainBit)) continue;
-      const pMask = platformMasks[i];
-      if (platformBit && !(pMask & platformBit)) continue;
-      if (tokenCount) {
-        let text = null;
-        let ok = true;
-        for (let j = 0; j < tokenCount; j++) {
-          const f = tokens[j];
-          if ((r[I_DOMAINS] & f.domains) || (pMask & f.platforms)) continue;
-          if (text === null) text = rowSearch(i, r);
-          if (!f.match(text)) { ok = false; break; }
+    const exact = [], nameHit = [], other = [];
+    for (let c = 0; c < searchChunks.length; c++) {
+      const chunk = searchChunks[c];
+      const base = c * chunkSize;
+      for (let i = 0; i < chunk.length; i++) {
+        const r = chunk[i];
+        const dMask = r[0], pMask = r[1], flags = r[2];
+        if (mode === 'known' && !(flags & knownFlagBit)) continue;
+        if (mode === 'new' && !(flags & 2)) continue;
+        if (domainBit && !(dMask & domainBit)) continue;
+        if (platformBit && !(pMask & platformBit)) continue;
+        if (tokenCount) {
+          const text = r[4];
+          let ok = true;
+          for (let j = 0; j < tokenCount; j++) {
+            const f = tokens[j];
+            if ((dMask & f.domains) || (pMask & f.platforms)) continue;
+            if (!f.match(text)) { ok = false; break; }
+          }
+          if (!ok) continue;
         }
-        if (!ok) continue;
-      }
-      if (query) {
-        let nl = nameLower[i];
-        if (nl === undefined) {
-          nl = r[I_NAME].toLowerCase();
-          nameLower[i] = nl;
-          const sep = Math.max(nl.lastIndexOf(':'), nl.lastIndexOf('/'));
-          shortName[i] = sep < 0 ? nl : nl.slice(sep + 1);
-        }
-        if (shortName[i] === query || nl === query) exact.push(r);
-        else if (nl.includes(query)) nameHit.push(r);
-        else other.push(r);
-      } else {
-        other.push(r);
+        const row = allCanonicalRows[base + i];
+        const nl = r[3];
+        const sep = Math.max(nl.lastIndexOf(':'), nl.lastIndexOf('/'));
+        const sn = sep < 0 ? nl : nl.slice(sep + 1);
+        if (sn === query || nl === query) exact.push(row);
+        else if (nl.includes(query)) nameHit.push(row);
+        else other.push(row);
       }
     }
-    return query && (exact.length || nameHit.length) ? exact.concat(nameHit, other) : other;
+    return exact.length || nameHit.length ? exact.concat(nameHit, other) : other;
   };
 }
 
@@ -216,7 +247,7 @@ async function mountIndexJs(initialUrl = 'https://molastria.com/open-chem-index/
   let now = 0;
   let nextTimerId = 1;
   const timers = new Map();
-  let fetchSearchCount = 0;
+  const fetchedPaths = [];
   let renderCount = 0;
   const entriesEl = byId.get('entries');
   const origReplace = entriesEl.replaceChildren.bind(entriesEl);
@@ -239,6 +270,7 @@ async function mountIndexJs(initialUrl = 'https://molastria.com/open-chem-index/
     URL,
     Int32Array,
     Map,
+    Set,
     Object,
     Array,
     Math,
@@ -255,11 +287,21 @@ async function mountIndexJs(initialUrl = 'https://molastria.com/open-chem-index/
       timers.delete(id);
     },
     async fetch(path) {
+      fetchedPaths.push(path);
       if (path === 'catalog-meta.json') return { ok: true, status: 200, json: async () => meta };
-      if (path === 'catalog-search.json') {
-        fetchSearchCount += 1;
+      if (path === 'catalog-facets.json') return { ok: true, status: 200, json: async () => facetsData };
+      if (path === 'views/known.json') return { ok: true, status: 200, json: async () => knownViewData };
+      if (path === 'views/new.json') return { ok: true, status: 200, json: async () => newViewData };
+      const chunkMatch = /^search\/c-(\d+)\.json$/.exec(path);
+      if (chunkMatch) {
         await searchReady;
-        return { ok: true, status: 200, json: async () => searchData };
+        const idx = Number(chunkMatch[1]);
+        return { ok: true, status: 200, json: async () => searchChunks[idx] };
+      }
+      const shardMatch = /^shards\/p-(\d+)\.json$/.exec(path);
+      if (shardMatch) {
+        const idx = Number(shardMatch[1]);
+        return { ok: true, status: 200, json: async () => shards[idx] };
       }
       throw new Error(`Unexpected fetch: ${path}`);
     },
@@ -277,6 +319,7 @@ async function mountIndexJs(initialUrl = 'https://molastria.com/open-chem-index/
     }
     await new Promise((r) => setImmediate(r));
     await new Promise((r) => setImmediate(r));
+    await new Promise((r) => setImmediate(r));
   }
 
   function renderedNames() {
@@ -288,7 +331,8 @@ async function mountIndexJs(initialUrl = 'https://molastria.com/open-chem-index/
     advance,
     renderedNames,
     pendingTimers: () => timers.size,
-    getFetchSearchCount: () => fetchSearchCount,
+    getFetchedPaths: () => [...fetchedPaths],
+    getFetchSearchCount: () => fetchedPaths.filter((p) => p.startsWith('search/c-')).length,
     getRenderCount: () => renderCount,
     resetRenderCount: () => { renderCount = 0; },
   };
@@ -356,16 +400,116 @@ test('OpenChemIndex optimized search produces identical match sets and ordering 
     const actual = optimized(q, opts);
     assert.equal(actual.length, expected.length, `count mismatch for query=${JSON.stringify(q)}`);
     for (let i = 0; i < expected.length; i++) {
-      assert.strictEqual(actual[i], expected[i], `row ${i} mismatch for query=${JSON.stringify(q)}`);
+      assert.deepEqual(actual[i], expected[i], `row ${i} mismatch for query=${JSON.stringify(q)}`);
     }
   }
+});
+
+test('known/new views and non-text facet filters never fetch search/c-*.json chunks', async () => {
+  const baseline = makeBaselineEngine();
+  const app = await mountIndexJs();
+  assert.equal(app.getFetchSearchCount(), 0);
+
+  const knownBtn = app.byId.get('views').children.find((b) => b.dataset.view === 'known');
+  knownBtn.onclick();
+  await app.advance(0);
+  assert.equal(app.getFetchSearchCount(), 0);
+  assert.equal(app.getFetchedPaths().includes('views/known.json'), true);
+  assert.deepEqual(app.renderedNames(), baseline('', { mode: 'known' }).slice(0, 30).map((r) => r[I_NAME]));
+
+  app.byId.get('query').value = 'psi4';
+  app.byId.get('domain').value = 'quantum-chemistry';
+  app.byId.get('platform').value = 'github';
+  app.byId.get('filters').onsubmit({ preventDefault() {} });
+  await app.advance(0);
+  assert.equal(app.getFetchSearchCount(), 0, 'text search within known view must not fetch full-catalog chunks');
+  assert.deepEqual(
+    app.renderedNames(),
+    baseline('psi4', { domain: 'quantum-chemistry', platform: 'github', mode: 'known' }).slice(0, 30).map((r) => r[I_NAME])
+  );
+
+  const newBtn = app.byId.get('views').children.find((b) => b.dataset.view === 'new');
+  app.byId.get('query').value = '';
+  app.byId.get('domain').value = '';
+  app.byId.get('platform').value = '';
+  newBtn.onclick();
+  await app.advance(0);
+  assert.equal(app.getFetchSearchCount(), 0);
+  assert.equal(app.getFetchedPaths().includes('views/new.json'), true);
+  assert.deepEqual(app.renderedNames(), baseline('', { mode: 'new' }).slice(0, 30).map((r) => r[I_NAME]));
+
+  app.byId.get('reset').onclick();
+  await app.advance(0);
+  app.byId.get('domain').value = 'spectroscopy-analytical';
+  app.byId.get('platform').value = 'academic-web';
+  app.byId.get('domain').onchange();
+  await app.advance(0);
+  assert.equal(app.getFetchSearchCount(), 0, 'facet-only filter must not fetch search chunks');
+  assert.equal(app.getFetchedPaths().includes('catalog-facets.json'), true);
+  assert.deepEqual(
+    app.renderedNames(),
+    baseline('', { domain: 'spectroscopy-analytical', platform: 'academic-web' }).slice(0, 30).map((r) => r[I_NAME])
+  );
+});
+
+test('public/open-chem-index/search-worker.js returns exact baseline rankings and supports paging', async () => {
+  const baseline = makeBaselineEngine();
+  const responses = [];
+  const workerSelf = {
+    importScripts(rel) {
+      assert.equal(rel, '../search-terms.js');
+      vm.runInContext(read('public/search-terms.js'), workerCtx);
+    },
+    async fetch(path) {
+      const m = /^search\/c-(\d+)\.json$/.exec(path);
+      assert.ok(m, `Unexpected worker fetch: ${path}`);
+      return { ok: true, status: 200, json: async () => searchChunks[Number(m[1])] };
+    },
+    postMessage(msg) {
+      responses.push(msg);
+    },
+    onmessage: null,
+  };
+  workerSelf.self = workerSelf;
+  const workerCtx = vm.createContext(workerSelf);
+  vm.runInContext(read('public/open-chem-index/search-worker.js'), workerCtx);
+
+  await workerSelf.onmessage({
+    data: {
+      type: 'init',
+      domains: meta.domains,
+      platforms: meta.platforms,
+      chunkCount: meta.searchChunkCount,
+      chunkSize: meta.searchChunkSize,
+      knownFlagBit: meta.knownFlagBit,
+    },
+  });
+
+  await workerSelf.onmessage({
+    data: { type: 'search', id: 1, query: 'dft', domainBit: 0, platformBit: 0, mode: 'all', page: 1, size: 30 },
+  });
+  const res1 = responses.pop();
+  const expectedDft = baseline('dft');
+  assert.equal(res1.total, expectedDft.length);
+  assert.deepEqual(
+    Array.from(res1.indices, (idx) => allCanonicalRows[idx][I_NAME]),
+    expectedDft.slice(0, 30).map((r) => r[I_NAME])
+  );
+
+  await workerSelf.onmessage({ data: { type: 'page', id: 2, page: 2, size: 30 } });
+  const res2 = responses.pop();
+  assert.equal(res2.page, 2);
+  assert.deepEqual(
+    Array.from(res2.indices, (idx) => allCanonicalRows[idx][I_NAME]),
+    expectedDft.slice(30, 60).map((r) => r[I_NAME])
+  );
 });
 
 test('public/open-chem-index/index.js debounces input, cancels stale timers, skips duplicate queries, and matches baseline page 1', async () => {
   const baseline = makeBaselineEngine();
   const app = await mountIndexJs();
 
-  // Lazy load: default view must not fetch catalog-search.json
+  // Lazy load: default view must not fetch search chunks
   assert.equal(app.getFetchSearchCount(), 0);
   assert.equal(app.byId.get('entries').children.length, 30);
 
@@ -381,7 +525,7 @@ test('public/open-chem-index/index.js debounces input, cancels stale timers, ski
   assert.equal(app.getRenderCount(), 0, 'no scan should run before the 150ms debounce window elapses');
   assert.equal(app.pendingTimers(), 1);
   await app.advance(150);
-  assert.equal(app.getFetchSearchCount(), 1);
+  assert.equal(app.getFetchSearchCount(), meta.searchChunkCount);
   assert.equal(app.getRenderCount(), 1, '22 keystrokes should coalesce into a single render');
   const expectedPhrase = baseline(phrase);
   assert.deepEqual(app.renderedNames(), expectedPhrase.slice(0, 30).map((r) => r[I_NAME]));
@@ -399,7 +543,7 @@ test('public/open-chem-index/index.js debounces input, cancels stale timers, ski
   app.byId.get('query').oninput();
   assert.equal(app.pendingTimers(), 1);
   app.byId.get('filters').onsubmit({ preventDefault() {} });
-  await new Promise((r) => setImmediate(r));
+  await app.advance(0);
   assert.equal(app.pendingTimers(), 0, 'submit must cancel pending debounce timer');
   assert.equal(app.getRenderCount(), 1);
   assert.deepEqual(app.renderedNames(), baseline('pyscf').slice(0, 30).map((r) => r[I_NAME]));
@@ -414,7 +558,7 @@ test('public/open-chem-index/index.js debounces input, cancels stale timers, ski
   assert.equal(app.pendingTimers(), 1);
   app.byId.get('platform').value = 'academic-web';
   app.byId.get('platform').onchange();
-  await new Promise((r) => setImmediate(r));
+  await app.advance(0);
   assert.equal(app.pendingTimers(), 0, 'platform change must cancel debounce');
   assert.equal(app.renderedNames()[0], 'academic:Multiwfn');
 
@@ -423,14 +567,14 @@ test('public/open-chem-index/index.js debounces input, cancels stale timers, ski
   assert.equal(app.pendingTimers(), 1);
   const knownBtn = app.byId.get('views').children.find((b) => b.dataset.view === 'known');
   knownBtn.onclick();
-  await new Promise((r) => setImmediate(r));
+  await app.advance(0);
   assert.equal(app.pendingTimers(), 0, 'view toggle must cancel debounce');
 
   app.byId.get('query').value = 'zzzz-no-such-project';
   app.byId.get('query').oninput();
   assert.equal(app.pendingTimers(), 1);
   app.byId.get('reset').onclick();
-  await new Promise((r) => setImmediate(r));
+  await app.advance(0);
   assert.equal(app.pendingTimers(), 0, 'reset must cancel debounce');
   assert.equal(app.byId.get('query').value, '');
   assert.equal(app.byId.get('entries').children.length, 30);
@@ -457,7 +601,7 @@ test('reset during the first search keeps the unfiltered catalogue after the ind
   query.value = 'pyscf';
   query.oninput();
   await app.advance(150);
-  assert.equal(app.getFetchSearchCount(), 1);
+  assert.equal(app.getFetchSearchCount(), meta.searchChunkCount);
   assert.equal(app.byId.get('loading').hidden, false);
 
   app.byId.get('reset').onclick();

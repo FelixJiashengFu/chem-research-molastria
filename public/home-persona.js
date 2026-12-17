@@ -31,7 +31,7 @@
       roomZh: '量子化学与 DFT 讨论室',
       roomEn: 'Quantum chemistry & DFT',
       links: [
-        { href: 'manual/index.html', zh: '说明讲解手册', en: 'Handbook' },
+        { href: 'spectra/index.html', zh: '谱图馆', en: 'Spectra Hall' },
         { href: 'workbench/index.html', zh: '计算工作台', en: 'Workbench' },
         { href: 'code/index.html', zh: '开源代码台', en: 'Code Desk' }
       ],
@@ -47,7 +47,7 @@
       links: [
         { href: 'open-models/index.html', zh: '开放模型馆', en: 'Open Model Hall' },
         { href: 'models/index.html', zh: '模型接口', en: 'Model API' },
-        { href: 'chem-ml/index.html', zh: '化学机器学习', en: 'Chemistry ML' }
+        { href: 'lab/index.html', zh: 'AI 实验室', en: 'AI Lab' }
       ],
       sections: ['openmodels', 'models', 'chemml', 'nequip', 'aimath', 'world', 'protein', 'scimodels', 'lab', 'chat']
     },

@@ -470,6 +470,14 @@
   }
   function onHello(ev) {
     helloAt = Date.now();
+    if (S.auth === 'expired' && wsToken && token() === wsToken) {
+      try {
+        localStorage.removeItem('molastria-session');
+        localStorage.removeItem('molastria-account');
+      } catch {}
+      wsToken = '';
+      document.dispatchEvent(new CustomEvent('molastria:account', { detail: null }));
+    }
     // Hidden people and drafts belong to the account that made them, not to the device.
     // Guest-authored drafts/replies (owner: '') are claimed on sign-in; other accounts' owned entries are cleared.
     const uid = S.me ? S.me.uid : '', acct = C.switchAccount(prefs, uid);
@@ -1486,7 +1494,7 @@
       },
       onClose: () => {
         authDlg = null;
-        if (!signedOk && action && !token()) V.pendingAction = '';
+        if (!signedOk && action) V.pendingAction = '';
       }
     });
     authDlg.dlg.classList.add('ch-auth-dlg');
