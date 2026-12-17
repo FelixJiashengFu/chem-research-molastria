@@ -25,7 +25,7 @@ body.qchem-page[data-view=lab] main{display:none}
 main.play-main{max-width:1200px;margin:0 auto;padding:0 32px 56px}
 .eyebrow{font-size:11px;letter-spacing:2px;font-weight:700;color:var(--muted);margin:0 0 10px}
 .muted{color:var(--muted)}
-.button{display:inline-flex;align-items:center;justify-content:center;gap:8px;min-height:40px;padding:8px 16px;border:1px solid var(--line-strong);border-radius:4px;background:var(--surface);color:var(--ink);text-decoration:none;cursor:pointer;font-size:13px;font-weight:500}
+.button{display:inline-flex;align-items:center;justify-content:center;gap:8px;min-height:40px;padding:8px 16px;border:1px solid var(--control-border);border-radius:4px;background:var(--surface);color:var(--ink);text-decoration:none;cursor:pointer;font-size:13px;font-weight:500}
 .button:hover{border-color:var(--accent-2)}
 .button.primary{background:var(--accent);border-color:var(--accent);color:var(--accent-ink);font-weight:600}
 .button.primary:hover{background:var(--accent-hover)}

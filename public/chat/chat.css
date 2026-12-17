@@ -329,7 +329,7 @@ a:focus-visible,button:focus-visible,input:focus-visible,textarea:focus-visible,
 .ch-daily-dlg .ch-dlg-f{display:flex;flex-wrap:wrap;align-items:center;justify-content:space-between;gap:10px}
 .ch-daily-note{flex:1 1 220px;margin:0;color:var(--muted);font-size:12px}
 /* formula-check.js uses the site's .button, which this page does not otherwise load */
-.ch-daily-dlg .button{display:inline-flex;align-items:center;justify-content:center;gap:8px;min-height:40px;padding:8px 16px;border:1px solid var(--line-strong);border-radius:8px;background:var(--surface);color:var(--ink);cursor:pointer;font:500 13px/1.3 var(--font-sans)}
+.ch-daily-dlg .button{display:inline-flex;align-items:center;justify-content:center;gap:8px;min-height:40px;padding:8px 16px;border:1px solid var(--control-border);border-radius:8px;background:var(--surface);color:var(--ink);cursor:pointer;font:500 13px/1.3 var(--font-sans)}
 .ch-daily-dlg .button:hover{background:var(--surface-2)}
 .ch-daily-dlg .button.primary{background:var(--accent);border-color:var(--accent);color:var(--accent-ink);font-weight:600}
 .ch-daily-dlg .fq-more{margin:10px 0 0}
