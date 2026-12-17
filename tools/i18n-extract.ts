@@ -132,7 +132,8 @@ for (const m of (await read("learn/learn-core.js")).matchAll(/\bbad\('([^']+)'\)
 
 const g = globalThis as any;
 g.window = g;
-new Function(await read("atlas/content.js"))();
+new Function(await read("atlas/resources.js"))();
+new Function(await read("atlas/guides-zh.js"))();
 new Function(await read("merged-data.js"))();
 new Function(await read("hub/data.js"))();
 for (const r of g.CHEMDB_CONTENT.resources) { add(r.category, "atlas data"); add(r.access, "atlas data"); add(r.description, "atlas data"); add(r.detail, "atlas data"); }

@@ -1,8 +1,7 @@
 'use strict';
-// 说明讲解手册（25 章）：中文正文在 atlas/content.js，英文版在 atlas/guides-en.js。地址是 manual/index.html#<章节 id>；
+// 说明讲解手册（25 章）：中文正文在 atlas/guides-zh.js，英文版在 atlas/guides-en.js。地址是 manual/index.html#<章节 id>；
 // 数据库页的旧地址 atlas/index.html#guide/<章节 id> 由 atlas/app.js 转到这里。
 (() => {
-  const { guides } = window.CHEMDB_CONTENT;
   const $ = s => document.querySelector(s);
   const $$ = s => [...document.querySelectorAll(s)];
   const escape = value => String(value).replace(/[&<>"']/g, c => ({'&':'&amp;','<':'&lt;','>':'&gt;','"':'&quot;',"'":'&#39;'}[c]));
@@ -140,189 +139,221 @@
       { key: 'spectra', zh: '查阅分析谱图与实验方法', en: 'Explore analytical spectra & methods' },
     ],
   };
-  // The handbook ships in Chinese and English (guides-en.js). It always follows the site language (document.documentElement.lang);
-  // picking a language in #guide-lang switches the whole site via shared-nav.js so chrome and module handoffs stay in sync.
-  const english = window.CHEMDB_GUIDES_EN;
-  const hasEnglish = Boolean(english && english.guides.length === guides.length);
+  // The handbook ships in Chinese (guides-zh.js) and English (guides-en.js), loading only the active site language per page load.
+  // Picking a language in #guide-lang switches the whole site via shared-nav.js so chrome and module handoffs stay in sync.
   const siteLang = document.documentElement.lang === 'en' ? 'en' : 'zh';
-  const guideLang = hasEnglish ? siteLang : 'zh';
-  const guideText = () => guideLang === 'en' ? { list: english.guides, labels: english.labels } : { list: guides, labels: guideLabels };
-  const isMobileToc = () => window.matchMedia && window.matchMedia('(max-width: 600px)').matches;
-  function scrollActiveTocIntoView() {
-    const active = $('#guide-toc [data-guide].active');
-    if (!active) return;
-    if (isMobileToc() && !$('#guide-toc').classList.contains('is-open')) return;
-    active.scrollIntoView({ block: 'nearest', inline: 'nearest' });
+  function readBundle() {
+    if (siteLang === 'en') {
+      const en = window.CHEMDB_GUIDES_EN;
+      if (en && Array.isArray(en.guides) && en.guides.length) {
+        return { guideLang: 'en', guides: en.guides, labels: en.labels };
+      }
+    }
+    const zh = window.CHEMDB_CONTENT && window.CHEMDB_CONTENT.guides;
+    if (Array.isArray(zh) && zh.length) {
+      return { guideLang: 'zh', guides: zh, labels: guideLabels };
+    }
+    return null;
   }
-  function setMobileTocOpen(open) {
-    const toc = $('#guide-toc'), toggle = $('#guide-toc-toggle');
-    if (!toc || !toggle) return;
-    toc.classList.toggle('is-open', open);
-    toggle.setAttribute('aria-expanded', String(open));
-    if (open) scrollActiveTocIntoView();
+  let started = false;
+  function start() {
+    if (started) return;
+    const bundle = readBundle();
+    if (!bundle) return;
+    started = true;
+    const { guideLang, guides, labels } = bundle;
+    const guideText = () => ({ list: guides, labels });
+    const isMobileToc = () => window.matchMedia && window.matchMedia('(max-width: 600px)').matches;
+    function scrollActiveTocIntoView() {
+      const active = $('#guide-toc [data-guide].active');
+      if (!active) return;
+      if (isMobileToc() && !$('#guide-toc').classList.contains('is-open')) return;
+      active.scrollIntoView({ block: 'nearest', inline: 'nearest' });
+    }
+    function setMobileTocOpen(open) {
+      const toc = $('#guide-toc'), toggle = $('#guide-toc-toggle');
+      if (!toc || !toggle) return;
+      toc.classList.toggle('is-open', open);
+      toggle.setAttribute('aria-expanded', String(open));
+      if (open) scrollActiveTocIntoView();
+    }
+    function setGuideLang(lang) {
+      if ((lang !== 'zh' && lang !== 'en') || lang === guideLang) return;
+      if (typeof window.MolAstriaSwitchLang === 'function') {
+        window.MolAstriaSwitchLang(lang);
+        return;
+      }
+      const btn = $('#cr-lang');
+      if (btn) btn.click();
+    }
+    function renderModules() {
+      const el = $('#guide-modules');
+      if (!el) return;
+      const id = guides[guideIndex].id;
+      const items = CHAPTER_MODULES[id] || CHAPTER_MODULES['p00-cover'];
+      const ui = UI[guideLang] || UI.zh;
+      const langAttr = guideLang === 'en' ? 'en' : 'zh-CN';
+      el.lang = langAttr;
+      el.setAttribute('aria-label', ui.handoffAria);
+      el.innerHTML = `<div class="guide-modules-head">${escape(ui.handoffTitle)}</div><div class="guide-modules-links">${items.map(item => {
+        const mod = MODULES[item.key];
+        const name = mod[guideLang] || mod.zh;
+        const desc = item[guideLang] || item.zh;
+        return `<a class="guide-mod-link" href="${mod.href}"><span class="guide-mod-name">${escape(name)} <i class="ico-ext" aria-hidden="true"></i></span><span class="guide-mod-desc">${escape(desc)}</span></a>`;
+      }).join('')}</div>`;
+    }
+    function renderGuide() {
+      const { list, labels: activeLabels } = guideText();
+      const ui = UI[guideLang] || UI.zh;
+      const langAttr = guideLang === 'en' ? 'en' : 'zh-CN';
+      const progressText = `${String(guideIndex+1).padStart(2,'0')} / ${guides.length} · ${activeLabels[guideIndex]}`;
+      $('#guide-lang').hidden = false;
+      $('#guide-lang').setAttribute('aria-label', ui.langGroup);
+      $$('[data-guide-lang]').forEach(b => { b.classList.toggle('active', b.dataset.guideLang === guideLang); b.setAttribute('aria-pressed', String(b.dataset.guideLang === guideLang)); });
+      $('#guide-toc').lang = $('#guide-article').lang = $('#reader-progress').lang = langAttr;
+      $('#guide-toc').setAttribute('aria-label', ui.tocLabel);
+      const toc = $('#guide-toc');
+      const tocFocused = toc.contains(document.activeElement);
+      const existing = [...toc.querySelectorAll('button[data-guide]')];
+      if (existing.length === list.length) {
+        existing.forEach((btn, i) => {
+          const active = i === guideIndex;
+          btn.classList.toggle('active', active);
+          if (active) btn.setAttribute('aria-current', 'true');
+          else btn.removeAttribute('aria-current');
+          if (toc.dataset.lang !== guideLang) {
+            btn.innerHTML = `<span>${String(i + 1).padStart(2, '0')}</span>${escape(activeLabels[i])}`;
+          }
+        });
+      } else {
+        toc.innerHTML = list.map((g, i) => `<button type="button" data-guide="${i}" class="${i === guideIndex ? 'active' : ''}" ${i === guideIndex ? 'aria-current="true"' : ''}><span>${String(i + 1).padStart(2, '0')}</span>${escape(activeLabels[i])}</button>`).join('');
+      }
+      toc.dataset.lang = guideLang;
+      if (tocFocused && !toc.contains(document.activeElement)) {
+        toc.querySelector(`button[data-guide="${guideIndex}"]`)?.focus({ preventScroll: true });
+      }
+      const tocToggle = $('#guide-toc-toggle');
+      if (tocToggle) {
+        tocToggle.lang = langAttr;
+        tocToggle.innerHTML = `<span class="guide-toc-toggle-title">${escape(progressText)}</span><span class="guide-toc-toggle-meta">${escape(ui.tocToggle)} <span class="guide-toc-chevron" aria-hidden="true">▾</span></span>`;
+      }
+      // Source HTML is bundled locally; remove active content before displaying it.
+      const doc = new DOMParser().parseFromString(list[guideIndex].html,'text/html');
+      doc.querySelectorAll('script,iframe,object,embed,style,link,base,meta,form').forEach(n=>n.remove());
+      doc.querySelectorAll('*').forEach(n=>[...n.attributes].forEach(a=>{if(/^on/i.test(a.name)||(/^(href|src)$/i.test(a.name)&&/^\s*(javascript|data):/i.test(a.value)))n.removeAttribute(a.name);}));
+      doc.querySelectorAll('a[href]').forEach(a=>{if(/^https?:/.test(a.getAttribute('href'))){a.target='_blank';a.rel='noopener noreferrer';}});
+      $('#guide-article').innerHTML = doc.body.innerHTML;
+      $('#reader-progress').textContent = progressText;
+      const printBtn = $('#print-guide');
+      printBtn.lang = langAttr;
+      printBtn.innerHTML = `${escape(ui.print)} <i class="ico-ext" aria-hidden="true"></i>`;
+      const prevBtn = $('#guide-prev'), nextBtn = $('#guide-next');
+      prevBtn.lang = nextBtn.lang = langAttr;
+      prevBtn.innerHTML = `<i class="ico-ext ico-left" aria-hidden="true"></i> ${escape(ui.prev)}`;
+      nextBtn.innerHTML = `${escape(ui.next)} <i class="ico-ext ico-right" aria-hidden="true"></i>`;
+      prevBtn.disabled = guideIndex===0; nextBtn.disabled = guideIndex===guides.length-1;
+      renderTry();
+      renderModules();
+      scrollActiveTocIntoView();
+    }
+    // 动手算：按章节 id 在正文后面接一段能在浏览器里运行的 Python（viewer/pyrun.js 运行，程序在 viewer/py-examples.js）。
+    // 这块在 .guide-article 外面，标 translate="no" 并跟随手册语言切换。每章的框只建一次，换章时藏起来，切语言时只改说明文字，改过的代码和输出都留着。
+    const TRY = {
+      'p12-cat10a': {
+        example: 'h2',
+        zh: {
+          title: '动手算：自己写一个 Hartree–Fock',
+          intro: '这一章的计算引擎（ORCA、Psi4、Gaussian 等）做的第一件事都是自洽场（SCF）。下面是一段完整的 Python 程序：用 STO-3G 基组对 H₂ 做限制性 Hartree–Fock。积分按 Szabo 和 Ostlund《Modern Quantum Chemistry》第 3 章的闭式公式写（重叠、动能、核吸引、双电子积分和 Boys 函数 F₀），用对称正交化 S^(−1/2)，迭代到能量不再变化，最后扫一遍键长画出势能曲线。',
+          tip: '改开头的 R 再运行，看能量怎么变；把 MOLECULE 改成 "HeH+"，能看到要迭代好几轮的 SCF。远处的曲线还会告诉你限制性 Hartree–Fock 为什么拆不开 H₂。程序只在你的浏览器里运行，不上传。',
+          credit: '参考值：R = 1.4 bohr 时 Szabo 和 Ostlund 给出约 −1.1167 hartree，PySCF 用同样的 STO-3G 算得 −1.116714。写法参照 psi4numpy 的教学程序（BSD-3-Clause），代码是 MolAstria 自己写的。',
+        },
+        en: {
+          title: 'Try it: write your own Hartree–Fock',
+          intro: 'The first thing every engine in this chapter (ORCA, Psi4, Gaussian and the rest) does is a self-consistent field (SCF). Below is a complete Python program: restricted Hartree–Fock for H₂ in the STO-3G basis. The integrals follow the closed forms in chapter 3 of Szabo and Ostlund’s Modern Quantum Chemistry (overlap, kinetic, nuclear attraction, two-electron integrals and the Boys function F₀); it uses symmetric orthogonalisation S^(−1/2), iterates until the energy stops changing, and finally scans the bond length to draw the potential energy curve.',
+          tip: 'Change R at the top and run again to see how the energy moves; set MOLECULE to "HeH+" to watch an SCF that needs several iterations. The far end of the curve also shows why restricted Hartree–Fock cannot pull H₂ apart. The program runs only in your browser and nothing is uploaded.',
+          credit: 'Reference values: at R = 1.4 bohr Szabo and Ostlund give about −1.1167 hartree, and PySCF with the same STO-3G basis gives −1.116714. The approach follows the psi4numpy teaching programs (BSD-3-Clause); the code is MolAstria’s own.',
+        },
+        link: ['https://github.com/psi4/psi4numpy', 'psi4numpy'],
+      },
+    };
+    const tryBoxes = {};
+    function syncTryCopy(box, spec) {
+      const copy = spec[guideLang] || spec.zh;
+      box.lang = guideLang === 'en' ? 'en' : 'zh-CN';
+      box.querySelector('.guide-try-title').textContent = copy.title;
+      box.querySelector('.guide-try-intro').textContent = copy.intro;
+      box.querySelector('.guide-try-tip').textContent = copy.tip;
+      box.querySelector('.guide-try-credit').textContent = copy.credit + ' ';
+    }
+    function renderTry() {
+      const id = guides[guideIndex].id;
+      for (const [k, box] of Object.entries(tryBoxes)) box.hidden = k !== id;
+      const spec = TRY[id], ex = spec && window.MOLASTRIA_PY_EXAMPLES && window.MOLASTRIA_PY_EXAMPLES[spec.example];
+      if (!spec) return;
+      if (tryBoxes[id]) {
+        syncTryCopy(tryBoxes[id], spec);
+        return;
+      }
+      if (!ex || !window.MolAstriaPy) return;
+      const box = document.createElement('section');
+      box.className = 'guide-try'; box.dataset.try = id; box.setAttribute('aria-labelledby', `try-${id}-h`);
+      box.setAttribute('translate', 'no');
+      box.innerHTML = `<p class="guide-try-k" translate="no">TRY IT</p><h2 id="try-${id}-h" class="guide-try-title"></h2><p class="guide-try-intro"></p><p class="guide-try-tip"></p><div class="guide-try-run"></div>`
+        + `<p class="guide-try-note"><span class="guide-try-credit"></span><a href="${spec.link[0]}" target="_blank" rel="noopener noreferrer" translate="no">${escape(spec.link[1])} <i class="ico-ext" aria-hidden="true"></i></a></p>`;
+      syncTryCopy(box, spec);
+      $('#guide-article').after(box);
+      tryBoxes[id] = box;
+      window.MolAstriaPy.mount(box.querySelector('.guide-try-run'), { code: ex.code, packages: ex.packages, name: ex.name, plot: true });
+    }
+    function selectGuide(index) {
+      const nextIndex = Math.max(0, Math.min(index, guides.length - 1));
+      const changed = nextIndex !== guideIndex;
+      guideIndex = nextIndex;
+      if (isMobileToc()) setMobileTocOpen(false);
+      renderGuide(); window.MolAstriaActivity?.('read');
+      const nextHash = `#${guides[guideIndex].id}`;
+      try {
+        if (changed && location.hash !== nextHash) history.pushState(null, '', nextHash);
+        else history.replaceState(null, '', nextHash);
+      } catch { /* ignore */ }
+      $('#view-guide .page-intro').scrollIntoView({behavior:'smooth',block:'start'});
+    }
+    document.addEventListener('click',e=>{
+      const g=e.target.closest('[data-guide]');if(g){selectGuide(Number(g.dataset.guide));return;}
+      const gl=e.target.closest('[data-guide-lang]');if(gl){setGuideLang(gl.dataset.guideLang);return;}
+      if(e.target.closest('#guide-toc-toggle')){setMobileTocOpen(!$('#guide-toc').classList.contains('is-open'));}
+    });
+    $('#guide-prev').onclick=()=>selectGuide(guideIndex-1);$('#guide-next').onclick=()=>selectGuide(guideIndex+1);
+    $('#print-guide').onclick=()=>window.print();
+    // #<chapter id> opens that chapter; an empty hash returns to chapter 1; any other hash (the skip link's #main) leaves the open chapter alone.
+    function readHash(scroll){
+      let raw = '';
+      try { raw = decodeURIComponent(location.hash.slice(1)); } catch { raw = location.hash.slice(1); }
+      const i = raw ? guides.findIndex(g => g.id === raw) : 0;
+      if (i < 0 && scroll) return;
+      const nextIndex = i >= 0 ? i : 0;
+      if (scroll && nextIndex === guideIndex) return;
+      guideIndex = nextIndex;
+      renderGuide();
+      scrollActiveTocIntoView();
+      if (scroll) window.scrollTo({top: 0, behavior: 'smooth'});
+    }
+    window.addEventListener('popstate', () => readHash(true));
+    window.addEventListener('hashchange', () => readHash(true));
+    readHash(false);
   }
-  function setGuideLang(lang) {
-    if (!hasEnglish || (lang !== 'zh' && lang !== 'en') || lang === guideLang) return;
-    if (typeof window.MolAstriaSwitchLang === 'function') {
-      window.MolAstriaSwitchLang(lang);
+  function boot() {
+    if (readBundle()) { start(); return; }
+    const s = window.__CHEM_GUIDE_SCRIPT__;
+    if (s && !s.__ok && !s.__err) {
+      s.addEventListener('load', () => { s.__ok = 1; start(); }, { once: true });
+      s.addEventListener('error', () => { s.__err = 1; }, { once: true });
       return;
     }
-    const btn = $('#cr-lang');
-    if (btn) btn.click();
+    const fallback = document.createElement('script');
+    fallback.src = siteLang === 'en' ? '../atlas/guides-en.js' : '../atlas/guides-zh.js';
+    fallback.onload = start;
+    document.head.appendChild(fallback);
   }
-  function renderModules() {
-    const el = $('#guide-modules');
-    if (!el) return;
-    const id = guides[guideIndex].id;
-    const items = CHAPTER_MODULES[id] || CHAPTER_MODULES['p00-cover'];
-    const ui = UI[guideLang] || UI.zh;
-    const langAttr = guideLang === 'en' ? 'en' : 'zh-CN';
-    el.lang = langAttr;
-    el.setAttribute('aria-label', ui.handoffAria);
-    el.innerHTML = `<div class="guide-modules-head">${escape(ui.handoffTitle)}</div><div class="guide-modules-links">${items.map(item => {
-      const mod = MODULES[item.key];
-      const name = mod[guideLang] || mod.zh;
-      const desc = item[guideLang] || item.zh;
-      return `<a class="guide-mod-link" href="${mod.href}"><span class="guide-mod-name">${escape(name)} <i class="ico-ext" aria-hidden="true"></i></span><span class="guide-mod-desc">${escape(desc)}</span></a>`;
-    }).join('')}</div>`;
-  }
-  function renderGuide() {
-    const { list, labels } = guideText();
-    const ui = UI[guideLang] || UI.zh;
-    const langAttr = guideLang === 'en' ? 'en' : 'zh-CN';
-    const progressText = `${String(guideIndex+1).padStart(2,'0')} / ${guides.length} · ${labels[guideIndex]}`;
-    $('#guide-lang').hidden = !hasEnglish;
-    $('#guide-lang').setAttribute('aria-label', ui.langGroup);
-    $$('[data-guide-lang]').forEach(b => { b.classList.toggle('active', b.dataset.guideLang === guideLang); b.setAttribute('aria-pressed', String(b.dataset.guideLang === guideLang)); });
-    $('#guide-toc').lang = $('#guide-article').lang = $('#reader-progress').lang = langAttr;
-    $('#guide-toc').setAttribute('aria-label', ui.tocLabel);
-    const toc = $('#guide-toc');
-    const tocFocused = toc.contains(document.activeElement);
-    const existing = [...toc.querySelectorAll('button[data-guide]')];
-    if (existing.length === list.length) {
-      existing.forEach((btn, i) => {
-        const active = i === guideIndex;
-        btn.classList.toggle('active', active);
-        if (active) btn.setAttribute('aria-current', 'true');
-        else btn.removeAttribute('aria-current');
-        if (toc.dataset.lang !== guideLang) {
-          btn.innerHTML = `<span>${String(i + 1).padStart(2, '0')}</span>${escape(labels[i])}`;
-        }
-      });
-    } else {
-      toc.innerHTML = list.map((g, i) => `<button type="button" data-guide="${i}" class="${i === guideIndex ? 'active' : ''}" ${i === guideIndex ? 'aria-current="true"' : ''}><span>${String(i + 1).padStart(2, '0')}</span>${escape(labels[i])}</button>`).join('');
-    }
-    toc.dataset.lang = guideLang;
-    if (tocFocused && !toc.contains(document.activeElement)) {
-      toc.querySelector(`button[data-guide="${guideIndex}"]`)?.focus({ preventScroll: true });
-    }
-    const tocToggle = $('#guide-toc-toggle');
-    if (tocToggle) {
-      tocToggle.lang = langAttr;
-      tocToggle.innerHTML = `<span class="guide-toc-toggle-title">${escape(progressText)}</span><span class="guide-toc-toggle-meta">${escape(ui.tocToggle)} <span class="guide-toc-chevron" aria-hidden="true">▾</span></span>`;
-    }
-    // Source HTML is bundled locally; remove active content before displaying it.
-    const doc = new DOMParser().parseFromString(list[guideIndex].html,'text/html');
-    doc.querySelectorAll('script,iframe,object,embed,style,link,base,meta,form').forEach(n=>n.remove());
-    doc.querySelectorAll('*').forEach(n=>[...n.attributes].forEach(a=>{if(/^on/i.test(a.name)||(/^(href|src)$/i.test(a.name)&&/^\s*(javascript|data):/i.test(a.value)))n.removeAttribute(a.name);}));
-    doc.querySelectorAll('a[href]').forEach(a=>{if(/^https?:/.test(a.getAttribute('href'))){a.target='_blank';a.rel='noopener noreferrer';}});
-    $('#guide-article').innerHTML = doc.body.innerHTML;
-    $('#reader-progress').textContent = progressText;
-    const printBtn = $('#print-guide');
-    printBtn.lang = langAttr;
-    printBtn.innerHTML = `${escape(ui.print)} <i class="ico-ext" aria-hidden="true"></i>`;
-    const prevBtn = $('#guide-prev'), nextBtn = $('#guide-next');
-    prevBtn.lang = nextBtn.lang = langAttr;
-    prevBtn.innerHTML = `<i class="ico-ext ico-left" aria-hidden="true"></i> ${escape(ui.prev)}`;
-    nextBtn.innerHTML = `${escape(ui.next)} <i class="ico-ext ico-right" aria-hidden="true"></i>`;
-    prevBtn.disabled = guideIndex===0; nextBtn.disabled = guideIndex===guides.length-1;
-    renderTry();
-    renderModules();
-    scrollActiveTocIntoView();
-  }
-  // 动手算：按章节 id 在正文后面接一段能在浏览器里运行的 Python（viewer/pyrun.js 运行，程序在 viewer/py-examples.js）。
-  // 这块在 .guide-article 外面，标 translate="no" 并跟随手册语言切换。每章的框只建一次，换章时藏起来，切语言时只改说明文字，改过的代码和输出都留着。
-  const TRY = {
-    'p12-cat10a': {
-      example: 'h2',
-      zh: {
-        title: '动手算：自己写一个 Hartree–Fock',
-        intro: '这一章的计算引擎（ORCA、Psi4、Gaussian 等）做的第一件事都是自洽场（SCF）。下面是一段完整的 Python 程序：用 STO-3G 基组对 H₂ 做限制性 Hartree–Fock。积分按 Szabo 和 Ostlund《Modern Quantum Chemistry》第 3 章的闭式公式写（重叠、动能、核吸引、双电子积分和 Boys 函数 F₀），用对称正交化 S^(−1/2)，迭代到能量不再变化，最后扫一遍键长画出势能曲线。',
-        tip: '改开头的 R 再运行，看能量怎么变；把 MOLECULE 改成 "HeH+"，能看到要迭代好几轮的 SCF。远处的曲线还会告诉你限制性 Hartree–Fock 为什么拆不开 H₂。程序只在你的浏览器里运行，不上传。',
-        credit: '参考值：R = 1.4 bohr 时 Szabo 和 Ostlund 给出约 −1.1167 hartree，PySCF 用同样的 STO-3G 算得 −1.116714。写法参照 psi4numpy 的教学程序（BSD-3-Clause），代码是 MolAstria 自己写的。',
-      },
-      en: {
-        title: 'Try it: write your own Hartree–Fock',
-        intro: 'The first thing every engine in this chapter (ORCA, Psi4, Gaussian and the rest) does is a self-consistent field (SCF). Below is a complete Python program: restricted Hartree–Fock for H₂ in the STO-3G basis. The integrals follow the closed forms in chapter 3 of Szabo and Ostlund’s Modern Quantum Chemistry (overlap, kinetic, nuclear attraction, two-electron integrals and the Boys function F₀); it uses symmetric orthogonalisation S^(−1/2), iterates until the energy stops changing, and finally scans the bond length to draw the potential energy curve.',
-        tip: 'Change R at the top and run again to see how the energy moves; set MOLECULE to "HeH+" to watch an SCF that needs several iterations. The far end of the curve also shows why restricted Hartree–Fock cannot pull H₂ apart. The program runs only in your browser and nothing is uploaded.',
-        credit: 'Reference values: at R = 1.4 bohr Szabo and Ostlund give about −1.1167 hartree, and PySCF with the same STO-3G basis gives −1.116714. The approach follows the psi4numpy teaching programs (BSD-3-Clause); the code is MolAstria’s own.',
-      },
-      link: ['https://github.com/psi4/psi4numpy', 'psi4numpy'],
-    },
-  };
-  const tryBoxes = {};
-  function syncTryCopy(box, spec) {
-    const copy = spec[guideLang] || spec.zh;
-    box.lang = guideLang === 'en' ? 'en' : 'zh-CN';
-    box.querySelector('.guide-try-title').textContent = copy.title;
-    box.querySelector('.guide-try-intro').textContent = copy.intro;
-    box.querySelector('.guide-try-tip').textContent = copy.tip;
-    box.querySelector('.guide-try-credit').textContent = copy.credit + ' ';
-  }
-  function renderTry() {
-    const id = guides[guideIndex].id;
-    for (const [k, box] of Object.entries(tryBoxes)) box.hidden = k !== id;
-    const spec = TRY[id], ex = spec && window.MOLASTRIA_PY_EXAMPLES && window.MOLASTRIA_PY_EXAMPLES[spec.example];
-    if (!spec) return;
-    if (tryBoxes[id]) {
-      syncTryCopy(tryBoxes[id], spec);
-      return;
-    }
-    if (!ex || !window.MolAstriaPy) return;
-    const box = document.createElement('section');
-    box.className = 'guide-try'; box.dataset.try = id; box.setAttribute('aria-labelledby', `try-${id}-h`);
-    box.setAttribute('translate', 'no');
-    box.innerHTML = `<p class="guide-try-k" translate="no">TRY IT</p><h2 id="try-${id}-h" class="guide-try-title"></h2><p class="guide-try-intro"></p><p class="guide-try-tip"></p><div class="guide-try-run"></div>`
-      + `<p class="guide-try-note"><span class="guide-try-credit"></span><a href="${spec.link[0]}" target="_blank" rel="noopener noreferrer" translate="no">${escape(spec.link[1])} <i class="ico-ext" aria-hidden="true"></i></a></p>`;
-    syncTryCopy(box, spec);
-    $('#guide-article').after(box);
-    tryBoxes[id] = box;
-    window.MolAstriaPy.mount(box.querySelector('.guide-try-run'), { code: ex.code, packages: ex.packages, name: ex.name, plot: true });
-  }
-  function selectGuide(index) {
-    const nextIndex = Math.max(0, Math.min(index, guides.length - 1));
-    const changed = nextIndex !== guideIndex;
-    guideIndex = nextIndex;
-    if (isMobileToc()) setMobileTocOpen(false);
-    renderGuide(); window.MolAstriaActivity?.('read');
-    const nextHash = `#${guides[guideIndex].id}`;
-    try {
-      if (changed && location.hash !== nextHash) history.pushState(null, '', nextHash);
-      else history.replaceState(null, '', nextHash);
-    } catch { /* ignore */ }
-    $('#view-guide .page-intro').scrollIntoView({behavior:'smooth',block:'start'});
-  }
-  document.addEventListener('click',e=>{
-    const g=e.target.closest('[data-guide]');if(g){selectGuide(Number(g.dataset.guide));return;}
-    const gl=e.target.closest('[data-guide-lang]');if(gl){setGuideLang(gl.dataset.guideLang);return;}
-    if(e.target.closest('#guide-toc-toggle')){setMobileTocOpen(!$('#guide-toc').classList.contains('is-open'));}
-  });
-  $('#guide-prev').onclick=()=>selectGuide(guideIndex-1);$('#guide-next').onclick=()=>selectGuide(guideIndex+1);
-  $('#print-guide').onclick=()=>window.print();
-  // #<chapter id> opens that chapter; an empty hash returns to chapter 1; any other hash (the skip link's #main) leaves the open chapter alone.
-  function readHash(scroll){
-    let raw = '';
-    try { raw = decodeURIComponent(location.hash.slice(1)); } catch { raw = location.hash.slice(1); }
-    const i = raw ? guides.findIndex(g => g.id === raw) : 0;
-    if (i < 0 && scroll) return;
-    const nextIndex = i >= 0 ? i : 0;
-    if (scroll && nextIndex === guideIndex) return;
-    guideIndex = nextIndex;
-    renderGuide();
-    scrollActiveTocIntoView();
-    if (scroll) window.scrollTo({top: 0, behavior: 'smooth'});
-  }
-  window.addEventListener('popstate', () => readHash(true));
-  window.addEventListener('hashchange', () => readHash(true));
-  readHash(false);
+  boot();
 })();
