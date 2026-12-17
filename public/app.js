@@ -395,16 +395,18 @@
     cb.id='cite-results';
     const ex=$('export'),w=document.createElement('div');w.className='title-actions';ex.replaceWith(w);w.append(cb,ex);
   }
+  const tr=text=>{const s=String(text??'');return typeof window.ChemI18n?.t==='function'?window.ChemI18n.t(s):s;};
   const doExport=()=>{
     const list=matches();
     const csv=v=>{let text=String(v??'');if(/^\s*[=+@-]/u.test(text)||/^[\t\r\n]/.test(text))text="'"+text;return '"'+text.replace(/"/g,'""')+'"';};
-    const rows=[['名称','类型','来源','原文链接','摘要','分类','日期','Atlas编号'],...list.map(i=>[i.title,labels[i.type]||i.type,sourceNames(i).join(' / '),i.url,i.excerpt,i.category,i.date,(i.atlasRecords||[]).map(r=>r.number).join(' / ')])];
+    const rows=[['名称','类型','来源','原文链接','摘要','分类','日期','Atlas编号'].map(tr),...list.map(i=>[i.title,tr(labels[i.type]||i.type),sourceNames(i).map(tr).join(' / '),i.url,i.excerpt,i.category?tr(i.category):i.category,i.date,(i.atlasRecords||[]).map(r=>r.number).join(' / ')])];
     const blob=new Blob(['\uFEFF'+rows.map(r=>r.map(csv).join(',')).join('\r\n')],{type:'text/csv;charset=utf-8'}),url=URL.createObjectURL(blob),a=document.createElement('a');
-    a.href=url;a.download='ChemResearch-资源目录.csv';a.click();setTimeout(()=>URL.revokeObjectURL(url),5000);toast(`已导出 ${format(list.length)} 条资源`);
+    a.href=url;a.download=tr('ChemResearch-资源目录.csv');a.click();setTimeout(()=>URL.revokeObjectURL(url),5000);toast(`已导出 ${format(list.length)} 条资源`);
   };
   $('export').onclick=()=>{
-    if(!fullLoaded)ensureFullCatalog().then(doExport).catch(()=>{toast('未能载入完整目录，请重试');render();});
-    else doExport();
+    const ready=Promise.resolve(window.ChemI18n?.ready).catch(()=>{});
+    if(!fullLoaded)Promise.all([ensureFullCatalog(),ready]).then(doExport).catch(()=>{toast('未能载入完整目录，请重试');render();});
+    else ready.then(doExport);
   };
   $('stat-total').textContent=format(meta.stats.uniqueEntries);const snap=$('snapshot-date'),when=new Date(meta.generatedAt);if(snap&&!isNaN(when))snap.textContent=`${when.getFullYear()}.${String(when.getMonth()+1).padStart(2,'0')}.${String(when.getDate()).padStart(2,'0')}`;$('stat-atlas').textContent=format(meta.stats.atlasEntries);$('stat-hub').textContent=format(meta.stats.hubEntries);
   $('merge-note').textContent=`两站 ${format(meta.stats.hubEntries+meta.stats.atlasEntries)} 条目录记录，合并 ${meta.stats.duplicates} 条重复地址，保留 ${format(meta.stats.uniqueEntries)} 条资源及全部出处。`;

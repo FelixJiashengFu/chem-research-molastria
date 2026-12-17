@@ -543,3 +543,119 @@ test('public/i18n.js SKIP excludes .kind-icon while still translating .kind-name
   assert.equal(tutNameText.nodeValue, homeDict['深度教程'], '.kind-name tutorial label translates normally');
   assert.equal(qaNameText.nodeValue, homeDict['论坛帖'], '.kind-name qa label translates normally');
 });
+
+function extractStaticHtmlStrings(html) {
+  const HAN = /[㐀-鿿]/;
+  const norm = (s) => s.replace(/\s+/g, ' ').trim();
+  const ATTRS = new Set(['placeholder', 'title', 'aria-label', 'alt']);
+  const extracted = new Set();
+  const lower = html.toLowerCase();
+  let hasTitle = false;
+  let hasMetaDescription = false;
+
+  let i = 0;
+  const n = html.length;
+  while (i < n) {
+    const lt = html.indexOf('<', i);
+    if (lt === -1) {
+      const text = norm(html.slice(i));
+      if (text && HAN.test(text)) extracted.add(text);
+      break;
+    }
+    if (lt > i) {
+      const text = norm(html.slice(i, lt));
+      if (text && HAN.test(text)) extracted.add(text);
+    }
+    if (html.startsWith('<!--', lt)) {
+      const end = html.indexOf('-->', lt + 4);
+      i = end === -1 ? n : end + 3;
+      continue;
+    }
+
+    let j = lt + 1;
+    let quote = '';
+    while (j < n) {
+      const ch = html[j];
+      if (quote) {
+        if (ch === quote) quote = '';
+      } else if (ch === '"' || ch === "'") {
+        quote = ch;
+      } else if (ch === '>') {
+        break;
+      }
+      j++;
+    }
+    if (j >= n) break;
+
+    const tagContent = html.slice(lt + 1, j);
+    i = j + 1;
+
+    const nameMatch = tagContent.match(/^(\/?)([a-zA-Z0-9-]+)/);
+    if (!nameMatch) continue;
+    const isClosing = nameMatch[1] === '/';
+    const tagName = nameMatch[2].toLowerCase();
+
+    if (!isClosing && (tagName === 'script' || tagName === 'style')) {
+      const closePrefix = `</${tagName}`;
+      let closeIdx = lower.indexOf(closePrefix, i);
+      while (closeIdx !== -1) {
+        const afterName = closeIdx + closePrefix.length;
+        const ch = lower[afterName];
+        if (ch === '>' || ch === ' ' || ch === '\t' || ch === '\n' || ch === '\r' || ch === '\f' || ch === '/') {
+          const closeEnd = html.indexOf('>', afterName);
+          i = closeEnd === -1 ? n : closeEnd + 1;
+          break;
+        }
+        closeIdx = lower.indexOf(closePrefix, afterName);
+      }
+      if (closeIdx === -1) break;
+      continue;
+    }
+
+    if (!isClosing) {
+      if (tagName === 'title') hasTitle = true;
+      const attrMap = new Map();
+      for (const m of tagContent.matchAll(/\s([a-zA-Z0-9_-]+)=(?:"([^"]*)"|'([^']*)')/g)) {
+        const attrName = m[1].toLowerCase();
+        const attrVal = norm(m[2] ?? m[3]);
+        attrMap.set(attrName, attrVal);
+        if (ATTRS.has(attrName) && attrVal && HAN.test(attrVal)) {
+          extracted.add(attrVal);
+        }
+      }
+      if (tagName === 'meta' && attrMap.get('name') === 'description') {
+        const content = attrMap.get('content');
+        if (content) {
+          hasMetaDescription = true;
+          extracted.add(content);
+        }
+      }
+    }
+  }
+
+  return { extracted, hasTitle, hasMetaDescription };
+}
+
+test('My Study (public/me/index.html) loads en-me.js and translates all static strings with zero CJK leftovers', () => {
+  assert.equal(chunkForPage('me/index.html'), 'me');
+  const html = read('public/me/index.html');
+  assert.ok(html.includes('../i18n/en-core.js'), 'public/me/index.html must load en-core.js');
+  assert.ok(html.includes('../i18n/en-me.js'), 'public/me/index.html must load en-me.js');
+
+  const coreDict = evalChunk('public/i18n/en-core.js');
+  const meDict = evalChunk('public/i18n/en-me.js');
+  const { win } = createMockEnv({ lang: 'en', dict: { ...coreDict, ...meDict } });
+  const HAN = /[㐀-鿿]/;
+
+  const { extracted, hasTitle, hasMetaDescription } = extractStaticHtmlStrings(html);
+  assert.ok(hasTitle, 'public/me/index.html has <title>');
+  assert.ok(hasMetaDescription, 'public/me/index.html has meta description');
+
+  assert.ok(extracted.size >= 13, `expected at least 13 extracted strings from public/me/index.html, got ${extracted.size}`);
+  for (const zh of extracted) {
+    const translated = win.ChemI18n.t(zh);
+    assert.notEqual(translated, zh, `untranslated string on My Study: ${zh}`);
+    assert.ok(!HAN.test(translated), `CJK character left in My Study translation for "${zh}": "${translated}"`);
+  }
+});
+

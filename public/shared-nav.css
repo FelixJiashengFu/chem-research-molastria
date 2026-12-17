@@ -183,7 +183,7 @@ html{padding-left:env(safe-area-inset-left,0px);padding-right:env(safe-area-inse
 body[data-section=pro] .cr-acct{box-shadow:inset 0 1px 0 var(--glass-hi),0 0 0 1.5px color-mix(in srgb,var(--accent) 45%,transparent)}
 .cr-acct:focus-visible{outline:3px solid var(--gold);outline-offset:2px}
 @media(max-width:760px){
-  .cr-links>.cr-acct{flex:none;margin-left:6px;height:34px}
+  .cr-links>.cr-acct{flex:none;margin-left:0;height:34px}
   .cr-tools>.cr-acct{display:none} /* until the script moves it to the second row (a window resized straight to phone width) */
   .cr-links>.cr-acct[data-state=out]{padding:0 12px 0 9px}
   .cr-avatar{width:26px;height:26px;font-size:12px}
@@ -310,15 +310,18 @@ footer>.cr-legal{flex:1 0 100%;grid-column:1/-1;width:100%}
 
 @media(max-width:760px){
   /* phones: the five group buttons give way to 栏目 at once, before the script re-fits (a window resized straight to phone width) */
-  .cr-links .cr-grp-btn{display:none}
+  .cr-links{gap:6px}
+  .cr-links .cr-grps,.cr-links .cr-grp-btn{display:none}
   .cr-links .cr-menu-btn{display:inline-flex}
   .cr-menu-btn{flex:0 1 auto;min-width:0}
+  .cr-links:not(:has(.cr-pins a)) .cr-menu-btn{flex:1 1 auto}
   .cr-menu-btn>svg,.cr-menu-btn>span{flex:none}
   .cr-pins{flex:1;overflow-x:auto;scrollbar-width:none;border-left:0;margin-left:0;padding-left:2px}
   .cr-pins::-webkit-scrollbar{display:none}
   .cr-pins a{font-size:12.5px;padding:8px 9px}
   .cr-where{max-width:16ch}
   .cr-links:has(.cr-pins a) .cr-where{display:none}
+  .cr-links>.cr-jump{flex:none;width:34px;height:34px;color:var(--accent-text)}
   .cr-tools .cr-jump{display:none}
 }
 

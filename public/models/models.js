@@ -168,7 +168,7 @@
     const token = session();
     const res = await fetch(umaApi() + path, { ...opts, headers: { 'Content-Type': 'application/json', ...(token ? { Authorization: `Bearer ${token}` } : {}) } });
     const data = await res.json().catch(() => ({}));
-    if (!res.ok) throw Object.assign(new Error(data.error?.message || data.error || `HTTP ${res.status}`), { status: res.status });
+    if (!res.ok) throw Object.assign(new Error(data.error?.message || data.error || `HTTP ${res.status}`), { status: res.status, retryAfter: res.headers.get('Retry-After') });
     return data;
   }
   const st = (id) => health?.models?.[id];
@@ -519,14 +519,23 @@
     const M = MODELS[model];
     say(`${prefix}<span>已提交 ${esc(M.name)}…</span>`);
     let r = await umaCall('/uma/jobs', { method: 'POST', body: JSON.stringify(b) });
-    const until = Date.now() + 20 * 60 * 1000;
-    while (r.status !== 'done' && r.status !== 'error') {
-      const pr = r.progress && Number(r.progress.total) ? `（进度 ${Number(r.progress.done) || 0}/${Number(r.progress.total)}${r.progress.note ? ` · ${esc(r.progress.note)}` : ''}）` : '';
-      say(prefix + (r.status === 'running' ? `<span>${esc(M.name)} 正在计算…${pr}</span>` : `<span>排队中，${esc(M.name)} 前面还有 ${Math.max(0, (r.position || 1) - 1)} 个任务…</span>`));
-      if (Date.now() > until) throw new Error('等了 20 分钟还没算完，请稍后再试');
-      await new Promise((ok) => setTimeout(ok, 1500));
-      r = await umaCall(`/uma/jobs/${r.id}`);
-    }
+    r = await window.MolAstriaUmaPoll.pollJob({
+      initialJob: r,
+      jobId: r.id,
+      fetchJob: () => umaCall(`/uma/jobs/${r.id}`),
+      initialIntervalMs: 1500,
+      maxIntervalMs: 30000,
+      timeoutMs: 20 * 60 * 1000,
+      timeoutError: () => new Error('等了 20 分钟还没算完，请稍后再试'),
+      onUpdate: (j) => {
+        const pr = j.progress && Number(j.progress.total) ? `（进度 ${Number(j.progress.done) || 0}/${Number(j.progress.total)}${j.progress.note ? ` · ${esc(j.progress.note)}` : ''}）` : '';
+        say(prefix + (j.status === 'running' ? `<span>${esc(M.name)} 正在计算…${pr}</span>` : `<span>排队中，${esc(M.name)} 前面还有 ${Math.max(0, (j.position || 1) - 1)} 个任务…</span>`));
+      },
+      onRateLimit: (waitMs) => {
+        const s = Math.max(1, Math.ceil(waitMs / 1000));
+        say(prefix + `<span>查询频率受限，${s} 秒后继续查询…</span>`);
+      },
+    });
     if (r.status === 'error') throw new Error(r.error || '计算失败');
     return r.result;
   }
