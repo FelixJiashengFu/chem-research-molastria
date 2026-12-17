@@ -23,8 +23,30 @@
     return { g, w, h };
   }
 
-  function viewer(canvas) {
+  function viewer(canvas, opts = {}) {
     let frame, yaw, pitch, zoom, drag;
+    const en = () => typeof document !== 'undefined' && document.documentElement?.lang === 'en';
+    const L = (zh, english) => (en() ? english : zh);
+    const deg = (r) => Math.round((((r * 180) / Math.PI) % 360 + 360) % 360);
+    const toolbarLabel = opts.toolbarLabel || ['视角控制', 'View controls'];
+    const pick = (v) => (Array.isArray(v) ? L(v[0], v[1]) : String(v || ''));
+    const statusText = () =>
+      L(
+        `方位 ${deg(yaw || 0)}°，俯仰 ${Math.round(((pitch || 0) * 180) / Math.PI)}°，缩放 ${Math.round((zoom || 1) * 100)}%`,
+        `Yaw ${deg(yaw || 0)}°, pitch ${Math.round(((pitch || 0) * 180) / Math.PI)}°, zoom ${Math.round((zoom || 1) * 100)}%`,
+      );
+    let ctl = null;
+    function syncButtons() {
+      if (!ctl) return;
+      const is3d = !!frame?.d3;
+      for (const id of ['left', 'right', 'up', 'down']) {
+        const btn = ctl.getButton(id);
+        if (btn) btn.disabled = !is3d;
+      }
+    }
+    function syncStatus() {
+      if (ctl && frame) ctl.announce(statusText());
+    }
     let capacity = 0;
     let px = new Float64Array(0),
       py = new Float64Array(0),
@@ -71,13 +93,14 @@
         draw();
       });
     }
-
     function reset() {
       yaw = frame?.d3 ? -0.48 : 0;
       pitch = frame?.d3 ? 0.35 : 0;
       zoom = 1;
       cancelScheduledDraw();
       draw();
+      syncButtons();
+      syncStatus();
     }
     function draw() {
       if (!frame) return;
@@ -328,42 +351,86 @@
     canvas.addEventListener('lostpointercapture', () => {
       drag = null;
     });
-    canvas.addEventListener('keydown', (e) => {
-      const delta = {
-        ArrowLeft: [-0.12, 0, 1],
-        ArrowRight: [0.12, 0, 1],
-        ArrowUp: [0, 0.12, 1],
-        ArrowDown: [0, -0.12, 1],
-        '+': [0, 0, 1.2],
-        '=': [0, 0, 1.2],
-        '-': [0, 0, 1 / 1.2],
-      }[e.key];
-      if (delta) {
-        e.preventDefault();
-        adjust(...delta);
+    ctl =
+      window.MolAstriaWidgets?.canvasControls?.(canvas, {
+        mode: 'rotate',
+        compact: true,
+        insertAfter: opts.insertAfter,
+        toolbarLabel,
+        onLeft: () => adjust(-0.12, 0, 1),
+        onRight: () => adjust(0.12, 0, 1),
+        onUp: () => adjust(0, 0.12, 1),
+        onDown: () => adjust(0, -0.12, 1),
+        onZoomIn: () => adjust(0, 0, 1.2),
+        onZoomOut: () => adjust(0, 0, 1 / 1.2),
+        onReset: () => reset(),
+        getStatus: statusText,
+      }) || null;
+    if (!ctl) {
+      canvas.addEventListener('keydown', (e) => {
+        const delta = {
+          ArrowLeft: [-0.12, 0, 1],
+          ArrowRight: [0.12, 0, 1],
+          ArrowUp: [0, 0.12, 1],
+          ArrowDown: [0, -0.12, 1],
+          '+': [0, 0, 1.2],
+          '=': [0, 0, 1.2],
+          '-': [0, 0, 1 / 1.2],
+        }[e.key];
+        if (delta) {
+          e.preventDefault();
+          adjust(...delta);
+        }
+      });
+    }
+    function localize() {
+      if (!ctl) return;
+      ctl.toolbar.setAttribute('aria-label', pick(toolbarLabel));
+      const labels = {
+        left: ['左转', 'Left'],
+        right: ['右转', 'Right'],
+        up: ['上仰', 'Up'],
+        down: ['下俯', 'Down'],
+        zoomIn: ['放大', 'Zoom in'],
+        zoomOut: ['缩小', 'Zoom out'],
+        reset: ['复位', 'Reset'],
+      };
+      for (const [id, text] of Object.entries(labels)) {
+        const btn = ctl.getButton(id);
+        if (btn) btn.textContent = L(text[0], text[1]);
       }
-    });
+      syncStatus();
+    }
     new ResizeObserver(scheduleDraw).observe(canvas);
     return {
       reset,
+      localize,
       show(data, fit = false) {
         frame = data;
         cancelScheduledDraw();
         if (fit) reset();
-        else draw();
+        else {
+          draw();
+          syncButtons();
+        }
       },
     };
   }
 
-  function plot(canvas, values, axis) {
+  function plot(canvas, values, axis, label) {
+    const prefix = label ? label + ' · ' + axis : axis;
     const ctx = surface(canvas);
-    if (!ctx) return;
+    if (!ctx) {
+      canvas.setAttribute('aria-label', prefix);
+      return;
+    }
     const { w, h, g } = ctx;
     const style = getComputedStyle(canvas);
     g.font = '12px ui-monospace,monospace';
     g.fillStyle = style.getPropertyValue('--muted');
     if (!values.length) {
       g.fillText('—', 10, h / 2);
+      canvas.setAttribute('aria-label', prefix + ' · —');
       return;
     }
     const ys = values.map((p) => p[1]),
@@ -399,7 +466,7 @@
     g.arc(x, y, 3, 0, Math.PI * 2);
     g.fill();
     g.lineWidth = 1;
-    canvas.setAttribute('aria-label', axis + ' · ' + fmt(min) + ' – ' + fmt(max));
+    canvas.setAttribute('aria-label', prefix + ' · ' + fmt(min) + ' – ' + fmt(max));
   }
 
   // Particle/Dance ships V2000 molblocks for its local ZAO example, in Å (not MD units).

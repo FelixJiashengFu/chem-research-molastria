@@ -12,8 +12,11 @@
   <script>try{var d=document.documentElement,s=localStorage,t=s.getItem("chemhub-theme"),l=(location.search.match(/[?&]lang=(en|zh)/)||[])[1]||s.getItem("chemhub-lang");if(t==="dark"||t==="light")d.dataset.theme=t;d.dataset.bg=s.getItem("chemhub-bg")||"stars";var z=+s.getItem("molastria-zoom");if(z&&z!==1&&!window.__MOLASTRIA_DESKTOP__)d.style.zoom=z;var x=+s.getItem("molastria-text");if(x&&x!==1)d.style.setProperty("--cr-text-zoom",x);var f=s.getItem("molastria-font");if(f)d.dataset.font=f;var g=s.getItem("chemhub-bg-strength");if(g)d.style.setProperty("--bg-strength",g);if(l==="en"){d.lang="en";d.dataset.i18n="pending";setTimeout(function(){delete d.dataset.i18n},3000);if(!window.__CHEM_LOCATION__&&!window.CHEMHUB_I18N_EN){var u=["../i18n/en-core.js"],a=window.__CHEM_I18N_SCRIPTS__=[];u.forEach(function(p){var i=document.createElement("script");i.async=true;i.src=p;i.onload=function(){i.__ok=1};i.onerror=function(){i.__err=1};a.push(i);document.head.appendChild(i)});window.__CHEM_I18N_SCRIPT__=a[0]}}}catch(e){}</script>
   <script src="../i18n.js" defer></script>
   <link rel="stylesheet" href="../shared-nav.css">
+  <link rel="stylesheet" href="../shared-widgets.css">
   <link rel="stylesheet" href="dance.css">
   <script src="../shared-nav.js" defer></script>
+  <script src="../shared-live.js" defer></script>
+  <script src="../shared-widgets.js" defer></script>
   <script src="../particles/particles-presets.js" defer></script>
   <script src="engine.js" defer></script>
   <script src="runtime.js" defer></script>
@@ -50,11 +53,11 @@
       <button id="discard" data-en="Discard edits">放弃修改</button>
     </div>
   </section>
-  <p class="d-error" role="alert" id="error" hidden></p>
+  <p class="d-error" id="error" hidden></p>
   <div class="d-grid">
     <section class="d-stage" aria-label="Particle/Dance">
       <div class="d-overlay"><span id="live" role="status" data-en="Loading engine…">正在加载引擎…</span><span id="system"></span></div>
-      <canvas id="scene" tabindex="0" role="img" aria-label="Particle coordinates"></canvas>
+      <canvas id="scene" tabindex="0" role="application" aria-label="粒子坐标。方向键或下方按钮旋转三维视角，正负号缩放"></canvas>
       <div class="d-caption"><span id="key"></span><span id="clock"></span></div>
       <div class="d-transport">
         <button id="play" class="primary" disabled data-en="▶ Run">▶ 运行</button>
@@ -96,7 +99,7 @@
     <output id="frame" for="position">0 / 0</output>
     <button id="latest" data-en="Last frame">末帧</button>
   </div>
-  <p class="d-note" id="hint" data-en="Drag 3D models to rotate. Use + / − to zoom. Resume from the last frame. XYZ keeps the last 120 samples or 100,000 positions, whichever is smaller. Import .yml, .yaml or Extended XYZ.">拖动旋转三维模型，按 + / − 缩放。模拟从末帧继续。XYZ 保留最近 120 帧，累计最多 10 万个粒子坐标。支持导入 .yml、.yaml 或扩展 XYZ。</p>
+  <p class="d-note" id="hint" data-en="Drag 3D models or use the view buttons below the canvas to rotate and zoom (+ / − keys also zoom). Resume from the last frame. XYZ keeps the last 120 samples or 100,000 positions, whichever is smaller. Import .yml, .yaml or Extended XYZ.">拖动三维模型或点击画布下方按钮可旋转与缩放（也可用方向键与 + / −）。模拟从末帧继续。XYZ 保留最近 120 帧，累计最多 10 万个粒子坐标。支持导入 .yml、.yaml 或扩展 XYZ。</p>
   <div id="native" class="d-card d-actions" hidden>
     <strong data-en="Native GPU · Open applied YAML">原生 GPU · 打开已应用的 YAML</strong>
     <button data-panel="studio">Studio</button>
@@ -109,23 +112,25 @@
     <p data-en="Run the applied YAML from step zero for each combination. Results are final samples, not equilibrium averages.">每组参数和种子均从已应用的 YAML 第 0 步开始。结果取末帧，不代表平衡平均值。</p>
     <div class="d-actions">
       <label><span data-en="Parameter">参数</span><select id="parameter"></select></label>
-      <label id="values-wrap"><span data-en="Values">参数值</span><input id="values"></label>
+      <label id="values-wrap"><span data-en="Values">参数值</span><input id="values" aria-describedby="values-range"><small id="values-range" class="d-range"></small></label>
       <label><span data-en="Seeds">随机种子</span><input id="seeds" value="17,42,73"></label>
       <label><span data-en="Steps">步数</span><input type="number" id="steps" min="1" max="10000" value="40"></label>
       <button class="primary" id="compare" data-en="Run batch">开始比较</button>
       <button id="stop" hidden data-en="Stop">停止</button>
       <button id="batch-save" disabled data-en="Batch CSV">批量 CSV</button>
     </div>
-    <p id="progress" role="status"></p>
-    <div class="d-table" tabindex="0" role="region" aria-labelledby="d-batch-name"><table hidden><thead><tr><th data-en="Value">参数值</th><th data-en="Seed">种子</th><th data-en="Step">步数</th><th>T</th><th>P</th><th>E/N</th><th>MSD</th></tr></thead><tbody id="results"></tbody></table></div>
+    <p id="progress"></p>
+    <div class="d-table" tabindex="0" role="region" aria-labelledby="d-batch-name"><table hidden><thead><tr><th scope="col" data-en="Value">参数值</th><th scope="col" data-en="Seed">种子</th><th scope="col" data-en="Step">步数</th><th scope="col">T</th><th scope="col">P</th><th scope="col">E/N</th><th scope="col">MSD</th></tr></thead><tbody id="results"></tbody></table></div>
   </details>
   <details class="d-card" id="molecules">
     <summary data-en="ZAO · Aspirin conformers">ZAO · 阿司匹林构象</summary>
     <div class="d-grid">
-      <canvas id="molecule" tabindex="0" role="img" aria-label="Aspirin"></canvas>
+      <div class="d-mol-stage">
+        <canvas id="molecule" tabindex="0" role="application" aria-label="阿司匹林构象。方向键或下方按钮旋转视角，正负号缩放"></canvas>
+      </div>
       <div class="d-zao">
         <h2>CC(=O)Oc1ccccc1C(=O)O</h2>
-        <p data-en="Two offline MMFF94s conformers from Particle/Dance. Coordinates in Å. Drag to rotate.">Particle/Dance 自带的两个离线 MMFF94s 构象。坐标单位为 Å，拖动可旋转。</p>
+        <p data-en="Two offline MMFF94s conformers from Particle/Dance. Coordinates in Å. Drag or use the buttons below the canvas to rotate and zoom.">Particle/Dance 自带的两个离线 MMFF94s 构象。坐标单位为 Å，拖动或点击画布下方按钮可旋转与缩放。</p>
         <label><span data-en="Conformer">构象</span><select id="conformer"></select></label>
         <p id="energy-zao"></p>
         <div class="d-actions"><button id="sdf">SDF</button><button id="molxyz">XYZ</button></div>
