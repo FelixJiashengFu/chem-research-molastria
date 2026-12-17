@@ -127,7 +127,7 @@ jobs:
         run: |
           deno run --allow-read --allow-write tools/bundle-single.ts out/MolAstria-offline.html
           cd out && sha256sum * > SHA256SUMS.txt && cat SHA256SUMS.txt
-      - uses: softprops/action-gh-release@3bb12739c298aeb8a4eeaf626c5b8d85266b0e65 # v2.6.2
+      - uses: softprops/action-gh-release@76df9a0d4636bcedaa4271df5a97749b18adabf5 # v3.0.6
         with:
           tag_name: ${{ github.ref_type == 'tag' && github.ref_name || 'desktop-latest' }}
           name: MolAstria Desktop ${{ github.ref_type == 'tag' && github.ref_name || 'latest' }}
