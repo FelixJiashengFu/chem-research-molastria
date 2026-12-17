@@ -139,3 +139,125 @@ def test_shard_size_gate_then_download(data_dir, monkeypatch):
     assert done["file"].endswith("0000001-0000003.jsonl")
     with pytest.raises(ToolError, match="超出范围"):
         call("fetch_dataset_shard", {**args, "start": 99})
+
+
+def test_remember_batches_sqlite_writes_and_skips_empty(data_dir, monkeypatch):
+    from test_local_catalog_net_cache import rec
+
+    from chemdb_agent.cache import Cache
+
+    connects = 0
+    orig_connect = Cache._connect
+
+    def counting_connect(self):
+        nonlocal connects
+        connects += 1
+        return orig_connect(self)
+
+    monkeypatch.setattr(Cache, "_connect", counting_connect)
+
+    server._remember([])
+    assert connects == 0
+    assert not (data_dir / "cache.sqlite").exists()
+
+    records = [rec(i) for i in range(10)]
+    server._remember(records)
+    assert connects == 1
+    assert server._cache().stats()["entries"] == 10
+
+
+def test_export_training_set_batches_reads_mixed_sources_and_edge_cases(data_dir, monkeypatch):
+    from test_local_catalog_net_cache import rec, write
+
+    from chemdb_agent.cache import Cache
+
+    r0, r1, r2, r3, r4 = (rec(i) for i in range(5))
+    # r0 and r3 in cache; r1 in local shard; r2 and r4 fetched via network
+    server._remember([r0, r3])
+    write(data_dir, 0, [r1])
+
+    network_records = {r2.record_id: r2, r4.record_id: r4}
+    fetched_ids = []
+
+    def fake_fetch(record_id: str):
+        fetched_ids.append(record_id)
+        if record_id not in network_records:
+            raise ValueError(f"missing {record_id}")
+        return network_records[record_id]
+
+    monkeypatch.setattr(server, "_fetch_record", fake_fetch)
+
+    connects = 0
+    orig_connect = Cache._connect
+
+    def counting_connect(self):
+        nonlocal connects
+        connects += 1
+        return orig_connect(self)
+
+    monkeypatch.setattr(Cache, "_connect", counting_connect)
+
+    # Mix cache hits, local shard hit, network misses, and whitespace duplicates
+    out = call(
+        "export_training_set",
+        {
+            "record_ids": [
+                f"  {r2.record_id} ",
+                r0.record_id,
+                r1.record_id,
+                r0.record_id,
+                r4.record_id,
+                f" {r3.record_id}",
+                r2.record_id,
+            ],
+            "path": "mixed_order.extxyz",
+        },
+    )
+    assert out["status"] == "ok" and out["n_records"] == 5
+    frames = read(out["path"], index=":")
+    assert [f.info["record_id"] for f in frames] == [
+        r2.record_id,
+        r0.record_id,
+        r1.record_id,
+        r4.record_id,
+        r3.record_id,
+    ]
+    assert set(fetched_ids) == {r2.record_id, r4.record_id}
+    # 1 connection for get_many + 1 connection for batched _remember of network misses
+    assert connects == 2
+
+    # Second export of cached records (r0, r2, r3, r4) uses only 1 SQLite connection and no network
+    connects = 0
+    fetched_ids.clear()
+    out2 = call(
+        "export_training_set",
+        {"record_ids": [r4.record_id, r0.record_id, r2.record_id, r3.record_id], "path": "cached_only.extxyz"},
+    )
+    assert out2["n_records"] == 4
+    assert [f.info["record_id"] for f in read(out2["path"], index=":")] == [
+        r4.record_id,
+        r0.record_id,
+        r2.record_id,
+        r3.record_id,
+    ]
+    assert fetched_ids == []
+    assert connects == 1
+
+    # CHEMDB_CACHE_TTL=0 skips cache read connection, falls back to local/network without dropping records
+    monkeypatch.setenv("CHEMDB_CACHE_TTL", "0")
+    connects = 0
+    fetched_ids.clear()
+    out3 = call(
+        "export_training_set",
+        {"record_ids": [r1.record_id, r2.record_id], "path": "ttl_zero.extxyz"},
+    )
+    assert out3["n_records"] == 2
+    assert [f.info["record_id"] for f in read(out3["path"], index=":")] == [r1.record_id, r2.record_id]
+    assert fetched_ids == [r2.record_id]
+    # 0 connections for get_many (TTL=0), 1 connection for _remember([r2])
+    assert connects == 1
+
+    # Failed fetch raises ToolError
+    with pytest.raises(ToolError, match="missing qcarchive-ml:9999"):
+        call("export_training_set", {"record_ids": [r1.record_id, "qcarchive-ml:9999"], "path": "fail.extxyz"})
+
