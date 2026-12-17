@@ -22,7 +22,7 @@
   };
 
   function create(T, canvas, opts = {}) {
-    const reduce = !!opts.reduce;
+    let reduce = !!opts.reduce;
     const renderer = new T.WebGLRenderer({ canvas, antialias: true, alpha: true });
     renderer.setPixelRatio(Math.min(2, window.devicePixelRatio || 1));
     renderer.shadowMap.enabled = true;
@@ -477,6 +477,19 @@
     io.observe(canvas);
     const onVis = () => { visible = !document.hidden; frame(); };
     document.addEventListener('visibilitychange', onVis);
+    function setReduce(next) {
+      const v = !!next;
+      if (v === reduce) return;
+      reduce = v;
+      if (reduce && raf && !anim) { cancelAnimationFrame(raf); raf = 0; }
+      frame();
+    }
+    const onMotion = (e) => {
+      if (typeof e.detail?.reduced === 'boolean') setReduce(e.detail.reduced);
+      else if (typeof e.detail?.on === 'boolean') setReduce(!e.detail.on);
+      else setReduce(document.documentElement.dataset.motion === 'off');
+    };
+    addEventListener('molastria:motion', onMotion);
 
     function setTheme(dark) {
       hemi.groundColor.set(dark ? 0x6f8a7c : 0xb9b2a6);
@@ -487,12 +500,13 @@
       cancelAnimationFrame(raf); raf = 0; pet = null;
       ro.disconnect(); io.disconnect();
       document.removeEventListener('visibilitychange', onVis);
+      removeEventListener('molastria:motion', onMotion);
       for (const d of disposables) d.dispose?.();
       for (const m of mats.values()) m.dispose();
       renderer.dispose();
     }
     resize();
-    return { setKind, setAcc, setMood, play, resize, setTheme, dispose, get kind() { return kind; }, get acc() { return acc; }, get busy() { return !!anim; } };
+    return { setKind, setAcc, setMood, play, resize, setTheme, setReduce, dispose, get kind() { return kind; }, get acc() { return acc; }, get busy() { return !!anim; } };
   }
 
   window.MolAstriaPet3D = { load, create, THREE_VERSION };

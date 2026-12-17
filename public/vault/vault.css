@@ -73,11 +73,16 @@
 .vlt-msg{margin:12px 0 0;min-height:1.6em;font-size:13px;color:var(--ink-2)}
 .vlt-msg.is-err{color:var(--danger)}
 @media (prefers-reduced-motion:reduce){.vlt-lock *,.vlt-lock svg,.vlt-gate.is-opening{animation:none!important;transition:none!important}.vlt-lock.is-open .vlt-shackle{transform:translateY(-17px) scaleX(-1)}.vlt-lock.is-open .vlt-key{transform:rotate(90deg)}}
+:root[data-motion=off] .vlt-lock *,:root[data-motion=off] .vlt-lock svg,:root[data-motion=off] .vlt-gate.is-opening{animation:none!important;transition:none!important}
+:root[data-motion=off] .vlt-lock.is-open .vlt-shackle{transform:translateY(-17px) scaleX(-1)}
+:root[data-motion=off] .vlt-lock.is-open .vlt-key{transform:rotate(90deg)}
+:root[data-bg-motion=off] .vlt-lock:not(.is-no):not(.is-open) svg,:root[data-bg-motion=off] .vlt-shadow,:root[data-bg-motion=off] .vlt-lock:not(.is-open) .vlt-sheen{animation:none}
 
 /* 阅读器多出来的部分 */
 #vault{animation:vlt-in .7s cubic-bezier(.2,.8,.3,1) both}
 @keyframes vlt-in{from{opacity:0;transform:translateY(14px)}}
 @media (prefers-reduced-motion:reduce){#vault{animation:none}}
+:root[data-motion=off] #vault{animation:none}
 .vlt-group{margin:18px 0 8px;font-size:14px;font-weight:600;color:var(--fs-gold-text);letter-spacing:.4px}
 .vlt-group:first-child{margin-top:0}
 .chm-prose h4{margin:22px 0 8px;font-size:16.5px;line-height:1.5;color:var(--ink)}

@@ -26,7 +26,11 @@
   // page's intro film). Contract with those pages: off = <html data-logo-motion="off">, on = no attribute; each change
   // dispatches `molastria:logo-motion` on window with detail {on}. Applied first thing, before any page loader reads it.
   const LOGO_KEY = 'chemhub-logo-motion';
-  if (store.get(LOGO_KEY, 'on') === 'off') root.dataset.logoMotion = 'off';
+  const MOTION_KEY = 'molastria-motion';
+  const savedMotion = store.get(MOTION_KEY, null);
+  const reducedMotion = savedMotion === 'off' || (savedMotion === null && matchMedia('(prefers-reduced-motion: reduce)').matches);
+  if (reducedMotion) root.dataset.motion = 'off';
+  if (savedMotion === 'off' || store.get(LOGO_KEY, 'on') === 'off') root.dataset.logoMotion = 'off';
   function setLogoMotion(on) {
     if (on) delete root.dataset.logoMotion; else root.dataset.logoMotion = 'off';
     store.set(LOGO_KEY, on ? 'on' : 'off');
@@ -187,6 +191,8 @@
   function setMotion(on, persist = true) {
     root.dataset.bgMotion = on ? 'on' : 'off';
     if (persist) store.set('chemhub-bg-motion', on ? 'on' : 'off');
+    const cb = picker?.querySelector('input[type=checkbox]:not([data-logo-motion])');
+    if (cb) cb.checked = !!on;
   }
 
   // ── picker ──────────────────────────────────────────────────────────────
@@ -296,9 +302,13 @@
     const cb = picker?.querySelector('input[data-logo-motion]');
     if (cb) cb.checked = typeof e.detail?.on === 'boolean' ? e.detail.on : root.dataset.logoMotion !== 'off';
   });
+  addEventListener('molastria:motion', (e) => {
+    const on = typeof e.detail?.on === 'boolean' ? e.detail.on : root.dataset.motion !== 'off';
+    setMotion(on, false);
+  });
 
   setStrength(store.get('chemhub-bg-strength', '0.7'), false);
-  setMotion(store.get('chemhub-bg-motion', matchMedia('(prefers-reduced-motion: reduce)').matches ? 'off' : 'on') === 'on', false);
+  setMotion(savedMotion === 'off' ? false : store.get('chemhub-bg-motion', matchMedia('(prefers-reduced-motion: reduce)').matches ? 'off' : 'on') === 'on', false);
   apply(store.get('chemhub-bg', DEFAULT), false);
-  window.ChemBackdrop = { list: BGS, apply, open, close, setLogoMotion, toggle: (btn) => (picker?.dataset.open === 'true' ? close(false) : open(btn)) };
+  window.ChemBackdrop = { list: BGS, apply, open, close, setMotion, setLogoMotion, toggle: (btn) => (picker?.dataset.open === 'true' ? close(false) : open(btn)) };
 })();

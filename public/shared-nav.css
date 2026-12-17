@@ -136,6 +136,7 @@ html{padding-left:env(safe-area-inset-left,0px);padding-right:env(safe-area-inse
 @keyframes cr-aurora{0%{transform:translate(0,0) scale(1) rotate(0)}50%{transform:translate(3%,-2%) scale(1.08) rotate(4deg)}100%{transform:translate(-3%,3%) scale(1.02) rotate(-3deg)}}
 @keyframes cr-twinkle{0%,100%{opacity:.55}50%{opacity:.08}}
 @media(prefers-reduced-motion:reduce){.cr-bg *{animation:none!important}}
+:root[data-motion=off] .cr-bg *{animation:none!important}
 @media print{.cr-bg,.cr-bgpick{display:none!important}}
 
 /* 背景选择面板 */
