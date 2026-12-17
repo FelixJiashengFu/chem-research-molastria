@@ -104,3 +104,35 @@ test('the previous Particle HIVE projects can be loaded without rewriting their 
     assert.equal(step(1).count, start.count, p.id);
   }
 });
+
+test('accessibility markup and widget hooks are wired in Particle/Dance', () => {
+  const html = read('public/dance/index.html');
+  const plotJs = read('public/dance/plot.js');
+  const danceJs = read('public/dance/dance.js');
+
+  assert.match(html, /href="\.\.\/shared-widgets\.css"/);
+  assert.match(html, /src="\.\.\/shared-live\.js"/);
+  assert.match(html, /src="\.\.\/shared-widgets\.js"/);
+
+  assert.match(html, /<canvas id="scene"[^>]*role="application"/);
+  assert.match(html, /<canvas id="molecule"[^>]*role="application"/);
+  assert.doesNotMatch(html, /<p[^>]*id="error"[^>]*role="alert"/);
+  assert.doesNotMatch(html, /<p[^>]*role="alert"[^>]*id="error"/);
+  assert.doesNotMatch(html, /<p[^>]*id="progress"[^>]*role="status"/);
+  assert.doesNotMatch(html, /<p[^>]*role="status"[^>]*id="progress"/);
+
+  assert.match(html, /<input id="values"[^>]*aria-describedby="values-range"/);
+  assert.match(html, /<small id="values-range"/);
+  const thMatches = html.match(/<th\b[^>]*>/g) || [];
+  assert.equal(thMatches.length, 7);
+  for (const th of thMatches) {
+    assert.match(th, /scope="col"/);
+  }
+
+  assert.match(plotJs, /MolAstriaWidgets\?\.canvasControls/);
+  assert.match(plotJs, /if \(!ctl\)/);
+  assert.match(danceJs, /MolAstriaWidgets\?\.announce/);
+  assert.match(danceJs, /politeness:\s*'assertive'/);
+  assert.match(danceJs, /key:\s*'dance-batch'/);
+  assert.match(danceJs, /debounce:\s*1500/);
+});

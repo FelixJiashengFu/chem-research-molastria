@@ -4,8 +4,13 @@
   const en = () => document.documentElement.lang === 'en';
   const L = (zh, english) => (en() ? english : zh);
   const runtime = new DanceRuntime();
-  const scene = DancePlot.viewer($('scene'));
-  const molecule = DancePlot.viewer($('molecule'));
+  const scene = DancePlot.viewer($('scene'), {
+    insertAfter: document.querySelector('.d-stage .d-caption'),
+    toolbarLabel: ['粒子视角控制', 'Particle view controls'],
+  });
+  const molecule = DancePlot.viewer($('molecule'), {
+    toolbarLabel: ['分子视角控制', 'Molecule view controls'],
+  });
   const zhNames = {
     '01': 'Morse 液体混合',
     '05': 'Tersoff 共价网络',
@@ -77,8 +82,10 @@
   }
   function error(e) {
     const node = $('error');
+    const msg = e ? L('操作未完成 · ', 'Could not complete · ') + (e.message || e) : '';
     node.hidden = !e;
-    node.textContent = e ? L('操作未完成 · ', 'Could not complete · ') + (e.message || e) : '';
+    node.textContent = msg;
+    if (msg) window.MolAstriaWidgets?.announce?.(msg, { politeness: 'assertive' });
   }
   function seedValue(value) {
     const n = Number(value);
@@ -96,13 +103,23 @@
     $('scene').setAttribute(
       'aria-label',
       L(
-        '粒子坐标。方向键旋转三维视角，正负号缩放',
-        'Particle coordinates. Use arrows for 3D rotation, plus and minus for zoom.',
+        '粒子坐标。方向键或下方按钮旋转三维视角，正负号缩放',
+        'Particle coordinates. Use arrow keys or buttons below for 3D rotation, plus and minus for zoom.',
       ),
     );
+    $('molecule').setAttribute(
+      'aria-label',
+      L(
+        '阿司匹林构象。方向键或下方按钮旋转视角，正负号缩放',
+        'Aspirin conformer. Use arrow keys or buttons below to rotate, plus and minus for zoom.',
+      ),
+    );
+    scene.localize?.();
+    molecule.localize?.();
     $('metric').setAttribute('aria-label', L('测量曲线', 'Measurement plot'));
     if (presets.length) options();
     if ($('parameter').options[0]) $('parameter').options[0].textContent = L('只改变种子', 'Seeds only');
+    updateValuesRange();
     refresh();
     chart();
   }
@@ -163,6 +180,7 @@
   }
   async function operate(fn) {
     if (busy) return;
+    const fromEditor = $('editor').contains(document.activeElement);
     busy = true;
     error();
     refresh();
@@ -175,14 +193,22 @@
     } finally {
       busy = false;
       refresh();
+      if (fromEditor) {
+        if ($('editor').hidden) $('edit').focus();
+        else if (document.activeElement === document.body) $('yaml').focus();
+      }
     }
   }
   function chart() {
-    const key = $('metric').value;
+    const select = $('metric');
+    const key = select.value;
+    const metricLabel = rdf
+      ? L('径向分布函数 g(r)', 'Radial distribution g(r)')
+      : select.selectedOptions[0]?.textContent || key;
     const values = rdf
       ? rdf.r_bins.map((r, i) => [r, rdf.total_gr[i]])
       : series.slice(-250).map((s) => [s.time, s[key]]);
-    DancePlot.plot($('chart'), values, rdf ? 'g(r) · r' : L('时间 t', 'Time t'));
+    DancePlot.plot($('chart'), values, rdf ? 'g(r) · r' : L('时间 t', 'Time t'), metricLabel);
   }
   function display(f, fit = false) {
     frame = f;
@@ -212,9 +238,12 @@
     chart();
   }
   function edit(open) {
-    $('editor').hidden = !open;
+    const editor = $('editor');
+    const hadFocus = !open && editor.contains(document.activeElement);
+    editor.hidden = !open;
     $('edit').setAttribute('aria-expanded', String(open));
     if (open) $('yaml').focus();
+    else if (hadFocus) $('edit').focus();
   }
   function updateParams() {
     $('parameter').replaceChildren(
@@ -223,9 +252,14 @@
     );
     parameterChanged();
   }
+  function updateValuesRange() {
+    const p = params.find((x) => x.path === $('parameter').value);
+    $('values-range').textContent = p ? L('范围 ', 'Range ') + fmt(p.min) + ' – ' + fmt(p.max) : '';
+  }
   function parameterChanged() {
     const p = params.find((x) => x.path === $('parameter').value);
     $('values-wrap').hidden = !p;
+    updateValuesRange();
     $('values').title = p ? p.path + ' · ' + fmt(p.min) + ' – ' + fmt(p.max) : '';
     $('values').value = p ? [...new Set([p.min, p.default, p.max])].join(',') : '';
   }
@@ -407,7 +441,13 @@
             parameter: path ? [path, +value] : null,
           });
           while (f.step < steps) {
-            $('progress').textContent = results.length + 1 + ' / ' + total + ' · ' + f.step + ' / ' + steps;
+            const text = results.length + 1 + ' / ' + total + ' · ' + f.step + ' / ' + steps;
+            $('progress').textContent = text;
+            window.MolAstriaWidgets?.announce?.(text, {
+              politeness: 'polite',
+              debounce: 1500,
+              key: 'dance-batch',
+            });
             f = await worker.send({ op: 'step', steps: Math.min(block, steps - f.step) });
           }
           const s = sample(f),
@@ -429,14 +469,19 @@
           $('batch-save').disabled = false;
         }
       }
-      $('progress').textContent = total + ' / ' + total + ' · ' + (path || 'Seed');
+      const done = total + ' / ' + total + ' · ' + (path || L('随机种子', 'Seed'));
+      $('progress').textContent = done;
+      window.MolAstriaWidgets?.announce?.(done, { politeness: 'polite', key: 'dance-batch' });
     } catch (e) {
       $('progress').textContent = e.message;
+      window.MolAstriaWidgets?.announce?.(e.message, { politeness: 'polite', key: 'dance-batch' });
     } finally {
+      const stopFocused = document.activeElement === $('stop');
       worker.stop();
       batch = null;
       $('stop').hidden = true;
       refresh();
+      if (stopFocused) $('compare').focus();
     }
   };
   $('stop').onclick = () => batch?.stop(L('已停止', 'Stopped'));
