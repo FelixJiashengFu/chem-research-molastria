@@ -777,7 +777,7 @@ check('OpenChemIndex: homepage handoff, real catalogue records, bilingual filter
   await p.selectOption('#platform', 'github');
   await p.click('[data-view="known"]');
   assert.equal(new URL(p.url()).searchParams.get('view'), 'known');
-  await p.context().route('**/open-chem-index/catalog-search.json', async (route) => {
+  await p.context().route('**/open-chem-index/views/known.json', async (route) => {
     await new Promise((resolve) => setTimeout(resolve, 600));
     await route.continue();
   });
@@ -812,7 +812,7 @@ check('OpenChemIndex: homepage handoff, real catalogue records, bilingual filter
   await finish(mobile);
 });
 
-check('OpenChemIndex: sharded bootstrap payload stays under 500 KiB and loads search dataset lazily', async () => {
+check('OpenChemIndex: sharded bootstrap payload stays under 500 KiB and loads partitioned views, facets, and worker search lazily', async () => {
   const p = await open();
   const responses = [];
   p.on('response', (res) => responses.push(res));
@@ -823,16 +823,37 @@ check('OpenChemIndex: sharded bootstrap payload stays under 500 KiB and loads se
   const initialTotal = initialSizes.reduce((sum, bytes) => sum + bytes, 0);
   assert.ok(initialTotal < 500 * 1024, `expected default load under 500 KiB, got ${(initialTotal / 1024).toFixed(1)} KiB`);
   assert.equal(responses.some(r => r.url().includes('catalog-meta.json')), true, 'should fetch catalog-meta.json');
-  assert.equal(responses.some(r => r.url().includes('catalog-search.json')), false, 'should not fetch catalog-search.json on default load');
+  assert.equal(responses.some(r => r.url().includes('/search/c-')), false, 'should not fetch search chunks on default load');
+  assert.equal(responses.some(r => r.url().includes('/views/')), false, 'should not fetch views on default load');
+  assert.equal(responses.some(r => r.url().includes('catalog-facets.json')), false, 'should not fetch facets on default load');
   assert.equal(responses.some(r => r.url().includes('/shards/')), false, 'should not fetch any shard on default load');
+
   const top1 = await p.locator('.entry h3').first().innerText();
   await p.click('#next');
   await p.waitForFunction((prev) => document.querySelector('.entry h3')?.textContent !== prev, top1);
   assert.equal(responses.some(r => r.url().includes('shards/p-000.json')), true, 'should fetch shards/p-000.json on page 2');
-  assert.equal(responses.some(r => r.url().includes('catalog-search.json')), false, 'should still not fetch catalog-search.json on unfiltered page 2');
+  assert.equal(responses.some(r => r.url().includes('/search/c-')), false, 'should still not fetch search chunks on unfiltered page 2');
+
+  await p.click('[data-view="known"]');
+  await p.waitForFunction(() => document.querySelector('[data-view="known"]')?.getAttribute('aria-pressed') === 'true' && document.getElementById('loading')?.hidden === true);
+  assert.equal(responses.some(r => r.url().includes('views/known.json')), true, 'known toggle should fetch views/known.json');
+  assert.equal(responses.some(r => r.url().includes('/search/c-')), false, 'known toggle must not fetch search chunks');
+
+  await p.click('[data-view="new"]');
+  await p.waitForFunction(() => document.querySelector('[data-view="new"]')?.getAttribute('aria-pressed') === 'true' && document.getElementById('loading')?.hidden === true);
+  assert.equal(responses.some(r => r.url().includes('views/new.json')), true, 'new toggle should fetch views/new.json');
+  assert.equal(responses.some(r => r.url().includes('/search/c-')), false, 'new toggle must not fetch search chunks');
+
+  await p.click('#reset');
+  await p.selectOption('#domain', 'quantum-chemistry');
+  await p.waitForFunction(() => document.getElementById('loading')?.hidden === true && document.querySelectorAll('.entry').length > 0);
+  assert.equal(responses.some(r => r.url().includes('catalog-facets.json')), true, 'domain filter should fetch catalog-facets.json');
+  assert.equal(responses.some(r => r.url().includes('/search/c-')), false, 'domain filter without text must not fetch search chunks');
+
+  await p.click('#reset');
   await p.fill('#query', 'pyscf');
   await p.waitForFunction(() => document.querySelector('.entry h3 a')?.getAttribute('href') === 'https://github.com/pyscf/pyscf');
-  assert.equal(responses.filter(r => r.url().includes('catalog-search.json')).length, 1, 'should fetch catalog-search.json once on search');
+  assert.equal(responses.some(r => r.url().includes('search-worker.js')), true, 'full-text search should load search-worker.js');
   await finish(p);
 });
 
