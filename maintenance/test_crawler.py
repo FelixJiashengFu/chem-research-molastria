@@ -2,9 +2,18 @@
 """Offline tests for the crawler's parsers and the stale-source fallback. No network.
 Run: python -m unittest discover -s maintenance -p "test_*.py"
 """
+import io
 import json
+import os
+import tempfile
+import threading
+import time
 import unittest
+from concurrent.futures import ThreadPoolExecutor
+from contextlib import redirect_stderr
+from pathlib import Path
 from unittest.mock import patch
+from urllib.parse import urlparse
 import xml.etree.ElementTree as ET
 
 import crawler as c
@@ -187,6 +196,403 @@ class ChemRxiv(unittest.TestCase):
                 "posted": {"date-parts": [[2026, 12, 6]]}, "created": {"date-time": "2026-12-08T08:05:00Z"}}
         backfill = {**work, "DOI": "10.26434/chemrxiv.2/v1", "posted": {"date-parts": [[2026, 8, 6]]}}
         self.assertEqual(c.parse_chemrxiv([backfill, work], 1)[0]['metric'], 'DOI:10.26434/chemrxiv.1/v1')
+
+
+class _FakeResponse:
+    def __init__(self, text, status_code=200, headers=None):
+        self.text = text
+        self.status_code = status_code
+        self.headers = headers or {"content-type": "text/html; charset=utf-8"}
+
+
+class ConcurrencyAndRateLimiting(unittest.TestCase):
+    def setUp(self):
+        with c._host_limiters_guard:
+            c._host_limiters.clear()
+
+    def tearDown(self):
+        with c._host_limiters_guard:
+            c._host_limiters.clear()
+
+    def test_thread_local_sessions_have_expected_headers(self):
+        barrier = threading.Barrier(4)
+        results = []
+        guard = threading.Lock()
+
+        def worker():
+            barrier.wait()
+            s1 = c._get_session()
+            s2 = c._get_session()
+            with guard:
+                results.append((threading.get_ident(), s1, s2))
+
+        with ThreadPoolExecutor(max_workers=4) as pool:
+            futs = [pool.submit(worker) for _ in range(4)]
+            for f in futs:
+                f.result()
+
+        self.assertEqual(len(results), 4)
+        session_ids = set()
+        for _, s1, s2 in results:
+            self.assertIs(s1, s2)
+            self.assertEqual(s1.headers.get("User-Agent"), c.UA)
+            self.assertEqual(s1.headers.get("Accept-Language"), "zh-CN,zh;q=0.9,en;q=0.7")
+            session_ids.add(id(s1))
+        self.assertEqual(len(session_ids), 4)
+
+    def test_atomic_cache_write_no_corruption_or_temp_files(self):
+        payloads = [f"<html><title>Page {i}</title><body>" + ("x" * 20000) + f"END-{i}</body></html>" for i in range(8)]
+        idx_lock = threading.Lock()
+        counter = [0]
+
+        class FakeSession:
+            def get(self, url, timeout=22, allow_redirects=True):
+                with idx_lock:
+                    i = counter[0]
+                    counter[0] += 1
+                return _FakeResponse(payloads[i % len(payloads)])
+
+        with tempfile.TemporaryDirectory() as tmpdir:
+            cache_dir = Path(tmpdir)
+            with patch.object(c, "CACHE", cache_dir), patch.object(c, "_get_session", return_value=FakeSession()):
+                with ThreadPoolExecutor(max_workers=8) as pool:
+                    futs = [pool.submit(c.fetch, f"https://host{i}.example.org/same", "atomic_test", 0.0) for i in range(8)]
+                    for f in futs:
+                        html, st = f.result()
+                        self.assertEqual(st, "ok")
+                        self.assertIn(html, payloads)
+
+            files = list(cache_dir.iterdir())
+            self.assertEqual(len(files), 8)
+            self.assertFalse(any(p.name.endswith(".tmp") for p in files))
+            for p in files:
+                self.assertIn(p.read_text(encoding="utf-8"), payloads)
+
+            # Also verify concurrent writes to the exact same cache path never corrupt or leave temp files.
+            same_path = cache_dir / "shared.html"
+            barrier = threading.Barrier(8)
+
+            def write_same(i):
+                barrier.wait()
+                c._write_cache_atomic(same_path, payloads[i])
+
+            with ThreadPoolExecutor(max_workers=8) as pool:
+                for f in [pool.submit(write_same, i) for i in range(8)]:
+                    f.result()
+
+            self.assertIn(same_path.read_text(encoding="utf-8"), payloads)
+            self.assertFalse(any(p.name.endswith(".tmp") for p in cache_dir.iterdir()))
+
+    def test_same_host_requests_never_overlap_and_respect_delay(self):
+        delay = 0.06
+        req_duration = 0.025
+        metrics_lock = threading.Lock()
+        in_flight = {}
+        max_in_flight = {}
+        intervals = {}
+
+        crossref_work = {
+            "DOI": "10.1021/test.1",
+            "title": ["DFT benchmark of molecular dynamics"],
+            "abstract": "DFT molecular dynamics simulation study",
+            "author": [{"given": "Ada", "family": "Zhou"}],
+            "published-online": {"date-parts": [[2026, 12, 1]]},
+            "container-title": ["J. Chem. Theory Comput."],
+        }
+        chemrxiv_work = {
+            "DOI": "10.26434/chemrxiv.99/v1",
+            "title": ["DFT and molecular dynamics benchmark"],
+            "abstract": "Electronic structure and force fields simulation",
+            "author": [{"given": "Ada", "family": "Zhou"}],
+            "posted": {"date-parts": [[2026, 12, 2]]},
+            "created": {"date-time": "2026-12-02T08:00:00Z"},
+        }
+
+        class FakeSession:
+            def get(self, url, timeout=22, allow_redirects=True):
+                host = urlparse(url).netloc.lower()
+                start = time.monotonic()
+                with metrics_lock:
+                    cur = in_flight.get(host, 0) + 1
+                    in_flight[host] = cur
+                    max_in_flight[host] = max(max_in_flight.get(host, 0), cur)
+                time.sleep(req_duration)
+                end = time.monotonic()
+                with metrics_lock:
+                    in_flight[host] -= 1
+                    intervals.setdefault(host, []).append((start, end))
+                items = [crossref_work] if "/journals/" in url else [chemrxiv_work]
+                return _FakeResponse(json.dumps({"message": {"items": items}}), headers={"content-type": "application/json"})
+
+        real_fetch = c.fetch
+
+        def fast_delay_fetch(url, source_key, delay=delay, timeout=22):
+            return real_fetch(url, source_key, delay=0.06, timeout=timeout)
+
+        with tempfile.TemporaryDirectory() as tmpdir:
+            with patch.object(c, "CACHE", Path(tmpdir)), \
+                 patch.object(c, "_get_session", return_value=FakeSession()), \
+                 patch.object(c, "CROSSREF_JOURNALS", c.CROSSREF_JOURNALS[:2]), \
+                 patch.object(c, "fetch", side_effect=fast_delay_fetch):
+                with ThreadPoolExecutor(max_workers=2) as pool:
+                    f_cr = pool.submit(c.crawl_crossref)
+                    f_cx = pool.submit(c.crawl_chemrxiv)
+                    cr_items, cr_st = f_cr.result()
+                    cx_items, cx_st = f_cx.result()
+
+        self.assertEqual(cr_st, "ok")
+        self.assertEqual(cx_st, "ok")
+        self.assertTrue(cr_items)
+        self.assertTrue(cx_items)
+        host_intervals = sorted(intervals["api.crossref.org"])
+        self.assertEqual(len(host_intervals), 3)
+        self.assertEqual(max_in_flight["api.crossref.org"], 1)
+        for (_, prev_end), (next_start, _) in zip(host_intervals, host_intervals[1:]):
+            self.assertGreaterEqual(next_start - prev_end, delay - 0.008)
+
+    def test_distinct_hosts_run_in_parallel_and_slow_host_does_not_block_others(self):
+        slow_delay = 0.35
+        fast_delay = 0.02
+        metrics_lock = threading.Lock()
+        active = [0]
+        peak_active = [0]
+        finish_times = {}
+        t0 = time.monotonic()
+
+        class FakeSession:
+            def get(self, url, timeout=22, allow_redirects=True):
+                host = urlparse(url).netloc.lower()
+                with metrics_lock:
+                    active[0] += 1
+                    peak_active[0] = max(peak_active[0], active[0])
+                time.sleep(slow_delay if host == "slow.example.org" else fast_delay)
+                with metrics_lock:
+                    active[0] -= 1
+                    finish_times[host] = time.monotonic() - t0
+                return _FakeResponse(f"<html><title>{host}</title></html>")
+
+        urls = [
+            "https://slow.example.org/",
+            "https://fast0.example.org/",
+            "https://fast1.example.org/",
+            "https://fast2.example.org/",
+            "https://fast3.example.org/",
+        ]
+        with tempfile.TemporaryDirectory() as tmpdir:
+            with patch.object(c, "CACHE", Path(tmpdir)), patch.object(c, "_get_session", return_value=FakeSession()):
+                with ThreadPoolExecutor(max_workers=5) as pool:
+                    futs = [pool.submit(c.fetch, u, "par", 0.05) for u in urls]
+                    for f in futs:
+                        _, st = f.result()
+                        self.assertEqual(st, "ok")
+
+        self.assertGreaterEqual(peak_active[0], 2)
+        for i in range(4):
+            self.assertLess(finish_times[f"fast{i}.example.org"], slow_delay * 0.6)
+        self.assertGreaterEqual(finish_times["slow.example.org"], slow_delay * 0.9)
+
+
+class DeterministicOrderingAndParity(unittest.TestCase):
+    def test_crawl_resdir_preserves_order_and_failed_list_under_out_of_order_completion(self):
+        fake_officials = [
+            ("Alpha", "https://alpha.example.org/", "量子化学软件", "software"),
+            ("Beta", "https://beta.example.org/", "量子化学软件", "software"),
+            ("Gamma", "https://gamma.example.org/", "分子动力学", "software"),
+            ("Delta", "https://delta.example.org/", "分子动力学", "software"),
+            ("Epsilon", "https://epsilon.example.org/", "数据库与平台", "database"),
+            ("Zeta", "https://zeta.example.org/", "数据库与平台", "database"),
+        ]
+        sleeps = {
+            "https://alpha.example.org/": 0.08,
+            "https://beta.example.org/": 0.06,
+            "https://gamma.example.org/": 0.04,
+            "https://delta.example.org/": 0.02,
+            "https://epsilon.example.org/": 0.01,
+            "https://zeta.example.org/": 0.0,
+        }
+        prev = [{"source": "resdir", "type": "software", "title": "Beta", "url": "https://beta.example.org/", "excerpt": "cached beta", "date": "", "category": "量子化学软件", "tags": ["量子化学软件"]}]
+
+        def fake_fetch(url, key, delay=1.15, timeout=22):
+            time.sleep(sleeps[url])
+            if "beta" in url or "epsilon" in url:
+                return None, "error-503"
+            return f"<html><head><title>{key} home</title><meta name='description' content='desc for {key}'></head></html>", "ok"
+
+        err_buf = io.StringIO()
+        with patch.object(c, "OFFICIALS", fake_officials), patch.object(c, "fetch", side_effect=fake_fetch), redirect_stderr(err_buf):
+            items, status = c.crawl_resdir(prev)
+
+        self.assertEqual(status, "partial")  # 4/6 < 0.7
+        self.assertEqual([it["url"] for it in items], [
+            "https://alpha.example.org/",
+            "https://beta.example.org/",
+            "https://gamma.example.org/",
+            "https://delta.example.org/",
+            "https://zeta.example.org/",
+        ])
+        self.assertEqual(items[1]["excerpt"], "cached beta")
+        self.assertIn("['Beta', 'Epsilon']", err_buf.getvalue())
+
+    def test_crawl_feeds_preserves_order_and_deduplicates_across_feeds(self):
+        def make_rss(entries):
+            body = "".join(f"<item><title>{t}</title><link>{u}</link><pubDate>Tue, 03 Nov 2026 10:00:00 +0000</pubDate></item>" for t, u in entries)
+            return f"<?xml version='1.0' encoding='UTF-8'?><rss version='2.0'><channel>{body}</channel></rss>"
+
+        responses = {
+            "https://f0.example.org/rss": (0.06, make_rss([("Post Zero", "https://shared.example.org/dup"), ("Post Zero B", "https://f0.example.org/2")]), "ok"),
+            "https://f1.example.org/rss": (0.04, None, "error-503"),
+            "https://f2.example.org/rss": (0.02, make_rss([("Duplicate Post", "https://shared.example.org/dup"), ("Post Two", "https://f2.example.org/1")]), "ok"),
+            "https://f3.example.org/rss": (0.0, make_rss([("Post Three", "https://f3.example.org/1")]), "ok"),
+        }
+
+        def fake_fetch(url, key, delay=1.15, timeout=22):
+            slp, body, st = responses[url]
+            time.sleep(slp)
+            return body, st
+
+        feeds = [
+            ("https://f0.example.org/rss", "Feed 0", "tutorial", 10, 1),
+            ("https://f1.example.org/rss", "Feed 1", "tutorial", 10, 1),
+            ("https://f2.example.org/rss", "Feed 2", "tutorial", 10, 1),
+            ("https://f3.example.org/rss", "Feed 3", "tutorial", 10, 1),
+        ]
+        with patch.object(c, "fetch", side_effect=fake_fetch):
+            items, status = c.crawl_feeds("cheminf", feeds)
+
+        self.assertEqual(status, "partial")
+        self.assertEqual([it["url"] for it in items], [
+            "https://shared.example.org/dup",
+            "https://f0.example.org/2",
+            "https://f2.example.org/1",
+            "https://f3.example.org/1",
+        ])
+        self.assertEqual(items[0]["title"], "Post Zero")
+
+    def test_crawl_all_matches_serial_baseline_and_chains_keinsci(self):
+        xmol_hits = [0]
+        xmol_lock = threading.Lock()
+
+        sob_home = """<html><body><article class="post"><h2 class="post-title"><a href="http://sobereva.com/701">Multiwfn DFT tutorial</a></h2>
+            <time datetime="2026-12-01"></time><ul class="post-meta"><li>Views: 120</li></ul><div class="post-content">Wavefunction analysis guide</div></article></body></html>"""
+        sob_list = """<html><body><div class="post-content">Multiwfn DFT tutorial
+http://sobereva.com/701
+http://bbs.keinsci.com/thread-12345-1-1.html
+</div></body></html>"""
+        xmol_html = """<html><body>100,000+篇文章 500本期刊
+            <a href="/paper/search">Literature Search</a>
+            <a href="/paper/1">Organic</a></body></html>"""
+        ccl_html = """<html><body><a href="https://server.ccl.net/chemistry/resources/software/orca.html">ORCA software notes</a></body></html>"""
+        arxiv_xml = """<?xml version="1.0" encoding="UTF-8"?><feed xmlns="http://www.w3.org/2005/Atom" xmlns:arxiv="http://arxiv.org/schemas/atom">
+            <entry><id>http://arxiv.org/abs/2612.00001</id><title>DFT study of water</title><summary>Electronic structure calculation</summary>
+            <published>2026-12-05T00:00:00Z</published><author><name>Ada Zhou</name></author><arxiv:primary_category term="physics.chem-ph"/></entry></feed>"""
+        crossref_json = json.dumps({"message": {"items": [{
+            "DOI": "10.1021/test.2026", "title": ["DFT simulation of catalysis"], "abstract": "DFT catalysis",
+            "author": [{"given": "Ada", "family": "Zhou"}], "published-online": {"date-parts": [[2026, 12, 4]]},
+            "container-title": ["J. Chem. Theory Comput."]}]}})
+        chemrxiv_json = json.dumps({"message": {"items": [{
+            "DOI": "10.26434/chemrxiv.555/v1", "title": ["DFT and molecular dynamics"], "abstract": "force fields and electronic structure",
+            "author": [{"given": "Ada", "family": "Zhou"}], "posted": {"date-parts": [[2026, 12, 3]]},
+            "created": {"date-time": "2026-12-03T00:00:00Z"}}]}})
+        github_json = json.dumps({"items": [{
+            "full_name": "org/qchem-tool", "html_url": "https://github.com/org/qchem-tool", "description": "Quantum chemistry tool",
+            "updated_at": "2026-12-01T00:00:00Z", "language": "Python", "stargazers_count": 42, "owner": {"login": "org"}}]})
+        ghrel_json = json.dumps([{
+            "name": "v2.0", "tag_name": "v2.0", "html_url": "https://github.com/grimme-lab/xtb/releases/tag/v2.0",
+            "published_at": "2026-12-01T00:00:00Z", "body": "New DFT method", "author": {"login": "dev"}}])
+        se_json = json.dumps({"items": [{
+            "title": "SCF convergence in VASP", "link": "https://mattermodeling.stackexchange.com/questions/99/scf",
+            "creation_date": 1793836800, "score": 5, "answer_count": 2, "tags": ["dft"], "owner": {"display_name": "Lin"}, "body": "Help"}]})
+        discourse_cats = json.dumps({"category_list": {"categories": [{"id": 1, "name": "General"}]}})
+        discourse_latest = json.dumps({"users": [{"id": 1, "username": "u1"}], "topic_list": {"topics": [{
+            "id": 10, "slug": "dft-help", "title": "DFT help", "category_id": 1, "created_at": "2026-12-02T00:00:00Z",
+            "posts_count": 2, "views": 10, "tags": [], "posters": [{"user_id": 1, "description": "Original Poster"}]}]}})
+
+        def fake_fetch(url, source_key, delay=1.15, timeout=22):
+            if url == "http://sobereva.com/":
+                return sob_home, "ok"
+            if url == "http://sobereva.com/list.html":
+                return sob_list, "ok"
+            if url.startswith("http://sobereva.com/category/"):
+                return sob_home, "ok"
+            if url == "https://www.x-mol.com/":
+                with xmol_lock:
+                    xmol_hits[0] += 1
+                return xmol_html, "ok"
+            if url == "http://bbs.keinsci.com/forum.php":
+                return None, "blocked"
+            if "server.ccl.net" in url:
+                return ccl_html, "ok"
+            if "export.arxiv.org" in url:
+                return arxiv_xml, "ok"
+            if "api.crossref.org/journals/" in url:
+                return crossref_json, "ok"
+            if "api.crossref.org/works?" in url:
+                return chemrxiv_json, "ok"
+            if "api.github.com/search/" in url:
+                return github_json, "ok"
+            if "api.github.com/repos/" in url:
+                return ghrel_json, "ok"
+            if "api.stackexchange.com" in url:
+                return se_json, "ok"
+            if "matsci.org" in url:
+                return None, "error-503"
+            if url.endswith("categories.json?include_subcategories=true"):
+                return discourse_cats, "ok"
+            if "latest.json?page=" in url:
+                return discourse_latest, "ok"
+            if source_key in ("cch", "mmb", "rzepa", "cheminf", "molssi", "psik"):
+                return RSS, "ok"
+            if source_key.startswith("res_"):
+                if "gaussian.com" in url:
+                    return None, "error-503"
+                return f"<html><head><title>{source_key} title</title><meta name='description' content='desc {source_key}'></head></html>", "ok"
+            return None, "error"
+
+        prev_snapshot = {
+            "sources": [{"id": "matsci", "fetchedAt": "2026-11-01T00:00:00+00:00"}],
+            "items": [
+                {"source": "matsci", "url": "https://matsci.org/t/cached/1", "title": "Cached matsci"},
+                {"source": "resdir", "type": "software", "title": "Gaussian", "url": "https://gaussian.com/",
+                 "excerpt": "Cached Gaussian", "date": "", "category": "量子化学软件", "tags": ["量子化学软件"]},
+            ],
+        }
+
+        with tempfile.TemporaryDirectory() as tmpdir:
+            pub_dir = Path(tmpdir)
+            (pub_dir / "data.json").write_text(json.dumps(prev_snapshot), encoding="utf-8")
+
+            with patch.object(c, "PUBLIC", pub_dir), \
+                 patch.object(c, "fetch", side_effect=fake_fetch), \
+                 patch.object(c, "OFFICIALS", c.OFFICIALS[:5]), \
+                 patch.object(c, "CROSSREF_JOURNALS", c.CROSSREF_JOURNALS[:2]), \
+                 patch.object(c, "RELEASE_REPOS", c.RELEASE_REPOS[:2]), \
+                 patch("crawler.time.sleep", return_value=None):
+                concurrent_out = c.crawl_all(max_keinsci=50)
+
+                # Run the exact serial baseline with the same mocked responses and timestamp.
+                prev_resdir = [it for it in prev_snapshot["items"] if it["source"] == "resdir"]
+                sob_items, pairs, sob_status = c.crawl_sobereva()
+                xmol_items, xmol_status, xmol_stats = c.crawl_xmol()
+                serial_fresh = {
+                    "sobereva": (sob_items, sob_status),
+                    "xmol": (xmol_items, xmol_status),
+                    "keinsci": c.crawl_keinsci(pairs, 50),
+                }
+                for sid, fn in [("ccl", c.crawl_ccl), ("arxiv", c.crawl_arxiv), ("chemrxiv", c.crawl_chemrxiv),
+                                ("crossref", c.crawl_crossref), ("github", c.crawl_github),
+                                ("resdir", lambda: c.crawl_resdir(prev_resdir)), *c.INTL_CRAWLERS.items()]:
+                    serial_fresh[sid] = fn()
+                serial_sources, serial_items = c.assemble(serial_fresh, prev_snapshot, concurrent_out["generatedAt"])
+
+        self.assertEqual(xmol_hits[0], 2)  # once in concurrent_out, once in serial baseline
+        self.assertEqual(concurrent_out["xmolHomepageStats"], xmol_stats)
+        self.assertEqual(concurrent_out["sources"], serial_sources)
+        self.assertEqual(concurrent_out["items"], serial_items)
+        by_source = {s["id"]: s for s in concurrent_out["sources"]}
+        self.assertEqual(by_source["keinsci"]["status"], "mirror")
+        self.assertEqual(by_source["keinsci"]["itemCount"], 1)
+        self.assertEqual(by_source["matsci"]["status"], "cache")
+        self.assertTrue(by_source["matsci"]["usedCache"])
 
 
 if __name__ == "__main__":

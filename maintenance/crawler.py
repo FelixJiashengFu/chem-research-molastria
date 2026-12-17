@@ -12,12 +12,14 @@ ChemVis Hub 真实内容爬虫
 运行： python crawler.py [--max-keinsci 300]
 产物： public/data.json ，原始 HTML 缓存 cache/raw/*.html（仅本地留档，不对外发布正文）
 """
-import argparse, hashlib, html as htmllib, json, re, sys, time
+import argparse, hashlib, html as htmllib, json, os, re, sys, tempfile, threading, time
 import xml.etree.ElementTree as ET
+from concurrent.futures import ThreadPoolExecutor
+from contextlib import contextmanager
 from datetime import datetime, timedelta, timezone
 from email.utils import parsedate_to_datetime
 from pathlib import Path
-from urllib.parse import urljoin, quote, urlencode
+from urllib.parse import urljoin, quote, urlencode, urlparse
 
 import requests
 from bs4 import BeautifulSoup
@@ -34,16 +36,70 @@ CAPTCHA_MARKERS = ["人机验证", "请完成以下操作", "验证您是真人"
                    "verify you're human", "verify you are human", "just a moment..."]
 EXCERPT_MAX = 180
 
-SESSION = requests.Session()
-SESSION.headers.update({"User-Agent": UA, "Accept-Language": "zh-CN,zh;q=0.9,en;q=0.7"})
-_last_hit = {}
+DEFAULT_HEADERS = {"User-Agent": UA, "Accept-Language": "zh-CN,zh;q=0.9,en;q=0.7"}
+SOURCE_MAX_WORKERS = 12
+RESDIR_MAX_WORKERS = 12
+FEED_MAX_WORKERS = 6
+
+_thread_local = threading.local()
+
+def _get_session():
+    session = getattr(_thread_local, "session", None)
+    if session is None:
+        session = requests.Session()
+        session.headers.update(DEFAULT_HEADERS)
+        _thread_local.session = session
+    return session
+
+class _HostLimiter:
+    __slots__ = ("lock", "last_hit")
+
+    def __init__(self):
+        self.lock = threading.Lock()
+        self.last_hit = 0.0
+
+_host_limiters_guard = threading.Lock()
+_host_limiters = {}
+
+def _get_host_limiter(host):
+    key = (host or "").lower()
+    with _host_limiters_guard:
+        limiter = _host_limiters.get(key)
+        if limiter is None:
+            limiter = _HostLimiter()
+            _host_limiters[key] = limiter
+        return limiter
+
+@contextmanager
+def _host_slot(host, delay=1.15):
+    limiter = _get_host_limiter(host)
+    with limiter.lock:
+        if limiter.last_hit:
+            wait = delay - (time.monotonic() - limiter.last_hit)
+            if wait > 0:
+                time.sleep(wait)
+        try:
+            yield
+        finally:
+            limiter.last_hit = time.monotonic()
 
 def polite(host, delay=1.15):
-    now = time.time()
-    wait = delay - (now - _last_hit.get(host, 0))
-    if wait > 0:
-        time.sleep(wait)
-    _last_hit[host] = time.time()
+    with _host_slot(host, delay):
+        pass
+
+def _write_cache_atomic(path, content):
+    path.parent.mkdir(parents=True, exist_ok=True)
+    fd, tmp_path = tempfile.mkstemp(dir=path.parent, prefix=f".{path.name}.", suffix=".tmp")
+    try:
+        with os.fdopen(fd, "w", encoding="utf-8") as fh:
+            fh.write(content)
+        os.replace(tmp_path, path)
+    except Exception:
+        try:
+            os.unlink(tmp_path)
+        except OSError:
+            pass
+        raise
 
 def is_blocked(html, title_hint=""):
     low = (html[:6000] + title_hint).lower()
@@ -51,11 +107,11 @@ def is_blocked(html, title_hint=""):
 
 def fetch(url, source_key, delay=1.15, timeout=22):
     """返回 (html, status) status: ok/blocked/error。成功时写 raw 缓存。"""
-    from urllib.parse import urlparse
-    polite(urlparse(url).netloc, delay)
+    host = urlparse(url).netloc.lower()
     cache_name = source_key + "_" + hashlib.md5(url.encode()).hexdigest()[:10] + ".html"
     try:
-        r = SESSION.get(url, timeout=timeout, allow_redirects=True)
+        with _host_slot(host, delay):
+            r = _get_session().get(url, timeout=timeout, allow_redirects=True)
         html = r.text or ""
         soup_title = ""
         try:  # 只有网页才找 <title>；JSON 和 RSS 不用 HTML 解析器读
@@ -66,7 +122,7 @@ def fetch(url, source_key, delay=1.15, timeout=22):
         blocked = is_blocked(html, soup_title) or bool(r.headers.get("cf-mitigated"))  # Cloudflare 验证页
         if r.status_code >= 400 or blocked:
             return load_cache(source_key, cache_name), ("blocked" if blocked else f"error-{r.status_code}")
-        (CACHE / cache_name).write_text(html, encoding="utf-8")
+        _write_cache_atomic(CACHE / cache_name, html)
         return html, "ok"
     except Exception as e:
         print(f"[fetch-error] {url} -> {e}", file=sys.stderr)
@@ -636,25 +692,39 @@ def parse_feed(text, source, label, type_="tutorial", limit=50, skip=None):
 
 def crawl_feeds(source, feeds):
     """feeds: [(url, 博客名, 类型或 event_type, 每个订阅最多几条, 最多翻几页[, 跳过的标题正则])]；WordPress 用 ?paged=N 翻页。"""
-    items, seen, failed = [], set(), 0
-    for url, label, type_, per_feed, pages, *skip in feeds:
-        got = []
+    def _fetch_one_feed(feed_spec):
+        url, label, type_, per_feed, pages, *skip = feed_spec
+        got, local_seen, feed_failed = [], set(), False
         for page in range(1, pages + 1):
             u = url if page == 1 else f"{url}{'&' if '?' in url else '?'}paged={page}"
             text, st = fetch(u, source, delay=1.2)
             if not text or st != "ok":
-                failed += page == 1
+                if page == 1:
+                    feed_failed = True
                 break
             try:
                 batch = parse_feed(text, source, label, type_, per_feed, *skip)
             except ET.ParseError as e:
                 print(f"[feed-parse] {u} -> {e}", file=sys.stderr)
-                failed += page == 1
+                if page == 1:
+                    feed_failed = True
                 break
-            _add_new(got, batch, seen)
+            _add_new(got, batch, local_seen)
             if len(got) >= per_feed or not batch:
                 break
-        items += got[:per_feed]
+        return got[:per_feed], feed_failed
+
+    if len(feeds) <= 1:
+        results = [_fetch_one_feed(f) for f in feeds]
+    else:
+        with ThreadPoolExecutor(max_workers=min(FEED_MAX_WORKERS, len(feeds))) as pool:
+            results = list(pool.map(_fetch_one_feed, feeds))
+
+    items, seen, failed = [], set(), 0
+    for got, feed_failed in results:
+        if feed_failed:
+            failed += 1
+        _add_new(items, got, seen)
     status = "error" if failed == len(feeds) else ("partial" if failed else "ok")
     return items, status
 
@@ -868,14 +938,19 @@ OFFICIALS = [
 ]
 def crawl_resdir(prev=()):
     """prev：上次快照里的目录条目。某个官网这次打不开时沿用它上次的条目，目录不会因一个网站临时故障而缺一行。"""
-    items, failed = [], []
-    for name, url, category, type_ in OFFICIALS:
+    prev_by_url = {}
+    for p in prev:
+        u = p.get("url")
+        if u is not None and u not in prev_by_url:
+            prev_by_url[u] = p
+
+    def _fetch_site(entry):
+        name, url, category, type_ = entry
         slug = re.sub(r"[^a-z0-9]+", "_", name.lower()).strip("_")
         html, st = fetch(url, f"res_{slug}")
         if not html or st != "ok":
-            failed.append(name)
-            items += [p for p in prev if p.get("url") == url][:1]
-            continue
+            fallback = prev_by_url.get(url)
+            return ([fallback] if fallback is not None else []), name
         soup = BeautifulSoup(html, "lxml")
         site_title = clean(soup.title.get_text(" ", strip=True) if soup.title else "")
         desc = ""
@@ -889,7 +964,20 @@ def crawl_resdir(prev=()):
                   {"metric": site_title[:80] if site_title else ""})
         if it:
             it["tags"] = [category]  # 目录条目以官网分类为主题标签，避免落入“软件归档”等兜底标签
-            items.append(it)
+            return [it], None
+        return [], None
+
+    if len(OFFICIALS) <= 1:
+        results = [_fetch_site(e) for e in OFFICIALS]
+    else:
+        with ThreadPoolExecutor(max_workers=min(RESDIR_MAX_WORKERS, len(OFFICIALS))) as pool:
+            results = list(pool.map(_fetch_site, OFFICIALS))
+
+    items, failed = [], []
+    for site_items, failed_name in results:
+        items.extend(site_items)
+        if failed_name is not None:
+            failed.append(failed_name)
     ok = len(OFFICIALS) - len(failed)
     status = "ok" if ok >= len(OFFICIALS) * 0.7 else ("partial" if ok else "error")
     if failed:
@@ -963,13 +1051,39 @@ def crawl_all(max_keinsci=300):
             print(f"      {label} failed: {type(e).__name__}: {e}", file=sys.stderr)
             return None
 
-    sob_items, pairs, sob_status = run("sobereva", crawl_sobereva) or ([], [], "error")
-    xmol_items, xmol_status, xmol_stats = run("xmol", crawl_xmol) or ([], "error", [])
-    fresh = {"sobereva": (sob_items, sob_status), "xmol": (xmol_items, xmol_status),
-             "keinsci": run("keinsci", crawl_keinsci, pairs, max_keinsci) or ([], "error")}
-    for sid, fn in [("ccl", crawl_ccl), ("arxiv", crawl_arxiv), ("chemrxiv", crawl_chemrxiv), ("crossref", crawl_crossref), ("github", crawl_github),
-                    ("resdir", lambda: crawl_resdir(prev_resdir)), *INTL_CRAWLERS.items()]:
-        fresh[sid] = run(sid, fn) or ([], "error")
+    def run_sobereva_chain():
+        sob_items, pairs, sob_status = run("sobereva", crawl_sobereva) or ([], [], "error")
+        keinsci_res = run("keinsci", crawl_keinsci, pairs, max_keinsci) or ([], "error")
+        return {"sobereva": (sob_items, sob_status), "keinsci": keinsci_res}
+
+    def run_xmol():
+        xmol_items, xmol_status, xmol_stats = run("xmol", crawl_xmol) or ([], "error", [])
+        return (xmol_items, xmol_status), xmol_stats
+
+    other_sources = [
+        ("ccl", crawl_ccl),
+        ("arxiv", crawl_arxiv),
+        ("chemrxiv", crawl_chemrxiv),
+        ("crossref", crawl_crossref),
+        ("github", crawl_github),
+        ("resdir", lambda: crawl_resdir(prev_resdir)),
+        *INTL_CRAWLERS.items(),
+    ]
+
+    with ThreadPoolExecutor(max_workers=SOURCE_MAX_WORKERS) as pool:
+        sob_future = pool.submit(run_sobereva_chain)
+        xmol_future = pool.submit(run_xmol)
+        other_futures = [(sid, pool.submit(run, sid, fn)) for sid, fn in other_sources]
+
+        sob_chain = sob_future.result()
+        (xmol_items, xmol_status), xmol_stats = xmol_future.result()
+        fresh = {
+            "sobereva": sob_chain["sobereva"],
+            "xmol": (xmol_items, xmol_status),
+            "keinsci": sob_chain["keinsci"],
+        }
+        for sid, fut in other_futures:
+            fresh[sid] = fut.result() or ([], "error")
     for sid, (items, st) in fresh.items():
         print(f"      {sid:15} items={len(items):4} status={st}")
     sources, uniq = assemble(fresh, prev, now)
