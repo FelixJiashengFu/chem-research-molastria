@@ -2,7 +2,11 @@
 import test from 'node:test';
 import assert from 'node:assert/strict';
 import { spawnSync } from 'node:child_process';
-import { existsSync, readFileSync, statSync } from 'node:fs';
+import { existsSync, readdirSync, readFileSync, statSync } from 'node:fs';
+import { createServer } from 'node:http';
+import { createRequire } from 'node:module';
+import { extname, join } from 'node:path';
+import { fileURLToPath } from 'node:url';
 
 new Function(readFileSync(new URL('../public/lab/chem.js', import.meta.url), 'utf8'))();
 const L = globalThis.ChemLab;
@@ -641,3 +645,280 @@ test('sanitizeConfig validates imported project config fields and lab.js normali
   assert.ok(normStart !== -1 && normEnd !== -1, 'Expected normalize() before load() in public/lab/lab.js');
   assert.match(labSrc.slice(normStart, normEnd), /L\.sanitizeConfig\(p\.cfg,\s*DEFAULT_CFG\)/);
 });
+
+test('hero demo status markup, busy styles, and bilingual labels exist', () => {
+  const html = readFileSync(new URL('../public/lab/index.html', import.meta.url), 'utf8');
+  const css = readFileSync(new URL('../public/lab/lab.css', import.meta.url), 'utf8');
+  const js = readFileSync(new URL('../public/lab/lab.js', import.meta.url), 'utf8');
+
+  assert.match(
+    html,
+    /<div class="actions">[\s\S]*?id="hero-demo"[\s\S]*?<\/div>\s*<div id="hero-demo-status" class="hero-demo-status" role="status" aria-live="polite"><\/div>\s*<p class="fine">/,
+    'Expected #hero-demo-status directly below .actions and above .fine'
+  );
+  assert.match(css, /#hero-demo\[aria-busy="true"\]/, 'Expected busy button style for #hero-demo[aria-busy="true"]');
+  assert.match(css, /\.hero-demo-status:empty\s*\{\s*display:\s*none\s*\}/, 'Expected .hero-demo-status:empty to stay collapsed');
+  assert.match(css, /@media\(prefers-reduced-motion:reduce\)\{[^\n]*\*::before/, 'Expected prefers-reduced-motion to disable pseudo-element animations');
+
+  for (const literal of [
+    '正在载入演示…',
+    'Loading demo…',
+    '正在载入 RDKit 化学引擎…',
+    'Loading RDKit chemistry engine…',
+    'RDKit 化学引擎载入失败',
+    'RDKit chemistry engine failed to load',
+    '重试 RDKit',
+    'Retry RDKit'
+  ]) {
+    assert.ok(js.includes(literal), `Expected bilingual hero demo label in lab.js: ${literal}`);
+  }
+});
+
+let playwrightCore = null;
+try { playwrightCore = createRequire(new URL('e2e/package.json', import.meta.url))('playwright-core'); } catch { /* optional unless tools/e2e is installed */ }
+const CHROME_PATH = ['/usr/bin/google-chrome', '/usr/bin/chromium', '/usr/bin/chromium-browser'].find((p) => existsSync(p)) || '';
+const PUBLIC_DIR = fileURLToPath(new URL('../public/', import.meta.url));
+const MIME = {
+  '.html': 'text/html; charset=utf-8',
+  '.js': 'text/javascript; charset=utf-8',
+  '.css': 'text/css; charset=utf-8',
+  '.svg': 'image/svg+xml',
+  '.json': 'application/json; charset=utf-8',
+  '.wasm': 'application/wasm',
+  '.png': 'image/png',
+  '.webp': 'image/webp'
+};
+
+function buildPublicAllowlist(root) {
+  const map = new Map();
+  const walk = (dir, prefix) => {
+    for (const entry of readdirSync(dir, { withFileTypes: true })) {
+      const full = join(dir, entry.name);
+      const rel = `${prefix}/${entry.name}`;
+      if (entry.isDirectory()) walk(full, rel);
+      else if (entry.isFile()) {
+        map.set(rel, full);
+        if (entry.name === 'index.html') map.set(`${prefix}/`, full);
+      }
+    }
+  };
+  walk(root, '');
+  return map;
+}
+
+test(
+  'hero demo locks buttons during delayed RDKit WASM load, avoids duplicate confirm, and offers above-the-fold retry on failure',
+  { skip: (!playwrightCore || !CHROME_PATH) && 'Requires playwright-core (npm ci --prefix tools/e2e) and Chrome' },
+  async () => {
+    const files = buildPublicAllowlist(PUBLIC_DIR);
+    const server = createServer((req, res) => {
+      const pathname = new URL(req.url || '/', 'http://127.0.0.1').pathname;
+      const target = files.get(pathname);
+      if (!target) { res.writeHead(404); res.end('Not found'); return; }
+      res.writeHead(200, { 'Content-Type': MIME[extname(target)] || 'application/octet-stream' });
+      res.end(readFileSync(target));
+    });
+    await new Promise((resolve) => server.listen(0, '127.0.0.1', resolve));
+    const { port } = server.address();
+    const baseUrl = `http://127.0.0.1:${port}`;
+    const browser = await playwrightCore.chromium.launch({ executablePath: CHROME_PATH, headless: true, args: ['--no-sandbox'] });
+
+    try {
+      // 1. Delayed WASM load: busy lock, no duplicate confirm(), mid-load i18n switch, no flash when already loaded
+      const ctx1 = await browser.newContext({ viewport: { width: 1280, height: 800 } });
+      await ctx1.route('**/*', async (route) => {
+        const u = new URL(route.request().url());
+        if (u.hostname !== '127.0.0.1' && u.hostname !== 'localhost') {
+          await route.abort();
+          return;
+        }
+        await route.continue();
+      });
+
+      let releaseWasm;
+      let wasmGate = new Promise((r) => { releaseWasm = r; });
+      await ctx1.route('**/vendor/rdkit/RDKit_minimal.wasm', async (route) => {
+        await wasmGate;
+        await route.continue();
+      });
+
+      const page = await ctx1.newPage();
+      await page.addInitScript(() => {
+        localStorage.setItem('chemhub-lab-v1', JSON.stringify({
+          version: 1,
+          molecules: {},
+          rounds: [{ n: 1, at: '2026-10-01T00:00:00Z', origin: 'manual', label: 'Existing', total: 1, passed: 1 }],
+          demo: false
+        }));
+      });
+
+      let confirmCount = 0;
+      page.on('dialog', async (d) => {
+        if (d.type() === 'confirm') confirmCount += 1;
+        await d.accept();
+      });
+
+      await page.goto(`${baseUrl}/lab/?lang=en`, { waitUntil: 'domcontentloaded' });
+      await page.waitForSelector('#hero-demo');
+      await page.waitForFunction(() => document.documentElement.lang === 'en');
+
+      // Empty #hero-demo-status stays collapsed when idle
+      const idleBox = await page.locator('#hero-demo-status').boundingBox();
+      assert.equal(idleBox, null, 'Idle #hero-demo-status should stay collapsed');
+
+      await page.click('#hero-demo');
+      await page.waitForFunction(() => document.getElementById('hero-demo')?.disabled === true);
+
+      const busyState = await page.evaluate(() => {
+        const hero = document.getElementById('hero-demo');
+        const load = document.getElementById('load-demo');
+        const status = document.getElementById('hero-demo-status');
+        return {
+          heroDisabled: hero.disabled,
+          heroBusy: hero.getAttribute('aria-busy'),
+          heroText: hero.textContent.trim(),
+          loadDisabled: load.disabled,
+          loadBusy: load.getAttribute('aria-busy'),
+          statusText: status.textContent.trim(),
+          statusState: status.dataset.state
+        };
+      });
+      assert.equal(confirmCount, 1, 'Expected exactly one confirm() call on first click');
+      assert.equal(busyState.heroDisabled, true);
+      assert.equal(busyState.heroBusy, 'true');
+      assert.equal(busyState.heroText, 'Loading demo…');
+      assert.equal(busyState.loadDisabled, true);
+      assert.equal(busyState.loadBusy, 'true');
+      assert.equal(busyState.statusState, 'loading');
+      assert.match(busyState.statusText, /Loading RDKit chemistry engine…/);
+
+      const statusBox = await page.locator('#hero-demo-status').boundingBox();
+      assert.ok(statusBox && statusBox.y + statusBox.height <= 800, 'Loading status should be visible above the fold');
+
+      // Repeat click attempts while loading must not trigger another confirm()
+      await page.locator('#hero-demo').click({ force: true });
+      await page.evaluate(() => {
+        document.getElementById('hero-demo').dispatchEvent(new MouseEvent('click', { bubbles: true }));
+        document.getElementById('load-demo').dispatchEvent(new MouseEvent('click', { bubbles: true }));
+      });
+      assert.equal(confirmCount, 1, 'Concurrent clicks while loading must not trigger duplicate confirm()');
+
+      // Language switch mid-load re-renders hero button and inline status in active language
+      await page.evaluate(() => {
+        document.documentElement.lang = 'zh-CN';
+        document.dispatchEvent(new CustomEvent('chemhub:i18n'));
+      });
+      const zhBusy = await page.evaluate(() => ({
+        heroText: document.getElementById('hero-demo').textContent.trim(),
+        statusText: document.getElementById('hero-demo-status').textContent.trim()
+      }));
+      assert.equal(zhBusy.heroText, '正在载入演示…');
+      assert.match(zhBusy.statusText, /正在载入 RDKit 化学引擎…/);
+
+      await page.evaluate(() => {
+        document.documentElement.lang = 'en';
+        document.dispatchEvent(new CustomEvent('chemhub:i18n'));
+      });
+
+      // Release WASM and wait for demo to finish
+      releaseWasm();
+      await page.waitForFunction(() => document.getElementById('hero-demo')?.disabled === false);
+      await page.waitForFunction(() => document.getElementById('bench-status')?.textContent.includes('Completed 3 Rounds'));
+
+      const postLoad = await page.evaluate(() => ({
+        heroBusy: document.getElementById('hero-demo').getAttribute('aria-busy'),
+        heroText: document.getElementById('hero-demo').textContent.trim(),
+        statusHtml: document.getElementById('hero-demo-status').innerHTML
+      }));
+      assert.equal(postLoad.heroBusy, null);
+      assert.equal(postLoad.heroText, 'Load demo data');
+      assert.equal(postLoad.statusHtml, '');
+
+      // Already-loaded RDKit: clicking #hero-demo must not flash #hero-demo-status
+      await page.evaluate(() => {
+        window.__heroStatusNonEmpty = 0;
+        const el = document.getElementById('hero-demo-status');
+        window.__heroObs = new MutationObserver(() => {
+          if (el.innerHTML.trim()) window.__heroStatusNonEmpty += 1;
+        });
+        window.__heroObs.observe(el, { childList: true, subtree: true, characterData: true });
+        window.scrollTo(0, 0);
+      });
+      await page.click('#hero-demo');
+      await page.waitForFunction(() => document.getElementById('hero-demo')?.disabled === false);
+      const flashed = await page.evaluate(() => {
+        window.__heroObs?.disconnect();
+        return window.__heroStatusNonEmpty;
+      });
+      assert.equal(flashed, 0, 'Clicking #hero-demo when RDKit is already loaded must not flash #hero-demo-status');
+      await ctx1.close();
+
+      // 2. RDKit failure & above-the-fold inline Retry RDKit recovery
+      const ctx2 = await browser.newContext({ viewport: { width: 1280, height: 800 } });
+      let failWasm = true;
+      let releaseRetryWasm = null;
+      await ctx2.route('**/*', async (route) => {
+        const u = new URL(route.request().url());
+        if (u.hostname !== '127.0.0.1' && u.hostname !== 'localhost') {
+          await route.abort();
+          return;
+        }
+        if (u.pathname.endsWith('/vendor/rdkit/RDKit_minimal.wasm')) {
+          if (failWasm) {
+            await route.fulfill({ status: 500, contentType: 'text/plain', body: 'boom' });
+            return;
+          }
+          if (releaseRetryWasm) await releaseRetryWasm.promise;
+        }
+        await route.continue();
+      });
+
+      const page2 = await ctx2.newPage();
+      await page2.goto(`${baseUrl}/lab/?lang=en`, { waitUntil: 'domcontentloaded' });
+      await page2.waitForSelector('#hero-demo');
+      await page2.waitForFunction(() => document.documentElement.lang === 'en');
+
+      await page2.click('#hero-demo');
+      await page2.waitForSelector('#hero-demo-status [data-retry-rdkit]');
+
+      const retryBox = await page2.locator('#hero-demo-status [data-retry-rdkit]').boundingBox();
+      assert.ok(retryBox && retryBox.y + retryBox.height <= 800, 'Retry RDKit button must render above the fold in #hero-demo-status');
+      const heroAfterFail = await page2.evaluate(() => ({
+        disabled: document.getElementById('hero-demo').disabled,
+        busy: document.getElementById('hero-demo').getAttribute('aria-busy'),
+        statusState: document.getElementById('hero-demo-status').dataset.state
+      }));
+      assert.equal(heroAfterFail.disabled, false);
+      assert.equal(heroAfterFail.busy, null);
+      assert.equal(heroAfterFail.statusState, 'error');
+
+      // Retry from #hero-demo-status clears error, shows loading feedback, and resumes loadDemo()
+      failWasm = false;
+      let resolveRetry;
+      releaseRetryWasm = { promise: new Promise((r) => { resolveRetry = r; }) };
+      await page2.click('#hero-demo-status [data-retry-rdkit]');
+      await page2.waitForFunction(() => document.getElementById('hero-demo-status')?.dataset.state === 'loading');
+      const retryBusy = await page2.evaluate(() => ({
+        heroDisabled: document.getElementById('hero-demo').disabled,
+        heroText: document.getElementById('hero-demo').textContent.trim(),
+        statusText: document.getElementById('hero-demo-status').textContent.trim()
+      }));
+      assert.equal(retryBusy.heroDisabled, true);
+      assert.equal(retryBusy.heroText, 'Loading demo…');
+      assert.match(retryBusy.statusText, /Loading RDKit chemistry engine…/);
+
+      resolveRetry();
+      await page2.waitForFunction(() => document.getElementById('bench-status')?.textContent.includes('Completed 3 Rounds'));
+      const afterRetry = await page2.evaluate(() => ({
+        heroDisabled: document.getElementById('hero-demo').disabled,
+        statusHtml: document.getElementById('hero-demo-status').innerHTML
+      }));
+      assert.equal(afterRetry.heroDisabled, false);
+      assert.equal(afterRetry.statusHtml, '');
+      await ctx2.close();
+    } finally {
+      await browser.close();
+      server.close();
+    }
+  }
+);
