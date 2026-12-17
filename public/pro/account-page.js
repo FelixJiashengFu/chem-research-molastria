@@ -15,6 +15,7 @@
     try {
       const u = new URL(s, location.origin);
       if (u.origin !== location.origin || u.pathname === location.pathname) return '';
+      u.searchParams.delete('lang');
       return u.pathname + u.search + u.hash;
     } catch { return ''; }
   };
@@ -213,10 +214,14 @@
   function cardMode(on, { syncHash = true, clearMsg = true } = {}) {
     MW?.clearFieldErrors(form);
     const active = !!on;
+    const signInTab = $('tab-signin'), vipTab = $('tab-vip');
     $('card-field').hidden = !active;
     $('login-sub').hidden = !active;
-    $('tab-signin').setAttribute('aria-selected', String(!active));
-    $('tab-vip').setAttribute('aria-selected', String(active));
+    signInTab.setAttribute('aria-selected', String(!active));
+    signInTab.tabIndex = active ? -1 : 0;
+    vipTab.setAttribute('aria-selected', String(active));
+    vipTab.tabIndex = active ? 0 : -1;
+    form.setAttribute('aria-labelledby', active ? 'tab-vip' : 'tab-signin');
     if (clearMsg) say(msg, '');
     if (active) $('login-h').textContent = L('用 VIP 卡开通 Pro', 'Activate Pro with VIP card');
     if (syncHash) syncVipHash(active);
@@ -226,10 +231,19 @@
   $('tab-signin').addEventListener('click', () => { if (!pendingEmail) cardMode(false); });
   $('tab-vip').addEventListener('click', () => { if (!pendingEmail) cardMode(true); });
   $('login-tabs').addEventListener('keydown', (e) => {
-    if (pendingEmail || (e.key !== 'ArrowLeft' && e.key !== 'ArrowRight')) return;
+    if (pendingEmail) return;
+    const tabs = [$('tab-signin'), $('tab-vip')];
+    const i = tabs.indexOf(document.activeElement);
+    if (i < 0) return;
+    let next = -1;
+    if (e.key === 'ArrowRight') next = (i + 1) % tabs.length;
+    else if (e.key === 'ArrowLeft') next = (i - 1 + tabs.length) % tabs.length;
+    else if (e.key === 'Home') next = 0;
+    else if (e.key === 'End') next = tabs.length - 1;
+    if (next < 0) return;
     e.preventDefault();
-    const next = document.activeElement === $('tab-signin') ? $('tab-vip') : $('tab-signin');
-    next.focus();
+    cardMode(next === 1);
+    tabs[next].focus();
   });
   function codeStep(on) {
     MW?.clearFieldErrors(form);

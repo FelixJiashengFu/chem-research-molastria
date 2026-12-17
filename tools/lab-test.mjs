@@ -1,6 +1,7 @@
 // Unit tests for the RDKit-free parts of public/lab/chem.js:  node --test tools/lab-test.mjs
 import test from 'node:test';
 import assert from 'node:assert/strict';
+import { spawnSync } from 'node:child_process';
 import { existsSync, readdirSync, readFileSync, statSync } from 'node:fs';
 import { createServer } from 'node:http';
 import { createRequire } from 'node:module';
@@ -363,6 +364,122 @@ test('drawPareto clips .err-box rectangles to the plot frame with #pareto-plot-c
     /<g class="err-boxes" clip-path="url\(#pareto-plot-clip\)">[\s\S]*class="err-box"[\s\S]*<\/g>/,
     'drawPareto must wrap .err-box rectangles in a clipped <g class="err-boxes"> group'
   );
+});
+
+test('rowanScript rejects injection payloads in umaModel, redoxMode, and roundBudget across all tiers', () => {
+  const mols = [{ key: 'EC', label: 'EC', smiles: 'O=C1OCCO1' }];
+  const craftedCfg = {
+    umaModel: 'uma_s_1_2_omol", # MOLASTRIA_PY_CANARY_T1\n            # ',
+    redoxMode: 'RAPID, # MOLASTRIA_PY_CANARY_T2',
+    roundBudget: '60 # MOLASTRIA_PY_CANARY_T3',
+  };
+
+  const scripts = {};
+  for (const tier of ['t1', 't2', 't3']) {
+    for (const lang of ['zh', 'en']) {
+      const py = L.rowanScript(tier, mols, craftedCfg, lang);
+      assert.doesNotMatch(py, /MOLASTRIA_PY_CANARY_/, `${tier} (${lang}) leaked injection canary`);
+      if (tier === 't1') assert.match(py, /method="uma_s_1_2_omol",/);
+      if (tier === 't2') assert.match(py, /mode=rowan\.Mode\.RAPID,/);
+      if (tier === 't3') assert.match(py, /^BUDGET_CREDITS = 60$/m);
+      if (lang === 'en') scripts[tier] = py;
+    }
+  }
+
+  // Tokenize and parse every tier with Python to guarantee valid syntax and zero canary comments.
+  const pyCheck = [
+    'import ast, io, json, sys, tokenize',
+    'scripts = json.loads(sys.stdin.read())',
+    'for tier, src in scripts.items():',
+    '    ast.parse(src)',
+    '    for tok in tokenize.generate_tokens(io.StringIO(src).readline):',
+    '        if tok.type == tokenize.COMMENT and "MOLASTRIA_PY_CANARY_" in tok.string:',
+    '            sys.exit(f"canary comment in {tier}: {tok.string}")',
+  ].join('\n');
+  const res = spawnSync('python3', ['-c', pyCheck], { input: JSON.stringify(scripts), encoding: 'utf8' });
+  assert.equal(res.status, 0, `Python tokenize/AST check failed: ${res.stderr || res.stdout}`);
+});
+
+test('rowanScript handles null, non-string, non-finite, negative, and stringified numeric cfg edge cases', () => {
+  const mols = [{ key: 'EC', label: 'EC', smiles: 'O=C1OCCO1' }];
+
+  // Valid custom values are preserved and stringified finite numbers are coerced.
+  assert.match(L.rowanScript('t1', mols, { umaModel: 'uma_m_1.1-omol' }, 'en'), /method="uma_m_1\.1-omol",/);
+  assert.match(L.rowanScript('t2', mols, { redoxMode: 'CAREFUL' }, 'en'), /mode=rowan\.Mode\.CAREFUL,/);
+  assert.match(L.rowanScript('t2', mols, { redoxMode: 'RECKLESS' }, 'en'), /mode=rowan\.Mode\.RECKLESS,/);
+  assert.match(L.rowanScript('t3', mols, { roundBudget: '60' }, 'en'), /^BUDGET_CREDITS = 60$/m);
+  assert.match(L.rowanScript('t3', mols, { roundBudget: ' 45 ' }, 'en'), /^BUDGET_CREDITS = 45$/m);
+  assert.match(L.rowanScript('t3', mols, { roundBudget: 0 }, 'en'), /^BUDGET_CREDITS = 0$/m);
+  assert.match(L.rowanScript('t3', mols, { roundBudget: '0' }, 'en'), /^BUDGET_CREDITS = 0$/m);
+
+  // Missing or invalid values fall back to safe defaults.
+  for (const badCfg of [null, undefined, {}, { umaModel: null, redoxMode: 123, roundBudget: NaN }, { umaModel: ['a'], redoxMode: {}, roundBudget: Infinity }, { umaModel: 'bad model!', redoxMode: 'rapid', roundBudget: -10 }, { umaModel: '', redoxMode: 'RAPID\nimport os', roundBudget: '' }, { umaModel: 'uma"x', redoxMode: true, roundBudget: true }]) {
+    assert.match(L.rowanScript('t1', mols, badCfg, 'en'), /method="uma_s_1_2_omol",/);
+    assert.match(L.rowanScript('t2', mols, badCfg, 'en'), /mode=rowan\.Mode\.RAPID,/);
+    assert.match(L.rowanScript('t3', mols, badCfg, 'en'), /^BUDGET_CREDITS = 60$/m);
+  }
+});
+
+test('pickForDFT coerces stringified roundBudget and falls back to 60 on invalid values', () => {
+  const ms = [mol('a', 12, -0.5), mol('b', 11.9, -0.45), mol('c', 11.8, -0.4), mol('d', 11.7, -0.35)];
+  const rel = (m) => L.reliability(m, cfg);
+
+  // Stringified finite budget "20" allows only 1 pick (20 credits).
+  const tight = L.pickForDFT(ms, { ...cfg, roundBudget: '20', maxDFT: 4 }, rel);
+  assert.equal(tight.picks.length, 1);
+  assert.equal(tight.spent, 20);
+
+  // Zero budget allows 0 picks.
+  const zero = L.pickForDFT(ms, { ...cfg, roundBudget: '0', maxDFT: 4 }, rel);
+  assert.equal(zero.picks.length, 0);
+  assert.equal(zero.spent, 0);
+
+  // Malicious/invalid budgets fall back to 60 credits (3 picks at 20 credits each, never bypassing budget).
+  for (const badBudget of ['60 # MOLASTRIA_PY_CANARY_T3', NaN, Infinity, -5, null, undefined, '']) {
+    const res = L.pickForDFT(ms, { ...cfg, roundBudget: badBudget, maxDFT: 4 }, rel);
+    assert.equal(res.picks.length, 3);
+    assert.equal(res.spent, 60);
+  }
+});
+
+test('sanitizeConfig validates imported project config fields and lab.js normalize delegates to it', () => {
+  const defaults = {
+    extraElements: [], maxHeavy: 20, maxComplexity: 6,
+    priorIP: 0.44, priorEA: 0.439, priorRP: 0.261, disagreeIP: 0.3, disagreeEA: 0.3, disagreeLi: 0.15, disagreeGeom: 0.3, disagreeRelax: 0.2, simMin: 0.3, tieWithPrior: true,
+    liWindow: null, liMargin: 0.1,
+    credits: { t1: 5, t2: 10, t3: 20 }, creditUSD: 0.04, roundBudget: 60, maxDFT: 3,
+    plan: { rounds: 10, perRound: 10, t2Total: 40, t3Total: 25, margin: 500 },
+    sceToLi: 3.28, redoxMode: 'RAPID', umaModel: 'uma_s_1_2_omol'
+  };
+
+  const sanitized = L.sanitizeConfig({
+    umaModel: 'uma_s_1_2_omol", # MOLASTRIA_PY_CANARY_T1\n            # ',
+    redoxMode: 'RAPID, # MOLASTRIA_PY_CANARY_T2',
+    roundBudget: '60 # MOLASTRIA_PY_CANARY_T3',
+    maxDFT: -2,
+    creditUSD: Infinity,
+    sceToLi: '3.05',
+    tieWithPrior: 'yes',
+    credits: { t1: '8', t2: NaN, t3: -1 },
+    plan: { rounds: '12', perRound: null, margin: 'bad' },
+    extraElements: ['N', 'bad', 42],
+    liWindow: ['-2.2', '-1.6'],
+  }, defaults);
+
+  assert.equal(sanitized.umaModel, 'uma_s_1_2_omol');
+  assert.equal(sanitized.redoxMode, 'RAPID');
+  assert.equal(sanitized.roundBudget, 60);
+  assert.equal(sanitized.maxDFT, 3);
+  assert.equal(sanitized.creditUSD, 0.04);
+  assert.equal(sanitized.sceToLi, 3.05);
+  assert.equal(sanitized.tieWithPrior, true);
+  assert.deepEqual(sanitized.credits, { t1: 8, t2: 10, t3: 20 });
+  assert.deepEqual(sanitized.plan, { rounds: 12, perRound: 10, t2Total: 40, t3Total: 25, margin: 500 });
+  assert.deepEqual(sanitized.extraElements, ['N']);
+  assert.deepEqual(sanitized.liWindow, [-2.2, -1.6]);
+
+  const labSrc = readFileSync(new URL('../public/lab/lab.js', import.meta.url), 'utf8');
+  assert.match(labSrc, /function normalize\(p\)\s*\{\s*p\.cfg = L\.sanitizeConfig\(p\.cfg, DEFAULT_CFG\);/);
 });
 
 test('hero demo status markup, busy styles, and bilingual labels exist', () => {
