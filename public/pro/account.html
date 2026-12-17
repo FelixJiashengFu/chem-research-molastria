@@ -47,7 +47,7 @@
     <form id="login-form" class="acct-form" role="tabpanel" aria-labelledby="tab-signin" novalidate>
       <label class="co-field">邮箱登录<input type="email" id="login-email" autocomplete="email" placeholder="you@university.edu" required></label>
       <label class="co-field" id="card-field" hidden>VIP 卡号<input id="login-card" autocomplete="off" autocapitalize="characters" spellcheck="false" placeholder="VIP-XXXX-XXXX-XXXX"></label>
-      <label class="co-field" id="code-field" hidden>验证码<input id="login-code" inputmode="numeric" autocomplete="one-time-code" maxlength="6" placeholder="6 位数字"></label>
+      <label class="co-field" id="code-field" hidden>验证码<input id="login-code" inputmode="numeric" autocomplete="one-time-code" maxlength="6" placeholder="6 位数字" data-no-restore></label>
       <p class="co-msg" id="login-msg" role="status" aria-live="polite"></p>
       <div class="acct-actions"><button type="button" class="btn" id="login-back" hidden>换个邮箱</button><button type="submit" class="btn primary" id="login-btn">发送验证码</button></div>
     </form>

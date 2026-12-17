@@ -245,6 +245,41 @@
     cardMode(next === 1);
     tabs[next].focus();
   });
+  const OTP_RESTORE = 'molastria-account-otp-restore';
+  const OTP_TTL_MS = 10 * 60 * 1000;
+  const otpSentMsg = (card) => (card
+    ? T('验证码已发到你的邮箱，填进来后 VIP 卡立即生效。没收到请看看垃圾邮件。')
+    : T('验证码会在一分钟内送达，没收到请看看垃圾邮件。'));
+  function savePendingOtp() {
+    if (!pendingEmail) return;
+    try {
+      sessionStorage.setItem(OTP_RESTORE, JSON.stringify({
+        email: pendingEmail,
+        card: pendingCard,
+        code: $('login-code').value,
+        at: Date.now()
+      }));
+    } catch {}
+  }
+  function takePendingOtp() {
+    let raw = null;
+    try {
+      raw = sessionStorage.getItem(OTP_RESTORE);
+      sessionStorage.removeItem(OTP_RESTORE);
+    } catch { return null; }
+    if (!raw) return null;
+    let snap = null;
+    try { snap = JSON.parse(raw); } catch { return null; }
+    if (!snap || typeof snap !== 'object') return null;
+    const email = typeof snap.email === 'string' ? snap.email.trim() : '';
+    const card = typeof snap.card === 'string' ? snap.card.trim() : '';
+    const code = typeof snap.code === 'string' ? snap.code : '';
+    const at = typeof snap.at === 'number' ? snap.at : NaN;
+    const age = Date.now() - at;
+    if (!email || !Number.isFinite(at) || age < -60_000 || age > OTP_TTL_MS) return null;
+    return { email, card, code };
+  }
+  document.addEventListener('molastria:lang-switch', savePendingOtp);
   function codeStep(on) {
     MW?.clearFieldErrors(form);
     $('code-field').hidden = !on;
@@ -270,8 +305,7 @@
         pendingEmail = email;
         pendingCard = card;
         codeStep(true);
-        say(msg, card ? T('验证码已发到你的邮箱，填进来后 VIP 卡立即生效。没收到请看看垃圾邮件。')
-          : T('验证码会在一分钟内送达，没收到请看看垃圾邮件。'), 'ok');
+        say(msg, otpSentMsg(card), 'ok');
         if (r.devCode) $('login-code').value = r.devCode; // local test server only
         $('login-code').focus();
       } else {
@@ -619,6 +653,7 @@
   addEventListener('hashchange', () => { jumped = false; jump(); });
 
   function init() {
+    const pendingOtp = takePendingOtp();
     paintLoginTabs();
     // An invitation link: ?card=VIP-…
     const card = new URLSearchParams(location.search).get('card');
@@ -627,7 +662,22 @@
     if (!desktop) A.googleOn().then((on) => { googleReady = on; googleBox(); });
     const back = googleReturn();
     if (back) { back.then(jump); return; }
-    if (!A.token()) { show('acct-login'); jump(); return; }
+    if (!A.token()) {
+      show('acct-login');
+      if (pendingOtp) {
+        pendingEmail = pendingOtp.email;
+        pendingCard = pendingOtp.card;
+        $('login-email').value = pendingEmail;
+        if (pendingCard) $('login-card').value = pendingCard;
+        cardMode(!!pendingCard, { syncHash: false, clearMsg: false });
+        codeStep(true);
+        $('login-code').value = pendingOtp.code;
+        say(msg, otpSentMsg(pendingCard), 'ok');
+        $('login-code').focus();
+      }
+      jump();
+      return;
+    }
     if (A.cached()) paint(A.cached()); else show('acct-main');
     A.refresh().then((a) => { $('synced').textContent = ''; if (nextUrl) { location.replace(nextUrl); return; } paint(a); }).catch((err) => {
       if (err.status === 401) { show('acct-login'); say(msg, T('登录已过期，请重新登录。'), 'err'); }
