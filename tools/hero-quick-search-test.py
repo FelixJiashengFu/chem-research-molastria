@@ -383,6 +383,108 @@ def check_initial_query_scroll(browser, base_url: str) -> None:
     ctx.close()
 
 
+def check_hero_clears_active_filters(browser, base_url: str, shots_dir: Path | None) -> None:
+    web_calls: list[str] = []
+    ctx = browser.new_context(viewport={"width": 1280, "height": 800}, color_scheme="light")
+    stub_external_routes(ctx, web_calls)
+    page = ctx.new_page()
+    errors: list[str] = []
+    page.on("pageerror", lambda err: errors.append(str(err)))
+
+    page.goto(f"{base_url}/index.html", wait_until="networkidle")
+    wait_for_ready(page, expect_en=False)
+    full_total = page.evaluate("() => window.MOLASTRIA_RESULTS?.total || 0")
+    assert full_total > 100, f"expected full catalog count, got {full_total}"
+
+    # Establish unfiltered Multiwfn baseline.
+    page.click('.hero-try [data-query="Multiwfn"]')
+    page.wait_for_function("() => window.MOLASTRIA_RESULTS?.q === 'Multiwfn' && window.MOLASTRIA_RESULTS.total > 10", timeout=5000)
+    baseline_total = page.evaluate("() => window.MOLASTRIA_RESULTS.total")
+
+    # 1. After clicking #fav-open (collection=saved), clicking .hero-try clears saved filter and restores full matches.
+    page.evaluate("() => window.scrollTo(0, 0)")
+    page.click("#fav-open")
+    page.wait_for_function("() => document.getElementById('collection').value === 'saved' && !document.getElementById('empty-saved').hidden", timeout=5000)
+    assert "collection=saved" in page.url, page.url
+
+    page.evaluate("() => window.scrollTo(0, 0)")
+    page.click('.hero-try [data-query="Multiwfn"]')
+    page.wait_for_function(
+        f"() => window.MOLASTRIA_RESULTS?.q === 'Multiwfn' && window.MOLASTRIA_RESULTS.total === {baseline_total}",
+        timeout=5000,
+    )
+    page.wait_for_function(
+        "() => window.scrollY > 100 && Math.abs(document.getElementById('catalog').getBoundingClientRect().top) < 160",
+        timeout=5000,
+    )
+    assert page.input_value("#collection") == ""
+    assert page.input_value("#source") == ""
+    assert page.input_value("#type") == ""
+    assert page.is_hidden("#empty-saved")
+    assert "collection=" not in page.url, page.url
+    if shots_dir:
+        page.screenshot(path=str(shots_dir / "hero-clears-filters-after-fav.png"))
+
+    # 2. Under type=database, typing in #intro-q clears #type and shows full matches in #intro-status.
+    page.select_option("#type", "database")
+    page.wait_for_function(f"() => window.MOLASTRIA_RESULTS?.total < {baseline_total}", timeout=5000)
+    db_multiwfn_total = page.evaluate("() => window.MOLASTRIA_RESULTS.total")
+    assert "type=database" in page.url, page.url
+
+    page.evaluate("() => window.scrollTo(0, 0)")
+    page.fill("#intro-q", "Multiwfn")
+    page.wait_for_function(
+        f"() => document.getElementById('type').value === '' && window.MOLASTRIA_RESULTS?.total === {baseline_total}",
+        timeout=5000,
+    )
+    assert "type=" not in page.url, page.url
+    status_text = page.text_content("#intro-status") or ""
+    assert f"找到 {baseline_total:,} 条匹配结果 · 查看目录 ↓" == status_text, status_text
+
+    # 3. Under type=database, submitting #intro-search (with query and with empty query) clears #type.
+    page.select_option("#type", "database")
+    page.wait_for_function(f"() => window.MOLASTRIA_RESULTS?.total === {db_multiwfn_total}", timeout=5000)
+    page.evaluate("() => window.scrollTo(0, 0)")
+    page.click('#intro-search button[type="submit"]')
+    page.wait_for_function(
+        f"() => document.getElementById('type').value === '' && window.MOLASTRIA_RESULTS?.total === {baseline_total}",
+        timeout=5000,
+    )
+    assert "type=" not in page.url, page.url
+
+    page.select_option("#type", "database")
+    page.wait_for_function(f"() => window.MOLASTRIA_RESULTS?.total === {db_multiwfn_total}", timeout=5000)
+    page.evaluate("() => window.scrollTo(0, 0)")
+    page.fill("#intro-q", "")
+    page.click('#intro-search button[type="submit"]')
+    page.wait_for_function(
+        f"() => document.getElementById('type').value === '' && window.MOLASTRIA_RESULTS?.q === '' && window.MOLASTRIA_RESULTS?.total === {full_total}",
+        timeout=5000,
+    )
+    assert "type=" not in page.url and "q=" not in page.url, page.url
+
+    # 4. In-catalog #search and .quick-topics preserve active type=database filter.
+    page.select_option("#type", "database")
+    page.fill("#search", "Multiwfn")
+    page.press("#search", "Enter")
+    page.wait_for_function(f"() => window.MOLASTRIA_RESULTS?.q === 'Multiwfn' && window.MOLASTRIA_RESULTS?.total === {db_multiwfn_total}", timeout=5000)
+    assert page.input_value("#type") == "database"
+    page.click('.quick-topics [data-query="Multiwfn"]')
+    page.wait_for_timeout(150)
+    assert page.input_value("#type") == "database"
+    assert page.evaluate("() => window.MOLASTRIA_RESULTS.total") == db_multiwfn_total
+
+    # 5. Deep-linked URL preserves type=database filter.
+    page2 = ctx.new_page()
+    page2.on("pageerror", lambda err: errors.append(str(err)))
+    page2.goto(f"{base_url}/index.html?q=Multiwfn&type=database", wait_until="networkidle")
+    page2.wait_for_function(f"() => window.MOLASTRIA_RESULTS?.q === 'Multiwfn' && window.MOLASTRIA_RESULTS?.total === {db_multiwfn_total}", timeout=5000)
+    assert page2.input_value("#type") == "database"
+
+    assert not errors, f"hero clears active filters page errors: {errors}"
+    ctx.close()
+
+
 def main() -> int:
     parser = argparse.ArgumentParser()
     parser.add_argument("--screenshots", type=Path, default=None, help="Directory to save verification PNG screenshots")
@@ -401,6 +503,8 @@ def main() -> int:
                 print(f"PASS desktop EN (1280x800): data-query i18n, Basis set={zh_basis_total}, reset sync")
                 check_initial_query_scroll(browser, base_url)
                 print("PASS direct /?q=PubChem initial scroll & #record-<id> modal preservation")
+                check_hero_clears_active_filters(browser, base_url, args.screenshots)
+                print("PASS hero search clears active filters (#fav-open & type=database) while #search/.quick-topics/URL keep them")
                 check_mobile(browser, base_url, "zh", {"width": 390, "height": 844}, args.screenshots)
                 print("PASS mobile ZH (390x844): compact CTA label, aria-label, single-row, hero scroll")
                 check_mobile(browser, base_url, "en", {"width": 390, "height": 844}, args.screenshots)

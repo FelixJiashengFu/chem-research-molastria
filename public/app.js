@@ -288,6 +288,7 @@
     (document.querySelector(`[data-save="${id}"]`)||$('results').querySelector('[data-save]')||$('saved-browse'))?.focus();
     toast(on?(persistent?'已收藏，保存在当前浏览器':'已收藏，本次访问期间有效'):'已取消收藏');
   }
+  function clearCatalogFilters() {Object.assign(state,{collection:'',source:'',type:''});for(const k of ['collection','source','type'])$(k).value='';}
   function reset() {clearTimeout(typing);Object.assign(state,{q:'',collection:'',source:'',type:'',sort:'relevance',shown:24}); for(const k of ['q','collection','source','type','sort'])$(k==='q'?'search':k).value=state[k];if($('intro-q'))$('intro-q').value='';render();}
   function setDetailBusy(id, busy, el) {
     const btn = (el?.matches?.('[data-detail]') && el.dataset?.detail === id ? el : null)
@@ -350,7 +351,7 @@
   document.addEventListener('click',e=>{
     const detail=e.target.closest('[data-detail]');if(detail){showDetails(detail.dataset.detail,detail);return;}
     const save=e.target.closest('[data-save]');if(save){toggleSaved(save.dataset.save);return;}
-    const quick=e.target.closest('[data-query]');if(quick){state.q=quick.dataset.query;$('search').value=state.q;if($('intro-q'))$('intro-q').value=state.q;state.shown=24;if(!fullLoaded)loadAndRender().then(()=>web?.update(state.q,list0(),{now:true}));else{render();web?.update(state.q,list0(),{now:true});}if(quick.closest('.hero-try'))scrollCatalog();}
+    const quick=e.target.closest('[data-query]');if(quick){const fromHero=Boolean(quick.closest('.hero-try'));const q=quick.dataset.query||'';$('search').value=q;if(introQ)introQ.value=q;runSearch(q,{now:true,clearFilters:fromHero});if(fromHero)scrollCatalog();}
   });
   $('source').innerHTML+=[...sources.values()].map(s=>`<option value="${esc(s.id)}">${esc(s.name)} (${format(s.itemCount)})</option>`).join('');
   const allTypes = fullLoaded ? [...new Set(items.map(i=>i.type))] : (boot.types || [...new Set(items.map(i=>i.type))]);
@@ -359,8 +360,9 @@
   $('search').value=state.q;
   // Typing waits 140 ms after the last key before redrawing the list: on a mid-range phone a full redraw takes ~200 ms, and doing it per key made typing lag.
   let typing;
-  const runSearch=(v,{now=false}={})=>{
+  const runSearch=(v,{now=false,clearFilters=false}={})=>{
     clearTimeout(typing);
+    if(clearFilters)clearCatalogFilters();
     state.q=v.trim();
     state.shown=24;
     if(!fullLoaded&&state.q){
@@ -370,13 +372,13 @@
     render();
     if(now)web?.update(state.q,list0(),{now:true});
   };
-  const later=v=>{clearTimeout(typing);if(v.trim())prefetchFull();else if(introStatus){introStatus.hidden=true;introStatus.textContent='';}typing=setTimeout(()=>runSearch(v),140);};
+  const later=(v,opts)=>{clearTimeout(typing);if(v.trim())prefetchFull();else if(introStatus){introStatus.hidden=true;introStatus.textContent='';}typing=setTimeout(()=>runSearch(v,opts),140);};
   $('search').addEventListener('focus',prefetchFull);
   $('search').addEventListener('keydown',e=>{if(e.key==='Enter'){if(introQ)introQ.value=$('search').value;runSearch($('search').value,{now:true});}});
   $('search').addEventListener('input',()=>{if(introQ)introQ.value=$('search').value;later($('search').value);});
   // The search box at the top of the page feeds the same list; Enter (or the button / live result cue) jumps down to the results.
-  if(introQ){introQ.value=state.q;introQ.addEventListener('focus',prefetchFull);introQ.addEventListener('input',()=>{$('search').value=introQ.value;later(introQ.value);});$('intro-search').addEventListener('submit',e=>{e.preventDefault();$('search').value=introQ.value;runSearch(introQ.value,{now:true});introQ.blur();scrollCatalog();});}
-  if(introStatus){introStatus.addEventListener('click',()=>{const q=introQ?introQ.value:$('search').value;$('search').value=q;if(introQ)introQ.value=q;runSearch(q,{now:true});introQ?.blur();scrollCatalog();});}
+  if(introQ){introQ.value=state.q;introQ.addEventListener('focus',prefetchFull);introQ.addEventListener('input',()=>{$('search').value=introQ.value;later(introQ.value,{clearFilters:true});});$('intro-search').addEventListener('submit',e=>{e.preventDefault();$('search').value=introQ.value;runSearch(introQ.value,{now:true,clearFilters:true});introQ.blur();scrollCatalog();});}
+  if(introStatus){introStatus.addEventListener('click',()=>{const q=introQ?introQ.value:$('search').value;$('search').value=q;if(introQ)introQ.value=q;runSearch(q,{now:true,clearFilters:true});introQ?.blur();scrollCatalog();});}
   $('next-ai').onclick=()=>window.ChemHub?.loadAI().then(ai=>ai.openDrawer({mode:'free',question:state.q})).catch(e=>alert(e.message));
   $('reset').onclick=reset;$('empty-reset').onclick=reset;$('saved-browse').onclick=reset;if($('catalog-retry'))$('catalog-retry').onclick=()=>loadAndRender();if($('catalog-reset'))$('catalog-reset').onclick=reset;$('more').onclick=()=>{state.shown+=24;announcePageCount=true;if(!fullLoaded)loadAndRender();else render();};
   // The 收藏夹 button opens this page's saved-items view in place (内容范围 = 收藏夹) with every favourite listed.
