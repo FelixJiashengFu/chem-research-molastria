@@ -169,7 +169,7 @@
   const lockShut = '<svg width="17" height="17" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.9" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true"><rect x="5" y="11" width="14" height="10" rx="2.2"/><path d="M8 11V7.5a4 4 0 0 1 8 0V11"/><path d="M12 15v2.5"/></svg>';
   const lockOpen = '<svg width="17" height="17" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.9" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true"><rect x="5" y="11" width="14" height="10" rx="2.2"/><path d="M8 11V7.5a4 4 0 0 1 7.6-1.7"/><path d="M12 15v2.5"/></svg>';
   const TOOLS = {
-    jump: `<button class="cr-icon-btn cr-jump" type="button" id="cr-jump" data-tool="jump" aria-label="${L('搜索栏目', 'Search sections')}" title="${L('搜索栏目（Ctrl / ⌘ + K）', 'Search sections (Ctrl / ⌘ + K)')}" aria-haspopup="dialog" aria-controls="cr-mega">${lens}</button>`,
+    jump: `<button class="cr-icon-btn cr-jump" type="button" id="cr-jump" data-tool="jump" aria-label="${L('搜索栏目', 'Search sections')}" title="${L('搜索栏目（Ctrl / ⌘ + K）', 'Search sections (Ctrl / ⌘ + K)')}" aria-haspopup="dialog" aria-expanded="false" aria-controls="cr-mega">${lens}</button>`,
     acct: `<button class="cr-acct" type="button" id="cr-acct" data-tool="acct" aria-haspopup="dialog" aria-expanded="false" aria-controls="cr-acct-pop"></button>`,
     lang: `<button class="cr-icon-btn cr-lang" type="button" id="cr-lang" data-tool="lang" translate="no" lang="${en ? 'zh-CN' : 'en'}" aria-label="${en ? '中：切换到中文' : 'EN: Switch to English'}" title="${en ? '切换到中文' : 'Switch to English'}">${en ? '中' : 'EN'}</button>`,
     disp: `<button class="cr-icon-btn" type="button" id="cr-disp" data-tool="disp" translate="no" aria-label="${en ? 'Display: scale, text size and typeface' : '显示设置：缩放、字号与字体'}" title="${en ? 'Display' : '显示设置'}" aria-haspopup="dialog" aria-expanded="false" aria-controls="cr-disp-panel">${textSize}</button>`,
@@ -685,11 +685,20 @@
     if (upUnseen()) acctBtn.insertAdjacentHTML('beforeend', `<i class="cr-up-dot" aria-hidden="true"></i>`);
     if (!acctPop.hidden) { panels?.fillAcct?.(); panels?.reclampOverlays(); }
   }
+  const placeToolBack = (el, id) => {
+    if (el.parentNode === toolBox) return;
+    const o = ordered(TOOL_IDS, readOrder(TORDER)), after = o.slice(o.indexOf(id) + 1);
+    toolBox.insertBefore(el, after.map((k) => toolBox.querySelector(`:scope > [data-tool="${k}"]`)).find(Boolean) || null);
+  };
   const homeAcct = () => {
-    if (phone.matches) { if (acctBtn.parentNode !== row) row.append(acctBtn); return; }
-    if (acctBtn.parentNode === toolBox) return;
-    const o = ordered(TOOL_IDS, readOrder(TORDER)), after = o.slice(o.indexOf('acct') + 1);
-    toolBox.insertBefore(acctBtn, after.map((id) => toolBox.querySelector(`:scope > [data-tool="${id}"]`)).find(Boolean) || null);
+    if (phone.matches) {
+      if (jumpBtn.parentNode !== row) row.append(jumpBtn);
+      if (acctBtn.parentNode !== row) row.append(acctBtn);
+      else if (jumpBtn.nextSibling !== acctBtn) row.insertBefore(jumpBtn, acctBtn);
+      return;
+    }
+    placeToolBack(jumpBtn, 'jump');
+    placeToolBack(acctBtn, 'acct');
   };
   homeAcct();
   phone.addEventListener?.('change', () => { panels?.closeAcct?.(); homeAcct(); });
