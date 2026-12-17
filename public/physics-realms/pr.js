@@ -522,6 +522,7 @@
     insertAfter: wrap,
     mode: 'pan',
     compact: true,
+    role: 'group',
     label: ['物理理论与问题网状图：方向键平移，+/- 缩放，Home 适配全图，Tab 选择节点', 'Graph of physical theories and problems: arrow keys to pan, +/- to zoom, Home to fit, Tab to select nodes'],
     toolbarLabel: ['网状图平移与缩放控制', 'Graph pan and zoom controls'],
     resetLabel: ['全图', 'Fit'],
