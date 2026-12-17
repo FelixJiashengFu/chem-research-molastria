@@ -1996,6 +1996,7 @@ check('handbook: old atlas #guide addresses open the same chapter in manual/, th
   const home = await open();
   await go(home, '/index.html');
   assert.deepEqual(await home.$$eval('a[href*="atlas/index.html#guide"]', (a) => a.length), 0);
+  await home.click('#persona-router [data-persona="learner"]');
   assert.equal(await home.locator('#pr-links a[href="manual/index.html"]').count(), 1);
   await go(home, '/hub/network.html?q=PubChem');
   const card = home.locator('#netResults a[href*="manual/index.html#"]').first();
