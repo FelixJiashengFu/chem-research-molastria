@@ -544,6 +544,98 @@ test('public/i18n.js SKIP excludes .kind-icon while still translating .kind-name
   assert.equal(qaNameText.nodeValue, homeDict['论坛帖'], '.kind-name qa label translates normally');
 });
 
+function extractStaticHtmlStrings(html) {
+  const HAN = /[㐀-鿿]/;
+  const norm = (s) => s.replace(/\s+/g, ' ').trim();
+  const ATTRS = new Set(['placeholder', 'title', 'aria-label', 'alt']);
+  const extracted = new Set();
+  const lower = html.toLowerCase();
+  let hasTitle = false;
+  let hasMetaDescription = false;
+
+  let i = 0;
+  const n = html.length;
+  while (i < n) {
+    const lt = html.indexOf('<', i);
+    if (lt === -1) {
+      const text = norm(html.slice(i));
+      if (text && HAN.test(text)) extracted.add(text);
+      break;
+    }
+    if (lt > i) {
+      const text = norm(html.slice(i, lt));
+      if (text && HAN.test(text)) extracted.add(text);
+    }
+    if (html.startsWith('<!--', lt)) {
+      const end = html.indexOf('-->', lt + 4);
+      i = end === -1 ? n : end + 3;
+      continue;
+    }
+
+    let j = lt + 1;
+    let quote = '';
+    while (j < n) {
+      const ch = html[j];
+      if (quote) {
+        if (ch === quote) quote = '';
+      } else if (ch === '"' || ch === "'") {
+        quote = ch;
+      } else if (ch === '>') {
+        break;
+      }
+      j++;
+    }
+    if (j >= n) break;
+
+    const tagContent = html.slice(lt + 1, j);
+    i = j + 1;
+
+    const nameMatch = tagContent.match(/^(\/?)([a-zA-Z0-9-]+)/);
+    if (!nameMatch) continue;
+    const isClosing = nameMatch[1] === '/';
+    const tagName = nameMatch[2].toLowerCase();
+
+    if (!isClosing && (tagName === 'script' || tagName === 'style')) {
+      const closePrefix = `</${tagName}`;
+      let closeIdx = lower.indexOf(closePrefix, i);
+      while (closeIdx !== -1) {
+        const afterName = closeIdx + closePrefix.length;
+        const ch = lower[afterName];
+        if (ch === '>' || ch === ' ' || ch === '\t' || ch === '\n' || ch === '\r' || ch === '\f' || ch === '/') {
+          const closeEnd = html.indexOf('>', afterName);
+          i = closeEnd === -1 ? n : closeEnd + 1;
+          break;
+        }
+        closeIdx = lower.indexOf(closePrefix, afterName);
+      }
+      if (closeIdx === -1) break;
+      continue;
+    }
+
+    if (!isClosing) {
+      if (tagName === 'title') hasTitle = true;
+      const attrMap = new Map();
+      for (const m of tagContent.matchAll(/\s([a-zA-Z0-9_-]+)=(?:"([^"]*)"|'([^']*)')/g)) {
+        const attrName = m[1].toLowerCase();
+        const attrVal = norm(m[2] ?? m[3]);
+        attrMap.set(attrName, attrVal);
+        if (ATTRS.has(attrName) && attrVal && HAN.test(attrVal)) {
+          extracted.add(attrVal);
+        }
+      }
+      if (tagName === 'meta' && attrMap.get('name') === 'description') {
+        const content = attrMap.get('content');
+        if (content) {
+          hasMetaDescription = true;
+          extracted.add(content);
+        }
+      }
+    }
+  }
+
+  return { extracted, hasTitle, hasMetaDescription };
+}
+
 test('My Study (public/me/index.html) loads en-me.js and translates all static strings with zero CJK leftovers', () => {
   assert.equal(chunkForPage('me/index.html'), 'me');
   const html = read('public/me/index.html');
@@ -554,24 +646,10 @@ test('My Study (public/me/index.html) loads en-me.js and translates all static s
   const meDict = evalChunk('public/i18n/en-me.js');
   const { win } = createMockEnv({ lang: 'en', dict: { ...coreDict, ...meDict } });
   const HAN = /[㐀-鿿]/;
-  const norm = (s) => s.replace(/\s+/g, ' ').trim();
 
-  const body = html.replace(/<script\b[\s\S]*?<\/script>/gi, '').replace(/<style\b[\s\S]*?<\/style>/gi, '').replace(/<!--[\s\S]*?-->/g, '');
-  const extracted = new Set();
-  for (const seg of body.split(/<[^>]*>/)) {
-    const k = norm(seg);
-    if (k && HAN.test(k)) extracted.add(k);
-  }
-  for (const m of body.matchAll(/\s(?:placeholder|title|aria-label|alt)=(?:"([^"]*)"|'([^']*)')/g)) {
-    const k = norm(m[1] ?? m[2]);
-    if (k && HAN.test(k)) extracted.add(k);
-  }
-  const titleMatch = html.match(/<title>([\s\S]*?)<\/title>/);
-  assert.ok(titleMatch, 'public/me/index.html has <title>');
-  extracted.add(norm(titleMatch[1]));
-  const descMatch = html.match(/<meta name="description" content="([^"]*)"/);
-  assert.ok(descMatch, 'public/me/index.html has meta description');
-  extracted.add(norm(descMatch[1]));
+  const { extracted, hasTitle, hasMetaDescription } = extractStaticHtmlStrings(html);
+  assert.ok(hasTitle, 'public/me/index.html has <title>');
+  assert.ok(hasMetaDescription, 'public/me/index.html has meta description');
 
   assert.ok(extracted.size >= 13, `expected at least 13 extracted strings from public/me/index.html, got ${extracted.size}`);
   for (const zh of extracted) {
