@@ -310,6 +310,8 @@ a:focus-visible,button:focus-visible,input:focus-visible,textarea:focus-visible,
   .ch-status .ch-dot,.ch-msg.flash{animation:none!important}
   .ch-toast{transition:none}
 }
+:root[data-motion=off] .ch-status .ch-dot,:root[data-bg-motion=off] .ch-status .ch-dot,:root[data-motion=off] .ch-msg.flash{animation:none!important}
+:root[data-motion=off] .ch-toast{transition:none}
 @media print{.ch-compose,.ch-side,.ch-acts,.ch-pill,.ch-pane-status{display:none!important}}
 
 /* daily problem (daily.js): a card above the room list, a dialog with one formula question */

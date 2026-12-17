@@ -728,7 +728,12 @@
     const v = Number(store.get(`molastria-${key}`));
     return DISPLAY[key].includes(v) ? v : 1;
   };
-  const display = () => ({ zoom: savedScale('zoom'), text: savedScale('text'), font: store.get('molastria-font') || '' });
+  const motionMQ = matchMedia('(prefers-reduced-motion: reduce)');
+  const motionReduced = () => {
+    const v = store.get('molastria-motion');
+    return v === 'off' ? true : v === 'on' ? false : motionMQ.matches;
+  };
+  const display = () => ({ zoom: savedScale('zoom'), text: savedScale('text'), font: store.get('molastria-font') || '', motion: store.get('molastria-motion') || '', reduced: motionReduced() });
   const roomFor = () => { const w = innerWidth; return w >= 760 ? w / 520 : w / 330; };
   const below = (key, v) => { const list = DISPLAY[key], i = list.findIndex((x) => Math.abs(x - v) < 1e-6); return i > 0 ? list[i - 1] : v; };
   function effective(d = display()) {
@@ -737,6 +742,27 @@
     while (factor() > room + 1e-9 && t > 1) t = below('text', t);
     while (!desktopApp && factor() > room + 1e-9 && z > 1) z = below('zoom', z);
     return { zoom: z, text: t, capped: z !== d.zoom || t !== d.text };
+  }
+  function syncMotionFlags(reduced, syncBackdrop) {
+    if (reduced) root.dataset.motion = 'off'; else delete root.dataset.motion;
+    if (syncBackdrop) {
+      const on = !reduced;
+      if (window.ChemBackdrop?.setMotion) window.ChemBackdrop.setMotion(on, true);
+      else { root.dataset.bgMotion = on ? 'on' : 'off'; store.set('chemhub-bg-motion', on ? 'on' : 'off'); }
+      if (window.ChemBackdrop?.setLogoMotion) window.ChemBackdrop.setLogoMotion(on);
+      else {
+        if (on) delete root.dataset.logoMotion; else root.dataset.logoMotion = 'off';
+        store.set('chemhub-logo-motion', on ? 'on' : 'off');
+        dispatchEvent(new CustomEvent('molastria:logo-motion', { detail: { on } }));
+      }
+    }
+    dispatchEvent(new CustomEvent('molastria:motion', { detail: { on: !reduced, reduced } }));
+  }
+  function setMotionPref(reduced, opts = {}) {
+    const val = reduced === null ? null : (reduced ? 'off' : 'on');
+    store.set('molastria-motion', val);
+    syncMotionFlags(motionReduced(), opts.syncBackdrop !== false);
+    panels?.onDisplayChange?.();
   }
   function applyDisplay() {
     const d = display(), e = effective(d);
@@ -748,6 +774,8 @@
     };
     if (e.text === 1) root.style.removeProperty('--cr-text-zoom'); else root.style.setProperty('--cr-text-zoom', String(e.text));
     if (d.font) root.dataset.font = d.font; else delete root.dataset.font;
+    if (d.reduced) root.dataset.motion = 'off'; else delete root.dataset.motion;
+    if (d.motion === 'off') { root.dataset.bgMotion = 'off'; root.dataset.logoMotion = 'off'; }
     applyZoom(desktopApp ? 1 : e.zoom);
     if (desktopApp) window.__TAURI_INTERNALS__.invoke('set_zoom', { value: d.zoom }).catch(() => applyZoom(e.zoom));
   }
@@ -764,8 +792,11 @@
   }
   let resizing = 0;
   addEventListener('resize', () => { cancelAnimationFrame(resizing); resizing = requestAnimationFrame(() => { applyDisplay(); panels?.renderDisplay?.(); }); });
+  motionMQ.addEventListener?.('change', () => { if (!store.get('molastria-motion')) { syncMotionFlags(motionReduced(), false); panels?.renderDisplay?.(); } });
+  addEventListener('storage', (e) => { if (e.key === 'molastria-motion') { syncMotionFlags(motionReduced(), false); panels?.renderDisplay?.(); } });
   const dispBtn = nav.querySelector('#cr-disp');
   function setDisplay(key, value) {
+    if (key === 'motion') { setMotionPref(value === '' || value === null ? null : value === 'off' || value === true); return; }
     store.set(`molastria-${key}`, value === 1 || value === '' ? null : String(value));
     applyDisplay();
     panels?.onDisplayChange?.();

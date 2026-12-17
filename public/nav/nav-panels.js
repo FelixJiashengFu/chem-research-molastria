@@ -1130,7 +1130,9 @@
       note.hidden = !e.capped;
       note.textContent = en ? `This window is too narrow for ${pct(d.zoom)} × ${pct(d.text)}; showing the largest that fits. A wider window gets your full setting back.` : `窗口太窄，放不下 ${pct(d.zoom)} × ${pct(d.text)}，先按能放下的最大值显示；窗口变宽后自动恢复你的设置。`;
       for (const b of dispPanel.querySelectorAll('[data-font-id]')) b.setAttribute('aria-pressed', String(b.dataset.fontId === d.font));
-      dispPanel.querySelector('.cr-disp-reset').disabled = d.zoom === 1 && d.text === 1 && !d.font;
+      const motionBtn = dispPanel.querySelector('#cr-disp-motion');
+      if (motionBtn) motionBtn.setAttribute('aria-checked', String(!!d.reduced));
+      dispPanel.querySelector('.cr-disp-reset').disabled = d.zoom === 1 && d.text === 1 && !d.font && !d.motion;
     }
     const dispDlg = DialogController.create({
       getPanel: () => dispPanel,
@@ -1157,6 +1159,7 @@
         <p class="cr-disp-note" role="status" hidden></p>
         <div class="cr-disp-fonts" role="group" aria-label="${t('字体', 'Typeface')}"><b>${t('字体', 'Typeface')}</b>
           ${DISPLAY.fonts.map(([id, zh, e, stack]) => `<button type="button" data-font-id="${id}" aria-pressed="false"><span style='font-family:${stack}'>${t(zh, e)}</span><i style='font-family:${stack}'>Aa 计算化学</i></button>`).join('')}</div>
+        <div class="cr-disp-row cr-disp-motion-row"><label class="cr-disp-motion-label" for="cr-disp-motion"><b>${t('减少动态效果', 'Reduce motion')}</b></label><button type="button" role="switch" id="cr-disp-motion" class="cr-disp-switch" aria-checked="false" aria-describedby="cr-disp-motion-desc"><span></span></button><small id="cr-disp-motion-desc">${t('停止各栏目的装饰动画，并让粒子模拟默认暂停。', 'Stops decorative animations across all modules and starts simulations paused.')}</small></div>
         <div class="cr-disp-row cr-disp-arr-row"><div><b>${t('常用入口', 'Pinned sections')}</b><small>${t('把常用的栏目固定到顶栏，并排好顺序', 'Pin the sections you use to the header and order them')}</small></div><button type="button" class="cr-disp-arr">${t('调整', 'Arrange')}</button></div>
         <div class="cr-disp-foot">${desktopApp || homeScreenApp ? `<small>${t('快捷键：Ctrl / ⌘ 加 = − 0 调整界面缩放', 'Shortcuts: Ctrl / ⌘ with = − 0 change the interface scale')}</small>` : `<small>${t('设置保存在这台设备上，所有页面通用', 'Saved on this device for every page')}</small>`}<button type="button" class="cr-disp-reset">${t('恢复默认', 'Reset')}</button></div>`;
       document.body.append(dispPanel);
@@ -1164,7 +1167,8 @@
         const s = e.target.closest('[data-step]'), f = e.target.closest('[data-font-id]');
         if (s) step(s.dataset.step, Number(s.dataset.dir));
         if (f) setDisplay('font', f.dataset.fontId);
-        if (e.target.closest('.cr-disp-reset')) { for (const k of ['zoom', 'text', 'font']) store.set(`molastria-${k}`, null); applyDisplay(); renderDisplay(); }
+        if (e.target.closest('#cr-disp-motion')) setDisplay('motion', display().reduced ? 'on' : 'off');
+        if (e.target.closest('.cr-disp-reset')) { for (const k of ['zoom', 'text', 'font']) store.set(`molastria-${k}`, null); setDisplay('motion', ''); applyDisplay(); renderDisplay(); }
         if (e.target.closest('.cr-disp-x')) closeDisplay(true);
         if (e.target.closest('.cr-disp-arr')) { closeDisplay(); arrange.open(null, dispBtn); }
       });
