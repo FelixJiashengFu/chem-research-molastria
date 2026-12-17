@@ -2678,21 +2678,64 @@ check('growth card: the site owner sees sign-ups and usage on the account page, 
 });
 
 check('narrow phones: no sideways scroll at 320–390 px on the main pages; the video tour downloads nothing until asked', async () => {
-  for (const width of [320, 360, 375]) {
+  for (const width of [320, 360, 375, 390]) {
     const p = await open({ viewport: { width, height: 760 } });
-    for (const path of ['/index.html', '/lab/index.html', '/vision/index.html', '/manual/index.html', '/code/index.html']) {
+    for (const path of ['/index.html', '/lab/index.html', '/vision/index.html', '/manual/index.html', '/code/index.html', '/watch/index.html']) {
       await go(p, path);
       assert.ok(await p.evaluate(() => document.documentElement.scrollWidth <= innerWidth), `${path} at ${width} px scrolls sideways`);
+      if (path === '/watch/index.html') {
+        await p.focus('.transcript summary');
+        await p.keyboard.press('Enter');
+        assert.equal(await p.$eval('.transcript', (el) => el.open), true, `transcript opens via keyboard at ${width} px`);
+        assert.ok(await p.evaluate(() => document.documentElement.scrollWidth <= innerWidth), `/watch/index.html with open transcript at ${width} px scrolls sideways`);
+      }
     }
     await finish(p);
   }
   const v = await open();
   const parts = [];
-  v.on('request', (r) => { if (r.url().endsWith('.bin')) parts.push(r.url()); });
+  const adReqs = [];
+  v.on('request', (r) => {
+    if (r.url().endsWith('.bin')) parts.push(r.url());
+    if (r.url().endsWith('.m4a')) adReqs.push(r.url());
+  });
   await v.route('**/watch/video-0*.bin', (route) => route.fulfill({ status: 200, body: Buffer.alloc(8) }));
   await go(v, '/watch/index.html');
   await v.waitForTimeout(500);
   assert.deepEqual(parts, [], 'nothing downloaded before the button');
+  assert.deepEqual(adReqs, [], 'audio description not downloaded before toggle');
+  const tracks = await v.$$eval('#video track', (els) => els.map((t) => ({
+    kind: t.getAttribute('kind'),
+    src: t.getAttribute('src'),
+    srclang: t.getAttribute('srclang'),
+    label: t.getAttribute('label'),
+    isDefault: t.hasAttribute('default'),
+  })));
+  assert.equal(tracks.length, 2, 'two <track> elements on #video');
+  assert.deepEqual(tracks.map((t) => t.kind), ['captions', 'descriptions']);
+  assert.equal(tracks[0].isDefault, true, 'captions track is default');
+  for (const t of tracks) {
+    assert.equal(t.srclang, 'zh-CN');
+    const res = await v.request.get(`${SITE}/watch/${t.src}`);
+    assert.equal(res.status(), 200, `${t.src} status`);
+    assert.match(res.headers()['content-type'] || '', /text\/vtt/i, `${t.src} MIME type`);
+    assert.match(await res.text(), /^WEBVTT\b/, `${t.src} starts with WEBVTT`);
+  }
+  assert.equal(await v.getAttribute('#ad-toggle', 'aria-pressed'), 'false');
+  assert.equal(await v.textContent('#ad-toggle'), '口述影像：关');
+  await v.click('#ad-toggle');
+  assert.equal(await v.getAttribute('#ad-toggle', 'aria-pressed'), 'true');
+  assert.equal(await v.textContent('#ad-toggle'), '口述影像：开');
+  await v.click('#ad-toggle');
+  assert.equal(await v.getAttribute('#ad-toggle', 'aria-pressed'), 'false');
+  assert.equal(await v.textContent('#ad-toggle'), '口述影像：关');
+  assert.equal(await v.$eval('.transcript', (el) => el.open), false, 'transcript starts collapsed');
+  await v.focus('.transcript summary');
+  await v.keyboard.press('Enter');
+  assert.equal(await v.$eval('.transcript', (el) => el.open), true, 'transcript opens with Enter');
+  assert.ok((await v.$$eval('.transcript-list li', (els) => els.length)) >= 10, 'transcript contains timestamped entries');
+  await v.keyboard.press('Enter');
+  assert.equal(await v.$eval('.transcript', (el) => el.open), false, 'transcript closes with Enter');
   await v.click('#load');
   await v.waitForFunction(() => document.getElementById('load').hidden);
   await v.waitForTimeout(500);
