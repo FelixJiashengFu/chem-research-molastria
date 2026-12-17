@@ -999,3 +999,259 @@ test('public/app.js doExport localizes CSV metadata and filename via ChemI18n, a
   }
 });
 
+test('public/app.js hero search actions clear active catalog filters while #search and .quick-topics preserve them', async () => {
+  const makeEl = (id = '', extra = {}) => {
+    const attrs = new Map();
+    const listeners = new Map();
+    return {
+      id,
+      tagName: extra.tagName || 'DIV',
+      value: extra.value ?? '',
+      hidden: Boolean(extra.hidden),
+      disabled: false,
+      innerHTML: '',
+      textContent: '',
+      href: '',
+      dataset: { ...(extra.dataset || {}) },
+      options: extra.options || [],
+      onclick: null,
+      isConnected: true,
+      classList: { add() {}, remove() {}, contains: () => false },
+      setAttribute: (k, v) => attrs.set(k, String(v)),
+      getAttribute: (k) => (attrs.has(k) ? attrs.get(k) : null),
+      removeAttribute: (k) => attrs.delete(k),
+      hasAttribute: (k) => attrs.has(k),
+      addEventListener: (type, fn) => {
+        if (!listeners.has(type)) listeners.set(type, []);
+        listeners.get(type).push(fn);
+      },
+      dispatch(type, evt = {}) {
+        for (const fn of listeners.get(type) || []) fn(evt);
+      },
+      matches: () => false,
+      closest: () => null,
+      focus() {},
+      blur() {},
+      scrollIntoView() {},
+      getBoundingClientRect: () => ({ top: 0, left: 0, right: 0, bottom: 0 }),
+      showModal() {},
+      close() {},
+      append() {},
+      ...extra,
+    };
+  };
+
+  const createHarness = ({ fullData = null, bootData = null } = {}) => {
+    const elements = new Map([
+      ['result-count', makeEl('result-count')],
+      ['saved-count', makeEl('saved-count')],
+      ['fav-count', makeEl('fav-count')],
+      ['fav-open', makeEl('fav-open', { dataset: { count: '0' } })],
+      ['results', makeEl('results')],
+      ['catalog', makeEl('catalog')],
+      ['catalog-state', makeEl('catalog-state', { hidden: true })],
+      ['catalog-state-title', makeEl('catalog-state-title')],
+      ['catalog-state-desc', makeEl('catalog-state-desc')],
+      ['catalog-state-actions', makeEl('catalog-state-actions', { hidden: true })],
+      ['catalog-retry', makeEl('catalog-retry', { tagName: 'BUTTON' })],
+      ['catalog-reset', makeEl('catalog-reset', { tagName: 'BUTTON' })],
+      ['empty', makeEl('empty', { hidden: true })],
+      ['empty-saved', makeEl('empty-saved', { hidden: true })],
+      ['search-next', makeEl('search-next', { hidden: true })],
+      ['next-network', makeEl('next-network')],
+      ['next-radar', makeEl('next-radar')],
+      ['more', makeEl('more')],
+      ['page-count', makeEl('page-count')],
+      ['search', makeEl('search', { tagName: 'INPUT' })],
+      ['intro-q', makeEl('intro-q', { tagName: 'INPUT' })],
+      ['intro-search', makeEl('intro-search', { tagName: 'FORM' })],
+      ['intro-status', makeEl('intro-status', { tagName: 'BUTTON', hidden: true })],
+      ['collection', makeEl('collection', { tagName: 'SELECT', options: [{ value: '' }, { value: 'atlas' }, { value: 'hub' }, { value: 'saved' }] })],
+      ['source', makeEl('source', { tagName: 'SELECT', options: [{ value: '' }, { value: 'src1' }, { value: 'src2' }] })],
+      ['type', makeEl('type', { tagName: 'SELECT', options: [{ value: '' }, { value: 'database' }, { value: 'tutorial' }, { value: 'software' }] })],
+      ['sort', makeEl('sort', { tagName: 'SELECT', options: [{ value: 'relevance' }, { value: 'date' }, { value: 'title' }] })],
+      ['software-query', makeEl('software-query')],
+      ['network-query', makeEl('network-query')],
+      ['reset', makeEl('reset', { tagName: 'BUTTON' })],
+      ['empty-reset', makeEl('empty-reset', { tagName: 'BUTTON' })],
+      ['saved-browse', makeEl('saved-browse', { tagName: 'BUTTON' })],
+      ['next-ai', makeEl('next-ai', { tagName: 'BUTTON' })],
+      ['export', makeEl('export', { tagName: 'BUTTON' })],
+      ['details', makeEl('details', { tagName: 'DIALOG' })],
+      ['detail-body', makeEl('detail-body')],
+      ['close-details', makeEl('close-details', { tagName: 'BUTTON' })],
+      ['toast', makeEl('toast')],
+      ['stat-total', makeEl('stat-total')],
+      ['snapshot-date', makeEl('snapshot-date')],
+      ['stat-atlas', makeEl('stat-atlas')],
+      ['stat-hub', makeEl('stat-hub')],
+      ['merge-note', makeEl('merge-note')],
+    ]);
+
+    const scripts = [];
+    const docListeners = new Map();
+    const location = { search: '', pathname: '/', hash: '' };
+    const history = {
+      state: null,
+      replaceState(_st, _title, next) {
+        const idx = next.indexOf('?');
+        const hashIdx = next.indexOf('#');
+        location.search = idx >= 0 ? next.slice(idx, hashIdx >= 0 ? hashIdx : undefined) : '';
+      },
+    };
+    const filterbar = makeEl('', { tagName: 'DIV' });
+    const sandbox = {
+      URL,
+      URLSearchParams,
+      CustomEvent: class CustomEvent { constructor(type, init) { this.type = type; this.detail = init?.detail; } },
+      setTimeout,
+      clearTimeout,
+      dispatchEvent() {},
+      addEventListener() {},
+      location,
+      history,
+      localStorage: { getItem: () => null, setItem() {} },
+      document: {
+        documentElement: { lang: 'zh-CN' },
+        activeElement: null,
+        head: { append: (el) => scripts.push(el) },
+        getElementById: (id) => elements.get(id) || null,
+        createElement: (tag) => ({ tagName: tag.toUpperCase(), remove() {} }),
+        querySelector: (sel) => (sel === '.filterbar' ? filterbar : null),
+        querySelectorAll: () => [],
+        addEventListener: (type, fn) => {
+          if (!docListeners.has(type)) docListeners.set(type, []);
+          docListeners.get(type).push(fn);
+        },
+      },
+      window: {
+        ...(fullData ? { CHEMRESEARCH_DATA: fullData } : {}),
+        ...(bootData ? { CHEMRESEARCH_BOOT: bootData } : {}),
+        addEventListener() {},
+      },
+    };
+    sandbox.globalThis = sandbox;
+    vm.runInNewContext(read('public/app.js'), sandbox);
+    return { elements, scripts, docListeners, location, sandbox };
+  };
+
+  // Part A: hydrated catalog filter clearing vs preservation.
+  const fullData = {
+    generatedAt: '2026-01-01',
+    stats: { uniqueEntries: 3, atlasEntries: 1, hubEntries: 2, duplicates: 0 },
+    sources: [
+      { id: 'src1', name: 'Source 1', itemCount: 2 },
+      { id: 'src2', name: 'Source 2', itemCount: 1 },
+    ],
+    types: ['database', 'tutorial', 'software'],
+    typeCounts: { database: 1, tutorial: 1, software: 1 },
+    items: [
+      { id: 'm1', title: 'Multiwfn Database Entry', excerpt: 'db', url: 'https://example.org/m1', type: 'database', sourceIds: ['src1'], origins: ['atlas'], date: '2026-01-01' },
+      { id: 'm2', title: 'Multiwfn Tutorial Guide', excerpt: 'tut', url: 'https://example.org/m2', type: 'tutorial', sourceIds: ['src2'], origins: ['hub'], date: '2026-02-01' },
+      { id: 'o1', title: 'ORCA Software', excerpt: 'sw', url: 'https://example.org/o1', type: 'software', sourceIds: ['src1'], origins: ['hub'], date: '2026-03-01' },
+    ],
+  };
+
+  const h = createHarness({ fullData });
+  const setFilter = (id, val) => {
+    h.elements.get(id).value = val;
+    h.elements.get(id).dispatch('change');
+  };
+  const clickChip = (query, inHero) => {
+    const chip = {
+      dataset: { query },
+      closest: (sel) => (sel === '.hero-try' && inHero ? {} : null),
+    };
+    for (const fn of h.docListeners.get('click') || []) {
+      fn({ target: { closest: (sel) => (sel === '[data-query]' ? chip : null) } });
+    }
+  };
+
+  // Set active filters + non-default sort.
+  setFilter('collection', 'atlas');
+  setFilter('source', 'src1');
+  setFilter('type', 'database');
+  setFilter('sort', 'date');
+
+  // 1. In-catalog #search preserves active filters.
+  h.elements.get('search').value = 'Multiwfn';
+  h.elements.get('search').dispatch('keydown', { key: 'Enter' });
+  assert.equal(h.elements.get('collection').value, 'atlas');
+  assert.equal(h.elements.get('source').value, 'src1');
+  assert.equal(h.elements.get('type').value, 'database');
+  assert.equal(h.sandbox.window.MOLASTRIA_RESULTS.total, 1);
+
+  // 2. In-catalog .quick-topics preserves active filters.
+  clickChip('Multiwfn', false);
+  assert.equal(h.elements.get('collection').value, 'atlas');
+  assert.equal(h.elements.get('source').value, 'src1');
+  assert.equal(h.elements.get('type').value, 'database');
+  assert.equal(h.sandbox.window.MOLASTRIA_RESULTS.total, 1);
+
+  // 3. Hero .hero-try chip clears collection/source/type, preserves sort, and returns all Multiwfn matches.
+  clickChip('Multiwfn', true);
+  assert.equal(h.elements.get('collection').value, '');
+  assert.equal(h.elements.get('source').value, '');
+  assert.equal(h.elements.get('type').value, '');
+  assert.equal(h.elements.get('sort').value, 'date');
+  assert.equal(h.location.search, '?q=Multiwfn');
+  assert.equal(h.sandbox.window.MOLASTRIA_RESULTS.total, 2);
+
+  // 4. Typing in #intro-q clears active filters after debounce.
+  setFilter('type', 'database');
+  assert.equal(h.sandbox.window.MOLASTRIA_RESULTS.total, 1);
+  h.elements.get('intro-q').value = 'Multiwfn';
+  h.elements.get('intro-q').dispatch('input');
+  await new Promise((r) => setTimeout(r, 170));
+  assert.equal(h.elements.get('type').value, '');
+  assert.equal(h.location.search, '?q=Multiwfn');
+  assert.equal(h.sandbox.window.MOLASTRIA_RESULTS.total, 2);
+
+  // 5. Submitting empty query in #intro-search clears active filters and shows all resources.
+  setFilter('collection', 'saved');
+  setFilter('type', 'database');
+  h.elements.get('intro-q').value = '';
+  h.elements.get('intro-search').dispatch('submit', { preventDefault() {} });
+  assert.equal(h.elements.get('collection').value, '');
+  assert.equal(h.elements.get('type').value, '');
+  assert.equal(h.location.search, '');
+  assert.equal(h.sandbox.window.MOLASTRIA_RESULTS.total, 3);
+
+  // 6. Clicking #intro-status clears active filters and returns all matches.
+  setFilter('source', 'src1');
+  setFilter('type', 'database');
+  h.elements.get('intro-q').value = 'Multiwfn';
+  h.elements.get('intro-status').dispatch('click');
+  assert.equal(h.elements.get('source').value, '');
+  assert.equal(h.elements.get('type').value, '');
+  assert.equal(h.sandbox.window.MOLASTRIA_RESULTS.total, 2);
+
+  // Part B: pre-hydration hero search after #fav-open bypasses empty-saved short-circuit.
+  const bootData = {
+    generatedAt: '2026-01-01',
+    stats: { uniqueEntries: 3, atlasEntries: 1, hubEntries: 2, duplicates: 0 },
+    sources: fullData.sources,
+    types: fullData.types,
+    typeCounts: fullData.typeCounts,
+    initialItems: [fullData.items[0]],
+  };
+  const pre = createHarness({ bootData });
+  pre.elements.get('fav-open').onclick();
+  assert.equal(pre.elements.get('collection').value, 'saved');
+  assert.equal(pre.elements.get('empty-saved').hidden, false);
+
+  const heroChip = { dataset: { query: 'Multiwfn' }, closest: (sel) => (sel === '.hero-try' ? {} : null) };
+  for (const fn of pre.docListeners.get('click') || []) {
+    fn({ target: { closest: (sel) => (sel === '[data-query]' ? heroChip : null) } });
+  }
+  assert.equal(pre.elements.get('collection').value, '');
+  assert.equal(pre.elements.get('empty-saved').hidden, true, 'hero search must bypass empty-saved short-circuit before hydration');
+  assert.equal(pre.elements.get('catalog-state').hidden, false, 'pre-hydration hero search shows loading state');
+
+  pre.sandbox.window.CHEMRESEARCH_DATA = fullData;
+  pre.scripts[0].onload();
+  await new Promise((r) => setTimeout(r, 10));
+  assert.equal(pre.elements.get('empty-saved').hidden, true);
+  assert.equal(pre.sandbox.window.MOLASTRIA_RESULTS.total, 2);
+});
+
