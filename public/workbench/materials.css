@@ -27,8 +27,10 @@ body[data-tab=materials] .mat-mast{display:flex;align-items:baseline;flex-wrap:w
 .mat-verdict[data-ok=true]{color:var(--ok)}
 .mat-table{max-height:265px;font-variant-numeric:tabular-nums}
 .mat-table th,.mat-table td{text-align:right}
-.mat-table th{position:sticky;top:0}
-.mat-table .wb-table tr:hover td{background:var(--accent-soft)}
+.mat-table thead th{position:sticky;top:0}
+.mat-table:has(tbody th) thead th:first-child{text-align:left}
+.mat-table tbody th{border-top:1px solid var(--line);background:transparent;color:var(--ink);font-size:12.5px;font-weight:700;text-align:left}
+.mat-table .wb-table tr:hover td,.mat-table .wb-table tbody tr:hover th{background:var(--accent-soft)}
 #mat-results .wb-h3{overflow-wrap:anywhere}
 @media(min-width:761px) and (max-width:1100px){
  body[data-tab=materials] .wb-layout{grid-template-columns:minmax(0,1.1fr) minmax(0,1fr)}

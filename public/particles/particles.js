@@ -20,6 +20,41 @@
   var copiedTimer = null;
   var yamlStatus = '';
 
+  function isMotionReduced() {
+    if (root.dataset.motion === 'off') return true;
+    try {
+      var saved = localStorage.getItem('molastria-motion');
+      if (saved === 'off') return true;
+      if (saved === 'on') return false;
+    } catch (_) {}
+    return !!(window.matchMedia && window.matchMedia('(prefers-reduced-motion: reduce)').matches);
+  }
+
+  var paused = isMotionReduced();
+  var hasStarted = !paused;
+
+  function syncFrameMotion() {
+    try {
+      if (frame.contentWindow) {
+        frame.contentWindow.postMessage({ type: 'molastria:particles-motion', paused: paused }, location.origin);
+      }
+    } catch (_) {}
+  }
+
+  function setPaused(next, opts) {
+    var want = !!next;
+    var wasStarted = hasStarted;
+    paused = want;
+    if (!paused) hasStarted = true;
+    render();
+    syncFrameMotion();
+    if (!opts || opts.announce !== false) {
+      if (paused) announce(L('粒子模拟已暂停', 'Particle simulation paused'));
+      else if (!wasStarted) announce(L('粒子模拟已开始', 'Particle simulation started'));
+      else announce(L('粒子模拟已继续', 'Particle simulation resumed'));
+    }
+  }
+
   function announce(msg) {
     if (!live || !msg) return;
     live.textContent = '';
@@ -107,6 +142,7 @@
   }
 
   function render() {
+    var focusedId = document.activeElement && bar.contains(document.activeElement) ? document.activeElement.id : '';
     var active = currentActivePreset();
     var presetButtons = api.PRESETS.map(function (p) {
       var on = active && active.id === p.id;
@@ -119,6 +155,13 @@
       );
     }).join('');
 
+    var pauseIcon = paused
+      ? '<svg viewBox="0 0 16 16" aria-hidden="true"><path d="M4 2.5l9 5.5-9 5.5V2.5z"></path></svg>'
+      : '<svg viewBox="0 0 16 16" aria-hidden="true"><rect x="3" y="2.5" width="3.5" height="11" rx="0.8"></rect><rect x="9.5" y="2.5" width="3.5" height="11" rx="0.8"></rect></svg>';
+    var pauseLabel = paused
+      ? (hasStarted ? L('继续', 'Resume') : L('开始模拟', 'Start simulation'))
+      : L('暂停', 'Pause');
+
     bar.innerHTML =
       '<div class="pt-head">' +
         '<h1 class="pt-title">' + esc(L('GPU 粒子力场', 'GPU Particle HIVE')) + '</h1>' +
@@ -130,6 +173,9 @@
         presetButtons +
       '</div>' +
       '<div class="pt-actions">' +
+        '<button type="button" class="pt-btn pt-pause" id="pt-pause" aria-pressed="' + (paused ? 'true' : 'false') + '">' +
+          pauseIcon + '<span>' + esc(pauseLabel) + '</span>' +
+        '</button>' +
         '<a class="pt-btn" href="../dance/index.html">Particle/Dance v0.12.0</a>' +
         '<button type="button" class="pt-btn" id="pt-reset">' + esc(L('恢复默认', 'Reset')) + '</button>' +
         '<button type="button" class="pt-btn" id="pt-guide" aria-expanded="' + (drawerOpen ? 'true' : 'false') + '" aria-controls="pt-drawer">' +
@@ -139,6 +185,11 @@
           esc(L('新窗口', 'Standalone')) + ' <i class="ico-ext" aria-hidden="true"></i>' +
         '</a>' +
       '</div>';
+
+    if (focusedId) {
+      var refocus = document.getElementById(focusedId);
+      if (refocus) refocus.focus();
+    }
 
     var stored = typeof api.activeStoredYaml === 'function' ? api.activeStoredYaml(localStorage) : null;
     var activeYaml = (stored && stored.yaml) || (active && active.yaml) || '';
@@ -247,6 +298,10 @@
   }
 
   bar.addEventListener('click', function (ev) {
+    if (ev.target.closest('#pt-pause')) {
+      setPaused(!paused);
+      return;
+    }
     var presetBtn = ev.target.closest('[data-preset]');
     if (presetBtn) {
       selectPreset(presetBtn.getAttribute('data-preset'), true);
@@ -260,6 +315,23 @@
       drawerOpen = !drawerOpen;
       render();
     }
+  });
+
+  frame.addEventListener('load', syncFrameMotion);
+
+  window.addEventListener('message', function (ev) {
+    if (ev.origin !== location.origin) return;
+    if (!ev.data || ev.data.type !== 'molastria:particles-state') return;
+    if (typeof ev.data.paused === 'boolean' && ev.data.paused !== paused) {
+      paused = ev.data.paused;
+      if (!paused) hasStarted = true;
+      render();
+    }
+  });
+
+  window.addEventListener('molastria:motion', function (ev) {
+    var reduced = typeof (ev.detail && ev.detail.reduced) === 'boolean' ? ev.detail.reduced : isMotionReduced();
+    if (reduced !== paused) setPaused(reduced);
   });
 
   drawer.addEventListener('click', function (ev) {

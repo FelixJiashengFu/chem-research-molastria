@@ -8,6 +8,7 @@
   const app = document.getElementById('ex');
   if (!X || !app) return;
   const en = document.documentElement.lang === 'en';
+  if (en) document.title = 'Literature Extractor · Reactions, Conditions & Yields from Figures · MolAstria';
   const L = (zh, e) => (en ? e : zh);
   const STORE = 'molastria-extract';
   const PDFJS = 'https://cdn.jsdelivr.net/npm/pdfjs-dist@6.4.299/build/';
@@ -210,7 +211,7 @@
       // the site path of the account service answers in Chinese only (data.error); the English line is made here
       const zh = String(data.error?.message_zh || data.error?.message || data.error || `HTTP ${res.status}`);
       const enMsg = data.error?.message_zh ? data.error.message : O ? O.errorEn(res.status, zh) : zh;
-      throw Object.assign(new Error(zh), { status: res.status, en: enMsg });
+      throw Object.assign(new Error(zh), { status: res.status, en: enMsg, retryAfter: res.headers.get('Retry-After') });
     }
     return data;
   }
@@ -269,13 +270,21 @@
   /** Submit one job to the computer and wait for it (minutes is how long to wait); returns the finished job. */
   async function runJob(req, name, signal, say, minutes = 5) {
     let r = await umaCall('/uma/jobs', { method: 'POST', body: JSON.stringify(req), signal });
-    const until = Date.now() + minutes * 60 * 1000;
-    while (r.status !== 'done' && r.status !== 'error') {
-      say?.(r.status === 'running' ? L(`${name} 正在识别结构…`, `${name} is reading the structures…`) : L(`${name} 排队中，前面还有 ${Math.max(0, (r.position || 1) - 1)} 个任务…`, `${name}: queued, ${Math.max(0, (r.position || 1) - 1)} jobs ahead…`));
-      if (Date.now() > until) throw new Error(L(`${name} 等了 ${minutes} 分钟还没结果。`, `No answer from ${name} after ${minutes} minutes.`));
-      await sleep(1200, signal);
-      r = await umaCall(`/uma/jobs/${r.id}`, { signal });
-    }
+    r = await window.MolAstriaUmaPoll.pollJob({
+      initialJob: r,
+      jobId: r.id,
+      fetchJob: () => umaCall(`/uma/jobs/${r.id}`, { signal }),
+      initialIntervalMs: 1200,
+      maxIntervalMs: 30000,
+      timeoutMs: minutes * 60 * 1000,
+      timeoutError: () => new Error(L(`${name} 等了 ${minutes} 分钟还没结果。`, `No answer from ${name} after ${minutes} minutes.`)),
+      signal,
+      onUpdate: (j) => say?.(j.status === 'running' ? L(`${name} 正在识别结构…`, `${name} is reading the structures…`) : L(`${name} 排队中，前面还有 ${Math.max(0, (j.position || 1) - 1)} 个任务…`, `${name}: queued, ${Math.max(0, (j.position || 1) - 1)} jobs ahead…`)),
+      onRateLimit: (waitMs) => {
+        const s = Math.max(1, Math.ceil(waitMs / 1000));
+        say?.(L(`${name} 查询频率受限，${s} 秒后继续查询…`, `${name}: rate limited, checking again in ${s} s…`));
+      },
+    });
     if (r.status === 'error') throw new Error(r.error || L(`${name} 识别失败。`, `${name} failed.`));
     return r;
   }
@@ -836,7 +845,11 @@
       o?.reason === 'failed' ? h('small', { text: L(`${O.engineName(o.engine || O.MODEL)} 没读出来`, `${O.engineName(o.engine || O.MODEL)} could not read it`) }) : null,
       o?.labels?.length && /\*/.test(m.smiles) ? h('small', { class: 'ex-rlab', text: L(`* 是图上的 ${o.labels.join('、')}`, `* is ${o.labels.join(', ')} as drawn`) }) : null) : null;
     // a structure RDKit can draw can be opened in the Workbench (3D, formats, inputs for the Code Desk)
-    const wb = svg && O ? h('a', { class: 'ex-wb', href: O.workbenchUrl(m.smiles), target: '_blank', rel: 'noopener', title: L('在计算工作台里生成三维结构、换格式、写计算输入', 'Build 3D coordinates, convert formats and write inputs in the Workbench') }, L('在计算工作台打开', 'Open in Workbench'), ' ', ico()) : null;
+    const molId = [m.label, m.name, m.smiles].map((s) => (s || '').trim()).find(Boolean) || String(i + 1);
+    const wbLabel = rx?.id
+      ? L(`在计算工作台打开：${rx.id} ${molId}`, `Open in Workbench: ${rx.id} ${molId}`)
+      : L(`在计算工作台打开：${molId}`, `Open in Workbench: ${molId}`);
+    const wb = svg && O ? h('a', { class: 'ex-wb', href: O.workbenchUrl(m.smiles), target: '_blank', rel: 'noopener', 'aria-label': wbLabel, title: L('在计算工作台里生成三维结构、换格式、写计算输入', 'Build 3D coordinates, convert formats and write inputs in the Workbench') }, L('在计算工作台打开', 'Open in Workbench'), ' ', ico()) : null;
     return h('div', { class: 'ex-mol' }, thumb, h('div', { class: 'ex-mol-f' }, h('div', { class: 'ex-mol-top' }, lab, del), smi, src, m.name ? h('small', { text: m.name }) : null, m.from ? h('small', { class: 'ex-from', text: m.from }) : null, wb));
   }
   function condEditor(rx, i, ri) {
@@ -862,6 +875,9 @@
     const rx = state.result.reactions[ri];
     const tr = document.querySelector(`#ex-table tr[data-row="${ri}"]`);
     if (!rx || !tr) return;
+    const rowId = rx.id || String(ri + 1);
+    const shared = sharedWith(rx);
+    const expandText = shared ? L(`和 ${shared.id} 相同 · 展开编辑`, `Same as ${shared.id} · expand to edit`) : '';
     const conf = rx.confidence || { score: 1, level: 'high', flags: [] };
     const add = (label, fn) => h('button', { type: 'button', class: 'ex-add', text: `+ ${label}`, onclick: fn });
     const yIn = h('input', { type: 'text', value: rx.yield?.text || '', 'aria-label': L('产率', 'Yield'), placeholder: '%' });
@@ -869,11 +885,11 @@
     tr.replaceChildren(
       h('td', { class: 'ex-c-id', 'data-h': 'ID' }, h('b', { text: rx.id }), h('span', { class: 'ex-kindtag', text: L(...(KIND[rx.kind] || [rx.kind, rx.kind])) }),
         rx.rvalues ? h('small', { class: 'ex-rv', text: Object.entries(rx.rvalues).map(([k, v]) => `${k} = ${v}`).join(', ') }) : null,
-        h('button', { type: 'button', class: 'ex-delrow', text: L('删掉这条', 'Delete row'), onclick: () => { state.result.reactions.splice(ri, 1); recheck(); paintResult(); } })),
+        h('button', { type: 'button', class: 'ex-delrow', 'aria-label': L(`删掉这条 ${rowId}`, `Delete row ${rowId}`), text: L('删掉这条', 'Delete row'), onclick: () => { state.result.reactions.splice(ri, 1); recheck(); paintResult(); } })),
       h('td', { 'data-h': L('反应物', 'Reactants') }, ...rx.reactants.map((_, i) => molEditor(rx, rx.reactants, i, ri)), add(L('反应物', 'reactant'), () => { rx.reactants.push({ label: '', smiles: '', name: '' }); recheck(); paintRow(ri); })),
-      h('td', { 'data-h': L('条件', 'Conditions') }, ...(sharedWith(rx) && !opened.has(rx)
+      h('td', { 'data-h': L('条件', 'Conditions') }, ...(shared && !opened.has(rx)
         ? [h('div', { class: 'ex-condsum' }, ...rx.conditions.map((c) => h('span', {}, h('small', { text: L(...(ROLE[c.role] || [c.role, c.role])) }), ' ', c.name || c.text)),
-            h('button', { type: 'button', class: 'ex-add', text: L(`和 ${sharedWith(rx).id} 相同 · 展开编辑`, `Same as ${sharedWith(rx).id} · expand to edit`), onclick: () => { opened.add(rx); paintRow(ri); } }))]
+            h('button', { type: 'button', class: 'ex-add', 'aria-expanded': 'false', 'aria-label': L(`${expandText}（${rowId}）`, `${expandText} (${rowId})`), text: expandText, onclick: () => { opened.add(rx); paintRow(ri); tr.querySelector('td:nth-child(3) select, td:nth-child(3) input:not([hidden]), td:nth-child(3) button')?.focus(); } }))]
         : [...rx.conditions.map((_, i) => condEditor(rx, i, ri)), add(L('条件', 'condition'), () => { rx.conditions.push({ text: '', role: 'reagent', name: '', amount: '' }); opened.add(rx); paintRow(ri); })])),
       h('td', { 'data-h': L('产物', 'Products') }, ...rx.products.map((_, i) => molEditor(rx, rx.products, i, ri)), add(L('产物', 'product'), () => { rx.products.push({ label: '', smiles: '', name: '' }); recheck(); paintRow(ri); })),
       h('td', { class: 'ex-c-y', 'data-h': L('产率', 'Yield') }, yIn, rx.yield?.ee ? h('small', { text: `ee ${rx.yield.ee}` }) : null, rx.yield?.dr ? h('small', { text: `dr ${rx.yield.dr}` }) : null),

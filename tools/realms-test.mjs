@@ -138,3 +138,73 @@ test('double pendulum: two starts 1e-6 rad apart separate exponentially, then sa
   assert.ok(big > 1 && big <= Math.PI * Math.SQRT2 + 1e-9, `saturates at order one radian: ${big}`);
   assert.deepEqual([...PM.positions([0, 0], { l1: 1, l2: 2 })], [0, -1, 0, -3], 'hanging straight down');
 });
+
+test('accessibility: #pr-graph uses role="group" and canvasControls upgrades role="img" when focusable descendants exist', () => {
+  const html = readFileSync(new URL('../public/physics-realms/index.html', import.meta.url), 'utf8');
+  const graphTag = html.match(/<svg\b[^>]*\bid=["']pr-graph["'][^>]*>/i)?.[0];
+  assert.ok(graphTag, '#pr-graph SVG tag exists in public/physics-realms/index.html');
+  assert.match(graphTag, /\brole=["']group["']/, '#pr-graph declares role="group"');
+  assert.doesNotMatch(graphTag, /\brole=["']img["']/, '#pr-graph does not declare role="img"');
+
+  const prJs = readFileSync(new URL('../public/physics-realms/pr.js', import.meta.url), 'utf8');
+  const ctlCall = prJs.match(/canvasControls\s*\(\s*svg\s*,\s*\{[\s\S]*?\}\s*\)/)?.[0];
+  assert.ok(ctlCall, 'pr.js initializes canvasControls on svg');
+  assert.match(ctlCall, /\brole\s*:\s*['"]group['"]/, 'pr.js passes role: "group" to canvasControls');
+
+  const makeEl = (tag, { attrs = {}, hasFocusable = false } = {}) => {
+    const map = new Map(Object.entries(attrs));
+    const el = {
+      tagName: tag.toUpperCase(),
+      nodeType: 1,
+      dataset: {},
+      className: '',
+      textContent: '',
+      hidden: false,
+      childNodes: [],
+      parentNode: null,
+      nextSibling: null,
+      setAttribute(k, v) { map.set(k, String(v)); },
+      getAttribute(k) { return map.has(k) ? map.get(k) : null; },
+      hasAttribute(k) { return map.has(k); },
+      removeAttribute(k) { map.delete(k); },
+      addEventListener() {},
+      removeEventListener() {},
+      append(...nodes) { this.childNodes.push(...nodes); },
+      replaceChildren(...nodes) { this.childNodes = [...nodes]; },
+      insertBefore(node) { this.childNodes.push(node); return node; },
+      remove() {},
+      querySelector(sel) {
+        if (!hasFocusable) return null;
+        return sel.includes('[tabindex]') && sel.includes('[role="button"]') ? { tagName: 'G' } : null;
+      },
+    };
+    return el;
+  };
+  const wbox = {
+    window: {},
+    document: {
+      documentElement: { lang: 'en' },
+      createElement: (tag) => makeEl(tag),
+      createTextNode: (text) => ({ nodeType: 3, textContent: text }),
+    },
+    SVGElement: class {},
+  };
+  vm.runInNewContext(readFileSync(new URL('../public/shared-widgets.js', import.meta.url), 'utf8'), wbox);
+  const { canvasControls } = wbox.window.MolAstriaWidgets;
+
+  // Interactive SVG with role="img" and focusable children is upgraded to role="group" when role is omitted.
+  const interactiveSvg = makeEl('svg', { attrs: { role: 'img' }, hasFocusable: true });
+  canvasControls(interactiveSvg, { onLeft: () => {} });
+  assert.equal(interactiveSvg.getAttribute('role'), 'group', 'upgrades role="img" to role="group" for focusable descendants');
+
+  // Static canvas with role="img" and no focusable children retains role="img".
+  const staticCanvas = makeEl('canvas', { attrs: { role: 'img' }, hasFocusable: false });
+  canvasControls(staticCanvas, { onLeft: () => {} });
+  assert.equal(staticCanvas.getAttribute('role'), 'img', 'preserves role="img" when there are no focusable descendants');
+
+  // Explicit role option is always applied.
+  const explicitSvg = makeEl('svg', { attrs: { role: 'img' }, hasFocusable: false });
+  canvasControls(explicitSvg, { role: 'group', onLeft: () => {} });
+  assert.equal(explicitSvg.getAttribute('role'), 'group', 'applies explicit role: "group" even before children are added');
+});
+

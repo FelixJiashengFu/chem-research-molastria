@@ -262,26 +262,44 @@
       countEl.textContent = L(`显示 ${list.length} / ${order.length} 种方法`, `${list.length} of ${order.length} methods`);
     }
     const groups = D.families.map((f) => [f, list.filter((m) => m.fam === f.id)]).filter(([, l]) => l.length);
-    const crossFamBar = groups.length && otherCount > 0
-      ? `<div class="sp-cross-fam" translate="no" lang="${lang}"><p>${L(`其他家族另有 ${otherCount} 种匹配。`, `${otherCount} more ${otherCount === 1 ? 'match' : 'matches'} in other families.`)}</p><button type="button" class="button sp-expand-all" data-expand-all>${L(`显示全部 ${allMatches.length} 种`, `Show all ${allMatches.length}`)}</button></div>`
-      : '';
+    const crossFamEl = $('#sp-cross-fam');
+    if (crossFamEl) {
+      if (groups.length && otherCount > 0) {
+        crossFamEl.hidden = false;
+        crossFamEl.lang = lang;
+        crossFamEl.innerHTML = `<button type="button" class="button sp-expand-all" data-expand-all>${L(`显示全部 ${allMatches.length} 种`, `Show all ${allMatches.length}`)}</button>`;
+      } else {
+        crossFamEl.hidden = true;
+        crossFamEl.innerHTML = '';
+      }
+    }
     const emptyHtml = otherCount > 0
       ? `<div class="sp-empty" translate="no" lang="${lang}"><p>${L(`${esc(tx(famById[fam].name))}中没有匹配。其他家族另有 ${otherCount} 种匹配。`, `No matches in ${esc(tx(famById[fam].name))}. ${otherCount} ${otherCount === 1 ? 'match' : 'matches'} in other families.`)}</p><div class="sp-empty-actions"><button type="button" class="button primary sp-expand-all" data-expand-all>${L(`搜索全部 ${order.length} 种方法`, `Search all ${order.length} methods`)}</button><button type="button" class="button sp-clear-filter" data-clear-filter>${L('清除筛选', 'Clear filter')}</button></div></div>`
       : `<div class="sp-empty" translate="no" lang="${lang}"><p>${L('没有符合的方法。换个词，或者清掉筛选。', 'No method matches. Try another word or clear the filter.')}</p><button type="button" class="button primary sp-clear-filter" data-clear-filter>${L('清除筛选', 'Clear filter')}</button></div>`;
     $('#sp-grid').innerHTML = groups.length ? groups.map(([f, l]) => `<section class="sp-fam" data-fam="${f.id}"><header><h3>${C(esc(tx(f.name)))}</h3>${C(T(f.blurb), 'p')}</header><div class="sp-cards">${l.map((m) => {
       const kinds = m.figKinds || [...new Set((m.figs || []).map(kindOf))], figCount = m.figCount != null ? m.figCount : (m.figs || []).length, isOn = m.id === current;
       return `<a class="sp-card${isOn ? ' is-on' : ''}" href="#m-${m.id}" data-id="${m.id}"${isOn ? ' aria-current="true"' : ''}><span class="sp-abbr" translate="no">${esc(m.abbr || '')}</span><h4>${C(esc(tx(m.name)))}${m.core ? `<span class="sp-core">${L('常用', 'Core')}</span>` : ''}</h4>${C(T(m.one), 'p')}<span class="sp-card-k">${kinds.map(kindTag).join('')}<span class="sp-n">${L(`${figCount} 张图`, `${figCount} figure${figCount === 1 ? '' : 's'}`)}</span></span></a>`;
-    }).join('')}</div></section>`).join('') + crossFamBar : emptyHtml;
+    }).join('')}</div></section>`).join('') : emptyHtml;
   }
   $('#sp-fams').addEventListener('click', (e) => { const b = e.target.closest('button[data-fam]'); if (!b) return; fam = b.dataset.fam; renderGrid(); });
   $('#sp-q').addEventListener('input', (e) => { query = e.target.value; renderGrid(); });
   const isDesktopSplit = () => matchMedia('(min-width: 960px)').matches;
   const focusReader = (el) => { if (!el) return; try { el.focus({ preventScroll: true }); } catch { /* ignore */ } };
+  const expandAllFamilies = () => {
+    fam = '';
+    renderGrid();
+  };
+  const crossFamHost = $('#sp-cross-fam');
+  if (crossFamHost) {
+    crossFamHost.addEventListener('click', (e) => {
+      if (!e.target.closest('[data-expand-all]')) return;
+      expandAllFamilies();
+    });
+  }
   $('#sp-grid').addEventListener('click', (e) => {
     const expandBtn = e.target.closest('[data-expand-all]');
     if (expandBtn) {
-      fam = '';
-      renderGrid();
+      expandAllFamilies();
       return;
     }
     const clearBtn = e.target.closest('[data-clear-filter]');

@@ -117,6 +117,9 @@ test('outer /particles/ page follows MolAstria HTML/CSS/nav conventions', () => 
   const js = read('public/particles/particles.js');
   assert.doesNotMatch(js, /[↗→←↑↓]/, 'clickable UI buttons/links should use <i class="ico-ext"> instead of raw arrow glyphs');
   assert.match(js, /class="ico-ext"/);
+  assert.match(js, /id="pt-pause"[^>]*aria-pressed=/, 'toolbar should include accessible pause/resume toggle button');
+  assert.match(js, /molastria:particles-motion/, 'particles.js should post pause/resume commands to iframe');
+  assert.match(js, /molastria:motion/, 'particles.js should subscribe to site-wide molastria:motion events');
 });
 
 test('vendored Particle HIVE build has required runtime assets, MIT license, and no source map', () => {
@@ -138,6 +141,9 @@ test('vendored Particle HIVE build has required runtime assets, MIT license, and
   const appHtml = read('public/particles/app/index.html');
   assert.match(appHtml, /<meta name="robots" content="noindex">/);
   assert.match(appHtml, /navigator\.gpu/);
+  assert.match(appHtml, /window\.requestAnimationFrame\s*=\s*function/, 'app/index.html should gate requestAnimationFrame before loading particles-demo.js');
+  assert.match(appHtml, /molastria:particles-motion/, 'app/index.html should handle same-origin pause/resume postMessage commands');
+  assert.ok(appHtml.indexOf('window.requestAnimationFrame = function') < appHtml.indexOf('particles-demo.js'), 'rAF gate must be installed before loading particles-demo.js');
   assert.match(read('public/particles/app/LICENSE'), /MIT License[\s\S]*Danielle Voznyy/);
 });
 

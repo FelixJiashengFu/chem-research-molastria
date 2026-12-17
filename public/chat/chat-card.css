@@ -58,4 +58,6 @@ a.cc-msg:hover{transform:translateX(3px)}
 @media (max-width:900px){.chat-card{grid-template-columns:minmax(0,1fr);padding:26px 22px}}
 @media (max-width:640px){.chat-card{padding:24px 18px 22px;border-radius:16px}.cc-text{font-size:13.5px}.cc-go{width:100%;justify-content:space-between}}
 @media (prefers-reduced-motion:reduce){.cc-live::after,.cc-dots i,.cc-rise .cc-msg{animation:none}.cc-wait .cc-msg{opacity:1}}
+:root[data-motion=off] .cc-live::after,:root[data-bg-motion=off] .cc-live::after,:root[data-motion=off] .cc-dots i,:root[data-bg-motion=off] .cc-dots i,:root[data-motion=off] .cc-rise .cc-msg{animation:none}
+:root[data-motion=off] .cc-wait .cc-msg{opacity:1}
 @media print{.chat-card,.chat-pill{display:none}}

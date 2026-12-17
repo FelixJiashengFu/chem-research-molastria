@@ -9,7 +9,7 @@ a:focus-visible,button:focus-visible,summary:focus-visible,input:focus-visible,s
 .nw-main{max-width:1240px;margin:0 auto;padding:0 20px 72px}
 .nw-noscript{margin:48px 20px;text-align:center;color:var(--muted)}
 
-.button{display:inline-flex;align-items:center;justify-content:center;gap:8px;min-height:40px;padding:8px 16px;border:1px solid var(--line-strong);border-radius:4px;background:var(--surface);color:var(--ink);text-decoration:none;cursor:pointer;font:500 13px var(--font-sans)}
+.button{display:inline-flex;align-items:center;justify-content:center;gap:8px;min-height:40px;padding:8px 16px;border:1px solid var(--control-border);border-radius:4px;background:var(--surface);color:var(--ink);text-decoration:none;cursor:pointer;font:500 13px var(--font-sans)}
 .button:hover{background:var(--surface-2)}
 .button.primary{background:var(--accent);border-color:var(--accent);color:var(--accent-ink);font-weight:600}
 .button.primary:hover{background:var(--accent-hover)}
