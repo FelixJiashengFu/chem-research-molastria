@@ -836,7 +836,11 @@
       o?.reason === 'failed' ? h('small', { text: L(`${O.engineName(o.engine || O.MODEL)} 没读出来`, `${O.engineName(o.engine || O.MODEL)} could not read it`) }) : null,
       o?.labels?.length && /\*/.test(m.smiles) ? h('small', { class: 'ex-rlab', text: L(`* 是图上的 ${o.labels.join('、')}`, `* is ${o.labels.join(', ')} as drawn`) }) : null) : null;
     // a structure RDKit can draw can be opened in the Workbench (3D, formats, inputs for the Code Desk)
-    const wb = svg && O ? h('a', { class: 'ex-wb', href: O.workbenchUrl(m.smiles), target: '_blank', rel: 'noopener', title: L('在计算工作台里生成三维结构、换格式、写计算输入', 'Build 3D coordinates, convert formats and write inputs in the Workbench') }, L('在计算工作台打开', 'Open in Workbench'), ' ', ico()) : null;
+    const molId = [m.label, m.name, m.smiles].map((s) => (s || '').trim()).find(Boolean) || String(i + 1);
+    const wbLabel = rx?.id
+      ? L(`在计算工作台打开：${rx.id} ${molId}`, `Open in Workbench: ${rx.id} ${molId}`)
+      : L(`在计算工作台打开：${molId}`, `Open in Workbench: ${molId}`);
+    const wb = svg && O ? h('a', { class: 'ex-wb', href: O.workbenchUrl(m.smiles), target: '_blank', rel: 'noopener', 'aria-label': wbLabel, title: L('在计算工作台里生成三维结构、换格式、写计算输入', 'Build 3D coordinates, convert formats and write inputs in the Workbench') }, L('在计算工作台打开', 'Open in Workbench'), ' ', ico()) : null;
     return h('div', { class: 'ex-mol' }, thumb, h('div', { class: 'ex-mol-f' }, h('div', { class: 'ex-mol-top' }, lab, del), smi, src, m.name ? h('small', { text: m.name }) : null, m.from ? h('small', { class: 'ex-from', text: m.from }) : null, wb));
   }
   function condEditor(rx, i, ri) {
@@ -862,6 +866,9 @@
     const rx = state.result.reactions[ri];
     const tr = document.querySelector(`#ex-table tr[data-row="${ri}"]`);
     if (!rx || !tr) return;
+    const rowId = rx.id || String(ri + 1);
+    const shared = sharedWith(rx);
+    const expandText = shared ? L(`和 ${shared.id} 相同 · 展开编辑`, `Same as ${shared.id} · expand to edit`) : '';
     const conf = rx.confidence || { score: 1, level: 'high', flags: [] };
     const add = (label, fn) => h('button', { type: 'button', class: 'ex-add', text: `+ ${label}`, onclick: fn });
     const yIn = h('input', { type: 'text', value: rx.yield?.text || '', 'aria-label': L('产率', 'Yield'), placeholder: '%' });
@@ -869,11 +876,11 @@
     tr.replaceChildren(
       h('td', { class: 'ex-c-id', 'data-h': 'ID' }, h('b', { text: rx.id }), h('span', { class: 'ex-kindtag', text: L(...(KIND[rx.kind] || [rx.kind, rx.kind])) }),
         rx.rvalues ? h('small', { class: 'ex-rv', text: Object.entries(rx.rvalues).map(([k, v]) => `${k} = ${v}`).join(', ') }) : null,
-        h('button', { type: 'button', class: 'ex-delrow', text: L('删掉这条', 'Delete row'), onclick: () => { state.result.reactions.splice(ri, 1); recheck(); paintResult(); } })),
+        h('button', { type: 'button', class: 'ex-delrow', 'aria-label': L(`删掉这条 ${rowId}`, `Delete row ${rowId}`), text: L('删掉这条', 'Delete row'), onclick: () => { state.result.reactions.splice(ri, 1); recheck(); paintResult(); } })),
       h('td', { 'data-h': L('反应物', 'Reactants') }, ...rx.reactants.map((_, i) => molEditor(rx, rx.reactants, i, ri)), add(L('反应物', 'reactant'), () => { rx.reactants.push({ label: '', smiles: '', name: '' }); recheck(); paintRow(ri); })),
-      h('td', { 'data-h': L('条件', 'Conditions') }, ...(sharedWith(rx) && !opened.has(rx)
+      h('td', { 'data-h': L('条件', 'Conditions') }, ...(shared && !opened.has(rx)
         ? [h('div', { class: 'ex-condsum' }, ...rx.conditions.map((c) => h('span', {}, h('small', { text: L(...(ROLE[c.role] || [c.role, c.role])) }), ' ', c.name || c.text)),
-            h('button', { type: 'button', class: 'ex-add', text: L(`和 ${sharedWith(rx).id} 相同 · 展开编辑`, `Same as ${sharedWith(rx).id} · expand to edit`), onclick: () => { opened.add(rx); paintRow(ri); } }))]
+            h('button', { type: 'button', class: 'ex-add', 'aria-expanded': 'false', 'aria-label': L(`${expandText}（${rowId}）`, `${expandText} (${rowId})`), text: expandText, onclick: () => { opened.add(rx); paintRow(ri); tr.querySelector('td:nth-child(3) select, td:nth-child(3) input:not([hidden]), td:nth-child(3) button')?.focus(); } }))]
         : [...rx.conditions.map((_, i) => condEditor(rx, i, ri)), add(L('条件', 'condition'), () => { rx.conditions.push({ text: '', role: 'reagent', name: '', amount: '' }); opened.add(rx); paintRow(ri); })])),
       h('td', { 'data-h': L('产物', 'Products') }, ...rx.products.map((_, i) => molEditor(rx, rx.products, i, ri)), add(L('产物', 'product'), () => { rx.products.push({ label: '', smiles: '', name: '' }); recheck(); paintRow(ri); })),
       h('td', { class: 'ex-c-y', 'data-h': L('产率', 'Yield') }, yIn, rx.yield?.ee ? h('small', { text: `ee ${rx.yield.ee}` }) : null, rx.yield?.dr ? h('small', { text: `dr ${rx.yield.dr}` }) : null),

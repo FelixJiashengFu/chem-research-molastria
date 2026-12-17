@@ -8026,6 +8026,22 @@ check('literature extractor: demo without AI, a real run through a fake model (p
   assert.equal(await p.locator('[data-step=molecules]').getAttribute('data-status'), 'skip');
   assert.equal(await p.locator('[data-step=scope]').getAttribute('data-status'), 'skip', 'R table and scope panel never both');
   assert.equal(await p.inputValue('#ex-table tr[data-row="2"] .ex-smi >> nth=-1'), 'CC(=O)c1ccc(c2ccc(OC)cc2)cc1', '3b enumerated by rule');
+  // ARIA disclosure state, focus restoration, and row/molecule context labels (zh)
+  assert.equal(await p.getAttribute('#ex-table tr[data-row="1"] .ex-condsum .ex-add', 'aria-expanded'), 'false');
+  assert.match(await p.getAttribute('#ex-table tr[data-row="1"] .ex-condsum .ex-add', 'aria-label'), /^和 0_1 相同 · 展开编辑（1_1）$/);
+  assert.equal(await p.getAttribute('#ex-table tr[data-row="0"] td:nth-child(2) .ex-add', 'aria-expanded'), null, 'non-disclosure + buttons do not set aria-expanded');
+  const zhDelLabels = await p.locator('#ex-table .ex-delrow').evaluateAll((els) => els.map((el) => el.getAttribute('aria-label')));
+  assert.equal(new Set(zhDelLabels).size, 7, 'every delete-row button has a distinct aria-label');
+  assert.ok(zhDelLabels.every((s) => /^删掉这条 \S+/.test(s)));
+  const zhWbLabels = await p.locator('#ex-table .ex-wb').evaluateAll((els) => els.map((el) => el.getAttribute('aria-label')));
+  assert.ok(zhWbLabels.length >= 18 && new Set(zhWbLabels).size === zhWbLabels.length, 'every Workbench link in the table has a distinct aria-label');
+  assert.ok(zhWbLabels.every((s) => /^在计算工作台打开：\S+ \S+/.test(s)));
+  await p.click('#ex-table tr[data-row="1"] .ex-condsum .ex-add');
+  assert.equal(await p.locator('#ex-table tr[data-row="1"] .ex-condsum').count(), 0, 'shared conditions expanded');
+  assert.equal(await p.evaluate(() => {
+    const first = document.querySelector('#ex-table tr[data-row="1"] td:nth-child(3) select');
+    return !!first && document.activeElement === first;
+  }), true, 'expanding shared conditions moves focus to the first control in the Conditions cell');
   // a real run: the fake model answers each agent by its task, like the demo but with a broken SMILES in the R table
   const asked = [];
   const D = await p.evaluate(() => window.MOLASTRIA_EXTRACT_DEMO.replies);
@@ -8071,6 +8087,21 @@ check('literature extractor: demo without AI, a real run through a fake model (p
   assert.match(await text(e, 'h1'), /Literature Extractor/);
   assert.doesNotMatch(await e.innerText('#ex'), /[一-鿿]/, 'no Chinese left on the English page');
   assert.ok(await e.evaluate(() => document.documentElement.scrollWidth <= innerWidth + 1), 'no sideways scroll on a phone');
+  // ARIA disclosure state, focus restoration, and row/molecule context labels (en)
+  assert.equal(await e.getAttribute('#ex-table tr[data-row="1"] .ex-condsum .ex-add', 'aria-expanded'), 'false');
+  assert.match(await e.getAttribute('#ex-table tr[data-row="1"] .ex-condsum .ex-add', 'aria-label'), /^Same as 0_1 · expand to edit \(1_1\)$/);
+  assert.equal(await e.getAttribute('#ex-table tr[data-row="0"] td:nth-child(2) .ex-add', 'aria-expanded'), null);
+  const enDelLabels = await e.locator('#ex-table .ex-delrow').evaluateAll((els) => els.map((el) => el.getAttribute('aria-label')));
+  assert.equal(new Set(enDelLabels).size, 7);
+  assert.ok(enDelLabels.every((s) => /^Delete row \S+/.test(s)));
+  const enWbLabels = await e.locator('#ex-table .ex-wb').evaluateAll((els) => els.map((el) => el.getAttribute('aria-label')));
+  assert.ok(enWbLabels.length >= 18 && new Set(enWbLabels).size === enWbLabels.length);
+  assert.ok(enWbLabels.every((s) => /^Open in Workbench: \S+ \S+/.test(s)));
+  await e.click('#ex-table tr[data-row="1"] .ex-condsum .ex-add');
+  assert.equal(await e.evaluate(() => {
+    const first = document.querySelector('#ex-table tr[data-row="1"] td:nth-child(3) select');
+    return !!first && document.activeElement === first;
+  }), true, 'expanding shared conditions focuses the first control in English view');
   await finish(e);
 });
 
@@ -8241,6 +8272,8 @@ check('literature extractor: DECIMER finds every structure on a page without an 
   assert.equal(await p.isHidden('#ex-page-low'), true);
   assert.equal(await mols.count(), 4);
   assert.deepEqual(await p.locator('.ex-mols .ex-lab').evaluateAll((els) => els.map((x) => x.value)), ['D1', 'D2', '', 'D4']);
+  assert.equal(await p.getAttribute('.ex-mols .ex-mol >> nth=0 >> .ex-wb', 'aria-label'), '在计算工作台打开：D1');
+  assert.equal(await p.getAttribute('.ex-mols .ex-mol >> nth=2 >> .ex-wb', 'aria-label'), '在计算工作台打开：CC(=O)c1ccc(Br)cc1');
   assert.match(await text(p, '#ex-status'), /加上了 1 个低置信度的结果/);
   if (process.env.MOLASTRIA_SHOTS) await p.screenshot({ path: `${process.env.MOLASTRIA_SHOTS}/extract-decimer.png`, fullPage: true });
   await finish(p);
@@ -8254,6 +8287,7 @@ check('literature extractor: DECIMER finds every structure on a page without an 
   await e.waitForFunction(() => /^DECIMER found 3 structures on the page and read 2 \(1 more scored under 0\.7/.test(document.getElementById('ex-status').textContent), null, { timeout: 30000 });
   assert.equal(await text(e, '#ex-page-low'), 'Also add the 1 low-scoring result');
   assert.equal(await e.locator('.ex-mols .ex-wb').first().textContent(), 'Open in Workbench ');
+  assert.equal(await e.getAttribute('.ex-mols .ex-wb >> nth=0', 'aria-label'), 'Open in Workbench: D1');
   assert.doesNotMatch(await e.innerText('#ex'), /[一-鿿]/, 'no Chinese left on the English page');
   assert.ok(await e.evaluate(() => document.documentElement.scrollWidth <= innerWidth + 1), 'no sideways scroll on a phone');
   if (process.env.MOLASTRIA_SHOTS) await e.screenshot({ path: `${process.env.MOLASTRIA_SHOTS}/extract-decimer-en-phone-dark.png`, fullPage: true });
