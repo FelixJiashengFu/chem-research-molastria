@@ -15,6 +15,7 @@ from pathlib import Path
 from typing import Any
 
 DEFAULT_TTL_S = 7 * 24 * 3600
+_GET_MANY_CHUNK_SIZE = 500
 
 
 def ttl_s() -> float:
@@ -62,13 +63,20 @@ class Cache:
         if effective_ttl <= 0:
             return {}
         now = time.time()
-        placeholders = ",".join("?" for _ in keys)
+        unique_keys = list(dict.fromkeys(keys))
+        out: dict[str, Any] = {}
         with closing(self._connect()) as conn:
-            rows = conn.execute(
-                f"SELECT key, value, created FROM cache WHERE key IN ({placeholders})",
-                keys,
-            ).fetchall()
-        return {k: json.loads(v) for k, v, created in rows if now - created <= effective_ttl}
+            for offset in range(0, len(unique_keys), _GET_MANY_CHUNK_SIZE):
+                chunk = unique_keys[offset : offset + _GET_MANY_CHUNK_SIZE]
+                placeholders = ",".join("?" for _ in chunk)
+                rows = conn.execute(
+                    f"SELECT key, value, created FROM cache WHERE key IN ({placeholders})",
+                    chunk,
+                ).fetchall()
+                for k, v, created in rows:
+                    if now - created <= effective_ttl:
+                        out[k] = json.loads(v)
+        return out
 
     def put_many(self, items: dict[str, Any]) -> None:
         if not items:
