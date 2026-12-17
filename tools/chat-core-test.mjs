@@ -662,18 +662,33 @@ test('pane connection banner and room online indicator stay in sync with connect
   assert.match(statusBlock, /function updateStatusEl\(el\)/, 'shared status updater');
   assert.match(statusBlock, /el\.setAttribute\('aria-live', V\.conn === 'retry' \|\| V\.conn === 'full' \? 'off' : 'polite'\);/, 'countdown sets aria-live="off" while ticking');
   assert.match(statusBlock, /const had = el\.contains\(document\.activeElement\);[\s\S]*if \(had\) \{ const b = el\.querySelector\('button'\); if \(b\) b\.focus\(\{ preventScroll: true \}\); \}/, 'focus stays on Reconnect now across 1s ticks');
-  assert.match(statusBlock, /const showPane = S\.known && V\.conn !== 'open';/, 'pane status bar shows only when S.known and disconnected');
+  assert.match(statusBlock, /const showPane = V\.conn !== 'open' && V\.conn !== 'idle';/, 'pane status bar shows for all non-open, non-idle states including pre-connect');
   assert.match(statusBlock, /updateStatusEl\(statusEl\);[\s\S]*if \(showPane\) updateStatusEl\(paneStatusEl\);/, 'both #ch-top and #ch-pane share the status builder');
   const renderHere = pageSource.slice(pageSource.indexOf('function renderHere('), pageSource.indexOf('function renderHead('));
   assert.match(renderHere, /if \(!S\.ready\) \{[\s\S]*hereEl\.disabled = true;[\s\S]*hereEl\.dataset\.offline = '';/, 'disconnected #ch-here is disabled and marked offline');
   assert.match(renderHere, /hereEl\.disabled = false;[\s\S]*delete hereEl\.dataset\.offline;/, 'reconnected #ch-here restores interactive online state');
   const updateSend = pageSource.slice(pageSource.indexOf('function updateSend('), pageSource.indexOf('function renderComposer('));
-  assert.match(updateSend, /if \(!S\.ready && S\.known && isWide\(\)/, 'soft disconnect #ch-err only renders on wide viewports');
-  assert.match(updateSend, /else if \(\(S\.ready \|\| !isWide\(\)\) && errEl\.hasAttribute\('data-soft'\)\) showError\(null\);/, 'soft disconnect #ch-err clears on narrow viewports or reconnect');
+  assert.match(updateSend, /const showSoft = !S\.ready && \(len > 0 \|\| \(S\.known && isWide\(\)\)\);/, 'soft disconnect #ch-err shows when drafted or on wide connected viewports');
+  assert.match(updateSend, /else if \(!showSoft && errEl\.hasAttribute\('data-soft'\)\) showError\(null\);/, 'soft disconnect #ch-err clears when ready or no longer applicable');
   const wide = cssSource.slice(cssSource.indexOf('@container (min-width:860px){'), cssSource.indexOf('/* ── Buttons ── */'));
   assert.match(wide, /\.ch-pane-status\{display:none!important\}/, 'wide layout hides .ch-pane-status');
   assert.match(cssSource, /\.ch-here\[data-offline\]\{[^}]*color:var\(--muted\)/, 'offline #ch-here uses muted text token');
   assert.match(cssSource, /\.ch-here\[data-offline\]::before\{background:var\(--faint\)\}/, 'offline #ch-here uses neutral muted dot token');
+});
+
+test('pre-connect states suppress sign-in CTAs, update composer hints by V.conn, and surface soft send errors', () => {
+  const placeholder = pageSource.slice(pageSource.indexOf('function placeholder('), pageSource.indexOf('function renderPlaceholder('));
+  assert.match(placeholder, /const signInCta = api && !S\.me && S\.known && V\.conn === 'open'/, 'placeholder #ch-empty-signin requires S.known and V.conn === open');
+  const renderComposer = pageSource.slice(pageSource.indexOf('function renderComposer('), pageSource.indexOf('function renderReply('));
+  assert.match(renderComposer, /\|\$\{offlineDraft \? V\.conn : 'on'\}`/, 'composeKey includes V.conn during offlineDraft');
+  assert.match(renderComposer, /const signInBtn = guest && api && !offlineDraft/, '#ch-composer-signin is suppressed whenever offlineDraft is true');
+  assert.match(renderComposer, /data: guest && !offlineDraft \? \{ guest: '' \} : null/, '#ch-hint omits data-guest during offlineDraft');
+  const preConnectHint = pageSource.slice(pageSource.indexOf('function preConnectHint('), pageSource.indexOf('function updateSend('));
+  for (const state of ['connecting', 'retry', 'offline', 'off', 'missing', 'full', 'asleep']) {
+    assert.match(preConnectHint, new RegExp(`case '${state}':`), `preConnectHint covers "${state}"`);
+  }
+  const trySend = pageSource.slice(pageSource.indexOf('function trySend('), pageSource.indexOf('function dispatch('));
+  assert.match(trySend, /if \(!room && S\.ready\) return;[\s\S]*if \(!S\.ready\) \{ updateSend\(\); return; \}/, 'trySend surfaces soft error via updateSend() during pre-connect offlineDraft');
 });
 
 test('direct sign-in preserves intent, auto-opens nickname setup, and renders in-pane nickname prompts', () => {

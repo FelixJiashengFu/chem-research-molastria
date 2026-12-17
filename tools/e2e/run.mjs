@@ -7891,6 +7891,56 @@ check('chat: post-sign-in actions resume for room creation, first-time drafts, a
   await finish(p4);
 });
 
+check('chat: pre-connect states hide sign-in CTAs, explain disabled sends, and show mobile pane status', async () => {
+  const scenarios = [
+    { name: 'retry', summary: { status: 500, body: '{}' }, expectHint: /Reconnecting/, expectErr: /Disconnected\. Reconnecting/, expectPane: /Reconnecting in \d+ s/, hasRetryBtn: true },
+    { name: 'off', summary: { status: 200, body: '{"state":"off"}' }, expectHint: /closed for now/, expectErr: /closed for now/, expectPane: /closed for now/, hasRetryBtn: true },
+    { name: 'missing', summary: { status: 404, body: '{}' }, expectHint: /not open yet/, expectErr: /not open yet/, expectPane: /not open yet/, hasRetryBtn: true },
+    { name: 'offline', offline: true, expectHint: /offline/, expectErr: /offline/, expectPane: /offline/, hasRetryBtn: false },
+  ];
+  for (const sc of scenarios) {
+    const p = await open({
+      viewport: { width: 390, height: 844 },
+      init: (isOffline) => {
+        try { localStorage.setItem('chemhub-lang', 'en'); } catch {}
+        if (isOffline) Object.defineProperty(navigator, 'onLine', { configurable: true, get: () => false });
+        window.WebSocket = class FakeWebSocket {
+          constructor() {
+            this.readyState = 3;
+            setTimeout(() => { if (this.onclose) this.onclose({ code: 1006 }); }, 15);
+          }
+          send() {}
+          close() {}
+        };
+      },
+      initArg: !!sc.offline,
+    });
+    if (sc.summary) {
+      await p.context().route(`${API}/chat/summary`, (r) => r.fulfill({ status: sc.summary.status, contentType: 'application/json', headers: { 'Access-Control-Allow-Origin': '*' }, body: sc.summary.body }));
+    }
+    await go(p, '/chat/index.html?lang=en#r-lobby');
+    await p.waitForSelector(`#ch-pane-status[data-s="${sc.name}"]:not([hidden])`);
+    assert.equal(await p.getAttribute('#ch-app', 'data-view'), 'pane', `${sc.name}: mobile deep link opens pane`);
+    assert.equal(await p.locator('#ch-empty-signin').count(), 0, `${sc.name}: #ch-empty-signin stays absent`);
+    assert.equal(await p.locator('#ch-composer-signin').count(), 0, `${sc.name}: #ch-composer-signin stays absent`);
+    assert.equal(await p.getAttribute('#ch-hint', 'data-guest'), null, `${sc.name}: #ch-hint omits data-guest`);
+    assert.match(await text(p, '#ch-hint'), sc.expectHint, `${sc.name}: #ch-hint matches state`);
+    assert.match(await text(p, '#ch-pane-status'), sc.expectPane, `${sc.name}: #ch-pane-status visible with state`);
+    if (sc.hasRetryBtn) assert.match(await text(p, '#ch-pane-status button'), /Reconnect now/, `${sc.name}: pane status offers Reconnect now`);
+    // Clicking a starter chip fills the composer and explains why #ch-send is disabled.
+    await p.click('.ch-starter-chip');
+    assert.equal(await p.isDisabled('#ch-send'), true, `${sc.name}: #ch-send stays disabled`);
+    assert.equal(await p.getAttribute('#ch-err', 'data-soft'), '', `${sc.name}: #ch-err has data-soft`);
+    assert.match(await text(p, '#ch-err'), sc.expectErr, `${sc.name}: #ch-err explains disabled send`);
+    // Pressing Enter in #ch-input keeps the soft explanation and does not open sign-in.
+    await p.press('#ch-input', 'Enter');
+    assert.equal(await p.locator('dialog.ch-dlg[open]').count(), 0, `${sc.name}: Enter does not open sign-in modal`);
+    assert.match(await text(p, '#ch-err'), sc.expectErr, `${sc.name}: Enter preserves #ch-err explanation`);
+    assert.ok(await p.evaluate(() => document.documentElement.scrollWidth <= innerWidth), `${sc.name}: no horizontal overflow at 390x844`);
+    await finish(p);
+  }
+});
+
 check('home: the chat card and the pill on the first screen show who is online and the latest messages, and step aside when the rooms are closed', async () => {
   const mia = await chatPerson('chat-mia@example.com', 'Mia_e2e');
   const said = `e2e home ${randomBytes(3).toString('hex')} <b>not bold</b> & co`;
