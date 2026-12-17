@@ -8,6 +8,7 @@
   const app = document.getElementById('ex');
   if (!X || !app) return;
   const en = document.documentElement.lang === 'en';
+  if (en) document.title = 'Literature Extractor · Reactions, Conditions & Yields from Figures · MolAstria';
   const L = (zh, e) => (en ? e : zh);
   const STORE = 'molastria-extract';
   const PDFJS = 'https://cdn.jsdelivr.net/npm/pdfjs-dist@6.4.299/build/';
