@@ -290,10 +290,16 @@
     window.MolAstriaPy.mount(box.querySelector('.guide-try-run'), { code: ex.code, packages: ex.packages, name: ex.name, plot: true });
   }
   function selectGuide(index) {
-    guideIndex = Math.max(0,Math.min(index,guides.length-1));
+    const nextIndex = Math.max(0, Math.min(index, guides.length - 1));
+    const changed = nextIndex !== guideIndex;
+    guideIndex = nextIndex;
     if (isMobileToc()) setMobileTocOpen(false);
     renderGuide(); window.MolAstriaActivity?.('read');
-    history.replaceState(null,'',`#${guides[guideIndex].id}`);
+    const nextHash = `#${guides[guideIndex].id}`;
+    try {
+      if (changed && location.hash !== nextHash) history.pushState(null, '', nextHash);
+      else history.replaceState(null, '', nextHash);
+    } catch { /* ignore */ }
     $('#view-guide .page-intro').scrollIntoView({behavior:'smooth',block:'start'});
   }
   document.addEventListener('click',e=>{
@@ -303,15 +309,20 @@
   });
   $('#guide-prev').onclick=()=>selectGuide(guideIndex-1);$('#guide-next').onclick=()=>selectGuide(guideIndex+1);
   $('#print-guide').onclick=()=>window.print();
-  // #<chapter id> opens that chapter; any other hash (the skip link's #main) leaves the open chapter alone.
+  // #<chapter id> opens that chapter; an empty hash returns to chapter 1; any other hash (the skip link's #main) leaves the open chapter alone.
   function readHash(scroll){
-    const i=guides.findIndex(g=>g.id===decodeURIComponent(location.hash.slice(1)));
-    if(i<0&&scroll)return;
-    if(i>=0)guideIndex=i;
+    let raw = '';
+    try { raw = decodeURIComponent(location.hash.slice(1)); } catch { raw = location.hash.slice(1); }
+    const i = raw ? guides.findIndex(g => g.id === raw) : 0;
+    if (i < 0 && scroll) return;
+    const nextIndex = i >= 0 ? i : 0;
+    if (scroll && nextIndex === guideIndex) return;
+    guideIndex = nextIndex;
     renderGuide();
     scrollActiveTocIntoView();
-    if(scroll)window.scrollTo({top:0,behavior:'smooth'});
+    if (scroll) window.scrollTo({top: 0, behavior: 'smooth'});
   }
-  window.addEventListener('hashchange',()=>readHash(true));
+  window.addEventListener('popstate', () => readHash(true));
+  window.addEventListener('hashchange', () => readHash(true));
   readHash(false);
 })();
