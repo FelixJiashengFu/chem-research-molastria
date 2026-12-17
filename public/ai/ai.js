@@ -1099,6 +1099,13 @@
   const filmAllowed = () => introOn() && !matchMedia('(prefers-reduced-motion: reduce)').matches
     && document.documentElement.dataset.logoMotion !== 'off'
     && safe(() => localStorage.getItem('chemhub-logo-motion'), null) !== 'off';
+  function setFilmInert(active) {
+    if (!drawer) return;
+    for (const child of drawer.children) {
+      if (child.classList.contains('cai-film')) child.inert = !active;
+      else child.inert = active;
+    }
+  }
   function playFilm(force = false) {
     if (film || (!force && !filmAllowed())) return false;
     let el = drawer.querySelector('.cai-film');
@@ -1115,6 +1122,7 @@
     el.removeAttribute('aria-hidden');
     el.dataset.state = 'play';
     el.hidden = false;
+    setFilmInert(true);
     const run = film = { el, timer: setTimeout(() => { if (film === run) endFilm(); }, FILM_MS - 450) };
     el.querySelector('.cai-skip')?.focus({ preventScroll: true });
     return true;
@@ -1126,17 +1134,12 @@
     clearTimeout(f.timer);
     f.el.dataset.state = 'out';
     f.el.setAttribute('aria-hidden', 'true');
+    setFilmInert(false);
     if (focusInput && drawer?.dataset.open === 'true' && !document.querySelector('dialog[open]')) {
       drawer.querySelector('#cai-input')?.focus({ preventScroll: true });
     }
     setTimeout(() => { if (!film) { f.el.hidden = true; f.el.innerHTML = ''; } }, 480);
   }
-
-  const mobileDrawerMQ = matchMedia('(max-width:560px)');
-  const isMobileDrawer = () => mobileDrawerMQ.matches;
-  const syncDrawerModal = () => { if (drawer) drawer.setAttribute('aria-modal', String(isMobileDrawer())); };
-  mobileDrawerMQ.addEventListener?.('change', syncDrawerModal);
-  addEventListener('resize', syncDrawerModal);
 
   let drawerDlg = null, mascotsDlg = null;
   function ensureDrawerDialog() {
@@ -1146,7 +1149,7 @@
       getPanel: () => drawer,
       isOpen: () => !!drawer && drawer.dataset.open === 'true',
       onClose: (focusBack) => closeDrawer(focusBack),
-      modal: isMobileDrawer,
+      modal: true,
       trigger: () => document.getElementById('cr-ai'),
       controlsId: 'cai-drawer',
       dismissOnOutsideClick: false,
@@ -1181,11 +1184,11 @@
 
   function buildDrawer() {
     installStyles();
-    drawer = document.createElement('aside');
+    drawer = document.createElement('div');
     drawer.id = 'cai-drawer';
     drawer.className = 'cai-drawer';
     drawer.setAttribute('role', 'dialog');
-    syncDrawerModal();
+    drawer.setAttribute('aria-modal', 'true');
     drawer.setAttribute('aria-labelledby', 'cai-title');
     drawer.innerHTML = `<div class="cai-grip" role="separator" aria-orientation="vertical" aria-label="拖动调整宽度" title="拖动调整宽度，双击恢复默认" tabindex="0"></div><div class="cai-head"><button type="button" class="cai-orb cai-orb-btn" data-act="mascot" data-mascot="${mascotOf().id}" aria-haspopup="dialog" aria-expanded="false" aria-controls="cai-mascots" title="更换助手的形象" aria-label="更换助手的形象">${mascotSvg()}</button><div class="cai-mascots" id="cai-mascots" role="dialog" aria-modal="true" aria-labelledby="cai-mascots-title" hidden translate="no"></div><div class="cai-id"><h2 id="cai-title">AI 研究助手</h2><button type="button" class="cai-chip" data-act="settings" title="切换服务商或模型"><span></span>${svgIcon(ICON.caret, 14)}</button></div><div class="cai-tools"><button type="button" class="cai-ib" data-act="clear" title="清空对话" aria-label="清空对话">${svgIcon(ICON.reset)}</button><button type="button" class="cai-ib" data-act="settings" title="AI 设置" aria-label="AI 设置">${svgIcon(ICON.tune)}</button><button type="button" class="cai-ib" data-act="close" title="关闭" aria-label="关闭">${svgIcon(ICON.close)}</button></div></div>
       <div class="cai-modes" role="tablist" aria-label="提问方式"><button type="button" role="tab" id="cai-tab-catalog" data-mode="catalog" aria-controls="cai-panel" aria-selected="true" tabindex="0">问目录（带出处）</button><button type="button" role="tab" id="cai-tab-free" data-mode="free" aria-controls="cai-panel" aria-selected="false" tabindex="-1">自由提问</button></div>
@@ -1620,7 +1623,6 @@
     const opening = drawer.dataset.open !== 'true';
     if (opening || !drawer.contains(document.activeElement)) lastFocus = document.activeElement;
     drawer.dataset.open = 'true';
-    syncDrawerModal();
     const dlg = ensureDrawerDialog();
     const aiTrigger = document.getElementById('cr-ai');
     if (dlg) {

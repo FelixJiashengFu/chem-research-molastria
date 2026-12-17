@@ -188,9 +188,9 @@
     + `<button class="cr-menu-btn" type="button" aria-expanded="false" aria-controls="cr-mega" hidden>${grid4}<span>${L('栏目', 'Sections')}</span><b class="cr-where"></b></button>`
     + `<span class="cr-grps">${GROUPS.map((g) => `<button class="cr-grp-btn" type="button" data-group="${g.id}" aria-expanded="false" aria-controls="cr-mega">${en ? g.en : g.zh}${chevron}</button>`).join('')}</span>`
     + `<span class="cr-pins">${pins.map((id) => pinA(byId.get(id))).join('')}</span></nav>`
-    + `<div class="cr-mega" id="cr-mega" hidden translate="no" role="dialog" aria-label="${L('全部栏目', 'All sections')}"></div>`
+    + `<div class="cr-mega" id="cr-mega" hidden translate="no" role="dialog" aria-modal="true" aria-label="${L('全部栏目', 'All sections')}"></div>`
     + `<div class="cr-tools">${toolOrder.map((k) => TOOLS[k]).join('')}</div>`
-    + `<div class="cr-acct-pop" id="cr-acct-pop" hidden translate="no" role="dialog" aria-label="${L('账号', 'Account')}"></div>`;
+    + `<div class="cr-acct-pop" id="cr-acct-pop" hidden translate="no" role="dialog" aria-modal="true" aria-label="${L('账号', 'Account')}"></div>`;
   {
     const staticSkip = document.querySelector('a.skip, a.skip-link, a.network-skip');
     const skip = document.createElement('a');
@@ -314,7 +314,7 @@
 
   // ── Dialog controller shared by navigation, account and page overlays.
   const FOCUSABLE = 'a[href], button:not([disabled]), input:not([disabled]), select:not([disabled]), textarea:not([disabled]), [tabindex]:not([tabindex="-1"])';
-  const focusablesOf = (el) => (el ? [...el.querySelectorAll(FOCUSABLE)].filter((n) => !n.hidden && n.offsetParent !== null && !n.closest('[hidden]')) : []);
+  const focusablesOf = (el) => (el ? [...el.querySelectorAll(FOCUSABLE)].filter((n) => !n.hidden && n.offsetParent !== null && !n.closest('[hidden], [inert]')) : []);
   const DialogController = (() => {
     const stack = [];
     const resolveEl = (ref) => {
@@ -364,7 +364,7 @@
     });
     const hasUntrackedModal = () => hasNativeModal()
       || [...document.querySelectorAll('[aria-modal="true"]')].some((el) => !isTrackedModalPanel(el) && isVisibleEl(el));
-    const hasActiveModal = () => stack.some((d) => isModal(d) && d.isOpen()) || hasUntrackedModal();
+    const hasActiveModal = (exclude) => stack.some((d) => (!exclude || (d !== exclude && d.getPanel?.() !== exclude)) && isModal(d) && d.isOpen()) || hasUntrackedModal();
     function placePopover(panel, anchorEl, opts = {}) {
       if (!panel || !anchorEl) return;
       const margin = opts.margin ?? 8;
@@ -410,6 +410,7 @@
         return;
       }
       if (e.key === 'Tab') {
+        if (hasUntrackedModal()) return;
         const panel = top.getPanel();
         const modalNow = isModal(top);
         const list = focusablesOf(panel);
@@ -454,7 +455,7 @@
     });
     document.addEventListener('pointerdown', (e) => {
       for (const d of [...stack]) {
-        if (!d.isOpen() || isModal(d) || !shouldDismissOutside(d)) continue;
+        if (!d.isOpen() || !shouldDismissOutside(d)) continue;
         const inside = d.contains ? d.contains(e.target) : (d.getPanel()?.contains(e.target) || d.getOpener()?.contains(e.target));
         if (!inside) d.onClose(false);
       }
@@ -475,6 +476,11 @@
       create({ getPanel, isOpen, onClose, modal = false, contains, onShiftTabFirst, trigger: triggerOpt, controlsId, dismissOnOutsideClick, dismissOnFocusOut, onEscape, fallbackFocus }) {
         let openerEl = null;
         const syncAria = (expanded) => {
+          const panel = getPanel?.();
+          if (panel && typeof panel.setAttribute === 'function' && (panel.tagName === 'DIALOG' || /^(?:alert)?dialog$/i.test(panel.getAttribute('role') || ''))) {
+            if (isModal(dlg)) panel.setAttribute('aria-modal', String(!!expanded));
+            else if (panel.hasAttribute('aria-modal')) panel.setAttribute('aria-modal', 'false');
+          }
           if (triggerOpt === undefined && !controlsId) return;
           const el = resolveEl(triggerOpt) || openerEl;
           if (!el || typeof el.setAttribute !== 'function') return;
@@ -569,8 +575,7 @@
   window.addEventListener('keydown', (e) => {
     if (e.defaultPrevented && !panels?.isMegaOpen?.()) return;
     if ((e.metaKey || e.ctrlKey) && !e.altKey && !e.shiftKey && (e.key === 'k' || e.key === 'K')) {
-      if (DialogController.hasActiveModal()) return;
-      if (DialogController.hasActiveModal()) return;
+      if (DialogController.hasActiveModal(mega)) return;
       e.preventDefault();
       const prevActive = document.activeElement;
       withPanels((p) => p.onShortcutK(prevActive));
