@@ -46,6 +46,19 @@ try {
     '<head>',
     `<head>\n<!-- Vendored from https://github.com/FelixJiashengFu/exc-functional-history @ ${COMMIT.slice(0, 7)} via tools/vendor-exc-history.mjs -->\n<meta name="robots" content="noindex">`
   );
+  // WCAG 2.2 SC 2.5.3 (Label in Name): separate .y and .t spans with a space text node so DOM textContent
+  // matches the spaced aria-label prefix (visual layout is unaffected because .y, .d, .t use position:absolute).
+  const oldBuildNode = `b.innerHTML='<span class="y"></span><span class="d"></span><span class="t"></span>';`;
+  const newBuildNode = `b.innerHTML='<span class="y"></span> <span class="d"></span><span class="t"></span>';`;
+  if (html.includes(oldBuildNode)) {
+    html = html.replace(oldBuildNode, newBuildNode);
+  }
+  if (html.includes(oldBuildNode)) {
+    throw new Error('exc-functional-history: unspaced dial node markup still present in build(); update tools/vendor-exc-history.mjs');
+  }
+  if (!html.includes(newBuildNode)) {
+    throw new Error('exc-functional-history: expected spaced dial node markup in build(); update tools/vendor-exc-history.mjs');
+  }
   // WCAG 2.2 SC 2.5.3 (Label in Name): ensure each dial node button's aria-label begins with its exact visible text (.y + .t).
   const oldLabels = `  ORDER.forEach(function(id){\n    var n=NODES[id], s=L.sections[id];\n    n.el.querySelector('.y').textContent=firstYear(s.y);\n    n.el.querySelector('.t').textContent=L.ui.short[id]||id;\n    n.el.setAttribute('aria-label',s.y+' '+(L.ui.short[id]||id));\n  });`;
   const newLabels = `  ORDER.forEach(function(id){\n    var n=NODES[id], s=L.sections[id], fy=firstYear(s.y), sh=L.ui.short[id]||id;\n    n.el.querySelector('.y').textContent=fy;\n    n.el.querySelector('.t').textContent=sh;\n    n.el.setAttribute('aria-label',fy+' '+sh+(s.y&&s.y!==fy?' ('+s.y+')':''));\n  });`;
