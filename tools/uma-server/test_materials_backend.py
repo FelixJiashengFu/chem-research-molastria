@@ -171,6 +171,147 @@ class Geometry(unittest.TestCase):
         with self.assertRaisesRegex(ValueError, "EMT is limited"):
             mb.run(model, dict(INPUT, structure=CU.replace("\nCu\n", "\nSi\n")), sys.executable, None, 60)
 
+    def test_persistent_worker_reuse_and_equivalence(self):
+        oneshot_sp = mb.run("crystal-emt", INPUT, sys.executable, None, 60)
+        oneshot_rel = mb.run("crystal-emt", dict(INPUT, relax="cell", steps=20, fmax=0.05), sys.executable, None, 60)
+        with mb.MaterialsBackend(sys.executable) as backend:
+            ids = backend.probe()
+            self.assertIn("crystal-emt", ids)
+            self.assertTrue(backend.ready("crystal-emt"))
+            self.assertFalse(backend.ready("chgnet"))
+            pid1 = backend.proc.pid
+            workdir = backend._workdir.name
+            self.assertTrue(os.path.isdir(workdir))
+
+            sp1 = backend.run("crystal-emt", INPUT, 60)
+            self.assertEqual(backend.proc.pid, pid1)
+            rel1 = backend.run("crystal-emt", dict(INPUT, relax="cell", steps=20, fmax=0.05), 60)
+            self.assertEqual(backend.proc.pid, pid1)
+            sp2 = backend.run("crystal-emt", INPUT, 60)
+            self.assertEqual(backend.proc.pid, pid1)
+
+            # Exact numerical and provenance equivalence against the one-shot path.
+            self.assertEqual(abs(sp1["energy_ev"] - oneshot_sp["energy_ev"]), 0.0)
+            self.assertEqual(abs(sp2["energy_ev"] - oneshot_sp["energy_ev"]), 0.0)
+            self.assertEqual(abs(rel1["energy_ev"] - oneshot_rel["energy_ev"]), 0.0)
+            self.assertEqual(sp1["provenance"]["fingerprint"], ids["crystal-emt"])
+            self.assertEqual(sp1["final_poscar"], oneshot_sp["final_poscar"])
+            self.assertEqual(rel1["final_poscar"], oneshot_rel["final_poscar"])
+
+            # Input validation error does not kill the persistent worker.
+            with self.assertRaisesRegex(ValueError, "EMT is limited"):
+                backend.run("crystal-emt", dict(INPUT, structure=CU.replace("\nCu\n", "\nSi\n")), 60)
+            self.assertEqual(backend.proc.pid, pid1)
+            sp3 = backend.run("crystal-emt", INPUT, 60)
+            self.assertEqual(backend.proc.pid, pid1)
+            self.assertEqual(abs(sp3["energy_ev"] - oneshot_sp["energy_ev"]), 0.0)
+
+        self.assertIsNone(backend.proc)
+        self.assertFalse(os.path.exists(workdir))
+
+    def test_persistent_worker_timeout_crash_and_idle_release(self):
+        import queue
+        import time
+
+        with mb.MaterialsBackend(sys.executable) as backend:
+            ids = backend.probe()
+            self.assertIn("crystal-emt", ids)
+            proc1 = backend.proc
+            workdir1 = backend._workdir.name
+
+            # Simulate a job timeout: worker must be killed, temp dir removed, sanitized error raised.
+            with patch.object(backend.lines, "get", side_effect=queue.Empty):
+                with self.assertRaisesRegex(RuntimeError, "time limit") as cm:
+                    backend.run("crystal-emt", INPUT, 1)
+                self.assertNotIn(workdir1, str(cm.exception))
+            self.assertIsNone(backend.proc)
+            self.assertIsNotNone(proc1.poll())
+            self.assertFalse(os.path.exists(workdir1))
+
+            # Next job spawns a fresh worker automatically and succeeds.
+            r = backend.run("crystal-emt", INPUT, 60)
+            self.assertEqual(r["n_atoms"], 4)
+            proc2 = backend.proc
+            workdir2 = backend._workdir.name
+            self.assertNotEqual(proc2.pid, proc1.pid)
+
+            # Simulate a worker crash during a request (EOF on stdout).
+            proc2.kill()
+            proc2.wait(timeout=10)
+            with patch.object(proc2, "poll", return_value=None):
+                with self.assertRaisesRegex(RuntimeError, "did not return a result") as cm:
+                    backend.run("crystal-emt", INPUT, 60)
+                self.assertNotIn(workdir2, str(cm.exception))
+            self.assertIsNone(backend.proc)
+            self.assertFalse(os.path.exists(workdir2))
+
+            # Next job recovers on a fresh worker.
+            r2 = backend.run("crystal-emt", INPUT, 60)
+            self.assertEqual(r2["energy_ev"], r["energy_ev"])
+            self.assertNotEqual(backend.proc.pid, proc2.pid)
+
+        # Idle timer automatically releases the worker and removes its temp directory.
+        idle_backend = mb.MaterialsBackend(sys.executable, idle_timeout=0.15)
+        try:
+            self.assertIn("crystal-emt", idle_backend.probe())
+            idle_proc = idle_backend.proc
+            idle_workdir = idle_backend._workdir.name
+            deadline = time.monotonic() + 5.0
+            while (idle_backend.proc is not None or idle_proc.poll() is None or os.path.exists(idle_workdir)) and time.monotonic() < deadline:
+                time.sleep(0.05)
+            self.assertIsNone(idle_backend.proc)
+            self.assertIsNotNone(idle_proc.poll())
+            self.assertFalse(os.path.exists(idle_workdir))
+        finally:
+            idle_backend.close()
+
+    def test_worker_identity_and_calculator_caching(self):
+        from ase.build import bulk
+
+        worker._IDENTITY_CACHE.clear()
+        worker._NEURAL_CACHE.clear()
+        worker._EMT_CALC = None
+
+        # Verified identity is cached and returned as an isolated copy.
+        with patch.object(worker, "_sha", wraps=worker._sha) as sha_spy:
+            id1 = worker.identity("crystal-emt", None)
+            id1["params"] = {"mutated": True}
+            id2 = worker.identity("crystal-emt", None)
+            self.assertEqual(sha_spy.call_count, 1)
+            self.assertNotIn("params", id2)
+            self.assertEqual(id1["fingerprint"], id2["fingerprint"])
+
+        # EMT calculator is reused and reset between runs without polluting neural LRU cache.
+        cu = bulk("Cu", "fcc", a=3.61, cubic=True)
+        c1 = worker.calculator("crystal-emt", None, cu)
+        c1.results = {"stale": 1.0}
+        c2 = worker.calculator("crystal-emt", None, cu)
+        self.assertIs(c1, c2)
+        self.assertEqual(c2.results, {})
+        self.assertEqual(len(worker._NEURAL_CACHE), 0)
+
+        # Neural LRU cache evicts oldest beyond KEEP_NEURAL and resets results on hit.
+        class DummyCalc:
+            def __init__(self, tag):
+                self.tag = tag
+                self.results = {"stale": tag}
+                self.atoms = "old"
+                self.z_table = type("Z", (), {"zs": [29]})()
+
+            def reset(self):
+                self.results = {}
+                self.atoms = None
+
+        c_a, c_b, c_c = DummyCalc("a"), DummyCalc("b"), DummyCalc("c")
+        worker._NEURAL_CACHE[("chgnet", None)] = c_a
+        worker._NEURAL_CACHE[("mace-mp-small", "ckpt1")] = c_b
+        got = worker.calculator("chgnet", None, cu)
+        self.assertIs(got, c_a)
+        self.assertEqual(got.results, {})
+        self.assertIsNone(got.atoms)
+        self.assertEqual(list(worker._NEURAL_CACHE.keys()), [("mace-mp-small", "ckpt1"), ("chgnet", None)])
+        worker._NEURAL_CACHE.clear()
+
 
 @unittest.skipUnless(os.environ.get("MOLASTRIA_MATERIALS_PYTHON") and os.environ.get("MOLASTRIA_MACE_MP_MODEL"),
                      "Set worker and checkpoint paths to test real ML potentials.")

@@ -848,6 +848,9 @@ AUX_LANES = frozenset({"mace", "aimnet", "molnextr", "decimer", "dbcata"})
 
 
 def release_aux(backend):
+    if isinstance(backend, mb.MaterialsBackend):
+        backend.release()
+        return
     # Only the child we launched. Each JSON-lines worker exits on EOF.
     proc, backend.proc = backend.proc, None
     if proc is None:
@@ -895,11 +898,14 @@ class Service:
         threading.Thread(target=self.load, daemon=True).start()
 
     def close(self):
+        backend = self.backends.get("materials")
+        if backend is not None and hasattr(backend, "close"):
+            backend.close()
         with self.save_lock:
             self.cache_store.close()
 
     def probe_backend(self, lane, make):
-        if not self.low_memory or lane not in AUX_LANES:
+        if not getattr(self, "low_memory", False) or (lane not in AUX_LANES and lane != "materials"):
             return make()
         # Test the real checkpoint before advertising readiness, but keep only the adapter when idle.
         with self.aux_slot:
@@ -909,13 +915,18 @@ class Service:
 
     @contextmanager
     def task_slot(self, lane):
-        if not self.low_memory or (lane not in AUX_LANES and lane != "materials"):
+        if not getattr(self, "low_memory", False) or (lane not in AUX_LANES and lane != "materials"):
             yield
             return
         # This lock never protects queue state. Polling and unrelated lanes stay responsive.
         with self.aux_slot:
             if lane == "materials":
-                yield
+                backend = self.backends.get("materials")
+                try:
+                    yield
+                finally:
+                    if backend is not None:
+                        release_aux(backend)
                 return
             backend = self.backends[lane]
             try:
@@ -1039,12 +1050,24 @@ class Service:
         if not self.materials_python:
             self.errors["materials"] = "no materials environment (start with --materials-python)"
             return
+        old = self.backends.get("materials")
         try:
-            ids = mb.fingerprints(self.materials_python, self.mace_mp_model)
-            if self.fake:  # exercise ASE in its own subprocess, never pretend EMT came from a learned potential
-                ids = {k: v for k, v in ids.items() if k == "crystal-emt"}
+            def make():
+                backend = mb.MaterialsBackend(self.materials_python, self.mace_mp_model)
+                ids = backend.probe()
+                if self.fake:  # exercise ASE in its own subprocess, never pretend EMT came from a learned potential
+                    ids = {k: v for k, v in ids.items() if k == "crystal-emt"}
+                    backend.fingerprints = ids
+                return backend
+
+            backend = self.probe_backend("materials", make)
+            ids = backend.fingerprints
             if ids:
-                self.backends["materials"] = ids
+                self.backends["materials"] = backend
+                if old is not None and old is not backend and hasattr(old, "close"):
+                    old.close()
+            else:
+                backend.close()
             for mid, m in MODELS.items():
                 if m["lane"] == "materials" and mid not in ids:
                     self.errors[mid] = f"{m['name']} is missing its dependencies or local checkpoint"
@@ -1070,7 +1093,8 @@ class Service:
         if lane == "quacc":  # one lane, three engines: Psi4 or GFN2 may be missing while EMT works
             return lane in self.backends and self.backends[lane].ready(model)
         if lane == "materials":
-            return model in self.backends.get(lane, {})
+            backend = self.backends.get(lane)
+            return backend is not None and backend.ready(model)
         return lane in self.backends
 
     def calculator(self, model, capture_properties=False):
@@ -1196,8 +1220,9 @@ class Service:
             r = pb.run_phonon(prm, self.periodic_calculator(model), budget, MODELS[model]["name"], MODELS[model]["elements"])
         elif job == "crystal":
             budget.progress(0, 1, MODELS[model]["name"])
-            r = mb.run(model, prm, self.materials_python, self.mace_mp_model, budget.limit)
-            if r["model"] != model or r["provenance"]["fingerprint"] != self.backends["materials"][model]:
+            backend = self.backends["materials"]
+            r = backend.run(model, prm, budget.limit)
+            if r["model"] != model or r["provenance"]["fingerprint"] != backend.fingerprints[model]:
                 raise RuntimeError("materials model changed, restart the service before running again")
             budget.progress(1, 1, MODELS[model]["name"])
         elif job == "adsgen":
@@ -1377,7 +1402,7 @@ class Service:
         elif job == "crystal":
             if charge_spin(0, lambda q: 1) != (0, 1):
                 raise BadRequest("crystal takes neutral structures only (charge 0, spin 1)")
-            spec.update(charge=0, spin=1, input=self.backends["materials"][model])
+            spec.update(charge=0, spin=1, input=self.backends["materials"].fingerprints[model])
         elif job == "qflow":
             psi4 = model == "quacc-psi4"
             if psi4:
