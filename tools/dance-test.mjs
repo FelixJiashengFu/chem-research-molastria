@@ -136,3 +136,417 @@ test('accessibility markup and widget hooks are wired in Particle/Dance', () => 
   assert.match(danceJs, /key:\s*'dance-batch'/);
   assert.match(danceJs, /debounce:\s*1500/);
 });
+
+const plotScript = read('public/dance/plot.js');
+
+function createPlotHarness({ width = 400, height = 300, withRaf = true } = {}) {
+  const ops = [];
+  const stats = { draws: 0, rafScheduled: 0, rafCancelled: 0 };
+  let fillStyle = '';
+  let strokeStyle = '';
+  let lineWidth = 1;
+  let globalAlpha = 1;
+  const g = {
+    setTransform() {},
+    clearRect() {
+      stats.draws++;
+      ops.push({ op: 'clearRect' });
+    },
+    beginPath() {
+      ops.push({ op: 'beginPath' });
+    },
+    moveTo(x, y) {
+      ops.push({ op: 'moveTo', x, y });
+    },
+    lineTo(x, y) {
+      ops.push({ op: 'lineTo', x, y });
+    },
+    arc(x, y, r, s, e) {
+      ops.push({ op: 'arc', x, y, r, s, e });
+    },
+    fill() {
+      ops.push({ op: 'fill', fillStyle, globalAlpha });
+    },
+    stroke() {
+      ops.push({ op: 'stroke', strokeStyle, lineWidth });
+    },
+    get fillStyle() {
+      return fillStyle;
+    },
+    set fillStyle(v) {
+      fillStyle = v;
+      ops.push({ op: 'fillStyle', value: v });
+    },
+    get strokeStyle() {
+      return strokeStyle;
+    },
+    set strokeStyle(v) {
+      strokeStyle = v;
+    },
+    get lineWidth() {
+      return lineWidth;
+    },
+    set lineWidth(v) {
+      lineWidth = v;
+    },
+    get globalAlpha() {
+      return globalAlpha;
+    },
+    set globalAlpha(v) {
+      globalAlpha = v;
+      ops.push({ op: 'globalAlpha', value: v });
+    },
+  };
+  const listeners = {};
+  const canvas = {
+    clientWidth: width,
+    clientHeight: height,
+    width: 0,
+    height: 0,
+    getContext() {
+      return g;
+    },
+    addEventListener(type, fn) {
+      (listeners[type] ||= []).push(fn);
+    },
+    setPointerCapture() {},
+  };
+  let resizeCb = null;
+  let rafQueue = [];
+  let nextRafId = 1;
+  const sandbox = {
+    window: {},
+    devicePixelRatio: 1,
+    ResizeObserver: class {
+      constructor(cb) {
+        resizeCb = cb;
+      }
+      observe() {}
+    },
+  };
+  if (withRaf) {
+    sandbox.requestAnimationFrame = (fn) => {
+      stats.rafScheduled++;
+      const id = nextRafId++;
+      rafQueue.push({ id, fn });
+      return id;
+    };
+    sandbox.cancelAnimationFrame = (id) => {
+      const before = rafQueue.length;
+      rafQueue = rafQueue.filter((item) => item.id !== id);
+      if (rafQueue.length < before) stats.rafCancelled++;
+    };
+  }
+  runInNewContext(plotScript, sandbox);
+  const viewer = sandbox.window.DancePlot.viewer(canvas);
+  return {
+    viewer,
+    canvas,
+    ops,
+    stats,
+    listeners,
+    triggerResize() {
+      if (resizeCb) resizeCb();
+    },
+    flushRaf() {
+      const queued = rafQueue;
+      rafQueue = [];
+      for (const item of queued) item.fn();
+    },
+    pendingRafCount() {
+      return rafQueue.length;
+    },
+    resetTracking() {
+      ops.length = 0;
+      stats.draws = 0;
+      stats.rafScheduled = 0;
+      stats.rafCancelled = 0;
+    },
+  };
+}
+
+test('DancePlot.viewer batches 2D particles by species and emits one batched highlight path', () => {
+  const h = createPlotHarness({ width: 400, height: 300 });
+  const frame = {
+    points: [
+      [[2, 2, 0], 0],
+      [[4, 2, 0], 1],
+      [[6, 2, 0], 0],
+      [[8, 2, 0], 1],
+      [[5, 5, 0], 0],
+      [[500, 500, 0], 0], // off-screen, should be culled
+    ],
+    bonds: [],
+    species: ['C', 'O'],
+    colors: ['71c4c2', 'ff7865'],
+    box: [10, 10, 10],
+    d3: false,
+    molecule: false,
+  };
+  h.viewer.show(frame, true);
+
+  const alphaWrites = h.ops.filter((o) => o.op === 'globalAlpha');
+  assert.equal(alphaWrites.length, 1);
+  assert.equal(alphaWrites[0].value, 1);
+
+  const fills = h.ops.filter((o) => o.op === 'fill');
+  // 2 species body fills + 1 batched highlight fill (r = 8 > 2.9)
+  assert.equal(fills.length, 3);
+  assert.equal(fills[0].fillStyle, '#71c4c2');
+  assert.equal(fills[1].fillStyle, '#ff7865');
+  assert.equal(fills[2].fillStyle, '#ffffff78');
+
+  // Every arc in batched 2D paths must be immediately preceded by moveTo(x + r, y)
+  const arcs = [];
+  for (let i = 0; i < h.ops.length; i++) {
+    if (h.ops[i].op === 'arc') {
+      const prev = h.ops[i - 1];
+      assert.equal(prev.op, 'moveTo');
+      assert.ok(Math.abs(prev.x - (h.ops[i].x + h.ops[i].r)) < 1e-9);
+      assert.ok(Math.abs(prev.y - h.ops[i].y) < 1e-9);
+      arcs.push(h.ops[i]);
+    }
+  }
+  // 5 visible bodies + 5 visible highlights (1 off-screen culled)
+  assert.equal(arcs.length, 10);
+});
+
+test('DancePlot.viewer preserves 3D depth order, interleaved highlights, and merges small-radius runs', () => {
+  // Part A: large radius (r > 2.9) with interleaved highlights in ascending rotated z order
+  const hLarge = createPlotHarness({ width: 400, height: 300 });
+  const largeFrame = {
+    points: [
+      [[5, 5, 9], 0], // front
+      [[5, 5, 1], 1], // back
+      [[5, 5, 5], 2], // middle
+    ],
+    bonds: [],
+    species: ['C', 'O', 'N'],
+    colors: ['71c4c2', 'ff7865', 'd4b3ff'],
+    box: [10, 10, 10],
+    d3: true,
+    molecule: false,
+  };
+  hLarge.viewer.show(largeFrame, true);
+  const largeFills = hLarge.ops.filter((o) => o.op === 'fill');
+  assert.equal(largeFills.length, 6);
+  // Back -> middle -> front, each followed immediately by its highlight
+  assert.equal(largeFills[0].fillStyle, '#ff7865');
+  assert.equal(largeFills[1].fillStyle, '#ffffff78');
+  assert.equal(largeFills[2].fillStyle, '#d4b3ff');
+  assert.equal(largeFills[3].fillStyle, '#ffffff78');
+  assert.equal(largeFills[4].fillStyle, '#71c4c2');
+  assert.equal(largeFills[5].fillStyle, '#ffffff78');
+  assert.ok(largeFills[0].globalAlpha <= largeFills[2].globalAlpha);
+  assert.ok(largeFills[2].globalAlpha <= largeFills[4].globalAlpha);
+
+  // Part B: small radius (r <= 2.9) consecutive particles with identical style & alpha=1 merge into one path
+  const hSmall = createPlotHarness({ width: 200, height: 200 });
+  const pts = [];
+  for (let i = 0; i < 900; i++) {
+    // Near the front-top-right corner (10, 10, 10), rotated z/extent > 0.42 so alpha clamps to 1 and r <= 2.9
+    pts.push([[9.8 + (i % 10) * 0.01, 9.8 + Math.floor(i / 100) * 0.01, 9.9], 0]);
+  }
+  hSmall.viewer.show(
+    {
+      points: pts,
+      bonds: [],
+      species: ['C'],
+      colors: ['71c4c2'],
+      box: [10, 10, 10],
+      d3: true,
+      molecule: false,
+    },
+    true,
+  );
+  const smallFills = hSmall.ops.filter((o) => o.op === 'fill');
+  const smallArcs = hSmall.ops.filter((o) => o.op === 'arc');
+  const smallStyleWrites = hSmall.ops.filter((o) => o.op === 'fillStyle');
+  assert.equal(smallArcs.length, 900);
+  assert.equal(smallFills.length, 1, 'consecutive same-style alpha=1 r<=2.9 particles should merge');
+  assert.equal(smallStyleWrites.length, 1, 'redundant fillStyle writes should be skipped');
+});
+
+test('DancePlot.viewer aligns bonds with projected particle coordinates before 3D depth sorting', () => {
+  const h = createPlotHarness({ width: 400, height: 300 });
+  const frame = {
+    points: [
+      [[8, 7, 9], 0], // idx 0 (front)
+      [[2, 3, 1], 1], // idx 1 (back)
+      [[3, 8, 6], 2], // idx 2 (mid-front)
+      [[7, 2, 3], 3], // idx 3 (mid-back)
+    ],
+    bonds: [
+      [0, 1],
+      [2, 3],
+    ],
+    species: ['C', 'O', 'N', 'S'],
+    colors: ['71c4c2', 'ff7865', 'd4b3ff', 'f5cf71'],
+    box: [10, 10, 10],
+    d3: true,
+    molecule: true,
+  };
+  h.viewer.show(frame, true);
+
+  // Extract bond segments (drawn before particle fills)
+  const bondStrokeIdx = h.ops.findIndex((o) => o.op === 'stroke');
+  assert.ok(bondStrokeIdx > 0);
+  const bondSegments = [];
+  for (let i = 0; i < bondStrokeIdx; i++) {
+    if (h.ops[i].op === 'moveTo' && h.ops[i + 1]?.op === 'lineTo') {
+      bondSegments.push([
+        [h.ops[i].x, h.ops[i].y],
+        [h.ops[i + 1].x, h.ops[i + 1].y],
+      ]);
+    }
+  }
+  assert.equal(bondSegments.length, 2);
+
+  // Map each particle's rendered body arc center by species color
+  const colorToCenter = new Map();
+  let lastArc = null;
+  for (let i = bondStrokeIdx + 1; i < h.ops.length; i++) {
+    if (h.ops[i].op === 'arc') lastArc = h.ops[i];
+    if (h.ops[i].op === 'fill' && h.ops[i].fillStyle !== '#ffffff78') {
+      colorToCenter.set(h.ops[i].fillStyle, [lastArc.x, lastArc.y]);
+    }
+  }
+  const c0 = colorToCenter.get('#71c4c2');
+  const c1 = colorToCenter.get('#ff7865');
+  const c2 = colorToCenter.get('#d4b3ff');
+  const c3 = colorToCenter.get('#f5cf71');
+  assert.ok(Math.abs(bondSegments[0][0][0] - c0[0]) < 1e-9);
+  assert.ok(Math.abs(bondSegments[0][0][1] - c0[1]) < 1e-9);
+  assert.ok(Math.abs(bondSegments[0][1][0] - c1[0]) < 1e-9);
+  assert.ok(Math.abs(bondSegments[0][1][1] - c1[1]) < 1e-9);
+  assert.ok(Math.abs(bondSegments[1][0][0] - c2[0]) < 1e-9);
+  assert.ok(Math.abs(bondSegments[1][0][1] - c2[1]) < 1e-9);
+  assert.ok(Math.abs(bondSegments[1][1][0] - c3[0]) < 1e-9);
+  assert.ok(Math.abs(bondSegments[1][1][1] - c3[1]) < 1e-9);
+});
+
+test('DancePlot.viewer coalesces 20 pointermove events into one rAF draw and cancels on show/reset', () => {
+  const frame = {
+    points: [
+      [[2, 3, 4], 0],
+      [[8, 7, 6], 1],
+    ],
+    bonds: [[0, 1]],
+    species: ['C', 'O'],
+    colors: ['71c4c2', 'ff7865'],
+    box: [10, 10, 10],
+    d3: true,
+    molecule: false,
+  };
+  const h = createPlotHarness({ width: 400, height: 300, withRaf: true });
+  h.viewer.show(frame, true);
+  h.resetTracking();
+
+  // 20 pointermove events during a drag burst
+  h.listeners.pointerdown[0]({ clientX: 100, clientY: 100, pointerId: 1 });
+  for (let i = 1; i <= 20; i++) {
+    h.listeners.pointermove[0]({ clientX: 100 + i * 5, clientY: 100 + i * 2 });
+  }
+  assert.equal(h.stats.draws, 0, 'pointermove should not draw synchronously when rAF exists');
+  assert.equal(h.stats.rafScheduled, 1, '20 pointermove events should schedule only 1 rAF');
+  assert.equal(h.pendingRafCount(), 1);
+
+  h.flushRaf();
+  assert.equal(h.stats.draws, 1, 'flushing rAF should perform exactly 1 draw');
+  const coalescedArcs = h.ops.filter((o) => o.op === 'arc').map((a) => [a.x, a.y]);
+
+  // Verify accumulated delta matches a single drag of (+100, +40)
+  const hRef = createPlotHarness({ width: 400, height: 300, withRaf: true });
+  hRef.viewer.show(frame, true);
+  hRef.resetTracking();
+  hRef.listeners.pointerdown[0]({ clientX: 100, clientY: 100, pointerId: 1 });
+  hRef.listeners.pointermove[0]({ clientX: 200, clientY: 140 });
+  hRef.flushRaf();
+  const refArcs = hRef.ops.filter((o) => o.op === 'arc').map((a) => [a.x, a.y]);
+  assert.equal(coalescedArcs.length, refArcs.length);
+  for (let i = 0; i < coalescedArcs.length; i++) {
+    assert.ok(Math.abs(coalescedArcs[i][0] - refArcs[i][0]) < 1e-9);
+    assert.ok(Math.abs(coalescedArcs[i][1] - refArcs[i][1]) < 1e-9);
+  }
+
+  // show() cancels pending rAF and draws immediately
+  h.resetTracking();
+  h.listeners.pointermove[0]({ clientX: 210, clientY: 145 });
+  assert.equal(h.pendingRafCount(), 1);
+  h.viewer.show(frame, false);
+  assert.equal(h.stats.rafCancelled, 1);
+  assert.equal(h.pendingRafCount(), 0);
+  assert.equal(h.stats.draws, 1);
+  h.flushRaf();
+  assert.equal(h.stats.draws, 1);
+
+  // reset() cancels pending rAF and draws immediately
+  h.resetTracking();
+  h.listeners.pointermove[0]({ clientX: 220, clientY: 150 });
+  assert.equal(h.pendingRafCount(), 1);
+  h.viewer.reset();
+  assert.equal(h.stats.rafCancelled, 1);
+  assert.equal(h.pendingRafCount(), 0);
+  assert.equal(h.stats.draws, 1);
+
+  // ResizeObserver coalesces multiple notifications into 1 rAF draw
+  h.resetTracking();
+  h.triggerResize();
+  h.triggerResize();
+  h.triggerResize();
+  assert.equal(h.stats.draws, 0);
+  assert.equal(h.stats.rafScheduled, 1);
+  h.flushRaf();
+  assert.equal(h.stats.draws, 1);
+
+  // Fallback to synchronous draw when requestAnimationFrame is unavailable
+  const hNoRaf = createPlotHarness({ width: 400, height: 300, withRaf: false });
+  hNoRaf.viewer.show(frame, true);
+  hNoRaf.resetTracking();
+  hNoRaf.listeners.pointerdown[0]({ clientX: 10, clientY: 10, pointerId: 1 });
+  hNoRaf.listeners.pointermove[0]({ clientX: 20, clientY: 15 });
+  assert.equal(hNoRaf.stats.draws, 1);
+});
+
+test('DancePlot.viewer handles empty points, zero canvas size, and growing buffers', () => {
+  // Zero canvas size
+  const hZero = createPlotHarness({ width: 0, height: 300 });
+  hZero.viewer.show(
+    { points: [[[1, 1, 0], 0]], bonds: [], species: ['C'], colors: ['71c4c2'], box: [10, 10, 10], d3: false },
+    true,
+  );
+  assert.equal(hZero.stats.draws, 0);
+
+  // Empty points
+  const h = createPlotHarness({ width: 400, height: 300 });
+  h.viewer.show(
+    { points: [], bonds: [], species: ['C'], colors: ['71c4c2'], box: [10, 10, 10], d3: false, molecule: false },
+    true,
+  );
+  assert.equal(h.stats.draws, 1);
+  assert.equal(h.ops.filter((o) => o.op === 'arc').length, 0);
+
+  // Grow buffer from 3 -> 50 -> 5 particles
+  const makePts = (n) => Array.from({ length: n }, (_, i) => [[(i % 10) + 0.5, Math.floor(i / 10) + 0.5, 0], i % 2]);
+  for (const count of [3, 50, 5]) {
+    h.resetTracking();
+    h.viewer.show(
+      {
+        points: makePts(count),
+        bonds: [],
+        species: ['C', 'H'],
+        colors: ['71c4c2', 'eeeae3'],
+        box: [10, 10, 10],
+        d3: false,
+        molecule: false,
+      },
+      false,
+    );
+    const bodyFills = h.ops.filter((o) => o.op === 'fill' && o.fillStyle !== '#ffffff78');
+    assert.equal(bodyFills.length, 2);
+    // Count body arcs before the highlight fillStyle write
+    const hlIdx = h.ops.findIndex((o) => o.op === 'fillStyle' && o.value === '#ffffff78');
+    const bodyArcs = (hlIdx === -1 ? h.ops : h.ops.slice(0, hlIdx)).filter((o) => o.op === 'arc');
+    assert.equal(bodyArcs.length, count);
+  }
+});

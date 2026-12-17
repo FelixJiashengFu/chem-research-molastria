@@ -267,22 +267,26 @@ async function testDftInteractive(browser, baseUrl) {
   await ctx.route(/^https?:\/\/(?!127\.0\.0\.1|localhost)/, (r) => r.abort());
   const page = await ctx.newPage();
 
-  await page.goto(baseUrl + '/dft/history/app/index.html', { waitUntil: 'domcontentloaded' });
-  await page.waitForTimeout(500);
-  const mismatch = await page.evaluate(() => {
-    const btns = [...document.querySelectorAll('button.nd')];
-    const bad = [];
-    for (const b of btns) {
-      const visible = (b.innerText || b.textContent || '').replace(/\s+/g, ' ').trim();
-      const aria = (b.getAttribute('aria-label') || '').replace(/\s+/g, ' ').trim();
-      if (!aria || !aria.toLowerCase().includes(visible.toLowerCase())) {
-        bad.push({ visible, aria });
+  for (const lang of ['zh', 'en', 'de', 'ja', 'ru', 'fr']) {
+    await page.goto(`${baseUrl}/dft/history/app/index.html?lang=${lang}`, { waitUntil: 'domcontentloaded' });
+    await page.waitForTimeout(400);
+    const mismatch = await page.evaluate(() => {
+      const btns = [...document.querySelectorAll('button.nd')];
+      const bad = [];
+      for (const b of btns) {
+        const inner = (b.innerText || '').replace(/\s+/g, ' ').trim();
+        const text = (b.textContent || '').replace(/\s+/g, ' ').trim();
+        const aria = (b.getAttribute('aria-label') || '').replace(/\s+/g, ' ').trim();
+        const ariaLower = aria.toLowerCase();
+        if (!aria || !text || !ariaLower.startsWith(text.toLowerCase()) || (inner && !ariaLower.startsWith(inner.toLowerCase()))) {
+          bad.push({ inner, text, aria });
+        }
       }
-    }
-    return { total: btns.length, bad };
-  });
-  assert.ok(mismatch.total >= 40, `Expected >=40 DFT timeline node buttons, got ${mismatch.total}`);
-  assert.deepEqual(mismatch.bad, [], `WCAG 2.5.3 Label in Name mismatch in DFT history: ${JSON.stringify(mismatch.bad)}`);
+      return { total: btns.length, bad };
+    });
+    assert.equal(mismatch.total, 49, `Expected 49 DFT timeline node buttons (${lang}), got ${mismatch.total}`);
+    assert.deepEqual(mismatch.bad, [], `WCAG 2.5.3 Label in Name mismatch in DFT history (${lang}): ${JSON.stringify(mismatch.bad)}`);
+  }
 
   await ctx.close();
 }
@@ -292,19 +296,37 @@ async function testNmriumInteractive(browser, baseUrl) {
   await ctx.route(/^https?:\/\/(?!127\.0\.0\.1|localhost)/, (r) => r.abort());
   const page = await ctx.newPage();
 
-  // Check vendored app controls all have accessible names
+  // Check vendored app controls all have accessible names and satisfy Label in Name
   await page.goto(baseUrl + '/nmr/nmrium/app/index.html', { waitUntil: 'domcontentloaded' });
   await page.waitForTimeout(2500);
-  const unlabeled = await page.evaluate(() => {
+  const check = await page.evaluate(() => {
     const els = [...document.querySelectorAll('button, [role="button"]')];
-    return els.filter((el) => {
+    let unlabeled = 0;
+    const mismatches = [];
+    for (const el of els) {
       const style = window.getComputedStyle(el);
-      if (style.display === 'none' || style.visibility === 'hidden') return false;
-      const name = (el.getAttribute('aria-label') || el.textContent || el.getAttribute('title') || '').trim();
-      return !name;
-    }).length;
+      if (style.display === 'none' || style.visibility === 'hidden') continue;
+      const aria = (el.getAttribute('aria-label') || '').replace(/\s+/g, ' ').trim();
+      const text = (el.textContent || '').replace(/\s+/g, ' ').trim();
+      const inner = (el.innerText || '').replace(/\s+/g, ' ').trim();
+      const title = (el.getAttribute('title') || '').replace(/\s+/g, ' ').trim();
+      const name = aria || text || title;
+      if (!name) unlabeled++;
+      if (text) {
+        if (el.getAttribute('data-molastria-a11y-label') === '1') {
+          mismatches.push({ reason: 'stale-synthetic-attr', text, aria });
+        } else if (aria) {
+          const ariaLower = aria.toLowerCase();
+          if (!ariaLower.includes(text.toLowerCase()) || (inner && !ariaLower.includes(inner.toLowerCase()))) {
+            mismatches.push({ reason: 'label-content-name-mismatch', text, inner, aria });
+          }
+        }
+      }
+    }
+    return { unlabeled, mismatches };
   });
-  assert.equal(unlabeled, 0, `NMRium should have 0 unlabeled buttons, found ${unlabeled}`);
+  assert.equal(check.unlabeled, 0, `NMRium should have 0 unlabeled buttons, found ${check.unlabeled}`);
+  assert.deepEqual(check.mismatches, [], `WCAG 2.5.3 Label in Name mismatch in NMRium: ${JSON.stringify(check.mismatches)}`);
 
   // Check outer wrapper exposes live summary region
   await page.goto(baseUrl + '/nmr/nmrium/index.html', { waitUntil: 'domcontentloaded' });

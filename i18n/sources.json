@@ -5697,7 +5697,8 @@
   "pro/success.html"
  ],
  "接下来": [
-  "pro/success.html"
+  "pro/success.html",
+  "me/index.html"
  ],
  "Stripe 会把收据发到你在结账页填写的邮箱，请保留，用于报销或退款。": [
   "pro/success.html"
@@ -8907,7 +8908,8 @@
   "shared-nav.js"
  ],
  "我的学习": [
-  "shared-nav.js"
+  "shared-nav.js",
+  "me/index.html"
  ],
  "连续打卡、每周目标和各栏目的进度汇在一页": [
   "shared-nav.js"
@@ -20584,5 +20586,41 @@
  ],
  "请在 params.structure 中提交 POSCAR 或 CIF，不要附上 SMILES 或 XYZ": [
   "deploy/account-worker.js"
+ ],
+ "我的学习 · 连续打卡、每周目标和各栏目进度 · MolAstria": [
+  "me/index.html"
+ ],
+ "MolAstria 我的学习：研习台、复习卡片、公式题、过关自测和游乐场的进度汇在一页，连续学习天数、每周目标和最近半年的学习热力图。记录存在这台设备的浏览器里，打开云同步就跟着账号走。": [
+  "me/index.html"
+ ],
+ "研习台、复习卡片、公式题、过关自测和游乐场的进度汇在这一页。每天做一点，连续的天数就会往上走。": [
+  "me/index.html"
+ ],
+ "每周目标": [
+  "me/index.html"
+ ],
+ "一周里想学几天？学一点就算：答一道题、复习一张卡、读一章手册都行。": [
+  "me/index.html"
+ ],
+ "最近半年": [
+  "me/index.html"
+ ],
+ "少": [
+  "me/index.html"
+ ],
+ "多": [
+  "me/index.html"
+ ],
+ "最近 30 天做了什么": [
+  "me/index.html"
+ ],
+ "各栏目": [
+  "me/index.html"
+ ],
+ "连续天数和本周目标": [
+  "me/index.html"
+ ],
+ "每周学几天": [
+  "me/index.html"
  ]
 }

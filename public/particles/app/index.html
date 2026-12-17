@@ -102,6 +102,102 @@
 
     <script>
         (async function () {
+            const nativeRAF = window.requestAnimationFrame.bind(window);
+            const nativeCAF = window.cancelAnimationFrame.bind(window);
+
+            function readInitialPaused() {
+                if (document.documentElement.dataset.motion === "off") return true;
+                try {
+                    if (window.parent && window.parent !== window && window.parent.document && window.parent.document.documentElement.dataset.motion === "off") return true;
+                } catch (_) {}
+                try {
+                    const saved = localStorage.getItem("molastria-motion");
+                    if (saved === "off") return true;
+                    if (saved === "on") return false;
+                } catch (_) {}
+                return !!(window.matchMedia && window.matchMedia("(prefers-reduced-motion: reduce)").matches);
+            }
+
+            let paused = readInitialPaused();
+            let ready = false;
+            let nextId = 1;
+            const pending = new Map();
+            const live = new Map();
+
+            function scheduleNative(id, cb) {
+                const nativeId = nativeRAF(function (ts) {
+                    live.delete(id);
+                    if (paused) {
+                        pending.set(id, cb);
+                        return;
+                    }
+                    cb(ts);
+                });
+                live.set(id, { nativeId: nativeId, cb: cb });
+            }
+
+            window.requestAnimationFrame = function (cb) {
+                const id = nextId++;
+                if (paused) {
+                    pending.set(id, cb);
+                    return id;
+                }
+                scheduleNative(id, cb);
+                return id;
+            };
+
+            window.cancelAnimationFrame = function (id) {
+                pending.delete(id);
+                const entry = live.get(id);
+                if (entry) {
+                    nativeCAF(entry.nativeId);
+                    live.delete(id);
+                }
+            };
+
+            function postState() {
+                try {
+                    if (window.parent && window.parent !== window) {
+                        window.parent.postMessage({ type: "molastria:particles-state", paused: paused, ready: ready }, window.location.origin);
+                    }
+                } catch (_) {}
+            }
+
+            function setPaused(next) {
+                const want = !!next;
+                if (want === paused) {
+                    postState();
+                    return;
+                }
+                paused = want;
+                if (paused) {
+                    for (const [id, entry] of live.entries()) {
+                        nativeCAF(entry.nativeId);
+                        pending.set(id, entry.cb);
+                    }
+                    live.clear();
+                } else {
+                    const queued = Array.from(pending.entries());
+                    pending.clear();
+                    for (const [id, cb] of queued) {
+                        scheduleNative(id, cb);
+                    }
+                }
+                postState();
+            }
+
+            window.addEventListener("message", function (ev) {
+                if (ev.origin !== window.location.origin) return;
+                if (!ev.data || ev.data.type !== "molastria:particles-motion") return;
+                if (typeof ev.data.paused === "boolean") setPaused(ev.data.paused);
+            });
+
+            window.__molastriaParticlesMotion = {
+                get paused() { return paused; },
+                get pendingCount() { return pending.size; },
+                setPaused: setPaused
+            };
+
             const overlay = document.getElementById("status-overlay");
             const title = document.getElementById("status-title");
             const msg = document.getElementById("status-msg");
@@ -115,6 +211,7 @@
             }
 
             if (!navigator.gpu || typeof navigator.gpu.requestAdapter !== "function") {
+                postState();
                 showError(
                     "WebGPU is not available in this browser",
                     "Particle HIVE runs GPU compute shaders via WebGPU. Please open this page in a recent Chromium-based browser (Chrome, Edge, Brave) or Firefox with WebGPU enabled, or run the desktop release."
@@ -126,11 +223,13 @@
             try {
                 adapter = await navigator.gpu.requestAdapter();
             } catch (e) {
+                postState();
                 showError("Could not initialize WebGPU", String(e && e.message || e));
                 return;
             }
 
             if (!adapter) {
+                postState();
                 showError(
                     "No compatible WebGPU adapter found",
                     "Your browser supports WebGPU, but no active GPU adapter was returned. Check hardware acceleration or GPU driver settings, or try the desktop release."
@@ -152,11 +251,13 @@
             const script = document.createElement("script");
             script.src = "particles-demo.js";
             script.onload = function () {
-                requestAnimationFrame(function () {
-                    requestAnimationFrame(function () {
+                nativeRAF(function () {
+                    nativeRAF(function () {
                         booted = true;
+                        ready = true;
                         overlay.classList.add("hidden");
                         setTimeout(function () { overlay.remove(); }, 300);
+                        postState();
                     });
                 });
             };

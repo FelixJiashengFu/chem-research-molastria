@@ -144,7 +144,7 @@ b.no{color:var(--danger)}
   .cd-dl>div{grid-template-columns:minmax(0,1fr);gap:2px}
   .cd-lic tbody th{min-width:160px}
 }
-.cd-preview .button{display:inline-flex;align-items:center;min-height:34px;padding:4px 12px;border:1px solid var(--line-strong);border-radius:8px;background:var(--paper);color:var(--ink);cursor:pointer;font:600 13px var(--font-sans)}
+.cd-preview .button{display:inline-flex;align-items:center;min-height:34px;padding:4px 12px;border:1px solid var(--control-border);border-radius:8px;background:var(--paper);color:var(--ink);cursor:pointer;font:600 13px var(--font-sans)}
 .cd-preview .button:hover{border-color:var(--accent)}
 
 /* 化学信息学（cheminf.js） */
@@ -260,7 +260,7 @@ b.no{color:var(--danger)}
 .qc-table .cd-num{text-align:right;font-variant-numeric:tabular-nums;white-space:nowrap}
 .qc-table .qc-err{color:var(--danger)}
 .qc-table .qc-3d{text-align:right}
-.qc-table .qc-3d .button{min-height:28px;padding:2px 10px;border:1px solid var(--line-strong);border-radius:8px;background:var(--paper);color:var(--ink);cursor:pointer;font:600 12px var(--font-sans)}
+.qc-table .qc-3d .button{min-height:28px;padding:2px 10px;border:1px solid var(--control-border);border-radius:8px;background:var(--paper);color:var(--ink);cursor:pointer;font:600 12px var(--font-sans)}
 .qc-chart{margin-top:12px}
 .qc-svg{width:100%;max-width:560px;height:auto;display:block}
 .qc-svg-l{font:600 13px var(--font-sans);fill:var(--ink)}

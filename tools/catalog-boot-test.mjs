@@ -736,3 +736,266 @@ test('public/app.js rowHTML emits locale-aware .kind-icon glyphs with translate=
   assert.ok(zhHtml.includes('<span class="kind-icon" aria-hidden="true" translate="no"><i class="ico-ext" aria-hidden="true"></i></span>'), 'Chinese unknown icon falls back to ico-ext');
 });
 
+test('public/app.js doExport localizes CSV metadata and filename via ChemI18n, awaits ChemI18n.ready, and keeps Chinese passthrough', async () => {
+  const chunkSandbox = { window: { __CHEM_I18N_CHUNKS__: [] } };
+  vm.runInNewContext(read('public/i18n/en-core.js'), chunkSandbox);
+  vm.runInNewContext(read('public/i18n/en-home.js'), chunkSandbox);
+  const enDict = Object.assign(Object.create(null), ...chunkSandbox.window.__CHEM_I18N_CHUNKS__);
+
+  const createExportHarness = ({ lang = 'en', chemI18n = undefined, bootOnly = false } = {}) => {
+    const makeEl = (id = '', extra = {}) => ({
+      id,
+      tagName: extra.tagName || 'DIV',
+      value: extra.value ?? '',
+      hidden: Boolean(extra.hidden),
+      disabled: false,
+      innerHTML: '',
+      textContent: '',
+      href: '',
+      download: '',
+      dataset: { ...(extra.dataset || {}) },
+      options: extra.options || [],
+      onclick: null,
+      isConnected: true,
+      classList: { add() {}, remove() {}, contains: () => false },
+      setAttribute() {},
+      getAttribute: () => null,
+      removeAttribute() {},
+      hasAttribute: () => false,
+      addEventListener() {},
+      matches: () => false,
+      closest: () => null,
+      focus() {},
+      scrollIntoView() {},
+      showModal() {},
+      close() {},
+      append() {},
+      click() {},
+      ...extra,
+    });
+    const ids = [
+      'result-count', 'saved-count', 'fav-count', 'fav-open', 'results', 'catalog',
+      'catalog-state', 'catalog-state-title', 'catalog-state-desc', 'catalog-state-actions',
+      'catalog-retry', 'catalog-reset', 'empty', 'empty-saved', 'search-next',
+      'next-network', 'next-radar', 'more', 'page-count', 'search', 'collection',
+      'source', 'type', 'sort', 'software-query', 'network-query', 'reset',
+      'empty-reset', 'saved-browse', 'next-ai', 'export', 'details', 'detail-body',
+      'close-details', 'toast', 'stat-total', 'snapshot-date', 'stat-atlas', 'stat-hub', 'merge-note',
+    ];
+    const elements = new Map(ids.map((id) => [id, makeEl(id)]));
+    elements.get('sort').options = [{ value: 'relevance' }];
+    elements.get('sort').value = 'relevance';
+
+    const fullData = {
+      generatedAt: '2026-01-01',
+      stats: { uniqueEntries: 2, atlasEntries: 1, hubEntries: 1, duplicates: 0 },
+      sources: [
+        { id: 'keinsci', name: '计算化学公社', itemCount: 1 },
+        { id: 'sobereva', name: 'Sobereva 博客', itemCount: 1 },
+      ],
+      types: ['tutorial', 'database'],
+      typeCounts: { tutorial: 1, database: 1 },
+      items: [
+        {
+          id: 'item-1',
+          title: 'Gaussian 几何优化中文标题',
+          excerpt: '保留原始中文摘要内容',
+          url: 'https://example.org/tutorial-1',
+          type: 'tutorial',
+          category: '论坛镜像索引',
+          date: '2026-01-02',
+          sourceIds: ['keinsci', 'sobereva'],
+          origins: ['hub'],
+          atlasRecords: [{ number: 12 }, { number: 34 }],
+        },
+        {
+          id: 'item-2',
+          title: 'PubChem 化学数据库',
+          excerpt: '原始摘要不翻译',
+          url: 'https://example.org/db-1',
+          type: 'database',
+          category: '',
+          date: '2026-01-03',
+          sourceIds: ['keinsci'],
+          origins: ['atlas'],
+          atlasRecords: [{ number: 56 }],
+        },
+      ],
+    };
+
+    const downloads = [];
+    const blobs = [];
+    const pendingScripts = [];
+    class FakeBlob {
+      constructor(parts, opts) {
+        this.parts = parts;
+        this.text = parts.join('');
+        this.type = opts?.type || '';
+        blobs.push(this);
+      }
+    }
+    const FakeURL = class extends URL {
+      static createObjectURL(blob) {
+        return `blob:mock-${blobs.indexOf(blob)}`;
+      }
+      static revokeObjectURL() {}
+    };
+
+    const windowObj = {
+      addEventListener() {},
+      ...(chemI18n !== undefined ? { ChemI18n: chemI18n } : {}),
+    };
+    if (bootOnly) {
+      windowObj.CHEMRESEARCH_BOOT = {
+        generatedAt: fullData.generatedAt,
+        stats: fullData.stats,
+        sources: fullData.sources,
+        types: fullData.types,
+        typeCounts: fullData.typeCounts,
+        initialItems: fullData.items.slice(0, 1),
+      };
+    } else {
+      windowObj.CHEMRESEARCH_DATA = fullData;
+    }
+
+    const sandbox = {
+      URL: FakeURL,
+      URLSearchParams,
+      Blob: FakeBlob,
+      CustomEvent: class CustomEvent { constructor(type, init) { this.type = type; this.detail = init?.detail; } },
+      setTimeout: (fn) => { return fn; },
+      clearTimeout() {},
+      dispatchEvent() {},
+      addEventListener() {},
+      location: { search: '', pathname: '/', hash: '' },
+      history: { state: null, replaceState() {} },
+      localStorage: { getItem: () => null, setItem() {} },
+      document: {
+        documentElement: { lang },
+        activeElement: null,
+        head: {
+          append(el) {
+            if (el.tagName === 'SCRIPT') pendingScripts.push(el);
+          },
+        },
+        getElementById: (id) => elements.get(id) || null,
+        createElement: (tag) => {
+          const el = {
+            tagName: tag.toUpperCase(),
+            href: '',
+            download: '',
+            src: '',
+            onload: null,
+            onerror: null,
+            remove() {},
+            click() {
+              if (this.tagName === 'A') {
+                downloads.push({ href: this.href, download: this.download, csv: blobs[blobs.length - 1]?.text || '' });
+              }
+            },
+          };
+          return el;
+        },
+        querySelector: () => null,
+        querySelectorAll: () => [],
+        addEventListener() {},
+      },
+      window: windowObj,
+    };
+    sandbox.globalThis = sandbox;
+    vm.runInNewContext(read('public/app.js'), sandbox);
+    return {
+      clickExport: () => elements.get('export').onclick(),
+      downloads,
+      toastEl: elements.get('toast'),
+      pendingScripts,
+      finishFullLoad: () => {
+        windowObj.CHEMRESEARCH_DATA = fullData;
+        const script = pendingScripts.find((s) => s.src === 'merged-data.js');
+        assert.ok(script, 'merged-data.js script should be requested');
+        script.onload();
+      },
+    };
+  };
+
+  // 1. English mode with real en-core.js + en-home.js translations
+  {
+    const enHarness = createExportHarness({
+      lang: 'en',
+      chemI18n: {
+        lang: 'en',
+        t: (s) => enDict[s] ?? s,
+        ready: Promise.resolve(),
+      },
+    });
+    enHarness.clickExport();
+    await new Promise((r) => setImmediate(r));
+    assert.equal(enHarness.downloads.length, 1);
+    const dl = enHarness.downloads[0];
+    assert.equal(dl.download, 'ChemResearch-resource catalogue.csv');
+    assert.ok(dl.csv.startsWith('\uFEFF'), 'CSV preserves UTF-8 BOM');
+    const lines = dl.csv.slice(1).split('\r\n');
+    assert.equal(lines.length, 3);
+    assert.equal(
+      lines[0],
+      '"Name","Type","Source","Original link","Abstract","Category","Date","Atlas ID"',
+      'English CSV headers are localized',
+    );
+    const tutorialRow = lines.find((l) => l.startsWith('"Gaussian 几何优化中文标题"'));
+    const dbRow = lines.find((l) => l.startsWith('"PubChem 化学数据库"'));
+    assert.equal(
+      tutorialRow,
+      `"Gaussian 几何优化中文标题","${enDict['深度教程']}","${enDict['计算化学公社']} / ${enDict['Sobereva 博客']}","https://example.org/tutorial-1","保留原始中文摘要内容","${enDict['论坛镜像索引']}","2026-01-02","12 / 34"`,
+      'English CSV translates type, multi-source names, and category while preserving raw title, excerpt, URL, date, and Atlas IDs',
+    );
+    assert.equal(
+      dbRow,
+      `"PubChem 化学数据库","${enDict['数据库']}","${enDict['计算化学公社']}","https://example.org/db-1","原始摘要不翻译","","2026-01-03","56"`,
+      'English CSV translates 数据库 via en-core.js and keeps empty category empty',
+    );
+  }
+
+  // 2. ChemI18n.ready deferral (both fullLoaded and bootOnly)
+  {
+    let resolveReady;
+    let dictLoaded = false;
+    const chemI18n = {
+      lang: 'en',
+      t: (s) => (dictLoaded ? (enDict[s] ?? s) : s),
+      ready: new Promise((resolve) => { resolveReady = resolve; }),
+    };
+    const deferred = createExportHarness({ lang: 'en', chemI18n, bootOnly: true });
+    deferred.clickExport();
+    await new Promise((r) => setImmediate(r));
+    assert.equal(deferred.downloads.length, 0, 'export waits for full catalog and ChemI18n.ready');
+
+    deferred.finishFullLoad();
+    await new Promise((r) => setImmediate(r));
+    assert.equal(deferred.downloads.length, 0, 'export still waits while ChemI18n.ready is pending');
+
+    dictLoaded = true;
+    resolveReady();
+    await new Promise((r) => setImmediate(r));
+    assert.equal(deferred.downloads.length, 1, 'export runs once both full catalog and ChemI18n.ready settle');
+    assert.equal(deferred.downloads[0].download, 'ChemResearch-resource catalogue.csv');
+    assert.ok(deferred.downloads[0].csv.includes('"Name","Type","Source","Original link","Abstract","Category","Date","Atlas ID"'));
+  }
+
+  // 3. Chinese passthrough (with identity ChemI18n and without ChemI18n)
+  for (const chemI18n of [{ lang: 'zh', t: (s) => s, ready: Promise.resolve() }, undefined]) {
+    const zhHarness = createExportHarness({ lang: 'zh-CN', chemI18n });
+    zhHarness.clickExport();
+    await new Promise((r) => setImmediate(r));
+    assert.equal(zhHarness.downloads.length, 1);
+    const dl = zhHarness.downloads[0];
+    assert.equal(dl.download, 'ChemResearch-资源目录.csv');
+    const lines = dl.csv.slice(1).split('\r\n');
+    assert.equal(lines[0], '"名称","类型","来源","原文链接","摘要","分类","日期","Atlas编号"');
+    const tutorialRow = lines.find((l) => l.startsWith('"Gaussian 几何优化中文标题"'));
+    assert.equal(
+      tutorialRow,
+      '"Gaussian 几何优化中文标题","深度教程","计算化学公社 / Sobereva 博客","https://example.org/tutorial-1","保留原始中文摘要内容","论坛镜像索引","2026-01-02","12 / 34"',
+    );
+  }
+});
+

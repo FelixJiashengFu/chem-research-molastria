@@ -292,11 +292,13 @@ class Engine:
 
         atoms = self._atoms(s)
         atoms.calc = self.oc20
+        atoms.get_forces()
+        energy_init = float(atoms.get_potential_energy())
         dyn = LBFGS(atoms, logfile=None)
         dyn.run(fmax=fmax, steps=steps)
         forces = atoms.get_forces()  # constrained atoms come back with zero force
         return {"positions": atoms.get_positions(), "energy": float(atoms.get_potential_energy()),
-                "steps": int(dyn.get_number_of_steps()),
+                "energy_init": energy_init, "steps": int(dyn.get_number_of_steps()),
                 "converged": bool(float(np.linalg.norm(forces, axis=1).max()) <= fmax + 1e-9)}
 
 

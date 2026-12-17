@@ -157,6 +157,12 @@
   }
 
   const EMPTY_SET = new Set();
+  function makeObjList() {
+    const a = [null];
+    a.pop();
+    return a;
+  }
+  const EMPTY_TAGS = makeObjList(); // read-only shared empty tags in PACKED_ELEMENTS; do not mutate
   class Doc {
     constructor(i, id, title, excerpt, url, source, sources, type, tags, category, date, metric, authors, official, essay, raw) {
       this.i = i;
@@ -192,8 +198,8 @@
   }
 
   const HAN_FLAGS = new Uint8Array(65536); // bit 1: han1Need, bit 2: han2First, bit 4: han2Second (cleared after each build)
-  const HAN2_TABLE = new Array(4096); // direct-mapped Han bigram lookup (cleared after each build)
-  const TOK_TABLE = new Array(8192); // direct-mapped token lookup (cleared after each build)
+  const HAN2_TABLE = new Array(4096).fill(null); // direct-mapped Han bigram lookup (cleared after each build)
+  const TOK_TABLE = new Array(8192).fill(null); // direct-mapped token lookup (cleared after each build)
   const TOK_COLLISION = {};
   const IS_LATIN = new Uint8Array(128);
   for (let c = 97; c <= 122; c++) IS_LATIN[c] = 1;
@@ -206,7 +212,7 @@
   }
   function addDocTok(tokArr, di, tok) {
     const cur = tokArr[di];
-    if (cur === undefined) tokArr[di] = tok;
+    if (cur === null) tokArr[di] = tok;
     else if (typeof cur === 'string') {
       if (cur !== tok) { const st = new Set(); st.add(cur); st.add(tok); tokArr[di] = st; }
     } else cur.add(tok);
@@ -231,7 +237,7 @@
     const len = s.length;
     let start = -1;
     let h = 0;
-    let cur = undefined;
+    let cur = null;
     for (let i = 0; i < len; i++) {
       const code = s.charCodeAt(i);
       if (code < 128 && IS_LATIN[code] !== 0) {
@@ -239,7 +245,7 @@
         else h = (Math.imul(h, 31) + code) | 0;
       } else if (start >= 0) {
         const entry = TOK_TABLE[h & 8191];
-        if (entry !== undefined) {
+        if (entry !== null) {
           let tok, list;
           if (entry !== TOK_COLLISION) {
             if (i - start === entry.len && s.startsWith(entry.tok, start)) { tok = entry.tok; list = entry.list; }
@@ -248,7 +254,7 @@
             list = tokenDocs.get(tok);
           }
           if (list !== undefined) {
-            if (cur === undefined) cur = tok;
+            if (cur === null) cur = tok;
             else if (typeof cur === 'string') { if (cur !== tok) { const st = new Set(); st.add(cur); st.add(tok); cur = st; } }
             else cur.add(tok);
             if (list[list.length - 1] !== d) list.push(d);
@@ -259,7 +265,7 @@
     }
     if (start >= 0) {
       const entry = TOK_TABLE[h & 8191];
-      if (entry !== undefined) {
+      if (entry !== null) {
         let tok, list;
         if (entry !== TOK_COLLISION) {
           if (len - start === entry.len && s.startsWith(entry.tok, start)) { tok = entry.tok; list = entry.list; }
@@ -268,14 +274,14 @@
           list = tokenDocs.get(tok);
         }
         if (list !== undefined) {
-          if (cur === undefined) cur = tok;
+          if (cur === null) cur = tok;
           else if (typeof cur === 'string') { if (cur !== tok) { const st = new Set(); st.add(cur); st.add(tok); cur = st; } }
           else cur.add(tok);
           if (list[list.length - 1] !== d) list.push(d);
         }
       }
     }
-    if (cur !== undefined) tokArr[di] = cur;
+    if (cur !== null) tokArr[di] = cur;
   }
   function scanHan(s, d, han1Docs, han2Docs) {
     const len = s.length;
@@ -292,8 +298,8 @@
           const c1 = s.charCodeAt(i + 1);
           if ((HAN_FLAGS[c1] & 4) !== 0) {
             const key = (code << 16) | c1;
-            const entry = HAN2_TABLE[key & 4095];
-            if (entry !== undefined) {
+            const entry = HAN2_TABLE[Math.imul(key, 2654435761) >>> 20];
+            if (entry !== null) {
               let list;
               if (entry !== TOK_COLLISION) {
                 if (entry.key === key) list = entry.list;
@@ -307,6 +313,42 @@
       }
     }
   }
+  let activeHitCtx = null;
+  function latinHit(field, set, alias, meta) {
+    const toks = meta.toks;
+    const len = toks.length;
+    if (!len) return false;
+    if (typeof set === 'string') {
+      if (len !== 1 || set !== toks[0]) return false;
+      if (meta.simple) return true;
+      return meta.re.test(field);
+    }
+    if (len === 1) {
+      if (!set.has(toks[0])) return false;
+      if (meta.simple) return true;
+    } else {
+      for (let i = 0; i < len; i++) if (!set.has(toks[i])) return false;
+    }
+    return meta.re.test(field);
+  }
+  function hit(d, field, ent, alias) {
+    if (field === 'tags' && d.autoTags) return d.tagSet.has(alias);
+    const ctx = activeHitCtx;
+    const meta = ctx.aliasMeta.get(alias) || ctx.getAliasMeta(alias);
+    const text = field === 'title' ? d.low.title : field === 'tags' ? d.low.tags : d.low.body;
+    if (meta.han) return text.includes(alias);
+    const tokSet = field === 'title' ? ctx.docTokTitle[d.i] : field === 'tags' ? ctx.docTokTags[d.i] : ctx.docTokBody[d.i];
+    if (tokSet === null || !latinHit(text, tokSet, alias, meta)) return false;
+    const other = OTHER_SENSE[ent.key];
+    if (other) {
+      const rest = text.replace(other, ' ');
+      if (!latinHit(rest, addLatinTokens(rest, new Set()), alias, meta)) return false;
+    }
+    if (!ent.cased) return true;
+    let re = ctx.casedRe.get(ent.name);
+    if (!re) ctx.casedRe.set(ent.name, (re = new RegExp(`(^|[^A-Za-z0-9])${reEscape(ent.name)}($|[^A-Za-z0-9])`)));
+    return re.test(field === 'title' ? d.raw.title : field === 'tags' ? d.raw.tags : d.raw.body);
+  }
 
   function buildItemDocs(items, docs, titleHasHanArr, tagInfo, normCatCache, categories, officialDocs) {
     const excerptCount = new Map();
@@ -318,7 +360,7 @@
     for (let i = 0; i < items.length; i++) {
       const it = items[i];
       const official = it.source === 'resdir' || (it.origins ? it.origins.includes('atlas') : false);
-      const tags = it.tags || [];
+      const tags = it.tags && it.tags.length ? it.tags : EMPTY_TAGS;
       const title = strip(it.title);
       let cleanExcerpt = '';
       let bodyExcerpt = '';
@@ -479,9 +521,9 @@
       docHanMask[di] = mask;
     }
   }
-  function matchEntities(entities, docs, entAliases, entMetas, tagDocs, catDocs, normTagDocs, tokenDocs, han1Docs, han2Docs, docHanMask, docTokTitle, docTokTags, docTokBody, hit) {
+  function matchEntities(entities, docs, entAliases, entMetas, tagDocs, catDocs, normTagDocs, tokenDocs, han1Docs, han2Docs, docHanMask, docTokTitle, docTokTags, docTokBody) {
     const poolSeen = new Int32Array(docs.length);
-    const pool = [];
+    const pool = makeObjList();
     for (let ei = 0; ei < entities.length; ei++) {
       const ent = entities[ei];
       const aliases = entAliases[ei];
@@ -558,7 +600,7 @@
               const m = metas[ai];
               if (m.han) {
                 if (titleHasHan && lt.includes(aliases[ai])) { w = 3; break; }
-              } else if (titleTok !== undefined) {
+              } else if (titleTok !== null) {
                 const t0 = m.toks[0];
                 if (t0 !== undefined && (titleTokStr !== null ? titleTokStr === t0 : titleTok.has(t0))) {
                   if ((entSimpleOk && m.simple) || hit(d, 'title', ent, aliases[ai])) { w = 3; break; }
@@ -581,7 +623,7 @@
                 const m = metas[ai];
                 if (m.han) {
                   if (tagsHasHan && ltg.includes(aliases[ai])) { w = 2; break; }
-                } else if (tagsTok !== undefined) {
+                } else if (tagsTok !== null) {
                   const t0 = m.toks[0];
                   if (t0 !== undefined && (tagsTokStr !== null ? tagsTokStr === t0 : tagsTok.has(t0))) {
                     if ((entSimpleOk && m.simple) || hit(d, 'tags', ent, aliases[ai])) { w = 2; break; }
@@ -599,7 +641,7 @@
               const m = metas[ai];
               if (m.han) {
                 if (bodyHasHan && lb.includes(aliases[ai])) { w = 1; break; }
-              } else if (bodyTok !== undefined) {
+              } else if (bodyTok !== null) {
                 const t0 = m.toks[0];
                 if (t0 !== undefined && (bodyTokStr !== null ? bodyTokStr === t0 : bodyTok.has(t0))) {
                   if ((entSimpleOk && m.simple) || hit(d, 'body', ent, aliases[ai])) { w = 1; break; }
@@ -635,9 +677,9 @@
     const tagInfo = new Map();
     const normCatCache = new Map();
     const categories = new Set();
-    const officialDocs = [];
+    const officialDocs = makeObjList();
     const totalDocs = data.items.length + guides.length;
-    const docs = new Array(totalDocs);
+    const docs = new Array(totalDocs).fill(null);
     const titleHasHanArr = new Uint8Array(totalDocs);
     buildItemDocs(data.items, docs, titleHasHanArr, tagInfo, normCatCache, categories, officialDocs);
     for (let k = 0; k < guides.length; k++) {
@@ -648,7 +690,7 @@
       const fullTitle = `说明讲解手册 · ${String(k + 1).padStart(2, '0')} ${g.title}`;
       const d = new Doc(
         idx, 'guide:' + g.id, fullTitle, lead,
-        '../manual/index.html#' + g.id, 'handbook', ['handbook'], 'handbook', [], '说明讲解手册',
+        '../manual/index.html#' + g.id, 'handbook', ['handbook'], 'handbook', EMPTY_TAGS, '说明讲解手册',
         '', '', '', false, false, { title: g.title, tags: '', body: bodyStr },
       );
       d.low = { title: norm(g.title), tags: '', body: !bodyStr ? '' : !NEED_NFKC.test(bodyStr) ? bodyStr.toLowerCase() : normNfkcClean(bodyStr) };
@@ -753,40 +795,6 @@
       aliasMeta.set(alias, meta);
       return meta;
     }
-    function latinHit(field, set, alias, meta = getAliasMeta(alias)) {
-      const toks = meta.toks;
-      const len = toks.length;
-      if (!len) return false;
-      if (typeof set === 'string') {
-        if (len !== 1 || set !== toks[0]) return false;
-        if (meta.simple) return true;
-        return meta.re.test(field);
-      }
-      if (len === 1) {
-        if (!set.has(toks[0])) return false;
-        if (meta.simple) return true;
-      } else {
-        for (let i = 0; i < len; i++) if (!set.has(toks[i])) return false;
-      }
-      return meta.re.test(field);
-    }
-    function hit(d, field, ent, alias) {
-      if (field === 'tags' && d.autoTags) return d.tagSet.has(alias);
-      const meta = aliasMeta.get(alias) || getAliasMeta(alias);
-      const text = field === 'title' ? d.low.title : field === 'tags' ? d.low.tags : d.low.body;
-      if (meta.han) return text.includes(alias);
-      const tokSet = field === 'title' ? docTokTitle[d.i] : field === 'tags' ? docTokTags[d.i] : docTokBody[d.i];
-      if (!tokSet || !latinHit(text, tokSet, alias, meta)) return false;
-      const other = OTHER_SENSE[ent.key];
-      if (other) {
-        const rest = text.replace(other, ' ');
-        if (!latinHit(rest, addLatinTokens(rest, new Set()), alias, meta)) return false;
-      }
-      if (!ent.cased) return true;
-      let re = casedRe.get(ent.name);
-      if (!re) casedRe.set(ent.name, (re = new RegExp(`(^|[^A-Za-z0-9])${reEscape(ent.name)}($|[^A-Za-z0-9])`)));
-      return re.test(field === 'title' ? d.raw.title : field === 'tags' ? d.raw.tags : d.raw.body);
-    }
     const tokenDocs = new Map();
     const tagDocs = new Map();
     const catDocs = new Map();
@@ -801,127 +809,132 @@
     let hasTokens = false;
     const registerHan2 = (key) => {
       if (han2Docs.has(key)) return;
-      const list = [];
+      const list = makeObjList();
       han2Docs.set(key, list);
-      const slot = key & 4095;
-      if (HAN2_TABLE[slot] === undefined) {
+      const slot = Math.imul(key, 2654435761) >>> 20;
+      if (HAN2_TABLE[slot] === null) {
         HAN2_TABLE[slot] = { key, list };
         touchedHan2Slots.push(slot);
       } else {
         HAN2_TABLE[slot] = TOK_COLLISION;
       }
     };
-    const entAliases = new Array(entities.length);
-    const entMetas = new Array(entities.length);
-    for (let ei = 0; ei < entities.length; ei++) {
-      const ent = entities[ei];
-      if ((ent.kind === 'topic' || ent.kind === 'category') && !tagDocs.has(ent.name)) tagDocs.set(ent.name, []);
-      if (ent.kind === 'category' && !catDocs.has(ent.name)) catDocs.set(ent.name, []);
-      if (ent.cased && !casedRe.has(ent.name)) {
-        casedRe.set(ent.name, new RegExp(`(^|[^A-Za-z0-9])${reEscape(ent.name)}($|[^A-Za-z0-9])`));
-      }
-      const list = [...ent.aliases];
-      const metas = new Array(list.length);
-      entAliases[ei] = list;
-      entMetas[ei] = metas;
-      for (let ai = 0; ai < list.length; ai++) {
-        const a = list[ai];
-        const meta = getAliasMeta(a);
-        metas[ai] = meta;
-        if (meta.han) {
-          if (meta.han1) {
-            if (!han1Docs.has(meta.hanKey)) han1Docs.set(meta.hanKey, []);
-            if (HAN_FLAGS[meta.hanKey] === 0) touchedHanCodes.push(meta.hanKey);
-            HAN_FLAGS[meta.hanKey] |= 1;
-            hasHan1 = true;
-          } else {
-            registerHan2(meta.hanKey);
-            const c0 = a.charCodeAt(0);
-            const c1 = a.charCodeAt(1);
-            if (HAN_FLAGS[c0] === 0) touchedHanCodes.push(c0);
-            HAN_FLAGS[c0] |= 2;
-            if (HAN_FLAGS[c1] === 0) touchedHanCodes.push(c1);
-            HAN_FLAGS[c1] |= 4;
-            if (meta.hanKey2) {
-              registerHan2(meta.hanKey2);
-              const c2 = a.charCodeAt(a.length - 2);
-              const c3 = a.charCodeAt(a.length - 1);
-              if (HAN_FLAGS[c2] === 0) touchedHanCodes.push(c2);
-              HAN_FLAGS[c2] |= 2;
-              if (HAN_FLAGS[c3] === 0) touchedHanCodes.push(c3);
-              HAN_FLAGS[c3] |= 4;
+    const entAliases = new Array(entities.length).fill(null);
+    const entMetas = new Array(entities.length).fill(null);
+    const docHanMask = new Uint8Array(docs.length); // bit 0: title, bit 1: tags, bit 2: body
+    const docTokTitle = new Array(docs.length).fill(null);
+    const docTokTags = new Array(docs.length).fill(null);
+    const docTokBody = new Array(docs.length).fill(null);
+    try {
+      for (let ei = 0; ei < entities.length; ei++) {
+        const ent = entities[ei];
+        if ((ent.kind === 'topic' || ent.kind === 'category') && !tagDocs.has(ent.name)) tagDocs.set(ent.name, makeObjList());
+        if (ent.kind === 'category' && !catDocs.has(ent.name)) catDocs.set(ent.name, makeObjList());
+        if (ent.cased && !casedRe.has(ent.name)) {
+          casedRe.set(ent.name, new RegExp(`(^|[^A-Za-z0-9])${reEscape(ent.name)}($|[^A-Za-z0-9])`));
+        }
+        const list = [...ent.aliases];
+        const metas = new Array(list.length).fill(null);
+        entAliases[ei] = list;
+        entMetas[ei] = metas;
+        for (let ai = 0; ai < list.length; ai++) {
+          const a = list[ai];
+          const meta = getAliasMeta(a);
+          metas[ai] = meta;
+          if (meta.han) {
+            if (meta.han1) {
+              if (!han1Docs.has(meta.hanKey)) han1Docs.set(meta.hanKey, makeObjList());
+              if (HAN_FLAGS[meta.hanKey] === 0) touchedHanCodes.push(meta.hanKey);
+              HAN_FLAGS[meta.hanKey] |= 1;
+              hasHan1 = true;
+            } else {
+              registerHan2(meta.hanKey);
+              const c0 = a.charCodeAt(0);
+              const c1 = a.charCodeAt(1);
+              if (HAN_FLAGS[c0] === 0) touchedHanCodes.push(c0);
+              HAN_FLAGS[c0] |= 2;
+              if (HAN_FLAGS[c1] === 0) touchedHanCodes.push(c1);
+              HAN_FLAGS[c1] |= 4;
+              if (meta.hanKey2) {
+                registerHan2(meta.hanKey2);
+                const c2 = a.charCodeAt(a.length - 2);
+                const c3 = a.charCodeAt(a.length - 1);
+                if (HAN_FLAGS[c2] === 0) touchedHanCodes.push(c2);
+                HAN_FLAGS[c2] |= 2;
+                if (HAN_FLAGS[c3] === 0) touchedHanCodes.push(c3);
+                HAN_FLAGS[c3] |= 4;
+              }
+              hasHan2 = true;
             }
-            hasHan2 = true;
-          }
-          if (!normTagDocs.has(a)) normTagDocs.set(a, []);
-        } else {
-          const toks = meta.toks;
-          for (let ti = 0; ti < toks.length; ti++) {
-            const tok = toks[ti];
-            if (!tokenDocs.has(tok)) {
-              const tlist = [];
-              tokenDocs.set(tok, tlist);
-              hasTokens = true;
-              const slot = hashTok(tok) & 8191;
-              if (TOK_TABLE[slot] === undefined) {
-                TOK_TABLE[slot] = { tok, len: tok.length, list: tlist };
-                touchedSlots.push(slot);
-              } else {
-                TOK_TABLE[slot] = TOK_COLLISION;
+            if (!normTagDocs.has(a)) normTagDocs.set(a, makeObjList());
+          } else {
+            const toks = meta.toks;
+            for (let ti = 0; ti < toks.length; ti++) {
+              const tok = toks[ti];
+              if (!tokenDocs.has(tok)) {
+                const tlist = makeObjList();
+                tokenDocs.set(tok, tlist);
+                hasTokens = true;
+                const slot = hashTok(tok) & 8191;
+                if (TOK_TABLE[slot] === null) {
+                  TOK_TABLE[slot] = { tok, len: tok.length, list: tlist };
+                  touchedSlots.push(slot);
+                } else {
+                  TOK_TABLE[slot] = TOK_COLLISION;
+                }
               }
             }
+            if (!normTagDocs.has(a)) normTagDocs.set(a, makeObjList());
           }
-          if (!normTagDocs.has(a)) normTagDocs.set(a, []);
         }
       }
-    }
-    const hasHan = hasHan1 || hasHan2;
-    const hasNormTag = normTagDocs.size > 0;
-    const docHanMask = new Uint8Array(docs.length); // bit 0: title, bit 1: tags, bit 2: body
-    const docTokTitle = new Array(docs.length);
-    const docTokTags = new Array(docs.length);
-    const docTokBody = new Array(docs.length);
-    for (const info of tagInfo.values()) {
-      const toks = info.toks;
-      let filtered = null;
-      for (let i = 0; i < toks.length; i++) {
-        if (tokenDocs.has(toks[i])) {
-          if (!filtered) filtered = [toks[i]];
-          else filtered.push(toks[i]);
+      const hasHan = hasHan1 || hasHan2;
+      const hasNormTag = normTagDocs.size > 0;
+      for (const info of tagInfo.values()) {
+        const toks = info.toks;
+        let filtered = null;
+        for (let i = 0; i < toks.length; i++) {
+          if (tokenDocs.has(toks[i])) {
+            if (!filtered) filtered = [toks[i]];
+            else filtered.push(toks[i]);
+          }
         }
-      }
-      info.needToks = filtered;
-      if (hasHan) {
-        const nt = info.norm;
-        if (nt && HAN.test(nt)) {
-          info.hasHan = true;
-          const lists = [];
-          const seenLists = new Set();
-          const last = nt.length - 1;
-          for (let i = 0; i < nt.length; i++) {
-            const code = nt.charCodeAt(i);
-            const fl = HAN_FLAGS[code];
-            if ((fl & 1) !== 0) {
-              const l = han1Docs.get(code);
-              if (l && !seenLists.has(l)) { seenLists.add(l); lists.push(l); }
-            }
-            if ((fl & 2) !== 0 && i < last) {
-              const c1 = nt.charCodeAt(i + 1);
-              if ((HAN_FLAGS[c1] & 4) !== 0) {
-                const l = han2Docs.get((code << 16) | c1);
+        info.needToks = filtered;
+        if (hasHan) {
+          const nt = info.norm;
+          if (nt && HAN.test(nt)) {
+            info.hasHan = true;
+            const lists = [];
+            const seenLists = new Set();
+            const last = nt.length - 1;
+            for (let i = 0; i < nt.length; i++) {
+              const code = nt.charCodeAt(i);
+              const fl = HAN_FLAGS[code];
+              if ((fl & 1) !== 0) {
+                const l = han1Docs.get(code);
                 if (l && !seenLists.has(l)) { seenLists.add(l); lists.push(l); }
               }
+              if ((fl & 2) !== 0 && i < last) {
+                const c1 = nt.charCodeAt(i + 1);
+                if ((HAN_FLAGS[c1] & 4) !== 0) {
+                  const l = han2Docs.get((code << 16) | c1);
+                  if (l && !seenLists.has(l)) { seenLists.add(l); lists.push(l); }
+                }
+              }
             }
+            if (lists.length) info.hanLists = lists;
           }
-          if (lists.length) info.hanLists = lists;
         }
       }
+      indexDocs(docs, titleHasHanArr, tagInfo, tagDocs, catDocs, normTagDocs, tokenDocs, han1Docs, han2Docs, docHanMask, docTokTitle, docTokTags, docTokBody, hasTokens, hasHan, hasNormTag);
+      activeHitCtx = { aliasMeta, getAliasMeta, docTokTitle, docTokTags, docTokBody, casedRe };
+      matchEntities(entities, docs, entAliases, entMetas, tagDocs, catDocs, normTagDocs, tokenDocs, han1Docs, han2Docs, docHanMask, docTokTitle, docTokTags, docTokBody);
+    } finally {
+      activeHitCtx = null;
+      for (let i = 0; i < touchedHanCodes.length; i++) HAN_FLAGS[touchedHanCodes[i]] = 0;
+      for (let i = 0; i < touchedHan2Slots.length; i++) HAN2_TABLE[touchedHan2Slots[i]] = null;
+      for (let i = 0; i < touchedSlots.length; i++) TOK_TABLE[touchedSlots[i]] = null;
     }
-    indexDocs(docs, titleHasHanArr, tagInfo, tagDocs, catDocs, normTagDocs, tokenDocs, han1Docs, han2Docs, docHanMask, docTokTitle, docTokTags, docTokBody, hasTokens, hasHan, hasNormTag);
-    for (let i = 0; i < touchedHanCodes.length; i++) HAN_FLAGS[touchedHanCodes[i]] = 0;
-    for (let i = 0; i < touchedHan2Slots.length; i++) HAN2_TABLE[touchedHan2Slots[i]] = undefined;
-    for (let i = 0; i < touchedSlots.length; i++) TOK_TABLE[touchedSlots[i]] = undefined;
-    matchEntities(entities, docs, entAliases, entMetas, tagDocs, catDocs, normTagDocs, tokenDocs, han1Docs, han2Docs, docHanMask, docTokTitle, docTokTags, docTokBody, hit);
     const N = docs.length;
     const live = entities.filter((e) => e.docs.size > 0);
     for (const e of entities) e.broad = BROAD.has(e.key) || e.docs.size > N * 0.12;
@@ -969,7 +982,7 @@
     function fieldScore(d, t) {
       const latin = !HAN.test(t);
       const inside = (f) => t.length >= 3 && (termWords.has(t) && terms.has ? terms.has(d.low[f], t) : d.low[f].includes(t));
-      const inField = (f) => latin ? latinHit(d.low[f], d.tok[f], t) || inside(f) : d.low[f].includes(t);
+      const inField = (f) => latin ? latinHit(d.low[f], d.tok[f], t, getAliasMeta(t)) || inside(f) : d.low[f].includes(t);
       return inField('title') ? 6 : inField('tags') ? 4 : inField('body') ? (d.type === 'handbook' ? 1 : 1.5) : 0;
     }
     function textSearch(q) {
