@@ -274,10 +274,12 @@
       getPanel: () => mega,
       isOpen,
       onClose: (focusBack) => closeMenu(focusBack),
+      modal: true,
+      dismissOnOutsideClick: true,
       contains: (t) => nav.contains(t),
     });
     function openMenu(g, opts = {}) {
-      if (DialogController.hasActiveModal()) return;
+      if (DialogController.hasActiveModal(megaDlg)) return;
       closeAcct();
       const compact = getCompact();
       mega.hidden = false;
@@ -1124,10 +1126,11 @@
       getPanel: () => acctPop,
       isOpen: () => !acctPop.hidden,
       onClose: (focusBack) => closeAcct(focusBack),
+      modal: true,
+      dismissOnOutsideClick: true,
       trigger: () => acctBtn,
       controlsId: 'cr-acct-pop',
       contains: (t) => acctPop.contains(t) || acctBtn.contains(t),
-      onShiftTabFirst: () => closeAcct(true),
     });
     function openAcct() {
       if (!acctPop.hidden) return;
@@ -1201,6 +1204,8 @@
       getPanel: () => dispPanel,
       isOpen: () => !!dispPanel && dispPanel.dataset.open === 'true',
       onClose: (focusBack) => closeDisplay(focusBack),
+      modal: true,
+      dismissOnOutsideClick: true,
       trigger: () => dispBtn,
       controlsId: 'cr-disp-panel',
       contains: (t) => (dispPanel && dispPanel.contains(t)) || dispBtn.contains(t),
@@ -1214,6 +1219,7 @@
       dispPanel.id = 'cr-disp-panel';
       dispPanel.className = 'cr-disp';
       dispPanel.setAttribute('role', 'dialog');
+      dispPanel.setAttribute('aria-modal', 'true');
       dispPanel.setAttribute('aria-label', t('显示设置', 'Display settings'));
       dispPanel.setAttribute('translate', 'no');
       dispPanel.innerHTML = `<div class="cr-disp-head"><b>${t('显示', 'Display')}</b><button type="button" class="cr-disp-x" aria-label="${t('关闭', 'Close')}">×</button></div>

@@ -1000,6 +1000,241 @@ async function main() {
       }
     }
 
+    // 10. Verify modal focus containment, light-dismiss, Ctrl+K toggle, and #cai-drawer role/film focus.
+    {
+      const { ctx, page, errors } = await openPage(browser, baseUrl, '/');
+      try {
+        const focusableSelector = 'a[href], button:not([disabled]), input:not([disabled]), select:not([disabled]), textarea:not([disabled]), [tabindex]:not([tabindex="-1"])';
+        const assertFocusWrap = async (panelSel, label) => {
+          const count = await page.evaluate(({ sel, q }) => {
+            const p = document.querySelector(sel);
+            if (!p) return 0;
+            const list = [...p.querySelectorAll(q)].filter((n) => !n.hidden && n.offsetParent !== null && !n.closest('[hidden], [inert]'));
+            if (list.length) list[list.length - 1].focus();
+            return list.length;
+          }, { sel: panelSel, q: focusableSelector });
+          assert.ok(count >= 2, `${label}: expected >= 2 focusables, got ${count}`);
+
+          await page.keyboard.press('Tab');
+          const afterTab = await page.evaluate(({ sel, q }) => {
+            const p = document.querySelector(sel);
+            const list = [...p.querySelectorAll(q)].filter((n) => !n.hidden && n.offsetParent !== null && !n.closest('[hidden], [inert]'));
+            return {
+              inside: p.contains(document.activeElement),
+              isFirst: document.activeElement === list[0],
+              activeTag: document.activeElement?.tagName,
+              activeId: document.activeElement?.id || '',
+            };
+          }, { sel: panelSel, q: focusableSelector });
+          assert.equal(afterTab.inside, true, `${label}: Tab from last must stay inside panel (got ${afterTab.activeTag}#${afterTab.activeId})`);
+          assert.equal(afterTab.isFirst, true, `${label}: Tab from last must wrap to first focusable`);
+
+          await page.keyboard.press('Shift+Tab');
+          const afterShiftTab = await page.evaluate(({ sel, q }) => {
+            const p = document.querySelector(sel);
+            const list = [...p.querySelectorAll(q)].filter((n) => !n.hidden && n.offsetParent !== null && !n.closest('[hidden], [inert]'));
+            return {
+              inside: p.contains(document.activeElement),
+              isLast: document.activeElement === list[list.length - 1],
+              activeTag: document.activeElement?.tagName,
+              activeId: document.activeElement?.id || '',
+            };
+          }, { sel: panelSel, q: focusableSelector });
+          assert.equal(afterShiftTab.inside, true, `${label}: Shift+Tab from first must stay inside panel (got ${afterShiftTab.activeTag}#${afterShiftTab.activeId})`);
+          assert.equal(afterShiftTab.isLast, true, `${label}: Shift+Tab from first must wrap to last focusable`);
+        };
+
+        // 10a. #cr-mega focus wrap (normal + search filtered), outside click, Escape, and Ctrl+K toggle.
+        await page.locator('.cr-grp-btn[data-group="find"]').click();
+        await page.locator('#cr-mega:not([hidden])').waitFor({ state: 'visible', timeout: 5000 });
+        assert.equal(await page.getAttribute('#cr-mega', 'aria-modal'), 'true', '#cr-mega aria-modal="true" when open');
+        await assertFocusWrap('#cr-mega', '#cr-mega (group view)');
+
+        await page.fill('#cr-mega .cr-find input', 'quantum');
+        await page.waitForTimeout(100);
+        await assertFocusWrap('#cr-mega', '#cr-mega (search filtered)');
+
+        // Outside click closes #cr-mega
+        await page.mouse.click(10, 700);
+        await page.locator('#cr-mega').waitFor({ state: 'hidden', timeout: 5000 });
+
+        // Escape closes #cr-mega and restores focus to opener
+        await page.locator('.cr-grp-btn[data-group="find"]').click();
+        await page.locator('#cr-mega:not([hidden])').waitFor({ state: 'visible', timeout: 5000 });
+        await page.keyboard.press('Escape');
+        await page.locator('#cr-mega').waitFor({ state: 'hidden', timeout: 5000 });
+        assert.equal(await page.evaluate(() => document.activeElement?.dataset?.group), 'find', '#cr-mega Escape restores focus to group button');
+
+        // Ctrl+K opens #cr-mega when closed and closes it when open
+        await page.keyboard.press('Control+k');
+        await page.locator('#cr-mega:not([hidden])').waitFor({ state: 'visible', timeout: 5000 });
+        assert.equal(await page.evaluate(() => document.activeElement?.matches('.cr-find input')), true, 'Ctrl+K focuses search input');
+        await page.keyboard.press('Control+k');
+        await page.locator('#cr-mega').waitFor({ state: 'hidden', timeout: 5000 });
+
+        // Ctrl+K stays blocked while arrange modal is open
+        await page.locator('#cr-jump').click();
+        await page.locator('#cr-mega .cr-pin-t').first().waitFor({ state: 'visible', timeout: 5000 });
+        if (!(await page.locator('#cr-mega .cr-pins-edit').isVisible())) {
+          await page.locator('#cr-mega .cr-pin-t').first().click();
+        }
+        await page.locator('#cr-mega .cr-pins-edit').click();
+        await page.locator('.cr-arr-glass').waitFor({ state: 'visible', timeout: 5000 });
+        await page.keyboard.press('Control+k');
+        await page.waitForTimeout(100);
+        assert.equal(await page.locator('#cr-mega').isHidden(), true, 'Ctrl+K blocked when arrange modal is open');
+        await page.locator('.cr-arr-glass .cr-arr-done').click();
+        await page.locator('.cr-arr-glass').waitFor({ state: 'hidden', timeout: 5000 });
+
+        // 10b. #cr-disp-panel focus wrap, outside click, and Escape restore
+        await page.locator('#cr-disp').click();
+        await page.locator('#cr-disp-panel[data-open="true"]').waitFor({ state: 'visible', timeout: 5000 });
+        assert.equal(await page.getAttribute('#cr-disp-panel', 'aria-modal'), 'true', '#cr-disp-panel aria-modal="true" when open');
+        await assertFocusWrap('#cr-disp-panel', '#cr-disp-panel');
+        await page.mouse.click(10, 700);
+        await page.locator('#cr-disp-panel').waitFor({ state: 'hidden', timeout: 5000 });
+        await page.locator('#cr-disp').click();
+        await page.locator('#cr-disp-panel[data-open="true"]').waitFor({ state: 'visible', timeout: 5000 });
+        await page.keyboard.press('Escape');
+        await page.locator('#cr-disp-panel').waitFor({ state: 'hidden', timeout: 5000 });
+        assert.equal(await page.evaluate(() => document.activeElement?.id), 'cr-disp', '#cr-disp-panel Escape restores focus to #cr-disp');
+
+        // 10c. #cr-acct-pop focus wrap, outside click, and Escape restore
+        await page.locator('#cr-acct').click();
+        await page.locator('#cr-acct-pop:not([hidden])').waitFor({ state: 'visible', timeout: 5000 });
+        assert.equal(await page.getAttribute('#cr-acct-pop', 'aria-modal'), 'true', '#cr-acct-pop aria-modal="true" when open');
+        await assertFocusWrap('#cr-acct-pop', '#cr-acct-pop');
+        await page.mouse.click(10, 700);
+        await page.locator('#cr-acct-pop').waitFor({ state: 'hidden', timeout: 5000 });
+        await page.locator('#cr-acct').click();
+        await page.locator('#cr-acct-pop:not([hidden])').waitFor({ state: 'visible', timeout: 5000 });
+        await page.keyboard.press('Escape');
+        await page.locator('#cr-acct-pop').waitFor({ state: 'hidden', timeout: 5000 });
+        assert.equal(await page.evaluate(() => document.activeElement?.id), 'cr-acct', '#cr-acct-pop Escape restores focus to #cr-acct');
+
+        assert.deepEqual(errors, [], 'navigation dialog focus containment page errors');
+        console.log('PASS navigation dialogs (#cr-mega, #cr-disp-panel, #cr-acct-pop) modal focus containment & light-dismiss');
+      } finally {
+        await ctx.close();
+      }
+    }
+
+    // 10d. #cai-drawer role="dialog" on <div>, axe aria-allowed-role, and focus containment during .cai-film & chat on desktop and mobile.
+    for (const [label, viewport] of [['desktop', { width: 1280, height: 900 }], ['mobile', { width: 480, height: 900 }]]) {
+      const ctx = await browser.newContext({ viewport, colorScheme: 'light' });
+      await ctx.route(/^https?:\/\/(?!127\.0\.0\.1|localhost)/, (r) => r.abort());
+      const page = await ctx.newPage();
+      const errors = [];
+      page.on('pageerror', (e) => errors.push(e.message));
+      try {
+        await page.goto(`${baseUrl}/`, { waitUntil: 'domcontentloaded' });
+        await page.waitForTimeout(350);
+        await page.locator('#cr-ai').click();
+        await page.locator('#cai-drawer[data-open="true"]').waitFor({ state: 'visible', timeout: 8000 });
+
+        const drawerMeta = await page.evaluate(() => {
+          const d = document.getElementById('cai-drawer');
+          return {
+            tagName: d?.tagName,
+            role: d?.getAttribute('role'),
+            ariaLabelledby: d?.getAttribute('aria-labelledby'),
+            ariaModal: d?.getAttribute('aria-modal'),
+          };
+        });
+        assert.equal(drawerMeta.tagName, 'DIV', `#cai-drawer (${label}) must be a <div>`);
+        assert.equal(drawerMeta.role, 'dialog', `#cai-drawer (${label}) must have role="dialog"`);
+        assert.equal(drawerMeta.ariaLabelledby, 'cai-title', `#cai-drawer (${label}) must keep aria-labelledby="cai-title"`);
+        assert.equal(drawerMeta.ariaModal, 'true', `#cai-drawer (${label}) must have aria-modal="true"`);
+
+        // During .cai-film playback, siblings are inert and Tab / Shift+Tab keep focus on .cai-skip (never BODY)
+        await page.locator('.cai-film[data-state="play"] .cai-skip').waitFor({ state: 'visible', timeout: 5000 });
+        await page.waitForTimeout(100);
+        const filmCheck = await page.evaluate(() => {
+          const d = document.getElementById('cai-drawer');
+          const siblings = [...d.children].filter((c) => !c.classList.contains('cai-film'));
+          return {
+            allSiblingsInert: siblings.every((c) => c.inert === true),
+            activeIsSkip: document.activeElement?.classList.contains('cai-skip'),
+          };
+        });
+        assert.equal(filmCheck.allSiblingsInert, true, `#cai-drawer (${label}): siblings must be inert during .cai-film`);
+        assert.equal(filmCheck.activeIsSkip, true, `#cai-drawer (${label}): .cai-skip focused during .cai-film`);
+
+        await page.keyboard.press('Tab');
+        const afterFilmTab = await page.evaluate(() => ({
+          tag: document.activeElement?.tagName,
+          isSkip: document.activeElement?.classList.contains('cai-skip'),
+          inside: document.getElementById('cai-drawer')?.contains(document.activeElement),
+        }));
+        assert.equal(afterFilmTab.inside, true, `#cai-drawer (${label}): Tab during .cai-film must stay inside drawer (got ${afterFilmTab.tag})`);
+        assert.equal(afterFilmTab.isSkip, true, `#cai-drawer (${label}): Tab during .cai-film keeps focus on .cai-skip`);
+
+        await page.keyboard.press('Shift+Tab');
+        const afterFilmShiftTab = await page.evaluate(() => ({
+          tag: document.activeElement?.tagName,
+          isSkip: document.activeElement?.classList.contains('cai-skip'),
+          inside: document.getElementById('cai-drawer')?.contains(document.activeElement),
+        }));
+        assert.equal(afterFilmShiftTab.inside, true, `#cai-drawer (${label}): Shift+Tab during .cai-film must stay inside drawer (got ${afterFilmShiftTab.tag})`);
+        assert.equal(afterFilmShiftTab.isSkip, true, `#cai-drawer (${label}): Shift+Tab during .cai-film keeps focus on .cai-skip`);
+
+        // Axe aria-allowed-role check on #cai-drawer
+        await page.addScriptTag({ path: AXE_PATH });
+        const axeRoleViolations = await page.evaluate(async () => {
+          const res = await window.axe.run(document.getElementById('cai-drawer'), {
+            runOnly: { type: 'rule', values: ['aria-allowed-role', 'aria-prohibited-attr'] },
+          });
+          return res.violations.map((v) => `${v.id}: ${v.nodes.map((n) => n.target.join(' ')).join(', ')}`);
+        });
+        assert.deepEqual(axeRoleViolations, [], `#cai-drawer (${label}) axe aria-allowed-role violations`);
+
+        // Skip film with Escape -> focus moves to #cai-input and siblings are no longer inert
+        await page.keyboard.press('Escape');
+        await page.waitForFunction(() => document.querySelector('.cai-film')?.hidden === true, { timeout: 5000 });
+        const afterSkip = await page.evaluate(() => {
+          const d = document.getElementById('cai-drawer');
+          const siblings = [...d.children].filter((c) => !c.classList.contains('cai-film'));
+          return {
+            anySiblingInert: siblings.some((c) => c.inert === true),
+            activeId: document.activeElement?.id || '',
+          };
+        });
+        assert.equal(afterSkip.anySiblingInert, false, `#cai-drawer (${label}): siblings must not be inert after .cai-film`);
+        assert.equal(afterSkip.activeId, 'cai-input', `#cai-drawer (${label}): focus moves to #cai-input after skipping film`);
+
+        // Tab & Shift+Tab wrap inside #cai-drawer in normal chat state
+        const focusableSelector = 'a[href], button:not([disabled]), input:not([disabled]), select:not([disabled]), textarea:not([disabled]), [tabindex]:not([tabindex="-1"])';
+        await page.evaluate((q) => {
+          const d = document.getElementById('cai-drawer');
+          const list = [...d.querySelectorAll(q)].filter((n) => !n.hidden && n.offsetParent !== null && !n.closest('[hidden], [inert]'));
+          list[list.length - 1].focus();
+        }, focusableSelector);
+        await page.keyboard.press('Tab');
+        assert.equal(await page.evaluate((q) => {
+          const d = document.getElementById('cai-drawer');
+          const list = [...d.querySelectorAll(q)].filter((n) => !n.hidden && n.offsetParent !== null && !n.closest('[hidden], [inert]'));
+          return document.activeElement === list[0];
+        }, focusableSelector), true, `#cai-drawer (${label}): Tab from last wraps to first`);
+
+        await page.keyboard.press('Shift+Tab');
+        assert.equal(await page.evaluate((q) => {
+          const d = document.getElementById('cai-drawer');
+          const list = [...d.querySelectorAll(q)].filter((n) => !n.hidden && n.offsetParent !== null && !n.closest('[hidden], [inert]'));
+          return document.activeElement === list[list.length - 1];
+        }, focusableSelector), true, `#cai-drawer (${label}): Shift+Tab from first wraps to last`);
+
+        // Escape closes #cai-drawer and restores focus to #cr-ai
+        await page.keyboard.press('Escape');
+        await page.waitForFunction(() => document.getElementById('cai-drawer')?.dataset.open !== 'true', { timeout: 5000 });
+        assert.equal(await page.evaluate(() => document.activeElement?.id), 'cr-ai', `#cai-drawer (${label}): Escape restores focus to #cr-ai`);
+
+        assert.deepEqual(errors, [], `#cai-drawer (${label}) page errors`);
+        console.log(`PASS #cai-drawer role, aria-allowed-role, film inert & focus wrap (${label})`);
+      } finally {
+        await ctx.close();
+      }
+    }
+
     console.log('\nALL A11Y WIDGET REGRESSION CHECKS PASSED');
   } finally {
     await browser.close();
