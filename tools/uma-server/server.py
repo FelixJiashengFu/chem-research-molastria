@@ -73,6 +73,7 @@ LBFGS to fmax 0.02 eV/A; adiabatic IP = E(+1) - E(0) and EA = E(0) - E(-1) in eV
 """
 import argparse
 import collections
+import concurrent.futures
 from contextlib import contextmanager
 import hashlib
 import hmac
@@ -866,6 +867,8 @@ def release_aux(backend):
 
 
 class Service:
+    SUBPROCESS_WORKERS = 2
+
     def __init__(self, device, cache_path, fake=False, mace_python="", xtb="", openmm_platform="", psi4_python="",
                  aimnet_python="", molnextr_python="", decimer_python="", dbcata_python="", dbcata_dir="",
                  cache_max=MAX_CACHE_ENTRIES, materials_python="", mace_mp_model="", low_memory=False):
@@ -881,12 +884,16 @@ class Service:
         self.backends, self.errors = {}, {}
         self.sella = ""
         self.phonopy = {}
+        self.metadata_ready = False
         self.loading = True
         self.lock = threading.Lock()
         self.save_lock = threading.Lock()
         self.queues = {m["lane"]: collections.deque() for m in MODELS.values()}
         self.wakes = {lane: threading.Event() for lane in self.queues}
         self.running = {lane: None for lane in self.queues}
+        self.loading_lanes = set(self.queues)
+        self.workers = {}
+        self._closed = threading.Event()
         self.jobs = {}
         self.done = 0
         self.cache_max = max(1, int(cache_max))
@@ -895,8 +902,43 @@ class Service:
         threading.Thread(target=self.load, daemon=True).start()
 
     def close(self):
+        closed = getattr(self, "_closed", None)
+        if closed is not None:
+            closed.set()
+            for wake in getattr(self, "wakes", {}).values():
+                wake.set()
         with self.save_lock:
             self.cache_store.close()
+
+    def _get_backend(self, lane):
+        lock = getattr(self, "lock", None)
+        if lock is None:
+            return self.backends[lane]
+        with lock:
+            return self.backends[lane]
+
+    def _activate_lane(self, lane, backend):
+        """Register a loaded lane backend and immediately start its worker thread under self.lock."""
+        with self.lock:
+            self.backends[lane] = backend
+            self.errors.pop(lane, None)
+            if hasattr(self, "loading_lanes"):
+                self.loading_lanes.discard(lane)
+            workers = getattr(self, "workers", None)
+            if workers is None:
+                workers = self.workers = {}
+            t = workers.get(lane)
+            if t is None or not t.is_alive():
+                t = threading.Thread(target=self.work, args=(lane,), daemon=True, name=f"worker-{lane}")
+                workers[lane] = t
+                t.start()
+
+    def _fail_lane(self, lane, error):
+        """Record a lane startup error and mark the lane as no longer loading under self.lock."""
+        with self.lock:
+            self.errors[lane] = error
+            if hasattr(self, "loading_lanes"):
+                self.loading_lanes.discard(lane)
 
     def probe_backend(self, lane, make):
         if not self.low_memory or lane not in AUX_LANES:
@@ -917,7 +959,7 @@ class Service:
             if lane == "materials":
                 yield
                 return
-            backend = self.backends[lane]
+            backend = self._get_backend(lane)
             try:
                 timeout = DBCATA_LOAD if lane == "dbcata" else 600 if lane == "decimer" else 180
                 ping = backend.call({"op": "ping"}, timeout=timeout)
@@ -927,129 +969,200 @@ class Service:
                 release_aux(backend)
 
     # ---- loading --------------------------------------------------------------------------------------------
-    def load(self):
-        dbcata_later = False
-        if self.low_memory:
-            self.load_materials()
-            if "materials" in self.backends:
-                threading.Thread(target=self.work, args=("materials",), daemon=True).start()
-        if self.fake:  # for tests: no models; a toy calculator, numbers marked as made up
-            self.device = "fake"
-            self.backends = {lane: None for lane in self.queues if lane not in ("quacc", "dbcata", "materials")}
-            try:  # quacc's own Runner and schemas around the toy calculator; EMT is real (it is part of ASE)
-                self.backends["quacc"] = qb.QuaccBackend(toy_ef=cj.toy_ef)
-            except Exception as e:  # noqa: BLE001 - quacc not installed here: that lane is not ready
-                self.errors["quacc"] = f"{type(e).__name__}: {e}"[:400]
-            try:  # the real worker process and protocol, with dbcata_core's toy engine instead of DBCata and UMA
-                self.backends["dbcata"] = DbcataBackend(sys.executable, toy=True)
-            except Exception as e:  # noqa: BLE001
-                self.errors["dbcata"] = f"{type(e).__name__}: {e}"[:400]
+    def _probe_metadata(self):
+        """Probe fast local environment metadata before launching lane loaders."""
+        if self.fake:
+            device, gpu = "fake", ""
         else:
-            self.device = "cpu"
+            device, gpu = "cpu", ""
             try:
                 import torch
 
                 if self.device_wanted in ("auto", "cuda") and torch.cuda.is_available():
-                    self.gpu = torch.cuda.get_device_name(0)
-                    self.device = "cuda"
+                    gpu = torch.cuda.get_device_name(0)
+                    device = "cuda"
             except Exception as e:  # torch/CUDA is optional for separate worker processes and CPU tools
                 print(f"Warning: could not initialize PyTorch device: {e}", file=sys.stderr, flush=True)
-            for lane, make in (("fair", lambda: FairchemBackend(self.device)), ("ani", lambda: AniBackend(self.device)),
-                               ("mace", lambda: MaceBackend(self.mace_python)),
-                               ("aimnet", lambda: AimnetBackend(self.aimnet_python)),
-                               ("molnextr", lambda: MolnextrBackend(self.molnextr_python)),
-                               ("decimer", lambda: DecimerBackend(self.decimer_python))):
-                if lane == "mace" and not self.mace_python:
-                    self.errors[lane] = "no MACE environment (start with --mace-python)"
-                    continue
-                if lane == "aimnet" and not self.aimnet_python:
-                    self.errors[lane] = "no AIMNet2 environment (start with --aimnet-python)"
-                    continue
-                if lane == "molnextr" and not self.molnextr_python:
-                    self.errors[lane] = "no MolNexTR environment (start with --molnextr-python)"
-                    continue
-                if lane == "decimer" and not self.decimer_python:
-                    self.errors[lane] = "no DECIMER environment (start with --decimer-python)"
-                    continue
-                print(f"Loading the {lane} models on {self.device} {self.gpu}".rstrip(), flush=True)
-                try:
-                    self.backends[lane] = self.probe_backend(lane, make)
-                    if self.low_memory and lane == "fair":
-                        self.backends[lane].KEEP = 1
-                except Exception as e:  # noqa: BLE001 - that lane is reported as not ready, the others still work
-                    self.errors[lane] = f"{type(e).__name__}: {e}"[:400]
-                    print(f"  not available: {self.errors[lane]}", flush=True)
-            exe = xb.find_xtb(self.xtb)
-            if not exe:
-                self.errors["xtb"] = "no xtb program (install xtb, or start with --xtb PATH)"
-            else:
-                try:
-                    self.backends["xtb"] = xb.XtbBackend(exe)
-                    print(f"xTB {self.backends['xtb'].version}: {exe}", flush=True)
-                except Exception as e:  # noqa: BLE001
-                    self.errors["xtb"] = f"{type(e).__name__}: {e}"[:400]
+        sella = tj.sella_version()  # transition states (ts, neb) need Sella; without it those two jobs are off
+        phonopy = pb.versions()  # phonons need phonopy, spglib and seekpath; EMT itself is part of ASE
+        with self.lock:
+            self.device, self.gpu = device, gpu
+            self.sella = sella
+            if not sella:
+                self.errors["sella"] = "no sella package (pip install sella): no transition-state jobs"
+            self.phonopy = phonopy
+            if not phonopy:
+                self.backends.pop("phonon", None)
+                if hasattr(self, "loading_lanes"):
+                    self.loading_lanes.discard("phonon")
+                self.errors["phonopy"] = "no phonopy / spglib / seekpath (pip install phonopy spglib seekpath): no phonon jobs"
+            self.metadata_ready = True
+        if phonopy:
+            self._activate_lane("phonon", None)
+            print("phonopy " + ", ".join(f"{k} {v}" for k, v in phonopy.items()), flush=True)
+
+    def _load_gpu_group(self):
+        """In-process GPU/CUDA lanes run sequentially in one thread to avoid 8 GB GPU context contention."""
+        for lane, make in (("fair", lambda: FairchemBackend(self.device)), ("ani", lambda: AniBackend(self.device))):
+            print(f"Loading the {lane} models on {self.device} {self.gpu}".rstrip(), flush=True)
             try:
-                self.backends["openmm"] = ob.OpenMMBackend(self.openmm_platform)
-                print(f"OpenMM {self.backends['openmm'].version} on {self.backends['openmm'].platform}", flush=True)
-            except Exception as e:  # noqa: BLE001 - no openmm / pdbfixer in this environment: protein MD is off
-                self.errors["openmm"] = f"{type(e).__name__}: {e}"[:400]
-            try:
-                self.backends["quacc"] = qb.QuaccBackend(xtb=self.backends.get("xtb"), psi4_python=self.psi4_python)
-                q = self.backends["quacc"]
-                print(f"quacc {q.version}: " + ", ".join(m for m in ("quacc-gfn2", "quacc-psi4", "quacc-emt") if q.ready(m)), flush=True)
-                if q.psi4_error:
-                    self.errors["psi4"] = q.psi4_error
-            except Exception as e:  # noqa: BLE001 - no quacc in this environment: its recipes are off
-                self.errors["quacc"] = f"{type(e).__name__}: {e}"[:400]
-            if not (self.dbcata_python and self.dbcata_dir):
-                self.errors["dbcata"] = "DBCata is not set up (start with --dbcata-python and --dbcata-dir)"
-            else:
-                self.errors["dbcata"] = "DBCata is still loading"
-                dbcata_later = True
-        if not self.low_memory:
-            self.load_materials()
-        self.sella = tj.sella_version()  # transition states (ts, neb) need Sella; without it those two jobs are off
-        if not self.sella:
-            self.errors["sella"] = "no sella package (pip install sella): no transition-state jobs"
-        self.phonopy = pb.versions()  # phonons need phonopy, spglib and seekpath; EMT itself is part of ASE
-        if self.phonopy:
-            self.backends["phonon"] = None
-            print("phonopy " + ", ".join(f"{k} {v}" for k, v in self.phonopy.items()), flush=True)
+                backend = self.probe_backend(lane, make)
+                if self.low_memory and lane == "fair":
+                    backend.KEEP = 1
+                self._activate_lane(lane, backend)
+            except Exception as e:  # noqa: BLE001 - that lane is reported as not ready, the others still work
+                err = f"{type(e).__name__}: {e}"[:400]
+                self._fail_lane(lane, err)
+                print(f"  not available: {err}", flush=True)
+        try:
+            backend = ob.OpenMMBackend(self.openmm_platform)
+            print(f"OpenMM {backend.version} on {backend.platform}", flush=True)
+            self._activate_lane("openmm", backend)
+        except Exception as e:  # noqa: BLE001 - no openmm / pdbfixer in this environment: protein MD is off
+            self._fail_lane("openmm", f"{type(e).__name__}: {e}"[:400])
+
+    def _load_cpu_group(self):
+        """CPU tools: initialize and activate xTB first, then initialize quacc with the loaded xTB backend."""
+        xtb_backend = None
+        exe = xb.find_xtb(self.xtb)
+        if not exe:
+            self._fail_lane("xtb", "no xtb program (install xtb, or start with --xtb PATH)")
         else:
-            self.backends.pop("phonon", None)
-            self.errors["phonopy"] = "no phonopy / spglib / seekpath (pip install phonopy spglib seekpath): no phonon jobs"
-        self.loading = False
-        for lane in list(self.backends):
-            if self.low_memory and lane == "materials":
-                continue
-            threading.Thread(target=self.work, args=(lane,), daemon=True).start()
+            try:
+                xtb_backend = xb.XtbBackend(exe)
+                print(f"xTB {xtb_backend.version}: {exe}", flush=True)
+                self._activate_lane("xtb", xtb_backend)
+            except Exception as e:  # noqa: BLE001
+                self._fail_lane("xtb", f"{type(e).__name__}: {e}"[:400])
+        try:
+            q = qb.QuaccBackend(xtb=xtb_backend, psi4_python=self.psi4_python)
+            print(f"quacc {q.version}: " + ", ".join(m for m in ("quacc-gfn2", "quacc-psi4", "quacc-emt") if q.ready(m)), flush=True)
+            if q.psi4_error:
+                with self.lock:
+                    self.errors["psi4"] = q.psi4_error
+            self._activate_lane("quacc", q)
+        except Exception as e:  # noqa: BLE001 - no quacc in this environment: its recipes are off
+            self._fail_lane("quacc", f"{type(e).__name__}: {e}"[:400])
+
+    def _load_subprocess_lane(self, lane, make):
+        print(f"Loading the {lane} models on {self.device} {self.gpu}".rstrip(), flush=True)
+        try:
+            backend = self.probe_backend(lane, make)
+            self._activate_lane(lane, backend)
+        except Exception as e:  # noqa: BLE001 - that lane is reported as not ready, the others still work
+            err = f"{type(e).__name__}: {e}"[:400]
+            self._fail_lane(lane, err)
+            print(f"  not available: {err}", flush=True)
+
+    def _load_subprocess_group(self, configured):
+        if not configured:
+            return
+        max_workers = 1 if self.low_memory else max(1, int(self.SUBPROCESS_WORKERS))
+        with concurrent.futures.ThreadPoolExecutor(max_workers=max_workers, thread_name_prefix="load-subproc") as pool:
+            futures = [pool.submit(self._load_subprocess_lane, lane, make) for lane, make in configured]
+            for fut in concurrent.futures.as_completed(futures):
+                fut.result()
+
+    def load(self):
+        dbcata_later = False
+        try:
+            self._probe_metadata()
+            if self.fake:  # for tests: no models; a toy calculator, numbers marked as made up
+                for lane in self.queues:
+                    if lane not in ("quacc", "dbcata", "materials", "phonon"):
+                        self._activate_lane(lane, None)
+                try:  # quacc's own Runner and schemas around the toy calculator; EMT is real (it is part of ASE)
+                    self._activate_lane("quacc", qb.QuaccBackend(toy_ef=cj.toy_ef))
+                except Exception as e:  # noqa: BLE001 - quacc not installed here: that lane is not ready
+                    self._fail_lane("quacc", f"{type(e).__name__}: {e}"[:400])
+                try:  # the real worker process and protocol, with dbcata_core's toy engine instead of DBCata and UMA
+                    self._activate_lane("dbcata", DbcataBackend(sys.executable, toy=True))
+                except Exception as e:  # noqa: BLE001
+                    self._fail_lane("dbcata", f"{type(e).__name__}: {e}"[:400])
+                self.load_materials(activate=True)
+            else:
+                subproc_specs = (
+                    ("mace", self.mace_python, "no MACE environment (start with --mace-python)",
+                     lambda: MaceBackend(self.mace_python)),
+                    ("aimnet", self.aimnet_python, "no AIMNet2 environment (start with --aimnet-python)",
+                     lambda: AimnetBackend(self.aimnet_python)),
+                    ("molnextr", self.molnextr_python, "no MolNexTR environment (start with --molnextr-python)",
+                     lambda: MolnextrBackend(self.molnextr_python)),
+                    ("decimer", self.decimer_python, "no DECIMER environment (start with --decimer-python)",
+                     lambda: DecimerBackend(self.decimer_python)),
+                )
+                configured_subprocs = []
+                for lane, python_path, missing_msg, make in subproc_specs:
+                    if not python_path:
+                        self._fail_lane(lane, missing_msg)
+                    else:
+                        configured_subprocs.append((lane, make))
+                if not (self.dbcata_python and self.dbcata_dir):
+                    self._fail_lane("dbcata", "DBCata is not set up (start with --dbcata-python and --dbcata-dir)")
+                else:
+                    with self.lock:
+                        self.errors["dbcata"] = "DBCata is still loading"
+                    dbcata_later = True
+                groups = [
+                    threading.Thread(target=self._load_gpu_group, daemon=True, name="load-gpu"),
+                    threading.Thread(target=self._load_cpu_group, daemon=True, name="load-cpu"),
+                    threading.Thread(target=self.load_materials, kwargs={"activate": True}, daemon=True, name="load-materials"),
+                ]
+                if configured_subprocs:
+                    groups.append(threading.Thread(target=self._load_subprocess_group, args=(configured_subprocs,),
+                                                   daemon=True, name="load-subproc-group"))
+                for t in groups:
+                    t.start()
+                for t in groups:
+                    t.join()
+        finally:
+            with self.lock:
+                self.loading = False
+                if hasattr(self, "loading_lanes"):
+                    if dbcata_later:
+                        self.loading_lanes.intersection_update({"dbcata"})
+                    else:
+                        self.loading_lanes.clear()
         if not self.fake and dbcata_later:
             # DBCata, its classifier and a second UMA take a while (up to DBCATA_LOAD): load them in the background so
             # the other lanes are served meanwhile; "dbcata" is not ready until it is in self.backends
-            threading.Thread(target=self.load_dbcata, daemon=True).start()
+            threading.Thread(target=self.load_dbcata, daemon=True, name="load-dbcata").start()
         print("Ready: " + ", ".join(m for m in MODELS if self.ready(m)), flush=True)
 
     def jobs_of(self, model):
         """The model's jobs this computer can run now: without Sella, no ts and neb; without phonopy, no phon."""
         return [j for j in MODELS[model]["jobs"] if (j not in TS_JOBS or self.sella) and (j not in PH_JOBS or self.phonopy)]
 
-    def load_materials(self):
+    def load_materials(self, activate=False):
         # No imports from the materials environment here. Each fingerprint covers package versions and local
         # weights. Restart after replacing them so the cache and all subsequent runs use the new identity.
         if not self.materials_python:
-            self.errors["materials"] = "no materials environment (start with --materials-python)"
+            self._fail_lane("materials", "no materials environment (start with --materials-python)")
             return
         try:
             ids = mb.fingerprints(self.materials_python, self.mace_mp_model)
             if self.fake:  # exercise ASE in its own subprocess, never pretend EMT came from a learned potential
                 ids = {k: v for k, v in ids.items() if k == "crystal-emt"}
             if ids:
-                self.backends["materials"] = ids
-            for mid, m in MODELS.items():
-                if m["lane"] == "materials" and mid not in ids:
-                    self.errors[mid] = f"{m['name']} is missing its dependencies or local checkpoint"
+                if activate:
+                    self._activate_lane("materials", ids)
+                else:
+                    with self.lock:
+                        self.backends["materials"] = ids
+                        self.errors.pop("materials", None)
+                        if hasattr(self, "loading_lanes"):
+                            self.loading_lanes.discard("materials")
+            else:
+                with self.lock:
+                    if hasattr(self, "loading_lanes"):
+                        self.loading_lanes.discard("materials")
+            missing = {mid: f"{m['name']} is missing its dependencies or local checkpoint"
+                       for mid, m in MODELS.items() if m["lane"] == "materials" and mid not in ids}
+            if missing:
+                with self.lock:
+                    self.errors.update(missing)
         except Exception as e:  # noqa: BLE001 - a broken optional environment must leave other lanes available
-            self.errors["materials"] = f"{type(e).__name__}: {e}"[:400]
+            self._fail_lane("materials", f"{type(e).__name__}: {e}"[:400])
 
     def load_dbcata(self):
         print("Loading DBCata and UMA-S 1.1 (oc20) in DBCata's environment", flush=True)
@@ -1058,14 +1171,13 @@ class Service:
             info = b.info
             print(f"DBCata {info.get('dbcata')}: {info.get('checkpoint')}, classifier {info.get('classifier') or 'none'}, "
                   f"{info.get('uma')} on {info.get('device')}", flush=True)
-            self.errors.pop("dbcata", None)
-            self.backends["dbcata"] = b
-            threading.Thread(target=self.work, args=("dbcata",), daemon=True).start()
+            self._activate_lane("dbcata", b)
         except Exception as e:  # noqa: BLE001 - DBCata missing or broken: only that model is off
-            self.errors["dbcata"] = f"{type(e).__name__}: {e}"[:400]
-            print(f"  DBCata not available: {self.errors['dbcata']}", flush=True)
+            err = f"{type(e).__name__}: {e}"[:400]
+            self._fail_lane("dbcata", err)
+            print(f"  DBCata not available: {err}", flush=True)
 
-    def ready(self, model):
+    def _ready_unlocked(self, model):
         lane = MODELS[model]["lane"]
         if lane == "quacc":  # one lane, three engines: Psi4 or GFN2 may be missing while EMT works
             return lane in self.backends and self.backends[lane].ready(model)
@@ -1073,12 +1185,16 @@ class Service:
             return model in self.backends.get(lane, {})
         return lane in self.backends
 
+    def ready(self, model):
+        with self.lock:
+            return self._ready_unlocked(model)
+
     def calculator(self, model, capture_properties=False):
         """The model as one ASE calculator."""
         if self.fake:
             return cj.EFCalculator(cj.toy_ef)
         lane = MODELS[model]["lane"]
-        backend = self.backends[lane]
+        backend = self._get_backend(lane)
         if lane == "xtb":
             return cj.EFCalculator(backend.ef(model, capture_properties=capture_properties))
         return cj.EFCalculator(backend.ef(model))
@@ -1091,16 +1207,19 @@ class Service:
             from ase.calculators.emt import EMT
 
             return lambda symbols: EMT()
-        return lambda symbols: self.backends["fair"].periodic(model)
+        return lambda symbols: self._get_backend("fair").periodic(model)
 
     def dp(self):
-        return cj.toy_dp if self.fake else self.backends["mace"].dp
+        return cj.toy_dp if self.fake else self._get_backend("mace").dp
 
     # ---- the workers, one per lane ----------------------------------------------------------------------------
     def work(self, lane):
-        while True:
+        closed = getattr(self, "_closed", None)
+        while not (closed and closed.is_set()):
             self.wakes[lane].wait(5)
             self.wakes[lane].clear()
+            if closed and closed.is_set():
+                break
             while True:
                 with self.lock:
                     q = self.queues[lane]
@@ -1153,7 +1272,7 @@ class Service:
         label = f"{st.title} {MODELS[model]['name']}" if st else ""
         calc = None
         if job == "pmd":
-            run = (lambda *a: ob.toy_run(*a)) if self.fake else self.backends["openmm"].run
+            run = (lambda *a: ob.toy_run(*a)) if self.fake else self._get_backend("openmm").run
             r = run(prm["pdb_id"], prm["chains"], prm["ps"], prm["temperature"], budget)
         elif job == "qflow":
             items = []
@@ -1163,16 +1282,16 @@ class Service:
                 q_i, s_i = cj.species_of(mol_h)
                 items.append({"smiles": smi, "symbols": symbols, "positions": positions, "charge": q_i, "spin": s_i,
                               "formula": cj.Atoms(symbols).get_chemical_formula("hill")})
-            r = self.backends["quacc"].flow(model, items, prm["recipe"], prm, budget)
+            r = self._get_backend("quacc").flow(model, items, prm["recipe"], prm, budget)
         elif job == "qslab":
-            r = self.backends["quacc"].slabs(prm["element"], prm["max_index"], budget)
+            r = self._get_backend("quacc").slabs(prm["element"], prm["max_index"], budget)
         elif job == "ocsr" and model == "decimer":
             decoded = ocb.check_images(spec["images"])
             hand = bool(prm.get("hand_drawn"))
             if self.fake:
                 items, info = decb.toy_ocsr(decoded), {"version": "fake", "device": "fake"}
             else:
-                backend = self.backends["decimer"]
+                backend = self._get_backend("decimer")
                 items, info = backend.recognise(spec["images"], hand), backend.info
             r = decb.result([decb.finish(it, Chem) for it in items], decoded, info, hand)
         elif job == "ocsr":
@@ -1180,7 +1299,7 @@ class Service:
             if self.fake:
                 items, info = ocb.toy_predict(decoded, Chem), {"version": "fake", "weights": "", "device": "fake"}
             else:
-                backend = self.backends["molnextr"]
+                backend = self._get_backend("molnextr")
                 items, info = backend.recognise(spec["images"]), backend.info
             r = ocb.result([ocb.finish(it, Chem) for it in items], decoded, info)
         elif job == "docseg":
@@ -1188,7 +1307,7 @@ class Service:
             if self.fake:
                 seg, info = {"found": len(decb.TOY_PAGE), "dropped": 0, "items": decb.toy_page()}, {"version": "fake", "segmentation": "fake", "device": "fake"}
             else:
-                backend = self.backends["decimer"]
+                backend = self._get_backend("decimer")
                 seg, info = backend.segment(spec["page"]), backend.info
             read = [{**decb.finish({k: v for k, v in it.items() if k != "box"}, Chem), "box": it.get("box")} for it in seg["items"]]
             r = decb.page_result(int(seg.get("found", len(read))), read, (fmt, w, h), info, int(seg.get("dropped", 0)))
@@ -1197,11 +1316,11 @@ class Service:
         elif job == "crystal":
             budget.progress(0, 1, MODELS[model]["name"])
             r = mb.run(model, prm, self.materials_python, self.mace_mp_model, budget.limit)
-            if r["model"] != model or r["provenance"]["fingerprint"] != self.backends["materials"][model]:
+            if r["model"] != model or r["provenance"]["fingerprint"] != self._get_backend("materials")[model]:
                 raise RuntimeError("materials model changed, restart the service before running again")
             budget.progress(1, 1, MODELS[model]["name"])
         elif job == "adsgen":
-            r = self.backends["dbcata"].run(prm, budget)
+            r = self._get_backend("dbcata").run(prm, budget)
         elif job in D_JOBS:
             geo = self.calculator("mace-off23-medium")
             if job == "polar":
@@ -1250,7 +1369,7 @@ class Service:
             symbols, positions = cj.parse_xyz(out["xyz"])
             props_for = getattr(getattr(calc, "ef", None), "properties_for", None)
             props = props_for(symbols, positions, q, s) if props_for else None
-            out["xtb"] = props if props is not None else self.backends["xtb"].properties(model, symbols, positions, q, s)
+            out["xtb"] = props if props is not None else self._get_backend("xtb").properties(model, symbols, positions, q, s)
         if job == "ipea" and model == UMA and "ip_ev" in out:  # the AI Lab's column names
             out.update(ip_uma_s=out["ip_ev"], ea_uma_s=out["ea_ev"])
         if MODELS[model]["direct"]:
@@ -1377,7 +1496,7 @@ class Service:
         elif job == "crystal":
             if charge_spin(0, lambda q: 1) != (0, 1):
                 raise BadRequest("crystal takes neutral structures only (charge 0, spin 1)")
-            spec.update(charge=0, spin=1, input=self.backends["materials"][model])
+            spec.update(charge=0, spin=1, input=self._get_backend("materials")[model])
         elif job == "qflow":
             psi4 = model == "quacc-psi4"
             if psi4:
@@ -1522,12 +1641,16 @@ class Service:
         m = MODELS[model]
         if job not in m["jobs"]:
             return 400, {"error": f"{m['name']} supports only: {', '.join(m['jobs'])}"}
-        if job in TS_JOBS and not self.loading and not self.sella:
-            return 503, {"error": "transition-state jobs need the sella package, which is not installed on this computer"}
-        if job in PH_JOBS and not self.loading and not self.phonopy:
-            return 503, {"error": "phonon jobs need phonopy, spglib and seekpath, which are not installed on this computer"}
-        if not self.ready(model):
-            return 503, {"error": "the model is still loading" if self.loading else f"{m['name']} is not available on this computer"}
+        lane = m["lane"]
+        with self.lock:
+            metadata_ready = getattr(self, "metadata_ready", not self.loading)
+            if job in TS_JOBS and metadata_ready and not self.sella:
+                return 503, {"error": "transition-state jobs need the sella package, which is not installed on this computer"}
+            if job in PH_JOBS and metadata_ready and not self.phonopy:
+                return 503, {"error": "phonon jobs need phonopy, spglib and seekpath, which are not installed on this computer"}
+            if not self._ready_unlocked(model):
+                still_loading = (lane in self.loading_lanes) if hasattr(self, "loading_lanes") else self.loading
+                return 503, {"error": "the model is still loading" if still_loading else f"{m['name']} is not available on this computer"}
         if who and not WHO_OK.match(who):
             return 400, {"error": "bad visitor id"}
         try:
@@ -1585,7 +1708,7 @@ class Service:
                 lane = m["lane"]
                 waiting = sum(1 for j in self.queues[lane] if self.jobs.get(j, {}).get("spec", {}).get("model") == mid)
                 run = self.running[lane]
-                models[mid] = {"ready": self.ready(mid), "jobs": self.jobs_of(mid), "queue": waiting,
+                models[mid] = {"ready": self._ready_unlocked(mid), "jobs": self.jobs_of(mid), "queue": waiting,
                                "running": bool(run and self.jobs.get(run, {}).get("spec", {}).get("model") == mid)}
             return {"ok": not self.loading and bool(self.backends), "api": 3, "ready": bool(self.backends),
                     "loading": self.loading, "errors": dict(self.errors), "model": UMA, "device": self.device, "gpu": self.gpu,
