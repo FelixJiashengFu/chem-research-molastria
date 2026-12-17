@@ -221,3 +221,47 @@ def test_cache_ttl(tmp_path, monkeypatch):
     assert c.get("record:a") is None
     assert c.get("record:a", ttl=3600) is None
     assert c.get("record:missing") is None
+
+
+def test_cache_batch_chunking_and_connection_counts(tmp_path, monkeypatch):
+    c = cache.Cache(tmp_path)
+    connects = 0
+    orig_connect = c._connect
+
+    def counting_connect():
+        nonlocal connects
+        connects += 1
+        return orig_connect()
+
+    monkeypatch.setattr(c, "_connect", counting_connect)
+
+    # Empty batches do not open SQLite
+    c.put_many({})
+    assert c.get_many([]) == {}
+    assert connects == 0
+
+    # Write >1,000 keys in a single connection
+    items = {f"record:k{i}": {"i": i} for i in range(1250)}
+    c.put_many(items)
+    assert connects == 1
+
+    # Read >1,000 keys (plus missing and duplicates) in a single connection across chunks
+    query_keys = list(items.keys()) + ["record:missing-1", "record:missing-2", "record:k0", "record:k1249"]
+    got = c.get_many(query_keys)
+    assert connects == 2
+    assert len(got) == 1250
+    assert got["record:k0"] == {"i": 0}
+    assert got["record:k1249"] == {"i": 1249}
+
+    # TTL=0 skips SQLite completely
+    monkeypatch.setenv("CHEMDB_CACHE_TTL", "0")
+    assert c.get_many(["record:k0", "record:k1"]) == {}
+    assert connects == 2
+
+    # Per-call TTL filters expired entries
+    monkeypatch.delenv("CHEMDB_CACHE_TTL", raising=False)
+    real = time.time
+    monkeypatch.setattr(cache.time, "time", lambda: real() + 10)
+    assert c.get_many(["record:k0", "record:k1"], ttl=5) == {}
+    assert c.get_many(["record:k0", "record:k1"], ttl=60) == {"record:k0": {"i": 0}, "record:k1": {"i": 1}}
+

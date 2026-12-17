@@ -129,9 +129,10 @@ def _summary(rec) -> dict[str, Any]:
 
 
 def _remember(records) -> None:
-    cache = _cache()
-    for rec in records:
-        cache.put(f"record:{rec.record_id}", rec.model_dump(mode="json"))
+    items = {f"record:{rec.record_id}": rec.model_dump(mode="json") for rec in records}
+    if not items:
+        return
+    _cache().put_many(items)
 
 
 def _structure_task(database: str, formula: str | None, elements: list[str] | None, limit: int) -> Callable:
@@ -285,6 +286,46 @@ def _load_record(record_id: str):
         raise ToolError(value)
     _remember([value])
     return value, "network"
+
+
+def _load_records(record_ids: list[str]):
+    """批量加载记录：单次查缓存 → 本地分片 → 并行联网 → 单次写缓存，保持输入顺序。"""
+    from chemdb_agent.adapters import local_catalog
+    from chemdb_agent.schema import UnifiedRecord
+
+    ids = list(dict.fromkeys(rid.strip() for rid in record_ids))
+    if not ids:
+        return []
+    cached = _cache().get_many([f"record:{rid}" for rid in ids])
+    loaded: dict[str, Any] = {}
+    missing: list[str] = []
+    for rid in ids:
+        hit = cached.get(f"record:{rid}")
+        if hit is not None:
+            loaded[rid] = UnifiedRecord.model_validate(hit)
+            continue
+        local = local_catalog.get(DATA_DIR, rid)
+        if local is not None:
+            loaded[rid] = local
+        else:
+            missing.append(rid)
+    if missing:
+        results = _run_sources({rid: functools.partial(_fetch_record, rid) for rid in missing})
+        fetched = []
+        first_error = None
+        for rid in missing:
+            status, value = results[rid]
+            if status != "ok":
+                if first_error is None:
+                    first_error = value
+            else:
+                loaded[rid] = value
+                fetched.append(value)
+        if fetched:
+            _remember(fetched)
+        if first_error is not None:
+            raise ToolError(first_error)
+    return [loaded[rid] for rid in ids]
 
 
 @mcp.tool()
@@ -611,7 +652,7 @@ def export_training_set(
     if dataset:
         records = local_catalog.load_dataset(DATA_DIR, dataset)
     else:
-        records = [_load_record(rid)[0] for rid in dict.fromkeys(record_ids)]
+        records = _load_records(record_ids)
     return {"status": "ok", **export.export_training_set(
         records, out, fmt, level_of_theory=level_of_theory, allow_mixed=allow_mixed, overwrite=overwrite)}
 

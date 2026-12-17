@@ -42,7 +42,7 @@
       ...(body ? { body: JSON.stringify(body) } : {}),
     });
     const data = await res.json();
-    if (!res.ok) throw Object.assign(Error(data.error?.message || data.error || 'HTTP ' + res.status), { status: res.status });
+    if (!res.ok) throw Object.assign(Error(data.error?.message || data.error || 'HTTP ' + res.status), { status: res.status, retryAfter: res.headers.get('Retry-After') });
     return data;
   }
   tabs.push({ id: 'materials', n: 2.5, zh: '计算材料实验室', en: 'Materials Lab', build(ctx, panel) {
@@ -103,9 +103,19 @@
     const modeHelp = note('');
     const connection = h('span', { class: 'mat-online', id: 'mat-online', role: 'status' });
     const reload = btn(L('刷新', 'Refresh'), refresh, 'small');
-    const warn = feedback(), progress = feedback();
+    const offlineNote = h('p', { class: 'wb-small', id: 'mat-offline-note', hidden: true });
+    const warn = h('p', { class: 'wb-status', id: 'mat-warn', role: 'status' });
+    const progress = feedback();
+    const progressActions = h('div', { class: 'wb-row', id: 'mat-progress-actions', hidden: true });
+    const clearProgressActions = () => { progressActions.replaceChildren(); progressActions.hidden = true; };
+    const syncFieldError = (el, invalid) => {
+      const bind = window.MolAstriaWidgets?.bindFieldError;
+      if (!bind) return;
+      if (invalid) bind(el, warn, { invalid: false, announce: false }, { announce: false });
+      bind(el, warn, { invalid, announce: false }, { announce: false });
+    };
     const run = btn('', () => submit(), 'primary', { id: 'mat-run' });
-    const input = h('pre', { class: 'wb-pre', tabindex: '0' });
+    const input = ctx.pre('', L('提交的 POSCAR', 'Submitted POSCAR'));
     const cost = h('span', { class: 'mat-cost' });
     let health, busy = false, checkedAt = 0;
     const canRun = () => health?.online && health.models?.[model.value]?.ready && health.models[model.value].jobs?.includes('crystal');
@@ -113,7 +123,7 @@
     panel.append(card(L('在线计算', 'Online calculation'),
       row(field(L('原子间势', 'Interatomic potential'), model, 'grow'), field(L('任务', 'Task'), relax, 'grow')),
       limit, modeHelp, warn,
-      h('div', { class: 'mat-actions' }, run, cost, connection, reload), progress,
+      h('div', { class: 'mat-actions' }, run, cost, connection, reload), offlineNote, progress, progressActions,
       note(L('仅点击运行时提交晶胞和参数。模型预测用于筛选，重要结论请用 DFT 或实验核对。不同势的绝对能量不能直接比较。', 'Only Run sends the cell and settings. Check predictions against DFT or experiment. Do not compare absolute energies across potentials.')),
       details(L('查看提交的 POSCAR', 'Inspect submitted POSCAR'), input)));
 
@@ -191,10 +201,18 @@
       let problem = '';
       try { input.textContent = payload().params.structure; } catch (e) { problem = message(e); input.textContent = '—'; }
       status(warn, problem, 'warn');
+      const relaxing = relax.value !== 'none';
+      const stepVal = Number(steps.value), fmaxVal = Number(fmax.value);
+      const badSteps = relaxing && (steps.value.trim() === '' || !Number.isInteger(stepVal) || stepVal < 1 || stepVal > 100);
+      const badFmax = relaxing && (fmax.value.trim() === '' || !(fmaxVal >= 0.005 && fmaxVal <= 0.5));
+      syncFieldError(steps, badSteps);
+      syncFieldError(fmax, badFmax);
       const ok = canRun();
       connection.dataset.ready = String(!!ok);
       connection.textContent = !health ? L('检测中', 'Checking') : !health.online ? L('服务离线', 'Offline') : ok ? L('模型就绪', 'Ready') : L('模型未就绪', 'Unavailable');
-      connection.title = health && !health.online ? issues.offline : '';
+      const offline = !!(health && !health.online);
+      offlineNote.hidden = !offline;
+      offlineNote.textContent = offline ? issues.offline : '';
       cost.textContent = (relax.value === 'none' ? '1' : '5') + L(' 次额度', relax.value === 'none' ? ' credit' : ' credits');
       run.disabled = !!problem || !ok || busy;
       run.textContent = busy ? L('计算中…', 'Running…') : L('运行计算', 'Run calculation');
@@ -210,26 +228,33 @@
     async function submit(resume = null) {
       if (busy || (!resume && !canRun())) return;
       busy = true;
+      clearProgressActions();
       try {
         const body = resume?.body || payload();
         update(); status(progress, resume ? L('继续查看上次任务…', 'Reconnecting to job…') : L('提交当前晶胞…', 'Submitting cell…'));
         let job = resume || await api('jobs', body);
-        const until = Date.now() + 1000 * 60 * 60 * 8;
-        let retries = 0;
         if (job.id) rememberJob({ id: job.id, body });
-        while (!['done', 'error'].includes(job.status)) {
-          if (Date.now() > until) throw Error('timeout');
+        if (!['done', 'error'].includes(job.status)) {
           if (!/^[a-f0-9]{16}$/.test(job.id)) throw Error('result');
-          status(progress, job.status === 'running' ? L('正在计算，结果将自动保存…', 'Computing. The report will save automatically…') : L('排队中，前方任务数 ', 'Jobs ahead · ') + Math.max(0, (job.position || 1) - 1));
-          await new Promise(r => setTimeout(r, retries ? Math.min(30000, 3500 * 2 ** retries) : 3500));
-          try {
-            job = await api('jobs/' + job.id);
-            retries = 0;
-          } catch (e) {
-            if (e.status === 404) { rememberJob(null); throw e; }
-            if (++retries > 6) throw e;
-            status(progress, L('连接中断，将重新查询同一任务。', 'Connection lost. Retrying the same job.'));
-          }
+          job = await window.MolAstriaUmaPoll.pollJob({
+            initialJob: job,
+            jobId: job.id,
+            fetchJob: () => api('jobs/' + job.id),
+            initialIntervalMs: 3500,
+            maxIntervalMs: 30000,
+            timeoutMs: 1000 * 60 * 60 * 8,
+            timeoutError: () => Error('timeout'),
+            maxRetries: 6,
+            pollImmediately: Boolean(resume),
+            coordinate: true,
+            onUpdate: (j) => status(progress, j.status === 'running' ? L('正在计算，结果将自动保存…', 'Computing. The report will save automatically…') : L('排队中，前方任务数 ', 'Jobs ahead · ') + Math.max(0, (j.position || 1) - 1)),
+            onRetry: () => status(progress, L('连接中断，将重新查询同一任务。', 'Connection lost. Retrying the same job.')),
+            onRateLimit: (waitMs) => {
+              const s = Math.max(1, Math.ceil(waitMs / 1000));
+              status(progress, L(`查询频率受限，${s} 秒后继续查询…`, `Rate limited. Checking again in ${s} s…`));
+            },
+            onNotFound: () => rememberJob(null),
+          });
         }
         rememberJob(null);
         if (job.status === 'error') throw Error(job.error || 'result');
@@ -237,22 +262,29 @@
         const ok = remember(record);
         rebuild(record.sha256);
         renderReport(record);
+        clearProgressActions();
         status(progress, job.cached ? L('已读取缓存结果。', 'Retrieved cached result.') : L('计算完成。', 'Calculation complete.'));
         status(reportStatus, ok ? L('报告已在本机自动保存。', 'Saved on this device.') : L('存储空间不足或被禁用，请下载 JSON 报告。', 'Storage full or unavailable. Download the JSON report.'), ok ? undefined : 'warn');
         window.MolAstriaActivity?.('practice');
       } catch (e) {
         status(progress, message(e), 'bad');
         const prior = pending();
-        if (prior) progress.append(' ', btn(L('继续查询', 'Resume polling'), () => submit(prior), 'small'));
+        if (prior) {
+          progressActions.replaceChildren(btn(L('继续查询', 'Resume polling'), () => submit(prior), 'small'));
+          progressActions.hidden = false;
+        } else {
+          clearProgressActions();
+        }
       }
       finally { busy = false; update(); refresh(); }
     }
 
-    function table(title, columns, rows) {
+    function table(title, columns, rows, opts = {}) {
       return h('div', { class: 'wb-tablewrap mat-table', tabindex: '0', role: 'region', 'aria-label': title },
         h('table', { class: 'wb-table', 'aria-label': title },
           h('thead', {}, h('tr', {}, columns.map(text => h('th', { scope: 'col', text })))),
-          h('tbody', {}, rows.map(r => h('tr', {}, r.map(text => h('td', { text })))))));
+          h('tbody', {}, rows.map(r => h('tr', {}, r.map((text, i) =>
+            opts.rowHeaders && i === 0 ? h('th', { scope: 'row', text }) : h('td', { text })))))));
     }
     function renderReport(record) {
       const { result: r, request: body, sha256 } = record;
@@ -299,7 +331,7 @@
       }
       const stress = L('应力张量 (GPa)', 'Stress tensor (GPa)');
       const force = L('逐原子受力 (eV/Å)', 'Atomic forces (eV/Å)');
-      results.append(sub(stress), table(stress, ['σ', 'x', 'y', 'z'], r.stress_gpa.map((v,i) => ['xyz'[i], ...v.map(x => fmt(x, 5))])),
+      results.append(sub(stress), table(stress, ['σ', 'x', 'y', 'z'], r.stress_gpa.map((v,i) => ['xyz'[i], ...v.map(x => fmt(x, 5))]), { rowHeaders: true }),
         note(L('拉伸为正，压力为应力迹的负三分之一。晶胞体积 ', 'Tensile positive. Pressure is −tr(σ)/3. Cell volume ') + fmt(r.volume_a3, 3) + ' Å³'),
         sub(force), note(L('编号对应本报告的 POSCAR，按元素分组。', 'Indices refer to the report POSCAR, grouped by element.')),
         table(force, forceCols, forces.map(v => v.map((x,i) => i < 2 ? x : fmt(x, 6)))),
@@ -307,7 +339,10 @@
           note(record.received_utc + (record.cached ? L(' · 缓存', ' · Cached') : '') + ' · SHA-256 ' + sha256),
           ctx.pre(JSON.stringify(r.provenance, null, 2), L('模型、版本和输入', 'Model, versions and input'))));
     }
-    for (const el of [model, relax, steps, fmax]) el.addEventListener('input', update);
+    for (const el of [model, relax, steps, fmax]) {
+      el.addEventListener('input', update);
+      el.addEventListener('change', update);
+    }
     for (const key of ['frames', 'frame', 'edit', 'meta']) on(key, () => {
       if (!panel.hidden) update();
     });

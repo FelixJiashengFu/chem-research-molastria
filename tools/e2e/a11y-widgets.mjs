@@ -792,7 +792,215 @@ async function main() {
       }
     }
 
-    // 9. Verify modal focus containment, light-dismiss, Ctrl+K toggle, and #cai-drawer role/film focus.
+    // 9. Verify Materials Lab semantics, form error binding, offline note, polling actions, and Escape tooltip dismissal.
+    {
+      const { ctx, page, errors } = await openPage(browser, baseUrl, '/workbench/?lang=en#materials');
+      try {
+        // Wait for initial offline health check to settle (external API requests are aborted by openPage).
+        await page.waitForFunction(() => {
+          const note = document.getElementById('mat-offline-note');
+          return note && !note.hidden && note.textContent.trim().length > 0;
+        }, { timeout: 5000 });
+
+        // 9a. Visible offline guidance without title tooltip on non-focusable #mat-online span.
+        const offlineState = await page.evaluate(() => {
+          const badge = document.getElementById('mat-online');
+          const note = document.getElementById('mat-offline-note');
+          return {
+            badgeTitle: badge?.getAttribute('title'),
+            badgeText: badge?.textContent.trim(),
+            noteHidden: note?.hidden,
+            noteText: note?.textContent.trim(),
+          };
+        });
+        assert.equal(offlineState.badgeTitle, null, '#mat-online must not hide offline help in a title attribute');
+        assert.equal(offlineState.noteHidden, false, '#mat-offline-note must be visible when offline');
+        assert.ok(offlineState.noteText.includes('Model service offline'), '#mat-offline-note must expose offline guidance text');
+
+        // 9b. Programmatic form errors (aria-invalid + aria-describedby="mat-warn") on #mat-steps and #mat-fmax.
+        await page.selectOption('#mat-relax', 'positions');
+        await page.fill('#mat-steps', '200');
+        const invalidSteps = await page.evaluate(() => {
+          const steps = document.getElementById('mat-steps');
+          const fmax = document.getElementById('mat-fmax');
+          const warn = document.getElementById('mat-warn');
+          const run = document.getElementById('mat-run');
+          return {
+            stepsInvalid: steps?.getAttribute('aria-invalid'),
+            stepsDescribedBy: steps?.getAttribute('aria-describedby') || '',
+            fmaxInvalid: fmax?.getAttribute('aria-invalid'),
+            warnText: warn?.textContent.trim() || '',
+            runDisabled: run?.disabled,
+          };
+        });
+        assert.equal(invalidSteps.stepsInvalid, 'true', '#mat-steps must have aria-invalid="true" when > 100');
+        assert.ok(invalidSteps.stepsDescribedBy.split(/\s+/).includes('mat-warn'), '#mat-steps aria-describedby must reference mat-warn');
+        assert.equal(invalidSteps.fmaxInvalid, null, 'valid #mat-fmax must not be marked aria-invalid');
+        assert.ok(invalidSteps.warnText.length > 0, '#mat-warn must display validation message');
+        assert.equal(invalidSteps.runDisabled, true, '#mat-run must be disabled when steps is invalid');
+
+        // Verify repeated invalid edits and blur/change keep aria-invalid="true".
+        await page.fill('#mat-steps', '201');
+        await page.locator('#mat-steps').blur();
+        const stillInvalid = await page.evaluate(() => ({
+          stepsInvalid: document.getElementById('mat-steps')?.getAttribute('aria-invalid'),
+          stepsDescribedBy: document.getElementById('mat-steps')?.getAttribute('aria-describedby') || '',
+        }));
+        assert.equal(stillInvalid.stepsInvalid, 'true', '#mat-steps must keep aria-invalid="true" after subsequent invalid edit and blur');
+        assert.ok(stillInvalid.stepsDescribedBy.split(/\s+/).includes('mat-warn'), '#mat-steps must keep aria-describedby after blur');
+
+        // Invalid #mat-fmax also gets aria-invalid and aria-describedby; fixing #mat-steps clears only #mat-steps.
+        await page.fill('#mat-fmax', '1.5');
+        await page.fill('#mat-steps', '40');
+        const fmaxOnlyInvalid = await page.evaluate(() => ({
+          stepsInvalid: document.getElementById('mat-steps')?.getAttribute('aria-invalid'),
+          stepsDescribedBy: document.getElementById('mat-steps')?.getAttribute('aria-describedby') || '',
+          fmaxInvalid: document.getElementById('mat-fmax')?.getAttribute('aria-invalid'),
+          fmaxDescribedBy: document.getElementById('mat-fmax')?.getAttribute('aria-describedby') || '',
+        }));
+        assert.equal(fmaxOnlyInvalid.stepsInvalid, null, 'valid #mat-steps must clear aria-invalid');
+        assert.ok(!fmaxOnlyInvalid.stepsDescribedBy.split(/\s+/).includes('mat-warn'), 'valid #mat-steps must remove mat-warn from aria-describedby');
+        assert.equal(fmaxOnlyInvalid.fmaxInvalid, 'true', 'invalid #mat-fmax must have aria-invalid="true"');
+        assert.ok(fmaxOnlyInvalid.fmaxDescribedBy.split(/\s+/).includes('mat-warn'), 'invalid #mat-fmax aria-describedby must reference mat-warn');
+
+        // Switching relax back to 'none' clears field error states.
+        await page.selectOption('#mat-relax', 'none');
+        const clearedOnNone = await page.evaluate(() => ({
+          stepsInvalid: document.getElementById('mat-steps')?.getAttribute('aria-invalid'),
+          fmaxInvalid: document.getElementById('mat-fmax')?.getAttribute('aria-invalid'),
+          fmaxDescribedBy: document.getElementById('mat-fmax')?.getAttribute('aria-describedby') || '',
+        }));
+        assert.equal(clearedOnNone.stepsInvalid, null, '#mat-steps aria-invalid must clear when relax is none');
+        assert.equal(clearedOnNone.fmaxInvalid, null, '#mat-fmax aria-invalid must clear when relax is none');
+        assert.ok(!clearedOnNone.fmaxDescribedBy.split(/\s+/).includes('mat-warn'), '#mat-fmax aria-describedby must clear when relax is none');
+
+        // 9c. POSCAR <pre> exposes role="region" and aria-label.
+        await page.locator('#wb-p-materials details.mat-details summary', { hasText: 'Inspect submitted POSCAR' }).click();
+        const poscarPre = await page.evaluate(() => {
+          const det = [...document.querySelectorAll('#wb-p-materials details.mat-details')]
+            .find((d) => d.querySelector('summary')?.textContent.includes('Inspect submitted POSCAR'));
+          const pre = det?.querySelector('pre.wb-pre');
+          return pre ? {
+            tabIndex: pre.getAttribute('tabindex'),
+            role: pre.getAttribute('role'),
+            ariaLabel: pre.getAttribute('aria-label'),
+          } : null;
+        });
+        assert.ok(poscarPre, 'POSCAR <pre.wb-pre> must exist');
+        assert.equal(poscarPre.tabIndex, '0', 'POSCAR <pre> must be keyboard focusable');
+        assert.equal(poscarPre.role, 'region', 'POSCAR <pre> must have role="region"');
+        assert.equal(poscarPre.ariaLabel, 'Submitted POSCAR', 'POSCAR <pre> must have localized aria-label');
+
+        // 9d. Silicon example report: stress tensor <th scope="row"> (non-sticky) and Escape tooltip dismissal.
+        await page.locator('#mat-example').click();
+        await page.locator('#mat-results .wb-plot svg').waitFor({ state: 'visible', timeout: 5000 });
+
+        const stressCheck = await page.evaluate(() => {
+          const table = document.querySelector('#mat-results table[aria-label*="Stress tensor"]');
+          const rowHeaders = [...(table?.querySelectorAll('tbody th[scope="row"]') || [])];
+          const colHeader = table?.querySelector('thead th');
+          return {
+            exists: !!table,
+            rowHeaderTexts: rowHeaders.map((th) => th.textContent.trim()),
+            rowHeaderPositions: rowHeaders.map((th) => getComputedStyle(th).position),
+            colHeaderPosition: colHeader ? getComputedStyle(colHeader).position : null,
+          };
+        });
+        assert.equal(stressCheck.exists, true, 'stress tensor table must render');
+        assert.deepEqual(stressCheck.rowHeaderTexts, ['x', 'y', 'z'], 'stress tensor rows must use <th scope="row"> for x, y, z');
+        assert.ok(stressCheck.rowHeaderPositions.every((p) => p !== 'sticky'), 'stress tensor row headers must not be sticky');
+        assert.equal(stressCheck.colHeaderPosition, 'sticky', 'stress tensor thead column headers must remain sticky');
+
+        // Hover the relaxation SVG plot, verify role="tooltip", dismiss with Escape, stay hidden on same-point jitter, reappear on new point or after pointerleave.
+        const svgBox = await page.locator('#mat-results .wb-plot svg').boundingBox();
+        assert.ok(svgBox && svgBox.width > 50, 'relaxation SVG plot must have non-zero bounding box');
+
+        const tipState = () => page.evaluate(() => {
+          const tip = document.querySelector('#mat-results .wb-plot .wb-tip');
+          return tip ? { role: tip.getAttribute('role'), hidden: tip.hidden, text: tip.textContent.trim() } : null;
+        });
+        const moveSvg = (fracX, fracY = 0.5) => page.evaluate(({ x, y }) => {
+          const svg = document.querySelector('#mat-results .wb-plot svg');
+          svg.dispatchEvent(new PointerEvent('pointermove', { bubbles: true, clientX: x, clientY: y }));
+        }, { x: svgBox.x + svgBox.width * fracX, y: svgBox.y + svgBox.height * fracY });
+        const leaveSvg = () => page.evaluate(() => {
+          const svg = document.querySelector('#mat-results .wb-plot svg');
+          svg.dispatchEvent(new PointerEvent('pointerleave', { bubbles: false }));
+        });
+
+        await moveSvg(0.25);
+        const shownTip = await tipState();
+        assert.equal(shownTip?.role, 'tooltip', '.wb-tip must have role="tooltip"');
+        assert.equal(shownTip?.hidden, false, '.wb-tip must appear on pointermove');
+        assert.ok(shownTip?.text.length > 0, '.wb-tip must show point readout');
+
+        await page.keyboard.press('Escape');
+        const afterEscape = await tipState();
+        assert.equal(afterEscape?.hidden, true, 'pressing Escape must dismiss .wb-tip');
+
+        // Minor pointer jitter on the same nearest data point must not reopen the dismissed tooltip.
+        await moveSvg(0.251);
+        const afterJitter = await tipState();
+        assert.equal(afterJitter?.hidden, true, '.wb-tip must stay hidden on same-point jitter after Escape');
+
+        // Moving to a different data point index reopens .wb-tip.
+        await moveSvg(0.85);
+        const afterNewPoint = await tipState();
+        assert.equal(afterNewPoint?.hidden, false, '.wb-tip must reopen when pointer moves to a different point index');
+
+        // Dismiss with Escape, leave SVG, and re-enter the same point -> tooltip reopens.
+        await page.keyboard.press('Escape');
+        assert.equal((await tipState())?.hidden, true, 'second Escape must dismiss .wb-tip');
+        await leaveSvg();
+        await moveSvg(0.85);
+        assert.equal((await tipState())?.hidden, false, '.wb-tip must reopen after pointerleave and re-entry');
+
+        await runAxe(page, '/workbench/?lang=en#materials', '#wb-p-materials');
+        assert.deepEqual(errors, [], 'Materials Lab page errors');
+        console.log('PASS Materials Lab form errors, POSCAR region, stress tensor headers & Escape tooltip');
+      } finally {
+        await ctx.close();
+      }
+    }
+
+    // 9e. Verify Resume polling button is rendered outside role="status" in #mat-progress-actions.
+    {
+      const ctx = await browser.newContext({ viewport: { width: 1280, height: 900 }, colorScheme: 'light' });
+      await ctx.route(/^https?:\/\/(?!127\.0\.0\.1|localhost)/, (r) => r.abort());
+      await ctx.addInitScript(() => {
+        const origSetTimeout = window.setTimeout.bind(window);
+        window.setTimeout = (fn, ms, ...args) => origSetTimeout(fn, ms >= 3000 ? 5 : ms, ...args);
+        sessionStorage.setItem('molastria-materials-pending-v1', JSON.stringify({
+          id: '0123456789abcdef',
+          body: { job: 'crystal', model: 'chgnet', params: { relax: 'none', format: 'poscar', structure: '' } },
+        }));
+      });
+      const page = await ctx.newPage();
+      const errors = [];
+      page.on('pageerror', (e) => errors.push(e.message));
+      try {
+        await page.goto(`${baseUrl}/workbench/?lang=en#materials`, { waitUntil: 'domcontentloaded' });
+        await page.locator('#mat-progress-actions button').waitFor({ state: 'visible', timeout: 5000 });
+        const pollingCheck = await page.evaluate(() => {
+          const actions = document.getElementById('mat-progress-actions');
+          const statusButtons = [...document.querySelectorAll('#wb-p-materials [role="status"] button')];
+          return {
+            actionsHidden: actions?.hidden,
+            actionButtonText: actions?.querySelector('button')?.textContent.trim() || '',
+            statusButtonCount: statusButtons.length,
+          };
+        });
+        assert.equal(pollingCheck.actionsHidden, false, '#mat-progress-actions must be visible on polling error with pending job');
+        assert.equal(pollingCheck.actionButtonText, 'Resume polling', '#mat-progress-actions must contain Resume polling button');
+        assert.equal(pollingCheck.statusButtonCount, 0, 'role="status" elements must not contain interactive <button> descendants');
+        assert.deepEqual(errors, [], 'Materials Lab polling action separation page errors');
+        console.log('PASS Materials Lab polling actions separated from role="status"');
+      } finally {
+        await ctx.close();
+      }
+    }
+
+    // 10. Verify modal focus containment, light-dismiss, Ctrl+K toggle, and #cai-drawer role/film focus.
     {
       const { ctx, page, errors } = await openPage(browser, baseUrl, '/');
       try {
@@ -836,7 +1044,7 @@ async function main() {
           assert.equal(afterShiftTab.isLast, true, `${label}: Shift+Tab from first must wrap to last focusable`);
         };
 
-        // 9a. #cr-mega focus wrap (normal + search filtered), outside click, Escape, and Ctrl+K toggle.
+        // 10a. #cr-mega focus wrap (normal + search filtered), outside click, Escape, and Ctrl+K toggle.
         await page.locator('.cr-grp-btn[data-group="find"]').click();
         await page.locator('#cr-mega:not([hidden])').waitFor({ state: 'visible', timeout: 5000 });
         assert.equal(await page.getAttribute('#cr-mega', 'aria-modal'), 'true', '#cr-mega aria-modal="true" when open');
@@ -878,7 +1086,7 @@ async function main() {
         await page.locator('.cr-arr-glass .cr-arr-done').click();
         await page.locator('.cr-arr-glass').waitFor({ state: 'hidden', timeout: 5000 });
 
-        // 9b. #cr-disp-panel focus wrap, outside click, and Escape restore
+        // 10b. #cr-disp-panel focus wrap, outside click, and Escape restore
         await page.locator('#cr-disp').click();
         await page.locator('#cr-disp-panel[data-open="true"]').waitFor({ state: 'visible', timeout: 5000 });
         assert.equal(await page.getAttribute('#cr-disp-panel', 'aria-modal'), 'true', '#cr-disp-panel aria-modal="true" when open');
@@ -891,7 +1099,7 @@ async function main() {
         await page.locator('#cr-disp-panel').waitFor({ state: 'hidden', timeout: 5000 });
         assert.equal(await page.evaluate(() => document.activeElement?.id), 'cr-disp', '#cr-disp-panel Escape restores focus to #cr-disp');
 
-        // 9c. #cr-acct-pop focus wrap, outside click, and Escape restore
+        // 10c. #cr-acct-pop focus wrap, outside click, and Escape restore
         await page.locator('#cr-acct').click();
         await page.locator('#cr-acct-pop:not([hidden])').waitFor({ state: 'visible', timeout: 5000 });
         assert.equal(await page.getAttribute('#cr-acct-pop', 'aria-modal'), 'true', '#cr-acct-pop aria-modal="true" when open');
@@ -911,7 +1119,7 @@ async function main() {
       }
     }
 
-    // 9d. #cai-drawer role="dialog" on <div>, axe aria-allowed-role, and focus containment during .cai-film & chat on desktop and mobile.
+    // 10d. #cai-drawer role="dialog" on <div>, axe aria-allowed-role, and focus containment during .cai-film & chat on desktop and mobile.
     for (const [label, viewport] of [['desktop', { width: 1280, height: 900 }], ['mobile', { width: 480, height: 900 }]]) {
       const ctx = await browser.newContext({ viewport, colorScheme: 'light' });
       await ctx.route(/^https?:\/\/(?!127\.0\.0\.1|localhost)/, (r) => r.abort());

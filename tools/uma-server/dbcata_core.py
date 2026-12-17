@@ -678,7 +678,8 @@ def run(params, engine, progress=None, limit=0.0):
         step(i, n, f"UMA {i + 1}/{n}")
         at, g = it["atoms"], unwrap(gen[i], it["atoms"]["positions"], it["atoms"]["cell"])
         ref_slab = slab_out[it["termination"]]["positions"]
-        e_sp = engine.energy(at, g)
+        r = engine.relax(dict(at, positions=g), FMAX, POLISH_STEPS) if p["polish"] else None
+        e_sp = r["energy_init"] if (r is not None and r.get("energy_init") is not None) else engine.energy(at, g)
         site = {"id": i, "termination": it["termination"], "kind": it["site"]["kind"], "atoms": it["site"]["atoms"],
                 "multiplicity": it["site"]["multiplicity"], "xy": [round(float(v), 4) for v in it["site"]["xy"]],
                 "dmae_init_gen": _r(dmae(at["positions"], g, at["cell"])), "flags": flags(at, g, ref_slab),
@@ -686,8 +687,7 @@ def run(params, engine, progress=None, limit=0.0):
         frames = [extxyz(at["symbols"], at["positions"], at["cell"], frame="initial"),
                   extxyz(at["symbols"], g, at["cell"], frame="DBCata", energy=_r(e_sp, 5))]
         e_final, fin = e_sp, g
-        if p["polish"]:
-            r = engine.relax(dict(at, positions=g), FMAX, POLISH_STEPS)
+        if r is not None:
             fin = unwrap(r["positions"], g, at["cell"])
             e_final = r["energy"]
             site.update(dmae_gen_final=_r(dmae(g, fin, at["cell"])), flags_polished=flags(at, fin, ref_slab),
@@ -751,7 +751,7 @@ class ToyEngine:
     def confidence(self, structures, generated):
         return [max(0.0, 1.0 - 4 * dmae(s["positions"], g, s["cell"])) for s, g in zip(structures, generated)]
 
-    def energy(self, atoms, positions):
+    def _energy(self, atoms, positions):
         symbols = atoms["symbols"]
         d = distances(positions, atoms["cell"])
         r = _radii(symbols)
@@ -759,6 +759,10 @@ class ToyEngine:
         e = np.where(d > 0, (1 - np.exp(-(d - r0))) ** 2 - 1, 0.0)
         return float(np.sum(np.triu(e, 1)))
 
+    def energy(self, atoms, positions):
+        return self._energy(atoms, positions)
+
     def relax(self, atoms, fmax, steps):
         pos = np.array(atoms["positions"], float)
-        return {"positions": pos, "energy": self.energy(atoms, pos), "steps": 0, "converged": True}
+        e = self._energy(atoms, pos)
+        return {"positions": pos, "energy": e, "energy_init": e, "steps": 0, "converged": True}

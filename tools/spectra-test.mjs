@@ -491,6 +491,7 @@ test('mobile UI: layout order, same-hash card/chip taps, and clear-filter button
 
     // 6. Cross-family empty state: IR on Mass spectrometry shows 12 cross-family matches and query-preserving expand button.
     const countEl = getEl('sp-count');
+    const crossFam = getEl('sp-cross-fam');
     fams.dispatch('click', {
       target: { closest: (sel) => (sel === 'button[data-fam]' ? { dataset: { fam: 'ms' } } : null) },
     });
@@ -499,6 +500,8 @@ test('mobile UI: layout order, same-hash card/chip taps, and clear-filter button
     assert.match(grid.innerHTML, /class="sp-empty"/, `${lang}: cross-family empty state renders .sp-empty`);
     assert.match(grid.innerHTML, /data-expand-all/, `${lang}: cross-family empty state renders expand button`);
     assert.match(grid.innerHTML, /data-clear-filter/, `${lang}: cross-family empty state renders clear-filter button`);
+    assert.equal(crossFam.hidden, true, `${lang}: #sp-cross-fam stays hidden when active family has 0 matches`);
+    assert.equal(crossFam.innerHTML, '', `${lang}: #sp-cross-fam stays empty when active family has 0 matches`);
     const expectedExpandAll = lang === 'en' ? 'Search all 91 methods' : '搜索全部 91 种方法';
     assert.ok(grid.innerHTML.includes(`>${expectedExpandAll}</button>`), `${lang}: expand button label is ${expectedExpandAll}`);
     assert.ok(grid.innerHTML.includes(lang === 'en' ? '12 matches in other families' : '其他家族另有 12 种匹配'), `${lang}: states 12 cross-family matches`);
@@ -512,7 +515,7 @@ test('mobile UI: layout order, same-hash card/chip taps, and clear-filter button
     assert.doesNotMatch(grid.innerHTML, /class="sp-empty"/, `${lang}: expand-all clears empty state`);
     assert.equal((grid.innerHTML.match(/<a class="sp-card\b/g) || []).length, 12, `${lang}: expand-all shows all 12 IR matches`);
 
-    // 7. Partial cross-family matches: Raman on Vibrational spectroscopy shows 3 cards + count note + .sp-cross-fam bar.
+    // 7. Partial cross-family matches: Raman on Vibrational spectroscopy shows 3 cards + count note + #sp-cross-fam status bar button.
     fams.dispatch('click', {
       target: { closest: (sel) => (sel === 'button[data-fam]' ? { dataset: { fam: 'vib' } } : null) },
     });
@@ -520,18 +523,23 @@ test('mobile UI: layout order, same-hash card/chip taps, and clear-filter button
     qInput.dispatch('input', { target: qInput });
     assert.equal((grid.innerHTML.match(/<a class="sp-card\b/g) || []).length, 3, `${lang}: shows 3 Raman matches in vib`);
     assert.ok(countEl.textContent.includes(lang === 'en' ? '2 more in other families' : '其他家族另有 2 种匹配'), `${lang}: #sp-count appends cross-family count`);
-    assert.match(grid.innerHTML, /class="sp-cross-fam"/, `${lang}: renders .sp-cross-fam footer bar`);
+    assert.equal(crossFam.hidden, false, `${lang}: unhides #sp-cross-fam status bar container`);
+    assert.equal(crossFam.lang, lang, `${lang}: sets lang on #sp-cross-fam`);
+    assert.match(crossFam.innerHTML, /data-expand-all/, `${lang}: renders [data-expand-all] inside #sp-cross-fam`);
     const expectedShowAll = lang === 'en' ? 'Show all 5' : '显示全部 5 种';
-    assert.ok(grid.innerHTML.includes(`>${expectedShowAll}</button>`), `${lang}: partial expand button label is ${expectedShowAll}`);
+    assert.ok(crossFam.innerHTML.includes(`>${expectedShowAll}</button>`), `${lang}: partial expand button label is ${expectedShowAll}`);
+    assert.doesNotMatch(grid.innerHTML, /class="sp-cross-fam"/, `${lang}: #sp-grid omits .sp-cross-fam`);
 
-    grid.dispatch('click', {
+    crossFam.dispatch('click', {
       button: 0,
       preventDefault() {},
       target: { closest: (sel) => (sel === '[data-expand-all]' ? {} : null) },
     });
     assert.equal(qInput.value, 'Raman', `${lang}: partial expand-all preserves Raman query`);
     assert.equal((grid.innerHTML.match(/<a class="sp-card\b/g) || []).length, 5, `${lang}: partial expand-all shows all 5 Raman matches`);
-    assert.doesNotMatch(grid.innerHTML, /class="sp-cross-fam"/, `${lang}: .sp-cross-fam disappears once expanded to All`);
+    assert.equal(crossFam.hidden, true, `${lang}: #sp-cross-fam hides once expanded to All`);
+    assert.equal(crossFam.innerHTML, '', `${lang}: #sp-cross-fam clears once expanded to All`);
+    assert.doesNotMatch(grid.innerHTML, /class="sp-cross-fam"/, `${lang}: .sp-cross-fam remains absent from #sp-grid`);
 
     // 8. Chip and hash navigation clears incompatible query, but keeps compatible query when opening a method.
     fams.dispatch('click', {

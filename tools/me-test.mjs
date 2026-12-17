@@ -145,3 +145,68 @@ test('molastria-me is in the cloud-sync list', () => {
   const S = require('../public/sync/sync-core.js');
   assert.ok(S.KEYS.some((k) => k.key === M.KEY && k.pages.includes('/me/')));
 });
+
+test('public/me/me.js localizes #me-top and #me-goal aria-labels in English mode and keeps Chinese in zh mode', () => {
+  const meJs = readFileSync(new URL('../public/me/me.js', import.meta.url), 'utf8');
+  const runMe = (lang) => {
+    const makeEl = (id) => {
+      const attrs = new Map();
+      return {
+        id,
+        innerHTML: '',
+        clientWidth: 700,
+        dataset: {},
+        setAttribute(k, v) { attrs.set(k, String(v)); },
+        getAttribute(k) { return attrs.get(k) ?? null; },
+        addEventListener() {},
+      };
+    };
+    const ids = ['me-top', 'me-goal', 'me-heat', 'me-kinds', 'me-next', 'me-areas', 'me-sync'];
+    const els = Object.fromEntries(ids.map((id) => [id, makeEl(id)]));
+    const goalBtns = [1, 2, 3, 4, 5, 6, 7].map((g) => {
+      const b = makeEl(`g-${g}`);
+      b.dataset.goal = String(g);
+      return b;
+    });
+    const document = {
+      documentElement: { lang },
+      getElementById: (id) => els[id] ?? null,
+      querySelectorAll: (sel) => (sel === '#me-goal button' ? goalBtns : []),
+    };
+    const store = new Map();
+    const win = {
+      MOLASTRIA_ME_CORE: M,
+      addEventListener() {},
+    };
+    vm.runInNewContext(meJs, {
+      window: win,
+      document,
+      localStorage: {
+        getItem: (k) => store.get(k) ?? null,
+        setItem: (k, v) => store.set(k, v),
+      },
+      setTimeout,
+      clearTimeout,
+      Date,
+      Math,
+      Number,
+      String,
+      Object,
+      Array,
+      JSON,
+    });
+    return els;
+  };
+
+  const HAN = /[㐀-鿿]/;
+  const enEls = runMe('en');
+  const enTopLabel = enEls['me-top'].getAttribute('aria-label');
+  const enGoalLabel = enEls['me-goal'].getAttribute('aria-label');
+  assert.ok(enTopLabel && !HAN.test(enTopLabel), `expected English #me-top aria-label, got: ${enTopLabel}`);
+  assert.ok(enGoalLabel && !HAN.test(enGoalLabel), `expected English #me-goal aria-label, got: ${enGoalLabel}`);
+
+  const zhEls = runMe('zh-CN');
+  assert.equal(zhEls['me-top'].getAttribute('aria-label'), '连续天数和本周目标');
+  assert.equal(zhEls['me-goal'].getAttribute('aria-label'), '每周学几天');
+});
+

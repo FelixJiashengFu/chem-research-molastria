@@ -16,6 +16,7 @@
 .qc-orbit i{position:absolute;left:50%;top:50%;width:14px;height:14px;margin:-7px 0 0 -7px;border-radius:50%;background:radial-gradient(circle at 35% 35%,var(--gold-soft),var(--gold))}
 @keyframes qc-spin{from{transform:rotate(var(--r)) scaleY(.36) rotate(0)}to{transform:rotate(var(--r)) scaleY(.36) rotate(360deg)}}
 @media (prefers-reduced-motion:reduce){.qc-orbit span{animation:none}}
+:root[data-motion=off] .qc-orbit span,:root[data-bg-motion=off] .qc-orbit span{animation:none}
 @media (max-width:900px){.qc-orbit{display:none}}
 
 /* 四个展馆 */
