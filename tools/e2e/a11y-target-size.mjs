@@ -1,0 +1,420 @@
+// Automated WCAG 2.2 SC 2.5.8 (Target Size Minimum) verification across five MolAstria pages.
+// Usage: node tools/e2e/a11y-target-size.mjs
+// Optional: SAVE_SHOTS=1 node tools/e2e/a11y-target-size.mjs
+import assert from 'node:assert/strict';
+import { existsSync, readdirSync, readFileSync } from 'node:fs';
+import { createServer } from 'node:http';
+import { extname, join } from 'node:path';
+import { fileURLToPath } from 'node:url';
+import { chromium } from 'playwright-core';
+
+const ROOT = fileURLToPath(new URL('../../', import.meta.url));
+const PUBLIC = join(ROOT, 'public');
+const SAVE_SHOTS = process.env.SAVE_SHOTS === '1';
+const MIN_TARGET = 23.5; // allow 0.5px subpixel rounding in headless font metrics
+
+const MIME = {
+  '.html': 'text/html; charset=utf-8',
+  '.js': 'text/javascript; charset=utf-8',
+  '.mjs': 'text/javascript; charset=utf-8',
+  '.css': 'text/css; charset=utf-8',
+  '.json': 'application/json; charset=utf-8',
+  '.svg': 'image/svg+xml',
+  '.png': 'image/png',
+  '.webp': 'image/webp',
+  '.ico': 'image/x-icon',
+  '.txt': 'text/plain; charset=utf-8',
+  '.webmanifest': 'application/manifest+json',
+};
+
+function buildPublicFileMap(dir, urlPrefix = '', map = new Map()) {
+  for (const entry of readdirSync(dir, { withFileTypes: true })) {
+    const fullPath = join(dir, entry.name);
+    const entryUrl = `${urlPrefix}/${entry.name}`;
+    if (entry.isDirectory()) {
+      buildPublicFileMap(fullPath, entryUrl, map);
+    } else if (entry.isFile()) {
+      map.set(entryUrl, fullPath);
+      if (entry.name === 'index.html') {
+        map.set(`${urlPrefix}/`, fullPath);
+        if (urlPrefix) map.set(urlPrefix, fullPath);
+      }
+    }
+  }
+  return map;
+}
+
+function startStaticServer() {
+  const publicFiles = buildPublicFileMap(PUBLIC);
+  return new Promise((resolveServer) => {
+    const server = createServer((req, res) => {
+      let urlPath;
+      try {
+        urlPath = decodeURIComponent((req.url || '/').split('?')[0]);
+      } catch {
+        res.writeHead(400);
+        res.end('Bad request');
+        return;
+      }
+      const filePath = publicFiles.get(urlPath);
+      if (!filePath) {
+        res.writeHead(404);
+        res.end('Not found');
+        return;
+      }
+      const type = MIME[extname(filePath).toLowerCase()] || 'application/octet-stream';
+      res.writeHead(200, { 'Content-Type': type });
+      res.end(readFileSync(filePath));
+    });
+    server.listen(0, '127.0.0.1', () => {
+      const { port } = server.address();
+      resolveServer({ server, baseUrl: `http://127.0.0.1:${port}` });
+    });
+  });
+}
+
+function findChrome() {
+  for (const candidate of [
+    process.env.CHROME_PATH,
+    '/usr/bin/google-chrome',
+    '/usr/bin/chromium',
+    '/usr/bin/chromium-browser',
+  ]) {
+    if (candidate && existsSync(candidate)) return candidate;
+  }
+  return undefined;
+}
+
+async function openPage(browser, baseUrl, route, viewport) {
+  const ctx = await browser.newContext({
+    viewport,
+    colorScheme: 'light',
+    reducedMotion: 'reduce',
+  });
+  await ctx.route(/^https?:\/\/(?!127\.0\.0\.1|localhost)/, (r) => r.abort());
+  const page = await ctx.newPage();
+  const errors = [];
+  page.on('pageerror', (e) => errors.push(e.message));
+  await page.goto(baseUrl + route, { waitUntil: 'load' });
+  await page.waitForTimeout(700);
+  return { ctx, page, errors };
+}
+
+function circleIntersectsRect(cx, cy, radius, r) {
+  const nearestX = Math.max(r.left, Math.min(cx, r.right));
+  const nearestY = Math.max(r.top, Math.min(cy, r.bottom));
+  const dx = cx - nearestX;
+  const dy = cy - nearestY;
+  return dx * dx + dy * dy < radius * radius;
+}
+
+async function auditSpacingViolations(page) {
+  const targets = await page.evaluate(() => {
+    const selector = 'a[href], button, summary, input:not([type="hidden"]), select, textarea, [role="button"], [role="tab"], [role="link"]';
+    const nodes = [...document.querySelectorAll(selector)];
+    const out = [];
+    for (const el of nodes) {
+      if (el.matches('.cr-skip, .skip, .skip-link, .sr-only, .cr-sr')) continue;
+      if (el.matches('input[type="checkbox"], input[type="radio"]') && el.closest('label')) continue;
+      const cs = getComputedStyle(el);
+      if (cs.display === 'none' || cs.visibility === 'hidden' || Number(cs.opacity) === 0) continue;
+      const r = el.getBoundingClientRect();
+      if (r.width <= 1 || r.height <= 1) continue;
+      // Inline prose links inside text blocks fall under the WCAG 2.5.8 Inline exception.
+      const isInlineProse = el.tagName === 'A' && cs.display === 'inline' && Boolean(el.closest('p, li, dd, td, .guide-article'));
+      if (isInlineProse) continue;
+      const id = el.id ? `#${el.id}` : '';
+      const cls = typeof el.className === 'string' && el.className.trim()
+        ? `.${el.className.trim().split(/\s+/).slice(0, 2).join('.')}`
+        : '';
+      out.push({
+        desc: `${el.tagName.toLowerCase()}${id}${cls}`,
+        text: (el.textContent || '').trim().slice(0, 24),
+        left: r.left,
+        right: r.right,
+        top: r.top,
+        bottom: r.bottom,
+        width: r.width,
+        height: r.height,
+        cx: r.left + r.width / 2,
+        cy: r.top + r.height / 2,
+      });
+    }
+    return out;
+  });
+
+  const violations = [];
+  for (let i = 0; i < targets.length; i++) {
+    const a = targets[i];
+    if (a.width >= MIN_TARGET && a.height >= MIN_TARGET) continue;
+    // Undersized target: check WCAG 2.5.8 Spacing exception (24px diameter / 12px radius circle
+    // centered on target must not intersect another target or another undersized target's circle).
+    for (let j = 0; j < targets.length; j++) {
+      if (i === j) continue;
+      const b = targets[j];
+      if (circleIntersectsRect(a.cx, a.cy, 12, b)) {
+        violations.push({ target: a, neighbor: b, reason: '24px circle intersects neighbor' });
+        break;
+      }
+      if (b.width < MIN_TARGET || b.height < MIN_TARGET) {
+        const dist = Math.hypot(a.cx - b.cx, a.cy - b.cy);
+        if (dist < 24) {
+          violations.push({ target: a, neighbor: b, reason: `undersized centers ${dist.toFixed(1)}px apart` });
+          break;
+        }
+      }
+    }
+  }
+  return violations;
+}
+
+async function checkHome(browser, baseUrl, viewport) {
+  const { ctx, page, errors } = await openPage(browser, baseUrl, '/index.html', viewport);
+  try {
+    assert.equal(errors.length, 0, `home (${viewport.width}x${viewport.height}) pageerror: ${errors.join('; ')}`);
+    const room = await page.locator('a#pr-room-link.pr-room').boundingBox();
+    assert.ok(room, 'a#pr-room-link.pr-room must be visible');
+    assert.ok(room.height >= MIN_TARGET, `a#pr-room-link.pr-room height ${room.height.toFixed(1)}px < 24px`);
+    assert.ok(room.width >= MIN_TARGET, `a#pr-room-link.pr-room width ${room.width.toFixed(1)}px < 24px`);
+
+    const tabs = await page.locator('.pr-tab').evaluateAll((els) => els.map((el) => {
+      const r = el.getBoundingClientRect();
+      return { left: r.left, right: r.right, top: r.top, bottom: r.bottom };
+    }));
+    assert.ok(tabs.length >= 4, 'expected 4 .pr-tab buttons');
+    const roomCenter = { x: room.x + room.width / 2, y: room.y + room.height / 2 };
+    for (const tab of tabs) {
+      assert.ok(
+        !circleIntersectsRect(roomCenter.x, roomCenter.y, 12, tab),
+        `a#pr-room-link.pr-room 24px circle intersects .pr-tab at ${viewport.width}x${viewport.height}`
+      );
+      assert.ok(
+        tab.top - (room.y + room.height) >= 8,
+        `expected >= 8px separation between .pr-room and .pr-tab (got ${(tab.top - (room.y + room.height)).toFixed(1)}px)`
+      );
+    }
+
+    const violations = await auditSpacingViolations(page);
+    assert.equal(violations.length, 0, `home (${viewport.width}x${viewport.height}) target spacing violations: ${JSON.stringify(violations)}`);
+
+    if (SAVE_SHOTS && viewport.width === 1280) {
+      await page.screenshot({ path: '/tmp/target-size-home-1280.png', clip: { x: 0, y: 0, width: 1280, height: 800 } });
+    }
+    console.log(`PASS home ${viewport.width}x${viewport.height}: #pr-room-link ${room.width.toFixed(1)}x${room.height.toFixed(1)}px`);
+  } finally {
+    await ctx.close();
+  }
+}
+
+async function checkChat(browser, baseUrl, viewport) {
+  const route = viewport.width < 860 ? '/chat/index.html#r-qc' : '/chat/index.html';
+  const { ctx, page, errors } = await openPage(browser, baseUrl, route, viewport);
+  try {
+    assert.equal(errors.length, 0, `chat (${viewport.width}x${viewport.height}) pageerror: ${errors.join('; ')}`);
+
+    await page.locator('button#ch-composer-signin').waitFor({ state: 'visible', timeout: 5000 });
+    const signin = await page.locator('button#ch-composer-signin').boundingBox();
+    assert.ok(signin, `button#ch-composer-signin must be visible at ${viewport.width}x${viewport.height}`);
+    assert.ok(signin.height >= MIN_TARGET, `button#ch-composer-signin height ${signin.height.toFixed(1)}px < 24px`);
+    assert.ok(signin.width >= MIN_TARGET, `button#ch-composer-signin width ${signin.width.toFixed(1)}px < 24px`);
+
+    const textarea = await page.locator('#ch-input').boundingBox();
+    assert.ok(textarea, '#ch-input must be visible');
+    assert.ok(
+      signin.y - (textarea.y + textarea.height) >= 6,
+      `button#ch-composer-signin too close to textarea (${(signin.y - (textarea.y + textarea.height)).toFixed(1)}px)`
+    );
+
+    const visibleLinks = await page.locator('button.ch-link').evaluateAll((els) => els
+      .map((el) => {
+        const cs = getComputedStyle(el);
+        const r = el.getBoundingClientRect();
+        return {
+          id: el.id,
+          text: (el.textContent || '').trim(),
+          visible: cs.display !== 'none' && cs.visibility !== 'hidden' && r.width > 0 && r.height > 0,
+          width: r.width,
+          height: r.height,
+        };
+      })
+      .filter((x) => x.visible));
+    assert.ok(visibleLinks.length >= 1, 'expected at least one visible button.ch-link');
+    for (const link of visibleLinks) {
+      assert.ok(link.height >= MIN_TARGET, `button.ch-link (${link.text}) height ${link.height.toFixed(1)}px < 24px`);
+      assert.ok(link.width >= MIN_TARGET, `button.ch-link (${link.text}) width ${link.width.toFixed(1)}px < 24px`);
+    }
+
+    const violations = await auditSpacingViolations(page);
+    assert.equal(violations.length, 0, `chat (${viewport.width}x${viewport.height}) target spacing violations: ${JSON.stringify(violations)}`);
+
+    if (SAVE_SHOTS && viewport.width === 1280) {
+      await page.screenshot({ path: '/tmp/target-size-chat-1280.png', clip: { x: 0, y: 0, width: 1280, height: 800 } });
+    }
+    console.log(`PASS chat ${viewport.width}x${viewport.height}: #ch-composer-signin ${signin.width.toFixed(1)}x${signin.height.toFixed(1)}px (${visibleLinks.length} .ch-link checked)`);
+  } finally {
+    await ctx.close();
+  }
+}
+
+async function checkManual(browser, baseUrl, viewport) {
+  const { ctx, page, errors } = await openPage(browser, baseUrl, '/manual/index.html', viewport);
+  try {
+    assert.equal(errors.length, 0, `manual (${viewport.width}x${viewport.height}) pageerror: ${errors.join('; ')}`);
+    const langBtns = await page.locator('button[data-guide-lang]').evaluateAll((els) => els.map((el) => {
+      const r = el.getBoundingClientRect();
+      return { lang: el.dataset.guideLang, left: r.left, right: r.right, top: r.top, bottom: r.bottom, width: r.width, height: r.height };
+    }));
+    assert.equal(langBtns.length, 2, 'expected 2 button[data-guide-lang] toggles');
+    for (const btn of langBtns) {
+      assert.ok(btn.height >= MIN_TARGET, `button[data-guide-lang=${btn.lang}] height ${btn.height.toFixed(1)}px < 24px`);
+      assert.ok(btn.width >= MIN_TARGET, `button[data-guide-lang=${btn.lang}] width ${btn.width.toFixed(1)}px < 24px`);
+    }
+    const innerGap = langBtns[1].left - langBtns[0].right;
+    assert.ok(innerGap >= 3.5, `expected >= 4px inner separation between language toggles, got ${innerGap.toFixed(1)}px`);
+
+    const printBtn = await page.locator('#print-guide').boundingBox();
+    assert.ok(printBtn && printBtn.height >= MIN_TARGET, `#print-guide height ${printBtn?.height?.toFixed(1)}px < 24px`);
+
+    const violations = await auditSpacingViolations(page);
+    assert.equal(violations.length, 0, `manual (${viewport.width}x${viewport.height}) target spacing violations: ${JSON.stringify(violations)}`);
+
+    if (SAVE_SHOTS && viewport.width === 1280) {
+      await page.screenshot({ path: '/tmp/target-size-manual-1280.png', clip: { x: 0, y: 0, width: 1280, height: 800 } });
+    }
+    console.log(`PASS manual ${viewport.width}x${viewport.height}: lang buttons ${langBtns[0].width.toFixed(1)}x${langBtns[0].height.toFixed(1)}px & ${langBtns[1].width.toFixed(1)}x${langBtns[1].height.toFixed(1)}px (gap ${innerGap.toFixed(1)}px)`);
+  } finally {
+    await ctx.close();
+  }
+}
+
+async function checkOpenChemIndex(browser, baseUrl, viewport) {
+  const { ctx, page, errors } = await openPage(browser, baseUrl, '/open-chem-index/index.html', viewport);
+  try {
+    assert.equal(errors.length, 0, `open-chem-index (${viewport.width}x${viewport.height}) pageerror: ${errors.join('; ')}`);
+    const ids = ['snapshot', 'upstream', 'weekly'];
+    const rects = [];
+    for (const id of ids) {
+      const box = await page.locator(`a#${id}`).boundingBox();
+      assert.ok(box, `a#${id} must be visible`);
+      assert.ok(box.height >= MIN_TARGET, `a#${id} height ${box.height.toFixed(1)}px < 24px`);
+      assert.ok(box.width >= MIN_TARGET, `a#${id} width ${box.width.toFixed(1)}px < 24px`);
+      rects.push({ id, ...box });
+    }
+    for (let i = 0; i < rects.length - 1; i++) {
+      const gap = rects[i + 1].y - (rects[i].y + rects[i].height);
+      assert.ok(gap >= 7.5, `expected >= 8px gap between #${rects[i].id} and #${rects[i + 1].id}, got ${gap.toFixed(1)}px`);
+    }
+
+    const violations = await auditSpacingViolations(page);
+    assert.equal(violations.length, 0, `open-chem-index (${viewport.width}x${viewport.height}) target spacing violations: ${JSON.stringify(violations)}`);
+
+    if (SAVE_SHOTS && viewport.width === 1280) {
+      await page.screenshot({ path: '/tmp/target-size-oci-1280.png', clip: { x: 0, y: 0, width: 1280, height: 800 } });
+    }
+    console.log(`PASS open-chem-index ${viewport.width}x${viewport.height}: #snapshot/#upstream/#weekly >= ${Math.min(...rects.map((r) => r.height)).toFixed(1)}px tall`);
+  } finally {
+    await ctx.close();
+  }
+}
+
+async function checkWorkbench(browser, baseUrl, viewport) {
+  const { ctx, page, errors } = await openPage(browser, baseUrl, '/workbench/index.html', viewport);
+  try {
+    assert.equal(errors.length, 0, `workbench (${viewport.width}x${viewport.height}) pageerror: ${errors.join('; ')}`);
+    const summaryLoc = page.locator('.wb-paste summary').first();
+    await summaryLoc.scrollIntoViewIfNeeded();
+    const box = await summaryLoc.boundingBox();
+    assert.ok(box, '.wb-paste summary must be visible');
+    assert.ok(box.height >= MIN_TARGET, `.wb-paste summary height ${box.height.toFixed(1)}px < 24px`);
+    assert.ok(box.width >= MIN_TARGET, `.wb-paste summary width ${box.width.toFixed(1)}px < 24px`);
+
+    const markerInfo = await summaryLoc.evaluate((el) => {
+      const cs = getComputedStyle(el);
+      const before = getComputedStyle(el, '::before');
+      return {
+        display: cs.display,
+        beforeContent: before.content,
+        detailsOpenBefore: el.parentElement?.hasAttribute('open') || false,
+      };
+    });
+    assert.equal(markerInfo.display, 'inline-flex', `.wb-paste summary display should be inline-flex, got ${markerInfo.display}`);
+    assert.ok(
+      markerInfo.beforeContent && markerInfo.beforeContent !== 'none' && markerInfo.beforeContent !== 'normal',
+      `.wb-paste summary disclosure marker must be visible via ::before (got ${markerInfo.beforeContent})`
+    );
+
+    const dropBox = await page.locator('.wb-drop, button.mw-drop').first().boundingBox();
+    if (dropBox) {
+      const vGap = box.y - (dropBox.y + dropBox.height);
+      assert.ok(vGap >= 7.5, `expected >= 8px vertical spacing above .wb-paste summary, got ${vGap.toFixed(1)}px`);
+    }
+
+    const violations = await auditSpacingViolations(page);
+    assert.equal(violations.length, 0, `workbench (${viewport.width}x${viewport.height}) target spacing violations: ${JSON.stringify(violations)}`);
+
+    // Verify disclosure opens cleanly on click
+    await summaryLoc.click();
+    const isOpen = await summaryLoc.evaluate((el) => el.parentElement?.hasAttribute('open') || false);
+    assert.equal(isOpen, true, '.wb-paste details should open when summary is clicked');
+
+    if (SAVE_SHOTS && viewport.width === 1280) {
+      await summaryLoc.click(); // close again for clean default-state screenshot
+      await page.screenshot({ path: '/tmp/target-size-workbench-1280.png', clip: { x: 0, y: 0, width: 1280, height: 800 } });
+    }
+    console.log(`PASS workbench ${viewport.width}x${viewport.height}: .wb-paste summary ${box.width.toFixed(1)}x${box.height.toFixed(1)}px (marker ${markerInfo.beforeContent})`);
+  } finally {
+    await ctx.close();
+  }
+}
+
+async function checkNoHorizontalOverflow(browser, baseUrl, routes, viewport) {
+  for (const route of routes) {
+    const { ctx, page } = await openPage(browser, baseUrl, route, viewport);
+    try {
+      const overflow = await page.evaluate(() => document.documentElement.scrollWidth - window.innerWidth);
+      assert.ok(overflow <= 1, `${route} overflows horizontally by ${overflow}px at ${viewport.width}x${viewport.height}`);
+    } finally {
+      await ctx.close();
+    }
+  }
+  console.log(`PASS overflow ${viewport.width}x${viewport.height}: zero horizontal overflow across ${routes.length} pages`);
+}
+
+async function main() {
+  const { server, baseUrl } = await startStaticServer();
+  const browser = await chromium.launch({
+    executablePath: findChrome(),
+    args: ['--no-sandbox'],
+  });
+  try {
+    const viewports = [
+      { width: 1280, height: 800 },
+      { width: 390, height: 844 },
+    ];
+    for (const vp of viewports) {
+      await checkHome(browser, baseUrl, vp);
+      await checkChat(browser, baseUrl, vp);
+      await checkManual(browser, baseUrl, vp);
+      await checkOpenChemIndex(browser, baseUrl, vp);
+      await checkWorkbench(browser, baseUrl, vp);
+    }
+    const routes = [
+      '/index.html',
+      '/chat/index.html',
+      '/manual/index.html',
+      '/open-chem-index/index.html',
+      '/workbench/index.html',
+    ];
+    await checkNoHorizontalOverflow(browser, baseUrl, routes, { width: 320, height: 568 });
+    await checkNoHorizontalOverflow(browser, baseUrl, routes, { width: 1280, height: 800 });
+    console.log('ALL TARGET-SIZE CHECKS PASSED');
+  } finally {
+    await browser.close();
+    server.close();
+  }
+}
+
+main().catch((err) => {
+  console.error(err);
+  process.exit(1);
+});

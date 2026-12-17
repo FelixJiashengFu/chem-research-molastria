@@ -60,9 +60,9 @@ html[lang=en] .intro h1{font-size:clamp(28px,2.9vw,46px);font-size:clamp(26px,6.
 
 /* ── Persona entry router & community starter bar (above the fold) ── */
 .persona-router{margin-top:10px;padding:12px 14px;border:1px solid var(--line-strong);border-radius:16px;background:color-mix(in srgb,var(--surface) 88%,transparent);box-shadow:0 8px 24px -20px color-mix(in srgb,var(--accent) 55%,transparent)}
-.pr-head{display:flex;align-items:center;justify-content:space-between;gap:10px;margin-bottom:9px}
+.pr-head{display:flex;flex-wrap:wrap;align-items:center;justify-content:space-between;gap:8px 10px;margin-bottom:12px}
 .pr-head h2{margin:0;font:650 12.5px/1.3 var(--font-sans);letter-spacing:.02em;color:var(--ink-2)}
-.pr-room{display:inline-flex;align-items:center;gap:3px;font-size:12px;font-weight:600;color:var(--accent-text);text-decoration:none;white-space:nowrap}
+.pr-room{display:inline-flex;align-items:center;gap:3px;min-height:var(--target-min,24px);font-size:12px;font-weight:600;color:var(--accent-text);text-decoration:none;white-space:nowrap}
 .pr-room:hover{text-decoration:underline;text-underline-offset:3px}
 .pr-tabs{display:grid;grid-template-columns:repeat(4,minmax(0,1fr));gap:6px}
 .pr-tab{min-height:32px;padding:4px 8px;border:1px solid var(--control-border);border-radius:999px;background:color-mix(in srgb,var(--paper) 82%,transparent);color:var(--ink-2);font:550 11.5px/1.25 var(--font-sans);text-align:center;white-space:nowrap;overflow:hidden;text-overflow:ellipsis;transition:background .15s,border-color .15s,color .15s}
