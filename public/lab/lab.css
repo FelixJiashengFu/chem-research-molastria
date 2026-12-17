@@ -32,6 +32,13 @@ code{background:var(--surface-2);padding:1px 5px;border-radius:3px}
 .lab-hero h1 em{font-style:normal;font-family:var(--font-serif);font-weight:500;color:var(--accent-2)}
 .lead{font-size:15px;line-height:1.95;color:var(--muted);margin:0 0 24px;max-width:64ch}
 .actions{display:flex;flex-wrap:wrap;gap:10px}
+#hero-demo[aria-busy="true"]{background:var(--surface-2);border-color:var(--line-strong);color:var(--muted);opacity:.8;cursor:not-allowed}
+#hero-demo[aria-busy="true"]::before,.hero-demo-spinner{content:"";display:inline-block;width:13px;height:13px;border-radius:50%;border:2px solid color-mix(in srgb,currentColor 25%,transparent);border-top-color:currentColor;animation:lab-spin .85s linear infinite;flex-shrink:0}
+@keyframes lab-spin{to{transform:rotate(360deg)}}
+.hero-demo-status{display:flex;align-items:center;gap:8px;flex-wrap:wrap;margin:12px 0 0;font-size:12.5px;line-height:1.5;color:var(--muted)}
+.hero-demo-status:empty{display:none}
+.hero-demo-status:not(:empty)+.fine{margin-top:12px}
+.hero-demo-error{color:var(--danger);font-weight:500}
 .fine{font-size:12px;color:var(--muted);margin:18px 0 0;max-width:60ch}
 .loop{margin:0;padding:22px;border:1px solid var(--line);background:var(--surface);border-radius:6px;position:relative}
 .loop-grid{list-style:none;margin:0;padding:0;display:grid;grid-template-columns:repeat(3,1fr);gap:34px 30px;position:relative}
@@ -285,7 +292,7 @@ textarea{width:100%;resize:vertical;line-height:1.6}
   .seg{flex-wrap:wrap;max-width:100%}
   .seg button{flex:1 1 auto}
 }
-@media(prefers-reduced-motion:reduce){html{scroll-behavior:auto}*{animation:none!important;transition:none!important}}
+@media(prefers-reduced-motion:reduce){html{scroll-behavior:auto}*,*::before,*::after{animation:none!important;transition:none!important}}
 @media print{.cr-header,.bench-actions,.steps,.actions,.tip,.toast{display:none!important}.tab{display:block!important}}
 /* RDKit 结构图：黑色键与标签跟随正文颜色，深色模式下仍然清楚。 */
 .molsvg path[style*="stroke:#000000" i]{stroke:var(--ink)!important}
