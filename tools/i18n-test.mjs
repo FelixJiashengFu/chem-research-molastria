@@ -543,3 +543,41 @@ test('public/i18n.js SKIP excludes .kind-icon while still translating .kind-name
   assert.equal(tutNameText.nodeValue, homeDict['深度教程'], '.kind-name tutorial label translates normally');
   assert.equal(qaNameText.nodeValue, homeDict['论坛帖'], '.kind-name qa label translates normally');
 });
+
+test('My Study (public/me/index.html) loads en-me.js and translates all static strings with zero CJK leftovers', () => {
+  assert.equal(chunkForPage('me/index.html'), 'me');
+  const html = read('public/me/index.html');
+  assert.ok(html.includes('../i18n/en-core.js'), 'public/me/index.html must load en-core.js');
+  assert.ok(html.includes('../i18n/en-me.js'), 'public/me/index.html must load en-me.js');
+
+  const coreDict = evalChunk('public/i18n/en-core.js');
+  const meDict = evalChunk('public/i18n/en-me.js');
+  const { win } = createMockEnv({ lang: 'en', dict: { ...coreDict, ...meDict } });
+  const HAN = /[㐀-鿿]/;
+  const norm = (s) => s.replace(/\s+/g, ' ').trim();
+
+  const body = html.replace(/<script\b[\s\S]*?<\/script>/gi, '').replace(/<style\b[\s\S]*?<\/style>/gi, '').replace(/<!--[\s\S]*?-->/g, '');
+  const extracted = new Set();
+  for (const seg of body.split(/<[^>]*>/)) {
+    const k = norm(seg);
+    if (k && HAN.test(k)) extracted.add(k);
+  }
+  for (const m of body.matchAll(/\s(?:placeholder|title|aria-label|alt)=(?:"([^"]*)"|'([^']*)')/g)) {
+    const k = norm(m[1] ?? m[2]);
+    if (k && HAN.test(k)) extracted.add(k);
+  }
+  const titleMatch = html.match(/<title>([\s\S]*?)<\/title>/);
+  assert.ok(titleMatch, 'public/me/index.html has <title>');
+  extracted.add(norm(titleMatch[1]));
+  const descMatch = html.match(/<meta name="description" content="([^"]*)"/);
+  assert.ok(descMatch, 'public/me/index.html has meta description');
+  extracted.add(norm(descMatch[1]));
+
+  assert.ok(extracted.size >= 13, `expected at least 13 extracted strings from public/me/index.html, got ${extracted.size}`);
+  for (const zh of extracted) {
+    const translated = win.ChemI18n.t(zh);
+    assert.notEqual(translated, zh, `untranslated string on My Study: ${zh}`);
+    assert.ok(!HAN.test(translated), `CJK character left in My Study translation for "${zh}": "${translated}"`);
+  }
+});
+
