@@ -856,6 +856,37 @@ class CompactWorkers(unittest.TestCase):
             self.assertIsNone(b.proc.poll())
         self.assertIsNone(b.proc)
 
+    def test_materials_low_memory_probe_and_task_slot_release(self):
+        def make():
+            b = server.mb.MaterialsBackend(sys.executable)
+            b.probe()
+            return b
+
+        self.svc.backends["materials"] = b = self.svc.probe_backend("materials", make)
+        self.assertIsNone(b.proc)
+        self.assertTrue(b.ready("crystal-emt"))
+        with self.svc.task_slot("materials"):
+            self.assertTrue(self.svc.aux_slot.locked())
+            r = b.run("crystal-emt", CU, 60)
+            self.assertEqual(r["n_atoms"], 1)
+            self.assertIsNotNone(b.proc)
+            workdir = b._workdir.name
+            self.assertTrue(os.path.isdir(workdir))
+        self.assertIsNone(b.proc)
+        self.assertFalse(os.path.exists(workdir))
+        self.assertFalse(self.svc.aux_slot.locked())
+
+        # Failing job still releases the worker and cleans up its temp directory.
+        with self.assertRaisesRegex(ValueError, "boom"):
+            with self.svc.task_slot("materials"):
+                b.probe()
+                self.assertIsNotNone(b.proc)
+                workdir2 = b._workdir.name
+                raise ValueError("boom")
+        self.assertIsNone(b.proc)
+        self.assertFalse(os.path.exists(workdir2))
+        self.assertFalse(self.svc.aux_slot.locked())
+
 
 class Contract(unittest.TestCase):
     def test_model_table(self):
@@ -986,28 +1017,45 @@ class CacheStoreTests(unittest.TestCase):
         svc = self._make_service(path)
         try:
             svc.fake, svc.materials_python, svc.mace_mp_model = False, "python", ""
-            with patch.object(server.mb, "fingerprints", return_value={"chgnet": "a" * 64}):
+            with patch.object(server.mb.MaterialsBackend, "_call", return_value={"chgnet": "a" * 64}):
                 svc.load_materials()
+            self.assertIsInstance(svc.backends["materials"], server.mb.MaterialsBackend)
             self.assertTrue(svc.ready("chgnet"))
             self.assertFalse(svc.ready("mace-mp-small"))
             code, first = svc.submit(body)
             self.assertEqual(code, 202)
             j = svc.jobs[first["id"]]
             result = {"model": "chgnet", "provenance": {"fingerprint": "a" * 64}}
-            with patch.object(server.mb, "run", return_value=result) as run:
+            with patch.object(svc.backends["materials"], "run", return_value=result) as run:
                 data = svc.compute(j["spec"], server.cj.Budget(900))
-                run.assert_called_once_with("chgnet", data["params"], "python", "", 900)
+                run.assert_called_once_with("chgnet", data["params"], 900)
                 svc.save_cache(j["key"], data)
                 self.assertEqual(svc.submit(body)[0], 200)
-                with patch.object(server.mb, "fingerprints", return_value={"chgnet": "b" * 64}):
-                    svc.load_materials()
-                code, second = svc.submit(body)
-                self.assertEqual(code, 202)
-                self.assertNotEqual(svc.jobs[second["id"]]["key"], j["key"])
+            with patch.object(server.mb.MaterialsBackend, "_call", return_value={"chgnet": "b" * 64}):
+                svc.load_materials()
+            code, second = svc.submit(body)
+            self.assertEqual(code, 202)
+            self.assertNotEqual(svc.jobs[second["id"]]["key"], j["key"])
+            with patch.object(svc.backends["materials"], "run", return_value=result):
                 with self.assertRaisesRegex(RuntimeError, "model changed"):
                     svc.compute(j["spec"], server.cj.Budget(900))
         finally:
             svc.close()
+
+    def test_service_close_terminates_live_materials_worker(self):
+        path = os.path.join(self.tmp, "materials-close.json")
+        svc = self._make_service(path)
+        svc.fake, svc.materials_python, svc.mace_mp_model = True, sys.executable, ""
+        svc.load_materials()
+        backend = svc.backends["materials"]
+        self.assertIsNotNone(backend.proc)
+        proc = backend.proc
+        workdir = backend._workdir.name
+        self.assertTrue(os.path.isdir(workdir))
+        svc.close()
+        self.assertIsNone(backend.proc)
+        self.assertIsNotNone(proc.poll())
+        self.assertFalse(os.path.exists(workdir))
 
     def test_concurrent_health_and_lock_under_50ms_during_save(self):
         """Populating the cache and triggering save_cache must not stall GET /health or self.lock beyond 50 ms."""

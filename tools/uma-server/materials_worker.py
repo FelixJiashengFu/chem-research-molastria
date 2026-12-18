@@ -1,4 +1,5 @@
-"""One isolated CPU job or an inexpensive package/checkpoint probe. No downloads."""
+"""Persistent isolated CPU worker for periodic crystal jobs and probes. No downloads."""
+from collections import OrderedDict
 import hashlib
 from importlib import metadata
 import io
@@ -20,6 +21,11 @@ from materials_backend import MAX_ATOMS, MODELS, validate_params
 MACE_SHA256 = "2ddb079cee0e131eaaf6912ba581b394551ead283e95c99cfe78c605d10b5736"
 CHGNET_SHA256 = "d14ab7c0f093efe64b60a7bcd540bca10e74fb7f46c86108a079af60524659d1"
 EMT_METALS = {"Al", "Cu", "Ag", "Au", "Ni", "Pd", "Pt"}
+KEEP_NEURAL = 2
+
+_IDENTITY_CACHE = {}
+_NEURAL_CACHE = OrderedDict()
+_EMT_CALC = None
 
 
 class CrystalError(ValueError):
@@ -31,8 +37,27 @@ def _sha(path):
         return hashlib.file_digest(f, "sha256").hexdigest()
 
 
+def _copy_identity(data):
+    copy = dict(data)
+    copy["versions"] = dict(data["versions"])
+    return copy
+
+
+def _reset_calculator(calc):
+    if hasattr(calc, "reset"):
+        calc.reset()
+    else:
+        calc.results = {}
+        if hasattr(calc, "atoms"):
+            calc.atoms = None
+
+
 def identity(model, checkpoint):
     """Fingerprint the exact solver and dependencies, including the file to be loaded."""
+    cache_key = (model, str(checkpoint) if checkpoint else None)
+    cached = _IDENTITY_CACHE.get(cache_key)
+    if cached is not None:
+        return _copy_identity(cached)
     packages = ["ase", "numpy", "scipy"]
     if model == "chgnet":
         packages.extend(["chgnet", "torch", "pymatgen"])
@@ -60,6 +85,7 @@ def identity(model, checkpoint):
     data = dict(schema="molastria.crystal.v1", model=model, label=name, model_sha256=weights,
                 versions=versions, device="cpu", dtype=dtype, worker_sha256=_sha(__file__))
     data["fingerprint"] = hashlib.sha256(json.dumps(data, sort_keys=True).encode()).hexdigest()
+    _IDENTITY_CACHE[cache_key] = _copy_identity(data)
     return data
 
 
@@ -193,29 +219,43 @@ def parse_structure(params):
 
 
 def calculator(model, checkpoint, atoms):
+    global _EMT_CALC
     if model == "crystal-emt":
-        from ase.calculators.emt import EMT
-
         if set(atoms.get_chemical_symbols()) - EMT_METALS:
             raise CrystalError("EMT is limited to Al, Cu, Ag, Au, Ni, Pd and Pt.")
-        return EMT()
-    import torch
+        if _EMT_CALC is None:
+            from ase.calculators.emt import EMT
 
-    torch.set_num_threads(2)
-    if model == "chgnet":
-        if max(atoms.numbers) > 94:
-            raise CrystalError("CHGNet supports atomic numbers 1 through 94.")
-        from chgnet.model.dynamics import CHGNetCalculator
-        from chgnet.model.model import CHGNet
+            _EMT_CALC = EMT()
+        _reset_calculator(_EMT_CALC)
+        return _EMT_CALC
+    if model == "chgnet" and max(atoms.numbers) > 94:
+        raise CrystalError("CHGNet supports atomic numbers 1 through 94.")
+    cache_key = (model, str(checkpoint) if checkpoint else None)
+    calc = _NEURAL_CACHE.get(cache_key)
+    if calc is not None:
+        _NEURAL_CACHE.move_to_end(cache_key)
+    else:
+        import torch
 
-        network = CHGNet.load(model_name="0.3.0", use_device="cpu", verbose=False)
-        return CHGNetCalculator(model=network, use_device="cpu", on_isolated_atoms="error")
-    from mace.calculators import MACECalculator
+        torch.set_num_threads(2)
+        while len(_NEURAL_CACHE) >= KEEP_NEURAL:
+            _NEURAL_CACHE.popitem(last=False)
+        if model == "chgnet":
+            from chgnet.model.dynamics import CHGNetCalculator
+            from chgnet.model.model import CHGNet
 
-    # identity() checked the hash. Pass a list so MACE never expands shell-style path patterns.
-    calc = MACECalculator(model_paths=[checkpoint], device="cpu", default_dtype="float64")
-    if set(atoms.numbers) - set(calc.z_table.zs):
+            network = CHGNet.load(model_name="0.3.0", use_device="cpu", verbose=False)
+            calc = CHGNetCalculator(model=network, use_device="cpu", on_isolated_atoms="error")
+        else:
+            from mace.calculators import MACECalculator
+
+            # identity() checked the hash. Pass a list so MACE never expands shell-style path patterns.
+            calc = MACECalculator(model_paths=[checkpoint], device="cpu", default_dtype="float64")
+        _NEURAL_CACHE[cache_key] = calc
+    if model == "mace-mp-small" and set(atoms.numbers) - set(calc.z_table.zs):
         raise CrystalError("This structure includes elements outside the MACE-MP-0a checkpoint.")
+    _reset_calculator(calc)
     return calc
 
 
@@ -280,14 +320,27 @@ def calculate(model, params, checkpoint):
 
 def main():
     protocol, sys.stdout = sys.stdout, sys.stderr
-    request = json.load(sys.stdin)
-    try:
-        path = request["checkpoint"]
-        result = probe(path) if request["op"] == "probe" else calculate(request["model"], request["params"], path)
-        message = {"result": result}
-    except CrystalError as e:
-        message = {"input_error": str(e)}
-    protocol.write(json.dumps(message, allow_nan=False))
+    for line in sys.stdin:
+        line = line.strip()
+        if not line:
+            continue
+        try:
+            request = json.loads(line)
+            path = request["checkpoint"]
+            op = request["op"]
+            if op == "probe":
+                result = probe(path)
+            elif op == "run":
+                result = calculate(request["model"], request["params"], path)
+            else:
+                raise CrystalError("Unknown materials operation.")
+            message = {"result": result}
+        except CrystalError as e:
+            message = {"input_error": str(e)}
+        except Exception:  # noqa: BLE001 - never leak host paths or internal tracebacks
+            message = {"error": True}
+        protocol.write(json.dumps(message, allow_nan=False) + "\n")
+        protocol.flush()
 
 
 if __name__ == "__main__":
