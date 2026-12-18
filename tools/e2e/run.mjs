@@ -2694,16 +2694,11 @@ check('narrow phones: no sideways scroll at 320–390 px on the main pages; the 
   }
   const v = await open();
   const parts = [];
-  const adReqs = [];
-  v.on('request', (r) => {
-    if (r.url().endsWith('.bin')) parts.push(r.url());
-    if (r.url().endsWith('.m4a')) adReqs.push(r.url());
-  });
+  v.on('request', (r) => { if (r.url().endsWith('.bin')) parts.push(r.url()); });
   await v.route('**/watch/video-0*.bin', (route) => route.fulfill({ status: 200, body: Buffer.alloc(8) }));
   await go(v, '/watch/index.html');
   await v.waitForTimeout(500);
   assert.deepEqual(parts, [], 'nothing downloaded before the button');
-  assert.deepEqual(adReqs, [], 'audio description not downloaded before toggle');
   const tracks = await v.$$eval('#video track', (els) => els.map((t) => ({
     kind: t.getAttribute('kind'),
     src: t.getAttribute('src'),
@@ -2721,14 +2716,6 @@ check('narrow phones: no sideways scroll at 320–390 px on the main pages; the 
     assert.match(res.headers()['content-type'] || '', /text\/vtt/i, `${t.src} MIME type`);
     assert.match(await res.text(), /^WEBVTT\b/, `${t.src} starts with WEBVTT`);
   }
-  assert.equal(await v.getAttribute('#ad-toggle', 'aria-pressed'), 'false');
-  assert.equal(await v.textContent('#ad-toggle'), '口述影像：关');
-  await v.click('#ad-toggle');
-  assert.equal(await v.getAttribute('#ad-toggle', 'aria-pressed'), 'true');
-  assert.equal(await v.textContent('#ad-toggle'), '口述影像：开');
-  await v.click('#ad-toggle');
-  assert.equal(await v.getAttribute('#ad-toggle', 'aria-pressed'), 'false');
-  assert.equal(await v.textContent('#ad-toggle'), '口述影像：关');
   assert.equal(await v.$eval('.transcript', (el) => el.open), false, 'transcript starts collapsed');
   await v.focus('.transcript summary');
   await v.keyboard.press('Enter');

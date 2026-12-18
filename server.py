@@ -11,13 +11,11 @@ class PreviewRequestHandler(SimpleHTTPRequestHandler):
     extensions_map = {
         **SimpleHTTPRequestHandler.extensions_map,
         '.vtt': 'text/vtt',
-        '.m4a': 'audio/mp4',
     }
 
 
 if __name__ == '__main__':
     mimetypes.add_type('text/vtt', '.vtt')
-    mimetypes.add_type('audio/mp4', '.m4a')
     public = Path(__file__).resolve().parent / 'public'
     handler = partial(PreviewRequestHandler, directory=str(public))
     server = ThreadingHTTPServer(('127.0.0.1', 0), handler)
