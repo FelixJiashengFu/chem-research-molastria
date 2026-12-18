@@ -729,7 +729,7 @@
   }
   function renderStatus() {
     updateStatusEl(statusEl);
-    const showPane = S.known && V.conn !== 'open';
+    const showPane = V.conn !== 'open' && V.conn !== 'idle';
     paneStatusEl.hidden = !showPane;
     if (showPane) updateStatusEl(paneStatusEl);
     else paneStatusEl.replaceChildren();
@@ -1132,7 +1132,7 @@
   function placeholder() {
     const rid = targetRoomId();
     const chips = starterChips(rid);
-    const signInCta = api && !S.me && V.conn !== 'connecting' && V.conn !== 'idle'
+    const signInCta = api && !S.me && S.known && V.conn === 'open'
       ? h('button', { type: 'button', class: 'ch-btn primary ch-empty-cta', id: 'ch-empty-signin', text: t('登录并开始发言', 'Sign in to post'), onclick: () => openSignIn({ reason: 'empty' }) })
       : null;
     const big = (ico, head, text, more) => {
@@ -1195,6 +1195,30 @@
     ta.style.height = 'auto';
     ta.style.height = `${Math.min(ta.scrollHeight + 2, 168)}px`;
   }
+  function offlineSendReason() {
+    switch (V.conn) {
+      case 'offline': return t('网络断开了，恢复后可以继续发言。', 'You are offline. You can post again when the network is back.');
+      case 'off': return t('讨论室暂时关闭，重新开放后才能发送。', 'The rooms are closed for now. You can send once they reopen.');
+      case 'missing': return t('讨论室还没开张，开放后才能发送。', 'The rooms are not open yet. You can send once they open.');
+      case 'full': return t('讨论室人满了，稍后会自动重试。', 'The rooms are full. Trying again automatically.');
+      case 'asleep': return t('连接已暂停，回到这一页后会自动重连。', 'Paused. Reconnects when you come back.');
+      case 'none': return t('这里用不了讨论室，暂时无法发送。', 'The rooms are not available here.');
+      case 'connecting': case 'idle': return t('正在连接讨论室，连上后就能发送…', 'Connecting to the rooms… You can send once connected.');
+      default: return t('连接断了，正在重连…', 'Disconnected. Reconnecting…');
+    }
+  }
+  function preConnectHint() {
+    switch (V.conn) {
+      case 'connecting': case 'idle': return t('正在连接讨论室… 你可以先写好草稿，连上后就能发送。', 'Connecting to the rooms… You can draft your message now and send once connected.');
+      case 'retry': return t('正在重连… 草稿已保存在这里，连上后就能发送。', 'Reconnecting… Your draft is saved here and can be sent once connected.');
+      case 'offline': return t('当前离线。草稿已保存在这里，网络恢复后就能发送。', 'You are offline. Your draft is saved here and can be sent once you are back online.');
+      case 'off': return t('讨论室暂时关闭。草稿已保存在这里，重新开放后就能发送。', 'The rooms are closed for now. Your draft is saved here and can be sent once they reopen.');
+      case 'missing': return t('讨论室还没开张。草稿已保存在这里，开放后就能发送。', 'The rooms are not open yet. Your draft is saved here and can be sent once they open.');
+      case 'full': return t('讨论室人满了，稍后会自动重试。草稿已保存在这里，连上后就能发送。', 'The rooms are full. Retrying automatically — your draft is saved here and can be sent once connected.');
+      case 'asleep': return t('连接已暂停。草稿已保存在这里，回到这一页后会自动重连。', 'Connection paused. Your draft is saved here and will reconnect when you return.');
+      default: return t('这里用不了讨论室，草稿仅保存在本地。', 'The rooms are not available here. Your draft stays saved locally.');
+    }
+  }
   /** The send button and the line under the box follow what is typed and whether the line is up. */
   function updateSend() {
     if (!ta || !sendBtn) return;
@@ -1203,16 +1227,16 @@
     countEl.textContent = near ? `${len} / ${max}` : '';
     countEl.toggleAttribute('data-over', len > max);
     sendBtn.disabled = !len || len > max || !S.ready;
-    if (!S.ready && S.known && isWide() && (!errEl.textContent || errEl.hasAttribute('data-soft'))) showError(V.conn === 'offline' ? t('网络断开了，恢复后可以继续发言。', 'You are offline. You can post again when the network is back.') : t('连接断了，正在重连…', 'Disconnected. Reconnecting…'), true);
-    else if ((S.ready || !isWide()) && errEl.hasAttribute('data-soft')) showError(null);
+    const showSoft = !S.ready && (len > 0 || (S.known && isWide()));
+    if (showSoft && (!errEl.textContent || errEl.hasAttribute('data-soft'))) showError(offlineSendReason(), true);
+    else if (!showSoft && errEl.hasAttribute('data-soft')) showError(null);
   }
   function renderComposer(force) {
     const realRoom = cur();
     const offlineDraft = V.pane === 'room' && !realRoom && !S.known;
-    const preConnect = V.conn === 'connecting' || V.conn === 'idle';
     const room = realRoom || (offlineDraft ? previewRoom(targetRoomId()) : null);
     const kind = V.pane !== 'room' || !room ? 'none' : offlineDraft ? 'guest' : C.composerState(S, room, now());
-    const key = `${kind}|${room ? room.id : ''}|${S.me ? `${S.me.uid}${S.me.name || ''}${S.me.muted}` : ''}|${canGoogle() ? 'g' : 'e'}|${offlineDraft ? (preConnect ? 'conn' : 'off') : 'on'}`;
+    const key = `${kind}|${room ? room.id : ''}|${S.me ? `${S.me.uid}${S.me.name || ''}${S.me.muted}` : ''}|${canGoogle() ? 'g' : 'e'}|${offlineDraft ? V.conn : 'on'}`;
     if (!force && key === composeKey) { updateSend(); return; }
     // The box is built again below (after every hello, for one). Someone typing in it must not lose their place.
     const held = ta && document.activeElement === ta ? { room: ta.dataset.room, text: ta.value, from: ta.selectionStart, to: ta.selectionEnd } : null;
@@ -1250,14 +1274,14 @@
     sendBtn = h('button', { type: 'button', class: 'ch-send', id: 'ch-send', 'aria-label': t('发送', 'Send'), onclick: () => { trySend(); if (ta && S.me) ta.focus(); } }, icon('send', 17), h('span', { text: t('发送', 'Send') }));
     errEl = h('span', { class: 'ch-err', id: 'ch-err', role: 'status', 'aria-live': 'polite' });
     countEl = h('span', { class: 'ch-count', 'aria-live': 'off' });
-    const hintText = offlineDraft && preConnect
-      ? t('正在连接讨论室… 你可以先写好草稿，连上后就能发送。', 'Connecting to the rooms… You can draft your message now and send once connected.')
+    const hintText = offlineDraft
+      ? preConnectHint()
       : guest
       ? (kind === 'expired'
         ? (canGoogle() ? t('登录已过期 · 用 Google 或邮箱验证码重新登录后即可发送', 'Sign-in expired · Sign in again with Google or an email code to post.') : t('登录已过期 · 用邮箱验证码重新登录后即可发送', 'Sign-in expired · Sign in again with an email code to post.'))
         : (canGoogle() ? t('发言需要免费账号 · 支持 Google 或邮箱验证码登录', 'Free account required to post · Sign in with Google or an email code.') : t('发言需要免费账号 · 邮箱验证码登录', 'Free account required to post · Sign in with an email code.')))
       : t('Enter 发送 · Shift + Enter 换行 · `代码` 和 ``` 代码块会按代码显示', 'Enter to send · Shift + Enter for a new line · `code` and ``` blocks are shown as code');
-    const signInBtn = guest && api && !(offlineDraft && preConnect)
+    const signInBtn = guest && api && !offlineDraft
       ? h('button', {
           type: 'button',
           class: 'ch-link ch-under-signin',
@@ -1284,7 +1308,7 @@
       nameBar,
       h('div', { class: 'ch-replying', id: 'ch-replying', hidden: true }),
       h('div', { class: 'ch-box' }, ta, sendBtn),
-      h('div', { class: 'ch-under' }, h('span', { class: 'ch-under-left' }, errEl, h('span', { class: 'ch-hint', id: 'ch-hint', data: guest ? { guest: '' } : null, text: hintText })), signInBtn, countEl)
+      h('div', { class: 'ch-under' }, h('span', { class: 'ch-under-left' }, errEl, h('span', { class: 'ch-hint', id: 'ch-hint', data: guest && !offlineDraft ? { guest: '' } : null, text: hintText })), signInBtn, countEl)
     ].filter(Boolean));
     if (held && held.room === room.id) {
       ta.value = held.text;
@@ -1308,8 +1332,9 @@
     ta.focus();
   }
   function trySend() {
+    if (!ta) return;
     const room = cur();
-    if (!ta || !room) return;
+    if (!room && S.ready) return;
     const c = C.checkText(ta.value, S.limits);
     if (c.code === 'empty') { ta.value = ''; autosize(); updateSend(); return; }
     if (!c.ok) { showError({ code: c.code }); return; }
