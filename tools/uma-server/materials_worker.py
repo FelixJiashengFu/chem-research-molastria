@@ -3,17 +3,15 @@ from collections import OrderedDict
 import hashlib
 from importlib import metadata
 import io
-import itertools
 import json
 from pathlib import Path
 import platform
-import re
 import sys
-import warnings
 
 if __name__ == "__main__":
     # -I ignores cwd, PYTHONPATH and the script directory. Trust only this package's sibling modules.
     sys.path.insert(0, str(Path(__file__).resolve().parent))
+from crystal_guards import CrystalError, guard as _crystal_guard, parse_cif as _parse_cif, parse_poscar as _parse_poscar
 from materials_backend import MAX_ATOMS, MODELS, validate_params
 
 # Official MACE-MP-0a small (2023-12-10-mace-128-L0_energy_epoch-249.model)
@@ -26,10 +24,6 @@ KEEP_NEURAL = 2
 _IDENTITY_CACHE = {}
 _NEURAL_CACHE = OrderedDict()
 _EMT_CALC = None
-
-
-class CrystalError(ValueError):
-    """Only these messages leave the subprocess."""
 
 
 def _sha(path):
@@ -100,108 +94,15 @@ def probe(checkpoint):
 
 
 def _poscar(text):
-    """Preflight every count before handing a file-like object to ASE (VASP 5 only)."""
-    from ase.io.vasp import read_vasp_configuration
-
-    lines = text.rstrip().splitlines()
-    if len(lines) < 9:
-        raise CrystalError("Incomplete POSCAR. Include a title, cell, species, counts and coordinates.")
-    species, counts = lines[5].split(), lines[6].split()
-    if (not species or len(species) != len(counts)
-            or not all(re.fullmatch("[A-Z][a-z]?", s) for s in species)
-            or not all(re.fullmatch("[1-9][0-9]{0,2}", n) for n in counts)):
-        raise CrystalError("Use VASP 5 element names and one positive atom count per element.")
-    n = sum(map(int, counts))
-    if n > MAX_ATOMS:
-        raise CrystalError(f"Use at most {MAX_ATOMS} atoms in the periodic cell.")
-    if lines[7].strip().lower().startswith("s"):
-        raise CrystalError("Selective dynamics is unsupported. Remove constraints explicitly.")
-    if lines[7].strip().lower() not in ("d", "direct", "cartesian", "c", "k", "kpoints"):
-        raise CrystalError("POSCAR positions must be Direct or Cartesian.")
-    if (len(lines) != 8 + n or len(lines[1].split()) not in (1, 3)
-            or any(len(line.split()) != 3 for line in lines[2:5])):
-        raise CrystalError("Check POSCAR vector and atom counts. Omit flags, comments and velocities.")
-    # pymatgen appends an element label to each position. Only accept a matching label.
-    symbols = [s for s, count in zip(species, counts) for _ in range(int(count))]
-    for symbol, line in zip(symbols, lines[8:]):
-        parts = line.split()
-        if len(parts) != 3 and not (len(parts) == 4 and parts[3] == symbol):
-            raise CrystalError("Each POSCAR position needs three coordinates and an optional matching symbol.")
-    return read_vasp_configuration(io.StringIO("\n".join(lines) + "\n"))
+    return _parse_poscar(text, max_atoms=MAX_ATOMS)
 
 
 def _cif(text):
-    from ase import Atoms
-    from ase.io.cif import parse_cif
-
-    # ASE otherwise overwrites repeated fields and drops malformed loop rows with a warning.
-    tags = re.findall(r"(?m)^[ \t]*(_(?:atom_site|cell|space_group|symmetry)\S*)", text.lower())
-    if len(set(tags)) != len(tags):
-        raise CrystalError("Duplicate CIF structural fields. Supply one ordered structure.")
-    with warnings.catch_warnings():
-        warnings.filterwarnings("error", message="Wrong number|Duplicated loop tags|CIF v2")
-        blocks = list(parse_cif(io.StringIO(text)))
-    if len(blocks) != 1:
-        raise CrystalError("Supply exactly one CIF data block.")
-    block = blocks[0]
-    if (not all(0 < float(block["_cell_length_" + dim]) <= 150 for dim in "abc")
-            or not all(0 < float(block["_cell_angle_" + angle]) < 180 for angle in ("alpha", "beta", "gamma"))):
-        raise CrystalError("CIF cell lengths or angles are out of range.")
-    labels = block.get("_atom_site_type_symbol", block.get("_atom_site_label"))
-    if not isinstance(labels, list) or not 1 <= len(labels) <= MAX_ATOMS:
-        raise CrystalError(f"Use an atom site loop with 1 to {MAX_ATOMS} labelled sites.")
-    pattern = r"[A-Z][a-z]?(?:\d*[+-]|[+-]\d*)?" if "_atom_site_type_symbol" in block else r"[A-Z][a-z]?(?:[_-]?\d+)?"
-    if not all(isinstance(s, str) and re.fullmatch(pattern, s) for s in labels):
-        raise CrystalError("Use unambiguous CIF element symbols in _atom_site_type_symbol.")
-    for key in ("_atom_site_occupancy", "_atom_site.occupancy"):
-        occ = block.get(key)
-        if occ is not None and (not isinstance(occ, list) or len(occ) != len(labels)
-                                or any(str(x) in ("?", ".") or float(x) != 1.0 for x in occ)):
-            raise CrystalError("Partial, mixed or unknown occupancies are unsupported. Supply an ordered crystal.")
-    for key in ("_space_group_symop_operation_xyz", "_space_group_symop.operation_xyz", "_symmetry_equiv_pos_as_xyz"):
-        ops = block.get(key, [])
-        if len(ops) > 192:
-            raise CrystalError("Too many CIF symmetry operations.")
-    # Do not silently merge duplicate sites, including mixed species at one position.
-    base = block.get_unsymmetrized_structure()
-    sg = block.get_spacegroup(subtrans_included=True)
-    sites, kinds = sg.equivalent_sites(base.get_scaled_positions(), onduplicates="error", symprec=1e-5)
-    if len(sites) > MAX_ATOMS:
-        raise CrystalError(f"Symmetry expansion exceeds {MAX_ATOMS} atoms. Use a smaller periodic cell.")
-    return Atoms(numbers=base.numbers[kinds], scaled_positions=sites, cell=base.cell, pbc=True)
+    return _parse_cif(text, max_atoms=MAX_ATOMS)
 
 
 def guard(atoms):
-    """Bound periodic images and graph sizes *before* every call, also for a changing cell."""
-    import numpy as np
-    from scipy.spatial import cKDTree
-
-    cell = atoms.cell.array
-    if (not 1 <= len(atoms) <= MAX_ATOMS or not np.isfinite(cell).all() or np.max(atoms.cell.lengths()) > 150
-            or not np.isfinite(atoms.positions).all() or np.max(np.abs(atoms.positions)) > 1e4):
-        raise CrystalError("Invalid coordinates, atom count or lattice vectors (maximum length 150 A).")
-    # Avoid nearly singular cells and unbounded neighbour lists, including self-images.
-    if np.linalg.det(cell) < 2.5 * len(atoms) or np.linalg.cond(cell) > 100:
-        raise CrystalError("Use a right-handed, well-conditioned cell with at least 2.5 A^3 per atom.")
-    heights = 1.0 / np.linalg.norm(np.linalg.inv(cell), axis=0)
-    if min(heights) < 1.4:
-        raise CrystalError("Cell heights must be at least 1.4 A.")
-    xyz = atoms.get_positions(wrap=True)
-    spans = np.ceil(6.1 / heights).astype(int)
-    offsets = np.array(list(itertools.product(*(range(-n, n + 1) for n in spans)))) @ cell
-    tree = cKDTree((xyz[None, :, :] + offsets[:, None, :]).reshape(-1, 3))
-    if tree.query(xyz, k=2)[0][:, 1].min() < 0.6:
-        raise CrystalError("Periodic neighbours are closer than 0.6 A. Check for coincident sites.")
-    neighbours = tree.query_ball_point(xyz, 6.1, return_length=True) - 1
-    if max(neighbours) > 320 or sum(neighbours) > 18000:
-        raise CrystalError("This cell has too many periodic neighbours. Use a smaller or less dense cell.")
-    # CHGNet builds a directed graph of bond pairs. A dense cluster in a large box can
-    # have a small average density but still have a prohibitively large angle graph.
-    bonds = tree.query_ball_point(xyz, 3.1, return_length=True) - 1
-    if int(bonds @ (bonds - 1)) > 120000:
-        raise CrystalError("This crystal has too many close neighbour pairs. Check the local density.")
-    if min(neighbours) == 0:
-        raise CrystalError("An isolated site has no periodic neighbour within 6.1 A.")
+    return _crystal_guard(atoms, max_atoms=MAX_ATOMS)
 
 
 def parse_structure(params):

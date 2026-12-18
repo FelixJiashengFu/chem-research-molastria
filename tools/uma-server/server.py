@@ -1162,7 +1162,7 @@ class Service:
 
     def compute(self, spec, budget):
         model, job, q, s, prm = spec["model"], spec["job"], spec["charge"], spec["spin"], spec["params"]
-        if job != "crystal":
+        if job not in ("crystal", "phon"):
             Chem = cj._rdkit()
         t = time.time()
         out = {"model": model, "job": job, "smiles": spec["smiles"], "charge": q, "spin": s, "params": prm}
@@ -1313,7 +1313,7 @@ class Service:
     def parse(self, body):
         """A request -> the job's spec {model, job, smiles, xyz, charge, spin, params, input}. Raises BadRequest."""
         model, job = str(body.get("model") or UMA), str(body.get("job", "ipea"))
-        if job != "crystal":
+        if job not in ("crystal", "phon"):
             from rdkit.Chem import Descriptors
 
             Chem = cj._rdkit()  # visitors send broken SMILES; the reply says so, the console stays readable
@@ -1392,7 +1392,7 @@ class Service:
             if body.get("charge") not in (None, "", 0) or body.get("spin") not in (None, "", 1):
                 raise BadRequest("phon takes a neutral crystal: no charge or spin")
             try:
-                prep = pb.prepare(params, m["elements"])
+                prep = pb.prepare_isolated(params, m["elements"])
             except pb.PhononError as e:
                 raise BadRequest(str(e)) from None
             crystal = params.get("preset") or hashlib.sha256((params["format"] + "\n" + params["structure"]).encode()).hexdigest()

@@ -16,15 +16,29 @@ thermal properties per mole of primitive cells (phonopy's convention): F in kJ/m
 The limits here are the same as in deploy/account-worker.js and public/code/phonon-core.js (tools/phonon-job-test.mjs).
 """
 import io
+import json
+import math
+import os
+from pathlib import Path
+import re
+import subprocess
+import sys
+import tempfile
 import warnings
 
 import numpy as np
+
+if __name__ == "__main__":
+    # -I ignores cwd, PYTHONPATH and the script directory. Trust only this package's sibling modules.
+    sys.path.insert(0, str(Path(__file__).resolve().parent))
+from crystal_guards import CrystalError, guard as _crystal_guard, parse_cif as _parse_cif, parse_poscar as _parse_poscar
 
 MAX_TEXT = 8000  # characters of POSCAR / CIF text
 MAX_CELL_ATOMS = 32  # atoms in the standardised conventional cell
 MAX_SUPERCELL_ATOMS = 216  # atoms in the supercell (6 x 6 x 6 fcc primitive, or 3 x 3 x 3 of an 8-atom cell)
 MAX_DISPLACEMENTS = 48  # symmetry-reduced displaced supercells, each one force call
 SUPERCELL_MAX = 4  # each of the three diagonal multipliers
+PREPARE_TIMEOUT = 15  # seconds for isolated structure parsing and symmetry/phonopy preflight
 DISP = (0.005, 0.05, 0.01)  # displacement distance in Angstrom: lowest, highest, default
 MESH = (4, 32, 16)  # the DOS / thermal mesh along each reciprocal axis
 TMAX = (100, 2000, 1000)  # K, highest temperature of the thermal properties
@@ -68,27 +82,40 @@ def preset_atoms(name):
     return bulk(name, kind, a=a, cubic=True)
 
 
+def _guard(atoms, max_atoms=4 * MAX_CELL_ATOMS):
+    try:
+        _crystal_guard(atoms, max_atoms=max_atoms)
+    except CrystalError as e:
+        raise PhononError(str(e)) from None
+
+
 def read_structure(text, fmt):
     """POSCAR (VASP 5 with element names) or CIF text -> ASE Atoms, periodic in all three directions."""
-    from ase.io import read
-
     if not isinstance(text, str) or not text.strip():
         raise PhononError("the structure text is empty")
     if len(text) > MAX_TEXT:
         raise PhononError(f"the structure text is longer than {MAX_TEXT} characters")
+    if re.search(r"[^\t\n\r -~]", text):
+        raise PhononError("the structure text must contain printable ASCII characters only")
     if fmt not in FORMATS:
         raise PhononError(f"format must be one of {', '.join(FORMATS)}")
+    max_input = 4 * MAX_CELL_ATOMS
     try:
-        atoms = read(io.StringIO(text), format="vasp" if fmt == "poscar" else "cif")
+        atoms = (_parse_poscar if fmt == "poscar" else _parse_cif)(text, max_atoms=max_input)
+    except CrystalError as e:
+        raise PhononError(f"could not read the {fmt.upper()} text: {e}") from None
     except Exception as e:  # noqa: BLE001 - visitors send broken files; say so in one line
         raise PhononError(f"could not read the {fmt.upper()} text: {type(e).__name__}: {str(e)[:160]}") from None
-    if isinstance(atoms, list):
-        atoms = atoms[0]
     if len(atoms) == 0:
         raise PhononError("the structure has no atoms")
-    if atoms.cell.rank < 3 or abs(atoms.get_volume()) < 1.0:
+    if (atoms.numbers == 0).any():
+        raise PhononError("the structure must use real elements only")
+    cell = atoms.cell.array
+    if np.isfinite(cell).all() and (atoms.cell.rank < 3 or abs(atoms.get_volume()) < 1.0):
         raise PhononError("the structure needs a three-dimensional cell (three lattice vectors)")
     atoms.pbc = True
+    _guard(atoms, max_atoms=max_input)
+    atoms.wrap()
     return atoms
 
 
@@ -159,9 +186,11 @@ def prepare(p, elements=None):
         raise PhononError(f"this calculator does not take {', '.join(bad)} (it takes {', '.join(elements)})")
     if len(atoms) > 4 * MAX_CELL_ATOMS:
         raise PhononError(f"the cell has {len(atoms)} atoms; at most {MAX_CELL_ATOMS} after standardisation")
+    _guard(atoms, max_atoms=4 * MAX_CELL_ATOMS)
     std, sym = symmetry(atoms)
     if len(std) > MAX_CELL_ATOMS:
         raise PhononError(f"the standardised conventional cell has {len(std)} atoms; this job takes at most {MAX_CELL_ATOMS}")
+    _guard(std, max_atoms=MAX_CELL_ATOMS)
     sc = [int(x) for x in p.get("supercell", [2, 2, 2])]
     if len(sc) != 3 or not all(1 <= x <= SUPERCELL_MAX for x in sc):
         raise PhononError(f"the supercell is three whole numbers from 1 to {SUPERCELL_MAX}")
@@ -176,6 +205,36 @@ def prepare(p, elements=None):
                           f"{MAX_DISPLACEMENTS} (a crystal with more symmetry, or fewer atoms in the cell)")
     return {"atoms": std, "symmetry": sym, "supercell": sc, "n_supercell": n_super, "n_displacements": n_disp,
             "source": source, "formula": std.get_chemical_formula("hill", empirical=True)}
+
+
+def prepare_isolated(p, elements=None, python=None, timeout=PREPARE_TIMEOUT):
+    """Run prepare() in a short-lived, bounded subprocess so untrusted crystal parsing stays out of server.py."""
+    py = python or sys.executable
+    if not py or not math.isfinite(timeout) or timeout <= 0:
+        raise PhononError("crystal preparation is unavailable or out of time")
+    env = {k: os.environ[k] for k in ("PATH", "SystemRoot", "WINDIR", "TEMP", "TMP", "HOME",
+                                     "USERPROFILE", "APPDATA", "LOCALAPPDATA") if k in os.environ}
+    env.update(CUDA_VISIBLE_DEVICES="", HF_HUB_OFFLINE="1", OMP_NUM_THREADS="1",
+               OPENBLAS_NUM_THREADS="1", MKL_NUM_THREADS="1", NUMEXPR_NUM_THREADS="1")
+    payload = {"params": p, "elements": sorted(elements) if elements is not None else None}
+    try:
+        with tempfile.TemporaryDirectory(prefix="molastria-phonon-prep-") as work:
+            result = subprocess.run(
+                [str(Path(py).absolute()), "-I", "-X", "utf8", str(Path(__file__).resolve())],
+                input=json.dumps(payload), env=env, cwd=work,
+                stdout=subprocess.PIPE, stderr=subprocess.DEVNULL, timeout=timeout,
+                encoding="utf-8", check=True,
+            )
+        reply = json.loads(result.stdout)
+    except subprocess.TimeoutExpired:
+        raise PhononError("crystal preparation exceeded its time limit; try a smaller or simpler cell") from None
+    except (OSError, subprocess.SubprocessError, ValueError):
+        raise PhononError("crystal preparation failed; check the structure and try again") from None
+    if "input_error" in reply:
+        raise PhononError(reply["input_error"])
+    if "result" not in reply:
+        raise PhononError("crystal preparation failed; check the structure and try again")
+    return reply["result"]
 
 
 def _label(s):
@@ -201,6 +260,7 @@ def _relax(atoms, calc, budget):
     atoms.set_constraint(FixSymmetry(atoms, symprec=SYMPREC))
     opt = BFGS(FrechetCellFilter(atoms), logfile=None)
     opt.attach(budget.check)
+    opt.attach(_guard, 1, atoms, MAX_CELL_ATOMS)
     converged = bool(opt.run(fmax=RELAX_FMAX, steps=RELAX_STEPS))
     stress = atoms.get_stress(voigt=True)
     atoms.set_constraint()
@@ -321,5 +381,20 @@ def toy_calculator(atoms_symbols):
     from ase.calculators.lj import LennardJones
 
     return LennardJones(sigma=2.2, epsilon=0.05, rc=6.0, smooth=True)
+
+
+def _main():
+    protocol, sys.stdout = sys.stdout, sys.stderr
+    request = json.load(sys.stdin)
+    try:
+        prep = prepare(request["params"], request.get("elements"))
+        message = {"result": {"n_supercell": prep["n_supercell"], "n_displacements": prep["n_displacements"]}}
+    except PhononError as e:
+        message = {"input_error": str(e)}
+    protocol.write(json.dumps(message, allow_nan=False))
+
+
+if __name__ == "__main__":
+    _main()
 
 
