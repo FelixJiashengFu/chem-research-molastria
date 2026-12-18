@@ -8,18 +8,49 @@
 <link rel="stylesheet" href="../shared-nav.css">
 <style>
 *{box-sizing:border-box}body{margin:0;background:var(--paper);color:var(--ink);font-family:var(--font-sans)}
-main{width:min(100% - 2rem,60rem);margin:auto;padding:2rem 0 4rem}.brand{color:var(--accent-text);font-family:var(--font-serif);font-weight:700;text-decoration:none}.eyebrow{margin:3rem 0 .75rem;color:var(--muted);font-size:.75rem;font-weight:700;letter-spacing:.12em}h1{margin:0 0 .75rem;font-family:var(--font-serif);font-size:clamp(2rem,6vw,3.25rem)}p{color:var(--muted);line-height:1.7}video{display:block;width:100%;aspect-ratio:16/9;margin-top:2rem;background:#101613}a{color:var(--accent-text);text-underline-offset:.2em}.load{font:inherit;font-weight:600;padding:.7rem 1.2rem;border-radius:999px;border:1px solid var(--gold);background:transparent;color:var(--accent-text);cursor:pointer}.load:hover{background:color-mix(in srgb,var(--gold) 14%,transparent)}a:focus-visible,video:focus-visible,.load:focus-visible{outline:3px solid var(--gold);outline-offset:4px}
+main{width:min(100% - 2rem,60rem);margin:auto;padding:2rem 0 4rem}.brand{color:var(--accent-text);font-family:var(--font-serif);font-weight:700;text-decoration:none}.eyebrow{margin:3rem 0 .75rem;color:var(--muted);font-size:.75rem;font-weight:700;letter-spacing:.12em}h1{margin:0 0 .75rem;font-family:var(--font-serif);font-size:clamp(2rem,6vw,3.25rem)}p{color:var(--muted);line-height:1.7}video{display:block;width:100%;aspect-ratio:16/9;margin-top:2rem;background:#101613}video::cue{background:rgba(16,22,19,.82);color:#fff;font-family:var(--font-sans)}a{color:var(--accent-text);text-underline-offset:.2em}.actions{display:flex;flex-wrap:wrap;align-items:center;gap:.65rem;margin:1.15rem 0 .75rem}.load{font:inherit;font-weight:600;padding:.7rem 1.2rem;border-radius:999px;border:1px solid var(--gold);background:transparent;color:var(--accent-text);cursor:pointer;max-width:100%}.load:hover{background:color-mix(in srgb,var(--gold) 14%,transparent)}.load[aria-pressed="true"]{background:color-mix(in srgb,var(--gold) 18%,transparent)}#status{margin:.5rem 0 1.25rem;font-size:.92rem}.transcript{margin:1.25rem 0 1.5rem;border:1px solid var(--line);border-radius:.5rem;background:var(--surface)}.transcript summary{display:flex;align-items:center;justify-content:space-between;gap:.75rem;padding:.75rem 1rem;color:var(--ink);font-size:.92rem;font-weight:600;cursor:pointer;list-style:none}.transcript summary::-webkit-details-marker{display:none}.transcript summary svg{width:1rem;height:1rem;flex:none;color:var(--muted);transition:transform .2s ease}.transcript[open] summary svg{transform:rotate(180deg)}.transcript-body{border-top:1px solid var(--line);padding:.85rem 1rem 1rem;max-height:24rem;overflow-y:auto}.transcript-list{margin:0;padding:0;list-style:none;display:grid;gap:.6rem}.transcript-list li{display:grid;grid-template-columns:auto minmax(0,1fr);gap:.65rem;align-items:baseline;color:var(--muted);font-size:.88rem;line-height:1.65;overflow-wrap:anywhere}.transcript-list time{font-family:var(--font-mono);font-size:.78rem;color:var(--ink);opacity:.82;white-space:nowrap}.transcript-tag{color:var(--accent-text);font-weight:600;margin-right:.3rem}a:focus-visible,video:focus-visible,.load:focus-visible,.transcript summary:focus-visible{outline:3px solid var(--gold);outline-offset:4px}@media (prefers-reduced-motion:reduce){.transcript summary svg{transition:none}}
 </style>
 </head>
 <body class="no-cr-nav">
 <main><a class="brand" href="/">MolAstria</a><p class="eyebrow">MOLASTRIA · VIDEO TOUR</p><h1>一起探索 MolAstria</h1><p>Integrated Chemical Research &amp; Computing Foundry · 完整视频导览（约 15 分钟，有声音）</p>
-<video id="video" controls playsinline preload="metadata" aria-label="MolAstria 完整视频导览"></video>
-<p><button type="button" id="load" class="load">加载并播放（约 95 MB）</button></p><p id="status" role="status">视频要点一下才开始下载：约 95 MB，用手机流量时请留意。</p><p><a href="/">访问 MolAstria <i class="ico-ext" aria-hidden="true"></i></a></p>
+<video id="video" controls playsinline preload="metadata" aria-label="MolAstria 完整视频导览">
+  <track kind="captions" src="captions-zh-CN.vtt" srclang="zh-CN" label="简体中文字幕" default>
+  <track kind="descriptions" src="descriptions-zh-CN.vtt" srclang="zh-CN" label="简体中文口述影像">
+</video>
+<div class="actions"><button type="button" id="load" class="load">加载并播放（约 95 MB）</button></div>
+<p id="status" role="status">视频要点一下才开始下载：约 95 MB，用手机流量时请留意。</p>
+<details class="transcript">
+  <summary><span>完整文字稿与画面说明</span><svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.75" aria-hidden="true"><path d="M19 9l-7 7-7-7" stroke-linecap="round" stroke-linejoin="round"/></svg></summary>
+  <div class="transcript-body">
+    <ol class="transcript-list">
+      <li><time>00:00</time><span><span class="transcript-tag">[配乐与旁白]</span>配乐响起。旁白：学习计算化学的同学，通常要同时在十几个浏览器标签页之间来回切换——计算程序、数据库、论文、论坛、投稿指南，还有一个时好时坏的 Python 环境。我构建了 MolAstria，把这些工作汇聚到一个中英双语平台上。</span></li>
+      <li><time>00:17</time><span><span class="transcript-tag">[旁白]</span>它的核心是一个模型接口：15 个机器学习原子间势模型，可直接在浏览器中运行，由我自己的 GPU 托管。这些模型是在 DFT 数据上训练的，本身并不是量子化学方法，每个条目都清楚标明了训练集与理论水平。</span></li>
+      <li><time>00:34</time><span><span class="transcript-tag">[旁白]</span>我没有把 15 个模型塞进同一个下拉菜单，而是按实测表现分成了四个窗口，因此你不会误用一个原本不擅长带电体系的模型去计算自由基的电离能。</span></li>
+      <li><time>00:46</time><span><span class="transcript-tag">[旁白与画面]</span>屏幕展示发布前验证数据：40 项自动化测试、89 次端到端计算、14 个格式错误请求全部拦截；水分子的振动频率、苯的电离能和氨的质子亲和能均落在参考范围内。</span></li>
+      <li><time>01:02</time><span><span class="transcript-tag">[旁白与画面]</span>屏幕列明平台局限：结果属于机器学习预测值；模型运行在站长家中的一块消费级 GPU 上；目前尚不支持周期性体系。访问 MolAstria，请前往 molastria.com。随后出现片头标题卡，标注配乐 Dreamy Flashback 的署名。</span></li>
+      <li><time>01:20</time><span><span class="transcript-tag">[配乐与画面]</span>切换为配乐 Virtutes Instrumenti（无旁白）。出现“MolAstria 全站概览 · 模型接口”标题卡，随后进入深色主题中文首页，展示 2,659 项收录资源、481 项开源项目、2,549 份指南资料与 25 章讲解手册，以及统一搜索栏。</span></li>
+      <li><time>01:45</time><span><span class="transcript-tag">[画面]</span>打开交互式资源关系网，中心节点先聚焦于 ORCA，随后切换到波函数分析程序 Multiwfn，右侧详情面板展示功能说明、标签与文档入口。</span></li>
+      <li><time>02:56</time><span><span class="transcript-tag">[画面]</span>在搜索栏输入“电解液”，关系网重新以电解液为中心展开，右侧列出高电压电解液与聚合物电解质设计等相关论文与工具。</span></li>
+      <li><time>03:30</time><span><span class="transcript-tag">[画面]</span>跳转至中文版量子化学模型接口，展示四大分类窗口及各模型的适用体系说明；04:00 出现 molastria.com 与 GitHub 仓库片间标题卡，标注配乐 Virtutes Instrumenti 的署名。</span></li>
+      <li><time>04:15</time><span><span class="transcript-tag">[配乐与画面]</span>切换为配乐 Air Prelude（无旁白）。播放 MolAstria 绿色分子徽标动画，进入英文版首页，演示浅色与深色背景即时切换、AI 分子设计闭环工作台、期刊发表指南以及浏览器内量子化学计算界面 Chem Web，随后回到 MolAstria 标题卡。</span></li>
+      <li><time>06:00</time><span><span class="transcript-tag">[配乐与画面]</span>切换为配乐 Inspired（无旁白），进入量子化学模型接口实操演示。键入碳酸乙烯酯（EC）的 SMILES 字符串 C1COC(=O)O1，下方实时渲染二维分子结构。</span></li>
+      <li><time>06:55</time><span><span class="transcript-tag">[画面]</span>使用 UMA-S 1.2.1 执行单点能量与原子受力计算，结果返回 E = -9318.2241 eV，max |F| = 2.7381 eV/Å。</span></li>
+      <li><time>07:30</time><span><span class="transcript-tag">[画面]</span>使用 UMA-S 1.2.1 对碳酸乙烯酯进行几何优化，20 步收敛，E = -9318.3309 eV，max |F| = 0.0119 eV/Å。</span></li>
+      <li><time>08:00</time><span><span class="transcript-tag">[画面]</span>输入碳酸亚乙烯酯（VC）SMILES O=C1OC=CO1，使用带电与自旋窗口下的 UMA-S 1.2.1 计算绝热电离能与电子亲和能。</span></li>
+      <li><time>09:28</time><span><span class="transcript-tag">[画面]</span>输入碳酸二甲酯（DMC）SMILES COC(=O)OC，使用 UMA-S 1.1 计算振动频率与热化学性质：输出 30 个振动模式（123.4–3186.3 cm⁻¹），ZPE = 2.6073 eV，G = -9349.0113 eV，S = 81.02 cal/(mol·K)。</span></li>
+      <li><time>10:55</time><span><span class="transcript-tag">[画面]</span>演示 UMA-S 1.2.1 反应能计算（C=C + H₂ → CC），输出反应前后能量差。</span></li>
+      <li><time>11:35</time><span><span class="transcript-tag">[画面]</span>回到碳酸乙烯酯并切换至有机力场窗口，使用 MACE-OFF23 small 完成几何优化：22 步收敛，E = -9323.6068 eV，max |F| = 0.0189 eV/Å。</span></li>
+      <li><time>13:20</time><span><span class="transcript-tag">[画面]</span>切换至分子性质模型窗口，使用 MACE-MDP 计算碳酸乙烯酯的偶极矩与极化率：μ = 5.44 D，α_iso = 6.07 Å³，并演示复制 CSV 与下载 XYZ 结构文件。</span></li>
+      <li><time>14:20</time><span><span class="transcript-tag">[画面与配乐]</span>结尾画面显示 molastria.com、GitHub 仓库地址与配乐 Inspired 署名，配乐渐弱结束。</span></li>
+    </ol>
+  </div>
+</details>
+<p><a href="/">访问 MolAstria <i class="ico-ext" aria-hidden="true"></i></a></p>
 </main>
 <script>
+const video = document.getElementById('video');
+const status = document.getElementById('status');
 async function start() {
-  const video = document.getElementById('video');
-  const status = document.getElementById('status');
   const paths = Array.from({length: 5}, (_, i) => 'video-0' + i + '.bin');
   const mime = 'video/mp4; codecs="avc1.640028, mp4a.40.2"';
   async function getPart(path) {
@@ -64,7 +95,11 @@ async function start() {
   }
 }
 const load = document.getElementById('load');
-load.addEventListener('click', () => { load.hidden = true; document.getElementById('status').textContent = '视频正在加载，请稍候。'; start(); }, {once:true});
+load.addEventListener('click', () => {
+  load.hidden = true;
+  status.textContent = '视频正在加载，请稍候。';
+  start();
+}, {once:true});
 </script>
 </body>
 </html>
