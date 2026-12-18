@@ -288,6 +288,7 @@
     (document.querySelector(`[data-save="${id}"]`)||$('results').querySelector('[data-save]')||$('saved-browse'))?.focus();
     toast(on?(persistent?'已收藏，保存在当前浏览器':'已收藏，本次访问期间有效'):'已取消收藏');
   }
+  function clearCatalogFilters() {Object.assign(state,{collection:'',source:'',type:''});for(const k of ['collection','source','type'])$(k).value='';}
   function reset() {clearTimeout(typing);Object.assign(state,{q:'',collection:'',source:'',type:'',sort:'relevance',shown:24}); for(const k of ['q','collection','source','type','sort'])$(k==='q'?'search':k).value=state[k];if($('intro-q'))$('intro-q').value='';render();}
   function setDetailBusy(id, busy, el) {
     const btn = (el?.matches?.('[data-detail]') && el.dataset?.detail === id ? el : null)
@@ -350,7 +351,7 @@
   document.addEventListener('click',e=>{
     const detail=e.target.closest('[data-detail]');if(detail){showDetails(detail.dataset.detail,detail);return;}
     const save=e.target.closest('[data-save]');if(save){toggleSaved(save.dataset.save);return;}
-    const quick=e.target.closest('[data-query]');if(quick){state.q=quick.dataset.query;$('search').value=state.q;if($('intro-q'))$('intro-q').value=state.q;state.shown=24;if(!fullLoaded)loadAndRender().then(()=>web?.update(state.q,list0(),{now:true}));else{render();web?.update(state.q,list0(),{now:true});}if(quick.closest('.hero-try'))scrollCatalog();}
+    const quick=e.target.closest('[data-query]');if(quick){const fromHero=Boolean(quick.closest('.hero-try'));const q=quick.dataset.query||'';$('search').value=q;if(introQ)introQ.value=q;runSearch(q,{now:true,clearFilters:fromHero});if(fromHero)scrollCatalog();}
   });
   $('source').innerHTML+=[...sources.values()].map(s=>`<option value="${esc(s.id)}">${esc(s.name)} (${format(s.itemCount)})</option>`).join('');
   const allTypes = fullLoaded ? [...new Set(items.map(i=>i.type))] : (boot.types || [...new Set(items.map(i=>i.type))]);
@@ -359,8 +360,9 @@
   $('search').value=state.q;
   // Typing waits 140 ms after the last key before redrawing the list: on a mid-range phone a full redraw takes ~200 ms, and doing it per key made typing lag.
   let typing;
-  const runSearch=(v,{now=false}={})=>{
+  const runSearch=(v,{now=false,clearFilters=false}={})=>{
     clearTimeout(typing);
+    if(clearFilters)clearCatalogFilters();
     state.q=v.trim();
     state.shown=24;
     if(!fullLoaded&&state.q){
@@ -370,13 +372,13 @@
     render();
     if(now)web?.update(state.q,list0(),{now:true});
   };
-  const later=v=>{clearTimeout(typing);if(v.trim())prefetchFull();else if(introStatus){introStatus.hidden=true;introStatus.textContent='';}typing=setTimeout(()=>runSearch(v),140);};
+  const later=(v,opts)=>{clearTimeout(typing);if(v.trim())prefetchFull();else if(introStatus){introStatus.hidden=true;introStatus.textContent='';}typing=setTimeout(()=>runSearch(v,opts),140);};
   $('search').addEventListener('focus',prefetchFull);
   $('search').addEventListener('keydown',e=>{if(e.key==='Enter'){if(introQ)introQ.value=$('search').value;runSearch($('search').value,{now:true});}});
   $('search').addEventListener('input',()=>{if(introQ)introQ.value=$('search').value;later($('search').value);});
   // The search box at the top of the page feeds the same list; Enter (or the button / live result cue) jumps down to the results.
-  if(introQ){introQ.value=state.q;introQ.addEventListener('focus',prefetchFull);introQ.addEventListener('input',()=>{$('search').value=introQ.value;later(introQ.value);});$('intro-search').addEventListener('submit',e=>{e.preventDefault();$('search').value=introQ.value;runSearch(introQ.value,{now:true});introQ.blur();scrollCatalog();});}
-  if(introStatus){introStatus.addEventListener('click',()=>{const q=introQ?introQ.value:$('search').value;$('search').value=q;if(introQ)introQ.value=q;runSearch(q,{now:true});introQ?.blur();scrollCatalog();});}
+  if(introQ){introQ.value=state.q;introQ.addEventListener('focus',prefetchFull);introQ.addEventListener('input',()=>{$('search').value=introQ.value;later(introQ.value,{clearFilters:true});});$('intro-search').addEventListener('submit',e=>{e.preventDefault();$('search').value=introQ.value;runSearch(introQ.value,{now:true,clearFilters:true});introQ.blur();scrollCatalog();});}
+  if(introStatus){introStatus.addEventListener('click',()=>{const q=introQ?introQ.value:$('search').value;$('search').value=q;if(introQ)introQ.value=q;runSearch(q,{now:true,clearFilters:true});introQ?.blur();scrollCatalog();});}
   $('next-ai').onclick=()=>window.ChemHub?.loadAI().then(ai=>ai.openDrawer({mode:'free',question:state.q})).catch(e=>alert(e.message));
   $('reset').onclick=reset;$('empty-reset').onclick=reset;$('saved-browse').onclick=reset;if($('catalog-retry'))$('catalog-retry').onclick=()=>loadAndRender();if($('catalog-reset'))$('catalog-reset').onclick=reset;$('more').onclick=()=>{state.shown+=24;announcePageCount=true;if(!fullLoaded)loadAndRender();else render();};
   // The 收藏夹 button opens this page's saved-items view in place (内容范围 = 收藏夹) with every favourite listed.
@@ -393,16 +395,18 @@
     cb.id='cite-results';
     const ex=$('export'),w=document.createElement('div');w.className='title-actions';ex.replaceWith(w);w.append(cb,ex);
   }
+  const tr=text=>{const s=String(text??'');return typeof window.ChemI18n?.t==='function'?window.ChemI18n.t(s):s;};
   const doExport=()=>{
     const list=matches();
     const csv=v=>{let text=String(v??'');if(/^\s*[=+@-]/u.test(text)||/^[\t\r\n]/.test(text))text="'"+text;return '"'+text.replace(/"/g,'""')+'"';};
-    const rows=[['名称','类型','来源','原文链接','摘要','分类','日期','Atlas编号'],...list.map(i=>[i.title,labels[i.type]||i.type,sourceNames(i).join(' / '),i.url,i.excerpt,i.category,i.date,(i.atlasRecords||[]).map(r=>r.number).join(' / ')])];
+    const rows=[['名称','类型','来源','原文链接','摘要','分类','日期','Atlas编号'].map(tr),...list.map(i=>[i.title,tr(labels[i.type]||i.type),sourceNames(i).map(tr).join(' / '),i.url,i.excerpt,i.category?tr(i.category):i.category,i.date,(i.atlasRecords||[]).map(r=>r.number).join(' / ')])];
     const blob=new Blob(['\uFEFF'+rows.map(r=>r.map(csv).join(',')).join('\r\n')],{type:'text/csv;charset=utf-8'}),url=URL.createObjectURL(blob),a=document.createElement('a');
-    a.href=url;a.download='ChemResearch-资源目录.csv';a.click();setTimeout(()=>URL.revokeObjectURL(url),5000);toast(`已导出 ${format(list.length)} 条资源`);
+    a.href=url;a.download=tr('ChemResearch-资源目录.csv');a.click();setTimeout(()=>URL.revokeObjectURL(url),5000);toast(`已导出 ${format(list.length)} 条资源`);
   };
   $('export').onclick=()=>{
-    if(!fullLoaded)ensureFullCatalog().then(doExport).catch(()=>{toast('未能载入完整目录，请重试');render();});
-    else doExport();
+    const ready=Promise.resolve(window.ChemI18n?.ready).catch(()=>{});
+    if(!fullLoaded)Promise.all([ensureFullCatalog(),ready]).then(doExport).catch(()=>{toast('未能载入完整目录，请重试');render();});
+    else ready.then(doExport);
   };
   $('stat-total').textContent=format(meta.stats.uniqueEntries);const snap=$('snapshot-date'),when=new Date(meta.generatedAt);if(snap&&!isNaN(when))snap.textContent=`${when.getFullYear()}.${String(when.getMonth()+1).padStart(2,'0')}.${String(when.getDate()).padStart(2,'0')}`;$('stat-atlas').textContent=format(meta.stats.atlasEntries);$('stat-hub').textContent=format(meta.stats.hubEntries);
   $('merge-note').textContent=`两站 ${format(meta.stats.hubEntries+meta.stats.atlasEntries)} 条目录记录，合并 ${meta.stats.duplicates} 条重复地址，保留 ${format(meta.stats.uniqueEntries)} 条资源及全部出处。`;

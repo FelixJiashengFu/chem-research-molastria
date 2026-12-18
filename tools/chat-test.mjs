@@ -1817,3 +1817,116 @@ test('benchmark: 2000 sockets across 20 rooms confirms 95% drop in per-message s
   assert.equal(byRoom.get(target).every((ws) => ws.sent.length === MSGS), true, 'every socket in target room receives all messages');
   assert.ok(Number.isFinite(baselineMs) && Number.isFinite(postMs));
 });
+
+test('mod list batches Hub.view across 100 cold-cache reports with replies and uncached authors', db, () => {
+  const w = world();
+  const boss = w.admin('Fe');
+  const baseT = w.t;
+
+  const insUser = w.sqlite.prepare("INSERT INTO users (uid, name, key, named, role, muted, banned, first) VALUES (?, ?, ?, ?, 'user', 0, 0, ?)");
+  const insMsg = w.sqlite.prepare('INSERT INTO msgs (room, uid, text, reply, t, del, hidden, kept) VALUES (?, ?, ?, ?, ?, ?, ?, 0)');
+  const insRep = w.sqlite.prepare('INSERT INTO reports (msg, who, reason, t, open) VALUES (?, ?, ?, ?, 1)');
+
+  const expected = [];
+  for (let i = 1; i <= 100; i++) {
+    const room = i % 2 === 0 ? 'qc' : 'lobby';
+    const roomTitle = room === 'qc' ? '量子化学与 DFT' : '大厅';
+    const parentUid = `par${String(i).padStart(9, '0')}`;
+    const authorUid = `aut${String(i).padStart(9, '0')}`;
+    const parentName = `Parent${i}`;
+    const authorName = `Author${i}`;
+    insUser.run(parentUid, parentName, parentName.toLowerCase(), baseT, baseT);
+    insUser.run(authorUid, authorName, authorName.toLowerCase(), baseT, baseT);
+
+    const parentHidden = i === 1 ? 1 : 0;
+    const parentDel = i === 2 ? 1 : 0;
+    const parentText = parentDel ? '' : `parent text ${i}`;
+    const parentId = Number(insMsg.run(room, parentUid, parentText, null, baseT + i * 10, parentDel, parentHidden).lastInsertRowid);
+
+    const reportHidden = i % 3 === 0 ? 1 : 0;
+    const reportText = `reported text ${i}`;
+    const reportMsgT = baseT + i * 10 + 1;
+    const reportMsgId = Number(insMsg.run(room, authorUid, reportText, parentId, reportMsgT, 0, reportHidden).lastInsertRowid);
+
+    const reportT = baseT + 10_000 + i * 100;
+    insRep.run(reportMsgId, `rep${String(i).padStart(9, '0')}`, `reason ${i}`, reportT);
+    if (i === 50) insRep.run(reportMsgId, `repb${String(i).padStart(8, '0')}`, `second reason ${i}`, reportT + 5);
+
+    const m = {
+      id: reportMsgId,
+      room,
+      uid: authorUid,
+      name: authorName,
+      role: 'user',
+      text: reportText,
+      t: reportMsgT,
+      reply: { id: parentId, name: parentName, text: parentDel || parentHidden ? '' : parentText }
+    };
+    if (reportHidden) m.hidden = true;
+    expected.push({
+      id: reportMsgId,
+      m,
+      title: roomTitle,
+      n: i === 50 ? 2 : 1,
+      reasons: i === 50 ? [`reason ${i}`, `second reason ${i}`] : [`reason ${i}`],
+      t: i === 50 ? reportT + 5 : reportT
+    });
+  }
+  expected.sort((a, b) => b.t - a.t);
+
+  // Simulate hibernation wake so users cache is completely cold.
+  w.wake();
+  w.hub.ready();
+  w.log.length = 0;
+
+  const res = w.do(boss, { t: 'mod', op: 'list' })[0];
+  assert.equal(res.t, 'mod');
+  assert.equal(res.reports.length, 100);
+  assert.deepEqual(res.reports, expected);
+
+  const replyQueries = w.log.filter((q) => q.startsWith('SELECT id, uid, text, del, hidden FROM msgs WHERE id IN'));
+  const userQueries = w.log.filter((q) => q.startsWith('SELECT uid, name, key, named, role, muted, banned FROM users WHERE uid IN'));
+  assert.equal(replyQueries.length, 2, '100 missing replies batched into 2 IN_MAX chunks');
+  assert.equal(userQueries.length, 3, '200 uncached UIDs batched into 3 IN_MAX chunks');
+  assert.ok(replyQueries.length + userQueries.length <= 5, `expected at most 5 Hub.view queries, got ${replyQueries.length + userQueries.length}`);
+  assert.ok(w.log.length <= 12, `expected bounded total SQLite queries for mod list, got ${w.log.length}`);
+});
+
+test('mod list handles empty report lists and orphaned reports with zero Hub.view queries', db, () => {
+  const w = world();
+  const boss = w.admin('Fe');
+
+  // Empty report list after wake.
+  w.wake();
+  w.hub.ready();
+  w.log.length = 0;
+  const emptyRes = w.do(boss, { t: 'mod', op: 'list' })[0];
+  assert.deepEqual(emptyRes, { t: 'mod', reports: [], users: [] });
+  assert.equal(w.log.filter((q) => q.startsWith('SELECT id, uid, text, del, hidden FROM msgs WHERE id IN')).length, 0);
+  assert.equal(w.log.filter((q) => q.startsWith('SELECT uid, name, key, named, role, muted, banned FROM users WHERE uid IN')).length, 0);
+
+  // Orphaned reports referencing non-existent message IDs are skipped with zero Hub.view queries.
+  w.sqlite.prepare("INSERT INTO reports (msg, who, reason, t, open) VALUES (99991, 'orph00000001', 'missing', ?, 1)").run(w.t);
+  w.sqlite.prepare("INSERT INTO reports (msg, who, reason, t, open) VALUES (99992, 'orph00000002', 'missing 2', ?, 1)").run(w.t + 1);
+  w.wake();
+  w.hub.ready();
+  w.log.length = 0;
+  const orphanRes = w.do(boss, { t: 'mod', op: 'list' })[0];
+  assert.deepEqual(orphanRes, { t: 'mod', reports: [], users: [] });
+  assert.equal(w.log.filter((q) => q.startsWith('SELECT id, uid, text, del, hidden FROM msgs WHERE id IN')).length, 0);
+  assert.equal(w.log.filter((q) => q.startsWith('SELECT uid, name, key, named, role, muted, banned FROM users WHERE uid IN')).length, 0);
+
+  // Mixed orphaned + valid reports: skips missing messages and returns valid ones.
+  const alice = w.user('Alice');
+  const msg = w.post(alice, 'lobby', 'still here');
+  w.sqlite.prepare("INSERT INTO reports (msg, who, reason, t, open) VALUES (?, 'rep000000001', 'valid report', ?, 1)").run(msg.id, w.t + 2);
+  w.wake();
+  w.hub.ready();
+  w.log.length = 0;
+  const mixedRes = w.do(boss, { t: 'mod', op: 'list' })[0];
+  assert.equal(mixedRes.reports.length, 1);
+  assert.equal(mixedRes.reports[0].id, msg.id);
+  assert.equal(mixedRes.reports[0].m.text, 'still here');
+  assert.equal(mixedRes.reports[0].m.name, 'Alice');
+});
+

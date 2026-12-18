@@ -11,7 +11,7 @@ import { execFileSync } from 'node:child_process';
 
 const root = new URL('../public/', import.meta.url);
 const window = {};
-for (const f of ['atlas/content.js', 'atlas/guides-en.js']) new Function('window', readFileSync(new URL(f, root), 'utf8'))(window);
+for (const f of ['atlas/resources.js', 'atlas/guides-zh.js', 'atlas/guides-en.js']) new Function('window', readFileSync(new URL(f, root), 'utf8'))(window);
 const ZH = window.CHEMDB_CONTENT.guides;
 const EN = window.CHEMDB_GUIDES_EN.guides;
 const RES = window.CHEMDB_CONTENT.resources;

@@ -75,8 +75,16 @@ def build(hub=None):
     hub_path = PUBLIC / 'hub/data.json'
     if hub is None:
         hub = json.loads(hub_path.read_text(encoding='utf-8-sig'))
-    atlas_text = (PUBLIC / 'atlas/content.js').read_text(encoding='utf-8-sig')
-    atlas = json.loads(atlas_text.split('=', 1)[1].strip().removesuffix(';'))
+    def _load_atlas_bundle(rel):
+        text = (PUBLIC / rel).read_text(encoding='utf-8-sig').strip()
+        prefix = 'window.CHEMDB_CONTENT = Object.assign(window.CHEMDB_CONTENT || {}, '
+        if text.startswith(prefix) and text.endswith(');'):
+            return json.loads(text[len(prefix):-2])
+        return json.loads(text.split('=', 1)[1].strip().removesuffix(';'))
+
+    atlas = {}
+    atlas.update(_load_atlas_bundle('atlas/resources.js'))
+    atlas.update(_load_atlas_bundle('atlas/guides-zh.js'))
     merged = {}
     for raw in hub['items']:
         key = canonical(raw['url'])

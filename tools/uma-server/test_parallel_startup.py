@@ -486,6 +486,26 @@ class ParallelStartupTests(unittest.TestCase):
                         sub_active[0] -= 1
             return _make
 
+        class _ToyMaterialsBackend:
+            def __init__(self, python, mace_mp_model=""):
+                self.python = python
+                self.mace_mp_model = mace_mp_model
+                self.fingerprints = {}
+                self.proc = None
+
+            def probe(self):
+                self.fingerprints = {"crystal-emt": "f" * 64}
+                return self.fingerprints
+
+            def ready(self, model):
+                return model in self.fingerprints
+
+            def release(self):
+                pass
+
+            def close(self):
+                pass
+
         cache_path = os.path.join(self.tmp, "lowmem.json")
         with patch.object(server, "FairchemBackend", side_effect=lambda dev: _ToyFairBackend(dev)), \
              patch.object(server, "AniBackend", side_effect=RuntimeError("no ani")), \
@@ -494,7 +514,7 @@ class ParallelStartupTests(unittest.TestCase):
              patch.object(server.qb, "QuaccBackend", side_effect=RuntimeError("no quacc")), \
              patch.object(server, "MaceBackend", side_effect=track_sub("mace")), \
              patch.object(server, "AimnetBackend", side_effect=track_sub("aimnet")), \
-             patch.object(server.mb, "fingerprints", return_value={"crystal-emt": "f" * 64}), \
+             patch.object(server.mb, "MaterialsBackend", _ToyMaterialsBackend), \
              patch.object(server.tj, "sella_version", return_value=""), \
              patch.object(server.pb, "versions", return_value={}):
             svc = self._track(server.Service(

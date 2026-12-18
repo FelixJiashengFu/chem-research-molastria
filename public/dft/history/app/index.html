@@ -241,7 +241,7 @@ function build(){
     ids.forEach(function(id){
       var b=document.createElement('button'), n=NODES[id];
       b.className='nd';b.dataset.r=r;
-      b.innerHTML='<span class="y"></span><span class="d"></span><span class="t"></span>';
+      b.innerHTML='<span class="y"></span> <span class="d"></span><span class="t"></span>';
       b.addEventListener('click',function(e){ if(dragged){e.preventDefault();return;} go(id); });
       wheel.appendChild(b); n.el=b;
     });

@@ -141,4 +141,7 @@ input{font:inherit;font-size:16px;height:42px;padding:0 12px;border:1px solid va
   .pt-confirm{margin:8px 0 0}
 }
 @media (prefers-reduced-motion:reduce){.pt-stage img,.pt-say,.pt-snacks{animation:none!important}.pt-bar i{transition:none}}
+:root[data-motion=off] .pt-stage img,:root[data-motion=off] .pt-say,:root[data-motion=off] .pt-snacks{animation:none!important}
+:root[data-motion=off] .pt-bar i{transition:none}
+:root[data-bg-motion=off] .pt-stage img:not([data-anim]),:root[data-bg-motion=off] .pt-stage img[data-anim=""]{animation:none}
 :root[lang=en] .pt-mast h1 small{margin-left:0}

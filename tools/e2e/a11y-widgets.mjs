@@ -792,6 +792,449 @@ async function main() {
       }
     }
 
+    // 9. Verify Materials Lab semantics, form error binding, offline note, polling actions, and Escape tooltip dismissal.
+    {
+      const { ctx, page, errors } = await openPage(browser, baseUrl, '/workbench/?lang=en#materials');
+      try {
+        // Wait for initial offline health check to settle (external API requests are aborted by openPage).
+        await page.waitForFunction(() => {
+          const note = document.getElementById('mat-offline-note');
+          return note && !note.hidden && note.textContent.trim().length > 0;
+        }, { timeout: 5000 });
+
+        // 9a. Visible offline guidance without title tooltip on non-focusable #mat-online span.
+        const offlineState = await page.evaluate(() => {
+          const badge = document.getElementById('mat-online');
+          const note = document.getElementById('mat-offline-note');
+          return {
+            badgeTitle: badge?.getAttribute('title'),
+            badgeText: badge?.textContent.trim(),
+            noteHidden: note?.hidden,
+            noteText: note?.textContent.trim(),
+          };
+        });
+        assert.equal(offlineState.badgeTitle, null, '#mat-online must not hide offline help in a title attribute');
+        assert.equal(offlineState.noteHidden, false, '#mat-offline-note must be visible when offline');
+        assert.ok(offlineState.noteText.includes('Model service offline'), '#mat-offline-note must expose offline guidance text');
+
+        // 9b. Programmatic form errors (aria-invalid + aria-describedby="mat-warn") on #mat-steps and #mat-fmax.
+        await page.selectOption('#mat-relax', 'positions');
+        await page.fill('#mat-steps', '200');
+        const invalidSteps = await page.evaluate(() => {
+          const steps = document.getElementById('mat-steps');
+          const fmax = document.getElementById('mat-fmax');
+          const warn = document.getElementById('mat-warn');
+          const run = document.getElementById('mat-run');
+          return {
+            stepsInvalid: steps?.getAttribute('aria-invalid'),
+            stepsDescribedBy: steps?.getAttribute('aria-describedby') || '',
+            fmaxInvalid: fmax?.getAttribute('aria-invalid'),
+            warnText: warn?.textContent.trim() || '',
+            runDisabled: run?.disabled,
+          };
+        });
+        assert.equal(invalidSteps.stepsInvalid, 'true', '#mat-steps must have aria-invalid="true" when > 100');
+        assert.ok(invalidSteps.stepsDescribedBy.split(/\s+/).includes('mat-warn'), '#mat-steps aria-describedby must reference mat-warn');
+        assert.equal(invalidSteps.fmaxInvalid, null, 'valid #mat-fmax must not be marked aria-invalid');
+        assert.ok(invalidSteps.warnText.length > 0, '#mat-warn must display validation message');
+        assert.equal(invalidSteps.runDisabled, true, '#mat-run must be disabled when steps is invalid');
+
+        // Verify repeated invalid edits and blur/change keep aria-invalid="true".
+        await page.fill('#mat-steps', '201');
+        await page.locator('#mat-steps').blur();
+        const stillInvalid = await page.evaluate(() => ({
+          stepsInvalid: document.getElementById('mat-steps')?.getAttribute('aria-invalid'),
+          stepsDescribedBy: document.getElementById('mat-steps')?.getAttribute('aria-describedby') || '',
+        }));
+        assert.equal(stillInvalid.stepsInvalid, 'true', '#mat-steps must keep aria-invalid="true" after subsequent invalid edit and blur');
+        assert.ok(stillInvalid.stepsDescribedBy.split(/\s+/).includes('mat-warn'), '#mat-steps must keep aria-describedby after blur');
+
+        // Invalid #mat-fmax also gets aria-invalid and aria-describedby; fixing #mat-steps clears only #mat-steps.
+        await page.fill('#mat-fmax', '1.5');
+        await page.fill('#mat-steps', '40');
+        const fmaxOnlyInvalid = await page.evaluate(() => ({
+          stepsInvalid: document.getElementById('mat-steps')?.getAttribute('aria-invalid'),
+          stepsDescribedBy: document.getElementById('mat-steps')?.getAttribute('aria-describedby') || '',
+          fmaxInvalid: document.getElementById('mat-fmax')?.getAttribute('aria-invalid'),
+          fmaxDescribedBy: document.getElementById('mat-fmax')?.getAttribute('aria-describedby') || '',
+        }));
+        assert.equal(fmaxOnlyInvalid.stepsInvalid, null, 'valid #mat-steps must clear aria-invalid');
+        assert.ok(!fmaxOnlyInvalid.stepsDescribedBy.split(/\s+/).includes('mat-warn'), 'valid #mat-steps must remove mat-warn from aria-describedby');
+        assert.equal(fmaxOnlyInvalid.fmaxInvalid, 'true', 'invalid #mat-fmax must have aria-invalid="true"');
+        assert.ok(fmaxOnlyInvalid.fmaxDescribedBy.split(/\s+/).includes('mat-warn'), 'invalid #mat-fmax aria-describedby must reference mat-warn');
+
+        // Switching relax back to 'none' clears field error states.
+        await page.selectOption('#mat-relax', 'none');
+        const clearedOnNone = await page.evaluate(() => ({
+          stepsInvalid: document.getElementById('mat-steps')?.getAttribute('aria-invalid'),
+          fmaxInvalid: document.getElementById('mat-fmax')?.getAttribute('aria-invalid'),
+          fmaxDescribedBy: document.getElementById('mat-fmax')?.getAttribute('aria-describedby') || '',
+        }));
+        assert.equal(clearedOnNone.stepsInvalid, null, '#mat-steps aria-invalid must clear when relax is none');
+        assert.equal(clearedOnNone.fmaxInvalid, null, '#mat-fmax aria-invalid must clear when relax is none');
+        assert.ok(!clearedOnNone.fmaxDescribedBy.split(/\s+/).includes('mat-warn'), '#mat-fmax aria-describedby must clear when relax is none');
+
+        // 9c. POSCAR <pre> exposes role="region" and aria-label.
+        await page.locator('#wb-p-materials details.mat-details summary', { hasText: 'Inspect submitted POSCAR' }).click();
+        const poscarPre = await page.evaluate(() => {
+          const det = [...document.querySelectorAll('#wb-p-materials details.mat-details')]
+            .find((d) => d.querySelector('summary')?.textContent.includes('Inspect submitted POSCAR'));
+          const pre = det?.querySelector('pre.wb-pre');
+          return pre ? {
+            tabIndex: pre.getAttribute('tabindex'),
+            role: pre.getAttribute('role'),
+            ariaLabel: pre.getAttribute('aria-label'),
+          } : null;
+        });
+        assert.ok(poscarPre, 'POSCAR <pre.wb-pre> must exist');
+        assert.equal(poscarPre.tabIndex, '0', 'POSCAR <pre> must be keyboard focusable');
+        assert.equal(poscarPre.role, 'region', 'POSCAR <pre> must have role="region"');
+        assert.equal(poscarPre.ariaLabel, 'Submitted POSCAR', 'POSCAR <pre> must have localized aria-label');
+
+        // 9d. Silicon example report: stress tensor <th scope="row"> (non-sticky) and Escape tooltip dismissal.
+        await page.locator('#mat-example').click();
+        await page.locator('#mat-results .wb-plot svg').waitFor({ state: 'visible', timeout: 5000 });
+
+        const stressCheck = await page.evaluate(() => {
+          const table = document.querySelector('#mat-results table[aria-label*="Stress tensor"]');
+          const rowHeaders = [...(table?.querySelectorAll('tbody th[scope="row"]') || [])];
+          const colHeader = table?.querySelector('thead th');
+          return {
+            exists: !!table,
+            rowHeaderTexts: rowHeaders.map((th) => th.textContent.trim()),
+            rowHeaderPositions: rowHeaders.map((th) => getComputedStyle(th).position),
+            colHeaderPosition: colHeader ? getComputedStyle(colHeader).position : null,
+          };
+        });
+        assert.equal(stressCheck.exists, true, 'stress tensor table must render');
+        assert.deepEqual(stressCheck.rowHeaderTexts, ['x', 'y', 'z'], 'stress tensor rows must use <th scope="row"> for x, y, z');
+        assert.ok(stressCheck.rowHeaderPositions.every((p) => p !== 'sticky'), 'stress tensor row headers must not be sticky');
+        assert.equal(stressCheck.colHeaderPosition, 'sticky', 'stress tensor thead column headers must remain sticky');
+
+        // Hover the relaxation SVG plot, verify role="tooltip", dismiss with Escape, stay hidden on same-point jitter, reappear on new point or after pointerleave.
+        const svgBox = await page.locator('#mat-results .wb-plot svg').boundingBox();
+        assert.ok(svgBox && svgBox.width > 50, 'relaxation SVG plot must have non-zero bounding box');
+
+        const tipState = () => page.evaluate(() => {
+          const tip = document.querySelector('#mat-results .wb-plot .wb-tip');
+          return tip ? { role: tip.getAttribute('role'), hidden: tip.hidden, text: tip.textContent.trim() } : null;
+        });
+        const moveSvg = (fracX, fracY = 0.5) => page.evaluate(({ x, y }) => {
+          const svg = document.querySelector('#mat-results .wb-plot svg');
+          svg.dispatchEvent(new PointerEvent('pointermove', { bubbles: true, clientX: x, clientY: y }));
+        }, { x: svgBox.x + svgBox.width * fracX, y: svgBox.y + svgBox.height * fracY });
+        const leaveSvg = () => page.evaluate(() => {
+          const svg = document.querySelector('#mat-results .wb-plot svg');
+          svg.dispatchEvent(new PointerEvent('pointerleave', { bubbles: false }));
+        });
+
+        await moveSvg(0.25);
+        const shownTip = await tipState();
+        assert.equal(shownTip?.role, 'tooltip', '.wb-tip must have role="tooltip"');
+        assert.equal(shownTip?.hidden, false, '.wb-tip must appear on pointermove');
+        assert.ok(shownTip?.text.length > 0, '.wb-tip must show point readout');
+
+        await page.keyboard.press('Escape');
+        const afterEscape = await tipState();
+        assert.equal(afterEscape?.hidden, true, 'pressing Escape must dismiss .wb-tip');
+
+        // Minor pointer jitter on the same nearest data point must not reopen the dismissed tooltip.
+        await moveSvg(0.251);
+        const afterJitter = await tipState();
+        assert.equal(afterJitter?.hidden, true, '.wb-tip must stay hidden on same-point jitter after Escape');
+
+        // Moving to a different data point index reopens .wb-tip.
+        await moveSvg(0.85);
+        const afterNewPoint = await tipState();
+        assert.equal(afterNewPoint?.hidden, false, '.wb-tip must reopen when pointer moves to a different point index');
+
+        // Dismiss with Escape, leave SVG, and re-enter the same point -> tooltip reopens.
+        await page.keyboard.press('Escape');
+        assert.equal((await tipState())?.hidden, true, 'second Escape must dismiss .wb-tip');
+        await leaveSvg();
+        await moveSvg(0.85);
+        assert.equal((await tipState())?.hidden, false, '.wb-tip must reopen after pointerleave and re-entry');
+
+        await runAxe(page, '/workbench/?lang=en#materials', '#wb-p-materials');
+        assert.deepEqual(errors, [], 'Materials Lab page errors');
+        console.log('PASS Materials Lab form errors, POSCAR region, stress tensor headers & Escape tooltip');
+      } finally {
+        await ctx.close();
+      }
+    }
+
+    // 9e. Verify Resume polling button is rendered outside role="status" in #mat-progress-actions.
+    {
+      const ctx = await browser.newContext({ viewport: { width: 1280, height: 900 }, colorScheme: 'light' });
+      await ctx.route(/^https?:\/\/(?!127\.0\.0\.1|localhost)/, (r) => r.abort());
+      await ctx.addInitScript(() => {
+        const origSetTimeout = window.setTimeout.bind(window);
+        window.setTimeout = (fn, ms, ...args) => origSetTimeout(fn, ms >= 3000 ? 5 : ms, ...args);
+        sessionStorage.setItem('molastria-materials-pending-v1', JSON.stringify({
+          id: '0123456789abcdef',
+          body: { job: 'crystal', model: 'chgnet', params: { relax: 'none', format: 'poscar', structure: '' } },
+        }));
+      });
+      const page = await ctx.newPage();
+      const errors = [];
+      page.on('pageerror', (e) => errors.push(e.message));
+      try {
+        await page.goto(`${baseUrl}/workbench/?lang=en#materials`, { waitUntil: 'domcontentloaded' });
+        await page.locator('#mat-progress-actions button').waitFor({ state: 'visible', timeout: 5000 });
+        const pollingCheck = await page.evaluate(() => {
+          const actions = document.getElementById('mat-progress-actions');
+          const statusButtons = [...document.querySelectorAll('#wb-p-materials [role="status"] button')];
+          return {
+            actionsHidden: actions?.hidden,
+            actionButtonText: actions?.querySelector('button')?.textContent.trim() || '',
+            statusButtonCount: statusButtons.length,
+          };
+        });
+        assert.equal(pollingCheck.actionsHidden, false, '#mat-progress-actions must be visible on polling error with pending job');
+        assert.equal(pollingCheck.actionButtonText, 'Resume polling', '#mat-progress-actions must contain Resume polling button');
+        assert.equal(pollingCheck.statusButtonCount, 0, 'role="status" elements must not contain interactive <button> descendants');
+        assert.deepEqual(errors, [], 'Materials Lab polling action separation page errors');
+        console.log('PASS Materials Lab polling actions separated from role="status"');
+      } finally {
+        await ctx.close();
+      }
+    }
+
+    // 10. Verify modal focus containment, light-dismiss, Ctrl+K toggle, and #cai-drawer role/film focus.
+    {
+      const { ctx, page, errors } = await openPage(browser, baseUrl, '/');
+      try {
+        const focusableSelector = 'a[href], button:not([disabled]), input:not([disabled]), select:not([disabled]), textarea:not([disabled]), [tabindex]:not([tabindex="-1"])';
+        const assertFocusWrap = async (panelSel, label) => {
+          const count = await page.evaluate(({ sel, q }) => {
+            const p = document.querySelector(sel);
+            if (!p) return 0;
+            const list = [...p.querySelectorAll(q)].filter((n) => !n.hidden && n.offsetParent !== null && !n.closest('[hidden], [inert]'));
+            if (list.length) list[list.length - 1].focus();
+            return list.length;
+          }, { sel: panelSel, q: focusableSelector });
+          assert.ok(count >= 2, `${label}: expected >= 2 focusables, got ${count}`);
+
+          await page.keyboard.press('Tab');
+          const afterTab = await page.evaluate(({ sel, q }) => {
+            const p = document.querySelector(sel);
+            const list = [...p.querySelectorAll(q)].filter((n) => !n.hidden && n.offsetParent !== null && !n.closest('[hidden], [inert]'));
+            return {
+              inside: p.contains(document.activeElement),
+              isFirst: document.activeElement === list[0],
+              activeTag: document.activeElement?.tagName,
+              activeId: document.activeElement?.id || '',
+            };
+          }, { sel: panelSel, q: focusableSelector });
+          assert.equal(afterTab.inside, true, `${label}: Tab from last must stay inside panel (got ${afterTab.activeTag}#${afterTab.activeId})`);
+          assert.equal(afterTab.isFirst, true, `${label}: Tab from last must wrap to first focusable`);
+
+          await page.keyboard.press('Shift+Tab');
+          const afterShiftTab = await page.evaluate(({ sel, q }) => {
+            const p = document.querySelector(sel);
+            const list = [...p.querySelectorAll(q)].filter((n) => !n.hidden && n.offsetParent !== null && !n.closest('[hidden], [inert]'));
+            return {
+              inside: p.contains(document.activeElement),
+              isLast: document.activeElement === list[list.length - 1],
+              activeTag: document.activeElement?.tagName,
+              activeId: document.activeElement?.id || '',
+            };
+          }, { sel: panelSel, q: focusableSelector });
+          assert.equal(afterShiftTab.inside, true, `${label}: Shift+Tab from first must stay inside panel (got ${afterShiftTab.activeTag}#${afterShiftTab.activeId})`);
+          assert.equal(afterShiftTab.isLast, true, `${label}: Shift+Tab from first must wrap to last focusable`);
+        };
+
+        // 10a. #cr-mega focus wrap (normal + search filtered), outside click, Escape, and Ctrl+K toggle.
+        await page.locator('.cr-grp-btn[data-group="find"]').click();
+        await page.locator('#cr-mega:not([hidden])').waitFor({ state: 'visible', timeout: 5000 });
+        assert.equal(await page.getAttribute('#cr-mega', 'aria-modal'), 'true', '#cr-mega aria-modal="true" when open');
+        await assertFocusWrap('#cr-mega', '#cr-mega (group view)');
+
+        await page.fill('#cr-mega .cr-find input', 'quantum');
+        await page.waitForTimeout(100);
+        await assertFocusWrap('#cr-mega', '#cr-mega (search filtered)');
+
+        // Outside click closes #cr-mega
+        await page.mouse.click(10, 700);
+        await page.locator('#cr-mega').waitFor({ state: 'hidden', timeout: 5000 });
+
+        // Escape closes #cr-mega and restores focus to opener
+        await page.locator('.cr-grp-btn[data-group="find"]').click();
+        await page.locator('#cr-mega:not([hidden])').waitFor({ state: 'visible', timeout: 5000 });
+        await page.keyboard.press('Escape');
+        await page.locator('#cr-mega').waitFor({ state: 'hidden', timeout: 5000 });
+        assert.equal(await page.evaluate(() => document.activeElement?.dataset?.group), 'find', '#cr-mega Escape restores focus to group button');
+
+        // Ctrl+K opens #cr-mega when closed and closes it when open
+        await page.keyboard.press('Control+k');
+        await page.locator('#cr-mega:not([hidden])').waitFor({ state: 'visible', timeout: 5000 });
+        assert.equal(await page.evaluate(() => document.activeElement?.matches('.cr-find input')), true, 'Ctrl+K focuses search input');
+        await page.keyboard.press('Control+k');
+        await page.locator('#cr-mega').waitFor({ state: 'hidden', timeout: 5000 });
+
+        // Ctrl+K stays blocked while arrange modal is open
+        await page.locator('#cr-jump').click();
+        await page.locator('#cr-mega .cr-pin-t').first().waitFor({ state: 'visible', timeout: 5000 });
+        if (!(await page.locator('#cr-mega .cr-pins-edit').isVisible())) {
+          await page.locator('#cr-mega .cr-pin-t').first().click();
+        }
+        await page.locator('#cr-mega .cr-pins-edit').click();
+        await page.locator('.cr-arr-glass').waitFor({ state: 'visible', timeout: 5000 });
+        await page.keyboard.press('Control+k');
+        await page.waitForTimeout(100);
+        assert.equal(await page.locator('#cr-mega').isHidden(), true, 'Ctrl+K blocked when arrange modal is open');
+        await page.locator('.cr-arr-glass .cr-arr-done').click();
+        await page.locator('.cr-arr-glass').waitFor({ state: 'hidden', timeout: 5000 });
+
+        // 10b. #cr-disp-panel focus wrap, outside click, and Escape restore
+        await page.locator('#cr-disp').click();
+        await page.locator('#cr-disp-panel[data-open="true"]').waitFor({ state: 'visible', timeout: 5000 });
+        assert.equal(await page.getAttribute('#cr-disp-panel', 'aria-modal'), 'true', '#cr-disp-panel aria-modal="true" when open');
+        await assertFocusWrap('#cr-disp-panel', '#cr-disp-panel');
+        await page.mouse.click(10, 700);
+        await page.locator('#cr-disp-panel').waitFor({ state: 'hidden', timeout: 5000 });
+        await page.locator('#cr-disp').click();
+        await page.locator('#cr-disp-panel[data-open="true"]').waitFor({ state: 'visible', timeout: 5000 });
+        await page.keyboard.press('Escape');
+        await page.locator('#cr-disp-panel').waitFor({ state: 'hidden', timeout: 5000 });
+        assert.equal(await page.evaluate(() => document.activeElement?.id), 'cr-disp', '#cr-disp-panel Escape restores focus to #cr-disp');
+
+        // 10c. #cr-acct-pop focus wrap, outside click, and Escape restore
+        await page.locator('#cr-acct').click();
+        await page.locator('#cr-acct-pop:not([hidden])').waitFor({ state: 'visible', timeout: 5000 });
+        assert.equal(await page.getAttribute('#cr-acct-pop', 'aria-modal'), 'true', '#cr-acct-pop aria-modal="true" when open');
+        await assertFocusWrap('#cr-acct-pop', '#cr-acct-pop');
+        await page.mouse.click(10, 700);
+        await page.locator('#cr-acct-pop').waitFor({ state: 'hidden', timeout: 5000 });
+        await page.locator('#cr-acct').click();
+        await page.locator('#cr-acct-pop:not([hidden])').waitFor({ state: 'visible', timeout: 5000 });
+        await page.keyboard.press('Escape');
+        await page.locator('#cr-acct-pop').waitFor({ state: 'hidden', timeout: 5000 });
+        assert.equal(await page.evaluate(() => document.activeElement?.id), 'cr-acct', '#cr-acct-pop Escape restores focus to #cr-acct');
+
+        assert.deepEqual(errors, [], 'navigation dialog focus containment page errors');
+        console.log('PASS navigation dialogs (#cr-mega, #cr-disp-panel, #cr-acct-pop) modal focus containment & light-dismiss');
+      } finally {
+        await ctx.close();
+      }
+    }
+
+    // 10d. #cai-drawer role="dialog" on <div>, axe aria-allowed-role, and focus containment during .cai-film & chat on desktop and mobile.
+    for (const [label, viewport] of [['desktop', { width: 1280, height: 900 }], ['mobile', { width: 480, height: 900 }]]) {
+      const ctx = await browser.newContext({ viewport, colorScheme: 'light' });
+      await ctx.route(/^https?:\/\/(?!127\.0\.0\.1|localhost)/, (r) => r.abort());
+      const page = await ctx.newPage();
+      const errors = [];
+      page.on('pageerror', (e) => errors.push(e.message));
+      try {
+        await page.goto(`${baseUrl}/`, { waitUntil: 'domcontentloaded' });
+        await page.waitForTimeout(350);
+        await page.locator('#cr-ai').click();
+        await page.locator('#cai-drawer[data-open="true"]').waitFor({ state: 'visible', timeout: 8000 });
+
+        const drawerMeta = await page.evaluate(() => {
+          const d = document.getElementById('cai-drawer');
+          return {
+            tagName: d?.tagName,
+            role: d?.getAttribute('role'),
+            ariaLabelledby: d?.getAttribute('aria-labelledby'),
+            ariaModal: d?.getAttribute('aria-modal'),
+          };
+        });
+        assert.equal(drawerMeta.tagName, 'DIV', `#cai-drawer (${label}) must be a <div>`);
+        assert.equal(drawerMeta.role, 'dialog', `#cai-drawer (${label}) must have role="dialog"`);
+        assert.equal(drawerMeta.ariaLabelledby, 'cai-title', `#cai-drawer (${label}) must keep aria-labelledby="cai-title"`);
+        assert.equal(drawerMeta.ariaModal, 'true', `#cai-drawer (${label}) must have aria-modal="true"`);
+
+        // During .cai-film playback, siblings are inert and Tab / Shift+Tab keep focus on .cai-skip (never BODY)
+        await page.locator('.cai-film[data-state="play"] .cai-skip').waitFor({ state: 'visible', timeout: 5000 });
+        await page.waitForTimeout(100);
+        const filmCheck = await page.evaluate(() => {
+          const d = document.getElementById('cai-drawer');
+          const siblings = [...d.children].filter((c) => !c.classList.contains('cai-film'));
+          return {
+            allSiblingsInert: siblings.every((c) => c.inert === true),
+            activeIsSkip: document.activeElement?.classList.contains('cai-skip'),
+          };
+        });
+        assert.equal(filmCheck.allSiblingsInert, true, `#cai-drawer (${label}): siblings must be inert during .cai-film`);
+        assert.equal(filmCheck.activeIsSkip, true, `#cai-drawer (${label}): .cai-skip focused during .cai-film`);
+
+        await page.keyboard.press('Tab');
+        const afterFilmTab = await page.evaluate(() => ({
+          tag: document.activeElement?.tagName,
+          isSkip: document.activeElement?.classList.contains('cai-skip'),
+          inside: document.getElementById('cai-drawer')?.contains(document.activeElement),
+        }));
+        assert.equal(afterFilmTab.inside, true, `#cai-drawer (${label}): Tab during .cai-film must stay inside drawer (got ${afterFilmTab.tag})`);
+        assert.equal(afterFilmTab.isSkip, true, `#cai-drawer (${label}): Tab during .cai-film keeps focus on .cai-skip`);
+
+        await page.keyboard.press('Shift+Tab');
+        const afterFilmShiftTab = await page.evaluate(() => ({
+          tag: document.activeElement?.tagName,
+          isSkip: document.activeElement?.classList.contains('cai-skip'),
+          inside: document.getElementById('cai-drawer')?.contains(document.activeElement),
+        }));
+        assert.equal(afterFilmShiftTab.inside, true, `#cai-drawer (${label}): Shift+Tab during .cai-film must stay inside drawer (got ${afterFilmShiftTab.tag})`);
+        assert.equal(afterFilmShiftTab.isSkip, true, `#cai-drawer (${label}): Shift+Tab during .cai-film keeps focus on .cai-skip`);
+
+        // Axe aria-allowed-role check on #cai-drawer
+        await page.addScriptTag({ path: AXE_PATH });
+        const axeRoleViolations = await page.evaluate(async () => {
+          const res = await window.axe.run(document.getElementById('cai-drawer'), {
+            runOnly: { type: 'rule', values: ['aria-allowed-role', 'aria-prohibited-attr'] },
+          });
+          return res.violations.map((v) => `${v.id}: ${v.nodes.map((n) => n.target.join(' ')).join(', ')}`);
+        });
+        assert.deepEqual(axeRoleViolations, [], `#cai-drawer (${label}) axe aria-allowed-role violations`);
+
+        // Skip film with Escape -> focus moves to #cai-input and siblings are no longer inert
+        await page.keyboard.press('Escape');
+        await page.waitForFunction(() => document.querySelector('.cai-film')?.hidden === true, { timeout: 5000 });
+        const afterSkip = await page.evaluate(() => {
+          const d = document.getElementById('cai-drawer');
+          const siblings = [...d.children].filter((c) => !c.classList.contains('cai-film'));
+          return {
+            anySiblingInert: siblings.some((c) => c.inert === true),
+            activeId: document.activeElement?.id || '',
+          };
+        });
+        assert.equal(afterSkip.anySiblingInert, false, `#cai-drawer (${label}): siblings must not be inert after .cai-film`);
+        assert.equal(afterSkip.activeId, 'cai-input', `#cai-drawer (${label}): focus moves to #cai-input after skipping film`);
+
+        // Tab & Shift+Tab wrap inside #cai-drawer in normal chat state
+        const focusableSelector = 'a[href], button:not([disabled]), input:not([disabled]), select:not([disabled]), textarea:not([disabled]), [tabindex]:not([tabindex="-1"])';
+        await page.evaluate((q) => {
+          const d = document.getElementById('cai-drawer');
+          const list = [...d.querySelectorAll(q)].filter((n) => !n.hidden && n.offsetParent !== null && !n.closest('[hidden], [inert]'));
+          list[list.length - 1].focus();
+        }, focusableSelector);
+        await page.keyboard.press('Tab');
+        assert.equal(await page.evaluate((q) => {
+          const d = document.getElementById('cai-drawer');
+          const list = [...d.querySelectorAll(q)].filter((n) => !n.hidden && n.offsetParent !== null && !n.closest('[hidden], [inert]'));
+          return document.activeElement === list[0];
+        }, focusableSelector), true, `#cai-drawer (${label}): Tab from last wraps to first`);
+
+        await page.keyboard.press('Shift+Tab');
+        assert.equal(await page.evaluate((q) => {
+          const d = document.getElementById('cai-drawer');
+          const list = [...d.querySelectorAll(q)].filter((n) => !n.hidden && n.offsetParent !== null && !n.closest('[hidden], [inert]'));
+          return document.activeElement === list[list.length - 1];
+        }, focusableSelector), true, `#cai-drawer (${label}): Shift+Tab from first wraps to last`);
+
+        // Escape closes #cai-drawer and restores focus to #cr-ai
+        await page.keyboard.press('Escape');
+        await page.waitForFunction(() => document.getElementById('cai-drawer')?.dataset.open !== 'true', { timeout: 5000 });
+        assert.equal(await page.evaluate(() => document.activeElement?.id), 'cr-ai', `#cai-drawer (${label}): Escape restores focus to #cr-ai`);
+
+        assert.deepEqual(errors, [], `#cai-drawer (${label}) page errors`);
+        console.log(`PASS #cai-drawer role, aria-allowed-role, film inert & focus wrap (${label})`);
+      } finally {
+        await ctx.close();
+      }
+    }
+
     console.log('\nALL A11Y WIDGET REGRESSION CHECKS PASSED');
   } finally {
     await browser.close();

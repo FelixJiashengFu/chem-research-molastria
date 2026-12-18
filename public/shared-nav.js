@@ -169,7 +169,7 @@
   const lockShut = '<svg width="17" height="17" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.9" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true"><rect x="5" y="11" width="14" height="10" rx="2.2"/><path d="M8 11V7.5a4 4 0 0 1 8 0V11"/><path d="M12 15v2.5"/></svg>';
   const lockOpen = '<svg width="17" height="17" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.9" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true"><rect x="5" y="11" width="14" height="10" rx="2.2"/><path d="M8 11V7.5a4 4 0 0 1 7.6-1.7"/><path d="M12 15v2.5"/></svg>';
   const TOOLS = {
-    jump: `<button class="cr-icon-btn cr-jump" type="button" id="cr-jump" data-tool="jump" aria-label="${L('搜索栏目', 'Search sections')}" title="${L('搜索栏目（Ctrl / ⌘ + K）', 'Search sections (Ctrl / ⌘ + K)')}" aria-haspopup="dialog" aria-controls="cr-mega">${lens}</button>`,
+    jump: `<button class="cr-icon-btn cr-jump" type="button" id="cr-jump" data-tool="jump" aria-label="${L('搜索栏目', 'Search sections')}" title="${L('搜索栏目（Ctrl / ⌘ + K）', 'Search sections (Ctrl / ⌘ + K)')}" aria-haspopup="dialog" aria-expanded="false" aria-controls="cr-mega">${lens}</button>`,
     acct: `<button class="cr-acct" type="button" id="cr-acct" data-tool="acct" aria-haspopup="dialog" aria-expanded="false" aria-controls="cr-acct-pop"></button>`,
     lang: `<button class="cr-icon-btn cr-lang" type="button" id="cr-lang" data-tool="lang" translate="no" lang="${en ? 'zh-CN' : 'en'}" aria-label="${en ? '中：切换到中文' : 'EN: Switch to English'}" title="${en ? '切换到中文' : 'Switch to English'}">${en ? '中' : 'EN'}</button>`,
     disp: `<button class="cr-icon-btn" type="button" id="cr-disp" data-tool="disp" translate="no" aria-label="${en ? 'Display: scale, text size and typeface' : '显示设置：缩放、字号与字体'}" title="${en ? 'Display' : '显示设置'}" aria-haspopup="dialog" aria-expanded="false" aria-controls="cr-disp-panel">${textSize}</button>`,
@@ -188,9 +188,9 @@
     + `<button class="cr-menu-btn" type="button" aria-expanded="false" aria-controls="cr-mega" hidden>${grid4}<span>${L('栏目', 'Sections')}</span><b class="cr-where"></b></button>`
     + `<span class="cr-grps">${GROUPS.map((g) => `<button class="cr-grp-btn" type="button" data-group="${g.id}" aria-expanded="false" aria-controls="cr-mega">${en ? g.en : g.zh}${chevron}</button>`).join('')}</span>`
     + `<span class="cr-pins">${pins.map((id) => pinA(byId.get(id))).join('')}</span></nav>`
-    + `<div class="cr-mega" id="cr-mega" hidden translate="no" role="dialog" aria-label="${L('全部栏目', 'All sections')}"></div>`
+    + `<div class="cr-mega" id="cr-mega" hidden translate="no" role="dialog" aria-modal="true" aria-label="${L('全部栏目', 'All sections')}"></div>`
     + `<div class="cr-tools">${toolOrder.map((k) => TOOLS[k]).join('')}</div>`
-    + `<div class="cr-acct-pop" id="cr-acct-pop" hidden translate="no" role="dialog" aria-label="${L('账号', 'Account')}"></div>`;
+    + `<div class="cr-acct-pop" id="cr-acct-pop" hidden translate="no" role="dialog" aria-modal="true" aria-label="${L('账号', 'Account')}"></div>`;
   {
     const staticSkip = document.querySelector('a.skip, a.skip-link, a.network-skip');
     const skip = document.createElement('a');
@@ -314,7 +314,7 @@
 
   // ── Dialog controller shared by navigation, account and page overlays.
   const FOCUSABLE = 'a[href], button:not([disabled]), input:not([disabled]), select:not([disabled]), textarea:not([disabled]), [tabindex]:not([tabindex="-1"])';
-  const focusablesOf = (el) => (el ? [...el.querySelectorAll(FOCUSABLE)].filter((n) => !n.hidden && n.offsetParent !== null && !n.closest('[hidden]')) : []);
+  const focusablesOf = (el) => (el ? [...el.querySelectorAll(FOCUSABLE)].filter((n) => !n.hidden && n.offsetParent !== null && !n.closest('[hidden], [inert]')) : []);
   const DialogController = (() => {
     const stack = [];
     const resolveEl = (ref) => {
@@ -364,7 +364,7 @@
     });
     const hasUntrackedModal = () => hasNativeModal()
       || [...document.querySelectorAll('[aria-modal="true"]')].some((el) => !isTrackedModalPanel(el) && isVisibleEl(el));
-    const hasActiveModal = () => stack.some((d) => isModal(d) && d.isOpen()) || hasUntrackedModal();
+    const hasActiveModal = (exclude) => stack.some((d) => (!exclude || (d !== exclude && d.getPanel?.() !== exclude)) && isModal(d) && d.isOpen()) || hasUntrackedModal();
     function placePopover(panel, anchorEl, opts = {}) {
       if (!panel || !anchorEl) return;
       const margin = opts.margin ?? 8;
@@ -410,6 +410,7 @@
         return;
       }
       if (e.key === 'Tab') {
+        if (hasUntrackedModal()) return;
         const panel = top.getPanel();
         const modalNow = isModal(top);
         const list = focusablesOf(panel);
@@ -454,7 +455,7 @@
     });
     document.addEventListener('pointerdown', (e) => {
       for (const d of [...stack]) {
-        if (!d.isOpen() || isModal(d) || !shouldDismissOutside(d)) continue;
+        if (!d.isOpen() || !shouldDismissOutside(d)) continue;
         const inside = d.contains ? d.contains(e.target) : (d.getPanel()?.contains(e.target) || d.getOpener()?.contains(e.target));
         if (!inside) d.onClose(false);
       }
@@ -475,6 +476,11 @@
       create({ getPanel, isOpen, onClose, modal = false, contains, onShiftTabFirst, trigger: triggerOpt, controlsId, dismissOnOutsideClick, dismissOnFocusOut, onEscape, fallbackFocus }) {
         let openerEl = null;
         const syncAria = (expanded) => {
+          const panel = getPanel?.();
+          if (panel && typeof panel.setAttribute === 'function' && (panel.tagName === 'DIALOG' || /^(?:alert)?dialog$/i.test(panel.getAttribute('role') || ''))) {
+            if (isModal(dlg)) panel.setAttribute('aria-modal', String(!!expanded));
+            else if (panel.hasAttribute('aria-modal')) panel.setAttribute('aria-modal', 'false');
+          }
           if (triggerOpt === undefined && !controlsId) return;
           const el = resolveEl(triggerOpt) || openerEl;
           if (!el || typeof el.setAttribute !== 'function') return;
@@ -569,8 +575,7 @@
   window.addEventListener('keydown', (e) => {
     if (e.defaultPrevented && !panels?.isMegaOpen?.()) return;
     if ((e.metaKey || e.ctrlKey) && !e.altKey && !e.shiftKey && (e.key === 'k' || e.key === 'K')) {
-      if (DialogController.hasActiveModal()) return;
-      if (DialogController.hasActiveModal()) return;
+      if (DialogController.hasActiveModal(mega)) return;
       e.preventDefault();
       const prevActive = document.activeElement;
       withPanels((p) => p.onShortcutK(prevActive));
@@ -685,11 +690,20 @@
     if (upUnseen()) acctBtn.insertAdjacentHTML('beforeend', `<i class="cr-up-dot" aria-hidden="true"></i>`);
     if (!acctPop.hidden) { panels?.fillAcct?.(); panels?.reclampOverlays(); }
   }
+  const placeToolBack = (el, id) => {
+    if (el.parentNode === toolBox) return;
+    const o = ordered(TOOL_IDS, readOrder(TORDER)), after = o.slice(o.indexOf(id) + 1);
+    toolBox.insertBefore(el, after.map((k) => toolBox.querySelector(`:scope > [data-tool="${k}"]`)).find(Boolean) || null);
+  };
   const homeAcct = () => {
-    if (phone.matches) { if (acctBtn.parentNode !== row) row.append(acctBtn); return; }
-    if (acctBtn.parentNode === toolBox) return;
-    const o = ordered(TOOL_IDS, readOrder(TORDER)), after = o.slice(o.indexOf('acct') + 1);
-    toolBox.insertBefore(acctBtn, after.map((id) => toolBox.querySelector(`:scope > [data-tool="${id}"]`)).find(Boolean) || null);
+    if (phone.matches) {
+      if (jumpBtn.parentNode !== row) row.append(jumpBtn);
+      if (acctBtn.parentNode !== row) row.append(acctBtn);
+      else if (jumpBtn.nextSibling !== acctBtn) row.insertBefore(jumpBtn, acctBtn);
+      return;
+    }
+    placeToolBack(jumpBtn, 'jump');
+    placeToolBack(acctBtn, 'acct');
   };
   homeAcct();
   phone.addEventListener?.('change', () => { panels?.closeAcct?.(); homeAcct(); });
@@ -728,7 +742,12 @@
     const v = Number(store.get(`molastria-${key}`));
     return DISPLAY[key].includes(v) ? v : 1;
   };
-  const display = () => ({ zoom: savedScale('zoom'), text: savedScale('text'), font: store.get('molastria-font') || '' });
+  const motionMQ = matchMedia('(prefers-reduced-motion: reduce)');
+  const motionReduced = () => {
+    const v = store.get('molastria-motion');
+    return v === 'off' ? true : v === 'on' ? false : motionMQ.matches;
+  };
+  const display = () => ({ zoom: savedScale('zoom'), text: savedScale('text'), font: store.get('molastria-font') || '', motion: store.get('molastria-motion') || '', reduced: motionReduced() });
   const roomFor = () => { const w = innerWidth; return w >= 760 ? w / 520 : w / 330; };
   const below = (key, v) => { const list = DISPLAY[key], i = list.findIndex((x) => Math.abs(x - v) < 1e-6); return i > 0 ? list[i - 1] : v; };
   function effective(d = display()) {
@@ -737,6 +756,27 @@
     while (factor() > room + 1e-9 && t > 1) t = below('text', t);
     while (!desktopApp && factor() > room + 1e-9 && z > 1) z = below('zoom', z);
     return { zoom: z, text: t, capped: z !== d.zoom || t !== d.text };
+  }
+  function syncMotionFlags(reduced, syncBackdrop) {
+    if (reduced) root.dataset.motion = 'off'; else delete root.dataset.motion;
+    if (syncBackdrop) {
+      const on = !reduced;
+      if (window.ChemBackdrop?.setMotion) window.ChemBackdrop.setMotion(on, true);
+      else { root.dataset.bgMotion = on ? 'on' : 'off'; store.set('chemhub-bg-motion', on ? 'on' : 'off'); }
+      if (window.ChemBackdrop?.setLogoMotion) window.ChemBackdrop.setLogoMotion(on);
+      else {
+        if (on) delete root.dataset.logoMotion; else root.dataset.logoMotion = 'off';
+        store.set('chemhub-logo-motion', on ? 'on' : 'off');
+        dispatchEvent(new CustomEvent('molastria:logo-motion', { detail: { on } }));
+      }
+    }
+    dispatchEvent(new CustomEvent('molastria:motion', { detail: { on: !reduced, reduced } }));
+  }
+  function setMotionPref(reduced, opts = {}) {
+    const val = reduced === null ? null : (reduced ? 'off' : 'on');
+    store.set('molastria-motion', val);
+    syncMotionFlags(motionReduced(), opts.syncBackdrop !== false);
+    panels?.onDisplayChange?.();
   }
   function applyDisplay() {
     const d = display(), e = effective(d);
@@ -748,6 +788,8 @@
     };
     if (e.text === 1) root.style.removeProperty('--cr-text-zoom'); else root.style.setProperty('--cr-text-zoom', String(e.text));
     if (d.font) root.dataset.font = d.font; else delete root.dataset.font;
+    if (d.reduced) root.dataset.motion = 'off'; else delete root.dataset.motion;
+    if (d.motion === 'off') { root.dataset.bgMotion = 'off'; root.dataset.logoMotion = 'off'; }
     applyZoom(desktopApp ? 1 : e.zoom);
     if (desktopApp) window.__TAURI_INTERNALS__.invoke('set_zoom', { value: d.zoom }).catch(() => applyZoom(e.zoom));
   }
@@ -764,8 +806,11 @@
   }
   let resizing = 0;
   addEventListener('resize', () => { cancelAnimationFrame(resizing); resizing = requestAnimationFrame(() => { applyDisplay(); panels?.renderDisplay?.(); }); });
+  motionMQ.addEventListener?.('change', () => { if (!store.get('molastria-motion')) { syncMotionFlags(motionReduced(), false); panels?.renderDisplay?.(); } });
+  addEventListener('storage', (e) => { if (e.key === 'molastria-motion') { syncMotionFlags(motionReduced(), false); panels?.renderDisplay?.(); } });
   const dispBtn = nav.querySelector('#cr-disp');
   function setDisplay(key, value) {
+    if (key === 'motion') { setMotionPref(value === '' || value === null ? null : value === 'off' || value === true); return; }
     store.set(`molastria-${key}`, value === 1 || value === '' ? null : String(value));
     applyDisplay();
     panels?.onDisplayChange?.();

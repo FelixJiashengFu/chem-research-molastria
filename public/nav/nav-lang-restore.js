@@ -21,7 +21,7 @@
     }
     for (const el of s.querySelectorAll('input, select, textarea')) {
       if (!mine(el) || !el.id) continue;
-      if (el.tagName === 'INPUT' && !/^(text|search|number|range|url)$/.test(el.type)) continue;
+      if (el.tagName === 'INPUT' && !/^(text|search|number|range|url|email)$/.test(el.type)) continue;
       const changed = el.tagName === 'SELECT' ? el.value !== ([...el.options].find((o) => o.defaultSelected) || el.options[0])?.value : el.value !== el.defaultValue;
       if (changed && el.value.length < 4000) state.fields.push({ k: keyOf(el), v: el.value });
     }

@@ -42,6 +42,7 @@
 .cr-acct-pop :focus-visible{outline:3px solid var(--gold);outline-offset:2px}
 .cr-ap-row:focus-visible{outline:3px solid var(--gold);outline-offset:0}
 @media (prefers-reduced-motion:reduce){.cr-acct-pop{transition:opacity .15s;transform:none;filter:none}}
+:root[data-motion=off] .cr-acct-pop{transition:opacity .15s;transform:none;filter:none}
 @media print{.cr-acct-pop{display:none!important}}
 .cr-disp{position:fixed;z-index:86;box-sizing:border-box;display:none;width:min(340px,calc(100vw - 16px));max-height:calc(100vh - 90px);overflow:auto;padding:14px 16px 12px;background:var(--surface);color:var(--ink);border:1px solid var(--line-strong);border-radius:12px;box-shadow:var(--shadow);font:13px/1.5 var(--font-sans)}
 .cr-disp[data-open=true]{display:block}
@@ -120,6 +121,15 @@
 .cr-disp-arr{flex:none;min-height:32px;padding:0 14px;border:1px solid var(--line-strong);border-radius:999px;background:var(--surface);color:var(--ink);font:500 13px/1 var(--font-sans);cursor:pointer}
 .cr-disp-arr:hover{border-color:var(--accent-2)}
 .cr-disp-arr-row{align-items:center}
+.cr-disp-motion-row{border-top:1px solid var(--line);margin-top:8px}
+.cr-disp-motion-row small{grid-column:1/-1;margin-top:2px;line-height:1.45}
+.cr-disp-motion-label{cursor:pointer}
+.cr-disp-switch{position:relative;display:inline-flex;align-items:center;width:40px;height:22px;padding:2px;border:0;border-radius:999px;background:var(--line-strong);cursor:pointer;transition:background .18s ease;flex:none}
+.cr-disp-switch span{display:block;width:18px;height:18px;border-radius:50%;background:#fff;box-shadow:0 1px 3px rgb(0 0 0/.22);transform:translateX(0);transition:transform .18s ease}
+.cr-disp-switch[aria-checked=true]{background:var(--accent)}
+.cr-disp-switch[aria-checked=true] span{transform:translateX(18px)}
+:root[data-motion=off] .cr-disp-switch,:root[data-motion=off] .cr-disp-switch span{transition:none}
+@media (prefers-reduced-motion:reduce){.cr-disp-switch,.cr-disp-switch span{transition:none}}
 @supports not ((-webkit-backdrop-filter:blur(1px)) or (backdrop-filter:blur(1px))){.cr-arr-glass{background:var(--surface)}}
 .cr-mega{position:absolute;z-index:3;top:calc(100% + 8px);left:50%;width:min(1040px,calc(100% - 32px));translate:-50% 0;display:flex;flex-direction:column;overflow:hidden;border-radius:22px;color:var(--ink);
   background:radial-gradient(120% 60% at 12% -10%,color-mix(in srgb,var(--accent-2) 7%,transparent),transparent 60%),var(--surface);
@@ -161,6 +171,7 @@
 .cr-petm-head img{width:32px;height:32px}
 @keyframes cr-pet-bob{50%{translate:0 -2px}}
 @media (prefers-reduced-motion:reduce){.cr-petm img{animation:none;transition:none}}
+:root[data-motion=off] .cr-petm img,:root[data-bg-motion=off] .cr-petm img{animation:none;transition:none}
 .cr-glyph{flex:none;display:grid;place-items:center;width:30px;height:30px;border-radius:9px;background:color-mix(in srgb,var(--accent-2) 12%,transparent);color:var(--accent-2)}
 .cr-glyph svg{width:18px;height:18px;fill:none;stroke:currentColor;stroke-width:1.7;stroke-linecap:round;stroke-linejoin:round}
 .cr-sections{overflow:auto;padding:14px 16px 16px;overscroll-behavior:contain}

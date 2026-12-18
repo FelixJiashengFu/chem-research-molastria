@@ -398,6 +398,95 @@ class Run(unittest.TestCase):
         with self.assertRaises(TimeoutError):
             core.run(params(), core.ToyEngine(), limit=1e-9)
 
+    def test_polish_reuses_initial_relax_energy(self):
+        class CountingToy(core.ToyEngine):
+            def __init__(self, include_init=True):
+                self.energy_calls = 0
+                self.relax_calls = 0
+                self.include_init = include_init
+
+            def energy(self, atoms, positions):
+                self.energy_calls += 1
+                return super().energy(atoms, positions)
+
+            def relax(self, atoms, fmax, steps):
+                self.relax_calls += 1
+                r = super().relax(atoms, fmax, steps)
+                if not self.include_init:
+                    r.pop("energy_init", None)
+                return r
+
+        eng_polished = CountingToy()
+        r_polished = core.run(params(polish=True), eng_polished)
+        self.assertEqual(eng_polished.energy_calls, 0)
+        self.assertEqual(eng_polished.relax_calls, len(r_polished["slabs"]) + len(r_polished["sites"]))
+
+        eng_unpolished = CountingToy()
+        r_unpolished = core.run(params(polish=False), eng_unpolished)
+        self.assertEqual(eng_unpolished.energy_calls, len(r_unpolished["sites"]))
+        self.assertEqual(eng_unpolished.relax_calls, len(r_unpolished["slabs"]))
+
+        eng_legacy = CountingToy(include_init=False)
+        r_legacy = core.run(params(polish=True), eng_legacy)
+        self.assertEqual(eng_legacy.energy_calls, len(r_legacy["sites"]))
+        self.assertEqual(r_polished, r_legacy)
+
+    @unittest.skipUnless(HAVE_ASE, "ASE not installed")
+    def test_worker_relax_caches_step0_and_returns_energy_init(self):
+        from ase.calculators.calculator import Calculator, all_changes
+
+        orig_stdout = sys.stdout
+        try:
+            import dbcata_worker as worker
+        finally:
+            sys.stdout = orig_stdout
+
+        class HarmonicMockCalc(Calculator):
+            implemented_properties = ["energy", "forces"]
+
+            def __init__(self, target):
+                super().__init__()
+                self.target = np.asarray(target, float)
+                self.calls = 0
+
+            def calculate(self, atoms=None, properties=("energy", "forces"), system_changes=all_changes):
+                super().calculate(atoms, properties, system_changes)
+                self.calls += 1
+                disp = atoms.get_positions() - self.target
+                self.results = {
+                    "energy": float(0.5 * np.sum(disp ** 2)),
+                    "forces": -disp,
+                }
+
+        built = core.build(params(adsorbate="O"), core.vegard("Ni", "Pt", 0.25))
+        at = built["items"][0]["atoms"]
+        pos0 = np.array(at["positions"], float)
+
+        # Case 1: already converged at step 0 -> single calculate() call, 0 steps, energy_init == energy
+        calc0 = HarmonicMockCalc(pos0)
+        eng = object.__new__(worker.Engine)
+        eng.oc20 = calc0
+        r0 = eng.relax(at, core.FMAX, core.POLISH_STEPS)
+        self.assertEqual(calc0.calls, 1)
+        self.assertEqual(r0["steps"], 0)
+        self.assertTrue(r0["converged"])
+        self.assertAlmostEqual(r0["energy_init"], 0.0)
+        self.assertEqual(r0["energy_init"], r0["energy"])
+
+        # Case 2: displaced adsorbate -> step 0 evaluated once and reused by energy_init and LBFGS step 0
+        target = pos0.copy()
+        ads = np.array(at["tags"]) == 2
+        target[ads, 2] += 0.3
+        expected_init = float(0.5 * np.sum((pos0 - target) ** 2))
+        calc1 = HarmonicMockCalc(target)
+        eng.oc20 = calc1
+        r1 = eng.relax(at, core.FMAX, core.POLISH_STEPS)
+        self.assertGreater(r1["steps"], 0)
+        self.assertTrue(r1["converged"])
+        self.assertEqual(calc1.calls, 1 + r1["steps"])
+        self.assertAlmostEqual(r1["energy_init"], expected_init, 10)
+        self.assertLess(r1["energy"], r1["energy_init"])
+
 
 class Worker(unittest.TestCase):
     def talk(self, lines, toy=True, extra_env=None):

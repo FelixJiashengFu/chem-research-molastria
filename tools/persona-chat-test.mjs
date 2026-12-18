@@ -77,6 +77,7 @@ test('home-persona: 4 personas have bilingual copy, valid official rooms, and va
   const navIds = new Set(Array.from(navSource.matchAll(/\[\s*'([a-z0-9-]+)'\s*,\s*'[^']+\.html/g), (m) => m[1]));
   assert.ok(navIds.size >= 50, `extracted full section catalog IDs from shared-nav.js (got ${navIds.size})`);
 
+  const seenHrefs = new Set();
   for (const p of personaMod.PERSONAS) {
     assert.ok(p.zh && p.en && !/[㐀-鿿]/.test(p.en), `${p.id} label is bilingual`);
     assert.ok(p.roomZh && p.roomEn && !/[㐀-鿿]/.test(p.roomEn), `${p.id} room label is bilingual`);
@@ -84,6 +85,8 @@ test('home-persona: 4 personas have bilingual copy, valid official rooms, and va
     for (const link of p.links) {
       assert.ok(link.zh && link.en && !/[㐀-鿿]/.test(link.en), `${p.id} link "${link.href}" is bilingual`);
       assert.ok(link.href && link.href.includes('index.html'), `${p.id} link href points to a valid section page`);
+      assert.ok(!seenHrefs.has(link.href), `duplicate persona link href "${link.href}" across tabs`);
+      seenHrefs.add(link.href);
     }
     assert.ok(Array.isArray(p.sections) && p.sections.length >= 5, `${p.id} has sections list`);
     for (const sid of p.sections) {
@@ -92,6 +95,13 @@ test('home-persona: 4 personas have bilingual copy, valid official rooms, and va
     assert.ok(OFFICIAL_ROOMS.includes(p.room), `${p.id} room "${p.room}" is an official room`);
     assert.ok(starters.startersFor(p.room, false).length >= 2, `${p.id} room "${p.room}" has starter prompts`);
   }
+  assert.ok(seenHrefs.has('spectra/index.html'), 'PERSONAS includes spectra/index.html');
+  assert.ok(seenHrefs.has('lab/index.html'), 'PERSONAS includes lab/index.html');
+  assert.ok(seenHrefs.has('manual/index.html'), 'PERSONAS retains manual/index.html');
+  assert.ok(personaMod.byId('compchem').links.some((l) => l.href === 'spectra/index.html'), 'compchem links to spectra/index.html');
+  assert.ok(personaMod.byId('mlai').links.some((l) => l.href === 'lab/index.html'), 'mlai links to lab/index.html');
+  assert.ok(personaMod.byId('mlai').sections.includes('chemml'), 'mlai still highlights chemml in sections');
+  assert.ok(personaMod.byId('learner').links.some((l) => l.href === 'manual/index.html'), 'learner links to manual/index.html');
 });
 
 test('home index.html: persona router is inside #hero above the fold and buried .paths section is removed', () => {
@@ -100,6 +110,7 @@ test('home index.html: persona router is inside #hero above the fold and buried 
   assert.ok(heroStart > 0 && metricsStart > heroStart, '#hero section appears before .metrics');
   const heroHtml = indexHtml.slice(heroStart, metricsStart);
   assert.ok(heroHtml.includes('id="persona-router"'), '#persona-router is rendered inside #hero');
+  assert.ok(heroHtml.includes('<div class="pr-links" id="pr-links" role="tabpanel"><a class="pr-link" href="spectra/index.html">'), '#pr-links fallback starts with spectra/index.html');
   assert.ok(heroHtml.includes('id="hero-chat-bar"'), '#hero-chat-bar is rendered inside #hero');
   assert.ok(heroHtml.includes('id="chat-pill"'), '#chat-pill is rendered inside #hero');
   assert.ok(!/<section[^>]*class="paths"/.test(indexHtml), 'buried <section class="paths"> has been removed');
@@ -113,8 +124,8 @@ test('chat.js: persists guest drafts in localStorage and exposes starter chips i
   assert.match(chatJs, /function starterChips\(/, 'chat.js defines starterChips helper');
   assert.match(chatJs, /function applyStarter\(/, 'chat.js defines applyStarter helper');
   assert.match(chatJs, /const offlineDraft = V\.pane === 'room' && !realRoom && !S\.known;/, 'renderComposer allows preview draft composer while connecting or idle');
-  assert.match(chatJs, /const preConnect = V\.conn === 'connecting' \|\| V\.conn === 'idle';/, 'renderComposer tracks preConnect state');
-  assert.match(chatJs, /offlineDraft \? \(preConnect \? 'conn' : 'off'\) : 'on'/, 'composeKey distinguishes preConnect from offline/retry');
+  assert.match(chatJs, /function preConnectHint\(\)/, 'renderComposer picks its draft hint from the connection state');
+  assert.match(chatJs, /offlineDraft \? V\.conn : 'on'/, 'composeKey changes with each connection state so the hint stays current');
   assert.match(chatJs, /Connecting to the rooms… You can draft your message now and send once connected\./, 'renderComposer shows neutral connecting-draft hint');
-  assert.match(chatJs, /const signInBtn = guest && api && !\(offlineDraft && preConnect\)/, 'renderComposer omits signInBtn while connecting before hello resolves auth');
+  assert.match(chatJs, /const signInBtn = guest && api && !offlineDraft/, 'renderComposer omits signInBtn while the rooms are not connected');
 });

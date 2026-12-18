@@ -736,3 +736,522 @@ test('public/app.js rowHTML emits locale-aware .kind-icon glyphs with translate=
   assert.ok(zhHtml.includes('<span class="kind-icon" aria-hidden="true" translate="no"><i class="ico-ext" aria-hidden="true"></i></span>'), 'Chinese unknown icon falls back to ico-ext');
 });
 
+test('public/app.js doExport localizes CSV metadata and filename via ChemI18n, awaits ChemI18n.ready, and keeps Chinese passthrough', async () => {
+  const chunkSandbox = { window: { __CHEM_I18N_CHUNKS__: [] } };
+  vm.runInNewContext(read('public/i18n/en-core.js'), chunkSandbox);
+  vm.runInNewContext(read('public/i18n/en-home.js'), chunkSandbox);
+  const enDict = Object.assign(Object.create(null), ...chunkSandbox.window.__CHEM_I18N_CHUNKS__);
+
+  const createExportHarness = ({ lang = 'en', chemI18n = undefined, bootOnly = false } = {}) => {
+    const makeEl = (id = '', extra = {}) => ({
+      id,
+      tagName: extra.tagName || 'DIV',
+      value: extra.value ?? '',
+      hidden: Boolean(extra.hidden),
+      disabled: false,
+      innerHTML: '',
+      textContent: '',
+      href: '',
+      download: '',
+      dataset: { ...(extra.dataset || {}) },
+      options: extra.options || [],
+      onclick: null,
+      isConnected: true,
+      classList: { add() {}, remove() {}, contains: () => false },
+      setAttribute() {},
+      getAttribute: () => null,
+      removeAttribute() {},
+      hasAttribute: () => false,
+      addEventListener() {},
+      matches: () => false,
+      closest: () => null,
+      focus() {},
+      scrollIntoView() {},
+      showModal() {},
+      close() {},
+      append() {},
+      click() {},
+      ...extra,
+    });
+    const ids = [
+      'result-count', 'saved-count', 'fav-count', 'fav-open', 'results', 'catalog',
+      'catalog-state', 'catalog-state-title', 'catalog-state-desc', 'catalog-state-actions',
+      'catalog-retry', 'catalog-reset', 'empty', 'empty-saved', 'search-next',
+      'next-network', 'next-radar', 'more', 'page-count', 'search', 'collection',
+      'source', 'type', 'sort', 'software-query', 'network-query', 'reset',
+      'empty-reset', 'saved-browse', 'next-ai', 'export', 'details', 'detail-body',
+      'close-details', 'toast', 'stat-total', 'snapshot-date', 'stat-atlas', 'stat-hub', 'merge-note',
+    ];
+    const elements = new Map(ids.map((id) => [id, makeEl(id)]));
+    elements.get('sort').options = [{ value: 'relevance' }];
+    elements.get('sort').value = 'relevance';
+
+    const fullData = {
+      generatedAt: '2026-01-01',
+      stats: { uniqueEntries: 2, atlasEntries: 1, hubEntries: 1, duplicates: 0 },
+      sources: [
+        { id: 'keinsci', name: '计算化学公社', itemCount: 1 },
+        { id: 'sobereva', name: 'Sobereva 博客', itemCount: 1 },
+      ],
+      types: ['tutorial', 'database'],
+      typeCounts: { tutorial: 1, database: 1 },
+      items: [
+        {
+          id: 'item-1',
+          title: 'Gaussian 几何优化中文标题',
+          excerpt: '保留原始中文摘要内容',
+          url: 'https://example.org/tutorial-1',
+          type: 'tutorial',
+          category: '论坛镜像索引',
+          date: '2026-01-02',
+          sourceIds: ['keinsci', 'sobereva'],
+          origins: ['hub'],
+          atlasRecords: [{ number: 12 }, { number: 34 }],
+        },
+        {
+          id: 'item-2',
+          title: 'PubChem 化学数据库',
+          excerpt: '原始摘要不翻译',
+          url: 'https://example.org/db-1',
+          type: 'database',
+          category: '',
+          date: '2026-01-03',
+          sourceIds: ['keinsci'],
+          origins: ['atlas'],
+          atlasRecords: [{ number: 56 }],
+        },
+      ],
+    };
+
+    const downloads = [];
+    const blobs = [];
+    const pendingScripts = [];
+    class FakeBlob {
+      constructor(parts, opts) {
+        this.parts = parts;
+        this.text = parts.join('');
+        this.type = opts?.type || '';
+        blobs.push(this);
+      }
+    }
+    const FakeURL = class extends URL {
+      static createObjectURL(blob) {
+        return `blob:mock-${blobs.indexOf(blob)}`;
+      }
+      static revokeObjectURL() {}
+    };
+
+    const windowObj = {
+      addEventListener() {},
+      ...(chemI18n !== undefined ? { ChemI18n: chemI18n } : {}),
+    };
+    if (bootOnly) {
+      windowObj.CHEMRESEARCH_BOOT = {
+        generatedAt: fullData.generatedAt,
+        stats: fullData.stats,
+        sources: fullData.sources,
+        types: fullData.types,
+        typeCounts: fullData.typeCounts,
+        initialItems: fullData.items.slice(0, 1),
+      };
+    } else {
+      windowObj.CHEMRESEARCH_DATA = fullData;
+    }
+
+    const sandbox = {
+      URL: FakeURL,
+      URLSearchParams,
+      Blob: FakeBlob,
+      CustomEvent: class CustomEvent { constructor(type, init) { this.type = type; this.detail = init?.detail; } },
+      setTimeout: (fn) => { return fn; },
+      clearTimeout() {},
+      dispatchEvent() {},
+      addEventListener() {},
+      location: { search: '', pathname: '/', hash: '' },
+      history: { state: null, replaceState() {} },
+      localStorage: { getItem: () => null, setItem() {} },
+      document: {
+        documentElement: { lang },
+        activeElement: null,
+        head: {
+          append(el) {
+            if (el.tagName === 'SCRIPT') pendingScripts.push(el);
+          },
+        },
+        getElementById: (id) => elements.get(id) || null,
+        createElement: (tag) => {
+          const el = {
+            tagName: tag.toUpperCase(),
+            href: '',
+            download: '',
+            src: '',
+            onload: null,
+            onerror: null,
+            remove() {},
+            click() {
+              if (this.tagName === 'A') {
+                downloads.push({ href: this.href, download: this.download, csv: blobs[blobs.length - 1]?.text || '' });
+              }
+            },
+          };
+          return el;
+        },
+        querySelector: () => null,
+        querySelectorAll: () => [],
+        addEventListener() {},
+      },
+      window: windowObj,
+    };
+    sandbox.globalThis = sandbox;
+    vm.runInNewContext(read('public/app.js'), sandbox);
+    return {
+      clickExport: () => elements.get('export').onclick(),
+      downloads,
+      toastEl: elements.get('toast'),
+      pendingScripts,
+      finishFullLoad: () => {
+        windowObj.CHEMRESEARCH_DATA = fullData;
+        const script = pendingScripts.find((s) => s.src === 'merged-data.js');
+        assert.ok(script, 'merged-data.js script should be requested');
+        script.onload();
+      },
+    };
+  };
+
+  // 1. English mode with real en-core.js + en-home.js translations
+  {
+    const enHarness = createExportHarness({
+      lang: 'en',
+      chemI18n: {
+        lang: 'en',
+        t: (s) => enDict[s] ?? s,
+        ready: Promise.resolve(),
+      },
+    });
+    enHarness.clickExport();
+    await new Promise((r) => setImmediate(r));
+    assert.equal(enHarness.downloads.length, 1);
+    const dl = enHarness.downloads[0];
+    assert.equal(dl.download, 'ChemResearch-resource catalogue.csv');
+    assert.ok(dl.csv.startsWith('\uFEFF'), 'CSV preserves UTF-8 BOM');
+    const lines = dl.csv.slice(1).split('\r\n');
+    assert.equal(lines.length, 3);
+    assert.equal(
+      lines[0],
+      '"Name","Type","Source","Original link","Abstract","Category","Date","Atlas ID"',
+      'English CSV headers are localized',
+    );
+    const tutorialRow = lines.find((l) => l.startsWith('"Gaussian 几何优化中文标题"'));
+    const dbRow = lines.find((l) => l.startsWith('"PubChem 化学数据库"'));
+    assert.equal(
+      tutorialRow,
+      `"Gaussian 几何优化中文标题","${enDict['深度教程']}","${enDict['计算化学公社']} / ${enDict['Sobereva 博客']}","https://example.org/tutorial-1","保留原始中文摘要内容","${enDict['论坛镜像索引']}","2026-01-02","12 / 34"`,
+      'English CSV translates type, multi-source names, and category while preserving raw title, excerpt, URL, date, and Atlas IDs',
+    );
+    assert.equal(
+      dbRow,
+      `"PubChem 化学数据库","${enDict['数据库']}","${enDict['计算化学公社']}","https://example.org/db-1","原始摘要不翻译","","2026-01-03","56"`,
+      'English CSV translates 数据库 via en-core.js and keeps empty category empty',
+    );
+  }
+
+  // 2. ChemI18n.ready deferral (both fullLoaded and bootOnly)
+  {
+    let resolveReady;
+    let dictLoaded = false;
+    const chemI18n = {
+      lang: 'en',
+      t: (s) => (dictLoaded ? (enDict[s] ?? s) : s),
+      ready: new Promise((resolve) => { resolveReady = resolve; }),
+    };
+    const deferred = createExportHarness({ lang: 'en', chemI18n, bootOnly: true });
+    deferred.clickExport();
+    await new Promise((r) => setImmediate(r));
+    assert.equal(deferred.downloads.length, 0, 'export waits for full catalog and ChemI18n.ready');
+
+    deferred.finishFullLoad();
+    await new Promise((r) => setImmediate(r));
+    assert.equal(deferred.downloads.length, 0, 'export still waits while ChemI18n.ready is pending');
+
+    dictLoaded = true;
+    resolveReady();
+    await new Promise((r) => setImmediate(r));
+    assert.equal(deferred.downloads.length, 1, 'export runs once both full catalog and ChemI18n.ready settle');
+    assert.equal(deferred.downloads[0].download, 'ChemResearch-resource catalogue.csv');
+    assert.ok(deferred.downloads[0].csv.includes('"Name","Type","Source","Original link","Abstract","Category","Date","Atlas ID"'));
+  }
+
+  // 3. Chinese passthrough (with identity ChemI18n and without ChemI18n)
+  for (const chemI18n of [{ lang: 'zh', t: (s) => s, ready: Promise.resolve() }, undefined]) {
+    const zhHarness = createExportHarness({ lang: 'zh-CN', chemI18n });
+    zhHarness.clickExport();
+    await new Promise((r) => setImmediate(r));
+    assert.equal(zhHarness.downloads.length, 1);
+    const dl = zhHarness.downloads[0];
+    assert.equal(dl.download, 'ChemResearch-资源目录.csv');
+    const lines = dl.csv.slice(1).split('\r\n');
+    assert.equal(lines[0], '"名称","类型","来源","原文链接","摘要","分类","日期","Atlas编号"');
+    const tutorialRow = lines.find((l) => l.startsWith('"Gaussian 几何优化中文标题"'));
+    assert.equal(
+      tutorialRow,
+      '"Gaussian 几何优化中文标题","深度教程","计算化学公社 / Sobereva 博客","https://example.org/tutorial-1","保留原始中文摘要内容","论坛镜像索引","2026-01-02","12 / 34"',
+    );
+  }
+});
+
+test('public/app.js hero search actions clear active catalog filters while #search and .quick-topics preserve them', async () => {
+  const makeEl = (id = '', extra = {}) => {
+    const attrs = new Map();
+    const listeners = new Map();
+    return {
+      id,
+      tagName: extra.tagName || 'DIV',
+      value: extra.value ?? '',
+      hidden: Boolean(extra.hidden),
+      disabled: false,
+      innerHTML: '',
+      textContent: '',
+      href: '',
+      dataset: { ...(extra.dataset || {}) },
+      options: extra.options || [],
+      onclick: null,
+      isConnected: true,
+      classList: { add() {}, remove() {}, contains: () => false },
+      setAttribute: (k, v) => attrs.set(k, String(v)),
+      getAttribute: (k) => (attrs.has(k) ? attrs.get(k) : null),
+      removeAttribute: (k) => attrs.delete(k),
+      hasAttribute: (k) => attrs.has(k),
+      addEventListener: (type, fn) => {
+        if (!listeners.has(type)) listeners.set(type, []);
+        listeners.get(type).push(fn);
+      },
+      dispatch(type, evt = {}) {
+        for (const fn of listeners.get(type) || []) fn(evt);
+      },
+      matches: () => false,
+      closest: () => null,
+      focus() {},
+      blur() {},
+      scrollIntoView() {},
+      getBoundingClientRect: () => ({ top: 0, left: 0, right: 0, bottom: 0 }),
+      showModal() {},
+      close() {},
+      append() {},
+      ...extra,
+    };
+  };
+
+  const createHarness = ({ fullData = null, bootData = null } = {}) => {
+    const elements = new Map([
+      ['result-count', makeEl('result-count')],
+      ['saved-count', makeEl('saved-count')],
+      ['fav-count', makeEl('fav-count')],
+      ['fav-open', makeEl('fav-open', { dataset: { count: '0' } })],
+      ['results', makeEl('results')],
+      ['catalog', makeEl('catalog')],
+      ['catalog-state', makeEl('catalog-state', { hidden: true })],
+      ['catalog-state-title', makeEl('catalog-state-title')],
+      ['catalog-state-desc', makeEl('catalog-state-desc')],
+      ['catalog-state-actions', makeEl('catalog-state-actions', { hidden: true })],
+      ['catalog-retry', makeEl('catalog-retry', { tagName: 'BUTTON' })],
+      ['catalog-reset', makeEl('catalog-reset', { tagName: 'BUTTON' })],
+      ['empty', makeEl('empty', { hidden: true })],
+      ['empty-saved', makeEl('empty-saved', { hidden: true })],
+      ['search-next', makeEl('search-next', { hidden: true })],
+      ['next-network', makeEl('next-network')],
+      ['next-radar', makeEl('next-radar')],
+      ['more', makeEl('more')],
+      ['page-count', makeEl('page-count')],
+      ['search', makeEl('search', { tagName: 'INPUT' })],
+      ['intro-q', makeEl('intro-q', { tagName: 'INPUT' })],
+      ['intro-search', makeEl('intro-search', { tagName: 'FORM' })],
+      ['intro-status', makeEl('intro-status', { tagName: 'BUTTON', hidden: true })],
+      ['collection', makeEl('collection', { tagName: 'SELECT', options: [{ value: '' }, { value: 'atlas' }, { value: 'hub' }, { value: 'saved' }] })],
+      ['source', makeEl('source', { tagName: 'SELECT', options: [{ value: '' }, { value: 'src1' }, { value: 'src2' }] })],
+      ['type', makeEl('type', { tagName: 'SELECT', options: [{ value: '' }, { value: 'database' }, { value: 'tutorial' }, { value: 'software' }] })],
+      ['sort', makeEl('sort', { tagName: 'SELECT', options: [{ value: 'relevance' }, { value: 'date' }, { value: 'title' }] })],
+      ['software-query', makeEl('software-query')],
+      ['network-query', makeEl('network-query')],
+      ['reset', makeEl('reset', { tagName: 'BUTTON' })],
+      ['empty-reset', makeEl('empty-reset', { tagName: 'BUTTON' })],
+      ['saved-browse', makeEl('saved-browse', { tagName: 'BUTTON' })],
+      ['next-ai', makeEl('next-ai', { tagName: 'BUTTON' })],
+      ['export', makeEl('export', { tagName: 'BUTTON' })],
+      ['details', makeEl('details', { tagName: 'DIALOG' })],
+      ['detail-body', makeEl('detail-body')],
+      ['close-details', makeEl('close-details', { tagName: 'BUTTON' })],
+      ['toast', makeEl('toast')],
+      ['stat-total', makeEl('stat-total')],
+      ['snapshot-date', makeEl('snapshot-date')],
+      ['stat-atlas', makeEl('stat-atlas')],
+      ['stat-hub', makeEl('stat-hub')],
+      ['merge-note', makeEl('merge-note')],
+    ]);
+
+    const scripts = [];
+    const docListeners = new Map();
+    const location = { search: '', pathname: '/', hash: '' };
+    const history = {
+      state: null,
+      replaceState(_st, _title, next) {
+        const idx = next.indexOf('?');
+        const hashIdx = next.indexOf('#');
+        location.search = idx >= 0 ? next.slice(idx, hashIdx >= 0 ? hashIdx : undefined) : '';
+      },
+    };
+    const filterbar = makeEl('', { tagName: 'DIV' });
+    const sandbox = {
+      URL,
+      URLSearchParams,
+      CustomEvent: class CustomEvent { constructor(type, init) { this.type = type; this.detail = init?.detail; } },
+      setTimeout,
+      clearTimeout,
+      dispatchEvent() {},
+      addEventListener() {},
+      location,
+      history,
+      localStorage: { getItem: () => null, setItem() {} },
+      document: {
+        documentElement: { lang: 'zh-CN' },
+        activeElement: null,
+        head: { append: (el) => scripts.push(el) },
+        getElementById: (id) => elements.get(id) || null,
+        createElement: (tag) => ({ tagName: tag.toUpperCase(), remove() {} }),
+        querySelector: (sel) => (sel === '.filterbar' ? filterbar : null),
+        querySelectorAll: () => [],
+        addEventListener: (type, fn) => {
+          if (!docListeners.has(type)) docListeners.set(type, []);
+          docListeners.get(type).push(fn);
+        },
+      },
+      window: {
+        ...(fullData ? { CHEMRESEARCH_DATA: fullData } : {}),
+        ...(bootData ? { CHEMRESEARCH_BOOT: bootData } : {}),
+        addEventListener() {},
+      },
+    };
+    sandbox.globalThis = sandbox;
+    vm.runInNewContext(read('public/app.js'), sandbox);
+    return { elements, scripts, docListeners, location, sandbox };
+  };
+
+  // Part A: hydrated catalog filter clearing vs preservation.
+  const fullData = {
+    generatedAt: '2026-01-01',
+    stats: { uniqueEntries: 3, atlasEntries: 1, hubEntries: 2, duplicates: 0 },
+    sources: [
+      { id: 'src1', name: 'Source 1', itemCount: 2 },
+      { id: 'src2', name: 'Source 2', itemCount: 1 },
+    ],
+    types: ['database', 'tutorial', 'software'],
+    typeCounts: { database: 1, tutorial: 1, software: 1 },
+    items: [
+      { id: 'm1', title: 'Multiwfn Database Entry', excerpt: 'db', url: 'https://example.org/m1', type: 'database', sourceIds: ['src1'], origins: ['atlas'], date: '2026-01-01' },
+      { id: 'm2', title: 'Multiwfn Tutorial Guide', excerpt: 'tut', url: 'https://example.org/m2', type: 'tutorial', sourceIds: ['src2'], origins: ['hub'], date: '2026-02-01' },
+      { id: 'o1', title: 'ORCA Software', excerpt: 'sw', url: 'https://example.org/o1', type: 'software', sourceIds: ['src1'], origins: ['hub'], date: '2026-03-01' },
+    ],
+  };
+
+  const h = createHarness({ fullData });
+  const setFilter = (id, val) => {
+    h.elements.get(id).value = val;
+    h.elements.get(id).dispatch('change');
+  };
+  const clickChip = (query, inHero) => {
+    const chip = {
+      dataset: { query },
+      closest: (sel) => (sel === '.hero-try' && inHero ? {} : null),
+    };
+    for (const fn of h.docListeners.get('click') || []) {
+      fn({ target: { closest: (sel) => (sel === '[data-query]' ? chip : null) } });
+    }
+  };
+
+  // Set active filters + non-default sort.
+  setFilter('collection', 'atlas');
+  setFilter('source', 'src1');
+  setFilter('type', 'database');
+  setFilter('sort', 'date');
+
+  // 1. In-catalog #search preserves active filters.
+  h.elements.get('search').value = 'Multiwfn';
+  h.elements.get('search').dispatch('keydown', { key: 'Enter' });
+  assert.equal(h.elements.get('collection').value, 'atlas');
+  assert.equal(h.elements.get('source').value, 'src1');
+  assert.equal(h.elements.get('type').value, 'database');
+  assert.equal(h.sandbox.window.MOLASTRIA_RESULTS.total, 1);
+
+  // 2. In-catalog .quick-topics preserves active filters.
+  clickChip('Multiwfn', false);
+  assert.equal(h.elements.get('collection').value, 'atlas');
+  assert.equal(h.elements.get('source').value, 'src1');
+  assert.equal(h.elements.get('type').value, 'database');
+  assert.equal(h.sandbox.window.MOLASTRIA_RESULTS.total, 1);
+
+  // 3. Hero .hero-try chip clears collection/source/type, preserves sort, and returns all Multiwfn matches.
+  clickChip('Multiwfn', true);
+  assert.equal(h.elements.get('collection').value, '');
+  assert.equal(h.elements.get('source').value, '');
+  assert.equal(h.elements.get('type').value, '');
+  assert.equal(h.elements.get('sort').value, 'date');
+  assert.equal(h.location.search, '?q=Multiwfn');
+  assert.equal(h.sandbox.window.MOLASTRIA_RESULTS.total, 2);
+
+  // 4. Typing in #intro-q clears active filters after debounce.
+  setFilter('type', 'database');
+  assert.equal(h.sandbox.window.MOLASTRIA_RESULTS.total, 1);
+  h.elements.get('intro-q').value = 'Multiwfn';
+  h.elements.get('intro-q').dispatch('input');
+  await new Promise((r) => setTimeout(r, 170));
+  assert.equal(h.elements.get('type').value, '');
+  assert.equal(h.location.search, '?q=Multiwfn');
+  assert.equal(h.sandbox.window.MOLASTRIA_RESULTS.total, 2);
+
+  // 5. Submitting empty query in #intro-search clears active filters and shows all resources.
+  setFilter('collection', 'saved');
+  setFilter('type', 'database');
+  h.elements.get('intro-q').value = '';
+  h.elements.get('intro-search').dispatch('submit', { preventDefault() {} });
+  assert.equal(h.elements.get('collection').value, '');
+  assert.equal(h.elements.get('type').value, '');
+  assert.equal(h.location.search, '');
+  assert.equal(h.sandbox.window.MOLASTRIA_RESULTS.total, 3);
+
+  // 6. Clicking #intro-status clears active filters and returns all matches.
+  setFilter('source', 'src1');
+  setFilter('type', 'database');
+  h.elements.get('intro-q').value = 'Multiwfn';
+  h.elements.get('intro-status').dispatch('click');
+  assert.equal(h.elements.get('source').value, '');
+  assert.equal(h.elements.get('type').value, '');
+  assert.equal(h.sandbox.window.MOLASTRIA_RESULTS.total, 2);
+
+  // Part B: pre-hydration hero search after #fav-open bypasses empty-saved short-circuit.
+  const bootData = {
+    generatedAt: '2026-01-01',
+    stats: { uniqueEntries: 3, atlasEntries: 1, hubEntries: 2, duplicates: 0 },
+    sources: fullData.sources,
+    types: fullData.types,
+    typeCounts: fullData.typeCounts,
+    initialItems: [fullData.items[0]],
+  };
+  const pre = createHarness({ bootData });
+  pre.elements.get('fav-open').onclick();
+  assert.equal(pre.elements.get('collection').value, 'saved');
+  assert.equal(pre.elements.get('empty-saved').hidden, false);
+
+  const heroChip = { dataset: { query: 'Multiwfn' }, closest: (sel) => (sel === '.hero-try' ? {} : null) };
+  for (const fn of pre.docListeners.get('click') || []) {
+    fn({ target: { closest: (sel) => (sel === '[data-query]' ? heroChip : null) } });
+  }
+  assert.equal(pre.elements.get('collection').value, '');
+  assert.equal(pre.elements.get('empty-saved').hidden, true, 'hero search must bypass empty-saved short-circuit before hydration');
+  assert.equal(pre.elements.get('catalog-state').hidden, false, 'pre-hydration hero search shows loading state');
+
+  pre.sandbox.window.CHEMRESEARCH_DATA = fullData;
+  pre.scripts[0].onload();
+  await new Promise((r) => setTimeout(r, 10));
+  assert.equal(pre.elements.get('empty-saved').hidden, true);
+  assert.equal(pre.sandbox.window.MOLASTRIA_RESULTS.total, 2);
+});
+

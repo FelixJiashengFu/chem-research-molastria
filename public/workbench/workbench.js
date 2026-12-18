@@ -450,6 +450,10 @@
     return { ticks: out, step };
   }
   const tickFmt = (v, step) => v.toFixed(Math.min(6, Math.max(0, -Math.floor(Math.log10(step) + 1e-9))));
+  let activeTipHide = null;
+  document.addEventListener('keydown', (e) => {
+    if (e.key === 'Escape' && activeTipHide) activeTipHide();
+  });
   /**
    * spec: { series: [{ x, y, kind: 'line' | 'sticks' | 'points', color, width, dash, name }], xLabel, yLabel, xRange, yRange, reverseX, logY,
    *         markers: [{ x, text }], hline: [{ y, text }], highlight: { s, i }, pick: 序号（悬停和点选用哪条线）, onPick(i), tip(i) → 文字, h }
@@ -511,8 +515,15 @@
     }
     if (spec.highlight) { const s = series[spec.highlight.s || 0], i = spec.highlight.i; if (s && Number.isFinite(s.y[i])) g.append(sv('circle', { class: 'hl', cx: X(s.x[i]), cy: Y(s.y[i]), r: 6 })); }
     svg.append(g);
-    const tip = h('div', { class: 'wb-tip', hidden: true });
+    const tip = h('div', { class: 'wb-tip', role: 'tooltip', hidden: true });
     const ps = series[spec.pick || 0];
+    let lastIndex = -1, dismissedIndex = -1;
+    const hideTip = (dismiss = false) => {
+      tip.hidden = true;
+      dismissedIndex = dismiss ? lastIndex : -1;
+      if (activeTipHide === dismissTip) activeTipHide = null;
+    };
+    const dismissTip = () => hideTip(true);
     const nearest = (e) => {
       const r = svg.getBoundingClientRect(), px = (e.clientX - r.left) / r.width * W;
       let best = -1, bd = Infinity;
@@ -521,12 +532,17 @@
     };
     svg.addEventListener('pointermove', (e) => {
       const i = nearest(e);
-      if (i < 0) { tip.hidden = true; return; }
+      if (i < 0) { lastIndex = -1; hideTip(false); return; }
+      lastIndex = i;
+      if (i === dismissedIndex) return;
+      dismissedIndex = -1;
       tip.hidden = false;
       tip.textContent = spec.tip ? spec.tip(i) : `${ps.x[i].toPrecision(5)}, ${ps.y[i].toPrecision(5)}`;
       tip.style.left = `${(X(ps.x[i]) / W) * 100}%`; tip.style.top = `${(Y(ps.y[i]) / H) * 100}%`;
+      if (activeTipHide && activeTipHide !== dismissTip) activeTipHide();
+      activeTipHide = dismissTip;
     });
-    svg.addEventListener('pointerleave', () => { tip.hidden = true; });
+    svg.addEventListener('pointerleave', () => { lastIndex = -1; hideTip(false); });
     if (spec.onPick) { svg.style.cursor = 'pointer'; svg.addEventListener('click', (e) => { const i = nearest(e); if (i >= 0) spec.onPick(i); }); }
     wrap.append(svg, tip);
     return wrap;

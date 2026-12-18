@@ -10,7 +10,20 @@
   const L = (zh, e) => (en ? e : zh);
   const app = document.getElementById('pt');
   if (!C || !app) return;
-  const reduce = matchMedia('(prefers-reduced-motion: reduce)').matches;
+  const isMotionReduced = () => {
+    if (root.dataset.motion === 'off') return true;
+    try {
+      const m = localStorage.getItem('molastria-motion');
+      if (m === 'off') return true;
+      if (m === 'on') return false;
+    } catch { /* private mode */ }
+    return matchMedia('(prefers-reduced-motion: reduce)').matches;
+  };
+  let reduce = isMotionReduced();
+  addEventListener('molastria:motion', (e) => {
+    reduce = typeof e.detail?.reduced === 'boolean' ? e.detail.reduced : isMotionReduced();
+    stage?.setReduce?.(reduce);
+  });
   const esc = (s) => String(s).replace(/[&<>"']/g, (c) => ({ '&': '&amp;', '<': '&lt;', '>': '&gt;', '"': '&quot;', "'": '&#39;' }[c]));
   const nm = (o) => (en ? o.en : o.zh);
 

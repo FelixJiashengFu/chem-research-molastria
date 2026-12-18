@@ -124,6 +124,7 @@ patch('src/NMRiumWrapper.tsx', `  return (
       if (titled) return titled;
       return 'NMRium toolbar control';
     };
+    const SYNTHETIC_ATTR = 'data-molastria-a11y-label';
     const labelAll = () => {
       const nodes = document.querySelectorAll<HTMLElement>('button, [role="button"]');
       for (let i = 0; i < nodes.length; i++) {
@@ -131,13 +132,20 @@ patch('src/NMRiumWrapper.tsx', `  return (
         if (el.tagName === 'A' && !el.hasAttribute('href') && !el.hasAttribute('tabindex')) {
           el.setAttribute('tabindex', '0');
         }
-        const hasName = Boolean(
-          el.getAttribute('aria-label')?.trim() ||
-          el.getAttribute('aria-labelledby')?.trim() ||
-          el.textContent?.trim(),
-        );
-        if (!hasName) {
-          el.setAttribute('aria-label', inferLabel(el));
+        const text = el.textContent?.trim() || '';
+        if (text && el.getAttribute(SYNTHETIC_ATTR) === '1') {
+          el.removeAttribute('aria-label');
+          el.removeAttribute(SYNTHETIC_ATTR);
+        } else {
+          const hasName = Boolean(
+            el.getAttribute('aria-label')?.trim() ||
+            el.getAttribute('aria-labelledby')?.trim() ||
+            text,
+          );
+          if (!hasName) {
+            el.setAttribute('aria-label', inferLabel(el));
+            el.setAttribute(SYNTHETIC_ATTR, '1');
+          }
         }
         const svgs = el.querySelectorAll('svg');
         for (let j = 0; j < svgs.length; j++) {
@@ -152,7 +160,7 @@ patch('src/NMRiumWrapper.tsx', `  return (
     };
     labelAll();
     const obs = new MutationObserver(schedule);
-    obs.observe(document.body, { childList: true, subtree: true, attributes: true, attributeFilter: ['aria-label', 'title'] });
+    obs.observe(document.body, { childList: true, subtree: true, characterData: true, attributes: true, attributeFilter: ['aria-label', 'title'] });
     return () => {
       obs.disconnect();
       if (raf) window.cancelAnimationFrame(raf);
@@ -224,7 +232,7 @@ html = html.replace(/\s*<link rel="manifest"[^>]*>/g, '').replace(/\s*<script id
 if (html.includes('manifest.webmanifest') || html.includes('registerSW')) throw new Error('index.html still points at the PWA files');
 writeFileSync(join(out, 'index.html'), html);
 const builtJs = [...html.matchAll(/src="\.\/(assets\/[^"]+\.js)"/g)].map((m) => readFileSync(join(out, m[1]), 'utf8')).join('\n');
-if (!builtJs.includes('File and import menu') || !builtJs.includes('NMRium toolbar control')) {
+if (!builtJs.includes('File and import menu') || !builtJs.includes('NMRium toolbar control') || !builtJs.includes('data-molastria-a11y-label')) {
   throw new Error('NMRium a11y labeler patch missing from built bundle');
 }
 const wrapperLicense = readFileSync(join(src, 'LICENSE'), 'utf8').trim();

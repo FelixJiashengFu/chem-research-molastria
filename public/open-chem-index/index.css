@@ -4,7 +4,8 @@ body { margin: 0; background: var(--paper); color: var(--ink); font: 1rem/1.55 v
 .intro { display: flex; align-items: end; justify-content: space-between; flex-wrap: wrap; gap: 1rem; padding-bottom: 1.4rem; border-bottom: 2px solid var(--accent) }
 #oci h1 { margin: 0; font: 500 clamp(2.5rem, 7vw, 5.5rem)/1.05 var(--font-serif, Georgia, serif); letter-spacing: -.045em }
 #subtitle { margin: .55rem 0 0; color: var(--ink-2) }
-.provenance { display: grid; gap: .2rem; font-size: .84rem }
+.provenance{display:grid;gap:var(--target-gap-y,8px);font-size:.84rem}
+.provenance a{display:inline-flex;align-items:center;min-height:var(--target-min,24px)}
 #oci a { color: var(--accent-text); text-underline-offset: .19em }
 #filters { display: grid; grid-template-columns: minmax(12rem, 2fr) repeat(2,minmax(0,1fr)); gap: .9rem; margin: 1.4rem 0 1rem }
 #filters label { display: grid; align-content: start; gap: .3rem; min-width: 0; font-weight: 600; font-size: .83rem }

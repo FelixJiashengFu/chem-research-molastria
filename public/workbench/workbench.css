@@ -46,19 +46,20 @@ a:focus-visible,button:focus-visible,summary:focus-visible,input:focus-visible,s
 .wb-f.s{width:120px}
 .wb-f.m{width:170px}
 .wb input[type=text],.wb input[type=number],.wb select,.wb textarea{width:100%;min-height:34px;padding:5px 8px;border:1px solid var(--control-border);border-radius:8px;background:var(--paper);color:var(--ink);font:13.5px/1.5 var(--font-sans)}
+.wb input[aria-invalid="true"],.wb select[aria-invalid="true"],.wb textarea[aria-invalid="true"]{border-color:var(--danger);box-shadow:0 0 0 1px var(--danger)}
 .wb input[type=number]{font-family:var(--font-num)}
 .wb textarea{font:12.5px/1.5 var(--font-mono);resize:vertical}
 .wb input.mono{font-family:var(--font-mono);font-size:13px}
 .wb-check{display:inline-flex;align-items:center;gap:7px;min-height:34px;font-size:13px;color:var(--ink-2)}
 .wb-check input{width:16px;height:16px;accent-color:var(--accent)}
-.wb-btn{display:inline-flex;align-items:center;justify-content:center;gap:6px;min-height:34px;padding:4px 13px;border:1px solid var(--line-strong);border-radius:9px;background:var(--surface);color:var(--ink);cursor:pointer;font:600 13px var(--font-sans);text-decoration:none;white-space:nowrap}
+.wb-btn{display:inline-flex;align-items:center;justify-content:center;gap:6px;min-height:34px;padding:4px 13px;border:1px solid var(--control-border);border-radius:9px;background:var(--surface);color:var(--ink);cursor:pointer;font:600 13px var(--font-sans);text-decoration:none;white-space:nowrap}
 .wb-btn:hover{border-color:var(--accent)}
 .wb-btn:disabled{opacity:.45;cursor:default}
 .wb-btn.primary{background:var(--accent);border-color:var(--accent);color:var(--accent-ink);padding:4px 18px}
 .wb-btn.primary:hover{background:var(--accent-hover)}
 .wb-btn.small{min-height:28px;padding:2px 9px;font-size:12px;border-radius:7px}
 .wb-btn[aria-pressed=true]{background:var(--accent-soft);border-color:var(--accent);color:var(--accent-text)}
-.wb-seg{display:inline-flex;flex-wrap:wrap;border:1px solid var(--line-strong);border-radius:9px;overflow:hidden}
+.wb-seg{display:inline-flex;flex-wrap:wrap;border:1px solid var(--control-border);border-radius:9px;overflow:hidden}
 .wb-seg button{min-height:32px;padding:3px 11px;border:0;border-right:1px solid var(--line);background:var(--surface);color:var(--ink-2);cursor:pointer;font:600 12.5px var(--font-sans)}
 .wb-seg button:last-child{border-right:0}
 .wb-seg button[aria-pressed=true]{background:var(--accent);color:var(--accent-ink)}
@@ -74,8 +75,8 @@ a:focus-visible,button:focus-visible,summary:focus-visible,input:focus-visible,s
 .wb-drop[data-over=true]{border-color:var(--accent);background:var(--accent-soft)}
 .wb-drop b{font-size:13.5px;color:var(--ink)}
 .wb-drop small{font-size:12px;color:var(--muted);line-height:1.5}
-.wb-paste{margin-top:8px}
-.wb-paste summary{cursor:pointer;font-size:12.5px;color:var(--accent-text)}
+.wb-paste{margin-top:var(--target-gap-y,8px)}
+.wb-paste summary{display:inline-flex;align-items:center;gap:5px;min-height:var(--target-min,24px);list-style:none;cursor:pointer;font-size:12.5px;color:var(--accent-text)}
 .wb-paste textarea{margin-top:6px}
 
 /* 输出 */

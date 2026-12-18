@@ -69,17 +69,149 @@
   };
 
   // ── state ───────────────────────────────────────────────────────────────
+  const BAD_KEYS = new Set(['__proto__', 'constructor', 'prototype']);
+  const PROP_NUMERIC = ['ip_s', 'ip_m', 'ea_s', 'ea_m', 'li_s', 'li_m', 'e_ox', 'e_red', 'ip_dft', 'ea_dft', 'mace_rmsd', 'mace_erelax', 'mace_fmax'];
+  const isPlainObject = (v) => v !== null && typeof v === 'object' && !Array.isArray(v);
+  const finiteNum = (v, fallback) => {
+    if (v === null || v === undefined || typeof v === 'boolean') return fallback;
+    if (typeof v === 'string' && !v.trim()) return fallback;
+    const n = Number(v);
+    return Number.isFinite(n) ? n : fallback;
+  };
+  const nonNegNum = (v, fallback) => {
+    const n = finiteNum(v, fallback);
+    return n >= 0 ? n : fallback;
+  };
+  const posNum = (v, fallback) => {
+    const n = finiteNum(v, fallback);
+    return n > 0 ? n : fallback;
+  };
+  const nullableFiniteNum = (v) => {
+    if (v === null || v === undefined || typeof v === 'boolean') return null;
+    if (typeof v === 'string' && !v.trim()) return null;
+    const n = Number(v);
+    return Number.isFinite(n) ? n : null;
+  };
+  const safeStr = (v, fallback = '') => (typeof v === 'string' ? v : (typeof v === 'number' || typeof v === 'boolean' ? String(v) : fallback));
   const blank = () => ({ version: 1, cfg: structuredClone(DEFAULT_CFG), molecules: {}, rounds: [], demo: false, created: new Date().toISOString() });
+  function normalizeFilter(raw) {
+    if (!isPlainObject(raw)) return null;
+    let info = null;
+    if (isPlainObject(raw.info)) {
+      const ri = raw.info;
+      const counts = {};
+      if (isPlainObject(ri.counts)) {
+        for (const [el, cnt] of Object.entries(ri.counts)) {
+          if (BAD_KEYS.has(el)) continue;
+          counts[el] = nonNegNum(cnt, 0);
+        }
+      }
+      info = {
+        canonical: safeStr(ri.canonical, ''),
+        inchikey: safeStr(ri.inchikey, ''),
+        formula: safeStr(ri.formula, ''),
+        counts,
+        elements: Array.isArray(ri.elements) ? ri.elements.filter((x) => typeof x === 'string') : [],
+        heavy: nullableFiniteNum(ri.heavy),
+        mw: nullableFiniteNum(ri.mw),
+        rings: nonNegNum(ri.rings, 0),
+        aromatic: nonNegNum(ri.aromatic, 0),
+        stereo: nonNegNum(ri.stereo, 0),
+        spiro: nonNegNum(ri.spiro, 0),
+        bridge: nonNegNum(ri.bridge, 0),
+        rotors: nonNegNum(ri.rotors, 0),
+        charge: finiteNum(ri.charge, 0),
+        radicals: nonNegNum(ri.radicals, 0),
+        fragments: nonNegNum(ri.fragments, 1)
+      };
+    }
+    return {
+      pass: Boolean(raw.pass),
+      reasons: Array.isArray(raw.reasons) ? raw.reasons.map((x) => safeStr(x, '')).filter(Boolean) : [],
+      hazards: Array.isArray(raw.hazards) ? raw.hazards.map((x) => safeStr(x, '')).filter(Boolean) : [],
+      id: safeStr(raw.id, ''),
+      complexity: nullableFiniteNum(raw.complexity),
+      sim: nullableFiniteNum(raw.sim),
+      nearest: typeof raw.nearest === 'string' ? raw.nearest : null,
+      info
+    };
+  }
   function normalize(p) {
-    p.cfg = { ...structuredClone(DEFAULT_CFG), ...(p.cfg || {}) };
-    p.cfg.credits = { ...DEFAULT_CFG.credits, ...(p.cfg.credits || {}) };
-    p.cfg.plan = { ...DEFAULT_CFG.plan, ...(p.cfg.plan || {}) };
-    p.molecules = p.molecules || {};
-    p.rounds = p.rounds || [];
-    return p;
+    if (!isPlainObject(p)) return blank();
+    const normCfg = L.sanitizeConfig(p.cfg, DEFAULT_CFG);
+    normCfg.maxHeavy = posNum(normCfg.maxHeavy, DEFAULT_CFG.maxHeavy);
+    normCfg.maxComplexity = posNum(normCfg.maxComplexity, DEFAULT_CFG.maxComplexity);
+    normCfg.maxDFT = Math.max(1, Math.floor(posNum(normCfg.maxDFT, DEFAULT_CFG.maxDFT)));
+    const rounds = Array.isArray(p.rounds)
+      ? p.rounds.filter(isPlainObject).map((r, idx) => ({
+        n: nonNegNum(r.n, idx + 1),
+        at: typeof r.at === 'string' ? r.at : '',
+        origin: typeof r.origin === 'string' ? r.origin : '',
+        label: safeStr(r.label, ''),
+        total: nonNegNum(r.total, 0),
+        passed: nonNegNum(r.passed, 0),
+        usage: isPlainObject(r.usage) ? { prompt_tokens: nonNegNum(r.usage.prompt_tokens, 0), completion_tokens: nonNegNum(r.usage.completion_tokens, 0) } : null,
+        cost: nullableFiniteNum(r.cost)
+      }))
+      : [];
+    const molecules = {};
+    if (isPlainObject(p.molecules)) {
+      let idx = 0;
+      for (const [mapKey, raw] of Object.entries(p.molecules)) {
+        if (BAD_KEYS.has(mapKey) || !isPlainObject(raw)) continue;
+        const rawProps = isPlainObject(raw.props) ? raw.props : {};
+        const props = {};
+        for (const k of PROP_NUMERIC) {
+          const val = nullableFiniteNum(rawProps[k]);
+          if (val !== null) props[k] = val;
+        }
+        if (typeof rawProps.warn === 'string' && rawProps.warn) props.warn = rawProps.warn;
+        if (typeof rawProps.rowan_url === 'string' && rawProps.rowan_url) props.rowan_url = rawProps.rowan_url;
+        if (typeof rawProps.demo === 'boolean') props.demo = rawProps.demo;
+        let rationale = '';
+        if (typeof raw.rationale === 'string') rationale = raw.rationale;
+        else if (isPlainObject(raw.rationale)) rationale = { zh: safeStr(raw.rationale.zh, ''), en: safeStr(raw.rationale.en, '') };
+        const m = {
+          key: safeStr(raw.key, mapKey),
+          smiles: safeStr(raw.smiles, ''),
+          label: safeStr(raw.label, mapKey),
+          round: nonNegNum(raw.round, 0),
+          order: finiteNum(raw.order, idx++),
+          origin: typeof raw.origin === 'string' ? raw.origin : 'manual',
+          rationale,
+          props
+        };
+        if (typeof raw.canonical === 'string') m.canonical = raw.canonical;
+        if (typeof raw.name === 'string') m.name = raw.name;
+        if (typeof raw.en === 'string') m.en = raw.en;
+        if (typeof raw.target === 'string') m.target = raw.target;
+        const normFilter = normalizeFilter(raw.filter);
+        if (normFilter) m.filter = normFilter;
+        if (isPlainObject(raw.pubchem)) {
+          const pc = { status: safeStr(raw.pubchem.status, '') };
+          const cid = nullableFiniteNum(raw.pubchem.cid);
+          if (cid !== null) pc.cid = cid;
+          const at = nullableFiniteNum(raw.pubchem.at);
+          if (at !== null) pc.at = at;
+          m.pubchem = pc;
+        }
+        molecules[mapKey] = m;
+      }
+    }
+    return {
+      version: 1,
+      cfg: normCfg,
+      molecules,
+      rounds,
+      demo: Boolean(p.demo),
+      created: typeof p.created === 'string' ? p.created : new Date().toISOString()
+    };
   }
   function load() {
-    try { const p = JSON.parse(localStorage.getItem(STORE) || 'null'); if (p?.version === 1) return normalize(p); } catch {}
+    try {
+      const p = JSON.parse(localStorage.getItem(STORE) || 'null');
+      if (isPlainObject(p) && p.version === 1 && (p.rounds == null || Array.isArray(p.rounds))) return normalize(p);
+    } catch {}
     return blank();
   }
   let project = load();
@@ -113,7 +245,22 @@
 
   // ── RDKit ───────────────────────────────────────────────────────────────
   let R = null, rdkitError = '', rdkitTask = null, seedFps = [];
+  let demoLoading = false, pendingHeroDemo = false;
   const svgCache = new Map();
+  function syncDemoButtons() {
+    const heroBtn = $('hero-demo');
+    const buttons = [heroBtn, $('load-demo'), ...document.querySelectorAll('[data-load-demo]')].filter(Boolean);
+    for (const btn of buttons) {
+      btn.disabled = demoLoading;
+      if (demoLoading) btn.setAttribute('aria-busy', 'true');
+      else btn.removeAttribute('aria-busy');
+    }
+    if (heroBtn) {
+      heroBtn.textContent = demoLoading
+        ? bi('正在载入演示…', 'Loading demo…')
+        : bi('载入演示数据', 'Load demo data');
+    }
+  }
   function ensureRDKit() {
     if (R) return Promise.resolve(R);
     if (rdkitTask) return rdkitTask;
@@ -190,10 +337,10 @@
   const originTag = (m) => m.origin === 'seed'
     ? `<span class="tag gold">${bi('种子', 'Seed')}</span>`
     : m.origin === 'ai'
-      ? `<span class="tag">${bi(`AI · 第 ${m.round} 轮`, `AI · Round ${m.round}`)}</span>`
+      ? `<span class="tag">${bi(`AI · 第 ${esc(m.round)} 轮`, `AI · Round ${esc(m.round)}`)}</span>`
       : m.origin === 'demo'
-        ? `<span class="tag demo">${bi(`演示 · 第 ${m.round} 轮`, `Demo · Round ${m.round}`)}</span>`
-        : `<span class="tag">${m.origin === 'import' ? bi(`导入 · 第 ${m.round} 轮`, `Import · Round ${m.round}`) : bi(`手动 · 第 ${m.round} 轮`, `Manual · Round ${m.round}`)}</span>`;
+        ? `<span class="tag demo">${bi(`演示 · 第 ${esc(m.round)} 轮`, `Demo · Round ${esc(m.round)}`)}</span>`
+        : `<span class="tag">${m.origin === 'import' ? bi(`导入 · 第 ${esc(m.round)} 轮`, `Import · Round ${esc(m.round)}`) : bi(`手动 · 第 ${esc(m.round)} 轮`, `Manual · Round ${esc(m.round)}`)}</span>`;
   const toLi = (v) => (v === null || v === undefined || v === '' ? null : Number(v) + Number(project.cfg.sceToLi));
 
   // ── tabs ────────────────────────────────────────────────────────────────
@@ -220,6 +367,7 @@
     document.querySelectorAll('.tab').forEach((p) => { p.hidden = p.id !== `tab-${id}`; });
     renderDemoStep();
     renderTab(id);
+    syncDemoButtons();
     if (focus) $('workbench').scrollIntoView({ behavior: 'smooth', block: 'start' });
   }
   $('demo-next')?.addEventListener('click', () => {
@@ -242,7 +390,7 @@
   function renderTab(id) {
     ({ propose: renderPropose, filter: renderFilter, results: renderResults, reliability: renderReliability, pareto: renderPareto, cards: renderCards })[id]?.();
   }
-  function renderAll() { renderStatus(); renderTab(tab); }
+  function renderAll() { renderStatus(); renderTab(tab); syncDemoButtons(); }
 
   const DEMO_NOTE = 'molastria-lab-demo-note';
   const demoNoteClosed = () => { try { return localStorage.getItem(DEMO_NOTE) === 'closed'; } catch { return false; } };
@@ -278,6 +426,22 @@
       project.demo ? `<button type="button" class="pill demo-pill" data-demo-note title="${bi('数值由规则随机生成，不是计算结果；点击查看说明', 'Values are randomly generated by simple rules, not real calculations; click to view note')}">${bi('合成演示数据', 'Synthetic demo data')}</button>` : ''
     ].join('');
     $('demo-banner').hidden = !project.demo || demoNoteClosed();
+    const heroStatus = $('hero-demo-status');
+    if (heroStatus) {
+      if (R) {
+        heroStatus.innerHTML = '';
+        delete heroStatus.dataset.state;
+      } else if (rdkitError) {
+        heroStatus.dataset.state = 'error';
+        heroStatus.innerHTML = `<span class="hero-demo-error">${bi('RDKit 化学引擎载入失败', 'RDKit chemistry engine failed to load')}</span><button type="button" class="button small retry-rdkit" data-retry-rdkit>${bi('重试 RDKit', 'Retry RDKit')}</button>`;
+      } else if (rdkitTask) {
+        heroStatus.dataset.state = 'loading';
+        heroStatus.innerHTML = `<span class="hero-demo-spinner" aria-hidden="true"></span><span>${bi('正在载入 RDKit 化学引擎…', 'Loading RDKit chemistry engine…')}</span>`;
+      } else {
+        heroStatus.innerHTML = '';
+        delete heroStatus.dataset.state;
+      }
+    }
     renderDemoStep();
   }
 
@@ -295,7 +459,14 @@
   document.addEventListener('click', (e) => {
     if (e.target.closest('[data-ai-settings]')) window.ChemAI?.openSettings();
     else if (e.target.closest('[data-load-demo]')) loadDemo();
-    else if (e.target.closest('[data-retry-rdkit]')) ensureRDKit().catch(() => {});
+    else if (e.target.closest('[data-retry-rdkit]')) {
+      const retryBtn = e.target.closest('[data-retry-rdkit]');
+      const fromHero = Boolean(retryBtn.closest('#hero-demo-status'));
+      rdkitError = '';
+      renderStatus();
+      if (fromHero && pendingHeroDemo) loadDemo({ fromHero: true, skipConfirm: true });
+      else ensureRDKit().catch(() => {});
+    }
   });
   document.addEventListener('chemhub:ai-config', () => {
     renderAILine();
@@ -316,8 +487,8 @@
     renderAILine();
     const rounds = project.rounds.slice().reverse();
     $('round-list').innerHTML = rounds.length ? rounds.map((r) => {
-      const cost = r.cost != null ? ` · $${r.cost.toFixed(3)}` : '';
-      return `<div><b>R${r.n}</b><span>${esc(r.label)} · 通过 ${r.passed}/${r.total}${cost}</span><small>${esc(new Date(r.at).toLocaleString('zh-CN', { month: 'numeric', day: 'numeric', hour: '2-digit', minute: '2-digit' }))}</small></div>`;
+      const cost = r.cost != null && Number.isFinite(Number(r.cost)) ? ` · $${Number(r.cost).toFixed(3)}` : '';
+      return `<div><b>R${esc(r.n)}</b><span>${esc(r.label)} · 通过 ${esc(r.passed)}/${esc(r.total)}${esc(cost)}</span><small>${esc(new Date(r.at).toLocaleString('zh-CN', { month: 'numeric', day: 'numeric', hour: '2-digit', minute: '2-digit' }))}</small></div>`;
     }).join('') : '<p class="muted small">还没有轮次。第 0 轮是 9 个种子溶剂。</p>';
   }
 
@@ -420,7 +591,7 @@ Output ONLY a single JSON object with no extra text: {"candidates":[{"smiles":".
       const meta = { origin: 'ai', label: `${ai.providers[r.provider]?.label || r.provider} · ${r.model}`, usage: r.usage, cost: r.cost };
       const res = addRound(list.slice(0, n + 5), meta);
       const doneText = `第 ${res.n} 轮：收到 ${res.total} 个，通过过滤 ${res.passed} 个${r.cost != null ? `，本次约 $${r.cost.toFixed(3)}` : ''}${r.usage ? `（${r.usage.prompt_tokens} / ${r.usage.completion_tokens} token）` : ''}。`;
-      live.insertAdjacentHTML('afterend', `<p class="ok">${doneText}</p><button type="button" class="button small" data-goto="filter">查看过滤结果 <i class="ico-ext ico-right" aria-hidden="true"></i></button>`);
+      live.insertAdjacentHTML('afterend', `<p class="ok">${esc(doneText)}</p><button type="button" class="button small" data-goto="filter">查看过滤结果 <i class="ico-ext ico-right" aria-hidden="true"></i></button>`);
       window.MolAstriaWidgets?.announce(bi(doneText, `Round ${res.n}: received ${res.total} candidates, ${res.passed} passed filtering.`), { politeness: 'polite' });
     } catch (err) {
       const stopped = err.name === 'AbortError';
@@ -481,7 +652,7 @@ Output ONLY a single JSON object with no extra text: {"candidates":[{"smiles":".
       const f = m.filter || {};
       const why = rationaleText(m);
       const res = f.pass ? '<span class="tag ok">通过</span>' : `<span class="tag bad">未通过</span><ul class="reasons">${(f.reasons || []).map((r) => `<li>${esc(r)}</li>`).join('')}</ul>`;
-      return `<tr><td class="mol">${f.info ? molSVG(f.info.canonical, 184, 128) : ''}</td><td><b>${esc(m.label)}</b><br>${originTag(m)}${why && m.origin !== 'seed' ? `<div class="muted small">${esc(why)}</div>` : ''}</td><td class="smi">${esc(f.info?.canonical || m.smiles)}</td><td>${esc(f.info?.formula || '—')}</td><td class="num">${f.info?.heavy ?? '—'}</td><td class="num">${f.complexity ?? '—'}</td><td>${f.nearest ? `${esc(f.nearest)} · ${f.sim.toFixed(2)}` : '—'}</td><td>${res}</td></tr>`;
+      return `<tr><td class="mol">${f.info ? molSVG(f.info.canonical, 184, 128) : ''}</td><td><b>${esc(m.label)}</b><br>${originTag(m)}${why && m.origin !== 'seed' ? `<div class="muted small">${esc(why)}</div>` : ''}</td><td class="smi">${esc(f.info?.canonical || m.smiles)}</td><td>${esc(f.info?.formula || '—')}</td><td class="num">${esc(f.info?.heavy ?? '—')}</td><td class="num">${esc(f.complexity ?? '—')}</td><td>${f.nearest ? `${esc(f.nearest)} · ${esc(f2(f.sim))}` : '—'}</td><td>${res}</td></tr>`;
     }).join('') || '<tr><td colspan="8" class="muted">没有符合的分子。</td></tr>') + '</tbody>';
   }
   $('filter-view').addEventListener('click', (e) => {
@@ -602,7 +773,11 @@ Output ONLY a single JSON object with no extra text: {"candidates":[{"smiles":".
       const t = text.trim();
       if (/\.json$/i.test(name) || t.startsWith('[') || t.startsWith('{')) {
         const j = JSON.parse(t);
-        if (j.version === 1 && j.molecules) { replaceProject(j); msg.textContent = '已载入完整项目。'; msg.className = 'msg ok'; return; }
+        if (!j || typeof j !== 'object') throw new Error('不是有效的 JSON 数据');
+        if (isPlainObject(j) && j.version === 1 && isPlainObject(j.molecules)) {
+          if (j.rounds !== undefined && !Array.isArray(j.rounds)) throw new Error('不是 AI 实验室导出的项目文件');
+          replaceProject(j); msg.textContent = '已载入完整项目。'; msg.className = 'msg ok'; return;
+        }
         records = Array.isArray(j) ? j : j.results || j.molecules || [];
       } else records = parseCSV(t);
       if (!records.length) throw new Error('没有读到数据行（CSV 需要表头行）');
@@ -663,11 +838,11 @@ Output ONLY a single JSON object with no extra text: {"candidates":[{"smiles":".
     const c = cfg();
     const rows = active().filter((m) => m.origin !== 'seed' || L.objectives(m)).map((m) => ({ m, r: rel(m), v: L.verdict(m, c) })).sort((a, b) => b.r.doubt - a.r.doubt);
     if ((rows.length || needsRDKit()) && !R && !rdkitTask && !rdkitError) ensureRDKit().catch(() => {});
-    $('rel-table').innerHTML = '<thead><tr><th>结构</th><th>名称</th><th>判定</th><th>原因</th><th>最近种子</th><th>DFT 判决</th></tr></thead><tbody>' + (rows.map(({ m, r, v }) => `<tr><td class="mol">${molSVG(m.canonical || m.smiles, 184, 128)}</td><td><b>${esc(m.label)}</b><br>${originTag(m)}</td><td>${levelTag(r)}</td><td><ul class="reasons">${r.reasons.map((x) => `<li>${esc(x)}</li>`).join('')}</ul></td><td>${m.filter?.nearest ? `${esc(m.filter.nearest)} · ${m.filter.sim.toFixed(2)}` : '—'}</td><td>${verdictHTML(v)}</td></tr>`).join('') || `<tr><td colspan="6" class="muted"><div class="empty-inline"><span>${bi('还没有分子。载入演示数据可查看可靠性层评分与 DFT 判决。', 'No molecules yet. Load demo data to inspect reliability checks and DFT verdicts.')}</span><button type="button" class="button small" data-load-demo>${bi('载入演示数据', 'Load demo data')}</button></div></td></tr>`) + '</tbody>';
+    $('rel-table').innerHTML = '<thead><tr><th>结构</th><th>名称</th><th>判定</th><th>原因</th><th>最近种子</th><th>DFT 判决</th></tr></thead><tbody>' + (rows.map(({ m, r, v }) => `<tr><td class="mol">${molSVG(m.canonical || m.smiles, 184, 128)}</td><td><b>${esc(m.label)}</b><br>${originTag(m)}</td><td>${levelTag(r)}</td><td><ul class="reasons">${r.reasons.map((x) => `<li>${esc(x)}</li>`).join('')}</ul></td><td>${m.filter?.nearest ? `${esc(m.filter.nearest)} · ${esc(f2(m.filter.sim))}` : '—'}</td><td>${verdictHTML(v)}</td></tr>`).join('') || `<tr><td colspan="6" class="muted"><div class="empty-inline"><span>${bi('还没有分子。载入演示数据可查看可靠性层评分与 DFT 判决。', 'No molecules yet. Load demo data to inspect reliability checks and DFT verdicts.')}</span><button type="button" class="button small" data-load-demo>${bi('载入演示数据', 'Load demo data')}</button></div></td></tr>`) + '</tbody>';
   }
   function verdictHTML(v) {
     if (!v) return '<span class="muted">—</span>';
-    return `<span class="tag ${v.confirmed ? 'ok' : 'bad'}">${v.confirmed ? 'DFT 确认' : 'DFT 推翻'}</span><div class="small muted">${v.checks.map((k) => `${k.label} ${f2(k.uma)} → ${f2(k.dft)}（${k.gap > 0 ? '+' : ''}${k.gap}）`).join('<br>')}</div>`;
+    return `<span class="tag ${v.confirmed ? 'ok' : 'bad'}">${v.confirmed ? 'DFT 确认' : 'DFT 推翻'}</span><div class="small muted">${v.checks.map((k) => `${esc(k.label)} ${f2(k.uma)} → ${f2(k.dft)}（${k.gap > 0 ? '+' : ''}${esc(k.gap)}）`).join('<br>')}</div>`;
   }
 
   // ── ⑤ pareto, hypervolume, DFT budget ───────────────────────────────────
@@ -801,7 +976,7 @@ Output ONLY a single JSON object with no extra text: {"candidates":[{"smiles":".
     $('max-dft').value = project.cfg.maxDFT;
     const c = cfg();
     const { picks, spent, ranked } = L.pickForDFT(withData(), c, rel);
-    $('dft-picks').innerHTML = picks.length ? `<div class="picks">${picks.map((p, i) => `<div class="pick"><span class="rank">${i + 1}</span><span><b>${esc(p.m.label)}</b> <span class="smi">${esc(p.m.canonical || p.m.smiles)}</span></span><span class="cost">优先级 ${p.priority} · ${c.credits.t3} credits</span><ul class="reasons">${[p.onFront === 1 ? '在当前前沿上' : '在前沿附近（差距小于先验误差）', ...p.r.reasons].map((x) => `<li>${esc(x)}</li>`).join('')}</ul></div>`).join('')}</div><p class="muted small">合计 ${spent} credits（约 $${(spent * c.creditUSD).toFixed(2)}），本轮预算 ${c.roundBudget}。另有 ${Math.max(0, ranked.length - picks.length)} 个候选排在后面。</p>`
+    $('dft-picks').innerHTML = picks.length ? `<div class="picks">${picks.map((p, i) => `<div class="pick"><span class="rank">${i + 1}</span><span><b>${esc(p.m.label)}</b> <span class="smi">${esc(p.m.canonical || p.m.smiles)}</span></span><span class="cost">优先级 ${esc(p.priority)} · ${esc(c.credits.t3)} credits</span><ul class="reasons">${[p.onFront === 1 ? '在当前前沿上' : '在前沿附近（差距小于先验误差）', ...p.r.reasons].map((x) => `<li>${esc(x)}</li>`).join('')}</ul></div>`).join('')}</div><p class="muted small">合计 ${esc(spent)} credits（约 $${esc((spent * c.creditUSD).toFixed(2))}），本轮预算 ${esc(c.roundBudget)}。另有 ${esc(Math.max(0, ranked.length - picks.length))} 个候选排在后面。</p>`
       : '<p class="muted small">目前没有需要 DFT 验证的候选：要么还没有 Tier 1 结果，要么前沿上的分子都已验证或可信。</p>';
   }
   $('round-budget').addEventListener('change', () => { project.cfg.roundBudget = Math.max(0, Number($('round-budget').value) || 0); save(); renderDFT(); });
@@ -817,8 +992,8 @@ Output ONLY a single JSON object with no extra text: {"candidates":[{"smiles":".
       ['Tier 3：ωB97M-V 单点', p.t3Total, 't3', '']
     ];
     const total = rows.reduce((s, [, n, k]) => s + n * c.credits[k], 0) + p.margin;
-    $('budget').innerHTML = `<thead><tr><th>任务</th><th>数量</th><th>每个 credits</th><th>小计</th></tr></thead><tbody>${rows.map(([label, n, k, note]) => `<tr><td>${label}${note ? `<br><span class="muted small">${note}</span>` : ''}</td><td>${k === 't1' ? `${n}` : `<input type="number" min="0" data-plan="${k === 't2' ? 't2Total' : 't3Total'}" value="${n}">`}</td><td><input type="number" min="0" step="1" data-credit="${k}" value="${c.credits[k]}"></td><td>${n * c.credits[k]}</td></tr>`).join('')}<tr><td>开发与调试余量</td><td>—</td><td>—</td><td><input type="number" min="0" step="50" data-plan="margin" value="${p.margin}"></td></tr></tbody><tfoot><tr><td>合计</td><td></td><td></td><td>${total} credits</td></tr></tfoot>`;
-    $('budget-note').innerHTML = `按 $${c.creditUSD}/credit 折算约 <b>$${(total * c.creditUSD).toFixed(0)}</b>。计划 <input type="number" min="1" max="50" data-plan="rounds" value="${p.rounds}" style="width:60px"> 轮，每轮 <input type="number" min="1" max="30" data-plan="perRound" value="${p.perRound}" style="width:60px"> 个分子。`;
+    $('budget').innerHTML = `<thead><tr><th>任务</th><th>数量</th><th>每个 credits</th><th>小计</th></tr></thead><tbody>${rows.map(([label, n, k, note]) => `<tr><td>${esc(label)}${note ? `<br><span class="muted small">${esc(note)}</span>` : ''}</td><td>${k === 't1' ? `${esc(n)}` : `<input type="number" min="0" data-plan="${k === 't2' ? 't2Total' : 't3Total'}" value="${esc(n)}">`}</td><td><input type="number" min="0" step="1" data-credit="${k}" value="${esc(c.credits[k])}"></td><td>${esc(n * c.credits[k])}</td></tr>`).join('')}<tr><td>开发与调试余量</td><td>—</td><td>—</td><td><input type="number" min="0" step="50" data-plan="margin" value="${esc(p.margin)}"></td></tr></tbody><tfoot><tr><td>合计</td><td></td><td></td><td>${esc(total)} credits</td></tr></tfoot>`;
+    $('budget-note').innerHTML = `按 $${esc(c.creditUSD)}/credit 折算约 <b>$${esc((total * c.creditUSD).toFixed(0))}</b>。计划 <input type="number" min="1" max="50" data-plan="rounds" value="${esc(p.rounds)}" style="width:60px"> 轮，每轮 <input type="number" min="1" max="30" data-plan="perRound" value="${esc(p.perRound)}" style="width:60px"> 个分子。`;
   }
   document.addEventListener('change', (e) => {
     const el = e.target;
@@ -896,6 +1071,7 @@ Output ONLY a single JSON object with no extra text: {"candidates":[{"smiles":".
 
   // ── project actions ─────────────────────────────────────────────────────
   function replaceProject(p) {
+    pendingHeroDemo = false;
     project = normalize(p);
     ensureSeeds();
     svgCache.clear();
@@ -907,7 +1083,11 @@ Output ONLY a single JSON object with no extra text: {"candidates":[{"smiles":".
   $('import-project').addEventListener('change', async (e) => {
     const f = e.target.files[0]; e.target.value = '';
     if (!f) return;
-    try { const j = JSON.parse(await f.text()); if (j.version !== 1 || !j.molecules) throw new Error('不是 AI 实验室导出的项目文件'); replaceProject(j); toast('已载入项目'); } catch (err) { toast(`导入失败：${err.message}`); }
+    try {
+      const j = JSON.parse(await f.text());
+      if (!isPlainObject(j) || j.version !== 1 || !isPlainObject(j.molecules) || (j.rounds !== undefined && !Array.isArray(j.rounds))) throw new Error('不是 AI 实验室导出的项目文件');
+      replaceProject(j); toast('已载入项目');
+    } catch (err) { toast(`导入失败：${err.message}`); }
   });
   $('reset-project').addEventListener('click', () => {
     if (!confirm(bi('清空当前项目？种子溶剂会保留，其他分子、轮次与结果都会删除（建议先导出）。', 'Clear the current project? Seed solvents will be kept, while all other molecules, rounds, and results will be deleted (export first if needed).'))) return;
@@ -916,46 +1096,61 @@ Output ONLY a single JSON object with no extra text: {"candidates":[{"smiles":".
   });
 
   /** Synthetic demo: three rounds run through the real RDKit gate, with made-up tier values and simulated DFT picks. */
-  async function loadDemo() {
-    if (project.rounds.length && !confirm(bi('载入演示数据会替换当前项目（建议先导出）。继续？', 'Loading demo data will replace the current project (export first if needed). Continue?'))) return;
-    try { await ensureRDKit(); } catch { toast(bi('RDKit 未能载入，无法生成演示；请点击重试 RDKit', 'RDKit failed to load; click Retry RDKit to try again')); return; }
-    const p = blank();
-    p.demo = true;
-    project = p; ensureSeeds(); svgCache.clear();
-    refilterAll(false);
-    const r = L.rng(20261104);
-    for (const m of active()) m.props = L.demoProps(m.filter.info, m.canonical, r, 'seed');
-    L.DEMO_ROUNDS.forEach((round, idx) => {
-      const n = idx + 1;
-      const list = round.map(([smiles, why], i) => ({ key: `r${n}-${i + 1}`, smiles, label: `R${n}-${i + 1}`, round: n, order: i, origin: 'demo', rationale: why, props: {} }));
-      filterNew(list);
-      for (const m of list) { project.molecules[m.key] = m; if (m.filter.pass) m.props = L.demoProps(m.filter.info, m.canonical, r, 'demo'); }
-      project.rounds.push({ n, at: new Date(Date.UTC(2026, 9, 28 + idx, 14)).toISOString(), origin: 'demo', label: '演示（固定分子 + 合成数值）', total: list.length, passed: list.filter((m) => m.filter.pass).length, usage: null, cost: null });
-      // Tier 2 for the round's best few, tier 3 for the reliability layer's picks.
-      const c = cfg();
-      list.filter((m) => m.filter.pass).sort((a, b) => b.props.ip_s - a.props.ip_s).slice(0, 4).forEach((m) => {
-        m.props.e_ox = Math.round((0.86 * m.props.ip_s - 6.95 + (r() - 0.5) * 0.2) * 100) / 100;
-        m.props.e_red = Math.round((-3.05 + 0.85 * m.props.ea_s + (r() - 0.5) * 0.2) * 100) / 100;
-        if (r() < 0.15) m.props.warn = '还原态出现碎片化';
-      });
-      // The last round's picks stay pending so the DFT panel has something to allocate.
-      if (n === L.DEMO_ROUNDS.length) return;
-      for (const { m } of L.pickForDFT(withData(), c, rel).picks) {
-        const split = Math.abs(m.props.ip_s - m.props.ip_m) > c.disagreeIP;
-        // Where UMA-S and UMA-M disagree, the synthetic DFT sides with UMA-M (an "overturn").
-        m.props.ip_dft = Math.round(((split ? m.props.ip_m : m.props.ip_s) + (r() - 0.5) * 0.2) * 100) / 100;
-        m.props.ea_dft = Math.round((m.props.ea_s + (r() - 0.5) * 0.3) * 100) / 100;
+  async function loadDemo(opts = {}) {
+    if (demoLoading) return;
+    if (!opts.skipConfirm && project.rounds.length && !confirm(bi('载入演示数据会替换当前项目（建议先导出）。继续？', 'Loading demo data will replace the current project (export first if needed). Continue?'))) return;
+    demoLoading = true;
+    syncDemoButtons();
+    try {
+      try {
+        await ensureRDKit();
+      } catch {
+        if (opts.fromHero) pendingHeroDemo = true;
+        toast(bi('RDKit 未能载入，无法生成演示；请点击重试 RDKit', 'RDKit failed to load; click Retry RDKit to try again'));
+        return;
       }
-    });
-    roundLimit = null;
-    if ($('propose-out')?.querySelector('.propose-notice')) $('propose-out').innerHTML = '';
-    setDemoNote(false);
-    save(); renderAll();
-    showTab('pareto', true);
-    toast(bi('已载入演示：3 轮、21 个提案；数值为合成值', 'Demo loaded: 3 rounds, 21 proposals (synthetic values)'));
+      pendingHeroDemo = false;
+      const p = blank();
+      p.demo = true;
+      project = p; ensureSeeds(); svgCache.clear();
+      refilterAll(false);
+      const r = L.rng(20261104);
+      for (const m of active()) m.props = L.demoProps(m.filter.info, m.canonical, r, 'seed');
+      L.DEMO_ROUNDS.forEach((round, idx) => {
+        const n = idx + 1;
+        const list = round.map(([smiles, why], i) => ({ key: `r${n}-${i + 1}`, smiles, label: `R${n}-${i + 1}`, round: n, order: i, origin: 'demo', rationale: why, props: {} }));
+        filterNew(list);
+        for (const m of list) { project.molecules[m.key] = m; if (m.filter.pass) m.props = L.demoProps(m.filter.info, m.canonical, r, 'demo'); }
+        project.rounds.push({ n, at: new Date(Date.UTC(2026, 9, 28 + idx, 14)).toISOString(), origin: 'demo', label: '演示（固定分子 + 合成数值）', total: list.length, passed: list.filter((m) => m.filter.pass).length, usage: null, cost: null });
+        // Tier 2 for the round's best few, tier 3 for the reliability layer's picks.
+        const c = cfg();
+        list.filter((m) => m.filter.pass).sort((a, b) => b.props.ip_s - a.props.ip_s).slice(0, 4).forEach((m) => {
+          m.props.e_ox = Math.round((0.86 * m.props.ip_s - 6.95 + (r() - 0.5) * 0.2) * 100) / 100;
+          m.props.e_red = Math.round((-3.05 + 0.85 * m.props.ea_s + (r() - 0.5) * 0.2) * 100) / 100;
+          if (r() < 0.15) m.props.warn = '还原态出现碎片化';
+        });
+        // The last round's picks stay pending so the DFT panel has something to allocate.
+        if (n === L.DEMO_ROUNDS.length) return;
+        for (const { m } of L.pickForDFT(withData(), c, rel).picks) {
+          const split = Math.abs(m.props.ip_s - m.props.ip_m) > c.disagreeIP;
+          // Where UMA-S and UMA-M disagree, the synthetic DFT sides with UMA-M (an "overturn").
+          m.props.ip_dft = Math.round(((split ? m.props.ip_m : m.props.ip_s) + (r() - 0.5) * 0.2) * 100) / 100;
+          m.props.ea_dft = Math.round((m.props.ea_s + (r() - 0.5) * 0.3) * 100) / 100;
+        }
+      });
+      roundLimit = null;
+      if ($('propose-out')?.querySelector('.propose-notice')) $('propose-out').innerHTML = '';
+      setDemoNote(false);
+      save(); renderAll();
+      showTab('pareto', true);
+      toast(bi('已载入演示：3 轮、21 个提案；数值为合成值', 'Demo loaded: 3 rounds, 21 proposals (synthetic values)'));
+    } finally {
+      demoLoading = false;
+      syncDemoButtons();
+    }
   }
-  $('load-demo').addEventListener('click', loadDemo);
-  $('hero-demo').addEventListener('click', loadDemo);
+  $('load-demo').addEventListener('click', () => loadDemo());
+  $('hero-demo').addEventListener('click', () => loadDemo({ fromHero: true }));
 
   // ── boot ────────────────────────────────────────────────────────────────
   // ai.js is loaded (deferred) before this file; if it failed, the lab still works without the propose step.
