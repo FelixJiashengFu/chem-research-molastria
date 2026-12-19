@@ -922,3 +922,150 @@ test(
     }
   }
 );
+
+test('MolAstriaWidgets.preserveFocus and createFocusAnchor: priority order, temp tabindex cleanup, async reclaim, and tab-away safety', () => {
+  const src = readFileSync(new URL('../public/shared-widgets.js', import.meta.url), 'utf8');
+  assert.match(src.slice(0, 1400), /preserveFocus/, 'shared-widgets.js header comment must document preserveFocus');
+
+  const docListeners = new Map();
+  const makeNode = (tag, attrs = {}) => {
+    const attrMap = new Map(Object.entries(attrs).map(([k, v]) => [k, String(v)]));
+    const listeners = new Map();
+    const node = {
+      nodeType: 1,
+      tagName: tag.toUpperCase(),
+      id: attrs.id || '',
+      hidden: false,
+      disabled: false,
+      isConnected: true,
+      children: [],
+      parentNode: null,
+      get attributes() {
+        return [...attrMap.entries()].map(([name, value]) => ({ name, value }));
+      },
+      hasAttribute(k) { return attrMap.has(k); },
+      getAttribute(k) { return attrMap.has(k) ? attrMap.get(k) : null; },
+      setAttribute(k, v) { attrMap.set(k, String(v)); if (k === 'id') this.id = String(v); },
+      removeAttribute(k) { attrMap.delete(k); if (k === 'id') this.id = ''; },
+      addEventListener(type, fn) {
+        if (!listeners.has(type)) listeners.set(type, new Set());
+        listeners.get(type).add(fn);
+      },
+      removeEventListener(type, fn) { listeners.get(type)?.delete(fn); },
+      dispatch(type, evt = {}) { for (const fn of [...(listeners.get(type) || [])]) fn({ target: this, ...evt }); },
+      contains(target) {
+        if (!target) return false;
+        if (target === this) return true;
+        return this.children.some((c) => c.contains(target));
+      },
+      closest() { return null; },
+      querySelector(sel) {
+        for (const c of this.children) {
+          if (sel === '[data-retry-rdkit]' && c.hasAttribute('data-retry-rdkit')) return c;
+          if (sel === 'button[data-id="ok"]' && c.tagName === 'BUTTON' && c.getAttribute('data-id') === 'ok') return c;
+          const nested = c.querySelector?.(sel);
+          if (nested) return nested;
+        }
+        return null;
+      },
+      appendChild(child) { child.parentNode = this; child.isConnected = true; this.children.push(child); return child; },
+      clearChildren() {
+        for (const c of this.children) { c.isConnected = false; c.parentNode = null; }
+        this.children = [];
+        if (doc.activeElement && !doc.activeElement.isConnected) doc.activeElement = doc.body;
+      },
+      focus(opts) {
+        if (this._throwOnOptions && opts !== undefined) throw new TypeError('focus options unsupported');
+        const prev = doc.activeElement;
+        if (prev && prev !== this) prev.dispatch('blur');
+        doc.activeElement = this;
+        for (const fn of [...(docListeners.get('focusin') || [])]) fn({ target: this });
+      },
+    };
+    return node;
+  };
+
+  const body = makeNode('body');
+  const container = makeNode('div', { id: 'hero-demo-status' });
+  const fallbackBtn = makeNode('button', { id: 'hero-demo' });
+  const otherBtn = makeNode('button', { id: 'other-btn' });
+  const bySelector = new Map([
+    ['#hero-demo-status', container],
+    ['#hero-demo', fallbackBtn],
+    ['#other-btn', otherBtn],
+  ]);
+  const doc = {
+    documentElement: { lang: 'en' },
+    body,
+    activeElement: body,
+    querySelector: (sel) => bySelector.get(sel) || null,
+    addEventListener(type, fn) {
+      if (!docListeners.has(type)) docListeners.set(type, new Set());
+      docListeners.get(type).add(fn);
+    },
+    removeEventListener(type, fn) { docListeners.get(type)?.delete(fn); },
+  };
+  const win = { window: null, document: doc };
+  win.window = win;
+  new Function('window', 'document', src)(win, doc);
+  const { preserveFocus, createFocusAnchor } = win.MolAstriaWidgets;
+  assert.equal(typeof preserveFocus, 'function');
+  assert.equal(typeof createFocusAnchor, 'function');
+
+  // 1. Re-rendered matching selector inside container wins + focus options fallback works
+  const btn1 = makeNode('button', { 'data-id': 'ok' });
+  container.appendChild(btn1);
+  btn1.focus();
+  let btn2;
+  preserveFocus(container, () => {
+    container.clearChildren();
+    btn2 = makeNode('button', { 'data-id': 'ok' });
+    btn2._throwOnOptions = true; // simulate older browser throwing on focus({ preventScroll: true })
+    container.appendChild(btn2);
+  }, { fallback: '#hero-demo' });
+  assert.equal(doc.activeElement, btn2, 'matching re-rendered element inside container must win over fallback');
+
+  // 2. Async anchor: loading -> container with temp tabindex="-1" -> fail again -> retry button -> blur cleans tabindex
+  const anchor = createFocusAnchor(() => container);
+  container.clearChildren();
+  const retry1 = makeNode('button', { 'data-retry-rdkit': '' });
+  container.appendChild(retry1);
+  retry1.focus();
+  anchor.arm('[data-retry-rdkit]');
+
+  preserveFocus(container, () => { container.clearChildren(); }, { anchor, fallback: [] });
+  assert.equal(doc.activeElement, container, 'loading state must focus container fallback');
+  assert.equal(container.getAttribute('tabindex'), '-1', 'temporary tabindex="-1" must be set');
+  assert.equal(container.getAttribute('data-mw-focus-fallback'), 'true');
+
+  let retry2;
+  preserveFocus(container, () => {
+    retry2 = makeNode('button', { 'data-retry-rdkit': '' });
+    container.appendChild(retry2);
+  }, { anchor, fallback: [] });
+  assert.equal(doc.activeElement, retry2, 'repeated failure must restore focus to re-rendered retry button');
+  assert.equal(container.getAttribute('tabindex'), null, 'temporary tabindex must be removed on blur');
+  assert.equal(container.getAttribute('data-mw-focus-fallback'), null);
+
+  // 3. Async tab-away safety: user moves focus outside container during loading -> completion must not steal focus
+  retry2.focus();
+  anchor.arm('[data-retry-rdkit]');
+  preserveFocus(container, () => { container.clearChildren(); }, { anchor, fallback: [] });
+  assert.equal(doc.activeElement, container);
+  otherBtn.focus();
+  assert.equal(anchor.isPending(), false, 'focusing outside container must disarm anchor');
+  preserveFocus(container, () => {
+    container.appendChild(makeNode('button', { 'data-retry-rdkit': '' }));
+  }, { anchor, fallback: [] });
+  assert.equal(doc.activeElement, otherBtn, 'retry completion must not pull focus back after user tabbed away');
+
+  // 4. Success fallback skips disabled control and moves to enabled fallback
+  const retry3 = container.querySelector('[data-retry-rdkit]');
+  retry3.focus();
+  anchor.arm('[data-retry-rdkit]');
+  preserveFocus(container, () => { container.clearChildren(); }, { anchor, fallback: [] });
+  fallbackBtn.disabled = true;
+  preserveFocus(container, () => { container.clearChildren(); }, { anchor, fallback: ['#hero-demo', otherBtn] });
+  assert.equal(doc.activeElement, otherBtn, 'fallback must skip disabled #hero-demo and focus enabled control');
+});
+
