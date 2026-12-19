@@ -147,3 +147,99 @@ def test_mp_without_key_is_a_clear_error_not_a_crash(monkeypatch):
         pass
     else:
         raise AssertionError("expected MissingKeyError")
+
+
+def test_pubchem_search_batches_properties_once_for_multiple_compounds(monkeypatch):
+    from types import SimpleNamespace
+
+    import pubchempy as pcp
+
+    from chemdb_agent import net
+
+    monkeypatch.setattr(pubchem, "_MIN_INTERVAL_S", 0.0)
+    net._next_slot.clear()
+
+    def make_compound(cid: int, formula: str):
+        return SimpleNamespace(
+            cid=cid,
+            atoms=[
+                SimpleNamespace(element="C", x=0.0, y=0.0, z=0.0),
+                SimpleNamespace(element="O", x=1.2, y=0.0, z=0.0),
+            ],
+            coordinate_type="3d",
+            charge=0,
+            molecular_formula=formula,
+            iupac_name=f"fallback-{cid}",
+            smiles="C=O",
+            inchikey=f"FALLBACK-{cid}",
+        )
+
+    all_compounds = [make_compound(101 + i, f"C{i + 1}O") for i in range(5)]
+    prop_calls = []
+
+    monkeypatch.setattr(pcp, "get_compounds", lambda q, ns, record_type="2d": all_compounds)
+
+    def fake_get_properties(fields, identifier, namespace="cid"):
+        prop_calls.append((list(fields), identifier, namespace))
+        # Return out-of-order rows and omit CID 102 to verify CID indexing and fallback without extra calls.
+        return [
+            {
+                "CID": 103,
+                "MolecularFormula": "C3O",
+                "Charge": -1,
+                "IUPACName": "name-103",
+                "InChIKey": "KEY-103",
+                "ConnectivitySMILES": "CCC=O",
+            },
+            {
+                "CID": 101,
+                "MolecularFormula": "CO",
+                "Charge": 1,
+                "IUPACName": "name-101",
+                "InChIKey": "KEY-101",
+                "ConnectivitySMILES": "C=O",
+            },
+        ]
+
+    monkeypatch.setattr(pcp, "get_properties", fake_get_properties)
+
+    recs = pubchem.search_molecules("test", by="name", limit=3)
+    assert len(prop_calls) == 1
+    assert prop_calls[0][1] == [101, 102, 103]
+    assert prop_calls[0][2] == "cid"
+    assert [r.record_id for r in recs] == ["pubchem:101", "pubchem:102", "pubchem:103"]
+    assert recs[0].charge == 1 and recs[0].extras["iupac_name"] == "name-101" and recs[0].extras["inchikey"] == "KEY-101"
+    assert recs[1].charge == 0 and recs[1].extras["iupac_name"] == "fallback-102" and recs[1].extras["molecular_formula"] == "C2O"
+    assert recs[2].charge == -1 and recs[2].extras["smiles"] == "CCC=O"
+
+
+def test_pubchem_throttle_is_thread_safe(monkeypatch):
+    import threading
+    import time
+
+    from chemdb_agent import net
+
+    monkeypatch.setattr(pubchem, "_MIN_INTERVAL_S", 0.05)
+    net._next_slot.clear()
+
+    timestamps: list[float] = []
+    lock = threading.Lock()
+    barrier = threading.Barrier(4)
+
+    def worker():
+        barrier.wait()
+        pubchem._throttle()
+        with lock:
+            timestamps.append(time.monotonic())
+
+    threads = [threading.Thread(target=worker) for _ in range(4)]
+    for t in threads:
+        t.start()
+    for t in threads:
+        t.join()
+
+    timestamps.sort()
+    assert len(timestamps) == 4
+    gaps = [b - a for a, b in zip(timestamps, timestamps[1:])]
+    assert all(g >= 0.04 for g in gaps), f"Expected >=0.04s spacing, got {gaps}"
+

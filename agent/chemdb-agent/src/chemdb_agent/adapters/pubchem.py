@@ -8,23 +8,20 @@
 
 from __future__ import annotations
 
-import time
 from typing import Any
 
 from ase import Atoms
 
+from chemdb_agent import net
 from chemdb_agent.schema import LevelOfTheory, Source, UnifiedRecord
 
+_HOST = "pubchem.ncbi.nlm.nih.gov"
 _MIN_INTERVAL_S = 0.3
-_last_request_ts = 0.0
+_PROPERTY_FIELDS = ["MolecularFormula", "Charge", "IUPACName", "InChIKey", "ConnectivitySMILES"]
 
 
 def _throttle() -> None:
-    global _last_request_ts
-    wait = _MIN_INTERVAL_S - (time.monotonic() - _last_request_ts)
-    if wait > 0:
-        time.sleep(wait)
-    _last_request_ts = time.monotonic()
+    net._throttle(_HOST, _MIN_INTERVAL_S)
 
 
 def _fetch(query: str, namespace: str) -> list[Any]:
@@ -41,29 +38,43 @@ def _fetch(query: str, namespace: str) -> list[Any]:
     return compounds
 
 
-def _properties(cid: int) -> dict:
-    """取分子性质（3D 记录里性质常缺失，单独补一次 PUG 查询）。"""
+def _properties_batch(cids: list[int]) -> dict[int, dict[str, Any]]:
+    """批量取分子性质（3D 记录里性质常缺失，一次 PUG 查询补齐所有 CID）。"""
+    valid = list(dict.fromkeys(cid for cid in cids if cid is not None))
+    if not valid:
+        return {}
     import pubchempy as pcp
 
     _throttle()
     try:
-        res = pcp.get_properties(
-            ["MolecularFormula", "Charge", "IUPACName", "InChIKey", "ConnectivitySMILES"],
-            cid,
-            "cid",
-        )
+        res = pcp.get_properties(_PROPERTY_FIELDS, valid, "cid")
     except Exception:
         return {}
-    return res[0] if res else {}
+    out: dict[int, dict[str, Any]] = {}
+    for row in res or []:
+        if isinstance(row, dict) and row.get("CID") is not None:
+            try:
+                out[int(row["CID"])] = row
+            except (TypeError, ValueError):
+                continue
+    return out
 
 
-def _to_record(c: Any) -> UnifiedRecord:
+def _properties(cid: int) -> dict:
+    """取单个分子性质（3D 记录里性质常缺失，单独补一次 PUG 查询）。"""
+    if cid is None:
+        return {}
+    return _properties_batch([cid]).get(int(cid), {})
+
+
+def _to_record(c: Any, props: dict[str, Any] | None = None) -> UnifiedRecord:
     atoms_list = c.atoms or []
     symbols = [a.element for a in atoms_list]
     positions = [(a.x or 0.0, a.y or 0.0, a.z or 0.0) for a in atoms_list]
     coord_type = "3D" if getattr(c, "coordinate_type", "2d") == "3d" else "2D"
     is_3d = coord_type == "3D"
-    props = _properties(c.cid)
+    if props is None:
+        props = _properties(c.cid)
     atoms = Atoms(symbols=symbols, positions=positions, pbc=False)
     return UnifiedRecord.from_atoms(
         atoms,
@@ -100,7 +111,13 @@ def search_molecules(query: str, by: str = "name", limit: int = 10) -> list[Unif
     compounds = _fetch(query, namespace)
     if not compounds:
         raise ValueError(f"PubChem 里找不到 {by}={query!r}，换个名称、SMILES 或 InChIKey 再试")
-    return [_to_record(c) for c in compounds[:limit]]
+    selected = compounds[:limit]
+    cids = [c.cid for c in selected if getattr(c, "cid", None) is not None]
+    props_by_cid = _properties_batch(cids)
+    return [
+        _to_record(c, props=props_by_cid.get(int(c.cid), {}) if getattr(c, "cid", None) is not None else {})
+        for c in selected
+    ]
 
 
 def get_record(cid: str) -> UnifiedRecord:
