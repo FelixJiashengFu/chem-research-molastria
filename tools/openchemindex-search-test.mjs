@@ -2,6 +2,7 @@
 //   node --test tools/openchemindex-search-test.mjs
 import test from 'node:test';
 import assert from 'node:assert/strict';
+import { createHash } from 'node:crypto';
 import { readFileSync } from 'node:fs';
 import { performance } from 'node:perf_hooks';
 import vm from 'node:vm';
@@ -15,14 +16,33 @@ function loadTerms() {
   return box.window.MolAstriaTerms;
 }
 
+function loadSearchEngineApi() {
+  const box = { window: {} };
+  vm.runInNewContext(read('public/open-chem-index/search-engine.js'), box);
+  return box.window.OpenChemSearchEngine;
+}
+
 const terms = loadTerms();
+const searchEngineApi = loadSearchEngineApi();
 const meta = JSON.parse(read('public/open-chem-index/catalog-meta.json'));
 const facetsData = JSON.parse(read('public/open-chem-index/catalog-facets.json'));
 const knownViewData = JSON.parse(read('public/open-chem-index/views/known.json'));
 const newViewData = JSON.parse(read('public/open-chem-index/views/new.json'));
+const searchNamesData = JSON.parse(read(`public/open-chem-index/${meta.searchIndex.namesPath}`));
 const searchChunks = Array.from({ length: meta.searchChunkCount }, (_, i) =>
   JSON.parse(read(`public/open-chem-index/search/c-${String(i).padStart(2, '0')}.json`))
 );
+const indexBucketCache = new Map();
+function readIndexBucket(idx) {
+  let data = indexBucketCache.get(idx);
+  if (!data) {
+    const pad = meta.searchIndex.bucketPad || 3;
+    const prefix = meta.searchIndex.bucketPrefix || 'search/i-';
+    data = JSON.parse(read(`public/open-chem-index/${prefix}${String(idx).padStart(pad, '0')}.json`));
+    indexBucketCache.set(idx, data);
+  }
+  return data;
+}
 
 const shardCount = Math.ceil(meta.totalRows / meta.shardSize);
 const shards = Array.from({ length: shardCount }, (_, i) =>
@@ -91,11 +111,30 @@ function makeBaselineEngine() {
   };
 }
 
-// Partitioned chunk + view + facet engine (mirrors public/open-chem-index/index.js & search-worker.js)
+// Sharded inverted index + view + facet engine (mirrors public/open-chem-index/index.js & search-worker.js)
 function makeOptimizedEngine() {
-  const chunkSize = meta.searchChunkSize;
-  const knownFlagBit = meta.knownFlagBit;
-  return function run(rawQuery, { domain = '', platform = '', mode = 'all' } = {}) {
+  const fetched = [];
+  const engine = searchEngineApi.createSearchEngine({
+    terms,
+    domains: meta.domains,
+    platforms: meta.platforms,
+    chunkCount: meta.searchChunkCount,
+    chunkSize: meta.searchChunkSize,
+    knownFlagBit: meta.knownFlagBit,
+    searchIndex: meta.searchIndex,
+    async fetchJson(path) {
+      fetched.push(path);
+      if (path === 'catalog-facets.json') return facetsData;
+      if (path === meta.searchIndex.namesPath) return searchNamesData;
+      const bucketMatch = /^search\/i-(\d+)\.json$/.exec(path);
+      if (bucketMatch) return readIndexBucket(Number(bucketMatch[1]));
+      const chunkMatch = /^search\/c-(\d+)\.json$/.exec(path);
+      if (chunkMatch) return searchChunks[Number(chunkMatch[1])];
+      throw new Error(`Unexpected fetchJson: ${path}`);
+    },
+  });
+
+  async function run(rawQuery, { domain = '', platform = '', mode = 'all' } = {}) {
     const query = rawQuery.trim().toLowerCase();
     const domainIdx = meta.domains.findIndex((item) => item[0] === domain);
     const platformIdx = meta.platforms.findIndex((item) => item[0] === platform);
@@ -157,47 +196,11 @@ function makeOptimizedEngine() {
       return matched;
     }
 
-    const tokens = terms.tokens(query).map((token) => {
-      const match = terms.compileToken(token);
-      return {
-        match,
-        domains: domainText.reduce((mask, s, i) => (match(s) ? mask | (1 << i) : mask), 0),
-        platforms: platformText.reduce((mask, s, i) => (match(s) ? mask | (1 << i) : mask), 0),
-      };
-    });
-    const tokenCount = tokens.length;
-    const exact = [], nameHit = [], other = [];
-    for (let c = 0; c < searchChunks.length; c++) {
-      const chunk = searchChunks[c];
-      const base = c * chunkSize;
-      for (let i = 0; i < chunk.length; i++) {
-        const r = chunk[i];
-        const dMask = r[0], pMask = r[1], flags = r[2];
-        if (mode === 'known' && !(flags & knownFlagBit)) continue;
-        if (mode === 'new' && !(flags & 2)) continue;
-        if (domainBit && !(dMask & domainBit)) continue;
-        if (platformBit && !(pMask & platformBit)) continue;
-        if (tokenCount) {
-          const text = r[4];
-          let ok = true;
-          for (let j = 0; j < tokenCount; j++) {
-            const f = tokens[j];
-            if ((dMask & f.domains) || (pMask & f.platforms)) continue;
-            if (!f.match(text)) { ok = false; break; }
-          }
-          if (!ok) continue;
-        }
-        const row = allCanonicalRows[base + i];
-        const nl = r[3];
-        const sep = Math.max(nl.lastIndexOf(':'), nl.lastIndexOf('/'));
-        const sn = sep < 0 ? nl : nl.slice(sep + 1);
-        if (sn === query || nl === query) exact.push(row);
-        else if (nl.includes(query)) nameHit.push(row);
-        else other.push(row);
-      }
-    }
-    return exact.length || nameHit.length ? exact.concat(nameHit, other) : other;
-  };
+    const indices = await engine.search({ query, domainBit, platformBit, mode });
+    return Array.from(indices, (idx) => allCanonicalRows[idx]);
+  }
+  run.getFetched = () => [...fetched];
+  return run;
 }
 
 // Lightweight DOM + timer harness to exercise public/open-chem-index/index.js directly
@@ -292,6 +295,16 @@ async function mountIndexJs(initialUrl = 'https://molastria.com/open-chem-index/
       if (path === 'catalog-facets.json') return { ok: true, status: 200, json: async () => facetsData };
       if (path === 'views/known.json') return { ok: true, status: 200, json: async () => knownViewData };
       if (path === 'views/new.json') return { ok: true, status: 200, json: async () => newViewData };
+      if (path === meta.searchIndex.namesPath) {
+        await searchReady;
+        return { ok: true, status: 200, json: async () => searchNamesData };
+      }
+      const bucketMatch = /^search\/i-(\d+)\.json$/.exec(path);
+      if (bucketMatch) {
+        await searchReady;
+        const idx = Number(bucketMatch[1]);
+        return { ok: true, status: 200, json: async () => readIndexBucket(idx) };
+      }
       const chunkMatch = /^search\/c-(\d+)\.json$/.exec(path);
       if (chunkMatch) {
         await searchReady;
@@ -307,7 +320,9 @@ async function mountIndexJs(initialUrl = 'https://molastria.com/open-chem-index/
     },
   };
   sandbox.globalThis = sandbox;
-  vm.runInNewContext(read('public/open-chem-index/index.js'), sandbox);
+  const ctx = vm.createContext(sandbox);
+  vm.runInContext(read('public/open-chem-index/search-engine.js'), ctx);
+  vm.runInContext(read('public/open-chem-index/index.js'), ctx);
   await new Promise((r) => setImmediate(r));
 
   async function advance(ms) {
@@ -333,6 +348,7 @@ async function mountIndexJs(initialUrl = 'https://molastria.com/open-chem-index/
     pendingTimers: () => timers.size,
     getFetchedPaths: () => [...fetchedPaths],
     getFetchSearchCount: () => fetchedPaths.filter((p) => p.startsWith('search/c-')).length,
+    getFetchIndexBucketCount: () => fetchedPaths.filter((p) => p.startsWith('search/i-')).length,
     getRenderCount: () => renderCount,
     resetRenderCount: () => { renderCount = 0; },
   };
@@ -378,7 +394,19 @@ test('MolAstriaTerms.compileToken matches matchesToken identically across all sy
   }
 });
 
-test('OpenChemIndex optimized search produces identical match sets and ordering across all 33,918 rows', () => {
+test('catalog-meta.json searchIndex.termsHash matches public/search-terms.js GROUPS', () => {
+  assert.ok(meta.searchIndex, 'catalog-meta.json must include searchIndex manifest');
+  assert.equal(meta.searchIndex.version, 1);
+  assert.equal(meta.searchIndex.encoding, 'delta');
+  assert.equal(meta.searchIndex.hash, 'fnv1a-32');
+  const expectedHash = createHash('sha256')
+    .update(JSON.stringify(terms.groups), 'utf8')
+    .digest('hex')
+    .slice(0, 16);
+  assert.equal(meta.searchIndex.termsHash, expectedHash);
+});
+
+test('OpenChemIndex sharded inverted index search produces identical match sets and ordering across all rows', async () => {
   const baseline = makeBaselineEngine();
   const optimized = makeOptimizedEngine();
 
@@ -390,14 +418,19 @@ test('OpenChemIndex optimized search produces identical match sets and ordering 
     ['pyscf', {}],
     ['Multiwfn', {}],
     ['核磁', {}],
+    ['nmr', {}],
+    ['molecular dynamics', {}],
+    ['核磁共振', {}],
+    ['yscf', {}],
     ['psi4', { domain: 'quantum-chemistry', platform: 'github', mode: 'known' }],
+    ['dft', { domain: 'quantum-chemistry', platform: 'github', mode: 'all' }],
     ['', { mode: 'new' }],
     ['', { domain: 'spectroscopy-analytical', platform: 'academic-web' }],
   ];
 
   for (const [q, opts] of queries) {
     const expected = baseline(q, opts);
-    const actual = optimized(q, opts);
+    const actual = await optimized(q, opts);
     assert.equal(actual.length, expected.length, `count mismatch for query=${JSON.stringify(q)}`);
     for (let i = 0; i < expected.length; i++) {
       assert.deepEqual(actual[i], expected[i], `row ${i} mismatch for query=${JSON.stringify(q)}`);
@@ -405,15 +438,18 @@ test('OpenChemIndex optimized search produces identical match sets and ordering 
   }
 });
 
-test('known/new views and non-text facet filters never fetch search/c-*.json chunks', async () => {
+test('known/new views and non-text facet filters never fetch search index or search/c-*.json chunks', async () => {
   const baseline = makeBaselineEngine();
   const app = await mountIndexJs();
   assert.equal(app.getFetchSearchCount(), 0);
+  assert.equal(app.getFetchIndexBucketCount(), 0);
+  assert.equal(app.getFetchedPaths().includes(meta.searchIndex.namesPath), false);
 
   const knownBtn = app.byId.get('views').children.find((b) => b.dataset.view === 'known');
   knownBtn.onclick();
   await app.advance(0);
   assert.equal(app.getFetchSearchCount(), 0);
+  assert.equal(app.getFetchIndexBucketCount(), 0);
   assert.equal(app.getFetchedPaths().includes('views/known.json'), true);
   assert.deepEqual(app.renderedNames(), baseline('', { mode: 'known' }).slice(0, 30).map((r) => r[I_NAME]));
 
@@ -423,6 +459,7 @@ test('known/new views and non-text facet filters never fetch search/c-*.json chu
   app.byId.get('filters').onsubmit({ preventDefault() {} });
   await app.advance(0);
   assert.equal(app.getFetchSearchCount(), 0, 'text search within known view must not fetch full-catalog chunks');
+  assert.equal(app.getFetchIndexBucketCount(), 0, 'text search within known view must not fetch search index buckets');
   assert.deepEqual(
     app.renderedNames(),
     baseline('psi4', { domain: 'quantum-chemistry', platform: 'github', mode: 'known' }).slice(0, 30).map((r) => r[I_NAME])
@@ -435,6 +472,7 @@ test('known/new views and non-text facet filters never fetch search/c-*.json chu
   newBtn.onclick();
   await app.advance(0);
   assert.equal(app.getFetchSearchCount(), 0);
+  assert.equal(app.getFetchIndexBucketCount(), 0);
   assert.equal(app.getFetchedPaths().includes('views/new.json'), true);
   assert.deepEqual(app.renderedNames(), baseline('', { mode: 'new' }).slice(0, 30).map((r) => r[I_NAME]));
 
@@ -445,6 +483,7 @@ test('known/new views and non-text facet filters never fetch search/c-*.json chu
   app.byId.get('domain').onchange();
   await app.advance(0);
   assert.equal(app.getFetchSearchCount(), 0, 'facet-only filter must not fetch search chunks');
+  assert.equal(app.getFetchIndexBucketCount(), 0, 'facet-only filter must not fetch search index buckets');
   assert.equal(app.getFetchedPaths().includes('catalog-facets.json'), true);
   assert.deepEqual(
     app.renderedNames(),
@@ -452,18 +491,27 @@ test('known/new views and non-text facet filters never fetch search/c-*.json chu
   );
 });
 
-test('public/open-chem-index/search-worker.js returns exact baseline rankings and supports paging', async () => {
+test('public/open-chem-index/search-worker.js uses sharded index without downloading search/c-*.json for pyscf and dft', async () => {
   const baseline = makeBaselineEngine();
   const responses = [];
+  const workerFetched = [];
   const workerSelf = {
-    importScripts(rel) {
-      assert.equal(rel, '../search-terms.js');
-      vm.runInContext(read('public/search-terms.js'), workerCtx);
+    importScripts(...rels) {
+      for (const rel of rels) {
+        if (rel === '../search-terms.js') vm.runInContext(read('public/search-terms.js'), workerCtx);
+        else if (rel === 'search-engine.js') vm.runInContext(read('public/open-chem-index/search-engine.js'), workerCtx);
+        else throw new Error(`Unexpected importScripts: ${rel}`);
+      }
     },
     async fetch(path) {
-      const m = /^search\/c-(\d+)\.json$/.exec(path);
-      assert.ok(m, `Unexpected worker fetch: ${path}`);
-      return { ok: true, status: 200, json: async () => searchChunks[Number(m[1])] };
+      workerFetched.push(path);
+      if (path === 'catalog-facets.json') return { ok: true, status: 200, json: async () => facetsData };
+      if (path === meta.searchIndex.namesPath) return { ok: true, status: 200, json: async () => searchNamesData };
+      const bm = /^search\/i-(\d+)\.json$/.exec(path);
+      if (bm) return { ok: true, status: 200, json: async () => readIndexBucket(Number(bm[1])) };
+      const cm = /^search\/c-(\d+)\.json$/.exec(path);
+      if (cm) return { ok: true, status: 200, json: async () => searchChunks[Number(cm[1])] };
+      throw new Error(`Unexpected worker fetch: ${path}`);
     },
     postMessage(msg) {
       responses.push(msg);
@@ -482,11 +530,25 @@ test('public/open-chem-index/search-worker.js returns exact baseline rankings an
       chunkCount: meta.searchChunkCount,
       chunkSize: meta.searchChunkSize,
       knownFlagBit: meta.knownFlagBit,
+      searchIndex: meta.searchIndex,
     },
   });
 
   await workerSelf.onmessage({
-    data: { type: 'search', id: 1, query: 'dft', domainBit: 0, platformBit: 0, mode: 'all', page: 1, size: 30 },
+    data: { type: 'search', id: 1, query: 'pyscf', domainBit: 0, platformBit: 0, mode: 'all', page: 1, size: 30 },
+  });
+  const resPyscf = responses.pop();
+  const expectedPyscf = baseline('pyscf');
+  assert.equal(resPyscf.total, expectedPyscf.length);
+  assert.deepEqual(
+    Array.from(resPyscf.indices, (idx) => allCanonicalRows[idx][I_NAME]),
+    expectedPyscf.slice(0, 30).map((r) => r[I_NAME])
+  );
+  assert.equal(workerFetched.filter((p) => p.startsWith('search/c-')).length, 0, 'pyscf must never fetch search/c-*.json');
+  assert.equal(workerFetched.filter((p) => p.startsWith('search/i-')).length, 1, 'pyscf must fetch exactly 1 index bucket');
+
+  await workerSelf.onmessage({
+    data: { type: 'search', id: 2, query: 'dft', domainBit: 0, platformBit: 0, mode: 'all', page: 1, size: 30 },
   });
   const res1 = responses.pop();
   const expectedDft = baseline('dft');
@@ -495,8 +557,10 @@ test('public/open-chem-index/search-worker.js returns exact baseline rankings an
     Array.from(res1.indices, (idx) => allCanonicalRows[idx][I_NAME]),
     expectedDft.slice(0, 30).map((r) => r[I_NAME])
   );
+  assert.equal(workerFetched.filter((p) => p.startsWith('search/c-')).length, 0, 'dft must never fetch search/c-*.json');
+  assert.ok(workerFetched.filter((p) => p.startsWith('search/i-')).length <= 2);
 
-  await workerSelf.onmessage({ data: { type: 'page', id: 2, page: 2, size: 30 } });
+  await workerSelf.onmessage({ data: { type: 'page', id: 3, page: 2, size: 30 } });
   const res2 = responses.pop();
   assert.equal(res2.page, 2);
   assert.deepEqual(
@@ -505,15 +569,16 @@ test('public/open-chem-index/search-worker.js returns exact baseline rankings an
   );
 });
 
-test('public/open-chem-index/index.js debounces input, cancels stale timers, skips duplicate queries, and matches baseline page 1', async () => {
+test('public/open-chem-index/index.js debounces input, cancels stale timers, uses sharded index on main thread, and matches baseline page 1', async () => {
   const baseline = makeBaselineEngine();
   const app = await mountIndexJs();
 
-  // Lazy load: default view must not fetch search chunks
+  // Lazy load: default view must not fetch search chunks or index buckets
   assert.equal(app.getFetchSearchCount(), 0);
+  assert.equal(app.getFetchIndexBucketCount(), 0);
   assert.equal(app.byId.get('entries').children.length, 30);
 
-  // 22-keystroke typing of "dft molecular dynamics" at 30ms intervals -> only 1 debounced scan
+  // 22-keystroke typing of "dft molecular dynamics" at 30ms intervals -> only 1 debounced indexed search
   const phrase = 'dft molecular dynamics';
   assert.equal(phrase.length, 22);
   app.resetRenderCount();
@@ -525,7 +590,8 @@ test('public/open-chem-index/index.js debounces input, cancels stale timers, ski
   assert.equal(app.getRenderCount(), 0, 'no scan should run before the 150ms debounce window elapses');
   assert.equal(app.pendingTimers(), 1);
   await app.advance(150);
-  assert.equal(app.getFetchSearchCount(), meta.searchChunkCount);
+  assert.equal(app.getFetchSearchCount(), 0, 'indexed query must not download search/c-*.json chunks');
+  assert.ok(app.getFetchIndexBucketCount() >= 1 && app.getFetchIndexBucketCount() <= 2);
   assert.equal(app.getRenderCount(), 1, '22 keystrokes should coalesce into a single render');
   const expectedPhrase = baseline(phrase);
   assert.deepEqual(app.renderedNames(), expectedPhrase.slice(0, 30).map((r) => r[I_NAME]));
@@ -545,6 +611,7 @@ test('public/open-chem-index/index.js debounces input, cancels stale timers, ski
   app.byId.get('filters').onsubmit({ preventDefault() {} });
   await app.advance(0);
   assert.equal(app.pendingTimers(), 0, 'submit must cancel pending debounce timer');
+  assert.equal(app.getFetchSearchCount(), 0, 'pyscf must never fetch search/c-*.json chunks');
   assert.equal(app.getRenderCount(), 1);
   assert.deepEqual(app.renderedNames(), baseline('pyscf').slice(0, 30).map((r) => r[I_NAME]));
 
@@ -560,6 +627,7 @@ test('public/open-chem-index/index.js debounces input, cancels stale timers, ski
   app.byId.get('platform').onchange();
   await app.advance(0);
   assert.equal(app.pendingTimers(), 0, 'platform change must cancel debounce');
+  assert.equal(app.getFetchSearchCount(), 0, 'Multiwfn must never fetch search/c-*.json chunks');
   assert.equal(app.renderedNames()[0], 'academic:Multiwfn');
 
   app.byId.get('query').value = '核磁';
@@ -580,7 +648,7 @@ test('public/open-chem-index/index.js debounces input, cancels stale timers, ski
   assert.equal(app.byId.get('entries').children.length, 30);
 
   // Verify page 1 equivalence for remaining benchmark queries via debounced input
-  for (const q of ['d', 'df', 'dft', '核磁']) {
+  for (const q of ['dft', '核磁', 'd', 'df']) {
     app.byId.get('query').value = q;
     app.byId.get('query').oninput();
     await app.advance(150);
@@ -592,16 +660,19 @@ test('public/open-chem-index/index.js debounces input, cancels stale timers, ski
   }
 });
 
-test('reset during the first search keeps the unfiltered catalogue after the index arrives', async () => {
+test('reset or new query while index buckets are in flight discards stale responses and keeps UI consistent', async () => {
+  const baseline = makeBaselineEngine();
   let release;
-  const searchReady = new Promise(resolve => { release = resolve; });
+  const searchReady = new Promise((resolve) => { release = resolve; });
   const app = await mountIndexJs(undefined, searchReady);
   const firstPage = app.renderedNames();
   const query = app.byId.get('query');
+
   query.value = 'pyscf';
   query.oninput();
   await app.advance(150);
-  assert.equal(app.getFetchSearchCount(), meta.searchChunkCount);
+  assert.equal(app.getFetchSearchCount(), 0, 'pyscf must not fetch search/c-*.json chunks');
+  assert.equal(app.getFetchIndexBucketCount(), 1, 'pyscf must request 1 index bucket');
   assert.equal(app.byId.get('loading').hidden, false);
 
   app.byId.get('reset').onclick();
@@ -610,28 +681,62 @@ test('reset during the first search keeps the unfiltered catalogue after the ind
   assert.equal(query.value, '');
   assert.equal(app.byId.get('loading').hidden, true);
   assert.deepEqual(app.renderedNames(), firstPage);
+
+  // Now test typing a new query while buckets for the previous query are still in flight
+  let release2;
+  const searchReady2 = new Promise((resolve) => { release2 = resolve; });
+  const app2 = await mountIndexJs(undefined, searchReady2);
+  app2.byId.get('query').value = 'pyscf';
+  app2.byId.get('query').oninput();
+  await app2.advance(150);
+  assert.equal(app2.byId.get('loading').hidden, false);
+
+  app2.byId.get('query').value = 'dft';
+  app2.byId.get('filters').onsubmit({ preventDefault() {} });
+  release2();
+  await app2.advance(0);
+  assert.equal(app2.byId.get('loading').hidden, true);
+  assert.deepEqual(app2.renderedNames(), baseline('dft').slice(0, 30).map((r) => r[I_NAME]));
 });
 
-test('Benchmark: before-and-after cold, warm, and 22-keystroke timings', () => {
+test('Benchmark: before-and-after transfer bytes, JSON.parse time, and warm query runtime', async () => {
+  // 1. Transfer bytes & initial JSON.parse comparison for first query ("pyscf")
+  const chunkRaws = Array.from({ length: meta.searchChunkCount }, (_, i) =>
+    read(`public/open-chem-index/search/c-${String(i).padStart(2, '0')}.json`)
+  );
+  const baselineTransferBytes = chunkRaws.reduce((sum, s) => sum + Buffer.byteLength(s, 'utf8'), 0);
+  const tParseBase0 = performance.now();
+  for (const raw of chunkRaws) JSON.parse(raw);
+  const baselineParseMs = performance.now() - tParseBase0;
+
+  const pyscfBucket = searchEngineApi.hashBucket('w:pyscf', meta.searchIndex.bucketCount);
+  const pad = meta.searchIndex.bucketPad || 3;
+  const pyscfFiles = [
+    read('public/open-chem-index/catalog-facets.json'),
+    read(`public/open-chem-index/${meta.searchIndex.namesPath}`),
+    read(`public/open-chem-index/${meta.searchIndex.bucketPrefix}${String(pyscfBucket).padStart(pad, '0')}.json`),
+  ];
+  const indexedTransferBytes = pyscfFiles.reduce((sum, s) => sum + Buffer.byteLength(s, 'utf8'), 0);
+  const tParseIdx0 = performance.now();
+  for (const raw of pyscfFiles) JSON.parse(raw);
+  const indexedParseMs = performance.now() - tParseIdx0;
+
+  assert.ok(indexedTransferBytes < baselineTransferBytes * 0.25,
+    `expected indexed transfer (${indexedTransferBytes}) < 25% of baseline (${baselineTransferBytes})`);
+
+  // 2. Warm query runtime comparison
   const coldBase = makeBaselineEngine();
-  const t0 = performance.now();
-  const baseColdCount = coldBase('d').length;
-  const baseColdMs = performance.now() - t0;
-
   const coldOpt = makeOptimizedEngine();
-  const t1 = performance.now();
-  const optColdCount = coldOpt('d').length;
-  const optColdMs = performance.now() - t1;
-  assert.equal(optColdCount, baseColdCount);
 
-  // Ensure searchText is fully populated in both engines before warm measurements
-  // (optimized engine skips rowSearch when a token like "d" matches via domain/platform bitmasks).
+  // Warm both engines
   coldBase('zzzz-warmup');
-  coldOpt('zzzz-warmup');
+  for (const q of ['pyscf', 'dft', 'nmr', 'molecular dynamics', 'dft molecular dynamics', 'Multiwfn', '核磁', 'd', 'df']) {
+    await coldOpt(q);
+  }
 
-  const warmQueries = ['d', 'df', 'dft', 'dft molecular dynamics', 'pyscf', 'Multiwfn', '核磁'];
+  const warmQueries = ['pyscf', 'dft', 'nmr', 'molecular dynamics', 'dft molecular dynamics', 'Multiwfn', '核磁', 'd', 'df'];
   const warmRows = [];
-  const RUNS = 3;
+  const RUNS = 5;
   for (const q of warmQueries) {
     let rb;
     const sb = performance.now();
@@ -640,33 +745,17 @@ test('Benchmark: before-and-after cold, warm, and 22-keystroke timings', () => {
 
     let ro;
     const so = performance.now();
-    for (let k = 0; k < RUNS; k++) ro = coldOpt(q);
+    for (let k = 0; k < RUNS; k++) ro = await coldOpt(q);
     const to = (performance.now() - so) / RUNS;
 
     assert.equal(ro.length, rb.length);
     warmRows.push({ q, matches: ro.length, beforeMs: tb, afterMs: to });
   }
 
-  // 22-keystroke sequence: typing "dft molecular dynamics"
-  const phrase = 'dft molecular dynamics';
-  const s22b = performance.now();
-  for (let i = 1; i <= phrase.length; i++) coldBase(phrase.slice(0, i));
-  const base22Ms = performance.now() - s22b;
-
-  // With 150ms debounce, only the final query runs
-  const s22oDebounced = performance.now();
-  coldOpt(phrase);
-  const opt22DebouncedMs = performance.now() - s22oDebounced;
-
-  // Also measure 22 warm optimized scans without debounce
-  const s22oAll = performance.now();
-  for (let i = 1; i <= phrase.length; i++) coldOpt(phrase.slice(0, i));
-  const opt22AllMs = performance.now() - s22oAll;
-
-  console.log('\nOpenChemIndex Search Benchmark (33,918 rows):');
-  console.log(`  Cold apply("d"): before=${baseColdMs.toFixed(2)} ms, after=${optColdMs.toFixed(2)} ms (${(baseColdMs / optColdMs).toFixed(2)}x)`);
+  console.log(`\nOpenChemIndex Sharded Index Benchmark (${meta.totalRows.toLocaleString()} rows):`);
+  console.log(`  First query ("pyscf") transfer: before=${(baselineTransferBytes / 1e6).toFixed(2)} MB, after=${(indexedTransferBytes / 1e6).toFixed(2)} MB (${((1 - indexedTransferBytes / baselineTransferBytes) * 100).toFixed(1)}% reduction)`);
+  console.log(`  First query ("pyscf") JSON.parse: before=${baselineParseMs.toFixed(2)} ms, after=${indexedParseMs.toFixed(2)} ms (${(baselineParseMs / Math.max(indexedParseMs, 0.01)).toFixed(1)}x)`);
   for (const row of warmRows) {
-    console.log(`  Warm apply(${JSON.stringify(row.q)}) [${row.matches}]: before=${row.beforeMs.toFixed(2)} ms, after=${row.afterMs.toFixed(2)} ms (${(row.beforeMs / Math.max(row.afterMs, 0.01)).toFixed(2)}x)`);
+    console.log(`  Warm apply(${JSON.stringify(row.q)}) [${row.matches}]: before=${row.beforeMs.toFixed(2)} ms, after=${row.afterMs.toFixed(2)} ms (${(row.beforeMs / Math.max(row.afterMs, 0.01)).toFixed(1)}x)`);
   }
-  console.log(`  22-keystroke "dft molecular dynamics": before(22 scans)=${base22Ms.toFixed(2)} ms, after(debounced 1 scan)=${opt22DebouncedMs.toFixed(2)} ms (${(base22Ms / Math.max(opt22DebouncedMs, 0.01)).toFixed(1)}x), after(22 warm scans)=${opt22AllMs.toFixed(2)} ms (${(base22Ms / Math.max(opt22AllMs, 0.01)).toFixed(2)}x)`);
 });
