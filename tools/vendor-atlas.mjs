@@ -137,6 +137,7 @@ function patchOnce(text, from, to, label) {
 // 3. Walk all HTML pages: doctype/lang/robots + school pages + top20/cn-top20 + na-companies.
 let pages = 0;
 let schoolPages = 0;
+const schoolFiles = [];
 const walk = (dir) => {
   for (const e of readdirSync(dir, { withFileTypes: true })) {
     const p = join(dir, e.name);
@@ -153,9 +154,11 @@ const walk = (dir) => {
         next = next.replace('.area input { margin: 0; accent-color: var(--accent); }', '.area input { width: 24px; height: 24px; flex: none; margin: 0; accent-color: var(--accent); }');
       }
 
-      // School pages (all 33): select#colorBy label, checkbox 24x24 target size, focusable scrollable <aside>, #q aria-label.
+      // School pages (all 33): select#colorBy label, checkbox 24x24 target size, focusable scrollable <aside>, #q aria-label,
+      // and deferred data/profs.json loading on professor click.
       if (next.includes('id="colorBy"')) {
         schoolPages++;
+        schoolFiles.push(p);
         next = next.replace(
           '<h3>着色</h3>\n    <select id="colorBy">',
           '<h3><label for="colorBy">着色</label></h3>\n    <select id="colorBy" aria-label="着色方式">',
@@ -170,6 +173,80 @@ const walk = (dir) => {
         );
         next = next.replace('<aside>', '<aside tabindex="0" aria-label="筛选面板">');
         next = next.replace('<aside class="right">', '<aside class="right" tabindex="0" aria-label="节点详情">');
+
+        // Defer data/profs.json fetch until a professor detail card is opened.
+        next = patchOnce(
+          next,
+          '  state.hover = null; state.sel = null;',
+          '  state.hover = null; state.sel = null; detailSeq++;',
+          `${p} loadNet detailSeq reset`,
+        );
+        next = patchOnce(
+          next,
+          'function select(n, zoom){\n  if (!graph.hasNode(n)) { showProf(n); return; }',
+          'function select(n, zoom){\n  detailSeq++;\n  if (!graph.hasNode(n)) { showProf(n); return; }',
+          `${p} select detailSeq increment`,
+        );
+        next = patchOnce(
+          next,
+          'function profLink(id){ const p = profs[id]; if (!p) return esc(id); return `<span class="link" data-p="${id}">${esc(p.name)}</span> <span class="dot" style="background:${DEPT[p.dept][1]}"></span>`; }',
+          `let profsLoaded = false, profsPromise = null, detailSeq = 0;
+function ensureProfs(){
+  if (profsLoaded) return Promise.resolve(profs);
+  if (!profsPromise) {
+    profsPromise = fetch("data/profs.json").then(r => {
+      if (!r.ok) throw new Error("HTTP " + r.status);
+      return r.json();
+    }).then(pr => {
+      profs = pr;
+      profsLoaded = true;
+      return profs;
+    }).catch(err => {
+      profsPromise = null;
+      throw err;
+    });
+  }
+  return profsPromise;
+}
+function profLink(id){
+  const p = profs[id];
+  if (p) return \`<span class="link" data-p="\${esc(id)}">\${esc(p.name)}</span> <span class="dot" style="background:\${(DEPT[p.dept] && DEPT[p.dept][1]) || "#999"}"></span>\`;
+  if (graph && graph.hasNode(id)) {
+    const a = graph.getNodeAttributes(id);
+    const col = (DEPT[a.dept] && DEPT[a.dept][1]) || a.color || "#999";
+    return \`<span class="link" data-p="\${esc(id)}">\${esc(a.label || id)}</span> <span class="dot" style="background:\${col}"></span>\`;
+  }
+  return esc(id);
+}`,
+          `${p} ensureProfs and profLink fallback`,
+        );
+        next = patchOnce(
+          next,
+          'function showProf(id){\n  const p = profs[id]; if (!p) return;',
+          `async function showProf(id){
+  const tok = ++detailSeq;
+  let p = profs[id];
+  if (!p && !profsLoaded) {
+    const lbl = graph && graph.hasNode(id) ? graph.getNodeAttribute(id, "label") : "";
+    $("#detail").innerHTML = \`\${lbl ? \`<h2>\${esc(lbl)}</h2>\` : ""}<p class="meta">正在加载教授详情…</p>\`;
+    try {
+      await ensureProfs();
+    } catch (e) {
+      if (tok === detailSeq) $("#detail").innerHTML = \`\${lbl ? \`<h2>\${esc(lbl)}</h2>\` : ""}<p class="meta">教授详情加载失败，请重试。</p>\`;
+      return;
+    }
+    if (tok !== detailSeq) return;
+    p = profs[id];
+  }
+  if (!p) return;`,
+          `${p} async showProf`,
+        );
+        next = patchOnce(
+          next,
+          '(async () => {\n  const [idx, pr] = await Promise.all([fetch("data/index.json").then(r => r.json()), fetch("data/profs.json").then(r => r.json())]);\n  profs = pr;',
+          '(async () => {\n  const idx = await fetch("data/index.json").then(r => r.json());',
+          `${p} startup IIFE defer profs.json`,
+        );
       }
 
       // top20 & cn-top20: raise .pc .rk and .dh .big contrast from var(--line) to var(--muted).
@@ -258,6 +335,21 @@ function verifyAtlasA11y() {
   }
   if (schoolPages < 33) {
     throw new Error(`vendor-atlas: expected at least 33 school pages, found ${schoolPages}`);
+  }
+  for (const sp of schoolFiles) {
+    const html = readFileSync(sp, 'utf8');
+    const bootIdx = html.indexOf('(async () => {');
+    const bootEnd = bootIdx >= 0 ? html.indexOf('})();', bootIdx) : -1;
+    if (bootIdx < 0 || bootEnd < 0) {
+      throw new Error(`vendor-atlas: missing startup IIFE in ${sp}`);
+    }
+    const boot = html.slice(bootIdx, bootEnd);
+    if (boot.includes('profs.json')) {
+      throw new Error(`vendor-atlas: startup IIFE still fetches data/profs.json in ${sp}`);
+    }
+    if (!html.includes('function ensureProfs()') || !html.includes('async function showProf(id)') || !html.includes('graph.getNodeAttributes(id)')) {
+      throw new Error(`vendor-atlas: missing deferred profs.json loader or profLink fallback in ${sp}`);
+    }
   }
 }
 verifyAtlasA11y();

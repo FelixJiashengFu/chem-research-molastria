@@ -143,7 +143,7 @@ async function loadNet(id){
   if (renderer) { renderer.kill(); renderer = null; }
   graph = new graphology.Graph({multi:false, type:"undirected"});
   graph.import({nodes:data.nodes, edges:data.edges.map(e => ({source:e.source, target:e.target, attributes:e.attributes}))});
-  state.hover = null; state.sel = null;
+  state.hover = null; state.sel = null; detailSeq++;
   renderer = new Sigma(graph, $("#graph"), {
     labelRenderedSizeThreshold: 7, labelDensity: 0.6, labelFont: "system-ui, PingFang SC, Microsoft YaHei, sans-serif",
     labelColor: {color: getComputedStyle(document.documentElement).getPropertyValue("--ink").trim()},
@@ -180,6 +180,7 @@ function focusNode(n){
   renderer.getCamera().animate({x:d.x, y:d.y, ratio:0.45}, {duration:500});
 }
 function select(n, zoom){
+  detailSeq++;
   if (!graph.hasNode(n)) { showProf(n); return; }
   state.sel = n; refresh(); if (zoom) focusNode(n);
   const a = graph.getNodeAttributes(n);
@@ -197,11 +198,52 @@ function showOrg(n, a){
     <h3>${a.kind === "startup" ? "创办人（网内教授）" : "与之合写论文的教授"}</h3><ul>${items}</ul>`;
   bindLinks();
 }
-function profLink(id){ const p = profs[id]; if (!p) return esc(id); return `<span class="link" data-p="${id}">${esc(p.name)}</span> <span class="dot" style="background:${DEPT[p.dept][1]}"></span>`; }
+let profsLoaded = false, profsPromise = null, detailSeq = 0;
+function ensureProfs(){
+  if (profsLoaded) return Promise.resolve(profs);
+  if (!profsPromise) {
+    profsPromise = fetch("data/profs.json").then(r => {
+      if (!r.ok) throw new Error("HTTP " + r.status);
+      return r.json();
+    }).then(pr => {
+      profs = pr;
+      profsLoaded = true;
+      return profs;
+    }).catch(err => {
+      profsPromise = null;
+      throw err;
+    });
+  }
+  return profsPromise;
+}
+function profLink(id){
+  const p = profs[id];
+  if (p) return `<span class="link" data-p="${esc(id)}">${esc(p.name)}</span> <span class="dot" style="background:${(DEPT[p.dept] && DEPT[p.dept][1]) || "#999"}"></span>`;
+  if (graph && graph.hasNode(id)) {
+    const a = graph.getNodeAttributes(id);
+    const col = (DEPT[a.dept] && DEPT[a.dept][1]) || a.color || "#999";
+    return `<span class="link" data-p="${esc(id)}">${esc(a.label || id)}</span> <span class="dot" style="background:${col}"></span>`;
+  }
+  return esc(id);
+}
 function bindLinks(){ $("#detail").querySelectorAll("[data-p]").forEach(el => el.onclick = () => select(el.dataset.p, true)); }
 
-function showProf(id){
-  const p = profs[id]; if (!p) return;
+async function showProf(id){
+  const tok = ++detailSeq;
+  let p = profs[id];
+  if (!p && !profsLoaded) {
+    const lbl = graph && graph.hasNode(id) ? graph.getNodeAttribute(id, "label") : "";
+    $("#detail").innerHTML = `${lbl ? `<h2>${esc(lbl)}</h2>` : ""}<p class="meta">正在加载教授详情…</p>`;
+    try {
+      await ensureProfs();
+    } catch (e) {
+      if (tok === detailSeq) $("#detail").innerHTML = `${lbl ? `<h2>${esc(lbl)}</h2>` : ""}<p class="meta">教授详情加载失败，请重试。</p>`;
+      return;
+    }
+    if (tok !== detailSeq) return;
+    p = profs[id];
+  }
+  if (!p) return;
   $("#detail").innerHTML = `
     <div class="meta">${esc(DEPT[p.dept][0])}系${p.depts && p.depts.includes("/") ? " · 跨聘：" + esc(p.depts.split("/").map(d => (DEPT[d]||[d])[0]).join(" / ")) : ""}${p.argonne >= 5 ? ' <span class="tag">Argonne 联署 ' + p.argonne + " 篇</span>" : ""}${p.fermilab >= 5 ? ' <span class="tag">Fermilab 联署 ' + p.fermilab + " 篇</span>" : ""}</div>
     <h2>${esc(p.name)}</h2>
@@ -243,8 +285,7 @@ $("#q").oninput = e => {
 };
 
 (async () => {
-  const [idx, pr] = await Promise.all([fetch("data/index.json").then(r => r.json()), fetch("data/profs.json").then(r => r.json())]);
-  profs = pr;
+  const idx = await fetch("data/index.json").then(r => r.json());
   $("#nets").innerHTML = idx.map(n => `<button data-id="${n.id}" title="${esc(n.description)}">${esc(n.title.startsWith("方向子网：") ? n.title.slice(5) : n.title.split("：")[0])}</button>`).join("");
   $("#nets").querySelectorAll("button").forEach(b => b.onclick = () => loadNet(b.dataset.id));
   const want = location.hash.slice(1); loadNet(idx.some(n => n.id === want) ? want : "main");
