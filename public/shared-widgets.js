@@ -212,8 +212,9 @@
       if (o.label != null) target.setAttribute('aria-label', pickLabel(o.label));
       else if (!target.getAttribute('aria-label')) target.setAttribute('aria-label', L('交互画布：可用方向键和下方按钮操作', 'Interactive canvas: use arrow keys or the buttons below'));
       if (o.role) target.setAttribute('role', o.role);
-      else if (target.getAttribute('role') === 'img' && typeof target.querySelector === 'function' && target.querySelector(FOCUSABLE_DESCENDANTS)) {
-        target.setAttribute('role', 'group');
+      else if (target.getAttribute('role') === 'img') {
+        const hasFocusableKids = typeof target.querySelector === 'function' && !!target.querySelector(FOCUSABLE_DESCENDANTS);
+        target.setAttribute('role', hasFocusableKids ? 'group' : 'application');
       }
     };
     applyLabel(cur);
@@ -251,19 +252,28 @@
         ? { left: ['左转', 'Left'], right: ['右转', 'Right'], up: ['上仰', 'Up'], down: ['下俯', 'Down'] }
         : mode === 'probe'
           ? { left: ['向左', 'Left'], right: ['向右', 'Right'], up: ['向上', 'Up'], down: ['向下', 'Down'] }
-          : { left: ['左移', 'Left'], right: ['右移', 'Right'], up: ['上移', 'Up'], down: ['下移', 'Down'] };
+          : mode === 'point'
+            ? { left: ['左移', 'Left'], right: ['右移', 'Right'], up: ['上移', 'Up'], down: ['下移', 'Down'] }
+            : mode === 'select'
+              ? { left: ['向左选', 'Left'], right: ['向右选', 'Right'], up: ['向上选', 'Up'], down: ['向下选', 'Down'] }
+              : { left: ['左移', 'Left'], right: ['右移', 'Right'], up: ['上移', 'Up'], down: ['下移', 'Down'] };
+      const defaultActivate = mode === 'point'
+        ? ['加点 / 删点', 'Add / remove']
+        : mode === 'select'
+          ? ['选择', 'Select']
+          : ['打开', 'Open'];
       const row = [];
-      if (o.onLeft) row.push({ id: 'left', label: o.leftLabel || dirLabels.left, action: () => cur.onLeft?.() });
-      if (o.onRight) row.push({ id: 'right', label: o.rightLabel || dirLabels.right, action: () => cur.onRight?.() });
-      if (o.onUp) row.push({ id: 'up', label: o.upLabel || dirLabels.up, action: () => cur.onUp?.() });
-      if (o.onDown) row.push({ id: 'down', label: o.downLabel || dirLabels.down, action: () => cur.onDown?.() });
-      if (o.onZoomIn) row.push({ id: 'zoomIn', label: o.zoomInLabel || ['放大', 'Zoom in'], action: () => cur.onZoomIn?.() });
-      if (o.onZoomOut) row.push({ id: 'zoomOut', label: o.zoomOutLabel || ['缩小', 'Zoom out'], action: () => cur.onZoomOut?.() });
-      if (o.onPrev) row.push({ id: 'prev', label: o.prevLabel || ['上一个', 'Prev'], action: () => cur.onPrev?.() });
-      if (o.onNext) row.push({ id: 'next', label: o.nextLabel || ['下一个', 'Next'], action: () => cur.onNext?.() });
-      if (o.onActivate) row.push({ id: 'activate', label: o.activateLabel || ['打开', 'Open'], action: () => cur.onActivate?.() });
-      if (o.onReset) row.push({ id: 'reset', label: o.resetLabel || ['复位', 'Reset'], action: () => cur.onReset?.() });
-      if (o.onClear) row.push({ id: 'clear', label: o.clearLabel || ['清除', 'Clear'], push: true, action: () => cur.onClear?.() });
+      if (o.onLeft) row.push({ id: 'left', label: o.leftLabel || dirLabels.left, action: (e, c) => cur.onLeft?.(e, c) });
+      if (o.onRight) row.push({ id: 'right', label: o.rightLabel || dirLabels.right, action: (e, c) => cur.onRight?.(e, c) });
+      if (o.onUp) row.push({ id: 'up', label: o.upLabel || dirLabels.up, action: (e, c) => cur.onUp?.(e, c) });
+      if (o.onDown) row.push({ id: 'down', label: o.downLabel || dirLabels.down, action: (e, c) => cur.onDown?.(e, c) });
+      if (o.onZoomIn) row.push({ id: 'zoomIn', label: o.zoomInLabel || ['放大', 'Zoom in'], action: (e, c) => cur.onZoomIn?.(e, c) });
+      if (o.onZoomOut) row.push({ id: 'zoomOut', label: o.zoomOutLabel || ['缩小', 'Zoom out'], action: (e, c) => cur.onZoomOut?.(e, c) });
+      if (o.onPrev) row.push({ id: 'prev', label: o.prevLabel || ['上一个', 'Prev'], action: (e, c) => cur.onPrev?.(e, c) });
+      if (o.onNext) row.push({ id: 'next', label: o.nextLabel || ['下一个', 'Next'], action: (e, c) => cur.onNext?.(e, c) });
+      if (o.onActivate) row.push({ id: 'activate', label: o.activateLabel || defaultActivate, action: (e, c) => cur.onActivate?.(e, c) });
+      if (o.onReset) row.push({ id: 'reset', label: o.resetLabel || ['复位', 'Reset'], action: (e, c) => cur.onReset?.(e, c) });
+      if (o.onClear) row.push({ id: 'clear', label: o.clearLabel || ['清除', 'Clear'], push: true, action: (e, c) => cur.onClear?.(e, c) });
       return row.length ? [row] : [];
     };
 
@@ -317,6 +327,16 @@
     const onKeyDown = (e) => {
       if (e.metaKey || e.ctrlKey || e.altKey) return;
       if (e.target !== target && e.target?.closest?.('button,a,input,select,textarea,[role="button"]')) return;
+      if (typeof cur.onKey === 'function') {
+        const handled = cur.onKey(e, ctl);
+        if (handled) {
+          e.preventDefault();
+          e.stopPropagation();
+          if (typeof handled === 'string' || Array.isArray(handled)) announce(handled);
+          else if (typeof cur.getStatus === 'function') announce(cur.getStatus());
+          return;
+        }
+      }
       let fn = null;
       if (cur.keys && typeof cur.keys[e.key] === 'function') fn = cur.keys[e.key];
       else if (e.key === 'ArrowLeft') fn = cur.onLeft;

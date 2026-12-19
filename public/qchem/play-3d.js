@@ -93,11 +93,38 @@ window.MOLASTRIA_PLAY_3D = (kit) => {
       drag = null; delete cv.dataset.dragging;
     };
     cv.addEventListener('pointerup', end); cv.addEventListener('pointercancel', end);
-    cv.addEventListener('keydown', (e) => {
-      const step = (e.shiftKey ? 30 : 10) * (Math.PI / 180);
-      const d = { ArrowLeft: [-step, 0], ArrowRight: [step, 0], ArrowUp: [0, -step], ArrowDown: [0, step] }[e.key];
-      if (d && !o.key?.(e)) { e.preventDefault(); api.turn(d[0], d[1]); }
-    });
+    const stepOf = (e) => (e?.shiftKey ? 30 : 10) * (Math.PI / 180);
+    const viewStatus = () => {
+      const yaw = Math.round(((Math.atan2(R[2], R[8]) * 180) / Math.PI + 360) % 360);
+      const pitch = Math.round((Math.asin(Math.max(-1, Math.min(1, -R[5]))) * 180) / Math.PI);
+      return [`视角：方位 ${yaw}°，俯仰 ${pitch}°`, `View: yaw ${yaw}°, pitch ${pitch}°`];
+    };
+    const ctlOpts = {
+      mode: 'rotate',
+      compact: true,
+      toolbarLabel: o.toolbarLabel || ['三维视角控制', '3D view controls'],
+      onLeft: (e) => api.turn(-stepOf(e), 0),
+      onRight: (e) => api.turn(stepOf(e), 0),
+      onUp: (e) => api.turn(0, -stepOf(e)),
+      onDown: (e) => api.turn(0, stepOf(e)),
+      onReset: () => api.reset(),
+      onKey: o.key ? (e) => o.key(e) : undefined,
+      getStatus: o.getStatus || viewStatus,
+    };
+    if (Array.isArray(o.extraRows) && o.extraRows.length) {
+      ctlOpts.rows = [
+        [
+          { id: 'left', label: ['左转', 'Left'], action: (e) => api.turn(-stepOf(e), 0) },
+          { id: 'right', label: ['右转', 'Right'], action: (e) => api.turn(stepOf(e), 0) },
+          { id: 'up', label: ['上仰', 'Up'], action: (e) => api.turn(0, -stepOf(e)) },
+          { id: 'down', label: ['下俯', 'Down'], action: (e) => api.turn(0, stepOf(e)) },
+          { id: 'reset', label: ['复位', 'Reset'], action: () => api.reset() },
+        ],
+        ...o.extraRows,
+      ];
+    }
+    api.viewStatus = viewStatus;
+    api.ctl = window.MolAstriaWidgets?.canvasControls(cv, ctlOpts) || null;
     return api;
   }
   // 线框球：赤道和两条经线，前半边实线、后半边淡
@@ -230,8 +257,46 @@ window.MOLASTRIA_PLAY_3D = (kit) => {
     }
     return {
       init() {
+        const pairDesc = () => {
+          if (active < 0 || !P || active >= P.length) return ['未选中电子对', 'no pair selected'];
+          const kindZh = K[active] === 'L' ? '孤对电子' : `成键对 ${m.x}`;
+          const kindEn = K[active] === 'L' ? 'lone pair' : `bonding pair ${m.x}`;
+          return [`电子对 ${active + 1}/${P.length}（${kindZh}）`, `pair ${active + 1}/${P.length} (${kindEn})`];
+        };
+        const selectNextPair = () => {
+          if (ready || !P?.length) return ['已排好，请选择分子形状', 'Solved; choose the molecular shape'];
+          active = (active + 1) % P.length;
+          draw();
+          const d = pairDesc();
+          return [`已选中${d[0]}`, `Selected ${d[1]}`];
+        };
+        const nudgePair = (dx, dy) => {
+          if (ready || !P?.length) return ['已排好，请选择分子形状', 'Solved; choose the molecular shape'];
+          if (active < 0) active = 0;
+          const right = M.applyT(st.R, [1, 0, 0]), up = M.applyT(st.R, [0, 1, 0]), a = 0.14;
+          P = P.slice();
+          P[active] = M.unit(M.add(P[active], M.add(M.scale(right, dx * a), M.scale(up, dy * a))));
+          drags++;
+          update();
+          const d = pairDesc();
+          const pctAbove = Math.max(0, ((M.energy(P, K) - m.emin) / m.emin) * 100).toFixed(1);
+          return [`已推动${d[0]}，推斥能比最低高 ${pctAbove}%`, `Moved ${d[1]}, repulsion ${pctAbove}% above minimum`];
+        };
         st = stage3d(cv, {
           R0: view(-0.5, 0.3), radius: 1.3, draw,
+          toolbarLabel: ['价层电子对与视角控制', 'VSEPR pair and view controls'],
+          getStatus: () => {
+            const v = st.viewStatus();
+            const d = pairDesc();
+            return [`${v[0]}；${d[0]}`, `${v[1]}; ${d[1]}`];
+          },
+          extraRows: [[
+            { id: 'pairNext', label: ['切换电子对', 'Next pair'], action: () => selectNextPair() },
+            { id: 'pairLeft', label: ['推左', 'Push left'], action: () => nudgePair(-1, 0) },
+            { id: 'pairRight', label: ['推右', 'Push right'], action: () => nudgePair(1, 0) },
+            { id: 'pairUp', label: ['推上', 'Push up'], action: () => nudgePair(0, 1) },
+            { id: 'pairDown', label: ['推下', 'Push down'], action: () => nudgePair(0, -1) },
+          ]],
           pick(x, y) {
             let hit = null, bestZ = -Infinity;
             P.forEach((p, i) => { const q = st.project(M.scale(p, radiusOf(i))), r = 0.3 * q.s + 10; if ((q.x - x) ** 2 + (q.y - y) ** 2 < r * r && q.z > bestZ) { bestZ = q.z; hit = i; } });
@@ -242,13 +307,9 @@ window.MOLASTRIA_PLAY_3D = (kit) => {
           release(i, moved) { if (ready) return; if (!moved) { active = -1; draw(); return; } drags++; settle(i); },
           key(e) { // 空格：选下一个电子对；有选中的时候 WASD 推它
             if (ready) return false;
-            if (e.key === ' ' || e.key === 'Enter') { e.preventDefault(); active = (active + 1) % P.length; draw(); return true; }
+            if (e.key === ' ' || e.key === 'Enter') return selectNextPair();
             const d = { a: [-1, 0], d: [1, 0], w: [0, 1], s: [0, -1] }[e.key.toLowerCase()];
-            if (d && active >= 0) {
-              e.preventDefault();
-              const right = M.applyT(st.R, [1, 0, 0]), up = M.applyT(st.R, [0, 1, 0]), a = 0.12;
-              P = P.slice(); P[active] = M.unit(M.add(P[active], M.add(M.scale(right, d[0] * a), M.scale(up, d[1] * a)))); drags++; update(); return true;
-            }
+            if (d && active >= 0) return nudgePair(d[0], d[1]);
             return false;
           },
         });
@@ -339,7 +400,16 @@ window.MOLASTRIA_PLAY_3D = (kit) => {
     return {
       init() {
         b = board('chiral');
-        st = stage3d(cv, { R0: M.ID, radius: 1.75, draw, turned });
+        st = stage3d(cv, {
+          R0: M.ID, radius: 1.75, draw, turned,
+          toolbarLabel: ['手性分子视角控制', 'Chiral molecule view controls'],
+          getStatus: () => {
+            const v = st.viewStatus();
+            if (!P) return v;
+            const a = Math.round(away());
+            return [`${v[0]}；4 号基团离正后方 ${a}°`, `${v[1]}; group 4 is ${a}° from back`];
+          },
+        });
         $$('#ch-ans button').forEach((x) => x.addEventListener('click', () => answer(x.dataset.a)));
         $('#ch-next').addEventListener('click', next);
         $('#ch-rank').addEventListener('click', (e) => { showRank = !showRank; e.currentTarget.setAttribute('aria-pressed', String(showRank)); draw(); });
@@ -424,7 +494,10 @@ window.MOLASTRIA_PLAY_3D = (kit) => {
     return {
       init() {
         b = board('miller');
-        st = stage3d(cv, { R0: view(-0.62, 0.32), radius: 1.05, draw });
+        st = stage3d(cv, {
+          R0: view(-0.62, 0.32), radius: 1.05, draw,
+          toolbarLabel: ['晶胞视角控制', 'Unit cell view controls'],
+        });
         $$('#mi-steps [data-d]').forEach((x) => x.addEventListener('click', () => {
           if (done) return;
           const i = +x.dataset.i; mine = mine.slice(); mine[i] = Math.max(-2, Math.min(2, mine[i] + +x.dataset.d)); sync();
@@ -538,7 +611,10 @@ window.MOLASTRIA_PLAY_3D = (kit) => {
     }
     return {
       init() {
-        st = stage3d(cv, { R0: view(-0.55, 0.28), radius: 1.3, draw });
+        st = stage3d(cv, {
+          R0: view(-0.55, 0.28), radius: 1.3, draw,
+          toolbarLabel: ['Bloch 球视角控制', 'Bloch sphere view controls'],
+        });
         mark = levels($('#bl-levels'), [...LV.map((x) => noTr('span', L2(x.name))), t('自由玩')], choose, (i) => i < FREE && (got()[LV[i].id] || 0) > 0);
         $('#bl-undo').addEventListener('click', undo);
         $('#bl-reset').addEventListener('click', reset);

@@ -172,14 +172,81 @@ window.MOLASTRIA_CHEMML_DEMOS = (K, DEMOS) => {
     intro: L('在图上点一下就加一个数据点（再点它附近就删掉）。高斯过程给出的不只是一条曲线，还有每个位置的不确定度：离数据远的地方，灰带自动变宽。长度 ℓ 和噪声可以手调，也可以打开“按边际似然挑”：在一个网格上找让数据最“可信”的超参数（下图）。边际似然自动在“拟合得好”和“模型简单”之间取舍：ℓ 太短会过拟合，太长会欠拟合，两边的似然都低。', 'Click the plot to add a data point (click near one to remove it). A Gaussian process gives not just a curve but an uncertainty at every position: far from the data the grey band widens by itself. Set the length scale ℓ and noise by hand, or switch on “pick by marginal likelihood”, which searches a grid for the hyperparameters that make the data most “plausible” (lower plot). The marginal likelihood trades off “fits well” against “simple” automatically: too short an ℓ overfits, too long underfits, and both have low likelihood.'),
     ctl: [['l', L('长度 ℓ', 'Length scale ℓ'), 0.03, 1, 0.01, 0.15, (v) => v.toFixed(2)], ['noise', L('噪声标准差', 'Noise std. dev.'), 0.01, 0.5, 0.01, 0.08, (v) => v.toFixed(2)]],
     chk: [['auto', L('按边际似然挑 ℓ 和噪声', 'Pick ℓ and noise by marginal likelihood'), false], ['truth', L('画真函数（虚线）', 'Show the true function (dashed)'), true]],
-    state: () => ({ pts: GP_SETS.many.map((p) => p.slice()) }),
+    state: () => ({ pts: GP_SETS.many.map((p) => p.slice()), cx: 0.5, cy: 0, showCur: false }),
     btn: [[L('18 个点', '18 points'), { pts: GP_SETS.many.map((p) => p.slice()) }], [L('中间有空缺', 'A gap in the middle'), { pts: GP_SETS.gap.map((p) => p.slice()) }], [L('只有 4 个点', 'Only 4 points'), { pts: GP_SETS.few.map((p) => p.slice()) }]],
     act: [[L('清空', 'Clear'), (s) => { s.pts = []; }]],
     figs: [[0.56, L('后验均值（绿）和 ±2σ 的区间（灰）。点图加点。', 'Posterior mean (green) and the ±2σ band (grey). Click to add points.')], [0.34, L('对数边际似然 log p(y | ℓ) 随 ℓ 的变化（噪声取当前值）；红点是现在用的 ℓ。', 'Log marginal likelihood log p(y | ℓ) against ℓ (noise at its current value); the red dot is the ℓ in use.')]],
     note: L('核是高斯核，信号方差 1，y 不做标准化（真函数的幅度约 1）。“按边际似然挑”是在 13 个 ℓ × 5 个噪声的网格上取最大，不是梯度优化。后验：μ(x) = kᵀ(K + σ²I)⁻¹y，σ²(x) = k(x, x) − kᵀ(K + σ²I)⁻¹k，用 Cholesky 分解算。灰带只包括函数本身的不确定度，不包括测量噪声。', 'Gaussian kernel, signal variance 1, y not standardised (the true function has amplitude about 1). “Pick by marginal likelihood” takes the maximum over a grid of 13 ℓ × 5 noise values, not gradient optimisation. Posterior: μ(x) = kᵀ(K + σ²I)⁻¹y, σ²(x) = k(x, x) − kᵀ(K + σ²I)⁻¹k, computed with a Cholesky factorisation. The grey band is the uncertainty of the function only, not of the measurement noise.'),
     draw(s, [cv, cv2], c) {
       cv.classList.add('cml-click');
-      cv.onpointerdown = (e) => { const [x, y] = toData(cv, e, GPX, GPY); if (x < 0 || x > 1 || y < GPY[0] || y > GPY[1]) return; const near = s.pts.findIndex(([px, py]) => Math.abs(px - x) < 0.02 && Math.abs(py - y) < 0.15); if (near >= 0) s.pts.splice(near, 1); else if (s.pts.length < 60) s.pts.push([x, y]); s.redraw(); };
+      const clampX = (v) => Math.max(GPX[0], Math.min(GPX[1], Math.round(v * 100) / 100));
+      const clampY = (v) => Math.max(GPY[0], Math.min(GPY[1], Math.round(v * 100) / 100));
+      const findNear = (x, y, tx, ty) => {
+        let best = -1, bd = Infinity;
+        s.pts.forEach(([px, py], i) => {
+          if (Math.abs(px - x) < tx && Math.abs(py - y) < ty) {
+            const d = ((px - x) / tx) ** 2 + ((py - y) / ty) ** 2;
+            if (d < bd) { bd = d; best = i; }
+          }
+        });
+        return best;
+      };
+      const curStatus = (prefix) => {
+        const base = L(`光标 (${fix(s.cx, 2)}, ${fix(s.cy, 2)})，共 ${s.pts.length} 个数据点`, `Cursor (${fix(s.cx, 2)}, ${fix(s.cy, 2)}), ${s.pts.length} data points`);
+        return prefix ? `${prefix}${L('；', '; ')}${base}` : base;
+      };
+      const moveCur = (dx, dy, e) => {
+        const mult = e?.shiftKey ? 2.5 : 1;
+        s.cx = clampX(s.cx + dx * mult);
+        s.cy = clampY(s.cy + dy * mult);
+        s.showCur = true;
+        s.redraw();
+        const near = findNear(s.cx, s.cy, 0.035, 0.22);
+        return near >= 0
+          ? curStatus(L('已对准已有数据点，按确认可删除', 'On existing point, activate to remove'))
+          : curStatus();
+      };
+      const toggleCur = () => {
+        s.showCur = true;
+        const near = findNear(s.cx, s.cy, 0.035, 0.22);
+        let msg;
+        if (near >= 0) {
+          s.pts.splice(near, 1);
+          msg = curStatus(L('已删除数据点', 'Removed data point'));
+        } else if (s.pts.length < 60) {
+          s.pts.push([s.cx, s.cy]);
+          msg = curStatus(L('已添加数据点', 'Added data point'));
+        } else {
+          msg = curStatus(L('已达最多 60 个数据点', 'Maximum 60 data points reached'));
+        }
+        s.redraw();
+        return msg;
+      };
+      const ctl = window.MolAstriaWidgets?.canvasControls(cv, {
+        mode: 'point',
+        compact: true,
+        toolbarLabel: ['数据点编辑控制', 'Data point editor controls'],
+        onLeft: (e) => moveCur(-0.04, 0, e),
+        onRight: (e) => moveCur(0.04, 0, e),
+        onUp: (e) => moveCur(0, 0.2, e),
+        onDown: (e) => moveCur(0, -0.2, e),
+        onActivate: toggleCur,
+        onClear: () => { s.pts = []; s.redraw(); return curStatus(L('已清空所有数据点', 'Cleared all data points')); },
+        getStatus: () => curStatus(),
+      });
+      if (!cv.dataset.gpFocus) {
+        cv.dataset.gpFocus = '1';
+        cv.addEventListener('focus', () => { if (!s.showCur) { s.showCur = true; s.redraw(); } });
+      }
+      cv.onpointerdown = (e) => {
+        const [x, y] = toData(cv, e, GPX, GPY);
+        if (x < 0 || x > 1 || y < GPY[0] || y > GPY[1]) return;
+        s.cx = clampX(x); s.cy = clampY(y);
+        const near = s.pts.findIndex(([px, py]) => Math.abs(px - x) < 0.02 && Math.abs(py - y) < 0.15);
+        if (near >= 0) { s.pts.splice(near, 1); ctl?.announce(curStatus(L('已删除数据点', 'Removed data point'))); }
+        else if (s.pts.length < 60) { s.pts.push([x, y]); ctl?.announce(curStatus(L('已添加数据点', 'Added data point'))); }
+        s.redraw();
+      };
       let l = s.l, nz = s.noise;
       const X = s.pts.map(([x]) => [x]), Y = s.pts.map(([, y]) => y);
       if (s.auto && s.pts.length >= 2) { let best = -Infinity; for (const ll of M.L_GRID) for (const n2 of [0.01, 0.03, 0.08, 0.15, 0.3]) { const g = M.gpFit(X, Y, { type: 'rbf', l: ll, s2: 1 }, n2 * n2); if (g.lml > best) { best = g.lml; l = ll; nz = n2; } } }
@@ -189,7 +256,19 @@ window.MOLASTRIA_CHEMML_DEMOS = (K, DEMOS) => {
         { xs, ys: mu.map((m, i) => m + 2 * sd[i]), color: c.muted, width: 1, alpha: 0.6 }, { xs, ys: mu.map((m, i) => m - 2 * sd[i]), color: c.muted, width: 1, alpha: 0.6 },
         ...(s.truth ? [{ xs, ys: xs.map(M.truth1), color: c.ink2, dash: [5, 4], width: 1.4 }] : []),
         { xs, ys: mu, color: c.accent, width: 2.6 }, { xs: s.pts.map((p) => p[0]), ys: Y, dots: 4, color: c.gold }],
-        after: ({ ctx, X: Xp, Y: Yp }) => { ctx.fillStyle = c.muted; ctx.globalAlpha = 0.16; ctx.beginPath(); xs.forEach((x, i) => (i ? ctx.lineTo(Xp(x), Yp(mu[i] + 2 * sd[i])) : ctx.moveTo(Xp(x), Yp(mu[i] + 2 * sd[i])))); for (let i = xs.length - 1; i >= 0; i--) ctx.lineTo(Xp(xs[i]), Yp(mu[i] - 2 * sd[i])); ctx.closePath(); ctx.fill(); ctx.globalAlpha = 1; } });
+        after: ({ ctx, X: Xp, Y: Yp }) => {
+          ctx.fillStyle = c.muted; ctx.globalAlpha = 0.16; ctx.beginPath(); xs.forEach((x, i) => (i ? ctx.lineTo(Xp(x), Yp(mu[i] + 2 * sd[i])) : ctx.moveTo(Xp(x), Yp(mu[i] + 2 * sd[i])))); for (let i = xs.length - 1; i >= 0; i--) ctx.lineTo(Xp(xs[i]), Yp(mu[i] - 2 * sd[i])); ctx.closePath(); ctx.fill(); ctx.globalAlpha = 1;
+          if (s.showCur) {
+            const px = Xp(s.cx), py = Yp(s.cy);
+            ctx.save();
+            ctx.strokeStyle = c.danger; ctx.lineWidth = 1.2; ctx.setLineDash([4, 3]);
+            ctx.beginPath(); ctx.moveTo(px, Yp(GPY[1])); ctx.lineTo(px, Yp(GPY[0])); ctx.moveTo(Xp(GPX[0]), py); ctx.lineTo(Xp(GPX[1]), py); ctx.stroke();
+            ctx.setLineDash([]);
+            ctx.lineWidth = 2.2; ctx.beginPath(); ctx.arc(px, py, 7, 0, 2 * Math.PI); ctx.stroke();
+            ctx.fillStyle = c.danger; ctx.beginPath(); ctx.arc(px, py, 2.2, 0, 2 * Math.PI); ctx.fill();
+            ctx.restore();
+          }
+        } });
       const ls = lin(Math.log10(0.03), 0, 60).map((v) => 10 ** v), lm = s.pts.length ? ls.map((ll) => M.gpFit(X, Y, { type: 'rbf', l: ll, s2: 1 }, nz * nz).lml) : ls.map(() => 0);
       plot(cv2, { x: [Math.log10(0.03), 0], logx: true, xt: [-1.5, -1, -0.5, 0], xf: (t) => fix(10 ** t, 2), y: [Math.min(...lm) - 1, Math.max(...lm) + 1], xl: L('长度 ℓ', 'length scale ℓ'), yl: 'log p', series: [{ xs: ls, ys: lm, color: c.info, width: 2.2 }], marks: [{ x: l, y: g.lml, color: c.danger }] });
       const err = M.rmse(mu, xs.map(M.truth1));
@@ -458,6 +537,18 @@ window.MOLASTRIA_CHEMML_DEMOS = (K, DEMOS) => {
     draw(s, [cv, box], c) {
       const SC = window.MOLASTRIA_CHEMML_SCOPE, MC = window.MOLASTRIA_CHEMML_MAP_CORE, D = window.MOLASTRIA_CHEMML_MAP_DATA;
       if (!D || !MC) {
+        window.MolAstriaWidgets?.canvasControls(cv, {
+          mode: 'select',
+          compact: true,
+          toolbarLabel: ['分子选择控制', 'Molecule selection controls'],
+          onPrev: () => {},
+          onNext: () => {},
+          onLeft: () => {},
+          onRight: () => {},
+          onUp: () => {},
+          onDown: () => {},
+          onReset: () => {},
+        });
         const { ctx, w, h } = fit(cv); ctx.fillStyle = c.muted; ctx.font = font(13); ctx.textAlign = 'center';
         ctx.fillText(s.dataErr ? L('数据没载入（需要联网）', 'The data did not load (network needed)') : L('正在载入 284 个分子……', 'Loading 284 molecules…'), w / 2, h / 2);
         if (SC && !s.dataWait) { s.dataWait = true; SC.loadData().then(() => s.redraw(), () => { s.dataErr = true; s.redraw(); }); }
@@ -486,6 +577,49 @@ window.MOLASTRIA_CHEMML_DEMOS = (K, DEMOS) => {
           for (const i of order) { const [px, py] = s.hit[i], col = colourOf(i); ctx.beginPath(); if (R.P.test.has(i)) { ctx.strokeStyle = col; ctx.lineWidth = 1.8; ctx.arc(px, py, 4.6, 0, 2 * Math.PI); ctx.stroke(); } else { ctx.fillStyle = col; ctx.globalAlpha = 0.85; ctx.arc(px, py, 3.4, 0, 2 * Math.PI); ctx.fill(); ctx.globalAlpha = 1; } }
           const [sx, sy] = s.hit[s.pick] || [0, 0]; ctx.strokeStyle = c.gold; ctx.lineWidth = 3; ctx.beginPath(); ctx.arc(sx, sy, 9, 0, 2 * Math.PI); ctx.stroke();
         } });
+      const scopeStatus = () => {
+        const mm = D.mols[s.pick], ff = D.fam[mm.f] || ['', ''], u = T[0] === 'gap' ? ' eV' : T[0] === 'dip' ? ' D' : '';
+        const setLab = R.P.test.has(s.pick) ? L('测试集', 'test') : L('训练集', 'train');
+        return L(
+          `分子 ${s.pick + 1}/${D.mols.length}：${mm.s}（${ff[0]}，${setLab}，${T[1]} ${fix(y[s.pick], 2)}${u}）`,
+          `Molecule ${s.pick + 1}/${D.mols.length}: ${mm.s} (${ff[1]}, ${setLab}, ${T[1]} ${fix(y[s.pick], 2)}${u})`
+        );
+      };
+      const selectMol = (idx) => {
+        const n = D.mols.length;
+        s.pick = ((idx % n) + n) % n;
+        s.scope?.select(s.pick);
+        s.redraw();
+        return scopeStatus();
+      };
+      const stepMol = (dx, dy) => {
+        const curPt = xy[s.pick];
+        let best = -1, bestScore = Infinity;
+        for (let i = 0; i < xy.length; i++) {
+          if (i === s.pick) continue;
+          const vx = xy[i][0] - curPt[0], vy = xy[i][1] - curPt[1];
+          const proj = vx * dx + vy * dy;
+          if (proj <= 1e-9) continue;
+          const perp = Math.abs(vx * dy - vy * dx);
+          const score = proj + 2.5 * perp;
+          if (score < bestScore) { bestScore = score; best = i; }
+        }
+        return selectMol(best >= 0 ? best : s.pick + (dx + dy >= 0 ? 1 : -1));
+      };
+      s._scopeStatus = scopeStatus;
+      window.MolAstriaWidgets?.canvasControls(cv, {
+        mode: 'select',
+        compact: true,
+        toolbarLabel: ['分子选择控制', 'Molecule selection controls'],
+        onPrev: () => selectMol(s.pick - 1),
+        onNext: () => selectMol(s.pick + 1),
+        onLeft: () => stepMol(-1, 0),
+        onRight: () => stepMol(1, 0),
+        onUp: () => stepMol(0, 1),
+        onDown: () => stepMol(0, -1),
+        onReset: () => selectMol(0),
+        getStatus: scopeStatus,
+      });
       if (!cv.dataset.bound) {
         cv.dataset.bound = '1'; cv.style.cursor = 'pointer';
         cv.addEventListener('click', (e) => {
@@ -494,6 +628,7 @@ window.MOLASTRIA_CHEMML_DEMOS = (K, DEMOS) => {
           let best = -1, bd = 14 * 14; s.hit.forEach(([hx, hy], i) => { const d = (hx - px) ** 2 + (hy - py) ** 2; if (d < bd) { bd = d; best = i; } });
           if (best < 0) return;
           s.pick = best; s.scope?.select(best); s.redraw();
+          cv._mwCanvasCtl?.announce(s._scopeStatus?.());
         });
       }
       // Chemiscope：按了按钮才载入；划分、种子或目标变了就按新的性质重建一次，坐标轴和颜色只改设置

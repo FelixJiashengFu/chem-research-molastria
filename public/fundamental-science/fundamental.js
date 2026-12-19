@@ -326,7 +326,8 @@
   $('#c-nh3').addEventListener('click', () => { for (const [id, val] of Object.entries(NH3)) $(`#${id}`).value = val; cohDraw(); });
 
   // ── 演示 3：圆锥交叉与 Berry 相位 ───────────────────────────────────────
-  const view = { az: -0.75, el: 0.5 };
+  const VIEW0 = { az: -0.75, el: 0.5 };
+  const view = { ...VIEW0 };
   function ciParams() {
     const v = (id) => Number($(`#${id}`).value);
     const p = { kappa: v('b-kappa'), lam: v('b-lam'), delta: v('b-delta'), k: 1 }, loop = { cx: v('b-cx'), cy: v('b-cy'), r: v('b-r') };
@@ -411,17 +412,27 @@
     plot($('#b-transport'), { x0: 0, x1: 360, y0: -1.05, y1: 1.05, xt: [0, 90, 180, 270, 360], yt: [-1, 0, 1], xf: (t) => `${t}°`, yf: (t) => t, xl: en ? 'angle along the loop' : '沿环路的角度', yl: en ? 'component' : '分量', series });
   }
   bind(['b-kappa', 'b-lam', 'b-delta', 'b-cx', 'b-cy', 'b-r'], ciDraw);
-  // 拖动或用方向键旋转视角
+  // 拖动、方向键或单点按钮旋转视角
   const surf = $('#b-surface');
-  surf.tabIndex = 0;
   let drag = null;
   surf.addEventListener('pointerdown', (e) => { drag = [e.clientX, e.clientY, view.az, view.el]; surf.setPointerCapture(e.pointerId); });
   surf.addEventListener('pointermove', (e) => { if (!drag) return; view.az = drag[2] + (e.clientX - drag[0]) * 0.01; view.el = Math.max(0.08, Math.min(1.4, drag[3] + (e.clientY - drag[1]) * 0.01)); requestAnimationFrame(ciDraw); });
   surf.addEventListener('pointerup', () => { drag = null; });
-  surf.addEventListener('keydown', (e) => {
-    const d = { ArrowLeft: [-0.1, 0], ArrowRight: [0.1, 0], ArrowUp: [0, -0.08], ArrowDown: [0, 0.08] }[e.key];
-    if (!d) return;
-    e.preventDefault(); view.az += d[0]; view.el = Math.max(0.08, Math.min(1.4, view.el + d[1])); ciDraw();
+  const surfStatus = () => {
+    const azDeg = Math.round((((view.az * 180) / Math.PI) % 360 + 360) % 360);
+    const elDeg = Math.round((view.el * 180) / Math.PI);
+    return [`视角：方位 ${azDeg}°，俯仰 ${elDeg}°`, `View: azimuth ${azDeg}°, elevation ${elDeg}°`];
+  };
+  window.MolAstriaWidgets?.canvasControls(surf, {
+    mode: 'rotate',
+    compact: true,
+    toolbarLabel: ['势能面视角控制', 'Surface view controls'],
+    onLeft: (e) => { view.az -= e?.shiftKey ? 0.3 : 0.15; ciDraw(); },
+    onRight: (e) => { view.az += e?.shiftKey ? 0.3 : 0.15; ciDraw(); },
+    onUp: (e) => { view.el = Math.max(0.08, Math.min(1.4, view.el - (e?.shiftKey ? 0.2 : 0.1))); ciDraw(); },
+    onDown: (e) => { view.el = Math.max(0.08, Math.min(1.4, view.el + (e?.shiftKey ? 0.2 : 0.1))); ciDraw(); },
+    onReset: () => { view.az = VIEW0.az; view.el = VIEW0.el; ciDraw(); },
+    getStatus: surfStatus,
   });
 
   // ── 启动、重绘 ──────────────────────────────────────────────────────────
