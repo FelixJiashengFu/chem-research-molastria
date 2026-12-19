@@ -95,4 +95,5 @@ svg.lg-plan{display:block;max-width:100%;height:auto;margin:0 auto;overflow:visi
   .lg-pulse{animation:none;opacity:.4}
   .lg-pbox,.lg-ke,.lg-kn circle,.lg-kn text{transition:none}
 }
+:root[data-motion="off"] .lg-pulse{opacity:.4}
 /* ==== learn-graph.js 的 SVG 样式 · END ===================================== */
