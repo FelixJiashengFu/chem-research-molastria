@@ -289,7 +289,7 @@ def _load_record(record_id: str):
 
 
 def _load_records(record_ids: list[str]):
-    """批量加载记录：单次查缓存 → 本地分片 → 并行联网 → 单次写缓存，保持输入顺序。"""
+    """批量加载记录：单次查缓存 → 批量查本地分片 → 并行联网 → 单次写缓存，保持输入顺序。"""
     from chemdb_agent.adapters import local_catalog
     from chemdb_agent.schema import UnifiedRecord
 
@@ -298,17 +298,22 @@ def _load_records(record_ids: list[str]):
         return []
     cached = _cache().get_many([f"record:{rid}" for rid in ids])
     loaded: dict[str, Any] = {}
-    missing: list[str] = []
+    cache_misses: list[str] = []
     for rid in ids:
         hit = cached.get(f"record:{rid}")
         if hit is not None:
             loaded[rid] = UnifiedRecord.model_validate(hit)
-            continue
-        local = local_catalog.get(DATA_DIR, rid)
-        if local is not None:
-            loaded[rid] = local
         else:
-            missing.append(rid)
+            cache_misses.append(rid)
+    missing: list[str] = []
+    if cache_misses:
+        local_hits = local_catalog.get_many(DATA_DIR, cache_misses)
+        for rid in cache_misses:
+            local = local_hits.get(rid)
+            if local is not None:
+                loaded[rid] = local
+            else:
+                missing.append(rid)
     if missing:
         results = _run_sources({rid: functools.partial(_fetch_record, rid) for rid in missing})
         fetched = []
