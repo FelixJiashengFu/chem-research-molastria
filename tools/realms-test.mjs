@@ -158,6 +158,7 @@ test('accessibility: #pr-graph uses role="group" and canvasControls upgrades rol
       nodeType: 1,
       dataset: {},
       className: '',
+      classList: { add() {}, remove() {} },
       textContent: '',
       hidden: false,
       childNodes: [],
@@ -190,7 +191,7 @@ test('accessibility: #pr-graph uses role="group" and canvasControls upgrades rol
     SVGElement: class {},
   };
   vm.runInNewContext(readFileSync(new URL('../public/shared-widgets.js', import.meta.url), 'utf8'), wbox);
-  const { canvasControls } = wbox.window.MolAstriaWidgets;
+  const { canvasControls, semanticAction } = wbox.window.MolAstriaWidgets;
 
   // Interactive SVG with role="img" and focusable children is upgraded to role="group" when role is omitted.
   const interactiveSvg = makeEl('svg', { attrs: { role: 'img' }, hasFocusable: true });
@@ -206,5 +207,24 @@ test('accessibility: #pr-graph uses role="group" and canvasControls upgrades rol
   const explicitSvg = makeEl('svg', { attrs: { role: 'img' }, hasFocusable: false });
   canvasControls(explicitSvg, { role: 'group', onLeft: () => {} });
   assert.equal(explicitSvg.getAttribute('role'), 'group', 'applies explicit role: "group" even before children are added');
+
+  // semanticAction upgrades ancestor role="img" to role="group" while leaving unrelated elements unchanged.
+  const wrapperDiv = makeEl('div', { attrs: { role: 'region' } });
+  const flowSvg = makeEl('svg', { attrs: { role: 'img' } });
+  flowSvg.parentNode = wrapperDiv;
+  const nodeGroup = makeEl('g');
+  nodeGroup.parentNode = flowSvg;
+  const siblingCanvas = makeEl('canvas', { attrs: { role: 'img' } });
+  siblingCanvas.parentNode = wrapperDiv;
+  semanticAction(nodeGroup, { label: ['步骤', 'Step'], onActivate: () => {} });
+  assert.equal(nodeGroup.getAttribute('role'), 'button', 'semanticAction assigns role="button" to the target node');
+  assert.equal(flowSvg.getAttribute('role'), 'group', 'semanticAction upgrades ancestor <svg role="img"> to role="group"');
+  assert.equal(wrapperDiv.getAttribute('role'), 'region', 'semanticAction preserves non-img ancestor roles');
+  assert.equal(siblingCanvas.getAttribute('role'), 'img', 'semanticAction leaves non-ancestor role="img" elements unchanged');
+
+  // semanticAction safely handles detached elements without closest() or parentElement.
+  const detachedNode = makeEl('g');
+  semanticAction(detachedNode, { label: ['孤立节点', 'Detached node'] });
+  assert.equal(detachedNode.getAttribute('role'), 'button', 'semanticAction handles detached elements without throwing');
 });
 
