@@ -7312,5 +7312,8 @@
  "最近 30 天做了什么": "Last 30 days by activity",
  "各栏目": "By section",
  "连续天数和本周目标": "Streak and weekly goal",
- "每周学几天": "Study days per week"
+ "每周学几天": "Study days per week",
+ "切换窗口宽度": "Cycle drawer width",
+ "切换窗口宽度（当前 {0} px）": "Cycle drawer width (current: {0} px)",
+ "窗口宽度已调整为 {0} px": "Drawer width set to {0} px"
 }
