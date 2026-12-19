@@ -34,6 +34,58 @@ function themeable(css: string) {
 let css = await Deno.readTextFile(`${site}style.css`);
 const autoRules = css.split("@media (prefers-color-scheme: dark)").length - 1;
 css = themeable(css);
+// MolAstria WCAG 2.2 accessibility patches: focus-ring token, :focus-visible (including .switch), 320px reflow, and reduced motion.
+const cssPatches: Array<[string, string, string]> = [
+  [
+    "  --accent-soft: #f3e1d4;",
+    "  --accent-soft: #f3e1d4;\n  --focus-ring: var(--accent);",
+    ":root --accent-soft token",
+  ],
+  [
+    'input[type="text"], input[type="number"], input[type="time"], select, textarea {\n  background: var(--panel); border: 1px solid var(--line-strong); border-radius: 4px; padding: 7px 10px; outline: none; min-width: 0;\n}\ninput:focus, select:focus, textarea:focus { border-color: var(--accent); box-shadow: 0 0 0 3px var(--accent-soft); }',
+    'input[type="text"], input[type="number"], input[type="time"], select, textarea {\n  background: var(--panel); border: 1px solid var(--line-strong); border-radius: 4px; padding: 7px 10px; min-width: 0;\n}\n:is(a, button, input, select, textarea, summary, [tabindex]):focus-visible { outline: 2px solid var(--focus-ring); outline-offset: 2px; }\ninput:focus-visible, select:focus-visible, textarea:focus-visible { border-color: var(--focus-ring); }',
+    "input/select/textarea focus suppression rule",
+  ],
+  [
+    ".switch input:checked + span::after { transform: translateX(18px); }",
+    ".switch input:checked + span::after { transform: translateX(18px); }\n.switch input:focus-visible + span { outline: 2px solid var(--focus-ring); outline-offset: 2px; }",
+    ".switch checked rule",
+  ],
+  [
+    ".grid { display: grid; grid-template-columns: repeat(auto-fill, minmax(300px, 1fr)); gap: 14px; }",
+    ".grid { display: grid; grid-template-columns: repeat(auto-fill, minmax(min(300px, 100%), 1fr)); gap: 14px; }",
+    ".grid responsive column rule",
+  ],
+];
+for (const [before, after, label] of cssPatches) {
+  if (!css.includes(before)) throw new Error(`style.css: expected ${label} changed; update tools/vendor-radar.ts`);
+  css = css.replace(before, after);
+}
+for (const hook of [".dot.busy", ".spinner", ".toast", ".searchbar .srcrow", '.field .ctl input[type="text"]']) {
+  if (!css.includes(hook)) throw new Error(`style.css: expected ${hook} hook changed; update tools/vendor-radar.ts`);
+}
+css = css.trimEnd() + `\n
+@media (max-width: 640px) {
+  .searchbar { grid-template-columns: minmax(0, 1fr); }
+  .searchbar .srcrow { flex-wrap: wrap; }
+  .field .ctl input[type="text"] { min-width: 0; }
+  .strip .grow { min-width: 0; }
+  .card { min-width: 0; }
+  .card .foot { flex-wrap: wrap; }
+}
+
+@media (prefers-reduced-motion: reduce) {
+  .dot.busy, .spinner, .toast { animation: none; }
+  .switch span, .switch span::after, .paper, .job .bar span { transition: none; }
+}
+:root[data-motion="off"] .dot.busy,
+:root[data-motion="off"] .spinner,
+:root[data-motion="off"] .toast { animation: none; }
+:root[data-motion="off"] .switch span,
+:root[data-motion="off"] .switch span::after,
+:root[data-motion="off"] .paper,
+:root[data-motion="off"] .job .bar span { transition: none; }
+`;
 await Deno.writeTextFile(`${out}style.css`, `/* Copied from PreprintRadar by tools/vendor-radar.ts; dark rules also follow MolAstria's data-theme. */\n${css}`);
 
 // The per-source colours are written into a <style> at run time with the same media query.
@@ -47,6 +99,29 @@ app = app.replaceAll("esc(s.interpreted)", "esc(ops(s.interpreted))").replaceAll
 app = app.replace(/^(async function api\()/m, `${OPS}$1`);
 // "收藏" is both the Save button and the list's name; call the list 我的收藏 so English can say Save / My saved papers.
 app = app.replace('["saved", "star", "收藏"]', '["saved", "star", "我的收藏"]').replace("<h1>收藏</h1>", "<h1>我的收藏</h1>");
+// Route toast() through MolAstria shared live regions (public/shared-live.js) with a local ARIA fallback.
+const TOAST_ORIG = `function toast(msg, err = false) {
+  const el = document.createElement("div");
+  el.className = "toast" + (err ? " err" : "");
+  el.textContent = msg;
+  $("#toasts").append(el);
+  setTimeout(() => el.remove(), err ? 6500 : 3200);
+}`;
+const TOAST_PATCHED = `function toast(msg, err = false) {
+  const el = document.createElement("div");
+  el.className = "toast" + (err ? " err" : "");
+  el.textContent = msg;
+  if (window.MolAstriaWidgets?.announce) {
+    window.MolAstriaWidgets.announce(msg, err ? "assertive" : "polite");
+  } else {
+    el.setAttribute?.("role", err ? "alert" : "status");
+    el.setAttribute?.("aria-live", err ? "assertive" : "polite");
+  }
+  $("#toasts").append(el);
+  setTimeout(() => el.remove(), err ? 6500 : 3200);
+}`;
+if (!app.includes(TOAST_ORIG)) throw new Error("app.js: toast() implementation changed; update tools/vendor-radar.ts");
+app = app.replace(TOAST_ORIG, TOAST_PATCHED);
 // Ensure external anchor sinks in app.js only emit http:/https: URLs (and blob: for locally generated j.output).
 if (!app.includes("function safeHttpUrl(")) {
   const URL_GUARDS = `function safeHttpUrl(raw) {
@@ -122,8 +197,11 @@ for (const f of ["icon.svg", "assets/icon.png"]) await Deno.copyFile(`${site}${f
 
 // The radar's own page, minus its standalone SEO head and the crawler text inside <main>.
 const html = await Deno.readTextFile(`${site}index.html`);
-const body = /<body>([\s\S]*)<\/body>/.exec(html)?.[1].replace(/<main id="main">[\s\S]*?<\/main>/, '<main id="main"></main>');
+let body = /<body>([\s\S]*)<\/body>/.exec(html)?.[1].replace(/<main id="main">[\s\S]*?<\/main>/, '<main id="main"></main>');
 if (!body?.includes('id="nav"')) throw new Error("index.html: unexpected layout; update tools/vendor-radar.ts");
+const JOBS_ORIG = '<div id="jobs" class="jobs"></div>';
+if (!body.includes(JOBS_ORIG)) throw new Error("index.html: expected #jobs container changed; update tools/vendor-radar.ts");
+body = body.replace(JOBS_ORIG, '<div id="jobs" class="jobs" aria-live="polite"></div>');
 const version = /"softwareVersion":"([^"]+)"/.exec(html)?.[1] ?? "";
 await Deno.writeTextFile(`${out}index.html`, `<!doctype html>
 <html lang="zh-CN">
@@ -133,9 +211,10 @@ await Deno.writeTextFile(`${out}index.html`, `<!doctype html>
   <meta name="robots" content="noindex">
   <title>预印本雷达 · MolAstria</title>
   <!-- 预印本雷达 PreprintRadar ${version} (https://github.com/FelixJiashengFu/PreprintRadar), copied by tools/vendor-radar.ts -->
-  <script>try{var d=document.documentElement,s=localStorage,t=s.getItem("chemhub-theme"),l=(location.search.match(/[?&]lang=(en|zh)/)||[])[1]||s.getItem("chemhub-lang");if(t==="dark"||t==="light")d.dataset.theme=t;if(l==="en"){d.lang="en";d.dataset.i18n="pending";setTimeout(function(){delete d.dataset.i18n},3000);if(!window.__CHEM_LOCATION__&&!window.CHEMHUB_I18N_EN){var u=["../../i18n/en-core.js","../../i18n/en-radar.js"],a=window.__CHEM_I18N_SCRIPTS__=[];u.forEach(function(p){var i=document.createElement("script");i.async=true;i.src=p;i.onload=function(){i.__ok=1};i.onerror=function(){i.__err=1};a.push(i);document.head.appendChild(i)});window.__CHEM_I18N_SCRIPT__=a[0]}}}catch(e){}</script>
+  <script>try{var d=document.documentElement,s=localStorage,t=s.getItem("chemhub-theme"),l=(location.search.match(/[?&]lang=(en|zh)/)||[])[1]||s.getItem("chemhub-lang");if(t==="dark"||t==="light")d.dataset.theme=t;var m=s.getItem("molastria-motion");if(m==="off"||(!m&&window.matchMedia&&matchMedia("(prefers-reduced-motion:reduce)").matches))d.dataset.motion="off";if(l==="en"){d.lang="en";d.dataset.i18n="pending";setTimeout(function(){delete d.dataset.i18n},3000);if(!window.__CHEM_LOCATION__&&!window.CHEMHUB_I18N_EN){var u=["../../i18n/en-core.js","../../i18n/en-radar.js"],a=window.__CHEM_I18N_SCRIPTS__=[];u.forEach(function(p){var i=document.createElement("script");i.async=true;i.src=p;i.onload=function(){i.__ok=1};i.onerror=function(){i.__err=1};a.push(i);document.head.appendChild(i)});window.__CHEM_I18N_SCRIPT__=a[0]}}}catch(e){}</script>
   <style>:root[data-i18n=pending] body{visibility:hidden}</style>
   <script src="../../i18n.js" defer></script>
+  <script src="../../shared-live.js" defer></script>
   <link rel="icon" href="assets/icon.png">
   <link rel="stylesheet" href="style.css">
 </head>

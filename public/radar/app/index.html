@@ -6,9 +6,10 @@
   <meta name="robots" content="noindex">
   <title>预印本雷达 · MolAstria</title>
   <!-- 预印本雷达 PreprintRadar 1.1.0 (https://github.com/FelixJiashengFu/PreprintRadar), copied by tools/vendor-radar.ts -->
-  <script>try{var d=document.documentElement,s=localStorage,t=s.getItem("chemhub-theme"),l=(location.search.match(/[?&]lang=(en|zh)/)||[])[1]||s.getItem("chemhub-lang");if(t==="dark"||t==="light")d.dataset.theme=t;if(l==="en"){d.lang="en";d.dataset.i18n="pending";setTimeout(function(){delete d.dataset.i18n},3000);if(!window.__CHEM_LOCATION__&&!window.CHEMHUB_I18N_EN){var u=["../../i18n/en-core.js","../../i18n/en-radar.js"],a=window.__CHEM_I18N_SCRIPTS__=[];u.forEach(function(p){var i=document.createElement("script");i.async=true;i.src=p;i.onload=function(){i.__ok=1};i.onerror=function(){i.__err=1};a.push(i);document.head.appendChild(i)});window.__CHEM_I18N_SCRIPT__=a[0]}}}catch(e){}</script>
+  <script>try{var d=document.documentElement,s=localStorage,t=s.getItem("chemhub-theme"),l=(location.search.match(/[?&]lang=(en|zh)/)||[])[1]||s.getItem("chemhub-lang");if(t==="dark"||t==="light")d.dataset.theme=t;var m=s.getItem("molastria-motion");if(m==="off"||(!m&&window.matchMedia&&matchMedia("(prefers-reduced-motion:reduce)").matches))d.dataset.motion="off";if(l==="en"){d.lang="en";d.dataset.i18n="pending";setTimeout(function(){delete d.dataset.i18n},3000);if(!window.__CHEM_LOCATION__&&!window.CHEMHUB_I18N_EN){var u=["../../i18n/en-core.js","../../i18n/en-radar.js"],a=window.__CHEM_I18N_SCRIPTS__=[];u.forEach(function(p){var i=document.createElement("script");i.async=true;i.src=p;i.onload=function(){i.__ok=1};i.onerror=function(){i.__err=1};a.push(i);document.head.appendChild(i)});window.__CHEM_I18N_SCRIPT__=a[0]}}}catch(e){}</script>
   <style>:root[data-i18n=pending] body{visibility:hidden}</style>
   <script src="../../i18n.js" defer></script>
+  <script src="../../shared-live.js" defer></script>
   <link rel="icon" href="assets/icon.png">
   <link rel="stylesheet" href="style.css">
 </head>
@@ -25,7 +26,7 @@
     <main id="main"></main>
   </div>
   <div id="selbar" class="selbar" hidden></div>
-  <div id="jobs" class="jobs"></div>
+  <div id="jobs" class="jobs" aria-live="polite"></div>
   <div id="toasts" class="toasts"></div>
   <div id="modal" class="modal" hidden></div>
   <script src="radar-web.js"></script>
