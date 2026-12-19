@@ -381,6 +381,11 @@
     if (label != null) el.setAttribute('aria-label', pickLabel(label));
     if (pressed != null) el.setAttribute('aria-pressed', String(!!pressed));
     el.classList.add('mw-action');
+    for (let anc = el.parentElement || el.parentNode; anc; anc = anc.parentElement || anc.parentNode) {
+      if (typeof anc.getAttribute === 'function' && typeof anc.setAttribute === 'function' && anc.getAttribute('role') === 'img') {
+        anc.setAttribute('role', 'group');
+      }
+    }
 
     el._mwActionHandler = onActivate;
     if (!el._mwActionBound) {
