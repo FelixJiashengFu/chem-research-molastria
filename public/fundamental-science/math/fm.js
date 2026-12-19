@@ -406,7 +406,7 @@
 
   $('#fm-foot').innerHTML = `<strong>${L('MolAstria · 数学基础与探索', 'MolAstria · Mathematical Foundations & Exploration')}</strong>
     <p>${L('讲解、大纲和练习由 MolAstria 编写；书目与视频只收录核对过、真实存在的条目，不代表作者或平台认可本站。', 'Explanations, outlines and exercises are written by MolAstria; the lists contain only entries we checked and that exist, and imply no endorsement by authors or platforms.')}</p>
-    <p><a href="../index.html">${L('返回进一步基础科学发现', 'Back to Advancing Fundamental Science')}</a> · <a href="../index.html#fs-lab">${L('交互式理论实验室', 'Interactive theory lab')}</a> · <a href="../../qchem/index.html#lab">${L('浏览器里的量子化学计算器', 'Quantum chemistry calculator in the browser')}</a> · <a href="#fm-h1">${L('回到顶部', 'Back to top')} <i class="ico-ext ico-up" aria-hidden="true"></i></a></p>`;
+    <nav class="fs-foot-links" aria-label="${L('相关栏目', 'Related sections')}"><ul><li><a href="../index.html">${L('返回进一步基础科学发现', 'Back to Advancing Fundamental Science')}</a></li><li><a href="../index.html#fs-lab">${L('交互式理论实验室', 'Interactive theory lab')}</a></li><li><a href="../../qchem/index.html#lab">${L('浏览器里的量子化学计算器', 'Quantum chemistry calculator in the browser')}</a></li><li><a href="#fm-h1">${L('回到顶部', 'Back to top')} <i class="ico-ext ico-up" aria-hidden="true"></i></a></li></ul></nav>`;
 
   // ── 地址 ──────────────────────────────────────────────────────────────
   const fromHash = () => { const h = location.hash.slice(1); if (h.startsWith('m-') && selectSubject(h.slice(2))) setTimeout(() => $('#fm-subjects').scrollIntoView({ block: 'start' }), 60); };

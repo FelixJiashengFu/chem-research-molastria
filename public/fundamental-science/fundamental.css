@@ -204,6 +204,10 @@ math:not([display=block]){max-width:100%;overflow-x:auto;overflow-y:hidden;verti
 .fs-foot{padding:34px 0 46px;margin-top:24px;border-top:1px solid var(--line);font-size:13px;color:var(--muted)}
 .fs-foot strong{color:var(--ink)}
 .fs-foot p{margin:6px 0 0}
+.fs-foot-links{margin-top:10px}
+.fs-foot-links ul{list-style:none;margin:0;padding:0;display:flex;flex-wrap:wrap;gap:var(--target-gap-y,8px) var(--target-gap-x,8px)}
+.fs-foot-links li{display:flex}
+.fs-foot-links a{display:inline-flex;align-items:center;justify-content:center;gap:4px;min-height:var(--target-min,24px);min-width:var(--target-min,24px);padding:2px 4px;line-height:1.35;text-underline-offset:3px}
 
 @media (max-width:980px){
   .fs-demo-body{grid-template-columns:1fr}

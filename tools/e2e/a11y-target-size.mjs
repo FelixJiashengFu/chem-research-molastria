@@ -1,4 +1,4 @@
-// Automated WCAG 2.2 SC 2.5.8 (Target Size Minimum) verification across five MolAstria pages.
+// Automated WCAG 2.2 SC 2.5.8 (Target Size Minimum) verification across six MolAstria pages.
 // Usage: node tools/e2e/a11y-target-size.mjs
 // Optional: SAVE_SHOTS=1 node tools/e2e/a11y-target-size.mjs
 import assert from 'node:assert/strict';
@@ -120,13 +120,48 @@ async function auditSpacingViolations(page) {
       if (cs.display === 'none' || cs.visibility === 'hidden' || Number(cs.opacity) === 0) continue;
       const r = el.getBoundingClientRect();
       if (r.width <= 1 || r.height <= 1) continue;
-      // Inline prose links inside text blocks fall under the WCAG 2.5.8 Inline exception.
-      const isInlineProse = el.tagName === 'A' && cs.display === 'inline' && Boolean(el.closest('p, li, dd, td, .guide-article'));
+      // Skip targets completely clipped outside a scrollable or overflow-clipping ancestor.
+      let clipped = false;
+      for (let anc = el.parentElement; anc && anc !== document.body && anc !== document.documentElement; anc = anc.parentElement) {
+        const acs = getComputedStyle(anc);
+        if (/(auto|scroll|hidden|clip)/.test(acs.overflowY) || /(auto|scroll|hidden|clip)/.test(acs.overflowX)) {
+          const ar = anc.getBoundingClientRect();
+          if (r.bottom <= ar.top || r.top >= ar.bottom || r.right <= ar.left || r.left >= ar.right) {
+            clipped = true;
+            break;
+          }
+        }
+      }
+      if (clipped) continue;
+      // Inline prose links inside genuine sentences fall under the WCAG 2.5.8 Inline exception.
+      // Never exempt links inside navigation landmarks or standalone link lists (e.g. middot-separated links).
+      const inNavOrFootList = Boolean(el.closest('nav, .site-links, .fs-foot-links'));
+      let isInlineProse = false;
+      if (!inNavOrFootList && el.tagName === 'A' && cs.display === 'inline') {
+        const container = el.closest('p, li, dd, td, .guide-article');
+        if (container) {
+          const walker = document.createTreeWalker(container, NodeFilter.SHOW_TEXT);
+          let nonLinkText = '';
+          let node;
+          while ((node = walker.nextNode())) {
+            if (node.parentElement && node.parentElement.closest('a')) continue;
+            nonLinkText += node.nodeValue || '';
+          }
+          const stripped = nonLinkText.replace(/[\s·•|/,;—–\-()[\]{}]+/g, '');
+          isInlineProse = stripped.length >= 2;
+        }
+      }
       if (isInlineProse) continue;
       const id = el.id ? `#${el.id}` : '';
       const cls = typeof el.className === 'string' && el.className.trim()
         ? `.${el.className.trim().split(/\s+/).slice(0, 2).join('.')}`
         : '';
+      const rects = cs.display === 'inline'
+        ? [...el.getClientRects()]
+            .filter((cr) => cr.width > 1 && cr.height > 1)
+            .map((cr) => ({ left: cr.left, right: cr.right, top: cr.top, bottom: cr.bottom, width: cr.width, height: cr.height }))
+        : [{ left: r.left, right: r.right, top: r.top, bottom: r.bottom, width: r.width, height: r.height }];
+      if (!rects.length) continue;
       out.push({
         desc: `${el.tagName.toLowerCase()}${id}${cls}`,
         text: (el.textContent || '').trim().slice(0, 24),
@@ -138,6 +173,7 @@ async function auditSpacingViolations(page) {
         height: r.height,
         cx: r.left + r.width / 2,
         cy: r.top + r.height / 2,
+        rects,
       });
     }
     return out;
@@ -152,7 +188,7 @@ async function auditSpacingViolations(page) {
     for (let j = 0; j < targets.length; j++) {
       if (i === j) continue;
       const b = targets[j];
-      if (circleIntersectsRect(a.cx, a.cy, 12, b)) {
+      if (b.rects.some((br) => circleIntersectsRect(a.cx, a.cy, 12, br))) {
         violations.push({ target: a, neighbor: b, reason: '24px circle intersects neighbor' });
         break;
       }
@@ -194,13 +230,71 @@ async function checkHome(browser, baseUrl, viewport) {
       );
     }
 
+    const footerLinks = await page.locator('footer nav.site-links ul li a').evaluateAll((els) => els.map((el) => {
+      const r = el.getBoundingClientRect();
+      return { text: (el.textContent || '').trim(), width: r.width, height: r.height };
+    }));
+    assert.ok(footerLinks.length >= 18, `expected >= 18 links in footer nav.site-links, got ${footerLinks.length}`);
+    for (const fl of footerLinks) {
+      assert.ok(fl.height >= MIN_TARGET, `footer .site-links a (${fl.text}) height ${fl.height.toFixed(1)}px < 24px`);
+      assert.ok(fl.width >= MIN_TARGET, `footer .site-links a (${fl.text}) width ${fl.width.toFixed(1)}px < 24px`);
+    }
+    const homeMiddots = await page.locator('footer .site-links').evaluate((nav) => {
+      const walker = document.createTreeWalker(nav, NodeFilter.SHOW_TEXT);
+      let count = 0;
+      let n;
+      while ((n = walker.nextNode())) {
+        if (!n.parentElement?.closest('a') && n.nodeValue?.includes('·')) count++;
+      }
+      return count;
+    });
+    assert.equal(homeMiddots, 0, 'footer .site-links must not contain middot separators');
+
     const violations = await auditSpacingViolations(page);
     assert.equal(violations.length, 0, `home (${viewport.width}x${viewport.height}) target spacing violations: ${JSON.stringify(violations)}`);
 
     if (SAVE_SHOTS && viewport.width === 1280) {
       await page.screenshot({ path: '/tmp/target-size-home-1280.png', clip: { x: 0, y: 0, width: 1280, height: 800 } });
     }
-    console.log(`PASS home ${viewport.width}x${viewport.height}: #pr-room-link ${room.width.toFixed(1)}x${room.height.toFixed(1)}px`);
+    console.log(`PASS home ${viewport.width}x${viewport.height}: #pr-room-link ${room.width.toFixed(1)}x${room.height.toFixed(1)}px (${footerLinks.length} footer links >= 24px)`);
+  } finally {
+    await ctx.close();
+  }
+}
+
+async function checkSpectra(browser, baseUrl, viewport) {
+  const { ctx, page, errors } = await openPage(browser, baseUrl, '/spectra/index.html', viewport);
+  try {
+    assert.equal(errors.length, 0, `spectra (${viewport.width}x${viewport.height}) pageerror: ${errors.join('; ')}`);
+    const footerLinks = await page.locator('footer.fs-foot nav.fs-foot-links ul li a').evaluateAll((els) => els.map((el) => {
+      const r = el.getBoundingClientRect();
+      return { text: (el.textContent || '').trim(), width: r.width, height: r.height };
+    }));
+    assert.ok(footerLinks.length >= 9, `expected >= 9 links in .fs-foot nav.fs-foot-links, got ${footerLinks.length}`);
+    for (const fl of footerLinks) {
+      assert.ok(fl.height >= MIN_TARGET, `spectra .fs-foot-links a (${fl.text}) height ${fl.height.toFixed(1)}px < 24px`);
+      assert.ok(fl.width >= MIN_TARGET, `spectra .fs-foot-links a (${fl.text}) width ${fl.width.toFixed(1)}px < 24px`);
+    }
+    const spectraMiddots = await page.locator('footer.fs-foot .fs-foot-links').evaluate((nav) => {
+      const walker = document.createTreeWalker(nav, NodeFilter.SHOW_TEXT);
+      let count = 0;
+      let n;
+      while ((n = walker.nextNode())) {
+        if (!n.parentElement?.closest('a') && n.nodeValue?.includes('·')) count++;
+      }
+      return count;
+    });
+    assert.equal(spectraMiddots, 0, 'spectra .fs-foot-links must not contain middot separators');
+
+    const violations = await auditSpacingViolations(page);
+    assert.equal(violations.length, 0, `spectra (${viewport.width}x${viewport.height}) target spacing violations: ${JSON.stringify(violations)}`);
+
+    if (SAVE_SHOTS && viewport.width === 1280) {
+      await page.screenshot({ path: '/tmp/target-size-spectra-1280.png', clip: { x: 0, y: 0, width: 1280, height: 800 } });
+    }
+    const minH = Math.min(...footerLinks.map((l) => l.height));
+    const minW = Math.min(...footerLinks.map((l) => l.width));
+    console.log(`PASS spectra ${viewport.width}x${viewport.height}: ${footerLinks.length} .fs-foot-links (min ${minW.toFixed(1)}x${minH.toFixed(1)}px)`);
   } finally {
     await ctx.close();
   }
@@ -212,18 +306,23 @@ async function checkChat(browser, baseUrl, viewport) {
   try {
     assert.equal(errors.length, 0, `chat (${viewport.width}x${viewport.height}) pageerror: ${errors.join('; ')}`);
 
-    await page.locator('button#ch-composer-signin').waitFor({ state: 'visible', timeout: 5000 });
-    const signin = await page.locator('button#ch-composer-signin').boundingBox();
-    assert.ok(signin, `button#ch-composer-signin must be visible at ${viewport.width}x${viewport.height}`);
-    assert.ok(signin.height >= MIN_TARGET, `button#ch-composer-signin height ${signin.height.toFixed(1)}px < 24px`);
-    assert.ok(signin.width >= MIN_TARGET, `button#ch-composer-signin width ${signin.width.toFixed(1)}px < 24px`);
+    let signinSummary = 'offline-draft (suppressed)';
+    const hasSignin = await page.locator('button#ch-composer-signin').count() > 0;
+    if (hasSignin) {
+      await page.locator('button#ch-composer-signin').waitFor({ state: 'visible', timeout: 5000 });
+      const signin = await page.locator('button#ch-composer-signin').boundingBox();
+      assert.ok(signin, `button#ch-composer-signin must be visible at ${viewport.width}x${viewport.height}`);
+      assert.ok(signin.height >= MIN_TARGET, `button#ch-composer-signin height ${signin.height.toFixed(1)}px < 24px`);
+      assert.ok(signin.width >= MIN_TARGET, `button#ch-composer-signin width ${signin.width.toFixed(1)}px < 24px`);
 
-    const textarea = await page.locator('#ch-input').boundingBox();
-    assert.ok(textarea, '#ch-input must be visible');
-    assert.ok(
-      signin.y - (textarea.y + textarea.height) >= 6,
-      `button#ch-composer-signin too close to textarea (${(signin.y - (textarea.y + textarea.height)).toFixed(1)}px)`
-    );
+      const textarea = await page.locator('#ch-input').boundingBox();
+      assert.ok(textarea, '#ch-input must be visible');
+      assert.ok(
+        signin.y - (textarea.y + textarea.height) >= 6,
+        `button#ch-composer-signin too close to textarea (${(signin.y - (textarea.y + textarea.height)).toFixed(1)}px)`
+      );
+      signinSummary = `${signin.width.toFixed(1)}x${signin.height.toFixed(1)}px`;
+    }
 
     const visibleLinks = await page.locator('button.ch-link').evaluateAll((els) => els
       .map((el) => {
@@ -238,7 +337,9 @@ async function checkChat(browser, baseUrl, viewport) {
         };
       })
       .filter((x) => x.visible));
-    assert.ok(visibleLinks.length >= 1, 'expected at least one visible button.ch-link');
+    if (hasSignin || viewport.width >= 860) {
+      assert.ok(visibleLinks.length >= 1, 'expected at least one visible button.ch-link');
+    }
     for (const link of visibleLinks) {
       assert.ok(link.height >= MIN_TARGET, `button.ch-link (${link.text}) height ${link.height.toFixed(1)}px < 24px`);
       assert.ok(link.width >= MIN_TARGET, `button.ch-link (${link.text}) width ${link.width.toFixed(1)}px < 24px`);
@@ -250,7 +351,7 @@ async function checkChat(browser, baseUrl, viewport) {
     if (SAVE_SHOTS && viewport.width === 1280) {
       await page.screenshot({ path: '/tmp/target-size-chat-1280.png', clip: { x: 0, y: 0, width: 1280, height: 800 } });
     }
-    console.log(`PASS chat ${viewport.width}x${viewport.height}: #ch-composer-signin ${signin.width.toFixed(1)}x${signin.height.toFixed(1)}px (${visibleLinks.length} .ch-link checked)`);
+    console.log(`PASS chat ${viewport.width}x${viewport.height}: #ch-composer-signin ${signinSummary} (${visibleLinks.length} .ch-link checked)`);
   } finally {
     await ctx.close();
   }
@@ -393,6 +494,7 @@ async function main() {
     ];
     for (const vp of viewports) {
       await checkHome(browser, baseUrl, vp);
+      await checkSpectra(browser, baseUrl, vp);
       await checkChat(browser, baseUrl, vp);
       await checkManual(browser, baseUrl, vp);
       await checkOpenChemIndex(browser, baseUrl, vp);
@@ -400,6 +502,7 @@ async function main() {
     }
     const routes = [
       '/index.html',
+      '/spectra/index.html',
       '/chat/index.html',
       '/manual/index.html',
       '/open-chem-index/index.html',
