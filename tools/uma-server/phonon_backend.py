@@ -20,10 +20,12 @@ import json
 import math
 import os
 from pathlib import Path
+import queue
 import re
 import subprocess
 import sys
 import tempfile
+import threading
 import warnings
 
 import numpy as np
@@ -173,10 +175,8 @@ def _phonopy(atoms, supercell, distance):
     return ph
 
 
-def prepare(p, elements=None):
-    """Checks a job's params before it is queued and builds what the run starts from:
-    {atoms (standardised conventional cell), symmetry, supercell, n_supercell, n_displacements}.
-    elements: the symbols the calculator takes (EMT: its seven metals), or None for any."""
+def _prepare(p, elements=None):
+    """Checks a job's params before it is queued and builds (prep, phonopy_instance)."""
     if p.get("preset"):
         atoms, source = preset_atoms(p["preset"]), f"preset {p['preset']}"
     else:
@@ -203,8 +203,184 @@ def prepare(p, elements=None):
     if n_disp > MAX_DISPLACEMENTS:
         raise PhononError(f"{sym['international']} with this cell needs {n_disp} displaced supercells; at most "
                           f"{MAX_DISPLACEMENTS} (a crystal with more symmetry, or fewer atoms in the cell)")
-    return {"atoms": std, "symmetry": sym, "supercell": sc, "n_supercell": n_super, "n_displacements": n_disp,
+    prep = {"atoms": std, "symmetry": sym, "supercell": sc, "n_supercell": n_super, "n_displacements": n_disp,
             "source": source, "formula": std.get_chemical_formula("hill", empirical=True)}
+    return prep, ph
+
+
+def prepare(p, elements=None):
+    """Checks a job's params before it is queued and builds what the run starts from:
+    {atoms (standardised conventional cell), symmetry, supercell, n_supercell, n_displacements}.
+    elements: the symbols the calculator takes (EMT: its seven metals), or None for any."""
+    return _prepare(p, elements)[0]
+
+
+def _serialize_prep(prep):
+    atoms = prep["atoms"]
+    return {
+        "atoms": {
+            "numbers": [int(n) for n in atoms.numbers],
+            "cell": np.asarray(atoms.cell[:], dtype=float).tolist(),
+            "scaled_positions": np.asarray(atoms.get_scaled_positions(), dtype=float).tolist(),
+        },
+        "symmetry": prep["symmetry"],
+        "supercell": prep["supercell"],
+        "n_supercell": prep["n_supercell"],
+        "n_displacements": prep["n_displacements"],
+        "source": prep["source"],
+        "formula": prep["formula"],
+    }
+
+
+def _worker_env():
+    env = {k: os.environ[k] for k in ("PATH", "SystemRoot", "WINDIR", "TEMP", "TMP", "HOME",
+                                     "USERPROFILE", "APPDATA", "LOCALAPPDATA") if k in os.environ}
+    env.update(CUDA_VISIBLE_DEVICES="", HF_HUB_OFFLINE="1", OMP_NUM_THREADS="1",
+               OPENBLAS_NUM_THREADS="1", MKL_NUM_THREADS="1", NUMEXPR_NUM_THREADS="1")
+    return env
+
+
+class PhononPrepareWorker:
+    """Persistent isolated JSON-lines worker for phonon preflight; restarted automatically on crash or timeout."""
+
+    def __init__(self, python=None, timeout=PREPARE_TIMEOUT):
+        self.python = python or sys.executable
+        self.timeout = timeout
+        self.proc = None
+        self.lines = None
+        self._workdir = None
+        self._lock = threading.Lock()
+
+    def _start_locked(self):
+        workdir = tempfile.TemporaryDirectory(prefix="molastria-phonon-prep-")
+        try:
+            proc = subprocess.Popen(
+                [str(Path(self.python).absolute()), "-I", "-X", "utf8", str(Path(__file__).resolve()), "--worker"],
+                stdin=subprocess.PIPE, stdout=subprocess.PIPE, stderr=subprocess.DEVNULL,
+                env=_worker_env(), cwd=workdir.name, text=True, encoding="utf-8", bufsize=1,
+            )
+        except OSError:
+            workdir.cleanup()
+            raise PhononError("crystal preparation failed; check the structure and try again") from None
+        lines = queue.Queue()
+
+        def read():
+            try:
+                for line in proc.stdout:
+                    lines.put(line)
+            except (OSError, ValueError):
+                pass
+            finally:
+                lines.put(None)
+
+        threading.Thread(target=read, daemon=True).start()
+        self._workdir = workdir
+        self.proc = proc
+        self.lines = lines
+
+    def _kill_locked(self):
+        proc, self.proc, self.lines = self.proc, None, None
+        workdir, self._workdir = self._workdir, None
+        if proc is not None:
+            try:
+                proc.kill()
+            except OSError:
+                pass
+            try:
+                proc.wait(timeout=10)
+            except (OSError, subprocess.TimeoutExpired):
+                pass
+            for stream in (proc.stdin, proc.stdout):
+                if stream is not None:
+                    try:
+                        stream.close()
+                    except OSError:
+                        pass
+        if workdir is not None:
+            try:
+                workdir.cleanup()
+            except OSError:
+                pass
+
+    def _release_locked(self):
+        proc, self.proc, self.lines = self.proc, None, None
+        workdir, self._workdir = self._workdir, None
+        if proc is not None:
+            if proc.stdin is not None:
+                try:
+                    proc.stdin.close()
+                except OSError:
+                    pass
+            try:
+                proc.wait(timeout=12)
+            except subprocess.TimeoutExpired:
+                try:
+                    proc.kill()
+                except OSError:
+                    pass
+                try:
+                    proc.wait(timeout=10)
+                except (OSError, subprocess.TimeoutExpired):
+                    pass
+            if proc.stdout is not None:
+                try:
+                    proc.stdout.close()
+                except OSError:
+                    pass
+        if workdir is not None:
+            try:
+                workdir.cleanup()
+            except OSError:
+                pass
+
+    def release(self):
+        """Close stdin for a clean worker exit, falling back to kill, and remove its temp directory."""
+        with self._lock:
+            self._release_locked()
+
+    close = release
+
+    def __enter__(self):
+        return self
+
+    def __exit__(self, *exc):
+        self.close()
+
+    def prepare(self, p, elements=None, timeout=None):
+        """Validate crystal params in the persistent isolated worker and return serialized preflight data."""
+        t = self.timeout if timeout is None else timeout
+        if not self.python or not math.isfinite(t) or t <= 0:
+            raise PhononError("crystal preparation is unavailable or out of time")
+        payload = {"params": p, "elements": sorted(elements) if elements is not None else None}
+        with self._lock:
+            if self.proc is None or self.proc.poll() is not None:
+                if self.proc is not None or self._workdir is not None:
+                    self._kill_locked()
+                self._start_locked()
+            try:
+                self.proc.stdin.write(json.dumps(payload) + "\n")
+                self.proc.stdin.flush()
+            except (OSError, ValueError):
+                self._kill_locked()
+                raise PhononError("crystal preparation failed; check the structure and try again") from None
+            try:
+                line = self.lines.get(timeout=t)
+            except queue.Empty:
+                self._kill_locked()
+                raise PhononError("crystal preparation exceeded its time limit; try a smaller or simpler cell") from None
+            if line is None:
+                self._kill_locked()
+                raise PhononError("crystal preparation failed; check the structure and try again")
+            try:
+                reply = json.loads(line)
+            except ValueError:
+                self._kill_locked()
+                raise PhononError("crystal preparation failed; check the structure and try again") from None
+        if "input_error" in reply:
+            raise PhononError(reply["input_error"])
+        if "result" not in reply:
+            raise PhononError("crystal preparation failed; check the structure and try again")
+        return reply["result"]
 
 
 def prepare_isolated(p, elements=None, python=None, timeout=PREPARE_TIMEOUT):
@@ -212,10 +388,7 @@ def prepare_isolated(p, elements=None, python=None, timeout=PREPARE_TIMEOUT):
     py = python or sys.executable
     if not py or not math.isfinite(timeout) or timeout <= 0:
         raise PhononError("crystal preparation is unavailable or out of time")
-    env = {k: os.environ[k] for k in ("PATH", "SystemRoot", "WINDIR", "TEMP", "TMP", "HOME",
-                                     "USERPROFILE", "APPDATA", "LOCALAPPDATA") if k in os.environ}
-    env.update(CUDA_VISIBLE_DEVICES="", HF_HUB_OFFLINE="1", OMP_NUM_THREADS="1",
-               OPENBLAS_NUM_THREADS="1", MKL_NUM_THREADS="1", NUMEXPR_NUM_THREADS="1")
+    env = _worker_env()
     payload = {"params": p, "elements": sorted(elements) if elements is not None else None}
     try:
         with tempfile.TemporaryDirectory(prefix="molastria-phonon-prep-") as work:
@@ -278,11 +451,23 @@ def _poscar(atoms, comment):
     return comment[:70] + "\n" + buf.getvalue().split("\n", 1)[1]
 
 
-def run_phonon(p, calc_for, budget, label="", elements=None):
+def run_phonon(p, calc_for, budget, label="", elements=None, prep=None):
     """The whole job; p holds the checked params (job_params in server.py), calc_for(symbols) gives the ASE calculator
     (one instance, used for every cell). Returns the result's fields."""
-    prep = prepare(p, elements)
-    atoms, sc = prep["atoms"], prep["supercell"]
+    from ase import Atoms
+
+    ph = None
+    if prep is None:
+        prep, ph = _prepare(p, elements)
+        atoms = prep["atoms"]
+    else:
+        atoms_data = prep["atoms"]
+        if isinstance(atoms_data, dict):
+            atoms = Atoms(numbers=atoms_data["numbers"], cell=atoms_data["cell"],
+                          scaled_positions=atoms_data["scaled_positions"], pbc=True)
+        else:
+            atoms = atoms_data
+    sc = prep["supercell"]
     calc = calc_for(atoms.get_chemical_symbols())
     out = {"method": "spglib standardised conventional cell -> phonopy finite displacements (symmetry-reduced, "
                      "residual forces subtracted) -> force constants -> seekpath band path, Gamma-centred mesh DOS",
@@ -293,12 +478,12 @@ def run_phonon(p, calc_for, budget, label="", elements=None):
     budget.progress(0, total, "symmetry")
     if p.get("relax", True):
         atoms, out["relax"] = _relax(atoms, calc, budget)
+        ph = None
         budget.progress(1, total, "relaxed")
     out["lattice"] = _lattice(atoms)
     out["poscar"] = _poscar(atoms, f"{prep['formula']} {label}".strip())
-    from ase import Atoms
-
-    ph = _phonopy(atoms, sc, out["displacement_a"])
+    if ph is None:
+        ph = _phonopy(atoms, sc, out["displacement_a"])
 
     def forces(cell):
         at = Atoms(cell.symbols, cell=np.array(cell.cell), scaled_positions=cell.scaled_positions, pbc=True)
@@ -385,6 +570,22 @@ def toy_calculator(atoms_symbols):
 
 def _main():
     protocol, sys.stdout = sys.stdout, sys.stderr
+    if "--worker" in sys.argv[1:]:
+        for line in sys.stdin:
+            line = line.strip()
+            if not line:
+                continue
+            try:
+                request = json.loads(line)
+                prep = prepare(request["params"], request.get("elements"))
+                message = {"result": _serialize_prep(prep)}
+            except PhononError as e:
+                message = {"input_error": str(e)}
+            except Exception:  # noqa: BLE001 - never leak host paths or internal tracebacks
+                message = {"error": True}
+            protocol.write(json.dumps(message, allow_nan=False) + "\n")
+            protocol.flush()
+        return
     request = json.load(sys.stdin)
     try:
         prep = prepare(request["params"], request.get("elements"))
