@@ -7,6 +7,7 @@ import assert from 'node:assert/strict';
 import fs from 'node:fs';
 import path from 'node:path';
 import crypto from 'node:crypto';
+import vm from 'node:vm';
 import { execFileSync, spawnSync } from 'node:child_process';
 import { createRequire } from 'node:module';
 import { fileURLToPath } from 'node:url';
@@ -494,4 +495,349 @@ test('key 不进云同步、不进项目存档：只存在 molastria-paper-keys�
   // key 只从 vault 读出来交给 request() 和学术检索的 x-api-key，不写进项目（S）和导出
   assert.ok(!/S\.(keys|key|s2)\b/.test(app), '项目存档里没有 key');
   assert.ok(/credentials: 'omit'/.test(app) && /referrerPolicy: 'no-referrer'/.test(app), '请求不带 cookie 和来源页');
+});
+
+// ── 投稿体检：联网引用核对（短路、并发池、无重复 OpenAlex、取消）──────────────
+function createVirtualClock() {
+  let now = 0, seq = 0;
+  const timers = new Map();
+  const api = {
+    now: () => now,
+    setTimeout(fn, ms = 0) {
+      const id = ++seq;
+      timers.set(id, { at: now + Math.max(0, Number(ms) || 0), fn });
+      return id;
+    },
+    clearTimeout(id) { timers.delete(id); },
+    async step() {
+      await new Promise((r) => setImmediate(r));
+      if (!timers.size) return false;
+      let nextId = null, nextAt = Infinity;
+      for (const [id, t] of timers) if (t.at < nextAt) { nextAt = t.at; nextId = id; }
+      const t = timers.get(nextId);
+      timers.delete(nextId);
+      now = Math.max(now, t.at);
+      t.fn();
+      await new Promise((r) => setImmediate(r));
+      return true;
+    },
+    async flush(maxSteps = 50000) {
+      let steps = 0;
+      while (steps++ < maxSteps && await api.step()) {}
+    },
+  };
+  return api;
+}
+
+function mountPaperAudit({ fetchImpl, clock }) {
+  const makeEl = (tag) => {
+    const el = {
+      nodeType: 1, tagName: String(tag).toUpperCase(), className: '', textContent: '', value: '', hidden: false, disabled: false,
+      classList: { add() {}, remove() {}, toggle() {}, contains() { return false; } },
+      dataset: {}, attrs: {}, children: [], listeners: {},
+      setAttribute(k, v) { this.attrs[k] = String(v); if (k === 'id') this.id = String(v); if (k === 'disabled') this.disabled = true; },
+      getAttribute(k) { return this.attrs[k] ?? null; },
+      addEventListener(type, fn) { (this.listeners[type] = this.listeners[type] || []).push(fn); },
+      click() { for (const fn of this.listeners.click || []) fn({ target: this, preventDefault() {} }); },
+      append(...nodes) { for (const n of nodes) if (n != null && n !== false) this.children.push(typeof n === 'string' ? { nodeType: 3, textContent: n } : n); },
+      replaceChildren(...nodes) { this.children = []; this.append(...nodes); },
+      scrollIntoView() {},
+      querySelectorAll(sel) {
+        const out = [];
+        const match = (n) => {
+          if (n.nodeType !== 1) return false;
+          if (sel.startsWith('.')) return n.className.split(/\s+/).includes(sel.slice(1));
+          if (sel.startsWith('#')) return n.id === sel.slice(1);
+          return n.tagName === sel.toUpperCase();
+        };
+        const walk = (n) => { for (const c of n.children || []) { if (match(c)) out.push(c); walk(c); } };
+        walk(this);
+        return out;
+      },
+      querySelector(sel) { return this.querySelectorAll(sel)[0] || null; },
+    };
+    return el;
+  };
+  const textOf = (n) => {
+    if (!n) return '';
+    if (n.nodeType === 3) return n.textContent || '';
+    if (n.children && n.children.length) return n.children.map(textOf).join('');
+    return n.textContent || '';
+  };
+  const appEl = makeEl('main');
+  appEl.id = 'po';
+  const doc = {
+    documentElement: { lang: 'en' },
+    body: makeEl('body'),
+    getElementById: (id) => (id === 'po' ? appEl : null),
+    createElement: makeEl,
+    createTextNode: (s) => ({ nodeType: 3, textContent: String(s) }),
+  };
+  const store = () => { const m = new Map(); return { getItem: (k) => m.get(k) ?? null, setItem: (k, v) => m.set(k, String(v)), removeItem: (k) => m.delete(k) }; };
+  const FakeDate = clock ? class extends Date { static now() { return clock.now(); } } : Date;
+  let capturedA = null;
+  const ctx = {
+    window: null, self: null, document: doc, console, URL, AbortController, DOMException, Promise, Map, Set, Array, Object, Number, String, Boolean, Math, JSON, RegExp, Error, Uint8Array, Uint32Array, TextEncoder, TextDecoder,
+    Date: FakeDate,
+    setTimeout: clock ? clock.setTimeout : setTimeout,
+    clearTimeout: clock ? clock.clearTimeout : clearTimeout,
+    performance: { now: () => (clock ? clock.now() : performance.now()) },
+    location: { hash: '#audit', origin: 'http://localhost' },
+    history: { replaceState() {} },
+    addEventListener() {},
+    removeEventListener() {},
+    localStorage: store(),
+    sessionStorage: store(),
+    fetch: fetchImpl,
+    MolAstriaPaper: P,
+    MolAstriaPaperFlow: W,
+    MolAstriaPaperAudit: A,
+    MOLASTRIA_PAPER_PROMPTS: PROMPTS,
+    MOLASTRIA_PAPER_TEMPLATES: require(path.join(PUB, 'po-templates.js')),
+    MolAstriaWidgets: {
+      setStatus(el, msg, kind) { el.textContent = msg; el.dataset.kind = kind || ''; },
+      scrollableOutput({ text }) { const p = makeEl('pre'); p.textContent = text || ''; return p; },
+      fileBox() { return makeEl('div'); },
+      announce() {},
+    },
+  };
+  ctx.window = ctx;
+  ctx.self = ctx;
+  vm.createContext(ctx);
+  vm.runInContext(read(path.join(PUB, 'po-tabs.js')), ctx, { filename: 'po-tabs.js' });
+  const auditTab = ctx.MOLASTRIA_PO_TABS.find((t) => t.id === 'audit');
+  const origBuild = auditTab.build;
+  auditTab.build = (AObj, panel) => { capturedA = AObj; return origBuild(AObj, panel); };
+  vm.runInContext(read(path.join(PUB, 'po-app.js')), ctx, { filename: 'po-app.js' });
+  const auditBtn = appEl.querySelector('#po-t-audit');
+  auditBtn.click();
+  const auditPanel = appEl.querySelector('#po-p-audit');
+  const textareas = auditPanel.querySelectorAll('textarea');
+  const pasteIn = textareas[0], bibIn = textareas[1];
+  const findButton = (label) => auditPanel.querySelectorAll('button').find((b) => textOf(b).trim() === label);
+  return { appEl, auditPanel, pasteIn, bibIn, findButton, textOf, getA: () => capturedA };
+}
+
+test('投稿体检联网核对：120 条 DOI 命中短路、并发 > 1、无重复 OpenAlex、保序且可取消', async (t) => {
+  const makeResponse = (status, body) => ({
+    status,
+    ok: status >= 200 && status < 300,
+    async json() { return body; },
+    async text() { return typeof body === 'string' ? body : JSON.stringify(body); },
+  });
+  const delayedFetch = (clock, latencyMs, handler) => (url, init = {}) => new Promise((resolve, reject) => {
+    const sig = init.signal;
+    if (sig?.aborted) return reject(new DOMException('aborted', 'AbortError'));
+    let done = false;
+    const onAbort = () => { if (done) return; done = true; clock.clearTimeout(tid); reject(new DOMException('aborted', 'AbortError')); };
+    sig?.addEventListener('abort', onAbort, { once: true });
+    const tid = clock.setTimeout(() => {
+      if (done) return;
+      done = true;
+      sig?.removeEventListener('abort', onAbort);
+      try { resolve(handler(url, init)); } catch (e) { reject(e); }
+    }, latencyMs);
+  });
+
+  await t.test('120 DOI-verified entries short-circuit with max concurrency > 1', async () => {
+    const clock = createVirtualClock();
+    const counts = { crossrefDoi: 0, crossrefTitle: 0, openalex: 0, s2: 0, total: 0 };
+    let inFlight = 0, maxConc = 0;
+    const baseFetch = delayedFetch(clock, 300, (url, init) => {
+      assert.equal(init.referrerPolicy, 'no-referrer');
+      assert.equal(init.credentials, 'omit');
+      const u = new URL(url);
+      if (u.hostname === 'api.crossref.org' && u.pathname.startsWith('/works/')) {
+        counts.crossrefDoi++;
+        const doi = decodeURIComponent(u.pathname.slice('/works/'.length));
+        const idx = doi.split('/').pop();
+        return makeResponse(200, { message: { DOI: doi, title: [`Verified Paper ${idx}`], author: [{ given: 'Ann', family: 'Lee' }], issued: { 'date-parts': [[2023]] } } });
+      }
+      if (u.hostname === 'api.crossref.org') counts.crossrefTitle++;
+      else if (u.hostname === 'api.openalex.org') counts.openalex++;
+      else if (u.hostname === 'api.semanticscholar.org') counts.s2++;
+      return makeResponse(404, {});
+    });
+    const fetchImpl = (url, init) => {
+      counts.total++;
+      inFlight++;
+      if (inFlight > maxConc) maxConc = inFlight;
+      return baseFetch(url, init).finally(() => { inFlight--; });
+    };
+    const ui = mountPaperAudit({ fetchImpl, clock });
+    const keys = Array.from({ length: 120 }, (_, i) => `ref${String(i + 1).padStart(3, '0')}`);
+    ui.pasteIn.value = `\\documentclass{article}\\begin{document}\\cite{${keys.join(',')}}\\end{document}`;
+    ui.bibIn.value = keys.map((k, i) => `@article{${k}, title={Verified Paper ${i + 1}}, author={Lee, Ann}, year={2023}, doi={10.1000/${i + 1}}}`).join('\n');
+    ui.findButton('Check').click();
+    await clock.flush();
+    const t0 = clock.now();
+    ui.findButton('Check online that each reference is real').click();
+    await clock.flush();
+    const elapsed = clock.now() - t0;
+    assert.equal(counts.crossrefDoi, 120);
+    assert.equal(counts.crossrefTitle, 0);
+    assert.equal(counts.openalex, 0);
+    assert.equal(counts.s2, 0);
+    assert.equal(counts.total, 120);
+    assert.ok(maxConc > 1, `expected max concurrency > 1, got ${maxConc}`);
+    assert.ok(elapsed < 22000, `expected simulated elapsed < 22000ms, got ${elapsed}ms`);
+    const rows = ui.auditPanel.querySelector('tbody').querySelectorAll('tr');
+    assert.equal(rows.length, 120);
+    assert.deepEqual(rows.map((tr) => ui.textOf(tr.children[0])), keys);
+    assert.ok(rows.every((tr) => ui.textOf(tr.children[1]).trim() === 'verified'));
+  });
+
+  await t.test('120 unmatched DOI entries make 480 requests and 120 OpenAlex calls', async () => {
+    const clock = createVirtualClock();
+    const counts = { crossrefDoi: 0, crossrefTitle: 0, openalex: 0, s2: 0, total: 0 };
+    let inFlight = 0, maxConc = 0;
+    const baseFetch = delayedFetch(clock, 300, (url) => {
+      const u = new URL(url);
+      if (u.hostname === 'api.crossref.org' && u.pathname.startsWith('/works/')) { counts.crossrefDoi++; return makeResponse(404, {}); }
+      if (u.hostname === 'api.crossref.org') { counts.crossrefTitle++; return makeResponse(200, { message: { items: [] } }); }
+      if (u.hostname === 'api.openalex.org') { counts.openalex++; return makeResponse(200, { results: [] }); }
+      if (u.hostname === 'api.semanticscholar.org') { counts.s2++; return makeResponse(404, {}); }
+      throw new Error(`unexpected url ${url}`);
+    });
+    const fetchImpl = (url, init) => {
+      counts.total++;
+      inFlight++;
+      if (inFlight > maxConc) maxConc = inFlight;
+      return baseFetch(url, init).finally(() => { inFlight--; });
+    };
+    const ui = mountPaperAudit({ fetchImpl, clock });
+    const keys = Array.from({ length: 120 }, (_, i) => `miss${String(i + 1).padStart(3, '0')}`);
+    ui.pasteIn.value = `\\documentclass{article}\\begin{document}\\cite{${keys.join(',')}}\\end{document}`;
+    ui.bibIn.value = keys.map((k, i) => `@article{${k}, title={Unmatched Paper ${i + 1}}, author={Doe, Jane}, year={2024}, doi={10.9999/miss-${i + 1}}}`).join('\n');
+    ui.findButton('Check').click();
+    await clock.flush();
+    ui.findButton('Check online that each reference is real').click();
+    await clock.flush();
+    assert.equal(counts.crossrefDoi, 120);
+    assert.equal(counts.crossrefTitle, 120);
+    assert.equal(counts.openalex, 120);
+    assert.equal(counts.s2, 120);
+    assert.equal(counts.total, 480);
+    assert.ok(maxConc > 1, `expected max concurrency > 1, got ${maxConc}`);
+    const rows = ui.auditPanel.querySelector('tbody').querySelectorAll('tr');
+    assert.equal(rows.length, 120);
+    assert.deepEqual(rows.map((tr) => ui.textOf(tr.children[0])), keys);
+    assert.ok(rows.every((tr) => ui.textOf(tr.children[1]).trim() === 'not found'));
+  });
+
+  await t.test('mixed verdicts match judgeEntry and A.lookup preserves OpenAlex fallback', async () => {
+    const clock = createVirtualClock();
+    const counts = { openalex: 0, s2: 0 };
+    const fetchImpl = delayedFetch(clock, 50, (url) => {
+      const u = new URL(url);
+      if (u.hostname === 'api.crossref.org' && u.pathname.startsWith('/works/')) {
+        const doi = decodeURIComponent(u.pathname.slice('/works/'.length));
+        if (doi === '10.1/doi-only') return makeResponse(200, { message: { DOI: doi, title: ['DOI Only Record'], author: [{ given: 'A', family: 'Kim' }], issued: { 'date-parts': [[2022]] } } });
+        if (doi === '10.1/err') return makeResponse(500, {});
+        return makeResponse(404, {});
+      }
+      if (u.hostname === 'api.crossref.org') {
+        const q = u.searchParams.get('query.bibliographic') || '';
+        if (q.includes('Error Case')) return makeResponse(500, {});
+        if (q.includes('Similar Title Paper')) return makeResponse(200, { message: { items: [{ DOI: '10.1/sim', title: ['Similar Title Paper Study'], author: [{ given: 'B', family: 'Wu' }], issued: { 'date-parts': [[2021]] } }] } });
+        return makeResponse(200, { message: { items: [] } });
+      }
+      if (u.hostname === 'api.openalex.org') {
+        counts.openalex++;
+        const q = u.searchParams.get('search') || '';
+        if (q.includes('Title Only Verified') || q.includes('Fallback Lookup Title')) {
+          return makeResponse(200, { results: [{ id: 'https://openalex.org/W9', doi: 'https://doi.org/10.1/oa', display_name: q, publication_year: 2023, authorships: [{ author: { display_name: 'Ann Lee' } }] }] });
+        }
+        if (q.includes('Error Case')) return makeResponse(500, {});
+        return makeResponse(200, { results: [] });
+      }
+      if (u.hostname === 'api.semanticscholar.org') {
+        counts.s2++;
+        const q = u.searchParams.get('query') || '';
+        if (q.includes('Error Case')) return makeResponse(500, {});
+        return makeResponse(404, {});
+      }
+      throw new Error(`unexpected url ${url}`);
+    });
+    const ui = mountPaperAudit({ fetchImpl, clock });
+    ui.pasteIn.value = '\\documentclass{article}\\begin{document}\\cite{doiOnly,titleOk,simOnly,errRef,skipRef}\\end{document}';
+    ui.bibIn.value = [
+      '@article{doiOnly, author={Kim, A}, year={2022}, doi={10.1/doi-only}}',
+      '@article{titleOk, title={Title Only Verified}, author={Lee, Ann}, year={2023}}',
+      '@article{simOnly, title={Similar Title Paper}, author={Wu, B}, year={2021}}',
+      '@article{errRef, title={Error Case}, author={X, Y}, year={2020}, doi={10.1/err}}',
+      '@article{skipRef, year={2019}}',
+    ].join('\n');
+    ui.findButton('Check').click();
+    await clock.flush();
+    ui.findButton('Check online that each reference is real').click();
+    await clock.flush();
+    const rows = ui.auditPanel.querySelector('tbody').querySelectorAll('tr');
+    assert.deepEqual(rows.map((tr) => [ui.textOf(tr.children[0]), ui.textOf(tr.children[1]).trim()]), [
+      ['doiOnly', 'verified'],
+      ['titleOk', 'verified'],
+      ['simOnly', 'similar only'],
+      ['errRef', 'error'],
+      ['skipRef', 'skipped'],
+    ]);
+    // Verify A.lookup still falls back to OpenAlex after S2 miss (used by po-flow.js)
+    const oaBefore = counts.openalex, s2Before = counts.s2;
+    const p = ui.getA().lookup('Fallback Lookup Title', '');
+    await clock.flush();
+    const hit = await p;
+    assert.equal(hit?.title, 'Fallback Lookup Title');
+    assert.equal(counts.s2, s2Before + 1);
+    assert.equal(counts.openalex, oaBefore + 1);
+  });
+
+  await t.test('re-clicking checkOnline and runAll abort active runs cleanly', async () => {
+    const clock = createVirtualClock();
+    const unhandled = [];
+    const onUnhandled = (e) => unhandled.push(e);
+    process.on('unhandledRejection', onUnhandled);
+    try {
+      let abortedCount = 0;
+      const fetchImpl = (url, init = {}) => new Promise((resolve, reject) => {
+        const sig = init.signal;
+        if (sig?.aborted) { abortedCount++; return reject(new DOMException('aborted', 'AbortError')); }
+        let done = false;
+        const onAbort = () => { if (done) return; done = true; abortedCount++; clock.clearTimeout(tid); reject(new DOMException('aborted', 'AbortError')); };
+        sig?.addEventListener('abort', onAbort, { once: true });
+        const u = new URL(url);
+        const doi = decodeURIComponent(u.pathname.slice('/works/'.length));
+        const tid = clock.setTimeout(() => {
+          if (done) return;
+          done = true;
+          sig?.removeEventListener('abort', onAbort);
+          resolve(makeResponse(200, { message: { DOI: doi, title: [`Paper ${doi}`], author: [{ given: 'Ann', family: 'Lee' }], issued: { 'date-parts': [[2023]] } } }));
+        }, 500);
+      });
+      const ui = mountPaperAudit({ fetchImpl, clock });
+      const keys = Array.from({ length: 12 }, (_, i) => `k${i + 1}`);
+      ui.pasteIn.value = `\\documentclass{article}\\begin{document}\\cite{${keys.join(',')}}\\end{document}`;
+      ui.bibIn.value = keys.map((k, i) => `@article{${k}, title={Paper 10.1/${i + 1}}, author={Lee, Ann}, year={2023}, doi={10.1/${i + 1}}}`).join('\n');
+      ui.findButton('Check').click();
+      await clock.flush();
+      const onlineBtn = ui.findButton('Check online that each reference is real');
+      onlineBtn.click();
+      await clock.step();
+      // Re-click while first run has an in-flight fetch and queued slot waiters
+      onlineBtn.click();
+      await clock.flush();
+      assert.ok(abortedCount > 0, 'first run requests should be aborted on re-click');
+      const rows = ui.auditPanel.querySelector('tbody').querySelectorAll('tr');
+      assert.equal(rows.length, 12, 'only second run rows should appear, no stale duplicates');
+      assert.deepEqual(rows.map((tr) => ui.textOf(tr.children[0])), keys);
+      // Also verify re-running Check (runAll) aborts an active online check
+      const prevAborted = abortedCount;
+      ui.findButton('Check online that each reference is real').click();
+      await clock.step();
+      ui.findButton('Check').click();
+      await clock.flush();
+      assert.ok(abortedCount > prevAborted, 'runAll should abort active checkOnline');
+      assert.equal(unhandled.length, 0, `unexpected unhandled rejections: ${unhandled.join(', ')}`);
+    } finally {
+      process.off('unhandledRejection', onUnhandled);
+    }
+  });
 });
