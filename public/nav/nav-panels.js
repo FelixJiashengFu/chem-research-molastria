@@ -1294,7 +1294,7 @@
       },
       onJumpClick: () => {
         opener = jumpBtn;
-        if (isOpen() && document.activeElement === findIn) closeMenu();
+        if (isOpen()) closeMenu();
         else openMenu(getCompact() ? null : activeGroup(), { search: true });
       },
       onShortcutK: (prevActive) => {
