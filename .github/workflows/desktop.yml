@@ -14,6 +14,24 @@ permissions:
   contents: read
 
 jobs:
+  check-glib:
+    runs-on: ubuntu-latest
+    timeout-minutes: 12
+    steps:
+      - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1
+        with:
+          persist-credentials: false
+      - uses: dtolnay/rust-toolchain@e3de266d830a87de7ef0d2a8fd0427848d6e58f1
+        with:
+          toolchain: stable
+      - name: Check desktop lock and optimized GLib string iteration
+        run: |
+          if ! pkg-config --exists glib-2.0 gio-2.0; then
+            sudo apt-get update
+            sudo apt-get install -y --no-install-recommends libglib2.0-dev pkg-config
+          fi
+          python3 tools/desktop-glib-test.py --exercise
+
   build:
     permissions:
       contents: read
@@ -94,7 +112,7 @@ jobs:
           path: out/*
 
   release:
-    needs: build
+    needs: [build, check-glib]
     runs-on: ubuntu-latest
     permissions:
       contents: write

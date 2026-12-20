@@ -80,13 +80,17 @@ npx wrangler d1 execute molastria --remote --command "SELECT week, sent, count(*
 
 ## 发布桌面版
 
+先核对最新正式标签，以下示例中的版本号需替换为尚未使用的新版本。Windows 和 macOS 共用仓库中的更新公钥，版本从标签注入。不要修改公钥或覆盖已发布的标签。
+
+桌面端升级依赖后执行 `python tools/desktop-glib-test.py`（Python 3.11+）。发布时，Ubuntu 会用锁定的 `glib` 版本运行优化构建，验证正向、反向和跳步迭代。此检查针对 [RUSTSEC-2024-0429](https://rustsec.org/advisories/RUSTSEC-2024-0429.html)，覆盖 Cargo.lock 中跨平台解析进来的 GTK 依赖。升级 Tauri 时一并检查对话框插件、构建工具和 npm CLI 的兼容性。
+
 ```bash
 git fetch origin --tags
 git tag -a desktop-v0.2.22 -m "Desktop 0.2.22: 这个版本改了什么" origin/main
 git -c credential.helper= -c "credential.helper=!gh auth git-credential" push origin desktop-v0.2.22
 ```
 
-版本号来自标签。CI 大约 6–8 分钟。打包的网页不是直接取 `public/`：Tauri 每次构建前运行 `desktop/stage-web.mjs`，把 `public/` 复制到 `desktop/web/` 并去掉 App 里用不到的部分（目前是 `watch/` 视频导览，约 95 MB）。以后往 `public/` 放大文件时先想一下桌面版要不要它，不要的就加进脚本的 `LEAVE_OUT`；发版后看一眼 Release 里安装包的大小（0.1.14 约 6 MB / 13 MB，Windows / Mac）。完成后 `node tools/e2e/live.mjs` 会核对更新清单和 Release 是否一致。已安装的应用下次启动时提示更新。
+版本号来自标签。构建时间以 GitHub Actions 的 Desktop builds 记录为准。打包的网页不是直接取 `public/`：Tauri 每次构建前运行 `desktop/stage-web.mjs`，把 `public/` 复制到 `desktop/web/` 并去掉 App 里用不到的部分（目前是 `watch/` 视频导览，约 95 MB）。以后往 `public/` 放大文件时先想一下桌面版要不要它，不要的就加进脚本的 `LEAVE_OUT`；发版后看一眼 Release 里安装包的大小（0.1.14 约 6 MB / 13 MB，Windows / Mac）。完成后 `node tools/e2e/live.mjs` 会核对更新清单和 Release 是否一致。已安装的应用下次启动时提示更新。
 
 本地构建（不发布）：`cd desktop && npm ci && npx tauri build --bundles nsis`。只想试功能：`npx.cmd tauri build --debug --no-bundle`，产物是 `desktop/src-tauri/target/debug/molastria.exe`。它和已安装的应用共用应用数据和 WebView2 存储（同一个 identifier）。
 
