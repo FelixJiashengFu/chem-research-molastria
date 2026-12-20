@@ -93,6 +93,7 @@ footer{height:34px;padding:8px 16px;font-size:11.5px;color:var(--muted);border-t
 
 <script src="vendor/graphology.umd.min.js"></script>
 <script src="vendor/sigma.min.js"></script>
+<script src="../assets/school-graph.js"></script>
 <script>
 const DEPT = {"Pure Mathematics":["纯数学","#3b82f6"], "Applied Mathematics":["应用数学","#06b6d4"], "Combinatorics & Optimization":["组合与优化","#a855f7"], "Physics & Astronomy":["物理与天文","#ef4444"], Chemistry:["化学","#10b981"]};
 const KIND = {prof:"教授", topic:"研究主题", subfield:"子领域", field:"学科领域", paper:"论文", company:"合作企业", startup:"教授创办的公司"};
@@ -116,7 +117,7 @@ function checks(el, dict, set, colorIdx){
     const name = Array.isArray(v) ? v[0] : v, col = Array.isArray(v) ? v[1] : null;
     return `<label><input type="checkbox" data-k="${esc(k)}" checked>${col?`<span class="dot" style="background:${col}"></span>`:""}${esc(name)}</label>`;
   }).join("");
-  el.querySelectorAll("input").forEach(i => i.onchange = () => { i.checked ? set.add(i.dataset.k) : set.delete(i.dataset.k); refresh(); });
+  el.querySelectorAll("input").forEach(i => i.onchange = () => { i.checked ? set.add(i.dataset.k) : set.delete(i.dataset.k); graphCtrl.updateFilters(); });
 }
 checks($("#deptF"), DEPT, state.dept);
 checks($("#kindF"), KIND, state.kind); checks($("#edgeF"), EKIND, state.ekind);
@@ -132,7 +133,8 @@ function visible(n, a){
   if (a.kind === "prof" && (!state.dept.has(a.dept))) return false;
   return true;
 }
-function refresh(){ if (renderer) renderer.refresh(); }
+const graphCtrl = createSchoolGraph({state, visible, nodeColor});
+function refresh(){ graphCtrl.refresh(); }
 
 async function loadNet(id){
   { const L = $("#loading"); if (L) L.style.display = "flex"; }
@@ -140,37 +142,23 @@ async function loadNet(id){
   document.querySelectorAll("#nets button").forEach(b => b.classList.toggle("on", b.dataset.id === id));
   $("#desc").innerHTML = `<b>${esc(data.title)}</b><br>${esc(data.description)}`;
   const s = data.stats; $("#stats").textContent = `${s.nodes} 个节点 · ${s.edges} 条边 · 教授 ${s.prof||0} · 主题 ${s.topic||0}${s.subfield?` · 子领域 ${s.subfield}`:""} · 论文 ${s.paper||0}${s.company?` · 企业 ${s.company}`:""}${s.startup?` · 创办公司 ${s.startup}`:""}`;
-  if (renderer) { renderer.kill(); renderer = null; }
+  if (renderer) { graphCtrl.detach(); renderer.kill(); renderer = null; }
   graph = new graphology.Graph({multi:false, type:"undirected"});
   graph.import({nodes:data.nodes, edges:data.edges.map(e => ({source:e.source, target:e.target, attributes:e.attributes}))});
   state.hover = null; state.sel = null;
+  graphCtrl.setGraph(graph);
   renderer = new Sigma(graph, $("#graph"), {
     labelRenderedSizeThreshold: 7, labelDensity: 0.6, labelFont: "system-ui, PingFang SC, Microsoft YaHei, sans-serif",
     labelColor: {color: getComputedStyle(document.documentElement).getPropertyValue("--ink").trim()},
     defaultEdgeColor: "#e5e7eb", zIndex: true, minCameraRatio: 0.03, maxCameraRatio: 4,
-    nodeReducer: (n, a) => {
-      const r = {...a, color: nodeColor(a)};
-      if (!visible(n, a)) { r.hidden = true; return r; }
-      const focus = state.hover || state.sel;
-      if (focus && n !== focus && !graph.areNeighbors(n, focus)) { r.color = "#cbd5e166"; r.label = ""; r.zIndex = 0; }
-      else if (focus) { r.zIndex = 2; r.forceLabel = a.kind !== "paper" || n === focus; }
-      if (n === state.sel) { r.highlighted = true; }
-      return r;
-    },
-    edgeReducer: (e, a) => {
-      const r = {...a};
-      const [s, t] = graph.extremities(e);
-      if (!state.ekind.has(a.kind) || !visible(s, graph.getNodeAttributes(s)) || !visible(t, graph.getNodeAttributes(t))) { r.hidden = true; return r; }
-      const focus = state.hover || state.sel;
-      if (focus && s !== focus && t !== focus) r.hidden = true;
-      else if (focus) r.size = (a.size||0.5) * 1.6;
-      return r;
-    }
+    nodeReducer: graphCtrl.nodeReducer,
+    edgeReducer: graphCtrl.edgeReducer
   });
-  renderer.on("enterNode", ({node}) => { state.hover = node; refresh(); });
-  renderer.on("leaveNode", () => { state.hover = null; refresh(); });
+  graphCtrl.setRenderer(renderer);
+  renderer.on("enterNode", ({node}) => { graphCtrl.setHover(node); });
+  renderer.on("leaveNode", () => { graphCtrl.setHover(null); });
   renderer.on("clickNode", ({node}) => select(node));
-  renderer.on("clickStage", () => { state.sel = null; refresh(); });
+  renderer.on("clickStage", () => { graphCtrl.setSelection(null); });
   { const L = $("#loading"); if (L) L.style.display = "none"; }
   try { history.replaceState(null, "", "#" + id); } catch(e){}
 }
@@ -181,7 +169,7 @@ function focusNode(n){
 }
 function select(n, zoom){
   if (!graph.hasNode(n)) { showProf(n); return; }
-  state.sel = n; refresh(); if (zoom) focusNode(n);
+  graphCtrl.setSelection(n); if (zoom) focusNode(n);
   const a = graph.getNodeAttributes(n);
   if (a.kind === "prof") showProf(n);
   else if (a.kind === "topic" || a.kind === "subfield" || a.kind === "field") showTopic(n, a);
