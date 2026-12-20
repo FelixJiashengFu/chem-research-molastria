@@ -6,13 +6,31 @@ import { startAudit } from './a11y-browser.mjs';
 const SAVE_SHOTS = process.env.SAVE_SHOTS === '1';
 const MIN_TARGET = 23.5; // allow 0.5px subpixel rounding in headless font metrics
 
-async function openPage(browser, baseUrl, route, viewport) {
+async function openPage(browser, baseUrl, route, viewport, connected = false) {
   const ctx = await browser.newContext({
     viewport,
     colorScheme: 'light',
     reducedMotion: 'reduce',
   });
   await ctx.route(/^https?:\/\/(?!127\.0\.0\.1|localhost)/, (r) => r.abort());
+  // HTTP interception does not block the chat WebSocket. Keep both states local:
+  // a closed room with a reconnect button, and a guest with a sign-in button.
+  if (route.startsWith('/chat/')) {
+    await ctx.route('**/chat/summary', r => r.fulfill({
+      status: 200, headers: { 'access-control-allow-origin': '*' }, json: { state: 'off' },
+    }));
+    await ctx.routeWebSocket(/.*/, ws => {
+      if (!connected) return ws.close({ code: 1000 });
+      ws.onMessage(raw => {
+        const frame = JSON.parse(String(raw));
+        if (frame.t === 'join') ws.send(JSON.stringify({ t: 'room', room: frame.room, msgs: [], more: false, online: 1 }));
+      });
+      ws.send(JSON.stringify({
+        t: 'hello', v: 1, state: 'on', auth: 'none', online: 1, now: Date.now(),
+        rooms: [{ id: 'qc', kind: 'official', title: 'QC', topic: '', n: 0, last: 0, online: 1, closed: false }],
+      }));
+    });
+  }
   const page = await ctx.newPage();
   const errors = [];
   page.on('pageerror', (e) => errors.push(e.message));
@@ -221,14 +239,16 @@ async function checkSpectra(browser, baseUrl, viewport) {
   }
 }
 
-async function checkChat(browser, baseUrl, viewport) {
-  const route = viewport.width < 860 ? '/chat/index.html#r-qc' : '/chat/index.html';
-  const { ctx, page, errors } = await openPage(browser, baseUrl, route, viewport);
+async function checkChat(browser, baseUrl, viewport, connected) {
+  const route = '/chat/index.html#r-qc';
+  const { ctx, page, errors } = await openPage(browser, baseUrl, route, viewport, connected);
   try {
+    await page.locator(connected ? '#ch-composer-signin' : '[data-s="off"] button.ch-link:visible').first().waitFor();
     assert.equal(errors.length, 0, `chat (${viewport.width}x${viewport.height}) pageerror: ${errors.join('; ')}`);
 
     let signinSummary = 'offline-draft (suppressed)';
     const hasSignin = await page.locator('button#ch-composer-signin').count() > 0;
+    assert.equal(hasSignin, connected, 'guest sign-in available only after the room connects');
     if (hasSignin) {
       await page.locator('button#ch-composer-signin').waitFor({ state: 'visible', timeout: 5000 });
       const signin = await page.locator('button#ch-composer-signin').boundingBox();
@@ -258,9 +278,7 @@ async function checkChat(browser, baseUrl, viewport) {
         };
       })
       .filter((x) => x.visible));
-    if (hasSignin || viewport.width >= 860) {
-      assert.ok(visibleLinks.length >= 1, 'expected at least one visible button.ch-link');
-    }
+    assert.ok(visibleLinks.length >= 1, 'expected at least one visible button.ch-link');
     for (const link of visibleLinks) {
       assert.ok(link.height >= MIN_TARGET, `button.ch-link (${link.text}) height ${link.height.toFixed(1)}px < 24px`);
       assert.ok(link.width >= MIN_TARGET, `button.ch-link (${link.text}) width ${link.width.toFixed(1)}px < 24px`);
@@ -531,7 +549,7 @@ async function main() {
     for (const vp of viewports) {
       if (want('home')) await checkHome(browser, baseUrl, vp);
       if (want('spectra')) await checkSpectra(browser, baseUrl, vp);
-      if (want('chat')) await checkChat(browser, baseUrl, vp);
+      if (want('chat')) for (const connected of [false, true]) await checkChat(browser, baseUrl, vp, connected);
       if (want('manual')) await checkManual(browser, baseUrl, vp);
       if (want('open-chem-index')) await checkOpenChemIndex(browser, baseUrl, vp);
       if (want('workbench')) await checkWorkbench(browser, baseUrl, vp);
