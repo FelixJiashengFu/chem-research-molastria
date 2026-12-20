@@ -366,6 +366,96 @@ test('drawPareto clips .err-box rectangles to the plot frame with #pareto-plot-c
   );
 });
 
+test('drawPareto uses role="group" with bilingual aria-label and wires .pt nodes via semanticAction while drawHV retains role="img"', () => {
+  const src = readFileSync(new URL('../public/lab/lab.js', import.meta.url), 'utf8');
+  const paretoStart = src.indexOf('function drawPareto()');
+  const hvStart = src.indexOf('function drawHV(', paretoStart);
+  const hvEnd = src.indexOf("$('round').addEventListener", hvStart);
+  assert.ok(paretoStart !== -1 && hvStart !== -1 && hvEnd !== -1, 'Expected drawPareto() and drawHV() in public/lab/lab.js');
+
+  const paretoBody = src.slice(paretoStart, hvStart);
+  const hvBody = src.slice(hvStart, hvEnd);
+
+  const svgAssign = paretoBody.match(/box\.innerHTML\s*=\s*`<svg\b[^>]*>/)?.[0];
+  assert.ok(svgAssign, 'drawPareto must render a root <svg> element');
+  assert.match(svgAssign, /\brole="group"/, 'drawPareto <svg> must use role="group"');
+  assert.doesNotMatch(svgAssign, /\brole="img"/, 'drawPareto <svg> must not use role="img"');
+  assert.match(
+    svgAssign,
+    /aria-label="\$\{esc\(bi\('Pareto 前沿散点图：横轴电离能，纵轴电子亲和能',\s*'Pareto front scatter plot: x-axis ionization energy, y-axis electron affinity'\)\)\}"/,
+    'drawPareto <svg> must keep an escaped bilingual aria-label'
+  );
+  assert.match(
+    paretoBody,
+    /window\.MolAstriaWidgets\?\.semanticAction/,
+    'drawPareto must access window.MolAstriaWidgets?.semanticAction with optional chaining'
+  );
+  assert.match(
+    paretoBody,
+    /box\.querySelectorAll\('\.pt'\)\.forEach\(\(pt\)\s*=>\s*\{[\s\S]*?bindClick:\s*false[\s\S]*?onActivate:\s*\(\)\s*=>\s*openCard\(pt\.dataset\.key\)/,
+    'drawPareto must wire each .pt node through semanticAction with bindClick: false and openCard(pt.dataset.key)'
+  );
+
+  const hvSvgAssign = hvBody.match(/box\.innerHTML\s*=\s*`<svg\b[^>]*>/)?.[0];
+  assert.ok(hvSvgAssign, 'drawHV must render a root <svg> element');
+  assert.match(hvSvgAssign, /\brole="img"/, 'drawHV static bar chart must retain role="img"');
+
+  // Verify semanticAction runtime behavior on an SVG .pt node inside <svg role="group">.
+  const widgetSrc = readFileSync(new URL('../public/shared-widgets.js', import.meta.url), 'utf8');
+  class FakeSVGElement {
+    constructor(tag, attrs = {}) {
+      this.tagName = tag;
+      this.attrs = new Map(Object.entries(attrs));
+      this.dataset = {};
+      this.parentNode = null;
+      this.classList = { _set: new Set(), add(c) { this._set.add(c); }, has(c) { return this._set.has(c); } };
+      this._listeners = new Map();
+    }
+    getAttribute(k) { return this.attrs.has(k) ? this.attrs.get(k) : null; }
+    setAttribute(k, v) { this.attrs.set(k, String(v)); }
+    addEventListener(type, fn) {
+      if (!this._listeners.has(type)) this._listeners.set(type, []);
+      this._listeners.get(type).push(fn);
+    }
+    dispatch(type, evt = {}) {
+      for (const fn of this._listeners.get(type) || []) fn(evt);
+    }
+  }
+  const win = { window: null, document: { documentElement: { lang: 'en' } }, SVGElement: FakeSVGElement };
+  win.window = win;
+  new Function('window', 'document', 'SVGElement', widgetSrc)(win, win.document, FakeSVGElement);
+
+  const svg = new FakeSVGElement('svg', { role: 'group', 'aria-label': 'Pareto front scatter plot: x-axis ionization energy, y-axis electron affinity' });
+  const pt = new FakeSVGElement('g', { 'aria-label': 'EC, IP 11.40, EA -0.52, Trusted' });
+  pt.dataset.key = 'seed-EC';
+  pt.parentNode = svg;
+
+  const activated = [];
+  win.MolAstriaWidgets.semanticAction(pt, {
+    label: pt.getAttribute('aria-label'),
+    bindClick: false,
+    onActivate: () => activated.push(pt.dataset.key),
+  });
+
+  assert.equal(svg.getAttribute('role'), 'group');
+  assert.equal(pt.getAttribute('tabindex'), '0');
+  assert.equal(pt.getAttribute('focusable'), 'true');
+  assert.equal(pt.getAttribute('role'), 'button');
+  assert.equal(pt.getAttribute('aria-label'), 'EC, IP 11.40, EA -0.52, Trusted');
+  assert.ok(pt.classList.has('mw-action'));
+
+  let prevented = false;
+  let stopped = false;
+  pt.dispatch('keydown', { key: 'Enter', preventDefault() { prevented = true; }, stopPropagation() { stopped = true; } });
+  assert.equal(prevented, true);
+  assert.equal(stopped, true, 'semanticAction must stop keydown propagation so delegated listener does not double-fire');
+  assert.deepEqual(activated, ['seed-EC']);
+
+  // bindClick: false must not attach a click listener on the .pt element itself.
+  pt.dispatch('click', {});
+  assert.deepEqual(activated, ['seed-EC']);
+});
+
 function loadLabNormalizer() {
   const src = readFileSync(new URL('../public/lab/lab.js', import.meta.url), 'utf8');
   const start = src.indexOf('const DEFAULT_CFG =');
