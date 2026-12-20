@@ -67,6 +67,26 @@ function extractThemeTokens() {
   return { light, dark, mediaDark };
 }
 
+function extractRadarThemeTokens() {
+  const radarCss = readPub('radar/app/style.css');
+
+  const lightMatch = radarCss.match(/:root\s*\{([\s\S]*?)\n\}/);
+  const darkMatch = radarCss.match(/:root\[data-theme="dark"\]\s*\{([\s\S]*?)\n\s*\}/);
+  const mediaDarkMatch = radarCss.match(
+    /@media\s*\(prefers-color-scheme:\s*dark\)\s*\{\s*:root:not\(\[data-theme="light"\]\)\s*\{([\s\S]*?)\n\s*\}\s*\n\}/
+  );
+
+  assert.ok(lightMatch, 'Light :root token block not found in public/radar/app/style.css');
+  assert.ok(darkMatch, 'Dark :root[data-theme="dark"] token block not found in public/radar/app/style.css');
+  assert.ok(mediaDarkMatch, 'Dark prefers-color-scheme token block not found in public/radar/app/style.css');
+
+  return {
+    light: parseVars(lightMatch[1]),
+    dark: parseVars(darkMatch[1]),
+    mediaDark: parseVars(mediaDarkMatch[1]),
+  };
+}
+
 function findRuleBodies(css, selector) {
   const escaped = selector.replace(/[.*+?^${}()|[\]\\]/g, '\\$&');
   const re = new RegExp(`(?:^|[}\\n;])\\s*${escaped}\\s*\\{([^}]*)\\}`, 'g');
@@ -175,6 +195,19 @@ test('migrated outline button and active tab selectors use --control-border and 
     ['home-hero.css', '.st-chip'],
     ['styles.css', '.button'],
     ['atlas/styles.css', '.secondary-button'],
+    ['hub/network.css', '.net-combo'],
+    ['hub/network.css', '.net-suggest'],
+    ['hub/network.css', '.net-chip'],
+    ['hub/network.css', '.breakdown .bd'],
+    ['hub/styles.css', '.btn'],
+    ['paper/po.css', '.po-btn'],
+    ['chat/chat.css', '.ch-btn'],
+    ['chat/chat.css', '.ch-new-room'],
+    ['code/code.css', '.cd-btn'],
+    ['code/code.css', '.cd-tabs button'],
+    ['code/code.css', '.cd-samples button'],
+    ['code/code.css', '.cd-progs button'],
+    ['fundamental-science/fundamental.css', '.fs-tab[aria-selected=true]'],
   ];
 
   for (const [relPath, selector] of outlineChecks) {
@@ -250,6 +283,11 @@ test('existing 3px --gold :focus-visible indicators remain intact across core st
     'home-hero.css',
     'styles.css',
     'atlas/styles.css',
+    'hub/network.css',
+    'paper/po.css',
+    'chat/chat.css',
+    'code/code.css',
+    'fundamental-science/fundamental.css',
   ];
 
   for (const relPath of focusFiles) {
@@ -257,6 +295,105 @@ test('existing 3px --gold :focus-visible indicators remain intact across core st
     assert.ok(
       /:focus-visible[^{]*\{[^}]*outline\s*:\s*3px\s+solid\s+var\(--(?:focus-ring,)?var\(--gold\)|:focus-visible[^{]*\{[^}]*outline\s*:\s*3px\s+solid\s+var\(--gold/.test(css),
       `Expected 3px solid var(--gold) :focus-visible rule in public/${relPath}`
+    );
+  }
+});
+
+test('--radar-control-border meets >= 3.20:1 contrast against all Radar surfaces in light and dark themes', () => {
+  const { light, dark, mediaDark } = extractRadarThemeTokens();
+
+  assert.equal(
+    mediaDark['--radar-control-border'],
+    dark['--radar-control-border'],
+    'prefers-color-scheme: dark --radar-control-border should match :root[data-theme="dark"]'
+  );
+
+  for (const [themeName, tokens] of [['light', light], ['dark', dark]]) {
+    const border = tokens['--radar-control-border'];
+    assert.ok(border, `Missing --radar-control-border in Radar ${themeName} theme`);
+    for (const surfaceToken of ['--panel', '--bg', '--side']) {
+      const ratio = contrastRatio(border, tokens[surfaceToken]);
+      const rounded = Number(ratio.toFixed(2));
+      assert.ok(
+        ratio >= 3.0 && rounded >= 3.2,
+        `Radar ${themeName} --radar-control-border (${border}) vs ${surfaceToken} (${tokens[surfaceToken]}) is ${ratio.toFixed(2)}:1, expected >= 3.20:1`
+      );
+    }
+
+    // Focus ring (--focus-ring resolves to --accent) must keep >= 3.0:1 against Radar surfaces.
+    for (const surfaceToken of ['--panel', '--bg', '--side']) {
+      const focusRatio = contrastRatio(tokens['--accent'], tokens[surfaceToken]);
+      assert.ok(
+        focusRatio >= 3.0,
+        `Radar ${themeName} --focus-ring/--accent (${tokens['--accent']}) vs ${surfaceToken} (${tokens[surfaceToken]}) is ${focusRatio.toFixed(2)}:1, expected >= 3.00:1`
+      );
+    }
+  }
+});
+
+test('PreprintRadar migrated control selectors use --radar-control-border and preserve 2px --focus-ring outlines', () => {
+  const radarCss = readPub('radar/app/style.css');
+  const forbiddenBorderRe = /border(?:-color)?\s*:[^;]*(?:var\(--line\)|var\(--line-strong\))/i;
+  const forbiddenBgRe = /background(?:-color)?\s*:[^;]*(?:var\(--line\)|var\(--line-strong\))/i;
+
+  const borderSelectors = [
+    '.btn',
+    'input[type="text"], input[type="number"], input[type="time"], select, textarea',
+    '.chip',
+    '.tpl',
+  ];
+
+  for (const selector of borderSelectors) {
+    const bodies = findRuleBodies(radarCss, selector);
+    assert.ok(bodies.length > 0, `Radar selector "${selector}" not found in public/radar/app/style.css`);
+    const joined = bodies.join(';');
+    assert.ok(
+      /var\(--radar-control-border\b/.test(joined),
+      `public/radar/app/style.css selector "${selector}" should use var(--radar-control-border), got: ${joined}`
+    );
+    assert.ok(
+      !forbiddenBorderRe.test(joined),
+      `public/radar/app/style.css selector "${selector}" reverted to low-contrast border token: ${joined}`
+    );
+  }
+
+  const switchBodies = findRuleBodies(radarCss, '.switch span');
+  assert.ok(switchBodies.length > 0, 'Radar selector ".switch span" not found in public/radar/app/style.css');
+  const switchJoined = switchBodies.join(';');
+  assert.ok(
+    /background\s*:\s*var\(--radar-control-border\)/.test(switchJoined),
+    `public/radar/app/style.css ".switch span" should use var(--radar-control-border) background, got: ${switchJoined}`
+  );
+  assert.ok(
+    !forbiddenBgRe.test(switchJoined),
+    `public/radar/app/style.css ".switch span" reverted to low-contrast background token: ${switchJoined}`
+  );
+
+  assert.ok(
+    /:focus-visible\s*\{\s*outline\s*:\s*2px\s+solid\s+var\(--focus-ring\)/.test(radarCss),
+    'Expected 2px solid var(--focus-ring) :focus-visible rule in public/radar/app/style.css'
+  );
+  assert.ok(
+    /\.switch\s+input:focus-visible\s*\+\s*span\s*\{\s*outline\s*:\s*2px\s+solid\s+var\(--focus-ring\)/.test(radarCss),
+    'Expected 2px solid var(--focus-ring) .switch focus-visible rule in public/radar/app/style.css'
+  );
+});
+
+test('tools/vendor-radar.ts preserves --radar-control-border tokens and selector patches', () => {
+  const vendorScript = fs.readFileSync(path.join(ROOT, 'tools', 'vendor-radar.ts'), 'utf8');
+  for (const snippet of [
+    '--radar-control-border: #7d705c;',
+    '--radar-control-border: #857865;',
+    'border: 1px solid var(--radar-control-border); background: var(--panel);',
+    'background: var(--panel); border: 1px solid var(--radar-control-border);',
+    'background: var(--radar-control-border); border-radius: 99px;',
+    'border: 1px solid var(--radar-control-border); border-radius: 3px;',
+    'border: 1px dashed var(--radar-control-border);',
+    'css.replaceAll(before, after)',
+  ]) {
+    assert.ok(
+      vendorScript.includes(snippet),
+      `tools/vendor-radar.ts should include "${snippet}" so future vendor syncs keep the contrast fix`
     );
   }
 });

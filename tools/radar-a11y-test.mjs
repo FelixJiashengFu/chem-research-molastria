@@ -171,21 +171,29 @@ test('tools/vendor-radar.ts reproduces all accessibility patches and fails loudl
 
     // Minimal upstream fixtures containing all hooks expected by vendor-radar.ts
     const upstreamCss = `:root {
+  --line-strong: #cbbc9f;
   --accent: #a8322a;
   --accent-soft: #f3e1d4;
 }
 @media (prefers-color-scheme: dark) {
-  :root { --accent: #d46a5b; }
+  :root {
+    --line-strong: #463d32;
+    --accent: #d46a5b;
+  }
 }
 .dot.busy { animation: pulse 1.2s ease-in-out infinite; }
+.btn { display: inline-flex; align-items: center; gap: 7px; border: 1px solid var(--line-strong); background: var(--panel); border-radius: 4px; padding: 7px 14px; cursor: pointer; font: 15px/1.3 var(--kai); letter-spacing: .05em; white-space: nowrap; color: var(--text); }
 input[type="text"], input[type="number"], input[type="time"], select, textarea {
   background: var(--panel); border: 1px solid var(--line-strong); border-radius: 4px; padding: 7px 10px; outline: none; min-width: 0;
 }
 input:focus, select:focus, textarea:focus { border-color: var(--accent); box-shadow: 0 0 0 3px var(--accent-soft); }
+.switch span { position: absolute; inset: 0; background: var(--line-strong); border-radius: 99px; transition: background .15s; }
 .switch input:checked + span::after { transform: translateX(18px); }
+.chip { display: inline-flex; align-items: center; gap: 4px; border: 1px solid var(--line-strong); border-radius: 3px; padding: 2px 10px; font: 13.5px/1.5 var(--kai); color: var(--muted); background: var(--panel); cursor: pointer; white-space: nowrap; }
 .spinner { animation: spin .8s linear infinite; }
 .searchbar .srcrow { align-items: flex-start; flex-wrap: nowrap; }
 .grid { display: grid; grid-template-columns: repeat(auto-fill, minmax(300px, 1fr)); gap: 14px; }
+.tpl { cursor: pointer; text-align: left; border: 1px dashed var(--line-strong); background: transparent; box-shadow: none; font: inherit; }
 .field .ctl input[type="text"] { flex: 1; min-width: 220px; }
 .toast { animation: drop .2s ease-out; }
 `;
@@ -236,6 +244,13 @@ function safeHttpUrl(raw) { return raw; }
     const outApp = fs.readFileSync(path.join(outDir, 'app.js'), 'utf8');
     const outHtml = fs.readFileSync(path.join(outDir, 'index.html'), 'utf8');
 
+    assert.match(outCss, /--radar-control-border: #7d705c;/);
+    assert.equal(outCss.match(/--radar-control-border: #857865;/g)?.length, 2, 'both dark blocks should define --radar-control-border');
+    assert.match(outCss, /\.btn \{[^}]*border: 1px solid var\(--radar-control-border\);/);
+    assert.match(outCss, /input\[type="text"\][^{]*\{[^}]*border: 1px solid var\(--radar-control-border\);/);
+    assert.match(outCss, /\.switch span \{[^}]*background: var\(--radar-control-border\);/);
+    assert.match(outCss, /\.chip \{[^}]*border: 1px solid var\(--radar-control-border\);/);
+    assert.match(outCss, /\.tpl \{[^}]*border: 1px dashed var\(--radar-control-border\);/);
     assert.match(outCss, /--focus-ring: var\(--accent\);/);
     assert.match(outCss, /\.switch input:focus-visible \+ span/);
     assert.match(outCss, /minmax\(min\(300px, 100%\), 1fr\)/);

@@ -15,10 +15,10 @@ a:focus-visible,button:focus-visible,summary:focus-visible,input:focus-visible,s
 
 /* 标签 */
 .cd-tabs{display:grid;grid-template-columns:repeat(7,minmax(0,1fr));gap:8px;margin:22px 0 4px}
-.cd-tabs button{display:grid;gap:2px;padding:12px 14px;border:1px solid var(--line);border-radius:12px;background:var(--surface);color:var(--ink);cursor:pointer;text-align:left;font:inherit}
+.cd-tabs button{display:grid;gap:2px;padding:12px 14px;border:1px solid var(--control-border);border-radius:12px;background:var(--surface);color:var(--ink);cursor:pointer;text-align:left;font:inherit}
 .cd-tabs button b{font-size:15.5px}
 .cd-tabs button small{font-size:12px;color:var(--muted);line-height:1.4}
-.cd-tabs button:hover{border-color:var(--line-strong)}
+.cd-tabs button:hover{border-color:var(--accent)}
 .cd-tabs button[aria-selected=true]{border-color:var(--accent);box-shadow:inset 0 -3px 0 var(--accent)}
 
 .cd-grid{display:grid;grid-template-columns:minmax(0,5fr) minmax(0,6fr);gap:16px;align-items:start}
@@ -40,7 +40,7 @@ a:focus-visible,button:focus-visible,summary:focus-visible,input:focus-visible,s
 .cd-chk{margin-top:12px}
 .cd-checks input,.cd-chk input{width:17px;height:17px;accent-color:var(--accent)}
 .cd-samples{display:flex;flex-wrap:wrap;align-items:center;gap:6px;margin:0 0 12px;font-size:13px;color:var(--muted)}
-.cd-samples button{min-height:32px;padding:3px 11px;border:1px solid var(--line);border-radius:999px;background:var(--paper);color:var(--ink);cursor:pointer;font:500 13px var(--font-sans)}
+.cd-samples button{min-height:32px;padding:3px 11px;border:1px solid var(--control-border);border-radius:999px;background:var(--paper);color:var(--ink);cursor:pointer;font:500 13px var(--font-sans)}
 .cd-samples button:hover{border-color:var(--accent)}
 .cd-status{margin:8px 0 0;font-size:13px;color:var(--ok)}
 .cd-status[data-bad=true]{color:var(--danger)}
@@ -57,7 +57,7 @@ a:focus-visible,button:focus-visible,summary:focus-visible,input:focus-visible,s
 .cd-import{margin:0 0 12px;padding:9px 12px;border-left:3px solid var(--accent);border-radius:8px;background:var(--paper);font-size:13.5px;color:var(--ink-2)}
 .cd-gapnote{display:block}
 
-.cd-btn{display:inline-flex;align-items:center;gap:6px;min-height:36px;padding:5px 14px;border:1px solid var(--line-strong);border-radius:8px;background:var(--surface);color:var(--ink);cursor:pointer;font:600 13.5px var(--font-sans);text-decoration:none}
+.cd-btn{display:inline-flex;align-items:center;gap:6px;min-height:36px;padding:5px 14px;border:1px solid var(--control-border);border-radius:8px;background:var(--surface);color:var(--ink);cursor:pointer;font:600 13.5px var(--font-sans);text-decoration:none}
 .cd-btn:hover{border-color:var(--accent)}
 .cd-btn:disabled{opacity:.45;cursor:default}
 .cd-btn.primary{background:var(--accent);border-color:var(--accent);color:var(--accent-ink)}
@@ -69,7 +69,7 @@ a:focus-visible,button:focus-visible,summary:focus-visible,input:focus-visible,s
 
 /* 生成的输入 */
 .cd-progs{display:flex;flex-wrap:wrap;gap:6px}
-.cd-progs button{min-height:34px;padding:4px 12px;border:1px solid var(--line);border-radius:8px;background:var(--paper);color:var(--ink);cursor:pointer;font:600 13px var(--font-sans)}
+.cd-progs button{min-height:34px;padding:4px 12px;border:1px solid var(--control-border);border-radius:8px;background:var(--paper);color:var(--ink);cursor:pointer;font:600 13px var(--font-sans)}
 .cd-progs button[aria-selected=true]{background:var(--accent);border-color:var(--accent);color:var(--accent-ink)}
 .cd-file{display:flex;flex-wrap:wrap;align-items:center;justify-content:space-between;gap:8px;margin-top:14px}
 .cd-fname{font:600 13px var(--font-mono,ui-monospace,Menlo,Consolas,monospace);color:var(--ink-2)}
