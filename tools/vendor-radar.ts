@@ -122,6 +122,438 @@ const TOAST_PATCHED = `function toast(msg, err = false) {
 }`;
 if (!app.includes(TOAST_ORIG)) throw new Error("app.js: toast() implementation changed; update tools/vendor-radar.ts");
 app = app.replace(TOAST_ORIG, TOAST_PATCHED);
+// MolAstria WCAG 2.2 keyboard & ARIA patches: icon hiding, native button chips, ARIA menu, and modal focus management.
+const a11yAppPatches: Array<[string, string, string]> = [
+  [
+    'const I = (name) => `<svg class="i" viewBox="0 0 24 24">${ICONS[name] ?? ""}</svg>`;',
+    'const uiLabel = (zh, en) => (document.documentElement.lang === "en" ? en : zh);\nconst I = (name) => `<svg class="i" viewBox="0 0 24 24" aria-hidden="true">${ICONS[name] ?? ""}</svg>`;',
+    "I() SVG icon helper",
+  ],
+  [
+    `function sourceChips(id, selected) {
+  const chip = (s) =>
+    \`<span class="chip src-chip\${selected.includes(s.id) ? " on" : ""}" data-src="\${s.id}" title="\${esc(s.field)}\${
+      s.pdf === "browser" ? "（PDF 需在浏览器中下载）" : ""
+    }">\${esc(s.name)}</span>\`;
+  const rows = sourceGroups()
+    .map(([g, label]) => [g, label, sources().filter((s) => (s.group ?? "multi") === g)])
+    .filter(([, , list]) => list.length)
+    .map(([g, label, list]) =>
+      \`<div class="src-group"><button type="button" class="src-group-name" data-src-group="\${g}" title="全选或取消这一组">\${label}</button><div class="chips">\${
+        list.map(chip).join("")
+      }</div></div>\`
+    );
+  return \`<div class="src-groups" id="\${id}">\${rows.join("")}<div class="chips src-presets"><span class="chip ghost-chip" data-src-preset="default" title="arXiv、ChemRxiv、bioRxiv 等常用来源">常用</span><span class="chip ghost-chip" data-src-preset="all">全部</span><span class="chip ghost-chip" data-src-preset="none">清空</span></div></div>\`;
+}
+
+function chipClick(e) {
+  const chip = e.target.closest("[data-src]");
+  if (chip) {
+    chip.classList.toggle("on");
+    return true;
+  }
+  const group = e.target.closest("[data-src-group]");
+  if (group) {
+    const chips = $$("[data-src]", group.parentElement);
+    const on = !chips.every((c) => c.classList.contains("on"));
+    for (const c of chips) c.classList.toggle("on", on);
+    return true;
+  }
+  const preset = e.target.closest("[data-src-preset]");
+  if (!preset) return false;
+  const p = preset.dataset.srcPreset;
+  const want = p === "all" ? sources().map((s) => s.id) : p === "none" ? [] : defaultSources();
+  for (const c of $$("[data-src]", preset.closest(".src-groups") ?? preset.parentElement)) c.classList.toggle("on", want.includes(c.dataset.src));
+  return true;
+}`,
+    `function sourceChips(id, selected) {
+  const chip = (s) => {
+    const on = selected.includes(s.id);
+    return \`<button type="button" class="chip src-chip\${on ? " on" : ""}" data-src="\${s.id}" aria-pressed="\${on}" title="\${esc(s.field)}\${
+      s.pdf === "browser" ? "（PDF 需在浏览器中下载）" : ""
+    }">\${esc(s.name)}</button>\`;
+  };
+  const rows = sourceGroups()
+    .map(([g, label]) => [g, label, sources().filter((s) => (s.group ?? "multi") === g)])
+    .filter(([, , list]) => list.length)
+    .map(([g, label, list]) =>
+      \`<div class="src-group"><button type="button" class="src-group-name" data-src-group="\${g}" title="全选或取消这一组">\${label}</button><div class="chips">\${
+        list.map(chip).join("")
+      }</div></div>\`
+    );
+  return \`<div class="src-groups" id="\${id}">\${rows.join("")}<div class="chips src-presets"><button type="button" class="chip ghost-chip" data-src-preset="default" title="arXiv、ChemRxiv、bioRxiv 等常用来源">常用</button><button type="button" class="chip ghost-chip" data-src-preset="all">全部</button><button type="button" class="chip ghost-chip" data-src-preset="none">清空</button></div></div>\`;
+}
+
+function chipClick(e) {
+  const chip = e.target.closest("[data-src]");
+  if (chip) {
+    const on = chip.classList.toggle("on");
+    chip.setAttribute?.("aria-pressed", String(on));
+    return true;
+  }
+  const group = e.target.closest("[data-src-group]");
+  if (group) {
+    const chips = $$("[data-src]", group.parentElement);
+    const on = !chips.every((c) => c.classList.contains("on"));
+    for (const c of chips) {
+      c.classList.toggle("on", on);
+      c.setAttribute?.("aria-pressed", String(on));
+    }
+    return true;
+  }
+  const preset = e.target.closest("[data-src-preset]");
+  if (!preset) return false;
+  const p = preset.dataset.srcPreset;
+  const want = p === "all" ? sources().map((s) => s.id) : p === "none" ? [] : defaultSources();
+  for (const c of $$("[data-src]", preset.closest(".src-groups") ?? preset.parentElement)) {
+    const on = want.includes(c.dataset.src);
+    c.classList.toggle("on", on);
+    c.setAttribute?.("aria-pressed", String(on));
+  }
+  return true;
+}`,
+    "sourceChips() and chipClick()",
+  ],
+  [
+    `function openMenu(anchor, items) {
+  closeMenu();
+  const m = document.createElement("div");
+  m.className = "menu";
+  m.id = "popmenu";
+  m.innerHTML = items.map((it, i) => \`<button data-i="\${i}">\${esc(it.label)}\${it.sub ? \`<small>\${esc(it.sub)}</small>\` : ""}</button>\`)
+    .join("");
+  m.addEventListener("click", (e) => {
+    const b = e.target.closest("button");
+    if (!b) return;
+    e.stopPropagation();
+    closeMenu();
+    Promise.resolve(items[Number(b.dataset.i)].run()).catch(fail);
+  });
+  (anchor.closest(".menu-wrap") ?? anchor.parentElement).append(m);
+  setTimeout(() => document.addEventListener("click", closeMenu, { once: true }), 0);
+}
+const closeMenu = () => $("#popmenu")?.remove();
+
+function closeModal() {
+  modal.hidden = true;
+  modal.innerHTML = "";
+}
+modal.addEventListener("mousedown", (e) => e.target === modal && closeModal());
+document.addEventListener("keydown", (e) => {
+  if (e.key === "Escape") {
+    closeMenu();
+    closeModal();
+  }
+});`,
+    `const FOCUSABLE_SEL =
+  'a[href], button:not([disabled]), input:not([disabled]):not([type="hidden"]), select:not([disabled]), textarea:not([disabled]), summary, [tabindex]:not([tabindex="-1"])';
+
+function focusables(root) {
+  return $$(FOCUSABLE_SEL, root).filter((el) => {
+    if (el.hidden || el.closest?.("[hidden]")) return false;
+    const det = el.closest?.("details");
+    if (det && !det.open && !el.closest?.("summary")) return false;
+    if (typeof el.getClientRects === "function" && el.getClientRects().length === 0) return false;
+    return true;
+  });
+}
+
+function focusMainFallback() {
+  if (!main) return;
+  if (!main.hasAttribute?.("tabindex")) main.setAttribute?.("tabindex", "-1");
+  main.focus?.();
+}
+
+let menuTrigger = null;
+let menuDocClick = null;
+
+function openMenu(anchor, items) {
+  const same = menuTrigger === anchor && !!$("#popmenu");
+  closeMenu(false);
+  if (same) return;
+  const m = document.createElement("div");
+  m.className = "menu";
+  m.id = "popmenu";
+  m.setAttribute?.("role", "menu");
+  m.innerHTML = items.map((it, i) =>
+    \`<button type="button" role="menuitem" data-i="\${i}">\${esc(it.label)}\${it.sub ? \`<small>\${esc(it.sub)}</small>\` : ""}</button>\`
+  ).join("");
+  m.addEventListener("click", (e) => {
+    const b = e.target.closest("button");
+    if (!b) return;
+    e.stopPropagation();
+    closeMenu(true);
+    Promise.resolve(items[Number(b.dataset.i)].run()).catch(fail);
+  });
+  m.addEventListener("keydown", (e) => {
+    const list = $$('[role="menuitem"]', m);
+    if (!list.length) return;
+    const idx = list.indexOf(document.activeElement);
+    if (e.key === "ArrowDown") {
+      e.preventDefault();
+      list[(idx + 1) % list.length]?.focus?.();
+    } else if (e.key === "ArrowUp") {
+      e.preventDefault();
+      list[(idx <= 0 ? list.length : idx) - 1]?.focus?.();
+    } else if (e.key === "Home") {
+      e.preventDefault();
+      list[0]?.focus?.();
+    } else if (e.key === "End") {
+      e.preventDefault();
+      list[list.length - 1]?.focus?.();
+    } else if (e.key === "Escape") {
+      e.preventDefault();
+      e.stopPropagation();
+      closeMenu(true);
+    } else if (e.key === "Tab") {
+      e.preventDefault();
+      closeMenu(true);
+    }
+  });
+  menuTrigger = anchor;
+  anchor?.setAttribute?.("aria-expanded", "true");
+  anchor?.setAttribute?.("aria-controls", "popmenu");
+  (anchor.closest(".menu-wrap") ?? anchor.parentElement).append(m);
+  $$('[role="menuitem"]', m)[0]?.focus?.();
+  menuDocClick = (e) => {
+    if (!m.contains?.(e.target)) closeMenu(false);
+  };
+  setTimeout(() => {
+    if (menuDocClick) document.addEventListener("click", menuDocClick);
+  }, 0);
+}
+
+function closeMenu(restoreFocus = false) {
+  $("#popmenu")?.remove?.();
+  if (menuDocClick) {
+    document.removeEventListener("click", menuDocClick);
+    menuDocClick = null;
+  }
+  const trigger = menuTrigger;
+  menuTrigger = null;
+  if (trigger) {
+    trigger.setAttribute?.("aria-expanded", "false");
+    trigger.removeAttribute?.("aria-controls");
+    if (restoreFocus && trigger.isConnected !== false && typeof trigger.focus === "function") {
+      trigger.focus();
+    }
+  }
+}
+
+let modalReturnFocus = null;
+
+function closeModal(restoreFocus = true) {
+  const wasOpen = !modal.hidden;
+  modal.hidden = true;
+  modal.innerHTML = "";
+  const prev = modalReturnFocus;
+  modalReturnFocus = null;
+  if (!wasOpen || !restoreFocus) return;
+  if (prev && prev.isConnected !== false && typeof prev.focus === "function" && prev !== document.body) {
+    prev.focus();
+  } else {
+    focusMainFallback();
+  }
+}
+modal.addEventListener("mousedown", (e) => e.target === modal && closeModal());
+document.addEventListener("keydown", (e) => {
+  if (e.key === "Escape") {
+    if ($("#popmenu")) {
+      e.preventDefault();
+      closeMenu(true);
+      return;
+    }
+    if (!modal.hidden) {
+      e.preventDefault();
+      closeModal(true);
+    }
+    return;
+  }
+  if (e.key === "Tab" && !modal.hidden) {
+    const list = focusables(modal);
+    if (!list.length) {
+      e.preventDefault();
+      return;
+    }
+    const first = list[0];
+    const last = list[list.length - 1];
+    const cur = document.activeElement;
+    if (e.shiftKey) {
+      if (cur === first || !modal.contains?.(cur)) {
+        e.preventDefault();
+        last.focus?.();
+      }
+    } else if (cur === last || !modal.contains?.(cur)) {
+      e.preventDefault();
+      first.focus?.();
+    }
+  }
+});`,
+    "openMenu() and closeModal() overlays",
+  ],
+  [
+    `function renderTopicFilter() {
+  const el = $("#topic-filter");
+  const topics = state.app?.topics ?? [];
+  if (!el || topics.length < 2) return el && (el.innerHTML = "");
+  el.innerHTML = [[0, "全部主题"], ...topics.map((t) => [t.id, t.name])]
+    .map(([id, name]) => \`<span class="chip\${state.feedTopic === id ? " on" : ""}" data-act="filter" data-id="\${id}">\${esc(name)}</span>\`)
+    .join("");
+}`,
+    `function renderTopicFilter() {
+  const el = $("#topic-filter");
+  const topics = state.app?.topics ?? [];
+  if (!el || topics.length < 2) return el && (el.innerHTML = "");
+  el.innerHTML = [[0, "全部主题"], ...topics.map((t) => [t.id, t.name])]
+    .map(([id, name]) => {
+      const on = state.feedTopic === id;
+      return \`<button type="button" class="chip\${on ? " on" : ""}" data-act="filter" data-id="\${id}" aria-pressed="\${on}">\${esc(name)}</button>\`;
+    })
+    .join("");
+}`,
+    "renderTopicFilter() chips",
+  ],
+  [
+    '`${I("download")}导出本批PDF</button><button class="btn small" data-act="batch-menu" data-run="${run.id}">${I("chev")}</button></div>` +',
+    '`${I("download")}导出本批PDF</button><button type="button" class="btn small" data-act="batch-menu" data-run="${run.id}" aria-haspopup="menu" aria-expanded="false" aria-label="${esc(uiLabel("更多批次操作", "More batch actions"))}">${I("chev")}</button></div>` +',
+    "batchHtml() batch-menu button",
+  ],
+  [
+    `    filter: (el) => {
+      state.feedTopic = Number(el.dataset.id);
+      renderTopicFilter();
+      return loadFeed(false);
+    },`,
+    `    filter: (el) => {
+      state.feedTopic = Number(el.dataset.id);
+      renderTopicFilter();
+      $(\`#topic-filter [data-act="filter"][data-id="\${state.feedTopic}"]\`)?.focus?.();
+      return loadFeed(false);
+    },`,
+    "renderFeed() filter handler",
+  ],
+  [
+    `    "del-topic": async (el) => {
+      const t = byId(el);
+      if (!confirm(\`删除主题「\${t.name}」？已推荐的文章会保留。\`)) return;
+      await api(\`/api/topics/\${t.id}\`, { method: "DELETE" });
+      toast("已删除");
+      poll();
+      renderTopics();
+    },`,
+    `    "del-topic": async (el) => {
+      const t = byId(el);
+      if (!confirm(\`删除主题「\${t.name}」？已推荐的文章会保留。\`)) return;
+      await api(\`/api/topics/\${t.id}\`, { method: "DELETE" });
+      toast("已删除");
+      poll();
+      await renderTopics();
+      focusMainFallback();
+    },`,
+    "renderTopics() del-topic handler",
+  ],
+  [
+    `function openTopicEditor(t = null, preset = null, previewNow = false) {
+  const v = t ?? preset ?? { name: "", query: "", sources: defaultSources(), arxivCats: [], enabled: true };
+  const known = new Set([...ARXIV_CATS.map(([c]) => c), ...ARXIV_NAME.keys()]);
+  const catChip = ([c, n]) => \`<span class="chip\${v.arxivCats.includes(c) ? " on" : ""}" data-cat="\${c}" title="\${c}">\${n}</span>\`;
+  const allPicked = v.arxivCats.filter((c) => ARXIV_NAME.has(c) && !ARXIV_CATS.some(([x]) => x === c)).length;
+  modal.innerHTML = \`<div class="dialog"><header><h2>\${t ? "编辑主题" : "新建兴趣主题"}</h2>
+    <button class="btn ghost x" data-m="close">\${I("x")}</button></header>`,
+    `function openTopicEditor(t = null, preset = null, previewNow = false) {
+  if (modal.hidden) modalReturnFocus = document.activeElement ?? null;
+  const v = t ?? preset ?? { name: "", query: "", sources: defaultSources(), arxivCats: [], enabled: true };
+  const known = new Set([...ARXIV_CATS.map(([c]) => c), ...ARXIV_NAME.keys()]);
+  const catChip = ([c, n]) => {
+    const on = v.arxivCats.includes(c);
+    return \`<button type="button" class="chip\${on ? " on" : ""}" data-cat="\${c}" aria-pressed="\${on}" title="\${c}">\${n}</button>\`;
+  };
+  const allPicked = v.arxivCats.filter((c) => ARXIV_NAME.has(c) && !ARXIV_CATS.some(([x]) => x === c)).length;
+  modal.innerHTML = \`<div class="dialog" role="dialog" aria-modal="true" aria-labelledby="modal-title"><header><h2 id="modal-title">\${t ? "编辑主题" : "新建兴趣主题"}</h2>
+    <button type="button" class="btn ghost x" data-m="close" aria-label="\${esc(uiLabel("关闭", "Close"))}">\${I("x")}</button></header>`,
+    "openTopicEditor() dialog header and catChip",
+  ],
+  [
+    `    const chip = e.target.closest("[data-cat]");
+    if (chip) {
+      // a category can show twice (common row and the full list): keep both in step
+      const on = !chip.classList.contains("on");
+      for (const c of $$(\`[data-cat="\${chip.dataset.cat}"]\`, modal)) c.classList.toggle("on", on);
+      return;
+    }
+    const b = e.target.closest("[data-m]");
+    if (!b) return;
+    if (b.dataset.m === "close") return closeModal();
+    if (b.dataset.m === "preview") return preview();
+    try {
+      const body = collect();
+      if (t) await api(\`/api/topics/\${t.id}\`, { method: "PUT", body });
+      else await api("/api/topics", { method: "POST", body });
+      closeModal();
+      toast(t ? "已保存" : "已保存，几秒后按新主题推荐…");
+      await poll();
+      if (state.route === "topics") renderTopics();
+      if (state.route === "feed") loadFeed(false);
+    } catch (err) {
+      fail(err);
+    }
+  };
+  if (previewNow) preview();
+  else $("#tn").focus();
+}`,
+    `    const chip = e.target.closest("[data-cat]");
+    if (chip) {
+      // a category can show twice (common row and the full list): keep both in step
+      const on = !chip.classList.contains("on");
+      for (const c of $$(\`[data-cat="\${chip.dataset.cat}"]\`, modal)) {
+        c.classList.toggle("on", on);
+        c.setAttribute?.("aria-pressed", String(on));
+      }
+      return;
+    }
+    const b = e.target.closest("[data-m]");
+    if (!b) return;
+    if (b.dataset.m === "close") return closeModal();
+    if (b.dataset.m === "preview") return preview();
+    try {
+      const body = collect();
+      if (t) await api(\`/api/topics/\${t.id}\`, { method: "PUT", body });
+      else await api("/api/topics", { method: "POST", body });
+      closeModal();
+      toast(t ? "已保存" : "已保存，几秒后按新主题推荐…");
+      await poll();
+      if (state.route === "topics") {
+        await renderTopics();
+        if (!document.activeElement || document.activeElement === document.body || document.activeElement.isConnected === false) {
+          focusMainFallback();
+        }
+      }
+      if (state.route === "feed") loadFeed(false);
+    } catch (err) {
+      fail(err);
+    }
+  };
+  if (previewNow) {
+    preview();
+    ($('[data-m="close"]', modal) ?? $("#tn"))?.focus?.();
+  } else {
+    $("#tn")?.focus?.();
+  }
+}`,
+    "openTopicEditor() catChip aria-pressed, save fallback, and previewNow focus",
+  ],
+  [
+    `  closeMenu();
+  closeModal();`,
+    `  closeMenu(false);
+  closeModal(false);`,
+    "go() overlay cleanup",
+  ],
+];
+for (const [before, after, label] of a11yAppPatches) {
+  if (!app.includes(before)) throw new Error(`app.js: expected ${label} changed; update tools/vendor-radar.ts`);
+  app = app.replace(before, after);
+}
 // Ensure external anchor sinks in app.js only emit http:/https: URLs (and blob: for locally generated j.output).
 if (!app.includes("function safeHttpUrl(")) {
   const URL_GUARDS = `function safeHttpUrl(raw) {
@@ -197,7 +629,7 @@ for (const f of ["icon.svg", "assets/icon.png"]) await Deno.copyFile(`${site}${f
 
 // The radar's own page, minus its standalone SEO head and the crawler text inside <main>.
 const html = await Deno.readTextFile(`${site}index.html`);
-let body = /<body>([\s\S]*)<\/body>/.exec(html)?.[1].replace(/<main id="main">[\s\S]*?<\/main>/, '<main id="main"></main>');
+let body = /<body>([\s\S]*)<\/body>/.exec(html)?.[1].replace(/<main id="main">[\s\S]*?<\/main>/, '<main id="main" tabindex="-1"></main>');
 if (!body?.includes('id="nav"')) throw new Error("index.html: unexpected layout; update tools/vendor-radar.ts");
 const JOBS_ORIG = '<div id="jobs" class="jobs"></div>';
 if (!body.includes(JOBS_ORIG)) throw new Error("index.html: expected #jobs container changed; update tools/vendor-radar.ts");
