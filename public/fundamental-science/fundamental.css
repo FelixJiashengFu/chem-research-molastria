@@ -94,8 +94,8 @@ math:not([display=block]){max-width:100%;overflow-x:auto;overflow-y:hidden;verti
 .fs-topic{padding:12px 14px;border:1px solid var(--line);border-radius:6px;background:var(--paper)}
 .fs-topic h4{margin:0 0 6px;font-size:14px;line-height:1.45;display:flex;flex-wrap:wrap;align-items:center;justify-content:space-between;gap:6px}
 .fs-topic p{margin:0;font-size:13px;color:var(--ink-2)}
-.fs-cite{font-size:12px;color:var(--muted);margin-top:6px!important}
-.fs-cite a{text-decoration:none;border-bottom:1px dotted currentColor}
+.fs-cite{display:flex;flex-wrap:wrap;align-items:center;gap:var(--target-gap-y,8px) var(--target-gap-x,8px);font-size:12px;color:var(--muted);margin-top:6px!important}
+.fs-cite a{display:inline-flex;align-items:center;justify-content:center;gap:4px;min-width:var(--target-min,24px);min-height:var(--target-min,24px);padding:2px 6px;line-height:1.35;max-width:100%;overflow-wrap:anywhere;text-decoration:none;border-bottom:1px dotted currentColor}
 .fs-qa{display:grid;grid-template-columns:minmax(0,1fr);gap:10px}
 .fs-qa details{border:1px solid var(--line);border-radius:6px;background:var(--paper);min-width:0;overflow-wrap:anywhere}
 .fs-qa summary{cursor:pointer;padding:12px 14px;font-weight:600;font-size:14px;list-style:none;display:flex;gap:10px}
@@ -198,8 +198,9 @@ math:not([display=block]){max-width:100%;overflow-x:auto;overflow-y:hidden;verti
 .fs-ref{padding:10px 14px;border:1px solid var(--line);border-radius:6px;background:var(--surface);font-size:13px;line-height:1.7;min-width:0;overflow-wrap:anywhere}
 .fs-ref:target,.fs-ref.flash{box-shadow:0 0 0 2px var(--gold)}
 .fs-ref-title{font-weight:600;color:var(--ink)}
-.fs-ref-meta{display:flex;flex-wrap:wrap;gap:6px 12px;align-items:center;margin-top:4px;font-size:12px;color:var(--muted)}
-.fs-ref-meta a{overflow-wrap:anywhere}
+.fs-ref-meta{display:flex;flex-wrap:wrap;gap:var(--target-gap-y,8px) var(--target-gap-x,8px);align-items:center;margin-top:4px;font-size:12px;color:var(--muted)}
+.fs-ref-meta>span:has(a){display:inline-flex;flex-wrap:wrap;align-items:center;gap:var(--target-gap-y,8px) var(--target-gap-x,8px);max-width:100%}
+.fs-ref-meta a{display:inline-flex;align-items:center;justify-content:center;gap:4px;min-width:var(--target-min,24px);min-height:var(--target-min,24px);padding:2px 6px;line-height:1.35;max-width:100%;overflow-wrap:anywhere;text-underline-offset:3px}
 
 .fs-foot{padding:34px 0 46px;margin-top:24px;border-top:1px solid var(--line);font-size:13px;color:var(--muted)}
 .fs-foot strong{color:var(--ink)}
