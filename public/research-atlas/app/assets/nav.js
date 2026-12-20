@@ -15,6 +15,63 @@
     ["compare", "06", "中美对比", "compare/"],
     ["companies", "07", "中美企业", "na-companies/"],
   ];
+  const NAV_EN = {
+    schools: "Schools",
+    "na-map": "North America Map",
+    "na-top20": "North America Top 20",
+    "cn-map": "China Map",
+    "cn-top20": "China Top 20",
+    compare: "China vs US",
+    companies: "Companies",
+  };
+  const isEn = () => document.documentElement.lang === "en";
+  const navLabel = (k, zh) => (isEn() ? (NAV_EN[k] || zh || k) : (zh || (NAV.find(n => n[0] === k)?.[2]) || k));
+  let liveEl = null;
+  function announceReorder(msg) {
+    if (!msg) return;
+    if (!liveEl || !liveEl.isConnected) {
+      liveEl = document.createElement("div");
+      liveEl.className = "ra-sr-only";
+      liveEl.setAttribute("role", "status");
+      liveEl.setAttribute("aria-live", "polite");
+      liveEl.setAttribute("aria-atomic", "true");
+      document.body.appendChild(liveEl);
+    }
+    liveEl.textContent = "";
+    requestAnimationFrame(() => { if (liveEl) liveEl.textContent = msg; });
+  }
+  function mvButtons(label, idx, total, dir = "v") {
+    const en = isEn(), horiz = dir === "h";
+    const prevLbl = en ? `Move ${label} ${horiz ? "left" : "up"}` : `${horiz ? "左移" : "上移"} ${label}`;
+    const nextLbl = en ? `Move ${label} ${horiz ? "right" : "down"}` : `${horiz ? "右移" : "下移"} ${label}`;
+    const prevIcon = horiz ? "◀" : "▲", nextIcon = horiz ? "▶" : "▼";
+    return `<span class="ra-mv-grp" data-nodrag><button type="button" class="ra-mv" data-move="-1" data-nodrag aria-label="${prevLbl}"${idx === 0 ? " disabled" : ""}><span aria-hidden="true">${prevIcon}</span></button><button type="button" class="ra-mv" data-move="1" data-nodrag aria-label="${nextLbl}"${idx === total - 1 ? " disabled" : ""}><span aria-hidden="true">${nextIcon}</span></button></span>`;
+  }
+  function bindReorderButtons(box, itemSel, listKey, getLabel) {
+    box.addEventListener("click", e => {
+      const mv = e.target.closest("button.ra-mv");
+      if (!mv || !box.contains(mv)) return;
+      e.preventDefault();
+      e.stopPropagation();
+      const item = mv.closest(itemSel);
+      if (!item || !box.contains(item)) return;
+      const delta = Number(mv.dataset.move);
+      const items = [...box.querySelectorAll(itemSel)].filter(n => n.parentNode === item.parentNode);
+      const idx = items.indexOf(item), next = idx + delta;
+      if (idx < 0 || next < 0 || next >= items.length) return;
+      const key = item.dataset.key;
+      item.parentNode.insertBefore(item, delta < 0 ? items[next] : items[next].nextSibling);
+      save(listKey, [...box.querySelectorAll(itemSel)].filter(n => n.parentNode === item.parentNode).map(n => n.dataset.key));
+      const sameBtn = box.querySelector(`${itemSel}[data-key="${key}"] button.ra-mv[data-move="${delta}"]`);
+      const fallbackBtn = box.querySelector(`${itemSel}[data-key="${key}"] button.ra-mv:not(:disabled)`);
+      const targetBtn = sameBtn && !sameBtn.disabled ? sameBtn : fallbackBtn;
+      if (targetBtn) targetBtn.focus();
+      const label = typeof getLabel === "function" ? getLabel(key) : key;
+      announceReorder(isEn()
+        ? `Moved ${label} to position ${next + 1} of ${items.length}`
+        : `已将 ${label} 移至第 ${next + 1} / ${items.length} 位`);
+    });
+  }
   // [key, Chinese name, English name, country, path or null while being built]
   const SCHOOLS = [
     ["uoft", "多伦多大学", "University of Toronto", "CA", "uoft/"],
@@ -183,14 +240,22 @@
   .ra-sch .grip{color:var(--muted,#59646b);opacity:.55;font-size:13px;letter-spacing:-2px}
   .ra-mv-grp{display:inline-flex;gap:2px;flex:none}
   .ra-mv{border:1px solid var(--line,#dedbd2);background:var(--glass-2);color:var(--ink,#1d262c);border-radius:6px;min-width:24px;min-height:24px;padding:0;font-size:10px;line-height:1;cursor:pointer;display:inline-grid;place-items:center}
-  .ra-mv:hover{border-color:var(--accent,#1f5f8b);color:var(--accent,#1f5f8b)}
+  .ra-mv:hover:not(:disabled){border-color:var(--accent,#1f5f8b);color:var(--accent,#1f5f8b)}
   .ra-mv:disabled{opacity:.35;cursor:default}
+  .ra-mv:focus-visible,.ra-reorder-btn:focus-visible,.ra-pill:focus-visible,.ra-theme:focus-visible,.ra-fab>button:focus-visible{outline:2px solid var(--accent,#1f5f8b);outline-offset:2px}
+  .ra-nav-item{display:inline-flex;align-items:center;gap:2px;flex:none;position:relative}
+  .ra-bar .ra-links .ra-mv-grp{display:none}
+  .ra-bar.ra-reordering .ra-links .ra-mv-grp{display:inline-flex}
+  .ra-reorder-btn{font:500 12px var(--body,system-ui);border:1px solid var(--glass-edge);background:var(--glass-2);color:var(--ink,#1d262c);border-radius:99px;min-height:30px;padding:0 10px;cursor:pointer;flex:none;white-space:nowrap}
+  .ra-reorder-btn[aria-pressed="true"]{border-color:var(--accent,#1f5f8b);color:var(--accent,#1f5f8b)}
+  .ra-sr-only{position:absolute;width:1px;height:1px;padding:0;margin:-1px;overflow:hidden;clip-path:inset(50%);white-space:nowrap;border:0}
   .ra-sch li[aria-current] .nm a{color:var(--accent,#1f5f8b);font-weight:500}
   .ra-fab{position:fixed;z-index:60;left:50%;transform:translateX(-50%);top:calc(10px + env(safe-area-inset-top,0px));font-family:var(--body,system-ui)}
   .ra-fab>button{font:500 12.5px var(--body,system-ui);color:var(--ink,#1d262c);border-radius:99px;padding:6px 14px;cursor:pointer}
-  .ra-fab .menu{position:absolute;top:40px;left:50%;transform:translateX(-50%);border-radius:18px;padding:8px;min-width:240px;max-height:80vh;overflow:auto}
-  .ra-fab .menu .ra-links{flex-direction:column;overflow:visible;padding:0}
-  .ra-fab .menu .ra-pill{display:flex;padding:8px 10px;border-radius:12px;font-size:13.5px;color:var(--ink,#1d262c)}
+  .ra-fab .menu{position:absolute;top:40px;left:50%;transform:translateX(-50%);border-radius:18px;padding:8px;min-width:260px;max-height:80vh;overflow:auto}
+  .ra-fab .menu .ra-links{flex-direction:column;overflow:visible;padding:0;gap:2px}
+  .ra-fab .menu .ra-nav-item{display:flex;align-items:center;gap:6px;width:100%}
+  .ra-fab .menu .ra-pill{display:flex;flex:1;min-width:0;padding:8px 10px;border-radius:12px;font-size:13.5px;color:var(--ink,#1d262c)}
   .ra-fab .menu .ra-pop{position:static;width:auto;max-height:none;box-shadow:none;border:0;background:transparent;backdrop-filter:none;-webkit-backdrop-filter:none;padding:2px 0 6px 10px}
   .ra-fab .menu .home{display:block;padding:8px 10px;font-size:13.5px;color:var(--ink,#1d262c);text-decoration:none;border-radius:12px}
   .ra-fab .menu .home i{font:500 10.5px var(--mono,monospace);font-style:normal;color:var(--muted,#59646b);margin-right:4px}
@@ -208,18 +273,22 @@
   const isCur = p => { const a = document.createElement("a"); a.href = R(p || "./"); const ap = a.pathname.replace(/index\.html$/, ""); return p ? here.startsWith(ap) : here === ap; };
   const curSchool = () => SCHOOLS.find(s => s[4] && isCur(s[4]));
 
-  function pills() {
-    return ordered(NAV, "nav").map(([k, no, nm, p]) => k === "schools"
-      ? `<button type="button" class="ra-pill" data-key="${k}" aria-haspopup="true" aria-expanded="false"${isCur(p) || curSchool() ? ' aria-current="page"' : ""}><i>${no}</i>${nm}<span class="car">▾</span></button>`
-      : `<a class="ra-pill" data-key="${k}" href="${R(p)}"${isCur(p) ? ' aria-current="page"' : ""}><i>${no}</i>${nm}</a>`).join("");
+  function pills(mode = "bar") {
+    const list = ordered(NAV, "nav"), dir = mode === "menu" ? "v" : "h";
+    return list.map(([k, no, nm, p], idx) => {
+      const pill = k === "schools"
+        ? `<button type="button" class="ra-pill" data-key="${k}" aria-haspopup="true" aria-expanded="false"${isCur(p) || curSchool() ? ' aria-current="page"' : ""}><i>${no}</i>${nm}<span class="car">▾</span></button>`
+        : `<a class="ra-pill" data-key="${k}" href="${R(p)}"${isCur(p) ? ' aria-current="page"' : ""}><i>${no}</i>${nm}</a>`;
+      return `<span class="ra-nav-item" data-key="${k}">${pill}${mvButtons(navLabel(k, nm), idx, list.length, dir)}</span>`;
+    }).join("");
   }
   function schoolItems() {
-    const cs = curSchool(), list = ordered(SCHOOLS, "schools"), isEn = document.documentElement.lang === "en";
-    return list.map(([k, zh, en, cc, p], idx) => {
-      const nm = isEn ? en : zh;
+    const cs = curSchool(), list = ordered(SCHOOLS, "schools"), en = isEn();
+    return list.map(([k, zh, enNm, cc, p], idx) => {
+      const nm = en ? enNm : zh;
       return `<li data-key="${k}"${cs && cs[0] === k ? ' aria-current="page"' : ""}><span class="fl ${cc}">${FLAG[cc]}</span>
-      <span class="nm">${p ? `<a href="${R(p)}">${zh}</a>` : `<a href="${R("schools/#" + k)}">${zh}</a>`}<small>${en}</small></span>
-      <span class="st${p ? " on" : ""}">${p ? "已上线" : "建设中"}</span><span class="ra-mv-grp" data-nodrag><button type="button" class="ra-mv" data-move="-1" data-nodrag aria-label="${isEn ? "Move " + nm + " up" : "上移 " + nm}"${idx === 0 ? " disabled" : ""}><span aria-hidden="true">▲</span></button><button type="button" class="ra-mv" data-move="1" data-nodrag aria-label="${isEn ? "Move " + nm + " down" : "下移 " + nm}"${idx === list.length - 1 ? " disabled" : ""}><span aria-hidden="true">▼</span></button></span><span class="grip" aria-hidden="true">⋮⋮</span></li>`;
+      <span class="nm">${p ? `<a href="${R(p)}">${zh}</a>` : `<a href="${R("schools/#" + k)}">${zh}</a>`}<small>${enNm}</small></span>
+      <span class="st${p ? " on" : ""}">${p ? "已上线" : "建设中"}</span>${mvButtons(nm, idx, list.length, "v")}<span class="grip" aria-hidden="true">⋮⋮</span></li>`;
     }).join("");
   }
   function schoolPanel() {
@@ -231,21 +300,11 @@
     };
     paint();
     sortable(pop, ".ra-sch li", keys => save("schools", keys));
+    bindReorderButtons(pop, ".ra-sch li", "schools", key => {
+      const s = SCHOOLS.find(x => x[0] === key);
+      return s ? (isEn() ? s[2] : s[1]) : key;
+    });
     pop.addEventListener("click", e => {
-      const mv = e.target.closest("button.ra-mv");
-      if (mv) {
-        e.stopPropagation();
-        const li = mv.closest(".ra-sch li");
-        if (!li) return;
-        const delta = Number(mv.dataset.move), items = [...pop.querySelectorAll(".ra-sch li")], idx = items.indexOf(li), next = idx + delta;
-        if (idx < 0 || next < 0 || next >= items.length) return;
-        const key = li.dataset.key;
-        li.parentNode.insertBefore(li, delta < 0 ? items[next] : items[next].nextSibling);
-        save("schools", [...pop.querySelectorAll(".ra-sch li")].map(n => n.dataset.key));
-        const btn = pop.querySelector(`.ra-sch li[data-key="${key}"] button.ra-mv[data-move="${delta}"]`);
-        if (btn && !btn.disabled) btn.focus();
-        return;
-      }
       if (e.target.closest("a, button")) return;
       const li = e.target.closest(".ra-sch li"); if (li) { const a = li.querySelector("a"); a && (location.href = a.href); }
     });
@@ -253,17 +312,18 @@
     return pop;
   }
   function wireLinks(box, pop, mode) {
-    sortable(box, ".ra-pill", keys => save("nav", keys));
-    const btn = () => box.querySelector('[data-key="schools"]');
+    sortable(box, ".ra-nav-item", keys => save("nav", keys));
+    bindReorderButtons(box, ".ra-nav-item", "nav", key => navLabel(key));
+    const btn = () => box.querySelector('.ra-pill[data-key="schools"]');
     const open = v => {
       const b = btn(); pop.hidden = !v; b && b.setAttribute("aria-expanded", v);
       if (v && mode === "bar") {
         const r = b.getBoundingClientRect(), w = pop.offsetWidth;
         pop.style.top = (r.bottom + 10) + "px"; pop.style.left = Math.max(12, Math.min(innerWidth - w - 12, r.left - 10)) + "px";
       }
-      if (v && mode === "menu") b.after(pop);
+      if (v && mode === "menu" && b) (b.closest(".ra-nav-item") || b).after(pop);
     };
-    box.addEventListener("click", e => { const b = e.target.closest('[data-key="schools"]'); if (b) { e.stopPropagation(); open(pop.hidden); } });
+    box.addEventListener("click", e => { const b = e.target.closest('.ra-pill[data-key="schools"]'); if (b) { e.stopPropagation(); open(pop.hidden); } });
     if (mode === "bar") {
       document.addEventListener("click", e => { if (!pop.contains(e.target)) open(false); });
       addEventListener("resize", () => open(false)); addEventListener("scroll", () => { if (!pop.hidden) open(true); }, { passive: true });
@@ -271,7 +331,7 @@
     }
     addEventListener("ra-order", e => {
       if (e.detail.list !== "nav" || dragging) return;
-      const wasOpen = !pop.hidden; box.innerHTML = pills(); if (mode === "menu" && wasOpen) open(true);
+      const wasOpen = !pop.hidden; box.innerHTML = pills(mode); if (mode === "menu" && wasOpen) open(true);
     });
   }
   function themeBtn() {
@@ -330,15 +390,29 @@
   function mount() {
     const pop = schoolPanel();
     if (document.body.dataset.nav === "bar") {
-      const bar = document.createElement("nav"); bar.className = "ra-bar"; bar.setAttribute("aria-label", "站点导航");
-      bar.innerHTML = `<div class="in ra-glass"><a class="ra-brand" href="${R("./")}">中美<span>·</span>研究图谱</a><div class="ra-links">${pills()}</div></div>`;
+      const bar = document.createElement("nav"); bar.className = "ra-bar"; bar.setAttribute("aria-label", isEn() ? "Site navigation" : "站点导航");
+      const reorderBtn = document.createElement("button");
+      reorderBtn.type = "button";
+      reorderBtn.className = "ra-reorder-btn";
+      reorderBtn.setAttribute("aria-pressed", "false");
+      reorderBtn.setAttribute("aria-label", isEn() ? "Reorder navigation items" : "排序导航项");
+      reorderBtn.textContent = isEn() ? "Reorder" : "排序";
+      reorderBtn.onclick = () => {
+        const on = bar.classList.toggle("ra-reordering");
+        reorderBtn.setAttribute("aria-pressed", String(on));
+        announceReorder(on
+          ? (isEn() ? "Reorder buttons shown" : "已显示导航排序按钮")
+          : (isEn() ? "Reorder buttons hidden" : "已隐藏导航排序按钮"));
+      };
+      bar.innerHTML = `<div class="in ra-glass"><a class="ra-brand" href="${R("./")}">中美<span>·</span>研究图谱</a><div class="ra-links">${pills("bar")}</div></div>`;
+      bar.querySelector(".in").appendChild(reorderBtn);
       if (!embedded) bar.querySelector(".in").appendChild(themeBtn());
       document.body.prepend(bar); document.body.appendChild(pop);
       wireLinks(bar.querySelector(".ra-links"), pop, "bar");
     } else {
       const f = document.createElement("div"); f.className = "ra-fab";
-      f.innerHTML = `<button class="ra-glass" aria-expanded="false" aria-haspopup="true">☰ 研究图谱 · 导航</button><div class="menu ra-glass" hidden>
-        <a class="home" href="${R("./")}"><i>00</i>首页</a><div class="ra-links">${pills()}</div><div class="tip">按住拖动可调整顺序</div></div>`;
+      f.innerHTML = `<button type="button" class="ra-glass" aria-expanded="false" aria-haspopup="true">☰ 研究图谱 · 导航</button><div class="menu ra-glass" hidden>
+        <a class="home" href="${R("./")}"><i>00</i>首页</a><div class="ra-links">${pills("menu")}</div><div class="tip">按住拖动或使用上下按钮调整顺序</div></div>`;
       const b = f.querySelector("button"), m = f.querySelector(".menu");
       b.onclick = e => { e.stopPropagation(); m.hidden = !m.hidden; b.setAttribute("aria-expanded", !m.hidden); };
       m.addEventListener("click", e => { if (!e.target.closest("a")) e.stopPropagation(); });
@@ -349,6 +423,6 @@
       wireLinks(m.querySelector(".ra-links"), pop, "menu");
     }
   }
-  window.RA_NAV = { NAV, SCHOOLS, FLAG, R, ordered, save, reset, sortable, isCur };
+  window.RA_NAV = { NAV, SCHOOLS, FLAG, R, ordered, save, reset, sortable, mvButtons, bindReorderButtons, isCur };
   document.readyState === "loading" ? document.addEventListener("DOMContentLoaded", mount) : mount();
 })();

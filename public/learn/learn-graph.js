@@ -26,7 +26,12 @@
     return n;
   };
   const str = (v) => (v == null ? '' : String(v)).replace(/\s+/g, ' ').trim();
-  const reducedMotion = () => { try { return !!root.matchMedia && root.matchMedia('(prefers-reduced-motion: reduce)').matches; } catch { return false; } };
+  const reducedMotion = () => {
+    try {
+      if (root.document && root.document.documentElement && root.document.documentElement.dataset && root.document.documentElement.dataset.motion === 'off') return true;
+      return !!root.matchMedia && root.matchMedia('(prefers-reduced-motion: reduce)').matches;
+    } catch { return false; }
+  };
   const f1 = (v) => (Math.round(v * 10) / 10).toString();
 
   // 估算文字宽度（单位：字号 em）：汉字、全角约 1 em，拉丁字母约 0.56 em。SVG 里没有自动换行，靠它来折行。
@@ -478,7 +483,7 @@
     // DOM
     const wrapEl = hel('div', 'lg-kg-wrap', container);
     wrapEl.setAttribute('translate', 'no');
-    const svg = el('svg', { class: 'lg-kg-svg', role: 'group', 'aria-label': T(lang, `知识图：${nodes.length} 个命题、${links.length} 条推理关系。拖动平移，滚轮或双指缩放，拖动节点调整位置。`, `Knowledge graph: ${nodes.length} propositions, ${links.length} reasoning links. Drag to pan, scroll or pinch to zoom, drag a node to move it.`) }, wrapEl);
+    const svg = el('svg', { class: 'lg-kg-svg', role: 'group', tabindex: 0, 'aria-label': T(lang, `知识图：${nodes.length} 个命题、${links.length} 条推理关系。方向键平移，+ / - 缩放，Home 适配全图，Tab 选择节点。`, `Knowledge graph: ${nodes.length} propositions, ${links.length} reasoning links. Use arrow keys to pan, + / - to zoom, Home to fit, Tab to select nodes.`) }, wrapEl);
     const amid = 'lg-karr-' + nextUid();
     const defs = el('defs', null, svg);
     const mk = el('marker', { id: amid, class: 'lg-arrow', viewBox: '0 0 10 10', refX: 10, refY: 5, markerWidth: 5, markerHeight: 5, orient: 'auto' }, defs);
@@ -502,16 +507,6 @@
       t.textContent = clip(n.text, labelEm);
       n.el = g; n.tEl = t; n.lw = textW(t.textContent); n.i = nodes.indexOf(n);
     }
-    const zoomBox = hel('div', 'lg-kg-zoom', wrapEl);
-    const zbtn = (z, txt, label) => {
-      const b = hel('button', 'lg-zbtn', zoomBox);
-      b.type = 'button'; b.dataset.z = z; b.textContent = txt;
-      if (label) b.setAttribute('aria-label', label);
-      return b;
-    };
-    zbtn('in', '+', T(lang, '放大', 'Zoom in'));
-    zbtn('out', '−', T(lang, '缩小', 'Zoom out'));
-    zbtn('fit', T(lang, '全图', 'Fit'), null).classList.add('lg-zfit');
 
     const cam = { x: 0, y: 0, k: 1 };
     let W = 800, H = 560;
@@ -572,7 +567,7 @@
     const remember = () => { for (const n of nodes) posCache.set(n.id, [n.x, n.y]); };
     let raf = 0, dead = false;
     const run = () => {
-      if (raf || dead) return;
+      if (raf || dead || reducedMotion()) return;
       let frames = 0;
       const step = () => {
         tick(); draw();
@@ -630,6 +625,16 @@
       return { x: -((x0 + x1) / 2) * k, y: -((y0 + y1) / 2) * k, k };
     };
     const fit = (instant) => animateTo(fitGoal(), instant);
+    const panCam = (dx, dy) => {
+      root.cancelAnimationFrame(anim);
+      cam.x += dx; cam.y += dy;
+      applyCam();
+    };
+    const camStatus = () => T(
+      lang,
+      `视图：缩放 ${Math.round(cam.k * 100)}%，偏移 (${Math.round(cam.x)}, ${Math.round(cam.y)})`,
+      `Graph view: zoom ${Math.round(cam.k * 100)}%, offset (${Math.round(cam.x)}, ${Math.round(cam.y)})`,
+    );
     const centerOn = (n) => animateTo({ x: -n.x * Math.max(cam.k, 1.2), y: -n.y * Math.max(cam.k, 1.2), k: Math.max(cam.k, 1.2) });
 
     // 指针
@@ -687,8 +692,15 @@
     const onKey = (ev) => {
       const g = ev.target.closest && ev.target.closest('.lg-kn');
       if (g && (ev.key === 'Enter' || ev.key === ' ')) { ev.preventDefault(); picked = g.dataset.id; lit(); select(picked); return; }
-      if (ev.key === '+' || ev.key === '=') { ev.preventDefault(); zoomAt([W / 2, H / 2], 1.25); }
-      else if (ev.key === '-') { ev.preventDefault(); zoomAt([W / 2, H / 2], 1 / 1.25); }
+      if (ev.key === 'Escape' && picked && g) { ev.preventDefault(); picked = null; lit(); if (typeof opts.onClear === 'function') opts.onClear(); return; }
+      if (ctl) return;
+      if (ev.key === 'ArrowLeft') { ev.preventDefault(); panCam(64, 0); }
+      else if (ev.key === 'ArrowRight') { ev.preventDefault(); panCam(-64, 0); }
+      else if (ev.key === 'ArrowUp') { ev.preventDefault(); panCam(0, 64); }
+      else if (ev.key === 'ArrowDown') { ev.preventDefault(); panCam(0, -64); }
+      else if (ev.key === '+' || ev.key === '=') { ev.preventDefault(); zoomAt([W / 2, H / 2], 1.25); }
+      else if (ev.key === '-' || ev.key === '_') { ev.preventDefault(); zoomAt([W / 2, H / 2], 1 / 1.25); }
+      else if (ev.key === 'Home') { ev.preventDefault(); fit(); }
       else if (ev.key === 'Escape' && picked) { picked = null; lit(); if (typeof opts.onClear === 'function') opts.onClear(); }
     };
     const onFocusIn = (ev) => { const g = ev.target.closest && ev.target.closest('.lg-kn'); if (g) { hover = g.dataset.id; lit(); } };
@@ -702,10 +714,35 @@
     svg.addEventListener('keydown', onKey);
     svg.addEventListener('focusin', onFocusIn);
     svg.addEventListener('focusout', onFocusOut);
-    zoomBox.addEventListener('click', (ev) => {
-      const z = ev.target.closest('[data-z]'); if (!z) return;
-      if (z.dataset.z === 'fit') fit(); else zoomAt([W / 2, H / 2], z.dataset.z === 'in' ? 1.3 : 1 / 1.3);
-    });
+    const ctl = root.MolAstriaWidgets && typeof root.MolAstriaWidgets.canvasControls === 'function'
+      ? root.MolAstriaWidgets.canvasControls(svg, {
+        insertAfter: wrapEl,
+        mode: 'pan',
+        compact: true,
+        role: 'group',
+        label: T(
+          lang,
+          `知识图：${nodes.length} 个命题、${links.length} 条推理关系。方向键平移，+ / - 缩放，Home 适配全图，Tab 选择节点。`,
+          `Knowledge graph: ${nodes.length} propositions, ${links.length} reasoning links. Use arrow keys to pan, + / - to zoom, Home to fit, Tab to select nodes.`,
+        ),
+        toolbarLabel: T(lang, '知识图平移与缩放控制', 'Knowledge graph pan and zoom controls'),
+        resetLabel: T(lang, '全图', 'Fit'),
+        onLeft: () => { panCam(64, 0); return camStatus(); },
+        onRight: () => { panCam(-64, 0); return camStatus(); },
+        onUp: () => { panCam(0, 64); return camStatus(); },
+        onDown: () => { panCam(0, -64); return camStatus(); },
+        onZoomIn: () => { zoomAt([W / 2, H / 2], 1.3); return camStatus(); },
+        onZoomOut: () => { zoomAt([W / 2, H / 2], 1 / 1.3); return camStatus(); },
+        onReset: () => { fit(); return T(lang, '已适配全图', 'Fit entire graph'); },
+        onClear: () => {
+          if (!picked) return T(lang, '当前未选中节点', 'No node selected');
+          picked = null;
+          lit();
+          if (typeof opts.onClear === 'function') opts.onClear();
+          return T(lang, '已清除节点选中状态', 'Cleared node selection');
+        },
+      })
+      : null;
 
     // 启动：先在后台算一段（有时间上限，400 个节点也不卡），剩下的边动边算
     const t0 = root.performance.now();
@@ -731,6 +768,7 @@
       root.cancelAnimationFrame(raf); root.cancelAnimationFrame(anim); root.clearTimeout(lblT);
       if (api._t) root.clearTimeout(api._t);
       if (ro) ro.disconnect();
+      if (ctl && typeof ctl.destroy === 'function') ctl.destroy();
       remember();
       while (container.firstChild) container.removeChild(container.firstChild);
       container.classList.remove('lg-kg');
