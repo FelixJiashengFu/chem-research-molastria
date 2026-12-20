@@ -79,7 +79,7 @@ math:not([display=block]){max-width:100%;overflow-x:auto;overflow-y:hidden;verti
 .fs-tabs{display:flex;gap:4px;overflow-x:auto;border-bottom:1px solid var(--line);margin:8px 0 0;scrollbar-width:thin}
 .fs-tab{flex:0 0 auto;border:1px solid transparent;border-bottom:0;background:none;padding:10px 14px;border-radius:6px 6px 0 0;cursor:pointer;font-size:13px;color:var(--muted);display:flex;gap:8px;align-items:baseline;min-height:44px}
 .fs-tab b{font:600 13px/1 var(--font-num);color:var(--fs-gold-text)}
-.fs-tab[aria-selected=true]{background:var(--surface);border-color:var(--line);color:var(--ink);font-weight:600;margin-bottom:-1px}
+.fs-tab[aria-selected=true]{background:var(--surface);border-color:var(--control-border);color:var(--ink);font-weight:600;margin-bottom:-1px}
 .fs-panel{border:1px solid var(--line);border-top:0;border-radius:0 0 6px 6px;background:var(--surface);padding:22px 24px}
 .fs-panel:focus{outline:none}
 .fs-panel>h3{margin:0 0 4px;font-size:20px;line-height:1.4}

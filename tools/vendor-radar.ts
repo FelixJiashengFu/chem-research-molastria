@@ -34,17 +34,37 @@ function themeable(css: string) {
 let css = await Deno.readTextFile(`${site}style.css`);
 const autoRules = css.split("@media (prefers-color-scheme: dark)").length - 1;
 css = themeable(css);
-// MolAstria WCAG 2.2 accessibility patches: focus-ring token, :focus-visible (including .switch), 320px reflow, and reduced motion.
+// MolAstria WCAG 2.2 accessibility patches: control-border tokens, focus-ring token, :focus-visible (including .switch), 320px reflow, and reduced motion.
 const cssPatches: Array<[string, string, string]> = [
+  [
+    "  --line-strong: #cbbc9f;",
+    "  --line-strong: #cbbc9f;\n  --radar-control-border: #7d705c;",
+    ":root --line-strong light token",
+  ],
+  [
+    "    --line-strong: #463d32;",
+    "    --line-strong: #463d32;\n    --radar-control-border: #857865;",
+    "dark --line-strong token",
+  ],
   [
     "  --accent-soft: #f3e1d4;",
     "  --accent-soft: #f3e1d4;\n  --focus-ring: var(--accent);",
     ":root --accent-soft token",
   ],
   [
+    ".btn { display: inline-flex; align-items: center; gap: 7px; border: 1px solid var(--line-strong); background: var(--panel); border-radius: 4px; padding: 7px 14px; cursor: pointer; font: 15px/1.3 var(--kai); letter-spacing: .05em; white-space: nowrap; color: var(--text); }",
+    ".btn { display: inline-flex; align-items: center; gap: 7px; border: 1px solid var(--radar-control-border); background: var(--panel); border-radius: 4px; padding: 7px 14px; cursor: pointer; font: 15px/1.3 var(--kai); letter-spacing: .05em; white-space: nowrap; color: var(--text); }",
+    ".btn border rule",
+  ],
+  [
     'input[type="text"], input[type="number"], input[type="time"], select, textarea {\n  background: var(--panel); border: 1px solid var(--line-strong); border-radius: 4px; padding: 7px 10px; outline: none; min-width: 0;\n}\ninput:focus, select:focus, textarea:focus { border-color: var(--accent); box-shadow: 0 0 0 3px var(--accent-soft); }',
-    'input[type="text"], input[type="number"], input[type="time"], select, textarea {\n  background: var(--panel); border: 1px solid var(--line-strong); border-radius: 4px; padding: 7px 10px; min-width: 0;\n}\n:is(a, button, input, select, textarea, summary, [tabindex]):focus-visible { outline: 2px solid var(--focus-ring); outline-offset: 2px; }\ninput:focus-visible, select:focus-visible, textarea:focus-visible { border-color: var(--focus-ring); }',
+    'input[type="text"], input[type="number"], input[type="time"], select, textarea {\n  background: var(--panel); border: 1px solid var(--radar-control-border); border-radius: 4px; padding: 7px 10px; min-width: 0;\n}\n:is(a, button, input, select, textarea, summary, [tabindex]):focus-visible { outline: 2px solid var(--focus-ring); outline-offset: 2px; }\ninput:focus-visible, select:focus-visible, textarea:focus-visible { border-color: var(--focus-ring); }',
     "input/select/textarea focus suppression rule",
+  ],
+  [
+    ".switch span { position: absolute; inset: 0; background: var(--line-strong); border-radius: 99px; transition: background .15s; }",
+    ".switch span { position: absolute; inset: 0; background: var(--radar-control-border); border-radius: 99px; transition: background .15s; }",
+    ".switch unchecked track rule",
   ],
   [
     ".switch input:checked + span::after { transform: translateX(18px); }",
@@ -52,14 +72,24 @@ const cssPatches: Array<[string, string, string]> = [
     ".switch checked rule",
   ],
   [
+    ".chip { display: inline-flex; align-items: center; gap: 4px; border: 1px solid var(--line-strong); border-radius: 3px; padding: 2px 10px; font: 13.5px/1.5 var(--kai); color: var(--muted); background: var(--panel); cursor: pointer; white-space: nowrap; }",
+    ".chip { display: inline-flex; align-items: center; gap: 4px; border: 1px solid var(--radar-control-border); border-radius: 3px; padding: 2px 10px; font: 13.5px/1.5 var(--kai); color: var(--muted); background: var(--panel); cursor: pointer; white-space: nowrap; }",
+    ".chip border rule",
+  ],
+  [
     ".grid { display: grid; grid-template-columns: repeat(auto-fill, minmax(300px, 1fr)); gap: 14px; }",
     ".grid { display: grid; grid-template-columns: repeat(auto-fill, minmax(min(300px, 100%), 1fr)); gap: 14px; }",
     ".grid responsive column rule",
   ],
+  [
+    ".tpl { cursor: pointer; text-align: left; border: 1px dashed var(--line-strong); background: transparent; box-shadow: none; font: inherit; }",
+    ".tpl { cursor: pointer; text-align: left; border: 1px dashed var(--radar-control-border); background: transparent; box-shadow: none; font: inherit; }",
+    ".tpl border rule",
+  ],
 ];
 for (const [before, after, label] of cssPatches) {
   if (!css.includes(before)) throw new Error(`style.css: expected ${label} changed; update tools/vendor-radar.ts`);
-  css = css.replace(before, after);
+  css = css.replaceAll(before, after);
 }
 for (const hook of [".dot.busy", ".spinner", ".toast", ".searchbar .srcrow", '.field .ctl input[type="text"]']) {
   if (!css.includes(hook)) throw new Error(`style.css: expected ${hook} hook changed; update tools/vendor-radar.ts`);

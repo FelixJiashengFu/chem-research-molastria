@@ -27,7 +27,7 @@ a:focus-visible,button:focus-visible,input:focus-visible,textarea:focus-visible,
 }
 
 /* ── Buttons ── */
-.ch-btn{display:inline-flex;align-items:center;justify-content:center;gap:7px;min-height:38px;padding:6px 15px;border:1px solid var(--line-strong);border-radius:8px;background:var(--surface);color:var(--ink);cursor:pointer;font:600 13.5px/1.3 var(--font-sans);text-decoration:none;white-space:nowrap}
+.ch-btn{display:inline-flex;align-items:center;justify-content:center;gap:7px;min-height:38px;padding:6px 15px;border:1px solid var(--control-border);border-radius:8px;background:var(--surface);color:var(--ink);cursor:pointer;font:600 13.5px/1.3 var(--font-sans);text-decoration:none;white-space:nowrap}
 .ch-btn:hover{border-color:var(--accent)}
 .ch-btn.primary{background:var(--accent);border-color:var(--accent);color:var(--accent-ink)}
 .ch-btn.primary:hover{background:var(--accent-hover)}
@@ -64,7 +64,7 @@ a:focus-visible,button:focus-visible,input:focus-visible,textarea:focus-visible,
 .ch-sec{display:flex;align-items:center;justify-content:space-between;gap:8px;margin:14px 8px 4px;min-height:28px}
 .ch-sec h2{margin:0;font:600 11.5px/1.4 var(--font-sans);letter-spacing:1.5px;color:var(--muted)}
 :root[lang=en] .ch-sec h2{text-transform:uppercase;letter-spacing:1px}
-.ch-new-room{display:inline-flex;align-items:center;gap:4px;min-height:28px;padding:2px 9px 2px 6px;border:1px dashed var(--line-strong);border-radius:99px;background:none;color:var(--accent-text);font:600 12px/1.3 var(--font-sans);cursor:pointer;white-space:nowrap}
+.ch-new-room{display:inline-flex;align-items:center;gap:4px;min-height:28px;padding:2px 9px 2px 6px;border:1px dashed var(--control-border);border-radius:99px;background:none;color:var(--accent-text);font:600 12px/1.3 var(--font-sans);cursor:pointer;white-space:nowrap}
 .ch-new-room:hover{border-style:solid;border-color:var(--accent);background:var(--accent-soft)}
 .ch-list{list-style:none;margin:0;padding:0;display:grid;gap:1px}
 .ch-room{position:relative;display:grid;grid-template-columns:36px minmax(0,1fr);gap:0 10px;align-items:center;width:100%;padding:7px 8px;border:0;border-radius:12px;background:none;color:var(--ink);text-align:left;text-decoration:none;cursor:pointer}
