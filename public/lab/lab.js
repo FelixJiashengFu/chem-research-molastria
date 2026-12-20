@@ -936,7 +936,17 @@ Output ONLY a single JSON object with no extra text: {"candidates":[{"smiles":".
       const name = m.origin === 'seed' ? `<text x="${x}" y="${y + 20}" text-anchor="middle" font-size="10.5" fill="var(--muted)">${esc(m.label)}</text>` : '';
       g += `<g class="pt" data-key="${esc(m.key)}" tabindex="0" role="button" aria-label="${esc(bi(`${m.label}，IP ${f2(o.ip)}，EA ${f2(o.ea)}，${levelLabel(r.level)}`, `${m.label}, IP ${f2(o.ip)}, EA ${f2(o.ea)}, ${levelLabel(r.level)}`))}">${ring}${shape}${mark}${name}</g>`;
     }
-    box.innerHTML = `<svg viewBox="0 0 ${W} ${H}" role="img" aria-label="Pareto 前沿散点图：横轴电离能，纵轴电子亲和能">${g}</svg>`;
+    box.innerHTML = `<svg viewBox="0 0 ${W} ${H}" role="group" aria-label="${esc(bi('Pareto 前沿散点图：横轴电离能，纵轴电子亲和能', 'Pareto front scatter plot: x-axis ionization energy, y-axis electron affinity'))}">${g}</svg>`;
+    const sa = window.MolAstriaWidgets?.semanticAction;
+    if (sa) {
+      box.querySelectorAll('.pt').forEach((pt) => {
+        sa(pt, {
+          label: pt.getAttribute('aria-label'),
+          bindClick: false,
+          onActivate: () => openCard(pt.dataset.key),
+        });
+      });
+    }
     const sw = (inner) => `<svg width="22" height="16" viewBox="0 0 22 16">${inner}</svg>`;
     $('pareto-legend').innerHTML = [
       `<span>${sw('<rect x="5" y="2" width="12" height="12" fill="var(--surface)" stroke="var(--ink)" stroke-width="1.5"/>')}种子溶剂</span>`,
