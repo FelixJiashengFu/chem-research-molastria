@@ -8,21 +8,27 @@
   const esc = s => String(s ?? "").replace(/[&<>"]/g, c => ({ "&": "&amp;", "<": "&lt;", ">": "&gt;", '"': "&quot;" }[c]));
   RA.esc = esc;
   RA.fmt = { int: d3.format(","), k: v => v >= 10000 ? d3.format(".3~s")(v) : d3.format(",")(v), pct: v => (v == null ? "—" : d3.format(".1f")(v) + "%"), f1: d3.format(".1f"), f2: d3.format(".2f") };
-  let tip;
+  let tipCtl;
+  const getTipCtl = () => {
+    if (!tipCtl) tipCtl = window.MolAstriaWidgets.createTooltip({ className: "viz-tip", offset: 10 });
+    return tipCtl;
+  };
   RA.tip = {
-    show(html, e) {
-      if (!tip) { tip = document.createElement("div"); tip.className = "viz-tip"; document.body.appendChild(tip); }
-      tip.innerHTML = html; tip.hidden = false;
-      const r = tip.getBoundingClientRect(), x = e.clientX + 14, y = e.clientY + 14;
-      tip.style.left = Math.min(x, innerWidth - r.width - 8) + "px";
-      tip.style.top = (y + r.height > innerHeight - 8 ? e.clientY - r.height - 10 : y) + "px";
+    show(html, e, key) {
+      const ctl = getTipCtl();
+      const k = key !== undefined ? key : (e?.currentTarget || e?.target || html);
+      ctl.show({ key: k, html, x: e?.clientX, y: e?.clientY });
     },
-    hide() { if (tip) tip.hidden = true; }
+    hide(immediate) {
+      if (!tipCtl) return;
+      if (immediate === true) tipCtl.hide();
+      else tipCtl.scheduleClose();
+    }
   };
   const registry = [];
   const fit = (t, px, fs = 12.5) => { t = String(t); let w = 0, out = ""; for (const ch of t) { w += ch.charCodeAt(0) > 255 ? fs : fs * .58; if (w > px) return out + "…"; out += ch; } return t; };
-  RA.reset = () => { registry.length = 0; };
-  RA.mount = (el, draw) => { const run = () => { el.innerHTML = ""; draw(el, Math.max(260, el.clientWidth)); }; registry.push(run); run(); };
+  RA.reset = () => { RA.tip.hide(true); registry.length = 0; };
+  RA.mount = (el, draw) => { const run = () => { RA.tip.hide(true); el.innerHTML = ""; draw(el, Math.max(260, el.clientWidth)); }; registry.push(run); run(); };
   let rt; addEventListener("resize", () => { clearTimeout(rt); rt = setTimeout(() => registry.forEach(f => f()), 120); });
   new MutationObserver(() => registry.forEach(f => f())).observe(document.documentElement, { attributes: true, attributeFilter: ["data-theme"] });
   matchMedia("(prefers-color-scheme: dark)").addEventListener("change", () => registry.forEach(f => f()));
@@ -72,13 +78,13 @@
     const cross = g.append("line").attr("y1", 0).attr("y2", h).attr("stroke", css("--axis")).attr("opacity", 0);
     const dots = g.append("g");
     g.append("rect").attr("width", w).attr("height", h).attr("fill", "transparent")
-      .on("mousemove", e => {
-        const xv = Math.round(x.invert(d3.pointer(e)[0])), i = o.x.indexOf(xv); if (i < 0) return;
+      .on("pointermove", e => {
+        const xv = Math.round(x.invert(d3.pointer(e)[0])), i = o.x.indexOf(xv); if (i < 0) { RA.tip.hide(); return; }
         cross.attr("x1", x(xv)).attr("x2", x(xv)).attr("opacity", 1);
         dots.selectAll("circle").data(o.series.filter(s => s.values[i] != null)).join("circle").attr("cx", x(xv)).attr("cy", s => y(s.values[i])).attr("r", 4).attr("fill", s => RA.col(s.color)).attr("stroke", css("--surface")).attr("stroke-width", 2);
-        RA.tip.show(`<b>${o.xFmt ? o.xFmt(xv) : xv}</b>` + o.series.filter(s => s.values[i] != null).sort((a, b) => b.values[i] - a.values[i]).map(s => `<div><span class="dot" style="background:${RA.col(s.color)}"></span> ${esc(s.name)}：<span class="m">${yf(s.values[i])}</span></div>`).join(""), e);
+        RA.tip.show(`<b>${o.xFmt ? o.xFmt(xv) : xv}</b>` + o.series.filter(s => s.values[i] != null).sort((a, b) => b.values[i] - a.values[i]).map(s => `<div><span class="dot" style="background:${RA.col(s.color)}"></span> ${esc(s.name)}：<span class="m">${yf(s.values[i])}</span></div>`).join(""), e, `line:${el.id || ""}:${i}`);
       })
-      .on("mouseleave", () => { cross.attr("opacity", 0); dots.selectAll("*").remove(); RA.tip.hide(); });
+      .on("pointerleave", () => { cross.attr("opacity", 0); dots.selectAll("*").remove(); RA.tip.hide(); });
   });
 
   /* grouped horizontal bars: o = {cats:[{key,label}], series:[{key,name,color}], value(cat,ser), fmt, max} */
@@ -99,7 +105,7 @@
         const v = o.value(c, se); if (v == null) return;
         const yy = y0 + si * (bh + gap), ww = Math.max(1, x(v)), r = Math.min(4, ww / 2);
         g.append("path").attr("d", `M0,${yy}H${ww - r}Q${ww},${yy} ${ww},${yy + r}V${yy + bh - r}Q${ww},${yy + bh} ${ww - r},${yy + bh}H0Z`).attr("fill", RA.col(se.color))
-          .on("mousemove", e => RA.tip.show(`<b>${esc(c.label)}</b><div>${esc(se.name)}：<span class="m">${f(v)}</span></div>${o.extra ? o.extra(c, se) : ""}`, e)).on("mouseleave", RA.tip.hide);
+          .on("pointermove", e => RA.tip.show(`<b>${esc(c.label)}</b><div>${esc(se.name)}：<span class="m">${f(v)}</span></div>${o.extra ? o.extra(c, se) : ""}`, e)).on("pointerleave", RA.tip.hide);
         g.append("text").attr("x", ww + 5).attr("y", yy + bh / 2).attr("dy", "0.32em").attr("font-size", 11).attr("fill", css("--ink-2")).style("font-family", css("--mono")).text(f(v));
       });
     });
@@ -122,7 +128,7 @@
       o.series.forEach((se, si) => {
         const v = o.value(c, se) || 0, xx = cx + si * (bw + 2), hh = h - y(v), r = Math.min(4, hh / 2, bw / 2);
         g.append("path").attr("d", `M${xx},${h}V${y(v) + r}Q${xx},${y(v)} ${xx + r},${y(v)}H${xx + bw - r}Q${xx + bw},${y(v)} ${xx + bw},${y(v) + r}V${h}Z`).attr("fill", RA.col(se.color))
-          .on("mousemove", e => RA.tip.show(`<b>${esc(c.tip || c.label)}</b><div>${esc(se.name)}：<span class="m">${(o.fmt || RA.fmt.int)(v)}</span></div>`, e)).on("mouseleave", RA.tip.hide);
+          .on("pointermove", e => RA.tip.show(`<b>${esc(c.tip || c.label)}</b><div>${esc(se.name)}：<span class="m">${(o.fmt || RA.fmt.int)(v)}</span></div>`, e)).on("pointerleave", RA.tip.hide);
       });
     });
   });
@@ -138,7 +144,7 @@
       r.parts.forEach(p => {
         const x0 = acc / tot * w, ww = Math.max(0, p.v / tot * w - 2); acc += p.v;
         g.append("rect").attr("x", x0).attr("y", yy).attr("width", ww).attr("height", bh).attr("rx", 3).attr("fill", RA.col(p.color))
-          .on("mousemove", e => RA.tip.show(`<b>${esc(r.label)} · ${esc(p.name)}</b><div class="m">${RA.fmt.int(p.v)} · ${(100 * p.v / tot).toFixed(1)}%</div>`, e)).on("mouseleave", RA.tip.hide);
+          .on("pointermove", e => RA.tip.show(`<b>${esc(r.label)} · ${esc(p.name)}</b><div class="m">${RA.fmt.int(p.v)} · ${(100 * p.v / tot).toFixed(1)}%</div>`, e)).on("pointerleave", RA.tip.hide);
         const pct = 100 * p.v / tot, txt = pct.toFixed(0) + "%";
         if (ww > 34) g.append("text").attr("x", x0 + ww / 2).attr("y", yy + bh / 2).attr("dy", "0.32em").attr("text-anchor", "middle").attr("font-size", 11).attr("fill", p.dark ? "#0b0b0b" : "#fff").style("font-family", css("--mono")).style("pointer-events", "none").text(txt);
       });
@@ -161,7 +167,7 @@
       if (va != null && vb != null) g.append("line").attr("x1", x(va)).attr("x2", x(vb)).attr("y1", yy).attr("y2", yy).attr("stroke", css("--axis")).attr("stroke-width", 2);
       for (const [se, v] of [[o.a, va], [o.b, vb]]) if (v != null)
         g.append("circle").attr("cx", x(v)).attr("cy", yy).attr("r", 6).attr("fill", RA.col(se.color)).attr("stroke", css("--surface")).attr("stroke-width", 2)
-          .on("mousemove", e => RA.tip.show(`<b>${esc(c.label)}</b><div>${esc(o.a.name)}：<span class="m">${f(va)}</span></div><div>${esc(o.b.name)}：<span class="m">${f(vb)}</span></div>`, e)).on("mouseleave", RA.tip.hide);
+          .on("pointermove", e => RA.tip.show(`<b>${esc(c.label)}</b><div>${esc(o.a.name)}：<span class="m">${f(va)}</span></div><div>${esc(o.b.name)}：<span class="m">${f(vb)}</span></div>`, e)).on("pointerleave", RA.tip.hide);
     });
   });
 
@@ -181,7 +187,7 @@
     const pts = o.points.slice().sort((a, b) => (a.hl ? 1 : 0) - (b.hl ? 1 : 0));
     g.selectAll("circle").data(pts).join("circle").attr("cx", p => X(p.x)).attr("cy", p => Y(p.y)).attr("r", p => p.r || 4).attr("fill", p => RA.col(p.color)).attr("opacity", p => p.hl === false ? .35 : .9)
       .attr("stroke", css("--surface")).attr("stroke-width", 1.5).style("cursor", p => p.href ? "pointer" : null)
-      .on("mousemove", (e, p) => RA.tip.show(p.tip, e)).on("mouseleave", RA.tip.hide).on("click", (e, p) => { if (p.href) location.href = p.href; });
+      .on("pointermove", (e, p) => RA.tip.show(p.tip, e, p)).on("pointerleave", RA.tip.hide).on("click", (e, p) => { if (p.href) location.href = p.href; });
     pts.filter(p => p.label).forEach(p => g.append("text").attr("x", X(p.x) + (p.r || 4) + 4).attr("y", Y(p.y)).attr("dy", ".32em").attr("font-size", 11).attr("fill", css("--ink-2")).style("pointer-events", "none").text(p.label));
   });
 })();

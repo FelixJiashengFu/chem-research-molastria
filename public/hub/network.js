@@ -372,9 +372,18 @@
     for (const n of nodes) { const d = Math.hypot(n.x - p.x, n.y - p.y); if (d < n.r * (1 + 0.22 * n.grow) + 7 / view.k && d < bd) { bd = d; best = n; } }
     return best;
   }
-  function tooltip(n, p) {
-    const tip = $('tooltip'), c = $('graph');
-    if (!n) { tip.hidden = true; return; }
+  let tipCtl = null;
+  function getTipCtl() {
+    if (!tipCtl) tipCtl = window.MolAstriaWidgets.createTooltip({ element: $('tooltip'), container: $('graph'), offset: 10 });
+    return tipCtl;
+  }
+  function tooltip(n, p, opts = {}) {
+    const ctl = getTipCtl();
+    if (!n) {
+      if (opts.immediate) ctl.hide();
+      else ctl.scheduleClose();
+      return;
+    }
     let html;
     if (n.doc) {
       const src = n.doc.sources.map((x) => sourceOf(x).name).join(' · ');
@@ -385,9 +394,7 @@
     } else if (n.source) {
       html = `<b>${esc(n.source.name)}</b><span class="tip-meta"><span>来源</span> · <span>${esc(n.source.role || '')}</span></span><span class="tip-hint">${n.center ? '当前中心' : '单击：看这个来源的全部条目'}</span>`;
     } else html = `<b>${esc(n.label)}</b><span class="tip-hint">${n.kind === 'hub' ? '全网概览' : '全文检索的关键词'}</span>`;
-    tip.innerHTML = html; tip.hidden = false;
-    tip.style.left = Math.max(8, Math.min(c.clientWidth - tip.offsetWidth - 8, p.sx + 14)) + 'px';
-    tip.style.top = Math.min(c.clientHeight - tip.offsetHeight - 8, p.sy + 14) + 'px';
+    ctl.show({ key: n, html, x: p.sx, y: p.sy, force: Boolean(opts.force) });
   }
   function activate(n) {
     if (!n || n.center) return;
@@ -408,6 +415,7 @@
       io.observe(c);
     }
     c.addEventListener('pointerdown', (ev) => {
+      getTipCtl().hide();
       pointers.set(ev.pointerId, { x: ev.clientX, y: ev.clientY });
       c.setPointerCapture(ev.pointerId);
       if (pointers.size === 2) {
@@ -460,16 +468,25 @@
       wake();
     };
     c.addEventListener('pointerup', up); c.addEventListener('pointercancel', up);
-    c.addEventListener('pointerleave', () => { const prev = hover; if (!drag) hover = null; tooltip(null); if (hover !== prev) wake(); });
-    c.addEventListener('dblclick', (ev) => { if (!pick(toWorld(ev))) fitView(); });
+    c.addEventListener('pointerleave', () => {
+      const ctl = getTipCtl();
+      if (ctl.isPointerInside()) return;
+      const prev = hover;
+      if (!drag) hover = null;
+      tooltip(null);
+      if (hover !== prev) wake();
+    });
+    c.addEventListener('dblclick', (ev) => { if (!pick(toWorld(ev))) { getTipCtl().hide(); fitView(); } });
     c.addEventListener('wheel', (ev) => {
       ev.preventDefault(); const p = toWorld(ev);
+      getTipCtl().hide();
       zoomAt(p.sx, p.sy, Math.exp(-Math.max(-60, Math.min(60, ev.deltaY)) * 0.0045));
     }, { passive: false });
-    window.addEventListener('resize', () => { if (R) fitView(); });
+    window.addEventListener('resize', () => { if (R) { getTipCtl().hide(); fitView(); } });
 
     let kbdIdx = -1;
     const panBy = (dx, dy) => {
+      getTipCtl().hide();
       goal = null; inertia = null;
       view.x += dx; view.y += dy;
       wake();
@@ -483,7 +500,7 @@
       goal = { k: view.k, x: -n.x * view.k, y: -n.y * view.k };
       if (isReduced()) { view = goal; goal = null; }
       wake();
-      tooltip(n, { sx: c.clientWidth / 2, sy: c.clientHeight / 2 });
+      tooltip(n, { sx: c.clientWidth / 2, sy: c.clientHeight / 2 }, { force: true });
       const kind = tr(KIND_LABEL[n.kind] || n.kind);
       return EN ? `Focused node ${kbdIdx + 1}/${list.length}: ${n.label} (${kind}) — press Enter to open` : `已定位节点 ${kbdIdx + 1}/${list.length}：${n.label}（${kind}）— 按回车打开`;
     };
@@ -512,12 +529,12 @@
       onRight: () => { panBy(-64, 0); return viewStatus(); },
       onUp: () => { panBy(0, 64); return viewStatus(); },
       onDown: () => { panBy(0, -64); return viewStatus(); },
-      onZoomIn: () => { zoomAt(c.clientWidth / 2, c.clientHeight / 2, 1.3); return viewStatus(); },
-      onZoomOut: () => { zoomAt(c.clientWidth / 2, c.clientHeight / 2, 1 / 1.3); return viewStatus(); },
+      onZoomIn: () => { getTipCtl().hide(); zoomAt(c.clientWidth / 2, c.clientHeight / 2, 1.3); return viewStatus(); },
+      onZoomOut: () => { getTipCtl().hide(); zoomAt(c.clientWidth / 2, c.clientHeight / 2, 1 / 1.3); return viewStatus(); },
       onPrev: () => focusNode(-1),
       onNext: () => focusNode(1),
       onActivate: () => openFocused(),
-      onReset: () => { hover = null; tooltip(null); kbdIdx = -1; fitView(); wake(); return EN ? 'View reset to fit all nodes' : '视图已复位'; },
+      onReset: () => { hover = null; tooltip(null, null, { immediate: true }); kbdIdx = -1; fitView(); wake(); return EN ? 'View reset to fit all nodes' : '视图已复位'; },
     });
   }
 
@@ -735,7 +752,7 @@
     input.addEventListener('keydown', (ev) => {
       if (ev.key === 'ArrowDown') { ev.preventDefault(); move(1); }
       else if (ev.key === 'ArrowUp') { ev.preventDefault(); move(-1); }
-      else if (ev.key === 'Escape') closeSuggest();
+      else if (ev.key === 'Escape') { closeSuggest(); getTipCtl().dismiss(); }
       else if (ev.key === 'Enter') { ev.preventDefault(); const it = items[active]; navigate({ q: it ? it.q : input.value.trim() }, true, true); }
     });
     $('netSuggest').addEventListener('mousedown', (ev) => { const li = ev.target.closest('li'); if (li) { ev.preventDefault(); navigate({ q: items[Number(li.dataset.i)].q }, true, true); } });

@@ -891,6 +891,7 @@ Output ONLY a single JSON object with no extra text: {"candidates":[{"smiles":".
     renderBudget();
   }
   function drawPareto() {
+    tipCtl?.hide();
     const c = cfg();
     const data = withData().filter((m) => m.round <= roundLimit);
     const box = $('pareto-chart');
@@ -988,18 +989,32 @@ Output ONLY a single JSON object with no extra text: {"candidates":[{"smiles":".
   });
 
   // tooltip + click on points
-  const tip = $('tip');
+  let tipCtl = null;
+  const getTipCtl = () => {
+    if (!tipCtl) tipCtl = window.MolAstriaWidgets.createTooltip({ element: $('tip'), offset: 10 });
+    return tipCtl;
+  };
+  const tipHtml = (m) => {
+    const o = L.objectives(m), r = rel(m);
+    return `<div class="tip-head"><b>${esc(m.label)}</b> ${originTag(m)}</div><div class="smi">${esc(m.canonical || m.smiles)}</div><div class="tip-metrics">IP ${f2(o.ip)} · EA ${f2(o.ea)} · Li⁺ ${f2(o.li)} eV</div><div class="tip-rel ${LEVEL[r.level].cls}"><span class="tip-level">${esc(levelLabel(r.level))}${bi('：', ': ')}</span><span class="tip-reason">${esc(r.reasons[0])}</span></div>${m.props.demo ? `<div class="tip-foot"><span class="tag demo">${bi('合成演示值', 'Synthetic demo value')}</span></div>` : ''}`;
+  };
   $('pareto-chart').addEventListener('pointermove', (e) => {
     const g = e.target.closest('.pt');
-    if (!g) { tip.hidden = true; return; }
+    if (!g) { getTipCtl().scheduleClose(); return; }
     const m = project.molecules[g.dataset.key]; if (!m) return;
-    const o = L.objectives(m), r = rel(m);
-    tip.innerHTML = `<div class="tip-head"><b>${esc(m.label)}</b> ${originTag(m)}</div><div class="smi">${esc(m.canonical || m.smiles)}</div><div class="tip-metrics">IP ${f2(o.ip)} · EA ${f2(o.ea)} · Li⁺ ${f2(o.li)} eV</div><div class="tip-rel ${LEVEL[r.level].cls}"><span class="tip-level">${esc(levelLabel(r.level))}${bi('：', ': ')}</span><span class="tip-reason">${esc(r.reasons[0])}</span></div>${m.props.demo ? `<div class="tip-foot"><span class="tag demo">${bi('合成演示值', 'Synthetic demo value')}</span></div>` : ''}`;
-    tip.hidden = false;
-    const x = Math.min(innerWidth - tip.offsetWidth - 12, e.clientX + 14), y = Math.min(innerHeight - tip.offsetHeight - 12, e.clientY + 14);
-    tip.style.left = `${x}px`; tip.style.top = `${y}px`;
+    getTipCtl().show({ key: g.dataset.key, html: tipHtml(m), x: e.clientX, y: e.clientY });
   });
-  $('pareto-chart').addEventListener('pointerleave', () => { tip.hidden = true; });
+  $('pareto-chart').addEventListener('pointerleave', () => { getTipCtl().scheduleClose(); });
+  $('pareto-chart').addEventListener('focusin', (e) => {
+    const g = e.target.closest('.pt');
+    if (!g) return;
+    const m = project.molecules[g.dataset.key]; if (!m) return;
+    getTipCtl().show({ key: g.dataset.key, html: tipHtml(m), anchorEl: g, force: true });
+  });
+  $('pareto-chart').addEventListener('focusout', (e) => {
+    if (!e.target.closest('.pt')) return;
+    if (!getTipCtl().isPointerInside()) getTipCtl().hide();
+  });
   const openCard = (key) => { selected = key; cardView = 'all'; showTab('cards'); setTimeout(() => document.querySelector(`.mcard[data-key="${CSS.escape(key)}"]`)?.scrollIntoView({ behavior: 'smooth', block: 'center' }), 50); };
   $('pareto-chart').addEventListener('click', (e) => { const g = e.target.closest('.pt'); if (g) openCard(g.dataset.key); });
   $('pareto-chart').addEventListener('keydown', (e) => { const g = e.target.closest('.pt'); if (g && (e.key === 'Enter' || e.key === ' ')) { e.preventDefault(); openCard(g.dataset.key); } });
