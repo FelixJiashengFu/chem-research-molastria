@@ -858,7 +858,7 @@
 .cai-actions{display:flex;gap:8px;flex-wrap:wrap;align-items:center}
 .cai-actions .cai-sp{flex:1}
 .cai-fineprint{font-size:11.5px;color:var(--faint);line-height:1.7;border-top:1px solid var(--line);padding-top:12px}
-@media(max-width:560px){.cai-two{grid-template-columns:1fr}.cai-drawer{width:100vw}.cai-grip{display:none}}
+@media(max-width:560px){.cai-two{grid-template-columns:1fr}.cai-drawer{width:100vw}.cai-grip,.cai-width-btn{display:none}}
 @media(prefers-reduced-motion:reduce){.cai-drawer,.cai-drawer *{transition:none!important}.cai-sugs button:hover b{transform:none}}
 `;
   function installStyles() {
@@ -1074,6 +1074,7 @@
 
   const svgIcon = (d, size = 18) => `<svg width="${size}" height="${size}" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.8" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true" focusable="false">${d}</svg>`;
   const ICON = {
+    width: '<path d="M4 12h16M8 8l-4 4 4 4M16 8l4 4-4 4"/>',
     reset: '<path d="M3.5 12a8.5 8.5 0 1 0 2.6-6.1"/><path d="M3.5 4.5v4.6h4.6"/>',
     tune: '<path d="M4 7h9M17 7h3M4 17h3M11 17h9"/><circle cx="15" cy="7" r="2"/><circle cx="9" cy="17" r="2"/>',
     close: '<path d="M6.5 6.5l11 11M17.5 6.5l-11 11"/>',
@@ -1190,7 +1191,7 @@
     drawer.setAttribute('role', 'dialog');
     drawer.setAttribute('aria-modal', 'true');
     drawer.setAttribute('aria-labelledby', 'cai-title');
-    drawer.innerHTML = `<div class="cai-grip" role="separator" aria-orientation="vertical" aria-label="拖动调整宽度" title="拖动调整宽度，双击恢复默认" tabindex="0"></div><div class="cai-head"><button type="button" class="cai-orb cai-orb-btn" data-act="mascot" data-mascot="${mascotOf().id}" aria-haspopup="dialog" aria-expanded="false" aria-controls="cai-mascots" title="更换助手的形象" aria-label="更换助手的形象">${mascotSvg()}</button><div class="cai-mascots" id="cai-mascots" role="dialog" aria-modal="true" aria-labelledby="cai-mascots-title" hidden translate="no"></div><div class="cai-id"><h2 id="cai-title">AI 研究助手</h2><button type="button" class="cai-chip" data-act="settings" title="切换服务商或模型"><span></span>${svgIcon(ICON.caret, 14)}</button></div><div class="cai-tools"><button type="button" class="cai-ib" data-act="clear" title="清空对话" aria-label="清空对话">${svgIcon(ICON.reset)}</button><button type="button" class="cai-ib" data-act="settings" title="AI 设置" aria-label="AI 设置">${svgIcon(ICON.tune)}</button><button type="button" class="cai-ib" data-act="close" title="关闭" aria-label="关闭">${svgIcon(ICON.close)}</button></div></div>
+    drawer.innerHTML = `<div class="cai-grip" role="separator" aria-orientation="vertical" aria-label="拖动调整宽度" title="拖动调整宽度，双击恢复默认" tabindex="0"></div><div class="cai-head"><button type="button" class="cai-orb cai-orb-btn" data-act="mascot" data-mascot="${mascotOf().id}" aria-haspopup="dialog" aria-expanded="false" aria-controls="cai-mascots" title="更换助手的形象" aria-label="更换助手的形象">${mascotSvg()}</button><div class="cai-mascots" id="cai-mascots" role="dialog" aria-modal="true" aria-labelledby="cai-mascots-title" hidden translate="no"></div><div class="cai-id"><h2 id="cai-title">AI 研究助手</h2><button type="button" class="cai-chip" data-act="settings" title="切换服务商或模型"><span></span>${svgIcon(ICON.caret, 14)}</button></div><div class="cai-tools"><button type="button" class="cai-ib cai-width-btn" data-act="width" title="切换窗口宽度" aria-label="切换窗口宽度">${svgIcon(ICON.width)}</button><button type="button" class="cai-ib" data-act="clear" title="清空对话" aria-label="清空对话">${svgIcon(ICON.reset)}</button><button type="button" class="cai-ib" data-act="settings" title="AI 设置" aria-label="AI 设置">${svgIcon(ICON.tune)}</button><button type="button" class="cai-ib" data-act="close" title="关闭" aria-label="关闭">${svgIcon(ICON.close)}</button></div></div>
       <div class="cai-modes" role="tablist" aria-label="提问方式"><button type="button" role="tab" id="cai-tab-catalog" data-mode="catalog" aria-controls="cai-panel" aria-selected="true" tabindex="0">问目录（带出处）</button><button type="button" role="tab" id="cai-tab-free" data-mode="free" aria-controls="cai-panel" aria-selected="false" tabindex="-1">自由提问</button></div>
       <div class="cai-panel" id="cai-panel" role="tabpanel" aria-labelledby="cai-tab-catalog"><div class="cai-log" id="cai-log" role="log" aria-live="off"></div></div>
       <div class="cai-log-status cai-sr" role="status" aria-live="polite" aria-atomic="true"></div>
@@ -1225,6 +1226,7 @@
       else if (act === 'mascot') toggleMascots();
       else if (act === 'settings') openSettings();
       else if (act === 'stop') busy?.abort();
+      else if (act === 'width') cycleDrawerWidth();
       else if (act === 'clear') { history[mode] = []; persist(); renderLog(); }
       else if (act === 'unattach') { attached.splice(Number(e.target.closest('[data-act]').dataset.i), 1); renderTray(); }
       else if (act === 'undoc') { docs.splice(Number(e.target.closest('[data-act]').dataset.i), 1); renderTray(); }
@@ -1387,42 +1389,71 @@
     for (const el of drawer.querySelectorAll('.cai-orb:not(.cai-mascots .cai-orb)')) { el.dataset.mascot = mascot; el.innerHTML = mascotSvg(); }
     toggleMascots(false, true);
   }
-  // Drag the left edge (or use ←/→ on it) to change the drawer's width; double-click restores 460 px.
-  const WIDTH_KEY = 'chemhub-ai-width', DEFAULT_W = 460, MIN_W = 340;
-  function setupGrip(grip) {
-    const maxW = () => Math.max(MIN_W, Math.min(1100, innerWidth - 120));
-    const apply = (w, keep) => {
-      w = Math.round(Math.min(maxW(), Math.max(MIN_W, w)));
-      drawer.style.setProperty('--cai-w', `${w}px`);
+  // Drag the left edge (or use ←/→ on it, or the header width button) to change the drawer's width; double-click restores 460 px.
+  const WIDTH_KEY = 'chemhub-ai-width', DEFAULT_W = 460, MIN_W = 340, WIDTH_PRESETS = [360, 460, 680, 920];
+  const maxDrawerWidth = () => Math.max(MIN_W, Math.min(1100, innerWidth - 120));
+  function currentDrawerWidth() {
+    const raw = parseFloat(drawer?.style.getPropertyValue('--cai-w'));
+    if (Number.isFinite(raw) && raw > 0) return Math.round(raw);
+    const rectW = drawer?.getBoundingClientRect().width;
+    return Number.isFinite(rectW) && rectW > 0 ? Math.round(rectW) : DEFAULT_W;
+  }
+  function updateWidthButton(w) {
+    const btn = drawer?.querySelector('.cai-width-btn');
+    if (!btn) return;
+    const label = T(`切换窗口宽度（当前 ${w} px）`);
+    btn.setAttribute('aria-label', label);
+    btn.setAttribute('title', label);
+  }
+  function applyDrawerWidth(w, keep = false) {
+    if (!drawer) return DEFAULT_W;
+    const hi = maxDrawerWidth();
+    w = Math.round(Math.min(hi, Math.max(MIN_W, w)));
+    drawer.style.setProperty('--cai-w', `${w}px`);
+    const grip = drawer.querySelector('.cai-grip');
+    if (grip) {
+      grip.setAttribute('aria-valuemin', String(MIN_W));
+      grip.setAttribute('aria-valuemax', String(hi));
       grip.setAttribute('aria-valuenow', String(w));
-      if (keep) safe(() => w === DEFAULT_W ? localStorage.removeItem(WIDTH_KEY) : localStorage.setItem(WIDTH_KEY, String(w)));
-      return w;
-    };
-    grip.setAttribute('aria-valuemin', String(MIN_W));
-    grip.setAttribute('aria-valuemax', String(maxW()));
-    apply(Number(safe(() => localStorage.getItem(WIDTH_KEY), 0)) || DEFAULT_W);
+    }
+    updateWidthButton(w);
+    if (keep) safe(() => w === DEFAULT_W ? localStorage.removeItem(WIDTH_KEY) : localStorage.setItem(WIDTH_KEY, String(w)));
+    return w;
+  }
+  function cycleDrawerWidth() {
+    const hi = maxDrawerWidth();
+    const presets = [...new Set(WIDTH_PRESETS.map((p) => Math.round(Math.min(hi, Math.max(MIN_W, p)))))].sort((a, b) => a - b);
+    if (!presets.length) return applyDrawerWidth(DEFAULT_W, true);
+    const now = currentDrawerWidth();
+    const next = presets.find((p) => p > now) ?? presets[0];
+    const applied = applyDrawerWidth(next, true);
+    announceLog(T(`窗口宽度已调整为 ${applied} px`));
+    return applied;
+  }
+  function setupGrip(grip) {
+    applyDrawerWidth(Number(safe(() => localStorage.getItem(WIDTH_KEY), 0)) || DEFAULT_W);
     grip.addEventListener('pointerdown', (e) => {
       if (e.button !== 0) return;
       e.preventDefault();
       grip.setPointerCapture(e.pointerId);
       drawer.dataset.resizing = '';
-      const move = (ev) => apply(innerWidth - ev.clientX);
+      const move = (ev) => applyDrawerWidth(innerWidth - ev.clientX);
       const end = (ev) => {
         grip.removeEventListener('pointermove', move);
         grip.removeEventListener('pointerup', end);
         grip.removeEventListener('pointercancel', end);
         delete drawer.dataset.resizing;
-        apply(innerWidth - ev.clientX, true);
+        applyDrawerWidth(innerWidth - ev.clientX, true);
       };
       grip.addEventListener('pointermove', move);
       grip.addEventListener('pointerup', end);
       grip.addEventListener('pointercancel', end);
     });
-    grip.addEventListener('dblclick', () => apply(DEFAULT_W, true));
+    grip.addEventListener('dblclick', () => applyDrawerWidth(DEFAULT_W, true));
     grip.addEventListener('keydown', (e) => {
       const step = e.shiftKey ? 120 : 40, now = drawer.getBoundingClientRect().width;
-      if (e.key === 'ArrowLeft') apply(now + step, true);
-      else if (e.key === 'ArrowRight') apply(now - step, true);
+      if (e.key === 'ArrowLeft') applyDrawerWidth(now + step, true);
+      else if (e.key === 'ArrowRight') applyDrawerWidth(now - step, true);
       else return;
       e.preventDefault();
     });
