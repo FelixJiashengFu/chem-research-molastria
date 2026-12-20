@@ -80,7 +80,7 @@ input[type=range] { flex: 1; accent-color: var(--accent); min-width: 100px; }
 .collab button { font: inherit; font-size: 12px; border: 1px solid var(--line); border-radius: 99px; padding: 3px 9px; background: var(--land); color: var(--ink); cursor: pointer; display: inline-flex; gap: 6px; align-items: center; }
 .collab button:hover { border-color: var(--accent); }
 .collab .n { font-family: var(--mono); color: var(--muted); font-size: 11px; }
-.tip { position: fixed; pointer-events: none; z-index: 5; background: var(--panel); border: 1px solid var(--line); border-radius: 6px; padding: 6px 9px; font-size: 12px; max-width: 260px; line-height: 1.4; }
+.tip { position: fixed; pointer-events: auto; z-index: 5; background: var(--panel); border: 1px solid var(--line); border-radius: 6px; padding: 6px 9px; font-size: 12px; max-width: 260px; line-height: 1.4; }
 .tip .m { color: var(--muted); font-size: 11px; }
 .loading { position: fixed; inset: 0; display: grid; place-items: center; font-family: var(--mono); color: var(--muted); font-size: 13px; z-index: 2; pointer-events: none; }
 .zoom { position: fixed; right: max(12px, env(safe-area-inset-right, 0px)); bottom: calc(12px + env(safe-area-inset-bottom, 0px)); display: flex; flex-direction: column; gap: 4px; z-index: 3; }
@@ -139,10 +139,11 @@ input[type=range] { flex: 1; accent-color: var(--accent); min-width: 100px; }
 </aside>
 
 <section class="card" id="card" hidden aria-live="polite"></section>
-<div class="tip" id="tip" hidden></div>
+<div class="tip" id="tip" role="tooltip" hidden></div>
 <div class="zoom"><button id="zin" aria-label="放大">+</button><button id="zout" aria-label="缩小">−</button><button id="zreset" aria-label="复位" style="font-size:13px">⌂</button></div>
 
 <script src="../assets/vendor/d3.min.js"></script>
+<script src="../../../shared-widgets.js"></script>
 <script src="../assets/map-renderer.js"></script>
 <script>
 (async function () {

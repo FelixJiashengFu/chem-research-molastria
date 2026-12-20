@@ -1434,6 +1434,288 @@ async function main() {
       }
     }
 
+    // ── WCAG 2.2 SC 1.4.13 Accessible Tooltips (MolAstriaWidgets.createTooltip) ──
+    {
+      // Helper to verify tooltip hoverability, Escape dismissal, and same-mark suppression.
+      const assertTooltipBox = async (page, tipSelector, label) => {
+        const info = await page.evaluate((sel) => {
+          const el = document.querySelector(sel);
+          if (!el) return null;
+          const r = el.getBoundingClientRect();
+          const cs = getComputedStyle(el);
+          return {
+            hidden: el.hidden,
+            role: el.getAttribute('role'),
+            pointerEvents: cs.pointerEvents,
+            text: (el.textContent || '').trim(),
+            rect: { x: r.x, y: r.y, width: r.width, height: r.height },
+          };
+        }, tipSelector);
+        assert.ok(info, `${label}: tooltip element exists`);
+        assert.equal(info.hidden, false, `${label}: tooltip is visible`);
+        assert.equal(info.role, 'tooltip', `${label}: tooltip has role="tooltip"`);
+        assert.equal(info.pointerEvents, 'auto', `${label}: tooltip has pointer-events: auto`);
+        assert.ok(info.text.length > 0 && info.rect.width > 0 && info.rect.height > 0, `${label}: tooltip has content and non-zero box`);
+        return info;
+      };
+
+      // 1. AI Lab (/lab/) Pareto chart tooltip: hoverable, dismissible, same-mark suppression, keyboard focus, click activation.
+      {
+        const { ctx, page, errors } = await openPage(browser, baseUrl, '/lab/');
+        try {
+          await page.locator('[data-load-demo]').first().click();
+          await page.waitForSelector('#pareto-chart .pt', { timeout: 5000 });
+          await page.locator('#pareto-chart .pt').first().scrollIntoViewIfNeeded();
+          const ptBox = await page.locator('#pareto-chart .pt').first().boundingBox();
+          assert.ok(ptBox, '/lab/: Pareto point bounding box found');
+          const px = ptBox.x + ptBox.width / 2;
+          const py = ptBox.y + ptBox.height / 2;
+
+          await page.mouse.move(px, py);
+          const shown = await assertTooltipBox(page, '#tip', '/lab/ hover');
+
+          // Move pointer onto the tooltip box and wait past the 200 ms close grace timer.
+          await page.mouse.move(shown.rect.x + shown.rect.width / 2, shown.rect.y + shown.rect.height / 2, { steps: 4 });
+          await page.waitForTimeout(320);
+          assert.equal(await page.evaluate(() => document.getElementById('tip').hidden), false, '/lab/: tooltip stays visible when pointer hovers tooltip');
+
+          // Move back onto mark, press Escape, verify immediate hide without moving pointer.
+          await page.mouse.move(px, py);
+          await page.keyboard.press('Escape');
+          assert.equal(await page.evaluate(() => document.getElementById('tip').hidden), true, '/lab/: Escape dismisses tooltip immediately');
+
+          // Slight move within the same mark must not reopen it.
+          await page.mouse.move(px + 1, py + 1);
+          assert.equal(await page.evaluate(() => document.getElementById('tip').hidden), true, '/lab/: slight pointermove on same mark keeps dismissed tooltip hidden');
+
+          // Leave mark then re-enter -> reopens.
+          await page.mouse.move(10, 10);
+          await page.waitForTimeout(50);
+          await page.mouse.move(px, py);
+          await assertTooltipBox(page, '#tip', '/lab/ reopen after leave');
+
+          // Keyboard focus on .pt shows tooltip; Escape dismisses without moving focus.
+          await page.mouse.move(10, 10);
+          await page.waitForTimeout(260);
+          const focusedKey = await page.evaluate(() => {
+            const pt = document.querySelector('#pareto-chart .pt');
+            pt.focus();
+            return pt.dataset.key;
+          });
+          await assertTooltipBox(page, '#tip', '/lab/ keyboard focus');
+          await page.keyboard.press('Escape');
+          const afterEscFocus = await page.evaluate(() => ({
+            hidden: document.getElementById('tip').hidden,
+            activeKey: document.activeElement?.dataset?.key || null,
+          }));
+          assert.equal(afterEscFocus.hidden, true, '/lab/: Escape dismisses focused tooltip');
+          assert.equal(afterEscFocus.activeKey, focusedKey, '/lab/: Escape preserves keyboard focus on .pt');
+
+          // Click activation still opens cards tab.
+          await page.locator('#pareto-chart .pt').first().click();
+          await page.waitForTimeout(100);
+          const cardsActive = await page.evaluate(() => !document.getElementById('tab-cards')?.hidden);
+          assert.equal(cardsActive, true, '/lab/: clicking Pareto point still opens cards view');
+
+          assert.deepEqual(errors, [], '/lab/ tooltip page errors');
+          console.log('PASS /lab/ accessible tooltip (hoverable, Escape, focus, click)');
+        } finally {
+          await ctx.close();
+        }
+      }
+
+      // 2. Hub Entity Network (/hub/network.html): hoverable, Escape with search suggestions, wheel zoom hides, click activates.
+      {
+        const { ctx, page, errors } = await openPage(browser, baseUrl, '/hub/network.html?q=DFT');
+        try {
+          await page.waitForFunction(() => document.querySelectorAll('#netStats .stat').length > 0, { timeout: 10000 });
+          await page.locator('#graph').scrollIntoViewIfNeeded();
+          await page.waitForTimeout(500);
+          const graphBox = await page.locator('#graph').boundingBox();
+          assert.ok(graphBox, '/hub/network.html: graph canvas box found');
+
+          // Find a hovered node position by scanning around the center of the graph canvas.
+          let hit = null;
+          const cx = graphBox.x + graphBox.width / 2;
+          const cy = graphBox.y + graphBox.height / 2;
+          for (const [dx, dy] of [[0, 0], [80, 0], [-80, 0], [0, 80], [0, -80], [110, 60], [-110, -60]]) {
+            await page.mouse.move(cx + dx, cy + dy);
+            const open = await page.evaluate(() => !document.getElementById('tooltip').hidden);
+            if (open) { hit = { x: cx + dx, y: cy + dy }; break; }
+          }
+          assert.ok(hit, '/hub/network.html: hovering a graph node displays #tooltip');
+          const shown = await assertTooltipBox(page, '#tooltip', '/hub/network.html hover');
+
+          // Move pointer onto #tooltip and verify persistence past grace delay.
+          await page.mouse.move(shown.rect.x + shown.rect.width / 2, shown.rect.y + shown.rect.height / 2, { steps: 4 });
+          await page.waitForTimeout(320);
+          assert.equal(await page.evaluate(() => document.getElementById('tooltip').hidden), false, '/hub/network.html: tooltip stays visible when pointer hovers tooltip');
+
+          // Return to node, press Escape -> dismisses immediately; slight move on same node keeps it dismissed.
+          await page.mouse.move(hit.x, hit.y);
+          await assertTooltipBox(page, '#tooltip', '/hub/network.html re-hover');
+          await page.keyboard.press('Escape');
+          assert.equal(await page.evaluate(() => document.getElementById('tooltip').hidden), true, '/hub/network.html: Escape dismisses graph tooltip');
+          await page.mouse.move(hit.x + 1, hit.y + 1);
+          assert.equal(await page.evaluate(() => document.getElementById('tooltip').hidden), true, '/hub/network.html: slight move on same node keeps tooltip dismissed');
+
+          // Leave canvas, re-hover node, open search suggestions without scrolling, press Escape -> both dismiss.
+          await page.mouse.move(10, 10);
+          await page.waitForTimeout(50);
+          await page.mouse.move(hit.x, hit.y);
+          await assertTooltipBox(page, '#tooltip', '/hub/network.html reopen before search Escape');
+          await page.evaluate(() => {
+            const q = document.getElementById('netQ');
+            q.focus({ preventScroll: true });
+            q.value = 'DFT';
+            q.dispatchEvent(new Event('input', { bubbles: true }));
+          });
+          await page.waitForTimeout(120);
+          await page.keyboard.press('Escape');
+          const afterSearchEsc = await page.evaluate(() => ({
+            suggestHidden: document.getElementById('netSuggest').hidden,
+            tipHidden: document.getElementById('tooltip').hidden,
+          }));
+          assert.equal(afterSearchEsc.suggestHidden, true, '/hub/network.html: Escape closes search suggestions');
+          assert.equal(afterSearchEsc.tipHidden, true, '/hub/network.html: Escape also dismisses open graph tooltip');
+
+          // Leave canvas, re-hover node, then wheel zoom -> hides immediately.
+          await page.mouse.move(10, 10);
+          await page.waitForTimeout(50);
+          await page.mouse.move(hit.x, hit.y);
+          await assertTooltipBox(page, '#tooltip', '/hub/network.html reopen before wheel');
+          await page.mouse.wheel(0, -120);
+          assert.equal(await page.evaluate(() => document.getElementById('tooltip').hidden), true, '/hub/network.html: wheel zoom hides tooltip immediately');
+
+          assert.deepEqual(errors, [], '/hub/network.html tooltip page errors');
+          console.log('PASS /hub/network.html accessible tooltip (hoverable, Escape, wheel zoom)');
+        } finally {
+          await ctx.close();
+        }
+      }
+
+      // 3. Research Atlas charts (/compare/, /top20/, /cn-top20/)
+      for (const route of ['/research-atlas/app/compare/', '/research-atlas/app/top20/', '/research-atlas/app/cn-top20/']) {
+        const { ctx, page, errors } = await openPage(browser, baseUrl, route);
+        try {
+          await page.waitForSelector('.plot svg path[fill], .plot svg circle, .plot svg rect[fill]', { timeout: 8000 });
+          const mark = await page.evaluate(() => {
+            const candidates = [...document.querySelectorAll('.plot svg path[fill], .plot svg rect[fill], .plot svg circle')];
+            for (const el of candidates) {
+              const fill = el.getAttribute('fill');
+              if (!fill || fill === 'none' || fill === 'transparent') continue;
+              const r = el.getBoundingClientRect();
+              if (r.width >= 6 && r.height >= 6) {
+                el.scrollIntoView({ block: 'center' });
+                const r2 = el.getBoundingClientRect();
+                return { x: r2.x + r2.width / 2, y: r2.y + r2.height / 2 };
+              }
+            }
+            return null;
+          });
+          assert.ok(mark, `${route}: chart mark found`);
+          await page.waitForTimeout(100);
+          await page.mouse.move(mark.x, mark.y);
+          const shown = await assertTooltipBox(page, '.viz-tip', `${route} hover`);
+
+          await page.mouse.move(shown.rect.x + shown.rect.width / 2, shown.rect.y + shown.rect.height / 2, { steps: 4 });
+          await page.waitForTimeout(320);
+          assert.equal(await page.evaluate(() => document.querySelector('.viz-tip').hidden), false, `${route}: tooltip persists when hovered`);
+
+          await page.mouse.move(mark.x, mark.y);
+          await page.keyboard.press('Escape');
+          assert.equal(await page.evaluate(() => document.querySelector('.viz-tip').hidden), true, `${route}: Escape dismisses tooltip`);
+
+          await page.mouse.move(mark.x + 1, mark.y + 1);
+          assert.equal(await page.evaluate(() => document.querySelector('.viz-tip').hidden), true, `${route}: slight move on same mark stays dismissed`);
+
+          assert.deepEqual(errors, [], `${route} tooltip page errors`);
+          console.log(`PASS ${route} accessible tooltip`);
+        } finally {
+          await ctx.close();
+        }
+      }
+
+      // 4. Research Atlas maps (/na-quantum-chem-map/, /cn-quantum-chem-map/)
+      for (const route of ['/research-atlas/app/na-quantum-chem-map/', '/research-atlas/app/cn-quantum-chem-map/']) {
+        const { ctx, page, errors } = await openPage(browser, baseUrl, route);
+        try {
+          await page.waitForFunction(() => !document.getElementById('loading'), { timeout: 10000 });
+          await page.waitForTimeout(300);
+
+          // Scan canvas grid (avoiding left panel x < 340) to find a professor node.
+          let hit = null;
+          for (let y = 140; y <= 760 && !hit; y += 22) {
+            for (let x = 380; x <= 1180 && !hit; x += 22) {
+              await page.mouse.move(x, y);
+              const open = await page.evaluate(() => !document.getElementById('tip').hidden);
+              if (open) hit = { x, y };
+            }
+          }
+          assert.ok(hit, `${route}: found hoverable professor node on map canvas`);
+          const shown = await assertTooltipBox(page, '#tip', `${route} hover`);
+
+          await page.mouse.move(shown.rect.x + shown.rect.width / 2, shown.rect.y + shown.rect.height / 2, { steps: 4 });
+          await page.waitForTimeout(320);
+          assert.equal(await page.evaluate(() => document.getElementById('tip').hidden), false, `${route}: map tooltip persists when hovered`);
+
+          await page.mouse.move(hit.x, hit.y);
+          await page.keyboard.press('Escape');
+          assert.equal(await page.evaluate(() => document.getElementById('tip').hidden), true, `${route}: Escape dismisses map tooltip`);
+
+          await page.mouse.move(hit.x + 0.5, hit.y + 0.5);
+          assert.equal(await page.evaluate(() => document.getElementById('tip').hidden), true, `${route}: slight move on same map node stays dismissed`);
+
+          // Leave, re-hover, then wheel zoom -> hides immediately.
+          await page.mouse.move(10, 10);
+          await page.waitForTimeout(50);
+          await page.mouse.move(hit.x, hit.y);
+          await assertTooltipBox(page, '#tip', `${route} reopen before zoom`);
+          await page.mouse.wheel(0, -120);
+          assert.equal(await page.evaluate(() => document.getElementById('tip').hidden), true, `${route}: wheel zoom hides map tooltip immediately`);
+
+          assert.deepEqual(errors, [], `${route} tooltip page errors`);
+          console.log(`PASS ${route} accessible tooltip`);
+        } finally {
+          await ctx.close();
+        }
+      }
+
+      // 5. Research Atlas Companies (/research-atlas/app/na-companies/)
+      {
+        const { ctx, page, errors } = await openPage(browser, baseUrl, '/research-atlas/app/na-companies/');
+        try {
+          const bar = await page.evaluate(() => {
+            const el = document.querySelector('rect[data-tip]');
+            if (!el) return null;
+            el.scrollIntoView({ block: 'center' });
+            const r = el.getBoundingClientRect();
+            return { x: r.x + r.width / 2, y: r.y + r.height / 2 };
+          });
+          assert.ok(bar, '/research-atlas/app/na-companies/: [data-tip] bar found');
+          await page.waitForTimeout(100);
+          await page.mouse.move(bar.x, bar.y);
+          const shown = await assertTooltipBox(page, '#tip', '/research-atlas/app/na-companies/ hover');
+
+          await page.mouse.move(shown.rect.x + shown.rect.width / 2, shown.rect.y + shown.rect.height / 2, { steps: 4 });
+          await page.waitForTimeout(320);
+          assert.equal(await page.evaluate(() => document.getElementById('tip').hidden), false, '/research-atlas/app/na-companies/: tooltip persists when hovered');
+
+          await page.mouse.move(bar.x, bar.y);
+          await page.keyboard.press('Escape');
+          assert.equal(await page.evaluate(() => document.getElementById('tip').hidden), true, '/research-atlas/app/na-companies/: Escape dismisses tooltip');
+
+          await page.mouse.move(bar.x + 1, bar.y + 1);
+          assert.equal(await page.evaluate(() => document.getElementById('tip').hidden), true, '/research-atlas/app/na-companies/: slight move on same bar stays dismissed');
+
+          assert.deepEqual(errors, [], '/research-atlas/app/na-companies/ tooltip page errors');
+          console.log('PASS /research-atlas/app/na-companies/ accessible tooltip');
+        } finally {
+          await ctx.close();
+        }
+      }
+    }
+
     console.log('\nALL A11Y WIDGET REGRESSION CHECKS PASSED');
   } finally {
     await browser.close();

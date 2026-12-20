@@ -38,3 +38,7 @@ button.mw-drop small{font-size:12px;color:var(--muted);line-height:1.5}
 .mw-canvas-ctl.mw-canvas-float .mw-canvas-btn:hover:not(:disabled){border-color:var(--edge-hi,var(--accent,#204f3d))}
 .mw-canvas-ctl.mw-canvas-float .mw-canvas-status{color:var(--dim,var(--muted,#5f6f63))}
 @media (prefers-reduced-motion:reduce){.mw-canvas-btn{transition:none}}
+
+/* 共享无障碍浮层提示（createTooltip，WCAG 2.2 SC 1.4.13 / SCR39） */
+.mw-tooltip{pointer-events:auto;user-select:text;-webkit-user-select:text}
+.mw-tooltip[hidden]{display:none!important}

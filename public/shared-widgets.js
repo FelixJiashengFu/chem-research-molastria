@@ -787,6 +787,221 @@
     return result;
   }
 
+  // ── createTooltip（WCAG 2.2 SC 1.4.13 / SCR39 可悬停、可按 Esc 关闭、持久显示）──
+  let activeTooltip = null;
+  let tooltipKeydownBound = false;
+
+  function ensureTooltipKeydown() {
+    if (tooltipKeydownBound || typeof document === 'undefined') return;
+    tooltipKeydownBound = true;
+    document.addEventListener('keydown', (e) => {
+      if (e.key === 'Escape' && activeTooltip && activeTooltip.isOpen()) {
+        activeTooltip.dismiss();
+      }
+    });
+  }
+
+  /**
+   * 创建符合 WCAG 2.2 SC 1.4.13（Hoverable / Dismissible / Persistent）与 SCR39 的浮层提示控制器。
+   * - 始终设置 role="tooltip" 并允许指针移入提示框本身（pointer-events: auto）。
+   * - 离开触发元素时使用 150–250 ms（默认 200 ms）宽限计时器，指针移入提示框时取消关闭。
+   * - 全局仅注册一个 document keydown 监听，按 Escape 立即关闭且不移动指针或键盘焦点。
+   * - 记录被 Escape 关闭的 trigger key，避免指针仍在同一标记内微动时立刻重新弹出。
+   */
+  function createTooltip(options = {}) {
+    const opts = options || {};
+    const container = opts.container || null;
+    const hideDelay = Math.max(150, Math.min(250, Number(opts.hideDelay) || 200));
+    const offsetRaw = opts.offset == null ? 10 : opts.offset;
+    const offsetX = typeof offsetRaw === 'object' ? (Number(offsetRaw.x) || 10) : Number(offsetRaw);
+    const offsetY = typeof offsetRaw === 'object' ? (Number(offsetRaw.y) || 10) : Number(offsetRaw);
+    const margin = Number(opts.margin) || 8;
+    const hideOnScroll = opts.hideOnScroll !== false;
+
+    let el = opts.element || null;
+    let created = false;
+    if (!el) {
+      el = document.createElement('div');
+      if (opts.className) el.className = opts.className;
+      (opts.parent || container || document.body).appendChild(el);
+      created = true;
+    }
+    el.classList.add('mw-tooltip');
+    el.setAttribute('role', 'tooltip');
+    el.hidden = true;
+
+    ensureTooltipKeydown();
+
+    let currentKey = null;
+    let dismissedKey = null;
+    let pointerInTooltip = false;
+    let closeTimer = null;
+
+    const cancelClose = () => {
+      if (closeTimer !== null) {
+        clearTimeout(closeTimer);
+        closeTimer = null;
+      }
+    };
+
+    const positionAt = (x, y, anchorEl) => {
+      const w = el.offsetWidth || 0;
+      const h = el.offsetHeight || 0;
+      const maxW = container ? container.clientWidth : window.innerWidth;
+      const maxH = container ? container.clientHeight : window.innerHeight;
+
+      let px = x;
+      let py = y;
+      if ((px == null || py == null) && anchorEl && typeof anchorEl.getBoundingClientRect === 'function') {
+        const rect = anchorEl.getBoundingClientRect();
+        if (container && typeof container.getBoundingClientRect === 'function') {
+          const cr = container.getBoundingClientRect();
+          px = rect.left - cr.left + rect.width / 2;
+          py = rect.bottom - cr.top;
+        } else {
+          px = rect.left + rect.width / 2;
+          py = rect.bottom;
+        }
+      }
+      px = Number(px) || 0;
+      py = Number(py) || 0;
+
+      let left = px + offsetX;
+      if (left + w > maxW - margin) {
+        const flipped = px - w - offsetX;
+        left = flipped >= margin ? flipped : Math.max(margin, maxW - w - margin);
+      }
+      left = Math.max(margin, left);
+
+      let top = py + offsetY;
+      if (top + h > maxH - margin) {
+        const flipped = py - h - offsetY;
+        top = flipped >= margin ? flipped : Math.max(margin, maxH - h - margin);
+      }
+      top = Math.max(margin, top);
+
+      el.style.left = `${Math.round(left)}px`;
+      el.style.top = `${Math.round(top)}px`;
+    };
+
+    const closeInternal = (rememberDismissed) => {
+      cancelClose();
+      const wasOpen = !el.hidden;
+      if (rememberDismissed && currentKey != null) {
+        dismissedKey = currentKey;
+      } else if (!rememberDismissed) {
+        dismissedKey = null;
+      }
+      currentKey = null;
+      pointerInTooltip = false;
+      el.hidden = true;
+      if (activeTooltip === ctl) activeTooltip = null;
+      if (wasOpen && typeof opts.onHide === 'function') opts.onHide(ctl);
+    };
+
+    const onTipPointerEnter = () => {
+      pointerInTooltip = true;
+      cancelClose();
+    };
+
+    const onTipPointerLeave = () => {
+      pointerInTooltip = false;
+      scheduleClose();
+    };
+
+    const onScroll = (e) => {
+      if (el.hidden) return;
+      if (e?.target && (e.target === el || el.contains?.(e.target))) return;
+      closeInternal(false);
+    };
+
+    el.addEventListener('pointerenter', onTipPointerEnter);
+    el.addEventListener('pointerleave', onTipPointerLeave);
+    if (hideOnScroll && typeof window !== 'undefined') {
+      window.addEventListener('scroll', onScroll, true);
+    }
+
+    function show(spec = {}) {
+      const key = spec.key !== undefined ? spec.key : null;
+      const force = Boolean(spec.force);
+      if (!force && key != null && key === dismissedKey) return false;
+      if (key !== dismissedKey) dismissedKey = null;
+      cancelClose();
+
+      if (activeTooltip && activeTooltip !== ctl && activeTooltip.isOpen()) {
+        activeTooltip.hide();
+      }
+
+      const sameOpen = !el.hidden && key != null && key === currentKey && !force;
+      if (sameOpen) {
+        activeTooltip = ctl;
+        return true;
+      }
+
+      if (spec.html !== undefined) el.innerHTML = spec.html;
+      else if (spec.text !== undefined) el.textContent = spec.text;
+
+      el.hidden = false;
+      positionAt(spec.x, spec.y, spec.anchorEl);
+      currentKey = key;
+      activeTooltip = ctl;
+      if (typeof opts.onShow === 'function') opts.onShow(ctl, spec);
+      return true;
+    }
+
+    function scheduleClose(fromKey) {
+      if (el.hidden) {
+        if (fromKey === undefined || fromKey === dismissedKey) dismissedKey = null;
+        return;
+      }
+      if (pointerInTooltip) return;
+      if (closeTimer !== null) return;
+      closeTimer = setTimeout(() => {
+        closeTimer = null;
+        if (!pointerInTooltip) closeInternal(false);
+      }, hideDelay);
+    }
+
+    function hide() {
+      closeInternal(false);
+    }
+
+    function dismiss() {
+      closeInternal(true);
+    }
+
+    function clearDismissed() {
+      dismissedKey = null;
+    }
+
+    function destroy() {
+      closeInternal(false);
+      el.removeEventListener('pointerenter', onTipPointerEnter);
+      el.removeEventListener('pointerleave', onTipPointerLeave);
+      if (hideOnScroll && typeof window !== 'undefined') {
+        window.removeEventListener('scroll', onScroll, true);
+      }
+      if (created && el.parentNode) el.parentNode.removeChild(el);
+    }
+
+    const ctl = {
+      el,
+      show,
+      scheduleClose,
+      cancelClose,
+      hide,
+      dismiss,
+      clearDismissed,
+      isOpen: () => !el.hidden,
+      isPointerInside: () => pointerInTooltip,
+      getKey: () => currentKey,
+      getDismissedKey: () => dismissedKey,
+      destroy,
+    };
+
+    return ctl;
+  }
+
   window.MolAstriaWidgets = {
     fileBox,
     scrollableOutput,
@@ -799,5 +1014,6 @@
     clearFieldErrors,
     preserveFocus,
     createFocusAnchor,
+    createTooltip,
   };
 })();

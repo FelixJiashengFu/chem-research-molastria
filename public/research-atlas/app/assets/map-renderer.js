@@ -578,7 +578,10 @@
       draw();
     }
 
+    const tipCtl = window.MolAstriaWidgets.createTooltip({ element: tip, offset: 10 });
+
     function resize() {
+      tipCtl.hide();
       dpr = window.devicePixelRatio || 1;
       W = innerWidth;
       H = innerHeight;
@@ -596,42 +599,38 @@
         T = e.transform;
         posDirty = true;
         hitIndexDirty = true;
-        tip.hidden = true;
+        tipCtl.hide();
         scheduleDraw();
       })
-      .on("start", () => canvas.classList.add("drag"))
+      .on("start", () => {
+        canvas.classList.add("drag");
+        tipCtl.hide();
+      })
       .on("end", () => canvas.classList.remove("drag"));
 
     const cs = d3.select(canvas).call(zoom).on("dblclick.zoom", null);
 
-    let lastTipNode = null;
-    canvas.addEventListener("mousemove", e => {
+    canvas.addEventListener("pointermove", e => {
+      if (canvas.classList.contains("drag")) return;
       const n = pick(e.clientX, e.clientY);
-      if (n !== hover) {
+      if (n !== hover && !(n === null && tipCtl.isPointerInside())) {
         hover = n;
         if (!sel) scheduleDraw();
       }
       if (n) {
-        if (n !== lastTipNode || tip.hidden) {
-          tip.innerHTML = formatTooltip(n);
-          lastTipNode = n;
-        }
-        tip.hidden = false;
-        tip.style.left = Math.min(e.clientX + 14, W - 270) + "px";
-        tip.style.top = (e.clientY + 14) + "px";
+        tipCtl.show({ key: n.id, html: formatTooltip(n), x: e.clientX, y: e.clientY });
       } else {
-        tip.hidden = true;
-        lastTipNode = null;
+        tipCtl.scheduleClose();
       }
     });
 
-    canvas.addEventListener("mouseleave", () => {
+    canvas.addEventListener("pointerleave", () => {
+      if (tipCtl.isPointerInside()) return;
       if (hover !== null) {
         hover = null;
         if (!sel) scheduleDraw();
       }
-      tip.hidden = true;
-      lastTipNode = null;
+      tipCtl.scheduleClose();
     });
 
     canvas.addEventListener("click", e => {
@@ -667,6 +666,7 @@
     }
 
     function setFilters(next) {
+      tipCtl.hide();
       let geoChanged = false;
       if (next.area !== undefined) { areaSet = next.area; geoChanged = true; }
       if (next.country !== undefined) { country = next.country; geoChanged = true; }
