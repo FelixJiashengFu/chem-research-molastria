@@ -226,6 +226,7 @@ async function mountIndexJs(initialUrl = 'https://molastria.com/open-chem-index/
       options: [],
       add(opt) { this.options.push(opt); },
       append(...nodes) { this.children.push(...nodes); },
+      remove() {},
       replaceChildren(...nodes) { this.children = [...nodes]; },
       setAttribute(k, v) { attrs.set(k, String(v)); },
       getAttribute(k) { return attrs.get(k) ?? null; },
@@ -251,6 +252,7 @@ async function mountIndexJs(initialUrl = 'https://molastria.com/open-chem-index/
   let nextTimerId = 1;
   const timers = new Map();
   const fetchedPaths = [];
+  const loadedScripts = [];
   let renderCount = 0;
   const entriesEl = byId.get('entries');
   const origReplace = entriesEl.replaceChildren.bind(entriesEl);
@@ -259,10 +261,26 @@ async function mountIndexJs(initialUrl = 'https://molastria.com/open-chem-index/
     return origReplace(...nodes);
   };
 
+  const headEl = makeEl('head');
+  let ctx = null;
+  headEl.append = (...nodes) => {
+    for (const node of nodes) {
+      headEl.children.push(node);
+      if (node.tagName === 'SCRIPT' && node.src === 'search-engine.js') {
+        loadedScripts.push(node.src);
+        queueMicrotask(() => {
+          vm.runInContext(read('public/open-chem-index/search-engine.js'), ctx);
+          node.onload?.();
+        });
+      }
+    }
+  };
+
   const sandbox = {
     window: { MolAstriaTerms: terms },
     document: {
       documentElement: { lang: 'zh-CN' },
+      head: headEl,
       title: '',
       getElementById: (id) => byId.get(id),
       createElement: (tag) => makeEl(tag),
@@ -320,8 +338,7 @@ async function mountIndexJs(initialUrl = 'https://molastria.com/open-chem-index/
     },
   };
   sandbox.globalThis = sandbox;
-  const ctx = vm.createContext(sandbox);
-  vm.runInContext(read('public/open-chem-index/search-engine.js'), ctx);
+  ctx = vm.createContext(sandbox);
   vm.runInContext(read('public/open-chem-index/index.js'), ctx);
   await new Promise((r) => setImmediate(r));
 
@@ -347,6 +364,7 @@ async function mountIndexJs(initialUrl = 'https://molastria.com/open-chem-index/
     renderedNames,
     pendingTimers: () => timers.size,
     getFetchedPaths: () => [...fetchedPaths],
+    getLoadedScripts: () => [...loadedScripts],
     getFetchSearchCount: () => fetchedPaths.filter((p) => p.startsWith('search/c-')).length,
     getFetchIndexBucketCount: () => fetchedPaths.filter((p) => p.startsWith('search/i-')).length,
     getRenderCount: () => renderCount,
@@ -444,6 +462,7 @@ test('known/new views and non-text facet filters never fetch search index or sea
   assert.equal(app.getFetchSearchCount(), 0);
   assert.equal(app.getFetchIndexBucketCount(), 0);
   assert.equal(app.getFetchedPaths().includes(meta.searchIndex.namesPath), false);
+  assert.deepEqual(app.getLoadedScripts(), []);
 
   const knownBtn = app.byId.get('views').children.find((b) => b.dataset.view === 'known');
   knownBtn.onclick();
@@ -484,6 +503,7 @@ test('known/new views and non-text facet filters never fetch search index or sea
   await app.advance(0);
   assert.equal(app.getFetchSearchCount(), 0, 'facet-only filter must not fetch search chunks');
   assert.equal(app.getFetchIndexBucketCount(), 0, 'facet-only filter must not fetch search index buckets');
+  assert.deepEqual(app.getLoadedScripts(), [], 'non-fallback flows must not load search-engine.js');
   assert.equal(app.getFetchedPaths().includes('catalog-facets.json'), true);
   assert.deepEqual(
     app.renderedNames(),
@@ -573,9 +593,10 @@ test('public/open-chem-index/index.js debounces input, cancels stale timers, use
   const baseline = makeBaselineEngine();
   const app = await mountIndexJs();
 
-  // Lazy load: default view must not fetch search chunks or index buckets
+  // Lazy load: default view must not fetch search chunks, index buckets, or search-engine.js
   assert.equal(app.getFetchSearchCount(), 0);
   assert.equal(app.getFetchIndexBucketCount(), 0);
+  assert.deepEqual(app.getLoadedScripts(), []);
   assert.equal(app.byId.get('entries').children.length, 30);
 
   // 22-keystroke typing of "dft molecular dynamics" at 30ms intervals -> only 1 debounced indexed search
@@ -590,6 +611,7 @@ test('public/open-chem-index/index.js debounces input, cancels stale timers, use
   assert.equal(app.getRenderCount(), 0, 'no scan should run before the 150ms debounce window elapses');
   assert.equal(app.pendingTimers(), 1);
   await app.advance(150);
+  assert.deepEqual(app.getLoadedScripts(), ['search-engine.js'], 'main-thread fallback should lazy-load search-engine.js once');
   assert.equal(app.getFetchSearchCount(), 0, 'indexed query must not download search/c-*.json chunks');
   assert.ok(app.getFetchIndexBucketCount() >= 1 && app.getFetchIndexBucketCount() <= 2);
   assert.equal(app.getRenderCount(), 1, '22 keystrokes should coalesce into a single render');
@@ -658,6 +680,7 @@ test('public/open-chem-index/index.js debounces input, cancels stale timers, use
       `page 1 mismatch for ${JSON.stringify(q)}`
     );
   }
+  assert.deepEqual(app.getLoadedScripts(), ['search-engine.js']);
 });
 
 test('reset or new query while index buckets are in flight discards stale responses and keeps UI consistent', async () => {
