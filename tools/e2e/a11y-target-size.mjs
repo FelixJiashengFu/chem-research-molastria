@@ -367,6 +367,66 @@ async function checkWorkbench(browser, baseUrl, viewport) {
   }
 }
 
+async function checkArrangeModal(browser, baseUrl, viewport) {
+  const { ctx, page, errors } = await openPage(browser, baseUrl, '/index.html', viewport);
+  try {
+    assert.equal(errors.length, 0, `arrange (${viewport.width}x${viewport.height}) pageerror: ${errors.join('; ')}`);
+    await page.locator('#cr-disp').click();
+    await page.locator('.cr-disp-arr').waitFor({ state: 'visible', timeout: 5000 });
+    await page.locator('.cr-disp-arr').click();
+    await page.locator('.cr-arrange.open').waitFor({ state: 'visible', timeout: 5000 });
+
+    for (const id of ['videos', 'atlas', 'code']) {
+      await page.locator(`.cr-arr-chip[data-add="${id}"]`).click();
+    }
+
+    const controls = await page.evaluate(() => {
+      const glass = document.querySelector('.cr-arr-glass');
+      const items = [...document.querySelectorAll('.cr-arr-grid > .cr-arr-item')];
+      const buttons = items.flatMap((item) =>
+        [...item.querySelectorAll(':scope > button')].map((btn) => {
+          const r = btn.getBoundingClientRect();
+          return {
+            id: item.dataset.id,
+            cls: btn.className,
+            label: btn.getAttribute('aria-label') || btn.textContent.trim(),
+            width: r.width,
+            height: r.height,
+          };
+        })
+      );
+      return {
+        itemCount: items.length,
+        buttons,
+        glassOverflow: glass ? glass.scrollWidth - glass.clientWidth : 0,
+        docOverflow: document.documentElement.scrollWidth - window.innerWidth,
+      };
+    });
+
+    assert.equal(controls.itemCount, 3, 'expected 3 pinned items in Arrange modal');
+    assert.equal(controls.buttons.length, 12, 'expected 4 sibling buttons per pinned item (tile, prev, next, unpin)');
+    for (const b of controls.buttons) {
+      assert.ok(b.width >= MIN_TARGET, `Arrange ${b.id} ${b.cls} width ${b.width.toFixed(1)}px < 24px`);
+      assert.ok(b.height >= MIN_TARGET, `Arrange ${b.id} ${b.cls} height ${b.height.toFixed(1)}px < 24px`);
+    }
+    assert.ok(controls.glassOverflow <= 1, `Arrange modal overflows horizontally by ${controls.glassOverflow}px at ${viewport.width}x${viewport.height}`);
+    assert.ok(controls.docOverflow <= 1, `Document overflows horizontally with Arrange modal open by ${controls.docOverflow}px at ${viewport.width}x${viewport.height}`);
+
+    const violations = await auditSpacingViolations(page);
+    assert.equal(violations.length, 0, `arrange (${viewport.width}x${viewport.height}) target spacing violations: ${JSON.stringify(violations)}`);
+
+    if (SAVE_SHOTS) {
+      await page.evaluate(() => { const b = document.querySelector('.cr-arr-body'); if (b) b.scrollTop = 0; });
+      await page.screenshot({ path: `/tmp/arrange-modal-${viewport.width}.png` });
+    }
+    const minW = Math.min(...controls.buttons.map((b) => b.width));
+    const minH = Math.min(...controls.buttons.map((b) => b.height));
+    console.log(`PASS arrange ${viewport.width}x${viewport.height}: ${controls.buttons.length} sibling buttons >= ${minW.toFixed(1)}x${minH.toFixed(1)}px`);
+  } finally {
+    await ctx.close();
+  }
+}
+
 async function checkNoHorizontalOverflow(browser, baseUrl, routes, viewport) {
   for (const route of routes) {
     const { ctx, page } = await openPage(browser, baseUrl, route, viewport);
@@ -381,6 +441,8 @@ async function checkNoHorizontalOverflow(browser, baseUrl, routes, viewport) {
 }
 
 async function main() {
+  const only = process.argv[2]?.toLowerCase() || '';
+  const want = (name) => !only || name.includes(only);
   const { server, baseUrl } = await startStaticServer();
   const browser = await chromium.launch({
     executablePath: findChrome(),
@@ -392,11 +454,12 @@ async function main() {
       { width: 390, height: 844 },
     ];
     for (const vp of viewports) {
-      await checkHome(browser, baseUrl, vp);
-      await checkChat(browser, baseUrl, vp);
-      await checkManual(browser, baseUrl, vp);
-      await checkOpenChemIndex(browser, baseUrl, vp);
-      await checkWorkbench(browser, baseUrl, vp);
+      if (want('home')) await checkHome(browser, baseUrl, vp);
+      if (want('chat')) await checkChat(browser, baseUrl, vp);
+      if (want('manual')) await checkManual(browser, baseUrl, vp);
+      if (want('open-chem-index')) await checkOpenChemIndex(browser, baseUrl, vp);
+      if (want('workbench')) await checkWorkbench(browser, baseUrl, vp);
+      if (want('arrange')) await checkArrangeModal(browser, baseUrl, vp);
     }
     const routes = [
       '/index.html',
@@ -405,8 +468,10 @@ async function main() {
       '/open-chem-index/index.html',
       '/workbench/index.html',
     ];
-    await checkNoHorizontalOverflow(browser, baseUrl, routes, { width: 320, height: 568 });
-    await checkNoHorizontalOverflow(browser, baseUrl, routes, { width: 1280, height: 800 });
+    if (want('overflow')) {
+      await checkNoHorizontalOverflow(browser, baseUrl, routes, { width: 320, height: 568 });
+      await checkNoHorizontalOverflow(browser, baseUrl, routes, { width: 1280, height: 800 });
+    }
     console.log('ALL TARGET-SIZE CHECKS PASSED');
   } finally {
     await browser.close();
