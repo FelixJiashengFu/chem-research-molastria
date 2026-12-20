@@ -55,7 +55,7 @@ section.block:first-of-type { border-top: 0; }
 .hero-figs span { font-size: 12.5px; color: var(--muted); }
 
 /* cards */
-.cards { display: grid; grid-template-columns: repeat(auto-fill, minmax(300px, 1fr)); gap: 16px; }
+.cards { display: grid; grid-template-columns: repeat(auto-fill, minmax(min(100%, 300px), 1fr)); gap: 16px; }
 a.tile { display: flex; flex-direction: column; background: var(--raise); border: 1px solid var(--line); border-radius: 12px; padding: 20px 20px 18px; color: inherit; text-decoration: none; transition: border-color .15s, transform .15s; min-height: 100%; }
 a.tile:hover { border-color: var(--accent); text-decoration: none; transform: translateY(-2px); }
 .tile .k { font: 500 11.5px var(--mono); letter-spacing: .1em; color: var(--muted); text-transform: uppercase; }
