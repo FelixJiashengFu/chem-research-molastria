@@ -96,6 +96,7 @@
   let facetsData = null;
   let facetsPromise = null;
   let mainSearchEngine = null;
+  let searchEnginePromise = null;
   let searchWorker = null;
   let workerFailed = false;
   let workerReady = false;
@@ -213,19 +214,47 @@
     return facetsPromise;
   }
 
-  function ensureMainSearchEngine() {
-    if (!mainSearchEngine) {
-      mainSearchEngine = window.OpenChemSearchEngine.createSearchEngine({
-        terms,
-        domains,
-        platforms,
-        chunkCount: searchChunkCount,
-        chunkSize: searchChunkSize,
-        knownFlagBit,
-        searchIndex: meta.searchIndex || null,
-        fetchJson,
-        loadFacets,
+  function loadSearchEngine() {
+    if (window.OpenChemSearchEngine) return Promise.resolve(window.OpenChemSearchEngine);
+    if (!searchEnginePromise) {
+      searchEnginePromise = new Promise((resolve, reject) => {
+        const script = document.createElement('script');
+        script.src = 'search-engine.js';
+        script.onload = () => {
+          if (window.OpenChemSearchEngine) resolve(window.OpenChemSearchEngine);
+          else {
+            script.remove?.();
+            searchEnginePromise = null;
+            reject(new Error('OpenChemSearchEngine missing'));
+          }
+        };
+        script.onerror = () => {
+          script.remove?.();
+          searchEnginePromise = null;
+          reject(new Error('Failed to load search-engine.js'));
+        };
+        (document.head || document.documentElement).append(script);
       });
+    }
+    return searchEnginePromise;
+  }
+
+  async function ensureMainSearchEngine() {
+    if (!mainSearchEngine) {
+      const api = await loadSearchEngine();
+      if (!mainSearchEngine) {
+        mainSearchEngine = api.createSearchEngine({
+          terms,
+          domains,
+          platforms,
+          chunkCount: searchChunkCount,
+          chunkSize: searchChunkSize,
+          knownFlagBit,
+          searchIndex: meta.searchIndex || null,
+          fetchJson,
+          loadFacets,
+        });
+      }
     }
     return mainSearchEngine;
   }
@@ -587,10 +616,11 @@
       }
     }
 
-    const engine = ensureMainSearchEngine();
-    if (!engine.isCachedFor(query)) showLoading();
+    if (!mainSearchEngine || !mainSearchEngine.isCachedFor(query)) showLoading();
     let indices;
     try {
+      const engine = await ensureMainSearchEngine();
+      if (id !== reqId) return;
       indices = await engine.search({ query, domainBit, platformBit, mode });
     } catch {
       if (id === reqId) loadError();
