@@ -5,6 +5,7 @@
 <meta name="claude:viewport-fit-sides" content="cover">
 <link rel="preconnect" href="https://fonts.googleapis.com">
 <link rel="stylesheet" href="https://fonts.googleapis.com/css2?family=IBM+Plex+Mono:wght@400;500&family=Noto+Sans+SC:wght@400;500;700&family=Noto+Serif+SC:wght@600;900&display=swap">
+<link rel="stylesheet" href="../../../shared-widgets.css">
 <style>
 /* Layout: a full-bleed survey map is the page; a field-notebook panel floats at left, a specimen card slides in at right. */
 :root {
@@ -83,8 +84,7 @@ input[type=range] { flex: 1; accent-color: var(--accent); min-width: 100px; }
 .tip { position: fixed; pointer-events: none; z-index: 5; background: var(--panel); border: 1px solid var(--line); border-radius: 6px; padding: 6px 9px; font-size: 12px; max-width: 260px; line-height: 1.4; }
 .tip .m { color: var(--muted); font-size: 11px; }
 .loading { position: fixed; inset: 0; display: grid; place-items: center; font-family: var(--mono); color: var(--muted); font-size: 13px; z-index: 2; pointer-events: none; }
-.zoom { position: fixed; right: max(12px, env(safe-area-inset-right, 0px)); bottom: calc(12px + env(safe-area-inset-bottom, 0px)); display: flex; flex-direction: column; gap: 4px; z-index: 3; }
-.zoom button { width: 34px; height: 34px; border-radius: 6px; border: 1px solid var(--line); background: var(--panel); color: var(--ink); font-size: 17px; cursor: pointer; }
+.mw-canvas-ctl.mw-canvas-float.ra-map-ctl { left: calc(364px + env(safe-area-inset-left, 0px)); right: auto; bottom: calc(12px + env(safe-area-inset-bottom, 0px)); z-index: 3; max-width: min(460px, calc(100vw - 388px)); --edge: var(--line); --tile: var(--land); --glass: var(--panel); --dim: var(--muted); --edge-hi: var(--accent); --gold: var(--accent); }
 .toggle { display: none; }
 @media (max-width: 760px) {
   .panel { top: auto; bottom: calc(8px + env(safe-area-inset-bottom, 0px)); left: max(8px, env(safe-area-inset-left, 0px)); right: max(8px, env(safe-area-inset-right, 0px)); width: auto; max-height: 52%; }
@@ -94,7 +94,7 @@ input[type=range] { flex: 1; accent-color: var(--accent); min-width: 100px; }
   .toggle { display: inline-block; position: absolute; right: 10px; top: 10px; border: 1px solid var(--line); background: var(--land); color: var(--ink); border-radius: 6px; font: inherit; font-size: 12px; padding: 3px 8px; }
   .panel header { position: relative; }
   .card { left: max(8px, env(safe-area-inset-left, 0px)); right: max(8px, env(safe-area-inset-right, 0px)); width: auto; top: calc(8px + env(safe-area-inset-top, 0px)); max-height: 60%; }
-  .zoom { bottom: auto; top: calc(8px + env(safe-area-inset-top, 0px)); }
+  .mw-canvas-ctl.mw-canvas-float.ra-map-ctl { bottom: auto; top: calc(54px + env(safe-area-inset-top, 0px)); right: max(8px, env(safe-area-inset-right, 0px)); max-width: calc(100vw - 16px); }
 }
 @media (prefers-reduced-motion: no-preference) { .card { animation: slide .18s ease-out; } @keyframes slide { from { transform: translateX(12px); opacity: .6; } } }
 </style>
@@ -140,8 +140,8 @@ input[type=range] { flex: 1; accent-color: var(--accent); min-width: 100px; }
 
 <section class="card" id="card" hidden aria-live="polite"></section>
 <div class="tip" id="tip" hidden></div>
-<div class="zoom"><button id="zin" aria-label="放大">+</button><button id="zout" aria-label="缩小">−</button><button id="zreset" aria-label="复位" style="font-size:13px">⌂</button></div>
 
+<script src="../../../shared-widgets.js"></script>
 <script src="../assets/vendor/d3.min.js"></script>
 <script src="../assets/map-renderer.js"></script>
 <script>
@@ -278,9 +278,67 @@ document.getElementById("q").addEventListener("change", e => {
   else if (i) { select(null); renderer.flyTo(i.x, i.y, 22); }
 });
 document.getElementById("toggle").addEventListener("click", e => { const p = document.getElementById("panel"); p.classList.toggle("min"); e.target.textContent = p.classList.contains("min") ? "展开" : "收起"; e.target.setAttribute("aria-expanded", !p.classList.contains("min")); });
-document.getElementById("zin").onclick = () => renderer.zoomBy(1.8, 250);
-document.getElementById("zout").onclick = () => renderer.zoomBy(1 / 1.8, 250);
-document.getElementById("zreset").onclick = () => { select(null); renderer.resetZoom(400); };
+const mapCanvas = document.getElementById("map");
+const viewStatus = (zh, en) => {
+  const t = renderer.getTransform();
+  const pct = Math.round(t.k * 100);
+  return [`${zh}（缩放 ${pct}%）`, `${en} (zoom ${pct}%)`];
+};
+const cycleStatus = delta => {
+  const res = renderer.cycleNode(delta);
+  if (!res) return ["当前视图下没有可见教授", "No visible professors in current view"];
+  const n = res.node, I = inst[n.i];
+  return [
+    `已定位 ${res.index + 1}/${res.total}：${n.n}（${I.n}），按 Enter 打开详情`,
+    `Focused ${res.index + 1}/${res.total}: ${n.n} (${I.en || I.n}), press Enter to open card`,
+  ];
+};
+const mapCtl = window.MolAstriaWidgets?.canvasControls(mapCanvas, {
+  insertAfter: document.getElementById("main"),
+  role: "application",
+  mode: "pan",
+  compact: true,
+  className: "mw-canvas-float ra-map-ctl",
+  label: [
+    "中国量子化学合作地图画布：方向键平移，+ / - 缩放，Home 复位，[ / ] 切换可见教授，Enter 打开教授卡片，Escape 关闭卡片",
+    "China quantum chemistry collaboration map canvas: Arrow keys to pan, + / - to zoom, Home to reset, [ / ] to cycle visible professors, Enter to open professor card, Escape to close card",
+  ],
+  toolbarLabel: ["地图平移、缩放与节点控制", "Map pan, zoom, and node controls"],
+  prevLabel: ["上一位", "Prev node"],
+  nextLabel: ["下一位", "Next node"],
+  activateLabel: ["打开卡片", "Open card"],
+  resetLabel: ["复位", "Reset"],
+  clearLabel: ["关闭卡片", "Close card"],
+  onLeft: () => { renderer.panBy(100, 0, 180); return viewStatus("向左平移", "Panned left"); },
+  onRight: () => { renderer.panBy(-100, 0, 180); return viewStatus("向右平移", "Panned right"); },
+  onUp: () => { renderer.panBy(0, 100, 180); return viewStatus("向上平移", "Panned up"); },
+  onDown: () => { renderer.panBy(0, -100, 180); return viewStatus("向下平移", "Panned down"); },
+  onZoomIn: () => { renderer.zoomBy(1.8, 250); return viewStatus("已放大", "Zoomed in"); },
+  onZoomOut: () => { renderer.zoomBy(1 / 1.8, 250); return viewStatus("已缩小", "Zoomed out"); },
+  onPrev: () => cycleStatus(-1),
+  onNext: () => cycleStatus(1),
+  onActivate: () => {
+    const cur = renderer.getFocusedNode() || renderer.cycleNode(1)?.node;
+    if (!cur) return ["当前没有可打开的教授", "No professor available to open"];
+    select(cur);
+    const I = inst[cur.i];
+    return [`已打开 ${cur.n}（${I.n}）`, `Opened ${cur.n} (${I.en || I.n})`];
+  },
+  onReset: () => { select(null); renderer.clearFocus(); renderer.resetZoom(400); return ["地图视图已复位", "Map view reset"]; },
+  onClear: () => {
+    const hadSel = !!sel;
+    select(null);
+    renderer.clearFocus();
+    return hadSel ? ["已关闭教授卡片", "Closed professor card"] : ["已清除当前定位", "Cleared node focus"];
+  },
+});
+document.addEventListener("keydown", e => {
+  if (e.key === "Escape" && sel && document.activeElement !== mapCanvas) {
+    select(null);
+    renderer.clearFocus();
+    mapCtl?.announce(["已关闭教授卡片", "Closed professor card"]);
+  }
+});
 const m = net.meta;
 document.getElementById("method").innerHTML = `数据：<a href="https://openalex.org" target="_blank" rel="noopener">OpenAlex</a>（${m.built} 抓取）。2000 年以来、至少一位作者在中国内地或港澳机构的量子化学 / 计算化学论文共 ${m.works.toLocaleString()} 篇。教授的判定：至少 ${m.params.min_papers} 篇相关论文、${m.params.active_since} 年后仍在发表、通讯（末位）作者比例 ≥ ${Math.round(m.params.min_last_author * 100)}%、当前单位是中国内地 / 港澳高校或中科院等研究所、相关论文占其全部论文 ≥ ${Math.round(m.params.min_share * 100)}%。这是按发表记录推断的名单，可能混入资深研究员，也会漏掉论文很少或在 OpenAlex 中被拆成多个档案的人。同一学校的教授围绕学校坐标排开，放大后可分辨。底图：Natural Earth。`;
 if (innerWidth <= 760) { document.getElementById("panel").classList.add("min"); const t = document.getElementById("toggle"); t.textContent = "展开"; t.setAttribute("aria-expanded", "false"); }

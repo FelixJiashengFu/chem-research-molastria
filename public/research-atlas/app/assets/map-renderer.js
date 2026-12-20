@@ -4,6 +4,14 @@
 (function () {
   const TAU = Math.PI * 2;
   const cssVal = n => getComputedStyle(document.documentElement).getPropertyValue(n).trim();
+  const reducedMotion = () => {
+    try {
+      if (document.documentElement.dataset.motion === "off") return true;
+      return !!window.matchMedia && window.matchMedia("(prefers-reduced-motion: reduce)").matches;
+    } catch {
+      return false;
+    }
+  };
 
   function create(opts) {
     const {
@@ -100,6 +108,7 @@
     let T = d3.zoomIdentity;
     let sel = null;
     let hover = null;
+    let kbdNode = null;
     let areaSet = new Set(areaKeys);
     let country = "all";
     let minw = 1;
@@ -302,7 +311,7 @@
       ensurePositions();
 
       const k = T.k;
-      const focus = sel || hover;
+      const focus = kbdNode || sel || hover;
       const focusIdx = focus ? idToIdx[focus.id] : -1;
       const hasFocus = focusIdx >= 0;
       updateNbMask(focusIdx);
@@ -605,54 +614,127 @@
     const cs = d3.select(canvas).call(zoom).on("dblclick.zoom", null);
 
     let lastTipNode = null;
+    function showTipForNode(n, x, y) {
+      if (!n) {
+        tip.hidden = true;
+        lastTipNode = null;
+        return;
+      }
+      if (n !== lastTipNode || tip.hidden) {
+        tip.innerHTML = formatTooltip(n);
+        lastTipNode = n;
+      }
+      tip.hidden = false;
+      tip.style.left = Math.max(12, Math.min(x + 14, W - 270)) + "px";
+      tip.style.top = Math.max(12, Math.min(y + 14, H - 90)) + "px";
+    }
+
     canvas.addEventListener("mousemove", e => {
       const n = pick(e.clientX, e.clientY);
+      if (kbdNode) kbdNode = null;
       if (n !== hover) {
         hover = n;
         if (!sel) scheduleDraw();
       }
-      if (n) {
-        if (n !== lastTipNode || tip.hidden) {
-          tip.innerHTML = formatTooltip(n);
-          lastTipNode = n;
-        }
-        tip.hidden = false;
-        tip.style.left = Math.min(e.clientX + 14, W - 270) + "px";
-        tip.style.top = (e.clientY + 14) + "px";
-      } else {
-        tip.hidden = true;
-        lastTipNode = null;
-      }
+      showTipForNode(n, e.clientX, e.clientY);
     });
 
     canvas.addEventListener("mouseleave", () => {
       if (hover !== null) {
         hover = null;
-        if (!sel) scheduleDraw();
+        if (!sel && !kbdNode) scheduleDraw();
       }
-      tip.hidden = true;
-      lastTipNode = null;
+      if (!kbdNode) {
+        tip.hidden = true;
+        lastTipNode = null;
+      }
     });
 
     canvas.addEventListener("click", e => {
+      kbdNode = null;
       const n = pick(e.clientX, e.clientY);
       onSelect(n);
     });
 
+    function runZoom(duration, applyFn) {
+      const dur = reducedMotion() ? 0 : duration;
+      if (!dur || dur <= 0) {
+        cs.interrupt().call(applyFn);
+      } else {
+        cs.transition().duration(dur).call(applyFn);
+      }
+    }
+
     function flyTo(x, y, k) {
       const shift = W > 760 ? 0 : -H * 0.15;
-      cs.transition().duration(600).call(
-        zoom.transform,
-        d3.zoomIdentity.translate(W / 2, H / 2 + shift).scale(k).translate(-x, -y)
-      );
+      const target = d3.zoomIdentity.translate(W / 2, H / 2 + shift).scale(k).translate(-x, -y);
+      runZoom(600, s => zoom.transform(s, target));
+    }
+
+    function panBy(dx, dy, duration) {
+      const k = T.k || 1;
+      runZoom(duration ?? 180, s => zoom.translateBy(s, dx / k, dy / k));
     }
 
     function zoomBy(factor, duration) {
-      cs.transition().duration(duration ?? 250).call(zoom.scaleBy, factor);
+      runZoom(duration ?? 250, s => zoom.scaleBy(s, factor));
     }
 
     function resetZoom(duration) {
-      cs.transition().duration(duration ?? 400).call(zoom.transform, d3.zoomIdentity);
+      kbdNode = null;
+      tip.hidden = true;
+      lastTipNode = null;
+      runZoom(duration ?? 400, s => zoom.transform(s, d3.zoomIdentity));
+    }
+
+    function getVisibleNodes() {
+      ensurePositions();
+      const inView = [];
+      const allVis = [];
+      for (let i = 0; i < N; i++) {
+        if (!visMask[i]) continue;
+        allVis.push(i);
+        const x = px[i], y = py[i];
+        if (x >= 0 && x <= W && y >= 0 && y <= H) inView.push(i);
+      }
+      const pool = inView.length ? inView : allVis;
+      pool.sort((a, b) => (px[a] - px[b]) || (py[a] - py[b]) || (nodes[a].id < nodes[b].id ? -1 : 1));
+      return pool.map(i => nodes[i]);
+    }
+
+    function cycleNode(delta) {
+      const list = getVisibleNodes();
+      if (!list.length) {
+        kbdNode = null;
+        tip.hidden = true;
+        lastTipNode = null;
+        scheduleDraw();
+        return null;
+      }
+      const cur = kbdNode || sel || hover;
+      const curIdx = cur ? list.indexOf(cur) : -1;
+      const step = delta < 0 ? -1 : 1;
+      const nextIdx = curIdx < 0
+        ? (step < 0 ? list.length - 1 : 0)
+        : (curIdx + step + list.length) % list.length;
+      const n = list[nextIdx];
+      kbdNode = n;
+      const idx = idToIdx[n.id];
+      showTipForNode(n, px[idx], py[idx]);
+      scheduleDraw();
+      return { node: n, index: nextIdx, total: list.length };
+    }
+
+    function getFocusedNode() {
+      return kbdNode || sel || hover || null;
+    }
+
+    function clearFocus() {
+      kbdNode = null;
+      hover = null;
+      tip.hidden = true;
+      lastTipNode = null;
+      scheduleDraw();
     }
 
     function resetTransform() {
@@ -700,9 +782,14 @@
       drawNow,
       pick,
       flyTo,
+      panBy,
       zoomBy,
       resetZoom,
       resetTransform,
+      getVisibleNodes,
+      cycleNode,
+      getFocusedNode,
+      clearFocus,
       setSelection,
       setFilters,
       refreshTheme: onThemeChange,
