@@ -7315,5 +7315,15 @@
  "每周学几天": "Study days per week",
  "切换窗口宽度": "Cycle drawer width",
  "切换窗口宽度（当前 {0} px）": "Cycle drawer width (current: {0} px)",
- "窗口宽度已调整为 {0} px": "Drawer width set to {0} px"
+ "窗口宽度已调整为 {0} px": "Drawer width set to {0} px",
+  "搜索关键词": "Search keywords",
+  "推荐频率": "Recommendation frequency",
+  "间隔数值": "Interval value",
+  "间隔单位": "Interval unit",
+  "每天推荐时间": "Daily recommendation time",
+  "启用主题：{0}": "Enable topic: {0}",
+  "选择论文": "Select paper",
+  "光谱类型": "Spectrum type",
+  "计划轮数": "Planned rounds",
+  "每轮分子数": "Molecules per round"
 }

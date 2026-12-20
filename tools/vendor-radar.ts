@@ -86,6 +86,21 @@ const cssPatches: Array<[string, string, string]> = [
     ".tpl { cursor: pointer; text-align: left; border: 1px dashed var(--radar-control-border); background: transparent; box-shadow: none; font: inherit; }",
     ".tpl border rule",
   ],
+  [
+    '.field > div:first-child b, .dialog header h2',
+    '.field > div:first-child b, .field > div:first-child label, .dialog header h2',
+    ":root[lang=en] .field heading selector",
+  ],
+  [
+    ".field > div:first-child b { display: block; font: 600 16px/1.4 var(--kai); letter-spacing: .04em; }",
+    ".field > div:first-child b, .field > div:first-child label { display: block; font: 600 16px/1.4 var(--kai); letter-spacing: .04em; }",
+    ".field heading typography rule",
+  ],
+  [
+    ".field .ctl { display: flex; gap: 8px; align-items: center; flex-wrap: wrap; }",
+    ".field .ctl { display: flex; gap: 8px; align-items: center; flex-wrap: wrap; }\n.field .ctl-group { border: 0; margin: 0; padding: 0; min-width: 0; display: flex; gap: 8px; align-items: center; flex-wrap: wrap; }",
+    ".field .ctl flex rule",
+  ],
 ];
 for (const [before, after, label] of cssPatches) {
   if (!css.includes(before)) throw new Error(`style.css: expected ${label} changed; update tools/vendor-radar.ts`);
@@ -115,6 +130,7 @@ css = css.trimEnd() + `\n
 :root[data-motion="off"] .switch span::after,
 :root[data-motion="off"] .paper,
 :root[data-motion="off"] .job .bar span { transition: none; }
+.sr-only { position: absolute; width: 1px; height: 1px; padding: 0; margin: -1px; overflow: hidden; clip: rect(0, 0, 0, 0); clip-path: inset(50%); white-space: nowrap; border: 0; }
 `;
 await Deno.writeTextFile(`${out}style.css`, `/* Copied from PreprintRadar by tools/vendor-radar.ts; dark rules also follow MolAstria's data-theme. */\n${css}`);
 
@@ -640,6 +656,103 @@ function safeOutputUrl(raw) {
 }
 for (const unsafe of ['href="${esc(p.url)}"', 'href="${esc(p.pdfUrl)}"', 'href="${esc(l.url)}"', 'href="${esc(a.links.download)}"', 'href="${esc(a.links.repo)}"', 'href="${esc(href)}"', 'href="${esc(j.output)}"']) {
   if (app.includes(unsafe)) throw new Error(`app.js: unguarded anchor sink (${unsafe}); update tools/vendor-radar.ts`);
+}
+// MolAstria WCAG 2.2 form labeling and radio group patches (card, renderSearch, topicCard, renderSettings).
+const formA11yPatches: Array<[string, string, string]> = [
+  [
+    '  return `<article class="${cls}" data-uid="${esc(p.uid)}">\n  <div class="pick"><input type="checkbox" data-act="select" ${sel ? "checked" : ""} title="选中后可批量导出 PDF"></div>',
+    '  const titleId = "pt-" + encodeURIComponent(String(p.uid)).replace(/[^a-zA-Z0-9_-]/g, (c) => "_" + c.charCodeAt(0).toString(16));\n  return `<article class="${cls}" data-uid="${esc(p.uid)}">\n  <div class="pick"><span id="${titleId}-sel" class="sr-only">选择论文</span><input type="checkbox" data-act="select" ${sel ? "checked" : ""} aria-labelledby="${titleId}-sel ${titleId}" title="选中后可批量导出 PDF"></div>',
+    "card() paper selection checkbox",
+  ],
+  [
+    '<h3 class="title" lang="en">',
+    '<h3 class="title" id="${titleId}" lang="en">',
+    "card() paper title heading",
+  ],
+  [
+    '<div class="row"><input type="text" id="sq" placeholder=\'例如："C-H activation" photoredox -review\' value="${esc(s.q)}">',
+    '<div class="row"><label for="sq" class="sr-only">搜索关键词</label><input type="text" id="sq" placeholder=\'例如："C-H activation" photoredox -review\' value="${esc(s.q)}">',
+    "renderSearch() #sq input",
+  ],
+  [
+    '        <span>时间 <select id="sdays">${\n    [["7", "最近 7 天"], ["30", "最近 30 天"], ["90", "最近 3 个月"], ["365", "最近 1 年"], ["0", "不限"]]\n      .map(([v, l]) => opt(v, l, s.days)).join("")\n  }</select></span>\n        <span>范围 <select id="sfield">${opt("all", "标题 + 摘要", s.field)}${opt("ti", "仅标题", s.field)}${opt("au", "作者", s.field)}</select></span>\n        <span>排序 <select id="ssort">${opt("date", "最新优先", s.sort)}${opt("relevance", "相关度优先", s.sort)}</select></span>',
+    '        <label>时间 <select id="sdays">${\n    [["7", "最近 7 天"], ["30", "最近 30 天"], ["90", "最近 3 个月"], ["365", "最近 1 年"], ["0", "不限"]]\n      .map(([v, l]) => opt(v, l, s.days)).join("")\n  }</select></label>\n        <label>范围 <select id="sfield">${opt("all", "标题 + 摘要", s.field)}${opt("ti", "仅标题", s.field)}${opt("au", "作者", s.field)}</select></label>\n        <label>排序 <select id="ssort">${opt("date", "最新优先", s.sort)}${opt("relevance", "相关度优先", s.sort)}</select></label>',
+    "renderSearch() filter select wrappers",
+  ],
+  [
+    '<input type="checkbox" data-change="topic-enable" data-id="${t.id}" ${t.enabled ? "checked" : ""}><span></span></label></h3>',
+    '<input type="checkbox" data-change="topic-enable" data-id="${t.id}" aria-label="启用主题：${esc(t.name)}" ${t.enabled ? "checked" : ""}><span></span></label></h3>',
+    "topicCard() enable switch",
+  ],
+  [
+    '  const sel = (id, opts, cur) =>\n    `<select id="${id}">${opts.map(([v, l]) => `<option value="${v}" ${cur === v ? "selected" : ""}>${l}</option>`).join("")}</select>`;\n  const sw = (id, on, extra = "") => `<label class="switch"><input type="checkbox" id="${id}" ${on ? "checked" : ""} ${extra}><span></span></label>`;\n  const field = (title, help, ctl) =>\n    `<div class="field"><div><b>${title}</b>${help ? `<small>${help}</small>` : ""}</div><div class="ctl">${ctl}</div></div>`;',
+    '  const sel = (id, opts, cur, label = "") =>\n    `<select id="${id}"${label ? ` aria-label="${esc(label)}"` : ""}>${opts.map(([v, l]) => `<option value="${v}" ${cur === v ? "selected" : ""}>${l}</option>`).join("")}</select>`;\n  const sw = (id, on, label = "", extra = "") =>\n    `<label class="switch"><input type="checkbox" id="${id}" ${on ? "checked" : ""}${label ? ` aria-label="${esc(label)}"` : ""}${extra ? ` ${extra}` : ""}><span></span></label>`;\n  const field = (title, help, ctl, forId = "") => {\n    const helpId = forId && help ? `${forId}-help` : "";\n    const head = forId ? `<label for="${forId}">${title}</label>` : `<b>${title}</b>`;\n    const body = helpId ? ctl.replace(`id="${forId}"`, `id="${forId}" aria-describedby="${helpId}"`) : ctl;\n    return `<div class="field"><div>${head}${help ? `<small${helpId ? ` id="${helpId}"` : ""}>${help}</small>` : ""}</div><div class="ctl">${body}</div></div>`;\n  };',
+    "renderSettings() sel/sw/field helpers",
+  ],
+  [
+    '      sw("s-brief", s.briefEnabled !== false),\n    )',
+    '      sw("s-brief", s.briefEnabled !== false, "每天生成一份"),\n      "s-brief",\n    )',
+    "renderSettings() #s-brief field",
+  ],
+  [
+    '      `<input type="time" id="s-brieftime" value="${esc(s.briefTime || "08:40")}">` +\n        `<button class="btn small" data-act="brief-now">${I("file")}现在生成一份</button>`,\n    )',
+    '      `<input type="time" id="s-brieftime" value="${esc(s.briefTime || "08:40")}">` +\n        `<button class="btn small" data-act="brief-now">${I("file")}现在生成一份</button>`,\n      "s-brieftime",\n    )',
+    "renderSettings() #s-brieftime field",
+  ],
+  [
+    '      `<input type="text" id="s-export" class="path" value="${esc(s.exportDir)}"><button class="btn small" data-act="pick" data-target="s-export">选择…</button>\n       <button class="btn small ghost" data-act="open-dir">打开</button>`,\n    )',
+    '      `<input type="text" id="s-export" class="path" value="${esc(s.exportDir)}"><button class="btn small" data-act="pick" data-target="s-export">选择…</button>\n       <button class="btn small ghost" data-act="open-dir">打开</button>`,\n      "s-export",\n    )',
+    "renderSettings() #s-export field",
+  ],
+  [
+    '      sel("s-auto", [["off", "不自动导出"], ["merged", "合并为一个PDF（含目录）"], ["separate", "逐篇PDF（文件夹）"], ["digest", "摘要清单PDF"]], s.autoExport),\n    )',
+    '      sel("s-auto", [["off", "不自动导出"], ["merged", "合并为一个PDF（含目录）"], ["separate", "逐篇PDF（文件夹）"], ["digest", "摘要清单PDF"]], s.autoExport),\n      "s-auto",\n    )',
+    "renderSettings() #s-auto field",
+  ],
+  [
+    '      `<input type="text" id="s-dl" class="path" value="${esc(s.downloadsDir)}"><button class="btn small" data-act="pick" data-target="s-dl">选择…</button>`,\n    )',
+    '      `<input type="text" id="s-dl" class="path" value="${esc(s.downloadsDir)}"><button class="btn small" data-act="pick" data-target="s-dl">选择…</button>`,\n      "s-dl",\n    )',
+    "renderSettings() #s-dl field",
+  ],
+  [
+    '    ${field("桌面通知", "自动推荐出新文章时弹出 Windows 通知", `${sw("s-notify", s.notify)}<button class="btn small" data-act="notify-test">${I("bell")}发送测试通知</button>`)}',
+    '    ${field("桌面通知", "自动推荐出新文章时弹出 Windows 通知", `${sw("s-notify", s.notify, "桌面通知")}<button class="btn small" data-act="notify-test">${I("bell")}发送测试通知</button>`, "s-notify")}',
+    "renderSettings() desktop #s-notify field",
+  ],
+  [
+    '      sw("s-autostart", s.autostart, a.compiled ? "" : "disabled"),\n    )',
+    '      sw("s-autostart", s.autostart, "开机自动启动", a.compiled ? "" : "disabled"),\n      "s-autostart",\n    )',
+    "renderSettings() #s-autostart field",
+  ],
+  [
+    '      sel("s-browser", [["edge", "Edge 应用窗口"], ["chrome", "Chrome 应用窗口"], ["default", "默认浏览器标签页"]], s.uiBrowser),\n    )',
+    '      sel("s-browser", [["edge", "Edge 应用窗口"], ["chrome", "Chrome 应用窗口"], ["default", "默认浏览器标签页"]], s.uiBrowser),\n      "s-browser",\n    )',
+    "renderSettings() #s-browser field",
+  ],
+  [
+    '      `${sw("s-notify", s.notify)}<button class="btn small" data-act="notify-test">${I("bell")}测试通知</button>`,\n    )',
+    '      `${sw("s-notify", s.notify, "浏览器通知")}<button class="btn small" data-act="notify-test">${I("bell")}测试通知</button>`,\n      "s-notify",\n    )',
+    "renderSettings() web #s-notify field",
+  ],
+  [
+    '      sw("s-enabled", s.scheduleEnabled),\n    )',
+    '      sw("s-enabled", s.scheduleEnabled, "自动推荐"),\n      "s-enabled",\n    )',
+    "renderSettings() #s-enabled field",
+  ],
+  [
+    '      `<label class="check"><input type="radio" name="s-mode" value="interval" ${s.scheduleMode === "interval" ? "checked" : ""}>每隔</label>\n       <input type="number" id="s-every" min="1" max="999" value="${s.intervalValue}">\n       ${sel("s-unit", [["minutes", "分钟"], ["hours", "小时"], ["days", "天"]], s.intervalUnit)}\n       <span style="width:18px"></span>\n       <label class="check"><input type="radio" name="s-mode" value="daily" ${s.scheduleMode === "daily" ? "checked" : ""}>每天</label>\n       <input type="time" id="s-daily" value="${s.dailyTime}">`,',
+    '      `<fieldset class="ctl-group"><legend class="sr-only">推荐频率</legend>\n       <label class="check"><input type="radio" name="s-mode" value="interval" ${s.scheduleMode === "interval" ? "checked" : ""}>每隔</label>\n       <input type="number" id="s-every" min="1" max="999" value="${s.intervalValue}" aria-label="间隔数值">\n       ${sel("s-unit", [["minutes", "分钟"], ["hours", "小时"], ["days", "天"]], s.intervalUnit, "间隔单位")}\n       <span style="width:18px"></span>\n       <label class="check"><input type="radio" name="s-mode" value="daily" ${s.scheduleMode === "daily" ? "checked" : ""}>每天</label>\n       <input type="time" id="s-daily" value="${s.dailyTime}" aria-label="每天推荐时间"></fieldset>`,',
+    "renderSettings() s-mode radio group and schedule controls",
+  ],
+  [
+    '    ${field("每次最多推荐", "", `<input type="number" id="s-max" min="1" max="200" value="${s.maxPerRun}"> 篇`)}\n    ${field("回看天数", "每次检查最近几天发布的文章；推荐过的不会重复出现", `<input type="number" id="s-look" min="1" max="30" value="${s.lookbackDays}"> 天`)}\n    ${field("相关度门槛", "0–100；低于这个分数的文章不推荐", `<input type="number" id="s-min" min="0" max="100" value="${s.minScore}">`)}',
+    '    ${field("每次最多推荐", "", `<input type="number" id="s-max" min="1" max="200" value="${s.maxPerRun}"> 篇`, "s-max")}\n    ${field("回看天数", "每次检查最近几天发布的文章；推荐过的不会重复出现", `<input type="number" id="s-look" min="1" max="30" value="${s.lookbackDays}"> 天`, "s-look")}\n    ${field("相关度门槛", "0–100；低于这个分数的文章不推荐", `<input type="number" id="s-min" min="0" max="100" value="${s.minScore}">`, "s-min")}',
+    "renderSettings() #s-max, #s-look, #s-min fields",
+  ],
+];
+for (const [before, after, label] of formA11yPatches) {
+  if (!app.includes(before)) throw new Error(`app.js: expected ${label} hook changed; update tools/vendor-radar.ts`);
+  app = app.replace(before, after);
 }
 await Deno.writeTextFile(`${out}app.js`, app);
 
