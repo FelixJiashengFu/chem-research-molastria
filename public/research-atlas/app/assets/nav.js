@@ -189,14 +189,20 @@
       if (!delta) return;
       const it = e.target.closest(sel);
       if (!it || !box.contains(it)) return;
+      e.preventDefault();
+      e.stopPropagation();
       const L = [...box.querySelectorAll(sel)].filter(n => n.parentNode === it.parentNode);
       const idx = L.indexOf(it), next = idx + delta;
       if (idx < 0 || next < 0 || next >= L.length) return;
-      e.preventDefault();
+      const move = e.target.closest("button.ra-mv")?.dataset.move;
       it.parentNode.insertBefore(it, delta < 0 ? L[next] : L[next].nextSibling);
       onEnd([...box.querySelectorAll(sel)].filter(n => n.parentNode === it.parentNode).map(n => n.dataset.key));
-      const focusEl = it.matches("a,button,[tabindex]") ? it : (it.querySelector("a,button") || it);
-      focusEl.focus();
+      // Saving the order synchronously repaints the list. Focus its new item.
+      const moved = [...box.querySelectorAll(sel)].find(el => el.dataset.key === it.dataset.key);
+      if (!moved) return;
+      const focusEl = move && moved.querySelector(`button.ra-mv[data-move="${move}"]:enabled`);
+      (focusEl || (moved.matches("a,button,[tabindex]") ? moved : moved.querySelector("a,button:enabled")))?.focus();
+      announceReorder(isEn() ? `Position ${next + 1} of ${L.length}` : `已移至第 ${next + 1} / ${L.length} 位`);
     });
   }
 
@@ -296,7 +302,11 @@
     const paint = () => {
       pop.innerHTML = `<div class="hd"><b>选择学校</b><span>按住拖动可排序</span></div><ul class="ra-sch">${schoolItems()}</ul>
         <div class="ft"><a href="${R("schools/")}">全部 ${SCHOOLS.length} 所学校 →</a><button type="button" data-reset>恢复默认顺序</button></div>`;
-      pop.querySelector("[data-reset]").onclick = e => { e.stopPropagation(); reset("schools"); };
+      pop.querySelector("[data-reset]").onclick = e => {
+        e.stopPropagation();
+        reset("schools");
+        pop.querySelector("[data-reset]").focus();
+      };
     };
     paint();
     sortable(pop, ".ra-sch li", keys => save("schools", keys));
@@ -327,11 +337,16 @@
     if (mode === "bar") {
       document.addEventListener("click", e => { if (!pop.contains(e.target)) open(false); });
       addEventListener("resize", () => open(false)); addEventListener("scroll", () => { if (!pop.hidden) open(true); }, { passive: true });
-      addEventListener("keydown", e => { if (e.key === "Escape") open(false); });
+      addEventListener("keydown", e => {
+        if (e.key !== "Escape" || pop.hidden) return;
+        const restore = pop.contains(document.activeElement);
+        open(false);
+        if (restore) btn()?.focus();
+      });
     }
     addEventListener("ra-order", e => {
       if (e.detail.list !== "nav" || dragging) return;
-      const wasOpen = !pop.hidden; box.innerHTML = pills(mode); if (mode === "menu" && wasOpen) open(true);
+      const wasOpen = !pop.hidden; box.innerHTML = pills(mode); if (wasOpen) open(true);
     });
   }
   function themeBtn() {
@@ -412,12 +427,19 @@
     } else {
       const f = document.createElement("div"); f.className = "ra-fab";
       f.innerHTML = `<button type="button" class="ra-glass" aria-expanded="false" aria-haspopup="true">☰ 研究图谱 · 导航</button><div class="menu ra-glass" hidden>
-        <a class="home" href="${R("./")}"><i>00</i>首页</a><div class="ra-links">${pills("menu")}</div><div class="tip">按住拖动或使用上下按钮调整顺序</div></div>`;
+        <a class="home" href="${R("./")}"><i>00</i>首页</a><div class="ra-links">${pills("menu")}</div><div class="tip">${isEn() ? "Drag or use the up and down buttons to reorder." : "按住拖动或使用上下按钮调整顺序"}</div></div>`;
       const b = f.querySelector("button"), m = f.querySelector(".menu");
       b.onclick = e => { e.stopPropagation(); m.hidden = !m.hidden; b.setAttribute("aria-expanded", !m.hidden); };
       m.addEventListener("click", e => { if (!e.target.closest("a")) e.stopPropagation(); });
       pop.addEventListener("click", e => { if (!e.target.closest("a")) e.stopPropagation(); });
       document.addEventListener("click", () => { m.hidden = true; b.setAttribute("aria-expanded", "false"); });
+      f.addEventListener("keydown", e => {
+        if (e.key !== "Escape" || m.hidden) return;
+        e.stopPropagation();
+        m.hidden = true;
+        b.setAttribute("aria-expanded", "false");
+        b.focus();
+      });
       const hd = document.body.dataset.nav === "inline" && document.querySelector("header");
       if (hd) { f.classList.add("inline"); b.textContent = "☰ 研究图谱"; hd.prepend(f); } else document.body.appendChild(f);
       wireLinks(m.querySelector(".ra-links"), pop, "menu");

@@ -587,7 +587,10 @@
       draw();
     }
 
+    const tipCtl = window.MolAstriaWidgets.createTooltip({ element: tip, offset: 10 });
+
     function resize() {
+      tipCtl.hide();
       dpr = window.devicePixelRatio || 1;
       W = innerWidth;
       H = innerHeight;
@@ -605,49 +608,35 @@
         T = e.transform;
         posDirty = true;
         hitIndexDirty = true;
-        tip.hidden = true;
+        tipCtl.hide();
         scheduleDraw();
       })
-      .on("start", () => canvas.classList.add("drag"))
+      .on("start", () => {
+        canvas.classList.add("drag");
+        tipCtl.hide();
+      })
       .on("end", () => canvas.classList.remove("drag"));
 
     const cs = d3.select(canvas).call(zoom).on("dblclick.zoom", null);
 
-    let lastTipNode = null;
-    function showTipForNode(n, x, y) {
-      if (!n) {
-        tip.hidden = true;
-        lastTipNode = null;
-        return;
-      }
-      if (n !== lastTipNode || tip.hidden) {
-        tip.innerHTML = formatTooltip(n);
-        lastTipNode = n;
-      }
-      tip.hidden = false;
-      tip.style.left = Math.max(12, Math.min(x + 14, W - 270)) + "px";
-      tip.style.top = Math.max(12, Math.min(y + 14, H - 90)) + "px";
-    }
-
-    canvas.addEventListener("mousemove", e => {
+    canvas.addEventListener("pointermove", e => {
+      if (canvas.classList.contains("drag") || tipCtl.isPointerInside()) return;
       const n = pick(e.clientX, e.clientY);
-      if (kbdNode) kbdNode = null;
-      if (n !== hover) {
+      if (kbdNode || n !== hover) {
+        kbdNode = null;
         hover = n;
-        if (!sel) scheduleDraw();
+        scheduleDraw();
       }
-      showTipForNode(n, e.clientX, e.clientY);
+      if (n) tipCtl.show({ key: n.id, html: formatTooltip(n), x: e.clientX, y: e.clientY });
+      else tipCtl.scheduleClose();
     });
 
-    canvas.addEventListener("mouseleave", () => {
+    canvas.addEventListener("pointerleave", () => {
       if (hover !== null) {
         hover = null;
         if (!sel && !kbdNode) scheduleDraw();
       }
-      if (!kbdNode) {
-        tip.hidden = true;
-        lastTipNode = null;
-      }
+      if (!kbdNode) tipCtl.scheduleClose();
     });
 
     canvas.addEventListener("click", e => {
@@ -681,34 +670,26 @@
     }
 
     function resetZoom(duration) {
-      kbdNode = null;
-      tip.hidden = true;
-      lastTipNode = null;
+      clearFocus();
       runZoom(duration ?? 400, s => zoom.transform(s, d3.zoomIdentity));
     }
 
     function getVisibleNodes() {
       ensurePositions();
       const inView = [];
-      const allVis = [];
       for (let i = 0; i < N; i++) {
         if (!visMask[i]) continue;
-        allVis.push(i);
         const x = px[i], y = py[i];
         if (x >= 0 && x <= W && y >= 0 && y <= H) inView.push(i);
       }
-      const pool = inView.length ? inView : allVis;
-      pool.sort((a, b) => (px[a] - px[b]) || (py[a] - py[b]) || (nodes[a].id < nodes[b].id ? -1 : 1));
-      return pool.map(i => nodes[i]);
+      inView.sort((a, b) => (px[a] - px[b]) || (py[a] - py[b]) || (a - b));
+      return inView.map(i => nodes[i]);
     }
 
     function cycleNode(delta) {
       const list = getVisibleNodes();
       if (!list.length) {
-        kbdNode = null;
-        tip.hidden = true;
-        lastTipNode = null;
-        scheduleDraw();
+        clearFocus();
         return null;
       }
       const cur = kbdNode || sel || hover;
@@ -720,7 +701,7 @@
       const n = list[nextIdx];
       kbdNode = n;
       const idx = idToIdx[n.id];
-      showTipForNode(n, px[idx], py[idx]);
+      tipCtl.show({ key: n.id, html: formatTooltip(n), x: px[idx], y: py[idx], force: true });
       scheduleDraw();
       return { node: n, index: nextIdx, total: list.length };
     }
@@ -732,8 +713,7 @@
     function clearFocus() {
       kbdNode = null;
       hover = null;
-      tip.hidden = true;
-      lastTipNode = null;
+      tipCtl.hide();
       scheduleDraw();
     }
 
@@ -744,11 +724,12 @@
     }
 
     function setSelection(n) {
+      clearFocus();
       sel = n || null;
-      scheduleDraw();
     }
 
     function setFilters(next) {
+      clearFocus();
       let geoChanged = false;
       if (next.area !== undefined) { areaSet = next.area; geoChanged = true; }
       if (next.country !== undefined) { country = next.country; geoChanged = true; }
@@ -757,6 +738,7 @@
       if (geoChanged) {
         posDirty = true;
         hitIndexDirty = true;
+        if (sel && (!areaSet.has(sel.a) || (country !== "all" && inst[sel.i].cc !== country))) onSelect(null);
       }
       scheduleDraw();
     }
@@ -796,6 +778,7 @@
       getTransform: () => T,
       getSize: () => ({ width: W, height: H, dpr }),
       destroy() {
+        tipCtl.destroy();
         if (rafId) cancelAnimationFrame(rafId);
         removeEventListener("resize", resize);
         darkMedia.removeEventListener("change", onThemeChange);

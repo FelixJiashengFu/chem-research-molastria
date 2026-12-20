@@ -6,7 +6,7 @@
 // The atlas is plain static pages with its own navigation (assets/nav.js). Inside the frame that script notices the
 // MolAstria page around it: it takes the light/dark choice from the outer page and hides its own switch.
 // Every copied page gets <meta name="robots" content="noindex"> (the outer page carries the SEO head).
-import { cpSync, mkdirSync, rmSync, readFileSync, writeFileSync, readdirSync, statSync, existsSync } from 'node:fs';
+import { cpSync, mkdirSync, mkdtempSync, renameSync, rmSync, readFileSync, writeFileSync, readdirSync, statSync, existsSync } from 'node:fs';
 import { join, relative, resolve, sep } from 'node:path';
 import { fileURLToPath } from 'node:url';
 import { execFileSync } from 'node:child_process';
@@ -73,110 +73,60 @@ export function splitQuantumChemMapData(appDir, { inPlace = false } = {}) {
   return splitCount;
 }
 
-export function patchQuantumChemMapHtml(html, mapDir) {
-  let next = html.replace(
-    '.area input { margin: 0; accent-color: var(--accent); }',
-    '.area input { width: 24px; height: 24px; flex: none; margin: 0; accent-color: var(--accent); }',
-  );
-  if (next.includes('function loadDetail(id)')) return next;
-
-  const isCn = mapDir.endsWith('cn-quantum-chem-map') || mapDir.endsWith('cn-quantum-chem-map/index.html');
-  const whereLine = isCn
-    ? '    <h2>${esc(n.n)}</h2><div class="where">${esc(I.n)}${I.en && I.en !== I.n ? " · " + esc(I.en) : ""} · ${esc([I.city, I.reg].filter(Boolean).join(", "))}${I.cc === "HK" ? " · 香港" : I.cc === "MO" ? " · 澳门" : ""}</div>'
-    : '    <h2>${esc(n.n)}</h2><div class="where">${esc(I.n)} · ${esc([I.city, I.reg].filter(Boolean).join(", "))}${I.cc === "CA" ? " · 加拿大" : " · 美国"}</div>';
-
-  const oldSelect = `const card = document.getElementById("card");
-function select(n, fly) {
-  sel = n || null;
-  if (!n) { card.hidden = true; draw(); return; }
-  const I = inst[n.i], co = (adj[n.id] || []).slice().sort((a, b) => b[1] - a[1]);
-  card.hidden = false;
-  card.innerHTML = \`<div class="hd"><button class="close" id="cls" aria-label="关闭">×</button>
-${whereLine}
-    <span class="chip"><span class="dot" style="background:var(--a-\${n.a})"></span>\${AREA_NAME[n.a]}</span>
-    <div class="kv"><div><b>\${n.np}</b>相关论文 \${n.y0}–\${n.y1}</div><div><b>\${n.h ?? "—"}</b>h 指数</div><div><b>\${co.length}</b>网内合作者</div></div>
-    <div class="links"><a href="https://openalex.org/\${n.id}" target="_blank" rel="noopener">OpenAlex 档案</a>\${n.orcid ? \`<a href="https://orcid.org/\${esc(n.orcid)}" target="_blank" rel="noopener">ORCID</a>\` : ""}\${I.url ? \`<a href="\${esc(I.url)}" target="_blank" rel="noopener">学校主页</a>\` : ""}
-    <a href="https://scholar.google.com/scholar?q=\${encodeURIComponent('author:"' + n.n + '"')}" target="_blank" rel="noopener">Google Scholar</a></div></div>
-    <div class="body">
-      \${n.kw.length ? \`<div><div class="label">主要研究主题</div><div class="note" style="font-size:12px;color:var(--ink)">\${n.kw.map(esc).join(" · ")}</div></div>\` : ""}
-      <div><div class="label">主要论文（按被引排序）</div>\${n.top.map(paperHTML).join("")}</div>
-      \${n.rec.length ? \`<div><div class="label">近期论文</div>\${n.rec.map(paperHTML).join("")}</div>\` : ""}
-      \${co.length ? \`<div><div class="label">网内合作者（共同论文数）</div><div class="collab">\${co.slice(0, 40).map(([id, k]) => \`<button data-id="\${id}"><span class="dot" style="background:var(--a-\${byId[id].a})"></span>\${esc(byId[id].n)}<span class="n">\${k}</span></button>\`).join("")}</div></div>\` : ""}
-    </div>\`;
-  card.querySelector("#cls").onclick = () => select(null);
-  card.querySelectorAll(".collab button").forEach(b => b.onclick = () => select(byId[b.dataset.id], true));
-  if (fly) flyTo(n.bx, n.by, Math.max(T.k, 6)); else draw();
-}`;
-
-  const newSelect = `const card = document.getElementById("card");
-const detailCache = new Map();
-let selSeq = 0;
-function loadDetail(id) {
-  const b = String(Number(id.slice(1)) % 32).padStart(2, "0");
-  let p = detailCache.get(b);
-  if (!p) {
-    p = fetch(\`data/details/\${b}.json\`).then(r => {
-      if (!r.ok) throw new Error("HTTP " + r.status);
-      return r.json();
-    }).catch(err => {
-      detailCache.delete(b);
-      throw err;
-    });
-    detailCache.set(b, p);
+// The two Canvas2D map shells fetch all research data from files under data/.
+// They, the renderer and the chart/navigation controls are MolAstria source
+// files, checked in alongside the generated pages. Carry them into the staged
+// build, but refresh both navigation registries from the new atlas.
+export function installAtlasUi(local, staged) {
+  const read = (root, rel) => normalizeEol(readFileSync(join(root, rel), 'utf8')).text;
+  const upstream = read(staged, 'assets/nav.js');
+  let nav = read(local, 'assets/nav.js');
+  for (const name of ['NAV', 'SCHOOLS']) {
+    const pattern = new RegExp('  const ' + name + ' = \\[\\n[\\s\\S]*?\\n  \\];');
+    const registry = upstream.match(pattern)?.[0];
+    if (!registry || !pattern.test(nav)) throw new Error(`vendor-atlas: cannot locate ${name} in assets/nav.js`);
+    nav = nav.replace(pattern, () => registry);
   }
-  return p.then(shard => {
-    const d = shard && shard[id];
-    if (!d) throw new Error("Missing detail for " + id);
-    return d;
-  });
-}
-function select(n, fly) {
-  const seq = ++selSeq;
-  sel = n || null;
-  if (!n) { card.hidden = true; draw(); return; }
-  const I = inst[n.i], co = (adj[n.id] || []).slice().sort((a, b) => b[1] - a[1]);
-  card.hidden = false;
-  card.innerHTML = \`<div class="hd"><button class="close" id="cls" aria-label="关闭">×</button>
-${whereLine}
-    <span class="chip"><span class="dot" style="background:var(--a-\${n.a})"></span>\${AREA_NAME[n.a]}</span>
-    <div class="kv"><div><b>\${n.np}</b>相关论文 <span class="kv-yr">…</span></div><div><b class="kv-h">…</b>h 指数</div><div><b>\${co.length}</b>网内合作者</div></div>
-    <div class="links"><a href="https://openalex.org/\${n.id}" target="_blank" rel="noopener">OpenAlex 档案</a>\${I.url ? \`<a href="\${esc(I.url)}" target="_blank" rel="noopener">学校主页</a>\` : ""}
-    <a href="https://scholar.google.com/scholar?q=\${encodeURIComponent('author:"' + n.n + '"')}" target="_blank" rel="noopener">Google Scholar</a></div></div>
-    <div class="body">
-      <div class="detail-slot" style="display:contents"><div class="note">正在载入论文与指标…</div></div>
-      \${co.length ? \`<div><div class="label">网内合作者（共同论文数）</div><div class="collab">\${co.slice(0, 40).map(([id, k]) => \`<button data-id="\${id}"><span class="dot" style="background:var(--a-\${byId[id].a})"></span>\${esc(byId[id].n)}<span class="n">\${k}</span></button>\`).join("")}</div></div>\` : ""}
-    </div>\`;
-  card.querySelector("#cls").onclick = () => select(null);
-  card.querySelectorAll(".collab button").forEach(b => b.onclick = () => select(byId[b.dataset.id], true));
-  if (fly) flyTo(n.bx, n.by, Math.max(T.k, 6)); else draw();
-  const yrEl = card.querySelector(".kv-yr"), hEl = card.querySelector(".kv-h"), linksEl = card.querySelector(".links"), slotEl = card.querySelector(".detail-slot");
-  function loadIntoCard() {
-    if (selSeq !== seq || sel !== n) return;
-    yrEl.textContent = "…";
-    hEl.textContent = "…";
-    slotEl.innerHTML = '<div class="note">正在载入论文与指标…</div>';
-    loadDetail(n.id).then(d => {
-      if (selSeq !== seq || sel !== n) return;
-      yrEl.textContent = \`\${d.y0}–\${d.y1}\`;
-      hEl.textContent = d.h ?? "—";
-      if (d.orcid && !linksEl.querySelector("a[data-orcid]")) {
-        linksEl.firstElementChild.insertAdjacentHTML("afterend", \`<a data-orcid href="https://orcid.org/\${esc(d.orcid)}" target="_blank" rel="noopener">ORCID</a>\`);
+  writeFileSync(join(staged, 'assets/nav.js'), nav);
+  for (const rel of ['assets/map-renderer.js', 'assets/charts.js', ...QUANTUM_CHEM_MAPS.map(dir => dir + '/index.html')]) {
+    cpSync(join(local, rel), join(staged, rel));
+  }
+  // Keep the new report body, figures, filters and table. Only the tooltip
+  // controller block between these two stable markers is host-specific.
+  const report = 'na-companies/index.html';
+  const block = /<div class="viz-tip" id="tip"[^>]*>[\s\S]*?(?=  \/\/ map legend filter)/;
+  const current = read(local, report);
+  const tooltip = current.match(block)?.[0];
+  const fresh = read(staged, report);
+  if (!tooltip || !block.test(fresh)) throw new Error('vendor-atlas: company tooltip block changed');
+  let next = fresh.replace(block, () => tooltip);
+  next = next.replace('<nav class="toc">', '<nav class="toc" aria-label="报告目录">');
+  if (!next.includes('<main')) {
+    next = patchOnce(next, '</div></header>\n<section class="block" id="s00">', '</div></header>\n<main id="main" tabindex="-1">\n<section class="block" id="s00">', 'company report main');
+    next = patchOnce(next, '<footer class="site">', '</main>\n<footer class="site">', 'company report footer');
+  }
+  const plots = current.split('\n').find(line => line.includes("document.querySelectorAll('.plot').forEach("));
+  if (!plots) throw new Error('vendor-atlas: missing focusable company chart controls');
+  const lastFilter = "  document.getElementById('q3').addEventListener('input',filt3);filt3();";
+  next = patchOnce(next, lastFilter, lastFilter + '\n' + plots, 'company chart keyboard focus');
+  writeFileSync(join(staged, report), next);
+
+  // Scrollable tables have individual accessible names, including dynamic
+  // country labels. Reject shape changes instead of mislabelling new tables.
+  for (const rel of [report, 'compare/index.html']) {
+    const wraps = /<div class="tbl-wrap"[^>]*>/g;
+    const labels = read(local, rel).match(wraps) || [];
+    let i = 0;
+    const html = read(staged, rel).replace(wraps, tag => {
+      const named = labels[i++];
+      if (!named?.includes(' aria-label=') || (tag !== named && named.replace(/ tabindex="0" role="region" aria-label=.*>$/, '>') !== tag)) {
+        throw new Error(`vendor-atlas: unexpected table wrapper ${i} in ${rel}`);
       }
-      slotEl.innerHTML = \`\${d.kw && d.kw.length ? \`<div><div class="label">主要研究主题</div><div class="note" style="font-size:12px;color:var(--ink)">\${d.kw.map(esc).join(" · ")}</div></div>\` : ""}
-      <div><div class="label">主要论文（按被引排序）</div>\${(d.top || []).map(paperHTML).join("")}</div>
-      \${d.rec && d.rec.length ? \`<div><div class="label">近期论文</div>\${d.rec.map(paperHTML).join("")}</div>\` : ""}\`;
-    }).catch(() => {
-      if (selSeq !== seq || sel !== n) return;
-      yrEl.textContent = "—";
-      hEl.textContent = "—";
-      slotEl.innerHTML = '<div class="note">论文与指标载入失败。<button type="button" class="retry" style="margin-left:8px;padding:2px 8px;border:1px solid var(--line);border-radius:6px;background:var(--land);color:var(--ink);font:inherit;cursor:pointer">重试</button></div>';
-      slotEl.querySelector(".retry").onclick = loadIntoCard;
+      return named;
     });
+    if (i !== labels.length) throw new Error(`vendor-atlas: table count changed in ${rel}`);
+    writeFileSync(join(staged, rel), html);
   }
-  loadIntoCard();
-}`;
-
-  return patchOnce(next, oldSelect, newSelect, `${mapDir} select(n, fly) lazy detail shard`);
 }
 
 export function verifyQuantumChemMapSplits(appDir) {
@@ -265,16 +215,28 @@ const args = process.argv.slice(2);
 const inPlace = args.includes('--in-place');
 const src = inPlace ? join(repo, 'public', 'research-atlas', 'app') : (args[0] ?? join(repo, '..', 'university-science-research-network'));
 const site = inPlace ? src : join(src, '_site');
-const out = join(repo, 'public', 'research-atlas', 'app');
+const live = join(repo, 'public', 'research-atlas', 'app');
 if (!existsSync(join(site, 'index.html')) || !existsSync(join(site, 'assets', 'nav.js'))) throw new Error(`${site}: build the atlas first (./build_site.sh)`);
 if (!readFileSync(join(site, 'assets', 'nav.js'), 'utf8').includes('data.embed') && !readFileSync(join(site, 'assets', 'nav.js'), 'utf8').includes('dataset.embed'))
   throw new Error('assets/nav.js has no embedded mode; update the atlas or this script');
 
-if (!inPlace) {
-  rmSync(out, { recursive: true, force: true });
+if (inPlace) return build(live, { repo, src, inPlace });
+const stage = mkdtempSync(join(repo, 'public', 'research-atlas', '.atlas-sync-'));
+const out = join(stage, 'app');
+const backup = join(stage, 'previous');
+try {
   cpSync(site, out, { recursive: true });
+  installAtlasUi(live, out);
+  build(out, { repo, src, inPlace }); // Validate before replacing the checked-in app, including its UI sources.
+  renameSync(live, backup);
+  try { renameSync(out, live); }
+  catch (err) { renameSync(backup, live); throw err; }
+} finally {
+  if (existsSync(live)) rmSync(stage, { recursive: true, force: true });
+}
 }
 
+function build(out, { repo, src, inPlace }) {
 // 0. Split quantum chemistry map payloads into slim network.json + 32 detail shards.
 splitQuantumChemMapData(out, { inPlace });
 
@@ -300,95 +262,11 @@ splitQuantumChemMapData(out, { inPlace });
     '.cards { display: grid; grid-template-columns: repeat(auto-fill, minmax(min(100%, 300px), 1fr)); gap: 16px; }',
     'site.css .cards 320px reflow',
   );
+  css = patchOnce(css, '.viz-tip { position: fixed; pointer-events: none;', '.viz-tip { position: fixed; pointer-events: auto;', 'hoverable chart tooltips');
   if (css !== origCss) writeFileSync(cssPath, restoreEol(css, eol));
 }
 
-// 2. Patch assets/nav.js: contrast fallback + WCAG 2.5.7 keyboard & single-pointer reordering in sortable().
-{
-  const navPath = join(out, 'assets', 'nav.js');
-  const { text: origNav, eol } = normalizeEol(readFileSync(navPath, 'utf8'));
-  let nav = origNav;
-  nav = nav.replace(/#6b767d/g, '#59646b');
-
-  // Add keyboard arrow reordering (Alt+ArrowUp/Down/Left/Right) inside sortable()
-  const oldDragEnd = `    box.addEventListener("dragstart", e => e.preventDefault());
-  }`;
-  const newDragEnd = `    box.addEventListener("dragstart", e => e.preventDefault());
-    box.addEventListener("keydown", e => {
-      if (!e.altKey) return;
-      const delta = (e.key === "ArrowUp" || e.key === "ArrowLeft") ? -1 : (e.key === "ArrowDown" || e.key === "ArrowRight") ? 1 : 0;
-      if (!delta) return;
-      const it = e.target.closest(sel);
-      if (!it || !box.contains(it)) return;
-      const L = [...box.querySelectorAll(sel)].filter(n => n.parentNode === it.parentNode);
-      const idx = L.indexOf(it), next = idx + delta;
-      if (idx < 0 || next < 0 || next >= L.length) return;
-      e.preventDefault();
-      it.parentNode.insertBefore(it, delta < 0 ? L[next] : L[next].nextSibling);
-      onEnd([...box.querySelectorAll(sel)].filter(n => n.parentNode === it.parentNode).map(n => n.dataset.key));
-      const focusEl = it.matches("a,button,[tabindex]") ? it : (it.querySelector("a,button") || it);
-      focusEl.focus();
-    });
-  }`;
-  nav = patchOnce(nav, oldDragEnd, newDragEnd, 'nav.js keyboard sortable');
-
-  // Add CSS for single-pointer move buttons in school list
-  const mvCss = `.ra-sch .grip{color:var(--muted,#59646b);opacity:.55;font-size:13px;letter-spacing:-2px}
-  .ra-mv-grp{display:inline-flex;gap:2px;flex:none}
-  .ra-mv{border:1px solid var(--line,#dedbd2);background:var(--glass-2);color:var(--ink,#1d262c);border-radius:6px;min-width:24px;min-height:24px;padding:0;font-size:10px;line-height:1;cursor:pointer;display:inline-grid;place-items:center}
-  .ra-mv:hover{border-color:var(--accent,#1f5f8b);color:var(--accent,#1f5f8b)}
-  .ra-mv:disabled{opacity:.35;cursor:default}`;
-  if (!nav.includes('.ra-mv-grp{')) {
-    nav = patchOnce(nav, '.ra-sch .grip{color:var(--muted,#59646b);opacity:.55;font-size:13px;letter-spacing:-2px}', mvCss, 'nav.js move button CSS');
-  }
-
-  // Add single-pointer move-up / move-down buttons to schoolItems()
-  const oldSchoolItems = `  function schoolItems() {
-    const cs = curSchool();
-    return ordered(SCHOOLS, "schools").map(([k, zh, en, cc, p]) => \`<li data-key="\${k}"\${cs && cs[0] === k ? ' aria-current="page"' : ""}><span class="fl \${cc}">\${FLAG[cc]}</span>
-      <span class="nm">\${p ? \`<a href="\${R(p)}">\${zh}</a>\` : \`<a href="\${R("schools/#" + k)}">\${zh}</a>\`}<small>\${en}</small></span>
-      <span class="st\${p ? " on" : ""}">\${p ? "已上线" : "建设中"}</span><span class="grip" aria-hidden="true">⋮⋮</span></li>\`).join("");
-  }`;
-  const newSchoolItems = `  function schoolItems() {
-    const cs = curSchool(), list = ordered(SCHOOLS, "schools"), isEn = document.documentElement.lang === "en";
-    return list.map(([k, zh, en, cc, p], idx) => {
-      const nm = isEn ? en : zh;
-      return \`<li data-key="\${k}"\${cs && cs[0] === k ? ' aria-current="page"' : ""}><span class="fl \${cc}">\${FLAG[cc]}</span>
-      <span class="nm">\${p ? \`<a href="\${R(p)}">\${zh}</a>\` : \`<a href="\${R("schools/#" + k)}">\${zh}</a>\`}<small>\${en}</small></span>
-      <span class="st\${p ? " on" : ""}">\${p ? "已上线" : "建设中"}</span><span class="ra-mv-grp" data-nodrag><button type="button" class="ra-mv" data-move="-1" data-nodrag aria-label="\${isEn ? "Move " + nm + " up" : "上移 " + nm}"\${idx === 0 ? " disabled" : ""}><span aria-hidden="true">▲</span></button><button type="button" class="ra-mv" data-move="1" data-nodrag aria-label="\${isEn ? "Move " + nm + " down" : "下移 " + nm}"\${idx === list.length - 1 ? " disabled" : ""}><span aria-hidden="true">▼</span></button></span><span class="grip" aria-hidden="true">⋮⋮</span></li>\`;
-    }).join("");
-  }`;
-  nav = patchOnce(nav, oldSchoolItems, newSchoolItems, 'nav.js schoolItems move buttons');
-
-  // Wire click handler for single-pointer move buttons in schoolPanel()
-  const oldPopClick = `    pop.addEventListener("click", e => {
-      if (e.target.closest("a, button")) return;
-      const li = e.target.closest(".ra-sch li"); if (li) { const a = li.querySelector("a"); a && (location.href = a.href); }
-    });`;
-  const newPopClick = `    pop.addEventListener("click", e => {
-      const mv = e.target.closest("button.ra-mv");
-      if (mv) {
-        e.stopPropagation();
-        const li = mv.closest(".ra-sch li");
-        if (!li) return;
-        const delta = Number(mv.dataset.move), items = [...pop.querySelectorAll(".ra-sch li")], idx = items.indexOf(li), next = idx + delta;
-        if (idx < 0 || next < 0 || next >= items.length) return;
-        const key = li.dataset.key;
-        li.parentNode.insertBefore(li, delta < 0 ? items[next] : items[next].nextSibling);
-        save("schools", [...pop.querySelectorAll(".ra-sch li")].map(n => n.dataset.key));
-        const btn = pop.querySelector(\`.ra-sch li[data-key="\${key}"] button.ra-mv[data-move="\${delta}"]\`);
-        if (btn && !btn.disabled) btn.focus();
-        return;
-      }
-      if (e.target.closest("a, button")) return;
-      const li = e.target.closest(".ra-sch li"); if (li) { const a = li.querySelector("a"); a && (location.href = a.href); }
-    });`;
-  nav = patchOnce(nav, oldPopClick, newPopClick, 'nav.js schoolPanel move handler');
-
-  if (nav !== origNav) writeFileSync(navPath, restoreEol(nav, eol));
-}
-
-// 2b. Copy shared hover-optimized Sigma reducer helper into assets/school-graph.js.
+// 2. Copy shared Sigma reducer and non-WebGL list view.
 const schoolGraphSrc = join(repo, 'tools', 'atlas-school-graph.js');
 const schoolGraphDst = join(out, 'assets', 'school-graph.js');
 cpSync(schoolGraphSrc, schoolGraphDst);
@@ -409,10 +287,10 @@ const walk = (dir) => {
       else if (!/<html\b[^>]*\blang\s*=/i.test(next)) next = next.replace(/<html\b([^>]*)>/i, '<html lang="zh-CN"$1>');
       if (!next.includes('name="robots"')) next = next.replace(/<head>/i, '<head>\n<meta name="robots" content="noindex">');
 
-      // The map filters need a full-size checkbox even on systems with compact native controls,
-      // and select(n, fly) loads professor detail shards on demand.
-      if (pNorm.endsWith('-quantum-chem-map/index.html')) {
-        next = patchQuantumChemMapHtml(next, pNorm);
+      if (next.includes('<script src="../assets/charts.js"></script>')) {
+        const charts = '<script src="../assets/charts.js"></script>';
+        next = patchOnce(next, charts, '<script src="../../../shared-widgets.js"></script>\n' + charts, 'shared chart tooltip controller');
+        next = next.replace('RA.tip.hide(); route();', 'RA.tip.hide(true); route();');
       }
 
       // School pages (all 33): select#colorBy label, checkbox 24x24 target size, focusable scrollable <aside>, #q aria-label,
@@ -457,15 +335,15 @@ const walk = (dir) => {
           `${relPath} graphCtrl initialization`,
         );
         next = patchOnce(
-          next,
+          next.replace('if (renderer) { graphCtrl.detach(); renderer.kill(); renderer = null; }', 'if (renderer) { renderer.kill(); renderer = null; }'),
           'if (renderer) { renderer.kill(); renderer = null; }',
-          'if (renderer) { graphCtrl.detach(); renderer.kill(); renderer = null; }',
+          'graphCtrl.detach();\n  if (renderer) { renderer.kill(); renderer = null; }',
           `${relPath} graphCtrl detach on kill`,
         );
         next = patchOnce(
-          next,
+          next.replace('  graphCtrl.setGraph(graph);\n  renderer = new Sigma(', '  renderer = new Sigma('),
           '  renderer = new Sigma(graph, $("#graph"), {',
-          '  graphCtrl.setGraph(graph);\n  renderer = new Sigma(graph, $("#graph"), {',
+          '  graphCtrl.setGraph(graph);\n  renderer = graphCtrl.createRenderer($("#graph"), {',
           `${relPath} graphCtrl setGraph`,
         );
         const oldReducers = `    nodeReducer: (n, a) => {
@@ -491,7 +369,7 @@ const walk = (dir) => {
   renderer.on("leaveNode", () => { state.hover = null; refresh(); });
   renderer.on("clickNode", ({node}) => select(node));
   renderer.on("clickStage", () => { state.sel = null; refresh(); });`;
-        const newReducers = `    nodeReducer: graphCtrl.nodeReducer,
+        const legacyReducers = `    nodeReducer: graphCtrl.nodeReducer,
     edgeReducer: graphCtrl.edgeReducer
   });
   graphCtrl.setRenderer(renderer);
@@ -499,6 +377,9 @@ const walk = (dir) => {
   renderer.on("leaveNode", () => { graphCtrl.setHover(null); });
   renderer.on("clickNode", ({node}) => select(node));
   renderer.on("clickStage", () => { graphCtrl.setSelection(null); });`;
+        const newReducers = legacyReducers.replace('  });', '  }, select);').replaceAll('renderer.on(', 'renderer?.on(');
+        next = next.replace(legacyReducers, () => newReducers);
+        next = next.replace('renderer.getNodeDisplayData(n)', 'renderer?.getNodeDisplayData(n)');
         next = patchOnce(next, oldReducers, newReducers, `${relPath} Sigma reducers and hover handlers`);
         next = patchOnce(
           next,
@@ -663,8 +544,18 @@ function verifyAtlasA11y() {
     throw new Error('vendor-atlas: missing 320px reflow .vs grid rules in compare/index.html');
   }
   const navJs = readFileSync(join(out, 'assets', 'nav.js'), 'utf8');
-  if (!navJs.includes('button.ra-mv') || !navJs.includes('e.altKey')) {
+  if (!navJs.includes('bindReorderButtons') || !navJs.includes('button.ra-mv') || !navJs.includes('e.altKey')) {
     throw new Error('vendor-atlas: missing keyboard/single-pointer reordering controls in assets/nav.js');
+  }
+  for (const asset of ['map-renderer.js', 'charts.js']) {
+    if (!readFileSync(join(out, 'assets', asset), 'utf8').includes('MolAstriaWidgets.createTooltip(')) throw new Error(`vendor-atlas: missing tooltip controller in ${asset}`);
+  }
+  for (const dir of [...QUANTUM_CHEM_MAPS, 'na-companies', 'top20', 'cn-top20', 'compare']) {
+    const html = readFileSync(join(out, dir, 'index.html'), 'utf8');
+    if (html.split('src="../../../shared-widgets.js"').length !== 2) throw new Error(`vendor-atlas: expected one shared-widgets script in ${dir}`);
+    if (QUANTUM_CHEM_MAPS.includes(dir) && (!html.includes('canvasControls(mapCanvas') || !html.includes('../assets/map-renderer.js'))) {
+      throw new Error(`vendor-atlas: missing keyboard map controls in ${dir}`);
+    }
   }
   const companies = readFileSync(join(out, 'na-companies', 'index.html'), 'utf8');
   if (!companies.includes("btn.className='th-sort'") || !companies.includes("th.setAttribute('aria-sort'")) {
@@ -696,6 +587,7 @@ function verifyAtlasA11y() {
       !html.includes('createSchoolGraph({state, visible, nodeColor})') ||
       !html.includes('nodeReducer: graphCtrl.nodeReducer') ||
       !html.includes('edgeReducer: graphCtrl.edgeReducer') ||
+      !html.includes('graphCtrl.createRenderer(') ||
       !html.includes('graphCtrl.setHover(') ||
       !html.includes('graphCtrl.updateFilters()')
     ) {
@@ -723,7 +615,7 @@ verifyAtlasA11y();
 
 let commit = '';
 if (!inPlace) {
-  try { commit = execFileSync('git', ['-C', src, 'rev-parse', '--short', 'HEAD']).toString().trim(); } catch { /* not a git checkout */ }
+  try { commit = execFileSync('git', ['-C', src, 'rev-parse', '--short=7', 'HEAD'], { stdio: ['ignore', 'pipe', 'ignore'] }).toString().trim(); } catch { commit = 'local'; }
   writeFileSync(join(out, 'VERSION.txt'), `中美·研究图谱 https://github.com/FelixJiashengFu/university-science-research-network ${commit}\ncopied by tools/vendor-atlas.mjs\n`);
 } else {
   const ver = existsSync(join(out, 'VERSION.txt')) ? readFileSync(join(out, 'VERSION.txt'), 'utf8') : '';

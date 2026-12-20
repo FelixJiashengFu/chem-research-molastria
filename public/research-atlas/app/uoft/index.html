@@ -147,29 +147,30 @@ async function loadNet(id){
   document.querySelectorAll("#nets button").forEach(b => b.classList.toggle("on", b.dataset.id === id));
   $("#desc").innerHTML = `<b>${esc(data.title)}</b><br>${esc(data.description)}`;
   const s = data.stats; $("#stats").textContent = `${s.nodes} 个节点 · ${s.edges} 条边 · 教授 ${s.prof||0} · 主题 ${s.topic||0}${s.subfield?` · 子领域 ${s.subfield}`:""} · 论文 ${s.paper||0}`;
-  if (renderer) { graphCtrl.detach(); renderer.kill(); renderer = null; }
+  graphCtrl.detach();
+  if (renderer) { renderer.kill(); renderer = null; }
   graph = new graphology.Graph({multi:false, type:"undirected"});
   graph.import({nodes:data.nodes, edges:data.edges.map(e => ({source:e.source, target:e.target, attributes:e.attributes}))});
   state.hover = null; state.sel = null; detailSeq++;
   graphCtrl.setGraph(graph);
-  renderer = new Sigma(graph, $("#graph"), {
+  renderer = graphCtrl.createRenderer($("#graph"), {
     labelRenderedSizeThreshold: 7, labelDensity: 0.6, labelFont: "system-ui, PingFang SC, Microsoft YaHei, sans-serif",
     labelColor: {color: getComputedStyle(document.documentElement).getPropertyValue("--ink").trim()},
     defaultEdgeColor: "#e5e7eb", zIndex: true, minCameraRatio: 0.03, maxCameraRatio: 4,
     nodeReducer: graphCtrl.nodeReducer,
     edgeReducer: graphCtrl.edgeReducer
-  });
+  }, select);
   graphCtrl.setRenderer(renderer);
-  renderer.on("enterNode", ({node}) => { graphCtrl.setHover(node); });
-  renderer.on("leaveNode", () => { graphCtrl.setHover(null); });
-  renderer.on("clickNode", ({node}) => select(node));
-  renderer.on("clickStage", () => { graphCtrl.setSelection(null); });
+  renderer?.on("enterNode", ({node}) => { graphCtrl.setHover(node); });
+  renderer?.on("leaveNode", () => { graphCtrl.setHover(null); });
+  renderer?.on("clickNode", ({node}) => select(node));
+  renderer?.on("clickStage", () => { graphCtrl.setSelection(null); });
   $("#loading").style.display = "none";
   try { history.replaceState(null, "", "#" + id); } catch(e){}
 }
 
 function focusNode(n){
-  const d = renderer.getNodeDisplayData(n); if (!d) return;
+  const d = renderer?.getNodeDisplayData(n); if (!d) return;
   renderer.getCamera().animate({x:d.x, y:d.y, ratio:0.45}, {duration:500});
 }
 function select(n, zoom){

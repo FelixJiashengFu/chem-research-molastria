@@ -2,7 +2,8 @@
 <html lang="zh-CN">
 <meta charset="utf-8">
 <title>中国量子化学合作地图</title>
-<meta name="claude:viewport-fit-sides" content="cover">
+<meta name="viewport" content="width=device-width, initial-scale=1, viewport-fit=cover">
+<meta name="robots" content="noindex">
 <link rel="preconnect" href="https://fonts.googleapis.com">
 <link rel="stylesheet" href="https://fonts.googleapis.com/css2?family=IBM+Plex+Mono:wght@400;500&family=Noto+Sans+SC:wght@400;500;700&family=Noto+Serif+SC:wght@600;900&display=swap">
 <link rel="stylesheet" href="../../../shared-widgets.css">
@@ -81,10 +82,11 @@ input[type=range] { flex: 1; accent-color: var(--accent); min-width: 100px; }
 .collab button { font: inherit; font-size: 12px; border: 1px solid var(--line); border-radius: 99px; padding: 3px 9px; background: var(--land); color: var(--ink); cursor: pointer; display: inline-flex; gap: 6px; align-items: center; }
 .collab button:hover { border-color: var(--accent); }
 .collab .n { font-family: var(--mono); color: var(--muted); font-size: 11px; }
-.tip { position: fixed; pointer-events: none; z-index: 5; background: var(--panel); border: 1px solid var(--line); border-radius: 6px; padding: 6px 9px; font-size: 12px; max-width: 260px; line-height: 1.4; }
-.tip .m { color: var(--muted); font-size: 11px; }
+.card[hidden] { display: none; }
+#tip { position: fixed; pointer-events: auto; z-index: 5; background: var(--panel); border: 1px solid var(--line); border-radius: 6px; padding: 6px 9px; font-size: 12px; max-width: 260px; line-height: 1.4; }
+#tip .m { color: var(--muted); font-size: 11px; }
 .loading { position: fixed; inset: 0; display: grid; place-items: center; font-family: var(--mono); color: var(--muted); font-size: 13px; z-index: 2; pointer-events: none; }
-.mw-canvas-ctl.mw-canvas-float.ra-map-ctl { left: calc(364px + env(safe-area-inset-left, 0px)); right: auto; bottom: calc(12px + env(safe-area-inset-bottom, 0px)); z-index: 3; max-width: min(460px, calc(100vw - 388px)); --edge: var(--line); --tile: var(--land); --glass: var(--panel); --dim: var(--muted); --edge-hi: var(--accent); --gold: var(--accent); }
+.mw-canvas-ctl.mw-canvas-float.ra-map-ctl { box-sizing: border-box; left: calc(364px + env(safe-area-inset-left, 0px)); right: auto; bottom: calc(12px + env(safe-area-inset-bottom, 0px)); z-index: 3; max-width: min(460px, calc(100vw - 388px)); --edge: var(--line); --tile: var(--land); --glass: var(--panel); --dim: var(--muted); --edge-hi: var(--accent); --gold: var(--accent); }
 .toggle { display: none; }
 @media (max-width: 760px) {
   .panel { top: auto; bottom: calc(8px + env(safe-area-inset-bottom, 0px)); left: max(8px, env(safe-area-inset-left, 0px)); right: max(8px, env(safe-area-inset-right, 0px)); width: auto; max-height: 52%; }
@@ -93,8 +95,10 @@ input[type=range] { flex: 1; accent-color: var(--accent); min-width: 100px; }
   h1 { font-size: 18px; }
   .toggle { display: inline-block; position: absolute; right: 10px; top: 10px; border: 1px solid var(--line); background: var(--land); color: var(--ink); border-radius: 6px; font: inherit; font-size: 12px; padding: 3px 8px; }
   .panel header { position: relative; }
+  .panel h1 { padding-right: 52px; }
+  .panel.min .sub { display: none; }
   .card { left: max(8px, env(safe-area-inset-left, 0px)); right: max(8px, env(safe-area-inset-right, 0px)); width: auto; top: calc(8px + env(safe-area-inset-top, 0px)); max-height: 60%; }
-  .mw-canvas-ctl.mw-canvas-float.ra-map-ctl { bottom: auto; top: calc(54px + env(safe-area-inset-top, 0px)); right: max(8px, env(safe-area-inset-right, 0px)); max-width: calc(100vw - 16px); }
+  .mw-canvas-ctl.mw-canvas-float.ra-map-ctl { left: auto; bottom: auto; max-height: 38vh; overflow: auto; top: calc(54px + env(safe-area-inset-top, 0px)); right: max(8px, env(safe-area-inset-right, 0px)); max-width: calc(100vw - 16px); }
 }
 @media (prefers-reduced-motion: no-preference) { .card { animation: slide .18s ease-out; } @keyframes slide { from { transform: translateX(12px); opacity: .6; } } }
 </style>
@@ -139,7 +143,7 @@ input[type=range] { flex: 1; accent-color: var(--accent); min-width: 100px; }
 </aside>
 
 <section class="card" id="card" hidden aria-live="polite"></section>
-<div class="tip" id="tip" hidden></div>
+<div class="tip" id="tip" role="tooltip" hidden></div>
 
 <script src="../../../shared-widgets.js"></script>
 <script src="../assets/vendor/d3.min.js"></script>
@@ -205,7 +209,12 @@ function select(n, fly) {
   const seq = ++selSeq;
   sel = n || null;
   renderer.setSelection(sel);
-  if (!n) { card.hidden = true; return; }
+  if (!n) {
+    const restore = card.contains(document.activeElement);
+    card.hidden = true;
+    if (restore) document.getElementById("map").focus();
+    return;
+  }
   const I = inst[n.i], co = (adj[n.id] || []).slice().sort((a, b) => b[1] - a[1]);
   card.hidden = false;
   card.innerHTML = `<div class="hd"><button class="close" id="cls" aria-label="关闭">×</button>
@@ -274,6 +283,8 @@ document.getElementById("q").addEventListener("change", e => {
   const v = norm(e.target.value); if (!v) return;
   const n = nodes.find(n => norm(n.n) === v) || nodes.find(n => norm(n.n).includes(v));
   const i = net.inst.find(i => norm(i.n) === v || norm(i.en) === v) || net.inst.find(i => norm(i.n).includes(v) || norm(i.en).includes(v));
+  const match = n ? inst[n.i] : i;
+  if (match && country !== "all" && match.cc !== country) document.querySelector('#country button[data-c="all"]').click();
   if (n && (!i || norm(n.n).includes(v))) { if (!area.has(n.a)) { area.add(n.a); areasEl.querySelector(`[data-a="${n.a}"]`).checked = true; stats(); renderer.setFilters({ area }); } select(n, true); }
   else if (i) { select(null); renderer.flyTo(i.x, i.y, 22); }
 });
@@ -313,8 +324,8 @@ const mapCtl = window.MolAstriaWidgets?.canvasControls(mapCanvas, {
   onRight: () => { renderer.panBy(-100, 0, 180); return viewStatus("向右平移", "Panned right"); },
   onUp: () => { renderer.panBy(0, 100, 180); return viewStatus("向上平移", "Panned up"); },
   onDown: () => { renderer.panBy(0, -100, 180); return viewStatus("向下平移", "Panned down"); },
-  onZoomIn: () => { renderer.zoomBy(1.8, 250); return viewStatus("已放大", "Zoomed in"); },
-  onZoomOut: () => { renderer.zoomBy(1 / 1.8, 250); return viewStatus("已缩小", "Zoomed out"); },
+  onZoomIn: () => { renderer.zoomBy(1.8, 0); return viewStatus("已放大", "Zoomed in"); },
+  onZoomOut: () => { renderer.zoomBy(1 / 1.8, 0); return viewStatus("已缩小", "Zoomed out"); },
   onPrev: () => cycleStatus(-1),
   onNext: () => cycleStatus(1),
   onActivate: () => {
@@ -324,7 +335,7 @@ const mapCtl = window.MolAstriaWidgets?.canvasControls(mapCanvas, {
     const I = inst[cur.i];
     return [`已打开 ${cur.n}（${I.n}）`, `Opened ${cur.n} (${I.en || I.n})`];
   },
-  onReset: () => { select(null); renderer.clearFocus(); renderer.resetZoom(400); return ["地图视图已复位", "Map view reset"]; },
+  onReset: () => { select(null); renderer.resetZoom(400); return ["地图视图已复位", "Map view reset"]; },
   onClear: () => {
     const hadSel = !!sel;
     select(null);

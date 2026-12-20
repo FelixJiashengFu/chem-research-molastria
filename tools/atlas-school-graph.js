@@ -17,6 +17,7 @@
 
     let activeGraph = null;
     let activeRenderer = null;
+    let listView = null;
     let activeFocus = null;
     let activeFocusGraph = null;
 
@@ -71,7 +72,68 @@
       activeRenderer = renderer || null;
     }
 
+    // Sigma needs several WebGL contexts. A disabled GPU or a context limit
+    // can leave its constructor with partially attached canvases. Keep the
+    // same graph, filters and detail lookup usable on those devices.
+    function createRenderer(container, options, select) {
+      try {
+        if (root.Sigma) return new root.Sigma(activeGraph, container, options);
+      } catch (error) {
+        if (!/blendFunc|webgl|gl context/i.test(String(error))) throw error;
+      }
+      container.querySelectorAll("canvas").forEach(el => el.remove());
+      const doc = container.ownerDocument;
+      const en = doc.documentElement.lang === "en";
+      const panel = doc.createElement("section");
+      panel.className = "ra-node-list";
+      panel.style.cssText = "position:absolute;inset:0;display:flex;flex-direction:column;gap:10px;padding:16px;background:var(--canvas);overflow:auto";
+      const info = doc.createElement("div");
+      info.textContent = en
+        ? "WebGL unavailable. Browse the filtered nodes here or use search to open details."
+        : "当前无法使用 WebGL。可在下方浏览筛选后的节点，也可通过搜索查看详情。";
+      const choices = doc.createElement("select");
+      choices.setAttribute("aria-label", en ? "Filtered graph nodes" : "筛选后的图谱节点");
+      choices.size = 10;
+      choices.style.cssText = "flex:auto;min-height:90px;font:inherit";
+      const count = doc.createElement("span");
+      count.setAttribute("role", "status");
+      const open = doc.createElement("button");
+      open.type = "button";
+      open.textContent = en ? "Open details" : "查看详情";
+      open.style.cssText = "padding:8px;border:1px solid var(--line);background:var(--chip);color:var(--ink);border-radius:8px;cursor:pointer";
+      open.onclick = () => { if (choices.value) select(choices.value); };
+      choices.ondblclick = open.onclick;
+      choices.onkeydown = e => { if (e.key === "Enter") { e.preventDefault(); open.click(); } };
+      panel.append(info, choices, count, open);
+      container.append(panel);
+      const hint = container.querySelector("#hint");
+      if (hint) hint.hidden = true;
+      listView = {
+        rebuild() {
+          const previous = choices.value;
+          const options = doc.createDocumentFragment();
+          for (const id of nodeVisible) {
+            const item = doc.createElement("option");
+            item.value = id;
+            item.textContent = activeGraph.getNodeAttribute(id, "label") || id;
+            options.appendChild(item);
+          }
+          choices.replaceChildren(options);
+          open.disabled = choices.disabled = !nodeVisible.size;
+          count.textContent = nodeVisible.size + (en ? " nodes" : " 个节点");
+          if (nodeVisible.has(previous)) choices.value = previous;
+          else if (nodeVisible.size) choices.selectedIndex = 0;
+        },
+        focus(id) { if (nodeVisible.has(id)) choices.value = id; },
+        destroy() { panel.remove(); if (hint) hint.hidden = false; },
+      };
+      listView.rebuild();
+      return null;
+    }
+
     function detach() {
+      listView?.destroy();
+      listView = null;
       activeGraph = null;
       activeRenderer = null;
       nodeVisible.clear();
@@ -96,6 +158,7 @@
 
     function updateFilters() {
       rebuildVisibility();
+      listView?.rebuild();
       refresh();
     }
 
@@ -109,6 +172,7 @@
 
     function setSelection(node) {
       state.sel = node || null;
+      listView?.focus(state.sel);
       syncFocus();
       refresh();
     }
@@ -162,6 +226,7 @@
       nodeReducer,
       edgeReducer,
       setGraph,
+      createRenderer,
       setRenderer,
       detach,
       refresh,
