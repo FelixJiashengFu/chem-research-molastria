@@ -31,6 +31,14 @@ function patchOnce(source: string, from: string, to: string, label: string): str
   return source.replace(from, () => to);
 }
 
+function patchAny(source: string, froms: string[], to: string, label: string): string {
+  if (source.includes(to)) return source;
+  for (const from of froms) {
+    if (source.includes(from)) return source.replace(from, () => to);
+  }
+  throw new Error(`qchem/index.html: expected block for ${label} changed; update tools/vendor-qchem.ts`);
+}
+
 let version = "";
 if (!inPlace) {
   try {
@@ -50,10 +58,22 @@ if (!inPlace) {
 // Benchmark errors appear in both text and quoted attributes.
 html = patchOnce(html, "const esc = s => String(s).replace(/[&<>]/g, c => ({ '&': '&amp;', '<': '&lt;', '>': '&gt;' }[c]));", "const esc = s => String(s).replace(/[&<>\"']/g, c => ({ '&': '&amp;', '<': '&lt;', '>': '&gt;', '\"': '&quot;', \"'\": '&#39;' }[c]));", "attribute escaping");
 
+// 0. Load shared MolAstriaWidgets motion controller (gracefully falls back inline if unavailable offline).
+html = patchOnce(
+  html,
+  '<meta name="claude:viewport-fit-sides" content="cover">',
+  '<script src="../../shared-widgets.js"></script>\n<meta name="claude:viewport-fit-sides" content="cover">',
+  "shared-widgets.js script",
+);
+
 // 1. Add English translations for newly added accessibility labels/buttons in QCHEM_I18N_EN.
 const EXTRA_I18N = `"左转": "Rotate left", "右转": "Rotate right", "上仰": "Tilt up", "下俯": "Tilt down", "重置视角": "Reset view", "3D 分子视图（方向键旋转，R 重置）": "3D molecular view (arrow keys rotate, R resets)", "简正模式 3D 视图（方向键旋转，R 重置）": "Normal mode 3D view (arrow keys rotate, R resets)", "硅纳米团簇 3D 视图（方向键旋转，R 重置）": "Silicon nanocluster 3D view (arrow keys rotate, R resets)", "视角控制": "View rotation controls", `;
 if (!html.includes('"重置视角": "Reset view"')) {
   html = patchOnce(html, "window.QCHEM_I18N_EN = {", `window.QCHEM_I18N_EN = {${EXTRA_I18N}`, "QCHEM_I18N_EN additions");
+}
+const MOTION_I18N = `"暂停动画": "Pause animation", "继续动画": "Play animation", "动画已暂停": "Animation paused", "动画已继续": "Animation playing", `;
+if (!html.includes('"暂停动画": "Pause animation"')) {
+  html = patchOnce(html, "window.QCHEM_I18N_EN = {", `window.QCHEM_I18N_EN = {${MOTION_I18N}`, "QCHEM_I18N_EN motion additions");
 }
 
 // 2. WCAG 2.2 SC 1.4.3 (Contrast Minimum): raise --faint contrast on #151b24 from 3.06:1 to >= 5.3:1.
@@ -71,9 +91,17 @@ label.ck input[type="checkbox"]{width:24px;height:24px;flex:none;margin:0}
 .mo-sel:focus-visible,.rot-bar button:focus-visible,canvas[tabindex="0"]:focus-visible{outline:2px solid var(--accent);outline-offset:2px}
 .rot-bar{display:flex;flex-wrap:wrap;gap:4px;margin-top:6px}
 .rot-bar button{font:inherit;font-size:12px;color:var(--text);background:var(--panel2);border:1px solid var(--line);border-radius:6px;padding:3px 8px;min-height:26px;cursor:pointer}
-.rot-bar button:hover{border-color:var(--accent)}`;
+.rot-bar button:hover{border-color:var(--accent)}
+.rot-bar button[aria-pressed="true"]{border-color:var(--accent);background:var(--accent-soft);font-weight:600}`;
 if (!html.includes(".rot-bar{")) {
   html = patchOnce(html, "#moTable tr{cursor:pointer}", A11Y_CSS, "a11y CSS");
+} else if (!html.includes('.rot-bar button[aria-pressed="true"]')) {
+  html = patchOnce(
+    html,
+    ".rot-bar button:hover{border-color:var(--accent)}",
+    '.rot-bar button:hover{border-color:var(--accent)}\n.rot-bar button[aria-pressed="true"]{border-color:var(--accent);background:var(--accent-soft);font-weight:600}',
+    "a11y motion button CSS",
+  );
 }
 
 // 4. WCAG 2.2 SC 4.1.3 (Status Messages): add role="status" aria-live="polite" to #status and #qStatus.
@@ -190,14 +218,156 @@ html = patchOnce(
   "#mol3d keyboard/button rotation",
 );
 
+// 8b. WCAG 2.2 SC 2.2.2 / 4.1.2 / 4.1.3: mount motionControl in #modeCv toolbar, gate startModeAnim/modeFrame with saved phase, and redraw on demand while paused.
 html = patchOnce(
   html,
-  `  const up = () => { last = null; cv.style.cursor = 'grab'; };
+  `  for (const tr of $('freqTable').tBodies[0].rows) tr.onclick = () => {
+    S.mode = +tr.dataset.k;
+    for (const x of $('freqTable').tBodies[0].rows) x.classList.toggle('sel', x === tr);
+    $('modeLab').textContent = \`#\${S.mode + 1}  \${lab(f.modes[S.mode].freq)} cm⁻¹\`;
+  };`,
+  `  for (const tr of $('freqTable').tBodies[0].rows) tr.onclick = () => {
+    S.mode = +tr.dataset.k;
+    for (const x of $('freqTable').tBodies[0].rows) x.classList.toggle('sel', x === tr);
+    $('modeLab').textContent = \`#\${S.mode + 1}  \${lab(f.modes[S.mode].freq)} cm⁻¹\`;
+    if (modeMotion.isPaused()) redrawModeStatic();
+  };`,
+  "#freqTable paused redraw",
+);
+
+html = patchOnce(
+  html,
+  `let modeRAF = null, modeR = null;
+function startModeAnim() { if (!modeRAF) modeRAF = requestAnimationFrame(modeFrame); }
+function stopModeAnim() { if (modeRAF) cancelAnimationFrame(modeRAF); modeRAF = null; }
+function modeFrame(t) {
+  modeRAF = null;
+  const r = S.res;
+  if (!r || !r.freq || !$('view-es').classList.contains('on')) return;
+  drawMode(Math.sin(t / 1000 * 2 * Math.PI * 0.7));
+  modeRAF = requestAnimationFrame(modeFrame);
+}`,
+  `let modeRAF = null, modeR = null, modePhase = 0, modeLastT = null;
+function createFallbackMotion(opts) {
+  const en = document.documentElement.lang === 'en';
+  const pick = (v) => (Array.isArray(v) ? (en ? v[1] : v[0]) : String(v || ''));
+  const mq = typeof window.matchMedia === 'function' ? window.matchMedia('(prefers-reduced-motion: reduce)') : null;
+  const readStored = () => { try { return localStorage.getItem('molastria-motion'); } catch { return null; } };
+  const resolveReduced = () => {
+    const ds = document.documentElement?.dataset?.motion;
+    if (ds === 'off') return true;
+    if (ds === 'on') return false;
+    const st = readStored();
+    if (st === 'off') return true;
+    if (st === 'on') return false;
+    return !!(mq && mq.matches);
+  };
+  let reduced = resolveReduced(), userOverride = null, paused = reduced;
+  const btn = document.createElement('button');
+  btn.type = 'button';
+  btn.dataset.mwMotion = '1';
+  const statusEl = document.createElement('span');
+  statusEl.setAttribute('role', 'status');
+  statusEl.setAttribute('aria-live', 'polite');
+  statusEl.setAttribute('aria-atomic', 'true');
+  statusEl.style.cssText = 'position:fixed;width:1px;height:1px;padding:0;margin:-1px;overflow:hidden;clip:rect(0,0,0,0);clip-path:inset(50%);white-space:nowrap;border:0;pointer-events:none';
+  const sync = () => {
+    btn.setAttribute('aria-pressed', String(paused));
+    btn.textContent = pick(paused ? ['继续动画', 'Play animation'] : ['暂停动画', 'Pause animation']);
+  };
+  sync();
+  btn.addEventListener('click', () => {
+    paused = !paused;
+    userOverride = paused;
+    sync();
+    statusEl.textContent = pick(paused ? ['动画已暂停', 'Animation paused'] : ['动画已继续', 'Animation playing']);
+    if (opts && opts.onChange) opts.onChange({ paused, running: !paused, reduced, userOverride, source: 'user' });
+  });
+  const applyPref = (next) => {
+    reduced = !!next;
+    if (userOverride !== null) return;
+    const ch = paused !== reduced;
+    paused = reduced;
+    sync();
+    if (ch && opts && opts.onChange) opts.onChange({ paused, running: !paused, reduced, userOverride, source: 'pref' });
+  };
+  window.addEventListener('molastria:motion', e => {
+    if (typeof e?.detail?.reduced === 'boolean') applyPref(e.detail.reduced);
+    else if (typeof e?.detail?.on === 'boolean') applyPref(!e.detail.on);
+    else applyPref(resolveReduced());
+  });
+  window.addEventListener('storage', e => {
+    if (e && e.key !== null && e.key !== 'molastria-motion') return;
+    const v = e && e.key === 'molastria-motion' ? e.newValue : readStored();
+    applyPref(v === 'off' ? true : v === 'on' ? false : !!(mq && mq.matches));
+  });
+  mq?.addEventListener?.('change', () => {
+    const st = readStored();
+    if (st === 'off' || st === 'on' || document.documentElement?.dataset?.motion === 'off') return;
+    applyPref(!!mq.matches);
+  });
+  if (opts && opts.container) { opts.container.appendChild(btn); opts.container.appendChild(statusEl); }
+  return { button: btn, statusEl, isPaused: () => paused, isReduced: () => reduced };
+}
+const modeRotBar = document.querySelector('[data-rot-target="modeCv"]');
+const modeMotionOpts = {
+  container: modeRotBar,
+  onChange(st) {
+    if (st.paused) stopModeAnim();
+    else startModeAnim();
+  },
+};
+const modeMotion = window.MolAstriaWidgets?.motionControl
+  ? window.MolAstriaWidgets.motionControl(modeMotionOpts)
+  : createFallbackMotion(modeMotionOpts);
+function redrawModeStatic() {
+  const r = S.res;
+  if (!r || !r.freq || !$('view-es').classList.contains('on')) return;
+  drawMode(Math.sin(modePhase));
+}
+function startModeAnim() {
+  const r = S.res;
+  if (!r || !r.freq || !$('view-es').classList.contains('on')) return;
+  if (modeMotion.isPaused()) {
+    stopModeAnim();
+    drawMode(Math.sin(modePhase));
+    return;
+  }
+  if (!modeRAF) {
+    modeLastT = null;
+    modeRAF = requestAnimationFrame(modeFrame);
+  }
+}
+function stopModeAnim() {
+  if (modeRAF) cancelAnimationFrame(modeRAF);
+  modeRAF = null;
+  modeLastT = null;
+}
+function modeFrame(t) {
+  modeRAF = null;
+  const r = S.res;
+  if (!r || !r.freq || !$('view-es').classList.contains('on') || modeMotion.isPaused()) return;
+  if (modeLastT !== null) modePhase = (modePhase + (t - modeLastT) / 1000 * 2 * Math.PI * 0.7) % (2 * Math.PI);
+  modeLastT = t;
+  drawMode(Math.sin(modePhase));
+  modeRAF = requestAnimationFrame(modeFrame);
+}`,
+  "#modeCv motion control and phase gating",
+);
+
+html = patchAny(
+  html,
+  [
+    `    modeR = matMul3(matMul3(rotY(dx * 0.012), rotX(dy * 0.012)), modeR);
+  });
+  const up = () => { last = null; cv.style.cursor = 'grab'; };
   cv.addEventListener('pointerup', up); cv.addEventListener('pointercancel', up);
 })();
 
 // ============================================================ 量子计算页`,
-  `  const up = () => { last = null; cv.style.cursor = 'grab'; };
+    `    modeR = matMul3(matMul3(rotY(dx * 0.012), rotX(dy * 0.012)), modeR);
+  });
+  const up = () => { last = null; cv.style.cursor = 'grab'; };
   cv.addEventListener('pointerup', up); cv.addEventListener('pointercancel', up);
   const step = (dx, dy, reset) => {
     if (reset) { modeR = matMul3(rotX(0.45), rotY(-0.5)); return; }
@@ -222,7 +392,39 @@ html = patchOnce(
 })();
 
 // ============================================================ 量子计算页`,
-  "#modeCv keyboard/button rotation",
+  ],
+  `    modeR = matMul3(matMul3(rotY(dx * 0.012), rotX(dy * 0.012)), modeR);
+    if (modeMotion.isPaused()) redrawModeStatic();
+  });
+  const up = () => { last = null; cv.style.cursor = 'grab'; };
+  cv.addEventListener('pointerup', up); cv.addEventListener('pointercancel', up);
+  const step = (dx, dy, reset) => {
+    if (reset) { modeR = matMul3(rotX(0.45), rotY(-0.5)); if (modeMotion.isPaused()) redrawModeStatic(); return; }
+    if (!modeR) return;
+    modeR = matMul3(matMul3(rotY(dx), rotX(dy)), modeR);
+    if (modeMotion.isPaused()) redrawModeStatic();
+  };
+  cv.addEventListener('keydown', e => {
+    if (e.key === 'ArrowLeft') { e.preventDefault(); step(-0.2, 0, false); }
+    else if (e.key === 'ArrowRight') { e.preventDefault(); step(0.2, 0, false); }
+    else if (e.key === 'ArrowUp') { e.preventDefault(); step(0, -0.2, false); }
+    else if (e.key === 'ArrowDown') { e.preventDefault(); step(0, 0.2, false); }
+    else if (e.key === 'r' || e.key === 'R' || e.key === '0') { e.preventDefault(); step(0, 0, true); }
+  });
+  const bar = document.querySelector('[data-rot-target="modeCv"]');
+  if (bar) bar.addEventListener('click', e => {
+    const b = e.target.closest('button[data-rot]'); if (!b) return;
+    const d = b.dataset.rot;
+    if (d === 'left') step(-0.25, 0, false); else if (d === 'right') step(0.25, 0, false);
+    else if (d === 'up') step(0, -0.25, false); else if (d === 'down') step(0, 0.25, false);
+    else if (d === 'reset') step(0, 0, true);
+  });
+  $('modeAmp').addEventListener('input', () => { if (modeMotion.isPaused()) redrawModeStatic(); });
+  $('modeArrows').addEventListener('change', () => { if (modeMotion.isPaused()) redrawModeStatic(); });
+})();
+
+// ============================================================ 量子计算页`,
+  "#modeCv keyboard/button rotation and paused redraws",
 );
 
 html = patchOnce(
@@ -257,6 +459,7 @@ html = patchOnce(
 
 // Post-copy accessibility assertions
 const REQUIRED_MARKERS = [
+  '<script src="../../shared-widgets.js"></script>',
   '<label for="offset">',
   '<label for="zoom">',
   'id="status" role="status" aria-live="polite"',
@@ -264,6 +467,8 @@ const REQUIRED_MARKERS = [
   'data-rot-target="mol3d"',
   'data-rot-target="modeCv"',
   'data-rot-target="siCv"',
+  'window.MolAstriaWidgets?.motionControl',
+  'redrawModeStatic()',
   "--faint:#8592a6;",
 ];
 for (const marker of REQUIRED_MARKERS) {

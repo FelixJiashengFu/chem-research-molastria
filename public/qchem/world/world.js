@@ -16,9 +16,9 @@ $('#hint').textContent=EMBED?L('拖动旋转 · 点一下画面后滚轮缩放 �
 // 主题：跟站点（chemhub-theme，没存就跟系统），站点换了主题时 storage 事件会到这里
 const mq=matchMedia('(prefers-color-scheme: dark)');
 function isLight(){const t=root.dataset.theme;return t==='light'||(t!=='dark'&&!mq.matches)}
-let light=isLight(),redrawChart=null;
+let light=isLight(),redrawChart=null,redrawIfPaused=()=>{};
 const css=(n)=>getComputedStyle(root).getPropertyValue(n).trim();
-function themeChanged(){light=isLight();if(redrawChart)redrawChart()}
+function themeChanged(){light=isLight();if(redrawChart)redrawChart();redrawIfPaused()}
 addEventListener('storage',e=>{if(e.key==='chemhub-theme'){const t=e.newValue;if(t==='dark'||t==='light')root.dataset.theme=t;else delete root.dataset.theme;themeChanged()}});
 mq.addEventListener?.('change',themeChanged);
 addEventListener('message',e=>{if(e.origin!==location.origin||!e.data||e.data.molastriaWorld==null)return;const m=e.data.molastriaWorld;
@@ -26,7 +26,8 @@ addEventListener('message',e=>{if(e.origin!==location.origin||!e.data||e.data.mo
   else if(m==='dark'||m==='light'){root.dataset.theme=m;themeChanged()}});
 const canvas=$('#gl');
 const gl=canvas.getContext('webgl2',{antialias:false,alpha:false,depth:false,stencil:false,powerPreference:'high-performance'});
-const stops={host:false,offscreen:false,hidden:false};
+const stops={host:false,offscreen:false,hidden:false,user:false,reduced:false};
+const isPaused=()=>stops.host||stops.offscreen||stops.hidden||stops.user||stops.reduced;
 function setRun(k,v){stops[k]=!v;}
 if(!gl){ $('#nogl').hidden=false; return; }
 
@@ -197,10 +198,12 @@ function toWorld(st,p){const c=Math.cos(st.rot),s=Math.sin(st.rot);return [st.po
 const cam={tgt:[0,-6,0],yaw:.1,pitch:.7,dist:420,fit:1,g:{tgt:[0,-6,0],yaw:.7,pitch:.5,zoom:1},shx:0,shy:0,gsx:0,gsy:0};
 const view=new Float32Array(16),proj=new Float32Array(16),VP=new Float32Array(16),MVP=new Float32Array(16),ID=M4.rotYT(0,[0,0,0]),eye=[0,0,0];
 const calm=matchMedia('(prefers-reduced-motion: reduce)').matches;
+let motionCtl=null;
+const isReduced=()=>motionCtl?motionCtl.isReduced():calm;
 let lastInput=-99;
 function updateCamera(dt){
   const a=1-Math.exp(-dt*3);
-  if(!calm&&time-lastInput>5&&(active==='overview'||active==='atom'))cam.g.yaw+=dt*(active==='overview'?.045:.07);
+  if(!isReduced()&&time-lastInput>5&&(active==='overview'||active==='atom'))cam.g.yaw+=dt*(active==='overview'?.045:.07);
   for(let i=0;i<3;i++)cam.tgt[i]+=(cam.g.tgt[i]-cam.tgt[i])*a;
   cam.yaw+=(cam.g.yaw-cam.yaw)*a;cam.pitch+=(cam.g.pitch-cam.pitch)*a;
   const asp=canvas.width/canvas.height;
@@ -352,12 +355,13 @@ const atom=(()=>{
     if(meas)s+='<br>'+L(`已测量 <b>${meas}</b> 次 · 最近一次 r = ${lastR.toFixed(2)} a₀`,`Measured <b>${meas}</b> times · last r = ${lastR.toFixed(2)} a₀`);
     $('#aRead').innerHTML=s;
   }
+  function sync(){if(burst>0){for(let i=0;i<6;i++)metro(0,1);burst=Math.max(0,burst-2)}fill()}
   const orbs=$('#orbs');
-  for(const p of PRE){const b=document.createElement('button');b.className='b'+(p.wide?' wide':'');b.dataset.id=p.id;b.innerHTML=p.h;b.onclick=()=>set(p.id);orbs.appendChild(b)}
-  $('#aMeasure').onclick=()=>{if(phase==='idle')measure(false)};
+  for(const p of PRE){const b=document.createElement('button');b.className='b'+(p.wide?' wide':'');b.dataset.id=p.id;b.innerHTML=p.h;b.onclick=()=>{set(p.id);if(isPaused()){sync();redrawIfPaused()}};orbs.appendChild(b)}
+  $('#aMeasure').onclick=()=>{if(phase==='idle'){measure(false);if(isPaused()){sync();redrawIfPaused()}}};
   $('#aAuto').onclick=e=>{auto=!auto;e.currentTarget.classList.toggle('on',auto)};
   set('3dz');
-  return {update,read,setN(n){N=n},get N(){return N}};
+  return {update,read,sync,setN(n){N=n},get N(){return N}};
 })();
 
 /* ───────── 双缝：两条路径的振幅相加 ───────── */
@@ -446,11 +450,12 @@ const slit=(()=>{
     dynL.up();
   }
   function read(){$('#sRead').innerHTML=L(`已落屏 <b>${total}</b> 个粒子`,`<b>${total}</b> particles on the screen`)+'<br>'+(detect?L('探测器开着：落点是两团单缝分布之和，没有条纹','Detector on: the hits are the sum of two single-slit patterns, no fringes'):L('探测器关着：落点聚成明暗相间的干涉条纹','Detector off: the hits gather into bright and dark interference fringes'))}
+  function sync(){update(0)}
   $('#sDetTxt').textContent=L('关','off');
-  $('#sDetect').onchange=e=>{detect=e.target.checked;$('#sDetTxt').textContent=detect?L('开','on'):L('关','off');clear();read()};
+  $('#sDetect').onchange=e=>{detect=e.target.checked;$('#sDetTxt').textContent=detect?L('开','on'):L('关','off');clear();read();if(isPaused()){sync();redrawIfPaused()}};
   seg('#sRate',v=>{rateIdx=+v});
-  $('#sClear').onclick=()=>{clear();read()};
-  return {update,read};
+  $('#sClear').onclick=()=>{clear();read();if(isPaused()){sync();redrawIfPaused()}};
+  return {update,read,sync};
 })();
 
 /* ───────── 隧穿：一维含时薛定谔方程（Crank–Nicolson） ───────── */
@@ -511,11 +516,12 @@ const tun=(()=>{
     $('#tRead').innerHTML=L(`平面波理论透射率 <b>T = ${(W.transmission(E0,Vb,w)*100).toFixed(1)}%</b> · 按波包的动量分布平均 <b>${(W.packetTransmission(Vb,w)*100).toFixed(1)}%</b>`,`Plane-wave transmission <b>T = ${(W.transmission(E0,Vb,w)*100).toFixed(1)}%</b> · averaged over the packet's momenta <b>${(W.packetTransmission(Vb,w)*100).toFixed(1)}%</b>`)+'<br>'+
       L(`此刻墙后的概率 <b>${(pLive*100).toFixed(1)}%</b>`,`Probability behind the wall now <b>${(pLive*100).toFixed(1)}%</b>`)+'<br>'+
       (n?L(`已测量 ${n} 次：穿过 <b>${nT}</b>（${(nT/n*100).toFixed(0)}%）· 弹回 <b>${nR}</b>`,`Measured ${n} times: through <b>${nT}</b> (${(nT/n*100).toFixed(0)}%) · back <b>${nR}</b>`):L('等待第一次测量…','Waiting for the first measurement…'))}
+  function sync(){if(fade<1)fade=1;fill()}
   const sv=$('#tV0'),sw=$('#tW');
-  function onSl(){v0=+sv.value;build(+sw.value);$('#tV0o').textContent=v0.toFixed(2);$('#tWo').textContent=sim.w.toFixed(2);nT=nR=0;launch();read()}
-  sv.oninput=onSl;sw.oninput=onSl;$('#tReset').onclick=()=>{nT=nR=0;read()};
+  function onSl(){v0=+sv.value;build(+sw.value);$('#tV0o').textContent=v0.toFixed(2);$('#tWo').textContent=sim.w.toFixed(2);nT=nR=0;launch();read();if(isPaused()){sync();redrawIfPaused()}}
+  sv.oninput=onSl;sw.oninput=onSl;$('#tReset').onclick=()=>{nT=nR=0;read();if(isPaused()){sync();redrawIfPaused()}};
   build(+sw.value);launch();
-  return {update,read,sim};
+  return {update,read,sync,sim};
 })();
 
 /* ───────── 纠缠：单态的测量统计与 CHSH ───────── */
@@ -594,11 +600,12 @@ const bell=(()=>{
     }
     $('#bRead').innerHTML=h;drawChart();
   }
-  seg('#bMode',v=>{mode=v;$('#bThetaRow').hidden=v!=='free';$('#bBar').hidden=v==='free';if(v==='free'){goalA=0;goalB=theta}read()});
+  function sync(){angA=goalA;angB=goalB;update(0)}
+  seg('#bMode',v=>{mode=v;$('#bThetaRow').hidden=v!=='free';$('#bBar').hidden=v==='free';if(v==='free'){goalA=0;goalB=theta}read();if(isPaused()){sync();redrawIfPaused()}});
   seg('#bSpeed',v=>{speed=+v});
-  $('#bTh').oninput=e=>{theta=+e.target.value*Math.PI/180;$('#bThO').textContent=e.target.value+'°';goalB=theta;read()};
-  $('#bReset').onclick=()=>{reset();read()};
-  return {update,read,drawChart};
+  $('#bTh').oninput=e=>{theta=+e.target.value*Math.PI/180;$('#bThO').textContent=e.target.value+'°';goalB=theta;read();if(isPaused()){sync();redrawIfPaused()}};
+  $('#bReset').onclick=()=>{reset();read();if(isPaused()){sync();redrawIfPaused()}};
+  return {update,read,sync,drawChart};
 })();
 redrawChart=()=>bell.drawChart();
 
@@ -616,12 +623,13 @@ function goTo(k){
   for(const b of $$('#nav button'))b.classList.toggle('on',b.dataset.k===k);
   for(const sec of $$('#panel section'))sec.hidden=sec.dataset.k!==k;
   $('#panel').scrollTop=0;if(MODS[k])MODS[k].read();
+  redrawIfPaused();
 }
 for(const b of $$('#nav button'))b.onclick=()=>goTo(b.dataset.k);
 // 手机上嵌在游乐场里时先收起面板，先看到场景（面板右上角“展开”）
 if(EMBED&&innerWidth<520&&innerHeight<760){$('#panel').classList.add('folded');$('#fold').textContent=L('展开','Unfold')}
 for(const b of $$('[data-go]'))b.onclick=()=>goTo(b.dataset.go);
-$('#fold').onclick=e=>{const f=$('#panel').classList.toggle('folded');e.currentTarget.textContent=f?L('展开','Unfold'):L('收起','Fold')};
+$('#fold').onclick=e=>{const f=$('#panel').classList.toggle('folded');e.currentTarget.textContent=f?L('展开','Unfold'):L('收起','Fold');redrawIfPaused()};
 addEventListener('keydown',e=>{
   if(e.target instanceof HTMLInputElement||e.metaKey||e.ctrlKey||e.altKey)return;
   const i='12345'.indexOf(e.key);if(i>=0)goTo(KEYS[i]);
@@ -634,26 +642,36 @@ canvas.addEventListener('pointermove',e=>{
   const p=ptrs.get(e.pointerId);if(!p)return;const dx=e.clientX-p[0],dy=e.clientY-p[1];p[0]=e.clientX;p[1]=e.clientY;
   if(ptrs.size===1){cam.g.yaw-=dx*.0055;cam.g.pitch=clamp(cam.g.pitch+dy*.0045,-.25,1.45)}
   else if(ptrs.size===2){const q=[...ptrs.values()],d=Math.hypot(q[0][0]-q[1][0],q[0][1]-q[1][1]);if(pinch0>0)cam.g.zoom=clamp(cam.g.zoom*pinch0/d,.3,2.6);pinch0=d}
-  lastInput=time});
+  lastInput=time;redrawIfPaused()});
 const ptrUp=e=>{ptrs.delete(e.pointerId);pinch0=0;if(!ptrs.size)canvas.classList.remove('drag')};
 canvas.addEventListener('pointerup',ptrUp);canvas.addEventListener('pointercancel',ptrUp);
 // 嵌在游乐场里时，没点过画面的滚轮留给外面的页面滚动
-canvas.addEventListener('wheel',e=>{if(EMBED&&!e.ctrlKey&&document.activeElement!==canvas)return;e.preventDefault();cam.g.zoom=clamp(cam.g.zoom*Math.exp(e.deltaY*.0012),.3,2.6);lastInput=time},{passive:false});
-window.MolAstriaWidgets?.canvasControls(canvas,{
+canvas.addEventListener('wheel',e=>{if(EMBED&&!e.ctrlKey&&document.activeElement!==canvas)return;e.preventDefault();cam.g.zoom=clamp(cam.g.zoom*Math.exp(e.deltaY*.0012),.3,2.6);lastInput=time;redrawIfPaused()},{passive:false});
+function syncMotionState(st){
+  stops.user=st.userOverride===true;
+  stops.reduced=st.paused&&st.userOverride===null;
+  if(!isPaused())last=performance.now();
+}
+const camCtl=window.MolAstriaWidgets?.canvasControls(canvas,{
   mode:'rotate',
   compact:true,
   className:'mw-canvas-float',
   container:document.body,
   toolbarLabel:['三维相机控制','3D camera controls'],
-  onLeft:()=>{cam.g.yaw+=.22;lastInput=time},
-  onRight:()=>{cam.g.yaw-=.22;lastInput=time},
-  onUp:()=>{cam.g.pitch=clamp(cam.g.pitch-.16,-.25,1.45);lastInput=time},
-  onDown:()=>{cam.g.pitch=clamp(cam.g.pitch+.16,-.25,1.45);lastInput=time},
-  onZoomIn:()=>{cam.g.zoom=clamp(cam.g.zoom*.82,.3,2.6);lastInput=time},
-  onZoomOut:()=>{cam.g.zoom=clamp(cam.g.zoom*1.22,.3,2.6);lastInput=time},
-  onReset:()=>{goTo(active);lastInput=time},
+  motion:{onChange:syncMotionState},
+  onLeft:()=>{cam.g.yaw+=.22;lastInput=time;redrawIfPaused()},
+  onRight:()=>{cam.g.yaw-=.22;lastInput=time;redrawIfPaused()},
+  onUp:()=>{cam.g.pitch=clamp(cam.g.pitch-.16,-.25,1.45);lastInput=time;redrawIfPaused()},
+  onDown:()=>{cam.g.pitch=clamp(cam.g.pitch+.16,-.25,1.45);lastInput=time;redrawIfPaused()},
+  onZoomIn:()=>{cam.g.zoom=clamp(cam.g.zoom*.82,.3,2.6);lastInput=time;redrawIfPaused()},
+  onZoomOut:()=>{cam.g.zoom=clamp(cam.g.zoom*1.22,.3,2.6);lastInput=time;redrawIfPaused()},
+  onReset:()=>{goTo(active);lastInput=time;redrawIfPaused()},
   getStatus:()=>L(`相机：方位 ${Math.round((((cam.g.yaw*180)/Math.PI)%360+360)%360)}°，俯仰 ${Math.round((cam.g.pitch*180)/Math.PI)}°，缩放 ${Math.round(100/cam.g.zoom)}%`,`Camera: yaw ${Math.round((((cam.g.yaw*180)/Math.PI)%360+360)%360)}°, pitch ${Math.round((cam.g.pitch*180)/Math.PI)}°, zoom ${Math.round(100/cam.g.zoom)}%`),
 });
+motionCtl=camCtl?.motion||null;
+if(motionCtl)syncMotionState(motionCtl.getState());
+else stops.reduced=calm;
+addEventListener('resize',()=>redrawIfPaused());
 
 /* ───────── 渲染循环 ───────── */
 let dprCap=Math.min(2,window.devicePixelRatio||1);
@@ -689,8 +707,25 @@ function degrade(){
   else if(atom.N>12000)atom.setN(atom.N-9000);
   frameAvg=16;
 }
+function syncLayout(){
+  const p=$('#panel').getBoundingClientRect();
+  const W=innerWidth,H=innerHeight;   // 让出面板占的地方，并按剩余可视区调整取景距离
+  if(W>820){cam.gsx=p.width/W*.9;cam.gsy=0;cam.fit=Math.max(1,1.5*H/Math.max(200,W-p.width-20))}
+  else{cam.gsx=0;cam.gsy=-p.height/H*.8;cam.fit=Math.max(1,1.5*H/W,1/Math.max(.3,1-p.height/H))}
+}
+function snapCamera(){
+  for(let i=0;i<3;i++)cam.tgt[i]=cam.g.tgt[i];
+  cam.yaw=cam.g.yaw;cam.pitch=cam.g.pitch;
+  cam.dist=ST[active].dist*cam.g.zoom*cam.fit;
+  cam.shx=cam.gsx;cam.shy=cam.gsy;
+  updateCamera(0);
+}
+function renderStatic(){
+  syncLayout();resize();snapCamera();render();updateLabels();
+}
+redrawIfPaused=()=>{if(isPaused())renderStatic()};
 function frame(now){
-  if(stops.host||stops.offscreen||stops.hidden){last=now;requestAnimationFrame(frame);return}
+  if(isPaused()){last=now;requestAnimationFrame(frame);return}
   const raw=(now-last)/1000;last=now;
   if(raw<.2)frameAvg+=(raw*1000-frameAvg)*.05;
   if(frameAvg>26&&time>4){if(++slow>90){slow=0;degrade()}}else slow=Math.max(0,slow-1);
@@ -700,10 +735,7 @@ function frame(now){
 function step(dt){
   time+=dt;
   if((tick++&15)===0){
-    const p=$('#panel').getBoundingClientRect();
-    const W=innerWidth,H=innerHeight;   // 让出面板占的地方，并按剩余可视区调整取景距离
-    if(W>820){cam.gsx=p.width/W*.9;cam.gsy=0;cam.fit=Math.max(1,1.5*H/Math.max(200,W-p.width-20))}
-    else{cam.gsx=0;cam.gsy=-p.height/H*.8;cam.fit=Math.max(1,1.5*H/W,1/Math.max(.3,1-p.height/H))}
+    syncLayout();
     if(MODS[active])MODS[active].read();
   }
   resize();updateCamera(dt);
@@ -714,7 +746,11 @@ goTo('overview');
 // 不在屏幕上（滚走了、标签页在后台、游乐场换到别的游戏）时不算也不画
 document.addEventListener('visibilitychange',()=>{stops.hidden=document.hidden});
 if('IntersectionObserver' in window)new IntersectionObserver(es=>{for(const e of es)stops.offscreen=!e.isIntersecting}).observe(canvas);
+if(isPaused()){
+  env.update(0);atom.sync();slit.sync();tun.sync();bell.sync();
+  renderStatic();
+}
 requestAnimationFrame(t=>{last=t;requestAnimationFrame(frame)});
 // 调试用：__quantum.advance(秒) 按固定步长推进整个世界
-window.__quantum={get fps(){return 1000/frameAvg},get time(){return time},get running(){return !(stops.host||stops.offscreen||stops.hidden)},get light(){return light},goTo,HDR,mods:MODS,advance(s){for(let i=0,n=Math.round(s*60);i<n;i++)step(1/60)}};
+window.__quantum={get fps(){return 1000/frameAvg},get time(){return time},get running(){return !isPaused()},get light(){return light},goTo,HDR,mods:MODS,advance(s){for(let i=0,n=Math.round(s*60);i<n;i++)step(1/60)}};
 })();

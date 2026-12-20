@@ -259,6 +259,18 @@ async function testQchemInteractive(browser, baseUrl) {
   await page.keyboard.press('ArrowRight');
   await page.keyboard.press('r');
 
+  // Verify #modeCv pause/play toggle exposes aria-pressed and toggles cleanly
+  const motionBtn = page.locator('[data-rot-target="modeCv"] button[data-mw-motion="1"]');
+  assert.equal(await motionBtn.count(), 1, '#modeCv toolbar must mount the motion pause/play button');
+  const initialPressed = await motionBtn.getAttribute('aria-pressed');
+  assert.ok(initialPressed === 'true' || initialPressed === 'false', 'motion button must set aria-pressed');
+  await motionBtn.click();
+  assert.equal(
+    await motionBtn.getAttribute('aria-pressed'),
+    initialPressed === 'true' ? 'false' : 'true',
+    'clicking motion button must toggle aria-pressed',
+  );
+
   await ctx.close();
 }
 
