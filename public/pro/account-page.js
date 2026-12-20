@@ -53,25 +53,64 @@
     } catch { return null; }
   };
   const nextLabel = nextSection(nextUrl);
+  const CARD_ANCHOR_LABELS = {
+    'sync-card': ['云同步', 'Cloud sync'],
+    'digest-card': ['每周精选', 'Weekly Picks'],
+    'keys-card': ['API key', 'API keys'],
+  };
+  const ALLOWED_SECTION_HASHES = new Set([
+    ...Object.keys(CARD_ANCHOR_LABELS),
+    'quota-card',
+    'team-card',
+    'growth-card',
+    'admin-card',
+    'misses-card',
+    'redeem-card',
+    'lapsed-card',
+    'manage',
+  ]);
+  const safeSectionHash = (raw) => {
+    const s = String(raw || '').trim();
+    if (!s) return '';
+    let id = s.startsWith('#') ? s.slice(1) : s;
+    try { id = decodeURIComponent(id); } catch { return ''; }
+    return ALLOWED_SECTION_HASHES.has(id) ? `#${id}` : '';
+  };
+  const cardAnchorLabel = () => {
+    const hash = safeSectionHash(location.hash);
+    return hash ? (CARD_ANCHOR_LABELS[hash.slice(1)] || null) : null;
+  };
   const date = (s) => new Date(s * 1000).toLocaleDateString(en() ? 'en-CA' : 'zh-CN', { year: 'numeric', month: 'long', day: 'numeric' });
-  let account = null, pendingEmail = '', pendingCard = '', cardsLoaded = false, missesLoaded = false, growthLoaded = false, fresh = new Set(), digestState = null, digestAsked = false, keysAsked = false, keyRows = null, keyUse = null;
+  let account = null, pendingEmail = '', pendingCard = '', cardsLoaded = false, missesLoaded = false, growthLoaded = false, fresh = new Set(), digestState = null, digestAsked = false, keysAsked = false, keyRows = null, keyUse = null, savedTabHash = '';
 
   const esc = (v) => String(v ?? '').replace(/[&<>"]/g, (c) => `&#${c.charCodeAt(0)};`);
   // Pro that comes from a VIP card or the admin grant rather than a Stripe subscription
   const gifted = (a) => !!a.grant && a.role === 'pro' && !a.cycle;
   function paintLoginContext() {
     const onLogin = !$('acct-login').hidden && $('card-field').hidden;
-    const showNext = onLogin && !!nextLabel;
+    const onVip = !$('acct-login').hidden && !$('card-field').hidden;
+    const onProMain = !$('acct-main').hidden && !!account?.pro;
     const eyebrow = $('acct-eyebrow');
-    if (eyebrow) eyebrow.textContent = showNext ? 'MOLASTRIA' : 'MOLASTRIA PRO';
+    if (eyebrow) eyebrow.textContent = (onVip || onProMain) ? 'MOLASTRIA PRO' : 'MOLASTRIA';
     const nextEl = $('login-next'), freeEl = $('login-free');
+    const anchorLabel = !nextLabel ? cardAnchorLabel() : null;
     if (nextEl) {
+      const showNext = onLogin && !!(nextLabel || anchorLabel);
       nextEl.hidden = !showNext;
-      if (showNext) nextEl.textContent = L(`登录完成后会返回「${nextLabel[0]}」。`, `After signing in, you’ll return to ${nextLabel[1]}.`);
+      if (onLogin && nextLabel) {
+        nextEl.textContent = L(`登录完成后会返回「${nextLabel[0]}」。`, `After signing in, you’ll return to ${nextLabel[1]}.`);
+      } else if (onLogin && anchorLabel) {
+        nextEl.textContent = L(`登录完成后会直接跳到「${anchorLabel[0]}」。`, `After signing in, this page will jump to ${anchorLabel[1]}.`);
+      }
     }
     if (freeEl) {
-      freeEl.hidden = !showNext;
-      if (showNext) freeEl.textContent = L('站内阅读和讨论室都免费，不需要开通 Pro；免费账号即可在讨论室发言。', 'Reading and discussion rooms are free with no Pro plan required. A free account unlocks chat posting.');
+      freeEl.hidden = !onLogin;
+      if (onLogin) {
+        freeEl.textContent = L(
+          '站内内容全部免费，不需要开通 Pro；免费账号包含云同步、每周精选邮件、计算 API key 和讨论室发言。',
+          'All content is free with no Pro plan required. A free account includes cloud sync, Weekly Picks email, compute API keys, and chat posting.'
+        );
+      }
     }
   }
   const show = (which) => {
@@ -174,8 +213,34 @@
     $('google-box').hidden = off;
     if ($('card-field').hidden) $('login-h').textContent = off ? L('用邮箱登录', 'Sign in with email') : L('登录', 'Sign in');
   };
+  const GOOGLE_HASH_RESTORE = 'molastria-account-google-hash';
+  const GOOGLE_HASH_TTL_MS = 10 * 60 * 1000;
+  function savePendingGoogleHash() {
+    const hash = safeSectionHash(location.hash);
+    try {
+      if (hash) sessionStorage.setItem(GOOGLE_HASH_RESTORE, JSON.stringify({ hash, at: Date.now() }));
+      else sessionStorage.removeItem(GOOGLE_HASH_RESTORE);
+    } catch {}
+  }
+  function takePendingGoogleHash() {
+    let raw = null;
+    try {
+      raw = sessionStorage.getItem(GOOGLE_HASH_RESTORE);
+      sessionStorage.removeItem(GOOGLE_HASH_RESTORE);
+    } catch { return ''; }
+    if (!raw) return '';
+    let snap = null;
+    try { snap = JSON.parse(raw); } catch { return ''; }
+    if (!snap || typeof snap !== 'object') return '';
+    const hash = safeSectionHash(snap.hash);
+    const at = typeof snap.at === 'number' ? snap.at : NaN;
+    const age = Date.now() - at;
+    if (!hash || !Number.isFinite(at) || age < -60_000 || age > GOOGLE_HASH_TTL_MS) return '';
+    return hash;
+  }
   $('google-btn').addEventListener('click', (e) => {
     e.preventDefault();
+    savePendingGoogleHash();
     $('google-btn').setAttribute('aria-disabled', 'true');
     location.href = A.googleUrl(location.href.split('#')[0]);
   });
@@ -191,7 +256,8 @@
   function googleReturn() {
     const m = /^#google(-error)?=([A-Za-z0-9_-]+)$/.exec(location.hash);
     if (!m) return null;
-    history.replaceState(null, '', location.pathname + location.search); // the code is used once; keep it out of history
+    const restoredHash = takePendingGoogleHash();
+    history.replaceState(null, '', location.pathname + location.search + restoredHash); // the code is used once; keep it out of history
     if (m[1]) { show('acct-login'); say(msg, T(GOOGLE_ERRORS[m[2]] || GOOGLE_ERRORS.failed), 'err'); return null; }
     show('acct-login');
     say(msg, T('正在用 Google 登录…'), '');
@@ -208,8 +274,15 @@
   }
   function syncVipHash(on) {
     const isVip = (() => { try { return decodeURIComponent(location.hash.slice(1)) === 'vip'; } catch { return false; } })();
-    if (on && !isVip) history.replaceState(null, '', location.pathname + location.search + '#vip');
-    else if (!on && isVip) history.replaceState(null, '', location.pathname + location.search);
+    if (on && !isVip) {
+      const curSection = safeSectionHash(location.hash);
+      if (curSection) savedTabHash = curSection;
+      history.replaceState(null, '', location.pathname + location.search + '#vip');
+    } else if (!on && isVip) {
+      const restore = savedTabHash;
+      savedTabHash = '';
+      history.replaceState(null, '', location.pathname + location.search + restore);
+    }
   }
   function cardMode(on, { syncHash = true, clearMsg = true } = {}) {
     MW?.clearFieldErrors(form);
@@ -650,7 +723,7 @@
   };
   const painted = paint;
   paint = (a) => { painted(a); renderSync(); jump(); };
-  addEventListener('hashchange', () => { jumped = false; jump(); });
+  addEventListener('hashchange', () => { jumped = false; paintLoginContext(); jump(); });
 
   function init() {
     const pendingOtp = takePendingOtp();
