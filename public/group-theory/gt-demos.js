@@ -202,7 +202,7 @@ window.MOLASTRIA_GROUP_DEMOS = (K, DEMOS) => {
     const visited = new Set(res.steps.map((st) => st.node)), endNode = END_NODE[res.end];
     const taken = new Set();
     res.steps.forEach((st, i) => { const next = res.steps[i + 1] ? res.steps[i + 1].node : endNode; taken.add(`${st.node}>${next}`); });
-    const out = [`<svg class="gt-flow" viewBox="0 0 610 592" role="img" aria-label="${esc(L('点群判定流程图', 'Point-group flow chart'))}">`, '<defs><marker id="gt-ar" viewBox="0 0 10 10" refX="9" refY="5" markerWidth="7" markerHeight="7" orient="auto-start-reverse"><path d="M0,0L10,5L0,10z" fill="context-stroke"/></marker></defs>'];
+    const out = [`<svg class="gt-flow" viewBox="0 0 610 592" role="group" aria-label="${esc(L('点群判定流程图', 'Point-group flow chart'))}">`, '<defs><marker id="gt-ar" viewBox="0 0 10 10" refX="9" refY="5" markerWidth="7" markerHeight="7" orient="auto-start-reverse"><path d="M0,0L10,5L0,10z" fill="context-stroke"/></marker></defs>'];
     for (const [a, b, yes] of EDGES) {
       const A = NODES[a], B = NODES[b], [x1, y1] = edgePt(A, B.x, B.y), [x2, y2] = edgePt(B, A.x, A.y), on = taken.has(`${a}>${b}`);
       out.push(`<line x1="${x1.toFixed(1)}" y1="${y1.toFixed(1)}" x2="${x2.toFixed(1)}" y2="${y2.toFixed(1)}" stroke="${on ? c.gold : c.line}" stroke-width="${on ? 3 : 1.4}" marker-end="url(#gt-ar)"/>`);
