@@ -1,4 +1,4 @@
-// Automated WCAG 2.2 SC 2.5.8 (Target Size Minimum) verification across six MolAstria pages.
+// Automated WCAG 2.2 SC 2.5.8 (Target Size Minimum) verification across MolAstria pages.
 // Usage: node tools/e2e/a11y-target-size.mjs
 // Optional: SAVE_SHOTS=1 node tools/e2e/a11y-target-size.mjs
 import assert from 'node:assert/strict';
@@ -528,6 +528,63 @@ async function checkArrangeModal(browser, baseUrl, viewport) {
   }
 }
 
+async function checkScienceModule(browser, baseUrl, viewport, name, route) {
+  const { ctx, page, errors } = await openPage(browser, baseUrl, route, viewport);
+  try {
+    assert.equal(errors.length, 0, `${name} (${viewport.width}x${viewport.height}) pageerror: ${errors.join('; ')}`);
+
+    const citeLinks = await page.locator('.fs-cite a').evaluateAll((els) => els
+      .map((el) => {
+        const cs = getComputedStyle(el);
+        const r = el.getBoundingClientRect();
+        return {
+          text: (el.textContent || '').trim(),
+          visible: cs.display !== 'none' && cs.visibility !== 'hidden' && r.width > 0 && r.height > 0,
+          width: r.width,
+          height: r.height,
+        };
+      })
+      .filter((x) => x.visible));
+    assert.ok(citeLinks.length >= 1, `${name}: expected visible .fs-cite a links`);
+    for (const link of citeLinks) {
+      assert.ok(link.width >= MIN_TARGET, `${name} .fs-cite a (${link.text}) width ${link.width.toFixed(1)}px < 24px`);
+      assert.ok(link.height >= MIN_TARGET, `${name} .fs-cite a (${link.text}) height ${link.height.toFixed(1)}px < 24px`);
+    }
+
+    const refLinks = await page.locator('.fs-ref-meta a').evaluateAll((els) => els
+      .map((el) => {
+        const cs = getComputedStyle(el);
+        const r = el.getBoundingClientRect();
+        return {
+          text: (el.textContent || '').trim(),
+          visible: cs.display !== 'none' && cs.visibility !== 'hidden' && r.width > 0 && r.height > 0,
+          width: r.width,
+          height: r.height,
+        };
+      })
+      .filter((x) => x.visible));
+    assert.ok(refLinks.length >= 1, `${name}: expected visible .fs-ref-meta a links`);
+    for (const link of refLinks) {
+      assert.ok(link.width >= MIN_TARGET, `${name} .fs-ref-meta a (${link.text}) width ${link.width.toFixed(1)}px < 24px`);
+      assert.ok(link.height >= MIN_TARGET, `${name} .fs-ref-meta a (${link.text}) height ${link.height.toFixed(1)}px < 24px`);
+    }
+
+    const violations = await auditSpacingViolations(page);
+    assert.equal(violations.length, 0, `${name} (${viewport.width}x${viewport.height}) target spacing violations: ${JSON.stringify(violations)}`);
+
+    if (SAVE_SHOTS && viewport.width === 1280) {
+      await page.screenshot({ path: `/tmp/target-size-${name}-1280.png`, clip: { x: 0, y: 0, width: 1280, height: 800 } });
+    }
+    const minCiteW = Math.min(...citeLinks.map((l) => l.width));
+    const minCiteH = Math.min(...citeLinks.map((l) => l.height));
+    const minRefW = Math.min(...refLinks.map((l) => l.width));
+    const minRefH = Math.min(...refLinks.map((l) => l.height));
+    console.log(`PASS ${name} ${viewport.width}x${viewport.height}: ${citeLinks.length} .fs-cite a (min ${minCiteW.toFixed(1)}x${minCiteH.toFixed(1)}px), ${refLinks.length} .fs-ref-meta a (min ${minRefW.toFixed(1)}x${minRefH.toFixed(1)}px)`);
+  } finally {
+    await ctx.close();
+  }
+}
+
 async function checkNoHorizontalOverflow(browser, baseUrl, routes, viewport) {
   for (const route of routes) {
     const { ctx, page } = await openPage(browser, baseUrl, route, viewport);
@@ -562,6 +619,8 @@ async function main() {
       if (want('open-chem-index')) await checkOpenChemIndex(browser, baseUrl, vp);
       if (want('workbench')) await checkWorkbench(browser, baseUrl, vp);
       if (want('arrange')) await checkArrangeModal(browser, baseUrl, vp);
+      if (want('fundamental-science')) await checkScienceModule(browser, baseUrl, vp, 'fundamental-science', '/fundamental-science/index.html');
+      if (want('nequip')) await checkScienceModule(browser, baseUrl, vp, 'nequip', '/nequip/index.html');
     }
     const routes = [
       '/index.html',
@@ -570,6 +629,8 @@ async function main() {
       '/manual/index.html',
       '/open-chem-index/index.html',
       '/workbench/index.html',
+      '/fundamental-science/index.html',
+      '/nequip/index.html',
     ];
     if (want('overflow')) {
       await checkNoHorizontalOverflow(browser, baseUrl, routes, { width: 320, height: 568 });
