@@ -6,6 +6,7 @@ import fs from 'node:fs';
 import os from 'node:os';
 import path from 'node:path';
 import vm from 'node:vm';
+import { pathToFileURL } from 'node:url';
 import { execFileSync } from 'node:child_process';
 
 const ROOT = new URL('../', import.meta.url);
@@ -225,7 +226,7 @@ function safeHttpUrl(raw) { return raw; }
         writeTextFile: (p, data) => fs.writeFile(p, data, 'utf8'),
         copyFile: (src, dst) => fs.copyFile(src, dst),
       };
-      await import(${JSON.stringify(path.join(fakeRepo, 'tools', 'vendor-radar.ts'))});
+      await import(${JSON.stringify(pathToFileURL(path.join(fakeRepo, 'tools', 'vendor-radar.ts')).href)});
     `);
 
     execFileSync(process.execPath, [runner, upstream], { stdio: 'pipe' });
