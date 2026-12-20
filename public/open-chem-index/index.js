@@ -369,6 +369,27 @@
     });
   }
 
+  // Keep the comparison UI and export code off the critical search path.
+  const savedKey = 'molastria-oci-comparison-v1';
+  let comparison, loadingComparison;
+  const picks = new Map();
+  async function getComparison() {
+    if (!loadingComparison) {
+      loadingComparison = import('./compare.js').then(({ createComparison }) => {
+        comparison = createComparison({ meta, col, t, en, picks, savedKey });
+        comparison.sync();
+        return comparison;
+      }).catch(() => {
+        loadingComparison = null;
+        const status = $('compare-status');
+        status.hidden = false;
+        status.textContent = t('对比工具未能载入，请重试。', 'Could not load the comparison tool. Try again.');
+      });
+    }
+    return loadingComparison;
+  }
+  try { if (localStorage.getItem(savedKey)) getComparison(); } catch { /* private browsing */ }
+
   function entry(row) {
     const li = document.createElement('li'), body = document.createElement('div');
     li.className = 'entry';
@@ -394,6 +415,16 @@
       back.href = '../index.html?q=' + encodeURIComponent(row[I_NAME]) + '#record-' + encodeURIComponent(row[I_CATALOGUE]);
       aside.append(back);
     }
+    const pick = textNode('button', t('加入对比', 'Compare'), 'pick');
+    pick.type = 'button';
+    pick.setAttribute('aria-pressed', 'false');
+    pick.setAttribute('aria-label', t('加入对比', 'Compare') + ' · ' + row[I_NAME]);
+    pick.onclick = async () => {
+      const list = await getComparison();
+      if (pick.isConnected) list?.toggle(row);
+    };
+    picks.set(pick, row);
+    aside.append(pick);
     li.append(body, aside);
     return li;
   }
@@ -423,7 +454,9 @@
     currentTotal = total;
     const pages = Math.max(1, Math.ceil(total / size));
     page = Math.min(page, pages);
+    picks.clear();
     $('entries').replaceChildren(...slice.map(entry));
+    comparison?.sync();
     const countText = t(`${fmt(total)} 个项目链接`, `${fmt(total)} project ${total === 1 ? 'link' : 'links'}`);
     $('count').textContent = countText;
     $('empty').hidden = total !== 0;
@@ -647,11 +680,22 @@
   domain.onchange = platform.onchange = () => { cancelDebounce(); pendingAnnounce = 'filter'; apply(); };
   $('reset').onclick = () => { cancelDebounce(); q.value = domain.value = platform.value = ''; mode = 'all'; pendingAnnounce = 'filter'; apply(); q.focus(); };
   for (const [id, step] of [['previous', -1], ['next', 1]]) {
-    $(id).onclick = () => {
+    $(id).onclick = async () => {
       const pages = Math.max(1, Math.ceil(currentTotal / size));
+      const previousPage = page, request = ++reqId;
       page = Math.max(1, Math.min(pages, page + step));
       pendingAnnounce = 'page';
-      showPage().then(ok => { if (ok) $('count').scrollIntoView({ block: 'center' }); });
+      $('previous').disabled = $('next').disabled = true;
+      const ok = await showPage(request);
+      if (request !== reqId) return;
+      if (ok) $('count').scrollIntoView({ block: 'center' });
+      else {
+        // Keep the last successful page usable after a temporary shard failure.
+        page = previousPage;
+        pendingAnnounce = '';
+        $('previous').disabled = page === 1;
+        $('next').disabled = page === pages;
+      }
     };
   }
   await apply(false);

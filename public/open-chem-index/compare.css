@@ -1,0 +1,41 @@
+#oci-comparison {
+  width: min(70rem, 95vw);
+  max-width: 95vw;
+  max-height: 88dvh;
+  padding: 0 clamp(.8rem, 2.5vw, 2rem);
+  background: var(--paper);
+  color: var(--ink);
+  border: 1px solid var(--line-strong);
+  border-radius: .8rem;
+  overflow-wrap: anywhere;
+}
+#oci-comparison::backdrop { background: rgb(0 15 12 / .56) }
+#oci-comparison :is(header, footer) {
+  position: sticky;
+  display: flex;
+  flex-wrap: wrap;
+  align-items: center;
+  gap: .5rem;
+  padding: .9rem 0;
+  background: var(--paper);
+}
+#oci-comparison header { top: 0; justify-content: space-between; border-bottom: 2px solid var(--accent) }
+#oci-comparison h2 { margin: 0; font-size: 1.2rem }
+#oci-comparison p { font-size: .85rem; color: var(--ink-2) }
+#oci-comparison footer { bottom: 0; justify-content: end; border-top: 1px solid var(--line-strong) }
+#oci #oci-comparison footer button { background: var(--accent); color: var(--accent-ink) }
+#oci-comparison table { width: 100%; border-collapse: collapse; font-size: .86rem }
+#oci-comparison :is(td, th) { text-align: start; padding: .75rem .45rem; vertical-align: top; border-top: 1px solid var(--line) }
+#oci-comparison tr > :first-child { width: 19% }
+#oci-comparison tr > :last-child { width: 6rem }
+#oci-comparison thead { background: var(--surface) }
+#oci-comparison button { scroll-margin-block: 5rem }
+@media (max-width: 900px) {
+  #oci-comparison :is(table, tbody, tr, th, td) { display: block }
+  #oci-comparison thead { position: absolute; clip-path: inset(50%); width: 1px; height: 1px; overflow: hidden }
+  #oci-comparison tr > :is(:first-child, :last-child) { width: 100% }
+  #oci-comparison tr { padding: .5rem 0; border-top: 1px solid var(--line-strong) }
+  #oci-comparison :is(th, td) { padding: .25rem 0; border: none }
+  #oci-comparison td[data-label] { display: grid; grid-template-columns: minmax(5rem, 32%) 1fr; gap: .65rem }
+  #oci-comparison td[data-label]::before { content: attr(data-label); color: var(--ink-2); font-weight: 600 }
+}

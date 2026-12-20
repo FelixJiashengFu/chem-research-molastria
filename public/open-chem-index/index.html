@@ -39,7 +39,11 @@
       <label><span id="platform-label">平台</span><select id="platform"></select></label>
     </form>
     <div class="toolbar"><div class="views" id="views"></div><button type="button" id="reset">清除筛选</button></div>
-    <h2 id="count"></h2>
+    <div class="result-head">
+      <h2 id="count"></h2>
+      <button type="button" id="compare" aria-haspopup="dialog" hidden></button>
+    </div>
+    <p id="compare-status" role="status" hidden></p>
     <ol id="entries"></ol>
     <p id="empty" hidden></p>
     <nav id="pages" aria-label="分页"><button id="previous" type="button"></button><span id="page"></span><button id="next" type="button"></button></nav>
