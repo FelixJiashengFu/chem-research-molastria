@@ -95,8 +95,7 @@
   const viewLoaded = new Set();
   let facetsData = null;
   let facetsPromise = null;
-  let chunkData = null;
-  let chunkPromise = null;
+  let mainSearchEngine = null;
   let searchWorker = null;
   let workerFailed = false;
   let workerReady = false;
@@ -214,22 +213,21 @@
     return facetsPromise;
   }
 
-  function loadSearchChunks() {
-    if (chunkData) return Promise.resolve(chunkData);
-    if (!chunkPromise) {
-      const tasks = [];
-      for (let i = 0; i < searchChunkCount; i++) {
-        tasks.push(fetchJson('search/c-' + String(i).padStart(2, '0') + '.json'));
-      }
-      chunkPromise = Promise.all(tasks).then(loaded => {
-        chunkData = loaded;
-        return loaded;
-      }).catch(err => {
-        chunkPromise = null;
-        throw err;
+  function ensureMainSearchEngine() {
+    if (!mainSearchEngine) {
+      mainSearchEngine = window.OpenChemSearchEngine.createSearchEngine({
+        terms,
+        domains,
+        platforms,
+        chunkCount: searchChunkCount,
+        chunkSize: searchChunkSize,
+        knownFlagBit,
+        searchIndex: meta.searchIndex || null,
+        fetchJson,
+        loadFacets,
       });
     }
-    return chunkPromise;
+    return mainSearchEngine;
   }
 
   function compileTokens(query) {
@@ -285,50 +283,6 @@
     return query && (exact.length || nameHit.length) ? exact.concat(nameHit, other) : other;
   }
 
-  function searchChunksMainThread(loadedChunks, query, domainBit, platformBit, activeMode) {
-    const tokens = compileTokens(query);
-    const tokenCount = tokens.length;
-    const exact = [];
-    const nameHit = [];
-    const other = [];
-    for (let c = 0; c < loadedChunks.length; c++) {
-      const chunk = loadedChunks[c];
-      const base = c * searchChunkSize;
-      for (let i = 0; i < chunk.length; i++) {
-        const r = chunk[i];
-        const dMask = r[0];
-        const pMask = r[1];
-        const flags = r[2];
-        if (activeMode === 'known' && !(flags & knownFlagBit)) continue;
-        if (activeMode === 'new' && !(flags & 2)) continue;
-        if (domainBit && !(dMask & domainBit)) continue;
-        if (platformBit && !(pMask & platformBit)) continue;
-        if (tokenCount) {
-          const text = r[4];
-          let ok = true;
-          for (let j = 0; j < tokenCount; j++) {
-            const f = tokens[j];
-            if ((dMask & f.domains) || (pMask & f.platforms)) continue;
-            if (!f.match(text)) { ok = false; break; }
-          }
-          if (!ok) continue;
-        }
-        const rowIdx = base + i;
-        if (query) {
-          const nl = r[3];
-          const sep = Math.max(nl.lastIndexOf(':'), nl.lastIndexOf('/'));
-          const sn = sep < 0 ? nl : nl.slice(sep + 1);
-          if (sn === query || nl === query) exact.push(rowIdx);
-          else if (nl.includes(query)) nameHit.push(rowIdx);
-          else other.push(rowIdx);
-        } else {
-          other.push(rowIdx);
-        }
-      }
-    }
-    return query && (exact.length || nameHit.length) ? exact.concat(nameHit, other) : other;
-  }
-
   function ensureWorker() {
     if (workerFailed || typeof Worker !== 'function') return null;
     if (!searchWorker) {
@@ -367,6 +321,7 @@
         chunkCount: searchChunkCount,
         chunkSize: searchChunkSize,
         knownFlagBit,
+        searchIndex: meta.searchIndex || null,
       });
     }
     return searchWorker;
@@ -632,10 +587,11 @@
       }
     }
 
-    if (!chunkData) showLoading();
-    let loadedChunks;
+    const engine = ensureMainSearchEngine();
+    if (!engine.isCachedFor(query)) showLoading();
+    let indices;
     try {
-      loadedChunks = await loadSearchChunks();
+      indices = await engine.search({ query, domainBit, platformBit, mode });
     } catch {
       if (id === reqId) loadError();
       return;
@@ -643,7 +599,7 @@
     if (id !== reqId) return;
     currentSource = {
       kind: 'indices',
-      indices: searchChunksMainThread(loadedChunks, query, domainBit, platformBit, mode),
+      indices,
     };
     const ok = await showPage(id);
     if (ok && id === reqId) lastAppliedKey = stateKey;
