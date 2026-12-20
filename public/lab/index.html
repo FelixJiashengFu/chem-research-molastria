@@ -82,15 +82,15 @@
     </div>
     <div class="demo-banner" id="demo-banner" hidden><div class="demo-step-bar"><span class="demo-step-label" id="demo-step-label"></span><button type="button" class="button small demo-next" id="demo-next"></button></div><p class="demo-copy"><b>当前是合成演示数据。</b>分子与 RDKit 过滤结果是真实的；IP、EA、Li⁺ 结合能、电位与 DFT 数值由简单的含氟规则随机生成，<em>不是计算结果</em>，只用于展示界面。点「清空」后再导入你的 Rowan 结果。</p><button type="button" class="demo-x" id="demo-close" aria-label="关闭这条提示" title="关闭这条提示（状态栏仍标着“合成演示数据”，点它可以再打开）"></button></div>
     <nav class="steps" role="tablist" aria-label="工作台步骤">
-      <button role="tab" type="button" data-tab="propose" aria-selected="true"><span>①</span>提出候选</button>
-      <button role="tab" type="button" data-tab="filter"><span>②</span>RDKit 过滤</button>
-      <button role="tab" type="button" data-tab="results"><span>③</span>计算结果</button>
-      <button role="tab" type="button" data-tab="reliability"><span>④</span>可靠性层</button>
-      <button role="tab" type="button" data-tab="pareto"><span>⑤</span>前沿与 DFT 预算</button>
-      <button role="tab" type="button" data-tab="cards"><span>⑥</span>候选卡片</button>
+      <button role="tab" type="button" id="step-tab-propose" aria-controls="tab-propose" data-tab="propose" aria-selected="true"><span>①</span>提出候选</button>
+      <button role="tab" type="button" id="step-tab-filter" aria-controls="tab-filter" data-tab="filter"><span>②</span>RDKit 过滤</button>
+      <button role="tab" type="button" id="step-tab-results" aria-controls="tab-results" data-tab="results"><span>③</span>计算结果</button>
+      <button role="tab" type="button" id="step-tab-reliability" aria-controls="tab-reliability" data-tab="reliability"><span>④</span>可靠性层</button>
+      <button role="tab" type="button" id="step-tab-pareto" aria-controls="tab-pareto" data-tab="pareto"><span>⑤</span>前沿与 DFT 预算</button>
+      <button role="tab" type="button" id="step-tab-cards" aria-controls="tab-cards" data-tab="cards"><span>⑥</span>候选卡片</button>
     </nav>
 
-    <div class="tab" id="tab-propose" role="tabpanel">
+    <div class="tab" id="tab-propose" role="tabpanel" aria-labelledby="step-tab-propose">
       <div class="split">
         <div class="card">
           <h3>让 AI 化学家提出下一轮候选</h3>
@@ -116,7 +116,7 @@
       <pre id="prompt-preview" class="prompt" hidden></pre>
     </div>
 
-    <div class="tab" id="tab-filter" role="tabpanel" hidden>
+    <div class="tab" id="tab-filter" role="tabpanel" aria-labelledby="step-tab-filter" hidden>
       <div class="card settings">
         <h3>过滤条件</h3>
         <div class="form-row wrap">
@@ -131,7 +131,7 @@
       <div class="table-wrap" tabindex="0" role="region" aria-label="全部提出过的分子表"><table class="grid" id="filter-table"></table></div>
     </div>
 
-    <div class="tab" id="tab-results" role="tabpanel" hidden>
+    <div class="tab" id="tab-results" role="tabpanel" aria-labelledby="step-tab-results" hidden>
       <div class="split">
         <div class="card">
           <h3>1 · 在 Rowan 上运行</h3>
@@ -161,7 +161,7 @@
       <div class="table-wrap" tabindex="0" role="region" aria-label="计算结果总表"><table class="grid" id="results-table"></table></div>
     </div>
 
-    <div class="tab" id="tab-reliability" role="tabpanel" hidden>
+    <div class="tab" id="tab-reliability" role="tabpanel" aria-labelledby="step-tab-reliability" hidden>
       <div class="card settings">
         <h3>阈值（规则 6：用参考集和已完成的 DFT 校准，而不是凭感觉）</h3>
         <div class="form-row wrap">
@@ -189,7 +189,7 @@
       <div class="table-wrap" tabindex="0" role="region" aria-label="可靠性评估表"><table class="grid" id="rel-table"></table></div>
     </div>
 
-    <div class="tab" id="tab-pareto" role="tabpanel" hidden>
+    <div class="tab" id="tab-pareto" role="tabpanel" aria-labelledby="step-tab-pareto" hidden>
       <div class="chart-card card">
         <div class="chart-head"><h3>Pareto 前沿 · 逐轮推进</h3>
           <div class="round-ctl"><button class="button small" type="button" id="play">▶ 回放</button><label>显示到第 <output id="round-out">0</output> 轮<input type="range" id="round" min="0" max="0" value="0"></label></div>
@@ -215,7 +215,7 @@
       </div>
     </div>
 
-    <div class="tab" id="tab-cards" role="tabpanel" hidden>
+    <div class="tab" id="tab-cards" role="tabpanel" aria-labelledby="step-tab-cards" hidden>
       <div class="table-head"><h3>候选分子卡片</h3><div class="seg" id="card-view" role="group" aria-label="筛选卡片"><button type="button" data-v="front" aria-pressed="true">前沿</button><button type="button" data-v="verified" aria-pressed="false">已 DFT 验证</button><button type="button" data-v="doubtful" aria-pressed="false">存疑</button><button type="button" data-v="all" aria-pressed="false">全部有结果</button></div>
         <span class="spacer"></span><button class="text-button" type="button" id="pubchem-all">检查 PubChem 新颖性</button><button class="text-button" type="button" id="export-md">导出报告 .md</button><button class="text-button" type="button" id="export-csv">导出 CSV</button></div>
       <div class="cards" id="cards"></div>

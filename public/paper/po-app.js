@@ -391,15 +391,18 @@
     app.append(panel);
     panels.set(t.id, { t, b, panel, built: false });
   }
+  let poTablist;
   function show(id, push) {
     if (!panels.get(id)) id = 'write';
     for (const [k, x] of panels) { x.b.setAttribute('aria-selected', String(k === id)); x.panel.hidden = k !== id; }
+    poTablist?.sync();
     const x = panels.get(id);
     if (!x.built) { x.built = true; try { x.t.build(A, x.panel); } catch (e) { console.error(e); const errEl = h('p', { class: 'po-status' }); x.panel.append(errEl); status(errEl, String(e?.message || e), 'bad'); } }
     if (push && location.hash !== `#${id}`) history.replaceState(null, '', `#${id}`);
     savePrefs({ tab: id });
     emit('tab', id);
   }
+  poTablist = window.MolAstriaA11y?.bindTablist(tabBar);
   A.go = (id) => { show(id, true); panels.get(id)?.panel.scrollIntoView({ block: 'start' }); };
   function meter() {
     const t = P.totals(calls);

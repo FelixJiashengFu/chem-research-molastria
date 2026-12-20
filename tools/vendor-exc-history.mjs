@@ -71,6 +71,14 @@ try {
   if (!html.includes("n.el.setAttribute('aria-label',fy+' '+sh")) {
     throw new Error('exc-functional-history: expected accessible aria-label prefix in labels(); update tools/vendor-exc-history.mjs');
   }
+  // WCAG 2.2 SC 2.1.1 / 2.4.3 / 4.1.2: roving tabindex, Arrow/Home/End navigation, and tabpanel linkage on #tabs.
+  html = html
+    .replace('<nav class="tabs" id="tabs" role="tablist"></nav>', '<nav class="tabs" id="tabs" role="tablist" aria-label="路线"></nav>')
+    .replace('<div class="cardwrap"><article class="card" id="card" aria-live="polite"></article></div>', '<div class="cardwrap"><article class="card" id="card" role="tabpanel" aria-live="polite"></article></div>')
+    .replace("t.className='tab';t.dataset.r=r;t.setAttribute('role','tab');", "t.type='button';t.className='tab';t.id='route-tab-'+r;t.dataset.r=r;t.setAttribute('role','tab');t.setAttribute('aria-controls','card');t.setAttribute('tabindex',r===0?'0':'-1');")
+    .replace("  Array.prototype.forEach.call(tabsEl.children,function(t,r){\n    t.querySelector('.n')", "  tabsEl.setAttribute('aria-label',L.ui.routeWord);\n  Array.prototype.forEach.call(tabsEl.children,function(t,r){\n    t.querySelector('.n')")
+    .replace("  Array.prototype.forEach.call(tabsEl.children,function(t,r){t.setAttribute('aria-selected',r===n.r?'true':'false');});", "  Array.prototype.forEach.call(tabsEl.children,function(t,r){var on=r===n.r;t.setAttribute('aria-selected',on?'true':'false');t.setAttribute('tabindex',on?'0':'-1');});\n  card.setAttribute('aria-labelledby','route-tab-'+n.r);")
+    .replace("document.addEventListener('keydown',function(e){", "tabsEl.addEventListener('keydown',function(e){\n  if(e.altKey||e.ctrlKey||e.metaKey) return;\n  if(['ArrowLeft','ArrowRight','Home','End'].indexOf(e.key)<0) return;\n  var curTab=e.target.closest&&e.target.closest('[role=\"tab\"]');\n  if(!curTab||!tabsEl.contains(curTab)) return;\n  var list=Array.prototype.slice.call(tabsEl.querySelectorAll('[role=\"tab\"]'));\n  var idx=list.indexOf(curTab);\n  if(idx<0||!list.length) return;\n  e.preventDefault();\n  e.stopPropagation();\n  var nextIdx=idx;\n  if(e.key==='ArrowRight') nextIdx=(idx+1)%list.length;\n  else if(e.key==='ArrowLeft') nextIdx=(idx-1+list.length)%list.length;\n  else if(e.key==='Home') nextIdx=0;\n  else if(e.key==='End') nextIdx=list.length-1;\n  var r=Number(list[nextIdx].dataset.r);\n  if(cur&&NODES[cur].r!==r) go(ROUTES[r][0]);\n  list[nextIdx].focus();\n});\ndocument.addEventListener('keydown',function(e){");
   writeFileSync(join(out, 'index.html'), html);
 
   writeFileSync(join(out, 'VERSION.txt'), [

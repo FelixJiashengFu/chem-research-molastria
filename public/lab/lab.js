@@ -360,10 +360,12 @@
       ? (isEn() ? `Back to Step 1: ${nxt.en} →` : `回到第 1 步：${nxt.zh} →`)
       : (isEn() ? `Next step: ${nxt.en} →` : `下一步：${nxt.zh} →`);
   }
+  let stepsTablist;
   function showTab(id, focus = false) {
     tab = id;
     try { sessionStorage.setItem('chemhub-lab-tab', id); } catch {}
     document.querySelectorAll('.steps [data-tab]').forEach((b) => b.setAttribute('aria-selected', String(b.dataset.tab === id)));
+    stepsTablist?.sync();
     document.querySelectorAll('.tab').forEach((p) => { p.hidden = p.id !== `tab-${id}`; });
     renderDemoStep();
     renderTab(id);
@@ -375,13 +377,7 @@
     if (next) showTab(next);
   });
   document.querySelector('.steps').addEventListener('click', (e) => { const b = e.target.closest('[data-tab]'); if (b) showTab(b.dataset.tab); });
-  document.querySelector('.steps').addEventListener('keydown', (e) => {
-    if (!['ArrowLeft', 'ArrowRight'].includes(e.key)) return;
-    const tabs = [...document.querySelectorAll('.steps [data-tab]')];
-    const i = tabs.findIndex((b) => b.dataset.tab === tab);
-    const next = tabs[(i + (e.key === 'ArrowRight' ? 1 : tabs.length - 1)) % tabs.length];
-    showTab(next.dataset.tab); next.focus();
-  });
+  stepsTablist = window.MolAstriaA11y?.bindTablist(document.querySelector('.steps'));
   document.querySelectorAll('.loop-btn').forEach((b) => b.addEventListener('click', () => {
     const step = b.dataset.step || b.closest('.loop-node')?.dataset.step;
     if (step) showTab(step === 'memory' ? 'propose' : step, true);

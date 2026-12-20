@@ -84,8 +84,14 @@
     const test = words.length ? ` | select((tostring | ascii_downcase) as $t | ${words.map((_, i) => `($t | contains($w${i}))`).join(' and ')})` : '';
     return sets.map((name) => `curl -s ${PUBLIC}${name}.json | jq -r${args} '.items[]${test} | .name // .title'`).join('\n');
   }
+  let apiTablist;
   function drawCode() {
-    for (const t of document.querySelectorAll('#api-tabs [role=tab]')) t.setAttribute('aria-selected', String(t.dataset.tab === state.tab));
+    for (const t of document.querySelectorAll('#api-tabs [role=tab]')) {
+      const sel = t.dataset.tab === state.tab;
+      t.setAttribute('aria-selected', String(sel));
+      if (sel && t.id) $('api-code').setAttribute('aria-labelledby', t.id);
+    }
+    apiTablist?.sync();
     $('api-code').firstElementChild.textContent = code(state.tab);
   }
 
@@ -143,6 +149,7 @@
     const t = e.target.closest('[role=tab]');
     if (t) { state.tab = t.dataset.tab; drawCode(); }
   });
+  apiTablist = window.MolAstriaA11y?.bindTablist($('api-tabs'));
   for (const b of document.querySelectorAll('.api-copy')) {
     b.addEventListener('click', async () => {
       const text = $(b.dataset.copy).textContent;

@@ -156,8 +156,14 @@ curl -s ${PUBLIC}/v1/jobs/JOB_ID -H "Authorization: Bearer $MOLASTRIA_KEY"
 # what is left today
 curl -s ${PUBLIC}/v1/me -H "Authorization: Bearer $MOLASTRIA_KEY"`;
   }
+  let runTablist;
   function drawCode() {
-    for (const t of document.querySelectorAll('#run-tabs [role=tab]')) t.setAttribute('aria-selected', String(t.dataset.tab === state.tab));
+    for (const t of document.querySelectorAll('#run-tabs [role=tab]')) {
+      const sel = t.dataset.tab === state.tab;
+      t.setAttribute('aria-selected', String(sel));
+      if (sel && t.id) $('run-code').setAttribute('aria-labelledby', t.id);
+    }
+    runTablist?.sync();
     $('run-code').firstElementChild.textContent = code(state.tab);
   }
 
@@ -264,6 +270,7 @@ curl -s ${PUBLIC}/v1/me -H "Authorization: Bearer $MOLASTRIA_KEY"`;
     const t = e.target.closest('[role=tab]');
     if (t) { state.tab = t.dataset.tab; drawCode(); }
   });
+  runTablist = window.MolAstriaA11y?.bindTablist($('run-tabs'));
   document.addEventListener('chemhub:i18n', () => { drawJobs(); drawModels(); drawHealth(); drawUptime(); });
   drawJobs(); drawModels(); watch(); watchUptime();
   // A link to #compute lands here before the search results above have taken their place: go there again once they have.

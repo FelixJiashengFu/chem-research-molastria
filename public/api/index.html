@@ -41,13 +41,13 @@
   <p class="fine">跟着上面的搜索变，复制就能跑。</p>
   <div class="api-codehead">
     <div class="api-tabs" id="api-tabs" role="tablist" aria-label="示例语言">
-      <button type="button" role="tab" aria-selected="true" data-tab="js">JavaScript</button>
-      <button type="button" role="tab" aria-selected="false" data-tab="py">Python</button>
-      <button type="button" role="tab" aria-selected="false" data-tab="curl">curl</button>
+      <button type="button" role="tab" id="api-tab-js" aria-controls="api-code" aria-selected="true" data-tab="js">JavaScript</button>
+      <button type="button" role="tab" id="api-tab-py" aria-controls="api-code" aria-selected="false" data-tab="py">Python</button>
+      <button type="button" role="tab" id="api-tab-curl" aria-controls="api-code" aria-selected="false" data-tab="curl">curl</button>
     </div>
     <button type="button" class="btn api-copy" data-copy="api-code">复制代码</button>
   </div>
-  <pre class="api-code" id="api-code" translate="no" tabindex="0"><code></code></pre>
+  <pre class="api-code" id="api-code" role="tabpanel" aria-labelledby="api-tab-js" translate="no" tabindex="0"><code></code></pre>
 
   <h2 id="datasets">数据集</h2>
   <div class="api-sets" id="api-sets" aria-live="polite"><p class="muted">正在读取数据集列表…</p></div>
@@ -123,14 +123,14 @@
   <p class="fine">下面的代码跟着上面的选择变，key 从环境变量里读，不会写进代码。</p>
   <div class="api-codehead">
     <div class="api-tabs" id="run-tabs" role="tablist" aria-label="计算示例的语言">
-      <button type="button" role="tab" aria-selected="true" data-tab="client">molastria.py</button>
-      <button type="button" role="tab" aria-selected="false" data-tab="py">Python</button>
-      <button type="button" role="tab" aria-selected="false" data-tab="js">JavaScript</button>
-      <button type="button" role="tab" aria-selected="false" data-tab="curl">curl</button>
+      <button type="button" role="tab" id="run-tab-client" aria-controls="run-code" aria-selected="true" data-tab="client">molastria.py</button>
+      <button type="button" role="tab" id="run-tab-py" aria-controls="run-code" aria-selected="false" data-tab="py">Python</button>
+      <button type="button" role="tab" id="run-tab-js" aria-controls="run-code" aria-selected="false" data-tab="js">JavaScript</button>
+      <button type="button" role="tab" id="run-tab-curl" aria-controls="run-code" aria-selected="false" data-tab="curl">curl</button>
     </div>
     <button type="button" class="btn api-copy" data-copy="run-code">复制代码</button>
   </div>
-  <pre class="api-code" id="run-code" translate="no" tabindex="0"><code></code></pre>
+  <pre class="api-code" id="run-code" role="tabpanel" aria-labelledby="run-tab-client" translate="no" tabindex="0"><code></code></pre>
 
   <h3>接口</h3>
   <div class="api-table" tabindex="0" role="region" aria-label="计算接口列表"><table>
