@@ -887,6 +887,7 @@ class Service:
         self.backends, self.errors = {}, {}
         self.sella = ""
         self.phonopy = {}
+        self.phonon_prep = None
         self.metadata_ready = False
         self.loading = True
         self.lock = threading.Lock()
@@ -914,12 +915,33 @@ class Service:
         if lock is not None:
             with lock:
                 backend = self.backends.get("materials")
+                phonon_prep = getattr(self, "phonon_prep", None)
+                self.phonon_prep = None
         else:
             backend = self.backends.get("materials")
+            phonon_prep = getattr(self, "phonon_prep", None)
+            self.phonon_prep = None
         if backend is not None and hasattr(backend, "close"):
             backend.close()
+        if phonon_prep is not None and hasattr(phonon_prep, "close"):
+            phonon_prep.close()
         with self.save_lock:
             self.cache_store.close()
+
+    def _phonon_prep_worker(self):
+        lock = getattr(self, "lock", None)
+        if lock is not None:
+            with lock:
+                worker = getattr(self, "phonon_prep", None)
+                if worker is None:
+                    worker = pb.PhononPrepareWorker()
+                    self.phonon_prep = worker
+                return worker
+        worker = getattr(self, "phonon_prep", None)
+        if worker is None:
+            worker = pb.PhononPrepareWorker()
+            self.phonon_prep = worker
+        return worker
 
     def _get_backend(self, lane):
         lock = getattr(self, "lock", None)
@@ -1346,7 +1368,8 @@ class Service:
             read = [{**decb.finish({k: v for k, v in it.items() if k != "box"}, Chem), "box": it.get("box")} for it in seg["items"]]
             r = decb.page_result(int(seg.get("found", len(read))), read, (fmt, w, h), info, int(seg.get("dropped", 0)))
         elif job == "phon":
-            r = pb.run_phonon(prm, self.periodic_calculator(model), budget, MODELS[model]["name"], MODELS[model]["elements"])
+            r = pb.run_phonon(prm, self.periodic_calculator(model), budget, MODELS[model]["name"],
+                              MODELS[model]["elements"], prep=spec.get("prep"))
         elif job == "crystal":
             budget.progress(0, 1, MODELS[model]["name"])
             backend = self._get_backend("materials")
@@ -1520,12 +1543,8 @@ class Service:
         elif job == "phon":
             if body.get("charge") not in (None, "", 0) or body.get("spin") not in (None, "", 1):
                 raise BadRequest("phon takes a neutral crystal: no charge or spin")
-            try:
-                prep = pb.prepare_isolated(params, m["elements"])
-            except pb.PhononError as e:
-                raise BadRequest(str(e)) from None
             crystal = params.get("preset") or hashlib.sha256((params["format"] + "\n" + params["structure"]).encode()).hexdigest()
-            spec.update(charge=0, spin=None, input=f"crystal:{crystal}:{prep['n_supercell']}:{prep['n_displacements']}")
+            spec.update(charge=0, spin=None, input=f"crystal:{crystal}")
         elif job == "adsgen":
             spec.update(charge=0, spin=None, input=dc.key(params))
         elif job == "crystal":
@@ -1699,6 +1718,19 @@ class Service:
         if job == "crystal":  # avoid storing large structure strings again in the SQLite index
             key = "crystal:v1:" + hashlib.sha256(key.encode()).hexdigest()
         lane = m["lane"]
+        if job == "phon":
+            with self.lock:
+                cached = self.cache.get(key)
+                if cached is not None and self.fake == (cached.get("fake") is True):
+                    self.cache.move_to_end(key)
+                    return 200, {"status": "done", "cached": True, "result": cached}
+                for jid, v in self.jobs.items():  # the same job already waiting or running
+                    if v["key"] == key and v["status"] in ("queued", "running"):
+                        return 202, self.view(jid)
+            try:
+                spec["prep"] = self._phonon_prep_worker().prepare(spec["params"], m["elements"])
+            except pb.PhononError as e:
+                return 400, {"error": str(e)}
         with self.lock:
             cached = self.cache.get(key)
             if cached is not None and self.fake == (cached.get("fake") is True):

@@ -2656,6 +2656,77 @@ check('network: the searched term is the centre, suggestions complete, clicking 
   await finish(en);
 });
 
+check('network: rAF loop stops when settled, off screen, or in reduced motion', async () => {
+  const p = await open({
+    init: () => {
+      window.__netRafCount = 0;
+      const orig = window.requestAnimationFrame.bind(window);
+      window.requestAnimationFrame = (cb) => {
+        window.__netRafCount++;
+        return orig(cb);
+      };
+    },
+  });
+  await go(p, '/hub/network.html?q=Shermo');
+  await p.waitForFunction(() => window.MolAstriaNetView?.current().center?.name === 'Shermo');
+  await p.waitForFunction(() => window.MolAstriaNetView.settled(), null, { timeout: 15000 });
+  // Wait for final alpha decay and visual transitions to finish cleanly, then verify 0 idle frames.
+  await p.waitForFunction(() => {
+    const now = performance.now();
+    if (!window.__idleCheck || window.__idleCheck.count !== window.__netRafCount) {
+      window.__idleCheck = { count: window.__netRafCount, since: now };
+      return false;
+    }
+    return now - window.__idleCheck.since >= 300;
+  }, null, { polling: 50, timeout: 15000 });
+  const beforeIdle = await p.evaluate(() => window.__netRafCount);
+  await p.waitForTimeout(450);
+  const afterIdle = await p.evaluate(() => window.__netRafCount);
+  assert.equal(afterIdle - beforeIdle, 0, 'idle rAF count should stay zero after settling');
+
+  // Moving the pointer over empty canvas while settled should not wake the loop.
+  const emptyPt = await p.evaluate(() => {
+    const r = document.getElementById('graph').getBoundingClientRect();
+    return { x: r.left + 8, y: r.top + 8 };
+  });
+  await p.mouse.move(emptyPt.x, emptyPt.y);
+  await p.mouse.move(emptyPt.x + 6, emptyPt.y + 6);
+  await p.waitForTimeout(250);
+  assert.equal(await p.evaluate(() => window.__netRafCount), afterIdle, 'pointermove over empty canvas should not wake rAF');
+
+  // Scrolling #graph off screen pauses an active relayout animation immediately.
+  await p.click('#relayoutBtn');
+  await p.waitForFunction((prev) => window.__netRafCount > prev + 2, afterIdle, { polling: 50 });
+  await p.locator('#directory').scrollIntoViewIfNeeded();
+  await p.waitForTimeout(150);
+  const offStart = await p.evaluate(() => window.__netRafCount);
+  await p.waitForTimeout(450);
+  const offEnd = await p.evaluate(() => window.__netRafCount);
+  assert.equal(offEnd - offStart, 0, 'rAF count should stay zero when #graph is scrolled off screen');
+
+  // Scrolling back into view resumes rendering; runtime molastria:motion reduced: true stops it.
+  await p.locator('#graph').scrollIntoViewIfNeeded();
+  await p.waitForFunction((prev) => window.__netRafCount > prev, offEnd, { polling: 50 });
+  await p.click('#relayoutBtn');
+  await p.evaluate(() => window.dispatchEvent(new CustomEvent('molastria:motion', { detail: { reduced: true } })));
+  assert.equal(await p.evaluate(() => window.MolAstriaNetView.settled()), true, 'reduced motion should settle immediately');
+  await p.waitForTimeout(150);
+  const redStart = await p.evaluate(() => window.__netRafCount);
+  await p.waitForTimeout(450);
+  const redEnd = await p.evaluate(() => window.__netRafCount);
+  assert.equal(redEnd - redStart, 0, 'rAF count should stay zero after molastria:motion reduced: true');
+
+  // Clicking relayout in reduced-motion mode settles synchronously and draws at most one static frame.
+  await p.click('#relayoutBtn');
+  assert.equal(await p.evaluate(() => window.MolAstriaNetView.settled()), true, 'relayout in reduced motion should settle immediately');
+  await p.waitForTimeout(150);
+  const redRelayoutStart = await p.evaluate(() => window.__netRafCount);
+  await p.waitForTimeout(450);
+  const redRelayoutEnd = await p.evaluate(() => window.__netRafCount);
+  assert.equal(redRelayoutEnd - redRelayoutStart, 0, 'relayout in reduced motion should not run a perpetual rAF loop');
+  await finish(p);
+});
+
 check('network: a word the term table does not know is kept on this device, reported once anonymously, can be removed, copied out and turned off; the admin sees the site-wide list', async () => {
   const p = await open({ permissions: ['clipboard-read', 'clipboard-write'] });
   const reports = [], outside = [];

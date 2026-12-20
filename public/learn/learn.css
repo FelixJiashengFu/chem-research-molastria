@@ -366,7 +366,7 @@ fieldset{margin:0;padding:0;border:0;min-width:0}
 }
 @media (prefers-reduced-motion:reduce){
   html{scroll-behavior:auto}
-  .ln-spin{animation-duration:2.4s}
+  .ln-spin{animation:none}
   .ln-mic[aria-pressed=true]{animation:none}
   .ln-prog>span{transition:none}
 }
