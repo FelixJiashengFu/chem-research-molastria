@@ -184,3 +184,35 @@ test('顶栏、SEO 和站点地图接上了', () => {
   assert.match(read(DIR + 'index.html'), /data-section="group"/);
   assert.match(read(DIR + 'index.html'), /gt-models\.js[\s\S]*gt-demos\.js[\s\S]*gt\.js/);
 });
+
+test('第二章：flowSVG 使用 role="group" 与双语 aria-label，不用 role="img" 包裹可交互节点', () => {
+  const noopCtx = new Proxy({}, { get: () => () => ({ addColorStop() {} }) });
+  for (const [lang, expectedLabel] of [['zh', '点群判定流程图'], ['en', 'Point-group flow chart']]) {
+    const s = { window: {} };
+    vm.runInNewContext(read(DIR + 'gt-models.js') + '\n' + read(DIR + 'gt-demos.js'), s);
+    const DEMOS = {};
+    const K = {
+      L: (zh, en) => (lang === 'en' ? en : zh),
+      en: lang === 'en',
+      esc: (v) => String(v),
+      fix: (v, d = 2) => Number(v).toFixed(d),
+      fmt: (v) => String(v),
+      fit: () => ({ ctx: noopCtx, w: 320, h: 240 }),
+      font: () => '12px sans-serif',
+      plot() {},
+      lin() {},
+    };
+    s.window.MOLASTRIA_GROUP_DEMOS(K, DEMOS);
+    const state = { ...DEMOS.flow.state(), mol: 'chbrcl', t: 0, all: false, redraw() {} };
+    DEMOS.flow.changed(state, '');
+    const cv = { classList: { add() {} }, dataset: {} };
+    const box = { dataset: {}, innerHTML: '', querySelectorAll: () => [] };
+    DEMOS.flow.draw(state, [cv, box], { gold: '#d4a017', line: '#888', muted: '#666', ink: '#111', accent: '#2a9d8f', surface: '#fff', paper: '#fff' });
+    const svgTag = box.innerHTML.match(/<svg\b[^>]*\bclass=["']gt-flow["'][^>]*>/)?.[0];
+    assert.ok(svgTag, `${lang}: flowSVG renders <svg class="gt-flow">`);
+    assert.match(svgTag, /\brole=["']group["']/, `${lang}: flowSVG uses role="group"`);
+    assert.doesNotMatch(svgTag, /\brole=["']img["']/, `${lang}: flowSVG does not use role="img"`);
+    assert.ok(svgTag.includes(`aria-label="${expectedLabel}"`), `${lang}: flowSVG keeps aria-label="${expectedLabel}"`);
+    assert.match(box.innerHTML, /<g\b[^>]*\bclass=["']gt-node is-on["'][^>]*\btabindex=["']0["']/, `${lang}: flowSVG renders focusable active nodes`);
+  }
+});
