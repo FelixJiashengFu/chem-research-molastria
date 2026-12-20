@@ -7,6 +7,7 @@
    - bindFieldError / clearFieldErrors：表单字段错误绑定 aria-invalid 与 aria-describedby（ARIA21 / ARIA1，满足 WCAG 3.3.1 Error Identification）。
    - labeledField：为表单控件提供持久可见的 <label> 并通过 for/id 绑定（WCAG 3.3.2 / H44 / G131）。
    - preserveFocus / createFocusAnchor：在动态 innerHTML 重绘（含异步重试流程）中保留或按序恢复键盘焦点，防止焦点掉回 document.body（满足 WCAG 2.4.3 Focus Order 与 2.4.7 Focus Visible）。
+   - motionControl：统一的减少动态效果状态解析与暂停/继续动画按钮（监听 molastria:motion、storage 与 prefers-reduced-motion，满足 WCAG 2.2 SC 2.2.2、4.1.2 与 4.1.3）。
    零外部依赖；按 document.documentElement.lang === 'en' 区分中英文，不依赖 i18n.js。 */
 (function () {
   'use strict';
@@ -411,6 +412,190 @@
   }
 
   /**
+   * 统一的动画暂停/继续控制器：解析 data-motion、localStorage['molastria-motion'] 与 prefers-reduced-motion，
+   * 订阅 molastria:motion、跨标签页 storage 与媒体查询变化，并提供双语 aria-pressed 按钮与 polite 状态播报。
+   */
+  function motionControl(opts = {}) {
+    const pauseLabel = opts.pauseLabel || ['暂停动画', 'Pause animation'];
+    const playLabel = opts.playLabel || ['继续动画', 'Play animation'];
+    const pausedStatus = opts.pausedStatus || ['动画已暂停', 'Animation paused'];
+    const playingStatus = opts.playingStatus || ['动画已继续', 'Animation playing'];
+    const onChange = typeof opts.onChange === 'function' ? opts.onChange : null;
+
+    const motionMQ = typeof window.matchMedia === 'function'
+      ? window.matchMedia('(prefers-reduced-motion: reduce)')
+      : null;
+
+    const readStoredMotion = () => {
+      try {
+        return localStorage.getItem('molastria-motion');
+      } catch {
+        return null;
+      }
+    };
+
+    const resolveReduced = () => {
+      const ds = document.documentElement?.dataset?.motion;
+      if (ds === 'off') return true;
+      if (ds === 'on') return false;
+      const stored = readStoredMotion();
+      if (stored === 'off') return true;
+      if (stored === 'on') return false;
+      return !!(motionMQ && motionMQ.matches);
+    };
+
+    let reduced = resolveReduced();
+    let userOverride = null;
+    let paused = typeof opts.initialPaused === 'boolean' ? opts.initialPaused : reduced;
+
+    const btn = h('button', {
+      type: 'button',
+      class: ['mw-motion-btn', opts.className || ''].filter(Boolean).join(' '),
+      'data-mw-motion': '1',
+      'aria-pressed': String(paused),
+      text: pickLabel(paused ? playLabel : pauseLabel),
+    });
+    if (opts.id) btn.id = opts.id;
+
+    let ownedStatus = false;
+    let statusEl = opts.statusEl || null;
+    const announceFn = typeof opts.announce === 'function' ? opts.announce : null;
+
+    const ensureStatusEl = () => {
+      if (statusEl && statusEl.isConnected) return statusEl;
+      if (!statusEl) {
+        statusEl = h('span', {
+          class: 'mw-sr-only mw-motion-status',
+          role: 'status',
+          'aria-live': 'polite',
+          'aria-atomic': 'true',
+        });
+        statusEl.style.cssText = 'position:fixed;width:1px;height:1px;padding:0;margin:-1px;overflow:hidden;clip:rect(0,0,0,0);clip-path:inset(50%);white-space:nowrap;border:0;pointer-events:none';
+        ownedStatus = true;
+      }
+      if (!statusEl.isConnected) {
+        const host = opts.statusContainer || opts.container || btn.parentElement || document.body;
+        if (host) host.append(statusEl);
+      }
+      return statusEl;
+    };
+
+    const announceState = (isPaused) => {
+      const msg = pickLabel(isPaused ? pausedStatus : playingStatus);
+      if (announceFn) {
+        announceFn(msg);
+        return;
+      }
+      const el = ensureStatusEl();
+      if (el) el.textContent = msg;
+    };
+
+    const getState = () => ({
+      paused,
+      running: !paused,
+      reduced,
+      userOverride,
+    });
+
+    const syncButton = () => {
+      btn.setAttribute('aria-pressed', String(paused));
+      btn.textContent = pickLabel(paused ? playLabel : pauseLabel);
+    };
+
+    const notify = (source) => {
+      syncButton();
+      if (onChange) onChange({ ...getState(), source });
+    };
+
+    const setPaused = (next, { user = true, announce: shouldAnnounce = user } = {}) => {
+      const val = !!next;
+      if (user) userOverride = val;
+      const changed = val !== paused;
+      paused = val;
+      if (changed || user) {
+        notify(user ? 'user' : 'api');
+        if (shouldAnnounce) announceState(paused);
+      } else {
+        syncButton();
+      }
+      return paused;
+    };
+
+    const toggle = () => setPaused(!paused, { user: true, announce: true });
+
+    btn.addEventListener('click', () => {
+      toggle();
+    });
+
+    const applyPref = (nextReduced, source) => {
+      reduced = !!nextReduced;
+      if (userOverride !== null) return;
+      const changed = paused !== reduced;
+      paused = reduced;
+      syncButton();
+      if (changed && onChange) onChange({ ...getState(), source });
+    };
+
+    const onMotionEvent = (e) => {
+      let nextReduced;
+      if (typeof e?.detail?.reduced === 'boolean') nextReduced = e.detail.reduced;
+      else if (typeof e?.detail?.on === 'boolean') nextReduced = !e.detail.on;
+      else nextReduced = resolveReduced();
+      applyPref(nextReduced, 'event');
+    };
+
+    const onStorage = (e) => {
+      if (e && e.key !== null && e.key !== 'molastria-motion') return;
+      const v = e && e.key === 'molastria-motion' ? e.newValue : readStoredMotion();
+      const nextReduced = v === 'off' ? true : v === 'on' ? false : !!(motionMQ && motionMQ.matches);
+      applyPref(nextReduced, 'storage');
+    };
+
+    const onMQ = () => {
+      const stored = readStoredMotion();
+      if (stored === 'off' || stored === 'on') return;
+      if (document.documentElement?.dataset?.motion === 'off') return;
+      applyPref(!!(motionMQ && motionMQ.matches), 'media');
+    };
+
+    window.addEventListener('molastria:motion', onMotionEvent);
+    window.addEventListener('storage', onStorage);
+    motionMQ?.addEventListener?.('change', onMQ);
+
+    if (opts.container) {
+      opts.container.append(btn);
+      if (!announceFn) ensureStatusEl();
+    } else if (!announceFn && opts.statusEl) {
+      statusEl = opts.statusEl;
+    }
+
+    return {
+      button: btn,
+      get statusEl() {
+        return announceFn ? null : ensureStatusEl();
+      },
+      isPaused: () => paused,
+      isReduced: () => reduced,
+      getUserOverride: () => userOverride,
+      getState,
+      setPaused,
+      toggle,
+      clearOverride() {
+        userOverride = null;
+        applyPref(resolveReduced(), 'reset');
+      },
+      sync: syncButton,
+      destroy() {
+        window.removeEventListener('molastria:motion', onMotionEvent);
+        window.removeEventListener('storage', onStorage);
+        motionMQ?.removeEventListener?.('change', onMQ);
+        btn.remove();
+        if (ownedStatus && statusEl) statusEl.remove();
+      },
+    };
+  }
+
+  /**
    * 为交互画布或 SVG 视图提供键盘控制、单点按钮栏和 polite 状态读数。
    * 多次对同一个 target 调用时幂等更新回调与状态，不会重复插入工具栏或事件监听。
    */
@@ -459,6 +644,23 @@
       statusEl.textContent = pickLabel(msg);
     };
 
+    let motionCtl = null;
+    let ownsMotion = false;
+    if (cur.motion) {
+      if (cur.motion.button && typeof cur.motion.toggle === 'function') {
+        motionCtl = cur.motion;
+        motionCtl.button.classList.add('mw-canvas-btn');
+      } else {
+        const mOpts = typeof cur.motion === 'object' ? cur.motion : {};
+        motionCtl = motionControl({
+          ...mOpts,
+          className: ['mw-canvas-btn', mOpts.className || ''].filter(Boolean).join(' '),
+          announce: typeof mOpts.announce === 'function' ? mOpts.announce : announce,
+        });
+        ownsMotion = true;
+      }
+    }
+
     const runAction = (fn, e) => {
       if (typeof fn !== 'function') return;
       const res = fn(e, ctl);
@@ -498,6 +700,10 @@
     };
 
     const makeBtn = (item) => {
+      if (item.el) {
+        if (item.id) buttonsById.set(item.id, item.el);
+        return item.el;
+      }
       const btn = h('button', {
         type: 'button',
         class: ['mw-canvas-btn', item.push ? 'mw-push' : '', item.className || ''].filter(Boolean).join(' '),
@@ -514,7 +720,14 @@
     const renderButtons = (o) => {
       buttonsById.clear();
       toolbar.replaceChildren();
-      const rows = Array.isArray(o.rows) ? o.rows : buildDefaultRows(o);
+      const rows = Array.isArray(o.rows) ? o.rows.map((r) => (Array.isArray(r) ? [...r] : [r])) : buildDefaultRows(o);
+      if (motionCtl) {
+        const hasMotionSlot = rows.some((row) => row.some((item) => item && (item.id === 'motion' || item.el === motionCtl.button)));
+        if (!hasMotionSlot) {
+          if (rows.length) rows[rows.length - 1].push({ id: 'motion', el: motionCtl.button });
+          else rows.push([{ id: 'motion', el: motionCtl.button }]);
+        }
+      }
       for (const rowSpec of rows) {
         const rowEl = h('div', { class: 'mw-canvas-row' });
         const items = Array.isArray(rowSpec) ? rowSpec : [rowSpec];
@@ -581,10 +794,12 @@
       wrap,
       toolbar,
       statusEl,
+      motion: motionCtl,
       announce,
       getButton: (id) => buttonsById.get(id) || null,
       setPressed(activeId) {
         for (const [id, btn] of buttonsById.entries()) {
+          if (id === 'motion' || btn.dataset.mwMotion === '1') continue;
           if (btn.hasAttribute('aria-pressed')) btn.setAttribute('aria-pressed', String(id === activeId));
         }
       },
@@ -599,6 +814,7 @@
       },
       destroy() {
         target.removeEventListener('keydown', onKeyDown);
+        if (ownsMotion && motionCtl) motionCtl.destroy();
         delete target.dataset.mwCanvas;
         delete target._mwCanvasCtl;
         wrap.remove();
@@ -1016,6 +1232,7 @@
     radioGroup,
     radioGroupHTML,
     canvasControls,
+    motionControl,
     semanticAction,
     announce,
     setStatus,
