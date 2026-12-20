@@ -148,10 +148,16 @@
   });
   ['in-charge', 'in-mult', 'in-name'].forEach((id) => $(id).addEventListener('input', render));
   ['in-method', 'in-basis', 'in-task', 'in-water', 'in-d3'].forEach((id) => $(id).addEventListener('change', render));
-  $('in-copy').addEventListener('click', async () => {
-    const b = $('in-copy');
-    try { await navigator.clipboard.writeText(current.text); b.textContent = tr('已复制'); } catch { b.textContent = tr('复制失败'); }
-    setTimeout(() => { b.textContent = tr('复制'); }, 1500);
+  $('in-copy').addEventListener('click', () => {
+    const isEn = document.documentElement.lang === 'en';
+    window.MolAstriaWidgets?.copyWithStatus(current.text, {
+      button: $('in-copy'),
+      copiedLabel: tr('已复制'),
+      errorLabel: tr('复制失败'),
+      announceSuccess: isEn ? 'Input file copied to clipboard' : '输入文件已复制到剪贴板',
+      announceError: isEn ? 'Copy failed. Please select and copy manually.' : '复制失败，请手动选中复制。',
+      delay: 1500,
+    });
   });
   $('in-save').addEventListener('click', () => {
     const a = document.createElement('a');

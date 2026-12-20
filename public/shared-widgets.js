@@ -646,7 +646,7 @@
     return el;
   }
 
-  const { announce, setStatus } = window.MolAstriaWidgets || {};
+  const { announce, setStatus, copyWithStatus } = window.MolAstriaWidgets || {};
   // ── 表单错误绑定（ARIA21 aria-invalid / ARIA1 aria-describedby）──────────
   let errIdSeq = 0;
   const fieldErrorState = new WeakMap();
@@ -1019,6 +1019,7 @@
     semanticAction,
     announce,
     setStatus,
+    copyWithStatus,
     bindFieldError,
     clearFieldErrors,
     preserveFocus,

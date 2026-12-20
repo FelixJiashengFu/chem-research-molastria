@@ -109,10 +109,15 @@
     a.download = name; document.body.append(a); a.click(); a.remove();
     setTimeout(() => URL.revokeObjectURL(a.href), 1000);
   };
-  $('qc-copy').addEventListener('click', async () => {
-    const b = $('qc-copy');
-    try { await navigator.clipboard.writeText($('qc-script').textContent); b.textContent = tr('已复制'); } catch { b.textContent = tr('复制失败'); }
-    setTimeout(() => { b.textContent = tr('复制'); }, 1500);
+  $('qc-copy').addEventListener('click', () => {
+    window.MolAstriaWidgets?.copyWithStatus($('qc-script').textContent, {
+      button: $('qc-copy'),
+      copiedLabel: tr('已复制'),
+      errorLabel: tr('复制失败'),
+      announceSuccess: en() ? 'Script copied to clipboard' : '脚本已复制到剪贴板',
+      announceError: en() ? 'Copy failed. Please select and copy manually.' : '复制失败，请手动选中复制。',
+      delay: 1500,
+    });
   });
   $('qc-save').addEventListener('click', () => download($('qc-script').textContent, `quacc_${S.recipe}.py`, 'text/x-python'));
   $('qc-csv').addEventListener('click', () => last && download(Q.csv(last, lastNames), `quacc_${last.recipe || 'slabs'}.csv`, 'text/csv'));

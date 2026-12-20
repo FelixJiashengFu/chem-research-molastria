@@ -111,5 +111,107 @@
     announce(trimmed, { politeness, debounce: opts.debounce, key: opts.key });
   }
 
-  window.MolAstriaWidgets = { ...window.MolAstriaWidgets, announce, setStatus };
+  const copyButtonState = new WeakMap();
+
+  function isEnglishPage() {
+    return typeof document !== 'undefined' && document.documentElement?.lang === 'en';
+  }
+
+  function getCopyTextTarget(button) {
+    if (
+      button &&
+      button.childElementCount === 1 &&
+      button.firstElementChild &&
+      button.firstElementChild.tagName === 'SPAN' &&
+      button.textContent === button.firstElementChild.textContent
+    ) {
+      return button.firstElementChild;
+    }
+    return button;
+  }
+
+  /**
+   * 复制文本到剪贴板，更新按钮提示文字并通过持久化实时区域播报状态（成功 ARIA22 polite / 失败 ARIA19 assertive）。
+   * 不移动键盘焦点，也不改变按钮 DOM 结构；快速连点时保留原始空闲文案并重置计时器。
+   */
+  async function copyWithStatus(text, options = {}) {
+    const opts = options || {};
+    const en = isEnglishPage();
+    const button = opts.button || null;
+    const copiedLabel = opts.copiedLabel != null ? String(opts.copiedLabel) : (en ? 'Copied' : '已复制');
+    const errorLabel = opts.errorLabel != null ? String(opts.errorLabel) : (en ? 'Copy failed' : '复制失败');
+    const announceSuccess = opts.announceSuccess != null
+      ? String(opts.announceSuccess)
+      : (en ? 'Copied to clipboard' : '已复制到剪贴板');
+    const announceError = opts.announceError != null
+      ? String(opts.announceError)
+      : (en ? 'Copy failed. Please select and copy manually.' : '复制失败，请手动选中复制。');
+    const rawDelay = opts.delay == null ? 1500 : Number(opts.delay);
+    const delay = Number.isFinite(rawDelay) && rawDelay >= 0 ? rawDelay : 1500;
+    const doneAttr = Boolean(opts.doneAttr);
+
+    let state = null;
+    let seq = 0;
+    if (button) {
+      state = copyButtonState.get(button);
+      if (state) {
+        if (state.timer) {
+          clearTimeout(state.timer);
+          state.timer = 0;
+        }
+        if (opts.idleLabel != null) state.idleText = String(opts.idleLabel);
+      } else {
+        const textTarget = getCopyTextTarget(button);
+        state = {
+          timer: 0,
+          seq: 0,
+          textTarget,
+          idleText: opts.idleLabel != null ? String(opts.idleLabel) : textTarget.textContent,
+        };
+        copyButtonState.set(button, state);
+      }
+      seq = ++state.seq;
+    }
+
+    const applyButtonFeedback = (label, ok) => {
+      if (!button || !state || state.seq !== seq) return;
+      if (state.timer) {
+        clearTimeout(state.timer);
+        state.timer = 0;
+      }
+      state.textTarget.textContent = label;
+      if (doneAttr && button.dataset) {
+        if (ok) button.dataset.done = '1';
+        else delete button.dataset.done;
+      }
+      state.timer = setTimeout(() => {
+        if (state.seq !== seq) return;
+        state.timer = 0;
+        state.textTarget.textContent = state.idleText;
+        if (doneAttr && button.dataset) delete button.dataset.done;
+        copyButtonState.delete(button);
+      }, delay);
+    };
+
+    const payload = text == null ? '' : String(text);
+    try {
+      const clip = typeof navigator !== 'undefined' ? navigator.clipboard : null;
+      if (!clip || typeof clip.writeText !== 'function') {
+        throw new Error('Clipboard API unavailable');
+      }
+      await clip.writeText(payload);
+      applyButtonFeedback(copiedLabel, true);
+      announce(announceSuccess, { politeness: 'polite' });
+      return true;
+    } catch (err) {
+      if (typeof opts.onError === 'function') {
+        try { opts.onError(err); } catch { /* ignore fallback errors */ }
+      }
+      applyButtonFeedback(errorLabel, false);
+      announce(announceError, { politeness: 'assertive' });
+      return false;
+    }
+  }
+
+  window.MolAstriaWidgets = { ...window.MolAstriaWidgets, announce, setStatus, copyWithStatus };
 })();

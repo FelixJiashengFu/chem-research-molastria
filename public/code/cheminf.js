@@ -179,10 +179,16 @@
     $('ci-pywrap').hidden = !open;
     if (open) pyFill();
   });
-  $('ci-pycopy').addEventListener('click', async () => {
-    try { await navigator.clipboard.writeText($('ci-pycode').textContent); $('ci-pycopy').textContent = tr('已复制'); }
-    catch { $('ci-pycopy').textContent = tr('复制失败，请手动选中'); }
-    setTimeout(() => { $('ci-pycopy').textContent = tr('复制脚本'); }, 1600);
+  $('ci-pycopy').addEventListener('click', () => {
+    const isEn = document.documentElement.lang === 'en';
+    window.MolAstriaWidgets?.copyWithStatus($('ci-pycode').textContent, {
+      button: $('ci-pycopy'),
+      copiedLabel: tr('已复制'),
+      errorLabel: tr('复制失败，请手动选中'),
+      announceSuccess: isEn ? 'Script copied to clipboard' : '脚本已复制到剪贴板',
+      announceError: isEn ? 'Copy failed. Please select and copy manually.' : '复制失败，请手动选中复制。',
+      delay: 1600,
+    });
   });
   // ── 按结构搜 PubChem ──
   const ssQ = $('ss-q'), ssMode = $('ss-mode'), ssTh = $('ss-th');
