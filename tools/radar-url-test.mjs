@@ -469,7 +469,7 @@ test('app.js safeHttpUrl, safeOutputUrl, card(), jobCard(), renderSide(), and re
     pdfUrl: "javascript:void('pdf')",
   });
   assert.ok(!/href=/i.test(badCard), 'card() with malicious url and pdfUrl must not emit any href');
-  assert.ok(badCard.includes('<h3 class="title" lang="en">Poisoned Title</h3>'), 'card() should render plain title text when url is invalid');
+  assert.match(badCard, /<h3 class="title" id="pt-\d+" lang="en">Poisoned Title<\/h3>/, 'card() should render plain title text when url is invalid');
 
   // card() with valid URLs
   const goodCard = app.card({

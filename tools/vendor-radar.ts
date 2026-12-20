@@ -10,7 +10,6 @@ import { fileURLToPath } from "node:url";
 const repo = fileURLToPath(new URL("../", import.meta.url));
 const site = `${Deno.args[0] ?? `${repo}../PreprintRadar`}/site/`;
 const out = `${repo}public/radar/app/`;
-await Deno.mkdir(`${out}assets`, { recursive: true });
 
 /** Each rule inside @media (prefers-color-scheme: dark) twice: forced by data-theme=dark, and automatic unless data-theme=light. */
 function themeable(css: string) {
@@ -31,7 +30,7 @@ function themeable(css: string) {
   return res + css.slice(i);
 }
 
-let css = await Deno.readTextFile(`${site}style.css`);
+let css = (await Deno.readTextFile(`${site}style.css`)).replace(/\r\n/g, "\n");
 const autoRules = css.split("@media (prefers-color-scheme: dark)").length - 1;
 css = themeable(css);
 // MolAstria WCAG 2.2 accessibility patches: control-border tokens, focus-ring token, :focus-visible (including .switch), 320px reflow, and reduced motion.
@@ -132,17 +131,18 @@ css = css.trimEnd() + `\n
 :root[data-motion="off"] .job .bar span { transition: none; }
 .sr-only { position: absolute; width: 1px; height: 1px; padding: 0; margin: -1px; overflow: hidden; clip: rect(0, 0, 0, 0); clip-path: inset(50%); white-space: nowrap; border: 0; }
 `;
-await Deno.writeTextFile(`${out}style.css`, `/* Copied from PreprintRadar by tools/vendor-radar.ts; dark rules also follow MolAstria's data-theme. */\n${css}`);
 
 // The per-source colours are written into a <style> at run time with the same media query.
-let app = await Deno.readTextFile(`${site}app.js`);
+let app = (await Deno.readTextFile(`${site}app.js`)).replace(/\r\n/g, "\n");
 const SRC_DARK = "`@media (prefers-color-scheme: dark){${sources().map((s) => `.src.${s.id}{--c:${s.dark}}`).join(\"\")}}`";
 if (!app.includes(SRC_DARK)) throw new Error("app.js: the source-colour rule changed; update tools/vendor-radar.ts");
 app = app.replace(SRC_DARK, "sources().map((s) => `:root[data-theme=\"dark\"] .src.${s.id}{--c:${s.dark}}`).join(\"\") +\n    `@media (prefers-color-scheme: dark){${sources().map((s) => `:root:not([data-theme=\"light\"]) .src.${s.id}{--c:${s.dark}}`).join(\"\")}}`");
 // A parsed query reads "a 且 b 或 c"; on the English site show the operators in English.
 const OPS = 'const ops = (s) => document.documentElement.lang === "en" ? String(s).replace(/ 且 /g, " AND ").replace(/ 或 /g, " OR ").replace(/(^|[\\s(])非 /g, "$1NOT ") : s;\n';
 app = app.replaceAll("esc(s.interpreted)", "esc(ops(s.interpreted))").replaceAll("esc(t.interpreted)", "esc(ops(t.interpreted))").replaceAll("${r.interpreted}", "${ops(r.interpreted)}");
-app = app.replace(/^(async function api\()/m, `${OPS}$1`);
+// Use callbacks for source text so JS replacement tokens like $1 and $$ remain literal.
+if (!/^async function api\(/m.test(app)) throw new Error("app.js: api() hook changed; update tools/vendor-radar.ts");
+app = app.replace(/^async function api\(/m, (match) => OPS + match);
 // "收藏" is both the Save button and the list's name; call the list 我的收藏 so English can say Save / My saved papers.
 app = app.replace('["saved", "star", "收藏"]', '["saved", "star", "我的收藏"]').replace("<h1>收藏</h1>", "<h1>我的收藏</h1>");
 // Route toast() through MolAstria shared live regions (public/shared-live.js) with a local ARIA fallback.
@@ -168,6 +168,151 @@ const TOAST_PATCHED = `function toast(msg, err = false) {
 }`;
 if (!app.includes(TOAST_ORIG)) throw new Error("app.js: toast() implementation changed; update tools/vendor-radar.ts");
 app = app.replace(TOAST_ORIG, TOAST_PATCHED);
+// Keep the upstream state refresh body, but serialize requests and pause background timers.
+const pollPatches: Array<[string, string]> = [
+  [
+    `let pollTimer = 0;
+let booted = false; // the first poll only learns the current state
+async function poll() {
+  clearTimeout(pollTimer);
+`,
+    `let pollTimer = 0;
+let pollInFlight = null;
+let pollQueued = false;
+let pollQueuedPromise = null;
+let pollQueuedResolve = null;
+let pollGen = 0;
+let booted = false; // the first poll only learns the current state
+
+function clearPollTimer() {
+  if (pollTimer) {
+    clearTimeout(pollTimer);
+    pollTimer = 0;
+  }
+}
+
+async function runPollOnce() {
+`,
+  ],
+  [
+    `
+  const busy = state.app?.running || state.app?.jobs.some((j) => !["done", "error"].includes(j.status));
+  pollTimer = setTimeout(poll, busy ? 1000 : 4000);
+}`,
+    `
+}
+
+function poll() {
+  clearPollTimer();
+  if (pollInFlight) {
+    pollQueued = true;
+    if (!pollQueuedPromise) {
+      pollQueuedPromise = new Promise((resolve) => {
+        pollQueuedResolve = resolve;
+      });
+    }
+    return pollQueuedPromise;
+  }
+  const gen = pollGen;
+  const run = (async () => {
+    let currentGen = gen;
+    try {
+      await runPollOnce();
+      while (pollQueued) {
+        pollQueued = false;
+        const resolveQueued = pollQueuedResolve;
+        pollQueuedPromise = null;
+        pollQueuedResolve = null;
+        currentGen = pollGen;
+        try {
+          await runPollOnce();
+        } finally {
+          resolveQueued?.();
+        }
+      }
+    } finally {
+      pollInFlight = null;
+      if (pollQueuedResolve) {
+        const resolveQueued = pollQueuedResolve;
+        pollQueuedPromise = null;
+        pollQueuedResolve = null;
+        pollQueued = false;
+        resolveQueued();
+      }
+      clearPollTimer();
+      if (!document.hidden && !pollQueued && currentGen === pollGen) {
+        const busy = state.app?.running || state.app?.jobs?.some((j) => !["done", "error"].includes(j.status));
+        pollTimer = setTimeout(poll, busy ? 1000 : 4000);
+      }
+    }
+  })();
+  pollInFlight = run;
+  return run;
+}
+
+document.addEventListener("visibilitychange", () => {
+  if (document.hidden) {
+    pollGen++;
+    clearPollTimer();
+  } else {
+    poll();
+  }
+});`,
+  ],
+];
+for (const [before, after] of pollPatches) {
+  if (!app.includes(before)) throw new Error("app.js: polling loop changed; update tools/vendor-radar.ts");
+  app = app.replace(before, () => after);
+}
+// Requests may finish out of order when a user changes filters or starts a second search.
+const requestPatches: Array<[string, string]> = [
+  [
+    "async function loadFeed(more) {",
+    `let feedRequest = 0;
+async function loadFeed(more) {
+  const request = ++feedRequest;`,
+  ],
+  [
+    "  state.feedOffset += data.batches.length;",
+    `  if (request !== feedRequest || feed !== $("#feed")) return;
+  state.feedOffset += data.batches.length;`,
+  ],
+  [
+    `async function doSearch(page) {
+  const s = state.search;
+  if (page === 0) {`,
+    `let searchRequest = 0;
+async function doSearch(page) {
+  const request = ++searchRequest;
+  const s = state.search;
+  if (page === 0) {
+    Object.assign(s, { page: 0, results: [], interpreted: "", notes: [], hasMore: false });`,
+  ],
+  [
+    "    s.page = page;",
+    `    if (request !== searchRequest) return;
+    s.page = page;`,
+  ],
+  [
+    "    s.results = [...(page ? s.results : []), ...r.papers.filter((p) => !seen.has(p.uid))];",
+    `    for (const paper of r.papers) {
+      if (seen.has(paper.uid)) continue;
+      seen.add(paper.uid);
+      s.results.push(paper);
+    }`,
+  ],
+  [
+    `  } catch (e) {
+    if (state.route === "search") {`,
+    `  } catch (e) {
+    if (request !== searchRequest) return;
+    if (state.route === "search") {`,
+  ],
+];
+for (const [before, after] of requestPatches) {
+  if (!app.includes(before)) throw new Error("app.js: feed or search hook changed; update tools/vendor-radar.ts");
+  app = app.replace(before, () => after);
+}
 // MolAstria WCAG 2.2 keyboard & ARIA patches: icon hiding, native button chips, ARIA menu, and modal focus management.
 const a11yAppPatches: Array<[string, string, string]> = [
   [
@@ -598,7 +743,7 @@ document.addEventListener("keydown", (e) => {
 ];
 for (const [before, after, label] of a11yAppPatches) {
   if (!app.includes(before)) throw new Error(`app.js: expected ${label} changed; update tools/vendor-radar.ts`);
-  app = app.replace(before, after);
+  app = app.replace(before, () => after);
 }
 // Ensure external anchor sinks in app.js only emit http:/https: URLs (and blob: for locally generated j.output).
 if (!app.includes("function safeHttpUrl(")) {
@@ -651,7 +796,7 @@ function safeOutputUrl(raw) {
   ];
   for (const [before, after] of replacements) {
     if (!app.includes(before)) throw new Error("app.js: expected anchor sink changed; update URL scheme guard in tools/vendor-radar.ts");
-    app = app.replace(before, after);
+    app = app.replace(before, () => after);
   }
 }
 for (const unsafe of ['href="${esc(p.url)}"', 'href="${esc(p.pdfUrl)}"', 'href="${esc(l.url)}"', 'href="${esc(a.links.download)}"', 'href="${esc(a.links.repo)}"', 'href="${esc(href)}"', 'href="${esc(j.output)}"']) {
@@ -660,8 +805,13 @@ for (const unsafe of ['href="${esc(p.url)}"', 'href="${esc(p.pdfUrl)}"', 'href="
 // MolAstria WCAG 2.2 form labeling and radio group patches (card, renderSearch, topicCard, renderSettings).
 const formA11yPatches: Array<[string, string, string]> = [
   [
+    "function card(p) {",
+    "let cardSequence = 0;\nfunction card(p) {",
+    "card() instance counter",
+  ],
+  [
     '  return `<article class="${cls}" data-uid="${esc(p.uid)}">\n  <div class="pick"><input type="checkbox" data-act="select" ${sel ? "checked" : ""} title="选中后可批量导出 PDF"></div>',
-    '  const titleId = "pt-" + encodeURIComponent(String(p.uid)).replace(/[^a-zA-Z0-9_-]/g, (c) => "_" + c.charCodeAt(0).toString(16));\n  return `<article class="${cls}" data-uid="${esc(p.uid)}">\n  <div class="pick"><span id="${titleId}-sel" class="sr-only">选择论文</span><input type="checkbox" data-act="select" ${sel ? "checked" : ""} aria-labelledby="${titleId}-sel ${titleId}" title="选中后可批量导出 PDF"></div>',
+    '  const titleId = "pt-" + ++cardSequence;\n  return `<article class="${cls}" data-uid="${esc(p.uid)}">\n  <div class="pick"><span id="${titleId}-sel" class="sr-only">选择论文</span><input type="checkbox" data-act="select" ${sel ? "checked" : ""} aria-labelledby="${titleId}-sel ${titleId}" title="选中后可批量导出 PDF"></div>',
     "card() paper selection checkbox",
   ],
   [
@@ -752,9 +902,8 @@ const formA11yPatches: Array<[string, string, string]> = [
 ];
 for (const [before, after, label] of formA11yPatches) {
   if (!app.includes(before)) throw new Error(`app.js: expected ${label} hook changed; update tools/vendor-radar.ts`);
-  app = app.replace(before, after);
+  app = app.replace(before, () => after);
 }
-await Deno.writeTextFile(`${out}app.js`, app);
 
 const web = await Deno.readTextFile(`${site}radar-web.js`);
 if (
@@ -766,18 +915,22 @@ if (
 ) {
   throw new Error("radar-web.js: missing http/https URL scheme validation in parsers or digest exporter; update PreprintRadar before vendoring");
 }
-await Deno.writeTextFile(`${out}radar-web.js`, web);
-
-for (const f of ["icon.svg", "assets/icon.png"]) await Deno.copyFile(`${site}${f}`, `${out}${f}`);
 
 // The radar's own page, minus its standalone SEO head and the crawler text inside <main>.
-const html = await Deno.readTextFile(`${site}index.html`);
+const html = (await Deno.readTextFile(`${site}index.html`)).replace(/\r\n/g, "\n");
 let body = /<body>([\s\S]*)<\/body>/.exec(html)?.[1].replace(/<main id="main">[\s\S]*?<\/main>/, '<main id="main" tabindex="-1"></main>');
 if (!body?.includes('id="nav"')) throw new Error("index.html: unexpected layout; update tools/vendor-radar.ts");
+body = body.replace('<nav id="nav">', '<nav id="nav" aria-label="视图导航">');
 const JOBS_ORIG = '<div id="jobs" class="jobs"></div>';
 if (!body.includes(JOBS_ORIG)) throw new Error("index.html: expected #jobs container changed; update tools/vendor-radar.ts");
 body = body.replace(JOBS_ORIG, '<div id="jobs" class="jobs" aria-live="polite"></div>');
 const version = /"softwareVersion":"([^"]+)"/.exec(html)?.[1] ?? "";
+// Only update the shipped assets once all upstream patches and URL guards have passed.
+await Deno.mkdir(`${out}assets`, { recursive: true });
+await Deno.writeTextFile(`${out}style.css`, `/* Copied from PreprintRadar by tools/vendor-radar.ts; dark rules also follow MolAstria's data-theme. */\n${css}`);
+await Deno.writeTextFile(`${out}app.js`, app);
+await Deno.writeTextFile(`${out}radar-web.js`, web);
+for (const f of ["icon.svg", "assets/icon.png"]) await Deno.copyFile(`${site}${f}`, `${out}${f}`);
 await Deno.writeTextFile(`${out}index.html`, `<!doctype html>
 <html lang="zh-CN">
 <head>

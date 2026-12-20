@@ -727,8 +727,8 @@
   window.addEventListener('popstate', () => { const p = new URLSearchParams(location.search); state = { q: p.get('q') || '', src: p.get('src') || '' }; render(); });
 
   /* ---------- search box with suggestions ---------- */
-  let active = -1, items = [];
-  function closeSuggest() { $('netSuggest').hidden = true; $('netQ').setAttribute('aria-expanded', 'false'); $('netQ').removeAttribute('aria-activedescendant'); active = -1; }
+  let active = -1, items = [], suggestTimer;
+  function closeSuggest() { clearTimeout(suggestTimer); $('netSuggest').hidden = true; $('netQ').setAttribute('aria-expanded', 'false'); $('netQ').removeAttribute('aria-activedescendant'); active = -1; }
   function openSuggest() {
     const q = $('netQ').value.trim();
     if (!q) { closeSuggest(); return; }
@@ -739,14 +739,14 @@
   }
   function move(d) {
     if ($('netSuggest').hidden) openSuggest();
+    if ($('netSuggest').hidden || !items.length) return;
     active = (active + d + items.length) % items.length;
     [...$('netSuggest').children].forEach((li, i) => li.setAttribute('aria-selected', String(i === active)));
     $('netQ').setAttribute('aria-activedescendant', 'sg-' + active);
   }
   function bindSearch() {
     const input = $('netQ');
-    let t;
-    input.addEventListener('input', () => { clearTimeout(t); active = -1; t = setTimeout(openSuggest, 60); });
+    input.addEventListener('input', () => { clearTimeout(suggestTimer); active = -1; suggestTimer = setTimeout(openSuggest, 60); });
     input.addEventListener('focus', () => { if (input.value.trim()) openSuggest(); });
     input.addEventListener('blur', () => setTimeout(closeSuggest, 150));
     input.addEventListener('keydown', (ev) => {

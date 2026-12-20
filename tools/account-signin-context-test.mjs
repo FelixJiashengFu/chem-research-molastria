@@ -435,3 +435,10 @@ test('chemhub:i18n event re-renders eyebrow, #login-next, and #login-free', () =
   assert.equal(env.el('login-next').textContent, 'After signing in, this page will jump to Weekly Picks.');
   assert.match(env.el('login-free').textContent, /All content is free with no Pro plan required/);
 });
+
+test('malformed deep links leave the regular sign-in form usable', async () => {
+  const env = buildEnv({ href: 'https://molastria.com/pro/account.html#%' });
+  await env.flush();
+  assert.equal(env.el('acct-login').hidden, false);
+  assert.equal(env.el('login-next').hidden, true);
+});

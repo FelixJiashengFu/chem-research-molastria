@@ -28,7 +28,7 @@ const modal = $("#modal");
 /** The web version (radar-web.js) answers the same /api/* requests inside the browser. */
 const WEB = !!window.radarWeb;
 
-const ops = (s) => document.documentElement.lang === "en" ? String(s).replace(/ 且 /g, " AND ").replace(/ 或 /g, " OR ").replace(/(^|[\s(])非 /g, "async function api(NOT ") : s;
+const ops = (s) => document.documentElement.lang === "en" ? String(s).replace(/ 且 /g, " AND ").replace(/ 或 /g, " OR ").replace(/(^|[\s(])非 /g, "$1NOT ") : s;
 async function api(path, { method = "GET", body, raw } = {}) {
   if (WEB) {
     try {
@@ -579,6 +579,7 @@ function authorsShort(a) {
 }
 const scoreClass = (s) => (s >= 65 ? "high" : s >= 40 ? "mid" : "");
 
+let cardSequence = 0;
 function card(p) {
   state.papers.set(p.uid, p);
   const sel = state.selection.has(p.uid);
@@ -588,7 +589,7 @@ function card(p) {
   const cls = ["paper", sel && "selected", p.isRec && !p.read && "unread", p.rating < 0 && "disliked"].filter(Boolean).join(" ");
   const paperUrl = safeHttpUrl(p.url);
   const pdfUrl = safeHttpUrl(p.pdfUrl);
-  const titleId = "pt-" + encodeURIComponent(String(p.uid)).replace(/[^a-zA-Z0-9_-]/g, (c) => "_" + c.charCodeAt(0).toString(16));
+  const titleId = "pt-" + ++cardSequence;
   return `<article class="${cls}" data-uid="${esc(p.uid)}">
   <div class="pick"><span id="${titleId}-sel" class="sr-only">选择论文</span><input type="checkbox" data-act="select" ${sel ? "checked" : ""} aria-labelledby="${titleId}-sel ${titleId}" title="选中后可批量导出 PDF"></div>
   <div>
@@ -1013,7 +1014,9 @@ function onboarding() {
     <div class="more"><button class="btn" data-act="new-topic">${I("plus")}自定义主题</button></div>`;
 }
 
+let feedRequest = 0;
 async function loadFeed(more) {
+  const request = ++feedRequest;
   const feed = $("#feed");
   if (!feed) return;
   if (!state.app.topics.length && !more) {
@@ -1023,6 +1026,7 @@ async function loadFeed(more) {
   }
   if (!more) state.feedOffset = 0;
   const data = await api(`/api/feed?offset=${state.feedOffset}&limit=6&topic=${state.feedTopic || ""}`);
+  if (request !== feedRequest || feed !== $("#feed")) return;
   state.feedOffset += data.batches.length;
   const html = data.batches.map(batchHtml).join("");
   if (more) feed.insertAdjacentHTML("beforeend", html);
@@ -1142,9 +1146,12 @@ function renderSearch() {
   $("#sq").focus();
 }
 
+let searchRequest = 0;
 async function doSearch(page) {
+  const request = ++searchRequest;
   const s = state.search;
   if (page === 0) {
+    Object.assign(s, { page: 0, results: [], interpreted: "", notes: [], hasMore: false });
     $("#sresults").innerHTML = `<div class="banner"><span class="spinner"></span><div class="grow">正在检索 ${
       s.sources.length > 3 ? `${s.sources.length} 个预印本平台` : s.sources.map(srcName).join("、")
     }…</div></div>`;
@@ -1153,14 +1160,20 @@ async function doSearch(page) {
   const params = new URLSearchParams({ q: s.q, sources: s.sources.join(","), days: s.days, field: s.field, sort: s.sort, page });
   try {
     const r = await api(`/api/search?${params}`);
+    if (request !== searchRequest) return;
     s.page = page;
     s.hasMore = r.hasMore;
     s.interpreted = r.interpreted;
     s.notes = r.notes;
     const seen = new Set(page ? s.results.map((p) => p.uid) : []);
-    s.results = [...(page ? s.results : []), ...r.papers.filter((p) => !seen.has(p.uid))];
+    for (const paper of r.papers) {
+      if (seen.has(paper.uid)) continue;
+      seen.add(paper.uid);
+      s.results.push(paper);
+    }
     if (state.route === "search") renderResults();
   } catch (e) {
+    if (request !== searchRequest) return;
     if (state.route === "search") {
       $("#sresults").innerHTML = `<div class="notes">${esc(e.message)}</div>`;
       $("#smore").innerHTML = "";

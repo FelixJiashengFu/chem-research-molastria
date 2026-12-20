@@ -715,7 +715,8 @@
   // the VIP card field on the sign-in form. The cards are drawn after the account loads, so the jump waits for paint().
   let jumped = false;
   const jump = () => {
-    const id = decodeURIComponent(location.hash.slice(1));
+    let id;
+    try { id = decodeURIComponent(location.hash.slice(1)); } catch { return; }
     if (jumped || !id) return;
     if (id === 'vip') { if (!$('acct-login').hidden && !pendingEmail) { jumped = true; cardMode(true, { syncHash: false }); $('login-card').focus(); } return; }
     const el = document.getElementById(id);

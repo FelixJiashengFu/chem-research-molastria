@@ -105,7 +105,7 @@ async function loadRadarToast({ withSharedLive = true } = {}) {
     confirm: () => true,
     setTimeout: () => 0,
     clearTimeout: () => {},
-    Date, Math, Map, Set, Promise, Error, Number, String, Boolean, Array, Object, JSON, RegExp, URL, Blob,
+    Date, Math, Map, Set, Promise, Error, Number, String, Boolean, Array, Object, JSON, RegExp, URL, URLSearchParams, Blob,
     encodeURIComponent, decodeURIComponent, isNaN, console,
   };
   sandbox.globalThis = sandbox;
@@ -308,6 +308,8 @@ async function loadRadarInteractive({ lang = 'zh-CN' } = {}) {
     ['#feed-more', makeNode('div', { id: 'feed-more' })],
     ['#toasts', makeNode('div', { id: 'toasts' })],
     ['#topic-filter', topicFilter],
+    ['#sresults', makeNode('div', { id: 'sresults' })],
+    ['#smore', makeNode('div', { id: 'smore' })],
     ['#tn', tnInput],
     ['#tq', tqInput],
     ['#tpreview', tpreview],
@@ -426,16 +428,83 @@ async function loadRadarInteractive({ lang = 'zh-CN' } = {}) {
     confirm: () => true,
     setTimeout: () => 0,
     clearTimeout: () => {},
-    Date, Math, Map, Set, Promise, Error, Number, String, Boolean, Array, Object, JSON, RegExp, URL, Blob,
+    Date, Math, Map, Set, Promise, Error, Number, String, Boolean, Array, Object, JSON, RegExp, URL, URLSearchParams, Blob,
     encodeURIComponent, decodeURIComponent, isNaN, console,
   };
   sandbox.globalThis = sandbox;
 
   const ctx = vm.createContext(sandbox);
-  const wrapped = `(async () => {\n${appSrc}\nreturn { I, sourceChips, chipClick, openMenu, closeMenu, openTopicEditor, closeModal, renderTopicFilter, batchHtml, tplCard, topicCard, state };\n})()`;
+  const wrapped = `(async () => {\n${appSrc}\nreturn { loadFeed, doSearch, ops, card, I, sourceChips, chipClick, openMenu, closeMenu, openTopicEditor, closeModal, renderTopicFilter, batchHtml, tplCard, topicCard, state };\n})()`;
   const exports = await vm.runInContext(wrapped, ctx, { filename: 'public/radar/app/app.js' });
-  return { ...exports, doc, main, modal, closeBtn, tnInput, saveBtn, topicFilter, focusLog, makeNode, getPopmenu: () => popmenuNode };
+  return { ...exports, web: windowMock.radarWeb, doc, main, modal, closeBtn, tnInput, saveBtn, topicFilter, focusLog, makeNode, getPopmenu: () => popmenuNode };
 }
+
+test('late search results and errors cannot overwrite a newer query or duplicate its papers', async () => {
+  const r = await loadRadarInteractive();
+  r.state.route = 'search';
+  const queue = [];
+  r.web.request = () => new Promise((resolve, reject) => queue.push({ resolve, reject }));
+  const search = (q) => {
+    Object.assign(r.state.search, { q, sources: ['arxiv'] });
+    return r.doSearch(0);
+  };
+  const paper = { uid: 'arxiv:01', source: 'arxiv', titleHtml: 'New result', categories: [], updated: '2026-01-01' };
+  const first = search('old-1');
+  const second = search('old-2');
+  const current = search('current');
+  queue[2].resolve({ papers: [paper, paper], interpreted: 'current' });
+  await current;
+  queue[0].resolve({ papers: [], interpreted: 'old-1' });
+  queue[1].reject(new Error('late failure'));
+  await Promise.all([first, second]);
+  assert.equal(r.state.search.interpreted, 'current');
+  assert.equal(r.state.search.results.length, 1);
+  assert.match(r.doc.querySelector('#sresults').innerHTML, /New result/);
+  const failed = search('unavailable');
+  queue[3].reject(new Error('Service unavailable'));
+  await failed;
+  assert.match(r.doc.querySelector('#sresults').innerHTML, /Service unavailable/);
+  assert.equal(r.state.search.results.length, 0);
+  assert.equal(r.state.search.interpreted, '');
+});
+
+test('a slow feed cannot replace a newer topic filter or advance its pagination', async () => {
+  const r = await loadRadarInteractive();
+  const queue = [];
+  r.web.request = () => new Promise((resolve) => queue.push(resolve));
+  r.state.feedTopic = 1;
+  const slow = r.loadFeed(false);
+  r.state.feedTopic = 2;
+  const latest = r.loadFeed(false);
+  queue[1]({ batches: [], hasMore: false });
+  await latest;
+  const feed = r.doc.querySelector('#feed');
+  const expected = feed.innerHTML;
+  queue[0]({ batches: [{ run: { id: 7, startedAt: '2026-01-01', trigger: 'manual' }, papers: [] }], hasMore: true });
+  await slow;
+  assert.equal(r.state.feedOffset, 0);
+  assert.equal(feed.innerHTML, expected);
+  assert.equal(r.doc.querySelector('#feed-more').innerHTML, '');
+});
+
+test('parsed queries preserve parentheses and translate all operators in English only', async () => {
+  const en = await loadRadarInteractive({ lang: 'en' });
+  const zh = await loadRadarInteractive();
+  const query = '非 review 或 (非 methods 且 catalyst) 且 非 abstract';
+  assert.equal(zh.ops(query), query);
+  assert.equal(en.ops(query), 'NOT review OR (NOT methods AND catalyst) AND NOT abstract');
+});
+
+test('repeated papers have distinct checkbox labels tied to their own headings', async () => {
+  const r = await loadRadarInteractive();
+  const paper = { uid: 'arxiv:01/2', titleHtml: 'Example title', source: 'arxiv', categories: [], updated: '2026-01-01' };
+  const ids = [r.card(paper), r.card(paper)].map((html) => {
+    const [, id] = /<h3 class="title" id="([^"]+)"/.exec(html);
+    assert.ok(html.includes('aria-labelledby="' + id + '-sel ' + id + '"'));
+    return id;
+  });
+  assert.notEqual(ids[0], ids[1]);
+});
 
 test('dialog ARIA, decorative SVG hiding, focus trap, previewNow focus, and focus restoration with #main fallback', async () => {
   const zh = await loadRadarInteractive({ lang: 'zh-CN' });
@@ -649,6 +718,30 @@ input:focus, select:focus, textarea:focus { border-color: var(--accent); box-sha
 `;
     const upstreamApp = `const main = $("#main");
 async function api() {}
+let pollTimer = 0;
+let booted = false; // the first poll only learns the current state
+async function poll() {
+  clearTimeout(pollTimer);
+  // upstream refresh
+  try {} catch { /* server restarting */ }
+  const busy = state.app?.running || state.app?.jobs.some((j) => !["done", "error"].includes(j.status));
+  pollTimer = setTimeout(poll, busy ? 1000 : 4000);
+}
+
+function runFinished() {}
+async function loadFeed(more) {
+  state.feedOffset += data.batches.length;
+}
+async function doSearch(page) {
+  const s = state.search;
+  if (page === 0) {}
+  try {
+    s.page = page;
+    s.results = [...(page ? s.results : []), ...r.papers.filter((p) => !seen.has(p.uid))];
+  } catch (e) {
+    if (state.route === "search") {}
+  }
+}
 function toast(msg, err = false) {
   const el = document.createElement("div");
   el.className = "toast" + (err ? " err" : "");
@@ -918,6 +1011,7 @@ function renderSettings() {
     const outCss = fs.readFileSync(path.join(outDir, 'style.css'), 'utf8');
     const outApp = fs.readFileSync(path.join(outDir, 'app.js'), 'utf8');
     const outHtml = fs.readFileSync(path.join(outDir, 'index.html'), 'utf8');
+    new vm.Script(outApp, { filename: 'generated-radar-fixture.js' });
 
     assert.match(outCss, /--radar-control-border: #7d705c;/);
     assert.equal(outCss.match(/--radar-control-border: #857865;/g)?.length, 2, 'both dark blocks should define --radar-control-border');
@@ -935,6 +1029,17 @@ function renderSettings() {
     assert.match(outCss, /\.field \.ctl-group\s*\{[^}]*border:\s*0;/);
     assert.match(outApp, /window\.MolAstriaWidgets\?\.announce/);
     assert.match(outApp, /el\.setAttribute\?\.\("role", err \? "alert" : "status"\)/);
+    assert.ok(outApp.includes('return $$(FOCUSABLE_SEL, root).filter('));
+    assert.ok(outApp.includes('const chips = $$("[data-src]", group.parentElement)'));
+    assert.ok(outApp.includes("const list = $$('[role=\"menuitem\"]', m)"));
+    assert.ok(outApp.includes('"$1NOT "'));
+    const shipped = read('public/radar/app/app.js').replaceAll('\r\n', '\n');
+    const pollLoop = (source) => source.slice(source.indexOf('function poll()'), source.indexOf('function runFinished()'));
+    assert.ok(outApp.includes('async function runPollOnce()'));
+    assert.equal(pollLoop(outApp), pollLoop(shipped));
+    assert.ok(outApp.includes('if (request !== feedRequest || feed !== $("#feed")) return;'));
+    assert.equal(outApp.split('if (request !== searchRequest) return;').length - 1, 2);
+    assert.ok(outApp.includes('seen.add(paper.uid);'));
     assert.match(outApp, /aria-hidden="true"/);
     assert.match(outApp, /role="dialog" aria-modal="true" aria-labelledby="modal-title"/);
     assert.match(outApp, /role="menuitem"/);
@@ -950,10 +1055,29 @@ function renderSettings() {
     assert.match(outApp, /id="s-every"[^>]*aria-label="间隔数值"/);
     assert.match(outApp, /id="s-daily"[^>]*aria-label="每天推荐时间"/);
     assert.match(outApp, /<label for="\$\{forId\}">\$\{title\}<\/label>/);
+    assert.ok(outHtml.includes('<nav id="nav" aria-label="视图导航">'));
     assert.match(outHtml, /shared-live\.js/);
     assert.match(outHtml, /molastria-motion/);
     assert.match(outHtml, /<main id="main" tabindex="-1"><\/main>/);
     assert.match(outHtml, /id="jobs" class="jobs" aria-live="polite"/);
+
+    for (const [name, src] of [['app.js', upstreamApp], ['style.css', upstreamCss], ['index.html', upstreamHtml]]) {
+      fs.writeFileSync(path.join(upstream, 'site', name), src.replaceAll('\n', '\r\n'));
+    }
+    execFileSync(process.execPath, [runner, upstream], { stdio: 'pipe' });
+    assert.equal(fs.readFileSync(path.join(outDir, 'app.js'), 'utf8'), outApp);
+    assert.equal(fs.readFileSync(path.join(outDir, 'style.css'), 'utf8'), outCss);
+    assert.equal(fs.readFileSync(path.join(outDir, 'index.html'), 'utf8'), outHtml);
+
+    // Invalid upstream bundles must leave the last working UI intact.
+    fs.writeFileSync(path.join(upstream, 'site', 'app.js'), upstreamApp.replace('async function api', '// updated\nasync function api'));
+    fs.writeFileSync(path.join(upstream, 'site', 'style.css'), upstreamCss + '/* updated */');
+    fs.writeFileSync(path.join(upstream, 'site', 'radar-web.js'), 'const invalid = true;');
+    assert.throws(() => execFileSync(process.execPath, [runner, upstream], { stdio: 'pipe' }), /URL scheme validation/);
+    assert.equal(fs.readFileSync(path.join(outDir, 'app.js'), 'utf8'), outApp);
+    assert.equal(fs.readFileSync(path.join(outDir, 'style.css'), 'utf8'), outCss);
+    fs.writeFileSync(path.join(upstream, 'site', 'radar-web.js'), upstreamWeb);
+    fs.writeFileSync(path.join(upstream, 'site', 'style.css'), upstreamCss);
 
     // Verify fail-loud guard when an upstream toast hook changes
     fs.writeFileSync(path.join(upstream, 'site', 'app.js'), upstreamApp.replace('$("#toasts").append(el);', '$("#toasts").appendChild(el);'));

@@ -610,7 +610,7 @@ test('public/lab/lab.js escapes interpolated values in originTag, renderPropose,
     assert.doesNotMatch(dftSection, raw, `renderDFT must escape ${raw}`);
   }
 
-  const budgetSection = sliceBetween("$('budget').innerHTML =", "document.addEventListener('change'");
+  const budgetSection = sliceBetween("const budgetEl = $('budget');", "document.addEventListener('change'");
   assert.match(budgetSection, /\$\{esc\(note\)\}/);
   for (const raw of [/\$\{n\}/, /\$\{c\.credits\[k\]\}/, /\$\{p\.margin\}/, /\$\{total\}/, /\$\{c\.creditUSD\}/, /\$\{p\.rounds\}/, /\$\{p\.perRound\}/]) {
     assert.doesNotMatch(budgetSection, raw, `renderBudget must escape ${raw}`);
@@ -647,7 +647,7 @@ test('rowanScript rejects injection payloads in umaModel, redoxMode, and roundBu
     '        if tok.type == tokenize.COMMENT and "MOLASTRIA_PY_CANARY_" in tok.string:',
     '            sys.exit(f"canary comment in {tier}: {tok.string}")',
   ].join('\n');
-  const res = spawnSync('python3', ['-c', pyCheck], { input: JSON.stringify(scripts), encoding: 'utf8' });
+  const res = spawnSync(process.env.PYTHON || (process.platform === 'win32' ? 'python' : 'python3'), ['-X', 'utf8', '-c', pyCheck], { input: JSON.stringify(scripts), encoding: 'utf8' });
   assert.equal(res.status, 0, `Python tokenize/AST check failed: ${res.stderr || res.stdout}`);
 });
 
@@ -766,7 +766,7 @@ test('hero demo status markup, busy styles, and bilingual labels exist', () => {
 
 let playwrightCore = null;
 try { playwrightCore = createRequire(new URL('e2e/package.json', import.meta.url))('playwright-core'); } catch { /* optional unless tools/e2e is installed */ }
-const CHROME_PATH = ['/usr/bin/google-chrome', '/usr/bin/chromium', '/usr/bin/chromium-browser'].find((p) => existsSync(p)) || '';
+const CHROME_PATH = process.env.E2E_CHROME || process.env.CHROME_PATH || ['/usr/bin/google-chrome', '/usr/bin/chromium', '/usr/bin/chromium-browser'].find((p) => existsSync(p)) || '';
 const PUBLIC_DIR = fileURLToPath(new URL('../public/', import.meta.url));
 const MIME = {
   '.html': 'text/html; charset=utf-8',

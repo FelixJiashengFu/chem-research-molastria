@@ -358,7 +358,7 @@ const atom=(()=>{
   function sync(){if(burst>0){for(let i=0;i<6;i++)metro(0,1);burst=Math.max(0,burst-2)}fill()}
   const orbs=$('#orbs');
   for(const p of PRE){const b=document.createElement('button');b.className='b'+(p.wide?' wide':'');b.dataset.id=p.id;b.innerHTML=p.h;b.onclick=()=>{set(p.id);if(isPaused()){sync();redrawIfPaused()}};orbs.appendChild(b)}
-  $('#aMeasure').onclick=()=>{if(phase==='idle'){measure(false);if(isPaused()){sync();redrawIfPaused()}}};
+  $('#aMeasure').onclick=()=>{if(phase==='idle'){measure(isPaused());if(isPaused()){read();sync();redrawIfPaused()}}};
   $('#aAuto').onclick=e=>{auto=!auto;e.currentTarget.classList.toggle('on',auto)};
   set('3dz');
   return {update,read,sync,setN(n){N=n},get N(){return N}};
@@ -647,6 +647,7 @@ const ptrUp=e=>{ptrs.delete(e.pointerId);pinch0=0;if(!ptrs.size)canvas.classList
 canvas.addEventListener('pointerup',ptrUp);canvas.addEventListener('pointercancel',ptrUp);
 // 嵌在游乐场里时，没点过画面的滚轮留给外面的页面滚动
 canvas.addEventListener('wheel',e=>{if(EMBED&&!e.ctrlKey&&document.activeElement!==canvas)return;e.preventDefault();cam.g.zoom=clamp(cam.g.zoom*Math.exp(e.deltaY*.0012),.3,2.6);lastInput=time;redrawIfPaused()},{passive:false});
+let last=performance.now();
 function syncMotionState(st){
   stops.user=st.userOverride===true;
   stops.reduced=st.paused&&st.userOverride===null;
@@ -701,7 +702,7 @@ function render(){
   pass(PB,T.e1,u=>{bindTex(0,T.e2.tex,u.uTex);gl.uniform2f(u.uDir,0,1/T.e1.h)});
   pass(PC,null,u=>{bindTex(0,T.scene.tex,u.uScene);bindTex(1,T.q1.tex,u.uB1);bindTex(2,T.e1.tex,u.uB2);gl.uniform1f(u.uTime,time);gl.uniform1f(u.uLight,light?1:0)});
 }
-let last=performance.now(),frameAvg=16,slow=0,tick=0;
+let frameAvg=16,slow=0,tick=0;
 function degrade(){
   if(dprCap>1.01)dprCap=Math.max(1,dprCap-.5);
   else if(atom.N>12000)atom.setN(atom.N-9000);
