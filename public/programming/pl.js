@@ -95,10 +95,15 @@
     panel.innerHTML = `<div class="pl-panel-head"><span class="pl-file">${esc(s.file)}</span>${s.tested ? `<span class="pl-badge ok">${T('已在本机跑通', 'Run here')}</span>` : `<span class="pl-badge warn">${T('未在本机运行', 'Not run here')}</span>`}<a class="pl-tocard" href="#lang-${s.owner.id}">${T('关于 ', 'About ')}${esc(s.owner.name)}</a><button type="button" class="button small pl-copy">${T('复制', 'Copy')}</button>${py ? `<button type="button" class="button small primary pl-run">${T('在浏览器里运行', 'Run in the browser')}</button>` : ''}</div>
       <pre class="pl-pre" translate="no"><code>${esc(s.code)}</code></pre>
       <p class="pl-cmd"><span>${T('运行', 'Run')}</span><code>${esc(s.run)}</code></p><div class="pl-runbox" hidden></div>`;
-    panel.querySelector('.pl-copy').addEventListener('click', async (e) => {
-      const b = e.currentTarget;
-      try { await navigator.clipboard.writeText(s.code); b.textContent = T('已复制', 'Copied'); } catch { b.textContent = T('请手动选中复制', 'Select and copy manually'); }
-      setTimeout(() => { b.textContent = T('复制', 'Copy'); }, 1600);
+    panel.querySelector('.pl-copy').addEventListener('click', (e) => {
+      window.MolAstriaWidgets?.copyWithStatus(s.code, {
+        button: e.currentTarget,
+        copiedLabel: T('已复制', 'Copied'),
+        errorLabel: T('请手动选中复制', 'Select and copy manually'),
+        announceSuccess: T('代码已复制到剪贴板', 'Code copied to clipboard'),
+        announceError: T('复制失败，请手动选中复制', 'Copy failed. Select and copy manually.'),
+        delay: 1600,
+      });
     });
     const run = panel.querySelector('.pl-run');
     if (run) run.addEventListener('click', () => {

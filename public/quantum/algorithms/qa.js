@@ -509,10 +509,16 @@
     const r = e.target.closest('a[data-ref]');
     if (r) { e.preventDefault(); showRef(r.dataset.ref); return; }
   });
-  document.addEventListener('click', async (e) => {
+  document.addEventListener('click', (e) => {
     const b = e.target.closest('.fm-copy'); if (!b) return;
-    try { await navigator.clipboard.writeText(A[b.dataset.copy].practice.code); b.innerHTML = L('已复制', 'Copied'); } catch { b.innerHTML = L('请手动选中复制', 'Select and copy by hand'); }
-    setTimeout(() => { b.innerHTML = L('复制代码', 'Copy code'); }, 1600);
+    window.MolAstriaWidgets?.copyWithStatus(A[b.dataset.copy].practice.code, {
+      button: b,
+      copiedLabel: en ? 'Copied' : '已复制',
+      errorLabel: en ? 'Select and copy by hand' : '请手动选中复制',
+      announceSuccess: en ? 'Code copied to clipboard' : '代码已复制到剪贴板',
+      announceError: en ? 'Copy failed. Select and copy by hand.' : '复制失败，请手动选中复制。',
+      delay: 1600,
+    });
   });
   // Shor 的经典部分
   const shorRun = (box) => {

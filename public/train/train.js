@@ -94,12 +94,19 @@
   pick();
 
   // Copy buttons.
-  document.addEventListener('click', async (e) => {
+  document.addEventListener('click', (e) => {
     const b = e.target.closest('[data-copy]');
     if (!b) return;
     const code = b.closest('.code')?.querySelector('code')?.textContent || '';
-    try { await navigator.clipboard.writeText(code); b.textContent = T('已复制'); } catch { b.textContent = T('请手动复制'); }
-    setTimeout(() => { b.textContent = T('复制'); }, 1600);
+    const isEn = document.documentElement.lang === 'en';
+    window.MolAstriaWidgets?.copyWithStatus(code, {
+      button: b,
+      copiedLabel: T('已复制'),
+      errorLabel: T('请手动复制'),
+      announceSuccess: isEn ? 'Command copied to clipboard' : '代码已复制到剪贴板',
+      announceError: isEn ? 'Copy failed. Please select and copy manually.' : '复制失败，请手动选中复制。',
+      delay: 1600,
+    });
   });
 
   // Weekly Hugging Face check (models-live.js, written by tools/train-models.mjs every Thursday):

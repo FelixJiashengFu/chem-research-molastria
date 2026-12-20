@@ -144,15 +144,26 @@
     if (t) { state.tab = t.dataset.tab; drawCode(); }
   });
   for (const b of document.querySelectorAll('.api-copy')) {
-    b.addEventListener('click', async () => {
-      const text = $(b.dataset.copy).textContent;
-      try { await navigator.clipboard.writeText(text); } catch {
-        const r = document.createRange(); r.selectNodeContents($(b.dataset.copy)); const s = getSelection(); s.removeAllRanges(); s.addRange(r); // let the reader press Ctrl+C
-        return;
-      }
-      b.dataset.done = '1';
-      b.textContent = '已复制';
-      setTimeout(() => { b.textContent = '复制代码'; delete b.dataset.done; }, 1600);
+    b.addEventListener('click', () => {
+      const target = $(b.dataset.copy);
+      const text = target.textContent;
+      const isEn = lang() === 'en';
+      window.MolAstriaWidgets?.copyWithStatus(text, {
+        button: b,
+        copiedLabel: isEn ? 'Copied' : '已复制',
+        errorLabel: isEn ? 'Selected — press Ctrl+C' : '已选中，请按 Ctrl+C',
+        announceSuccess: isEn ? 'Code copied to clipboard' : '代码已复制到剪贴板',
+        announceError: isEn ? 'Copy failed. The code has been selected; press Ctrl+C to copy.' : '复制失败，已选中代码，请按 Ctrl+C 复制。',
+        delay: 1600,
+        doneAttr: true,
+        onError: () => {
+          const r = document.createRange();
+          r.selectNodeContents(target);
+          const s = getSelection();
+          s.removeAllRanges();
+          s.addRange(r); // let the reader press Ctrl+C
+        },
+      });
     });
   }
   let embedTimer = 0;

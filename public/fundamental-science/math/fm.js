@@ -179,10 +179,16 @@
     const a = e.target.closest('a[data-open]'); if (!a) return;
     e.preventDefault(); selectSubject(a.dataset.open, { scroll: true }); history.replaceState(null, '', `#m-${a.dataset.open}`);
   });
-  document.addEventListener('click', async (e) => {
+  document.addEventListener('click', (e) => {
     const b = e.target.closest('.fm-copy'); if (!b) return;
-    try { await navigator.clipboard.writeText(S[b.dataset.copy].practice.code); b.innerHTML = L('已复制', 'Copied'); } catch { b.innerHTML = L('请手动选中复制', 'Select and copy by hand'); }
-    setTimeout(() => { b.innerHTML = L('复制代码', 'Copy code'); }, 1600);
+    window.MolAstriaWidgets?.copyWithStatus(S[b.dataset.copy].practice.code, {
+      button: b,
+      copiedLabel: en ? 'Copied' : '已复制',
+      errorLabel: en ? 'Select and copy by hand' : '请手动选中复制',
+      announceSuccess: en ? 'Code copied to clipboard' : '代码已复制到剪贴板',
+      announceError: en ? 'Copy failed. Select and copy by hand.' : '复制失败，请手动选中复制。',
+      delay: 1600,
+    });
   });
 
   // ── 概率论的交互演示：大数定律与中心极限定理 ──────────────────────────

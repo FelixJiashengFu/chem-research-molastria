@@ -108,13 +108,17 @@
   };
   const wireCopy = (root, h) => {
     if (!root || !h) return;
-    root.addEventListener('click', async (e) => {
+    root.addEventListener('click', (e) => {
       const b = e.target.closest('.om-copy'); if (!b) return;
       const code = h.steps[+b.dataset.i]?.code || '';
-      let ok = false;
-      try { await navigator.clipboard.writeText(code); ok = true; } catch { /* no clipboard permission */ }
-      b.textContent = ok ? T('已复制', 'Copied') : T('请手动选中复制', 'Select and copy by hand');
-      setTimeout(() => { b.textContent = T('复制', 'Copy'); }, 1600);
+      window.MolAstriaWidgets?.copyWithStatus(code, {
+        button: b,
+        copiedLabel: T('已复制', 'Copied'),
+        errorLabel: T('请手动选中复制', 'Select and copy by hand'),
+        announceSuccess: T('命令已复制到剪贴板', 'Command copied to clipboard'),
+        announceError: T('复制失败，请手动选中复制', 'Copy failed. Select and copy by hand.'),
+        delay: 1600,
+      });
     });
   };
 

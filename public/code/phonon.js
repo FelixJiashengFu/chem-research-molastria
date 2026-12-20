@@ -117,10 +117,16 @@
     setTimeout(() => URL.revokeObjectURL(a.href), 1000);
   };
   const stem = () => `phonon_${String(last?.formula || 'crystal').replace(/[^A-Za-z0-9]+/g, '')}`;
-  $('ph-copy').addEventListener('click', async () => {
-    const b = $('ph-copy');
-    try { await navigator.clipboard.writeText($('ph-script').textContent); b.textContent = tr('已复制'); } catch { b.textContent = tr('复制失败'); }
-    setTimeout(() => { b.textContent = tr('复制'); }, 1500);
+  $('ph-copy').addEventListener('click', () => {
+    const isEn = document.documentElement.lang === 'en';
+    window.MolAstriaWidgets?.copyWithStatus($('ph-script').textContent, {
+      button: $('ph-copy'),
+      copiedLabel: tr('已复制'),
+      errorLabel: tr('复制失败'),
+      announceSuccess: isEn ? 'Script copied to clipboard' : '脚本已复制到剪贴板',
+      announceError: isEn ? 'Copy failed. Please select and copy manually.' : '复制失败，请手动选中复制。',
+      delay: 1500,
+    });
   });
   $('ph-save').addEventListener('click', () => download($('ph-script').textContent, 'phonopy_phonons.py', 'text/x-python'));
   $('ph-csv').addEventListener('click', () => last && download(P.csv(last), `${stem()}.csv`, 'text/csv'));
