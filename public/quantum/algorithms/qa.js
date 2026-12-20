@@ -132,11 +132,25 @@
   $('#qa-ledger-h').innerHTML = L('加速账本', 'The speedup ledger');
   $('#qa-ledger-note').innerHTML = L('每一行都回答四个问题：解决什么问题、量子要花多少、经典最好的方法要花多少、这个差距有多可靠。“经典最好”指已知最好的算法，不是证明过的下界。', 'Every row answers four questions: what problem, what the quantum cost is, what the best classical method costs, and how firm the gap is. “Best classical” means the best known algorithm, not a proven lower bound.');
   $('#qa-legend').innerHTML = Object.keys(D.evidence).map((e) => `<li>${ev(e)}${R(D.evidence[e].long)}</li>`).join('');
+  const preserveFocus = (container, fn, opts) => (
+    window.MolAstriaWidgets?.preserveFocus
+      ? window.MolAstriaWidgets.preserveFocus(container, fn, opts)
+      : fn()
+  );
   let evFilter = '';
   const ledgerFilter = $('#qa-ledger-filter');
   ledgerFilter.setAttribute('aria-label', en ? 'Filter by evidence level' : '按证据等级筛选');
   const drawLedger = () => {
-    ledgerFilter.innerHTML = [['', en ? 'All' : '全部'], ...Object.keys(D.evidence).map((e) => [e, tx(D.evidence[e])])].map(([k, t]) => `<button type="button" class="fs-chip" data-ev="${k}" aria-pressed="${evFilter === k}" translate="no" lang="${lang}">${esc(t)}${k ? ` (${D.algos.filter((a) => a.evidence === k).length})` : ''}</button>`).join('');
+    preserveFocus(ledgerFilter, () => {
+      ledgerFilter.innerHTML = [['', en ? 'All' : '全部'], ...Object.keys(D.evidence).map((e) => [e, tx(D.evidence[e])])].map(([k, t]) => `<button type="button" class="fs-chip" data-ev="${k}" aria-pressed="${evFilter === k}" translate="no" lang="${lang}">${esc(t)}${k ? ` (${D.algos.filter((a) => a.evidence === k).length})` : ''}</button>`).join('');
+    }, {
+      getKey: (el) => {
+        if (!el?.hasAttribute?.('data-ev')) return null;
+        const val = el.getAttribute('data-ev') ?? '';
+        const escVal = typeof CSS !== 'undefined' && typeof CSS.escape === 'function' ? CSS.escape(val) : val;
+        return `button[data-ev="${escVal}"]`;
+      },
+    });
     const rows = D.algos.filter((a) => !evFilter || a.evidence === evFilter);
     $('#qa-ledger-table').innerHTML = `<thead><tr>${[['算法', 'Algorithm'], ['问题', 'Problem'], ['量子代价', 'Quantum cost'], ['已知最好的经典方法', 'Best known classical'], ['加速与前提', 'Speedup and caveats'], ['证据', 'Evidence']].map(([z, e]) => `<th scope="col">${L(z, e)}</th>`).join('')}</tr></thead>
       <tbody>${rows.map((a) => `<tr data-tier="${a.tier}"><td><a href="#a-${a.id}" data-open="${a.id}"><span class="fm-glyph" aria-hidden="true">${esc(a.glyph.length > 3 ? a.glyph.slice(0, 3) : a.glyph)}</span>${R(a.name)}</a></td><td>${R(a.problem)}</td><td class="qa-mono">${R(a.qcost)}</td><td class="qa-mono">${R(a.ccost)}</td><td class="qa-speed">${R(a.speedup)}</td><td>${ev(a.evidence)}</td></tr>`).join('')}</tbody>`;
@@ -550,7 +564,16 @@
   if (!D.tracks.some((t) => t.id === track)) track = 'chem';
   const tabs = $('#qa-track-tabs');
   const drawTrack = () => {
-    tabs.innerHTML = D.tracks.map((t) => `<button type="button" role="tab" class="fm-track-tab" data-track="${t.id}" aria-selected="${t.id === track}">${R(t.name)}</button>`).join('');
+    preserveFocus(tabs, () => {
+      tabs.innerHTML = D.tracks.map((t) => `<button type="button" role="tab" class="fm-track-tab" data-track="${t.id}" aria-selected="${t.id === track}">${R(t.name)}</button>`).join('');
+    }, {
+      getKey: (el) => {
+        const val = el?.getAttribute?.('data-track');
+        if (val == null) return null;
+        const escVal = typeof CSS !== 'undefined' && typeof CSS.escape === 'function' ? CSS.escape(val) : val;
+        return `button[data-track="${escVal}"]`;
+      },
+    });
     const t = D.tracks.find((x) => x.id === track);
     let start = 0;
     const span = (w) => { const [a, b] = String(w).split('–').map(Number); return b ? (a + b) / 2 : a; };

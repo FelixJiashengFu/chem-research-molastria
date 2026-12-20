@@ -32,22 +32,44 @@
     showView('resources', false); renderResources();
     if(scroll) $('#catalog').scrollIntoView({behavior:'smooth',block:'start'});
   }
+  const preserveFocus = (container, fn, opts) => (
+    window.MolAstriaWidgets?.preserveFocus
+      ? window.MolAstriaWidgets.preserveFocus(container, fn, opts)
+      : fn()
+  );
   function renderResources() {
     const matches = getMatches();
     $('#saved-count').textContent = saved.size;
     $('#results-count').textContent = `共 ${matches.length} 条资源`;
-    $('#resource-grid').innerHTML = matches.slice(0,visible).map(r => {
-      const integrated = ['adapter','optimade'].includes(r.integration);
-      const short = ({'PubChem':'Pc','Basis Set Exchange':'BSE','Materials Project':'mp','AFLOW':'Af','NOMAD':'N','ChEMBL':'Ch','Crystallography Open Database':'COD'})[r.name] || r.name.replace(/[^A-Za-z0-9]/g,'').slice(0,2) || '化';
-      return `<article class="resource-card"><div class="card-top"><span class="resource-avatar ${['','avatar-blue','avatar-sand','avatar-lilac'][Number(r.category_code)%4]}">${escape(short)}</span><button class="bookmark ${saved.has(r.number)?'saved':''}" data-save="${r.number}" aria-label="${saved.has(r.number)?'取消收藏':'收藏'} ${escape(r.name)}" aria-pressed="${saved.has(r.number)}"><span aria-hidden="true">${saved.has(r.number)?'★':'☆'}</span></button></div><div class="card-heading"><h3>${escape(r.name)}</h3><span class="card-number">${String(r.number).padStart(3,'0')}</span></div><p class="resource-description">${escape(r.description)}</p><div class="card-tags"><span class="tag ${r.access==='免费'?'tag-free':'tag-register'}">${escape(r.access)}</span><span class="tag ${integrated?'tag-integrated':r.integration==='stub'?'tag-stub':''}">${integrated?'已有接入模块':stateNames[r.integration]}</span></div><div class="card-bottom"><span>${escape(r.category)}</span><button data-detail="${r.number}">查看资源 <i class="ico-ext" aria-hidden="true"></i></button></div></article>`;
-    }).join('');
-    $('#empty-state').hidden = matches.length !== 0;
+    const grid = $('#resource-grid');
+    const activeSaveBtn = document.activeElement?.closest?.('#resource-grid [data-save]');
+    const prevSaveIdx = activeSaveBtn ? [...grid.querySelectorAll('[data-save]')].indexOf(activeSaveBtn) : -1;
+    preserveFocus(grid, () => {
+      grid.innerHTML = matches.slice(0,visible).map(r => {
+        const integrated = ['adapter','optimade'].includes(r.integration);
+        const short = ({'PubChem':'Pc','Basis Set Exchange':'BSE','Materials Project':'mp','AFLOW':'Af','NOMAD':'N','ChEMBL':'Ch','Crystallography Open Database':'COD'})[r.name] || r.name.replace(/[^A-Za-z0-9]/g,'').slice(0,2) || '化';
+        return `<article class="resource-card"><div class="card-top"><span class="resource-avatar ${['','avatar-blue','avatar-sand','avatar-lilac'][Number(r.category_code)%4]}">${escape(short)}</span><button class="bookmark ${saved.has(r.number)?'saved':''}" data-save="${r.number}" aria-label="${saved.has(r.number)?'取消收藏':'收藏'} ${escape(r.name)}" aria-pressed="${saved.has(r.number)}"><span aria-hidden="true">${saved.has(r.number)?'★':'☆'}</span></button></div><div class="card-heading"><h3>${escape(r.name)}</h3><span class="card-number">${String(r.number).padStart(3,'0')}</span></div><p class="resource-description">${escape(r.description)}</p><div class="card-tags"><span class="tag ${r.access==='免费'?'tag-free':'tag-register'}">${escape(r.access)}</span><span class="tag ${integrated?'tag-integrated':r.integration==='stub'?'tag-stub':''}">${integrated?'已有接入模块':stateNames[r.integration]}</span></div><div class="card-bottom"><span>${escape(r.category)}</span><button data-detail="${r.number}">查看资源 <i class="ico-ext" aria-hidden="true"></i></button></div></article>`;
+      }).join('');
+      $('#empty-state').hidden = matches.length !== 0;
+    }, {
+      fallback: () => {
+        const remaining = [...grid.querySelectorAll('[data-save]')];
+        if (remaining.length) {
+          const idx = prevSaveIdx >= 0 ? Math.min(prevSaveIdx, remaining.length - 1) : 0;
+          return remaining[idx];
+        }
+        return $('#empty-state');
+      },
+    });
     $('#load-more').hidden = matches.length <= visible;
     $('#load-note').textContent = matches.length ? `已显示 ${Math.min(visible,matches.length)} / ${matches.length} 条` : '';
     $$('.filter').forEach(b => {b.classList.toggle('active',b.dataset.filter === filter); b.setAttribute('aria-pressed',String(b.dataset.filter === filter));});
     $$('.category-button').forEach(b => {b.classList.toggle('active',b.dataset.category === category); b.setAttribute('aria-pressed',String(b.dataset.category === category));});
-    $('#active-category').hidden = !category;
-    $('#active-category').innerHTML = category ? `当前主题：${escape(categories.find(c=>c[0]===category)?.[1] || '')}<button id="clear-category">清除主题 ×</button>${category === '17' ? ' <a href="../scimodels/index.html" style="margin-left:9px;text-decoration:underline">每个模型的详细介绍见科学大模型栏目 <i class="ico-ext ico-right" aria-hidden="true"></i></a>' : ''}` : '';
+    const activeCategory = $('#active-category');
+    preserveFocus(activeCategory, () => {
+      activeCategory.hidden = !category;
+      activeCategory.innerHTML = category ? `当前主题：${escape(categories.find(c=>c[0]===category)?.[1] || '')}<button id="clear-category">清除主题 ×</button>${category === '17' ? ' <a href="../scimodels/index.html" style="margin-left:9px;text-decoration:underline">每个模型的详细介绍见科学大模型栏目 <i class="ico-ext ico-right" aria-hidden="true"></i></a>' : ''}` : '';
+    }, { fallback: '#category-select' });
   }
   function showResource(number) {
     const r = resources.find(item=>item.number === number);

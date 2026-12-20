@@ -1069,3 +1069,16 @@ test('MolAstriaWidgets.preserveFocus and createFocusAnchor: priority order, temp
   assert.equal(doc.activeElement, otherBtn, 'fallback must skip disabled #hero-demo and focus enabled control');
 });
 
+test('accessibility: atlas/index.html loads ../shared-widgets.js before app.js and app.js uses preserveFocus', () => {
+  const html = readFileSync(new URL('../public/atlas/index.html', import.meta.url), 'utf8');
+  const widgetsIdx = html.indexOf('<script src="../shared-widgets.js" defer></script>');
+  const appIdx = html.indexOf('<script src="app.js" defer></script>');
+  assert.ok(widgetsIdx >= 0, 'public/atlas/index.html must load ../shared-widgets.js with defer');
+  assert.ok(appIdx > widgetsIdx, '../shared-widgets.js must appear before app.js');
+
+  const js = readFileSync(new URL('../public/atlas/app.js', import.meta.url), 'utf8');
+  assert.match(js, /MolAstriaWidgets\?\.preserveFocus/, 'atlas/app.js must delegate to MolAstriaWidgets.preserveFocus');
+  assert.match(js, /#empty-state/, 'atlas/app.js must fall back to #empty-state when saved list empties');
+  assert.match(js, /#category-select/, 'atlas/app.js must fall back to #category-select when #clear-category is removed');
+});
+

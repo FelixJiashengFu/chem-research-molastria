@@ -120,6 +120,15 @@ test('outer /particles/ page follows MolAstria HTML/CSS/nav conventions', () => 
   assert.match(js, /id="pt-pause"[^>]*aria-pressed=/, 'toolbar should include accessible pause/resume toggle button');
   assert.match(js, /molastria:particles-motion/, 'particles.js should post pause/resume commands to iframe');
   assert.match(js, /molastria:motion/, 'particles.js should subscribe to site-wide molastria:motion events');
+  assert.ok(
+    html.indexOf('<script src="../shared-widgets.js" defer></script>') >= 0 &&
+    html.indexOf('<script src="../shared-widgets.js" defer></script>') < html.indexOf('<script src="particles.js" defer></script>'),
+    'public/particles/index.html must load ../shared-widgets.js with defer before particles.js',
+  );
+  assert.match(js, /MolAstriaWidgets[\s\S]*preserveFocus/, 'particles.js must delegate to MolAstriaWidgets.preserveFocus');
+  assert.doesNotMatch(js, /\bfocusedId\b/, 'particles.js should replace the focusedId workaround with preserveFocus');
+  assert.match(js, /button\[data-preset=/, 'particles.js must preserve focus on [data-preset] buttons');
+  assert.match(js, /ev\.key === 'Escape' && drawerOpen[\s\S]*getElementById\('pt-guide'\)[\s\S]*\.focus\(\)/, 'Escape closing drawer must focus #pt-guide');
 });
 
 test('vendored Particle HIVE build has required runtime assets, MIT license, and no source map', () => {

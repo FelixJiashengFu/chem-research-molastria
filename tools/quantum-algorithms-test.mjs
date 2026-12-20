@@ -205,3 +205,16 @@ test('rotation gates, mid-circuit measurement and Bloch vectors', () => {
   // Stepping: after column 0 of the Bell circuit only H has acted.
   close(M.ensembleProbs(M.runGridEnsemble(2, M.presets.bell.grid, 0, 1))[2], 0.5, 1e-12, 'after column 1: (|00⟩+|10⟩)/√2');
 });
+
+test('accessibility: quantum/algorithms loads ../../shared-widgets.js before qa.js and qa.js uses preserveFocus', () => {
+  const html = readFileSync(new URL('index.html', dir), 'utf8');
+  const widgetsIdx = html.indexOf('<script src="../../shared-widgets.js" defer></script>');
+  const qaIdx = html.indexOf('<script src="qa.js" defer></script>');
+  assert.ok(widgetsIdx >= 0, 'public/quantum/algorithms/index.html must load ../../shared-widgets.js with defer');
+  assert.ok(qaIdx > widgetsIdx, '../../shared-widgets.js must appear before qa.js');
+
+  const js = readFileSync(new URL('qa.js', dir), 'utf8');
+  assert.match(js, /MolAstriaWidgets\?\.preserveFocus/, 'qa.js must delegate to MolAstriaWidgets.preserveFocus');
+  assert.match(js, /button\[data-ev=/, 'qa.js must pass explicit button[data-ev=...] getKey for drawLedger');
+  assert.match(js, /button\[data-track=/, 'qa.js must preserve focus on track tabs in drawTrack');
+});

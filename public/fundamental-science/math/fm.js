@@ -114,9 +114,23 @@
   $('#fm-path-note').innerHTML = L('周数按每周 8–10 小时估计。数值分析和编程练习建议从第一天就穿插进行，不要等到“理论学完”。', 'Weeks assume 8–10 hours a week. Start numerical analysis and programming exercises from day one instead of waiting until "the theory is done".');
   let track = store.get('molastria-fm-track', 'chem');
   if (!D.tracks.some((t) => t.id === track)) track = 'chem';
+  const preserveFocus = (container, fn, opts) => (
+    window.MolAstriaWidgets?.preserveFocus
+      ? window.MolAstriaWidgets.preserveFocus(container, fn, opts)
+      : fn()
+  );
   const tabs = $('#fm-track-tabs');
   const drawTrack = () => {
-    tabs.innerHTML = D.tracks.map((t) => `<button type="button" role="tab" class="fm-track-tab" data-track="${t.id}" aria-selected="${t.id === track}">${R(t.name)}</button>`).join('');
+    preserveFocus(tabs, () => {
+      tabs.innerHTML = D.tracks.map((t) => `<button type="button" role="tab" class="fm-track-tab" data-track="${t.id}" aria-selected="${t.id === track}">${R(t.name)}</button>`).join('');
+    }, {
+      getKey: (el) => {
+        const val = el?.getAttribute?.('data-track');
+        if (val == null) return null;
+        const escVal = typeof CSS !== 'undefined' && typeof CSS.escape === 'function' ? CSS.escape(val) : val;
+        return `button[data-track="${escVal}"]`;
+      },
+    });
     const t = D.tracks.find((x) => x.id === track);
     let start = 0;
     const span = (w) => { const [a, b] = String(w).split('–').map(Number); return b ? (a + b) / 2 : a; };
