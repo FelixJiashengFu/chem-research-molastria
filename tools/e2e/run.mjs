@@ -8256,7 +8256,17 @@ check('chat: pre-connect states hide sign-in CTAs, explain disabled sends, and s
     if (sc.summary) {
       await p.context().route(`${API}/chat/summary`, (r) => r.fulfill({ status: sc.summary.status, contentType: 'application/json', headers: { 'Access-Control-Allow-Origin': '*' }, body: sc.summary.body }));
     }
-    await go(p, '/chat/index.html?lang=en#r-lobby');
+    // The first retry lasts just 500–1000 ms. Freeze the page clock across
+    // assertions so the next connection cannot replace the retry UI mid-check.
+    if (sc.name === 'retry') {
+      const start = Date.now();
+      await p.clock.install({ time: start });
+      await p.clock.pauseAt(start + 1000);
+      await p.goto(SITE + '/chat/index.html?lang=en#r-lobby', { waitUntil: 'load' });
+      await p.clock.runFor(80); // deliver the simulated socket close (15 ms)
+    } else {
+      await go(p, '/chat/index.html?lang=en#r-lobby');
+    }
     await p.waitForSelector(`#ch-pane-status[data-s="${sc.name}"]:not([hidden])`);
     assert.equal(await p.getAttribute('#ch-app', 'data-view'), 'pane', `${sc.name}: mobile deep link opens pane`);
     assert.equal(await p.locator('#ch-empty-signin').count(), 0, `${sc.name}: #ch-empty-signin stays absent`);

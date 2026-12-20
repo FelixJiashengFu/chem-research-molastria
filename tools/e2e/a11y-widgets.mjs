@@ -1385,8 +1385,16 @@ async function main() {
         try {
           await page.locator('[data-load-demo]').first().click();
           await page.waitForSelector('#pareto-chart .pt', { timeout: 5000 });
-          await page.locator('#pareto-chart .pt').first().scrollIntoViewIfNeeded();
-          const ptBox = await page.locator('#pareto-chart .pt').first().boundingBox();
+          // The SVG group also contains a label. Its bounding-box centre may land
+          // in whitespace between the text and the marker, depending on the font.
+          const dot = page.locator('#pareto-chart .pt .dot').first();
+          await page.evaluate(() => document.fonts.ready.then(() => true));
+          // Let the scroll event settle before hovering; scrolling dismisses tooltips.
+          await dot.evaluate(el => el.scrollIntoView({ block: 'center', behavior: 'instant' }));
+          await page.evaluate(() => new Promise(resolve => requestAnimationFrame(() => requestAnimationFrame(() => resolve()))));
+          await dot.hover();
+          await page.locator('#tip').waitFor({ state: 'visible' });
+          const ptBox = await dot.boundingBox();
           assert.ok(ptBox, '/lab/: Pareto point bounding box found');
           const px = ptBox.x + ptBox.width / 2;
           const py = ptBox.y + ptBox.height / 2;
@@ -1432,7 +1440,7 @@ async function main() {
           assert.equal(afterEscFocus.activeKey, focusedKey, '/lab/: Escape preserves keyboard focus on .pt');
 
           // Click activation still opens cards tab.
-          await page.locator('#pareto-chart .pt').first().click();
+          await dot.click();
           await page.waitForTimeout(100);
           const cardsActive = await page.evaluate(() => !document.getElementById('tab-cards')?.hidden);
           assert.equal(cardsActive, true, '/lab/: clicking Pareto point still opens cards view');
