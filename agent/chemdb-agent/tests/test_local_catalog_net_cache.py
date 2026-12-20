@@ -88,6 +88,8 @@ def test_db_tampered_shard_path_rejected(tmp_path, kind):
     with pytest.raises(ValueError):
         lc.get(root, "qcarchive-ml:1000")
     with pytest.raises(ValueError):
+        lc.get_many(root, ["qcarchive-ml:1000"])
+    with pytest.raises(ValueError):
         lc.load_dataset(root, "SPICE T")
     with pytest.raises(ValueError):
         lc.stats(root)
@@ -145,6 +147,135 @@ def test_rebuild_index_normalizes_valid_shard_path(tmp_path):
         stored = conn.execute("SELECT path FROM shards").fetchone()[0]
     assert stored == m["file"]
     assert lc.get(tmp_path, "qcarchive-ml:1000") is not None
+
+
+def test_get_many_batching_single_pass_and_edge_cases(tmp_path, monkeypatch):
+    import builtins
+    from pathlib import Path
+
+    connects = 0
+    orig_connect = lc._connect
+
+    def counting_connect(root):
+        nonlocal connects
+        connects += 1
+        return orig_connect(root)
+
+    monkeypatch.setattr(lc, "_connect", counting_connect)
+
+    # Empty input and missing catalog.sqlite do not open SQLite or create catalog.sqlite
+    assert lc.get_many(tmp_path, []) == {}
+    assert lc.get_many(tmp_path, ["qcarchive-ml:1000"]) == {}
+    assert connects == 0
+    assert not (tmp_path / "catalog.sqlite").exists()
+
+    # Write 3 shards: two will be touched, one untouched
+    m0 = write(tmp_path, 0, [rec(i) for i in range(20)])
+    m1 = write(tmp_path, 20, [rec(i) for i in range(20, 30)])
+    m2 = write(tmp_path, 30, [rec(i) for i in range(30, 35)])
+    shard0 = (tmp_path / m0["file"]).resolve()
+    shard1 = (tmp_path / m1["file"]).resolve()
+    shard2 = (tmp_path / m2["file"]).resolve()
+
+    connects = 0
+    shard_opens: dict[Path, int] = {}
+    shard_lines: dict[Path, int] = {}
+    orig_open = builtins.open
+
+    class CountingFile:
+        def __init__(self, f, path: Path):
+            self._f = f
+            self._path = path
+
+        def __enter__(self):
+            self._f.__enter__()
+            return self
+
+        def __exit__(self, *args):
+            return self._f.__exit__(*args)
+
+        def __iter__(self):
+            for line in self._f:
+                shard_lines[self._path] = shard_lines.get(self._path, 0) + 1
+                yield line
+
+    def counting_open(file, *args, **kwargs):
+        f = orig_open(file, *args, **kwargs)
+        try:
+            resolved = Path(file).resolve()
+        except TypeError:
+            return f
+        if resolved.suffix == ".jsonl":
+            shard_opens[resolved] = shard_opens.get(resolved, 0) + 1
+            return CountingFile(f, resolved)
+        return f
+
+    parse_calls = 0
+    orig_validate_json = UnifiedRecord.model_validate_json
+
+    @classmethod
+    def counting_validate_json(cls, *args, **kwargs):
+        nonlocal parse_calls
+        parse_calls += 1
+        return orig_validate_json(*args, **kwargs)
+
+    monkeypatch.setattr(builtins, "open", counting_open)
+    monkeypatch.setattr(UnifiedRecord, "model_validate_json", counting_validate_json)
+
+    # Multi-shard lookup with duplicates, unknown IDs, and early stop before EOF
+    query = [
+        "qcarchive-ml:1003",
+        "qcarchive-ml:1001",
+        "qcarchive-ml:1003",
+        "qcarchive-ml:9999",
+        "qcarchive-ml:1025",
+        "qcarchive-ml:1020",
+    ]
+    got = lc.get_many(tmp_path, query)
+    assert set(got) == {"qcarchive-ml:1001", "qcarchive-ml:1003", "qcarchive-ml:1020", "qcarchive-ml:1025"}
+    assert got["qcarchive-ml:1001"].energy == -2001.0
+    assert got["qcarchive-ml:1003"].energy == -2003.0
+    assert got["qcarchive-ml:1020"].energy == -2020.0
+    assert got["qcarchive-ml:1025"].energy == -2025.0
+    assert connects == 1
+    assert shard_opens == {shard0: 1, shard1: 1}
+    assert shard2 not in shard_opens
+    # Early stop: shard0 max line is 3 (4 lines scanned of 20), shard1 max line is 5 (6 lines scanned of 10)
+    assert shard_lines[shard0] == 4
+    assert shard_lines[shard1] == 6
+    assert parse_calls == 4
+
+    # All-unknown IDs open SQLite once and open 0 shard files
+    connects = 0
+    shard_opens.clear()
+    assert lc.get_many(tmp_path, ["qcarchive-ml:8888", "qcarchive-ml:9999"]) == {}
+    assert connects == 1
+    assert shard_opens == {}
+
+    # Empty input after catalog exists still skips SQLite completely
+    connects = 0
+    assert lc.get_many(tmp_path, []) == {}
+    assert connects == 0
+
+    # Large batch exceeding _GET_MANY_CHUNK_SIZE (1,250 IDs across 2 shards)
+    large_root = tmp_path / "large"
+    base = rec(0)
+    recs_a = [base.model_copy(update={"record_id": f"qcarchive-ml:{2000 + i}", "energy": -2000.0 - i}) for i in range(700)]
+    recs_b = [base.model_copy(update={"record_id": f"qcarchive-ml:{2700 + i}", "energy": -2700.0 - i}) for i in range(550)]
+    ma = write(large_root, 0, recs_a)
+    mb = write(large_root, 700, recs_b)
+    sharda = (large_root / ma["file"]).resolve()
+    shardb = (large_root / mb["file"]).resolve()
+
+    connects = 0
+    shard_opens.clear()
+    large_ids = [r.record_id for r in recs_a] + [r.record_id for r in recs_b] + ["qcarchive-ml:2000", "qcarchive-ml:missing"]
+    large_got = lc.get_many(large_root, large_ids)
+    assert len(large_got) == 1250
+    assert large_got["qcarchive-ml:2000"].energy == -2000.0
+    assert large_got["qcarchive-ml:3249"].energy == -3249.0
+    assert connects == 1
+    assert shard_opens == {sharda: 1, shardb: 1}
 
 
 class FakeResp:

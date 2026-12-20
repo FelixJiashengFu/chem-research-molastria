@@ -9,6 +9,7 @@ import json
 import os
 import subprocess
 import sys
+import time
 import types
 import unittest
 
@@ -565,6 +566,192 @@ class DomainCheck(unittest.TestCase):
         s = dcheck.summary(rows)
         self.assertEqual(s["slab_atoms"], {12: len(rows)})
         self.assertEqual(s["fixed_adsorbate_atoms"], 0)
+
+
+def _brute_delaunay_periodic(points, c2):
+    """Reference O(n^4) periodic Delaunay triangulation for equivalence tests."""
+    q = np.array([p + i * c2[0] + j * c2[1] for i in (-1, 0, 1) for j in (-1, 0, 1) for p in points])
+    tris = []
+    n = len(q)
+    r2_max = (np.linalg.norm(c2[0]) + np.linalg.norm(c2[1])) ** 2
+    for i in range(n):
+        for j in range(i + 1, n):
+            for k in range(j + 1, n):
+                u, r2 = core._circumcircle(q[i], q[j], q[k])
+                if u is None or r2 > r2_max:
+                    continue
+                d2 = np.sum((q - u) ** 2, axis=1)
+                d2[[i, j, k]] = np.inf
+                if np.all(d2 > r2 * (1 - 1e-6)):
+                    tris.append((i, j, k))
+    return q, tris
+
+
+class DelaunayAndCache(unittest.TestCase):
+    def _sample_slabs(self):
+        rng = np.random.default_rng(42)
+        cases = [
+            ("Pt", "Ni", 0.75, "111", None, False),
+            ("Pt", "Ni", 0.75, "110", None, False),
+            ("Au", "Cu", 0.5, "111", 1.03, False),
+            ("Au", "Cu", 0.5, "110", 1.03, False),
+            ("Pt", "Ni", 0.75, "111", None, True),
+            ("Pt", "Ni", 0.75, "110", None, True),
+        ]
+        out = []
+        for a, b, x, facet, c_mult, perturb in cases:
+            lat = core.vegard(a, b, x)
+            blk = core.bulk(a, b, x, lat, lat * c_mult if c_mult else None)
+            for idx, slab in enumerate(core.slabs(blk, facet)):
+                s = dict(slab, positions=slab["positions"].copy())
+                if perturb:
+                    top = [i for i, t in enumerate(s["tags"]) if t == 1]
+                    s["positions"][top, :2] += rng.uniform(-0.12, 0.12, size=(len(top), 2))
+                out.append(((a, b, x, facet, c_mult, perturb, idx), s))
+        return out
+
+    def _assert_candidates_equal(self, got, ref, msg):
+        self.assertEqual(len(got), len(ref), msg)
+        for (gk, gxy, gels), (rk, rxy, rels) in zip(got, ref):
+            self.assertEqual((gk, gels), (rk, rels), msg)
+            self.assertTrue(np.allclose(gxy, rxy, atol=1e-9), msg)
+
+    def _assert_sites_equal(self, got, ref, msg):
+        self.assertEqual(len(got), len(ref), msg)
+        for gs, rs in zip(got, ref):
+            self.assertEqual((gs["kind"], gs["atoms"], gs["multiplicity"]),
+                             (rs["kind"], rs["atoms"], rs["multiplicity"]), msg)
+            self.assertTrue(np.allclose(gs["xy"], rs["xy"], atol=1e-9), msg)
+
+    def test_delaunay_sites_and_landing_equivalence(self):
+        """Both SciPy Delaunay and pure-NumPy Bowyer-Watson fallback match the brute-force reference on (111), (110)
+        including hollow-4 co-circular rectangles, and laterally perturbed slabs."""
+        orig_scipy = core._ScipyDelaunay
+        orig_delaunay = core.delaunay_periodic
+        modes = [("numpy", None)]
+        if orig_scipy is not None:
+            modes.append(("scipy", orig_scipy))
+        saw_hollow4 = False
+        for label, slab in self._sample_slabs():
+            pos, symbols, tags, cell = slab["positions"], slab["symbols"], slab["tags"], slab["cell"]
+            c2 = cell[:2, :2]
+            top = [i for i, t in enumerate(tags) if t == 1]
+            pts = pos[top, :2]
+            z_top = float(np.mean(pos[top, 2]))
+            at = {"symbols": list(symbols) + ["O"], "tags": list(tags) + [2], "cell": cell}
+
+            # Compute reference outputs with brute-force delaunay_periodic (once per slab)
+            q_ref, tris_ref = _brute_delaunay_periodic(pts, c2)
+            try:
+                core.delaunay_periodic = lambda _pts, _c2, _q=q_ref, _t=tris_ref: (_q, _t)
+                cand_ref = core._candidates(pos, symbols, tags, cell)
+                sites_ref = core.sites(slab)
+                probes = [np.vstack([pos, [s["xy"][0] + 0.08, s["xy"][1] - 0.05, z_top + 1.2]]) for s in sites_ref]
+                land_ref = [core.landing(at, p) for p in probes]
+            finally:
+                core.delaunay_periodic = orig_delaunay
+
+            if any(s["kind"] == "hollow-4" for s in sites_ref):
+                saw_hollow4 = True
+
+            for mode_name, scipy_cls in modes:
+                try:
+                    core._ScipyDelaunay = scipy_cls
+                    q_got, tris_got = core.delaunay_periodic(pts, c2)
+                    cand_got = core._candidates(pos, symbols, tags, cell)
+                    sites_got = core.sites(slab)
+                    land_got = [core.landing(at, p) for p in probes]
+                finally:
+                    core._ScipyDelaunay = orig_scipy
+                msg = (mode_name, label)
+                self.assertTrue(np.allclose(q_got, q_ref, atol=1e-12), msg)
+                self.assertEqual(tris_got, tris_ref, msg)
+                self._assert_candidates_equal(cand_got, cand_ref, msg)
+                self._assert_sites_equal(sites_got, sites_ref, msg)
+                self.assertEqual(land_got, land_ref, msg)
+        self.assertTrue(saw_hollow4, "expected (110) test slabs to include hollow-4 sites")
+
+    def test_pbc2_with_and_without_inv2(self):
+        rng = np.random.default_rng(7)
+        for facet in ("111", "110"):
+            lat = core.vegard("Pt", "Ni", 0.75)
+            slab = core.slabs(core.bulk("Pt", "Ni", 0.75, lat), facet)[0]
+            c2 = slab["cell"][:2, :2]
+            inv2 = np.linalg.inv(c2)
+            for d in rng.uniform(-8.0, 8.0, size=(20, 2)):
+                fr = d @ inv2
+                fr -= np.round(fr)
+                ref = min(float(np.linalg.norm((fr + (i, j)) @ c2)) for i in (-1, 0, 1) for j in (-1, 0, 1))
+                self.assertAlmostEqual(core._pbc2(d, c2), ref, places=12)
+                self.assertAlmostEqual(core._pbc2(d, c2, inv2), ref, places=12)
+
+    def test_landing_candidate_cache(self):
+        built = core.build(params(metal_a="Pt", metal_b="Ni", ratio=0.75, facet="111", adsorbate="O"),
+                           core.vegard("Ni", "Pt", 0.25))
+        at = built["items"][0]["atoms"]
+        pos0 = np.array(at["positions"], float)
+        tags = np.array(at["tags"])
+        top = np.nonzero(tags == 1)[0]
+        under = np.nonzero(tags == 0)[0]
+        z2 = max(pos0[i, 2] for i in under)
+        second = [i for i in under if abs(pos0[i, 2] - z2) < 0.6]
+        ads = np.nonzero(tags == 2)[0]
+
+        orig_candidates = core._candidates
+        calls = 0
+
+        def counting_candidates(*args, **kwargs):
+            nonlocal calls
+            calls += 1
+            return orig_candidates(*args, **kwargs)
+
+        cache = {}
+        try:
+            core._candidates = counting_candidates
+            # First call populates cache
+            got0 = core.landing(at, pos0, _cache=cache)
+            self.assertEqual(calls, 1)
+            self.assertEqual(len(cache), 1)
+
+            # Moving adsorbate and top-layer z only reuses cached candidates
+            pos_z = pos0.copy()
+            pos_z[ads, :2] += (0.15, -0.1)
+            pos_z[top, 2] += 0.05
+            got_z = core.landing(at, pos_z, _cache=cache)
+            self.assertEqual(calls, 1)
+            self.assertEqual(got_z, core.landing(at, pos_z))
+
+            # Lateral shift of a top-layer atom invalidates cache and recomputes
+            pos_top_xy = pos0.copy()
+            pos_top_xy[top[0], 0] += 0.2
+            got_top = core.landing(at, pos_top_xy, _cache=cache)
+            self.assertEqual(calls, 3)  # +1 from uncached check above, +1 from cache miss here
+            self.assertEqual(len(cache), 2)
+            self.assertEqual(got_top, core.landing(at, pos_top_xy))
+
+            # Lateral shift of a second-layer atom also invalidates cache
+            pos_sec_xy = pos0.copy()
+            pos_sec_xy[second[0], 1] -= 0.15
+            got_sec = core.landing(at, pos_sec_xy, _cache=cache)
+            self.assertEqual(len(cache), 3)
+            self.assertEqual(got_sec, core.landing(at, pos_sec_xy))
+
+            # core.run passes a per-run cache: ToyEngine only shifts z, so landing computes _candidates once per termination
+            calls = 0
+            p = params(metal_a="Pt", metal_b="Ni", ratio=0.5, facet="111", adsorbate="OH", polish=True)
+            res = core.run(p, core.ToyEngine())
+            # build() calls _candidates once per termination; landing() adds at most once per termination
+            self.assertEqual(calls, 2 * len(res["slabs"]))
+        finally:
+            core._candidates = orig_candidates
+
+    def test_run_timing_regression(self):
+        p = params(metal_a="Pt", metal_b="Ni", ratio=0.5, facet="111", adsorbate="OH", polish=True)
+        t0 = time.perf_counter()
+        res = core.run(p, core.ToyEngine())
+        elapsed = time.perf_counter() - t0
+        self.assertGreaterEqual(len(res["sites"]), 8)
+        self.assertLess(elapsed, 2.0, f"dbcata_core.run took {elapsed:.3f}s (expected < 2.0s)")
 
 
 if __name__ == "__main__":

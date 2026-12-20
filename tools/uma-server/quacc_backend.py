@@ -14,8 +14,9 @@ Engines, all free to run on the owner's computer:
                  road, since tblite has no Windows wheel.
     quacc-psi4   Psi4 (LGPL-3.0, conda install psi4) through quacc's psi4 static_job: single points only. Psi4 only
                  comes from conda; when this environment cannot import it (the owner's uma-env is a plain venv),
-                 server.py --psi4-python points at a conda environment with psi4 + quacc, and each molecule runs there
-                 through psi4_worker.py (a new process per molecule, given the time left in the job).
+                 server.py --psi4-python points at a conda environment with psi4 + quacc, and molecules run through a
+                 persistent psi4_worker.py JSON-lines process (resetting Psi4 state per molecule, restarted on hang or
+                 crash).
     quacc-emt    ASE's effective-medium theory through quacc's EMT recipes: relax the bulk and its cell, cut the low-
                  index slabs with quacc's bulk_to_slabs_flow, relax each, and give the surface energies. EMT is a
                  teaching potential for seven fcc metals; quacc itself calls these recipes "mainly for demonstration".
@@ -30,6 +31,7 @@ import io
 import json
 import math
 import os
+import queue as queue_mod
 import subprocess
 import sys
 import tempfile
@@ -172,6 +174,7 @@ class QuaccBackend:
     """Runs quacc recipes. xtb is an xtb_backend.XtbBackend (or None), used for GFN2 when tblite is missing."""
 
     WORKER = os.path.join(os.path.dirname(os.path.abspath(__file__)), "psi4_worker.py")
+    WORKER_MAX_RUNS = 50  # recycle the persistent Psi4 worker cleanly after N static runs to keep host RAM bounded
 
     def __init__(self, xtb=None, toy_ef=None, psi4_python=""):
         self.version = quacc_version()
@@ -187,11 +190,15 @@ class QuaccBackend:
         # Psi4 only comes from conda, so on a plain venv it runs in its own environment through psi4_worker.py
         self.psi4_python, self.psi4_worker_version, self.psi4_error = "", "", ""
         self._psi4_try = psi4_python
+        self._psi4_proc, self._psi4_lines = None, None
+        self._psi4_lock = threading.Lock()
+        self._psi4_runs = 0
         if psi4_python and not self.psi4 and toy_ef is None:
             try:
                 v = self._worker({"op": "version"}, timeout=180)
                 self.psi4_python, self.psi4_worker_version = psi4_python, v["psi4"]
             except Exception as e:  # noqa: BLE001 - quacc-psi4 stays off; the reason shows in /health errors
+                self._kill_psi4_worker()
                 self.psi4_error = f"{type(e).__name__}: {e}"[:400]
 
     def ready(self, model):
@@ -221,23 +228,131 @@ class QuaccBackend:
             return cj.EFCalculator(self.toy_ef)
         return cj.EFCalculator(self.xtb.ef("gfn2-xtb"))
 
-    def _worker(self, req, timeout=None):
-        """One request to psi4_worker.py in the Psi4 environment; a new process each time (Psi4 keeps global state)."""
+    def _start_psi4_worker(self):
         python = self.psi4_python or self._psi4_try
-        try:
-            p = subprocess.run([python, "-X", "utf8", self.WORKER], input=json.dumps(req) + "\n", capture_output=True,
-                               text=True, timeout=timeout, encoding="utf-8")
-        except subprocess.TimeoutExpired:
-            import chemjobs as cj
+        env = dict(os.environ, PYTHONUTF8="1")
+        proc = subprocess.Popen([python, "-X", "utf8", "-u", self.WORKER], stdin=subprocess.PIPE,
+                                stdout=subprocess.PIPE, stderr=None, env=env, text=True, encoding="utf-8", bufsize=1)
+        lines = queue_mod.Queue()
 
-            raise cj.JobTimeout(f"Psi4 took longer than the {timeout:.0f} s left for this job") from None
-        lines = [x for x in p.stdout.splitlines() if x.strip()]
-        if not lines:
-            raise RuntimeError(f"psi4 worker gave no answer (exit {p.returncode}): {p.stderr.strip()[-300:]}")
-        out = json.loads(lines[-1])
-        if not out.get("ok"):
-            raise RuntimeError(out.get("error") or "psi4 worker failed")
-        return out
+        def read():
+            try:
+                for line in proc.stdout:
+                    lines.put(line)
+            except (OSError, ValueError):
+                pass
+            finally:
+                try:
+                    proc.stdout.close()
+                except OSError:
+                    pass
+                lines.put(None)  # the process ended
+
+        threading.Thread(target=read, daemon=True).start()
+        self._psi4_proc, self._psi4_lines, self._psi4_runs = proc, lines, 0
+
+    def _kill_psi4_worker(self):
+        proc, self._psi4_proc, self._psi4_lines, self._psi4_runs = self._psi4_proc, None, None, 0
+        if proc is not None:
+            try:
+                if proc.poll() is None:
+                    proc.kill()
+                proc.wait(timeout=5)
+            except (OSError, subprocess.TimeoutExpired):
+                pass
+            try:
+                if proc.stdin is not None:
+                    proc.stdin.close()
+            except OSError:
+                pass
+
+    def _close_psi4_worker(self):
+        proc, self._psi4_proc, self._psi4_lines, self._psi4_runs = self._psi4_proc, None, None, 0
+        if proc is not None:
+            try:
+                if proc.stdin is not None:
+                    proc.stdin.close()
+            except OSError:
+                pass
+            try:
+                proc.wait(timeout=2)
+            except (OSError, subprocess.TimeoutExpired):
+                try:
+                    proc.kill()
+                    proc.wait(timeout=5)
+                except (OSError, subprocess.TimeoutExpired):
+                    pass
+
+    def close(self):
+        """Shut down the persistent Psi4 worker if one is running."""
+        lock = getattr(self, "_psi4_lock", None)
+        if lock is not None:
+            with lock:
+                self._close_psi4_worker()
+        elif getattr(self, "_psi4_proc", None) is not None:
+            self._close_psi4_worker()
+
+    def __del__(self):
+        try:
+            if getattr(self, "_psi4_proc", None) is not None:
+                self._close_psi4_worker()
+        except Exception:  # noqa: BLE001 - interpreter teardown
+            pass
+
+    def _worker(self, req, timeout=None):
+        """One JSON-lines request to the persistent psi4_worker.py subprocess; kills on timeout and respawns on exit."""
+        with self._psi4_lock:
+            if self._psi4_proc is None or self._psi4_proc.poll() is not None:
+                self._kill_psi4_worker()
+                self._start_psi4_worker()
+            proc, lines = self._psi4_proc, self._psi4_lines
+            try:
+                proc.stdin.write(json.dumps(req) + "\n")
+                proc.stdin.flush()
+            except (BrokenPipeError, OSError, ValueError):
+                self._kill_psi4_worker()
+                raise RuntimeError("psi4 worker pipe closed unexpectedly; it will restart on the next request") from None
+
+            deadline = (time.monotonic() + timeout) if timeout is not None else None
+            while True:
+                try:
+                    if deadline is not None:
+                        remaining = deadline - time.monotonic()
+                        if remaining <= 0:
+                            raise queue_mod.Empty
+                        line = lines.get(timeout=remaining)
+                    else:
+                        line = lines.get()
+                except queue_mod.Empty:
+                    self._kill_psi4_worker()
+                    import chemjobs as cj
+
+                    raise cj.JobTimeout(f"Psi4 took longer than the {timeout:.0f} s left for this job") from None
+
+                if line is None:
+                    rc = proc.poll()
+                    self._kill_psi4_worker()
+                    raise RuntimeError(
+                        f"psi4 worker exited unexpectedly (exit {rc}); it will restart on the next request")
+
+                text = line.lstrip("\ufeff").strip()
+                if not text:
+                    continue
+                try:
+                    out = json.loads(text)
+                except ValueError:
+                    continue  # non-protocol chatter line
+                if not isinstance(out, dict):
+                    continue
+
+                if req.get("op") == "static":
+                    self._psi4_runs += 1
+                    if self.WORKER_MAX_RUNS and self._psi4_runs >= self.WORKER_MAX_RUNS:
+                        self._close_psi4_worker()
+
+                if not out.get("ok"):
+                    raise RuntimeError(out.get("error") or "psi4 worker failed")
+                return out
 
     def molecule(self, model, atoms, recipe, charge, spin, prm, hook, timeout=None):
         """One molecule through one recipe. Returns the trimmed result (energy, converged, steps, fmax, frequencies,
