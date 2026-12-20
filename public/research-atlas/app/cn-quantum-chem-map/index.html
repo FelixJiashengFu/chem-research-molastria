@@ -179,26 +179,73 @@ function paperHTML(p) {
     <div class="m">${p.y} · ${esc(p.v || "—")} · 被引 ${p.c}</div>${p.co.length ? `<div class="co">网内合作者：${p.co.map(esc).join("、")}</div>` : ""}</div>`;
 }
 const card = document.getElementById("card");
+const detailCache = new Map();
+let selSeq = 0;
+function loadDetail(id) {
+  const b = String(Number(id.slice(1)) % 32).padStart(2, "0");
+  let p = detailCache.get(b);
+  if (!p) {
+    p = fetch(`data/details/${b}.json`).then(r => {
+      if (!r.ok) throw new Error("HTTP " + r.status);
+      return r.json();
+    }).catch(err => {
+      detailCache.delete(b);
+      throw err;
+    });
+    detailCache.set(b, p);
+  }
+  return p.then(shard => {
+    const d = shard && shard[id];
+    if (!d) throw new Error("Missing detail for " + id);
+    return d;
+  });
+}
+let sel = null;
 function select(n, fly) {
-  renderer.setSelection(n || null);
+  const seq = ++selSeq;
+  sel = n || null;
+  renderer.setSelection(sel);
   if (!n) { card.hidden = true; return; }
   const I = inst[n.i], co = (adj[n.id] || []).slice().sort((a, b) => b[1] - a[1]);
   card.hidden = false;
   card.innerHTML = `<div class="hd"><button class="close" id="cls" aria-label="关闭">×</button>
     <h2>${esc(n.n)}</h2><div class="where">${esc(I.n)}${I.en && I.en !== I.n ? " · " + esc(I.en) : ""} · ${esc([I.city, I.reg].filter(Boolean).join(", "))}${I.cc === "HK" ? " · 香港" : I.cc === "MO" ? " · 澳门" : ""}</div>
     <span class="chip"><span class="dot" style="background:var(--a-${n.a})"></span>${AREA_NAME[n.a]}</span>
-    <div class="kv"><div><b>${n.np}</b>相关论文 ${n.y0}–${n.y1}</div><div><b>${n.h ?? "—"}</b>h 指数</div><div><b>${co.length}</b>网内合作者</div></div>
-    <div class="links"><a href="https://openalex.org/${n.id}" target="_blank" rel="noopener">OpenAlex 档案</a>${n.orcid ? `<a href="https://orcid.org/${esc(n.orcid)}" target="_blank" rel="noopener">ORCID</a>` : ""}${I.url ? `<a href="${esc(I.url)}" target="_blank" rel="noopener">学校主页</a>` : ""}
+    <div class="kv"><div><b>${n.np}</b>相关论文 <span class="kv-yr">…</span></div><div><b class="kv-h">…</b>h 指数</div><div><b>${co.length}</b>网内合作者</div></div>
+    <div class="links"><a href="https://openalex.org/${n.id}" target="_blank" rel="noopener">OpenAlex 档案</a>${I.url ? `<a href="${esc(I.url)}" target="_blank" rel="noopener">学校主页</a>` : ""}
     <a href="https://scholar.google.com/scholar?q=${encodeURIComponent('author:"' + n.n + '"')}" target="_blank" rel="noopener">Google Scholar</a></div></div>
     <div class="body">
-      ${n.kw.length ? `<div><div class="label">主要研究主题</div><div class="note" style="font-size:12px;color:var(--ink)">${n.kw.map(esc).join(" · ")}</div></div>` : ""}
-      <div><div class="label">主要论文（按被引排序）</div>${n.top.map(paperHTML).join("")}</div>
-      ${n.rec.length ? `<div><div class="label">近期论文</div>${n.rec.map(paperHTML).join("")}</div>` : ""}
+      <div class="detail-slot" style="display:contents"><div class="note">正在载入论文与指标…</div></div>
       ${co.length ? `<div><div class="label">网内合作者（共同论文数）</div><div class="collab">${co.slice(0, 40).map(([id, k]) => `<button data-id="${id}"><span class="dot" style="background:var(--a-${byId[id].a})"></span>${esc(byId[id].n)}<span class="n">${k}</span></button>`).join("")}</div></div>` : ""}
     </div>`;
   card.querySelector("#cls").onclick = () => select(null);
   card.querySelectorAll(".collab button").forEach(b => b.onclick = () => select(byId[b.dataset.id], true));
   if (fly) renderer.flyTo(n.bx, n.by, Math.max(renderer.getTransform().k, 6));
+  const yrEl = card.querySelector(".kv-yr"), hEl = card.querySelector(".kv-h"), linksEl = card.querySelector(".links"), slotEl = card.querySelector(".detail-slot");
+  function loadIntoCard() {
+    if (selSeq !== seq || sel !== n) return;
+    yrEl.textContent = "…";
+    hEl.textContent = "…";
+    slotEl.innerHTML = '<div class="note">正在载入论文与指标…</div>';
+    loadDetail(n.id).then(d => {
+      if (selSeq !== seq || sel !== n) return;
+      yrEl.textContent = `${d.y0}–${d.y1}`;
+      hEl.textContent = d.h ?? "—";
+      if (d.orcid && !linksEl.querySelector("a[data-orcid]")) {
+        linksEl.firstElementChild.insertAdjacentHTML("afterend", `<a data-orcid href="https://orcid.org/${esc(d.orcid)}" target="_blank" rel="noopener">ORCID</a>`);
+      }
+      slotEl.innerHTML = `${d.kw && d.kw.length ? `<div><div class="label">主要研究主题</div><div class="note" style="font-size:12px;color:var(--ink)">${d.kw.map(esc).join(" · ")}</div></div>` : ""}
+      <div><div class="label">主要论文（按被引排序）</div>${(d.top || []).map(paperHTML).join("")}</div>
+      ${d.rec && d.rec.length ? `<div><div class="label">近期论文</div>${d.rec.map(paperHTML).join("")}</div>` : ""}`;
+    }).catch(() => {
+      if (selSeq !== seq || sel !== n) return;
+      yrEl.textContent = "—";
+      hEl.textContent = "—";
+      slotEl.innerHTML = '<div class="note">论文与指标载入失败。<button type="button" class="retry" style="margin-left:8px;padding:2px 8px;border:1px solid var(--line);border-radius:6px;background:var(--land);color:var(--ink);font:inherit;cursor:pointer">重试</button></div>';
+      slotEl.querySelector(".retry").onclick = loadIntoCard;
+    });
+  }
+  loadIntoCard();
 }
 
 // panel

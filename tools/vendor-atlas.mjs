@@ -6,11 +6,251 @@
 // The atlas is plain static pages with its own navigation (assets/nav.js). Inside the frame that script notices the
 // MolAstria page around it: it takes the light/dark choice from the outer page and hides its own switch.
 // Every copied page gets <meta name="robots" content="noindex"> (the outer page carries the SEO head).
-import { cpSync, rmSync, readFileSync, writeFileSync, readdirSync, statSync, existsSync } from 'node:fs';
-import { join } from 'node:path';
+import { cpSync, mkdirSync, rmSync, readFileSync, writeFileSync, readdirSync, statSync, existsSync } from 'node:fs';
+import { join, resolve } from 'node:path';
 import { fileURLToPath } from 'node:url';
 import { execFileSync } from 'node:child_process';
 
+export const QUANTUM_CHEM_MAPS = ['na-quantum-chem-map', 'cn-quantum-chem-map'];
+export const SLIM_NODE_FIELDS = ['id', 'n', 'i', 'a', 'np'];
+export const DETAIL_NODE_FIELDS = ['h', 'orcid', 'kw', 'top', 'rec', 'y0', 'y1'];
+export const UNUSED_NODE_FIELDS = ['ac', 'cit', 'deg'];
+export const DETAIL_SHARD_COUNT = 32;
+
+export function detailBucket(id) {
+  if (typeof id !== 'string' || !/^A\d+$/.test(id)) {
+    throw new Error(`vendor-atlas: unexpected professor id "${id}"`);
+  }
+  return String(Number(id.slice(1)) % DETAIL_SHARD_COUNT).padStart(2, '0');
+}
+
+export function splitQuantumChemMapData(appDir, { inPlace = false } = {}) {
+  let splitCount = 0;
+  for (const mapDir of QUANTUM_CHEM_MAPS) {
+    const dataDir = join(appDir, mapDir, 'data');
+    const netPath = join(dataDir, 'network.json');
+    const detailsDir = join(dataDir, 'details');
+    const net = JSON.parse(readFileSync(netPath, 'utf8'));
+    if (!Array.isArray(net.nodes)) {
+      throw new Error(`vendor-atlas: ${mapDir}/data/network.json is missing nodes array`);
+    }
+    const hasDetailOrUnused = net.nodes.some(
+      (n) => DETAIL_NODE_FIELDS.some((k) => k in n) || UNUSED_NODE_FIELDS.some((k) => k in n),
+    );
+    if (inPlace && !hasDetailOrUnused && existsSync(detailsDir)) {
+      continue;
+    }
+    if (!hasDetailOrUnused) {
+      if (existsSync(detailsDir)) continue;
+      throw new Error(`vendor-atlas: ${mapDir}/data/network.json is already slim but data/details/ is missing`);
+    }
+
+    const shards = Array.from({ length: DETAIL_SHARD_COUNT }, () => ({}));
+    const slimNodes = net.nodes.map((n) => {
+      const bucket = Number(detailBucket(n.id));
+      const detail = {};
+      for (const k of DETAIL_NODE_FIELDS) {
+        if (n[k] !== undefined) detail[k] = n[k];
+      }
+      shards[bucket][n.id] = detail;
+      const slim = {};
+      for (const k of SLIM_NODE_FIELDS) {
+        if (n[k] !== undefined) slim[k] = n[k];
+      }
+      return slim;
+    });
+
+    rmSync(detailsDir, { recursive: true, force: true });
+    mkdirSync(detailsDir, { recursive: true });
+    for (let i = 0; i < DETAIL_SHARD_COUNT; i++) {
+      const file = `${String(i).padStart(2, '0')}.json`;
+      writeFileSync(join(detailsDir, file), JSON.stringify(shards[i]));
+    }
+    const slimNet = { meta: net.meta, inst: net.inst, nodes: slimNodes, edges: net.edges };
+    writeFileSync(netPath, JSON.stringify(slimNet));
+    splitCount++;
+  }
+  return splitCount;
+}
+
+export function patchQuantumChemMapHtml(html, mapDir) {
+  let next = html.replace(
+    '.area input { margin: 0; accent-color: var(--accent); }',
+    '.area input { width: 24px; height: 24px; flex: none; margin: 0; accent-color: var(--accent); }',
+  );
+  if (next.includes('function loadDetail(id)')) return next;
+
+  const isCn = mapDir.endsWith('cn-quantum-chem-map') || mapDir.endsWith('cn-quantum-chem-map/index.html');
+  const whereLine = isCn
+    ? '    <h2>${esc(n.n)}</h2><div class="where">${esc(I.n)}${I.en && I.en !== I.n ? " · " + esc(I.en) : ""} · ${esc([I.city, I.reg].filter(Boolean).join(", "))}${I.cc === "HK" ? " · 香港" : I.cc === "MO" ? " · 澳门" : ""}</div>'
+    : '    <h2>${esc(n.n)}</h2><div class="where">${esc(I.n)} · ${esc([I.city, I.reg].filter(Boolean).join(", "))}${I.cc === "CA" ? " · 加拿大" : " · 美国"}</div>';
+
+  const oldSelect = `const card = document.getElementById("card");
+function select(n, fly) {
+  sel = n || null;
+  if (!n) { card.hidden = true; draw(); return; }
+  const I = inst[n.i], co = (adj[n.id] || []).slice().sort((a, b) => b[1] - a[1]);
+  card.hidden = false;
+  card.innerHTML = \`<div class="hd"><button class="close" id="cls" aria-label="关闭">×</button>
+${whereLine}
+    <span class="chip"><span class="dot" style="background:var(--a-\${n.a})"></span>\${AREA_NAME[n.a]}</span>
+    <div class="kv"><div><b>\${n.np}</b>相关论文 \${n.y0}–\${n.y1}</div><div><b>\${n.h ?? "—"}</b>h 指数</div><div><b>\${co.length}</b>网内合作者</div></div>
+    <div class="links"><a href="https://openalex.org/\${n.id}" target="_blank" rel="noopener">OpenAlex 档案</a>\${n.orcid ? \`<a href="https://orcid.org/\${esc(n.orcid)}" target="_blank" rel="noopener">ORCID</a>\` : ""}\${I.url ? \`<a href="\${esc(I.url)}" target="_blank" rel="noopener">学校主页</a>\` : ""}
+    <a href="https://scholar.google.com/scholar?q=\${encodeURIComponent('author:"' + n.n + '"')}" target="_blank" rel="noopener">Google Scholar</a></div></div>
+    <div class="body">
+      \${n.kw.length ? \`<div><div class="label">主要研究主题</div><div class="note" style="font-size:12px;color:var(--ink)">\${n.kw.map(esc).join(" · ")}</div></div>\` : ""}
+      <div><div class="label">主要论文（按被引排序）</div>\${n.top.map(paperHTML).join("")}</div>
+      \${n.rec.length ? \`<div><div class="label">近期论文</div>\${n.rec.map(paperHTML).join("")}</div>\` : ""}
+      \${co.length ? \`<div><div class="label">网内合作者（共同论文数）</div><div class="collab">\${co.slice(0, 40).map(([id, k]) => \`<button data-id="\${id}"><span class="dot" style="background:var(--a-\${byId[id].a})"></span>\${esc(byId[id].n)}<span class="n">\${k}</span></button>\`).join("")}</div></div>\` : ""}
+    </div>\`;
+  card.querySelector("#cls").onclick = () => select(null);
+  card.querySelectorAll(".collab button").forEach(b => b.onclick = () => select(byId[b.dataset.id], true));
+  if (fly) flyTo(n.bx, n.by, Math.max(T.k, 6)); else draw();
+}`;
+
+  const newSelect = `const card = document.getElementById("card");
+const detailCache = new Map();
+let selSeq = 0;
+function loadDetail(id) {
+  const b = String(Number(id.slice(1)) % 32).padStart(2, "0");
+  let p = detailCache.get(b);
+  if (!p) {
+    p = fetch(\`data/details/\${b}.json\`).then(r => {
+      if (!r.ok) throw new Error("HTTP " + r.status);
+      return r.json();
+    }).catch(err => {
+      detailCache.delete(b);
+      throw err;
+    });
+    detailCache.set(b, p);
+  }
+  return p.then(shard => {
+    const d = shard && shard[id];
+    if (!d) throw new Error("Missing detail for " + id);
+    return d;
+  });
+}
+function select(n, fly) {
+  const seq = ++selSeq;
+  sel = n || null;
+  if (!n) { card.hidden = true; draw(); return; }
+  const I = inst[n.i], co = (adj[n.id] || []).slice().sort((a, b) => b[1] - a[1]);
+  card.hidden = false;
+  card.innerHTML = \`<div class="hd"><button class="close" id="cls" aria-label="关闭">×</button>
+${whereLine}
+    <span class="chip"><span class="dot" style="background:var(--a-\${n.a})"></span>\${AREA_NAME[n.a]}</span>
+    <div class="kv"><div><b>\${n.np}</b>相关论文 <span class="kv-yr">…</span></div><div><b class="kv-h">…</b>h 指数</div><div><b>\${co.length}</b>网内合作者</div></div>
+    <div class="links"><a href="https://openalex.org/\${n.id}" target="_blank" rel="noopener">OpenAlex 档案</a>\${I.url ? \`<a href="\${esc(I.url)}" target="_blank" rel="noopener">学校主页</a>\` : ""}
+    <a href="https://scholar.google.com/scholar?q=\${encodeURIComponent('author:"' + n.n + '"')}" target="_blank" rel="noopener">Google Scholar</a></div></div>
+    <div class="body">
+      <div class="detail-slot" style="display:contents"><div class="note">正在载入论文与指标…</div></div>
+      \${co.length ? \`<div><div class="label">网内合作者（共同论文数）</div><div class="collab">\${co.slice(0, 40).map(([id, k]) => \`<button data-id="\${id}"><span class="dot" style="background:var(--a-\${byId[id].a})"></span>\${esc(byId[id].n)}<span class="n">\${k}</span></button>\`).join("")}</div></div>\` : ""}
+    </div>\`;
+  card.querySelector("#cls").onclick = () => select(null);
+  card.querySelectorAll(".collab button").forEach(b => b.onclick = () => select(byId[b.dataset.id], true));
+  if (fly) flyTo(n.bx, n.by, Math.max(T.k, 6)); else draw();
+  const yrEl = card.querySelector(".kv-yr"), hEl = card.querySelector(".kv-h"), linksEl = card.querySelector(".links"), slotEl = card.querySelector(".detail-slot");
+  function loadIntoCard() {
+    if (selSeq !== seq || sel !== n) return;
+    yrEl.textContent = "…";
+    hEl.textContent = "…";
+    slotEl.innerHTML = '<div class="note">正在载入论文与指标…</div>';
+    loadDetail(n.id).then(d => {
+      if (selSeq !== seq || sel !== n) return;
+      yrEl.textContent = \`\${d.y0}–\${d.y1}\`;
+      hEl.textContent = d.h ?? "—";
+      if (d.orcid && !linksEl.querySelector("a[data-orcid]")) {
+        linksEl.firstElementChild.insertAdjacentHTML("afterend", \`<a data-orcid href="https://orcid.org/\${esc(d.orcid)}" target="_blank" rel="noopener">ORCID</a>\`);
+      }
+      slotEl.innerHTML = \`\${d.kw && d.kw.length ? \`<div><div class="label">主要研究主题</div><div class="note" style="font-size:12px;color:var(--ink)">\${d.kw.map(esc).join(" · ")}</div></div>\` : ""}
+      <div><div class="label">主要论文（按被引排序）</div>\${(d.top || []).map(paperHTML).join("")}</div>
+      \${d.rec && d.rec.length ? \`<div><div class="label">近期论文</div>\${d.rec.map(paperHTML).join("")}</div>\` : ""}\`;
+    }).catch(() => {
+      if (selSeq !== seq || sel !== n) return;
+      yrEl.textContent = "—";
+      hEl.textContent = "—";
+      slotEl.innerHTML = '<div class="note">论文与指标载入失败。<button type="button" class="retry" style="margin-left:8px;padding:2px 8px;border:1px solid var(--line);border-radius:6px;background:var(--land);color:var(--ink);font:inherit;cursor:pointer">重试</button></div>';
+      slotEl.querySelector(".retry").onclick = loadIntoCard;
+    });
+  }
+  loadIntoCard();
+}`;
+
+  return patchOnce(next, oldSelect, newSelect, `${mapDir} select(n, fly) lazy detail shard`);
+}
+
+export function verifyQuantumChemMapSplits(appDir) {
+  const forbidden = [...DETAIL_NODE_FIELDS, ...UNUSED_NODE_FIELDS];
+  for (const mapDir of QUANTUM_CHEM_MAPS) {
+    const mapRoot = join(appDir, mapDir);
+    const netPath = join(mapRoot, 'data', 'network.json');
+    const detailsDir = join(mapRoot, 'data', 'details');
+    const net = JSON.parse(readFileSync(netPath, 'utf8'));
+    if (!Array.isArray(net.nodes) || net.nodes.length === 0) {
+      throw new Error(`vendor-atlas: ${mapDir}/data/network.json has no nodes`);
+    }
+    const nodeIds = new Set();
+    for (const n of net.nodes) {
+      for (const k of forbidden) {
+        if (k in n) {
+          throw new Error(`vendor-atlas: slim ${mapDir}/data/network.json must omit "${k}" (found on ${n.id})`);
+        }
+      }
+      for (const k of SLIM_NODE_FIELDS) {
+        if (!(k in n)) {
+          throw new Error(`vendor-atlas: slim ${mapDir}/data/network.json is missing required field "${k}" on ${n.id}`);
+        }
+      }
+      nodeIds.add(n.id);
+    }
+
+    const shards = new Map();
+    for (let i = 0; i < DETAIL_SHARD_COUNT; i++) {
+      const b = String(i).padStart(2, '0');
+      const shardPath = join(detailsDir, `${b}.json`);
+      if (!existsSync(shardPath)) {
+        throw new Error(`vendor-atlas: missing detail shard ${mapDir}/data/details/${b}.json`);
+      }
+      const shard = JSON.parse(readFileSync(shardPath, 'utf8'));
+      if (!shard || typeof shard !== 'object' || Array.isArray(shard)) {
+        throw new Error(`vendor-atlas: invalid detail shard ${mapDir}/data/details/${b}.json`);
+      }
+      for (const id of Object.keys(shard)) {
+        if (!nodeIds.has(id)) {
+          throw new Error(`vendor-atlas: orphan detail id "${id}" in ${mapDir}/data/details/${b}.json`);
+        }
+        if (detailBucket(id) !== b) {
+          throw new Error(`vendor-atlas: misplaced detail id "${id}" in ${mapDir}/data/details/${b}.json`);
+        }
+      }
+      shards.set(b, shard);
+    }
+
+    for (const n of net.nodes) {
+      const b = detailBucket(n.id);
+      const shard = shards.get(b);
+      if (!Object.prototype.hasOwnProperty.call(shard, n.id)) {
+        throw new Error(`vendor-atlas: professor "${n.id}" missing from ${mapDir}/data/details/${b}.json`);
+      }
+    }
+
+    const htmlPath = join(mapRoot, 'index.html');
+    if (existsSync(htmlPath)) {
+      const html = readFileSync(htmlPath, 'utf8');
+      if (!html.includes('function loadDetail(id)') || !html.includes('data/details/')) {
+        throw new Error(`vendor-atlas: ${mapDir}/index.html is missing lazy detail shard loader`);
+      }
+    }
+  }
+}
+
+function patchOnce(text, from, to, label) {
+  if (text.includes(to)) return text;
+  if (!text.includes(from)) throw new Error(`vendor-atlas: expected pattern for ${label} not found; update tools/vendor-atlas.mjs`);
+  return text.replace(from, () => to);
+}
+
+function main() {
 const repo = fileURLToPath(new URL('../', import.meta.url));
 const args = process.argv.slice(2);
 const inPlace = args.includes('--in-place');
@@ -26,11 +266,8 @@ if (!inPlace) {
   cpSync(site, out, { recursive: true });
 }
 
-function patchOnce(text, from, to, label) {
-  if (text.includes(to)) return text;
-  if (!text.includes(from)) throw new Error(`vendor-atlas: expected pattern for ${label} not found; update tools/vendor-atlas.mjs`);
-  return text.replace(from, () => to);
-}
+// 0. Split quantum chemistry map payloads into slim network.json + 32 detail shards.
+splitQuantumChemMapData(out, { inPlace });
 
 // 1. Patch shared assets/site.css: WCAG 1.4.3 contrast tokens & WCAG 1.4.1 inline link underlines.
 {
@@ -148,9 +385,10 @@ const walk = (dir) => {
       else if (!/<html\b[^>]*\blang\s*=/i.test(next)) next = next.replace(/<html\b([^>]*)>/i, '<html lang="zh-CN"$1>');
       if (!next.includes('name="robots"')) next = next.replace(/<head>/i, '<head>\n<meta name="robots" content="noindex">');
 
-      // The map filters need a full-size checkbox even on systems with compact native controls.
+      // The map filters need a full-size checkbox even on systems with compact native controls,
+      // and select(n, fly) loads professor detail shards on demand.
       if (p.endsWith('-quantum-chem-map/index.html')) {
-        next = next.replace('.area input { margin: 0; accent-color: var(--accent); }', '.area input { width: 24px; height: 24px; flex: none; margin: 0; accent-color: var(--accent); }');
+        next = patchQuantumChemMapHtml(next, p);
       }
 
       // School pages (all 33): select#colorBy label, checkbox 24x24 target size, focusable scrollable <aside>, #q aria-label.
@@ -259,6 +497,7 @@ function verifyAtlasA11y() {
   if (schoolPages < 33) {
     throw new Error(`vendor-atlas: expected at least 33 school pages, found ${schoolPages}`);
   }
+  verifyQuantumChemMapSplits(out);
 }
 verifyAtlasA11y();
 
@@ -272,3 +511,8 @@ if (!inPlace) {
 }
 const size = (dir) => readdirSync(dir, { withFileTypes: true }).reduce((t, e) => t + (e.isDirectory() ? size(join(dir, e.name)) : statSync(join(dir, e.name)).size), 0);
 console.log(`research atlas ${commit} → public/research-atlas/app/ (${pages} pages, ${schoolPages} school pages, ${(size(out) / 1048576).toFixed(1)} MB)`);
+}
+
+if (process.argv[1] && fileURLToPath(import.meta.url) === resolve(process.argv[1])) {
+  main();
+}
