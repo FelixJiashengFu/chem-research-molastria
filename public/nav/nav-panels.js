@@ -671,6 +671,7 @@
         live.textContent = t(`${byId.get(id).zh}：第 ${n} 位，共 ${ids.length} 个`, `${byId.get(id).en}: position ${n} of ${ids.length}`);
       };
       const tile = (id, current) => {
+        const sec = byId.get(id);
         const item = document.createElement('div');
         item.className = 'cr-arr-item';
         item.dataset.id = id;
@@ -679,10 +680,27 @@
         b.type = 'button';
         b.className = 'cr-arr-tile';
         b.dataset.id = id;
-        b.innerHTML = `${name(byId.get(id))}<span class="cr-arr-x" aria-hidden="true">×</span>`;
-        b.setAttribute('aria-label', t(`${byId.get(id).zh}（按 Delete 取下）`, `${byId.get(id).en} (Delete to unpin)`));
+        b.textContent = name(sec);
+        b.setAttribute('aria-label', t(`${sec.zh}（按 Delete 取下）`, `${sec.en} (Delete to unpin)`));
         if (id === current) b.setAttribute('aria-current', 'page');
-        item.append(b);
+        const prev = document.createElement('button');
+        prev.type = 'button';
+        prev.className = 'cr-arr-mv';
+        prev.dataset.move = '-1';
+        prev.setAttribute('aria-label', t(`将${sec.zh}前移一位`, `Move ${sec.en} earlier`));
+        prev.innerHTML = '<span aria-hidden="true">←</span>';
+        const next = document.createElement('button');
+        next.type = 'button';
+        next.className = 'cr-arr-mv';
+        next.dataset.move = '1';
+        next.setAttribute('aria-label', t(`将${sec.zh}后移一位`, `Move ${sec.en} later`));
+        next.innerHTML = '<span aria-hidden="true">→</span>';
+        const x = document.createElement('button');
+        x.type = 'button';
+        x.className = 'cr-arr-x';
+        x.setAttribute('aria-label', t(`取下${sec.zh}`, `Unpin ${sec.en}`));
+        x.innerHTML = '<span aria-hidden="true">×</span>';
+        item.append(b, prev, next, x);
         return item;
       };
       const buildPool = () => {
@@ -695,14 +713,37 @@
           b.setAttribute('aria-pressed', String(pins.includes(b.dataset.add)));
         });
       };
-      const sync = () => { saveOrder(order()); syncPool(); };
+      const syncControls = () => {
+        const kids = [...grid.children];
+        kids.forEach((item, idx) => {
+          const prev = item.querySelector('.cr-arr-mv[data-move="-1"]');
+          const next = item.querySelector('.cr-arr-mv[data-move="1"]');
+          if (prev) prev.disabled = idx === 0;
+          if (next) next.disabled = idx === kids.length - 1;
+        });
+      };
+      const sync = () => { saveOrder(order()); syncPool(); syncControls(); };
+      const moveItem = (item, delta, focusTarget) => {
+        const kids = [...grid.children], i = kids.indexOf(item);
+        if (i < 0) return false;
+        const j = Math.max(0, Math.min(kids.length - 1, i + delta));
+        if (i === j) return false;
+        flip(() => grid.insertBefore(item, j > i ? kids[j].nextSibling : kids[j]));
+        sync();
+        say(item.dataset.id);
+        const nextFocus = focusTarget && !focusTarget.disabled
+          ? focusTarget
+          : item.querySelector('.cr-arr-tile') || item.querySelector('.cr-arr-mv:not(:disabled)');
+        nextFocus?.focus({ preventScroll: true });
+        return true;
+      };
       function build() {
         layer = document.createElement('div');
         layer.className = 'cr-arrange';
         layer.hidden = true;
         layer.setAttribute('translate', 'no');
         layer.innerHTML = `<div class="cr-arr-glass" role="dialog" aria-modal="true" aria-labelledby="cr-arr-h">
-          <div class="cr-arr-head"><b id="cr-arr-h">${t('顶栏上的常用入口', 'Pinned in the header')}</b><small>${t('固定的栏目直接显示在顶栏上。拖动排成你习惯的顺序，也可以用方向键；点 × 或按 Delete 取下。只保存在这台设备上。', 'Pinned sections show right in the header. Drag them into your order, or use the arrow keys; × or Delete unpins. Saved on this device only.')}</small></div>
+          <div class="cr-arr-head"><b id="cr-arr-h">${t('顶栏上的常用入口', 'Pinned in the header')}</b><small>${t('固定的栏目直接显示在顶栏上。拖动、点 ← / → 按钮或用方向键排成你习惯的顺序；点 × 或按 Delete 取下。只保存在这台设备上。', 'Pinned sections show right in the header. Drag, click the ← / → buttons, or use the arrow keys to reorder; × or Delete unpins. Saved on this device only.')}</small></div>
           <div class="cr-arr-body">
             <div class="cr-arr-grid" role="list" aria-label="${t('已固定', 'Pinned')}"></div>
             <p class="cr-arr-empty">${t('还没有固定任何栏目。从下面选几个常用的：', 'Nothing pinned yet. Pick a few you use often:')}</p>
@@ -725,6 +766,13 @@
             const id = add.dataset.add, item = grid.querySelector(`.cr-arr-item[data-id="${id}"]`);
             flip(() => { if (item) item.remove(); else grid.append(tile(id, currentId())); });
             sync();
+            return;
+          }
+          const mv = e.target.closest('.cr-arr-mv');
+          if (mv) {
+            const item = mv.closest('.cr-arr-item');
+            const delta = Number(mv.dataset.move);
+            if (item && delta) moveItem(item, delta, mv);
             return;
           }
           const x = e.target.closest('.cr-arr-x');
@@ -750,17 +798,13 @@
           const k = { ArrowLeft: -1, ArrowUp: -1, ArrowRight: 1, ArrowDown: 1, Home: -999, End: 999 }[e.key];
           if (!el || !item || !k) return;
           e.preventDefault();
-          const kids = [...grid.children], i = kids.indexOf(item), j = Math.max(0, Math.min(kids.length - 1, i + k));
-          if (i === j) return;
-          flip(() => grid.insertBefore(item, j > i ? kids[j].nextSibling : kids[j]));
-          el.focus();
-          sync();
-          say(el.dataset.id);
+          moveItem(item, k, el);
         });
         grid.addEventListener('pointerdown', (e) => {
+          if (e.target.closest('.cr-arr-x, .cr-arr-mv')) return;
           const el = e.target.closest('.cr-arr-tile');
           const item = el?.closest('.cr-arr-item');
-          if (!el || !item || e.button > 0 || e.target.closest('.cr-arr-x')) return;
+          if (!el || !item || e.button > 0) return;
           e.preventDefault();
           grid.setPointerCapture(e.pointerId);
           drag = { tile: el, item, id: e.pointerId, x: e.clientX, y: e.clientY, moved: false, last: null };
@@ -805,6 +849,7 @@
         const cur = currentId();
         grid.replaceChildren(...getPins().map((p) => tile(p, cur)));
         syncPool();
+        syncControls();
         const back = trigger || document.activeElement;
         closeMenu();
         layer.hidden = false;
@@ -1294,7 +1339,7 @@
       },
       onJumpClick: () => {
         opener = jumpBtn;
-        if (isOpen() && document.activeElement === findIn) closeMenu();
+        if (isOpen()) closeMenu();
         else openMenu(getCompact() ? null : activeGroup(), { search: true });
       },
       onShortcutK: (prevActive) => {

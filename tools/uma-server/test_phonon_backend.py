@@ -226,6 +226,98 @@ class Structures(unittest.TestCase):
             with self.assertRaisesRegex(pb.PhononError, "time limit"):
                 pb.prepare_isolated({"preset": "Cu", "supercell": [2, 2, 2]}, pb.EMT_METALS, timeout=1)
 
+    def test_phonon_prepare_worker_reuse_and_equivalence(self):
+        params = {"preset": "Cu", "supercell": [2, 2, 2], "relax": False, "mesh": 8}
+        with pb.PhononPrepareWorker() as worker:
+            prep1 = worker.prepare(params, pb.EMT_METALS)
+            self.assertEqual((prep1["n_supercell"], prep1["n_displacements"], prep1["formula"]), (32, 1, "Cu"))
+            self.assertEqual(prep1["symmetry"]["international"], "Fm-3m")
+            self.assertIsNotNone(worker.proc)
+            pid1 = worker.proc.pid
+            workdir = worker._workdir.name
+            self.assertTrue(os.path.isdir(workdir))
+
+            # Second request reuses the same persistent worker process.
+            poscar = "Cu fcc\n1.0\n0 1.8 1.8\n1.8 0 1.8\n1.8 1.8 0\nCu\n1\nDirect\n0 0 0\n"
+            prep2 = worker.prepare({"structure": poscar, "format": "poscar", "supercell": [2, 2, 2]}, pb.EMT_METALS)
+            self.assertEqual(worker.proc.pid, pid1)
+            self.assertEqual((prep2["n_supercell"], prep2["n_displacements"]), (32, 1))
+
+            # Validation error returns PhononError without killing the worker.
+            with self.assertRaisesRegex(pb.PhononError, "does not take Si"):
+                worker.prepare({"preset": "Si", "supercell": [2, 2, 2]}, pb.EMT_METALS)
+            self.assertEqual(worker.proc.pid, pid1)
+
+            # Subsequent valid request still reuses the same worker.
+            prep3 = worker.prepare(params, pb.EMT_METALS)
+            self.assertEqual(worker.proc.pid, pid1)
+            self.assertEqual(prep3, prep1)
+
+        self.assertIsNone(worker.proc)
+        self.assertFalse(os.path.exists(workdir))
+
+        # Exact equivalence between direct run_phonon and run_phonon with serialized worker prep.
+        direct = pb.run_phonon(params, emt, cj.Budget(60), "test", pb.EMT_METALS)
+        with patch.object(pb, "prepare", side_effect=AssertionError("prepare should be skipped")), \
+             patch.object(pb, "symmetry", side_effect=AssertionError("spglib symmetry should be skipped")):
+            reused = pb.run_phonon(params, emt, cj.Budget(60), "test", pb.EMT_METALS, prep=prep1)
+        self.assertEqual(reused["symmetry"], direct["symmetry"])
+        self.assertEqual(reused["lattice_input"], direct["lattice_input"])
+        self.assertEqual(reused["lattice"], direct["lattice"])
+        self.assertEqual(reused["gamma_thz"], direct["gamma_thz"])
+        self.assertEqual(reused["max_frequency_thz"], direct["max_frequency_thz"])
+        self.assertEqual(reused["min_frequency_thz"], direct["min_frequency_thz"])
+
+    def test_phonon_prepare_worker_timeout_and_crash_recovery(self):
+        import queue
+
+        params = {"preset": "Cu", "supercell": [2, 2, 2]}
+        with pb.PhononPrepareWorker() as worker:
+            prep = worker.prepare(params, pb.EMT_METALS)
+            self.assertEqual(prep["n_supercell"], 32)
+            proc1 = worker.proc
+            workdir1 = worker._workdir.name
+
+            # Timeout kills worker, removes temp dir, raises exact PhononError without leaking paths.
+            with patch.object(worker.lines, "get", side_effect=queue.Empty):
+                with self.assertRaisesRegex(pb.PhononError, "time limit") as cm:
+                    worker.prepare(params, pb.EMT_METALS, timeout=1)
+                self.assertNotIn(workdir1, str(cm.exception))
+            self.assertIsNone(worker.proc)
+            self.assertIsNotNone(proc1.poll())
+            self.assertFalse(os.path.exists(workdir1))
+
+            # Next request spawns a fresh worker and succeeds.
+            prep2 = worker.prepare(params, pb.EMT_METALS)
+            self.assertEqual(prep2["n_supercell"], 32)
+            proc2 = worker.proc
+            workdir2 = worker._workdir.name
+            self.assertNotEqual(proc2.pid, proc1.pid)
+
+            # Crash (EOF on stdout) cleans up and raises PhononError, then recovers on next call.
+            proc2.kill()
+            proc2.wait(timeout=10)
+            with patch.object(proc2, "poll", return_value=None):
+                with self.assertRaisesRegex(pb.PhononError, "crystal preparation failed") as cm:
+                    worker.prepare(params, pb.EMT_METALS)
+                self.assertNotIn(workdir2, str(cm.exception))
+            self.assertIsNone(worker.proc)
+            self.assertFalse(os.path.exists(workdir2))
+
+            prep3 = worker.prepare(params, pb.EMT_METALS)
+            self.assertEqual(prep3["n_supercell"], 32)
+            self.assertNotEqual(worker.proc.pid, proc2.pid)
+
+    def test_run_phonon_avoids_duplicate_phonopy_without_relax(self):
+        params = {"preset": "Cu", "supercell": [2, 2, 2], "relax": False, "mesh": 8}
+        with patch.object(pb, "_phonopy", wraps=pb._phonopy) as spy:
+            pb.run_phonon(params, emt, cj.Budget(60), "test", pb.EMT_METALS)
+            self.assertEqual(spy.call_count, 1)
+
+        with patch.object(pb, "_phonopy", wraps=pb._phonopy) as spy:
+            pb.run_phonon({**params, "relax": True}, emt, cj.Budget(60), "test", pb.EMT_METALS)
+            self.assertEqual(spy.call_count, 2)
+
 
 if __name__ == "__main__":
     unittest.main()

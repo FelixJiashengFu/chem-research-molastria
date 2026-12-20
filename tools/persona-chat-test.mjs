@@ -79,6 +79,7 @@ test('home-persona: 4 personas have bilingual copy, valid official rooms, and va
 
   const seenHrefs = new Set();
   for (const p of personaMod.PERSONAS) {
+    assert.equal(personaMod.tabId(p.id), `pr-tab-${p.id}`, `${p.id} tabId follows pr-tab-<id> convention`);
     assert.ok(p.zh && p.en && !/[㐀-鿿]/.test(p.en), `${p.id} label is bilingual`);
     assert.ok(p.roomZh && p.roomEn && !/[㐀-鿿]/.test(p.roomEn), `${p.id} room label is bilingual`);
     assert.ok(p.links.length === 3, `${p.id} has 3 curated starter links`);
@@ -110,7 +111,14 @@ test('home index.html: persona router is inside #hero above the fold and buried 
   assert.ok(heroStart > 0 && metricsStart > heroStart, '#hero section appears before .metrics');
   const heroHtml = indexHtml.slice(heroStart, metricsStart);
   assert.ok(heroHtml.includes('id="persona-router"'), '#persona-router is rendered inside #hero');
-  assert.ok(heroHtml.includes('<div class="pr-links" id="pr-links" role="tabpanel"><a class="pr-link" href="spectra/index.html">'), '#pr-links fallback starts with spectra/index.html');
+  for (const p of personaMod.PERSONAS) {
+    assert.match(
+      heroHtml,
+      new RegExp(`<button[^>]*id="${personaMod.tabId(p.id)}"[^>]*data-persona="${p.id}"[^>]*aria-controls="pr-links"`),
+      `persona tab "${p.id}" has id and aria-controls="pr-links"`
+    );
+  }
+  assert.ok(heroHtml.includes('<div class="pr-links" id="pr-links" role="tabpanel" aria-labelledby="pr-tab-compchem"><a class="pr-link" href="spectra/index.html">'), '#pr-links fallback has aria-labelledby="pr-tab-compchem" and starts with spectra/index.html');
   assert.ok(heroHtml.includes('id="hero-chat-bar"'), '#hero-chat-bar is rendered inside #hero');
   assert.ok(heroHtml.includes('id="chat-pill"'), '#chat-pill is rendered inside #hero');
   assert.ok(!/<section[^>]*class="paths"/.test(indexHtml), 'buried <section class="paths"> has been removed');

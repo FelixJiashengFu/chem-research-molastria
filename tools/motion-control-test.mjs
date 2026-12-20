@@ -17,13 +17,46 @@ test('all five animated modules and nav-panels pause infinite decorative CSS ani
     ['public/vault/vault.css', /:root\[data-motion=off\]\s+\.vlt-lock svg/, /:root\[data-bg-motion=off\]\s+\.vlt-shadow/],
     ['public/pet/pet.css', /:root\[data-motion=off\]\s+\.pt-stage img/, /:root\[data-bg-motion=off\]\s+\.pt-stage img/],
     ['public/nav/nav-panels.css', /:root\[data-motion=off\]\s+\.cr-petm img/, /:root\[data-bg-motion=off\]\s+\.cr-petm img/],
-    ['public/shared-nav.css', /:root\[data-motion=off\]\s+\.cr-bg \*/, /:root\[data-bg-motion=on\]\s+\.cr-bg/],
+    ['public/shared-nav.css', /:root\[data-motion="off"\],:root\[data-motion="off"\] \*,:root\[data-motion="off"\] \*::before,:root\[data-motion="off"\] \*::after\{/, /:root\[data-bg-motion=on\]\s+\.cr-bg/],
   ];
   for (const [rel, motionRe, bgMotionRe] of checks) {
     const css = read(rel);
     assert.match(css, motionRe, `${rel} missing :root[data-motion=off] rule`);
     assert.match(css, bgMotionRe, `${rel} missing :root[data-bg-motion=...] rule`);
   }
+});
+
+test('global reduced-motion rule in shared-nav.css suppresses infinite loops while preserving cr-reveal and Study Desk static fallbacks', () => {
+  const sharedNavCss = read('public/shared-nav.css');
+  assert.match(
+    sharedNavCss,
+    /:root\[data-motion="off"\],:root\[data-motion="off"\] \*,:root\[data-motion="off"\] \*::before,:root\[data-motion="off"\] \*::after\{animation-duration:0\.01ms!important;animation-iteration-count:1!important;transition-duration:0\.01ms!important;scroll-behavior:auto!important\}/,
+    'public/shared-nav.css missing global :root[data-motion="off"] suppression declarations'
+  );
+  assert.match(
+    sharedNavCss,
+    /body\.js-render:not\(\.cr-ready\)>:not\(\.cr-header\)\{visibility:hidden;animation:cr-reveal 0s \.8s forwards\}/,
+    'public/shared-nav.css must preserve cr-reveal forwards fallback'
+  );
+
+  const learnCss = read('public/learn/learn.css');
+  assert.match(
+    learnCss,
+    /@media \(prefers-reduced-motion:reduce\)\{[\s\S]*\.ln-spin\{animation:none\}/,
+    'public/learn/learn.css must stop .ln-spin under prefers-reduced-motion: reduce'
+  );
+  assert.doesNotMatch(
+    learnCss,
+    /\.ln-spin\{animation-duration:2\.4s\}/,
+    'public/learn/learn.css must not keep 2.4s infinite .ln-spin under prefers-reduced-motion: reduce'
+  );
+
+  const learnGraphCss = read('public/learn/learn-graph.css');
+  assert.match(
+    learnGraphCss,
+    /:root\[data-motion="off"\] \.lg-pulse\{opacity:\.4\}/,
+    'public/learn/learn-graph.css missing :root[data-motion="off"] .lg-pulse resting opacity'
+  );
 });
 
 test('shared Display panel, shared-nav, backdrop, and pet scripts wire molastria:motion cleanly', () => {

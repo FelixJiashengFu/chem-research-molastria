@@ -13,7 +13,18 @@
   const KIND_COLOR = { software: '#3f8a4f', database: '#3f8a4f', name: '#2a8c80', concept: '#7a62b8', topic: '#7a62b8', category: '#2f6f9c', query: '#c4923f', hub: '#c4923f' };
   const PRESETS = ['Shermo', 'Multiwfn', 'ORCA', '静电势', '过渡态', '分子动力学', 'electrostatic potential', '机器学习势', 'ChEMBL', '锂电池 电解液'];
   const NARROW = () => window.matchMedia('(max-width: 640px)').matches;
-  const REDUCED = window.matchMedia('(prefers-reduced-motion: reduce)').matches;
+  const motionMQ = window.matchMedia('(prefers-reduced-motion: reduce)');
+  let motionOverride = null;
+  function isReduced() {
+    if (motionOverride !== null) return motionOverride;
+    if (document.documentElement.dataset.motion === 'off') return true;
+    try {
+      const v = localStorage.getItem('molastria-motion');
+      if (v === 'off') return true;
+      if (v === 'on') return false;
+    } catch { /* storage blocked */ }
+    return motionMQ.matches;
+  }
 
   let NET = null, R = null;                 // engine, current result
   let state = { q: '', src: '' };
@@ -33,6 +44,7 @@
   let nodes = [], edges = [], byId = new Map(), keep = new Map(), ghosts = [];
   let view = { x: 0, y: 0, k: 1 }, goal = null, inertia = null, fitPending = false;
   let alpha = 0, alphaTarget = 0, hover = null, drag = null, pan = null, moved = false, clock = 0, last = 0;
+  let rafId = 0, pageVisible = !document.hidden, inView = true, needsDraw = false;
   const pointers = new Map(); let pinch = null;
 
   function scale() { const c = $('graph'); return Math.max(0.42, Math.min(1.15, Math.min(c.clientWidth || 900, c.clientHeight || 680) / 2 / 400)); }
@@ -121,12 +133,21 @@
     ghosts = ghosts.concat(before.filter((n) => !stay.has(n.id)).map((n) => ({ ...n, fade: n.appear }))).slice(-80);
     for (const n of nodes) n.deg = edges.filter((e) => e.a === n.id || e.b === n.id).length;
     alpha = 1; alphaTarget = 0; fitPending = true;
-    if (REDUCED) { for (let i = 0; i < 320; i++) tick(); alpha = 0; ghosts = []; for (const n of nodes) n.appear = 1; fitView(true); }
+    if (isReduced()) preSettle();
+    wake();
+  }
+
+  function preSettle() {
+    alphaTarget = 0;
+    for (let i = 0; i < 320 && alpha > 0; i++) tick();
+    alpha = 0; ghosts = []; inertia = null;
+    for (const n of nodes) n.appear = 1;
+    fitPending = false;
+    fitView(true);
   }
 
   function tick() {
-    // Every force shares one floor, so the net keeps its shape at rest and still answers a drag.
-    const s = scale(), a = Math.max(alpha, 0.05), hold = a;
+    const s = scale(), a = alpha, hold = a;
     for (let i = 0; i < nodes.length; i++) for (let j = i + 1; j < nodes.length; j++) {
       const p = nodes[i], q = nodes[j];
       let dx = p.x - q.x, dy = p.y - q.y, d2 = dx * dx + dy * dy;
@@ -149,11 +170,11 @@
       const g = n.center ? 0.08 : n.ring >= 3 ? 0.012 : 0.007;
       n.vx -= n.x * g * hold; n.vy -= n.y * g * hold;
       if (n.target) { const d = Math.max(1, Math.hypot(n.x, n.y)), pull = (d - n.target) * 0.02 * hold / d; n.vx -= n.x * pull; n.vy -= n.y * pull; }
-      if (!REDUCED) { n.vx += Math.cos(clock * 0.7 + n.phase) * 0.018; n.vy += Math.sin(clock * 0.55 + n.phase * 1.7) * 0.018; }
       n.vx *= 0.6; n.vy *= 0.6;
       n.x += Math.max(-24, Math.min(24, n.vx)); n.y += Math.max(-24, Math.min(24, n.vy));
     }
     alpha += (alphaTarget - alpha) * 0.0228;
+    if (!drag && alphaTarget === 0 && alpha < 0.002) alpha = 0;
   }
 
   /* Camera: eased moves toward a goal; fit puts every node in view. */
@@ -164,14 +185,16 @@
     for (const n of nodes) { x0 = Math.min(x0, n.x - n.r - 50); x1 = Math.max(x1, n.x + n.r + 50); y0 = Math.min(y0, n.y - n.r - 12); y1 = Math.max(y1, n.y + n.r + 28); }
     const k = Math.max(NARROW() ? 0.38 : 0.6, Math.min(1.25, Math.min(W / (x1 - x0), H / (y1 - y0))));
     goal = { k, x: -(x0 + x1) / 2 * k, y: -(y0 + y1) / 2 * k };
-    if (now || REDUCED) { view = goal; goal = null; }
+    if (now || isReduced()) { view = goal; goal = null; }
+    wake();
   }
   function zoomAt(sx, sy, factor) {
     const c = $('graph'), base = goal || view;
     const wx = (sx - c.clientWidth / 2 - base.x) / base.k, wy = (sy - c.clientHeight / 2 - base.y) / base.k;
     const k = Math.max(0.35, Math.min(3.2, base.k * factor));
     goal = { k, x: sx - c.clientWidth / 2 - wx * k, y: sy - c.clientHeight / 2 - wy * k };
-    if (REDUCED) { view = goal; goal = null; }
+    if (isReduced()) { view = goal; goal = null; }
+    wake();
   }
 
   /* ---------- drawing ---------- */
@@ -181,14 +204,65 @@
     Object.assign(THEME, { edge: v('--graph-edge', 'rgba(60,90,70,.18)'), hot: v('--accent-2', '#4b704f'), gold: v('--gold', '#a67d42'), label: v('--ink', '#1c3a2f'), halo: v('--paper', '#f6f5ee'), ring: v('--surface', '#fdfcf8'), muted: v('--muted', '#6b7a70') });
   }
   readTheme();
-  document.addEventListener('chemhub:theme', () => { readTheme(); draw(); });
+  document.addEventListener('chemhub:theme', () => { readTheme(); wake(); });
   const ease = (t) => 1 - Math.pow(1 - Math.min(1, Math.max(0, t)), 3);
   const clamp01 = (t) => Math.min(1, Math.max(0, t));
   const fillOf = (n) => n.center && n.kind !== 'source' ? '#c4923f' : n.color || KIND_COLOR[n.kind] || '#7d8a80';
 
+  function hasTransitions() {
+    const focus = drag || hover;
+    let near = null;
+    if (focus) {
+      near = new Set([focus.id]);
+      for (const e of edges) { if (e.a === focus.id) near.add(e.b); if (e.b === focus.id) near.add(e.a); }
+    }
+    for (const n of nodes) {
+      const targetHl = focus ? (near.has(n.id) ? 1 : 0.13) : 1;
+      const targetGrow = n === focus ? 1 : 0;
+      if (n.appear !== 1 || n.hl !== targetHl || n.grow !== targetGrow) return true;
+    }
+    return false;
+  }
+  function isActive() {
+    if (isReduced()) return false;
+    return alpha > 0 || alphaTarget > 0 || !!drag || !!goal || !!inertia || fitPending || ghosts.length > 0 || hasTransitions();
+  }
+  function pause() {
+    if (rafId) { cancelAnimationFrame(rafId); rafId = 0; }
+    last = 0;
+  }
+  function wake() {
+    needsDraw = true;
+    if (!pageVisible || !inView || rafId) return;
+    rafId = requestAnimationFrame(loop);
+  }
+  function onMotionChange() {
+    if (isReduced()) {
+      if (nodes.length && (alpha > 0 || fitPending || goal || inertia || ghosts.length)) {
+        if (alpha > 0 || fitPending) preSettle();
+        else { if (goal) { view = goal; goal = null; } inertia = null; ghosts = []; }
+      }
+      pause();
+    }
+    wake();
+  }
+  document.addEventListener('visibilitychange', () => {
+    pageVisible = !document.hidden;
+    if (!pageVisible) pause();
+    else if (needsDraw || isActive()) wake();
+  });
+  motionMQ.addEventListener?.('change', () => { motionOverride = null; onMotionChange(); });
+  window.addEventListener('molastria:motion', (ev) => {
+    if (typeof ev.detail?.reduced === 'boolean') motionOverride = ev.detail.reduced;
+    else if (typeof ev.detail?.on === 'boolean') motionOverride = !ev.detail.on;
+    else motionOverride = null;
+    onMotionChange();
+  });
+
   function draw() {
     const c = $('graph'), ctx = c.getContext('2d'), W = c.clientWidth, H = c.clientHeight;
     if (!W) return;
+    const reduced = isReduced();
     const dpr = Math.min(2, window.devicePixelRatio || 1);
     if (c.width !== Math.round(W * dpr) || c.height !== Math.round(H * dpr)) { c.width = Math.round(W * dpr); c.height = Math.round(H * dpr); }
     ctx.setTransform(dpr, 0, 0, dpr, 0, 0); ctx.clearRect(0, 0, W, H);
@@ -196,14 +270,21 @@
     const focus = drag || hover;
     const near = new Set(); if (focus) { near.add(focus.id); for (const e of edges) { if (e.a === focus.id) near.add(e.b); if (e.b === focus.id) near.add(e.a); } }
     for (const n of nodes) {
-      n.appear += (1 - n.appear) * 0.09;
-      n.hl += ((focus ? (near.has(n.id) ? 1 : 0.13) : 1) - n.hl) * 0.16;
-      n.grow += ((n === focus ? 1 : 0) - n.grow) * 0.2;
+      const targetHl = focus ? (near.has(n.id) ? 1 : 0.13) : 1;
+      const targetGrow = n === focus ? 1 : 0;
+      if (reduced) {
+        n.appear = 1; n.hl = targetHl; n.grow = targetGrow;
+      } else {
+        n.appear += (1 - n.appear) * 0.09; if (Math.abs(1 - n.appear) < 0.005) n.appear = 1;
+        n.hl += (targetHl - n.hl) * 0.16; if (Math.abs(targetHl - n.hl) < 0.005) n.hl = targetHl;
+        n.grow += (targetGrow - n.grow) * 0.2; if (Math.abs(targetGrow - n.grow) < 0.005) n.grow = targetGrow;
+      }
     }
     // Fading nodes from the previous view.
-    ghosts = ghosts.filter((g) => (g.fade -= 0.05) > 0);
+    ghosts = reduced ? [] : ghosts.filter((g) => (g.fade -= 0.05) > 0);
+    const animate = !reduced && isActive();
     for (const g of ghosts) { ctx.globalAlpha = g.fade * 0.6; ctx.beginPath(); ctx.arc(g.x, g.y, g.r * g.fade, 0, Math.PI * 2); ctx.fillStyle = fillOf(g); ctx.fill(); }
-    // Links, with light flowing along the ones that touch the focused node (or out of the centre at rest).
+    // Links, with light flowing along the ones that touch the focused node (or out of the centre while active).
     for (const e of edges) {
       const p = byId.get(e.a), q = byId.get(e.b);
       const hot = focus && (e.a === focus.id || e.b === focus.id);
@@ -213,7 +294,7 @@
       ctx.lineWidth = (hot ? 1.6 : 0.7) * Math.max(0.6, Math.min(3.5, e.w)) / Math.sqrt(view.k);
       ctx.setLineDash(e.kind === 'sibling' ? [5, 5] : e.kind === 'source' ? [2, 4] : []);
       ctx.beginPath(); ctx.moveTo(p.x, p.y); ctx.lineTo(q.x, q.y); ctx.stroke();
-      if (!REDUCED && (hot || (!focus && e.kind === 'center'))) {
+      if (animate && (hot || (!focus && e.kind === 'center'))) {
         const out = hot ? (e.a === focus.id ? [p, q] : [q, p]) : [p, q];
         const speed = hot ? 0.55 : 0.18, dots = hot ? 2 : 1;
         ctx.fillStyle = hot ? THEME.hot : THEME.gold;
@@ -230,7 +311,7 @@
       const r = n.r * (0.35 + 0.65 * ease(n.appear)) * (1 + 0.22 * n.grow);
       const fill = fillOf(n);
       if (n.center) {
-        const pulse = REDUCED ? 0 : Math.sin(clock * 1.6) * 0.5 + 0.5;
+        const pulse = animate ? Math.sin(clock * 1.6) * 0.5 + 0.5 : 0;
         ctx.globalAlpha = a * (0.1 + 0.12 * pulse); ctx.beginPath(); ctx.arc(n.x, n.y, r + 8 + 5 * pulse, 0, Math.PI * 2); ctx.fillStyle = THEME.gold; ctx.fill();
       }
       ctx.globalAlpha = a;
@@ -254,16 +335,30 @@
     ctx.restore(); ctx.globalAlpha = 1;
   }
   function loop(t) {
-    const dt = last ? Math.min(0.05, (t - last) / 1000) : 0.016; last = t; clock += dt;
-    if (!REDUCED || drag || alpha > 0.002) tick();
-    if (goal) {
-      const f = 0.14;
-      view = { x: view.x + (goal.x - view.x) * f, y: view.y + (goal.y - view.y) * f, k: view.k + (goal.k - view.k) * f };
-      if (Math.abs(goal.x - view.x) + Math.abs(goal.y - view.y) < 0.5 && Math.abs(goal.k - view.k) < 0.002) { view = goal; goal = null; }
+    rafId = 0;
+    if (!pageVisible || !inView) { last = 0; return; }
+    const reduced = isReduced();
+    const dt = last ? Math.min(0.05, (t - last) / 1000) : 0.016; last = t;
+    if (!reduced) {
+      clock += dt;
+      if (drag || alpha > 0 || alphaTarget > 0) tick();
+      if (goal) {
+        const f = 0.14;
+        view = { x: view.x + (goal.x - view.x) * f, y: view.y + (goal.y - view.y) * f, k: view.k + (goal.k - view.k) * f };
+        if (Math.abs(goal.x - view.x) + Math.abs(goal.y - view.y) < 0.5 && Math.abs(goal.k - view.k) < 0.002) { view = goal; goal = null; }
+      }
+      if (inertia && !pan) { view.x += inertia.x; view.y += inertia.y; inertia.x *= 0.92; inertia.y *= 0.92; if (Math.abs(inertia.x) + Math.abs(inertia.y) < 0.1) inertia = null; }
+      if (fitPending && alpha < 0.35) { fitPending = false; fitView(); }
+    } else {
+      if (drag) tick();
+      if (goal) { view = goal; goal = null; }
+      inertia = null;
+      if (fitPending) { fitPending = false; fitView(true); }
     }
-    if (inertia && !pan) { view.x += inertia.x; view.y += inertia.y; inertia.x *= 0.92; inertia.y *= 0.92; if (Math.abs(inertia.x) + Math.abs(inertia.y) < 0.1) inertia = null; }
-    if (fitPending && alpha < 0.35) { fitPending = false; fitView(); }
-    draw(); requestAnimationFrame(loop);
+    needsDraw = false;
+    draw();
+    if (isActive()) rafId = requestAnimationFrame(loop);
+    else last = 0;
   }
 
   /* ---------- graph interaction ---------- */
@@ -302,17 +397,28 @@
   }
   function bindGraph() {
     const c = $('graph');
+    if (typeof IntersectionObserver === 'function') {
+      const io = new IntersectionObserver((entries) => {
+        const entry = entries[entries.length - 1];
+        if (!entry) return;
+        inView = entry.isIntersecting;
+        if (!inView) pause();
+        else if (needsDraw || isActive()) wake();
+      });
+      io.observe(c);
+    }
     c.addEventListener('pointerdown', (ev) => {
       pointers.set(ev.pointerId, { x: ev.clientX, y: ev.clientY });
       c.setPointerCapture(ev.pointerId);
       if (pointers.size === 2) {
         const [a, b] = [...pointers.values()];
         pinch = { d: Math.hypot(a.x - b.x, a.y - b.y), k: view.k };
-        if (drag) { drag.fx = drag.fy = null; drag = null; } pan = null; return;
+        if (drag) { drag.fx = drag.fy = null; drag = null; alphaTarget = 0; } pan = null; wake(); return;
       }
       moved = false; inertia = null; const p = toWorld(ev), n = pick(p);
-      if (n) { drag = n; n.fx = n.x; n.fy = n.y; n.grab = { x: p.x - n.x, y: p.y - n.y }; alphaTarget = 0.3; }
+      if (n) { drag = n; n.fx = n.x; n.fy = n.y; n.grab = { x: p.x - n.x, y: p.y - n.y }; alpha = Math.max(alpha, 0.3); alphaTarget = 0.3; }
       else pan = { x: ev.clientX, y: ev.clientY, vx: view.x, vy: view.y, t: performance.now(), lx: ev.clientX, ly: ev.clientY };
+      wake();
     });
     c.addEventListener('pointermove', (ev) => {
       if (pointers.has(ev.pointerId)) pointers.set(ev.pointerId, { x: ev.clientX, y: ev.clientY });
@@ -325,31 +431,36 @@
       const p = toWorld(ev);
       if (drag) {
         if (Math.hypot(p.x - drag.grab.x - drag.fx, p.y - drag.grab.y - drag.fy) > 3 / view.k) moved = true;
-        if (moved) { drag.fx = p.x - drag.grab.x; drag.fy = p.y - drag.grab.y; }
+        if (moved) { drag.fx = p.x - drag.grab.x; drag.fy = p.y - drag.grab.y; wake(); }
         return;
       }
       if (pan) {
         moved = true; goal = null;
         view.x = pan.vx + ev.clientX - pan.x; view.y = pan.vy + ev.clientY - pan.y;
         pan.dx = ev.clientX - pan.lx; pan.dy = ev.clientY - pan.ly; pan.lx = ev.clientX; pan.ly = ev.clientY;
+        wake();
         return;
       }
-      const n = pick(p); hover = n;
+      const n = pick(p), hoverChanged = n !== hover;
+      hover = n;
       c.style.cursor = n ? 'pointer' : 'grab'; tooltip(n, p);
+      if (hoverChanged) wake();
     });
     const up = (ev) => {
       pointers.delete(ev.pointerId);
-      if (pinch) { if (pointers.size < 2) pinch = null; return; }
+      if (pinch) { if (pointers.size < 2) { pinch = null; wake(); } return; }
       if (drag) {
         const n = drag; drag = null; alphaTarget = 0;
         n.fx = n.fy = null;          // let it go: it springs back into the net like in Obsidian
-        if (!moved) activate(n);
+        if (!moved) { if (isReduced()) alpha = 0; activate(n); }
+        else if (isReduced()) { for (let i = 0; i < 120 && alpha > 0; i++) tick(); alpha = 0; }
       }
-      if (pan && moved && (pan.dx || pan.dy)) inertia = { x: pan.dx || 0, y: pan.dy || 0 };
+      if (pan && moved && (pan.dx || pan.dy) && !isReduced()) inertia = { x: pan.dx || 0, y: pan.dy || 0 };
       pan = null;
+      wake();
     };
     c.addEventListener('pointerup', up); c.addEventListener('pointercancel', up);
-    c.addEventListener('pointerleave', () => { if (!drag) hover = null; tooltip(null); });
+    c.addEventListener('pointerleave', () => { const prev = hover; if (!drag) hover = null; tooltip(null); if (hover !== prev) wake(); });
     c.addEventListener('dblclick', (ev) => { if (!pick(toWorld(ev))) fitView(); });
     c.addEventListener('wheel', (ev) => {
       ev.preventDefault(); const p = toWorld(ev);
@@ -361,6 +472,7 @@
     const panBy = (dx, dy) => {
       goal = null; inertia = null;
       view.x += dx; view.y += dy;
+      wake();
     };
     const focusNode = (step) => {
       const list = nodes.filter((n) => !n.center);
@@ -369,7 +481,8 @@
       const n = list[kbdIdx];
       hover = n;
       goal = { k: view.k, x: -n.x * view.k, y: -n.y * view.k };
-      if (REDUCED) { view = goal; goal = null; }
+      if (isReduced()) { view = goal; goal = null; }
+      wake();
       tooltip(n, { sx: c.clientWidth / 2, sy: c.clientHeight / 2 });
       const kind = tr(KIND_LABEL[n.kind] || n.kind);
       return EN ? `Focused node ${kbdIdx + 1}/${list.length}: ${n.label} (${kind}) — press Enter to open` : `已定位节点 ${kbdIdx + 1}/${list.length}：${n.label}（${kind}）— 按回车打开`;
@@ -404,7 +517,7 @@
       onPrev: () => focusNode(-1),
       onNext: () => focusNode(1),
       onActivate: () => openFocused(),
-      onReset: () => { hover = null; tooltip(null); kbdIdx = -1; fitView(); return EN ? 'View reset to fit all nodes' : '视图已复位'; },
+      onReset: () => { hover = null; tooltip(null); kbdIdx = -1; fitView(); wake(); return EN ? 'View reset to fit all nodes' : '视图已复位'; },
     });
   }
 
@@ -497,7 +610,7 @@
     if (k >= shown && k < R.primary.length) { shown = k + 10; renderResults(); }
     const el = $('doc-' + (list[k]?.doc.i ?? doc.i));
     if (!el) return;
-    el.scrollIntoView({ behavior: REDUCED ? 'auto' : 'smooth', block: 'center' });
+    el.scrollIntoView({ behavior: isReduced() ? 'auto' : 'smooth', block: 'center' });
     el.classList.remove('flash'); void el.offsetWidth; el.classList.add('flash');
   }
   function renderTrail() {
@@ -562,7 +675,7 @@
       const x = ev.target.closest('[data-miss-x]');
       if (x) { saveMisses(MISSES.remove(loadMisses(), x.dataset.missX)); return; }
       const q = ev.target.closest('[data-miss-q]');
-      if (q) { navigate({ q: q.dataset.missQ }); document.querySelector('.net-graph-panel').scrollIntoView({ behavior: REDUCED ? 'auto' : 'smooth' }); }
+      if (q) { navigate({ q: q.dataset.missQ }); document.querySelector('.net-graph-panel').scrollIntoView({ behavior: isReduced() ? 'auto' : 'smooth' }); }
     });
     // Another tab of the site changed the list.
     window.addEventListener('storage', (ev) => { if (ev.key === MISSES.KEY) renderMisses(); });
@@ -592,7 +705,7 @@
       history.pushState(state, '', u);
     }
     closeSuggest(); render();
-    if (NARROW()) document.querySelector('.net-graph-panel').scrollIntoView({ behavior: REDUCED ? 'auto' : 'smooth', block: 'start' });
+    if (NARROW()) document.querySelector('.net-graph-panel').scrollIntoView({ behavior: isReduced() ? 'auto' : 'smooth', block: 'start' });
   }
   window.addEventListener('popstate', () => { const p = new URLSearchParams(location.search); state = { q: p.get('q') || '', src: p.get('src') || '' }; render(); });
 
@@ -651,9 +764,9 @@
   }
   document.addEventListener('click', (ev) => {
     const q = ev.target.closest('[data-q]');
-    if (q) { navigate({ q: q.dataset.q }); if (q.classList.contains('locate-btn')) document.querySelector('.net-graph-panel').scrollIntoView({ behavior: REDUCED ? 'auto' : 'smooth' }); return; }
+    if (q) { navigate({ q: q.dataset.q }); if (q.classList.contains('locate-btn')) document.querySelector('.net-graph-panel').scrollIntoView({ behavior: isReduced() ? 'auto' : 'smooth' }); return; }
     const s = ev.target.closest('[data-src]');
-    if (s) { navigate({ src: s.dataset.src }); document.querySelector('.net-graph-panel').scrollIntoView({ behavior: REDUCED ? 'auto' : 'smooth' }); return; }
+    if (s) { navigate({ src: s.dataset.src }); document.querySelector('.net-graph-panel').scrollIntoView({ behavior: isReduced() ? 'auto' : 'smooth' }); return; }
     const sf = ev.target.closest('[data-src-filter]');
     if (sf) { sourceFilter = sourceFilter === sf.dataset.srcFilter ? '' : sf.dataset.srcFilter; shown = 30; renderResults(); return; }
     const tf = ev.target.closest('[data-type-filter]');
@@ -672,7 +785,12 @@
     $('generatedAt').textContent = `数据生成：${new Date(data.generatedAt).toLocaleString('zh-CN')} · 每周四自动更新`;
     $('presetChips').innerHTML = PRESETS.map((p) => `<button class="chip preset" type="button" data-q="${esc(p)}">${esc(p)}</button>`).join('');
     $('netMore').addEventListener('click', () => { shown += 30; renderResults(); });
-    $('relayoutBtn').addEventListener('click', () => { for (const n of nodes) if (!n.center) { const a = Math.random() * Math.PI * 2; n.fx = n.fy = null; n.x = Math.cos(a) * 40; n.y = Math.sin(a) * 40; } alpha = 1; fitPending = true; });
+    $('relayoutBtn').addEventListener('click', () => {
+      for (const n of nodes) if (!n.center) { const a = Math.random() * Math.PI * 2; n.fx = n.fy = null; n.x = Math.cos(a) * 40; n.y = Math.sin(a) * 40; }
+      alpha = 1; alphaTarget = 0; fitPending = true;
+      if (isReduced()) preSettle();
+      wake();
+    });
     $('fitBtn').addEventListener('click', () => fitView());
     $('netBack').addEventListener('click', () => history.back());
     renderStats(); renderDirectory(); bindGraph(); bindSearch(); bindMisses();
@@ -686,13 +804,13 @@
     if (p.get('src')) state.src = p.get('src');
     history.replaceState(state, '', location.href);
     recordNext = !!state.q && !state.src;    // a ?q= link carries a search someone typed (the home page passes its query on)
-    render(); requestAnimationFrame(loop);
+    render();
   }
   document.addEventListener('DOMContentLoaded', () => window.ChemI18n?.ready?.then(() => {
     if (!EN || !R) return;
     for (const n of nodes) n.label = n.entity ? display(n.entity) : n.source ? tr(n.source.name) : n.label;
     $('graphTitle').textContent = R.mode === 'overview' ? '全网概览' : `以「${R.mode === 'entity' ? display(R.center) : R.mode === 'source' ? R.source.name : R.q}」为中心`;
-    renderFocus(); renderRelated(); renderResults(); draw();
+    renderFocus(); renderRelated(); renderResults(); wake();
   }));
   try { start(); } catch (e) {
     $('netFocus').textContent = '数据加载失败：' + e.message + '。请完整解压所有文件，再重新打开本页。';
