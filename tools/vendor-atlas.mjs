@@ -7,7 +7,7 @@
 // MolAstria page around it: it takes the light/dark choice from the outer page and hides its own switch.
 // Every copied page gets <meta name="robots" content="noindex"> (the outer page carries the SEO head).
 import { cpSync, mkdirSync, rmSync, readFileSync, writeFileSync, readdirSync, statSync, existsSync } from 'node:fs';
-import { join, resolve } from 'node:path';
+import { join, relative, resolve, sep } from 'node:path';
 import { fileURLToPath } from 'node:url';
 import { execFileSync } from 'node:child_process';
 
@@ -244,6 +244,15 @@ export function verifyQuantumChemMapSplits(appDir) {
   }
 }
 
+function normalizeEol(text) {
+  const eol = text.includes('\r\n') ? '\r\n' : '\n';
+  return { text: eol === '\r\n' ? text.replace(/\r\n/g, '\n') : text, eol };
+}
+
+function restoreEol(text, eol) {
+  return eol === '\r\n' ? text.replace(/\n/g, '\r\n') : text;
+}
+
 function patchOnce(text, from, to, label) {
   if (text.includes(to)) return text;
   if (!text.includes(from)) throw new Error(`vendor-atlas: expected pattern for ${label} not found; update tools/vendor-atlas.mjs`);
@@ -272,7 +281,8 @@ splitQuantumChemMapData(out, { inPlace });
 // 1. Patch shared assets/site.css: WCAG 1.4.3 contrast tokens & WCAG 1.4.1 inline link underlines.
 {
   const cssPath = join(out, 'assets', 'site.css');
-  let css = readFileSync(cssPath, 'utf8');
+  const { text: origCss, eol } = normalizeEol(readFileSync(cssPath, 'utf8'));
+  let css = origCss;
   css = css.replace(/--muted:\s*#6b767d;/g, '--muted: #59646b;');
   css = css.replace(/--us:\s*#2a78d6;/g, '--us: #1e66c0;');
   css = css.replace(/--cn:\s*#e0542a;/g, '--cn: #c23b14;');
@@ -284,13 +294,14 @@ splitQuantumChemMapData(out, { inPlace });
   } else if (!css.includes(linkRule)) {
     css = patchOnce(css, 'a:hover { text-decoration: underline; }', `a:hover { text-decoration: underline; }\n${linkRule}`, 'site.css inline link underline');
   }
-  writeFileSync(cssPath, css);
+  if (css !== origCss) writeFileSync(cssPath, restoreEol(css, eol));
 }
 
 // 2. Patch assets/nav.js: contrast fallback + WCAG 2.5.7 keyboard & single-pointer reordering in sortable().
 {
   const navPath = join(out, 'assets', 'nav.js');
-  let nav = readFileSync(navPath, 'utf8');
+  const { text: origNav, eol } = normalizeEol(readFileSync(navPath, 'utf8'));
+  let nav = origNav;
   nav = nav.replace(/#6b767d/g, '#59646b');
 
   // Add keyboard arrow reordering (Alt+ArrowUp/Down/Left/Right) inside sortable()
@@ -368,19 +379,25 @@ splitQuantumChemMapData(out, { inPlace });
     });`;
   nav = patchOnce(nav, oldPopClick, newPopClick, 'nav.js schoolPanel move handler');
 
-  writeFileSync(navPath, nav);
+  if (nav !== origNav) writeFileSync(navPath, restoreEol(nav, eol));
 }
+
+// 2b. Copy shared hover-optimized Sigma reducer helper into assets/school-graph.js.
+const schoolGraphSrc = join(repo, 'tools', 'atlas-school-graph.js');
+const schoolGraphDst = join(out, 'assets', 'school-graph.js');
+cpSync(schoolGraphSrc, schoolGraphDst);
 
 // 3. Walk all HTML pages: doctype/lang/robots + school pages + top20/cn-top20 + na-companies.
 let pages = 0;
 let schoolPages = 0;
-const schoolFiles = [];
+const schoolPageFiles = [];
 const walk = (dir) => {
   for (const e of readdirSync(dir, { withFileTypes: true })) {
     const p = join(dir, e.name);
     if (e.isDirectory()) walk(p);
     else if (e.name.endsWith('.html')) {
-      let html = readFileSync(p, 'utf8');
+      const pNorm = p.split(sep).join('/');
+      const { text: html, eol } = normalizeEol(readFileSync(p, 'utf8'));
       let next = html;
       if (!/^\s*<!doctype\s+html>/i.test(next)) next = `<!doctype html>\n<html lang="zh-CN">\n${next}`;
       else if (!/<html\b[^>]*\blang\s*=/i.test(next)) next = next.replace(/<html\b([^>]*)>/i, '<html lang="zh-CN"$1>');
@@ -388,15 +405,18 @@ const walk = (dir) => {
 
       // The map filters need a full-size checkbox even on systems with compact native controls,
       // and select(n, fly) loads professor detail shards on demand.
-      if (p.endsWith('-quantum-chem-map/index.html')) {
-        next = patchQuantumChemMapHtml(next, p);
+      if (pNorm.endsWith('-quantum-chem-map/index.html')) {
+        next = patchQuantumChemMapHtml(next, pNorm);
       }
 
       // School pages (all 33): select#colorBy label, checkbox 24x24 target size, focusable scrollable <aside>, #q aria-label,
-      // and deferred data/profs.json loading on professor click.
+      // shared hover-optimized Sigma reducer helper (assets/school-graph.js), and deferred data/profs.json loading on professor click.
       if (next.includes('id="colorBy"')) {
         schoolPages++;
-        schoolFiles.push(p);
+        const relPath = relative(out, p).split(sep).join('/');
+        const assetPrefix = relPath.startsWith('schools/') ? '../../assets/' : '../assets/';
+        schoolPageFiles.push({ path: p, rel: relPath, assetPrefix });
+
         next = next.replace(
           '<h3>着色</h3>\n    <select id="colorBy">',
           '<h3><label for="colorBy">着色</label></h3>\n    <select id="colorBy" aria-label="着色方式">',
@@ -412,18 +432,87 @@ const walk = (dir) => {
         next = next.replace('<aside>', '<aside tabindex="0" aria-label="筛选面板">');
         next = next.replace('<aside class="right">', '<aside class="right" tabindex="0" aria-label="节点详情">');
 
+        next = patchOnce(
+          next,
+          '<script src="vendor/sigma.min.js"></script>',
+          `<script src="vendor/sigma.min.js"></script>\n<script src="${assetPrefix}school-graph.js"></script>`,
+          `${relPath} school-graph.js script tag`,
+        );
+        next = patchOnce(
+          next,
+          'el.querySelectorAll("input").forEach(i => i.onchange = () => { i.checked ? set.add(i.dataset.k) : set.delete(i.dataset.k); refresh(); });',
+          'el.querySelectorAll("input").forEach(i => i.onchange = () => { i.checked ? set.add(i.dataset.k) : set.delete(i.dataset.k); graphCtrl.updateFilters(); });',
+          `${relPath} filter onchange cache rebuild`,
+        );
+        next = patchOnce(
+          next,
+          'function refresh(){ if (renderer) renderer.refresh(); }',
+          'const graphCtrl = createSchoolGraph({state, visible, nodeColor});\nfunction refresh(){ graphCtrl.refresh(); }',
+          `${relPath} graphCtrl initialization`,
+        );
+        next = patchOnce(
+          next,
+          'if (renderer) { renderer.kill(); renderer = null; }',
+          'if (renderer) { graphCtrl.detach(); renderer.kill(); renderer = null; }',
+          `${relPath} graphCtrl detach on kill`,
+        );
+        next = patchOnce(
+          next,
+          '  renderer = new Sigma(graph, $("#graph"), {',
+          '  graphCtrl.setGraph(graph);\n  renderer = new Sigma(graph, $("#graph"), {',
+          `${relPath} graphCtrl setGraph`,
+        );
+        const oldReducers = `    nodeReducer: (n, a) => {
+      const r = {...a, color: nodeColor(a)};
+      if (!visible(n, a)) { r.hidden = true; return r; }
+      const focus = state.hover || state.sel;
+      if (focus && n !== focus && !graph.areNeighbors(n, focus)) { r.color = "#cbd5e166"; r.label = ""; r.zIndex = 0; }
+      else if (focus) { r.zIndex = 2; r.forceLabel = a.kind !== "paper" || n === focus; }
+      if (n === state.sel) { r.highlighted = true; }
+      return r;
+    },
+    edgeReducer: (e, a) => {
+      const r = {...a};
+      const [s, t] = graph.extremities(e);
+      if (!state.ekind.has(a.kind) || !visible(s, graph.getNodeAttributes(s)) || !visible(t, graph.getNodeAttributes(t))) { r.hidden = true; return r; }
+      const focus = state.hover || state.sel;
+      if (focus && s !== focus && t !== focus) r.hidden = true;
+      else if (focus) r.size = (a.size||0.5) * 1.6;
+      return r;
+    }
+  });
+  renderer.on("enterNode", ({node}) => { state.hover = node; refresh(); });
+  renderer.on("leaveNode", () => { state.hover = null; refresh(); });
+  renderer.on("clickNode", ({node}) => select(node));
+  renderer.on("clickStage", () => { state.sel = null; refresh(); });`;
+        const newReducers = `    nodeReducer: graphCtrl.nodeReducer,
+    edgeReducer: graphCtrl.edgeReducer
+  });
+  graphCtrl.setRenderer(renderer);
+  renderer.on("enterNode", ({node}) => { graphCtrl.setHover(node); });
+  renderer.on("leaveNode", () => { graphCtrl.setHover(null); });
+  renderer.on("clickNode", ({node}) => select(node));
+  renderer.on("clickStage", () => { graphCtrl.setSelection(null); });`;
+        next = patchOnce(next, oldReducers, newReducers, `${relPath} Sigma reducers and hover handlers`);
+        next = patchOnce(
+          next,
+          'state.sel = n; refresh(); if (zoom) focusNode(n);',
+          'graphCtrl.setSelection(n); if (zoom) focusNode(n);',
+          `${relPath} select state update`,
+        );
+
         // Defer data/profs.json fetch until a professor detail card is opened.
         next = patchOnce(
           next,
           '  state.hover = null; state.sel = null;',
           '  state.hover = null; state.sel = null; detailSeq++;',
-          `${p} loadNet detailSeq reset`,
+          `${relPath} loadNet detailSeq reset`,
         );
         next = patchOnce(
           next,
           'function select(n, zoom){\n  if (!graph.hasNode(n)) { showProf(n); return; }',
           'function select(n, zoom){\n  detailSeq++;\n  if (!graph.hasNode(n)) { showProf(n); return; }',
-          `${p} select detailSeq increment`,
+          `${relPath} select detailSeq increment`,
         );
         next = patchOnce(
           next,
@@ -456,7 +545,7 @@ function profLink(id){
   }
   return esc(id);
 }`,
-          `${p} ensureProfs and profLink fallback`,
+          `${relPath} ensureProfs and profLink fallback`,
         );
         next = patchOnce(
           next,
@@ -477,18 +566,18 @@ function profLink(id){
     p = profs[id];
   }
   if (!p) return;`,
-          `${p} async showProf`,
+          `${relPath} async showProf`,
         );
         next = patchOnce(
           next,
           '(async () => {\n  const [idx, pr] = await Promise.all([fetch("data/index.json").then(r => r.json()), fetch("data/profs.json").then(r => r.json())]);\n  profs = pr;',
           '(async () => {\n  const idx = await fetch("data/index.json").then(r => r.json());',
-          `${p} startup IIFE defer profs.json`,
+          `${relPath} startup IIFE defer profs.json`,
         );
       }
 
       // top20 & cn-top20: raise .pc .rk and .dh .big contrast from var(--line) to var(--muted).
-      if (p.endsWith('/top20/index.html') || p.endsWith('/cn-top20/index.html')) {
+      if (pNorm.endsWith('/top20/index.html') || pNorm.endsWith('/cn-top20/index.html')) {
         next = next.replace(
           '.pc .rk { position: absolute; top: 12px; right: 14px; font: 900 26px var(--display); color: var(--line); }',
           '.pc .rk { position: absolute; top: 12px; right: 14px; font: 900 26px var(--display); color: var(--muted); }',
@@ -500,7 +589,7 @@ function profLink(id){
       }
 
       // na-companies: native <button type="button"> inside sortable <th> with aria-sort synchronization.
-      if (p.endsWith('/na-companies/index.html')) {
+      if (pNorm.endsWith('/na-companies/index.html')) {
         const oldThCss = 'table.sortable th{cursor:pointer} table.sortable th:hover{color:var(--accent)}';
         const newThCss = 'table.sortable th{padding:0} table.sortable th button.th-sort{all:unset;box-sizing:border-box;display:inline-flex;align-items:center;gap:4px;width:100%;padding:8px 12px;cursor:pointer;color:inherit;font:inherit;text-align:inherit} table.sortable th.n button.th-sort{justify-content:flex-end} table.sortable th button.th-sort:hover{color:var(--accent)} table.sortable th button.th-sort:focus-visible{outline:2px solid var(--accent);outline-offset:-2px}';
         next = patchOnce(next, oldThCss, newThCss, 'na-companies th-sort CSS');
@@ -537,7 +626,7 @@ function profLink(id){
         next = patchOnce(next, oldSortJs, newSortJs, 'na-companies sortable button JS');
       }
 
-      if (next !== html) writeFileSync(p, next);
+      if (next !== html) writeFileSync(p, restoreEol(next, eol));
       pages++;
     }
   }
@@ -571,22 +660,41 @@ function verifyAtlasA11y() {
   if (!uoft.includes('<label for="colorBy">') || !uoft.includes('min-width:24px;min-height:24px')) {
     throw new Error('vendor-atlas: missing school page label or 24px target size in uoft/index.html');
   }
-  if (schoolPages < 33) {
+  if (!existsSync(schoolGraphDst) || readFileSync(schoolGraphDst, 'utf8') !== readFileSync(schoolGraphSrc, 'utf8')) {
+    throw new Error('vendor-atlas: assets/school-graph.js is missing or out of sync with tools/atlas-school-graph.js');
+  }
+  if (schoolPages < 33 || schoolPageFiles.length < 33) {
     throw new Error(`vendor-atlas: expected at least 33 school pages, found ${schoolPages}`);
   }
-  for (const sp of schoolFiles) {
-    const html = readFileSync(sp, 'utf8');
+  for (const { path: pagePath, rel, assetPrefix } of schoolPageFiles) {
+    const html = readFileSync(pagePath, 'utf8');
+    const expectedScript = `<script src="${assetPrefix}school-graph.js"></script>`;
+    if (!html.includes(expectedScript)) {
+      throw new Error(`vendor-atlas: missing ${expectedScript} in ${rel}`);
+    }
+    if (
+      !html.includes('createSchoolGraph({state, visible, nodeColor})') ||
+      !html.includes('nodeReducer: graphCtrl.nodeReducer') ||
+      !html.includes('edgeReducer: graphCtrl.edgeReducer') ||
+      !html.includes('graphCtrl.setHover(') ||
+      !html.includes('graphCtrl.updateFilters()')
+    ) {
+      throw new Error(`vendor-atlas: incomplete school-graph.js wiring in ${rel}`);
+    }
+    if (html.includes('graph.areNeighbors(') || html.includes('graph.extremities(')) {
+      throw new Error(`vendor-atlas: uncached reducer lookup still present in ${rel}`);
+    }
     const bootIdx = html.indexOf('(async () => {');
     const bootEnd = bootIdx >= 0 ? html.indexOf('})();', bootIdx) : -1;
     if (bootIdx < 0 || bootEnd < 0) {
-      throw new Error(`vendor-atlas: missing startup IIFE in ${sp}`);
+      throw new Error(`vendor-atlas: missing startup IIFE in ${rel}`);
     }
     const boot = html.slice(bootIdx, bootEnd);
     if (boot.includes('profs.json')) {
-      throw new Error(`vendor-atlas: startup IIFE still fetches data/profs.json in ${sp}`);
+      throw new Error(`vendor-atlas: startup IIFE still fetches data/profs.json in ${rel}`);
     }
     if (!html.includes('function ensureProfs()') || !html.includes('async function showProf(id)') || !html.includes('graph.getNodeAttributes(id)')) {
-      throw new Error(`vendor-atlas: missing deferred profs.json loader or profLink fallback in ${sp}`);
+      throw new Error(`vendor-atlas: missing deferred profs.json loader or profLink fallback in ${rel}`);
     }
   }
   verifyQuantumChemMapSplits(out);

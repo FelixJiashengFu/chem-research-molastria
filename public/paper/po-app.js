@@ -202,11 +202,14 @@
   const SOURCES = P.SCHOLAR_ORDER.filter((s) => P.SCHOLAR[s].browser !== false);
   const GAP = { s2: 1100, crossref: 150, openalex: 120, europepmc: 150, dblp: 700 };
   const lastAt = {}, chain = {};
-  function slot(src) {
+  function slot(src, signal) {
+    if (signal?.aborted) return Promise.reject(new DOMException('aborted', 'AbortError'));
     const p = (chain[src] || Promise.resolve()).then(async () => {
+      if (signal?.aborted) throw new DOMException('aborted', 'AbortError');
       const gap = src === 's2' && vault.s2 ? 350 : GAP[src] || 250;
       const d = (lastAt[src] || 0) + gap - Date.now();
-      if (d > 0) await wait(d);
+      if (d > 0) await wait(d, signal);
+      if (signal?.aborted) throw new DOMException('aborted', 'AbortError');
       lastAt[src] = Date.now();
     });
     chain[src] = p.catch(() => {});
@@ -214,7 +217,7 @@
   }
   async function scholarFetch(src, url, signal) {
     for (let i = 0; ; i++) {
-      await slot(src);
+      await slot(src, signal);
       const r = await fetch(url, { headers: src === 's2' && vault.s2 ? { 'x-api-key': vault.s2 } : {}, signal, referrerPolicy: 'no-referrer', credentials: 'omit' });
       if (r.status === 429 && i < 2) { await wait(3000 * (i + 1), signal); continue; }
       if (r.status === 404) return null;
@@ -226,9 +229,15 @@
     const d = await scholarFetch(src, P.SCHOLAR[src].search(q, n, cutoff), signal);
     return d ? P.normalize(src, d) : [];
   }
+  /** 按标题只问 Semantic Scholar 的 match（标题相似度 ≥ 0.9 才算）。 */
+  async function matchS2(title, signal) {
+    const d = await scholarFetch('s2', P.SCHOLAR.s2.match(title), signal);
+    const hit = d && P.normalize('s2', d)[0];
+    return hit && P.similarity(hit.title, title) >= 0.9 ? hit : null;
+  }
   /** 按标题找一篇：先问 Semantic Scholar 的 match，再问 OpenAlex。标题相似度 ≥ 0.9 才算。 */
   async function lookup(title, cutoff = '', signal) {
-    try { const d = await scholarFetch('s2', P.SCHOLAR.s2.match(title), signal); const hit = d && P.normalize('s2', d)[0]; if (hit && P.similarity(hit.title, title) >= 0.9) return hit; } catch (e) { if (e?.name === 'AbortError') throw e; }
+    try { const hit = await matchS2(title, signal); if (hit) return hit; } catch (e) { if (e?.name === 'AbortError') throw e; }
     try { const hits = await search('openalex', title, 3, cutoff, signal); const best = hits.find((x) => P.similarity(x.title, title) >= 0.9); if (best) return best; } catch (e) { if (e?.name === 'AbortError') throw e; }
     return null;
   }
@@ -350,7 +359,7 @@
 
   // ── 页面骨架 ──────────────────────────────────────────────────────────
   const A = { h, add, L, T, en, ico, btn, field, sel, check, card, pre, tag, extLink, status, wait, download, copyText, safeName, fmtK, sha16,
-    P, W, AU, PROMPTS, TEMPLATES, prefs, savePrefs, llm, explain, search, lookup, SOURCES, ready, configured, routeSettings,
+    P, W, AU, PROMPTS, TEMPLATES, prefs, savePrefs, llm, explain, scholarFetch, search, matchS2, lookup, SOURCES, ready, configured, routeSettings,
     readText, pdfAuthor, fileBox, visionCopy, templateFiles, tplOptions, exportZip, openOverleaf, renderChecks, renderMarkdown, diffView, on, emit, calls };
   const tabs = [
     { id: 'write', n: 1, zh: '写论文', en: 'Write a paper', build: buildWrite },

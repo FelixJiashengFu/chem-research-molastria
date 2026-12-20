@@ -36,6 +36,7 @@ code{background:var(--surface-2);padding:1px 5px;border-radius:3px}
 #hero-demo[aria-busy="true"]::before,.hero-demo-spinner{content:"";display:inline-block;width:13px;height:13px;border-radius:50%;border:2px solid color-mix(in srgb,currentColor 25%,transparent);border-top-color:currentColor;animation:lab-spin .85s linear infinite;flex-shrink:0}
 @keyframes lab-spin{to{transform:rotate(360deg)}}
 .hero-demo-status{display:flex;align-items:center;gap:8px;flex-wrap:wrap;margin:12px 0 0;font-size:12.5px;line-height:1.5;color:var(--muted)}
+.hero-demo-status:focus,.hero-demo-status:focus-visible{outline:3px solid var(--gold);outline-offset:2px;border-radius:6px}
 .hero-demo-status:empty{display:none}
 .hero-demo-status:not(:empty)+.fine{margin-top:12px}
 .hero-demo-error{color:var(--danger);font-weight:500}
@@ -69,6 +70,7 @@ code{background:var(--surface-2);padding:1px 5px;border-radius:3px}
 .bench-head h2{margin:0;font-size:26px;letter-spacing:-.5px;font-weight:600}
 .bench-head .eyebrow{margin-bottom:4px}
 .bench-status{display:flex;gap:6px;flex-wrap:wrap;flex:1;font-size:12px}
+.bench-status:focus,.bench-status:focus-visible{outline:3px solid var(--gold);outline-offset:2px;border-radius:6px}
 .pill{display:inline-flex;align-items:center;gap:6px;padding:3px 9px;border:1px solid var(--line);border-radius:99px;background:var(--surface);color:var(--muted);white-space:nowrap}
 .pill b{color:var(--ink);font-weight:600}
 .pill i{width:7px;height:7px;border-radius:50%;background:var(--faint)}
