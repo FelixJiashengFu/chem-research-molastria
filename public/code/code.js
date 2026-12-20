@@ -17,23 +17,20 @@
 
   // ── 标签 ──
   const TABS = ['input', 'output', 'chem', 'quacc', 'phonon', 'check', 'search'];
+  let cdTablist;
   function show(tab, push) {
     if (!TABS.includes(tab)) tab = 'input';
     for (const t of TABS) {
       $(`t-${t}`).setAttribute('aria-selected', String(t === tab));
       $(`p-${t}`).hidden = t !== tab;
     }
+    cdTablist?.sync();
     document.body.dataset.tab = tab;
     if (push) history.replaceState(null, '', `#${tab}`);
     save({ tab });
   }
   document.querySelectorAll('.cd-tabs [data-tab]').forEach((b) => b.addEventListener('click', () => show(b.dataset.tab, true)));
-  document.querySelector('.cd-tabs').addEventListener('keydown', (e) => {
-    if (e.key !== 'ArrowRight' && e.key !== 'ArrowLeft') return;
-    const i = TABS.indexOf(document.body.dataset.tab);
-    const next = TABS[(i + (e.key === 'ArrowRight' ? 1 : TABS.length - 1)) % TABS.length];
-    show(next, true); $(`t-${next}`).focus();
-  });
+  cdTablist = window.MolAstriaA11y?.bindTablist(document.querySelector('.cd-tabs'));
 
   // ── 写输入 ──
   const SAMPLES = {
@@ -53,15 +50,20 @@
   let frame = Number.isInteger(st.frame) ? st.frame : 0;
   let frameMeta = Array.isArray(st.frameMeta) ? st.frameMeta : null;
   let prog = C.PROGRAMS.some(([id]) => id === st.prog) ? st.prog : 'pyscf';
-  $('in-progs').innerHTML = C.PROGRAMS.map(([id, name]) => `<button type="button" role="tab" data-prog="${id}" aria-selected="${id === prog}" translate="no">${esc(name)}</button>`).join('');
+  $('in-progs').innerHTML = C.PROGRAMS.map(([id, name]) => `<button type="button" role="tab" id="in-prog-${id}" aria-controls="in-prog-panel" data-prog="${id}" aria-selected="${id === prog}" translate="no">${esc(name)}</button>`).join('');
+  $('in-prog-panel')?.setAttribute('aria-labelledby', `in-prog-${prog}`);
+  let progTablist;
   $('in-progs').addEventListener('click', (e) => {
     const b = e.target.closest('[data-prog]');
     if (!b) return;
     prog = b.dataset.prog;
     $('in-progs').querySelectorAll('[data-prog]').forEach((x) => x.setAttribute('aria-selected', String(x === b)));
+    $('in-prog-panel')?.setAttribute('aria-labelledby', b.id);
+    progTablist?.sync();
     save({ prog });
     render();
   });
+  progTablist = window.MolAstriaA11y?.bindTablist($('in-progs'));
 
   const opts = () => ({
     charge: Number($('in-charge').value), mult: Number($('in-mult').value), method: $('in-method').value, basis: $('in-basis').value,

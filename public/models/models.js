@@ -406,8 +406,10 @@
   }
 
   // ── 同步界面 ────────────────────────────────────────────────────────────
+  let mTablist;
   function sync() {
     tabs.forEach((b) => b.setAttribute('aria-selected', String(b.dataset.win === S.win)));
+    mTablist?.sync();
     for (const [w, x] of Object.entries(EXTRA)) x.activate(w === S.win, health);
     $('m-panel').hidden = !!EXTRA[S.win];
     if (EXTRA[S.win]) { // its own form; the model cards below show its card
@@ -983,11 +985,10 @@
   }
   tabs.forEach((b) => {
     b.addEventListener('click', () => setWin(b.dataset.win));
-    b.addEventListener('keydown', (e) => {
-      const d = e.key === 'ArrowRight' ? 1 : e.key === 'ArrowLeft' ? -1 : 0;
-      const shown = tabs.filter((t) => !t.hidden), k = shown.indexOf(b);
-      if (d && k >= 0) { e.preventDefault(); setWin(shown[(k + d + shown.length) % shown.length].dataset.win, true); }
-    });
+  });
+  mTablist = window.MolAstriaA11y?.bindTablist($('m-tabs'), {
+    tabSelector: '[data-win]',
+    onSelect: (b) => { if (b?.dataset.win) setWin(b.dataset.win); },
   });
   function onSmiles() {
     const s = $('m-smiles').value.trim();

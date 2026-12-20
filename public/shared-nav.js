@@ -847,53 +847,37 @@
     DISPLAY, desktopApp, homeScreenApp, store, display, effective, applyDisplay, setDisplay, step,
     DialogController,
   };
-  // Shared roving-tabindex helper for [role="tablist"] controls.
+  const tablists = new WeakMap(), isSel = (t) => t.getAttribute('aria-selected') === 'true';
+  const setTI = (ts, ai) => ts.forEach((t, i) => t.setAttribute('tabindex', i === ai ? '0' : '-1'));
   function bindTablist(root, opts = {}) {
     if (!root) return { sync() {}, destroy() {} };
-    const selector = opts.tabSelector || '[role="tab"]';
-    const vertical = opts.orientation === 'vertical';
-    const getTabs = () => [...root.querySelectorAll(selector)].filter((t) => !t.disabled && !t.hidden);
-    const sync = () => {
-      const tabs = getTabs();
-      if (!tabs.length) return;
-      let activeIdx = tabs.findIndex((t) => t.getAttribute('aria-selected') === 'true');
-      if (activeIdx < 0) activeIdx = 0;
-      tabs.forEach((t, i) => t.setAttribute('tabindex', i === activeIdx ? '0' : '-1'));
-    };
-    const onKeydown = (e) => {
+    const prev = tablists.get(root);
+    if (prev) { prev.sync(); return prev; }
+    const sel = opts.tabSelector || '[role="tab"]', vert = opts.orientation === 'vertical';
+    const getTabs = () => [...root.querySelectorAll(sel)].filter((t) => !t.disabled && !t.hidden);
+    const sync = () => { const ts = getTabs(); if (ts.length) setTI(ts, Math.max(0, ts.findIndex(isSel))); };
+    const onClick = (e) => { const t = e.target.closest?.(sel); if (t && root.contains(t)) { sync(); queueMicrotask(sync); } };
+    const onKey = (e) => {
       if (e.altKey || e.ctrlKey || e.metaKey) return;
-      const prevKey = vertical ? 'ArrowUp' : 'ArrowLeft';
-      const nextKey = vertical ? 'ArrowDown' : 'ArrowRight';
-      if (![prevKey, nextKey, 'Home', 'End'].includes(e.key)) return;
-      const cur = e.target.closest && e.target.closest(selector);
-      if (!cur || !root.contains(cur)) return;
-      const tabs = getTabs();
-      const idx = tabs.indexOf(cur);
-      if (idx < 0 || !tabs.length) return;
+      const p = vert ? 'ArrowUp' : 'ArrowLeft', n = vert ? 'ArrowDown' : 'ArrowRight';
+      if (![p, n, 'Home', 'End'].includes(e.key)) return;
+      const cur = e.target.closest?.(sel), ts = getTabs(), i = cur && root.contains(cur) ? ts.indexOf(cur) : -1;
+      if (i < 0) return;
       e.preventDefault();
-      let nextIdx = idx;
-      if (e.key === nextKey) nextIdx = (idx + 1) % tabs.length;
-      else if (e.key === prevKey) nextIdx = (idx - 1 + tabs.length) % tabs.length;
-      else if (e.key === 'Home') nextIdx = 0;
-      else if (e.key === 'End') nextIdx = tabs.length - 1;
-      const nextTab = tabs[nextIdx];
-      tabs.forEach((t, i) => t.setAttribute('tabindex', i === nextIdx ? '0' : '-1'));
-      if (typeof opts.onSelect === 'function') opts.onSelect(nextTab, nextIdx);
-      else nextTab.click();
+      const ni = e.key === n ? (i + 1) % ts.length : e.key === p ? (i - 1 + ts.length) % ts.length : e.key === 'Home' ? 0 : ts.length - 1, nt = ts[ni];
+      setTI(ts, ni);
+      if (typeof opts.onSelect === 'function') opts.onSelect(nt, ni); else nt.click();
       sync();
-      const freshTabs = getTabs();
-      const target = nextTab.isConnected
-        ? nextTab
-        : (freshTabs.find((t) => t.getAttribute('aria-selected') === 'true') || freshTabs[nextIdx]);
-      if (target) target.focus();
+      const ft = getTabs();
+      ((nt.isConnected && isSel(nt) ? nt : ft.find(isSel)) || (nt.isConnected ? nt : ft[ni]))?.focus();
     };
-    root.addEventListener('keydown', onKeydown);
-    sync();
-    return {
-      sync,
-      destroy() { root.removeEventListener('keydown', onKeydown); },
-    };
+    root.addEventListener('keydown', onKey); root.addEventListener('click', onClick); sync();
+    const api = { sync, destroy() { root.removeEventListener('keydown', onKey); root.removeEventListener('click', onClick); tablists.delete(root); } };
+    tablists.set(root, api);
+    return api;
   }
+  const autoTabs = () => document.querySelectorAll('[role="tablist"][data-a11y-tablist]').forEach((el) => bindTablist(el));
+  if (document.readyState === 'complete') autoTabs(); else document.addEventListener('DOMContentLoaded', autoTabs, { once: true });
   window.MolAstriaA11y = Object.freeze({ bindTablist });
   window.bindTablist = bindTablist;
   // Language: remembered per browser; snapshot/restore lives in nav/nav-lang-restore.js and loads only on switch or restore.

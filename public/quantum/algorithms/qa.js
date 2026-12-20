@@ -563,9 +563,16 @@
   let track = store.get('molastria-qa-track', 'chem');
   if (!D.tracks.some((t) => t.id === track)) track = 'chem';
   const tabs = $('#qa-track-tabs');
+  let trackTablist;
+  const selectTrack = (id) => {
+    track = id;
+    store.set('molastria-qa-track', track);
+    drawTrack();
+    drawStart();
+  };
   const drawTrack = () => {
     preserveFocus(tabs, () => {
-      tabs.innerHTML = D.tracks.map((t) => `<button type="button" role="tab" class="fm-track-tab" data-track="${t.id}" aria-selected="${t.id === track}">${R(t.name)}</button>`).join('');
+      tabs.innerHTML = D.tracks.map((t) => `<button type="button" role="tab" class="fm-track-tab" id="qa-track-tab-${t.id}" aria-controls="qa-track" data-track="${t.id}" aria-selected="${t.id === track}" tabindex="${t.id === track ? '0' : '-1'}">${R(t.name)}</button>`).join('');
     }, {
       getKey: (el) => {
         const val = el?.getAttribute?.('data-track');
@@ -574,14 +581,17 @@
         return `button[data-track="${escVal}"]`;
       },
     });
+    $('#qa-track').setAttribute('aria-labelledby', `qa-track-tab-${track}`);
     const t = D.tracks.find((x) => x.id === track);
     let start = 0;
     const span = (w) => { const [a, b] = String(w).split('–').map(Number); return b ? (a + b) / 2 : a; };
     const total = t.phases.reduce((n, p) => n + span(p.weeks), 0);
     $('#qa-track').innerHTML = `<p class="fm-track-desc">${R(t.desc)}</p><div class="fm-bar" aria-hidden="true">${t.phases.map((p, i) => { const w = span(p.weeks) / total * 100; const el = `<span style="left:${start / total * 100}%;width:${w}%" data-k="${i % 2}">${esc(tx(p.name))}</span>`; start += span(p.weeks); return el; }).join('')}</div>
       <ol class="fm-phases">${t.phases.map((p) => `<li><div class="fm-phase-h"><b translate="no" lang="${lang}">${esc(tx(p.name))}</b><span class="fm-weeks">${L(`${p.weeks} 周`, `${p.weeks} weeks`)}</span></div><div class="fm-chips">${p.algos.map(chip).join('')}</div>${R(p.goal, 'p')}</li>`).join('')}</ol>`;
+    trackTablist?.sync();
   };
-  tabs.addEventListener('click', (e) => { const b = e.target.closest('[data-track]'); if (!b) return; track = b.dataset.track; store.set('molastria-qa-track', track); drawTrack(); drawStart(); });
+  tabs.addEventListener('click', (e) => { const b = e.target.closest('[data-track]'); if (!b) return; selectTrack(b.dataset.track); });
+  trackTablist = window.MolAstriaA11y?.bindTablist(tabs, { onSelect: (b) => { if (b?.dataset.track) selectTrack(b.dataset.track); } });
   drawTrack();
 
   // ── 从哪里开始 ────────────────────────────────────────────────────────
