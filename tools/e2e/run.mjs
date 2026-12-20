@@ -3852,7 +3852,14 @@ check('AI drawer accessibility: WCAG 2.2 A/AA contrast, dialog/radiogroup mascot
   for (const colorScheme of ['light', 'dark']) {
     const p = await open({ colorScheme, init: () => { delete window.webkitSpeechRecognition; delete window.SpeechRecognition; } });
     const scan = async (sel, name) => {
-      await p.waitForTimeout(300);
+      // Sample the final colors, after the picker/dialog fades in. Ongoing
+      // decorative animations are independent of the panel opacity.
+      await p.locator(sel).evaluate(async root => {
+        const panels = [root, ...root.querySelectorAll('.cai-mascots:not([hidden])')];
+        await Promise.allSettled(panels.flatMap(el => el.getAnimations())
+          .filter(a => Number.isFinite(a.effect?.getComputedTiming().endTime))
+          .map(a => a.finished));
+      });
       const hasAxe = await p.evaluate(() => Boolean(window.axe));
       if (!hasAxe) await p.addScriptTag({ path: fileURLToPath(new URL('./node_modules/axe-core/axe.min.js', import.meta.url)) });
       const found = await p.evaluate(async (s) => (await window.axe.run(document.querySelector(s), {
@@ -4324,10 +4331,17 @@ check('photos: the AI panel takes pasted and picked photos (text still works), t
   const b64 = await pngIn(p);
   await p.evaluate(() => window.ChemHub.loadAI().then((ai) => ai.openDrawer({ mode: 'free' })));
   await p.waitForSelector('.cai-drawer[data-open=true]');
+  // A streaming reply already has a body while the form is still busy.
+  // Verify completion and the response text before submitting the next turn.
+  const replied = count => p.waitForFunction(n => {
+    const messages = document.querySelectorAll('.cai-msg.bot .cai-body');
+    return messages.length === n && document.querySelector('.cai-drawer [data-act=stop]')?.hidden &&
+      messages[n - 1].textContent.includes('图里左边红色、右边蓝色。');
+  }, count);
   // Plain text first, exactly as before.
   await p.fill('#cai-input', '什么是 DFT？');
   await p.press('#cai-input', 'Enter');
-  await p.waitForFunction(() => document.querySelectorAll('.cai-msg.bot .cai-body').length === 1 && !document.querySelector('.cai-msg.bot')?.textContent.includes('生成中'));
+  await replied(1);
   assert.equal(typeof bodies.at(-1).messages.at(-1).content, 'string', 'text only stays a plain string');
   // One photo from the picture button, one pasted; then a question.
   await p.setInputFiles('.cai-drawer [data-attach]', { name: 'photo.png', mimeType: 'image/png', buffer: Buffer.from(b64, 'base64') });
@@ -4337,7 +4351,7 @@ check('photos: the AI panel takes pasted and picked photos (text still works), t
   await p.fill('#cai-input', '这张图是什么颜色？');
   await p.press('#cai-input', 'Enter');
   await p.waitForFunction(() => document.querySelectorAll('.cai-msg.user .cai-pics img').length === 2);
-  await p.waitForFunction((n) => document.querySelectorAll('.cai-msg.bot .cai-body').length === n, 2);
+  await replied(2);
   let last = bodies.at(-1).messages.at(-1).content;
   assert.ok(Array.isArray(last), 'photos go as content parts');
   assert.equal(last[0].text, '这张图是什么颜色？');
@@ -4347,7 +4361,7 @@ check('photos: the AI panel takes pasted and picked photos (text still works), t
   // A follow-up in words: earlier photos are not sent again, the model is told they were there.
   await p.fill('#cai-input', '那蓝色是什么意思？');
   await p.press('#cai-input', 'Enter');
-  await p.waitForFunction((n) => document.querySelectorAll('.cai-msg.bot .cai-body').length === n, 3);
+  await replied(3);
   const msgs = bodies.at(-1).messages;
   assert.equal(typeof msgs.at(-1).content, 'string');
   assert.ok(msgs.some((m) => typeof m.content === 'string' && /附了 2 张图/.test(m.content)), 'earlier photos noted in words');
@@ -4358,7 +4372,7 @@ check('photos: the AI panel takes pasted and picked photos (text still works), t
   await p.waitForSelector('.cai-tray-note');
   assert.match(await text(p, '.cai-tray-note'), /deepseek-flash/);
   await p.press('#cai-input', 'Enter'); // a photo with no words gets a default question
-  await p.waitForFunction((n) => document.querySelectorAll('.cai-msg.bot .cai-body').length === n, 4);
+  await replied(4);
   assert.equal(bodies.at(-1).model, 'deepseek-flash');
   assert.match(bodies.at(-1).messages.at(-1).content[0].text, /请看这张图/);
   // Study Desk: paste a photo into the goal; the AI reads it, fills the empty goal, and the text can be edited.
