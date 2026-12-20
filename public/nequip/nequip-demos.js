@@ -169,10 +169,51 @@ window.MOLASTRIA_NEQUIP_DEMOS = (K, DEMOS) => {
     note: L('二维的点只是为了画得清楚，读数里的“三维估计”按真实的数密度算：液态水约 0.100 个原子 / Å³（1.0 g/cm³），半径 r 的球里平均有 (4/3)πr³ρ 个原子。论文对分子用 5 个相互作用块、对周期体系用 6 个，NequIP 官方教程配置写 4 层并说 3–5 层最好。消息传递的感受野“按图走”，并不等于整个 T·r_c 球都参与。', 'The points are two-dimensional only for clarity; the “3D estimate” in the readout uses a real number density: liquid water has about 0.100 atoms / Å³ (1.0 g/cm³), and a sphere of radius r holds on average (4/3)πr³ρ atoms. The paper uses 5 interaction blocks for molecules and 6 for periodic systems; the official NequIP tutorial config uses 4 layers and says 3–5 work best. The message-passing receptive field follows the graph, so not every atom of the T·r_c sphere necessarily takes part.'),
     draw(s, [cv], c) {
       const P = pts(), nb = M.neighbours(P, s.rc);
-      if (s.c < 0) { let best = 0, bd = 1e9; P.forEach((p, i) => { const d = Math.hypot(p[0] - 16, p[1] - 9); if (d < bd) { bd = d; best = i; } }); s.c = best; }
+      let defaultIdx = 0, bd0 = 1e9;
+      P.forEach((p, i) => { const d = Math.hypot(p[0] - 16, p[1] - 9); if (d < bd0) { bd0 = d; defaultIdx = i; } });
+      if (s.c < 0) s.c = defaultIdx;
       const hop = M.hops(nb, s.c, s.allegro ? 1 : s.T), { ctx, w, h } = fit(cv), sc = Math.min(w / 32, h / 18), ox = (w - 32 * sc) / 2, oy = (h - 18 * sc) / 2;
       const X = (p) => ox + p[0] * sc, Y = (p) => oy + p[1] * sc;
-      cv.onpointerdown = (e) => { const r = cv.getBoundingClientRect(), px = ((e.clientX - r.left) / r.width) * w, py = ((e.clientY - r.top) / r.height) * h; let best = s.c, bd = 1e9; P.forEach((p, i) => { const d = Math.hypot(X(p) - px, Y(p) - py); if (d < bd) { bd = d; best = i; } }); s.c = best; s.redraw(); };
+      const atomStatus = () => {
+        const curHop = M.hops(nb, s.c, s.allegro ? 1 : s.T);
+        return L(
+          `中心原子 #${s.c + 1}/${P.length}（${fix(P[s.c][0], 1)}, ${fix(P[s.c][1], 1)} Å）：近邻 ${nb[s.c].length} 个，感受野 ${curHop.size - 1} 个原子`,
+          `Centre atom #${s.c + 1}/${P.length} (${fix(P[s.c][0], 1)}, ${fix(P[s.c][1], 1)} Å): ${nb[s.c].length} neighbours, ${curHop.size - 1} atoms in receptive field`
+        );
+      };
+      const selectAtom = (idx) => {
+        s.c = ((idx % P.length) + P.length) % P.length;
+        s.redraw();
+        return atomStatus();
+      };
+      const stepAtom = (dx, dy) => {
+        const curPt = P[s.c];
+        let best = -1, bestScore = Infinity;
+        for (let i = 0; i < P.length; i++) {
+          if (i === s.c) continue;
+          const vx = P[i][0] - curPt[0], vy = P[i][1] - curPt[1];
+          const proj = vx * dx + vy * dy;
+          if (proj <= 1e-9) continue;
+          const perp = Math.abs(vx * dy - vy * dx);
+          const score = proj + 2.5 * perp;
+          if (score < bestScore) { bestScore = score; best = i; }
+        }
+        return selectAtom(best >= 0 ? best : s.c + (dx + dy >= 0 ? 1 : -1));
+      };
+      const graphCtl = window.MolAstriaWidgets?.canvasControls(cv, {
+        mode: 'select',
+        compact: true,
+        toolbarLabel: ['中心原子选择控制', 'Centre atom selection controls'],
+        onPrev: () => selectAtom(s.c - 1),
+        onNext: () => selectAtom(s.c + 1),
+        onLeft: () => stepAtom(-1, 0),
+        onRight: () => stepAtom(1, 0),
+        onUp: () => stepAtom(0, -1),
+        onDown: () => stepAtom(0, 1),
+        onReset: () => selectAtom(defaultIdx),
+        getStatus: atomStatus,
+      });
+      cv.onpointerdown = (e) => { const r = cv.getBoundingClientRect(), px = ((e.clientX - r.left) / r.width) * w, py = ((e.clientY - r.top) / r.height) * h; let best = s.c, bd = 1e9; P.forEach((p, i) => { const d = Math.hypot(X(p) - px, Y(p) - py); if (d < bd) { bd = d; best = i; } }); s.c = best; s.redraw(); graphCtl?.announce(atomStatus()); };
       cv.classList.add('nq-point');
       ctx.strokeStyle = c.line; ctx.lineWidth = 1;
       for (let i = 0; i < P.length; i++) for (const j of nb[i]) if (j > i && hop.has(i) && hop.has(j)) { ctx.beginPath(); ctx.moveTo(X(P[i]), Y(P[i])); ctx.lineTo(X(P[j]), Y(P[j])); ctx.stroke(); }
