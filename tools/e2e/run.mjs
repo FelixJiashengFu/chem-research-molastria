@@ -2294,8 +2294,20 @@ check('top bar search: Ctrl+K opens it on every route, / focuses local catalog s
   // Ctrl+K opens #cr-mega and focuses .cr-find input on every route, with .cr-kbd visible
   for (const route of ['/index.html', '/atlas/index.html', '/manual/index.html', '/lab/index.html', '/spectra/index.html']) {
     await go(p, route);
+    // Chromium may still be handing focus to the new document on a cold navigation.
+    await p.bringToFront();
+    await p.waitForFunction(() => document.hasFocus() && document.body.classList.contains('cr-ready'));
     await p.keyboard.press('Control+k');
-    await p.waitForSelector('#cr-mega:not([hidden])');
+    try {
+      await p.waitForSelector('#cr-mega:not([hidden])');
+    } catch (error) {
+      const state = await p.evaluate(() => ({
+        focus: document.activeElement?.tagName,
+        dialogs: [...document.querySelectorAll('dialog[open], [aria-modal="true"]:not([hidden])')].map(el => el.id),
+        loaded: typeof window.__MOLASTRIA_NAV_PANELS_INIT__ === 'function',
+      }));
+      throw new Error(`${route}: Ctrl+K failed ${JSON.stringify({ ...state, errors: p.errors })}`, { cause: error });
+    }
     assert.ok(await p.locator('#cr-mega').isVisible(), `${route}: Ctrl+K opens #cr-mega`);
     assert.ok(await p.evaluate(() => document.activeElement.matches('.cr-find input')), `${route}: Ctrl+K focuses search input`);
     assert.ok(await p.locator('#cr-mega .cr-kbd').isVisible(), `${route}: .cr-kbd is visible`);

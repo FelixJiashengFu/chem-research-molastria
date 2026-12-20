@@ -37,6 +37,30 @@ async function openPage(browser, baseUrl, route, options = {}) {
   return { ctx, page, errors };
 }
 
+// Keep interception active for the entire sequence. A one-shot listener per key
+// can toggle Chromium's file-dialog interception while the next key is in flight.
+async function checkFileChooser(page, selector) {
+  const button = page.locator(selector).first();
+  const events = [];
+  const capture = chooser => events.push(chooser);
+  page.on('filechooser', capture);
+  try {
+    for (const gesture of ['click', 'Enter', 'Space']) {
+      const [chooser] = await Promise.all([
+        page.waitForEvent('filechooser'),
+        gesture === 'click' ? button.click() : button.press(gesture),
+      ]);
+      const target = await chooser.element().evaluate((input, sel) =>
+        input === document.querySelector(sel).parentElement.querySelector(':scope > input[type="file"]'), selector);
+      assert.equal(target, true, `${selector} ${gesture} opens its own file input`);
+      await chooser.setFiles([]);
+    }
+    assert.equal(events.length, 3, `${selector} opens exactly once per gesture`);
+  } finally {
+    page.off('filechooser', capture);
+  }
+}
+
 async function main() {
   const { server, baseUrl, browser } = await startAudit();
 
@@ -88,14 +112,7 @@ async function main() {
         }
 
         // Click, Enter, and Space activate the file chooser.
-        const firstDrop = page.locator('.wb-drop').first();
-        const [clickChooser] = await Promise.all([page.waitForEvent('filechooser'), firstDrop.click()]);
-        assert.ok(clickChooser, '.wb-drop click opens file chooser');
-        await firstDrop.focus();
-        const [enterChooser] = await Promise.all([page.waitForEvent('filechooser'), page.keyboard.press('Enter')]);
-        assert.ok(enterChooser, '.wb-drop Enter opens file chooser');
-        const [spaceChooser] = await Promise.all([page.waitForEvent('filechooser'), page.keyboard.press('Space')]);
-        assert.ok(spaceChooser, '.wb-drop Space opens file chooser');
+        await checkFileChooser(page, '.wb-drop');
 
         // Drag-and-drop loads an XYZ structure into workbench.
         await page.evaluate(() => {
@@ -190,14 +207,7 @@ async function main() {
           assert.ok(d.text.length > 0, '.po-drop must have visible text');
         }
 
-        const firstDrop = page.locator('.po-drop').first();
-        const [clickChooser] = await Promise.all([page.waitForEvent('filechooser'), firstDrop.click()]);
-        assert.ok(clickChooser, '.po-drop click opens file chooser');
-        await firstDrop.focus();
-        const [enterChooser] = await Promise.all([page.waitForEvent('filechooser'), page.keyboard.press('Enter')]);
-        assert.ok(enterChooser, '.po-drop Enter opens file chooser');
-        const [spaceChooser] = await Promise.all([page.waitForEvent('filechooser'), page.keyboard.press('Space')]);
-        assert.ok(spaceChooser, '.po-drop Space opens file chooser');
+        await checkFileChooser(page, '.po-drop');
 
         // Drag-and-drop loads a text file into the first textarea on /paper/.
         await page.evaluate(() => {
