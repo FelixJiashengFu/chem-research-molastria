@@ -94,5 +94,6 @@
 
   $('#qc-foot').innerHTML = `<strong>${L('MolAstria · 量子嘉年华', 'MolAstria · Quantum Carnival')}</strong>
     <p>${L('讲解与演示由 MolAstria 编写，书目与视频只收录核对过、真实存在的条目，不代表作者或平台认可本站。', 'Explanations and demos are written by MolAstria; reading lists contain only entries we checked and that exist, and imply no endorsement by authors or platforms.')}</p>
-    <p>${L('开头的引文出自', 'The opening quotation is from')} <a href="https://doi.org/10.1007/BF02650179" target="_blank" rel="noopener noreferrer" translate="no">R. P. Feynman, Int. J. Theor. Phys. 21, 467 (1982) ${ext}</a> · <a href="#qc-h1">${L('回到顶部', 'Back to top')} <i class="ico-ext ico-up" aria-hidden="true"></i></a></p>`;
+    <p>${L('开头的引文出自', 'The opening quotation is from')} <a href="https://doi.org/10.1007/BF02650179" target="_blank" rel="noopener noreferrer" translate="no">R. P. Feynman, Int. J. Theor. Phys. 21, 467 (1982) ${ext}</a></p>
+    <nav class="fs-foot-links" aria-label="${L('相关栏目', 'Related sections')}"><ul><li><a href="#qc-h1">${L('回到顶部', 'Back to top')} <i class="ico-ext ico-up" aria-hidden="true"></i></a></li></ul></nav>`;
 })();

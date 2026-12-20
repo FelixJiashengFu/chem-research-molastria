@@ -20,6 +20,7 @@
   if (en) { document.title = 'Chemistry & Materials News, Explained · MolAstria'; $('#nw-h1').firstChild.textContent = 'Chemistry & Materials News'; $('#nw-h1 .fs-h1-en').textContent = 'Explained, with demos you can adjust'; }
   $('#nw-legend').setAttribute('aria-label', L('数字出处的标注', 'Where each number comes from'));
   $('#nw-filter').setAttribute('aria-label', L('按领域筛选', 'Filter by field'));
+  $('#nw-foot-nav')?.setAttribute('aria-label', L('相关栏目', 'Related sections'));
 
   // ── 首屏 ──────────────────────────────────────────────────────────────
   $('#nw-lead').innerHTML = C(esc(tx(D.hero.lead)));

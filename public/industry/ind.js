@@ -66,7 +66,7 @@
     </section>
     <footer class="fs-foot"><strong>MolAstria · ${T('AI 化学与材料企业图谱', 'AI Chemistry & Materials Companies')}</strong>
       <p>${T('公司会改名、被收购、停业，这里写的是核对当天的情况。要加一家或改一条，请在讨论室或 GitHub 告诉我们，附上官网或报道的链接。', 'Companies get renamed, acquired or shut down; this reflects the day of checking. To add or correct one, tell us in the discussion rooms or on GitHub with a link to its website or a report.')}</p>
-      <p><a href="../toronto/index.html">${T('多伦多大学 · AI 化学与材料', 'U of T · AI for Chemistry & Materials')}</a> · <a href="../open-models/index.html">${T('开放模型馆', 'Open Model Hall')}</a> · <a href="../scimodels/index.html">${T('科学大模型', 'Science LLMs')}</a> · <a href="../code/index.html">${T('开源代码台', 'Code Desk')}</a> · <a href="#ind-h1">${T('回到顶部', 'Back to top')} <i class="ico-ext ico-up" aria-hidden="true"></i></a></p></footer>`;
+      <nav class="fs-foot-links" aria-label="${T('相关栏目', 'Related sections')}"><ul><li><a href="../toronto/index.html">${T('多伦多大学 · AI 化学与材料', 'U of T · AI for Chemistry & Materials')}</a></li><li><a href="../open-models/index.html">${T('开放模型馆', 'Open Model Hall')}</a></li><li><a href="../scimodels/index.html">${T('科学大模型', 'Science LLMs')}</a></li><li><a href="../code/index.html">${T('开源代码台', 'Code Desk')}</a></li><li><a href="#ind-h1">${T('回到顶部', 'Back to top')} <i class="ico-ext ico-up" aria-hidden="true"></i></a></li></ul></nav></footer>`;
   main.setAttribute('translate', 'no');
   for (const el of document.querySelectorAll('[data-zh][data-en]')) { el.textContent = en ? el.dataset.en : el.dataset.zh; el.lang = lang; }
   main.lang = lang;
