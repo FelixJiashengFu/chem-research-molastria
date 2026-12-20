@@ -142,6 +142,7 @@ test('HTML and CSS contracts enforce live regions, focus rings, motion sync, and
   assert.match(appHtml, /s\.getItem\("molastria-motion"\)/);
   assert.match(appHtml, /d\.dataset\.motion="off"/);
   assert.match(appHtml, /<script src="\.\.\/\.\.\/shared-live\.js" defer><\/script>/);
+  assert.match(appHtml, /<main id="main" tabindex="-1"><\/main>/);
   assert.match(appHtml, /<div id="jobs" class="jobs" aria-live="polite"><\/div>/);
 
   const wrapperHtml = read('public/radar/index.html');
@@ -158,6 +159,449 @@ test('HTML and CSS contracts enforce live regions, focus rings, motion sync, and
   assert.match(css, /minmax\(min\(300px,\s*100%\),\s*1fr\)/);
   assert.match(css, /@media \(prefers-reduced-motion: reduce\)[\s\S]*?\.dot\.busy,\s*\.spinner,\s*\.toast\s*\{\s*animation:\s*none;/);
   assert.match(css, /:root\[data-motion="off"\]\s*\.dot\.busy,[\s\S]*?:root\[data-motion="off"\]\s*\.spinner,[\s\S]*?:root\[data-motion="off"\]\s*\.toast\s*\{\s*animation:\s*none;/);
+});
+
+async function loadRadarInteractive({ lang = 'zh-CN' } = {}) {
+  const appSrc = read('public/radar/app/app.js');
+  const docListeners = new Map();
+  let activeElement = null;
+  let popmenuNode = null;
+  const focusLog = [];
+
+  function makeNode(tag, { id = '', attrs = {}, classes = [], dataset = {}, parent = null } = {}) {
+    const attrMap = new Map(Object.entries(attrs));
+    const cls = new Set(classes);
+    const listeners = new Map();
+    const node = {
+      tagName: tag.toUpperCase(),
+      id,
+      innerHTML: '',
+      textContent: '',
+      value: '',
+      className: classes.join(' '),
+      hidden: false,
+      scrollTop: 0,
+      isConnected: true,
+      parentElement: parent,
+      dataset: { ...dataset },
+      style: {},
+      children: [],
+      setAttribute(k, v) { attrMap.set(k, String(v)); },
+      getAttribute(k) { return attrMap.has(k) ? attrMap.get(k) : null; },
+      hasAttribute(k) { return attrMap.has(k); },
+      removeAttribute(k) { attrMap.delete(k); },
+      classList: {
+        add(c) { cls.add(c); },
+        remove(c) { cls.delete(c); },
+        toggle(c, force) {
+          const on = force === undefined ? !cls.has(c) : Boolean(force);
+          if (on) cls.add(c);
+          else cls.delete(c);
+          return on;
+        },
+        contains(c) { return cls.has(c); },
+      },
+      addEventListener(type, fn) {
+        if (!listeners.has(type)) listeners.set(type, []);
+        listeners.get(type).push(fn);
+      },
+      removeEventListener(type, fn) {
+        const list = listeners.get(type);
+        if (!list) return;
+        const i = list.indexOf(fn);
+        if (i >= 0) list.splice(i, 1);
+      },
+      dispatch(type, ev = {}) {
+        const event = {
+          target: node,
+          defaultPrevented: false,
+          preventDefault() { this.defaultPrevented = true; },
+          stopPropagation() {},
+          ...ev,
+        };
+        for (const fn of [...(listeners.get(type) ?? [])]) fn(event);
+        return event;
+      },
+      append(...nodes) {
+        for (const n of nodes) {
+          n.parentElement = node;
+          node.children.push(n);
+          if (n.id === 'popmenu') popmenuNode = n;
+        }
+      },
+      remove() {
+        node.isConnected = false;
+        if (node.id === 'popmenu' && popmenuNode === node) popmenuNode = null;
+      },
+      focus() {
+        activeElement = node;
+        focusLog.push(node.id || node.getAttribute('data-act') || node.getAttribute('data-m') || node.getAttribute('data-i') || node.tagName);
+      },
+      contains(target) {
+        let cur = target;
+        while (cur) {
+          if (cur === node) return true;
+          cur = cur.parentElement;
+        }
+        return false;
+      },
+      closest(sel) {
+        let cur = node;
+        while (cur) {
+          if (sel === '.menu-wrap' && cur.classList.contains('menu-wrap')) return cur;
+          if (sel === '.src-groups' && cur.classList.contains('src-groups')) return cur;
+          if (sel === 'button' && cur.tagName === 'BUTTON') return cur;
+          if (sel === '[data-src]' && 'src' in cur.dataset) return cur;
+          if (sel === '[data-src-group]' && 'srcGroup' in cur.dataset) return cur;
+          if (sel === '[data-src-preset]' && 'srcPreset' in cur.dataset) return cur;
+          if (sel === '[data-cat]' && 'cat' in cur.dataset) return cur;
+          if (sel === '[data-m]' && 'm' in cur.dataset) return cur;
+          if (sel === '[hidden]' && cur.hidden) return cur;
+          if (sel === 'details' && cur.tagName === 'DETAILS') return cur;
+          if (sel === 'summary' && cur.tagName === 'SUMMARY') return cur;
+          cur = cur.parentElement;
+        }
+        return null;
+      },
+      querySelector(sel) { return node.querySelectorAll(sel)[0] ?? null; },
+      querySelectorAll(sel) {
+        const out = [];
+        const walk = (n) => {
+          for (const c of n.children) {
+            if (sel === '[role="menuitem"]' && c.getAttribute('role') === 'menuitem') out.push(c);
+            else if (sel === '[data-src]' && 'src' in c.dataset) out.push(c);
+            else if (sel.startsWith('[data-cat="') && c.dataset.cat === sel.slice(11, -2)) out.push(c);
+            else if (sel === '[data-m="close"]' && c.dataset.m === 'close') out.push(c);
+            else if (sel.includes('a[href]') && (c.tagName === 'BUTTON' || c.tagName === 'INPUT' || c.tagName === 'TEXTAREA')) out.push(c);
+            walk(c);
+          }
+        };
+        walk(node);
+        return out;
+      },
+    };
+    return node;
+  }
+
+  const body = makeNode('body', { id: 'body' });
+  const main = makeNode('main', { id: 'main', attrs: { tabindex: '-1' }, parent: body });
+  const modal = makeNode('div', { id: 'modal', parent: body });
+  modal.hidden = true;
+  const tnInput = makeNode('input', { id: 'tn', parent: modal });
+  const tqInput = makeNode('textarea', { id: 'tq', parent: modal });
+  const closeBtn = makeNode('button', { id: 'modal-close', attrs: { 'data-m': 'close' }, dataset: { m: 'close' }, parent: modal });
+  const saveBtn = makeNode('button', { id: 'modal-save', attrs: { 'data-m': 'save' }, dataset: { m: 'save' }, parent: modal });
+  const tpreview = makeNode('div', { id: 'tpreview', parent: modal });
+  const topicFilter = makeNode('div', { id: 'topic-filter', parent: main });
+  const elements = new Map([
+    ['#main', main],
+    ['#modal', modal],
+    ['#nav', makeNode('nav', { id: 'nav' })],
+    ['#side-foot', makeNode('div', { id: 'side-foot' })],
+    ['#jobs', makeNode('div', { id: 'jobs' })],
+    ['#selbar', makeNode('div', { id: 'selbar' })],
+    ['#strip', makeNode('div', { id: 'strip' })],
+    ['#feed', makeNode('div', { id: 'feed' })],
+    ['#feed-more', makeNode('div', { id: 'feed-more' })],
+    ['#toasts', makeNode('div', { id: 'toasts' })],
+    ['#topic-filter', topicFilter],
+    ['#tn', tnInput],
+    ['#tq', tqInput],
+    ['#tpreview', tpreview],
+    ['#tq-check', makeNode('small', { id: 'tq-check' })],
+    ['#tcat-extra', makeNode('input', { id: 'tcat-extra' })],
+  ]);
+
+  const doc = {
+    hidden: true,
+    body,
+    documentElement: { lang, dataset: {} },
+    head: makeNode('head', { id: 'head' }),
+    get activeElement() { return activeElement ?? body; },
+    set activeElement(v) { activeElement = v; },
+    querySelector(sel) {
+      if (sel === '#popmenu') return popmenuNode;
+      if (sel.startsWith('#topic-filter [data-act="filter"][data-id="')) {
+        const id = sel.slice('#topic-filter [data-act="filter"][data-id="'.length, -2);
+        return topicFilter.children.find((c) => c.dataset.id === id) ?? null;
+      }
+      return elements.get(sel) ?? null;
+    },
+    querySelectorAll: () => [],
+    createElement(tag) {
+      const el = makeNode(tag);
+      Object.defineProperty(el, 'innerHTML', {
+        get() { return this._html ?? ''; },
+        set(html) {
+          this._html = html;
+          this.children = [];
+          const re = /<button\b([^>]*)>/g;
+          let m;
+          while ((m = re.exec(html))) {
+            const attrsStr = m[1];
+            const attrs = {};
+            for (const am of attrsStr.matchAll(/([\w-]+)="([^"]*)"/g)) attrs[am[1]] = am[2];
+            const dataset = {};
+            if ('data-i' in attrs) dataset.i = attrs['data-i'];
+            this.children.push(makeNode('button', { id: `mi-${attrs['data-i'] ?? this.children.length}`, attrs, dataset, parent: this }));
+          }
+        },
+      });
+      return el;
+    },
+    addEventListener(type, fn) {
+      if (!docListeners.has(type)) docListeners.set(type, []);
+      docListeners.get(type).push(fn);
+    },
+    removeEventListener(type, fn) {
+      const list = docListeners.get(type);
+      if (!list) return;
+      const i = list.indexOf(fn);
+      if (i >= 0) list.splice(i, 1);
+    },
+    dispatchKey(key, extra = {}) {
+      const ev = {
+        key,
+        shiftKey: false,
+        defaultPrevented: false,
+        preventDefault() { this.defaultPrevented = true; },
+        stopPropagation() {},
+        ...extra,
+      };
+      for (const fn of [...(docListeners.get('keydown') ?? [])]) fn(ev);
+      return ev;
+    },
+  };
+
+  // Wire modal.children when openTopicEditor sets modal.innerHTML
+  let modalHtml = '';
+  Object.defineProperty(modal, 'innerHTML', {
+    get() { return modalHtml; },
+    set(html) {
+      modalHtml = html;
+      modal.children = html ? [closeBtn, tnInput, tqInput, saveBtn] : [];
+    },
+  });
+
+  const windowMock = {
+    addEventListener() {},
+    removeEventListener() {},
+    radarWeb: {
+      request(p) {
+        if (p === '/api/state') {
+          return Promise.resolve({
+            version: '1.1.0',
+            sources: [
+              { id: 'arxiv', name: 'arXiv', group: 'multi', field: 'Physics', default: true },
+              { id: 'chemrxiv', name: 'ChemRxiv', group: 'chem', field: 'Chemistry', default: true },
+              { id: 'biorxiv', name: 'bioRxiv', group: 'bio', field: 'Biology', default: false },
+            ],
+            sourceGroups: [['multi', '综合'], ['chem', '化学'], ['bio', '生物']],
+            topics: [
+              { id: 1, name: 'AI × 化学', query: 'ml', sources: ['arxiv'], arxivCats: ['physics.chem-ph'], enabled: true },
+              { id: 2, name: '催化', query: 'catal*', sources: ['chemrxiv'], arxivCats: [], enabled: true },
+            ],
+            jobs: [],
+            running: false,
+            unread: 0,
+            settings: { scheduleEnabled: false, scheduleMode: 'daily', dailyTime: '08:00', intervalValue: 6, intervalUnit: 'hours', notify: false },
+            links: { download: 'https://example.com/d', repo: 'https://example.com/r', web: 'https://molastria.com/radar/' },
+          });
+        }
+        if (p === '/api/topics/preview') return Promise.resolve({ notes: [], total: 0, papers: [] });
+        return Promise.resolve({ batches: [], hasMore: false });
+      },
+    },
+  };
+
+  const sandbox = {
+    window: windowMock,
+    document: doc,
+    location: { hash: '#/feed', search: '' },
+    localStorage: { getItem: () => null, setItem() {}, removeItem() {} },
+    navigator: { clipboard: { writeText: async () => {} } },
+    confirm: () => true,
+    setTimeout: () => 0,
+    clearTimeout: () => {},
+    Date, Math, Map, Set, Promise, Error, Number, String, Boolean, Array, Object, JSON, RegExp, URL, Blob,
+    encodeURIComponent, decodeURIComponent, isNaN, console,
+  };
+  sandbox.globalThis = sandbox;
+
+  const ctx = vm.createContext(sandbox);
+  const wrapped = `(async () => {\n${appSrc}\nreturn { I, sourceChips, chipClick, openMenu, closeMenu, openTopicEditor, closeModal, renderTopicFilter, batchHtml, tplCard, topicCard, state };\n})()`;
+  const exports = await vm.runInContext(wrapped, ctx, { filename: 'public/radar/app/app.js' });
+  return { ...exports, doc, main, modal, closeBtn, tnInput, saveBtn, topicFilter, focusLog, makeNode, getPopmenu: () => popmenuNode };
+}
+
+test('dialog ARIA, decorative SVG hiding, focus trap, previewNow focus, and focus restoration with #main fallback', async () => {
+  const zh = await loadRadarInteractive({ lang: 'zh-CN' });
+  assert.match(zh.I('x'), /aria-hidden="true"/);
+
+  // Opener button focused before opening topic editor
+  const opener = zh.makeNode('button', { id: 'opener-btn', parent: zh.main });
+  opener.focus();
+
+  zh.openTopicEditor({ id: 1, name: 'AI', query: 'ml', sources: ['arxiv'], arxivCats: ['physics.chem-ph'], enabled: true });
+  assert.equal(zh.modal.hidden, false);
+  assert.match(zh.modal.innerHTML, /<div class="dialog" role="dialog" aria-modal="true" aria-labelledby="modal-title">/);
+  assert.match(zh.modal.innerHTML, /<h2 id="modal-title">编辑主题<\/h2>/);
+  assert.match(zh.modal.innerHTML, /<button type="button" class="btn ghost x" data-m="close" aria-label="关闭">/);
+  assert.match(zh.modal.innerHTML, /<button type="button" class="chip on" data-cat="physics\.chem-ph" aria-pressed="true"/);
+  assert.match(zh.modal.innerHTML, /<button type="button" class="chip" data-cat="cs\.LG" aria-pressed="false"/);
+  assert.equal(zh.doc.activeElement, zh.tnInput, 'edit path should focus #tn');
+
+  // Tab from last focusable wraps to first; Shift+Tab from first wraps to last
+  zh.saveBtn.focus();
+  const tabEv = zh.doc.dispatchKey('Tab', { shiftKey: false });
+  assert.equal(tabEv.defaultPrevented, true);
+  assert.equal(zh.doc.activeElement, zh.closeBtn, 'Tab at last element must wrap to first focusable');
+
+  const shiftTabEv = zh.doc.dispatchKey('Tab', { shiftKey: true });
+  assert.equal(shiftTabEv.defaultPrevented, true);
+  assert.equal(zh.doc.activeElement, zh.saveBtn, 'Shift+Tab at first element must wrap to last focusable');
+
+  // Escape closes modal and restores focus to connected opener
+  const escEv = zh.doc.dispatchKey('Escape');
+  assert.equal(escEv.defaultPrevented, true);
+  assert.equal(zh.modal.hidden, true);
+  assert.equal(zh.doc.activeElement, opener, 'Escape must restore focus to opener');
+
+  // previewNow path moves focus inside dialog; detached opener falls back to #main
+  opener.focus();
+  zh.openTopicEditor({ id: 1, name: 'AI', query: 'ml', sources: ['arxiv'], arxivCats: [], enabled: true }, null, true);
+  assert.equal(zh.doc.activeElement, zh.closeBtn, 'previewNow path must move focus into dialog');
+  opener.isConnected = false;
+  zh.closeModal();
+  assert.equal(zh.doc.activeElement, zh.main, 'detached opener must fall back to #main');
+
+  // English localization check
+  const en = await loadRadarInteractive({ lang: 'en' });
+  en.openTopicEditor();
+  assert.match(en.modal.innerHTML, /aria-label="Close"/);
+});
+
+test('batch menu button ARIA, popup menu roles, arrow/Home/End navigation, and Escape/Tab focus restoration', async () => {
+  const zh = await loadRadarInteractive({ lang: 'zh-CN' });
+  const htmlZh = zh.batchHtml({ run: { id: 42, startedAt: '2026-01-01T00:00:00Z', trigger: 'manual' }, papers: [] });
+  assert.match(
+    htmlZh,
+    /<button type="button" class="btn small" data-act="batch-menu" data-run="42" aria-haspopup="menu" aria-expanded="false" aria-label="更多批次操作">/,
+  );
+
+  const en = await loadRadarInteractive({ lang: 'en' });
+  const htmlEn = en.batchHtml({ run: { id: 7, startedAt: '2026-01-01T00:00:00Z', trigger: 'manual' }, papers: [] });
+  assert.match(htmlEn, /aria-label="More batch actions"/);
+
+  const wrap = zh.makeNode('div', { id: 'wrap', classes: ['menu-wrap'], parent: zh.main });
+  const trigger = zh.makeNode('button', {
+    id: 'batch-menu-trigger',
+    attrs: { 'aria-haspopup': 'menu', 'aria-expanded': 'false' },
+    parent: wrap,
+  });
+  let ran = '';
+  zh.openMenu(trigger, [
+    { label: '逐篇 PDF', run: () => { ran = 'sep'; } },
+    { label: '摘要清单 PDF', run: () => { ran = 'dig'; } },
+    { label: '本批全部标为已读', run: () => { ran = 'read'; } },
+  ]);
+
+  const pop = zh.getPopmenu();
+  assert.ok(pop, '#popmenu must be mounted');
+  assert.equal(pop.getAttribute('role'), 'menu');
+  assert.equal(trigger.getAttribute('aria-expanded'), 'true');
+  assert.equal(trigger.getAttribute('aria-controls'), 'popmenu');
+  assert.equal(pop.children.length, 3);
+  assert.equal(pop.children[0].getAttribute('role'), 'menuitem');
+  assert.equal(pop.children[0].getAttribute('type'), 'button');
+  assert.equal(zh.doc.activeElement, pop.children[0], 'openMenu must focus first menuitem');
+
+  pop.dispatch('keydown', { key: 'ArrowDown' });
+  assert.equal(zh.doc.activeElement, pop.children[1]);
+  pop.dispatch('keydown', { key: 'End' });
+  assert.equal(zh.doc.activeElement, pop.children[2]);
+  pop.dispatch('keydown', { key: 'ArrowDown' });
+  assert.equal(zh.doc.activeElement, pop.children[0], 'ArrowDown should wrap to first item');
+  pop.dispatch('keydown', { key: 'ArrowUp' });
+  assert.equal(zh.doc.activeElement, pop.children[2], 'ArrowUp should wrap to last item');
+  pop.dispatch('keydown', { key: 'Home' });
+  assert.equal(zh.doc.activeElement, pop.children[0]);
+
+  // Escape dismisses menu, resets aria-expanded, and restores focus to trigger
+  pop.dispatch('keydown', { key: 'Escape' });
+  assert.equal(zh.getPopmenu(), null);
+  assert.equal(trigger.getAttribute('aria-expanded'), 'false');
+  assert.equal(trigger.getAttribute('aria-controls'), null);
+  assert.equal(zh.doc.activeElement, trigger);
+
+  // Tab also dismisses menu and restores focus to trigger
+  zh.openMenu(trigger, [{ label: '逐篇 PDF', run: () => {} }]);
+  const pop2 = zh.getPopmenu();
+  const tabEv = pop2.dispatch('keydown', { key: 'Tab' });
+  assert.equal(tabEv.defaultPrevented, true);
+  assert.equal(zh.getPopmenu(), null);
+  assert.equal(trigger.getAttribute('aria-expanded'), 'false');
+  assert.equal(zh.doc.activeElement, trigger);
+  assert.equal(ran, '');
+});
+
+test('interactive chips render as native buttons with aria-pressed while display chips remain spans', async () => {
+  const r = await loadRadarInteractive({ lang: 'zh-CN' });
+
+  // Topic filter chips
+  r.renderTopicFilter();
+  assert.match(r.topicFilter.innerHTML, /<button type="button" class="chip on" data-act="filter" data-id="0" aria-pressed="true">全部主题<\/button>/);
+  assert.match(r.topicFilter.innerHTML, /<button type="button" class="chip" data-act="filter" data-id="1" aria-pressed="false">AI × 化学<\/button>/);
+  assert.doesNotMatch(r.topicFilter.innerHTML, /<span class="chip/);
+
+  // Filter handler restores focus to the active filter button after re-rendering
+  const btn1 = r.makeNode('button', { id: 'f1', dataset: { act: 'filter', id: '1' }, parent: r.topicFilter });
+  r.topicFilter.children = [btn1];
+  await r.state.handlers.filter(btn1);
+  assert.equal(r.doc.activeElement, btn1, 'filter handler must restore focus to active filter chip');
+
+  // Source chips & preset buttons
+  const srcHtml = r.sourceChips('ssrc', ['arxiv']);
+  assert.match(srcHtml, /<button type="button" class="chip src-chip on" data-src="arxiv" aria-pressed="true"/);
+  assert.match(srcHtml, /<button type="button" class="chip src-chip" data-src="chemrxiv" aria-pressed="false"/);
+  assert.match(srcHtml, /<button type="button" class="chip ghost-chip" data-src-preset="default"/);
+  assert.doesNotMatch(srcHtml, /<span class="chip/);
+
+  // chipClick syncs aria-pressed for single chip, group toggle, and presets
+  const groups = r.makeNode('div', { id: 'ssrc', classes: ['src-groups'] });
+  const row = r.makeNode('div', { classes: ['src-group'], parent: groups });
+  const groupBtn = r.makeNode('button', { dataset: { srcGroup: 'multi' }, parent: row });
+  const c1 = r.makeNode('button', { classes: ['chip', 'on'], attrs: { 'aria-pressed': 'true' }, dataset: { src: 'arxiv' }, parent: row });
+  const c2 = r.makeNode('button', { classes: ['chip'], attrs: { 'aria-pressed': 'false' }, dataset: { src: 'chemrxiv' }, parent: row });
+  row.children = [groupBtn, c1, c2];
+  const presetNone = r.makeNode('button', { dataset: { srcPreset: 'none' }, parent: groups });
+  const presetAll = r.makeNode('button', { dataset: { srcPreset: 'all' }, parent: groups });
+  groups.children = [row, presetNone, presetAll];
+
+  r.chipClick({ target: c1 });
+  assert.equal(c1.classList.contains('on'), false);
+  assert.equal(c1.getAttribute('aria-pressed'), 'false');
+
+  r.chipClick({ target: groupBtn });
+  assert.equal(c1.getAttribute('aria-pressed'), 'true');
+  assert.equal(c2.getAttribute('aria-pressed'), 'true');
+
+  r.chipClick({ target: presetNone });
+  assert.equal(c1.getAttribute('aria-pressed'), 'false');
+  assert.equal(c2.getAttribute('aria-pressed'), 'false');
+
+  r.chipClick({ target: presetAll });
+  assert.equal(c1.getAttribute('aria-pressed'), 'true');
+  assert.equal(c2.getAttribute('aria-pressed'), 'true');
+
+  // Read-only display chips inside tplCard() and topicCard() remain <span> elements
+  const tplHtml = r.tplCard({ name: 'T', query: 'q', sources: ['arxiv'], arxivCats: ['cs.LG'] }, 0);
+  assert.match(tplHtml, /<span class="chip">cs\.LG<\/span>/);
+  assert.doesNotMatch(tplHtml, /<button[^>]*class="chip/);
+
+  const topicHtml = r.topicCard({ id: 1, name: 'T', query: 'q', interpreted: 'q', sources: ['arxiv'], arxivCats: ['cs.LG'], enabled: true });
+  assert.match(topicHtml, /<span class="chip">cs\.LG<\/span>/);
+  assert.doesNotMatch(topicHtml, /<button[^>]*class="chip/);
 });
 
 test('tools/vendor-radar.ts reproduces all accessibility patches and fails loudly on upstream drift', () => {
@@ -198,7 +642,139 @@ function toast(msg, err = false) {
   $("#toasts").append(el);
   setTimeout(() => el.remove(), err ? 6500 : 3200);
 }
+const I = (name) => \`<svg class="i" viewBox="0 0 24 24">\${ICONS[name] ?? ""}</svg>\`;
 const css = \`@media (prefers-color-scheme: dark){\${sources().map((s) => \`.src.\${s.id}{--c:\${s.dark}}\`).join("")}}\`;
+function sourceChips(id, selected) {
+  const chip = (s) =>
+    \`<span class="chip src-chip\${selected.includes(s.id) ? " on" : ""}" data-src="\${s.id}" title="\${esc(s.field)}\${
+      s.pdf === "browser" ? "（PDF 需在浏览器中下载）" : ""
+    }">\${esc(s.name)}</span>\`;
+  const rows = sourceGroups()
+    .map(([g, label]) => [g, label, sources().filter((s) => (s.group ?? "multi") === g)])
+    .filter(([, , list]) => list.length)
+    .map(([g, label, list]) =>
+      \`<div class="src-group"><button type="button" class="src-group-name" data-src-group="\${g}" title="全选或取消这一组">\${label}</button><div class="chips">\${
+        list.map(chip).join("")
+      }</div></div>\`
+    );
+  return \`<div class="src-groups" id="\${id}">\${rows.join("")}<div class="chips src-presets"><span class="chip ghost-chip" data-src-preset="default" title="arXiv、ChemRxiv、bioRxiv 等常用来源">常用</span><span class="chip ghost-chip" data-src-preset="all">全部</span><span class="chip ghost-chip" data-src-preset="none">清空</span></div></div>\`;
+}
+
+function chipClick(e) {
+  const chip = e.target.closest("[data-src]");
+  if (chip) {
+    chip.classList.toggle("on");
+    return true;
+  }
+  const group = e.target.closest("[data-src-group]");
+  if (group) {
+    const chips = $$("[data-src]", group.parentElement);
+    const on = !chips.every((c) => c.classList.contains("on"));
+    for (const c of chips) c.classList.toggle("on", on);
+    return true;
+  }
+  const preset = e.target.closest("[data-src-preset]");
+  if (!preset) return false;
+  const p = preset.dataset.srcPreset;
+  const want = p === "all" ? sources().map((s) => s.id) : p === "none" ? [] : defaultSources();
+  for (const c of $$("[data-src]", preset.closest(".src-groups") ?? preset.parentElement)) c.classList.toggle("on", want.includes(c.dataset.src));
+  return true;
+}
+function openMenu(anchor, items) {
+  closeMenu();
+  const m = document.createElement("div");
+  m.className = "menu";
+  m.id = "popmenu";
+  m.innerHTML = items.map((it, i) => \`<button data-i="\${i}">\${esc(it.label)}\${it.sub ? \`<small>\${esc(it.sub)}</small>\` : ""}</button>\`)
+    .join("");
+  m.addEventListener("click", (e) => {
+    const b = e.target.closest("button");
+    if (!b) return;
+    e.stopPropagation();
+    closeMenu();
+    Promise.resolve(items[Number(b.dataset.i)].run()).catch(fail);
+  });
+  (anchor.closest(".menu-wrap") ?? anchor.parentElement).append(m);
+  setTimeout(() => document.addEventListener("click", closeMenu, { once: true }), 0);
+}
+const closeMenu = () => $("#popmenu")?.remove();
+
+function closeModal() {
+  modal.hidden = true;
+  modal.innerHTML = "";
+}
+modal.addEventListener("mousedown", (e) => e.target === modal && closeModal());
+document.addEventListener("keydown", (e) => {
+  if (e.key === "Escape") {
+    closeMenu();
+    closeModal();
+  }
+});
+function renderTopicFilter() {
+  const el = $("#topic-filter");
+  const topics = state.app?.topics ?? [];
+  if (!el || topics.length < 2) return el && (el.innerHTML = "");
+  el.innerHTML = [[0, "全部主题"], ...topics.map((t) => [t.id, t.name])]
+    .map(([id, name]) => \`<span class="chip\${state.feedTopic === id ? " on" : ""}" data-act="filter" data-id="\${id}">\${esc(name)}</span>\`)
+    .join("");
+}
+function batchHtml({ run }) {
+  return \`\${I("download")}导出本批PDF</button><button class="btn small" data-act="batch-menu" data-run="\${run.id}">\${I("chev")}</button></div>\` + "";
+}
+const handlers = {
+    filter: (el) => {
+      state.feedTopic = Number(el.dataset.id);
+      renderTopicFilter();
+      return loadFeed(false);
+    },
+    "del-topic": async (el) => {
+      const t = byId(el);
+      if (!confirm(\`删除主题「\${t.name}」？已推荐的文章会保留。\`)) return;
+      await api(\`/api/topics/\${t.id}\`, { method: "DELETE" });
+      toast("已删除");
+      poll();
+      renderTopics();
+    },
+};
+function openTopicEditor(t = null, preset = null, previewNow = false) {
+  const v = t ?? preset ?? { name: "", query: "", sources: defaultSources(), arxivCats: [], enabled: true };
+  const known = new Set([...ARXIV_CATS.map(([c]) => c), ...ARXIV_NAME.keys()]);
+  const catChip = ([c, n]) => \`<span class="chip\${v.arxivCats.includes(c) ? " on" : ""}" data-cat="\${c}" title="\${c}">\${n}</span>\`;
+  const allPicked = v.arxivCats.filter((c) => ARXIV_NAME.has(c) && !ARXIV_CATS.some(([x]) => x === c)).length;
+  modal.innerHTML = \`<div class="dialog"><header><h2>\${t ? "编辑主题" : "新建兴趣主题"}</h2>
+    <button class="btn ghost x" data-m="close">\${I("x")}</button></header>\`;
+  modal.onclick = async (e) => {
+    const chip = e.target.closest("[data-cat]");
+    if (chip) {
+      // a category can show twice (common row and the full list): keep both in step
+      const on = !chip.classList.contains("on");
+      for (const c of $$(\`[data-cat="\${chip.dataset.cat}"]\`, modal)) c.classList.toggle("on", on);
+      return;
+    }
+    const b = e.target.closest("[data-m]");
+    if (!b) return;
+    if (b.dataset.m === "close") return closeModal();
+    if (b.dataset.m === "preview") return preview();
+    try {
+      const body = collect();
+      if (t) await api(\`/api/topics/\${t.id}\`, { method: "PUT", body });
+      else await api("/api/topics", { method: "POST", body });
+      closeModal();
+      toast(t ? "已保存" : "已保存，几秒后按新主题推荐…");
+      await poll();
+      if (state.route === "topics") renderTopics();
+      if (state.route === "feed") loadFeed(false);
+    } catch (err) {
+      fail(err);
+    }
+  };
+  if (previewNow) preview();
+  else $("#tn").focus();
+}
+function go() {
+  closeMenu();
+  closeModal();
+}
 function safeHttpUrl(raw) { return raw; }
 `;
     const upstreamWeb = 'const ok = u.protocol === "http:" || u.protocol === "https:";';
@@ -242,8 +818,16 @@ function safeHttpUrl(raw) { return raw; }
     assert.match(outCss, /:root\[data-motion="off"\] \.dot\.busy/);
     assert.match(outApp, /window\.MolAstriaWidgets\?\.announce/);
     assert.match(outApp, /el\.setAttribute\?\.\("role", err \? "alert" : "status"\)/);
+    assert.match(outApp, /aria-hidden="true"/);
+    assert.match(outApp, /role="dialog" aria-modal="true" aria-labelledby="modal-title"/);
+    assert.match(outApp, /role="menuitem"/);
+    assert.match(outApp, /aria-haspopup="menu" aria-expanded="false"/);
+    assert.match(outApp, /<button type="button" class="chip\$\{on \? " on" : ""\}" data-act="filter"/);
+    assert.match(outApp, /<button type="button" class="chip src-chip/);
+    assert.match(outApp, /<button type="button" class="chip\$\{on \? " on" : ""\}" data-cat=/);
     assert.match(outHtml, /shared-live\.js/);
     assert.match(outHtml, /molastria-motion/);
+    assert.match(outHtml, /<main id="main" tabindex="-1"><\/main>/);
     assert.match(outHtml, /id="jobs" class="jobs" aria-live="polite"/);
 
     // Verify fail-loud guard when an upstream hook changes
@@ -251,6 +835,12 @@ function safeHttpUrl(raw) { return raw; }
     assert.throws(
       () => execFileSync(process.execPath, [runner, upstream], { stdio: 'pipe' }),
       /toast\(\) implementation changed/,
+    );
+
+    fs.writeFileSync(path.join(upstream, 'site', 'app.js'), upstreamApp.replace('const closeMenu = () => $("#popmenu")?.remove();', 'function closeMenu() {}'));
+    assert.throws(
+      () => execFileSync(process.execPath, [runner, upstream], { stdio: 'pipe' }),
+      /openMenu\(\) and closeModal\(\) overlays changed/,
     );
   } finally {
     fs.rmSync(tmp, { recursive: true, force: true });
