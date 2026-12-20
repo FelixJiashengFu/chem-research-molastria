@@ -48,9 +48,25 @@
     draw();
   }
 
+  const preserveFocus = (container, fn, opts) => (
+    window.MolAstriaWidgets?.preserveFocus
+      ? window.MolAstriaWidgets.preserveFocus(container, fn, opts)
+      : fn()
+  );
+
   function draw() {
     const L = lang();
-    $('api-in').innerHTML = SETS.map(([id, name]) => `<button type="button" aria-pressed="${state.sets.has(id)}" data-set="${id}">${name}<b translate="no">${last ? last.all.counts[id] : ''}</b></button>`).join('');
+    const apiIn = $('api-in');
+    preserveFocus(apiIn, () => {
+      apiIn.innerHTML = SETS.map(([id, name]) => `<button type="button" aria-pressed="${state.sets.has(id)}" data-set="${id}">${name}<b translate="no">${last ? last.all.counts[id] : ''}</b></button>`).join('');
+    }, {
+      getKey: (el) => {
+        const val = el?.getAttribute?.('data-set');
+        if (val == null) return null;
+        const escVal = typeof CSS !== 'undefined' && typeof CSS.escape === 'function' ? CSS.escape(val) : val;
+        return `button[data-set="${escVal}"]`;
+      },
+    });
     drawCode();
     if (!last) return;
     const { total, hits } = last.shown;

@@ -168,3 +168,15 @@ test('math module: the worked numbers in the exercises are right', () => {
   assert.deepEqual(n, [3, 1, 2, 3]);
   assert.deepEqual(n.map((x, i) => x - [1, 0, 1, 1][i] - [0, 1, 1, 1][i]), [2, 0, 0, 1]);
 });
+
+test('accessibility: math/index.html loads ../../shared-widgets.js before fm.js and fm.js uses preserveFocus', () => {
+  const html = readFileSync(new URL('../public/fundamental-science/math/index.html', import.meta.url), 'utf8');
+  const widgetsIdx = html.indexOf('<script src="../../shared-widgets.js" defer></script>');
+  const fmIdx = html.indexOf('<script src="fm.js" defer></script>');
+  assert.ok(widgetsIdx >= 0, 'public/fundamental-science/math/index.html must load ../../shared-widgets.js with defer');
+  assert.ok(fmIdx > widgetsIdx, '../../shared-widgets.js must appear before fm.js');
+
+  const js = readFileSync(new URL('../public/fundamental-science/math/fm.js', import.meta.url), 'utf8');
+  assert.match(js, /MolAstriaWidgets\?\.preserveFocus/, 'fm.js must delegate to MolAstriaWidgets.preserveFocus');
+  assert.match(js, /button\[data-track=/, 'fm.js must preserve focus on track tabs');
+});

@@ -220,3 +220,15 @@ test('JS 库和嵌入脚本不依赖别的文件，也不用本站以外的地�
   for (const u of embed.match(/https?:\/\/[^\s'"`<>)]+/g)) assert.match(u, /^https:\/\/(molastria\.com|creativecommons\.org)\//, u);
   assert.doesNotMatch(embed, /innerHTML\s*=(?!\s*MARK;)/, '嵌入卡片里的数据只用 textContent 写入');
 });
+
+test('accessibility: api/index.html loads ../shared-widgets.js before api.js and api.js uses preserveFocus', () => {
+  const html = readFileSync(new URL('../public/api/index.html', import.meta.url), 'utf8');
+  const widgetsIdx = html.indexOf('<script src="../shared-widgets.js" defer></script>');
+  const apiIdx = html.indexOf('<script src="api.js" defer></script>');
+  assert.ok(widgetsIdx >= 0, 'public/api/index.html must load ../shared-widgets.js with defer');
+  assert.ok(apiIdx > widgetsIdx, '../shared-widgets.js must appear before api.js');
+
+  const js = readFileSync(new URL('../public/api/api.js', import.meta.url), 'utf8');
+  assert.match(js, /MolAstriaWidgets\?\.preserveFocus/, 'api.js must delegate to MolAstriaWidgets.preserveFocus');
+  assert.match(js, /button\[data-set=/, 'api.js must preserve focus on dataset toggle buttons');
+});
