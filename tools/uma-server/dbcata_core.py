@@ -37,11 +37,17 @@ energies"), so E_ads = E(adslab) - E(clean slab, relaxed with the same model) - 
 (H -3.477, C -7.282, N -8.083, O -7.204 eV: linear combinations of H2O, H2, N2 and CO). OC20 has no reference for S,
 so for S and SH only E(adslab) - E(slab) is given, which ranks the sites but is no adsorption energy.
 """
+import itertools
 import json
 import math
 import time
 
 import numpy as np
+
+try:
+    from scipy.spatial import Delaunay as _ScipyDelaunay
+except ImportError:
+    _ScipyDelaunay = None
 
 METALS_3D = ("Sc", "Ti", "V", "Cr", "Mn", "Fe", "Co", "Ni", "Cu", "Zn")
 METALS_4D = ("Y", "Zr", "Nb", "Mo", "Ru", "Rh", "Pd", "Ag", "Cd")
@@ -301,35 +307,116 @@ def slabs(blk, facet):
 
 
 # ---- adsorption sites -----------------------------------------------------------------------------------------------
-def _circumcircle(a, b, c):
-    d = 2 * (a[0] * (b[1] - c[1]) + b[0] * (c[1] - a[1]) + c[0] * (a[1] - b[1]))
+_SHIFTS2 = np.array([(i, j) for i in (-1, 0, 1) for j in (-1, 0, 1)], float)
+
+
+def _circumcircle_xy(ax, ay, bx, by, cx, cy):
+    d = 2.0 * (ax * (by - cy) + bx * (cy - ay) + cx * (ay - by))
     if abs(d) < 1e-9:
+        return None
+    aa = ax * ax + ay * ay
+    bb = bx * bx + by * by
+    cc = cx * cx + cy * cy
+    ux = (aa * (by - cy) + bb * (cy - ay) + cc * (ay - by)) / d
+    uy = (aa * (cx - bx) + bb * (ax - cx) + cc * (bx - ax)) / d
+    dx = ax - ux
+    dy = ay - uy
+    return ux, uy, dx * dx + dy * dy
+
+
+def _circumcircle(a, b, c):
+    cc = _circumcircle_xy(float(a[0]), float(a[1]), float(b[0]), float(b[1]), float(c[0]), float(c[1]))
+    if cc is None:
         return None, None
-    aa, bb, cc = a @ a, b @ b, c @ c
-    ux = (aa * (b[1] - c[1]) + bb * (c[1] - a[1]) + cc * (a[1] - b[1])) / d
-    uy = (aa * (c[0] - b[0]) + bb * (a[0] - c[0]) + cc * (b[0] - a[0])) / d
-    u = np.array([ux, uy])
-    return u, float((a - u) @ (a - u))
+    return np.array([cc[0], cc[1]]), cc[2]
+
+
+def _bowyer_watson(q):
+    """Pure-NumPy/Python 2D Bowyer-Watson Delaunay triangulation fallback when scipy is absent."""
+    n = len(q)
+    if n < 3:
+        return []
+    lo = q.min(axis=0)
+    hi = q.max(axis=0)
+    span = max(float(hi[0] - lo[0]), float(hi[1] - lo[1]), 1.0)
+    mx = 0.5 * float(lo[0] + hi[0])
+    my = 0.5 * float(lo[1] + hi[1])
+    xs = [float(p[0]) for p in q] + [mx - 10.0 * span, mx + 10.0 * span, mx]
+    ys = [float(p[1]) for p in q] + [my - 10.0 * span, my - 10.0 * span, my + 10.0 * span]
+    cc0 = _circumcircle_xy(xs[n], ys[n], xs[n + 1], ys[n + 1], xs[n + 2], ys[n + 2])
+    # Each active triangle: (a, b, c, ux, uy, r2)
+    tris = [(n, n + 1, n + 2, cc0[0], cc0[1], cc0[2])]
+    for idx in range(n):
+        px, py = xs[idx], ys[idx]
+        keep = []
+        boundary = set()
+        for t in tris:
+            dx = px - t[3]
+            dy = py - t[4]
+            if dx * dx + dy * dy < t[5] * (1.0 - 1e-12):
+                a, b, c = t[0], t[1], t[2]
+                for e in ((a, b) if a < b else (b, a),
+                          (b, c) if b < c else (c, b),
+                          (a, c) if a < c else (c, a)):
+                    if e in boundary:
+                        boundary.remove(e)
+                    else:
+                        boundary.add(e)
+            else:
+                keep.append(t)
+        for u, v in boundary:
+            cc = _circumcircle_xy(xs[u], ys[u], xs[v], ys[v], px, py)
+            if cc is not None:
+                keep.append((u, v, idx, cc[0], cc[1], cc[2]))
+        tris = keep
+    return [(t[0], t[1], t[2]) for t in tris if t[0] < n and t[1] < n and t[2] < n]
 
 
 def delaunay_periodic(points, c2):
     """Delaunay triangles of 2D points periodic in the cell c2 (rows): the points and their 8 neighbouring images,
     every triangle whose circumcircle has no point strictly inside. Co-circular points (a rectangle) give every
     triangulation, which the symmetry reduction afterwards folds together. Returns (all points, triangles)."""
-    q = np.array([p + i * c2[0] + j * c2[1] for i in (-1, 0, 1) for j in (-1, 0, 1) for p in points])
-    tris = []
-    n = len(q)
-    for i in range(n):
-        for j in range(i + 1, n):
-            for k in range(j + 1, n):
-                u, r2 = _circumcircle(q[i], q[j], q[k])
-                if u is None or r2 > (np.linalg.norm(c2[0]) + np.linalg.norm(c2[1])) ** 2:
-                    continue
-                d2 = np.sum((q - u) ** 2, axis=1)
-                d2[[i, j, k]] = np.inf
-                if np.all(d2 > r2 * (1 - 1e-6)):  # on the circle is allowed, inside is not
-                    tris.append((i, j, k))
-    return q, tris
+    pts = np.asarray(points, float)
+    if len(pts) == 0:
+        return np.empty((0, 2), float), []
+    q = (pts[None, :, :] + (_SHIFTS2 @ c2)[:, None, :]).reshape(-1, 2)
+    if len(q) < 3:
+        return q, []
+    if _ScipyDelaunay is not None:
+        simplices = _ScipyDelaunay(q).simplices
+    else:
+        simplices = _bowyer_watson(q)
+    r2_max = float((np.linalg.norm(c2[0]) + np.linalg.norm(c2[1])) ** 2)
+    groups = []  # [ux, uy, r2, set_of_vertices]
+    for s in simplices:
+        i, j, k = int(s[0]), int(s[1]), int(s[2])
+        cc = _circumcircle_xy(float(q[i, 0]), float(q[i, 1]),
+                              float(q[j, 0]), float(q[j, 1]),
+                              float(q[k, 0]), float(q[k, 1]))
+        if cc is None or cc[2] > r2_max:
+            continue
+        ux, uy, r2 = cc
+        hit = None
+        for g in groups:
+            scale = max(r2, g[2], 1.0)
+            dx = ux - g[0]
+            dy = uy - g[1]
+            if dx * dx + dy * dy <= scale * 1e-8 and abs(r2 - g[2]) <= scale * 1e-5:
+                hit = g
+                break
+        if hit is not None:
+            hit[3].update((i, j, k))
+        else:
+            groups.append([ux, uy, r2, {i, j, k}])
+    tris = set()
+    for _, _, _, verts in groups:
+        sv = sorted(verts)
+        if len(sv) == 3:
+            tris.add((sv[0], sv[1], sv[2]))
+        else:
+            for tri in itertools.combinations(sv, 3):
+                tris.add(tri)
+    return q, sorted(tris)
 
 
 def _home(xy, inv2):
@@ -377,7 +464,7 @@ def _candidates(pos, symbols, tags, cell):
             continue
         kind = "hollow"
         if hexagonal:  # (111): a second-layer atom right below makes it an hcp hollow
-            kind = "hollow-hcp" if any(_pbc2(pos[i, :2] - cen, c2) < 0.5 for i in second) else "hollow-fcc"
+            kind = "hollow-hcp" if any(_pbc2(pos[i, :2] - cen, c2, inv2) < 0.5 for i in second) else "hollow-fcc"
         cand.append((kind, cen, sorted(qsym[m] for m in t)))
     return cand
 
@@ -386,6 +473,7 @@ def sites(slab):
     """Symmetry-distinct adsorption sites on the top layer: {kind, xy, atoms (elements around it), multiplicity}."""
     cell = slab["cell"]
     c2 = cell[:2, :2]
+    inv2 = np.linalg.inv(c2)
     pos, symbols, tags = slab["positions"], slab["symbols"], slab["tags"]
     z_top = float(np.mean(pos[[i for i, t in enumerate(tags) if t == 1], 2]))
     cand = _candidates(pos, symbols, tags, cell)
@@ -395,7 +483,7 @@ def sites(slab):
         e = _env(pos, symbols, cell, np.array([xy[0], xy[1], z_top + HEIGHT]), 5.5)
         k = next((m for m, (s, e0) in enumerate(zip(out, envs)) if s["kind"] == kind and _same(e, e0)), None)
         if k is not None:
-            if _pbc2(xy - out[k]["xy"], c2) > 0.05:
+            if _pbc2(xy - out[k]["xy"], c2, inv2) > 0.05:
                 out[k]["multiplicity"] += 1
             continue
         out.append({"kind": kind, "xy": np.array(xy, float), "atoms": "-".join(els), "multiplicity": 1})
@@ -412,15 +500,12 @@ def _hexagonal(c2, tol=0.1):
     return abs(a - b) / max(a, b) < tol and abs(abs(c2[0] @ c2[1]) / (a * b) - 0.5) < tol
 
 
-def _pbc2(d, c2):
-    inv2 = np.linalg.inv(c2)
+def _pbc2(d, c2, inv2=None):
+    if inv2 is None:
+        inv2 = np.linalg.inv(c2)
     fr = d @ inv2
     fr -= np.round(fr)
-    best = np.inf
-    for i in (-1, 0, 1):
-        for j in (-1, 0, 1):
-            best = min(best, np.linalg.norm((fr + (i, j)) @ c2))
-    return best
+    return float(np.min(np.linalg.norm((fr + _SHIFTS2) @ c2, axis=1)))
 
 
 def place(slab, site, adsorbate):
@@ -555,7 +640,7 @@ LANDING_BOND = 1.3  # the binding atom touches the surface: some top-layer atom 
 SAME_XYZ, SAME_EV = 0.2, 0.01  # two sites ended at one place: binding atoms within 0.2 A, or the same kind of site, and energies within 0.01 eV
 
 
-def landing(atoms, positions):
+def landing(atoms, positions, _cache=None):
     """Where the adsorbate's binding atom ended up: {kind, atoms}, named like the starting sites (top, bridge,
     hollow-fcc, ...), or kind "none" when no top-layer atom is within LANDING_BOND x the covalent sum. The kind is
     that of the top, bridge or hollow point of the final top layer nearest to the binding atom in the surface plane,
@@ -569,7 +654,24 @@ def landing(atoms, positions):
     if all(d[i] >= LANDING_BOND * (COVALENT[symbols[b]] + COVALENT[symbols[i]]) for i in top):
         return {"kind": "none", "atoms": ""}
     c2 = cell[:2, :2]
-    kind, _, els = min(_candidates(pos, symbols, tags, cell), key=lambda c: _pbc2(c[1] - pos[b, :2], c2))
+    inv2 = np.linalg.inv(c2)
+    if _cache is not None:
+        under = [i for i, t in enumerate(tags) if t == 0]
+        z2 = max(pos[i, 2] for i in under)
+        second = [i for i in under if abs(pos[i, 2] - z2) < 0.6]
+        cache_key = (
+            np.ascontiguousarray(c2).tobytes(),
+            np.ascontiguousarray(pos[top, :2]).tobytes(),
+            tuple(symbols[i] for i in top),
+            np.ascontiguousarray(pos[second, :2]).tobytes(),
+        )
+        cand = _cache.get(cache_key)
+        if cand is None:
+            cand = _candidates(pos, symbols, tags, cell)
+            _cache[cache_key] = cand
+    else:
+        cand = _candidates(pos, symbols, tags, cell)
+    kind, _, els = min(cand, key=lambda c: _pbc2(c[1] - pos[b, :2], c2, inv2))
     return {"kind": kind, "atoms": "-".join(els)}
 
 
@@ -673,7 +775,7 @@ def run(params, engine, progress=None, limit=0.0):
                          "energy_ev": _r(r["energy"], 5), "steps": r["steps"], "converged": r["converged"],
                          "positions": r["positions"],
                          "xyz": extxyz(slab["symbols"], r["positions"], slab["cell"], energy=_r(r["energy"], 5))})
-    sites_out, ends = [], []
+    sites_out, ends, cand_cache = [], [], {}
     for i, it in enumerate(items):
         step(i, n, f"UMA {i + 1}/{n}")
         at, g = it["atoms"], unwrap(gen[i], it["atoms"]["positions"], it["atoms"]["cell"])
@@ -695,7 +797,7 @@ def run(params, engine, progress=None, limit=0.0):
             frames.append(extxyz(at["symbols"], fin, at["cell"], frame="DBCata+UMA", energy=_r(e_final, 5)))
         e_slab = slab_out[it["termination"]]["energy_ev"]
         b = next(k for k, t in enumerate(at["tags"]) if t == 2)
-        site["landing"] = landing(at, fin)
+        site["landing"] = landing(at, fin, _cache=cand_cache)
         ends.append({"termination": it["termination"], "position": np.asarray(fin, float)[b], "energy": float(e_final),
                      "cell": at["cell"], "landing": site["landing"]})
         site.update(energy_ev=_r(e_final, 5), e_bind_raw_ev=_r(e_final - e_slab),

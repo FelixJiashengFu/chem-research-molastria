@@ -872,3 +872,18 @@ test('lazy loader: 8-script boot, deduplication, stale switch cancellation, sear
     assert.ok(macroIdx >= 0 && gens3Idx > macroIdx, 'sp-macro.js loads before sp-gens3.js');
   }
 });
+
+test('accessibility: spectra/index.html loads ../shared-widgets.js before spectra.js and spectra.js uses preserveFocus', () => {
+  const html = readFileSync(new URL('index.html', dir), 'utf8');
+  const widgetsIdx = html.indexOf('<script src="../shared-widgets.js" defer></script>');
+  const spectraIdx = html.indexOf('<script src="spectra.js" defer></script>');
+  assert.ok(widgetsIdx >= 0, 'public/spectra/index.html must load ../shared-widgets.js with defer');
+  assert.ok(spectraIdx > widgetsIdx, '../shared-widgets.js must appear before spectra.js');
+
+  const js = readFileSync(new URL('spectra.js', dir), 'utf8');
+  assert.match(js, /MolAstriaWidgets\?\.preserveFocus/, 'spectra.js must delegate to MolAstriaWidgets.preserveFocus');
+  assert.match(js, /#sp-grid a\.sp-card/, 'spectra.js must resolve expand-all focus to #sp-grid a.sp-card');
+  assert.match(js, /#sp-fams button\[data-fam=""\]/, 'spectra.js must include All-families button fallback');
+  assert.match(js, /#sp-q/, 'spectra.js must include #sp-q fallback and clear-filter focus');
+});
+

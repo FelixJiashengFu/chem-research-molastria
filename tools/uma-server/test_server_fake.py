@@ -699,6 +699,9 @@ class FakeServer(unittest.TestCase):
         # the primitive cell is standardised to the conventional one first: 4 atoms, 2 x 2 x 2 -> 32
         self.assertEqual((r["symmetry"]["n_input"], r["symmetry"]["n_conventional"], r["n_supercell"]), (1, 4, 32))
         self.assertNotIn("relax", r)
+        status, hit = self.call("POST", "/jobs", {"model": "phonopy-emt", "job": "phon", "params": {
+            "structure": poscar, "format": "poscar", "supercell": [2, 2, 2], "relax": False, "mesh": 8}})
+        self.assertEqual((status, hit.get("cached")), (200, True))
         cif = ("data_Cu\n_cell_length_a 3.6\n_cell_length_b 3.6\n_cell_length_c 3.6\n_cell_angle_alpha 90\n"
                "_cell_angle_beta 90\n_cell_angle_gamma 90\n_symmetry_space_group_name_H-M 'F m -3 m'\n"
                "loop_\n_atom_site_label\n_atom_site_type_symbol\n_atom_site_fract_x\n_atom_site_fract_y\n"
@@ -1056,6 +1059,59 @@ class CacheStoreTests(unittest.TestCase):
         self.assertTrue(os.path.isdir(workdir))
         svc.close()
         self.assertIsNone(backend.proc)
+        self.assertIsNotNone(proc.poll())
+        self.assertFalse(os.path.exists(workdir))
+
+    @unittest.skipUnless(PHONOPY, "phonopy, spglib or seekpath is not installed")
+    def test_phonon_cached_and_duplicate_skip_preflight_and_close_cleans_worker(self):
+        path = os.path.join(self.tmp, "phonon-preflight.json")
+        svc = self._make_service(path)
+        svc.phonopy = server.pb.versions()
+        svc.backends["phonon"] = True
+        body = {"model": "phonopy-emt", "job": "phon", "params": {"preset": "Cu", "supercell": [2, 2, 2], "relax": False, "mesh": 8}}
+        try:
+            # First miss starts the persistent worker lazily and attaches preflight payload to spec.
+            with patch.object(server.pb, "prepare_isolated", side_effect=AssertionError("should not call cold prepare_isolated")):
+                status, first = svc.submit(body)
+            self.assertEqual(status, 202)
+            self.assertIsNotNone(svc.phonon_prep)
+            worker = svc.phonon_prep
+            self.assertIsNotNone(worker.proc)
+            proc = worker.proc
+            workdir = worker._workdir.name
+            self.assertTrue(os.path.isdir(workdir))
+            job_entry = svc.jobs[first["id"]]
+            self.assertIn("prep", job_entry["spec"])
+
+            # Duplicate active job must deduplicate without invoking preflight.
+            with patch.object(worker, "prepare", side_effect=AssertionError("duplicate must skip preflight")):
+                status_dup, dup = svc.submit(body)
+            self.assertEqual((status_dup, dup["id"]), (202, first["id"]))
+
+            # Compute uses spec["prep"] without re-running spglib symmetry analysis, then caches the result.
+            with patch.object(server.pb, "symmetry", side_effect=AssertionError("compute should reuse worker prep")):
+                result = svc.compute(job_entry["spec"], server.cj.Budget(60))
+            svc.save_cache(job_entry["key"], result)
+            job_entry["status"] = "done"
+
+            # Cached hit must return 200 without invoking preflight.
+            with patch.object(worker, "prepare", side_effect=AssertionError("cache hit must skip preflight")):
+                status_hit, hit = svc.submit(body)
+            self.assertEqual((status_hit, hit.get("cached")), (200, True))
+            self.assertEqual(hit["result"]["n_supercell"], 32)
+
+            # Invalid request still returns HTTP 400 before queuing and leaves the worker alive.
+            q_before = len(svc.queues["phonon"])
+            bad_status, bad_body = svc.submit({"model": "phonopy-emt", "job": "phon", "params": {"preset": "NaCl"}})
+            self.assertEqual(bad_status, 400)
+            self.assertIn("does not take Cl, Na", bad_body["error"])
+            self.assertEqual(len(svc.queues["phonon"]), q_before)
+            self.assertEqual(worker.proc.pid, proc.pid)
+        finally:
+            svc.close()
+
+        self.assertIsNone(svc.phonon_prep)
+        self.assertIsNone(worker.proc)
         self.assertIsNotNone(proc.poll())
         self.assertFalse(os.path.exists(workdir))
 

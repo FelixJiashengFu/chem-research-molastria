@@ -1,5 +1,7 @@
 """Build the software index from an OpenChemIndex checkout, after refreshing merged-data.json."""
 import argparse
+from collections import defaultdict
+import hashlib
 import json
 import re
 import subprocess
@@ -91,9 +93,211 @@ def build(src, catalogue):
 PAGE_SIZE = 30
 SHARD_SIZE = 300
 SEARCH_CHUNK_SIZE = 3000
+SEARCH_INDEX_VERSION = 1
+SEARCH_INDEX_BUCKETS = 256
+SEARCH_INDEX_PAD = 3
 KNOWN_FLAG_BIT = 1 << 16
 COLUMNS = ["name", "url", "desc", "zh", "platforms", "domains", "topics", "aliases",
            "language", "license", "stars", "flags", "catalogue"]
+
+_WORD_RE = re.compile(r"[a-z0-9]+")
+_CJK_RUN_RE = re.compile(r"[\u4e00-\u9fff]{2,}")
+_SHORT_LATIN_RE = re.compile(r"^[a-z0-9]{1,4}$")
+
+
+def parse_search_terms(path=None):
+    """Parse MolAstriaTerms GROUPS directly from public/search-terms.js as a single source of truth."""
+    src_path = Path(path) if path is not None else (PUBLIC / "search-terms.js")
+    src = src_path.read_text(encoding="utf-8")
+    anchor = "const GROUPS = ["
+    start = src.find(anchor)
+    if start < 0:
+        raise ValueError(f"Could not locate GROUPS in {src_path}")
+    i = start + len(anchor)
+    n = len(src)
+    groups = []
+    current = None
+    depth = 1
+
+    while i < n and depth > 0:
+        ch = src[i]
+        if ch in " \t\r\n,":
+            i += 1
+            continue
+        if ch == "/" and i + 1 < n and src[i + 1] == "/":
+            nl = src.find("\n", i + 2)
+            i = n if nl < 0 else nl + 1
+            continue
+        if ch == "/" and i + 1 < n and src[i + 1] == "*":
+            end = src.find("*/", i + 2)
+            if end < 0:
+                raise ValueError(f"Unterminated block comment in {src_path}")
+            i = end + 2
+            continue
+        if ch == "[":
+            depth += 1
+            if depth == 2:
+                current = []
+            i += 1
+            continue
+        if ch == "]":
+            if depth == 2:
+                if current:
+                    groups.append(current)
+                current = None
+            depth -= 1
+            i += 1
+            continue
+        if ch in ("'", '"'):
+            quote = ch
+            i += 1
+            buf = []
+            while i < n and src[i] != quote:
+                if src[i] == "\\" and i + 1 < n:
+                    esc = src[i + 1]
+                    if esc == "n":
+                        buf.append("\n")
+                    elif esc == "t":
+                        buf.append("\t")
+                    elif esc == "r":
+                        buf.append("\r")
+                    else:
+                        buf.append(esc)
+                    i += 2
+                else:
+                    buf.append(src[i])
+                    i += 1
+            if i >= n:
+                raise ValueError(f"Unterminated string literal in {src_path}")
+            i += 1
+            if depth == 2 and current is not None:
+                current.append("".join(buf).lower())
+            continue
+        raise ValueError(f"Unexpected token {ch!r} while parsing GROUPS in {src_path}")
+
+    if depth != 0 or not groups:
+        raise ValueError(f"Failed to parse GROUPS from {src_path}")
+    return groups
+
+
+def _terms_hash(groups):
+    return hashlib.sha256(js(groups).encode("utf-8")).hexdigest()[:16]
+
+
+def _hash_bucket(key, bucket_count):
+    h = 2166136261
+    for ch in key:
+        h = ((h ^ ord(ch)) * 16777619) & 0xFFFFFFFF
+    return h % bucket_count
+
+
+def _delta_encode(indices):
+    if not indices:
+        return []
+    out = [indices[0]]
+    for k in range(1, len(indices)):
+        out.append(indices[k] - indices[k - 1])
+    return out
+
+
+def _build_search_index(search_rows, groups, bucket_count=SEARCH_INDEX_BUCKETS):
+    """Build compact lowercase names and sharded delta-encoded inverted index buckets."""
+    names = [r[3] for r in search_rows]
+    word_postings = defaultdict(list)
+    cjk_postings = defaultdict(list)
+
+    for i, r in enumerate(search_rows):
+        text = r[4]
+        seen_w = set()
+        for w in _WORD_RE.findall(text):
+            if len(w) >= 3 and w not in seen_w:
+                seen_w.add(w)
+                word_postings[w].append(i)
+        seen_c = set()
+        for seg in _CJK_RUN_RE.findall(text):
+            for j in range(len(seg) - 1):
+                bg = seg[j:j + 2]
+                if bg not in seen_c:
+                    seen_c.add(bg)
+                    cjk_postings[bg].append(i)
+
+    # Exact-substring closure for normalized alphanumeric words (len >= 3):
+    # w in text <==> exists word W in words(text) with w in W.
+    vocab = set(word_postings.keys())
+    extra_postings = defaultdict(set)
+    for word, plist in word_postings.items():
+        length = len(word)
+        if length <= 3:
+            continue
+        if length <= 64:
+            seen_sub = set()
+            for a in range(length):
+                for b in range(a + 3, length + 1):
+                    if a == 0 and b == length:
+                        continue
+                    sub = word[a:b]
+                    if sub in vocab and sub not in seen_sub:
+                        seen_sub.add(sub)
+                        extra_postings[sub].update(plist)
+        else:
+            for cand in vocab:
+                if len(cand) < length and cand in word:
+                    extra_postings[cand].update(plist)
+
+    for word, extra in extra_postings.items():
+        word_postings[word] = sorted(set(word_postings[word]) | extra)
+
+    # Precompute exact MolAstriaTerms matchesToken(text, term) postings.
+    by_term = {}
+    for g in groups:
+        for term in g:
+            if term not in by_term:
+                by_term[term] = g
+
+    group_base = {}
+    for g in groups:
+        gid = id(g)
+        if gid in group_base:
+            continue
+        plain = [t for t in g if not _SHORT_LATIN_RE.match(t)]
+        shorts = [t for t in g if _SHORT_LATIN_RE.match(t)]
+        short_re = (
+            re.compile(r"(?:^|[^a-z0-9])(?:" + "|".join(re.escape(t) for t in shorts) + r")(?:$|[^a-z0-9])")
+            if shorts else None
+        )
+        plist = []
+        for i, r in enumerate(search_rows):
+            text = r[4]
+            if any(t in text for t in plain) or (short_re is not None and short_re.search(text)):
+                plist.append(i)
+        group_base[gid] = plist
+
+    syn_postings = {}
+    for term, g in by_term.items():
+        base = group_base[id(g)]
+        if _SHORT_LATIN_RE.match(term):
+            if len(term) >= 3 and term in word_postings:
+                sub_rows = word_postings[term]
+            else:
+                sub_rows = [i for i, r in enumerate(search_rows) if term in r[4]]
+            merged = sorted(set(base) | set(sub_rows))
+            if merged:
+                syn_postings[term] = merged
+        elif base:
+            syn_postings[term] = base
+
+    buckets = [{} for _ in range(bucket_count)]
+    for term, plist in syn_postings.items():
+        key = "s:" + term
+        buckets[_hash_bucket(key, bucket_count)][key] = _delta_encode(plist)
+    for word, plist in word_postings.items():
+        key = "w:" + word
+        buckets[_hash_bucket(key, bucket_count)][key] = _delta_encode(plist)
+    for bg, plist in cjk_postings.items():
+        key = "c:" + bg
+        buckets[_hash_bucket(key, bucket_count)][key] = _delta_encode(plist)
+
+    return names, buckets
 
 
 def _platform_mask(platforms):
@@ -125,7 +329,9 @@ def _replace_json_dir(tmp_dir, dst_dir, expected_names, glob_pattern):
 
 
 def write_outputs(out_dir, head, rows, shard_size=SHARD_SIZE, page_size=PAGE_SIZE,
-                  search_chunk_size=SEARCH_CHUNK_SIZE):
+                  search_chunk_size=SEARCH_CHUNK_SIZE,
+                  search_index_buckets=SEARCH_INDEX_BUCKETS,
+                  search_terms_path=None):
     out_dir = Path(out_dir)
     out_dir.mkdir(parents=True, exist_ok=True)
     positional = [[r[k] for k in COLUMNS] for r in rows]
@@ -149,6 +355,10 @@ def write_outputs(out_dir, head, rows, shard_size=SHARD_SIZE, page_size=PAGE_SIZ
             _search_text(row),
         ])
 
+    groups = parse_search_terms(search_terms_path)
+    terms_hash = _terms_hash(groups)
+    names, index_buckets = _build_search_index(search_rows, groups, bucket_count=search_index_buckets)
+
     search_chunk_count = (len(search_rows) + search_chunk_size - 1) // search_chunk_size if search_rows else 0
     meta_payload = {
         **head,
@@ -158,6 +368,16 @@ def write_outputs(out_dir, head, rows, shard_size=SHARD_SIZE, page_size=PAGE_SIZ
         "searchChunkSize": search_chunk_size,
         "searchChunkCount": search_chunk_count,
         "knownFlagBit": KNOWN_FLAG_BIT,
+        "searchIndex": {
+            "version": SEARCH_INDEX_VERSION,
+            "encoding": "delta",
+            "hash": "fnv1a-32",
+            "bucketCount": search_index_buckets,
+            "bucketPrefix": "search/i-",
+            "bucketPad": SEARCH_INDEX_PAD,
+            "namesPath": "search/names.json",
+            "termsHash": terms_hash,
+        },
         "page1": positional[:page_size],
     }
 
@@ -182,7 +402,12 @@ def write_outputs(out_dir, head, rows, shard_size=SHARD_SIZE, page_size=PAGE_SIZ
 
         tmp_search = tmp_path / "search"
         tmp_search.mkdir()
-        search_names = []
+        search_names = ["names.json"]
+        (tmp_search / "names.json").write_text(js(names), encoding="utf-8")
+        for idx, bucket in enumerate(index_buckets):
+            name = f"i-{idx:0{SEARCH_INDEX_PAD}d}.json"
+            search_names.append(name)
+            (tmp_search / name).write_text(js(bucket), encoding="utf-8")
         for idx, start in enumerate(range(0, len(search_rows), search_chunk_size)):
             name = f"c-{idx:02d}.json"
             search_names.append(name)
@@ -195,7 +420,7 @@ def write_outputs(out_dir, head, rows, shard_size=SHARD_SIZE, page_size=PAGE_SIZ
 
         _replace_json_dir(tmp_shards, out_dir / "shards", shard_names, "p-*.json")
         _replace_json_dir(tmp_views, out_dir / "views", view_names, "*.json")
-        _replace_json_dir(tmp_search, out_dir / "search", search_names, "c-*.json")
+        _replace_json_dir(tmp_search, out_dir / "search", search_names, "*.json")
         (tmp_path / "catalog-facets.json").replace(out_dir / "catalog-facets.json")
         (tmp_path / "catalog-meta.json").replace(out_dir / "catalog-meta.json")
         legacy_search = out_dir / "catalog-search.json"
@@ -204,11 +429,39 @@ def write_outputs(out_dir, head, rows, shard_size=SHARD_SIZE, page_size=PAGE_SIZ
     return len(shard_names)
 
 
+def rebuild_from_local_snapshot(out_dir):
+    """Rebuild search index and snapshot outputs from an existing public/open-chem-index directory."""
+    out_dir = Path(out_dir)
+    meta = load(out_dir / "catalog-meta.json")
+    columns = meta["columns"]
+    head = {
+        "revision": meta["revision"],
+        "date": meta["date"],
+        "upstreamTotal": meta["upstreamTotal"],
+        "platforms": meta["platforms"],
+        "domains": meta["domains"],
+    }
+    rows = []
+    for shard_path in sorted((out_dir / "shards").glob("p-*.json")):
+        for values in load(shard_path):
+            rows.append(dict(zip(columns, values, strict=True)))
+    if len(rows) != meta["totalRows"]:
+        raise ValueError(f"Local snapshot count mismatch: {len(rows)} != {meta['totalRows']}")
+    return head, rows
+
+
 def main():
     parser = argparse.ArgumentParser(description=__doc__)
-    parser.add_argument("checkout", type=Path)
+    parser.add_argument("checkout", type=Path, nargs="?")
+    parser.add_argument("--rebuild-local", action="store_true",
+                        help="Rebuild outputs and sharded search index from the local snapshot")
     args = parser.parse_args()
-    head, rows = build(args.checkout, load(PUBLIC / "merged-data.json"))
+    if args.rebuild_local:
+        head, rows = rebuild_from_local_snapshot(PUBLIC / "open-chem-index")
+    else:
+        if args.checkout is None:
+            parser.error("checkout is required unless --rebuild-local is specified")
+        head, rows = build(args.checkout, load(PUBLIC / "merged-data.json"))
     shard_count = write_outputs(PUBLIC / "open-chem-index", head, rows)
     print(f"{len(rows):,} unique URLs, {head['upstreamTotal']:,} source records, "
           f"{sum(bool(r['catalogue']) for r in rows)} links to the MolAstria catalogue, "

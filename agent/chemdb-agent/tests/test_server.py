@@ -261,3 +261,123 @@ def test_export_training_set_batches_reads_mixed_sources_and_edge_cases(data_dir
     with pytest.raises(ToolError, match="missing qcarchive-ml:9999"):
         call("export_training_set", {"record_ids": [r1.record_id, "qcarchive-ml:9999"], "path": "fail.extxyz"})
 
+
+def test_export_training_set_batches_local_catalog_lookups(data_dir, monkeypatch):
+    import builtins
+    from pathlib import Path
+
+    from test_local_catalog_net_cache import rec, write
+
+    from chemdb_agent.adapters import local_catalog
+
+    recs = [rec(i) for i in range(8)]
+    # r0 in cache; r1..r3 in shard 0; r4..r6 in shard 1; r7 fetched via network
+    server._remember([recs[0]])
+    m0 = write(data_dir, 0, recs[1:4])
+    m1 = write(data_dir, 4, recs[4:7])
+    shard0 = (data_dir / m0["file"]).resolve()
+    shard1 = (data_dir / m1["file"]).resolve()
+
+    fetched_ids = []
+
+    def fake_fetch(record_id: str):
+        fetched_ids.append(record_id)
+        if record_id == recs[7].record_id:
+            return recs[7]
+        raise ValueError(f"unexpected fetch {record_id}")
+
+    monkeypatch.setattr(server, "_fetch_record", fake_fetch)
+
+    def forbid_single_get(*args, **kwargs):
+        raise AssertionError("local_catalog.get should not be called by _load_records")
+
+    monkeypatch.setattr(local_catalog, "get", forbid_single_get)
+
+    get_many_calls = 0
+    orig_get_many = local_catalog.get_many
+
+    def counting_get_many(root, record_ids):
+        nonlocal get_many_calls
+        get_many_calls += 1
+        return orig_get_many(root, record_ids)
+
+    monkeypatch.setattr(local_catalog, "get_many", counting_get_many)
+
+    catalog_connects = 0
+    orig_connect = local_catalog._connect
+
+    def counting_connect(root):
+        nonlocal catalog_connects
+        catalog_connects += 1
+        return orig_connect(root)
+
+    monkeypatch.setattr(local_catalog, "_connect", counting_connect)
+
+    shard_opens: dict[Path, int] = {}
+    orig_open = builtins.open
+
+    def counting_open(file, *args, **kwargs):
+        f = orig_open(file, *args, **kwargs)
+        try:
+            resolved = Path(file).resolve()
+        except TypeError:
+            return f
+        if resolved in (shard0, shard1):
+            shard_opens[resolved] = shard_opens.get(resolved, 0) + 1
+        return f
+
+    monkeypatch.setattr(builtins, "open", counting_open)
+
+    # export_training_set across cache, 2 local shards, network, duplicates, and whitespace
+    out = call(
+        "export_training_set",
+        {
+            "record_ids": [
+                f"  {recs[6].record_id} ",
+                recs[0].record_id,
+                recs[3].record_id,
+                recs[1].record_id,
+                recs[6].record_id,
+                recs[4].record_id,
+                recs[7].record_id,
+            ],
+            "path": "batched_local.extxyz",
+        },
+    )
+    assert out["status"] == "ok" and out["n_records"] == 6
+    frames = read(out["path"], index=":")
+    assert [f.info["record_id"] for f in frames] == [
+        recs[6].record_id,
+        recs[0].record_id,
+        recs[3].record_id,
+        recs[1].record_id,
+        recs[4].record_id,
+        recs[7].record_id,
+    ]
+    assert fetched_ids == [recs[7].record_id]
+    assert get_many_calls == 1
+    assert catalog_connects == 1
+    assert shard_opens == {shard0: 1, shard1: 1}
+
+    # Direct _load_records with all-cached IDs skips local_catalog completely
+    get_many_calls = 0
+    catalog_connects = 0
+    shard_opens.clear()
+    loaded_cached = server._load_records([recs[0].record_id, recs[7].record_id])
+    assert [r.record_id for r in loaded_cached] == [recs[0].record_id, recs[7].record_id]
+    assert get_many_calls == 0
+    assert catalog_connects == 0
+    assert shard_opens == {}
+
+    # Direct _load_records with multiple uncached local IDs opens SQLite and each shard once
+    loaded_local = server._load_records([recs[5].record_id, recs[2].record_id, recs[1].record_id, recs[4].record_id])
+    assert [r.record_id for r in loaded_local] == [
+        recs[5].record_id,
+        recs[2].record_id,
+        recs[1].record_id,
+        recs[4].record_id,
+    ]
+    assert get_many_calls == 1
+    assert catalog_connects == 1
+    assert shard_opens == {shard0: 1, shard1: 1}
+
