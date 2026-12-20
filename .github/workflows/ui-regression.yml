@@ -1,0 +1,51 @@
+name: UI regression
+
+on:
+  pull_request:
+    branches: [main]
+    paths:
+      - 'public/**'
+      - 'tools/**'
+      - 'i18n/**'
+      - '.github/workflows/ui-regression.yml'
+  push:
+    branches: [main]
+  workflow_dispatch:
+
+permissions:
+  contents: read
+
+concurrency:
+  group: ui-regression-${{ github.ref }}
+  cancel-in-progress: true
+
+jobs:
+  interface:
+    runs-on: ubuntu-latest
+    timeout-minutes: 12
+    steps:
+      - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1
+        with:
+          persist-credentials: false
+      - uses: actions/setup-node@8fccf151e3ba8038c300f83b40c8fd1e94f9c5ce
+        with:
+          node-version: 22
+      - run: npm ci --prefix tools/e2e --ignore-scripts --no-audit
+      - name: Shared UI, forms, loading budgets and deep links
+        run: |
+          node --test tools/shared-nav-budget-test.mjs tools/control-contrast-test.mjs \
+            tools/account-signin-context-test.mjs tools/account-lang-restore-test.mjs \
+            tools/form-a11y-test.mjs tools/copy-status-test.mjs tools/canvas-reorder-a11y-test.mjs \
+            tools/lab-test.mjs tools/catalog-boot-test.mjs tools/i18n-test.mjs
+      - name: Search, upstream imports and offline fallback
+        run: |
+          node --test tools/openchemindex-search-test.mjs tools/atlas-ui-sync-test.mjs \
+            tools/atlas-defer-profs-test.mjs tools/atlas-map-split-test.mjs \
+            tools/radar-a11y-test.mjs tools/radar-url-test.mjs tools/radar-poll-test.mjs
+      - name: Browser smoke checks before merge
+        if: github.event_name == 'pull_request'
+        run: |
+          node tools/e2e/compare.mjs
+          node tools/e2e/atlas-controls.mjs
+          node tools/e2e/a11y-copy-status.mjs
+          node tools/e2e/reflow-320.mjs

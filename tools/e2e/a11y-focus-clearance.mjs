@@ -2,91 +2,8 @@
 // (WCAG 2.2 SC 2.4.11 / SC 2.4.12), and scrollable hero belt (WCAG 2.2 SC 2.4.7).
 // Usage: node tools/e2e/a11y-focus-clearance.mjs
 import assert from 'node:assert/strict';
-import { existsSync, readdirSync, readFileSync } from 'node:fs';
-import { createServer } from 'node:http';
-import { extname, join } from 'node:path';
-import { fileURLToPath } from 'node:url';
-import { chromium } from 'playwright-core';
-
-const ROOT = fileURLToPath(new URL('../../', import.meta.url));
-const PUBLIC = join(ROOT, 'public');
+import { startAudit } from './a11y-browser.mjs';
 const SAVE_SHOTS = process.env.SAVE_SHOTS === '1';
-
-const MIME = {
-  '.html': 'text/html; charset=utf-8',
-  '.js': 'text/javascript; charset=utf-8',
-  '.mjs': 'text/javascript; charset=utf-8',
-  '.css': 'text/css; charset=utf-8',
-  '.json': 'application/json; charset=utf-8',
-  '.svg': 'image/svg+xml',
-  '.png': 'image/png',
-  '.webp': 'image/webp',
-  '.ico': 'image/x-icon',
-  '.txt': 'text/plain; charset=utf-8',
-  '.xyz': 'text/plain; charset=utf-8',
-  '.molden': 'text/plain; charset=utf-8',
-  '.log': 'text/plain; charset=utf-8',
-  '.out': 'text/plain; charset=utf-8',
-  '.webmanifest': 'application/manifest+json',
-};
-
-function buildPublicFileMap(dir, urlPrefix = '', map = new Map()) {
-  for (const entry of readdirSync(dir, { withFileTypes: true })) {
-    const fullPath = join(dir, entry.name);
-    const entryUrl = `${urlPrefix}/${entry.name}`;
-    if (entry.isDirectory()) {
-      buildPublicFileMap(fullPath, entryUrl, map);
-    } else if (entry.isFile()) {
-      map.set(entryUrl, fullPath);
-      if (entry.name === 'index.html') {
-        map.set(`${urlPrefix}/`, fullPath);
-        if (urlPrefix) map.set(urlPrefix, fullPath);
-      }
-    }
-  }
-  return map;
-}
-
-function startStaticServer() {
-  const publicFiles = buildPublicFileMap(PUBLIC);
-  return new Promise((resolveServer) => {
-    const server = createServer((req, res) => {
-      let urlPath;
-      try {
-        urlPath = decodeURIComponent((req.url || '/').split('?')[0]);
-      } catch {
-        res.writeHead(400);
-        res.end('Bad request');
-        return;
-      }
-      const filePath = publicFiles.get(urlPath);
-      if (!filePath) {
-        res.writeHead(404);
-        res.end('Not found');
-        return;
-      }
-      const type = MIME[extname(filePath).toLowerCase()] || 'application/octet-stream';
-      res.writeHead(200, { 'Content-Type': type });
-      res.end(readFileSync(filePath));
-    });
-    server.listen(0, '127.0.0.1', () => {
-      const { port } = server.address();
-      resolveServer({ server, baseUrl: `http://127.0.0.1:${port}` });
-    });
-  });
-}
-
-function findChrome() {
-  for (const candidate of [
-    process.env.CHROME_PATH,
-    '/usr/bin/google-chrome',
-    '/usr/bin/chromium',
-    '/usr/bin/chromium-browser',
-  ]) {
-    if (candidate && existsSync(candidate)) return candidate;
-  }
-  return undefined;
-}
 
 async function openPage(browser, baseUrl, route, { viewport, reducedMotion = 'no-preference' }) {
   const ctx = await browser.newContext({
@@ -435,13 +352,7 @@ async function testTabAndShiftTabSweep(browser, baseUrl, route, viewport, reduce
 }
 
 async function main() {
-  const { server, baseUrl } = await startStaticServer();
-  const executablePath = findChrome();
-  const browser = await chromium.launch({
-    ...(executablePath ? { executablePath } : {}),
-    headless: true,
-    args: ['--no-sandbox', '--disable-dev-shm-usage'],
-  });
+  const { server, baseUrl, browser } = await startAudit();
 
   try {
     for (const reducedMotion of ['no-preference', 'reduce']) {

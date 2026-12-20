@@ -8,15 +8,9 @@
 //   node tools/e2e/a11y-vendored.mjs --only nmrium
 //   node tools/e2e/a11y-vendored.mjs --only particles
 import assert from 'node:assert/strict';
-import { existsSync, readdirSync, readFileSync } from 'node:fs';
-import { createServer } from 'node:http';
-import { extname, join, relative } from 'node:path';
-import { fileURLToPath } from 'node:url';
-import { chromium } from 'playwright-core';
-
-const ROOT = fileURLToPath(new URL('../../', import.meta.url));
-const PUBLIC = join(ROOT, 'public');
-const AXE_PATH = fileURLToPath(new URL('./node_modules/axe-core/axe.min.js', import.meta.url));
+import { readdirSync } from 'node:fs';
+import { join, relative } from 'node:path';
+import { AXE_PATH, PUBLIC, ROOT, startAudit } from './a11y-browser.mjs';
 
 const SUBAPPS = {
   'research-atlas': 'public/research-atlas/app',
@@ -24,26 +18,6 @@ const SUBAPPS = {
   dft: 'public/dft/history/app',
   nmrium: 'public/nmr/nmrium/app',
   particles: 'public/particles/app',
-};
-
-const MIME = {
-  '.html': 'text/html; charset=utf-8',
-  '.js': 'text/javascript; charset=utf-8',
-  '.mjs': 'text/javascript; charset=utf-8',
-  '.css': 'text/css; charset=utf-8',
-  '.json': 'application/json; charset=utf-8',
-  '.svg': 'image/svg+xml',
-  '.png': 'image/png',
-  '.webp': 'image/webp',
-  '.ico': 'image/x-icon',
-  '.txt': 'text/plain; charset=utf-8',
-  '.wasm': 'application/wasm',
-  '.woff2': 'font/woff2',
-  '.woff': 'font/woff',
-  '.ttf': 'font/ttf',
-  '.zip': 'application/zip',
-  '.dx': 'text/plain; charset=utf-8',
-  '.mol': 'text/plain; charset=utf-8',
 };
 
 function parseArgs(argv) {
@@ -65,64 +39,6 @@ function walkHtml(dir, out = []) {
     else if (e.name.endsWith('.html')) out.push('/' + relative(PUBLIC, p).replace(/\\/g, '/'));
   }
   return out;
-}
-
-function buildPublicFileMap(dir, urlPrefix = '', map = new Map()) {
-  for (const entry of readdirSync(dir, { withFileTypes: true })) {
-    const fullPath = join(dir, entry.name);
-    const entryUrl = `${urlPrefix}/${entry.name}`;
-    if (entry.isDirectory()) {
-      buildPublicFileMap(fullPath, entryUrl, map);
-    } else if (entry.isFile()) {
-      map.set(entryUrl, fullPath);
-      if (entry.name === 'index.html') {
-        map.set(`${urlPrefix}/`, fullPath);
-        if (urlPrefix) map.set(urlPrefix, fullPath);
-      }
-    }
-  }
-  return map;
-}
-
-function startStaticServer() {
-  const publicFiles = buildPublicFileMap(PUBLIC);
-  return new Promise((resolveServer) => {
-    const server = createServer((req, res) => {
-      let urlPath;
-      try {
-        urlPath = decodeURIComponent((req.url || '/').split('?')[0]);
-      } catch {
-        res.writeHead(400);
-        res.end('Bad request');
-        return;
-      }
-      const filePath = publicFiles.get(urlPath);
-      if (!filePath) {
-        res.writeHead(404);
-        res.end('Not found');
-        return;
-      }
-      const type = MIME[extname(filePath).toLowerCase()] || 'application/octet-stream';
-      res.writeHead(200, { 'Content-Type': type });
-      res.end(readFileSync(filePath));
-    });
-    server.listen(0, '127.0.0.1', () => {
-      const { port } = server.address();
-      resolveServer({ server, baseUrl: `http://127.0.0.1:${port}` });
-    });
-  });
-}
-
-function findChrome() {
-  for (const candidate of [
-    process.env.CHROME_PATH,
-    '/usr/bin/google-chrome',
-    '/usr/bin/chromium',
-    '/usr/bin/chromium-browser',
-  ]) {
-    if (candidate && existsSync(candidate)) return candidate;
-  }
-  return undefined;
 }
 
 const WCAG_TAGS = ['wcag2a', 'wcag2aa', 'wcag21a', 'wcag21aa', 'wcag22aa'];
@@ -258,6 +174,14 @@ async function testQchemInteractive(browser, baseUrl) {
   await page.locator('#mol3d').focus();
   await page.keyboard.press('ArrowRight');
   await page.keyboard.press('r');
+
+  // The mode viewer is hidden until a real vibration analysis completes.
+  await page.locator('#runBtn:enabled').waitFor();
+  await page.selectOption('#preset', 'H2');
+  await page.check('#optFreq');
+  await page.click('#runBtn');
+  await page.locator('#freqPanel #freqTable tbody tr').first().waitFor();
+  assert.equal(await page.locator('#freqTable tbody tr').count(), 1, 'H₂ has one vibrational mode');
 
   // Verify #modeCv pause/play toggle exposes aria-pressed and toggles cleanly
   const motionBtn = page.locator('[data-rot-target="modeCv"] button[data-mw-motion="1"]');
@@ -398,12 +322,7 @@ async function main() {
   const pages = selected.flatMap((key) => walkHtml(join(ROOT, SUBAPPS[key]))).sort();
   assert.ok(pages.length > 0, 'No vendored HTML pages found');
 
-  const { server, baseUrl } = await startStaticServer();
-  const browser = await chromium.launch({
-    executablePath: findChrome(),
-    headless: true,
-    args: ['--no-sandbox', '--disable-dev-shm-usage'],
-  });
+  const { server, baseUrl, browser } = await startAudit();
 
   try {
     console.log(`Running WCAG 2.2 A/AA axe-core sweep on ${pages.length} vendored page(s) [${selected.join(', ')}] in light & dark themes...`);

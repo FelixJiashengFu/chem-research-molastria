@@ -1,91 +1,7 @@
 // Automated accessibility regression suite for shared accessible widgets and ARIA remediation.
 // Usage: node tools/e2e/a11y-widgets.mjs
 import assert from 'node:assert/strict';
-import { existsSync, readdirSync, readFileSync } from 'node:fs';
-import { createServer } from 'node:http';
-import { extname, join } from 'node:path';
-import { fileURLToPath } from 'node:url';
-import { chromium } from 'playwright-core';
-
-const ROOT = fileURLToPath(new URL('../../', import.meta.url));
-const PUBLIC = join(ROOT, 'public');
-const AXE_PATH = fileURLToPath(new URL('./node_modules/axe-core/axe.min.js', import.meta.url));
-
-const MIME = {
-  '.html': 'text/html; charset=utf-8',
-  '.js': 'text/javascript; charset=utf-8',
-  '.mjs': 'text/javascript; charset=utf-8',
-  '.css': 'text/css; charset=utf-8',
-  '.json': 'application/json; charset=utf-8',
-  '.svg': 'image/svg+xml',
-  '.png': 'image/png',
-  '.webp': 'image/webp',
-  '.ico': 'image/x-icon',
-  '.txt': 'text/plain; charset=utf-8',
-  '.xyz': 'text/plain; charset=utf-8',
-  '.molden': 'text/plain; charset=utf-8',
-  '.log': 'text/plain; charset=utf-8',
-  '.out': 'text/plain; charset=utf-8',
-  '.webmanifest': 'application/manifest+json',
-};
-
-function buildPublicFileMap(dir, urlPrefix = '', map = new Map()) {
-  for (const entry of readdirSync(dir, { withFileTypes: true })) {
-    const fullPath = join(dir, entry.name);
-    const entryUrl = `${urlPrefix}/${entry.name}`;
-    if (entry.isDirectory()) {
-      buildPublicFileMap(fullPath, entryUrl, map);
-    } else if (entry.isFile()) {
-      map.set(entryUrl, fullPath);
-      if (entry.name === 'index.html') {
-        map.set(`${urlPrefix}/`, fullPath);
-        if (urlPrefix) map.set(urlPrefix, fullPath);
-      }
-    }
-  }
-  return map;
-}
-
-function startStaticServer() {
-  const publicFiles = buildPublicFileMap(PUBLIC);
-  return new Promise((resolveServer) => {
-    const server = createServer((req, res) => {
-      let urlPath;
-      try {
-        urlPath = decodeURIComponent((req.url || '/').split('?')[0]);
-      } catch {
-        res.writeHead(400);
-        res.end('Bad request');
-        return;
-      }
-      const filePath = publicFiles.get(urlPath);
-      if (!filePath) {
-        res.writeHead(404);
-        res.end('Not found');
-        return;
-      }
-      const type = MIME[extname(filePath).toLowerCase()] || 'application/octet-stream';
-      res.writeHead(200, { 'Content-Type': type });
-      res.end(readFileSync(filePath));
-    });
-    server.listen(0, '127.0.0.1', () => {
-      const { port } = server.address();
-      resolveServer({ server, baseUrl: `http://127.0.0.1:${port}` });
-    });
-  });
-}
-
-function findChrome() {
-  for (const candidate of [
-    process.env.CHROME_PATH,
-    '/usr/bin/google-chrome',
-    '/usr/bin/chromium',
-    '/usr/bin/chromium-browser',
-  ]) {
-    if (candidate && existsSync(candidate)) return candidate;
-  }
-  return undefined;
-}
+import { AXE_PATH, startAudit } from './a11y-browser.mjs';
 
 const TARGET_RULES = [
   'label-content-name-mismatch',
@@ -109,8 +25,8 @@ async function runAxe(page, label, context = undefined) {
   assert.deepEqual(fmt(results.incomplete), [], `axe incomplete checks on ${label}`);
 }
 
-async function openPage(browser, baseUrl, route) {
-  const ctx = await browser.newContext({ viewport: { width: 1280, height: 900 }, colorScheme: 'light' });
+async function openPage(browser, baseUrl, route, options = {}) {
+  const ctx = await browser.newContext({ viewport: { width: 1280, height: 900 }, colorScheme: 'light', ...options });
   // Block external network requests so tests remain fast, offline, and deterministic.
   await ctx.route(/^https?:\/\/(?!127\.0\.0\.1|localhost)/, (r) => r.abort());
   const page = await ctx.newPage();
@@ -122,13 +38,7 @@ async function openPage(browser, baseUrl, route) {
 }
 
 async function main() {
-  const { server, baseUrl } = await startStaticServer();
-  const executablePath = findChrome();
-  const browser = await chromium.launch({
-    ...(executablePath ? { executablePath } : {}),
-    headless: true,
-    args: ['--no-sandbox', '--disable-dev-shm-usage'],
-  });
+  const { server, baseUrl, browser } = await startAudit();
 
   try {
     // 1. Audit all 7 target routes with axe-core.
@@ -243,7 +153,7 @@ async function main() {
         await page.keyboard.press('ArrowDown');
         await page.keyboard.press('ArrowDown');
         await page.keyboard.press('PageDown');
-        await page.waitForTimeout(150);
+        await page.waitForFunction(before => document.querySelector('pre.wb-pre').scrollTop > before, focusedPre.scrollBefore, { timeout: 3000 });
         const scrollAfter = await page.evaluate(() => document.querySelector('pre.wb-pre').scrollTop);
         assert.ok(scrollAfter > focusedPre.scrollBefore, `pre.wb-pre scrolled with keyboard (${focusedPre.scrollBefore} -> ${scrollAfter})`);
 
@@ -326,7 +236,7 @@ async function main() {
         await page.locator('#test-po-pre').focus();
         await page.keyboard.press('ArrowDown');
         await page.keyboard.press('PageDown');
-        await page.waitForTimeout(150);
+        await page.waitForFunction(before => document.querySelector('#test-po-pre').scrollTop > before, 0, { timeout: 3000 });
         const poScrolled = await page.evaluate(() => document.getElementById('test-po-pre').scrollTop);
         assert.ok(poScrolled > 0, 'po-pre scrolls with keyboard');
 
@@ -382,7 +292,7 @@ async function main() {
 
         await page.keyboard.press('ArrowDown');
         await page.keyboard.press('PageDown');
-        await page.waitForTimeout(150);
+        await page.waitForFunction(before => document.querySelector('#in-code').scrollTop > before, 0, { timeout: 3000 });
         const scrollTop = await page.evaluate(() => document.getElementById('in-code').scrollTop);
         assert.ok(scrollTop > 0, '#in-code scrolls with keyboard');
 
@@ -1526,26 +1436,30 @@ async function main() {
 
       // 2. Hub Entity Network (/hub/network.html): hoverable, Escape with search suggestions, wheel zoom hides, click activates.
       {
-        const { ctx, page, errors } = await openPage(browser, baseUrl, '/hub/network.html?q=DFT');
+        const { ctx, page, errors } = await openPage(browser, baseUrl, '/hub/network.html?q=DFT', { reducedMotion: 'reduce' });
         try {
-          await page.waitForFunction(() => document.querySelectorAll('#netStats .stat').length > 0, { timeout: 10000 });
-          await page.locator('#graph').scrollIntoViewIfNeeded();
-          await page.waitForTimeout(500);
-          const graphBox = await page.locator('#graph').boundingBox();
+          // The force layout is random. Use the graph's keyboard navigation to centre
+          // a real node, then leave and re-enter it with the pointer.
+          const graph = page.locator('#graph');
+          await page.locator('#netStats .stat').first().waitFor();
+          await graph.scrollIntoViewIfNeeded();
+          await graph.focus();
+          const settleScroll = () => page.evaluate(() => new Promise(resolve =>
+            requestAnimationFrame(() => requestAnimationFrame(() => resolve()))));
+          await settleScroll();
+          await graph.press(']');
+          await page.locator('#tooltip').waitFor({ state: 'visible' });
+          const focused = await assertTooltipBox(page, '#tooltip', '/hub/network.html keyboard');
+          const graphBox = await graph.boundingBox();
           assert.ok(graphBox, '/hub/network.html: graph canvas box found');
-
-          // Find a hovered node position by scanning around the center of the graph canvas.
-          let hit = null;
-          const cx = graphBox.x + graphBox.width / 2;
-          const cy = graphBox.y + graphBox.height / 2;
-          for (const [dx, dy] of [[0, 0], [80, 0], [-80, 0], [0, 80], [0, -80], [110, 60], [-110, -60]]) {
-            await page.mouse.move(cx + dx, cy + dy);
-            const open = await page.evaluate(() => !document.getElementById('tooltip').hidden);
-            if (open) { hit = { x: cx + dx, y: cy + dy }; break; }
-          }
-          assert.ok(hit, '/hub/network.html: hovering a graph node displays #tooltip');
+          const hit = { x: graphBox.x + graphBox.width / 2, y: graphBox.y + graphBox.height / 2 };
+          await page.mouse.move(hit.x, hit.y);
+          await page.mouse.move(10, 10);
+          await page.locator('#tooltip').waitFor({ state: 'hidden' });
+          await page.mouse.move(hit.x, hit.y);
           const shown = await assertTooltipBox(page, '#tooltip', '/hub/network.html hover');
 
+          assert.equal(shown.text, focused.text, 'keyboard and pointer expose the same node');
           // Move pointer onto #tooltip and verify persistence past grace delay.
           await page.mouse.move(shown.rect.x + shown.rect.width / 2, shown.rect.y + shown.rect.height / 2, { steps: 4 });
           await page.waitForTimeout(320);
@@ -1566,11 +1480,15 @@ async function main() {
           await assertTooltipBox(page, '#tooltip', '/hub/network.html reopen before search Escape');
           await page.evaluate(() => {
             const q = document.getElementById('netQ');
-            q.focus({ preventScroll: true });
             q.value = 'DFT';
-            q.dispatchEvent(new Event('input', { bubbles: true }));
+            q.focus({ preventScroll: true });
           });
-          await page.waitForTimeout(120);
+          await page.locator('#netSuggest').waitFor({ state: 'visible' });
+          await settleScroll();
+          const current = await graph.boundingBox();
+          const x = current.x + current.width / 2, y = current.y + current.height / 2;
+          await page.mouse.move(x, y);
+          await assertTooltipBox(page, '#tooltip', '/hub/network.html before search Escape');
           await page.keyboard.press('Escape');
           const afterSearchEsc = await page.evaluate(() => ({
             suggestHidden: document.getElementById('netSuggest').hidden,
@@ -1579,12 +1497,24 @@ async function main() {
           assert.equal(afterSearchEsc.suggestHidden, true, '/hub/network.html: Escape closes search suggestions');
           assert.equal(afterSearchEsc.tipHidden, true, '/hub/network.html: Escape also dismisses open graph tooltip');
 
-          // Leave canvas, re-hover node, then wheel zoom -> hides immediately.
+          // Dispatch in one task so Escape always precedes the pending 60ms suggestion timer.
+          const stayedClosed = await page.evaluate(async () => {
+            const q = document.getElementById('netQ');
+            q.value = 'DFT methods';
+            q.dispatchEvent(new Event('input', { bubbles: true }));
+            q.dispatchEvent(new KeyboardEvent('keydown', { key: 'Escape', bubbles: true }));
+            await new Promise(resolve => setTimeout(resolve, 120));
+            return document.getElementById('netSuggest').hidden && q.getAttribute('aria-expanded') === 'false';
+          });
+          assert.equal(stayedClosed, true, '/hub/network.html: pending suggestions stay dismissed after a quick Escape');
+
+          // Moving focus to search may have scrolled the page for keyboard clearance.
           await page.mouse.move(10, 10);
-          await page.waitForTimeout(50);
-          await page.mouse.move(hit.x, hit.y);
+          await settleScroll();
+          await page.mouse.move(x, y);
           await assertTooltipBox(page, '#tooltip', '/hub/network.html reopen before wheel');
           await page.mouse.wheel(0, -120);
+          await page.locator('#tooltip').waitFor({ state: 'hidden', timeout: 1000 });
           assert.equal(await page.evaluate(() => document.getElementById('tooltip').hidden), true, '/hub/network.html: wheel zoom hides tooltip immediately');
 
           assert.deepEqual(errors, [], '/hub/network.html tooltip page errors');
@@ -1640,7 +1570,7 @@ async function main() {
       for (const route of ['/research-atlas/app/na-quantum-chem-map/', '/research-atlas/app/cn-quantum-chem-map/']) {
         const { ctx, page, errors } = await openPage(browser, baseUrl, route);
         try {
-          await page.waitForFunction(() => !document.getElementById('loading'), { timeout: 10000 });
+          await page.waitForFunction(() => !document.getElementById('loading'), null, { timeout: 10000 });
           await page.waitForTimeout(300);
 
           // Scan canvas grid (avoiding left panel x < 340) to find a professor node.
@@ -1672,6 +1602,7 @@ async function main() {
           await page.mouse.move(hit.x, hit.y);
           await assertTooltipBox(page, '#tip', `${route} reopen before zoom`);
           await page.mouse.wheel(0, -120);
+          await page.locator('#tip').waitFor({ state: 'hidden', timeout: 1000 });
           assert.equal(await page.evaluate(() => document.getElementById('tip').hidden), true, `${route}: wheel zoom hides map tooltip immediately`);
 
           assert.deepEqual(errors, [], `${route} tooltip page errors`);

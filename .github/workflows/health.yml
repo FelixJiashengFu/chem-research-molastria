@@ -20,7 +20,7 @@ permissions:
 jobs:
   check:
     runs-on: ubuntu-latest
-    timeout-minutes: 15
+    timeout-minutes: 25
     strategy:
       fail-fast: false
       matrix:
@@ -36,6 +36,17 @@ jobs:
         with:
           deno-version: v2.x
       - run: npm ci --prefix tools/e2e
+      - name: Software comparison and export
+        if: matrix.shard == 1
+        run: node tools/e2e/compare.mjs
+      - name: Copy feedback and pointer targets
+        if: matrix.shard == 2
+        run: |
+          node tools/e2e/a11y-copy-status.mjs
+          node tools/e2e/a11y-target-size.mjs
+      - name: Atlas controls without WebGL
+        if: matrix.shard == 3
+        run: node tools/e2e/atlas-controls.mjs
       - name: Service worker offline checks
         if: matrix.shard == 1
         run: node tools/e2e/pwa.mjs

@@ -22,7 +22,7 @@ const args = process.argv.slice(2);
 const NET = args.includes('--net');
 const shard = /^(\d+)\/(\d+)$/.exec(process.env.E2E_SHARD ?? '1/1');
 if (!shard || +shard[1] < 1 || +shard[1] > +shard[2]) throw new Error('Expected E2E_SHARD=i/n with 1 <= i <= n');
-const only = args.find((a) => !a.startsWith('--'));
+const only = args.filter((a) => !a.startsWith('--')).map((a) => a.toLowerCase());
 const HAN = /[㐀-鿿]/;
 
 // ── local servers ───────────────────────────────────────────────────────
@@ -33,16 +33,19 @@ const UMA_PY = process.env.E2E_UMA_PYTHON, UMA_PORT = 8844, UMA_KEY = randomByte
 const REAL = !!UMA_PY;
 const V = (standIn, real) => (REAL ? real : standIn);
 const umaTmp = REAL ? mkdtempSync(join(tmpdir(), 'molastria-e2e-')) : '';
+const stdio = ['ignore', 'ignore', 'inherit'];
 const servers = [
-  spawn('deno', ['run', '--allow-net', '--allow-read', 'tools/serve.ts', String(SITE_PORT)], { cwd: ROOT, stdio: 'ignore' }),
-  spawn('deno', ['run', '--allow-net', '--allow-env', '--allow-read', '--allow-write', 'tools/account-local.ts', String(API_PORT), SITE], { cwd: ROOT, stdio: 'ignore', env: { ...process.env, FAKE_AI: '1', ...(REAL ? { UMA_ORIGIN: `http://127.0.0.1:${UMA_PORT}`, UMA_SERVER_SECRET: UMA_KEY } : {}) } }),
+  spawn('deno', ['run', '--allow-net', '--allow-read', 'tools/serve.ts', String(SITE_PORT)], { cwd: ROOT, stdio }),
+  spawn('deno', ['run', '--allow-net', '--allow-env', '--allow-read', '--allow-write', 'tools/account-local.ts', String(API_PORT), SITE], { cwd: ROOT, stdio, env: { ...process.env, FAKE_AI: '1', ...(REAL ? { UMA_ORIGIN: `http://127.0.0.1:${UMA_PORT}`, UMA_SERVER_SECRET: UMA_KEY } : {}) } }),
   ...(REAL ? [spawn(UMA_PY, ['-X', 'utf8', 'tools/uma-server/server.py', '--fake', '--port', String(UMA_PORT), '--cache', join(umaTmp, 'cache.json')], { cwd: ROOT, stdio: 'ignore', env: { ...process.env, MOLASTRIA_UMA_SECRET: UMA_KEY, PYTHONUTF8: '1' } })] : []),
 ];
 const stopServers = () => { servers.forEach((s) => s.kill()); if (umaTmp) rmSync(umaTmp, { recursive: true, force: true }); };
 process.on('exit', stopServers);
 async function ready(url) {
   for (let i = 0; i < 120; i++) {
-    try { if ((await fetch(url)).ok) return; } catch { /* not up yet */ }
+    const stopped = servers.find(s => s.exitCode != null);
+    if (stopped) throw new Error(`Test server exited with code ${stopped.exitCode} while starting ${url}`);
+    try { if ((await fetch(url, { signal: AbortSignal.timeout(2000) })).ok) return; } catch { /* not up yet */ }
     await new Promise((r) => setTimeout(r, 500));
   }
   throw new Error(`${url} did not start`);
@@ -418,7 +421,7 @@ check('paying signs the buyer in', async () => {
 });
 
 check('hosted AI: the quota button switches away from a saved own key, and the meter moves', async () => {
-  const p = await open({ init: () => { if (!localStorage.getItem('chemhub-ai')) localStorage.setItem('chemhub-ai', JSON.stringify({ provider: 'deepseek', remember: true, keys: { deepseek: 'sk-own' } })); } });
+  const p = await open({ reducedMotion: 'reduce', init: () => { if (!localStorage.getItem('chemhub-ai')) localStorage.setItem('chemhub-ai', JSON.stringify({ provider: 'deepseek', remember: true, keys: { deepseek: 'sk-own' } })); } });
   const calls = [];
   p.on('request', (r) => { if (/\/ai\/chat|api\.deepseek\.com/.test(r.url()) && r.method() === 'POST') calls.push(r.url()); });
   await go(p, '/pro/success.html?session_id=cs_test_localteam&plan=team_year');
@@ -714,9 +717,9 @@ check('VIP cards: issue, invitation link, stacking, revoke', async () => {
 });
 
 check('AI drawer: drag to resize, width kept, double-click restores', async () => {
-  const p = await open();
+  const p = await open({ reducedMotion: 'reduce' });
   await go(p, '/index.html');
-  const openDrawer = async () => { await p.click('#cr-ai'); await p.waitForSelector('.cai-drawer[data-open=true]'); await p.waitForTimeout(300); };
+  const openDrawer = async () => { await p.click('#cr-ai'); await p.waitForSelector('.cai-drawer[data-open=true] .cai-grip:not([inert])'); };
   const width = () => p.$eval('.cai-drawer', (e) => e.getBoundingClientRect().width);
   await openDrawer();
   assert.equal(await width(), 460);
@@ -824,6 +827,7 @@ check('OpenChemIndex: homepage handoff, real catalogue records, bilingual filter
   assert.equal(await mobile.locator('.entry').count(), 30);
   const top = await mobile.locator('.entry h3').first().innerText();
   await mobile.click('#next');
+  await mobile.waitForURL(url => url.searchParams.get('page') === '2');
   assert.notEqual(await mobile.locator('.entry h3').first().innerText(), top);
   assert.match(mobile.url(), /page=2/);
   await mobile.click('[data-view="new"]');
@@ -2952,7 +2956,16 @@ check('home hero: the book of figures draws a real plot for each of its plates, 
   const b0 = await beltAt(); await p.waitForTimeout(500); assert.ok((await beltAt()) < b0 - 3, 'the belt runs');
   await p.hover('#st-belt'); await p.waitForTimeout(100); const b1 = await beltAt(); await p.waitForTimeout(400); assert.ok(Math.abs((await beltAt()) - b1) < 0.5, 'and stops under the pointer');
   const shot = () => p.$eval('#st-fig', (c) => { const d = c.getContext('2d').getImageData(0, 0, c.width, c.height).data; let s = 0; for (let i = 0; i < d.length; i += 64) s += d[i] * (1 + (i % 251)); return s; });
-  const s0 = await shot(); await p.waitForTimeout(900); assert.notEqual(await shot(), s0, 'the figure animates');
+  // The IR plate holds the labelled spectrum still between successive scans.
+  const s0 = await shot();
+  await p.waitForFunction(previous => {
+    const c = document.querySelector('#st-fig');
+    const data = c.getContext('2d').getImageData(0, 0, c.width, c.height).data;
+    let sum = 0;
+    for (let i = 0; i < data.length; i += 64) sum += data[i] * (1 + (i % 251));
+    return sum !== previous;
+  }, s0, { polling: 100, timeout: 4000 });
+  assert.equal(await p.textContent('#st-no'), 'FIG. 01', 'the same plate animated');
   // A hand pulls the page: a short pull falls back, a long one turns it; neither counts as a click on the figure.
   const pr = await p.$eval('#st-plate', (e) => { const b = e.getBoundingClientRect(); return { x: b.x, y: b.y, w: b.width, h: b.height }; });
   const pullTo = async (fx) => { await p.mouse.move(pr.x + pr.w - 30, pr.y + pr.h * 0.4); await p.mouse.down(); await p.mouse.move(pr.x + pr.w * fx, pr.y + pr.h * 0.38, { steps: 8 }); await p.waitForTimeout(150); await p.mouse.up(); await p.waitForFunction(() => document.querySelector('.st-curl').hidden, null, { timeout: 3000 }); };
@@ -9263,6 +9276,7 @@ check('Keyboard focus indicators: Quantum World (#gl) and Group Theory (.gt-ct t
     const w = await open({ colorScheme: theme });
     await go(w, `/qchem/world/index.html?theme=${theme}`);
     await w.waitForSelector('#gl');
+    await w.waitForFunction(() => window.__quantum?.running && window.__quantum.time > 0);
     await w.keyboard.press('Tab');
     const tabStyle = await w.evaluate(() => {
       const gl = document.getElementById('gl');
@@ -9284,6 +9298,14 @@ check('Keyboard focus indicators: Quantum World (#gl) and Group Theory (.gt-ct t
     assert.equal(clickStyle.active, 'gl', `mouse click focuses #gl (${theme})`);
     assert.equal(clickStyle.fv, false, `mouse click does not trigger :focus-visible on #gl (${theme})`);
     assert.equal(clickStyle.style, 'none', `mouse click keeps #gl outline hidden (${theme})`);
+    await w.click('[data-mw-motion="1"]');
+    assert.equal(await w.evaluate(() => window.__quantum.running), false);
+    await w.click('#nav button[data-k="atom"]');
+    await w.click('#aMeasure');
+    await w.click('#aMeasure');
+    assert.match(await w.innerText('#aRead'), /已测量\s*2\s*次|Measured\s*2\s*times/);
+    await w.click('[data-mw-motion="1"]');
+    assert.equal(await w.evaluate(() => window.__quantum.running), true);
     await finish(w);
 
     // Group Theory Chapter 06: column header click still selects, keyboard Tab shows a 3px gold focus ring.
@@ -9376,12 +9398,14 @@ try {
   }
   if (REAL) console.log(`models checks run against tools/uma-server/server.py --fake (${UMA_PY})`);
   const executablePath = process.env.E2E_CHROME;
-  browser = await chromium.launch({ ...(executablePath ? { executablePath } : { channel: 'chrome' }), headless: true });
-  const selected = checks.filter((_, i) => i % Number(shard[2]) === Number(shard[1]) - 1);
+  // The headless Linux runners have no physical GPU. Exercise real WebGL via ANGLE's CPU backend.
+  const argsGL = process.env.CI || process.env.E2E_SOFTWARE_GL ? ['--use-gl=angle', '--use-angle=swiftshader'] : [];
+  browser = await chromium.launch({ ...(executablePath ? { executablePath } : { channel: 'chrome' }), headless: true, args: argsGL });
+  const selected = checks.filter((_, i) => i % Number(shard[2]) === Number(shard[1]) - 1)
+    .filter(([name]) => !only.length || only.some((term) => name.toLowerCase().includes(term)));
   if (!selected.length) throw new Error('Empty browser test shard');
   console.log(`Running ${selected.length} of ${checks.length} browser checks (shard ${shard[0]})`);
   for (const [name, fn] of selected) {
-    if (only && !name.toLowerCase().includes(only.toLowerCase())) continue;
     try { await fn(); console.log(`ok   ${name}`); }
     catch (e) { failed++; console.log(`FAIL ${name}\n     ${String(e.stack || e.message).split('\n').slice(0, 24).join('\n     ')}`); }
     finally { await Promise.allSettled(browser.contexts().map((context) => context.close())); }

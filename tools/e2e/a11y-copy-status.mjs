@@ -1,87 +1,8 @@
 // Automated Playwright accessibility verification for MolAstriaWidgets.copyWithStatus across all 11 scripts.
 // Usage: node tools/e2e/a11y-copy-status.mjs [--shots]
 import assert from 'node:assert/strict';
-import { existsSync, readdirSync, readFileSync } from 'node:fs';
-import { createServer } from 'node:http';
-import { extname, join } from 'node:path';
-import { fileURLToPath } from 'node:url';
-import { chromium } from 'playwright-core';
-
-const ROOT = fileURLToPath(new URL('../../', import.meta.url));
-const PUBLIC = join(ROOT, 'public');
+import { startAudit } from './a11y-browser.mjs';
 const TAKE_SHOTS = process.argv.includes('--shots');
-
-const MIME = {
-  '.html': 'text/html; charset=utf-8',
-  '.js': 'text/javascript; charset=utf-8',
-  '.mjs': 'text/javascript; charset=utf-8',
-  '.css': 'text/css; charset=utf-8',
-  '.json': 'application/json; charset=utf-8',
-  '.svg': 'image/svg+xml',
-  '.png': 'image/png',
-  '.webp': 'image/webp',
-  '.ico': 'image/x-icon',
-  '.txt': 'text/plain; charset=utf-8',
-  '.webmanifest': 'application/manifest+json',
-};
-
-function buildPublicFileMap(dir, urlPrefix = '', map = new Map()) {
-  for (const entry of readdirSync(dir, { withFileTypes: true })) {
-    const fullPath = join(dir, entry.name);
-    const entryUrl = `${urlPrefix}/${entry.name}`;
-    if (entry.isDirectory()) {
-      buildPublicFileMap(fullPath, entryUrl, map);
-    } else if (entry.isFile()) {
-      map.set(entryUrl, fullPath);
-      if (entry.name === 'index.html') {
-        map.set(`${urlPrefix}/`, fullPath);
-        if (urlPrefix) map.set(urlPrefix, fullPath);
-      }
-    }
-  }
-  return map;
-}
-
-function startStaticServer() {
-  const publicFiles = buildPublicFileMap(PUBLIC);
-  return new Promise((resolveServer) => {
-    const server = createServer((req, res) => {
-      let urlPath;
-      try {
-        urlPath = decodeURIComponent((req.url || '/').split('?')[0]);
-      } catch {
-        res.writeHead(400);
-        res.end('Bad request');
-        return;
-      }
-      const filePath = publicFiles.get(urlPath);
-      if (!filePath) {
-        res.writeHead(404);
-        res.end('Not found');
-        return;
-      }
-      const type = MIME[extname(filePath).toLowerCase()] || 'application/octet-stream';
-      res.writeHead(200, { 'Content-Type': type });
-      res.end(readFileSync(filePath));
-    });
-    server.listen(0, '127.0.0.1', () => {
-      const { port } = server.address();
-      resolveServer({ server, baseUrl: `http://127.0.0.1:${port}` });
-    });
-  });
-}
-
-function findChrome() {
-  for (const candidate of [
-    process.env.CHROME_PATH,
-    '/usr/bin/google-chrome',
-    '/usr/bin/chromium',
-    '/usr/bin/chromium-browser',
-  ]) {
-    if (candidate && existsSync(candidate)) return candidate;
-  }
-  return undefined;
-}
 
 async function openPage(browser, baseUrl, route) {
   const ctx = await browser.newContext({ viewport: { width: 1280, height: 900 }, colorScheme: 'light' });
@@ -158,7 +79,7 @@ async function verifyCopyButton(page, selector, label, {
   const loc = page.locator(selector).first();
   await loc.focus();
   await page.keyboard.press('Enter');
-  await page.waitForTimeout(120);
+  await page.waitForFunction(() => window.__liveLog.polite.length > 0, null, { timeout: 3000 });
 
   if (shotPath && TAKE_SHOTS) {
     await page.screenshot({ path: shotPath, fullPage: false });
@@ -194,9 +115,8 @@ async function verifyCopyButton(page, selector, label, {
 
   // 2. Rapid double-click within 500ms
   if (checkRapid) {
-    await page.waitForTimeout(200);
     await loc.click();
-    await page.waitForTimeout(120);
+    await page.waitForFunction(() => window.__liveLog.polite.length >= 2, null, { timeout: 3000 });
     const rapidMid = await page.evaluate((sel) => ({
       politeCount: window.__liveLog.polite.length,
       text: document.querySelector(sel).textContent,
@@ -225,7 +145,7 @@ async function verifyCopyButton(page, selector, label, {
   });
   await loc.focus();
   await page.keyboard.press('Space');
-  await page.waitForTimeout(120);
+  await page.waitForFunction(() => window.__liveLog.assertive.length > 0, null, { timeout: 3000 });
 
   const afterFail = await page.evaluate((sel) => {
     const btn = document.querySelector(sel);
@@ -251,13 +171,7 @@ async function verifyCopyButton(page, selector, label, {
 }
 
 async function main() {
-  const { server, baseUrl } = await startStaticServer();
-  const executablePath = findChrome();
-  const browser = await chromium.launch({
-    ...(executablePath ? { executablePath } : {}),
-    headless: true,
-    args: ['--no-sandbox', '--disable-dev-shm-usage'],
-  });
+  const { server, baseUrl, browser } = await startAudit();
 
   try {
     // 1. /code/ — all 4 scripts (code.js, cheminf.js, quacc.js, phonon.js)
