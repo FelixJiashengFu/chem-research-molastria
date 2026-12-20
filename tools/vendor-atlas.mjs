@@ -294,6 +294,12 @@ splitQuantumChemMapData(out, { inPlace });
   } else if (!css.includes(linkRule)) {
     css = patchOnce(css, 'a:hover { text-decoration: underline; }', `a:hover { text-decoration: underline; }\n${linkRule}`, 'site.css inline link underline');
   }
+  css = patchOnce(
+    css,
+    '.cards { display: grid; grid-template-columns: repeat(auto-fill, minmax(300px, 1fr)); gap: 16px; }',
+    '.cards { display: grid; grid-template-columns: repeat(auto-fill, minmax(min(100%, 300px), 1fr)); gap: 16px; }',
+    'site.css .cards 320px reflow',
+  );
   if (css !== origCss) writeFileSync(cssPath, restoreEol(css, eol));
 }
 
@@ -588,6 +594,13 @@ function profLink(id){
         );
       }
 
+      // compare: use minmax(0, 1fr) and min-width: 0 on .vs children per WCAG 2.2 Technique C32 so .tbl-wrap scrolls locally.
+      if (pNorm.endsWith('/compare/index.html')) {
+        const oldVsCss = '.vs { display: grid; grid-template-columns: 1fr 1fr; gap: 18px; }\n@media (max-width: 760px) { .vs { grid-template-columns: 1fr; } }';
+        const newVsCss = '.vs { display: grid; grid-template-columns: minmax(0, 1fr) minmax(0, 1fr); gap: 18px; }\n.vs > * { min-width: 0; }\n@media (max-width: 760px) { .vs { grid-template-columns: minmax(0, 1fr); } }';
+        next = patchOnce(next, oldVsCss, newVsCss, 'compare .vs 320px reflow');
+      }
+
       // na-companies: native <button type="button"> inside sortable <th> with aria-sort synchronization.
       if (pNorm.endsWith('/na-companies/index.html')) {
         const oldThCss = 'table.sortable th{cursor:pointer} table.sortable th:hover{color:var(--accent)}';
@@ -641,6 +654,13 @@ function verifyAtlasA11y() {
   }
   if (!siteCss.includes('text-decoration: underline; text-underline-offset: 2px;')) {
     throw new Error('vendor-atlas: missing inline link underline rule in assets/site.css');
+  }
+  if (!siteCss.includes('minmax(min(100%, 300px), 1fr)')) {
+    throw new Error('vendor-atlas: missing 320px reflow .cards grid rule in assets/site.css');
+  }
+  const compare = readFileSync(join(out, 'compare', 'index.html'), 'utf8');
+  if (!compare.includes('grid-template-columns: minmax(0, 1fr)') || !compare.includes('.vs > * { min-width: 0; }')) {
+    throw new Error('vendor-atlas: missing 320px reflow .vs grid rules in compare/index.html');
   }
   const navJs = readFileSync(join(out, 'assets', 'nav.js'), 'utf8');
   if (!navJs.includes('button.ra-mv') || !navJs.includes('e.altKey')) {

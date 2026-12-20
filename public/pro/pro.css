@@ -98,7 +98,7 @@ tbody tr:last-child td{border-bottom:0}
 .doc .meta{color:var(--muted);font-size:12.5px;margin-bottom:24px}
 .doc .box{background:var(--surface);border:1px solid var(--line);border-radius:8px;padding:16px 18px;margin:16px 0}
 .doc .big-check{width:56px;height:56px;border-radius:50%;display:grid;place-items:center;background:color-mix(in srgb,var(--ok) 16%,transparent);color:var(--ok);font-size:28px;margin-bottom:12px}
-.doc code{font-family:var(--font-mono);font-size:.9em;background:var(--surface-2);padding:1px 5px;border-radius:3px}
+.doc code{font-family:var(--font-mono);font-size:.9em;background:var(--surface-2);padding:1px 5px;border-radius:3px;overflow-wrap:anywhere}
 .dl-grid{display:grid;grid-template-columns:1fr 1fr;gap:12px;margin:18px 0}
 @media(max-width:640px){.dl-grid{grid-template-columns:1fr}}
 /* download page: the intro film, decoration only; the dark fill matches the film while it loads */

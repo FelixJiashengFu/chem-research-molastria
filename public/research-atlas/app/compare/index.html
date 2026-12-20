@@ -15,8 +15,9 @@
 .toc { display: flex; flex-wrap: wrap; gap: 8px; margin-top: 26px; }
 .toc a { font-size: 13px; border: 1px solid var(--line); border-radius: 99px; padding: 4px 12px; color: var(--ink-2); background: var(--raise); }
 .toc a i { font: 500 11px var(--mono); font-style: normal; color: var(--muted); margin-right: 6px; }
-.vs { display: grid; grid-template-columns: 1fr 1fr; gap: 18px; }
-@media (max-width: 760px) { .vs { grid-template-columns: 1fr; } }
+.vs { display: grid; grid-template-columns: minmax(0, 1fr) minmax(0, 1fr); gap: 18px; }
+.vs > * { min-width: 0; }
+@media (max-width: 760px) { .vs { grid-template-columns: minmax(0, 1fr); } }
 .flag { display: inline-flex; align-items: center; gap: 6px; font-weight: 600; }
 .flag .dot { width: 10px; height: 10px; }
 .tbl-title { font: 600 16px var(--display); margin: 0 0 10px; }

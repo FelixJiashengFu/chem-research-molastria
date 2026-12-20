@@ -45,8 +45,8 @@
 [data-r="0"]{--rc:var(--r1)} [data-r="1"]{--rc:var(--r2)} [data-r="2"]{--rc:var(--r3)}
 [data-r="3"]{--rc:var(--r4)} [data-r="4"]{--rc:var(--r5)} [data-r="5"]{--rc:var(--r6)} [data-r="6"]{--rc:var(--r7)}
 *{box-sizing:border-box}
-html,body{margin:0}
-body{background:var(--bg);color:var(--ink);font-family:var(--body);font-size:16.5px;line-height:1.8;-webkit-text-size-adjust:100%;overflow-x:hidden}
+html,body{margin:0;overflow-x:hidden;overflow-x:clip}
+body{background:var(--bg);color:var(--ink);font-family:var(--body);font-size:16.5px;line-height:1.8;-webkit-text-size-adjust:100%;overflow-x:hidden;overflow-x:clip}
 a{color:var(--rc,var(--r1));text-underline-offset:3px}
 button{font:inherit;color:inherit}
 a:focus-visible,button:focus-visible,summary:focus-visible{outline:2px solid var(--rc,var(--r1));outline-offset:2px;border-radius:6px}
@@ -78,7 +78,7 @@ h1{font-family:var(--display);font-weight:900;font-size:clamp(24px,3.6vw,38px);l
 .tab[aria-selected="true"] .n{color:var(--surface)}
 
 /* 转盘舞台 */
-.stage{position:relative;height:calc(var(--top) + 206px);margin:14px -20px 0;overflow:hidden;touch-action:pan-y;user-select:none;-webkit-user-select:none;cursor:grab}
+.stage{position:relative;height:calc(var(--top) + 206px);margin:14px -20px 0;overflow:hidden;overflow:clip;touch-action:pan-y;user-select:none;-webkit-user-select:none;cursor:grab}
 .stage.drag{cursor:grabbing}
 .wheel{position:absolute;left:calc(50% - var(--R));top:var(--top);width:calc(2 * var(--R));height:calc(2 * var(--R));border-radius:50%;will-change:transform}
 .ring,.ticks,.arcs{position:absolute;inset:0;border-radius:50%;pointer-events:none}
@@ -114,7 +114,7 @@ h1{font-family:var(--display);font-weight:900;font-size:clamp(24px,3.6vw,38px);l
 
 /* 正文卡片 */
 .cardwrap{max-width:820px;margin:8px auto 0;perspective:1400px}
-.card{background:var(--surface);border:1px solid var(--line);border-top:4px solid var(--rc);border-radius:12px;padding:24px 30px 22px;transform-origin:50% var(--orig,800px);will-change:transform,opacity}
+.card{background:var(--surface);border:1px solid var(--line);border-top:4px solid var(--rc);border-radius:12px;padding:24px 30px 22px;transform-origin:50% var(--orig,800px);will-change:transform,opacity;overflow-wrap:anywhere}
 @media (max-width:560px){.card{padding:18px 16px}}
 .c-head{display:flex;flex-wrap:wrap;align-items:baseline;gap:6px 14px;margin-bottom:4px}
 .c-head .yr{font-family:var(--mono);font-weight:600;font-size:15px;color:var(--rc);font-variant-numeric:tabular-nums}

@@ -18,7 +18,9 @@ const repo = fileURLToPath(new URL('../', import.meta.url));
 const out = join(repo, 'public', 'dft', 'history', 'app');
 const run = (cmd, args, cwd) => execFileSync(cmd, args, { cwd, stdio: ['ignore', 'pipe', 'inherit'] }).toString();
 
-let src = process.argv[2];
+const args = process.argv.slice(2);
+const inPlace = args.includes('--in-place');
+let src = inPlace ? out : args[0];
 let tmp = '';
 if (!src) {
   tmp = mkdtempSync(join(tmpdir(), 'exc-history-'));
@@ -28,24 +30,56 @@ if (!src) {
 }
 
 try {
-  const head = run('git', ['-C', src, 'rev-parse', 'HEAD'], repo).trim();
-  if (head !== COMMIT) throw new Error(`${src} is at ${head}, expected ${COMMIT}`);
+  if (!inPlace) {
+    const head = run('git', ['-C', src, 'rev-parse', 'HEAD'], repo).trim();
+    if (head !== COMMIT) throw new Error(`${src} is at ${head}, expected ${COMMIT}`);
+  }
 
   const required = ['index.html', 'content/shared.js', ...LANGS.map((l) => `content/${l}.js`)];
   for (const f of required) {
     if (!existsSync(join(src, f))) throw new Error(`missing built file ${f} in ${src} (run python3 build.py first)`);
   }
 
-  rmSync(out, { recursive: true, force: true });
-  mkdirSync(join(out, 'content'), { recursive: true });
+  if (!inPlace) {
+    rmSync(out, { recursive: true, force: true });
+    mkdirSync(join(out, 'content'), { recursive: true });
 
-  for (const f of required.slice(1)) cpSync(join(src, f), join(out, f));
+    for (const f of required.slice(1)) cpSync(join(src, f), join(out, f));
+  }
 
   let html = readFileSync(join(src, 'index.html'), 'utf8');
-  html = html.replace(
-    '<head>',
-    `<head>\n<!-- Vendored from https://github.com/FelixJiashengFu/exc-functional-history @ ${COMMIT.slice(0, 7)} via tools/vendor-exc-history.mjs -->\n<meta name="robots" content="noindex">`
-  );
+  if (!html.includes('name="robots"')) {
+    html = html.replace(
+      '<head>',
+      `<head>\n<!-- Vendored from https://github.com/FelixJiashengFu/exc-functional-history @ ${COMMIT.slice(0, 7)} via tools/vendor-exc-history.mjs -->\n<meta name="robots" content="noindex">`
+    );
+  }
+  // WCAG 2.2 SC 1.4.10 (Reflow): contain root and .stage horizontal overflow with overflow-x:clip (with hidden fallback)
+  // and wrap long tokens inside .card so readable card text is never clipped (avoiding WCAG Failure F102).
+  const oldRootCss = `html,body{margin:0}\nbody{background:var(--bg);color:var(--ink);font-family:var(--body);font-size:16.5px;line-height:1.8;-webkit-text-size-adjust:100%;overflow-x:hidden}`;
+  const newRootCss = `html,body{margin:0;overflow-x:hidden;overflow-x:clip}\nbody{background:var(--bg);color:var(--ink);font-family:var(--body);font-size:16.5px;line-height:1.8;-webkit-text-size-adjust:100%;overflow-x:hidden;overflow-x:clip}`;
+  if (html.includes(oldRootCss)) {
+    html = html.replace(oldRootCss, newRootCss);
+  }
+  if (!html.includes(newRootCss)) {
+    throw new Error('exc-functional-history: expected root overflow-x:clip rule in index.html; update tools/vendor-exc-history.mjs');
+  }
+  const oldStageCss = `.stage{position:relative;height:calc(var(--top) + 206px);margin:14px -20px 0;overflow:hidden;touch-action:pan-y;user-select:none;-webkit-user-select:none;cursor:grab}`;
+  const newStageCss = `.stage{position:relative;height:calc(var(--top) + 206px);margin:14px -20px 0;overflow:hidden;overflow:clip;touch-action:pan-y;user-select:none;-webkit-user-select:none;cursor:grab}`;
+  if (html.includes(oldStageCss)) {
+    html = html.replace(oldStageCss, newStageCss);
+  }
+  if (!html.includes(newStageCss)) {
+    throw new Error('exc-functional-history: expected .stage overflow:clip rule in index.html; update tools/vendor-exc-history.mjs');
+  }
+  const oldCardCss = `.card{background:var(--surface);border:1px solid var(--line);border-top:4px solid var(--rc);border-radius:12px;padding:24px 30px 22px;transform-origin:50% var(--orig,800px);will-change:transform,opacity}`;
+  const newCardCss = `.card{background:var(--surface);border:1px solid var(--line);border-top:4px solid var(--rc);border-radius:12px;padding:24px 30px 22px;transform-origin:50% var(--orig,800px);will-change:transform,opacity;overflow-wrap:anywhere}`;
+  if (html.includes(oldCardCss)) {
+    html = html.replace(oldCardCss, newCardCss);
+  }
+  if (!html.includes(newCardCss)) {
+    throw new Error('exc-functional-history: expected .card overflow-wrap:anywhere rule in index.html; update tools/vendor-exc-history.mjs');
+  }
   // WCAG 2.2 SC 2.5.3 (Label in Name): separate .y and .t spans with a space text node so DOM textContent
   // matches the spaced aria-label prefix (visual layout is unaffected because .y, .d, .t use position:absolute).
   const oldBuildNode = `b.innerHTML='<span class="y"></span><span class="d"></span><span class="t"></span>';`;

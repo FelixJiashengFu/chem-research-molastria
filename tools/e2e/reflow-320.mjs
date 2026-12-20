@@ -37,6 +37,15 @@ const TARGET_PAGES = [
   '/ai-math/index.html',
 ];
 
+const SHARED_REFLOW_PAGES = [
+  '/resources/forum.html',
+  '/resources/conferences.html',
+  '/resources/software.html',
+  '/research-atlas/app/compare/',
+  '/api/',
+  '/dft/history/app/',
+];
+
 function buildPublicFileMap(dir, urlPrefix = '', map = new Map()) {
   for (const entry of readdirSync(dir, { withFileTypes: true })) {
     const fullPath = join(dir, entry.name);
@@ -233,6 +242,89 @@ async function main() {
         assert.equal(linkCheck.overflowing, 0, '.fs-qa details p a links must stay within 320px viewport');
         assert.deepEqual(errors, [], 'page errors on /ai-math/index.html?lang=en');
         console.log(`PASS /ai-math/index.html?lang=en Q&A link wrapping (${linkCheck.total} links)`);
+      } finally {
+        await ctx.close();
+      }
+    }
+
+    // 4. Verify the six shared-template routes at 320x568 with zero horizontal scroll and no clipped content.
+    for (const route of SHARED_REFLOW_PAGES) {
+      const { ctx, page, errors } = await openPage(browser, baseUrl, route);
+      try {
+        const check = await page.evaluate(() => {
+          window.scrollTo(1000, 0);
+          return {
+            scrollWidth: document.documentElement.scrollWidth,
+            clientWidth: document.documentElement.clientWidth,
+            scrollX: window.scrollX,
+          };
+        });
+        assert.ok(
+          check.scrollWidth <= check.clientWidth,
+          `320px overflow on ${route}: scrollWidth=${check.scrollWidth} > clientWidth=${check.clientWidth}`
+        );
+        assert.equal(
+          check.scrollX,
+          0,
+          `Horizontal scroll possible on ${route}: window.scrollX=${check.scrollX} after window.scrollTo(1000, 0)`
+        );
+
+        if (route.startsWith('/resources/')) {
+          const resCheck = await page.evaluate(() => {
+            const cw = document.documentElement.clientWidth;
+            const links = [...document.querySelectorAll('.rs-list a')];
+            const overflowing = links.filter((a) => a.getBoundingClientRect().right > cw + 0.5).length;
+            return { total: links.length, overflowing };
+          });
+          assert.ok(resCheck.total > 0, `${route} should render .rs-list links`);
+          assert.equal(resCheck.overflowing, 0, `${route} .rs-list links must stay within 320px viewport`);
+        } else if (route === '/api/') {
+          const apiCheck = await page.evaluate(() => {
+            const cw = document.documentElement.clientWidth;
+            const inlineCodes = [...document.querySelectorAll('.doc p code, .doc li code')].filter((el) => !el.closest('pre'));
+            const overflowingInline = inlineCodes.filter((el) => el.getBoundingClientRect().right > cw + 0.5).length;
+            const preCode = document.querySelector('.doc .api-code code');
+            const preWrap = preCode ? getComputedStyle(preCode).whiteSpace : null;
+            return { inlineCount: inlineCodes.length, overflowingInline, preWrap };
+          });
+          assert.ok(apiCheck.inlineCount > 0, '/api/ should contain inline .doc code elements');
+          assert.equal(apiCheck.overflowingInline, 0, '/api/ inline .doc code must wrap within 320px viewport');
+          assert.equal(apiCheck.preWrap, 'pre', '/api/ .api-code code must retain white-space: pre');
+        } else if (route === '/research-atlas/app/compare/') {
+          const cmpCheck = await page.evaluate(() => {
+            const wraps = [...document.querySelectorAll('.vs .tbl-wrap')];
+            const scrollable = wraps.filter((w) => {
+              const ov = getComputedStyle(w).overflowX;
+              return ov === 'auto' || ov === 'scroll';
+            }).length;
+            return { total: wraps.length, scrollable };
+          });
+          assert.ok(cmpCheck.total > 0, '/research-atlas/app/compare/ should have .vs .tbl-wrap containers');
+          assert.equal(cmpCheck.scrollable, cmpCheck.total, '/research-atlas/app/compare/ .vs .tbl-wrap must scroll locally');
+        } else if (route === '/dft/history/app/') {
+          const dftCheck = await page.evaluate(() => {
+            const card = document.querySelector('.card');
+            const stage = document.querySelector('.stage');
+            return {
+              hasCard: !!card,
+              cardScrollWidth: card ? card.scrollWidth : 0,
+              cardClientWidth: card ? card.clientWidth : 0,
+              stageOverflowX: stage ? getComputedStyle(stage).overflowX : null,
+            };
+          });
+          assert.ok(dftCheck.hasCard, '/dft/history/app/ should render .card');
+          assert.ok(
+            dftCheck.cardScrollWidth <= dftCheck.cardClientWidth + 1,
+            `/dft/history/app/ .card text must not overflow or clip (${dftCheck.cardScrollWidth} > ${dftCheck.cardClientWidth})`
+          );
+          assert.ok(
+            dftCheck.stageOverflowX === 'clip' || dftCheck.stageOverflowX === 'hidden',
+            `/dft/history/app/ .stage must contain horizontal overflow (got ${dftCheck.stageOverflowX})`
+          );
+        }
+
+        assert.deepEqual(errors, [], `Uncaught page errors on ${route}`);
+        console.log(`PASS 320px shared reflow: ${route} (${check.scrollWidth}/${check.clientWidth}, scrollX=${check.scrollX})`);
       } finally {
         await ctx.close();
       }
