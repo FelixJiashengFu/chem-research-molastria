@@ -68,6 +68,7 @@
   ]);
 
   const byId = (id) => PERSONAS.find((p) => p.id === id) || PERSONAS.find((p) => p.id === DEFAULT_ID);
+  const tabId = (id) => `pr-tab-${id}`;
 
   function readSaved(storage) {
     const store = storage || (typeof localStorage !== 'undefined' ? localStorage : null);
@@ -85,7 +86,7 @@
   }
 
   if (typeof module === 'object' && module.exports) {
-    module.exports = { STORAGE_KEY, DEFAULT_ID, PERSONAS, byId, readSaved, writeSaved };
+    module.exports = { STORAGE_KEY, DEFAULT_ID, PERSONAS, byId, tabId, readSaved, writeSaved };
     return;
   }
 
@@ -150,14 +151,17 @@
         const item = PERSONAS[idx];
         if (!item) return;
         const active = item.id === p.id;
+        btn.id = tabId(item.id);
         btn.dataset.persona = item.id;
         btn.textContent = en ? item.en : item.zh;
         btn.setAttribute('aria-selected', active ? 'true' : 'false');
+        btn.setAttribute('aria-controls', 'pr-links');
         btn.tabIndex = active ? 0 : -1;
       });
     }
 
     if (linksBox) {
+      linksBox.setAttribute('aria-labelledby', tabId(p.id));
       const nodes = p.links.map((item) => {
         const a = mk('a', 'pr-link');
         a.href = item.href;

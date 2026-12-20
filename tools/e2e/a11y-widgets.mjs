@@ -1072,6 +1072,57 @@ async function main() {
         await page.keyboard.press('Control+k');
         await page.locator('#cr-mega').waitFor({ state: 'hidden', timeout: 5000 });
 
+        // #cr-jump click toggles #cr-mega open and closed on desktop
+        await page.locator('#cr-jump').click();
+        await page.locator('#cr-mega:not([hidden])').waitFor({ state: 'visible', timeout: 5000 });
+        assert.equal(await page.getAttribute('#cr-jump', 'aria-expanded'), 'true', '#cr-jump aria-expanded="true" when open (click)');
+        assert.equal(await page.evaluate(() => document.activeElement?.matches('.cr-find input')), true, '#cr-jump click focuses search input');
+        await page.fill('#cr-mega .cr-find input', 'quantum');
+        await page.locator('#cr-jump').click();
+        await page.locator('#cr-mega').waitFor({ state: 'hidden', timeout: 5000 });
+        assert.equal(await page.getAttribute('#cr-jump', 'aria-expanded'), 'false', '#cr-jump aria-expanded="false" after second click');
+        assert.equal(await page.inputValue('#cr-mega .cr-find input'), '', '#cr-jump second click clears search input');
+        assert.equal(await page.evaluate(() => document.activeElement?.matches('.cr-find input')), false, '#cr-jump second click does not re-focus search input');
+
+        // #cr-jump Enter toggles #cr-mega open and closed on desktop
+        await page.locator('#cr-jump').focus();
+        await page.keyboard.press('Enter');
+        await page.locator('#cr-mega:not([hidden])').waitFor({ state: 'visible', timeout: 5000 });
+        assert.equal(await page.getAttribute('#cr-jump', 'aria-expanded'), 'true', '#cr-jump aria-expanded="true" when open (Enter)');
+        assert.equal(await page.evaluate(() => document.activeElement?.matches('.cr-find input')), true, '#cr-jump Enter focuses search input');
+        await page.fill('#cr-mega .cr-find input', 'spectra');
+        await page.locator('#cr-jump').focus();
+        await page.keyboard.press('Enter');
+        await page.locator('#cr-mega').waitFor({ state: 'hidden', timeout: 5000 });
+        assert.equal(await page.getAttribute('#cr-jump', 'aria-expanded'), 'false', '#cr-jump aria-expanded="false" after second Enter');
+        assert.equal(await page.inputValue('#cr-mega .cr-find input'), '', '#cr-jump second Enter clears search input');
+        assert.equal(await page.evaluate(() => document.activeElement?.matches('.cr-find input')), false, '#cr-jump second Enter does not re-focus search input');
+
+        // #cr-jump tap toggles #cr-mega open and closed on mobile
+        {
+          const mCtx = await browser.newContext({ viewport: { width: 390, height: 844 }, hasTouch: true, colorScheme: 'light' });
+          await mCtx.route(/^https?:\/\/(?!127\.0\.0\.1|localhost)/, (r) => r.abort());
+          const mPage = await mCtx.newPage();
+          const mErrors = [];
+          mPage.on('pageerror', (e) => mErrors.push(e.message));
+          try {
+            await mPage.goto(`${baseUrl}/`, { waitUntil: 'domcontentloaded' });
+            await mPage.waitForTimeout(350);
+            await mPage.locator('#cr-jump').tap();
+            await mPage.locator('#cr-mega:not([hidden])').waitFor({ state: 'visible', timeout: 5000 });
+            assert.equal(await mPage.getAttribute('#cr-jump', 'aria-expanded'), 'true', '#cr-jump mobile aria-expanded="true" when open');
+            await mPage.fill('#cr-mega .cr-find input', 'nmr');
+            await mPage.locator('#cr-jump').tap();
+            await mPage.locator('#cr-mega').waitFor({ state: 'hidden', timeout: 5000 });
+            assert.equal(await mPage.getAttribute('#cr-jump', 'aria-expanded'), 'false', '#cr-jump mobile aria-expanded="false" after second tap');
+            assert.equal(await mPage.inputValue('#cr-mega .cr-find input'), '', '#cr-jump mobile second tap clears search input');
+            assert.equal(await mPage.evaluate(() => document.activeElement?.matches('.cr-find input')), false, '#cr-jump mobile second tap does not re-focus search input');
+            assert.deepEqual(mErrors, [], '#cr-jump mobile tap toggle page errors');
+          } finally {
+            await mCtx.close();
+          }
+        }
+
         // Ctrl+K stays blocked while arrange modal is open
         await page.locator('#cr-jump').click();
         await page.locator('#cr-mega .cr-pin-t').first().waitFor({ state: 'visible', timeout: 5000 });
@@ -1230,6 +1281,154 @@ async function main() {
 
         assert.deepEqual(errors, [], `#cai-drawer (${label}) page errors`);
         console.log(`PASS #cai-drawer role, aria-allowed-role, film inert & focus wrap (${label})`);
+      } finally {
+        await ctx.close();
+      }
+    }
+
+    // 11. Verify Arrange modal sibling move/unpin buttons, ARIA names, boundary states, and focus management (zh & en).
+    for (const [lang, route] of [['zh', '/'], ['en', '/?lang=en']]) {
+      const { ctx, page, errors } = await openPage(browser, baseUrl, route);
+      try {
+        await page.locator('#cr-disp').click();
+        await page.locator('.cr-disp-arr').waitFor({ state: 'visible', timeout: 5000 });
+        await page.locator('.cr-disp-arr').click();
+        await page.locator('.cr-arrange.open').waitFor({ state: 'visible', timeout: 5000 });
+
+        for (const id of ['videos', 'atlas', 'code']) {
+          await page.locator(`.cr-arr-chip[data-add="${id}"]`).click();
+        }
+
+        const structure = await page.evaluate(() => {
+          return [...document.querySelectorAll('.cr-arr-grid > .cr-arr-item')].map((item) => {
+            const tile = item.querySelector(':scope > button.cr-arr-tile');
+            const prev = item.querySelector(':scope > button.cr-arr-mv[data-move="-1"]');
+            const next = item.querySelector(':scope > button.cr-arr-mv[data-move="1"]');
+            const rm = item.querySelector(':scope > button.cr-arr-x');
+            return {
+              id: item.dataset.id,
+              role: item.getAttribute('role'),
+              tileTag: tile?.tagName,
+              tileType: tile?.getAttribute('type'),
+              tileId: tile?.dataset.id,
+              tileHasNestedX: !!tile?.querySelector('.cr-arr-x'),
+              tileHasNestedBtn: !!tile?.querySelector('button'),
+              tileText: tile?.textContent.trim(),
+              prevLabel: prev?.getAttribute('aria-label') || '',
+              prevDisabled: prev?.disabled,
+              prevType: prev?.getAttribute('type'),
+              nextLabel: next?.getAttribute('aria-label') || '',
+              nextDisabled: next?.disabled,
+              nextType: next?.getAttribute('type'),
+              rmLabel: rm?.getAttribute('aria-label') || '',
+              rmDisabled: rm?.disabled,
+              rmType: rm?.getAttribute('type'),
+            };
+          });
+        });
+
+        assert.deepEqual(structure.map((s) => s.id), ['videos', 'atlas', 'code'], `${lang}: 3 pinned items rendered`);
+        for (const s of structure) {
+          assert.equal(s.role, 'listitem', `${lang} ${s.id}: role="listitem"`);
+          assert.equal(s.tileTag, 'BUTTON', `${lang} ${s.id}: .cr-arr-tile is native button`);
+          assert.equal(s.tileType, 'button', `${lang} ${s.id}: .cr-arr-tile type="button"`);
+          assert.equal(s.tileId, s.id, `${lang} ${s.id}: .cr-arr-tile keeps data-id`);
+          assert.equal(s.tileHasNestedX, false, `${lang} ${s.id}: no nested .cr-arr-x inside .cr-arr-tile`);
+          assert.equal(s.tileHasNestedBtn, false, `${lang} ${s.id}: no nested button inside .cr-arr-tile`);
+          assert.ok(!s.tileText.includes('×'), `${lang} ${s.id}: tile text excludes ×`);
+          assert.equal(s.prevType, 'button');
+          assert.equal(s.nextType, 'button');
+          assert.equal(s.rmType, 'button');
+          assert.ok(s.prevLabel.length > 0, `${lang} ${s.id}: move-earlier button has aria-label`);
+          assert.ok(s.nextLabel.length > 0, `${lang} ${s.id}: move-later button has aria-label`);
+          assert.ok(s.rmLabel.length > 0, `${lang} ${s.id}: unpin button has aria-label`);
+          assert.equal(s.rmDisabled, false, `${lang} ${s.id}: unpin button enabled`);
+        }
+
+        // Boundary disabled states for 3 items.
+        assert.equal(structure[0].prevDisabled, true, `${lang}: first item move-earlier disabled`);
+        assert.equal(structure[0].nextDisabled, false, `${lang}: first item move-later enabled`);
+        assert.equal(structure[1].prevDisabled, false, `${lang}: middle item move-earlier enabled`);
+        assert.equal(structure[1].nextDisabled, false, `${lang}: middle item move-later enabled`);
+        assert.equal(structure[2].prevDisabled, false, `${lang}: last item move-earlier enabled`);
+        assert.equal(structure[2].nextDisabled, true, `${lang}: last item move-later disabled`);
+
+        // Verify Chromium accessibility tree exposes sibling buttons with roles and accessible names.
+        const ax = await page.accessibility.snapshot();
+        const axButtons = [];
+        const walkAx = (node) => {
+          if (!node) return;
+          if (node.role === 'button' && node.name) axButtons.push(node.name);
+          for (const c of node.children || []) walkAx(c);
+        };
+        walkAx(ax);
+        for (const s of structure) {
+          assert.ok(axButtons.includes(s.prevLabel), `${lang}: AX tree exposes "${s.prevLabel}"`);
+          assert.ok(axButtons.includes(s.nextLabel), `${lang}: AX tree exposes "${s.nextLabel}"`);
+          assert.ok(axButtons.includes(s.rmLabel), `${lang}: AX tree exposes "${s.rmLabel}"`);
+        }
+
+        // Single-pointer move-earlier on middle item -> reaches index 0, button disables, focus stays in item (not body).
+        await page.locator('.cr-arr-item[data-id="atlas"] .cr-arr-mv[data-move="-1"]').click();
+        const afterMoveEarlier = await page.evaluate(() => ({
+          order: [...document.querySelectorAll('.cr-arr-grid > .cr-arr-item')].map((el) => el.dataset.id),
+          stored: JSON.parse(localStorage.getItem('molastria-nav-pins') || '[]'),
+          live: document.querySelector('.cr-arr-live')?.textContent || '',
+          prevDisabled: document.querySelector('.cr-arr-item[data-id="atlas"] .cr-arr-mv[data-move="-1"]')?.disabled,
+          activeClass: document.activeElement?.className || '',
+          activeInAtlas: !!document.querySelector('.cr-arr-item[data-id="atlas"]')?.contains(document.activeElement),
+          activeIsBody: document.activeElement === document.body,
+        }));
+        assert.deepEqual(afterMoveEarlier.order, ['atlas', 'videos', 'code'], `${lang}: single-pointer move-earlier reorders DOM`);
+        assert.deepEqual(afterMoveEarlier.stored, ['atlas', 'videos', 'code'], `${lang}: single-pointer move-earlier persists to localStorage`);
+        assert.ok(afterMoveEarlier.live.includes('1') && afterMoveEarlier.live.includes('3'), `${lang}: live region announces new position`);
+        assert.equal(afterMoveEarlier.prevDisabled, true, `${lang}: atlas move-earlier disabled at index 0`);
+        assert.equal(afterMoveEarlier.activeIsBody, false, `${lang}: focus never drops to document.body at boundary`);
+        assert.equal(afterMoveEarlier.activeInAtlas, true, `${lang}: focus stays inside moved item at boundary`);
+
+        // Single-pointer move-later on first item -> moves back to index 1 and keeps focus on the enabled move-later button.
+        await page.locator('.cr-arr-item[data-id="atlas"] .cr-arr-mv[data-move="1"]').click();
+        const afterMoveLater = await page.evaluate(() => ({
+          order: [...document.querySelectorAll('.cr-arr-grid > .cr-arr-item')].map((el) => el.dataset.id),
+          activeIsNextBtn: document.activeElement === document.querySelector('.cr-arr-item[data-id="atlas"] .cr-arr-mv[data-move="1"]'),
+        }));
+        assert.deepEqual(afterMoveLater.order, ['videos', 'atlas', 'code'], `${lang}: single-pointer move-later reorders DOM`);
+        assert.equal(afterMoveLater.activeIsNextBtn, true, `${lang}: enabled move-later button retains focus`);
+
+        await runAxe(page, `Arrange modal (${lang})`, '.cr-arr-glass');
+
+        // Unpin down to 1 item -> both move buttons disabled, unpin still enabled.
+        await page.locator('.cr-arr-item[data-id="videos"] .cr-arr-x').click();
+        await page.locator('.cr-arr-item[data-id="code"] .cr-arr-x').click();
+        const singleState = await page.evaluate(() => {
+          const item = document.querySelector('.cr-arr-grid > .cr-arr-item');
+          return {
+            count: document.querySelectorAll('.cr-arr-grid > .cr-arr-item').length,
+            id: item?.dataset.id,
+            prevDisabled: item?.querySelector('.cr-arr-mv[data-move="-1"]')?.disabled,
+            nextDisabled: item?.querySelector('.cr-arr-mv[data-move="1"]')?.disabled,
+            rmDisabled: item?.querySelector('.cr-arr-x')?.disabled,
+          };
+        });
+        assert.equal(singleState.count, 1, `${lang}: 1 item remaining`);
+        assert.equal(singleState.id, 'atlas');
+        assert.equal(singleState.prevDisabled, true, `${lang}: single item move-earlier disabled`);
+        assert.equal(singleState.nextDisabled, true, `${lang}: single item move-later disabled`);
+        assert.equal(singleState.rmDisabled, false, `${lang}: single item unpin button remains enabled`);
+
+        // Unpin last item -> focus moves to first pool chip button.
+        await page.locator('.cr-arr-item[data-id="atlas"] .cr-arr-x').click();
+        const afterLastUnpin = await page.evaluate(() => ({
+          count: document.querySelectorAll('.cr-arr-grid > .cr-arr-item').length,
+          focusedPoolChip: document.activeElement === document.querySelector('.cr-arr-pool button'),
+        }));
+        assert.equal(afterLastUnpin.count, 0, `${lang}: all items unpinned`);
+        assert.equal(afterLastUnpin.focusedPoolChip, true, `${lang}: focus moves to first pool chip when last item unpinned`);
+
+        await page.locator('.cr-arr-done').click();
+        await page.locator('.cr-arr-glass').waitFor({ state: 'hidden', timeout: 5000 });
+        assert.deepEqual(errors, [], `Arrange modal (${lang}) page errors`);
+        console.log(`PASS Arrange modal sibling reorder/unpin buttons & focus (${lang})`);
       } finally {
         await ctx.close();
       }
