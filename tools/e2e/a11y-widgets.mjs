@@ -1072,6 +1072,57 @@ async function main() {
         await page.keyboard.press('Control+k');
         await page.locator('#cr-mega').waitFor({ state: 'hidden', timeout: 5000 });
 
+        // #cr-jump click toggles #cr-mega open and closed on desktop
+        await page.locator('#cr-jump').click();
+        await page.locator('#cr-mega:not([hidden])').waitFor({ state: 'visible', timeout: 5000 });
+        assert.equal(await page.getAttribute('#cr-jump', 'aria-expanded'), 'true', '#cr-jump aria-expanded="true" when open (click)');
+        assert.equal(await page.evaluate(() => document.activeElement?.matches('.cr-find input')), true, '#cr-jump click focuses search input');
+        await page.fill('#cr-mega .cr-find input', 'quantum');
+        await page.locator('#cr-jump').click();
+        await page.locator('#cr-mega').waitFor({ state: 'hidden', timeout: 5000 });
+        assert.equal(await page.getAttribute('#cr-jump', 'aria-expanded'), 'false', '#cr-jump aria-expanded="false" after second click');
+        assert.equal(await page.inputValue('#cr-mega .cr-find input'), '', '#cr-jump second click clears search input');
+        assert.equal(await page.evaluate(() => document.activeElement?.matches('.cr-find input')), false, '#cr-jump second click does not re-focus search input');
+
+        // #cr-jump Enter toggles #cr-mega open and closed on desktop
+        await page.locator('#cr-jump').focus();
+        await page.keyboard.press('Enter');
+        await page.locator('#cr-mega:not([hidden])').waitFor({ state: 'visible', timeout: 5000 });
+        assert.equal(await page.getAttribute('#cr-jump', 'aria-expanded'), 'true', '#cr-jump aria-expanded="true" when open (Enter)');
+        assert.equal(await page.evaluate(() => document.activeElement?.matches('.cr-find input')), true, '#cr-jump Enter focuses search input');
+        await page.fill('#cr-mega .cr-find input', 'spectra');
+        await page.locator('#cr-jump').focus();
+        await page.keyboard.press('Enter');
+        await page.locator('#cr-mega').waitFor({ state: 'hidden', timeout: 5000 });
+        assert.equal(await page.getAttribute('#cr-jump', 'aria-expanded'), 'false', '#cr-jump aria-expanded="false" after second Enter');
+        assert.equal(await page.inputValue('#cr-mega .cr-find input'), '', '#cr-jump second Enter clears search input');
+        assert.equal(await page.evaluate(() => document.activeElement?.matches('.cr-find input')), false, '#cr-jump second Enter does not re-focus search input');
+
+        // #cr-jump tap toggles #cr-mega open and closed on mobile
+        {
+          const mCtx = await browser.newContext({ viewport: { width: 390, height: 844 }, hasTouch: true, colorScheme: 'light' });
+          await mCtx.route(/^https?:\/\/(?!127\.0\.0\.1|localhost)/, (r) => r.abort());
+          const mPage = await mCtx.newPage();
+          const mErrors = [];
+          mPage.on('pageerror', (e) => mErrors.push(e.message));
+          try {
+            await mPage.goto(`${baseUrl}/`, { waitUntil: 'domcontentloaded' });
+            await mPage.waitForTimeout(350);
+            await mPage.locator('#cr-jump').tap();
+            await mPage.locator('#cr-mega:not([hidden])').waitFor({ state: 'visible', timeout: 5000 });
+            assert.equal(await mPage.getAttribute('#cr-jump', 'aria-expanded'), 'true', '#cr-jump mobile aria-expanded="true" when open');
+            await mPage.fill('#cr-mega .cr-find input', 'nmr');
+            await mPage.locator('#cr-jump').tap();
+            await mPage.locator('#cr-mega').waitFor({ state: 'hidden', timeout: 5000 });
+            assert.equal(await mPage.getAttribute('#cr-jump', 'aria-expanded'), 'false', '#cr-jump mobile aria-expanded="false" after second tap');
+            assert.equal(await mPage.inputValue('#cr-mega .cr-find input'), '', '#cr-jump mobile second tap clears search input');
+            assert.equal(await mPage.evaluate(() => document.activeElement?.matches('.cr-find input')), false, '#cr-jump mobile second tap does not re-focus search input');
+            assert.deepEqual(mErrors, [], '#cr-jump mobile tap toggle page errors');
+          } finally {
+            await mCtx.close();
+          }
+        }
+
         // Ctrl+K stays blocked while arrange modal is open
         await page.locator('#cr-jump').click();
         await page.locator('#cr-mega .cr-pin-t').first().waitFor({ state: 'visible', timeout: 5000 });

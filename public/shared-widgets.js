@@ -6,6 +6,7 @@
    - announce / setStatus：持久化屏幕外礼貌/紧急实时区域播报（ARIA22 / ARIA19，满足 WCAG 4.1.3 Status Messages）。
    - bindFieldError / clearFieldErrors：表单字段错误绑定 aria-invalid 与 aria-describedby（ARIA21 / ARIA1，满足 WCAG 3.3.1 Error Identification）。
    - labeledField：为表单控件提供持久可见的 <label> 并通过 for/id 绑定（WCAG 3.3.2 / H44 / G131）。
+   - preserveFocus / createFocusAnchor：在动态 innerHTML 重绘（含异步重试流程）中保留或按序恢复键盘焦点，防止焦点掉回 document.body（满足 WCAG 2.4.3 Focus Order 与 2.4.7 Focus Visible）。
    零外部依赖；按 document.documentElement.lang === 'en' 区分中英文，不依赖 i18n.js。 */
 (function () {
   'use strict';
@@ -401,6 +402,11 @@
     if (label != null) el.setAttribute('aria-label', pickLabel(label));
     if (pressed != null) el.setAttribute('aria-pressed', String(!!pressed));
     el.classList.add('mw-action');
+    for (let anc = el.parentElement || el.parentNode; anc; anc = anc.parentElement || anc.parentNode) {
+      if (typeof anc.getAttribute === 'function' && typeof anc.setAttribute === 'function' && anc.getAttribute('role') === 'img') {
+        anc.setAttribute('role', 'group');
+      }
+    }
 
     el._mwActionHandler = onActivate;
     if (!el._mwActionBound) {
@@ -501,6 +507,286 @@
     }
   }
 
+  // ── preserveFocus / createFocusAnchor ────────────────────────────────────
+  const tempFocusState = new WeakMap();
+  const NATIVELY_FOCUSABLE = new Set(['A', 'AREA', 'BUTTON', 'INPUT', 'SELECT', 'TEXTAREA', 'SUMMARY']);
+  const FOCUS_KEY_ATTRS = [
+    'data-focus-key',
+    'data-retry-rdkit',
+    'data-expand-all',
+    'data-clear-filter',
+    'data-id',
+    'data-fam',
+    'data-tab',
+    'data-step',
+    'data-demo-note',
+    'data-ai-settings',
+    'data-load-demo',
+    'name',
+  ];
+
+  function cssEscape(value) {
+    const str = String(value);
+    if (typeof CSS !== 'undefined' && typeof CSS.escape === 'function') {
+      return CSS.escape(str);
+    }
+    return str.replace(/([!"#$%&'()*+,./:;<=>?@[\\\]^`{|}~\s])/g, '\\$1');
+  }
+
+  function safeFocus(el) {
+    if (!el || typeof el.focus !== 'function') return false;
+    try {
+      el.focus({ preventScroll: true });
+    } catch {
+      try {
+        el.focus();
+      } catch {
+        return false;
+      }
+    }
+    return document.activeElement === el;
+  }
+
+  function isVisibleElement(el) {
+    if (!el || el.isConnected === false || el.hidden) return false;
+    if (typeof el.closest === 'function' && el.closest('[hidden],[inert]')) return false;
+    if (typeof window !== 'undefined' && typeof window.getComputedStyle === 'function') {
+      try {
+        const style = window.getComputedStyle(el);
+        if (style && (style.display === 'none' || style.visibility === 'hidden')) return false;
+      } catch {
+        /* ignore in detached / mock environments */
+      }
+    }
+    return true;
+  }
+
+  function isFocusableTarget(el) {
+    if (!isVisibleElement(el)) return false;
+    if (el.disabled === true || el.getAttribute?.('aria-disabled') === 'true') return false;
+    return typeof el.focus === 'function';
+  }
+
+  function isNativelyFocusable(el) {
+    if (!el) return false;
+    const tag = String(el.tagName || '').toUpperCase();
+    if (tag === 'A' || tag === 'AREA') return Boolean(el.hasAttribute?.('href'));
+    if (NATIVELY_FOCUSABLE.has(tag)) return true;
+    const ti = el.getAttribute?.('tabindex');
+    if (ti != null && Number(ti) >= 0) return true;
+    return Boolean(el.isContentEditable);
+  }
+
+  function focusWithTempTabindex(el) {
+    if (!el || !isVisibleElement(el)) return false;
+    let state = tempFocusState.get(el);
+    if (!state) {
+      const hadTabindex = Boolean(el.hasAttribute?.('tabindex'));
+      const onBlur = () => {
+        el.removeEventListener?.('blur', onBlur);
+        el.removeAttribute?.('data-mw-focus-fallback');
+        if (!hadTabindex) el.removeAttribute?.('tabindex');
+        tempFocusState.delete(el);
+      };
+      state = { hadTabindex, onBlur };
+      tempFocusState.set(el, state);
+      if (!hadTabindex) el.setAttribute?.('tabindex', '-1');
+      el.setAttribute?.('data-mw-focus-fallback', 'true');
+      el.addEventListener?.('blur', onBlur);
+    }
+    return safeFocus(el);
+  }
+
+  function defaultFocusKey(el) {
+    if (!el || el.nodeType !== 1) return null;
+    if (el.id) return `#${cssEscape(el.id)}`;
+    const tag = String(el.tagName || '').toLowerCase();
+    for (const attr of FOCUS_KEY_ATTRS) {
+      if (el.hasAttribute?.(attr)) {
+        const val = el.getAttribute(attr);
+        if (val === '' || val == null) return `[${attr}]`;
+        return `${tag}[${attr}="${cssEscape(val)}"]`;
+      }
+    }
+    if (el.attributes) {
+      for (const attr of el.attributes) {
+        if (!attr.name.startsWith('data-') || attr.name === 'data-mw-focus-fallback') continue;
+        if (attr.value === '') return `[${attr.name}]`;
+        return `${tag}[${attr.name}="${cssEscape(attr.value)}"]`;
+      }
+    }
+    return null;
+  }
+
+  function resolveFallbackCandidates(fallback, ctx) {
+    const out = [];
+    const pushItem = (item) => {
+      if (!item) return;
+      if (Array.isArray(item)) {
+        for (const sub of item) pushItem(sub);
+      } else if (typeof item === 'function') {
+        pushItem(item(ctx));
+      } else if (typeof item === 'string') {
+        const el = document.querySelector?.(item);
+        if (el) out.push(el);
+      } else if (typeof item === 'object' && typeof item.focus === 'function') {
+        out.push(item);
+      }
+    };
+    pushItem(fallback);
+    return out;
+  }
+
+  function isBodyOrNull(el) {
+    return !el || el === document.body || el === document.documentElement;
+  }
+
+  /**
+   * 为异步重绘容器创建焦点锚点（例如异步加载期间保持焦点在状态容器，失败重试后恢复到按钮；
+   * 若用户在加载期间已将焦点移到容器外其他控件，则立即解除锚点，不抢夺焦点）。
+   */
+  function createFocusAnchor(containerOrGetter) {
+    let pending = false;
+    let savedSelector = null;
+    const getContainer = () => (
+      typeof containerOrGetter === 'function' ? containerOrGetter() : containerOrGetter
+    );
+
+    const onFocusIn = (e) => {
+      if (!pending) return;
+      const container = getContainer();
+      if (!container || (e?.target && !container.contains?.(e.target))) {
+        disarm();
+      }
+    };
+
+    function disarm() {
+      pending = false;
+      savedSelector = null;
+      document.removeEventListener?.('focusin', onFocusIn, true);
+    }
+
+    function arm(selector = null) {
+      pending = true;
+      savedSelector = selector || null;
+      document.removeEventListener?.('focusin', onFocusIn, true);
+      document.addEventListener?.('focusin', onFocusIn, true);
+    }
+
+    function canReclaim(container) {
+      if (!pending) return false;
+      const host = container || getContainer();
+      const active = document.activeElement;
+      if (isBodyOrNull(active)) return true;
+      if (host && (active === host || host.contains?.(active))) return true;
+      disarm();
+      return false;
+    }
+
+    return {
+      arm,
+      disarm,
+      canReclaim,
+      isPending: () => pending,
+      getSelector: () => savedSelector,
+    };
+  }
+
+  /**
+   * 在 container 的动态重绘（如 innerHTML 替换）前后保留或按严格顺序恢复键盘焦点：
+   * 1. 容器内匹配焦点的重绘元素（调用方 selector/getKey 或属性键）；
+   * 2. 调用方提供的 fallback 目标（元素、选择器、解析函数或数组）；
+   * 3. 容器自身（临时 tabindex="-1"，失焦时自动清理）。
+   */
+  function preserveFocus(container, renderFn, options = {}) {
+    if (typeof renderFn !== 'function') return undefined;
+    if (!container) return renderFn();
+    const opts = options || {};
+    const anchor = opts.anchor || null;
+    const active = document.activeElement;
+    const hadFocusInContainer = Boolean(active && container.contains?.(active));
+    const activeIsTempFallback = Boolean(hadFocusInContainer && active === container && tempFocusState.has(container));
+    const anchorReclaim = Boolean(!hadFocusInContainer && anchor && anchor.canReclaim(container));
+    const anchorActiveOnContainer = Boolean(activeIsTempFallback && anchor && anchor.isPending());
+
+    if (!hadFocusInContainer && !anchorReclaim) {
+      return renderFn();
+    }
+
+    let key = null;
+    if (typeof opts.getKey === 'function') {
+      key = opts.getKey(active, container) || null;
+    } else if (typeof opts.selector === 'string' && opts.selector) {
+      key = opts.selector;
+    } else if (hadFocusInContainer && !activeIsTempFallback) {
+      key = defaultFocusKey(active);
+    }
+    if (!key && (anchorReclaim || anchorActiveOnContainer) && anchor) {
+      key = anchor.getSelector();
+    }
+
+    const result = renderFn();
+
+    const currentActive = document.activeElement;
+    // If renderFn() explicitly moved focus to a live interactive element outside body/container, respect it.
+    if (
+      currentActive &&
+      currentActive !== active &&
+      currentActive !== container &&
+      !isBodyOrNull(currentActive) &&
+      isFocusableTarget(currentActive)
+    ) {
+      anchor?.disarm();
+      return result;
+    }
+
+    // If the previously focused element inside container survived and is still usable (and not a temp fallback awaiting reclaim), keep it.
+    if (
+      hadFocusInContainer &&
+      !activeIsTempFallback &&
+      currentActive === active &&
+      container.contains?.(active) &&
+      isFocusableTarget(active)
+    ) {
+      return result;
+    }
+
+    // 1. Try matching re-rendered selector inside container.
+    if (key && typeof container.querySelector === 'function') {
+      try {
+        const match = container.querySelector(key);
+        if (match && isFocusableTarget(match) && safeFocus(match)) {
+          anchor?.disarm();
+          return result;
+        }
+      } catch {
+        /* ignore invalid selector */
+      }
+    }
+
+    // 2. Try caller-supplied fallback targets (element, selector, resolver function, or array).
+    const fallbackSpec = opts.fallback !== undefined ? opts.fallback : opts.fallbacks;
+    if (fallbackSpec != null) {
+      const candidates = resolveFallbackCandidates(fallbackSpec, { container, key, active });
+      for (const candidate of candidates) {
+        if (!isFocusableTarget(candidate)) continue;
+        const ok = isNativelyFocusable(candidate)
+          ? safeFocus(candidate)
+          : focusWithTempTabindex(candidate);
+        if (ok) {
+          anchor?.disarm();
+          return result;
+        }
+      }
+    }
+
+    // 3. Fall back to focusing container itself with temporary tabindex="-1".
+    if (isVisibleElement(container)) {
+      focusWithTempTabindex(container);
+    }
+    return result;
+  }
+
   window.MolAstriaWidgets = {
     fileBox,
     scrollableOutput,
@@ -511,5 +797,7 @@
     setStatus,
     bindFieldError,
     clearFieldErrors,
+    preserveFocus,
+    createFocusAnchor,
   };
 })();

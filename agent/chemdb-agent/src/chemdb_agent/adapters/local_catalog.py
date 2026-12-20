@@ -25,6 +25,7 @@ from chemdb_agent import __version__
 from chemdb_agent.schema import UnifiedRecord
 
 SHARD_DIR = "shards"
+_GET_MANY_CHUNK_SIZE = 500
 _SCHEMA = """
 CREATE TABLE IF NOT EXISTS shards (
   shard_id TEXT PRIMARY KEY, source TEXT, dataset TEXT, dataset_id TEXT, specification TEXT,
@@ -185,6 +186,46 @@ def get(root: Path, record_id: str) -> UnifiedRecord | None:
             if i == row[1]:
                 return UnifiedRecord.model_validate_json(line)
     return None
+
+
+def get_many(root: Path, record_ids: list[str]) -> dict[str, UnifiedRecord]:
+    """按 record_id 批量从本地分片读记录：单次连 SQLite 分块查索引，每个命中的分片只线性扫一遍。"""
+    if not record_ids or not (root / "catalog.sqlite").exists():
+        return {}
+    unique_ids = list(dict.fromkeys(record_ids))
+    by_shard: dict[str, list[tuple[str, int]]] = {}
+    with closing(_connect(root)) as conn:
+        for offset in range(0, len(unique_ids), _GET_MANY_CHUNK_SIZE):
+            chunk = unique_ids[offset : offset + _GET_MANY_CHUNK_SIZE]
+            placeholders = ",".join("?" for _ in chunk)
+            rows = conn.execute(
+                f"SELECT r.record_id, s.path, r.line FROM records r JOIN shards s ON s.shard_id = r.shard_id WHERE r.record_id IN ({placeholders})",
+                chunk,
+            ).fetchall()
+            for rid, rel_path, line_no in rows:
+                by_shard.setdefault(rel_path, []).append((rid, line_no))
+    if not by_shard:
+        return {}
+    out: dict[str, UnifiedRecord] = {}
+    for rel_path, entries in by_shard.items():
+        path = _resolve_shard_path(root, rel_path)
+        needed: dict[int, list[str]] = {}
+        for rid, line_no in entries:
+            if line_no >= 0:
+                needed.setdefault(line_no, []).append(rid)
+        if not needed:
+            continue
+        max_line = max(needed)
+        with open(path, encoding="utf-8") as f:
+            for i, line in enumerate(f):
+                rids = needed.get(i)
+                if rids is not None:
+                    rec = UnifiedRecord.model_validate_json(line)
+                    for rid in rids:
+                        out[rid] = rec
+                if i >= max_line:
+                    break
+    return out
 
 
 def load_dataset(root: Path, dataset: str) -> list[UnifiedRecord]:
