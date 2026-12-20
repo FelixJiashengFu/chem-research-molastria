@@ -244,6 +244,15 @@ export function verifyQuantumChemMapSplits(appDir) {
   }
 }
 
+function normalizeEol(text) {
+  const eol = text.includes('\r\n') ? '\r\n' : '\n';
+  return { text: eol === '\r\n' ? text.replace(/\r\n/g, '\n') : text, eol };
+}
+
+function restoreEol(text, eol) {
+  return eol === '\r\n' ? text.replace(/\n/g, '\r\n') : text;
+}
+
 function patchOnce(text, from, to, label) {
   if (text.includes(to)) return text;
   if (!text.includes(from)) throw new Error(`vendor-atlas: expected pattern for ${label} not found; update tools/vendor-atlas.mjs`);
@@ -272,7 +281,8 @@ splitQuantumChemMapData(out, { inPlace });
 // 1. Patch shared assets/site.css: WCAG 1.4.3 contrast tokens & WCAG 1.4.1 inline link underlines.
 {
   const cssPath = join(out, 'assets', 'site.css');
-  let css = readFileSync(cssPath, 'utf8');
+  const { text: origCss, eol } = normalizeEol(readFileSync(cssPath, 'utf8'));
+  let css = origCss;
   css = css.replace(/--muted:\s*#6b767d;/g, '--muted: #59646b;');
   css = css.replace(/--us:\s*#2a78d6;/g, '--us: #1e66c0;');
   css = css.replace(/--cn:\s*#e0542a;/g, '--cn: #c23b14;');
@@ -284,13 +294,14 @@ splitQuantumChemMapData(out, { inPlace });
   } else if (!css.includes(linkRule)) {
     css = patchOnce(css, 'a:hover { text-decoration: underline; }', `a:hover { text-decoration: underline; }\n${linkRule}`, 'site.css inline link underline');
   }
-  writeFileSync(cssPath, css);
+  if (css !== origCss) writeFileSync(cssPath, restoreEol(css, eol));
 }
 
 // 2. Patch assets/nav.js: contrast fallback + WCAG 2.5.7 keyboard & single-pointer reordering in sortable().
 {
   const navPath = join(out, 'assets', 'nav.js');
-  let nav = readFileSync(navPath, 'utf8');
+  const { text: origNav, eol } = normalizeEol(readFileSync(navPath, 'utf8'));
+  let nav = origNav;
   nav = nav.replace(/#6b767d/g, '#59646b');
 
   // Add keyboard arrow reordering (Alt+ArrowUp/Down/Left/Right) inside sortable()
@@ -368,7 +379,7 @@ splitQuantumChemMapData(out, { inPlace });
     });`;
   nav = patchOnce(nav, oldPopClick, newPopClick, 'nav.js schoolPanel move handler');
 
-  writeFileSync(navPath, nav);
+  if (nav !== origNav) writeFileSync(navPath, restoreEol(nav, eol));
 }
 
 // 2b. Copy shared hover-optimized Sigma reducer helper into assets/school-graph.js.
@@ -385,7 +396,8 @@ const walk = (dir) => {
     const p = join(dir, e.name);
     if (e.isDirectory()) walk(p);
     else if (e.name.endsWith('.html')) {
-      let html = readFileSync(p, 'utf8');
+      const pNorm = p.split(sep).join('/');
+      const { text: html, eol } = normalizeEol(readFileSync(p, 'utf8'));
       let next = html;
       if (!/^\s*<!doctype\s+html>/i.test(next)) next = `<!doctype html>\n<html lang="zh-CN">\n${next}`;
       else if (!/<html\b[^>]*\blang\s*=/i.test(next)) next = next.replace(/<html\b([^>]*)>/i, '<html lang="zh-CN"$1>');
@@ -393,12 +405,12 @@ const walk = (dir) => {
 
       // The map filters need a full-size checkbox even on systems with compact native controls,
       // and select(n, fly) loads professor detail shards on demand.
-      if (p.endsWith('-quantum-chem-map/index.html')) {
-        next = patchQuantumChemMapHtml(next, p);
+      if (pNorm.endsWith('-quantum-chem-map/index.html')) {
+        next = patchQuantumChemMapHtml(next, pNorm);
       }
 
       // School pages (all 33): select#colorBy label, checkbox 24x24 target size, focusable scrollable <aside>, #q aria-label,
-      // and shared hover-optimized Sigma reducer helper (assets/school-graph.js).
+      // shared hover-optimized Sigma reducer helper (assets/school-graph.js), and deferred data/profs.json loading on professor click.
       if (next.includes('id="colorBy"')) {
         schoolPages++;
         const relPath = relative(out, p).split(sep).join('/');
@@ -446,8 +458,8 @@ const walk = (dir) => {
         );
         next = patchOnce(
           next,
-          'state.hover = null; state.sel = null;\n  renderer = new Sigma(graph, $("#graph"), {',
-          'state.hover = null; state.sel = null;\n  graphCtrl.setGraph(graph);\n  renderer = new Sigma(graph, $("#graph"), {',
+          '  renderer = new Sigma(graph, $("#graph"), {',
+          '  graphCtrl.setGraph(graph);\n  renderer = new Sigma(graph, $("#graph"), {',
           `${relPath} graphCtrl setGraph`,
         );
         const oldReducers = `    nodeReducer: (n, a) => {
@@ -488,10 +500,84 @@ const walk = (dir) => {
           'graphCtrl.setSelection(n); if (zoom) focusNode(n);',
           `${relPath} select state update`,
         );
+
+        // Defer data/profs.json fetch until a professor detail card is opened.
+        next = patchOnce(
+          next,
+          '  state.hover = null; state.sel = null;',
+          '  state.hover = null; state.sel = null; detailSeq++;',
+          `${relPath} loadNet detailSeq reset`,
+        );
+        next = patchOnce(
+          next,
+          'function select(n, zoom){\n  if (!graph.hasNode(n)) { showProf(n); return; }',
+          'function select(n, zoom){\n  detailSeq++;\n  if (!graph.hasNode(n)) { showProf(n); return; }',
+          `${relPath} select detailSeq increment`,
+        );
+        next = patchOnce(
+          next,
+          'function profLink(id){ const p = profs[id]; if (!p) return esc(id); return `<span class="link" data-p="${id}">${esc(p.name)}</span> <span class="dot" style="background:${DEPT[p.dept][1]}"></span>`; }',
+          `let profsLoaded = false, profsPromise = null, detailSeq = 0;
+function ensureProfs(){
+  if (profsLoaded) return Promise.resolve(profs);
+  if (!profsPromise) {
+    profsPromise = fetch("data/profs.json").then(r => {
+      if (!r.ok) throw new Error("HTTP " + r.status);
+      return r.json();
+    }).then(pr => {
+      profs = pr;
+      profsLoaded = true;
+      return profs;
+    }).catch(err => {
+      profsPromise = null;
+      throw err;
+    });
+  }
+  return profsPromise;
+}
+function profLink(id){
+  const p = profs[id];
+  if (p) return \`<span class="link" data-p="\${esc(id)}">\${esc(p.name)}</span> <span class="dot" style="background:\${(DEPT[p.dept] && DEPT[p.dept][1]) || "#999"}"></span>\`;
+  if (graph && graph.hasNode(id)) {
+    const a = graph.getNodeAttributes(id);
+    const col = (DEPT[a.dept] && DEPT[a.dept][1]) || a.color || "#999";
+    return \`<span class="link" data-p="\${esc(id)}">\${esc(a.label || id)}</span> <span class="dot" style="background:\${col}"></span>\`;
+  }
+  return esc(id);
+}`,
+          `${relPath} ensureProfs and profLink fallback`,
+        );
+        next = patchOnce(
+          next,
+          'function showProf(id){\n  const p = profs[id]; if (!p) return;',
+          `async function showProf(id){
+  const tok = ++detailSeq;
+  let p = profs[id];
+  if (!p && !profsLoaded) {
+    const lbl = graph && graph.hasNode(id) ? graph.getNodeAttribute(id, "label") : "";
+    $("#detail").innerHTML = \`\${lbl ? \`<h2>\${esc(lbl)}</h2>\` : ""}<p class="meta">正在加载教授详情…</p>\`;
+    try {
+      await ensureProfs();
+    } catch (e) {
+      if (tok === detailSeq) $("#detail").innerHTML = \`\${lbl ? \`<h2>\${esc(lbl)}</h2>\` : ""}<p class="meta">教授详情加载失败，请重试。</p>\`;
+      return;
+    }
+    if (tok !== detailSeq) return;
+    p = profs[id];
+  }
+  if (!p) return;`,
+          `${relPath} async showProf`,
+        );
+        next = patchOnce(
+          next,
+          '(async () => {\n  const [idx, pr] = await Promise.all([fetch("data/index.json").then(r => r.json()), fetch("data/profs.json").then(r => r.json())]);\n  profs = pr;',
+          '(async () => {\n  const idx = await fetch("data/index.json").then(r => r.json());',
+          `${relPath} startup IIFE defer profs.json`,
+        );
       }
 
       // top20 & cn-top20: raise .pc .rk and .dh .big contrast from var(--line) to var(--muted).
-      if (p.endsWith('/top20/index.html') || p.endsWith('/cn-top20/index.html')) {
+      if (pNorm.endsWith('/top20/index.html') || pNorm.endsWith('/cn-top20/index.html')) {
         next = next.replace(
           '.pc .rk { position: absolute; top: 12px; right: 14px; font: 900 26px var(--display); color: var(--line); }',
           '.pc .rk { position: absolute; top: 12px; right: 14px; font: 900 26px var(--display); color: var(--muted); }',
@@ -503,7 +589,7 @@ const walk = (dir) => {
       }
 
       // na-companies: native <button type="button"> inside sortable <th> with aria-sort synchronization.
-      if (p.endsWith('/na-companies/index.html')) {
+      if (pNorm.endsWith('/na-companies/index.html')) {
         const oldThCss = 'table.sortable th{cursor:pointer} table.sortable th:hover{color:var(--accent)}';
         const newThCss = 'table.sortable th{padding:0} table.sortable th button.th-sort{all:unset;box-sizing:border-box;display:inline-flex;align-items:center;gap:4px;width:100%;padding:8px 12px;cursor:pointer;color:inherit;font:inherit;text-align:inherit} table.sortable th.n button.th-sort{justify-content:flex-end} table.sortable th button.th-sort:hover{color:var(--accent)} table.sortable th button.th-sort:focus-visible{outline:2px solid var(--accent);outline-offset:-2px}';
         next = patchOnce(next, oldThCss, newThCss, 'na-companies th-sort CSS');
@@ -540,7 +626,7 @@ const walk = (dir) => {
         next = patchOnce(next, oldSortJs, newSortJs, 'na-companies sortable button JS');
       }
 
-      if (next !== html) writeFileSync(p, next);
+      if (next !== html) writeFileSync(p, restoreEol(next, eol));
       pages++;
     }
   }
@@ -597,6 +683,18 @@ function verifyAtlasA11y() {
     }
     if (html.includes('graph.areNeighbors(') || html.includes('graph.extremities(')) {
       throw new Error(`vendor-atlas: uncached reducer lookup still present in ${rel}`);
+    }
+    const bootIdx = html.indexOf('(async () => {');
+    const bootEnd = bootIdx >= 0 ? html.indexOf('})();', bootIdx) : -1;
+    if (bootIdx < 0 || bootEnd < 0) {
+      throw new Error(`vendor-atlas: missing startup IIFE in ${rel}`);
+    }
+    const boot = html.slice(bootIdx, bootEnd);
+    if (boot.includes('profs.json')) {
+      throw new Error(`vendor-atlas: startup IIFE still fetches data/profs.json in ${rel}`);
+    }
+    if (!html.includes('function ensureProfs()') || !html.includes('async function showProf(id)') || !html.includes('graph.getNodeAttributes(id)')) {
+      throw new Error(`vendor-atlas: missing deferred profs.json loader or profLink fallback in ${rel}`);
     }
   }
   verifyQuantumChemMapSplits(out);
