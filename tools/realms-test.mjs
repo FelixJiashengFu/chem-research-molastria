@@ -139,7 +139,7 @@ test('double pendulum: two starts 1e-6 rad apart separate exponentially, then sa
   assert.deepEqual([...PM.positions([0, 0], { l1: 1, l2: 2 })], [0, -1, 0, -3], 'hanging straight down');
 });
 
-test('accessibility: #pr-graph uses role="group" and canvasControls upgrades role="img" when focusable descendants exist', () => {
+test('accessibility: #pr-graph uses role="group" and canvasControls upgrades role="img" to group or application', () => {
   const html = readFileSync(new URL('../public/physics-realms/index.html', import.meta.url), 'utf8');
   const graphTag = html.match(/<svg\b[^>]*\bid=["']pr-graph["'][^>]*>/i)?.[0];
   assert.ok(graphTag, '#pr-graph SVG tag exists in public/physics-realms/index.html');
@@ -198,10 +198,10 @@ test('accessibility: #pr-graph uses role="group" and canvasControls upgrades rol
   canvasControls(interactiveSvg, { onLeft: () => {} });
   assert.equal(interactiveSvg.getAttribute('role'), 'group', 'upgrades role="img" to role="group" for focusable descendants');
 
-  // Static canvas with role="img" and no focusable children retains role="img".
-  const staticCanvas = makeEl('canvas', { attrs: { role: 'img' }, hasFocusable: false });
-  canvasControls(staticCanvas, { onLeft: () => {} });
-  assert.equal(staticCanvas.getAttribute('role'), 'img', 'preserves role="img" when there are no focusable descendants');
+  // Interactive canvas with role="img" and no focusable children is upgraded to role="application".
+  const interactiveCanvas = makeEl('canvas', { attrs: { role: 'img' }, hasFocusable: false });
+  canvasControls(interactiveCanvas, { onLeft: () => {} });
+  assert.equal(interactiveCanvas.getAttribute('role'), 'application', 'upgrades interactive role="img" canvas without focusable descendants to role="application"');
 
   // Explicit role option is always applied.
   const explicitSvg = makeEl('svg', { attrs: { role: 'img' }, hasFocusable: false });

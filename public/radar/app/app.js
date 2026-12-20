@@ -56,6 +56,12 @@ function toast(msg, err = false) {
   const el = document.createElement("div");
   el.className = "toast" + (err ? " err" : "");
   el.textContent = msg;
+  if (window.MolAstriaWidgets?.announce) {
+    window.MolAstriaWidgets.announce(msg, err ? "assertive" : "polite");
+  } else {
+    el.setAttribute?.("role", err ? "alert" : "status");
+    el.setAttribute?.("aria-live", err ? "assertive" : "polite");
+  }
   $("#toasts").append(el);
   setTimeout(() => el.remove(), err ? 6500 : 3200);
 }

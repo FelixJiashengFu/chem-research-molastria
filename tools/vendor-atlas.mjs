@@ -7,7 +7,7 @@
 // MolAstria page around it: it takes the light/dark choice from the outer page and hides its own switch.
 // Every copied page gets <meta name="robots" content="noindex"> (the outer page carries the SEO head).
 import { cpSync, mkdirSync, rmSync, readFileSync, writeFileSync, readdirSync, statSync, existsSync } from 'node:fs';
-import { join, resolve } from 'node:path';
+import { join, relative, resolve, sep } from 'node:path';
 import { fileURLToPath } from 'node:url';
 import { execFileSync } from 'node:child_process';
 
@@ -371,9 +371,15 @@ splitQuantumChemMapData(out, { inPlace });
   writeFileSync(navPath, nav);
 }
 
+// 2b. Copy shared hover-optimized Sigma reducer helper into assets/school-graph.js.
+const schoolGraphSrc = join(repo, 'tools', 'atlas-school-graph.js');
+const schoolGraphDst = join(out, 'assets', 'school-graph.js');
+cpSync(schoolGraphSrc, schoolGraphDst);
+
 // 3. Walk all HTML pages: doctype/lang/robots + school pages + top20/cn-top20 + na-companies.
 let pages = 0;
 let schoolPages = 0;
+const schoolPageFiles = [];
 const walk = (dir) => {
   for (const e of readdirSync(dir, { withFileTypes: true })) {
     const p = join(dir, e.name);
@@ -391,9 +397,14 @@ const walk = (dir) => {
         next = patchQuantumChemMapHtml(next, p);
       }
 
-      // School pages (all 33): select#colorBy label, checkbox 24x24 target size, focusable scrollable <aside>, #q aria-label.
+      // School pages (all 33): select#colorBy label, checkbox 24x24 target size, focusable scrollable <aside>, #q aria-label,
+      // and shared hover-optimized Sigma reducer helper (assets/school-graph.js).
       if (next.includes('id="colorBy"')) {
         schoolPages++;
+        const relPath = relative(out, p).split(sep).join('/');
+        const assetPrefix = relPath.startsWith('schools/') ? '../../assets/' : '../assets/';
+        schoolPageFiles.push({ path: p, rel: relPath, assetPrefix });
+
         next = next.replace(
           '<h3>着色</h3>\n    <select id="colorBy">',
           '<h3><label for="colorBy">着色</label></h3>\n    <select id="colorBy" aria-label="着色方式">',
@@ -408,6 +419,75 @@ const walk = (dir) => {
         );
         next = next.replace('<aside>', '<aside tabindex="0" aria-label="筛选面板">');
         next = next.replace('<aside class="right">', '<aside class="right" tabindex="0" aria-label="节点详情">');
+
+        next = patchOnce(
+          next,
+          '<script src="vendor/sigma.min.js"></script>',
+          `<script src="vendor/sigma.min.js"></script>\n<script src="${assetPrefix}school-graph.js"></script>`,
+          `${relPath} school-graph.js script tag`,
+        );
+        next = patchOnce(
+          next,
+          'el.querySelectorAll("input").forEach(i => i.onchange = () => { i.checked ? set.add(i.dataset.k) : set.delete(i.dataset.k); refresh(); });',
+          'el.querySelectorAll("input").forEach(i => i.onchange = () => { i.checked ? set.add(i.dataset.k) : set.delete(i.dataset.k); graphCtrl.updateFilters(); });',
+          `${relPath} filter onchange cache rebuild`,
+        );
+        next = patchOnce(
+          next,
+          'function refresh(){ if (renderer) renderer.refresh(); }',
+          'const graphCtrl = createSchoolGraph({state, visible, nodeColor});\nfunction refresh(){ graphCtrl.refresh(); }',
+          `${relPath} graphCtrl initialization`,
+        );
+        next = patchOnce(
+          next,
+          'if (renderer) { renderer.kill(); renderer = null; }',
+          'if (renderer) { graphCtrl.detach(); renderer.kill(); renderer = null; }',
+          `${relPath} graphCtrl detach on kill`,
+        );
+        next = patchOnce(
+          next,
+          'state.hover = null; state.sel = null;\n  renderer = new Sigma(graph, $("#graph"), {',
+          'state.hover = null; state.sel = null;\n  graphCtrl.setGraph(graph);\n  renderer = new Sigma(graph, $("#graph"), {',
+          `${relPath} graphCtrl setGraph`,
+        );
+        const oldReducers = `    nodeReducer: (n, a) => {
+      const r = {...a, color: nodeColor(a)};
+      if (!visible(n, a)) { r.hidden = true; return r; }
+      const focus = state.hover || state.sel;
+      if (focus && n !== focus && !graph.areNeighbors(n, focus)) { r.color = "#cbd5e166"; r.label = ""; r.zIndex = 0; }
+      else if (focus) { r.zIndex = 2; r.forceLabel = a.kind !== "paper" || n === focus; }
+      if (n === state.sel) { r.highlighted = true; }
+      return r;
+    },
+    edgeReducer: (e, a) => {
+      const r = {...a};
+      const [s, t] = graph.extremities(e);
+      if (!state.ekind.has(a.kind) || !visible(s, graph.getNodeAttributes(s)) || !visible(t, graph.getNodeAttributes(t))) { r.hidden = true; return r; }
+      const focus = state.hover || state.sel;
+      if (focus && s !== focus && t !== focus) r.hidden = true;
+      else if (focus) r.size = (a.size||0.5) * 1.6;
+      return r;
+    }
+  });
+  renderer.on("enterNode", ({node}) => { state.hover = node; refresh(); });
+  renderer.on("leaveNode", () => { state.hover = null; refresh(); });
+  renderer.on("clickNode", ({node}) => select(node));
+  renderer.on("clickStage", () => { state.sel = null; refresh(); });`;
+        const newReducers = `    nodeReducer: graphCtrl.nodeReducer,
+    edgeReducer: graphCtrl.edgeReducer
+  });
+  graphCtrl.setRenderer(renderer);
+  renderer.on("enterNode", ({node}) => { graphCtrl.setHover(node); });
+  renderer.on("leaveNode", () => { graphCtrl.setHover(null); });
+  renderer.on("clickNode", ({node}) => select(node));
+  renderer.on("clickStage", () => { graphCtrl.setSelection(null); });`;
+        next = patchOnce(next, oldReducers, newReducers, `${relPath} Sigma reducers and hover handlers`);
+        next = patchOnce(
+          next,
+          'state.sel = n; refresh(); if (zoom) focusNode(n);',
+          'graphCtrl.setSelection(n); if (zoom) focusNode(n);',
+          `${relPath} select state update`,
+        );
       }
 
       // top20 & cn-top20: raise .pc .rk and .dh .big contrast from var(--line) to var(--muted).
@@ -494,8 +574,30 @@ function verifyAtlasA11y() {
   if (!uoft.includes('<label for="colorBy">') || !uoft.includes('min-width:24px;min-height:24px')) {
     throw new Error('vendor-atlas: missing school page label or 24px target size in uoft/index.html');
   }
-  if (schoolPages < 33) {
+  if (!existsSync(schoolGraphDst) || readFileSync(schoolGraphDst, 'utf8') !== readFileSync(schoolGraphSrc, 'utf8')) {
+    throw new Error('vendor-atlas: assets/school-graph.js is missing or out of sync with tools/atlas-school-graph.js');
+  }
+  if (schoolPages < 33 || schoolPageFiles.length < 33) {
     throw new Error(`vendor-atlas: expected at least 33 school pages, found ${schoolPages}`);
+  }
+  for (const { path: pagePath, rel, assetPrefix } of schoolPageFiles) {
+    const html = readFileSync(pagePath, 'utf8');
+    const expectedScript = `<script src="${assetPrefix}school-graph.js"></script>`;
+    if (!html.includes(expectedScript)) {
+      throw new Error(`vendor-atlas: missing ${expectedScript} in ${rel}`);
+    }
+    if (
+      !html.includes('createSchoolGraph({state, visible, nodeColor})') ||
+      !html.includes('nodeReducer: graphCtrl.nodeReducer') ||
+      !html.includes('edgeReducer: graphCtrl.edgeReducer') ||
+      !html.includes('graphCtrl.setHover(') ||
+      !html.includes('graphCtrl.updateFilters()')
+    ) {
+      throw new Error(`vendor-atlas: incomplete school-graph.js wiring in ${rel}`);
+    }
+    if (html.includes('graph.areNeighbors(') || html.includes('graph.extremities(')) {
+      throw new Error(`vendor-atlas: uncached reducer lookup still present in ${rel}`);
+    }
   }
   verifyQuantumChemMapSplits(out);
 }

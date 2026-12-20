@@ -143,6 +143,7 @@
     const { h, L, T, P, AU, btn, field, sel, card, status } = A;
     const files = {}; // 名字 → 文字或 Uint8Array
     let pdf = null;
+    let onlineCtl = null;
     const fileList = h('div', { class: 'po-files' });
     const fst = h('p', { class: 'po-status', 'aria-live': 'polite' });
     const mainSel = h('select', { 'aria-label': L('主文档', 'Main document') });
@@ -184,6 +185,8 @@
     const out = h('div', {});
     const section = (title, ...kids) => h('div', { class: 'po-card' }, h('h2', { class: 'po-h2', text: title }), ...kids);
     async function runAll() {
+      onlineCtl?.abort();
+      onlineCtl = null;
       const { name, tex } = merged();
       out.replaceChildren();
       if (!tex.trim()) { const errEl = h('p', { class: 'po-status' }); out.append(errEl); status(errEl, L('先放进 .tex 文件，或者贴上 main.tex。', 'Add a .tex file or paste main.tex first.'), 'bad'); return; }
@@ -219,33 +222,62 @@
       }
     }
     async function checkOnline(tex, bib, box) {
+      onlineCtl?.abort();
+      const ctl = new AbortController();
+      onlineCtl = ctl;
+      const { signal } = ctl;
       const entries = Object.entries(P.parseBib(bib));
-      const cited = new Set(P.citedKeys(tex).keys.map((k) => k.toLowerCase()));
-      const list = entries.filter(([k]) => cited.has(k.toLowerCase()) || P.citedKeys(tex).star).slice(0, 120);
+      const ck = P.citedKeys(tex);
+      const cited = new Set(ck.keys.map((k) => k.toLowerCase()));
+      const list = entries.filter(([k]) => cited.has(k.toLowerCase()) || ck.star).slice(0, 120);
       const prog = h('p', { class: 'po-status', 'aria-live': 'polite' });
       const tbody = h('tbody', {});
       box.replaceChildren(prog, h('div', { class: 'po-table' }, h('table', {}, h('thead', {}, h('tr', {}, ['key', L('结论', 'Verdict'), L('说明', 'Notes')].map((x) => h('th', { text: x })))), tbody)));
       const WHERE = ['Crossref', 'OpenAlex', 'Semantic Scholar'];
       const VERD = { verified: ['对得上', 'verified', 'ok'], fix: ['要改', 'fix', 'warn'], mismatch: ['只找到相近的', 'similar only', 'warn'], not_found: ['没找到', 'not found', 'fail'], error: ['没查成', 'error', 'warn'], skipped: ['跳过', 'skipped', 'warn'] };
-      let done = 0;
-      for (const [key, f] of list) {
-        status(prog, L(`核对中 ${done}/${list.length}…（Crossref、OpenAlex、Semantic Scholar 逐条问，比较慢）`, `Checking ${done}/${list.length}… (asking Crossref, OpenAlex and Semantic Scholar one by one)`));
-        const title = P.cleanLatexText(f.title || ''), doi = String(f.doi || '').trim().replace(/^https?:\/\/(dx\.)?doi\.org\//i, '');
-        const cands = [], fails = [];
-        const take = async (label, fn) => { try { for (const c of await fn()) cands.push({ ...c, source: label }); } catch (e) { fails.push(`${label}: ${e?.message || e}`); } };
-        if (doi) await take('Crossref', async () => { const r = await fetch(`https://api.crossref.org/works/${encodeURIComponent(doi)}`, { referrerPolicy: 'no-referrer', credentials: 'omit' }); if (r.status === 404) return []; if (!r.ok) throw new Error(`HTTP ${r.status}`); return P.normalize('crossref', await r.json()).map((x) => ({ ...x, viaDoi: true })); });
-        if (title) {
-          await take('Crossref', () => A.search('crossref', title, 3, ''));
-          await take('OpenAlex', () => A.search('openalex', title, 3, ''));
-          if (!cands.some((c) => P.similarity(c.title, title) >= 0.9)) await take('Semantic Scholar', async () => { const hit = await A.lookup(title, ''); return hit ? [hit] : []; });
-        }
-        const res = P.judgeEntry(key, f, cands, fails, WHERE);
-        const v = VERD[res.status] || [res.status, res.status, 'warn'];
-        tbody.append(h('tr', {}, h('td', { class: 'mono', text: key }), h('td', {}, A.tag(L(v[0], v[1]), v[2])),
-          h('td', {}, [...res.notes, ...res.suggestions].map((n) => h('div', { text: T(n) })), res.found?.url ? A.extLink(res.found.url, res.found.title.slice(0, 80)) : null)));
-        done++;
+      const rows = new Array(list.length);
+      let done = 0, nextRow = 0;
+      const updateProg = () => status(prog, L(`核对中 ${done}/${list.length}…（并行核对 Crossref、OpenAlex、Semantic Scholar）`, `Checking ${done}/${list.length}… (checking Crossref, OpenAlex and Semantic Scholar in parallel)`));
+      if (list.length) updateProg();
+      try {
+        await A.W.pool(list, 5, async ([key, f], idx) => {
+          const title = P.cleanLatexText(f.title || ''), doi = String(f.doi || '').trim().replace(/^https?:\/\/(dx\.)?doi\.org\//i, '');
+          const cands = [], fails = [];
+          const take = async (label, fn) => {
+            try { for (const c of await fn()) cands.push({ ...c, source: label }); }
+            catch (e) { if (e?.name === 'AbortError' || signal.aborted) throw e; fails.push(`${label}: ${e?.message || e}`); }
+          };
+          if (doi) await take('Crossref', async () => {
+            const d = await A.scholarFetch('crossref', `https://api.crossref.org/works/${encodeURIComponent(doi)}`, signal);
+            return d ? P.normalize('crossref', d).map((x) => ({ ...x, viaDoi: true })) : [];
+          });
+          const doiVerified = cands.some((c) => c.viaDoi && P.similarity(c.title, title) >= 0.9);
+          if (title && !doiVerified) {
+            await Promise.all([
+              take('Crossref', () => A.search('crossref', title, 3, '', signal)),
+              take('OpenAlex', () => A.search('openalex', title, 3, '', signal)),
+            ]);
+            if (!cands.some((c) => P.similarity(c.title, title) >= 0.9)) {
+              await take('Semantic Scholar', async () => { const hit = await A.matchS2(title, signal); return hit ? [hit] : []; });
+            }
+          }
+          if (signal.aborted || onlineCtl !== ctl) return;
+          const res = P.judgeEntry(key, f, cands, fails, WHERE);
+          const v = VERD[res.status] || [res.status, res.status, 'warn'];
+          rows[idx] = h('tr', {}, h('td', { class: 'mono', text: key }), h('td', {}, A.tag(L(v[0], v[1]), v[2])),
+            h('td', {}, [...res.notes, ...res.suggestions].map((n) => h('div', { text: T(n) })), res.found?.url ? A.extLink(res.found.url, res.found.title.slice(0, 80)) : null));
+          done++;
+          while (nextRow < rows.length && rows[nextRow]) tbody.append(rows[nextRow++]);
+          updateProg();
+        }, signal);
+        if (signal.aborted || onlineCtl !== ctl) return;
+        status(prog, L(`核对完 ${list.length} 条${entries.length > list.length ? `（只核对被引用的${list.length >= 120 ? '前 120 条' : ''}）` : ''}。“没找到”不一定是编的（书、学位论文、很新的文章常查不到），但要人工看一眼。`, `Checked ${list.length}${entries.length > list.length ? ' (cited entries only)' : ''}. “Not found” is not proof of a made-up reference (books, theses and very new papers are often missing), but look at it by hand.`));
+      } catch (e) {
+        if (e?.name === 'AbortError' || signal.aborted) return;
+        throw e;
+      } finally {
+        if (onlineCtl === ctl) onlineCtl = null;
       }
-      status(prog, L(`核对完 ${list.length} 条${entries.length > list.length ? `（只核对被引用的${list.length >= 120 ? '前 120 条' : ''}）` : ''}。“没找到”不一定是编的（书、学位论文、很新的文章常查不到），但要人工看一眼。`, `Checked ${list.length}${entries.length > list.length ? ' (cited entries only)' : ''}. “Not found” is not proof of a made-up reference (books, theses and very new papers are often missing), but look at it by hand.`));
     }
     // arXiv 打包
     const mergeChk = A.check(L('把 \\input 的文件并进主文档', 'Merge \\input files into the main document'), false, () => {});
