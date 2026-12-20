@@ -45,6 +45,30 @@
     else el.removeAttribute('aria-describedby');
   }
 
+  function escHtml(v) {
+    return String(v ?? '').replace(/[&<>"']/g, (c) => ({
+      '&': '&amp;',
+      '<': '&lt;',
+      '>': '&gt;',
+      '"': '&quot;',
+      "'": '&#39;',
+    }[c]));
+  }
+
+  function mergeTokenAttr(el, attrName, tokens) {
+    const list = (Array.isArray(tokens) ? tokens : String(tokens || '').split(/\s+/))
+      .map((s) => String(s || '').trim())
+      .filter(Boolean);
+    if (!list.length) return;
+    const cur = String(el.getAttribute(attrName) || '')
+      .split(/\s+/)
+      .filter(Boolean);
+    for (const tok of list) {
+      if (!cur.includes(tok)) cur.push(tok);
+    }
+    el.setAttribute(attrName, cur.join(' '));
+  }
+
   /**
    * 为控件包裹持久可见的 <label> 并显式建立 for/id 关联（WCAG H44 / G131）。
    * 可选 hint 会在控件下方渲染提示并追加到 aria-describedby。
@@ -53,10 +77,11 @@
     if (!control) return null;
     const ctlId = control.id || id || nextId('mw-field');
     if (!control.id) control.id = ctlId;
-    const kids = [h('span', { class: 'mw-field-label', text: label || '' }), control];
-    if (hint) {
+    const kids = [h('span', { class: 'mw-field-label', text: pickLabel(label, '') }), control];
+    const hintText = pickLabel(hint, '');
+    if (hintText) {
       const hid = hintId || `${ctlId}-hint`;
-      kids.push(h('small', { class: 'mw-field-hint', id: hid, text: hint }));
+      kids.push(h('small', { class: 'mw-field-hint', id: hid, text: hintText }));
       const tokens = describedByTokens(control);
       if (!tokens.includes(hid)) {
         tokens.push(hid);
@@ -64,6 +89,200 @@
       }
     }
     return h('label', { class: className || null, for: ctlId }, ...kids);
+  }
+
+  /**
+   * 为已存在的表单控件（如表格单元格内或行内输入框）绑定可访问名称和说明（WCAG ARIA14 / ARIA16）。
+   */
+  function labelInput(control, { label, labelledBy, describedBy, id } = {}) {
+    if (!control) return null;
+    if (id && !control.id) control.id = id;
+    if (labelledBy) {
+      const ids = (Array.isArray(labelledBy) ? labelledBy : String(labelledBy).split(/\s+/))
+        .map((s) => String(s || '').trim())
+        .filter(Boolean);
+      if (ids.length) control.setAttribute('aria-labelledby', ids.join(' '));
+    } else if (label != null) {
+      const text = pickLabel(label, '').trim();
+      if (text) control.setAttribute('aria-label', text);
+    }
+    if (describedBy) mergeTokenAttr(control, 'aria-describedby', describedBy);
+    return control;
+  }
+
+  /**
+   * 为紧凑行内表单控件生成 <label> 包裹器（WCAG H44 / G131）。
+   */
+  function inlineField({
+    label,
+    control,
+    id,
+    before = '',
+    after = '',
+    labelHidden = false,
+    className = 'mw-inline-field',
+  } = {}) {
+    if (!control) return null;
+    const ctlId = control.id || id || nextId('mw-inline');
+    if (!control.id) control.id = ctlId;
+    const kids = [];
+    const labelText = pickLabel(label, '');
+    if (labelText) {
+      kids.push(h('span', { class: labelHidden ? 'sr-only' : 'mw-inline-label', text: labelText }));
+    }
+    const beforeText = pickLabel(before, '');
+    if (beforeText) kids.push(beforeText);
+    kids.push(control);
+    const afterText = pickLabel(after, '');
+    if (afterText) kids.push(afterText);
+    return h('label', { class: className || null, for: ctlId }, ...kids);
+  }
+
+  /**
+   * 为数据表 <tbody> 内的输入框/选择框自动关联同行任务名与同列表头（WCAG ARIA16）。
+   */
+  function labelTableInputs(tableEl, {
+    prefix = 'mw-tbl',
+    rowSelector = '[data-row-label], th[scope="row"]',
+  } = {}) {
+    if (!tableEl || typeof tableEl.querySelectorAll !== 'function') return [];
+    const headers = [...tableEl.querySelectorAll('thead th')];
+    const basePrefix = tableEl.id ? `${tableEl.id}-a11y` : nextId(prefix);
+    headers.forEach((th, idx) => {
+      if (!th.id) th.id = `${basePrefix}-col-${idx}`;
+    });
+    const labeled = [];
+    const rows = [...tableEl.querySelectorAll('tbody tr')];
+    rows.forEach((tr, rIdx) => {
+      const cells = tr.cells ? [...tr.cells] : [...tr.querySelectorAll('th, td')];
+      if (!cells.length) return;
+      const rowLabelEl = tr.querySelector(rowSelector) || cells[0];
+      if (rowLabelEl && !rowLabelEl.id) rowLabelEl.id = `${basePrefix}-row-${rIdx}`;
+      cells.forEach((cell, cIdx) => {
+        const controls = [...cell.querySelectorAll('input, select, textarea')];
+        if (!controls.length) return;
+        const colEl = headers[cIdx];
+        const ids = [];
+        if (rowLabelEl?.id) ids.push(rowLabelEl.id);
+        if (colEl?.id && colEl !== rowLabelEl) ids.push(colEl.id);
+        for (const ctl of controls) {
+          if (ctl.type === 'hidden') continue;
+          if (ids.length) {
+            labelInput(ctl, { labelledBy: ids });
+            labeled.push(ctl);
+          }
+        }
+      });
+    });
+    return labeled;
+  }
+
+  /**
+   * 构建可访问单选按钮组 DOM（WCAG H71 <fieldset>/<legend> 或 ARIA17 role="radiogroup"）。
+   */
+  function radioGroup({
+    name,
+    legend,
+    labelledBy,
+    options = [],
+    value,
+    className = '',
+    legendClass = '',
+    legendHidden = false,
+    inline = false,
+    as = 'fieldset',
+    attrs,
+    onChange,
+  } = {}) {
+    const groupName = name || nextId('mw-radio');
+    const classes = ['mw-radiogroup', inline ? 'mw-radiogroup-inline' : '', className].filter(Boolean).join(' ');
+    const legendText = pickLabel(legend, '');
+    const useFieldset = as !== 'div';
+    const rootAttrs = { class: classes, ...(attrs || {}) };
+    if (!useFieldset) {
+      rootAttrs.role = 'radiogroup';
+      if (labelledBy) rootAttrs['aria-labelledby'] = Array.isArray(labelledBy) ? labelledBy.join(' ') : String(labelledBy);
+      else if (legendText) rootAttrs['aria-label'] = legendText;
+    }
+    const groupEl = h(useFieldset ? 'fieldset' : 'div', rootAttrs);
+    if (useFieldset && legendText) {
+      const lClass = ['mw-radiogroup-legend', legendHidden ? 'sr-only' : '', legendClass].filter(Boolean).join(' ');
+      groupEl.append(h('legend', { class: lClass, text: legendText }));
+    }
+    for (const opt of options) {
+      if (!opt) continue;
+      const optVal = String(opt.value ?? '');
+      const isChecked = value !== undefined ? String(value) === optVal : !!opt.checked;
+      const inputAttrs = {
+        type: 'radio',
+        name: groupName,
+        value: optVal,
+        id: opt.id || null,
+        checked: isChecked || null,
+        disabled: opt.disabled ? true : null,
+        ...(opt.attrs || {}),
+      };
+      const input = h('input', inputAttrs);
+      if (typeof onChange === 'function') {
+        input.addEventListener('change', (e) => {
+          if (input.checked) onChange(optVal, e, input);
+        });
+      }
+      groupEl.append(h('label', { class: ['mw-radio-opt', opt.className || ''].filter(Boolean).join(' ') }, input, ' ', pickLabel(opt.label, optVal)));
+    }
+    return groupEl;
+  }
+
+  /**
+   * 构建可访问单选按钮组 HTML 字符串（供基于模板字符串的渲染器复用）。
+   */
+  function radioGroupHTML({
+    name,
+    legend,
+    labelledBy,
+    options = [],
+    value,
+    className = '',
+    legendClass = '',
+    legendHidden = false,
+    inline = false,
+    as = 'fieldset',
+    attrs,
+  } = {}) {
+    const groupName = name || nextId('mw-radio');
+    const classes = ['mw-radiogroup', inline ? 'mw-radiogroup-inline' : '', className].filter(Boolean).join(' ');
+    const legendText = pickLabel(legend, '');
+    const useFieldset = as !== 'div';
+    const renderAttrs = (obj) => Object.entries(obj || {})
+      .filter(([, v]) => v != null && v !== false)
+      .map(([k, v]) => (v === true ? ` ${k}` : ` ${k}="${escHtml(v)}"`))
+      .join('');
+    const rootAttrs = { class: classes, ...(attrs || {}) };
+    if (!useFieldset) {
+      rootAttrs.role = 'radiogroup';
+      if (labelledBy) rootAttrs['aria-labelledby'] = Array.isArray(labelledBy) ? labelledBy.join(' ') : String(labelledBy);
+      else if (legendText) rootAttrs['aria-label'] = legendText;
+    }
+    const legendHtml = useFieldset && legendText
+      ? `<legend class="${escHtml(['mw-radiogroup-legend', legendHidden ? 'sr-only' : '', legendClass].filter(Boolean).join(' '))}">${escHtml(legendText)}</legend>`
+      : '';
+    const optsHtml = options.filter(Boolean).map((opt) => {
+      const optVal = String(opt.value ?? '');
+      const isChecked = value !== undefined ? String(value) === optVal : !!opt.checked;
+      const inputAttrs = {
+        type: 'radio',
+        name: groupName,
+        value: optVal,
+        id: opt.id || null,
+        checked: isChecked || null,
+        disabled: opt.disabled ? true : null,
+        ...(opt.attrs || {}),
+      };
+      const optClass = ['mw-radio-opt', opt.className || ''].filter(Boolean).join(' ');
+      return `<label class="${escHtml(optClass)}"><input${renderAttrs(inputAttrs)}> ${escHtml(pickLabel(opt.label, optVal))}</label>`;
+    }).join('');
+    const tag = useFieldset ? 'fieldset' : 'div';
+    return `<${tag}${renderAttrs(rootAttrs)}>${legendHtml}${optsHtml}</${tag}>`;
   }
 
   /**
@@ -791,6 +1010,11 @@
     fileBox,
     scrollableOutput,
     labeledField,
+    labelInput,
+    inlineField,
+    labelTableInputs,
+    radioGroup,
+    radioGroupHTML,
     canvasControls,
     semanticAction,
     announce,

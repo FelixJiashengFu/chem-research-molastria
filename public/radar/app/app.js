@@ -577,8 +577,9 @@ function card(p) {
   const cls = ["paper", sel && "selected", p.isRec && !p.read && "unread", p.rating < 0 && "disliked"].filter(Boolean).join(" ");
   const paperUrl = safeHttpUrl(p.url);
   const pdfUrl = safeHttpUrl(p.pdfUrl);
+  const titleId = "pt-" + encodeURIComponent(String(p.uid)).replace(/[^a-zA-Z0-9_-]/g, (c) => "_" + c.charCodeAt(0).toString(16));
   return `<article class="${cls}" data-uid="${esc(p.uid)}">
-  <div class="pick"><input type="checkbox" data-act="select" ${sel ? "checked" : ""} title="选中后可批量导出 PDF"></div>
+  <div class="pick"><span id="${titleId}-sel" class="sr-only">选择论文</span><input type="checkbox" data-act="select" ${sel ? "checked" : ""} aria-labelledby="${titleId}-sel ${titleId}" title="选中后可批量导出 PDF"></div>
   <div>
     <div class="meta">
       <span class="src ${p.source}">${esc(srcName(p.source))}</span>
@@ -587,7 +588,7 @@ function card(p) {
       ${p.categories.slice(0, 3).map((c) => `<span class="cat">${esc(c)}</span>`).join("")}
       ${p.score != null ? `<span class="score ${scoreClass(p.score)}" title="相关度（0–100）">${p.score}</span>` : ""}
     </div>
-    <h3 class="title" lang="en">${paperUrl ? `<a href="${esc(paperUrl)}" target="_blank" rel="noopener noreferrer" data-act="read">${p.titleHtml}</a>` : p.titleHtml}</h3>
+    <h3 class="title" id="${titleId}" lang="en">${paperUrl ? `<a href="${esc(paperUrl)}" target="_blank" rel="noopener noreferrer" data-act="read">${p.titleHtml}</a>` : p.titleHtml}</h3>
     <div class="authors">${authorsShort(p.authors)}</div>
     ${tags ? `<div class="tags">${tags}</div>` : ""}
     <div class="abstract collapsed" lang="en" data-act="expand">${p.abstractHtml || "<p>（没有摘要）</p>"}</div>
@@ -965,16 +966,16 @@ function renderSearch() {
   main.innerHTML = `<div class="page"><div class="page-head"><div><h1>搜索</h1>
     <div class="sub">实时检索 arXiv、ChemRxiv、bioRxiv 等 28 个预印本平台与开放仓库；勾选结果即可一键导出 PDF</div></div></div>
     <form class="searchbar" id="sform" autocomplete="off">
-      <div class="row"><input type="text" id="sq" placeholder='例如："C-H activation" photoredox -review' value="${esc(s.q)}">
+      <div class="row"><label for="sq" class="sr-only">搜索关键词</label><input type="text" id="sq" placeholder='例如："C-H activation" photoredox -review' value="${esc(s.q)}">
         <button class="btn primary" type="submit">${I("search")}搜索</button></div>
       <div class="row srcrow"><span class="lbl">来源</span>${sourceChips("ssrc", s.sources)}</div>
       <div class="row opts">
-        <span>时间 <select id="sdays">${
+        <label>时间 <select id="sdays">${
     [["7", "最近 7 天"], ["30", "最近 30 天"], ["90", "最近 3 个月"], ["365", "最近 1 年"], ["0", "不限"]]
       .map(([v, l]) => opt(v, l, s.days)).join("")
-  }</select></span>
-        <span>范围 <select id="sfield">${opt("all", "标题 + 摘要", s.field)}${opt("ti", "仅标题", s.field)}${opt("au", "作者", s.field)}</select></span>
-        <span>排序 <select id="ssort">${opt("date", "最新优先", s.sort)}${opt("relevance", "相关度优先", s.sort)}</select></span>
+  }</select></label>
+        <label>范围 <select id="sfield">${opt("all", "标题 + 摘要", s.field)}${opt("ti", "仅标题", s.field)}${opt("au", "作者", s.field)}</select></label>
+        <label>排序 <select id="ssort">${opt("date", "最新优先", s.sort)}${opt("relevance", "相关度优先", s.sort)}</select></label>
         <button type="button" class="btn ghost small" data-act="syntax">${I("help")}语法</button>
       </div>
       <div class="help" id="syntax" hidden><table>
@@ -1076,7 +1077,7 @@ async function addTemplate(i) {
 function topicCard(t) {
   return `<div class="card${t.enabled ? "" : " off"}">
     <h3>${esc(t.name)}<label class="switch" title="${t.enabled ? "已启用" : "已停用"}">
-      <input type="checkbox" data-change="topic-enable" data-id="${t.id}" ${t.enabled ? "checked" : ""}><span></span></label></h3>
+      <input type="checkbox" data-change="topic-enable" data-id="${t.id}" aria-label="启用主题：${esc(t.name)}" ${t.enabled ? "checked" : ""}><span></span></label></h3>
     <div class="q">${esc(t.query || "（不限关键词）")}</div>
     ${t.error ? `<div class="err">⚠ ${esc(t.error)}</div>` : `<div class="muted">解析为：${esc(ops(t.interpreted))}</div>`}
     <div class="chips">${t.sources.map(srcBadge).join("")}${t.arxivCats.map((c) => `<span class="chip">${esc(c)}</span>`).join("")}</div>
@@ -1290,11 +1291,16 @@ function renderNext() {
 function renderSettings() {
   const a = state.app;
   const s = a.settings;
-  const sel = (id, opts, cur) =>
-    `<select id="${id}">${opts.map(([v, l]) => `<option value="${v}" ${cur === v ? "selected" : ""}>${l}</option>`).join("")}</select>`;
-  const sw = (id, on, extra = "") => `<label class="switch"><input type="checkbox" id="${id}" ${on ? "checked" : ""} ${extra}><span></span></label>`;
-  const field = (title, help, ctl) =>
-    `<div class="field"><div><b>${title}</b>${help ? `<small>${help}</small>` : ""}</div><div class="ctl">${ctl}</div></div>`;
+  const sel = (id, opts, cur, label = "") =>
+    `<select id="${id}"${label ? ` aria-label="${esc(label)}"` : ""}>${opts.map(([v, l]) => `<option value="${v}" ${cur === v ? "selected" : ""}>${l}</option>`).join("")}</select>`;
+  const sw = (id, on, label = "", extra = "") =>
+    `<label class="switch"><input type="checkbox" id="${id}" ${on ? "checked" : ""}${label ? ` aria-label="${esc(label)}"` : ""}${extra ? ` ${extra}` : ""}><span></span></label>`;
+  const field = (title, help, ctl, forId = "") => {
+    const helpId = forId && help ? `${forId}-help` : "";
+    const head = forId ? `<label for="${forId}">${title}</label>` : `<b>${title}</b>`;
+    const body = helpId ? ctl.replace(`id="${forId}"`, `id="${forId}" aria-describedby="${helpId}"`) : ctl;
+    return `<div class="field"><div>${head}${help ? `<small${helpId ? ` id="${helpId}"` : ""}>${help}</small>` : ""}</div><div class="ctl">${body}</div></div>`;
+  };
   const link = (href, text) => {
     const u = safeHttpUrl(href);
     return u ? `<a href="${esc(u)}" target="_blank" rel="noopener noreferrer">${text}</a>` : text;
@@ -1317,7 +1323,8 @@ function renderSettings() {
     field(
       "每天生成一份",
       "把上一次简报之后的新推荐整理成一页 HTML，存进导出文件夹；用浏览器打开后按 Ctrl+P 就能存成 PDF",
-      sw("s-brief", s.briefEnabled !== false),
+      sw("s-brief", s.briefEnabled !== false, "每天生成一份"),
+      "s-brief",
     )
   }
     ${
@@ -1326,6 +1333,7 @@ function renderSettings() {
       "到点就生成；电脑关机的时候会开机后补上，不会漏",
       `<input type="time" id="s-brieftime" value="${esc(s.briefTime || "08:40")}">` +
         `<button class="btn small" data-act="brief-now">${I("file")}现在生成一份</button>`,
+      "s-brieftime",
     )
   }
     ${field("下一份", "", `<span id="s-brief-next">${briefNext}</span>`)}
@@ -1347,6 +1355,7 @@ function renderSettings() {
       "",
       `<input type="text" id="s-export" class="path" value="${esc(s.exportDir)}"><button class="btn small" data-act="pick" data-target="s-export">选择…</button>
        <button class="btn small ghost" data-act="open-dir">打开</button>`,
+      "s-export",
     )
   }
     ${
@@ -1354,6 +1363,7 @@ function renderSettings() {
       "推荐后自动导出",
       "每次自动推荐出新文章后，自动生成 PDF 放进导出文件夹",
       sel("s-auto", [["off", "不自动导出"], ["merged", "合并为一个PDF（含目录）"], ["separate", "逐篇PDF（文件夹）"], ["digest", "摘要清单PDF"]], s.autoExport),
+      "s-auto",
     )
   }
     ${
@@ -1368,16 +1378,18 @@ function renderSettings() {
       "浏览器下载文件夹",
       "",
       `<input type="text" id="s-dl" class="path" value="${esc(s.downloadsDir)}"><button class="btn small" data-act="pick" data-target="s-dl">选择…</button>`,
+      "s-dl",
     )
   }
   </div>
   <div class="section"><h2>通知与启动</h2>
-    ${field("桌面通知", "自动推荐出新文章时弹出 Windows 通知", `${sw("s-notify", s.notify)}<button class="btn small" data-act="notify-test">${I("bell")}发送测试通知</button>`)}
+    ${field("桌面通知", "自动推荐出新文章时弹出 Windows 通知", `${sw("s-notify", s.notify, "桌面通知")}<button class="btn small" data-act="notify-test">${I("bell")}发送测试通知</button>`, "s-notify")}
     ${
     field(
       "开机自动启动",
       a.compiled ? "登录 Windows 后在托盘里后台运行，按时推荐" : "需要用打包好的 PreprintRadar.exe 运行",
-      sw("s-autostart", s.autostart, a.compiled ? "" : "disabled"),
+      sw("s-autostart", s.autostart, "开机自动启动", a.compiled ? "" : "disabled"),
+      "s-autostart",
     )
   }
     ${
@@ -1385,6 +1397,7 @@ function renderSettings() {
       "主窗口",
       "关闭窗口后程序仍在托盘里继续运行；托盘菜单里可以退出",
       sel("s-browser", [["edge", "Edge 应用窗口"], ["chrome", "Chrome 应用窗口"], ["default", "默认浏览器标签页"]], s.uiBrowser),
+      "s-browser",
     )
   }
   </div>
@@ -1399,7 +1412,8 @@ function renderSettings() {
     field(
       "浏览器通知",
       a.notificationPermission === "denied" ? "浏览器已禁止本站通知，请在地址栏左侧的网站设置里允许" : "本页开着时（可以最小化），自动推荐出新文章会弹出通知",
-      `${sw("s-notify", s.notify)}<button class="btn small" data-act="notify-test">${I("bell")}测试通知</button>`,
+      `${sw("s-notify", s.notify, "浏览器通知")}<button class="btn small" data-act="notify-test">${I("bell")}测试通知</button>`,
+      "s-notify",
     )
   }
   </div>
@@ -1421,27 +1435,29 @@ function renderSettings() {
     field(
       "自动推荐",
       WEB ? "本页开着时按下面的频率自动抓取、筛选；关掉页面后，下次打开会自动补上错过的推荐" : "程序开着（包括只在托盘里）时，按下面的频率自动抓取、筛选并通知你",
-      sw("s-enabled", s.scheduleEnabled),
+      sw("s-enabled", s.scheduleEnabled, "自动推荐"),
+      "s-enabled",
     )
   }
     ${
     field(
       "频率",
       "arXiv 每个工作日晚上（北美东部时间）更新一次；其他平台全天陆续发布",
-      `<label class="check"><input type="radio" name="s-mode" value="interval" ${s.scheduleMode === "interval" ? "checked" : ""}>每隔</label>
-       <input type="number" id="s-every" min="1" max="999" value="${s.intervalValue}">
-       ${sel("s-unit", [["minutes", "分钟"], ["hours", "小时"], ["days", "天"]], s.intervalUnit)}
+      `<fieldset class="ctl-group"><legend class="sr-only">推荐频率</legend>
+       <label class="check"><input type="radio" name="s-mode" value="interval" ${s.scheduleMode === "interval" ? "checked" : ""}>每隔</label>
+       <input type="number" id="s-every" min="1" max="999" value="${s.intervalValue}" aria-label="间隔数值">
+       ${sel("s-unit", [["minutes", "分钟"], ["hours", "小时"], ["days", "天"]], s.intervalUnit, "间隔单位")}
        <span style="width:18px"></span>
        <label class="check"><input type="radio" name="s-mode" value="daily" ${s.scheduleMode === "daily" ? "checked" : ""}>每天</label>
-       <input type="time" id="s-daily" value="${s.dailyTime}">`,
+       <input type="time" id="s-daily" value="${s.dailyTime}" aria-label="每天推荐时间"></fieldset>`,
     )
   }
     ${field("下次推荐", "", `<span id="s-next"></span><button class="btn small" data-act="run-now">${I("refresh")}立即推荐一次</button>`)}
   </div>
   <div class="section"><h2>推荐内容</h2>
-    ${field("每次最多推荐", "", `<input type="number" id="s-max" min="1" max="200" value="${s.maxPerRun}"> 篇`)}
-    ${field("回看天数", "每次检查最近几天发布的文章；推荐过的不会重复出现", `<input type="number" id="s-look" min="1" max="30" value="${s.lookbackDays}"> 天`)}
-    ${field("相关度门槛", "0–100；低于这个分数的文章不推荐", `<input type="number" id="s-min" min="0" max="100" value="${s.minScore}">`)}
+    ${field("每次最多推荐", "", `<input type="number" id="s-max" min="1" max="200" value="${s.maxPerRun}"> 篇`, "s-max")}
+    ${field("回看天数", "每次检查最近几天发布的文章；推荐过的不会重复出现", `<input type="number" id="s-look" min="1" max="30" value="${s.lookbackDays}"> 天`, "s-look")}
+    ${field("相关度门槛", "0–100；低于这个分数的文章不推荐", `<input type="number" id="s-min" min="0" max="100" value="${s.minScore}">`, "s-min")}
   </div>${desktopOnly}${webOnly}
   <div class="savebar"><button class="btn primary" data-act="save">保存设置</button></div></div>`;
   renderNext();

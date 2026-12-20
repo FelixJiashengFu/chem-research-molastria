@@ -15,6 +15,12 @@ button.mw-drop small{font-size:12px;color:var(--muted);line-height:1.5}
 .mw-paste textarea{margin-top:0}
 .mw-field{display:grid;gap:4px;min-width:0;font-size:12px;color:var(--muted)}
 .mw-field-hint{font-size:11.5px;color:var(--muted);line-height:1.5}
+.mw-inline-field{display:inline-flex;align-items:center;gap:4px}
+.mw-radiogroup{border:0;margin:0;padding:0;min-width:0;display:grid;gap:6px}
+.mw-radiogroup-inline{display:inline-flex;flex-wrap:wrap;align-items:center;gap:10px 14px}
+.mw-radiogroup-legend{padding:0;margin:0 0 4px;font-size:12px;font-weight:600;color:var(--muted)}
+.mw-radiogroup-inline>.mw-radiogroup-legend{margin:0 4px 0 0}
+.mw-radio-opt{display:inline-flex;align-items:center;gap:6px;cursor:pointer}
 .mw-row{display:flex;flex-wrap:wrap;align-items:flex-end;gap:8px 10px;margin-top:10px}
 .mw-btn{display:inline-flex;align-items:center;justify-content:center;gap:6px;min-height:28px;padding:2px 9px;border:1px solid var(--control-border);border-radius:7px;background:var(--surface);color:var(--ink);cursor:pointer;font:600 12px var(--font-sans);white-space:nowrap}
 .mw-btn:hover{border-color:var(--accent)}

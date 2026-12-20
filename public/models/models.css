@@ -113,6 +113,7 @@ code{font-family:var(--font-mono);font-size:12.5px;background:var(--surface-2);p
 .md-plot .dot.off{fill:var(--danger)}
 .md-plot .lg0{fill:var(--accent-2)}.md-plot .lg1{fill:var(--gold)}.md-plot .lg2{fill:var(--info)}
 .md-spec-ctl{display:flex;flex-wrap:wrap;gap:12px;align-items:center;font-size:12.5px;margin-top:8px}
+.md-spec-ctl .md-spec-group{display:inline-flex;flex-wrap:wrap;gap:12px;align-items:center;border:0;margin:0;padding:0;min-width:0}
 .md-spec-ctl label{display:inline-flex;align-items:center;gap:6px}
 .md-spec-ctl input[type=range]{width:160px}
 

@@ -20622,5 +20622,35 @@
  ],
  "每周学几天": [
   "me/index.html"
- ]
+ ],
+  "搜索关键词": [
+    "radar/app/app.js"
+  ],
+  "推荐频率": [
+    "radar/app/app.js"
+  ],
+  "间隔数值": [
+    "radar/app/app.js"
+  ],
+  "间隔单位": [
+    "radar/app/app.js"
+  ],
+  "每天推荐时间": [
+    "radar/app/app.js"
+  ],
+  "启用主题：{0}": [
+    "radar/app/app.js"
+  ],
+  "选择论文": [
+    "radar/app/app.js"
+  ],
+  "光谱类型": [
+    "models/models.js"
+  ],
+  "计划轮数": [
+    "lab/lab.js"
+  ],
+  "每轮分子数": [
+    "lab/lab.js"
+  ]
 }

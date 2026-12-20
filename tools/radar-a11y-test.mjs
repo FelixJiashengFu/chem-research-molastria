@@ -158,6 +158,9 @@ test('HTML and CSS contracts enforce live regions, focus rings, motion sync, and
   assert.match(css, /minmax\(min\(300px,\s*100%\),\s*1fr\)/);
   assert.match(css, /@media \(prefers-reduced-motion: reduce\)[\s\S]*?\.dot\.busy,\s*\.spinner,\s*\.toast\s*\{\s*animation:\s*none;/);
   assert.match(css, /:root\[data-motion="off"\]\s*\.dot\.busy,[\s\S]*?:root\[data-motion="off"\]\s*\.spinner,[\s\S]*?:root\[data-motion="off"\]\s*\.toast\s*\{\s*animation:\s*none;/);
+  assert.match(css, /\.sr-only\s*\{[^}]*position:\s*absolute;/);
+  assert.match(css, /\.field > div:first-child b,\s*\.field > div:first-child label\s*\{/);
+  assert.match(css, /\.field \.ctl-group\s*\{[^}]*border:\s*0;/);
 });
 
 test('tools/vendor-radar.ts reproduces all accessibility patches and fails loudly on upstream drift', () => {
@@ -177,6 +180,7 @@ test('tools/vendor-radar.ts reproduces all accessibility patches and fails loudl
 @media (prefers-color-scheme: dark) {
   :root { --accent: #d46a5b; }
 }
+:root[lang="en"] :is(.logo b, .field > div:first-child b, .dialog header h2) { letter-spacing: .01em; }
 .dot.busy { animation: pulse 1.2s ease-in-out infinite; }
 input[type="text"], input[type="number"], input[type="time"], select, textarea {
   background: var(--panel); border: 1px solid var(--line-strong); border-radius: 4px; padding: 7px 10px; outline: none; min-width: 0;
@@ -186,6 +190,8 @@ input:focus, select:focus, textarea:focus { border-color: var(--accent); box-sha
 .spinner { animation: spin .8s linear infinite; }
 .searchbar .srcrow { align-items: flex-start; flex-wrap: nowrap; }
 .grid { display: grid; grid-template-columns: repeat(auto-fill, minmax(300px, 1fr)); gap: 14px; }
+.field > div:first-child b { display: block; font: 600 16px/1.4 var(--kai); letter-spacing: .04em; }
+.field .ctl { display: flex; gap: 8px; align-items: center; flex-wrap: wrap; }
 .field .ctl input[type="text"] { flex: 1; min-width: 220px; }
 .toast { animation: drop .2s ease-out; }
 `;
@@ -200,6 +206,99 @@ function toast(msg, err = false) {
 }
 const css = \`@media (prefers-color-scheme: dark){\${sources().map((s) => \`.src.\${s.id}{--c:\${s.dark}}\`).join("")}}\`;
 function safeHttpUrl(raw) { return raw; }
+function card(p) {
+  return \`<article class="\${cls}" data-uid="\${esc(p.uid)}">
+  <div class="pick"><input type="checkbox" data-act="select" \${sel ? "checked" : ""} title="选中后可批量导出 PDF"></div>
+  <h3 class="title" lang="en">\${p.titleHtml}</h3></article>\`;
+}
+function renderSearch() {
+  main.innerHTML = \`<form class="searchbar" id="sform">
+      <div class="row"><input type="text" id="sq" placeholder='例如："C-H activation" photoredox -review' value="\${esc(s.q)}"></div>
+      <div class="row opts">
+        <span>时间 <select id="sdays">\${
+    [["7", "最近 7 天"], ["30", "最近 30 天"], ["90", "最近 3 个月"], ["365", "最近 1 年"], ["0", "不限"]]
+      .map(([v, l]) => opt(v, l, s.days)).join("")
+  }</select></span>
+        <span>范围 <select id="sfield">\${opt("all", "标题 + 摘要", s.field)}\${opt("ti", "仅标题", s.field)}\${opt("au", "作者", s.field)}</select></span>
+        <span>排序 <select id="ssort">\${opt("date", "最新优先", s.sort)}\${opt("relevance", "相关度优先", s.sort)}</select></span>
+      </div></form>\`;
+}
+function topicCard(t) {
+  return \`<div class="card"><h3>\${esc(t.name)}<label class="switch">
+      <input type="checkbox" data-change="topic-enable" data-id="\${t.id}" \${t.enabled ? "checked" : ""}><span></span></label></h3></div>\`;
+}
+function renderSettings() {
+  const sel = (id, opts, cur) =>
+    \`<select id="\${id}">\${opts.map(([v, l]) => \`<option value="\${v}" \${cur === v ? "selected" : ""}>\${l}</option>\`).join("")}</select>\`;
+  const sw = (id, on, extra = "") => \`<label class="switch"><input type="checkbox" id="\${id}" \${on ? "checked" : ""} \${extra}><span></span></label>\`;
+  const field = (title, help, ctl) =>
+    \`<div class="field"><div><b>\${title}</b>\${help ? \`<small>\${help}</small>\` : ""}</div><div class="ctl">\${ctl}</div></div>\`;
+  const desktopOnly = \`
+    \${field(
+      "每天生成一份",
+      "help",
+      sw("s-brief", s.briefEnabled !== false),
+    )}
+    \${field(
+      "生成时间",
+      "help",
+      \`<input type="time" id="s-brieftime" value="\${esc(s.briefTime || "08:40")}">\` +
+        \`<button class="btn small" data-act="brief-now">\${I("file")}现在生成一份</button>\`,
+    )}
+    \${field(
+      "导出文件夹",
+      "",
+      \`<input type="text" id="s-export" class="path" value="\${esc(s.exportDir)}"><button class="btn small" data-act="pick" data-target="s-export">选择…</button>
+       <button class="btn small ghost" data-act="open-dir">打开</button>\`,
+    )}
+    \${field(
+      "推荐后自动导出",
+      "help",
+      sel("s-auto", [["off", "不自动导出"], ["merged", "合并为一个PDF（含目录）"], ["separate", "逐篇PDF（文件夹）"], ["digest", "摘要清单PDF"]], s.autoExport),
+    )}
+    \${field(
+      "浏览器下载文件夹",
+      "",
+      \`<input type="text" id="s-dl" class="path" value="\${esc(s.downloadsDir)}"><button class="btn small" data-act="pick" data-target="s-dl">选择…</button>\`,
+    )}
+    \${field("桌面通知", "自动推荐出新文章时弹出 Windows 通知", \`\${sw("s-notify", s.notify)}<button class="btn small" data-act="notify-test">\${I("bell")}发送测试通知</button>\`)}
+    \${field(
+      "开机自动启动",
+      "help",
+      sw("s-autostart", s.autostart, a.compiled ? "" : "disabled"),
+    )}
+    \${field(
+      "主窗口",
+      "help",
+      sel("s-browser", [["edge", "Edge 应用窗口"], ["chrome", "Chrome 应用窗口"], ["default", "默认浏览器标签页"]], s.uiBrowser),
+    )}\`;
+  const webOnly = \`
+    \${field(
+      "浏览器通知",
+      "help",
+      \`\${sw("s-notify", s.notify)}<button class="btn small" data-act="notify-test">\${I("bell")}测试通知</button>\`,
+    )}\`;
+  main.innerHTML = \`
+    \${field(
+      "自动推荐",
+      "help",
+      sw("s-enabled", s.scheduleEnabled),
+    )}
+    \${field(
+      "频率",
+      "help",
+      \`<label class="check"><input type="radio" name="s-mode" value="interval" \${s.scheduleMode === "interval" ? "checked" : ""}>每隔</label>
+       <input type="number" id="s-every" min="1" max="999" value="\${s.intervalValue}">
+       \${sel("s-unit", [["minutes", "分钟"], ["hours", "小时"], ["days", "天"]], s.intervalUnit)}
+       <span style="width:18px"></span>
+       <label class="check"><input type="radio" name="s-mode" value="daily" \${s.scheduleMode === "daily" ? "checked" : ""}>每天</label>
+       <input type="time" id="s-daily" value="\${s.dailyTime}">\`,
+    )}
+    \${field("每次最多推荐", "", \`<input type="number" id="s-max" min="1" max="200" value="\${s.maxPerRun}"> 篇\`)}
+    \${field("回看天数", "每次检查最近几天发布的文章；推荐过的不会重复出现", \`<input type="number" id="s-look" min="1" max="30" value="\${s.lookbackDays}"> 天\`)}
+    \${field("相关度门槛", "0–100；低于这个分数的文章不推荐", \`<input type="number" id="s-min" min="0" max="100" value="\${s.minScore}">\`)}
+  \${desktopOnly}\${webOnly}\`;
+}
 `;
     const upstreamWeb = 'const ok = u.protocol === "http:" || u.protocol === "https:";';
     const upstreamHtml = `<!doctype html><html><head><script type="application/ld+json">{"softwareVersion":"1.1.0"}</script></head><body>
@@ -240,17 +339,35 @@ function safeHttpUrl(raw) { return raw; }
     assert.match(outCss, /\.switch input:focus-visible \+ span/);
     assert.match(outCss, /minmax\(min\(300px, 100%\), 1fr\)/);
     assert.match(outCss, /:root\[data-motion="off"\] \.dot\.busy/);
+    assert.match(outCss, /\.sr-only\s*\{[^}]*position:\s*absolute;/);
+    assert.match(outCss, /\.field > div:first-child b,\s*\.field > div:first-child label/);
+    assert.match(outCss, /\.field \.ctl-group\s*\{[^}]*border:\s*0;/);
     assert.match(outApp, /window\.MolAstriaWidgets\?\.announce/);
     assert.match(outApp, /el\.setAttribute\?\.\("role", err \? "alert" : "status"\)/);
+    assert.match(outApp, /aria-labelledby="\$\{titleId\}-sel \$\{titleId\}"/);
+    assert.match(outApp, /<label for="sq" class="sr-only">搜索关键词<\/label>/);
+    assert.match(outApp, /<label>时间 <select id="sdays">/);
+    assert.match(outApp, /aria-label="启用主题：\$\{esc\(t\.name\)\}"/);
+    assert.match(outApp, /<fieldset class="ctl-group"><legend class="sr-only">推荐频率<\/legend>/);
+    assert.match(outApp, /id="s-every"[^>]*aria-label="间隔数值"/);
+    assert.match(outApp, /id="s-daily"[^>]*aria-label="每天推荐时间"/);
+    assert.match(outApp, /<label for="\$\{forId\}">\$\{title\}<\/label>/);
     assert.match(outHtml, /shared-live\.js/);
     assert.match(outHtml, /molastria-motion/);
     assert.match(outHtml, /id="jobs" class="jobs" aria-live="polite"/);
 
-    // Verify fail-loud guard when an upstream hook changes
+    // Verify fail-loud guard when an upstream toast hook changes
     fs.writeFileSync(path.join(upstream, 'site', 'app.js'), upstreamApp.replace('$("#toasts").append(el);', '$("#toasts").appendChild(el);'));
     assert.throws(
       () => execFileSync(process.execPath, [runner, upstream], { stdio: 'pipe' }),
       /toast\(\) implementation changed/,
+    );
+
+    // Verify fail-loud guard when an upstream form accessibility hook changes
+    fs.writeFileSync(path.join(upstream, 'site', 'app.js'), upstreamApp.replace('id="sdays"', 'id="s-days"'));
+    assert.throws(
+      () => execFileSync(process.execPath, [runner, upstream], { stdio: 'pipe' }),
+      /renderSearch\(\) filter select wrappers hook changed/,
     );
   } finally {
     fs.rmSync(tmp, { recursive: true, force: true });

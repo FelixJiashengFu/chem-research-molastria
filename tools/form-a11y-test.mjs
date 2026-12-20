@@ -1,0 +1,790 @@
+// Cross-module WCAG 2.2 form labeling and radio group regression tests.
+// Covers shared-widgets.js helpers, AI Lab renderBudget(), Models IR/Raman spectrum,
+// and Preprint Radar settings (web + desktop), search, topics, and paper cards.
+//   node --test tools/form-a11y-test.mjs
+import test from 'node:test';
+import assert from 'node:assert/strict';
+import fs from 'node:fs';
+import vm from 'node:vm';
+
+const ROOT = new URL('../', import.meta.url);
+const read = (rel) => fs.readFileSync(new URL(rel, ROOT), 'utf8');
+
+const VOID_TAGS = new Set(['INPUT', 'BR', 'HR', 'IMG', 'META', 'LINK', 'SOURCE', 'AREA', 'BASE', 'COL', 'EMBED', 'PARAM', 'TRACK', 'WBR']);
+
+function decodeEntities(s) {
+  return String(s)
+    .replace(/&quot;/g, '"')
+    .replace(/&#39;/g, "'")
+    .replace(/&lt;/g, '<')
+    .replace(/&gt;/g, '>')
+    .replace(/&amp;/g, '&');
+}
+
+class MiniText {
+  constructor(value) {
+    this.nodeType = 3;
+    this.nodeValue = String(value);
+    this.parentNode = null;
+  }
+  get textContent() { return this.nodeValue; }
+}
+
+class MiniElement {
+  constructor(tagName) {
+    this.nodeType = 1;
+    this.tagName = String(tagName).toUpperCase();
+    this._attrs = new Map();
+    this.childNodes = [];
+    this.parentNode = null;
+    this.listeners = new Map();
+    this.style = {};
+    this.hidden = false;
+    this.dataset = new Proxy({}, {
+      get: (_, prop) => {
+        const key = 'data-' + String(prop).replace(/[A-Z]/g, (m) => '-' + m.toLowerCase());
+        return this._attrs.has(key) ? this._attrs.get(key) : undefined;
+      },
+      set: (_, prop, val) => {
+        const key = 'data-' + String(prop).replace(/[A-Z]/g, (m) => '-' + m.toLowerCase());
+        this._attrs.set(key, String(val));
+        return true;
+      },
+    });
+  }
+  get id() { return this._attrs.get('id') || ''; }
+  set id(v) { this._attrs.set('id', String(v)); }
+  get className() { return this._attrs.get('class') || ''; }
+  set className(v) { this._attrs.set('class', String(v)); }
+  get type() { return (this._attrs.get('type') || '').toLowerCase(); }
+  get name() { return this._attrs.get('name') || ''; }
+  get value() { return this._attrs.get('value') ?? ''; }
+  set value(v) { this._attrs.set('value', String(v)); }
+  get checked() { return this._attrs.has('checked'); }
+  set checked(v) {
+    if (v) this._attrs.set('checked', '');
+    else this._attrs.delete('checked');
+  }
+  get children() { return this.childNodes.filter((n) => n.nodeType === 1); }
+  get cells() { return this.tagName === 'TR' ? this.children.filter((c) => c.tagName === 'TD' || c.tagName === 'TH') : []; }
+  get textContent() { return this.childNodes.map((c) => c.textContent).join(''); }
+  set textContent(v) {
+    this.childNodes = [];
+    if (v !== '' && v != null) this.append(new MiniText(v));
+  }
+  get innerHTML() { return this._rawHtml ?? ''; }
+  set innerHTML(html) {
+    this._rawHtml = String(html ?? '');
+    this.childNodes = [];
+    for (const node of parseFragment(this._rawHtml)) {
+      node.parentNode = this;
+      this.childNodes.push(node);
+    }
+  }
+  setAttribute(k, v) { this._attrs.set(String(k).toLowerCase(), String(v)); }
+  getAttribute(k) {
+    const key = String(k).toLowerCase();
+    return this._attrs.has(key) ? this._attrs.get(key) : null;
+  }
+  hasAttribute(k) { return this._attrs.has(String(k).toLowerCase()); }
+  removeAttribute(k) { this._attrs.delete(String(k).toLowerCase()); }
+  append(...nodes) {
+    for (const n of nodes) {
+      if (n == null || n === false) continue;
+      const node = n.nodeType ? n : new MiniText(n);
+      node.parentNode = this;
+      this.childNodes.push(node);
+    }
+  }
+  replaceChildren(...nodes) {
+    this.childNodes = [];
+    this.append(...nodes);
+  }
+  addEventListener(type, fn) {
+    if (!this.listeners.has(type)) this.listeners.set(type, []);
+    this.listeners.get(type).push(fn);
+  }
+  removeEventListener(type, fn) {
+    const list = this.listeners.get(type);
+    if (!list) return;
+    const i = list.indexOf(fn);
+    if (i >= 0) list.splice(i, 1);
+  }
+  dispatchEvent(evt) {
+    const e = { target: this, preventDefault() {}, stopPropagation() {}, ...evt };
+    for (let cur = this; cur; cur = cur.parentNode) {
+      for (const fn of cur.listeners.get(e.type) || []) fn(e);
+    }
+  }
+  focus() {}
+  click() {}
+  get classList() {
+    const self = this;
+    const list = () => self.className.split(/\s+/).filter(Boolean);
+    return {
+      contains: (c) => list().includes(c),
+      add: (...cs) => {
+        const s = new Set(list());
+        for (const c of cs) s.add(c);
+        self.className = [...s].join(' ');
+      },
+      remove: (...cs) => {
+        const s = new Set(list());
+        for (const c of cs) s.delete(c);
+        self.className = [...s].join(' ');
+      },
+    };
+  }
+  matches(sel) {
+    return String(sel).split(',').some((part) => matchesCompound(this, part.trim()));
+  }
+  closest(sel) {
+    for (let cur = this; cur; cur = cur.parentNode) {
+      if (cur.nodeType === 1 && cur.matches(sel)) return cur;
+    }
+    return null;
+  }
+  querySelectorAll(sel) {
+    const out = [];
+    const parts = String(sel).split(',').map((s) => s.trim()).filter(Boolean);
+    const walk = (node) => {
+      for (const ch of node.children) {
+        if (parts.some((p) => matchesSelector(ch, p, this))) out.push(ch);
+        walk(ch);
+      }
+    };
+    walk(this);
+    return out;
+  }
+  querySelector(sel) { return this.querySelectorAll(sel)[0] || null; }
+}
+
+function matchesCompound(el, compound) {
+  let s = compound.trim();
+  if (!s) return false;
+  if (s.endsWith(':checked')) {
+    if (!el.checked) return false;
+    s = s.slice(0, -8);
+  }
+  const attrRe = /\[([^\]]+)\]/g;
+  const attrs = [];
+  s = s.replace(attrRe, (_, inner) => { attrs.push(inner); return ''; });
+  const classes = [];
+  s = s.replace(/\.([a-zA-Z0-9_-]+)/g, (_, c) => { classes.push(c); return ''; });
+  let id = null;
+  s = s.replace(/#([a-zA-Z0-9_-]+)/g, (_, i) => { id = i; return ''; });
+  const tag = s.trim().toUpperCase();
+  if (tag && tag !== '*' && el.tagName !== tag) return false;
+  if (id && el.id !== id) return false;
+  for (const c of classes) if (!el.classList.contains(c)) return false;
+  for (const a of attrs) {
+    const eq = a.indexOf('=');
+    if (eq < 0) {
+      if (!el.hasAttribute(a.trim())) return false;
+    } else {
+      const k = a.slice(0, eq).trim();
+      const v = a.slice(eq + 1).trim().replace(/^["']|["']$/g, '');
+      if (el.getAttribute(k) !== v) return false;
+    }
+  }
+  return true;
+}
+
+function matchesSelector(el, selector, root) {
+  const tokens = selector.trim().split(/\s+/);
+  if (!matchesCompound(el, tokens[tokens.length - 1])) return false;
+  let cur = el.parentNode;
+  for (let i = tokens.length - 2; i >= 0; i--) {
+    let found = false;
+    while (cur && cur !== root.parentNode) {
+      if (cur.nodeType === 1 && matchesCompound(cur, tokens[i])) { found = true; cur = cur.parentNode; break; }
+      cur = cur.parentNode;
+    }
+    if (!found) return false;
+  }
+  return true;
+}
+
+// Linear scanner HTML parser (no regexes matching raw tag names).
+function parseFragment(html) {
+  const root = new MiniElement('ROOT');
+  const stack = [root];
+  let i = 0;
+  const n = html.length;
+  while (i < n) {
+    const lt = html.indexOf('<', i);
+    if (lt < 0) {
+      if (i < n) stack[stack.length - 1].append(new MiniText(decodeEntities(html.slice(i))));
+      break;
+    }
+    if (lt > i) {
+      stack[stack.length - 1].append(new MiniText(decodeEntities(html.slice(i, lt))));
+    }
+    if (html.startsWith('<!--', lt)) {
+      const end = html.indexOf('-->', lt + 4);
+      i = end < 0 ? n : end + 3;
+      continue;
+    }
+    // Find tag close respecting quoted attribute values
+    let j = lt + 1;
+    let quote = '';
+    while (j < n) {
+      const ch = html[j];
+      if (quote) {
+        if (ch === quote) quote = '';
+      } else if (ch === '"' || ch === "'") {
+        quote = ch;
+      } else if (ch === '>') {
+        break;
+      }
+      j++;
+    }
+    const raw = html.slice(lt + 1, j).trim();
+    i = j + 1;
+    if (!raw || raw.startsWith('!')) continue;
+    if (raw.startsWith('/')) {
+      const closeTag = raw.slice(1).trim().toUpperCase();
+      for (let k = stack.length - 1; k >= 1; k--) {
+        if (stack[k].tagName === closeTag) { stack.length = k; break; }
+      }
+      continue;
+    }
+    const selfClosing = raw.endsWith('/');
+    const body = selfClosing ? raw.slice(0, -1).trim() : raw;
+    let p = 0;
+    while (p < body.length && !/\s/.test(body[p])) p++;
+    const tag = body.slice(0, p).toUpperCase();
+    const el = new MiniElement(tag);
+    while (p < body.length) {
+      while (p < body.length && /\s/.test(body[p])) p++;
+      if (p >= body.length) break;
+      const start = p;
+      while (p < body.length && !/[\s=]/.test(body[p])) p++;
+      const name = body.slice(start, p).toLowerCase();
+      while (p < body.length && /\s/.test(body[p])) p++;
+      let val = '';
+      if (body[p] === '=') {
+        p++;
+        while (p < body.length && /\s/.test(body[p])) p++;
+        if (body[p] === '"' || body[p] === "'") {
+          const q = body[p++];
+          const vStart = p;
+          while (p < body.length && body[p] !== q) p++;
+          val = decodeEntities(body.slice(vStart, p));
+          if (body[p] === q) p++;
+        } else {
+          const vStart = p;
+          while (p < body.length && !/\s/.test(body[p])) p++;
+          val = decodeEntities(body.slice(vStart, p));
+        }
+      }
+      if (name) el.setAttribute(name, val);
+    }
+    stack[stack.length - 1].append(el);
+    if (!selfClosing && !VOID_TAGS.has(tag)) stack.push(el);
+  }
+  return root.childNodes;
+}
+
+function getElementById(root, id) {
+  if (!id) return null;
+  for (const el of root.querySelectorAll('*')) {
+    if (el.id === id) return el;
+  }
+  return null;
+}
+
+function textWithoutControls(el) {
+  let out = '';
+  for (const ch of el.childNodes) {
+    if (ch.nodeType === 3) out += ch.nodeValue;
+    else if (ch.nodeType === 1 && !['INPUT', 'SELECT', 'TEXTAREA'].includes(ch.tagName)) {
+      out += textWithoutControls(ch);
+    }
+  }
+  return out.replace(/\s+/g, ' ').trim();
+}
+
+/**
+ * Computes programmatic accessible name per AccName 1.2 for form controls:
+ * 1. aria-labelledby
+ * 2. aria-label
+ * 3. <label for="id"> or wrapping <label>
+ * Note: deliberately does NOT fall back to title/placeholder so missing labels fail loudly.
+ */
+function computeAccessibleName(control, root) {
+  const labelledBy = control.getAttribute('aria-labelledby');
+  if (labelledBy) {
+    const parts = labelledBy.split(/\s+/).filter(Boolean)
+      .map((id) => getElementById(root, id))
+      .filter(Boolean)
+      .map((el) => el.textContent.replace(/\s+/g, ' ').trim())
+      .filter(Boolean);
+    if (parts.length) return parts.join(' ');
+  }
+  const ariaLabel = control.getAttribute('aria-label');
+  if (ariaLabel && ariaLabel.trim()) return ariaLabel.trim();
+  if (control.id) {
+    for (const lbl of root.querySelectorAll('label')) {
+      if (lbl.getAttribute('for') === control.id) {
+        const t = textWithoutControls(lbl);
+        if (t) return t;
+      }
+    }
+  }
+  const wrapLabel = control.closest('label');
+  if (wrapLabel) {
+    const t = textWithoutControls(wrapLabel);
+    if (t) return t;
+  }
+  return '';
+}
+
+function getRadioGroupLabel(radio, root) {
+  const fs = radio.closest('fieldset');
+  if (fs) {
+    const legend = fs.querySelector('legend');
+    if (legend && legend.textContent.trim()) return legend.textContent.replace(/\s+/g, ' ').trim();
+  }
+  const rg = radio.closest('[role="radiogroup"]');
+  if (rg) {
+    const al = rg.getAttribute('aria-label');
+    if (al && al.trim()) return al.trim();
+    const alb = rg.getAttribute('aria-labelledby');
+    if (alb) {
+      const text = alb.split(/\s+/).map((id) => getElementById(root, id)?.textContent?.trim()).filter(Boolean).join(' ');
+      if (text) return text;
+    }
+  }
+  return '';
+}
+
+function loadSharedWidgets(lang = 'zh-CN') {
+  const doc = {
+    documentElement: { lang },
+    createElement: (tag) => new MiniElement(tag),
+    createTextNode: (t) => new MiniText(t),
+    querySelector: () => null,
+    addEventListener() {},
+    removeEventListener() {},
+  };
+  const sandbox = {
+    window: {},
+    document: doc,
+    SVGElement: class {},
+    CSS: { escape: (s) => s },
+    Map, Set, WeakMap, Array, Object, String, Number, Boolean, RegExp, Math,
+  };
+  sandbox.globalThis = sandbox;
+  vm.runInNewContext(read('public/shared-widgets.js'), sandbox, { filename: 'public/shared-widgets.js' });
+  return { widgets: sandbox.window.MolAstriaWidgets, document: doc };
+}
+
+test('shared-widgets.js: labeledField backward compatibility and new form/radioGroup helpers in ZH and EN', () => {
+  for (const [lang, expectedLegend, expectedOpt] of [
+    ['zh-CN', '光谱类型', '红外'],
+    ['en', 'Spectrum type', 'IR'],
+  ]) {
+    const { widgets, document } = loadSharedWidgets(lang);
+    const root = new MiniElement('div');
+
+    // Backward-compatible labeledField
+    const inp = document.createElement('input');
+    inp.setAttribute('type', 'text');
+    const fld = widgets.labeledField({ label: 'SMILES', control: inp, hint: 'Enter SMILES' });
+    root.append(fld);
+    assert.equal(fld.tagName, 'LABEL');
+    assert.equal(fld.getAttribute('for'), inp.id);
+    assert.equal(inp.getAttribute('aria-describedby'), `${inp.id}-hint`);
+    assert.match(computeAccessibleName(inp, root), /SMILES/);
+
+    // inlineField
+    const inlineInp = document.createElement('input');
+    inlineInp.setAttribute('type', 'number');
+    const inlineWrap = widgets.inlineField({ label: ['计划轮数', 'Planned rounds'], control: inlineInp, labelHidden: true, after: ['轮', 'rounds'] });
+    root.append(inlineWrap);
+    assert.equal(inlineWrap.tagName, 'LABEL');
+    assert.equal(inlineWrap.getAttribute('for'), inlineInp.id);
+    assert.match(computeAccessibleName(inlineInp, root), lang === 'en' ? /Planned rounds/ : /计划轮数/);
+
+    // radioGroup (fieldset + legend)
+    const rg = widgets.radioGroup({
+      name: 'mode',
+      legend: ['光谱类型', 'Spectrum type'],
+      legendHidden: true,
+      inline: true,
+      options: [
+        { value: 'ir', label: ['红外', 'IR'], checked: true },
+        { value: 'raman', label: ['拉曼', 'Raman'] },
+      ],
+    });
+    root.append(rg);
+    assert.equal(rg.tagName, 'FIELDSET');
+    const radios = rg.querySelectorAll('input[type="radio"]');
+    assert.equal(radios.length, 2);
+    assert.equal(getRadioGroupLabel(radios[0], root), expectedLegend);
+    assert.equal(computeAccessibleName(radios[0], root), expectedOpt);
+
+    // radioGroup (ARIA17 role="radiogroup")
+    const ariaRg = widgets.radioGroup({
+      name: 'mode2',
+      as: 'div',
+      legend: ['光谱类型', 'Spectrum type'],
+      options: [{ value: 'a', label: 'A' }],
+    });
+    root.append(ariaRg);
+    assert.equal(ariaRg.getAttribute('role'), 'radiogroup');
+    assert.equal(getRadioGroupLabel(ariaRg.querySelector('input[type="radio"]'), root), expectedLegend);
+
+    // radioGroupHTML
+    const htmlHolder = new MiniElement('div');
+    htmlHolder.innerHTML = widgets.radioGroupHTML({
+      name: 'spec-0',
+      legend: ['光谱类型', 'Spectrum type'],
+      legendHidden: true,
+      inline: true,
+      options: [
+        { value: 'ir', label: ['红外', 'IR'], checked: true, attrs: { 'data-act': 'spec' } },
+        { value: 'raman', label: ['拉曼', 'Raman'], attrs: { 'data-act': 'spec' } },
+      ],
+    });
+    const htmlRadios = htmlHolder.querySelectorAll('input[type="radio"]');
+    assert.equal(htmlRadios.length, 2);
+    assert.equal(getRadioGroupLabel(htmlRadios[0], htmlHolder), expectedLegend);
+    assert.equal(computeAccessibleName(htmlRadios[0], htmlHolder), expectedOpt);
+
+    // inlineField + labelTableInputs
+    const tbl = new MiniElement('table');
+    tbl.id = 't1';
+    tbl.innerHTML = '<thead><tr><th>Task</th><th>Count</th></tr></thead><tbody><tr><td><span data-row-label>Row A</span></td><td><input type="number" value="5"></td></tr></tbody>';
+    widgets.labelTableInputs(tbl);
+    assert.equal(computeAccessibleName(tbl.querySelector('input'), tbl), 'Row A Count');
+  }
+});
+
+test('AI Lab renderBudget(): all 8 number inputs compute descriptive accessible names in ZH and EN', () => {
+  const labSrc = read('public/lab/lab.js');
+  // Extract renderBudget() function body from lab.js and run it with real shared-widgets.js
+  const start = labSrc.indexOf('  function renderBudget() {');
+  const end = labSrc.indexOf('\n  document.addEventListener(\'change\'', start);
+  assert.ok(start > 0 && end > start, 'renderBudget() should be found in public/lab/lab.js');
+  const renderBudgetSrc = labSrc.slice(start, end);
+
+  const enLabDict = (() => {
+    const box = { window: { __CHEM_I18N_CHUNKS__: [] } };
+    vm.runInNewContext(read('public/i18n/en-lab.js'), box);
+    return Object.assign({}, ...box.window.__CHEM_I18N_CHUNKS__);
+  })();
+
+  const translateNode = (node) => {
+    if (node.nodeType === 3) {
+      const core = node.nodeValue.replace(/\s+/g, ' ').trim();
+      if (enLabDict[core]) node.nodeValue = enLabDict[core];
+    } else if (node.nodeType === 1) {
+      for (const ch of node.childNodes) translateNode(ch);
+    }
+  };
+
+  for (const lang of ['zh-CN', 'en']) {
+    const { widgets } = loadSharedWidgets(lang);
+    const root = new MiniElement('div');
+    const budgetTable = new MiniElement('table');
+    budgetTable.id = 'budget';
+    const budgetNote = new MiniElement('p');
+    budgetNote.id = 'budget-note';
+    root.append(budgetTable, budgetNote);
+
+    const sandbox = {
+      window: { MolAstriaWidgets: widgets },
+      document: { documentElement: { lang } },
+      $: (id) => (id === 'budget' ? budgetTable : id === 'budget-note' ? budgetNote : null),
+      esc: (v) => String(v ?? '').replace(/[&<>"']/g, (c) => ({ '&': '&amp;', '<': '&lt;', '>': '&gt;', '"': '&quot;', "'": '&#39;' }[c])),
+      bi: (zh, en) => (lang === 'en' ? en : zh),
+      L: { SEEDS: new Array(9).fill({}) },
+      project: {
+        cfg: {
+          credits: { t1: 5, t2: 10, t3: 20 },
+          creditUSD: 0.04,
+          plan: { rounds: 10, perRound: 10, t2Total: 40, t3Total: 25, margin: 500 },
+        },
+      },
+    };
+    vm.runInNewContext(`${renderBudgetSrc}\nrenderBudget();`, sandbox);
+    if (lang === 'en') translateNode(root);
+
+    const inputs = root.querySelectorAll('input[type="number"]');
+    assert.equal(inputs.length, 8, `Expected 8 budget number inputs in ${lang}`);
+    const names = new Map();
+    for (const inp of inputs) {
+      const key = inp.getAttribute('data-credit') ? `credit:${inp.getAttribute('data-credit')}` : `plan:${inp.getAttribute('data-plan')}`;
+      const name = computeAccessibleName(inp, root);
+      assert.ok(name.length > 0, `Budget input ${key} must have a non-empty accessible name in ${lang}`);
+      names.set(key, name);
+    }
+    if (lang === 'zh-CN') {
+      assert.match(names.get('credit:t1'), /Tier 1.*每个 credits/);
+      assert.match(names.get('plan:t2Total'), /Tier 2.*数量/);
+      assert.match(names.get('plan:margin'), /开发与调试余量.*小计/);
+      assert.equal(names.get('plan:rounds'), '计划轮数');
+      assert.equal(names.get('plan:perRound'), '每轮分子数');
+    } else {
+      assert.match(names.get('credit:t1'), /Tier 1.*per credit/);
+      assert.match(names.get('plan:t2Total'), /Tier 2.*Count/);
+      assert.match(names.get('plan:margin'), /Development and debugging buffer.*Subtotal/);
+      assert.equal(names.get('plan:rounds'), 'Planned rounds');
+      assert.equal(names.get('plan:perRound'), 'Molecules per round');
+    }
+  }
+});
+
+test('Models IR/Raman spectrum: radios sit in fieldset/legend and input delegation updates spectrum SVG', () => {
+  const modelsSrc = read('public/models/models.js');
+  const irStart = modelsSrc.indexOf("      case 'ir': {");
+  const irEnd = modelsSrc.indexOf("      case 'ts':", irStart);
+  assert.ok(irStart > 0 && irEnd > irStart, 'IR case should be found in public/models/models.js');
+  const irBlock = modelsSrc.slice(irStart, irEnd);
+
+  const handlerStart = modelsSrc.indexOf("  $('m-result').addEventListener('input',");
+  const handlerEnd = modelsSrc.indexOf('\n  // ── 事件', handlerStart);
+  assert.ok(handlerStart > 0 && handlerEnd > handlerStart, '#m-result input handler should be found');
+  const handlerBlock = modelsSrc.slice(handlerStart, handlerEnd);
+
+  for (const [lang, expectedGroup, expectedIr, expectedRaman] of [
+    ['zh-CN', '光谱类型', '红外', '拉曼'],
+    ['en', 'Spectrum type', 'IR', 'Raman'],
+  ]) {
+    const { widgets } = loadSharedWidgets(lang);
+    const mResult = new MiniElement('div');
+    mResult.id = 'm-result';
+    const r = {
+      __i: 0,
+      n_imag: 0,
+      frequencies_cm1: [1000, 1750],
+      ir_intensity_km_mol: [10, 80],
+      raman_activity_a4_amu: [50, 5],
+      geometry_model: 'mace-off23-m',
+    };
+    const shown = [{ r }];
+    const spectrumCalls = [];
+    const sandbox = {
+      window: { MolAstriaWidgets: widgets },
+      document: { documentElement: { lang } },
+      $: (id) => (id === 'm-result' ? mResult : null),
+      MODELS: { 'mace-off23-m': { name: 'MACE-OFF23 medium' } },
+      warnImag: () => '',
+      esc: (v) => String(v ?? ''),
+      table: () => '<table></table>',
+      td: (v) => `<td>${v}</td>`,
+      c: () => {},
+      spectrum: (_r, kind, w) => {
+        spectrumCalls.push({ kind, w });
+        return `<svg data-kind="${kind}" data-w="${w}"></svg>`;
+      },
+      shown,
+      r,
+    };
+    vm.runInNewContext(`
+      let html = '';
+      switch ('ir') {
+        ${irBlock}
+      }
+      $('m-result').innerHTML = '<div class="md-res" data-i="0">' + html + '</div>';
+      ${handlerBlock}
+    `, sandbox);
+
+    const radios = mResult.querySelectorAll('input[type="radio"][name="spec-0"]');
+    assert.equal(radios.length, 2);
+    assert.equal(getRadioGroupLabel(radios[0], mResult), expectedGroup);
+    assert.equal(getRadioGroupLabel(radios[1], mResult), expectedGroup);
+    assert.equal(computeAccessibleName(radios[0], mResult), expectedIr);
+    assert.equal(computeAccessibleName(radios[1], mResult), expectedRaman);
+
+    // Range input is also labeled
+    const range = mResult.querySelector('input[type="range"]');
+    assert.ok(computeAccessibleName(range, mResult).includes('展宽'));
+
+    // Switching from IR to Raman triggers #m-result input delegation and updates SVG
+    radios[0].checked = false;
+    radios[1].checked = true;
+    radios[1].dispatchEvent({ type: 'input' });
+    assert.deepEqual(spectrumCalls[spectrumCalls.length - 1], { kind: 'raman', w: 20 });
+    assert.match(mResult.querySelector('.md-spec').innerHTML, /data-kind="raman"/);
+  }
+});
+
+test('Preprint Radar rendered forms (settings web+desktop, search, topics, paper cards) have accessible names and radio group', async () => {
+  const appSrc = read('public/radar/app/app.js');
+
+  async function loadRadarFns({ web = true } = {}) {
+    const main = new MiniElement('main');
+    main.id = 'main';
+    const elements = new Map([
+      ['#main', main],
+      ['#modal', new MiniElement('div')],
+      ['#nav', new MiniElement('nav')],
+      ['#side-foot', new MiniElement('div')],
+      ['#jobs', new MiniElement('div')],
+      ['#selbar', new MiniElement('div')],
+      ['#strip', new MiniElement('div')],
+      ['#feed', new MiniElement('div')],
+      ['#feed-more', new MiniElement('div')],
+      ['#toasts', new MiniElement('div')],
+    ]);
+
+    const appState = {
+      version: '1.1.0',
+      compiled: true,
+      dataDir: '/tmp/radar',
+      sources: [{ id: 'arxiv', name: 'arXiv', group: 'sci', defaultOn: true, light: '#93492b', dark: '#d79471' }],
+      topics: [],
+      jobs: [],
+      running: false,
+      unread: 0,
+      notificationPermission: 'default',
+      brief: { running: false, nextAt: null, last: null },
+      settings: {
+        scheduleEnabled: true,
+        scheduleMode: 'interval',
+        intervalValue: 6,
+        intervalUnit: 'hours',
+        dailyTime: '08:00',
+        maxPerRun: 30,
+        lookbackDays: 7,
+        minScore: 40,
+        notify: true,
+        briefEnabled: true,
+        briefTime: '08:40',
+        exportDir: '/tmp/export',
+        autoExport: 'off',
+        openBrowserForBlocked: false,
+        downloadsDir: '/tmp/dl',
+        autostart: false,
+        uiBrowser: 'default',
+      },
+      links: { download: 'https://example.com/d', repo: 'https://example.com/r', web: 'https://molastria.com/radar/' },
+    };
+
+    const windowMock = {
+      addEventListener() {},
+      removeEventListener() {},
+    };
+    if (web) {
+      windowMock.radarWeb = {
+        request(p) {
+          if (p === '/api/state') return Promise.resolve(appState);
+          return Promise.resolve({ batches: [], hasMore: false });
+        },
+      };
+    }
+
+    const sandbox = {
+      window: windowMock,
+      document: {
+        hidden: true,
+        documentElement: { lang: 'zh-CN', dataset: {} },
+        head: new MiniElement('head'),
+        querySelector: (sel) => elements.get(sel) || main.querySelector(sel),
+        querySelectorAll: (sel) => main.querySelectorAll(sel),
+        createElement: (tag) => new MiniElement(tag),
+        addEventListener() {},
+        removeEventListener() {},
+      },
+      fetch: async (p) => ({
+        ok: true,
+        json: async () => (p === '/api/state' ? appState : { batches: [], hasMore: false }),
+      }),
+      location: { hash: '#/feed', search: '' },
+      localStorage: { getItem: () => null, setItem() {}, removeItem() {} },
+      navigator: { clipboard: { writeText: async () => {} } },
+      confirm: () => true,
+      setTimeout: () => 0,
+      clearTimeout: () => {},
+      Date, Math, Map, Set, Promise, Error, Number, String, Boolean, Array, Object, JSON, RegExp, URL, Blob,
+      URLSearchParams, encodeURIComponent, decodeURIComponent, isNaN, console,
+    };
+    sandbox.globalThis = sandbox;
+    const ctx = vm.createContext(sandbox);
+    const wrapped = `(async () => {\n${appSrc}\nreturn { state, main, renderSettings, renderSearch, topicCard, card };\n})()`;
+    const api = await vm.runInContext(wrapped, ctx, { filename: 'public/radar/app/app.js' });
+    api.state.app = appState;
+    return api;
+  }
+
+  // 1. Web mode: Settings, Search, Topics, Paper cards
+  const webApi = await loadRadarFns({ web: true });
+
+  webApi.renderSettings();
+  const webSettingsControls = webApi.main.querySelectorAll('input, select');
+  assert.ok(webSettingsControls.length >= 10, 'Web settings should render all form controls');
+  for (const ctl of webSettingsControls) {
+    const name = computeAccessibleName(ctl, webApi.main);
+    assert.ok(name.length > 0, `Web settings control #${ctl.id || ctl.name} must have an accessible name`);
+  }
+  const sModeRadios = webApi.main.querySelectorAll('input[type="radio"][name="s-mode"]');
+  assert.equal(sModeRadios.length, 2);
+  assert.equal(getRadioGroupLabel(sModeRadios[0], webApi.main), '推荐频率');
+  assert.equal(getRadioGroupLabel(sModeRadios[1], webApi.main), '推荐频率');
+  for (const id of ['s-enabled', 's-every', 's-unit', 's-daily', 's-max', 's-look', 's-min', 's-notify']) {
+    const el = getElementById(webApi.main, id);
+    assert.ok(el, `Expected #${id} in web settings`);
+    assert.ok(computeAccessibleName(el, webApi.main).length > 0, `Expected accessible name for #${id}`);
+  }
+
+  webApi.renderSearch();
+  for (const id of ['sq', 'sdays', 'sfield', 'ssort']) {
+    const el = getElementById(webApi.main, id);
+    assert.ok(el, `Expected #${id} in search`);
+    assert.ok(computeAccessibleName(el, webApi.main).length > 0, `Expected accessible name for #${id}`);
+  }
+
+  const topicHolder = new MiniElement('div');
+  topicHolder.innerHTML = webApi.topicCard({
+    id: 7,
+    name: 'Electrolyte Discovery',
+    query: 'electrolyte',
+    interpreted: 'electrolyte',
+    sources: ['arxiv'],
+    arxivCats: [],
+    enabled: true,
+  });
+  const topicSwitch = topicHolder.querySelector('input[data-change="topic-enable"]');
+  assert.match(computeAccessibleName(topicSwitch, topicHolder), /Electrolyte Discovery/);
+
+  const cardHolder = new MiniElement('div');
+  cardHolder.innerHTML = webApi.card({
+    uid: 'arxiv:2401.12345',
+    source: 'arxiv',
+    updated: '2026-12-19T00:00:00Z',
+    version: 1,
+    categories: ['physics.chem-ph'],
+    score: 88,
+    url: 'https://arxiv.org/abs/2401.12345',
+    pdfUrl: 'https://arxiv.org/pdf/2401.12345.pdf',
+    titleHtml: 'Machine Learning Potentials for Electrolytes',
+    authors: ['A. Chemist'],
+    abstractHtml: '<p>Abstract.</p>',
+    topicIds: [],
+    matched: [],
+    starred: false,
+    rating: 0,
+  });
+  const paperCheckbox = cardHolder.querySelector('input[data-act="select"]');
+  const paperName = computeAccessibleName(paperCheckbox, cardHolder);
+  assert.match(paperName, /选择论文/);
+  assert.match(paperName, /Machine Learning Potentials for Electrolytes/);
+
+  // 2. Desktop mode settings
+  const deskApi = await loadRadarFns({ web: false });
+  deskApi.renderSettings();
+  const deskControls = deskApi.main.querySelectorAll('input, select');
+  assert.ok(deskControls.length >= 15, 'Desktop settings should render desktop + common controls');
+  for (const ctl of deskControls) {
+    const name = computeAccessibleName(ctl, deskApi.main);
+    assert.ok(name.length > 0, `Desktop settings control #${ctl.id || ctl.name} must have an accessible name`);
+  }
+  for (const id of ['s-brief', 's-brieftime', 's-export', 's-auto', 's-openbrowser', 's-dl', 's-notify', 's-autostart', 's-browser']) {
+    const el = getElementById(deskApi.main, id);
+    assert.ok(el, `Expected #${id} in desktop settings`);
+    assert.ok(computeAccessibleName(el, deskApi.main).length > 0, `Expected accessible name for desktop #${id}`);
+  }
+});
