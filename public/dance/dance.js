@@ -530,6 +530,13 @@
     };
   }
   localize();
+  const neural = $('dance-dp');
+  neural.ontoggle = () => {
+    if (!neural.open) return;
+    if (playing) pause();
+    if (!$('dp-chair').firstChild) window.MolAstriaDP($('dp-chair'), L);
+  };
+  if (location.hash === '#dance-dp') neural.open = true;
   operate(async () => {
     const catalog = await runtime.send({ op: 'catalog' });
     if (catalog.version !== '0.12.0' || catalog.presets.length !== 27)

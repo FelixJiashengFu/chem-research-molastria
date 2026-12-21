@@ -161,6 +161,9 @@ async function bundlePage(file: string) {
     if (path.startsWith("ai/")) sawAI = true;
     let code = path.startsWith("ai/") ? await read(path) : rewrite(await read(path));
     if (path === "shared-nav.js") code = rewrite(await read("nav/nav-download.js")) + "\n" + code;
+    if (path === "md/md-deepmd.js") {
+      code = (await read("md/md-deepmd-model.js")) + "\n" + code;
+    }
     if (path === "lab/chem.js") {
       const rdkit = await read("lab/vendor/rdkit/RDKit_minimal.js");
       const wasm = await read("lab/vendor/rdkit/RDKit_wasm_gzip.js");

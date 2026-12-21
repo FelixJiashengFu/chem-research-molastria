@@ -7,3 +7,6 @@ public/nmr/nmrium/samples/** -text
 # 逐步解谱讲解：player.html 和 nw-guide.js 由 tools/nmr-walkthrough-sync.mjs 从 nmr-walkthrough 生成
 public/nmr/walkthrough/player.html linguist-generated
 public/nmr/walkthrough/nw-guide.js linguist-generated
+
+**/deepmd/cyclohexane.bin binary
+public/md/md-deepmd-model.js -diff linguist-generated

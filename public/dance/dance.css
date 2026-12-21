@@ -99,3 +99,6 @@ body.dance-page { margin:0; background:var(--paper); color:var(--ink); font:15px
   .d-caption,.d-overlay { font-size:12px; }
   #position { flex-basis:35%; }
 }
+#dance-dp { margin-block: 12px; min-width: 0; }
+#dance-dp > summary { color: var(--ink); font-weight: 650; cursor: pointer; padding: 6px 0; }
+#dance-dp > p { color: var(--muted); margin: 10px 0 16px; }

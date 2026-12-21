@@ -5623,6 +5623,33 @@ check('Tensor networks: nav entry, ten chapters, fourteen live demos (a real DMR
   await finish(e);
 });
 
+check('Molecular dynamics: DeePMD offline cyclohexane dynamics and time navigation', async () => {
+  const p = await open();
+  await go(p, '/md/index.html#chm-deepmd');
+  const panel = p.locator('#dp-chair');
+  await panel.scrollIntoViewIfNeeded();
+  await p.waitForSelector('#dp-chair[data-ready=true]');
+  const ctrl = (id) => panel.locator('[data-dp="' + id + '"]');
+  assert.equal(await ctrl('tk').textContent(), '300.0');
+  const start = await ctrl('cc').textContent();
+  assert.ok(Number(start) > 1.4 && Number(start) < 1.7);
+  await ctrl('step').click();
+  assert.equal(await ctrl('time').textContent(), '0.5');
+  await ctrl('go').click();
+  await p.waitForFunction(() => +document.querySelector('#dp-chair [data-dp=time]').textContent >= 2);
+  await ctrl('go').click();
+  await ctrl('seek').press('Home');
+  assert.equal(await ctrl('cc').textContent(), start);
+  await ctrl('temp').press('ArrowRight');
+  assert.equal(await ctrl('tk').textContent(), '310.0');
+  assert.equal(await ctrl('time').textContent(), '0.0');
+  await ctrl('hydrogen').uncheck();
+  await ctrl('forces').check();
+  await ctrl('side').click();
+  assert.deepEqual(p.errors, []);
+  await finish(p);
+});
+
 check('Molecular dynamics: nav entry, ten chapters, twelve live demos, quiz, references, English', async () => {
   const p = await open();
   await go(p, '/md/index.html');
@@ -9418,6 +9445,11 @@ check('Particle/Dance: browser worker, parameter sweep, XYZ exchange and standal
     const scope = offline.frameLocator('#site');
     await scope.locator('#step:enabled').waitFor();
     await scope.locator('#step').click();
+    await scope.locator('#frame').filter({hasText:'2 / 2'}).waitFor();
+    await scope.locator('#dance-dp > summary').click();
+    await scope.locator('#dp-chair[data-ready=true]').waitFor();
+    await scope.locator('#dp-chair [data-dp=step]').click();
+    assert.equal(await scope.locator('#dp-chair [data-dp=time]').textContent(), '0.5');
     await scope.locator('#frame').filter({hasText:'2 / 2'}).waitFor();
     assert.ok(await scope.locator('main.dance').evaluate(el=>el.scrollWidth<=el.clientWidth+1));
     await finish(offline);

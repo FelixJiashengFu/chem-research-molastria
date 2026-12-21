@@ -14,6 +14,7 @@
   <link rel="stylesheet" href="../shared-nav.css">
   <link rel="stylesheet" href="../shared-widgets.css">
   <link rel="stylesheet" href="dance.css">
+  <link rel="stylesheet" href="../md/md-deepmd.css">
   <script src="../shared-nav.js" defer></script>
   <script src="../shared-live.js" defer></script>
   <script src="../shared-widgets.js" defer></script>
@@ -21,6 +22,7 @@
   <script src="engine.js" defer></script>
   <script src="runtime.js" defer></script>
   <script src="plot.js" defer></script>
+  <script src="../md/md-deepmd.js" defer></script>
   <script src="dance.js" defer></script>
 </head>
 <body class="dance-page js-render" data-section="dance">
@@ -35,6 +37,11 @@
     </nav>
   </header>
 
+  <details id="dance-dp" class="d-card">
+    <summary data-en="DeePMD · Cyclohexane in physical units">DeePMD · 环己烷单分子模拟（物理单位）</summary>
+    <p data-en="The neural potential uses Å, fs and eV. It has a separate trajectory from the classical presets below.">神经网络势使用 Å、fs 和 eV。下方经典预设的轨迹独立保留。</p>
+    <div id="dp-chair"></div>
+  </details>
   <div class="d-tools">
     <label class="d-preset"><span data-en="Model">模型</span><select id="preset"></select></label>
     <label><span data-en="Seed">随机种子</span><input id="seed" type="number" min="0" max="4294967295" step="1" value="42"></label>
