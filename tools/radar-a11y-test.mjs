@@ -849,7 +849,8 @@ function openTopicEditor(t = null, preset = null, previewNow = false) {
   const catChip = ([c, n]) => \`<span class="chip\${v.arxivCats.includes(c) ? " on" : ""}" data-cat="\${c}" title="\${c}">\${n}</span>\`;
   const allPicked = v.arxivCats.filter((c) => ARXIV_NAME.has(c) && !ARXIV_CATS.some(([x]) => x === c)).length;
   modal.innerHTML = \`<div class="dialog"><header><h2>\${t ? "编辑主题" : "新建兴趣主题"}</h2>
-    <button class="btn ghost x" data-m="close">\${I("x")}</button></header>\`;
+    <button class="btn ghost x" data-m="close">\${I("x")}</button></header>
+        <input type="text" id="tcat-extra" placeholder="其他分类代码，逗号分隔，如 cond-mat.supr-con" value="\${esc(v.arxivCats.join(", "))}">\`;
   modal.onclick = async (e) => {
     const chip = e.target.closest("[data-cat]");
     if (chip) {
@@ -1054,6 +1055,7 @@ function renderSettings() {
     assert.match(outApp, /<fieldset class="ctl-group"><legend class="sr-only">推荐频率<\/legend>/);
     assert.match(outApp, /id="s-every"[^>]*aria-label="间隔数值"/);
     assert.match(outApp, /id="s-daily"[^>]*aria-label="每天推荐时间"/);
+    assert.match(outApp, /<label for="tcat-extra">\$\{esc\(uiLabel\("其他 arXiv 分类代码", "Other arXiv category codes"\)\)\}<\/label>/);
     assert.match(outApp, /<label for="\$\{forId\}">\$\{title\}<\/label>/);
     assert.ok(outHtml.includes('<nav id="nav" aria-label="视图导航">'));
     assert.match(outHtml, /shared-live\.js/);

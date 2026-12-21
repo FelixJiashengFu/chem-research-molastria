@@ -788,3 +788,242 @@ test('Preprint Radar rendered forms (settings web+desktop, search, topics, paper
     assert.ok(computeAccessibleName(el, deskApi.main).length > 0, `Expected accessible name for desktop #${id}`);
   }
 });
+
+// Linear scanner to strip raw-text HTML blocks (<script>, <style>) without tag regexes.
+function stripRawTag(html, tagName) {
+  const openToken = `<${tagName}`;
+  const closeToken = `</${tagName}`;
+  const lower = html.toLowerCase();
+  let out = '';
+  let pos = 0;
+  while (pos < html.length) {
+    const start = lower.indexOf(openToken, pos);
+    if (start < 0) {
+      out += html.slice(pos);
+      break;
+    }
+    const nextCh = lower[start + openToken.length];
+    if (nextCh && !/[\s>/]/.test(nextCh)) {
+      out += html.slice(pos, start + openToken.length);
+      pos = start + openToken.length;
+      continue;
+    }
+    out += html.slice(pos, start);
+    const close = lower.indexOf(closeToken, start + openToken.length);
+    if (close < 0) break;
+    const gt = lower.indexOf('>', close + closeToken.length);
+    pos = gt < 0 ? html.length : gt + 1;
+  }
+  return out;
+}
+
+function parseStaticHtml(relPath) {
+  const raw = read(relPath);
+  const cleaned = stripRawTag(stripRawTag(raw, 'script'), 'style');
+  const root = new MiniElement('div');
+  root.innerHTML = cleaned;
+  return root;
+}
+
+function hasExplicitLabelFor(id, root) {
+  return root.querySelectorAll('label').some((lbl) => lbl.getAttribute('for') === id && textWithoutControls(lbl).length > 0);
+}
+
+test('Chemistry (14 hall pages) and AI-Math: static <label for> and ZH/EN runtime label sync', () => {
+  const subjBox = { window: {} };
+  vm.runInNewContext(read('public/chemistry/chem-subjects.js'), subjBox);
+  const subjects = subjBox.window.MOLASTRIA_CHEM_SUBJECTS.subjects;
+  assert.equal(subjects.length, 14, 'Expected 14 Chemistry hall pages');
+
+  for (const [id] of subjects) {
+    const doc = parseStaticHtml(`public/chemistry/${id}/index.html`);
+    const controls = doc.querySelectorAll('input, select, textarea');
+    assert.ok(controls.length >= 1, `Expected #chm-select on public/chemistry/${id}/index.html`);
+    for (const ctl of controls) {
+      const name = computeAccessibleName(ctl, doc);
+      assert.ok(name.length > 0, `Unlabeled control #${ctl.id} on public/chemistry/${id}/index.html`);
+    }
+    assert.ok(hasExplicitLabelFor('chm-select', doc), `Expected explicit <label for="chm-select"> on public/chemistry/${id}/index.html`);
+    assert.equal(computeAccessibleName(getElementById(doc, 'chm-select'), doc), '选择一章');
+  }
+
+  const chemJs = read('public/chemistry/chem.js');
+  assert.match(chemJs, /#chm-select-label/);
+  assert.match(chemJs, /L\('选择一章',\s*'Choose a chapter'\)/);
+
+  const aimDoc = parseStaticHtml('public/ai-math/index.html');
+  const aimControls = aimDoc.querySelectorAll('input, select, textarea');
+  assert.ok(aimControls.length >= 1, 'Expected #aim-select on public/ai-math/index.html');
+  for (const ctl of aimControls) {
+    const name = computeAccessibleName(ctl, aimDoc);
+    assert.ok(name.length > 0, `Unlabeled control #${ctl.id} on public/ai-math/index.html`);
+  }
+  assert.ok(hasExplicitLabelFor('aim-select', aimDoc), 'Expected explicit <label for="aim-select"> on public/ai-math/index.html');
+  assert.equal(computeAccessibleName(getElementById(aimDoc, 'aim-select'), aimDoc), '选择主题');
+
+  const aimJs = read('public/ai-math/aim.js');
+  assert.match(aimJs, /#aim-select-label/);
+  assert.match(aimJs, /L\('选择主题',\s*'Choose a topic'\)/);
+});
+
+test('QChem (public/qchem/app/index.html): all static controls labeled, 15 target controls use <label for> + <fieldset>/<legend>, and QCHEM_I18N_EN covers EN', () => {
+  const doc = parseStaticHtml('public/qchem/app/index.html');
+  const controls = doc.querySelectorAll('input, select, textarea');
+  assert.ok(controls.length >= 50, `Expected >= 50 static controls in QChem, found ${controls.length}`);
+  for (const ctl of controls) {
+    const name = computeAccessibleName(ctl, doc);
+    assert.ok(name.length > 0, `Unlabeled QChem control #${ctl.id || ctl.name}`);
+  }
+
+  const targetIds = ['tdRoots', 'casN', 'casE', 'qNcas', 'pR0', 'pR1', 'pN', 'qdDr', 'qdD', 'qdS1', 'qdT1', 'qdS2', 'qdT2', 'gqN', 'gqT'];
+  for (const id of targetIds) {
+    const ctl = getElementById(doc, id);
+    assert.ok(ctl, `Expected #${id} in public/qchem/app/index.html`);
+    assert.ok(hasExplicitLabelFor(id, doc), `Expected explicit <label for="${id}"> in public/qchem/app/index.html`);
+  }
+
+  // Multi-part groups must be grouped in <fieldset> with non-empty <legend>
+  const groupedIds = ['casN', 'casE', 'pR0', 'pR1', 'pN', 'qdDr', 'qdD', 'qdS1', 'qdT1', 'qdS2', 'qdT2'];
+  const legends = new Set();
+  for (const id of groupedIds) {
+    const ctl = getElementById(doc, id);
+    const fs = ctl.closest('fieldset');
+    assert.ok(fs, `Expected #${id} to sit inside a <fieldset>`);
+    const legend = fs.querySelector('legend');
+    assert.ok(legend && legend.textContent.trim().length > 0, `Expected non-empty <legend> for #${id}`);
+    legends.add(legend.textContent.replace(/\s+/g, ' ').trim());
+  }
+
+  // Verify QCHEM_I18N_EN translates every target label and legend to English
+  const rawHtml = read('public/qchem/app/index.html');
+  const dictStart = rawHtml.indexOf('window.QCHEM_I18N_EN = ');
+  assert.ok(dictStart > 0, 'Expected window.QCHEM_I18N_EN in public/qchem/app/index.html');
+  const dictEnd = rawHtml.indexOf(';\n', dictStart);
+  const dictBox = { window: {} };
+  vm.runInNewContext(rawHtml.slice(dictStart, dictEnd + 1), dictBox);
+  const dict = dictBox.window.QCHEM_I18N_EN;
+
+  for (const id of targetIds) {
+    const zh = computeAccessibleName(getElementById(doc, id), doc);
+    assert.ok(typeof dict[zh] === 'string' && dict[zh].trim().length > 0, `Missing QCHEM_I18N_EN entry for #${id} label "${zh}"`);
+    assert.doesNotMatch(dict[zh], /[\u4e00-\u9fff]/, `QCHEM_I18N_EN entry for "${zh}" still contains CJK`);
+  }
+  for (const legendZh of legends) {
+    assert.ok(typeof dict[legendZh] === 'string' && dict[legendZh].trim().length > 0, `Missing QCHEM_I18N_EN entry for legend "${legendZh}"`);
+    assert.doesNotMatch(dict[legendZh], /[\u4e00-\u9fff]/, `QCHEM_I18N_EN entry for legend "${legendZh}" still contains CJK`);
+  }
+});
+
+test('Code Desk (public/code/index.html): all static controls labeled, #out-text, #out-file, #ci-list use explicit <label for> with EN translations', () => {
+  const doc = parseStaticHtml('public/code/index.html');
+  const controls = doc.querySelectorAll('input, select, textarea');
+  assert.ok(controls.length >= 45, `Expected >= 45 static controls in Code Desk, found ${controls.length}`);
+  for (const ctl of controls) {
+    const name = computeAccessibleName(ctl, doc);
+    assert.ok(name.length > 0, `Unlabeled Code Desk control #${ctl.id || ctl.name}`);
+  }
+
+  const enCodeBox = { window: { __CHEM_I18N_CHUNKS__: [] } };
+  vm.runInNewContext(read('public/i18n/en-code.js'), enCodeBox);
+  const enCodeDict = Object.assign({}, ...enCodeBox.window.__CHEM_I18N_CHUNKS__);
+
+  for (const [id, expectedZh] of [
+    ['out-text', '程序输出'],
+    ['out-file', '选择文件'],
+    ['ci-list', '分子列表'],
+  ]) {
+    const ctl = getElementById(doc, id);
+    assert.ok(ctl, `Expected #${id} in public/code/index.html`);
+    assert.ok(hasExplicitLabelFor(id, doc), `Expected explicit <label for="${id}"> in public/code/index.html`);
+    const zh = computeAccessibleName(ctl, doc);
+    assert.equal(zh, expectedZh);
+    assert.ok(typeof enCodeDict[zh] === 'string' && enCodeDict[zh].trim().length > 0, `Missing EN translation in en-code.js for "${zh}"`);
+  }
+  assert.equal(getElementById(doc, 'out-file').closest('label')?.tagName, 'LABEL', '#out-file must be wrapped in native <label>');
+});
+
+test('Preprint Radar Topic Editor modal: #tcat-extra and all modal controls have explicit <label for> in ZH and EN', async () => {
+  const appSrc = read('public/radar/app/app.js');
+
+  for (const [lang, expectedExtraLabel] of [
+    ['zh-CN', '其他 arXiv 分类代码'],
+    ['en', 'Other arXiv category codes'],
+  ]) {
+    const main = new MiniElement('main');
+    main.id = 'main';
+    const modal = new MiniElement('div');
+    modal.id = 'modal';
+    modal.hidden = true;
+    const elements = new Map([
+      ['#main', main],
+      ['#modal', modal],
+      ['#nav', new MiniElement('nav')],
+      ['#side-foot', new MiniElement('div')],
+      ['#jobs', new MiniElement('div')],
+      ['#selbar', new MiniElement('div')],
+      ['#strip', new MiniElement('div')],
+      ['#feed', new MiniElement('div')],
+      ['#feed-more', new MiniElement('div')],
+      ['#toasts', new MiniElement('div')],
+    ]);
+
+    const appState = {
+      version: '1.1.0',
+      compiled: true,
+      sources: [{ id: 'arxiv', name: 'arXiv', group: 'sci', defaultOn: true, light: '#93492b', dark: '#d79471' }],
+      topics: [],
+      jobs: [],
+      running: false,
+      unread: 0,
+      settings: { scheduleEnabled: false, scheduleMode: 'interval', intervalValue: 6, intervalUnit: 'hours', dailyTime: '08:00' },
+      links: { download: 'https://example.com/d', repo: 'https://example.com/r', web: 'https://molastria.com/radar/' },
+    };
+
+    const sandbox = {
+      window: {
+        addEventListener() {},
+        removeEventListener() {},
+        radarWeb: {
+          request(p) {
+            if (p === '/api/state') return Promise.resolve(appState);
+            return Promise.resolve({ batches: [], hasMore: false });
+          },
+        },
+      },
+      document: {
+        hidden: true,
+        activeElement: null,
+        documentElement: { lang, dataset: {} },
+        head: new MiniElement('head'),
+        querySelector: (sel) => elements.get(sel) || modal.querySelector(sel) || main.querySelector(sel),
+        querySelectorAll: (sel) => [...modal.querySelectorAll(sel), ...main.querySelectorAll(sel)],
+        createElement: (tag) => new MiniElement(tag),
+        addEventListener() {},
+        removeEventListener() {},
+      },
+      location: { hash: '#/topics', search: '' },
+      localStorage: { getItem: () => null, setItem() {}, removeItem() {} },
+      navigator: { clipboard: { writeText: async () => {} } },
+      confirm: () => true,
+      setTimeout: () => 0,
+      clearTimeout: () => {},
+      Date, Math, Map, Set, Promise, Error, Number, String, Boolean, Array, Object, JSON, RegExp, URL, Blob,
+      URLSearchParams, encodeURIComponent, decodeURIComponent, isNaN, console,
+    };
+    sandbox.globalThis = sandbox;
+    const ctx = vm.createContext(sandbox);
+    const wrapped = `(async () => {\n${appSrc}\nreturn { state, openTopicEditor };\n})()`;
+    const api = await vm.runInContext(wrapped, ctx, { filename: 'public/radar/app/app.js' });
+    api.state.app = appState;
+    api.openTopicEditor();
+
+    const modalControls = modal.querySelectorAll('input, select, textarea');
+    assert.ok(modalControls.length >= 3, `Expected >= 3 modal controls in Topic Editor (${lang})`);
+    for (const ctl of modalControls) {
+      const name = computeAccessibleName(ctl, modal);
+      assert.ok(name.length > 0, `Unlabeled Topic Editor control #${ctl.id} in ${lang}`);
+    }
+    assert.ok(hasExplicitLabelFor('tcat-extra', modal), `Expected explicit <label for="tcat-extra"> in ${lang}`);
+    assert.equal(computeAccessibleName(getElementById(modal, 'tcat-extra'), modal), expectedExtraLabel);
+  }
+});

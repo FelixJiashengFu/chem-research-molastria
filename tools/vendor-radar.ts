@@ -895,6 +895,11 @@ const formA11yPatches: Array<[string, string, string]> = [
     "renderSettings() s-mode radio group and schedule controls",
   ],
   [
+    '        <input type="text" id="tcat-extra" placeholder="其他分类代码，逗号分隔，如 cond-mat.supr-con" value="${',
+    '        <label for="tcat-extra">${esc(uiLabel("其他 arXiv 分类代码", "Other arXiv category codes"))}</label>\n        <input type="text" id="tcat-extra" placeholder="其他分类代码，逗号分隔，如 cond-mat.supr-con" value="${',
+    "openTopicEditor() #tcat-extra input",
+  ],
+  [
     '    ${field("每次最多推荐", "", `<input type="number" id="s-max" min="1" max="200" value="${s.maxPerRun}"> 篇`)}\n    ${field("回看天数", "每次检查最近几天发布的文章；推荐过的不会重复出现", `<input type="number" id="s-look" min="1" max="30" value="${s.lookbackDays}"> 天`)}\n    ${field("相关度门槛", "0–100；低于这个分数的文章不推荐", `<input type="number" id="s-min" min="0" max="100" value="${s.minScore}">`)}',
     '    ${field("每次最多推荐", "", `<input type="number" id="s-max" min="1" max="200" value="${s.maxPerRun}"> 篇`, "s-max")}\n    ${field("回看天数", "每次检查最近几天发布的文章；推荐过的不会重复出现", `<input type="number" id="s-look" min="1" max="30" value="${s.lookbackDays}"> 天`, "s-look")}\n    ${field("相关度门槛", "0–100；低于这个分数的文章不推荐", `<input type="number" id="s-min" min="0" max="100" value="${s.minScore}">`, "s-min")}',
     "renderSettings() #s-max, #s-look, #s-min fields",

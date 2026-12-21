@@ -34,7 +34,7 @@ a:focus-visible,button:focus-visible,summary:focus-visible,input:focus-visible,s
 .cd textarea,.cd input[type=text],.cd input[type=number],.cd select{width:100%;min-height:38px;padding:7px 10px;border:1px solid var(--control-border);border-radius:8px;background:var(--paper);color:var(--ink);font:14px/1.5 var(--font-sans)}
 .cd textarea{font:13px/1.55 var(--font-mono,ui-monospace,SFMono-Regular,Menlo,Consolas,monospace);resize:vertical}
 .cd-row{display:flex;flex-wrap:wrap;align-items:end;gap:10px 12px;margin-top:12px}
-.cd-row label{display:grid;gap:4px;font-size:13px;color:var(--ink-2);flex:1 1 120px;min-width:0}
+.cd-row label:not(.cd-filepick){display:grid;gap:4px;font-size:13px;color:var(--ink-2);flex:1 1 120px;min-width:0}
 .cd-row .cd-grow{flex:3 1 260px}
 .cd-checks label,.cd-chk{display:flex;align-items:center;gap:8px;flex:0 1 auto;font-size:13.5px;color:var(--ink-2)}
 .cd-chk{margin-top:12px}

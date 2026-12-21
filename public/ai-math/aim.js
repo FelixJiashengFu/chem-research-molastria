@@ -231,7 +231,10 @@
   // ── 阅读器 ──────────────────────────────────────────────────────────────
   const order = items.map((t) => t.id);
   const sel = $('#aim-select');
-  sel.setAttribute('aria-label', L('选择主题', 'Choose a topic'));
+  const selLabel = $('#aim-select-label');
+  const selText = L('选择主题', 'Choose a topic');
+  if (selLabel) selLabel.textContent = selText;
+  else sel.setAttribute('aria-label', selText);
   sel.innerHTML = D.parts.map((p) => `<optgroup label="${esc(`${p.num} · ${tx(p.title)}`)}">${items.filter((t) => t.part === p.id).map((t) => `<option value="${t.id}">${esc(`${label(t.id)} · ${tx(t.title)}`)}</option>`).join('')}</optgroup>`).join('');
   let current = null;
   function open(id, { scroll = false, push = true, auto = false } = {}) {
