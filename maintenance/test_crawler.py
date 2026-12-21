@@ -283,13 +283,13 @@ class ConcurrencyAndRateLimiting(unittest.TestCase):
             self.assertIn(same_path.read_text(encoding="utf-8"), payloads)
             self.assertFalse(any(p.name.endswith(".tmp") for p in cache_dir.iterdir()))
 
-    def test_same_host_requests_never_overlap_and_respect_delay(self):
-        delay = 0.06
-        req_duration = 0.025
+    def test_same_host_api_overlaps_io_within_bounds_and_respects_dispatch_delay(self):
+        delay = 0.04
+        req_duration = 0.11
         metrics_lock = threading.Lock()
         in_flight = {}
         max_in_flight = {}
-        intervals = {}
+        starts = {}
 
         crossref_work = {
             "DOI": "10.1021/test.1",
@@ -309,30 +309,30 @@ class ConcurrencyAndRateLimiting(unittest.TestCase):
         }
 
         class FakeSession:
-            def get(self, url, timeout=22, allow_redirects=True):
-                host = urlparse(url).netloc.lower()
+            def get(self, url, timeout=22, allow_redirects=True, headers=None):
+                parsed = urlparse(url)
+                host = parsed.netloc.lower()
                 start = time.monotonic()
                 with metrics_lock:
                     cur = in_flight.get(host, 0) + 1
                     in_flight[host] = cur
                     max_in_flight[host] = max(max_in_flight.get(host, 0), cur)
+                    starts.setdefault(host, []).append(start)
                 time.sleep(req_duration)
-                end = time.monotonic()
                 with metrics_lock:
                     in_flight[host] -= 1
-                    intervals.setdefault(host, []).append((start, end))
-                items = [crossref_work] if "/journals/" in url else [chemrxiv_work]
+                items = [crossref_work] if parsed.path.startswith("/journals/") else [chemrxiv_work]
                 return _FakeResponse(json.dumps({"message": {"items": items}}), headers={"content-type": "application/json"})
 
         real_fetch = c.fetch
 
         def fast_delay_fetch(url, source_key, delay=delay, timeout=22):
-            return real_fetch(url, source_key, delay=0.06, timeout=timeout)
+            return real_fetch(url, source_key, delay=0.04, timeout=timeout)
 
         with tempfile.TemporaryDirectory() as tmpdir:
             with patch.object(c, "CACHE", Path(tmpdir)), \
                  patch.object(c, "_get_session", return_value=FakeSession()), \
-                 patch.object(c, "CROSSREF_JOURNALS", c.CROSSREF_JOURNALS[:2]), \
+                 patch.object(c, "CROSSREF_JOURNALS", c.CROSSREF_JOURNALS[:5]), \
                  patch.object(c, "fetch", side_effect=fast_delay_fetch):
                 with ThreadPoolExecutor(max_workers=2) as pool:
                     f_cr = pool.submit(c.crawl_crossref)
@@ -344,11 +344,180 @@ class ConcurrencyAndRateLimiting(unittest.TestCase):
         self.assertEqual(cx_st, "ok")
         self.assertTrue(cr_items)
         self.assertTrue(cx_items)
-        host_intervals = sorted(intervals["api.crossref.org"])
-        self.assertEqual(len(host_intervals), 3)
-        self.assertEqual(max_in_flight["api.crossref.org"], 1)
-        for (_, prev_end), (next_start, _) in zip(host_intervals, host_intervals[1:]):
-            self.assertGreaterEqual(next_start - prev_end, delay - 0.008)
+        host_starts = sorted(starts["api.crossref.org"])
+        self.assertEqual(len(host_starts), 6)
+        self.assertGreaterEqual(max_in_flight["api.crossref.org"], 2)
+        self.assertLessEqual(max_in_flight["api.crossref.org"], c.HOST_CONCURRENCY["api.crossref.org"])
+        for prev_start, next_start in zip(host_starts, host_starts[1:]):
+            self.assertGreaterEqual(next_start - prev_start, delay - 0.01)
+
+    def test_host_lock_is_not_held_across_http_io(self):
+        lock_states = []
+        entered = threading.Event()
+        release = threading.Event()
+
+        class FakeSession:
+            def get(self, url, timeout=22, allow_redirects=True, headers=None):
+                host = urlparse(url).netloc.lower()
+                limiter = c._get_host_limiter(host)
+                acquired = limiter.lock.acquire(blocking=False)
+                if acquired:
+                    limiter.lock.release()
+                lock_states.append((host, limiter.lock.locked(), acquired))
+                if host == "api.crossref.org":
+                    entered.set()
+                    release.wait(timeout=2.0)
+                return _FakeResponse("<html><title>ok</title></html>")
+
+        with tempfile.TemporaryDirectory() as tmpdir:
+            with patch.object(c, "CACHE", Path(tmpdir)), patch.object(c, "_get_session", return_value=FakeSession()):
+                with ThreadPoolExecutor(max_workers=2) as pool:
+                    f_api = pool.submit(c.fetch, "https://api.crossref.org/works", "cr_lock_test", 0.02)
+                    self.assertTrue(entered.wait(timeout=2.0))
+                    # While f_api is blocked in HTTP I/O, limiter.lock must be free for another thread.
+                    api_limiter = c._get_host_limiter("api.crossref.org")
+                    self.assertFalse(api_limiter.lock.locked())
+                    got_lock = api_limiter.lock.acquire(blocking=False)
+                    self.assertTrue(got_lock)
+                    api_limiter.lock.release()
+                    release.set()
+                    f_html = pool.submit(c.fetch, "http://sobereva.com/", "sob_lock_test", 0.02)
+                    _, st_api = f_api.result()
+                    _, st_html = f_html.result()
+
+        self.assertEqual(st_api, "ok")
+        self.assertEqual(st_html, "ok")
+        self.assertEqual(len(lock_states), 2)
+        for _, was_locked, acquired in lock_states:
+            self.assertFalse(was_locked)
+            self.assertTrue(acquired)
+
+    def test_scraped_html_hosts_stay_single_flight_and_paced(self):
+        delay = 0.05
+        req_duration = 0.04
+        metrics_lock = threading.Lock()
+        in_flight = [0]
+        max_in_flight = [0]
+        intervals = []
+
+        class FakeSession:
+            def get(self, url, timeout=22, allow_redirects=True):
+                start = time.monotonic()
+                with metrics_lock:
+                    in_flight[0] += 1
+                    max_in_flight[0] = max(max_in_flight[0], in_flight[0])
+                time.sleep(req_duration)
+                end = time.monotonic()
+                with metrics_lock:
+                    in_flight[0] -= 1
+                    intervals.append((start, end))
+                return _FakeResponse("<html><title>Sobereva</title></html>")
+
+        with tempfile.TemporaryDirectory() as tmpdir:
+            with patch.object(c, "CACHE", Path(tmpdir)), patch.object(c, "_get_session", return_value=FakeSession()):
+                with ThreadPoolExecutor(max_workers=3) as pool:
+                    futs = [pool.submit(c.fetch, f"http://sobereva.com/{i}", f"sob_{i}", delay) for i in range(3)]
+                    for f in futs:
+                        _, st = f.result()
+                        self.assertEqual(st, "ok")
+
+        self.assertEqual(max_in_flight[0], 1)
+        intervals.sort()
+        for (prev_start, prev_end), (next_start, _) in zip(intervals, intervals[1:]):
+            self.assertGreaterEqual(next_start, prev_end - 0.005)
+            self.assertGreaterEqual(next_start - prev_start, delay - 0.01)
+
+    def test_api_headers_and_github_token_scoping(self):
+        seen_calls = []
+
+        class FakeSession:
+            def get(self, url, timeout=22, allow_redirects=True, headers=None):
+                host = (urlparse(url).hostname or "").lower()
+                seen_calls.append((host, dict(headers) if headers else None))
+                return _FakeResponse("{}", headers={"content-type": "application/json"})
+
+        with tempfile.TemporaryDirectory() as tmpdir:
+            with patch.object(c, "CACHE", Path(tmpdir)), \
+                 patch.object(c, "_get_session", return_value=FakeSession()), \
+                 patch.dict(os.environ, {"GITHUB_TOKEN": "ghs_test_secret", "CROSSREF_MAILTO": "ops@molastria.com"}, clear=False):
+                c.fetch("https://api.github.com/repos/pyscf/pyscf/releases?per_page=1", "gh_hdr", delay=0.0)
+                c.fetch("https://api.crossref.org/journals/1549-9618/works", "cr_hdr", delay=0.0)
+                c.fetch("http://sobereva.com/", "sob_hdr", delay=0.0)
+
+        by_host = dict(seen_calls)
+        self.assertEqual(by_host["api.github.com"]["Authorization"], "Bearer ghs_test_secret")
+        self.assertEqual(by_host["api.github.com"]["Accept"], "application/vnd.github+json")
+        self.assertIn("mailto:ops@molastria.com", by_host["api.crossref.org"]["User-Agent"])
+        self.assertNotIn("Authorization", by_host["api.crossref.org"])
+        self.assertIsNone(by_host["sobereva.com"])
+
+    def test_github_unauthenticated_uses_conservative_delay_and_omits_auth_header(self):
+        seen_delays = []
+
+        def fake_fetch(url, source_key, delay=1.15, timeout=22):
+            seen_delays.append((source_key, delay))
+            return ('{"items": []}' if source_key.startswith("github_") else "[]"), "ok"
+
+        env_without_token = {k: v for k, v in os.environ.items() if k != "GITHUB_TOKEN"}
+        with patch.dict(os.environ, env_without_token, clear=True):
+            self.assertNotIn("Authorization", c._request_headers("api.github.com"))
+            with patch.object(c, "fetch", side_effect=fake_fetch), \
+                 patch.object(c, "RELEASE_REPOS", c.RELEASE_REPOS[:2]):
+                c.crawl_github()
+                c.crawl_releases()
+
+        search_delays = [d for k, d in seen_delays if k.startswith("github_")]
+        release_delays = [d for k, d in seen_delays if k == "ghrel"]
+        self.assertTrue(all(d == c.GITHUB_UNAUTH_SEARCH_DELAY for d in search_delays))
+        self.assertTrue(all(d == c.GITHUB_UNAUTH_RELEASE_DELAY for d in release_delays))
+
+        seen_delays.clear()
+        with patch.dict(os.environ, {"GITHUB_TOKEN": "ghs_ci_token"}, clear=False):
+            with patch.object(c, "fetch", side_effect=fake_fetch), \
+                 patch.object(c, "RELEASE_REPOS", c.RELEASE_REPOS[:2]):
+                c.crawl_github()
+                c.crawl_releases()
+
+        search_delays = [d for k, d in seen_delays if k.startswith("github_")]
+        release_delays = [d for k, d in seen_delays if k == "ghrel"]
+        self.assertTrue(all(d == c.GITHUB_SEARCH_DELAY for d in search_delays))
+        self.assertTrue(all(d == c.GITHUB_RELEASE_DELAY for d in release_delays))
+
+    def test_rate_limit_429_and_secondary_403_preserve_cache_and_backoff(self):
+        responses = [
+            _FakeResponse('{"message":"Too Many Requests"}', status_code=429, headers={"content-type": "application/json", "Retry-After": "12"}),
+            _FakeResponse('{"message":"You have exceeded a secondary rate limit"}', status_code=403, headers={"content-type": "application/json", "X-RateLimit-Remaining": "0"}),
+        ]
+
+        class FakeSession:
+            def get(self, url, timeout=22, allow_redirects=True, headers=None):
+                return responses.pop(0)
+
+        with tempfile.TemporaryDirectory() as tmpdir:
+            cache_dir = Path(tmpdir)
+            url = "https://api.github.com/repos/pyscf/pyscf/releases?per_page=6"
+            cache_name = "ghrel_" + c.hashlib.md5(url.encode()).hexdigest()[:10] + ".html"
+            cached_payload = '[{"name":"cached-v1","tag_name":"v1"}]'
+            (cache_dir / cache_name).write_text(cached_payload, encoding="utf-8")
+
+            with patch.object(c, "CACHE", cache_dir), patch.object(c, "_get_session", return_value=FakeSession()):
+                before = time.monotonic()
+                body1, st1 = c.fetch(url, "ghrel", delay=0.01)
+                after_429 = c._get_host_limiter("api.github.com").next_slot
+                self.assertEqual(st1, "error-429")
+                self.assertEqual(body1, cached_payload)
+                self.assertGreaterEqual(after_429 - before, 11.0)
+                self.assertEqual((cache_dir / cache_name).read_text(encoding="utf-8"), cached_payload)
+
+                with c._host_limiters_guard:
+                    c._host_limiters.clear()
+                before2 = time.monotonic()
+                body2, st2 = c.fetch(url, "ghrel", delay=0.01)
+                after_403 = c._get_host_limiter("api.github.com").next_slot
+                self.assertEqual(st2, "error-403")
+                self.assertEqual(body2, cached_payload)
+                self.assertGreaterEqual(after_403 - before2, 1.5)
+                self.assertEqual((cache_dir / cache_name).read_text(encoding="utf-8"), cached_payload)
 
     def test_distinct_hosts_run_in_parallel_and_slow_host_does_not_block_others(self):
         slow_delay = 0.35
@@ -594,6 +763,93 @@ http://bbs.keinsci.com/thread-12345-1-1.html
         self.assertEqual(by_source["keinsci"]["itemCount"], 1)
         self.assertEqual(by_source["matsci"]["status"], "cache")
         self.assertTrue(by_source["matsci"]["usedCache"])
+
+    def test_parallel_crossref_github_and_releases_preserve_deterministic_order_and_status(self):
+        fake_journals = [
+            ("1111-1111", "J1", False),
+            ("2222-2222", "J2", False),
+            ("3333-3333", "J3", False),
+            ("4444-4444", "J4", False),
+        ]
+        cr_payloads = {
+            "crossref_1111-1111": (0.06, json.dumps({"message": {"items": [
+                {"DOI": "10.1/shared", "title": ["First Journal Shared Paper"], "published-online": {"date-parts": [[2026, 12, 1]]}},
+                {"DOI": "10.1/j1", "title": ["Journal One Paper"], "published-online": {"date-parts": [[2026, 12, 2]]}},
+            ]}}), "ok"),
+            "crossref_2222-2222": (0.04, None, "error-503"),
+            "crossref_3333-3333": (0.02, json.dumps({"message": {"items": [
+                {"DOI": "10.1/shared", "title": ["Duplicate From J3"], "published-online": {"date-parts": [[2026, 12, 1]]}},
+                {"DOI": "10.1/j3", "title": ["Journal Three Paper"], "published-online": {"date-parts": [[2026, 12, 2]]}},
+            ]}}), "ok"),
+            "crossref_4444-4444": (0.0, json.dumps({"message": {"items": [
+                {"DOI": "10.1/j4", "title": ["Journal Four Paper"], "published-online": {"date-parts": [[2026, 12, 3]]}},
+            ]}}), "ok"),
+        }
+
+        def fake_cr_fetch(url, source_key, delay=0.25, timeout=22):
+            slp, body, st = cr_payloads[source_key]
+            time.sleep(slp)
+            return body, st
+
+        with patch.object(c, "CROSSREF_JOURNALS", fake_journals), patch.object(c, "fetch", side_effect=fake_cr_fetch):
+            cr_items, cr_status = c.crawl_crossref()
+
+        self.assertEqual(cr_status, "partial")
+        self.assertEqual([it["title"] for it in cr_items], [
+            "Journal Four Paper",
+            "Journal One Paper",
+            "Journal Three Paper",
+            "First Journal Shared Paper",
+        ])
+
+        gh_payloads = {
+            "github_computational-chemistry": (0.06, json.dumps({"items": [
+                {"full_name": "org/shared", "html_url": "https://github.com/org/shared", "description": "from first topic", "stargazers_count": 100, "owner": {"login": "org"}},
+                {"full_name": "org/a", "html_url": "https://github.com/org/a", "description": "repo a", "stargazers_count": 50, "owner": {"login": "org"}},
+            ]}), "ok"),
+            "github_quantum-chemistry": (0.03, json.dumps({"items": [
+                {"full_name": "org/shared", "html_url": "https://github.com/org/shared", "description": "from second topic", "stargazers_count": 100, "owner": {"login": "org"}},
+                {"full_name": "org/b", "html_url": "https://github.com/org/b", "description": "repo b", "stargazers_count": 50, "owner": {"login": "org"}},
+            ]}), "ok"),
+            "github_molecular-dynamics": (0.0, None, "error-429"),
+        }
+
+        def fake_gh_fetch(url, source_key, delay=1.0, timeout=22):
+            slp, body, st = gh_payloads[source_key]
+            time.sleep(slp)
+            return body, st
+
+        with patch.object(c, "fetch", side_effect=fake_gh_fetch):
+            gh_items, gh_status = c.crawl_github()
+
+        self.assertEqual(gh_status, "error-429")
+        self.assertEqual([(it["title"], it["excerpt"]) for it in gh_items], [
+            ("org/shared", "from first topic"),
+            ("org/a", "repo a"),
+            ("org/b", "repo b"),
+        ])
+
+        fake_repos = [("Alpha", "o/alpha"), ("Beta", "o/beta"), ("Gamma", "o/gamma")]
+        rel_payloads = {
+            "/repos/o/alpha/releases": (0.06, json.dumps([
+                {"name": "v1.0", "tag_name": "v1.0", "html_url": "https://github.com/o/alpha/releases/tag/v1.0", "published_at": "2026-12-01T00:00:00Z", "body": "", "author": {"login": "a"}},
+            ]), "ok"),
+            "/repos/o/beta/releases": (0.03, None, "error-503"),
+            "/repos/o/gamma/releases": (0.0, json.dumps([
+                {"name": "v2.0", "tag_name": "v2.0", "html_url": "https://github.com/o/gamma/releases/tag/v2.0", "published_at": "2026-12-01T00:00:00Z", "body": "", "author": {"login": "g"}},
+            ]), "ok"),
+        }
+
+        def fake_rel_fetch(url, source_key, delay=0.25, timeout=22):
+            slp, body, st = rel_payloads[urlparse(url).path]
+            time.sleep(slp)
+            return body, st
+
+        with patch.object(c, "RELEASE_REPOS", fake_repos), patch.object(c, "fetch", side_effect=fake_rel_fetch):
+            rel_items, rel_status = c.crawl_releases()
+
+        self.assertEqual(rel_status, "partial")
+        self.assertEqual([it["title"] for it in rel_items], ["Alpha v1.0", "Gamma v2.0"])
 
 
 if __name__ == "__main__":
