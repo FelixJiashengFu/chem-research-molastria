@@ -82,6 +82,13 @@ html = html.replace(
 if (!/<canvas\s+[^>]*id="glCanvas"[^>]*role="img"[^>]*aria-label="[^"]+"/i.test(html)) {
   throw new Error(`${indexPath}: missing required role="img" and aria-label on #glCanvas`);
 }
+// WCAG 2.2 SC 2.4.1 (Bypass Blocks): install bilingual skip link targeting <main id="main" tabindex="-1">.
+if (!html.includes("shared-widgets.js")) {
+  html = html.replace("</head>", '    <script src="../../shared-widgets.js" defer data-skip-link></script>\n</head>');
+}
+if (!html.includes('shared-widgets.js" defer data-skip-link')) {
+  throw new Error(`${indexPath}: missing required shared-widgets.js skip link script`);
+}
 writeFileSync(indexPath, html);
 
 if (!inPlace) {

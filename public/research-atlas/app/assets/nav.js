@@ -255,6 +255,8 @@
   .ra-reorder-btn{font:500 12px var(--body,system-ui);border:1px solid var(--glass-edge);background:var(--glass-2);color:var(--ink,#1d262c);border-radius:99px;min-height:30px;padding:0 10px;cursor:pointer;flex:none;white-space:nowrap}
   .ra-reorder-btn[aria-pressed="true"]{border-color:var(--accent,#1f5f8b);color:var(--accent,#1f5f8b)}
   .ra-sr-only{position:absolute;width:1px;height:1px;padding:0;margin:-1px;overflow:hidden;clip-path:inset(50%);white-space:nowrap;border:0}
+  .ra-skip{position:fixed;left:12px;top:8px;z-index:95;width:1px;height:1px;padding:0;margin:-1px;overflow:hidden;clip-path:inset(50%);white-space:nowrap;border:0}
+  .ra-skip:focus,.ra-skip:focus-visible{width:auto;height:auto;margin:0;overflow:visible;clip-path:none;display:inline-flex;align-items:center;padding:7px 14px;border-radius:8px;background:var(--accent,#1f5f8b);color:#fff!important;font:600 12.5px/1.3 var(--body,system-ui,-apple-system,sans-serif);letter-spacing:.02em;text-decoration:none!important;outline:2.5px solid var(--gold,#c89b3c);outline-offset:2px;box-shadow:0 6px 16px -2px rgba(20,30,40,.28)}
   .ra-sch li[aria-current] .nm a{color:var(--accent,#1f5f8b);font-weight:500}
   .ra-fab{position:fixed;z-index:60;left:50%;transform:translateX(-50%);top:calc(10px + env(safe-area-inset-top,0px));font-family:var(--body,system-ui)}
   .ra-fab>button{font:500 12.5px var(--body,system-ui);color:var(--ink,#1d262c);border-radius:99px;padding:6px 14px;cursor:pointer}
@@ -379,12 +381,52 @@
     const f = FONTS[s.font];
     if (f) { H.dataset.raFont = s.font; H.style.setProperty("--ra-font", f); } else { delete H.dataset.raFont; H.style.removeProperty("--ra-font"); }
   }
+  let skipEl = null;
+  function syncSkipLabel() {
+    if (skipEl) skipEl.textContent = isEn() ? "Skip to main content" : "跳到主要内容";
+  }
+  function installAtlasSkip() {
+    if (skipEl && skipEl.isConnected) { syncSkipLabel(); return skipEl; }
+    const existing = document.querySelector("a.ra-skip, a.cr-skip, a.skip, a.skip-link");
+    const skip = existing || document.createElement("a");
+    skip.className = "ra-skip cr-skip";
+    skip.setAttribute("href", "#main");
+    skip.setAttribute("translate", "no");
+    skipEl = skip;
+    syncSkipLabel();
+    const resolveTarget = () => {
+      const href = skip.getAttribute("href") || "";
+      let target = href.startsWith("#") && href.length > 1 ? document.getElementById(href.slice(1)) : null;
+      if (!target) {
+        target = document.getElementById("main") || document.querySelector("main, [role='main']");
+        if (target) {
+          if (!target.id) target.id = "main";
+          skip.setAttribute("href", "#" + target.id);
+        }
+      }
+      if (target && !target.hasAttribute("tabindex")) target.setAttribute("tabindex", "-1");
+      return target;
+    };
+    if (!skip.dataset.raSkipBound) {
+      skip.dataset.raSkipBound = "1";
+      skip.addEventListener("click", e => {
+        const target = resolveTarget();
+        if (!target) return;
+        e.preventDefault();
+        target.focus({ preventScroll: true });
+        target.scrollIntoView({ block: "start" });
+      });
+    }
+    resolveTarget();
+    return skip;
+  }
   // English: the host's i18n.js translates this page with the atlas dictionary (assets/i18n-en.js), the same
   // runtime every MolAstria page uses. Both sit next to this copy on the host, so the paths are relative to nav.js.
   function english() {
     H.lang = "en"; H.dataset.i18n = "pending";
+    syncSkipLabel();
     setTimeout(() => { delete H.dataset.i18n; }, 3000);
-    document.addEventListener("chemhub:i18n", () => { delete H.dataset.i18n; }, { once: true });
+    document.addEventListener("chemhub:i18n", () => { delete H.dataset.i18n; syncSkipLabel(); }, { once: true });
     const base = me ? me.src : location.href;
     const add = (src, next) => { const s = document.createElement("script"); s.src = new URL(src, base).href; s.onload = next; s.onerror = () => { delete H.dataset.i18n; }; document.head.appendChild(s); };
     add("i18n-en.js", () => add("../../../i18n.js"));
@@ -422,7 +464,7 @@
       bar.innerHTML = `<div class="in ra-glass"><a class="ra-brand" href="${R("./")}">中美<span>·</span>研究图谱</a><div class="ra-links">${pills("bar")}</div></div>`;
       bar.querySelector(".in").appendChild(reorderBtn);
       if (!embedded) bar.querySelector(".in").appendChild(themeBtn());
-      document.body.prepend(bar); document.body.appendChild(pop);
+      document.body.prepend(bar); document.body.prepend(installAtlasSkip()); document.body.appendChild(pop);
       wireLinks(bar.querySelector(".ra-links"), pop, "bar");
     } else {
       const f = document.createElement("div"); f.className = "ra-fab";
@@ -442,6 +484,7 @@
       });
       const hd = document.body.dataset.nav === "inline" && document.querySelector("header");
       if (hd) { f.classList.add("inline"); b.textContent = "☰ 研究图谱"; hd.prepend(f); } else document.body.appendChild(f);
+      document.body.prepend(installAtlasSkip());
       wireLinks(m.querySelector(".ra-links"), pop, "menu");
     }
   }

@@ -111,8 +111,42 @@ try {
     .replace('<div class="cardwrap"><article class="card" id="card" aria-live="polite"></article></div>', '<div class="cardwrap"><article class="card" id="card" role="tabpanel" aria-live="polite"></article></div>')
     .replace("t.className='tab';t.dataset.r=r;t.setAttribute('role','tab');", "t.type='button';t.className='tab';t.id='route-tab-'+r;t.dataset.r=r;t.setAttribute('role','tab');t.setAttribute('aria-controls','card');t.setAttribute('tabindex',r===0?'0':'-1');")
     .replace("  Array.prototype.forEach.call(tabsEl.children,function(t,r){\n    t.querySelector('.n')", "  tabsEl.setAttribute('aria-label',L.ui.routeWord);\n  Array.prototype.forEach.call(tabsEl.children,function(t,r){\n    t.querySelector('.n')")
-    .replace("  Array.prototype.forEach.call(tabsEl.children,function(t,r){t.setAttribute('aria-selected',r===n.r?'true':'false');});", "  Array.prototype.forEach.call(tabsEl.children,function(t,r){var on=r===n.r;t.setAttribute('aria-selected',on?'true':'false');t.setAttribute('tabindex',on?'0':'-1');});\n  card.setAttribute('aria-labelledby','route-tab-'+n.r);")
-    .replace("document.addEventListener('keydown',function(e){", "tabsEl.addEventListener('keydown',function(e){\n  if(e.altKey||e.ctrlKey||e.metaKey) return;\n  if(['ArrowLeft','ArrowRight','Home','End'].indexOf(e.key)<0) return;\n  var curTab=e.target.closest&&e.target.closest('[role=\"tab\"]');\n  if(!curTab||!tabsEl.contains(curTab)) return;\n  var list=Array.prototype.slice.call(tabsEl.querySelectorAll('[role=\"tab\"]'));\n  var idx=list.indexOf(curTab);\n  if(idx<0||!list.length) return;\n  e.preventDefault();\n  e.stopPropagation();\n  var nextIdx=idx;\n  if(e.key==='ArrowRight') nextIdx=(idx+1)%list.length;\n  else if(e.key==='ArrowLeft') nextIdx=(idx-1+list.length)%list.length;\n  else if(e.key==='Home') nextIdx=0;\n  else if(e.key==='End') nextIdx=list.length-1;\n  var r=Number(list[nextIdx].dataset.r);\n  if(cur&&NODES[cur].r!==r) go(ROUTES[r][0]);\n  list[nextIdx].focus();\n});\ndocument.addEventListener('keydown',function(e){");
+    .replace("  Array.prototype.forEach.call(tabsEl.children,function(t,r){t.setAttribute('aria-selected',r===n.r?'true':'false');});", "  Array.prototype.forEach.call(tabsEl.children,function(t,r){var on=r===n.r;t.setAttribute('aria-selected',on?'true':'false');t.setAttribute('tabindex',on?'0':'-1');});\n  card.setAttribute('aria-labelledby','route-tab-'+n.r);");
+  if (!html.includes("tabsEl.addEventListener('keydown'")) {
+    html = html.replace("document.addEventListener('keydown',function(e){", "tabsEl.addEventListener('keydown',function(e){\n  if(e.altKey||e.ctrlKey||e.metaKey) return;\n  if(['ArrowLeft','ArrowRight','Home','End'].indexOf(e.key)<0) return;\n  var curTab=e.target.closest&&e.target.closest('[role=\"tab\"]');\n  if(!curTab||!tabsEl.contains(curTab)) return;\n  var list=Array.prototype.slice.call(tabsEl.querySelectorAll('[role=\"tab\"]'));\n  var idx=list.indexOf(curTab);\n  if(idx<0||!list.length) return;\n  e.preventDefault();\n  e.stopPropagation();\n  var nextIdx=idx;\n  if(e.key==='ArrowRight') nextIdx=(idx+1)%list.length;\n  else if(e.key==='ArrowLeft') nextIdx=(idx-1+list.length)%list.length;\n  else if(e.key==='Home') nextIdx=0;\n  else if(e.key==='End') nextIdx=list.length-1;\n  var r=Number(list[nextIdx].dataset.r);\n  if(cur&&NODES[cur].r!==r) go(ROUTES[r][0]);\n  list[nextIdx].focus();\n});\ndocument.addEventListener('keydown',function(e){");
+  }
+  // WCAG 2.2 SC 2.4.1 (Bypass Blocks) & SC 1.3.1 (Main landmark): add skip link and wrap dial + card in <main id="main" tabindex="-1">.
+  const skipCss = `.cr-skip{position:fixed;left:12px;top:8px;z-index:9999;width:1px;height:1px;padding:0;margin:-1px;overflow:hidden;clip-path:inset(50%);white-space:nowrap;border:0}\n.cr-skip:focus,.cr-skip:focus-visible{width:auto;height:auto;margin:0;overflow:visible;clip-path:none;display:inline-flex;align-items:center;padding:7px 14px;border-radius:8px;background:var(--rc,#173f34);color:#fff;font:600 12.5px/1.3 var(--body,system-ui,sans-serif);letter-spacing:.02em;text-decoration:none;outline:2.5px solid #c89b3c;outline-offset:2px;box-shadow:0 6px 16px -2px rgba(20,30,40,.28)}`;
+  if (!html.includes('.cr-skip{')) {
+    html = html.replace('</style>', `${skipCss}\n</style>`);
+  }
+  if (!html.includes('id="skip-link"')) {
+    html = html.replace(
+      '<div class="wrap">\n  <header class="top">',
+      '<div class="wrap">\n  <a class="cr-skip" id="skip-link" href="#main" translate="no">跳到主要内容</a>\n  <header class="top">',
+    );
+  }
+  if (!html.includes('<main id="main" tabindex="-1">')) {
+    html = html
+      .replace(
+        '  <section class="stage" id="stage" aria-roledescription="timeline dial">',
+        '  <main id="main" tabindex="-1">\n  <section class="stage" id="stage" aria-roledescription="timeline dial">',
+      )
+      .replace(
+        '  <div class="cardwrap"><article class="card" id="card" role="tabpanel" aria-live="polite"></article></div>\n  <footer id="foot"></footer>',
+        '  <div class="cardwrap"><article class="card" id="card" role="tabpanel" aria-live="polite"></article></div>\n  </main>\n  <footer id="foot"></footer>',
+      );
+  }
+  const skipJsMarker = 'var skipEl=$(\'skip-link\');';
+  if (!html.includes(skipJsMarker)) {
+    html = html.replace(
+      "  math($('title'));\n}",
+      "  var skipEl=$('skip-link');\n  if(skipEl){var SKIP_LBL={zh:'跳到主要内容',en:'Skip to main content',de:'Zum Hauptinhalt springen',ja:'メインコンテンツへ移動',ru:'Перейти к основному содержанию',fr:'Aller au contenu principal'};skipEl.textContent=SKIP_LBL[lang]||SKIP_LBL.en;if(!skipEl.dataset.bound){skipEl.dataset.bound='1';skipEl.addEventListener('click',function(e){var m=$('main');if(!m)return;e.preventDefault();m.focus({preventScroll:true});m.scrollIntoView({block:'start'});});}}\n  math($('title'));\n}",
+    );
+  }
+  if (!html.includes('<main id="main" tabindex="-1">') || !html.includes('id="skip-link"') || !html.includes('.cr-skip{')) {
+    throw new Error('exc-functional-history: missing required <main id="main" tabindex="-1"> landmark or skip link; update tools/vendor-exc-history.mjs');
+  }
   writeFileSync(join(out, 'index.html'), html);
 
   writeFileSync(join(out, 'VERSION.txt'), [

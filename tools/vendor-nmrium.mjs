@@ -41,7 +41,42 @@ const out = join(repo, 'public', 'nmr', 'nmrium', 'app');
 // npm and npx are .cmd shims on Windows, which execFileSync runs only through a shell
 const run = (cmd, args, cwd) => execFileSync(cmd, args, { cwd, shell: process.platform === 'win32' && cmd !== 'git', stdio: ['ignore', 'pipe', 'inherit'], env: { ...process.env, NODE_OPTIONS: '--max_old_space_size=4096' } }).toString();
 
-let src = process.argv[2];
+const args = process.argv.slice(2);
+const inPlace = args.includes('--in-place');
+
+function patchIndexHtml(html) {
+  html = html.replace(/\s*<link rel="manifest"[^>]*>/g, '').replace(/\s*<script id="vite-plugin-pwa:register-sw"[^>]*><\/script>/g, '');
+  if (!html.includes('name="robots"')) {
+    html = html.replace('<head>', '<head>\n  <meta name="robots" content="noindex">');
+  }
+  html = html.replace(/<title>[^<]*<\/title>/, '<title>NMRium</title>');
+  if (!html.includes('.cr-skip{')) {
+    html = html.replace(
+      '    #root {\n      height: 100%;\n      margin: 0;\n      padding: 0;\n    }',
+      '    #root,\n    main#main {\n      height: 100%;\n      margin: 0;\n      padding: 0;\n    }\n    .cr-skip{position:fixed;left:12px;top:8px;z-index:9999;width:1px;height:1px;padding:0;margin:-1px;overflow:hidden;clip-path:inset(50%);white-space:nowrap;border:0}\n    .cr-skip:focus,.cr-skip:focus-visible{width:auto;height:auto;margin:0;overflow:visible;clip-path:none;display:inline-flex;align-items:center;padding:7px 14px;border-radius:8px;background:#173f34;color:#fff;font:600 12.5px/1.3 system-ui,-apple-system,sans-serif;letter-spacing:.02em;text-decoration:none;outline:2.5px solid #c89b3c;outline-offset:2px;box-shadow:0 6px 16px -2px rgba(26,60,47,.28)}',
+    );
+  }
+  if (!html.includes('<main id="main" tabindex="-1">')) {
+    html = html.replace(
+      '  <div id="root"></div>',
+      '  <a class="cr-skip" id="skip-link" href="#main">Skip to main content</a>\n  <main id="main" tabindex="-1"><div id="root"></div></main>\n  <script>(function(){var s=document.getElementById("skip-link"),m=document.getElementById("main");if(s&&m)s.addEventListener("click",function(e){e.preventDefault();m.focus({preventScroll:true});m.scrollIntoView({block:"start"});});})();</script>',
+    );
+  }
+  if (html.includes('manifest.webmanifest') || html.includes('registerSW')) throw new Error('index.html still points at the PWA files');
+  if (!html.includes('<main id="main" tabindex="-1">') || !html.includes('class="cr-skip"')) {
+    throw new Error('NMRium index.html missing required <main id="main" tabindex="-1"> landmark or skip link');
+  }
+  return html;
+}
+
+if (inPlace) {
+  const indexPath = join(out, 'index.html');
+  writeFileSync(indexPath, patchIndexHtml(readFileSync(indexPath, 'utf8')));
+  console.log('NMRium index.html patched in-place → public/nmr/nmrium/app/index.html');
+  process.exit(0);
+}
+
+let src = args.find((a) => !a.startsWith('-'));
 if (!src) {
   src = join(mkdtempSync(join(tmpdir(), 'nmrium-')), 'wrapper');
   run('git', ['clone', '--quiet', '--depth', '1', '--branch', TAG, REPO_URL, src]);
@@ -226,10 +261,7 @@ const LEAVE_OUT = /^(data|sw\.js|workbox-.*|manifest\.webmanifest|registerSW\.js
 rmSync(out, { recursive: true, force: true });
 mkdirSync(out, { recursive: true });
 for (const e of readdirSync(dist)) if (!LEAVE_OUT.test(e)) cpSync(join(dist, e), join(out, e), { recursive: true, filter: (p) => !p.endsWith('.map') });
-let html = readFileSync(join(out, 'index.html'), 'utf8');
-html = html.replace(/\s*<link rel="manifest"[^>]*>/g, '').replace(/\s*<script id="vite-plugin-pwa:register-sw"[^>]*><\/script>/g, '')
-  .replace('<head>', '<head>\n  <meta name="robots" content="noindex">').replace(/<title>[^<]*<\/title>/, '<title>NMRium</title>');
-if (html.includes('manifest.webmanifest') || html.includes('registerSW')) throw new Error('index.html still points at the PWA files');
+let html = patchIndexHtml(readFileSync(join(out, 'index.html'), 'utf8'));
 writeFileSync(join(out, 'index.html'), html);
 const builtJs = [...html.matchAll(/src="\.\/(assets\/[^"]+\.js)"/g)].map((m) => readFileSync(join(out, m[1]), 'utf8')).join('\n');
 if (!builtJs.includes('File and import menu') || !builtJs.includes('NMRium toolbar control') || !builtJs.includes('data-molastria-a11y-label')) {

@@ -948,6 +948,7 @@ await Deno.writeTextFile(`${out}index.html`, `<!doctype html>
   <style>:root[data-i18n=pending] body{visibility:hidden}</style>
   <script src="../../i18n.js" defer></script>
   <script src="../../shared-live.js" defer></script>
+  <script src="../../shared-widgets.js" defer data-skip-link></script>
   <link rel="icon" href="assets/icon.png">
   <link rel="stylesheet" href="style.css">
 </head>

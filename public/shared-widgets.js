@@ -1437,6 +1437,133 @@
     return ctl;
   }
 
+  /**
+   * 为未加载 shared-nav.js 的独立页或嵌入子应用注入双语「跳到主要内容」链接（WCAG 2.2 SC 2.4.1）。
+   * 镜像 shared-nav.js 的 .cr-skip 焦点显现样式、#main/<main> 目标解析、tabindex="-1" 与编程聚焦行为。
+   */
+  function installSkipLink(opts = {}) {
+    if (typeof document === 'undefined') return null;
+    const labelSpec = opts.label || ['跳到主要内容', 'Skip to main content'];
+    const targetSpec = opts.target || null;
+    const beforeEl = opts.before || null;
+    const fallbackHref = opts.href || '#main';
+    const className = opts.className || 'cr-skip';
+
+    const ensureStyle = () => {
+      if (document.getElementById('mw-skip-style') || !document.head) return;
+      const st = document.createElement('style');
+      st.id = 'mw-skip-style';
+      st.textContent =
+        '.cr-skip{position:fixed;left:12px;top:8px;z-index:9999;width:1px;height:1px;padding:0;margin:-1px;overflow:hidden;clip-path:inset(50%);white-space:nowrap;border:0}' +
+        '.cr-skip:focus,.cr-skip:focus-visible{width:auto;height:auto;margin:0;overflow:visible;clip-path:none;display:inline-flex;align-items:center;padding:7px 14px;border-radius:8px;background:var(--accent,#173f34);color:var(--accent-ink,#fff)!important;font:600 12.5px/1.3 var(--font-sans,system-ui,-apple-system,"Segoe UI","PingFang SC","Microsoft YaHei",sans-serif);letter-spacing:.02em;text-decoration:none!important;outline:2.5px solid var(--gold,#c89b3c);outline-offset:2px;box-shadow:0 6px 16px -2px rgba(26,60,47,.28),0 2px 6px rgba(200,155,60,.25)}';
+      document.head.appendChild(st);
+    };
+
+    const isFocusable = (el) => {
+      if (!el || typeof el.matches !== 'function') return false;
+      return el.matches(
+        'a[href], area[href], button:not([disabled]), input:not([disabled]):not([type="hidden"]), select:not([disabled]), textarea:not([disabled]), iframe, [contenteditable]:not([contenteditable="false"])',
+      );
+    };
+
+    let skip = document.querySelector('a.cr-skip, a.skip, a.skip-link, a.network-skip');
+    if (skip && skip.dataset && skip.dataset.mwSkipBound === '1') {
+      return {
+        el: skip,
+        resolveTarget: () => document.getElementById('main') || document.querySelector('main, [role="main"]'),
+        updateLabel: () => { skip.textContent = pickLabel(labelSpec, 'Skip to main content'); },
+      };
+    }
+
+    ensureStyle();
+    if (!skip) {
+      skip = document.createElement('a');
+      skip.className = className;
+      skip.setAttribute('href', fallbackHref);
+      skip.setAttribute('translate', 'no');
+      skip.textContent = pickLabel(labelSpec, 'Skip to main content');
+    } else {
+      if (!skip.classList || !skip.classList.contains('cr-skip')) {
+        skip.className = skip.className ? `${skip.className} cr-skip` : 'cr-skip';
+      }
+      if (!skip.getAttribute('href')) skip.setAttribute('href', fallbackHref);
+    }
+    if (skip.dataset) skip.dataset.mwSkipBound = '1';
+
+    const updateLabel = () => {
+      const zh = skip.getAttribute('data-zh');
+      const en = skip.getAttribute('data-en');
+      if (zh != null || en != null) {
+        skip.textContent = isEn() ? (en || zh || pickLabel(labelSpec, 'Skip to main content')) : (zh || en || pickLabel(labelSpec, '跳到主要内容'));
+      } else {
+        skip.textContent = pickLabel(labelSpec, 'Skip to main content');
+      }
+    };
+
+    const resolveTarget = () => {
+      let target = null;
+      if (typeof targetSpec === 'function') {
+        target = targetSpec();
+      } else if (targetSpec && targetSpec.nodeType === 1) {
+        target = targetSpec;
+      } else if (typeof targetSpec === 'string') {
+        target = document.querySelector(targetSpec);
+      }
+      if (!target) {
+        const href = skip.getAttribute('href') || '';
+        if (href.startsWith('#') && href.length > 1) {
+          target = document.getElementById(href.slice(1));
+        }
+      }
+      if (!target) {
+        target = document.getElementById('main') || document.querySelector('main, [role="main"]');
+      }
+      if (target) {
+        if (!target.id) target.id = 'main';
+        skip.setAttribute('href', `#${target.id}`);
+        if (!isFocusable(target) && !target.hasAttribute('tabindex')) {
+          target.setAttribute('tabindex', '-1');
+        }
+      }
+      return target;
+    };
+
+    skip.addEventListener('click', (e) => {
+      const target = resolveTarget();
+      if (!target) return;
+      e.preventDefault();
+      if (typeof target.focus === 'function') target.focus({ preventScroll: true });
+      if (typeof target.scrollIntoView === 'function') target.scrollIntoView({ block: 'start' });
+    });
+
+    const mountSkip = () => {
+      ensureStyle();
+      updateLabel();
+      if (!skip.isConnected && document.body) {
+        if (beforeEl && beforeEl.parentNode) {
+          beforeEl.parentNode.insertBefore(skip, beforeEl);
+        } else {
+          document.body.prepend(skip);
+        }
+      }
+      resolveTarget();
+    };
+
+    if (document.readyState === 'loading' || !document.body) {
+      document.addEventListener('DOMContentLoaded', mountSkip, { once: true });
+    } else {
+      mountSkip();
+    }
+    document.addEventListener('chemhub:i18n', updateLabel);
+
+    return { el: skip, resolveTarget, updateLabel };
+  }
+
+  const currentScript = typeof document !== 'undefined' ? document.currentScript : null;
+  if (currentScript && currentScript.hasAttribute('data-skip-link')) {
+    installSkipLink();
+  }
+
   window.MolAstriaWidgets = {
     fileBox,
     scrollableOutput,
@@ -1457,5 +1584,6 @@
     preserveFocus,
     createFocusAnchor,
     createTooltip,
+    installSkipLink,
   };
 })();
