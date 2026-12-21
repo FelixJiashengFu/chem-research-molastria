@@ -16,6 +16,8 @@
 .rank-tbl td:first-child { font: 600 15px var(--display); color: var(--accent); width: 42px; }
 .rank-tbl tbody tr { cursor: pointer; }
 .rank-tbl .nm { font-weight: 500; color: var(--ink); }
+.rank-tbl .nm a { color: inherit; }
+.rank-tbl .nm a:hover { color: var(--accent); }
 .rank-tbl .in { color: var(--muted); font-size: 12px; }
 .bar { display: inline-block; height: 8px; border-radius: 0 4px 4px 0; background: var(--accent); vertical-align: middle; margin-right: 8px; opacity: .8; }
 .criteria { display: grid; grid-template-columns: repeat(auto-fit, minmax(190px, 1fr)); gap: 12px; margin-top: 22px; }
@@ -85,7 +87,7 @@ function home() {
   <div class="wrap">
   <section class="block"><div class="sec-head"><div class="no">A</div><div><h2>排名总表</h2><p>点击任一行进入该学者的详细页面。</p></div></div>
     <div class="tbl-wrap"><table class="data rank-tbl"><thead><tr><th>#</th><th>学者</th><th>方向</th><th>综合分</th><th class="n">语料被引</th><th class="n">论文</th><th class="n">h 指数</th><th class="n">网内合作者</th></tr></thead><tbody>
-    ${P.map(p => `<tr data-id="${p.id}"><td>${p.rank}</td><td><div class="nm">${esc(p.n)}</div><div class="in">${esc(p.inst)}</div></td><td><span class="pill"><span class="dot" style="background:var(--a-${p.a})"></span>${AREA[p.a]}</span></td>
+    ${P.map(p => `<tr data-id="${p.id}"><td>${p.rank}</td><td><div class="nm"><a href="#${p.id}">${esc(p.n)}</a></div><div class="in">${esc(p.inst)}</div></td><td><span class="pill"><span class="dot" style="background:var(--a-${p.a})"></span>${AREA[p.a]}</span></td>
       <td class="mono"><span class="bar" style="width:${Math.round((p.score - .9) / (maxS - .9) * 80) + 4}px"></span>${p.score.toFixed(3)}</td><td class="n">${F.int(p.cit)}</td><td class="n">${p.np}</td><td class="n">${p.h}</td><td class="n">${p.deg}</td></tr>`).join("")}
     </tbody></table></div>
     <p class="note" style="margin-top:10px">第 21–30 名：${D.next.slice(0, 10).map(r => `${esc(r.n)}（${esc(r.inst)}）`).join("、")}。</p>
@@ -101,7 +103,7 @@ function home() {
   <section class="block"><div class="sec-head"><div class="no">C</div><div><h2>学者档案</h2><p>柱条为 2000 年以来每年的语料内论文数。</p></div></div>
     <div class="pgrid">${P.map(p => `<a class="pc" href="#${p.id}"><span class="rk">${String(p.rank).padStart(2, "0")}</span><h3>${esc(p.n)}</h3><div class="in">${esc(p.inst)}</div><div class="tg">${esc(p.profile?.tag || "")}</div>${spark(p)}</a>`).join("")}</div>
   </section></div>`;
-  app.querySelectorAll(".rank-tbl tbody tr").forEach(tr => tr.onclick = () => location.hash = tr.dataset.id);
+  app.querySelectorAll(".rank-tbl tbody tr").forEach(tr => tr.onclick = e => { if (e.target.closest("a,button")) return; location.hash = tr.dataset.id; });
   const pts = D.profs.map(p => ({ x: p.np, y: p.cit, r: 3 + p.h / 22, color: `--a-${p.a}`, label: p.rank <= 20 ? p.n.split(" ").slice(-1)[0] : null, href: "#" + p.id,
     tip: `<b>#${p.rank} ${esc(p.n)}</b><div class="m">${esc(p.inst)}</div><div>论文 ${p.np} · 被引 ${F.int(p.cit)} · h ${p.h}</div>` }))
     .concat(D.next.map((r, i) => ({ x: r.np, y: r.cit, r: 3 + r.h / 22, color: "--axis", hl: false, tip: `<b>#${21 + i} ${esc(r.n)}</b><div class="m">${esc(r.inst)}</div><div>论文 ${r.np} · 被引 ${F.int(r.cit)} · h ${r.h}</div>` })));

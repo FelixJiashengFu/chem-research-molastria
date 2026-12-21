@@ -344,3 +344,110 @@ test('all 33 Sigma.js school pages load assets/school-graph.js and Canvas2D regi
     assert.ok(!mapHtml.includes('school-graph.js'), `${mapRel} must not load school-graph.js`);
   }
 });
+
+test('createSchoolGraph manages persistent status/alert live regions and bilingual search announcements', () => {
+  const appended = [];
+  const createEl = (tag) => {
+    const attrs = new Map();
+    return {
+      tagName: tag.toUpperCase(),
+      className: '',
+      textContent: '',
+      style: { cssText: '' },
+      isConnected: false,
+      setAttribute(k, v) { attrs.set(k, String(v)); },
+      getAttribute(k) { return attrs.get(k) ?? null; },
+    };
+  };
+  const mockDoc = {
+    documentElement: { lang: 'zh-CN' },
+    body: {
+      appendChild(el) {
+        el.isConnected = true;
+        appended.push(el);
+        return el;
+      },
+    },
+    createElement: createEl,
+    querySelector(sel) {
+      const cls = sel.startsWith('.') ? sel.slice(1) : sel;
+      return appended.find((el) => el.className === cls) || null;
+    },
+  };
+
+  const state = { hover: null, sel: null, colorBy: 'dept', dept: new Set(), kind: new Set(), ekind: new Set() };
+  const ctrl = createSchoolGraph({ state, visible: () => true, nodeColor: () => '#000', document: mockDoc });
+
+  const statusEl = mockDoc.querySelector('.ra-live-status');
+  const alertEl = mockDoc.querySelector('.ra-live-alert');
+  assert.ok(statusEl && alertEl, 'persistent status and alert live regions must be mounted');
+  assert.equal(statusEl.getAttribute('role'), 'status');
+  assert.equal(statusEl.getAttribute('aria-live'), 'polite');
+  assert.equal(alertEl.getAttribute('role'), 'alert');
+  assert.equal(alertEl.getAttribute('aria-live'), 'assertive');
+
+  ctrl.announceSearch('q', 0);
+  assert.equal(statusEl.textContent, '', 'short query (<2 chars) clears live status');
+
+  ctrl.announceSearch('qu', 5);
+  assert.equal(statusEl.textContent, '找到 5 条匹配结果');
+  ctrl.announceSearch('qu', 5);
+  assert.equal(statusEl.textContent, '找到 5 条匹配结果\u200b', 'repeated identical announcement mutates text node');
+  ctrl.announceSearch('zzz', 0);
+  assert.equal(statusEl.textContent, '未找到匹配结果');
+
+  mockDoc.documentElement.lang = 'en';
+  ctrl.announceSearch('qu', 1);
+  assert.equal(statusEl.textContent, '1 matching result');
+  ctrl.announceSearch('qu', 3);
+  assert.equal(statusEl.textContent, '3 matching results');
+  ctrl.announceSearch('zzz', 0);
+  assert.equal(statusEl.textContent, 'No matching results');
+
+  ctrl.announceAlert('教授详情加载失败，请重试。');
+  assert.equal(alertEl.textContent, '教授详情加载失败，请重试。');
+});
+
+test('all 36 Research Atlas pages expose native keyboard controls, ARIA states, and live regions', () => {
+  const schoolPages = [];
+  function walk(dir) {
+    for (const entry of readdirSync(dir, { withFileTypes: true })) {
+      const full = join(dir, entry.name);
+      if (entry.isDirectory()) walk(full);
+      else if (entry.name.endsWith('.html')) {
+        const html = readFileSync(full, 'utf8');
+        if (html.includes('id="colorBy"')) {
+          schoolPages.push({ rel: relative(atlasApp, full).split(sep).join('/'), html });
+        }
+      }
+    }
+  }
+  walk(atlasApp);
+  assert.equal(schoolPages.length, 33);
+
+  for (const { rel, html } of schoolPages) {
+    assert.ok(!html.includes('querySelectorAll("li").forEach(li => li.onclick'), `${rel}: #sugg must not bind click-only li handlers`);
+    assert.ok(html.includes('<li><button type="button" data-n='), `${rel}: #sugg must render native buttons`);
+    assert.ok(!html.includes('<span class="link" data-p='), `${rel}: professor links must not use span.link`);
+    assert.ok(html.includes('<button type="button" class="link" data-p='), `${rel}: professor links must use native button`);
+    assert.ok(!html.includes('<span class="tag link" data-t='), `${rel}: topic tags must not use span.tag.link`);
+    assert.ok(html.includes('<button type="button" class="tag link" data-t='), `${rel}: topic tags must use native button`);
+    assert.ok(html.includes('b.setAttribute("aria-pressed", on ? "true" : "false")'), `${rel}: #nets must sync aria-pressed`);
+    assert.match(html, /<button type="button" id="themeBtn"[^>]*aria-label="[^"]+"/, `${rel}: #themeBtn must have aria-label`);
+    assert.ok(html.includes('id="stats" role="status" aria-live="polite"'), `${rel}: #stats must be a polite live region`);
+    assert.ok(html.includes('id="loading" role="status" aria-live="polite"'), `${rel}: #loading must be a polite live region`);
+    assert.ok(html.includes('graphCtrl.announceSearch('), `${rel}: #q must announce search match counts`);
+    assert.ok(html.includes('graphCtrl.announceStatus(') && html.includes('graphCtrl.announceAlert('), `${rel}: showProf must announce loading and error states`);
+  }
+
+  for (const rel of ['top20/index.html', 'cn-top20/index.html']) {
+    const html = readFileSync(join(atlasApp, rel), 'utf8');
+    assert.ok(html.includes('<div class="nm"><a href="#${p.id}">${esc(p.n)}</a></div>'), `${rel}: ranking rows must wrap scholar name in native anchor`);
+    assert.ok(html.includes('e.target.closest("a,button")'), `${rel}: row click handler must delegate cleanly around nested links`);
+  }
+
+  const companies = readFileSync(join(atlasApp, 'na-companies/index.html'), 'utf8');
+  assert.ok(!companies.includes('<span class="pill" data-cat='), 'na-companies: map legend pills must not use click-only spans');
+  assert.ok(companies.includes('<button type="button" class="pill" data-cat='), 'na-companies: map legend pills must use native buttons');
+  assert.ok(companies.includes("q.setAttribute('aria-pressed'"), 'na-companies: map legend buttons must sync aria-pressed');
+});
