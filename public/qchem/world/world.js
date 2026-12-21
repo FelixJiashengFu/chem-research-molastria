@@ -24,11 +24,21 @@ mq.addEventListener?.('change',themeChanged);
 addEventListener('message',e=>{if(e.origin!==location.origin||!e.data||e.data.molastriaWorld==null)return;const m=e.data.molastriaWorld;
   if(m==='pause')setRun('host',false);else if(m==='resume')setRun('host',true);
   else if(m==='dark'||m==='light'){root.dataset.theme=m;themeChanged()}});
-const canvas=$('#gl');
+const canvas=$('#gl'),panel=$('#panel');
 const gl=canvas.getContext('webgl2',{antialias:false,alpha:false,depth:false,stencil:false,powerPreference:'high-performance'});
-const stops={host:false,offscreen:false,hidden:false,user:false,reduced:false};
+const stops={host:false,offscreen:false,hidden:!!document.hidden,user:false,reduced:false};
 const isPaused=()=>stops.host||stops.offscreen||stops.hidden||stops.user||stops.reduced;
-function setRun(k,v){stops[k]=!v;}
+let rafId=null,booted=false,last=performance.now();
+function syncLoop(){
+  if(!booted)return;
+  if(isPaused()){
+    if(rafId!==null){cancelAnimationFrame(rafId);rafId=null}
+  }else if(rafId===null){
+    last=performance.now();
+    rafId=requestAnimationFrame(frame);
+  }
+}
+function setRun(k,v){stops[k]=!v;syncLoop()}
 if(!gl){ $('#nogl').hidden=false; return; }
 
 /* ───────── 基础 ───────── */
@@ -623,13 +633,14 @@ function goTo(k){
   for(const b of $$('#nav button'))b.classList.toggle('on',b.dataset.k===k);
   for(const sec of $$('#panel section'))sec.hidden=sec.dataset.k!==k;
   $('#panel').scrollTop=0;if(MODS[k])MODS[k].read();
+  layoutDirty=true;
   redrawIfPaused();
 }
 for(const b of $$('#nav button'))b.onclick=()=>goTo(b.dataset.k);
 // 手机上嵌在游乐场里时先收起面板，先看到场景（面板右上角“展开”）
 if(EMBED&&innerWidth<520&&innerHeight<760){$('#panel').classList.add('folded');$('#fold').textContent=L('展开','Unfold')}
 for(const b of $$('[data-go]'))b.onclick=()=>goTo(b.dataset.go);
-$('#fold').onclick=e=>{const f=$('#panel').classList.toggle('folded');e.currentTarget.textContent=f?L('展开','Unfold'):L('收起','Fold');redrawIfPaused()};
+$('#fold').onclick=e=>{const f=$('#panel').classList.toggle('folded');e.currentTarget.textContent=f?L('展开','Unfold'):L('收起','Fold');layoutDirty=true;redrawIfPaused()};
 addEventListener('keydown',e=>{
   if(e.target instanceof HTMLInputElement||e.metaKey||e.ctrlKey||e.altKey)return;
   const i='12345'.indexOf(e.key);if(i>=0)goTo(KEYS[i]);
@@ -647,11 +658,10 @@ const ptrUp=e=>{ptrs.delete(e.pointerId);pinch0=0;if(!ptrs.size)canvas.classList
 canvas.addEventListener('pointerup',ptrUp);canvas.addEventListener('pointercancel',ptrUp);
 // 嵌在游乐场里时，没点过画面的滚轮留给外面的页面滚动
 canvas.addEventListener('wheel',e=>{if(EMBED&&!e.ctrlKey&&document.activeElement!==canvas)return;e.preventDefault();cam.g.zoom=clamp(cam.g.zoom*Math.exp(e.deltaY*.0012),.3,2.6);lastInput=time;redrawIfPaused()},{passive:false});
-let last=performance.now();
 function syncMotionState(st){
   stops.user=st.userOverride===true;
   stops.reduced=st.paused&&st.userOverride===null;
-  if(!isPaused())last=performance.now();
+  syncLoop();
 }
 const camCtl=window.MolAstriaWidgets?.canvasControls(canvas,{
   mode:'rotate',
@@ -672,11 +682,12 @@ const camCtl=window.MolAstriaWidgets?.canvasControls(canvas,{
 motionCtl=camCtl?.motion||null;
 if(motionCtl)syncMotionState(motionCtl.getState());
 else stops.reduced=calm;
-addEventListener('resize',()=>redrawIfPaused());
+addEventListener('resize',()=>{canvasDirty=true;layoutDirty=true;redrawIfPaused()});
 
 /* ───────── 渲染循环 ───────── */
-let dprCap=Math.min(2,window.devicePixelRatio||1);
+let dprCap=Math.min(2,window.devicePixelRatio||1),canvasDirty=true,layoutDirty=true;
 function resize(){
+  canvasDirty=false;
   const dpr=Math.min(dprCap,window.devicePixelRatio||1);
   const w=Math.max(2,Math.round(canvas.clientWidth*dpr)),h=Math.max(2,Math.round(canvas.clientHeight*dpr));
   if(canvas.width!==w||canvas.height!==h||!T){canvas.width=w;canvas.height=h;allocTargets(w,h)}
@@ -704,12 +715,13 @@ function render(){
 }
 let frameAvg=16,slow=0,tick=0;
 function degrade(){
-  if(dprCap>1.01)dprCap=Math.max(1,dprCap-.5);
+  if(dprCap>1.01){dprCap=Math.max(1,dprCap-.5);canvasDirty=true}
   else if(atom.N>12000)atom.setN(atom.N-9000);
   frameAvg=16;
 }
 function syncLayout(){
-  const p=$('#panel').getBoundingClientRect();
+  layoutDirty=false;
+  const p=panel.getBoundingClientRect();
   const W=innerWidth,H=innerHeight;   // 让出面板占的地方，并按剩余可视区调整取景距离
   if(W>820){cam.gsx=p.width/W*.9;cam.gsy=0;cam.fit=Math.max(1,1.5*H/Math.max(200,W-p.width-20))}
   else{cam.gsx=0;cam.gsy=-p.height/H*.8;cam.fit=Math.max(1,1.5*H/W,1/Math.max(.3,1-p.height/H))}
@@ -722,36 +734,54 @@ function snapCamera(){
   updateCamera(0);
 }
 function renderStatic(){
-  syncLayout();resize();snapCamera();render();updateLabels();
+  if(layoutDirty)syncLayout();
+  if(canvasDirty||!T)resize();
+  snapCamera();render();updateLabels();
 }
-redrawIfPaused=()=>{if(isPaused())renderStatic()};
+redrawIfPaused=()=>{if(booted&&isPaused())renderStatic()};
 function frame(now){
-  if(isPaused()){last=now;requestAnimationFrame(frame);return}
+  rafId=null;
+  if(isPaused())return;
   const raw=(now-last)/1000;last=now;
-  if(raw<.2)frameAvg+=(raw*1000-frameAvg)*.05;
+  if(raw>=0&&raw<.2)frameAvg+=(raw*1000-frameAvg)*.05;
   if(frameAvg>26&&time>4){if(++slow>90){slow=0;degrade()}}else slow=Math.max(0,slow-1);
   step(clamp(raw,.001,.05));
-  requestAnimationFrame(frame);
+  if(!isPaused()&&rafId===null)rafId=requestAnimationFrame(frame);
 }
 function step(dt){
   time+=dt;
+  if(layoutDirty)syncLayout();
   if((tick++&15)===0){
-    syncLayout();
     if(MODS[active])MODS[active].read();
   }
-  resize();updateCamera(dt);
+  if(canvasDirty||!T)resize();
+  updateCamera(dt);
   env.update(dt);atom.update(dt);slit.update(dt);tun.update(dt);bell.update(dt);
   render();updateLabels();
 }
 goTo('overview');
 // 不在屏幕上（滚走了、标签页在后台、游乐场换到别的游戏）时不算也不画
-document.addEventListener('visibilitychange',()=>{stops.hidden=document.hidden});
-if('IntersectionObserver' in window)new IntersectionObserver(es=>{for(const e of es)stops.offscreen=!e.isIntersecting}).observe(canvas);
+document.addEventListener('visibilitychange',()=>{stops.hidden=document.hidden;syncLoop()});
+if('IntersectionObserver' in window)new IntersectionObserver(es=>{for(const e of es)stops.offscreen=!e.isIntersecting;syncLoop()}).observe(canvas);
+if('ResizeObserver' in window){
+  const ro=new ResizeObserver(es=>{
+    let changed=false;
+    for(const e of es){
+      if(e.target===canvas){canvasDirty=true;changed=true}
+      if(e.target===panel){layoutDirty=true;changed=true}
+    }
+    if(changed)redrawIfPaused();
+  });
+  ro.observe(canvas);
+  if(panel)ro.observe(panel);
+}
+booted=true;
 if(isPaused()){
   env.update(0);atom.sync();slit.sync();tun.sync();bell.sync();
   renderStatic();
+}else{
+  syncLoop();
 }
-requestAnimationFrame(t=>{last=t;requestAnimationFrame(frame)});
 // 调试用：__quantum.advance(秒) 按固定步长推进整个世界
 window.__quantum={get fps(){return 1000/frameAvg},get time(){return time},get running(){return !isPaused()},get light(){return light},goTo,HDR,mods:MODS,advance(s){for(let i=0,n=Math.round(s*60);i<n;i++)step(1/60)}};
 })();
