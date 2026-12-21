@@ -397,3 +397,132 @@ test('tools/vendor-radar.ts preserves --radar-control-border tokens and selector
     );
   }
 });
+
+function extractAtlasThemeTokens() {
+  const siteCss = readPub('research-atlas/app/assets/site.css');
+
+  const lightMatch = siteCss.match(/:root\s*\{([\s\S]*?)\n\}/);
+  const mediaDarkMatch = siteCss.match(
+    /@media\s*\(prefers-color-scheme:\s*dark\)\s*\{\s*:root:not\(\[data-theme="light"\]\)\s*\{([\s\S]*?)\}\s*\}/
+  );
+  const darkMatch = siteCss.match(/:root\[data-theme="dark"\]\s*\{([\s\S]*?)\}/);
+
+  assert.ok(lightMatch, 'Light :root token block not found in public/research-atlas/app/assets/site.css');
+  assert.ok(mediaDarkMatch, 'Dark prefers-color-scheme token block not found in public/research-atlas/app/assets/site.css');
+  assert.ok(darkMatch, 'Dark :root[data-theme="dark"] token block not found in public/research-atlas/app/assets/site.css');
+
+  return {
+    light: parseVars(lightMatch[1]),
+    dark: parseVars(darkMatch[1]),
+    mediaDark: parseVars(mediaDarkMatch[1]),
+  };
+}
+
+test('Research Atlas country badges meet >= 4.5:1 contrast in light and dark themes across site.css and nav.js fallbacks', () => {
+  const { light, dark, mediaDark } = extractAtlasThemeTokens();
+  const siteCss = readPub('research-atlas/app/assets/site.css');
+  const navJs = readPub('research-atlas/app/assets/nav.js');
+
+  for (const legacyHex of ['#2a78d6', '#1baf7a', '#e0542a']) {
+    assert.ok(
+      !siteCss.includes(legacyHex),
+      `public/research-atlas/app/assets/site.css should not contain low-contrast hex ${legacyHex}`
+    );
+    assert.ok(
+      !navJs.includes(legacyHex),
+      `public/research-atlas/app/assets/nav.js should not contain low-contrast fallback ${legacyHex}`
+    );
+  }
+
+  for (const token of ['--us', '--ca', '--cn']) {
+    assert.equal(
+      mediaDark[token],
+      dark[token],
+      `site.css prefers-color-scheme: dark ${token} should match :root[data-theme="dark"]`
+    );
+  }
+
+  const lightInkMatch = navJs.match(/\.ra-sch \.fl\{[^}]*color:(#[0-9a-f]{3,6})/i);
+  const darkInkMatch = navJs.match(/:root\[data-theme="dark"\] \.ra-sch \.fl[^{]*\{[^}]*color:(#[0-9a-f]{3,6})/i);
+  const mediaDarkInkMatch = navJs.match(
+    /@media \(prefers-color-scheme:dark\)\{[^}]*:root:not\(\[data-theme="light"\]\) \.ra-sch \.fl[^{]*\{[^}]*color:(#[0-9a-f]{3,6})/i
+  );
+
+  assert.ok(lightInkMatch, 'Light .ra-sch .fl color not found in nav.js');
+  assert.ok(darkInkMatch, 'Dark :root[data-theme="dark"] .ra-sch .fl color not found in nav.js');
+  assert.ok(mediaDarkInkMatch, 'Dark prefers-color-scheme .ra-sch .fl color not found in nav.js');
+
+  const lightInk = lightInkMatch[1];
+  const darkInk = darkInkMatch[1];
+  assert.equal(mediaDarkInkMatch[1].toLowerCase(), darkInk.toLowerCase(), 'Dark media query badge ink should match [data-theme="dark"]');
+
+  // Verify site.css tokens against badge ink and --paper surface
+  for (const token of ['--us', '--ca', '--cn']) {
+    const lightRatio = contrastRatio(lightInk, light[token]);
+    assert.ok(
+      lightRatio >= 4.5,
+      `Atlas light badge ${lightInk} on ${token} (${light[token]}) is ${lightRatio.toFixed(2)}:1, expected >= 4.50:1`
+    );
+
+    const lightPaperRatio = contrastRatio(light[token], light['--paper']);
+    assert.ok(
+      lightPaperRatio >= 4.5,
+      `Atlas light ${token} (${light[token]}) on --paper (${light['--paper']}) is ${lightPaperRatio.toFixed(2)}:1, expected >= 4.50:1`
+    );
+
+    const darkRatio = contrastRatio(darkInk, dark[token]);
+    assert.ok(
+      darkRatio >= 4.5,
+      `Atlas dark badge ${darkInk} on ${token} (${dark[token]}) is ${darkRatio.toFixed(2)}:1, expected >= 4.50:1`
+    );
+
+    const darkPaperRatio = contrastRatio(dark[token], dark['--paper']);
+    assert.ok(
+      darkPaperRatio >= 4.5,
+      `Atlas dark ${token} (${dark[token]}) on --paper (${dark['--paper']}) is ${darkPaperRatio.toFixed(2)}:1, expected >= 4.50:1`
+    );
+  }
+
+  // Verify nav.js light and dark fallbacks for standalone school pages that omit site.css
+  for (const [country, token] of [['US', '--us'], ['CA', '--ca'], ['CN', '--cn']]) {
+    const lightFb = navJs.match(new RegExp(`\\.ra-sch \\.fl\\.${country}\\{background:var\\(${token},(#[0-9a-f]{3,6})\\)\\}`, 'i'));
+    const darkFb = navJs.match(
+      new RegExp(`:root\\[data-theme="dark"\\] \\.ra-sch \\.fl\\.${country}\\{background:var\\(${token},(#[0-9a-f]{3,6})\\)\\}`, 'i')
+    );
+    const mediaDarkFb = navJs.match(
+      new RegExp(`:root:not\\(\\[data-theme="light"\\]\\) \\.ra-sch \\.fl\\.${country}\\{background:var\\(${token},(#[0-9a-f]{3,6})\\)\\}`, 'i')
+    );
+
+    assert.ok(lightFb, `Missing light fallback for .ra-sch .fl.${country} in nav.js`);
+    assert.ok(darkFb, `Missing dark [data-theme="dark"] fallback for .ra-sch .fl.${country} in nav.js`);
+    assert.ok(mediaDarkFb, `Missing dark prefers-color-scheme fallback for .ra-sch .fl.${country} in nav.js`);
+    assert.equal(mediaDarkFb[1].toLowerCase(), darkFb[1].toLowerCase(), `Dark media fallback for ${country} should match [data-theme="dark"]`);
+
+    const lightFbRatio = contrastRatio(lightInk, lightFb[1]);
+    assert.ok(
+      lightFbRatio >= 4.5,
+      `Atlas nav.js light fallback ${lightInk} on ${country} (${lightFb[1]}) is ${lightFbRatio.toFixed(2)}:1, expected >= 4.50:1`
+    );
+
+    const darkFbRatio = contrastRatio(darkInk, darkFb[1]);
+    assert.ok(
+      darkFbRatio >= 4.5,
+      `Atlas nav.js dark fallback ${darkInk} on ${country} (${darkFb[1]}) is ${darkFbRatio.toFixed(2)}:1, expected >= 4.50:1`
+    );
+  }
+});
+
+test('tools/vendor-atlas.mjs patches --ca token and rejects legacy low-contrast badge tokens', () => {
+  const vendorScript = fs.readFileSync(path.join(ROOT, 'tools', 'vendor-atlas.mjs'), 'utf8');
+  for (const snippet of [
+    "css.replace(/--ca:\\s*#1baf7a;/g, '--ca: #0f7550;')",
+    "siteCss.includes('#1baf7a')",
+    "navJs.includes('#2a78d6') || navJs.includes('#1baf7a') || navJs.includes('#e0542a')",
+    ":root[data-theme=\"dark\"] .ra-sch .fl",
+  ]) {
+    assert.ok(
+      vendorScript.includes(snippet),
+      `tools/vendor-atlas.mjs should include "${snippet}" so future vendor syncs keep the badge contrast fix`
+    );
+  }
+});
