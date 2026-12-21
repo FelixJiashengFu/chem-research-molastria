@@ -302,8 +302,13 @@ const walk = (dir) => {
         schoolPageFiles.push({ path: p, rel: relPath, assetPrefix });
 
         next = next.replace(
-          '<h3>着色</h3>\n    <select id="colorBy">',
-          '<h3><label for="colorBy">着色</label></h3>\n    <select id="colorBy" aria-label="着色方式">',
+          'h3{font-size:12px;text-transform:uppercase;letter-spacing:.06em;color:var(--muted);margin:14px 0 6px}',
+          'aside:not(.right) h2,h3{font-size:12px;text-transform:uppercase;letter-spacing:.06em;color:var(--muted);margin:14px 0 6px}',
+        );
+        next = next.replace('<main>\n', '<main id="main" tabindex="-1">\n');
+        next = next.replace(
+          /<(h[23])>着色<\/\1>\n    <select id="colorBy">/,
+          '<h2><label for="colorBy">着色</label></h2>\n    <select id="colorBy" aria-label="着色方式">',
         );
         next = next.replace(
           '<input id="q" type="search" placeholder=',
@@ -315,6 +320,10 @@ const walk = (dir) => {
         );
         next = next.replace('<aside>', '<aside tabindex="0" aria-label="筛选面板">');
         next = next.replace('<aside class="right">', '<aside class="right" tabindex="0" aria-label="节点详情">');
+        next = next.replace(
+          /(<aside tabindex="0" aria-label="筛选面板">)([\s\S]*?)(<\/aside>)/,
+          (_, open, body, close) => open + body.replace(/<h3>/g, '<h2>').replace(/<\/h3>/g, '</h2>') + close,
+        );
 
         next = patchOnce(
           next,
@@ -547,6 +556,9 @@ function verifyAtlasA11y() {
   if (!navJs.includes('bindReorderButtons') || !navJs.includes('button.ra-mv') || !navJs.includes('e.altKey')) {
     throw new Error('vendor-atlas: missing keyboard/single-pointer reordering controls in assets/nav.js');
   }
+  if (!navJs.includes('ra-skip') || !navJs.includes('Skip to main content')) {
+    throw new Error('vendor-atlas: missing bilingual skip link in assets/nav.js');
+  }
   for (const asset of ['map-renderer.js', 'charts.js']) {
     if (!readFileSync(join(out, 'assets', asset), 'utf8').includes('MolAstriaWidgets.createTooltip(')) throw new Error(`vendor-atlas: missing tooltip controller in ${asset}`);
   }
@@ -579,6 +591,16 @@ function verifyAtlasA11y() {
   }
   for (const { path: pagePath, rel, assetPrefix } of schoolPageFiles) {
     const html = readFileSync(pagePath, 'utf8');
+    if (!html.includes('aside:not(.right) h2,h3{font-size:12px;')) {
+      throw new Error(`vendor-atlas: missing aside h2 visual style rule in ${rel}`);
+    }
+    const leftAside = /<aside tabindex="0" aria-label="筛选面板">([\s\S]*?)<\/aside>/.exec(html);
+    if (!leftAside || !leftAside[1].includes('<h2>') || leftAside[1].includes('<h3>')) {
+      throw new Error(`vendor-atlas: left <aside> headings must use <h2> without skipped <h3> in ${rel}`);
+    }
+    if (!html.includes('<main id="main" tabindex="-1">')) {
+      throw new Error(`vendor-atlas: missing <main id="main" tabindex="-1"> in ${rel}`);
+    }
     const expectedScript = `<script src="${assetPrefix}school-graph.js"></script>`;
     if (!html.includes(expectedScript)) {
       throw new Error(`vendor-atlas: missing ${expectedScript} in ${rel}`);

@@ -36,7 +36,7 @@ jobs:
           node --test tools/shared-nav-budget-test.mjs tools/control-contrast-test.mjs \
             tools/account-signin-context-test.mjs tools/account-lang-restore-test.mjs \
             tools/form-a11y-test.mjs tools/copy-status-test.mjs tools/canvas-reorder-a11y-test.mjs \
-            tools/lab-test.mjs tools/catalog-boot-test.mjs tools/i18n-test.mjs
+            tools/structure-a11y-test.mjs tools/lab-test.mjs tools/catalog-boot-test.mjs tools/i18n-test.mjs
       - name: Search, upstream imports and offline fallback
         run: |
           node --test tools/openchemindex-search-test.mjs tools/atlas-ui-sync-test.mjs \

@@ -22,6 +22,8 @@
     button,a{display:inline-flex;align-items:center;min-height:40px;padding:0 16px;border:1px solid var(--line);border-radius:8px;background:transparent;color:var(--ink);font:inherit;font-size:14px;font-weight:600;line-height:1;text-decoration:none;cursor:pointer}
     button{background:var(--accent);border-color:var(--accent);color:#fff}
     [lang=en] .zh,[lang=zh-CN] .en{display:none}
+    .cr-skip{position:fixed;left:12px;top:8px;z-index:9999;width:1px;height:1px;padding:0;margin:-1px;overflow:hidden;clip-path:inset(50%);white-space:nowrap;border:0}
+    .cr-skip:focus,.cr-skip:focus-visible{width:auto;height:auto;margin:0;overflow:visible;clip-path:none;display:inline-flex;align-items:center;min-height:auto;padding:7px 14px;border-radius:8px;background:var(--accent);border-color:var(--accent);color:#fff;font-size:12.5px;line-height:1.3;letter-spacing:.02em;text-decoration:none;outline:2.5px solid #c89b3c;outline-offset:2px;box-shadow:0 6px 16px -2px rgba(26,60,47,.28)}
   </style>
   <script>
     const root = document.documentElement;
@@ -35,7 +37,8 @@
   </script>
 </head>
 <body>
-<main>
+<a class="cr-skip" id="skip-link" href="#main"><span class="zh">跳到主要内容</span><span class="en" lang="en">Skip to main content</span></a>
+<main id="main" tabindex="-1">
   <svg viewBox="0 0 40 40" aria-hidden="true"><rect width="40" height="40" rx="9" fill="#111311"/><g fill="none" stroke="#f3f1ea" stroke-linejoin="round"><ellipse cx="19" cy="21" rx="15" ry="5.6" transform="rotate(-28 19 21)" stroke-width=".75" opacity=".7"/><path d="M19 11.2 27.5 16.1v9.8L19 30.8l-8.5-4.9v-9.8Z" stroke-width="1.7"/><circle cx="19" cy="21" r="4.9" stroke-width="1"/></g><g fill="#f3f1ea"><circle cx="5.7" cy="26" r="1.3"/><path d="M30.6 5.2c.45 2.9 1.5 3.95 4.4 4.4-2.9.45-3.95 1.5-4.4 4.4-.45-2.9-1.5-3.95-4.4-4.4 2.9-.45 3.95-1.5 4.4-4.4Z"/><circle cx="35" cy="17.5" r=".7"/></g></svg>
   <h1><span class="zh">现在没有网络</span><span class="en" lang="en">You are offline</span></h1>
   <p><span class="zh">这个页面还没有在这台设备上打开过，联网后才能看。打开过的页面断网也能读。</span><span class="en" lang="en">This page has not been opened on this device yet, so it needs the network. Pages you have opened before can be read offline.</span></p>
@@ -44,6 +47,9 @@
     <a href="/"><span class="zh">回到首页</span><span class="en" lang="en">Home</span></a>
   </div>
 </main>
-<script>document.getElementById("retry-btn").addEventListener("click",function(){location.reload()});</script>
+<script>
+document.getElementById("retry-btn").addEventListener("click",function(){location.reload()});
+(function(){var s=document.getElementById("skip-link"),m=document.getElementById("main");if(s&&m)s.addEventListener("click",function(e){e.preventDefault();m.focus({preventScroll:true});m.scrollIntoView({block:"start"});});})();
+</script>
 </body>
 </html>

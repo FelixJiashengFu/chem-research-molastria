@@ -457,9 +457,25 @@ html = patchOnce(
   "#siCv keyboard/button rotation",
 );
 
+// 4. WCAG 2.2 SC 2.4.1 (Bypass Blocks): add id="main" tabindex="-1" and install bilingual skip link via shared-widgets.js.
+html = patchOnce(
+  html,
+  '<main>\n  <section class="panel">\n    <h2>结果概览 <span class="tag" id="sumTag"></span></h2>',
+  '<main id="main" tabindex="-1">\n  <section class="panel">\n    <h2>结果概览 <span class="tag" id="sumTag"></span></h2>',
+  "primary main landmark id/tabindex",
+);
+html = patchOnce(
+  html,
+  "const hash = (location.hash || '').slice(1);",
+  "window.MolAstriaWidgets?.installSkipLink({ target: () => document.querySelector('.view.on main') || document.getElementById('main') || document.querySelector('main') });\nconst hash = (location.hash || '').slice(1);",
+  "installSkipLink call",
+);
+
 // Post-copy accessibility assertions
 const REQUIRED_MARKERS = [
   '<script src="../../shared-widgets.js"></script>',
+  '<main id="main" tabindex="-1">',
+  'window.MolAstriaWidgets?.installSkipLink(',
   '<label for="offset">',
   '<label for="zoom">',
   'id="status" role="status" aria-live="polite"',
