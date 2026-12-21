@@ -105,12 +105,19 @@ async function testResearchAtlasInteractive(browser, baseUrl) {
       asideTabIndex: aside ? aside.getAttribute('tabindex') : null,
       cbWidth: cbRect ? cbRect.width : 0,
       cbHeight: cbRect ? cbRect.height : 0,
+      raNavHeight: document.documentElement.style.getPropertyValue('--ra-nav-height').trim(),
+      hasRaBarAttr: document.documentElement.hasAttribute('data-ra-bar'),
+      scrollPaddingTop: getComputedStyle(document.documentElement).scrollPaddingTop,
     };
   });
   assert.ok(schoolCheck.hasColorBy && schoolCheck.hasColorLabel, 'mit/index.html #colorBy must have <label for="colorBy">');
   assert.ok(schoolCheck.hasQLabel, 'mit/index.html #q must have an accessible name');
   assert.equal(schoolCheck.asideTabIndex, '0', 'mit/index.html <aside> must be keyboard-focusable');
   assert.ok(schoolCheck.cbWidth >= 24 && schoolCheck.cbHeight >= 24, `checkbox target must be >=24x24, got ${schoolCheck.cbWidth}x${schoolCheck.cbHeight}`);
+  assert.equal(schoolCheck.raNavHeight, '0px', 'non-bar Research Atlas page should set --ra-nav-height to 0px');
+  assert.equal(schoolCheck.hasRaBarAttr, false, 'non-bar Research Atlas page should not set data-ra-bar');
+  assert.ok(schoolCheck.scrollPaddingTop === 'auto' || parseFloat(schoolCheck.scrollPaddingTop) === 0,
+    `non-bar Research Atlas page should not apply bar scroll-padding-top, got ${schoolCheck.scrollPaddingTop}`);
 
   // 2. na-companies/index.html: native <button class="th-sort"> with aria-sort updated via keyboard
   await page.goto(baseUrl + '/research-atlas/app/na-companies/index.html', { waitUntil: 'domcontentloaded' });
@@ -135,6 +142,126 @@ async function testResearchAtlasInteractive(browser, baseUrl) {
   }
   const mvCount = await page.locator('.ra-mv').count();
   assert.ok(mvCount > 0, 'research-atlas nav.js must expose single-pointer .ra-mv reorder buttons');
+
+  // 4. WCAG 2.2 SC 2.4.11: dynamic scroll-padding-top, Shift+Tab focus clearance, and anchor jumps
+  const barRoutes = [
+    '/research-atlas/app/',
+    '/research-atlas/app/compare/',
+    '/research-atlas/app/na-companies/',
+  ];
+  const viewports = [
+    { width: 1280, height: 720 },
+    { width: 320, height: 568 },
+  ];
+  for (const vp of viewports) {
+    await page.setViewportSize(vp);
+    for (const route of barRoutes) {
+      await page.goto(baseUrl + route, { waitUntil: 'domcontentloaded' });
+      await page.waitForTimeout(350);
+
+      const metrics = await page.evaluate(() => {
+        const bar = document.querySelector('nav.ra-bar');
+        const barHeight = bar ? bar.getBoundingClientRect().height : 0;
+        const spt = parseFloat(getComputedStyle(document.documentElement).scrollPaddingTop);
+        return {
+          hasBar: Boolean(bar),
+          barHeight,
+          spt,
+          expected: Math.ceil(barHeight) + 16,
+        };
+      });
+      assert.equal(metrics.hasBar, true, `${route} (${vp.width}x${vp.height}) must render nav.ra-bar`);
+      assert.equal(metrics.spt, metrics.expected,
+        `${route} (${vp.width}x${vp.height}) scroll-padding-top should equal ceil(barHeight)+16 (${metrics.expected}px), got ${metrics.spt}px`);
+
+      // Verify ResizeObserver updates --ra-nav-height when nav.ra-bar grows
+      if (vp.width === 1280 && route === '/research-atlas/app/compare/') {
+        await page.evaluate(() => {
+          const bar = document.querySelector('nav.ra-bar');
+          if (bar) bar.style.paddingTop = '28px';
+        });
+        await page.waitForTimeout(150);
+        const grown = await page.evaluate(() => {
+          const bar = document.querySelector('nav.ra-bar');
+          const barHeight = bar ? bar.getBoundingClientRect().height : 0;
+          const spt = parseFloat(getComputedStyle(document.documentElement).scrollPaddingTop);
+          if (bar) bar.style.paddingTop = '';
+          return { barHeight, spt, expected: Math.ceil(barHeight) + 16 };
+        });
+        assert.ok(grown.barHeight > metrics.barHeight, 'test bar height should increase');
+        assert.equal(grown.spt, grown.expected,
+          `scroll-padding-top should update dynamically via ResizeObserver (${grown.expected}px), got ${grown.spt}px`);
+        await page.waitForTimeout(100);
+      }
+
+      // Focus the last visible focusable element outside nav.ra-bar and Shift+Tab upward
+      const focusedLast = await page.evaluate(() => {
+        window.scrollTo(0, document.documentElement.scrollHeight);
+        const candidates = [...document.querySelectorAll('a[href], button:not([disabled]), input:not([disabled]), select:not([disabled]), textarea:not([disabled]), [tabindex="0"]')]
+          .filter((el) => {
+            if (el.closest('nav.ra-bar, .ra-pop, .ra-skip')) return false;
+            const cs = getComputedStyle(el);
+            if (cs.display === 'none' || cs.visibility === 'hidden') return false;
+            const r = el.getBoundingClientRect();
+            return r.width > 0 && r.height > 0;
+          });
+        const last = candidates[candidates.length - 1];
+        if (!last) return false;
+        last.focus();
+        return true;
+      });
+      assert.equal(focusedLast, true, `${route} (${vp.width}x${vp.height}) should have focusable content outside nav.ra-bar`);
+
+      const obscured = [];
+      for (let step = 0; step < 30; step++) {
+        await page.keyboard.press('Shift+Tab');
+        const check = await page.evaluate(() => {
+          const el = document.activeElement;
+          const bar = document.querySelector('nav.ra-bar');
+          if (!el || !bar || el === document.body || el === document.documentElement) return { done: true };
+          if (bar.contains(el) || el.classList.contains('ra-skip')) return { done: true };
+          const r = el.getBoundingClientRect();
+          const br = bar.getBoundingClientRect();
+          if (r.width === 0 || r.height === 0) return { done: false, ok: true };
+          const overlapsBar = r.top < br.bottom - 1 && r.bottom > br.top && r.left < br.right && r.right > br.left;
+          return {
+            done: false,
+            ok: !overlapsBar,
+            tag: el.tagName.toLowerCase(),
+            text: (el.textContent || '').trim().slice(0, 40),
+            top: Math.round(r.top),
+            bottom: Math.round(r.bottom),
+            barBottom: Math.round(br.bottom),
+          };
+        });
+        if (check.done) break;
+        if (!check.ok) obscured.push({ step, ...check });
+      }
+      assert.deepEqual(obscured, [],
+        `${route} (${vp.width}x${vp.height}) Shift+Tab focused elements obscured by nav.ra-bar: ${JSON.stringify(obscured)}`);
+
+      // Verify in-page anchor jump (#s00) lands below nav.ra-bar without clipping
+      if (route === '/research-atlas/app/na-companies/') {
+        const anchorCheck = await page.evaluate(() => {
+          const link = document.querySelector('nav.toc a[href="#s00"]');
+          const target = document.getElementById('s00');
+          if (!link || !target) return { skipped: true };
+          window.scrollTo(0, document.documentElement.scrollHeight);
+          link.click();
+          const tr = target.getBoundingClientRect();
+          const br = document.querySelector('nav.ra-bar').getBoundingClientRect();
+          return {
+            skipped: false,
+            targetTop: Math.round(tr.top),
+            barBottom: Math.round(br.bottom),
+          };
+        });
+        assert.equal(anchorCheck.skipped, false, 'na-companies must have TOC link to #s00');
+        assert.ok(anchorCheck.targetTop >= anchorCheck.barBottom - 1,
+          `na-companies (${vp.width}x${vp.height}) #s00 anchor landed under nav.ra-bar: targetTop=${anchorCheck.targetTop}, barBottom=${anchorCheck.barBottom}`);
+      }
+    }
+  }
 
   await ctx.close();
 }

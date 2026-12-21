@@ -559,6 +559,9 @@ function verifyAtlasA11y() {
   if (!navJs.includes('ra-skip') || !navJs.includes('Skip to main content')) {
     throw new Error('vendor-atlas: missing bilingual skip link in assets/nav.js');
   }
+  if (!navJs.includes('scroll-padding-top') || !navJs.includes('--ra-nav-height')) {
+    throw new Error('vendor-atlas: missing dynamic scroll-padding-top rule in assets/nav.js');
+  }
   for (const asset of ['map-renderer.js', 'charts.js']) {
     if (!readFileSync(join(out, 'assets', asset), 'utf8').includes('MolAstriaWidgets.createTooltip(')) throw new Error(`vendor-atlas: missing tooltip controller in ${asset}`);
   }
