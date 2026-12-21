@@ -5,7 +5,7 @@ Runs on the owner's computer in the UMA environment. Cloudflare Tunnel connects 
 terms and quotas, and adds the shared secret. This service requires that secret and listens on 127.0.0.1 only.
 
     python -X utf8 tools/uma-server/server.py [--port 8765] [--device auto|cuda|cpu] [--mace-python PATH]
-        [--aimnet-python PATH] [--molnextr-python PATH] [--decimer-python PATH] [--xtb PATH] [--dbcata-python PATH --dbcata-dir PATH]
+        [--aimnet-python PATH] [--molnextr-python PATH] [--decimer-python PATH] [--xtb PATH] [--xtb-python PATH] [--dbcata-python PATH --dbcata-dir PATH]
         [--materials-python PATH] [--mace-mp-model PATH]
 
 Models: the fairchem checkpoints (UMA-S 1.2.1, 1.2, 1.2.1 D4rev, 1.1; eSEN and AllScAIP trained on OMol25) and
@@ -13,9 +13,9 @@ ANI-2x (TorchANI) run in this process; MACE-OFF23 small / medium / large,
 MACE-OMOL-0 and MACE-MDP run in mace_worker.py under the MACE environment's Python (--mace-python), because
 mace-torch and fairchem need different e3nn versions. AIMNet2 (isayevlab/aimnetcentral, MIT) runs in aimnet_worker.py
 under its own environment's Python (--aimnet-python), because it needs a newer torch than fairchem; it takes neutral
-and charged closed-shell molecules. GFN2-xTB (also with ALPB water), GFN1-xTB and GFN-FF run the
-xtb program (grimme-lab/xtb, LGPL-3.0) once per energy and gradient on the CPU (xtb_backend.py; --xtb or found on
-PATH / in this Python environment). Protein MD runs OpenMM (Amber ff14SB + GBSA-OBC2 implicit water) on a PDB
+and charged closed-shell molecules. GFN2-xTB, GFN1-xTB and GFN-FF use a persistent
+libxtb worker (--xtb-python) or the xtb program (grimme-lab/xtb, LGPL-3.0) on the CPU. ALPB water requires
+the executable (--xtb or found in the environment or on PATH) with libxtb API 1.0. Protein MD runs OpenMM (Amber ff14SB + GBSA-OBC2 implicit water) on a PDB
 entry downloaded from RCSB by its ID (openmm_backend.py; needs openmm and pdbfixer in this environment, uses CUDA,
 then OpenCL, then the CPU). quacc (Quantum-Accelerators/quacc, BSD 3-Clause, pip install quacc) runs small batches
 through its recipes (quacc_backend.py): GFN2-xTB with tblite or the xtb program, Psi4 single points, and EMT bulk-to-
@@ -874,12 +874,12 @@ class Service:
 
     def __init__(self, device, cache_path, fake=False, mace_python="", xtb="", openmm_platform="", psi4_python="",
                  aimnet_python="", molnextr_python="", decimer_python="", dbcata_python="", dbcata_dir="",
-                 cache_max=MAX_CACHE_ENTRIES, materials_python="", mace_mp_model="", low_memory=False):
+                 cache_max=MAX_CACHE_ENTRIES, materials_python="", mace_mp_model="", low_memory=False, xtb_python=""):
         self.low_memory = bool(low_memory and not fake)
         self.aux_slot = threading.Lock()
         self.device_wanted, self.cache_path, self.fake, self.mace_python = device, cache_path, fake, mace_python
         self.aimnet_python, self.molnextr_python, self.decimer_python = aimnet_python, molnextr_python, decimer_python
-        self.xtb, self.openmm_platform, self.psi4_python = xtb, openmm_platform, psi4_python
+        self.xtb, self.xtb_python, self.openmm_platform, self.psi4_python = xtb, xtb_python, openmm_platform, psi4_python
         self.dbcata_python, self.dbcata_dir = dbcata_python, dbcata_dir
         self.materials_python = sys.executable if fake else materials_python
         self.mace_mp_model = "" if fake else mace_mp_model
@@ -914,15 +914,16 @@ class Service:
         lock = getattr(self, "lock", None)
         if lock is not None:
             with lock:
-                backend = self.backends.get("materials")
+                closables = [self.backends.get(name) for name in ("materials", "xtb", "quacc")]
                 phonon_prep = getattr(self, "phonon_prep", None)
                 self.phonon_prep = None
         else:
-            backend = self.backends.get("materials")
+            closables = [self.backends.get(name) for name in ("materials", "xtb", "quacc")]
             phonon_prep = getattr(self, "phonon_prep", None)
             self.phonon_prep = None
-        if backend is not None and hasattr(backend, "close"):
-            backend.close()
+        for backend in closables:
+            if backend is not None and hasattr(backend, "close"):
+                backend.close()
         if phonon_prep is not None and hasattr(phonon_prep, "close"):
             phonon_prep.close()
         with self.save_lock:
@@ -1067,13 +1068,15 @@ class Service:
     def _load_cpu_group(self):
         """CPU tools: initialize and activate xTB first, then initialize quacc with the loaded xTB backend."""
         xtb_backend = None
-        exe = xb.find_xtb(self.xtb)
-        if not exe:
-            self._fail_lane("xtb", "no xtb program (install xtb, or start with --xtb PATH)")
+        xtb_python = getattr(self, "xtb_python", "")
+        exe = xb.find_xtb(self.xtb, xtb_python) if xtb_python else xb.find_xtb(self.xtb)
+        if not exe and not xtb_python:
+            self._fail_lane("xtb", "no xtb program (install xtb, or start with --xtb PATH or --xtb-python PATH)")
         else:
             try:
-                xtb_backend = xb.XtbBackend(exe)
-                print(f"xTB {xtb_backend.version}: {exe}", flush=True)
+                xtb_backend = xb.XtbBackend(exe, xtb_python=xtb_python) if xtb_python else xb.XtbBackend(exe)
+                mode = "libxtb worker" if getattr(xtb_backend, "has_worker", False) else (exe or "CLI")
+                print(f"xTB {xtb_backend.version}: {mode}", flush=True)
                 self._activate_lane("xtb", xtb_backend)
             except Exception as e:  # noqa: BLE001
                 self._fail_lane("xtb", f"{type(e).__name__}: {e}"[:400])
@@ -1234,6 +1237,9 @@ class Service:
 
     def _ready_unlocked(self, model):
         lane = MODELS[model]["lane"]
+        if model == "gfn2-xtb-alpb-water" and not self.fake:
+            backend = self.backends.get(lane)
+            return bool(backend and (backend.exe or backend.use_worker(model)))
         if lane == "quacc":  # one lane, three engines: Psi4 or GFN2 may be missing while EMT works
             return lane in self.backends and self.backends[lane].ready(model)
         if lane == "materials":
@@ -1865,6 +1871,8 @@ def main():
     ap.add_argument("--decimer-python", default=os.environ.get("MOLASTRIA_DECIMER_PYTHON", ""),
                     help="python.exe of the environment with decimer and decimer-segmentation (TensorFlow); DECIMER is off without it")
     ap.add_argument("--xtb", default="", help="the xtb executable (default: MOLASTRIA_XTB, this Python environment, PATH)")
+    ap.add_argument("--xtb-python", default=os.environ.get("MOLASTRIA_XTB_PYTHON", ""),
+                    help="python.exe of a conda environment bundling libxtb for the persistent xTB worker")
     ap.add_argument("--psi4-python", default=os.environ.get("MOLASTRIA_PSI4_PYTHON", ""),
                     help="python.exe of a conda environment with psi4 and quacc (quacc-psi4 is off without it, unless this environment imports psi4)")
     ap.add_argument("--dbcata-python", default=os.environ.get("MOLASTRIA_DBCATA_PYTHON", ""),
@@ -1887,6 +1895,7 @@ def main():
         sys.exit("No secret: run  node tools/uma-server/new-secret.mjs  first (it also gives the account service the same value).")
     cache = args.cache or os.path.join(HERE, "cache.fake.local.json" if args.fake else "cache.local.json")
     service = Service(args.device, cache, fake=args.fake, mace_python=args.mace_python, xtb=args.xtb,
+                      xtb_python=args.xtb_python,
                       materials_python=args.materials_python, mace_mp_model=args.mace_mp_model, low_memory=args.low_memory,
                       openmm_platform=args.openmm_platform, psi4_python=args.psi4_python,
                       aimnet_python=args.aimnet_python, molnextr_python=args.molnextr_python, decimer_python=args.decimer_python,

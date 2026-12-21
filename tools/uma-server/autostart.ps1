@@ -17,6 +17,7 @@ param(
   [string]$MolnextrPython = $env:MOLASTRIA_MOLNEXTR_PYTHON,
   [string]$DecimerPython = $env:MOLASTRIA_DECIMER_PYTHON,
   [string]$Xtb = $env:MOLASTRIA_XTB,
+  [string]$XtbPython = $env:MOLASTRIA_XTB_PYTHON,
   [string]$Psi4Python = $env:MOLASTRIA_PSI4_PYTHON,
   [string]$DbcataPython = $env:MOLASTRIA_DBCATA_PYTHON,
   [string]$DbcataDir = $env:MOLASTRIA_DBCATA_DIR,
@@ -31,7 +32,7 @@ $log = Join-Path $PSScriptRoot 'keepalive.log'
 if ($Install) {
   if (-not $Python) { Write-Error 'Pass -Python (the python.exe of the environment with fairchem-core and rdkit) or set MOLASTRIA_UMA_PYTHON.'; exit 2 }
   if ($MaceMpModel -and -not $MaterialsPython) { Write-Error '-MaceMpModel also needs -MaterialsPython.'; exit 2 }
-  foreach ($path in @($Python, $MacePython, $AimnetPython, $MolnextrPython, $DecimerPython, $Psi4Python, $DbcataPython, $DbcataDir, $MaterialsPython, $MaceMpModel, $start) | Where-Object { $_ }) {
+  foreach ($path in @($Python, $MacePython, $AimnetPython, $MolnextrPython, $DecimerPython, $XtbPython, $Psi4Python, $DbcataPython, $DbcataDir, $MaterialsPython, $MaceMpModel, $start) | Where-Object { $_ }) {
     if (-not (Test-Path $path)) { Write-Error "Not found: $path"; exit 2 }
   }
   $arguments = "-NoProfile -ExecutionPolicy Bypass -File `"$start`" -KeepAlive -Python `"$Python`" -Tunnel `"$Tunnel`""
@@ -40,6 +41,7 @@ if ($Install) {
   if ($MolnextrPython) { $arguments += " -MolnextrPython `"$MolnextrPython`"" }
   if ($DecimerPython) { $arguments += " -DecimerPython `"$DecimerPython`"" }
   if ($Xtb) { $arguments += " -Xtb `"$Xtb`"" }
+  if ($XtbPython) { $arguments += " -XtbPython `"$XtbPython`"" }
   if ($Psi4Python) { $arguments += " -Psi4Python `"$Psi4Python`"" }
   if ($MaterialsPython) { $arguments += " -MaterialsPython `"$MaterialsPython`"" }
   if ($MaceMpModel) { $arguments += " -MaceMpModel `"$MaceMpModel`"" }
