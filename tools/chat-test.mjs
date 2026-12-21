@@ -1930,3 +1930,171 @@ test('mod list handles empty report lists and orphaned reports with zero Hub.vie
   assert.equal(mixedRes.reports[0].m.name, 'Alice');
 });
 
+test('quota_t index: EXPLAIN QUERY PLAN uses quota_t, sweep(true) gates quota queries and batches room deletes', db, () => {
+  const w = world();
+  const alice = w.user('Alice');
+  w.hub.ready();
+
+  // Seed quota rows so SQLite planner has realistic table state.
+  w.tx(() => {
+    const ins = w.sqlite.prepare('INSERT INTO quota (key, t, n) VALUES (?, ?, ?)');
+    for (let i = 0; i < 200; i++) ins.run(`i:addr${i}`, w.t - (i < 50 ? 2 * HOUR : 1000), 20);
+  });
+
+  const selectPlan = w.rows('EXPLAIN QUERY PLAN SELECT 1 AS x FROM quota WHERE t < ? LIMIT 1', w.t - HOUR)
+    .map((r) => r.detail).join(' | ');
+  const deletePlan = w.rows('EXPLAIN QUERY PLAN DELETE FROM quota WHERE t < ?', w.t - HOUR)
+    .map((r) => r.detail).join(' | ');
+  assert.match(selectPlan, /quota_t/, `expected SELECT plan to use quota_t, got: ${selectPlan}`);
+  assert.doesNotMatch(selectPlan, /\bSCAN quota\b/, `expected no full-table SCAN quota in SELECT plan, got: ${selectPlan}`);
+  assert.match(deletePlan, /quota_t/, `expected DELETE plan to use quota_t, got: ${deletePlan}`);
+  assert.doesNotMatch(deletePlan, /\bSCAN quota\b/, `expected no full-table SCAN quota in DELETE plan, got: ${deletePlan}`);
+
+  // Within SWEEP_MS after connect's initial sweep, sweep(true) skips quota queries entirely.
+  w.log.length = 0;
+  w.tick(5000);
+  w.hub.sweep(true);
+  assert.deepEqual(w.log.filter((q) => /\bquota\b/.test(q)), [], 'sweep(true) within SWEEP_MS runs 0 quota queries');
+
+  // Insert 100 expired empty rooms (> IN_MAX = 80), plus 1 non-empty expired room and 1 recent empty room.
+  const expiredCreated = w.t - 8 * DAY;
+  w.tx(() => {
+    const insRoom = w.sqlite.prepare(
+      "INSERT INTO rooms (id, kind, title, topic, tkey, owner, created, last, n) VALUES (?, 'user', ?, '', ?, ?, ?, ?, ?)"
+    );
+    for (let i = 0; i < 100; i++) {
+      insRoom.run(`uold${String(i).padStart(4, '0')}`, `Old Room ${i}`, `oldroom${i}`, alice.uid, expiredCreated, expiredCreated, 0);
+    }
+    insRoom.run('ukeep0001', 'Non Empty Old', 'nonemptyold', alice.uid, expiredCreated, expiredCreated, 1);
+    insRoom.run('ukeep0002', 'Fresh Empty', 'freshempty', alice.uid, w.t - HOUR, w.t - HOUR, 0);
+  });
+  w.hub.roomMap = null;
+  w.hub.rooms(); // warm roomMap before counting sweep queries
+  w.log.length = 0;
+
+  w.hub.sweep(true);
+  const roomDeletes = w.log.filter((q) => q.startsWith('DELETE FROM rooms WHERE n = 0 AND id IN'));
+  assert.equal(roomDeletes.length, 2, '100 expired empty rooms deleted in 2 IN_MAX (80) batches');
+  assert.equal(w.log.filter((q) => /\bquota\b/.test(q)).length, 0, 'quota still gated within SWEEP_MS');
+  assert.equal(w.rows("SELECT COUNT(*) AS n FROM rooms WHERE id LIKE 'uold%'")[0].n, 0, 'all 100 expired empty rooms removed');
+  assert.equal(w.rows("SELECT COUNT(*) AS n FROM rooms WHERE id IN ('ukeep0001', 'ukeep0002')")[0].n, 2, 'non-empty and fresh rooms preserved');
+
+  // After SWEEP_MS elapses, sweep(true) runs indexed quota cleanup; a second idle sweep writes 0 rows.
+  w.tick(HOUR);
+  w.log.length = 0;
+  w.hub.sweep(true);
+  assert.equal(w.log.filter((q) => q.startsWith('SELECT 1 AS x FROM quota WHERE t < ? LIMIT 1')).length, 1);
+  assert.equal(w.log.filter((q) => q.startsWith('DELETE FROM quota WHERE t < ?')).length, 1);
+  assert.equal(w.rows('SELECT COUNT(*) AS n FROM quota WHERE t < ?', w.t - HOUR)[0].n, 0);
+
+  w.tick(HOUR);
+  w.log.length = 0;
+  w.hub.sweep(true);
+  assert.equal(w.log.filter((q) => q.startsWith('SELECT 1 AS x FROM quota WHERE t < ? LIMIT 1')).length, 1);
+  assert.deepEqual(w.writes(), [], 'idle quota sweep writes zero rows');
+});
+
+test('removeAll: evicts only affected rooms from recent (including >200-msg cached rooms) and chunks fan-out with waitUntil', db, async () => {
+  const w = world();
+  const pending = [];
+  w.hub = new Hub({
+    sql: w.sql, tx: w.tx, sockets: () => [...w.socks], env: w.env, now: () => w.t,
+    withSession: w.withSession, waitUntil: (p) => pending.push(p)
+  });
+
+  const alice = w.user('Alice');
+  const bob = w.user('Bob');
+
+  // Populate 4 rooms:
+  // - mlip: 1 old message by Alice (will fall outside her newest 200 messages)
+  // - lobby & software: only Bob's messages (must stay cached in hub.recent)
+  // - qc: 205 messages by Alice (newest 200 are all in qc)
+  w.post(alice, 'mlip', 'alice old message in mlip');
+  w.post(bob, 'lobby', 'bob in lobby');
+  w.post(bob, 'software', 'bob in software');
+  w.tx(() => {
+    for (let i = 0; i < 205; i++) {
+      w.sql("INSERT INTO msgs (room, uid, text, reply, t) VALUES ('qc', ?, ?, NULL, ?)", alice.uid, `qc msg ${i}`, w.t + i);
+    }
+  });
+
+  // Warm recent cache for all 4 rooms via join.
+  const viewer = w.open();
+  for (const room of ['mlip', 'lobby', 'software', 'qc']) w.do(viewer, { t: 'join', room });
+  assert.equal(w.hub.recent.size, 4);
+
+  // Put 10 sockets in qc (including viewer) -> 200 * 10 = 2000 upd sends > 250 budget.
+  const qcSocks = [viewer, ...Array.from({ length: 9 }, () => {
+    const s = w.open();
+    w.do(s, { t: 'join', room: 'qc' });
+    return s;
+  })];
+  const closedSock = qcSocks[1];
+  const movedSock = qcSocks[2];
+  for (const s of qcSocks) s.clear();
+
+  w.hub.removeAll(alice.uid, 1);
+
+  // Selective recent eviction: qc (in rows) and mlip (cached msg with m.uid === alice.uid) evicted; lobby & software preserved.
+  assert.equal(w.hub.recent.has('qc'), false, 'qc evicted from recent');
+  assert.equal(w.hub.recent.has('mlip'), false, 'mlip evicted because cached page contained alice message beyond LIMIT 200');
+  assert.equal(w.hub.recent.has('lobby'), true, 'unaffected lobby preserved in recent');
+  assert.equal(w.hub.recent.has('software'), true, 'unaffected software preserved in recent');
+
+  // Chunked fan-out: first slice capped at 250 synchronous sends, remainder scheduled via waitUntil.
+  assert.equal(pending.length, 1, 'remaining fan-out scheduled via waitUntil');
+  const syncSent = qcSocks.reduce((sum, s) => sum + s.frames('upd').length, 0);
+  assert.equal(syncSent, 250, 'exactly 250 upd frames sent synchronously');
+
+  // Close one socket and move another out of qc before async slices run.
+  const closedBefore = closedSock.frames('upd').length;
+  const movedBefore = movedSock.frames('upd').length;
+  w.shut(closedSock);
+  w.do(movedSock, { t: 'join', room: 'lobby' });
+
+  await Promise.all(pending);
+
+  assert.equal(closedSock.frames('upd').length, closedBefore, 'closed socket receives no upd frames in later async slices');
+  assert.equal(movedSock.frames('upd').length, movedBefore, 'socket that switched rooms receives no upd frames in later async slices');
+  for (const s of qcSocks.filter((x) => x !== closedSock && x !== movedSock)) {
+    assert.equal(s.frames('upd').length, 200, 'remaining qc sockets receive all 200 upd frames');
+  }
+
+  // Below budget (<= 250 sends): stays synchronous and does not invoke waitUntil.
+  pending.length = 0;
+  w.post(bob, 'qc', 'bob small wipe 1');
+  w.post(bob, 'qc', 'bob small wipe 2');
+  for (const s of qcSocks) s.clear();
+  w.hub.removeAll(bob.uid, 1);
+  assert.equal(pending.length, 0, 'fan-out within 250 budget stays synchronous without waitUntil');
+  for (const s of qcSocks.filter((x) => x !== closedSock && x !== movedSock)) {
+    assert.equal(s.frames('upd').length, 2);
+  }
+});
+
+test('mod list preserves report reason timestamp order and caps at 20 reasons in place', db, () => {
+  const w = world();
+  const boss = w.admin('Fe');
+  const alice = w.user('Alice');
+  const msg = w.post(alice, 'lobby', 'heavily reported');
+
+  // Insert 25 open reports out of insertion order with distinct timestamps so ORDER BY t is exercised.
+  const insRep = w.sqlite.prepare('INSERT INTO reports (msg, who, reason, t, open) VALUES (?, ?, ?, ?, 1)');
+  w.tx(() => {
+    for (let i = 24; i >= 0; i--) {
+      insRep.run(msg.id, `rep${String(i).padStart(9, '0')}`, `reason-${String(i).padStart(2, '0')}`, w.t + i * 1000);
+    }
+  });
+
+  const res = w.do(boss, { t: 'mod', op: 'list' })[0];
+  assert.equal(res.t, 'mod');
+  assert.equal(res.reports.length, 1);
+  assert.equal(res.reports[0].n, 25);
+  assert.deepEqual(
+    res.reports[0].reasons,
+    Array.from({ length: 20 }, (_, i) => `reason-${String(i).padStart(2, '0')}`),
+    'keeps first 20 reasons in ascending timestamp order'
+  );
+});
+
+
