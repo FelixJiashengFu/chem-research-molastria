@@ -23,13 +23,107 @@ function collectHtml(dir, out = []) {
 
 const ALL_HTML = collectHtml(PUB).sort();
 
-function stripNonVisible(html) {
-  return html
-    .replace(/<!--[\s\S]*?-->/g, '')
-    .replace(/<script\b[^>]*>[\s\S]*?<\/script>/gi, '')
-    .replace(/<style\b[^>]*>[\s\S]*?<\/style>/gi, '')
-    .replace(/<tr\b[^>]*\bhidden\b[^>]*>[\s\S]*?<\/tr>/gi, '');
+function scanVisibleStructure(html) {
+  const lower = html.toLowerCase();
+  const n = html.length;
+  let i = 0;
+  let hasMain = false;
+  let hiddenTrDepth = 0;
+  const headingLevels = [];
+
+  while (i < n) {
+    const lt = html.indexOf('<', i);
+    if (lt === -1) break;
+
+    if (html.startsWith('<!--', lt)) {
+      const end = html.indexOf('-->', lt + 4);
+      i = end === -1 ? n : end + 3;
+      continue;
+    }
+
+    let j = lt + 1;
+    let quote = '';
+    while (j < n) {
+      const ch = html[j];
+      if (quote) {
+        if (ch === quote) quote = '';
+      } else if (ch === '"' || ch === "'") {
+        quote = ch;
+      } else if (ch === '>') {
+        break;
+      }
+      j++;
+    }
+    if (j >= n) break;
+
+    const tagContent = html.slice(lt + 1, j);
+    i = j + 1;
+
+    const nameMatch = tagContent.match(/^(\/?)([a-zA-Z0-9-]+)/);
+    if (!nameMatch) continue;
+    const isClosing = nameMatch[1] === '/';
+    const tagName = nameMatch[2].toLowerCase();
+
+    if (!isClosing && (tagName === 'script' || tagName === 'style')) {
+      const closePrefix = `</${tagName}`;
+      let closeIdx = lower.indexOf(closePrefix, i);
+      while (closeIdx !== -1) {
+        const afterName = closeIdx + closePrefix.length;
+        const ch = lower[afterName];
+        if (ch === '>' || ch === ' ' || ch === '\t' || ch === '\n' || ch === '\r' || ch === '\f' || ch === '/') {
+          const closeEnd = html.indexOf('>', afterName);
+          i = closeEnd === -1 ? n : closeEnd + 1;
+          break;
+        }
+        closeIdx = lower.indexOf(closePrefix, afterName);
+      }
+      if (closeIdx === -1) break;
+      continue;
+    }
+
+    if (tagName === 'tr') {
+      if (isClosing) {
+        if (hiddenTrDepth > 0) hiddenTrDepth--;
+      } else {
+        const attrs = tagContent.slice(nameMatch[0].length);
+        if (hiddenTrDepth > 0 || /(?:^|\s)hidden(?:\s*=|\s|\/|$)/i.test(attrs)) {
+          hiddenTrDepth++;
+        }
+      }
+      continue;
+    }
+
+    if (isClosing || hiddenTrDepth > 0) continue;
+
+    if (tagName === 'main') {
+      hasMain = true;
+    } else if (/\brole\s*=\s*(?:"main"|'main')/i.test(tagContent.slice(nameMatch[0].length))) {
+      hasMain = true;
+    }
+
+    if (tagName.length === 2 && tagName[0] === 'h' && tagName[1] >= '1' && tagName[1] <= '6') {
+      headingLevels.push(Number(tagName[1]));
+    }
+  }
+
+  return { hasMain, headingLevels };
 }
+
+test('scanVisibleStructure ignores comments, script/style (including spaced end tags), and hidden tr rows', () => {
+  const sample = [
+    '<!-- <h3>comment</h3> <main></main> -->',
+    '<script>const x = "<h4>in-script</h4><main>";</script >',
+    '<style>/* <h5>in-style</h5> */</style\t>',
+    '<h1>Title</h1>',
+    '<table><tr class="detail" hidden><td><h4>Hidden detail</h4></td></tr></table>',
+    '<main id="main"><h2>Section</h2></main>',
+  ].join('\n');
+  const res = scanVisibleStructure(sample);
+  assert.equal(res.hasMain, true);
+  assert.deepEqual(res.headingLevels, [1, 2]);
+  assert.equal(scanVisibleStructure('<!-- <main></main> --><div role="main"></div>').hasMain, true);
+  assert.equal(scanVisibleStructure('<!-- <main></main> --><script><main></script >').hasMain, false);
+});
 
 test('all HTML pages under public/ expose a skip link or load a shared script that injects one', () => {
   assert.ok(ALL_HTML.length >= 194, `expected at least 194 HTML pages under public/, found ${ALL_HTML.length}`);
@@ -54,8 +148,8 @@ test('all HTML pages under public/ contain a <main> landmark', () => {
   const missing = [];
   for (const file of ALL_HTML) {
     const rel = relative(ROOT, file).split(sep).join('/');
-    const html = stripNonVisible(readFileSync(file, 'utf8'));
-    if (!/<main\b/i.test(html) && !/\brole=["']main["']/i.test(html)) {
+    const { hasMain } = scanVisibleStructure(readFileSync(file, 'utf8'));
+    if (!hasMain) {
       missing.push(rel);
     }
   }
@@ -75,8 +169,7 @@ test('no HTML page under public/ skips heading levels in initial visible markup 
       assert.ok(leftAside[1].includes('<h2>'), `${rel}: expected <h2> headings in filter <aside>`);
       assert.ok(!leftAside[1].includes('<h3>'), `${rel}: unexpected <h3> heading in filter <aside>`);
     }
-    const clean = stripNonVisible(raw);
-    const levels = [...clean.matchAll(/<h([1-6])\b/gi)].map((m) => Number(m[1]));
+    const { headingLevels: levels } = scanVisibleStructure(raw);
     for (let i = 1; i < levels.length; i++) {
       if (levels[i] > levels[i - 1] + 1) {
         skipped.push(`${rel}: h${levels[i - 1]} -> h${levels[i]}`);
