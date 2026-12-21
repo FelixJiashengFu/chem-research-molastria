@@ -191,6 +191,7 @@
     const prOut = h('div', {});
     const UNIT = { kcal: 'kcal/mol', kj: 'kJ/mol', ev: 'eV', eh: 'Eh' };
     function renderProfile(hi = null) {
+      const keepFocus = prOut.contains(document.activeElement);
       if (!path) { prOut.replaceChildren(); return; }
       const pr = C.profile(path, { unit: unitSel.value, zero: zeroSel.value });
       if (!pr) { prOut.replaceChildren(h('p', { class: 'wb-small', text: L('能量少于两个点，画不了曲线。', 'Fewer than two energies; no profile to draw.') })); return; }
@@ -205,6 +206,7 @@
       prOut.replaceChildren(fig, h('div', { class: 'wb-kv' }, items.map(([k, v]) => h('div', {}, h('small', { text: k }), h('b', { text: v })))),
         h('p', { class: 'wb-small', text: L(`读成：${path.label}，${path.energies.length} 个点${hasFrames ? '，带结构（点曲线上的点看那一帧）' : ''}。这是电子能的曲线，不含零点能和热校正。`, `Read as: ${path.label}, ${path.energies.length} points${hasFrames ? ', with geometries (click a point to see that frame)' : ''}. These are electronic energies without zero-point or thermal corrections.`) }),
         h('div', { class: 'wb-row' }, btn(L('下载 CSV', 'Download CSV'), () => download(`${S.name}_profile.csv`, csv([['x', pr.x], ['energy_Eh', path.energies], [`dE_${pr.unit}`, pr.rel]])))));
+      if (keepFocus) fig.querySelector('svg[tabindex="0"]')?.focus({ preventScroll: true });
     }
     unitSel.addEventListener('change', () => renderProfile());
     zeroSel.addEventListener('change', () => renderProfile());

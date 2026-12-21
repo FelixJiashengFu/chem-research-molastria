@@ -468,3 +468,40 @@ test('英文模式设置干净的英文页面标题，中文模式保留静态�
   assert.equal(new Set(parts).size, parts.length, `标题有重复片段: ${enTitle}`);
   assert.equal(runTitle('zh-CN'), staticTitle);
 });
+
+test('plot() 与 levels() 具备键盘导航、ARIA 语义、焦点保持与高对比度 focus-visible 样式', () => {
+  const js = read('public/workbench/workbench.js');
+  const wfn = read('public/workbench/wb-tab-wfn.js');
+  const pathTab = read('public/workbench/wb-tab-path.js');
+  const css = read('public/workbench/workbench.css');
+
+  // plot(): focusable SVG, polite live region, focus marker, keyboard stepping & onPick activation
+  assert.match(js, /svg\.setAttribute\('tabindex',\s*'0'\)/);
+  assert.match(js, /'aria-live':\s*'polite'/);
+  assert.match(js, /class:\s*'wb-focus-pt'/);
+  for (const key of ['ArrowRight', 'ArrowLeft', 'Home', 'End', 'PageUp', 'PageDown', 'Escape']) {
+    assert.ok(js.includes(`'${key}'`), `plot() handles ${key}`);
+  }
+  assert.match(js, /e\.key === 'Enter' \|\| e\.key === ' '[\s\S]*spec\.onPick\(activeIndex\)/);
+
+  // levels(): role="group" when interactive, <g role="button"> with roving tabindex, aria-pressed, aria-label, arrow navigation
+  assert.match(js, /role:\s*pick \? 'group' : 'img'/);
+  assert.match(js, /role:\s*'button'/);
+  assert.match(js, /'aria-pressed':\s*String\(on\)/);
+  assert.match(js, /'aria-label':\s*ariaLabel/);
+  assert.match(js, /class:\s*'lv-focus'/);
+  for (const key of ['ArrowUp', 'ArrowDown', 'ArrowLeft', 'ArrowRight']) {
+    assert.ok(js.includes(`'${key}'`), `levels() handles ${key}`);
+  }
+
+  // Focus preservation after re-render in wb-tab-wfn.js and wb-tab-path.js
+  assert.match(wfn, /mLev\.contains\(document\.activeElement\)/);
+  assert.match(wfn, /focus\(\{\s*preventScroll:\s*true\s*\}\)/);
+  assert.match(pathTab, /prOut\.contains\(document\.activeElement\)/);
+  assert.match(pathTab, /focus\(\{\s*preventScroll:\s*true\s*\}\)/);
+
+  // High-contrast focus-visible styles in workbench.css
+  assert.match(css, /\.wb-plot svg:focus-visible\{outline:3px solid var\(--gold\)/);
+  assert.match(css, /\.wb-levels g\.lv-item:focus-visible \.lv-focus\{stroke:var\(--gold\)/);
+});
+

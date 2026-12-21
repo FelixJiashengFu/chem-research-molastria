@@ -136,7 +136,8 @@ a:focus-visible,button:focus-visible,summary:focus-visible,input:focus-visible,s
 
 /* 图 */
 .wb-plot{position:relative;margin-top:10px}
-.wb-plot svg{display:block;width:100%;height:auto;overflow:visible}
+.wb-plot svg{display:block;width:100%;height:auto;overflow:visible;border-radius:6px}
+.wb-plot svg:focus-visible{outline:3px solid var(--gold);outline-offset:2px}
 .wb-plot .ax{stroke:var(--ink-2);stroke-width:1;fill:none}
 .wb-plot .grid{stroke:var(--line);stroke-width:1}
 .wb-plot text{fill:var(--muted);font:11px var(--font-num)}
@@ -147,6 +148,7 @@ a:focus-visible,button:focus-visible,summary:focus-visible,input:focus-visible,s
 .wb-plot .mk{stroke:var(--gold);stroke-dasharray:3 3}
 .wb-plot .mkt{fill:var(--gold-ink);font-weight:700}
 .wb-plot .hl{fill:var(--gold);stroke:var(--surface);stroke-width:2}
+.wb-plot .wb-focus-pt{fill:var(--gold);stroke:var(--ink);stroke-width:2;pointer-events:none}
 .wb-tip{position:absolute;pointer-events:none;padding:3px 8px;border-radius:7px;background:var(--ink);color:var(--paper);font:600 11.5px var(--font-num);white-space:nowrap;transform:translate(-50%,-130%)}
 .wb-canvas{display:block;width:100%;max-width:440px;height:auto;margin-top:10px;border:1px solid var(--line);border-radius:10px;background:#fff;image-rendering:pixelated}
 .wb-canvas.dark-ok{background:var(--paper)}
@@ -154,10 +156,14 @@ a:focus-visible,button:focus-visible,summary:focus-visible,input:focus-visible,s
 
 /* 能级图 */
 .wb-levels svg{display:block;width:100%;max-width:520px;height:auto}
-.wb-levels line.lv{stroke:var(--ink-2);stroke-width:2;cursor:pointer}
+.wb-levels line.lv{stroke:var(--ink-2);stroke-width:2}
 .wb-levels line.lv.occ{stroke:var(--accent)}
 .wb-levels line.lv.on{stroke:var(--gold);stroke-width:4}
-.wb-levels line.hit{stroke:transparent;stroke-width:10;cursor:pointer}
+.wb-levels line.hit{stroke:transparent;stroke-width:10}
+.wb-levels g.lv-item{cursor:pointer;outline:none}
+.wb-levels .lv-focus{fill:none;stroke:transparent;stroke-width:2.5;pointer-events:none}
+.wb-levels g.lv-item:focus-visible .lv-focus{stroke:var(--gold);fill:color-mix(in srgb,var(--gold) 18%,transparent)}
+.wb-levels g.lv-item:focus-visible line.lv{stroke-width:3.5}
 .wb-levels text{fill:var(--muted);font:11px var(--font-num)}
 .wb-levels text.fr{fill:var(--gold-ink);font-weight:700}
 
