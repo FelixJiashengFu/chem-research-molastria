@@ -200,7 +200,7 @@
           '<button type="button" class="pt-btn pt-pause" id="pt-pause" aria-pressed="' + (paused ? 'true' : 'false') + '">' +
             pauseIcon + '<span>' + esc(pauseLabel) + '</span>' +
           '</button>' +
-          '<a class="pt-btn" href="../dance/index.html">Particle/Dance v0.12.0</a>' +
+          '<a class="pt-btn" href="../dance/index.html">Particle/Dance v0.14.0</a>' +
           '<button type="button" class="pt-btn" id="pt-reset">' + esc(L('恢复默认', 'Reset')) + '</button>' +
           '<button type="button" class="pt-btn" id="pt-guide" aria-expanded="' + (drawerOpen ? 'true' : 'false') + '" aria-controls="pt-drawer">' +
             esc(L('指南与 YAML', 'Guide & YAML')) +

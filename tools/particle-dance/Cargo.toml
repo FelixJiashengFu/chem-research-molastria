@@ -1,6 +1,6 @@
 [package]
 name = "molastria-dance"
-version = "0.12.0"
+version = "0.14.0"
 edition = "2021"
 publish = false
 
@@ -8,8 +8,8 @@ publish = false
 crate-type = ["cdylib"]
 
 [dependencies]
-hive-core = { git = "https://github.com/FelixJiashengFu/particle-rust.git", rev = "bcd6f651de75976e33e63529c19c01abe4ad2059", version = "=0.12.0" }
-hive-analytics = { git = "https://github.com/FelixJiashengFu/particle-rust.git", rev = "bcd6f651de75976e33e63529c19c01abe4ad2059", version = "=0.12.0" }
+hive-core = { git = "https://github.com/FelixJiashengFu/particle-rust.git", rev = "5a933f93f6d6fba2bde19ecff0a0897f4deb9a41", version = "=0.14.0" }
+hive-analytics = { git = "https://github.com/FelixJiashengFu/particle-rust.git", rev = "5a933f93f6d6fba2bde19ecff0a0897f4deb9a41", version = "=0.14.0" }
 getrandom = { version = "0.2", features = ["custom"] }
 serde = { version = "1", features = ["derive"] }
 serde_json = "1"

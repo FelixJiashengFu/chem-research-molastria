@@ -28,9 +28,9 @@ const yaml = presets.find((p) => p.id === '21_graphene').yaml;
 const load = (text = yaml, seed = 42, parameter = null) => call({ op: 'load', yaml: text, seed, parameter });
 const step = (steps) => call({ op: 'step', steps });
 
-test('v0.12.0 is pinned, standalone and reachable across builds', () => {
-  assert.equal(version, '0.12.0');
-  assert.match(script, /bcd6f651de75976e33e63529c19c01abe4ad2059/);
+test('v0.14.0 is pinned, standalone and reachable across builds', () => {
+  assert.equal(version, '0.14.0');
+  assert.match(script, /5a933f93f6d6fba2bde19ecff0a0897f4deb9a41/);
   assert.ok(script.includes(createHash('sha256').update(bytes).digest('hex')));
   assert.deepEqual(WebAssembly.Module.imports(mod), []);
   assert.equal(ctx.DanceAspirin.conformers.length, 2);
@@ -63,7 +63,7 @@ test('all 27 original presets integrate, measure, and round-trip as Extended XYZ
   }
 });
 
-test('seed 42 graphene matches native v0.12.0 CPU reference and preserves measurement history', () => {
+test('seed 42 graphene matches native v0.14.0 CPU reference and preserves measurement history', () => {
   const first = load();
   assert.equal(first.count, 392);
   assert.ok(first.bonds.length > 400);

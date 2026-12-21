@@ -3,7 +3,7 @@
 <head>
   <meta charset="utf-8">
   <meta name="viewport" content="width=device-width,initial-scale=1">
-  <meta name="description" content="在 MolAstria 上用 Particle/Dance v0.12.0 的 Rust 核心运行 27 套二维与三维粒子模拟，编辑 YAML、比较参数、分析轨迹和导出数据。">
+  <meta name="description" content="在 MolAstria 上用 Particle/Dance v0.14.0 的 Rust 核心运行 27 套二维与三维粒子模拟，用 DeePMD 模拟环己烷，编辑 YAML、分析轨迹和导出数据。">
   <meta name="theme-color" content="#173f34">
   <title>Particle/Dance · 分子动力学实验室 · MolAstria</title>
   <!-- seo:start -->
@@ -28,12 +28,12 @@
 <body class="dance-page js-render" data-section="dance">
 <main class="dance" translate="no">
   <header class="d-title">
-    <div><h1>Particle<span>/</span>Dance <small>v0.12.0</small></h1>
+    <div><h1>Particle<span>/</span>Dance <small>v0.14.0</small></h1>
       <p data-en="Local molecular dynamics · Rust / WebAssembly · Reduced units">本地分子动力学 · Rust / WebAssembly · 约化单位</p>
     </div>
     <nav aria-label="Particle/Dance">
       <a href="../particles/index.html" id="legacy">Particle HIVE</a>
-      <a href="https://github.com/FelixJiashengFu/particle-rust/releases/tag/v0.12.0" target="_blank" rel="noopener" data-en="Native apps">独立版下载</a>
+      <a href="https://github.com/FelixJiashengFu/particle-rust/releases/latest" target="_blank" rel="noopener" data-en="Native apps">独立版下载</a>
     </nav>
   </header>
 
@@ -108,7 +108,7 @@
   </div>
   <p class="d-note" id="hint" data-en="Drag 3D models or use the view buttons below the canvas to rotate and zoom (+ / − keys also zoom). Resume from the last frame. XYZ keeps the last 120 samples or 100,000 positions, whichever is smaller. Import .yml, .yaml or Extended XYZ.">拖动三维模型或点击画布下方按钮可旋转与缩放（也可用方向键与 + / −）。模拟从末帧继续。XYZ 保留最近 120 帧，累计最多 10 万个粒子坐标。支持导入 .yml、.yaml 或扩展 XYZ。</p>
   <div id="native" class="d-card d-actions" hidden>
-    <strong data-en="Native GPU · Open applied YAML">原生 GPU · 打开已应用的 YAML</strong>
+    <strong data-en="Open a native window">打开原生窗口</strong>
     <button data-panel="studio">Studio</button>
     <button data-panel="lab" data-en="Materials lab">材料实验室</button>
     <button data-panel="zao" data-en="ZAO Workbench">ZAO 分子工作台</button>
@@ -145,7 +145,7 @@
       </div>
     </div>
   </details>
-  <footer><a href="https://github.com/FelixJiashengFu/particle-rust/tree/v0.12.0" target="_blank" rel="noopener">Particle/Dance · MIT · FelixJiashengFu</a>
+  <footer><a href="https://github.com/FelixJiashengFu/particle-rust/tree/v0.14.0" target="_blank" rel="noopener">Particle/Dance · MIT · FelixJiashengFu</a>
     <span data-en="Model systems in reduced units. No conversion to experimental units.">模型使用约化单位，不能直接当作实验量。</span>
   </footer>
   <noscript>JavaScript and WebAssembly are required.</noscript>

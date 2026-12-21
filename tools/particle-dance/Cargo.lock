@@ -132,8 +132,8 @@ checksum = "735eaa21a6a5ffb2e84362faaeb90c05ba8e19797ca30428478cb6ea3a4921bc"
 
 [[package]]
 name = "hive-analytics"
-version = "0.12.0"
-source = "git+https://github.com/FelixJiashengFu/particle-rust.git?rev=bcd6f651de75976e33e63529c19c01abe4ad2059#bcd6f651de75976e33e63529c19c01abe4ad2059"
+version = "0.14.0"
+source = "git+https://github.com/FelixJiashengFu/particle-rust.git?rev=5a933f93f6d6fba2bde19ecff0a0897f4deb9a41#5a933f93f6d6fba2bde19ecff0a0897f4deb9a41"
 dependencies = [
  "anyhow",
  "flate2",
@@ -147,8 +147,8 @@ dependencies = [
 
 [[package]]
 name = "hive-core"
-version = "0.12.0"
-source = "git+https://github.com/FelixJiashengFu/particle-rust.git?rev=bcd6f651de75976e33e63529c19c01abe4ad2059#bcd6f651de75976e33e63529c19c01abe4ad2059"
+version = "0.14.0"
+source = "git+https://github.com/FelixJiashengFu/particle-rust.git?rev=5a933f93f6d6fba2bde19ecff0a0897f4deb9a41#5a933f93f6d6fba2bde19ecff0a0897f4deb9a41"
 dependencies = [
  "anyhow",
  "bytemuck",
@@ -214,7 +214,7 @@ dependencies = [
 
 [[package]]
 name = "molastria-dance"
-version = "0.12.0"
+version = "0.14.0"
 dependencies = [
  "anyhow",
  "getrandom",

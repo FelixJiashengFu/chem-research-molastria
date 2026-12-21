@@ -170,7 +170,7 @@
     $('gr').hidden = !rdf;
     $('stride').disabled = replay;
     document.querySelectorAll('[data-panel]').forEach((b) => {
-      b.disabled = b.dataset.panel !== 'zao' && (!current?.yaml || busy);
+      b.disabled = !['zao', 'deepmd'].includes(b.dataset.panel) && (!current?.yaml || busy);
     });
   }
   function pause() {
@@ -521,7 +521,7 @@
         const opened = await window.__TAURI_INTERNALS__.invoke('open_dance', {
           panel,
           english: en(),
-          yaml: panel === 'zao' ? '' : current.yaml,
+          yaml: ['zao', 'deepmd'].includes(panel) ? '' : current.yaml,
         });
         if (opened) msg.textContent = L('已启动原生窗口', 'Native app started');
       } catch (e) {
@@ -539,7 +539,7 @@
   if (location.hash === '#dance-dp') neural.open = true;
   operate(async () => {
     const catalog = await runtime.send({ op: 'catalog' });
-    if (catalog.version !== '0.12.0' || catalog.presets.length !== 27)
+    if (catalog.version !== '0.14.0' || catalog.presets.length !== 27)
       throw Error('Particle/Dance version mismatch');
     presets = catalog.presets;
     const key = new URLSearchParams(location.search).get('preset') || '21';

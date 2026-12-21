@@ -7,6 +7,13 @@
 window.MOLASTRIA_UPDATES = {
   items: [
     {
+      id: 'deepmd-chair', date: '2026-12-21', path: 'dance/index.html#dance-dp', group: 'explore', icon: 'md',
+      zh: '用 DeePMD 观察环己烷', en: 'Cyclohexane with DeePMD',
+      note: ['拖动旋转椅式构象，逐步查看原子受力和平均碳碳键长。', 'Rotate the chair and follow forces and the mean carbon–carbon distance.'],
+      more: ['在 Particle/Dance 中展开环己烷实验，选择初始温度，点击运行。模型在本机计算每一步，可导出 XYZ 和 CSV。只适用于孤立中性环己烷的椅式附近振动。',
+        'Open the cyclohexane experiment in Particle/Dance, set the initial temperature and run. Each step is computed locally. Save XYZ or CSV. The potential is limited to vibrations near an isolated neutral chair.'],
+    },
+    {
       id: 'dance', date: '2026-12-13', path: 'dance/index.html', group: 'explore', icon: 'md',
       zh: 'Particle/Dance 分子动力学实验室', en: 'Particle/Dance molecular dynamics lab',
       note: ['本地运行 27 套模型，比较不同参数和随机种子下的轨迹', 'Run 27 models locally and compare parameters and random seeds'],

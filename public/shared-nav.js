@@ -148,7 +148,7 @@
   const readAccount = () => { try { return localStorage.getItem('molastria-session') ? JSON.parse(localStorage.getItem('molastria-account') || 'null') : null; } catch { return null; } };
 
   // Keep UPDATES_LATEST and visit tracking in sync with updates/updates-core.js.
-  const UPDATES_LATEST = '2026-12-13', UKEY = 'molastria-updates';
+  const UPDATES_LATEST = '2026-12-21', UKEY = 'molastria-updates';
   const readUp = () => { try { const v = JSON.parse(localStorage.getItem(UKEY) || 'null'); return v && typeof v === 'object' && !Array.isArray(v) ? v : null; } catch { return null; } };
   const firstVisit = (() => {
     if (document.documentElement.dataset.entrance === 'full') return true;

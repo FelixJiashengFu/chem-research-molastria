@@ -28,12 +28,12 @@ writeFileSync(source, init.replace(draw, 'let j = rng.gen_range(0u64..=i as u64)
 cpSync('src', work + '/src', { recursive: true });
 const manifest = readFileSync('Cargo.toml', 'utf8').replace(
   /^(hive-core|hive-analytics) = .*$/gm,
-  '$1 = { path = "upstream/crates/$1", version = "=0.12.0" }',
+  '$1 = { path = "upstream/crates/$1", version = "=0.14.0" }',
 );
 writeFileSync(work + '/Cargo.toml', manifest);
 writeFileSync(
   work + '/Cargo.lock',
-  readFileSync('Cargo.lock', 'utf8')
+  readFileSync('Cargo.lock', 'utf8').replace(/\r\n/g, '\n')
     .split('source = "' + core.source + '"\n')
     .join(''),
 );
