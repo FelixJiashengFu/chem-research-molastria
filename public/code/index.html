@@ -131,9 +131,11 @@
       <div class="cd-box">
         <h2 class="cd-h2">程序输出</h2>
         <p class="cd-p">把输出文件贴进来，或者选一个文件。认得 xTB、ORCA、Psi4、Gaussian、PySCF、NWChem、CP2K 和 Q-Chem；只在浏览器里读，不上传。除了能量和收敛，还读出每一步的结构（xTB、ORCA、Psi4、Gaussian、NWChem、Q-Chem）：可以 3D 查看优化轨迹、下载 XYZ，或者把最后的结构送回“写输入”。</p>
-        <textarea id="out-text" rows="12" spellcheck="false" autocomplete="off" placeholder="把 .out / .log 的内容粘贴到这里"></textarea>
+        <label class="cd-field" for="out-text">程序输出
+          <textarea id="out-text" rows="12" spellcheck="false" autocomplete="off" placeholder="把 .out / .log 的内容粘贴到这里"></textarea>
+        </label>
         <div class="cd-row">
-          <span class="cd-btn cd-filepick"><input id="out-file" type="file" accept=".out,.log,.txt,.dat"><span>选择文件</span></span>
+          <label class="cd-btn cd-filepick" for="out-file"><input id="out-file" type="file" accept=".out,.log,.txt,.dat"><span>选择文件</span></label>
           <label>程序<select id="out-prog"><option value="">自动识别</option><option value="xtb">xTB</option><option value="orca">ORCA</option><option value="psi4">Psi4</option><option value="gaussian">Gaussian</option><option value="pyscf">PySCF</option><option value="nwchem">NWChem</option><option value="cp2k">CP2K</option><option value="qchem">Q-Chem</option></select></label>
           <label>示例<select id="out-demo-prog"><option value="orca">ORCA</option><option value="nwchem">NWChem</option><option value="cp2k">CP2K</option><option value="qchem">Q-Chem</option><option value="gaussian-ir">Gaussian 红外光谱</option></select></label>
           <button type="button" class="cd-btn" id="out-demo">试一段示例</button>
@@ -161,7 +163,9 @@
       <div class="cd-box">
         <h2 class="cd-h2">分子列表</h2>
         <p class="cd-p">一行一个分子：先写 SMILES，空一格再写名字（可以不写）。最多 200 个，在你的浏览器里用 RDKit 算，不上传。</p>
-        <textarea id="ci-list" rows="8" spellcheck="false" autocomplete="off" translate="no" placeholder="CC(=O)Oc1ccccc1C(=O)O aspirin"></textarea>
+        <label class="cd-field" for="ci-list">分子列表
+          <textarea id="ci-list" rows="8" spellcheck="false" autocomplete="off" translate="no" placeholder="CC(=O)Oc1ccccc1C(=O)O aspirin"></textarea>
+        </label>
         <div class="cd-smi-row ci-add">
           <input id="ci-one" type="text" spellcheck="false" autocomplete="off" autocapitalize="off" translate="no" placeholder="画一个或写一个 SMILES" aria-label="加一个分子">
           <button type="button" class="cd-btn" id="ci-add">加到列表</button>

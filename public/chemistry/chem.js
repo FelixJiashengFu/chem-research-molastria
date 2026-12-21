@@ -255,7 +255,10 @@
 
   // ── 阅读器 ──────────────────────────────────────────────────────────────
   const selEl = $('#chm-select');
-  selEl.setAttribute('aria-label', L('选择一章', 'Choose a chapter'));
+  const selLabel = $('#chm-select-label');
+  const selText = L('选择一章', 'Choose a chapter');
+  if (selLabel) selLabel.textContent = selText;
+  else selEl.setAttribute('aria-label', selText);
   selEl.innerHTML = order.map((id) => `<option value="${id}">${esc(`${chById[id].n} · ${tx(chById[id].title)}`)}</option>`).join('');
   let current = null;
   function open(id, { scroll = false, push = true, auto = false } = {}) {

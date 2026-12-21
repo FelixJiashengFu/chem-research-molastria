@@ -75,6 +75,10 @@ const MOTION_I18N = `"暂停动画": "Pause animation", "继续动画": "Play an
 if (!html.includes('"暂停动画": "Pause animation"')) {
   html = patchOnce(html, "window.QCHEM_I18N_EN = {", `window.QCHEM_I18N_EN = {${MOTION_I18N}`, "QCHEM_I18N_EN motion additions");
 }
+const FORM_LABEL_I18N = `"键长扫描范围（Å）": "Bond-length scan range (Å)", "核直径滑块（nm）": "Core diameter slider (nm)", "核直径数值（nm）": "Core diameter value (nm)", "第一层壳材料": "Inner shell material", "第一层壳厚度（nm）": "Inner shell thickness (nm)", "第二层壳材料": "Outer shell material", "第二层壳厚度（nm）": "Outer shell thickness (nm)", `;
+if (!html.includes('"键长扫描范围（Å）": "Bond-length scan range (Å)"')) {
+  html = patchOnce(html, "window.QCHEM_I18N_EN = {", `window.QCHEM_I18N_EN = {${FORM_LABEL_I18N}`, "QCHEM_I18N_EN form label additions");
+}
 
 // 2. WCAG 2.2 SC 1.4.3 (Contrast Minimum): raise --faint contrast on #151b24 from 3.06:1 to >= 5.3:1.
 html = patchOnce(
@@ -92,15 +96,26 @@ label.ck input[type="checkbox"]{width:24px;height:24px;flex:none;margin:0}
 .rot-bar{display:flex;flex-wrap:wrap;gap:4px;margin-top:6px}
 .rot-bar button{font:inherit;font-size:12px;color:var(--text);background:var(--panel2);border:1px solid var(--line);border-radius:6px;padding:3px 8px;min-height:26px;cursor:pointer}
 .rot-bar button:hover{border-color:var(--accent)}
-.rot-bar button[aria-pressed="true"]{border-color:var(--accent);background:var(--accent-soft);font-weight:600}`;
+.rot-bar button[aria-pressed="true"]{border-color:var(--accent);background:var(--accent-soft);font-weight:600}
+.sr-only{position:absolute;width:1px;height:1px;padding:0;margin:-1px;overflow:hidden;clip:rect(0,0,0,0);clip-path:inset(50%);white-space:nowrap;border:0}
+fieldset.ctrl-group{border:0;padding:0;min-width:0}
+fieldset.ctrl-group:not(.field){margin:0}
+fieldset.ctrl-group>legend:not(.lab):not(.sr-only){padding:0;font-size:12.5px;color:var(--muted);margin-bottom:4px}`;
 if (!html.includes(".rot-bar{")) {
   html = patchOnce(html, "#moTable tr{cursor:pointer}", A11Y_CSS, "a11y CSS");
 } else if (!html.includes('.rot-bar button[aria-pressed="true"]')) {
   html = patchOnce(
     html,
     ".rot-bar button:hover{border-color:var(--accent)}",
-    '.rot-bar button:hover{border-color:var(--accent)}\n.rot-bar button[aria-pressed="true"]{border-color:var(--accent);background:var(--accent-soft);font-weight:600}',
+    '.rot-bar button:hover{border-color:var(--accent)}\n.rot-bar button[aria-pressed="true"]{border-color:var(--accent);background:var(--accent-soft);font-weight:600}\n.sr-only{position:absolute;width:1px;height:1px;padding:0;margin:-1px;overflow:hidden;clip:rect(0,0,0,0);clip-path:inset(50%);white-space:nowrap;border:0}\nfieldset.ctrl-group{border:0;padding:0;min-width:0}\nfieldset.ctrl-group:not(.field){margin:0}\nfieldset.ctrl-group>legend:not(.lab):not(.sr-only){padding:0;font-size:12.5px;color:var(--muted);margin-bottom:4px}',
     "a11y motion button CSS",
+  );
+} else if (!html.includes("fieldset.ctrl-group{")) {
+  html = patchOnce(
+    html,
+    '.rot-bar button[aria-pressed="true"]{border-color:var(--accent);background:var(--accent-soft);font-weight:600}',
+    '.rot-bar button[aria-pressed="true"]{border-color:var(--accent);background:var(--accent-soft);font-weight:600}\n.sr-only{position:absolute;width:1px;height:1px;padding:0;margin:-1px;overflow:hidden;clip:rect(0,0,0,0);clip-path:inset(50%);white-space:nowrap;border:0}\nfieldset.ctrl-group{border:0;padding:0;min-width:0}\nfieldset.ctrl-group:not(.field){margin:0}\nfieldset.ctrl-group>legend:not(.lab):not(.sr-only){padding:0;font-size:12.5px;color:var(--muted);margin-bottom:4px}',
+    "a11y form label CSS",
   );
 }
 
@@ -136,6 +151,65 @@ html = patchOnce(
   '<div class="ctrl">振幅 <input type="range" id="modeAmp" min="0.1" max="1.5" step="0.05" value="0.6"></div>',
   '<div class="ctrl"><label for="modeAmp">振幅</label> <input type="range" id="modeAmp" min="0.1" max="1.5" step="0.05" value="0.6"></div>',
   "#modeAmp label",
+);
+// 5b. WCAG 2.2 SC 1.3.1 / 3.3.2 / 4.1.2 (H44, H71): explicit <label for> and <fieldset>/<legend> for the remaining 15 controls.
+html = patchOnce(
+  html,
+  '<div class="ctrl">根数 <input type="number" id="tdRoots" min="1" max="20" value="6"><label class="ck" id="ckTrip"><input type="checkbox" id="tdTrip">三重态</label></div>',
+  '<div class="ctrl"><label for="tdRoots">根数</label> <input type="number" id="tdRoots" min="1" max="20" value="6"><label class="ck" id="ckTrip"><input type="checkbox" id="tdTrip">三重态</label></div>',
+  "#tdRoots label",
+);
+html = patchOnce(
+  html,
+  '<div class="ctrl">活性空间 <input type="number" id="casN" min="0" placeholder="全部">个轨道 <input type="number" id="casE" min="0" placeholder="全部">个电子</div>',
+  '<fieldset class="ctrl-group"><legend>活性空间</legend><div class="ctrl"><input type="number" id="casN" min="0" placeholder="全部"><label for="casN">个轨道</label> <input type="number" id="casE" min="0" placeholder="全部"><label for="casE">个电子</label></div></fieldset>',
+  "#casN/#casE active space group",
+);
+html = patchOnce(
+  html,
+  '<div class="ctrl" style="margin-top:4px">活性轨道数 <select id="qNcas" style="width:auto"></select></div>',
+  '<div class="ctrl" style="margin-top:4px"><label for="qNcas">活性轨道数</label> <select id="qNcas" style="width:auto"></select></div>',
+  "#qNcas label",
+);
+html = patchOnce(
+  html,
+  '<div class="ctrl">R 从 <input type="number" id="pR0" value="0.5" step="0.1" style="width:64px"> 到 <input type="number" id="pR1" value="3.0" step="0.1" style="width:64px"> Å，<input type="number" id="pN" value="16" min="3" max="40" style="width:56px"> 个点</div>',
+  '<fieldset class="ctrl-group"><legend class="sr-only">键长扫描范围（Å）</legend><div class="ctrl"><label for="pR0">R 从</label> <input type="number" id="pR0" value="0.5" step="0.1" style="width:64px"> <label for="pR1">到</label> <input type="number" id="pR1" value="3.0" step="0.1" style="width:64px"> Å，<input type="number" id="pN" value="16" min="3" max="40" style="width:56px"> <label for="pN">个点</label></div></fieldset>',
+  "#pR0/#pR1/#pN scan range group",
+);
+html = patchOnce(
+  html,
+  `<div class="field"><span class="lab">核直径 D = 2R</span>
+    <div class="ctrl"><input type="range" id="qdDr" min="1.5" max="12" step="0.1" value="4" style="flex:1;width:auto"><input type="number" id="qdD" min="1" max="20" step="0.1" value="4" style="width:72px"> nm</div>
+  </div>`,
+  `<fieldset class="field ctrl-group"><legend class="lab">核直径 D = 2R</legend>
+    <div class="ctrl"><label class="sr-only" for="qdDr">核直径滑块（nm）</label><input type="range" id="qdDr" min="1.5" max="12" step="0.1" value="4" style="flex:1;width:auto"><label class="sr-only" for="qdD">核直径数值（nm）</label><input type="number" id="qdD" min="1" max="20" step="0.1" value="4" style="width:72px"> nm</div>
+  </fieldset>`,
+  "#qdDr/#qdD core diameter group",
+);
+html = patchOnce(
+  html,
+  `<div class="field"><span class="lab">壳层（由内向外）</span>
+    <div class="shellrow"><select id="qdS1"></select><input type="number" id="qdT1" min="0" max="5" step="0.1" value="0.6"><span class="mini">nm</span></div>
+    <div class="shellrow"><select id="qdS2"></select><input type="number" id="qdT2" min="0" max="5" step="0.1" value="0.5"><span class="mini">nm</span></div>
+  </div>`,
+  `<fieldset class="field ctrl-group"><legend class="lab">壳层（由内向外）</legend>
+    <div class="shellrow"><label class="sr-only" for="qdS1">第一层壳材料</label><select id="qdS1"></select><label class="sr-only" for="qdT1">第一层壳厚度（nm）</label><input type="number" id="qdT1" min="0" max="5" step="0.1" value="0.6"><span class="mini">nm</span></div>
+    <div class="shellrow"><label class="sr-only" for="qdS2">第二层壳材料</label><select id="qdS2"></select><label class="sr-only" for="qdT2">第二层壳厚度（nm）</label><input type="number" id="qdT2" min="0" max="5" step="0.1" value="0.5"><span class="mini">nm</span></div>
+  </fieldset>`,
+  "#qdS1/#qdT1/#qdS2/#qdT2 shell group",
+);
+html = patchOnce(
+  html,
+  '<div class="ctrl">每边环数 n <input type="number" id="gqN" min="1" max="12" value="3" style="width:56px"></div>',
+  '<div class="ctrl"><label for="gqN">每边环数 n</label> <input type="number" id="gqN" min="1" max="12" value="3" style="width:56px"></div>',
+  "#gqN label",
+);
+html = patchOnce(
+  html,
+  '<div class="ctrl">跳跃积分 t <input type="number" id="gqT" min="1" max="4" step="0.1" value="2.7" style="width:62px"> eV</div>',
+  '<div class="ctrl"><label for="gqT">跳跃积分 t</label> <input type="number" id="gqT" min="1" max="4" step="0.1" value="2.7" style="width:62px"> eV</div>',
+  "#gqT label",
 );
 
 // 6. WCAG 2.2 SC 2.1.1 & SC 2.5.7: keyboard-focusable 3D canvases + single-pointer rotation/reset buttons.
@@ -462,6 +536,21 @@ const REQUIRED_MARKERS = [
   '<script src="../../shared-widgets.js"></script>',
   '<label for="offset">',
   '<label for="zoom">',
+  '<label for="tdRoots">',
+  '<label for="casN">',
+  '<label for="casE">',
+  '<label for="qNcas">',
+  '<label for="pR0">',
+  '<label for="pR1">',
+  '<label for="pN">',
+  'for="qdDr"',
+  'for="qdD"',
+  'for="qdS1"',
+  'for="qdT1"',
+  'for="qdS2"',
+  'for="qdT2"',
+  '<label for="gqN">',
+  '<label for="gqT">',
   'id="status" role="status" aria-live="polite"',
   'class="mo-sel"',
   'data-rot-target="mol3d"',

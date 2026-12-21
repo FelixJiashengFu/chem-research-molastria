@@ -1286,6 +1286,7 @@ function openTopicEditor(t = null, preset = null, previewNow = false) {
         <details class="cat-all"${allPicked ? " open" : ""}><summary>全部 arXiv 分类（${ARXIV_NAME.size} 个，按学科）</summary>${
     ARXIV_ALL.map(([g, list]) => `<div class="cat-group"><h4>${g}</h4><div class="chips">${list.map(catChip).join("")}</div></div>`).join("")
   }</details>
+        <label for="tcat-extra">${esc(uiLabel("其他 arXiv 分类代码", "Other arXiv category codes"))}</label>
         <input type="text" id="tcat-extra" placeholder="其他分类代码，逗号分隔，如 cond-mat.supr-con" value="${
     esc(v.arxivCats.filter((c) => !known.has(c)).join(", "))
   }"></div>
