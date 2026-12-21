@@ -12,6 +12,7 @@ param(
   [string]$MolnextrPython = $env:MOLASTRIA_MOLNEXTR_PYTHON,  # MolNexTR (structure images -> SMILES); without it that lane stays off
   [string]$DecimerPython = $env:MOLASTRIA_DECIMER_PYTHON,    # DECIMER (TensorFlow: crops and whole pages -> SMILES); without it that lane stays off
   [string]$Xtb = $env:MOLASTRIA_XTB,                 # xtb.exe; without it server.py looks in the -Python environment and on PATH
+  [string]$XtbPython = $env:MOLASTRIA_XTB_PYTHON,    # python.exe of a conda env with libxtb for the persistent xTB worker
   [string]$Psi4Python = $env:MOLASTRIA_PSI4_PYTHON,  # python.exe of a conda env with psi4 + quacc; without it quacc-psi4 stays off
   [string]$DbcataPython = $env:MOLASTRIA_DBCATA_PYTHON,  # python.exe of DBCata's own venv (GPL-3.0, a separate process); without it DBCata stays off
   [string]$DbcataDir = $env:MOLASTRIA_DBCATA_DIR,        # the DBCata checkout with checkpoints\
@@ -62,6 +63,7 @@ if ($AimnetPython) { $extra += @('--aimnet-python', $AimnetPython) }
 if ($MolnextrPython) { $extra += @('--molnextr-python', $MolnextrPython) }
 if ($DecimerPython) { $extra += @('--decimer-python', $DecimerPython) }
 if ($Xtb) { $extra += @('--xtb', $Xtb) }
+if ($XtbPython) { $extra += @('--xtb-python', $XtbPython) }
 if ($Psi4Python) { $extra += @('--psi4-python', $Psi4Python) }
 if (Test-Path -LiteralPath (Join-Path $PSScriptRoot 'low-memory.local')) { $extra += @('--low-memory') }
 if ($MaterialsPython) { $extra += @('--materials-python', $MaterialsPython) }

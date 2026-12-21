@@ -300,6 +300,307 @@ class RealXtb(unittest.TestCase):
         self.assertGreater(p["dipole_debye"], 1.5)
         self.assertNotIn("gap_ev", self.b.properties("gfn-ff", sym, pos, 0, 1))
 
+    @classmethod
+    def tearDownClass(cls):
+        cls.b.close()
+
+
+FAKE_WORKER_SCRIPT = r"""
+import json, os, sys, time
+import numpy as np
+
+PROTO = sys.stdout
+sys.stdout = sys.stderr
+TARGET = np.array([[0.0, 0.0, 0.15], [0.0, 0.80, -0.50], [0.0, -0.80, -0.50]])
+
+for line in sys.stdin:
+    text = line.lstrip("\ufeff").strip()
+    if not text:
+        continue
+    req = json.loads(text)
+    op = req.get("op")
+    if op == "version":
+        PROTO.write(json.dumps({
+            "ok": True,
+            "api_version": "1.0.0",
+            "libxtb": "/fake/libxtb.so",
+            "models": ["gfn2-xtb", "gfn2-xtb-alpb-water", "gfn1-xtb", "gfn-ff"],
+            "alpb_exact": True,
+            "pid": os.getpid(),
+        }) + "\n")
+        PROTO.flush()
+        continue
+    if op == "eval":
+        pos = np.asarray(req["positions"], float)
+        if pos[0, 0] > 500:
+            os._exit(2)  # simulate native segfault / abrupt crash
+        if pos[0, 0] < -500:
+            time.sleep(5.0)  # simulate hung SCF
+        diff = pos - TARGET
+        e_ev = 0.5 * 5.0 * float(np.sum(diff ** 2))
+        f_ev_a = -5.0 * diff
+        out = {"ok": True, "energy_ev": e_ev, "forces_ev_a": f_ev_a.tolist(), "pid": os.getpid()}
+        if req.get("need_properties"):
+            if req["model"] == "gfn-ff":
+                out["properties"] = {}
+            else:
+                q0 = -0.56126 + 0.01 * float(pos[0, 2])
+                q1 = -0.5 * q0
+                out["properties"] = {
+                    "charges": [round(q0, 4), round(q1, 4), round(q1, 4)],
+                    "dipole_debye": 2.266,
+                    "homo_ev": -12.1771,
+                    "lumo_ev": 2.5159,
+                    "gap_ev": 14.693003302697,
+                }
+        PROTO.write(json.dumps(out) + "\n")
+        PROTO.flush()
+        continue
+    PROTO.write(json.dumps({"ok": False, "error": f"unknown op {op!r}"}) + "\n")
+    PROTO.flush()
+"""
+
+
+class PersistentWorkerLifecycle(unittest.TestCase):
+    def setUp(self):
+        import tempfile
+
+        self.tmp = tempfile.TemporaryDirectory(prefix="molastria-xtb-test-")
+        self.worker_path = os.path.join(self.tmp.name, "fake_xtb_worker.py")
+        with open(self.worker_path, "w", encoding="utf-8") as f:
+            f.write(FAKE_WORKER_SCRIPT)
+        self.backends = []
+
+    def tearDown(self):
+        for b in self.backends:
+            b.close()
+        self.tmp.cleanup()
+
+    def _make_worker_backend(self, max_runs=10000):
+        def fake_version(cmd, **kwargs):
+            if "--version" in cmd:
+                return subprocess.CompletedProcess(cmd, 0, "xtb version 6.7.1\n", "")
+            raise AssertionError(f"unexpected CLI subprocess.run call: {cmd}")
+
+        with patch.object(xb.XtbBackend, "WORKER", self.worker_path), \
+             patch.object(xb.XtbBackend, "WORKER_MAX_RUNS", max_runs), \
+             patch("xtb_backend.subprocess.run", side_effect=fake_version):
+            b = xb.XtbBackend("/fake/xtb", xtb_python=sys.executable)
+        b.WORKER = self.worker_path
+        b.WORKER_MAX_RUNS = max_runs
+        self.backends.append(b)
+        return b
+
+    def test_consecutive_ef_calls_reuse_worker_without_spawning(self):
+        import chemjobs as cj
+
+        b = self._make_worker_backend()
+        self.assertTrue(b.has_worker)
+        initial_pid = b._worker_proc.pid
+
+        popen_calls = []
+        real_popen = subprocess.Popen
+
+        def spy_popen(*args, **kwargs):
+            popen_calls.append(args)
+            return real_popen(*args, **kwargs)
+
+        with patch("xtb_backend.subprocess.Popen", side_effect=spy_popen), \
+             patch("xtb_backend.subprocess.run", side_effect=AssertionError("CLI subprocess.run must not be called")):
+            ef = b.ef("gfn2-xtb")
+            for k in range(10):
+                pos = np.array(WATER[1], float) + np.array([[0, 0, 0.005 * k], [0, 0, 0], [0, 0, 0]])
+                e, f = ef(WATER[0], pos, 0, 1)
+                self.assertTrue(np.isfinite(e))
+                self.assertEqual(f.shape, (3, 3))
+            # Multi-step optimization via chemjobs must also spawn zero subprocesses
+            st = cj.Structure(*WATER, 0, 1, "water")
+            r = cj.run_opt(st, cj.EFCalculator(b.ef("gfn2-xtb")), cj.Budget(60), "water")
+            self.assertTrue(r["converged"])
+            self.assertGreater(r["steps"], 0)
+
+        self.assertEqual(popen_calls, [], "consecutive ef calls must reuse the existing worker without spawning")
+        self.assertEqual(b._worker_proc.pid, initial_pid)
+
+    def test_worker_properties_for_reuses_single_eval(self):
+        import chemjobs as cj
+        import server
+
+        b = self._make_worker_backend()
+        svc = object.__new__(server.Service)
+        svc.fake = False
+        svc.backends = {"xtb": b}
+        water_xyz = cj.xyz_text(*WATER)
+
+        with patch("xtb_backend.subprocess.run", side_effect=AssertionError("CLI subprocess.run must not be called")):
+            sp_spec = {"model": "gfn2-xtb", "job": "sp", "smiles": "", "source": "", "xyz": water_xyz,
+                       "charge": 0, "spin": 1, "params": {}}
+            runs_before = b._worker_runs
+            r_sp = svc.compute(sp_spec, cj.Budget(60))
+            self.assertEqual(b._worker_runs - runs_before, 1)
+            self.assertEqual(r_sp["xtb"]["xtb_version"], "6.7.1")
+            self.assertIn("gap_ev", r_sp["xtb"])
+            self.assertEqual(len(r_sp["xtb"]["charges"]), 3)
+
+            opt_spec = {"model": "gfn2-xtb", "job": "opt", "smiles": "", "source": "", "xyz": water_xyz,
+                        "charge": 0, "spin": 1, "params": {"fmax": 0.02}}
+            runs_before = b._worker_runs
+            r_opt = svc.compute(opt_spec, cj.Budget(60))
+            self.assertTrue(r_opt["converged"])
+            self.assertEqual(b._worker_runs - runs_before, r_opt["steps"] + 1)
+            opt_syms, opt_pos = cj.parse_xyz(r_opt["xyz"])
+            self.assertEqual(r_opt["xtb"], b.properties("gfn2-xtb", opt_syms, opt_pos, 0, 1))
+
+    def test_worker_crash_returns_clean_error_and_restarts(self):
+        b = self._make_worker_backend()
+        pid_before = b._worker_proc.pid
+        ef = b.ef("gfn2-xtb")
+        crash_pos = np.array([[999.0, 0.0, 0.0], [0.0, 0.757, -0.467], [0.0, -0.757, -0.467]])
+        with self.assertRaises(RuntimeError) as ctx:
+            ef(WATER[0], crash_pos, 0, 1)
+        self.assertIn("exited unexpectedly", str(ctx.exception))
+        # Next valid call must automatically restart a clean worker and succeed
+        e, f = ef(*WATER, 0, 1)
+        self.assertTrue(np.isfinite(e))
+        self.assertEqual(f.shape, (3, 3))
+        self.assertNotEqual(b._worker_proc.pid, pid_before)
+
+    def test_worker_timeout_kills_and_restarts(self):
+        b = self._make_worker_backend()
+        pid_before = b._worker_proc.pid
+        ef = b.ef("gfn2-xtb")
+        hang_pos = np.array([[-999.0, 0.0, 0.0], [0.0, 0.757, -0.467], [0.0, -0.757, -0.467]])
+        with patch.object(xb, "TIMEOUT", 0.3):
+            with self.assertRaises(RuntimeError) as ctx:
+                ef(WATER[0], hang_pos, 0, 1)
+        self.assertIn("timed out", str(ctx.exception))
+        # Next valid call must automatically restart a clean worker and succeed
+        e, _ = ef(*WATER, 0, 1)
+        self.assertTrue(np.isfinite(e))
+        self.assertNotEqual(b._worker_proc.pid, pid_before)
+
+    def test_worker_recycles_after_max_runs(self):
+        b = self._make_worker_backend(max_runs=3)
+        pid_initial = b._worker_proc.pid
+        ef = b.ef("gfn2-xtb")
+        ef(*WATER, 0, 1)
+        ef(*WATER, 0, 1)
+        self.assertEqual(b._worker_proc.pid, pid_initial)
+        ef(*WATER, 0, 1)  # 3rd eval triggers recycle
+        self.assertIsNone(b._worker_proc)
+        ef(*WATER, 0, 1)  # 4th eval spawns fresh worker
+        self.assertIsNotNone(b._worker_proc)
+        self.assertNotEqual(b._worker_proc.pid, pid_initial)
+
+    def test_service_close_terminates_worker(self):
+        import server
+
+        b = self._make_worker_backend()
+        proc = b._worker_proc
+        self.assertIsNone(proc.poll())
+        svc = object.__new__(server.Service)
+        svc.backends = {"xtb": b}
+        svc.save_lock = xb.threading.Lock()
+        svc.cache_store = type("DummyStore", (), {"close": lambda self: None})()
+        svc.close()
+        self.assertIsNone(b._worker_proc)
+        self.assertIsNotNone(proc.poll())
+
+    def test_fallback_to_cli_when_libxtb_absent(self):
+        def fake_version(cmd, **kwargs):
+            return subprocess.CompletedProcess(cmd, 0, "xtb version 6.7.1\n", "")
+
+        with patch("xtb_backend.find_libxtb", return_value=""), \
+             patch("xtb_backend.subprocess.run", side_effect=fake_version):
+            b = xb.XtbBackend("/fake/xtb")
+        self.assertFalse(b.has_worker)
+        self.assertFalse(b.use_worker("gfn2-xtb"))
+        self.assertEqual(b.version, "6.7.1")
+
+    def test_thread_safety_concurrent_ef_calls(self):
+        import concurrent.futures
+
+        b = self._make_worker_backend()
+        ef = b.ef("gfn2-xtb")
+
+        def eval_shifted(k):
+            pos = np.array(WATER[1], float) + np.array([[0.0, 0.0, 0.01 * k], [0.0, 0.0, 0.0], [0.0, 0.0, 0.0]])
+            e, f = ef(WATER[0], pos, 0, 1)
+            return k, e, f
+
+        with concurrent.futures.ThreadPoolExecutor(max_workers=4) as pool:
+            results = list(pool.map(eval_shifted, range(16)))
+        self.assertEqual(len(results), 16)
+        for k, e, f in results:
+            pos = np.array(WATER[1], float) + np.array([[0.0, 0.0, 0.01 * k], [0.0, 0.0, 0.0], [0.0, 0.0, 0.0]])
+            expected_e = 0.5 * 5.0 * float(np.sum((pos - PropertyReuse.TARGET) ** 2))
+            self.assertAlmostEqual(e, expected_e, places=8)
+            self.assertEqual(f.shape, (3, 3))
+
+
+LIBXTB = xb.find_libxtb(exe=EXE, xtb_python=os.environ.get("MOLASTRIA_XTB_PYTHON", ""))
+
+
+@unittest.skipUnless(EXE and LIBXTB, "requires both xtb executable and libxtb library")
+class RealXtbWorkerParity(unittest.TestCase):
+    @classmethod
+    def setUpClass(cls):
+        xtb_py = os.environ.get("MOLASTRIA_XTB_PYTHON", "")
+        cls.worker_backend = xb.XtbBackend(EXE, xtb_python=xtb_py)
+        with patch("xtb_backend.find_libxtb", return_value=""):
+            cls.cli_backend = xb.XtbBackend(EXE)
+
+    @classmethod
+    def tearDownClass(cls):
+        cls.worker_backend.close()
+        cls.cli_backend.close()
+
+    def test_numerical_parity_all_four_models(self):
+        self.assertTrue(self.worker_backend.has_worker)
+        self.assertFalse(self.cli_backend.has_worker)
+        for model in ("gfn2-xtb", "gfn2-xtb-alpb-water", "gfn1-xtb", "gfn-ff"):
+            with self.subTest(model=model):
+                ef_w = self.worker_backend.ef(model, capture_properties=True)
+                ef_c = self.cli_backend.ef(model, capture_properties=True)
+                e_w, f_w = ef_w(*WATER, 0, 1)
+                e_c, f_c = ef_c(*WATER, 0, 1)
+                self.assertAlmostEqual(e_w, e_c, delta=1e-5)
+                self.assertTrue(np.allclose(f_w, f_c, atol=1e-5, rtol=0), f"force mismatch for {model}")
+
+                p_w = ef_w.properties_for(*WATER, 0, 1)
+                p_c = ef_c.properties_for(*WATER, 0, 1)
+                self.assertEqual(set(p_w.keys()), set(p_c.keys()))
+                self.assertEqual(p_w["xtb_version"], p_c["xtb_version"])
+                if "charges" in p_c:
+                    self.assertTrue(np.allclose(p_w["charges"], p_c["charges"], atol=1e-4))
+                if "dipole_debye" in p_c:
+                    self.assertAlmostEqual(p_w["dipole_debye"], p_c["dipole_debye"], delta=2e-3)
+                for key in ("homo_ev", "lumo_ev", "gap_ev"):
+                    if key in p_c:
+                        self.assertAlmostEqual(p_w[key], p_c[key], delta=1e-3)
+
+    def test_open_shell_radical_parity(self):
+        ef_w = self.worker_backend.ef("gfn2-xtb", capture_properties=True)
+        ef_c = self.cli_backend.ef("gfn2-xtb", capture_properties=True)
+        e_w, f_w = ef_w(*WATER, 1, 2)
+        e_c, f_c = ef_c(*WATER, 1, 2)
+        self.assertAlmostEqual(e_w, e_c, delta=1e-5)
+        self.assertTrue(np.allclose(f_w, f_c, atol=1e-5, rtol=0))
+        p_w = ef_w.properties_for(*WATER, 1, 2)
+        p_c = ef_c.properties_for(*WATER, 1, 2)
+        self.assertEqual(set(p_w.keys()), set(p_c.keys()))
+        for key in ("homo_ev", "lumo_ev", "gap_ev"):
+            self.assertAlmostEqual(p_w[key], p_c[key], delta=1e-3)
+
+    def test_multistep_opt_zero_cli_spawns(self):
+        import chemjobs as cj
+
+        st = cj.Structure(*WATER, 0, 1, "water")
+        with patch("xtb_backend.subprocess.run", side_effect=AssertionError("CLI subprocess.run must not be called")):
+            r = cj.run_opt(st, cj.EFCalculator(self.worker_backend.ef("gfn2-xtb")), cj.Budget(120), "water GFN2-xTB")
+        self.assertTrue(r["converged"])
+        self.assertGreater(r["steps"], 0)
+
 
 if __name__ == "__main__":
     unittest.main()
