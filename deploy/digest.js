@@ -124,9 +124,10 @@ export async function buildDigest(env, { force = false, now = new Date() } = {})
   const saved = await env.DB.prepare(`INSERT INTO digests (week, created, body) VALUES (?1, ?2, ?3) ON CONFLICT(week) ${onConflict} RETURNING week`).bind(week, Math.floor(now.getTime() / 1000), JSON.stringify(body)).first();
   return saved ? body : null;
 }
+export const LATEST_DIGEST_SQL = 'SELECT body FROM digests ORDER BY week DESC LIMIT 1';
+export const parseDigestRow = (row) => (row ? JSON.parse(row.body) : null);
 export async function latestDigest(env) {
-  const row = await env.DB.prepare('SELECT body FROM digests ORDER BY week DESC LIMIT 1').first();
-  return row ? JSON.parse(row.body) : null;
+  return parseDigestRow(await env.DB.prepare(LATEST_DIGEST_SQL).first());
 }
 /** The public issue, with only the fields visitors need. */
 export const previewOf = (d) => d && { week: d.week, overview_zh: d.overview_zh || '', overview_en: d.overview_en || '', items: d.items.map(({ source, title, url, date, authors, why_zh, why_en }) => ({ source, title, url, date, authors: authors || '', why_zh: why_zh || '', why_en: why_en || '' })), total: d.items.length };
