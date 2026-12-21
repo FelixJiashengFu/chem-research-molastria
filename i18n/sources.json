@@ -990,7 +990,8 @@
   "about/index.html",
   "radar/index.html",
   "radar/app/index.html",
-  "shared-nav.js"
+  "shared-nav.js",
+  "radar/app/radar-web.js"
  ],
  "量子化学模型接口": [
   "journals/index.html",
@@ -13460,7 +13461,8 @@
   "meta/meta.js"
  ],
  "文件：{0}": [
-  "meta/meta.js"
+  "meta/meta.js",
+  "radar/app/radar-web.js"
  ],
  "浏览器存储不可用，请复制 CSV 到 AI 实验室手动导入": [
   "meta/meta.js",
@@ -15748,7 +15750,8 @@
   "radar/app/app.js"
  ],
  "综合": [
-  "radar/app/app.js"
+  "radar/app/app.js",
+  "radar/app/radar-web.js"
  ],
  "（PDF 需在浏览器中下载）": [
   "radar/app/app.js"
@@ -16393,7 +16396,8 @@
   "radar/app/app.js"
  ],
  "请先选择文章": [
-  "radar/app/app.js"
+  "radar/app/app.js",
+  "radar/app/radar-web.js"
  ],
  "开始导出 {0} 篇（{1}）": [
   "radar/app/app.js"
@@ -16558,10 +16562,12 @@
   "radar/app/app.js"
  ],
  "请输入关键词": [
-  "radar/app/app.js"
+  "radar/app/app.js",
+  "radar/app/radar-web.js"
  ],
  "至少选择一个来源": [
-  "radar/app/app.js"
+  "radar/app/app.js",
+  "radar/app/radar-web.js"
  ],
  "{0} 个预印本平台": [
   "radar/app/app.js"
@@ -16597,7 +16603,8 @@
   "radar/app/app.js"
  ],
  "（不限关键词）": [
-  "radar/app/app.js"
+  "radar/app/app.js",
+  "radar/app/radar-web.js"
  ],
  "解析为：{0}": [
   "radar/app/app.js"
@@ -16652,7 +16659,8 @@
   "radar/app/app.js"
  ],
  "或": [
-  "radar/app/app.js"
+  "radar/app/app.js",
+  "radar/app/radar-web.js"
  ],
  "（点选；arXiv 还可以按下面的分类订阅）": [
   "radar/app/app.js"
@@ -16950,7 +16958,8 @@
   "radar/app/app.js"
  ],
  "浏览器没有允许通知": [
-  "radar/app/app.js"
+  "radar/app/app.js",
+  "radar/app/radar-web.js"
  ],
  "已发送测试通知，看看屏幕右下角": [
   "radar/app/app.js"
@@ -20623,34 +20632,262 @@
  "每周学几天": [
   "me/index.html"
  ],
-  "搜索关键词": [
-    "radar/app/app.js"
-  ],
-  "推荐频率": [
-    "radar/app/app.js"
-  ],
-  "间隔数值": [
-    "radar/app/app.js"
-  ],
-  "间隔单位": [
-    "radar/app/app.js"
-  ],
-  "每天推荐时间": [
-    "radar/app/app.js"
-  ],
-  "启用主题：{0}": [
-    "radar/app/app.js"
-  ],
-  "选择论文": [
-    "radar/app/app.js"
-  ],
-  "光谱类型": [
-    "models/models.js"
-  ],
-  "计划轮数": [
-    "lab/lab.js"
-  ],
-  "每轮分子数": [
-    "lab/lab.js"
-  ]
+ "搜索关键词": [
+  "radar/app/app.js"
+ ],
+ "推荐频率": [
+  "radar/app/app.js"
+ ],
+ "间隔数值": [
+  "radar/app/app.js"
+ ],
+ "间隔单位": [
+  "radar/app/app.js"
+ ],
+ "每天推荐时间": [
+  "radar/app/app.js"
+ ],
+ "启用主题：{0}": [
+  "radar/app/app.js"
+ ],
+ "选择论文": [
+  "radar/app/app.js"
+ ],
+ "光谱类型": [
+  "models/models.js"
+ ],
+ "计划轮数": [
+  "lab/lab.js"
+ ],
+ "每轮分子数": [
+  "lab/lab.js"
+ ],
+ "00 目录与摘要.html": [
+  "radar/app/radar-web.js"
+ ],
+ "PDF 未包含{0}": [
+  "radar/app/radar-web.js"
+ ],
+ "arXiv（{0}）获取失败：{1}": [
+  "radar/app/radar-web.js"
+ ],
+ "{0} 响应太慢（超过 {1} 秒），请稍后再试": [
+  "radar/app/radar-web.js"
+ ],
+ "{0} 检索失败：{1}": [
+  "radar/app/radar-web.js"
+ ],
+ "{0} 等 {1} 位作者": [
+  "radar/app/radar-web.js"
+ ],
+ "{0} 篇 · {1} 生成": [
+  "radar/app/radar-web.js"
+ ],
+ "{0} 获取失败：{1}": [
+  "radar/app/radar-web.js"
+ ],
+ "{0} 这段时间的新文章太多，只检查了最新的一部分": [
+  "radar/app/radar-web.js"
+ ],
+ "下载失败": [
+  "radar/app/radar-web.js"
+ ],
+ "且": [
+  "radar/app/radar-web.js"
+ ],
+ "主题「{0}」的关键词有误：{1}": [
+  "radar/app/radar-web.js"
+ ],
+ "主题不存在": [
+  "radar/app/radar-web.js"
+ ],
+ "人文与传播": [
+  "radar/app/radar-web.js"
+ ],
+ "人文学科：文学、历史、哲学、语言、艺术、宗教（MLA 的开放仓库）": [
+  "radar/app/radar-web.js"
+ ],
+ "任务不存在": [
+  "radar/app/radar-web.js"
+ ],
+ "传媒、传播与电影研究": [
+  "radar/app/radar-web.js"
+ ],
+ "体育与运动科学": [
+  "radar/app/radar-web.js"
+ ],
+ "作者:": [
+  "radar/app/radar-web.js"
+ ],
+ "元科学、科研方法与可重复性": [
+  "radar/app/radar-web.js"
+ ],
+ "农业、食品与兽医（CABI）": [
+  "radar/app/radar-web.js"
+ ],
+ "化学全领域": [
+  "radar/app/radar-web.js"
+ ],
+ "医学、药理": [
+  "radar/app/radar-web.js"
+ ],
+ "古生物学": [
+  "radar/app/radar-web.js"
+ ],
+ "合并为一个PDF": [
+  "radar/app/radar-web.js"
+ ],
+ "命中关键词：{0}": [
+  "radar/app/radar-web.js"
+ ],
+ "在浏览器中打开": [
+  "radar/app/radar-web.js"
+ ],
+ "地球与环境": [
+  "radar/app/radar-web.js"
+ ],
+ "地球与空间科学（AGU）": [
+  "radar/app/radar-web.js"
+ ],
+ "地球科学、环境化学": [
+  "radar/app/radar-web.js"
+ ],
+ "多学科（MDPI），含艺术与人文": [
+  "radar/app/radar-web.js"
+ ],
+ "多学科（Springer Nature 在审稿件）": [
+  "radar/app/radar-web.js"
+ ],
+ "多学科（Wiley）": [
+  "radar/app/radar-web.js"
+ ],
+ "多学科（剑桥大学出版社），含 APSA 政治学预印本": [
+  "radar/app/radar-web.js"
+ ],
+ "多学科（开放科学中心），含法学（LawArXiv）与人文": [
+  "radar/app/radar-web.js"
+ ],
+ "多学科（拉美与伊比利亚），含人文": [
+  "radar/app/radar-web.js"
+ ],
+ "多学科，含人文与社科，公开同行评议": [
+  "radar/app/radar-web.js"
+ ],
+ "工程": [
+  "radar/app/radar-web.js"
+ ],
+ "已下载 {0}": [
+  "radar/app/radar-web.js"
+ ],
+ "已下载；另外 {0} 篇请点下面的链接在新标签页打开": [
+  "radar/app/radar-web.js"
+ ],
+ "心理学、认知科学": [
+  "radar/app/radar-web.js"
+ ],
+ "打开打印版": [
+  "radar/app/radar-web.js"
+ ],
+ "括号不匹配：多了右括号 )": [
+  "radar/app/radar-web.js"
+ ],
+ "括号不匹配：缺少右括号 )": [
+  "radar/app/radar-web.js"
+ ],
+ "摘要:": [
+  "radar/app/radar-web.js"
+ ],
+ "摘要清单（打印版）": [
+  "radar/app/radar-web.js"
+ ],
+ "教育学": [
+  "radar/app/radar-web.js"
+ ],
+ "数字医疗、医学信息学": [
+  "radar/app/radar-web.js"
+ ],
+ "文献合集（{0}篇）": [
+  "radar/app/radar-web.js"
+ ],
+ "文章不存在": [
+  "radar/app/radar-web.js"
+ ],
+ "无法解析这个表达式": [
+  "radar/app/radar-web.js"
+ ],
+ "有机化学、纳米科学": [
+  "radar/app/radar-web.js"
+ ],
+ "标题:": [
+  "radar/app/radar-web.js"
+ ],
+ "点「打开打印版」，在打印窗口里选「另存为 PDF」": [
+  "radar/app/radar-web.js"
+ ],
+ "物理、数学、计算机、定量生物、金融、统计、电子工程、经济": [
+  "radar/app/radar-web.js"
+ ],
+ "理工": [
+  "radar/app/radar-web.js"
+ ],
+ "生命与医学": [
+  "radar/app/radar-web.js"
+ ],
+ "生态学、演化生物学、环境科学": [
+  "radar/app/radar-web.js"
+ ],
+ "生物、生物化学、化学生物学": [
+  "radar/app/radar-web.js"
+ ],
+ "由 {0} v{1} 生成{2}": [
+  "radar/app/radar-web.js"
+ ],
+ "电化学、固态科学（美国电化学学会）": [
+  "radar/app/radar-web.js"
+ ],
+ "目录 Contents": [
+  "radar/app/radar-web.js"
+ ],
+ "社会学、政治学、经济、法学等社会科学": [
+  "radar/app/radar-web.js"
+ ],
+ "社会科学": [
+  "radar/app/radar-web.js"
+ ],
+ "社会科学为主（Elsevier），含人文、法学、经济、管理": [
+  "radar/app/radar-web.js"
+ ],
+ "网页版只能链接": [
+  "radar/app/radar-web.js"
+ ],
+ "请填写关键词（或为 arXiv 选择分类）": [
+  "radar/app/radar-web.js"
+ ],
+ "请给主题起个名字": [
+  "radar/app/radar-web.js"
+ ],
+ "达": [
+  "radar/app/radar-web.js"
+ ],
+ "还没有启用的兴趣主题": [
+  "radar/app/radar-web.js"
+ ],
+ "逐篇PDF（压缩包）": [
+  "radar/app/radar-web.js"
+ ],
+ "雷": [
+  "radar/app/radar-web.js"
+ ],
+ "非": [
+  "radar/app/radar-web.js"
+ ],
+ "页面开着时，自动推荐有新文章会这样提醒你。": [
+  "radar/app/radar-web.js"
+ ],
+ "预印本雷达：{0} 篇新推荐": [
+  "radar/app/radar-web.js"
+ ],
+ "预印本雷达：测试通知": [
+  "radar/app/radar-web.js"
+ ]
 }

@@ -44,7 +44,7 @@ export const SECTION_SOURCES = {
   pro: ["pro/index.html", "pro/pro.js", "pro/account.html", "pro/account-page.js", "pro/success.html", "pro/terms.html", "pro/refund.html", "pro/privacy.html", "download/index.html"],
   about: ["about/index.html"],
   api: ["api/index.html", "api/api.js", "api/compute.js"],
-  radar: ["radar/index.html", "radar/app/index.html", "radar/app/app.js"],
+  radar: ["radar/index.html", "radar/app/index.html", "radar/app/app.js", "radar/app/radar-web.js"],
   qchem: ["qchem/index.html", "qchem/play.js", "qchem/play-quantum.js", "qchem/play-wave2d.js", "qchem/play-3d.js"],
   review: ["review/index.html", "review/review.js", "review/review-core.js"],
   learn: ["learn/index.html", "learn/learn-core.js", "sources"],
