@@ -1255,3 +1255,176 @@ test('public/app.js hero search actions clear active catalog filters while #sear
   assert.equal(pre.sandbox.window.MOLASTRIA_RESULTS.total, 2);
 });
 
+test('public/merged-data.json and public/merged-data.js omit single-entry and empty sourceRecords while preserving multi-record items', () => {
+  const merged = JSON.parse(read('public/merged-data.json'));
+  const box = { window: {} };
+  vm.runInNewContext(read('public/merged-data.js'), box);
+  assert.deepEqual(structuredClone(box.window.CHEMRESEARCH_DATA), merged);
+
+  let multiCount = 0;
+  for (const item of merged.items) {
+    if ('sourceRecords' in item) {
+      assert.ok(Array.isArray(item.sourceRecords), `item ${item.id} sourceRecords must be an array`);
+      assert.ok(
+        item.sourceRecords.length >= 2,
+        `item ${item.id} must not emit empty or single-entry sourceRecords (found length ${item.sourceRecords.length})`,
+      );
+      multiCount += 1;
+    }
+  }
+  assert.ok(multiCount >= 2, `expected multi-record sourceRecords items to be preserved (found ${multiCount})`);
+});
+
+test('public/app.js showDetails renders identical provenance HTML with and without single-entry sourceRecords across all item categories', () => {
+  const renderDetailsAndSearch = (catalogData, idsToInspect, query) => {
+    const makeEl = (id = '', extra = {}) => {
+      const listeners = new Map();
+      return {
+        id,
+        tagName: extra.tagName || 'DIV',
+        value: extra.value ?? '',
+        hidden: Boolean(extra.hidden),
+        disabled: false,
+        innerHTML: '',
+        textContent: '',
+        href: '',
+        dataset: { ...(extra.dataset || {}) },
+        options: extra.options || [],
+        onclick: null,
+        isConnected: true,
+        classList: { add() {}, remove() {}, contains: () => false },
+        setAttribute() {},
+        getAttribute: () => null,
+        removeAttribute() {},
+        hasAttribute: () => false,
+        addEventListener: (type, fn) => {
+          if (!listeners.has(type)) listeners.set(type, []);
+          listeners.get(type).push(fn);
+        },
+        dispatch(type, evt = {}) {
+          for (const fn of listeners.get(type) || []) fn(evt);
+        },
+        matches: () => false,
+        closest: () => null,
+        focus() {},
+        scrollIntoView() {},
+        showModal() { this.open = true; },
+        close() { this.open = false; },
+        append() {},
+        ...extra,
+      };
+    };
+    const ids = [
+      'result-count', 'saved-count', 'fav-count', 'fav-open', 'results', 'catalog',
+      'catalog-state', 'catalog-state-title', 'catalog-state-desc', 'catalog-state-actions',
+      'catalog-retry', 'catalog-reset', 'empty', 'empty-saved', 'search-next',
+      'next-network', 'next-radar', 'more', 'page-count', 'search', 'collection',
+      'source', 'type', 'sort', 'software-query', 'network-query', 'reset',
+      'empty-reset', 'saved-browse', 'next-ai', 'export', 'details', 'detail-body',
+      'close-details', 'toast', 'stat-total', 'snapshot-date', 'stat-atlas', 'stat-hub', 'merge-note',
+    ];
+    const elements = new Map(ids.map((id) => [id, makeEl(id)]));
+    elements.get('sort').options = [{ value: 'relevance' }];
+    elements.get('sort').value = 'relevance';
+    const docListeners = new Map();
+    const sandbox = {
+      URL,
+      URLSearchParams,
+      CustomEvent: class CustomEvent { constructor(type, init) { this.type = type; this.detail = init?.detail; } },
+      setTimeout,
+      clearTimeout,
+      dispatchEvent() {},
+      addEventListener() {},
+      location: { search: '', pathname: '/', hash: '' },
+      history: { state: null, replaceState() {} },
+      localStorage: { getItem: () => null, setItem() {} },
+      document: {
+        documentElement: { lang: 'zh-CN' },
+        activeElement: null,
+        head: { append() {} },
+        getElementById: (id) => elements.get(id) || null,
+        createElement: (tag) => ({ tagName: tag.toUpperCase(), remove() {} }),
+        querySelector: () => null,
+        querySelectorAll: () => [],
+        addEventListener: (type, fn) => {
+          if (!docListeners.has(type)) docListeners.set(type, []);
+          docListeners.get(type).push(fn);
+        },
+      },
+      window: { CHEMRESEARCH_DATA: catalogData, addEventListener() {} },
+    };
+    sandbox.globalThis = sandbox;
+    vm.runInNewContext(read('public/app.js'), sandbox);
+
+    const detailHtmlById = {};
+    for (const id of idsToInspect) {
+      const btn = { dataset: { detail: id } };
+      for (const fn of docListeners.get('click') || []) {
+        fn({ target: { closest: (sel) => (sel === '[data-detail]' ? btn : null) } });
+      }
+      detailHtmlById[id] = elements.get('detail-body').innerHTML;
+    }
+
+    elements.get('search').value = query;
+    elements.get('search').dispatch('keydown', { key: 'Enter' });
+    return { detailHtmlById, searchResultsHtml: elements.get('results').innerHTML, total: sandbox.window.MOLASTRIA_RESULTS.total };
+  };
+
+  const merged = JSON.parse(read('public/merged-data.json'));
+  const hubOnlyMirror = merged.items.find((i) => i.origins.length === 1 && i.origins[0] === 'hub' && i.mirror);
+  const hubOnlyPlain = merged.items.find((i) => i.origins.length === 1 && i.origins[0] === 'hub' && !i.mirror && !i.sourceRecords);
+  const hubPlusAtlas = merged.items.find((i) => i.origins.includes('hub') && i.origins.includes('atlas') && !i.sourceRecords);
+  const atlasOnly = merged.items.find((i) => i.origins.length === 1 && i.origins[0] === 'atlas');
+  const multiRecord = merged.items.find((i) => Array.isArray(i.sourceRecords) && i.sourceRecords.length > 1);
+  assert.ok(hubOnlyMirror && hubOnlyPlain && hubPlusAtlas && atlasOnly && multiRecord, 'all representative categories exist');
+
+  const sampleItems = [hubOnlyMirror, hubOnlyPlain, hubPlusAtlas, atlasOnly, multiRecord];
+  const sampleIds = sampleItems.map((i) => i.id);
+
+  // Build legacy-shaped equivalent items (with single-entry sourceRecords on hub items and [] on atlas-only items).
+  const legacyItems = sampleItems.map((item) => {
+    const copy = structuredClone(item);
+    if (!copy.sourceRecords) {
+      if (copy.origins.includes('hub')) {
+        const raw = structuredClone(item);
+        delete raw.origins;
+        delete raw.sourceIds;
+        delete raw.atlasRecords;
+        copy.sourceRecords = [raw];
+      } else {
+        copy.sourceRecords = [];
+      }
+    }
+    return copy;
+  });
+
+  const makeDataset = (items) => ({
+    generatedAt: merged.generatedAt,
+    stats: merged.stats,
+    sources: merged.sources,
+    items,
+  });
+
+  const secondaryTitle = multiRecord.sourceRecords[1].title;
+  const legacyOut = renderDetailsAndSearch(makeDataset(legacyItems), sampleIds, secondaryTitle);
+  const dedupOut = renderDetailsAndSearch(makeDataset(sampleItems), sampleIds, secondaryTitle);
+
+  for (const id of sampleIds) {
+    assert.equal(dedupOut.detailHtmlById[id], legacyOut.detailHtmlById[id], `detail modal HTML matches for item ${id}`);
+  }
+  // Verify hub-only and hub-plus-atlas include provenance links, atlas-only has no hub provenance link, and multi-record has >= 2 links.
+  assert.match(dedupOut.detailHtmlById[hubOnlyMirror.id], /目录交叉引用/);
+  assert.match(dedupOut.detailHtmlById[hubPlusAtlas.id], /ChemDB Atlas 目录第/);
+  assert.match(dedupOut.detailHtmlById[atlasOnly.id], /ChemDB Atlas 目录第/);
+  assert.doesNotMatch(dedupOut.detailHtmlById[atlasOnly.id], /<div class="origin-list"><strong>保留的原始出处<\/strong><p>[^<]*·[^<]*<br><a /);
+  assert.equal(
+    (dedupOut.detailHtmlById[multiRecord.id].match(/target="_blank"/g) || []).length,
+    multiRecord.sourceRecords.length + 1,
+    'multi-record modal renders a link for every sourceRecord plus the primary visit button',
+  );
+  // Secondary title from multi-record sourceRecords remains searchable.
+  assert.equal(dedupOut.total, legacyOut.total);
+  assert.ok(dedupOut.total >= 1, 'secondary record title in multi-record sourceRecords is searchable');
+});
+
+

@@ -86,6 +86,7 @@ def build(hub=None):
     atlas.update(_load_atlas_bundle('atlas/resources.js'))
     atlas.update(_load_atlas_bundle('atlas/guides-zh.js'))
     merged = {}
+    hub_records = {}
     for raw in hub['items']:
         key = canonical(raw['url'])
         item = copy.deepcopy(raw)
@@ -94,14 +95,16 @@ def build(hub=None):
             stable_id = hashlib.sha1(f"chemrxiv:{raw['metric']}".encode()).hexdigest()[:16]
         else:
             stable_id = hashlib.sha256(key.encode()).hexdigest()[:16]
-        item.update(id=stable_id, origins=['hub'], sourceIds=[raw['source']], sourceRecords=[raw])
+        item.update(id=stable_id, origins=['hub'], sourceIds=[raw['source']])
         if key in merged:
             existing = merged[key]
             existing['sourceIds'] = list(dict.fromkeys(existing['sourceIds'] + [raw['source']]))
             existing['tags'] = list(dict.fromkeys(existing.get('tags', []) + raw.get('tags', [])))
-            existing['sourceRecords'].append(raw)
+            hub_records[key].append(raw)
+            existing['sourceRecords'] = hub_records[key]
         else:
             merged[key] = item
+            hub_records[key] = [raw]
     for raw in atlas['resources']:
         key = canonical(raw['url'])
         if key in merged:
@@ -111,7 +114,7 @@ def build(hub=None):
         else:
             item = dict(id=hashlib.sha256(key.encode()).hexdigest()[:16], source='atlas', type='database',
                         title=raw['name'], url=raw['url'], excerpt=raw['description'], date='', category=raw['category'],
-                        tags=[raw['category']], origins=['atlas'], sourceIds=['atlas'], sourceRecords=[])
+                        tags=[raw['category']], origins=['atlas'], sourceIds=['atlas'])
             merged[key] = item
         item.setdefault('atlasRecords', []).append(raw)
         item['tags'] = list(dict.fromkeys(item.get('tags', []) + [raw['category']]))
