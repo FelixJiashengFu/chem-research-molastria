@@ -517,6 +517,34 @@ class PersistentWorkerLifecycle(unittest.TestCase):
         self.assertFalse(b.use_worker("gfn2-xtb"))
         self.assertEqual(b.version, "6.7.1")
 
+    def test_library_only_does_not_substitute_gbsa_for_alpb(self):
+        import server
+
+        backend = self._make_worker_backend()
+        backend.exe = ""
+        backend._worker_alpb_exact = False
+        svc = object.__new__(server.Service)
+        svc.fake = False
+        svc.backends = {"xtb": backend}
+        self.assertTrue(svc._ready_unlocked("gfn2-xtb"))
+        self.assertFalse(svc._ready_unlocked("gfn2-xtb-alpb-water"))
+        with self.assertRaisesRegex(RuntimeError, "CLI"):
+            backend.ef("gfn2-xtb-alpb-water")(*WATER, 0, 1)
+        self.assertEqual(backend._worker_runs, 0)
+        backend.exe = "/fake/xtb"
+        self.assertTrue(svc._ready_unlocked("gfn2-xtb-alpb-water"))
+        self.assertFalse(backend.use_worker("gfn2-xtb-alpb-water"))
+
+    def test_separate_calculators_do_not_share_scf_state(self):
+        backend = self._make_worker_backend()
+        a, b = backend.ef("gfn2-xtb"), backend.ef("gfn2-xtb")
+        with patch.object(backend, "_worker_call", wraps=backend._worker_call) as call:
+            for evaluate in (a, a, b):
+                evaluate(*WATER, 0, 1)
+        keys = [c.args[0]["calculator_id"] for c in call.call_args_list]
+        self.assertEqual(keys[0], keys[1])
+        self.assertNotEqual(keys[1], keys[2])
+
     def test_thread_safety_concurrent_ef_calls(self):
         import concurrent.futures
 
@@ -578,6 +606,18 @@ class RealXtbWorkerParity(unittest.TestCase):
                 for key in ("homo_ev", "lumo_ev", "gap_ev"):
                     if key in p_c:
                         self.assertAlmostEqual(p_w[key], p_c[key], delta=1e-3)
+
+    def test_gfnff_rebuilds_topology_for_changed_connectivity(self):
+        # Same atom list, different bonding. Both a scan and a new request must agree with a fresh CLI.
+        ef = self.worker_backend.ef("gfn-ff")
+        reference = self.cli_backend.ef("gfn-ff")
+        for distance in (0.75, 3.5, 0.75):
+            geometry = (["O", "O", "H", "H"], [[0, 0, 0], [1.48, 0, 0], [-0.3, distance, 0], [1.78, 0, distance]])
+            expected_e, expected_f = reference(*geometry, 0, 1)
+            e, f = ef(*geometry, 0, 1)
+            self.assertAlmostEqual(e, expected_e, delta=1e-5)
+            np.testing.assert_allclose(f, expected_f, atol=1e-5, rtol=0)
+        self.assertTrue(self.worker_backend.has_worker)
 
     def test_open_shell_radical_parity(self):
         ef_w = self.worker_backend.ef("gfn2-xtb", capture_properties=True)

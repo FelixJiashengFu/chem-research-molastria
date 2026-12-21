@@ -1,15 +1,14 @@
 """Persistent libxtb worker for the MolAstria online service.
 
-Keeps libxtb loaded in memory and caches the active calculator state keyed by
-(model, symbols, charge, spin) so consecutive geometry steps update coordinates
-in memory and reuse SCF density or GFN-FF topology state without per-step
-process startup or disk churn.
+Keeps libxtb loaded between calls. GFN1/2 reuse SCF density across steps of
+the same calculator. GFN-FF rebuilds its geometry-dependent topology on each
+evaluation, including scans and reactions with unchanged atom lists.
 
 Protocol (one JSON object per line on stdin -> one JSON object per line on stdout):
     {"op": "version"}
         -> {"ok": true, "api_version": "1.0.0", "libxtb": "...", "models": [...], "alpb_exact": false}
     {"op": "eval", "model": "gfn2-xtb", "symbols": [...], "positions": [[x, y, z], ...],
-     "charge": 0, "spin": 1, "need_properties": false}
+     "charge": 0, "spin": 1, "need_properties": false, "calculator_id": "optional-id"}
         -> {"ok": true, "energy_ev": ..., "forces_ev_a": [[...], ...], "properties": {...}}
 
 Positions are in Angstrom, energies in eV, forces in eV/Angstrom.
@@ -45,7 +44,7 @@ BOHR_A = 0.529177210903
 DEBYE_PER_EBOHR = 2.541746473
 VERBOSITY_MUTED = 0
 
-SUPPORTED_MODELS = ("gfn2-xtb", "gfn2-xtb-alpb-water", "gfn1-xtb", "gfn-ff")
+SUPPORTED_MODELS = ("gfn2-xtb", "gfn1-xtb", "gfn-ff")
 
 # Atomic numbers for symbols Z=1..118 (self-contained so the worker needs only numpy + stdlib).
 _ELEMENTS = (
@@ -206,9 +205,6 @@ class _LibXtb:
             fn.argtypes = [c_void_p, c_void_p, c_void_p, c_char_p]
             fn.restype = None
 
-        lib.xtb_setSolvent.argtypes = [c_void_p, c_void_p, c_char_p, c_int_p, c_double_p, c_int_p]
-        lib.xtb_setSolvent.restype = None
-
         lib.xtb_newResults.argtypes = []
         lib.xtb_newResults.restype = c_void_p
         lib.xtb_delResults.argtypes = [c_void_p_p]
@@ -284,7 +280,7 @@ class _LibXtb:
             self._check(env, "xtb_newMolecule")
 
             calc = ctypes.c_void_p(self.lib.xtb_newCalculator())
-            if model in ("gfn2-xtb", "gfn2-xtb-alpb-water"):
+            if model == "gfn2-xtb":
                 self.lib.xtb_loadGFN2xTB(env, mol, calc, None)
             elif model == "gfn1-xtb":
                 self.lib.xtb_loadGFN1xTB(env, mol, calc, None)
@@ -293,10 +289,6 @@ class _LibXtb:
             else:
                 raise ValueError(f"unsupported xTB model {model!r}")
             self._check(env, f"load {model}")
-
-            if model == "gfn2-xtb-alpb-water":
-                self.lib.xtb_setSolvent(env, calc, b"water", None, None, None)
-                self._check(env, "xtb_setSolvent")
 
             res = ctypes.c_void_p(self.lib.xtb_newResults())
             return env, mol, calc, res, n_atoms
@@ -329,7 +321,7 @@ class _LibXtb:
         else:
             self._error_text(env)
 
-        if model in ("gfn2-xtb", "gfn2-xtb-alpb-water"):
+        if model == "gfn2-xtb":
             dipole = np.zeros(3, dtype=np.float64)
             self.lib.xtb_getDipole(env, res, dipole.ctypes.data_as(c_double_p))
             if self.lib.xtb_checkEnvironment(env) == 0:
@@ -389,8 +381,12 @@ class _LibXtb:
         uhf = spin - 1
         need_props = bool(req.get("need_properties", False))
 
-        key = (model, symbols, charge, spin)
-        if self._cache_key == key and self._state is not None:
+        calculator_id = req.get("calculator_id")
+        key = (calculator_id, model, symbols, charge, spin)
+        # Updating coordinates alone cannot change GFN-FF connectivity. Standalone
+        # property requests also need a fresh state, even for identical atom lists.
+        reuse = calculator_id and model != "gfn-ff" and self._cache_key == key
+        if reuse and self._state is not None:
             env, mol, calc, res, n_atoms = self._state
             self.lib.xtb_updateMolecule(env, mol, pos_bohr.ctypes.data_as(ctypes.POINTER(ctypes.c_double)), None)
             if self.lib.xtb_checkEnvironment(env) != 0:

@@ -20,6 +20,7 @@ import sys
 import tempfile
 import threading
 import time
+import uuid
 
 import numpy as np
 
@@ -234,11 +235,11 @@ class XtbBackend:
         """True when this model should execute in the persistent libxtb worker.
 
         libxtb C API v1.0.0 xtb_setSolvent hardcodes GBSA rather than ALPB (~0.13 eV difference on water),
-        so gfn2-xtb-alpb-water uses the CLI xtb --alpb water path when an xtb executable is available.
+        so gfn2-xtb-alpb-water requires the CLI unless the worker explicitly supports exact ALPB.
         """
         if not self._worker_python:
             return False
-        if model == "gfn2-xtb-alpb-water" and not self._worker_alpb_exact and self.exe:
+        if model == "gfn2-xtb-alpb-water" and not self._worker_alpb_exact:
             return False
         return True
 
@@ -408,9 +409,10 @@ class XtbBackend:
         props["xtb_version"] = self.version
         return props
 
-    def _worker_eval(self, model, symbols, positions, q, s, need_properties=False):
+    def _worker_eval(self, model, symbols, positions, q, s, need_properties=False, calculator_id=None):
         return self._worker_call({
             "op": "eval",
+            "calculator_id": calculator_id,
             "model": model,
             "symbols": list(symbols),
             "positions": np.asarray(positions, float).tolist(),
@@ -421,11 +423,14 @@ class XtbBackend:
 
     def ef(self, model, capture_properties=False):
         last = None
+        # A service request gets a fresh calculator. Reuse density only within that calculator.
+        calculator_id = uuid.uuid4().hex
 
         def ef(symbols, positions, q, s):
             nonlocal last
             if self.use_worker(model):
-                res = self._worker_eval(model, symbols, positions, q, s, need_properties=capture_properties)
+                res = self._worker_eval(model, symbols, positions, q, s, need_properties=capture_properties,
+                                        calculator_id=calculator_id)
                 if capture_properties:
                     props = dict(res.get("properties") or {})
                     props["xtb_version"] = self.version

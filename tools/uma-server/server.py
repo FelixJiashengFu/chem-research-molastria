@@ -5,7 +5,7 @@ Runs on the owner's computer in the UMA environment. Cloudflare Tunnel connects 
 terms and quotas, and adds the shared secret. This service requires that secret and listens on 127.0.0.1 only.
 
     python -X utf8 tools/uma-server/server.py [--port 8765] [--device auto|cuda|cpu] [--mace-python PATH]
-        [--aimnet-python PATH] [--molnextr-python PATH] [--decimer-python PATH] [--xtb PATH] [--dbcata-python PATH --dbcata-dir PATH]
+        [--aimnet-python PATH] [--molnextr-python PATH] [--decimer-python PATH] [--xtb PATH] [--xtb-python PATH] [--dbcata-python PATH --dbcata-dir PATH]
         [--materials-python PATH] [--mace-mp-model PATH]
 
 Models: the fairchem checkpoints (UMA-S 1.2.1, 1.2, 1.2.1 D4rev, 1.1; eSEN and AllScAIP trained on OMol25) and
@@ -13,9 +13,9 @@ ANI-2x (TorchANI) run in this process; MACE-OFF23 small / medium / large,
 MACE-OMOL-0 and MACE-MDP run in mace_worker.py under the MACE environment's Python (--mace-python), because
 mace-torch and fairchem need different e3nn versions. AIMNet2 (isayevlab/aimnetcentral, MIT) runs in aimnet_worker.py
 under its own environment's Python (--aimnet-python), because it needs a newer torch than fairchem; it takes neutral
-and charged closed-shell molecules. GFN2-xTB (also with ALPB water), GFN1-xTB and GFN-FF run the
-xtb program (grimme-lab/xtb, LGPL-3.0) once per energy and gradient on the CPU (xtb_backend.py; --xtb or found on
-PATH / in this Python environment). Protein MD runs OpenMM (Amber ff14SB + GBSA-OBC2 implicit water) on a PDB
+and charged closed-shell molecules. GFN2-xTB, GFN1-xTB and GFN-FF use a persistent
+libxtb worker (--xtb-python) or the xtb program (grimme-lab/xtb, LGPL-3.0) on the CPU. ALPB water requires
+the executable (--xtb or found in the environment or on PATH) with libxtb API 1.0. Protein MD runs OpenMM (Amber ff14SB + GBSA-OBC2 implicit water) on a PDB
 entry downloaded from RCSB by its ID (openmm_backend.py; needs openmm and pdbfixer in this environment, uses CUDA,
 then OpenCL, then the CPU). quacc (Quantum-Accelerators/quacc, BSD 3-Clause, pip install quacc) runs small batches
 through its recipes (quacc_backend.py): GFN2-xTB with tblite or the xtb program, Psi4 single points, and EMT bulk-to-
@@ -1237,6 +1237,9 @@ class Service:
 
     def _ready_unlocked(self, model):
         lane = MODELS[model]["lane"]
+        if model == "gfn2-xtb-alpb-water" and not self.fake:
+            backend = self.backends.get(lane)
+            return bool(backend and (backend.exe or backend.use_worker(model)))
         if lane == "quacc":  # one lane, three engines: Psi4 or GFN2 may be missing while EMT works
             return lane in self.backends and self.backends[lane].ready(model)
         if lane == "materials":
