@@ -447,3 +447,74 @@ test('MolAstriaNet.build cleans up lookup tables and hit context when matching t
   assert.ok(rebuilt.entities.some((e) => e.name === '量子化学' && e.docs.size === 1));
   assert.deepEqual(win.__inspectTables(), { activeHitCtx: null, hanFlagsNonZero: 0, han2NonNull: 0, tokNonNull: 0 });
 });
+
+test('exact entity and full-text queries do not materialize Doc.prototype.tok', () => {
+  const fresh = window.MolAstriaNet.build(window.CHEMRESEARCH_DATA, window.CHEMDB_CONTENT.guides, window.MolAstriaTerms);
+  const countTok = () => fresh.docs.filter((d) => Object.prototype.hasOwnProperty.call(d, 'tok')).length;
+  assert.equal(countTok(), 0, 'build() must not materialize Doc.prototype.tok');
+
+  const orca = fresh.query('ORCA');
+  assert.equal(orca.mode, 'entity');
+  assert.equal(orca.center.name, 'ORCA');
+  assert.ok(orca.primary.length > 0);
+  assert.equal(countTok(), 0, 'net.query("ORCA") must not materialize Doc.prototype.tok');
+
+  for (const q of ['DFT', '过渡态', 'electrostatic potential', '分子动力学', 'Gaussian', 'VASP', 'Multiwfn', 'rag', '锂电池 电解液', 'multiwf', 'GW', 'xy']) {
+    const r = fresh.query(q);
+    assert.ok(r && Array.isArray(r.primary), q);
+    fresh.textSearch(q);
+  }
+  assert.equal(countTok(), 0, 'interactive entity and full-text queries must not materialize Doc.prototype.tok');
+});
+
+test('indexed textSearch preserves exact ranked results for short terms, prefixes, and bilingual queries', () => {
+  const terms = window.MolAstriaTerms;
+  const termWords = new Set(terms.groups.flat());
+  const HAN = /[㐀-鿿]/;
+  const TYPE_RANK = { tutorial: 3, database: 3, software: 3, handbook: 3, tool: 2, qa: 2, paper: 2, preprint: 2, repo: 2, resource: 1, discipline: 0, archive: 1, job: 0, conference: 0, announcement: 0 };
+  const rankDoc = (d) => (TYPE_RANK[d.type] ?? 1) + (d.excerpt ? 0.3 : 0) + (d.date ? Math.min(0.3, Math.max(0, (Date.parse(d.date) - Date.parse('2025-01-01')) / 1e11)) : 0);
+  const latinTokSet = (s) => new Set(s.match(/[a-z0-9+]+/g) || []);
+  const refFieldScore = (d, t) => {
+    const latin = !HAN.test(t);
+    const toks = latin ? [...new Set(t.match(/[a-z0-9+]+/g) || [])] : [];
+    const simple = latin && toks.length === 1 && toks[0] === t;
+    const re = (latin && !simple && toks.length) ? new RegExp(`(^|[^a-z0-9])${t.replace(/[.*+?^${}()|[\]\\]/g, '\\$&')}($|[^a-z0-9])`) : null;
+    const inside = (f) => t.length >= 3 && (termWords.has(t) && terms.has ? terms.has(d.low[f], t) : d.low[f].includes(t));
+    const inField = (f) => {
+      if (!latin) return d.low[f].includes(t);
+      const set = latinTokSet(d.low[f]);
+      const tokHit = toks.length > 0 && toks.every((x) => set.has(x)) && (simple || re.test(d.low[f]));
+      return tokHit || inside(f);
+    };
+    return inField('title') ? 6 : inField('tags') ? 4 : inField('body') ? (d.type === 'handbook' ? 1 : 1.5) : 0;
+  };
+  const refTextSearch = (q) => {
+    const toks = terms.tokens(q);
+    const parts = toks.map((t) => {
+      const g = terms.groups.find((x) => x.includes(t));
+      return { t, syn: g ? g.filter((x) => x !== t) : [] };
+    });
+    if (!parts.length) return [];
+    const whole = net.norm(q);
+    const scored = [];
+    for (const d of net.docs) {
+      let total = 0, matched = 0;
+      for (const p of parts) {
+        let s = refFieldScore(d, p.t);
+        if (!s) for (const y of p.syn) { s = Math.max(s, refFieldScore(d, y) * 0.6); if (s >= 3.6) break; }
+        if (s) { matched++; total += s; }
+      }
+      if (!matched) continue;
+      if (whole.length > 1 && d.low.title.includes(whole)) total += 6;
+      scored.push({ doc: d, score: total, all: matched === parts.length });
+    }
+    const all = scored.filter((x) => x.all);
+    return (all.length ? all : scored).sort((a, b) => b.score - a.score || rankDoc(b.doc) - rankDoc(a.doc) || a.doc.i - b.doc.i);
+  };
+
+  for (const q of ['ORCA', 'DFT', '过渡态', 'electrostatic potential', '分子动力学', 'multiwf', 'rag', '锂电池 电解液', 'GW', 'k 点', '铜']) {
+    const got = net.textSearch(q).map((x) => [x.doc.i, +x.score.toFixed(6), x.all]);
+    const exp = refTextSearch(q).map((x) => [x.doc.i, +x.score.toFixed(6), x.all]);
+    assert.deepEqual(got, exp, `indexed textSearch mismatch for ${q}`);
+  }
+});
