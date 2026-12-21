@@ -483,11 +483,26 @@ async function redeem(env, email, code) {
   const taken = await env.DB.prepare('UPDATE cards SET redeemed_by = ?1, redeemed_at = ?2 WHERE code = ?3 AND redeemed_by IS NULL AND revoked = 0 RETURNING code').bind(email, now(), code).first();
   if (!taken) throw fail(409, '这张 VIP 卡刚刚被别人用掉了');
 }
-const cardList = async (env) => (await env.DB.prepare('SELECT code, days, note, created, redeemed_by, redeemed_at, revoked FROM cards ORDER BY created DESC, code LIMIT 500').all()).results;
-async function signedInAdmin(env, request, refusal = '只有站长可以管理 VIP 卡') {
-  const me = await signedIn(env, request);
-  if ((await grantOf(env, me))?.source !== 'admin') throw fail(403, refusal);
-  return me;
+const cardListStmt = (env) => env.DB.prepare('SELECT code, days, note, created, redeemed_by, redeemed_at, revoked FROM cards ORDER BY created DESC, code LIMIT 500');
+async function signedInAdmin(env, request, refusal = '只有站长可以管理 VIP 卡', extra = null) {
+  const token = bearer(request);
+  if (!token) throw fail(401, '请先登录 MolAstria Pro');
+  const hash = await sha256(token), t = now();
+  const authStmt = env.DB.prepare(
+    "SELECT s.email, g.source FROM sessions s LEFT JOIN grants g ON g.email = s.email AND g.source = 'admin' AND (g.expires IS NULL OR g.expires > ?2) WHERE s.hash = ?1 AND s.expires > ?2"
+  ).bind(hash, t);
+  if (!extra) {
+    const row = await authStmt.first();
+    if (!row) throw fail(401, '登录已过期，请重新登录');
+    if (row.source !== 'admin') throw fail(403, refusal);
+    return row.email;
+  }
+  const extraStmts = typeof extra === 'function' ? extra(SESSION_EMAIL_SQL, hash, t) : extra;
+  const res = await env.DB.batch([authStmt, ...extraStmts]);
+  const row = res[0].results[0];
+  if (!row) throw fail(401, '登录已过期，请重新登录');
+  if (row.source !== 'admin') throw fail(403, refusal);
+  return { email: row.email, extra: res.slice(1) };
 }
 
 // ── growth (the owner's account page) ─────────────────────────────────
@@ -500,25 +515,39 @@ const BACKFILL = 'INSERT OR IGNORE INTO signups (email, created, exact) SELECT e
 const maskEmail = (e) => { const [u, d = ''] = String(e).split('@'); return `${u.slice(0, 1)}${'*'.repeat(Math.max(1, Math.min(4, u.length - 1)))}@${d}`; };
 async function growth(env) {
   const t = now();
-  await env.DB.prepare(BACKFILL).bind(t).run();
-  const one = async (sql, ...args) => Number(Object.values((await env.DB.prepare(sql).bind(...args).first()) || { n: 0 })[0] || 0);
   const today = Math.floor(t / DAY) * DAY;
-  const daily = (await env.DB.prepare('SELECT (created / 86400) * 86400 AS day, COUNT(*) AS n FROM signups WHERE exact = 1 AND created >= ?1 GROUP BY day').bind(today - 29 * DAY).all()).results;
-  const byDay = new Map(daily.map((r) => [Number(r.day), Number(r.n)]));
+  const [, dailyRes, recentRes, summaryRes, active30Res, paidRes, vipRes, digestRes, keysRes, syncRes] = await env.DB.batch([
+    env.DB.prepare(BACKFILL).bind(t),
+    env.DB.prepare('SELECT (created / 86400) * 86400 AS day, COUNT(*) AS n FROM signups WHERE exact = 1 AND created >= ?1 GROUP BY day').bind(today - 29 * DAY),
+    env.DB.prepare('SELECT email, created, exact FROM signups ORDER BY exact DESC, created DESC LIMIT 20'),
+    env.DB.prepare(
+      'SELECT COUNT(*) AS total, COALESCE(SUM(CASE WHEN exact = 0 THEN 1 ELSE 0 END), 0) AS before, ' +
+      'COALESCE(SUM(CASE WHEN exact = 1 AND created >= ?1 THEN 1 ELSE 0 END), 0) AS last7, ' +
+      'COALESCE(SUM(CASE WHEN exact = 1 AND created >= ?2 THEN 1 ELSE 0 END), 0) AS last30 FROM signups'
+    ).bind(t - 7 * DAY, t - 30 * DAY),
+    env.DB.prepare('SELECT COUNT(DISTINCT email) AS n FROM sessions WHERE created >= ?1').bind(t - 30 * DAY),
+    env.DB.prepare("SELECT COUNT(*) AS n FROM accounts WHERE plan <> 'free' AND status IN ('active', 'trialing', 'canceling')"),
+    env.DB.prepare('SELECT COUNT(DISTINCT redeemed_by) AS n FROM cards WHERE redeemed_by IS NOT NULL AND revoked = 0'),
+    env.DB.prepare('SELECT COUNT(*) AS n FROM digest_subs'),
+    env.DB.prepare('SELECT COUNT(DISTINCT email) AS n FROM api_keys'),
+    env.DB.prepare('SELECT COUNT(DISTINCT email) AS n FROM sync_items')
+  ]);
+  const byDay = new Map(dailyRes.results.map((r) => [Number(r.day), Number(r.n)]));
   const days = Array.from({ length: 30 }, (_, i) => { const d = today - (29 - i) * DAY; return { day: new Date(d * 1000).toISOString().slice(0, 10), n: byDay.get(d) || 0 }; });
-  const recent = (await env.DB.prepare('SELECT email, created, exact FROM signups ORDER BY exact DESC, created DESC LIMIT 20').all()).results
-    .map((r) => ({ who: maskEmail(r.email), created: Number(r.created), exact: !!r.exact }));
+  const recent = recentRes.results.map((r) => ({ who: maskEmail(r.email), created: Number(r.created), exact: !!r.exact }));
+  const s = summaryRes.results[0] || {};
+  const num = (res) => Number(res.results[0]?.n || 0);
   return {
-    total: await one('SELECT COUNT(*) AS n FROM signups'),
-    before: await one('SELECT COUNT(*) AS n FROM signups WHERE exact = 0'),
-    last7: await one('SELECT COUNT(*) AS n FROM signups WHERE exact = 1 AND created >= ?1', t - 7 * DAY),
-    last30: await one('SELECT COUNT(*) AS n FROM signups WHERE exact = 1 AND created >= ?1', t - 30 * DAY),
-    active30: await one('SELECT COUNT(DISTINCT email) AS n FROM sessions WHERE created >= ?1', t - 30 * DAY),
-    paid: await one("SELECT COUNT(*) AS n FROM accounts WHERE plan <> 'free' AND status IN ('active', 'trialing', 'canceling')"),
-    vip: await one('SELECT COUNT(DISTINCT redeemed_by) AS n FROM cards WHERE redeemed_by IS NOT NULL AND revoked = 0'),
-    digest: await one('SELECT COUNT(*) AS n FROM digest_subs'),
-    keys: await one('SELECT COUNT(DISTINCT email) AS n FROM api_keys'),
-    sync: await one('SELECT COUNT(DISTINCT email) AS n FROM sync_items'),
+    total: Number(s.total || 0),
+    before: Number(s.before || 0),
+    last7: Number(s.last7 || 0),
+    last30: Number(s.last30 || 0),
+    active30: num(active30Res),
+    paid: num(paidRes),
+    vip: num(vipRes),
+    digest: num(digestRes),
+    keys: num(keysRes),
+    sync: num(syncRes),
     days, recent
   };
 }
@@ -1327,11 +1356,14 @@ function missWorth(q) {
   if (/\d{6,}/.test(s.replace(/[\s-]/g, ''))) return false;
   return true;
 }
-async function missList(env) {
-  const words = (await env.DB.prepare('SELECT shown AS q, n, hits, first, last FROM net_misses ORDER BY n DESC, last DESC LIMIT 300').all()).results;
-  const { total } = await env.DB.prepare('SELECT COUNT(*) AS total FROM net_misses').first();
-  return { words, total };
-}
+const missListStmts = (env) => [
+  env.DB.prepare('SELECT shown AS q, n, hits, first, last FROM net_misses ORDER BY n DESC, last DESC LIMIT 300'),
+  env.DB.prepare('SELECT COUNT(*) AS total FROM net_misses')
+];
+const missListFrom = ([wordsRes, countRes]) => ({
+  words: wordsRes.results,
+  total: Number(countRes.results[0]?.total || 0)
+});
 async function netMiss(env, body, cors) {
   const shown = missText(body.q);
   if (!missWorth(shown)) throw fail(400, '这个词不记');
@@ -1700,6 +1732,10 @@ async function route(request, env, cors) {
   }
 
   if (path === '/admin/cards') {
+    if (request.method === 'GET') {
+      const { extra } = await signedInAdmin(env, request, undefined, [cardListStmt(env)]);
+      return json({ cards: extra[0].results }, cors);
+    }
     const me = await signedInAdmin(env, request);
     if (request.method === 'POST') {
       const count = Math.floor(Number(body.count) || 1);
@@ -1707,34 +1743,52 @@ async function route(request, env, cors) {
       const days = body.days == null || body.days === '' ? null : Math.floor(Number(body.days));
       if (days !== null && !(days >= 1 && days <= 3650)) throw fail(400, '有效期应为 1–3650 天，或留空表示永久');
       const note = String(body.note || '').trim().slice(0, 80);
-      const t = now(), created = [];
+      const t = now(), created = [], seen = new Set();
+      const ins = env.DB.prepare('INSERT INTO cards (code, days, note, created, created_by) VALUES (?1, ?2, ?3, ?4, ?5) ON CONFLICT(code) DO NOTHING RETURNING code');
+      let cards = [];
       while (created.length < count) {
-        const code = newCard();
-        const row = await env.DB.prepare('INSERT INTO cards (code, days, note, created, created_by) VALUES (?1, ?2, ?3, ?4, ?5) ON CONFLICT(code) DO NOTHING RETURNING code').bind(code, days, note, t, me).first();
-        if (row) created.push(code);
+        const need = count - created.length;
+        const batchCodes = [];
+        while (batchCodes.length < need) {
+          const code = newCard();
+          if (!seen.has(code)) { seen.add(code); batchCodes.push(code); }
+        }
+        const res = await env.DB.batch([...batchCodes.map((code) => ins.bind(code, days, note, t, me)), cardListStmt(env)]);
+        for (let i = 0; i < batchCodes.length; i++) {
+          const row = res[i].results[0];
+          if (row) created.push(row.code);
+        }
+        cards = res[batchCodes.length].results;
       }
-      return json({ created, cards: await cardList(env) }, cors);
+      return json({ created, cards }, cors);
     }
     if (request.method === 'DELETE') {
       const code = normCard(body.code);
+      if (!code) throw fail(404, '没有这张 VIP 卡');
       // The redeemer loses exactly this card's days (their other cards still count).
-      const row = code && await env.DB.prepare('UPDATE cards SET revoked = 1 WHERE code = ?1 RETURNING code').bind(code).first();
-      if (!row) throw fail(404, '没有这张 VIP 卡');
-      return json({ cards: await cardList(env) }, cors);
+      const [updRes, listRes] = await env.DB.batch([
+        env.DB.prepare('UPDATE cards SET revoked = 1 WHERE code = ?1 RETURNING code').bind(code),
+        cardListStmt(env)
+      ]);
+      if (!updRes.results[0]) throw fail(404, '没有这张 VIP 卡');
+      return json({ cards: listRes.results }, cors);
     }
-    if (request.method === 'GET') return json({ cards: await cardList(env) }, cors);
   }
 
   if (key === 'POST /net/miss') return netMiss(env, body, cors);
   if (key === 'POST /web/search') return webSearch(request, env, cors, body);
   if (path === '/admin/net-misses' && (request.method === 'GET' || request.method === 'DELETE')) {
-    await signedInAdmin(env, request, '只有站长可以看全站没找到的词');
-    if (request.method === 'DELETE') {
-      if (body.all === true) await env.DB.prepare('DELETE FROM net_misses').run();
-      else if (missKey(body.term)) await env.DB.prepare('DELETE FROM net_misses WHERE term = ?1').bind(missKey(body.term)).run();
-      else throw fail(400, '要删哪个词？');
+    if (request.method === 'GET') {
+      const { extra } = await signedInAdmin(env, request, '只有站长可以看全站没找到的词', missListStmts(env));
+      return json(missListFrom(extra), cors);
     }
-    return json(await missList(env), cors);
+    await signedInAdmin(env, request, '只有站长可以看全站没找到的词');
+    let delStmt;
+    if (body.all === true) delStmt = env.DB.prepare('DELETE FROM net_misses');
+    else if (missKey(body.term)) delStmt = env.DB.prepare('DELETE FROM net_misses WHERE term = ?1').bind(missKey(body.term));
+    else throw fail(400, '要删哪个词？');
+    const [, ...listRes] = await env.DB.batch([delStmt, ...missListStmts(env)]);
+    return json(missListFrom(listRes), cors);
   }
 
   if (key === 'GET /admin/growth') {
