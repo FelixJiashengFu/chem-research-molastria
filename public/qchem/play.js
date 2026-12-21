@@ -41,17 +41,17 @@
   }
 
   // ── 画图工具 ──────────────────────────────────────────────────────────
-  const colors = () => { const s = getComputedStyle(root), g = (n) => s.getPropertyValue(n).trim(); return { ink: g('--ink'), ink2: g('--ink-2'), muted: g('--muted'), line: g('--line'), strong: g('--line-strong'), paper: g('--paper'), surface: g('--surface'), accent: g('--accent-text'), gold: g('--gold'), info: g('--info'), warn: g('--warn'), ok: g('--ok') }; };
-  function fit(cv) {
+  const colors = () => window.MolAstriaCanvasTheme ? window.MolAstriaCanvasTheme.colors() : (() => { const s = getComputedStyle(root), g = (n) => s.getPropertyValue(n).trim(); return { ink: g('--ink'), ink2: g('--ink-2'), muted: g('--muted'), line: g('--line'), strong: g('--line-strong'), paper: g('--paper'), surface: g('--surface'), accent: g('--accent-text'), gold: g('--gold'), info: g('--info'), warn: g('--warn'), ok: g('--ok'), violet: g('--violet'), danger: g('--danger') }; })();
+  function fit(cv, width) {
     if (!cv.dataset.ratio) cv.dataset.ratio = String(cv.height / cv.width);
-    const w = Math.max(220, cv.clientWidth || 600), h = Math.round(w * Number(cv.dataset.ratio)), dpr = Math.min(2, window.devicePixelRatio || 1);
+    const w = Math.max(220, (width ?? cv.clientWidth) || 600), h = Math.round(w * Number(cv.dataset.ratio)), dpr = Math.min(2, window.devicePixelRatio || 1);
     if (cv.width !== Math.round(w * dpr) || cv.height !== Math.round(h * dpr)) { cv.width = Math.round(w * dpr); cv.height = Math.round(h * dpr); }
     const ctx = cv.getContext('2d');
     ctx.setTransform(dpr, 0, 0, dpr, 0, 0);
     ctx.clearRect(0, 0, w, h);
     return { ctx, w, h };
   }
-  const font = (px, w = 500) => `${w} ${px}px ${getComputedStyle(document.body).fontFamily}`;
+  const font = (px, w = 500) => window.MolAstriaCanvasTheme ? window.MolAstriaCanvasTheme.font(px, w) : `${w} ${px}px ${getComputedStyle(document.body).fontFamily}`;
   const rgb = (a) => `rgb(${a[0]},${a[1]},${a[2]})`;
   const toRGB = (() => {
     let k = null;

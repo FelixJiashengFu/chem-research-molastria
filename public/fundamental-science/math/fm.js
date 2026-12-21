@@ -257,8 +257,8 @@
     const q = (s) => lab.querySelector(s);
 
     // 画图工具：颜色每次从 CSS 变量读，深浅主题都对
-    const css = () => { const s = getComputedStyle(document.documentElement), g = (n) => s.getPropertyValue(n).trim(); return { ink: g('--ink'), ink2: g('--ink-2'), muted: g('--muted'), line: g('--line'), gold: g('--gold'), info: g('--info'), violet: g('--violet'), accent: g('--accent-text') }; };
-    const font = (px, w = 500) => `${w} ${px}px ${getComputedStyle(document.body).fontFamily}`;
+    const css = () => window.MolAstriaCanvasTheme ? window.MolAstriaCanvasTheme.colors() : (() => { const s = getComputedStyle(document.documentElement), g = (n) => s.getPropertyValue(n).trim(); return { ink: g('--ink'), ink2: g('--ink-2'), muted: g('--muted'), line: g('--line'), gold: g('--gold'), info: g('--info'), violet: g('--violet'), accent: g('--accent-text') }; })();
+    const font = (px, w = 500) => window.MolAstriaCanvasTheme ? window.MolAstriaCanvasTheme.font(px, w) : `${w} ${px}px ${getComputedStyle(document.body).fontFamily}`;
     const sup = (s) => String(s).replace(/[-0-9]/g, (c) => '⁻⁰¹²³⁴⁵⁶⁷⁸⁹'['-0123456789'.indexOf(c)]);
     const fmt = (v, d = 3) => (!Number.isFinite(v) ? '—' : Math.abs(v) >= 1e5 || (Math.abs(v) < 1e-3 && v !== 0) ? v.toExponential(d - 1).replace(/e\+?(-?)(\d+)/, (_, s, x) => ` × 10${sup(`${s}${x}`)}`) : Number(v.toPrecision(d)).toString());
     const fit = (cv) => {

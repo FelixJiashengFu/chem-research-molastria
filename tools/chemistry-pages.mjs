@@ -68,6 +68,7 @@ export function page([id, num, , zh, en, line]) {
   <link rel="stylesheet" href="../../fundamental-science/fundamental.css">
   <link rel="stylesheet" href="../chem.css">
   <script src="../../shared-nav.js" defer></script>
+  <script src="../../shared-canvas-theme.js" defer></script>
   <script src="../chem-subjects.js" defer></script>
   <script src="data.js" defer></script>
   <script src="math.js" defer></script>

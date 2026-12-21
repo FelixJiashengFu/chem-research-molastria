@@ -44,9 +44,8 @@ window.MOLASTRIA_PLAY_WAVE = (kit) => {
 
   // ── 颜色：密度 paper → info → gold（平方根压缩）；相位 0 金、+π/2 绿、π 蓝、−π/2 紫 ──
   let pal = null;
-  const cssVar = (n) => getComputedStyle(document.documentElement).getPropertyValue(n).trim();
   function palette() {
-    const c = colors(), vio = cssVar('--violet'), red = cssVar('--danger');
+    const c = colors(), vio = c.violet, red = c.danger;
     const key = [c.paper, c.info, c.gold, c.ok, vio, red, c.ink2].join();
     if (pal && pal.key === key) return pal;
     const [p, i, g, o, v] = [c.paper, c.info, c.gold, c.ok, vio].map(toRGB), lut = new Uint8ClampedArray(256 * 3);
@@ -87,9 +86,11 @@ window.MOLASTRIA_PLAY_WAVE = (kit) => {
   // ── 画面 ────────────────────────────────────────────────────────────
   function draw() {
     if (!cells) return;
-    const narrow = !!cv.clientWidth && cv.clientWidth < 520;
-    cv.dataset.ratio = narrow ? '1.4' : '0.68';
-    const { ctx, w, h } = fit(cv), c = colors();
+    const cw = cv.clientWidth;
+    const narrow = !!cw && cw < 520;
+    const ratio = narrow ? '1.4' : '0.68';
+    if (cv.dataset.ratio !== ratio) cv.dataset.ratio = ratio;
+    const { ctx, w, h } = fit(cv, cw), c = colors();
     palette();
     if (imgDirty) paintImage();
     if (wallsDirty) paintWalls();
