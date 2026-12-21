@@ -50,6 +50,14 @@ function createFakeTimers() {
   };
 }
 
+const HTML_ENTITIES = {
+  amp: '&',
+  lt: '<',
+  gt: '>',
+  quot: '"',
+  '#39': "'",
+};
+
 function makeElement(id) {
   const listeners = new Map();
   let html = '';
@@ -72,12 +80,9 @@ function makeElement(id) {
         const start = pos + marker.length;
         const end = html.indexOf('"', start);
         if (end === -1) break;
-        const tag = html.slice(start, end)
-          .replaceAll('&amp;', '&')
-          .replaceAll('&lt;', '<')
-          .replaceAll('&gt;', '>')
-          .replaceAll('&quot;', '"')
-          .replaceAll('&#39;', "'");
+        const tag = html
+          .slice(start, end)
+          .replace(/&(amp|lt|gt|quot|#39);/g, (_, entity) => HTML_ENTITIES[entity]);
         const chipListeners = new Map();
         chips.push({
           dataset: { tag },
