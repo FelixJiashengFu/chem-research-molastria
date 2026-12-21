@@ -689,14 +689,135 @@ The deciding question between scope_panel and rgroup_table is what a cell holds:
     throw new Error('no JSON in the reply');
   }
   /** PubChem PUG-REST: a name → SMILES and formula (the page asks it straight from the browser). */
+  const PUBCHEM_LIMITS = Object.freeze({ concurrency: 4, minIntervalMs: 200, maxCache: 256, maxLookups: 16 });
   const pubchemNameUrl = (name) => `https://pubchem.ncbi.nlm.nih.gov/rest/pug/compound/name/${encodeURIComponent(String(name).trim())}/property/SMILES,ConnectivitySMILES,MolecularFormula/JSON`;
+  const pubchemKey = (name) => String(name || '').trim().toLowerCase();
   function pubchemName(json) {
     const p = json?.PropertyTable?.Properties?.[0];
     if (!p) return null;
     const smiles = String(p.SMILES || p.IsomericSMILES || p.ConnectivitySMILES || p.CanonicalSMILES || '');
     return smiles ? { cid: p.CID, smiles, formula: String(p.MolecularFormula || '') } : null;
   }
+  function createPubChemCache(maxEntries = PUBCHEM_LIMITS.maxCache) {
+    const cap = Math.max(0, Math.floor(Number.isFinite(maxEntries) ? maxEntries : PUBCHEM_LIMITS.maxCache));
+    const map = new Map();
+    return {
+      has(name) {
+        const k = pubchemKey(name);
+        return !!k && map.has(k);
+      },
+      get(name) {
+        const k = pubchemKey(name);
+        if (!k || !map.has(k)) return undefined;
+        const val = map.get(k);
+        map.delete(k);
+        map.set(k, val);
+        return val;
+      },
+      set(name, val) {
+        const k = pubchemKey(name);
+        if (!k || cap <= 0) return;
+        if (map.has(k)) map.delete(k);
+        map.set(k, val);
+        while (map.size > cap) map.delete(map.keys().next().value);
+      },
+      clear() { map.clear(); },
+      get size() { return map.size; }
+    };
+  }
+  function abortError() {
+    return Object.assign(new Error('aborted'), { name: 'AbortError' });
+  }
+  function waitAbortable(ms, signal) {
+    if (signal?.aborted) return Promise.reject(abortError());
+    if (ms <= 0) return Promise.resolve();
+    return new Promise((resolve, reject) => {
+      const onAbort = () => { clearTimeout(t); reject(abortError()); };
+      const t = setTimeout(() => { signal?.removeEventListener?.('abort', onAbort); resolve(); }, ms);
+      signal?.addEventListener?.('abort', onAbort, { once: true });
+    });
+  }
+  /** Resolve up to maxLookups deduplicated compound names via a bounded worker pool, shared 5 req/s pacing gate, and optional in-memory cache. */
+  async function lookupPubChemNames(names, opts = {}) {
+    const signal = opts.signal || null;
+    if (signal?.aborted) throw abortError();
+    const maxLookups = Math.max(0, Math.floor(opts.maxLookups ?? PUBCHEM_LIMITS.maxLookups));
+    const concurrency = Math.max(1, Math.floor(opts.concurrency ?? PUBCHEM_LIMITS.concurrency));
+    const minIntervalMs = Math.max(0, Number(opts.minIntervalMs ?? PUBCHEM_LIMITS.minIntervalMs) || 0);
+    const cache = opts.cache || null;
+    const now = typeof opts.now === 'function' ? opts.now : () => Date.now();
+    const sleep = typeof opts.sleep === 'function' ? opts.sleep : waitAbortable;
+    const fetchFn = opts.fetch || (typeof fetch === 'function' ? fetch : root.fetch?.bind(root));
 
-  const API = { AGENTS, EXTRACTORS, ROLES, prompt, plan, tokens, elements, syntaxOk, normalizeR, hasDummy, substitute, fragment, aryl, SUBSTITUENTS, ALIASES, REAGENTS, reagent, splitConditions, classify, splitMixture, parseYield, relabel, assemble, check, level, PENALTY, flagText, BOX_RULE, rxnSmiles, toJSON, toCSV, CSV_COLS, parseReply, pubchemNameUrl, pubchemName };
+    const unique = new Map();
+    for (const raw of names || []) {
+      const k = pubchemKey(raw);
+      if (k && !unique.has(k)) unique.set(k, String(raw).trim());
+    }
+    const batch = [...unique.entries()].slice(0, maxLookups);
+    const hits = new Map();
+    const queue = [];
+    let cached = 0;
+    for (const [key, name] of batch) {
+      if (cache?.has(key)) {
+        cached++;
+        const hit = cache.get(key);
+        if (hit) hits.set(key, hit);
+      } else {
+        queue.push({ key, name });
+      }
+    }
+    if (!queue.length || typeof fetchFn !== 'function') {
+      return { asked: batch.length, found: hits.size, hits, cached, fetched: 0 };
+    }
+
+    let nextAt = 0;
+    let fetched = 0;
+    const pace = async () => {
+      if (signal?.aborted) throw abortError();
+      if (minIntervalMs <= 0) return;
+      const t = now();
+      const slot = Math.max(t, nextAt);
+      nextAt = slot + minIntervalMs;
+      const delay = slot - t;
+      if (delay > 0) await sleep(delay, signal);
+      if (signal?.aborted) throw abortError();
+    };
+
+    const worker = async () => {
+      while (queue.length) {
+        if (signal?.aborted) throw abortError();
+        const item = queue.shift();
+        await pace();
+        if (signal?.aborted) throw abortError();
+        fetched++;
+        try {
+          const r = await fetchFn(pubchemNameUrl(item.name), { signal });
+          if (signal?.aborted) throw abortError();
+          if (r?.status === 404) {
+            cache?.set(item.key, null);
+            continue;
+          }
+          if (r?.ok) {
+            const j = await r.json().catch(() => null);
+            if (signal?.aborted) throw abortError();
+            const hit = pubchemName(j);
+            if (hit) {
+              cache?.set(item.key, hit);
+              hits.set(item.key, hit);
+            }
+          }
+        } catch (e) {
+          if (e?.name === 'AbortError' || signal?.aborted) throw (e?.name === 'AbortError' ? e : abortError());
+        }
+      }
+    };
+
+    const workerCount = Math.min(concurrency, queue.length);
+    await Promise.all(Array.from({ length: workerCount }, worker));
+    return { asked: batch.length, found: hits.size, hits, cached, fetched };
+  }
+
+  const API = { AGENTS, EXTRACTORS, ROLES, prompt, plan, tokens, elements, syntaxOk, normalizeR, hasDummy, substitute, fragment, aryl, SUBSTITUENTS, ALIASES, REAGENTS, reagent, splitConditions, classify, splitMixture, parseYield, relabel, assemble, check, level, PENALTY, flagText, BOX_RULE, rxnSmiles, toJSON, toCSV, CSV_COLS, parseReply, PUBCHEM_LIMITS, pubchemNameUrl, pubchemKey, pubchemName, createPubChemCache, lookupPubChemNames };
   root.MolAstriaExtract = API;
 })(typeof window !== 'undefined' ? window : globalThis);
