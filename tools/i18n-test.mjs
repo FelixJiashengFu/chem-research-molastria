@@ -659,3 +659,78 @@ test('My Study (public/me/index.html) loads en-me.js and translates all static s
   }
 });
 
+test('Preprint Radar (public/radar/) loads en-radar.js and translates all 6 discipline groups, 28 source tooltips, and runtime errors with zero CJK leftovers', () => {
+  assert.equal(chunkForPage('radar/index.html'), 'radar');
+  assert.equal(chunkForPage('radar/app/index.html'), 'radar');
+  const outerHtml = read('public/radar/index.html');
+  const appHtml = read('public/radar/app/index.html');
+  assert.ok(outerHtml.includes('../i18n/en-core.js'), 'public/radar/index.html must load en-core.js');
+  assert.ok(outerHtml.includes('../i18n/en-radar.js'), 'public/radar/index.html must load en-radar.js');
+  assert.ok(appHtml.includes('../../i18n/en-core.js'), 'public/radar/app/index.html must load en-core.js');
+  assert.ok(appHtml.includes('../../i18n/en-radar.js'), 'public/radar/app/index.html must load en-radar.js');
+
+  const coreDict = evalChunk('public/i18n/en-core.js');
+  const radarDict = evalChunk('public/i18n/en-radar.js');
+  const { win } = createMockEnv({ lang: 'en', dict: { ...coreDict, ...radarDict } });
+  const HAN = /[㐀-鿿]/;
+
+  // Single-character non-UI / operator tokens from radar-web.js must stay excluded from bundles
+  // so glue() does not apply them globally across unrelated strings.
+  for (const tok of ['且', '非', '雷', '达']) {
+    assert.ok(!(tok in coreDict), `1-char token "${tok}" must not be in en-core.js`);
+    assert.ok(!(tok in radarDict), `1-char token "${tok}" must not be in en-radar.js`);
+  }
+
+  // Decode the 6 discipline groups and 28 source definitions directly from public/radar/app/radar-web.js.
+  const radarWeb = read('public/radar/app/radar-web.js')
+    .replace(/\\u([0-9a-fA-F]{4})/g, (_, h) => String.fromCharCode(parseInt(h, 16)))
+    .replace(/\\x([0-9a-fA-F]{2})/g, (_, h) => String.fromCharCode(parseInt(h, 16)));
+  const groupLabels = ['综合', '理工', '生命与医学', '地球与环境', '社会科学', '人文与传播'];
+  for (const label of groupLabels) {
+    assert.ok(radarWeb.includes(`"${label}"`), `expected discipline group "${label}" in radar-web.js`);
+    const translated = win.ChemI18n.t(label);
+    assert.notEqual(translated, label, `untranslated discipline group: ${label}`);
+    assert.ok(!HAN.test(translated), `CJK left in discipline group translation for "${label}": "${translated}"`);
+  }
+
+  const sourceMatches = [...radarWeb.matchAll(/\{id:"([^"]+)",name:"([^"]+)",field:"([^"]+)",group:"([^"]+)",perDay:[^,]+,pdf:"(direct|browser)"/g)];
+  assert.equal(sourceMatches.length, 28, `expected 28 preprint sources in radar-web.js, found ${sourceMatches.length}`);
+  const browserSuffix = '（PDF 需在浏览器中下载）';
+  for (const [, id, , field] of sourceMatches) {
+    const bare = win.ChemI18n.t(field);
+    assert.notEqual(bare, field, `untranslated source tooltip for ${id}: ${field}`);
+    assert.ok(!HAN.test(bare), `CJK left in bare tooltip for ${id} ("${field}"): "${bare}"`);
+
+    const withSuffix = `${field}${browserSuffix}`;
+    const glued = win.ChemI18n.t(withSuffix);
+    assert.notEqual(glued, withSuffix, `untranslated browser-PDF tooltip for ${id}: ${withSuffix}`);
+    assert.ok(!HAN.test(glued), `CJK left in browser-PDF tooltip for ${id} ("${withSuffix}"): "${glued}"`);
+  }
+
+  const runtimeErrors = [
+    '括号不匹配：多了右括号 )',
+    '括号不匹配：缺少右括号 )',
+    '无法解析这个表达式',
+    '请给主题起个名字',
+    '请填写关键词（或为 arXiv 选择分类）',
+    '至少选择一个来源',
+    '请输入关键词',
+    '请先选择文章',
+    '还没有启用的兴趣主题',
+    '主题不存在',
+    '任务不存在',
+    '文章不存在',
+    '主题「Catalysis」的关键词有误：括号不匹配：缺少右括号 )',
+    'arXiv（physics.chem-ph）获取失败：HTTP 503',
+    'ChemRxiv 响应太慢（超过 15 秒），请稍后再试',
+    'ChemRxiv 检索失败：HTTP 500',
+    'ChemRxiv 获取失败：HTTP 502',
+    'arXiv 这段时间的新文章太多，只检查了最新的一部分',
+  ];
+  for (const msg of runtimeErrors) {
+    const translated = win.ChemI18n.t(msg);
+    assert.notEqual(translated, msg, `untranslated radar runtime error: ${msg}`);
+    assert.ok(!HAN.test(translated), `CJK left in radar runtime error for "${msg}": "${translated}"`);
+  }
+});
+
