@@ -9341,6 +9341,10 @@ check('Keyboard focus indicators: Quantum World (#gl) and Group Theory (.gt-ct t
     await w.waitForSelector('#gl');
     await w.waitForFunction(() => window.__quantum?.running && window.__quantum.time > 0);
     await w.keyboard.press('Tab');
+    assert.equal(await w.locator('a.cr-skip[href="#main"]:focus-visible').count(), 1, `first Tab reveals the skip link (${theme})`);
+    await w.keyboard.press('Enter');
+    assert.equal(await w.evaluate(() => document.activeElement?.id), 'main', `skip link focuses the main landmark (${theme})`);
+    await w.keyboard.press('Tab');
     const tabStyle = await w.evaluate(() => {
       const gl = document.getElementById('gl');
       const cs = getComputedStyle(gl);
