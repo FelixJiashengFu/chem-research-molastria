@@ -95,12 +95,12 @@
   }
   const reEscape = (s) => s.replace(/[.*+?^${}()|[\]\\]/g, '\\$&');
   function stripTags(s) {
-    let out = '';
+    const parts = [];
     let pos = 0;
     let lower = null;
     while (pos < s.length) {
       const lt = s.indexOf('<', pos);
-      if (lt < 0) { out += s.slice(pos); break; }
+      if (lt < 0) { parts.push(s.slice(pos)); break; }
       const c1 = s.charCodeAt(lt + 1);
       if (c1 === 115 || c1 === 83) { // 's' or 'S'
         const c2 = s.charCodeAt(lt + 2);
@@ -110,7 +110,8 @@
           if (tag) {
             const close = lower.indexOf(tag, lt + tag.length - 2);
             if (close >= 0) {
-              out += s.slice(pos, lt) + ' ';
+              if (lt > pos) parts.push(s.slice(pos, lt));
+              parts.push(' ');
               pos = close + tag.length;
               continue;
             }
@@ -118,16 +119,17 @@
         }
       }
       const gt = s.indexOf('>', lt + 1);
-      if (gt < 0) { out += s.slice(pos); break; }
+      if (gt < 0) { parts.push(s.slice(pos)); break; }
       if (gt === lt + 1) {
-        out += s.slice(pos, gt + 1);
+        parts.push(s.slice(pos, gt + 1));
         pos = gt + 1;
         continue;
       }
-      out += s.slice(pos, lt) + ' ';
+      if (lt > pos) parts.push(s.slice(pos, lt));
+      parts.push(' ');
       pos = gt + 1;
     }
-    return out;
+    return parts.join('');
   }
   const strip = (html) => {
     if (!html) return '';
@@ -197,6 +199,13 @@
     }
   }
 
+  const imul = Math.imul;
+  const min = Math.min;
+  const max = Math.max;
+  const sqrt = Math.sqrt;
+  const log2 = Math.log2;
+  const parseDate = Date.parse;
+  const DATE_2025 = parseDate('2025-01-01');
   const HAN_FLAGS = new Uint8Array(65536); // bit 1: han1Need, bit 2: han2First, bit 4: han2Second (cleared after each build)
   const HAN2_TABLE = new Array(4096).fill(null); // direct-mapped Han bigram lookup (cleared after each build)
   const TOK_TABLE = new Array(8192).fill(null); // direct-mapped token lookup (cleared after each build)
@@ -207,7 +216,7 @@
   IS_LATIN[43] = 1; // '+'
   function hashTok(s) {
     let h = s.charCodeAt(0);
-    for (let i = 1; i < s.length; i++) h = (Math.imul(h, 31) + s.charCodeAt(i)) | 0;
+    for (let i = 1; i < s.length; i++) h = ((h << 5) - h + s.charCodeAt(i)) | 0;
     return h;
   }
   function addDocTok(tokArr, di, tok) {
@@ -233,34 +242,92 @@
       }
     }
   }
-  function scanLatin(s, d, tokArr, di, tokenDocs) {
+  let activePlusDocs = null;
+  let activeAutoTagDocs = null;
+  function scanField(s, d, tokArr, di, tokenDocs, han1Docs, han2Docs, doTokens, doHan) {
     const len = s.length;
+    const last = len - 1;
     let start = -1;
     let h = 0;
     let cur = null;
+    let foundHan = false;
+    let foundPlus = false;
     for (let i = 0; i < len; i++) {
       const code = s.charCodeAt(i);
-      if (code < 128 && IS_LATIN[code] !== 0) {
-        if (start < 0) { start = i; h = code; }
-        else h = (Math.imul(h, 31) + code) | 0;
-      } else if (start >= 0) {
-        const entry = TOK_TABLE[h & 8191];
-        if (entry !== null) {
-          let tok, list;
-          if (entry !== TOK_COLLISION) {
-            if (i - start === entry.len && s.startsWith(entry.tok, start)) { tok = entry.tok; list = entry.list; }
-          } else {
-            tok = s.slice(start, i);
-            list = tokenDocs.get(tok);
+      if (code < 128) {
+        if (doTokens) {
+          if (IS_LATIN[code] !== 0) {
+            if (code === 43) foundPlus = true;
+            if (start < 0) { start = i; h = code; }
+            else h = ((h << 5) - h + code) | 0;
+          } else if (start >= 0) {
+            const entry = TOK_TABLE[h & 8191];
+            if (entry !== null) {
+              let tok, list;
+              if (entry !== TOK_COLLISION) {
+                if (i - start === entry.len && s.charCodeAt(start) === entry.c0 && s.startsWith(entry.tok, start)) { tok = entry.tok; list = entry.list; }
+              } else {
+                tok = s.slice(start, i);
+                list = tokenDocs.get(tok);
+              }
+              if (list !== undefined) {
+                if (cur === null) cur = tok;
+                else if (typeof cur === 'string') { if (cur !== tok) { const st = new Set(); st.add(cur); st.add(tok); cur = st; } }
+                else cur.add(tok);
+                if (list[list.length - 1] !== d) list.push(d);
+              }
+            }
+            start = -1;
           }
-          if (list !== undefined) {
-            if (cur === null) cur = tok;
-            else if (typeof cur === 'string') { if (cur !== tok) { const st = new Set(); st.add(cur); st.add(tok); cur = st; } }
-            else cur.add(tok);
-            if (list[list.length - 1] !== d) list.push(d);
+        } else if (code === 43) {
+          foundPlus = true;
+        }
+      } else {
+        if (start >= 0) {
+          const entry = TOK_TABLE[h & 8191];
+          if (entry !== null) {
+            let tok, list;
+            if (entry !== TOK_COLLISION) {
+              if (i - start === entry.len && s.charCodeAt(start) === entry.c0 && s.startsWith(entry.tok, start)) { tok = entry.tok; list = entry.list; }
+            } else {
+              tok = s.slice(start, i);
+              list = tokenDocs.get(tok);
+            }
+            if (list !== undefined) {
+              if (cur === null) cur = tok;
+              else if (typeof cur === 'string') { if (cur !== tok) { const st = new Set(); st.add(cur); st.add(tok); cur = st; } }
+              else cur.add(tok);
+              if (list[list.length - 1] !== d) list.push(d);
+            }
+          }
+          start = -1;
+        }
+        if (doHan) {
+          if (!foundHan && code >= 0x3400 && code <= 0x9fff) foundHan = true;
+          const fl = HAN_FLAGS[code];
+          if ((fl & 3) !== 0) {
+            if ((fl & 1) !== 0) {
+              const list = han1Docs.get(code);
+              if (list[list.length - 1] !== d) list.push(d);
+            }
+            if ((fl & 2) !== 0 && i < last) {
+              const c1 = s.charCodeAt(i + 1);
+              if ((HAN_FLAGS[c1] & 4) !== 0) {
+                const key = (code << 16) | c1;
+                const entry = HAN2_TABLE[imul(key, 2654435761) >>> 20];
+                if (entry !== null) {
+                  let list;
+                  if (entry !== TOK_COLLISION) {
+                    if (entry.key === key) list = entry.list;
+                  } else {
+                    list = han2Docs.get(key);
+                  }
+                  if (list !== undefined && list[list.length - 1] !== d) list.push(d);
+                }
+              }
+            }
           }
         }
-        start = -1;
       }
     }
     if (start >= 0) {
@@ -268,7 +335,7 @@
       if (entry !== null) {
         let tok, list;
         if (entry !== TOK_COLLISION) {
-          if (len - start === entry.len && s.startsWith(entry.tok, start)) { tok = entry.tok; list = entry.list; }
+          if (len - start === entry.len && s.charCodeAt(start) === entry.c0 && s.startsWith(entry.tok, start)) { tok = entry.tok; list = entry.list; }
         } else {
           tok = s.slice(start);
           list = tokenDocs.get(tok);
@@ -282,36 +349,8 @@
       }
     }
     if (cur !== null) tokArr[di] = cur;
-  }
-  function scanHan(s, d, han1Docs, han2Docs) {
-    const len = s.length;
-    const last = len - 1;
-    for (let i = 0; i < len; i++) {
-      const code = s.charCodeAt(i);
-      const fl = HAN_FLAGS[code];
-      if ((fl & 3) !== 0) {
-        if ((fl & 1) !== 0) {
-          const list = han1Docs.get(code);
-          if (list[list.length - 1] !== d) list.push(d);
-        }
-        if ((fl & 2) !== 0 && i < last) {
-          const c1 = s.charCodeAt(i + 1);
-          if ((HAN_FLAGS[c1] & 4) !== 0) {
-            const key = (code << 16) | c1;
-            const entry = HAN2_TABLE[Math.imul(key, 2654435761) >>> 20];
-            if (entry !== null) {
-              let list;
-              if (entry !== TOK_COLLISION) {
-                if (entry.key === key) list = entry.list;
-              } else {
-                list = han2Docs.get(key);
-              }
-              if (list !== undefined && list[list.length - 1] !== d) list.push(d);
-            }
-          }
-        }
-      }
-    }
+    if (foundPlus && activePlusDocs !== null && activePlusDocs[activePlusDocs.length - 1] !== d) activePlusDocs.push(d);
+    return foundHan;
   }
   let activeHitCtx = null;
   function latinHit(field, set, alias, meta) {
@@ -399,7 +438,7 @@
         let info = tagInfo.get(rawTag);
         if (info === undefined) {
           const nt = norm(rawTag);
-          info = { raw: rawTag, norm: nt, count: 1, toks: latinTokens(nt), singleSet: new Set([nt]), needToks: null, hasHan: false, hanLists: null };
+          info = { raw: rawTag, norm: nt, count: 1, toks: latinTokens(nt), singleSet: new Set([nt]), needToks: null, needTokLists: null, tagList: null, autoDocs: null, hasHan: false, hanLists: null, hasPlus: nt.indexOf('+') !== -1 };
           tagInfo.set(rawTag, info);
         } else {
           info.count++;
@@ -415,7 +454,7 @@
           let info = tagInfo.get(rawTag);
           if (info === undefined) {
             const nt = norm(rawTag);
-            info = { raw: rawTag, norm: nt, count: 1, toks: latinTokens(nt), singleSet: new Set([nt]), needToks: null, hasHan: false, hanLists: null };
+            info = { raw: rawTag, norm: nt, count: 1, toks: latinTokens(nt), singleSet: new Set([nt]), needToks: null, needTokLists: null, tagList: null, autoDocs: null, hasHan: false, hanLists: null, hasPlus: nt.indexOf('+') !== -1 };
             tagInfo.set(rawTag, info);
           } else {
             info.count++;
@@ -471,17 +510,18 @@
       const notAutoTags = !d.autoTags;
       for (let ti = 0; ti < d.tags.length; ti++) {
         const t = d.tags[ti];
-        const tlist = tagDocs.get(t);
-        if (tlist !== undefined && tlist[tlist.length - 1] !== d) tlist.push(d);
-        if (notAutoTags) {
-          const info = tagInfo.get(t);
-          if (info !== undefined) {
+        const info = tagInfo.get(t);
+        if (info !== undefined) {
+          const tlist = info.tagList;
+          if (tlist !== null && tlist[tlist.length - 1] !== d) tlist.push(d);
+          if (info.hasPlus && activePlusDocs !== null && activePlusDocs[activePlusDocs.length - 1] !== d) activePlusDocs.push(d);
+          if (notAutoTags) {
             const needToks = info.needToks;
             if (needToks !== null) {
+              const needLists = info.needTokLists;
               for (let j = 0; j < needToks.length; j++) {
-                const tok = needToks[j];
-                addDocTok(docTokTags, di, tok);
-                const list = tokenDocs.get(tok);
+                addDocTok(docTokTags, di, needToks[j]);
+                const list = needLists[j];
                 if (list[list.length - 1] !== d) list.push(d);
               }
             }
@@ -495,6 +535,18 @@
                 }
               }
             }
+          } else {
+            const needToks = info.needToks;
+            if (needToks !== null) {
+              for (let j = 0; j < needToks.length; j++) addDocTok(docTokTags, di, needToks[j]);
+            }
+            let alist = info.autoDocs;
+            if (alist === null) {
+              alist = makeObjList();
+              info.autoDocs = alist;
+              if (activeAutoTagDocs !== null) activeAutoTagDocs.set(t, alist);
+            }
+            if (alist[alist.length - 1] !== d) alist.push(d);
           }
         }
       }
@@ -510,13 +562,20 @@
       }
       const lt = d.low.title;
       if (lt.length) {
-        if (hasTokens) scanLatin(lt, d, docTokTitle, di, tokenDocs);
-        if (hasHan && (d.type === 'handbook' ? HAN.test(lt) : titleHasHanArr[di] !== 0)) { mask |= 1; scanHan(lt, d, han1Docs, han2Docs); }
+        const titleDoHan = hasHan && (d.type === 'handbook' || titleHasHanArr[di] !== 0);
+        if (hasTokens || titleDoHan) {
+          if (scanField(lt, d, docTokTitle, di, tokenDocs, han1Docs, han2Docs, hasTokens, titleDoHan)) mask |= 1;
+        } else if (lt.indexOf('+') !== -1 && activePlusDocs !== null && activePlusDocs[activePlusDocs.length - 1] !== d) {
+          activePlusDocs.push(d);
+        }
       }
       const lb = d.low.body;
       if (lb.length) {
-        if (hasTokens) scanLatin(lb, d, docTokBody, di, tokenDocs);
-        if (hasHan && HAN.test(lb)) { mask |= 4; scanHan(lb, d, han1Docs, han2Docs); }
+        if (hasTokens || hasHan) {
+          if (scanField(lb, d, docTokBody, di, tokenDocs, han1Docs, han2Docs, hasTokens, hasHan)) mask |= 4;
+        } else if (lb.indexOf('+') !== -1 && activePlusDocs !== null && activePlusDocs[activePlusDocs.length - 1] !== d) {
+          activePlusDocs.push(d);
+        }
       }
       docHanMask[di] = mask;
     }
@@ -781,10 +840,22 @@
       const han = HAN.test(alias);
       if (han) {
         const len = alias.length;
-        const han1 = len === 1;
-        const hanKey = han1 ? alias.charCodeAt(0) : ((alias.charCodeAt(0) << 16) | alias.charCodeAt(1));
-        const hanKey2 = len >= 3 ? ((alias.charCodeAt(len - 2) << 16) | alias.charCodeAt(len - 1)) : 0;
-        meta = { han: true, han1, hanKey, hanKey2, toks: null, simple: false, re: null };
+        // Anchor Han n-gram keys at non-ASCII (Han) positions so ASCII scanning never touches HAN_FLAGS.
+        let p0 = -1;
+        for (let i = 0; i < len; i++) {
+          const c = alias.charCodeAt(i);
+          if (c >= 0x3400 && c <= 0x9fff) { p0 = i; break; }
+        }
+        if (p0 === len - 1) {
+          meta = { han: true, han1: true, hanKey: alias.charCodeAt(p0), hanKey2: 0, toks: null, simple: false, re: null };
+        } else {
+          const hanKey = (alias.charCodeAt(p0) << 16) | alias.charCodeAt(p0 + 1);
+          let hanKey2 = 0;
+          if (len - p0 >= 3 && alias.charCodeAt(len - 2) >= 128) {
+            hanKey2 = (alias.charCodeAt(len - 2) << 16) | alias.charCodeAt(len - 1);
+          }
+          meta = { han: true, han1: false, hanKey, hanKey2, toks: null, simple: false, re: null };
+        }
       } else {
         const rawToks = latinTokens(alias);
         const simple = rawToks.length === 1 && rawToks[0] === alias;
@@ -811,7 +882,7 @@
       if (han2Docs.has(key)) return;
       const list = makeObjList();
       han2Docs.set(key, list);
-      const slot = Math.imul(key, 2654435761) >>> 20;
+      const slot = imul(key, 2654435761) >>> 20;
       if (HAN2_TABLE[slot] === null) {
         HAN2_TABLE[slot] = { key, list };
         touchedHan2Slots.push(slot);
@@ -825,6 +896,9 @@
     const docTokTitle = new Array(docs.length).fill(null);
     const docTokTags = new Array(docs.length).fill(null);
     const docTokBody = new Array(docs.length).fill(null);
+    const plusDocs = makeObjList();
+    const autoTagDocs = new Map();
+    let hasHan = false;
     try {
       for (let ei = 0; ei < entities.length; ei++) {
         const ent = entities[ei];
@@ -849,16 +923,16 @@
               hasHan1 = true;
             } else {
               registerHan2(meta.hanKey);
-              const c0 = a.charCodeAt(0);
-              const c1 = a.charCodeAt(1);
+              const c0 = meta.hanKey >>> 16;
+              const c1 = meta.hanKey & 0xffff;
               if (HAN_FLAGS[c0] === 0) touchedHanCodes.push(c0);
               HAN_FLAGS[c0] |= 2;
               if (HAN_FLAGS[c1] === 0) touchedHanCodes.push(c1);
               HAN_FLAGS[c1] |= 4;
               if (meta.hanKey2) {
                 registerHan2(meta.hanKey2);
-                const c2 = a.charCodeAt(a.length - 2);
-                const c3 = a.charCodeAt(a.length - 1);
+                const c2 = meta.hanKey2 >>> 16;
+                const c3 = meta.hanKey2 & 0xffff;
                 if (HAN_FLAGS[c2] === 0) touchedHanCodes.push(c2);
                 HAN_FLAGS[c2] |= 2;
                 if (HAN_FLAGS[c3] === 0) touchedHanCodes.push(c3);
@@ -877,7 +951,7 @@
                 hasTokens = true;
                 const slot = hashTok(tok) & 8191;
                 if (TOK_TABLE[slot] === null) {
-                  TOK_TABLE[slot] = { tok, len: tok.length, list: tlist };
+                  TOK_TABLE[slot] = { tok, len: tok.length, c0: tok.charCodeAt(0), list: tlist };
                   touchedSlots.push(slot);
                 } else {
                   TOK_TABLE[slot] = TOK_COLLISION;
@@ -888,18 +962,22 @@
           }
         }
       }
-      const hasHan = hasHan1 || hasHan2;
+      hasHan = hasHan1 || hasHan2;
       const hasNormTag = normTagDocs.size > 0;
       for (const info of tagInfo.values()) {
+        info.tagList = tagDocs.get(info.raw) || null;
         const toks = info.toks;
         let filtered = null;
+        let filteredLists = null;
         for (let i = 0; i < toks.length; i++) {
-          if (tokenDocs.has(toks[i])) {
-            if (!filtered) filtered = [toks[i]];
-            else filtered.push(toks[i]);
+          const list = tokenDocs.get(toks[i]);
+          if (list !== undefined) {
+            if (!filtered) { filtered = [toks[i]]; filteredLists = [list]; }
+            else { filtered.push(toks[i]); filteredLists.push(list); }
           }
         }
         info.needToks = filtered;
+        info.needTokLists = filteredLists;
         if (hasHan) {
           const nt = info.norm;
           if (nt && HAN.test(nt)) {
@@ -926,10 +1004,14 @@
           }
         }
       }
+      activePlusDocs = plusDocs;
+      activeAutoTagDocs = autoTagDocs;
       indexDocs(docs, titleHasHanArr, tagInfo, tagDocs, catDocs, normTagDocs, tokenDocs, han1Docs, han2Docs, docHanMask, docTokTitle, docTokTags, docTokBody, hasTokens, hasHan, hasNormTag);
       activeHitCtx = { aliasMeta, getAliasMeta, docTokTitle, docTokTags, docTokBody, casedRe };
       matchEntities(entities, docs, entAliases, entMetas, tagDocs, catDocs, normTagDocs, tokenDocs, han1Docs, han2Docs, docHanMask, docTokTitle, docTokTags, docTokBody);
     } finally {
+      activePlusDocs = null;
+      activeAutoTagDocs = null;
       activeHitCtx = null;
       for (let i = 0; i < touchedHanCodes.length; i++) HAN_FLAGS[touchedHanCodes[i]] = 0;
       for (let i = 0; i < touchedHan2Slots.length; i++) HAN2_TABLE[touchedHan2Slots[i]] = null;
@@ -946,22 +1028,37 @@
       if (a === b || !a.W || !b.W) return 0;
       const [small, big] = a.docs.size < b.docs.size ? [a, b] : [b, a];
       let co = 0;
-      for (const [i, w] of small.docs) { const v = big.docs.get(i); if (v) co += Math.min(w, v); }
-      return co / Math.sqrt(a.W * b.W);
+      for (const [i, w] of small.docs) { const v = big.docs.get(i); if (v) co += min(w, v); }
+      return co / sqrt(a.W * b.W);
     }
+    const relCo = new Float64Array(entities.length);
+    const relSeen = new Int32Array(entities.length);
+    let relStamp = 0;
     function related(center, docSet, limit, exclude = new Set()) {
-      const co = new Map();
-      for (const [i, w] of docSet) for (const [k, v] of docs[i].ents) {
-        if (k === center?.idx) continue;
-        co.set(k, (co.get(k) || 0) + Math.min(w, v));
+      if (++relStamp >= 0x7fffffff) { relSeen.fill(0); relStamp = 1; }
+      const stamp = relStamp;
+      const touched = [];
+      const centerIdx = center ? center.idx : -1;
+      let W = 0;
+      for (const [i, w] of docSet) {
+        W += w;
+        for (const [k, v] of docs[i].ents) {
+          if (k === centerIdx) continue;
+          const inc = w < v ? w : v;
+          if (relSeen[k] !== stamp) { relSeen[k] = stamp; relCo[k] = inc; touched.push(k); }
+          else relCo[k] += inc;
+        }
       }
-      let W = 0; for (const [, w] of docSet) W += w;
       const minCo = docSet.size <= 3 ? 1 : 2;
+      const wBase = W > 1 ? W : 1;
       const out = [];
-      for (const [k, c] of co) {
+      for (let ti = 0; ti < touched.length; ti++) {
+        const k = touched[ti];
+        const c = relCo[k];
+        if (c < minCo || exclude.has(k)) continue;
         const e = entities[k];
-        if (c < minCo || exclude.has(k) || (center && twins(center, e))) continue;
-        let score = c / Math.sqrt(Math.max(1, W) * e.W);
+        if (center && twins(center, e)) continue;
+        let score = c / sqrt(wBase * e.W);
         if (e.broad) score *= 0.35;
         if (score > 0.02) out.push({ entity: e, score, co: c });
       }
@@ -979,32 +1076,221 @@
     // A word the term table knows is matched as a word: "rag" (RAG) must not hit "fragment" or "average".
     // Other Latin text of three letters or more may still be part of a word ("multiwf" finds Multiwfn).
     const termWords = new Set((terms?.groups || []).flat());
+    const SHORT_ALNUM_RE = /^[a-z0-9]{1,4}$/;
+    const searchTermCache = new Map();
+    function getSearchTerm(t) {
+      let st = searchTermCache.get(t);
+      if (st !== undefined) return st;
+      const meta = getAliasMeta(t);
+      if (meta.han) {
+        const hasIdx = meta.han1 ? han1Docs.has(meta.hanKey) : han2Docs.has(meta.hanKey);
+        st = { t, meta, kind: 0, indexed: hasIdx, re: null, autoLists: null };
+      } else {
+        const isShortTermWord = t.length >= 3 && termWords.has(t) && !!terms?.has && SHORT_ALNUM_RE.test(t);
+        if (t.length >= 3 && !isShortTermWord) {
+          // For >=3-char Latin terms that allow substring matching, latinHit || includes(t) === includes(t).
+          st = { t, meta, kind: 1, indexed: false, re: null, autoLists: null };
+        } else if (isShortTermWord) {
+          const toks = meta.toks;
+          const allIndexed = toks.length > 0 && toks.every((tok) => tokenDocs.has(tok));
+          st = { t, meta, kind: 2, indexed: allIndexed, re: null, autoLists: null };
+        } else {
+          // <3-char Latin term: exact token match only (no substring fallback).
+          const toks = meta.toks;
+          const allIndexed = toks.length > 0 && toks.every((tok) => tokenDocs.has(tok));
+          const re = (!allIndexed && meta.simple) ? new RegExp(`(^|[^a-z0-9+])${reEscape(t)}($|[^a-z0-9+])`) : null;
+          st = { t, meta, kind: 3, indexed: allIndexed, re, autoLists: null };
+        }
+      }
+      if (st.indexed && autoTagDocs.size > 0) {
+        const lists = [];
+        for (const [rawTag, alist] of autoTagDocs) {
+          const info = tagInfo.get(rawTag);
+          if (!info) continue;
+          const nt = info.norm;
+          if (!nt) continue;
+          if (st.kind === 0) {
+            if (nt.includes(t)) lists.push(alist);
+          } else {
+            if (nt.includes(t)) lists.push(alist);
+          }
+        }
+        if (lists.length) st.autoLists = lists;
+      }
+      searchTermCache.set(t, st);
+      return st;
+    }
+    function matchField(d, st, fieldIdx) {
+      const low = fieldIdx === 0 ? d.low.title : fieldIdx === 1 ? d.low.tags : d.low.body;
+      if (!low.length) return false;
+      const kind = st.kind;
+      if (kind === 0) {
+        if (hasHan && !(fieldIdx === 1 && d.autoTags) && (docHanMask[d.i] & (1 << fieldIdx)) === 0) return false;
+        return low.includes(st.t);
+      }
+      if (kind === 1) return low.includes(st.t);
+      const tokArr = fieldIdx === 0 ? docTokTitle : fieldIdx === 1 ? docTokTags : docTokBody;
+      const tokSet = tokArr[d.i];
+      if (kind === 2) {
+        if (tokSet !== null && latinHit(low, tokSet, st.t, st.meta)) return true;
+        return low.includes(st.t) && terms.has(low, st.t);
+      }
+      // kind === 3 (<3-char Latin)
+      if (st.indexed) return tokSet !== null && latinHit(low, tokSet, st.t, st.meta);
+      if (!st.meta.toks.length || !low.includes(st.t)) return false;
+      if (st.re !== null) return st.re.test(low);
+      return latinHit(low, addLatinTokens(low, new Set()), st.t, st.meta);
+    }
+    function fieldScoreTerm(d, st) {
+      if (matchField(d, st, 0)) return 6;
+      if (matchField(d, st, 1)) return 4;
+      if (matchField(d, st, 2)) return d.type === 'handbook' ? 1 : 1.5;
+      return 0;
+    }
     function fieldScore(d, t) {
-      const latin = !HAN.test(t);
-      const inside = (f) => t.length >= 3 && (termWords.has(t) && terms.has ? terms.has(d.low[f], t) : d.low[f].includes(t));
-      const inField = (f) => latin ? latinHit(d.low[f], d.tok[f], t, getAliasMeta(t)) || inside(f) : d.low[f].includes(t);
-      return inField('title') ? 6 : inField('tags') ? 4 : inField('body') ? (d.type === 'handbook' ? 1 : 1.5) : 0;
+      return fieldScoreTerm(d, getSearchTerm(t));
+    }
+    const candSeen = new Int32Array(docs.length);
+    let candStamp = 0;
+    function addListToCand(list, cands, stamp) {
+      for (let i = 0; i < list.length; i++) {
+        const d = list[i];
+        if (candSeen[d.i] !== stamp) { candSeen[d.i] = stamp; cands.push(d); }
+      }
+    }
+    function gatherTermCandidates(st, cands, stamp) {
+      const meta = st.meta;
+      if (st.kind === 0) {
+        if (st.indexed) {
+          if (meta.han1) {
+            const list = han1Docs.get(meta.hanKey);
+            if (list && list.length) addListToCand(list, cands, stamp);
+          } else {
+            const l1 = han2Docs.get(meta.hanKey);
+            if (l1 && l1.length) {
+              if (meta.hanKey2) {
+                const l2 = han2Docs.get(meta.hanKey2);
+                if (l2) {
+                  if (l2.length) intersectIntoPool(l1, l2, candSeen, stamp, cands);
+                } else {
+                  addListToCand(l1, cands, stamp);
+                }
+              } else {
+                addListToCand(l1, cands, stamp);
+              }
+            }
+          }
+          if (st.autoLists !== null) for (let ai = 0; ai < st.autoLists.length; ai++) addListToCand(st.autoLists[ai], cands, stamp);
+          return;
+        }
+        const t = st.t;
+        for (let i = 0; i < docs.length; i++) {
+          if (candSeen[i] === stamp) continue;
+          const d = docs[i];
+          if (hasHan && docHanMask[i] === 0 && !d.autoTags) continue;
+          const low = d.low;
+          if (low.title.includes(t) || low.tags.includes(t) || low.body.includes(t)) {
+            candSeen[i] = stamp;
+            cands.push(d);
+          }
+        }
+        return;
+      }
+      if (st.kind === 1) {
+        const t = st.t;
+        for (let i = 0; i < docs.length; i++) {
+          if (candSeen[i] === stamp) continue;
+          const d = docs[i];
+          const low = d.low;
+          if (low.title.includes(t) || low.tags.includes(t) || low.body.includes(t)) {
+            candSeen[i] = stamp;
+            cands.push(d);
+          }
+        }
+        return;
+      }
+      if (st.indexed) {
+        const toks = meta.toks;
+        if (toks.length === 1) {
+          const list = tokenDocs.get(toks[0]);
+          if (list && list.length) addListToCand(list, cands, stamp);
+        } else if (toks.length === 2) {
+          const l1 = tokenDocs.get(toks[0]);
+          const l2 = tokenDocs.get(toks[1]);
+          if (l1 && l1.length && l2 && l2.length) intersectIntoPool(l1, l2, candSeen, stamp, cands);
+        } else if (toks.length > 2) {
+          let best1 = null, best2 = null;
+          for (let ti = 0; ti < toks.length; ti++) {
+            const list = tokenDocs.get(toks[ti]);
+            if (!list || !list.length) { best1 = null; break; }
+            if (!best1 || list.length < best1.length) { best2 = best1; best1 = list; }
+            else if (!best2 || list.length < best2.length) { best2 = list; }
+          }
+          if (best1 && best2) intersectIntoPool(best1, best2, candSeen, stamp, cands);
+        }
+        if (st.kind === 2 && plusDocs.length) addListToCand(plusDocs, cands, stamp);
+        if (st.autoLists !== null) for (let ai = 0; ai < st.autoLists.length; ai++) addListToCand(st.autoLists[ai], cands, stamp);
+        return;
+      }
+      const t = st.t;
+      if (!meta.toks.length) return;
+      for (let i = 0; i < docs.length; i++) {
+        if (candSeen[i] === stamp) continue;
+        const d = docs[i];
+        const low = d.low;
+        if (low.title.includes(t) || low.tags.includes(t) || low.body.includes(t)) {
+          candSeen[i] = stamp;
+          cands.push(d);
+        }
+      }
     }
     function textSearch(q) {
       const parts = expand(q);
       if (!parts.length) return [];
       const whole = norm(q);
+      const compiled = parts.map((p) => ({
+        t: getSearchTerm(p.t),
+        syn: p.syn.map(getSearchTerm),
+      }));
+      if (++candStamp >= 0x7fffffff) { candSeen.fill(0); candStamp = 1; }
+      const stamp = candStamp;
+      const cands = [];
+      for (let pi = 0; pi < compiled.length; pi++) {
+        const p = compiled[pi];
+        gatherTermCandidates(p.t, cands, stamp);
+        for (let si = 0; si < p.syn.length; si++) gatherTermCandidates(p.syn[si], cands, stamp);
+      }
       const scored = [];
-      for (const d of docs) {
+      for (let ci = 0; ci < cands.length; ci++) {
+        const d = cands[ci];
         let total = 0, matched = 0;
-        for (const p of parts) {
-          let s = fieldScore(d, p.t);
-          if (!s) for (const y of p.syn) { s = Math.max(s, fieldScore(d, y) * 0.6); if (s >= 3.6) break; }
+        for (let pi = 0; pi < compiled.length; pi++) {
+          const p = compiled[pi];
+          let s = fieldScoreTerm(d, p.t);
+          if (!s) {
+            for (let si = 0; si < p.syn.length; si++) {
+              const ss = fieldScoreTerm(d, p.syn[si]) * 0.6;
+              if (ss > s) s = ss;
+              if (s >= 3.6) break;
+            }
+          }
           if (s) { matched++; total += s; }
         }
         if (!matched) continue;
         if (whole.length > 1 && d.low.title.includes(whole)) total += 6;
-        scored.push({ doc: d, score: total, all: matched === parts.length });
+        scored.push({ doc: d, score: total, all: matched === compiled.length });
       }
       const all = scored.filter((x) => x.all);
-      return (all.length ? all : scored).sort((a, b) => b.score - a.score || rankDoc(b.doc) - rankDoc(a.doc));
+      return (all.length ? all : scored).sort((a, b) => b.score - a.score || rankDoc(b.doc) - rankDoc(a.doc) || a.doc.i - b.doc.i);
     }
-    const rankDoc = (d) => (TYPE_RANK[d.type] ?? 1) + (d.excerpt ? 0.3 : 0) + (d.date ? Math.min(0.3, Math.max(0, (Date.parse(d.date) - Date.parse('2025-01-01')) / 1e11)) : 0);
+    const docRank = new Float64Array(docs.length).fill(-1);
+    function rankDoc(d) {
+      let r = docRank[d.i];
+      if (r >= 0) return r;
+      r = (TYPE_RANK[d.type] ?? 1) + (d.excerpt ? 0.3 : 0) + (d.date ? min(0.3, max(0, (parseDate(d.date) - DATE_2025) / 1e11)) : 0);
+      docRank[d.i] = r;
+      return r;
+    }
 
     // ---------- resolving a query to an entity ----------
     function suggest(q, limit = 8) {
@@ -1046,6 +1332,10 @@
     }
 
     // ---------- the views ----------
+    const growPrimary = new Int32Array(docs.length);
+    const growFurtherSeen = new Int32Array(docs.length);
+    const growFurtherScore = new Float64Array(docs.length);
+    let growStamp = 0;
     function grow(center, docSet, primary, opts = {}) {
       const firstRing = related(center, docSet, opts.ring1 || 12);
       const shown = new Set([center?.idx, ...firstRing.map((r) => r.entity.idx)].filter((x) => x != null));
@@ -1057,16 +1347,33 @@
         for (const x of next) { shown.add(x.entity.idx); secondRing.push({ ...x, via: r.entity }); }
       }
       // Further reading: entries about the strongest relations that do not mention the centre itself.
-      const inPrimary = new Set(primary.map((p) => p.doc.i));
-      const further = new Map();
-      for (const r of firstRing.slice(0, 6)) {
+      if (++growStamp >= 0x7fffffff) { growPrimary.fill(0); growFurtherSeen.fill(0); growStamp = 1; }
+      const stamp = growStamp;
+      for (let pi = 0; pi < primary.length; pi++) growPrimary[primary[pi].doc.i] = stamp;
+      const furtherIds = [];
+      const topFirst = firstRing.length < 6 ? firstRing.length : 6;
+      for (let ri = 0; ri < topFirst; ri++) {
+        const r = firstRing[ri];
         if (r.entity.broad) continue;
+        const rScore = r.score;
         for (const [i, w] of r.entity.docs) {
-          if (inPrimary.has(i) || docs[i].essay) continue;
-          further.set(i, (further.get(i) || 0) + r.score * w);
+          if (growPrimary[i] === stamp || docs[i].essay) continue;
+          if (growFurtherSeen[i] !== stamp) {
+            growFurtherSeen[i] = stamp;
+            growFurtherScore[i] = rScore * w;
+            furtherIds.push(i);
+          } else {
+            growFurtherScore[i] += rScore * w;
+          }
         }
       }
-      const extended = [...further.entries()].map(([i, s]) => ({ doc: docs[i], score: s })).sort((a, b) => b.score - a.score || rankDoc(b.doc) - rankDoc(a.doc)).slice(0, 12);
+      const extended = new Array(furtherIds.length);
+      for (let fi = 0; fi < furtherIds.length; fi++) {
+        const i = furtherIds[fi];
+        extended[fi] = { doc: docs[i], score: growFurtherScore[i] };
+      }
+      extended.sort((a, b) => b.score - a.score || rankDoc(b.doc) - rankDoc(a.doc));
+      if (extended.length > 12) extended.length = 12;
       return { related: firstRing, second: secondRing, extended };
     }
     function query(q) {
@@ -1078,7 +1385,53 @@
         const primary = [...e.docs.entries()].map(([i, w]) => ({ doc: docs[i], score: w * 2 + rankDoc(docs[i]) + (docs[i] === e.item ? 10 : 0) + (docs[i].tags.some((t) => norm(t) === e.key) ? 1.5 : 0) }));
         // Entries that mention the query in a form the alias table does not know still belong here.
         const seenDocs = new Set(primary.map((p) => p.doc.i));
-        if (!r.corrected) for (const x of textSearch(text)) if (!seenDocs.has(x.doc.i) && x.score >= 6) primary.push({ doc: x.doc, score: x.score / 2 });
+        if (!r.corrected) {
+          const parts = expand(text);
+          if (parts.length === 1) {
+            const whole = norm(text);
+            const p0 = parts[0];
+            const st0 = getSearchTerm(p0.t);
+            // If a Han alias of this entity already matches the whole query, every title match is already in e.docs.
+            if (!(st0.kind === 0 && e.aliases.has(p0.t) && whole === p0.t)) {
+              const synSt = p0.syn.length ? p0.syn.map(getSearchTerm) : null;
+              const wholeGt1 = whole.length > 1;
+              const sameAsWhole = whole === p0.t;
+              const supp = [];
+              for (let di = 0; di < docs.length; di++) {
+                if (seenDocs.has(di)) continue;
+                const d = docs[di];
+                const lt = d.low.title;
+                if (!lt.length) continue;
+                let wholeInTitle, tInTitle;
+                if (sameAsWhole) {
+                  const inc = lt.includes(whole);
+                  if (!inc) continue;
+                  wholeInTitle = wholeGt1;
+                  tInTitle = st0.kind <= 1 ? true : matchField(d, st0, 0);
+                } else {
+                  wholeInTitle = wholeGt1 && lt.includes(whole);
+                  tInTitle = matchField(d, st0, 0);
+                  if (!tInTitle && !wholeInTitle) continue;
+                }
+                let s = tInTitle ? 6 : fieldScoreTerm(d, st0);
+                if (!s && synSt !== null) {
+                  for (let si = 0; si < synSt.length; si++) {
+                    const ss = fieldScoreTerm(d, synSt[si]) * 0.6;
+                    if (ss > s) s = ss;
+                    if (s >= 3.6) break;
+                  }
+                }
+                if (!s) continue;
+                const total = s + (wholeInTitle ? 6 : 0);
+                if (total >= 6) supp.push({ doc: d, score: total / 2 });
+              }
+              if (supp.length > 1) supp.sort((a, b) => b.score - a.score || rankDoc(b.doc) - rankDoc(a.doc) || a.doc.i - b.doc.i);
+              for (let i = 0; i < supp.length; i++) primary.push(supp[i]);
+            }
+          } else if (parts.length > 1) {
+            for (const x of textSearch(text)) if (!seenDocs.has(x.doc.i) && x.score >= 6) primary.push({ doc: x.doc, score: x.score / 2 });
+          }
+        }
         primary.sort((a, b) => b.score - a.score);
         const docSet = new Map(primary.map((p) => [p.doc.i, p.doc.ents.get(e.idx) || 1]));
         const siblings = e.category && (e.kind === 'software' || e.kind === 'database')
