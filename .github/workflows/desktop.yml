@@ -87,10 +87,14 @@ jobs:
             engine=desktop/src-tauri/target/universal-apple-darwin/release/bundle/macos/MolAstria.app/Contents/MacOS/particle-dance
             lipo -archs "$engine" | grep -w arm64 | grep -w x86_64
           fi
-          "$engine" --version | grep -F '0.12.0'
+          "$engine" --version | grep -F '0.14.0'
+          "$engine" deepmd --steps 40 --temperature 300 --out dance-deepmd
+          test -s dance-deepmd/cyclohexane.xyz
+          test -s dance-deepmd/metadata.json
+          test "$(wc -l < dance-deepmd/observables.csv)" -eq 42
           "$engine" run --backend cpu --preset 21 --seed 42 --steps 10 --out-csv dance-smoke.csv
           grep '^10,' dance-smoke.csv
-          node --test tools/dance-test.mjs
+          node --test tools/dance-test.mjs tools/md/deepmd/test.mjs
       - name: Collect installer and update files
         shell: bash
         run: |
@@ -152,12 +156,16 @@ jobs:
           body: |
             MolAstria 桌面版 · Desktop app
 
-            Particle/Dance v0.12.0 · 探索 → Particle/Dance。桌面版内置原生 Studio、材料实验室和 ZAO 面板。离线 HTML 可直接运行 27 套 Rust 模拟。
-            Open Explore → Particle/Dance for 27 Rust presets. Desktop builds also bundle native Studio, Materials Lab and the ZAO panel.
+            打开 [Particle/Dance](https://molastria.com/dance/#dance-dp) 或[分子动力学](https://molastria.com/md/#chm-deepmd) 里的环己烷实验。用本机 CPU 逐步计算受力，旋转模型并导出 XYZ 和 CSV。仅适用于孤立环己烷的椅式附近振动。桌面版内置 Particle/Dance v0.14.0。
+
+            Open Explore → Particle/Dance → DeePMD to run a local cyclohexane trajectory, inspect forces and export XYZ or CSV. The model covers vibrations near an isolated chair. The offline edition also includes the 27 classical presets.
 
             - Windows 10 / 11 (64-bit): `MolAstria-Windows-x64-setup.exe`
             - macOS 11+ (Apple silicon & Intel): `MolAstria-macOS-universal.dmg`
             - Offline single file (any browser): `MolAstria-offline.html`
+
+            Windows 安装包未做 Authenticode 签名，macOS 应用未经 Apple 公证。应用内更新带有 Tauri 签名。
+            Windows installers are unsigned. macOS apps are ad hoc signed and not notarized. In-app updates carry Tauri signatures.
 
             首次打开说明见 https://molastria.com/download/ · First-launch notes: https://molastria.com/download/?lang=en
           files: out/*

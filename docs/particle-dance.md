@@ -8,7 +8,7 @@
 4. 导出 CSV、扩展 XYZ 或 g(r) 数据。CSV 保存最近 10,000 个采样点，图显示最近 250 个。XYZ 保存最近 120 帧且合计最多 100,000 个坐标，10 万粒子基准仅保留末帧。导入扩展 XYZ 后可回放并计算 g(r)，没有原力场和完整状态时不续算，也不推算缺失的热力学量。
 5. Windows x64 和 macOS 通用安装包中的 Studio、材料实验室可打开已应用的 YAML，另起原生会话，网页的速度、轨迹和当前步数不随配置转移。ZAO 页面有两个离线阿司匹林构象，可导出 SDF 和 XYZ。新 SMILES 构象需要原生 ZAO 面板和本地运行的 [ZAO Workbench](https://github.com/FelixJiashengFu/zao-workbench)，嵌入向量另需模型权限和权重。分子坐标是 Å，模拟体系使用约化单位。
 
-6. 在页面顶部打开 [DeePMD · 环己烷](https://molastria.com/dance/#dance-dp)。这是单独运行的 DeepPot-SE 模型，使用 Å、fs 和 eV。调节初始温度会重置这条轨迹。只适用于孤立中性环己烷的椅式附近振动。[模型来源和验证](../tools/md/deepmd/README.md)。
+6. 在页面顶部打开 [DeePMD · 环己烷](https://molastria.com/dance/#dance-dp)。这是单独运行的 DeepPot-SE 模型，使用 Å、fs 和 eV。调节初始温度会重置这条轨迹。只适用于孤立中性环己烷的椅式附近振动。桌面版可在“打开原生窗口”中启动独立 DeePMD 工作区，不传递下方经典模型的 YAML。[模型来源和验证](../tools/md/deepmd/README.md)。
 
 ## Build and verification
 
@@ -26,4 +26,4 @@ deno run --allow-read --allow-write tools/bundle-single.ts
 
 The adapter accepts YAML up to 128 KiB, 32 species, 100,000 particles and Extended XYZ input up to 16 MiB. At most 6,000 points are drawn, while integration and thermodynamic measurements include all particles. Neighbor bonds are drawn from the preset rules up to 1,024 particles. The upstream RDF estimator samples at most 8,000 centers. Browser calculations use the CPU reference engine. GPU compute, full native tools and CLI workflows use the [native release](https://github.com/FelixJiashengFu/particle-rust/releases/latest).
 
-On Windows and macOS, Tauri runs `desktop/stage-dance.mjs` before building or starting dev mode. It verifies pinned SHA-256 hashes before extracting just the executable. On macOS it also builds a universal binary with lipo. For offline builds set `DANCE_ARCHIVES` to the absolute directory containing the original archives. For direct Cargo builds stage both the web assets and binaries first. The Tauri command accepts only the local Dance page, three fixed GUI modes and a bounded configuration. The launch dialog is native. A private temporary YAML file is removed when the child exits normally. Local test packages are not installer updates. Official updater signatures come from the desktop release workflow.
+On Windows and macOS, Tauri runs `desktop/stage-dance.mjs` before building or starting dev mode. It verifies pinned SHA-256 hashes before extracting just the executable. On macOS it also builds a universal binary with lipo. For offline builds set `DANCE_ARCHIVES` to the absolute directory containing the original archives. For direct Cargo builds stage both the web assets and binaries first. The Tauri command accepts only the local Dance page, four fixed GUI modes and a bounded configuration. The launch dialog is native. A private temporary YAML file is removed when the child exits normally. Local test packages are not installer updates. Official updater signatures come from the desktop release workflow.

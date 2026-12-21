@@ -9433,7 +9433,27 @@ check('Particle/Dance: browser worker, parameter sweep, XYZ exchange and standal
   await p.locator('#live').filter({hasText:'Running'}).waitFor();
   await p.click('#play');
   await p.locator('#live').filter({hasText:'Paused'}).waitFor();
+  assert.equal(await p.locator('#native').isVisible(), false);
   await finish(p);
+
+  // Exercise the same fixed command the desktop page sends to its native dialog.
+  const desktop = await open({ init: () => {
+    Object.defineProperty(navigator, 'platform', {value: 'Win32', configurable: true});
+    window.__MOLASTRIA_DESKTOP__ = true;
+    window.__danceCalls = [];
+    window.__TAURI_INTERNALS__ = { invoke: async (cmd, args) => {
+      if (cmd === 'open_dance') { window.__danceCalls.push(args); return true; }
+      return null;
+    }};
+  }});
+  await go(desktop, '/dance/index.html?lang=en');
+  await desktop.locator('#step:enabled').waitFor();
+  await desktop.locator('button[data-panel=deepmd]').click();
+  await desktop.locator('#native-msg').filter({hasText:'Native app started'}).waitFor();
+  assert.deepEqual(await desktop.evaluate(() => window.__danceCalls), [
+    { panel: 'deepmd', english: true, yaml: '' },
+  ]);
+  await finish(desktop);
 
   const tmp = mkdtempSync(join(tmpdir(), 'molastria-dance-'));
   try {

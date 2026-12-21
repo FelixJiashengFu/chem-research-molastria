@@ -15,6 +15,17 @@ pub enum Panel {
     Studio,
     Lab,
     Zao,
+    Deepmd,
+}
+
+impl Panel {
+    fn standalone_flag(&self) -> Option<&'static str> {
+        match self {
+            Self::Zao => Some("--zao"),
+            Self::Deepmd => Some("--deepmd"),
+            Self::Studio | Self::Lab => None,
+        }
+    }
 }
 
 static ACTIVE: AtomicBool = AtomicBool::new(false);
@@ -58,7 +69,7 @@ pub async fn open_dance(
     if window.label() != "main" || !local_page(&window.url().map_err(|e| e.to_string())?) {
         return Err("wrong-page".into());
     }
-    if yaml.len() > 128 * 1024 || (panel != Panel::Zao && yaml.trim().is_empty()) {
+    if yaml.len() > 128 * 1024 || (panel.standalone_flag().is_none() && yaml.trim().is_empty()) {
         return Err("invalid-yaml".into());
     }
     if ACTIVE.swap(true, Ordering::AcqRel) {
@@ -68,9 +79,9 @@ pub async fn open_dance(
     tauri::async_runtime::spawn_blocking(move || {
         let path = program()?;
         let prompt = if english {
-            "Open the bundled Particle/Dance v0.12.0 in a separate window?"
+            "Open the bundled Particle/Dance v0.14.0 in a separate window?"
         } else {
-            "在单独窗口打开内置的 Particle/Dance v0.12.0？"
+            "在单独窗口打开内置的 Particle/Dance v0.14.0？"
         };
         if !window
             .dialog()
@@ -83,8 +94,8 @@ pub async fn open_dance(
         }
         let mut cmd = Command::new(path);
         cmd.args(["gui", "--lang", if english { "en" } else { "zh" }]);
-        let config = if panel == Panel::Zao {
-            cmd.arg("--zao");
+        let config = if let Some(flag) = panel.standalone_flag() {
+            cmd.arg(flag);
             None
         } else {
             if panel == Panel::Lab {
@@ -120,6 +131,16 @@ pub async fn open_dance(
 #[cfg(test)]
 mod tests {
     use super::*;
+    #[test]
+    fn native_modes_use_fixed_arguments() {
+        let panel: Panel = serde_json::from_str(r#""deepmd""#).unwrap();
+        assert_eq!(panel.standalone_flag(), Some("--deepmd"));
+        assert_eq!(Panel::Zao.standalone_flag(), Some("--zao"));
+        assert_eq!(Panel::Studio.standalone_flag(), None);
+        assert_eq!(Panel::Lab.standalone_flag(), None);
+        assert!(serde_json::from_str::<Panel>(r#""--deepmd""#).is_err());
+    }
+
     #[test]
     fn only_local_dance_pages() {
         for s in [

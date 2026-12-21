@@ -1,4 +1,4 @@
-// Stage only the verified v0.12.0 executables. Never extract a release tree or run an install script.
+// Stage only the verified v0.14.0 executables. Never extract a release tree or run an install script.
 // macOS and Windows ship bsdtar (including ZIP support). Set DANCE_ARCHIVES for an offline build.
 import { createHash } from 'node:crypto';
 import { execFileSync } from 'node:child_process';
@@ -7,12 +7,12 @@ import { tmpdir } from 'node:os';
 import { join } from 'node:path';
 import { fileURLToPath } from 'node:url';
 
-const version = 'v0.12.0';
+const version = 'v0.14.0';
 const base = 'https://github.com/FelixJiashengFu/particle-rust/releases/download/' + version + '/';
 const sums = {
-  'macos-aarch64': '1ff90f6b6b6d1b0700f35df52d27dc82ea6e190deb865d5d4025956b22524f71',
-  'macos-x86_64': '7957b2a0da580f868882972f49e9cb43b64aac7174fa16d1a5741f9e776c781e',
-  'windows-x86_64': 'c40dcba526c4a366a52dd3cc042917c1a11df79a3d613957352e61dbb0a15d6f',
+  'macos-aarch64': '2403442e2ce9e2b24bc2050e4a09e8959fa949abdb739282b28c0e7538524244',
+  'macos-x86_64': 'bfa5c382c8401f8780fcb9d4290831a63f14e40289d9f946c18f4445059ae91d',
+  'windows-x86_64': '2931e7688d1ae5f170c29584e60129a0882ab49b5d24bbc3ff24a5b55629f16e',
 };
 const dir = fileURLToPath(new URL('src-tauri/binaries/', import.meta.url));
 const binary = (target) => join(dir, 'particle-dance-' + target);
