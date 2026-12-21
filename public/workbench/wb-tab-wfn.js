@@ -44,9 +44,15 @@
     }
     function drawLevels() {
       if (!mol) { mLev.replaceChildren(); return; }
+      const keepFocus = mLev.contains(document.activeElement);
       const list = (spin) => mol.w.mos.map((m, i) => ({ e: m.e, occ: m.occ, i, spin: m.spin })).filter((o) => o.spin === spin);
       const beta = list('beta');
       mLev.replaceChildren(levels({ alpha: list('alpha'), beta: beta.length ? beta : null, selected: pick, pick: (spin, i) => { pick = { spin, i }; moSel.value = String(i); drawLevels(); } }));
+      if (keepFocus) {
+        const target = (pick && mLev.querySelector(`[role="button"][data-spin="${pick.spin}"][data-index="${pick.i}"]`))
+          || mLev.querySelector('[role="button"][tabindex="0"]');
+        target?.focus({ preventScroll: true });
+      }
     }
     moSel.addEventListener('change', () => { const i = Number(moSel.value); pick = { spin: mol.w.mos[i].spin, i }; drawLevels(); });
     on('molden', (text, name, w) => takeMolden(text, name, w, true));

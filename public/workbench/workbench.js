@@ -474,7 +474,8 @@
     const iw = W - m.l - m.r, ih = H - m.t - m.b;
     const X = (v) => m.l + (spec.reverseX ? (x1 - v) : (v - x0)) / (x1 - x0) * iw;
     const Y = (v) => m.t + ih - (ty(v) - y0) / (y1 - y0) * ih;
-    const svg = sv('svg', { viewBox: `0 0 ${W} ${H}`, role: 'img', 'aria-label': spec.label || `${spec.yLabel || ''} / ${spec.xLabel || ''}` });
+    const chartLabel = spec.label || (spec.yLabel && spec.xLabel ? `${spec.yLabel} / ${spec.xLabel}` : spec.yLabel || spec.xLabel || L('图表', 'Chart'));
+    const svg = sv('svg', { viewBox: `0 0 ${W} ${H}`, role: 'img', 'aria-label': chartLabel });
     const cid = `wbclip${++uid}`;
     const defs = sv('defs'); const cp = sv('clipPath', { id: cid }); cp.append(sv('rect', { x: m.l, y: m.t, width: iw, height: ih })); defs.append(cp); svg.append(defs);
     const xt = niceTicks(x0, x1, spec.xTicks || 7);
@@ -514,37 +515,99 @@
       g.append(sv('text', { class: 'mkt', x: mk.px + 4, y: m.t + 12 + r * 13 }, mk.text));
     }
     if (spec.highlight) { const s = series[spec.highlight.s || 0], i = spec.highlight.i; if (s && Number.isFinite(s.y[i])) g.append(sv('circle', { class: 'hl', cx: X(s.x[i]), cy: Y(s.y[i]), r: 6 })); }
+    const focusPt = sv('circle', { class: 'wb-focus-pt', r: 6, hidden: '' });
+    g.append(focusPt);
     svg.append(g);
     const tip = h('div', { class: 'wb-tip', role: 'tooltip', hidden: true });
+    const live = h('div', { class: 'sr-only', 'aria-live': 'polite', 'aria-atomic': 'true' });
     const ps = series[spec.pick || 0];
-    let lastIndex = -1, dismissedIndex = -1;
+    const navIndices = [];
+    ps.x.forEach((x, i) => { if (Number.isFinite(x) && Number.isFinite(ty(ps.y[i]))) navIndices.push(i); });
+    navIndices.sort((a, b) => X(ps.x[a]) - X(ps.x[b]));
+    const tipText = (i) => (spec.tip ? spec.tip(i) : `${ps.x[i].toPrecision(5)}, ${ps.y[i].toPrecision(5)}`);
+    let lastIndex = -1, dismissedIndex = -1, activeIndex = -1, pointerFocus = false;
     const hideTip = (dismiss = false) => {
       tip.hidden = true;
       dismissedIndex = dismiss ? lastIndex : -1;
       if (activeTipHide === dismissTip) activeTipHide = null;
     };
     const dismissTip = () => hideTip(true);
+    const showPoint = (i, { announce = false, marker = false } = {}) => {
+      if (i < 0 || !Number.isFinite(ps.x[i]) || !Number.isFinite(ty(ps.y[i]))) return;
+      const text = tipText(i);
+      const px = X(ps.x[i]), py = Y(ps.y[i]);
+      lastIndex = i;
+      dismissedIndex = -1;
+      tip.hidden = false;
+      tip.textContent = text;
+      tip.style.left = `${(px / W) * 100}%`;
+      tip.style.top = `${(py / H) * 100}%`;
+      if (marker) {
+        focusPt.setAttribute('cx', px);
+        focusPt.setAttribute('cy', py);
+        focusPt.removeAttribute('hidden');
+      }
+      if (announce) live.textContent = text;
+      if (activeTipHide && activeTipHide !== dismissTip) activeTipHide();
+      activeTipHide = dismissTip;
+    };
     const nearest = (e) => {
       const r = svg.getBoundingClientRect(), px = (e.clientX - r.left) / r.width * W;
       let best = -1, bd = Infinity;
       ps.x.forEach((x, i) => { const d = Math.abs(X(x) - px); if (d < bd && Number.isFinite(ps.y[i])) { bd = d; best = i; } });
       return best;
     };
+    if (navIndices.length) {
+      svg.setAttribute('tabindex', '0');
+      const hiIdx = spec.highlight && (spec.highlight.s || 0) === (spec.pick || 0) && navIndices.includes(spec.highlight.i) ? spec.highlight.i : -1;
+      const stride = navIndices.length > 1 ? Math.max(1, Math.min(navIndices.length - 1, Math.max(5, Math.round(navIndices.length / 20)))) : 1;
+      svg.addEventListener('pointerdown', () => { pointerFocus = true; });
+      svg.addEventListener('focus', () => {
+        if (pointerFocus) { pointerFocus = false; return; }
+        activeIndex = activeIndex >= 0 && navIndices.includes(activeIndex) ? activeIndex : hiIdx >= 0 ? hiIdx : navIndices[0];
+        showPoint(activeIndex, { announce: true, marker: true });
+      });
+      svg.addEventListener('blur', () => {
+        focusPt.setAttribute('hidden', '');
+        hideTip(false);
+      });
+      svg.addEventListener('keydown', (e) => {
+        const curPos = activeIndex >= 0 ? navIndices.indexOf(activeIndex) : (hiIdx >= 0 ? navIndices.indexOf(hiIdx) : 0);
+        const pos = curPos >= 0 ? curPos : 0;
+        let nextPos = -1;
+        if (e.key === 'ArrowRight') nextPos = Math.min(navIndices.length - 1, pos + 1);
+        else if (e.key === 'ArrowLeft') nextPos = Math.max(0, pos - 1);
+        else if (e.key === 'Home') nextPos = 0;
+        else if (e.key === 'End') nextPos = navIndices.length - 1;
+        else if (e.key === 'PageUp') nextPos = Math.min(navIndices.length - 1, pos + stride);
+        else if (e.key === 'PageDown') nextPos = Math.max(0, pos - stride);
+        else if (e.key === 'Escape') {
+          e.preventDefault();
+          hideTip(true);
+          return;
+        } else if ((e.key === 'Enter' || e.key === ' ') && spec.onPick) {
+          e.preventDefault();
+          activeIndex = navIndices[pos];
+          showPoint(activeIndex, { announce: true, marker: true });
+          spec.onPick(activeIndex);
+          return;
+        } else {
+          return;
+        }
+        e.preventDefault();
+        activeIndex = navIndices[nextPos];
+        showPoint(activeIndex, { announce: true, marker: true });
+      });
+    }
     svg.addEventListener('pointermove', (e) => {
       const i = nearest(e);
       if (i < 0) { lastIndex = -1; hideTip(false); return; }
-      lastIndex = i;
-      if (i === dismissedIndex) return;
-      dismissedIndex = -1;
-      tip.hidden = false;
-      tip.textContent = spec.tip ? spec.tip(i) : `${ps.x[i].toPrecision(5)}, ${ps.y[i].toPrecision(5)}`;
-      tip.style.left = `${(X(ps.x[i]) / W) * 100}%`; tip.style.top = `${(Y(ps.y[i]) / H) * 100}%`;
-      if (activeTipHide && activeTipHide !== dismissTip) activeTipHide();
-      activeTipHide = dismissTip;
+      if (i === dismissedIndex) { lastIndex = i; return; }
+      showPoint(i, { announce: false, marker: false });
     });
     svg.addEventListener('pointerleave', () => { lastIndex = -1; hideTip(false); });
-    if (spec.onPick) { svg.style.cursor = 'pointer'; svg.addEventListener('click', (e) => { const i = nearest(e); if (i >= 0) spec.onPick(i); }); }
-    wrap.append(svg, tip);
+    if (spec.onPick) { svg.style.cursor = 'pointer'; svg.addEventListener('click', (e) => { const i = nearest(e); if (i >= 0) { activeIndex = i; spec.onPick(i); } }); }
+    wrap.append(svg, tip, live);
     return wrap;
   }
   /** 曲线 → CSV。cols: [[表头, 数组]]。 */
@@ -560,32 +623,63 @@
       return { spin, list: s.slice(Math.max(0, ho - span), Math.min(s.length, ho + span + 2)), homo: s[ho], lumo: s[ho + 1] };
     });
     const all = win.flatMap((w) => w.list.map((o) => o.e * C.HARTREE_EV));
-    const lo = Math.min(...all), hi = Math.max(...all), pad = (hi - lo || 1) * 0.06;
+    const lo = all.length ? Math.min(...all) : -1, hi = all.length ? Math.max(...all) : 1, pad = (hi - lo || 1) * 0.06;
     const Y = (e) => m.t + (H - m.t - m.b) * (1 - (e * C.HARTREE_EV - lo + pad) / (hi - lo + 2 * pad));
-    const svg = sv('svg', { viewBox: `0 0 ${W} ${H}`, role: 'img', 'aria-label': L('轨道能级图', 'Orbital level diagram') });
+    const svg = sv('svg', { viewBox: `0 0 ${W} ${H}`, role: pick ? 'group' : 'img', 'aria-label': L('轨道能级图', 'Orbital level diagram') });
     const cw = W / cols.length;
+    const navCols = [];
+    const allItems = [];
+    let initialItem = null, homoItem = null;
     win.forEach((w, c) => {
       const x0 = c * cw + 60, x1 = (c + 1) * cw - 90;
       if (beta) svg.append(sv('text', { x: (x0 + x1) / 2, y: H - 6, 'text-anchor': 'middle' }, w.spin === 'alpha' ? 'α' : 'β'));
       // 简并的能级并排画
       const groups = [];
       for (const o of w.list) { const g = groups[groups.length - 1]; if (g && Math.abs(g[0].e - o.e) * C.HARTREE_EV < 0.01) g.push(o); else groups.push([o]); }
+      const colGroups = [];
       const labels = [];
-      for (const gr of groups) {
+      groups.forEach((gr, gIdx) => {
         const n = gr.length, gw = (x1 - x0) / n;
+        const navGroup = [];
         gr.forEach((o, k) => {
           const y = Y(o.e), a = x0 + k * gw + 3, b = x0 + (k + 1) * gw - 3;
-          const on = selected && selected.spin === w.spin && selected.i === o.i;
+          const on = !!(selected && selected.spin === w.spin && selected.i === o.i);
+          const tag = o === w.homo ? 'HOMO' : o === w.lumo ? 'LUMO' : '';
+          const eEv = (o.e * C.HARTREE_EV).toFixed(3);
           const ln = sv('line', { class: `lv${o.occ > 0.5 ? ' occ' : ''}${on ? ' on' : ''}`, x1: a, x2: b, y1: y, y2: y });
           const hit = sv('line', { class: 'hit', x1: a, x2: b, y1: y, y2: y });
-          const t = sv('title', {}, `${w.spin} #${o.i + 1}  ${(o.e * C.HARTREE_EV).toFixed(3)} eV  occ ${o.occ}`);
-          hit.append(t);
-          if (pick) for (const el of [ln, hit]) el.addEventListener('click', () => pick(w.spin, o.i));
-          svg.append(ln, hit);
+          const titleText = `${w.spin} #${o.i + 1}${tag ? ` ${tag}` : ''}  ${eEv} eV  occ ${o.occ}`;
+          if (pick) {
+            const spinText = w.spin === 'beta' ? L('β 轨道', 'Beta orbital') : L('α 轨道', 'Alpha orbital');
+            const ariaLabel = `${spinText} #${o.i + 1}${tag ? ` (${tag})` : ''}, ${eEv} eV, ${L('占据数', 'occupation')} ${o.occ}`;
+            const focusBox = sv('rect', { class: 'lv-focus', x: a - 4, y: y - 6, width: Math.max(8, b - a + 8), height: 12, rx: 4 });
+            const item = sv('g', {
+              class: 'lv-item',
+              role: 'button',
+              tabindex: '-1',
+              'aria-pressed': String(on),
+              'aria-label': ariaLabel,
+              'data-spin': w.spin,
+              'data-index': String(o.i),
+            });
+            item.append(sv('title', {}, titleText), focusBox, ln, hit);
+            const entry = { el: item, c, gIdx, k, e: o.e, spin: w.spin, i: o.i };
+            navGroup.push(entry);
+            allItems.push(entry);
+            if (on) initialItem = entry;
+            if (c === 0 && o === w.homo) homoItem = entry;
+            item.addEventListener('click', () => pick(w.spin, o.i));
+            svg.append(item);
+          } else {
+            hit.append(sv('title', {}, titleText));
+            svg.append(ln, hit);
+          }
         });
-        const o = gr[0];
+        colGroups.push(navGroup);
+        const o = gr.find((x) => x === w.homo || x === w.lumo) || gr[0];
         labels.push({ o, y: Y(o.e), tag: o === w.homo ? 'HOMO' : o === w.lumo ? 'LUMO' : '' });
-      }
+      });
+      navCols.push(colGroups);
       // 能量的数字：HOMO、LUMO 一定写，其余的和已经写了的隔不到 11 个单位就不写（悬停仍能看到）
       const kept = [];
       for (const lb of [...labels.filter((l) => l.tag), ...labels.filter((l) => !l.tag)]) {
@@ -598,6 +692,70 @@
         svg.append(sv('text', { x: x0 - 6, y: ym + 4, 'text-anchor': 'end' }, `Δ ${gap.toFixed(2)}`));
       }
     });
+    if (pick && allItems.length) {
+      let current = initialItem || homoItem || allItems[0];
+      current.el.setAttribute('tabindex', '0');
+      const moveTo = (target) => {
+        if (!target) return;
+        if (current && current !== target) current.el.setAttribute('tabindex', '-1');
+        current = target;
+        target.el.setAttribute('tabindex', '0');
+        target.el.focus();
+      };
+      const closestInCol = (colIdx, energy, fromLeft) => {
+        const col = navCols[colIdx];
+        if (!col || !col.length) return null;
+        let best = col[0], bd = Infinity;
+        for (const grp of col) {
+          if (!grp.length) continue;
+          const d = Math.abs(grp[0].e - energy);
+          if (d < bd) { bd = d; best = grp; }
+        }
+        return best.length ? best[fromLeft ? 0 : best.length - 1] : null;
+      };
+      for (const entry of allItems) {
+        entry.el.addEventListener('focus', () => {
+          if (current && current !== entry) current.el.setAttribute('tabindex', '-1');
+          current = entry;
+          entry.el.setAttribute('tabindex', '0');
+        });
+        entry.el.addEventListener('keydown', (e) => {
+          const col = navCols[entry.c];
+          const grp = col[entry.gIdx];
+          let target = null;
+          if (e.key === 'ArrowUp') {
+            if (entry.gIdx + 1 < col.length) {
+              const nextGrp = col[entry.gIdx + 1];
+              target = nextGrp[Math.min(entry.k, nextGrp.length - 1)];
+            }
+          } else if (e.key === 'ArrowDown') {
+            if (entry.gIdx - 1 >= 0) {
+              const prevGrp = col[entry.gIdx - 1];
+              target = prevGrp[Math.min(entry.k, prevGrp.length - 1)];
+            }
+          } else if (e.key === 'ArrowRight') {
+            if (entry.k + 1 < grp.length) target = grp[entry.k + 1];
+            else if (entry.c + 1 < navCols.length) target = closestInCol(entry.c + 1, entry.e, true);
+          } else if (e.key === 'ArrowLeft') {
+            if (entry.k - 1 >= 0) target = grp[entry.k - 1];
+            else if (entry.c - 1 >= 0) target = closestInCol(entry.c - 1, entry.e, false);
+          } else if (e.key === 'Home') {
+            target = col[0]?.[0] || null;
+          } else if (e.key === 'End') {
+            const lastGrp = col[col.length - 1];
+            target = lastGrp?.[lastGrp.length - 1] || null;
+          } else if (e.key === 'Enter' || e.key === ' ') {
+            e.preventDefault();
+            pick(entry.spin, entry.i);
+            return;
+          } else {
+            return;
+          }
+          e.preventDefault();
+          if (target) moveTo(target);
+        });
+      }
+    }
     svg.append(sv('text', { x: 4, y: 12 }, 'eV'));
     return h('div', { class: 'wb-levels' }, svg);
   }
