@@ -28,6 +28,7 @@ function makeClassList(initial = []) {
 function makeEl(tag = 'div', opts = {}) {
   const children = [];
   const listeners = new Map();
+  const attrs = new Map(Object.entries(opts.attrs || {}));
   const el = {
     tagName: tag.toUpperCase(),
     id: opts.id || '',
@@ -47,7 +48,9 @@ function makeEl(tag = 'div', opts = {}) {
     onchange: null,
     oninput: null,
     appendChild(child) { children.push(child); return child; },
-    setAttribute() {},
+    setAttribute(name, val) { attrs.set(String(name), String(val)); },
+    getAttribute(name) { return attrs.has(String(name)) ? attrs.get(String(name)) : null; },
+    removeAttribute(name) { attrs.delete(String(name)); },
     focus() {},
     setPointerCapture() {},
     addEventListener(type, fn) {
@@ -210,18 +213,24 @@ function bootWorld(opts = {}) {
   bChart.getContext = () => make2DContextStub();
 
   const sRate = makeEl('div', { id: 'sRate' });
-  for (const v of ['0', '1', '2']) sRate.appendChild(makeEl('button', { dataset: { v } }));
+  for (const v of ['0', '1', '2']) sRate.appendChild(makeEl('button', { dataset: { v }, classes: v === '1' ? ['on'] : [] }));
   const bMode = makeEl('div', { id: 'bMode' });
-  for (const v of ['chsh', 'free']) bMode.appendChild(makeEl('button', { dataset: { v } }));
+  for (const v of ['chsh', 'free']) bMode.appendChild(makeEl('button', { dataset: { v }, classes: v === 'chsh' ? ['on'] : [] }));
   const bSpeed = makeEl('div', { id: 'bSpeed' });
-  for (const v of ['0', '1', '2']) bSpeed.appendChild(makeEl('button', { dataset: { v } }));
+  for (const v of ['0', '1', '2']) bSpeed.appendChild(makeEl('button', { dataset: { v }, classes: v === '1' ? ['on'] : [] }));
 
-  const navButtons = ['overview', 'atom', 'slit', 'tun', 'bell'].map((k) => makeEl('button', { dataset: { k } }));
+  const nav = makeEl('nav', { id: 'nav' });
+  const navButtons = ['overview', 'atom', 'slit', 'tun', 'bell'].map((k) => {
+    const b = makeEl('button', { dataset: { k }, classes: k === 'overview' ? ['on'] : [] });
+    nav.appendChild(b);
+    return b;
+  });
   const panelSections = ['overview', 'atom', 'slit', 'tun', 'bell'].map((k) => makeEl('section', { dataset: { k } }));
 
   const byId = {
     '#gl': canvas,
     '#panel': panel,
+    '#nav': nav,
     '#hint': makeEl('div', { id: 'hint' }),
     '#nogl': makeEl('div', { id: 'nogl', hidden: true }),
     '#labels': makeEl('div', { id: 'labels' }),
@@ -254,7 +263,7 @@ function bootWorld(opts = {}) {
   };
 
   let docHidden = !!opts.hidden;
-  const docEl = { lang: 'en', dataset: {}, style: { setProperty() {} } };
+  const docEl = { lang: opts.lang ?? 'en', dataset: opts.embed ? { embed: '1' } : {}, style: { setProperty() {} } };
   const document = {
     documentElement: docEl,
     body: makeEl('body'),
@@ -395,6 +404,9 @@ function bootWorld(opts = {}) {
     byId,
     canvas,
     panel,
+    nav,
+    navButtons,
+    panelSections,
     pendingRafs,
     ioInstances,
     roInstances,
@@ -403,6 +415,8 @@ function bootWorld(opts = {}) {
     stepRaf,
     setCanvasSize(w, h) { canvasClientW = w; canvasClientH = h; },
     setPanelRect(w, h) { panelRect = { width: w, height: h }; },
+    dispatchWindow,
+    HTMLInputElement,
     postHost(msg) {
       dispatchWindow('message', { origin: 'https://molastria.test', data: { molastriaWorld: msg } });
     },
@@ -605,3 +619,120 @@ test('fallback without ResizeObserver updates on window resize, #fold, and goTo,
   env.sandbox.__quantum.advance(0.5);
   assert.ok(Math.abs((env.sandbox.__quantum.time - t0) - 0.5) < 1e-6, '__quantum.advance advances time deterministically');
 });
+
+test('digit shortcuts 1-5 are scoped to #nav without modifiers while ArrowLeft/ArrowRight remain on window', () => {
+  const env = bootWorld({ reducedMotion: true });
+  const activeKey = () => env.navButtons.find((b) => b.classList.contains('on'))?.dataset.k;
+
+  assert.equal(activeKey(), 'overview');
+  assert.equal(env.navButtons[0].getAttribute('aria-current'), 'page');
+  for (const b of env.navButtons.slice(1)) {
+    assert.equal(b.getAttribute('aria-current'), null);
+  }
+
+  // Bare digit keys on window must NOT switch scenes (WCAG 2.2 SC 2.1.4)
+  for (const key of ['2', '3', '4', '5']) {
+    env.dispatchWindow('keydown', { key, target: env.canvas });
+  }
+  assert.equal(activeKey(), 'overview', 'window keydown digits do not switch scenes');
+
+  // Modifier + digit on #nav must NOT switch scenes
+  for (const mod of [{ ctrlKey: true }, { metaKey: true }, { altKey: true }]) {
+    env.nav.dispatch('keydown', { key: '2', ...mod });
+  }
+  assert.equal(activeKey(), 'overview', 'modified digit keys on #nav do not switch scenes');
+
+  // Bare digit keys on #nav switch scenes and sync aria-current
+  env.nav.dispatch('keydown', { key: '4' });
+  assert.equal(activeKey(), 'tun');
+  assert.equal(env.navButtons[3].getAttribute('aria-current'), 'page');
+  assert.equal(env.navButtons[0].getAttribute('aria-current'), null);
+
+  env.nav.dispatch('keydown', { key: '2' });
+  assert.equal(activeKey(), 'atom');
+  assert.equal(env.navButtons[1].getAttribute('aria-current'), 'page');
+  assert.equal(env.navButtons[3].getAttribute('aria-current'), null);
+
+  // ArrowRight / ArrowLeft on window still switch scenes outside inputs
+  env.dispatchWindow('keydown', { key: 'ArrowRight', target: env.panel });
+  assert.equal(activeKey(), 'slit');
+  assert.equal(env.navButtons[2].getAttribute('aria-current'), 'page');
+
+  env.dispatchWindow('keydown', { key: 'ArrowLeft', target: env.panel });
+  assert.equal(activeKey(), 'atom');
+
+  // Arrow keys inside an HTMLInputElement are ignored
+  env.dispatchWindow('keydown', { key: 'ArrowRight', target: new env.HTMLInputElement() });
+  assert.equal(activeKey(), 'atom');
+
+  // Bilingual hint copy mentions nav focus requirement
+  assert.match(env.byId['#hint'].textContent, /focus nav.*1–5/i);
+  const zhEnv = bootWorld({ reducedMotion: true, lang: 'zh-CN', embed: true });
+  assert.match(zhEnv.byId['#hint'].textContent, /聚焦导航栏.*1–5/);
+});
+
+test('ARIA toggle states stay synchronized for #fold, #orbs, #aAuto, and segmented controls', () => {
+  const env = bootWorld({ reducedMotion: true });
+
+  // #fold starts expanded on desktop
+  const foldBtn = env.byId['#fold'];
+  assert.equal(env.panel.classList.contains('folded'), false);
+  assert.equal(foldBtn.getAttribute('aria-expanded'), 'true');
+  assert.equal(foldBtn.textContent, 'Fold');
+
+  foldBtn.onclick({ currentTarget: foldBtn });
+  assert.equal(env.panel.classList.contains('folded'), true);
+  assert.equal(foldBtn.getAttribute('aria-expanded'), 'false');
+  assert.equal(foldBtn.textContent, 'Unfold');
+
+  foldBtn.onclick({ currentTarget: foldBtn });
+  assert.equal(env.panel.classList.contains('folded'), false);
+  assert.equal(foldBtn.getAttribute('aria-expanded'), 'true');
+  assert.equal(foldBtn.textContent, 'Fold');
+
+  // Compact embedded viewport auto-folds with aria-expanded="false"
+  const compactEnv = bootWorld({ reducedMotion: true, embed: true, innerWidth: 400, innerHeight: 700 });
+  assert.equal(compactEnv.panel.classList.contains('folded'), true);
+  assert.equal(compactEnv.byId['#fold'].getAttribute('aria-expanded'), 'false');
+  assert.equal(compactEnv.byId['#fold'].textContent, 'Unfold');
+
+  // #orbs buttons sync aria-pressed on init (default 3dz) and click
+  const orbBtns = env.byId['#orbs'].children;
+  assert.ok(orbBtns.length > 1);
+  for (const b of orbBtns) {
+    assert.equal(b.getAttribute('aria-pressed'), String(b.dataset.id === '3dz'));
+  }
+  orbBtns[0].onclick();
+  for (const b of orbBtns) {
+    assert.equal(b.getAttribute('aria-pressed'), String(b === orbBtns[0]));
+    assert.equal(b.classList.contains('on'), b === orbBtns[0]);
+  }
+
+  // #aAuto toggles aria-pressed with .on
+  const autoBtn = env.byId['#aAuto'];
+  assert.equal(autoBtn.getAttribute('aria-pressed'), 'false');
+  autoBtn.onclick({ currentTarget: autoBtn });
+  assert.equal(autoBtn.classList.contains('on'), true);
+  assert.equal(autoBtn.getAttribute('aria-pressed'), 'true');
+  autoBtn.onclick({ currentTarget: autoBtn });
+  assert.equal(autoBtn.classList.contains('on'), false);
+  assert.equal(autoBtn.getAttribute('aria-pressed'), 'false');
+
+  // Segmented controls (#sRate, #bMode, #bSpeed) initialize and update aria-pressed
+  for (const [sel, initialVal, nextIdx] of [
+    ['#sRate', '1', 2],
+    ['#bMode', 'chsh', 1],
+    ['#bSpeed', '1', 0],
+  ]) {
+    const btns = env.byId[sel].children;
+    for (const b of btns) {
+      assert.equal(b.getAttribute('aria-pressed'), String(b.dataset.v === initialVal), `${sel} initial aria-pressed`);
+    }
+    btns[nextIdx].onclick();
+    for (const b of btns) {
+      assert.equal(b.getAttribute('aria-pressed'), String(b === btns[nextIdx]), `${sel} updated aria-pressed`);
+      assert.equal(b.classList.contains('on'), b === btns[nextIdx], `${sel} updated .on`);
+    }
+  }
+});
+
