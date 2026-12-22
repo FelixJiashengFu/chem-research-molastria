@@ -172,7 +172,7 @@
     view.draw({ fit: !meta.keepView });
     autosave();
   }
-  function setFrame(i) {
+  function setFrame(i, { save = true } = {}) {
     if (!S.frames.length) return;
     const k = Math.max(0, Math.min(S.frames.length - 1, i));
     if (k === S.frame) return;
@@ -181,7 +181,7 @@
     emit('frame');
     emit('picks');
     view.draw({ fit: false });
-    autosave();
+    if (save) autosave();
   }
   /** 原子改了（冻结、删除、居中……）：重画，通知。 */
   function edited() { S.cip = null; emit('edit'); view.draw({ fit: false }); autosave(); }
@@ -982,14 +982,36 @@ H 2.030342 1.005280 0.709193`) },
   const frameRange = h('input', { type: 'range', min: '1', max: '1', value: '1', 'aria-label': L('帧', 'Frame') });
   const frameNum = h('span');
   let playing = 0;
-  function stopPlayback() {
-    clearInterval(playing); playing = 0; playBtn.textContent = L('播放', 'Play');
+  let pausedByHidden = false;
+  function startPlayback() {
+    if (playing || S.frames.length < 2 || document.hidden) return;
+    pausedByHidden = false;
+    playBtn.textContent = L('停', 'Stop');
+    playing = setInterval(() => { setFrame(S.frame >= S.frames.length - 1 ? 0 : S.frame + 1, { save: false }); }, 140);
+  }
+  function stopPlayback({ save = false } = {}) {
+    const active = Boolean(playing || pausedByHidden);
+    clearInterval(playing);
+    playing = 0;
+    pausedByHidden = false;
+    playBtn.textContent = L('播放', 'Play');
+    if (save && active) autosave();
   }
   const playBtn = btn(L('播放', 'Play'), () => {
-    if (playing) { stopPlayback(); return; }
-    playBtn.textContent = L('停', 'Stop');
-    playing = setInterval(() => { if (S.frame >= S.frames.length - 1) setFrame(0); else setFrame(S.frame + 1); }, 140);
+    if (playing || pausedByHidden) { stopPlayback({ save: true }); return; }
+    startPlayback();
   }, 'small');
+  document.addEventListener('visibilitychange', () => {
+    if (document.hidden) {
+      if (!playing) return;
+      clearInterval(playing);
+      playing = 0;
+      pausedByHidden = true;
+    } else if (pausedByHidden) {
+      pausedByHidden = false;
+      if (S.frames.length > 1) startPlayback();
+    }
+  });
   frameRange.addEventListener('input', () => setFrame(Number(frameRange.value) - 1));
   const frameBox = h('div', { class: 'wb-frames', hidden: true }, playBtn, frameRange, frameNum);
   const syncFrames = () => {
