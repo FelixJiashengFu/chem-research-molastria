@@ -159,7 +159,7 @@
   drawLedger();
 
   // ── 画图工具 ──────────────────────────────────────────────────────────
-  const css = () => { const s = getComputedStyle(document.documentElement); const g = (n) => s.getPropertyValue(n).trim(); return { ink: g('--ink'), ink2: g('--ink-2'), muted: g('--muted'), line: g('--line'), accent: g('--accent-text'), accentFill: g('--accent'), gold: g('--gold'), info: g('--info'), warn: g('--warn'), ok: g('--ok'), violet: g('--violet'), paper: g('--paper') }; };
+  const css = () => window.MolAstriaCanvasTheme ? window.MolAstriaCanvasTheme.colors() : (() => { const s = getComputedStyle(document.documentElement); const g = (n) => s.getPropertyValue(n).trim(); return { ink: g('--ink'), ink2: g('--ink-2'), muted: g('--muted'), line: g('--line'), accent: g('--accent-text'), accentFill: g('--accent'), gold: g('--gold'), info: g('--info'), warn: g('--warn'), ok: g('--ok'), violet: g('--violet'), paper: g('--paper') }; })();
   function fit(cv) {
     const ratio = cv.dataset.ratio ? Number(cv.dataset.ratio) : (cv.dataset.ratio = cv.height / cv.width, cv.height / cv.width);
     const w = Math.max(200, cv.clientWidth || cv.parentElement.clientWidth), h = Math.round(w * ratio), dpr = Math.min(2, window.devicePixelRatio || 1);
@@ -171,7 +171,7 @@
   }
   const sup = (s) => String(s).replace(/[-0-9]/g, (c) => '⁻⁰¹²³⁴⁵⁶⁷⁸⁹'['-0123456789'.indexOf(c)]);
   const fmt = (v, d = 3) => (v === 0 ? '0' : Math.abs(v) >= 1e5 || Math.abs(v) < 1e-3 ? v.toExponential(d - 1).replace(/e\+?(-?)(\d+)/, (_, s, e) => ` × 10${sup(`${s}${e}`)}`) : Number(v.toPrecision(d)).toLocaleString(en ? 'en' : 'zh-CN'));
-  const font = (px, w = 500) => `${w} ${px}px ${getComputedStyle(document.body).fontFamily}`;
+  const font = (px, w = 500) => window.MolAstriaCanvasTheme ? window.MolAstriaCanvasTheme.font(px, w) : `${w} ${px}px ${getComputedStyle(document.body).fontFamily}`;
   // 坐标轴 + 曲线；logX / logY 时 x0…y1 为 log10 值
   function plot(cv, o) {
     const { ctx, w, h } = fit(cv), c = css();

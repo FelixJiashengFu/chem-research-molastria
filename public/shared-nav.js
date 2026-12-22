@@ -1168,7 +1168,7 @@
       const first = !sw.controller;
       sw.register(link('sw.js')).then(() => sw.ready).then((r) => {
         if (!first || !r.active) return;
-        const seen = new Set([location.href, link('nav/nav-panels.js'), link('nav/nav-panels.css'), link('nav/nav-lang-restore.js'), link('nav/nav-download.js')]);
+        const seen = new Set([location.href, link('nav/nav-panels.js'), link('nav/nav-panels.css'), link('nav/nav-lang-restore.js'), link('nav/nav-download.js'), link('shared-canvas-theme.js')]);
         if (section === 'dance') seen.add(link('dance/engine.js')); // bundled WASM exceeds 1 MiB
         if (section === 'search') {
           seen.add(link('websearch/web-core.js'));

@@ -235,7 +235,7 @@ window.MOLASTRIA_PLAY_3D = (kit) => {
           items.push({ z: q.z / 2, fn: () => { ctx.strokeStyle = c.muted; ctx.lineWidth = Math.max(2, 0.07 * q.s); ctx.lineCap = 'round'; seg(ctx, a, z); } });
           items.push({ z: q.z, fn: () => { ball(ctx, q.x, q.y, r, base, 1, i === active ? c.gold : m.x === 'H' ? c.strong : null); if (i === active) { ctx.lineWidth = 2.5; ctx.strokeStyle = c.gold; ctx.stroke(); } label(ctx, q.x, q.y, m.x, base, Math.max(9, r * 0.8)); } });
         } else {
-          const vio = toRGB(getComputedStyle(document.documentElement).getPropertyValue('--violet').trim() || '#8a63d2'), r = 0.26 * q.s;
+          const vio = toRGB(c.violet || '#8a63d2'), r = 0.26 * q.s;
           items.push({ z: q.z, fn: () => {
             ball(ctx, q.x, q.y, r, vio, 0.62, i === active ? c.gold : null);
             if (i === active) { ctx.lineWidth = 2.5; ctx.strokeStyle = c.gold; ctx.stroke(); }
