@@ -165,20 +165,27 @@
   }
 
   function open(opts = {}) {
+    // The visitor may have opened a dialog, switched tabs or read the update during the download.
+    if (opts.auto) {
+      if (document.hidden || !C.shouldAutoOpen(items, state(), false)) return;
+      if (document.querySelector('dialog[open], .cr-mega:not([hidden]), .cr-acct-pop:not([hidden]), .cai-drawer[data-open=true]')) return;
+    }
     if (!scrim) build();
     opener = opts.opener || document.activeElement;
     onBack = typeof opts.onBack === 'function' ? opts.onBack : null;
     sheet.querySelector('.up-back').hidden = !onBack;
     paint();
-    save(C.markOpened(items, state()));
-    changed();
     if (!scrim.hidden && sheetOpen) return;
     scrim.hidden = false;
     sheetOpen = true;
+    const snapshot = C.markOpened(items, state());
+    if (opts.auto) snapshot.pop = C.latest(items);
+    save(snapshot);
+    changed();
     document.documentElement.classList.add('up-lock');
     sheet.querySelector('.up-body').scrollTop = 0;
     if (reduced()) scrim.classList.add('open');
-    else requestAnimationFrame(() => requestAnimationFrame(() => scrim.classList.add('open')));
+    else requestAnimationFrame(() => requestAnimationFrame(() => { if (sheetOpen) scrim.classList.add('open'); }));
     const initial = onBack ? sheet.querySelector('.up-back') : sheet;
     const dlg = ensureSheetDialog();
     if (dlg) dlg.open(opener, initial);

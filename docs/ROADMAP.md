@@ -126,7 +126,6 @@
 - MolNexTR：准备一批真实论文的反应图，核对置信度和对错的关系，再调 0.85 / 0.5 这两个阈值；看视觉模型给的框准不准，框不准时考虑加一步结构检测。
 - Mol*：在站长电脑上用 OpenMM 真跑一段（比如 1L2Y，20 ps），在 Mol* 里看轨迹和最终结构，调 putty 的粗细系数（现在 bfactorFactor 0.04）；联网环境里试 RCSB 的多模型 NMR 条目（1L2Y 有 38 个模型）和 Safari / iPad；可以考虑让 pmd 多返回一份全原子的多帧轨迹（要改 openmm_backend.py 和账号服务的返回大小上限）。
 - Chemiscope：上线后在线上点一次“打开 Chemiscope”，确认真实的 jsDelivr 能载入（e2e 只测了本地供给）；iPad Safari 上看一眼 WebGL；跑一次 `NODE_USE_SYSTEM_CA=1 node tools/chemml-refs.mjs` 核对新加的三篇文献；可以考虑 NequIP 栏目也接一张图。
-- e2e：run.mjs 在启动时检查 8840 / 8842 端口是不是自己的服务器（比如让 serve.ts 回一个随机令牌），免得孤儿进程让测试测错工作树。
 - 上线后：新页面的 SEO 头和 sitemap 条目（NMRium 页）等 CI 生成后看一眼。
 
 - 桌面版在本机一键运行（接计算工作台）：站长问过 Ester Studio 有哪些我们真没有的，答案里第一条就是“一键在本机跑 Gaussian / ORCA / xTB / CREST / Multiwfn”。做法：Tauri 那边加一个命令，在用户选的目录里写输入、调用户自己装的程序（路径在设置里填）、读回输出交给工作台的“光谱与输出”；只调用户自己的程序，不打包任何商业程序。工作台上线后再做。
@@ -153,7 +152,6 @@ GitHub 学生包里需要用户自己领取、领取后可以接进来的：
 ## 以后再说
 
 - PWA 没处理的：iPhone 横屏时 AI 面板右边可能在刘海下面；实验室、Meta、模型接口、训练页的提示条（`bottom: 24px`）在 iPhone 上压住主屏幕指示条约 10 px；雷达和量子化学的 iframe 伸到指示条下面。
-- 390 px 下正文比容器宽 2 px：讲解手册第 17 类一章的 `#guide-article` scrollWidth 352、clientWidth 350，找不到超出右边界的元素，页面本身不横向滚动。
 - 目录数据小错：网状查询里几个中文资源名（Burcat 热化学库、IUPAC 气相动力学、USPTO 反应数据集）英文站仍显示中文。
 - 单文件版（`tools/bundle-single.ts`）没有打包模型接口页、开源代码台和量子算法 / 量子计算机两个展馆，手册第 17 类一章里指向 `../models/index.html`、第 12 类和第 16 类指向 `../code/`、`../quantum/algorithms/`、`../quantum/computing/` 的链接在单文件版里打不开。
 - 文字对比度（axe，2026-11-11 复查）：16 个主要页面浅色 + 深色共 677 处降到约 180 处；剩下的主要是训练页里“装不下”的模型行（故意调淡，`tr.nofit` 的 opacity）、讲解手册目录的章号、几处金色小标签。要全清就逐条看 `color-contrast`。
@@ -163,6 +161,8 @@ GitHub 学生包里需要用户自己领取、领取后可以接进来的：
 - Resend 每天超过 100 封时升级 Pro；Workers 每天超过 10 万次请求时升级 Workers Paid。
 
 ## 已完成
+
+- 2026-12-22 浏览器测试改用每轮独立的回环端口。放大界面和文字时，更新面板、资源详情、AI 设置、结账与分子绘制窗口按可见高度布局。手册第 17 类一章在 390 px 中英文复测未见旧记录中的 2 px 溢出。
 
 - 2026-12-22 chemdb-agent 0.4.0 移除 orjson，新增训练集预检、成对导出与本地清单检查。Materials Project 的形成能使用 eV/atom 单列。部署工具更新至 Wrangler 4.176.2，未改变线上 Worker 配置。
 

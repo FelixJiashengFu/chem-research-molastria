@@ -42,19 +42,20 @@ window.__MOLASTRIA_DOWNLOAD_CARD__ = function ({ tablet, link, root }) {
       setDlClearance('0px');
       return;
     }
+    const zoom = parseFloat(root.style.zoom) || 1;
     let left = 18;
     for (const x of [8, 40, 120]) for (const el of under(x, innerHeight - 40).slice(0, 3)) {
       const r = pinned(el)?.getBoundingClientRect(); // a column: near the left edge, narrow, tall
-      if (r && r.left < 160 && r.width < innerWidth * 0.45 && r.height > innerHeight * 0.3) left = Math.max(left, Math.round(r.right + 18));
+      if (r && r.left < 160 && r.width < innerWidth * 0.45 && r.height > innerHeight * 0.3) left = Math.max(left, Math.round(r.right / zoom + 18));
     }
     dl.style.setProperty('--cr-dl-left', `${left}px`);
     const b = dl.getBoundingClientRect();
-    const blocked = [0.12, 0.5, 0.88].some((f) => under(b.left + b.width * f, b.top + b.height / 2).some((el) => el.tagName === 'IFRAME' || pinned(el)));
+    const blocked = b.right > innerWidth || [0.12, 0.5, 0.88].some((f) => under(b.left + b.width * f, b.top + b.height / 2).some((el) => el.tagName === 'IFRAME' || pinned(el)));
     dl.toggleAttribute('data-blocked', blocked);
     if (blocked || dl.dataset.folded === 'true' || !b.height) {
       setDlClearance('0px');
     } else {
-      setDlClearance(`calc(${Math.ceil(b.height) + 34}px + env(safe-area-inset-bottom, 0px))`);
+      setDlClearance(`calc(${Math.ceil(b.height / zoom) + 34}px + env(safe-area-inset-bottom, 0px))`);
     }
     if (!blocked && getComputedStyle(document.body).display === 'block' && root.scrollHeight > innerHeight + 4) document.body.append(space); else space.remove();
   };
@@ -64,6 +65,9 @@ window.__MOLASTRIA_DOWNLOAD_CARD__ = function ({ tablet, link, root }) {
   addEventListener('load', () => { place(); setTimeout(place, 1200); });
   new ResizeObserver(later).observe(document.body); // pages that render their columns after load
   addEventListener('resize', later);
+  addEventListener('molastria:zoom', later);
+  // Clear stale scroll padding immediately when the layout switches to phone mode.
+  matchMedia(tablet ? '(max-width:599px)' : '(max-width:760px)').addEventListener?.('change', place);
   addEventListener('scroll', later, { passive: true });
   document.addEventListener('chemhub:i18n', later);
   return dl;

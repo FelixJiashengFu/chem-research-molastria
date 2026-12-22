@@ -3,7 +3,7 @@
    字体（站长定的）：中文全部宋体，英文字母用花体 Pinyon Script（Google Fonts 只给拉丁字母，汉字自动落到宋体）；数字和日期用 Georgia，花体数字不好认。
    颜色全用 shared-nav.css 的变量，深浅两种主题跟着变。 */
 .up-lock,.up-lock body{overflow:hidden}
-.up-scrim{position:fixed;inset:0;z-index:200;display:grid;place-items:center;padding:24px 16px;box-sizing:border-box;
+.up-scrim{position:fixed;inset:0;z-index:200;display:grid;grid-template:minmax(0,1fr)/minmax(0,1fr);place-items:center;padding:24px 16px;box-sizing:border-box;
   background:rgb(6 10 9/.52);backdrop-filter:blur(2px);-webkit-backdrop-filter:blur(2px);
   opacity:0;transition:opacity .18s ease;font-family:var(--up-font);color:var(--ink);line-height:1.45;
   --up-font:"Pinyon Script",var(--font-serif);--up-num:Georgia,"Times New Roman",var(--font-serif);
@@ -11,7 +11,7 @@
   --up-g-explore:#3f8a6c;--up-g-learn:#4f7fae;--up-g-models:#7a68b0;--up-g-find:#b08640;--up-g-make:#b08640}
 .up-scrim[hidden]{display:none}
 .up-scrim.open{opacity:1}
-.up-sheet{position:relative;box-sizing:border-box;width:min(600px,100%);max-height:min(820px,calc(100dvh - 48px));display:flex;flex-direction:column;border-radius:12px;overflow:hidden;
+.up-sheet{position:relative;box-sizing:border-box;width:min(600px,100%);max-height:min(820px,calc(var(--cr-layout-height,100vh) - 48px));display:flex;flex-direction:column;border-radius:12px;overflow:hidden;
   background:var(--surface);border:1px solid var(--up-line);
   box-shadow:0 1px 0 color-mix(in srgb,var(--ink) 4%,transparent),0 24px 60px -24px rgb(0 0 0/.45);
   transform:translateY(6px);transition:transform .18s ease}
@@ -88,7 +88,7 @@
 /* 手机：从底部升起 */
 @media (max-width:600px){
   .up-scrim{place-items:end stretch;padding:0}
-  .up-sheet{width:100%;max-height:calc(100dvh - 40px);border-radius:12px 12px 0 0;border-bottom:0;transform:translateY(24px);padding-bottom:env(safe-area-inset-bottom)}
+  .up-sheet{width:100%;max-height:calc(var(--cr-layout-height,100vh) - 40px);border-radius:12px 12px 0 0;border-bottom:0;transform:translateY(24px);padding-bottom:env(safe-area-inset-bottom)}
   .up-sheet:focus-visible{outline-offset:-2px}
   .up-head{padding:12px 12px 10px}
   .up-body{padding:0 12px 14px}
