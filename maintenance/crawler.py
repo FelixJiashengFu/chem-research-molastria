@@ -40,6 +40,22 @@ DEFAULT_HEADERS = {"User-Agent": UA, "Accept-Language": "zh-CN,zh;q=0.9,en;q=0.7
 SOURCE_MAX_WORKERS = 12
 RESDIR_MAX_WORKERS = 12
 FEED_MAX_WORKERS = 6
+CROSSREF_MAX_WORKERS = 4
+GITHUB_MAX_WORKERS = 3
+RELEASES_MAX_WORKERS = 3
+
+DEFAULT_HOST_CONCURRENCY = 1
+HOST_CONCURRENCY = {
+    "api.crossref.org": CROSSREF_MAX_WORKERS,
+    "api.github.com": GITHUB_MAX_WORKERS,
+}
+
+CROSSREF_DELAY = 0.25
+GITHUB_SEARCH_DELAY = 1.0
+GITHUB_UNAUTH_SEARCH_DELAY = 2.0
+GITHUB_RELEASE_DELAY = 0.25
+GITHUB_UNAUTH_RELEASE_DELAY = 1.0
+CROSSREF_DEFAULT_MAILTO = "contact@molastria.com"
 
 _thread_local = threading.local()
 
@@ -51,12 +67,39 @@ def _get_session():
         _thread_local.session = session
     return session
 
-class _HostLimiter:
-    __slots__ = ("lock", "last_hit")
+def _github_token():
+    return (os.environ.get("GITHUB_TOKEN") or "").strip()
 
-    def __init__(self):
+def _request_headers(host):
+    key = (host or "").lower()
+    if key == "api.github.com":
+        headers = {
+            "Accept": "application/vnd.github+json",
+            "X-GitHub-Api-Version": "2022-11-28",
+        }
+        token = _github_token()
+        if token:
+            headers["Authorization"] = f"Bearer {token}"
+        return headers
+    if key == "api.crossref.org":
+        mailto = (os.environ.get("CROSSREF_MAILTO") or CROSSREF_DEFAULT_MAILTO).strip() or CROSSREF_DEFAULT_MAILTO
+        return {
+            "User-Agent": f"ChemVisHub/1.0 (https://molastria.com; mailto:{mailto})",
+            "Accept": "application/json",
+        }
+    return None
+
+def _host_concurrency(host):
+    return HOST_CONCURRENCY.get((host or "").lower(), DEFAULT_HOST_CONCURRENCY)
+
+class _HostLimiter:
+    __slots__ = ("lock", "next_slot", "max_in_flight", "sem")
+
+    def __init__(self, max_in_flight=DEFAULT_HOST_CONCURRENCY):
         self.lock = threading.Lock()
-        self.last_hit = 0.0
+        self.next_slot = 0.0
+        self.max_in_flight = max(1, int(max_in_flight))
+        self.sem = threading.BoundedSemaphore(self.max_in_flight)
 
 _host_limiters_guard = threading.Lock()
 _host_limiters = {}
@@ -66,22 +109,55 @@ def _get_host_limiter(host):
     with _host_limiters_guard:
         limiter = _host_limiters.get(key)
         if limiter is None:
-            limiter = _HostLimiter()
+            limiter = _HostLimiter(_host_concurrency(key))
             _host_limiters[key] = limiter
         return limiter
+
+def _push_host_backoff(host, seconds):
+    if seconds <= 0:
+        return
+    limiter = _get_host_limiter(host)
+    until = time.monotonic() + seconds
+    with limiter.lock:
+        if until > limiter.next_slot:
+            limiter.next_slot = until
+
+def _retry_after_seconds(headers_lower, default=0.0, cap=60.0):
+    raw = headers_lower.get("retry-after")
+    if raw is not None:
+        text = str(raw).strip()
+        try:
+            val = float(text)
+            if val > 0:
+                return min(val, cap)
+        except ValueError:
+            try:
+                dt = parsedate_to_datetime(text)
+                if dt.tzinfo is None:
+                    dt = dt.replace(tzinfo=timezone.utc)
+                val = (dt - datetime.now(timezone.utc)).total_seconds()
+                if val > 0:
+                    return min(val, cap)
+            except Exception:
+                pass
+    return min(default, cap) if default > 0 else 0.0
 
 @contextmanager
 def _host_slot(host, delay=1.15):
     limiter = _get_host_limiter(host)
-    with limiter.lock:
-        if limiter.last_hit:
-            wait = delay - (time.monotonic() - limiter.last_hit)
+    limiter.sem.acquire()
+    try:
+        if delay > 0:
+            with limiter.lock:
+                now = time.monotonic()
+                slot = max(now, limiter.next_slot)
+                limiter.next_slot = slot + delay
+            wait = slot - now
             if wait > 0:
                 time.sleep(wait)
-        try:
-            yield
-        finally:
-            limiter.last_hit = time.monotonic()
+        yield
+    finally:
+        limiter.sem.release()
 
 def polite(host, delay=1.15):
     with _host_slot(host, delay):
@@ -109,17 +185,31 @@ def fetch(url, source_key, delay=1.15, timeout=22):
     """返回 (html, status) status: ok/blocked/error。成功时写 raw 缓存。"""
     host = urlparse(url).netloc.lower()
     cache_name = source_key + "_" + hashlib.md5(url.encode()).hexdigest()[:10] + ".html"
+    req_headers = _request_headers(host)
     try:
         with _host_slot(host, delay):
-            r = _get_session().get(url, timeout=timeout, allow_redirects=True)
+            if req_headers:
+                r = _get_session().get(url, timeout=timeout, allow_redirects=True, headers=req_headers)
+            else:
+                r = _get_session().get(url, timeout=timeout, allow_redirects=True)
         html = r.text or ""
+        headers_lower = {k.lower(): v for k, v in (r.headers or {}).items()}
         soup_title = ""
         try:  # 只有网页才找 <title>；JSON 和 RSS 不用 HTML 解析器读
-            if "<title" in html.lower() and "html" in r.headers.get("content-type", "html"):
+            if "<title" in html.lower() and "html" in headers_lower.get("content-type", "html"):
                 soup_title = BeautifulSoup(html, "lxml").title.get_text(" ", strip=True)
         except Exception:
             pass
-        blocked = is_blocked(html, soup_title) or bool(r.headers.get("cf-mitigated"))  # Cloudflare 验证页
+        rate_limited = r.status_code == 429 or (
+            r.status_code == 403 and (
+                "retry-after" in headers_lower
+                or str(headers_lower.get("x-ratelimit-remaining", "")).strip() == "0"
+                or "rate limit" in html[:2000].lower()
+            )
+        )
+        if rate_limited:
+            _push_host_backoff(host, _retry_after_seconds(headers_lower, default=max(delay * 2, 2.0)))
+        blocked = is_blocked(html, soup_title) or bool(headers_lower.get("cf-mitigated"))  # Cloudflare 验证页
         if r.status_code >= 400 or blocked:
             return load_cache(source_key, cache_name), ("blocked" if blocked else f"error-{r.status_code}")
         _write_cache_atomic(CACHE / cache_name, html)
@@ -497,20 +587,32 @@ def _crossref_date(w):
                 return f"{y:04d}-{m:02d}-{d:02d}"
     return ""
 def crawl_crossref():
-    items, seen, status, ok_any = [], set(), "ok", False
-    for issn, short, broad in CROSSREF_JOURNALS:
+    def _fetch_journal(spec):
+        issn, short, broad = spec
         url = (f"https://api.crossref.org/journals/{issn}/works?sort=published&order=desc&rows={40 if broad else 14}"
                f"&select=DOI,title,published,published-online,issued,created,author,URL,container-title,abstract")
-        text, st = fetch(url, f"crossref_{issn}", delay=1.2)
+        text, st = fetch(url, f"crossref_{issn}", delay=CROSSREF_DELAY)
         if not text or st != "ok":
-            status = "partial"
-            continue
+            return None
         try:
             works = (json.loads(text).get("message") or {}).get("items") or []
         except Exception as e:
             print(f"[crossref-parse] {issn} -> {e}", file=sys.stderr)
+            return None
+        return short, broad, works
+
+    if len(CROSSREF_JOURNALS) <= 1:
+        results = [_fetch_journal(j) for j in CROSSREF_JOURNALS]
+    else:
+        with ThreadPoolExecutor(max_workers=min(CROSSREF_MAX_WORKERS, len(CROSSREF_JOURNALS))) as pool:
+            results = list(pool.map(_fetch_journal, CROSSREF_JOURNALS))
+
+    items, seen, status, ok_any = [], set(), "ok", False
+    for res in results:
+        if res is None:
             status = "partial"
             continue
+        short, broad, works = res
         ok_any, kept = True, 0
         for w in works:
             doi = (w.get("DOI") or "").strip()
@@ -592,7 +694,7 @@ def crawl_chemrxiv(days=21, count=50):
             'sort': 'created', 'order': 'desc', 'rows': rows, 'cursor': cursor,
             'select': 'DOI,title,author,abstract,created,posted',
         })
-        body, status = fetch(f'https://api.crossref.org/works?{query}', 'chemrxiv', delay=1.2)
+        body, status = fetch(f'https://api.crossref.org/works?{query}', 'chemrxiv', delay=CROSSREF_DELAY)
         if not body or status != 'ok':
             return [], status
         message = json.loads(body)['message']
@@ -605,19 +707,34 @@ def crawl_chemrxiv(days=21, count=50):
     return items, 'ok' if items else 'empty'
 
 # ---------------- GitHub（官方 API，开源项目） ----------------
+GITHUB_TOPICS = [("computational-chemistry", 25), ("quantum-chemistry", 15), ("molecular-dynamics", 15)]
+
 def crawl_github():
-    items, by_name, status = [], {}, "ok"
-    for topic, n in [("computational-chemistry", 25), ("quantum-chemistry", 15), ("molecular-dynamics", 15)]:
+    delay = GITHUB_SEARCH_DELAY if _github_token() else GITHUB_UNAUTH_SEARCH_DELAY
+
+    def _fetch_topic(spec):
+        topic, n = spec
         url = f"https://api.github.com/search/repositories?q=topic%3A{topic}&sort=stars&order=desc&per_page={n}"
-        text, st = fetch(url, f"github_{topic}", delay=2.0)
+        text, st = fetch(url, f"github_{topic}", delay=delay)
         if not text or st != "ok":
-            status = st
-            continue
+            return None, st
         try:
             repos = json.loads(text).get("items") or []
         except Exception as e:
             print(f"[github-parse] {topic} -> {e}", file=sys.stderr)
-            status = "error"
+            return None, "error"
+        return repos, None
+
+    if len(GITHUB_TOPICS) <= 1:
+        results = [_fetch_topic(t) for t in GITHUB_TOPICS]
+    else:
+        with ThreadPoolExecutor(max_workers=min(GITHUB_MAX_WORKERS, len(GITHUB_TOPICS))) as pool:
+            results = list(pool.map(_fetch_topic, GITHUB_TOPICS))
+
+    items, by_name, status = [], {}, "ok"
+    for repos, err_st in results:
+        if err_st is not None:
+            status = err_st
             continue
         for r in repos:
             name = r.get("full_name") or ""
@@ -834,13 +951,24 @@ def parse_releases(data, label, repo, n=3):
     return out
 
 def crawl_releases():
-    items, failed = [], 0
-    for label, repo in RELEASE_REPOS:
-        text, st = fetch(f"https://api.github.com/repos/{repo}/releases?per_page=6", "ghrel", delay=1.0)
+    delay = GITHUB_RELEASE_DELAY if _github_token() else GITHUB_UNAUTH_RELEASE_DELAY
+
+    def _fetch_repo(spec):
+        label, repo = spec
+        text, st = fetch(f"https://api.github.com/repos/{repo}/releases?per_page=6", "ghrel", delay=delay)
         try:
-            batch = parse_releases(json.loads(text), label, repo) if text and st == "ok" else None
+            return parse_releases(json.loads(text), label, repo) if text and st == "ok" else None
         except ValueError:
-            batch = None
+            return None
+
+    if len(RELEASE_REPOS) <= 1:
+        results = [_fetch_repo(r) for r in RELEASE_REPOS]
+    else:
+        with ThreadPoolExecutor(max_workers=min(RELEASES_MAX_WORKERS, len(RELEASE_REPOS))) as pool:
+            results = list(pool.map(_fetch_repo, RELEASE_REPOS))
+
+    items, failed = [], 0
+    for batch in results:
         if batch is None:
             failed += 1
             continue
