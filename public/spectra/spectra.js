@@ -487,7 +487,15 @@
   // ── 练习题（sp-practice.js）：题目和数据在上，提示和解析折叠在下面 ─────────
   let prId = '', prTablist;
   const prTable = (t) => `<div class="sp-scroll"><table class="sp-table" translate="no" lang="${lang}"><thead><tr>${t.cols.map((c) => `<th>${T(c)}</th>`).join('')}</tr></thead><tbody>${t.rows.map((r) => `<tr>${r.map((c, i) => (i ? `<td>${T(c)}</td>` : `<th>${T(c)}</th>`)).join('')}</tr>`).join('')}</tbody></table></div>`;
-  const prStruct = (PR, k, cap) => (PR.svg[k] ? `<figure class="sp-struct">${PR.svg[k]}<figcaption translate="no" lang="${lang}">${T(cap)}</figcaption></figure>` : '');
+  const prStruct = (PR, k, cap) => {
+    if (!PR.svg[k]) return '';
+    const capId = `sp-pr-struct-${k}-cap`;
+    const svgA11y = window.MolAstriaWidgets?.svgA11y;
+    const svg = svgA11y
+      ? svgA11y(PR.svg[k], { labelledBy: capId })
+      : PR.svg[k].replace(/<svg\b/i, `<svg role="img" aria-labelledby="${esc(capId)}"`);
+    return `<figure class="sp-struct">${svg}<figcaption id="${esc(capId)}" translate="no" lang="${lang}">${T(cap)}</figcaption></figure>`;
+  };
   const bold = (s) => s.replace(/\*\*(.+?)\*\*/g, '<strong>$1</strong>');
   const prNmrium = (p) => {
     const figs = p.figs.map((f, i) => [f, i]).filter(([f]) => f.gen === 'prLines');
