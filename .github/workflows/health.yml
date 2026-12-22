@@ -72,6 +72,8 @@ jobs:
       - name: Account and chat
         if: matrix.shard == 6
         run: |
+          deno check tools/serve.ts tools/account-local.ts
+          node --test tools/e2e/test-servers-test.mjs
           deno run --allow-read tools/account-test.ts
           deno test --allow-read tools/chat-test.mjs
           node --test tools/chat-core-test.mjs

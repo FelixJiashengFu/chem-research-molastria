@@ -783,6 +783,7 @@
     const applyZoom = (zoom) => {
       root.style.zoom = zoom === 1 ? '' : String(zoom);
       root.style.setProperty('--cr-interface-zoom', String(zoom));
+      dispatchEvent(new Event('molastria:zoom'));
       displayFrames(e);
       panels?.reclampOverlays();
     };
@@ -960,15 +961,12 @@
       // 地址里不留 ?updates=1，刷新或分享时不再弹
       try { q.delete('updates'); history.replaceState(history.state, '', `${location.pathname}${q.toString() ? `?${q}` : ''}${location.hash}`); } catch { /* file:// */ }
     } else if (section === 'search' && !firstVisit && !navigator.webdriver && !window.__CHEM_LINK__ && location.protocol !== 'file:') {
-      // 首页：每一版自动弹一次，等进场动画（约 1.2 秒）收完、页面闲下来再弹；别的面板开着就不打扰
-      const u = readUp();
-      if (u && u.pop !== UPDATES_LATEST && upUnseen()) {
-        setTimeout(() => {
-          if (document.hidden || document.querySelector('dialog[open], .cr-mega:not([hidden]), .cr-acct-pop:not([hidden])')) return;
-          try { const v = readUp() || {}; v.pop = UPDATES_LATEST; localStorage.setItem(UKEY, JSON.stringify(v)); } catch { return; }
-          openUpdates();
-        }, document.documentElement.dataset.entrance ? 2600 : 1400);
-      }
+      // Commit the popup marker only after the lazy sheet opens.
+      const show = () => {
+        if (document.hidden) return document.addEventListener('visibilitychange', show, { once: true });
+        if (upUnseen() && readUp()?.pop !== UPDATES_LATEST) openUpdates({ auto: true });
+      };
+      setTimeout(show, document.documentElement.dataset.entrance ? 2600 : 1400);
     }
   }
   const loadAI = () => {

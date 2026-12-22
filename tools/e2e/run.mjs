@@ -6,8 +6,9 @@
 //   node tools/e2e/run.mjs vip      only checks whose name contains "vip"
 //   node tools/e2e/run.mjs --net    also run a real PreprintRadar search (calls Crossref and DataCite)
 //   E2E_CHROME=/usr/bin/chromium node tools/e2e/run.mjs   use an alternate Chromium binary
-import { spawn, spawnSync } from 'node:child_process';
+import { spawnSync } from 'node:child_process';
 import { createHash, randomBytes } from 'node:crypto';
+import { startServers } from './test-servers.mjs';
 import { mkdtempSync, readFileSync, rmSync } from 'node:fs';
 import { tmpdir } from 'node:os';
 import { join } from 'node:path';
@@ -16,8 +17,7 @@ import { fileURLToPath, pathToFileURL } from 'node:url';
 import { chromium } from 'playwright-core';
 
 const ROOT = fileURLToPath(new URL('../../', import.meta.url));
-const SITE_PORT = 8840, API_PORT = 8842;
-const SITE = `http://localhost:${SITE_PORT}`, API = `http://127.0.0.1:${API_PORT}`;
+let SITE, API;
 const args = process.argv.slice(2);
 const NET = args.includes('--net');
 const shard = /^(\d+)\/(\d+)$/.exec(process.env.E2E_SHARD ?? '1/1');
@@ -29,27 +29,9 @@ const HAN = /[㐀-鿿]/;
 // Optional: E2E_UMA_PYTHON=<python with the uma-server dependencies> puts the real tools/uma-server/server.py --fake
 // behind the account worker instead of account-local.ts's built-in stand-in (no model weights, toy numbers). A one-time
 // key goes to both sides; secret.local is not read. The models checks then test shapes instead of the stand-in's numbers.
-const UMA_PY = process.env.E2E_UMA_PYTHON, UMA_PORT = 8844, UMA_KEY = randomBytes(24).toString('hex');
+const UMA_PY = process.env.E2E_UMA_PYTHON;
 const REAL = !!UMA_PY;
 const V = (standIn, real) => (REAL ? real : standIn);
-const umaTmp = REAL ? mkdtempSync(join(tmpdir(), 'molastria-e2e-')) : '';
-const stdio = ['ignore', 'ignore', 'inherit'];
-const servers = [
-  spawn('deno', ['run', '--allow-net', '--allow-read', 'tools/serve.ts', String(SITE_PORT)], { cwd: ROOT, stdio }),
-  spawn('deno', ['run', '--allow-net', '--allow-env', '--allow-read', '--allow-write', 'tools/account-local.ts', String(API_PORT), SITE], { cwd: ROOT, stdio, env: { ...process.env, FAKE_AI: '1', ...(REAL ? { UMA_ORIGIN: `http://127.0.0.1:${UMA_PORT}`, UMA_SERVER_SECRET: UMA_KEY } : {}) } }),
-  ...(REAL ? [spawn(UMA_PY, ['-X', 'utf8', 'tools/uma-server/server.py', '--fake', '--port', String(UMA_PORT), '--cache', join(umaTmp, 'cache.json')], { cwd: ROOT, stdio: 'ignore', env: { ...process.env, MOLASTRIA_UMA_SECRET: UMA_KEY, PYTHONUTF8: '1' } })] : []),
-];
-const stopServers = () => { servers.forEach((s) => s.kill()); if (umaTmp) rmSync(umaTmp, { recursive: true, force: true }); };
-process.on('exit', stopServers);
-async function ready(url) {
-  for (let i = 0; i < 120; i++) {
-    const stopped = servers.find(s => s.exitCode != null);
-    if (stopped) throw new Error(`Test server exited with code ${stopped.exitCode} while starting ${url}`);
-    try { if ((await fetch(url, { signal: AbortSignal.timeout(2000) })).ok) return; } catch { /* not up yet */ }
-    await new Promise((r) => setTimeout(r, 500));
-  }
-  throw new Error(`${url} did not start`);
-}
 
 // ── browser helpers ─────────────────────────────────────────────────────
 let browser;
@@ -550,7 +532,7 @@ check('web search: best web matches sit above the catalogue, Chinese is bridged,
   const before = webFakes.calls.length;
   await p.fill('#search', '');
   await p.type('#search', 'orca', { delay: 60 });
-  await p.waitForFunction(() => document.querySelector('#web-results .wr-status').textContent.includes('共'), null, { timeout: 8000 });
+  await p.waitForFunction(() => document.querySelector('#web-results .wr-status')?.textContent || ''.includes('共'), null, { timeout: 8000 });
   assert.ok(webFakes.calls.slice(before).filter((u) => u.includes('openalex')).length <= 1, 'one OpenAlex request for one word');
   // Off: nothing is sent, and the choice is kept.
   await p.uncheck('#web-results .wr-toggle input');
@@ -580,7 +562,7 @@ check('web search for Pro: general web results come through the account service;
   await signIn(p, 'pro@example.com');
   await go(p, '/index.html?q=pyscf');
   // Plenty of catalogue hits: the web list starts folded at three, so open it before looking for the web page.
-  await p.waitForFunction(() => /共 4 条/.test(document.querySelector('#web-results .wr-status').textContent), null, { timeout: 8000 });
+  await p.waitForFunction(() => /共 4 条/.test(document.querySelector('#web-results .wr-status')?.textContent || ''), null, { timeout: 8000 });
   if (await p.isVisible('#web-results .wr-more')) await p.click('#web-results .wr-more');
   assert.ok(await p.$$eval('#web-results .wr-src', (s) => s.some((x) => x.textContent === 'Brave')), 'a Brave web result');
   assert.match(await text(p, '#web-results .wr-note'), /你是 Pro 支持者/);
@@ -590,7 +572,10 @@ check('web search for Pro: general web results come through the account service;
   await signIn(f, 'webfree@example.com');
   await go(f, '/index.html?q=pyscf');
   await f.waitForSelector('#web-results .wr-item');
-  await f.waitForTimeout(800);
+  await f.waitForFunction(() => {
+    const line = document.querySelector('#web-results .wr-status')?.textContent;
+    return line?.includes('共 3 条') && !line.includes('正在联网搜索');
+  }, null, { timeout: 8000 });
   assert.ok(!(await f.$$eval('#web-results .wr-src', (s) => s.some((x) => x.textContent === 'Brave'))), 'no web results for a free account');
   assert.equal(await f.getAttribute('#web-results .wr-pro a', 'href'), 'pro/index.html');
   await finish(f);
@@ -2542,15 +2527,20 @@ check('what’s new: a dot on the account button, a row in its panel, the sheet 
   await p.waitForSelector('.up-scrim.open');
   assert.equal(await text(p, '#up-title'), 'What’s new');
   assert.ok(!/[一-鿿]/.test(await text(p, '.up-sheet')), 'no Chinese in the English sheet');
-  assert.deepEqual(p.errors, []);
+  await finish(p);
   // the home page pops it once per release for returning visitors (automation is told apart by navigator.webdriver, so hide it)
   const q = await open({ init: () => { Object.defineProperty(navigator, 'webdriver', { get: () => false }); if (!sessionStorage.getItem('s')) { sessionStorage.setItem('s', '1'); localStorage.setItem('chemhub-theme', 'light'); localStorage.setItem('molastria-entrance', '1'); sessionStorage.setItem('molastria-entrance', '1'); } } });
+  await q.bringToFront();
   await go(q, '/index.html');
+  await q.waitForFunction(() => document.visibilityState === 'visible');
   await q.waitForSelector('.up-scrim.open', { timeout: 6000 });
+  const opened = await q.evaluate(() => JSON.parse(localStorage.getItem('molastria-updates')));
+  assert.ok(opened.seen && opened.seen === opened.pop, 'only a rendered sheet counts as seen');
   await q.keyboard.press('Escape');
   await q.reload({ waitUntil: 'networkidle' });
   await q.waitForTimeout(3200);
   assert.equal(await q.locator('.up-scrim.open').count(), 0, 'only once');
+  await finish(q);
   // a first visit: no dot, no popup (including ?lang=en on subpages and reduced-motion home)
   const r = await open({ init: () => Object.defineProperty(navigator, 'webdriver', { get: () => false }) });
   await go(r, '/dft/index.html');
@@ -2570,7 +2560,7 @@ check('what’s new: a dot on the account button, a row in its panel, the sheet 
   assert.equal(enHomeUp?.pop, enHomeUp?.seen, 'reduced-motion /?lang=en first visit sets pop');
   assert.equal(await enHome.locator('#cr-acct .cr-up-dot').count(), 0, 'reduced-motion /?lang=en first visit has no dot');
   assert.equal(await enHome.locator('.up-scrim.open').count(), 0, 'reduced-motion /?lang=en first visit does not auto-open sheet');
-  assert.deepEqual([...q.errors, ...r.errors, ...enManual.errors, ...enHome.errors], []);
+  assert.deepEqual([...r.errors, ...enManual.errors, ...enHome.errors], []);
   await enManual.context().close();
   await enHome.context().close();
 });
@@ -9583,18 +9573,112 @@ check('Particle/Dance: browser worker, parameter sweep, XYZ exchange and standal
   } finally { rmSync(tmp,{recursive:true,force:true}); }
 });
 
+check('zoom: sticky navigation, update sheet, Atlas and pricing dialogs stay in the viewport', async () => {
+  const bounds = async (p, selector) => {
+    const box = p.locator(selector).first();
+    await box.waitFor({ state:'visible' });
+    const rect = await box.evaluate(el => {
+      const b = el.getBoundingClientRect();
+      return [b.left, b.top, innerWidth - b.right, innerHeight - b.bottom];
+    });
+    assert.ok(Math.min(...rect) >= -1, selector + ' viewport margins ' + rect.join(', '));
+  };
+  for (const [zoom,size,width,height] of [[1,1,1280,720],[1.25,1.2,1366,768],[1.5,1.4,1280,720],[1.5,1.2,1024,620]]) {
+    const p = await open({ viewport:{width,height}, reducedMotion:'reduce', initArg:{zoom,size},
+      init: ({zoom,size}) => {
+        localStorage.setItem('molastria-zoom', String(zoom));
+        localStorage.setItem('molastria-text', String(size));
+      } });
+    await go(p, '/manual/index.html?lang=en#p11c-cat17');
+    assert.equal(await p.evaluate(() => +getComputedStyle(document.documentElement).zoom),zoom);
+    await p.evaluate(()=>scrollTo({top:800,behavior:'instant'}));
+    await bounds(p, '#guide-toc');
+    await go(p, '/atlas/index.html?lang=en&updates=1');
+    await bounds(p, '.up-scrim.open .up-sheet');
+    await bounds(p, '.up-scrim.open .up-x');
+    await p.keyboard.press('Escape');
+    await p.waitForSelector('.up-scrim', {state:'hidden'});
+    const nav = await p.evaluate(()=>{
+      const rect = s => document.querySelector(s).getBoundingClientRect();
+      const menu = rect('.cr-menu-btn');
+      return { overlap:menu.width ? menu.right - rect('.cr-tools').left : 0,
+        overflow:document.documentElement.scrollWidth-innerWidth };
+    });
+    assert.ok(nav.overlap<=1 && nav.overflow<=1, 'Atlas reflow: ' + JSON.stringify(nav));
+    await go(p, '/atlas/index.html?lang=en#resources/1');
+    await bounds(p, '#resource-dialog[open]');
+    await p.keyboard.press('Escape');
+    await go(p, '/pro/index.html?lang=en');
+    await p.click('[data-checkout=pro]');
+    await bounds(p, '.checkout[open]');
+    assert.ok(await p.evaluate(()=>document.documentElement.scrollWidth<=innerWidth+1), 'plan grid has no horizontal overflow');
+    await finish(p);
+  }
+});
+
+check('zoom: AI drawer resizes in CSS coordinates and its modal remains reachable', async () => {
+  const p = await open({viewport:{width:1280,height:720},reducedMotion:'reduce',
+    init:()=>localStorage.setItem('molastria-zoom','1.5')});
+  await go(p,'/atlas/index.html');
+  await p.click('#cr-ai');
+  const handle = p.locator('.cai-drawer[data-open=true] .cai-grip');
+  await handle.waitFor();
+  await handle.focus();
+  const width=()=>p.locator('.cai-drawer').evaluate(e=>e.getBoundingClientRect().width);
+  const w=await width();
+  await handle.press('ArrowLeft');
+  assert.ok(Math.abs(await width()-w-60)<=2,'40 CSS pixels scale to 60 viewport pixels');
+  const grip=await handle.boundingBox();
+  await p.mouse.move(grip.x+grip.width/2,grip.y+grip.height/2);
+  await p.mouse.down();
+  await p.mouse.move(410,grip.y+grip.height/2,{steps:4});
+  await p.mouse.up();
+  assert.ok(Math.abs(await width()-870)<3,'drag follows the pointer at 150%');
+  await p.setViewportSize({width:930,height:600});
+  await p.waitForFunction(()=>document.querySelector('.cai-drawer').getBoundingClientRect().left>=119);
+  await p.locator('.cai-drawer [data-act=settings]').first().click();
+  const d = await p.locator('.cai-settings[open]').boundingBox();
+  assert.ok(d.x>=0 && d.y>=0 && d.x+d.width<=931 && d.y+d.height<=601);
+  await finish(p);
+});
+
+check('updates: a failed lazy download does not consume the release announcement', async () => {
+  const p = await open({reducedMotion:'reduce',init:()=>{
+    Object.defineProperty(navigator,'webdriver',{get:()=>false});
+    localStorage.setItem('chemhub-theme','light');
+  }});
+  const url = '**/updates/updates-data.js';
+  let failed = 0;
+  await p.route(url, route => { failed++; return route.abort(); });
+  const request = p.waitForEvent('requestfailed', r => r.url().endsWith('/updates/updates-data.js'));
+  await go(p,'/index.html');
+  await request;
+  const state=()=>p.evaluate(()=>JSON.parse(localStorage.getItem('molastria-updates')));
+  assert.equal(failed,1);
+  const before = await state();
+  assert.ok(!before.pop && !before.seen,'a failed request cannot mark the update as opened');
+  await p.unroute(url);
+  await p.reload({waitUntil:'domcontentloaded'});
+  await p.locator('.up-scrim.open').waitFor({timeout:6000});
+  const after = await state();
+  assert.ok(after.pop && after.pop===after.seen);
+  await finish(p);
+});
+
 // ── run ─────────────────────────────────────────────────────────────────
 let failed = 0;
+const listeners = await startServers({ python: UMA_PY });
+({ site: SITE, api: API } = listeners);
 try {
-  await Promise.all([ready(`${SITE}/index.html`), ready(`${API}/`)]);
   for (let i = 0; REAL && i < 120; i++) { // server.py --fake takes a few seconds to import RDKit and ASE
     if ((await (await fetch(`${API}/uma/health`, { headers: { Origin: SITE } })).json().catch(() => ({}))).online) break;
     await new Promise((r) => setTimeout(r, 500));
   }
   if (REAL) console.log(`models checks run against tools/uma-server/server.py --fake (${UMA_PY})`);
   const executablePath = process.env.E2E_CHROME;
-  // The headless Linux runners have no physical GPU. Exercise real WebGL via ANGLE's CPU backend.
-  const argsGL = process.env.CI || process.env.E2E_SOFTWARE_GL ? ['--use-gl=angle', '--use-angle=swiftshader'] : [];
+  // Linux CI and headless macOS use the CPU backend. E2E_SOFTWARE_GL=0 exercises the system GPU.
+  const softwareGL = process.env.E2E_SOFTWARE_GL ?? (process.env.CI || process.platform === 'darwin' ? '1' : '0');
+  const argsGL = softwareGL !== '0' ? ['--use-gl=angle', '--use-angle=swiftshader'] : [];
   browser = await chromium.launch({ ...(executablePath ? { executablePath } : { channel: 'chrome' }), headless: true, args: argsGL });
   const selected = checks.filter((_, i) => i % Number(shard[2]) === Number(shard[1]) - 1)
     .filter(([name]) => !only.length || only.some((term) => name.toLowerCase().includes(term)));
@@ -9606,8 +9690,7 @@ try {
     finally { await Promise.allSettled(browser.contexts().map((context) => context.close())); }
   }
 } finally {
-  await browser?.close();
-  stopServers();
+  try { await browser?.close(); } finally { await listeners.close(); }
 }
 console.log(failed ? `\n${failed} failed` : '\nall passed');
 process.exit(failed ? 1 : 0);
