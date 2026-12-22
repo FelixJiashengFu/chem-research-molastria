@@ -1,7 +1,7 @@
 // End-to-end checks in headless Chrome against local servers: the real pages and the real account worker,
 // with Stripe, mail and DeepSeek faked (tools/account-local.ts), so this is free and sends nothing.
 //   npm ci --prefix tools/e2e       once
-//   node tools/e2e/run.mjs          all checks
+//   node tools/e2e/run.mjs          all checks, with the same isolated services as the six CI shards
 //   E2E_SHARD=1/6 node tools/e2e/run.mjs  first of six disjoint CI shards
 //   node tools/e2e/run.mjs vip      only checks whose name contains "vip"
 //   node tools/e2e/run.mjs --net    also run a real PreprintRadar search (calls Crossref and DataCite)
@@ -2786,6 +2786,12 @@ check('network: rAF loop stops when settled, off screen, or in reduced motion', 
 
 check('network: a word the term table does not know is kept on this device, reported once anonymously, can be removed, copied out and turned off; the admin sees the site-wide list', async () => {
   const p = await open({ permissions: ['clipboard-read', 'clipboard-write'] });
+  // The shell can be interactive before the deferred catalogue exposes a view.
+  // Waiting for text mode alone can also match the previous unknown query.
+  const waitForMiss = (q) => p.waitForFunction((expected) => {
+    const result = window.MolAstriaNetView?.current();
+    return result?.mode === 'text' && result.q === expected;
+  }, q);
   const reports = [], outside = [];
   const WORDS = /qwertyzz|zzqq|unsharedzz/i;
   p.on('request', (r) => {
@@ -2800,7 +2806,7 @@ check('network: a word the term table does not know is kept on this device, repo
   assert.match(await p.innerText('#missShareNote'), /匿名报给站长一次/);
   await p.fill('#netQ', 'qwertyzz');
   await p.press('#netQ', 'Enter');
-  await p.waitForFunction(() => window.MolAstriaNetView.current().mode === 'text');
+  await waitForMiss('qwertyzz');
   assert.equal(await reported(1), 1);
   assert.deepEqual(reports[0], { body: { q: 'qwertyzz', hits: 0 }, auth: null }, 'only the word and its hit count, no token');
   assert.match(await p.innerText('#netFocus'), /已记进这台设备上的“没找到的词”，这个词也匿名报给了站长/);
@@ -2809,12 +2815,12 @@ check('network: a word the term table does not know is kept on this device, repo
   await p.fill('#netQ', 'Multiwfn'); await p.press('#netQ', 'Enter');
   await p.waitForFunction(() => window.MolAstriaNetView.current().center?.name === 'Multiwfn');
   await p.goBack();
-  await p.waitForFunction(() => window.MolAstriaNetView.current().mode === 'text');
+  await waitForMiss('qwertyzz');
   let stored = await p.evaluate(() => JSON.parse(localStorage.getItem('molastria-net-misses')));
   assert.deepEqual(stored.items.map((x) => [x.q, x.n]), [['qwertyzz', 1]]);
   // A ?q= link counts once per visit, and the list survives a reload.
   await go(p, '/hub/network.html?q=' + encodeURIComponent('zzqq plasmonic gizmo'));
-  await p.waitForFunction(() => window.MolAstriaNetView.current().mode === 'text');
+  await waitForMiss('zzqq plasmonic gizmo');
   assert.equal(await reported(2), 2);
   assert.deepEqual(await p.$$eval('#missList .net-miss-q', (b) => b.map((x) => x.textContent)), ['zzqq plasmonic gizmo', 'qwertyzz'], 'same count: the latest first');
   assert.equal(await p.getAttribute('#missList .net-miss-q', 'translate'), 'no');
@@ -2833,7 +2839,7 @@ check('network: a word the term table does not know is kept on this device, repo
   // Unticking "report" keeps new words on this device only.
   await p.uncheck('#missShare');
   await p.fill('#netQ', 'unsharedzz'); await p.press('#netQ', 'Enter');
-  await p.waitForFunction(() => window.MolAstriaNetView.current().mode === 'text');
+  await waitForMiss('unsharedzz');
   assert.match(await p.innerText('#missList'), /unsharedzz/);
   assert.doesNotMatch(await p.innerText('#netFocus'), /报给了站长/);
   // Turning recording off clears the list, stops it, and keeps the reporting choice.
@@ -2842,7 +2848,7 @@ check('network: a word the term table does not know is kept on this device, repo
   assert.deepEqual(stored, { v: 1, off: true, share: false, items: [] });
   assert.equal(await p.isDisabled('#missShare'), true);
   await p.fill('#netQ', 'qwertyzz'); await p.press('#netQ', 'Enter');
-  await p.waitForFunction(() => window.MolAstriaNetView.current().mode === 'text');
+  await waitForMiss('qwertyzz');
   assert.doesNotMatch(await p.innerText('#netFocus'), /已记进/);
   assert.match(await p.innerText('#missList'), /已关闭/);
   await p.waitForTimeout(300);
@@ -2851,6 +2857,7 @@ check('network: a word the term table does not know is kept on this device, repo
   await finish(p);
   const phone = await open({ viewport: { width: 390, height: 844 }, init: () => localStorage.setItem('molastria-net-misses', JSON.stringify({ v: 1, items: [{ q: 'a-very-long-unbroken-search-word-that-must-wrap-somewhere', n: 3, hits: 0, first: 1, last: 1 }] })) });
   await go(phone, '/hub/network.html');
+  await phone.locator('#missList .net-miss-q').first().waitFor();
   assert.ok(await phone.evaluate(() => document.documentElement.scrollWidth <= innerWidth), 'no sideways scroll with a long word');
   await finish(phone);
   // The site owner sees the reported words on the account page and deletes them; other accounts do not see the card.
@@ -9861,30 +9868,45 @@ check('conformer batch: limit, worker sweep, text-only filenames and temperature
 
 // ── run ─────────────────────────────────────────────────────────────────
 let failed = 0;
-const listeners = await startServers({ python: UMA_PY });
-({ site: SITE, api: API } = listeners);
-try {
-  for (let i = 0; REAL && i < 120; i++) { // server.py --fake takes a few seconds to import RDKit and ASE
-    if ((await (await fetch(`${API}/uma/health`, { headers: { Origin: SITE } })).json().catch(() => ({}))).online) break;
-    await new Promise((r) => setTimeout(r, 500));
+// One local account fixture for every CI shard. Sharing one database across the
+// full suite used up the hourly sign-in allowance before compute, chat and vault.
+// Partition before matching names so filtered runs keep the same fixtures.
+const parts = Number(shard[2]) === 1 ? 6 : Number(shard[2]);
+const batches = new Map();
+for (const [i, check] of checks.entries()) {
+  const part = i % parts;
+  if (Number(shard[2]) > 1 && part !== Number(shard[1]) - 1) continue;
+  if (only.length && !only.some(term => check[0].toLowerCase().includes(term))) continue;
+  if (!batches.has(part)) batches.set(part, []);
+  batches.get(part).push(check);
+}
+if (!batches.size) throw new Error('Empty browser test shard');
+const count = [...batches.values()].reduce((sum, batch) => sum + batch.length, 0);
+console.log(`Running ${count} of ${checks.length} browser checks (shard ${shard[0]})`);
+for (const batch of batches.values()) await runBatch(batch);
+
+async function runBatch(selected) {
+  const listeners = await startServers({ python: UMA_PY });
+  ({ site: SITE, api: API } = listeners);
+  try {
+    for (let i = 0; REAL && i < 120; i++) { // server.py --fake takes a few seconds to import RDKit and ASE
+      if ((await (await fetch(`${API}/uma/health`, { headers: { Origin: SITE } })).json().catch(() => ({}))).online) break;
+      await new Promise((r) => setTimeout(r, 500));
+    }
+    if (REAL) console.log(`models checks run against tools/uma-server/server.py --fake (${UMA_PY})`);
+    const executablePath = process.env.E2E_CHROME;
+    // Linux CI and headless macOS use the CPU backend. E2E_SOFTWARE_GL=0 exercises the system GPU.
+    const softwareGL = process.env.E2E_SOFTWARE_GL ?? (process.env.CI || process.platform === 'darwin' ? '1' : '0');
+    const argsGL = softwareGL !== '0' ? ['--use-gl=angle', '--use-angle=swiftshader'] : [];
+    browser = await chromium.launch({ ...(executablePath ? { executablePath } : { channel: 'chrome' }), headless: true, args: argsGL });
+    for (const [name, fn] of selected) {
+      try { await fn(); console.log(`ok   ${name}`); }
+      catch (e) { failed++; console.log(`FAIL ${name}\n     ${String(e.stack || e.message).split('\n').slice(0, 24).join('\n     ')}`); }
+      finally { await Promise.allSettled(browser.contexts().map((context) => context.close())); }
+    }
+  } finally {
+    try { await browser?.close(); } finally { await listeners.close(); }
   }
-  if (REAL) console.log(`models checks run against tools/uma-server/server.py --fake (${UMA_PY})`);
-  const executablePath = process.env.E2E_CHROME;
-  // Linux CI and headless macOS use the CPU backend. E2E_SOFTWARE_GL=0 exercises the system GPU.
-  const softwareGL = process.env.E2E_SOFTWARE_GL ?? (process.env.CI || process.platform === 'darwin' ? '1' : '0');
-  const argsGL = softwareGL !== '0' ? ['--use-gl=angle', '--use-angle=swiftshader'] : [];
-  browser = await chromium.launch({ ...(executablePath ? { executablePath } : { channel: 'chrome' }), headless: true, args: argsGL });
-  const selected = checks.filter((_, i) => i % Number(shard[2]) === Number(shard[1]) - 1)
-    .filter(([name]) => !only.length || only.some((term) => name.toLowerCase().includes(term)));
-  if (!selected.length) throw new Error('Empty browser test shard');
-  console.log(`Running ${selected.length} of ${checks.length} browser checks (shard ${shard[0]})`);
-  for (const [name, fn] of selected) {
-    try { await fn(); console.log(`ok   ${name}`); }
-    catch (e) { failed++; console.log(`FAIL ${name}\n     ${String(e.stack || e.message).split('\n').slice(0, 24).join('\n     ')}`); }
-    finally { await Promise.allSettled(browser.contexts().map((context) => context.close())); }
-  }
-} finally {
-  try { await browser?.close(); } finally { await listeners.close(); }
 }
 console.log(failed ? `\n${failed} failed` : '\nall passed');
 process.exit(failed ? 1 : 0);
