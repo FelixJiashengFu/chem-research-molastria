@@ -302,9 +302,10 @@ const walk = (dir) => {
         const assetPrefix = relPath.startsWith('schools/') ? '../../assets/' : '../assets/';
         schoolPageFiles.push({ path: p, rel: relPath, assetPrefix });
 
+        // Normalize previously patched copies too, so repeated imports keep a single selector.
         next = next.replace(
-          'h3{font-size:12px;text-transform:uppercase;letter-spacing:.06em;color:var(--muted);margin:14px 0 6px}',
-          'aside:not(.right) h2,h3{font-size:12px;text-transform:uppercase;letter-spacing:.06em;color:var(--muted);margin:14px 0 6px}',
+          /(?:aside:not\(\.right\) h2,)*h3(?=\{font-size:12px;text-transform:uppercase;)/,
+          'aside:not(.right) h2,h3',
         );
         next = next.replace('<main>\n', '<main id="main" tabindex="-1">\n');
         next = next.replace(
@@ -318,6 +319,36 @@ const walk = (dir) => {
         next = next.replace(
           'label{display:flex;align-items:center;gap:6px;margin:3px 0;cursor:pointer}',
           'label{display:flex;align-items:center;gap:6px;min-height:24px;margin:3px 0;cursor:pointer}\nlabel input[type=checkbox]{min-width:24px;min-height:24px;width:24px;height:24px;margin:0;padding:4px;accent-color:var(--accent);flex:none}',
+        );
+        next = patchOnce(
+          next,
+          '#sugg li{padding:4px 6px;border-radius:6px;cursor:pointer}\n#sugg li:hover{background:var(--chip)}',
+          '#sugg li{margin:0}\n#sugg button{display:block;width:100%;padding:4px 6px;border:0;border-radius:6px;background:transparent;color:inherit;font:inherit;text-align:left;cursor:pointer}\n#sugg button:hover,#sugg button:focus-visible{background:var(--chip)}',
+          `${relPath} #sugg button CSS`,
+        );
+        next = patchOnce(
+          next,
+          '.link{cursor:pointer;color:var(--accent);text-decoration:underline dotted}',
+          '.link{cursor:pointer;color:var(--accent);text-decoration:underline dotted}\nbutton.link{appearance:none;border:0;background:transparent;padding:0;margin:0;font:inherit;line-height:inherit;text-align:left;vertical-align:baseline}\nbutton.tag.link{background:var(--chip);border-radius:6px;padding:1px 6px;margin:2px 3px 2px 0;font-size:12px}\nbutton.link:focus-visible,#sugg button:focus-visible,#nets button:focus-visible,#themeBtn:focus-visible{outline:2px solid var(--accent);outline-offset:2px}',
+          `${relPath} native button link CSS`,
+        );
+        next = patchOnce(
+          next,
+          '<button id="themeBtn" title="切换明暗">◐</button>',
+          '<button type="button" id="themeBtn" title="切换明暗" aria-label="切换明暗主题 / Toggle light or dark theme">◐</button>',
+          `${relPath} #themeBtn bilingual aria-label`,
+        );
+        next = patchOnce(
+          next,
+          '<div id="stats"></div>',
+          '<div id="stats" role="status" aria-live="polite" aria-atomic="true"></div>',
+          `${relPath} #stats live region`,
+        );
+        next = patchOnce(
+          next,
+          '<div id="loading">加载中…</div>',
+          '<div id="loading" role="status" aria-live="polite">加载中…</div>',
+          `${relPath} #loading live region`,
         );
         next = next.replace('<aside>', '<aside tabindex="0" aria-label="筛选面板">');
         next = next.replace('<aside class="right">', '<aside class="right" tabindex="0" aria-label="节点详情">');
@@ -413,6 +444,24 @@ const walk = (dir) => {
         );
         next = patchOnce(
           next,
+          '  document.querySelectorAll("#nets button").forEach(b => b.classList.toggle("on", b.dataset.id === id));',
+          '  document.querySelectorAll("#nets button").forEach(b => { const on = b.dataset.id === id; b.classList.toggle("on", on); b.setAttribute("aria-pressed", on ? "true" : "false"); });',
+          `${relPath} #nets aria-pressed sync`,
+        );
+        next = next.replace(
+          '<button data-id="${n.id}"',
+          '<button type="button" aria-pressed="false" data-id="${n.id}"',
+        );
+        next = next.replace(
+          'return `<span class="link" data-p="${esc(id)}">${esc(p.name)}</span> <span class="dot" style="background:${(DEPT[p.dept] && DEPT[p.dept][1]) || "#999"}"></span>`;',
+          'return `<button type="button" class="link" data-p="${esc(id)}">${esc(p.name)}</button> <span class="dot" aria-hidden="true" style="background:${(DEPT[p.dept] && DEPT[p.dept][1]) || "#999"}"></span>`;',
+        );
+        next = next.replace(
+          'return `<span class="link" data-p="${esc(id)}">${esc(a.label || id)}</span> <span class="dot" style="background:${col}"></span>`;',
+          'return `<button type="button" class="link" data-p="${esc(id)}">${esc(a.label || id)}</button> <span class="dot" aria-hidden="true" style="background:${col}"></span>`;',
+        );
+        next = patchOnce(
+          next,
           'function profLink(id){ const p = profs[id]; if (!p) return esc(id); return `<span class="link" data-p="${id}">${esc(p.name)}</span> <span class="dot" style="background:${DEPT[p.dept][1]}"></span>`; }',
           `let profsLoaded = false, profsPromise = null, detailSeq = 0;
 function ensureProfs(){
@@ -434,20 +483,17 @@ function ensureProfs(){
 }
 function profLink(id){
   const p = profs[id];
-  if (p) return \`<span class="link" data-p="\${esc(id)}">\${esc(p.name)}</span> <span class="dot" style="background:\${(DEPT[p.dept] && DEPT[p.dept][1]) || "#999"}"></span>\`;
+  if (p) return \`<button type="button" class="link" data-p="\${esc(id)}">\${esc(p.name)}</button> <span class="dot" aria-hidden="true" style="background:\${(DEPT[p.dept] && DEPT[p.dept][1]) || "#999"}"></span>\`;
   if (graph && graph.hasNode(id)) {
     const a = graph.getNodeAttributes(id);
     const col = (DEPT[a.dept] && DEPT[a.dept][1]) || a.color || "#999";
-    return \`<span class="link" data-p="\${esc(id)}">\${esc(a.label || id)}</span> <span class="dot" style="background:\${col}"></span>\`;
+    return \`<button type="button" class="link" data-p="\${esc(id)}">\${esc(a.label || id)}</button> <span class="dot" aria-hidden="true" style="background:\${col}"></span>\`;
   }
   return esc(id);
 }`,
           `${relPath} ensureProfs and profLink fallback`,
         );
-        next = patchOnce(
-          next,
-          'function showProf(id){\n  const p = profs[id]; if (!p) return;',
-          `async function showProf(id){
+        const legacyShowProf = `async function showProf(id){
   const tok = ++detailSeq;
   let p = profs[id];
   if (!p && !profsLoaded) {
@@ -462,8 +508,49 @@ function profLink(id){
     if (tok !== detailSeq) return;
     p = profs[id];
   }
-  if (!p) return;`,
+  if (!p) return;`;
+        const nextShowProf = `async function showProf(id){
+  const tok = ++detailSeq;
+  let p = profs[id];
+  if (!p && !profsLoaded) {
+    const lbl = graph && graph.hasNode(id) ? graph.getNodeAttribute(id, "label") : "";
+    $("#detail").innerHTML = \`\${lbl ? \`<h2>\${esc(lbl)}</h2>\` : ""}<p class="meta" role="status" aria-live="polite">正在加载教授详情…</p>\`;
+    graphCtrl.announceStatus(lbl ? \`正在加载 \${lbl} 的教授详情…\` : "正在加载教授详情…");
+    try {
+      await ensureProfs();
+    } catch (e) {
+      if (tok === detailSeq) {
+        $("#detail").innerHTML = \`\${lbl ? \`<h2>\${esc(lbl)}</h2>\` : ""}<p class="meta" role="alert">教授详情加载失败，请重试。</p>\`;
+        graphCtrl.announceAlert(lbl ? \`\${lbl} 教授详情加载失败，请重试。\` : "教授详情加载失败，请重试。");
+      }
+      return;
+    }
+    if (tok !== detailSeq) return;
+    p = profs[id];
+    if (p) graphCtrl.announceStatus(\`已加载 \${p.name} 的教授详情\`);
+  }
+  if (!p) return;`;
+        next = next.replace(legacyShowProf, () => nextShowProf);
+        next = patchOnce(
+          next,
+          'function showProf(id){\n  const p = profs[id]; if (!p) return;',
+          nextShowProf,
           `${relPath} async showProf`,
+        );
+        next = patchOnce(
+          next,
+          '<span class="tag link" data-t="${esc(t)}">${esc(graph.getNodeAttribute(t,"label"))}</span>',
+          '<button type="button" class="tag link" data-t="${esc(t)}">${esc(graph.getNodeAttribute(t,"label"))}</button>',
+          `${relPath} showTopic native button tags`,
+        );
+        next = patchOnce(
+          next,
+          `  $("#sugg").innerHTML = out.map(([n,a]) => \`<li data-n="\${esc(n)}"><span class="dot" style="background:\${nodeColor(a)}"></span> \${esc(a.label)} <span class="meta">\${a.kind==="prof"?DEPT[a.dept][0]:KIND[a.kind]}</span></li>\`).join("");
+  $("#sugg").querySelectorAll("li").forEach(li => li.onclick = () => select(li.dataset.n, true));`,
+          `  $("#sugg").innerHTML = out.map(([n,a]) => \`<li><button type="button" data-n="\${esc(n)}"><span class="dot" aria-hidden="true" style="background:\${nodeColor(a)}"></span> \${esc(a.label)} <span class="meta">\${a.kind==="prof"?DEPT[a.dept][0]:KIND[a.kind]}</span></button></li>\`).join("");
+  $("#sugg").querySelectorAll("button[data-n]").forEach(btn => btn.onclick = () => select(btn.dataset.n, true));
+  graphCtrl.announceSearch(q, out.length);`,
+          `${relPath} #sugg native button suggestions`,
         );
         next = patchOnce(
           next,
@@ -473,8 +560,10 @@ function profLink(id){
         );
       }
 
-      // top20 & cn-top20: raise .pc .rk and .dh .big contrast from var(--line) to var(--muted).
+      // top20 & cn-top20: raise .pc .rk and .dh .big contrast from var(--line) to var(--muted),
+      // and wrap scholar names in native <a href="#<id>"> links with clean row-click delegation.
       if (pNorm.endsWith('/top20/index.html') || pNorm.endsWith('/cn-top20/index.html')) {
+        const relPath = relative(out, p).split(sep).join('/');
         next = next.replace(
           '.pc .rk { position: absolute; top: 12px; right: 14px; font: 900 26px var(--display); color: var(--line); }',
           '.pc .rk { position: absolute; top: 12px; right: 14px; font: 900 26px var(--display); color: var(--muted); }',
@@ -482,6 +571,24 @@ function profLink(id){
         next = next.replace(
           '.dh .big { font: 900 72px/1 var(--display); color: var(--line); }',
           '.dh .big { font: 900 72px/1 var(--display); color: var(--muted); }',
+        );
+        next = patchOnce(
+          next,
+          '.rank-tbl .nm { font-weight: 500; color: var(--ink); }',
+          '.rank-tbl .nm { font-weight: 500; color: var(--ink); }\n.rank-tbl .nm a { color: inherit; }\n.rank-tbl .nm a:hover { color: var(--accent); }',
+          `${relPath} .rank-tbl .nm a CSS`,
+        );
+        next = patchOnce(
+          next,
+          '<div class="nm">${esc(p.n)}</div>',
+          '<div class="nm"><a href="#${p.id}">${esc(p.n)}</a></div>',
+          `${relPath} ranking row native anchor`,
+        );
+        next = patchOnce(
+          next,
+          'app.querySelectorAll(".rank-tbl tbody tr").forEach(tr => tr.onclick = () => location.hash = tr.dataset.id);',
+          'app.querySelectorAll(".rank-tbl tbody tr").forEach(tr => tr.onclick = e => { if (e.target.closest("a,button")) return; location.hash = tr.dataset.id; });',
+          `${relPath} ranking row click delegation`,
         );
       }
 
@@ -492,11 +599,35 @@ function profLink(id){
         next = patchOnce(next, oldVsCss, newVsCss, 'compare .vs 320px reflow');
       }
 
-      // na-companies: native <button type="button"> inside sortable <th> with aria-sort synchronization.
+      // na-companies: native <button type="button"> inside sortable <th> with aria-sort synchronization,
+      // and native <button type="button"> legend filters (.mapleg .pill) with aria-pressed synchronization.
       if (pNorm.endsWith('/na-companies/index.html')) {
         const oldThCss = 'table.sortable th{cursor:pointer} table.sortable th:hover{color:var(--accent)}';
         const newThCss = 'table.sortable th{padding:0} table.sortable th button.th-sort{all:unset;box-sizing:border-box;display:inline-flex;align-items:center;gap:4px;width:100%;padding:8px 12px;cursor:pointer;color:inherit;font:inherit;text-align:inherit} table.sortable th.n button.th-sort{justify-content:flex-end} table.sortable th button.th-sort:hover{color:var(--accent)} table.sortable th button.th-sort:focus-visible{outline:2px solid var(--accent);outline-offset:-2px}';
         next = patchOnce(next, oldThCss, newThCss, 'na-companies th-sort CSS');
+
+        next = patchOnce(
+          next,
+          '.mapleg .pill.off{opacity:.35}',
+          '.mapleg button.pill{cursor:pointer;font-family:inherit;line-height:inherit;appearance:none} .mapleg button.pill:focus-visible{outline:2px solid var(--accent);outline-offset:2px} .mapleg .pill.off{opacity:.35}',
+          'na-companies mapleg button CSS',
+        );
+        next = next.replace(
+          /<div class="legend mapleg">([\s\S]*?)<\/div>/g,
+          (whole, inner) => '<div class="legend mapleg">' + inner.replace(
+            /<span class="pill" data-cat="([^"]+)" style="cursor:pointer">([\s\S]*?)<\/span>/g,
+            '<button type="button" class="pill" data-cat="$1" aria-pressed="false">$2</button>',
+          ) + '</div>',
+        );
+        const oldLegendJs = `  // map legend filter
+  document.querySelectorAll('.mapfig').forEach(fg=>{const on=new Set();fg.querySelectorAll('.mapleg .pill').forEach(p=>p.addEventListener('click',()=>{const c=p.dataset.cat;on.has(c)?on.delete(c):on.add(c);
+    fg.querySelectorAll('.mapleg .pill').forEach(q=>q.classList.toggle('off',on.size&&!on.has(q.dataset.cat)));
+    fg.querySelectorAll('.mdot').forEach(d=>d.style.display=(!on.size||on.has(d.dataset.cat))?'':'none');}));});`;
+        const newLegendJs = `  // map legend filter
+  document.querySelectorAll('.mapfig').forEach(fg=>{const on=new Set();const pills=[...fg.querySelectorAll('.mapleg button.pill')];pills.forEach(p=>{p.setAttribute('aria-pressed','false');p.addEventListener('click',()=>{const c=p.dataset.cat;on.has(c)?on.delete(c):on.add(c);
+    pills.forEach(q=>{const active=on.has(q.dataset.cat);q.setAttribute('aria-pressed',active?'true':'false');q.classList.toggle('off',on.size&&!active);});
+    fg.querySelectorAll('.mdot').forEach(d=>d.style.display=(!on.size||on.has(d.dataset.cat))?'':'none');});});});`;
+        next = patchOnce(next, oldLegendJs, newLegendJs, 'na-companies map legend filter buttons JS');
 
         const oldSortJs = `  // sortable tables
   document.querySelectorAll('table.sortable').forEach(tb=>{tb.querySelectorAll('th').forEach((th,i)=>th.addEventListener('click',()=>{
@@ -580,10 +711,16 @@ function verifyAtlasA11y() {
   if (!companies.includes("btn.className='th-sort'") || !companies.includes("th.setAttribute('aria-sort'")) {
     throw new Error('vendor-atlas: missing accessible sortable table headers in na-companies/index.html');
   }
+  if (companies.includes('<span class="pill" data-cat=') || !companies.includes('<button type="button" class="pill" data-cat=') || !companies.includes("q.setAttribute('aria-pressed'")) {
+    throw new Error('vendor-atlas: map legend filters must be native <button type="button"> elements with aria-pressed in na-companies/index.html');
+  }
   for (const rel of ['top20/index.html', 'cn-top20/index.html']) {
     const t = readFileSync(join(out, rel), 'utf8');
     if (t.includes('.pc .rk { position: absolute; top: 12px; right: 14px; font: 900 26px var(--display); color: var(--line); }')) {
       throw new Error(`vendor-atlas: low-contrast .pc .rk still present in ${rel}`);
+    }
+    if (!t.includes('<div class="nm"><a href="#${p.id}">${esc(p.n)}</a></div>') || !t.includes('e.target.closest("a,button")')) {
+      throw new Error(`vendor-atlas: missing native ranking row anchor link or clean click delegation in ${rel}`);
     }
   }
   const uoft = readFileSync(join(out, 'uoft', 'index.html'), 'utf8');
@@ -636,6 +773,27 @@ function verifyAtlasA11y() {
     }
     if (!html.includes('function ensureProfs()') || !html.includes('async function showProf(id)') || !html.includes('graph.getNodeAttributes(id)')) {
       throw new Error(`vendor-atlas: missing deferred profs.json loader or profLink fallback in ${rel}`);
+    }
+    if (!html.includes('<button type="button" id="themeBtn"') || !/<button[^>]*id="themeBtn"[^>]*aria-label="[^"]+"/.test(html)) {
+      throw new Error(`vendor-atlas: #themeBtn must be a button with a non-empty aria-label in ${rel}`);
+    }
+    if (!html.includes('id="stats" role="status" aria-live="polite"') || !html.includes('id="loading" role="status" aria-live="polite"')) {
+      throw new Error(`vendor-atlas: #stats and #loading must have role="status" aria-live="polite" in ${rel}`);
+    }
+    if (!html.includes('b.setAttribute("aria-pressed", on ? "true" : "false")')) {
+      throw new Error(`vendor-atlas: #nets buttons must synchronize aria-pressed in loadNet() in ${rel}`);
+    }
+    if (html.includes('<span class="link" data-p=') || !html.includes('<button type="button" class="link" data-p=')) {
+      throw new Error(`vendor-atlas: professor links must be native <button type="button"> elements in ${rel}`);
+    }
+    if (html.includes('<span class="tag link" data-t=') || !html.includes('<button type="button" class="tag link" data-t=')) {
+      throw new Error(`vendor-atlas: topic tag links must be native <button type="button"> elements in ${rel}`);
+    }
+    if (html.includes('querySelectorAll("li").forEach(li => li.onclick') || !html.includes('<li><button type="button" data-n=') || !html.includes('graphCtrl.announceSearch(')) {
+      throw new Error(`vendor-atlas: #sugg must use native <button type="button"> elements and announce search counts in ${rel}`);
+    }
+    if (!html.includes('role="status" aria-live="polite">正在加载教授详情…') || !html.includes('role="alert">教授详情加载失败，请重试。') || !html.includes('graphCtrl.announceStatus(') || !html.includes('graphCtrl.announceAlert(')) {
+      throw new Error(`vendor-atlas: async #detail loading/error states must announce via live regions in ${rel}`);
     }
   }
   verifyQuantumChemMapSplits(out);

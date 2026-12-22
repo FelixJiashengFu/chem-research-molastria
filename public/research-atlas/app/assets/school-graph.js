@@ -20,6 +20,65 @@
     let listView = null;
     let activeFocus = null;
     let activeFocusGraph = null;
+    let statusLive = null;
+    let alertLive = null;
+
+    const docRef = config.document || (typeof document !== "undefined" ? document : null);
+
+    function ensureLiveRegion(kind) {
+      if (!docRef || !docRef.body) return null;
+      const isAlert = kind === "alert";
+      let el = isAlert ? alertLive : statusLive;
+      if (el && el.isConnected) return el;
+      const cls = isAlert ? "ra-live-alert" : "ra-live-status";
+      el = docRef.querySelector("." + cls);
+      if (!el) {
+        el = docRef.createElement("div");
+        el.className = cls;
+        el.setAttribute("role", isAlert ? "alert" : "status");
+        el.setAttribute("aria-live", isAlert ? "assertive" : "polite");
+        el.setAttribute("aria-atomic", "true");
+        el.style.cssText = "position:absolute;width:1px;height:1px;padding:0;margin:-1px;overflow:hidden;clip:rect(0,0,0,0);white-space:nowrap;border:0";
+        docRef.body.appendChild(el);
+      }
+      if (isAlert) alertLive = el;
+      else statusLive = el;
+      return el;
+    }
+
+    function setLiveText(el, msg) {
+      if (!el) return;
+      const text = String(msg ?? "");
+      if (!text) {
+        el.textContent = "";
+        return;
+      }
+      el.textContent = el.textContent === text ? text + "\u200b" : text;
+    }
+
+    function announceStatus(msg) {
+      setLiveText(ensureLiveRegion("status"), msg);
+    }
+
+    function announceAlert(msg) {
+      setLiveText(ensureLiveRegion("alert"), msg);
+    }
+
+    function announceSearch(query, count) {
+      const q = String(query ?? "").trim();
+      if (q.length < 2) {
+        announceStatus("");
+        return;
+      }
+      const en = docRef && docRef.documentElement && docRef.documentElement.lang === "en";
+      const msg = en
+        ? (count === 0 ? "No matching results" : count === 1 ? "1 matching result" : `${count} matching results`)
+        : (count === 0 ? "未找到匹配结果" : `找到 ${count} 条匹配结果`);
+      announceStatus(msg);
+    }
+
+    ensureLiveRegion("status");
+    ensureLiveRegion("alert");
 
     const nodeVisible = new Set();
     const edgeVisible = new Set();
@@ -97,6 +156,7 @@
       choices.style.cssText = "flex:auto;min-height:90px;font:inherit";
       const count = doc.createElement("span");
       count.setAttribute("role", "status");
+      count.setAttribute("aria-live", "polite");
       const open = doc.createElement("button");
       open.type = "button";
       open.textContent = en ? "Open details" : "查看详情";
@@ -236,6 +296,9 @@
       syncFocus,
       setHover,
       setSelection,
+      announceStatus,
+      announceAlert,
+      announceSearch,
       // Expose read-only cache accessors for testing and diagnostics.
       get nodeVisible() { return nodeVisible; },
       get edgeVisible() { return edgeVisible; },
