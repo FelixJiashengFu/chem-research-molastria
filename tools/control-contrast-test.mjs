@@ -526,3 +526,104 @@ test('tools/vendor-atlas.mjs patches --ca token and rejects legacy low-contrast 
     );
   }
 });
+
+function parseColor(value) {
+  const raw = value.trim();
+  if (raw.startsWith('#')) {
+    const [r, g, b] = hexToRgb(raw);
+    return { r, g, b, a: 1 };
+  }
+  const m = raw.match(/^rgb\(\s*([0-9.]+)\s+([0-9.]+)\s+([0-9.]+)(?:\s*\/\s*([0-9.]+%?))?\s*\)$/i);
+  assert.ok(m, `Expected hex or space-separated rgb() color, got "${value}"`);
+  let a = 1;
+  if (m[4] !== undefined) {
+    a = m[4].endsWith('%') ? parseFloat(m[4]) / 100 : parseFloat(m[4]);
+  }
+  return { r: parseFloat(m[1]), g: parseFloat(m[2]), b: parseFloat(m[3]), a };
+}
+
+function compositeOver(fg, bg) {
+  const a = fg.a;
+  return {
+    r: fg.r * a + bg.r * (1 - a),
+    g: fg.g * a + bg.g * (1 - a),
+    b: fg.b * a + bg.b * (1 - a),
+    a: 1,
+  };
+}
+
+function relativeLuminanceRgb({ r, g, b }) {
+  const [lr, lg, lb] = [r, g, b].map((v) => {
+    const s = v / 255;
+    return s <= 0.03928 ? s / 12.92 : Math.pow((s + 0.055) / 1.055, 2.4);
+  });
+  return 0.2126 * lr + 0.7152 * lg + 0.0722 * lb;
+}
+
+function contrastRatioRgb(a, b) {
+  const l1 = relativeLuminanceRgb(a);
+  const l2 = relativeLuminanceRgb(b);
+  return (Math.max(l1, l2) + 0.05) / (Math.min(l1, l2) + 0.05);
+}
+
+function extractWorldThemeTokens() {
+  const worldCss = readPub('qchem/world/world.css');
+
+  const lightMatch = worldCss.match(/:root\{([\s\S]*?)\n\}/);
+  const mediaDarkMatch = worldCss.match(
+    /@media \(prefers-color-scheme:dark\)\{:root:not\(\[data-theme="light"\]\)\{([\s\S]*?)\n\}\}/
+  );
+  const darkMatch = worldCss.match(/:root\[data-theme="dark"\]\{([\s\S]*?)\n\}/);
+
+  assert.ok(lightMatch, 'Light :root token block not found in public/qchem/world/world.css');
+  assert.ok(mediaDarkMatch, 'Dark prefers-color-scheme token block not found in public/qchem/world/world.css');
+  assert.ok(darkMatch, 'Dark :root[data-theme="dark"] token block not found in public/qchem/world/world.css');
+
+  return {
+    light: parseVars(lightMatch[1]),
+    dark: parseVars(darkMatch[1]),
+    mediaDark: parseVars(mediaDarkMatch[1]),
+  };
+}
+
+test('Quantum world text (--faint, --gold) and border (--edge) tokens meet WCAG AA contrast in light and dark themes', () => {
+  const { light, dark, mediaDark } = extractWorldThemeTokens();
+
+  for (const token of ['--bg', '--faint', '--glass', '--edge', '--tile', '--gold']) {
+    assert.equal(
+      mediaDark[token],
+      dark[token],
+      `world.css prefers-color-scheme:dark ${token} should match :root[data-theme="dark"]`
+    );
+  }
+
+  for (const [themeName, tokens] of [['light', light], ['dark', dark]]) {
+    const bg = parseColor(tokens['--bg']);
+    const glass = compositeOver(parseColor(tokens['--glass']), bg);
+    const tile = compositeOver(parseColor(tokens['--tile']), glass);
+    const faint = parseColor(tokens['--faint']);
+    const gold = parseColor(tokens['--gold']);
+    const edge = parseColor(tokens['--edge']);
+
+    for (const [fgName, fgColor] of [['--faint', faint], ['--gold', gold]]) {
+      for (const [surfaceName, surfaceColor] of [['--glass', glass], ['--bg', bg]]) {
+        const compositedFg = compositeOver(fgColor, surfaceColor);
+        const ratio = contrastRatioRgb(compositedFg, surfaceColor);
+        assert.ok(
+          ratio >= 4.5,
+          `Quantum world ${themeName} ${fgName} (${tokens[fgName]}) on ${surfaceName} (${tokens[surfaceName]}) is ${ratio.toFixed(2)}:1, expected >= 4.50:1`
+        );
+      }
+    }
+
+    for (const [surfaceName, surfaceColor] of [['--glass', glass], ['--bg', bg], ['--tile', tile]]) {
+      const compositedEdge = compositeOver(edge, surfaceColor);
+      const ratio = contrastRatioRgb(compositedEdge, surfaceColor);
+      const rounded = Number(ratio.toFixed(2));
+      assert.ok(
+        ratio >= 3.0 && rounded >= 3.2,
+        `Quantum world ${themeName} --edge (${tokens['--edge']}) on ${surfaceName} (${tokens[surfaceName]}) is ${ratio.toFixed(2)}:1, expected >= 3.20:1`
+      );
+    }
+  }
+});
