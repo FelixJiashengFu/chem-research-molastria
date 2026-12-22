@@ -343,11 +343,27 @@
     }
     swap(i);
   }
-  // Every plate's words take the same room, so turning a page never moves the rest of the first screen.
-  function level() {
-    foot.style.minHeight = ''; let max = 0; const keep = cur;
-    for (let i = 0; i < N; i++) { words(i); max = Math.max(max, foot.offsetHeight); }
-    words(Math.max(0, keep)); foot.style.minHeight = max + 'px';
+  // Every plate's words share one grid cell with hidden sizers, so turning a page never moves the rest of the first screen.
+  function mountSizers() {
+    const frag = document.createDocumentFragment();
+    for (const f of FIGS) {
+      const box = document.createElement('div');
+      box.className = 'st-foot-sizer';
+      box.setAttribute('aria-hidden', 'true');
+      const q = document.createElement('div');
+      q.className = 'st-sizer-q';
+      q.textContent = tx(...f.q);
+      const cap = document.createElement('p');
+      cap.textContent = tx(...f.cap);
+      const go = document.createElement('span');
+      go.className = 'st-go';
+      const label = document.createElement('span');
+      label.textContent = tx('进入', 'Open ') + tx(...f.sec).split(' · ')[0];
+      go.append(label);
+      box.append(q, cap, go);
+      frag.append(box);
+    }
+    foot.append(frag);
   }
 
   // The belt: every plate twice over, so the loop has no seam (the second run is hidden from assistive technology).
@@ -393,9 +409,8 @@
   }
 
   updatePauseBtn();
-  palette(); size(); level(); stage.classList.add('is-live'); show(0, 1, true);
-  let lastW = canvas.clientWidth;
-  const resized = () => { if (!size()) return; if (canvas.clientWidth !== lastW) { lastW = canvas.clientWidth; level(); size(); } paint(performance.now()); };
+  palette(); size(); mountSizers(); stage.classList.add('is-live'); show(0, 1, true);
+  const resized = () => { if (!size()) return; paint(performance.now()); };
   if ('ResizeObserver' in window) new ResizeObserver(resized).observe(canvas); else addEventListener('resize', resized);
   if ('IntersectionObserver' in window) new IntersectionObserver((es) => { seen = es[es.length - 1].isIntersecting; sync(); }, { rootMargin: '60px' }).observe(plate);
   document.addEventListener('visibilitychange', sync);
@@ -404,5 +419,4 @@
   const themed = () => { palette(); cache.clear(); paint(performance.now()); };
   new MutationObserver(themed).observe(document.documentElement, { attributes: true, attributeFilter: ['data-theme'] });
   matchMedia('(prefers-color-scheme: dark)').addEventListener?.('change', themed);
-  document.fonts?.ready.then(() => { level(); resized(); });
 })();
