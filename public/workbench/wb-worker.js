@@ -1,7 +1,7 @@
 /* 计算工作台的 Web Worker：格点上的轨道、密度、Hirshfeld 面、IGM、IGMH、IRI、点电荷静电势都在这里算，页面不卡。
    消息 { id, job, ... } → 进度 { id, type: 'progress', k, n } 和结果 { id, type: 'done', ... } 或 { id, type: 'error', message }。 */
-/* global importScripts, MolAstriaWBWfn, MOLASTRIA_WB_PROMOL */
-importScripts('wb-promol.js', 'wb-wfn.js');
+/* global importScripts, MolAstriaWB, MolAstriaWBWfn, MOLASTRIA_WB_PROMOL */
+importScripts('wb-struct.js', 'wb-promol.js', 'wb-wfn.js');
 const F = MolAstriaWBWfn;
 let rhoFn = null;
 const promol = () => rhoFn || (rhoFn = F.makePromol(MOLASTRIA_WB_PROMOL));
@@ -11,6 +11,11 @@ self.onmessage = (ev) => {
   const d = ev.data || {};
   const progress = (k, n) => self.postMessage({ id: d.id, type: 'progress', k, n });
   try {
+    if (d.job === 'idpp') {
+      const r = MolAstriaWB.idpp(d.A, d.B, { images: d.images, onProgress: progress });
+      self.postMessage({ id: d.id, type: 'done', frames: r.frames, iterations: r.iterations, fmax: r.fmax, minDist: r.minDist });
+      return;
+    }
     const q = Object.hasOwn(QUALITY, d.quality) ? QUALITY[d.quality] : QUALITY.medium;
     if (d.job === 'mo' || d.job === 'density') {
       const w = F.parseMolden(d.molden);
