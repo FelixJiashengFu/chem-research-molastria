@@ -12,13 +12,13 @@
     document.head.append(s);
   });
   const section = document.body.dataset.section || 'search';
-  // Pages whose content is drawn by script (body.js-render) stay hidden until every deferred script has run; see shared-nav.css.
+  // Hide js-render pages until deferred scripts run; see shared-nav.css.
   document.addEventListener('DOMContentLoaded', () => document.body.classList.add('cr-ready'), { once: true });
   if (document.readyState === 'complete') document.body.classList.add('cr-ready');
+  const p2 = (n) => String(n).padStart(2, '0');
+  const dk = (d) => `${d.getFullYear()}-${p2(d.getMonth() + 1)}-${p2(d.getDate())}`;
   if (!window.MolAstriaActivity) {
     const KINDS = ['learn', 'practice', 'review', 'quiz', 'check', 'play', 'read', 'code', 'other'];
-    const p2 = (n) => String(n).padStart(2, '0');
-    const dk = (d) => `${d.getFullYear()}-${p2(d.getMonth() + 1)}-${p2(d.getDate())}`;
     window.MolAstriaActivity = (kind) => {
       try {
         const k = KINDS.includes(kind) ? kind : 'other';
@@ -126,13 +126,13 @@
   const name = (x) => (en ? x.en : x.zh);
   // the item a page belongs to: its data-section, with a few pages that share one
   const sectionItem = { meta: 'openmodels', pro: section === 'pro' && /\/download\//.test(location.pathname) ? 'download' : '' };
-  // Pinned modules (each person's own, saved per browser). Old saved orders (molastria-nav-order) do not carry over: the bar is new.
+  // Pinned modules (saved per browser).
   const PINS = 'molastria-nav-pins';
   const readPins = () => { try { const v = JSON.parse(localStorage.getItem(PINS) || '[]'); return Array.isArray(v) ? v.filter((id) => byId.has(id)) : []; } catch { return []; } };
   let pins = readPins();
-  const savePins = (ids) => { pins = ids.filter((id, i) => byId.has(id) && ids.indexOf(id) === i); try { if (pins.length) localStorage.setItem(PINS, JSON.stringify(pins)); else localStorage.removeItem(PINS); } catch { /* private mode */ } };
+  const savePins = (ids) => { pins = ids.filter((id, i) => byId.has(id) && ids.indexOf(id) === i); try { if (pins.length) localStorage.setItem(PINS, JSON.stringify(pins)); else localStorage.removeItem(PINS); } catch {} };
 
-  // MolAstria mark: a benzene ring on an electron orbit, with a four-point star. Monochrome, inverts with the theme.
+  // MolAstria mark (monochrome, inverts with theme).
   const mark = '<svg class="cr-mark" viewBox="0 0 40 40" aria-hidden="true"><rect class="m-tile" width="40" height="40" rx="9"/><ellipse class="m-hair" cx="19" cy="21" rx="15" ry="5.6" transform="rotate(-28 19 21)"/><path class="m-line" d="M19 11.2 27.5 16.1v9.8L19 30.8l-8.5-4.9v-9.8Z"/><circle class="m-thin" cx="19" cy="21" r="4.9"/><circle class="m-dot" cx="5.7" cy="26" r="1.3"/><path class="m-star" d="M30.6 5.2c.45 2.9 1.5 3.95 4.4 4.4-2.9.45-3.95 1.5-4.4 4.4-.45-2.9-1.5-3.95-4.4-4.4 2.9-.45 3.95-1.5 4.4-4.4Z"/><circle class="m-dot" cx="35" cy="17.5" r=".7"/></svg>';
   const palette = '<svg width="17" height="17" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.7" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true"><path d="M12 3a9 9 0 1 0 0 18c1.1 0 1.6-.9 1.2-1.8-.5-1.2.2-2.4 1.5-2.4H17a4 4 0 0 0 4-4C21 7 17 3 12 3Z"/><circle cx="7.5" cy="11" r="1.1"/><circle cx="10.5" cy="7" r="1.1"/><circle cx="15" cy="7.5" r="1.1"/></svg>';
   const moon = '<svg class="cr-theme-dark" width="17" height="17" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.8" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true"><path d="M20 14.5A8 8 0 0 1 9.5 4a8 8 0 1 0 10.5 10.5Z"/></svg>';
@@ -144,10 +144,10 @@
   const grid4 = '<svg width="15" height="15" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.9" stroke-linejoin="round" aria-hidden="true"><rect x="3.5" y="3.5" width="7" height="7" rx="1.6"/><rect x="13.5" y="3.5" width="7" height="7" rx="1.6"/><rect x="3.5" y="13.5" width="7" height="7" rx="1.6"/><rect x="13.5" y="13.5" width="7" height="7" rx="1.6"/></svg>';
   const person = '<svg width="17" height="17" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.8" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true"><circle cx="12" cy="8.5" r="3.8"/><path d="M4.5 20c1.2-3.9 4.1-5.8 7.5-5.8s6.3 1.9 7.5 5.8"/></svg>';
 
-  // Pro account summary cached by pay/account.js; signed-in Pro users go straight to their account page.
+  // Cached Pro account summary from pay/account.js.
   const readAccount = () => { try { return localStorage.getItem('molastria-session') ? JSON.parse(localStorage.getItem('molastria-account') || 'null') : null; } catch { return null; } };
 
-  // Keep UPDATES_LATEST and visit tracking in sync with updates/updates-core.js.
+  // Sync with updates/updates-core.js.
   const UPDATES_LATEST = '2026-12-21', UKEY = 'molastria-updates';
   const readUp = () => { try { const v = JSON.parse(localStorage.getItem(UKEY) || 'null'); return v && typeof v === 'object' && !Array.isArray(v) ? v : null; } catch { return null; } };
   const firstVisit = (() => {
@@ -155,14 +155,27 @@
     try { return !Object.keys(localStorage).some((k) => /^(molastria|chemhub)-/.test(k) && !['molastria-entrance', 'molastria-lang-restore', 'chemhub-lang', UKEY].includes(k)); } catch { return false; }
   })();
   if (!window.__CHEM_LINK__) {
-    try {
-      const up = readUp() || (firstVisit ? { v: 1, seen: UPDATES_LATEST, pop: UPDATES_LATEST } : { v: 1 });
-      const rel = location.pathname.startsWith(base.pathname) ? location.pathname.slice(base.pathname.length) : '';
-      const here = decodeURIComponent(rel).replace(/(^|\/)index\.html$/, '$1');
-      const list = Array.isArray(up.p) ? up.p.filter((x) => typeof x === 'string' && x !== here) : [];
-      up.p = list.concat(here).slice(-300);
-      localStorage.setItem(UKEY, JSON.stringify(up));
-    } catch { /* private mode: no progress rings, no dot */ }
+    const recUp = (init) => {
+      try {
+        const up = readUp() || (init && firstVisit ? { v: 1, seen: UPDATES_LATEST, pop: UPDATES_LATEST } : { v: 1 });
+        const rel = location.pathname.startsWith(base.pathname) ? location.pathname.slice(base.pathname.length) : '';
+        const here = decodeURIComponent(rel).replace(/(^|\/)index\.html$/, '$1');
+        const h = location.hash.length > 1 ? location.hash : '';
+        const d0 = dk(new Date()), day = d0 < UPDATES_LATEST ? UPDATES_LATEST : d0;
+        const at = up.at && typeof up.at === 'object' && !Array.isArray(up.at) ? up.at : {};
+        const setAt = (k) => { const v = typeof at[k] === 'string' && at[k] > day ? at[k] : day; delete at[k]; at[k] = v; };
+        setAt(here);
+        if (h && (here + h).length < 200) setAt(here + h);
+        const ks = Object.keys(at);
+        if (ks.length > 300) ks.slice(0, ks.length - 300).forEach((k) => delete at[k]);
+        up.at = at;
+        const list = Array.isArray(up.p) ? up.p.filter((x) => typeof x === 'string' && x !== here) : [];
+        up.p = list.concat(here).slice(-300);
+        localStorage.setItem(UKEY, JSON.stringify(up));
+      } catch {}
+    };
+    recUp(1);
+    window.addEventListener('hashchange', () => recUp());
   }
   const upUnseen = () => { const u = readUp(); return !!u && !(typeof u.seen === 'string' && u.seen >= UPDATES_LATEST); };
 
@@ -535,7 +548,7 @@
   window.MolAstriaDialog = DialogController;
   window.MolAstriaDialogController = DialogController;
 
-  // ── Lazy interactive panels (mega-menu, search, arrange modal, header drag, account popover, display popover).
+  // Lazy interactive panels.
   let navCtx = null;
   const loadNavPanels = () => {
     if (panels) return Promise.resolve(panels);
@@ -571,7 +584,7 @@
   });
   menuBtn.addEventListener('click', () => withPanels((p) => p.onMenuBtnClick()));
   jumpBtn.addEventListener('click', () => withPanels((p) => p.onJumpClick()));
-  // Ctrl / ⌘ + K opens or toggles the global section search menu on every page.
+  // Ctrl/⌘+K toggles section search.
   window.addEventListener('keydown', (e) => {
     if (e.defaultPrevented && !panels?.isMegaOpen?.()) return;
     if ((e.metaKey || e.ctrlKey) && !e.altKey && !e.shiftKey && (e.key === 'k' || e.key === 'K')) {
@@ -583,16 +596,16 @@
   });
 
   fit();
-  // Re-fit when the row's width changes and when web fonts finish loading.
+  // Re-fit on resize / font load.
   new ResizeObserver(fit).observe(row);
   document.addEventListener('chemhub:i18n', fit);
   document.fonts?.ready.then(fit);
   window.addEventListener('hashchange', markCurrent);
-  // On phones the pinned links scroll sideways: bring the current one into view.
+  // Scroll active pin into view on phones.
   const current = pinBox.querySelector('[aria-current]');
   if (current && pinBox.scrollWidth > pinBox.clientWidth) pinBox.scrollLeft = Math.max(0, current.offsetLeft - (pinBox.clientWidth - current.offsetWidth) / 2);
 
-  // ── Brand notice (TRADEMARKS.md): one line under the page's footer, or after its content. Full-screen app pages skip it.
+  // Brand notice (TRADEMARKS.md).
   {
     const legal = document.createElement('p');
     legal.className = 'cr-legal';
@@ -822,7 +835,7 @@
     setDisplay(key, list[Math.max(0, Math.min(list.length - 1, i + dir))]);
   }
   dispBtn.addEventListener('click', () => withPanels((p) => p.toggleDisplay()));
-  // In the desktop app and the home-screen app the browser's own zoom keys are missing: Ctrl / ⌘ with = − 0 change the scale.
+  // Desktop/PWA zoom keys: Ctrl/⌘ with = − 0.
   if (desktopApp || homeScreenApp) {
     document.addEventListener('keydown', (e) => {
       if (!(e.ctrlKey || e.metaKey) || e.altKey) return;
@@ -880,7 +893,7 @@
   if (document.readyState === 'complete') autoTabs(); else document.addEventListener('DOMContentLoaded', autoTabs, { once: true });
   window.MolAstriaA11y = Object.freeze({ bindTablist });
   window.bindTablist = bindTablist;
-  // Language: remembered per browser; snapshot/restore lives in nav/nav-lang-restore.js and loads only on switch or restore.
+  // Language switch/restore (nav/nav-lang-restore.js).
   const RESTORE = 'molastria-lang-restore';
   let langRestoreLoading = null;
   const loadLangRestore = () => {
@@ -914,7 +927,7 @@
   // AI 助手：首次点击时再加载 ai/ai.js，平时不增加页面体积。
   const aiButton = nav.querySelector('#cr-ai');
   let loading = null;
-  // Cloud sync runs on every page once it is switched on (pro/account.html#sync-card) and someone is signed in.
+  // Cloud sync when enabled and signed in.
   if (readAccount() && syncOn() && location.protocol !== 'file:' && !window.MolAstriaSync) {
     (window.MOLASTRIA_SYNC_CORE ? Promise.resolve() : addScript('sync/sync-core.js')).then(() => window.MolAstriaSync || addScript('sync/sync.js')).catch(() => {});
   }

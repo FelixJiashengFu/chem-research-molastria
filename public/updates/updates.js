@@ -139,8 +139,18 @@
         sheet.querySelector('.up-all-btn')?.focus();
         return;
       }
-      // 同一页里的链接（首页图册）：关掉再跳
-      if (e.target.closest('a[href]')) close(false);
+      // 同一页里的链接（首页图册等）：先记录访问再关掉跳转
+      const a = e.target.closest('a[href]');
+      if (a) {
+        const id = a.closest('.up-row')?.dataset.id;
+        const item = id ? items.find((x) => x.id === id) : null;
+        if (item) {
+          const d0 = C.dayKey(Date.now()), top = C.latest(items);
+          save(C.visit(state(), item.path, d0 < top ? top : d0));
+          changed();
+        }
+        close(false);
+      }
     });
     scrim.addEventListener('keydown', (e) => {
       if (sheetDlg) return;
