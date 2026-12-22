@@ -284,7 +284,7 @@ async function loadRadarInteractive({ lang = 'zh-CN', withSharedWidgets = false 
             else if (sel === '[data-act="toggle"] span' && c.tagName === 'SPAN' && c.parentElement?.dataset?.act === 'toggle') out.push(c);
             else if (sel.startsWith('[data-act="') && sel.endsWith('"]') && c.dataset.act === sel.slice(11, -2).replace(/\\(.)/g, '$1')) out.push(c);
             else if (sel.startsWith('.paper[data-uid="')) {
-              const m = /^\.paper\[data-uid="((?:\\.|[^"])*)"\](?:\s+\[data-act="((?:\\.|[^"])*)"\])?$/.exec(sel);
+              const m = /^\.paper\[data-uid="((?:\\.|[^"\\])*)"\](?:\s+\[data-act="((?:\\.|[^"\\])*)"\])?$/.exec(sel);
               if (m) {
                 const uid = m[1].replace(/\\(.)/g, '$1');
                 const act = m[2]?.replace(/\\(.)/g, '$1');
