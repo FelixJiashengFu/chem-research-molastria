@@ -7,7 +7,7 @@
   const TABS = (window.MOLASTRIA_WB_TABS = window.MOLASTRIA_WB_TABS || []);
 
   TABS.push({ id: 'path', n: 3, zh: '反应路径', en: 'Reaction path', build(ctx, panel) {
-    const { h, L, btn, field, sel, numIn, check, card, status, val, WB, C, S, on, current, setFrames, setFrame, use, plot, csv, download, fileBox, filesView, errText } = ctx;
+    const { h, L, btn, field, sel, numIn, check, card, status, val, WB, C, S, on, current, setFrames, setFrame, use, plot, csv, download, fileBox, filesView, errText, runJob, stopJobs, progress } = ctx;
     const NOTE = {
       'need-scan': ['扫描要在下面的内坐标里把一个标成“扫描”。', 'A scan needs one of the coordinates below marked “Scan”.'],
       'need-product': ['NEB / QST2 要有终点结构（见“终点”）。', 'NEB / QST2 needs a product structure (see “Product”).'],
@@ -138,9 +138,63 @@
 
     // ── 端点检查和 IDPP ───────────────────────────────────────────────
     let guess = null;
+    let idRun = 0, idActive = false;
     const idImg = numIn(8, { min: 1, max: 30, step: 1 });
     const mapSt = h('p', { class: 'wb-status' }), idSt = h('p', { class: 'wb-status' });
+    const idProg = progress();
     const idOut = h('div', {});
+    async function runIdpp() {
+      const fr = current(), prod = productAtoms();
+      const nImg = Math.max(1, Math.min(30, Math.round(val(idImg, 8))));
+      if (!fr || !prod) { status(idSt, L('先选一个终点结构。', 'Pick a product structure first.'), 'bad'); return; }
+      if (prod.length !== fr.atoms.length || prod.some((a, i) => a.el !== fr.atoms[i].el)) { status(idSt, L('两端的原子顺序不一样，先“检查两端”并重排。', 'The ends list atoms in different orders; check and reorder them first.'), 'bad'); return; }
+      // Note: stopJobs() terminates the single shared Workbench worker (matching wb-tab-wfn.js),
+      // which also cancels any other pending worker job if one is running concurrently.
+      if (idActive) stopJobs();
+      const run = ++idRun;
+      idActive = true;
+      const A = fr.atoms.map((a) => ({ el: a.el, x: a.x, y: a.y, z: a.z }));
+      const B = prod.map((a) => ({ el: a.el, x: a.x, y: a.y, z: a.z }));
+      const baseName = S.name, charge = S.charge, mult = S.mult;
+      status(idSt, L('正在优化路径……', 'Optimising the path…'));
+      idProg.set(0, 1500);
+      let r;
+      try {
+        r = await runJob({ job: 'idpp', A, B, images: nImg }, (k, n) => { if (run === idRun) idProg.set(k, n); });
+      } catch (err) {
+        if (run !== idRun) return;
+        const msg = String((err && err.message) || err || '');
+        if (msg === 'stopped' || msg === 'idpp:count' || msg === 'load') {
+          idActive = false;
+          idProg.done();
+          status(idSt, errText(err), 'bad');
+          return;
+        }
+        // Fallback when new Worker('wb-worker.js') throws in restricted environments (e.g. file://).
+        try {
+          r = WB.idpp(A, B, { images: nImg, onProgress: (k, n) => { if (run === idRun) idProg.set(k, n); } });
+        } catch (fbErr) {
+          if (run !== idRun) return;
+          idActive = false;
+          idProg.done();
+          status(idSt, errText(fbErr), 'bad');
+          return;
+        }
+      }
+      if (run !== idRun) return;
+      idActive = false;
+      idProg.done();
+      try {
+        const lin = WB.linearPath(A, B, nImg);
+        const linMin = Math.min(...lin.map((X) => { let m = Infinity; for (let i = 0; i < X.length; i++) for (let j = i + 1; j < X.length; j++) m = Math.min(m, Math.hypot(X[i].x - X[j].x, X[i].y - X[j].y, X[i].z - X[j].z)); return m; }));
+        use('idpp');
+        const frames = r.frames.map((atoms, k) => ({ atoms, comment: `IDPP image ${k}/${r.frames.length - 1}` }));
+        guess = WB.write('xyz', frames, { all: true });
+        setFrames(frames, { name: `${baseName}_idpp`, charge, mult, keepMeasures: true, keepView: true, source: 'idpp' });
+        status(idSt, L(`路径有 ${frames.length} 帧（含两端），${r.iterations} 步收敛，最大力 ${r.fmax.toExponential(1)}。每帧最近的两原子：IDPP ${Math.min(...r.minDist).toFixed(2)} Å，线性插值 ${linMin.toFixed(2)} Å。用查看器下面的播放看，写 ORCA NEB 时会当作初始路径。`, `The path has ${frames.length} frames (ends included), converged in ${r.iterations} steps (max force ${r.fmax.toExponential(1)}). Closest atom pair over the frames: IDPP ${Math.min(...r.minDist).toFixed(2)} Å, linear interpolation ${linMin.toFixed(2)} Å. Play it below the viewer; an ORCA NEB input will use it as the starting path.`), Math.min(...r.minDist) < 0.7 ? 'warn' : '');
+        idOut.replaceChildren(h('div', { class: 'wb-row' }, btn(L('下载路径（多帧 XYZ）', 'Download the path (multi-frame XYZ)'), () => download(`${S.name}.xyz`, guess)), btn(L('下载 ORCA 的 .allxyz', 'Download ORCA .allxyz'), () => download(`${S.name}.allxyz`, C.allxyz(guess)))));
+      } catch (err) { status(idSt, errText(err), 'bad'); }
+    }
     panel.append(card(L('检查两端，生成初始路径', 'Check the ends and build a starting path'),
       h('p', { class: 'wb-p', text: L('NEB 和 QST2 要求两端的原子一一对应。这里按元素找最优对应（叠合后用匈牙利算法），再用 IDPP（Smidstrup 等 2014）生成中间的像：让每个像的原子间距接近两端距离的线性插值，比直接线性插值少很多原子相撞。', 'NEB and QST2 need the two ends to list atoms in corresponding order. This finds the best element-wise mapping (superposition plus the Hungarian algorithm), then builds the images with IDPP (Smidstrup et al. 2014), which makes each image’s interatomic distances close to an interpolation of the end-point distances and avoids most of the atom clashes of a straight linear interpolation.') }),
       h('div', { class: 'wb-row' },
@@ -161,27 +215,14 @@
           status(mapSt, L('重排好了：终点改用重排后的结构（“读入的文件”那一项）。', 'Reordered: the product is now the reordered structure (the “Loaded file” entry).'));
         }), { hidden: true })),
       mapSt,
-      h('div', { class: 'wb-row' }, field(L('中间像的个数', 'Intermediate images'), idImg, 'n'), btn(L('生成 IDPP 路径', 'Build the IDPP path'), () => {
-        const fr = current(), B = productAtoms();
-        const nImg = Math.max(1, Math.min(30, Math.round(val(idImg, 8))));
-        if (!fr || !B) { status(idSt, L('先选一个终点结构。', 'Pick a product structure first.'), 'bad'); return; }
-        if (B.length !== fr.atoms.length || B.some((a, i) => a.el !== fr.atoms[i].el)) { status(idSt, L('两端的原子顺序不一样，先“检查两端”并重排。', 'The ends list atoms in different orders; check and reorder them first.'), 'bad'); return; }
-        status(idSt, L('正在优化路径……', 'Optimising the path…'));
-        setTimeout(() => {
-          try {
-            const A = fr.atoms;
-            const r = WB.idpp(A, B, { images: nImg });
-            const lin = WB.linearPath(A, B, nImg);
-            const linMin = Math.min(...lin.map((X) => { let m = Infinity; for (let i = 0; i < X.length; i++) for (let j = i + 1; j < X.length; j++) m = Math.min(m, Math.hypot(X[i].x - X[j].x, X[i].y - X[j].y, X[i].z - X[j].z)); return m; }));
-            use('idpp');
-            const frames = r.frames.map((atoms, k) => ({ atoms, comment: `IDPP image ${k}/${r.frames.length - 1}` }));
-            guess = WB.write('xyz', frames, { all: true });
-            setFrames(frames, { name: `${S.name}_idpp`, charge: S.charge, mult: S.mult, keepMeasures: true, keepView: true, source: 'idpp' });
-            status(idSt, L(`路径有 ${frames.length} 帧（含两端），${r.iterations} 步收敛，最大力 ${r.fmax.toExponential(1)}。每帧最近的两原子：IDPP ${Math.min(...r.minDist).toFixed(2)} Å，线性插值 ${linMin.toFixed(2)} Å。用查看器下面的播放看，写 ORCA NEB 时会当作初始路径。`, `The path has ${frames.length} frames (ends included), converged in ${r.iterations} steps (max force ${r.fmax.toExponential(1)}). Closest atom pair over the frames: IDPP ${Math.min(...r.minDist).toFixed(2)} Å, linear interpolation ${linMin.toFixed(2)} Å. Play it below the viewer; an ORCA NEB input will use it as the starting path.`), Math.min(...r.minDist) < 0.7 ? 'warn' : '');
-            idOut.replaceChildren(h('div', { class: 'wb-row' }, btn(L('下载路径（多帧 XYZ）', 'Download the path (multi-frame XYZ)'), () => download(`${S.name}.xyz`, guess)), btn(L('下载 ORCA 的 .allxyz', 'Download ORCA .allxyz'), () => download(`${S.name}.allxyz`, C.allxyz(guess)))));
-          } catch (err) { status(idSt, errText(err), 'bad'); }
-        }, 30);
-      }, 'primary')), idSt, idOut));
+      h('div', { class: 'wb-row' }, field(L('中间像的个数', 'Intermediate images'), idImg, 'n'), btn(L('生成 IDPP 路径', 'Build the IDPP path'), runIdpp, 'primary'), btn(L('停止', 'Stop'), () => {
+        const wasActive = idActive;
+        idRun++;
+        idActive = false;
+        stopJobs();
+        idProg.done();
+        if (wasActive) status(idSt, errText(new Error('stopped')), 'bad');
+      }, 'small')), idProg.el, idSt, idOut));
 
     // ── 读结果，画能量曲线 ─────────────────────────────────────────────
     let path = null;
