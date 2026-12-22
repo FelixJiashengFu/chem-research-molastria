@@ -386,48 +386,39 @@ const okPubChem = (cid, smiles, formula = 'C2H6O') => ({
   async json() { return { PropertyTable: { Properties: [{ CID: cid, SMILES: smiles, MolecularFormula: formula }] } }; }
 });
 
-test('PubChem lookup pool: 16 lookups at 100 ms RTT finish in < 500 ms (>= 3.5x faster than serial) with 4-worker cap', async () => {
+test('PubChem lookup pool: 16 requests take four 100 ms rounds with four workers versus sixteen serial rounds', async () => {
   const names = Array.from({ length: 16 }, (_, i) => `compound-${i + 1}`);
-  const makeFetch = (rttMs) => {
-    let inFlight = 0, maxInFlight = 0, calls = 0;
-    const fn = (url, { signal } = {}) => new Promise((resolve, reject) => {
-      if (signal?.aborted) { reject(Object.assign(new Error('aborted'), { name: 'AbortError' })); return; }
-      calls++;
-      inFlight++;
-      if (inFlight > maxInFlight) maxInFlight = inFlight;
-      const t = setTimeout(() => {
-        inFlight--;
-        resolve(okPubChem(1000 + calls, 'CCO'));
-      }, rttMs);
-      signal?.addEventListener?.('abort', () => {
-        clearTimeout(t);
-        inFlight--;
-        reject(Object.assign(new Error('aborted'), { name: 'AbortError' }));
-      }, { once: true });
+  // Deliver each wave of mock responses together. Host scheduling delays must not count as network latency.
+  async function measure(concurrency) {
+    const waiting = [];
+    let calls = 0, clock = 0;
+    const batches = [];
+    const fetch = () => new Promise((resolve) => {
+      const cid = 1000 + ++calls;
+      waiting.push(() => resolve(okPubChem(cid, 'CCO')));
     });
-    return { fn, stats: () => ({ maxInFlight, calls }) };
-  };
+    const pending = X.lookupPubChemNames(names, { fetch, concurrency, minIntervalMs: 0, now: () => clock });
+    await new Promise((resolve) => setImmediate(resolve));
+    while (waiting.length) {
+      batches.push(waiting.length);
+      clock += 100;
+      for (const deliver of waiting.splice(0)) deliver();
+      await new Promise((resolve) => setImmediate(resolve));
+    }
+    const res = await pending;
+    assert.equal(res.asked, 16);
+    assert.equal(res.found, 16);
+    assert.equal(res.fetched, 16);
+    assert.equal(calls, 16);
+    return { batches, elapsed: clock };
+  }
 
-  const serialMock = makeFetch(100);
-  const tSerial0 = performance.now();
-  const serialRes = await X.lookupPubChemNames(names, { fetch: serialMock.fn, concurrency: 1, minIntervalMs: 0 });
-  const serialMs = performance.now() - tSerial0;
-
-  const poolMock = makeFetch(100);
-  const tPool0 = performance.now();
-  const poolRes = await X.lookupPubChemNames(names, { fetch: poolMock.fn, concurrency: 4, minIntervalMs: 0 });
-  const poolMs = performance.now() - tPool0;
-
-  assert.equal(serialRes.asked, 16);
-  assert.equal(serialRes.found, 16);
-  assert.equal(serialMock.stats().maxInFlight, 1);
-
-  assert.equal(poolRes.asked, 16);
-  assert.equal(poolRes.found, 16);
-  assert.equal(poolRes.fetched, 16);
-  assert.equal(poolMock.stats().maxInFlight, 4);
-  assert.ok(poolMs < 500, `expected 4-worker pool < 500 ms, got ${poolMs.toFixed(1)} ms`);
-  assert.ok(serialMs / poolMs >= 3.5, `expected >= 3.5x speedup, got ${(serialMs / poolMs).toFixed(2)}x (${serialMs.toFixed(1)} ms vs ${poolMs.toFixed(1)} ms)`);
+  const serial = await measure(1);
+  const pool = await measure(4);
+  assert.deepEqual(serial.batches, Array(16).fill(1));
+  assert.deepEqual(pool.batches, [4, 4, 4, 4]);
+  assert.equal(serial.elapsed, 1600);
+  assert.equal(pool.elapsed, 400);
 });
 
 test('PubChem lookup pacing: obeys <= 5 requests/second across concurrent workers (virtual and real timers)', async () => {
