@@ -168,13 +168,44 @@
   }
   const GEN = { hex, lattice, contour, orbital, stars, rice, spectrum };
   const CSS_ONLY = new Set(['grid', 'aurora']);
+  const STATIC_BG = new Set(['contour', 'orbital']);
+  const svgCache = new Map();
+  const assetBase = (() => {
+    try {
+      if (window.__CHEM_LINK__) return new URL('assets/backdrops/', window.__CHEM_LINK__(''));
+      const src = document.currentScript?.src || document.querySelector?.('script[src*="backdrop.js"]')?.src;
+      const base = typeof location !== 'undefined' ? location.href : undefined;
+      return new URL('assets/backdrops/', src ? new URL(src, base) : base);
+    } catch { return null; }
+  })();
 
   // ── layer ───────────────────────────────────────────────────────────────
-  let layer = null;
+  let layer = null, renderSeq = 0;
   function render(id) {
     if (!layer) { layer = document.createElement('div'); layer.className = 'cr-bg'; layer.setAttribute('aria-hidden', 'true'); document.body.prepend(layer); }
+    const seq = ++renderSeq;
     layer.dataset.kind = id;
-    layer.innerHTML = id === 'paper' ? '' : CSS_ONLY.has(id) ? '<i class="b1"></i><i class="b2"></i>' : GEN[id](1600, 1000, 1);
+    if (id === 'paper') { layer.innerHTML = ''; return; }
+    if (CSS_ONLY.has(id)) { layer.innerHTML = '<i class="b1"></i><i class="b2"></i>'; return; }
+    if (STATIC_BG.has(id)) {
+      const cached = svgCache.get(id);
+      if (cached) { layer.innerHTML = cached; return; }
+      if (typeof fetch === 'function' && assetBase) {
+        layer.innerHTML = '';
+        try {
+          fetch(new URL(`${id}.svg`, assetBase).href)
+            .then((res) => { if (!res || !res.ok) throw new Error('HTTP'); return res.text(); })
+            .then((markup) => {
+              if (!markup || !markup.trimStart().startsWith('<svg')) throw new Error('SVG');
+              svgCache.set(id, markup);
+              if (seq === renderSeq) layer.innerHTML = markup;
+            })
+            .catch(() => { if (seq === renderSeq) layer.innerHTML = GEN[id](1600, 1000, 1); });
+          return;
+        } catch {}
+      }
+    }
+    layer.innerHTML = GEN[id](1600, 1000, 1);
   }
   function apply(id, persist = true) {
     if (!BGS.some((b) => b.id === id)) id = DEFAULT; // a removed background falls back to the default
