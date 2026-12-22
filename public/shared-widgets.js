@@ -8,6 +8,7 @@
    - labeledField：为表单控件提供持久可见的 <label> 并通过 for/id 绑定（WCAG 3.3.2 / H44 / G131）。
    - preserveFocus / createFocusAnchor：在动态 innerHTML 重绘（含异步重试流程）中保留或按序恢复键盘焦点，防止焦点掉回 document.body（满足 WCAG 2.4.3 Focus Order 与 2.4.7 Focus Visible）。
    - motionControl：统一的减少动态效果状态解析与暂停/继续动画按钮（监听 molastria:motion、storage 与 prefers-reduced-motion，满足 WCAG 2.2 SC 2.2.2、4.1.2 与 4.1.3）。
+   - svgA11y：为内联 SVG 字符串的根 <svg> 注入装饰性（aria-hidden="true" focusable="false"）或信息性（role="img" 与 aria-label / aria-labelledby）无障碍属性（满足 WCAG 2.2 SC 1.1.1、ARIA6、ARIA10，避免 F38）。
    零外部依赖；按 document.documentElement.lang === 'en' 区分中英文，不依赖 i18n.js。 */
 (function () {
   'use strict';
@@ -1564,6 +1565,50 @@
     installSkipLink();
   }
 
+  /**
+   * 为内联 SVG 字符串的根 <svg> 注入无障碍属性（WCAG 2.2 SC 1.1.1 / ARIA6 / ARIA10 / F38）。
+   * - decorative: true → 注入 aria-hidden="true" 与 focusable="false"
+   * - labelledBy / label → 注入 role="img" 与 aria-labelledby 或经转义的 aria-label
+   * 保留原有属性且幂等。
+   */
+  function svgA11y(svgString, opts = {}) {
+    if (svgString == null) return '';
+    const src = String(svgString);
+    const o = opts || {};
+    const decorative = Boolean(o.decorative);
+    const labelledBy = o.labelledBy != null ? String(o.labelledBy).trim() : '';
+    const label = o.label != null ? pickLabel(o.label, '').trim() : '';
+    if (!decorative && !labelledBy && !label) return src;
+
+    const stripAttr = (attrs, name) => attrs.replace(
+      new RegExp(`(?:^|\\s)${name}\\s*=\\s*(?:"[^"]*"|'[^']*'|[^\\s"'>]+)`, 'gi'),
+      ''
+    );
+
+    return src.replace(/<svg\b([^>]*?)(\s*\/?)>/i, (_, rawAttrs, rawClose) => {
+      let attrs = rawAttrs;
+      const close = rawClose.trim();
+      if (decorative) {
+        attrs = stripAttr(attrs, 'role');
+        attrs = stripAttr(attrs, 'aria-label');
+        attrs = stripAttr(attrs, 'aria-labelledby');
+        attrs = stripAttr(attrs, 'aria-hidden');
+        attrs = stripAttr(attrs, 'focusable');
+        attrs = `${attrs.replace(/\s+$/, '')} aria-hidden="true" focusable="false"`;
+      } else {
+        attrs = stripAttr(attrs, 'aria-hidden');
+        attrs = stripAttr(attrs, 'role');
+        attrs = stripAttr(attrs, 'aria-label');
+        attrs = stripAttr(attrs, 'aria-labelledby');
+        const labelAttr = labelledBy
+          ? `aria-labelledby="${escHtml(labelledBy)}"`
+          : `aria-label="${escHtml(label)}"`;
+        attrs = `${attrs.replace(/\s+$/, '')} role="img" ${labelAttr}`;
+      }
+      return `<svg${attrs}${close}>`;
+    });
+  }
+
   window.MolAstriaWidgets = {
     fileBox,
     scrollableOutput,
@@ -1585,5 +1630,6 @@
     createFocusAnchor,
     createTooltip,
     installSkipLink,
+    svgA11y,
   };
 })();

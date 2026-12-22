@@ -151,10 +151,12 @@
     const button = (name, zh, en) => '<button type="button" data-dp="' + name + '">' + L(zh, en) + '</button>';
     const stat = (name, title, unit) => '<div><dt>' + title + '</dt><dd><span data-dp="' + name + '">—</span> <small>' + unit + '</small></dd></div>';
     root.innerHTML = '<div class="dp-main">' +
-      '<div class="dp-scene"><canvas data-dp="view" tabindex="0" role="img" aria-label="' + L('环己烷三维模型，拖动或按方向键旋转，按加减键缩放','3D cyclohexane. Drag or use arrow keys to rotate. Plus or minus to zoom.') + '"></canvas>' +
+      '<div class="dp-stage">' +
+      '<div class="dp-scene"><canvas data-dp="view" tabindex="0" role="application" aria-label="' + L('环己烷三维模型，拖动、按方向键或用下方按钮旋转，按加减键或按钮缩放','3D cyclohexane. Drag, use arrow keys, or use the buttons below to rotate; plus/minus or buttons to zoom.') + '"></canvas>' +
       '<div class="dp-key"><span>C₆H₁₂</span><span>● ' + L('碳','C') + '</span><span>● ' + L('氢','H') + '</span></div>' +
-      '<div class="dp-viewbuttons">' + button('side','侧视','Side') + button('home','复位视角','Reset view') + '</div>' +
+      '<div class="dp-viewbuttons">' + button('side','侧视','Side') + '</div>' +
       '<span class="dp-clock"><b data-dp="time">0.0</b> fs</span></div>' +
+      '<div class="dp-viewbar" data-dp="viewbar"></div></div>' +
       '<div class="dp-ctrl"><div class="dp-label"><strong>DeepPot-SE</strong><span>NVE · 0.5 fs</span></div>' +
       '<label class="dp-slider">' + L('初始温度','Initial temperature') + '<b data-dp="temp-label">300 K</b>' +
       '<input type="range" min="50" max="450" step="10" value="300" data-dp="temp"></label>' +
@@ -208,7 +210,7 @@
       if (!api.reset(k)) throw Error('Invalid initial state');
       frames.length = 0; stopped = false;
       read(); paint();
-      status(L('拖动旋转，滚轮缩放。','Drag to rotate. Scroll to zoom.'));
+      status(L('拖动、按方向键或用下方按钮旋转与缩放。','Drag, use arrow keys, or use the buttons below to rotate and zoom.'));
     }
     function advance() {
       if (cursor < frames.length - 1) cursor++;
@@ -233,8 +235,27 @@
       get('temp').oninput = reset;
       get('hydrogen').onchange = (ev) => { view.hydrogen = ev.target.checked; paint(); };
       get('forces').onchange = (ev) => { view.forces = ev.target.checked; paint(); };
-      get('home').onclick = () => { Object.assign(view,{yaw:-.25,tilt:.54,zoom:1}); paint(); };
-      get('side').onclick = () => { Object.assign(view,{yaw:.11,tilt:.16,zoom:1}); paint(); };
+      const deg = (r) => Math.round((((r * 180) / Math.PI) % 360 + 360) % 360);
+      const viewStatus = () => L(
+        `方位 ${deg(view.yaw)}°，俯仰 ${Math.round((view.tilt * 180) / Math.PI)}°，缩放 ${Math.round(view.zoom * 100)}%`,
+        `Yaw ${deg(view.yaw)}°, tilt ${Math.round((view.tilt * 180) / Math.PI)}°, zoom ${Math.round(view.zoom * 100)}%`
+      );
+      const resetView = () => { Object.assign(view,{yaw:-.25,tilt:.54,zoom:1}); paint(); };
+      const viewCtl = window.MolAstriaWidgets?.canvasControls?.(canvas, {
+        mode: 'rotate',
+        compact: true,
+        container: get('viewbar'),
+        toolbarLabel: ['视角控制', 'View controls'],
+        onLeft: () => { view.yaw -= .1; paint(); },
+        onRight: () => { view.yaw += .1; paint(); },
+        onUp: () => { view.tilt = clamp(view.tilt - .1, -1.57, 1.57); paint(); },
+        onDown: () => { view.tilt = clamp(view.tilt + .1, -1.57, 1.57); paint(); },
+        onZoomIn: () => { view.zoom = clamp(view.zoom * 1.1, .5, 2.5); paint(); },
+        onZoomOut: () => { view.zoom = clamp(view.zoom * .9, .5, 2.5); paint(); },
+        onReset: resetView,
+        getStatus: viewStatus,
+      }) || null;
+      get('side').onclick = () => { Object.assign(view,{yaw:.11,tilt:.16,zoom:1}); paint(); viewCtl?.announce(viewStatus()); };
       get('seek').oninput = (ev) => { pause(); cursor = +ev.target.value; paint(); };
       for (const kind of ['csv','xyz']) get(kind).onclick = () => { pause(); download(frames.slice(0,cursor+1),kind); };
       let ptr;
@@ -247,16 +268,19 @@
         paint();
       };
       canvas.onwheel = (e) => { e.preventDefault(); view.zoom = clamp(view.zoom * Math.exp(-e.deltaY*.001),.5,2.5); paint(); };
-      canvas.onkeydown = (e) => {
-        if (!['ArrowUp','ArrowDown','ArrowLeft','ArrowRight','+','-','='].includes(e.key)) return;
-        e.preventDefault();
-        if (e.key === 'ArrowLeft') view.yaw -= .1;
-        else if (e.key === 'ArrowRight') view.yaw += .1;
-        else if (e.key === 'ArrowUp') view.tilt = clamp(view.tilt-.1,-1.57,1.57);
-        else if (e.key === 'ArrowDown') view.tilt = clamp(view.tilt+.1,-1.57,1.57);
-        else view.zoom = clamp(view.zoom * (e.key === '-' ? .9 : 1.1),.5,2.5);
-        paint();
-      };
+      if (!viewCtl) {
+        canvas.onkeydown = (e) => {
+          if (!['ArrowUp','ArrowDown','ArrowLeft','ArrowRight','+','-','=','Home'].includes(e.key)) return;
+          e.preventDefault();
+          if (e.key === 'ArrowLeft') view.yaw -= .1;
+          else if (e.key === 'ArrowRight') view.yaw += .1;
+          else if (e.key === 'ArrowUp') view.tilt = clamp(view.tilt-.1,-1.57,1.57);
+          else if (e.key === 'ArrowDown') view.tilt = clamp(view.tilt+.1,-1.57,1.57);
+          else if (e.key === 'Home') { resetView(); return; }
+          else view.zoom = clamp(view.zoom * (e.key === '-' ? .9 : 1.1),.5,2.5);
+          paint();
+        };
+      }
       new ResizeObserver(paint).observe(root);
       document.addEventListener('visibilitychange', () => { if (document.hidden) pause(); });
     }

@@ -208,6 +208,13 @@ test('migrated outline button and active tab selectors use --control-border and 
     ['code/code.css', '.cd-samples button'],
     ['code/code.css', '.cd-progs button'],
     ['fundamental-science/fundamental.css', '.fs-tab[aria-selected=true]'],
+    ['open-chem-index/index.css', '#oci button'],
+    ['models/models.css', '.md-tabs button'],
+    ['models/dbcata.css', '.md-db-ads label'],
+    ['viewer/mol3d.css', '.m3-box .m3-open'],
+    ['viewer/mol3d.css', '.sk-open'],
+    ['viewer/mol3d.css', '.sk-actions button'],
+    ['chat/chat.css', '.ch-starter-chip'],
   ];
 
   for (const [relPath, selector] of outlineChecks) {
@@ -379,9 +386,85 @@ test('PreprintRadar migrated control selectors use --radar-control-border and pr
   );
 });
 
-test('tools/vendor-radar.ts preserves --radar-control-border tokens and selector patches', () => {
+test('PreprintRadar --faint, dark --accent, and .pill.gone meet >= 4.5:1 WCAG 2.2 AA contrast in light and dark themes', () => {
+  const { light, dark, mediaDark } = extractRadarThemeTokens();
+  const radarCss = readPub('radar/app/style.css');
+
+  for (const token of ['--faint', '--accent', '--accent-hover']) {
+    assert.equal(
+      mediaDark[token],
+      dark[token],
+      `prefers-color-scheme: dark ${token} should match :root[data-theme="dark"]`
+    );
+  }
+
+  // Light --faint against --panel, --bg, and --side
+  for (const surfaceToken of ['--panel', '--bg', '--side']) {
+    const ratio = contrastRatio(light['--faint'], light[surfaceToken]);
+    assert.ok(
+      ratio >= 4.5,
+      `Radar light --faint (${light['--faint']}) vs ${surfaceToken} (${light[surfaceToken]}) is ${ratio.toFixed(2)}:1, expected >= 4.50:1`
+    );
+  }
+
+  // Dark --faint against --panel, --bg, --side, and --line
+  for (const surfaceToken of ['--panel', '--bg', '--side', '--line']) {
+    const ratio = contrastRatio(dark['--faint'], dark[surfaceToken]);
+    assert.ok(
+      ratio >= 4.5,
+      `Radar dark --faint (${dark['--faint']}) vs ${surfaceToken} (${dark[surfaceToken]}) is ${ratio.toFixed(2)}:1, expected >= 4.50:1`
+    );
+  }
+
+  // Dark --accent against --accent-soft (.chip.on / .tag / .pill), --panel, and --accent-ink (.btn.primary)
+  for (const surfaceToken of ['--accent-soft', '--panel', '--accent-ink']) {
+    const ratio = contrastRatio(dark['--accent'], dark[surfaceToken]);
+    assert.ok(
+      ratio >= 4.5,
+      `Radar dark --accent (${dark['--accent']}) vs ${surfaceToken} (${dark[surfaceToken]}) is ${ratio.toFixed(2)}:1, expected >= 4.50:1`
+    );
+  }
+
+  // Dark --accent-hover against --accent-ink (.btn.primary:hover)
+  const darkHoverRatio = contrastRatio(dark['--accent-hover'], dark['--accent-ink']);
+  assert.ok(
+    darkHoverRatio >= 4.5,
+    `Radar dark --accent-hover (${dark['--accent-hover']}) vs --accent-ink (${dark['--accent-ink']}) is ${darkHoverRatio.toFixed(2)}:1, expected >= 4.50:1`
+  );
+
+  // .pill.gone uses --text on --line in both light and dark themes
+  const pillGoneBodies = findRuleBodies(radarCss, '.pill.gone');
+  assert.ok(pillGoneBodies.length > 0, 'Radar selector ".pill.gone" not found in public/radar/app/style.css');
+  const pillGoneJoined = pillGoneBodies.join(';');
+  assert.ok(
+    /background\s*:\s*var\(--line\)/.test(pillGoneJoined) && /color\s*:\s*var\(--text\)/.test(pillGoneJoined),
+    `public/radar/app/style.css ".pill.gone" should use background: var(--line) and color: var(--text), got: ${pillGoneJoined}`
+  );
+  assert.ok(
+    !/color\s*:\s*var\(--faint\)/.test(pillGoneJoined),
+    `public/radar/app/style.css ".pill.gone" must not use low-contrast var(--faint), got: ${pillGoneJoined}`
+  );
+  for (const [themeName, tokens] of [['light', light], ['dark', dark]]) {
+    const pillRatio = contrastRatio(tokens['--text'], tokens['--line']);
+    assert.ok(
+      pillRatio >= 4.5,
+      `Radar ${themeName} .pill.gone --text (${tokens['--text']}) vs --line (${tokens['--line']}) is ${pillRatio.toFixed(2)}:1, expected >= 4.50:1`
+    );
+  }
+});
+
+test('tools/vendor-radar.ts preserves --radar-control-border, contrast tokens, and selector patches', () => {
   const vendorScript = fs.readFileSync(path.join(ROOT, 'tools', 'vendor-radar.ts'), 'utf8');
   for (const snippet of [
+    '--faint: #9a8d7a;',
+    '--faint: #6f6250;',
+    '--faint: #847965;',
+    '--faint: #a29680;',
+    '--accent: #d46a5b;',
+    '--accent: #e07d6f;',
+    '--accent-hover: #e07d6f;',
+    '--accent-hover: #eb9385;',
+    '.pill.gone { background: var(--line); color: var(--text); }',
     '--radar-control-border: #7d705c;',
     '--radar-control-border: #857865;',
     'border: 1px solid var(--radar-control-border); background: var(--panel);',
@@ -512,6 +595,70 @@ test('Research Atlas country badges meet >= 4.5:1 contrast in light and dark the
   }
 });
 
+test('Research Atlas --ra-control-border meets >= 3.20:1 contrast and styles nav controls in nav.js', () => {
+  const { light: siteLight, dark: siteDark } = extractAtlasThemeTokens();
+  const navJs = readPub('research-atlas/app/assets/nav.js');
+
+  const lightMatch = navJs.match(/:root\{([^}]*--ra-control-border:[^}]*)\}/);
+  const mediaDarkMatch = navJs.match(
+    /@media \(prefers-color-scheme:dark\)\{:root:not\(\[data-theme="light"\]\)\{([^}]*--ra-control-border:[^}]*)\}\}/
+  );
+  const darkMatch = navJs.match(/:root\[data-theme="dark"\]\{([^}]*--ra-control-border:[^}]*)\}/);
+
+  assert.ok(lightMatch, 'Light :root --ra-control-border block not found in public/research-atlas/app/assets/nav.js');
+  assert.ok(mediaDarkMatch, 'Dark prefers-color-scheme --ra-control-border block not found in public/research-atlas/app/assets/nav.js');
+  assert.ok(darkMatch, 'Dark :root[data-theme="dark"] --ra-control-border block not found in public/research-atlas/app/assets/nav.js');
+
+  const lightBorder = parseVars(lightMatch[1])['--ra-control-border'];
+  const mediaDarkBorder = parseVars(mediaDarkMatch[1])['--ra-control-border'];
+  const darkBorder = parseVars(darkMatch[1])['--ra-control-border'];
+
+  assert.equal(
+    mediaDarkBorder,
+    darkBorder,
+    'prefers-color-scheme:dark --ra-control-border should match :root[data-theme="dark"]'
+  );
+
+  for (const [themeName, border, surfaces] of [
+    ['light', lightBorder, siteLight],
+    ['dark', darkBorder, siteDark],
+  ]) {
+    assert.ok(border, `Missing --ra-control-border in Research Atlas ${themeName} theme`);
+    for (const surfaceToken of ['--paper', '--surface', '--raise']) {
+      const ratio = contrastRatio(border, surfaces[surfaceToken]);
+      const rounded = Number(ratio.toFixed(2));
+      assert.ok(
+        ratio >= 3.0 && rounded >= 3.2,
+        `Research Atlas ${themeName} --ra-control-border (${border}) vs ${surfaceToken} (${surfaces[surfaceToken]}) is ${ratio.toFixed(2)}:1, expected >= 3.20:1`
+      );
+    }
+  }
+
+  const forbiddenRe = /border(?:-color)?\s*:[^;]*(?:var\(--glass-edge\)|var\(--line\b)/i;
+  for (const selector of ['.ra-theme', '.ra-reorder-btn', '.ra-mv']) {
+    const bodies = findRuleBodies(navJs, selector);
+    assert.ok(bodies.length > 0, `Research Atlas selector "${selector}" not found in public/research-atlas/app/assets/nav.js`);
+    const joined = bodies.join(';');
+    assert.ok(
+      /var\(--ra-control-border\b/.test(joined),
+      `public/research-atlas/app/assets/nav.js selector "${selector}" should use var(--ra-control-border), got: ${joined}`
+    );
+    assert.ok(
+      !forbiddenRe.test(joined),
+      `public/research-atlas/app/assets/nav.js selector "${selector}" reverted to low-contrast border token: ${joined}`
+    );
+  }
+
+  assert.ok(
+    /\.ra-reorder-btn\[aria-pressed="true"\]\{[^}]*border-color:var\(--accent/.test(navJs),
+    'Expected active .ra-reorder-btn[aria-pressed="true"] to preserve var(--accent) border'
+  );
+  assert.ok(
+    /\.ra-mv:focus-visible,\.ra-reorder-btn:focus-visible,\.ra-pill:focus-visible,\.ra-theme:focus-visible,\.ra-fab>button:focus-visible\{outline:2px solid var\(--accent/.test(navJs),
+    'Expected 2px solid var(--accent) :focus-visible outline in public/research-atlas/app/assets/nav.js'
+  );
+});
+
 test('tools/vendor-atlas.mjs patches --ca token and rejects legacy low-contrast badge tokens', () => {
   const vendorScript = fs.readFileSync(path.join(ROOT, 'tools', 'vendor-atlas.mjs'), 'utf8');
   for (const snippet of [
@@ -519,10 +666,161 @@ test('tools/vendor-atlas.mjs patches --ca token and rejects legacy low-contrast 
     "siteCss.includes('#1baf7a')",
     "navJs.includes('#2a78d6') || navJs.includes('#1baf7a') || navJs.includes('#e0542a')",
     ":root[data-theme=\"dark\"] .ra-sch .fl",
+    "--ra-control-border:",
   ]) {
     assert.ok(
       vendorScript.includes(snippet),
       `tools/vendor-atlas.mjs should include "${snippet}" so future vendor syncs keep the badge contrast fix`
     );
   }
+});
+
+function parseColor(value) {
+  const raw = value.trim();
+  if (raw.startsWith('#')) {
+    const [r, g, b] = hexToRgb(raw);
+    return { r, g, b, a: 1 };
+  }
+  const m = raw.match(/^rgb\(\s*([0-9.]+)\s+([0-9.]+)\s+([0-9.]+)(?:\s*\/\s*([0-9.]+%?))?\s*\)$/i);
+  assert.ok(m, `Expected hex or space-separated rgb() color, got "${value}"`);
+  let a = 1;
+  if (m[4] !== undefined) {
+    a = m[4].endsWith('%') ? parseFloat(m[4]) / 100 : parseFloat(m[4]);
+  }
+  return { r: parseFloat(m[1]), g: parseFloat(m[2]), b: parseFloat(m[3]), a };
+}
+
+function compositeOver(fg, bg) {
+  const a = fg.a;
+  return {
+    r: fg.r * a + bg.r * (1 - a),
+    g: fg.g * a + bg.g * (1 - a),
+    b: fg.b * a + bg.b * (1 - a),
+    a: 1,
+  };
+}
+
+function relativeLuminanceRgb({ r, g, b }) {
+  const [lr, lg, lb] = [r, g, b].map((v) => {
+    const s = v / 255;
+    return s <= 0.03928 ? s / 12.92 : Math.pow((s + 0.055) / 1.055, 2.4);
+  });
+  return 0.2126 * lr + 0.7152 * lg + 0.0722 * lb;
+}
+
+function contrastRatioRgb(a, b) {
+  const l1 = relativeLuminanceRgb(a);
+  const l2 = relativeLuminanceRgb(b);
+  return (Math.max(l1, l2) + 0.05) / (Math.min(l1, l2) + 0.05);
+}
+
+function extractWorldThemeTokens() {
+  const worldCss = readPub('qchem/world/world.css');
+
+  const lightMatch = worldCss.match(/:root\{([\s\S]*?)\n\}/);
+  const mediaDarkMatch = worldCss.match(
+    /@media \(prefers-color-scheme:dark\)\{:root:not\(\[data-theme="light"\]\)\{([\s\S]*?)\n\}\}/
+  );
+  const darkMatch = worldCss.match(/:root\[data-theme="dark"\]\{([\s\S]*?)\n\}/);
+
+  assert.ok(lightMatch, 'Light :root token block not found in public/qchem/world/world.css');
+  assert.ok(mediaDarkMatch, 'Dark prefers-color-scheme token block not found in public/qchem/world/world.css');
+  assert.ok(darkMatch, 'Dark :root[data-theme="dark"] token block not found in public/qchem/world/world.css');
+
+  return {
+    light: parseVars(lightMatch[1]),
+    dark: parseVars(darkMatch[1]),
+    mediaDark: parseVars(mediaDarkMatch[1]),
+  };
+}
+
+test('Quantum world text (--faint, --gold) and border (--edge) tokens meet WCAG AA contrast in light and dark themes', () => {
+  const { light, dark, mediaDark } = extractWorldThemeTokens();
+
+  for (const token of ['--bg', '--faint', '--glass', '--edge', '--tile', '--gold']) {
+    assert.equal(
+      mediaDark[token],
+      dark[token],
+      `world.css prefers-color-scheme:dark ${token} should match :root[data-theme="dark"]`
+    );
+  }
+
+  for (const [themeName, tokens] of [['light', light], ['dark', dark]]) {
+    const bg = parseColor(tokens['--bg']);
+    const glass = compositeOver(parseColor(tokens['--glass']), bg);
+    const tile = compositeOver(parseColor(tokens['--tile']), glass);
+    const faint = parseColor(tokens['--faint']);
+    const gold = parseColor(tokens['--gold']);
+    const edge = parseColor(tokens['--edge']);
+
+    for (const [fgName, fgColor] of [['--faint', faint], ['--gold', gold]]) {
+      for (const [surfaceName, surfaceColor] of [['--glass', glass], ['--bg', bg]]) {
+        const compositedFg = compositeOver(fgColor, surfaceColor);
+        const ratio = contrastRatioRgb(compositedFg, surfaceColor);
+        assert.ok(
+          ratio >= 4.5,
+          `Quantum world ${themeName} ${fgName} (${tokens[fgName]}) on ${surfaceName} (${tokens[surfaceName]}) is ${ratio.toFixed(2)}:1, expected >= 4.50:1`
+        );
+      }
+    }
+
+    for (const [surfaceName, surfaceColor] of [['--glass', glass], ['--bg', bg], ['--tile', tile]]) {
+      const compositedEdge = compositeOver(edge, surfaceColor);
+      const ratio = contrastRatioRgb(compositedEdge, surfaceColor);
+      const rounded = Number(ratio.toFixed(2));
+      assert.ok(
+        ratio >= 3.0 && rounded >= 3.2,
+        `Quantum world ${themeName} --edge (${tokens['--edge']}) on ${surfaceName} (${tokens[surfaceName]}) is ${ratio.toFixed(2)}:1, expected >= 3.20:1`
+      );
+    }
+  }
+});
+
+test('DeePMD #dp-chair buttons and canvasControls toolbar meet >= 3.0:1 border contrast and preserve focus outline', () => {
+  const dpCss = readPub('md/md-deepmd.css');
+
+  assert.ok(
+    !dpCss.includes('#3a5872'),
+    'public/md/md-deepmd.css should not use low-contrast #3a5872 button border'
+  );
+
+  const btnBodies = findRuleBodies(dpCss, '#dp-chair button');
+  assert.ok(btnBodies.length > 0, '#dp-chair button rule not found in public/md/md-deepmd.css');
+  const btnBorderMatch = btnBodies.join(';').match(/border\s*:\s*1px\s+solid\s+(#[0-9a-f]{3,6})/i);
+  assert.ok(btnBorderMatch, '#dp-chair button border color not found');
+  const btnBorder = btnBorderMatch[1];
+
+  const ctlBodies = findRuleBodies(dpCss, '#dp-chair .mw-canvas-ctl.mw-canvas-compact .mw-canvas-btn,\n#dp-chair .mw-canvas-btn');
+  assert.ok(ctlBodies.length > 0, '#dp-chair .mw-canvas-btn rule not found in public/md/md-deepmd.css');
+  const ctlBorderMatch = ctlBodies.join(';').match(/border\s*:\s*1px\s+solid\s+(#[0-9a-f]{3,6})/i);
+  assert.ok(ctlBorderMatch, '#dp-chair .mw-canvas-btn border color not found');
+  const ctlBorder = ctlBorderMatch[1];
+
+  const surfaces = [
+    ['#0c1c30', '--dp-bg'],
+    ['#091626', '.dp-record'],
+    ['#12283f', '.dp-scene mid'],
+    ['#18314a', 'button fill'],
+  ];
+
+  for (const [label, borderHex] of [['#dp-chair button', btnBorder], ['#dp-chair .mw-canvas-btn', ctlBorder]]) {
+    for (const [bgHex, bgName] of surfaces) {
+      const ratio = contrastRatio(borderHex, bgHex);
+      assert.ok(
+        ratio >= 3.0,
+        `DeePMD ${label} border (${borderHex}) vs ${bgName} (${bgHex}) is ${ratio.toFixed(2)}:1, expected >= 3.00:1`
+      );
+    }
+  }
+
+  assert.match(
+    dpCss,
+    /#dp-chair :focus-visible\s*\{\s*outline\s*:\s*3px\s+solid\s+var\(--dp-gold\)/,
+    'Expected 3px solid var(--dp-gold) :focus-visible rule in public/md/md-deepmd.css'
+  );
+  assert.match(
+    dpCss,
+    /#dp-chair \.mw-canvas-btn:focus-visible\s*\{\s*outline\s*:\s*3px\s+solid\s+var\(--dp-gold\)/,
+    'Expected 3px solid var(--dp-gold) .mw-canvas-btn:focus-visible rule in public/md/md-deepmd.css'
+  );
 });

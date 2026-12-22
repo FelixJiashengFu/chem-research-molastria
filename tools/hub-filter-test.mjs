@@ -461,3 +461,187 @@ test('benchmark regression: zero haystack rebuilds during search and faster filt
     `expected optimized title sort (${optimizedTitleSortMs.toFixed(2)} ms) to beat baseline (${baselineTitleSortMs.toFixed(2)} ms)`
   );
 });
+
+function loadHubAppAsync({
+  protocol = 'https:',
+  chemvisData = undefined,
+  fetchImpl = () => Promise.reject(new Error('unexpected fetch')),
+  timers = createFakeTimers(),
+  initialQ = '',
+  initialSort = '',
+} = {}) {
+  const elements = new Map();
+  const getEl = (id) => {
+    if (!elements.has(id)) elements.set(id, makeElement(id));
+    return elements.get(id);
+  };
+  if (initialQ) getEl('q').value = initialQ;
+  if (initialSort) getEl('fSort').value = initialSort;
+  getEl('resultInfo').textContent = '加载中…';
+
+  const appendedScripts = [];
+  const win = {};
+  if (chemvisData !== undefined) win.CHEMVIS_DATA = chemvisData;
+
+  const sandbox = {
+    window: win,
+    location: { protocol },
+    document: {
+      getElementById: getEl,
+      createElement(tag) {
+        return {
+          tagName: String(tag).toUpperCase(),
+          src: '',
+          removed: false,
+          remove() { this.removed = true; },
+        };
+      },
+      head: {
+        append(el) { appendedScripts.push(el); },
+        appendChild(el) { appendedScripts.push(el); },
+      },
+    },
+    setTimeout: timers.setTimeout,
+    clearTimeout: timers.clearTimeout,
+    fetch: fetchImpl,
+    console,
+  };
+  sandbox.globalThis = sandbox;
+  const ctx = vm.createContext(sandbox);
+  vm.runInContext(
+    appSource + '\n;globalThis.__test = { state, sourceMeta };',
+    ctx
+  );
+  return { sandbox, state: sandbox.__test.state, elements, getEl, timers, appendedScripts, win };
+}
+
+test('public/hub/index.html preloads data.json, defers app.js, and removes synchronous data.js; bundle-single strips preload', () => {
+  const html = read('public/hub/index.html');
+  assert.doesNotMatch(html, /<script\b[^>]*\bsrc=["']data\.js["']/i, 'hub/index.html must not load data.js synchronously');
+  assert.match(html, /<script\s+src="app\.js"\s+defer><\/script>/, 'hub/index.html must load app.js with defer');
+  assert.match(html, /<link\s+rel="preload"\s+href="data\.json"\s+as="fetch"\s+crossorigin>/, 'hub/index.html must preload data.json as fetch with crossorigin');
+
+  const bundlerSrc = read('tools/bundle-single.ts');
+  assert.match(bundlerSrc, /rel="preload"/, 'tools/bundle-single.ts must strip rel="preload" links for srcdoc bundles');
+});
+
+test('loadData uses fetch("data.json") on HTTP, dynamic data.js on file:, and falls back to data.js on fetch error', async () => {
+  const sampleData = {
+    generatedAt: '2026-01-01T00:00:00Z',
+    sources: [{ id: 'sobereva', name: 'Sobereva', role: 'blog', status: 'ok', statusLabel: 'OK', color: '#2b7', lang: 'zh', fetchedAt: '2026-01-01T00:00:00Z' }],
+    items: [
+      { id: 'i1', source: 'sobereva', type: 'tutorial', title: 'ORCA DFT Guide', excerpt: 'basis sets', tags: ['DFT'], date: '2026-01-01', sob_id: 10 },
+      { id: 'i2', source: 'sobereva', type: 'tutorial', title: 'Multiwfn ESP', excerpt: 'electrostatic potential', tags: ['Multiwfn'], date: '2026-01-02', sob_id: 20 },
+    ],
+  };
+
+  // 1. HTTP(S) fetches data.json once without injecting data.js.
+  const fetchedUrls = [];
+  const httpRun = loadHubAppAsync({
+    protocol: 'https:',
+    fetchImpl: async (url) => {
+      fetchedUrls.push(url);
+      return { ok: true, status: 200, json: async () => structuredClone(sampleData) };
+    },
+  });
+  await new Promise((r) => setImmediate(r));
+  assert.deepEqual(fetchedUrls, ['data.json']);
+  assert.equal(httpRun.appendedScripts.length, 0);
+  assert.equal(httpRun.state.data.items.length, 2);
+  assert.match(httpRun.getEl('resultInfo').textContent, /共 2 条真实条目/);
+
+  // 2. file: protocol skips fetch and dynamically injects data.js.
+  let fileFetchCalls = 0;
+  const fileRun = loadHubAppAsync({
+    protocol: 'file:',
+    fetchImpl: async () => {
+      fileFetchCalls++;
+      throw new Error('fetch should not be called on file:');
+    },
+  });
+  assert.equal(fileFetchCalls, 0);
+  assert.equal(fileRun.appendedScripts.length, 1);
+  assert.equal(fileRun.appendedScripts[0].src, 'data.js');
+  fileRun.win.CHEMVIS_DATA = structuredClone(sampleData);
+  fileRun.appendedScripts[0].onload();
+  await new Promise((r) => setImmediate(r));
+  assert.equal(fileRun.state.data.items.length, 2);
+  assert.match(fileRun.getEl('resultInfo').textContent, /共 2 条真实条目/);
+
+  // 3. HTTP fetch network/CORS failure falls back to dynamic data.js.
+  const fallbackRun = loadHubAppAsync({
+    protocol: 'http:',
+    fetchImpl: async () => { throw new TypeError('Failed to fetch'); },
+  });
+  await new Promise((r) => setImmediate(r));
+  assert.equal(fallbackRun.appendedScripts.length, 1);
+  assert.equal(fallbackRun.appendedScripts[0].src, 'data.js');
+  fallbackRun.win.CHEMVIS_DATA = structuredClone(sampleData);
+  fallbackRun.appendedScripts[0].onload();
+  await new Promise((r) => setImmediate(r));
+  assert.equal(fallbackRun.state.data.items.length, 2);
+  assert.match(fallbackRun.getEl('resultInfo').textContent, /共 2 条真实条目/);
+
+  // 4. Both fetch and fallback script failure preserve original error message.
+  const errRun = loadHubAppAsync({
+    protocol: 'http:',
+    fetchImpl: async () => ({ ok: false, status: 503 }),
+  });
+  await new Promise((r) => setImmediate(r));
+  assert.equal(errRun.appendedScripts.length, 1);
+  errRun.appendedScripts[0].onerror();
+  await new Promise((r) => setImmediate(r));
+  assert.equal(errRun.appendedScripts[0].removed, true);
+  assert.match(errRun.getEl('resultInfo').textContent, /数据加载失败：data\.json 加载失败 HTTP 503/);
+});
+
+test('pre-load filter, sort, clear, and loadMore interactions do not throw and apply once loadData resolves', async () => {
+  let resolveFetch;
+  const fetchPromise = new Promise((resolve) => { resolveFetch = resolve; });
+  const run = loadHubAppAsync({
+    protocol: 'https:',
+    fetchImpl: () => fetchPromise,
+  });
+
+  assert.equal(run.state.data, null);
+
+  // Typing + debounce firing before data arrives must not throw or clobber loading text.
+  const qEl = run.getEl('q');
+  qEl.value = 'orca';
+  qEl.dispatch('input');
+  run.timers.advance(200);
+  assert.equal(run.state.q, 'orca');
+  assert.equal(run.getEl('resultInfo').textContent, '加载中…');
+
+  // Changing sort, clicking loadMore, and clicking clearFilters while state.data is null must not throw.
+  const sortEl = run.getEl('fSort');
+  sortEl.value = 'title';
+  sortEl.dispatch('change');
+  assert.equal(run.state.sort, 'title');
+
+  run.getEl('loadMore').dispatch('click');
+  assert.equal(run.getEl('resultInfo').textContent, '加载中…');
+
+  run.getEl('clearFilters').dispatch('click');
+  assert.equal(run.state.q, '');
+  assert.equal(run.getEl('resultInfo').textContent, '加载中…');
+
+  // Type a new query whose debounce timer is still pending when data.json resolves.
+  qEl.value = 'multiwfn';
+  qEl.dispatch('input');
+  assert.equal(run.timers.pendingCount, 1);
+
+  resolveFetch({
+    ok: true,
+    status: 200,
+    json: async () => cloneHubData(),
+  });
+  await new Promise((r) => setImmediate(r));
+
+  assert.equal(run.timers.pendingCount, 0, 'renderAll syncs and cancels pending search timer');
+  assert.equal(run.state.q, 'multiwfn');
+  assert.equal(run.state.sort, 'title');
+  assert.ok(run.state.filtered.length > 0, 'pending query matches real hub items');
+  assert.ok(run.state.filtered.length < rawHubData.items.length, 'pending query filtered the full dataset');
+  assert.match(run.getEl('resultInfo').textContent, /搜索：multiwfn/);
+});

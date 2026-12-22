@@ -4,7 +4,7 @@
 .md-db-domain b{font-size:13px}
 .md-db-facets{margin-top:10px}
 .md-db-ads{display:grid;grid-template-columns:repeat(6,minmax(0,1fr));gap:6px}
-.md-db-ads label{flex-direction:row!important;align-items:center;justify-content:center;gap:0!important;position:relative;min-height:36px;border:1px solid var(--line-strong);border-radius:4px;background:var(--paper);cursor:pointer;font-family:var(--font-num);font-size:14px;color:var(--ink)!important}
+.md-db-ads label{flex-direction:row!important;align-items:center;justify-content:center;gap:0!important;position:relative;min-height:36px;border:1px solid var(--control-border);border-radius:4px;background:var(--paper);cursor:pointer;font-family:var(--font-num);font-size:14px;color:var(--ink)!important}
 .md-db-ads input{position:absolute;opacity:0;pointer-events:none}
 .md-db-ads label:has(input:checked){border-color:var(--accent);background:color-mix(in srgb,var(--accent) 12%,var(--paper));font-weight:600}
 .md-db-ads label:has(input:focus-visible){outline:3px solid var(--gold);outline-offset:2px}

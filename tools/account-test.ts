@@ -2140,6 +2140,88 @@ await test("D1: secondary indexes eliminate full scans and temp B-tree on sessio
   if (missListPlan.includes("USE TEMP B-TREE FOR ORDER BY")) throw new Error(`unexpected temp B-tree in plan: ${missListPlan}`);
 });
 
+await test("D1: composite indexes eliminate full scans and temp B-tree sorts on all seven hot tables", async () => {
+  const { sqlite: planDb } = await d1();
+  const schemaSql = await Deno.readTextFile(new URL("../deploy/schema.sql", import.meta.url));
+  // Simulate upgrading an older DB that still has superseded narrow indexes, then apply schema.sql twice.
+  planDb.exec("CREATE INDEX IF NOT EXISTS members_owner ON members (owner)");
+  planDb.exec("CREATE INDEX IF NOT EXISTS signups_created ON signups (created)");
+  planDb.exec(schemaSql);
+  planDb.exec(schemaSql);
+
+  const indexes = new Set(
+    (planDb.prepare("SELECT name FROM sqlite_master WHERE type = 'index'").all() as { name: string }[]).map((r) => r.name),
+  );
+  for (const dropped of ["members_owner", "signups_created"]) {
+    if (indexes.has(dropped)) throw new Error(`expected superseded index ${dropped} to be dropped`);
+  }
+  for (const kept of ["sessions_email", "sessions_expires", "cards_redeemed_by"]) {
+    if (!indexes.has(kept)) throw new Error(`expected existing index ${kept} to remain intact`);
+  }
+
+  // Seed representative rows and run ANALYZE so SQLite's planner reflects non-trivial table sizes.
+  const t = 1_700_000_000;
+  planDb.exec("BEGIN");
+  try {
+    for (let i = 0; i < 200; i++) {
+      planDb.prepare("INSERT INTO handoffs (hash, email, expires) VALUES (?, ?, ?)").run(`h${i}`, `u${i}@e.com`, t - 1000 + i * 10);
+      planDb.prepare("INSERT INTO grants (email, source, expires, created) VALUES (?, ?, ?, ?)").run(`u${i}@e.com`, i < 2 ? "admin" : "gift", i === 0 ? null : t + i * 100, t);
+      planDb.prepare("INSERT INTO members (member, owner, added) VALUES (?, ?, ?)").run(`m${i}@e.com`, `o${i % 20}@e.com`, t + i);
+      planDb.prepare("INSERT INTO cards (code, days, note, created, created_by) VALUES (?, 30, '', ?, 'admin@e.com')").run(`VIP-${String(i).padStart(4, "0")}`, t + i);
+      planDb.prepare("INSERT INTO signups (email, created, exact) VALUES (?, ?, ?)").run(`u${i}@e.com`, t - i * 86400, i % 2);
+      planDb.prepare("INSERT INTO sessions (hash, email, created, expires) VALUES (?, ?, ?, ?)").run(`s${i}`, `u${i % 50}@e.com`, t - i * 86400, t + 86400);
+      planDb.prepare("INSERT INTO accounts (email, plan, status) VALUES (?, ?, ?)").run(`u${i}@e.com`, i % 10 === 0 ? "pro" : "free", i % 10 === 0 ? "active" : "");
+    }
+    planDb.exec("COMMIT");
+  } catch (e) {
+    planDb.exec("ROLLBACK");
+    throw e;
+  }
+  planDb.exec("ANALYZE");
+
+  const explain = (sql: string, ...args: unknown[]) =>
+    (planDb.prepare(`EXPLAIN QUERY PLAN ${sql}`).all(...(args as any[])) as { detail: string }[]).map((r) => r.detail).join(" | ");
+
+  const handoffsPlan = explain("DELETE FROM handoffs WHERE expires < ?1", t);
+  if (!handoffsPlan.includes("SEARCH handoffs USING INDEX handoffs_expires")) throw new Error(`expected handoffs_expires in plan: ${handoffsPlan}`);
+  if (handoffsPlan.includes("SCAN handoffs")) throw new Error(`unexpected full scan in plan: ${handoffsPlan}`);
+
+  const grantsPlan = explain("SELECT email FROM grants WHERE source = 'admin' AND (expires IS NULL OR expires > ?1)", t);
+  if (!grantsPlan.includes("SEARCH grants USING COVERING INDEX grants_source_expires")) throw new Error(`expected grants_source_expires in plan: ${grantsPlan}`);
+  if (grantsPlan.includes("SCAN grants")) throw new Error(`unexpected full scan in plan: ${grantsPlan}`);
+
+  const membersViewPlan = explain("SELECT member FROM members WHERE owner = ?1 ORDER BY added", "o1@e.com");
+  if (!membersViewPlan.includes("SEARCH members USING COVERING INDEX members_owner_added")) throw new Error(`expected members_owner_added in plan: ${membersViewPlan}`);
+  if (membersViewPlan.includes("SCAN members")) throw new Error(`unexpected full scan in plan: ${membersViewPlan}`);
+  if (membersViewPlan.includes("USE TEMP B-TREE FOR ORDER BY")) throw new Error(`unexpected temp B-tree in plan: ${membersViewPlan}`);
+
+  const membersMePlan = explain("SELECT member FROM members WHERE owner = (SELECT email FROM sessions WHERE hash = ?1 AND expires > ?2) ORDER BY added", "s1", t);
+  if (!membersMePlan.includes("SEARCH members USING COVERING INDEX members_owner_added")) throw new Error(`expected members_owner_added in /me plan: ${membersMePlan}`);
+  if (membersMePlan.includes("SCAN members")) throw new Error(`unexpected full scan in /me plan: ${membersMePlan}`);
+  if (membersMePlan.includes("USE TEMP B-TREE FOR ORDER BY")) throw new Error(`unexpected temp B-tree in /me plan: ${membersMePlan}`);
+
+  const cardsPlan = explain("SELECT code, days, note, created, redeemed_by, redeemed_at, revoked FROM cards ORDER BY created DESC, code LIMIT 500");
+  if (!cardsPlan.includes("SCAN cards USING INDEX cards_created_code")) throw new Error(`expected cards_created_code in plan: ${cardsPlan}`);
+  if (cardsPlan.includes("USE TEMP B-TREE FOR ORDER BY")) throw new Error(`unexpected temp B-tree in plan: ${cardsPlan}`);
+
+  const signupsRecentPlan = explain("SELECT email, created, exact FROM signups ORDER BY exact DESC, created DESC LIMIT 20");
+  if (!signupsRecentPlan.includes("SCAN signups USING COVERING INDEX signups_exact_created")) throw new Error(`expected signups_exact_created in recent plan: ${signupsRecentPlan}`);
+  if (signupsRecentPlan.includes("USE TEMP B-TREE FOR ORDER BY")) throw new Error(`unexpected temp B-tree in recent plan: ${signupsRecentPlan}`);
+
+  const signupsDailyPlan = explain("SELECT (created / 86400) * 86400 AS day, COUNT(*) AS n FROM signups WHERE exact = 1 AND created >= ?1 GROUP BY day", t - 29 * 86400);
+  if (!signupsDailyPlan.includes("SEARCH signups USING COVERING INDEX signups_exact_created")) throw new Error(`expected signups_exact_created in daily plan: ${signupsDailyPlan}`);
+  if (signupsDailyPlan.includes("SCAN signups")) throw new Error(`unexpected full scan in daily plan: ${signupsDailyPlan}`);
+  if (signupsDailyPlan.includes("USE TEMP B-TREE FOR ORDER BY")) throw new Error(`unexpected temp B-tree in daily plan: ${signupsDailyPlan}`);
+
+  const sessionsPlan = explain("SELECT COUNT(DISTINCT email) AS n FROM sessions WHERE created >= ?1", t - 30 * 86400);
+  if (!sessionsPlan.includes("SEARCH sessions USING COVERING INDEX sessions_created_email")) throw new Error(`expected sessions_created_email in plan: ${sessionsPlan}`);
+  if (sessionsPlan.includes("SCAN sessions")) throw new Error(`unexpected full scan in plan: ${sessionsPlan}`);
+
+  const accountsPlan = explain("SELECT COUNT(*) AS n FROM accounts WHERE plan <> 'free' AND status IN ('active', 'trialing', 'canceling')");
+  if (!accountsPlan.includes("SEARCH accounts USING COVERING INDEX accounts_status_plan")) throw new Error(`expected accounts_status_plan in plan: ${accountsPlan}`);
+  if (accountsPlan.includes("SCAN accounts")) throw new Error(`unexpected full scan in plan: ${accountsPlan}`);
+});
+
 await test("D1: GET /me, POST /ai/chat, GET /sync, and /v1/* stay within round-trip and query budgets", async () => {
   const t = nowS();
   const sha = async (s: string) => [...new Uint8Array(await crypto.subtle.digest("SHA-256", new TextEncoder().encode(s)))].map((b) => b.toString(16).padStart(2, "0")).join("");

@@ -27,35 +27,41 @@
   };
   // 实球谐函数 r^l·Y_lm（∫Y² dΩ = 1），按 Molden 的顺序 m = 0, +1, −1, +2, −2, …
   const SQ = Math.sqrt, PI = Math.PI;
+  const C0 = 1 / (2 * SQ(PI));
+  const C1 = SQ(3 / (4 * PI));
+  const C20 = 0.25 * SQ(5 / PI), C21 = 0.5 * SQ(15 / PI), C23 = 0.25 * SQ(15 / PI);
+  const C30 = 0.25 * SQ(7 / PI), C31 = 0.25 * SQ(21 / (2 * PI)), C33 = 0.25 * SQ(105 / PI), C34 = 0.5 * SQ(105 / PI), C35 = 0.25 * SQ(35 / (2 * PI));
+  const C40 = (3 / 16) * SQ(1 / PI), C41 = 0.75 * SQ(5 / (2 * PI)), C43 = 0.375 * SQ(5 / PI), C44 = 0.75 * SQ(5 / PI);
+  const C45 = 0.75 * SQ(35 / (2 * PI)), C47 = (3 / 16) * SQ(35 / PI), C48 = 0.75 * SQ(35 / PI);
   const SPH = {
-    0: [() => 1 / (2 * SQ(PI))],
-    1: [(x) => SQ(3 / (4 * PI)) * x, (x, y) => SQ(3 / (4 * PI)) * y, (x, y, z) => SQ(3 / (4 * PI)) * z],
+    0: [() => C0],
+    1: [(x) => C1 * x, (x, y) => C1 * y, (x, y, z) => C1 * z],
     2: [
-      (x, y, z) => 0.25 * SQ(5 / PI) * (2 * z * z - x * x - y * y),
-      (x, y, z) => 0.5 * SQ(15 / PI) * x * z,
-      (x, y, z) => 0.5 * SQ(15 / PI) * y * z,
-      (x, y) => 0.25 * SQ(15 / PI) * (x * x - y * y),
-      (x, y) => 0.5 * SQ(15 / PI) * x * y,
+      (x, y, z) => C20 * (2 * z * z - x * x - y * y),
+      (x, y, z) => C21 * x * z,
+      (x, y, z) => C21 * y * z,
+      (x, y) => C23 * (x * x - y * y),
+      (x, y) => C21 * x * y,
     ],
     3: [
-      (x, y, z) => 0.25 * SQ(7 / PI) * z * (2 * z * z - 3 * x * x - 3 * y * y),
-      (x, y, z) => 0.25 * SQ(21 / (2 * PI)) * x * (4 * z * z - x * x - y * y),
-      (x, y, z) => 0.25 * SQ(21 / (2 * PI)) * y * (4 * z * z - x * x - y * y),
-      (x, y, z) => 0.25 * SQ(105 / PI) * z * (x * x - y * y),
-      (x, y, z) => 0.5 * SQ(105 / PI) * x * y * z,
-      (x, y) => 0.25 * SQ(35 / (2 * PI)) * x * (x * x - 3 * y * y),
-      (x, y) => 0.25 * SQ(35 / (2 * PI)) * y * (3 * x * x - y * y),
+      (x, y, z) => C30 * z * (2 * z * z - 3 * x * x - 3 * y * y),
+      (x, y, z) => C31 * x * (4 * z * z - x * x - y * y),
+      (x, y, z) => C31 * y * (4 * z * z - x * x - y * y),
+      (x, y, z) => C33 * z * (x * x - y * y),
+      (x, y, z) => C34 * x * y * z,
+      (x, y) => C35 * x * (x * x - 3 * y * y),
+      (x, y) => C35 * y * (3 * x * x - y * y),
     ],
     4: [
-      (x, y, z) => { const r2 = x * x + y * y + z * z; return (3 / 16) * SQ(1 / PI) * (35 * z ** 4 - 30 * z * z * r2 + 3 * r2 * r2); },
-      (x, y, z) => { const r2 = x * x + y * y + z * z; return 0.75 * SQ(5 / (2 * PI)) * x * z * (7 * z * z - 3 * r2); },
-      (x, y, z) => { const r2 = x * x + y * y + z * z; return 0.75 * SQ(5 / (2 * PI)) * y * z * (7 * z * z - 3 * r2); },
-      (x, y, z) => { const r2 = x * x + y * y + z * z; return 0.375 * SQ(5 / PI) * (x * x - y * y) * (7 * z * z - r2); },
-      (x, y, z) => { const r2 = x * x + y * y + z * z; return 0.75 * SQ(5 / PI) * x * y * (7 * z * z - r2); },
-      (x, y, z) => 0.75 * SQ(35 / (2 * PI)) * x * z * (x * x - 3 * y * y),
-      (x, y, z) => 0.75 * SQ(35 / (2 * PI)) * y * z * (3 * x * x - y * y),
-      (x, y) => (3 / 16) * SQ(35 / PI) * (x * x * (x * x - 3 * y * y) - y * y * (3 * x * x - y * y)),
-      (x, y) => 0.75 * SQ(35 / PI) * x * y * (x * x - y * y),
+      (x, y, z) => { const r2 = x * x + y * y + z * z; return C40 * (35 * z * z * z * z - 30 * z * z * r2 + 3 * r2 * r2); },
+      (x, y, z) => { const r2 = x * x + y * y + z * z; return C41 * x * z * (7 * z * z - 3 * r2); },
+      (x, y, z) => { const r2 = x * x + y * y + z * z; return C41 * y * z * (7 * z * z - 3 * r2); },
+      (x, y, z) => { const r2 = x * x + y * y + z * z; return C43 * (x * x - y * y) * (7 * z * z - r2); },
+      (x, y, z) => { const r2 = x * x + y * y + z * z; return C44 * x * y * (7 * z * z - r2); },
+      (x, y, z) => C45 * x * z * (x * x - 3 * y * y),
+      (x, y, z) => C45 * y * z * (3 * x * x - y * y),
+      (x, y) => C47 * (x * x * (x * x - 3 * y * y) - y * y * (3 * x * x - y * y)),
+      (x, y) => C48 * x * y * (x * x - y * y),
     ],
   };
 
@@ -164,38 +170,106 @@
       s.cartNorm = CART[l].map(([a, b, c]) => Math.sqrt(dfact(2 * l - 1) / (dfact(2 * a - 1) * dfact(2 * b - 1) * dfact(2 * c - 1))));
       s.kind = 'cart';
     }
+    s.cn = Float64Array.from(s.cn);
+    s.exps = Float64Array.from(s.exps);
+    if (s.cartNorm) s.cartNorm = Float64Array.from(s.cartNorm);
     s.amin = Math.min(...s.exps);
   }
 
-  /** 一点上所有基函数的值（坐标 bohr）。out 是长度 nbf 的数组。 */
-  function basisAt(w, x, y, z, out) {
-    let k = 0;
-    for (const s of w.shells) {
-      const A = w.atoms[s.atom];
+  /** 一点上所有基函数的值（坐标 bohr）。out 是长度 nbf 的数组；可选 active = { idx: Int32Array, n: 0 } 记录未截断的下标。 */
+  function basisAt(w, x, y, z, out, active = null) {
+    const shells = w.shells, atoms = w.atoms;
+    const actIdx = active ? active.idx : null;
+    let k = 0, na = 0;
+    for (let si = 0; si < shells.length; si++) {
+      const s = shells[si], A = atoms[s.atom];
       const dx = x - A.x, dy = y - A.y, dz = z - A.z, r2 = dx * dx + dy * dy + dz * dz;
-      if (s.amin * r2 > 46) { for (let q = 0; q < s.n; q++) out[k++] = 0; continue; }
-      let R = 0;
-      for (let i = 0; i < s.cn.length; i++) R += s.cn[i] * Math.exp(-s.exps[i] * r2);
-      if (s.kind === 'sph') { for (const Y of SPH[s.l]) out[k++] = R * Y(dx, dy, dz); }
-      else {
-        const comps = CART[s.l];
-        for (let q = 0; q < comps.length; q++) { const [a, b, c] = comps[q]; out[k++] = R * s.cartNorm[q] * dx ** a * dy ** b * dz ** c; }
+      if (s.amin * r2 > 46) {
+        if (actIdx) k += s.n;
+        else { for (let q = 0; q < s.n; q++) out[k++] = 0; }
+        continue;
       }
+      const cn = s.cn, exps = s.exps;
+      let R = 0;
+      for (let i = 0; i < cn.length; i++) R += cn[i] * Math.exp(-exps[i] * r2);
+      const k0 = k;
+      if (s.kind === 'sph') {
+        const l = s.l;
+        if (l === 0) {
+          out[k++] = R * C0;
+        } else if (l === 1) {
+          const rc = R * C1;
+          out[k++] = rc * dx; out[k++] = rc * dy; out[k++] = rc * dz;
+        } else if (l === 2) {
+          const x2 = dx * dx, y2 = dy * dy, z2 = dz * dz;
+          out[k++] = R * C20 * (2 * z2 - x2 - y2);
+          out[k++] = R * C21 * dx * dz;
+          out[k++] = R * C21 * dy * dz;
+          out[k++] = R * C23 * (x2 - y2);
+          out[k++] = R * C21 * dx * dy;
+        } else if (l === 3) {
+          const x2 = dx * dx, y2 = dy * dy, z2 = dz * dz, xy2 = x2 + y2, f4 = 4 * z2 - xy2;
+          out[k++] = R * C30 * dz * (2 * z2 - 3 * xy2);
+          out[k++] = R * C31 * dx * f4;
+          out[k++] = R * C31 * dy * f4;
+          out[k++] = R * C33 * dz * (x2 - y2);
+          out[k++] = R * C34 * dx * dy * dz;
+          out[k++] = R * C35 * dx * (x2 - 3 * y2);
+          out[k++] = R * C35 * dy * (3 * x2 - y2);
+        } else {
+          const x2 = dx * dx, y2 = dy * dy, z2 = dz * dz, r2s = x2 + y2 + z2;
+          const f1 = 7 * z2 - 3 * r2s, f3 = 7 * z2 - r2s;
+          out[k++] = R * C40 * (35 * z2 * z2 - 30 * z2 * r2s + 3 * r2s * r2s);
+          out[k++] = R * C41 * dx * dz * f1;
+          out[k++] = R * C41 * dy * dz * f1;
+          out[k++] = R * C43 * (x2 - y2) * f3;
+          out[k++] = R * C44 * dx * dy * f3;
+          out[k++] = R * C45 * dx * dz * (x2 - 3 * y2);
+          out[k++] = R * C45 * dy * dz * (3 * x2 - y2);
+          out[k++] = R * C47 * (x2 * (x2 - 3 * y2) - y2 * (3 * x2 - y2));
+          out[k++] = R * C48 * dx * dy * (x2 - y2);
+        }
+      } else {
+        const comps = CART[s.l], cnrm = s.cartNorm;
+        const x2 = dx * dx, y2 = dy * dy, z2 = dz * dz;
+        for (let q = 0; q < comps.length; q++) {
+          const comp = comps[q], a = comp[0], b = comp[1], c = comp[2];
+          const px = a === 0 ? 1 : a === 1 ? dx : a === 2 ? x2 : a === 3 ? x2 * dx : x2 * x2;
+          const py = b === 0 ? 1 : b === 1 ? dy : b === 2 ? y2 : b === 3 ? y2 * dy : y2 * y2;
+          const pz = c === 0 ? 1 : c === 1 ? dz : c === 2 ? z2 : c === 3 ? z2 * dz : z2 * z2;
+          out[k++] = R * cnrm[q] * px * py * pz;
+        }
+      }
+      if (actIdx) for (let j = k0; j < k; j++) actIdx[na++] = j;
     }
+    if (active) active.n = na;
     return out;
   }
   /** 一点上的轨道值。 */
-  function moAt(w, mo, x, y, z, buf = new Float64Array(w.nbf)) {
-    basisAt(w, x, y, z, buf);
+  function moAt(w, mo, x, y, z, buf, active) {
+    const b = buf || w._buf || (w._buf = new Float64Array(w.nbf));
+    const act = active || w._active || (w._active = { idx: new Int32Array(w.nbf), n: 0 });
+    basisAt(w, x, y, z, b, act);
+    const idx = act.idx, na = act.n, c = mo.c;
     let v = 0;
-    for (let i = 0; i < w.nbf; i++) v += mo.c[i] * buf[i];
+    for (let j = 0; j < na; j++) { const i = idx[j]; v += c[i] * b[i]; }
     return v;
   }
   /** 一点上的电子密度 Σ n_i |φ_i|²（Molden 里的占据数，α 和 β 分开写的就分开加）。 */
-  function densityAt(w, x, y, z, buf = new Float64Array(w.nbf), occ = w.mos.filter((m) => m.occ > 1e-8)) {
-    basisAt(w, x, y, z, buf);
+  function densityAt(w, x, y, z, buf, occ, active) {
+    const b = buf || w._buf || (w._buf = new Float64Array(w.nbf));
+    const act = active || w._active || (w._active = { idx: new Int32Array(w.nbf), n: 0 });
+    const oc = occ || w._occ || (w._occ = w.mos.filter((m) => m.occ > 1e-8));
+    basisAt(w, x, y, z, b, act);
+    const idx = act.idx, na = act.n;
+    if (na === 0) return 0;
     let rho = 0;
-    for (const m of occ) { let v = 0; for (let i = 0; i < w.nbf; i++) v += m.c[i] * buf[i]; rho += m.occ * v * v; }
+    for (let m = 0; m < oc.length; m++) {
+      const mo = oc[m], c = mo.c;
+      let v = 0;
+      for (let j = 0; j < na; j++) { const i = idx[j]; v += c[i] * b[i]; }
+      rho += mo.occ * v * v;
+    }
     return rho;
   }
   /** 前线轨道：按自旋分开排，返回 { homo, lumo }（mos 里的下标，β 的单独给）。 */
@@ -287,73 +361,200 @@
   const proxyZ = (Z) => (Z <= 36 ? Z : Z <= 54 ? Z - 18 : Z <= 56 ? Z - 36 : Z <= 71 ? 21 : Z <= 86 ? Z - 50 : 36);
   /** 由 wb-promol.js 的表建每个元素的样条：返回 rho(Z, r) → [ρ, ρ′, ρ″]（r 单位 bohr）。 */
   function makePromol(T) {
-    const n = T.n, x0 = Math.log(T.r0), dx = (Math.log(T.r1) - x0) / (n - 1);
-    const cache = {};
+    const n = T.n, n2 = n - 2, r0 = T.r0, r1 = T.r1, x0 = Math.log(r0), dx = (Math.log(r1) - x0) / (n - 1);
+    const invDx = 1 / dx, dx2_6 = (dx * dx) / 6, dx_6 = dx / 6;
+    const byZ = new Array(37);
     const build = (el) => {
       const a = T.atoms[el];
-      const y = a.ln, M = new Float64Array(n);
+      const y = Float64Array.from(a.ln), M = new Float64Array(n);
       // 等距节点的自然样条：M_{i−1} + 4M_i + M_{i+1} = 6(y_{i+1} − 2y_i + y_{i−1})/dx²
       const cp = new Float64Array(n), dp = new Float64Array(n);
+      const scale = 6 / (dx * dx);
       for (let i = 1; i < n - 1; i++) {
-        const rhs = (6 * (y[i + 1] - 2 * y[i] + y[i - 1])) / (dx * dx);
+        const rhs = scale * (y[i + 1] - 2 * y[i] + y[i - 1]);
         const m = 4 - (i > 1 ? cp[i - 1] : 0);
         cp[i] = 1 / m;
         dp[i] = (rhs - (i > 1 ? dp[i - 1] : 0)) / m;
       }
       for (let i = n - 2; i >= 1; i--) M[i] = dp[i] - cp[i] * M[i + 1];
-      return { y, M, k: a.k };
+      return { y, M, k: a.k, k2: a.k * a.k, v0: Math.exp(y[0]), yn1: y[n - 1] };
     };
-    return function rho(Z, r) {
-      const el = SYMBOLS[proxyZ(Z) - 1];
-      const s = cache[el] || (cache[el] = build(el));
-      if (r <= T.r0) return [Math.exp(s.y[0]), 0, 0];
-      if (r >= T.r1) { const v = Math.exp(s.y[n - 1] - s.k * (r - T.r1)); return [v, -s.k * v, s.k * s.k * v]; }
-      const x = Math.log(r), u = (x - x0) / dx;
-      const i = Math.min(n - 2, Math.floor(u)), t = u - i;
-      const A = 1 - t, B = t;
-      const yv = A * s.y[i] + B * s.y[i + 1] + (((A ** 3 - A) * s.M[i] + (B ** 3 - B) * s.M[i + 1]) * dx * dx) / 6;
-      const y1 = (s.y[i + 1] - s.y[i]) / dx + ((-(3 * A * A - 1) * s.M[i] + (3 * B * B - 1) * s.M[i + 1]) * dx) / 6; // dy/dx
-      const y2 = A * s.M[i] + B * s.M[i + 1]; // d²y/dx²
-      const yr = y1 / r, yrr = (y2 - y1) / (r * r);
+    const getSpline = (Z) => {
+      const pz = proxyZ(Z);
+      return byZ[pz] || (byZ[pz] = build(SYMBOLS[pz - 1]));
+    };
+    function evalAt(Z, r, out) {
+      const s = getSpline(Z);
+      if (r <= r0) { out[0] = s.v0; out[1] = 0; out[2] = 0; return out; }
+      if (r >= r1) { const v = Math.exp(s.yn1 - s.k * (r - r1)); out[0] = v; out[1] = -s.k * v; out[2] = s.k2 * v; return out; }
+      const u = (Math.log(r) - x0) * invDx;
+      let i = Math.floor(u);
+      if (i > n2) i = n2;
+      else if (i < 0) i = 0;
+      const t = u - i, A = 1 - t, B = t;
+      const yi = s.y[i], yi1 = s.y[i + 1], Mi = s.M[i], Mi1 = s.M[i + 1];
+      const yv = A * yi + B * yi1 + ((A * A * A - A) * Mi + (B * B * B - B) * Mi1) * dx2_6;
+      const y1 = (yi1 - yi) * invDx + (-(3 * A * A - 1) * Mi + (3 * B * B - 1) * Mi1) * dx_6;
+      const y2 = A * Mi + B * Mi1;
+      const invR = 1 / r, yr = y1 * invR, yrr = (y2 - y1) * invR * invR;
       const v = Math.exp(yv);
-      return [v, v * yr, v * (yrr + yr * yr)];
-    };
+      out[0] = v; out[1] = v * yr; out[2] = v * (yrr + yr * yr);
+      return out;
+    }
+    function evalValGrad(Z, r, out) {
+      const s = getSpline(Z);
+      if (r <= r0) { out[0] = s.v0; out[1] = 0; return out; }
+      if (r >= r1) { const v = Math.exp(s.yn1 - s.k * (r - r1)); out[0] = v; out[1] = -s.k * v; return out; }
+      const u = (Math.log(r) - x0) * invDx;
+      let i = Math.floor(u);
+      if (i > n2) i = n2;
+      else if (i < 0) i = 0;
+      const t = u - i, A = 1 - t, B = t;
+      const yi = s.y[i], yi1 = s.y[i + 1], Mi = s.M[i], Mi1 = s.M[i + 1];
+      const yv = A * yi + B * yi1 + ((A * A * A - A) * Mi + (B * B * B - B) * Mi1) * dx2_6;
+      const y1 = (yi1 - yi) * invDx + (-(3 * A * A - 1) * Mi + (3 * B * B - 1) * Mi1) * dx_6;
+      const v = Math.exp(yv);
+      out[0] = v; out[1] = v * (y1 / r);
+      return out;
+    }
+    function val(Z, r) {
+      const s = getSpline(Z);
+      if (r <= r0) return s.v0;
+      if (r >= r1) return Math.exp(s.yn1 - s.k * (r - r1));
+      const u = (Math.log(r) - x0) * invDx;
+      let i = Math.floor(u);
+      if (i > n2) i = n2;
+      else if (i < 0) i = 0;
+      const t = u - i, A = 1 - t, B = t;
+      const yv = A * s.y[i] + B * s.y[i + 1] + ((A * A * A - A) * s.M[i] + (B * B * B - B) * s.M[i + 1]) * dx2_6;
+      return Math.exp(yv);
+    }
+    const tmp = new Float64Array(3);
+    function rho(Z, r) {
+      evalAt(Z, r, tmp);
+      return [tmp[0], tmp[1], tmp[2]];
+    }
+    rho.evalAt = evalAt;
+    rho.evalValGrad = evalValGrad;
+    rho.val = val;
+    return rho;
   }
   /** 3×3 对称矩阵的本征值（升序），三角函数解法。 */
   function eig3(a, b, c, d, e, f) { // [[a,d,e],[d,b,f],[e,f,c]]
     const p1 = d * d + e * e + f * f;
-    if (p1 < 1e-30) return [a, b, c].sort((x, y) => x - y);
+    if (p1 < 1e-30) {
+      let l0 = a, l1 = b, l2 = c, t;
+      if (l0 > l1) { t = l0; l0 = l1; l1 = t; }
+      if (l1 > l2) { t = l1; l1 = l2; l2 = t; }
+      if (l0 > l1) { t = l0; l0 = l1; l1 = t; }
+      return [l0, l1, l2];
+    }
     const q = (a + b + c) / 3;
-    const p2 = (a - q) ** 2 + (b - q) ** 2 + (c - q) ** 2 + 2 * p1, p = Math.sqrt(p2 / 6);
-    const B = [(a - q) / p, (b - q) / p, (c - q) / p, d / p, e / p, f / p];
-    const detB = B[0] * (B[1] * B[2] - B[5] * B[5]) - B[3] * (B[3] * B[2] - B[5] * B[4]) + B[4] * (B[3] * B[5] - B[1] * B[4]);
-    const r = Math.max(-1, Math.min(1, detB / 2)), phi = Math.acos(r) / 3;
+    const aq = a - q, bq = b - q, cq = c - q;
+    const p = Math.sqrt((aq * aq + bq * bq + cq * cq + 2 * p1) / 6);
+    const invP = 1 / p;
+    const b0 = aq * invP, b1 = bq * invP, b2 = cq * invP, b3 = d * invP, b4 = e * invP, b5 = f * invP;
+    const detB = b0 * (b1 * b2 - b5 * b5) - b3 * (b3 * b2 - b5 * b4) + b4 * (b3 * b5 - b1 * b4);
+    const r = detB <= -2 ? -1 : detB >= 2 ? 1 : detB * 0.5, phi = Math.acos(r) / 3;
     const l1 = q + 2 * p * Math.cos(phi), l3 = q + 2 * p * Math.cos(phi + (2 * PI) / 3);
     return [l3, 3 * q - l1 - l3, l1];
+  }
+  /** 3×3 对称矩阵的中间本征值 λ₂（零分配）。 */
+  function eig3Mid(a, b, c, d, e, f) {
+    const p1 = d * d + e * e + f * f;
+    if (p1 < 1e-30) {
+      if (a <= b) return b <= c ? b : (a <= c ? c : a);
+      return a <= c ? a : (b <= c ? c : b);
+    }
+    const q = (a + b + c) / 3;
+    const aq = a - q, bq = b - q, cq = c - q;
+    const p = Math.sqrt((aq * aq + bq * bq + cq * cq + 2 * p1) / 6);
+    const invP = 1 / p;
+    const b0 = aq * invP, b1 = bq * invP, b2 = cq * invP, b3 = d * invP, b4 = e * invP, b5 = f * invP;
+    const detB = b0 * (b1 * b2 - b5 * b5) - b3 * (b3 * b2 - b5 * b4) + b4 * (b3 * b5 - b1 * b4);
+    const r = detB <= -2 ? -1 : detB >= 2 ? 1 : detB * 0.5, phi = Math.acos(r) / 3;
+    const l1 = q + 2 * p * Math.cos(phi), l3 = q + 2 * p * Math.cos(phi + (2 * PI) / 3);
+    return 3 * q - l1 - l3;
+  }
+  /** promolAt 的可复用工作缓冲。 */
+  function promolWork(nParts = 0, needHess = true, needGrad = true) {
+    const parts = nParts > 0 ? Array.from({ length: nParts }, () => ({ rho: 0, g: new Float64Array(3) })) : null;
+    return { rho: 0, g: new Float64Array(3), H: new Float64Array(6), parts, tmp: new Float64Array(3), needHess, needGrad };
   }
   /**
    * 一点上的原子密度叠加：返回 { rho, g（总梯度）, H（Hessian 的 6 个分量 xx yy zz xy xz yz）, parts }。
    * groups：把原子分组（比如两个片段），parts[k] = { rho, g } 是第 k 组的贡献。atoms 用 bohr、Z。cut 是截断半径（bohr）。
+   * out：可选的 promolWork 缓冲（零分配复用）。
    */
-  function promolAt(rhoFn, atoms, x, y, z, groups = null, cut = 10) {
+  function promolAt(rhoFn, atoms, x, y, z, groups = null, cut = 10, out = null) {
     let rho = 0;
-    const g = [0, 0, 0], H = [0, 0, 0, 0, 0, 0];
-    const parts = groups ? groups.map(() => ({ rho: 0, g: [0, 0, 0] })) : null;
+    let g, H, parts, tmp, needHess = true, needGrad = true;
+    if (out) {
+      g = out.g; H = out.H; parts = groups ? out.parts : null; tmp = out.tmp;
+      needHess = out.needHess !== false;
+      needGrad = out.needGrad !== false || needHess;
+      g[0] = 0; g[1] = 0; g[2] = 0;
+      if (needHess) { H[0] = 0; H[1] = 0; H[2] = 0; H[3] = 0; H[4] = 0; H[5] = 0; }
+      if (parts) {
+        for (let p = 0; p < parts.length; p++) {
+          const pp = parts[p];
+          pp.rho = 0; pp.g[0] = 0; pp.g[1] = 0; pp.g[2] = 0;
+        }
+      }
+    } else {
+      g = [0, 0, 0]; H = [0, 0, 0, 0, 0, 0];
+      parts = groups ? groups.map(() => ({ rho: 0, g: [0, 0, 0] })) : null;
+      tmp = null;
+    }
+    const cut2 = cut * cut;
+    const hasEvalAt = typeof rhoFn.evalAt === 'function';
+    const hasValGrad = typeof rhoFn.evalValGrad === 'function';
+    const hasVal = typeof rhoFn.val === 'function';
+    let g0 = 0, g1 = 0, g2 = 0, h0 = 0, h1 = 0, h2 = 0, h3 = 0, h4 = 0, h5 = 0;
     for (let i = 0; i < atoms.length; i++) {
       const A = atoms[i];
       const dx = x - A.x, dy = y - A.y, dz = z - A.z, r2 = dx * dx + dy * dy + dz * dz;
-      if (r2 > cut * cut) continue;
-      const r = Math.max(Math.sqrt(r2), 1e-6);
-      const [v, v1, v2] = rhoFn(A.Z, r);
-      const ux = dx / r, uy = dy / r, uz = dz / r;
+      if (r2 > cut2) continue;
+      const r = Math.sqrt(r2);
+      const rSafe = r > 1e-6 ? r : 1e-6;
+      if (!needGrad) {
+        const v = hasVal ? rhoFn.val(A.Z, rSafe) : rhoFn(A.Z, rSafe)[0];
+        rho += v;
+        if (parts) { const k = groups[i]; if (k >= 0) parts[k].rho += v; }
+        continue;
+      }
+      let v, v1, v2;
+      if (needHess) {
+        if (hasEvalAt && tmp) { rhoFn.evalAt(A.Z, rSafe, tmp); v = tmp[0]; v1 = tmp[1]; v2 = tmp[2]; }
+        else { const rr = rhoFn(A.Z, rSafe); v = rr[0]; v1 = rr[1]; v2 = rr[2]; }
+      } else {
+        if (hasValGrad && tmp) { rhoFn.evalValGrad(A.Z, rSafe, tmp); v = tmp[0]; v1 = tmp[1]; }
+        else { const rr = rhoFn(A.Z, rSafe); v = rr[0]; v1 = rr[1]; }
+      }
+      const invR = 1 / rSafe, ux = dx * invR, uy = dy * invR, uz = dz * invR;
       rho += v;
       const gx = v1 * ux, gy = v1 * uy, gz = v1 * uz;
-      g[0] += gx; g[1] += gy; g[2] += gz;
-      const t = v1 / r; // 切向
-      H[0] += v2 * ux * ux + t * (1 - ux * ux); H[1] += v2 * uy * uy + t * (1 - uy * uy); H[2] += v2 * uz * uz + t * (1 - uz * uz);
-      H[3] += (v2 - t) * ux * uy; H[4] += (v2 - t) * ux * uz; H[5] += (v2 - t) * uy * uz;
-      if (parts) { const k = groups[i]; if (k >= 0) { parts[k].rho += v; parts[k].g[0] += gx; parts[k].g[1] += gy; parts[k].g[2] += gz; } }
+      g0 += gx; g1 += gy; g2 += gz;
+      if (needHess) {
+        const t = v1 * invR, vt = v2 - t; // 切向
+        h0 += v2 * ux * ux + t * (1 - ux * ux);
+        h1 += v2 * uy * uy + t * (1 - uy * uy);
+        h2 += v2 * uz * uz + t * (1 - uz * uz);
+        h3 += vt * ux * uy;
+        h4 += vt * ux * uz;
+        h5 += vt * uy * uz;
+      }
+      if (parts) {
+        const k = groups[i];
+        if (k >= 0) {
+          const pk = parts[k];
+          pk.rho += v; pk.g[0] += gx; pk.g[1] += gy; pk.g[2] += gz;
+        }
+      }
     }
+    g[0] = g0; g[1] = g1; g[2] = g2;
+    if (needHess) { H[0] = h0; H[1] = h1; H[2] = h2; H[3] = h3; H[4] = h4; H[5] = h5; }
+    if (out) { out.rho = rho; return out; }
     return { rho, g, H, parts };
   }
   const len3 = (v) => Math.hypot(v[0], v[1], v[2]);
@@ -369,21 +570,33 @@
     const [nx, ny, nz] = g.n, N = nx * ny * nz;
     const main = new Float32Array(N), sl2r = new Float32Array(N), scatter = [];
     const every = Math.max(1, Math.floor(N / 40000));
+    const isIgm = kind === 'igm';
+    let nParts = 0;
+    if (isIgm && frag) { for (let i = 0; i < frag.length; i++) if (frag[i] + 1 > nParts) nParts = frag[i] + 1; }
+    const pws = promolWork(isIgm ? Math.max(2, nParts) : 0, true, true);
+    const groups = isIgm ? frag : null;
+    const ox = g.origin[0], oy = g.origin[1], oz = g.origin[2], gh = g.h;
+    const H = pws.H, pg = pws.g;
     let k = 0;
     for (let i = 0; i < nx; i++) {
-      for (let j = 0; j < ny; j++) for (let l = 0; l < nz; l++, k++) {
-        const x = g.origin[0] + i * g.h, y = g.origin[1] + j * g.h, z = g.origin[2] + l * g.h;
-        const p = promolAt(rhoFn, atoms, x, y, z, kind === 'igm' ? frag : null);
-        const lam = eig3(...p.H);
-        const s = (lam[1] < 0 ? -1 : 1) * p.rho;
-        sl2r[k] = s;
-        let v;
-        if (kind === 'igm') {
-          const A = p.parts[0].g, B = p.parts[1].g;
-          v = Math.hypot(Math.abs(A[0]) + Math.abs(B[0]), Math.abs(A[1]) + Math.abs(B[1]), Math.abs(A[2]) + Math.abs(B[2])) - len3(p.g);
-        } else v = p.rho > 1e-12 ? len3(p.g) / p.rho ** 1.1 : 0;
-        main[k] = v;
-        if (k % every === 0 && p.rho < 0.2 && p.rho > 1e-5) scatter.push([s, v]);
+      const x = ox + i * gh;
+      for (let j = 0; j < ny; j++) {
+        const y = oy + j * gh;
+        for (let l = 0; l < nz; l++, k++) {
+          const z = oz + l * gh;
+          promolAt(rhoFn, atoms, x, y, z, groups, 10, pws);
+          const l2 = eig3Mid(H[0], H[1], H[2], H[3], H[4], H[5]);
+          const rho = pws.rho;
+          const s = (l2 < 0 ? -1 : 1) * rho;
+          sl2r[k] = s;
+          let v;
+          if (isIgm) {
+            const A = pws.parts[0].g, B = pws.parts[1].g;
+            v = Math.hypot(Math.abs(A[0]) + Math.abs(B[0]), Math.abs(A[1]) + Math.abs(B[1]), Math.abs(A[2]) + Math.abs(B[2])) - Math.hypot(pg[0], pg[1], pg[2]);
+          } else v = rho > 1e-12 ? Math.hypot(pg[0], pg[1], pg[2]) / (rho ** 1.1) : 0;
+          main[k] = v;
+          if (k % every === 0 && rho < 0.2 && rho > 1e-5) scatter.push([s, v]);
+        }
       }
       if (progress && i % 4 === 0) progress(i, nx);
     }
@@ -391,76 +604,240 @@
   }
 
   // ── 密度的梯度和 Hessian（IGMH、真实密度的 sign(λ₂)ρ 用）────────────
-  // 基函数 φ = P(dx, dy, dz)·R(r²)，R = Σ c·e^{−αr²}。R 的导数解析地写；P 是 l 次多项式（球谐或笛卡尔），
-  // 它的一、二阶导数用步长 1e-3 bohr 的中心差分（对 l ≤ 2 的多项式是精确的，更高次的误差约 1e-7，测试对照 PySCF）。
-  const FDH = 1e-3;
-  function angularFn(s) {
-    if (s.kind === 'sph') return SPH[s.l];
-    return CART[s.l].map(([a, b, c], q) => (x, y, z) => s.cartNorm[q] * x ** a * y ** b * z ** c);
+  // 基函数 φ = P(dx, dy, dz)·R(r²)，R = Σ c·e^{−αr²}；R 和 P（球谐 SPH[0..4] 与笛卡尔 CART[0..4]）的一、二阶导数均解析计算。
+  function writeBasisDeriv(k, V, G, H, R, R1, r1_2, dx, dy, dz, hx0, hy0, hz0, hxy0, hxz0, hyz0, p0, px, py, pz, pxx, pyy, pzz, pxy, pxz, pyz) {
+    V[k] = p0 * R;
+    const g3 = 3 * k;
+    G[g3] = px * R + p0 * dx * r1_2;
+    G[g3 + 1] = py * R + p0 * dy * r1_2;
+    G[g3 + 2] = pz * R + p0 * dz * r1_2;
+    const h6 = 6 * k;
+    H[h6] = pxx * R + 4 * px * dx * R1 + p0 * hx0;
+    H[h6 + 1] = pyy * R + 4 * py * dy * R1 + p0 * hy0;
+    H[h6 + 2] = pzz * R + 4 * pz * dz * R1 + p0 * hz0;
+    H[h6 + 3] = pxy * R + 2 * (px * dy + py * dx) * R1 + p0 * hxy0;
+    H[h6 + 4] = pxz * R + 2 * (px * dz + pz * dx) * R1 + p0 * hxz0;
+    H[h6 + 5] = pyz * R + 2 * (py * dz + pz * dy) * R1 + p0 * hyz0;
+  }
+  function evalSph3Deriv(k, V, G, H, R, R1, r1_2, dx, dy, dz, hx0, hy0, hz0, hxy0, hxz0, hyz0) {
+    const x2 = dx * dx, y2 = dy * dy, z2 = dz * dz;
+    const xy = dx * dy, xz = dx * dz, yz = dy * dz;
+    const xy2 = x2 + y2, xmy = x2 - y2;
+    writeBasisDeriv(k++, V, G, H, R, R1, r1_2, dx, dy, dz, hx0, hy0, hz0, hxy0, hxz0, hyz0,
+      C30 * dz * (2 * z2 - 3 * xy2), -6 * C30 * xz, -6 * C30 * yz, C30 * (6 * z2 - 3 * xy2),
+      -6 * C30 * dz, -6 * C30 * dz, 12 * C30 * dz, 0, -6 * C30 * dx, -6 * C30 * dy);
+    writeBasisDeriv(k++, V, G, H, R, R1, r1_2, dx, dy, dz, hx0, hy0, hz0, hxy0, hxz0, hyz0,
+      C31 * dx * (4 * z2 - xy2), C31 * (4 * z2 - 3 * x2 - y2), -2 * C31 * xy, 8 * C31 * xz,
+      -6 * C31 * dx, -2 * C31 * dx, 8 * C31 * dx, -2 * C31 * dy, 8 * C31 * dz, 0);
+    writeBasisDeriv(k++, V, G, H, R, R1, r1_2, dx, dy, dz, hx0, hy0, hz0, hxy0, hxz0, hyz0,
+      C31 * dy * (4 * z2 - xy2), -2 * C31 * xy, C31 * (4 * z2 - x2 - 3 * y2), 8 * C31 * yz,
+      -2 * C31 * dy, -6 * C31 * dy, 8 * C31 * dy, -2 * C31 * dx, 0, 8 * C31 * dz);
+    writeBasisDeriv(k++, V, G, H, R, R1, r1_2, dx, dy, dz, hx0, hy0, hz0, hxy0, hxz0, hyz0,
+      C33 * dz * xmy, 2 * C33 * xz, -2 * C33 * yz, C33 * xmy,
+      2 * C33 * dz, -2 * C33 * dz, 0, 0, 2 * C33 * dx, -2 * C33 * dy);
+    writeBasisDeriv(k++, V, G, H, R, R1, r1_2, dx, dy, dz, hx0, hy0, hz0, hxy0, hxz0, hyz0,
+      C34 * xy * dz, C34 * yz, C34 * xz, C34 * xy,
+      0, 0, 0, C34 * dz, C34 * dy, C34 * dx);
+    writeBasisDeriv(k++, V, G, H, R, R1, r1_2, dx, dy, dz, hx0, hy0, hz0, hxy0, hxz0, hyz0,
+      C35 * dx * (x2 - 3 * y2), 3 * C35 * xmy, -6 * C35 * xy, 0,
+      6 * C35 * dx, -6 * C35 * dx, 0, -6 * C35 * dy, 0, 0);
+    writeBasisDeriv(k++, V, G, H, R, R1, r1_2, dx, dy, dz, hx0, hy0, hz0, hxy0, hxz0, hyz0,
+      C35 * dy * (3 * x2 - y2), 6 * C35 * xy, 3 * C35 * xmy, 0,
+      6 * C35 * dy, -6 * C35 * dy, 0, 6 * C35 * dx, 0, 0);
+    return k;
+  }
+  function evalSph4Deriv(k, V, G, H, R, R1, r1_2, dx, dy, dz, hx0, hy0, hz0, hxy0, hxz0, hyz0) {
+    const x2 = dx * dx, y2 = dy * dy, z2 = dz * dz;
+    const xy = dx * dy, xz = dx * dz, yz = dy * dz, xyz = xy * dz;
+    const xy2 = x2 + y2, xmy = x2 - y2, r2s = xy2 + z2;
+    writeBasisDeriv(k++, V, G, H, R, R1, r1_2, dx, dy, dz, hx0, hy0, hz0, hxy0, hxz0, hyz0,
+      C40 * (35 * z2 * z2 - 30 * z2 * r2s + 3 * r2s * r2s),
+      12 * C40 * dx * (xy2 - 4 * z2), 12 * C40 * dy * (xy2 - 4 * z2), 16 * C40 * dz * (2 * z2 - 3 * xy2),
+      12 * C40 * (3 * x2 + y2 - 4 * z2), 12 * C40 * (x2 + 3 * y2 - 4 * z2), 48 * C40 * (2 * z2 - xy2),
+      24 * C40 * xy, -96 * C40 * xz, -96 * C40 * yz);
+    writeBasisDeriv(k++, V, G, H, R, R1, r1_2, dx, dy, dz, hx0, hy0, hz0, hxy0, hxz0, hyz0,
+      C41 * xz * (7 * z2 - 3 * r2s),
+      C41 * dz * (4 * z2 - 9 * x2 - 3 * y2), -6 * C41 * xyz, C41 * dx * (12 * z2 - 3 * xy2),
+      -18 * C41 * xz, -6 * C41 * xz, 24 * C41 * xz,
+      -6 * C41 * yz, C41 * (12 * z2 - 9 * x2 - 3 * y2), -6 * C41 * xy);
+    writeBasisDeriv(k++, V, G, H, R, R1, r1_2, dx, dy, dz, hx0, hy0, hz0, hxy0, hxz0, hyz0,
+      C41 * yz * (7 * z2 - 3 * r2s),
+      -6 * C41 * xyz, C41 * dz * (4 * z2 - 3 * x2 - 9 * y2), C41 * dy * (12 * z2 - 3 * xy2),
+      -6 * C41 * yz, -18 * C41 * yz, 24 * C41 * yz,
+      -6 * C41 * xz, -6 * C41 * xy, C41 * (12 * z2 - 3 * x2 - 9 * y2));
+    writeBasisDeriv(k++, V, G, H, R, R1, r1_2, dx, dy, dz, hx0, hy0, hz0, hxy0, hxz0, hyz0,
+      C43 * xmy * (7 * z2 - r2s),
+      4 * C43 * dx * (3 * z2 - x2), 4 * C43 * dy * (y2 - 3 * z2), 12 * C43 * dz * xmy,
+      12 * C43 * (z2 - x2), 12 * C43 * (y2 - z2), 12 * C43 * xmy,
+      0, 24 * C43 * xz, -24 * C43 * yz);
+    writeBasisDeriv(k++, V, G, H, R, R1, r1_2, dx, dy, dz, hx0, hy0, hz0, hxy0, hxz0, hyz0,
+      C44 * xy * (7 * z2 - r2s),
+      C44 * dy * (6 * z2 - 3 * x2 - y2), C44 * dx * (6 * z2 - x2 - 3 * y2), 12 * C44 * xyz,
+      -6 * C44 * xy, -6 * C44 * xy, 12 * C44 * xy,
+      C44 * (6 * z2 - 3 * xy2), 12 * C44 * yz, 12 * C44 * xz);
+    writeBasisDeriv(k++, V, G, H, R, R1, r1_2, dx, dy, dz, hx0, hy0, hz0, hxy0, hxz0, hyz0,
+      C45 * xz * (x2 - 3 * y2),
+      3 * C45 * dz * xmy, -6 * C45 * xyz, C45 * dx * (x2 - 3 * y2),
+      6 * C45 * xz, -6 * C45 * xz, 0,
+      -6 * C45 * yz, 3 * C45 * xmy, -6 * C45 * xy);
+    writeBasisDeriv(k++, V, G, H, R, R1, r1_2, dx, dy, dz, hx0, hy0, hz0, hxy0, hxz0, hyz0,
+      C45 * yz * (3 * x2 - y2),
+      6 * C45 * xyz, 3 * C45 * dz * xmy, C45 * dy * (3 * x2 - y2),
+      6 * C45 * yz, -6 * C45 * yz, 0,
+      6 * C45 * xz, 6 * C45 * xy, 3 * C45 * xmy);
+    writeBasisDeriv(k++, V, G, H, R, R1, r1_2, dx, dy, dz, hx0, hy0, hz0, hxy0, hxz0, hyz0,
+      C47 * (x2 * (x2 - 3 * y2) - y2 * (3 * x2 - y2)),
+      4 * C47 * dx * (x2 - 3 * y2), 4 * C47 * dy * (y2 - 3 * x2), 0,
+      12 * C47 * xmy, -12 * C47 * xmy, 0,
+      -24 * C47 * xy, 0, 0);
+    writeBasisDeriv(k++, V, G, H, R, R1, r1_2, dx, dy, dz, hx0, hy0, hz0, hxy0, hxz0, hyz0,
+      C48 * xy * xmy,
+      C48 * dy * (3 * x2 - y2), C48 * dx * (x2 - 3 * y2), 0,
+      6 * C48 * xy, -6 * C48 * xy, 0,
+      3 * C48 * xmy, 0, 0);
+    return k;
+  }
+  function evalCartDeriv(s, k, ws, R, R1, r1_2, dx, dy, dz, hx0, hy0, hz0, hxy0, hxz0, hyz0) {
+    const V = ws.V, G = ws.G, H = ws.H, comps = CART[s.l], cnrm = s.cartNorm, m = s.n;
+    const xp = ws.xp, yp = ws.yp, zp = ws.zp;
+    xp[0] = 1; xp[1] = dx; xp[2] = dx * dx; xp[3] = xp[2] * dx; xp[4] = xp[2] * xp[2];
+    yp[0] = 1; yp[1] = dy; yp[2] = dy * dy; yp[3] = yp[2] * dy; yp[4] = yp[2] * yp[2];
+    zp[0] = 1; zp[1] = dz; zp[2] = dz * dz; zp[3] = zp[2] * dz; zp[4] = zp[2] * zp[2];
+    for (let q = 0; q < m; q++) {
+      const comp = comps[q], a = comp[0], b = comp[1], c = comp[2], nrm = cnrm[q];
+      const xa = xp[a], yb = yp[b], zc = zp[c];
+      const p0 = nrm * xa * yb * zc;
+      const px = a > 0 ? nrm * a * xp[a - 1] * yb * zc : 0;
+      const py = b > 0 ? nrm * b * xa * yp[b - 1] * zc : 0;
+      const pz = c > 0 ? nrm * c * xa * yb * zp[c - 1] : 0;
+      const pxx = a > 1 ? nrm * a * (a - 1) * xp[a - 2] * yb * zc : 0;
+      const pyy = b > 1 ? nrm * b * (b - 1) * xa * yp[b - 2] * zc : 0;
+      const pzz = c > 1 ? nrm * c * (c - 1) * xa * yb * zp[c - 2] : 0;
+      const pxy = a > 0 && b > 0 ? nrm * a * b * xp[a - 1] * yp[b - 1] * zc : 0;
+      const pxz = a > 0 && c > 0 ? nrm * a * c * xp[a - 1] * yb * zp[c - 1] : 0;
+      const pyz = b > 0 && c > 0 ? nrm * b * c * xa * yp[b - 1] * zp[c - 1] : 0;
+      writeBasisDeriv(k++, V, G, H, R, R1, r1_2, dx, dy, dz, hx0, hy0, hz0, hxy0, hxz0, hyz0, p0, px, py, pz, pxx, pyy, pzz, pxy, pxz, pyz);
+    }
+    return k;
   }
   /** 一点上的 ρ、∇ρ 和 Hessian（xx yy zz xy xz yz）。ws：derivWork(w) 的缓冲。 */
   function derivWork(w) {
     const n = w.nbf;
-    for (const s of w.shells) if (!s.P) s.P = angularFn(s);
-    return { V: new Float64Array(n), G: new Float64Array(3 * n), H: new Float64Array(6 * n), occ: w.mos.filter((m) => m.occ > 1e-8) };
+    return {
+      V: new Float64Array(n),
+      G: new Float64Array(3 * n),
+      H: new Float64Array(6 * n),
+      active: new Int32Array(n),
+      occ: w.mos.filter((m) => m.occ > 1e-8),
+      xp: new Float64Array(5),
+      yp: new Float64Array(5),
+      zp: new Float64Array(5),
+      out: { rho: 0, g: new Float64Array(3), H: new Float64Array(6) },
+    };
   }
-  function rhoDerivsAt(w, x, y, z, ws = derivWork(w)) {
-    const { V, G, H } = ws, h = FDH, h2 = h * h;
-    let k = 0;
-    for (const s of w.shells) {
-      const A = w.atoms[s.atom];
+  function rhoDerivsAt(w, x, y, z, ws = derivWork(w), out = null) {
+    const V = ws.V, G = ws.G, H = ws.H, active = ws.active;
+    const shells = w.shells, atoms = w.atoms;
+    let k = 0, na = 0;
+    for (let si = 0; si < shells.length; si++) {
+      const s = shells[si], A = atoms[s.atom];
       const dx = x - A.x, dy = y - A.y, dz = z - A.z, r2 = dx * dx + dy * dy + dz * dz;
-      const m = s.P.length;
-      if (s.amin * r2 > 46) { for (let q = 0; q < m; q++, k++) { V[k] = 0; G.fill(0, 3 * k, 3 * k + 3); H.fill(0, 6 * k, 6 * k + 6); } continue; }
+      const m = s.n;
+      if (s.amin * r2 > 46) { k += m; continue; }
+      const cn = s.cn, exps = s.exps;
       let R = 0, R1 = 0, R2 = 0;
-      for (let i = 0; i < s.cn.length; i++) { const e = s.cn[i] * Math.exp(-s.exps[i] * r2), a = s.exps[i]; R += e; R1 -= a * e; R2 += a * a * e; }
-      const d = [dx, dy, dz];
-      for (let q = 0; q < m; q++, k++) {
-        const f = s.P[q];
-        const p0 = f(dx, dy, dz);
-        let px = 0, py = 0, pz = 0, pxx = 0, pyy = 0, pzz = 0, pxy = 0, pxz = 0, pyz = 0;
-        if (s.l > 0) {
-          const xp = f(dx + h, dy, dz), xm = f(dx - h, dy, dz), yp = f(dx, dy + h, dz), ym = f(dx, dy - h, dz), zp = f(dx, dy, dz + h), zm = f(dx, dy, dz - h);
-          px = (xp - xm) / (2 * h); py = (yp - ym) / (2 * h); pz = (zp - zm) / (2 * h);
-          if (s.l > 1) {
-            pxx = (xp - 2 * p0 + xm) / h2; pyy = (yp - 2 * p0 + ym) / h2; pzz = (zp - 2 * p0 + zm) / h2;
-            pxy = (f(dx + h, dy + h, dz) - f(dx + h, dy - h, dz) - f(dx - h, dy + h, dz) + f(dx - h, dy - h, dz)) / (4 * h2);
-            pxz = (f(dx + h, dy, dz + h) - f(dx + h, dy, dz - h) - f(dx - h, dy, dz + h) + f(dx - h, dy, dz - h)) / (4 * h2);
-            pyz = (f(dx, dy + h, dz + h) - f(dx, dy + h, dz - h) - f(dx, dy - h, dz + h) + f(dx, dy - h, dz - h)) / (4 * h2);
-          }
+      for (let i = 0; i < cn.length; i++) {
+        const a = exps[i], e = cn[i] * Math.exp(-a * r2);
+        R += e; R1 -= a * e; R2 += a * a * e;
+      }
+      const r1_2 = 2 * R1, r2_4 = 4 * R2;
+      const hx0 = dx * dx * r2_4 + r1_2, hy0 = dy * dy * r2_4 + r1_2, hz0 = dz * dz * r2_4 + r1_2;
+      const hxy0 = dx * dy * r2_4, hxz0 = dx * dz * r2_4, hyz0 = dy * dz * r2_4;
+      const k0 = k;
+      if (s.kind === 'sph') {
+        const l = s.l;
+        if (l === 0) {
+          V[k] = C0 * R;
+          const g3 = 3 * k, cr1 = C0 * r1_2;
+          G[g3] = cr1 * dx; G[g3 + 1] = cr1 * dy; G[g3 + 2] = cr1 * dz;
+          const h6 = 6 * k;
+          H[h6] = C0 * hx0; H[h6 + 1] = C0 * hy0; H[h6 + 2] = C0 * hz0;
+          H[h6 + 3] = C0 * hxy0; H[h6 + 4] = C0 * hxz0; H[h6 + 5] = C0 * hyz0;
+          k++;
+        } else if (l === 1) {
+          const cR = C1 * R, c2R1 = 2 * C1 * R1, c4R1 = 4 * C1 * R1;
+          // px
+          let p0 = C1 * dx, g3 = 3 * k, h6 = 6 * k;
+          V[k] = p0 * R;
+          G[g3] = cR + p0 * dx * r1_2; G[g3 + 1] = p0 * dy * r1_2; G[g3 + 2] = p0 * dz * r1_2;
+          H[h6] = c4R1 * dx + p0 * hx0; H[h6 + 1] = p0 * hy0; H[h6 + 2] = p0 * hz0;
+          H[h6 + 3] = c2R1 * dy + p0 * hxy0; H[h6 + 4] = c2R1 * dz + p0 * hxz0; H[h6 + 5] = p0 * hyz0;
+          k++;
+          // py
+          p0 = C1 * dy; g3 = 3 * k; h6 = 6 * k;
+          V[k] = p0 * R;
+          G[g3] = p0 * dx * r1_2; G[g3 + 1] = cR + p0 * dy * r1_2; G[g3 + 2] = p0 * dz * r1_2;
+          H[h6] = p0 * hx0; H[h6 + 1] = c4R1 * dy + p0 * hy0; H[h6 + 2] = p0 * hz0;
+          H[h6 + 3] = c2R1 * dx + p0 * hxy0; H[h6 + 4] = p0 * hxz0; H[h6 + 5] = c2R1 * dz + p0 * hyz0;
+          k++;
+          // pz
+          p0 = C1 * dz; g3 = 3 * k; h6 = 6 * k;
+          V[k] = p0 * R;
+          G[g3] = p0 * dx * r1_2; G[g3 + 1] = p0 * dy * r1_2; G[g3 + 2] = cR + p0 * dz * r1_2;
+          H[h6] = p0 * hx0; H[h6 + 1] = p0 * hy0; H[h6 + 2] = c4R1 * dz + p0 * hz0;
+          H[h6 + 3] = p0 * hxy0; H[h6 + 4] = c2R1 * dx + p0 * hxz0; H[h6 + 5] = c2R1 * dy + p0 * hyz0;
+          k++;
+        } else if (l === 2) {
+          const x2 = dx * dx, y2 = dy * dy, z2 = dz * dz;
+          writeBasisDeriv(k++, V, G, H, R, R1, r1_2, dx, dy, dz, hx0, hy0, hz0, hxy0, hxz0, hyz0,
+            C20 * (2 * z2 - x2 - y2), -2 * C20 * dx, -2 * C20 * dy, 4 * C20 * dz, -2 * C20, -2 * C20, 4 * C20, 0, 0, 0);
+          writeBasisDeriv(k++, V, G, H, R, R1, r1_2, dx, dy, dz, hx0, hy0, hz0, hxy0, hxz0, hyz0,
+            C21 * dx * dz, C21 * dz, 0, C21 * dx, 0, 0, 0, 0, C21, 0);
+          writeBasisDeriv(k++, V, G, H, R, R1, r1_2, dx, dy, dz, hx0, hy0, hz0, hxy0, hxz0, hyz0,
+            C21 * dy * dz, 0, C21 * dz, C21 * dy, 0, 0, 0, 0, 0, C21);
+          writeBasisDeriv(k++, V, G, H, R, R1, r1_2, dx, dy, dz, hx0, hy0, hz0, hxy0, hxz0, hyz0,
+            C23 * (x2 - y2), 2 * C23 * dx, -2 * C23 * dy, 0, 2 * C23, -2 * C23, 0, 0, 0, 0);
+          writeBasisDeriv(k++, V, G, H, R, R1, r1_2, dx, dy, dz, hx0, hy0, hz0, hxy0, hxz0, hyz0,
+            C21 * dx * dy, C21 * dy, C21 * dx, 0, 0, 0, 0, C21, 0, 0);
+        } else if (l === 3) {
+          k = evalSph3Deriv(k, V, G, H, R, R1, r1_2, dx, dy, dz, hx0, hy0, hz0, hxy0, hxz0, hyz0);
+        } else {
+          k = evalSph4Deriv(k, V, G, H, R, R1, r1_2, dx, dy, dz, hx0, hy0, hz0, hxy0, hxz0, hyz0);
         }
-        const P = [px, py, pz];
-        V[k] = p0 * R;
-        for (let a = 0; a < 3; a++) G[3 * k + a] = P[a] * R + p0 * 2 * d[a] * R1;
-        // ∂²φ/∂a∂b = P_ab R + 2(P_a d_b + P_b d_a) R1 + P (4 d_a d_b R2 + 2 δ_ab R1)
-        const PP = [[pxx, pxy, pxz], [pxy, pyy, pyz], [pxz, pyz, pzz]];
-        const IDX = [[0, 0], [1, 1], [2, 2], [0, 1], [0, 2], [1, 2]];
-        for (let t = 0; t < 6; t++) {
-          const [a, b] = IDX[t];
-          H[6 * k + t] = PP[a][b] * R + 2 * (P[a] * d[b] + P[b] * d[a]) * R1 + p0 * (4 * d[a] * d[b] * R2 + (a === b ? 2 * R1 : 0));
+      } else {
+        k = evalCartDeriv(s, k, ws, R, R1, r1_2, dx, dy, dz, hx0, hy0, hz0, hxy0, hxz0, hyz0);
+      }
+      for (let j = k0; j < k; j++) active[na++] = j;
+    }
+    let rho = 0, rg0 = 0, rg1 = 0, rg2 = 0, rh0 = 0, rh1 = 0, rh2 = 0, rh3 = 0, rh4 = 0, rh5 = 0;
+    if (na > 0) {
+      const occ = ws.occ;
+      for (let m = 0; m < occ.length; m++) {
+        const mo = occ[m], c = mo.c;
+        let v = 0, gx = 0, gy = 0, gz = 0, h0 = 0, h1 = 0, h2b = 0, h3 = 0, h4 = 0, h5 = 0;
+        for (let j = 0; j < na; j++) {
+          const i = active[j], ci = c[i];
+          if (ci === 0) continue;
+          v += ci * V[i];
+          const g3 = 3 * i;
+          gx += ci * G[g3]; gy += ci * G[g3 + 1]; gz += ci * G[g3 + 2];
+          const o = 6 * i;
+          h0 += ci * H[o]; h1 += ci * H[o + 1]; h2b += ci * H[o + 2]; h3 += ci * H[o + 3]; h4 += ci * H[o + 4]; h5 += ci * H[o + 5];
         }
+        const nn = mo.occ, nn2 = 2 * nn;
+        rho += nn * v * v;
+        rg0 += nn2 * v * gx; rg1 += nn2 * v * gy; rg2 += nn2 * v * gz;
+        rh0 += nn2 * (gx * gx + v * h0); rh1 += nn2 * (gy * gy + v * h1); rh2 += nn2 * (gz * gz + v * h2b);
+        rh3 += nn2 * (gx * gy + v * h3); rh4 += nn2 * (gx * gz + v * h4); rh5 += nn2 * (gy * gz + v * h5);
       }
     }
-    let rho = 0;
-    const g = [0, 0, 0], Hs = [0, 0, 0, 0, 0, 0];
-    const n = w.nbf;
-    for (const mo of ws.occ) {
-      const c = mo.c;
-      let v = 0, gx = 0, gy = 0, gz = 0, h0 = 0, h1 = 0, h2b = 0, h3 = 0, h4 = 0, h5 = 0;
-      for (let i = 0; i < n; i++) {
-        const ci = c[i];
-        if (ci === 0 || (V[i] === 0 && G[3 * i] === 0 && G[3 * i + 1] === 0 && G[3 * i + 2] === 0)) continue;
-        v += ci * V[i]; gx += ci * G[3 * i]; gy += ci * G[3 * i + 1]; gz += ci * G[3 * i + 2];
-        const o = 6 * i;
-        h0 += ci * H[o]; h1 += ci * H[o + 1]; h2b += ci * H[o + 2]; h3 += ci * H[o + 3]; h4 += ci * H[o + 4]; h5 += ci * H[o + 5];
-      }
-      const nn = mo.occ;
-      rho += nn * v * v;
-      g[0] += 2 * nn * v * gx; g[1] += 2 * nn * v * gy; g[2] += 2 * nn * v * gz;
-      Hs[0] += 2 * nn * (gx * gx + v * h0); Hs[1] += 2 * nn * (gy * gy + v * h1); Hs[2] += 2 * nn * (gz * gz + v * h2b);
-      Hs[3] += 2 * nn * (gx * gy + v * h3); Hs[4] += 2 * nn * (gx * gz + v * h4); Hs[5] += 2 * nn * (gy * gz + v * h5);
+    if (out) {
+      out.rho = rho;
+      out.g[0] = rg0; out.g[1] = rg1; out.g[2] = rg2;
+      out.H[0] = rh0; out.H[1] = rh1; out.H[2] = rh2; out.H[3] = rh3; out.H[4] = rh4; out.H[5] = rh5;
+      return out;
     }
-    return { rho, g, H: Hs };
+    return { rho, g: [rg0, rg1, rg2], H: [rh0, rh1, rh2, rh3, rh4, rh5] };
   }
   /**
    * IGMH（Lu & Chen 2022）：IGM 的 δg^inter，但片段的密度用真实分子密度的 Hirshfeld 划分 ρ_F = W_F·ρ，
@@ -473,27 +850,36 @@
     const [nx, ny, nz] = g.n, N = nx * ny * nz;
     const main = new Float32Array(N), sl2r = new Float32Array(N), scatter = [];
     const every = Math.max(1, Math.floor(N / 40000));
-    const ws = derivWork(w);
+    const ws = derivWork(w), dws = ws.out;
+    let nParts = 2;
+    for (let i = 0; i < frag.length; i++) if (frag[i] + 1 > nParts) nParts = frag[i] + 1;
+    const pws = promolWork(nParts, false, true);
+    const f1 = pws.parts[0], f2 = pws.parts[1], f1g = f1.g, f2g = f2.g;
+    const dg = dws.g, dH = dws.H;
+    const ox = g.origin[0], oy = g.origin[1], oz = g.origin[2], gh = g.h;
     let k = 0;
     for (let i = 0; i < nx; i++) {
-      for (let j = 0; j < ny; j++) for (let l = 0; l < nz; l++, k++) {
-        const x = g.origin[0] + i * g.h, y = g.origin[1] + j * g.h, z = g.origin[2] + l * g.h;
-        const p = promolAt(rhoFn, atoms, x, y, z, frag);
-        const f1 = p.parts[0], f2 = p.parts[1], rf = f1.rho + f2.rho;
-        if (rf < 1e-14) { main[k] = 0; sl2r[k] = 0; continue; }
-        const d = rhoDerivsAt(w, x, y, z, ws);
-        const W1 = f1.rho / rf, r2 = rf * rf;
-        const a = [0, 0, 0], b = [0, 0, 0];
-        for (let c = 0; c < 3; c++) {
-          const dW = (f1.g[c] * f2.rho - f1.rho * f2.g[c]) / r2;
-          a[c] = W1 * d.g[c] + d.rho * dW;
-          b[c] = d.g[c] - a[c];
+      const x = ox + i * gh;
+      for (let j = 0; j < ny; j++) {
+        const y = oy + j * gh;
+        for (let l = 0; l < nz; l++, k++) {
+          const z = oz + l * gh;
+          promolAt(rhoFn, atoms, x, y, z, frag, 10, pws);
+          const f1r = f1.rho, f2r = f2.rho, rf = f1r + f2r;
+          if (rf < 1e-14) { main[k] = 0; sl2r[k] = 0; continue; }
+          rhoDerivsAt(w, x, y, z, ws, dws);
+          const W1 = f1r / rf, invR2 = 1 / (rf * rf);
+          const drho = dws.rho, dg0 = dg[0], dg1 = dg[1], dg2 = dg[2];
+          const a0 = W1 * dg0 + drho * (f1g[0] * f2r - f1r * f2g[0]) * invR2;
+          const a1 = W1 * dg1 + drho * (f1g[1] * f2r - f1r * f2g[1]) * invR2;
+          const a2 = W1 * dg2 + drho * (f1g[2] * f2r - f1r * f2g[2]) * invR2;
+          const b0 = dg0 - a0, b1 = dg1 - a1, b2 = dg2 - a2;
+          const v = Math.hypot(Math.abs(a0) + Math.abs(b0), Math.abs(a1) + Math.abs(b1), Math.abs(a2) + Math.abs(b2)) - Math.hypot(dg0, dg1, dg2);
+          const l2 = eig3Mid(dH[0], dH[1], dH[2], dH[3], dH[4], dH[5]);
+          const s = (l2 < 0 ? -1 : 1) * drho;
+          main[k] = v; sl2r[k] = s;
+          if (k % every === 0 && drho < 0.2 && drho > 1e-5) scatter.push([s, v]);
         }
-        const v = Math.hypot(Math.abs(a[0]) + Math.abs(b[0]), Math.abs(a[1]) + Math.abs(b[1]), Math.abs(a[2]) + Math.abs(b[2])) - len3(d.g);
-        const lam = eig3(...d.H);
-        const s = (lam[1] < 0 ? -1 : 1) * d.rho;
-        main[k] = v; sl2r[k] = s;
-        if (k % every === 0 && d.rho < 0.2 && d.rho > 1e-5) scatter.push([s, v]);
       }
       if (progress && i % 2 === 0) progress(i, nx);
     }
@@ -517,38 +903,92 @@
     // min(w, ρ_里 / 2·envelope)，面就是 {w > ½} ∩ {ρ_里 > envelope} 的边界：朝邻居的部分仍是 Hirshfeld 面，朝外的部分是分子自己的等密度面。
     const env = gopts.envelope > 0 ? gopts.envelope : 0, raw = env > 0 ? new Float32Array(N) : null;
     // 只有离片段不太远的外部原子才有贡献
-    const lo = g.origin, hi = g.origin.map((v, d) => v + (g.n[d] - 1) * g.h), cut = 10;
+    const lo = g.origin, hi = g.origin.map((v, d) => v + (g.n[d] - 1) * g.h), cut = 10, cut2 = cut * cut;
     const near = outs.filter((a) => a.x > lo[0] - cut && a.x < hi[0] + cut && a.y > lo[1] - cut && a.y < hi[1] + cut && a.z > lo[2] - cut && a.z < hi[2] + cut);
-    const nearest = (set, x, y, z) => { let best = Infinity, el = ''; for (const a of set) { const d = (x - a.x) ** 2 + (y - a.y) ** 2 + (z - a.z) ** 2; if (d < best) { best = d; el = a.el; } } return { d: Math.sqrt(best) * BOHR, el }; };
-    const dens = (set, x, y, z) => { let s = 0; for (const a of set) { const r2 = (x - a.x) ** 2 + (y - a.y) ** 2 + (z - a.z) ** 2; if (r2 < cut * cut) s += rhoFn(a.Z, Math.sqrt(r2))[0]; } return s; };
+    const pack = (set) => {
+      const m = set.length;
+      const xs = new Float64Array(m), ys = new Float64Array(m), zs = new Float64Array(m);
+      const Zs = new Int32Array(m), rs = new Float64Array(m), els = new Array(m);
+      for (let i = 0; i < m; i++) {
+        const a = set[i];
+        xs[i] = a.x; ys[i] = a.y; zs[i] = a.z; Zs[i] = a.Z; rs[i] = vdw(a.el); els[i] = a.el;
+      }
+      return { n: m, x: xs, y: ys, z: zs, Z: Zs, r: rs, el: els };
+    };
+    const inP = pack(ins), nearP = pack(near), outP = near.length ? nearP : pack(outs);
+    const valFn = typeof rhoFn.val === 'function' ? rhoFn.val : (Z, r) => rhoFn(Z, r)[0];
+    const ox = g.origin[0], oy = g.origin[1], oz = g.origin[2], gh = g.h;
+    const inv2Env = env > 0 ? 1 / (2 * env) : 0;
+    const inN = inP.n, inX = inP.x, inY = inP.y, inZ = inP.z, inZp = inP.Z, inR = inP.r;
+    const neN = nearP.n, neX = nearP.x, neY = nearP.y, neZ = nearP.z, neZp = nearP.Z;
+    const ouN = outP.n, ouX = outP.x, ouY = outP.y, ouZ = outP.z, ouR = outP.r;
+    const sameOut = near.length > 0;
     let k = 0;
     for (let i = 0; i < nx; i++) {
-      for (let j = 0; j < ny; j++) for (let l = 0; l < nz; l++, k++) {
-        const x = g.origin[0] + i * g.h, y = g.origin[1] + j * g.h, z = g.origin[2] + l * g.h;
-        const ri = dens(ins, x, y, z), ro = dens(near, x, y, z);
-        w[k] = ri + ro > 1e-14 ? ri / (ri + ro) : 0;
-        if (env > 0) { raw[k] = w[k]; w[k] = Math.min(w[k], ri / (2 * env)); }
-        const a = nearest(ins, x, y, z), b = nearest(near.length ? near : outs, x, y, z);
-        dn[k] = (a.d - vdw(a.el)) / vdw(a.el) + (b.d - vdw(b.el)) / vdw(b.el);
+      const x = ox + i * gh;
+      for (let j = 0; j < ny; j++) {
+        const y = oy + j * gh;
+        for (let l = 0; l < nz; l++, k++) {
+          const z = oz + l * gh;
+          let ri = 0, bestIn = Infinity, bestInIdx = 0;
+          for (let a = 0; a < inN; a++) {
+            const dx = x - inX[a], dy = y - inY[a], dz = z - inZ[a], r2 = dx * dx + dy * dy + dz * dz;
+            if (r2 < bestIn) { bestIn = r2; bestInIdx = a; }
+            if (r2 < cut2) ri += valFn(inZp[a], Math.sqrt(r2));
+          }
+          let ro = 0, bestOut = Infinity, bestOutIdx = 0;
+          if (sameOut) {
+            for (let a = 0; a < neN; a++) {
+              const dx = x - neX[a], dy = y - neY[a], dz = z - neZ[a], r2 = dx * dx + dy * dy + dz * dz;
+              if (r2 < bestOut) { bestOut = r2; bestOutIdx = a; }
+              if (r2 < cut2) ro += valFn(neZp[a], Math.sqrt(r2));
+            }
+          } else {
+            for (let a = 0; a < ouN; a++) {
+              const dx = x - ouX[a], dy = y - ouY[a], dz = z - ouZ[a], r2 = dx * dx + dy * dy + dz * dz;
+              if (r2 < bestOut) { bestOut = r2; bestOutIdx = a; }
+            }
+          }
+          const sum = ri + ro;
+          let wk = sum > 1e-14 ? ri / sum : 0;
+          if (env > 0) {
+            raw[k] = wk;
+            const ew = ri * inv2Env;
+            if (ew < wk) wk = ew;
+          }
+          w[k] = wk;
+          const di = Math.sqrt(bestIn) * BOHR, de = Math.sqrt(bestOut) * BOHR;
+          const rIn = inR[bestInIdx], rOut = ouR[bestOutIdx];
+          dn[k] = (di - rIn) / rIn + (de - rOut) / rOut;
+        }
       }
       if (progress && i % 4 === 0) progress(i, nx);
     }
     // 面上的点
     const surf = [];
-    const idx = (i, j, l) => (i * ny + j) * nz + l;
+    const DIRS = [[1, 0, 0], [0, 1, 0], [0, 0, 1]];
+    const inEl = inP.el, ouEl = outP.el;
+    const nyz = ny * nz;
     for (let i = 0; i < nx; i++) for (let j = 0; j < ny; j++) for (let l = 0; l < nz; l++) {
-      const a = w[idx(i, j, l)] - 0.5;
-      for (const [di, dj, dl] of [[1, 0, 0], [0, 1, 0], [0, 0, 1]]) {
+      const i0 = i * nyz + j * nz + l;
+      const a = w[i0] - 0.5;
+      for (let dir = 0; dir < 3; dir++) {
+        const d = DIRS[dir], di = d[0], dj = d[1], dl = d[2];
         const I = i + di, J = j + dj, Lz = l + dl;
         if (I >= nx || J >= ny || Lz >= nz) continue;
-        const b = w[idx(I, J, Lz)] - 0.5;
+        const i1 = I * nyz + J * nz + Lz;
+        const b = w[i1] - 0.5;
         if ((a < 0) === (b < 0)) continue;
         const t = a / (a - b);
-        const x = g.origin[0] + (i + t * di) * g.h, y = g.origin[1] + (j + t * dj) * g.h, z = g.origin[2] + (l + t * dl) * g.h;
-        const pi = nearest(ins, x, y, z), pe = nearest(near.length ? near : outs, x, y, z);
+        const x = ox + (i + t * di) * gh, y = oy + (j + t * dj) * gh, z = oz + (l + t * dl) * gh;
+        let bi = Infinity, biIdx = 0;
+        for (let m = 0; m < inN; m++) { const dx = x - inX[m], dy = y - inY[m], dz = z - inZ[m], r2 = dx * dx + dy * dy + dz * dz; if (r2 < bi) { bi = r2; biIdx = m; } }
+        let be = Infinity, beIdx = 0;
+        for (let m = 0; m < ouN; m++) { const dx = x - ouX[m], dy = y - ouY[m], dz = z - ouZ[m], r2 = dx * dx + dy * dy + dz * dz; if (r2 < be) { be = r2; beIdx = m; } }
+        const piD = Math.sqrt(bi) * BOHR, peD = Math.sqrt(be) * BOHR;
         // 朝外的部分（这里由等密度面决定，不是 w = ½）：没有邻居，不算接触
-        const free = env > 0 && raw[idx(i, j, l)] + t * (raw[idx(I, J, Lz)] - raw[idx(i, j, l)]) > 0.5 + 1e-3;
-        surf.push(free ? { di: pi.d, de: pe.d, ei: pi.el, ee: pe.el, free: true } : { di: pi.d, de: pe.d, ei: pi.el, ee: pe.el });
+        const free = env > 0 && raw[i0] + t * (raw[i1] - raw[i0]) > 0.5 + 1e-3;
+        surf.push(free ? { di: piD, de: peD, ei: inEl[biIdx], ee: ouEl[beIdx], free: true } : { di: piD, de: peD, ei: inEl[biIdx], ee: ouEl[beIdx] });
       }
     }
     return { grid: g, w, dnorm: dn, surface: surf };
@@ -599,7 +1039,7 @@
   }
 
   const pure = { BOHR, SYMBOLS, CART, SPH, parseMolden, basisAt, moAt, densityAt, frontierMos, gridFor, fillGrid, cubeText, parseCube, cubeIntegral,
-    proxyZ, makePromol, eig3, promolAt, nciGrid, derivWork, rhoDerivsAt, igmhGrid, hirshfeldGrid, fingerprint, contactShares, espPointCharges, chargesOf };
+    proxyZ, makePromol, eig3, eig3Mid, promolWork, promolAt, nciGrid, derivWork, rhoDerivsAt, igmhGrid, hirshfeldGrid, fingerprint, contactShares, espPointCharges, chargesOf };
   if (typeof module === 'object' && module.exports) module.exports = pure;
   else root.MolAstriaWBWfn = pure;
 })(typeof self !== 'undefined' ? self : this);

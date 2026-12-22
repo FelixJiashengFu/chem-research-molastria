@@ -2,9 +2,9 @@
    面板和按钮用站点的配色（shared-nav.css 的绿与金），蓝 / 橙两种颜色是相位，深浅主题各取一组看得清的。 */
 :root{
   --font-sans:Inter,"Segoe UI",-apple-system,BlinkMacSystemFont,"PingFang SC","Hiragino Sans GB","Microsoft YaHei",sans-serif;
-  --bg:#f6f5ee; --ink:#1c3a2f; --ink-2:#30493e; --dim:#5f6f63; --faint:#8a978c;
-  --glass:rgb(253 252 248/.82); --edge:rgb(32 79 61/.18); --edge-hi:#2e6550; --tile:rgb(32 79 61/.05); --tile-hi:rgb(32 79 61/.1);
-  --on:rgb(32 79 61/.14); --gold:#a67d42; --accent:#204f3d; --accent-ink:#fff;
+  --bg:#f6f5ee; --ink:#1c3a2f; --ink-2:#30493e; --dim:#5f6f63; --faint:#5f6f63;
+  --glass:rgb(253 252 248/.82); --edge:rgb(32 79 61/.62); --edge-hi:#2e6550; --tile:rgb(32 79 61/.05); --tile-hi:rgb(32 79 61/.1);
+  --on:rgb(32 79 61/.14); --gold:#856024; --accent:#204f3d; --accent-ink:#fff;
   --a:#1f6fa8; --b:#b8562a; --track:rgb(32 79 61/.16); --knob:#fff;
   --shadow:0 1px 2px rgb(28 58 47/.06),0 18px 50px rgb(28 58 47/.14);
   --label:#1c3a2f; --label-shadow:0 0 10px rgb(246 245 238/.95),0 0 3px rgb(246 245 238/.9);
@@ -12,8 +12,8 @@
   color-scheme:light;
 }
 @media (prefers-color-scheme:dark){:root:not([data-theme="light"]){
-  --bg:#02030a; --ink:#e9edf9; --ink-2:#c7cfea; --dim:#9aa3c2; --faint:#69728f;
-  --glass:rgb(9 13 28/.68); --edge:rgb(150 170 255/.18); --edge-hi:#62ccff; --tile:rgb(120 140 255/.07); --tile-hi:rgb(98 204 255/.12);
+  --bg:#02030a; --ink:#e9edf9; --ink-2:#c7cfea; --dim:#9aa3c2; --faint:#7d87a8;
+  --glass:rgb(9 13 28/.68); --edge:rgb(150 170 255/.55); --edge-hi:#62ccff; --tile:rgb(120 140 255/.07); --tile-hi:rgb(98 204 255/.12);
   --on:rgb(98 204 255/.2); --gold:#ffd166; --accent:#3f7d60; --accent-ink:#fff;
   --a:#62ccff; --b:#ff9563; --track:rgb(150 170 255/.2); --knob:#dfe6ff;
   --shadow:0 24px 70px rgb(0 0 0/.5);
@@ -22,8 +22,8 @@
   color-scheme:dark;
 }}
 :root[data-theme="dark"]{
-  --bg:#02030a; --ink:#e9edf9; --ink-2:#c7cfea; --dim:#9aa3c2; --faint:#69728f;
-  --glass:rgb(9 13 28/.68); --edge:rgb(150 170 255/.18); --edge-hi:#62ccff; --tile:rgb(120 140 255/.07); --tile-hi:rgb(98 204 255/.12);
+  --bg:#02030a; --ink:#e9edf9; --ink-2:#c7cfea; --dim:#9aa3c2; --faint:#7d87a8;
+  --glass:rgb(9 13 28/.68); --edge:rgb(150 170 255/.55); --edge-hi:#62ccff; --tile:rgb(120 140 255/.07); --tile-hi:rgb(98 204 255/.12);
   --on:rgb(98 204 255/.2); --gold:#ffd166; --accent:#3f7d60; --accent-ink:#fff;
   --a:#62ccff; --b:#ff9563; --track:rgb(150 170 255/.2); --knob:#dfe6ff;
   --shadow:0 24px 70px rgb(0 0 0/.5);

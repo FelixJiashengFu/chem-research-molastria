@@ -11,6 +11,7 @@
   if (!C || !CAT || !app) return;
   const root = document.documentElement;
   const en = root.lang === 'en';
+  if (en) document.title = 'Bookshelf · Verified Textbooks & Reading List · MolAstria';
   const L = (zh, e) => (en ? e : zh);
   const T = (o) => (o ? (en ? o.en : o.zh) : '');
   const esc = (s) => String(s ?? '').replace(/[&<>"']/g, (c) => ({ '&': '&amp;', '<': '&lt;', '>': '&gt;', '"': '&quot;', "'": '&#39;' }[c]));

@@ -16,6 +16,8 @@ const keys = new Map<string, Set<string>>();
 function add(text: string, from: string, max = 600) {
   const k = norm(decode(text));
   if (!k || !HAN.test(k) || k.length > max) return;
+  // The Radar SVG logo glyphs and single-character search operators must not become global glue patterns.
+  if (from === "radar/app/radar-web.js" && ["雷", "达", "且", "非"].includes(k)) return;
   if ((k.match(/\{\d\}/g) || []).length > 6) return;
   // A key made only of slots and punctuation around one short word is too greedy to be a pattern.
   const literal = k.replace(/\{\d\}/g, "");
@@ -100,6 +102,11 @@ function literals(src: string): Template[] {
   return out;
 }
 function fromJS(src: string, from: string) {
+  if (from === "nav/nav-panels.js") {
+    // Keep the bilingual search index searchable. Only the surrounding labels are interface copy.
+    src = src.replace(/^\s*const KEYWORDS = \{[\s\S]*?^  \};/m, "")
+      .replace(/^\s*(?:keywords|primary|secondary): '[^'\n]*',?\s*$/gm, "");
+  }
   for (const t of literals(src)) {
     // Join with markers, split at tags, then number the slots inside each piece.
     const joined = t.map((c, k) => (k ? "\u0000" : "") + c).join("");
@@ -121,7 +128,7 @@ function fromJS(src: string, from: string) {
 // ── sources ─────────────────────────────────────────────────────────────
 const read = (p: string) => Deno.readTextFile(new URL(p, pub));
 for (const f of ["index.html", "atlas/index.html", "manual/index.html", "journals/index.html", "scimodels/index.html", "videos/index.html", "fundamental-science/index.html", "fundamental-science/math/index.html", "quantum/index.html", "quantum/physics/index.html", "quantum/biology/index.html", "quantum/algorithms/index.html", "quantum/computing/index.html", "nmr/index.html", "nmr/nmrium/index.html", "spectra/index.html", "digest/index.html", "hub/index.html", "hub/network.html", "lab/index.html", "meta/index.html", "models/index.html", "train/index.html", "pro/index.html", "pro/success.html", "pro/account.html", "pro/terms.html", "pro/refund.html", "pro/privacy.html", "download/index.html", "about/index.html", "api/index.html", "radar/index.html", "radar/app/index.html", "qchem/index.html", "review/index.html", "learn/index.html", "code/index.html", "chat/index.html", "me/index.html"]) fromHTML(await read(f), f);
-for (const f of ["shared-nav.js", "api/api.js", "api/compute.js", "app.js", "atlas/app.js", "manual/app.js", "journals/journals.js", "scimodels/scimodels.js", "videos/videos.js", "fundamental-science/fundamental.js", "quantum/biology/qb.js", "quantum/computing/qc.js", "nmr/nmr.js", "qchem/play.js", "qchem/play-quantum.js", "qchem/play-wave2d.js", "qchem/play-3d.js", "digest/digest.js", "digest/digest-card.js", "hub/app.js", "hub/network.js", "lab/lab.js", "lab/chem.js", "meta/meta.js", "models/models.js", "models/ts-core.js", "ai/ai.js", "train/train.js", "pro/pro.js", "pro/account-page.js", "pay/account.js", "sync/sync.js", "radar/app/app.js", "radar/app/radar-web.js", "review/review.js", "review/review-core.js", "viewer/mol3d.js", "viewer/sketch.js", "code/code.js", "code/code-core.js", "code/cheminf.js", "code/cheminf-core.js", "code/quacc.js", "code/quacc-core.js", "code/phonon.js", "code/phonon-core.js", "websearch/web.js", "websearch/web-core.js"]) fromJS(await read(f), f);
+for (const f of ["shared-nav.js", "nav/nav-panels.js", "nav/nav-download.js", "nav/nav-desktop-updater.js", "nav/nav-lang-restore.js", "api/api.js", "api/compute.js", "app.js", "atlas/app.js", "manual/app.js", "journals/journals.js", "scimodels/scimodels.js", "videos/videos.js", "fundamental-science/fundamental.js", "quantum/biology/qb.js", "quantum/computing/qc.js", "nmr/nmr.js", "qchem/play.js", "qchem/play-quantum.js", "qchem/play-wave2d.js", "qchem/play-3d.js", "digest/digest.js", "digest/digest-card.js", "hub/app.js", "hub/network.js", "lab/lab.js", "lab/chem.js", "meta/meta.js", "models/models.js", "models/ts-core.js", "ai/ai.js", "train/train.js", "pro/pro.js", "pro/account-page.js", "pay/account.js", "sync/sync.js", "radar/app/app.js", "radar/app/radar-web.js", "review/review.js", "review/review-core.js", "viewer/mol3d.js", "viewer/sketch.js", "code/code.js", "code/code-core.js", "code/cheminf.js", "code/cheminf-core.js", "code/quacc.js", "code/quacc-core.js", "code/phonon.js", "code/phonon-core.js", "websearch/web.js", "websearch/web-core.js"]) fromJS(await read(f), f);
 // Not listed on purpose: scripts that carry both languages themselves and mark their output translate="no"
 // (code/thermo.js, nmr/nmrium/nmrium.js, viewer/molstar.js, md/md-protein.js, chem-ml/cml-scope.js, the extract/ page with
 // extract/ocsr-core.js). Their Chinese never reaches i18n.js, so keys for them would only be noise.

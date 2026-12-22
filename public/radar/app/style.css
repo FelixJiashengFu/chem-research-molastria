@@ -6,7 +6,7 @@
   --side: #e9e0cc;
   --text: #2a241d;
   --muted: #6c6051;
-  --faint: #9a8d7a;
+  --faint: #6f6250;
   --line: #e0d5bf;
   --line-strong: #cbbc9f;
   --radar-control-border: #7d705c;
@@ -43,12 +43,12 @@
     --side: #1e1a16;
     --text: #ebe2d1;
     --muted: #b4a78f;
-    --faint: #847965;
+    --faint: #a29680;
     --line: #342e26;
     --line-strong: #463d32;
     --radar-control-border: #857865;
-    --accent: #d46a5b;
-    --accent-hover: #e07d6f;
+    --accent: #e07d6f;
+    --accent-hover: #eb9385;
     --accent-ink: #1b1612;
     --accent-soft: #3b2521;
     --arxiv: #d79471;
@@ -74,12 +74,12 @@
     --side: #1e1a16;
     --text: #ebe2d1;
     --muted: #b4a78f;
-    --faint: #847965;
+    --faint: #a29680;
     --line: #342e26;
     --line-strong: #463d32;
     --radar-control-border: #857865;
-    --accent: #d46a5b;
-    --accent-hover: #e07d6f;
+    --accent: #e07d6f;
+    --accent-hover: #eb9385;
     --accent-ink: #1b1612;
     --accent-soft: #3b2521;
     --arxiv: #d79471;
@@ -375,7 +375,7 @@ input[type="checkbox"], input[type="radio"] { accent-color: var(--accent); width
 .rowitem .path { color: var(--muted); overflow: hidden; text-overflow: ellipsis; white-space: nowrap; display: block; }
 .pill { font: 12.5px/1.5 var(--kai); border-radius: 2px; padding: 0 8px; background: var(--accent-soft); color: var(--accent); white-space: nowrap; }
 .pill.warn { background: var(--warn-soft); color: var(--warn); }
-.pill.gone { background: var(--line); color: var(--faint); }
+.pill.gone { background: var(--line); color: var(--text); }
 
 @media (max-width: 900px) {
   .app { grid-template-columns: 64px 1fr; }

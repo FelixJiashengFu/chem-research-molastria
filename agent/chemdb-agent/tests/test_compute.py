@@ -1,6 +1,9 @@
 """计算工具（run_calculation、get_calculation、compute_status）：对着一个假的 MolAstria 计算接口，不联网。"""
 
 import asyncio
+import threading
+import time
+from concurrent.futures import ThreadPoolExecutor
 
 import pytest
 import requests
@@ -177,3 +180,118 @@ def test_status_with_a_key(service):
 def test_base_url_can_point_elsewhere(service, monkeypatch):
     monkeypatch.setenv("MOLASTRIA_API", "http://127.0.0.1:8787/v1/")
     assert mc.base_url() == "http://127.0.0.1:8787/v1"
+
+
+def test_compute_status_runs_configured_requests_in_parallel(service):
+    delays = {"/status": 0.12, "/models": 0.15, "/me": 0.12}
+    orig_request = service.request
+
+    def delayed_request(method, url, json=None, headers=None, timeout=None):
+        path = url.split("/v1", 1)[1]
+        time.sleep(delays.get(path, 0.0))
+        return orig_request(method, url, json=json, headers=headers, timeout=timeout)
+
+    service.request = delayed_request
+    t0 = time.monotonic()
+    st = call("compute_status", {})
+    elapsed = time.monotonic() - t0
+
+    assert elapsed < sum(delays.values()) - 0.08, f"expected parallel wall-clock time < serial sum, got {elapsed:.3f}s"
+    assert {c[1] for c in service.calls} == {"/status", "/models", "/me"}
+    assert st["status"] == "ok" and st["key_configured"] is True
+    assert st["online"] is True and st["gpu"] == "NVIDIA GeForce RTX 2080" and st["uptime"]["ratio"] == 0.42
+    assert st["models"][0]["id"] == "uma-s-1p2p1" and st["tier"] == "free" and st["usage"]["remaining"] == 97
+
+
+def test_compute_status_isolates_status_error_with_and_without_key(service, monkeypatch):
+    orig_request = service.request
+
+    def status_fails(method, url, json=None, headers=None, timeout=None):
+        path = url.split("/v1", 1)[1]
+        if path == "/status":
+            service.calls.append((method, path, json, (headers or {}).get("Authorization")))
+            return Reply(503, {"error": {"code": "status_down", "message_zh": "状态探测暂时不可用"}})
+        return orig_request(method, url, json=json, headers=headers, timeout=timeout)
+
+    service.request = status_fails
+    st = call("compute_status", {})
+    assert st["status"] == "ok" and st["key_configured"] is True
+    assert "状态探测暂时不可用" in st["status_error"]
+    assert st["online"] is True and st["gpu"] == "NVIDIA GeForce RTX 2080"
+    assert st["tier"] == "free" and st["usage"]["remaining"] == 97 and st["models"][0]["id"] == "uma-s-1p2p1"
+
+    service.calls.clear()
+    monkeypatch.delenv("MOLASTRIA_API_KEY")
+    st_no_key = call("compute_status", {})
+    assert st_no_key["status"] == "ok" and st_no_key["key_configured"] is False
+    assert "状态探测暂时不可用" in st_no_key["status_error"]
+    assert "account.html" in st_no_key["key_hint"]
+    assert service.calls == [("GET", "/status", None, None)]
+
+
+def test_compute_status_gpu_fallback_and_online_precedence(service):
+    orig_request = service.request
+
+    def models_without_gpu(method, url, json=None, headers=None, timeout=None):
+        if url.split("/v1", 1)[1] == "/models":
+            return Reply(200, {"online": False, "costs": {"opt": 1}, "models": []})
+        return orig_request(method, url, json=json, headers=headers, timeout=timeout)
+
+    service.request = models_without_gpu
+    st = call("compute_status", {})
+    assert st["gpu"] == "NVIDIA GeForce RTX 2080", "models 省略 gpu 时回退到 status 返回的 gpu"
+    assert st["online"] is False, "models 的 online 覆盖 status 的 online"
+
+
+def test_compute_status_propagates_models_and_me_errors(service):
+    orig_request = service.request
+
+    def both_fail(method, url, json=None, headers=None, timeout=None):
+        path = url.split("/v1", 1)[1]
+        if path == "/models":
+            return Reply(500, {"error": {"code": "models_err", "message_zh": "模型接口报错"}})
+        if path == "/me":
+            return Reply(500, {"error": {"code": "me_err", "message_zh": "账号接口报错"}})
+        return orig_request(method, url, json=json, headers=headers, timeout=timeout)
+
+    service.request = both_fail
+    with pytest.raises(ToolError, match="模型接口报错"):
+        call("compute_status", {})
+
+    def only_me_fails(method, url, json=None, headers=None, timeout=None):
+        if url.split("/v1", 1)[1] == "/me":
+            return Reply(500, {"error": {"code": "me_err", "message_zh": "账号接口报错"}})
+        return orig_request(method, url, json=json, headers=headers, timeout=timeout)
+
+    service.request = only_me_fails
+    with pytest.raises(ToolError, match="账号接口报错"):
+        call("compute_status", {})
+
+
+def test_net_session_singleton_is_thread_safe(monkeypatch):
+    monkeypatch.setattr(net, "_session", None)
+    orig_cls = requests.Session
+    created = 0
+    count_lock = threading.Lock()
+
+    def slow_session():
+        nonlocal created
+        time.sleep(0.02)
+        with count_lock:
+            created += 1
+        return orig_cls()
+
+    monkeypatch.setattr(requests, "Session", slow_session)
+    barrier = threading.Barrier(6)
+
+    def worker():
+        barrier.wait()
+        return net.session()
+
+    with ThreadPoolExecutor(max_workers=6) as pool:
+        sessions = list(pool.map(lambda _: worker(), range(6)))
+
+    assert created == 1
+    assert len({id(s) for s in sessions}) == 1
+    assert sessions[0].headers["User-Agent"] == net.USER_AGENT
+    sessions[0].close()

@@ -39,6 +39,12 @@
   // 界面偏好留在本设备。坐标是可移动范围的比例，(1, 1) 表示右下角。
   const BUDDY_LAYOUT_KEY = 'molastria-pet-buddy-layout';
   const BUDDY_MIN = 0.6, BUDDY_MAX = 4;
+  const BUDDY_CORNERS = [
+    { id: 'tl', x: 0, y: 0, zh: '左上', en: 'Top left' },
+    { id: 'tr', x: 1, y: 0, zh: '右上', en: 'Top right' },
+    { id: 'bl', x: 0, y: 1, zh: '左下', en: 'Bottom left' },
+    { id: 'br', x: 1, y: 1, zh: '右下', en: 'Bottom right' },
+  ];
   function buddyLayout(raw) {
     let o = raw;
     if (typeof raw === 'string') { try { o = JSON.parse(raw); } catch { o = null; } }
@@ -60,6 +66,24 @@
       y: h > size ? y / (h - size) : layout.y,
       scale: layout.scale,
     });
+  }
+
+  function nudgeBuddy(layout, w, h, dx, dy, step = 10) {
+    const cur = buddyLayout(layout);
+    const { x, y } = buddyRect(cur, w, h);
+    return moveBuddy(cur, w, h, x + dx * step, y + dy * step);
+  }
+
+  function buddyCorner(layout, cornerId) {
+    const cur = buddyLayout(layout);
+    const corner = BUDDY_CORNERS.find((c) => c.id === cornerId);
+    return corner ? buddyLayout({ ...cur, x: corner.x, y: corner.y }) : cur;
+  }
+
+  function matchBuddyCorner(layout, eps = 0.02) {
+    const cur = buddyLayout(layout);
+    const hit = BUDDY_CORNERS.find((c) => Math.abs(cur.x - c.x) <= eps && Math.abs(cur.y - c.y) <= eps);
+    return hit ? hit.id : '';
   }
 
   // 在指针（或两指中点）处缩放，滑杆和按钮则保持相对位置。
@@ -260,7 +284,7 @@
     return { zh: f[0], en: f[1] };
   }
 
-  const api = { KEY, BUDDY_KEY, BUDDY_LAYOUT_KEY, BUDDY_MIN, BUDDY_MAX, buddyLayout, buddyRect, moveBuddy, zoomBuddy, KINDS, SNACKS, ACCS, RATE, FLOOR, DAY_XP, XP, PET_GAP, NAME_MAX, FACTS, MOODS, WHY, kindOf, dayKey, cleanName, fresh, parse, advance, levelOf, unlocked, act, mood, rename, setKind, setAcc, daysTogether, line };
+  const api = { KEY, BUDDY_KEY, BUDDY_LAYOUT_KEY, BUDDY_MIN, BUDDY_MAX, BUDDY_CORNERS, buddyLayout, buddyRect, moveBuddy, nudgeBuddy, buddyCorner, matchBuddyCorner, zoomBuddy, KINDS, SNACKS, ACCS, RATE, FLOOR, DAY_XP, XP, PET_GAP, NAME_MAX, FACTS, MOODS, WHY, kindOf, dayKey, cleanName, fresh, parse, advance, levelOf, unlocked, act, mood, rename, setKind, setAcc, daysTogether, line };
   if (typeof module === 'object' && module.exports) module.exports = api;
   else root.MolAstriaPetCore = api;
 })(typeof window !== 'undefined' ? window : globalThis);
