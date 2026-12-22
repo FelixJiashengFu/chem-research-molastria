@@ -7224,13 +7224,19 @@ check('models page: a result goes to the code desk with its frames, charges and 
   await finish(e);
 });
 
-check('pets: adopt one of three mascots, pat / feed / play / sleep, outfits by level, the corner buddy elsewhere, English, picture fallback', async () => {
+check('pets: adopt one of five mascots, pat / feed / play / sleep, outfits by level, the corner buddy elsewhere, English, picture fallback', async () => {
   const p = await open();
   await go(p, '/pet/index.html');
   const mode = () => p.evaluate(() => window.MolAstriaPet?.mode);
   await p.waitForFunction(() => window.MolAstriaPet?.mode && window.MolAstriaPet.mode !== 'loading', null, { timeout: 30000 });
   assert.ok(['3d', 'still'].includes(await mode()), 'stage is 3D or the picture');
   assert.equal(await p.locator('.pt-kind[data-kind]').count(), 5, 'five mascots to choose from');
+  if (await mode() === '3d') {
+    await p.locator('.pt-stage-wrap').getByRole('button', { name: '放大', exact: true }).click();
+    assert.match(await text(p, '.pt-stage-wrap .mw-canvas-status'), /120%/);
+    await p.locator('#pt-canvas').press('Home');
+    assert.match(await text(p, '.pt-stage-wrap .mw-canvas-status'), /100%/);
+  }
   assert.equal(await p.evaluate(() => localStorage.getItem('molastria-pet')), null, 'nothing saved before adopting');
   await p.click('.pt-kind[data-kind="astra"]');
   assert.equal(await p.getAttribute('.pt-kind[data-kind="astra"]', 'aria-checked'), 'true');
@@ -7335,6 +7341,83 @@ check('pets: adopt one of three mascots, pat / feed / play / sleep, outfits by l
   assert.equal((await e.evaluate(() => JSON.parse(localStorage.getItem('molastria-pet')))).count.pet, 1, 'tapping the picture pats');
   assert.doesNotMatch(await text(e, 'main'), HAN, 'no Chinese left on the English page');
   await finish(e);
+});
+
+check('pet buddy: drag, resize, restore across pages, clamp on phones and reset without changing care', async () => {
+  const p = await open({ reducedMotion: 'reduce', hasTouch: true, init: () => {
+    if (!localStorage.getItem('molastria-pet')) localStorage.setItem('molastria-pet', JSON.stringify({
+      v: 1, kind: 'budi-rose', name: 'Rose', born: Date.now() - 864e5, t: Date.now(), xp: 80, full: 70, energy: 70, joy: 70,
+    }));
+  } });
+  const icon = p.locator('#pb-pet'), bubble = p.locator('#pb-bub');
+  const saved = () => p.evaluate(() => localStorage.getItem('molastria-pet'));
+  const rect = async () => { await icon.waitFor(); return icon.boundingBox(); };
+  const near = (a, b) => assert.ok(Math.abs(a - b) < 3, 'expected ' + a + ' to be near ' + b);
+  const drag = async (x, y) => {
+    const r = await rect();
+    await p.mouse.move(r.x + r.width / 2, r.y + r.height / 2);
+    await p.mouse.down();
+    await p.mouse.move(x, y, { steps: 8 });
+    await p.mouse.up();
+    assert.ok(await bubble.isHidden(), 'dragging must not open the bubble');
+  };
+  await go(p, '/review/index.html');
+  const original = await saved();
+  near((await rect()).width, 64);
+  await drag(320, 300);
+  const placed = await rect();
+  near(placed.x + placed.width / 2, 320);
+  near(placed.y + placed.height / 2, 300);
+  const scroll = await p.evaluate(() => scrollY);
+  await p.mouse.wheel(0, -270);
+  await p.waitForFunction(() => document.querySelector('#pb-pet').getBoundingClientRect().width > 95);
+  assert.equal(await p.evaluate(() => scrollY), scroll);
+  const enlarged = await rect();
+  await go(p, '/manual/index.html');
+  const restored = await rect();
+  for (const k of ['x', 'y', 'width']) near(restored[k], enlarged[k]);
+  await icon.click();
+  await p.click('#pb-plus');
+  assert.ok((await rect()).width > enlarged.width);
+  await p.focus('#pb-size');
+  await p.keyboard.press('End');
+  near((await rect()).width, 256);
+  await p.keyboard.press('Escape');
+  assert.ok(await bubble.isHidden());
+  await p.reload({ waitUntil: 'networkidle' });
+  near((await rect()).width, 256);
+  await p.setViewportSize({ width: 360, height: 640 });
+  await drag(180, 230);
+  const touch = await p.context().newCDPSession(p);
+  const fingers = (d) => [{ x: 180 - d, y: 230, id: 1 }, { x: 180 + d, y: 230, id: 2 }];
+  await touch.send('Input.dispatchTouchEvent', { type: 'touchStart', touchPoints: fingers(60) });
+  for (const d of [50, 40, 30]) await touch.send('Input.dispatchTouchEvent', { type: 'touchMove', touchPoints: fingers(d) });
+  await touch.send('Input.dispatchTouchEvent', { type: 'touchEnd', touchPoints: [] });
+  await touch.detach();
+  near((await rect()).width, 128);
+  assert.ok(await bubble.isHidden(), 'pinching must not open the bubble');
+  await drag(2, 2);
+  await icon.tap();
+  const panel = await bubble.boundingBox();
+  assert.ok(panel && panel.x >= 0 && panel.y >= 0 && panel.x + panel.width <= 361 && panel.y + panel.height <= 641);
+  await p.tap('#pb-reset');
+  const reset = await rect();
+  near(reset.width, 64);
+  assert.ok(reset.x > 260 && reset.y > 530);
+  await icon.focus();
+  await p.keyboard.press('ArrowLeft');
+  near((await rect()).x, reset.x - 10);
+  await go(p, '/pet/index.html?lang=en');
+  await p.click('.pt-more summary');
+  await p.focus('#pt-size');
+  await p.keyboard.press('Home');
+  assert.equal(await text(p, '#pt-percent'), '60%');
+  await go(p, '/review/index.html?lang=en');
+  near((await rect()).width, 64 * 0.6);
+  await icon.click();
+  assert.doesNotMatch(await text(p, '#pb-bub'), HAN);
+  assert.equal(await saved(), original, 'moving a buddy never changes the adopted pet');
+  await finish(p);
 });
 
 check('pet in the menu: the current group is marked by your pet (Budi by default), clicking it opens the floating garden to adopt, pat, feed and sleep; phone, English, the pet page repaints', async () => {

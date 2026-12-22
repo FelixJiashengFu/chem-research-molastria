@@ -29,6 +29,16 @@
 
   const read = () => { try { return C.parse(localStorage.getItem(C.KEY)); } catch { return null; } };
   const write = (s) => { try { if (s) localStorage.setItem(C.KEY, JSON.stringify(s)); else localStorage.removeItem(C.KEY); } catch { /* private mode */ } };
+  function readLayout() {
+    try { return C.buddyLayout(localStorage.getItem(C.BUDDY_LAYOUT_KEY)); } catch { return C.buddyLayout(); }
+  }
+  function showLayout(scale) {
+    const input = document.getElementById('pt-size');
+    if (!input) return;
+    input.value = Math.round(scale * 100);
+    input.setAttribute('aria-valuetext', input.value + '%');
+    document.getElementById('pt-percent').textContent = input.value + '%';
+  }
   const buddyOn = () => { try { return localStorage.getItem(C.BUDDY_KEY) !== 'off'; } catch { return true; } };
   let saved = read();
   let pick = saved?.kind || C.KINDS[0].id;
@@ -43,7 +53,7 @@
       <img id="pt-still" alt="" hidden>
       <div class="pt-fx" id="pt-fx" aria-hidden="true"></div>
       <p class="pt-say" id="pt-say" role="status" aria-live="polite" hidden></p>
-      <p class="pt-hint" id="pt-hint">${L('拖动转身 · 点一下摸摸它', 'Drag to turn · tap to pat')}</p>
+      <p class="pt-hint" id="pt-hint">${L('拖动转身 · 捏合缩放 · 轻点摸摸', 'Drag to turn · pinch to zoom · tap to pat')}</p>
     </div></div>`;
   function mountStage(kind, acc, mood) {
     const canvas = document.getElementById('pt-canvas'), still = document.getElementById('pt-still'), box = document.getElementById('pt-stage');
@@ -105,7 +115,7 @@
     sayTimer = setTimeout(() => { el.hidden = true; }, ms);
   }
 
-  // ── 领养前：三只里选一只
+  // ── 领养前：五只里选一只
   function renderAdopt() {
     const k = C.kindOf(pick);
     app.innerHTML = `<header class="pt-mast">
@@ -117,7 +127,7 @@
         ${stageHtml(L(`候选宠物：${k.zh}`, `Candidate: ${k.en}`))}
         <div class="pt-pick">
           <h2 class="pt-h2">${L('选一只', 'Choose one')}</h2>
-          <div class="pt-kinds" role="radiogroup" aria-label="${L('三只吉祥物', 'Three mascots')}">
+          <div class="pt-kinds" role="radiogroup" aria-label="${L('五只吉祥物', 'Five mascots')}">
             ${C.KINDS.map((x) => `<button type="button" class="pt-kind" role="radio" aria-checked="${x.id === pick}" data-kind="${x.id}">
               <img src="img/${x.id}.webp" alt="" width="72" height="72" loading="lazy"><span><b>${esc(nm(x))}</b><small>${esc(x.note[en ? 1 : 0])}</small></span></button>`).join('')}
           </div>
@@ -161,7 +171,7 @@
       </header>
       <section class="pt-home">
         <div class="pt-left">
-          ${stageHtml(L(`你的宠物 ${s.name}，${k.zh}。可以拖动转身，点一下摸摸它`, `Your pet ${s.name}, ${k.en}. Drag to turn it, tap to pat it`))}
+          ${stageHtml(L(`你的宠物 ${s.name}，${k.zh}。可以拖动转身，滚轮或双指缩放，点一下摸摸它`, `Your pet ${s.name}, ${k.en}. Drag to turn, scroll or pinch to zoom, tap to pat`))}
           <div class="pt-acts" role="group" aria-label="${L('和它互动', 'Play with it')}">
             <button type="button" class="pt-act" data-act="pet"><span class="pt-ic pt-ic-heart" aria-hidden="true"></span>${L('摸摸', 'Pat')}</button>
             <button type="button" class="pt-act" data-act="feed" aria-expanded="false" aria-controls="pt-snacks"><span class="pt-ic pt-ic-food" aria-hidden="true"></span>${L('喂食', 'Feed')}</button>
@@ -193,7 +203,16 @@
           </div>
           <details class="pt-card pt-more">
             <summary>${L('更多', 'More')}</summary>
-            <label class="pt-check"><input type="checkbox" id="pt-buddy" ${buddyOn() ? 'checked' : ''}><span>${L('在网站其他页面的右下角陪着我', 'Keep me company in the corner of other pages')}</span></label>
+            <label class="pt-check"><input type="checkbox" id="pt-buddy" ${buddyOn() ? 'checked' : ''}><span>${L('在其他页面显示陪伴我的小伙伴', 'Show my buddy on other pages')}</span></label>
+            <div id="pt-layout" ${buddyOn() ? '' : 'hidden'}>
+              <p class="pt-note">${L('按住小伙伴拖动，滚轮或双指缩放。位置和大小保存在本机。', 'Drag your buddy to move it. Scroll or pinch to resize. Position and size stay on this device.')}</p>
+              <div class="pt-size">
+                <label for="pt-size">${L('伙伴大小', 'Buddy size')}</label>
+                <input id="pt-size" type="range" min="${C.BUDDY_MIN * 100}" max="${C.BUDDY_MAX * 100}" step="1">
+                <output for="pt-size" id="pt-percent"></output>
+              </div>
+              <button type="button" class="pt-link" id="pt-default">${L('恢复默认位置和大小', 'Reset position and size')}</button>
+            </div>
             <p class="pt-more-h">${L('换一只（名字、等级和配饰都留着）', 'Switch mascot (name, level and outfit stay)')}</p>
             <div class="pt-swap">${C.KINDS.map((x) => `<button type="button" class="pt-swap-b" data-swap="${x.id}" aria-pressed="${x.id === s.kind}"><img src="img/${x.id}.webp" alt="" width="40" height="40" loading="lazy"><span>${esc(nm(x))}</span></button>`).join('')}</div>
             <p class="pt-more-h">${L('把它带回家', 'Take it home')}</p>
@@ -329,7 +348,24 @@
       document.getElementById('pt-title').textContent = saved.name;
       say(L(`我叫${saved.name}啦！`, `Call me ${saved.name}!`), 3000);
     });
-    document.getElementById('pt-buddy').addEventListener('change', (e) => { try { if (e.target.checked) localStorage.removeItem(C.BUDDY_KEY); else localStorage.setItem(C.BUDDY_KEY, 'off'); } catch { /* ignore */ } });
+    document.getElementById('pt-buddy').addEventListener('change', (e) => {
+      document.getElementById('pt-layout').hidden = !e.target.checked;
+      try {
+        if (e.target.checked) { localStorage.removeItem(C.BUDDY_KEY); sessionStorage.removeItem('molastria-pet-buddy-hide'); }
+        else localStorage.setItem(C.BUDDY_KEY, 'off');
+      } catch { /* private mode */ }
+    });
+    showLayout(readLayout().scale);
+    const size = document.getElementById('pt-size');
+    size.addEventListener('input', () => showLayout(+size.value / 100));
+    size.addEventListener('change', () => {
+      const next = { ...readLayout(), scale: +size.value / 100 };
+      try { localStorage.setItem(C.BUDDY_LAYOUT_KEY, JSON.stringify(next)); } catch { /* private mode */ }
+    });
+    document.getElementById('pt-default').addEventListener('click', () => {
+      try { localStorage.removeItem(C.BUDDY_LAYOUT_KEY); } catch { /* private mode */ }
+      showLayout(1);
+    });
     app.querySelectorAll('[data-swap]').forEach((b) => b.addEventListener('click', () => {
       if (b.dataset.swap === saved.kind) return;
       saved = C.setKind(view(), b.dataset.swap);
@@ -344,6 +380,7 @@
       pick = saved.kind;
       saved = null;
       write(null);
+      try { localStorage.removeItem(C.BUDDY_LAYOUT_KEY); sessionStorage.removeItem('molastria-pet-buddy-hide'); } catch { /* private mode */ }
       clearInterval(tickTimer);
       renderAdopt();
       scrollTo({ top: 0 });
@@ -352,6 +389,7 @@
 
   // 别的标签页或云同步改了存档：重新画。
   addEventListener('storage', (e) => {
+    if (e.key === C.BUDDY_LAYOUT_KEY) showLayout(readLayout().scale);
     if (e.key !== C.KEY) return;
     const next = read();
     const had = !!saved;
@@ -361,6 +399,7 @@
     else { paint(view()); stage?.setAcc(next.acc); renderAccs(); }
   });
 
+  addEventListener('pageshow', (e) => { if (e.persisted) showLayout(readLayout().scale); });
   if (saved) renderHome(false); else renderAdopt();
   window.MolAstriaPet = { get state() { return view(); }, act: doAct, get mode() { return document.getElementById('pt-stage')?.dataset.mode; } };
 })();

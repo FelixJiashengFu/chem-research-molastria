@@ -5,6 +5,14 @@
 (() => {
   'use strict';
   const THREE_VERSION = '0.170.0';
+  const ZOOM_KEY = 'molastria-pet-stage-zoom';
+  const clampZoom = (z) => Math.max(0.5, Math.min(2.5, z));
+  const readZoom = () => {
+    try {
+      const z = Number(localStorage.getItem(ZOOM_KEY));
+      return Number.isFinite(z) && z > 0 ? clampZoom(z) : 1;
+    } catch { return 1; }
+  };
   const THREE_SRC = `https://cdn.jsdelivr.net/npm/three@${THREE_VERSION}/build/three.module.min.js`;
   let loading = null;
   const load = () => {
@@ -33,6 +41,7 @@
 
     const scene = new T.Scene();
     const cam = new T.PerspectiveCamera(26, 1, 0.1, 400);
+    cam.zoom = readZoom();
     const hemi = new T.HemisphereLight(0xfff8ee, 0xb9b2a6, 1.55);
     scene.add(hemi);
     const sun = new T.DirectionalLight(0xfff3e0, 2.4);
@@ -331,7 +340,7 @@
       start();
     }
 
-    // 摄像机：按画布的宽高比和配饰调整距离，整只宠物（连轨道和帽子）都在画面里。
+    // 默认取景能看到轨道和帽子。放大时向头顶移一点，始终让眼睛留在画面里。
     let W = 0, H = 0;
     function resize() {
       const r = canvas.getBoundingClientRect();
@@ -344,11 +353,13 @@
     function placeCam() {
       const an = pet.anchor;
       const lift = acc === 'halo' ? 1.6 : acc === 'cap' ? 0.9 : 0;
-      const lookY = an.lookY + lift - 0.8;
       let dist = (an.dist + lift * 2) * 1.12;
       const needW = an.width / 2 + 4, halfW = Math.tan((cam.fov / 2) * Math.PI / 180) * dist * cam.aspect;
       if (halfW < needW) dist *= needW / halfW;
       const e = 13 * Math.PI / 180;
+      const halfH = Math.tan(cam.fov * Math.PI / 360) * dist / cam.zoom;
+      const face = an.eyeY - an.eyeZ * Math.tan(e);
+      const lookY = Math.max(an.lookY + lift - 0.8, Math.min(an.haloY - halfH, face + halfH * 0.52));
       cam.position.set(0, lookY + dist * Math.sin(e), dist * Math.cos(e));
       cam.lookAt(0, lookY, 0);
     }
@@ -430,34 +441,92 @@
       if (moving) raf = requestAnimationFrame(tick);
     }
 
-    // ── 指针：拖动转身；轻点（没拖动）算摸摸。
-    let down = null;
-    const onDown = (e) => { down = { x: e.clientX, y: e.clientY, yaw: yawUser, moved: false }; lastTouch = performance.now(); try { canvas.setPointerCapture(e.pointerId); } catch { /* ignore */ } };
+    // 缩放只改变镜头，独立于养成存档和站点显示比例。
+    const setZoom = (z, persist = true) => {
+      if (!Number.isFinite(z)) return;
+      cam.zoom = clampZoom(z);
+      cam.updateProjectionMatrix();
+      frame();
+      if (persist) {
+        try { localStorage.setItem(ZOOM_KEY, String(cam.zoom)); } catch { /* 仅本次有效 */ }
+      }
+      camCtl?.announce(petStatus());
+    };
+    const onStorage = (e) => { if (e.key === ZOOM_KEY || e.key === null) setZoom(readZoom(), false); };
+
+    // 单指拖动转身，第二根手指按下就取消摸摸，直到所有手指离开。
+    const pointers = new Map();
+    const distance = () => {
+      const [a, b] = pointers.values();
+      return Math.hypot(a.clientX - b.clientX, a.clientY - b.clientY);
+    };
+    let down = null, pinch = null, gestureZoom = null;
+    const onDown = (e) => {
+      if (e.button !== 0) return;
+      pointers.set(e.pointerId, e);
+      try { canvas.setPointerCapture(e.pointerId); } catch { /* ignore */ }
+      lastTouch = performance.now();
+      if (pointers.size === 1) down = { x: e.clientX, y: e.clientY, yaw: yawUser, moved: false };
+      else {
+        down = null;
+        if (pointers.size === 2) pinch = { distance: Math.max(1, distance()), zoom: cam.zoom };
+      }
+    };
     const onMove = (e) => {
-      const r = canvas.getBoundingClientRect();
-      if (down) {
-        const dx = e.clientX - down.x;
-        if (Math.abs(dx) + Math.abs(e.clientY - down.y) > 6) down.moved = true;
-        if (down.moved) { yawUser = down.yaw + dx * 0.012; lastTouch = performance.now(); frame(); }
-      } else if (e.pointerType === 'mouse' && r.width) {
+      if (pointers.has(e.pointerId)) {
+        pointers.set(e.pointerId, e);
+        if (pinch && pointers.size === 2) {
+          setZoom(pinch.zoom * distance() / pinch.distance);
+        } else if (down) {
+          const dx = e.clientX - down.x;
+          if (Math.abs(dx) + Math.abs(e.clientY - down.y) > 6) down.moved = true;
+          if (down.moved) { yawUser = down.yaw + dx * 0.012; lastTouch = performance.now(); frame(); }
+        }
+      } else if (e.pointerType === 'mouse' && !pointers.size) {
+        const r = canvas.getBoundingClientRect();
+        if (!r.width) return;
         yawLook = Math.max(-0.5, Math.min(0.5, ((e.clientX - r.left) / r.width - 0.5) * 1.1));
         frame();
       }
     };
-    const onUp = (e) => {
-      if (down && !down.moved) opts.onTap?.(e);
+    const onEnd = (e) => {
+      if (!pointers.delete(e.pointerId)) return;
+      if (e.type === 'pointerup' && down && !down.moved) opts.onTap?.(e);
+      if (down?.moved) camCtl?.announce(petStatus());
       down = null;
+      pinch = pointers.size === 2 ? { distance: Math.max(1, distance()), zoom: cam.zoom } : null;
     };
     const onLeave = () => { yawLook = 0; frame(); };
-    canvas.addEventListener('pointerdown', onDown);
-    canvas.addEventListener('pointermove', onMove);
-    canvas.addEventListener('pointerup', onUp);
-    canvas.addEventListener('pointercancel', () => { down = null; });
-    canvas.addEventListener('pointerleave', onLeave);
+    const onWheel = (e) => {
+      if (!e.deltaY) return;
+      e.preventDefault();
+      if (gestureZoom !== null || pinch) return;
+      if (down) down.moved = true;
+      const pixels = e.deltaY * (e.deltaMode === 1 ? 16 : e.deltaMode === 2 ? H : 1);
+      setZoom(cam.zoom * Math.exp(-pixels * (e.ctrlKey ? 0.01 : 0.005)));
+    };
+    // Safari 的触控板捏合用 GestureEvent，触屏仍由上面的双指指针处理。
+    const onGesture = (e) => {
+      e.preventDefault();
+      if (e.type === 'gestureend') { gestureZoom = null; return; }
+      if (pointers.size) return;
+      if (e.type === 'gesturestart') gestureZoom = cam.zoom;
+      if (gestureZoom !== null) setZoom(gestureZoom * e.scale);
+    };
+    const events = new AbortController();
+    const { signal } = events;
+    canvas.addEventListener('pointerdown', onDown, { signal });
+    canvas.addEventListener('pointermove', onMove, { signal });
+    for (const name of ['pointerup', 'pointercancel', 'lostpointercapture']) canvas.addEventListener(name, onEnd, { signal });
+    canvas.addEventListener('pointerleave', onLeave, { signal });
+    canvas.addEventListener('wheel', onWheel, { passive: false, signal });
+    for (const name of ['gesturestart', 'gesturechange', 'gestureend']) canvas.addEventListener(name, onGesture, { passive: false, signal });
+    addEventListener('storage', onStorage, { signal });
     const enPet = document.documentElement.lang === 'en';
     const petStatus = () => {
       const deg = Math.round((((yawUser * 180) / Math.PI) % 360 + 360) % 360);
-      return enPet ? `Facing ${deg}°` : `朝向 ${deg}°`;
+      const pct = Math.round(cam.zoom * 100);
+      return enPet ? `Facing ${deg}° · ${pct}%` : `朝向 ${deg}° · ${pct}%`;
     };
     const camCtl = window.MolAstriaWidgets?.canvasControls(canvas, {
       insertAfter: canvas.parentElement?.classList?.contains('pt-stage') ? canvas.parentElement : canvas,
@@ -467,7 +536,10 @@
       activateLabel: ['摸摸', 'Pat'],
       onLeft: () => { yawUser -= 0.32; lastTouch = performance.now(); frame(); },
       onRight: () => { yawUser += 0.32; lastTouch = performance.now(); frame(); },
-      onReset: () => { yawUser = 0; yawLook = 0; lastTouch = performance.now(); frame(); },
+      onZoomIn: () => setZoom(cam.zoom * 1.2),
+      onZoomOut: () => setZoom(cam.zoom / 1.2),
+      onReset: () => { yawUser = 0; yawLook = 0; lastTouch = performance.now(); setZoom(1); },
+      initialStatus: petStatus(),
       onActivate: opts.onTap ? () => { opts.onTap(); return enPet ? 'Patted your pet' : '摸了摸小宠物'; } : null,
       getStatus: petStatus,
     });
@@ -496,6 +568,7 @@
       frame();
     }
     function dispose() {
+      events.abort();
       camCtl?.destroy();
       cancelAnimationFrame(raf); raf = 0; pet = null;
       ro.disconnect(); io.disconnect();

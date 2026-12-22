@@ -1,4 +1,4 @@
-/* 小伙伴：领养了宠物的人在网站其他页面的右下角看到它（静态图，轻轻上下浮动，不载 three.js）。
+/* 小伙伴：领养了宠物的人在网站其他页面看到它，可以拖动、缩放，布局在本机记住（静态图，轻轻上下浮动，不载 three.js）。
    shared-nav.js 只在有 molastria-pet、没关掉（molastria-pet-buddy ≠ off）、这个会话没收起时才载入本文件。
    点它冒一个气泡：它现在的样子和一句话，可以去小窝看看，也可以“今天先收起”（sessionStorage）。
    饿了、困了或寂寞时头顶有个小圆点。文字自带中英两版，translate="no"。 */
@@ -18,26 +18,46 @@
 
   const css = document.createElement('style');
   css.textContent = `
-.pb{position:fixed;right:16px;bottom:calc(14px + env(safe-area-inset-bottom,0px));z-index:54;font:13.5px/1.5 var(--font-sans);display:flex;flex-direction:column-reverse;align-items:flex-end;gap:8px;pointer-events:none}
-.pb>*{pointer-events:auto}
-.pb-pet{position:relative;width:64px;height:64px;padding:0;border:0;background:none;cursor:pointer;animation:pb-in .5s ease-out .8s both}
-.pb-pet img{width:100%;height:100%;object-fit:contain;filter:drop-shadow(0 6px 8px rgb(0 0 0/.22));animation:pb-bob 3.4s ease-in-out infinite;display:block}
-.pb-pet[data-mood=sleeping] img{animation-duration:5.5s;filter:drop-shadow(0 6px 8px rgb(0 0 0/.22)) saturate(.7)}
-.pb-pet[data-alert=true]::after{content:"";position:absolute;top:2px;right:6px;width:11px;height:11px;border-radius:50%;background:var(--warn,#d98a2b);box-shadow:0 0 0 2px var(--surface,#fff)}
-.pb-pet:hover img{transform:translateY(-3px) rotate(-4deg)}
-.pb-pet:focus-visible{outline:3px solid var(--gold);outline-offset:2px;border-radius:12px}
-.pb-bub{width:min(270px,calc(100vw - 32px));padding:12px 14px;border:1px solid var(--line-strong);border-radius:14px 14px 4px 14px;background:var(--surface);color:var(--ink);box-shadow:var(--shadow,0 8px 24px rgb(0 0 0/.15))}
-.pb-bub b{font-family:var(--font-serif)}
-.pb-bub p{margin:0 0 4px}
-.pb-bub .pb-line{font-family:var(--font-serif);color:var(--ink-2)}
-.pb-row{display:flex;gap:12px;align-items:center;margin-top:8px}
-.pb-row a{font-weight:600;color:var(--accent-text)}
-.pb-row button{border:0;background:none;padding:0;font:inherit;font-size:12.5px;color:var(--muted);cursor:pointer;text-decoration:underline;text-underline-offset:3px}
+/* A fixed, non-interactive play area keeps the pet below the navigation bar.
+   Its client size is in CSS units, including when the site uses root zoom. */
+#pb-buddy{position:fixed;inset:calc(var(--cr-nav-height,64px) + 8px) max(12px,env(safe-area-inset-right,0px)) max(14px,env(safe-area-inset-bottom,0px)) max(12px,env(safe-area-inset-left,0px));z-index:56;font:13.5px/1.5 var(--font-sans);pointer-events:none}
+#pb-buddy *{box-sizing:border-box}
+/* Motion-off mode gives every element a tiny transition. Geometry must be immediate. */
+#pb-buddy,#pb-buddy>*{transition-property:none!important}
+#pb-buddy>*{position:absolute;pointer-events:auto}
+#pb-buddy button{font:inherit;-webkit-tap-highlight-color:transparent}
+#pb-buddy :focus-visible{outline:3px solid var(--gold);outline-offset:3px}
+#pb-pet{width:64px;height:64px;min-width:0;min-height:0;padding:0;border:0;border-radius:12px;background:none;box-shadow:none;cursor:grab;touch-action:none;user-select:none;-webkit-user-select:none;-webkit-touch-callout:none}
+#pb-pet img{width:100%;height:100%;object-fit:contain;filter:drop-shadow(0 5px 7px rgb(0 0 0/.22));animation:pb-bob 3.4s ease-in-out infinite;display:block;pointer-events:none}
+#pb-pet[data-mood=sleeping] img{animation-duration:5.5s;filter:drop-shadow(0 6px 8px rgb(0 0 0/.22)) saturate(.7)}
+#pb-pet[data-alert=true]::after{content:"";position:absolute;top:4%;right:9%;width:10px;height:10px;border-radius:50%;background:var(--warn,#d98a2b);box-shadow:0 0 0 2px var(--surface,#fff)}
+#pb-pet:active{cursor:grabbing}
+#pb-pet:is(:hover,:active,:focus-visible) img{animation-play-state:paused}
+#pb-bub{width:min(288px,100%);max-height:100%;overflow:auto;overscroll-behavior:contain;padding:14px 16px;border:1px solid var(--line-strong);border-radius:18px;background:var(--surface);color:var(--ink);box-shadow:var(--shadow),0 6px 22px rgb(0 0 0/.08);overflow-wrap:anywhere}
+#pb-bub[hidden]{display:none}
+.pb-head,.pb-row,.pb-scale,.pb-controls{display:flex;align-items:center;gap:8px}
+.pb-head,.pb-row,.pb-scale{justify-content:space-between}
+.pb-head b{font:600 16px/1.4 var(--font-serif)}
+.pb-head span{display:inline-block;font-size:12px;color:var(--accent-text);background:var(--accent-soft);border-radius:12px;padding:2px 9px}
+#pb-bub p{margin:6px 0 12px;color:var(--ink-2);font-family:var(--font-serif)}
+.pb-scale{border-top:1px solid var(--line);padding-top:10px;flex-wrap:wrap}
+.pb-scale label{font-size:13px;font-weight:600}
+#pb-value{font-variant-numeric:tabular-nums;color:var(--accent-text);margin-inline-start:6px}
+#pb-bub .pb-link{color:var(--muted);border:0;background:none;padding:2px;font-size:12.5px;min-height:28px;cursor:pointer;text-decoration:underline;text-underline-offset:3px}
+.pb-controls{margin:5px 0 8px}
+.pb-controls button,.pb-close{display:grid;place-items:center;width:32px;height:32px;flex:none;cursor:pointer;color:var(--accent-text);background:var(--surface-2);border:1px solid var(--line);border-radius:50%;padding:0}
+#pb-bub .pb-controls button{font-size:20px;line-height:1}
+#pb-bub .pb-close{width:28px;height:28px;font-size:18px;margin-inline-start:auto}
+.pb-controls button:disabled{opacity:.45;cursor:default}
+#pb-size{min-width:0;width:100%;height:32px;flex:1;padding:0;margin:0;accent-color:var(--accent);cursor:pointer}
+.pb-row{flex-wrap:wrap;gap:4px}
+.pb-row a{display:inline-flex;align-items:center;justify-content:center;min-height:34px;border-radius:18px;padding:4px 16px;font-weight:600;background:var(--accent);color:var(--accent-ink);text-decoration:none}
+.pb-row a:hover{background:var(--accent-hover)}
 @keyframes pb-bob{50%{transform:translateY(-4px)}}
-@keyframes pb-in{from{opacity:0;transform:translateY(20px) scale(.6)}}
-@media (max-width:599px){.pb{display:none}}
-@media print{.pb{display:none}}
-@media (prefers-reduced-motion:reduce){.pb-pet,.pb-pet img{animation:none}}`;
+@media print{#pb-buddy{display:none}}
+:root[data-motion=off] #pb-pet img{animation:none}
+@media (prefers-reduced-motion:reduce){#pb-pet img{animation:none}}
+`;
   document.head.append(css);
 
   const box = document.createElement('div');
@@ -87,38 +107,228 @@
     bub.setAttribute('aria-label', L(`宠物伙伴 ${s.name}`, `Pet buddy ${s.name}`));
     return s;
   }
+  const hint = L('拖动移动，滚轮或双指缩放。方向键移动，加减键缩放，Home 复位。', 'Drag to move, scroll or pinch to resize. Arrow keys move, plus and minus resize, Home resets.');
+  btn.title = hint;
+  img.draggable = false;
+  bub.innerHTML = `
+    <div class="pb-head"><b></b><span></span><button class="pb-close" type="button" aria-label="${L('关闭','Close')}">×</button></div>
+    <p class="pb-line"></p>
+    <div class="pb-scale"><label for="pb-size">${L('大小','Size')}<output id="pb-value" for="pb-size"></output></label>
+      <button type="button" class="pb-link" id="pb-reset">${L('恢复默认位置和大小','Reset position and size')}</button></div>
+    <div class="pb-controls">
+      <button type="button" id="pb-minus" aria-label="${L('缩小伙伴','Shrink buddy')}">−</button>
+      <input id="pb-size" type="range" min="${100 * C.BUDDY_MIN}" max="${100 * C.BUDDY_MAX}" step="1">
+      <button type="button" id="pb-plus" aria-label="${L('放大伙伴','Enlarge buddy')}">+</button>
+    </div>
+    <div class="pb-row"><a href="${new URL('index.html', base).href}"></a><button class="pb-link" type="button" id="pb-hide">${L('今天先收起','Hide for today')}</button></div>`;
+  const slider = bub.querySelector('#pb-size'), minus = bub.querySelector('#pb-minus'), plus = bub.querySelector('#pb-plus');
+  const readLayout = () => { try { return C.buddyLayout(localStorage.getItem(C.BUDDY_LAYOUT_KEY)); } catch { return C.buddyLayout(); } };
+  let layout = readLayout();
+  let pending = 0;
+  function save() {
+    clearTimeout(pending);
+    pending = 0;
+    try { localStorage.setItem(C.BUDDY_LAYOUT_KEY, JSON.stringify(layout)); } catch { /* still usable for this visit */ }
+  }
+
+  function draw() {
+    const rect = C.buddyRect(layout, box.clientWidth, box.clientHeight);
+    btn.style.width = btn.style.height = rect.size + 'px';
+    btn.style.left = rect.x + 'px';
+    btn.style.top = rect.y + 'px';
+    const pct = Math.round(layout.scale * 100);
+    slider.value = String(pct);
+    slider.setAttribute('aria-valuetext', pct + '%');
+    bub.querySelector('#pb-value').textContent = pct + '%';
+    minus.disabled = pct <= +slider.min;
+    plus.disabled = pct >= +slider.max;
+  }
+
+  // Anchor once when opened, so resizing via the slider cannot pull it away from the pointer.
+  function placeBubble() {
+    if (bub.hidden) return;
+    const w = box.clientWidth, h = box.clientHeight;
+    const { x, y, size } = C.buddyRect(layout, w, h);
+    const bw = bub.offsetWidth, bh = bub.offsetHeight;
+    let left = x + (size - bw) / 2, top = y - bh - 8;
+    if (top < 0) {
+      if (y + size + bh + 8 <= h) top = y + size + 8;
+      else if (x + size + bw + 8 <= w || x >= bw + 8) {
+        left = x >= bw + 8 ? x - bw - 8 : x + size + 8;
+        top = y + (size - bh) / 2;
+      } else if (y + size / 2 < h / 2) top = y + size + 8;
+    }
+    bub.style.left = Math.max(0, Math.min(left, w - bw)) + 'px';
+    bub.style.top = Math.max(0, Math.min(top, h - bh)) + 'px';
+  }
+
   function open() {
     const s = paint(), m = C.mood(s), l = C.line(s);
-    bub.innerHTML = `<p><b>${esc(s.name)}</b> ${L(MOOD[m][0], MOOD[m][1])}</p><p class="pb-line">“${esc(en ? l.en : l.zh)}”</p>
-      <div class="pb-row"><a href="${new URL('index.html', base).href}">${L(m === 'hungry' ? '去喂它' : '去看看它', m === 'hungry' ? 'Feed it' : 'Visit')}</a><button type="button" id="pb-hide">${L('今天先收起', 'Hide for today')}</button></div>`;
+    bub.querySelector('b').textContent = s.name;
+    bub.querySelector('.pb-head span').textContent = L(...MOOD[m]);
+    bub.querySelector('.pb-line').textContent = '“' + (en ? l.en : l.zh) + '”';
+    bub.querySelector('a').textContent = L(m === 'hungry' ? '去喂它' : '去看看它', m === 'hungry' ? 'Feed it' : 'Visit');
     bub.hidden = false;
+    placeBubble();
     const dlg = ensureBubDialog();
     if (dlg) dlg.open(btn);
     else btn.setAttribute('aria-expanded', 'true');
-    bub.querySelector('#pb-hide').addEventListener('click', () => {
-      try { sessionStorage.setItem(HIDE, '1'); } catch { /* ignore */ }
-      focusFallback();
-      close(false);
-      box.remove();
-    });
   }
   const close = (restoreFocus = false) => {
     if (bub.hidden) return;
     bub.hidden = true;
-    if (bubDlg) {
-      bubDlg.close(restoreFocus);
-    } else {
+    if (bubDlg) bubDlg.close(restoreFocus);
+    else {
       btn.setAttribute('aria-expanded', 'false');
       if (restoreFocus && btn.isConnected) btn.focus({ preventScroll: true });
     }
   };
-  btn.addEventListener('click', () => (bub.hidden ? open() : close(false)));
+  function resize(scale, anchor) {
+    layout = C.zoomBuddy(layout, box.clientWidth, box.clientHeight, scale, anchor);
+    draw();
+    clearTimeout(pending);
+    pending = setTimeout(save, 150);
+  }
+  function reset() {
+    layout = C.buddyLayout();
+    draw();
+    save();
+    close(true);
+  }
+  slider.addEventListener('input', () => resize(+slider.value / 100));
+  slider.addEventListener('change', save);
+  minus.addEventListener('click', () => resize((+slider.value - 10) / 100));
+  plus.addEventListener('click', () => resize((+slider.value + 10) / 100));
+  bub.querySelector('#pb-reset').addEventListener('click', reset);
+  bub.querySelector('.pb-close').addEventListener('click', () => close(true));
+  bub.querySelector('#pb-hide').addEventListener('click', () => {
+    try { sessionStorage.setItem(HIDE, '1'); } catch { /* ignore */ }
+    focusFallback();
+    remove();
+  });
+
+  // client coordinates include site zoom. Convert once per event into the fixed area's units.
+  function point(e) {
+    const r = box.getBoundingClientRect();
+    return { x: (e.clientX - r.left) * box.clientWidth / (r.width || 1),
+      y: (e.clientY - r.top) * box.clientHeight / (r.height || 1) };
+  }
+  const pointers = new Map();
+  let grip, pinch, moved = false;
+  function pair() {
+    const [a, b] = pointers.values();
+    return { x: (a.x + b.x) / 2, y: (a.y + b.y) / 2, distance: Math.max(1, Math.hypot(a.x - b.x, a.y - b.y)) };
+  }
+  function beginDrag(p) {
+    const r = C.buddyRect(layout, box.clientWidth, box.clientHeight);
+    grip = { x: p.x - r.x, y: p.y - r.y, start: p };
+  }
+  btn.addEventListener('pointerdown', (e) => {
+    if (e.button !== 0 || pointers.size >= 2) return;
+    const p = point(e);
+    pointers.set(e.pointerId, p);
+    try { btn.setPointerCapture(e.pointerId); } catch { /* synthetic pointer */ }
+    if (pointers.size === 1) {
+      moved = false;
+      beginDrag(p);
+    } else {
+      moved = true;
+      close();
+      pinch = { ...pair(), scale: layout.scale };
+    }
+  });
+  btn.addEventListener('pointermove', (e) => {
+    if (!pointers.has(e.pointerId)) return;
+    const p = point(e);
+    pointers.set(e.pointerId, p);
+    if (pointers.size === 2) {
+      const mid = pair();
+      resize(pinch.scale * mid.distance / pinch.distance, mid);
+      return;
+    }
+    if (!moved && Math.hypot(p.x - grip.start.x, p.y - grip.start.y) < 5) return;
+    if (!moved) close();
+    moved = true;
+    layout = C.moveBuddy(layout, box.clientWidth, box.clientHeight, p.x - grip.x, p.y - grip.y);
+    draw();
+  });
+  function release(e) {
+    if (!pointers.delete(e.pointerId)) return;
+    if (pointers.size) beginDrag(pointers.values().next().value);
+    else if (moved) save();
+  }
+  for (const type of ['pointerup', 'pointercancel', 'lostpointercapture']) btn.addEventListener(type, release);
+  btn.addEventListener('click', (e) => {
+    if (moved && e.detail !== 0) { e.preventDefault(); e.stopPropagation(); return; }
+    if (bub.hidden) open(); else close();
+  });
+  // Safari sends trackpad pinch events independently of touch pointers.
+  let gestureScale = null;
+  for (const type of ['gesturestart', 'gesturechange', 'gestureend']) {
+    btn.addEventListener(type, (e) => {
+      e.preventDefault();
+      if (type === 'gestureend') { gestureScale = null; return; }
+      if (pointers.size) return;
+      if (type === 'gesturestart') { gestureScale = layout.scale; close(); }
+      if (gestureScale !== null && Number.isFinite(e.scale)) resize(gestureScale * e.scale, point(e));
+    }, { passive: false });
+  }
+  btn.addEventListener('wheel', (e) => {
+    if (!e.deltaY) return;
+    e.preventDefault();
+    e.stopPropagation();
+    if (gestureScale !== null || pointers.size > 1) return;
+    close();
+    const unit = e.deltaMode === 1 ? 16 : e.deltaMode === 2 ? box.clientHeight : 1;
+    resize(layout.scale * Math.exp(-e.deltaY * unit / (e.ctrlKey ? 100 : 500)), point(e));
+  }, { passive: false });
+  btn.addEventListener('keydown', (e) => {
+    if (e.altKey || e.ctrlKey || e.metaKey) return;
+    const delta = { ArrowLeft: [-1, 0], ArrowRight: [1, 0], ArrowUp: [0, -1], ArrowDown: [0, 1] }[e.key];
+    if (delta) {
+      const w = box.clientWidth, h = box.clientHeight, r = C.buddyRect(layout, w, h), step = e.shiftKey ? 40 : 10;
+      layout = C.moveBuddy(layout, w, h, r.x + step * delta[0], r.y + step * delta[1]);
+      draw();
+      save();
+    } else if (['+', '=', '-'].includes(e.key)) resize(layout.scale + (e.key === '-' ? -0.1 : 0.1));
+    else if (e.key === 'Home' || e.key === '0') reset();
+    else return;
+    e.preventDefault();
+    e.stopPropagation();
+    placeBubble();
+  });
   document.addEventListener('keydown', (e) => { if (!bubDlg && e.key === 'Escape' && !bub.hidden) close(true); });
   document.addEventListener('pointerdown', (e) => { if (!bubDlg && !bub.hidden && !box.contains(e.target)) close(false); });
+  const observer = new ResizeObserver(() => { draw(); placeBubble(); });
+  observer.observe(box);
+  const timer = setInterval(paint, 60e3);
+  function remove() {
+    if (pending) save();
+    close();
+    observer.disconnect();
+    clearInterval(timer);
+    box.remove();
+  }
+  addEventListener('pagehide', () => { if (pending || pointers.size) save(); });
+  addEventListener('pageshow', (e) => {
+    if (!e.persisted || !box.isConnected) return;
+    saved = read();
+    if (!saved) { remove(); return; }
+    try { if (localStorage.getItem(C.BUDDY_KEY) === 'off' || sessionStorage.getItem(HIDE) === '1') { remove(); return; } } catch { /* ignore */ }
+    layout = readLayout();
+    draw(); paint(); close();
+  });
   addEventListener('storage', (e) => {
-    if (e.key === C.KEY) { saved = read(); if (!saved) box.remove(); else paint(); }
-    if (e.key === C.BUDDY_KEY && e.newValue === 'off') box.remove();
+    if (!box.isConnected) return;
+    if (e.key === C.KEY) { saved = read(); if (!saved) remove(); else paint(); }
+    if (e.key === C.BUDDY_KEY && e.newValue === 'off') remove();
+    if (e.key === C.BUDDY_LAYOUT_KEY && !pointers.size) {
+      clearTimeout(pending);
+      pending = 0;
+      layout = C.buddyLayout(e.newValue);
+      draw(); placeBubble();
+    }
   });
   paint();
-  setInterval(() => { if (box.isConnected) paint(); }, 60e3);
+  draw();
 })();

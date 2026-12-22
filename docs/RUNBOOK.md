@@ -19,6 +19,12 @@ node tools/e2e/live.mjs
 
 `live.mjs` 也核对线上的 `manifest.webmanifest`、图标、`sw.js`（版本号必须已由 CI 写入，不是 `'dev'`）和 `offline.html`。
 
+## 小伙伴的位置与大小
+
+在小窝领养宠物后，打开复习卡片或讲解手册，按住伙伴拖动。滚轮、双指捏合或气泡里的滑杆可调到 60% 至 400%。键盘聚焦伙伴后，方向键移动，Shift 配合方向键大步移动，加减键缩放，Home 或 0 复位。气泡和「小窝 → 更多」里都能恢复默认位置和大小。小窝中的 3D 形象保留拖动转身和轻点摸摸，镜头倍率单独记忆，范围为 50% 至 250%。
+
+运行 `node --test tools/pet-test.mjs` 与 `node tools/e2e/run.mjs "pets:" "pet buddy:" "pet in the menu"`。切换页面和刷新后检查位置，缩小窗口检查气泡是否可见。复位布局不需要清除宠物存档。
+
 ## 可添加到主屏幕（PWA）
 
 `public/sw.js` 由 `shared-nav.js` 注册，只在线上网站（https、不是 localhost）注册；各页的 manifest 等头部标签和 sw.js 的版本号由 `tools/build-seo.ts` 在 CI 里写入。仓库里的 `sw.js` 保持 `VERSION = 'dev'`。

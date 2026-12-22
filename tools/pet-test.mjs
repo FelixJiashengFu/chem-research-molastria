@@ -10,7 +10,7 @@ const C = require('../public/pet/pet-core.js');
 const H = 3600e3;
 const T0 = Date.UTC(2026, 10, 12, 9, 0, 0);
 
-test('领养：三种吉祥物、名字清理、默认名字', () => {
+test('领养：五种吉祥物、名字清理、默认名字', () => {
   assert.deepEqual(C.KINDS.map((k) => k.id), ['budi', 'budi-plain', 'budi-midnight', 'budi-rose', 'astra']);
   const s = C.fresh('astra', '  小​星\n星  ', T0);
   assert.equal(s.kind, 'astra');
@@ -184,4 +184,31 @@ test('素材：每种都有图片和 3D 模型；同步清单里有这份存档'
   const entry = sync.KEYS.find((x) => x.key === C.KEY);
   assert.ok(entry, 'molastria-pet in sync KEYS');
   assert.ok(sync.pageUses(entry, '/pet/'));
+  assert.ok(!sync.KEYS.some((item) => [C.BUDDY_LAYOUT_KEY, 'molastria-pet-stage-zoom'].includes(item.key)), 'layout stays on this device');
+});
+
+test('小伙伴布局：旧存档默认右下角，残缺和越界设置不会把宠物丢到屏幕外', () => {
+  const initial = { x: 1, y: 1, scale: 1 };
+  for (const raw of [null, 'oops', '[]', '{"scale":"100"}', { x: NaN, scale: Infinity }]) {
+    assert.deepEqual(C.buddyLayout(raw), initial);
+  }
+  assert.deepEqual(C.buddyLayout({ x: 2, y: -1, scale: -1 }), { x: 1, y: 0, scale: 0.6 });
+  assert.deepEqual(C.buddyRect(initial, 1024, 640), { x: 960, y: 576, size: 64 });
+  const saved = C.moveBuddy(initial, 1024, 640, 240, 288);
+  assert.deepEqual(C.buddyLayout(JSON.stringify(saved)), { x: 0.25, y: 0.5, scale: 1 });
+  assert.deepEqual(C.buddyRect(saved, 320, 640), { x: 64, y: 288, size: 64 });
+  assert.deepEqual(C.moveBuddy(saved, 320, 640, -50, 1000), { x: 0, y: 1, scale: 1 });
+});
+
+test('小伙伴缩放：指针锚点、极小窗口、缩放上限', () => {
+  const saved = C.buddyLayout({ x: 0.5, y: 0.5 });
+  const anchor = { x: 484, y: 316 };
+  const zoomed = C.zoomBuddy(saved, 1000, 600, 2, anchor);
+  const rect = C.buddyRect(zoomed, 1000, 600);
+  assert.ok(Math.abs(rect.x + rect.size * 0.25 - anchor.x) < 1e-6);
+  assert.ok(Math.abs(rect.y + rect.size * 0.75 - anchor.y) < 1e-6);
+  const big = C.zoomBuddy(saved, 84, 84, 20, anchor);
+  assert.equal(big.scale, 4);
+  assert.deepEqual(C.buddyRect(big, 84, 84), { x: 0, y: 0, size: 84 });
+  assert.deepEqual(C.buddyLayout(), { x: 1, y: 1, scale: 1 });
 });

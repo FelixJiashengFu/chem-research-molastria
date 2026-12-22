@@ -164,6 +164,8 @@ GitHub 学生包里需要用户自己领取、领取后可以接进来的：
 
 ## 已完成
 
+- 2026-12-21 小宠物支持在其他页面拖动、缩放并记住布局。小窝的 3D 镜头也可单独缩放和复位。
+
 - 2026-12-13 [计算材料实验室](materials-lab.md) 接入工作台、网页与计算 API。支持 CHGNet、MACE-MP-0a small、ASE EMT、定胞和变胞弛豫、应力与逐原子受力、报告复算。
 
 - 2026-12-03 各栏目入口补齐和 README 大更新（站长：“给我把各个板块的最新内容加入 然后README全部史诗级美观大更新”）：README 全部重写成中英双语，配浅色、深色两张横幅，40 张真实截图（`tools/readme/shots.mjs` 在本机起静态服务、用 tools/e2e 的 Chrome 拍，写进 `docs/media/readme/`），按五个分组排截图和栏目表；首页加“全部栏目”（`#contents`，`public/home-contents.*` 读 `shared-nav.js` 的 GROUPS，五组 58 个栏目和子页面，新栏目加进 GROUPS 就自动出现）；各处总览跟上最新内容：顶栏菜单的说明和标记，最近更新补上化学软件图谱（OpenChemIndex，2026-12-01），模型接口、Meta、关于页和 SEO 里的“15 个机器学习势”改成 16（加了 AIMNet2），社交分享图 `og.png` 换成新数字，关于页、愿景页、下载页、价格页和开放数据接口页的栏目和数字；`CLAUDE.md`、`docs/ARCHITECTURE.md`、`docs/RUNBOOK.md` 和 chemdb-agent 的说明也对上现状（D1 表、Worker 密钥、工作流、27 个在线模型、19 种计算）。没测：真机 Safari 上的“全部栏目”排版。

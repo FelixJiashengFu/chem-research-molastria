@@ -5,7 +5,7 @@
 (function (root) {
   'use strict';
   const KEY = 'molastria-pet';
-  const BUDDY_KEY = 'molastria-pet-buddy'; // "off" = 别的页面不显示右下角的小伙伴
+  const BUDDY_KEY = 'molastria-pet-buddy'; // "off" = 别的页面不显示浮动的小伙伴
   const HOUR = 3600e3, DAY = 24 * HOUR;
 
   const KINDS = [
@@ -36,6 +36,43 @@
   const kindOf = (id) => KINDS.find((k) => k.id === id) || null;
   const clamp = (v, lo, hi) => Math.min(hi, Math.max(lo, v));
   const num = (v, d) => (typeof v === 'number' && Number.isFinite(v) ? v : d);
+  // 界面偏好留在本设备。坐标是可移动范围的比例，(1, 1) 表示右下角。
+  const BUDDY_LAYOUT_KEY = 'molastria-pet-buddy-layout';
+  const BUDDY_MIN = 0.6, BUDDY_MAX = 4;
+  function buddyLayout(raw) {
+    let o = raw;
+    if (typeof raw === 'string') { try { o = JSON.parse(raw); } catch { o = null; } }
+    return {
+      x: clamp(num(o?.x, 1), 0, 1), y: clamp(num(o?.y, 1), 0, 1),
+      scale: clamp(num(o?.scale, 1), BUDDY_MIN, BUDDY_MAX),
+    };
+  }
+
+  function buddyRect(layout, w, h) {
+    const size = Math.min(64 * layout.scale, w, h);
+    return { x: layout.x * (w - size), y: layout.y * (h - size), size };
+  }
+
+  function moveBuddy(layout, w, h, x, y) {
+    const { size } = buddyRect(layout, w, h);
+    return buddyLayout({
+      x: w > size ? x / (w - size) : layout.x,
+      y: h > size ? y / (h - size) : layout.y,
+      scale: layout.scale,
+    });
+  }
+
+  // 在指针（或两指中点）处缩放，滑杆和按钮则保持相对位置。
+  function zoomBuddy(layout, w, h, scale, anchor) {
+    const next = buddyLayout({ ...layout, scale });
+    const old = buddyRect(layout, w, h);
+    if (!anchor || !old.size || next.scale === layout.scale) return next;
+    const change = old.size - buddyRect(next, w, h).size;
+    return moveBuddy(next, w, h,
+      old.x + change * clamp((anchor.x - old.x) / old.size, 0, 1),
+      old.y + change * clamp((anchor.y - old.y) / old.size, 0, 1));
+  }
+
   /** 本地日期（YYYY-MM-DD）；offset 是分钟（同 Date#getTimezoneOffset），测试里可以固定。 */
   const dayKey = (now, offset = new Date(now).getTimezoneOffset()) => new Date(now - offset * 60e3).toISOString().slice(0, 10);
 
@@ -223,7 +260,7 @@
     return { zh: f[0], en: f[1] };
   }
 
-  const api = { KEY, BUDDY_KEY, KINDS, SNACKS, ACCS, RATE, FLOOR, DAY_XP, XP, PET_GAP, NAME_MAX, FACTS, MOODS, WHY, kindOf, dayKey, cleanName, fresh, parse, advance, levelOf, unlocked, act, mood, rename, setKind, setAcc, daysTogether, line };
+  const api = { KEY, BUDDY_KEY, BUDDY_LAYOUT_KEY, BUDDY_MIN, BUDDY_MAX, buddyLayout, buddyRect, moveBuddy, zoomBuddy, KINDS, SNACKS, ACCS, RATE, FLOOR, DAY_XP, XP, PET_GAP, NAME_MAX, FACTS, MOODS, WHY, kindOf, dayKey, cleanName, fresh, parse, advance, levelOf, unlocked, act, mood, rename, setKind, setAcc, daysTogether, line };
   if (typeof module === 'object' && module.exports) module.exports = api;
   else root.MolAstriaPetCore = api;
 })(typeof window !== 'undefined' ? window : globalThis);
