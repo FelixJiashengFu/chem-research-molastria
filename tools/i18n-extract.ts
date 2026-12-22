@@ -16,6 +16,8 @@ const keys = new Map<string, Set<string>>();
 function add(text: string, from: string, max = 600) {
   const k = norm(decode(text));
   if (!k || !HAN.test(k) || k.length > max) return;
+  // These two SVG glyphs form the Radar logo, not separate interface strings.
+  if (from === "radar/app/radar-web.js" && (k === "雷" || k === "达")) return;
   if ((k.match(/\{\d\}/g) || []).length > 6) return;
   // A key made only of slots and punctuation around one short word is too greedy to be a pattern.
   const literal = k.replace(/\{\d\}/g, "");
@@ -100,6 +102,11 @@ function literals(src: string): Template[] {
   return out;
 }
 function fromJS(src: string, from: string) {
+  if (from === "nav/nav-panels.js") {
+    // Keep the bilingual search index searchable. Only the surrounding labels are interface copy.
+    src = src.replace(/^\s*const KEYWORDS = \{[\s\S]*?^  \};/m, "")
+      .replace(/^\s*(?:keywords|primary|secondary): '[^'\n]*',?\s*$/gm, "");
+  }
   for (const t of literals(src)) {
     // Join with markers, split at tags, then number the slots inside each piece.
     const joined = t.map((c, k) => (k ? "\u0000" : "") + c).join("");

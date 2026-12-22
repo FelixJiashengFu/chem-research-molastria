@@ -9326,12 +9326,6 @@
  "栏目": [
   "shared-nav.js"
  ],
- "更新记录": [
-  "shared-nav.js"
- ],
- "锁区": [
-  "shared-nav.js"
- ],
  "阿斯特赖亚科技（Morning Glory）旗下项目": [
   "shared-nav.js"
  ],
@@ -9339,6 +9333,12 @@
   "shared-nav.js"
  ],
  "品牌说明": [
+  "shared-nav.js"
+ ],
+ "更新记录": [
+  "shared-nav.js"
+ ],
+ "锁区": [
   "shared-nav.js"
  ],
  "课题组": [
@@ -9377,163 +9377,16 @@
  "AI 助手：先在设置里填入 DeepSeek 或 Muse 的 API key": [
   "shared-nav.js"
  ],
- "search 搜索 home 首页 收藏": [
-  "nav/nav-panels.js"
- ],
- "database catalogue 目录": [
-  "nav/nav-panels.js"
- ],
- "openchemindex software 开源软件 化学工具 GitHub GitLab CRAN NMRbox": [
-  "nav/nav-panels.js"
- ],
- "graph 关系 network": [
-  "nav/nav-panels.js"
- ],
- "university 大学 map": [
-  "nav/nav-panels.js"
- ],
- "toronto uoft u of t 多伦多 多大 university acceleration consortium 加速联盟 self-driving lab sdl 自驱实验室 自动化实验 matter lab aspuru-guzik clean energy lab voznyy a3md vector lilienfeld scinet trillium": [
-  "nav/nav-panels.js"
- ],
- "news 新闻 最新 研究进展": [
-  "nav/nav-panels.js"
- ],
- "material 材料 mof 金属有机框架 多孔 porous qubit 量子传感 quantum sensing epr odmr 自旋 spin": [
-  "nav/nav-panels.js"
- ],
- "chat room discuss talk live 聊天 讨论 房间 实时 交流 提问": [
-  "nav/nav-panels.js"
- ],
- "handbook guide beginner getting started intro 手册 入门": [
-  "nav/nav-panels.js"
- ],
- "chemistry 化学 学科 inorganic 无机 organic 有机 physical 物理化学 analytical 分析 structural 结构 computational 计算 coordination 配位 金属有机 organometallic electrochemistry 电化学 polymer 高分子 biochemistry 生物化学 environmental 环境 nuclear 核化学 放射化学 chemical engineering 化工 化学工程 course 课程 大学 beginner getting started intro 入门": [
-  "nav/nav-panels.js"
- ],
- "materials 材料": [
-  "nav/nav-panels.js"
- ],
- "video youtube bilibili course beginner getting started intro 入门": [
-  "nav/nav-panels.js"
- ],
- "python fortran c++ julia code language 编程 语言": [
-  "nav/nav-panels.js"
- ],
- "tutor ai beginner getting started intro 家教 入门": [
-  "nav/nav-panels.js"
- ],
- "me my progress streak dashboard 打卡 进度 我的 学习记录 目标": [
-  "nav/nav-panels.js"
- ],
- "game 游戏 calculator 3d vsepr chirality 手性 miller 密勒 bloch": [
-  "nav/nav-panels.js"
- ],
- "book books shelf bookshelf library textbook reading list bibtex isbn doi 书 书架 书单 教材 图书 读书 藏书": [
-  "nav/nav-panels.js"
- ],
- "pet 宠物 领养 adopt mascot 吉祥物 苞苞 budi 星环 astra tamagotchi 电子宠物": [
-  "nav/nav-panels.js"
- ],
- "quantum 量子": [
-  "nav/nav-panels.js"
- ],
- "nmr 核磁 核磁共振 mri 磁共振 spectroscopy 波谱 谱学 化学位移 chemical shift cosy noesy hsqc mas dnp 超极化 固体核磁 弛豫 nmrium 处理谱图 jcamp bruker fid 相位 积分 峰 解谱 逐步 讲解 walkthrough 结构解析 structure elucidation": [
-  "nav/nav-panels.js"
- ],
- "spectra spectrum gallery 谱图 谱 光谱 波谱 分析方法 仪器分析 红外 ir ftir 拉曼 raman 紫外 uv vis 荧光 质谱 ms gcms gc-ms lcms lc-ms maldi esi 色谱 hplc gc 气相 液相 xrd 衍射 xps xrf 顺磁 epr 穆斯堡尔 热重 tga dsc 循环伏安 cv 阻抗 eis icp 原子吸收 圆二色 同位素 isotope massbank 解谱 冷冻电镜 cryo-em 电镜 sem tem eds 蛋白质核磁 hsqc cosy hmbc 测序 sanger 凝胶电泳 sds-page 氢氘交换 hdx 高分子 polymer 立构 光散射 mals 黏度 超速离心 auc 热迁移 dsf 练习 练习题 practice chmd11 解谱练习": [
-  "nav/nav-panels.js"
- ],
- "thermodynamics statistical mechanics fluid 热力学 统计力学 流体力学 熵 entropy navier stokes lattice boltzmann 格子 kac ising q2r 元胞自动机 phase transition 相变 critical 临界 临界指数 critical exponent renormalization renormalisation 重整化 重整化群 universality 普适性 landau monte carlo 蒙特卡罗 wolff kadanoff wilson cellular automaton landauer 黑洞 black hole": [
-  "nav/nav-panels.js"
- ],
- "optics 光学 光 light wave 波动 干涉 interference 衍射 diffraction 单缝 双缝 slit young 杨氏 光栅 grating 菲涅耳 fresnel 夫琅禾费 fraunhofer 艾里斑 airy 瑞利 rayleigh 布拉格 bragg x射线 xrd 偏振 polarization polarisation 布儒斯特 brewster jones 透镜 lens 像差 aberration 光纤 fiber 傅里叶光学 fourier 阿贝 abbe 相衬 phase contrast 全息 hologram 超分辨 super-resolution 惠更斯 huygens 迈克耳孙 michelson 相干 coherence 薄膜 thin film": [
-  "nav/nav-panels.js"
- ],
- "particle/dance particle-rust dance hive zao deepmd cyclohexane 环己烷 神经网络势 v0.14.0 rust wasm md 粒子 力场 分子动力学 轨迹 构象 石墨烯 graphene": [
-  "nav/nav-panels.js"
- ],
- "particle hive webgpu gpu simulation 粒子 模拟 力场 lennard jones morse tersoff verlet dbscan": [
-  "nav/nav-panels.js"
- ],
- "vision 愿景 essay manhattan 曼哈顿 roadmap 路线图 future": [
-  "nav/nav-panels.js"
- ],
- "meta uma omol25 deepmind alphafold microsoft mattergen nvidia 深势 字节 书生 intern sage 上海人工智能实验室 商汤 sensetime sensenova loop open models": [
-  "nav/nav-panels.js"
- ],
- "company companies industry 企业 公司 产业 startup 初创": [
-  "nav/nav-panels.js"
- ],
- "meta merck emd lg cura schrodinger 薛定谔 orca gaussian xanadu periodic lila cuspai orbital 晶泰 深势 battery 电池 semiconductor 半导体": [
-  "nav/nav-panels.js"
- ],
- "llm language model price 价格": [
-  "nav/nav-panels.js"
- ],
- "ai math 数学 transformer attention 注意力 diffusion 扩散 flow matching 流匹配 score sde 强化学习 rl ppo grpo dpo lora muon adam fisher kl vae 最优传输 sinkhorn 双下降 保形 conformal 因果 等变 神经算子": [
-  "nav/nav-panels.js"
- ],
- "nequip allegro mace e3nn 等变 equivariant 机器学习势 machine learning potential mlip 原子间势 interatomic potential 力场 force field 球谐 spherical harmonics 张量积 tensor product clebsch gordan 图神经网络 gnn 消息传递 message passing 分子动力学 md": [
-  "nav/nav-panels.js"
- ],
- "chemistry machine learning 化学机器学习 ml 指纹 fingerprint ecfp tanimoto chemiscope 结构性质图 structure-property map smiles 高斯过程 gaussian process 贝叶斯优化 bayesian optimization 主动学习 active learning 生成模型 generative 自驱实验室 self-driving lab qsar 骨架划分 scaffold split 数据泄漏 leakage 校准 calibration": [
-  "nav/nav-panels.js"
- ],
- "world model 世界模型 dreamer jepa v-jepa genie sora cosmos 视频生成 video generation 学出来的模拟器 learned simulator gns graphcast 天气 weather 想象 imagination 规划 planning mpc model-based reinforcement learning 强化学习 koopman dmd sindy 马尔可夫态模型 msm 自驱实验室 self-driving lab 代理模型 surrogate": [
-  "nav/nav-panels.js"
- ],
- "uma mace ani aimnet aimnet2 xtb gfn2 sella ts neb irc openmm 蛋白质 分子动力学 molstar mol* 轨迹 dbcata 合金 api compute 计算 过渡态 吸附 声子": [
-  "nav/nav-panels.js"
- ],
- "pyscf orca gaussian xtb nwchem cp2k qchem smiles 3d input 输入 坐标 quacc 流水线 phonopy phonon 声子 热化学 thermochemistry goodvibes rdkit cheminformatics 化学信息学 ir 红外 cclib": [
-  "nav/nav-panels.js"
- ],
- "extract extraction literature paper pdf figure scheme reaction scope table ocr chemeagle agent multi-agent smiles yield 抽取 提取 文献 论文 反应图 底物表 智能体 识别 molnextr ocsr 结构识别": [
-  "nav/nav-panels.js"
- ],
- "workbench ester studio structure xyz cif poscar pdb mol sdf crystal surface slab supercell scan ts irc neb idpp conformer rmsd boltzmann molden orbital homo lumo cube esp hirshfeld fingerprint igm igmh iri nci raman uv tddft convergence slurm pbs batch job cip chirality 工作台 结构 晶体 表面 反应路径 过渡态 构象 轨道 静电势 弱相互作用 拉曼 紫外 批量 作业脚本 手性": [
-  "nav/nav-panels.js"
- ],
- "materials chgnet mace-mp 计算材料实验室 材料": [
-  "nav/nav-panels.js"
- ],
- "paper writing latex manuscript paperorchestra paper orchestra byok api key outline literature review citation bibtex overleaf arxiv peer review referee double blind abstract copilot research studio reproduction math modeling mcm cumcm 写论文 论文写作 投稿 审稿 文献综述 引用核对 摘要 选题 复现 数学建模 美赛 国赛": [
-  "nav/nav-panels.js"
- ],
- "journal submit 投稿": [
-  "nav/nav-panels.js"
- ],
- "desktop download windows mac app 下载": [
-  "nav/nav-panels.js"
- ],
- "materials chgnet mace-mp crystal cif poscar mlip relax relaxation 晶体 弛豫 机器学习势 材料 计算材料": [
-  "nav/nav-panels.js"
- ],
- "cell lattice structure 晶胞 晶格 结构": [
-  "nav/nav-panels.js"
- ],
  "基于 CHGNet 与 MACE-MP 的晶体结构弛豫、CIF / POSCAR 载入与材料计算": [
-  "nav/nav-panels.js"
- ],
- "nmrium fid jcamp bruker 相位 积分 谱图处理": [
   "nav/nav-panels.js"
  ],
  "浏览器内处理真实核磁谱图：FID、相位、积分、找峰与二维谱": [
   "nav/nav-panels.js"
  ],
- "walkthrough 解谱 逐步解谱 结构解析 structure elucidation": [
-  "nav/nav-panels.js"
- ],
  "逐步放大信号与归属表的核磁解谱讲解，支持贴峰表生成": [
   "nav/nav-panels.js"
  ],
- "phonon phonons 声子 晶格振动 dispersion 色散": [
-  "nav/nav-panels.js"
- ],
  "九章声子专馆：晶格动力学、声子色散、热容与中子散射": [
-  "nav/nav-panels.js"
- ],
- "exc history dial 数学史 转盘 exchange correlation": [
   "nav/nav-panels.js"
  ],
  "六语交互转盘：交换关联泛函百年数学史与代表作谱系": [
@@ -9542,13 +9395,7 @@
  "登录、云同步、API key、每周精选订阅与套餐管理": [
   "nav/nav-panels.js"
  ],
- "account login signin sign in sign-in log in auth email code vip sync api key billing 账号 账户 登录 登陆 退出 注册 会员 同步 账单 个人中心": [
-  "nav/nav-panels.js"
- ],
  "Pro 支持者套餐、AI 托管额度、在线模型次数与课题组方案": [
-  "nav/nav-panels.js"
- ],
- "pro pricing plan plans subscribe subscription supporter upgrade lab vip billing membership 订阅 会员 套餐 价格 付费 支持者 升级 课题组": [
   "nav/nav-panels.js"
  ],
  "固定“{0}”到顶栏": [
@@ -10224,8 +10071,9 @@
  "找到 {0} 条匹配结果 · 查看目录 ↓": [
   "app.js"
  ],
- "收藏 {0}": [
-  "app.js"
+ "已显示 {0} / {1} 条": [
+  "app.js",
+  "atlas/app.js"
  ],
  "收藏夹里有 0 条资源": [
   "app.js"
@@ -10242,10 +10090,6 @@
  "找到 {0} 条资源": [
   "app.js"
  ],
- "已显示 {0} / {1} 条": [
-  "app.js",
-  "atlas/app.js"
- ],
  "没有逐字匹配的结果，按相关度列出 {0} 条近似资源": [
   "app.js"
  ],
@@ -10256,6 +10100,9 @@
   "app.js"
  ],
  "找到 {0} 条资源{1}": [
+  "app.js"
+ ],
+ "收藏 {0}": [
   "app.js"
  ],
  "已收藏，保存在当前浏览器": [
@@ -12929,6 +12776,12 @@
   "hub/app.js"
  ],
  "。下方为其真实学科频道与工具入口（原站直达）。": [
+  "hub/app.js"
+ ],
+ "data.js 未提供 CHEMVIS_DATA": [
+  "hub/app.js"
+ ],
+ "无法载入 data.js": [
   "hub/app.js"
  ],
  "data.json 加载失败 HTTP": [
@@ -17873,12 +17726,6 @@
   "radar/app/radar-web.js"
  ],
  "{0} 检索失败：{1}": [
-  "radar/app/radar-web.js"
- ],
- "雷": [
-  "radar/app/radar-web.js"
- ],
- "达": [
   "radar/app/radar-web.js"
  ],
  "{0} 等 {1} 位作者": [
