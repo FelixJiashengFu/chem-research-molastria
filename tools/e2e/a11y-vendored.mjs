@@ -180,7 +180,13 @@ async function testResearchAtlasInteractive(browser, baseUrl) {
           const bar = document.querySelector('nav.ra-bar');
           if (bar) bar.style.paddingTop = '28px';
         });
-        await page.waitForTimeout(150);
+        // ResizeObserver runs during rendering. Wait for the actual offset, even on busy runners.
+        await page.waitForFunction((initial) => {
+          const bar = document.querySelector('nav.ra-bar');
+          const height = bar.getBoundingClientRect().height;
+          const offset = parseFloat(getComputedStyle(document.documentElement).scrollPaddingTop);
+          return height > initial && offset === Math.ceil(height) + 16;
+        }, metrics.barHeight, { timeout: 5000 });
         const grown = await page.evaluate(() => {
           const bar = document.querySelector('nav.ra-bar');
           const barHeight = bar ? bar.getBoundingClientRect().height : 0;
