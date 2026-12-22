@@ -49,9 +49,11 @@ def timeout_s() -> float:
 def session() -> requests.Session:
     global _session
     if _session is None:
-        s = requests.Session()
-        s.headers["User-Agent"] = USER_AGENT
-        _session = s
+        with _lock:
+            if _session is None:
+                s = requests.Session()
+                s.headers["User-Agent"] = USER_AGENT
+                _session = s
     return _session
 
 
