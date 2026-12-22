@@ -1,5 +1,5 @@
 /* 锁区：没买时整页只有一把锁；买了以后的阅读器沿用 ../fundamental-science/fundamental.css 和 ../chemistry/chem.css，这里只加锁页和阅读器多出来的几样。颜色只用 shared-nav.css 的变量。 */
-.vlt-gate{min-height:calc(100vh - 210px);display:flex;flex-direction:column;align-items:center;justify-content:center;gap:18px;padding:48px 16px 56px;text-align:center}
+.vlt-gate{min-height:calc(var(--cr-layout-height,100vh) - 210px);display:flex;flex-direction:column;align-items:center;justify-content:center;gap:18px;padding:48px 16px 56px;text-align:center}
 .vlt-gate[hidden]{display:none}
 .vlt-lock{position:relative;display:grid;place-items:center;--vg-hi:rgb(255 248 224);--vg-mid:rgb(236 208 142);--vg-lo:rgb(204 168 98);--vg-mint:rgb(122 204 172);--vg-key:rgb(30 84 64)}   /* 香槟金配薄荷绿，两种主题都用这一套（写成 rgb，不跟主题翻转） */
 .vlt-lock svg{position:relative;display:block;width:clamp(84px,16vw,120px);height:auto;overflow:visible;filter:drop-shadow(0 10px 20px rgb(150 120 50 / .22));animation:vlt-arrive .8s cubic-bezier(.2,.9,.3,1.2) both,vlt-float 6s ease-in-out .8s infinite}

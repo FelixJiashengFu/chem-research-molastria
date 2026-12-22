@@ -9573,6 +9573,98 @@ check('Particle/Dance: browser worker, parameter sweep, XYZ exchange and standal
   } finally { rmSync(tmp,{recursive:true,force:true}); }
 });
 
+check('zoom: sticky navigation, update sheet, Atlas and pricing dialogs stay in the viewport', async () => {
+  const bounds = async (p, selector) => {
+    const box = p.locator(selector).first();
+    await box.waitFor({ state:'visible' });
+    const rect = await box.evaluate(el => {
+      const b = el.getBoundingClientRect();
+      return [b.left, b.top, innerWidth - b.right, innerHeight - b.bottom];
+    });
+    assert.ok(Math.min(...rect) >= -1, selector + ' viewport margins ' + rect.join(', '));
+  };
+  for (const [zoom,size,width,height] of [[1,1,1280,720],[1.25,1.2,1366,768],[1.5,1.4,1280,720],[1.5,1.2,1024,620]]) {
+    const p = await open({ viewport:{width,height}, reducedMotion:'reduce', initArg:{zoom,size},
+      init: ({zoom,size}) => {
+        localStorage.setItem('molastria-zoom', String(zoom));
+        localStorage.setItem('molastria-text', String(size));
+      } });
+    await go(p, '/manual/index.html?lang=en#p11c-cat17');
+    assert.equal(await p.evaluate(() => +getComputedStyle(document.documentElement).zoom),zoom);
+    await p.evaluate(()=>scrollTo({top:800,behavior:'instant'}));
+    await bounds(p, '#guide-toc');
+    await go(p, '/atlas/index.html?lang=en&updates=1');
+    await bounds(p, '.up-scrim.open .up-sheet');
+    await bounds(p, '.up-scrim.open .up-x');
+    await p.keyboard.press('Escape');
+    await p.waitForSelector('.up-scrim', {state:'hidden'});
+    const nav = await p.evaluate(()=>{
+      const rect = s => document.querySelector(s).getBoundingClientRect();
+      const menu = rect('.cr-menu-btn');
+      return { overlap:menu.width ? menu.right - rect('.cr-tools').left : 0,
+        overflow:document.documentElement.scrollWidth-innerWidth };
+    });
+    assert.ok(nav.overlap<=1 && nav.overflow<=1, 'Atlas reflow: ' + JSON.stringify(nav));
+    await go(p, '/atlas/index.html?lang=en#resources/1');
+    await bounds(p, '#resource-dialog[open]');
+    await p.keyboard.press('Escape');
+    await go(p, '/pro/index.html?lang=en');
+    await p.click('[data-checkout=pro]');
+    await bounds(p, '.checkout[open]');
+    assert.ok(await p.evaluate(()=>document.documentElement.scrollWidth<=innerWidth+1), 'plan grid has no horizontal overflow');
+    await finish(p);
+  }
+});
+
+check('zoom: AI drawer resizes in CSS coordinates and its modal remains reachable', async () => {
+  const p = await open({viewport:{width:1280,height:720},reducedMotion:'reduce',
+    init:()=>localStorage.setItem('molastria-zoom','1.5')});
+  await go(p,'/atlas/index.html');
+  await p.click('#cr-ai');
+  const handle = p.locator('.cai-drawer[data-open=true] .cai-grip');
+  await handle.waitFor();
+  await handle.focus();
+  const width=()=>p.locator('.cai-drawer').evaluate(e=>e.getBoundingClientRect().width);
+  const w=await width();
+  await handle.press('ArrowLeft');
+  assert.ok(Math.abs(await width()-w-60)<=2,'40 CSS pixels scale to 60 viewport pixels');
+  const grip=await handle.boundingBox();
+  await p.mouse.move(grip.x+grip.width/2,grip.y+grip.height/2);
+  await p.mouse.down();
+  await p.mouse.move(410,grip.y+grip.height/2,{steps:4});
+  await p.mouse.up();
+  assert.ok(Math.abs(await width()-870)<3,'drag follows the pointer at 150%');
+  await p.setViewportSize({width:930,height:600});
+  await p.waitForFunction(()=>document.querySelector('.cai-drawer').getBoundingClientRect().left>=119);
+  await p.locator('.cai-drawer [data-act=settings]').first().click();
+  const d = await p.locator('.cai-settings[open]').boundingBox();
+  assert.ok(d.x>=0 && d.y>=0 && d.x+d.width<=931 && d.y+d.height<=601);
+  await finish(p);
+});
+
+check('updates: a failed lazy download does not consume the release announcement', async () => {
+  const p = await open({reducedMotion:'reduce',init:()=>{
+    Object.defineProperty(navigator,'webdriver',{get:()=>false});
+    localStorage.setItem('chemhub-theme','light');
+  }});
+  const url = '**/updates/updates-data.js';
+  let failed = 0;
+  await p.route(url, route => { failed++; return route.abort(); });
+  const request = p.waitForEvent('requestfailed', r => r.url().endsWith('/updates/updates-data.js'));
+  await go(p,'/index.html');
+  await request;
+  const state=()=>p.evaluate(()=>JSON.parse(localStorage.getItem('molastria-updates')));
+  assert.equal(failed,1);
+  const before = await state();
+  assert.ok(!before.pop && !before.seen,'a failed request cannot mark the update as opened');
+  await p.unroute(url);
+  await p.reload({waitUntil:'domcontentloaded'});
+  await p.locator('.up-scrim.open').waitFor({timeout:6000});
+  const after = await state();
+  assert.ok(after.pop && after.pop===after.seen);
+  await finish(p);
+});
+
 // ── run ─────────────────────────────────────────────────────────────────
 let failed = 0;
 const listeners = await startServers({ python: UMA_PY });

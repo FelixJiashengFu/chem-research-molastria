@@ -783,6 +783,7 @@
     const applyZoom = (zoom) => {
       root.style.zoom = zoom === 1 ? '' : String(zoom);
       root.style.setProperty('--cr-interface-zoom', String(zoom));
+      dispatchEvent(new Event('molastria:zoom'));
       displayFrames(e);
       panels?.reclampOverlays();
     };

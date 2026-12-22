@@ -64,7 +64,7 @@ tbody tr:last-child td{border-bottom:0}
 .faq p{margin:8px 0 0;color:var(--ink-2);font-size:14px}
 .pro-foot{display:flex;justify-content:space-between;gap:16px;flex-wrap:wrap;border-top:1px solid var(--line);margin-top:30px;padding-top:16px;font-size:12.5px}
 /* checkout dialog */
-.checkout{border:1px solid var(--line-strong);border-radius:12px;background:var(--surface);color:var(--ink);padding:0;width:min(520px,calc(100vw - 20px));max-height:calc(100vh - 24px)}
+.checkout{border:1px solid var(--line-strong);border-radius:12px;background:var(--surface);color:var(--ink);padding:0;width:min(520px,calc(var(--cr-layout-width,100vw) - 20px));max-height:calc(var(--cr-layout-height,100vh) - 24px)}
 .checkout::backdrop{background:rgb(8 14 11/.55);backdrop-filter:blur(3px)}
 .checkout form{padding:24px 26px 20px;display:grid;gap:12px;position:relative}
 .checkout h2{margin:-6px 0 0;font-size:22px}
@@ -245,3 +245,15 @@ html[lang=en] .funds .feat b{margin-right:.3em}
 .acct .acct-synclist li{margin:0;padding:3px 10px;border:1px solid var(--line);border-radius:99px;font-size:12.5px;color:var(--ink-2);background:color-mix(in srgb,var(--surface-2) 70%,transparent)}
 /* 登录框用宋体（站长 2026-11-22） */
 #acct-login,#acct-login .acct-gbtn,#acct-login input,#acct-login button{font-family:var(--font-serif)}
+
+/* Reflow cards using actual available space under combined UI and text zoom. */
+.pro:has(>.plans){container:pricing / inline-size}
+@container pricing (max-width:950px){
+  .plans{grid-template-columns:repeat(2,minmax(0,1fr))}
+  .plan.featured{transform:none}
+  .plan{min-width:0;overflow-wrap:anywhere}
+}
+@container pricing (max-width:540px){
+  .plans,.download-band{grid-template-columns:minmax(0,1fr)}
+  .pitch{min-height:0}
+}
