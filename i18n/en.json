@@ -7392,5 +7392,16 @@
  "逐篇PDF（压缩包）": "Individual PDFs (ZIP)",
  "页面开着时，自动推荐有新文章会这样提醒你。": "When the page is open, new recommendations will notify you like this.",
  "预印本雷达：{0} 篇新推荐": "PreprintRadar: {0} new recommendation(s)",
- "预印本雷达：测试通知": "PreprintRadar: Test notification"
+ "预印本雷达：测试通知": "PreprintRadar: Test notification",
+ "接入状态按 chemdb-agent 0.4.0 的源码和测试核对（2026-12-22）。本页不联网探测外部端点。": "Integration status was checked against the chemdb-agent 0.4.0 source and tests on 2026-12-22. This page does not probe external services.",
+ "查询晶体、分子和量子化学数据，核对单位、计算方法与来源，再分组导出训练集。": "Search crystal, molecular and quantum chemistry data. Check units, methods and provenance, then export training sets by group.",
+ "13 个工具 · 查询、预检与导出": "13 tools · search, check and export",
+ "检查训练集来源清单": "Inspect a training set manifest",
+ "打开 chemdb-agent 导出的 .manifest.json，查看能量单位、计算方法和许可，或与原始数据文件比对。文件仅在本机读取，单份清单最多 32 MiB。": "Open a .manifest.json file from chemdb-agent to inspect energy units, calculation methods and licenses, or verify the matching data file. Files are read locally. The limit is 32 MiB per manifest.",
+ "按 0.4.0 源码与测试核对 · 2026-12-22": "Checked against the 0.4.0 source and tests · 2026-12-22",
+ "先用 audit_training_set 离线检查重复坐标、能量和理论级别。export_training_set 写出 extxyz 或 ASE 数据库及来源清单，每原子形成能（eV/atom）与总能量（eV）分开保存。": "Run audit_training_set locally to check for duplicate coordinates, energy labels and levels of theory. export_training_set writes extxyz or an ASE database with a provenance manifest. Formation energies (eV/atom) and total energies (eV) are stored separately.",
+ "run_calculation 通过 MolAstria 计算接口，用 UMA、eSEN、AllScAIP、AIMNet2、ANI-2x、xTB 等模型做单点、优化、频率、过渡态、分子动力学或晶体声子计算；get_calculation 取结果，compute_status 看 GPU 在不在线。需要免费的 MOLASTRIA_API_KEY；算力是站长电脑上的 RTX 2080，尽力而为，可能离线。": "Use run_calculation to request single points, optimizations, frequencies, transition states, molecular dynamics or crystal phonons through the MolAstria compute API. Supported models include UMA, eSEN, AllScAIP, AIMNet2, ANI-2x and xTB. Use get_calculation for results and compute_status to check availability. A free MOLASTRIA_API_KEY is required. The owner’s RTX 2080 runs on a best-effort basis and can be offline.",
+ "视图切换": "Switch views",
+ "用 audit_training_set 预检分片，按 theory_key 分组，再用 export_training_set 导出数据和来源清单。": "Check each shard with audit_training_set, group by theory_key, then export data and provenance with export_training_set.",
+ "# 进入解压后的项目目录（需要 Python 3.11–3.13 与 uv） cd chemdb-agent uv sync --locked # 不用 uv 时：python -m venv .venv，激活后 pip install -e . pytest vcrpy # 离线测试：用录好的接口返回，不联网 uv run python -m pytest # 启动 MCP 服务器（供 MCP 客户端通过标准输入输出连接） uv run python -m chemdb_agent.server": "# Enter the extracted directory (requires Python 3.11–3.13 and uv)\ncd chemdb-agent\nuv sync --locked\n# With pip, activate a virtual environment and run pip install -e . pytest vcrpy\n\n# Run offline tests\nuv run python -m pytest\n\n# Start the MCP server over stdio\nuv run python -m chemdb_agent.server"
 }

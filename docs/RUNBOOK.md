@@ -19,6 +19,16 @@ node tools/e2e/live.mjs
 
 `live.mjs` 也核对线上的 `manifest.webmanifest`、图标、`sw.js`（版本号必须已由 CI 写入，不是 `'dev'`）和 `offline.html`。
 
+## 更新 chemdb-agent 下载包
+
+在 agent/chemdb-agent 目录使用 Python 3.11–3.13 和 uv 0.13.13，执行下面的离线回归和依赖审计。
+
+    uv sync --locked
+    uv run --locked python -m pytest -m "not live"
+    uv audit --locked
+
+回到仓库根目录，运行 python3 tools/pack-chemdb-agent.py 和 python3 tools/pack-chemdb-agent.py --check。校验会比较清单文件名与逐文件解压后的内容。浏览器端用 node tools/e2e/run.mjs "agent:" 验证下载入口和本地预检。发布前在 Agent 工程页用实际导出的 .manifest.json 与数据文件比对，换一个文件应提示不匹配。
+
 ## 小伙伴的位置与大小
 
 在小窝领养宠物后，打开复习卡片或讲解手册，按住伙伴拖动。滚轮、双指捏合或气泡里的滑杆可调到 60% 至 400%。键盘聚焦伙伴后，方向键移动，Shift 配合方向键大步移动，加减键缩放，Home 或 0 复位。气泡和「小窝 → 更多」里都能恢复默认位置和大小。小窝中的 3D 形象保留拖动转身和轻点摸摸，镜头倍率单独记忆，范围为 50% 至 250%。

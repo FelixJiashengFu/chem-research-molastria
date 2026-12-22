@@ -7,7 +7,7 @@
 //   node tools/e2e/run.mjs --net    also run a real PreprintRadar search (calls Crossref and DataCite)
 //   E2E_CHROME=/usr/bin/chromium node tools/e2e/run.mjs   use an alternate Chromium binary
 import { spawn, spawnSync } from 'node:child_process';
-import { randomBytes } from 'node:crypto';
+import { createHash, randomBytes } from 'node:crypto';
 import { mkdtempSync, readFileSync, rmSync } from 'node:fs';
 import { tmpdir } from 'node:os';
 import { join } from 'node:path';
@@ -2099,11 +2099,11 @@ check('handbook: old atlas #guide addresses open the same chapter in manual/, th
   await finish(home);
 });
 
-check('agent: the Agent section shows chemdb-agent 0.3.0 as implemented, the integrated counts match the catalogue, the download is the packed source', async () => {
+check('agent: the Agent section shows chemdb-agent 0.4.0 as implemented, the integrated counts match the catalogue, the download is the packed source', async () => {
   const p = await open();
   await go(p, '/atlas/index.html#agent');
   await p.waitForFunction(() => !document.getElementById('view-agent').hidden);
-  assert.match(await text(p, '#view-agent .agent-intro .pill'), /v0\.3\.0/);
+  assert.match(await text(p, '#view-agent .agent-intro .pill'), /v0\.4\.0/);
   // The query tools, QCArchive and export are wired now; only the "not yet covered" row stays pending.
   assert.doesNotMatch(await p.innerText('#view-agent'), /占位|待接线/);
   assert.equal(await p.locator('#view-agent .state.pending').count(), 1);
@@ -2123,6 +2123,26 @@ check('agent: the Agent section shows chemdb-agent 0.3.0 as implemented, the int
   assert.match(await text(p, '#code-content'), /export_training_set/);
   await p.click('[data-code=mcp]');
   assert.match(await text(p, '#code-content'), /chemdb_agent\.server/);
+  await p.click('#am-example');
+  await p.waitForSelector('#am-result:not([hidden])');
+  assert.equal(await p.locator('#am-records li').count(), 8);
+  await p.check('#am-flagged');
+  assert.equal(await p.locator('#am-records li').count(), 2);
+  await p.click('#am-clear');
+  assert.ok(await p.isHidden('#am-result'));
+  const sample = Buffer.from('synthetic data for local verification');
+  const manifest = { file: 'sample.extxyz', format: 'extxyz', n_records: 1, sha256: createHash('sha256').update(sample).digest('hex'),
+    records: [{ record_id: 'sample:LiF', database: 'test', theory_key: 'PBE', level_of_theory: {method:'PBE'},
+      energy_type: 'formation_per_atom', energy_unit: 'eV/atom', energy_field: 'formation_energy_per_atom', license: 'CC0-1.0' }] };
+  await p.setInputFiles('#am-manifest', {name:'sample.manifest.json', mimeType:'application/json', buffer:Buffer.from(JSON.stringify(manifest))});
+  await p.waitForSelector('#am-data', { state: 'attached' });
+  assert.match(await text(p, '#am-result'), /eV\/atom/);
+  const upload = buffer => p.setInputFiles('#am-data', {name:'sample.extxyz',mimeType:'text/plain',buffer});
+  await upload(sample);
+  await p.waitForSelector('#am-match.am-ok');
+  await upload(Buffer.from('mismatch'));
+  await p.waitForSelector('#am-match.am-error');
+  await p.click('#am-clear');
   // The download button serves the zip built by tools/pack-chemdb-agent.py.
   const href = await p.getAttribute('#view-agent a[download]', 'href');
   assert.equal(href, 'downloads/chemdb-agent.zip');
