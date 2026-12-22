@@ -177,6 +177,16 @@ deno run --allow-read --allow-write --allow-env=DEEPSEEK_API_KEY tools/i18n-tran
 - **不统计的：** 桌面版、本地预览、自动化浏览器（测试）、开着 GPC 或 DNT 的浏览器。
 - **看数据：** Cloudflare 控制台 → Web Analytics → molastria.com。和账号页的“增长”对照：多少人来、多少人注册。
 
+## 网状查询与工作台的异步操作
+
+- 网状查询先显示搜索框，再并行加载资源和手册。加载期间输入的文字只用于本地预览，显式提交后才写入查询历史并按原有设置处理未命中词。单文件版通过外层页面保存查询地址。
+- 反应路径和轨道计算各自管理 Worker。IDPP 校验端点，按 128 MiB 的两张端点距离表总预算保护内存。若禁止创建 Worker，则在页面内分段计算。检查收敛状态、最近原子距离和原子对应关系后再使用路径。自动带入 ORCA NEB 需要路径已收敛、首末帧匹配，且至少有三个中间像并与 NEB 像数相同。
+- 更新后运行以下测试。浏览器测试覆盖慢加载、导出、重排、取消、文件回退和单文件版的浏览历史。
+
+    node --test tools/net-test.mjs tools/raf-coalescing-test.mjs tools/workbench-test.mjs
+    node tools/e2e/async-interfaces.mjs
+    node tools/e2e/run.mjs 'network:' 'single-file edition' 'workbench:'
+
 ## 网状查询没找到的词
 
 网状查询把术语表认不出、只能做全文检索的词记在用户自己的浏览器里（`molastria-net-misses`，逻辑在 `public/hub/net-misses.js`，页面上的“没找到的词”）。第一次记下一个词时，浏览器把这个词和全文命中数匿名报给账号服务一次（`POST /net/miss`，表 `net_misses`；访客取消“匿名报给站长”就不报）。服务端只存词、次数和时间，不存 IP 和账号；全站共用一个每小时上限 `NET_MISS_HOURLY`（默认 300，设成 `"0"` 就停收），最多留 3000 个词。

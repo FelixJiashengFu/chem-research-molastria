@@ -108,6 +108,9 @@
     'cif:nocell': ['CIF 要有晶胞。', 'A CIF needs a cell.'],
     'poscar:nocell': ['POSCAR 要有晶胞。', 'A POSCAR needs a cell.'],
     'hirshfeld:fragments': ['Hirshfeld 面要分里外两部分：先选一个片段（查看器里的“选片段”），而且结构里要有别的分子。', 'A Hirshfeld surface needs an inside and an outside: pick a fragment (“Pick fragment” in the viewer) in a structure that has other molecules too.'],
+    'idpp:geometry': ['请使用至少两个原子且坐标有限的结构。', 'Use at least two atoms with finite coordinates.'],
+    'idpp:memory': ['两端距离表超过 128 MiB，请减小体系。', 'The endpoint distance tables exceed 128 MiB. Use a smaller structure.'],
+    'idpp:options': ['请检查像数、迭代次数、弹簧常数和收敛阈值。', 'Check image count, iteration limit, spring constant and convergence tolerance.'],
     'idpp:count': ['两端的原子数不一样。', 'The two ends have different numbers of atoms.'],
     'job:nofiles': ['没有要算的文件。', 'There are no input files.'],
     stopped: ['已停止。', 'Stopped.'],
@@ -760,29 +763,46 @@
   }
 
   // ── Web Worker（格点计算）───────────────────────────────────────────
-  let worker = null, jobId = 0;
-  const jobs = new Map();
-  function runJob(msg, onProgress) {
-    if (!worker) {
-      try { worker = new Worker('wb-worker.js'); } catch (e) { return Promise.reject(e); }
-      worker.onmessage = (ev) => {
-        const d = ev.data || {}, j = jobs.get(d.id);
-        if (!j) return;
-        if (d.type === 'progress') { j.onProgress?.(d.k, d.n); return; }
-        jobs.delete(d.id);
-        if (d.type === 'done') j.resolve(d); else j.reject(new Error(d.message || 'error'));
-      };
-      worker.onerror = (e) => { e.preventDefault?.(); stopJobs('load'); };
+  // Path and grid computations use separate workers. Stopping one must not reject jobs in the other.
+  function workerQueue() {
+    let worker = null, jobId = 0;
+    const jobs = new Map();
+    function stopJobs(why = 'stopped') {
+      worker?.terminate();
+      worker = null;
+      for (const job of jobs.values()) job.reject(new Error(why));
+      jobs.clear();
     }
-    const id = ++jobId;
-    return new Promise((resolve, reject) => { jobs.set(id, { resolve, reject, onProgress }); worker.postMessage({ ...msg, id }); });
+    function runJob(msg, onProgress) {
+      if (!worker) {
+        let next;
+        try { next = new Worker('wb-worker.js'); } catch { return Promise.reject(new Error('load')); }
+        worker = next;
+        next.onmessage = (ev) => {
+          if (worker !== next) return;
+          const d = ev.data || {}, job = jobs.get(d.id);
+          if (!job) return;
+          if (d.type === 'progress') { job.onProgress?.(d.k, d.n); return; }
+          jobs.delete(d.id);
+          if (d.type === 'done') job.resolve(d);
+          else job.reject(new Error(d.message || 'error'));
+        };
+        next.onerror = (e) => {
+          e.preventDefault?.();
+          if (worker === next) stopJobs('load');
+        };
+        next.onmessageerror = () => { if (worker === next) stopJobs('message'); };
+      }
+      const id = ++jobId;
+      return new Promise((resolve, reject) => {
+        jobs.set(id, { resolve, reject, onProgress });
+        try { worker.postMessage({ ...msg, id }); }
+        catch (e) { jobs.delete(id); reject(e); }
+      });
+    }
+    return { runJob, stopJobs };
   }
-  function stopJobs(why = 'stopped') {
-    if (worker) worker.terminate();
-    worker = null;
-    for (const j of jobs.values()) j.reject(new Error(why));
-    jobs.clear();
-  }
+  const { runJob, stopJobs } = workerQueue();
   /** 一条进度条。set(k, n)；done() 收起。 */
   function progress() {
     const bar = h('i'), el = h('div', { class: 'wb-prog', hidden: true }, bar);
@@ -914,7 +934,7 @@ H 2.030342 1.005280 0.709193`) },
   const panels = h('div', { class: 'wb-panels' });
   const ctx = {
     h, L, en, ico, btn, field, sel, numIn, check, card, pre, val, status, fmt, pct, download, copyText, fileBox, filesView, errText, safeName, csv,
-    WB, C, F, S, on, emit, current, setFrames, setFrame, edited, use, view, plot, levels, runJob, stopJobs, progress, readAny, smilesTo3D, electrons, xyzOf, formula, fromBohr,
+    WB, C, F, S, on, emit, current, setFrames, setFrame, edited, use, view, plot, levels, runJob, stopJobs, workerQueue, progress, readAny, smilesTo3D, electrons, xyzOf, formula, fromBohr,
     show: (id) => show(id, true),
   };
   function show(id, push) {

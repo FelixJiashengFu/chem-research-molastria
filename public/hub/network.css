@@ -95,6 +95,8 @@
 .net-trail button{font:inherit;color:var(--accent-text);background:none;border:0;padding:2px 4px;cursor:pointer;text-decoration:underline}
 .net-trail b{color:var(--ink)}
 .net-focus{padding-bottom:12px;border-bottom:1px solid var(--line);margin-bottom:12px}
+.net-results-panel [hidden]{display:none}
+#netRetry{margin-bottom:12px}
 .net-focus h2{margin:4px 0 6px;font-size:22px;line-height:1.35;overflow-wrap:anywhere}
 .focus-kind{display:inline-block;font-size:11.5px;font-weight:700;letter-spacing:.5px;color:#fff;background:#5f6d63;border-radius:3px;padding:2px 8px}
 .focus-kind.k-software,.focus-kind.k-database{background:#2f6f3d}.focus-kind.k-name{background:#22736a}.focus-kind.k-concept,.focus-kind.k-topic{background:#7a62b8}

@@ -2456,6 +2456,7 @@
   "hub/network.html",
   "about/index.html",
   "shared-nav.js",
+  "hub/network.js",
   "tools/build-seo.ts"
  ],
  "最新论文": [
@@ -2727,7 +2728,8 @@
   "hub/network.html"
  ],
  "正在加载真实数据…": [
-  "hub/network.html"
+  "hub/network.html",
+  "hub/network.js"
  ],
  "加载更多结果": [
   "hub/network.html"
@@ -9709,7 +9711,8 @@
   "nav/nav-desktop-updater.js"
  ],
  "重试": [
-  "nav/nav-desktop-updater.js"
+  "nav/nav-desktop-updater.js",
+  "hub/network.js"
  ],
  "安装包签名校验失败": [
   "nav/nav-desktop-updater.js"
@@ -10004,6 +10007,7 @@
  ],
  "无法载入 {0}": [
   "app.js",
+  "hub/network.js",
   "ai/ai.js"
  ],
  "未能载入完整目录": [
@@ -12827,6 +12831,12 @@
  "锂电池 电解液": [
   "hub/network.js"
  ],
+ "缺少合并资源数据，请完整解压压缩包后打开": [
+  "hub/network.js"
+ ],
+ "缺少讲解手册数据，请完整解压压缩包后打开": [
+  "hub/network.js"
+ ],
  "单击：在右侧列表中定位": [
   "hub/network.js"
  ],
@@ -12993,9 +13003,6 @@
  "以「{0}」为中心": [
   "hub/network.js"
  ],
- "网状查询 · MolAstria": [
-  "hub/network.js"
- ],
  "搜索「{0}」": [
   "hub/network.js"
  ],
@@ -13027,13 +13034,13 @@
   "hub/network.js",
   "websearch/web.js"
  ],
- "缺少合并资源数据，请完整解压压缩包后打开": [
-  "hub/network.js"
- ],
  "数据生成：{0} · 每周四自动更新": [
   "hub/network.js"
  ],
- "。请完整解压所有文件，再重新打开本页。": [
+ "。请检查网络或解压后的文件，再重试。": [
+  "hub/network.js"
+ ],
+ "数据加载失败": [
   "hub/network.js"
  ],
  "同时兼顾抗氧化、抗还原与适中的 Li⁺ 结合能": [

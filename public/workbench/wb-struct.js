@@ -970,65 +970,196 @@
    * A、B：等长、同序的原子；返回 { frames: [[atom]]（含两端）, iterations, fmax, minDist: 每帧最近的两原子距离 }。
    */
   function idpp(A, B, opts = {}) {
+    // Without a clock the solver never yields. Keep the original synchronous API in the worker.
+    return solveIdpp(A, B, opts, null).next().value;
+  }
+  /** Local files and restrictive WebViews can block worker creation. Use the same solver in
+      short slices there, retaining its buffers and cancellation points between event-loop turns. */
+  async function idppInSlices(A, B, opts = {}) {
+    let deadline;
+    const solver = solveIdpp(A, B, opts, () => performance.now() >= deadline);
+    for (;;) {
+      if (opts.cancelled?.()) throw new Error('stopped');
+      deadline = performance.now() + 8;
+      const step = solver.next();
+      if (step.done) return step.value;
+      if (typeof scheduler !== 'undefined' && scheduler.yield) await scheduler.yield();
+      else await new Promise((resume) => setTimeout(resume, 0));
+    }
+  }
+  // Fixed-arity, scaled Euclidean norm for the hot pair loop. Carry the rounding
+  // error of the first sum into the third term, as in the reference Math.hypot.
+  function norm3(x, y, z) {
+    const m = Math.max(Math.abs(x), Math.abs(y), Math.abs(z));
+    if (m === 0) return 0;
+    const a = x / m, b = y / m, c = z / m;
+    const aa = a * a, bb = b * b;
+    const sum = aa + bb, error = (sum - aa) - bb;
+    return Math.sqrt(sum + (c * c - error)) * m;
+  }
+  function* solveIdpp(A, B, opts, pause) {
     const n = A.length;
     if (n !== B.length) throw new Error('idpp:count');
     const nim = Math.max(1, Math.min(30, Math.round(opts.images ?? 8)));
     const steps = opts.steps ?? 1500, kspring = opts.k ?? 1.0, tol = opts.fmax ?? 5e-3, maxMove = 0.05;
-    const pa = A.map(P), pb = superpose(pa, B.map(P)).apply(B.map(P)); // 先把 B 叠到 A 上，去掉整体转动
-    const dA = [], dB = [];
-    for (let i = 0; i < n; i++) for (let j = i + 1; j < n; j++) { dA.push(norm(sub(pa[i], pa[j]))); dB.push(norm(sub(pb[i], pb[j]))); }
-    const imgs = [];
-    for (let k = 0; k <= nim + 1; k++) { const t = k / (nim + 1); imgs.push(pa.map((p, i) => add(mul(p, 1 - t), mul(pb[i], t)))); }
-    const grad = (X, t) => { // ∂S/∂r
-      const g = X.map(() => [0, 0, 0]);
-      let q = 0;
-      for (let i = 0; i < n; i++) for (let j = i + 1; j < n; j++, q++) {
-        const target = dA[q] * (1 - t) + dB[q] * t;
-        const r = sub(X[i], X[j]), d = Math.max(norm(r), 0.1);
-        // S_ij = (target − d)² d⁻⁴ ;  dS/dd = −2(target − d) d⁻⁴ − 4 (target − d)² d⁻⁵
-        const dS = -2 * (target - d) / d ** 4 - 4 * (target - d) ** 2 / d ** 5;
-        const v = mul(r, dS / d);
-        g[i] = add(g[i], v); g[j] = sub(g[j], v);
+    const onProgress = typeof opts.onProgress === 'function' ? opts.onProgress : null;
+    const nPairs = (n * (n - 1)) / 2;
+    if (nPairs * 2 * Float64Array.BYTES_PER_ELEMENT > 128 * 1024 * 1024) throw new Error('idpp:memory');
+    if (n < 2 || !A.every(valid) || !B.every(valid)) throw new Error('idpp:geometry');
+    function valid(a) { return a && Number.isFinite(a.x) && Number.isFinite(a.y) && Number.isFinite(a.z); }
+    if (!Number.isFinite(nim) || !Number.isSafeInteger(steps) || steps < 1 ||
+        !Number.isFinite(kspring) || !Number.isFinite(tol) || kspring < 0 || tol < 0) throw new Error('idpp:options');
+    const pa = A.map(P), pb0 = B.map(P), pb = superpose(pa, pb0).apply(pb0); // 先把 B 叠到 A 上，去掉整体转动
+    const dA = new Float64Array(nPairs), dB = new Float64Array(nPairs);
+    for (let i = 0, q = 0; i < n; i++) {
+      if (pause && !(i % 16) && pause()) yield;
+      const ax = pa[i][0], ay = pa[i][1], az = pa[i][2];
+      const bx = pb[i][0], by = pb[i][1], bz = pb[i][2];
+      for (let j = i + 1; j < n; j++, q++) {
+        dA[q] = Math.hypot(ax - pa[j][0], ay - pa[j][1], az - pa[j][2]);
+        dB[q] = Math.hypot(bx - pb[j][0], by - pb[j][1], bz - pb[j][2]);
       }
-      return g;
-    };
-    let it = 0, fmax = Infinity;
-    const vel = imgs.map((X) => X.map(() => [0, 0, 0]));
+    }
+    const nImgTotal = nim + 2, n3 = n * 3;
+    const coords = new Float64Array(nImgTotal * n3);
+    for (let k = 0; k < nImgTotal; k++) {
+      const t = k / (nim + 1), omt = 1 - t, off = k * n3;
+      for (let i = 0; i < n; i++) {
+        const i3 = off + i * 3;
+        coords[i3] = pa[i][0] * omt + pb[i][0] * t;
+        coords[i3 + 1] = pa[i][1] * omt + pb[i][1] * t;
+        coords[i3 + 2] = pa[i][2] * omt + pb[i][2] * t;
+      }
+    }
+    const gradBuf = new Float64Array(n3);
+    const tauBuf = new Float64Array(n3);
+    const forces = new Float64Array(nim * n3);
+    const vel = new Float64Array(nim * n3);
+    let it = 0, fmax = Infinity, linearMin = Infinity;
     for (; it < steps; it++) {
+      if (onProgress && it % 25 === 0) onProgress(it, steps);
       fmax = 0;
-      const forces = [];
       for (let k = 1; k <= nim; k++) {
-        const t = k / (nim + 1);
-        const g = grad(imgs[k], t);
-        let tau = imgs[k + 1].map((p, i) => sub(p, imgs[k - 1][i]));
-        const tn = Math.sqrt(tau.reduce((s, v) => s + dot(v, v), 0)) || 1;
-        tau = tau.map((v) => mul(v, 1 / tn));
-        const fdot = -g.reduce((s, v, i) => s + dot(v, tau[i]), 0);
-        const dn = Math.sqrt(imgs[k + 1].reduce((s, p, i) => s + dot(sub(p, imgs[k][i]), sub(p, imgs[k][i])), 0));
-        const dp = Math.sqrt(imgs[k].reduce((s, p, i) => s + dot(sub(p, imgs[k - 1][i]), sub(p, imgs[k - 1][i])), 0));
-        const fs = kspring * (dn - dp);
-        const F = g.map((v, i) => add(sub(mul(v, -1), mul(tau[i], fdot)), mul(tau[i], fs)));
-        for (const v of F) fmax = Math.max(fmax, norm(v));
-        forces.push(F);
+        const t = k / (nim + 1), omt = 1 - t;
+        const off = k * n3, prevOff = (k - 1) * n3, nextOff = (k + 1) * n3, fOff = (k - 1) * n3;
+        gradBuf.fill(0);
+        // ∂S/∂r：S_ij = (target − d)² d⁻⁴ ; dS/dd = −2(target − d) d⁻⁴ − 4(target − d)² d⁻⁵
+        let q = 0;
+        for (let i = 0; i < n; i++) {
+          if (pause && !(i % 16) && pause()) yield;
+          const i3 = i * 3;
+          const xi = coords[off + i3], yi = coords[off + i3 + 1], zi = coords[off + i3 + 2];
+          let gix = gradBuf[i3], giy = gradBuf[i3 + 1], giz = gradBuf[i3 + 2];
+          for (let j = i + 1; j < n; j++, q++) {
+            const j3 = j * 3;
+            const dx = xi - coords[off + j3];
+            const dy = yi - coords[off + j3 + 1];
+            const dz = zi - coords[off + j3 + 2];
+            // Preserve the reference norm and powers. Small rounding changes here accumulate
+            // over many quick-min steps on paths with a large rotation.
+            const dist = norm3(dx, dy, dz);
+            if (it === 0 && dist < linearMin) linearMin = dist;
+            const d = dist > 0.1 ? dist : 0.1;
+            const target = dA[q] * omt + dB[q] * t;
+            const diff = target - d;
+            const dS = -2 * diff / d ** 4 - 4 * diff ** 2 / d ** 5;
+            const scale = dS / d;
+            const vx = dx * scale, vy = dy * scale, vz = dz * scale;
+            gix += vx; giy += vy; giz += vz;
+            gradBuf[j3] -= vx; gradBuf[j3 + 1] -= vy; gradBuf[j3 + 2] -= vz;
+          }
+          gradBuf[i3] = gix; gradBuf[i3 + 1] = giy; gradBuf[i3 + 2] = giz;
+        }
+        let tauSq = 0, dnSq = 0, dpSq = 0;
+        for (let i = 0; i < n; i++) {
+          const i3 = i * 3;
+          const cx = coords[off + i3], cy = coords[off + i3 + 1], cz = coords[off + i3 + 2];
+          const nx = coords[nextOff + i3], ny = coords[nextOff + i3 + 1], nz = coords[nextOff + i3 + 2];
+          const px = coords[prevOff + i3], py = coords[prevOff + i3 + 1], pz = coords[prevOff + i3 + 2];
+          const tx = nx - px, ty = ny - py, tz = nz - pz;
+          tauBuf[i3] = tx; tauBuf[i3 + 1] = ty; tauBuf[i3 + 2] = tz;
+          tauSq += tx * tx + ty * ty + tz * tz;
+          const dnx = nx - cx, dny = ny - cy, dnz = nz - cz;
+          dnSq += dnx * dnx + dny * dny + dnz * dnz;
+          const dpx = cx - px, dpy = cy - py, dpz = cz - pz;
+          dpSq += dpx * dpx + dpy * dpy + dpz * dpz;
+        }
+        const invTn = 1 / (Math.sqrt(tauSq) || 1);
+        let fdot = 0;
+        for (let i = 0; i < n; i++) {
+          const i3 = i * 3;
+          const tx = tauBuf[i3] * invTn, ty = tauBuf[i3 + 1] * invTn, tz = tauBuf[i3 + 2] * invTn;
+          tauBuf[i3] = tx; tauBuf[i3 + 1] = ty; tauBuf[i3 + 2] = tz;
+          fdot += gradBuf[i3] * tx + gradBuf[i3 + 1] * ty + gradBuf[i3 + 2] * tz;
+        }
+        fdot = -fdot;
+        const fs = kspring * (Math.sqrt(dnSq) - Math.sqrt(dpSq));
+        for (let i = 0; i < n; i++) {
+          const i3 = i * 3;
+          const fx = (-gradBuf[i3] - tauBuf[i3] * fdot) + tauBuf[i3] * fs;
+          const fy = (-gradBuf[i3 + 1] - tauBuf[i3 + 1] * fdot) + tauBuf[i3 + 1] * fs;
+          const fz = (-gradBuf[i3 + 2] - tauBuf[i3 + 2] * fdot) + tauBuf[i3 + 2] * fs;
+          forces[fOff + i3] = fx; forces[fOff + i3 + 1] = fy; forces[fOff + i3 + 2] = fz;
+          const fn = norm3(fx, fy, fz);
+          if (fn > fmax) fmax = fn;
+        }
       }
+      if (!Number.isFinite(fmax)) throw new Error('idpp:geometry');
       if (fmax < tol) break;
       // 简单的速度投影步进（quick-min），每步位移不超过 0.05 Å
       for (let k = 1; k <= nim; k++) {
-        const F = forces[k - 1], V = vel[k];
-        const vf = V.reduce((s, v, i) => s + dot(v, F[i]), 0), ff = F.reduce((s, v) => s + dot(v, v), 0) || 1;
-        for (let i = 0; i < n; i++) V[i] = vf > 0 ? mul(F[i], vf / ff) : [0, 0, 0];
+        const off = k * n3, fOff = (k - 1) * n3;
+        let vf = 0, ff = 0;
         for (let i = 0; i < n; i++) {
-          V[i] = add(V[i], mul(F[i], 0.02));
-          let step = mul(V[i], 0.1);
-          const s = norm(step);
-          if (s > maxMove) step = mul(step, maxMove / s);
-          imgs[k][i] = add(imgs[k][i], step);
+          const i3 = i * 3;
+          const fx = forces[fOff + i3], fy = forces[fOff + i3 + 1], fz = forces[fOff + i3 + 2];
+          vf += vel[fOff + i3] * fx + vel[fOff + i3 + 1] * fy + vel[fOff + i3 + 2] * fz;
+          ff += fx * fx + fy * fy + fz * fz;
+        }
+        const proj = vf > 0 ? vf / (ff || 1) : 0;
+        for (let i = 0; i < n; i++) {
+          const i3 = i * 3;
+          const fx = forces[fOff + i3], fy = forces[fOff + i3 + 1], fz = forces[fOff + i3 + 2];
+          const vx = (vf > 0 ? fx * proj : 0) + fx * 0.02;
+          const vy = (vf > 0 ? fy * proj : 0) + fy * 0.02;
+          const vz = (vf > 0 ? fz * proj : 0) + fz * 0.02;
+          vel[fOff + i3] = vx; vel[fOff + i3 + 1] = vy; vel[fOff + i3 + 2] = vz;
+          let sx = vx * 0.1, sy = vy * 0.1, sz = vz * 0.1;
+          const s = norm3(sx, sy, sz);
+          if (s > maxMove) {
+            const sc = maxMove / s;
+            sx *= sc; sy *= sc; sz *= sc;
+          }
+          coords[off + i3] += sx; coords[off + i3 + 1] += sy; coords[off + i3 + 2] += sz;
         }
       }
     }
-    const minDist = imgs.map((X) => { let m = Infinity; for (let i = 0; i < n; i++) for (let j = i + 1; j < n; j++) m = Math.min(m, norm(sub(X[i], X[j]))); return m; });
-    const frames = imgs.map((X) => X.map((p, i) => atom(A[i].el, ...p)));
-    return { frames, iterations: it, fmax, minDist };
+    const minDist = new Array(nImgTotal);
+    const frames = new Array(nImgTotal);
+    for (let k = 0; k < nImgTotal; k++) {
+      const off = k * n3;
+      let m = Infinity;
+      for (let i = 0; i < n; i++) {
+        if (pause && !(i % 16) && pause()) yield;
+        const i3 = off + i * 3;
+        const xi = coords[i3], yi = coords[i3 + 1], zi = coords[i3 + 2];
+        for (let j = i + 1; j < n; j++) {
+          const j3 = off + j * 3;
+          const d = Math.hypot(xi - coords[j3], yi - coords[j3 + 1], zi - coords[j3 + 2]);
+          if (d < m) m = d;
+        }
+      }
+      minDist[k] = m;
+      const frame = new Array(n);
+      for (let i = 0; i < n; i++) {
+        const i3 = off + i * 3;
+        frame[i] = atom(A[i].el, coords[i3], coords[i3 + 1], coords[i3 + 2]);
+      }
+      frames[k] = frame;
+    }
+    if (!minDist.every(Number.isFinite) || !Number.isFinite(linearMin)) throw new Error('idpp:geometry');
+    return { frames, iterations: it, fmax, minDist, converged: it < steps,
+      linearMin: Math.min(linearMin, minDist[0], minDist[nImgTotal - 1]) };
   }
   /** 同样的端点，纯线性插值（对照用）。 */
   function linearPath(A, B, images = 8) {
@@ -1211,7 +1342,7 @@
     SYMBOLS, ZOF, BOHR, HARTREE_KCAL, HARTREE_EV, HARTREE_KJ, COV, VDW, cov, vdw, element, FORMATS, EXT,
     cellFromParams, cellParams, inv3, fracToCart, cartToFrac, bonds, fragments,
     detectFormat, commentEnergy, parseAny, cdxmlToMol, symop, write, writeXyz, writePdb, writeMol, writeCif, writePoscar, writeGjf, packProjectFrames, unpackProjectFrames,
-    PRESETS, crystal, supercell, slab, distance, angle, dihedral, measure, measurementCsv, centroid, superpose, rmsdOf, hungarian, eigSym3, mapAtoms, idpp, linearPath,
+    PRESETS, crystal, supercell, slab, distance, angle, dihedral, measure, measurementCsv, centroid, superpose, rmsdOf, hungarian, eigSym3, mapAtoms, idpp, idppInSlices, linearPath,
     boltzmann, clusterConformers, toKcal, VALENCE, bondOrders, molBlock, cipLabels,
   };
   if (typeof module === 'object' && module.exports) module.exports = pure;

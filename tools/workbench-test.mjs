@@ -583,6 +583,186 @@ test('plot() 与 levels() 具备键盘导航、ARIA 语义、焦点保持与高�
   assert.match(css, /\.wb-levels g\.lv-item:focus-visible \.lv-focus\{stroke:var\(--gold\)/);
 });
 
+test('IDPP：typed-array 实现与基线数值等价（1e-12）、边界校验、onProgress、wb-worker 派发与性能预算', async () => {
+  // 参考基线实现（重构前的逐向量写法，用于验证精确数值等价）
+  const sub = (a, b) => [a[0] - b[0], a[1] - b[1], a[2] - b[2]];
+  const add = (a, b) => [a[0] + b[0], a[1] + b[1], a[2] + b[2]];
+  const mul = (a, s) => [a[0] * s, a[1] * s, a[2] * s];
+  const dot = (a, b) => a[0] * b[0] + a[1] * b[1] + a[2] * b[2];
+  const norm = (a) => Math.hypot(a[0], a[1], a[2]);
+  const P = (a) => [a.x, a.y, a.z];
+  function baselineIdpp(A, B, opts = {}) {
+    const n = A.length;
+    const nim = Math.max(1, Math.min(30, Math.round(opts.images ?? 8)));
+    const steps = opts.steps ?? 1500, kspring = opts.k ?? 1.0, tol = opts.fmax ?? 5e-3, maxMove = 0.05;
+    const pa = A.map(P), pb = WB.superpose(pa, B.map(P)).apply(B.map(P));
+    const dA = [], dB = [];
+    for (let i = 0; i < n; i++) for (let j = i + 1; j < n; j++) { dA.push(norm(sub(pa[i], pa[j]))); dB.push(norm(sub(pb[i], pb[j]))); }
+    const imgs = [];
+    for (let k = 0; k <= nim + 1; k++) { const t = k / (nim + 1); imgs.push(pa.map((p, i) => add(mul(p, 1 - t), mul(pb[i], t)))); }
+    const grad = (X, t) => {
+      const g = X.map(() => [0, 0, 0]);
+      let q = 0;
+      for (let i = 0; i < n; i++) for (let j = i + 1; j < n; j++, q++) {
+        const target = dA[q] * (1 - t) + dB[q] * t;
+        const r = sub(X[i], X[j]), d = Math.max(norm(r), 0.1);
+        const dS = -2 * (target - d) / d ** 4 - 4 * (target - d) ** 2 / d ** 5;
+        const v = mul(r, dS / d);
+        g[i] = add(g[i], v); g[j] = sub(g[j], v);
+      }
+      return g;
+    };
+    let it = 0, fmax = Infinity;
+    const vel = imgs.map((X) => X.map(() => [0, 0, 0]));
+    for (; it < steps; it++) {
+      fmax = 0;
+      const forces = [];
+      for (let k = 1; k <= nim; k++) {
+        const t = k / (nim + 1);
+        const g = grad(imgs[k], t);
+        let tau = imgs[k + 1].map((p, i) => sub(p, imgs[k - 1][i]));
+        const tn = Math.sqrt(tau.reduce((s, v) => s + dot(v, v), 0)) || 1;
+        tau = tau.map((v) => mul(v, 1 / tn));
+        const fdot = -g.reduce((s, v, i) => s + dot(v, tau[i]), 0);
+        const dn = Math.sqrt(imgs[k + 1].reduce((s, p, i) => s + dot(sub(p, imgs[k][i]), sub(p, imgs[k][i])), 0));
+        const dp = Math.sqrt(imgs[k].reduce((s, p, i) => s + dot(sub(p, imgs[k - 1][i]), sub(p, imgs[k - 1][i])), 0));
+        const fs = kspring * (dn - dp);
+        const F = g.map((v, i) => add(sub(mul(v, -1), mul(tau[i], fdot)), mul(tau[i], fs)));
+        for (const v of F) fmax = Math.max(fmax, norm(v));
+        forces.push(F);
+      }
+      if (fmax < tol) break;
+      for (let k = 1; k <= nim; k++) {
+        const F = forces[k - 1], V = vel[k];
+        const vf = V.reduce((s, v, i) => s + dot(v, F[i]), 0), ff = F.reduce((s, v) => s + dot(v, v), 0) || 1;
+        for (let i = 0; i < n; i++) V[i] = vf > 0 ? mul(F[i], vf / ff) : [0, 0, 0];
+        for (let i = 0; i < n; i++) {
+          V[i] = add(V[i], mul(F[i], 0.02));
+          let step = mul(V[i], 0.1);
+          const s = norm(step);
+          if (s > maxMove) step = mul(step, maxMove / s);
+          imgs[k][i] = add(imgs[k][i], step);
+        }
+      }
+    }
+    const minDist = imgs.map((X) => { let m = Infinity; for (let i = 0; i < n; i++) for (let j = i + 1; j < n; j++) m = Math.min(m, norm(sub(X[i], X[j]))); return m; });
+    const frames = imgs.map((X) => X.map((p, i) => ({ el: A[i].el, x: p[0], y: p[1], z: p[2] })));
+    return { frames, iterations: it, fmax, minDist };
+  }
+
+  function makeRotated(n, deg) {
+    const A = [];
+    const half = Math.floor(n / 2);
+    for (let i = 0; i < n; i++) {
+      const el = i % 3 === 0 ? 'C' : 'H';
+      const back = Math.floor(i / 3), s = i % 3;
+      const x = back * 1.25 + (s === 1 ? 0.3 : s === 2 ? -0.3 : 0);
+      const y = (back % 2 === 0 ? 0.45 : -0.45) + (s === 1 ? 0.95 : s === 2 ? -0.85 : 0);
+      const z = (s === 1 ? 0.6 : s === 2 ? -0.6 : 0) + 0.12 * Math.sin(i);
+      A.push({ el, x, y, z });
+    }
+    const th = (deg * Math.PI) / 180, c = Math.cos(th), sn = Math.sin(th);
+    const B = A.map((a, i) => (i < half ? { ...a } : { el: a.el, x: a.x, y: c * a.y - sn * a.z, z: sn * a.y + c * a.z }));
+    return { A, B };
+  }
+
+  const assertEquiv = (label, got, want) => {
+    assert.equal(got.iterations, want.iterations, `${label} iterations`);
+    close(got.fmax, want.fmax, 1e-12, `${label} fmax`);
+    assert.equal(got.minDist.length, want.minDist.length, `${label} minDist length`);
+    want.minDist.forEach((d, k) => close(got.minDist[k], d, 1e-12, `${label} minDist[${k}]`));
+    assert.equal(got.frames.length, want.frames.length, `${label} frames length`);
+    want.frames.forEach((fr, k) => {
+      assert.equal(got.frames[k].length, fr.length, `${label} frame ${k} length`);
+      fr.forEach((a, i) => {
+        assert.equal(got.frames[k][i].el, a.el, `${label} frame ${k} atom ${i} el`);
+        for (const c of ['x', 'y', 'z']) close(got.frames[k][i][c], a[c], 1e-12, `${label} frame ${k} atom ${i} ${c}`);
+      });
+    });
+  };
+
+  // 1. 数值等价：氨翻转、20 原子旋转、40 原子旋转
+  const nh3A = [{ el: 'N', x: 0, y: 0, z: 0.38 }, { el: 'H', x: 0.94, y: 0, z: 0.03 }, { el: 'H', x: -0.47, y: 0.814, z: 0.03 }, { el: 'H', x: -0.47, y: -0.814, z: 0.03 }];
+  const nh3B = nh3A.map((p) => ({ ...p, z: -p.z }));
+  assertEquiv('nh3', WB.idpp(nh3A, nh3B, { images: 7 }), baselineIdpp(nh3A, nh3B, { images: 7 }));
+  // Large turns amplify tiny changes to norms and powers in the pair force.
+  for (const [n, deg] of [[20, 60], [40, 60], [20, 150], [40, 150]]) {
+    const { A, B } = makeRotated(n, deg);
+    const path = WB.idpp(A, B, { images: 8 });
+    assertEquiv(`rot-${n}-${deg}`, path, baselineIdpp(A, B, { images: 8 }));
+    assert.equal(path.converged, path.iterations < 1500);
+    const min = Math.min(...WB.linearPath(A, B, 8).map((X) => Math.min(...X.flatMap((a, i) =>
+      X.slice(i + 1).map((b) => Math.hypot(a.x - b.x, a.y - b.y, a.z - b.z))))));
+    close(path.linearMin, min, 1e-12, 'linear reference');
+    if (n === 40 && deg === 150) {
+      const sliced = await WB.idppInSlices(A, B, { images: 8 });
+      assertEquiv('cooperative fallback', sliced, path);
+      let cancelled = false;
+      const running = WB.idppInSlices(A, B, { images: 8, cancelled: () => cancelled, onProgress: () => { cancelled = true; } });
+      await assert.rejects(running, /stopped/);
+    }
+  }
+
+  // 2. idpp:count 校验与 images 钳制（1 到 30）
+  assert.throws(() => WB.idpp(nh3A, nh3B.slice(1)), /^Error: idpp:count$/);
+  assert.equal(WB.idpp(nh3A, nh3B, { images: 0 }).frames.length, 3);
+  assert.equal(WB.idpp(nh3A, nh3B, { images: 50 }).frames.length, 32);
+  assert.equal(WB.idpp(nh3A, nh3B, { steps: 1 }).converged, false);
+  assert.throws(() => WB.idpp([], []), /idpp:geometry/);
+  assert.throws(() => WB.idpp(nh3A, nh3B.map((a) => ({ ...a, z: NaN }))), /idpp:geometry/);
+  assert.throws(() => WB.idpp(nh3A, nh3B, { steps: Infinity }), /idpp:options/);
+  assert.throws(() => WB.idpp(nh3A, nh3B, { images: NaN }), /idpp:options/);
+  assert.throws(() => WB.idpp(new Array(5000), new Array(5000)), /idpp:memory/);
+
+  // 3. onProgress 回调按节流步长触发
+  const progCalls = [];
+  const rProg = WB.idpp(nh3A, nh3B, { images: 7, onProgress: (step, maxSteps) => progCalls.push([step, maxSteps]) });
+  assert.ok(progCalls.length >= 2, `expected throttled progress calls, got ${progCalls.length}`);
+  assert.deepEqual(progCalls[0], [0, 1500]);
+  assert.deepEqual(progCalls[1], [25, 1500]);
+  for (const [step, maxSteps] of progCalls) {
+    assert.ok(step >= 0 && step < maxSteps && maxSteps === 1500);
+  }
+
+  // 4. wb-worker.js 的 idpp 作业派发（含进度消息、完成结果和 idpp:count 报错）
+  const posted = [];
+  const imports = [];
+  const workerSelf = {
+    postMessage: (msg) => posted.push(msg),
+    importScripts: (...files) => {
+      for (const f of files) {
+        imports.push(f);
+        vm.runInContext(read(`public/workbench/${f}`), workerCtx, { filename: f });
+      }
+    },
+  };
+  workerSelf.self = workerSelf;
+  const workerCtx = vm.createContext(workerSelf);
+  vm.runInContext(read('public/workbench/wb-worker.js'), workerCtx, { filename: 'wb-worker.js' });
+  workerSelf.onmessage({ data: { id: 7, job: 'idpp', A: nh3A, B: nh3B, images: 7 } });
+  const progMsgs = posted.filter((m) => m.id === 7 && m.type === 'progress');
+  const doneMsg = posted.find((m) => m.id === 7 && m.type === 'done');
+  assert.ok(progMsgs.length >= 2, 'worker posts progress messages');
+  assert.ok(doneMsg, 'worker posts done message');
+  assertEquiv('worker-nh3', doneMsg, rProg);
+  assert.equal(doneMsg.converged, rProg.converged);
+  assert.equal(doneMsg.linearMin, rProg.linearMin);
+  assert.deepEqual(imports, ['wb-struct.js'], 'an IDPP job should not load the orbital or promolecular tables');
+
+  workerSelf.onmessage({ data: { id: 8, job: 'idpp', A: nh3A, B: nh3B.slice(1), images: 5 } });
+  const errMsg = posted.find((m) => m.id === 8 && m.type === 'error');
+  assert.ok(errMsg && errMsg.message === 'idpp:count', 'worker forwards idpp:count error');
+
+  // 5. 性能预算：40 原子、10 个中间像、满 1500 步。保留两秒预算。
+  const { A: benchA, B: benchB } = makeRotated(40, 150);
+  const t0 = performance.now();
+  const rBench = WB.idpp(benchA, benchB, { images: 10, steps: 1500, fmax: 0 });
+  const elapsedMs = performance.now() - t0;
+  console.log('IDPP 40 × 10 × 1500:', elapsedMs.toFixed(1), 'ms');
+  assert.equal(rBench.iterations, 1500);
+  assert.ok(elapsedMs < 2000, `40-atom 10-image 1500-step IDPP took ${elapsedMs.toFixed(1)} ms (budget 2000 ms)`);
+});
+
 test('轨迹播放：隐藏标签页时暂停且零 tick、零 autosave，切回后恢复，换结构不误恢复，手动切帧与停止时保留 autosave', () => {
   const src = read('public/workbench/workbench.js');
 
@@ -851,6 +1031,5 @@ test('轨迹播放：隐藏标签页时暂停且零 tick、零 autosave，切回
   assert.equal(setItemCalls, writes + 1);
   assert.equal(JSON.parse(store.get('molastria-workbench')).last.frame, 2);
   assert.equal(timeouts.size, 0);
-
 });
 

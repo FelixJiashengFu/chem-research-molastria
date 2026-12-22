@@ -4,8 +4,7 @@
   'use strict';
   const $ = (id) => document.getElementById(id);
   const esc = (s) => String(s ?? '').replace(/[&<>"']/g, (c) => ({ '&': '&amp;', '<': '&lt;', '>': '&gt;', '"': '&quot;', "'": '&#39;' }[c]));
-  // i18n.js is deferred and runs after this script, so the language comes from <html lang> (set in the page head) and
-  // translations are looked up when labels are drawn; labels are redrawn once the dictionary is ready.
+  // The dictionary and catalogue can finish in either order.
   const EN = document.documentElement.lang === 'en';
   const tr = (s) => (EN && window.ChemI18n?.t ? window.ChemI18n.t(s) : s);
   const TYPE_LABEL = { tutorial: '深度教程', qa: '论坛帖', discipline: '学科频道', tool: '平台工具', software: '软件/官网', archive: '邮件归档', resource: '资源索引', job: '学术招聘', conference: '学术会议', announcement: '公告', preprint: '预印本', paper: '期刊论文', repo: '开源仓库', database: '数据库', handbook: '讲解手册' };
@@ -31,10 +30,44 @@
   let sourceFilter = '', typeFilter = '', shown = 30;
   let trail = [];
   let recordNext = false;                   // the next render comes from the search box (or a ?q= link), so a miss is recorded
+  let pendingDbSelect = '', typedWhileLoading = false;
   const counted = new Set();                // each word is counted once per visit
   const reported = new Set();               // words this visit reported to the site owner (the focus note says so)
   const display = (e) => EN && e.nameEn ? e.nameEn.replace(/^./, (c) => c.toUpperCase()) : tr(e.name);
-  const sourceOf = (id) => NET.sourceById.get(id) || { id, name: id, color: '#7d8a80' };
+  const sourceOf = (id) => NET?.sourceById.get(id) || { id, name: id, color: '#7d8a80' };
+
+  const loadingScripts = new Map();
+  function loadScript(src) {
+    if (loadingScripts.has(src)) return loadingScripts.get(src);
+    const request = new Promise((resolve, reject) => {
+      const el = document.createElement('script');
+      el.src = src;
+      el.onload = () => { loadingScripts.delete(src); resolve(); };
+      el.onerror = () => { loadingScripts.delete(src); el.remove(); reject(new Error(`无法载入 ${src}`)); };
+      document.head.append(el);
+    });
+    loadingScripts.set(src, request);
+    return request;
+  }
+  function yieldToMain() {
+    if (typeof scheduler !== 'undefined' && typeof scheduler.yield === 'function') return scheduler.yield();
+    return new Promise((resolve) => setTimeout(resolve, 0));
+  }
+  function afterFirstPaint() {
+    if (document.hidden || typeof requestAnimationFrame !== 'function') return yieldToMain();
+    return new Promise((resolve) => requestAnimationFrame(() => requestAnimationFrame(() => setTimeout(resolve, 0))));
+  }
+  async function loadDataScripts() {
+    const pending = [];
+    if (!Array.isArray(window.CHEMRESEARCH_DATA?.items) || !window.CHEMRESEARCH_DATA.items.length) pending.push(loadScript('../merged-data.js'));
+    if (!Array.isArray(window.CHEMDB_CONTENT?.guides)) pending.push(loadScript('../atlas/guides-zh.js'));
+    if (pending.length) await Promise.all(pending);
+    const data = window.CHEMRESEARCH_DATA;
+    if (!data || !Array.isArray(data.items) || !data.items.length) throw new Error('缺少合并资源数据，请完整解压压缩包后打开');
+    const guides = window.CHEMDB_CONTENT?.guides;
+    if (!Array.isArray(guides)) throw new Error('缺少讲解手册数据，请完整解压压缩包后打开');
+    return { data, guides };
+  }
 
   /* ---------- graph model ----------
      A small force simulation in the spirit of Obsidian's graph view: springs along links, repulsion between nodes,
@@ -596,6 +629,7 @@
       (sib.length ? `<h3>同类</h3><div class="chip-row">${sib.map((e) => entityChip(e)).join('')}</div>` : '');
   }
   function renderResults() {
+    if (!NET || !R) return;
     const mark = highlighter();
     let list = NET.dedupe(R.primary);
     const bySource = new Map(), byType = new Map();
@@ -618,7 +652,7 @@
       html += `<h3 class="net-further">关联延伸<small>讲${esc(names)}等相关内容的条目</small></h3>` + ext.map((x) => card(x, esc)).join('');
     }
     $('netResults').innerHTML = html;
-    $('netMore').style.display = list.length > shown ? '' : 'none';
+    $('netMore').hidden = list.length <= shown;
     $('netMsg').textContent = `共 ${list.length} 条 · 已显示 ${Math.min(shown, list.length)} 条`;
   }
   function locate(doc) {
@@ -644,7 +678,7 @@
   function saveMisses(s) { try { if (s.off || !s.share || s.items.length) localStorage.setItem(MISSES.KEY, JSON.stringify(s)); else localStorage.removeItem(MISSES.KEY); } catch { /* storage blocked */ } renderMisses(); }
   function reportMiss(word) {
     const base = String(window.MOLASTRIA_PAY?.accountApi || '').replace(/\/+$/, '');
-    if (!base || location.protocol === 'file:') return false;   // the single-file copy has no site origin the service accepts
+    if (!base || location.protocol === 'file:' || window.__CHEM_LOCATION__) return false;
     // read the (tiny) body: an unread response keeps the request open in Chromium, which holds the connection and stalls "network idle"
     fetch(`${base}/net/miss`, { method: 'POST', headers: { 'Content-Type': 'application/json' }, body: JSON.stringify(word), credentials: 'omit' })
       .then((r) => r.text()).catch(() => {});
@@ -700,38 +734,64 @@
   }
 
   /* ---------- navigation ---------- */
-  function render() {
+  function render(preview = false) {
+    if (!NET) return;
     R = state.src ? NET.source(state.src) : NET.query(state.q);
     noteMiss(); recordNext = false;
     sourceFilter = ''; typeFilter = ''; shown = 30;
-    $('netQ').value = state.q || '';
+    if (!preview) $('netQ').value = state.q || '';
     const label = R.mode === 'entity' ? display(R.center) : R.mode === 'source' ? R.source.name : R.mode === 'text' ? R.q : '';
-    if (label && trail[trail.length - 1]?.label !== label) { trail.push({ label, q: state.q, src: state.src }); trail = trail.slice(-7); }
+    if (!preview && label && trail[trail.length - 1]?.label !== label) { trail.push({ label, q: state.q, src: state.src }); trail = trail.slice(-7); }
     if (!label) trail = [];
     $('graphTitle').textContent = R.mode === 'overview' ? '全网概览' : `以「${label}」为中心`;
-    document.title = (label ? label + ' · ' : '') + '网状查询 · MolAstria';
+    document.title = (!preview && label ? label + ' · ' : '') + (EN ? 'Network query' : '网状查询') + ' · MolAstria';
     buildGraph(); renderFocus(); renderRelated(); renderResults(); renderTrail();
   }
   function navigate(next, push = true, typed = false) {
     state = { q: next.q || '', src: next.src || '' };
     recordNext = typed;
+    pendingDbSelect = '';
+    typedWhileLoading = false;
+    $('netQ').value = state.q || '';
     if (push) {
-      const u = new URL(location.href);
+      const address = window.__CHEM_LOCATION__;
+      const u = new URL(address ? window.__CHEM_LINK__(address.pathname.slice(1) + address.search + address.hash) : location.href);
       u.searchParams.delete('q'); u.searchParams.delete('src'); u.searchParams.delete('select');
       if (state.q) u.searchParams.set('q', state.q); if (state.src) u.searchParams.set('src', state.src);
-      history.pushState(state, '', u);
+      (window.__CHEM_HISTORY__ || history).pushState(state, '', u);
     }
-    closeSuggest(); render();
+    closeSuggest();
+    if (!NET) return;
+    render();
     if (NARROW()) document.querySelector('.net-graph-panel').scrollIntoView({ behavior: isReduced() ? 'auto' : 'smooth', block: 'start' });
   }
-  window.addEventListener('popstate', () => { const p = new URLSearchParams(location.search); state = { q: p.get('q') || '', src: p.get('src') || '' }; render(); });
+  function readAddress() {
+    const p = new URLSearchParams(location.search);
+    const sel = p.get('select') || '';
+    state = { q: p.get('q') || '', src: p.get('src') || '' };
+    pendingDbSelect = '';
+    if (!state.q && !state.src) {
+      if (sel.startsWith('src:')) state.src = sel.slice(4);
+      else if (/^(tag|cat):/.test(sel)) state.q = sel.slice(4);
+      else if (sel.startsWith('db:')) pendingDbSelect = sel.slice(3);
+    }
+    if (NET && pendingDbSelect) state.q = NET.docs.find((d) => d.id === pendingDbSelect)?.title || '';
+  }
+  window.addEventListener('popstate', () => {
+    readAddress();
+    recordNext = false;
+    typedWhileLoading = false;
+    closeSuggest();
+    $('netQ').value = state.q || '';
+    if (NET) render();
+  });
 
   /* ---------- search box with suggestions ---------- */
   let active = -1, items = [], suggestTimer;
   function closeSuggest() { clearTimeout(suggestTimer); $('netSuggest').hidden = true; $('netQ').setAttribute('aria-expanded', 'false'); $('netQ').removeAttribute('aria-activedescendant'); active = -1; }
   function openSuggest() {
     const q = $('netQ').value.trim();
-    if (!q) { closeSuggest(); return; }
+    if (!q || !NET) { closeSuggest(); return; }
     items = NET.suggest(q, 7).map((s) => ({ q: s.entity.name, label: display(s.entity), kind: KIND_LABEL[s.entity.kind], n: s.entity.docs.size, fuzzy: s.fuzzy }));
     items.push({ q, label: q, kind: '全文检索', n: null, text: true });
     $('netSuggest').innerHTML = items.map((it, i) => `<li id="sg-${i}" role="option" aria-selected="${i === active}" data-i="${i}"><span class="sg-label">${it.text ? `搜索「${esc(it.label)}」` : esc(it.label)}</span><span class="sg-kind">${esc(it.kind)}${it.n != null ? ` · ${it.n}` : ''}${it.fuzzy ? ' · 拼写相近' : ''}</span></li>`).join('');
@@ -746,10 +806,14 @@
   }
   function bindSearch() {
     const input = $('netQ');
-    input.addEventListener('input', () => { clearTimeout(suggestTimer); active = -1; suggestTimer = setTimeout(openSuggest, 60); });
+    input.addEventListener('input', () => {
+      if (!NET) typedWhileLoading = true;
+      clearTimeout(suggestTimer); active = -1; suggestTimer = setTimeout(openSuggest, 60);
+    });
     input.addEventListener('focus', () => { if (input.value.trim()) openSuggest(); });
     input.addEventListener('blur', () => setTimeout(closeSuggest, 150));
     input.addEventListener('keydown', (ev) => {
+      if (ev.isComposing) return;
       if (ev.key === 'ArrowDown') { ev.preventDefault(); move(1); }
       else if (ev.key === 'ArrowUp') { ev.preventDefault(); move(-1); }
       else if (ev.key === 'Escape') { closeSuggest(); getTipCtl().dismiss(); }
@@ -789,48 +853,91 @@
     const tf = ev.target.closest('[data-type-filter]');
     if (tf) { typeFilter = typeFilter === tf.dataset.typeFilter ? '' : tf.dataset.typeFilter; shown = 30; renderResults(); return; }
     const tr = ev.target.closest('[data-trail]');
-    if (tr) { const t = trail[Number(tr.dataset.trail)]; trail = trail.slice(0, Number(tr.dataset.trail)); navigate({ q: t.q, src: t.src }); }
+    if (tr) { const t = trail[Number(tr.dataset.trail)]; if (!t) return; trail = trail.slice(0, Number(tr.dataset.trail)); navigate({ q: t.q, src: t.src }); }
   });
 
-  function start() {
-    const data = window.CHEMRESEARCH_DATA;
-    if (!data || !Array.isArray(data.items)) throw new Error('缺少合并资源数据，请完整解压压缩包后打开');
-    NET = window.MolAstriaNet.build(data, window.CHEMDB_CONTENT?.guides || [], window.MolAstriaTerms);
-    // For the browser tests: the current result, the drawn nodes and where a node is on screen.
-    window.MolAstriaNetView = { view: () => view, net: NET, current: () => R, nodes: () => nodes, settled: () => alpha < 0.03 && !goal && !fitPending,
-      screenOf: (id) => { const n = byId.get(id), c = $('graph'), r = c.getBoundingClientRect(); return n && { x: r.left + c.clientWidth / 2 + view.x + n.x * view.k, y: r.top + c.clientHeight / 2 + view.y + n.y * view.k }; } };
-    $('generatedAt').textContent = `数据生成：${new Date(data.generatedAt).toLocaleString('zh-CN')} · 每周四自动更新`;
+  function initShell() {
     $('presetChips').innerHTML = PRESETS.map((p) => `<button class="chip preset" type="button" data-q="${esc(p)}">${esc(p)}</button>`).join('');
-    $('netMore').addEventListener('click', () => { shown += 30; renderResults(); });
+    $('netMore').addEventListener('click', () => { if (!NET || !R) return; shown += 30; renderResults(); });
     $('relayoutBtn').addEventListener('click', () => {
+      if (!NET || !nodes.length) return;
       for (const n of nodes) if (!n.center) { const a = Math.random() * Math.PI * 2; n.fx = n.fy = null; n.x = Math.cos(a) * 40; n.y = Math.sin(a) * 40; }
       alpha = 1; alphaTarget = 0; fitPending = true;
       if (isReduced()) preSettle();
       wake();
     });
-    $('fitBtn').addEventListener('click', () => fitView());
+    $('fitBtn').addEventListener('click', () => { if (nodes.length) fitView(); });
     $('netBack').addEventListener('click', () => history.back());
-    renderStats(); renderDirectory(); bindGraph(); bindSearch(); bindMisses();
     // ?q= and ?src= links; the old ?select=tag:X / db:id / src:id links still work.
-    const p = new URLSearchParams(location.search);
-    const sel = p.get('select') || '';
-    if (sel.startsWith('src:')) state.src = sel.slice(4);
-    else if (sel.startsWith('db:')) state.q = NET.docs.find((d) => d.id === sel.slice(3))?.title || '';
-    else if (/^(tag|cat):/.test(sel)) state.q = sel.slice(4);
-    if (p.get('q')) state.q = p.get('q');
-    if (p.get('src')) state.src = p.get('src');
-    history.replaceState(state, '', location.href);
+    readAddress();
+    // A user may type before the deferred scripts finish downloading.
+    typedWhileLoading = !!$('netQ').value;
+    if (!typedWhileLoading) $('netQ').value = state.q;
     recordNext = !!state.q && !state.src;    // a ?q= link carries a search someone typed (the home page passes its query on)
-    render();
+    bindGraph(); bindSearch(); bindMisses();
   }
-  document.addEventListener('DOMContentLoaded', () => window.ChemI18n?.ready?.then(() => {
-    if (!EN || !R) return;
-    for (const n of nodes) n.label = n.entity ? display(n.entity) : n.source ? tr(n.source.name) : n.label;
-    $('graphTitle').textContent = R.mode === 'overview' ? '全网概览' : `以「${R.mode === 'entity' ? display(R.center) : R.mode === 'source' ? R.source.name : R.q}」为中心`;
-    renderFocus(); renderRelated(); renderResults(); wake();
-  }));
-  try { start(); } catch (e) {
-    $('netFocus').textContent = '数据加载失败：' + e.message + '。请完整解压所有文件，再重新打开本页。';
+
+  function exposeView() {
+    // For the browser tests: the current result, the drawn nodes and where a node is on screen.
+    window.MolAstriaNetView = { view: () => view, net: NET, current: () => R, nodes: () => nodes, settled: () => alpha < 0.03 && !goal && !fitPending,
+      screenOf: (id) => { const n = byId.get(id), c = $('graph'), r = c.getBoundingClientRect(); return n && { x: r.left + c.clientWidth / 2 + view.x + n.x * view.k, y: r.top + c.clientHeight / 2 + view.y + n.y * view.k }; } };
+  }
+
+  function bindI18nRedraw() {
+    const attach = () => window.ChemI18n?.ready?.then(() => {
+      if (!EN || !R) return;
+      for (const n of nodes) n.label = n.entity ? display(n.entity) : n.source ? tr(n.source.name) : n.label;
+      $('graphTitle').textContent = R.mode === 'overview' ? '全网概览' : `以「${R.mode === 'entity' ? display(R.center) : R.mode === 'source' ? R.source.name : R.q}」为中心`;
+      renderFocus(); renderRelated(); renderResults(); wake();
+    });
+    if (window.ChemI18n?.ready) attach();
+    else document.addEventListener('DOMContentLoaded', attach, { once: true });
+  }
+
+  async function bootData() {
+    await afterFirstPaint();
+    const { data, guides } = await loadDataScripts();
+    await yieldToMain();
+    const net = window.MolAstriaNet.build(data, guides, window.MolAstriaTerms);
+    // Keep accepting draft input through the last yield. Publish the engine and result together.
+    await yieldToMain();
+    NET = net;
+    if (pendingDbSelect) readAddress();
+    if (typedWhileLoading) {
+      // Preview locally. Wait for an explicit submit before changing history or reporting a miss.
+      state = { q: $('netQ').value.trim(), src: '' };
+      recordNext = false;
+    }
+    $('generatedAt').textContent = `数据生成：${new Date(data.generatedAt).toLocaleString('zh-CN')} · 每周四自动更新`;
+    render(typedWhileLoading);
+    typedWhileLoading = false;
+    exposeView();
+    await afterFirstPaint();
+    renderStats();
+    await yieldToMain();
+    renderDirectory();
+  }
+
+  const retry = $('netRetry');
+  function failed(e) {
+    $('netFocus').textContent = EN ? 'Could not load the catalogue. Check your connection or the extracted files and try again.'
+      : '数据加载失败：' + e.message + '。请检查网络或解压后的文件，再重试。';
+    $('generatedAt').textContent = EN ? 'Load failed' : '数据加载失败';
+    if (retry) retry.hidden = false;
     console.error(e);
   }
+  function load() {
+    if (retry) retry.hidden = true;
+    $('netFocus').textContent = EN ? 'Loading the catalogue…' : '正在加载真实数据…';
+    bootData().catch(failed);
+  }
+  try {
+    initShell();
+    bindI18nRedraw();
+    if (retry) {
+      retry.textContent = EN ? 'Retry' : '重试';
+      retry.addEventListener('click', load);
+    }
+    load();
+  } catch (e) { failed(e); }
 })();
