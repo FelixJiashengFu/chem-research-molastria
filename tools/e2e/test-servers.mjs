@@ -13,7 +13,7 @@ const root = fileURLToPath(new URL('../../', import.meta.url));
 export async function startServers({ python, deno = 'deno', timeout = 60000 } = {}) {
   const children = new Set();
   const cache = python ? mkdtempSync(join(tmpdir(), 'molastria-e2e-')) : '';
-  const key = randomBytes(24).toString('hex');
+  const key = python && randomBytes(24).toString('hex');
   let closing = false;
   const shutdown = () => {
     closing = true;
@@ -98,7 +98,7 @@ export async function startServers({ python, deno = 'deno', timeout = 60000 } = 
       await res.arrayBuffer();
       if (!res.ok) throw new Error('Test listener failed readiness: ' + res.status + ' at ' + url);
     }
-    return { site, api, close };
+    return { site, api, close, fakeOrigin: fake.UMA_ORIGIN, fakeKey: key };
   } catch (error) {
     await close();
     throw error;

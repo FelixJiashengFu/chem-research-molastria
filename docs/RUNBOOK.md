@@ -4,6 +4,16 @@
 
 浏览器测试使用 Deno 启动站点和模拟账号服务。先运行 `npm ci --prefix tools/e2e`。如果 Linux 只装了 Chromium，可以用 `E2E_CHROME=/usr/bin/chromium node tools/e2e/run.mjs` 指向实际的浏览器路径。
 
+## 并行浏览器测试
+
+每次调用 tools/e2e/run.mjs 或 tools/e2e/uma-chain.mjs 时，操作系统分别给站点、模拟账号和可选的 Python 模拟后端分配回环端口。父进程从每个子进程的标准输出读取它实际绑定的端口，测试结束后关闭管道和临时缓存。别的工作树可以同时运行。手工预览仍可用 tools/serve.ts 8830 和 tools/account-local.ts 8832。
+
+    deno check tools/serve.ts tools/account-local.ts
+    node --test tools/e2e/test-servers-test.mjs
+    node tools/e2e/run.mjs "zoom:" "what’s new" "updates:" "web search for Pro"
+
+macOS 无界面 Chrome 默认使用软件 WebGL，可设置 E2E_SOFTWARE_GL=0 检查系统图形驱动。用 Python 模拟计算时，把 E2E_UMA_PYTHON 指向装有 numpy、ase 和 rdkit 的解释器。模拟计算只验证接口和数据格式，不能代替实际模型精度验证。
+
 ## 上线网站
 
 ```bash

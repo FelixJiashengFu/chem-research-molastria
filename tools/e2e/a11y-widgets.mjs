@@ -229,7 +229,11 @@ async function main() {
             label: '测试输出',
           });
           el.id = 'test-po-pre';
-          document.querySelector('#po').append(el);
+          const trigger = document.createElement('button');
+          trigger.type = 'button';
+          trigger.textContent = '查看输出';
+          trigger.id = 'test-po-open';
+          document.querySelector('#po').append(trigger, el);
           return {
             tabIndex: el.getAttribute('tabindex'),
             role: el.getAttribute('role'),
@@ -242,13 +246,17 @@ async function main() {
         assert.equal(paperScroll.label, '测试输出');
         assert.equal(paperScroll.overflows, true);
 
-        await page.locator('#test-po-pre').scrollIntoViewIfNeeded();
-        const output = page.locator('#test-po-pre');
-        await output.focus();
-        await page.waitForFunction(() => document.activeElement?.id === 'test-po-pre' &&
-          document.fonts.status === 'loaded' && document.activeElement.scrollHeight > document.activeElement.clientHeight);
-        await output.press('ArrowDown');
-        await output.press('PageDown');
+        // Tab into the region as a reader does. Let page scrolling settle before sending scroll keys.
+        await page.locator('#test-po-open').focus();
+        await page.locator('#test-po-pre').evaluate(async el => {
+          el.scrollIntoView({ block:'center', behavior:'instant' });
+          await new Promise(resolve => requestAnimationFrame(() => requestAnimationFrame(resolve)));
+        });
+        await page.keyboard.press('Tab');
+        assert.equal(await page.evaluate(()=>document.activeElement?.id), 'test-po-pre');
+        assert.ok(await page.locator('#test-po-pre').evaluate(el => getComputedStyle(el).outlineStyle !== 'none'));
+        await page.keyboard.press('ArrowDown');
+        await page.keyboard.press('PageDown');
         await page.waitForFunction(before => document.querySelector('#test-po-pre').scrollTop > before, 0, { timeout: 3000 });
         const poScrolled = await page.evaluate(() => document.getElementById('test-po-pre').scrollTop);
         assert.ok(poScrolled > 0, 'po-pre scrolls with keyboard');
