@@ -328,6 +328,31 @@ async function testQchemInteractive(browser, baseUrl) {
     'clicking motion button must toggle aria-pressed',
   );
 
+  // WCAG 2.2 SC 1.1.1 & 4.1.2: verify all 21 canvases across all tabs (including hidden panels) have role="img" and localized aria-label
+  for (const lang of ['zh', 'en']) {
+    await page.goto(`${baseUrl}/qchem/app/index.html?lang=${lang}`, { waitUntil: 'domcontentloaded' });
+    await page.waitForTimeout(450);
+    const canvasAudit = await page.evaluate(() => {
+      const canvases = [...document.querySelectorAll('canvas')];
+      return canvases.map((c) => ({
+        id: c.id || '(no-id)',
+        role: c.getAttribute('role'),
+        label: (c.getAttribute('aria-label') || '').trim(),
+      }));
+    });
+    assert.equal(canvasAudit.length, 21, `Expected 21 <canvas> elements in qchem (${lang}), got ${canvasAudit.length}`);
+    const bad = canvasAudit.filter((c) => {
+      if (c.role !== 'img' || !c.label) return true;
+      if (lang === 'en' && /[㐀-鿿]/.test(c.label)) return true;
+      return false;
+    });
+    assert.deepEqual(
+      bad,
+      [],
+      `All 21 qchem canvases must declare role="img" and localized aria-label (${lang}): ${JSON.stringify(bad)}`,
+    );
+  }
+
   await ctx.close();
 }
 
