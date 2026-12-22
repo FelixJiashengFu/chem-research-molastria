@@ -2982,5 +2982,177 @@ await test("D1: admin routes consolidate auth and batch queries within 1-2 round
   eq(Object.keys(growthTr.result.data).sort(), ["active30", "before", "days", "digest", "keys", "last30", "last7", "paid", "recent", "sync", "total", "vip"]);
 });
 
+await test("D1: batched user mutations, auth, digest, and chat handshake meet round-trip ceilings and preserve invariants", async () => {
+  const t = nowS();
+  const sha = async (s: string) => [...new Uint8Array(await crypto.subtle.digest("SHA-256", new TextEncoder().encode(s)))].map((b) => b.toString(16).padStart(2, "0")).join("");
+  const seedAcc = (email: string, plan: string, seats = plan === "pro" ? 1 : 0) =>
+    sqlite.prepare("INSERT OR REPLACE INTO accounts (email, plan, seats, cycle, renews, status, customers, checked) VALUES (?, ?, ?, ?, ?, ?, ?, ?)")
+      .run(email, plan, seats, plan === "free" ? "" : "month", plan === "free" ? 0 : t + 86400 * 30, plan === "free" ? "" : "active", "[]", t);
+  const seedSess = async (email: string, tok: string) => {
+    sqlite.prepare("INSERT OR REPLACE INTO sessions (hash, email, created, expires) VALUES (?, ?, ?, ?)").run(await sha(tok), email, t, t + 86400);
+    return tok;
+  };
+
+  // 1. POST /keys <= 2 RTs, DELETE /keys <= 2 RTs, and rate-limited POST /keys does not insert
+  const keyEmail = "batch-keys@example.com";
+  seedAcc(keyEmail, "pro");
+  const keyTok = await seedSess(keyEmail, "tok_batch_keys_000001");
+  const postKey = await traceD1(() => call("POST", "/keys", { name: "bench" }, keyTok));
+  eq([postKey.result.status, postKey.result.data.keys.length, postKey.result.data.usage.limit], [200, 1, 200], "POST /keys");
+  if (postKey.roundTrips > 2) throw new Error(`POST /keys: expected <= 2 round-trips, got ${postKey.roundTrips}`);
+  const createdKeyId = postKey.result.data.keys[0].id;
+
+  sqlite.prepare("INSERT OR REPLACE INTO throttle (key, n, reset) VALUES (?, ?, ?)").run(`keys:${keyEmail}`, 10, t + 3600);
+  const rlKey = await traceD1(() => call("POST", "/keys", { name: "blocked" }, keyTok));
+  eq(rlKey.result.status, 429, "POST /keys rate-limited -> 429");
+  if (rlKey.roundTrips > 2) throw new Error(`POST /keys 429: expected <= 2 round-trips, got ${rlKey.roundTrips}`);
+  eq((sqlite.prepare("SELECT COUNT(*) AS n FROM api_keys WHERE email = ?").get(keyEmail) as any).n, 1, "rate-limited POST /keys does not insert");
+  sqlite.prepare("DELETE FROM throttle WHERE key = ?").run(`keys:${keyEmail}`);
+
+  const delKey = await traceD1(() => call("DELETE", "/keys", { id: createdKeyId }, keyTok));
+  eq([delKey.result.status, delKey.result.data.keys.length], [200, 0], "DELETE /keys");
+  if (delKey.roundTrips > 2) throw new Error(`DELETE /keys: expected <= 2 round-trips, got ${delKey.roundTrips}`);
+
+  // 2. POST /team/members <= 2 RTs, DELETE /team/members <= 2 RTs, exact 409 messages, invite mail only on insert
+  const ownerEmail = "batch-team-owner@example.com";
+  const otherOwnerEmail = "batch-team-other@example.com";
+  seedAcc(ownerEmail, "team", 2);
+  seedAcc(otherOwnerEmail, "team", 3);
+  const ownerTok = await seedSess(ownerEmail, "tok_batch_team_owner1");
+  sqlite.prepare("INSERT OR REPLACE INTO members (member, owner, added) VALUES (?, ?, ?)").run("taken@example.com", otherOwnerEmail, t);
+
+  const mailsBeforeAdd = mails.length;
+  const addMem = await traceD1(() => call("POST", "/team/members", { email: "m1@example.com" }, ownerTok));
+  eq([addMem.result.status, addMem.result.data.members, mails.length], [200, ["m1@example.com"], mailsBeforeAdd + 1], "POST /team/members add");
+  if (addMem.roundTrips > 2) throw new Error(`POST /team/members: expected <= 2 round-trips, got ${addMem.roundTrips}`);
+
+  // Adding same member again: 200 idempotent, no extra invite mail
+  const addDup = await traceD1(() => call("POST", "/team/members", { email: "m1@example.com" }, ownerTok));
+  eq([addDup.result.status, mails.length], [200, mailsBeforeAdd + 1], "POST /team/members idempotent does not re-mail");
+  if (addDup.roundTrips > 2) throw new Error(`POST /team/members dup: expected <= 2 round-trips, got ${addDup.roundTrips}`);
+
+  // Already in another team -> exact 409, no mail
+  const addTaken = await traceD1(() => call("POST", "/team/members", { email: "taken@example.com" }, ownerTok));
+  eq([addTaken.result.status, addTaken.result.data.error.message, mails.length], [409, "这个邮箱已经在另一个课题组里", mailsBeforeAdd + 1], "POST /team/members already assigned 409");
+  if (addTaken.roundTrips > 2) throw new Error(`POST /team/members taken: expected <= 2 round-trips, got ${addTaken.roundTrips}`);
+
+  // Team full (2 seats = owner + 1 member) -> exact 409, no mail
+  const addFull = await traceD1(() => call("POST", "/team/members", { email: "m2@example.com" }, ownerTok));
+  eq([addFull.result.status, addFull.result.data.error.message, mails.length], [409, "席位已满：共 2 席，你自己占 1 席。可以在订阅管理里增加席位。", mailsBeforeAdd + 1], "POST /team/members full 409");
+  if (addFull.roundTrips > 2) throw new Error(`POST /team/members full: expected <= 2 round-trips, got ${addFull.roundTrips}`);
+
+  const delMem = await traceD1(() => call("DELETE", "/team/members", { email: "m1@example.com" }, ownerTok));
+  eq([delMem.result.status, delMem.result.data.members], [200, []], "DELETE /team/members");
+  if (delMem.roundTrips > 2) throw new Error(`DELETE /team/members: expected <= 2 round-trips, got ${delMem.roundTrips}`);
+
+  // 3. POST /cards/redeem <= 3 RTs, and rate-limited redeem does not mutate card
+  const redeemEmail = "batch-redeem@example.com";
+  seedAcc(redeemEmail, "free");
+  const redeemTok = await seedSess(redeemEmail, "tok_batch_redeem_0001");
+  const cardCode = "VIP-2345-6789-ABCD";
+  sqlite.prepare("INSERT OR REPLACE INTO cards (code, days, note, created, created_by, redeemed_by, redeemed_at, revoked) VALUES (?, 30, 'test', ?, 'boss@molastria.com', NULL, NULL, 0)").run(cardCode, t);
+
+  sqlite.prepare("INSERT OR REPLACE INTO throttle (key, n, reset) VALUES (?, ?, ?)").run(`redeem:${redeemEmail}`, 10, t + 3600);
+  const rlRedeem = await traceD1(() => call("POST", "/cards/redeem", { code: cardCode }, redeemTok));
+  eq(rlRedeem.result.status, 429, "POST /cards/redeem rate-limited -> 429");
+  eq((sqlite.prepare("SELECT redeemed_by FROM cards WHERE code = ?").get(cardCode) as any).redeemed_by, null, "rate-limited redeem does not claim card");
+  sqlite.prepare("DELETE FROM throttle WHERE key = ?").run(`redeem:${redeemEmail}`);
+
+  const redeemTr = await traceD1(() => call("POST", "/cards/redeem", { code: cardCode }, redeemTok));
+  eq([redeemTr.result.status, redeemTr.result.data.pro], [200, true], "POST /cards/redeem");
+  if (redeemTr.roundTrips > 3) throw new Error(`POST /cards/redeem: expected <= 3 round-trips, got ${redeemTr.roundTrips}`);
+
+  // 4. POST /auth/start <= 2 RTs (with and without card), POST /auth/verify <= 5 RTs, paired rate-limit refund
+  const authEmail = "batch-auth@example.com";
+  const startCard = "VIP-3456-789A-BCDE";
+  sqlite.prepare("INSERT OR REPLACE INTO cards (code, days, note, created, created_by, redeemed_by, redeemed_at, revoked) VALUES (?, 30, 'start', ?, 'boss@molastria.com', NULL, NULL, 0)").run(startCard, t);
+  sqlite.prepare("DELETE FROM throttle WHERE key LIKE 'start%' OR key LIKE 'verify%'").run();
+
+  const startPlain = await traceD1(() => call("POST", "/auth/start", { email: authEmail }));
+  eq(startPlain.result.status, 200, "POST /auth/start plain");
+  if (startPlain.roundTrips > 2) throw new Error(`POST /auth/start plain: expected <= 2 round-trips, got ${startPlain.roundTrips}`);
+
+  const startWithCard = await traceD1(() => call("POST", "/auth/start", { email: "batch-auth-card@example.com", card: startCard }));
+  eq(startWithCard.result.status, 200, "POST /auth/start with card");
+  if (startWithCard.roundTrips > 2) throw new Error(`POST /auth/start with card: expected <= 2 round-trips, got ${startWithCard.roundTrips}`);
+
+  // Paired rate-limit refund on POST /auth/start: email at cap must refund IP bucket
+  sqlite.prepare("INSERT OR REPLACE INTO throttle (key, n, reset) VALUES (?, ?, ?)").run("start-ip:local", 3, t + 3600);
+  sqlite.prepare("INSERT OR REPLACE INTO throttle (key, n, reset) VALUES (?, ?, ?)").run("start:capped@example.com", 5, t + 3600);
+  eq((await call("POST", "/auth/start", { email: "capped@example.com" })).status, 429, "POST /auth/start email cap -> 429");
+  eq((sqlite.prepare("SELECT n FROM throttle WHERE key = ?").get("start-ip:local") as any).n, 3, "POST /auth/start refunds IP bucket on email 429");
+  eq((sqlite.prepare("SELECT n FROM throttle WHERE key = ?").get("start:capped@example.com") as any).n, 5, "POST /auth/start refunds email bucket on 429");
+
+  // Paired rate-limit refund on POST /auth/verify: IP at cap must refund email bucket and not increment codes.tries
+  const verifyCode = codeFor(authEmail);
+  sqlite.prepare("INSERT OR REPLACE INTO throttle (key, n, reset) VALUES (?, ?, ?)").run("verify-ip:local", 30, t + 3600);
+  sqlite.prepare("INSERT OR REPLACE INTO throttle (key, n, reset) VALUES (?, ?, ?)").run(`verify:${authEmail}`, 2, t + 3600);
+  eq((await call("POST", "/auth/verify", { email: authEmail, code: "000000" })).status, 429, "POST /auth/verify IP cap -> 429");
+  eq((sqlite.prepare("SELECT n FROM throttle WHERE key = ?").get("verify-ip:local") as any).n, 30, "POST /auth/verify refunds IP bucket on 429");
+  eq((sqlite.prepare("SELECT n FROM throttle WHERE key = ?").get(`verify:${authEmail}`) as any).n, 2, "POST /auth/verify refunds email bucket on 429");
+  eq((sqlite.prepare("SELECT tries FROM codes WHERE email = ?").get(authEmail) as any).tries, 0, "rate-limited verify does not increment codes.tries");
+  sqlite.prepare("DELETE FROM throttle WHERE key IN ('verify-ip:local', ?)").run(`verify:${authEmail}`);
+
+  const verifyTr = await traceD1(() => call("POST", "/auth/verify", { email: authEmail, code: verifyCode }));
+  eq([verifyTr.result.status, verifyTr.result.data.account.email], [200, authEmail], "POST /auth/verify");
+  if (verifyTr.roundTrips > 5) throw new Error(`POST /auth/verify: expected <= 5 round-trips, got ${verifyTr.roundTrips}`);
+
+  // 5. GET /digest/latest <= 1 RT, POST /digest/send-me <= 2 RTs
+  const digestEmail = "batch-digest@example.com";
+  seedAcc(digestEmail, "free");
+  const digestTok = await seedSess(digestEmail, "tok_batch_digest_0001");
+  sqlite.prepare("INSERT OR REPLACE INTO digests (week, created, body) VALUES ('2099-01-05', ?, ?)")
+    .run(t, JSON.stringify({ week: "2099-01-05", overview_zh: "概览", overview_en: "Overview", items: [{ source: "arXiv", title: "Paper", url: "https://arxiv.org/abs/1", date: "2099-01-05", authors: "A", why_zh: "好", why_en: "Good" }] }));
+  sqlite.prepare("INSERT OR REPLACE INTO digest_subs (email, token, lang, created) VALUES (?, 'unsub_tok_1', 'zh', ?)").run(digestEmail, t);
+
+  const digestLatest = await traceD1(() => call("GET", "/digest/latest", undefined, digestTok));
+  eq([digestLatest.result.status, digestLatest.result.data.subscribed, digestLatest.result.data.digest.week], [200, true, "2099-01-05"], "GET /digest/latest");
+  if (digestLatest.roundTrips > 1) throw new Error(`GET /digest/latest: expected <= 1 round-trip, got ${digestLatest.roundTrips}`);
+
+  const digestSend = await traceD1(() => call("POST", "/digest/send-me", { lang: "zh" }, digestTok));
+  eq([digestSend.result.status, digestSend.result.data.ok], [200, true], "POST /digest/send-me");
+  if (digestSend.roundTrips > 2) throw new Error(`POST /digest/send-me: expected <= 2 round-trips, got ${digestSend.roundTrips}`);
+
+  // 6. GET /chat/ws: first <= 2 RTs, returning <= 1 RT, uses withSession('first-primary') when present
+  const chatEmail = "batch-chat@example.com";
+  seedAcc(chatEmail, "free");
+  const chatTok = await seedSess(chatEmail, "tok_batch_chat_000001_valid");
+  env.CHAT = fakeChat;
+  try {
+    chatSeen.length = 0;
+    const wsFirst = await traceD1(() => chatWs(["molastria-chat", `t.${chatTok}`], "198.51.100.81"));
+    eq([wsFirst.result.status, chatSeen[0].who.auth], [200, "ok"], "first GET /chat/ws");
+    if (wsFirst.roundTrips > 2) throw new Error(`first GET /chat/ws: expected <= 2 round-trips, got ${wsFirst.roundTrips}`);
+
+    chatSeen.length = 0;
+    const wsReturn = await traceD1(() => chatWs(["molastria-chat", `t.${chatTok}`], "198.51.100.82"));
+    eq([wsReturn.result.status, chatSeen[0].who.auth], [200, "ok"], "returning GET /chat/ws");
+    if (wsReturn.roundTrips > 1) throw new Error(`returning GET /chat/ws: expected <= 1 round-trip, got ${wsReturn.roundTrips}`);
+
+    // Verify withSession('first-primary') is used for the batched handshake when supported by D1
+    const origDb = env.DB as any;
+    const sessionCalls: string[] = [];
+    let sessionBatchCount = 0;
+    env.DB = {
+      ...origDb,
+      withSession(bookmark: string) {
+        sessionCalls.push(bookmark);
+        return {
+          prepare: (sql: string) => origDb.prepare(sql),
+          batch: (list: any[]) => { sessionBatchCount++; return origDb.batch(list); },
+        };
+      },
+    };
+    try {
+      const wsSess = await chatWs(["molastria-chat", `t.${chatTok}`], "198.51.100.83");
+      eq([wsSess.status, sessionCalls, sessionBatchCount], [200, ["first-primary"], 1], "GET /chat/ws batches on first-primary session");
+    } finally {
+      env.DB = origDb;
+    }
+  } finally {
+    delete env.CHAT;
+  }
+});
+
 console.log(failed ? `\n${failed} failed` : "\nall passed");
 if (failed) Deno.exit(1);

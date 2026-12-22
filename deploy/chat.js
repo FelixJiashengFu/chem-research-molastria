@@ -1503,12 +1503,12 @@ const TOKEN = /^[A-Za-z0-9_-]{20,128}$/;
 const hubOf = (env) => env.CHAT.get(env.CHAT.idFromName('hub'));
 const chatOn = (env) => typeof env.CHAT?.idFromName === 'function' && chatState(env) !== 'off';
 
-function chatSessions(env, hashes, nowSec, { includeEmail = false } = {}) {
+function chatSessions(env, hashes, nowSec, { includeEmail = false, db = null } = {}) {
   // Each lookup needs the latest committed revocations, including with D1 read replication enabled.
-  const db = env.DB.withSession?.('first-primary') ?? env.DB;
+  const conn = db || env.DB.withSession?.('first-primary') || env.DB;
   const slots = hashes.map((_, i) => `?${i + 2}`).join(',');
   // Only the public Worker needs the email when assigning an account's first chat uid.
-  return db.prepare(`SELECT s.hash AS sid, ${includeEmail ? 's.email,' : ''} s.expires AS session_exp, c.uid, g.source, g.expires AS grant_exp
+  return conn.prepare(`SELECT s.hash AS sid, ${includeEmail ? 's.email,' : ''} s.expires AS session_exp, c.uid, g.source, g.expires AS grant_exp
     FROM sessions s LEFT JOIN chat_users c ON c.email = s.email
     LEFT JOIN grants g ON g.email = s.email AND g.source = 'admin' AND (g.expires IS NULL OR g.expires > ?1)
     WHERE s.expires > ?1 AND s.hash IN (${slots})`).bind(nowSec, ...hashes);
@@ -1532,8 +1532,11 @@ export async function chatRevoke(env, payload) {
 /** The random id an account is known by in the rooms; made the first time it connects. */
 async function uidFor(env, email, t) {
   for (let i = 0; i < 3; i++) { // OR IGNORE also covers the (unlikely) uid that is already someone's: then another one is tried
-    await env.DB.prepare('INSERT OR IGNORE INTO chat_users (email, uid, created) VALUES (?1, ?2, ?3)').bind(email, randomId(12), t).run();
-    const row = await env.DB.prepare('SELECT uid FROM chat_users WHERE email = ?1').bind(email).first();
+    const [, selRes] = await env.DB.batch([
+      env.DB.prepare('INSERT OR IGNORE INTO chat_users (email, uid, created) VALUES (?1, ?2, ?3)').bind(email, randomId(12), t),
+      env.DB.prepare('SELECT uid FROM chat_users WHERE email = ?1').bind(email)
+    ]);
+    const row = selRes.results[0];
     if (row) return row.uid;
   }
   throw new Error('chat_users: could not make a uid');
@@ -1569,9 +1572,6 @@ export async function chatRoute(request, env, cors, path, url, ip, h) {
     if (!chatOn(env)) return h.json({ error: { message: '讨论室暂时关闭', code: 'off' } }, cors, 503);
     // The rooms count sockets per address by this hash, never by the address.
     const iph = await h.visitorId(env.UMA_SERVER_SECRET ? env : { UMA_SERVER_SECRET: isolateKey ||= randomId(32) }, 'chat|' + addrKey(ip));
-    // The counter is in D1. When D1 fails, reading along must still work (a guest needs nothing else from it): let them in.
-    const allowed = await h.allow(env, 'chat-ws:' + iph, 120, 600).catch((e) => { console.error('chat: connection counter failed', e); return true; });
-    if (!allowed) throw h.fail(429, '连接太频繁，请稍后再试');
     // A browser cannot set Authorization on a WebSocket, so the session token comes as a second subprotocol, "t.<token>".
     const offered = (request.headers.get('Sec-WebSocket-Protocol') || '').split(',').map((p) => p.trim());
     const token = offered.find((p) => p.startsWith('t.'))?.slice(2) || '';
@@ -1579,13 +1579,23 @@ export async function chatRoute(request, env, cors, path, url, ip, h) {
     if (TOKEN.test(token)) {
       const t = h.now();
       const hash = await h.sha256(token);
-      const row = await chatSessions(env, [hash], t, { includeEmail: true }).first();
+      const db = env.DB.withSession?.('first-primary') ?? env.DB;
+      const [rlRes, sessRes] = await db.batch([
+        h.bumpStmt(env, 'chat-ws:' + iph, 600, 1, t, db),
+        chatSessions(env, [hash], t, { includeEmail: true, db })
+      ]);
+      if (rlRes.results[0].n > 120) throw h.fail(429, '连接太频繁，请稍后再试');
+      const row = sessRes.results[0];
       if (row) {
         const isAdmin = row.source === 'admin';
         const exp = Number(row.session_exp) * 1000;
         const aexp = isAdmin ? Math.min(row.grant_exp != null ? Number(row.grant_exp) * 1000 : Infinity, t * 1000 + ADMIN_TTL_MS) : 0;
         Object.assign(who, { uid: row.uid || await uidFor(env, row.email, t), admin: isAdmin, auth: 'ok', sid: hash, exp, ...(aexp ? { aexp } : {}) });
       }
+    } else {
+      // The counter is in D1. When D1 fails, reading along must still work (a guest needs nothing else from it): let them in.
+      const allowed = await h.allow(env, 'chat-ws:' + iph, 120, 600).catch((e) => { console.error('chat: connection counter failed', e); return true; });
+      if (!allowed) throw h.fail(429, '连接太频繁，请稍后再试');
     }
     // An unknown or expired token is not an error: the visitor reads along as a guest and the page offers to sign in again.
     // The rooms get the handshake and who it is, nothing else the browser or Cloudflare sent: no address, no cookie, no token.
