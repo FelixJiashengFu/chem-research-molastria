@@ -195,8 +195,10 @@ test('没找到的词：每个浏览器每个词只匿名报一次，只发这�
 
 test('没找到的词：浏览器和账号服务用同一套规则判断哪些词不记', () => {
   const src = readFileSync(new URL('../deploy/account-worker.js', import.meta.url), 'utf8');
-  const body = src.slice(src.indexOf('function missWorth('), src.indexOf('async function missList('));
-  const worth = new Function(`const MISS_LEN = 60; const missText = (q) => String(q ?? '').replace(/\\s+/g, ' ').trim(); ${body}; return missWorth;`)();
+  // Keep the Worker's real length limit and normalization, independent of the next database helper.
+  const filter = src.match(/^const MISS_LEN\b[\s\S]*?^function missWorth\(q\) \{[\s\S]*?^\}/m);
+  assert.ok(filter, 'expected the account worker search-term filter');
+  const worth = new Function(`${filter[0]}\nreturn missWorth;`)();
   for (const q of ['x', 'ab', 'qwertyzz', 'ωB97X-D3', 'https://example.org/a', 'www.example.org', 'someone@example.org', '10.1021/acs', 'a\\b', '7732-18-5', '13912345678', '1391 2345 678', 'a'.repeat(60), 'a'.repeat(61), '平面', '平']) {
     assert.equal(worth(q), M.worthKeeping(q), q);
   }
