@@ -11,6 +11,8 @@ import fs from 'node:fs';
 import vm from 'node:vm';
 import { execFileSync } from 'node:child_process';
 import { fileURLToPath } from 'node:url';
+import { tmpdir } from 'node:os';
+import { join } from 'node:path';
 
 const repoRoot = fileURLToPath(new URL('../', import.meta.url));
 const pub = new URL('../public/', import.meta.url);
@@ -433,11 +435,22 @@ test('qchem/app/index.html: #mol3d, #modeCv, and #siCv coalesce 20 pointermoves 
   }
 });
 
-test('vendor-qchem.ts --in-place is idempotent', () => {
+test('vendor-qchem.ts restores module semantics and is idempotent without editing the source tree', (t) => {
   const before = readPub('qchem/app/index.html');
-  execFileSync(process.execPath, ['tools/vendor-qchem.ts', '--in-place'], { cwd: repoRoot, stdio: 'pipe' });
-  const after = readPub('qchem/app/index.html');
-  assert.equal(after, before, 'running vendor-qchem.ts --in-place must be idempotent');
+  assert.match(before, /aria-label="计算模块"/);
+  assert.match(before, /"计算模块": "Calculation modules"/);
+  const temp = fs.mkdtempSync(join(tmpdir(), 'molastria-qchem-'));
+  t.after(() => fs.rmSync(temp, { recursive: true, force: true }));
+  const dest = join(temp, 'public/qchem/app');
+  fs.mkdirSync(dest, { recursive: true });
+  fs.mkdirSync(join(temp, 'tools'));
+  fs.copyFileSync(join(repoRoot, 'tools/vendor-qchem.ts'), join(temp, 'tools/vendor-qchem.ts'));
+  const htmlFile = join(dest, 'index.html');
+  fs.writeFileSync(htmlFile, before.replace(' aria-label="计算模块"', '').replace('"计算模块": "Calculation modules", ', ''));
+  for (let i = 0; i < 2; i++) {
+    execFileSync(process.execPath, ['tools/vendor-qchem.ts', '--in-place'], { cwd: temp, stdio: 'pipe' });
+    assert.equal(fs.readFileSync(htmlFile, 'utf8'), before);
+  }
 });
 
 // ── 3. public/qchem/play-3d.js ───────────────────────────────────────────────
@@ -560,6 +573,9 @@ test('play-3d.js: stage3d coalesces rotation & handle drags and commits final ha
   }
   assert.equal(drawCount, 0, '20 handle pointermoves must not call move()/draw() synchronously');
   assert.equal(raf.stats().rafCalls, 1, '20 handle pointermoves must schedule 1 rAF');
+  cv.dispatch('pointerdown', { button: 0, pointerId: 3, clientX: 3, clientY: 4 });
+  cv.dispatch('pointerup', { pointerId: 3, clientX: 3, clientY: 4 });
+  assert.equal(cv.dataset.dragging, 'handle', 'a second pointer cannot steal or end the first drag');
 
   // Release BEFORE the next animation frame: must synchronously flush final pointer coords before release()
   const beforePoints = cv.dataset.points;
@@ -698,7 +714,11 @@ test('play-wave2d.js: coalesces pointermove draw() to 1 rAF while painting every
   drawCount = 0;
   cv.dispatch('pointermove', { pointerId: 1, clientX: 84 * cs, clientY: 64 * cs });
   assert.equal(raf.pending(), 1);
-  cv.dispatch('pointerup', { pointerId: 1, clientX: 84 * cs, clientY: 64 * cs });
+  cv.dispatch('pointermove', { pointerId: 2, clientX: 99 * cs, clientY: 75 * cs });
+  cv.dispatch('pointerup', { pointerId: 2, clientX: 99 * cs, clientY: 75 * cs });
+  assert.equal(drawCount, 0, 'another pointer does not finish the stroke');
+  cv.dispatch('pointerup', { pointerId: 1, clientX: 91 * cs, clientY: 64 * cs });
+  assert.equal(lastWallImageData.data[(63 * W.N + 90) * 4 + 3], 255, 'paint through the release coordinate');
   assert.equal(raf.pending(), 0, 'pointerup must cancel pending draw rAF');
   assert.equal(drawCount, 1, 'edited() draws once on pointerup');
   raf.flush();

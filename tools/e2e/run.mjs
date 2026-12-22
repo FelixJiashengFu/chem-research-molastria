@@ -191,6 +191,15 @@ check('route resilience: single-file edition opens bundled directory links and s
     await f.locator('#cr-lang').click();
     await f.locator('html[lang=zh-CN] #guide-article h1').waitFor();
     assert.equal(new URLSearchParams(new URL(p.url()).hash.slice(1)).get('anchor'), '#p11c-cat17');
+    const network = new URLSearchParams({ page: 'network', query: '?q=Shermo' });
+    await p.goto(`${SITE}/single-file-test.html#${network}`, { waitUntil: 'domcontentloaded' });
+    await f.locator('#resultTitle').filter({ hasText: 'Shermo' }).waitFor();
+    await f.locator('#presetChips [data-q="ORCA"]').click();
+    await f.locator('#resultTitle').filter({ hasText: 'ORCA' }).waitFor();
+    await p.waitForURL(/query=%3Fq%3DORCA/);
+    await p.goBack({ waitUntil: 'domcontentloaded' });
+    await f.locator('#resultTitle').filter({ hasText: 'Shermo' }).waitFor();
+    assert.equal(new URLSearchParams(new URL(p.url()).hash.slice(1)).get('query'), '?q=Shermo');
     await finish(p);
   } finally {
     rmSync(dir, { recursive: true, force: true });

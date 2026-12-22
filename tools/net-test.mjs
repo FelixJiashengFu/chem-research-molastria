@@ -583,12 +583,13 @@ test('public/hub/network.js loads data scripts in parallel, preserves early quer
       'graphTitle', 'netBack', 'relayoutBtn', 'fitBtn', 'graphWrap', 'graph', 'tooltip',
       'netFocus', 'netRelated', 'breakdown', 'typeLine', 'typeChips', 'netResults', 'netMore', 'netMsg',
       'missOn', 'missShare', 'missList', 'missActions', 'missCopy', 'missIssue', 'missClear', 'missMsg',
-      'dbDirectory',
+      'dbDirectory', 'netRetry',
     ];
     const els = new Map(ids.map((id) => [id, makeEl(id)]));
     els.get('generatedAt').textContent = '加载中…';
     els.get('netFocus').textContent = '正在加载真实数据…';
     const appendedScripts = [];
+    const stored = new Map(), reports = [];
     const stageOrder = [];
     const timers = [];
     const origSetTimeout = (fn) => { const id = timers.length + 1; timers.push({ id, fn, cleared: false }); return id; };
@@ -609,6 +610,7 @@ test('public/hub/network.js loads data scripts in parallel, preserves early quer
 
     const loc = { href: `http://localhost:8840/hub/network.html${search}`, search, protocol: 'http:' };
     const win = {
+      MOLASTRIA_PAY: { accountApi: 'https://local.invalid' },
       MolAstriaTerms: window.MolAstriaTerms,
       MolAstriaNetMisses: window.MolAstriaNetMisses,
       MolAstriaNet: {
@@ -650,7 +652,6 @@ test('public/hub/network.js loads data scripts in parallel, preserves early quer
         docListeners.get(t).push(fn);
       },
     };
-    const origFocusSet = Object.getOwnPropertyDescriptor(els.get('netFocus'), 'innerHTML');
     let focusHtml = '';
     Object.defineProperty(els.get('netFocus'), 'innerHTML', {
       get: () => focusHtml,
@@ -669,17 +670,18 @@ test('public/hub/network.js loads data scripts in parallel, preserves early quer
 
     const fn = new Function(
       'window', 'document', 'location', 'history', 'localStorage', 'URL', 'URLSearchParams',
-      'setTimeout', 'clearTimeout', 'requestAnimationFrame', 'cancelAnimationFrame', 'getComputedStyle', 'performance', 'console',
+      'setTimeout', 'clearTimeout', 'requestAnimationFrame', 'cancelAnimationFrame', 'getComputedStyle', 'performance', 'console', 'fetch',
       netJs,
     );
     fn(
       win, doc, loc, win.history,
-      { getItem: () => null, setItem() {}, removeItem() {} },
+      { getItem: (k) => stored.get(k) || null, setItem: (k, v) => stored.set(k, v), removeItem: (k) => stored.delete(k) },
       URL, URLSearchParams, origSetTimeout, origClearTimeout,
       (cb) => origSetTimeout(() => cb(16)), () => {},
       () => ({ getPropertyValue: () => '' }), { now: () => 0 }, { error() {} },
+      async (url, opts) => { reports.push({ url, body: JSON.parse(opts.body) }); return { text: async () => '' }; },
     );
-    return { win, doc, els, appendedScripts, stageOrder, docListeners, flushStep, flushAll };
+    return { win, doc, els, appendedScripts, stageOrder, docListeners, winListeners, stored, reports, flushStep, flushAll };
   };
 
   // 1. Parallel script injection after first paint, early preset click preserved, and staged yields.
@@ -742,6 +744,18 @@ test('public/hub/network.js loads data scripts in parallel, preserves early quer
     h.appendedScripts[0].onerror();
     await h.flushAll();
     assert.match(h.els.get('netFocus').textContent, /数据加载失败：无法载入 \.\.\/merged-data\.js/);
+    const retry = h.els.get('netRetry');
+    assert.equal(retry.hidden, false);
+    retry.dispatch('click');
+    await h.flushAll();
+    assert.equal(h.appendedScripts.length, 3, 'retry reuses the in-flight guides request');
+    h.win.CHEMRESEARCH_DATA = window.CHEMRESEARCH_DATA;
+    h.win.CHEMDB_CONTENT = window.CHEMDB_CONTENT;
+    h.appendedScripts[1].onload();
+    h.appendedScripts[2].onload();
+    await h.flushAll();
+    assert.equal(retry.hidden, true);
+    assert.equal(h.win.MolAstriaNetView.current().center.name, 'Shermo');
   }
 
   // 4. Error message shown in #netFocus if guides-zh.js loads without valid guides data.
@@ -754,5 +768,31 @@ test('public/hub/network.js loads data scripts in parallel, preserves early quer
     h.appendedScripts[1].onload();
     await h.flushAll();
     assert.match(h.els.get('netFocus').textContent, /数据加载失败：缺少讲解手册数据/);
+  }
+  // Input immediately after build is still unsubmitted. Do not put it in the address, title,
+  // local miss list or reporting queue, even when anonymous reporting is enabled.
+  {
+    const h = makeHarness({ search: '?q=Shermo', preloaded: true });
+    for (let i = 0; i < 12 && !h.stageOrder.length; i++) await h.flushStep();
+    assert.deepEqual(h.stageOrder, ['build']);
+    const input = h.els.get('netQ');
+    input.value = 'draftcatalogword';
+    input.dispatch('input');
+    input.dispatch('keydown', { key: 'Enter', isComposing: true });
+    await h.flushAll();
+    assert.equal(h.win.MolAstriaNetView.current().q, 'draftcatalogword');
+    assert.equal(input.value, 'draftcatalogword');
+    assert.equal(h.win.location.search, '?q=Shermo');
+    assert.ok(!h.doc.title.includes('draftcatalogword'));
+    assert.equal(h.stored.has(h.win.MolAstriaNetMisses.KEY), false);
+    assert.equal(h.reports.length, 0);
+    h.els.get('netGo').dispatch('click');
+    assert.equal(h.win.location.search, '?q=draftcatalogword');
+    assert.equal(h.reports.length, 1);
+    assert.equal(h.reports[0].body.q, 'draftcatalogword');
+    h.win.location.search = '?select=tag:ORCA';
+    h.winListeners.get('popstate').forEach((f) => f());
+    assert.equal(h.win.MolAstriaNetView.current().center.name, 'ORCA');
+    assert.equal(h.reports.length, 1);
   }
 });

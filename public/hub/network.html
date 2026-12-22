@@ -91,11 +91,12 @@
 
     <aside class="panel net-results-panel" aria-label="查询结果">
       <div id="netFocus" class="net-focus" role="status">正在加载真实数据…</div>
+      <button type="button" class="btn" id="netRetry" hidden translate="no"></button>
       <div id="netRelated" class="net-related"></div>
       <div class="filter-line"><span class="filter-label">来源</span><div id="breakdown" class="breakdown" role="group" aria-label="按来源筛选"></div></div>
       <div class="filter-line" id="typeLine"><span class="filter-label">类型</span><div id="typeChips" class="breakdown" role="group" aria-label="按类型筛选"></div></div>
       <div id="netResults" class="net-results"></div>
-      <div class="center"><button id="netMore" class="btn" type="button">加载更多结果</button></div>
+      <div class="center"><button id="netMore" class="btn" type="button" hidden>加载更多结果</button></div>
       <p id="netMsg" class="small muted net-msg" role="status"></p>
     </aside>
   </section>

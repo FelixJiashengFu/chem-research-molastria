@@ -59,6 +59,11 @@ const SHIM = `window.__CHEM_PAGE_CONFIG__ = __CHEM_CONFIG_PLACEHOLDER__;
   const route = () => ({page:config.page,search:address.search,hash:address.hash});
   const publish = () => parent.postMessage({type:'chem-state',route:route()},'*');
   window.__CHEM_HISTORY__ = {
+    pushState(_state,_title,url) {
+      const u = new URL(String(url),root+currentFile+address.search+address.hash);
+      address.search=u.search;address.hash=u.hash;
+      parent.postMessage({type:'chem-push',route:route()},'*');
+    },
     replaceState(_state,_title,url) {
       if(url!==undefined && url!==null) {
         const u = new URL(String(url),root+currentFile+address.search+address.hash);
@@ -221,9 +226,11 @@ function render(route){frame.srcdoc=CHEM_PAGES[route.page].replace('__CHEM_CONFI
 window.addEventListener('message',event=>{
   if(event.source!==frame.contentWindow)return;
   const m=event.data;
-  if(!m||!['chem-nav','chem-state','chem-reload'].includes(m.type)||!Object.hasOwn(CHEM_PAGES,m.route?.page))return;
+  if(!m||!['chem-nav','chem-state','chem-reload','chem-push'].includes(m.type)||!Object.hasOwn(CHEM_PAGES,m.route?.page))return;
   const r={page:m.route.page,search:String(m.route.search||''),hash:String(m.route.hash||'')}, next=encodeRoute(r);
-  if(m.type==='chem-nav') {
+  if(m.type==='chem-push') {
+    if(location.hash!==next)history.pushState(null,'',next);
+  } else if(m.type==='chem-nav') {
     if(location.hash===next)render(r);else location.hash=next;
   } else {
     history.replaceState(null,'',next);

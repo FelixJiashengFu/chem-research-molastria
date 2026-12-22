@@ -83,6 +83,8 @@ const CANVAS_LABEL_I18N = `"电子相关能对比图": "Electron correlation ene
 if (!html.includes('"电子相关能对比图": "Electron correlation energy comparison chart"')) {
   html = patchOnce(html, "window.QCHEM_I18N_EN = {", `window.QCHEM_I18N_EN = {${CANVAS_LABEL_I18N}`, "QCHEM_I18N_EN canvas label additions");
 }
+html = patchOnce(html, '<nav class="tabs" id="tabs">', '<nav class="tabs" id="tabs" aria-label="计算模块">', 'module navigation');
+html = patchOnce(html, 'window.QCHEM_I18N_EN = {', 'window.QCHEM_I18N_EN = {"计算模块": "Calculation modules", ', 'module navigation label');
 
 // 2. WCAG 2.2 SC 1.4.3 (Contrast Minimum): raise --faint contrast on #151b24 from 3.06:1 to >= 5.3:1.
 html = patchOnce(
@@ -788,6 +790,7 @@ html = patchOnce(
 
 // Post-copy accessibility assertions
 const REQUIRED_MARKERS = [
+  '<nav class="tabs" id="tabs" aria-label="计算模块">',
   '<script src="../../shared-widgets.js"></script>',
   '<main id="main" tabindex="-1">',
   'window.MolAstriaWidgets?.installSkipLink(',

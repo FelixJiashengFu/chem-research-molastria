@@ -49,7 +49,6 @@ window.MOLASTRIA_PLAY_3D = (kit) => {
     const D = o.D || 7;
     let R = o.R0.slice(), geo = { w: 1, h: 1, cx: 0, cy: 0, S: 1 }, drag = null;
     let pendingRaf = null, rafToken = 0, pendingTurn = false, pendingMove = null;
-    const pts = new Map();
     const pos = (e) => { const b = cv.getBoundingClientRect(); return { x: ((e.clientX - b.left) * geo.w) / (b.width || 1), y: ((e.clientY - b.top) * geo.h) / (b.height || 1) }; };
     const cancelScheduled = () => {
       rafToken++;
@@ -103,36 +102,39 @@ window.MOLASTRIA_PLAY_3D = (kit) => {
       reset() { cancelScheduled(); R = o.R0.slice(); o.draw(); o.turned?.(); },
     };
     cv.addEventListener('pointerdown', (e) => {
-      if (e.button > 0) return;
-      const p = pos(e); pts.set(e.pointerId, p);
+      if (e.button > 0 || drag) return;
+      const p = pos(e);
       try { cv.setPointerCapture(e.pointerId); } catch { /* synthetic pointer */ }
-      if (pts.size > 1) { if (drag && 'h' in drag) pendingMove = null; drag = null; return; }
       const h = o.pick?.(p.x, p.y);
-      drag = h != null ? { h, moved: false } : { last: p };
+      drag = { id: e.pointerId, last: p, moved: false };
+      if (h != null) drag.h = h;
       if (h != null) o.grab?.(h);
       cv.dataset.dragging = h != null ? 'handle' : 'turn';
       e.preventDefault();
     });
     cv.addEventListener('pointermove', (e) => {
       const p = pos(e);
-      if (!pts.has(e.pointerId)) { if (o.pick) cv.style.cursor = o.pick(p.x, p.y) != null ? 'grab' : ''; return; }
-      pts.set(e.pointerId, p);
-      if (!drag) return;
-      if ('h' in drag) { drag.moved = true; pendingMove = { h: drag.h, x: p.x, y: p.y }; scheduleFlush(); return; }
+      if (!drag) { if (o.pick) cv.style.cursor = o.pick(p.x, p.y) != null ? 'grab' : ''; return; }
+      if (e.pointerId !== drag.id) return;
       const dx = p.x - drag.last.x, dy = p.y - drag.last.y; drag.last = p;
+      if ('h' in drag) { drag.moved = true; pendingMove = { h: drag.h, x: p.x, y: p.y }; scheduleFlush(); return; }
       api.turn(dx * 0.011, dy * 0.011, true);
     });
     const end = (e) => {
-      pts.delete(e.pointerId);
-      if (drag && 'h' in drag) {
-        const move = pendingMove;
+      if (!drag || e.pointerId !== drag.id) return;
+      // The pointer can move between its last move event and release. A cancellation has no final position.
+      const p = e.type === 'pointerup' && Number.isFinite(e.clientX) && Number.isFinite(e.clientY) ? pos(e) : drag.last;
+      const dx = p.x - drag.last.x, dy = p.y - drag.last.y;
+      if ('h' in drag) {
+        const move = dx || dy ? { h: drag.h, x: p.x, y: p.y } : pendingMove;
         cancelScheduled();
         if (move) o.move(move.h, move.x, move.y);
-        o.release(drag.h, drag.moved);
-      }
+        o.release(drag.h, drag.moved || !!move);
+      } else if (dx || dy) api.turn(dx * 0.011, dy * 0.011, true);
       drag = null; delete cv.dataset.dragging;
     };
     cv.addEventListener('pointerup', end); cv.addEventListener('pointercancel', end);
+    cv.addEventListener('lostpointercapture', end);
     const stepOf = (e) => (e?.shiftKey ? 30 : 10) * (Math.PI / 180);
     const viewStatus = () => {
       const yaw = Math.round(((Math.atan2(R[2], R[8]) * 180) / Math.PI + 360) % 360);

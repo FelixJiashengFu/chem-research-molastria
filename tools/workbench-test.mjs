@@ -583,7 +583,7 @@ test('plot() 与 levels() 具备键盘导航、ARIA 语义、焦点保持与高�
   assert.match(css, /\.wb-levels g\.lv-item:focus-visible \.lv-focus\{stroke:var\(--gold\)/);
 });
 
-test('IDPP：typed-array 实现与基线数值等价（1e-12）、边界校验、onProgress、wb-worker 派发与性能预算', () => {
+test('IDPP：typed-array 实现与基线数值等价（1e-12）、边界校验、onProgress、wb-worker 派发与性能预算', async () => {
   // 参考基线实现（重构前的逐向量写法，用于验证精确数值等价）
   const sub = (a, b) => [a[0] - b[0], a[1] - b[1], a[2] - b[2]];
   const add = (a, b) => [a[0] + b[0], a[1] + b[1], a[2] + b[2]];
@@ -685,15 +685,34 @@ test('IDPP：typed-array 实现与基线数值等价（1e-12）、边界校验�
   const nh3A = [{ el: 'N', x: 0, y: 0, z: 0.38 }, { el: 'H', x: 0.94, y: 0, z: 0.03 }, { el: 'H', x: -0.47, y: 0.814, z: 0.03 }, { el: 'H', x: -0.47, y: -0.814, z: 0.03 }];
   const nh3B = nh3A.map((p) => ({ ...p, z: -p.z }));
   assertEquiv('nh3', WB.idpp(nh3A, nh3B, { images: 7 }), baselineIdpp(nh3A, nh3B, { images: 7 }));
-  for (const n of [20, 40]) {
-    const { A, B } = makeRotated(n, 60);
-    assertEquiv(`rot-${n}`, WB.idpp(A, B, { images: 8 }), baselineIdpp(A, B, { images: 8 }));
+  // Large turns amplify tiny changes to norms and powers in the pair force.
+  for (const [n, deg] of [[20, 60], [40, 60], [20, 150], [40, 150]]) {
+    const { A, B } = makeRotated(n, deg);
+    const path = WB.idpp(A, B, { images: 8 });
+    assertEquiv(`rot-${n}-${deg}`, path, baselineIdpp(A, B, { images: 8 }));
+    assert.equal(path.converged, path.iterations < 1500);
+    const min = Math.min(...WB.linearPath(A, B, 8).map((X) => Math.min(...X.flatMap((a, i) =>
+      X.slice(i + 1).map((b) => Math.hypot(a.x - b.x, a.y - b.y, a.z - b.z))))));
+    close(path.linearMin, min, 1e-12, 'linear reference');
+    if (n === 40 && deg === 150) {
+      const sliced = await WB.idppInSlices(A, B, { images: 8 });
+      assertEquiv('cooperative fallback', sliced, path);
+      let cancelled = false;
+      const running = WB.idppInSlices(A, B, { images: 8, cancelled: () => cancelled, onProgress: () => { cancelled = true; } });
+      await assert.rejects(running, /stopped/);
+    }
   }
 
   // 2. idpp:count 校验与 images 钳制（1 到 30）
   assert.throws(() => WB.idpp(nh3A, nh3B.slice(1)), /^Error: idpp:count$/);
   assert.equal(WB.idpp(nh3A, nh3B, { images: 0 }).frames.length, 3);
   assert.equal(WB.idpp(nh3A, nh3B, { images: 50 }).frames.length, 32);
+  assert.equal(WB.idpp(nh3A, nh3B, { steps: 1 }).converged, false);
+  assert.throws(() => WB.idpp([], []), /idpp:geometry/);
+  assert.throws(() => WB.idpp(nh3A, nh3B.map((a) => ({ ...a, z: NaN }))), /idpp:geometry/);
+  assert.throws(() => WB.idpp(nh3A, nh3B, { steps: Infinity }), /idpp:options/);
+  assert.throws(() => WB.idpp(nh3A, nh3B, { images: NaN }), /idpp:options/);
+  assert.throws(() => WB.idpp(new Array(5000), new Array(5000)), /idpp:memory/);
 
   // 3. onProgress 回调按节流步长触发
   const progCalls = [];
@@ -707,10 +726,12 @@ test('IDPP：typed-array 实现与基线数值等价（1e-12）、边界校验�
 
   // 4. wb-worker.js 的 idpp 作业派发（含进度消息、完成结果和 idpp:count 报错）
   const posted = [];
+  const imports = [];
   const workerSelf = {
     postMessage: (msg) => posted.push(msg),
     importScripts: (...files) => {
       for (const f of files) {
+        imports.push(f);
         vm.runInContext(read(`public/workbench/${f}`), workerCtx, { filename: f });
       }
     },
@@ -724,6 +745,9 @@ test('IDPP：typed-array 实现与基线数值等价（1e-12）、边界校验�
   assert.ok(progMsgs.length >= 2, 'worker posts progress messages');
   assert.ok(doneMsg, 'worker posts done message');
   assertEquiv('worker-nh3', doneMsg, rProg);
+  assert.equal(doneMsg.converged, rProg.converged);
+  assert.equal(doneMsg.linearMin, rProg.linearMin);
+  assert.deepEqual(imports, ['wb-struct.js'], 'an IDPP job should not load the orbital or promolecular tables');
 
   workerSelf.onmessage({ data: { id: 8, job: 'idpp', A: nh3A, B: nh3B.slice(1), images: 5 } });
   const errMsg = posted.find((m) => m.id === 8 && m.type === 'error');

@@ -300,15 +300,24 @@ window.MOLASTRIA_PLAY_WAVE = (kit) => {
           say(msg, '这是一份示范解法，按“运行”看看。看过示范的布局不计分。'); status(); draw();
         });
         phaseBtn.addEventListener('click', () => { phase = !phase; phaseBtn.setAttribute('aria-pressed', String(phase)); imgDirty = true; draw(); });
+        let painter = null;
         cv.addEventListener('pointerdown', (e) => {
+          if (stroke || e.button > 0) return;
           const p = corner(e);
           if (!p || blocked()) return;
           e.preventDefault(); cv.setPointerCapture(e.pointerId);
+          painter = e.pointerId;
           stroke = p; brush(p.x, p.y); draw();
         });
-        cv.addEventListener('pointermove', (e) => { if (!stroke) return; const p = corner(e); if (!p) return; line(stroke, p); stroke = p; scheduleDraw(); });
-        const end = () => { if (!stroke) return; stroke = null; cancelScheduledDraw(); edited(); };
+        cv.addEventListener('pointermove', (e) => { if (!stroke || e.pointerId !== painter) return; const p = corner(e); if (!p) return; line(stroke, p); stroke = p; scheduleDraw(); });
+        const end = (e) => {
+          if (!stroke || e.pointerId !== painter) return;
+          const p = e.type === 'pointerup' && Number.isFinite(e.clientX) && Number.isFinite(e.clientY) && corner(e);
+          if (p && (p.x !== stroke.x || p.y !== stroke.y)) line(stroke, p);
+          stroke = null; painter = null; cancelScheduledDraw(); edited();
+        };
         cv.addEventListener('pointerup', end); cv.addEventListener('pointercancel', end);
+        cv.addEventListener('lostpointercapture', end);
         cv.addEventListener('focus', () => { focused = true; draw(); });
         cv.addEventListener('blur', () => { focused = false; draw(); });
         cv.addEventListener('keydown', (e) => {
