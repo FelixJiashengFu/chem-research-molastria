@@ -3009,8 +3009,8 @@ await test("D1: admin routes consolidate auth and batch queries within 1-2 round
   (crypto as any).getRandomValues = <T extends ArrayBufferView | null>(arr: T): T => {
     if (!(arr instanceof Uint8Array) || draws.length >= 2) return origGetRandomValues(arr);
     draws.push(arr.length);
-    if (draws.length === 1) arr.set([0, 7, 8, 15, 16, 23, 24, 31, 232, 239, 240, 255]);
-    else arr.fill(8);
+    if (draws.length === 1) arr.set([0, 32, 1, 33, 2, 34, 3, 35, 29, 253, 30, 255]);
+    else arr.fill(1);
     return arr;
   };
   try {
