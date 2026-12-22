@@ -70,6 +70,7 @@
   const nDemos = D.chapters.reduce((n, c) => n + (c.demos?.length || 0), 0);
   const JUMP = [['chm-map', L(`${order.length} 章`, `${order.length} chapters`), 1], ['chm-reader', L('开始读', 'Start reading')], ['chm-labs', L(`${nDemos} 个演示`, `${nDemos} demos`)], ['chm-history', L('发展时间线', 'Timeline')], ['chm-quiz', L('自测', 'Self-test')], ['chm-path', L('教材与路线', 'Books and path')], ['chm-library', L('文献', 'References')]];
   $('#chm-jump').innerHTML = JUMP.map(([id, t, primary]) => `<a class="button${primary ? ' primary' : ''}" href="#${id}">${t}${primary ? ' <i class="ico-ext ico-down" aria-hidden="true"></i>' : ''}</a>`).join('');
+  $('#chm-jump').setAttribute('aria-label', L('页内导航', 'On-page navigation'));
   const H = {
     'chm-map-h': [`${order.length} 章`, `${order.length} chapters`], 'chm-reader-h': ['阅读与演示', 'Read and experiment'], 'chm-labs-h': ['全部演示', 'All demos'], 'chm-history-h': ['发展时间线', 'Timeline'],
     'chm-quiz-h': ['自测', 'Self-test'], 'chm-path-h': ['教材与学习路线', 'Textbooks and a study path'], 'chm-open-h': ['还没解决的问题', 'Open questions'], 'chm-library-h': ['参考文献', 'References'], 'chm-more-h': ['接着逛', 'Keep exploring'],

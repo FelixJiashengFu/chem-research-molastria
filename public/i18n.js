@@ -23,6 +23,7 @@
   const MISS_MAX = 2048;
   const SKIP = 'script,style,code,pre,textarea,[translate=no],.paper .title,.paper .authors,.paper .abstract,.paper .tag,.acct-digest,#digest-overview,.digest-preview li,.cai-msg.user,.cai-body,.cai-refs span,.guide-article,.smi,.why,.row-main h3,.excerpt:not(.excerpt-empty),article.card h3,.net-item h4,.net-item p,.rs-list,.cr-bgpick-name,.mcard h4,.mx-mol h4,.kind-icon';
   const ATTRS = ['placeholder', 'title', 'aria-label', 'alt', 'data-query'];
+  const BOUNDARY_ATTRS = ['placeholder', 'aria-label', 'title'];
   const norm = (s) => s.replace(/\s+/g, ' ').trim();
 
   const pairKey = (s, i) => (s.charCodeAt(i) << 16) | s.charCodeAt(i + 1);
@@ -233,20 +234,26 @@
     done.set(node, out);
     if (out !== v) node.nodeValue = out;
   }
+  // Top-level SKIP boundaries (code blocks, inputs with translate="no", self-bilingual landmarks) keep their
+  // child content untouched, while still translating their own UI attributes when their parent is not skipped.
+  function translateBoundaryAttrs(el) {
+    if (el.tagName === 'SCRIPT' || el.tagName === 'STYLE' || el.parentElement?.closest(SKIP)) return;
+    if (!autoLang.has(el) && /^zh\b/i.test(el.getAttribute('lang') || '')) return;
+    for (const a of BOUNDARY_ATTRS) {
+      const v = el.getAttribute(a);
+      if (v && HAN.test(v)) { const out = tr(v); if (out !== v) el.setAttribute(a, out); }
+    }
+  }
   function translateAttrs(el) {
-    if (el.closest(SKIP)) return;
+    if (el.closest(SKIP)) {
+      if (el.matches(SKIP)) translateBoundaryAttrs(el);
+      return;
+    }
     for (const a of ATTRS) {
       const v = el.getAttribute(a);
       if (v && HAN.test(v)) { const out = tr(v); if (out !== v) el.setAttribute(a, out); }
     }
     if (el.tagName === 'OPTION' && el.label && HAN.test(el.label) && el.label !== el.text) el.label = tr(el.label);
-  }
-  // Textareas hold what people type, so their content is skipped, but the placeholder is interface text.
-  function translatePlaceholder(el) {
-    const v = el.getAttribute('placeholder');
-    if (!v || !HAN.test(v) || el.parentElement?.closest(SKIP)) return;
-    const out = tr(v);
-    if (out !== v) el.setAttribute('placeholder', out);
   }
   function walk(rootNode) {
     if (rootNode.nodeType === 3) {
@@ -256,14 +263,17 @@
       return;
     }
     if (rootNode.nodeType !== 1) return;
-    if (rootNode.tagName === 'TEXTAREA') translatePlaceholder(rootNode);
     const skipped = rootNode.closest(SKIP);
-    if (skipped) { markSkippedLang(skipped); return; }
+    if (skipped) {
+      if (skipped === rootNode) translateBoundaryAttrs(rootNode);
+      markSkippedLang(skipped);
+      return;
+    }
     translateAttrs(rootNode);
     const w = document.createTreeWalker(rootNode, NodeFilter.SHOW_TEXT | NodeFilter.SHOW_ELEMENT, {
       acceptNode: (n) => {
         if (n.nodeType !== 1 || !n.matches(SKIP)) return NodeFilter.FILTER_ACCEPT;
-        if (n.tagName === 'TEXTAREA') translatePlaceholder(n);
+        translateBoundaryAttrs(n);
         markSkippedLang(n);
         return NodeFilter.FILTER_REJECT;
       }
@@ -284,10 +294,7 @@
     pending = new Set();
     pendingAttrs = new Set();
     for (const n of nodes) if (n.isConnected) walk(n);
-    for (const el of attrs) if (el.isConnected && !nodes.has(el)) {
-      if (el.tagName === 'TEXTAREA') translatePlaceholder(el);
-      translateAttrs(el);
-    }
+    for (const el of attrs) if (el.isConnected && !nodes.has(el)) translateAttrs(el);
     observer?.takeRecords(); // Discard only writes made during the synchronous translation pass.
   };
   const queue = (n) => { pending.add(n); if (!scheduled) { scheduled = true; queueMicrotask(flush); } };
