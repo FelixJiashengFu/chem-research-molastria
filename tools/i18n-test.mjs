@@ -967,3 +967,27 @@ test('SKIP-boundary attribute translation: translates UI attributes on top-level
   assert.equal(crLang.getAttribute('title'), '切换到中文', 'mutated title on explicit lang="zh-CN" control stays untranslated');
 });
 
+test('homepage mixed-language headings retain their English wording when split into text nodes', async () => {
+  const dict = { ...evalChunk('public/i18n/en-core.js'), ...evalChunk('public/i18n/en-home.js') };
+  const { body, MockElement, MockText } = createMockEnv({ lang: 'en', dict });
+  const expected = new Map([['SOUND & LIGHT', 'GLASS SWITCHES'], ['CONTENTS', 'All sections']]);
+  const nodes = [];
+  const headings = /<p class="eyebrow"><span lang="en">([^<]+)<\/span>([^<]+)<\/p>/g;
+  for (const [, prefix, suffix] of read('public/index.html').matchAll(headings)) {
+    const name = prefix.replace(/&amp;/g, '&');
+    if (!expected.has(name)) continue;
+    const heading = new MockElement('p', { class: 'eyebrow' });
+    const english = new MockElement('span', { lang: 'en' });
+    const lead = new MockText(name), tail = new MockText(suffix);
+    english.append(lead);
+    heading.append(english);
+    heading.append(tail);
+    body.append(heading);
+    nodes.push({ lead, tail, name });
+  }
+  await new Promise((resolve) => setTimeout(resolve, 20));
+  assert.deepEqual(nodes.map((n) => n.name).sort(), [...expected.keys()].sort());
+  for (const { lead, tail, name } of nodes) {
+    assert.equal(lead.nodeValue + tail.nodeValue, name + ' · ' + expected.get(name));
+  }
+});
