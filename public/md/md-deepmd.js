@@ -175,15 +175,43 @@
       '</p><p>' + L('仅拟合孤立、中性环己烷椅式附近的 PySCF PBE/def2-SVP 能量和力。几何越界时自动停止，最长 2 ps。不能用来判断翻转速率、断键或构象比例。','Fitted to PySCF PBE/def2-SVP energies and forces near an isolated neutral cyclohexane chair. Geometry checks stop out-of-range runs. Maximum 2 ps. Do not infer flip rates, reactions or conformer populations.') +
       '</p><p>SHA-256 <code data-dp="hash"></code></p></details>';
     let api, loading = false, running = false, stopped = false, handle = 0, last = 0, cursor = 0;
+    let viewRaf = null, viewRafToken = 0;
     const frames = [], canvas = get('view');
     const view = {yaw:-.25,tilt:.54,zoom:1,hydrogen:true,forces:false};
     const status = (s) => { get('status').textContent = s; };
+    function cancelViewDraw() {
+      viewRafToken++;
+      if (viewRaf !== null) {
+        if (typeof cancelAnimationFrame === 'function') cancelAnimationFrame(viewRaf);
+        viewRaf = null;
+      }
+    }
+    function paintView() {
+      cancelViewDraw();
+      if (!frames.length) return;
+      molecule(canvas, frames[cursor], view);
+    }
+    function scheduleViewDraw() {
+      if (typeof requestAnimationFrame !== 'function') {
+        paintView();
+        return;
+      }
+      if (viewRaf !== null) return;
+      const token = ++viewRafToken;
+      viewRaf = requestAnimationFrame(() => {
+        if (token !== viewRafToken) return;
+        viewRaf = null;
+        if (!frames.length) return;
+        molecule(canvas, frames[cursor], view);
+      });
+    }
     function read() {
       const f = Float64Array.from({length:115}, (_, i) => api.read_value(i));
       if (!f.every(Number.isFinite)) throw Error('Invalid frame');
       frames.push(f); cursor = frames.length - 1;
     }
     function paint() {
+      cancelViewDraw();
       if (!frames.length) return;
       const f = frames[cursor];
       molecule(canvas, f, view);
@@ -199,10 +227,12 @@
       get('go').disabled = done; get('step').disabled = done;
     }
     function pause() {
-      running = false; cancelAnimationFrame(handle);
+      cancelViewDraw();
+      running = false; if (typeof cancelAnimationFrame === 'function') cancelAnimationFrame(handle);
       get('go').textContent = L('运行','Run');
     }
     function reset() {
+      cancelViewDraw();
       pause();
       if (!api) return;
       const k = +get('temp').value;
@@ -233,29 +263,29 @@
       get('step').onclick = () => { pause(); advance(); };
       get('reset').onclick = reset;
       get('temp').oninput = reset;
-      get('hydrogen').onchange = (ev) => { view.hydrogen = ev.target.checked; paint(); };
-      get('forces').onchange = (ev) => { view.forces = ev.target.checked; paint(); };
+      get('hydrogen').onchange = (ev) => { view.hydrogen = ev.target.checked; paintView(); };
+      get('forces').onchange = (ev) => { view.forces = ev.target.checked; paintView(); };
       const deg = (r) => Math.round((((r * 180) / Math.PI) % 360 + 360) % 360);
       const viewStatus = () => L(
         `方位 ${deg(view.yaw)}°，俯仰 ${Math.round((view.tilt * 180) / Math.PI)}°，缩放 ${Math.round(view.zoom * 100)}%`,
         `Yaw ${deg(view.yaw)}°, tilt ${Math.round((view.tilt * 180) / Math.PI)}°, zoom ${Math.round(view.zoom * 100)}%`
       );
-      const resetView = () => { Object.assign(view,{yaw:-.25,tilt:.54,zoom:1}); paint(); };
+      const resetView = () => { Object.assign(view,{yaw:-.25,tilt:.54,zoom:1}); paintView(); };
       const viewCtl = window.MolAstriaWidgets?.canvasControls?.(canvas, {
         mode: 'rotate',
         compact: true,
         container: get('viewbar'),
         toolbarLabel: ['视角控制', 'View controls'],
-        onLeft: () => { view.yaw -= .1; paint(); },
-        onRight: () => { view.yaw += .1; paint(); },
-        onUp: () => { view.tilt = clamp(view.tilt - .1, -1.57, 1.57); paint(); },
-        onDown: () => { view.tilt = clamp(view.tilt + .1, -1.57, 1.57); paint(); },
-        onZoomIn: () => { view.zoom = clamp(view.zoom * 1.1, .5, 2.5); paint(); },
-        onZoomOut: () => { view.zoom = clamp(view.zoom * .9, .5, 2.5); paint(); },
+        onLeft: () => { view.yaw -= .1; paintView(); },
+        onRight: () => { view.yaw += .1; paintView(); },
+        onUp: () => { view.tilt = clamp(view.tilt - .1, -1.57, 1.57); paintView(); },
+        onDown: () => { view.tilt = clamp(view.tilt + .1, -1.57, 1.57); paintView(); },
+        onZoomIn: () => { view.zoom = clamp(view.zoom * 1.1, .5, 2.5); paintView(); },
+        onZoomOut: () => { view.zoom = clamp(view.zoom * .9, .5, 2.5); paintView(); },
         onReset: resetView,
         getStatus: viewStatus,
       }) || null;
-      get('side').onclick = () => { Object.assign(view,{yaw:.11,tilt:.16,zoom:1}); paint(); viewCtl?.announce(viewStatus()); };
+      get('side').onclick = () => { Object.assign(view,{yaw:.11,tilt:.16,zoom:1}); paintView(); viewCtl?.announce(viewStatus()); };
       get('seek').oninput = (ev) => { pause(); cursor = +ev.target.value; paint(); };
       for (const kind of ['csv','xyz']) get(kind).onclick = () => { pause(); download(frames.slice(0,cursor+1),kind); };
       let ptr;
@@ -265,9 +295,9 @@
         if (!ptr || e.pointerId !== ptr.pointerId) return;
         view.yaw += (e.clientX - ptr.clientX) * .009;
         view.tilt = clamp(view.tilt + (e.clientY - ptr.clientY)*.009, -1.57,1.57); ptr = e;
-        paint();
+        scheduleViewDraw();
       };
-      canvas.onwheel = (e) => { e.preventDefault(); view.zoom = clamp(view.zoom * Math.exp(-e.deltaY*.001),.5,2.5); paint(); };
+      canvas.onwheel = (e) => { e.preventDefault(); view.zoom = clamp(view.zoom * Math.exp(-e.deltaY*.001),.5,2.5); scheduleViewDraw(); };
       if (!viewCtl) {
         canvas.onkeydown = (e) => {
           if (!['ArrowUp','ArrowDown','ArrowLeft','ArrowRight','+','-','=','Home'].includes(e.key)) return;
@@ -278,7 +308,7 @@
           else if (e.key === 'ArrowDown') view.tilt = clamp(view.tilt+.1,-1.57,1.57);
           else if (e.key === 'Home') { resetView(); return; }
           else view.zoom = clamp(view.zoom * (e.key === '-' ? .9 : 1.1),.5,2.5);
-          paint();
+          paintView();
         };
       }
       new ResizeObserver(paint).observe(root);

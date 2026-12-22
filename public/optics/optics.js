@@ -181,7 +181,16 @@
       for (const [k, , , v] of d.sel || []) s[k] = String(v);
       for (const [k, , v] of d.chk || []) s[k] = !!v;
       const figs = [...el.querySelectorAll('[data-fig]')], read = el.querySelector('.fs-readout'), playBtn = el.querySelector('[data-play]');
+      let pendingRaf = null, rafToken = 0, timer = 0;
+      const cancelLater = () => {
+        rafToken++;
+        if (pendingRaf !== null) {
+          if (typeof cancelAnimationFrame === 'function') cancelAnimationFrame(pendingRaf);
+          pendingRaf = null;
+        }
+      };
       const draw = () => {
+        cancelLater();
         for (const [k, , , , , , f] of d.ctl || []) { const inp = el.querySelector(`input[data-k="${k}"]`); inp.value = s[k]; inp.nextElementSibling.textContent = f ? f(s[k]) : fmt(s[k]); }
         for (const [k] of d.sel || []) el.querySelector(`select[data-k="${k}"]`).value = s[k];
         for (const [k] of d.chk || []) el.querySelector(`input[type=checkbox][data-k="${k}"]`).checked = s[k];
@@ -189,9 +198,17 @@
         try { rows = d.draw(s, figs, css()) || []; } catch (err) { console.error(`[optics] demo ${id}`, err); }
         if (read) { read.innerHTML = rows.map(([k, v, big]) => `<dt>${esc(tx(k))}</dt><dd${big ? ' class="fs-big"' : ''}>${v}</dd>`).join(''); read.hidden = !rows.length; }
       };
-      let q = 0, timer = 0;
-      const later = () => { cancelAnimationFrame(q); q = requestAnimationFrame(draw); };
-      const stop = () => { clearInterval(timer); timer = 0; if (playBtn) { playBtn.textContent = L('播放', 'Play'); playBtn.setAttribute('aria-pressed', 'false'); } };
+      const later = () => {
+        if (typeof requestAnimationFrame !== 'function') { draw(); return; }
+        if (pendingRaf !== null) return;
+        const token = ++rafToken;
+        pendingRaf = requestAnimationFrame(() => {
+          if (token !== rafToken) return;
+          pendingRaf = null;
+          draw();
+        });
+      };
+      const stop = () => { cancelLater(); clearInterval(timer); timer = 0; if (playBtn) { playBtn.textContent = L('播放', 'Play'); playBtn.setAttribute('aria-pressed', 'false'); } };
       const play = () => { if (timer) { stop(); return; } playBtn.textContent = L('暂停', 'Pause'); playBtn.setAttribute('aria-pressed', 'true'); timer = setInterval(() => { if (!el.isConnected || document.hidden) { if (!el.isConnected) stop(); return; } let go = true; try { go = d.tick(s) !== false; } catch (err) { console.error(`[optics] demo ${id}`, err); go = false; } draw(); if (!go) stop(); }, 1000 / (d.fps || 8)); };
       el.addEventListener('input', (e) => { const k = e.target.dataset.k; if (!k) return; s[k] = e.target.type === 'checkbox' ? e.target.checked : e.target.tagName === 'SELECT' ? e.target.value : Number(e.target.value); d.changed?.(s, k); later(); });
       el.addEventListener('change', (e) => { if (e.target.tagName === 'SELECT' && e.target.dataset.k) { s[e.target.dataset.k] = e.target.value; d.changed?.(s, e.target.dataset.k); later(); } });
