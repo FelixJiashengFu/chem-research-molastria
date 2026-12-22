@@ -765,6 +765,87 @@ document.addEventListener("keydown", (e) => {
   closeModal(false);`,
     "go() overlay cleanup",
   ],
+  [
+    `    <div class="abstract collapsed" lang="en" data-act="expand">\${p.abstractHtml || "<p>（没有摘要）</p>"}</div>
+    <div class="actions">
+      <button class="btn ghost" data-act="toggle">\${I("chev")}<span>展开摘要</span></button>`,
+    `    <div class="abstract collapsed" id="\${titleId}-abs" lang="en" data-act="expand">\${p.abstractHtml || "<p>（没有摘要）</p>"}</div>
+    <div class="actions">
+      <button type="button" class="btn ghost" data-act="toggle" aria-expanded="false" aria-controls="\${titleId}-abs">\${I("chev")}<span>展开摘要</span></button>`,
+    "card() abstract and toggle button",
+  ],
+  [
+    `      \${p.hasPdf ? \`<button class="btn ghost" data-act="local" title="用本机的 PDF 阅读器打开已下载的文件">\${I("folder")}本地PDF</button>\` : ""}
+      <button class="btn ghost\${p.starred ? " on" : ""}" data-act="star">\${I("star")}\${p.starred ? "已收藏" : "收藏"}</button>
+      <span class="sep"></span>
+      <button class="btn ghost\${p.rating > 0 ? " on" : ""}" data-act="like" title="相关：以后多推荐类似的">\${I("up")}相关</button>
+      <button class="btn ghost\${p.rating < 0 ? " on bad" : ""}" data-act="dislike" title="不相关：以后少推荐类似的">\${I("down")}不相关</button>`,
+    `      \${p.hasPdf ? \`<button type="button" class="btn ghost" data-act="local" title="用本机的 PDF 阅读器打开已下载的文件">\${I("folder")}本地PDF</button>\` : ""}
+      <button type="button" class="btn ghost\${p.starred ? " on" : ""}" data-act="star" aria-pressed="\${Boolean(p.starred)}">\${I("star")}\${p.starred ? "已收藏" : "收藏"}</button>
+      <span class="sep"></span>
+      <button type="button" class="btn ghost\${p.rating > 0 ? " on" : ""}" data-act="like" aria-pressed="\${p.rating > 0}" title="相关：以后多推荐类似的">\${I("up")}相关</button>
+      <button type="button" class="btn ghost\${p.rating < 0 ? " on bad" : ""}" data-act="dislike" aria-pressed="\${p.rating < 0}" title="不相关：以后少推荐类似的">\${I("down")}不相关</button>`,
+    "card() star/like/dislike toggle buttons",
+  ],
+  [
+    `function rerender(p) {
+  const art = $(\`.paper[data-uid="\${CSS.escape(p.uid)}"]\`);
+  if (!art) return;
+  const open = !$(".abstract", art).classList.contains("collapsed");
+  art.outerHTML = card(p);
+  if (open) setExpanded($(\`.paper[data-uid="\${CSS.escape(p.uid)}"]\`), true);
+}
+
+function setExpanded(art, open) {
+  $(".abstract", art).classList.toggle("collapsed", !open);
+  $('[data-act="toggle"] span', art).textContent = open ? "收起摘要" : "展开摘要";
+}`,
+    `function rerender(p) {
+  const uidSel = \`.paper[data-uid="\${CSS.escape(p.uid)}"]\`;
+  const art = $(uidSel);
+  if (!art) return;
+  const open = !$(".abstract", art)?.classList.contains("collapsed");
+  const active = document.activeElement;
+  const hadFocus = Boolean(active && art.contains?.(active));
+  const actEl = hadFocus ? (active.closest?.("[data-act]") ?? active) : null;
+  const act = actEl?.dataset?.act ?? actEl?.getAttribute?.("data-act") ?? "";
+  const focusSel = act ? \`\${uidSel} [data-act="\${CSS.escape(act)}"]\` : null;
+  const replace = () => {
+    art.outerHTML = card(p);
+    const nextArt = $(uidSel);
+    if (open && nextArt) setExpanded(nextArt, true);
+    return nextArt;
+  };
+  if (!hadFocus) {
+    replace();
+    return;
+  }
+  const host = art.parentElement;
+  if (typeof window.MolAstriaWidgets?.preserveFocus === "function" && host) {
+    window.MolAstriaWidgets.preserveFocus(host, replace, {
+      selector: focusSel || undefined,
+      fallback: [() => $(\`\${uidSel} [data-act="toggle"]\`, host), () => main],
+    });
+    return;
+  }
+  const nextArt = replace();
+  const target = (act && nextArt && $(\`[data-act="\${CSS.escape(act)}"]\`, nextArt)) ??
+    (nextArt && $('[data-act="toggle"]', nextArt));
+  if (target && typeof target.focus === "function") target.focus();
+  else focusMainFallback();
+}
+
+function setExpanded(art, open) {
+  if (!art) return;
+  const expanded = Boolean(open);
+  $(".abstract", art)?.classList.toggle("collapsed", !expanded);
+  const btn = $('[data-act="toggle"]', art);
+  btn?.setAttribute?.("aria-expanded", String(expanded));
+  const label = (btn && $("span", btn)) ?? $('[data-act="toggle"] span', art);
+  if (label) label.textContent = expanded ? "收起摘要" : "展开摘要";
+}`,
+    "rerender() focus preservation and setExpanded() aria-expanded",
+  ],
 ];
 for (const [before, after, label] of a11yAppPatches) {
   if (!app.includes(before)) throw new Error(`app.js: expected ${label} changed; update tools/vendor-radar.ts`);
