@@ -550,3 +550,330 @@ test('DancePlot.viewer handles empty points, zero canvas size, and growing buffe
     assert.equal(bodyArcs.length, count);
   }
 });
+
+function createChartHarness({ width = 400, height = 150, withTheme = false, dpr = 1 } = {}) {
+  const ops = [];
+  const attrs = new Map();
+  let clientWidthVal = width;
+  let clientHeightVal = height;
+  const counts = { clientWidth: 0, clientHeight: 0, getComputedStyle: 0, themeColors: 0 };
+  let fillStyle = '';
+  let strokeStyle = '';
+  let lineWidth = 1;
+  let font = '';
+  let textAlign = 'left';
+
+  const g = {
+    setTransform() {},
+    clearRect(x, y, w, h) {
+      ops.push({ op: 'clearRect', x, y, w, h });
+    },
+    beginPath() {
+      ops.push({ op: 'beginPath' });
+    },
+    moveTo(x, y) {
+      ops.push({ op: 'moveTo', x, y });
+    },
+    lineTo(x, y) {
+      ops.push({ op: 'lineTo', x, y });
+    },
+    arc(x, y, r, s, e) {
+      ops.push({ op: 'arc', x, y, r, s, e });
+    },
+    fill() {
+      ops.push({ op: 'fill', fillStyle });
+    },
+    stroke() {
+      ops.push({ op: 'stroke', strokeStyle, lineWidth });
+    },
+    fillText(text, x, y, maxWidth) {
+      ops.push({ op: 'fillText', text, x, y, maxWidth, fillStyle, textAlign });
+    },
+    get fillStyle() {
+      return fillStyle;
+    },
+    set fillStyle(v) {
+      fillStyle = v;
+    },
+    get strokeStyle() {
+      return strokeStyle;
+    },
+    set strokeStyle(v) {
+      strokeStyle = v;
+    },
+    get lineWidth() {
+      return lineWidth;
+    },
+    set lineWidth(v) {
+      lineWidth = v;
+    },
+    get font() {
+      return font;
+    },
+    set font(v) {
+      font = v;
+    },
+    get textAlign() {
+      return textAlign;
+    },
+    set textAlign(v) {
+      textAlign = v;
+    },
+  };
+
+  const canvas = {
+    get clientWidth() {
+      counts.clientWidth++;
+      return clientWidthVal;
+    },
+    get clientHeight() {
+      counts.clientHeight++;
+      return clientHeightVal;
+    },
+    width: 0,
+    height: 0,
+    getContext() {
+      return g;
+    },
+    setAttribute(k, v) {
+      attrs.set(k, String(v));
+    },
+    getAttribute(k) {
+      return attrs.get(k);
+    },
+    addEventListener() {},
+    setPointerCapture() {},
+  };
+
+  const observers = [];
+  class MockResizeObserver {
+    constructor(cb) {
+      this.cb = cb;
+      this.targets = new Set();
+      observers.push(this);
+    }
+    observe(el) {
+      this.targets.add(el);
+    }
+  }
+
+  let themePalette = { muted: '#516055', line: '#d8dfd2', accent: '#2e6550' };
+  const win = {};
+  if (withTheme) {
+    win.MolAstriaCanvasTheme = {
+      colors() {
+        counts.themeColors++;
+        return themePalette;
+      },
+    };
+  }
+
+  const sandbox = {
+    window: win,
+    devicePixelRatio: dpr,
+    ResizeObserver: MockResizeObserver,
+    getComputedStyle() {
+      counts.getComputedStyle++;
+      return {
+        getPropertyValue(name) {
+          if (name === '--muted') return themePalette.muted;
+          if (name === '--line') return themePalette.line;
+          if (name === '--accent-text') return themePalette.accent;
+          return '';
+        },
+      };
+    },
+  };
+
+  runInNewContext(plotScript, sandbox);
+
+  return {
+    plot: sandbox.window.DancePlot.plot,
+    viewer: sandbox.window.DancePlot.viewer,
+    canvas,
+    ops,
+    counts,
+    attrs,
+    setSize(w, h, { notify = true, withEntries = true } = {}) {
+      clientWidthVal = w;
+      clientHeightVal = h;
+      if (notify) {
+        for (const obs of observers) {
+          if (obs.targets.has(canvas)) {
+            if (withEntries) obs.cb([{ target: canvas, contentRect: { width: w, height: h } }]);
+            else obs.cb();
+          }
+        }
+      }
+    },
+    setPalette(p) {
+      themePalette = p;
+    },
+    resetTracking() {
+      ops.length = 0;
+      counts.clientWidth = 0;
+      counts.clientHeight = 0;
+      counts.getComputedStyle = 0;
+      counts.themeColors = 0;
+    },
+  };
+}
+
+test('DancePlot.plot and viewer cache canvas dimensions via ResizeObserver and use MolAstriaCanvasTheme with fallback', () => {
+  // 1. With MolAstriaCanvasTheme: zero getComputedStyle and zero clientWidth/clientHeight reads in steady state
+  const h = createChartHarness({ width: 400, height: 150, withTheme: true, dpr: 2 });
+  const sampleSeries = [
+    [0, 1.0],
+    [1, 2.0],
+    [2, 1.5],
+  ];
+  h.plot(h.canvas, sampleSeries, 'Time t', 'Temperature');
+  assert.equal(h.counts.clientWidth, 1);
+  assert.equal(h.counts.clientHeight, 1);
+  assert.equal(h.counts.getComputedStyle, 0);
+  assert.equal(h.counts.themeColors, 1);
+  assert.equal(h.canvas.width, 800);
+  assert.equal(h.canvas.height, 300);
+
+  h.resetTracking();
+  for (let i = 0; i < 50; i++) {
+    h.plot(h.canvas, sampleSeries, 'Time t', 'Temperature');
+  }
+  assert.equal(h.counts.clientWidth, 0, 'steady-state plot must not read clientWidth');
+  assert.equal(h.counts.clientHeight, 0, 'steady-state plot must not read clientHeight');
+  assert.equal(h.counts.getComputedStyle, 0, 'steady-state plot must not call getComputedStyle');
+
+  // ResizeObserver updates cached dimensions cleanly without reading clientWidth/clientHeight
+  h.setSize(520, 180, { notify: true, withEntries: true });
+  h.resetTracking();
+  h.plot(h.canvas, sampleSeries, 'Time t', 'Temperature');
+  assert.equal(h.counts.clientWidth, 0);
+  assert.equal(h.counts.clientHeight, 0);
+  assert.equal(h.canvas.width, 1040);
+  assert.equal(h.canvas.height, 360);
+
+  // Hiding canvas (0x0) invalidates cache and skips drawing; showing again restores clean drawing
+  h.setSize(0, 0, { notify: true, withEntries: true });
+  h.resetTracking();
+  h.plot(h.canvas, sampleSeries, 'Time t', 'Temperature');
+  assert.equal(h.ops.length, 0);
+  assert.equal(h.attrs.get('aria-label'), 'Temperature · Time t');
+  h.setSize(360, 140, { notify: true, withEntries: true });
+  h.resetTracking();
+  h.plot(h.canvas, sampleSeries, 'Time t', 'Temperature');
+  assert.equal(h.canvas.width, 720);
+  assert.equal(h.canvas.height, 280);
+  assert.ok(h.ops.some((o) => o.op === 'stroke'));
+
+  // 2. Canvas starting hidden at zero size still gets observed and draws once visible
+  const hHidden = createChartHarness({ width: 0, height: 0, withTheme: true });
+  hHidden.plot(hHidden.canvas, sampleSeries, 'Time t', 'Temperature');
+  assert.equal(hHidden.ops.length, 0);
+  hHidden.setSize(300, 150, { notify: true, withEntries: true });
+  hHidden.resetTracking();
+  hHidden.plot(hHidden.canvas, sampleSeries, 'Time t', 'Temperature');
+  assert.equal(hHidden.counts.clientWidth, 0);
+  assert.equal(hHidden.canvas.width, 300);
+  assert.equal(hHidden.canvas.height, 150);
+
+  // 3. Fallback to getComputedStyle(canvas) when MolAstriaCanvasTheme is absent
+  const hFallback = createChartHarness({ width: 400, height: 150, withTheme: false });
+  hFallback.plot(hFallback.canvas, sampleSeries, 'Time t', 'Temperature');
+  assert.equal(hFallback.counts.getComputedStyle, 1);
+  const curveStroke = hFallback.ops.filter((o) => o.op === 'stroke').at(-1);
+  assert.equal(curveStroke.strokeStyle, '#2e6550');
+
+  // 4. Viewer steady-state frames do not read clientWidth/clientHeight, and no-entries resize invalidates cache
+  const hViewer = createChartHarness({ width: 400, height: 300, withTheme: true });
+  const v = hViewer.viewer(hViewer.canvas);
+  const frame = {
+    points: [[[5, 5, 0], 0]],
+    bonds: [],
+    species: ['C'],
+    colors: ['71c4c2'],
+    box: [10, 10, 10],
+    d3: false,
+    molecule: false,
+  };
+  v.show(frame, true);
+  hViewer.resetTracking();
+  for (let i = 0; i < 20; i++) v.show(frame, false);
+  assert.equal(hViewer.counts.clientWidth, 0, 'steady-state viewer must not read clientWidth');
+  assert.equal(hViewer.counts.clientHeight, 0, 'steady-state viewer must not read clientHeight');
+
+  // Resize callback without entries (minimal stub) invalidates cache and refreshes size on next draw
+  hViewer.setSize(600, 320, { notify: true, withEntries: false });
+  assert.equal(hViewer.canvas.width, 600);
+  assert.equal(hViewer.canvas.height, 320);
+});
+
+test('DancePlot.plot decimates 10,000-sample series to per-column min/max envelopes while preserving extrema and endpoints', () => {
+  const h = createChartHarness({ width: 400, height: 150, withTheme: true });
+  const n = 10000;
+  const values = new Array(n);
+  for (let i = 0; i < n; i++) {
+    values[i] = [i * 0.01, Math.sin(i * 0.05) * 10];
+  }
+  // Inject sharp global max and global min in the same pixel column
+  values[5000] = [50.0, 250.5];
+  values[5001] = [50.01, -180.25];
+  // Distinct first and last values
+  values[0] = [0, 12.34];
+  values[n - 1] = [(n - 1) * 0.01, -45.67];
+
+  h.plot(h.canvas, values, 'Time t', 'Energy');
+
+  // Exact min/max in aria-label
+  assert.equal(h.attrs.get('aria-label'), 'Energy · Time t · -180.3 – 250.5');
+
+  // Extract the curve path (between the 3rd grid stroke and the final curve stroke)
+  const strokeIndices = [];
+  for (let i = 0; i < h.ops.length; i++) {
+    if (h.ops[i].op === 'stroke') strokeIndices.push(i);
+  }
+  assert.equal(strokeIndices.length, 4, '3 grid lines + 1 curve stroke');
+  const curveOps = h.ops.slice(strokeIndices[2] + 1, strokeIndices[3]);
+  const moveOps = curveOps.filter((o) => o.op === 'moveTo');
+  const lineOps = curveOps.filter((o) => o.op === 'lineTo');
+  assert.equal(moveOps.length, 1, 'decimated curve starts with moveTo(first)');
+
+  // Check per-column count for intermediate lineTo points (excluding final endpoint)
+  const plotW = 400 - 82; // 318
+  const intermediateLines = lineOps.slice(0, -1);
+  const perCol = new Map();
+  for (const pt of intermediateLines) {
+    const col = Math.floor(pt.x);
+    perCol.set(col, (perCol.get(col) || 0) + 1);
+  }
+  for (const [col, count] of perCol) {
+    assert.ok(count <= 2, `pixel column ${col} must emit at most 2 vertical extrema, got ${count}`);
+  }
+  assert.ok(lineOps.length <= 2 * (plotW + 1) + 1, `expected decimated path, got ${lineOps.length} lineTo ops`);
+
+  // Verify global max (y = 12) and global min (y = 12 + 110 = 122) are both preserved in the curve
+  const ys = [moveOps[0].y, ...lineOps.map((o) => o.y)];
+  assert.ok(Math.abs(Math.min(...ys) - 12) < 1e-9, 'global max must be preserved');
+  assert.ok(Math.abs(Math.max(...ys) - 122) < 1e-9, 'global min must be preserved');
+
+  // Verify terminal point and dot match values[n - 1]
+  const lastLine = lineOps.at(-1);
+  const dot = h.ops.find((o) => o.op === 'arc');
+  assert.ok(dot, 'terminal dot must be drawn');
+  assert.ok(Math.abs(lastLine.x - (400 - 6)) < 1e-9);
+  assert.ok(Math.abs(dot.x - lastLine.x) < 1e-9);
+  assert.ok(Math.abs(dot.y - lastLine.y) < 1e-9);
+
+  // Empty, single-point, and constant-y series preserve exact behavior
+  h.resetTracking();
+  h.plot(h.canvas, [], 'Time t', 'Energy');
+  assert.equal(h.attrs.get('aria-label'), 'Energy · Time t · —');
+  assert.ok(h.ops.some((o) => o.op === 'fillText' && o.text === '—'));
+
+  h.resetTracking();
+  h.plot(h.canvas, [[5, 3.5]], 'Time t', 'Energy');
+  assert.equal(h.attrs.get('aria-label'), 'Energy · Time t · 3.5 – 3.5');
+  const singleDot = h.ops.find((o) => o.op === 'arc');
+  assert.ok(Math.abs(singleDot.x - 76) < 1e-9);
+  assert.ok(Math.abs(singleDot.y - 67) < 1e-9);
+});
+
