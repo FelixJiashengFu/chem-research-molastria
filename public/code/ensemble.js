@@ -11,6 +11,12 @@
   const pct = (p) => p > 0 && p < 0.00005 ? '<0.01%' : fmt(100 * p, 2) + '%';
   const colors = ['--accent-text', '--gold-ink', '--info', '--violet', '--danger', '--muted'];
   const color = (i) => 'var(' + colors[i % colors.length] + ')';
+  function node(tag, text, className) {
+    const item = document.createElement(tag);
+    if (text != null) item.textContent = text;
+    if (className) item.className = className;
+    return item;
+  }
   const why = {
     tooMany: ['一次选择 1 至 64 份频率输出。', 'Choose 1 to 64 frequency outputs.'],
     size: ['单个文件上限 20 MiB，合计最多 48 MiB。', 'Each file can be up to 20 MiB, with 48 MiB in total.'],
@@ -284,11 +290,24 @@
         if (inView) svg += `<circle cx="${x(T)}" cy="${y(s.p)}" r="4.5" fill="${color(i)}" stroke="var(--surface)" stroke-width="1.5"/>`;
       });
       chart.innerHTML = svg + '</svg>';
-      q('.ens-bars').innerHTML = groups.map((s, i) => `<div class="ens-bar" style="--ens-color:${color(i)}">
-          <div><b><svg aria-hidden="true" width="26" height="9"><path d="M0 5H26" stroke="currentColor" stroke-width="2.4" stroke-dasharray="${dashes[i]}"/></svg><bdi>${esc(s.name)}</bdi></b><strong>${esc(pct(s.p))}</strong></div>
-          <div class="ens-track"><span style="width:${s.p * 100}%"></span></div>
-          ${s.index == null ? '' : `<small>ΔG = ${fmt(rows[s.index].delta * E.units[o.unit])} ${o.unit} · g = ${rows[s.index].g}</small>`}
-        </div>`).join('') + (inView ? '' : `<p>${L('所选温度在扫描区间外。', 'Selected temperature outside the scan range.')}</p>`);
+      const bars = groups.map((s, i) => {
+        const bar = node('div', null, 'ens-bar'), heading = node('div'), label = node('b');
+        bar.style.setProperty('--ens-color', color(i));
+        label.innerHTML = `<svg aria-hidden="true" width="26" height="9"><path d="M0 5H26" stroke="currentColor" stroke-width="2.4" stroke-dasharray="${dashes[i]}"/></svg>`;
+        label.append(node('bdi', s.name));
+        heading.append(label, node('strong', pct(s.p)));
+        const track = node('div', null, 'ens-track'), fill = node('span');
+        fill.style.width = s.p * 100 + '%';
+        track.append(fill);
+        bar.append(heading, track);
+        if (s.index != null) {
+          const row = rows[s.index];
+          bar.append(node('small', `ΔG = ${fmt(row.delta * E.units[o.unit])} ${o.unit} · g = ${row.g}`));
+        }
+        return bar;
+      });
+      if (!inView) bars.push(node('p', L('所选温度在扫描区间外。', 'Selected temperature outside the scan range.')));
+      q('.ens-bars').replaceChildren(...bars);
       const slider = q('.ens-slider');
       slider.min = o.start; slider.max = o.end; slider.value = T;
       slider.setAttribute('aria-valuetext', slider.value + ' K');
@@ -307,7 +326,11 @@
         [L('相对最低 G', 'Relative to minimum G'), fmt(-r.lowering * unit), o.unit],
         [L('构象混合熵', 'Mixing entropy'), fmt(mixing, 2), 'J mol⁻¹ K⁻¹'],
       ];
-      q('.ens-summary').innerHTML = metrics.map(([label, value, u]) => `<div><small>${label}</small><strong>${value}</strong> <span>${u}</span></div>`).join('');
+      q('.ens-summary').replaceChildren(...metrics.map(([label, value, u]) => {
+        const cell = node('div');
+        cell.append(node('small', label), node('strong', value), ' ', node('span', u));
+        return cell;
+      }));
       plot();
       sweepTable();
       q('.ens-results').innerHTML = `<div class="ens-scroll" role="region" aria-label="${L('构象能量明细', 'Conformer energy details')}" tabindex="0">`
