@@ -208,6 +208,13 @@ test('migrated outline button and active tab selectors use --control-border and 
     ['code/code.css', '.cd-samples button'],
     ['code/code.css', '.cd-progs button'],
     ['fundamental-science/fundamental.css', '.fs-tab[aria-selected=true]'],
+    ['open-chem-index/index.css', '#oci button'],
+    ['models/models.css', '.md-tabs button'],
+    ['models/dbcata.css', '.md-db-ads label'],
+    ['viewer/mol3d.css', '.m3-box .m3-open'],
+    ['viewer/mol3d.css', '.sk-open'],
+    ['viewer/mol3d.css', '.sk-actions button'],
+    ['chat/chat.css', '.ch-starter-chip'],
   ];
 
   for (const [relPath, selector] of outlineChecks) {
@@ -588,6 +595,70 @@ test('Research Atlas country badges meet >= 4.5:1 contrast in light and dark the
   }
 });
 
+test('Research Atlas --ra-control-border meets >= 3.20:1 contrast and styles nav controls in nav.js', () => {
+  const { light: siteLight, dark: siteDark } = extractAtlasThemeTokens();
+  const navJs = readPub('research-atlas/app/assets/nav.js');
+
+  const lightMatch = navJs.match(/:root\{([^}]*--ra-control-border:[^}]*)\}/);
+  const mediaDarkMatch = navJs.match(
+    /@media \(prefers-color-scheme:dark\)\{:root:not\(\[data-theme="light"\]\)\{([^}]*--ra-control-border:[^}]*)\}\}/
+  );
+  const darkMatch = navJs.match(/:root\[data-theme="dark"\]\{([^}]*--ra-control-border:[^}]*)\}/);
+
+  assert.ok(lightMatch, 'Light :root --ra-control-border block not found in public/research-atlas/app/assets/nav.js');
+  assert.ok(mediaDarkMatch, 'Dark prefers-color-scheme --ra-control-border block not found in public/research-atlas/app/assets/nav.js');
+  assert.ok(darkMatch, 'Dark :root[data-theme="dark"] --ra-control-border block not found in public/research-atlas/app/assets/nav.js');
+
+  const lightBorder = parseVars(lightMatch[1])['--ra-control-border'];
+  const mediaDarkBorder = parseVars(mediaDarkMatch[1])['--ra-control-border'];
+  const darkBorder = parseVars(darkMatch[1])['--ra-control-border'];
+
+  assert.equal(
+    mediaDarkBorder,
+    darkBorder,
+    'prefers-color-scheme:dark --ra-control-border should match :root[data-theme="dark"]'
+  );
+
+  for (const [themeName, border, surfaces] of [
+    ['light', lightBorder, siteLight],
+    ['dark', darkBorder, siteDark],
+  ]) {
+    assert.ok(border, `Missing --ra-control-border in Research Atlas ${themeName} theme`);
+    for (const surfaceToken of ['--paper', '--surface', '--raise']) {
+      const ratio = contrastRatio(border, surfaces[surfaceToken]);
+      const rounded = Number(ratio.toFixed(2));
+      assert.ok(
+        ratio >= 3.0 && rounded >= 3.2,
+        `Research Atlas ${themeName} --ra-control-border (${border}) vs ${surfaceToken} (${surfaces[surfaceToken]}) is ${ratio.toFixed(2)}:1, expected >= 3.20:1`
+      );
+    }
+  }
+
+  const forbiddenRe = /border(?:-color)?\s*:[^;]*(?:var\(--glass-edge\)|var\(--line\b)/i;
+  for (const selector of ['.ra-theme', '.ra-reorder-btn', '.ra-mv']) {
+    const bodies = findRuleBodies(navJs, selector);
+    assert.ok(bodies.length > 0, `Research Atlas selector "${selector}" not found in public/research-atlas/app/assets/nav.js`);
+    const joined = bodies.join(';');
+    assert.ok(
+      /var\(--ra-control-border\b/.test(joined),
+      `public/research-atlas/app/assets/nav.js selector "${selector}" should use var(--ra-control-border), got: ${joined}`
+    );
+    assert.ok(
+      !forbiddenRe.test(joined),
+      `public/research-atlas/app/assets/nav.js selector "${selector}" reverted to low-contrast border token: ${joined}`
+    );
+  }
+
+  assert.ok(
+    /\.ra-reorder-btn\[aria-pressed="true"\]\{[^}]*border-color:var\(--accent/.test(navJs),
+    'Expected active .ra-reorder-btn[aria-pressed="true"] to preserve var(--accent) border'
+  );
+  assert.ok(
+    /\.ra-mv:focus-visible,\.ra-reorder-btn:focus-visible,\.ra-pill:focus-visible,\.ra-theme:focus-visible,\.ra-fab>button:focus-visible\{outline:2px solid var\(--accent/.test(navJs),
+    'Expected 2px solid var(--accent) :focus-visible outline in public/research-atlas/app/assets/nav.js'
+  );
+});
+
 test('tools/vendor-atlas.mjs patches --ca token and rejects legacy low-contrast badge tokens', () => {
   const vendorScript = fs.readFileSync(path.join(ROOT, 'tools', 'vendor-atlas.mjs'), 'utf8');
   for (const snippet of [
@@ -595,6 +666,7 @@ test('tools/vendor-atlas.mjs patches --ca token and rejects legacy low-contrast 
     "siteCss.includes('#1baf7a')",
     "navJs.includes('#2a78d6') || navJs.includes('#1baf7a') || navJs.includes('#e0542a')",
     ":root[data-theme=\"dark\"] .ra-sch .fl",
+    "--ra-control-border:",
   ]) {
     assert.ok(
       vendorScript.includes(snippet),
