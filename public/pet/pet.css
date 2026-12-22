@@ -120,6 +120,12 @@ input{font:inherit;font-size:16px;height:42px;padding:0 12px;border:1px solid va
 .pt-size{display:flex;align-items:center;gap:10px;margin:8px 0 2px;color:var(--ink-2);font-size:13px}
 .pt-size input{flex:1;min-width:40px;margin:0;height:32px;accent-color:var(--accent);cursor:pointer}
 .pt-size output{min-width:4em;text-align:right;font-variant-numeric:tabular-nums;color:var(--accent-text)}
+.pt-pos{margin:10px 0 6px}
+.pt-pos-label{display:block;margin-bottom:6px;color:var(--ink-2);font-size:13px;font-weight:600}
+.pt-pos-grid{display:grid;grid-template-columns:repeat(2,minmax(0,1fr));gap:8px;max-width:260px}
+.pt-pos-btn{min-width:32px;min-height:36px;padding:6px 10px;border:1px solid var(--control-border,var(--line-strong));border-radius:10px;background:var(--surface-2);color:var(--ink);font:500 13px/1.2 var(--font-sans);cursor:pointer}
+.pt-pos-btn:hover{border-color:var(--accent-text)}
+.pt-pos-btn[aria-pressed=true]{background:var(--accent-soft);color:var(--accent-text);border-color:var(--accent-text);font-weight:600}
 #pt-default{min-height:32px}
 .pt-check input{width:18px;height:18px;margin-top:3px;accent-color:var(--accent)}
 .pt-swap{display:flex;flex-wrap:wrap;gap:8px;margin-top:8px}

@@ -212,3 +212,26 @@ test('小伙伴缩放：指针锚点、极小窗口、缩放上限', () => {
   assert.deepEqual(C.buddyRect(big, 84, 84), { x: 0, y: 0, size: 84 });
   assert.deepEqual(C.buddyLayout(), { x: 1, y: 1, scale: 1 });
 });
+
+test('小伙伴单点移动：四角预设保留缩放，步进移动在边界夹紧', () => {
+  assert.deepEqual(C.BUDDY_CORNERS.map((c) => c.id), ['tl', 'tr', 'bl', 'br']);
+  for (const c of C.BUDDY_CORNERS) {
+    assert.ok(c.zh && c.en);
+    const placed = C.buddyCorner({ x: 0.4, y: 0.6, scale: 1.75 }, c.id);
+    assert.deepEqual(placed, { x: c.x, y: c.y, scale: 1.75 });
+    assert.equal(C.matchBuddyCorner(placed), c.id);
+  }
+  assert.deepEqual(C.buddyCorner({ x: 0.4, y: 0.6, scale: 1.5 }, 'nope'), { x: 0.4, y: 0.6, scale: 1.5 });
+  assert.equal(C.matchBuddyCorner({ x: 0.5, y: 0.5, scale: 1 }), '');
+  assert.equal(C.matchBuddyCorner({ x: 0.01, y: 0.99, scale: 1 }), 'bl');
+  // 步进移动与边界夹紧
+  const start = { x: 1, y: 1, scale: 1 }; // w=1024, h=640 -> size=64, max x=960, max y=576
+  const left = C.nudgeBuddy(start, 1024, 640, -1, 0, 40);
+  assert.deepEqual(C.buddyRect(left, 1024, 640), { x: 920, y: 576, size: 64 });
+  const up = C.nudgeBuddy(left, 1024, 640, 0, -1, 40);
+  assert.deepEqual(C.buddyRect(up, 1024, 640), { x: 920, y: 536, size: 64 });
+  assert.deepEqual(C.nudgeBuddy({ x: 0, y: 0, scale: 1.2 }, 1024, 640, -1, -1, 40), { x: 0, y: 0, scale: 1.2 });
+  assert.deepEqual(C.nudgeBuddy({ x: 1, y: 1, scale: 1.2 }, 1024, 640, 1, 1, 40), { x: 1, y: 1, scale: 1.2 });
+  // 极小窗口（无移动余量）保持原比例不变
+  assert.deepEqual(C.nudgeBuddy({ x: 0.5, y: 0.5, scale: 2 }, 64, 64, 1, -1, 40), { x: 0.5, y: 0.5, scale: 2 });
+});
