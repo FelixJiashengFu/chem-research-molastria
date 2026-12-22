@@ -7,8 +7,8 @@ import { execSync } from 'node:child_process';
 import fs from 'node:fs';
 import { isDeepStrictEqual } from 'node:util';
 
-// shortcut: fixed size ceilings (about 1.5x the 2026-11-06 snapshot); raise them deliberately if the pages are made to load lazily.
-const MAX_BYTES = { 'public/hub/data.js': 1.6e6, 'public/merged-data.js': 3.2e6, 'public/catalog-boot.js': 30e3 };
+// shortcut: fixed size ceilings (about 1.5x the deduplicated snapshot); raise them deliberately if the pages are made to load lazily.
+const MAX_BYTES = { 'public/hub/data.js': 1.6e6, 'public/merged-data.js': 2.0e6, 'public/catalog-boot.js': 30e3 };
 
 const now = JSON.parse(fs.readFileSync('public/merged-data.json', 'utf8'));
 const hub = JSON.parse(fs.readFileSync('public/hub/data.json', 'utf8'));
@@ -23,6 +23,9 @@ const ids = new Set();
 for (const item of now.items) {
   if (ids.has(item.id)) problems.push(`duplicate catalogue id ${item.id}`);
   ids.add(item.id);
+  if ('sourceRecords' in item && (!Array.isArray(item.sourceRecords) || item.sourceRecords.length < 2)) {
+    problems.push(`item ${item.id} has redundant sourceRecords (length ${Array.isArray(item.sourceRecords) ? item.sourceRecords.length : typeof item.sourceRecords}); omit unless >= 2 hub records`);
+  }
   for (const source of new Set(item.sourceIds)) sourceCounts.set(source, (sourceCounts.get(source) || 0) + 1);
 }
 for (const s of now.sources) {
