@@ -9508,6 +9508,10 @@ check('Particle/Dance: browser worker, parameter sweep, XYZ exchange and standal
   const p = await open({ reducedMotion: 'reduce' });
   await go(p, '/dance/index.html?lang=en');
   await p.locator('#play:enabled').waitFor();
+  const legal = await text(p, '.cr-legal');
+  assert.match(legal, /A Morning Glory project/);
+  assert.match(legal, /Brand notice/);
+  assert.doesNotMatch(legal, HAN, 'no Chinese left in .cr-legal on English Particle/Dance');
   assert.equal(await p.locator('#preset option').count(), 27);
   assert.match(await text(p, '#system'), /392/);
   await p.click('#step');

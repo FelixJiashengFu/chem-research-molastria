@@ -12,7 +12,7 @@
     document.head.append(s);
   });
   const section = document.body.dataset.section || 'search';
-  // Pages whose content is drawn by script (body.js-render) stay hidden until every deferred script has run; see shared-nav.css.
+  // body.js-render pages stay hidden until deferred scripts run; see shared-nav.css.
   document.addEventListener('DOMContentLoaded', () => document.body.classList.add('cr-ready'), { once: true });
   if (document.readyState === 'complete') document.body.classList.add('cr-ready');
   if (!window.MolAstriaActivity) {
@@ -126,13 +126,13 @@
   const name = (x) => (en ? x.en : x.zh);
   // the item a page belongs to: its data-section, with a few pages that share one
   const sectionItem = { meta: 'openmodels', pro: section === 'pro' && /\/download\//.test(location.pathname) ? 'download' : '' };
-  // Pinned modules (each person's own, saved per browser). Old saved orders (molastria-nav-order) do not carry over: the bar is new.
+  // Pinned modules per browser (legacy molastria-nav-order is ignored).
   const PINS = 'molastria-nav-pins';
   const readPins = () => { try { const v = JSON.parse(localStorage.getItem(PINS) || '[]'); return Array.isArray(v) ? v.filter((id) => byId.has(id)) : []; } catch { return []; } };
   let pins = readPins();
   const savePins = (ids) => { pins = ids.filter((id, i) => byId.has(id) && ids.indexOf(id) === i); try { if (pins.length) localStorage.setItem(PINS, JSON.stringify(pins)); else localStorage.removeItem(PINS); } catch { /* private mode */ } };
 
-  // MolAstria mark: a benzene ring on an electron orbit, with a four-point star. Monochrome, inverts with the theme.
+  // MolAstria mark (monochrome, theme-inverted).
   const mark = '<svg class="cr-mark" viewBox="0 0 40 40" aria-hidden="true"><rect class="m-tile" width="40" height="40" rx="9"/><ellipse class="m-hair" cx="19" cy="21" rx="15" ry="5.6" transform="rotate(-28 19 21)"/><path class="m-line" d="M19 11.2 27.5 16.1v9.8L19 30.8l-8.5-4.9v-9.8Z"/><circle class="m-thin" cx="19" cy="21" r="4.9"/><circle class="m-dot" cx="5.7" cy="26" r="1.3"/><path class="m-star" d="M30.6 5.2c.45 2.9 1.5 3.95 4.4 4.4-2.9.45-3.95 1.5-4.4 4.4-.45-2.9-1.5-3.95-4.4-4.4 2.9-.45 3.95-1.5 4.4-4.4Z"/><circle class="m-dot" cx="35" cy="17.5" r=".7"/></svg>';
   const palette = '<svg width="17" height="17" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.7" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true"><path d="M12 3a9 9 0 1 0 0 18c1.1 0 1.6-.9 1.2-1.8-.5-1.2.2-2.4 1.5-2.4H17a4 4 0 0 0 4-4C21 7 17 3 12 3Z"/><circle cx="7.5" cy="11" r="1.1"/><circle cx="10.5" cy="7" r="1.1"/><circle cx="15" cy="7.5" r="1.1"/></svg>';
   const moon = '<svg class="cr-theme-dark" width="17" height="17" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.8" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true"><path d="M20 14.5A8 8 0 0 1 9.5 4a8 8 0 1 0 10.5 10.5Z"/></svg>';
@@ -535,7 +535,7 @@
   window.MolAstriaDialog = DialogController;
   window.MolAstriaDialogController = DialogController;
 
-  // ── Lazy interactive panels (mega-menu, search, arrange modal, header drag, account popover, display popover).
+  // ── Lazy interactive panels.
   let navCtx = null;
   const loadNavPanels = () => {
     if (panels) return Promise.resolve(panels);
@@ -592,11 +592,12 @@
   const current = pinBox.querySelector('[aria-current]');
   if (current && pinBox.scrollWidth > pinBox.clientWidth) pinBox.scrollLeft = Math.max(0, current.offsetLeft - (pinBox.clientWidth - current.offsetWidth) / 2);
 
-  // ── Brand notice (TRADEMARKS.md): one line under the page's footer, or after its content. Full-screen app pages skip it.
+  // ── Brand notice (TRADEMARKS.md); skipped on full-screen app pages.
   {
     const legal = document.createElement('p');
     legal.className = 'cr-legal';
-    legal.innerHTML = `© ${new Date().getFullYear()} MolAstria · <a href="${link('about/index.html')}">阿斯特赖亚科技（Morning Glory）旗下项目</a> · <a href="${link('vision/index.html')}">愿景：工业革命2.5</a> · <span>由 Jiasheng Fu 运营；MolAstria 名称、徽标与吉祥物归 16513778 Canada Inc. 所有，保留所有权利；网站代码以 MIT 许可开源</span> · <a href="https://github.com/FelixJiashengFu/chem-research-molastria/blob/main/TRADEMARKS.md" target="_blank" rel="noopener noreferrer">品牌说明</a> · <a href="${link('api/index.html')}">开放数据接口</a> · <a href="${link('index.html?updates=1')}" data-updates translate="no">${L('更新记录', 'What’s new')}</a> <a class="cr-lock" id="cr-lock" href="${link('vault/index.html')}" aria-label="${L('锁区', 'Locked section')}"${section === 'vault' ? ' aria-current="page"' : ''}>${(readAccount()?.owns?.includes('v1') ? lockOpen : lockShut).replace('width="17" height="17"', 'width="12" height="12"')}</a>`;
+    legal.setAttribute('translate', 'no');
+    legal.innerHTML = `© ${new Date().getFullYear()} MolAstria · <a href="${link('about/index.html')}">${L('阿斯特赖亚科技（Morning Glory）旗下项目', 'A Morning Glory project')}</a> · <a href="${link('vision/index.html')}">${L('愿景：工业革命2.5', 'Vision: Industrial Revolution 2.5')}</a> · <span>${L('由 Jiasheng Fu 运营；MolAstria 名称、徽标与吉祥物归 16513778 Canada Inc. 所有，保留所有权利；网站代码以 MIT 许可开源', 'Operated by Jiasheng Fu; the MolAstria name, logo and mascots belong to 16513778 Canada Inc., all rights reserved; the site code is open source under the MIT License')}</span> · <a href="https://github.com/FelixJiashengFu/chem-research-molastria/blob/main/TRADEMARKS.md" target="_blank" rel="noopener noreferrer">${L('品牌说明', 'Brand notice')}</a> · <a href="${link('api/index.html')}">${L('开放数据接口', 'Open data API')}</a> · <a href="${link('index.html?updates=1')}" data-updates>${L('更新记录', 'What’s new')}</a> <a class="cr-lock" id="cr-lock" href="${link('vault/index.html')}" aria-label="${L('锁区', 'Locked section')}"${section === 'vault' ? ' aria-current="page"' : ''}>${(readAccount()?.owns?.includes('v1') ? lockOpen : lockShut).replace('width="17" height="17"', 'width="12" height="12"')}</a>`;
     const placeLegal = () => {
       if (document.body.matches('.radar-page, .nmrium-page')) return;
       const foot = [...document.querySelectorAll('footer')].filter((f) => !f.closest('.cr-header, dialog, aside, blockquote')).pop();
@@ -611,7 +612,7 @@
     if (document.readyState === 'loading') document.addEventListener('DOMContentLoaded', placeLegal, { once: true }); else placeLegal();
   }
 
-  // ── Thin drag/reorder triggers: load nav-panels.js on first sortable pointerdown or Alt+Shift+Arrow, replaying the gesture.
+  // ── Lazy drag/reorder triggers; replays gesture after loading nav-panels.js.
   const SORTABLE = '.cr-pins a[data-id], .cr-grps .cr-grp-btn, .cr-tools > [data-tool]';
   let pendingDrag = null, suppressPendingClick = false;
   nav.addEventListener('pointerdown', (e) => {
@@ -822,7 +823,7 @@
     setDisplay(key, list[Math.max(0, Math.min(list.length - 1, i + dir))]);
   }
   dispBtn.addEventListener('click', () => withPanels((p) => p.toggleDisplay()));
-  // In the desktop app and the home-screen app the browser's own zoom keys are missing: Ctrl / ⌘ with = − 0 change the scale.
+  // Desktop/PWA zoom shortcuts: Ctrl/⌘ with = − 0.
   if (desktopApp || homeScreenApp) {
     document.addEventListener('keydown', (e) => {
       if (!(e.ctrlKey || e.metaKey) || e.altKey) return;
@@ -880,7 +881,7 @@
   if (document.readyState === 'complete') autoTabs(); else document.addEventListener('DOMContentLoaded', autoTabs, { once: true });
   window.MolAstriaA11y = Object.freeze({ bindTablist });
   window.bindTablist = bindTablist;
-  // Language: remembered per browser; snapshot/restore lives in nav/nav-lang-restore.js and loads only on switch or restore.
+  // Language preference; snapshot/restore loads lazily from nav/nav-lang-restore.js.
   const RESTORE = 'molastria-lang-restore';
   let langRestoreLoading = null;
   const loadLangRestore = () => {
