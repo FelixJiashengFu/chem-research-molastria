@@ -131,6 +131,7 @@ function histogram(items){
 
 /* ---------- 筛选 ---------- */
 function renderFilteredPage(){
+  if (!state.data) return;
   const list = state.filtered;
   const hasQuery = Boolean(state.q.trim());
   renderCards($("cards"), list.slice(0, state.shown));
@@ -138,6 +139,7 @@ function renderFilteredPage(){
   $("resultInfo").textContent = "共 " + list.length + " 条真实条目" + (hasQuery ? "（搜索：" + state.q + "）" : "") + " · 已显示 " + Math.min(state.shown, list.length) + " 条";
 }
 function applyFilters(){
+  if (!state.data) return;
   const q = state.q.trim().toLowerCase();
   const terms = q.split(/\s+/).filter(Boolean);
   let list = state.data.items.filter((it) => {
@@ -163,6 +165,7 @@ function applyFilters(){
 }
 
 function renderAll(){
+  syncPendingSearch();
   const d = state.data; const items = d.items;
   $("generatedAt").textContent = `数据快照：${new Date(d.generatedAt).toLocaleString("zh-CN")} · 每周四自动更新`;
   $("complianceLine").textContent = d.compliance || "";
@@ -211,17 +214,48 @@ function renderAll(){
   applyFilters();
 }
 
+function loadDataScript(){
+  return new Promise((resolve, reject) => {
+    const el = document.createElement("script");
+    el.src = "data.js";
+    el.onload = () => {
+      if (window.CHEMVIS_DATA) resolve(window.CHEMVIS_DATA);
+      else reject(new Error("data.js 未提供 CHEMVIS_DATA"));
+    };
+    el.onerror = () => {
+      if (typeof el.remove === "function") el.remove();
+      reject(new Error("无法载入 data.js"));
+    };
+    const parent = document.head || document.body || document.documentElement;
+    if (typeof parent.append === "function") parent.append(el);
+    else parent.appendChild(el);
+  });
+}
 async function loadData(){
   if (window.CHEMVIS_DATA) {
     state.data = window.CHEMVIS_DATA;
+  } else if (typeof location !== "undefined" && location.protocol === "file:") {
+    state.data = await loadDataScript();
   } else {
-    const r = await fetch("data.json");
-    if (!r.ok) throw new Error("data.json 加载失败 HTTP " + r.status);
-    state.data = await r.json();
+    let data = null;
+    try {
+      const r = await fetch("data.json");
+      if (!r.ok) throw new Error("data.json 加载失败 HTTP " + r.status);
+      data = await r.json();
+    } catch (err) {
+      try {
+        data = await loadDataScript();
+      } catch {
+        throw err;
+      }
+    }
+    state.data = data;
   }
   indexData(state.data);
   renderAll();
 }
+if ($("q")?.value) state.q = $("q").value;
+if ($("fSort")?.value) state.sort = $("fSort").value;
 /* 事件 */
 $("q").addEventListener("input", (e) => { scheduleSearch(e.target.value); });
 $("q").addEventListener("keydown", (e) => { if (e.key === "Enter") flushSearch(e.target?.value ?? $("q").value); });

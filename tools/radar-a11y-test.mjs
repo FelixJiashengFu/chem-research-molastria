@@ -142,6 +142,7 @@ test('HTML and CSS contracts enforce live regions, focus rings, motion sync, and
   assert.match(appHtml, /s\.getItem\("molastria-motion"\)/);
   assert.match(appHtml, /d\.dataset\.motion="off"/);
   assert.match(appHtml, /<script src="\.\.\/\.\.\/shared-live\.js" defer><\/script>/);
+  assert.match(appHtml, /<script src="\.\.\/\.\.\/shared-widgets\.js" defer data-skip-link><\/script>/);
   assert.match(appHtml, /<main id="main" tabindex="-1"><\/main>/);
   assert.match(appHtml, /<div id="jobs" class="jobs" aria-live="polite"><\/div>/);
 
@@ -151,6 +152,14 @@ test('HTML and CSS contracts enforce live regions, focus rings, motion sync, and
   assert.match(wrapperHtml, /window\.addEventListener\('molastria:motion',\s*sync\)/);
 
   const css = read('public/radar/app/style.css');
+  assert.match(css, /--faint:\s*#6f6250;/);
+  assert.doesNotMatch(css, /--faint:\s*#9a8d7a;/);
+  assert.equal(css.match(/--faint:\s*#a29680;/g)?.length, 2, 'both dark blocks should define --faint: #a29680');
+  assert.doesNotMatch(css, /--faint:\s*#847965;/);
+  assert.equal(css.match(/--accent:\s*#e07d6f;/g)?.length, 2, 'both dark blocks should define --accent: #e07d6f');
+  assert.doesNotMatch(css, /--accent:\s*#d46a5b;/);
+  assert.equal(css.match(/--accent-hover:\s*#eb9385;/g)?.length, 2, 'both dark blocks should define --accent-hover: #eb9385');
+  assert.match(css, /\.pill\.gone\s*\{\s*background:\s*var\(--line\);\s*color:\s*var\(--text\);\s*\}/);
   assert.match(css, /--focus-ring:\s*var\(--accent\);/);
   assert.doesNotMatch(css, /outline:\s*none;/);
   assert.doesNotMatch(css, /box-shadow:\s*0 0 0 3px var\(--accent-soft\);/);
@@ -164,8 +173,9 @@ test('HTML and CSS contracts enforce live regions, focus rings, motion sync, and
   assert.match(css, /\.field \.ctl-group\s*\{[^}]*border:\s*0;/);
 });
 
-async function loadRadarInteractive({ lang = 'zh-CN' } = {}) {
+async function loadRadarInteractive({ lang = 'zh-CN', withSharedWidgets = false } = {}) {
   const appSrc = read('public/radar/app/app.js');
+  const widgetsSrc = withSharedWidgets ? read('public/shared-widgets.js') : '';
   const docListeners = new Map();
   let activeElement = null;
   let popmenuNode = null;
@@ -259,7 +269,9 @@ async function loadRadarInteractive({ lang = 'zh-CN' } = {}) {
           if (sel === '[data-src-preset]' && 'srcPreset' in cur.dataset) return cur;
           if (sel === '[data-cat]' && 'cat' in cur.dataset) return cur;
           if (sel === '[data-m]' && 'm' in cur.dataset) return cur;
-          if (sel === '[hidden]' && cur.hidden) return cur;
+          if (sel === '[data-act]' && 'act' in cur.dataset) return cur;
+          if (sel === '.paper' && cur.classList.contains('paper')) return cur;
+          if ((sel === '[hidden]' || sel === '[hidden],[inert]') && (cur.hidden || cur.hasAttribute('inert'))) return cur;
           if (sel === 'details' && cur.tagName === 'DETAILS') return cur;
           if (sel === 'summary' && cur.tagName === 'SUMMARY') return cur;
           cur = cur.parentElement;
@@ -275,6 +287,19 @@ async function loadRadarInteractive({ lang = 'zh-CN' } = {}) {
             else if (sel === '[data-src]' && 'src' in c.dataset) out.push(c);
             else if (sel.startsWith('[data-cat="') && c.dataset.cat === sel.slice(11, -2)) out.push(c);
             else if (sel === '[data-m="close"]' && c.dataset.m === 'close') out.push(c);
+            else if (sel === '.abstract' && c.classList.contains('abstract')) out.push(c);
+            else if (sel === 'span' && c.tagName === 'SPAN') out.push(c);
+            else if (sel === '[data-act="toggle"] span' && c.tagName === 'SPAN' && c.parentElement?.dataset?.act === 'toggle') out.push(c);
+            else if (sel.startsWith('[data-act="') && sel.endsWith('"]') && c.dataset.act === sel.slice(11, -2).replace(/\\(.)/g, '$1')) out.push(c);
+            else if (sel.startsWith('.paper[data-uid="')) {
+              const m = /^\.paper\[data-uid="((?:\\.|[^"\\])*)"\](?:\s+\[data-act="((?:\\.|[^"\\])*)"\])?$/.exec(sel);
+              if (m) {
+                const uid = m[1].replace(/\\(.)/g, '$1');
+                const act = m[2]?.replace(/\\(.)/g, '$1');
+                if (!act && c.classList.contains('paper') && c.dataset.uid === uid) out.push(c);
+                else if (act && c.dataset.act === act && c.closest('.paper')?.dataset?.uid === uid) out.push(c);
+              }
+            }
             else if (sel.includes('a[href]') && (c.tagName === 'BUTTON' || c.tagName === 'INPUT' || c.tagName === 'TEXTAREA')) out.push(c);
             walk(c);
           }
@@ -329,6 +354,9 @@ async function loadRadarInteractive({ lang = 'zh-CN' } = {}) {
       if (sel.startsWith('#topic-filter [data-act="filter"][data-id="')) {
         const id = sel.slice('#topic-filter [data-act="filter"][data-id="'.length, -2);
         return topicFilter.children.find((c) => c.dataset.id === id) ?? null;
+      }
+      if (sel.startsWith('.paper[data-uid="')) {
+        return elements.get('#feed')?.querySelector(sel) ?? null;
       }
       return elements.get(sel) ?? null;
     },
@@ -422,21 +450,26 @@ async function loadRadarInteractive({ lang = 'zh-CN' } = {}) {
   const sandbox = {
     window: windowMock,
     document: doc,
+    CSS: { escape: (s) => String(s).replace(/([!"#$%&'()*+,./:;<=>?@[\\\]^`{|}~\s])/g, '\\$1') },
     location: { hash: '#/feed', search: '' },
     localStorage: { getItem: () => null, setItem() {}, removeItem() {} },
     navigator: { clipboard: { writeText: async () => {} } },
     confirm: () => true,
     setTimeout: () => 0,
     clearTimeout: () => {},
-    Date, Math, Map, Set, Promise, Error, Number, String, Boolean, Array, Object, JSON, RegExp, URL, URLSearchParams, Blob,
+    Date, Math, Map, Set, WeakMap, Promise, Error, Number, String, Boolean, Array, Object, JSON, RegExp, URL, URLSearchParams, Blob,
     encodeURIComponent, decodeURIComponent, isNaN, console,
   };
   sandbox.globalThis = sandbox;
+  doc.readyState = 'complete';
 
   const ctx = vm.createContext(sandbox);
-  const wrapped = `(async () => {\n${appSrc}\nreturn { loadFeed, doSearch, ops, card, I, sourceChips, chipClick, openMenu, closeMenu, openTopicEditor, closeModal, renderTopicFilter, batchHtml, tplCard, topicCard, state };\n})()`;
+  if (withSharedWidgets) {
+    vm.runInContext(widgetsSrc, ctx, { filename: 'public/shared-widgets.js' });
+  }
+  const wrapped = `(async () => {\n${appSrc}\nreturn { loadFeed, doSearch, ops, card, rerender, setExpanded, paperAction, I, sourceChips, chipClick, openMenu, closeMenu, openTopicEditor, closeModal, renderTopicFilter, batchHtml, tplCard, topicCard, state };\n})()`;
   const exports = await vm.runInContext(wrapped, ctx, { filename: 'public/radar/app/app.js' });
-  return { ...exports, web: windowMock.radarWeb, doc, main, modal, closeBtn, tnInput, saveBtn, topicFilter, focusLog, makeNode, getPopmenu: () => popmenuNode };
+  return { ...exports, web: windowMock.radarWeb, window: windowMock, doc, main, feed: elements.get('#feed'), modal, closeBtn, tnInput, saveBtn, topicFilter, focusLog, makeNode, getPopmenu: () => popmenuNode };
 }
 
 test('late search results and errors cannot overwrite a newer query or duplicate its papers', async () => {
@@ -676,6 +709,172 @@ test('interactive chips render as native buttons with aria-pressed while display
   assert.doesNotMatch(topicHtml, /<button[^>]*class="chip/);
 });
 
+function mountCardDom(r, html) {
+  const uidMatch = /data-uid="([^"]+)"/.exec(html);
+  const art = r.makeNode('article', {
+    classes: ['paper'],
+    dataset: { uid: uidMatch ? uidMatch[1] : '' },
+    parent: r.feed,
+  });
+  const absMatch = /<div class="([^"]*abstract[^"]*)" id="([^"]+)"/.exec(html);
+  const abs = r.makeNode('div', {
+    id: absMatch?.[2] ?? '',
+    classes: (absMatch?.[1] ?? 'abstract collapsed').split(/\s+/),
+    dataset: { act: 'expand' },
+    parent: art,
+  });
+  art.children.push(abs);
+  const btnRe = /<button\b([^>]*)>([\s\S]*?)<\/button>/g;
+  let m;
+  while ((m = btnRe.exec(html))) {
+    const attrs = {};
+    for (const am of m[1].matchAll(/([\w-]+)="([^"]*)"/g)) attrs[am[1]] = am[2];
+    const dataset = {};
+    if ('data-act' in attrs) dataset.act = attrs['data-act'];
+    const btn = r.makeNode('button', {
+      attrs,
+      classes: (attrs.class ?? '').split(/\s+/).filter(Boolean),
+      dataset,
+      parent: art,
+    });
+    const spanMatch = /<span>([^<]*)<\/span>/.exec(m[2]);
+    if (spanMatch) {
+      const sp = r.makeNode('span', { parent: btn });
+      sp.textContent = spanMatch[1];
+      btn.children.push(sp);
+    }
+    art.children.push(btn);
+  }
+  Object.defineProperty(art, 'outerHTML', {
+    get() { return html; },
+    set(nextHtml) {
+      const idx = r.feed.children.indexOf(art);
+      const hadActive = art.contains(r.doc.activeElement);
+      art.isConnected = false;
+      const markDetached = (n) => {
+        n.isConnected = false;
+        for (const c of n.children) markDetached(c);
+      };
+      markDetached(art);
+      const replacement = mountCardDom(r, nextHtml);
+      if (idx >= 0) r.feed.children.splice(idx, 1, replacement);
+      else r.feed.children.push(replacement);
+      if (hadActive) r.doc.activeElement = r.doc.body;
+    },
+  });
+  return art;
+}
+
+test('card() renders aria-expanded, aria-controls, and aria-pressed states, and setExpanded() toggles aria-expanded', async () => {
+  const r = await loadRadarInteractive();
+  const basePaper = {
+    uid: 'arxiv:2601.00001',
+    source: 'arxiv',
+    updated: '2026-01-01T00:00:00Z',
+    categories: ['physics.chem-ph'],
+    titleHtml: 'Accessible Card',
+    authors: ['Ada Lovelace'],
+    abstractHtml: '<p>Abstract body</p>',
+    starred: false,
+    rating: 0,
+  };
+
+  const neutralHtml = r.card(basePaper);
+  const [, titleId] = /<h3 class="title" id="([^"]+)"/.exec(neutralHtml);
+  assert.ok(neutralHtml.includes(`<div class="abstract collapsed" id="${titleId}-abs" lang="en" data-act="expand">`));
+  assert.ok(neutralHtml.includes(`<button type="button" class="btn ghost" data-act="toggle" aria-expanded="false" aria-controls="${titleId}-abs">`));
+  assert.match(neutralHtml, /<button type="button" class="btn ghost" data-act="star" aria-pressed="false">/);
+  assert.match(neutralHtml, /<button type="button" class="btn ghost" data-act="like" aria-pressed="false"/);
+  assert.match(neutralHtml, /<button type="button" class="btn ghost" data-act="dislike" aria-pressed="false"/);
+
+  const starredLikedHtml = r.card({ ...basePaper, starred: true, rating: 1, hasPdf: true });
+  assert.match(starredLikedHtml, /<button type="button" class="btn ghost" data-act="local"/);
+  assert.match(starredLikedHtml, /<button type="button" class="btn ghost on" data-act="star" aria-pressed="true">/);
+  assert.match(starredLikedHtml, /<button type="button" class="btn ghost on" data-act="like" aria-pressed="true"/);
+  assert.match(starredLikedHtml, /<button type="button" class="btn ghost" data-act="dislike" aria-pressed="false"/);
+
+  const dislikedHtml = r.card({ ...basePaper, starred: false, rating: -1 });
+  assert.match(dislikedHtml, /<button type="button" class="btn ghost" data-act="like" aria-pressed="false"/);
+  assert.match(dislikedHtml, /<button type="button" class="btn ghost on bad" data-act="dislike" aria-pressed="true"/);
+
+  const art = mountCardDom(r, neutralHtml);
+  r.feed.children = [art];
+  r.setExpanded(art, true);
+  assert.equal(art.querySelector('.abstract').classList.contains('collapsed'), false);
+  assert.equal(art.querySelector('[data-act="toggle"]').getAttribute('aria-expanded'), 'true');
+  assert.equal(art.querySelector('[data-act="toggle"] span').textContent, '收起摘要');
+
+  r.setExpanded(art, false);
+  assert.equal(art.querySelector('.abstract').classList.contains('collapsed'), true);
+  assert.equal(art.querySelector('[data-act="toggle"]').getAttribute('aria-expanded'), 'false');
+  assert.equal(art.querySelector('[data-act="toggle"] span').textContent, '展开摘要');
+});
+
+for (const withSharedWidgets of [true, false]) {
+  test(`rerender() preserves keyboard focus on star/like/dislike and respects external focus (${withSharedWidgets ? 'MolAstriaWidgets.preserveFocus' : 'local fallback'})`, async () => {
+    const r = await loadRadarInteractive({ withSharedWidgets });
+    assert.equal(typeof r.window.MolAstriaWidgets?.preserveFocus === 'function', withSharedWidgets);
+
+    const paper = {
+      uid: 'chemrxiv:2026/a:1',
+      source: 'chemrxiv',
+      updated: '2026-01-01T00:00:00Z',
+      categories: [],
+      titleHtml: 'Focus Preservation Paper',
+      authors: ['Marie Curie'],
+      abstractHtml: '<p>Details</p>',
+      starred: false,
+      rating: 0,
+      hasPdf: true,
+    };
+
+    const initialArt = mountCardDom(r, r.card(paper));
+    r.feed.children = [initialArt];
+
+    // 1. Star action restores focus to new [data-act="star"] button with aria-pressed="true"
+    initialArt.querySelector('[data-act="star"]').focus();
+    paper.starred = true;
+    r.rerender(paper);
+    const afterStar = r.feed.children[0];
+    assert.notEqual(afterStar, initialArt, 'outerHTML replacement should mount a new article');
+    assert.equal(r.doc.activeElement, afterStar.querySelector('[data-act="star"]'));
+    assert.equal(r.doc.activeElement.getAttribute('aria-pressed'), 'true');
+
+    // 2. Like action on an expanded card preserves focus AND keeps abstract expanded with aria-expanded="true"
+    r.setExpanded(afterStar, true);
+    afterStar.querySelector('[data-act="like"]').focus();
+    paper.rating = 1;
+    r.rerender(paper);
+    const afterLike = r.feed.children[0];
+    assert.equal(r.doc.activeElement, afterLike.querySelector('[data-act="like"]'));
+    assert.equal(r.doc.activeElement.getAttribute('aria-pressed'), 'true');
+    assert.equal(afterLike.querySelector('.abstract').classList.contains('collapsed'), false);
+    assert.equal(afterLike.querySelector('[data-act="toggle"]').getAttribute('aria-expanded'), 'true');
+
+    // 3. Dislike action restores focus to new [data-act="dislike"] button
+    afterLike.querySelector('[data-act="dislike"]').focus();
+    paper.rating = -1;
+    r.rerender(paper);
+    const afterDislike = r.feed.children[0];
+    assert.equal(r.doc.activeElement, afterDislike.querySelector('[data-act="dislike"]'));
+    assert.equal(r.doc.activeElement.getAttribute('aria-pressed'), 'true');
+
+    // 4. Removed control falls back to [data-act="toggle"]
+    afterDislike.querySelector('[data-act="local"]').focus();
+    paper.hasPdf = false;
+    r.rerender(paper);
+    const afterLocalRemoved = r.feed.children[0];
+    assert.equal(r.doc.activeElement, afterLocalRemoved.querySelector('[data-act="toggle"]'));
+
+    // 5. External focus must NOT be stolen back into the card when /api/mark resolves late
+    const externalBtn = r.makeNode('button', { id: 'outside-card-btn', parent: r.main });
+    externalBtn.focus();
+    paper.starred = false;
+    r.rerender(paper);
+    assert.equal(r.doc.activeElement, externalBtn, 'rerender() must not steal focus moved outside the card');
+  });
+}
+
 test('tools/vendor-radar.ts reproduces all accessibility patches and fails loudly on upstream drift', () => {
   const tmp = fs.mkdtempSync(path.join(os.tmpdir(), 'vendor-radar-test-'));
   try {
@@ -687,14 +886,17 @@ test('tools/vendor-radar.ts reproduces all accessibility patches and fails loudl
 
     // Minimal upstream fixtures containing all hooks expected by vendor-radar.ts
     const upstreamCss = `:root {
+  --faint: #9a8d7a;
   --line-strong: #cbbc9f;
   --accent: #a8322a;
   --accent-soft: #f3e1d4;
 }
 @media (prefers-color-scheme: dark) {
   :root {
+    --faint: #847965;
     --line-strong: #463d32;
     --accent: #d46a5b;
+    --accent-hover: #e07d6f;
   }
 }
 :root[lang="en"] :is(.logo b, .field > div:first-child b, .dialog header h2) { letter-spacing: .01em; }
@@ -715,6 +917,7 @@ input:focus, select:focus, textarea:focus { border-color: var(--accent); box-sha
 .field .ctl { display: flex; gap: 8px; align-items: center; flex-wrap: wrap; }
 .field .ctl input[type="text"] { flex: 1; min-width: 220px; }
 .toast { animation: drop .2s ease-out; }
+.pill.gone { background: var(--line); color: var(--faint); }
 `;
     const upstreamApp = `const main = $("#main");
 async function api() {}
@@ -887,8 +1090,32 @@ function safeHttpUrl(raw) { return raw; }
 function card(p) {
   return \`<article class="\${cls}" data-uid="\${esc(p.uid)}">
   <div class="pick"><input type="checkbox" data-act="select" \${sel ? "checked" : ""} title="选中后可批量导出 PDF"></div>
-  <h3 class="title" lang="en">\${p.titleHtml}</h3></article>\`;
+  <h3 class="title" lang="en">\${p.titleHtml}</h3>
+    <div class="abstract collapsed" lang="en" data-act="expand">\${p.abstractHtml || "<p>（没有摘要）</p>"}</div>
+    <div class="actions">
+      <button class="btn ghost" data-act="toggle">\${I("chev")}<span>展开摘要</span></button>
+      \${p.hasPdf ? \`<button class="btn ghost" data-act="local" title="用本机的 PDF 阅读器打开已下载的文件">\${I("folder")}本地PDF</button>\` : ""}
+      <button class="btn ghost\${p.starred ? " on" : ""}" data-act="star">\${I("star")}\${p.starred ? "已收藏" : "收藏"}</button>
+      <span class="sep"></span>
+      <button class="btn ghost\${p.rating > 0 ? " on" : ""}" data-act="like" title="相关：以后多推荐类似的">\${I("up")}相关</button>
+      <button class="btn ghost\${p.rating < 0 ? " on bad" : ""}" data-act="dislike" title="不相关：以后少推荐类似的">\${I("down")}不相关</button>
+    </div></article>\`;
 }
+
+function rerender(p) {
+  const art = $(\`.paper[data-uid="\${CSS.escape(p.uid)}"]\`);
+  if (!art) return;
+  const open = !$(".abstract", art).classList.contains("collapsed");
+  art.outerHTML = card(p);
+  if (open) setExpanded($(\`.paper[data-uid="\${CSS.escape(p.uid)}"]\`), true);
+}
+
+function setExpanded(art, open) {
+  $(".abstract", art).classList.toggle("collapsed", !open);
+  $('[data-act="toggle"] span', art).textContent = open ? "收起摘要" : "展开摘要";
+}
+
+function markRead() {}
 function renderSearch() {
   main.innerHTML = \`<form class="searchbar" id="sform">
       <div class="row"><input type="text" id="sq" placeholder='例如："C-H activation" photoredox -review' value="\${esc(s.q)}"></div>
@@ -1014,6 +1241,12 @@ function renderSettings() {
     const outHtml = fs.readFileSync(path.join(outDir, 'index.html'), 'utf8');
     new vm.Script(outApp, { filename: 'generated-radar-fixture.js' });
 
+    assert.match(outCss, /--faint: #6f6250;/);
+    assert.doesNotMatch(outCss, /--faint: #9a8d7a;/);
+    assert.equal(outCss.match(/--faint: #a29680;/g)?.length, 2, 'both dark blocks should define --faint: #a29680');
+    assert.equal(outCss.match(/--accent: #e07d6f;/g)?.length, 2, 'both dark blocks should define --accent: #e07d6f');
+    assert.equal(outCss.match(/--accent-hover: #eb9385;/g)?.length, 2, 'both dark blocks should define --accent-hover: #eb9385');
+    assert.match(outCss, /\.pill\.gone \{ background: var\(--line\); color: var\(--text\); \}/);
     assert.match(outCss, /--radar-control-border: #7d705c;/);
     assert.equal(outCss.match(/--radar-control-border: #857865;/g)?.length, 2, 'both dark blocks should define --radar-control-border');
     assert.match(outCss, /\.btn \{[^}]*border: 1px solid var\(--radar-control-border\);/);
@@ -1049,6 +1282,14 @@ function renderSettings() {
     assert.match(outApp, /<button type="button" class="chip src-chip/);
     assert.match(outApp, /<button type="button" class="chip\$\{on \? " on" : ""\}" data-cat=/);
     assert.match(outApp, /aria-labelledby="\$\{titleId\}-sel \$\{titleId\}"/);
+    assert.match(outApp, /<div class="abstract collapsed" id="\$\{titleId\}-abs" lang="en" data-act="expand">/);
+    assert.match(outApp, /<button type="button" class="btn ghost" data-act="toggle" aria-expanded="false" aria-controls="\$\{titleId\}-abs">/);
+    assert.match(outApp, /data-act="star" aria-pressed="\$\{Boolean\(p\.starred\)\}"/);
+    assert.match(outApp, /data-act="like" aria-pressed="\$\{p\.rating > 0\}"/);
+    assert.match(outApp, /data-act="dislike" aria-pressed="\$\{p\.rating < 0\}"/);
+    assert.match(outApp, /window\.MolAstriaWidgets\?\.preserveFocus/);
+    const cardFocusSlice = (source) => source.slice(source.indexOf('function rerender(p)'), source.indexOf('function markRead('));
+    assert.equal(cardFocusSlice(outApp), cardFocusSlice(shipped));
     assert.match(outApp, /<label for="sq" class="sr-only">搜索关键词<\/label>/);
     assert.match(outApp, /<label>时间 <select id="sdays">/);
     assert.match(outApp, /aria-label="启用主题：\$\{esc\(t\.name\)\}"/);
@@ -1059,6 +1300,7 @@ function renderSettings() {
     assert.match(outApp, /<label for="\$\{forId\}">\$\{title\}<\/label>/);
     assert.ok(outHtml.includes('<nav id="nav" aria-label="视图导航">'));
     assert.match(outHtml, /shared-live\.js/);
+    assert.match(outHtml, /shared-widgets\.js/);
     assert.match(outHtml, /molastria-motion/);
     assert.match(outHtml, /<main id="main" tabindex="-1"><\/main>/);
     assert.match(outHtml, /id="jobs" class="jobs" aria-live="polite"/);
@@ -1099,6 +1341,13 @@ function renderSettings() {
     assert.throws(
       () => execFileSync(process.execPath, [runner, upstream], { stdio: 'pipe' }),
       /renderSearch\(\) filter select wrappers hook changed/,
+    );
+
+    // Verify fail-loud guard when upstream rerender()/setExpanded() changes
+    fs.writeFileSync(path.join(upstream, 'site', 'app.js'), upstreamApp.replace('art.outerHTML = card(p);', 'art.replaceWith(card(p));'));
+    assert.throws(
+      () => execFileSync(process.execPath, [runner, upstream], { stdio: 'pipe' }),
+      /rerender\(\) focus preservation and setExpanded\(\) aria-expanded changed/,
     );
   } finally {
     fs.rmSync(tmp, { recursive: true, force: true });

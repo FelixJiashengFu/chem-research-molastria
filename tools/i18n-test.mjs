@@ -122,6 +122,11 @@ function createMockEnv({ lang = 'en', search = '', dict = null, parentDict = nul
       this.lang = '';
     }
     getAttribute(k) { return this._attrs.has(k) ? this._attrs.get(k) : null; }
+    hasAttribute(k) { return this._attrs.has(k); }
+    removeAttribute(k) { this._attrs.delete(k); }
+    get textContent() {
+      return this.childNodes.map((c) => (c.nodeType === 3 ? c.nodeValue : c.textContent)).join('');
+    }
     setAttribute(k, v) {
       this._attrs.set(k, String(v));
       if (observerInstance && observerInstance._active && this.isConnected && observerInstance._attrFilter?.includes(k)) {
@@ -140,13 +145,13 @@ function createMockEnv({ lang = 'en', search = '', dict = null, parentDict = nul
     }
     matches(sel) {
       if (sel.includes('[translate=no]') && this.getAttribute('translate') === 'no') return true;
-      if (this.tagName === 'TEXTAREA' && sel.includes('textarea')) return true;
       const cls = (this.getAttribute('class') || '').split(/\s+/).filter(Boolean);
-      if (cls.length) {
-        for (const part of sel.split(',')) {
-          const s = part.trim();
-          if (s.startsWith('.') && !s.includes(' ') && !s.includes(':') && cls.includes(s.slice(1))) return true;
-        }
+      const tagLower = this.tagName.toLowerCase();
+      for (const part of sel.split(',')) {
+        const s = part.trim();
+        if (!s || s.includes(' ') || s.includes(':')) continue;
+        if (s === tagLower) return true;
+        if (s.startsWith('.') && cls.includes(s.slice(1))) return true;
       }
       return false;
     }
@@ -732,5 +737,233 @@ test('Preprint Radar (public/radar/) loads en-radar.js and translates all 6 disc
     assert.notEqual(translated, msg, `untranslated radar runtime error: ${msg}`);
     assert.ok(!HAN.test(translated), `CJK left in radar runtime error for "${msg}": "${translated}"`);
   }
+});
+
+test('static HTML attributes and titles: every section-chunked page translates placeholder, aria-label, and <title> with zero CJK leftovers', () => {
+  const HAN = /[㐀-鿿]/;
+  const norm = (s) => s.replace(/\s+/g, ' ').trim();
+  const ENT = { amp: '&', lt: '<', gt: '>', quot: '"', '#39': "'", apos: "'", nbsp: ' ', times: '×', middot: '·', rarr: '→', larr: '←', hellip: '…' };
+  const decode = (s) => s.replace(/&(#x?[0-9a-f]+|\w+);/gi, (m, e) => (e[0] === '#' ? String.fromCodePoint(e[1] === 'x' ? parseInt(e.slice(2), 16) : Number(e.slice(1))) : ENT[e] ?? m));
+  const VOID = new Set(['area', 'base', 'br', 'col', 'embed', 'hr', 'img', 'input', 'link', 'meta', 'param', 'source', 'track', 'wbr']);
+
+  const coreDict = evalChunk('public/i18n/en-core.js');
+  const translators = new Map();
+  for (const sec of Object.keys(SECTION_SOURCES)) {
+    const secDict = evalChunk(`public/i18n/en-${sec}.js`);
+    const { win } = createMockEnv({ lang: 'en', dict: { ...coreDict, ...secDict } });
+    translators.set(sec, win.ChemI18n.t);
+  }
+
+  const sectionHtmlPages = [...new Set(Object.values(SECTION_SOURCES).flat().filter((s) => s.endsWith('.html')))].sort();
+  assert.ok(sectionHtmlPages.length >= 35, `expected at least 35 section-chunked HTML pages, found ${sectionHtmlPages.length}`);
+
+  const failures = [];
+  for (const rel of sectionHtmlPages) {
+    const chunk = chunkForPage(rel);
+    assert.ok(chunk && translators.has(chunk), `expected section chunk for ${rel}`);
+    const t = translators.get(chunk);
+    const html = read(`public/${rel}`);
+
+    const titleMatch = html.match(/<title>([\s\S]*?)<\/title>/i);
+    if (titleMatch) {
+      const titleVal = norm(decode(titleMatch[1]));
+      if (HAN.test(titleVal)) {
+        const out = t(titleVal);
+        if (out === titleVal || HAN.test(out)) {
+          failures.push(`${rel} <title>: "${titleVal}" -> "${out}"`);
+        }
+      }
+    }
+
+    const lower = html.toLowerCase();
+    let i = 0;
+    const n = html.length;
+    const stack = [];
+    let noTransDepth = 0;
+
+    while (i < n) {
+      const lt = html.indexOf('<', i);
+      if (lt === -1) break;
+      if (html.startsWith('<!--', lt)) {
+        const end = html.indexOf('-->', lt + 4);
+        i = end === -1 ? n : end + 3;
+        continue;
+      }
+      let j = lt + 1;
+      let quote = '';
+      while (j < n) {
+        const ch = html[j];
+        if (quote) {
+          if (ch === quote) quote = '';
+        } else if (ch === '"' || ch === "'") {
+          quote = ch;
+        } else if (ch === '>') {
+          break;
+        }
+        j++;
+      }
+      if (j >= n) break;
+
+      const tagContent = html.slice(lt + 1, j);
+      i = j + 1;
+
+      const nameMatch = tagContent.match(/^(\/?)([a-zA-Z0-9-]+)/);
+      if (!nameMatch) continue;
+      const isClosing = nameMatch[1] === '/';
+      const tagName = nameMatch[2].toLowerCase();
+      const selfClosing = tagContent.trimEnd().endsWith('/') || VOID.has(tagName);
+
+      if (!isClosing && (tagName === 'script' || tagName === 'style')) {
+        const closePrefix = `</${tagName}`;
+        let closeIdx = lower.indexOf(closePrefix, i);
+        while (closeIdx !== -1) {
+          const afterName = closeIdx + closePrefix.length;
+          const ch = lower[afterName];
+          if (ch === '>' || ch === ' ' || ch === '\t' || ch === '\n' || ch === '\r' || ch === '\f' || ch === '/') {
+            const closeEnd = html.indexOf('>', afterName);
+            i = closeEnd === -1 ? n : closeEnd + 1;
+            break;
+          }
+          closeIdx = lower.indexOf(closePrefix, afterName);
+        }
+        if (closeIdx === -1) break;
+        continue;
+      }
+
+      if (isClosing) {
+        for (let k = stack.length - 1; k >= 0; k--) {
+          if (stack[k].tag === tagName) {
+            const removed = stack.splice(k);
+            for (const entry of removed) if (entry.isNo) noTransDepth--;
+            break;
+          }
+        }
+        continue;
+      }
+
+      const attrMap = new Map();
+      for (const m of tagContent.matchAll(/\s([a-zA-Z0-9_-]+)=(?:"([^"]*)"|'([^']*)')/g)) {
+        attrMap.set(m[1].toLowerCase(), norm(decode(m[2] ?? m[3])));
+      }
+      const isNo = attrMap.get('translate') === 'no';
+      const parentSkipped = noTransDepth > 0;
+
+      if (!parentSkipped) {
+        for (const attrName of ['placeholder', 'aria-label']) {
+          const val = attrMap.get(attrName);
+          if (!val || !HAN.test(val)) continue;
+          // Preserve intentional bilingual controls (e.g. "上一张图 / Previous figure")
+          if (/ \/ [A-Za-z]/.test(val)) continue;
+          const out = t(val);
+          if (out === val || HAN.test(out)) {
+            failures.push(`${rel} [${attrName}]: "${val}" -> "${out}"`);
+          }
+        }
+      }
+
+      if (!selfClosing) {
+        stack.push({ tag: tagName, isNo });
+        if (isNo) noTransDepth++;
+      }
+    }
+  }
+
+  assert.deepEqual(failures, [], `untranslated static HTML attributes/titles found:\n${failures.join('\n')}`);
+});
+
+test('SKIP-boundary attribute translation: translates UI attributes on top-level SKIP elements while preserving child content, nested translate="no", and explicit lang="zh-CN" controls', async () => {
+  const dict = {
+    '画一个或写一个 SMILES': 'Draw or type a SMILES',
+    '加一个分子': 'Add a molecule',
+    '生成的输入': 'Generated input',
+    'quacc 脚本': 'quacc script',
+    '把 .out / .log 的内容粘贴到这里': 'Paste the contents of .out / .log here',
+    '栏目图版': 'Figures from the sections',
+    '关闭': 'Close',
+    '切换到中文': 'Switch to Chinese',
+    'Rowan 运行脚本': 'Rowan run script',
+  };
+  const { body, MockElement, MockText } = createMockEnv({ lang: 'en', dict });
+
+  // 1. Top-level <input translate="no"> translates placeholder & aria-label
+  const ciOne = new MockElement('input', {
+    id: 'ci-one',
+    translate: 'no',
+    placeholder: '画一个或写一个 SMILES',
+    'aria-label': '加一个分子',
+    title: '关闭',
+  });
+
+  // 2. Top-level <pre> translates aria-label while keeping <code> child text untouched
+  const pre = new MockElement('pre', { id: 'in-code', 'aria-label': '生成的输入' });
+  const code = new MockElement('code');
+  const codeText = new MockText('生成的输入');
+  code.append(codeText);
+  pre.append(code);
+
+  // 3. Top-level <textarea> translates placeholder while keeping inner text untouched
+  const ta = new MockElement('textarea', { placeholder: '把 .out / .log 的内容粘贴到这里' });
+  const taText = new MockText('关闭');
+  ta.append(taText);
+
+  // 4. Top-level <aside translate="no"> translates its own aria-label while preserving nested children & nested translate="no"
+  const stage = new MockElement('aside', { id: 'hero-stage', translate: 'no', 'aria-label': '栏目图版' });
+  const stPrev = new MockElement('button', { id: 'st-prev', 'aria-label': '上一张图 / Previous figure' });
+  const nestedNo = new MockElement('div', { translate: 'no', 'aria-label': '生成的输入', title: '关闭' });
+  const nestedText = new MockText('关闭');
+  nestedNo.append(nestedText);
+  stage.append(stPrev);
+  stage.append(nestedNo);
+
+  // 5. Intentional Chinese language-switch control (#cr-lang with explicit lang="zh-CN") stays untouched
+  const crLang = new MockElement('button', {
+    id: 'cr-lang',
+    translate: 'no',
+    lang: 'zh-CN',
+    'aria-label': '中：切换到中文',
+    title: '切换到中文',
+  });
+  const crLangText = new MockText('中');
+  crLang.append(crLangText);
+
+  const container = new MockElement('div');
+  container.append(ciOne);
+  container.append(pre);
+  container.append(ta);
+  container.append(stage);
+  container.append(crLang);
+  body.append(container);
+
+  await new Promise((r) => setTimeout(r, 20));
+
+  assert.equal(ciOne.getAttribute('placeholder'), 'Draw or type a SMILES');
+  assert.equal(ciOne.getAttribute('aria-label'), 'Add a molecule');
+  assert.equal(ciOne.getAttribute('title'), 'Close');
+
+  assert.equal(pre.getAttribute('aria-label'), 'Generated input');
+  assert.equal(codeText.nodeValue, '生成的输入', 'child text inside <pre><code> must stay untranslated');
+
+  assert.equal(ta.getAttribute('placeholder'), 'Paste the contents of .out / .log here');
+  assert.equal(taText.nodeValue, '关闭', 'user text inside <textarea> must stay untranslated');
+
+  assert.equal(stage.getAttribute('aria-label'), 'Figures from the sections');
+  assert.equal(stPrev.getAttribute('aria-label'), '上一张图 / Previous figure', 'bilingual button inside translate="no" must stay untouched');
+  assert.equal(nestedNo.getAttribute('aria-label'), '生成的输入', 'nested translate="no" aria-label must stay untouched');
+  assert.equal(nestedNo.getAttribute('title'), '关闭', 'nested translate="no" title must stay untouched');
+  assert.equal(nestedText.nodeValue, '关闭', 'nested translate="no" text must stay untouched');
+
+  assert.equal(crLang.getAttribute('aria-label'), '中：切换到中文', '#cr-lang aria-label must stay untouched');
+  assert.equal(crLang.getAttribute('title'), '切换到中文', '#cr-lang title must stay untouched');
+  assert.equal(crLangText.nodeValue, '中', '#cr-lang text must stay untouched');
+
+  // 6. Subsequent attribute mutations: top-level SKIP boundary translates, nested child does not
+  pre.setAttribute('aria-label', 'Rowan 运行脚本');
+  nestedNo.setAttribute('aria-label', 'Rowan 运行脚本');
+  crLang.setAttribute('title', '切换到中文');
+  await new Promise((r) => setTimeout(r, 20));
+
+  assert.equal(pre.getAttribute('aria-label'), 'Rowan run script', 'mutated aria-label on top-level <pre> translates even after auto lang="zh-CN"');
+  assert.equal(nestedNo.getAttribute('aria-label'), 'Rowan 运行脚本', 'mutated aria-label on nested translate="no" stays untranslated');
+  assert.equal(crLang.getAttribute('title'), '切换到中文', 'mutated title on explicit lang="zh-CN" control stays untranslated');
 });
 

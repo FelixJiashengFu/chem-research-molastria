@@ -126,7 +126,8 @@ async function testScrollPaddingAndClearance(browser, baseUrl, reducedMotion) {
 
     // Hide .cr-dl on narrow viewport (<760px) -> --cr-dl-clearance updates to 0px
     await page.setViewportSize({ width: 640, height: 800 });
-    await page.waitForTimeout(300);
+    await page.waitForFunction(() => getComputedStyle(document.querySelector('.cr-dl')).display === 'none' &&
+      document.documentElement.style.getPropertyValue('--cr-dl-clearance').trim() === '0px', null, { timeout:3000 });
     const hidden = await page.evaluate(() => ({
       prop: document.documentElement.style.getPropertyValue('--cr-dl-clearance').trim(),
       computed: getComputedStyle(document.documentElement).scrollPaddingBottom,

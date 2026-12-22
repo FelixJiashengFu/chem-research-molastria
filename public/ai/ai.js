@@ -668,7 +668,7 @@
 
   // ── styles ──────────────────────────────────────────────────────────────
   const CSS = `
-.cai-drawer{--cai-raise:var(--surface);position:fixed;top:0;right:0;bottom:0;z-index:80;width:min(var(--cai-w,460px),100vw);display:flex;flex-direction:column;background:var(--surface);color:var(--ink);border-left:1px solid var(--line);box-shadow:-24px 0 60px rgb(0 0 0/.14);font:14px/1.7 var(--font-sans);transform:translateX(102%);transition:transform .22s ease;visibility:hidden}
+.cai-drawer{--cai-raise:var(--surface);position:fixed;top:0;right:0;bottom:0;z-index:80;width:min(var(--cai-w,460px),var(--cr-layout-width,100vw));display:flex;flex-direction:column;background:var(--surface);color:var(--ink);border-left:1px solid var(--line);box-shadow:-24px 0 60px rgb(0 0 0/.14);font:14px/1.7 var(--font-sans);transform:translateX(102%);transition:transform .22s ease;visibility:hidden}
 :root[data-theme=dark] .cai-drawer{--cai-raise:var(--surface-3)}
 @media (prefers-color-scheme:dark){:root:not([data-theme=light]) .cai-drawer{--cai-raise:var(--surface-3)}}
 .cai-drawer [hidden]{display:none!important}
@@ -836,7 +836,7 @@
 .cai-btn.primary:hover{background:var(--accent-hover)}
 .cai-btn.danger{color:var(--danger)}
 .cai-btn:disabled{opacity:.5;cursor:default}
-.cai-settings{border:1px solid var(--line);border-radius:10px;background:var(--surface);color:var(--ink);padding:0;width:min(560px,calc(100vw - 24px));max-height:calc(100vh - 32px);font:14px/1.7 var(--font-sans)}
+.cai-settings{border:1px solid var(--line);border-radius:10px;background:var(--surface);color:var(--ink);padding:0;width:min(560px,calc(var(--cr-layout-width,100vw) - 24px));max-height:calc(var(--cr-layout-height,100vh) - 32px);font:14px/1.7 var(--font-sans)}
 .cai-settings::backdrop{background:rgb(10 20 15/.45);backdrop-filter:blur(2px)}
 .cai-settings form{padding:22px 24px 20px;display:grid;gap:16px}
 .cai-settings h2{margin:0;font-size:18px}
@@ -858,7 +858,7 @@
 .cai-actions{display:flex;gap:8px;flex-wrap:wrap;align-items:center}
 .cai-actions .cai-sp{flex:1}
 .cai-fineprint{font-size:11.5px;color:var(--faint);line-height:1.7;border-top:1px solid var(--line);padding-top:12px}
-@media(max-width:560px){.cai-two{grid-template-columns:1fr}.cai-drawer{width:100vw}.cai-grip,.cai-width-btn{display:none}}
+@media(max-width:560px){.cai-two{grid-template-columns:1fr}.cai-drawer{width:var(--cr-layout-width,100vw)}.cai-grip,.cai-width-btn{display:none}}
 @media(prefers-reduced-motion:reduce){.cai-drawer,.cai-drawer *{transition:none!important}.cai-sugs button:hover b{transform:none}}
 `;
   function installStyles() {
@@ -1391,12 +1391,15 @@
   }
   // Drag the left edge (or use ←/→ on it, or the header width button) to change the drawer's width; double-click restores 460 px.
   const WIDTH_KEY = 'chemhub-ai-width', DEFAULT_W = 460, MIN_W = 340, WIDTH_PRESETS = [360, 460, 680, 920];
-  const maxDrawerWidth = () => Math.max(MIN_W, Math.min(1100, innerWidth - 120));
+  // Store widths in the drawer's CSS pixels, convert viewport coordinates at the boundary.
+  const drawerZoom = () => parseFloat(document.documentElement.style.zoom) || 1;
+  const maxDrawerWidth = () => Math.max(MIN_W, Math.min(1100, Math.floor((innerWidth - 120) / drawerZoom())));
+  const widthAt = x => (innerWidth - x) / drawerZoom();
   function currentDrawerWidth() {
     const raw = parseFloat(drawer?.style.getPropertyValue('--cai-w'));
     if (Number.isFinite(raw) && raw > 0) return Math.round(raw);
     const rectW = drawer?.getBoundingClientRect().width;
-    return Number.isFinite(rectW) && rectW > 0 ? Math.round(rectW) : DEFAULT_W;
+    return Number.isFinite(rectW) && rectW > 0 ? Math.round(rectW / drawerZoom()) : DEFAULT_W;
   }
   function updateWidthButton(w) {
     const btn = drawer?.querySelector('.cai-width-btn');
@@ -1431,19 +1434,23 @@
     return applied;
   }
   function setupGrip(grip) {
-    applyDrawerWidth(Number(safe(() => localStorage.getItem(WIDTH_KEY), 0)) || DEFAULT_W);
+    const fit = () => {
+      if (!drawer?.hasAttribute('data-resizing')) applyDrawerWidth(Number(safe(() => localStorage.getItem(WIDTH_KEY), 0)) || DEFAULT_W);
+    };
+    fit();
+    window.addEventListener('molastria:zoom', fit);
     grip.addEventListener('pointerdown', (e) => {
       if (e.button !== 0) return;
       e.preventDefault();
       grip.setPointerCapture(e.pointerId);
       drawer.dataset.resizing = '';
-      const move = (ev) => applyDrawerWidth(innerWidth - ev.clientX);
+      const move = (ev) => applyDrawerWidth(widthAt(ev.clientX));
       const end = (ev) => {
         grip.removeEventListener('pointermove', move);
         grip.removeEventListener('pointerup', end);
         grip.removeEventListener('pointercancel', end);
         delete drawer.dataset.resizing;
-        applyDrawerWidth(innerWidth - ev.clientX, true);
+        applyDrawerWidth(widthAt(ev.clientX), true);
       };
       grip.addEventListener('pointermove', move);
       grip.addEventListener('pointerup', end);
@@ -1451,7 +1458,7 @@
     });
     grip.addEventListener('dblclick', () => applyDrawerWidth(DEFAULT_W, true));
     grip.addEventListener('keydown', (e) => {
-      const step = e.shiftKey ? 120 : 40, now = drawer.getBoundingClientRect().width;
+      const step = e.shiftKey ? 120 : 40, now = currentDrawerWidth();
       if (e.key === 'ArrowLeft') applyDrawerWidth(now + step, true);
       else if (e.key === 'ArrowRight') applyDrawerWidth(now - step, true);
       else return;

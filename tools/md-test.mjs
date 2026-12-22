@@ -155,3 +155,30 @@ test('顶栏、SEO 和站点地图接上了', () => {
   assert.match(seo, /injectHead\("md\/index\.html"/); assert.match(seo, /\["md\/", "0\.8", "monthly"\]/);
   assert.match(read('md/index.html'), /data-section="md"/);
 });
+
+test('DeePMD 视图接入 shared-widgets.canvasControls、声明 role="application" 且避免重复监听键盘', () => {
+  const mdHtml = read('md/index.html');
+  const widgetsCssIdx = mdHtml.indexOf('href="../shared-widgets.css"');
+  const widgetsJsIdx = mdHtml.indexOf('src="../shared-widgets.js" defer');
+  const deepmdJsIdx = mdHtml.indexOf('src="md-deepmd.js" defer');
+  assert.ok(widgetsCssIdx > -1, 'public/md/index.html should load ../shared-widgets.css');
+  assert.ok(widgetsJsIdx > -1, 'public/md/index.html should load deferred ../shared-widgets.js');
+  assert.ok(deepmdJsIdx > widgetsJsIdx, 'public/md/index.html should load ../shared-widgets.js before md-deepmd.js');
+
+  const danceHtml = read('dance/index.html');
+  assert.ok(danceHtml.includes('href="../shared-widgets.css"'), 'public/dance/index.html should load ../shared-widgets.css');
+  assert.ok(
+    danceHtml.indexOf('src="../shared-widgets.js" defer') > -1 &&
+      danceHtml.indexOf('src="../shared-widgets.js" defer') < danceHtml.indexOf('src="../md/md-deepmd.js" defer'),
+    'public/dance/index.html should load ../shared-widgets.js before ../md/md-deepmd.js'
+  );
+
+  const dpJs = read('md/md-deepmd.js');
+  assert.ok(dpJs.includes('<canvas data-dp="view" tabindex="0" role="application"'), 'DeePMD interactive canvas should expose role="application"');
+  assert.ok(!dpJs.includes('<canvas data-dp="view" tabindex="0" role="img"'), 'DeePMD interactive canvas should not declare role="img"');
+  assert.ok(dpJs.includes('<div class="dp-stage">') && dpJs.includes('<div class="dp-viewbar" data-dp="viewbar"></div>'), 'DeePMD should wrap .dp-scene and .dp-viewbar inside .dp-stage');
+  assert.ok(!dpJs.includes("button('home'"), 'DeePMD should not render a duplicate home reset button in .dp-viewbuttons');
+  assert.ok(dpJs.includes('MolAstriaWidgets?.canvasControls?.(canvas,'), 'DeePMD should mount MolAstriaWidgets.canvasControls');
+  assert.ok(dpJs.includes("mode: 'rotate'") && dpJs.includes("container: get('viewbar')"), 'DeePMD should configure canvasControls in rotate mode inside .dp-viewbar');
+  assert.ok(dpJs.includes('if (!viewCtl) {') && dpJs.includes('canvas.onkeydown ='), 'DeePMD should only attach fallback canvas.onkeydown when canvasControls is absent');
+});

@@ -11,6 +11,7 @@ CREATE TABLE IF NOT EXISTS sessions (
 );
 CREATE INDEX IF NOT EXISTS sessions_email ON sessions (email);
 CREATE INDEX IF NOT EXISTS sessions_expires ON sessions (expires);
+CREATE INDEX IF NOT EXISTS sessions_created_email ON sessions (created, email);
 
 -- 从 Stripe 查到的订阅摘要。plan: free / pro / team；seats 为课题组席位数。
 CREATE TABLE IF NOT EXISTS accounts (
@@ -23,6 +24,7 @@ CREATE TABLE IF NOT EXISTS accounts (
   customers TEXT NOT NULL DEFAULT '[]',
   checked INTEGER NOT NULL DEFAULT 0
 );
+CREATE INDEX IF NOT EXISTS accounts_status_plan ON accounts (status, plan);
 
 -- 邮箱验证码（只存哈希），10 分钟有效，最多试 5 次。card 是登录时一起提交、验证通过后才兑换的 VIP 卡。
 -- （2026-10-29 之前建的库补一列：ALTER TABLE codes ADD COLUMN card TEXT;）
@@ -40,7 +42,8 @@ CREATE TABLE IF NOT EXISTS members (
   owner TEXT NOT NULL,
   added INTEGER NOT NULL
 );
-CREATE INDEX IF NOT EXISTS members_owner ON members (owner);
+CREATE INDEX IF NOT EXISTS members_owner_added ON members (owner, added, member);
+DROP INDEX IF EXISTS members_owner;
 
 -- 手动赠送的 Pro。source = admin：站长本人，可以发 VIP 卡。只用 wrangler d1 execute 写入，不经过任何接口：
 --   INSERT INTO grants (email, source, expires, created) VALUES ('你的邮箱', 'admin', NULL, unixepoch());
@@ -51,6 +54,7 @@ CREATE TABLE IF NOT EXISTS grants (
   expires INTEGER,
   created INTEGER NOT NULL
 );
+CREATE INDEX IF NOT EXISTS grants_source_expires ON grants (source, expires, email);
 
 -- VIP 卡：站长在账号页生成后送给朋友，兑换后为兑换邮箱开通 Pro。days 为 NULL 表示永久；revoked = 1 表示已收回。
 -- 一个邮箱兑换的多张卡按兑换顺序首尾相接；收回其中一张只扣掉那一张的天数。
@@ -65,6 +69,7 @@ CREATE TABLE IF NOT EXISTS cards (
   revoked INTEGER NOT NULL DEFAULT 0
 );
 CREATE INDEX IF NOT EXISTS cards_redeemed_by ON cards (redeemed_by, revoked, redeemed_at, code, days);
+CREATE INDEX IF NOT EXISTS cards_created_code ON cards (created DESC, code);
 
 -- AI 托管额度：按自然月（UTC）计数。asks 是正式问答，aux 是关键词提取、连接测试这类短调用。
 CREATE TABLE IF NOT EXISTS usage (
@@ -188,7 +193,8 @@ CREATE TABLE IF NOT EXISTS signups (
   created INTEGER NOT NULL,
   exact INTEGER NOT NULL DEFAULT 1
 );
-CREATE INDEX IF NOT EXISTS signups_created ON signups (created);
+CREATE INDEX IF NOT EXISTS signups_exact_created ON signups (exact DESC, created DESC, email);
+DROP INDEX IF EXISTS signups_created;
 
 -- 单独买断的专区（2026-11-13）：一次性付款买到的栏目，和 Pro 订阅无关。现在只有 product = 'v1'（锁区 /vault/，¥199）。
 -- 付款确认页（POST /auth/checkout）和登录时向 Stripe 核对到的付款各写一行；一个邮箱一个专区只留一行。
@@ -225,3 +231,4 @@ CREATE TABLE IF NOT EXISTS handoffs (
   email TEXT NOT NULL,
   expires INTEGER NOT NULL
 );
+CREATE INDEX IF NOT EXISTS handoffs_expires ON handoffs (expires);

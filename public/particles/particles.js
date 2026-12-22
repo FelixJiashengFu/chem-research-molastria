@@ -185,6 +185,10 @@
       ? (hasStarted ? L('继续', 'Resume') : L('开始模拟', 'Start simulation'))
       : L('暂停', 'Pause');
 
+    document.title = L(
+      'GPU 粒子力场 · WebGPU 万级粒子与多体势实时模拟 · MolAstria',
+      'GPU Particle HIVE · Real-Time WebGPU Particle & Many-Body Force-Field Simulator · MolAstria'
+    );
     preserveFocus(bar, function () {
       bar.innerHTML =
         '<div class="pt-head">' +

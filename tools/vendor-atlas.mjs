@@ -700,6 +700,14 @@ function verifyAtlasA11y() {
   if (!navJs.includes('scroll-padding-top') || !navJs.includes('--ra-nav-height')) {
     throw new Error('vendor-atlas: missing dynamic scroll-padding-top rule in assets/nav.js');
   }
+  if (
+    !navJs.includes('--ra-control-border:') ||
+    !/\.ra-theme\{[^}]*var\(--ra-control-border\)/.test(navJs) ||
+    !/\.ra-reorder-btn\{[^}]*var\(--ra-control-border\)/.test(navJs) ||
+    !/\.ra-mv\{[^}]*var\(--ra-control-border\)/.test(navJs)
+  ) {
+    throw new Error('vendor-atlas: missing --ra-control-border token or control border rules in assets/nav.js');
+  }
   for (const asset of ['map-renderer.js', 'charts.js']) {
     if (!readFileSync(join(out, 'assets', asset), 'utf8').includes('MolAstriaWidgets.createTooltip(')) throw new Error(`vendor-atlas: missing tooltip controller in ${asset}`);
   }

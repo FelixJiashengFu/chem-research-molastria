@@ -538,3 +538,109 @@ test('all 28 Canvas2D science modules use MolAstriaCanvasTheme with safe fallbac
     'public/shared-nav.js SW cache list must include shared-canvas-theme.js'
   );
 });
+
+test('Particle/Dance loads shared-canvas-theme.js with defer before plot.js and updates colors on all theme triggers', () => {
+  const html = readPub('dance/index.html');
+  const plotSrc = readPub('dance/plot.js');
+  const themeIdx = html.indexOf('<script src="../shared-canvas-theme.js" defer></script>');
+  const plotIdx = html.indexOf('<script src="plot.js" defer></script>');
+  assert.ok(themeIdx !== -1, 'public/dance/index.html must load ../shared-canvas-theme.js with defer');
+  assert.ok(plotIdx !== -1 && themeIdx < plotIdx, 'shared-canvas-theme.js must be loaded before plot.js');
+  assert.ok(plotSrc.includes('window.MolAstriaCanvasTheme.colors()'), 'plot.js must delegate colors to MolAstriaCanvasTheme');
+  assert.ok(plotSrc.includes('getComputedStyle('), 'plot.js must preserve getComputedStyle fallback');
+
+  const env = createThemeSandbox();
+  const sandbox = env.sandbox;
+  sandbox.devicePixelRatio = 1;
+  sandbox.ResizeObserver = class {
+    constructor() {}
+    observe() {}
+  };
+  vm.runInNewContext(plotSrc, sandbox, { filename: 'public/dance/plot.js' });
+
+  let lastStroke = '';
+  let lastFill = '';
+  const recorded = [];
+  const g = {
+    setTransform() {},
+    clearRect() {},
+    beginPath() {},
+    moveTo() {},
+    lineTo() {},
+    arc() {},
+    fill() { recorded.push({ op: 'fill', fillStyle: lastFill }); },
+    stroke() { recorded.push({ op: 'stroke', strokeStyle: lastStroke }); },
+    fillText() { recorded.push({ op: 'fillText', fillStyle: lastFill }); },
+    get fillStyle() { return lastFill; },
+    set fillStyle(v) { lastFill = v; },
+    get strokeStyle() { return lastStroke; },
+    set strokeStyle(v) { lastStroke = v; },
+    lineWidth: 1,
+    font: '',
+    textAlign: 'left',
+  };
+
+  let cwReads = 0;
+  let chReads = 0;
+  const canvas = {
+    get clientWidth() { cwReads++; return 400; },
+    get clientHeight() { chReads++; return 150; },
+    width: 0,
+    height: 0,
+    getContext: () => g,
+    setAttribute() {},
+  };
+
+  const series = [
+    [0, 1],
+    [1, 2],
+    [2, 3],
+  ];
+
+  // Initial draw populates theme and size caches
+  sandbox.window.DancePlot.plot(canvas, series, 'Time t', 'Temperature');
+  assert.equal(env.counts.total, 1, 'initial draw reads root computed style once');
+  assert.equal(cwReads, 1);
+  assert.equal(chReads, 1);
+  assert.equal(recorded.filter((o) => o.op === 'stroke').at(-1).strokeStyle, LIGHT_VARS['--accent-text']);
+
+  // 100 steady-state frames: 0 getComputedStyle, 0 clientWidth/clientHeight
+  env.resetCounts();
+  cwReads = 0;
+  chReads = 0;
+  for (let i = 0; i < 100; i++) {
+    sandbox.window.DancePlot.plot(canvas, series, 'Time t', 'Temperature');
+  }
+  assert.equal(env.counts.total, 0, 'steady-state DancePlot.plot must invoke getComputedStyle 0 times');
+  assert.equal(cwReads, 0, 'steady-state DancePlot.plot must read clientWidth 0 times');
+  assert.equal(chReads, 0, 'steady-state DancePlot.plot must read clientHeight 0 times');
+
+  // 1. data-theme change updates chart colors on next draw
+  recorded.length = 0;
+  env.root.setAttribute('data-theme', 'dark');
+  sandbox.window.DancePlot.plot(canvas, series, 'Time t', 'Temperature');
+  assert.equal(recorded.filter((o) => o.op === 'stroke').at(-1).strokeStyle, DARK_VARS['--accent-text']);
+  assert.equal(recorded.filter((o) => o.op === 'stroke')[0].strokeStyle, DARK_VARS['--line']);
+  assert.equal(recorded.find((o) => o.op === 'fillText').fillStyle, DARK_VARS['--muted']);
+
+  // 2. style attribute change invalidates cache and refreshes on next draw
+  env.resetCounts();
+  env.root.setAttribute('style', '--ink: #112233;');
+  sandbox.window.DancePlot.plot(canvas, series, 'Time t', 'Temperature');
+  assert.equal(env.counts.root, 1);
+
+  // 3. prefers-color-scheme change updates chart colors on next draw
+  env.root.removeAttribute('data-theme');
+  env.root.removeAttribute('style');
+  sandbox.window.DancePlot.plot(canvas, series, 'Time t', 'Temperature');
+  recorded.length = 0;
+  env.setSchemeDark(true);
+  sandbox.window.DancePlot.plot(canvas, series, 'Time t', 'Temperature');
+  assert.equal(recorded.filter((o) => o.op === 'stroke').at(-1).strokeStyle, DARK_VARS['--accent-text']);
+
+  // 4. chemhub:theme event invalidates cache and refreshes on next draw
+  env.resetCounts();
+  env.document.dispatchEvent({ type: 'chemhub:theme', detail: { dark: false } });
+  sandbox.window.DancePlot.plot(canvas, series, 'Time t', 'Temperature');
+  assert.equal(env.counts.root, 1);
+});

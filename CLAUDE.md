@@ -305,7 +305,7 @@ deno run --allow-read --allow-write --allow-net --allow-env tools/i18n-translate
 - **工具输入里的 `\uXXXX` 会被解码：** 云端会话用 Write 或 heredoc 写文件时，`\u200B` 这类转义会变成真的不可见字符（正则因此坏过一次，报 `Invalid regular expression: missing /`）。要在文件里留下反斜杠转义，用 Python 的 `chr(92) + "u200B"` 拼，或者从已有文件里复制那一行。
 - **`.gitignore` 忽略所有 `*.log`：** Gaussian 的输出正是 `.log`，拿它做示例或测试数据时本地测试照样通过，CI 却找不到文件（计算工作台合并后发布失败过一次）。新的 `.log` 数据要在 `.gitignore` 里放行（照 `public/workbench/samples/*.log` 那两行写），提交前用 `git status --ignored` 看一眼。
 - **只发不读的 fetch：** 页面发出请求后不读响应体的话，Chromium 一直把这个请求挂着，Playwright 的 `networkidle` 永远等不到（网状查询上报没找到的词时遇到过）。就算用不到结果，也要 `.then((r) => r.text())` 读掉。
-- **e2e 端口：** `tools/e2e/run.mjs` 固定用 8840 端口，两个会话同时跑时一边结束会关掉另一边的服务器（`ERR_CONNECTION_REFUSED`）。一次只跑一个；自己预览用别的端口。
+- **e2e 端口：** 每次运行通过子进程管道取得系统分配的回环端口。可同时跑多个分组，独立预览仍用 8830 和 8832。用 node --test tools/e2e/test-servers-test.mjs 检查隔离和退出清理。
 - **云端会话连不上 YouTube 和哔哩哔哩：** 教学视频的搜索和核对（`tools/video-search.mjs`）要在站长电脑或 GitHub Actions 上跑，做法见 RUNBOOK“教学视频”。哔哩哔哩对 GitHub 的服务器可以用（搜索要 wbi 签名和 buvid3 cookie），频繁请求会返回 -412，脚本遇到连续限流就停。
 - **桌面版不能用 `panic = "abort"`：** wry 在 Mac 上靠 `objc2::exception::catch` 接住 WKURLSchemeTask 的 Objective-C 异常（请求已被 WebKit 停掉时会抛），abort 模式下接不住，整个应用 SIGABRT 闪退（0.1.19 的崩溃，`docs/DECISIONS.md` 2026-11-08）。
 - **桌面版测试：** 不要在用户的 MolAstria 开着时再启动一个实例。调试版和已安装的应用共用应用数据和 localStorage。
@@ -316,7 +316,6 @@ deno run --allow-read --allow-write --allow-net --allow-env tools/i18n-translate
 - **NMRium 的许可证：** NMRium 本身是 MIT，但 2025 年 2 月起 nmr-processing、jcampconverter、nmr-load-save、@zakodium/nmrium-core 是 CC BY-NC-SA 4.0（Zakodium），NMRium 0.61.0 以后都打包了它们。升级 tools/vendor-nmrium.mjs 的 TAG 之前先看 THIRD-PARTY-LICENSES.md，构建遇到不在允许清单里的许可证会直接失败，不要把清单放宽。
 - **vendor-nmrium.mjs 的补丁要能重复跑：** 以前在同一个检出上第二次构建会把发 ready 的那段再插一遍（补丁的新文字里含着旧文字，判断“已经打过”失效），框里就发两次 ready；现在含旧文字的补丁按新文字判断。外层页面仍只认第一次 ready，以防万一。
 - **geomeTRIC 的代码不能进仓库：** 它的 BSD 许可证带一条“不得放进 AI 训练集”的条款，公开仓库没法遵守；过渡态用 Sella（LGPL-3.0，只在站长电脑上 import）。以后真要用 geomeTRIC，也只能在站长电脑上 pip 装、运行时 import。
-- **e2e 端口被别的会话的孤儿服务器占着：** `tools/e2e/run.mjs` 起的 serve.ts（8840）和 account-local.ts（8842）是 deno 子进程，run.mjs 被杀或超时时它们可能留下来（父进程变成 1）。下一次 e2e 起不来自己的服务器也不报错，测的却是别的工作树的 public/（2026-11-22 测出“过渡态的计算不在列表里”“模型数 20 而不是 21”，就是这个原因）。跑 e2e 前在 `flock /tmp/molastria-e2e.lock` 里先查 `pgrep -f "serve.ts 8840"`：没有 run.mjs 在跑、父进程是 1 的，就是孤儿，可以结束。
 - **aimnet_worker.py 把 stdout 换成了 stderr：** 为了让库的输出不混进 JSON 协议，import 它之后 print 都去 stderr；测试脚本要往 `sys.__stdout__` 写。
 - **server.py 的缓存写入要加锁：** 几个通道各自在自己的线程里算完后都会调 save_cache，以前会抢同一个 cache.json.tmp（FileNotFoundError），现在由 save_lock 串起来。
 - **MolNexTR 的依赖版本是写死的：** 它固定 timm 0.4.12、albumentations 1.1.0、OpenNMT-py 2.2.0、pyonmttok 1.37.1，和 fairchem 装不到一起，要单独的 molnextr-env（Python 3.10）。权重是 PyTorch 的 pickle，只用作者发布的文件。

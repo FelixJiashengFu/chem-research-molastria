@@ -12,7 +12,7 @@ if(EN){
   for(const el of $$('[data-en-aria]'))el.setAttribute('aria-label',el.dataset.enAria);
   for(const el of $$('[data-en-title]'))el.title=el.dataset.enTitle;
 }
-$('#hint').textContent=EMBED?L('拖动旋转 · 点一下画面后滚轮缩放 · 数字键 1–5 切换','Drag to turn · click the scene, then scroll to zoom · keys 1–5 switch'):L('拖动旋转 · 滚轮缩放 · 数字键 1–5 切换','Drag to turn · scroll to zoom · keys 1–5 switch');
+$('#hint').textContent=EMBED?L('拖动旋转 · 点一下画面后滚轮缩放 · 聚焦导航栏时按 1–5 切换','Drag to turn · click the scene, then scroll to zoom · focus nav to switch with 1–5'):L('拖动旋转 · 滚轮缩放 · 聚焦导航栏时按 1–5 切换','Drag to turn · scroll to zoom · focus nav to switch with 1–5');
 // 主题：跟站点（chemhub-theme，没存就跟系统），站点换了主题时 storage 事件会到这里
 const mq=matchMedia('(prefers-color-scheme: dark)');
 function isLight(){const t=root.dataset.theme;return t==='light'||(t!=='dark'&&!mq.matches)}
@@ -246,7 +246,13 @@ function updateLabels(){
     else if(L.vis){L.vis=false;L.el.style.opacity=0;L.el.style.pointerEvents='none'}
   }
 }
-function seg(sel,fn){const box=$(sel);for(const b of $$('button',box))b.onclick=()=>{for(const c of $$('button',box))c.classList.toggle('on',c===b);fn(b.dataset.v)}}
+function seg(sel,fn){
+  const box=$(sel),btns=$$('button',box);
+  for(const b of btns){
+    b.setAttribute('aria-pressed',String(b.classList.contains('on')));
+    b.onclick=()=>{for(const c of btns){const on=c===b;c.classList.toggle('on',on);c.setAttribute('aria-pressed',String(on))}fn(b.dataset.v)};
+  }
+}
 
 /* ───────── 真空：涨落的场 + 虚粒子对 + 远处的尘 ───────── */
 const env=(()=>{
@@ -312,7 +318,7 @@ const atom=(()=>{
     ext=e2;scale=12/ext;step=.45*Math.pow(nm,1.5);
     rate=comps.length===1?1.3/Math.abs(comps[0].E):2.1/Math.abs(comps[0].E-comps[1].E);
     tA=0;cE[0]=cE[1]=1;sE[0]=sE[1]=0;recalc();burst=70;gN=0;gI=0;meas=0;phase='idle';
-    for(const b of $$('#orbs .b'))b.classList.toggle('on',b.dataset.id===id);read();
+    for(const b of $$('#orbs .b')){const on=b.dataset.id===id;b.classList.toggle('on',on);b.setAttribute('aria-pressed',String(on))}read();
   }
   function measure(silent){
     const j=(rand()*N)|0;GX[gI]=X[j];GY[gI]=Y[j];GZ[gI]=Z[j];GT[gI]=time;gI=(gI+1)%GMAX;if(gN<GMAX)gN++;meas++;
@@ -367,9 +373,11 @@ const atom=(()=>{
   }
   function sync(){if(burst>0){for(let i=0;i<6;i++)metro(0,1);burst=Math.max(0,burst-2)}fill()}
   const orbs=$('#orbs');
-  for(const p of PRE){const b=document.createElement('button');b.className='b'+(p.wide?' wide':'');b.dataset.id=p.id;b.innerHTML=p.h;b.onclick=()=>{set(p.id);if(isPaused()){sync();redrawIfPaused()}};orbs.appendChild(b)}
+  for(const p of PRE){const b=document.createElement('button');b.type='button';b.className='b'+(p.wide?' wide':'');b.dataset.id=p.id;b.setAttribute('aria-pressed','false');b.innerHTML=p.h;b.onclick=()=>{set(p.id);if(isPaused()){sync();redrawIfPaused()}};orbs.appendChild(b)}
   $('#aMeasure').onclick=()=>{if(phase==='idle'){measure(isPaused());if(isPaused()){read();sync();redrawIfPaused()}}};
-  $('#aAuto').onclick=e=>{auto=!auto;e.currentTarget.classList.toggle('on',auto)};
+  const autoBtn=$('#aAuto');
+  autoBtn.setAttribute('aria-pressed','false');
+  autoBtn.onclick=e=>{auto=!auto;e.currentTarget.classList.toggle('on',auto);e.currentTarget.setAttribute('aria-pressed',String(auto))};
   set('3dz');
   return {update,read,sync,setN(n){N=n},get N(){return N}};
 })();
@@ -630,21 +638,31 @@ function goTo(k){
   active=k;const s=ST[k];cam.g.tgt=toWorld(s,s.tLocal);
   if(k!=='overview'&&k!=='atom')cam.g.yaw=cam.yaw+wrapPi(s.rot+s.yawOff-cam.yaw);
   cam.g.pitch=s.pitch;cam.g.zoom=1;
-  for(const b of $$('#nav button'))b.classList.toggle('on',b.dataset.k===k);
+  for(const b of $$('#nav button')){const on=b.dataset.k===k;b.classList.toggle('on',on);if(on)b.setAttribute('aria-current','page');else b.removeAttribute('aria-current')}
   for(const sec of $$('#panel section'))sec.hidden=sec.dataset.k!==k;
   $('#panel').scrollTop=0;if(MODS[k])MODS[k].read();
   layoutDirty=true;
   redrawIfPaused();
 }
+const nav=$('#nav'),foldBtn=$('#fold');
 for(const b of $$('#nav button'))b.onclick=()=>goTo(b.dataset.k);
+nav.addEventListener('keydown',e=>{
+  if(e.metaKey||e.ctrlKey||e.altKey)return;
+  const i='12345'.indexOf(e.key);
+  if(i>=0)goTo(KEYS[i]);
+});
+function setFolded(f){
+  panel.classList.toggle('folded',f);
+  foldBtn.textContent=f?L('展开','Unfold'):L('收起','Fold');
+  foldBtn.setAttribute('aria-expanded',String(!f));
+}
 // 手机上嵌在游乐场里时先收起面板，先看到场景（面板右上角“展开”）
-if(EMBED&&innerWidth<520&&innerHeight<760){$('#panel').classList.add('folded');$('#fold').textContent=L('展开','Unfold')}
+setFolded(EMBED&&innerWidth<520&&innerHeight<760);
 for(const b of $$('[data-go]'))b.onclick=()=>goTo(b.dataset.go);
-$('#fold').onclick=e=>{const f=$('#panel').classList.toggle('folded');e.currentTarget.textContent=f?L('展开','Unfold'):L('收起','Fold');layoutDirty=true;redrawIfPaused()};
+foldBtn.onclick=()=>{setFolded(!panel.classList.contains('folded'));layoutDirty=true;redrawIfPaused()};
 addEventListener('keydown',e=>{
   if(e.target instanceof HTMLInputElement||e.metaKey||e.ctrlKey||e.altKey)return;
-  const i='12345'.indexOf(e.key);if(i>=0)goTo(KEYS[i]);
-  else if(e.key==='ArrowRight')goTo(KEYS[(KEYS.indexOf(active)+1)%5]);
+  if(e.key==='ArrowRight')goTo(KEYS[(KEYS.indexOf(active)+1)%5]);
   else if(e.key==='ArrowLeft')goTo(KEYS[(KEYS.indexOf(active)+4)%5]);
 });
 const ptrs=new Map();let pinch0=0;

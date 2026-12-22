@@ -269,6 +269,84 @@ test('IGM 和 IGMH：水二聚体的 δg^inter 最大处在氢键上，sign(λ�
   assert.ok(Math.abs(igmh.main[0]) < 1e-6);
 });
 
+test('解析壳层导数（SPH[0..4] 与 CART[0..4]）、eig3Mid 和可复用缓冲与直接调用完全一致', () => {
+  // 对每个角动量 l=0..4（球谐）和 l=2..4（笛卡尔），逐分量验证 rhoDerivsAt 的值、梯度、Hessian 与高精度中心差分一致
+  const letters = ['s', 'p', 'd', 'f', 'g'];
+  const p = [0.73, -0.41, 0.59], h = 1e-5;
+  for (let l = 0; l <= 4; l++) {
+    const kinds = l < 2 ? [true] : [true, false];
+    for (const pure of kinds) {
+      const flag = pure ? (l === 2 ? '[5D]\n' : l === 3 ? '[7F]\n' : l === 4 ? '[9G]\n' : '') : '';
+      const ncomp = pure || l < 2 ? 2 * l + 1 : F.CART[l].length;
+      const moLines = Array.from({ length: ncomp }, (_, q) => `${q + 1} ${(0.31 * (q + 1) - 0.17 * ((q % 3) - 1)).toFixed(6)}`).join('\n');
+      const molden = `[Molden Format]\n[Atoms] AU\nC 1 6 0.1 -0.2 0.15\n[GTO]\n1 0\n${letters[l]} 2 1.00\n1.25 0.65\n0.35 0.45\n\n${flag}[MO]\nEne= -0.5\nSpin= Alpha\nOccup= 2.0\n${moLines}\n`;
+      const w = F.parseMolden(molden);
+      assert.equal(w.nbf, ncomp, `l=${l} pure=${pure} nbf`);
+      const ws = F.derivWork(w);
+      const d = F.rhoDerivsAt(w, ...p, ws);
+      const dScratch = F.rhoDerivsAt(w, ...p, ws, ws.out);
+      close(d.rho, F.densityAt(w, ...p), 1e-12, `l=${l} pure=${pure} rho`);
+      close(dScratch.rho, d.rho, 1e-15, `l=${l} pure=${pure} scratch rho`);
+      // 梯度：对照 densityAt 中心差分
+      for (let a = 0; a < 3; a++) {
+        const pp = p.slice(), pm = p.slice();
+        pp[a] += h; pm[a] -= h;
+        const fdg = (F.densityAt(w, ...pp) - F.densityAt(w, ...pm)) / (2 * h);
+        close(d.g[a], fdg, 1e-7 * (1 + Math.abs(fdg)), `l=${l} pure=${pure} g[${a}]`);
+        close(dScratch.g[a], d.g[a], 1e-15, `l=${l} pure=${pure} scratch g[${a}]`);
+      }
+      // Hessian：对照解析梯度的中心差分
+      const pairs = [[0, 0], [1, 1], [2, 2], [0, 1], [0, 2], [1, 2]];
+      for (let t = 0; t < 6; t++) {
+        const [a, b] = pairs[t];
+        const pp = p.slice(), pm = p.slice();
+        pp[b] += h; pm[b] -= h;
+        const fdh = (F.rhoDerivsAt(w, ...pp, ws).g[a] - F.rhoDerivsAt(w, ...pm, ws).g[a]) / (2 * h);
+        close(d.H[t], fdh, 1e-6 * (1 + Math.abs(fdh)), `l=${l} pure=${pure} H[${t}]`);
+        close(dScratch.H[t], d.H[t], 1e-15, `l=${l} pure=${pure} scratch H[${t}]`);
+      }
+      // 远点截断返回 0
+      assert.equal(F.densityAt(w, 500, 500, 500), 0);
+      assert.equal(F.rhoDerivsAt(w, 500, 500, 500, ws, ws.out).rho, 0);
+    }
+  }
+  // eig3 与 eig3Mid（含对角矩阵全部 6 种排列和一般对称矩阵）
+  const diagCases = [[1, 2, 3], [1, 3, 2], [2, 1, 3], [2, 3, 1], [3, 1, 2], [3, 2, 1], [-5, 0, -5]];
+  for (const [a, b, c] of diagCases) {
+    const e = F.eig3(a, b, c, 0, 0, 0);
+    assert.deepEqual(e, [a, b, c].sort((x, y) => x - y));
+    assert.equal(F.eig3Mid(a, b, c, 0, 0, 0), e[1]);
+  }
+  const symCases = [[-2.1, 0.5, 1.7, 0.4, -0.3, 0.8], [3.0, -1.2, 0.4, 1.1, 0.9, -0.6]];
+  for (const m of symCases) {
+    const e = F.eig3(...m);
+    assert.ok(e[0] <= e[1] && e[1] <= e[2]);
+    close(F.eig3Mid(...m), e[1], 1e-15);
+  }
+  // promolAt 复用缓冲 vs 直接调用（含 Z > 36 代理元素与各半径区间）
+  const atoms = [...bohrAtoms(WATER2), { el: 'I', Z: 53, x: 3.1, y: -1.4, z: 0.8 }];
+  const frag = [0, 0, 0, 1, 1, 1, 1];
+  const pwsFull = F.promolWork(2, true, true);
+  const pwsNoH = F.promolWork(2, false, true);
+  const pwsRhoOnly = F.promolWork(0, false, false);
+  for (const pt of [[0.1, -0.2, 0.3], [atoms[0].x, atoms[0].y, atoms[0].z], [15, 0, 0]]) {
+    const ref = F.promolAt(rhoFn, atoms, ...pt, frag);
+    const rFull = F.promolAt(rhoFn, atoms, ...pt, frag, 10, pwsFull);
+    const rNoH = F.promolAt(rhoFn, atoms, ...pt, frag, 10, pwsNoH);
+    const rVal = F.promolAt(rhoFn, atoms, ...pt, null, 10, pwsRhoOnly);
+    close(rFull.rho, ref.rho, 1e-15);
+    close(rNoH.rho, ref.rho, 1e-15);
+    close(rVal.rho, ref.rho, 1e-15);
+    for (let c = 0; c < 3; c++) { close(rFull.g[c], ref.g[c], 1e-15); close(rNoH.g[c], ref.g[c], 1e-15); }
+    for (let c = 0; c < 6; c++) close(rFull.H[c], ref.H[c], 1e-15);
+    for (let g = 0; g < 2; g++) {
+      close(rFull.parts[g].rho, ref.parts[g].rho, 1e-15);
+      close(rNoH.parts[g].rho, ref.parts[g].rho, 1e-15);
+      for (let c = 0; c < 3; c++) { close(rFull.parts[g].g[c], ref.parts[g].g[c], 1e-15); close(rNoH.parts[g].g[c], ref.parts[g].g[c], 1e-15); }
+    }
+  }
+});
+
 // ── 光谱和输出 ────────────────────────────────────────────────────────
 test('光谱和轨道对照 cclib：拉曼活性、紫外激发态、轨道能量、扫描能量', () => {
   const ref = JSON.parse(read(`${FIX}cclib/cclib-ref.json`));
@@ -658,5 +736,275 @@ test('IDPP：typed-array 实现与基线数值等价（1e-12）、边界校验�
   const elapsedMs = performance.now() - t0;
   assert.equal(rBench.iterations, 1500);
   assert.ok(elapsedMs < 2000, `40-atom 10-image 1500-step IDPP took ${elapsedMs.toFixed(1)} ms (budget 2000 ms)`);
+});
+
+test('轨迹播放：隐藏标签页时暂停且零 tick、零 autosave，切回后恢复，换结构不误恢复，手动切帧与停止时保留 autosave', () => {
+  const src = read('public/workbench/workbench.js');
+
+  function makeEl(tag) {
+    const listeners = new Map();
+    const attrs = new Map();
+    const el = {
+      nodeType: 1,
+      tagName: String(tag).toUpperCase(),
+      className: '',
+      children: [],
+      dataset: {},
+      style: {},
+      hidden: false,
+      disabled: false,
+      value: '',
+      textContent: '',
+      tabIndex: 0,
+      offsetLeft: 0,
+      offsetWidth: 0,
+      scrollLeft: 0,
+      clientWidth: 1000,
+      append(...nodes) {
+        for (const n of nodes) if (n != null && n !== false) this.children.push(n);
+      },
+      replaceChildren(...nodes) {
+        this.children = [];
+        this.append(...nodes);
+      },
+      setAttribute(k, v) {
+        attrs.set(k, String(v));
+        if (k === 'class') this.className = String(v);
+        if (k === 'hidden') this.hidden = true;
+        if (k === 'disabled') this.disabled = true;
+      },
+      getAttribute(k) { return attrs.get(k) ?? null; },
+      addEventListener(type, fn) {
+        if (!listeners.has(type)) listeners.set(type, []);
+        listeners.get(type).push(fn);
+      },
+      dispatch(type, ev = {}) {
+        for (const fn of listeners.get(type) || []) fn({ target: this, preventDefault() {}, ...ev });
+      },
+      click() { this.dispatch('click'); },
+      focus() {},
+      remove() {},
+      closest() { return null; },
+    };
+    return el;
+  }
+
+  function findAll(root, pred, out = []) {
+    if (!root || typeof root !== 'object') return out;
+    if (pred(root)) out.push(root);
+    for (const c of root.children || []) findAll(c, pred, out);
+    return out;
+  }
+
+  const docListeners = new Map();
+  const winListeners = new Map();
+  const app = makeEl('div');
+  const doc = {
+    title: '',
+    hidden: false,
+    documentElement: { lang: 'en', dataset: {} },
+    body: { dataset: {}, append() {} },
+    activeElement: null,
+    getElementById: (id) => (id === 'wb' ? app : null),
+    createElement: (tag) => makeEl(tag),
+    createElementNS: (_ns, tag) => makeEl(tag),
+    createTextNode: (text) => ({ nodeType: 3, textContent: String(text) }),
+    addEventListener(type, fn) {
+      if (!docListeners.has(type)) docListeners.set(type, []);
+      docListeners.get(type).push(fn);
+    },
+    dispatch(type) {
+      for (const fn of docListeners.get(type) || []) fn({});
+    },
+  };
+
+  let nextTimerId = 1;
+  const intervals = new Map();
+  const timeouts = new Map();
+  const timeoutScheduleLog = [];
+  const fakeSetInterval = (fn, ms) => {
+    const id = nextTimerId++;
+    intervals.set(id, { fn, ms });
+    return id;
+  };
+  const fakeClearInterval = (id) => { intervals.delete(id); };
+  const fakeSetTimeout = (fn, ms) => {
+    const id = nextTimerId++;
+    timeouts.set(id, { fn, ms });
+    timeoutScheduleLog.push(ms);
+    return id;
+  };
+  const fakeClearTimeout = (id) => { timeouts.delete(id); };
+  const stepIntervals = (count = 1) => {
+    let fired = 0;
+    for (let i = 0; i < count; i++) {
+      for (const { fn } of [...intervals.values()]) {
+        fn();
+        fired++;
+      }
+    }
+    return fired;
+  };
+  const flushTimeouts = () => {
+    let fired = 0;
+    for (const [id, { fn }] of [...timeouts.entries()]) {
+      timeouts.delete(id);
+      fn();
+      fired++;
+    }
+    return fired;
+  };
+
+  const store = new Map();
+  let setItemCalls = 0;
+  const localStorage = {
+    getItem: (k) => store.get(k) ?? null,
+    setItem: (k, v) => { setItemCalls++; store.set(k, String(v)); },
+  };
+
+  const win = {
+    MolAstriaWB: WB,
+    MolAstriaWBCalc: C,
+    MolAstriaWBWfn: F,
+    MolAstriaWidgets: {
+      fileBox: () => makeEl('div'),
+      scrollableOutput: () => makeEl('pre'),
+      setStatus: () => {},
+      announce: () => {},
+    },
+    MOLASTRIA_WB_TABS: [],
+    addEventListener(type, fn) {
+      if (!winListeners.has(type)) winListeners.set(type, []);
+      winListeners.get(type).push(fn);
+    },
+  };
+
+  vm.runInNewContext(src, {
+    window: win,
+    document: doc,
+    localStorage,
+    location: { hash: '', search: '', pathname: '/workbench/' },
+    history: { replaceState() {} },
+    URLSearchParams,
+    matchMedia: () => ({ matches: false }),
+    setInterval: fakeSetInterval,
+    clearInterval: fakeClearInterval,
+    setTimeout: fakeSetTimeout,
+    clearTimeout: fakeClearTimeout,
+    console: { error() {}, warn() {}, log() {} },
+  });
+
+  const ctx = win.MolAstriaWorkbench;
+  assert.ok(ctx, 'workbench ctx initialized');
+
+  const frameBox = findAll(app, (el) => el.className === 'wb-frames')[0];
+  assert.ok(frameBox, 'frameBox rendered');
+  const playBtn = frameBox.children[0];
+  const frameRange = frameBox.children[1];
+
+  const makeTrajectory = (n, offset = 0) => Array.from({ length: n }, (_, i) => ({
+    atoms: WATER2.map((a) => ({ ...a, x: a.x + offset + i * 0.1 })),
+    cell: null,
+    energy: -152.7 - i * 0.01,
+    comment: `f${i}`,
+  }));
+
+  // 1) Single-frame structure: clicking Play must not start an interval
+  ctx.setFrames(makeTrajectory(1), { name: 'single' });
+  flushTimeouts();
+  playBtn.click();
+  assert.equal(intervals.size, 0, 'single-frame structure should not start playback');
+
+  // 2) Multi-frame playback while visible: advances frames with zero autosave timers
+  ctx.setFrames(makeTrajectory(4), { name: 'traj4' });
+  flushTimeouts();
+  timeoutScheduleLog.length = 0;
+  setItemCalls = 0;
+
+  let frameEvents = 0;
+  ctx.on('frame', () => { frameEvents++; });
+
+  playBtn.click();
+  assert.equal(intervals.size, 1);
+  assert.equal([...intervals.values()][0].ms, 140);
+  assert.equal(stepIntervals(3), 3);
+  assert.equal(ctx.S.frame, 3);
+  assert.equal(frameEvents, 3);
+  assert.equal(timeouts.size, 0, 'playback ticks must not schedule autosave');
+  assert.equal(timeoutScheduleLog.length, 0);
+  assert.equal(setItemCalls, 0);
+
+  // 3) Hide tab while playing: interval cleared, zero ticks & zero autosave while hidden
+  doc.hidden = true;
+  doc.dispatch('visibilitychange');
+  assert.equal(intervals.size, 0, 'hidden tab must clear playback interval');
+  assert.equal(stepIntervals(5), 0, 'hidden tab must emit zero playback ticks');
+  assert.equal(ctx.S.frame, 3);
+  assert.equal(timeouts.size, 0, 'hiding tab must not schedule autosave');
+  assert.equal(setItemCalls, 0);
+
+  // 4) Return to visible: playback resumes smoothly with zero tick autosaves
+  doc.hidden = false;
+  doc.dispatch('visibilitychange');
+  assert.equal(intervals.size, 1, 'visible tab must resume paused playback');
+  assert.equal(stepIntervals(2), 2);
+  assert.equal(ctx.S.frame, 1); // wrapped 3 -> 0 -> 1
+  assert.equal(timeouts.size, 0);
+  assert.equal(setItemCalls, 0);
+
+  // 5) Manually clicking Stop persists the final displayed frame once
+  playBtn.click();
+  assert.equal(intervals.size, 0);
+  assert.equal(timeouts.size, 1, 'stopping playback should schedule autosave once');
+  assert.equal(timeoutScheduleLog.at(-1), 400);
+  flushTimeouts();
+  assert.equal(setItemCalls, 1);
+  assert.equal(JSON.parse(store.get('molastria-workbench')).last.frame, 1);
+
+  // 6) Starting playback while hidden must not spawn an orphan interval
+  doc.hidden = true;
+  playBtn.click();
+  assert.equal(intervals.size, 0, 'cannot start playback while document.hidden is true');
+  doc.hidden = false;
+
+  // 7) Replacing frames while paused-by-hidden must prevent resuming on the new structure
+  playBtn.click();
+  assert.equal(intervals.size, 1);
+  doc.hidden = true;
+  doc.dispatch('visibilitychange');
+  assert.equal(intervals.size, 0);
+  ctx.setFrames(makeTrajectory(3, 1.0), { name: 'replacement' });
+  flushTimeouts();
+  doc.hidden = false;
+  doc.dispatch('visibilitychange');
+  assert.equal(intervals.size, 0, 'returning to visible must not resume after frames were replaced');
+
+  // 8) Manual setFrame() and frameRange input still schedule autosave
+  timeoutScheduleLog.length = 0;
+  setItemCalls = 0;
+  ctx.setFrame(2);
+  assert.equal(timeouts.size, 1, 'manual setFrame() must schedule autosave');
+  flushTimeouts();
+  assert.equal(setItemCalls, 1);
+  assert.equal(JSON.parse(store.get('molastria-workbench')).last.frame, 2);
+
+  frameRange.value = '2'; // 1-indexed -> frame 1
+  frameRange.dispatch('input');
+  assert.equal(ctx.S.frame, 1);
+  assert.equal(timeouts.size, 1, 'manual frameRange input must schedule autosave');
+  flushTimeouts();
+  assert.equal(JSON.parse(store.get('molastria-workbench')).last.frame, 1);
+
+  // A page can be discarded after visibilitychange without an explicit Stop.
+  playBtn.click();
+  stepIntervals(1);
+  assert.equal(ctx.S.frame, 2);
+  doc.hidden = true;
+  doc.dispatch('visibilitychange');
+  const writes = setItemCalls;
+  for (const fn of winListeners.get('pagehide')) fn();
+  assert.equal(setItemCalls, writes + 1);
+  assert.equal(JSON.parse(store.get('molastria-workbench')).last.frame, 2);
+  assert.equal(timeouts.size, 0);
 });
 

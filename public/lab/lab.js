@@ -944,7 +944,11 @@ Output ONLY a single JSON object with no extra text: {"candidates":[{"smiles":".
         });
       });
     }
-    const sw = (inner) => `<svg width="22" height="16" viewBox="0 0 22 16">${inner}</svg>`;
+    const svgA11y = window.MolAstriaWidgets?.svgA11y;
+    const sw = (inner) => {
+      const raw = `<svg width="22" height="16" viewBox="0 0 22 16">${inner}</svg>`;
+      return svgA11y ? svgA11y(raw, { decorative: true }) : `<svg width="22" height="16" viewBox="0 0 22 16" aria-hidden="true" focusable="false">${inner}</svg>`;
+    };
     $('pareto-legend').innerHTML = [
       `<span>${sw('<rect x="5" y="2" width="12" height="12" fill="var(--surface)" stroke="var(--ink)" stroke-width="1.5"/>')}种子溶剂</span>`,
       `<span>${sw(`<circle cx="11" cy="8" r="6" fill="${roundColor(1, 3)}" stroke="var(--ink-2)"/>`)}早期轮次</span>`,

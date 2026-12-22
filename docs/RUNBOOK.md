@@ -4,6 +4,16 @@
 
 浏览器测试使用 Deno 启动站点和模拟账号服务。先运行 `npm ci --prefix tools/e2e`。如果 Linux 只装了 Chromium，可以用 `E2E_CHROME=/usr/bin/chromium node tools/e2e/run.mjs` 指向实际的浏览器路径。
 
+## 并行浏览器测试
+
+每次调用 tools/e2e/run.mjs 或 tools/e2e/uma-chain.mjs 时，操作系统分别给站点、模拟账号和可选的 Python 模拟后端分配回环端口。父进程从每个子进程的标准输出读取它实际绑定的端口，测试结束后关闭管道和临时缓存。别的工作树可以同时运行。手工预览仍可用 tools/serve.ts 8830 和 tools/account-local.ts 8832。
+
+    deno check tools/serve.ts tools/account-local.ts
+    node --test tools/e2e/test-servers-test.mjs
+    node tools/e2e/run.mjs "zoom:" "what’s new" "updates:" "web search for Pro"
+
+macOS 无界面 Chrome 默认使用软件 WebGL，可设置 E2E_SOFTWARE_GL=0 检查系统图形驱动。用 Python 模拟计算时，把 E2E_UMA_PYTHON 指向装有 numpy、ase 和 rdkit 的解释器。模拟计算只验证接口和数据格式，不能代替实际模型精度验证。
+
 ## 上线网站
 
 ```bash
@@ -60,6 +70,8 @@ node tools/e2e/live.mjs
 上线后在 iPad 的 Safari 里实际添加到主屏幕看一次：图标、全屏、状态栏下的深绿色条，以及断网打开看过的页面。
 
 ## 部署账号服务
+
+2026-12-22 的索引变更涉及 sessions、accounts、members、grants、cards、signups 和 handoffs。新建 members_owner_added 与 signups_exact_created 后会移除旧的 members_owner 和 signups_created。运行 deno run --allow-read tools/account-test.ts 可在内存数据库上演练升级、重复应用及检查查询计划。GitHub Pages 的发布不会执行 D1 变更。部署前核对目标数据库并保留备份。
 
 ```bash
 cd deploy

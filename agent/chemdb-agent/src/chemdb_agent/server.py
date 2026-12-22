@@ -765,19 +765,32 @@ def compute_status() -> dict[str, Any]:
     from chemdb_agent.adapters import molastria_compute as mc
 
     out: dict[str, Any] = {"status": "ok", "note": mc.NOTE, "docs": mc.DOCS, "key_configured": bool(mc.configured_key())}
-    try:
-        st = mc.status()
-        out.update(online=st.get("online"), checked=st.get("checked"), gpu=st.get("gpu"), uptime=st.get("uptime"))
-    except net.SourceError as e:  # 状态查不到不影响下面带 key 的部分
-        out["status_error"] = _message(e)
     if not out["key_configured"]:
+        try:
+            st = mc.status()
+            out.update(online=st.get("online"), checked=st.get("checked"), gpu=st.get("gpu"), uptime=st.get("uptime"))
+        except net.SourceError as e:  # 状态查不到不影响下面带 key 的部分
+            out["status_error"] = _message(e)
         out["key_hint"] = f"还没有配置 MOLASTRIA_API_KEY：在 {mc.ACCOUNT_PAGE} 用邮箱登录后生成（免费），写进环境变量后重启这个 MCP 服务器。"
         return out
-    listed = mc.models()
-    out.update(online=listed.get("online"), gpu=listed.get("gpu") or out.get("gpu"), models=listed.get("models"), costs=listed.get("costs"),
-               cost_with_thermo=listed.get("cost_with_thermo"), crystal_costs=listed.get("crystal_costs"))
-    account = mc.me()
-    out.update(tier=account.get("tier"), usage=account.get("usage"))
+    status_fut = _POOL.submit(mc.status)
+    models_fut = _POOL.submit(mc.models)
+    me_fut = _POOL.submit(mc.me)
+    try:
+        try:
+            st = status_fut.result()
+            out.update(online=st.get("online"), checked=st.get("checked"), gpu=st.get("gpu"), uptime=st.get("uptime"))
+        except net.SourceError as e:  # 状态查不到不影响下面带 key 的部分
+            out["status_error"] = _message(e)
+        listed = models_fut.result()
+        out.update(online=listed.get("online"), gpu=listed.get("gpu") or out.get("gpu"), models=listed.get("models"), costs=listed.get("costs"),
+                   cost_with_thermo=listed.get("cost_with_thermo"), crystal_costs=listed.get("crystal_costs"))
+        account = me_fut.result()
+        out.update(tier=account.get("tier"), usage=account.get("usage"))
+    finally:
+        status_fut.cancel()
+        models_fut.cancel()
+        me_fut.cancel()
     return out
 
 

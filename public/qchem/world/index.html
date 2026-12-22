@@ -27,7 +27,7 @@
 <header id="brand"><h1 data-en="Quantum world">量子世界</h1><p data-en="No little balls · only amplitudes">没有小球 · 只有振幅</p><a id="home" href="../index.html#zone-3d" data-en="Back to the playground">回到游乐场</a></header>
 
 <aside id="panel">
-  <button id="fold" type="button" title="收起 / 展开面板" data-en-title="Fold / unfold the panel" data-en="Fold">收起</button>
+  <button id="fold" type="button" aria-controls="panel" aria-expanded="true" title="收起 / 展开面板" data-en-title="Fold / unfold the panel" data-en="Fold">收起</button>
 
   <section data-k="overview">
     <div class="tag">Overview</div>
@@ -49,7 +49,7 @@
     <p data-en="The electron is not a planet circling the nucleus but a standing wave. Each dot is one “possible position” drawn from |ψ|², and its colour is the phase &lt;i class=&quot;wheel&quot;&gt;&lt;/i&gt;.">电子不是绕核转的行星，而是一团驻波。每个光点是按 |ψ|² 抽出的一个“可能的位置”，颜色是相位 <i class="wheel"></i>。</p>
     <p data-en="The phase of a single stationary state keeps turning while its shape stays perfectly still. Only a &lt;b&gt;superposition&lt;/b&gt; of two levels turns the phase difference into a visible wobble: that is how the charge swings when an atom emits light.">单个定态的相位一直在转，形状却纹丝不动。只有两个能级<b>叠加</b>，相位差才变成看得见的晃动——原子发光时，电荷就是这样在摆。</p>
     <div class="grid4" id="orbs" role="group" aria-label="轨道" data-en-aria="Orbitals"></div>
-    <div class="row"><button class="b pri" type="button" id="aMeasure" data-en="Measure position">测量位置</button><button class="b" type="button" id="aAuto" data-en="Keep measuring">连续测量</button></div>
+    <div class="row"><button class="b pri" type="button" id="aMeasure" data-en="Measure position">测量位置</button><button class="b" type="button" id="aAuto" aria-pressed="false" data-en="Keep measuring">连续测量</button></div>
     <div class="read" id="aRead" role="status"></div>
     <p class="note" data-en="One measurement gives one point; after a few hundred, the gold points pile back into the shape of the cloud. The re-spreading after a collapse is illustrative.">一次测量只得到一个点；测上几百次，金色的点又堆回云的形状。塌缩后的重新弥散为示意。</p>
   </section>
@@ -60,7 +60,7 @@
     <p data-en="Particles leave one at a time. Each one passes through both slits as a wave and adds up with itself, yet lands on the screen as a single dot. The fringes belong to no single particle; they exist only in the statistics.">粒子一个一个出发。每一个都以波的形式同时穿过两条缝、和自己叠加，落到屏上时却只是一个点。条纹不属于任何一个粒子，它只存在于统计里。</p>
     <label class="sw"><input type="checkbox" id="sDetect"><span></span><em data-en="Which-path detector:">路径探测器：</em><b id="sDetTxt">关</b></label>
     <p class="note" data-en="Switch it on and you know which slit every particle took. The two paths can no longer add up, and the fringes disappear at once.">打开它，你就知道了每个粒子走的是哪条缝——两条路径不再能叠加，条纹随即消失。</p>
-    <div class="seg" id="sRate" role="group" aria-label="发射速度" data-en-aria="Emission rate"><button type="button" data-v="0" data-en="One by one">逐个</button><button type="button" data-v="1" class="on" data-en="Stream">连发</button><button type="button" data-v="2" data-en="Flood">洪流</button></div>
+    <div class="seg" id="sRate" role="group" aria-label="发射速度" data-en-aria="Emission rate"><button type="button" data-v="0" aria-pressed="false" data-en="One by one">逐个</button><button type="button" data-v="1" class="on" aria-pressed="true" data-en="Stream">连发</button><button type="button" data-v="2" aria-pressed="false" data-en="Flood">洪流</button></div>
     <div class="read" id="sRead" role="status"></div>
     <div class="row"><button class="b" type="button" id="sClear" data-en="Clear the screen">清空屏幕</button></div>
     <p class="note" data-en="The bars above the screen count where particles landed; the orange line is the predicted probability.">屏上方的柱子是落点统计，橙线是理论概率分布。</p>
@@ -82,9 +82,9 @@
     <div class="tag">Entanglement</div>
     <h2 data-en="Entanglement · Bell test">纠缠 · 贝尔检验</h2>
     <p data-en="A pair of particles shares one state. Either side alone is a pure coin toss; put the two records side by side and the correlation beats the bound |S| ≤ 2 that holds for any plan “agreed before they left”.">一对粒子共用同一个态。单看任何一边都是纯粹的抛硬币；把两边的记录对在一起，相关性却超过了任何“出发前就商量好”的方案的上限 |S| ≤ 2。</p>
-    <div class="seg" id="bMode" role="group" aria-label="模式" data-en-aria="Mode"><button type="button" data-v="chsh" class="on" data-en="CHSH test">CHSH 检验</button><button type="button" data-v="free" data-en="Free angle">自由角度</button></div>
+    <div class="seg" id="bMode" role="group" aria-label="模式" data-en-aria="Mode"><button type="button" data-v="chsh" class="on" aria-pressed="true" data-en="CHSH test">CHSH 检验</button><button type="button" data-v="free" aria-pressed="false" data-en="Free angle">自由角度</button></div>
     <label class="sl" id="bThetaRow" hidden><em data-en="Angle θ between the two settings">两侧测量方向夹角 θ</em> <output id="bThO">60°</output><input type="range" id="bTh" min="0" max="180" step="5" value="60"></label>
-    <div class="seg" id="bSpeed" role="group" aria-label="速度" data-en-aria="Speed"><button type="button" data-v="0" data-en="Pair by pair">逐对</button><button type="button" data-v="1" class="on" data-en="Fast">快</button><button type="button" data-v="2" data-en="Very fast">极快</button></div>
+    <div class="seg" id="bSpeed" role="group" aria-label="速度" data-en-aria="Speed"><button type="button" data-v="0" aria-pressed="false" data-en="Pair by pair">逐对</button><button type="button" data-v="1" class="on" aria-pressed="true" data-en="Fast">快</button><button type="button" data-v="2" aria-pressed="false" data-en="Very fast">极快</button></div>
     <div class="read" id="bRead" role="status"></div>
     <div class="sbar" id="bBar"><i id="bFill"></i><em style="left:66.67%"><span data-en="classical 2">经典 2</span></em><em style="left:94.28%"><span>2√2</span></em></div>
     <canvas id="bChart" width="600" height="300" aria-label="相关函数 E 随夹角变化的图" data-en-aria="Correlation E against the angle"></canvas>
@@ -94,7 +94,7 @@
 </aside>
 
 <nav id="nav" aria-label="场景导航" data-en-aria="Scenes">
-  <button type="button" data-k="overview" class="on" data-en="Overview">总览</button>
+  <button type="button" data-k="overview" class="on" aria-current="page" data-en="Overview">总览</button>
   <button type="button" data-k="atom" data-en="Atom">原子</button>
   <button type="button" data-k="slit" data-en="Slits">双缝</button>
   <button type="button" data-k="tun" data-en="Tunnel">隧穿</button>
