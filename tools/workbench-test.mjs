@@ -753,11 +753,12 @@ test('IDPP：typed-array 实现与基线数值等价（1e-12）、边界校验�
   const errMsg = posted.find((m) => m.id === 8 && m.type === 'error');
   assert.ok(errMsg && errMsg.message === 'idpp:count', 'worker forwards idpp:count error');
 
-  // 5. 性能预算：40 原子、10 个中间像、满 1500 步（基线 ~5.1 s；typed-array ~0.27 s）
+  // 5. 性能预算：40 原子、10 个中间像、满 1500 步。保留两秒预算。
   const { A: benchA, B: benchB } = makeRotated(40, 150);
   const t0 = performance.now();
   const rBench = WB.idpp(benchA, benchB, { images: 10, steps: 1500, fmax: 0 });
   const elapsedMs = performance.now() - t0;
+  console.log('IDPP 40 × 10 × 1500:', elapsedMs.toFixed(1), 'ms');
   assert.equal(rBench.iterations, 1500);
   assert.ok(elapsedMs < 2000, `40-atom 10-image 1500-step IDPP took ${elapsedMs.toFixed(1)} ms (budget 2000 ms)`);
 });

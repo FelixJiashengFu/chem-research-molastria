@@ -987,6 +987,16 @@
       else await new Promise((resume) => setTimeout(resume, 0));
     }
   }
+  // Fixed-arity, scaled Euclidean norm for the hot pair loop. Carry the rounding
+  // error of the first sum into the third term, as in the reference Math.hypot.
+  function norm3(x, y, z) {
+    const m = Math.max(Math.abs(x), Math.abs(y), Math.abs(z));
+    if (m === 0) return 0;
+    const a = x / m, b = y / m, c = z / m;
+    const aa = a * a, bb = b * b;
+    const sum = aa + bb, error = (sum - aa) - bb;
+    return Math.sqrt(sum + (c * c - error)) * m;
+  }
   function* solveIdpp(A, B, opts, pause) {
     const n = A.length;
     if (n !== B.length) throw new Error('idpp:count');
@@ -1047,7 +1057,7 @@
             const dz = zi - coords[off + j3 + 2];
             // Preserve the reference norm and powers. Small rounding changes here accumulate
             // over many quick-min steps on paths with a large rotation.
-            const dist = Math.hypot(dx, dy, dz);
+            const dist = norm3(dx, dy, dz);
             if (it === 0 && dist < linearMin) linearMin = dist;
             const d = dist > 0.1 ? dist : 0.1;
             const target = dA[q] * omt + dB[q] * t;
@@ -1090,7 +1100,7 @@
           const fy = (-gradBuf[i3 + 1] - tauBuf[i3 + 1] * fdot) + tauBuf[i3 + 1] * fs;
           const fz = (-gradBuf[i3 + 2] - tauBuf[i3 + 2] * fdot) + tauBuf[i3 + 2] * fs;
           forces[fOff + i3] = fx; forces[fOff + i3 + 1] = fy; forces[fOff + i3 + 2] = fz;
-          const fn = Math.hypot(fx, fy, fz);
+          const fn = norm3(fx, fy, fz);
           if (fn > fmax) fmax = fn;
         }
       }
@@ -1115,7 +1125,7 @@
           const vz = (vf > 0 ? fz * proj : 0) + fz * 0.02;
           vel[fOff + i3] = vx; vel[fOff + i3 + 1] = vy; vel[fOff + i3 + 2] = vz;
           let sx = vx * 0.1, sy = vy * 0.1, sz = vz * 0.1;
-          const s = Math.hypot(sx, sy, sz);
+          const s = norm3(sx, sy, sz);
           if (s > maxMove) {
             const sc = maxMove / s;
             sx *= sc; sy *= sc; sz *= sc;
