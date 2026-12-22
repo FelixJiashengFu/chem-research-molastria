@@ -2857,6 +2857,131 @@ await test("D1: hot-route batching on GET /premium/v1, POST/DELETE /sync, and va
   eq([delSync.result.status, delSync.result.data.ok, delSync.result.data.used, delSync.roundTrips], [200, true, 0, 2], "DELETE /sync in 2 round-trips");
 });
 
+await test("D1: admin routes consolidate auth and batch queries within 1-2 round-trips", async () => {
+  const t = nowS();
+  const sha = async (s: string) => [...new Uint8Array(await crypto.subtle.digest("SHA-256", new TextEncoder().encode(s)))].map((b) => b.toString(16).padStart(2, "0")).join("");
+  const seedSess = async (email: string, tok: string, expires = t + 86400) => {
+    sqlite.prepare("INSERT OR REPLACE INTO sessions (hash, email, created, expires) VALUES (?, ?, ?, ?)").run(await sha(tok), email, t, expires);
+    return tok;
+  };
+
+  const admEmail = "batch-admin@example.com";
+  const usrEmail = "batch-user@example.com";
+  const expAdmEmail = "batch-exp-admin@example.com";
+  sqlite.prepare("INSERT OR REPLACE INTO grants (email, source, expires, created) VALUES (?, 'admin', NULL, ?)").run(admEmail, t);
+  sqlite.prepare("INSERT OR REPLACE INTO grants (email, source, expires, created) VALUES (?, 'admin', ?, ?)").run(expAdmEmail, t - 10, t - 100);
+  const admTok = await seedSess(admEmail, "tok_batch_admin");
+  const usrTok = await seedSess(usrEmail, "tok_batch_user");
+  const expAdmTok = await seedSess(expAdmEmail, "tok_batch_exp_admin");
+  const expSessTok = await seedSess(admEmail, "tok_batch_exp_sess", t - 10);
+
+  // 1. GET /admin/cards: 1 RT for admin, 401/403 for unauthorized, no cards fallback during auth
+  const noTokCards = await traceD1(() => call("GET", "/admin/cards"));
+  eq([noTokCards.result.status, noTokCards.roundTrips], [401, 0], "GET /admin/cards missing token -> 401 in 0 RTs");
+  const expTokCards = await traceD1(() => call("GET", "/admin/cards", undefined, expSessTok));
+  eq([expTokCards.result.status, expTokCards.result.data.error?.message, expTokCards.roundTrips], [401, "登录已过期，请重新登录", 1], "GET /admin/cards expired session -> 401 in 1 RT");
+  const nonAdmCards = await traceD1(() => call("GET", "/admin/cards", undefined, usrTok));
+  eq([nonAdmCards.result.status, nonAdmCards.result.data.error?.message, nonAdmCards.roundTrips], [403, "只有站长可以管理 VIP 卡", 1], "GET /admin/cards non-admin -> 403 in 1 RT");
+  const expGrantCards = await traceD1(() => call("GET", "/admin/cards", undefined, expAdmTok));
+  eq([expGrantCards.result.status, expGrantCards.result.data.error?.message, expGrantCards.roundTrips], [403, "只有站长可以管理 VIP 卡", 1], "GET /admin/cards expired admin grant -> 403 in 1 RT");
+  const getCards = await traceD1(() => call("GET", "/admin/cards", undefined, admTok));
+  eq([getCards.result.status, Array.isArray(getCards.result.data.cards), getCards.roundTrips], [200, true, 1], "GET /admin/cards admin -> 200 in 1 RT");
+  eq(getCards.sqls.some((s) => /LEFT JOIN grants/i.test(s)), true, "signedInAdmin uses LEFT JOIN grants");
+
+  // 2. POST /admin/cards (count=50): 2 RTs in collision-free path; unauthorized never writes
+  const cardsBeforeUnauth = (sqlite.prepare("SELECT COUNT(*) AS n FROM cards").get() as any).n;
+  const unauthPost = await traceD1(() => call("POST", "/admin/cards", { count: 2 }, usrTok));
+  eq([unauthPost.result.status, unauthPost.roundTrips], [403, 1], "POST /admin/cards non-admin -> 403 in 1 RT");
+  eq((sqlite.prepare("SELECT COUNT(*) AS n FROM cards").get() as any).n, cardsBeforeUnauth, "unauthorized POST /admin/cards does not mutate cards");
+
+  const post50 = await traceD1(() => call("POST", "/admin/cards", { count: 50, days: 30, note: "batch50" }, admTok));
+  eq([post50.result.status, post50.result.data.created.length, new Set(post50.result.data.created).size, post50.roundTrips], [200, 50, 50, 2], "POST /admin/cards count=50 in 2 RTs");
+  const listedCodes = new Set(post50.result.data.cards.map((c: any) => c.code));
+  eq(post50.result.data.created.every((c: string) => listedCodes.has(c)), true, "POST /admin/cards returns all 50 newly created cards in cards list");
+
+  // 2b. POST /admin/cards collision retry path: retries only the missing count and returns exact count unique codes
+  const collider = "VIP-2222-2222-2222";
+  sqlite.prepare("INSERT OR REPLACE INTO cards (code, days, note, created, created_by) VALUES (?, 7, 'existing', ?, ?)").run(collider, t, admEmail);
+  const origGetRandomValues = crypto.getRandomValues.bind(crypto);
+  let forceZeroOnce = true;
+  (crypto as any).getRandomValues = <T extends ArrayBufferView | null>(arr: T): T => {
+    if (forceZeroOnce && arr instanceof Uint8Array && arr.length === 12) {
+      forceZeroOnce = false;
+      arr.fill(0); // maps to VIP-2222-2222-2222
+      return arr;
+    }
+    return origGetRandomValues(arr);
+  };
+  try {
+    const retryRes = await traceD1(() => call("POST", "/admin/cards", { count: 3, days: 14, note: "retry" }, admTok));
+    eq([retryRes.result.status, retryRes.result.data.created.length, new Set(retryRes.result.data.created).size, retryRes.roundTrips], [200, 3, 3, 3], "POST /admin/cards retries missing card on collision");
+    eq(retryRes.result.data.created.includes(collider), false, "colliding existing code is not returned as created");
+    const retryListed = new Set(retryRes.result.data.cards.map((c: any) => c.code));
+    eq(retryRes.result.data.created.every((c: string) => retryListed.has(c)), true, "retry batch returns updated cardList");
+  } finally {
+    (crypto as any).getRandomValues = origGetRandomValues;
+  }
+
+  // 3. DELETE /admin/cards: 2 RTs for revoke, 404 on missing, unauthorized never mutates
+  const targetCard = post50.result.data.created[0];
+  const unauthDelCard = await traceD1(() => call("DELETE", "/admin/cards", { code: targetCard }, usrTok));
+  eq([unauthDelCard.result.status, unauthDelCard.roundTrips], [403, 1], "DELETE /admin/cards non-admin -> 403 in 1 RT");
+  eq((sqlite.prepare("SELECT revoked FROM cards WHERE code = ?").get(targetCard) as any).revoked, 0, "unauthorized DELETE /admin/cards does not revoke card");
+
+  const badCardDel = await traceD1(() => call("DELETE", "/admin/cards", { code: "NOT-A-CARD" }, admTok));
+  eq([badCardDel.result.status, badCardDel.result.data.error?.message, badCardDel.roundTrips], [404, "没有这张 VIP 卡", 1], "DELETE /admin/cards malformed code -> 404 in 1 RT");
+
+  const missCardDel = await traceD1(() => call("DELETE", "/admin/cards", { code: "VIP-9999-9999-9999" }, admTok));
+  eq([missCardDel.result.status, missCardDel.result.data.error?.message, missCardDel.roundTrips], [404, "没有这张 VIP 卡", 2], "DELETE /admin/cards missing code -> 404 in 2 RTs");
+
+  const okDelCard = await traceD1(() => call("DELETE", "/admin/cards", { code: targetCard }, admTok));
+  eq([okDelCard.result.status, okDelCard.roundTrips], [200, 2], "DELETE /admin/cards valid code -> 200 in 2 RTs");
+  eq(okDelCard.result.data.cards.find((c: any) => c.code === targetCard)?.revoked, 1, "DELETE /admin/cards returns revoked=1 in updated list");
+
+  // 4. GET /admin/net-misses and DELETE /admin/net-misses: 1 RT GET, 2 RTs DELETE, unauthorized never mutates
+  sqlite.prepare("DELETE FROM net_misses").run();
+  sqlite.prepare("INSERT INTO net_misses (term, shown, n, hits, first, last) VALUES ('alpha', 'Alpha', 5, 2, ?, ?), ('beta', 'Beta', 2, 0, ?, ?)").run(t - 10, t, t - 20, t - 5);
+
+  const unauthGetMiss = await traceD1(() => call("GET", "/admin/net-misses", undefined, usrTok));
+  eq([unauthGetMiss.result.status, unauthGetMiss.result.data.error?.message, unauthGetMiss.roundTrips], [403, "只有站长可以看全站没找到的词", 1], "GET /admin/net-misses non-admin -> 403 in 1 RT");
+
+  const getMiss = await traceD1(() => call("GET", "/admin/net-misses", undefined, admTok));
+  eq([getMiss.result.status, getMiss.result.data.total, getMiss.result.data.words.length, getMiss.roundTrips], [200, 2, 2, 1], "GET /admin/net-misses admin -> 200 in 1 RT");
+
+  const unauthDelMiss = await traceD1(() => call("DELETE", "/admin/net-misses", { all: true }, usrTok));
+  eq([unauthDelMiss.result.status, unauthDelMiss.result.data.error?.message, unauthDelMiss.roundTrips], [403, "只有站长可以看全站没找到的词", 1], "DELETE /admin/net-misses non-admin -> 403 in 1 RT");
+  eq((sqlite.prepare("SELECT COUNT(*) AS n FROM net_misses").get() as any).n, 2, "unauthorized DELETE /admin/net-misses does not delete rows");
+
+  const badDelMiss = await traceD1(() => call("DELETE", "/admin/net-misses", {}, admTok));
+  eq([badDelMiss.result.status, badDelMiss.result.data.error?.message, badDelMiss.roundTrips], [400, "要删哪个词？", 1], "DELETE /admin/net-misses missing term -> 400 in 1 RT");
+
+  const delOneMiss = await traceD1(() => call("DELETE", "/admin/net-misses", { term: "Alpha" }, admTok));
+  eq([delOneMiss.result.status, delOneMiss.result.data.total, delOneMiss.result.data.words.map((w: any) => w.q), delOneMiss.roundTrips], [200, 1, ["Beta"], 2], "DELETE /admin/net-misses single term -> 200 in 2 RTs");
+
+  const delAllMiss = await traceD1(() => call("DELETE", "/admin/net-misses", { all: true }, admTok));
+  eq([delAllMiss.result.status, delAllMiss.result.data, delAllMiss.roundTrips], [200, { words: [], total: 0 }, 2], "DELETE /admin/net-misses all -> 200 in 2 RTs");
+
+  // 5. GET /admin/growth: 2 RTs, single signups summary scan, BACKFILL active, unauthorized never runs BACKFILL
+  const legacyEmail = "batch-legacy-growth@example.com";
+  sqlite.prepare("INSERT OR REPLACE INTO accounts (email, checked) VALUES (?, 1)").run(legacyEmail);
+  sqlite.prepare("DELETE FROM signups WHERE email = ?").run(legacyEmail);
+
+  const unauthGrowth = await traceD1(() => call("GET", "/admin/growth", undefined, usrTok));
+  eq([unauthGrowth.result.status, unauthGrowth.result.data.error?.message, unauthGrowth.roundTrips], [403, "只有站长可以看增长数据", 1], "GET /admin/growth non-admin -> 403 in 1 RT");
+  eq(unauthGrowth.sqls.some((s) => /INSERT OR IGNORE INTO signups/i.test(s)), false, "unauthorized GET /admin/growth does not run BACKFILL");
+  eq(sqlite.prepare("SELECT exact FROM signups WHERE email = ?").get(legacyEmail), undefined, "unauthorized GET /admin/growth leaves signups untouched");
+
+  const growthTr = await traceD1(() => call("GET", "/admin/growth", undefined, admTok));
+  eq([growthTr.result.status, growthTr.roundTrips], [200, 2], "GET /admin/growth admin -> 200 in 2 RTs");
+  eq(sqlite.prepare("SELECT exact FROM signups WHERE email = ?").get(legacyEmail), { exact: 0 }, "GET /admin/growth backfills legacy account with exact=0");
+  // Verify signups summary counts were collapsed into 1 query (not 4 separate COUNT(*) queries)
+  const signupsCountSqls = growthTr.sqls.filter((s) => /SELECT\s+COUNT\(\*\).*FROM\s+signups/i.test(s));
+  eq(signupsCountSqls.length, 1, "GET /admin/growth scans signups once for summary counts");
+  eq(growthTr.result.data.total, (sqlite.prepare("SELECT COUNT(*) AS n FROM signups").get() as any).n, "growth.total matches signups");
+  eq(growthTr.result.data.before, (sqlite.prepare("SELECT COUNT(*) AS n FROM signups WHERE exact = 0").get() as any).n, "growth.before matches signups exact=0");
+  eq(Object.keys(growthTr.result.data).sort(), ["active30", "before", "days", "digest", "keys", "last30", "last7", "paid", "recent", "sync", "total", "vip"]);
+});
+
 await test("D1: batched user mutations, auth, digest, and chat handshake meet round-trip ceilings and preserve invariants", async () => {
   const t = nowS();
   const sha = async (s: string) => [...new Uint8Array(await crypto.subtle.digest("SHA-256", new TextEncoder().encode(s)))].map((b) => b.toString(16).padStart(2, "0")).join("");
