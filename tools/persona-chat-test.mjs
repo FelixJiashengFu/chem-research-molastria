@@ -8,6 +8,7 @@ const starters = require('../public/chat/chat-starters.js');
 const personaMod = require('../public/home-persona.js');
 
 const indexHtml = readFileSync(new URL('../public/index.html', import.meta.url), 'utf8');
+const homeHeroCss = readFileSync(new URL('../public/home-hero.css', import.meta.url), 'utf8');
 const navSource = readFileSync(new URL('../public/shared-nav.js', import.meta.url), 'utf8');
 const chatJs = readFileSync(new URL('../public/chat/chat.js', import.meta.url), 'utf8');
 
@@ -136,4 +137,22 @@ test('chat.js: persists guest drafts in localStorage and exposes starter chips i
   assert.match(chatJs, /offlineDraft \? V\.conn : 'on'/, 'composeKey changes with each connection state so the hint stays current');
   assert.match(chatJs, /Connecting to the rooms… You can draft your message now and send once connected\./, 'renderComposer shows neutral connecting-draft hint');
   assert.match(chatJs, /const signInBtn = guest && api && !offlineDraft/, 'renderComposer omits signInBtn while the rooms are not connected');
+});
+
+test('home-hero.css: persona tabs wrap cleanly without single-line clipping or ellipsis truncation', () => {
+  const tabsRule = homeHeroCss.match(/\.pr-tabs\s*\{([^}]*)\}/);
+  assert.ok(tabsRule, 'public/home-hero.css defines .pr-tabs rule');
+  assert.match(tabsRule[1], /display\s*:\s*flex\b/, '.pr-tabs uses flexbox layout');
+  assert.match(tabsRule[1], /flex-wrap\s*:\s*wrap\b/, '.pr-tabs enables flex-wrap: wrap');
+  assert.doesNotMatch(tabsRule[1], /grid-template-columns\s*:/, '.pr-tabs does not lock into rigid equal-width grid columns');
+
+  const tabRules = [...homeHeroCss.matchAll(/\.pr-tab\s*\{([^}]*)\}/g)];
+  assert.ok(tabRules.length > 0, 'public/home-hero.css defines .pr-tab rule');
+  const tabBody = tabRules.map((m) => m[1]).join(';');
+  assert.doesNotMatch(tabBody, /white-space\s*:\s*nowrap\b/, '.pr-tab does not force single-line white-space: nowrap');
+  assert.doesNotMatch(tabBody, /overflow\s*:\s*hidden\b/, '.pr-tab does not clip text with overflow: hidden');
+  assert.doesNotMatch(tabBody, /text-overflow\s*:\s*ellipsis\b/, '.pr-tab does not truncate text with text-overflow: ellipsis');
+  assert.match(tabBody, /white-space\s*:\s*normal\b/, '.pr-tab allows wrapping with white-space: normal');
+  assert.match(tabBody, /overflow\s*:\s*visible\b/, '.pr-tab keeps overflow: visible');
+  assert.match(tabBody, /overflow-wrap\s*:\s*anywhere\b/, '.pr-tab allows long tokens to wrap with overflow-wrap: anywhere');
 });
