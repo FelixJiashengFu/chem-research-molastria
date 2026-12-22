@@ -500,7 +500,9 @@ check('search: Chinese finds English entries, and few results offer a next step'
   assert.equal(await many.isVisible('#search-next'), false, 'plenty of results: no panel');
   await finish(many);
   const radar = await open();
-  await go(radar, '/radar/index.html?q=lithium%20electrolyte');
+  // The hand-off is ready once the embedded search has the query. Background polls may never go idle.
+  await radar.goto(SITE + '/radar/index.html?q=lithium%20electrolyte', { waitUntil:'domcontentloaded' });
+  await radar.frameLocator('#radar-frame').locator('#sq').waitFor();
   const f = radar.frame({ url: /radar\/app\/index\.html/ });
   await f.waitForSelector('#sq');
   await f.waitForFunction(() => document.getElementById('sq').value === 'lithium electrolyte');

@@ -71,6 +71,8 @@ node tools/e2e/live.mjs
 
 ## 部署账号服务
 
+2026-12-22 的索引变更涉及 sessions、accounts、members、grants、cards、signups 和 handoffs。新建 members_owner_added 与 signups_exact_created 后会移除旧的 members_owner 和 signups_created。运行 deno run --allow-read tools/account-test.ts 可在内存数据库上演练升级、重复应用及检查查询计划。GitHub Pages 的发布不会执行 D1 变更。部署前核对目标数据库并保留备份。
+
 ```bash
 cd deploy
 npm ci

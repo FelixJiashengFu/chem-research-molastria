@@ -293,6 +293,9 @@
     const attrs = pendingAttrs;
     pending = new Set();
     pendingAttrs = new Set();
+    // A bilingual widget can switch language while an async render is in flight.
+    // Drop the old English batch after the document switches back to Chinese.
+    if (root.lang !== 'en') return;
     for (const n of nodes) if (n.isConnected) walk(n);
     for (const el of attrs) if (el.isConnected && !nodes.has(el)) translateAttrs(el);
     observer?.takeRecords(); // Discard only writes made during the synchronous translation pass.

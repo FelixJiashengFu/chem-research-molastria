@@ -16,8 +16,8 @@ const keys = new Map<string, Set<string>>();
 function add(text: string, from: string, max = 600) {
   const k = norm(decode(text));
   if (!k || !HAN.test(k) || k.length > max) return;
-  // These two SVG glyphs form the Radar logo, not separate interface strings.
-  if (from === "radar/app/radar-web.js" && (k === "雷" || k === "达")) return;
+  // The Radar SVG logo glyphs and single-character search operators must not become global glue patterns.
+  if (from === "radar/app/radar-web.js" && ["雷", "达", "且", "非"].includes(k)) return;
   if ((k.match(/\{\d\}/g) || []).length > 6) return;
   // A key made only of slots and punctuation around one short word is too greedy to be a pattern.
   const literal = k.replace(/\{\d\}/g, "");
