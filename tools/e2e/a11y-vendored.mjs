@@ -361,25 +361,91 @@ async function testDftInteractive(browser, baseUrl) {
   await ctx.route(/^https?:\/\/(?!127\.0\.0\.1|localhost)/, (r) => r.abort());
   const page = await ctx.newPage();
 
+  const inspectNodes = () => page.evaluate(() => {
+    const btns = [...document.querySelectorAll('button.nd')];
+    const bad = [];
+    let multiYearCount = 0;
+    let dedupCount = 0;
+    for (const b of btns) {
+      const yEl = b.querySelector('.y');
+      const tEl = b.querySelector('.t');
+      const srEl = b.querySelector('.sr-range');
+      const aria = b.getAttribute('aria-label');
+      const yRaw = yEl ? yEl.textContent : '';
+      const fy = yRaw.trim();
+      const sh = tEl ? tEl.textContent.trim() : '';
+      const sr = srEl ? srEl.textContent : '';
+      const yHidden = yEl ? yEl.getAttribute('aria-hidden') === 'true' : false;
+      const fyLower = fy.toLowerCase();
+      const shLower = sh.toLowerCase();
+      const expectedDup = !/^\d{4}$/.test(fy) && !!fyLower && (shLower === fyLower || shLower.startsWith(fyLower));
+
+      if (aria !== null) {
+        bad.push({ reason: 'unexpected-aria-label', fy, sh, aria });
+      }
+      if (!sh || !yEl || !tEl || !srEl) {
+        bad.push({ reason: 'missing-node-parts', fy, sh });
+      }
+      if (yHidden !== expectedDup) {
+        bad.push({ reason: 'aria-hidden-mismatch', fy, sh, yHidden, expectedDup });
+      }
+      if (!expectedDup && !/\s$/.test(yRaw)) {
+        bad.push({ reason: 'missing-y-space-separator', yRaw, sh });
+      }
+      const accessibleText = `${yHidden ? '' : yRaw}${sh}${sr}`.replace(/\s+/g, ' ').trim();
+      if (!accessibleText) {
+        bad.push({ reason: 'empty-accessible-text', fy, sh });
+      }
+      if (expectedDup) {
+        dedupCount++;
+        if (accessibleText.toLowerCase().startsWith(`${fyLower} ${fyLower}`)) {
+          bad.push({ reason: 'duplicated-non-year-label', fy, sh, accessibleText });
+        }
+      }
+      if (sr.trim()) {
+        multiYearCount++;
+        if (!/^\s*\(.+\)$/.test(sr)) {
+          bad.push({ reason: 'malformed-sr-range', fy, sh, sr });
+        }
+      }
+    }
+    return { total: btns.length, bad, multiYearCount, dedupCount };
+  });
+
   for (const lang of ['zh', 'en', 'de', 'ja', 'ru', 'fr']) {
     await page.goto(`${baseUrl}/dft/history/app/index.html?lang=${lang}`, { waitUntil: 'domcontentloaded' });
     await page.waitForTimeout(400);
-    const mismatch = await page.evaluate(() => {
-      const btns = [...document.querySelectorAll('button.nd')];
-      const bad = [];
-      for (const b of btns) {
-        const inner = (b.innerText || '').replace(/\s+/g, ' ').trim();
-        const text = (b.textContent || '').replace(/\s+/g, ' ').trim();
-        const aria = (b.getAttribute('aria-label') || '').replace(/\s+/g, ' ').trim();
-        const ariaLower = aria.toLowerCase();
-        if (!aria || !text || !ariaLower.startsWith(text.toLowerCase()) || (inner && !ariaLower.startsWith(inner.toLowerCase()))) {
-          bad.push({ inner, text, aria });
-        }
-      }
-      return { total: btns.length, bad };
+    const check = await inspectNodes();
+    assert.equal(check.total, 49, `Expected 49 DFT timeline node buttons (${lang}), got ${check.total}`);
+    assert.deepEqual(check.bad, [], `DFT history native button text check failed (${lang}): ${JSON.stringify(check.bad)}`);
+    assert.ok(check.multiYearCount > 0, `Expected multi-year .sr-range nodes in DFT history (${lang})`);
+    assert.ok(check.dedupCount > 0, `Expected deduplicated non-year nodes in DFT history (${lang})`);
+
+    await page.addScriptTag({ path: AXE_PATH });
+    const axeRes = await page.evaluate(async () => {
+      return await window.axe.run(document, {
+        runOnly: { type: 'rule', values: ['label-content-name-mismatch'] },
+      });
     });
-    assert.equal(mismatch.total, 49, `Expected 49 DFT timeline node buttons (${lang}), got ${mismatch.total}`);
-    assert.deepEqual(mismatch.bad, [], `WCAG 2.5.3 Label in Name mismatch in DFT history (${lang}): ${JSON.stringify(mismatch.bad)}`);
+    assert.equal(
+      axeRes.violations.length,
+      0,
+      `axe-core label-content-name-mismatch violations in DFT history (${lang}): ${JSON.stringify(axeRes.violations.map((v) => v.nodes.map((n) => n.html)))}`,
+    );
+  }
+
+  // Verify dynamic language switching via #langs resets aria-hidden and .sr-range cleanly
+  await page.goto(`${baseUrl}/dft/history/app/index.html?lang=en`, { waitUntil: 'domcontentloaded' });
+  await page.waitForTimeout(400);
+  for (const nextLang of ['zh', 'fr', 'ru', 'de', 'ja', 'en']) {
+    await page.click(`#langs button[data-l="${nextLang}"]`);
+    await page.waitForFunction((l) => {
+      const btn = document.querySelector(`#langs button[data-l="${l}"]`);
+      return btn && btn.getAttribute('aria-pressed') === 'true';
+    }, nextLang, { timeout: 5000 });
+    const check = await inspectNodes();
+    assert.equal(check.total, 49, `Expected 49 DFT timeline node buttons after switching to ${nextLang}`);
+    assert.deepEqual(check.bad, [], `DFT history dynamic lang switch failed (${nextLang}): ${JSON.stringify(check.bad)}`);
   }
 
   await ctx.close();
