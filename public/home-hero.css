@@ -101,9 +101,12 @@ html[lang=en] .intro h1{font-size:clamp(28px,2.9vw,46px);font-size:clamp(26px,6.
 .st-no b{color:var(--st-gold);font-weight:600}
 .st-sec{overflow:hidden;text-overflow:ellipsis;letter-spacing:.08em}
 .st-fig{display:block;width:100%;aspect-ratio:600/384;cursor:pointer}
-.st-foot{display:flex;flex-direction:column;align-items:flex-start;padding:16px 20px 20px;border-top:1px solid var(--st-rule)}
-.st-foot h2{margin:0 0 7px;padding-right:0;font:500 clamp(19px,3.9cqw,25px)/1.36 var(--font-num),"Songti SC","Noto Serif SC",serif;letter-spacing:.01em;color:var(--st-ink);text-wrap:balance}
-html[lang=en] .st-foot h2{font-size:clamp(18px,3.6cqw,23px);line-height:1.3}
+.st-foot{display:grid;padding:16px 20px 20px;border-top:1px solid var(--st-rule)}
+.st-foot-live,.st-foot-sizer{grid-area:1/1;display:flex;flex-direction:column;align-items:flex-start;min-width:0}
+.st-foot-sizer{visibility:hidden;pointer-events:none;-webkit-user-select:none;user-select:none}
+.st-foot-sizer .st-go::after{content:"";flex:none;width:.86em;height:.86em}
+.st-foot h2,.st-foot .st-sizer-q{margin:0 0 7px;padding-right:0;font:500 clamp(19px,3.9cqw,25px)/1.36 var(--font-num),"Songti SC","Noto Serif SC",serif;letter-spacing:.01em;color:var(--st-ink);text-wrap:balance}
+html[lang=en] .st-foot h2,html[lang=en] .st-foot .st-sizer-q{font-size:clamp(18px,3.6cqw,23px);line-height:1.3}
 .st-foot p{margin:0;max-width:none;font-size:12.5px;line-height:1.72;color:var(--st-dim);text-align:left}
 .st-go{display:inline-flex;align-items:center;gap:8px;max-width:calc(100% - 142px);margin-top:auto;padding:12px 0 2px;border-bottom:2px solid var(--st-gold);color:var(--st-gold);font-size:13px;font-weight:650;text-decoration:none;--metal:var(--st-gold)}
 .st-go:hover{color:var(--st-ink);border-color:var(--st-ink);--metal:var(--st-ink)}
