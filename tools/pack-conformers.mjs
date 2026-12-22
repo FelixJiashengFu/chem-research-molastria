@@ -7,6 +7,8 @@ import { fileURLToPath } from 'node:url';
 
 const read = (name) => readFileSync(new URL('../public/' + name, import.meta.url), 'utf8').replace(/\r\n?/g, '\n');
 export function packConformers() {
+  const notice = read('../LICENSE') + '\n\nGoodVibes\n\n' + read('code/THIRD-PARTY-goodvibes.md').split('## 许可证').at(-1).replace(/^```.*$/gm, '').trim();
+  const licence = notice.replaceAll('&', '&amp;').replaceAll('<', '&lt;').replaceAll('>', '&gt;');
   const theme = read('shared-nav.css').split('\nhtml{')[0];
   if (!theme.includes('--accent-text:') || !theme.includes('[data-theme=dark]') || !theme.trim().endsWith('}')) throw Error('Check shared theme tokens');
   const style = theme + '\n' + read('code/ensemble.css') + `
@@ -18,6 +20,7 @@ export function packConformers() {
     button{font:inherit;color:var(--ink);cursor:pointer;background:var(--surface);border:1px solid var(--control-border);border-radius:8px;padding:7px 14px}
     button:focus-visible{outline:2px solid var(--accent-text);outline-offset:3px}
     a{color:var(--accent-text)}footer{font-size:12.5px;padding:4px 0 32px;color:var(--muted)}
+    footer details{flex-basis:100%;min-width:0}footer summary{cursor:pointer}footer pre{white-space:pre-wrap;overflow-wrap:anywhere}
     @media(max-width:440px){body{padding:0 8px}header{padding:12px 6px 0}}
   `;
   const app = `(() => {
@@ -29,6 +32,7 @@ export function packConformers() {
       byId('language').textContent = en ? '中文' : 'English';
       byId('privacy').textContent = en ? 'Local calculation. Use JSON to save your inputs before closing.' : '本机计算。关闭前可用 JSON 保存输入和设置。';
       byId('source').textContent = en ? 'Source and references' : '源码与计算依据';
+      byId('license').textContent = en ? 'Software licences' : '软件许可';
       document.title = 'MolAstria · ' + byId('title').textContent;
     };
     words();
@@ -61,7 +65,8 @@ export function packConformers() {
 <div><button id="theme" type="button"></button> <button id="language" type="button"></button></div>
 </header>
 <main><section id="ensemble" translate="no"></section><noscript>请开启 JavaScript。 · Enable JavaScript to calculate.</noscript></main>
-<footer><span id="privacy"></span><a id="source" href="https://github.com/FelixJiashengFu/chem-research-molastria/tree/main/tools/thermo-fixtures" target="_blank" rel="noopener noreferrer"></a></footer>
+<footer><span id="privacy"></span><a id="source" href="https://github.com/FelixJiashengFu/chem-research-molastria/tree/main/tools/thermo-fixtures" target="_blank" rel="noopener noreferrer"></a>
+<details><summary id="license"></summary><pre>${licence}</pre></details></footer>
 ${scripts.map((s) => '<script>' + s + '</script>').join('\n')}
 </body></html>
 `;

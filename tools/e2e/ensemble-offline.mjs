@@ -23,6 +23,9 @@ try {
     await p.goto(url);
     const status = p.locator('.ens-status');
     assert.match(await status.innerText(), /60\.39%/);
+    const notice = await p.locator('footer pre').textContent();
+    assert.match(notice, /Jiasheng Fu/);
+    assert.match(notice, /Robert Paton/);
     await p.check('[data-opt=spc]');
     await p.click('#language');
     await p.click('#theme');

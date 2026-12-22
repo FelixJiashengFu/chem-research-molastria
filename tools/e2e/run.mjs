@@ -9808,6 +9808,48 @@ check('single-output thermochemistry: no stale corrections, zero cutoff persists
   await finish(p);
 });
 
+check('conformer batch: limit, worker sweep, text-only filenames and temperature scan reuse', async () => {
+  // Synthetic perturbations exercise the batch limits only. These are not reference energies.
+  const p = await open({ reducedMotion: 'reduce' });
+  await go(p, '/code/index.html?lang=en#ensemble');
+  const fixture = readFileSync(join(ROOT, 'tools/thermo-fixtures/xtb-anti-ohess.out'), 'utf8');
+  const batch = Array.from({ length: 65 }, (_, i) => ({
+    name: i === 1 ? '=test-<b>synthetic.out' : 'synthetic-' + (i + 1) + '.out',
+    mimeType: 'text/plain',
+    buffer: Buffer.from(fixture.replace('1.93953453229558', (1.93953453229558 + i * 0.00001).toFixed(13))
+      .replace(/TOTAL ENERGY\s+(-?\d+\.\d+)\s+Eh/, (_, e) => 'TOTAL ENERGY ' + (Number(e) + i * 0.00001).toFixed(12) + ' Eh')),
+  }));
+  const el = p.locator('#ensemble'), files = el.locator('input[type=file]');
+  const workers = [];
+  p.on('worker', (w) => { if (w.url().endsWith('/ensemble-worker.js')) workers.push(w.url()); });
+  const ready = async () => {
+    await el.locator('.ens-results tbody tr').first().waitFor();
+    assert.equal(await el.locator('.ens-results tbody tr').count(), 64);
+  };
+  await files.setInputFiles(batch.slice(0, 64));
+  await ready();
+  assert.equal(await el.locator('.ens-source bdi b').count(), 0);
+  assert.equal(await el.locator('.ens-chart polyline').count(), 6);
+  assert.equal(workers.length, 2, 'one file worker and a separate worker for the sweep');
+  await el.locator('[data-opt=T]').fill('400');
+  await ready();
+  assert.equal(workers.length, 2, 'the existing sweep is still valid');
+  await el.locator('[data-opt=steps]').fill('81');
+  await ready();
+  const [download] = await Promise.all([p.waitForEvent('download'), el.locator('[data-ens=json]').click()]);
+  const data = JSON.parse(readFileSync(await download.path(), 'utf8'));
+  assert.equal(data.result.sweep.length, 81);
+  for (const s of data.result.sweep) assert.ok(Math.abs(s.p.reduce((a, b) => a + b, 0) - 1) < 1e-12);
+  await files.setInputFiles(batch);
+  await el.locator('.ens-error').waitFor();
+  assert.match(await text(p, '.ens-error'), /64/);
+  assert.ok(await el.locator('[data-ens=json]').isDisabled());
+  await el.locator('[data-ens=restore]').click();
+  await ready();
+  assert.equal(await el.locator('[data-opt=steps]').inputValue(), '81');
+  await finish(p);
+});
+
 // ── run ─────────────────────────────────────────────────────────────────
 let failed = 0;
 const listeners = await startServers({ python: UMA_PY });
