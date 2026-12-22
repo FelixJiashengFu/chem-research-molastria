@@ -200,19 +200,102 @@ def _delta_encode(indices):
     return out
 
 
+def _intersect_postings(posting_lists, set_cache):
+    """Intersect sorted posting lists from smallest to largest, preserving ascending order."""
+    if not posting_lists:
+        return []
+    if len(posting_lists) == 1:
+        return posting_lists[0][1]
+    ordered = sorted(posting_lists, key=lambda item: len(item[1]))
+    cand = ordered[0][1]
+    if not cand:
+        return []
+    for key, plist in ordered[1:]:
+        if not plist:
+            return []
+        pset = set_cache.get(key)
+        if pset is None:
+            pset = set(plist)
+            set_cache[key] = pset
+        cand = [i for i in cand if i in pset]
+        if not cand:
+            return []
+    return cand
+
+
 def _build_search_index(search_rows, groups, bucket_count=SEARCH_INDEX_BUCKETS):
     """Build compact lowercase names and sharded delta-encoded inverted index buckets."""
     names = [r[3] for r in search_rows]
     word_postings = defaultdict(list)
     cjk_postings = defaultdict(list)
 
+    # Pre-classify synonym terms so the single tokenization pass collects exact postings
+    # for short Latin terms (len 1-2) and unindexable plain terms, and substring closure
+    # covers all alphanumeric tokens (len >= 3) required by synonym resolution.
+    by_term = {}
+    short_1_terms = set()
+    short_2_terms = set()
+    short_34_terms = set()
+    syn_words = set()
+    plain_specs = {}
+    unindexable_plain = []
+
+    for g in groups:
+        for term in g:
+            if term not in by_term:
+                by_term[term] = g
+            if _SHORT_LATIN_RE.match(term):
+                tlen = len(term)
+                if tlen == 1:
+                    short_1_terms.add(term)
+                elif tlen == 2:
+                    short_2_terms.add(term)
+                else:
+                    short_34_terms.add(term)
+                    syn_words.add(term)
+            elif term not in plain_specs:
+                words = list(dict.fromkeys(w for w in _WORD_RE.findall(term) if len(w) >= 3))
+                cjk_bgs = list(dict.fromkeys(
+                    seg[j:j + 2]
+                    for seg in _CJK_RUN_RE.findall(term)
+                    for j in range(len(seg) - 1)
+                ))
+                if not words and not cjk_bgs:
+                    plain_specs[term] = ("scan", None, None)
+                    unindexable_plain.append(term)
+                elif len(words) == 1 and words[0] == term:
+                    syn_words.add(term)
+                    plain_specs[term] = ("word", term, None)
+                elif len(cjk_bgs) == 1 and cjk_bgs[0] == term:
+                    plain_specs[term] = ("cjk", term, None)
+                else:
+                    syn_words.update(words)
+                    plain_specs[term] = ("verify", words, cjk_bgs)
+
+    one_char_postings = defaultdict(list)
+    two_char_postings = defaultdict(list)
+    unindexable_postings = defaultdict(list)
+    unindexable_tuple = tuple(unindexable_plain)
+
     for i, r in enumerate(search_rows):
         text = r[4]
         seen_w = set()
         for w in _WORD_RE.findall(text):
-            if len(w) >= 3 and w not in seen_w:
+            wlen = len(w)
+            if wlen >= 3:
+                if w not in seen_w:
+                    seen_w.add(w)
+                    word_postings[w].append(i)
+            elif wlen == 2:
+                if w not in seen_w and (
+                    w in short_2_terms
+                    or (short_1_terms and (w[0] in short_1_terms or w[1] in short_1_terms))
+                ):
+                    seen_w.add(w)
+                    two_char_postings[w].append(i)
+            elif w in short_1_terms and w not in seen_w:
                 seen_w.add(w)
-                word_postings[w].append(i)
+                one_char_postings[w].append(i)
         seen_c = set()
         for seg in _CJK_RUN_RE.findall(text):
             for j in range(len(seg) - 1):
@@ -220,10 +303,43 @@ def _build_search_index(search_rows, groups, bucket_count=SEARCH_INDEX_BUCKETS):
                 if bg not in seen_c:
                     seen_c.add(bg)
                     cjk_postings[bg].append(i)
+        for term in unindexable_tuple:
+            if term in text:
+                unindexable_postings[term].append(i)
+
+    # Snapshot exact whole-token postings for short Latin terms before substring closure.
+    short_exact = {}
+    for term in short_1_terms:
+        short_exact[term] = one_char_postings.get(term, [])
+    for term in short_2_terms:
+        short_exact[term] = two_char_postings.get(term, [])
+    for term in short_34_terms:
+        short_exact[term] = word_postings[term] if term in word_postings else []
+
+    # Substring postings for 1- and 2-char short Latin terms from indexed word tokens
+    # and exact 1-/2-char token postings (no full-row fallback scans).
+    short_12_terms = tuple(short_1_terms | short_2_terms)
+    short_12_sub = {}
+    if short_12_terms:
+        for term in short_1_terms:
+            sub_set = set(one_char_postings.get(term, ()))
+            for w, plist in two_char_postings.items():
+                if term in w:
+                    sub_set.update(plist)
+            short_12_sub[term] = sub_set
+        for term in short_2_terms:
+            short_12_sub[term] = set(two_char_postings.get(term, ()))
+        for word, plist in word_postings.items():
+            for term in short_12_terms:
+                if term in word:
+                    short_12_sub[term].update(plist)
 
     # Exact-substring closure for normalized alphanumeric words (len >= 3):
     # w in text <==> exists word W in words(text) with w in W.
-    vocab = set(word_postings.keys())
+    # Include synonym tokens in closure_targets while keeping emitted w: buckets
+    # limited to actual catalog vocabulary words.
+    catalog_vocab = set(word_postings.keys())
+    closure_targets = catalog_vocab | syn_words
     extra_postings = defaultdict(set)
     for word, plist in word_postings.items():
         length = len(word)
@@ -236,51 +352,99 @@ def _build_search_index(search_rows, groups, bucket_count=SEARCH_INDEX_BUCKETS):
                     if a == 0 and b == length:
                         continue
                     sub = word[a:b]
-                    if sub in vocab and sub not in seen_sub:
+                    if sub in closure_targets and sub not in seen_sub:
                         seen_sub.add(sub)
                         extra_postings[sub].update(plist)
         else:
-            for cand in vocab:
+            for cand in closure_targets:
                 if len(cand) < length and cand in word:
                     extra_postings[cand].update(plist)
 
+    syn_word_postings = {}
     for word, extra in extra_postings.items():
-        word_postings[word] = sorted(set(word_postings[word]) | extra)
+        if word in catalog_vocab:
+            word_postings[word] = sorted(set(word_postings[word]) | extra)
+        else:
+            syn_word_postings[word] = sorted(extra)
+
+    def word_sub_postings(w):
+        if w in word_postings:
+            return word_postings[w]
+        return syn_word_postings.get(w, [])
+
+    # Resolve plain synonym terms from inverted word and CJK postings.
+    plain_postings = {}
+    set_cache = {}
+    for term, (kind, arg1, arg2) in plain_specs.items():
+        if kind == "scan":
+            plain_postings[term] = unindexable_postings.get(term, [])
+        elif kind == "word":
+            plain_postings[term] = word_sub_postings(arg1)
+        elif kind == "cjk":
+            plain_postings[term] = cjk_postings.get(arg1, [])
+        else:
+            cand_lists = []
+            empty = False
+            for w in arg1:
+                plist = word_sub_postings(w)
+                if not plist:
+                    empty = True
+                    break
+                cand_lists.append((("w", w), plist))
+            if not empty:
+                for bg in arg2:
+                    plist = cjk_postings.get(bg)
+                    if not plist:
+                        empty = True
+                        break
+                    cand_lists.append((("c", bg), plist))
+            if empty:
+                plain_postings[term] = []
+            else:
+                candidates = _intersect_postings(cand_lists, set_cache)
+                plain_postings[term] = [i for i in candidates if term in search_rows[i][4]]
 
     # Precompute exact MolAstriaTerms matchesToken(text, term) postings.
-    by_term = {}
-    for g in groups:
-        for term in g:
-            if term not in by_term:
-                by_term[term] = g
-
     group_base = {}
     for g in groups:
         gid = id(g)
         if gid in group_base:
             continue
-        plain = [t for t in g if not _SHORT_LATIN_RE.match(t)]
-        shorts = [t for t in g if _SHORT_LATIN_RE.match(t)]
-        short_re = (
-            re.compile(r"(?:^|[^a-z0-9])(?:" + "|".join(re.escape(t) for t in shorts) + r")(?:$|[^a-z0-9])")
-            if shorts else None
-        )
-        plist = []
-        for i, r in enumerate(search_rows):
-            text = r[4]
-            if any(t in text for t in plain) or (short_re is not None and short_re.search(text)):
-                plist.append(i)
-        group_base[gid] = plist
+        plists = []
+        for term in g:
+            plist = short_exact[term] if _SHORT_LATIN_RE.match(term) else plain_postings[term]
+            if plist:
+                plists.append(plist)
+        if not plists:
+            group_base[gid] = []
+        elif len(plists) == 1:
+            group_base[gid] = plists[0]
+        else:
+            merged = set()
+            for plist in plists:
+                merged.update(plist)
+            group_base[gid] = sorted(merged)
 
     syn_postings = {}
     for term, g in by_term.items():
         base = group_base[id(g)]
         if _SHORT_LATIN_RE.match(term):
-            if len(term) >= 3 and term in word_postings:
-                sub_rows = word_postings[term]
+            if len(term) >= 3:
+                sub_rows = word_sub_postings(term)
+                if base and sub_rows:
+                    merged = sorted(set(base) | set(sub_rows))
+                else:
+                    merged = base or sub_rows
             else:
-                sub_rows = [i for i, r in enumerate(search_rows) if term in r[4]]
-            merged = sorted(set(base) | set(sub_rows))
+                sub_set = short_12_sub.get(term)
+                if base and sub_set:
+                    merged = sorted(set(base) | sub_set)
+                elif base:
+                    merged = base
+                elif sub_set:
+                    merged = sorted(sub_set)
+                else:
+                    merged = []
             if merged:
                 syn_postings[term] = merged
         elif base:
