@@ -20,6 +20,7 @@ import argparse
 from functools import partial
 from http.server import SimpleHTTPRequestHandler, ThreadingHTTPServer
 import json
+import os
 from pathlib import Path
 import sys
 import threading
@@ -63,10 +64,11 @@ def start_server() -> tuple[ThreadingHTTPServer, str]:
 
 
 def launch_browser(p):
-    chrome = Path("/usr/bin/google-chrome")
-    if chrome.is_file():
-        return p.chromium.launch(headless=True, executable_path=str(chrome), args=["--no-sandbox"])
-    return p.chromium.launch(headless=True, args=["--no-sandbox"])
+    chrome = os.getenv("E2E_CHROME") or os.getenv("CHROME_PATH")
+    if not chrome:
+        chrome = next((p for p in ("/usr/bin/google-chrome", "/usr/bin/chromium",
+                      "/Applications/Google Chrome.app/Contents/MacOS/Google Chrome") if Path(p).is_file()), None)
+    return p.chromium.launch(headless=True, executable_path=chrome, args=["--use-gl=angle", "--use-angle=swiftshader"])
 
 
 def stub_external_routes(context) -> None:

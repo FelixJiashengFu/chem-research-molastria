@@ -295,4 +295,3 @@ def test_net_session_singleton_is_thread_safe(monkeypatch):
     assert len({id(s) for s in sessions}) == 1
     assert sessions[0].headers["User-Agent"] == net.USER_AGENT
     sessions[0].close()
-

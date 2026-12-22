@@ -735,4 +735,3 @@ test('ARIA toggle states stay synchronized for #fold, #orbs, #aAuto, and segment
     }
   }
 });
-

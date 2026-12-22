@@ -253,3 +253,33 @@ test('relative days and grouping by day', () => {
   assert.equal(g.reduce((a, d) => a + d.items.length, 0), items.length);
   assert.ok(g.every((d, i) => i === 0 || g[i - 1].date > d.date));
 });
+
+test('only published update anchors are recorded, including later hash changes', () => {
+  const nav = read('shared-nav.js');
+  const begin = nav.indexOf('const updateTargets =');
+  const end = nav.indexOf('\n  }', begin);
+  assert.ok(begin > 0 && end > begin);
+  const source = nav.slice(begin, end);
+  const known = new Set(items.filter(x => x.path.includes('#')).map(x => C.normTarget(x.path)));
+  const location = {pathname:'/pro/account.html', hash:'#unlisted=value'};
+  let change, saved;
+  const sandbox = {
+    window: {addEventListener(name, fn) { if (name === 'hashchange') change = fn; }},
+    location, base: {pathname:'/'}, UKEY: C.KEY, firstVisit:false, readUp:()=>saved,
+    localStorage:{setItem(_k,value){saved=JSON.parse(value);}}, dk:C.dayKey, UPDATES_LATEST:C.latest(items)
+  };
+  vm.runInNewContext(source + '\nglobalThis.targets = [...updateTargets]', sandbox);
+  assert.ok(saved && change);
+  assert.deepEqual(new Set(sandbox.targets), known);
+  assert.equal(JSON.stringify(saved).includes('unlisted'),false);
+  location.hash = '#other';
+  change();
+  assert.equal(JSON.stringify(saved).includes('#other'),false);
+  location.pathname = '/code/index.html';
+  location.hash = '#p-output';
+  change();
+  assert.ok(saved.at['code/#p-output']);
+  location.hash += '?extra=private';
+  change();
+  assert.equal(JSON.stringify(saved).includes('private'),false);
+});

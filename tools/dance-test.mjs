@@ -876,4 +876,3 @@ test('DancePlot.plot decimates 10,000-sample series to per-column min/max envelo
   assert.ok(Math.abs(singleDot.x - 76) < 1e-9);
   assert.ok(Math.abs(singleDot.y - 67) < 1e-9);
 });
-

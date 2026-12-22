@@ -839,5 +839,18 @@ test('轨迹播放：隐藏标签页时暂停且零 tick、零 autosave，切回
   assert.equal(timeouts.size, 1, 'manual frameRange input must schedule autosave');
   flushTimeouts();
   assert.equal(JSON.parse(store.get('molastria-workbench')).last.frame, 1);
+
+  // A page can be discarded after visibilitychange without an explicit Stop.
+  playBtn.click();
+  stepIntervals(1);
+  assert.equal(ctx.S.frame, 2);
+  doc.hidden = true;
+  doc.dispatch('visibilitychange');
+  const writes = setItemCalls;
+  for (const fn of winListeners.get('pagehide')) fn();
+  assert.equal(setItemCalls, writes + 1);
+  assert.equal(JSON.parse(store.get('molastria-workbench')).last.frame, 2);
+  assert.equal(timeouts.size, 0);
+
 });
 

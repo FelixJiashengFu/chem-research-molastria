@@ -226,7 +226,6 @@
     clearTimeout(saveTimer);
     saveTimer = setTimeout(saveLocalProject, 400);
   }
-  window.addEventListener('pagehide', () => { if (saveTimer) saveLocalProject(); });
 
   // ── 3D 查看器 ────────────────────────────────────────────────────────
   const view = (() => {
@@ -983,6 +982,10 @@ H 2.030342 1.005280 0.709193`) },
   const frameNum = h('span');
   let playing = 0;
   let pausedByHidden = false;
+  // Playback doesn't autosave on ticks. Still keep the frame the user left on.
+  window.addEventListener('pagehide', () => {
+    if (saveTimer || playing || pausedByHidden) saveLocalProject();
+  });
   function startPlayback() {
     if (playing || S.frames.length < 2 || document.hidden) return;
     pausedByHidden = false;
