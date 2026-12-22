@@ -167,7 +167,7 @@ test('md-deepmd.js: coalesces pointermove/wheel to 1 view draw per frame and ski
     reset: { disabled: false },
     hydrogen: { checked: true, disabled: false },
     forces: { checked: false, disabled: false },
-    home: { disabled: false },
+    viewbar: {},
     side: { disabled: false },
     csv: { disabled: false },
     xyz: { disabled: false },
@@ -281,13 +281,13 @@ test('md-deepmd.js: coalesces pointermove/wheel to 1 view draw per frame and ski
   assert.equal(chartDraws, 0, 'wheel must not repaint trajectory chart');
   assert.equal(statWrites, 0, 'wheel must not mutate stat DOM nodes');
 
-  // View-only controls (hydrogen, forces, home, side, keydown) use paintView()
+  // View-only controls (hydrogen, forces, side, keydown incl. Home) use paintView()
   viewDraws = 0;
   nodes.hydrogen.onchange({ target: { checked: false } });
   nodes.forces.onchange({ target: { checked: true } });
-  nodes.home.onclick();
   nodes.side.onclick();
   viewCanvas.dispatch('keydown', { key: 'ArrowRight' });
+  viewCanvas.dispatch('keydown', { key: 'Home' });
   assert.equal(viewDraws, 5, 'view-only controls redraw 3D view');
   assert.equal(chartDraws, 0, 'view-only controls must not repaint chart');
   assert.equal(statWrites, 0, 'view-only controls must not mutate stat DOM nodes');

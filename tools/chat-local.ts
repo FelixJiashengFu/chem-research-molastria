@@ -52,6 +52,9 @@ export function chatLocal(env: Record<string, unknown>) {
     sockets: () => [...socks],
     env,
     now: () => Date.now(),
+    // Use Hub.readLiveSession. Deno has no Durable Object event lifetime to extend.
+    withSession: undefined,
+    waitUntil: undefined,
   });
   const waiting = new Map<string, Request>(); // Sec-WebSocket-Key → the browser's own upgrade request
 

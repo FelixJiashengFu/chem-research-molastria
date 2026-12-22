@@ -313,3 +313,118 @@ test('MolAstriaWidgets.installSkipLink() injects bilingual skip link, focuses <m
   sandbox.window.MolAstriaWidgets.installSkipLink();
   assert.equal(body.children.length, beforeCount, 'does not insert duplicate skip link');
 });
+
+test('MolAstriaWidgets.svgA11y() injects decorative and informative SVG semantics idempotently and escapes labels', () => {
+  const doc = {
+    readyState: 'complete',
+    documentElement: { lang: 'zh-CN', dataset: {} },
+    currentScript: null,
+  };
+  const sandbox = { window: {}, document: doc };
+  vm.runInNewContext(readFileSync(join(PUB, 'shared-widgets.js'), 'utf8'), sandbox);
+
+  const { svgA11y } = sandbox.window.MolAstriaWidgets;
+  assert.equal(typeof svgA11y, 'function', 'exports MolAstriaWidgets.svgA11y');
+
+  // Decorative mode
+  const rawSwatch = '<svg width="22" height="16" viewBox="0 0 22 16"><circle cx="11" cy="8" r="6"/></svg>';
+  const dec = svgA11y(rawSwatch, { decorative: true });
+  assert.match(dec, /^<svg\b[^>]*\bwidth="22"[^>]*\bheight="16"[^>]*\bviewBox="0 0 22 16"[^>]*\baria-hidden="true"[^>]*\bfocusable="false">/);
+  assert.equal(svgA11y(dec, { decorative: true }), dec, 'decorative mode is idempotent');
+
+  // Self-closing root <svg />
+  const selfClosing = svgA11y('<svg viewBox="0 0 10 10"/>', { decorative: true });
+  assert.equal(selfClosing, '<svg viewBox="0 0 10 10" aria-hidden="true" focusable="false"/>');
+
+  // Informative mode with aria-label and HTML escaping
+  const rawMol = "<svg version='1.1' width='360px' height='220px' viewBox='0 0 360 220'><path d='M0 0'/></svg>";
+  const labeled = svgA11y(rawMol, { label: 'Ethyl acetate <"C4H8O2" & NMR>\'s diagram' });
+  assert.match(labeled, /version='1\.1'/);
+  assert.match(labeled, /viewBox='0 0 360 220'/);
+  assert.match(labeled, /\brole="img"/);
+  assert.match(labeled, /\baria-label="Ethyl acetate &lt;&quot;C4H8O2&quot; &amp; NMR&gt;&#39;s diagram"/);
+  assert.equal(svgA11y(labeled, { label: 'Ethyl acetate <"C4H8O2" & NMR>\'s diagram' }), labeled, 'label mode is idempotent');
+
+  // Bilingual array label respects documentElement.lang
+  assert.match(svgA11y(rawSwatch, { label: ['乙酸乙酯', 'Ethyl acetate'] }), /\baria-label="乙酸乙酯"/);
+  doc.documentElement.lang = 'en';
+  assert.match(svgA11y(rawSwatch, { label: ['乙酸乙酯', 'Ethyl acetate'] }), /\baria-label="Ethyl acetate"/);
+
+  // Informative mode with aria-labelledby
+  const labelledBy = svgA11y(rawMol, { labelledBy: 'sp-pr-struct-etoac-cap' });
+  assert.match(labelledBy, /\brole="img"/);
+  assert.match(labelledBy, /\baria-labelledby="sp-pr-struct-etoac-cap"/);
+  assert.doesNotMatch(labelledBy, /\baria-hidden=/);
+  assert.equal(svgA11y(labelledBy, { labelledBy: 'sp-pr-struct-etoac-cap' }), labelledBy, 'labelledBy mode is idempotent');
+
+  // Switching between decorative and informative clears contradictory ARIA attributes
+  const switchedToInfo = svgA11y(dec, { labelledBy: 'cap-1' });
+  assert.doesNotMatch(switchedToInfo, /\baria-hidden=/);
+  assert.match(switchedToInfo, /\brole="img"/);
+  assert.match(switchedToInfo, /\baria-labelledby="cap-1"/);
+  const switchedToDec = svgA11y(switchedToInfo, { decorative: true });
+  assert.doesNotMatch(switchedToDec, /\brole=/);
+  assert.doesNotMatch(switchedToDec, /\baria-labelledby=/);
+  assert.match(switchedToDec, /\baria-hidden="true"/);
+  assert.match(switchedToDec, /\bfocusable="false"/);
+
+  // Edge cases: null, empty, no options
+  assert.equal(svgA11y(null, { decorative: true }), '');
+  assert.equal(svgA11y(rawSwatch), rawSwatch);
+  assert.equal(svgA11y('<span>not svg</span>', { decorative: true }), '<span>not svg</span>');
+});
+
+test('Spectra Practice, Lab Pareto legend, and Pet Garden emit accessible inline SVG markup', () => {
+  // 1. Spectra Practice: prStruct links RDKit SVGs to deterministic figcaption ids via svgA11y + fallback
+  const spectraJs = readFileSync(join(PUB, 'spectra', 'spectra.js'), 'utf8');
+  const prStructMatch = spectraJs.match(/const prStruct = [\s\S]*?\n  \};/);
+  assert.ok(prStructMatch, 'spectra.js defines prStruct');
+  assert.match(prStructMatch[0], /MolAstriaWidgets\?\.svgA11y/, 'prStruct uses MolAstriaWidgets.svgA11y');
+  assert.match(prStructMatch[0], /labelledBy:\s*capId/, 'prStruct passes labelledBy caption id');
+  assert.match(prStructMatch[0], /role="img"\s+aria-labelledby=/, 'prStruct includes inline fallback');
+  assert.match(prStructMatch[0], /<figcaption\s+id="/, 'prStruct assigns id to <figcaption>');
+
+  const practiceSandbox = { window: { MOLASTRIA_SPECTRA_GENS: {} } };
+  vm.runInNewContext(readFileSync(join(PUB, 'spectra', 'sp-practice.js'), 'utf8'), practiceSandbox);
+  const PR = practiceSandbox.window.MOLASTRIA_SPECTRA_PRACTICE;
+  assert.ok(PR && PR.svg, 'sp-practice.js defines MOLASTRIA_SPECTRA_PRACTICE.svg');
+
+  const widgetSandbox = {
+    window: {},
+    document: { readyState: 'complete', documentElement: { lang: 'zh-CN', dataset: {} }, currentScript: null },
+  };
+  vm.runInNewContext(readFileSync(join(PUB, 'shared-widgets.js'), 'utf8'), widgetSandbox);
+  const { svgA11y } = widgetSandbox.window.MolAstriaWidgets;
+
+  for (const key of ['etoac', 'tbe', 'p3', 'p3hmbc']) {
+    assert.ok(PR.svg[key], `sp-practice.js contains SVG for ${key}`);
+    const out = svgA11y(PR.svg[key], { labelledBy: `sp-pr-struct-${key}-cap` });
+    assert.match(out, /^<svg\b[^>]*\brole="img"[^>]*\baria-labelledby="sp-pr-struct-[a-z0-9]+-cap"/i, `${key} SVG gets role="img" and aria-labelledby`);
+    assert.match(out, /viewBox='/, `${key} SVG preserves original viewBox`);
+  }
+
+  // 2. Lab Pareto legend: sw marks swatch SVGs decorative via svgA11y + aria-hidden fallback
+  const labJs = readFileSync(join(PUB, 'lab', 'lab.js'), 'utf8');
+  const swBlock = labJs.match(/const svgA11y = window\.MolAstriaWidgets\?\.svgA11y;[\s\S]*?const sw = [\s\S]*?\n    \};/);
+  assert.ok(swBlock, 'lab.js defines sw using MolAstriaWidgets.svgA11y');
+  assert.match(swBlock[0], /decorative:\s*true/, 'sw passes { decorative: true }');
+  assert.match(swBlock[0], /aria-hidden="true"/, 'sw includes aria-hidden="true" fallback');
+
+  // 3. Pet Garden: SNACK_SVG and ICON carry static aria-hidden="true" without requiring MolAstriaWidgets
+  const petJs = readFileSync(join(PUB, 'pet', 'pet-garden.js'), 'utf8');
+  assert.doesNotMatch(petJs, /MolAstriaWidgets/, 'pet-garden.js does not depend on MolAstriaWidgets at runtime');
+  const snackBlock = petJs.match(/const SNACK_SVG = \{[\s\S]*?\n  \};/);
+  assert.ok(snackBlock, 'pet-garden.js defines SNACK_SVG');
+  for (const snack of ['benzene', 'water', 'c60']) {
+    const entry = snackBlock[0].match(new RegExp(`${snack}:\\s*'(<svg[^>]+>)`));
+    assert.ok(entry, `SNACK_SVG.${snack} defines an inline <svg>`);
+    assert.match(entry[1], /\baria-hidden="true"/, `SNACK_SVG.${snack} has aria-hidden="true"`);
+  }
+  const iconBlock = petJs.match(/const ICON = \{[\s\S]*?\n  \};/);
+  assert.ok(iconBlock, 'pet-garden.js defines ICON');
+  for (const icon of ['pet', 'feed', 'play', 'sleep', 'wake']) {
+    const entry = iconBlock[0].match(new RegExp(`${icon}:\\s*'(<svg[^>]+>)`));
+    assert.ok(entry, `ICON.${icon} defines an inline <svg>`);
+    assert.match(entry[1], /\baria-hidden="true"/, `ICON.${icon} has aria-hidden="true"`);
+  }
+});

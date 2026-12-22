@@ -45,10 +45,24 @@
 #pb-value{font-variant-numeric:tabular-nums;color:var(--accent-text);margin-inline-start:6px}
 #pb-bub .pb-link{color:var(--muted);border:0;background:none;padding:2px;font-size:12.5px;min-height:28px;cursor:pointer;text-decoration:underline;text-underline-offset:3px}
 .pb-controls{margin:5px 0 8px}
-.pb-controls button,.pb-close{display:grid;place-items:center;width:32px;height:32px;flex:none;cursor:pointer;color:var(--accent-text);background:var(--surface-2);border:1px solid var(--line);border-radius:50%;padding:0}
+.pb-controls button,.pb-close,.pb-move button{display:grid;place-items:center;min-width:32px;min-height:32px;flex:none;cursor:pointer;color:var(--accent-text);background:var(--surface-2);border:1px solid var(--control-border,var(--line-strong));border-radius:50%;padding:0}
+.pb-controls button{width:32px;height:32px}
 #pb-bub .pb-controls button{font-size:20px;line-height:1}
-#pb-bub .pb-close{width:28px;height:28px;font-size:18px;margin-inline-start:auto}
-.pb-controls button:disabled{opacity:.45;cursor:default}
+#pb-bub .pb-close{width:28px;height:28px;min-width:28px;min-height:28px;font-size:18px;margin-inline-start:auto}
+.pb-controls button:disabled,.pb-move button:disabled{opacity:.45;cursor:default}
+.pb-move{border-top:1px solid var(--line);padding-top:10px;margin:8px 0 10px}
+.pb-move-label{display:block;font-size:13px;font-weight:600;margin-bottom:6px}
+.pb-move-body{display:flex;align-items:center;gap:10px}
+.pb-dpad{display:grid;grid-template-columns:repeat(3,32px);grid-template-rows:repeat(3,32px);gap:4px;flex:none}
+.pb-dpad button{width:32px;height:32px;border-radius:10px;font-size:15px;line-height:1}
+#pb-up{grid-column:2;grid-row:1}
+#pb-left{grid-column:1;grid-row:2}
+#pb-right{grid-column:3;grid-row:2}
+#pb-down{grid-column:2;grid-row:3}
+.pb-corners{display:grid;grid-template-columns:repeat(2,minmax(0,1fr));gap:6px;flex:1;min-width:0}
+.pb-corners button{width:100%;min-height:34px;border-radius:10px;padding:4px 6px;font-size:12px;line-height:1.2;color:var(--ink)}
+.pb-corners button[aria-pressed=true]{background:var(--accent-soft);color:var(--accent-text);border-color:var(--accent-text);font-weight:600}
+#pb-status,#pb-desc{position:absolute;width:1px;height:1px;padding:0;margin:-1px;overflow:hidden;clip:rect(0,0,0,0);clip-path:inset(50%);white-space:nowrap;border:0;pointer-events:none}
 #pb-size{min-width:0;width:100%;height:32px;flex:1;padding:0;margin:0;accent-color:var(--accent);cursor:pointer}
 .pb-row{flex-wrap:wrap;gap:4px}
 .pb-row a{display:inline-flex;align-items:center;justify-content:center;min-height:34px;border-radius:18px;padding:4px 16px;font-weight:600;background:var(--accent);color:var(--accent-ink);text-decoration:none}
@@ -65,9 +79,10 @@
   box.id = 'pb-buddy';
   box.setAttribute('translate', 'no');
   const esc = (s) => String(s).replace(/[&<>"']/g, (c) => ({ '&': '&amp;', '<': '&lt;', '>': '&gt;', '"': '&quot;', "'": '&#39;' }[c]));
-  box.innerHTML = `<button type="button" class="pb-pet" id="pb-pet" aria-expanded="false" aria-controls="pb-bub"><img alt="" width="64" height="64"></button><div class="pb-bub" id="pb-bub" role="region" aria-label="${esc(L('宠物伙伴消息', 'Pet buddy message'))}" hidden></div>`;
+  const hint = L('拖动或点开面板移动，滚轮或双指缩放。方向键移动，加减键缩放，Home 复位。', 'Drag or open the panel to move, scroll or pinch to resize. Arrow keys move, plus and minus resize, Home resets.');
+  box.innerHTML = `<button type="button" class="pb-pet" id="pb-pet" aria-expanded="false" aria-controls="pb-bub" aria-describedby="pb-desc"><img alt="" width="64" height="64"></button><span class="sr-only" id="pb-desc">${esc(hint)}</span><div class="pb-bub" id="pb-bub" role="region" aria-label="${esc(L('宠物伙伴消息', 'Pet buddy message'))}" hidden></div><div class="sr-only" id="pb-status" role="status" aria-live="polite" aria-atomic="true"></div>`;
   document.body.append(box);
-  const btn = box.querySelector('#pb-pet'), bub = box.querySelector('#pb-bub'), img = btn.querySelector('img');
+  const btn = box.querySelector('#pb-pet'), bub = box.querySelector('#pb-bub'), img = btn.querySelector('img'), statusEl = box.querySelector('#pb-status');
   const FOCUSABLE = 'a[href], button:not([disabled]), input:not([disabled]), select:not([disabled]), textarea:not([disabled]), [tabindex]:not([tabindex="-1"])';
   const fallbackTarget = () => document.getElementById('main')
     || document.querySelector('main')
@@ -98,6 +113,35 @@
     return bubDlg;
   }
 
+  let statusTimer = 0, statusRaf = 0;
+  function announceStatus(msg, delay = 180) {
+    const text = String(msg || '').trim();
+    if (!text) return;
+    const sharedAnnounce = window.MolAstriaWidgets?.announce;
+    if (typeof sharedAnnounce === 'function') {
+      sharedAnnounce(text, { politeness: 'polite', debounce: delay, key: 'pet-buddy' });
+      return;
+    }
+    clearTimeout(statusTimer);
+    statusTimer = 0;
+    const commit = () => {
+      if (!statusEl.isConnected) return;
+      if (statusRaf) {
+        if (typeof cancelAnimationFrame === 'function') cancelAnimationFrame(statusRaf);
+        else clearTimeout(statusRaf);
+        statusRaf = 0;
+      }
+      statusEl.textContent = '';
+      const schedule = typeof requestAnimationFrame === 'function' ? requestAnimationFrame : (fn) => setTimeout(fn, 16);
+      statusRaf = schedule(() => {
+        statusRaf = 0;
+        if (statusEl.isConnected) statusEl.textContent = text;
+      });
+    };
+    if (delay > 0) statusTimer = setTimeout(() => { statusTimer = 0; commit(); }, delay);
+    else commit();
+  }
+
   function paint() {
     const s = C.advance(saved, Date.now()), m = C.mood(s);
     img.src = new URL(`img/${s.kind}.webp`, base).href;
@@ -107,9 +151,13 @@
     bub.setAttribute('aria-label', L(`宠物伙伴 ${s.name}`, `Pet buddy ${s.name}`));
     return s;
   }
-  const hint = L('拖动移动，滚轮或双指缩放。方向键移动，加减键缩放，Home 复位。', 'Drag to move, scroll or pinch to resize. Arrow keys move, plus and minus resize, Home resets.');
-  btn.title = hint;
   img.draggable = false;
+  const corners = C.BUDDY_CORNERS || [
+    { id: 'tl', x: 0, y: 0, zh: '左上', en: 'Top left' },
+    { id: 'tr', x: 1, y: 0, zh: '右上', en: 'Top right' },
+    { id: 'bl', x: 0, y: 1, zh: '左下', en: 'Bottom left' },
+    { id: 'br', x: 1, y: 1, zh: '右下', en: 'Bottom right' },
+  ];
   bub.innerHTML = `
     <div class="pb-head"><b></b><span></span><button class="pb-close" type="button" aria-label="${L('关闭','Close')}">×</button></div>
     <p class="pb-line"></p>
@@ -120,8 +168,23 @@
       <input id="pb-size" type="range" min="${100 * C.BUDDY_MIN}" max="${100 * C.BUDDY_MAX}" step="1">
       <button type="button" id="pb-plus" aria-label="${L('放大伙伴','Enlarge buddy')}">+</button>
     </div>
+    <div class="pb-move" role="group" aria-labelledby="pb-move-label">
+      <span class="pb-move-label" id="pb-move-label">${L('位置','Position')}</span>
+      <div class="pb-move-body">
+        <div class="pb-dpad">
+          <button type="button" id="pb-up" aria-label="${L('向上移动伙伴','Move buddy up')}"><span aria-hidden="true">↑</span></button>
+          <button type="button" id="pb-left" aria-label="${L('向左移动伙伴','Move buddy left')}"><span aria-hidden="true">←</span></button>
+          <button type="button" id="pb-right" aria-label="${L('向右移动伙伴','Move buddy right')}"><span aria-hidden="true">→</span></button>
+          <button type="button" id="pb-down" aria-label="${L('向下移动伙伴','Move buddy down')}"><span aria-hidden="true">↓</span></button>
+        </div>
+        <div class="pb-corners">${corners.map((c) => `<button type="button" data-corner="${c.id}" aria-pressed="false">${esc(L(c.zh, c.en))}</button>`).join('')}</div>
+      </div>
+    </div>
     <div class="pb-row"><a href="${new URL('index.html', base).href}"></a><button class="pb-link" type="button" id="pb-hide">${L('今天先收起','Hide for today')}</button></div>`;
   const slider = bub.querySelector('#pb-size'), minus = bub.querySelector('#pb-minus'), plus = bub.querySelector('#pb-plus');
+  const upBtn = bub.querySelector('#pb-up'), downBtn = bub.querySelector('#pb-down'), leftBtn = bub.querySelector('#pb-left'), rightBtn = bub.querySelector('#pb-right');
+  const moveButtons = [upBtn, downBtn, leftBtn, rightBtn];
+  const cornerButtons = [...bub.querySelectorAll('[data-corner]')];
   const readLayout = () => { try { return C.buddyLayout(localStorage.getItem(C.BUDDY_LAYOUT_KEY)); } catch { return C.buddyLayout(); } };
   let layout = readLayout();
   let pending = 0;
@@ -140,8 +203,22 @@
     slider.value = String(pct);
     slider.setAttribute('aria-valuetext', pct + '%');
     bub.querySelector('#pb-value').textContent = pct + '%';
+    const activeEl = document.activeElement;
     minus.disabled = pct <= +slider.min;
     plus.disabled = pct >= +slider.max;
+    const canMoveX = box.clientWidth > rect.size;
+    const canMoveY = box.clientHeight > rect.size;
+    leftBtn.disabled = !canMoveX || layout.x <= 0;
+    rightBtn.disabled = !canMoveX || layout.x >= 1;
+    upBtn.disabled = !canMoveY || layout.y <= 0;
+    downBtn.disabled = !canMoveY || layout.y >= 1;
+    const activeCorner = typeof C.matchBuddyCorner === 'function' ? C.matchBuddyCorner(layout) : '';
+    for (const cb of cornerButtons) cb.setAttribute('aria-pressed', String(cb.dataset.corner === activeCorner));
+    // Keep focus inside #pb-bub if the currently focused directional/size button reaches its limit.
+    if (!bub.hidden && activeEl && activeEl.disabled && bub.contains(activeEl)) {
+      const nextFocus = moveButtons.find((b) => !b.disabled) || cornerButtons[0] || bub.querySelector('#pb-reset');
+      nextFocus?.focus?.({ preventScroll: true });
+    }
   }
 
   // Anchor once when opened, so resizing via the slider cannot pull it away from the pointer.
@@ -183,22 +260,57 @@
       if (restoreFocus && btn.isConnected) btn.focus({ preventScroll: true });
     }
   };
+  function announcePosition(corner) {
+    if (corner) {
+      announceStatus(L(`小伙伴已移至${corner.zh}`, `Buddy moved to ${corner.en.toLowerCase()}`), 120);
+      return;
+    }
+    const xPct = Math.round(layout.x * 100);
+    const yPct = Math.round(layout.y * 100);
+    announceStatus(L(`小伙伴位置：横向 ${xPct}%，纵向 ${yPct}%`, `Buddy position: ${xPct}% across, ${yPct}% down`), 180);
+  }
+  function nudge(dx, dy, step = 40) {
+    const w = box.clientWidth, h = box.clientHeight;
+    layout = typeof C.nudgeBuddy === 'function'
+      ? C.nudgeBuddy(layout, w, h, dx, dy, step)
+      : (() => { const r = C.buddyRect(layout, w, h); return C.moveBuddy(layout, w, h, r.x + step * dx, r.y + step * dy); })();
+    draw();
+    save();
+    announcePosition();
+  }
+  function moveToCorner(cornerId) {
+    const corner = corners.find((c) => c.id === cornerId);
+    if (!corner) return;
+    layout = typeof C.buddyCorner === 'function' ? C.buddyCorner(layout, cornerId) : C.buddyLayout({ ...layout, x: corner.x, y: corner.y });
+    draw();
+    save();
+    announcePosition(corner);
+  }
   function resize(scale, anchor) {
+    const prevPct = Math.round(layout.scale * 100);
     layout = C.zoomBuddy(layout, box.clientWidth, box.clientHeight, scale, anchor);
     draw();
     clearTimeout(pending);
     pending = setTimeout(save, 150);
+    const nextPct = Math.round(layout.scale * 100);
+    if (nextPct !== prevPct) announceStatus(L(`小伙伴大小 ${nextPct}%`, `Buddy size ${nextPct}%`), 180);
   }
   function reset() {
     layout = C.buddyLayout();
     draw();
     save();
+    announceStatus(L('小伙伴已恢复默认位置和大小', 'Buddy reset to default position and size'), 0);
     close(true);
   }
   slider.addEventListener('input', () => resize(+slider.value / 100));
   slider.addEventListener('change', save);
   minus.addEventListener('click', () => resize((+slider.value - 10) / 100));
   plus.addEventListener('click', () => resize((+slider.value + 10) / 100));
+  upBtn.addEventListener('click', () => nudge(0, -1, 40));
+  downBtn.addEventListener('click', () => nudge(0, 1, 40));
+  leftBtn.addEventListener('click', () => nudge(-1, 0, 40));
+  rightBtn.addEventListener('click', () => nudge(1, 0, 40));
+  for (const cb of cornerButtons) cb.addEventListener('click', () => moveToCorner(cb.dataset.corner));
   bub.querySelector('#pb-reset').addEventListener('click', reset);
   bub.querySelector('.pb-close').addEventListener('click', () => close(true));
   bub.querySelector('#pb-hide').addEventListener('click', () => {
@@ -286,10 +398,7 @@
     if (e.altKey || e.ctrlKey || e.metaKey) return;
     const delta = { ArrowLeft: [-1, 0], ArrowRight: [1, 0], ArrowUp: [0, -1], ArrowDown: [0, 1] }[e.key];
     if (delta) {
-      const w = box.clientWidth, h = box.clientHeight, r = C.buddyRect(layout, w, h), step = e.shiftKey ? 40 : 10;
-      layout = C.moveBuddy(layout, w, h, r.x + step * delta[0], r.y + step * delta[1]);
-      draw();
-      save();
+      nudge(delta[0], delta[1], e.shiftKey ? 40 : 10);
     } else if (['+', '=', '-'].includes(e.key)) resize(layout.scale + (e.key === '-' ? -0.1 : 0.1));
     else if (e.key === 'Home' || e.key === '0') reset();
     else return;
@@ -304,6 +413,13 @@
   const timer = setInterval(paint, 60e3);
   function remove() {
     if (pending) save();
+    clearTimeout(statusTimer);
+    statusTimer = 0;
+    if (statusRaf) {
+      if (typeof cancelAnimationFrame === 'function') cancelAnimationFrame(statusRaf);
+      else clearTimeout(statusRaf);
+      statusRaf = 0;
+    }
     close();
     observer.disconnect();
     clearInterval(timer);

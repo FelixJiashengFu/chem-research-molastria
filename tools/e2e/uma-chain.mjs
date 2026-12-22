@@ -3,26 +3,16 @@
 // server's output with the shape it expects. --fake runs the real algorithms on a toy calculator: no model weights.
 //   E2E_UMA_PYTHON=<python with numpy, ase, rdkit> node tools/e2e/uma-chain.mjs [results.json]
 // A one-time key goes to both sides through MOLASTRIA_UMA_SECRET / UMA_SERVER_SECRET; secret.local is never read.
-import { spawn } from 'node:child_process';
-import { randomBytes } from 'node:crypto';
-import { mkdtempSync, rmSync, writeFileSync } from 'node:fs';
-import { tmpdir } from 'node:os';
-import { join } from 'node:path';
-import { fileURLToPath } from 'node:url';
+import { writeFileSync } from 'node:fs';
+import { startServers } from './test-servers.mjs';
 
-const ROOT = fileURLToPath(new URL('../../', import.meta.url));
 const PY = process.env.E2E_UMA_PYTHON;
 if (!PY) { console.error('set E2E_UMA_PYTHON to a Python that has the uma-server dependencies'); process.exit(2); }
-const UMA_PORT = 8874, API_PORT = 8872, API = `http://127.0.0.1:${API_PORT}`, ORIGIN = 'http://localhost:8830';
-const key = randomBytes(24).toString('hex'), tmp = mkdtempSync(join(tmpdir(), 'molastria-chain-'));
-const servers = [
-  spawn(PY, ['-X', 'utf8', 'tools/uma-server/server.py', '--fake', '--port', String(UMA_PORT), '--cache', join(tmp, 'cache.json')], { cwd: ROOT, stdio: 'ignore', env: { ...process.env, MOLASTRIA_UMA_SECRET: key, PYTHONUTF8: '1' } }),
-  spawn('deno', ['run', '--allow-net', '--allow-env', '--allow-read', '--allow-write', 'tools/account-local.ts', String(API_PORT), ORIGIN], { cwd: ROOT, stdio: 'ignore', env: { ...process.env, FAKE_AI: '1', UMA_ORIGIN: `http://127.0.0.1:${UMA_PORT}`, UMA_SERVER_SECRET: key } }),
-];
-process.on('exit', () => { servers.forEach((s) => s.kill()); rmSync(tmp, { recursive: true, force: true }); });
+const listeners = await startServers({ python: PY });
+const {api: API, site: ORIGIN, fakeOrigin, fakeKey: key} = listeners;
 
 const call = async (path, body, token, base = API, headers = {}) => {
-  const res = await fetch(base + path, { method: body ? 'POST' : 'GET', headers: { Origin: ORIGIN, 'Content-Type': 'application/json', ...(token ? { Authorization: `Bearer ${token}` } : {}), ...headers }, body: body ? JSON.stringify(body) : undefined });
+  const res = await fetch(base + path, { signal: AbortSignal.timeout(30000), method: body ? 'POST' : 'GET', headers: { Origin: ORIGIN, 'Content-Type': 'application/json', ...(token ? { Authorization: `Bearer ${token}` } : {}), ...headers }, body: body ? JSON.stringify(body) : undefined });
   return { status: res.status, data: await res.json().catch(() => ({})) };
 };
 for (let i = 0; i < 120; i++) {
@@ -30,7 +20,7 @@ for (let i = 0; i < 120; i++) {
   await new Promise((r) => setTimeout(r, 500));
 }
 const health = (await call('/uma/health')).data;
-if (!health.online) { console.error('the chain did not come up', health); process.exit(1); }
+if (!health.online) { await listeners.close(); throw new Error("The local model fixture did not come up"); }
 
 // ANI-2x is for Pro: sign in as the local admin (permanent Pro); the local worker hands the code back.
 const start = await call('/auth/start', { email: 'admin@example.com', lang: 'zh' });
@@ -117,8 +107,15 @@ for (const c of cases) {
   let r = sent.data, note = '';
   if (sent.status >= 400) note = `refused ${sent.status}: ${r.error?.message || JSON.stringify(r)}`;
   else {
-    while (r.status !== 'done' && r.status !== 'error') { await new Promise((ok) => setTimeout(ok, 300)); r = (await call(`/uma/jobs/${r.id}`)).data; }
-    if (r.status === 'error') note = `error: ${r.error}`;
+    const end = Date.now() + 120_000;
+    while (r.status !== 'done' && r.status !== 'error') {
+      if (!r.id || Date.now() >= end) { note = 'missing job id or timed out'; break; }
+      await new Promise((ok) => setTimeout(ok, 300));
+      const polled = await call('/uma/jobs/' + encodeURIComponent(r.id));
+      if (polled.status >= 400) { note = 'polling failed with HTTP ' + polled.status; break; }
+      r = polled.data;
+    }
+    if (r.status === 'error') note = 'error: ' + r.error;
   }
   const problems = note ? [note] : shape(r.result, { ...SHAPE.common, ...SHAPE[c.job] }, c.job, []);
   if (!note && (r.result.job !== c.job || r.result.model !== c.model)) problems.push(`echo: ${r.result.model}/${r.result.job}`);
@@ -129,7 +126,7 @@ for (const c of cases) {
 }
 
 // Spot checks straight at the server: requests the worker refuses must be refused there too.
-const direct = (b) => call('/jobs', { ...b, who: '00000000000000aa' }, undefined, `http://127.0.0.1:${UMA_PORT}`, { 'X-MolAstria-Key': key });
+const direct = (b) => call('/jobs', { ...b, who: '00000000000000aa' }, undefined, fakeOrigin, { 'X-MolAstria-Key': key });
 const refusals = [
   [{ smiles: 'CCO', job: 'md', model: 'mace-mdp' }, 'MACE-MDP has no MD'], [{ smiles: 'CCO', job: 'ipea', model: 'uma-s-1p1' }, 'no IP / EA in class B'],
   [{ smiles: 'CCO', job: 'opt', model: 'esen-md-direct-all-omol', charge: 1, spin: 2 }, 'class B refuses a cation'],
@@ -151,4 +148,5 @@ for (const [b, why] of refusals) {
 }
 if (process.argv[2]) writeFileSync(process.argv[2], JSON.stringify({ health, results }, null, 1));
 console.log(failed ? `\n${failed} failed` : `\nall passed (${cases.length} jobs, ${refusals.length} refusals)`);
-process.exit(failed ? 1 : 0);
+await listeners.close();
+process.exitCode = failed ? 1 : 0;

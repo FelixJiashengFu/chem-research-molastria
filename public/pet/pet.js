@@ -32,12 +32,18 @@
   function readLayout() {
     try { return C.buddyLayout(localStorage.getItem(C.BUDDY_LAYOUT_KEY)); } catch { return C.buddyLayout(); }
   }
-  function showLayout(scale) {
+  function showLayout(layoutOrScale) {
+    const layout = typeof layoutOrScale === 'object' && layoutOrScale ? C.buddyLayout(layoutOrScale) : { ...readLayout(), scale: layoutOrScale };
     const input = document.getElementById('pt-size');
-    if (!input) return;
-    input.value = Math.round(scale * 100);
-    input.setAttribute('aria-valuetext', input.value + '%');
-    document.getElementById('pt-percent').textContent = input.value + '%';
+    if (input) {
+      input.value = Math.round(layout.scale * 100);
+      input.setAttribute('aria-valuetext', input.value + '%');
+      document.getElementById('pt-percent').textContent = input.value + '%';
+    }
+    const activeCorner = typeof C.matchBuddyCorner === 'function' ? C.matchBuddyCorner(layout) : '';
+    app.querySelectorAll('#pt-layout [data-corner]').forEach((b) => {
+      b.setAttribute('aria-pressed', String(b.dataset.corner === activeCorner));
+    });
   }
   const buddyOn = () => { try { return localStorage.getItem(C.BUDDY_KEY) !== 'off'; } catch { return true; } };
   let saved = read();
@@ -205,7 +211,16 @@
             <summary>${L('更多', 'More')}</summary>
             <label class="pt-check"><input type="checkbox" id="pt-buddy" ${buddyOn() ? 'checked' : ''}><span>${L('在其他页面显示陪伴我的小伙伴', 'Show my buddy on other pages')}</span></label>
             <div id="pt-layout" ${buddyOn() ? '' : 'hidden'}>
-              <p class="pt-note">${L('按住小伙伴拖动，滚轮或双指缩放。位置和大小保存在本机。', 'Drag your buddy to move it. Scroll or pinch to resize. Position and size stay on this device.')}</p>
+              <p class="pt-note">${L('按住小伙伴拖动，或点开小伙伴面板、点击下方角落按钮移动；滚轮或双指缩放。位置和大小保存在本机。', 'Drag your buddy, open its panel, or click a corner button below to move it. Scroll or pinch to resize. Position and size stay on this device.')}</p>
+              <div class="pt-pos" role="group" aria-labelledby="pt-pos-label">
+                <span class="pt-pos-label" id="pt-pos-label">${L('伙伴位置', 'Buddy position')}</span>
+                <div class="pt-pos-grid">${(C.BUDDY_CORNERS || [
+                  { id: 'tl', x: 0, y: 0, zh: '左上', en: 'Top left' },
+                  { id: 'tr', x: 1, y: 0, zh: '右上', en: 'Top right' },
+                  { id: 'bl', x: 0, y: 1, zh: '左下', en: 'Bottom left' },
+                  { id: 'br', x: 1, y: 1, zh: '右下', en: 'Bottom right' },
+                ]).map((c) => `<button type="button" class="pt-pos-btn" data-corner="${c.id}" aria-pressed="false">${esc(L(c.zh, c.en))}</button>`).join('')}</div>
+              </div>
               <div class="pt-size">
                 <label for="pt-size">${L('伙伴大小', 'Buddy size')}</label>
                 <input id="pt-size" type="range" min="${C.BUDDY_MIN * 100}" max="${C.BUDDY_MAX * 100}" step="1">
@@ -355,16 +370,25 @@
         else localStorage.setItem(C.BUDDY_KEY, 'off');
       } catch { /* private mode */ }
     });
-    showLayout(readLayout().scale);
+    showLayout(readLayout());
     const size = document.getElementById('pt-size');
-    size.addEventListener('input', () => showLayout(+size.value / 100));
+    size.addEventListener('input', () => showLayout({ ...readLayout(), scale: +size.value / 100 }));
     size.addEventListener('change', () => {
       const next = { ...readLayout(), scale: +size.value / 100 };
       try { localStorage.setItem(C.BUDDY_LAYOUT_KEY, JSON.stringify(next)); } catch { /* private mode */ }
+      showLayout(next);
     });
+    app.querySelectorAll('#pt-layout [data-corner]').forEach((b) => b.addEventListener('click', () => {
+      const next = typeof C.buddyCorner === 'function' ? C.buddyCorner(readLayout(), b.dataset.corner) : readLayout();
+      try { localStorage.setItem(C.BUDDY_LAYOUT_KEY, JSON.stringify(next)); } catch { /* private mode */ }
+      showLayout(next);
+      const corner = (C.BUDDY_CORNERS || []).find((c) => c.id === b.dataset.corner);
+      if (corner) window.MolAstriaWidgets?.announce?.(L(`小伙伴位置已设为${corner.zh}`, `Buddy position set to ${corner.en.toLowerCase()}`), { politeness: 'polite', key: 'pet-layout' });
+    }));
     document.getElementById('pt-default').addEventListener('click', () => {
       try { localStorage.removeItem(C.BUDDY_LAYOUT_KEY); } catch { /* private mode */ }
-      showLayout(1);
+      showLayout(C.buddyLayout());
+      window.MolAstriaWidgets?.announce?.(L('小伙伴已恢复默认位置和大小', 'Buddy reset to default position and size'), { politeness: 'polite', key: 'pet-layout' });
     });
     app.querySelectorAll('[data-swap]').forEach((b) => b.addEventListener('click', () => {
       if (b.dataset.swap === saved.kind) return;
@@ -389,7 +413,7 @@
 
   // 别的标签页或云同步改了存档：重新画。
   addEventListener('storage', (e) => {
-    if (e.key === C.BUDDY_LAYOUT_KEY) showLayout(readLayout().scale);
+    if (e.key === C.BUDDY_LAYOUT_KEY) showLayout(readLayout());
     if (e.key !== C.KEY) return;
     const next = read();
     const had = !!saved;
@@ -399,7 +423,7 @@
     else { paint(view()); stage?.setAcc(next.acc); renderAccs(); }
   });
 
-  addEventListener('pageshow', (e) => { if (e.persisted) showLayout(readLayout().scale); });
+  addEventListener('pageshow', (e) => { if (e.persisted) showLayout(readLayout()); });
   if (saved) renderHome(false); else renderAdopt();
   window.MolAstriaPet = { get state() { return view(); }, act: doAct, get mode() { return document.getElementById('pt-stage')?.dataset.mode; } };
 })();

@@ -79,6 +79,10 @@ const FORM_LABEL_I18N = `"键长扫描范围（Å）": "Bond-length scan range (
 if (!html.includes('"键长扫描范围（Å）": "Bond-length scan range (Å)"')) {
   html = patchOnce(html, "window.QCHEM_I18N_EN = {", `window.QCHEM_I18N_EN = {${FORM_LABEL_I18N}`, "QCHEM_I18N_EN form label additions");
 }
+const CANVAS_LABEL_I18N = `"电子相关能对比图": "Electron correlation energy comparison chart", "激发态吸收光谱": "Excited-state absorption spectrum", "几何优化收敛曲线": "Geometry optimisation convergence curve", "红外光谱图": "Infrared spectrum", "轨道与电子密度切面图": "Orbital and electron density slice plot", "切面图色标": "Slice plot colour bar", "分子轨道能级图": "Molecular orbital energy level diagram", "SCF 收敛曲线": "SCF convergence curve", "VQE 收敛曲线": "VQE convergence curve", "量子相位估计概率分布图": "Quantum phase estimation probability distribution", "双原子分子势能曲线图": "Diatomic potential energy curve", "相对 FCI 的能量误差曲线": "Energy error relative to FCI", "量子点能带排列与 1S 包络函数图": "Quantum dot band alignment and 1S envelope functions", "第一激子能随核直径变化曲线": "First exciton energy versus core diameter curve", "吸收峰波长与核直径经验曲线": "Empirical curve of absorption peak wavelength versus core diameter", "石墨烯量子点结构与轨道波函数图": "Graphene quantum dot structure and orbital wavefunction", "石墨烯量子点能级图": "Graphene quantum dot energy level diagram", "石墨烯量子点能隙随尺寸变化曲线": "Graphene quantum dot energy gap versus size curve", `;
+if (!html.includes('"电子相关能对比图": "Electron correlation energy comparison chart"')) {
+  html = patchOnce(html, "window.QCHEM_I18N_EN = {", `window.QCHEM_I18N_EN = {${CANVAS_LABEL_I18N}`, "QCHEM_I18N_EN canvas label additions");
+}
 
 // 2. WCAG 2.2 SC 1.4.3 (Contrast Minimum): raise --faint contrast on #151b24 from 3.06:1 to >= 5.3:1.
 html = patchOnce(
@@ -239,6 +243,31 @@ html = patchOnce(
   `<div><canvas class="chart" id="siCv" tabindex="0" role="img" aria-label="硅纳米团簇 3D 视图（方向键旋转，R 重置）" style="cursor:grab;touch-action:none"></canvas>${rotBarHtml("siCv")}</div>`,
   "#siCv controls",
 );
+
+// 6b. WCAG 2.2 SC 1.1.1 & SC 4.1.2 (ARIA6, G94, ARIA14, G108): role="img" and aria-label on all 18 2D chart/diagram canvases.
+const CANVAS_LABELS: [string, string, string][] = [
+  ['<canvas class="chart" id="corrChart"></canvas>', '<canvas class="chart" id="corrChart" role="img" aria-label="电子相关能对比图"></canvas>', "#corrChart label"],
+  ['<canvas class="chart" id="tdChart"></canvas>', '<canvas class="chart" id="tdChart" role="img" aria-label="激发态吸收光谱"></canvas>', "#tdChart label"],
+  ['<canvas class="chart" id="optChart"></canvas>', '<canvas class="chart" id="optChart" role="img" aria-label="几何优化收敛曲线"></canvas>', "#optChart label"],
+  ['<canvas class="chart" id="irChart"></canvas>', '<canvas class="chart" id="irChart" role="img" aria-label="红外光谱图"></canvas>', "#irChart label"],
+  ['<canvas id="plot"></canvas>', '<canvas id="plot" role="img" aria-label="轨道与电子密度切面图"></canvas>', "#plot label"],
+  ['<canvas id="cbar" width="300" height="10"></canvas>', '<canvas id="cbar" width="300" height="10" role="img" aria-label="切面图色标"></canvas>', "#cbar label"],
+  ['<canvas id="levels"></canvas>', '<canvas id="levels" role="img" aria-label="分子轨道能级图"></canvas>', "#levels label"],
+  ['<canvas id="conv"></canvas>', '<canvas id="conv" role="img" aria-label="SCF 收敛曲线"></canvas>', "#conv label"],
+  ['<canvas class="chart" id="qVChart"></canvas>', '<canvas class="chart" id="qVChart" role="img" aria-label="VQE 收敛曲线"></canvas>', "#qVChart label"],
+  ['<canvas class="chart" id="qPChart"></canvas>', '<canvas class="chart" id="qPChart" role="img" aria-label="量子相位估计概率分布图"></canvas>', "#qPChart label"],
+  ['<canvas class="chart" id="pChart"></canvas>', '<canvas class="chart" id="pChart" role="img" aria-label="双原子分子势能曲线图"></canvas>', "#pChart label"],
+  ['<canvas class="chart" id="pErrChart"></canvas>', '<canvas class="chart" id="pErrChart" role="img" aria-label="相对 FCI 的能量误差曲线"></canvas>', "#pErrChart label"],
+  ['<canvas class="chart" id="qdBand"></canvas>', '<canvas class="chart" id="qdBand" role="img" aria-label="量子点能带排列与 1S 包络函数图"></canvas>', "#qdBand label"],
+  ['<canvas class="chart" id="qdSize"></canvas>', '<canvas class="chart" id="qdSize" role="img" aria-label="第一激子能随核直径变化曲线"></canvas>', "#qdSize label"],
+  ['<canvas class="chart" id="yuChart"></canvas>', '<canvas class="chart" id="yuChart" role="img" aria-label="吸收峰波长与核直径经验曲线"></canvas>', "#yuChart label"],
+  ['<canvas class="chart" id="gqMol"></canvas>', '<canvas class="chart" id="gqMol" role="img" aria-label="石墨烯量子点结构与轨道波函数图"></canvas>', "#gqMol label"],
+  ['<canvas class="chart" id="gqLev"></canvas>', '<canvas class="chart" id="gqLev" role="img" aria-label="石墨烯量子点能级图"></canvas>', "#gqLev label"],
+  ['<canvas class="chart" id="gqGap" style="margin-top:10px"></canvas>', '<canvas class="chart" id="gqGap" role="img" aria-label="石墨烯量子点能隙随尺寸变化曲线" style="margin-top:10px"></canvas>', "#gqGap label"],
+];
+for (const [from, to, label] of CANVAS_LABELS) {
+  html = patchOnce(html, from, to, label);
+}
 
 // 7. WCAG 2.2 SC 2.1.1 / G202: render native <button class="mo-sel" aria-pressed> inside renderMOTable() and sync aria-pressed in selectMO().
 html = patchOnce(
@@ -784,6 +813,24 @@ const REQUIRED_MARKERS = [
   'data-rot-target="mol3d"',
   'data-rot-target="modeCv"',
   'data-rot-target="siCv"',
+  'id="corrChart" role="img" aria-label="电子相关能对比图"',
+  'id="tdChart" role="img" aria-label="激发态吸收光谱"',
+  'id="optChart" role="img" aria-label="几何优化收敛曲线"',
+  'id="irChart" role="img" aria-label="红外光谱图"',
+  'id="plot" role="img" aria-label="轨道与电子密度切面图"',
+  'id="cbar" width="300" height="10" role="img" aria-label="切面图色标"',
+  'id="levels" role="img" aria-label="分子轨道能级图"',
+  'id="conv" role="img" aria-label="SCF 收敛曲线"',
+  'id="qVChart" role="img" aria-label="VQE 收敛曲线"',
+  'id="qPChart" role="img" aria-label="量子相位估计概率分布图"',
+  'id="pChart" role="img" aria-label="双原子分子势能曲线图"',
+  'id="pErrChart" role="img" aria-label="相对 FCI 的能量误差曲线"',
+  'id="qdBand" role="img" aria-label="量子点能带排列与 1S 包络函数图"',
+  'id="qdSize" role="img" aria-label="第一激子能随核直径变化曲线"',
+  'id="yuChart" role="img" aria-label="吸收峰波长与核直径经验曲线"',
+  'id="gqMol" role="img" aria-label="石墨烯量子点结构与轨道波函数图"',
+  'id="gqLev" role="img" aria-label="石墨烯量子点能级图"',
+  'id="gqGap" role="img" aria-label="石墨烯量子点能隙随尺寸变化曲线"',
   'window.MolAstriaWidgets?.motionControl',
   'redrawModeStatic()',
   "--faint:#8592a6;",

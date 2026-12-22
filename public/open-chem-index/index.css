@@ -14,7 +14,7 @@ body { margin: 0; background: var(--paper); color: var(--ink); font: 1rem/1.55 v
 #oci :focus-visible { outline: 3px solid var(--gold); outline-offset: 3px }
 .toolbar, .views, #pages { display: flex; align-items: center; gap: .4rem; flex-wrap: wrap }
 .toolbar { justify-content: space-between }
-#oci button { border: 1px solid var(--line-strong); border-radius: .4rem; padding: .45rem .75rem; background: var(--surface); cursor: pointer; font-size: .85rem }
+#oci button { border: 1px solid var(--control-border); border-radius: .4rem; padding: .45rem .75rem; background: var(--surface); cursor: pointer; font-size: .85rem }
 #oci button[aria-pressed=true] { background: var(--accent); border-color: var(--accent); color: var(--accent-ink) }
 #oci button:disabled { opacity: .55; cursor: default }
 #oci #reset { border: 0; text-decoration: underline; background: transparent }

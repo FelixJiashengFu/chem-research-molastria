@@ -17,11 +17,13 @@
   const labels = {tutorial:'深度教程',qa:'论坛帖',discipline:'学科频道',tool:'平台工具',software:'软件官网',archive:'邮件归档',resource:'资源索引',job:'学术招聘',conference:'学术会议',announcement:'公告',preprint:'预印本',paper:'期刊论文',repo:'开源仓库',database:'数据库'};
   const icons = {tutorial:en?'T':'文',qa:en?'Q':'问',preprint:'P',paper:'P',repo:'⌘',software:'⌘',database:'◈',resource:'▦'};
   if (!fullAtStart && !boot) { $('result-count').textContent='未能载入目录，请确认已完整解压，保留所有网页文件后重新打开。'; return; }
+  const titleCollator=new Intl.Collator('zh-CN');
   let fullLoaded = Boolean(fullAtStart);
   let meta = fullAtStart || boot;
   let sources = new Map(meta.sources.map(s => [s.id,s]));
   let items = fullAtStart ? fullAtStart.items : boot.initialItems;
-  let searchableCache = null;
+  let searchableCache=null, itemsById=null, matchCache=null;
+  const getItemById=id=>(itemsById||(itemsById=new Map(items.map(x=>[x.id,x])))).get(id);
   const getSearchable = i => {
     if (!searchableCache) {
       searchableCache = new WeakMap();
@@ -43,7 +45,7 @@
     meta = fullData;
     sources = new Map(fullData.sources.map(s => [s.id, s]));
     items = fullData.items;
-    searchableCache = null;
+    searchableCache = itemsById = matchCache = null;
   }
   function ensureFullCatalog() {
     if (fullLoaded) return Promise.resolve(window.CHEMRESEARCH_DATA);
@@ -67,9 +69,9 @@
   const needsFull = () => Boolean(state.q || state.collection || state.source || state.type || state.sort !== 'relevance' || state.shown > 24);
   // Favourites live in two stores, both kept in their original format: this page's 'chemresearch-saved' (merged item ids)
   // and the database page's 'chemdb-atlas-saved' (atlas resource numbers). An item counts as saved if either store has it.
-  let saved = new Set(), atlasSaved = new Set(), persistent = true, lastFocus = null, toastTimer;
+  let saved = new Set(), atlasSaved = new Set(), savedRevision = 0, persistent = true, lastFocus = null, toastTimer;
   const readList = (key, ok) => { try { const value=JSON.parse(localStorage.getItem(key)||'[]'); return new Set(Array.isArray(value)?value.filter(ok):[]); } catch { persistent=false; return new Set(); } };
-  const loadSaved = () => { saved=readList('chemresearch-saved',x=>typeof x==='string'); atlasSaved=readList('chemdb-atlas-saved',Number.isInteger); };
+  const loadSaved = () => { saved=readList('chemresearch-saved',x=>typeof x==='string'); atlasSaved=readList('chemdb-atlas-saved',Number.isInteger); savedRevision+=1; };
   loadSaved();
   const atlasNums = i => i.atlasRecords ? i.atlasRecords.map(r=>r.number) : (i.atlasNumbers||[]);
   // shortcut: an atlas number with no merged item (merged-data.js not yet rebuilt after content.js grew) is not shown here; it reappears once maintenance/ regenerates the merged data.
@@ -114,6 +116,9 @@
     }
   };
   function matches() {
+    const rev=state.collection==='saved'?savedRevision:0;
+    if(matchCache&&matchCache.items===items&&matchCache.q===state.q&&matchCache.collection===state.collection&&matchCache.source===state.source&&matchCache.type===state.type&&matchCache.sort===state.sort&&matchCache.rev===rev){fuzzy=matchCache.fuzzy;return matchCache.list;}
+    const saveCache=list=>(matchCache={items,q:state.q,collection:state.collection,source:state.source,type:state.type,sort:state.sort,rev,fuzzy,list},list);
     const T=window.MolAstriaTerms, terms=T?T.tokens(state.q):state.q.toLocaleLowerCase().split(/\s+/).filter(Boolean);
     const found=(text,t)=>T?T.matchesToken(text,t):text.includes(t);
     const scope=i=>(!state.source||i.sourceIds.includes(state.source)) && (!state.type||i.type===state.type) && (!state.collection||(state.collection==='saved'?isSaved(i):i.origins.includes(state.collection)));
@@ -122,14 +127,13 @@
     if(!result.length&&terms.length){
       const gs=grams(state.q.toLocaleLowerCase()), groups=T?T.groupsIn(state.q):[], need=groups.length?2:Math.max(2,Math.ceil(gs.length*0.3));
       const ranked=items.filter(scope).map(i=>{const sText=getSearchable(i),t=i.title.toLocaleLowerCase();let hit=0,s=0;for(const g of gs){if(sText.includes(g)){hit++;s+=(t.includes(g)?4:1)*(g.length>=3?1.5:1);}}for(const g of groups){if(g.some(x=>T.has(sText,x))){hit+=2;s+=g.some(x=>T.has(t,x))?6:2;}}return {i,hit,s};}).filter(x=>x.hit>=need).sort((a,b)=>b.s-a.s);
-      if(ranked.length){fuzzy=true;result=ranked.map(x=>x.i);if(state.sort==='relevance')return result;}
+      if(ranked.length){fuzzy=true;result=ranked.map(x=>x.i);if(state.sort==='relevance')return saveCache(result);}
     }
-    const score=i=>terms.reduce((sum,t)=>sum+(found(i.title.toLocaleLowerCase(),t)?5:0)+(i.atlasRecords?.some(r=>r.name.toLocaleLowerCase().includes(t))?3:0),0);
-    if(state.sort==='date')result.sort((a,b)=>String(b.date||'').localeCompare(String(a.date||'')));
-    else if(state.sort==='title')result.sort((a,b)=>a.title.localeCompare(b.title,'zh-CN'));
-    else if(terms.length)result.sort((a,b)=>score(b)-score(a));
+    if(state.sort==='date')result.sort((a,b)=>{const da=String(a.date||''),db=String(b.date||'');return da<db?1:da>db?-1:0;});
+    else if(state.sort==='title')result.sort((a,b)=>titleCollator.compare(a.title,b.title));
+    else if(terms.length)result=result.map(item=>{const tl=item.title.toLocaleLowerCase(),an=item.atlasRecords?.length?item.atlasRecords.map(r=>String(r.name||'').toLocaleLowerCase()):null;let s=0;for(const t of terms){if(found(tl,t))s+=5;if(an&&an.some(n=>n.includes(t)))s+=3;}return {item,s};}).sort((a,b)=>b.s-a.s).map(x=>x.item);
     else result.sort((a,b)=>Number(b.origins.includes('atlas'))-Number(a.origins.includes('atlas')));
-    return result;
+    return saveCache(result);
   }
   function syncURL() {
     const p=new URLSearchParams(location.search); for(const k of ['q','collection','source','type'])if(state[k])p.set(k,state[k]);else p.delete(k);
@@ -170,12 +174,11 @@
       key: 'home-intro-status',
     });
   }
+  const updatePagination=(total,announce)=>{$('more').hidden=total<=state.shown;const txt=total?`已显示 ${format(Math.min(state.shown,total))} / ${format(total)} 条`:'';$('page-count').textContent=txt;if(announce&&txt)window.MolAstriaWidgets?.announce(txt,{politeness:'polite'});};
   function render() {
     const inSaved = state.collection === 'saved';
     if (!fullLoaded) {
-      const savedN = countSaved();
-      $('saved-count').textContent = `收藏 ${savedN}`;
-      $('fav-count').textContent = format(savedN); $('fav-open').dataset.count = savedN;
+      updateSavedCounters();
       if (inSaved && !saved.size && !atlasSaved.size) {
         hideCatalogState();
         $('result-count').textContent = '收藏夹里有 0 条资源';
@@ -228,13 +231,7 @@
       $('empty').hidden = !!total; $('empty-saved').hidden = true; $('search-next').hidden = true;
       $('next-network').href = 'hub/network.html?q=';
       $('next-radar').href = 'radar/index.html?q=';
-      $('more').hidden = total <= state.shown;
-      const bootPageText = total ? `已显示 ${format(Math.min(state.shown, total))} / ${format(total)} 条` : '';
-      $('page-count').textContent = bootPageText;
-      if (announcePageCount) {
-        announcePageCount = false;
-        if (bootPageText) window.MolAstriaWidgets?.announce(bootPageText, { politeness: 'polite' });
-      }
+      updatePagination(total, announcePageCount); announcePageCount = false;
       updateIntroStatus('ready', total);
       web?.update('', total);
       syncURL();
@@ -244,23 +241,15 @@
       return;
     }
     hideCatalogState();
-    const list=matches(), limit=list.slice(0,state.shown), savedN=countSaved();
+    const list=matches(), limit=list.slice(0,state.shown), savedN=updateSavedCounters();
     $('result-count').textContent=fuzzy?`没有逐字匹配的结果，按相关度列出 ${format(list.length)} 条近似资源`:inSaved&&!state.q?`收藏夹里有 ${format(list.length)} 条资源`:`找到 ${format(list.length)} 条资源${state.q?' · 多个关键词同时匹配':''}`;
-    $('saved-count').textContent=`收藏 ${savedN}`;
-    $('fav-count').textContent=format(savedN);$('fav-open').dataset.count=savedN;
     $('results').innerHTML=limit.map(rowHTML).join('');
     const noSaved=inSaved&&!savedN;
     $('empty').hidden=!!list.length||noSaved;$('empty-saved').hidden=!noSaved;
     $('search-next').hidden=!state.q||list.length>=5;
     $('next-network').href='hub/network.html?q='+encodeURIComponent(state.q);
     $('next-radar').href='radar/index.html?q='+encodeURIComponent(state.q);
-    $('more').hidden=list.length<=state.shown;
-    const pageCountText=list.length?`已显示 ${format(Math.min(state.shown,list.length))} / ${format(list.length)} 条`:'';
-    $('page-count').textContent=pageCountText;
-    if(announcePageCount){
-      announcePageCount=false;
-      if(pageCountText)window.MolAstriaWidgets?.announce(pageCountText,{politeness:'polite'});
-    }
+    updatePagination(list.length,announcePageCount);announcePageCount=false;
     updateIntroStatus(fuzzy ? 'fuzzy' : 'ready', list.length);
     web?.update(state.q,fuzzy?0:list.length);
     syncURL();
@@ -276,14 +265,27 @@
     if (fullLoaded) return;
     ensureFullCatalog().then(() => { if (needsFull() || saved.size || atlasSaved.size) render(); }).catch(() => { if (needsFull()) render(); });
   }
+  const updateSavedCounters=()=>{const n=countSaved();$('saved-count').textContent=`收藏 ${n}`;$('fav-count').textContent=format(n);$('fav-open').dataset.count=n;return n;};
+  function syncSavedButtons() {
+    const r=$('results'), btns=typeof r?.querySelectorAll==='function'?r.querySelectorAll('[data-save]'):document.querySelectorAll('#results [data-save]');
+    for(const b of btns){
+      const item=getItemById(b.dataset?.save??b.getAttribute?.('data-save'));if(!item)continue;
+      const on=isSaved(item);
+      b.setAttribute('aria-pressed',String(on));
+      b.setAttribute('aria-label',`${en?(on?'Remove from saved':'Save'):(on?'取消收藏':'收藏')} ${item.title}`);
+      const sp=typeof b.querySelector==='function'?b.querySelector('span'):null;
+      if(sp)sp.textContent=on?'★':'☆';else b.innerHTML=`<span aria-hidden="true">${on?'★':'☆'}</span>`;
+    }
+  }
   // A database resource is saved in both stores, so the database page's 收藏夹 filter lists it too; removing it clears both.
   function toggleSaved(id) {
     if(persistent)loadSaved(); // the database page or another tab may have changed the stores since this page read them
-    const i=items.find(x=>x.id===id);if(!i)return;
+    const i=getItemById(id);if(!i)return;
     const on=!isSaved(i), nums=atlasNums(i);
     if(on){saved.add(id);nums.forEach(n=>atlasSaved.add(n));}else{saved.delete(id);nums.forEach(n=>atlasSaved.delete(n));}
+    savedRevision+=1;
     try{localStorage.setItem('chemresearch-saved',JSON.stringify([...saved]));if(nums.length)localStorage.setItem('chemdb-atlas-saved',JSON.stringify([...atlasSaved]));}catch{persistent=false;}
-    render();
+    if(state.collection==='saved')render();else{updateSavedCounters();syncSavedButtons();}
     // In the 收藏夹 view the removed row is gone: keep the keyboard on the list instead of dropping focus to the page.
     (document.querySelector(`[data-save="${id}"]`)||$('results').querySelector('[data-save]')||$('saved-browse'))?.focus();
     toast(on?(persistent?'已收藏，保存在当前浏览器':'已收藏，本次访问期间有效'):'已取消收藏');
@@ -324,7 +326,7 @@
       });
       return;
     }
-    const i=items.find(x=>x.id===id);if(!i)return;
+    const i=getItemById(id);if(!i)return;
     lastFocus=focusEl||document.activeElement;
     const atlas=i.atlasRecords||[];
     const sourceRecords=i.sourceRecords?.length?i.sourceRecords:(i.origins?.includes('hub')?[i]:[]);
@@ -381,7 +383,13 @@
   if(introQ){introQ.value=state.q;introQ.addEventListener('focus',prefetchFull);introQ.addEventListener('input',()=>{$('search').value=introQ.value;later(introQ.value,{clearFilters:true});});$('intro-search').addEventListener('submit',e=>{e.preventDefault();$('search').value=introQ.value;runSearch(introQ.value,{now:true,clearFilters:true});introQ.blur();scrollCatalog();});}
   if(introStatus){introStatus.addEventListener('click',()=>{const q=introQ?introQ.value:$('search').value;$('search').value=q;if(introQ)introQ.value=q;runSearch(q,{now:true,clearFilters:true});introQ?.blur();scrollCatalog();});}
   $('next-ai').onclick=()=>window.ChemHub?.loadAI().then(ai=>ai.openDrawer({mode:'free',question:state.q})).catch(e=>alert(e.message));
-  $('reset').onclick=reset;$('empty-reset').onclick=reset;$('saved-browse').onclick=reset;if($('catalog-retry'))$('catalog-retry').onclick=()=>loadAndRender();if($('catalog-reset'))$('catalog-reset').onclick=reset;$('more').onclick=()=>{state.shown+=24;announcePageCount=true;if(!fullLoaded)loadAndRender();else render();};
+  $('reset').onclick=reset;$('empty-reset').onclick=reset;$('saved-browse').onclick=reset;if($('catalog-retry'))$('catalog-retry').onclick=()=>loadAndRender();if($('catalog-reset'))$('catalog-reset').onclick=reset;$('more').onclick=()=>{
+    if(!fullLoaded){state.shown+=24;announcePageCount=true;loadAndRender();return;}
+    const prev=state.shown;state.shown+=24;
+    const list=matches(), next=list.slice(prev,state.shown);
+    if(next.length){const html=next.map(rowHTML).join(''), r=$('results');if(typeof r.insertAdjacentHTML==='function')r.insertAdjacentHTML('beforeend',html);else r.innerHTML+=html;}
+    updatePagination(list.length,true);
+  };
   // The 收藏夹 button opens this page's saved-items view in place (内容范围 = 收藏夹) with every favourite listed.
   $('fav-open').onclick=()=>{Object.assign(state,{q:'',collection:'saved',source:'',type:'',shown:24});$('search').value='';if($('intro-q'))$('intro-q').value='';for(const k of ['collection','source','type'])$(k).value=state[k];if(!fullLoaded)loadAndRender();else render();document.querySelector('.filterbar').scrollIntoView({block:'start'});};
   // Favourites changed elsewhere (another tab, or the database page before Back restored this page from the cache).

@@ -80,38 +80,57 @@ try {
   if (!html.includes(newCardCss)) {
     throw new Error('exc-functional-history: expected .card overflow-wrap:anywhere rule in index.html; update tools/vendor-exc-history.mjs');
   }
-  // WCAG 2.2 SC 2.5.3 (Label in Name): separate .y and .t spans with a space text node so DOM textContent
-  // matches the spaced aria-label prefix (visual layout is unaffected because .y, .d, .t use position:absolute).
+  // WCAG 2.2 SC 2.5.3 (Label in Name): rely on native button text content for .nd accessible names
+  // without an aria-label override, hide duplicate non-year .y prefixes from AT, and append full
+  // multi-year ranges via a visually hidden .sr-range span.
+  const srOnlyCss = `.sr-only{position:absolute;width:1px;height:1px;padding:0;margin:-1px;overflow:hidden;clip:rect(0,0,0,0);clip-path:inset(50%);white-space:nowrap;border:0}`;
+  if (!html.includes('.sr-only{')) {
+    html = html.replace('</style>', `${srOnlyCss}\n</style>`);
+  }
+  if (!html.includes('.sr-only{')) {
+    throw new Error('exc-functional-history: expected .sr-only rule in index.html; update tools/vendor-exc-history.mjs');
+  }
   const oldBuildNode = `b.innerHTML='<span class="y"></span><span class="d"></span><span class="t"></span>';`;
-  const newBuildNode = `b.innerHTML='<span class="y"></span> <span class="d"></span><span class="t"></span>';`;
+  const prevBuildNode = `b.innerHTML='<span class="y"></span> <span class="d"></span><span class="t"></span>';`;
+  const newBuildNode = `b.innerHTML='<span class="y"></span> <span class="d"></span><span class="t"></span><span class="sr-only sr-range"></span>';`;
   if (html.includes(oldBuildNode)) {
     html = html.replace(oldBuildNode, newBuildNode);
+  } else if (html.includes(prevBuildNode)) {
+    html = html.replace(prevBuildNode, newBuildNode);
   }
-  if (html.includes(oldBuildNode)) {
-    throw new Error('exc-functional-history: unspaced dial node markup still present in build(); update tools/vendor-exc-history.mjs');
+  if (html.includes(oldBuildNode) || html.includes(prevBuildNode)) {
+    throw new Error('exc-functional-history: outdated dial node markup still present in build(); update tools/vendor-exc-history.mjs');
   }
   if (!html.includes(newBuildNode)) {
-    throw new Error('exc-functional-history: expected spaced dial node markup in build(); update tools/vendor-exc-history.mjs');
+    throw new Error('exc-functional-history: expected native-text dial node markup with .sr-range in build(); update tools/vendor-exc-history.mjs');
   }
-  // WCAG 2.2 SC 2.5.3 (Label in Name): ensure each dial node button's aria-label begins with its exact visible text (.y + .t).
   const oldLabels = `  ORDER.forEach(function(id){\n    var n=NODES[id], s=L.sections[id];\n    n.el.querySelector('.y').textContent=firstYear(s.y);\n    n.el.querySelector('.t').textContent=L.ui.short[id]||id;\n    n.el.setAttribute('aria-label',s.y+' '+(L.ui.short[id]||id));\n  });`;
-  const newLabels = `  ORDER.forEach(function(id){\n    var n=NODES[id], s=L.sections[id], fy=firstYear(s.y), sh=L.ui.short[id]||id;\n    n.el.querySelector('.y').textContent=fy;\n    n.el.querySelector('.t').textContent=sh;\n    n.el.setAttribute('aria-label',fy+' '+sh+(s.y&&s.y!==fy?' ('+s.y+')':''));\n  });`;
+  const prevLabels = `  ORDER.forEach(function(id){\n    var n=NODES[id], s=L.sections[id], fy=firstYear(s.y), sh=L.ui.short[id]||id;\n    n.el.querySelector('.y').textContent=fy;\n    n.el.querySelector('.t').textContent=sh;\n    n.el.setAttribute('aria-label',fy+' '+sh+(s.y&&s.y!==fy?' ('+s.y+')':''));\n  });`;
+  const newLabels = `  ORDER.forEach(function(id){\n    var n=NODES[id], s=L.sections[id], fy=firstYear(s.y), sh=L.ui.short[id]||id;\n    var yEl=n.el.querySelector('.y'), tEl=n.el.querySelector('.t'), srEl=n.el.querySelector('.sr-range');\n    var fyLower=String(fy||'').trim().toLowerCase(), shLower=String(sh||'').trim().toLowerCase();\n    var dup=!/^\\d{4}$/.test(fy)&&!!fyLower&&(shLower===fyLower||shLower.indexOf(fyLower)===0);\n    yEl.textContent=dup?fy:(fy+' ');\n    if(dup) yEl.setAttribute('aria-hidden','true'); else yEl.removeAttribute('aria-hidden');\n    tEl.textContent=sh;\n    if(srEl) srEl.textContent=(s.y&&s.y!==fy)?(' ('+s.y+')'):'';\n  });`;
   if (html.includes(oldLabels)) {
     html = html.replace(oldLabels, newLabels);
+  } else if (html.includes(prevLabels)) {
+    html = html.replace(prevLabels, newLabels);
   }
-  if (html.includes("n.el.setAttribute('aria-label',s.y+' '+(L.ui.short[id]||id))")) {
-    throw new Error('exc-functional-history: Label in Name mismatch still present in labels(); update tools/vendor-exc-history.mjs');
+  if (html.includes("n.el.setAttribute('aria-label',")) {
+    throw new Error('exc-functional-history: aria-label override on .nd buttons still present in labels(); update tools/vendor-exc-history.mjs');
   }
-  if (!html.includes("n.el.setAttribute('aria-label',fy+' '+sh")) {
-    throw new Error('exc-functional-history: expected accessible aria-label prefix in labels(); update tools/vendor-exc-history.mjs');
+  if (!html.includes("if(srEl) srEl.textContent=(s.y&&s.y!==fy)?(' ('+s.y+')'):'';")) {
+    throw new Error('exc-functional-history: expected native-text labels() patch with .sr-range in index.html; update tools/vendor-exc-history.mjs');
   }
   // WCAG 2.2 SC 2.1.1 / 2.4.3 / 4.1.2: roving tabindex, Arrow/Home/End navigation, and tabpanel linkage on #tabs.
   html = html
     .replace('<nav class="tabs" id="tabs" role="tablist"></nav>', '<nav class="tabs" id="tabs" role="tablist" aria-label="路线"></nav>')
     .replace('<div class="cardwrap"><article class="card" id="card" aria-live="polite"></article></div>', '<div class="cardwrap"><article class="card" id="card" role="tabpanel" aria-live="polite"></article></div>')
     .replace("t.className='tab';t.dataset.r=r;t.setAttribute('role','tab');", "t.type='button';t.className='tab';t.id='route-tab-'+r;t.dataset.r=r;t.setAttribute('role','tab');t.setAttribute('aria-controls','card');t.setAttribute('tabindex',r===0?'0':'-1');")
-    .replace("  Array.prototype.forEach.call(tabsEl.children,function(t,r){\n    t.querySelector('.n')", "  tabsEl.setAttribute('aria-label',L.ui.routeWord);\n  Array.prototype.forEach.call(tabsEl.children,function(t,r){\n    t.querySelector('.n')")
     .replace("  Array.prototype.forEach.call(tabsEl.children,function(t,r){t.setAttribute('aria-selected',r===n.r?'true':'false');});", "  Array.prototype.forEach.call(tabsEl.children,function(t,r){var on=r===n.r;t.setAttribute('aria-selected',on?'true':'false');t.setAttribute('tabindex',on?'0':'-1');});\n  card.setAttribute('aria-labelledby','route-tab-'+n.r);");
+  if (!html.includes("tabsEl.setAttribute('aria-label',L.ui.routeWord);")) {
+    html = html.replace("  Array.prototype.forEach.call(tabsEl.children,function(t,r){\n    t.querySelector('.n')", "  tabsEl.setAttribute('aria-label',L.ui.routeWord);\n  Array.prototype.forEach.call(tabsEl.children,function(t,r){\n    t.querySelector('.n')");
+  }
+  html = html.replace(
+    "  tabsEl.setAttribute('aria-label',L.ui.routeWord);\n  tabsEl.setAttribute('aria-label',L.ui.routeWord);",
+    "  tabsEl.setAttribute('aria-label',L.ui.routeWord);",
+  );
   if (!html.includes("tabsEl.addEventListener('keydown'")) {
     html = html.replace("document.addEventListener('keydown',function(e){", "tabsEl.addEventListener('keydown',function(e){\n  if(e.altKey||e.ctrlKey||e.metaKey) return;\n  if(['ArrowLeft','ArrowRight','Home','End'].indexOf(e.key)<0) return;\n  var curTab=e.target.closest&&e.target.closest('[role=\"tab\"]');\n  if(!curTab||!tabsEl.contains(curTab)) return;\n  var list=Array.prototype.slice.call(tabsEl.querySelectorAll('[role=\"tab\"]'));\n  var idx=list.indexOf(curTab);\n  if(idx<0||!list.length) return;\n  e.preventDefault();\n  e.stopPropagation();\n  var nextIdx=idx;\n  if(e.key==='ArrowRight') nextIdx=(idx+1)%list.length;\n  else if(e.key==='ArrowLeft') nextIdx=(idx-1+list.length)%list.length;\n  else if(e.key==='Home') nextIdx=0;\n  else if(e.key==='End') nextIdx=list.length-1;\n  var r=Number(list[nextIdx].dataset.r);\n  if(cur&&NODES[cur].r!==r) go(ROUTES[r][0]);\n  list[nextIdx].focus();\n});\ndocument.addEventListener('keydown',function(e){");
   }

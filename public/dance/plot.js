@@ -8,19 +8,67 @@
     return /^[0-9a-f]{6}$/i.test(raw) ? '#' + raw : fallback[index % fallback.length];
   }
 
+  const sizeCache = new WeakMap();
+  const observedCanvases = new WeakSet();
+  function updateCachedSize(canvas, rect) {
+    if (rect && rect.width > 0 && rect.height > 0) {
+      sizeCache.set(canvas, { w: rect.width, h: rect.height });
+    } else {
+      sizeCache.delete(canvas);
+    }
+  }
+  const sizeObserver =
+    typeof ResizeObserver === 'function'
+      ? new ResizeObserver((entries) => {
+          if (!entries) return;
+          for (const entry of entries) {
+            if (entry?.target) updateCachedSize(entry.target, entry.contentRect);
+          }
+        })
+      : null;
+
   function surface(canvas) {
-    const w = canvas.clientWidth,
-      h = canvas.clientHeight,
-      ratio = Math.min(2, devicePixelRatio || 1);
-    if (!w || !h) return null;
-    if (canvas.width !== Math.round(w * ratio) || canvas.height !== Math.round(h * ratio)) {
-      canvas.width = Math.round(w * ratio);
-      canvas.height = Math.round(h * ratio);
+    let cached = sizeCache.get(canvas);
+    let w, h;
+    if (cached && cached.w > 0 && cached.h > 0) {
+      w = cached.w;
+      h = cached.h;
+    } else {
+      if (sizeObserver && !observedCanvases.has(canvas)) {
+        observedCanvases.add(canvas);
+        sizeObserver.observe(canvas);
+      }
+      w = canvas.clientWidth;
+      h = canvas.clientHeight;
+      if (!w || !h) {
+        sizeCache.delete(canvas);
+        return null;
+      }
+      if (sizeObserver) sizeCache.set(canvas, { w, h });
+    }
+    const ratio = Math.min(2, devicePixelRatio || 1);
+    const bw = Math.round(w * ratio);
+    const bh = Math.round(h * ratio);
+    if (canvas.width !== bw || canvas.height !== bh) {
+      canvas.width = bw;
+      canvas.height = bh;
     }
     const g = canvas.getContext('2d');
     g.setTransform(ratio, 0, 0, ratio, 0, 0);
     g.clearRect(0, 0, w, h);
     return { g, w, h };
+  }
+
+  function plotColors(canvas) {
+    if (window.MolAstriaCanvasTheme && typeof window.MolAstriaCanvasTheme.colors === 'function') {
+      return window.MolAstriaCanvasTheme.colors();
+    }
+    const style = getComputedStyle(canvas);
+    return {
+      muted: style.getPropertyValue('--muted'),
+      line: style.getPropertyValue('--line'),
+      accent: style.getPropertyValue('--accent-text'),
+    };
   }
 
   function viewer(canvas, opts = {}) {
@@ -401,7 +449,16 @@
       }
       syncStatus();
     }
-    new ResizeObserver(scheduleDraw).observe(canvas);
+    new ResizeObserver((entries) => {
+      if (entries && entries.length) {
+        for (const entry of entries) {
+          if (entry?.target === canvas) updateCachedSize(canvas, entry.contentRect);
+        }
+      } else {
+        sizeCache.delete(canvas);
+      }
+      scheduleDraw();
+    }).observe(canvas);
     return {
       reset,
       localize,
@@ -425,21 +482,26 @@
       return;
     }
     const { w, h, g } = ctx;
-    const style = getComputedStyle(canvas);
+    const colors = plotColors(canvas);
     g.font = '12px ui-monospace,monospace';
-    g.fillStyle = style.getPropertyValue('--muted');
-    if (!values.length) {
+    g.fillStyle = colors.muted;
+    const n = values.length;
+    if (!n) {
       g.fillText('—', 10, h / 2);
       canvas.setAttribute('aria-label', prefix + ' · —');
       return;
     }
-    const ys = values.map((p) => p[1]),
-      min = Math.min(...ys),
-      max = Math.max(...ys);
+    let min = values[0][1];
+    let max = min;
+    for (let i = 1; i < n; i++) {
+      const v = values[i][1];
+      if (v < min) min = v;
+      if (v > max) max = v;
+    }
     const x0 = values[0][0],
-      x1 = values[values.length - 1][0];
+      x1 = values[n - 1][0];
     const fmt = (x) => Number(x.toPrecision(4)).toString();
-    g.strokeStyle = style.getPropertyValue('--line');
+    g.strokeStyle = colors.line;
     for (let i = 0; i <= 2; i++) {
       const y = 12 + ((h - 40) * i) / 2;
       g.beginPath();
@@ -452,13 +514,87 @@
     g.textAlign = 'right';
     g.fillText(fmt(x1), w - 6, h - 5);
     g.textAlign = 'left';
-    g.strokeStyle = g.fillStyle = style.getPropertyValue('--accent-text');
+    g.strokeStyle = g.fillStyle = colors.accent;
     g.lineWidth = 2;
     g.beginPath();
+    const plotW = w - 82;
+    const plotH = h - 40;
+    const xSpan = x1 - x0 || 1;
+    const ySpan = max - min;
+    const maxCols = Math.max(1, Math.floor(plotW));
     let x, y;
-    for (const [t, v] of values) {
-      x = 76 + ((w - 82) * (t - x0)) / (x1 - x0 || 1);
-      y = 12 + (h - 40) * (max === min ? 0.5 : (max - v) / (max - min));
+    if (n <= maxCols) {
+      for (let i = 0; i < n; i++) {
+        const p = values[i];
+        x = 76 + (plotW * (p[0] - x0)) / xSpan;
+        y = 12 + plotH * (ySpan === 0 ? 0.5 : (max - p[1]) / ySpan);
+        g.lineTo(x, y);
+      }
+    } else {
+      const first = values[0];
+      x = 76 + (plotW * (first[0] - x0)) / xSpan;
+      y = 12 + plotH * (ySpan === 0 ? 0.5 : (max - first[1]) / ySpan);
+      g.moveTo(x, y);
+      let hasCol = false;
+      let curCol = 0;
+      let minY = 0,
+        maxY = 0,
+        minX = 0,
+        maxX = 0,
+        minIdx = 0,
+        maxIdx = 0;
+      for (let i = 1; i < n - 1; i++) {
+        const p = values[i];
+        const px = 76 + (plotW * (p[0] - x0)) / xSpan;
+        const py = 12 + plotH * (ySpan === 0 ? 0.5 : (max - p[1]) / ySpan);
+        const col = Math.floor(px);
+        if (!hasCol) {
+          hasCol = true;
+          curCol = col;
+          minY = maxY = py;
+          minX = maxX = px;
+          minIdx = maxIdx = i;
+        } else if (col === curCol) {
+          if (py < minY) {
+            minY = py;
+            minX = px;
+            minIdx = i;
+          }
+          if (py > maxY) {
+            maxY = py;
+            maxX = px;
+            maxIdx = i;
+          }
+        } else {
+          if (minY === maxY) {
+            g.lineTo(minX, minY);
+          } else if (minIdx < maxIdx) {
+            g.lineTo(minX, minY);
+            g.lineTo(maxX, maxY);
+          } else {
+            g.lineTo(maxX, maxY);
+            g.lineTo(minX, minY);
+          }
+          curCol = col;
+          minY = maxY = py;
+          minX = maxX = px;
+          minIdx = maxIdx = i;
+        }
+      }
+      if (hasCol) {
+        if (minY === maxY) {
+          g.lineTo(minX, minY);
+        } else if (minIdx < maxIdx) {
+          g.lineTo(minX, minY);
+          g.lineTo(maxX, maxY);
+        } else {
+          g.lineTo(maxX, maxY);
+          g.lineTo(minX, minY);
+        }
+      }
+      const last = values[n - 1];
+      x = 76 + (plotW * (last[0] - x0)) / xSpan;
+      y = 12 + plotH * (ySpan === 0 ? 0.5 : (max - last[1]) / ySpan);
       g.lineTo(x, y);
     }
     g.stroke();
