@@ -610,31 +610,23 @@
   // ── 跑一遍 ──────────────────────────────────────────────────────────────
   const clone = (v) => JSON.parse(JSON.stringify(v));
   const sleep = (ms, signal) => new Promise((resolve, reject) => { const t = setTimeout(resolve, ms); signal?.addEventListener('abort', () => { clearTimeout(t); reject(Object.assign(new Error('aborted'), { name: 'AbortError' })); }); });
+  const pubchemCache = X.createPubChemCache();
   async function lookupNames(result, signal) {
-    const want = new Map();
+    const names = [];
     const need = (o) => o && !o.smiles && (o.name || o.text) && !/^(?:\d|[a-z]?\d+[a-z]?$)/i.test(o.name || '');
     for (const rx of result.reactions) {
-      for (const c of rx.conditions) if (need(c) && ['catalyst', 'ligand', 'reagent', 'base', 'acid', 'oxidant', 'reductant', 'additive', 'solvent'].includes(c.role)) want.set(c.name || c.text, null);
-      for (const m of [...rx.reactants, ...rx.products]) if (!m.smiles && m.name) want.set(m.name, null);
+      for (const c of rx.conditions) if (need(c) && ['catalyst', 'ligand', 'reagent', 'base', 'acid', 'oxidant', 'reductant', 'additive', 'solvent'].includes(c.role)) names.push(c.name || c.text);
+      for (const m of [...rx.reactants, ...rx.products]) if (!m.smiles && m.name) names.push(m.name);
     }
-    for (const m of result.molecules) if (!m.smiles && m.name) want.set(m.name, null);
-    let n = 0;
-    for (const name of [...want.keys()].slice(0, MAX_LOOKUPS)) {
-      if (signal.aborted) break;
-      try {
-        const r = await fetch(X.pubchemNameUrl(name), { signal });
-        const j = await r.json().catch(() => null);
-        const hit = r.ok ? X.pubchemName(j) : null;
-        if (hit) { want.set(name, hit); n++; }
-      } catch (e) { if (e.name === 'AbortError') throw e; }
-    }
-    const fill = (o, key) => { const hit = want.get(key); if (hit && !o.smiles) { o.smiles = hit.smiles; o.from = `PubChem CID ${hit.cid}`; } };
+    for (const m of result.molecules) if (!m.smiles && m.name) names.push(m.name);
+    const got = await X.lookupPubChemNames(names, { fetch, signal, cache: pubchemCache, maxLookups: MAX_LOOKUPS });
+    const fill = (o, key) => { const hit = got.hits.get(X.pubchemKey(key)); if (hit && !o.smiles) { o.smiles = hit.smiles; o.from = `PubChem CID ${hit.cid}`; } };
     for (const rx of result.reactions) {
       for (const c of rx.conditions) if (c.name || c.text) fill(c, c.name || c.text);
       for (const m of [...rx.reactants, ...rx.products]) if (m.name) fill(m, m.name);
     }
     for (const m of result.molecules) if (m.name) fill(m, m.name);
-    return { asked: Math.min(want.size, MAX_LOOKUPS), found: n };
+    return { asked: got.asked, found: got.found };
   }
 
   async function run(demo) {

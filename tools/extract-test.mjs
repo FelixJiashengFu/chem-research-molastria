@@ -12,7 +12,7 @@ import { spawnSync } from 'node:child_process';
 import vm from 'node:vm';
 
 const ROOT = fileURLToPath(new URL('..', import.meta.url));
-const box = { window: {} };
+const box = { window: {}, setTimeout, clearTimeout };
 vm.runInNewContext(readFileSync(`${ROOT}public/extract/extract-core.js`, 'utf8'), box);
 vm.runInNewContext(readFileSync(`${ROOT}public/extract/extract-demo.js`, 'utf8'), box);
 const X = box.window.MolAstriaExtract;
@@ -378,4 +378,251 @@ test('document.title: English mode sets a clean English title, Chinese mode keep
   const parts = enTitle.split(' · ');
   assert.equal(new Set(parts).size, parts.length, `duplicate title segments: ${enTitle}`);
   assert.equal(runTitle('zh-CN'), staticTitle);
+});
+
+const okPubChem = (cid, smiles, formula = 'C2H6O') => ({
+  ok: true,
+  status: 200,
+  async json() { return { PropertyTable: { Properties: [{ CID: cid, SMILES: smiles, MolecularFormula: formula }] } }; }
+});
+
+test('PubChem lookup pool: 16 requests take four 100 ms rounds with four workers versus sixteen serial rounds', async () => {
+  const names = Array.from({ length: 16 }, (_, i) => `compound-${i + 1}`);
+  // Deliver each wave of mock responses together. Host scheduling delays must not count as network latency.
+  async function measure(concurrency) {
+    const waiting = [];
+    let calls = 0, clock = 0;
+    const batches = [];
+    const fetch = () => new Promise((resolve) => {
+      const cid = 1000 + ++calls;
+      waiting.push(() => resolve(okPubChem(cid, 'CCO')));
+    });
+    const pending = X.lookupPubChemNames(names, { fetch, concurrency, minIntervalMs: 0, now: () => clock });
+    await new Promise((resolve) => setImmediate(resolve));
+    while (waiting.length) {
+      batches.push(waiting.length);
+      clock += 100;
+      for (const deliver of waiting.splice(0)) deliver();
+      await new Promise((resolve) => setImmediate(resolve));
+    }
+    const res = await pending;
+    assert.equal(res.asked, 16);
+    assert.equal(res.found, 16);
+    assert.equal(res.fetched, 16);
+    assert.equal(calls, 16);
+    return { batches, elapsed: clock };
+  }
+
+  const serial = await measure(1);
+  const pool = await measure(4);
+  assert.deepEqual(serial.batches, Array(16).fill(1));
+  assert.deepEqual(pool.batches, [4, 4, 4, 4]);
+  assert.equal(serial.elapsed, 1600);
+  assert.equal(pool.elapsed, 400);
+});
+
+test('PubChem lookup pacing: obeys <= 5 requests/second across concurrent workers (virtual and real timers)', async () => {
+  assert.equal(X.PUBCHEM_LIMITS.concurrency, 4);
+  assert.equal(X.PUBCHEM_LIMITS.minIntervalMs, 200);
+  assert.equal(X.PUBCHEM_LIMITS.maxLookups, 16);
+
+  // Deterministic virtual clock for 16 lookups with 300 ms RTT and default 200 ms pacing
+  let clock = 0;
+  const timers = [];
+  const schedule = (ms, cb) => {
+    const entry = { at: clock + ms, cb, cancelled: false };
+    timers.push(entry);
+    timers.sort((a, b) => a.at - b.at);
+    return entry;
+  };
+  const vSleep = (ms, signal) => new Promise((resolve, reject) => {
+    if (signal?.aborted) { reject(Object.assign(new Error('aborted'), { name: 'AbortError' })); return; }
+    const entry = schedule(ms, () => resolve());
+    signal?.addEventListener?.('abort', () => {
+      entry.cancelled = true;
+      reject(Object.assign(new Error('aborted'), { name: 'AbortError' }));
+    }, { once: true });
+  });
+  const starts = [];
+  let inFlight = 0, maxInFlight = 0;
+  const vFetch = () => new Promise((resolve) => {
+    starts.push(clock);
+    inFlight++;
+    if (inFlight > maxInFlight) maxInFlight = inFlight;
+    schedule(300, () => {
+      inFlight--;
+      resolve(okPubChem(starts.length, 'CCO'));
+    });
+  });
+
+  const names = Array.from({ length: 16 }, (_, i) => `paced-${i + 1}`);
+  const pending = X.lookupPubChemNames(names, { fetch: vFetch, now: () => clock, sleep: vSleep });
+  await new Promise((r) => setImmediate(r));
+  while (timers.length) {
+    const next = timers.shift();
+    if (next.cancelled) continue;
+    clock = next.at;
+    next.cb();
+    await new Promise((r) => setImmediate(r));
+  }
+  const res = await pending;
+  assert.equal(res.asked, 16);
+  assert.equal(res.found, 16);
+  assert.ok(maxInFlight <= 4 && maxInFlight >= 2, `expected bounded concurrency 2..4, got ${maxInFlight}`);
+  for (let i = 1; i < starts.length; i++) {
+    assert.ok(starts[i] - starts[i - 1] >= 200, `gap ${i}: ${starts[i] - starts[i - 1]} ms < 200 ms`);
+  }
+  for (let i = 0; i < starts.length; i++) {
+    const inWindow = starts.filter((t) => t >= starts[i] && t < starts[i] + 1000).length;
+    assert.ok(inWindow <= 5, `sliding 1s window starting at ${starts[i]} ms had ${inWindow} requests (> 5)`);
+  }
+
+  // Real-timer check for 4 requests at default 200 ms pacing
+  const realStarts = [];
+  const realFetch = () => {
+    realStarts.push(performance.now());
+    return Promise.resolve(okPubChem(realStarts.length, 'CCO'));
+  };
+  await X.lookupPubChemNames(['a', 'b', 'c', 'd'], { fetch: realFetch });
+  assert.equal(realStarts.length, 4);
+  assert.ok(realStarts[3] - realStarts[0] >= 550, `expected >= 550 ms across 4 paced starts, got ${(realStarts[3] - realStarts[0]).toFixed(1)} ms`);
+});
+
+test('PubChem lookup deduplication, session cache, error retry, and LRU eviction', async () => {
+  // Deduplication before slicing to MAX_LOOKUPS (16)
+  const dupNames = [
+    'Ethanol', ' ethanol ', 'ETHANOL',
+    'Acetone', 'ACETONE',
+    ...Array.from({ length: 12 }, (_, i) => `unique-${i + 1}`),
+    'unique-1', '  UNIQUE-2  '
+  ];
+  let dedupCalls = 0;
+  const dedupRes = await X.lookupPubChemNames(dupNames, {
+    fetch: async () => { dedupCalls++; return okPubChem(dedupCalls, 'CCO'); },
+    minIntervalMs: 0
+  });
+  assert.equal(dedupRes.asked, 14);
+  assert.equal(dedupRes.fetched, 14);
+  assert.equal(dedupCalls, 14);
+
+  // Slicing to MAX_LOOKUPS (16) when > 16 unique names exist
+  let sliceCalls = 0;
+  const sliceRes = await X.lookupPubChemNames(Array.from({ length: 20 }, (_, i) => `mol-${i}`), {
+    fetch: async () => { sliceCalls++; return okPubChem(sliceCalls, 'CCO'); },
+    minIntervalMs: 0
+  });
+  assert.equal(sliceRes.asked, 16);
+  assert.equal(sliceRes.fetched, 16);
+  assert.equal(sliceCalls, 16);
+
+  // Caching hits & 404s; never caching 429, 500, 503, or network errors
+  const cache = X.createPubChemCache();
+  const seen = [];
+  let attempt = 1;
+  const flakyFetch = async (url) => {
+    const u = new URL(url);
+    assert.equal(u.hostname, 'pubchem.ncbi.nlm.nih.gov');
+    const name = decodeURIComponent(u.pathname.split('/compound/name/')[1].split('/')[0]).toLowerCase();
+    seen.push(name);
+    if (name === 'ethanol') return okPubChem(702, 'CCO', 'C2H6O');
+    if (name === 'not-found') return { ok: false, status: 404, async json() { return { Fault: { Code: 'PUGREST.NotFound' } }; } };
+    if (attempt === 1) {
+      if (name === 'rate-429') return { ok: false, status: 429, async json() { return null; } };
+      if (name === 'err-500') return { ok: false, status: 500, async json() { return null; } };
+      if (name === 'err-503') return { ok: false, status: 503, async json() { return null; } };
+      if (name === 'net-fail') throw new TypeError('network down');
+    }
+    return okPubChem(900 + seen.length, 'CCC', 'C3H8');
+  };
+
+  const batch1 = ['Ethanol', 'not-found', 'rate-429', 'err-500', 'err-503', 'net-fail'];
+  const r1 = await X.lookupPubChemNames(batch1, { fetch: flakyFetch, cache, minIntervalMs: 0 });
+  assert.equal(r1.asked, 6);
+  assert.equal(r1.found, 1);
+  assert.equal(r1.cached, 0);
+  assert.equal(r1.fetched, 6);
+  assert.equal(cache.size, 2, 'only hit + 404 cached');
+  assert.equal(cache.get('ETHANOL').cid, 702);
+  assert.equal(cache.get('NOT-FOUND'), null);
+
+  // Second run: ethanol & not-found hit cache (0 fetch); transient errors retry and succeed
+  seen.length = 0;
+  attempt = 2;
+  const batch2 = ['  ethanol  ', 'NOT-FOUND', 'rate-429', 'err-500', 'err-503', 'net-fail'];
+  const r2 = await X.lookupPubChemNames(batch2, { fetch: flakyFetch, cache, minIntervalMs: 0 });
+  assert.equal(r2.asked, 6);
+  assert.equal(r2.found, 5);
+  assert.equal(r2.cached, 2);
+  assert.equal(r2.fetched, 4);
+  assert.deepEqual(seen.sort(), ['err-500', 'err-503', 'net-fail', 'rate-429']);
+
+  // Third run: all 6 served from cache with 0 fetch calls
+  seen.length = 0;
+  const r3 = await X.lookupPubChemNames(batch2, { fetch: flakyFetch, cache, minIntervalMs: 0 });
+  assert.equal(r3.asked, 6);
+  assert.equal(r3.found, 5);
+  assert.equal(r3.cached, 6);
+  assert.equal(r3.fetched, 0);
+  assert.equal(seen.length, 0);
+
+  // Bounded LRU eviction
+  const lru = X.createPubChemCache(3);
+  lru.set('A', { cid: 1, smiles: 'C', formula: 'CH4' });
+  lru.set('B', { cid: 2, smiles: 'CC', formula: 'C2H6' });
+  lru.set('C', { cid: 3, smiles: 'CCC', formula: 'C3H8' });
+  assert.equal(lru.get('a').cid, 1, 'touching A marks it most-recently-used');
+  lru.set('D', { cid: 4, smiles: 'CCCC', formula: 'C4H10' });
+  assert.equal(lru.size, 3);
+  assert.equal(lru.has('b'), false, 'B was least-recently-used and evicted');
+  assert.equal(lru.has('a'), true);
+  assert.equal(lru.has('c'), true);
+  assert.equal(lru.has('d'), true);
+});
+
+test('PubChem lookup abort: AbortSignal halts queued lookups immediately and propagates AbortError', async () => {
+  // Already-aborted signal
+  const pre = new AbortController();
+  pre.abort();
+  let preCalls = 0;
+  await assert.rejects(
+    () => X.lookupPubChemNames(['ethanol'], { fetch: async () => { preCalls++; return okPubChem(702, 'CCO'); }, signal: pre.signal }),
+    (e) => e?.name === 'AbortError'
+  );
+  assert.equal(preCalls, 0);
+
+  // Mid-flight abort with active pacing timers and fetches
+  const unhandled = [];
+  const onUnhandled = (err) => unhandled.push(err);
+  process.on('unhandledRejection', onUnhandled);
+  try {
+    const ctl = new AbortController();
+    let calls = 0;
+    const abortFetch = (url, { signal }) => new Promise((resolve, reject) => {
+      calls++;
+      const t = setTimeout(() => resolve(okPubChem(calls, 'CCO')), 500);
+      signal.addEventListener('abort', () => {
+        clearTimeout(t);
+        reject(Object.assign(new Error('aborted'), { name: 'AbortError' }));
+      }, { once: true });
+    });
+    const names = Array.from({ length: 16 }, (_, i) => `abort-mol-${i + 1}`);
+    const p = X.lookupPubChemNames(names, { fetch: abortFetch, signal: ctl.signal, concurrency: 4, minIntervalMs: 200 });
+    setTimeout(() => ctl.abort(), 60);
+    await assert.rejects(() => p, (e) => e?.name === 'AbortError');
+    await new Promise((r) => setTimeout(r, 80));
+    assert.ok(calls < 4, `expected abort to halt queued lookups early, got ${calls} fetches`);
+    assert.equal(unhandled.length, 0, 'no unhandled rejections after abort');
+  } finally {
+    process.off('unhandledRejection', onUnhandled);
+  }
+});
+
+test('regression: extract.js uses pooled cached X.lookupPubChemNames without serial fetch loop or localStorage cache', () => {
+  const src = readFileSync(`${ROOT}public/extract/extract.js`, 'utf8');
+  assert.match(src, /const\s+pubchemCache\s*=\s*X\.createPubChemCache\(/, 'extract.js keeps an in-memory session cache');
+  assert.match(src, /X\.lookupPubChemNames\(/, 'lookupNames delegates to pooled X.lookupPubChemNames');
+  const fnMatch = src.match(/async function lookupNames\([\s\S]*?\n  \}/);
+  assert.ok(fnMatch, 'lookupNames function present');
+  assert.doesNotMatch(fnMatch[0], /for\s*\([^)]*\bof\b[^)]*MAX_LOOKUPS/, 'lookupNames must not revert to a serial for...of fetch loop');
+  assert.doesNotMatch(fnMatch[0], /localStorage/, 'PubChem cache must stay in memory, never localStorage');
 });
