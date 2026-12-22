@@ -248,6 +248,7 @@ splitQuantumChemMapData(out, { inPlace });
   css = css.replace(/--muted:\s*#6b767d;/g, '--muted: #59646b;');
   css = css.replace(/--us:\s*#2a78d6;/g, '--us: #1e66c0;');
   css = css.replace(/--cn:\s*#e0542a;/g, '--cn: #c23b14;');
+  css = css.replace(/--ca:\s*#1baf7a;/g, '--ca: #0f7550;');
   css = css.replace(/--us:\s*#3987e5;/g, '--us: #5aa0f2;');
   const oldLinkRule = 'p a, li a, td a, .finding a, .scope a { text-decoration: underline; text-underline-offset: 2px; }';
   const linkRule = 'p a, li a, td a, .finding a, .scope a, .vs a { text-decoration: underline; text-underline-offset: 2px; }';
@@ -539,7 +540,7 @@ walk(out);
 // 4. Post-copy accessibility validation pass.
 function verifyAtlasA11y() {
   const siteCss = readFileSync(join(out, 'assets', 'site.css'), 'utf8');
-  if (siteCss.includes('#6b767d') || siteCss.includes('#2a78d6') || siteCss.includes('#e0542a') || siteCss.includes('#3987e5')) {
+  if (siteCss.includes('#6b767d') || siteCss.includes('#2a78d6') || siteCss.includes('#e0542a') || siteCss.includes('#3987e5') || siteCss.includes('#1baf7a')) {
     throw new Error('vendor-atlas: low-contrast color token still present in assets/site.css');
   }
   if (!siteCss.includes('text-decoration: underline; text-underline-offset: 2px;')) {
@@ -558,6 +559,12 @@ function verifyAtlasA11y() {
   }
   if (!navJs.includes('ra-skip') || !navJs.includes('Skip to main content')) {
     throw new Error('vendor-atlas: missing bilingual skip link in assets/nav.js');
+  }
+  if (navJs.includes('#2a78d6') || navJs.includes('#1baf7a') || navJs.includes('#e0542a')) {
+    throw new Error('vendor-atlas: low-contrast badge fallback still present in assets/nav.js');
+  }
+  if (!navJs.includes(':root[data-theme="dark"] .ra-sch .fl') || !navJs.includes('color:#0f1519') || !navJs.includes('var(--ca,#2cc48c)')) {
+    throw new Error('vendor-atlas: missing dark-mode country badge contrast rules in assets/nav.js');
   }
   if (!navJs.includes('scroll-padding-top') || !navJs.includes('--ra-nav-height')) {
     throw new Error('vendor-atlas: missing dynamic scroll-padding-top rule in assets/nav.js');
