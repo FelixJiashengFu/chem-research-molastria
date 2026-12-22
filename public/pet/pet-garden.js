@@ -23,9 +23,9 @@
 
   // small drawings: the snacks, a heart, a sparkle (no emoji, so iPhone draws them the same)
   const SNACK_SVG = {
-    benzene: '<svg viewBox="0 0 24 24"><path d="M12 2.8 20 7.4v9.2L12 21.2 4 16.6V7.4Z" fill="#d9a35b" stroke="#a8742f" stroke-width="1.4"/><circle cx="12" cy="12" r="4.2" fill="none" stroke="#a8742f" stroke-width="1.4"/></svg>',
-    water: '<svg viewBox="0 0 24 24"><path d="M12 3c3.6 4.6 6 8 6 11a6 6 0 0 1-12 0c0-3 2.4-6.4 6-11Z" fill="#8ec5e8" stroke="#4d8db8" stroke-width="1.3"/><circle cx="9.6" cy="14" r="1.5" fill="#fff" opacity=".8"/></svg>',
-    c60: '<svg viewBox="0 0 24 24"><circle cx="12" cy="12" r="8.6" fill="#c9b5ea" stroke="#7c64b3" stroke-width="1.3"/><path d="M12 7.2 15.5 9.7 14.2 13.8H9.8L8.5 9.7Z" fill="none" stroke="#7c64b3" stroke-width="1.1"/><path d="M12 3.4v3.8M15.5 9.7l3.9-1.2M14.2 13.8l2.4 3.4M9.8 13.8l-2.4 3.4M8.5 9.7 4.6 8.5" stroke="#7c64b3" stroke-width="1.1"/></svg>',
+    benzene: '<svg viewBox="0 0 24 24" aria-hidden="true" focusable="false"><path d="M12 2.8 20 7.4v9.2L12 21.2 4 16.6V7.4Z" fill="#d9a35b" stroke="#a8742f" stroke-width="1.4"/><circle cx="12" cy="12" r="4.2" fill="none" stroke="#a8742f" stroke-width="1.4"/></svg>',
+    water: '<svg viewBox="0 0 24 24" aria-hidden="true" focusable="false"><path d="M12 3c3.6 4.6 6 8 6 11a6 6 0 0 1-12 0c0-3 2.4-6.4 6-11Z" fill="#8ec5e8" stroke="#4d8db8" stroke-width="1.3"/><circle cx="9.6" cy="14" r="1.5" fill="#fff" opacity=".8"/></svg>',
+    c60: '<svg viewBox="0 0 24 24" aria-hidden="true" focusable="false"><circle cx="12" cy="12" r="8.6" fill="#c9b5ea" stroke="#7c64b3" stroke-width="1.3"/><path d="M12 7.2 15.5 9.7 14.2 13.8H9.8L8.5 9.7Z" fill="none" stroke="#7c64b3" stroke-width="1.1"/><path d="M12 3.4v3.8M15.5 9.7l3.9-1.2M14.2 13.8l2.4 3.4M9.8 13.8l-2.4 3.4M8.5 9.7 4.6 8.5" stroke="#7c64b3" stroke-width="1.1"/></svg>',
   };
   const HEART = '<svg viewBox="0 0 24 24"><path d="M12 20.5S3.5 15.2 3.5 9.2A4.4 4.4 0 0 1 12 7a4.4 4.4 0 0 1 8.5 2.2c0 6-8.5 11.3-8.5 11.3Z" fill="#e5788f"/></svg>';
   const SPARK = '<svg viewBox="0 0 24 24"><path d="M12 2.5c.7 5 2.5 6.8 7.5 7.5-5 .7-6.8 2.5-7.5 7.5-.7-5-2.5-6.8-7.5-7.5 5-.7 6.8-2.5 7.5-7.5Z" fill="#e2b64f"/></svg>';
@@ -126,11 +126,11 @@
   document.head.append(css);
 
   const ICON = {
-    pet: '<svg viewBox="0 0 24 24"><path d="M8 13V6.5a1.5 1.5 0 0 1 3 0V12M11 11V5a1.5 1.5 0 0 1 3 0v6M14 11V6.5a1.5 1.5 0 0 1 3 0V14c0 4-2.5 6.5-6 6.5-2.6 0-4.2-1.4-5.4-3.6L4 13.8a1.4 1.4 0 0 1 2.4-1.4L8 15"/></svg>',
-    feed: '<svg viewBox="0 0 24 24"><path d="M12 3.5 19 7.5v9L12 20.5 5 16.5v-9Z"/><circle cx="12" cy="12" r="3.4"/></svg>',
-    play: '<svg viewBox="0 0 24 24"><circle cx="12" cy="12" r="8"/><path d="M4.5 9.5c4 1.5 11 1.5 15 0M4.5 14.5c4-1.5 11-1.5 15 0M12 4c-2.5 4-2.5 12 0 16"/></svg>',
-    sleep: '<svg viewBox="0 0 24 24"><path d="M19 14.5A7.5 7.5 0 0 1 9.5 5a7.5 7.5 0 1 0 9.5 9.5Z"/></svg>',
-    wake: '<svg viewBox="0 0 24 24"><circle cx="12" cy="12" r="3.8"/><path d="M12 3v2M12 19v2M3 12h2M19 12h2M5.6 5.6l1.4 1.4M17 17l1.4 1.4M5.6 18.4 7 17M17 7l1.4-1.4"/></svg>',
+    pet: '<svg viewBox="0 0 24 24" aria-hidden="true" focusable="false"><path d="M8 13V6.5a1.5 1.5 0 0 1 3 0V12M11 11V5a1.5 1.5 0 0 1 3 0v6M14 11V6.5a1.5 1.5 0 0 1 3 0V14c0 4-2.5 6.5-6 6.5-2.6 0-4.2-1.4-5.4-3.6L4 13.8a1.4 1.4 0 0 1 2.4-1.4L8 15"/></svg>',
+    feed: '<svg viewBox="0 0 24 24" aria-hidden="true" focusable="false"><path d="M12 3.5 19 7.5v9L12 20.5 5 16.5v-9Z"/><circle cx="12" cy="12" r="3.4"/></svg>',
+    play: '<svg viewBox="0 0 24 24" aria-hidden="true" focusable="false"><circle cx="12" cy="12" r="8"/><path d="M4.5 9.5c4 1.5 11 1.5 15 0M4.5 14.5c4-1.5 11-1.5 15 0M12 4c-2.5 4-2.5 12 0 16"/></svg>',
+    sleep: '<svg viewBox="0 0 24 24" aria-hidden="true" focusable="false"><path d="M19 14.5A7.5 7.5 0 0 1 9.5 5a7.5 7.5 0 1 0 9.5 9.5Z"/></svg>',
+    wake: '<svg viewBox="0 0 24 24" aria-hidden="true" focusable="false"><circle cx="12" cy="12" r="3.8"/><path d="M12 3v2M12 19v2M3 12h2M19 12h2M5.6 5.6l1.4 1.4M17 17l1.4 1.4M5.6 18.4 7 17M17 7l1.4-1.4"/></svg>',
   };
   const X = '<svg width="14" height="14" viewBox="0 0 14 14" fill="none" stroke="currentColor" stroke-width="1.7" stroke-linecap="round" aria-hidden="true"><path d="m3 3 8 8M11 3l-8 8"/></svg>';
 
