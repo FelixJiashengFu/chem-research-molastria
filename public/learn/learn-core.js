@@ -30,20 +30,72 @@
   const clone = (v) => JSON.parse(JSON.stringify(v));
 
   const HTML_TAGS = 'a|abbr|address|article|aside|audio|b|base|bdi|bdo|blockquote|body|br|button|canvas|caption|center|cite|code|col|colgroup|dd|del|details|dfn|dialog|div|dl|dt|em|embed|fieldset|figcaption|figure|font|footer|form|frame|frameset|h[1-6]|head|header|hr|html|i|iframe|img|input|ins|kbd|label|legend|li|link|main|mark|marquee|math|meta|meter|nav|noscript|object|ol|optgroup|option|output|p|param|picture|pre|progress|q|s|samp|script|section|select|small|source|span|strike|strong|style|sub|summary|sup|svg|table|tbody|td|template|textarea|tfoot|th|thead|time|title|tr|track|u|ul|var|video|wbr';
-  const RX_BLOCK = /<(script|style|iframe|object|embed|svg|math|template|noscript|textarea)\b[\s\S]*?<\/\1\s*>/gi;
-  const RX_TAG = new RegExp(`<\\/?(?:${HTML_TAGS})(?:\\s*\\/?|\\s+[^<>]*=[^<>]*)>`, 'gi');
-  const RX_ATTR_TAG = /<\/?[a-z][\w-]*\s+[^<>]*=[^<>]*>/gi;
-  /** Remove HTML from model text. Plain “a < b” and “x<y, y>z” survive: only real-looking tags go. */
+  const BLOCK_TEXT = new Set(['script', 'style', 'iframe', 'object', 'svg', 'math', 'template', 'noscript', 'textarea']);
+  const HTML_NAME = new RegExp('^(?:' + HTML_TAGS + ')$', 'i');
+
+  /** Extract plain model text. This is not an HTML renderer. Keep comparisons such as x<y and
+      0<x<1, skip markup in one forward pass, and independently escape text at every display sink. */
   function stripTags(s) {
-    let t = String(s ?? ''), prev;
-    // Repeat until nothing changes, so “<scr<script>ipt>” cannot reassemble into a tag at any depth.
-    // Every pass only removes text, so this ends. Model text is also escaped when shown; this is a second guard.
-    do {
-      prev = t;
-      t = t.replace(/<!--[\s\S]*?-->/g, '').replace(/<!--/g, '').replace(/<!doctype[^>]*>/gi, '').replace(RX_BLOCK, '').replace(RX_TAG, '').replace(RX_ATTR_TAG, '').replace(/<(script|style|iframe)\b/gi, '');
-    } while (t !== prev);
     // eslint-disable-next-line no-control-regex
-    return t.replace(/[\u0000-\u0008\u000b\u000c\u000e-\u001f\u007f]/g, '');
+    const text = String(s ?? '').replace(/[\u0000-\u0008\u000b\u000c\u000e-\u001f\u007f]/g, '');
+    if (!text.includes('<')) return text;
+    const header = /<(\/?)([a-z][\w:-]*)/iy;
+    const nested = /<\/?([a-z][\w:-]*)(?=[\s/>])/iy;
+    const startsTag = (at) => {
+      nested.lastIndex = at;
+      const match = nested.exec(text);
+      return !!match && HTML_NAME.test(match[1]);
+    };
+    const parts = [];
+    let pos = 0, blocked = '', depth = 0;
+    while (pos < text.length) {
+      const start = text.indexOf('<', pos);
+      if (start < 0) { if (!blocked) parts.push(text.slice(pos)); break; }
+      if (!blocked) parts.push(text.slice(pos, start));
+      if (text.startsWith('<!--', start)) {
+        const end = text.indexOf('-->', start + 4);
+        pos = end < 0 ? text.length : end + 3;
+        continue;
+      }
+      pos = start + 1;
+      header.lastIndex = start;
+      const m = header.exec(text);
+      const declaration = text[pos] === '!' && /^!doctype\b/i.test(text.slice(pos, pos + 9));
+      if (!m && !declaration) {
+        if (!blocked && !startsTag(pos)) parts.push('<');
+        continue;
+      }
+      const name = m ? m[2].toLowerCase() : '', attrs = m ? header.lastIndex : pos;
+      if (m && !/[\s/>]/.test(text[attrs] || '')) {
+        // A partial name immediately before another tag must not be joined with its suffix.
+        const partial = startsTag(attrs);
+        if (!blocked && !partial) parts.push('<');
+        continue;
+      }
+      let end = attrs, quote = '';
+      for (; end < text.length; end++) {
+        const c = text[end];
+        if (quote) { if (quote === c) quote = ''; }
+        else if (c === '"' || c === "'") quote = c;
+        else if (c === '<' || c === '>') break;
+      }
+      const tail = text.slice(attrs, end);
+      const tag = declaration || HTML_NAME.test(name) || tail.includes('=') || name.includes('-');
+      if (text[end] !== '>') {
+        if (!blocked && !tag) parts.push(text.slice(start, end));
+        pos = end;
+        continue;
+      }
+      pos = end + 1;
+      if (blocked) {
+        if (name === blocked && m[1] && --depth === 0) blocked = '';
+        else if (name === blocked && !m[1] && !tail.trimEnd().endsWith('/')) depth++;
+      } else if (!tag) parts.push(text.slice(start, pos));
+      else if (!m?.[1] && BLOCK_TEXT.has(name) && !tail.trimEnd().endsWith('/')) {
+        blocked = name; depth = 1;
+      }
+    }
+    return parts.join('');
   }
   /** Clip to n characters (code points), adding “…” when cut. */
   function clip(s, n) {

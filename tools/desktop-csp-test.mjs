@@ -1,4 +1,5 @@
 import test from 'node:test';
+import { elements } from './e2e/markup.mjs';
 import assert from 'node:assert/strict';
 import { readFileSync, readdirSync } from 'node:fs';
 import { join, relative, sep } from 'node:path';
@@ -15,7 +16,9 @@ function parseCsp(csp) {
     const part = raw.trim();
     if (!part) continue;
     const [name, ...values] = part.split(/\s+/);
-    directives.set(name.toLowerCase(), values);
+    const id = name.toLowerCase();
+    assert.ok(!directives.has(id), 'duplicate CSP directive ' + id);
+    directives.set(id, new Set(values));
   }
   return directives;
 }
@@ -40,35 +43,35 @@ test('tauri.conf.json defines a restrictive non-null CSP', () => {
   const dirs = parseCsp(csp);
 
   // Core restrictive baseline
-  assert.deepEqual(dirs.get('default-src'), ["'self'"]);
-  assert.deepEqual(dirs.get('object-src'), ["'none'"]);
-  assert.deepEqual(dirs.get('base-uri'), ["'self'"]);
+  assert.deepEqual([...dirs.get('default-src')], ["'self'"]);
+  assert.deepEqual([...dirs.get('object-src')], ["'none'"]);
+  assert.deepEqual([...dirs.get('base-uri')], ["'self'"]);
 
   // script-src must never allow unsafe-inline (inline scripts use Tauri compile-time hashes)
-  const scriptSrc = dirs.get('script-src') || [];
-  assert.ok(scriptSrc.includes("'self'"), "script-src must include 'self'");
-  assert.ok(!scriptSrc.includes("'unsafe-inline'"), "script-src must not include 'unsafe-inline'");
-  assert.ok(scriptSrc.includes('https://cdnjs.cloudflare.com'), 'script-src must allow cdnjs.cloudflare.com');
-  assert.ok(scriptSrc.includes('https://cdn.jsdelivr.net'), 'script-src must allow cdn.jsdelivr.net');
-  assert.ok(scriptSrc.includes('https://molastria.com'), 'script-src must allow molastria.com');
+  const scriptSrc = dirs.get('script-src') || new Set();
+  assert.ok(scriptSrc.has("'self'"), "script-src must include 'self'");
+  assert.ok(!scriptSrc.has("'unsafe-inline'"), "script-src must not include 'unsafe-inline'");
+  assert.ok(scriptSrc.has('https://cdnjs.cloudflare.com'), 'script-src must allow cdnjs.cloudflare.com');
+  assert.ok(scriptSrc.has('https://cdn.jsdelivr.net'), 'script-src must allow cdn.jsdelivr.net');
+  assert.ok(scriptSrc.has('https://molastria.com'), 'script-src must allow molastria.com');
 
   // style-src & font-src
-  const styleSrc = dirs.get('style-src') || [];
-  assert.ok(styleSrc.includes('https://fonts.googleapis.com'), 'style-src must allow fonts.googleapis.com');
-  assert.ok(styleSrc.includes('https://cdnjs.cloudflare.com'), 'style-src must allow cdnjs.cloudflare.com');
-  const fontSrc = dirs.get('font-src') || [];
-  assert.ok(fontSrc.includes('https://fonts.gstatic.com'), 'font-src must allow fonts.gstatic.com');
+  const styleSrc = dirs.get('style-src') || new Set();
+  assert.ok(styleSrc.has('https://fonts.googleapis.com'), 'style-src must allow fonts.googleapis.com');
+  assert.ok(styleSrc.has('https://cdnjs.cloudflare.com'), 'style-src must allow cdnjs.cloudflare.com');
+  const fontSrc = dirs.get('font-src') || new Set();
+  assert.ok(fontSrc.has('https://fonts.gstatic.com'), 'font-src must allow fonts.gstatic.com');
 
   // frame-src
-  const frameSrc = dirs.get('frame-src') || [];
-  assert.ok(frameSrc.includes("'self'"), "frame-src must include 'self'");
-  assert.ok(frameSrc.includes('https://molastria.com'), 'frame-src must allow molastria.com for research-atlas');
+  const frameSrc = dirs.get('frame-src') || new Set();
+  assert.ok(frameSrc.has("'self'"), "frame-src must include 'self'");
+  assert.ok(frameSrc.has('https://molastria.com'), 'frame-src must allow molastria.com for research-atlas');
 
   // img-src & connect-src (including blob:/data: for save.rs & uploads, MolAstria API, and local AI servers)
-  const imgSrc = dirs.get('img-src') || [];
-  assert.ok(imgSrc.includes('blob:') && imgSrc.includes('data:'), 'img-src must allow blob: and data:');
+  const imgSrc = dirs.get('img-src') || new Set();
+  assert.ok(imgSrc.has('blob:') && imgSrc.has('data:'), 'img-src must allow blob: and data:');
 
-  const connectSrc = dirs.get('connect-src') || [];
+  const connectSrc = dirs.get('connect-src') || new Set();
   for (const required of [
     "'self'",
     'blob:',
@@ -79,23 +82,19 @@ test('tauri.conf.json defines a restrictive non-null CSP', () => {
     'http://localhost:*',
     'http://127.0.0.1:*',
   ]) {
-    assert.ok(connectSrc.includes(required), `connect-src must include ${required}`);
+    assert.ok(connectSrc.has(required), `connect-src must include ${required}`);
   }
 });
 
 test('staged HTML pages in public/ contain no inline event handlers', () => {
   const htmlFiles = walkHtml(publicDir);
   assert.ok(htmlFiles.length > 0, 'expected staged HTML files in public/');
-  const handlerRe = /\s(on[a-z]+)\s*=\s*(["'])([\s\S]*?)\2/gi;
   const violations = [];
   for (const file of htmlFiles) {
-    const html = readFileSync(file.full, 'utf8');
-    // Strip <script> and <style> blocks so JS strings are not mistaken for HTML attributes
-    const stripped = html.replace(/<(script|style)\b[^>]*>[\s\S]*?<\/\1>/gi, '');
-    let match;
-    handlerRe.lastIndex = 0;
-    while ((match = handlerRe.exec(stripped)) !== null) {
-      violations.push(`${file.rel}: ${match[1]}=${match[2]}${match[3].slice(0, 40)}${match[2]}`);
+    for (const { tagName, attrs } of elements(readFileSync(file.full, 'utf8'))) {
+      for (const { name } of attrs) {
+        if (/^on[a-z]+$/i.test(name)) violations.push(file.rel + ' <' + tagName + '> ' + name);
+      }
     }
   }
   assert.deepEqual(violations, [], `Found inline HTML event handlers:\n${violations.join('\n')}`);

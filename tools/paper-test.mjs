@@ -3,6 +3,7 @@
 // 这里拿 po-core.js / po-audit.js / po-flow.js 跑同样的输入，中文结论、提示词、diff、数模基准逐字一样。
 // 另一半是浏览器这边自己的：服务商的请求、流式返回、价格、检索结果的整理、zip、Markdown 不出 HTML、整条流水线（假模型、假检索）。
 import { test } from 'node:test';
+import { elements } from './e2e/markup.mjs';
 import assert from 'node:assert/strict';
 import fs from 'node:fs';
 import path from 'node:path';
@@ -370,7 +371,20 @@ test('Overleaf 的表单和编译器', () => {
 });
 test('Markdown：模型写的报告只出转义过的 HTML', () => {
   const h = P.markdown('# T <script>alert(1)</script>\n\n**b** [x](javascript:alert(1)) [y](https://e.org/?a=1&b="2") `<img onerror=x>`\n\n| a | b |\n|---|---|\n| <b> | $x<y$ |\n\n```mermaid\nflowchart LR\nA-->B\n```');
-  assert.ok(!/<script|<img|<b>|href="javascript|onerror=x>/.test(h), h);
+  const links = [];
+  for (const { tagName, attrs } of elements(h, true)) {
+    assert.ok(!['script', 'img', 'b'].includes(tagName), 'unexpected tag ' + tagName);
+    for (const { name, value } of attrs) {
+      assert.doesNotMatch(name, /^on[a-z]+$/i);
+      if (name === 'href') {
+        assert.ok(['http:', 'https:'].includes(new URL(value).protocol));
+        links.push(value);
+      }
+    }
+  }
+  assert.equal(links.length, 1);
+  assert.match(h, /&lt;script&gt;/);
+  assert.match(h, /&lt;img onerror=x&gt;/);
   assert.ok(h.includes('<strong>b</strong>') && h.includes('href="https://e.org/?a=1&amp;b=%222%22"') && h.includes('po-mermaid'));
   assert.deepEqual(P.mdHeadings('## A\ntext\n### B\n#### C'), [{ level: 2, text: 'A' }, { level: 3, text: 'B' }]);
 });

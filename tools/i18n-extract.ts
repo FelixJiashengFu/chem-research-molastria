@@ -5,6 +5,8 @@
 //       key matches one rendered text node. Catalogue fields that appear in the interface (categories,
 //       access, short descriptions, source names) are taken from the data files.
 // Existing translations in i18n/en.json are kept; new keys are added with an empty value.
+import { parse, type DefaultTreeAdapterMap } from "npm:parse5@8.1.1";
+
 const repo = new URL("../", import.meta.url);
 const pub = new URL("public/", repo);
 const HAN = /[㐀-鿿]/;
@@ -13,8 +15,8 @@ const ENT: Record<string, string> = { amp: "&", lt: "<", gt: ">", quot: '"', "#3
 const decode = (s: string) => s.replace(/&(#x?[0-9a-f]+|\w+);/gi, (m, e) => e[0] === "#" ? String.fromCodePoint(e[1] === "x" ? parseInt(e.slice(2), 16) : Number(e.slice(1))) : ENT[e] ?? m);
 
 const keys = new Map<string, Set<string>>();
-function add(text: string, from: string, max = 600) {
-  const k = norm(decode(text));
+function add(text: string, from: string, max = 600, decoded = false) {
+  const k = norm(decoded ? text : decode(text));
   if (!k || !HAN.test(k) || k.length > max) return;
   // The Radar SVG logo glyphs and single-character search operators must not become global glue patterns.
   if (from === "radar/app/radar-web.js" && ["雷", "达", "且", "非"].includes(k)) return;
@@ -28,14 +30,26 @@ function add(text: string, from: string, max = 600) {
 
 // ── HTML ────────────────────────────────────────────────────────────────
 function fromHTML(html: string, from: string) {
-  const body = html.replace(/<script\b[\s\S]*?<\/script>/gi, "").replace(/<style\b[\s\S]*?<\/style>/gi, "").replace(/<!--[\s\S]*?-->/g, "");
-  for (const seg of body.split(/<[^>]*>/)) add(seg, from);
-  for (const m of body.matchAll(/\s(?:placeholder|title|aria-label|alt)=(?:"([^"]*)"|'([^']*)')/g)) add(m[1] ?? m[2], from);
-  const t = html.match(/<title>([\s\S]*?)<\/title>/);
-  if (t) add(t[1], from);
-  // The page summary: i18n.js translates it at ?lang=en, the English address search engines index.
-  const d = html.match(/<meta name="description" content="([^"]*)"/);
-  if (d) add(d[1], from);
+  // The parser resolves character references once and keeps raw script and style text separate.
+  const attrs: string[] = [], descriptions: string[] = [];
+  const pending: DefaultTreeAdapterMap["node"][] = [parse(html, { scriptingEnabled: false })];
+  while (pending.length) {
+    const node = pending.pop()!;
+    if ("value" in node && node.nodeName === "#text") add(node.value, from, 600, true);
+    if ("tagName" in node) {
+      if (node.tagName === "script" || node.tagName === "style") continue;
+      const summary = node.tagName === "meta" && node.attrs.some(({ name, value }) => name === "name" && value === "description");
+      for (const { name, value } of node.attrs) {
+        if (["placeholder", "title", "aria-label", "alt"].includes(name)) attrs.push(value);
+        if (summary && name === "content") descriptions.push(value);
+      }
+      if ("content" in node) pending.push(node.content);
+    }
+    if ("childNodes" in node) {
+      for (let i = node.childNodes.length - 1; i >= 0; i--) pending.push(node.childNodes[i]);
+    }
+  }
+  for (const value of [...attrs, ...descriptions]) add(value, from, 600, true);
 }
 
 // ── JS ──────────────────────────────────────────────────────────────────

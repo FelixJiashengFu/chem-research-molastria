@@ -347,6 +347,7 @@
  "DeepSeek 只读标题和摘要，选出十篇左右最值得计算化学与分子模拟研究者读的，每篇写一句做了什么、为什么值得看，不许编造数值和结论。": "DeepSeek reads only the titles and abstracts, picks the ten or so most worth reading for computational chemists and molecular modellers, and writes one line on what each paper did and why it matters. It may not invent numbers or conclusions.",
  "DeepSeekMath 提出": "Proposed by DeepSeekMath",
  "D（无隧穿）": "D, no tunnelling",
+ "E = Σᵢ<ⱼ wᵢⱼ / rᵢⱼ，w(成键–成键) = 1，w(成键–孤对) = 1.2，w(孤对–孤对) = 1.5": "E = Σᵢ<ⱼ wᵢⱼ / rᵢⱼ, w(bond–bond) = 1, w(bond–lone pair) = 1.2, w(lone pair–lone pair) = 1.5",
  "E(3) 等变图神经网络原子势，用较少的训练数据就能达到高精度；MIT 许可。": "E(3)-equivariant graph neural network interatomic potentials that reach high accuracy from relatively little training data; MIT licence.",
  "EA 先验误差 eV": "EA prior error eV",
  "EA 相差 {0} eV": "EA difference {0} eV",

@@ -4,6 +4,7 @@
 //   node tools/quantum-algorithms-refs.mjs            (NODE_USE_SYSTEM_CA=1 behind antivirus HTTPS inspection)
 import { readFileSync } from 'node:fs';
 import vm from 'node:vm';
+import { norm, sameTitle } from './reference-text.mjs';
 
 const box = { window: {} };
 vm.runInNewContext(readFileSync(new URL('../public/quantum/algorithms/qa-data.js', import.meta.url), 'utf8'), box);
@@ -11,13 +12,6 @@ const refs = box.window.MOLASTRIA_QA.refs;
 const crossref = process.argv.includes('--crossref');
 const UA = { 'User-Agent': 'MolAstria-reference-check/1.0 (https://molastria.com)' };
 const wait = (ms) => new Promise((ok) => setTimeout(ok, ms));
-const norm = (s) => String(s || '').normalize('NFKD').replace(/<[^>]+>/g, '').replace(/[^a-z0-9]/gi, '').toLowerCase();
-// Some records lose ü, ß or Ä to U+FFFD; each such character may stand for one letter or none.
-const sameTitle = (ours, theirs) => {
-  const t = String(theirs || '').normalize('NFKD').replace(/<[^>]+>/g, '').toLowerCase().replace(/�/g, '\u0001').replace(/[^a-z0-9\u0001]/g, '');
-  const o = norm(ours);
-  return new RegExp(`^${t.replace(/\u0001/g, '.?')}`).test(o) || o.startsWith(t.replace(/\u0001/g, ''));
-};
 const get = async (url) => {
   for (let i = 0; i < 5; i++) {
     const res = await fetch(url, { headers: UA });
@@ -44,7 +38,7 @@ for (const r of refs) {
     if (!years.some((y) => Math.abs(y - r.year) <= (r.kind === 'book' ? 2 : 0))) problems.push(`year ${r.year} vs ${years.join('/')}`);
     const firstOk = !first || /collaborators|quantum/i.test(first) || norm(r.authors).includes(lastName(first)) || norm(r.authors).includes(norm(first));
     if (!firstOk) problems.push(`first author ${first}`);
-    if (!sameTitle(r.title, title)) problems.push(`title "${title}"`);
+    if (!sameTitle(r.title, title, true)) problems.push(`title "${title}"`);
     const vol = crossref ? m.volume : m.biblio?.volume;
     if (r.vol && vol && String(vol) !== r.vol) problems.push(`volume ${r.vol} vs ${vol}`);
   } else if (r.arxiv) {
@@ -57,7 +51,7 @@ for (const r of refs) {
     const year = +((entry.match(/<published>(\d{4})/) || [])[1]);
     if (!title) problems.push(`arXiv ${r.arxiv} not found`);
     else {
-      if (!sameTitle(r.title, title.replace(/\s+/g, ' '))) problems.push(`title "${title.trim()}"`);
+      if (!sameTitle(r.title, title.replace(/\s+/g, ' '), true)) problems.push(`title "${title.trim()}"`);
       if (first && !norm(r.authors).includes(lastName(first))) problems.push(`first author ${first}`);
       if (year !== r.year) problems.push(`year ${r.year} vs ${year}`);
     }

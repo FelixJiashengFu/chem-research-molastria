@@ -173,8 +173,11 @@ jobs:
         run: python3 tools/molastria-py-test.py
       - name: Rebuild the open data API (public/api/v1) from the data files
         run: node tools/build-api.mjs
-      - name: Account service tests
-        run: deno run --allow-read tools/account-test.ts
+      - name: Account service and offline AI provider checks
+        run: |
+          deno run --allow-read tools/account-test.ts
+          deno run --allow-read tools/ai-smoke.ts --offline deepseek
+          deno run --allow-read tools/ai-smoke.ts --offline muse
       # Deno and not Node for the first one: it needs node:sqlite, which the runner's own Node may be too old for (the test would skip itself).
       - name: Discussion rooms (the room logic on SQLite with stand-in sockets; the page's logic against the server's rules)
         run: |

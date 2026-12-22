@@ -4,7 +4,7 @@
 // messages to the wrapper, which swaps pages and keeps #page=…&query=…&anchor=… in the address bar.
 // The two data catalogs are embedded once in the wrapper and handed to the pages through `parent`.
 // Links to pages that only exist online (static guide / resource directory, downloads) open the live site.
-import { parse, type DefaultTreeAdapterMap } from 'npm:parse5@7.3.0';
+import { parse, type DefaultTreeAdapterMap } from 'npm:parse5@8.1.1';
 import { dirname } from 'node:path';
 import { fileURLToPath } from 'node:url';
 

@@ -482,8 +482,14 @@ async function accessView(env, email) {
 // Codes look like VIP-7KQ2-M9XD-4HTP: 12 characters without 0/O, 1/I/L or U, about 59 bits.
 const CARD_ALPHABET = '23456789ABCDEFGHJKMNPQRSTVWXYZ';
 function newCard() {
-  const r = crypto.getRandomValues(new Uint8Array(12));
-  const s = [...r].map((b) => CARD_ALPHABET[b % CARD_ALPHABET.length]).join('');
+  // Give each character an equal-sized range and redraw the unused tail.
+  const width = Math.floor(256 / CARD_ALPHABET.length);
+  const limit = width * CARD_ALPHABET.length;
+  let s = '';
+  while (s.length < 12) {
+    const bytes = crypto.getRandomValues(new Uint8Array(12 - s.length));
+    for (const b of bytes) if (b < limit) s += CARD_ALPHABET[Math.floor(b / width)];
+  }
   return `VIP-${s.slice(0, 4)}-${s.slice(4, 8)}-${s.slice(8)}`;
 }
 function normCard(v) {
