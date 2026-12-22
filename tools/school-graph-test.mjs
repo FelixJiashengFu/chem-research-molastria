@@ -328,6 +328,7 @@ test('all 33 Sigma.js school pages load assets/school-graph.js and Canvas2D regi
   assert.equal(schoolPages.length, 33, `expected 33 school pages, found ${schoolPages.length}`);
 
   for (const { rel, html } of schoolPages) {
+    assert.equal(html.split('aside:not(.right) h2,').length - 1, 1, rel + ' has one sidebar heading selector');
     const expectedScript = rel.startsWith('schools/')
       ? '<script src="../../assets/school-graph.js"></script>'
       : '<script src="../assets/school-graph.js"></script>';

@@ -301,9 +301,10 @@ const walk = (dir) => {
         const assetPrefix = relPath.startsWith('schools/') ? '../../assets/' : '../assets/';
         schoolPageFiles.push({ path: p, rel: relPath, assetPrefix });
 
+        // Normalize previously patched copies too, so repeated imports keep a single selector.
         next = next.replace(
-          'h3{font-size:12px;text-transform:uppercase;letter-spacing:.06em;color:var(--muted);margin:14px 0 6px}',
-          'aside:not(.right) h2,h3{font-size:12px;text-transform:uppercase;letter-spacing:.06em;color:var(--muted);margin:14px 0 6px}',
+          /(?:aside:not\(\.right\) h2,)*h3(?=\{font-size:12px;text-transform:uppercase;)/,
+          'aside:not(.right) h2,h3',
         );
         next = next.replace('<main>\n', '<main id="main" tabindex="-1">\n');
         next = next.replace(
