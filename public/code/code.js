@@ -486,7 +486,11 @@
   if (st.search) $('sr-q').value = st.search;
   links(); ready = true;
 
-  const hash = location.hash.slice(1).replace(/^p-/, '');   // #quacc 和 #p-quacc（面板的 id）都打开那个标签
+  window.MolAstriaEnsembleUI?.mount($('ensemble'));
+  const hash = location.hash === '#ensemble' ? 'output' : location.hash.slice(1).replace(/^p-/, '');
   show(TABS.includes(hash) ? hash : st.tab || 'input', false);
+  window.addEventListener('hashchange', () => {
+    if (location.hash === '#ensemble') { show('output', false); $('ensemble').scrollIntoView(); }
+  });
   if (document.body.dataset.tab === 'check') { checked = true; check($('ck-q').value); }
 })();

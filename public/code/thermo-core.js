@@ -133,7 +133,7 @@
     const q = Math.sqrt((Math.PI * T ** 3) / (rotTemps[0] * rotTemps[1] * rotTemps[2]));
     return R * (Math.log(q / sigma) + 1.5);
   }
-  const sRRHO = (T, f, s) => f.map((nu) => { const x = factor(nu, T, s); return (x * R) / Math.expm1(x) - R * Math.log(1 - Math.exp(-x)); });
+  const sRRHO = (T, f, s) => f.map((nu) => { const x = factor(nu, T, s); return (x * R) / Math.expm1(x) - R * Math.log(-Math.expm1(-x)); });
   function sFreeRot(T, f, bav, s) {
     return f.map((nu) => {
       const mu = H_PLANCK / (8 * Math.PI ** 2 * nu * C_CM * s);
@@ -145,7 +145,7 @@
   const damp = (f, cutoff, alpha = 4) => f.map((nu) => 1 / (1 + (cutoff / nu) ** alpha));
   const uQRRHO = (T, f, s) => f.map((nu) => {
     const e = H_PLANCK * nu * C_CM * s, x = e / (KB * T);
-    return 0.5 * NA * e + (R * T * x * Math.exp(-x)) / (1 - Math.exp(-x));
+    return 0.5 * NA * e + (R * T * x) / Math.expm1(x);
   });
   /** Grimme 的 Bav 可以按分子自己的转动惯量取（GoodVibes 的 --bav conf）：三个主转动惯量的平均（kg m²）。 */
   const bavOf = (moments) => { const pos = moments.filter((v) => v > 1e-3); return pos.length ? (pos.reduce((s, v) => s + v, 0) / pos.length) * AMU_KG * 1e-20 : GRIMME_BAV; };
@@ -167,11 +167,12 @@
     const o = { ...DEFAULTS, ...(opts || {}) };
     const T = Number(o.T);
     const warn = [];
-    if (!(T > 0)) throw new Error('温度要大于 0 K');
-    const scale = Number(o.scale) || 1;
-    const zpeScale = o.zpeScale == null || o.zpeScale === '' ? scale : Number(o.zpeScale) || scale;
+    if (!Number.isFinite(T) || T <= 0) throw new Error('温度要大于 0 K');
+    const scale = Number(o.scale);
+    const zpeScale = o.zpeScale == null || o.zpeScale === '' ? scale : Number(o.zpeScale);
+    if (![scale, zpeScale].every((x) => Number.isFinite(x) && x > 0)) throw new Error('频率和零点能校正因子要大于 0');
     const conc = o.conc == null || o.conc === '' ? gasConc(T) : Number(o.conc);
-    if (!(conc > 0)) throw new Error('浓度要大于 0');
+    if (!Number.isFinite(conc) || conc <= 0) throw new Error('浓度要大于 0');
     const raw = (mol.freqs || []).filter((v) => Number.isFinite(v) && v !== 0);
     // 虚频：GoodVibes 默认把它们从热化学里拿掉；--invert 给一个阈值时，比阈值大（离 0 近）的虚频翻成正的
     const freqs = raw.filter((v) => v > 0);
@@ -250,7 +251,7 @@
    * parsed 是 MolAstriaCode.parseOutput 的结果（频率、结构、能量从它那里来）。
    */
   function fromOutput(text, parsed) {
-    const t = String(text || '').replace(/\r/g, '');
+    const t = String(text || '').replace(/\r/g, '').slice(parsed?.jobStart || 0);
     const p = (parsed && parsed.program) || '';
     const atoms = parsed && parsed.geoms && parsed.geoms.length ? parsed.geoms[parsed.geoms.length - 1] : [];
     const out = { program: p, energy: parsed ? parsed.energy : null, energyLabel: parsed ? parsed.energyLabel : '', freqs: parsed ? parsed.freqs.slice() : [], atoms, mult: null, sigma: null, pointGroup: '', masses: null, mass: null, rotTemps: null, linear: null, from: [] };
@@ -275,13 +276,19 @@
       }
     } else if (p === 'nwchem') {
       if ((m = lastMatch(/Spin multiplicity:\s+(\d+)/g, t))) out.mult = Number(m[1]);
+      else if ((m = lastMatch(/alpha electrons\s*=\s*(\d+)\s+beta\s+electrons\s*=\s*(\d+)/gi, t))) out.mult = Math.abs(Number(m[1]) - Number(m[2])) + 1;
+      else if ((m = lastMatch(/open shells\s*=\s*(\d+)/gi, t))) out.mult = Number(m[1]) + 1;
       if ((m = lastMatch(/symmetry #\s*=\s*(\d+)/g, t))) { out.sigma = Number(m[1]); out.from.push('sigma'); }
       if ((m = lastMatch(/mol\. weight\s*=\s*(\d+\.\d+)/g, t))) { out.mass = Number(m[1]); out.from.push('mass'); }
       const at = t.lastIndexOf('Rotational Constants');
       if (at >= 0) {
         const blk = t.slice(at, at + 600);
-        const th = ['A', 'B', 'C'].map((k) => { const r = new RegExp(`^\\s*${k}=\\s*\\S+\\s+cm-1\\s+\\(\\s*\\S+\\s+K\\)|^\\s*${k}=\\s*\\S+\\s+cm-1\\s+\\S+\\s+(\\S+)\\s+K`, 'm').exec(blk); return r && r[1] ? Number(r[1]) : null; });
-        if (th.every((x) => x > 0)) { out.rotTemps = th; out.from.push('rot'); }
+        const th = [...blk.matchAll(/^[ \t]*[ABC]\s*=\s*\S+\s+cm-1\s+\(\s*([\d.]+)\s+K\)/gm)].map((x) => Number(x[1]));
+        if (th.length === 3 && th.every((x) => x > 0)) out.rotTemps = th;
+        if (th.length === 3 && th[0] === 0 && th[1] > 0 && th[2] > 0) {
+          out.linear = true; out.rotTemps = [th[1]];
+        }
+        if (out.rotTemps) out.from.push('rot');
       }
     } else if (p === 'qchem') {
       if ((m = lastMatch(/\$molecule\s*\n\s*-?\d+\s+(\d+)/gi, t))) out.mult = Number(m[1]);
@@ -291,7 +298,18 @@
       if ((m = lastMatch(/Rotational symmetry number\s*=\s*(\d+)/gi, t))) { out.sigma = Number(m[1]); out.from.push('sigma'); }
     } else if (p === 'xtb') {
       if ((m = lastMatch(/symmetry number\s*:?\s*(\d+)/gi, t)) || (m = lastMatch(/rotational number\s+(\d+)/gi, t))) { out.sigma = Number(m[1]); out.from.push('sigma'); }
-      if ((m = lastMatch(/--uhf\s+(\d+)/g, t))) out.mult = Number(m[1]) + 1;
+      if ((m = lastMatch(/:\s+symmetry\s+(\S+)\s+:/gi, t))) out.pointGroup = m[1];
+      if ((m = lastMatch(/unpaired electrons\s+(\d+)/gi, t)) || (m = lastMatch(/--uhf\s+(\d+)/g, t))) out.mult = Number(m[1]) + 1;
+      if ((m = lastMatch(/:\s+linear\?\s+(true|false)/gi, t))) out.linear = m[1].toLowerCase() === 'true';
+      if ((m = lastMatch(/molecular mass\/u\s*:\s*(\d+\.\d+)/gi, t))) { out.mass = Number(m[1]); out.from.push('mass'); }
+      if ((m = lastMatch(/rotational constants\/cm[^:\n]*:\s*([^\n]+)/gi, t))) {
+        // 直线分子绕分子轴的惯量接近 0，xTB 可能印出 Infinity 或极大值。
+        const theta = m[1].trim().split(/\s+/).slice(0, 3).map((s) => Number(s.replace(/[dD]/, 'E')) * HC_OVER_KB)
+          .filter((x) => x > 0 && x < 1e10);
+        if (out.linear && theta.length) out.rotTemps = [Math.min(...theta)];
+        else if (theta.length === 3) out.rotTemps = theta;
+        if (out.rotTemps) out.from.push('rot');
+      }
     } else if (p === 'cp2k') {
       if ((m = lastMatch(/MULTIPLICITY\s+(\d+)/gi, t)) || (m = lastMatch(/Multiplicity\s+(\d+)/g, t))) out.mult = Number(m[1]);
     } else if (p === 'pyscf') {

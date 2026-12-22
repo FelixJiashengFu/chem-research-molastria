@@ -1,0 +1,9 @@
+   * xtb version 6.7.1 (edcfbbe)
+          program call               : xtb xtbopt.xyz --gfn 1 --acc 0.1 --norestart
+          :  Hamiltonian                  GFN1-xTB          :
+          :  net charge                          0          :
+          :  unpaired electrons                  0          :
+         :: total energy             -13.865365997546 Eh    ::
+normal termination of xtb
+          | TOTAL ENERGY              -13.865365997546 Eh   |
+          | HOMO-LUMO GAP               9.138911855751 eV   |

@@ -1,6 +1,6 @@
 // 代码台和计算工作台的热化学（public/code/thermo-core.js，GoodVibes 的 JS 移植）：
 //   node --test tools/thermo-test.mjs
-// 1. 七份真实频率输出（Gaussian 09/16、ORCA 5、NWChem 7 的摘录，见 tools/thermo-fixtures/README.md）在八组选项下和真的 GoodVibes 4.4.0 对照：
+// 1. 十一份真实频率输出（Gaussian 09/16、ORCA 5、NWChem 7 和 xTB 6.7 的摘录，见 tools/thermo-fixtures/README.md）在八组选项下和真的 GoodVibes 4.4.0 对照：
 //    ZPE、H、准谐 H、T·S、准谐 T·S、G、准谐 G 每一项差不到 1e-5 Eh（约 0.006 kcal/mol）。参考数字在 goodvibes-ref.json，
 //    由 tools/thermo-goodvibes.py 生成；本机 python3 装了 goodvibes 时，测试会重跑它，看 JSON 是不是最新的（THERMO_SKIP_PYTHON=1 跳过）。
 // 2. 每一项对照教科书的闭式：单原子只有平动，高温极限、零频极限、1 atm → 1 M 的 RT ln 24.46、对称数、直线形分子。
@@ -16,22 +16,24 @@ const TH = require('../public/code/thermo-core.js');
 const DIR = new URL('./thermo-fixtures/', import.meta.url);
 const fixture = (f) => readFileSync(new URL(f, DIR), 'utf8');
 const REF = JSON.parse(fixture('goodvibes-ref.json'));
+const outputs = readdirSync(DIR).filter((f) => f.endsWith('.out') && !f.endsWith('_sp.out')).sort();
 const TOL = 1e-5; // Eh
 
 function ours(file, opts) {
   const t = fixture(file);
   const parsed = Code.parseOutput(t);
   const info = TH.fromOutput(t, parsed);
+  if (file.endsWith('-hess.out')) info.atoms = Code.parseXYZ(fixture(file.replace(/\.out$/, '.xyz'))).atoms;
   return { parsed, info, r: TH.compute(TH.molOf(info), opts) };
 }
 
 test('every fixture is used and every option set is covered', () => {
-  const outs = readdirSync(DIR).filter((f) => f.endsWith('.out')).sort();
+  const outs = outputs;
   assert.deepEqual(Object.keys(REF.files).sort(), outs);
   assert.equal(REF.goodvibes, '4.4.0');
   assert.ok(Object.keys(REF.cases).length >= 8);
   const progs = new Set(outs.map((f) => Code.parseOutput(fixture(f)).program));
-  assert.deepEqual([...progs].sort(), ['gaussian', 'nwchem', 'orca']);
+  assert.deepEqual([...progs].sort(), ['gaussian', 'nwchem', 'orca', 'xtb']);
 });
 
 test('matches GoodVibes for every fixture and every option (ZPE, H, qh-H, T·S, qh-T·S, G, qh-G within 1e-5 Eh)', () => {
@@ -55,8 +57,17 @@ test('matches GoodVibes for every fixture and every option (ZPE, H, qh-H, T·S, 
 
 test('the reference JSON is what GoodVibes gives today', { skip: process.env.THERMO_SKIP_PYTHON === '1' }, (t) => {
   let out;
-  try { out = execFileSync('python3', [new URL('./thermo-goodvibes.py', import.meta.url).pathname, '--print'], { encoding: 'utf8', stdio: ['ignore', 'pipe', 'pipe'] }); } catch { t.skip('python3 with goodvibes is not installed'); return; }
+  try { out = execFileSync('python3', [new URL('./thermo-goodvibes.py', import.meta.url).pathname, '--print'], { encoding: 'utf8', stdio: ['ignore', 'pipe', 'pipe'] }); }
+  catch (e) {
+    if (e.code === 'ENOENT' || /ModuleNotFoundError: No module named 'goodvibes'/.test(String(e.stderr))) return t.skip('python3 with goodvibes is not installed');
+    throw e;
+  }
   const now = JSON.parse(out);
+  assert.equal(now.ensemble.length, REF.ensemble.length);
+  for (const [i, r] of now.ensemble.entries()) {
+    assert.equal(r.model, REF.ensemble[i].model);
+    for (const k of ['T', 'G', 'anti', 'mixing']) assert.ok(Math.abs(r[k] - REF.ensemble[i][k]) < 1e-9, 'stale Boltzmann reference: ' + k);
+  }
   for (const [file, rows] of Object.entries(REF.files)) {
     for (const [name, want] of Object.entries(rows)) {
       for (const k of ['zpe', 'enthalpy', 'qh_enthalpy', 'gibbs_free_energy', 'qh_gibbs_free_energy', 'TS', 'qh_TS']) assert.ok(Math.abs(now.files[file][name][k] - want[k]) < 1e-9, `${file} ${name} ${k}: rerun python3 tools/thermo-goodvibes.py`);
@@ -214,7 +225,7 @@ test('only frequencies, no geometry or mass (an excerpt): the panel is not offer
     else assert.throws(() => TH.compute(TH.molOf(info), {}), /结构/, k);
   }
   assert.equal(TH.usable(TH.fromOutput(demos['gaussian-ir'], Code.parseOutput(demos['gaussian-ir']))), false);
-  for (const f of readdirSync(DIR).filter((x) => x.endsWith('.out'))) { const { info } = ours(f, {}); assert.equal(TH.usable(info), info.freqs.length > 0, f); }
+  for (const f of outputs) { const { info } = ours(f, {}); assert.equal(TH.usable(info), info.freqs.length > 0, f); }
   assert.equal(TH.usable(null), false);
   assert.equal(TH.usable({ freqs: [100], atoms: [], mass: 18 }), false, 'a printed mass without rotational constants is not enough');
   const printed = { freqs: [1600, 3700, 3800], atoms: [], mass: 18.0106, rotTemps: [40.1, 20.9, 13.4], linear: false };
@@ -237,4 +248,18 @@ test('two frequency jobs in one Gaussian log (Link1 at another temperature): onl
   const b = TH.compute(TH.molOf(TH.fromOutput(both, parsed)), {});
   assert.ok(Math.abs(b.zpe - a.zpe) < 1e-12, `${b.zpe} vs ${a.zpe}`);
   assert.equal(b.warnings.filter((w) => w.id === 'count').length, 0);
+});
+
+test('repeated NWChem, CP2K and Q-Chem jobs use the last frequency group and pair that group with IR intensities', () => {
+  for (const name of ['cp2k-water-pbe-freq.out', 'ir-qchem-dvb.out', 'qchem-water-ir-anharm.out', 'nwchem-water-b3lyp-optfreq.out']) {
+    const s = readFileSync(new URL('./code-fixtures/' + name, import.meta.url), 'utf8');
+    const single = Code.parseOutput(s), both = Code.parseOutput(s.replace(/\d\.\d+/g, '0.50') + '\n' + s);
+    assert.ok(single.freqs.length, name);
+    assert.deepEqual(both.freqs, single.freqs, name);
+    assert.deepEqual(both.ir, single.ir, name);
+  }
+  const nw = fixture('nwchem7-dvb-freq.out');
+  assert.equal(Code.parseOutput(nw + '\n' + nw).freqs.length, 54);
+  const cp = 'CP2K| version string: CP2K\n VIB| 1 2 3\n VIB|Frequency (cm^-1) 11.0 22.0 33.0\n VIB| 4 5 6\n VIB|Frequency (cm^-1) 44.0 55.0 66.0\n';
+  assert.deepEqual(Code.parseOutput(cp + cp).freqs, [11, 22, 33, 44, 55, 66]);
 });

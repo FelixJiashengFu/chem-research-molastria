@@ -189,6 +189,9 @@
       ['dvb-opt-g16.out', L('二乙烯基苯：Gaussian 16 优化', 'Divinylbenzene: Gaussian 16 optimisation')],
       ['dvb-raman-orca5.out', L('二乙烯基苯：ORCA 5 频率和拉曼', 'Divinylbenzene: ORCA 5 frequencies + Raman')],
     ];
+    const ensemble = h('section', { id: 'ensemble', translate: 'no' });
+    panel.append(ensemble);
+    window.MolAstriaEnsembleUI?.mount(ensemble);
     panel.append(card(L('读程序输出：光谱、轨道、收敛和电荷', 'Program outputs: spectra, orbitals, convergence and charges'),
       h('p', { class: 'wb-p', text: L('读 Gaussian（.log / .out）、ORCA、xTB、Psi4、PySCF、NWChem、CP2K、Q-Chem 的输出。频率计算出红外和拉曼，TD-DFT 出紫外，优化出收敛曲线和每一步的结构，Gaussian 和 ORCA 还读轨道能级和原子电荷。文件只在你的浏览器里读，不会上传。', 'Reads outputs from Gaussian (.log / .out), ORCA, xTB, Psi4, PySCF, NWChem, CP2K and Q-Chem. Frequency jobs give IR and Raman, TD-DFT gives UV–vis, optimisations give the convergence history and every geometry; Gaussian and ORCA outputs also give orbital energies and atomic charges. Files are read in your browser and never uploaded.') }),
       fileBox({ accept: '.log,.out,.txt', paste: true, onText: (t, n) => (t == null ? status(st, L('读不出来。', 'Could not read it.'), 'bad') : take(t, n)), hint: L('输出文件', 'Output file') }),

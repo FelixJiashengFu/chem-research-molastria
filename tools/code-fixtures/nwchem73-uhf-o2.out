@@ -1,0 +1,32 @@
+             Northwest Computational Chemistry Package (NWChem) 7.3.0
+ *                           sto-3g                   on all atoms
+      Optimization converged
+ Output coordinates in angstroms (scale by  1.889725989 to convert to a.u.)
+
+  No.       Tag          Charge          X              Y              Z
+ ---- ---------------- ---------- -------------- -------------- --------------
+    1 O                    8.0000     0.00000000     0.00000000    -0.60858785
+    2 O                    8.0000     0.00000000     0.00000000     0.60858785
+                   NWChem Nuclear Hessian and Frequency Analysis
+  alpha electrons =     9
+  beta  electrons =     7
+  charge          =   0.00
+  wavefunction    = UHF
+         Total SCF energy =   -147.634171405837
+ Rotational Constants
+ --------------------
+ A=   0.000000 cm-1  (  0.000000 K)
+ B=   1.422793 cm-1  (  2.047036 K)
+ C=   1.422793 cm-1  (  2.047036 K)
+ Temperature                      =   298.15K
+ Zero-Point correction to Energy  =    2.983 kcal/mol  (  0.004754 au)
+ Thermal correction to Energy     =    4.464 kcal/mol  (  0.007114 au)
+ Thermal correction to Enthalpy   =    5.056 kcal/mol  (  0.008058 au)
+
+ Total Entropy                    =   48.186 cal/mol-K
+   - Translational                =   36.304 cal/mol-K (mol. weight =  31.9898)
+   - Rotational                   =   11.881 cal/mol-K (symmetry #  =        1)
+   - Vibrational                  =    0.001 cal/mol-K
+             (Projected Frequencies expressed in cm-1)
+ P.Frequency        0.00        0.00        0.00        0.00        0.00     2087.80
+ Total times  cpu:        0.3s     wall:        0.3s

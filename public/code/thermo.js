@@ -34,12 +34,26 @@
     if (!parsed || !parsed.freqs || !parsed.freqs.length) { el.replaceChildren(); return false; }
     const info = TH.fromOutput(text, parsed);
     // 只有频率、没有结构和质量（多是摘录）：平动和转动没法算，整块不画，免得只剩一排控件和一行报错
-    if (!TH.usable(info)) { el.replaceChildren(); return false; }
+    if (!TH.usable(info)) {
+      el.replaceChildren();
+      const compare = document.querySelector('#ensemble [data-ens=choose]');
+      if (info.program === 'xtb' && compare) {
+        el.setAttribute('translate', 'no');
+        const hint = document.createElement('p');
+        hint.className = 'th-note';
+        hint.textContent = L('这份 xTB 输出缺少结构。请在构象面板同时选择输出和同名的 .xyz 文件。', 'This xTB output lacks a geometry. Select it together with the matching .xyz in the conformer panel.');
+        const go = document.createElement('button');
+        go.type = 'button'; go.className = 'button small'; go.textContent = L('前往构象面板', 'Go to conformers');
+        go.onclick = () => { compare.scrollIntoView({ block: 'center' }); compare.focus({ preventScroll: true }); };
+        el.append(hint, go);
+      }
+      return false;
+    }
     const p = readPrefs();
     const id = `th${++uid}`;
     const st = {
       T: Number(p.T) > 0 ? Number(p.T) : 298.15, std: ['1atm', '1M', 'conc'].includes(p.std) ? p.std : '1atm', conc: Number(p.conc) > 0 ? Number(p.conc) : 1,
-      qs: ['grimme', 'truhlar', 'rrho'].includes(p.qs) ? p.qs : 'grimme', sCutoff: Number(p.sCutoff) >= 0 ? Number(p.sCutoff) || 100 : 100, alpha: Number(p.alpha) > 0 ? Number(p.alpha) : 4,
+      qs: ['grimme', 'truhlar', 'rrho'].includes(p.qs) ? p.qs : 'grimme', sCutoff: Number.isFinite(p.sCutoff) && p.sCutoff >= 0 ? p.sCutoff : 100, alpha: Number(p.alpha) > 0 ? Number(p.alpha) : 4,
       qh: !!p.qh, hCutoff: Number(p.hCutoff) > 0 ? Number(p.hCutoff) : 100, scale: Number(p.scale) > 0 ? Number(p.scale) : 1, zpeScale: '', invert: false, invertAt: -50,
       mult: info.mult || 1, sigma: info.sigma || 1, sigmaFrom: info.sigma ? 'output' : 'none', pg: info.pointGroup || '',
     };
@@ -62,14 +76,16 @@
         <label>${L('ZPE 校正因子', 'ZPE scale factor')} <input type="number" min="0.5" max="1.5" step="0.001" data-k="zpeScale" placeholder="${L('同上', 'same')}" inputmode="decimal"></label>
         <label>${L('自旋多重度', 'Spin multiplicity')} <input type="number" min="1" max="20" step="1" data-k="mult" value="${st.mult}" inputmode="numeric"></label>
         <label>${L('转动对称数 σ', 'Rotational symmetry number σ')} <input type="number" min="1" max="120" step="1" data-k="sigma" value="${st.sigma}" inputmode="numeric"></label>
+        <label class="th-check"><input type="checkbox" data-k="spc"> ${L('用同一几何结构的单点能替换 E', 'Replace E with a single point at the same geometry')}</label>
+        <label data-show="spc">${L('绝对单点能', 'Absolute single-point energy')} / Eh <input type="number" step="any" data-k="sp" autocomplete="off"></label>
         <span class="th-sig" aria-live="polite"></span>
         <label class="th-check" data-show="imag"><input type="checkbox" data-k="invert"> ${L('把小虚频当实频，阈值', 'Treat small imaginary modes as real, above')} <input type="number" max="0" step="1" data-k="invertAt" value="${st.invertAt}" inputmode="numeric"> cm⁻¹</label>
       </div>
       <div class="th-result" aria-live="polite"></div>
       <details class="th-terms"><summary>${L('各项分解', 'Breakdown by contribution')}</summary><div class="th-termbox"></div></details>
       <div class="th-actions"><button type="button" data-act="csv">${L('下载 CSV', 'Download CSV')}</button><button type="button" data-act="copy">${L('复制结果', 'Copy the results')}</button><span class="th-msg" role="status"></span></div>
-      <p class="th-note">${L('算法照 GoodVibes（Luchini, Alegre-Requena, Funes-Ardoiz, Paton, <i>F1000Research</i> 2020, 9, 291）逐式移植成 JavaScript，七份真实输出在八组选项下和 GoodVibes 4.4.0 的差都在 1×10⁻⁵ Eh 以内。理想气体、刚性转子、谐振子都是近似：溶液里的熵、构象和低频模式要另作考虑。',
-        'The formulas are ported to JavaScript from GoodVibes (Luchini, Alegre-Requena, Funes-Ardoiz, Paton, <i>F1000Research</i> 2020, 9, 291); on seven real outputs under eight option sets it agrees with GoodVibes 4.4.0 to within 1×10⁻⁵ Eh. Ideal gas, rigid rotor and harmonic oscillator are approximations: solution entropy, conformers and soft modes need separate care.')}
+      <p class="th-note">${L('算法移植自 GoodVibes（Luchini, Alegre-Requena, Funes-Ardoiz, Paton, <i>F1000Research</i> 2020, 9, 291）。11 份真实输出在 8 组选项下与 GoodVibes 4.4.0 的差都在 1×10⁻⁵ Eh 以内。理想气体、刚性转子和谐振子都是近似。请另行考虑溶剂、构象和低频振动的影响。',
+        'The formulas are ported from GoodVibes (Luchini, Alegre-Requena, Funes-Ardoiz, Paton, <i>F1000Research</i> 2020, 9, 291). Tests on 11 real outputs across 8 option sets agree with GoodVibes 4.4.0 to within 1×10⁻⁵ Eh. The ideal gas, rigid rotor and harmonic oscillator are approximations. Solvent effects, conformers and soft modes need separate care.')}
         <a href="https://github.com/patonlab/GoodVibes" target="_blank" rel="noopener">GoodVibes <i class="ico-ext" aria-hidden="true"></i></a></p>`;
     const q = (s) => el.querySelector(s);
     const k = (name) => q(`[data-k="${name}"]`);
@@ -83,15 +99,30 @@
     let last = null;
     const fmt = (v, d = 6) => (Number.isFinite(v) ? v.toFixed(d) : '—');
     function run() {
+      last = null;
+      msg('');
+      q('.th-termbox').replaceChildren();
+      const actions = el.querySelectorAll('.th-actions button');
+      actions.forEach((b) => { b.disabled = true; });
+      q('[data-show="spc"]').hidden = !st.spc;
       for (const [name, show] of [['conc', st.std === 'conc'], ['cut', st.qs !== 'rrho'], ['alpha', st.qs === 'grimme'], ['qh', st.qh], ['imag', info.freqs.some((v) => v < 0)]]) q(`[data-show="${name}"]`).hidden = !show;
+      const invalid = [...el.querySelectorAll('input[type=number]')].filter((i) => {
+        const bad = !i.closest('label[hidden]') && (i.dataset.k !== 'invertAt' || st.invert)
+          && (!i.validity.valid || (i.dataset.k !== 'zpeScale' && !i.value.trim()));
+        i.setAttribute('aria-invalid', String(bad));
+        return bad;
+      });
+      if (invalid.length) { q('.th-result').textContent = L('请补全数值并核对取值范围。', 'Complete the numbers and check their ranges.'); return; }
       const opts = { T: st.T, conc: st.std === '1atm' ? null : st.std === '1M' ? 1 : st.conc, qs: st.qs, sCutoff: st.sCutoff, alpha: st.alpha, qh: st.qh, hCutoff: st.hCutoff, scale: st.scale, zpeScale: st.zpeScale === '' ? null : Number(st.zpeScale), invert: st.invert ? st.invertAt : null };
       let r;
-      try { r = TH.compute(TH.molOf(info, { mult: st.mult, sigma: st.sigma }), opts); } catch (e) { q('.th-result').innerHTML = `<p class="th-bad">${esc(L(e.message, e.message === '温度要大于 0 K' ? 'The temperature must be above 0 K' : e.message === '浓度要大于 0' ? 'The concentration must be above 0' : 'No geometry: translation and rotation cannot be computed'))}</p>`; last = null; return; }
+      try { r = TH.compute(TH.molOf(info, { mult: st.mult, sigma: st.sigma, energy: st.spc ? st.sp : null }), opts); } catch (e) { q('.th-result').innerHTML = `<p class="th-bad">${esc(L(e.message, 'Check the geometry, temperature, concentration and scale factors.'))}</p>`; return; }
+      if (![r.qhG, r.G, r.H, r.zpe].every(Number.isFinite)) { q('.th-result').textContent = L('请核对质量、转动常数和结构。', 'Check the mass, rotational constants and geometry.'); return; }
+      actions.forEach((b) => { b.disabled = false; });
       last = r;
       const kc = TH.KCAL, hasE = r.energy !== null;
       const qsName = { grimme: L('准 RRHO', 'quasi-RRHO'), truhlar: L('Truhlar', 'Truhlar'), rrho: 'RRHO' }[st.qs];
       const rows = [
-        [L('电子能 E', 'Electronic energy E'), r.energy, null, null, info.energyLabel],
+        [L('电子能 E', 'Electronic energy E'), r.energy, null, null, st.spc ? L('已用单点能替换', 'Single point applied') : (en && info.program === 'xtb' ? 'GFN-xTB total energy' : info.energyLabel)],
         ['ZPE', r.corr.zpe, null, r.corr.zpe, L('零点振动能', 'zero-point vibrational energy')],
         [`H(${st.T} K)`, r.H, st.qh ? r.qhH : null, r.corr.H, L('焓 = E + ZPE + 热能 + RT', 'enthalpy = E + ZPE + thermal + RT')],
         [`T·S`, r.TS, r.qhTS, null, L('熵项', 'entropy term')],
@@ -113,6 +144,7 @@
       q('.th-result').innerHTML = `<div class="th-tablewrap"><table class="th-table"><thead>${head}</thead><tbody>${body}</tbody></table></div>`
         + `<p class="th-sum"><b>G − E = <span class="th-num" data-th="qhcorr">${fmt(qhCorr, 2)}</span> kcal/mol</b>${esc(L(`（${qsName}）`, ` (${qsName}) `))}· ${esc(stdNote)}</p>`
         + `<p class="th-facts">${facts.map(esc).join(' · ')}</p>`
+        + (st.spc ? `<p class="th-facts">${L('原始电子能', 'Original electronic energy')} ${fmt(info.energy, 9)} Eh · G = E<sub>SP</sub> + (G − E)<sub>freq</sub></p>` : '')
         + (hasE ? '' : `<p class="th-bad">${esc(L('没读到电子能，只给校正量。', 'No electronic energy was found; only corrections are shown.'))}</p>`)
         + (r.warnings.length ? `<ul class="th-warn">${r.warnings.map((w) => `<li>${esc(en ? w.en : w.zh)}</li>`).join('')}</ul>` : '');
       const t = r.terms, kj = (v) => fmt(v / 1000, 3), js = (v) => fmt(v, 3);
@@ -130,7 +162,7 @@
       if (e.target.type === 'checkbox') st[name] = e.target.checked;
       else if (name === 'std' || name === 'qs') st[name] = e.target.value;
       else if (name === 'zpeScale') st.zpeScale = e.target.value.trim() === '' ? '' : Number(e.target.value);
-      else { const v = Number(e.target.value); if (!Number.isFinite(v) || e.target.value === '') return; st[name] = v; }
+      else if (e.target.validity.valid && e.target.value !== '') st[name] = e.target.valueAsNumber;
       if (name === 'sigma') { st.sigmaFrom = 'user'; sigNote(); }
       run();
     });
@@ -143,6 +175,7 @@
       const lines = [['quantity', 'RRHO_Eh', 'quasi_Eh'], ['E', r.energy, r.energy], ['ZPE', r.zpe, r.zpe], ['H', abs(r.H), abs(r.qhH)], ['T*S', r.TS, r.qhTS], ['G', abs(r.G), abs(r.qhG)],
         ['H-E', r.corr.H, r.corr.qhH], ['G-E', r.corr.G, r.corr.qhG], ['G-E_kcal_mol', r.corr.G * kc, r.corr.qhG * kc]];
       const meta = `# T=${r.T} K; ${r.standard === '1atm' ? 'standard state 1 atm' : `c=${r.conc} mol/L`}; entropy=${st.qs}${st.qs !== 'rrho' ? ` cutoff=${st.sCutoff}` : ''}; qh-H=${st.qh ? st.hCutoff : 'off'}; scale=${st.scale}; sigma=${r.sigma}; mult=${r.mult}; method after GoodVibes (MIT)`;
+      if (st.spc) lines.push(['original_E', info.energy, info.energy], ['SP_E', r.energy, r.energy]);
       const csv = [meta, ...lines.map((row) => row.map((v) => (typeof v === 'number' ? v.toFixed(8) : v ?? '')).join(','))].join('\n') + '\n';
       if (act === 'csv') download(`${info.program || 'output'}-thermo.csv`, csv, 'text/csv');
       else { try { await navigator.clipboard.writeText(csv); msg(L('已复制', 'Copied')); } catch { msg(L('浏览器不让复制，请用 CSV', 'The browser blocked copying; use the CSV')); } }

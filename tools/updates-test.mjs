@@ -279,6 +279,10 @@ test('only published update anchors are recorded, including later hash changes',
   location.hash = '#p-output';
   change();
   assert.ok(saved.at['code/#p-output']);
+  assert.equal(saved.at['code/#ensemble'], undefined);
+  location.hash = '#ensemble';
+  change();
+  assert.ok(saved.at['code/#ensemble']);
   location.hash += '?extra=private';
   change();
   assert.equal(JSON.stringify(saved).includes('private'),false);

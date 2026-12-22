@@ -1,0 +1,9 @@
+{
+  "method": "PySCF 2.15.0 · DF-RKS PBE0/def2-TZVP",
+  "grid": 3,
+  "conv_tol": 1e-10,
+  "energy_Eh": {
+    "anti": -158.3064365988327,
+    "gauche": -158.3052091949465
+  }
+}

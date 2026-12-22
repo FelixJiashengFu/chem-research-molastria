@@ -158,7 +158,7 @@
   })();
   if (!window.__CHEM_LINK__) {
     // Only public changelog anchors. Never persist arbitrary fragments from account or external links.
-    const updateTargets = new Set(['#hero-stage','dance/#dance-dp','models/#work','code/#p-output','code/#p-phonon','code/#p-quacc','chem-ml/#c-eval','spectra/#sp-practice','macro/#c-critical']);
+    const updateTargets = new Set(['#hero-stage','dance/#dance-dp','models/#work','code/#ensemble','code/#p-output','code/#p-phonon','code/#p-quacc','chem-ml/#c-eval','spectra/#sp-practice','macro/#c-critical']);
     const recUp = (init) => {
       try {
         const up = readUp() || (init && firstVisit ? { v: 1, seen: UPDATES_LATEST, pop: UPDATES_LATEST } : { v: 1 });
