@@ -69,6 +69,7 @@ const OWNED_FACTOR = 3;                                            // rooms one 
 const REPORTS_DAY = 20, HIDE_AT = 3;
 const IN_MAX = 80;                                                 // a Durable Object query takes at most 100 bound parameters
 const CACHED_ROOMS = 24, MAP_MAX = 5000;                           // what is kept in memory between two sleeps
+const WIPE_FANOUT_BUDGET = 250;                                    // max synchronous upd sends per slice in removeAll()
 const SUMMARY_TTL = 30, ACTIVITY_TTL = 10;
 const ADMIN_TTL_MS = 15 * 60_000;                                  // bounded revalidation window for admin privileges
 const RECONCILE_CONCURRENCY = 5;                                   // bounded parallel D1 batches during reconciliation
@@ -203,7 +204,8 @@ const SCHEMA = [
   'CREATE INDEX IF NOT EXISTS reports_who ON reports (who, t)',
   'CREATE INDEX IF NOT EXISTS reports_open ON reports (msg) WHERE open = 1',
   // History reads handed out in the current window: key is "i:<address hash>" or "u:<uid>". Rows go an hour after their window.
-  'CREATE TABLE IF NOT EXISTS quota (key TEXT PRIMARY KEY, t INTEGER NOT NULL, n INTEGER NOT NULL) WITHOUT ROWID'
+  'CREATE TABLE IF NOT EXISTS quota (key TEXT PRIMARY KEY, t INTEGER NOT NULL, n INTEGER NOT NULL) WITHOUT ROWID',
+  'CREATE INDEX IF NOT EXISTS quota_t ON quota (t)'
 ];
 const MSG_COLS = 'id, room, uid, text, reply, t, del, hidden, kept';
 const OPS = { join: 'onJoin', more: 'onMore', who: 'onWho', say: 'onSay', del: 'onDel', name: 'onName', report: 'onReport', mkroom: 'onMkroom', edroom: 'onEdroom', rmroom: 'onRmroom', wipe: 'onWipe', mod: 'onMod' };
@@ -780,12 +782,20 @@ export class Hub {
   /** Removes rooms nobody ever wrote in after a week. `force`: now (before a new room is made); else at most once an hour. */
   sweep(force) {
     const t = this.now();
-    if (!force && t - this.swept < SWEEP_MS) return;
-    this.swept = t;
-    if (this.sql('SELECT 1 AS x FROM quota WHERE t < ? LIMIT 1', t - SWEEP_MS).length) this.sql('DELETE FROM quota WHERE t < ?', t - SWEEP_MS);
+    const due = t - this.swept >= SWEEP_MS;
+    if (!force && !due) return;
+    if (due) {
+      this.swept = t;
+      if (this.sql('SELECT 1 AS x FROM quota WHERE t < ? LIMIT 1', t - SWEEP_MS).length) this.sql('DELETE FROM quota WHERE t < ?', t - SWEEP_MS);
+    }
     const old = [...this.rooms().values()].filter((r) => !official(r) && !r.n && r.created < t - EMPTY_ROOM_MS);
     if (!old.length) return;
-    this.tx(() => { for (const r of old) this.sql('DELETE FROM rooms WHERE id = ? AND n = 0', r.id); });
+    this.tx(() => {
+      for (let i = 0; i < old.length; i += IN_MAX) {
+        const part = old.slice(i, i + IN_MAX).map((r) => r.id);
+        this.sql(`DELETE FROM rooms WHERE n = 0 AND id IN (${marks(part)})`, ...part);
+      }
+    });
     this.roomsGone(old);
   }
   /** After rooms were removed: nobody is in them any more, and everyone gets the new list. */
@@ -822,7 +832,10 @@ export class Hub {
       reports = this.sql('DELETE FROM reports WHERE msg IN (SELECT id FROM msgs WHERE uid = ?) RETURNING msg', uid).length;
       this.sql('DELETE FROM msgs WHERE uid = ?', uid);
     });
-    this.recent.clear();
+    const affectedRooms = new Set(rows.map((r) => r.room));
+    for (const [room, entry] of this.recent) {
+      if (affectedRooms.has(room) || entry.rows.some((m) => m.uid === uid)) this.recent.delete(room);
+    }
     this.ensureIndex();
     const name = this.user(uid)?.name ?? null;
     const grouped = new Map();
@@ -832,13 +845,50 @@ export class Hub {
       if (!list) grouped.set(r.room, list = []);
       list.push(r);
     }
+    const plan = [];
+    let total = 0;
     for (const [room, list] of grouped) {
       const sockets = this.byRoom.get(room);
-      if (!sockets) continue;
-      for (const r of list) {
-        const s = JSON.stringify({ t: 'upd', m: { id: r.id, room: r.room, uid, name, role: 'user', text: '', t: r.t, reply: null, del: how } });
-        for (const ws of sockets) this.send(ws, s);
+      if (!sockets || !sockets.size) continue;
+      const targets = [...sockets];
+      total += list.length * targets.length;
+      plan.push({ room, list, targets });
+    }
+    let pi = 0, mi = 0, si = 0, frame = '';
+    const sendSlice = (limit, checkLive) => {
+      let sent = 0;
+      if (checkLive) this.ensureIndex();
+      while (pi < plan.length && sent < limit) {
+        const { room, list, targets } = plan[pi];
+        const cur = checkLive ? this.byRoom.get(room) : null;
+        if (checkLive && (!cur || !cur.size)) { pi++; mi = 0; si = 0; frame = ''; continue; }
+        while (mi < list.length && sent < limit) {
+          if (!frame) {
+            const r = list[mi];
+            frame = JSON.stringify({ t: 'upd', m: { id: r.id, room: r.room, uid, name, role: 'user', text: '', t: r.t, reply: null, del: how } });
+          }
+          while (si < targets.length && sent < limit) {
+            const ws = targets[si++];
+            if (checkLive && (this.gone.has(ws) || !cur.has(ws))) continue;
+            this.send(ws, frame);
+            sent++;
+          }
+          if (si >= targets.length) { mi++; si = 0; frame = ''; }
+        }
+        if (mi >= list.length) { pi++; mi = 0; si = 0; frame = ''; }
       }
+      return pi < plan.length;
+    };
+    if (total <= WIPE_FANOUT_BUDGET || typeof this.waitUntil !== 'function') {
+      sendSlice(Infinity, false);
+    } else if (sendSlice(WIPE_FANOUT_BUDGET, false)) {
+      this.waitUntil((async () => {
+        while (pi < plan.length) {
+          // Give other frames a turn between batches without arming a hibernation-blocking timer.
+          await new Promise((resolve) => setImmediate(resolve));
+          sendSlice(WIPE_FANOUT_BUDGET, true);
+        }
+      })());
     }
     if (reports) this.sendReports();
   }
@@ -1252,13 +1302,17 @@ export class Hub {
       for (let i = 0; i < ids.length; i += IN_MAX) {
         const part = ids.slice(i, i + IN_MAX);
         for (const r of this.sql(`SELECT ${MSG_COLS} FROM msgs WHERE id IN (${marks(part)})`, ...part)) rows.set(r.id, r);
-        for (const r of this.sql(`SELECT msg, reason FROM reports WHERE open = 1 AND reason <> '' AND msg IN (${marks(part)}) ORDER BY t`, ...part)) reasons.set(r.msg, [...(reasons.get(r.msg) || []), r.reason]);
+        for (const r of this.sql(`SELECT msg, reason FROM reports WHERE open = 1 AND reason <> '' AND msg IN (${marks(part)}) ORDER BY t`, ...part)) {
+          let list = reasons.get(r.msg);
+          if (!list) reasons.set(r.msg, list = []);
+          if (list.length < 20) list.push(r.reason);
+        }
       }
       const listed = groups.filter((g) => rows.has(g.msg));
       const listedRows = listed.map((g) => rows.get(g.msg));
       const viewed = listedRows.length ? this.view(listedRows, { real: true }) : [];
       const reports = listed.map((g, i) => ({
-        id: g.msg, m: viewed[i], title: this.rooms().get(listedRows[i].room)?.title ?? '', n: g.n, reasons: (reasons.get(g.msg) || []).slice(0, 20), t: g.t
+        id: g.msg, m: viewed[i], title: this.rooms().get(listedRows[i].room)?.title ?? '', n: g.n, reasons: reasons.get(g.msg) || [], t: g.t
       }));
       // Written so that the partial index users_held answers it; a mute that has run out is left out here.
       const users = this.sql('SELECT uid, name, muted, banned FROM users WHERE (banned = 1 OR muted > 0) LIMIT 500')
