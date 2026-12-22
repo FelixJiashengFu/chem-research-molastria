@@ -884,7 +884,8 @@ export class Hub {
     } else if (sendSlice(WIPE_FANOUT_BUDGET, false)) {
       this.waitUntil((async () => {
         while (pi < plan.length) {
-          await new Promise((resolve) => setTimeout(resolve, 0));
+          // Give other frames a turn between batches without arming a hibernation-blocking timer.
+          await new Promise((resolve) => setImmediate(resolve));
           sendSlice(WIPE_FANOUT_BUDGET, true);
         }
       })());

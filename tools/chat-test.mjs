@@ -2096,5 +2096,3 @@ test('mod list preserves report reason timestamp order and caps at 20 reasons in
     'keeps first 20 reasons in ascending timestamp order'
   );
 });
-
-
