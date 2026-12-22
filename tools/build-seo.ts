@@ -2,7 +2,7 @@
 // canonical / Open Graph / JSON-LD, sitemap.xml, robots.txt and 404.html. Re-runnable.
 //   deno run --allow-read --allow-write tools/build-seo.ts
 // The site address and the Search Console token live in site.config.json.
-import { parseFragment, serialize, type DefaultTreeAdapterMap } from "npm:parse5@7.3.0";
+import { parseFragment, serialize, type DefaultTreeAdapterMap } from "npm:parse5@8.1.1";
 import { chunkForPage } from "./i18n-sections.mjs";
 
 const repo = new URL("../", import.meta.url);

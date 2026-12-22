@@ -493,6 +493,10 @@ test('stripTags removes HTML but keeps math comparisons', () => {
   assert.equal(C.stripTags('<div class="a"><span>t</span></div>'), 't');
   assert.equal(C.stripTags('<!-- hidden -->v'), 'v');
   assert.equal(C.stripTags('a < b and c > d, x<y, y>z, 0<x<1'), 'a < b and c > d, x<y, y>z, 0<x<1');
+  for (const formula of ['0<x<y<z', 'a<b<c', 'T<Tc, T>Tc', 'n << 2', 'Σᵢ<ⱼ Vᵢⱼ']) assert.equal(C.stripTags(formula), formula);
+  assert.equal(C.stripTags('<i title="x > y">H</i><sub>2</sub>O'), 'H2O');
+  assert.equal(C.stripTags('<svg><svg>drawing</svg></svg>text'), 'text');
+  assert.equal(C.stripTags('x'.repeat(5000) + '<b>'.repeat(5000) + 'y'), 'x'.repeat(5000) + 'y');
   assert.doesNotMatch(C.stripTags('<scr<script>ipt>alert(1)</script>'), /<script/i);
   assert.doesNotMatch(C.stripTags('<<b>img src=x onerror=alert(1)>'), HAS_HTML);
   assert.equal(C.stripTags('<svg onload=alert(1)><circle/></svg>after'), 'after');

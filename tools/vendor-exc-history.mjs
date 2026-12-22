@@ -14,6 +14,26 @@ export const COMMIT = 'c93c9125cccdfea3cb8e0f714b3d33759d44905b';
 export const REPO_URL = 'https://github.com/FelixJiashengFu/exc-functional-history.git';
 const LANGS = ['zh', 'en', 'de', 'ja', 'ru', 'fr'];
 
+// Keep the scripts and stylesheet at the same release. Verify these SHA-384 digests
+// against both the package bytes and https://katex.org/docs/browser.html when updating.
+const KATEX = '0.19.1';
+const pinned = {
+  'katex.min.css': 'WwGtaC6ywCHxA5cstpj/3+xIZvTez8dq2IcBQaXRkenHZ7FVVq1ZROtURwfbtTlG',
+  'katex.min.js': 'a1WQdjRj162i159OYq041X6I4K8NenkrI09LlPmiHg0YOb7CR+wJOraXwK9abpnE',
+  'contrib/auto-render.min.js': 'bjyGPfbij8/NDKJhSGZNP/khQVgtHUE5exjm4Ydllo42FwIgYsdLO2lXGmRBf5Mz',
+};
+function pinMath(html) {
+  for (const [asset, digest] of Object.entries(pinned)) {
+    const tags = [...html.matchAll(/<(?:script|link)\b[^>]*>/gi)].map(([tag]) => tag)
+      .filter((tag) => tag.includes('/' + asset + '"') && /katex/i.test(tag));
+    if (tags.length !== 1) throw Error(`Expected exactly one KaTeX resource for ${asset}`);
+    const attr = asset.endsWith('.css') ? 'link rel="stylesheet" href' : 'script src';
+    const url = `https://cdn.jsdelivr.net/npm/katex@${KATEX}/dist/${asset}`;
+    html = html.replace(tags[0], `<${attr}="${url}" integrity="sha384-${digest}" crossorigin="anonymous">`);
+  }
+  return html;
+}
+
 const repo = fileURLToPath(new URL('../', import.meta.url));
 const out = join(repo, 'public', 'dft', 'history', 'app');
 const run = (cmd, args, cwd) => execFileSync(cmd, args, { cwd, stdio: ['ignore', 'pipe', 'inherit'] }).toString();
@@ -47,7 +67,7 @@ try {
     for (const f of required.slice(1)) cpSync(join(src, f), join(out, f));
   }
 
-  let html = readFileSync(join(src, 'index.html'), 'utf8');
+  let html = pinMath(readFileSync(join(src, 'index.html'), 'utf8'));
   if (!html.includes('name="robots"')) {
     html = html.replace(
       '<head>',
@@ -182,7 +202,7 @@ try {
     `  ${REPO_URL.replace(/\.git$/, '')}`,
     `  Commit: ${COMMIT}`,
     '',
-    'Math rendering uses KaTeX (MIT) and web fonts from public CDNs as configured upstream.',
+    `Math rendering uses KaTeX ${KATEX} (MIT) with SHA-384 integrity metadata and web fonts from public CDNs.`,
     'Do not edit files in this folder by hand; re-run node tools/vendor-exc-history.mjs instead.',
     '',
   ].join('\n'));

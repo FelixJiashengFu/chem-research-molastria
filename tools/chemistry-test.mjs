@@ -185,8 +185,14 @@ const anchorOk = (file, hash) => {
   if (m) { if (SOON.has(m[1])) return !hash; const H = hall[m[1]]; return !hash || (hash.startsWith('c-') && H.D.chapters.some((c) => c.id === hash.slice(2))) || ['chm-demos', 'chm-quiz', 'chm-refs', 'chm-time'].includes(hash); }
   if (!hash) return true;
   const dir = new URL(file.replace(/[^/]+$/, ''), pub), id = hash.replace(/^[a-z]+-/, '');
-  const re = new RegExp(`(^|[^\\w-])${id.replace(/[-]/g, '\\-')}([^\\w-]|$)`);
-  return readdirSync(dir).filter((f) => f.endsWith('.js')).some((f) => re.test(readFileSync(new URL(f, dir), 'utf8')));
+  if (!id) return false;
+  return readdirSync(dir).filter((f) => f.endsWith('.js')).some((f) => {
+    const code = readFileSync(new URL(f, dir), 'utf8');
+    for (let i = code.indexOf(id); i >= 0; i = code.indexOf(id, i + 1)) {
+      if (!/[\w-]/.test(code[i - 1] || '') && !/[\w-]/.test(code[i + id.length] || '')) return true;
+    }
+    return false;
+  });
 };
 
 for (const id of OPEN) {

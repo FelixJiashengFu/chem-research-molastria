@@ -3004,6 +3004,23 @@ await test("D1: admin routes consolidate auth and batch queries within 1-2 round
     (crypto as any).getRandomValues = origGetRandomValues;
   }
 
+  // A partial batch at the acceptance boundary must redraw only the missing characters.
+  const draws: number[] = [];
+  (crypto as any).getRandomValues = <T extends ArrayBufferView | null>(arr: T): T => {
+    if (!(arr instanceof Uint8Array) || draws.length >= 2) return origGetRandomValues(arr);
+    draws.push(arr.length);
+    if (draws.length === 1) arr.set([0, 32, 1, 33, 2, 34, 3, 35, 29, 253, 30, 255]);
+    else arr.fill(1);
+    return arr;
+  };
+  try {
+    const issued = await call("POST", "/admin/cards", { count: 1, days: 1, note: "test distribution" }, admTok);
+    eq(draws, [12, 2], "VIP cards redraw the unused byte range");
+    eq(issued.data.created, ["VIP-2233-4455-ZZ33"], "VIP card alphabet boundaries");
+  } finally {
+    (crypto as any).getRandomValues = origGetRandomValues;
+  }
+
   // 3. DELETE /admin/cards: 2 RTs for revoke, 404 on missing, unauthorized never mutates
   const targetCard = post50.result.data.created[0];
   const unauthDelCard = await traceD1(() => call("DELETE", "/admin/cards", { code: targetCard }, usrTok));

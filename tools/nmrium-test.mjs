@@ -8,7 +8,7 @@ import assert from 'node:assert/strict';
 import { readFileSync, existsSync, statSync, mkdtempSync, writeFileSync } from 'node:fs';
 import { join } from 'node:path';
 import { tmpdir } from 'node:os';
-import { fileURLToPath } from 'node:url';
+import { fileURLToPath, pathToFileURL } from 'node:url';
 import { spawnSync } from 'node:child_process';
 import { createRequire } from 'node:module';
 import vm from 'node:vm';
@@ -149,6 +149,7 @@ test('the vendored app matches the pin and stays permissively licensed', () => {
   const version = readFileSync(join(app, 'VERSION.txt'), 'utf8');
   const tag = /export const TAG = '([^']+)'/.exec(vendor)[1], commit = /export const COMMIT = '([^']+)'/.exec(vendor)[1];
   assert.equal(tag, N.BUILD.wrapper);
+  assert.ok(version.includes('spectrum key, numeral precision and history fragment normalization'));
   assert.ok(version.includes(`nmrium-react-wrapper ${tag} ${commit}`), 'app/VERSION.txt is from the pinned wrapper: run node tools/vendor-nmrium.mjs');
   assert.ok(version.includes(`nmrium ${N.BUILD.nmrium}`), 'NMRium version in nmrium-core.js BUILD');
   const html = readFileSync(join(app, 'index.html'), 'utf8');
@@ -182,6 +183,11 @@ test("NMRium's own reader opens the practice spectra and the samples", async (t)
   const W = process.env.NMRIUM_NODE_MODULES;
   if (!W || !existsSync(join(W, 'nmr-load-save'))) { t.skip('set NMRIUM_NODE_MODULES to a built wrapper checkout\'s node_modules'); return; }
   const req = createRequire(join(W, 'x.js'));
+  const { prepareKey } = await import(pathToFileURL(join(W, 'nmrium/lib/data/parseMeta/prepareKey.js')).href);
+  assert.equal(prepareKey('  CycLo\r\nspo\nrin\r1H  '), 'cyclosporin1h');
+  const numeral = req('numeral');
+  assert.equal(numeral(9.3).format('0.0[00]'), '9.3');
+  assert.equal(numeral(9.321).format('0.0[00]'), '9.321');
   const { read } = req(join(W, 'nmr-load-save', 'nmr-load-save.cjs'));
   const { fileCollectionFromFiles } = req(join(W, 'filelist-utils'));
   const load = async (files) => (await read(await fileCollectionFromFiles(files), { onLoadProcessing: { autoProcessing: true } })).nmriumState.data;

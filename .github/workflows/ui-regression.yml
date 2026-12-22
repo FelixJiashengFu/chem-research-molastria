@@ -44,6 +44,7 @@ jobs:
         run: |
           python3 tools/pack-chemdb-agent.py --check
           node --test tools/thermo-test.mjs tools/ensemble-test.mjs
+          node --test tools/desktop-csp-test.mjs tools/reference-text-test.mjs tools/cloud-run-test.mjs
           node --test tools/net-test.mjs tools/manifest-test.mjs tools/updates-test.mjs \
             tools/catalog-sort-perf-test.mjs tools/hub-filter-test.mjs tools/canvas-theme-cache-test.mjs
           node --test tools/openchemindex-search-test.mjs tools/atlas-ui-sync-test.mjs \

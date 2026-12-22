@@ -5,6 +5,7 @@
 //   NODE_USE_SYSTEM_CA=1 node tools/fundamental-refs.mjs quantum-biology     (the Quantum Biology section's qb-data.js)
 import { readFileSync } from 'node:fs';
 import vm from 'node:vm';
+import { norm, sameTitle } from './reference-text.mjs';
 
 const sandbox = { window: {} };
 const qb = process.argv[2] === 'quantum-biology';
@@ -12,12 +13,6 @@ vm.runInNewContext(readFileSync(new URL(qb ? '../public/quantum/biology/qb-data.
 const refs = (qb ? sandbox.window.MOLASTRIA_QB : sandbox.window.MOLASTRIA_FS).refs;
 const UA = { 'User-Agent': 'MolAstria-reference-check/1.0 (https://molastria.com)' };
 const wait = (ms) => new Promise((ok) => setTimeout(ok, ms));
-const norm = (s) => String(s || '').normalize('NFKD').replace(/<[^>]+>/g, '').replace(/[^a-z0-9]/gi, '').toLowerCase();
-// Some Crossref records carry U+FFFD where the publisher's ü or ß was lost; each such character may stand for one letter or none.
-const sameTitle = (ours, theirs) => {
-  const t = String(theirs || '').normalize('NFKD').replace(/<[^>]+>/g, '').toLowerCase().replace(/�/g, '\u0001').replace(/[^a-z0-9\u0001]/g, '');
-  return new RegExp(`^${t.replace(/\u0001/g, '.?')}$`).test(norm(ours));
-};
 let bad = 0;
 for (const r of refs) {
   await wait(1200);

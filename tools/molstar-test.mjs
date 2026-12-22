@@ -172,7 +172,7 @@ test('the viewer pins one Mol* version everywhere: core, page loader, e2e packag
   assert.match(C.css(true), /theme\/dark\.css$/);
   assert.equal(JSON.parse(read('tools/e2e/package.json')).devDependencies.molstar, C.VERSION);
   const lic = read('public/viewer/THIRD-PARTY-molstar.md');
-  assert.match(lic, /MIT/); assert.match(lic, new RegExp(C.VERSION.replace(/\./g, '\\.')));
+  assert.match(lic, /MIT/); assert.ok(lic.includes(C.VERSION), 'notice contains the exact version');
   const pkg = new URL('tools/e2e/node_modules/molstar/package.json', root);
   if (existsSync(pkg)) assert.equal(JSON.parse(readFileSync(pkg, 'utf8')).version, C.VERSION, 'npm install --prefix tools/e2e');
 });

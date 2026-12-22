@@ -4,6 +4,17 @@
 
 浏览器测试使用 Deno 启动站点和模拟账号服务。先运行 `npm ci --prefix tools/e2e`。如果 Linux 只装了 Chromium，可以用 `E2E_CHROME=/usr/bin/chromium node tools/e2e/run.mjs` 指向实际的浏览器路径。
 
+## 安全回归与文本解析
+
+先运行 `npm ci --prefix tools/e2e --ignore-scripts`。桌面 CSP、论文工坊的 HTML 断言和文献标题比对通过这套依赖使用 parse5。翻译提取、SEO 和单文件打包在 Deno 中锁定同一版本。升级版本后重跑以下检查。AI 自检的 `--offline` 使用本地目录和模拟响应，无需密钥或联网权限。云批处理测试只调用临时目录里的替身。
+
+    node --test tools/desktop-csp-test.mjs tools/reference-text-test.mjs tools/learn-test.mjs tools/paper-test.mjs tools/cloud-run-test.mjs
+    deno run --allow-read tools/ai-smoke.ts --offline deepseek
+    deno run --allow-read tools/ai-smoke.ts --offline muse
+    deno check tools/i18n-extract.ts tools/build-seo.ts tools/bundle-single.ts
+
+DFT 历史页在 `tools/vendor-exc-history.mjs` 中锁定 KaTeX 三份资源。升级时逐一核对[官方发布的摘要](https://katex.org/docs/browser.html)和下载字节的 SHA-384，再运行 `node tools/vendor-exc-history.mjs --in-place`，在六种语言下检查时间线。NMRium 的运行库补丁在 Vite 生成内容哈希之前应用。修改这些补丁需要完整构建并测试样本，`--in-place` 只更新包装页面。
+
 ## 并行浏览器测试
 
 每次调用 tools/e2e/run.mjs 或 tools/e2e/uma-chain.mjs 时，操作系统分别给站点、模拟账号和可选的 Python 模拟后端分配回环端口。父进程从每个子进程的标准输出读取它实际绑定的端口，测试结束后关闭管道和临时缓存。别的工作树可以同时运行。手工预览仍可用 tools/serve.ts 8830 和 tools/account-local.ts 8832。
@@ -575,13 +586,14 @@ DECIMER（Steinbeck 组）的代码是 MIT，三套模型（DECIMER V2、手写�
 
 **每次：**
 1. AI 实验室 → ⑥ 候选卡片 → 导出 CSV（或任何带 smiles 列的 CSV）。
-2. `node tools/cloud/run.mjs chemhub-candidates.csv`：开机 → 上传 → UMA-S 算绝热 IP/EA、UMA-M 单点 → MACE-OFF23 复核中性结构 → 取回 → 关机。中途失败也会关机；虚拟机设了 2 小时自动停机兜底。
+2. `node tools/cloud/run.mjs chemhub-candidates.csv`：开机 → 上传 → UMA-S 算绝热 IP/EA、UMA-M 单点 → MACE-OFF23 复核中性结构 → 取回 → 关机。批处理只会停止自己启动的实例。原本已运行的实例会保持运行。若脚本提示停止失败，请立即在控制台核对实例状态。
 3. 把 `cloud-results/<时间>/results.csv` 拖进 AI 实验室 ③ 计算结果 → 导入结果。
-   可加 `--limit 3` 先试几个，`--no-m` 跳过 UMA-M，`--keep` 算完不关机。同一个命令再跑一次会跳过已算完的分子。
+   可加 `--limit 3` 先试几个，`--no-m` 跳过 UMA-M，`--keep` 算完不关机。每次运行分别创建本机和虚拟机临时目录。下载失败时，旧 CSV 不会被当作当前结果。若 `--out` 已有文件，本次结果会放入新的子目录。请以命令实际输出的结果路径为准。
+4. 成功复制后只清理本次创建的远程目录。计算中断、上传或下载失败时会返回非零退出状态，并在终端给出可供恢复的远程目录名。旧任务可能含有未公开的分子和结果，请由任务所有者在恢复后清理。重跑会创建新的任务，不能直接依赖旧目录跳过计算。
 
 **GPU 缺货（STOCKOUT）：** `run.mjs` 每 60 秒重试，默认 6 次。长期缺货就把机器搬到别的区（先问站长，会改动云资源）：给磁盘做快照 → 在新区用快照建磁盘 → 用同样的设置（一张 L4、`--max-run-duration=2h --instance-termination-action=STOP`）建机器 → 改 `cloud.local.json`。提供 L4 的区可以用 `gcloud compute accelerator-types list --filter="name=nvidia-l4"` 查。项目的 GPU 总配额是 1（`GPUS_ALL_REGIONS`），同一时间只能开一台 GPU 机器；关着的机器不占配额。2026-11-05 us-west4 的两个区和 us-central1、us-east1、us-east4 都没货或报错，搬到了 us-west1-c（快照 `uma-research-l4-20261105` 保留）。
 
-**Windows 上的两个坑：** gcloud 在 Windows 用 PuTTY 的 pscp 传文件，它不认 `~/`，远程路径要写成相对家目录的（`实例名:molastria-batch/`）；在 Git Bash 里手动跑 `gcloud compute ssh --command="/opt/..."` 时，MSYS 会把 `/opt/...` 改成 Windows 路径，改用 PowerShell 跑（`run.mjs` 走 Windows 的 shell，不受影响）。
+**Windows 上的两个坑：** gcloud 在 Windows 用 PuTTY 的 pscp 传文件，它不认 `~/`，远程路径要写成相对家目录的（`实例名:molastria-batch-<任务编号>/`）；在 Git Bash 里手动跑 `gcloud compute ssh --command="/opt/..."` 时，MSYS 会把 `/opt/...` 改成 Windows 路径，改用 PowerShell 跑（`run.mjs` 走 Windows 的 shell，不受影响）。
 
 **不开云也能试：** `batch_uma.py` 和 `batch_mace.py` 在本机也能跑（各用各的环境，例如 `D:\ChemDraw\uma-env` 和 `D:\ChemDraw\mace-env`）。
 
