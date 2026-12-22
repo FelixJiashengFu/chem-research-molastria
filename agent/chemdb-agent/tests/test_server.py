@@ -45,11 +45,11 @@ def test_chain_formula_to_record_to_extxyz(data_dir, monkeypatch):
         call("export_training_set", {"record_ids": ids + [cod[0]["record_id"]], "path": "mixed.extxyz"})
 
 
-def test_mp_without_key_reports_and_other_sources_still_answer(data_dir, monkeypatch):
-    from pymatgen.core import SETTINGS
-
+def test_mp_without_key_reports_and_other_sources_still_answer(data_dir, monkeypatch, tmp_path):
     monkeypatch.delenv("MP_API_KEY", raising=False)
-    monkeypatch.setitem(SETTINGS, "PMG_MAPI_KEY", None)
+    monkeypatch.delenv("PMG_MAPI_KEY", raising=False)
+    monkeypatch.delenv("MAPI_KEY", raising=False)
+    monkeypatch.setenv("PMG_CONFIG_FILE", str(tmp_path / "missing.yaml"))
     with srv_vcr.use_cassette("srv_chain_gan.yaml", allow_playback_repeats=True):
         res = call("search_structures", {"formula": "GaN", "databases": ["mp", "optimade-alexandria-pbe"], "limit": 2})
     mp_row = next(s for s in res["sources"] if s["database"] == "mp")

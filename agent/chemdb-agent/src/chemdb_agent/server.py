@@ -1,6 +1,6 @@
 """chemdb-agent MCP 服务器入口（fastmcp，标准输入输出）。
 
-十二个工具都接到真实适配器上：每个数据源在线程里查询，超过 ``CHEMDB_SOURCE_TIMEOUT``
+十三个工具支持跨库查询、本地预检与导出：每个数据源在线程里查询，超过 ``CHEMDB_SOURCE_TIMEOUT``
 （默认 90 秒）就单独记为超时，其他来源的结果照常返回；完整记录按 record_id 缓存在数据目录里。
 其中三个（run_calculation、get_calculation、compute_status）调用 MolAstria 的计算接口，用机器学习势算分子。
 启动：``python -m chemdb_agent.server``。
@@ -32,7 +32,7 @@ mcp = FastMCP(
     instructions=(
         "计算化学数据库检索：search_structures 查晶体（OPTIMADE 15 个库、NOMAD、Materials Project），"
         "search_molecules 查分子（PubChem、ChEMBL、ChEBI），find_qm_data / fetch_dataset_shard 找并下载 "
-        "QCArchive 量子化学数据，get_record 取完整记录，export_training_set 导出 extxyz / ASE 数据库训练集，"
+        "QCArchive 量子化学数据，get_record 取完整记录，audit_training_set 离线预检，export_training_set 导出 extxyz / ASE 数据库训练集，"
         "get_basis 取基组，search_resources 查资源目录，catalog_status 看数据源与本地数据。"
         "要算而不是查：run_calculation 把分子交给 MolAstria 的在线机器学习势（UMA、eSEN、AllScAIP、ANI-2x）做单点、"
         "优化、频率、构象、电离能等计算，get_calculation 取还没算完的任务，compute_status 看算力在不在线和今天还剩几次。"
@@ -117,7 +117,9 @@ def _summary(rec) -> dict[str, Any]:
         "natoms": len(atoms),
         "periodic": rec.is_periodic,
         "has_energy": rec.energy is not None,
-        "energy_ev": rec.energy,
+        "energy_ev": rec.energy if rec.energy_unit == "eV" else None,
+        "energy_ev_per_atom": rec.energy if rec.energy_unit == "eV/atom" else None,
+        "energy_unit": rec.energy_unit,
         "energy_type": rec.energy_type.value if rec.energy_type else None,
         "has_forces": rec.forces is not None,
         "has_stress": rec.stress is not None,
@@ -288,14 +290,14 @@ def _load_record(record_id: str):
     return value, "network"
 
 
-def _load_records(record_ids: list[str]):
-    """批量加载记录：单次查缓存 → 批量查本地分片 → 并行联网 → 单次写缓存，保持输入顺序。"""
+def _local_records(record_ids: list[str]):
+    """单次读缓存与本地分片，缺失的编号单列。"""
     from chemdb_agent.adapters import local_catalog
     from chemdb_agent.schema import UnifiedRecord
 
     ids = list(dict.fromkeys(rid.strip() for rid in record_ids))
-    if not ids:
-        return []
+    if not ids or "" in ids:
+        raise ValueError("请填写非空记录编号")
     cached = _cache().get_many([f"record:{rid}" for rid in ids])
     loaded: dict[str, Any] = {}
     cache_misses: list[str] = []
@@ -314,6 +316,12 @@ def _load_records(record_ids: list[str]):
                 loaded[rid] = local
             else:
                 missing.append(rid)
+    return ids, loaded, missing
+
+
+def _load_records(record_ids: list[str]):
+    """先查本地，缺失的再联网，按输入顺序返回。"""
+    ids, loaded, missing = _local_records(record_ids)
     if missing:
         results = _run_sources({rid: functools.partial(_fetch_record, rid) for rid in missing})
         fetched = []
@@ -625,6 +633,8 @@ def _export_path(path: str) -> Path:
     p = Path(path)
     if not p.is_absolute():
         p = DATA_DIR / "exports" / p
+    if p.is_symlink():
+        raise ValueError("导出目标不能是符号链接")
     p = p.resolve()
     root = DATA_DIR.resolve()
     if p != root and root not in p.parents:
@@ -634,10 +644,32 @@ def _export_path(path: str) -> Path:
 
 @mcp.tool()
 @_tool_errors
+def audit_training_set(
+    record_ids: Annotated[list[str] | None, Field(max_length=50000, description="缓存或本地分片中的记录编号，重复编号只查一次")] = None,
+    dataset: Annotated[str | None, Field(description="本地数据集的名称、编号或 shard_id，与 record_ids 二选一")] = None,
+    sample_limit: Annotated[int, Field(ge=1, le=50, description="每类最多展示多少个示例或分组，计数始终覆盖全部记录")] = 10,
+) -> dict[str, Any]:
+    """离线预检训练集的能量类型与单位、理论级别、力和应力覆盖率、重复坐标、来源许可。只读本地记录，不联网、不导出、不自动去重。"""
+    from chemdb_agent import export
+    from chemdb_agent.adapters import local_catalog
+
+    if bool(record_ids) == bool(dataset):
+        raise ValueError("record_ids 与 dataset 二选一")
+    missing = []
+    if dataset:
+        records = local_catalog.load_dataset(DATA_DIR, dataset)
+    else:
+        ids, loaded, missing = _local_records(record_ids)
+        records = [loaded[rid] for rid in ids if rid in loaded]
+    return export.audit_training_set(records, missing=missing, sample_limit=sample_limit)
+
+
+@mcp.tool()
+@_tool_errors
 def export_training_set(
     record_ids: Annotated[list[str] | None, Field(description="要导出的记录编号（search_structures / get_record 返回的 record_id）")] = None,
     dataset: Annotated[str | None, Field(description="改为导出本地已下载的数据集：数据集名称、编号或 shard_id（见 catalog_status）")] = None,
-    fmt: Annotated[Literal["extxyz", "ase_db"], Field(description="extxyz（.extxyz/.xyz，能量、力、应力挂在 ASE 计算器上）或 ase_db（.db）")] = "extxyz",
+    fmt: Annotated[Literal["extxyz", "ase_db"], Field(description="extxyz（.extxyz/.xyz，总能量、力、应力挂在 ASE 计算器上，每原子形成能单列）或 ase_db（.db）")] = "extxyz",
     path: Annotated[str, Field(description="输出文件；相对路径放在 <数据目录>/exports/ 下，绝对路径必须在数据目录内。清单写在旁边的 <文件名>.manifest.json")] = "train.extxyz",
     level_of_theory: Annotated[str | None, Field(description="只导出这个理论级别键（记录摘要里的 theory_key）；记录理论级别不一致时用它指定一种")] = None,
     allow_mixed: Annotated[bool, Field(description="确认要混用不同理论级别时设为 true（清单里会标明）")] = False,
@@ -645,7 +677,7 @@ def export_training_set(
 ) -> dict[str, Any]:
     """导出训练集与来源清单（每条记录的来源、理论级别、许可、获取时间）。
 
-    统一单位：能量 eV、长度 Å、力 eV/Å、应力 eV/Å³（ASE 号约定）。理论级别不一致时拒绝并说明差在哪；
+    总能量 eV，formation_energy_per_atom 用 eV/atom，长度 Å、力 eV/Å、应力 eV/Å³（ASE 号约定）。理论级别不一致时拒绝并说明差在哪；
     没有能量的纯结构记录不能导出。
     """
     from chemdb_agent import export

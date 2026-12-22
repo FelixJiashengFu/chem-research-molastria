@@ -3,7 +3,7 @@
 计算化学数据库 Agent：一个 MCP 服务器。用自然语言跨库检索晶体、分子和量子化学数据，
 统一单位、理论级别与来源记录，再导出 extxyz 或 ASE 数据库训练集，直接交给 MACE、SchNetPack 等使用。
 
-版本 0.3.0。改了什么见 `CHANGELOG.md`。
+版本 0.4.0。改了什么见 `CHANGELOG.md`。
 
 ## 能做什么
 
@@ -14,6 +14,7 @@
 | `search_molecules` | 按名称、SMILES 或 InChIKey 查分子（PubChem、ChEMBL、ChEBI） |
 | `find_qm_data` | 在 QCArchive 公共服务器上找量子化学数据集：规格（方法/基组/程序）、条数、许可；不下载 |
 | `fetch_dataset_shard` | 把 QCArchive 数据集的一段下载到本地目录并登记索引；估计超过 2 GB 要确认 |
+| `audit_training_set` | 离线检查缓存或分片。按理论级别、能量定义与单位分组，标出缺失记录、重复坐标和许可提示 |
 | `export_training_set` | 导出 extxyz / ASE db 与来源清单；理论级别不一致时拒绝并说明差在哪 |
 | `get_basis` | 取基组与 ECP 文本（Basis Set Exchange，离线） |
 | `search_resources` | 查资源目录（与 MolAstria 网站同一份，253 条、17 类；随包安装，离线可用） |
@@ -70,7 +71,7 @@ OQMD 接入了，但它的端点时好时坏：同一天里既有约 20 秒的�
 
 ```bash
 # 方式一：uv（按 uv.lock 装出完全相同的版本）
-uv sync
+uv sync --locked
 
 # 方式二：pip
 python -m venv .venv
@@ -134,9 +135,16 @@ recs = optimade.search_structures(formula="GaN", providers=["alexandria-pbe"], l
 export.export_training_set(recs, "data/exports/gan.extxyz", level_of_theory=recs[0].mix_key)
 ```
 
+## 导出前后如何核对
+
+1. 先调用 search_structures 或 fetch_dataset_shard。把结果里的 record_id 列表交给 audit_training_set(record_ids=[...])，或者传 dataset="分片编号"。预检只读缓存和本地分片，不会为了补记录联网。
+2. 看到 blocked 时，先取得缺少的记录、剔除无能量项或按 theory_key 分组。review 表示有需要人工核对的项。坐标相同比较包含元素、绝对坐标与晶胞（Å，8 位小数）、周期性、电荷与多重度，忽略原子顺序。平移、旋转、晶体对称等价的记录仍可能漏检。预检不会自动合并记录。
+3. 调用 export_training_set 后，在 [Agent 工程](https://molastria.com/atlas/#agent) 打开 .manifest.json。网页在本机检查单位、重复编号和来源。选取对应数据文件即可比对 SHA-256。校验结果只说明数据文件与该清单的内容是否对应，清单本身仍需来自可信渠道。清单上限 32 MiB、50,000 条，数据文件上限 128 MiB。更大文件可用 Python 3.11 的 hashlib.file_digest 流式校验。
+4. 从旧版迁移时，请重新导出 Materials Project 数据。每原子形成能在摘要里用 energy_ev_per_atom，原始记录由 energy_type 和 energy_unit 指明含义。extxyz 读回后用 atoms.info["formation_energy_per_atom"]，ASE 数据库使用 row.formation_energy_per_atom。总能量继续用 atoms.get_potential_energy()。原子化能和结合能分别保存为 atomization_energy 和 binding_energy。
+
 ## 单位与约定
 
-- 统一单位：能量 eV，长度 Å，力 eV/Å，应力 eV/Å³。应力用 ASE 的号约定。
+- 统一单位：总能量 eV，每原子形成能 eV/atom，长度 Å，力 eV/Å，应力 eV/Å³。应力用 ASE 的号约定。
 - 原始单位留在每条记录的 `raw_units` 里：QCArchive 是 Hartree、Bohr、Hartree/Bohr（力取梯度的相反数）；
   NOMAD 是 J、m、N、Pa；Alexandria 的应力是 kbar，按 VASP 的号约定（压为正）给出，换成 ASE 约定时取负。
 - 理论级别键（`theory_key`）由方法、基组、截断能、赝势、色散、自旋、程序与主版本、能量类型和能量修正组成。
@@ -144,6 +152,10 @@ export.export_training_set(recs, "data/exports/gan.extxyz", level_of_theory=recs
 - Alexandria 与 MP 参数兼容，但接口不给 Hubbard U：含 O 或 F、且含 Co、Cr、Fe、Mn、Mo、Ni、V、W 的体系
   按 MP 的规则记为 `PBE+U`（extras 里注明是推断），不会和无 U 的记录混在一起。
 - 化学式写法不限：`NaCl`、`ClNa`、`Na2Cl2` 等价；结果一律在本地再核对组成。
+
+## 依赖与验证
+
+Materials Project 使用官方 summary 和 tasks REST 接口。保留 MP_API_KEY、PMG_MAPI_KEY 和 pymatgen 设置文件读取。默认环境无需 mp-api、pymatgen 或 orjson。独立的 MP 官方 MCP 服务器不属于本项目，只在本地另有安装时运行其兼容性检查。接口回放不需要真实密钥。ASE 经 Matplotlib 仍会安装 Pillow，本项目没有使用 ImageMath。运行 uv audit --locked 可查看当前依赖告警。
 
 ## 环境变量
 
@@ -181,7 +193,7 @@ data/
 chemdb-agent/
 ├── pyproject.toml · uv.lock · .env.example · mcp-config.example.json · CHANGELOG.md
 ├── src/chemdb_agent/
-│   ├── server.py         MCP 入口，十二个工具
+│   ├── server.py         MCP 入口，十三个工具
 │   ├── schema.py         统一记录 UnifiedRecord
 │   ├── units.py          单位换算、理论级别规范化
 │   ├── net.py            共用 HTTP：超时、重试、报错

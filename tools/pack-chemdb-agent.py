@@ -1,5 +1,6 @@
 """Pack agent/chemdb-agent into public/atlas/downloads/chemdb-agent.zip, reproducibly.
 
+    python tools/pack-chemdb-agent.py --check      # compare member names and contents with source
     python tools/pack-chemdb-agent.py              # writes public/atlas/downloads/chemdb-agent.zip
     python tools/pack-chemdb-agent.py --out x.zip  # somewhere else (e.g. to compare two builds)
 
@@ -17,6 +18,7 @@ import argparse
 import hashlib
 import re
 import subprocess
+import tempfile
 import sys
 import zipfile
 from pathlib import Path
@@ -28,7 +30,7 @@ TOP = "chemdb-agent"
 STAMP = (1980, 1, 1, 0, 0, 0)
 
 # Never ship these, whatever .gitignore says.
-DENY_NAME = re.compile(r"(^|/)(\.env|\.venv|venv|__pycache__|\.pytest_cache|.*\.(pyc|db|sqlite|pem|key|tmp))(/|$)")
+DENY_NAME = re.compile(r"(^|/)(\.env(?:\..*)?|\.venv|venv|__pycache__|\.pytest_cache|.*\.(pyc|db|sqlite|pem|key|tmp))(/|$)")
 DENY_TEXT = [
     (re.compile(rb"[A-Za-z]:\\\\?(Users|ChemDraw)\\\\?"), "Windows user/project path"),
     (re.compile(rb"/(Users|home)/[a-z][a-z0-9_-]+/"), "home directory path"),
@@ -57,12 +59,16 @@ def check(rels: list[str]) -> None:
         if DENY_NAME.search(rel) and rel != ".env.example":
             problems.append(f"{rel}: file must not be packed")
             continue
-        data = (ROOT / SOURCE / rel).read_bytes()
+        source = ROOT / SOURCE / rel
+        if source.is_symlink() or not source.resolve().is_relative_to((ROOT / SOURCE).resolve()):
+            problems.append(f"{rel}: external path or symbolic link")
+            continue
+        data = source.read_bytes()
         rules = DENY_TEXT + ([(DENY_CASSETTE, "cookie or key header")] if rel.startswith("tests/cassettes/") else [])
         for pattern, what in rules:
             m = pattern.search(data)
             if m:
-                problems.append(f"{rel}: {what} ({m.group(0)[:40]!r})")
+                problems.append(f"{rel}: {what}")
     if problems:
         sys.exit("refusing to pack:\n  " + "\n  ".join(problems))
 
@@ -71,20 +77,37 @@ def pack(out: Path) -> None:
     rels = files()
     check(rels)
     out.parent.mkdir(parents=True, exist_ok=True)
-    tmp = out.with_name(out.name + ".tmp")
-    with zipfile.ZipFile(tmp, "w") as z:
-        for rel in rels:
-            info = zipfile.ZipInfo(f"{TOP}/{rel}", date_time=STAMP)
-            info.create_system = 3  # same header on Windows and Unix
-            info.external_attr = 0o100644 << 16
-            info.compress_type = zipfile.ZIP_DEFLATED
-            z.writestr(info, (ROOT / SOURCE / rel).read_bytes(), compresslevel=9)
-    tmp.replace(out)
+    with tempfile.TemporaryDirectory(dir=out.parent) as stage:
+        tmp = Path(stage) / out.name
+        with zipfile.ZipFile(tmp, "w") as z:
+            for rel in rels:
+                info = zipfile.ZipInfo(f"{TOP}/{rel}", date_time=STAMP)
+                info.create_system = 3  # same header on Windows and Unix
+                info.external_attr = 0o100644 << 16
+                info.compress_type = zipfile.ZIP_DEFLATED
+                z.writestr(info, (ROOT / SOURCE / rel).read_bytes(), compresslevel=9)
+        tmp.replace(out)
     digest = hashlib.sha256(out.read_bytes()).hexdigest()
     print(f"{out.relative_to(ROOT) if out.is_relative_to(ROOT) else out}: {len(rels)} files, {out.stat().st_size} bytes, sha256 {digest}")
+
+
+def verify(out: Path) -> None:
+    """Compare uncompressed bytes, independent of host zlib versions."""
+    rels = files()
+    check(rels)
+    with zipfile.ZipFile(out) as z:
+        if z.namelist() != [f"{TOP}/{rel}" for rel in rels]:
+            sys.exit("chemdb-agent archive file list differs from source. Rebuild the zip.")
+        for rel, info in zip(rels, z.infolist()):
+            src = ROOT / SOURCE / rel
+            if info.file_size != src.stat().st_size or z.read(info) != src.read_bytes():
+                sys.exit(f"chemdb-agent archive is stale: {rel}. Rebuild the zip.")
+    print(f"Verified {len(rels)} files in {out.name}")
 
 
 if __name__ == "__main__":
     ap = argparse.ArgumentParser(description=__doc__.splitlines()[0])
     ap.add_argument("--out", type=Path, default=DEFAULT_OUT)
-    pack(ap.parse_args().out.resolve())
+    ap.add_argument("--check", action="store_true", help="verify the zip against the current checkout")
+    args = ap.parse_args()
+    (verify if args.check else pack)(args.out.absolute())

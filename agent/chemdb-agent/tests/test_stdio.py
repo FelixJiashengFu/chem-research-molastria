@@ -21,14 +21,16 @@ def test_stdio_handshake_lists_tools_and_calls(tmp_path):
             init = client.initialize_result
             tools = await client.list_tools()
             status = await client.call_tool("catalog_status", {})
+            audit = await client.call_tool("audit_training_set", {"record_ids": ["local:absent"]})
+            assert audit.structured_content["status"] == "blocked"
             basis = await client.call_tool("get_basis", {"basis_name": "def2-SVP", "elements": ["C"], "fmt": "psi4"})
             bad = await client.call_tool("get_record", {"record_id": "zzz:1"}, raise_on_error=False)
             return init, tools, status, basis, bad
 
     init, tools, status, basis, bad = asyncio.run(run())
-    assert init.serverInfo.name == "chemdb-agent" and init.serverInfo.version == "0.3.0"
+    assert init.server_info.name == "chemdb-agent" and init.server_info.version == "0.4.0"
     assert sorted(t.name for t in tools) == EXPECTED_TOOLS
-    assert all(p.get("description") for t in tools for p in t.inputSchema.get("properties", {}).values())
+    assert all(p.get("description") for t in tools for p in t.input_schema.get("properties", {}).values())
     assert status.structured_content["data_dir"] == str(tmp_path)
     assert basis.structured_content["fmt"] == "psi4"
     assert bad.is_error and "不认识的 record_id 前缀" in bad.content[0].text

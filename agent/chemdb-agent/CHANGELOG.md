@@ -1,6 +1,10 @@
 # 更新记录
 
-## 未发版
+## 0.4.0（2026-12-22）
+
+- 新增 audit_training_set，离线检查训练标签、理论级别、精确坐标重复与许可，不改写数据。清单增加能量字段、单位与来源任务。
+- Materials Project 改为直接调用官方 REST 接口，移除 orjson 依赖。数字与字母编号互通，保留来源的任务编号。无法可靠转换的占据率或非有限坐标会报错。
+- 每原子形成能改用 formation_energy_per_atom（eV/atom）单列。旧版 MP 数据请重新导出。导出中断时回滚数据文件与清单，避免清除同名临时文件。
 
 - **DECIMER：** `run_calculation` 多了模型 `decimer`（DECIMER，MIT，模型 CC BY 4.0）和计算 `docseg`：结构图片识别成 SMILES（`ocsr`，可选手写结构的模型 `hand_drawn`），以及在一整页图片里找出每个结构并识别（`docseg`，4 次）。模型 23 个，计算 20 种。
 - **计算工具跟上计算接口：** `run_calculation` 能用的模型从 UMA、eSEN、AllScAIP、ANI-2x 增加到 22 个（加了 GFN2-xTB、GFN2-xTB + ALPB 水、GFN1-xTB、GFN-FF、OpenMM、quacc 三个、AIMNet2、phonopy-emt、MolNexTR、DBCata），计算种类从 11 种增加到 19 种（加了 ts、neb、pmd、qflow、qslab、phon、ocsr、adsgen）。
