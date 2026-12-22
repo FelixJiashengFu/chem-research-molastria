@@ -217,7 +217,7 @@ async function main() {
           drop.dispatchEvent(new DragEvent('dragover', { bubbles: true, cancelable: true, dataTransfer: dt }));
           drop.dispatchEvent(new DragEvent('drop', { bubbles: true, cancelable: true, dataTransfer: dt }));
         });
-        await page.waitForTimeout(200);
+        await page.waitForFunction(() => document.querySelector('textarea')?.value.includes('Sample research idea'));
         const ideaVal = await page.locator('textarea').first().inputValue();
         assert.ok(ideaVal.includes('Sample research idea'), 'drag-and-drop populates paper textarea');
 
@@ -243,9 +243,12 @@ async function main() {
         assert.equal(paperScroll.overflows, true);
 
         await page.locator('#test-po-pre').scrollIntoViewIfNeeded();
-        await page.locator('#test-po-pre').focus();
-        await page.keyboard.press('ArrowDown');
-        await page.keyboard.press('PageDown');
+        const output = page.locator('#test-po-pre');
+        await output.focus();
+        await page.waitForFunction(() => document.activeElement?.id === 'test-po-pre' &&
+          document.fonts.status === 'loaded' && document.activeElement.scrollHeight > document.activeElement.clientHeight);
+        await output.press('ArrowDown');
+        await output.press('PageDown');
         await page.waitForFunction(before => document.querySelector('#test-po-pre').scrollTop > before, 0, { timeout: 3000 });
         const poScrolled = await page.evaluate(() => document.getElementById('test-po-pre').scrollTop);
         assert.ok(poScrolled > 0, 'po-pre scrolls with keyboard');

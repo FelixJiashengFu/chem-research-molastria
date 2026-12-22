@@ -11,6 +11,7 @@
 import worker from "../deploy/account-worker.js";
 import { d1 } from "./d1-sqlite.ts";
 import { chatLocal } from "./chat-local.ts";
+import { listener } from "./e2e/test-listener.ts";
 
 const port = Number(Deno.args[0] ?? 8832);
 const { DB } = await d1();
@@ -257,4 +258,4 @@ if (env.UMA_ORIGIN) await worker.scheduled({ cron: "*/15 * * * *" }, env);
 // The binding wrangler.toml calls CHAT. Added after the cron above, which would otherwise ask the rooms for open reports.
 const chat = chatLocal(env);
 Object.assign(env, { CHAT: chat.CHAT });
-Deno.serve({ port, hostname: "127.0.0.1" }, (req) => chat.serve(req, (r) => worker.fetch(r, env)));
+Deno.serve(listener(port), (req) => chat.serve(req, (r) => worker.fetch(r, env)));

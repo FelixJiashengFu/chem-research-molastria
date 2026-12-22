@@ -1901,7 +1901,17 @@ def main():
                       aimnet_python=args.aimnet_python, molnextr_python=args.molnextr_python, decimer_python=args.decimer_python,
                       dbcata_python=args.dbcata_python, dbcata_dir=args.dbcata_dir, cache_max=args.cache_max)
     server = ThreadingHTTPServer(("127.0.0.1", args.port), make_handler(service, secret))
-    print(f"MolAstria online models on http://127.0.0.1:{args.port} (only reachable through the tunnel and the account service)", flush=True)
+    if args.fake and args.port == 0 and os.environ.get("MOLASTRIA_E2E") == "1":
+        print(f"MOLASTRIA_E2E_PORT {server.server_port}", flush=True)
+
+        def stop_when_parent_exits():
+            try:
+                os.read(sys.stdin.fileno(), 1)
+            finally:
+                server.shutdown()
+
+        threading.Thread(target=stop_when_parent_exits, daemon=True).start()
+    print(f"MolAstria online models on http://127.0.0.1:{server.server_port} (only reachable through the tunnel and the account service)", flush=True)
     try:
         server.serve_forever()
     except KeyboardInterrupt:
