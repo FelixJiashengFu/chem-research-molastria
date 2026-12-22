@@ -269,6 +269,84 @@ test('IGM 和 IGMH：水二聚体的 δg^inter 最大处在氢键上，sign(λ�
   assert.ok(Math.abs(igmh.main[0]) < 1e-6);
 });
 
+test('解析壳层导数（SPH[0..4] 与 CART[0..4]）、eig3Mid 和可复用缓冲与直接调用完全一致', () => {
+  // 对每个角动量 l=0..4（球谐）和 l=2..4（笛卡尔），逐分量验证 rhoDerivsAt 的值、梯度、Hessian 与高精度中心差分一致
+  const letters = ['s', 'p', 'd', 'f', 'g'];
+  const p = [0.73, -0.41, 0.59], h = 1e-5;
+  for (let l = 0; l <= 4; l++) {
+    const kinds = l < 2 ? [true] : [true, false];
+    for (const pure of kinds) {
+      const flag = pure ? (l === 2 ? '[5D]\n' : l === 3 ? '[7F]\n' : l === 4 ? '[9G]\n' : '') : '';
+      const ncomp = pure || l < 2 ? 2 * l + 1 : F.CART[l].length;
+      const moLines = Array.from({ length: ncomp }, (_, q) => `${q + 1} ${(0.31 * (q + 1) - 0.17 * ((q % 3) - 1)).toFixed(6)}`).join('\n');
+      const molden = `[Molden Format]\n[Atoms] AU\nC 1 6 0.1 -0.2 0.15\n[GTO]\n1 0\n${letters[l]} 2 1.00\n1.25 0.65\n0.35 0.45\n\n${flag}[MO]\nEne= -0.5\nSpin= Alpha\nOccup= 2.0\n${moLines}\n`;
+      const w = F.parseMolden(molden);
+      assert.equal(w.nbf, ncomp, `l=${l} pure=${pure} nbf`);
+      const ws = F.derivWork(w);
+      const d = F.rhoDerivsAt(w, ...p, ws);
+      const dScratch = F.rhoDerivsAt(w, ...p, ws, ws.out);
+      close(d.rho, F.densityAt(w, ...p), 1e-12, `l=${l} pure=${pure} rho`);
+      close(dScratch.rho, d.rho, 1e-15, `l=${l} pure=${pure} scratch rho`);
+      // 梯度：对照 densityAt 中心差分
+      for (let a = 0; a < 3; a++) {
+        const pp = p.slice(), pm = p.slice();
+        pp[a] += h; pm[a] -= h;
+        const fdg = (F.densityAt(w, ...pp) - F.densityAt(w, ...pm)) / (2 * h);
+        close(d.g[a], fdg, 1e-7 * (1 + Math.abs(fdg)), `l=${l} pure=${pure} g[${a}]`);
+        close(dScratch.g[a], d.g[a], 1e-15, `l=${l} pure=${pure} scratch g[${a}]`);
+      }
+      // Hessian：对照解析梯度的中心差分
+      const pairs = [[0, 0], [1, 1], [2, 2], [0, 1], [0, 2], [1, 2]];
+      for (let t = 0; t < 6; t++) {
+        const [a, b] = pairs[t];
+        const pp = p.slice(), pm = p.slice();
+        pp[b] += h; pm[b] -= h;
+        const fdh = (F.rhoDerivsAt(w, ...pp, ws).g[a] - F.rhoDerivsAt(w, ...pm, ws).g[a]) / (2 * h);
+        close(d.H[t], fdh, 1e-6 * (1 + Math.abs(fdh)), `l=${l} pure=${pure} H[${t}]`);
+        close(dScratch.H[t], d.H[t], 1e-15, `l=${l} pure=${pure} scratch H[${t}]`);
+      }
+      // 远点截断返回 0
+      assert.equal(F.densityAt(w, 500, 500, 500), 0);
+      assert.equal(F.rhoDerivsAt(w, 500, 500, 500, ws, ws.out).rho, 0);
+    }
+  }
+  // eig3 与 eig3Mid（含对角矩阵全部 6 种排列和一般对称矩阵）
+  const diagCases = [[1, 2, 3], [1, 3, 2], [2, 1, 3], [2, 3, 1], [3, 1, 2], [3, 2, 1], [-5, 0, -5]];
+  for (const [a, b, c] of diagCases) {
+    const e = F.eig3(a, b, c, 0, 0, 0);
+    assert.deepEqual(e, [a, b, c].sort((x, y) => x - y));
+    assert.equal(F.eig3Mid(a, b, c, 0, 0, 0), e[1]);
+  }
+  const symCases = [[-2.1, 0.5, 1.7, 0.4, -0.3, 0.8], [3.0, -1.2, 0.4, 1.1, 0.9, -0.6]];
+  for (const m of symCases) {
+    const e = F.eig3(...m);
+    assert.ok(e[0] <= e[1] && e[1] <= e[2]);
+    close(F.eig3Mid(...m), e[1], 1e-15);
+  }
+  // promolAt 复用缓冲 vs 直接调用（含 Z > 36 代理元素与各半径区间）
+  const atoms = [...bohrAtoms(WATER2), { el: 'I', Z: 53, x: 3.1, y: -1.4, z: 0.8 }];
+  const frag = [0, 0, 0, 1, 1, 1, 1];
+  const pwsFull = F.promolWork(2, true, true);
+  const pwsNoH = F.promolWork(2, false, true);
+  const pwsRhoOnly = F.promolWork(0, false, false);
+  for (const pt of [[0.1, -0.2, 0.3], [atoms[0].x, atoms[0].y, atoms[0].z], [15, 0, 0]]) {
+    const ref = F.promolAt(rhoFn, atoms, ...pt, frag);
+    const rFull = F.promolAt(rhoFn, atoms, ...pt, frag, 10, pwsFull);
+    const rNoH = F.promolAt(rhoFn, atoms, ...pt, frag, 10, pwsNoH);
+    const rVal = F.promolAt(rhoFn, atoms, ...pt, null, 10, pwsRhoOnly);
+    close(rFull.rho, ref.rho, 1e-15);
+    close(rNoH.rho, ref.rho, 1e-15);
+    close(rVal.rho, ref.rho, 1e-15);
+    for (let c = 0; c < 3; c++) { close(rFull.g[c], ref.g[c], 1e-15); close(rNoH.g[c], ref.g[c], 1e-15); }
+    for (let c = 0; c < 6; c++) close(rFull.H[c], ref.H[c], 1e-15);
+    for (let g = 0; g < 2; g++) {
+      close(rFull.parts[g].rho, ref.parts[g].rho, 1e-15);
+      close(rNoH.parts[g].rho, ref.parts[g].rho, 1e-15);
+      for (let c = 0; c < 3; c++) { close(rFull.parts[g].g[c], ref.parts[g].g[c], 1e-15); close(rNoH.parts[g].g[c], ref.parts[g].g[c], 1e-15); }
+    }
+  }
+});
+
 // ── 光谱和输出 ────────────────────────────────────────────────────────
 test('光谱和轨道对照 cclib：拉曼活性、紫外激发态、轨道能量、扫描能量', () => {
   const ref = JSON.parse(read(`${FIX}cclib/cclib-ref.json`));

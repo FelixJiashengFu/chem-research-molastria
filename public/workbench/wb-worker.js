@@ -16,15 +16,16 @@ self.onmessage = (ev) => {
       const w = F.parseMolden(d.molden);
       const g = F.gridFor(w.atoms.map((a) => [a.x, a.y, a.z]), { margin: d.job === 'mo' ? 5 : 4.5, ...q });
       const buf = new Float64Array(w.nbf);
+      const active = { idx: new Int32Array(w.nbf), n: 0 };
       let data, title;
       if (d.job === 'mo') {
         const mo = w.mos[d.index];
         if (!mo) throw new Error('mo:index');
-        data = F.fillGrid(g, (x, y, z) => F.moAt(w, mo, x, y, z, buf), progress);
+        data = F.fillGrid(g, (x, y, z) => F.moAt(w, mo, x, y, z, buf, active), progress);
         title = `MO ${d.index + 1} (${mo.spin}) E = ${mo.e.toFixed(5)} Eh occ = ${mo.occ}`;
       } else {
         const occ = w.mos.filter((m) => m.occ > 1e-8);
-        data = F.fillGrid(g, (x, y, z) => F.densityAt(w, x, y, z, buf, occ), progress);
+        data = F.fillGrid(g, (x, y, z) => F.densityAt(w, x, y, z, buf, occ, active), progress);
         title = 'electron density';
       }
       let sum = 0;
@@ -55,7 +56,9 @@ self.onmessage = (ev) => {
     if (d.job === 'espq') {
       const g = F.gridFor(d.atoms.map((a) => [a.x, a.y, a.z]), { margin: 4.5, ...q });
       const atomsZ = d.atoms.map((a) => ({ Z: a.Z, x: a.x, y: a.y, z: a.z }));
-      const rho = F.fillGrid(g, (x, y, z) => F.promolAt(promol(), d.atoms, x, y, z).rho, progress);
+      const pws = F.promolWork(0, false, false);
+      const rfn = promol();
+      const rho = F.fillGrid(g, (x, y, z) => F.promolAt(rfn, d.atoms, x, y, z, null, 10, pws).rho, progress);
       const esp = F.espPointCharges(d.atoms, d.charges, g);
       self.postMessage({ id: d.id, type: 'done', rhoCube: F.cubeText(g, rho, atomsZ, 'promolecular density'), espCube: F.cubeText(g, esp, atomsZ, 'point-charge ESP') });
       return;
