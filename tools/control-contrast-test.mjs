@@ -379,9 +379,85 @@ test('PreprintRadar migrated control selectors use --radar-control-border and pr
   );
 });
 
-test('tools/vendor-radar.ts preserves --radar-control-border tokens and selector patches', () => {
+test('PreprintRadar --faint, dark --accent, and .pill.gone meet >= 4.5:1 WCAG 2.2 AA contrast in light and dark themes', () => {
+  const { light, dark, mediaDark } = extractRadarThemeTokens();
+  const radarCss = readPub('radar/app/style.css');
+
+  for (const token of ['--faint', '--accent', '--accent-hover']) {
+    assert.equal(
+      mediaDark[token],
+      dark[token],
+      `prefers-color-scheme: dark ${token} should match :root[data-theme="dark"]`
+    );
+  }
+
+  // Light --faint against --panel, --bg, and --side
+  for (const surfaceToken of ['--panel', '--bg', '--side']) {
+    const ratio = contrastRatio(light['--faint'], light[surfaceToken]);
+    assert.ok(
+      ratio >= 4.5,
+      `Radar light --faint (${light['--faint']}) vs ${surfaceToken} (${light[surfaceToken]}) is ${ratio.toFixed(2)}:1, expected >= 4.50:1`
+    );
+  }
+
+  // Dark --faint against --panel, --bg, --side, and --line
+  for (const surfaceToken of ['--panel', '--bg', '--side', '--line']) {
+    const ratio = contrastRatio(dark['--faint'], dark[surfaceToken]);
+    assert.ok(
+      ratio >= 4.5,
+      `Radar dark --faint (${dark['--faint']}) vs ${surfaceToken} (${dark[surfaceToken]}) is ${ratio.toFixed(2)}:1, expected >= 4.50:1`
+    );
+  }
+
+  // Dark --accent against --accent-soft (.chip.on / .tag / .pill), --panel, and --accent-ink (.btn.primary)
+  for (const surfaceToken of ['--accent-soft', '--panel', '--accent-ink']) {
+    const ratio = contrastRatio(dark['--accent'], dark[surfaceToken]);
+    assert.ok(
+      ratio >= 4.5,
+      `Radar dark --accent (${dark['--accent']}) vs ${surfaceToken} (${dark[surfaceToken]}) is ${ratio.toFixed(2)}:1, expected >= 4.50:1`
+    );
+  }
+
+  // Dark --accent-hover against --accent-ink (.btn.primary:hover)
+  const darkHoverRatio = contrastRatio(dark['--accent-hover'], dark['--accent-ink']);
+  assert.ok(
+    darkHoverRatio >= 4.5,
+    `Radar dark --accent-hover (${dark['--accent-hover']}) vs --accent-ink (${dark['--accent-ink']}) is ${darkHoverRatio.toFixed(2)}:1, expected >= 4.50:1`
+  );
+
+  // .pill.gone uses --text on --line in both light and dark themes
+  const pillGoneBodies = findRuleBodies(radarCss, '.pill.gone');
+  assert.ok(pillGoneBodies.length > 0, 'Radar selector ".pill.gone" not found in public/radar/app/style.css');
+  const pillGoneJoined = pillGoneBodies.join(';');
+  assert.ok(
+    /background\s*:\s*var\(--line\)/.test(pillGoneJoined) && /color\s*:\s*var\(--text\)/.test(pillGoneJoined),
+    `public/radar/app/style.css ".pill.gone" should use background: var(--line) and color: var(--text), got: ${pillGoneJoined}`
+  );
+  assert.ok(
+    !/color\s*:\s*var\(--faint\)/.test(pillGoneJoined),
+    `public/radar/app/style.css ".pill.gone" must not use low-contrast var(--faint), got: ${pillGoneJoined}`
+  );
+  for (const [themeName, tokens] of [['light', light], ['dark', dark]]) {
+    const pillRatio = contrastRatio(tokens['--text'], tokens['--line']);
+    assert.ok(
+      pillRatio >= 4.5,
+      `Radar ${themeName} .pill.gone --text (${tokens['--text']}) vs --line (${tokens['--line']}) is ${pillRatio.toFixed(2)}:1, expected >= 4.50:1`
+    );
+  }
+});
+
+test('tools/vendor-radar.ts preserves --radar-control-border, contrast tokens, and selector patches', () => {
   const vendorScript = fs.readFileSync(path.join(ROOT, 'tools', 'vendor-radar.ts'), 'utf8');
   for (const snippet of [
+    '--faint: #9a8d7a;',
+    '--faint: #6f6250;',
+    '--faint: #847965;',
+    '--faint: #a29680;',
+    '--accent: #d46a5b;',
+    '--accent: #e07d6f;',
+    '--accent-hover: #e07d6f;',
+    '--accent-hover: #eb9385;',
+    '.pill.gone { background: var(--line); color: var(--text); }',
     '--radar-control-border: #7d705c;',
     '--radar-control-border: #857865;',
     'border: 1px solid var(--radar-control-border); background: var(--panel);',
