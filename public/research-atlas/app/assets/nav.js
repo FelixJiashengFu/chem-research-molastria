@@ -212,6 +212,7 @@
   @media (prefers-color-scheme:dark){:root:not([data-theme="light"]){--glass:color-mix(in srgb,var(--raise,#1a242a) 52%,transparent);--glass-2:color-mix(in srgb,var(--raise,#1a242a) 80%,transparent);--glass-edge:rgba(255,255,255,.14);--glass-shade:rgba(0,0,0,.45);--glass-hi:rgba(255,255,255,.16)}}
   :root[data-theme="dark"]{--glass:color-mix(in srgb,var(--raise,#1a242a) 52%,transparent);--glass-2:color-mix(in srgb,var(--raise,#1a242a) 80%,transparent);--glass-edge:rgba(255,255,255,.14);--glass-shade:rgba(0,0,0,.45);--glass-hi:rgba(255,255,255,.16)}
   .ra-glass{background:var(--glass);-webkit-backdrop-filter:blur(22px) saturate(185%);backdrop-filter:blur(22px) saturate(185%);border:1px solid var(--glass-edge);box-shadow:inset 0 1px 0 var(--glass-hi),inset 0 -1px 0 rgba(0,0,0,.04),0 10px 30px var(--glass-shade)}
+  html[data-ra-bar]{scroll-padding-top:calc(var(--ra-nav-height,58px) + 16px)}
   .ra-bar{position:sticky;top:0;z-index:40;font-family:var(--body,system-ui);padding:8px 12px 0}
   .ra-bar .in{max-width:1180px;margin:0 auto;padding:0 8px 0 16px;display:flex;align-items:center;gap:14px;height:50px;border-radius:18px}
   .ra-brand{font:900 16px var(--display,serif);color:var(--ink,#1d262c)!important;white-space:nowrap;letter-spacing:.02em;text-decoration:none!important}
@@ -452,6 +453,7 @@
   function mount() {
     const pop = schoolPanel();
     if (document.body.dataset.nav === "bar") {
+      H.dataset.raBar = "1";
       const bar = document.createElement("nav"); bar.className = "ra-bar"; bar.setAttribute("aria-label", isEn() ? "Site navigation" : "站点导航");
       const reorderBtn = document.createElement("button");
       reorderBtn.type = "button";
@@ -470,8 +472,19 @@
       bar.querySelector(".in").appendChild(reorderBtn);
       if (!embedded) bar.querySelector(".in").appendChild(themeBtn());
       document.body.prepend(bar); document.body.prepend(installAtlasSkip()); document.body.appendChild(pop);
+      const syncNavHeight = () => {
+        const h = bar.getBoundingClientRect().height;
+        if (h > 0) H.style.setProperty("--ra-nav-height", `${Math.ceil(h)}px`);
+      };
+      syncNavHeight();
+      if (typeof ResizeObserver === "function") {
+        const ro = new ResizeObserver(syncNavHeight);
+        try { ro.observe(bar, { box: "border-box" }); } catch (_) { ro.observe(bar); }
+      } else addEventListener("resize", syncNavHeight);
       wireLinks(bar.querySelector(".ra-links"), pop, "bar");
     } else {
+      delete H.dataset.raBar;
+      H.style.setProperty("--ra-nav-height", "0px");
       const f = document.createElement("div"); f.className = "ra-fab";
       f.innerHTML = `<button type="button" class="ra-glass" aria-expanded="false" aria-haspopup="true">☰ 研究图谱 · 导航</button><div class="menu ra-glass" hidden>
         <a class="home" href="${R("./")}"><i>00</i>首页</a><div class="ra-links">${pills("menu")}</div><div class="tip">${isEn() ? "Drag or use the up and down buttons to reorder." : "按住拖动或使用上下按钮调整顺序"}</div></div>`;

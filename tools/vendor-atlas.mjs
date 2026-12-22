@@ -697,6 +697,9 @@ function verifyAtlasA11y() {
   if (!navJs.includes(':root[data-theme="dark"] .ra-sch .fl') || !navJs.includes('color:#0f1519') || !navJs.includes('var(--ca,#2cc48c)')) {
     throw new Error('vendor-atlas: missing dark-mode country badge contrast rules in assets/nav.js');
   }
+  if (!navJs.includes('scroll-padding-top') || !navJs.includes('--ra-nav-height')) {
+    throw new Error('vendor-atlas: missing dynamic scroll-padding-top rule in assets/nav.js');
+  }
   for (const asset of ['map-renderer.js', 'charts.js']) {
     if (!readFileSync(join(out, 'assets', asset), 'utf8').includes('MolAstriaWidgets.createTooltip(')) throw new Error(`vendor-atlas: missing tooltip controller in ${asset}`);
   }
