@@ -1,0 +1,64 @@
+   * xtb version 6.7.1 (edcfbbe)
+program call               : xtb input.xyz --gfn 2 --ohess vtight --acc 0.1 --norestart
+          :  Hamiltonian                  GFN2-xTB          :
+          :  net charge                          0          :
+          :  unpaired electrons                  0          :
+         :: total energy             -13.664813879906 Eh    ::
+   *** GEOMETRY OPTIMIZATION CONVERGED AFTER 6 ITERATIONS ***
+ final structure:
+================
+14
+ xtb: 6.7.1 (edcfbbe)
+C            1.93953453229558       -0.00549062135971        0.10838062606424
+C            0.53711309744952       -0.48175927039584       -0.24931981406739
+C           -0.53711541828545        0.48190606090233        0.24917257150013
+C           -1.93953690289200        0.00563689334499       -0.10852698533892
+H            2.04873237530367        0.08297941486422        1.18729232071663
+H            2.68759862651030       -0.70597057706972       -0.25585758315181
+H            2.13640733418861        0.96829429605346       -0.33522460143538
+H            0.45383790117452       -0.58288879119072       -1.33402345059651
+H            0.36616915948555       -1.46813690002486        0.18838014916524
+H           -0.45383976859940        0.58303617961486        1.33387611619210
+H           -0.36617189625188        1.46828349569860       -0.18852799498385
+H           -2.68760090338672        0.70611782455592        0.25570954143650
+H           -2.13640997919514       -0.96814698504140        0.33508039955082
+H           -2.04873460059716       -0.08283554565213       -1.18743849745179
+
+          :  Hamiltonian                  GFN2-xTB          :
+          :  net charge                          0          :
+          :  unpaired electrons                  0          :
+         :: total energy             -13.665127758530 Eh    ::
+ projected vibrational frequencies (cm⁻¹)
+eigval :       -0.00     0.00     0.00     0.00     0.00     0.00
+eigval :      108.85   214.00   246.18   265.61   426.96   776.37
+eigval :      847.39   893.40   967.65  1002.39  1074.64  1110.26
+eigval :     1164.43  1202.23  1257.68  1285.45  1304.16  1372.21
+eigval :     1414.73  1418.18  1497.19  1499.96  1505.06  1505.27
+eigval :     1507.82  1508.65  2958.40  2971.78  2976.31  2982.41
+eigval :     3027.83  3029.81  3030.04  3032.53  3036.49  3037.00
+
+      molecular mass/u    :       58.1223511
+rotational constants/cm⁻¹ :        0.7794450E+00   0.1230540E+00   0.1153956E+00
+ projected vibrational frequencies (cm⁻¹)
+eigval :       -0.00     0.00     0.00     0.00     0.00     0.00
+eigval :      108.85   214.00   246.18   265.61   426.96   776.37
+eigval :      847.39   893.40   967.65  1002.39  1074.64  1110.26
+eigval :     1164.43  1202.23  1257.68  1285.45  1304.16  1372.21
+eigval :     1414.73  1418.18  1497.19  1499.96  1505.06  1505.27
+eigval :     1507.82  1508.65  2958.40  2971.78  2976.31  2982.41
+eigval :     3027.83  3029.81  3030.04  3032.53  3036.49  3037.00
+
+          :  # frequencies                          36      :
+          :  # imaginary freq.                       0      :
+          :  linear?                             false      :
+          :  symmetry                              c2h      :
+          :  rotational number                       2      :
+         :: total energy              -13.665127758530 Eh   ::
+         :: zero point energy           0.130901913027 Eh   ::
+Note: The following floating-point exceptions are signalling: IEEE_DIVIDE_BY_ZERO IEEE_UNDERFLOW_FLAG
+normal termination of xtb
+          | TOTAL ENERGY              -13.665127758530 Eh   |
+          | TOTAL ENTHALPY            -13.527491401543 Eh   |
+          | TOTAL FREE ENERGY         -13.561652886082 Eh   |
+          | GRADIENT NORM               0.000019285358 Eh/α |
+          | HOMO-LUMO GAP              13.801347238260 eV   |

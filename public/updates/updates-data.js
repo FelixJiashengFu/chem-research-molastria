@@ -7,6 +7,13 @@
 window.MOLASTRIA_UPDATES = {
   items: [
     {
+      id: 'conformer-free-energies', date: '2026-12-21', path: 'code/index.html#ensemble', group: 'make', icon: 'graph',
+      zh: '温度如何改变构象占比', en: 'How temperature changes conformer populations',
+      note: ['用正丁烷试算自由能，或导入自己的频率文件，比较构象占比。', 'Try n-butane or compare populations from your own frequency outputs.'],
+      more: ['打开代码台的“读输出”，选择“试算正丁烷”。拖动温度滑块，比较 anti 和 gauche 的比例，再切换单点能校正。计算工作台也能使用，文件在本机处理，可导出 CSV、XYZ 和可重算的 JSON。',
+        'Choose Try n-butane in the Code Desk output reader. Move the temperature slider to compare anti and gauche, then switch on single-point corrections. The Workbench has the same local tool. Export CSV, XYZ or a JSON record that can be reopened.'],
+    },
+    {
       id: 'deepmd-chair', date: '2026-12-21', path: 'dance/index.html#dance-dp', group: 'explore', icon: 'md',
       zh: '用 DeePMD 观察环己烷', en: 'Cyclohexane with DeePMD',
       note: ['拖动旋转椅式构象，逐步查看原子受力和平均碳碳键长。', 'Rotate the chair and follow forces and the mean carbon–carbon distance.'],

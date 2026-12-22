@@ -144,7 +144,7 @@ jobs:
       - name: Thermochemistry (GoodVibes port, compared with the real GoodVibes 4.4.0 on real outputs)
         run: |
           python -m pip install goodvibes==4.4.0
-          node --test tools/thermo-test.mjs
+          node --test tools/thermo-test.mjs tools/ensemble-test.mjs
       - name: Open-source integrations (TS/NEB, AIMNet2, crystal phonons, MolNexTR / DECIMER, NMRium, Mol*) and the DBCata / quacc lanes; limits agree across page, worker and PC server
         run: |
           TS_SKIP_PYTHON=1 DBCATA_SKIP_PYTHON=1 node --test tools/ts-test.mjs tools/aimnet-test.mjs tools/phonon-job-test.mjs tools/ocsr-test.mjs tools/nmrium-test.mjs tools/molstar-test.mjs tools/dbcata-test.mjs tools/quacc-test.mjs
@@ -186,6 +186,8 @@ jobs:
           node --test tools/seo-sync-test.mjs
       - name: Teaching-video covers (never fails the build; gone videos show as warnings)
         run: node tools/video-thumbs.mjs --check
+      - name: Build the offline conformer calculator from the tested sources
+        run: node tools/pack-conformers.mjs public/code/conformers-offline.html
       - uses: actions/configure-pages@45bfe0192ca1faeb007ade9deae92b16b8254a0d # v6.0.0
       - uses: actions/upload-pages-artifact@fc324d3547104276b827a68afc52ff2a11cc49c9 # v5.0.0
         with:

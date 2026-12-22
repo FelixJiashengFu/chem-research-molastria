@@ -1,0 +1,38 @@
+   * xtb version 6.7.1 (edcfbbe)
+program call               : xtb xtbopt.xyz --hess --gfn 2 --acc 0.1 --norestart
+          :  Hamiltonian                  GFN2-xTB          :
+          :  net charge                          0          :
+          :  unpaired electrons                  0          :
+         :: total energy             -13.664177089439 Eh    ::
+ projected vibrational frequencies (cm⁻¹)
+eigval :       -0.00    -0.00     0.00     0.00     0.00     0.00
+eigval :       96.95   201.03   258.62   322.92   432.78   788.67
+eigval :      832.12   885.30   981.60  1018.19  1021.81  1139.30
+eigval :     1145.94  1188.67  1256.45  1277.16  1350.64  1357.04
+eigval :     1415.27  1415.41  1491.19  1494.12  1503.71  1505.22
+eigval :     1508.41  1517.31  2961.36  2963.51  2979.59  2979.77
+eigval :     3028.24  3030.61  3033.02  3033.13  3043.07  3048.77
+
+ projected vibrational frequencies (cm⁻¹)
+eigval :       -0.00    -0.00     0.00     0.00     0.00     0.00
+eigval :       96.95   201.03   258.62   322.92   432.78   788.67
+eigval :      832.12   885.30   981.60  1018.19  1021.81  1139.30
+eigval :     1145.94  1188.67  1256.45  1277.16  1350.64  1357.04
+eigval :     1415.27  1415.41  1491.19  1494.12  1503.71  1505.22
+eigval :     1508.41  1517.31  2961.36  2963.51  2979.59  2979.77
+eigval :     3028.24  3030.61  3033.02  3033.13  3043.07  3048.77
+
+          :  # frequencies                          36      :
+          :  # imaginary freq.                       0      :
+          :  linear?                             false      :
+          :  symmetry                               c2      :
+          :  rotational number                       2      :
+Note: The following floating-point exceptions are signalling: IEEE_DIVIDE_BY_ZERO IEEE_UNDERFLOW_FLAG
+normal termination of xtb
+         :: total energy              -13.664177089440 Eh   ::
+         :: zero point energy           0.131010360519 Eh   ::
+          | TOTAL ENERGY              -13.664177089440 Eh   |
+          | TOTAL ENTHALPY            -13.526482061858 Eh   |
+          | TOTAL FREE ENERGY         -13.560648516702 Eh   |
+          | GRADIENT NORM               0.000021381197 Eh/α |
+          | HOMO-LUMO GAP              14.255634657136 eV   |

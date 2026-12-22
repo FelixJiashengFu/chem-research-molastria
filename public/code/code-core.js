@@ -386,6 +386,9 @@
   const FREQ_SPLIT = {
     gaussian: [/^[ \t]*(?:Harmonic frequencies \(cm\*\*-1\)|Link1:\s+Proceeding to internal job step|Initial command:)/gm, /Frequencies --\s/],
     psi4: [/==> Harmonic Vibrational Analysis <==/g, /Freq \[cm\^-1\]/],
+    qchem: [/Welcome to Q-Chem|\*\*\s+VIBRATIONAL ANALYSIS\s+\*\*/g, /^[ \t]*Frequency:\s/m],
+    nwchem: [/NWChem Input Module|\(Projected Frequencies expressed in cm-1\)/g, /^[ \t]*P\.Frequency\s/m],
+    cp2k: [/CP2K\| version string|PROGRAM STARTED AT|^\s*VIB\|\s+1(?:\s+\d+)*[ \t]*$/gm, /VIB\|Frequency \(cm\^-1\)/],
   };
   const lastFreqJob = (t, p) => {
     if (!FREQ_SPLIT[p]) return t;
@@ -416,13 +419,13 @@
     if (e) { r.energy = num(e[1]); r.energyLabel = 'GFN-xTB 总能量'; }
     const g = last(all(/HOMO-LUMO GAP\s+(-?\d+\.\d+)\s+eV/g, t));
     if (g) r.gap = num(g[1]);
-    if (/GEOMETRY OPTIMIZATION CONVERGED/.test(t)) r.optConverged = true;
-    if (/FAILED TO CONVERGE GEOMETRY OPTIMIZATION/.test(t)) r.optConverged = false;
+    r.optConverged = laterOf(t, /GEOMETRY OPTIMIZATION CONVERGED/g, /FAILED TO CONVERGE GEOMETRY OPTIMIZATION/g);
     if (/SCC not converged|Self consistent charge iterator did not converge/i.test(t)) r.scfConverged = false;
     // 频率段：“projected vibrational frequencies” 后面若干行 “eigval :  …”；前 6（线性分子 5）个是平动转动，接近 0
-    const fb = /projected vibrational frequencies[^\n]*\n([\s\S]*?)(?:\n\s*\n|reduced masses)/.exec(t);
-    if (fb) r.freqs = all(/eigval\s*:\s*([^\n]+)/g, fb[1]).flatMap((m) => floats(m[1])).filter((v) => Math.abs(v) > 1e-3);
-    r.normal = /normal termination of xtb/.test(t) ? true : /abnormal termination|\[ERROR\]/i.test(t) ? false : null;
+    // --ohess 会印两遍。取最后一段连续的 eigval 行，避免把旧任务或后面的热化学表也算进来。
+    const fb = last(all(/projected vibrational frequencies[^\n]*\n((?:[ \t]*eigval[ \t]*:[^\n]*(?:\n|$))+)/gi, t));
+    if (fb) r.freqs = floats(fb[1]).filter((v) => Math.abs(v) > 1e-3);
+    r.normal = laterOf(t, /\bnormal termination of xtb/gi, /abnormal termination|\[ERROR\]/gi);
   };
   PARSE.orca = (t, r) => {
     const e = last(all(/FINAL SINGLE POINT ENERGY\s+(-?\d+\.\d+)/g, t));
@@ -533,7 +536,7 @@
     if (/Calculation failed to converge/.test(t)) r.scfConverged = false;
     else if (/Total (?:SCF|DFT) energy =/.test(t)) r.scfConverged = true;
     r.optConverged = laterOf(t, /^\s*Optimization converged\s*$/gm, /Failed to converge in maximum number of steps/g);
-    const fr = all(/^\s*P\.Frequency\s+([^\n]+)/gm, t.split(/\(Projected Frequencies expressed in cm-1\)/).slice(-1)[0]).flatMap((m) => sci(m[1]));
+    const fr = all(/^\s*P\.Frequency\s+([^\n]+)/gm, lastFreqJob(t, 'nwchem')).flatMap((m) => sci(m[1]));
     if (fr.length) r.freqs = fr.filter((v) => Math.abs(v) > 1e-3);
     const heads = all(/(?:^|\n)\s*(?:\S+ )?Final (Alpha |Beta )?Molecular Orbital Analysis/g, t);
     const lastHead = last(heads);
@@ -558,7 +561,7 @@
     if (/SCF run NOT converged/.test(t)) r.scfConverged = false;
     else if (/SCF run converged in/.test(t)) r.scfConverged = true;
     r.optConverged = laterOf(t, /GEOMETRY OPTIMIZATION COMPLETED/g, /MAXIMUM NUMBER OF OPTIMIZATION STEPS REACHED/g);
-    const fr = all(/VIB\|Frequency \(cm\^-1\)\s+([^\n]+)/g, t).flatMap((m) => sci(m[1]));
+    const fr = all(/VIB\|Frequency \(cm\^-1\)\s+([^\n]+)/g, lastFreqJob(t, 'cp2k')).flatMap((m) => sci(m[1]));
     if (fr.length) r.freqs = fr;
     if (!e && fr.length) r.energyHint = 'CP2K 的振动分析把各个位移点的能量写在 PROJECT-r-0.out 这类副本文件里，主输出里没有总能量。';
     r.normal = /\[ABORT\]/.test(t) ? false : /PROGRAM ENDED AT/.test(t) ? true : null;
@@ -594,7 +597,7 @@
     else if (/Total energy in the final basis set/.test(t)) r.scfConverged = true;
     r.optConverged = laterOf(t, /\*\*\s+OPTIMIZATION CONVERGED\s+\*\*/g, /MAXIMUM OPTIMIZATION CYCLES REACHED/g);
     // 只看最后一段振动分析（VPT2 非谐计算会把谐振频率再印一遍）
-    const fr = all(/^\s*Frequency:\s+([^\n]+)/gm, t.split(/\*\*\s+VIBRATIONAL ANALYSIS\s+\*\*/).slice(-1)[0]).flatMap((m) => floats(m[1]));
+    const fr = all(/^\s*Frequency:\s+([^\n]+)/gm, lastFreqJob(t, 'qchem')).flatMap((m) => floats(m[1]));
     if (fr.length) r.freqs = fr;
     const ob = last(all(/Orbital Energies \(a\.u\.\)[^\n]*\n\s*-+\n([\s\S]*?)\n\s*-{20,}/g, t));
     if (ob) {
@@ -679,7 +682,7 @@
    * 没有强度的输出（xTB、CP2K、PySCF 默认）返回空数组。读法对照 cclib 的 vibfreqs / vibirs（tools/code-fixtures/cclib-ir.json）。
    */
   function irOf(t, p) {
-    if (p === 'gaussian' || p === 'psi4') t = lastFreqJob(t, p); // 和 parseOutput 的 freqs 一样只看最后一次频率计算
+    if (p === 'gaussian' || p === 'psi4' || p === 'qchem') t = lastFreqJob(t, p); // 与振动频率取同一组
     const pairs = (fs, is) => (fs.length && fs.length === is.length ? fs.map((f, i) => ({ freq: f, int: is[i] })) : []);
     const rowNums = (re) => all(re, t).flatMap((m) => (m[1].match(/-?\d+\.\d+i?/g) || []).map((x) => (x.endsWith('i') ? -num(x.slice(0, -1)) : num(x))));
     if (p === 'gaussian') {
@@ -703,10 +706,15 @@
   }
 
   function parseOutput(text, program) {
-    const t = String(text || '').replace(/\r/g, '');
+    let t = String(text || '').replace(/\r/g, '');
     const p = program || detect(t);
     const r = { program: p, energy: null, energyLabel: '', normal: null, scfConverged: null, optConverged: null, gap: null, gapNote: '', errorText: '', freqs: [], ir: [], imaginary: [], geoms: [], steps: [], warnings: [] };
     if (!p) { r.warnings.push('认不出是哪个程序的输出（支持 xTB、ORCA、Psi4、Gaussian、PySCF、NWChem、CP2K、Q-Chem）'); return r; }
+    if (p === 'xtb') {
+      // 拼接的独立作业必须整体切开，不能把上一份优化的坐标配给下一份 --hess。
+      const header = last(all(/^[ \t]*(?:\*[ \t]*)?xtb version[ \t]+\d/gim, t));
+      if (header && header.index) { r.jobStart = header.index; t = t.slice(r.jobStart); }
+    }
     PARSE[p](t, r);
     r.ir = irOf(t, p);
     if (!r.freqs.length && r.ir.length) r.freqs = r.ir.map((x) => x.freq);

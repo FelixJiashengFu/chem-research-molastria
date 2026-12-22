@@ -120,7 +120,6 @@
 - chemdb-agent：adapter 加了 ts、neb、aimnet2、phon、phonopy-emt、ocsr（`public/atlas/downloads/chemdb-agent.zip` 已重新打包），chemdb-agent 的离线测试已在 2026-12-22 验证。
 - 桌面版：NMRium 页（约多 13 MB，离线、module 脚本、文件选择）和 Mol* 的断网提示都没在桌面版里试过，下一个桌面版本发出前在 Win / Mac 上各开一次。
 - NMRium：想用 0.61+ 要先定许可（读写和处理数据的库是 CC BY-NC-SA 4.0，需要 Zakodium 的商用许可，或者站长确认本站这样用不算商用），在那之前停在 0.56.0。可选：把谱图馆练习题的二维谱（pr2d 的交叉峰）写成 JCAMP-DX 的 NTUPLES 送进去。
-- 热化学：找一份真实的 xTB --hess 输出加进 `tools/thermo-fixtures/` 对照 GoodVibes（云端没能跑 xtb 二进制）；一份输出里有多个频率任务时 code-core 会把所有频率都读进来，应该只取最后一组；可以考虑加 GoodVibes 的单点能校正（--spc）和多个构象的 Boltzmann 汇总。
 - 过渡态：可以把结果“送进代码台写输入”，用 ORCA / Gaussian 在 DFT 上重新优化过渡态（OptTS + IRC）。AIMNet2：可以考虑再加开壳层的 aimnet2-nse（云端实测苯 / 乙醇 / 水的垂直电离能 9.36 / 10.66 / 12.65 eV），在 CPU 上跑过以后给它 ipea、spin、bde。
 - 晶体声子：以后可以考虑准谐近似（几个体积各算一次，得热膨胀）、3D 振动模式、Born 有效电荷的 LO–TO 劈裂（NaCl、MgO 现在没有）。
 - MolNexTR：准备一批真实论文的反应图，核对置信度和对错的关系，再调 0.85 / 0.5 这两个阈值；看视觉模型给的框准不准，框不准时考虑加一步结构检测。
@@ -161,6 +160,8 @@ GitHub 学生包里需要用户自己领取、领取后可以接进来的：
 - Resend 每天超过 100 封时升级 Pro；Workers 每天超过 10 万次请求时升级 Workers Paid。
 
 ## 已完成
+
+- 2026-12-22 构象自由能与占比。代码台 `#ensemble` 与工作台 `#spec` 共享本机计算，支持同名 xTB Hessian 与 XYZ、绝对单点能、简并度、温度扫描、CSV / XYZ / JSON 和独立离线 HTML。新增 4 份 xTB 频率摘录，11 份输出在 8 组选项下对照 GoodVibes。正丁烷另有 3 种电子能设置 × 6 个温度的占比对照。重复频率任务分别按程序的标题或作业边界切分。
 
 - 2026-12-22 集成 #407–#429。首页分页与收藏复用筛选结果，论文与社区异步加载目录，工作台复用波函数缓冲区。轨迹切后台暂停，离开页面保留末帧。更新记录只保存已发布的站内锚点，新增条目的链接要通过 tools/updates-test.mjs 检查。
 
