@@ -505,3 +505,261 @@ test('plot() 与 levels() 具备键盘导航、ARIA 语义、焦点保持与高�
   assert.match(css, /\.wb-levels g\.lv-item:focus-visible \.lv-focus\{stroke:var\(--gold\)/);
 });
 
+test('轨迹播放：隐藏标签页时暂停且零 tick、零 autosave，切回后恢复，换结构不误恢复，手动切帧与停止时保留 autosave', () => {
+  const src = read('public/workbench/workbench.js');
+
+  function makeEl(tag) {
+    const listeners = new Map();
+    const attrs = new Map();
+    const el = {
+      nodeType: 1,
+      tagName: String(tag).toUpperCase(),
+      className: '',
+      children: [],
+      dataset: {},
+      style: {},
+      hidden: false,
+      disabled: false,
+      value: '',
+      textContent: '',
+      tabIndex: 0,
+      offsetLeft: 0,
+      offsetWidth: 0,
+      scrollLeft: 0,
+      clientWidth: 1000,
+      append(...nodes) {
+        for (const n of nodes) if (n != null && n !== false) this.children.push(n);
+      },
+      replaceChildren(...nodes) {
+        this.children = [];
+        this.append(...nodes);
+      },
+      setAttribute(k, v) {
+        attrs.set(k, String(v));
+        if (k === 'class') this.className = String(v);
+        if (k === 'hidden') this.hidden = true;
+        if (k === 'disabled') this.disabled = true;
+      },
+      getAttribute(k) { return attrs.get(k) ?? null; },
+      addEventListener(type, fn) {
+        if (!listeners.has(type)) listeners.set(type, []);
+        listeners.get(type).push(fn);
+      },
+      dispatch(type, ev = {}) {
+        for (const fn of listeners.get(type) || []) fn({ target: this, preventDefault() {}, ...ev });
+      },
+      click() { this.dispatch('click'); },
+      focus() {},
+      remove() {},
+      closest() { return null; },
+    };
+    return el;
+  }
+
+  function findAll(root, pred, out = []) {
+    if (!root || typeof root !== 'object') return out;
+    if (pred(root)) out.push(root);
+    for (const c of root.children || []) findAll(c, pred, out);
+    return out;
+  }
+
+  const docListeners = new Map();
+  const winListeners = new Map();
+  const app = makeEl('div');
+  const doc = {
+    title: '',
+    hidden: false,
+    documentElement: { lang: 'en', dataset: {} },
+    body: { dataset: {}, append() {} },
+    activeElement: null,
+    getElementById: (id) => (id === 'wb' ? app : null),
+    createElement: (tag) => makeEl(tag),
+    createElementNS: (_ns, tag) => makeEl(tag),
+    createTextNode: (text) => ({ nodeType: 3, textContent: String(text) }),
+    addEventListener(type, fn) {
+      if (!docListeners.has(type)) docListeners.set(type, []);
+      docListeners.get(type).push(fn);
+    },
+    dispatch(type) {
+      for (const fn of docListeners.get(type) || []) fn({});
+    },
+  };
+
+  let nextTimerId = 1;
+  const intervals = new Map();
+  const timeouts = new Map();
+  const timeoutScheduleLog = [];
+  const fakeSetInterval = (fn, ms) => {
+    const id = nextTimerId++;
+    intervals.set(id, { fn, ms });
+    return id;
+  };
+  const fakeClearInterval = (id) => { intervals.delete(id); };
+  const fakeSetTimeout = (fn, ms) => {
+    const id = nextTimerId++;
+    timeouts.set(id, { fn, ms });
+    timeoutScheduleLog.push(ms);
+    return id;
+  };
+  const fakeClearTimeout = (id) => { timeouts.delete(id); };
+  const stepIntervals = (count = 1) => {
+    let fired = 0;
+    for (let i = 0; i < count; i++) {
+      for (const { fn } of [...intervals.values()]) {
+        fn();
+        fired++;
+      }
+    }
+    return fired;
+  };
+  const flushTimeouts = () => {
+    let fired = 0;
+    for (const [id, { fn }] of [...timeouts.entries()]) {
+      timeouts.delete(id);
+      fn();
+      fired++;
+    }
+    return fired;
+  };
+
+  const store = new Map();
+  let setItemCalls = 0;
+  const localStorage = {
+    getItem: (k) => store.get(k) ?? null,
+    setItem: (k, v) => { setItemCalls++; store.set(k, String(v)); },
+  };
+
+  const win = {
+    MolAstriaWB: WB,
+    MolAstriaWBCalc: C,
+    MolAstriaWBWfn: F,
+    MolAstriaWidgets: {
+      fileBox: () => makeEl('div'),
+      scrollableOutput: () => makeEl('pre'),
+      setStatus: () => {},
+      announce: () => {},
+    },
+    MOLASTRIA_WB_TABS: [],
+    addEventListener(type, fn) {
+      if (!winListeners.has(type)) winListeners.set(type, []);
+      winListeners.get(type).push(fn);
+    },
+  };
+
+  vm.runInNewContext(src, {
+    window: win,
+    document: doc,
+    localStorage,
+    location: { hash: '', search: '', pathname: '/workbench/' },
+    history: { replaceState() {} },
+    URLSearchParams,
+    matchMedia: () => ({ matches: false }),
+    setInterval: fakeSetInterval,
+    clearInterval: fakeClearInterval,
+    setTimeout: fakeSetTimeout,
+    clearTimeout: fakeClearTimeout,
+    console: { error() {}, warn() {}, log() {} },
+  });
+
+  const ctx = win.MolAstriaWorkbench;
+  assert.ok(ctx, 'workbench ctx initialized');
+
+  const frameBox = findAll(app, (el) => el.className === 'wb-frames')[0];
+  assert.ok(frameBox, 'frameBox rendered');
+  const playBtn = frameBox.children[0];
+  const frameRange = frameBox.children[1];
+
+  const makeTrajectory = (n, offset = 0) => Array.from({ length: n }, (_, i) => ({
+    atoms: WATER2.map((a) => ({ ...a, x: a.x + offset + i * 0.1 })),
+    cell: null,
+    energy: -152.7 - i * 0.01,
+    comment: `f${i}`,
+  }));
+
+  // 1) Single-frame structure: clicking Play must not start an interval
+  ctx.setFrames(makeTrajectory(1), { name: 'single' });
+  flushTimeouts();
+  playBtn.click();
+  assert.equal(intervals.size, 0, 'single-frame structure should not start playback');
+
+  // 2) Multi-frame playback while visible: advances frames with zero autosave timers
+  ctx.setFrames(makeTrajectory(4), { name: 'traj4' });
+  flushTimeouts();
+  timeoutScheduleLog.length = 0;
+  setItemCalls = 0;
+
+  let frameEvents = 0;
+  ctx.on('frame', () => { frameEvents++; });
+
+  playBtn.click();
+  assert.equal(intervals.size, 1);
+  assert.equal([...intervals.values()][0].ms, 140);
+  assert.equal(stepIntervals(3), 3);
+  assert.equal(ctx.S.frame, 3);
+  assert.equal(frameEvents, 3);
+  assert.equal(timeouts.size, 0, 'playback ticks must not schedule autosave');
+  assert.equal(timeoutScheduleLog.length, 0);
+  assert.equal(setItemCalls, 0);
+
+  // 3) Hide tab while playing: interval cleared, zero ticks & zero autosave while hidden
+  doc.hidden = true;
+  doc.dispatch('visibilitychange');
+  assert.equal(intervals.size, 0, 'hidden tab must clear playback interval');
+  assert.equal(stepIntervals(5), 0, 'hidden tab must emit zero playback ticks');
+  assert.equal(ctx.S.frame, 3);
+  assert.equal(timeouts.size, 0, 'hiding tab must not schedule autosave');
+  assert.equal(setItemCalls, 0);
+
+  // 4) Return to visible: playback resumes smoothly with zero tick autosaves
+  doc.hidden = false;
+  doc.dispatch('visibilitychange');
+  assert.equal(intervals.size, 1, 'visible tab must resume paused playback');
+  assert.equal(stepIntervals(2), 2);
+  assert.equal(ctx.S.frame, 1); // wrapped 3 -> 0 -> 1
+  assert.equal(timeouts.size, 0);
+  assert.equal(setItemCalls, 0);
+
+  // 5) Manually clicking Stop persists the final displayed frame once
+  playBtn.click();
+  assert.equal(intervals.size, 0);
+  assert.equal(timeouts.size, 1, 'stopping playback should schedule autosave once');
+  assert.equal(timeoutScheduleLog.at(-1), 400);
+  flushTimeouts();
+  assert.equal(setItemCalls, 1);
+  assert.equal(JSON.parse(store.get('molastria-workbench')).last.frame, 1);
+
+  // 6) Starting playback while hidden must not spawn an orphan interval
+  doc.hidden = true;
+  playBtn.click();
+  assert.equal(intervals.size, 0, 'cannot start playback while document.hidden is true');
+  doc.hidden = false;
+
+  // 7) Replacing frames while paused-by-hidden must prevent resuming on the new structure
+  playBtn.click();
+  assert.equal(intervals.size, 1);
+  doc.hidden = true;
+  doc.dispatch('visibilitychange');
+  assert.equal(intervals.size, 0);
+  ctx.setFrames(makeTrajectory(3, 1.0), { name: 'replacement' });
+  flushTimeouts();
+  doc.hidden = false;
+  doc.dispatch('visibilitychange');
+  assert.equal(intervals.size, 0, 'returning to visible must not resume after frames were replaced');
+
+  // 8) Manual setFrame() and frameRange input still schedule autosave
+  timeoutScheduleLog.length = 0;
+  setItemCalls = 0;
+  ctx.setFrame(2);
+  assert.equal(timeouts.size, 1, 'manual setFrame() must schedule autosave');
+  flushTimeouts();
+  assert.equal(setItemCalls, 1);
+  assert.equal(JSON.parse(store.get('molastria-workbench')).last.frame, 2);
+
+  frameRange.value = '2'; // 1-indexed -> frame 1
+  frameRange.dispatch('input');
+  assert.equal(ctx.S.frame, 1);
+  assert.equal(timeouts.size, 1, 'manual frameRange input must schedule autosave');
+  flushTimeouts();
+  assert.equal(JSON.parse(store.get('molastria-workbench')).last.frame, 1);
+});
+
