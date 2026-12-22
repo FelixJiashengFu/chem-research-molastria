@@ -33,17 +33,37 @@ function themeable(css: string) {
 let css = (await Deno.readTextFile(`${site}style.css`)).replace(/\r\n/g, "\n");
 const autoRules = css.split("@media (prefers-color-scheme: dark)").length - 1;
 css = themeable(css);
-// MolAstria WCAG 2.2 accessibility patches: control-border tokens, focus-ring token, :focus-visible (including .switch), 320px reflow, and reduced motion.
+// MolAstria WCAG 2.2 accessibility patches: control-border tokens, text/accent contrast tokens, focus-ring token, :focus-visible (including .switch), 320px reflow, and reduced motion.
 const cssPatches: Array<[string, string, string]> = [
+  [
+    "  --faint: #9a8d7a;",
+    "  --faint: #6f6250;",
+    ":root --faint light token",
+  ],
   [
     "  --line-strong: #cbbc9f;",
     "  --line-strong: #cbbc9f;\n  --radar-control-border: #7d705c;",
     ":root --line-strong light token",
   ],
   [
+    "    --faint: #847965;",
+    "    --faint: #a29680;",
+    "dark --faint token",
+  ],
+  [
     "    --line-strong: #463d32;",
     "    --line-strong: #463d32;\n    --radar-control-border: #857865;",
     "dark --line-strong token",
+  ],
+  [
+    "    --accent: #d46a5b;",
+    "    --accent: #e07d6f;",
+    "dark --accent token",
+  ],
+  [
+    "    --accent-hover: #e07d6f;",
+    "    --accent-hover: #eb9385;",
+    "dark --accent-hover token",
   ],
   [
     "  --accent-soft: #f3e1d4;",
@@ -99,6 +119,11 @@ const cssPatches: Array<[string, string, string]> = [
     ".field .ctl { display: flex; gap: 8px; align-items: center; flex-wrap: wrap; }",
     ".field .ctl { display: flex; gap: 8px; align-items: center; flex-wrap: wrap; }\n.field .ctl-group { border: 0; margin: 0; padding: 0; min-width: 0; display: flex; gap: 8px; align-items: center; flex-wrap: wrap; }",
     ".field .ctl flex rule",
+  ],
+  [
+    ".pill.gone { background: var(--line); color: var(--faint); }",
+    ".pill.gone { background: var(--line); color: var(--text); }",
+    ".pill.gone contrast rule",
   ],
 ];
 for (const [before, after, label] of cssPatches) {

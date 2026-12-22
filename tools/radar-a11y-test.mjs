@@ -151,6 +151,14 @@ test('HTML and CSS contracts enforce live regions, focus rings, motion sync, and
   assert.match(wrapperHtml, /window\.addEventListener\('molastria:motion',\s*sync\)/);
 
   const css = read('public/radar/app/style.css');
+  assert.match(css, /--faint:\s*#6f6250;/);
+  assert.doesNotMatch(css, /--faint:\s*#9a8d7a;/);
+  assert.equal(css.match(/--faint:\s*#a29680;/g)?.length, 2, 'both dark blocks should define --faint: #a29680');
+  assert.doesNotMatch(css, /--faint:\s*#847965;/);
+  assert.equal(css.match(/--accent:\s*#e07d6f;/g)?.length, 2, 'both dark blocks should define --accent: #e07d6f');
+  assert.doesNotMatch(css, /--accent:\s*#d46a5b;/);
+  assert.equal(css.match(/--accent-hover:\s*#eb9385;/g)?.length, 2, 'both dark blocks should define --accent-hover: #eb9385');
+  assert.match(css, /\.pill\.gone\s*\{\s*background:\s*var\(--line\);\s*color:\s*var\(--text\);\s*\}/);
   assert.match(css, /--focus-ring:\s*var\(--accent\);/);
   assert.doesNotMatch(css, /outline:\s*none;/);
   assert.doesNotMatch(css, /box-shadow:\s*0 0 0 3px var\(--accent-soft\);/);
@@ -687,14 +695,17 @@ test('tools/vendor-radar.ts reproduces all accessibility patches and fails loudl
 
     // Minimal upstream fixtures containing all hooks expected by vendor-radar.ts
     const upstreamCss = `:root {
+  --faint: #9a8d7a;
   --line-strong: #cbbc9f;
   --accent: #a8322a;
   --accent-soft: #f3e1d4;
 }
 @media (prefers-color-scheme: dark) {
   :root {
+    --faint: #847965;
     --line-strong: #463d32;
     --accent: #d46a5b;
+    --accent-hover: #e07d6f;
   }
 }
 :root[lang="en"] :is(.logo b, .field > div:first-child b, .dialog header h2) { letter-spacing: .01em; }
@@ -715,6 +726,7 @@ input:focus, select:focus, textarea:focus { border-color: var(--accent); box-sha
 .field .ctl { display: flex; gap: 8px; align-items: center; flex-wrap: wrap; }
 .field .ctl input[type="text"] { flex: 1; min-width: 220px; }
 .toast { animation: drop .2s ease-out; }
+.pill.gone { background: var(--line); color: var(--faint); }
 `;
     const upstreamApp = `const main = $("#main");
 async function api() {}
@@ -1014,6 +1026,12 @@ function renderSettings() {
     const outHtml = fs.readFileSync(path.join(outDir, 'index.html'), 'utf8');
     new vm.Script(outApp, { filename: 'generated-radar-fixture.js' });
 
+    assert.match(outCss, /--faint: #6f6250;/);
+    assert.doesNotMatch(outCss, /--faint: #9a8d7a;/);
+    assert.equal(outCss.match(/--faint: #a29680;/g)?.length, 2, 'both dark blocks should define --faint: #a29680');
+    assert.equal(outCss.match(/--accent: #e07d6f;/g)?.length, 2, 'both dark blocks should define --accent: #e07d6f');
+    assert.equal(outCss.match(/--accent-hover: #eb9385;/g)?.length, 2, 'both dark blocks should define --accent-hover: #eb9385');
+    assert.match(outCss, /\.pill\.gone \{ background: var\(--line\); color: var\(--text\); \}/);
     assert.match(outCss, /--radar-control-border: #7d705c;/);
     assert.equal(outCss.match(/--radar-control-border: #857865;/g)?.length, 2, 'both dark blocks should define --radar-control-border');
     assert.match(outCss, /\.btn \{[^}]*border: 1px solid var\(--radar-control-border\);/);
