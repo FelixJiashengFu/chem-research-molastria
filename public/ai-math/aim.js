@@ -51,6 +51,7 @@
   $('#aim-legend').innerHTML = Object.keys(D.kinds).map((k) => `<li>${kind(k)}<span>${esc(tx(D.kindsLong[k]))}</span></li>`).join('');
   const JUMP = [['aim-map', '44 个主题', 'The 44 topics', 1], ['aim-reader', '开始读', 'Start reading'], ['aim-threads', '五条主线', 'Five threads'], ['aim-quiz', '自测', 'Self-test'], ['aim-audit', '核对说明', 'What was checked'], ['aim-library', '参考资料', 'References']];
   $('#aim-jump').innerHTML = JUMP.map(([id, zh, e, primary]) => `<a class="button${primary ? ' primary' : ''}" href="#${id}">${L(zh, e)}${primary ? ' <i class="ico-ext ico-down" aria-hidden="true"></i>' : ''}</a>`).join('');
+  $('#aim-jump').setAttribute('aria-label', L('页内导航', 'On-page navigation'));
   const H = { 'aim-how-h': ['怎么用这一栏', 'How to use this section'], 'aim-map-h': ['七个部分，44 个主题', 'Seven parts, 44 topics'], 'aim-reader-h': ['阅读与演示', 'Read and experiment'], 'aim-threads-h': ['五条贯穿全书的主线', 'Five threads through the course'], 'aim-reading-h': ['读一篇前沿论文的清单', 'A checklist for reading a frontier paper'], 'aim-quiz-h': ['十题自测', 'Ten self-test questions'], 'aim-audit-h': ['核对说明', 'What was checked, and what was not'], 'aim-library-h': ['参考资料', 'References'], 'aim-notation-h': ['先统一符号', 'Notation first'] };
   for (const [id, t] of Object.entries(H)) { const el = $(`#${id}`); if (el) el.textContent = tx(t); }
   const NOTE = {

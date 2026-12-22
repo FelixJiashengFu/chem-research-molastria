@@ -3,6 +3,10 @@
 
 export const CORE_SOURCES = [
   "shared-nav.js",
+  "nav/nav-panels.js",
+  "nav/nav-download.js",
+  "nav/nav-desktop-updater.js",
+  "nav/nav-lang-restore.js",
   "pay/account.js",
   "sync/sync.js",
   "ai/ai.js",
@@ -13,6 +17,10 @@ export const CORE_SOURCES = [
 // that belong in en-core.js because they can appear on any page.
 export const CORE_HAND_FILES = [
   "public/shared-nav.js",
+  "public/nav/nav-panels.js",
+  "public/nav/nav-download.js",
+  "public/nav/nav-desktop-updater.js",
+  "public/nav/nav-lang-restore.js",
   "public/pay/account.js",
   "public/pay/config.js",
   "public/sync/sync.js",
