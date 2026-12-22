@@ -99,7 +99,7 @@
     molecule:{title:'从一个分子名字，找到可靠身份与结构',ids:[1,43,5,8],steps:['用 search_molecules 查 PubChem，核对名称、标识符与三维构象。','需要药物与活性信息时加 ChEMBL，需要本体分类时加 ChEBI；二者给的是二维重原子结构。','需要计算精度基准时，查 NIST CCCBDB（仅收录导航，没有接口），并核对方法与实验参考。'],note:'分子记录没有能量，不能直接进训练集；也不能把二维重原子坐标当作三维量化结构。'},
     crystal:{title:'从材料化学式，走到可比较的晶体数据',ids:[74,20,23,22,25,29],steps:['用 search_structures 写化学式即可，NaCl、ClNa、Na2Cl2 等价；默认查 Alexandria、Materials Project 的 OPTIMADE 端点、COD 与 NOMAD。','看摘要里的 has_energy 与 theory_key：Alexandria、MC3D、NOMAD 带能量，其余库只有结构。','导出前确认能量类型、泛函、截断能与修正方式一致；不一致时用 level_of_theory 选定一种，来源清单会记下每条记录的出处。'],note:'Materials Project 官方接口需要 MP_API_KEY；没有时结果里会写明原因，结构仍可从 optimade-mp 查到（无能量）。'},
     basis:{title:'为计算方法，找到匹配的基组与赝势',ids:[17,18,19],steps:['用 get_basis 从 Basis Set Exchange 取目标元素的基组，选 ORCA、Gaussian、CP2K、PySCF 等输出格式。','涉及重元素时，同时返回有效芯势（ECP）；ORCA 格式用元素全名。','固体计算可阅读 SSSP；选择泛函时用 libxc 核对名称与实现。'],note:'Basis Set Exchange 随包安装，get_basis 不联网。SSSP 与 libxc 当前仅收录导航。'},
-    qm:{title:'从量子化学数据集，走到可训练的数据文件',ids:[76,69,74],steps:['用 find_qm_data 按名称（如 SPICE）、方法与基组找 QCArchive 数据集，先看条数、规格与许可。','用 fetch_dataset_shard 下载一段到本地目录：Hartree、Bohr 换成 eV、Å，梯度转为力，只有色散校正的规格会被拒绝。','用 export_training_set 按数据集导出 extxyz 和来源清单，ase.io.read 读回即可交给训练框架。'],note:'QCArchive 不给逐条许可：SPICE 系列为 CC0，其余数据集要到引用里核对，来源清单会提示。QM9 目前只收录导航。'}
+    qm:{title:'从量子化学数据集，走到可训练的数据文件',ids:[76,69,74],steps:['用 find_qm_data 按名称（如 SPICE）、方法与基组找 QCArchive 数据集，先看条数、规格与许可。','用 fetch_dataset_shard 下载一段到本地目录：Hartree、Bohr 换成 eV、Å，梯度转为力，只有色散校正的规格会被拒绝。','用 audit_training_set 预检分片，按 theory_key 分组，再用 export_training_set 导出数据和来源清单。'],note:'QCArchive 不给逐条许可：SPICE 系列为 CC0，其余数据集要到引用里核对，来源清单会提示。QM9 目前只收录导航。'}
   };
   function renderPlan(task) {
     const p=plans[task];
@@ -107,10 +107,18 @@
     $('#plan-result').innerHTML = `<h3>${p.title}</h3><div class="plan-resource-list">${p.ids.map(id=>`<button data-detail="${id}">${escape(resources.find(r=>r.number===id)?.name||'')} <i class="ico-ext" aria-hidden="true"></i></button>`).join('')}</div><ol>${p.steps.map(s=>`<li>${s}</li>`).join('')}</ol><p class="plan-note">${p.note}</p>`;
   }
   const codes = {
-    install:`# 进入解压后的项目目录（需要 Python 3.11–3.13 与 uv）\ncd chemdb-agent\nuv sync\n# 不用 uv 时：python -m venv .venv，激活后 pip install -e . pytest vcrpy\n\n# 离线测试：用录好的接口返回，不联网\nuv run python -m pytest\n\n# 启动 MCP 服务器（供 MCP 客户端通过标准输入输出连接）\nuv run python -m chemdb_agent.server`,
-    python:`# 独立 Python 示例；在项目目录内用 uv run python 执行（会联网查询 Alexandria）\nfrom chemdb_agent.adapters import optimade\nfrom chemdb_agent import export\n\nrecs = optimade.search_structures(formula="GaN", providers=["alexandria-pbe"], limit=5)\nfor r in recs:\n    print(r.record_id, r.energy, r.level_of_theory.method)\n\n# 导出 extxyz（能量 eV、力 eV/Å、应力 eV/Å³）与来源清单 gan.extxyz.manifest.json\nexport.export_training_set(recs, "data/exports/gan.extxyz", level_of_theory=recs[0].mix_key)`,
+    install:`# 进入解压后的项目目录（需要 Python 3.11–3.13 与 uv）\ncd chemdb-agent\nuv sync --locked\n# 不用 uv 时：python -m venv .venv，激活后 pip install -e . pytest vcrpy\n\n# 离线测试：用录好的接口返回，不联网\nuv run python -m pytest\n\n# 启动 MCP 服务器（供 MCP 客户端通过标准输入输出连接）\nuv run python -m chemdb_agent.server`,
+    python:`# 独立 Python 示例；在项目目录内用 uv run python 执行（会联网查询 Alexandria）\nfrom chemdb_agent.adapters import optimade\nfrom chemdb_agent import export\n\nrecs = optimade.search_structures(formula="GaN", providers=["alexandria-pbe"], limit=5)\nreport = export.audit_training_set(recs)\nprint(report)\nif report["status"] != "ok":\n    raise SystemExit("Review the audit before exporting")\n\n# 导出 extxyz（能量 eV、力 eV/Å、应力 eV/Å³）与来源清单 gan.extxyz.manifest.json\nexport.export_training_set(recs, "data/exports/gan.extxyz", level_of_theory=recs[0].mix_key)`,
     mcp:JSON.stringify({mcpServers:{'chemdb-agent':{command:'uv',args:['--directory','/替换为项目绝对路径/chemdb-agent','run','python','-m','chemdb_agent.server']}}},null,2)
   };
+  // Code blocks are excluded from automatic translation. Translate comments, never Python syntax.
+  if (document.documentElement.lang === 'en') {
+    codes.mcp = codes.mcp.replace('/替换为项目绝对路径/chemdb-agent','/absolute/path/to/chemdb-agent');
+    codes.install = '# Python 3.11–3.13 and uv\ncd chemdb-agent\nuv sync --locked\n\n# Run offline tests\nuv run python -m pytest\n\n# Start the MCP server on stdio\nuv run python -m chemdb_agent.server';
+    codes.python = codes.python.replace(/^# .+$/gm, comment => comment.includes('Alexandria') ?
+      '# Run inside the project with uv run python. Queries Alexandria online.' :
+      '# Export extxyz and the matching gan.extxyz.manifest.json');
+  }
   let currentCode = 'install';
   function renderCode(name){currentCode=name;$('#code-content').textContent=codes[name];$$('.code-tabs [data-code]').forEach(b=>{b.classList.toggle('active',b.dataset.code===name);b.setAttribute('aria-pressed',String(b.dataset.code===name));});}
   async function copyText(text) {

@@ -1,6 +1,6 @@
 [project]
 name = "chemdb-agent"
-version = "0.3.0"
+version = "0.4.0"
 description = "计算化学数据库 Agent：跨库检索结构与计算数据，统一单位与理论级别后导出 ASE 训练集（MCP 服务器）"
 readme = "README.md"
 requires-python = ">=3.11,<3.14"
@@ -9,8 +9,7 @@ authors = [{ name = "Fu" }]
 dependencies = [
     "fastmcp>=2.0.0",
     "ase>=3.22.0",
-    "pymatgen>=2024.0.0",
-    "mp-api>=0.46.0",
+    "PyYAML>=6.0.1",
     "pubchempy>=1.0.4",
     "qcportal>=0.50",
     "basis-set-exchange>=0.11.0",

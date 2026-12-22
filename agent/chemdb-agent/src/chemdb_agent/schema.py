@@ -15,6 +15,7 @@ from __future__ import annotations
 from datetime import datetime, timezone
 from enum import Enum
 from io import StringIO
+from math import isfinite
 from typing import Any
 
 from ase import Atoms
@@ -42,7 +43,7 @@ class EnergyType(str, Enum):
 class LevelOfTheory(BaseModel):
     """理论级别：方法、基组或截断能+赝势、色散校正、自旋处理、程序及版本。"""
 
-    model_config = ConfigDict(extra="forbid")
+    model_config = ConfigDict(extra="forbid", allow_inf_nan=False)
 
     method: str = Field(..., description="电子结构方法，如 PBE、B3LYP、HF")
     basis_set: str | None = Field(default=None, description="基组，如 def2-TZVP")
@@ -57,7 +58,7 @@ class LevelOfTheory(BaseModel):
 class Source(BaseModel):
     """数据来源：库名、版本、链接、获取时间。"""
 
-    model_config = ConfigDict(extra="forbid")
+    model_config = ConfigDict(extra="forbid", allow_inf_nan=False)
 
     database: str = Field(..., description="数据库名，如 materials_project、pubchem")
     dataset_version: str | None = Field(default=None, description="数据集版本")
@@ -69,9 +70,9 @@ class Source(BaseModel):
 
 
 class UnifiedRecord(BaseModel):
-    """跨库统一记录。能量 eV、长度 Å、力 eV/Å、应力 eV/Å³。"""
+    """跨库统一记录。总能量 eV、每原子形成能 eV/atom、长度 Å、力 eV/Å、应力 eV/Å³。"""
 
-    model_config = ConfigDict(extra="forbid", frozen=True)
+    model_config = ConfigDict(extra="forbid", frozen=True, allow_inf_nan=False)
 
     _parsed_atoms: tuple[str, Atoms] | None = PrivateAttr(default=None)
 
@@ -79,7 +80,7 @@ class UnifiedRecord(BaseModel):
     structure: str = Field(..., description="extxyz 文本（单个构型，坐标 Å）")
     charge: int | None = Field(default=None, description="总电荷；分子必填")
     multiplicity: int | None = Field(default=None, description="自旋多重度；分子必填")
-    energy: float | None = Field(default=None, description="能量数值，eV；纯结构来源为 None")
+    energy: float | None = Field(default=None, description="能量数值，formation_per_atom 为 eV/atom，其他为 eV；纯结构来源为 None")
     energy_type: EnergyType | None = Field(default=None, description="能量类型；与 energy 同有同无")
     energy_correction: str | None = Field(
         default=None, description="能量修正标注，如 MP2020 compatibility；None 表示原始能量"
@@ -140,6 +141,12 @@ class UnifiedRecord(BaseModel):
         return bool(self._get_atoms().get_pbc().any())
 
     @property
+    def energy_unit(self) -> str | None:
+        if self.energy is None:
+            return None
+        return "eV/atom" if self.energy_type == EnergyType.FORMATION_PER_ATOM else "eV"
+
+    @property
     def mix_key(self) -> str:
         """混用检查键：同一训练集只允许一个键（加理论级别+能量类型+修正标注）。"""
         lot = self.level_of_theory
@@ -169,6 +176,8 @@ class UnifiedRecord(BaseModel):
         atoms = images[0]
         if len(atoms) == 0:
             raise ValueError("structure 不包含任何原子")
+        if not all(isfinite(x) for x in atoms.positions.flat) or not all(isfinite(x) for x in atoms.cell.array.flat):
+            raise ValueError("原子坐标和晶格须为有限数值")
         object.__setattr__(self, "_parsed_atoms", (self.structure, atoms))
         natoms = len(atoms)
         if self.forces is not None:

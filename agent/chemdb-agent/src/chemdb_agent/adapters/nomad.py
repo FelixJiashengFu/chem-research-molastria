@@ -22,7 +22,7 @@ from urllib.parse import quote
 from ase import Atoms
 
 from chemdb_agent import net, units
-from chemdb_agent.adapters.optimade import formula_of_atoms, normalize_elements, normalize_formula
+from chemdb_agent.adapters.optimade import formula_elements, formula_of_atoms, normalize_elements, normalize_formula
 from chemdb_agent.schema import EnergyType, LevelOfTheory, Source, UnifiedRecord
 
 API = "https://nomad-lab.eu/prod/v1/api/v1"
@@ -149,9 +149,7 @@ def search_structures(formula: str | None = None, elements: list[str] | None = N
     """查带总能量的周期体系计算。``formula`` 优先于 ``elements``；结果在本地再核对组成。"""
     target = normalize_formula(formula) if formula is not None else None
     if target is not None:
-        from pymatgen.core import Composition
-
-        elements = sorted(Composition(target).get_el_amt_dict())
+        elements = formula_elements(target)
     if not elements:
         raise ValueError("请至少给出 formula、elements 中的一个")
     elements = normalize_elements(elements)

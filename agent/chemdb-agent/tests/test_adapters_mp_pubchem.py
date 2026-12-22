@@ -128,13 +128,13 @@ def test_pubchem_bad_namespace():
         raise AssertionError("expected ValueError")
 
 
-def test_mp_without_key_is_a_clear_error_not_a_crash(monkeypatch):
-    from pymatgen.core import SETTINGS
-
+def test_mp_without_key_is_a_clear_error_not_a_crash(monkeypatch, tmp_path):
     from chemdb_agent.net import MissingKeyError
 
     monkeypatch.delenv("MP_API_KEY", raising=False)
-    monkeypatch.setitem(SETTINGS, "PMG_MAPI_KEY", None)
+    monkeypatch.delenv("PMG_MAPI_KEY", raising=False)
+    monkeypatch.delenv("MAPI_KEY", raising=False)
+    monkeypatch.setenv("PMG_CONFIG_FILE", str(tmp_path / "missing.yaml"))
     try:
         mp.get_record("mp-149")
     except MissingKeyError as e:
@@ -243,3 +243,70 @@ def test_pubchem_throttle_is_thread_safe(monkeypatch):
     gaps = [b - a for a, b in zip(timestamps, timestamps[1:])]
     assert all(g >= 0.04 for g in gaps), f"Expected >=0.04s spacing, got {gaps}"
 
+
+
+def test_mp_real_structure_and_task_mapping():
+    import pytest
+
+    with mp_vcr.use_cassette("mp_get_mp149.yaml"):
+        rec = mp.get_record("mp-aaaaaaft", api_key=API_KEY)
+    a = rec.atoms
+    assert rec.record_id == "mp:mp-149"
+    assert a.get_chemical_symbols() == ["Si", "Si"]
+    assert a.get_volume() == pytest.approx(40.32952685, abs=1e-6)
+    assert list(a.positions[0]) == pytest.approx([3.8891685, 2.7500585, 6.7362365], abs=1e-7)
+    assert rec.energy_unit == "eV/atom" and rec.raw_units["energy"] == "eV/atom"
+    with mp_vcr.use_cassette("mp_search_si.yaml"):
+        recs = mp.search_structures(formula="Si2", limit=3, api_key=API_KEY)
+    assert [r.level_of_theory.method for r in recs] == ["R2SCAN", "PBE", "R2SCAN"]
+    with mp_vcr.use_cassette("mp_search_limno.yaml"):
+        compounds = mp.search_structures(chemsys="Li-Mn-O", energy_above_hull_max=.025, limit=5, api_key=API_KEY)
+    assert [r.level_of_theory.method for r in compounds] == ["PBE+U", "PBE+U", "PBE+U", "R2SCAN", "R2SCAN"]
+
+
+def test_mp_refuses_invalid_geometry_or_aliases():
+    import pytest
+
+    for bad in ("", "mp-", "mp-1,mp-2", "mp-ab3", "mp-1/2", "mvc-1"):
+        with pytest.raises(ValueError):
+            mp._id(bad)
+    lattice = {"matrix": [[1, 0, 0], [0, 1, 0], [0, 0, 1]]}
+    for site in ({"species": [{"element": "O", "occu": .5}], "abc": [0, 0, 0]},
+                 {"species": [{"element": "O"}], "abc": [0, float("nan"), 0]},
+                 {"species": [{"element": "Xx"}], "abc": [0, 0, 0]}):
+        with pytest.raises(ValueError):
+            mp._atoms({"lattice": lattice, "sites": [site]})
+    assert mp._task_id({"origins": [{"name": "structure", "task_id": 10}, {"name": "energy", "task_id": 90}]}) == "90"
+
+
+def test_mp_credentials_scoped_and_redacted(monkeypatch, tmp_path):
+    import pytest
+    import requests
+    from chemdb_agent import net
+
+    config = tmp_path / ".pmgrc.yaml"
+    config.write_text("PMG_MAPI_KEY: fake-config-value\n", encoding="utf-8")
+    for key in ("MP_API_KEY", "PMG_MAPI_KEY", "MAPI_KEY"):
+        monkeypatch.delenv(key, raising=False)
+    monkeypatch.setenv("PMG_CONFIG_FILE", str(config))
+    assert mp.configured_key() == "fake-config-value"
+    monkeypatch.setenv("MP_API_KEY", "env-only")
+    assert mp.configured_key() == "env-only"
+    assert mp.configured_key("request-only") == "request-only"
+
+    calls = []
+    def fake(method, url, **opts):
+        calls.append((url, opts))
+        response = requests.Response()
+        response.status_code = 302
+        response._content = b'{"detail":"request-only"}'
+        return response
+
+    monkeypatch.setattr(net.session(), "request", fake)
+    with pytest.raises(net.SourceError, match="HTTP 302") as exc:
+        mp.get_record("mp-149", api_key="request-only")
+    assert "request-only" not in str(exc.value)
+    assert len(calls) == 1 and calls[0][0] == "https://api.materialsproject.org/materials/summary/"
+    assert calls[0][1]["headers"] == {"X-API-KEY": "request-only"}
+    assert calls[0][1]["allow_redirects"] is False
+    assert "X-API-KEY" not in net.session().headers

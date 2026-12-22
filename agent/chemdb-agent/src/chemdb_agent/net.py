@@ -98,15 +98,20 @@ def request(
     min_interval: float = 0.0,
     retries: int = RETRIES,
     as_json: bool = True,
+    private_headers: dict[str, str] | None = None,
 ) -> Any:
     """发请求并返回 JSON（或 ``as_json=False`` 时返回文本）。失败抛 :class:`SourceError`。"""
     host = urlsplit(url).netloc
+    request_options = {"headers": private_headers, "allow_redirects": False} if private_headers else {}
     last = ""
     for attempt in range(retries):
         _throttle(host, min_interval)
         wait = 1.0 * (attempt + 1)
         try:
-            resp = session().request(method, url, params=params, json=json_body, timeout=timeout_s())
+            resp = session().request(
+                method, url, params=params, json=json_body, timeout=timeout_s(),
+                **request_options,
+            )
         except requests.Timeout:
             last = f"超时（{timeout_s():g} 秒）"
         except requests.RequestException as e:
@@ -119,7 +124,8 @@ def request(
                     return resp.json()
                 except ValueError:
                     raise SourceError(source, f"返回的不是 JSON（{_short(url)}）", status=200) from None
-            detail = _detail(resp)
+            # A key-bearing endpoint must not be able to echo credentials in a client-visible error.
+            detail = "" if private_headers else _detail(resp)
             if resp.status_code < 500 and resp.status_code != 429:
                 raise SourceError(source, f"HTTP {resp.status_code}{detail}（{_short(url)}）", status=resp.status_code)
             last = f"HTTP {resp.status_code}{detail}"

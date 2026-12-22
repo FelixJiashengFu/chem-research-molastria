@@ -1,4 +1,4 @@
-"""冒烟测试：骨架可导入、十二个工具已注册且参数都有说明、离线工具可调用。
+"""冒烟测试：骨架可导入、十三个工具已注册且参数都有说明、离线工具可调用。
 
 工具调用走 fastmcp 的 MCP 层（mcp.call_tool），与客户端实际调用路径一致。
 """
@@ -19,6 +19,7 @@ EXPECTED_TOOLS = sorted(
         "get_basis",
         "catalog_status",
         "fetch_dataset_shard",
+        "audit_training_set",
         "export_training_set",
         "search_resources",
         "run_calculation",
@@ -29,7 +30,7 @@ EXPECTED_TOOLS = sorted(
 
 
 def test_version():
-    assert __version__ == "0.3.0"
+    assert __version__ == "0.4.0"
 
 
 def test_units_constants():
@@ -52,7 +53,7 @@ def test_catalog_status_ok(data_dir, monkeypatch):
     monkeypatch.delenv("MP_API_KEY", raising=False)
     res = asyncio.run(server.mcp.call_tool("catalog_status", {}))
     sc = res.structured_content
-    assert sc["status"] == "ok" and sc["version"] == "0.3.0"
+    assert sc["status"] == "ok" and sc["version"] == "0.4.0"
     assert sc["data_dir"] == str(data_dir)
     ids = {s["id"] for s in sc["sources"]}
     assert {"mp", "nomad", "optimade-alexandria-pbe", "chebi", "qcarchive-ml", "bse"} <= ids

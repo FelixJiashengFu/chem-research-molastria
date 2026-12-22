@@ -24,7 +24,7 @@ from typing import Any
 
 from ase import Atoms
 from ase.data import chemical_symbols
-from pymatgen.core import Composition
+from ase.formula import Formula
 
 from chemdb_agent import net, units
 from chemdb_agent.adapters.materials_project import MP_LICENSE
@@ -120,18 +120,26 @@ ENERGY_FIELDS: dict[str, EnergyFields] = {
 def normalize_formula(formula: str) -> str:
     """化学式 → OPTIMADE 约化式（字母序、约去公约数、系数 1 省略），如 Na2Cl2 → ClNa。"""
     text = formula.strip().replace(" ", "")
-    try:
-        comp = Composition(text)
-        amounts = comp.get_el_amt_dict()
-    except Exception as e:
-        raise ValueError(f"化学式 {formula!r} 无法解析：{e}") from e
-    if not amounts:
-        raise ValueError(f"化学式 {formula!r} 无法解析：没有元素")
-    if any(abs(n - round(n)) > 1e-6 for n in amounts.values()):
+    if not text or len(text) > 512 or text.count("(") > 32 or re.search(r"\d{10}", text):
+        raise ValueError("化学式为空或过长")
+    text = re.sub(r"(?<=\d)\.0+(?!\d)", "", text)
+    if "." in text:
         raise ValueError(f"化学式 {formula!r} 含非整数计量，OPTIMADE 只能查整数计量的约化式")
-    counts = {el: int(round(n)) for el, n in amounts.items()}
+    if not re.fullmatch(r"[A-Za-z0-9()]+", text) or "()" in text:
+        raise ValueError(f"化学式 {formula!r} 无法解析")
+    try:
+        counts = Formula(text, strict=True).count()
+    except (ValueError, KeyError) as e:
+        raise ValueError(f"化学式 {formula!r} 无法解析") from e
+    if not counts or "X" in counts or min(counts.values()) < 1:
+        raise ValueError(f"化学式 {formula!r} 需要有效元素和正整数计量")
     g = reduce(gcd, counts.values())
     return "".join(f"{el}{n // g if n // g != 1 else ''}" for el, n in sorted(counts.items()))
+
+
+def formula_elements(reduced: str) -> list[str]:
+    """从已经约化的化学式得到元素列表。"""
+    return sorted(Formula(reduced, strict=True).count())
 
 
 def formula_of_atoms(atoms: Atoms) -> str:
@@ -295,7 +303,7 @@ def search_structures(
         raise ValueError(f"未知 OPTIMADE 提供方 {unknown}，可选：{sorted(PROVIDERS)}")
     target = normalize_formula(formula) if formula is not None else None
     if target is not None:
-        elements = sorted(Composition(target).get_el_amt_dict())
+        elements = formula_elements(target)
     if not elements:
         raise ValueError("请至少给出 formula、elements 中的一个")
     elements = normalize_elements(elements)
