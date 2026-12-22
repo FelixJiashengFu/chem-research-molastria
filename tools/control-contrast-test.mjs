@@ -703,3 +703,52 @@ test('Quantum world text (--faint, --gold) and border (--edge) tokens meet WCAG 
     }
   }
 });
+
+test('DeePMD #dp-chair buttons and canvasControls toolbar meet >= 3.0:1 border contrast and preserve focus outline', () => {
+  const dpCss = readPub('md/md-deepmd.css');
+
+  assert.ok(
+    !dpCss.includes('#3a5872'),
+    'public/md/md-deepmd.css should not use low-contrast #3a5872 button border'
+  );
+
+  const btnBodies = findRuleBodies(dpCss, '#dp-chair button');
+  assert.ok(btnBodies.length > 0, '#dp-chair button rule not found in public/md/md-deepmd.css');
+  const btnBorderMatch = btnBodies.join(';').match(/border\s*:\s*1px\s+solid\s+(#[0-9a-f]{3,6})/i);
+  assert.ok(btnBorderMatch, '#dp-chair button border color not found');
+  const btnBorder = btnBorderMatch[1];
+
+  const ctlBodies = findRuleBodies(dpCss, '#dp-chair .mw-canvas-ctl.mw-canvas-compact .mw-canvas-btn,\n#dp-chair .mw-canvas-btn');
+  assert.ok(ctlBodies.length > 0, '#dp-chair .mw-canvas-btn rule not found in public/md/md-deepmd.css');
+  const ctlBorderMatch = ctlBodies.join(';').match(/border\s*:\s*1px\s+solid\s+(#[0-9a-f]{3,6})/i);
+  assert.ok(ctlBorderMatch, '#dp-chair .mw-canvas-btn border color not found');
+  const ctlBorder = ctlBorderMatch[1];
+
+  const surfaces = [
+    ['#0c1c30', '--dp-bg'],
+    ['#091626', '.dp-record'],
+    ['#12283f', '.dp-scene mid'],
+    ['#18314a', 'button fill'],
+  ];
+
+  for (const [label, borderHex] of [['#dp-chair button', btnBorder], ['#dp-chair .mw-canvas-btn', ctlBorder]]) {
+    for (const [bgHex, bgName] of surfaces) {
+      const ratio = contrastRatio(borderHex, bgHex);
+      assert.ok(
+        ratio >= 3.0,
+        `DeePMD ${label} border (${borderHex}) vs ${bgName} (${bgHex}) is ${ratio.toFixed(2)}:1, expected >= 3.00:1`
+      );
+    }
+  }
+
+  assert.match(
+    dpCss,
+    /#dp-chair :focus-visible\s*\{\s*outline\s*:\s*3px\s+solid\s+var\(--dp-gold\)/,
+    'Expected 3px solid var(--dp-gold) :focus-visible rule in public/md/md-deepmd.css'
+  );
+  assert.match(
+    dpCss,
+    /#dp-chair \.mw-canvas-btn:focus-visible\s*\{\s*outline\s*:\s*3px\s+solid\s+var\(--dp-gold\)/,
+    'Expected 3px solid var(--dp-gold) .mw-canvas-btn:focus-visible rule in public/md/md-deepmd.css'
+  );
+});
