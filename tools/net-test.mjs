@@ -520,3 +520,239 @@ test('indexed textSearch preserves exact ranked results for short terms, prefixe
     assert.deepEqual(got, exp, `indexed textSearch mismatch for ${q}`);
   }
 });
+
+test('public/hub/network.html does not synchronously load merged-data.js or guides-zh.js and defers page scripts', () => {
+  const html = readFileSync(new URL('hub/network.html', root), 'utf8');
+  assert.doesNotMatch(html, /<script[^>]+src="[^"]*merged-data\.js"/i, 'network.html must not eagerly load merged-data.js');
+  assert.doesNotMatch(html, /<script[^>]+src="[^"]*guides-zh\.js"/i, 'network.html must not eagerly load guides-zh.js');
+  const scriptTags = [...html.matchAll(/<script\b[^>]*\bsrc="([^"]+)"[^>]*>/gi)];
+  assert.ok(scriptTags.length >= 8, 'expected deferred script tags in network.html');
+  for (const [tag, src] of scriptTags) {
+    assert.match(tag, /\bdefer\b/i, `script ${src} in network.html must be deferred`);
+  }
+});
+
+test('public/hub/network.js loads data scripts in parallel, preserves early queries, yields between stages, and reports load errors', async () => {
+  const netJs = readFileSync(new URL('hub/network.js', root), 'utf8');
+  const makeHarness = ({ search = '?q=Shermo', preloaded = false } = {}) => {
+    const listeners = new Map();
+    const docListeners = new Map();
+    const winListeners = new Map();
+    const makeEl = (id = '', extra = {}) => {
+      const attrs = new Map();
+      const elListeners = new Map();
+      return {
+        id,
+        value: '',
+        hidden: false,
+        checked: true,
+        disabled: false,
+        innerHTML: '',
+        textContent: '',
+        href: '',
+        title: '',
+        clientWidth: 900,
+        clientHeight: 680,
+        width: 900,
+        height: 680,
+        style: {},
+        dataset: {},
+        children: [],
+        classList: { add() {}, remove() {}, contains: () => false },
+        setAttribute: (k, v) => attrs.set(k, String(v)),
+        getAttribute: (k) => (attrs.has(k) ? attrs.get(k) : null),
+        removeAttribute: (k) => attrs.delete(k),
+        addEventListener: (t, fn) => {
+          if (!elListeners.has(t)) elListeners.set(t, []);
+          elListeners.get(t).push(fn);
+        },
+        dispatch: (t, ev = {}) => { for (const fn of elListeners.get(t) || []) fn(ev); },
+        getBoundingClientRect: () => ({ left: 0, top: 0, width: 900, height: 680 }),
+        getContext: () => ({
+          setTransform() {}, clearRect() {}, save() {}, restore() {}, translate() {}, scale() {},
+          setLineDash() {}, beginPath() {}, moveTo() {}, lineTo() {}, stroke() {}, arc() {}, fill() {},
+          strokeText() {}, fillText() {},
+        }),
+        setPointerCapture() {},
+        scrollIntoView() {},
+        ...extra,
+      };
+    };
+    const ids = [
+      'generatedAt', 'netStats', 'netQ', 'netGo', 'netSuggest', 'presetChips', 'netTrail',
+      'graphTitle', 'netBack', 'relayoutBtn', 'fitBtn', 'graphWrap', 'graph', 'tooltip',
+      'netFocus', 'netRelated', 'breakdown', 'typeLine', 'typeChips', 'netResults', 'netMore', 'netMsg',
+      'missOn', 'missShare', 'missList', 'missActions', 'missCopy', 'missIssue', 'missClear', 'missMsg',
+      'dbDirectory',
+    ];
+    const els = new Map(ids.map((id) => [id, makeEl(id)]));
+    els.get('generatedAt').textContent = '加载中…';
+    els.get('netFocus').textContent = '正在加载真实数据…';
+    const appendedScripts = [];
+    const stageOrder = [];
+    const timers = [];
+    const origSetTimeout = (fn) => { const id = timers.length + 1; timers.push({ id, fn, cleared: false }); return id; };
+    const origClearTimeout = (id) => { const t = timers.find((x) => x.id === id); if (t) t.cleared = true; };
+    const flushStep = async () => {
+      for (let i = 0; i < 5; i++) await Promise.resolve();
+      const pending = timers.splice(0, timers.length);
+      for (const t of pending) if (!t.cleared) t.fn();
+      for (let i = 0; i < 5; i++) await Promise.resolve();
+    };
+    const flushAll = async (limit = 20) => {
+      for (let i = 0; i < limit; i++) {
+        for (let j = 0; j < 5; j++) await Promise.resolve();
+        if (!timers.length) break;
+        await flushStep();
+      }
+    };
+
+    const loc = { href: `http://localhost:8840/hub/network.html${search}`, search, protocol: 'http:' };
+    const win = {
+      MolAstriaTerms: window.MolAstriaTerms,
+      MolAstriaNetMisses: window.MolAstriaNetMisses,
+      MolAstriaNet: {
+        build: (...args) => {
+          stageOrder.push('build');
+          return window.MolAstriaNet.build(...args);
+        },
+      },
+      MolAstriaWidgets: {
+        createTooltip: () => ({ show() {}, hide() {}, scheduleClose() {}, dismiss() {}, isPointerInside: () => false }),
+        canvasControls() {},
+      },
+      matchMedia: () => ({ matches: true, addEventListener() {} }),
+      addEventListener: (t, fn) => {
+        if (!winListeners.has(t)) winListeners.set(t, []);
+        winListeners.get(t).push(fn);
+      },
+      devicePixelRatio: 1,
+      location: loc,
+      history: {
+        replaceState(_s, _t, u) { loc.href = String(u); loc.search = new URL(loc.href).search; },
+        pushState(_s, _t, u) { loc.href = String(u); loc.search = new URL(loc.href).search; },
+        back() {},
+      },
+      ...(preloaded ? { CHEMRESEARCH_DATA: window.CHEMRESEARCH_DATA, CHEMDB_CONTENT: window.CHEMDB_CONTENT } : {}),
+    };
+    const doc = {
+      hidden: false,
+      readyState: 'interactive',
+      title: '',
+      documentElement: { lang: 'zh-CN', dataset: {} },
+      activeElement: null,
+      head: { append: (el) => appendedScripts.push(el) },
+      getElementById: (id) => els.get(id) || null,
+      createElement: (tag) => ({ tagName: tag.toUpperCase(), src: '', onload: null, onerror: null, remove() {} }),
+      querySelector: () => ({ scrollIntoView() {} }),
+      addEventListener: (t, fn) => {
+        if (!docListeners.has(t)) docListeners.set(t, []);
+        docListeners.get(t).push(fn);
+      },
+    };
+    const origFocusSet = Object.getOwnPropertyDescriptor(els.get('netFocus'), 'innerHTML');
+    let focusHtml = '';
+    Object.defineProperty(els.get('netFocus'), 'innerHTML', {
+      get: () => focusHtml,
+      set: (v) => { focusHtml = v; stageOrder.push('render'); },
+    });
+    let statsHtml = '';
+    Object.defineProperty(els.get('netStats'), 'innerHTML', {
+      get: () => statsHtml,
+      set: (v) => { statsHtml = v; stageOrder.push('renderStats'); },
+    });
+    let dirHtml = '';
+    Object.defineProperty(els.get('dbDirectory'), 'innerHTML', {
+      get: () => dirHtml,
+      set: (v) => { dirHtml = v; stageOrder.push('renderDirectory'); },
+    });
+
+    const fn = new Function(
+      'window', 'document', 'location', 'history', 'localStorage', 'URL', 'URLSearchParams',
+      'setTimeout', 'clearTimeout', 'requestAnimationFrame', 'cancelAnimationFrame', 'getComputedStyle', 'performance', 'console',
+      netJs,
+    );
+    fn(
+      win, doc, loc, win.history,
+      { getItem: () => null, setItem() {}, removeItem() {} },
+      URL, URLSearchParams, origSetTimeout, origClearTimeout,
+      (cb) => origSetTimeout(() => cb(16)), () => {},
+      () => ({ getPropertyValue: () => '' }), { now: () => 0 }, { error() {} },
+    );
+    return { win, doc, els, appendedScripts, stageOrder, docListeners, flushStep, flushAll };
+  };
+
+  // 1. Parallel script injection after first paint, early preset click preserved, and staged yields.
+  {
+    const h = makeHarness({ search: '?q=Shermo' });
+    // Before first paint completes: placeholders intact, presets rendered, no data scripts injected yet.
+    assert.equal(h.els.get('netQ').value, 'Shermo');
+    assert.match(h.els.get('presetChips').innerHTML, /data-q="ORCA"/);
+    assert.equal(h.els.get('netFocus').textContent, '正在加载真实数据…');
+    assert.equal(h.appendedScripts.length, 0, 'data scripts wait until after first paint');
+
+    // User clicks preset "ORCA" while data is still loading.
+    for (const cb of h.docListeners.get('click') || []) {
+      cb({ target: { closest: (sel) => (sel === '[data-q]' ? { dataset: { q: 'ORCA' }, classList: { contains: () => false } } : null) } });
+    }
+    assert.equal(h.els.get('netQ').value, 'ORCA');
+
+    await h.flushAll();
+    assert.deepEqual(h.appendedScripts.map((s) => s.src), ['../merged-data.js', '../atlas/guides-zh.js'], 'both data scripts injected in parallel');
+
+    // Complete both deferred scripts.
+    h.win.CHEMRESEARCH_DATA = window.CHEMRESEARCH_DATA;
+    h.win.CHEMDB_CONTENT = window.CHEMDB_CONTENT;
+    h.appendedScripts[0].onload();
+    h.appendedScripts[1].onload();
+
+    // Yield 1: build runs; render has not run yet.
+    await h.flushStep();
+    assert.deepEqual(h.stageOrder, ['build']);
+    assert.equal(h.win.MolAstriaNetView, undefined, 'MolAstriaNetView is not exposed before first render');
+
+    // Yield 2: primary render runs and exposes MolAstriaNetView with the queued "ORCA" query; stats/directory wait.
+    await h.flushStep();
+    assert.deepEqual(h.stageOrder, ['build', 'render']);
+    assert.equal(h.win.MolAstriaNetView.current().center.name, 'ORCA');
+
+    // Remaining yields: renderStats then renderDirectory.
+    await h.flushAll();
+    assert.deepEqual(h.stageOrder, ['build', 'render', 'renderStats', 'renderDirectory']);
+  }
+
+  // 2. Typing into #netQ while loading executes automatically once build finishes.
+  {
+    const h = makeHarness({ search: '' });
+    h.els.get('netQ').value = 'Multiwfn';
+    h.els.get('netQ').dispatch('input');
+    await h.flushAll();
+    h.win.CHEMRESEARCH_DATA = window.CHEMRESEARCH_DATA;
+    h.win.CHEMDB_CONTENT = window.CHEMDB_CONTENT;
+    h.appendedScripts[0].onload();
+    h.appendedScripts[1].onload();
+    await h.flushAll();
+    assert.equal(h.win.MolAstriaNetView.current().center.name, 'Multiwfn');
+  }
+
+  // 3. Error message shown in #netFocus if a deferred data script fails to load.
+  {
+    const h = makeHarness({ search: '?q=Shermo' });
+    await h.flushAll();
+    h.appendedScripts[0].onerror();
+    await h.flushAll();
+    assert.match(h.els.get('netFocus').textContent, /数据加载失败：无法载入 \.\.\/merged-data\.js/);
+  }
+
+  // 4. Error message shown in #netFocus if guides-zh.js loads without valid guides data.
+  {
+    const h = makeHarness({ search: '?q=Shermo' });
+    await h.flushAll();
+    h.win.CHEMRESEARCH_DATA = window.CHEMRESEARCH_DATA;
+    h.win.CHEMDB_CONTENT = {};
+    h.appendedScripts[0].onload();
+    h.appendedScripts[1].onload();
+    await h.flushAll();
+    assert.match(h.els.get('netFocus').textContent, /数据加载失败：缺少讲解手册数据/);
+  }
+});
