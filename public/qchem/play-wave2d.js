@@ -35,6 +35,27 @@ window.MOLASTRIA_PLAY_WAVE = (kit) => {
   let k = 0, L = LV[0], base, cells, edits = 0, tool = 'draw', phase = false, demo = false, over = false;
   let run = null, start = null, startMax = 1, playing = false, anim = 0, hist = [], msPer = 2, carry = 0, lastT = 0, lastRead = 0, stroke = null, geo = null;
   let cursor = { x: 64, y: 64 }, focused = false, wallsDirty = true, imgDirty = true, mark;
+  let drawRaf = null, drawRafToken = 0;
+  function cancelScheduledDraw() {
+    drawRafToken++;
+    if (drawRaf !== null) {
+      if (typeof cancelAnimationFrame === 'function') cancelAnimationFrame(drawRaf);
+      drawRaf = null;
+    }
+  }
+  function scheduleDraw() {
+    if (typeof requestAnimationFrame !== 'function') {
+      draw();
+      return;
+    }
+    if (drawRaf !== null) return;
+    const token = ++drawRafToken;
+    drawRaf = requestAnimationFrame(() => {
+      if (token !== drawRafToken) return;
+      drawRaf = null;
+      draw();
+    });
+  }
   const off = el('canvas', { width: N, height: N }), octx = off.getContext('2d'), img = octx.createImageData(N, N);
   const wallCv = el('canvas', { width: N, height: N }), wctx = wallCv.getContext('2d'), wimg = wctx.createImageData(N, N);
   const got = () => best.wave || {};
@@ -85,6 +106,7 @@ window.MOLASTRIA_PLAY_WAVE = (kit) => {
 
   // ── 画面 ────────────────────────────────────────────────────────────
   function draw() {
+    cancelScheduledDraw();
     if (!cells) return;
     const cw = cv.clientWidth;
     const narrow = !!cw && cw < 520;
@@ -179,7 +201,7 @@ window.MOLASTRIA_PLAY_WAVE = (kit) => {
   // ── 运行 ────────────────────────────────────────────────────────────
   function setGo() { goBtn.textContent = playing ? '暂停' : run && !run.done() && run.s.steps ? '继续' : '运行'; }
   function stop() { playing = false; cancelAnimationFrame(anim); setGo(); }
-  function rewind() { stop(); run = null; hist = []; imgDirty = true; }
+  function rewind() { cancelScheduledDraw(); stop(); run = null; hist = []; imgDirty = true; }
   function go() {
     if (playing) { stop(); status(); draw(); return; }
     if (!run || run.done()) { run = W.runner(L, cells); hist = [[0, run.now()]]; imgDirty = true; }
@@ -284,8 +306,8 @@ window.MOLASTRIA_PLAY_WAVE = (kit) => {
           e.preventDefault(); cv.setPointerCapture(e.pointerId);
           stroke = p; brush(p.x, p.y); draw();
         });
-        cv.addEventListener('pointermove', (e) => { if (!stroke) return; const p = corner(e); if (!p) return; line(stroke, p); stroke = p; draw(); });
-        const end = () => { if (!stroke) return; stroke = null; edited(); };
+        cv.addEventListener('pointermove', (e) => { if (!stroke) return; const p = corner(e); if (!p) return; line(stroke, p); stroke = p; scheduleDraw(); });
+        const end = () => { if (!stroke) return; stroke = null; cancelScheduledDraw(); edited(); };
         cv.addEventListener('pointerup', end); cv.addEventListener('pointercancel', end);
         cv.addEventListener('focus', () => { focused = true; draw(); });
         cv.addEventListener('blur', () => { focused = false; draw(); });

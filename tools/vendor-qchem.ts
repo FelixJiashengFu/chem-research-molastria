@@ -259,13 +259,36 @@ html = patchOnce(
   "selectMO aria-pressed",
 );
 
-// 8. Wire keyboard arrow rotation & single-pointer rotation buttons for #mol3d, #modeCv, and #siCv.
-html = patchOnce(
+// 8. Wire keyboard arrow rotation, single-pointer rotation buttons, and rAF coalescing for #mol3d, #modeCv, and #siCv.
+html = patchAny(
   html,
-  `  const up = () => { last = null; cv.style.cursor = 'grab'; };
+  [
+    `(function () {
+  const cv = $('mol3d');
+  let last = null;
+  cv.addEventListener('pointerdown', e => { last = [e.clientX, e.clientY]; cv.setPointerCapture(e.pointerId); cv.style.cursor = 'grabbing'; });
+  cv.addEventListener('pointermove', e => {
+    if (!last || !S.R3) return;
+    const dx = e.clientX - last[0], dy = e.clientY - last[1];
+    last = [e.clientX, e.clientY];
+    S.R3 = matMul3(matMul3(rotY(dx * 0.012), rotX(dy * 0.012)), S.R3);
+    draw3D(g3);
+  });
+  const up = () => { last = null; cv.style.cursor = 'grab'; };
   cv.addEventListener('pointerup', up); cv.addEventListener('pointercancel', up);
 })();`,
-  `  const up = () => { last = null; cv.style.cursor = 'grab'; };
+    `(function () {
+  const cv = $('mol3d');
+  let last = null;
+  cv.addEventListener('pointerdown', e => { last = [e.clientX, e.clientY]; cv.setPointerCapture(e.pointerId); cv.style.cursor = 'grabbing'; });
+  cv.addEventListener('pointermove', e => {
+    if (!last || !S.R3) return;
+    const dx = e.clientX - last[0], dy = e.clientY - last[1];
+    last = [e.clientX, e.clientY];
+    S.R3 = matMul3(matMul3(rotY(dx * 0.012), rotX(dy * 0.012)), S.R3);
+    draw3D(g3);
+  });
+  const up = () => { last = null; cv.style.cursor = 'grab'; };
   cv.addEventListener('pointerup', up); cv.addEventListener('pointercancel', up);
   const step = (dx, dy, reset) => {
     if (reset) { S.R3 = null; draw3D(g3); return; }
@@ -289,7 +312,61 @@ html = patchOnce(
     else if (d === 'reset') step(0, 0, true);
   });
 })();`,
-  "#mol3d keyboard/button rotation",
+  ],
+  `(function () {
+  const cv = $('mol3d');
+  let last = null, raf = null, rafToken = 0;
+  const cancelDraw = () => {
+    rafToken++;
+    if (raf !== null) {
+      if (typeof cancelAnimationFrame === 'function') cancelAnimationFrame(raf);
+      raf = null;
+    }
+  };
+  const scheduleDraw = () => {
+    if (typeof requestAnimationFrame !== 'function') { draw3D(g3); return; }
+    if (raf !== null) return;
+    const token = ++rafToken;
+    raf = requestAnimationFrame(() => {
+      if (token !== rafToken) return;
+      raf = null;
+      draw3D(g3);
+    });
+  };
+  cv.addEventListener('pointerdown', e => { last = [e.clientX, e.clientY]; cv.setPointerCapture(e.pointerId); cv.style.cursor = 'grabbing'; });
+  cv.addEventListener('pointermove', e => {
+    if (!last || !S.R3) return;
+    const dx = e.clientX - last[0], dy = e.clientY - last[1];
+    last = [e.clientX, e.clientY];
+    S.R3 = matMul3(matMul3(rotY(dx * 0.012), rotX(dy * 0.012)), S.R3);
+    scheduleDraw();
+  });
+  const up = () => { last = null; cv.style.cursor = 'grab'; };
+  cv.addEventListener('pointerup', up); cv.addEventListener('pointercancel', up);
+  const step = (dx, dy, reset) => {
+    cancelDraw();
+    if (reset) { S.R3 = null; draw3D(g3); return; }
+    if (!S.R3) return;
+    S.R3 = matMul3(matMul3(rotY(dx), rotX(dy)), S.R3);
+    draw3D(g3);
+  };
+  cv.addEventListener('keydown', e => {
+    if (e.key === 'ArrowLeft') { e.preventDefault(); step(-0.2, 0, false); }
+    else if (e.key === 'ArrowRight') { e.preventDefault(); step(0.2, 0, false); }
+    else if (e.key === 'ArrowUp') { e.preventDefault(); step(0, -0.2, false); }
+    else if (e.key === 'ArrowDown') { e.preventDefault(); step(0, 0.2, false); }
+    else if (e.key === 'r' || e.key === 'R' || e.key === '0') { e.preventDefault(); step(0, 0, true); }
+  });
+  const bar = document.querySelector('[data-rot-target="mol3d"]');
+  if (bar) bar.addEventListener('click', e => {
+    const b = e.target.closest('button[data-rot]'); if (!b) return;
+    const d = b.dataset.rot;
+    if (d === 'left') step(-0.25, 0, false); else if (d === 'right') step(0.25, 0, false);
+    else if (d === 'up') step(0, -0.25, false); else if (d === 'down') step(0, 0.25, false);
+    else if (d === 'reset') step(0, 0, true);
+  });
+})();`,
+  "#mol3d keyboard/button rotation and rAF coalescing",
 );
 
 // 8b. WCAG 2.2 SC 2.2.2 / 4.1.2 / 4.1.3: mount motionControl in #modeCv toolbar, gate startModeAnim/modeFrame with saved phase, and redraw on demand while paused.
@@ -432,14 +509,30 @@ function modeFrame(t) {
 html = patchAny(
   html,
   [
-    `    modeR = matMul3(matMul3(rotY(dx * 0.012), rotX(dy * 0.012)), modeR);
+    `(function () {
+  const cv = $('modeCv');
+  let last = null;
+  cv.addEventListener('pointerdown', e => { last = [e.clientX, e.clientY]; cv.setPointerCapture(e.pointerId); cv.style.cursor = 'grabbing'; });
+  cv.addEventListener('pointermove', e => {
+    if (!last || !modeR) return;
+    const dx = e.clientX - last[0], dy = e.clientY - last[1];
+    last = [e.clientX, e.clientY];
+    modeR = matMul3(matMul3(rotY(dx * 0.012), rotX(dy * 0.012)), modeR);
   });
   const up = () => { last = null; cv.style.cursor = 'grab'; };
   cv.addEventListener('pointerup', up); cv.addEventListener('pointercancel', up);
 })();
 
 // ============================================================ 量子计算页`,
-    `    modeR = matMul3(matMul3(rotY(dx * 0.012), rotX(dy * 0.012)), modeR);
+    `(function () {
+  const cv = $('modeCv');
+  let last = null;
+  cv.addEventListener('pointerdown', e => { last = [e.clientX, e.clientY]; cv.setPointerCapture(e.pointerId); cv.style.cursor = 'grabbing'; });
+  cv.addEventListener('pointermove', e => {
+    if (!last || !modeR) return;
+    const dx = e.clientX - last[0], dy = e.clientY - last[1];
+    last = [e.clientX, e.clientY];
+    modeR = matMul3(matMul3(rotY(dx * 0.012), rotX(dy * 0.012)), modeR);
   });
   const up = () => { last = null; cv.style.cursor = 'grab'; };
   cv.addEventListener('pointerup', up); cv.addEventListener('pointercancel', up);
@@ -466,8 +559,15 @@ html = patchAny(
 })();
 
 // ============================================================ 量子计算页`,
-  ],
-  `    modeR = matMul3(matMul3(rotY(dx * 0.012), rotX(dy * 0.012)), modeR);
+    `(function () {
+  const cv = $('modeCv');
+  let last = null;
+  cv.addEventListener('pointerdown', e => { last = [e.clientX, e.clientY]; cv.setPointerCapture(e.pointerId); cv.style.cursor = 'grabbing'; });
+  cv.addEventListener('pointermove', e => {
+    if (!last || !modeR) return;
+    const dx = e.clientX - last[0], dy = e.clientY - last[1];
+    last = [e.clientX, e.clientY];
+    modeR = matMul3(matMul3(rotY(dx * 0.012), rotX(dy * 0.012)), modeR);
     if (modeMotion.isPaused()) redrawModeStatic();
   });
   const up = () => { last = null; cv.style.cursor = 'grab'; };
@@ -498,15 +598,82 @@ html = patchAny(
 })();
 
 // ============================================================ 量子计算页`,
-  "#modeCv keyboard/button rotation and paused redraws",
+  ],
+  `(function () {
+  const cv = $('modeCv');
+  let last = null, raf = null, rafToken = 0;
+  const cancelDraw = () => {
+    rafToken++;
+    if (raf !== null) {
+      if (typeof cancelAnimationFrame === 'function') cancelAnimationFrame(raf);
+      raf = null;
+    }
+  };
+  const scheduleDraw = () => {
+    if (typeof requestAnimationFrame !== 'function') { if (modeMotion.isPaused()) redrawModeStatic(); return; }
+    if (raf !== null) return;
+    const token = ++rafToken;
+    raf = requestAnimationFrame(() => {
+      if (token !== rafToken) return;
+      raf = null;
+      if (modeMotion.isPaused()) redrawModeStatic();
+    });
+  };
+  cv.addEventListener('pointerdown', e => { last = [e.clientX, e.clientY]; cv.setPointerCapture(e.pointerId); cv.style.cursor = 'grabbing'; });
+  cv.addEventListener('pointermove', e => {
+    if (!last || !modeR) return;
+    const dx = e.clientX - last[0], dy = e.clientY - last[1];
+    last = [e.clientX, e.clientY];
+    modeR = matMul3(matMul3(rotY(dx * 0.012), rotX(dy * 0.012)), modeR);
+    if (modeMotion.isPaused()) scheduleDraw();
+  });
+  const up = () => { last = null; cv.style.cursor = 'grab'; };
+  cv.addEventListener('pointerup', up); cv.addEventListener('pointercancel', up);
+  const step = (dx, dy, reset) => {
+    cancelDraw();
+    if (reset) { modeR = matMul3(rotX(0.45), rotY(-0.5)); if (modeMotion.isPaused()) redrawModeStatic(); return; }
+    if (!modeR) return;
+    modeR = matMul3(matMul3(rotY(dx), rotX(dy)), modeR);
+    if (modeMotion.isPaused()) redrawModeStatic();
+  };
+  cv.addEventListener('keydown', e => {
+    if (e.key === 'ArrowLeft') { e.preventDefault(); step(-0.2, 0, false); }
+    else if (e.key === 'ArrowRight') { e.preventDefault(); step(0.2, 0, false); }
+    else if (e.key === 'ArrowUp') { e.preventDefault(); step(0, -0.2, false); }
+    else if (e.key === 'ArrowDown') { e.preventDefault(); step(0, 0.2, false); }
+    else if (e.key === 'r' || e.key === 'R' || e.key === '0') { e.preventDefault(); step(0, 0, true); }
+  });
+  const bar = document.querySelector('[data-rot-target="modeCv"]');
+  if (bar) bar.addEventListener('click', e => {
+    const b = e.target.closest('button[data-rot]'); if (!b) return;
+    const d = b.dataset.rot;
+    if (d === 'left') step(-0.25, 0, false); else if (d === 'right') step(0.25, 0, false);
+    else if (d === 'up') step(0, -0.25, false); else if (d === 'down') step(0, 0.25, false);
+    else if (d === 'reset') step(0, 0, true);
+  });
+  $('modeAmp').addEventListener('input', () => { cancelDraw(); if (modeMotion.isPaused()) redrawModeStatic(); });
+  $('modeArrows').addEventListener('change', () => { cancelDraw(); if (modeMotion.isPaused()) redrawModeStatic(); });
+})();
+
+// ============================================================ 量子计算页`,
+  "#modeCv keyboard/button rotation, paused redraws, and rAF coalescing",
 );
 
-html = patchOnce(
+html = patchAny(
   html,
-  `  const up = () => { drag = null; cv.style.cursor = 'grab'; };
+  [
+    `{ // 拖动旋转
+  const cv = $('siCv'); let drag = null;
+  cv.addEventListener('pointerdown', e => { drag = [e.clientX, e.clientY]; cv.setPointerCapture(e.pointerId); cv.style.cursor = 'grabbing'; });
+  cv.addEventListener('pointermove', e => { if (!drag) return; QDS.rot[0] += (e.clientX - drag[0]) * 0.01; QDS.rot[1] += (e.clientY - drag[1]) * 0.01; drag = [e.clientX, e.clientY]; siDraw(); });
+  const up = () => { drag = null; cv.style.cursor = 'grab'; };
   cv.addEventListener('pointerup', up); cv.addEventListener('pointercancel', up);
 }`,
-  `  const up = () => { drag = null; cv.style.cursor = 'grab'; };
+    `{ // 拖动旋转
+  const cv = $('siCv'); let drag = null;
+  cv.addEventListener('pointerdown', e => { drag = [e.clientX, e.clientY]; cv.setPointerCapture(e.pointerId); cv.style.cursor = 'grabbing'; });
+  cv.addEventListener('pointermove', e => { if (!drag) return; QDS.rot[0] += (e.clientX - drag[0]) * 0.01; QDS.rot[1] += (e.clientY - drag[1]) * 0.01; drag = [e.clientX, e.clientY]; siDraw(); });
+  const up = () => { drag = null; cv.style.cursor = 'grab'; };
   cv.addEventListener('pointerup', up); cv.addEventListener('pointercancel', up);
   const step = (dx, dy, reset) => {
     if (reset) { QDS.rot = [0.4, 0.35]; siDraw(); return; }
@@ -528,7 +695,52 @@ html = patchOnce(
     else if (d === 'reset') step(0, 0, true);
   });
 }`,
-  "#siCv keyboard/button rotation",
+  ],
+  `{ // 拖动旋转
+  const cv = $('siCv'); let drag = null, raf = null, rafToken = 0;
+  const cancelDraw = () => {
+    rafToken++;
+    if (raf !== null) {
+      if (typeof cancelAnimationFrame === 'function') cancelAnimationFrame(raf);
+      raf = null;
+    }
+  };
+  const scheduleDraw = () => {
+    if (typeof requestAnimationFrame !== 'function') { siDraw(); return; }
+    if (raf !== null) return;
+    const token = ++rafToken;
+    raf = requestAnimationFrame(() => {
+      if (token !== rafToken) return;
+      raf = null;
+      siDraw();
+    });
+  };
+  cv.addEventListener('pointerdown', e => { drag = [e.clientX, e.clientY]; cv.setPointerCapture(e.pointerId); cv.style.cursor = 'grabbing'; });
+  cv.addEventListener('pointermove', e => { if (!drag) return; QDS.rot[0] += (e.clientX - drag[0]) * 0.01; QDS.rot[1] += (e.clientY - drag[1]) * 0.01; drag = [e.clientX, e.clientY]; scheduleDraw(); });
+  const up = () => { drag = null; cv.style.cursor = 'grab'; };
+  cv.addEventListener('pointerup', up); cv.addEventListener('pointercancel', up);
+  const step = (dx, dy, reset) => {
+    cancelDraw();
+    if (reset) { QDS.rot = [0.4, 0.35]; siDraw(); return; }
+    QDS.rot[0] += dx; QDS.rot[1] += dy; siDraw();
+  };
+  cv.addEventListener('keydown', e => {
+    if (e.key === 'ArrowLeft') { e.preventDefault(); step(-0.2, 0, false); }
+    else if (e.key === 'ArrowRight') { e.preventDefault(); step(0.2, 0, false); }
+    else if (e.key === 'ArrowUp') { e.preventDefault(); step(0, -0.2, false); }
+    else if (e.key === 'ArrowDown') { e.preventDefault(); step(0, 0.2, false); }
+    else if (e.key === 'r' || e.key === 'R' || e.key === '0') { e.preventDefault(); step(0, 0, true); }
+  });
+  const bar = document.querySelector('[data-rot-target="siCv"]');
+  if (bar) bar.addEventListener('click', e => {
+    const b = e.target.closest('button[data-rot]'); if (!b) return;
+    const d = b.dataset.rot;
+    if (d === 'left') step(-0.25, 0, false); else if (d === 'right') step(0.25, 0, false);
+    else if (d === 'up') step(0, -0.25, false); else if (d === 'down') step(0, 0.25, false);
+    else if (d === 'reset') step(0, 0, true);
+  });
+}`,
+  "#siCv keyboard/button rotation and rAF coalescing",
 );
 
 // 4. WCAG 2.2 SC 2.4.1 (Bypass Blocks): add id="main" tabindex="-1" and install bilingual skip link via shared-widgets.js.

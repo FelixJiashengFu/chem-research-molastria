@@ -48,8 +48,39 @@ window.MOLASTRIA_PLAY_3D = (kit) => {
   function stage3d(cv, o) {
     const D = o.D || 7;
     let R = o.R0.slice(), geo = { w: 1, h: 1, cx: 0, cy: 0, S: 1 }, drag = null;
+    let pendingRaf = null, rafToken = 0, pendingTurn = false, pendingMove = null;
     const pts = new Map();
     const pos = (e) => { const b = cv.getBoundingClientRect(); return { x: ((e.clientX - b.left) * geo.w) / (b.width || 1), y: ((e.clientY - b.top) * geo.h) / (b.height || 1) }; };
+    const cancelScheduled = () => {
+      rafToken++;
+      if (pendingRaf !== null) {
+        if (typeof cancelAnimationFrame === 'function') cancelAnimationFrame(pendingRaf);
+        pendingRaf = null;
+      }
+      pendingTurn = false;
+      pendingMove = null;
+    };
+    const flushPending = () => {
+      const move = pendingMove;
+      const turn = pendingTurn;
+      pendingMove = null;
+      pendingTurn = false;
+      if (move) o.move(move.h, move.x, move.y);
+      if (turn) { o.draw(); o.turned?.(); }
+    };
+    const scheduleFlush = () => {
+      if (typeof requestAnimationFrame !== 'function') {
+        flushPending();
+        return;
+      }
+      if (pendingRaf !== null) return;
+      const token = ++rafToken;
+      pendingRaf = requestAnimationFrame(() => {
+        if (token !== rafToken) return;
+        pendingRaf = null;
+        flushPending();
+      });
+    };
     const api = {
       get R() { return R; }, set R(m) { R = m; },
       layout(w, h, cx = w / 2, cy = h / 2, room = Math.min(w, h)) { geo = { w, h, cx, cy, S: (room * 0.5) / (o.radius * 1.12) }; },
@@ -64,14 +95,18 @@ window.MOLASTRIA_PLAY_3D = (kit) => {
         else { const zr = (rad * rad) / D, rr = Math.sqrt(rad * rad - zr * zr), a = Math.atan2(Y, X); v = [rr * Math.cos(a), rr * Math.sin(a), zr]; }
         return M.applyT(R, v);
       },
-      turn(dx, dy) { R = M.orthonormalize(M.mul(M.axisAngle([0, 1, 0], dx), M.mul(M.axisAngle([1, 0, 0], dy), R))); o.draw(); o.turned?.(); },
-      reset() { R = o.R0.slice(); o.draw(); o.turned?.(); },
+      turn(dx, dy, defer = false) {
+        R = M.orthonormalize(M.mul(M.axisAngle([0, 1, 0], dx), M.mul(M.axisAngle([1, 0, 0], dy), R)));
+        if (defer) { pendingTurn = true; scheduleFlush(); }
+        else { cancelScheduled(); o.draw(); o.turned?.(); }
+      },
+      reset() { cancelScheduled(); R = o.R0.slice(); o.draw(); o.turned?.(); },
     };
     cv.addEventListener('pointerdown', (e) => {
       if (e.button > 0) return;
       const p = pos(e); pts.set(e.pointerId, p);
       try { cv.setPointerCapture(e.pointerId); } catch { /* synthetic pointer */ }
-      if (pts.size > 1) { drag = null; return; }
+      if (pts.size > 1) { if (drag && 'h' in drag) pendingMove = null; drag = null; return; }
       const h = o.pick?.(p.x, p.y);
       drag = h != null ? { h, moved: false } : { last: p };
       if (h != null) o.grab?.(h);
@@ -83,13 +118,18 @@ window.MOLASTRIA_PLAY_3D = (kit) => {
       if (!pts.has(e.pointerId)) { if (o.pick) cv.style.cursor = o.pick(p.x, p.y) != null ? 'grab' : ''; return; }
       pts.set(e.pointerId, p);
       if (!drag) return;
-      if ('h' in drag) { drag.moved = true; o.move(drag.h, p.x, p.y); return; }
+      if ('h' in drag) { drag.moved = true; pendingMove = { h: drag.h, x: p.x, y: p.y }; scheduleFlush(); return; }
       const dx = p.x - drag.last.x, dy = p.y - drag.last.y; drag.last = p;
-      api.turn(dx * 0.011, dy * 0.011);
+      api.turn(dx * 0.011, dy * 0.011, true);
     });
     const end = (e) => {
       pts.delete(e.pointerId);
-      if (drag && 'h' in drag) o.release(drag.h, drag.moved);
+      if (drag && 'h' in drag) {
+        const move = pendingMove;
+        cancelScheduled();
+        if (move) o.move(move.h, move.x, move.y);
+        o.release(drag.h, drag.moved);
+      }
       drag = null; delete cv.dataset.dragging;
     };
     cv.addEventListener('pointerup', end); cv.addEventListener('pointercancel', end);
