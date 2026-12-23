@@ -17,8 +17,50 @@
   var appUrl = 'app/index.html';
   var gpuState = { state: 'checking', labelZh: '检测 WebGPU…', labelEn: 'Checking WebGPU…', detail: '' };
   var drawerOpen = false;
+  var drawerDlg = null;
   var copiedTimer = null;
   var yamlStatus = '';
+
+  function ensureDrawerDialog() {
+    var DC = window.MolAstriaDialogController || window.MolAstriaDialog;
+    if (drawerDlg || !DC || typeof DC.create !== 'function') return drawerDlg;
+    drawerDlg = DC.create({
+      getPanel: function () { return drawer; },
+      isOpen: function () { return drawerOpen && !drawer.hidden; },
+      onClose: function (focusBack) { closeDrawer(focusBack); },
+      modal: true,
+      controlsId: 'pt-drawer',
+      trigger: function () { return document.getElementById('pt-guide'); },
+      fallbackFocus: function () { return document.getElementById('pt-guide'); },
+    });
+    return drawerDlg;
+  }
+
+  function openDrawer() {
+    if (drawerOpen) return;
+    drawerOpen = true;
+    render();
+    var dlg = ensureDrawerDialog();
+    if (dlg) {
+      dlg.open(undefined, function () { return document.getElementById('pt-close') || drawer; });
+    } else {
+      var target = document.getElementById('pt-close') || drawer;
+      if (target && typeof target.focus === 'function') target.focus({ preventScroll: true });
+    }
+  }
+
+  function closeDrawer(focusBack) {
+    if (!drawerOpen) return;
+    drawerOpen = false;
+    render();
+    var dlg = ensureDrawerDialog();
+    if (dlg) {
+      dlg.close(focusBack);
+    } else if (focusBack) {
+      var guideBtn = document.getElementById('pt-guide');
+      if (guideBtn) guideBtn.focus();
+    }
+  }
 
   function isMotionReduced() {
     if (root.dataset.motion === 'off') return true;
@@ -251,17 +293,22 @@
   }
 
   function renderDrawer(active, stored) {
+    if ('inert' in frame) frame.inert = drawerOpen;
+    if (!drawerOpen) {
+      drawer.hidden = true;
+      return;
+    }
     preserveFocus(drawer, function () {
-      drawer.hidden = !drawerOpen;
-      if (!drawerOpen) return;
+      drawer.hidden = false;
 
       var shownPreset = active || api.PRESETS[0];
       var shownFilename = (stored && stored.filename) || shownPreset.filename;
       var shownYaml = (stored && stored.yaml) || shownPreset.yaml;
+      drawer.setAttribute('aria-labelledby', 'pt-drawer-title');
       drawer.setAttribute('aria-label', L('Particle HIVE 使用指南与 YAML 配置', 'Particle HIVE guide and YAML configuration'));
       drawer.innerHTML =
         '<div class="pt-drawer-head">' +
-          '<h2>' + esc(L('Particle HIVE 使用指南与力场原理', 'Particle HIVE Guide & Force Models')) + '</h2>' +
+          '<h2 id="pt-drawer-title">' + esc(L('Particle HIVE 使用指南与力场原理', 'Particle HIVE Guide & Force Models')) + '</h2>' +
           '<button type="button" class="pt-close" id="pt-close" aria-label="' + esc(L('关闭指南', 'Close guide')) + '">&times;</button>' +
         '</div>' +
         '<section class="pt-sec">' +
@@ -338,8 +385,8 @@
       return;
     }
     if (ev.target.closest('#pt-guide')) {
-      drawerOpen = !drawerOpen;
-      render();
+      if (drawerOpen) closeDrawer(true);
+      else openDrawer();
     }
   });
 
@@ -362,10 +409,7 @@
 
   drawer.addEventListener('click', function (ev) {
     if (ev.target.closest('#pt-close')) {
-      drawerOpen = false;
-      render();
-      var guideBtn = document.getElementById('pt-guide');
-      if (guideBtn) guideBtn.focus();
+      closeDrawer(true);
       return;
     }
     var editor = document.getElementById('pt-yaml-editor');
@@ -418,11 +462,8 @@
   });
 
   document.addEventListener('keydown', function (ev) {
-    if (ev.key === 'Escape' && drawerOpen) {
-      drawerOpen = false;
-      render();
-      var guideBtn = document.getElementById('pt-guide');
-      if (guideBtn) guideBtn.focus();
+    if (ev.key === 'Escape' && drawerOpen && !ensureDrawerDialog()) {
+      closeDrawer(true);
     }
   });
 

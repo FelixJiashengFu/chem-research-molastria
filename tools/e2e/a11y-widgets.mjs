@@ -175,8 +175,33 @@ async function main() {
         assert.ok(scrollAfter > focusedPre.scrollBefore, `pre.wb-pre scrolled with keyboard (${focusedPre.scrollBefore} -> ${scrollAfter})`);
 
         await runAxe(page, '/workbench/ (overflowing pre)');
+
+        // Verify p.wb-modehint exposes polite status semantics and updates on click-mode switch.
+        const modeHintBefore = await page.evaluate(() => {
+          const hint = document.querySelector('p.wb-modehint');
+          return {
+            role: hint?.getAttribute('role'),
+            ariaLive: hint?.getAttribute('aria-live'),
+            ariaAtomic: hint?.getAttribute('aria-atomic'),
+            text: hint?.textContent.trim() || '',
+          };
+        });
+        assert.equal(modeHintBefore.role, 'status', 'p.wb-modehint must expose role="status"');
+        assert.equal(modeHintBefore.ariaLive, 'polite', 'p.wb-modehint must expose aria-live="polite"');
+        assert.equal(modeHintBefore.ariaAtomic, 'true', 'p.wb-modehint must expose aria-atomic="true"');
+        assert.ok(modeHintBefore.text.length > 0, 'p.wb-modehint must have initial mode hint text');
+
+        await page.locator('.wb-seg button[data-mode="measure"]').click();
+        const modeHintAfter = await page.evaluate(() => ({
+          pressed: document.querySelector('.wb-seg button[data-mode="measure"]')?.getAttribute('aria-pressed'),
+          text: document.querySelector('p.wb-modehint')?.textContent.trim() || '',
+        }));
+        assert.equal(modeHintAfter.pressed, 'true', 'measure button must set aria-pressed="true"');
+        assert.ok(modeHintAfter.text.length > 0 && modeHintAfter.text !== modeHintBefore.text,
+          'p.wb-modehint text must update when switching to measure mode');
+
         assert.deepEqual(errors, [], 'workbench page errors');
-        console.log('PASS workbench dropzone & scrollable <pre>');
+        console.log('PASS workbench dropzone, scrollable <pre> & modehint status');
       } finally {
         await ctx.close();
       }
