@@ -1,0 +1,36 @@
+<!doctype html>
+<html lang="zh-CN">
+<head>
+  <meta charset="utf-8">
+  <meta name="viewport" content="width=device-width,initial-scale=1">
+  <meta name="description" content="从一个分子开始：写名字、SMILES、CAS 号、InChI，画出来，或者拖进结构文件，一页看到它的结构、分子量、三维形状和点群、类药性、红外谱带、同位素峰和核磁环境数，再带着它去优化、算频率、搜构象、写 ORCA 和 Gaussian 输入，或去 PubChem、ChEMBL、NIST 查资料。">
+  <meta name="theme-color" content="#173f34">
+  <title>从一个分子开始 · 它是什么，能拿它做什么 · MolAstria</title>
+  <link rel="icon" href="../favicon.svg" type="image/svg+xml">
+  <script>try{var d=document.documentElement,s=localStorage,t=s.getItem("chemhub-theme"),l=(location.search.match(/[?&]lang=(en|zh)/)||[])[1]||s.getItem("chemhub-lang");if(t==="dark"||t==="light")d.dataset.theme=t;d.dataset.bg=s.getItem("chemhub-bg")||"stars";var z=+s.getItem("molastria-zoom");if(z&&z!==1&&!window.__MOLASTRIA_DESKTOP__)d.style.zoom=z;var x=+s.getItem("molastria-text");if(x&&x!==1)d.style.setProperty("--cr-text-zoom",x);var f=s.getItem("molastria-font");if(f)d.dataset.font=f;var g=s.getItem("chemhub-bg-strength");if(g)d.style.setProperty("--bg-strength",g);if(l==="en"){d.lang="en";d.dataset.i18n="pending";setTimeout(function(){delete d.dataset.i18n},3000);if(!window.__CHEM_LOCATION__&&!window.CHEMHUB_I18N_EN){var u=["../i18n/en-core.js"],a=window.__CHEM_I18N_SCRIPTS__=[];u.forEach(function(p){var i=document.createElement("script");i.async=true;i.src=p;i.onload=function(){i.__ok=1};i.onerror=function(){i.__err=1};a.push(i);document.head.appendChild(i)});window.__CHEM_I18N_SCRIPT__=a[0]}}}catch(e){}</script>
+  <script src="../i18n.js" defer></script>
+  <script src="../backdrop.js" defer></script>
+  <link rel="stylesheet" href="../shared-nav.css">
+  <link rel="stylesheet" href="../shared-widgets.css">
+  <link rel="stylesheet" href="../viewer/mol3d.css">
+  <link rel="stylesheet" href="molecule.css">
+  <script src="../shared-nav.js" defer></script>
+  <script src="../shared-widgets.js" defer></script>
+  <script src="../lab/chem.js" defer></script>
+  <script src="../viewer/smiles3d.js" defer></script>
+  <script src="../viewer/mol3d.js" defer></script>
+  <script src="../viewer/sketch.js" defer></script>
+  <script src="../extract/extract-core.js" defer></script>
+  <script src="../code/cheminf-core.js" defer></script>
+  <script src="common-names.js" defer></script>
+  <script src="molecule-core.js" defer></script>
+  <script src="molecule.js" defer></script>
+</head>
+<body data-section="molecule" class="js-render">
+<!-- 从一个分子开始：页面由 molecule.js 画出来，查名字、认输入和“接下来能做什么”在 molecule-core.js，常见分子在 common-names.js。
+     文字自带中英两版（translate="no"）。 -->
+<main id="main">
+  <div id="molecule" translate="no"><noscript><p>这一页要用 JavaScript 查分子。This page needs JavaScript to look up molecules.</p></noscript></div>
+</main>
+</body>
+</html>

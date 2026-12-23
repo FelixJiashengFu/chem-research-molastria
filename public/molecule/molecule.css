@@ -1,0 +1,224 @@
+/* 从一个分子开始：输入框、一张张卡片、红外谱带的刻度条。颜色只用 shared-nav.css 的变量，深浅两种主题都生效。 */
+*{box-sizing:border-box}
+body{margin:0;background:var(--paper);color:var(--ink);font:15px/1.75 var(--font-sans)}
+[hidden]{display:none!important}
+#molecule{max-width:1000px;margin:0 auto;padding:0 20px 80px}
+#molecule a{color:var(--accent-text)}
+#molecule :is(a,button,input,summary):focus-visible{outline:3px solid var(--focus-ring);outline-offset:2px}
+.sr-only{position:absolute;width:1px;height:1px;overflow:hidden;clip-path:inset(50%);white-space:nowrap}
+.mo-mono{font-family:var(--font-mono);font-size:.92em;overflow-wrap:anywhere}
+
+/* ── 开头和输入框 ── */
+.mo-mast{padding:46px 0 4px}
+.mo-eyebrow{margin:0 0 12px;font-size:11px;font-weight:700;letter-spacing:3px;color:var(--muted)}
+.mo-mast h1{margin:0;font:600 clamp(26px,4.4vw,42px)/1.25 var(--font-serif);letter-spacing:.03em}
+:root[lang=en] .mo-mast h1{letter-spacing:0;font-family:var(--font-num);font-weight:500}
+.mo-lead{max-width:42em;margin:14px 0 0;color:var(--ink-2);font-size:15.5px;line-height:1.85}
+.mo-ask{margin-top:22px}
+.mo-field{display:flex;flex-wrap:wrap;gap:10px}
+.mo-field input{flex:1 1 320px;min-width:0;min-height:52px;padding:10px 16px;border:1px solid var(--control-border);border-radius:12px;background:var(--surface);color:var(--ink);font:16px/1.5 var(--font-sans)}
+.mo-field input::placeholder{color:var(--faint)}
+.mo-field input:focus{border-color:var(--accent-2)}
+.mo-go{display:inline-flex;align-items:center;gap:8px;min-height:52px;padding:10px 22px;border:1px solid var(--accent);border-radius:12px;background:var(--accent);color:var(--accent-ink);font:600 15px/1.4 var(--font-sans);cursor:pointer}
+.mo-go:hover:not(:disabled){background:var(--accent-hover)}
+.mo-go:disabled{opacity:.6;cursor:default}
+.mo-ways{display:flex;flex-wrap:wrap;align-items:center;gap:8px;margin-top:10px}
+.mo-way,.mo-file-row button{min-height:38px;padding:7px 14px;border:1px solid var(--control-border);border-radius:10px;background:var(--surface);color:var(--ink);font:500 13.5px/1.4 var(--font-sans);cursor:pointer}
+.mo-way:hover,.mo-file-row button:hover{border-color:var(--accent-2)}
+.mo-file-row{display:flex;flex-wrap:wrap;align-items:center;gap:8px;margin:0}
+/* 读文件那个按钮由 shared-widgets.js 的 fileBox 画，默认是一块能拖进来的大方块；这里把它压成和旁边两个一样的小按钮，
+   边框留虚线，表示还能把文件拖到上面 */
+.mo-way-file .mw-filebox{margin:0}
+.mo-way-file .mw-drop{min-height:38px;padding:7px 14px;border:1px dashed var(--control-border);border-radius:10px;background:var(--surface);color:var(--ink);font:500 13.5px/1.4 var(--font-sans);text-align:start;cursor:pointer}
+.mo-way-file .mw-drop:hover{border-color:var(--accent-2)}
+.mo-way-file .mw-drop b{font:inherit}
+.mo-way-file .mw-field-hint,.mo-way-file .mw-drop small{display:none}
+.mo-read{display:flex;flex-wrap:wrap;align-items:center;gap:6px 10px;min-height:1.7em;margin:10px 0 0;font-size:13.5px;color:var(--muted)}
+.mo-read:empty{margin:0}
+.mo-swap{padding:3px 10px;min-height:28px;border:1px dashed var(--control-border);border-radius:999px;background:none;color:var(--accent-text);font:500 13px/1.4 var(--font-sans);cursor:pointer}
+.mo-swap:hover{border-style:solid;background:var(--surface-2)}
+.mo-chips{display:flex;flex-wrap:wrap;align-items:center;gap:7px;margin-top:14px}
+.mo-chips.mo-inline{margin-top:12px}
+.mo-chips-h{font-size:13px;color:var(--muted)}
+.mo-chip{min-height:32px;padding:5px 13px;border:1px solid var(--line-strong);border-radius:999px;background:var(--surface);color:var(--ink);font:500 13.5px/1.5 var(--font-sans);cursor:pointer}
+.mo-chip:hover{border-color:var(--gold);background:var(--gold-soft)}
+.mo-recent{display:flex;flex-wrap:wrap;align-items:center;gap:7px;margin-top:10px}
+.mo-chip-recent{border-style:dashed}
+.mo-chip-clear{color:var(--muted)}
+
+/* 拖文件进来 */
+.mo-drop{position:fixed;inset:0;z-index:70;display:grid;place-items:center;background:color-mix(in srgb,var(--paper) 82%,transparent);-webkit-backdrop-filter:blur(3px);backdrop-filter:blur(3px);pointer-events:none}
+.mo-drop p{margin:0;padding:22px 34px;border:2px dashed var(--accent-2);border-radius:18px;background:var(--surface);font:600 17px/1.5 var(--font-sans)}
+
+/* ── 第一次来：这一页会告诉你什么 ── */
+.mo-empty{margin-top:34px;padding-top:24px;border-top:1px solid var(--line)}
+.mo-empty h2,.mo-about h2{margin:0;font:600 20px/1.4 var(--font-serif)}
+:root[lang=en] :is(.mo-empty,.mo-about) h2{font-family:var(--font-num);font-weight:500}
+.mo-steps{display:grid;grid-template-columns:repeat(4,minmax(0,1fr));gap:14px;margin:16px 0 0;padding:0;list-style:none;counter-reset:mo}
+.mo-steps li{display:flex;flex-direction:column;gap:4px;padding:14px 16px 16px;border:1px solid var(--line);border-radius:14px;background:var(--surface)}
+.mo-steps li::before{counter-increment:mo;content:counter(mo);font:italic 500 19px/1 var(--font-num);color:var(--gold-ink)}
+.mo-steps b{font-size:15.5px;line-height:1.4}
+.mo-steps span{font-size:13.5px;line-height:1.65;color:var(--muted)}
+
+/* ── 状态：正在查、没找到、让人挑 ── */
+.mo-state{margin-top:26px;padding:18px 20px;border:1px solid var(--line);border-radius:16px;background:var(--surface)}
+.mo-state[data-kind=bad]{border-color:color-mix(in srgb,var(--danger) 45%,var(--line))}
+.mo-state h2{margin:0 0 8px;font:600 19px/1.4 var(--font-sans)}
+.mo-state p{margin:0 0 8px;color:var(--ink-2);font-size:14.5px;line-height:1.8}
+.mo-state p:last-child{margin-bottom:0}
+.mo-state .mo-mono{display:block;padding:10px 12px;border-radius:10px;background:var(--surface-2);color:var(--ink);font-size:14px;white-space:pre-wrap}
+.mo-state mark{background:var(--gold);color:#1a1205;border-radius:3px;padding:0 1px}
+.mo-loading{display:flex;align-items:center;gap:10px;margin:0;color:var(--ink-2)}
+.mo-loading::before{content:"";width:15px;height:15px;flex:none;border:2px solid var(--line-strong);border-top-color:var(--accent-2);border-radius:50%;animation:mo-spin .9s linear infinite}
+.mo-loading-inline{color:var(--muted);font-size:13.5px}
+@keyframes mo-spin{to{transform:rotate(360deg)}}
+@media (prefers-reduced-motion:reduce){.mo-loading::before{animation-duration:2.4s}}
+.mo-picks{display:grid;grid-template-columns:repeat(auto-fill,minmax(min(210px,100%),1fr));gap:10px;margin-top:12px}
+.mo-pick{display:flex;flex-direction:column;align-items:flex-start;gap:3px;padding:12px 14px;border:1px solid var(--line-strong);border-radius:12px;background:var(--paper);color:var(--ink);text-align:start;cursor:pointer}
+.mo-pick:hover{border-color:var(--accent-2);background:var(--surface-2)}
+.mo-pick b{font-size:15px;line-height:1.4}
+.mo-pick small{font-size:12.5px;color:var(--muted)}
+.mo-pick code{font-family:var(--font-mono);font-size:12px;color:var(--ink-2);overflow-wrap:anywhere}
+.mo-pick-f{font-size:12.5px;color:var(--gold-ink)}
+.mo-link{display:inline-flex;align-items:center;gap:6px;padding:4px 0;border:0;background:none;color:var(--accent-text);font:600 14.5px/1.6 var(--font-sans);text-decoration:underline;text-underline-offset:4px;cursor:pointer}
+
+/* ── 卡片 ── */
+/* 窄屏不横向滚动：网格的格子默认 min-width:auto，里面一张宽表就能把整页撑开，所以这一串都要 min-width:0 */
+.mo-cards{display:grid;gap:18px;margin-top:28px;min-width:0}
+.mo-card{min-width:0;padding:20px 22px 22px;border:1px solid var(--line);border-radius:18px;background:var(--surface);box-shadow:var(--shadow)}
+.mo-body,.mo-sub,.mo-id-text,.mo-step,.mo-3d{min-width:0}
+.mo-card[data-state=off]{opacity:.9;box-shadow:none}
+.mo-card>h2{margin:0 0 14px;font:600 20px/1.4 var(--font-serif)}
+:root[lang=en] .mo-card>h2{font-family:var(--font-num);font-weight:500}
+.mo-body>:first-child{margin-top:0}
+.mo-note{margin:0;padding:10px 14px;border-inline-start:3px solid var(--line-strong);background:var(--surface-2);color:var(--ink-2);font-size:14px;line-height:1.7}
+.mo-table+.mo-note,.mo-facts+.mo-note,.mo-facts+.mo-honest,.mo-steps-list+.mo-honest{margin-top:12px}
+.mo-note-inline{font-size:13px;color:var(--muted)}
+.mo-honest{margin:0 0 12px;padding:9px 13px;border-inline-start:3px solid var(--gold);border-radius:0 8px 8px 0;background:var(--gold-soft);color:var(--ink-2);font-size:13.5px;line-height:1.7}
+.mo-notes{margin:12px 0 0;padding-inline-start:20px;color:var(--ink-2);font-size:13.5px;line-height:1.7}
+.mo-sub{margin-top:22px;padding-top:16px;border-top:1px solid var(--line)}
+.mo-sub:first-child{margin-top:0;padding-top:0;border-top:0}
+.mo-sub+div>.mo-sub:first-child{margin-top:22px;padding-top:16px;border-top:1px solid var(--line)} /* 后来才画的一段（同位素峰）包在自己的盒子里，照样和上一段隔开 */
+.mo-sub h3{margin:0 0 10px;font:600 16.5px/1.45 var(--font-sans)}
+.mo-sub-more{margin:10px 0 0;font-size:13.5px;color:var(--muted)}
+
+/* 卡片 1：它是什么 */
+.mo-id{display:grid;grid-template-columns:minmax(0,320px) minmax(0,1fr);gap:20px;align-items:start;min-width:0}
+.mo-art{margin:0;padding:12px;border:1px solid var(--line);border-radius:14px;background:#fff}
+.mo-art svg{display:block;width:100%;height:auto}
+.mo-art figcaption{margin-top:8px;color:#5a6560;font-size:12px;line-height:1.5;text-align:center}
+.mo-id-text{min-width:0}
+.mo-name{margin:0;font-size:21px;line-height:1.4}
+.mo-name b{font-weight:650}
+.mo-sep{margin:0 .5em;color:var(--faint)}
+.mo-tags{display:flex;flex-wrap:wrap;gap:6px;margin:10px 0 0}
+.mo-tag{padding:2px 10px;border-radius:999px;background:var(--accent-soft);color:var(--accent-text);font-size:12.5px;line-height:1.7}
+.mo-facts{display:grid;grid-template-columns:repeat(auto-fit,minmax(min(130px,100%),1fr));gap:10px 16px;margin:14px 0 0;min-width:0}
+.mo-facts-wide{grid-template-columns:repeat(auto-fit,minmax(min(165px,100%),1fr))}
+.mo-facts div{min-width:0}
+.mo-facts dt{font-size:12.5px;line-height:1.5;color:var(--muted)}
+.mo-facts dd{margin:1px 0 0;font:600 16px/1.45 var(--font-num);color:var(--ink);overflow-wrap:anywhere}
+.mo-facts dd small{font-weight:400;font-size:12px;color:var(--muted)}
+.mo-pg-note{display:block;font:400 12px/1.5 var(--font-sans);color:var(--muted)}
+.mo-row{display:flex;flex-wrap:wrap;align-items:center;gap:6px 10px;margin-top:10px;padding-top:10px;border-top:1px solid var(--line)}
+.mo-row-k{flex:0 0 auto;font-size:12.5px;color:var(--muted)}
+.mo-row-v{flex:1 1 180px;min-width:0;font-size:13.5px;color:var(--ink)}
+.mo-copy{min-height:28px;padding:3px 11px;border:1px solid var(--control-border);border-radius:8px;background:var(--surface);color:var(--ink-2);font:500 12.5px/1.4 var(--font-sans);cursor:pointer}
+.mo-copy:hover{border-color:var(--accent-2);color:var(--accent-text)}
+.mo-src{margin:12px 0 0;font-size:12.5px;line-height:1.7;color:var(--muted)}
+
+/* 卡片 2：三维 */
+.mo-3d{--m3-h:330px;margin:0 0 6px}
+.mo-acts{display:flex;flex-wrap:wrap;gap:8px;margin-top:14px}
+.mo-btn{min-height:38px;padding:8px 15px;border:1px solid var(--control-border);border-radius:10px;background:var(--surface);color:var(--ink);font:500 13.5px/1.4 var(--font-sans);cursor:pointer}
+.mo-btn:hover{border-color:var(--accent-2)}
+
+/* 卡片 3、4：表格 */
+.mo-table{max-width:100%;overflow-x:auto;overscroll-behavior-x:contain;margin-top:6px}
+.mo-table table{width:100%;border-collapse:collapse;font-size:14px}
+.mo-table th,.mo-table td{padding:8px 10px;border-bottom:1px solid var(--line);text-align:start;vertical-align:top;line-height:1.6}
+.mo-table thead th{position:sticky;top:0;background:var(--surface);font-size:12.5px;font-weight:600;color:var(--muted);white-space:nowrap}
+.mo-table tbody th{font-weight:600;color:var(--ink)}
+.mo-table td.n{font-family:var(--font-num);font-variant-numeric:tabular-nums;white-space:nowrap}
+.mo-table td:last-child{color:var(--ink-2);font-size:13.5px}
+.mo-rules{margin-top:14px}
+.mo-rules p{margin:0 0 6px;display:flex;flex-wrap:wrap;align-items:center;gap:8px}
+.mo-badge{padding:2px 11px;border-radius:999px;font-size:13px;line-height:1.75;font-weight:600;background:color-mix(in srgb,var(--danger) 16%,transparent);color:var(--danger)}
+.mo-badge[data-ok=true]{background:color-mix(in srgb,var(--ok) 16%,transparent);color:var(--ok)}
+.mo-rule-why{font-size:13px;color:var(--muted)}
+.mo-found{display:flex;flex-wrap:wrap;align-items:center;gap:7px;margin:0 0 14px;font-size:13.5px;color:var(--muted)}
+.mo-gchip{min-height:30px;padding:4px 12px;border:1px solid var(--line-strong);border-radius:999px;background:var(--surface);color:var(--ink);font:500 13.5px/1.5 var(--font-sans);cursor:pointer}
+.mo-gchip:hover{border-color:var(--gold)}
+.mo-gchip[aria-pressed=true]{border-color:var(--gold);background:var(--gold-soft);color:var(--gold-ink);font-weight:600}
+.mo-gchip small{margin-inline-start:4px;color:var(--muted);font-variant-numeric:tabular-nums}
+
+/* 红外：一条共用的对数刻度，每行一条横杠 */
+.mo-ir table{font-size:13.5px}
+.mo-ir-cell{min-width:210px}
+.mo-ir-track{position:relative;display:block;height:14px;border-radius:7px;background:var(--surface-2);box-shadow:inset 0 0 0 1px var(--line)}
+.mo-ir-track i{position:absolute;top:2px;bottom:2px;border-radius:5px;background:var(--accent-2)}
+.mo-ir-num{display:block;margin-top:3px;font:12px/1.5 var(--font-num);font-variant-numeric:tabular-nums;color:var(--muted);white-space:nowrap}
+.mo-ir-s{white-space:nowrap;font-size:13px}
+.mo-ir-n{font-size:12.5px}
+/* 刻度放在表尾那一行的同一格里，和上面的横杠对齐（放在表外面对不上，读数会差很远） */
+.mo-ir .mo-ir-axis-cell{padding-top:2px;border-bottom:0}
+.mo-ir-axis{position:relative;display:block;height:15px;font:11px/1.4 var(--font-num);color:var(--muted)}
+.mo-ir-axis span{position:absolute;top:0;transform:translateX(-50%);white-space:nowrap}
+.mo-ir-axis span:first-child{transform:none}
+.mo-ir-axis span:last-child{transform:translateX(-100%)}
+.mo-ir tfoot td{padding-block:0 4px}
+
+/* 同位素峰的棒图 */
+/* 窄屏上整张图缩下去字就看不清了：给它一个最小宽度，让它自己横向滚，字始终读得清 */
+.mo-chart{margin:12px 0 14px;max-width:100%;overflow-x:auto}
+.mo-chart svg{display:block;width:100%;height:auto;min-width:420px;max-width:560px;border:1px solid var(--line);border-radius:12px;background:var(--paper)}
+.mo-chart figcaption{margin-top:6px;font-size:12.5px;color:var(--muted)}
+.mo-stick{stroke:var(--accent-2);stroke-width:4;stroke-linecap:round}
+.mo-grid{stroke:var(--line);stroke-width:1}
+.mo-stick-l{fill:var(--ink);font:600 11px/1 var(--font-num)}
+.mo-stick-x,.mo-stick-y{fill:var(--muted);font:11px/1 var(--font-num)}
+
+/* 卡片 5、6：接下来 */
+.mo-steps-list{display:grid;grid-template-columns:repeat(auto-fit,minmax(min(252px,100%),1fr));gap:10px;margin:0;padding:0;list-style:none}
+.mo-step>*{display:flex;flex-direction:column;align-items:flex-start;gap:3px;width:100%;height:100%;padding:13px 15px 15px;border:1px solid var(--line);border-radius:14px;background:var(--paper);color:var(--ink)!important;font:inherit;text-align:start;text-decoration:none;cursor:pointer;transition:border-color .16s,transform .16s}
+.mo-step>a:hover,.mo-step>button:hover{border-color:var(--gold);transform:translateY(-1px)}
+.mo-step b{display:flex;align-items:center;gap:6px;font-size:15px;line-height:1.45;font-weight:600}
+.mo-step span{font-size:13.5px;line-height:1.65;color:var(--ink-2)}
+.mo-cost{padding:1px 8px;border-radius:999px;background:var(--surface-2);color:var(--muted);font-size:12px;line-height:1.6}
+.mo-step.is-off>div{display:flex;flex-direction:column;align-items:flex-start;gap:3px;height:100%;padding:13px 15px 15px;border:1px dashed var(--line-strong);border-radius:14px;background:var(--surface-2);color:var(--muted)}
+.mo-step.is-off b{color:var(--muted);font-weight:600}
+.mo-step.is-off span{color:var(--muted)}
+.mo-why{font-size:12.5px;line-height:1.6;color:var(--ink-2)}
+.mo-step.is-off .ico-ext{display:none}
+
+/* 结尾 */
+.mo-about{margin-top:40px;padding-top:22px;border-top:1px solid var(--line)}
+.mo-about ul{margin:12px 0 0;padding-inline-start:20px;color:var(--ink-2);font-size:13.5px;line-height:1.8}
+.mo-about li{margin-bottom:6px}
+.mo-about-more{margin:8px 0 0;font-size:13.5px;color:var(--muted)}
+
+@media (max-width:860px){
+  .mo-steps{grid-template-columns:repeat(2,minmax(0,1fr))}
+  .mo-id{grid-template-columns:minmax(0,1fr)}
+  .mo-art{max-width:320px}
+}
+@media (max-width:640px){
+  #molecule{padding:0 14px 64px}
+  .mo-mast{padding-top:28px}
+  .mo-field input,.mo-go{flex:1 1 100%}
+  .mo-steps{grid-template-columns:minmax(0,1fr)}
+  .mo-card{padding:16px 15px 18px;border-radius:15px}
+  .mo-3d{--m3-h:260px}
+  .mo-table{margin-inline:-15px;padding-inline:15px}
+  /* 挤在一起的列会把每一行拉得很高（说明一列折成七八行），刻度也叠成一团：给表和说明都留出宽度，横着滚 */
+  .mo-ir table{min-width:600px}
+  .mo-ir-cell{min-width:170px}
+  .mo-ir-n{min-width:200px}
+  .mo-picks{grid-template-columns:minmax(0,1fr)}
+}
+@media (max-width:380px){
+  .mo-facts{grid-template-columns:minmax(0,1fr)}
+  .mo-steps-list{grid-template-columns:minmax(0,1fr)}
+}
+@media (prefers-reduced-motion:reduce){#molecule *{transition:none!important}}
+@media print{.mo-ask,.mo-chips,.mo-recent,.mo-acts{display:none!important}}

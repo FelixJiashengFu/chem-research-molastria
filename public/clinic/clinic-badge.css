@@ -1,0 +1,13 @@
+/* 计算诊所的小条（clinic-badge.js 画的）。只用 shared-nav.css 的变量。 */
+.clb{box-sizing:border-box;margin:14px 0;padding:14px 18px 12px;border:1px solid var(--line-strong);border-radius:14px;background:var(--surface);color:var(--ink);font:14.5px/1.7 var(--font-sans)}
+.clb p{margin:0}
+.clb p+p{margin-top:4px}
+.clb small{font-size:13px;font-weight:400;color:var(--muted)}
+.clb-tag{display:flex;flex-wrap:wrap;align-items:center;gap:2px 8px;font-size:13px;font-weight:600;color:var(--ink-2)}
+.clb-tag span{flex:none;width:9px;height:9px;border-radius:50%;background:var(--info)}
+.clb[data-lv="3"] .clb-tag span{background:var(--danger)}
+.clb[data-lv="2"] .clb-tag span{background:var(--warn)}
+.clb .clb-title{font-size:16px;font-weight:600;line-height:1.5}
+.clb-go{display:flex;flex-wrap:wrap;align-items:center;gap:2px 16px}
+.clb-go a{display:inline-flex;align-items:center;gap:6px;min-height:44px;color:var(--accent-text);font-weight:600;text-underline-offset:3px}
+.clb-go a:focus-visible{outline:3px solid var(--focus-ring);outline-offset:2px}
