@@ -131,12 +131,37 @@
       activeRenderer = renderer || null;
     }
 
+    function labelGraphContainer(container) {
+      if (!container || typeof container.setAttribute !== "function") return;
+      const doc = container.ownerDocument || docRef;
+      const en = !!(doc && doc.documentElement && doc.documentElement.lang === "en");
+      if (!container.getAttribute || !container.getAttribute("role")) {
+        container.setAttribute("role", "region");
+      }
+      const hasLabel = container.getAttribute && (container.getAttribute("aria-label") || container.getAttribute("aria-labelledby"));
+      if (!hasLabel) {
+        const heading = doc && typeof doc.querySelector === "function" ? doc.querySelector("h1") : null;
+        const base = String((heading && heading.textContent) || (doc && doc.title) || "").replace(/\s+/g, " ").trim();
+        const label = base
+          ? (en ? `${base} interactive graph` : `${base} 交互式图谱`)
+          : (en ? "Interactive research network graph" : "交互式研究网络图谱");
+        container.setAttribute("aria-label", label);
+      }
+    }
+
     // Sigma needs several WebGL contexts. A disabled GPU or a context limit
     // can leave its constructor with partially attached canvases. Keep the
     // same graph, filters and detail lookup usable on those devices.
     function createRenderer(container, options, select) {
+      labelGraphContainer(container);
       try {
-        if (root.Sigma) return new root.Sigma(activeGraph, container, options);
+        if (root.Sigma) {
+          const renderer = new root.Sigma(activeGraph, container, options);
+          if (container && typeof container.querySelectorAll === "function") {
+            container.querySelectorAll("canvas").forEach(el => el.setAttribute("aria-hidden", "true"));
+          }
+          return renderer;
+        }
       } catch (error) {
         if (!/blendFunc|webgl|gl context/i.test(String(error))) throw error;
       }

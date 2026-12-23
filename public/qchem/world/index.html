@@ -21,7 +21,7 @@
 </head>
 <body translate="no">
 <main id="main" tabindex="-1">
-<canvas id="gl" tabindex="0" aria-label="量子世界三维场景：拖动旋转，滚轮缩放" data-en-aria="3D quantum world: drag to turn, scroll to zoom"></canvas>
+<canvas id="gl" role="application" tabindex="0" aria-label="量子世界三维场景：拖动旋转，滚轮缩放" data-en-aria="3D quantum world: drag to turn, scroll to zoom"></canvas>
 <div id="labels" aria-hidden="true"></div>
 </main>
 <header id="brand"><h1 data-en="Quantum world">量子世界</h1><p data-en="No little balls · only amplitudes">没有小球 · 只有振幅</p><a id="home" href="../index.html#zone-3d" data-en="Back to the playground">回到游乐场</a></header>
@@ -87,7 +87,7 @@
     <div class="seg" id="bSpeed" role="group" aria-label="速度" data-en-aria="Speed"><button type="button" data-v="0" aria-pressed="false" data-en="Pair by pair">逐对</button><button type="button" data-v="1" class="on" aria-pressed="true" data-en="Fast">快</button><button type="button" data-v="2" aria-pressed="false" data-en="Very fast">极快</button></div>
     <div class="read" id="bRead" role="status"></div>
     <div class="sbar" id="bBar"><i id="bFill"></i><em style="left:66.67%"><span data-en="classical 2">经典 2</span></em><em style="left:94.28%"><span>2√2</span></em></div>
-    <canvas id="bChart" width="600" height="300" aria-label="相关函数 E 随夹角变化的图" data-en-aria="Correlation E against the angle"></canvas>
+    <canvas id="bChart" role="img" width="600" height="300" aria-label="相关函数 E 随夹角变化的图" data-en-aria="Correlation E against the angle"></canvas>
     <div class="row"><button class="b" type="button" id="bReset" data-en="Reset the tally">清零统计</button></div>
     <p class="note" data-en="No signal passes between the two sides. Yet to reproduce these statistics on a computer, this program has to “peek” at Alice’s setting when it works out Bob’s result, and that is exactly Bell’s theorem: no program that does not peek can get past 2. The straight line is one such local model, which just reaches |S| = 2 at the CHSH angles.">两侧之间没有信号传递。可要在电脑里复现这组统计，这段程序在算 Bob 的结果时必须“偷看” Alice 的设置——贝尔定理说的正是：任何不偷看的程序都越不过 2。图里的直线是这样一个局域模型，它在 CHSH 的角度上刚好到 |S| = 2。</p>
   </section>

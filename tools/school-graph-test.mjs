@@ -445,10 +445,291 @@ test('all 36 Research Atlas pages expose native keyboard controls, ARIA states, 
     const html = readFileSync(join(atlasApp, rel), 'utf8');
     assert.ok(html.includes('<div class="nm"><a href="#${p.id}">${esc(p.n)}</a></div>'), `${rel}: ranking rows must wrap scholar name in native anchor`);
     assert.ok(html.includes('e.target.closest("a,button")'), `${rel}: row click handler must delegate cleanly around nested links`);
+    assert.ok(!html.includes('d3.select(el).append("svg")') && html.includes('const s = RA.svg(el, W, H);'), `${rel}: ego() must render via RA.svg`);
   }
 
   const companies = readFileSync(join(atlasApp, 'na-companies/index.html'), 'utf8');
   assert.ok(!companies.includes('<span class="pill" data-cat='), 'na-companies: map legend pills must not use click-only spans');
   assert.ok(companies.includes('<button type="button" class="pill" data-cat='), 'na-companies: map legend pills must use native buttons');
   assert.ok(companies.includes("q.setAttribute('aria-pressed'"), 'na-companies: map legend buttons must sync aria-pressed');
+});
+
+test('createRenderer hides all 7 Sigma canvas layers and labels #graph as a region in WebGL and fallback modes', () => {
+  const makeEl = (tag, init = {}) => {
+    const attrs = new Map(Object.entries(init.attrs || {}));
+    const children = [];
+    const el = {
+      tagName: tag.toUpperCase(),
+      id: init.id || '',
+      className: init.className || '',
+      textContent: init.textContent || '',
+      hidden: false,
+      style: { cssText: '' },
+      isConnected: false,
+      children,
+      ownerDocument: null,
+      setAttribute(k, v) { attrs.set(k, String(v)); },
+      getAttribute(k) { return attrs.has(k) ? attrs.get(k) : null; },
+      appendChild(child) {
+        child.isConnected = true;
+        child.ownerDocument = el.ownerDocument;
+        children.push(child);
+        return child;
+      },
+      append(...nodes) {
+        for (const n of nodes) el.appendChild(n);
+      },
+      replaceChildren(frag) {
+        children.length = 0;
+        if (frag && frag.children) children.push(...frag.children);
+      },
+      remove() {
+        const idx = el._parent ? el._parent.children.indexOf(el) : -1;
+        if (idx >= 0) el._parent.children.splice(idx, 1);
+      },
+      querySelector(sel) {
+        if (sel.startsWith('#')) return children.find((c) => c.id === sel.slice(1)) || null;
+        if (sel.startsWith('.')) return children.find((c) => c.className === sel.slice(1)) || null;
+        return children.find((c) => c.tagName === sel.toUpperCase()) || null;
+      },
+      querySelectorAll(sel) {
+        return children.filter((c) => c.tagName === sel.toUpperCase());
+      },
+    };
+    return el;
+  };
+
+  const makeMockDoc = ({ lang = 'zh-CN', h1Text = '', title = '' } = {}) => {
+    const bodyChildren = [];
+    const h1 = h1Text ? makeEl('h1', { textContent: h1Text }) : null;
+    const doc = {
+      documentElement: { lang },
+      title,
+      body: {
+        appendChild(el) {
+          el.isConnected = true;
+          el.ownerDocument = doc;
+          bodyChildren.push(el);
+          return el;
+        },
+      },
+      createElement(tag) {
+        const el = makeEl(tag);
+        el.ownerDocument = doc;
+        return el;
+      },
+      createDocumentFragment() {
+        return {
+          children: [],
+          appendChild(child) { this.children.push(child); return child; },
+        };
+      },
+      querySelector(sel) {
+        if (sel === 'h1') return h1;
+        if (sel.startsWith('.')) return bodyChildren.find((el) => el.className === sel.slice(1)) || null;
+        return null;
+      },
+    };
+    return doc;
+  };
+
+  // 1. WebGL Sigma path: 7 injected canvases are hidden and #graph is a named region.
+  const doc1 = makeMockDoc({ h1Text: '麦吉尔大学（McGill）· 数学 / 物理 / 化学 研究网络' });
+  const container1 = doc1.createElement('div');
+  container1.id = 'graph';
+  const loadingEl = doc1.createElement('div');
+  loadingEl.id = 'loading';
+  loadingEl.setAttribute('role', 'status');
+  container1.appendChild(loadingEl);
+
+  const code = readFileSync(schoolGraphPath, 'utf8');
+  const ctx1 = {
+    window: {},
+    Sigma: function MockSigma(_graph, cont) {
+      for (let i = 0; i < 7; i++) {
+        const cv = cont.ownerDocument.createElement('canvas');
+        cv._parent = cont;
+        cont.appendChild(cv);
+      }
+      this.refresh = () => {};
+    },
+  };
+  ctx1.globalThis = ctx1;
+  vm.runInNewContext(code, ctx1);
+
+  const state = { hover: null, sel: null, colorBy: 'dept', dept: new Set(['Chemistry']), kind: new Set(['prof']), ekind: new Set() };
+  const ctrl1 = ctx1.createSchoolGraph({ state, visible: () => true, nodeColor: () => '#000', document: doc1 });
+  const g = new graphology.Graph({ multi: false, type: 'undirected' });
+  g.addNode('p1', { kind: 'prof', dept: 'Chemistry', label: 'Prof A', color: '#10b981' });
+  ctrl1.setGraph(g);
+
+  const renderer = ctrl1.createRenderer(container1, {}, () => {});
+  assert.ok(renderer, 'returns Sigma renderer when WebGL succeeds');
+  assert.equal(container1.getAttribute('role'), 'region');
+  assert.equal(container1.getAttribute('aria-label'), '麦吉尔大学（McGill）· 数学 / 物理 / 化学 研究网络 交互式图谱');
+  const canvases = container1.querySelectorAll('canvas');
+  assert.equal(canvases.length, 7);
+  for (const cv of canvases) {
+    assert.equal(cv.getAttribute('aria-hidden'), 'true', 'every Sigma canvas layer must have aria-hidden="true"');
+  }
+  assert.equal(loadingEl.getAttribute('aria-hidden'), null, '#loading live region must remain exposed');
+
+  // 2. WebGL fallback path: #graph keeps role="region" + title-derived label, canvases removed, list controls exposed.
+  const doc2 = makeMockDoc({ lang: 'en', title: 'McGill Chemistry Network' });
+  const container2 = doc2.createElement('div');
+  container2.id = 'graph';
+  const ctx2 = {
+    window: {},
+    Sigma: function FailingSigma(_graph, cont) {
+      const partial = cont.ownerDocument.createElement('canvas');
+      partial._parent = cont;
+      cont.appendChild(partial);
+      throw new Error('Failed to initialize WebGL context');
+    },
+  };
+  ctx2.globalThis = ctx2;
+  vm.runInNewContext(code, ctx2);
+
+  const ctrl2 = ctx2.createSchoolGraph({ state, visible: () => true, nodeColor: () => '#000', document: doc2 });
+  ctrl2.setGraph(g);
+  const fallbackRenderer = ctrl2.createRenderer(container2, {}, () => {});
+  assert.equal(fallbackRenderer, null);
+  assert.equal(container2.getAttribute('role'), 'region');
+  assert.equal(container2.getAttribute('aria-label'), 'McGill Chemistry Network interactive graph');
+  assert.equal(container2.querySelectorAll('canvas').length, 0);
+  const panel = container2.querySelector('.ra-node-list');
+  assert.ok(panel, 'fallback node list section is mounted');
+  assert.equal(panel.getAttribute('aria-hidden'), null);
+});
+
+test('assets/charts.js RA.svg sets role="img", aria-labelledby, aria-describedby, and fallback aria-label', () => {
+  const chartsPath = join(atlasApp, 'assets', 'charts.js');
+  const chartsCode = readFileSync(chartsPath, 'utf8');
+
+  const elementsById = new Map();
+  const makeNode = (tag, { id = '', className = '', textContent = '', attrs = {} } = {}) => {
+    const attrMap = new Map(Object.entries(attrs));
+    const children = [];
+    const node = {
+      tagName: tag.toUpperCase(),
+      className,
+      textContent,
+      children,
+      parentNode: null,
+      style: {},
+      get id() { return attrMap.get('id') || ''; },
+      set id(v) {
+        const val = String(v);
+        attrMap.set('id', val);
+        if (val) elementsById.set(val, node);
+      },
+      setAttribute(k, v) {
+        attrMap.set(k, String(v));
+        if (k === 'id') elementsById.set(String(v), node);
+      },
+      getAttribute(k) { return attrMap.has(k) ? attrMap.get(k) : null; },
+      appendChild(child) {
+        child.parentNode = node;
+        children.push(child);
+        return child;
+      },
+      closest(sel) {
+        let cur = node;
+        while (cur) {
+          if (cur.tagName === sel.toUpperCase()) return cur;
+          cur = cur.parentNode;
+        }
+        return null;
+      },
+      querySelector(sel) {
+        const parts = sel.split(',').map((s) => s.trim());
+        const matches = (el) => parts.some((p) => (p.startsWith('.') ? el.className === p.slice(1) : el.tagName === p.toUpperCase()));
+        const walkNodes = (list) => {
+          for (const c of list) {
+            if (matches(c)) return c;
+            const nested = walkNodes(c.children);
+            if (nested) return nested;
+          }
+          return null;
+        };
+        return walkNodes(children);
+      },
+    };
+    if (id) node.id = id;
+    return node;
+  };
+
+  const makeSel = (node) => ({
+    node: () => node,
+    append(tag) {
+      const child = makeNode(tag);
+      node.appendChild(child);
+      return makeSel(child);
+    },
+    attr(k, v) {
+      if (v === undefined) return node.getAttribute(k);
+      node.setAttribute(k, v);
+      return this;
+    },
+    style(k, v) {
+      node.style[k] = v;
+      return this;
+    },
+  });
+
+  const ctx = {
+    window: {},
+    document: {
+      documentElement: { lang: 'zh-CN' },
+      getElementById: (id) => elementsById.get(id) || null,
+    },
+    d3: {
+      format: () => (v) => String(v),
+      select: (el) => makeSel(el),
+    },
+    getComputedStyle: () => ({ getPropertyValue: () => '' }),
+    addEventListener: () => {},
+    MutationObserver: class { observe() {} },
+    matchMedia: () => ({ addEventListener() {} }),
+  };
+  ctx.window = ctx;
+  ctx.globalThis = ctx;
+  vm.runInNewContext(chartsCode, ctx);
+
+  const RA = ctx.window.RA;
+  assert.equal(typeof RA.svg, 'function', 'charts.js must expose RA.svg');
+
+  // 1. Inside <figure> with <h3>, .sub, and <figcaption>
+  const fig = makeNode('figure');
+  const h3 = makeNode('h3', { textContent: '年度论文数' });
+  const sub = makeNode('div', { className: 'sub', textContent: '量子化学语料，2000–2024' });
+  const plot = makeNode('div', { id: 'c1', className: 'plot' });
+  const cap = makeNode('figcaption', { textContent: '中国的论文数在 2016 年超过美国。' });
+  fig.appendChild(h3);
+  fig.appendChild(sub);
+  fig.appendChild(plot);
+  fig.appendChild(cap);
+
+  const svg1 = RA.svg(plot, 600, 300).node();
+  assert.equal(svg1.getAttribute('role'), 'img');
+  assert.equal(svg1.getAttribute('aria-labelledby'), 'c1-title');
+  assert.equal(h3.id, 'c1-title');
+  assert.equal(svg1.getAttribute('aria-describedby'), 'c1-sub c1-cap');
+  assert.equal(sub.id, 'c1-sub');
+  assert.equal(cap.id, 'c1-cap');
+
+  // Re-render reuses the same stable IDs on heading/sub/caption.
+  const svg1b = RA.svg(plot, 600, 300).node();
+  assert.equal(svg1b.getAttribute('aria-labelledby'), 'c1-title');
+  assert.equal(svg1b.getAttribute('aria-describedby'), 'c1-sub c1-cap');
+
+  // 2. Explicit option label and standalone fallback outside <figure>
+  const standalone = makeNode('div');
+  const svg2 = RA.svg(standalone, 400, 200, { ariaLabel: 'Custom chart title' }).node();
+  assert.equal(svg2.getAttribute('role'), 'img');
+  assert.equal(svg2.getAttribute('aria-label'), 'Custom chart title');
+
+  const svg3 = RA.svg(standalone, 400, 200).node();
+  assert.equal(svg3.getAttribute('role'), 'img');
+  assert.equal(svg3.getAttribute('aria-label'), '统计图表');
 });

@@ -208,6 +208,19 @@ test('accessibility: #pr-graph uses role="group" and canvasControls upgrades rol
   canvasControls(explicitSvg, { role: 'group', onLeft: () => {} });
   assert.equal(explicitSvg.getAttribute('role'), 'group', 'applies explicit role: "group" even before children are added');
 
+  // Role-less interactive targets receive a default role ("application" or "group") when role is omitted.
+  const bareCanvas = makeEl('canvas', { hasFocusable: false });
+  canvasControls(bareCanvas, { onLeft: () => {} });
+  assert.equal(bareCanvas.getAttribute('role'), 'application', 'assigns default role="application" to role-less canvas without focusable descendants');
+
+  const bareSvgWithKids = makeEl('svg', { hasFocusable: true });
+  canvasControls(bareSvgWithKids, { onLeft: () => {} });
+  assert.equal(bareSvgWithKids.getAttribute('role'), 'group', 'assigns default role="group" to role-less SVG with focusable descendants');
+
+  const regionTarget = makeEl('div', { attrs: { role: 'region' }, hasFocusable: false });
+  canvasControls(regionTarget, { onLeft: () => {} });
+  assert.equal(regionTarget.getAttribute('role'), 'region', 'preserves existing non-img roles when opts.role is omitted');
+
   // semanticAction upgrades ancestor role="img" to role="group" while leaving unrelated elements unchanged.
   const wrapperDiv = makeEl('div', { attrs: { role: 'region' } });
   const flowSvg = makeEl('svg', { attrs: { role: 'img' } });
