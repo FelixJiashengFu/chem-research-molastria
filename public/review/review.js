@@ -1,5 +1,5 @@
 /* 复习卡片页面：把 review-core.js 的卡组和队列画出来，载入 ts-fsrs 做调度，存档在 localStorage 的 molastria-review。
-   研习台的存档（molastria-learn）只读。键盘：空格或回车显示答案，1–4 打分。 */
+   研习台的存档（molastria-learn）和各栏目读过的章都只读。键盘：空格或回车显示答案，1–4 打分。 */
 (() => {
   'use strict';
   const C = window.MOLASTRIA_REVIEW_CORE;
@@ -42,18 +42,33 @@
 
   // ── 卡片 ──
   let cards = [], byId = new Map();
+  // 读过哪些章：../start/start-core.js 从各栏目自己的存档和云同步的合并记录里读
+  const START = window.MOLASTRIA_START_CORE, en = document.documentElement.lang === 'en';
+  const readBooks = () => (START ? START.readBooks((k) => { try { return JSON.parse(load(k) || 'null'); } catch { return null; } }) : []);
+  /** 载入读过的栏目的要点（points/<栏目>.js）；都载过了或者一章也没读过就返回 null。 */
+  function loadPoints() {
+    const need = readBooks().map((b) => b.book).filter((b) => !(window.MOLASTRIA_REVIEW_POINTS && b in window.MOLASTRIA_REVIEW_POINTS));
+    if (!need.length) return null;
+    return Promise.all(need.map((b) => new Promise((done) => {
+      const s = document.createElement('script');
+      s.src = `points/${C.pointFile(b)}`; s.onload = done; s.onerror = done; // 哪一份载不到就少那几张卡
+      document.head.append(s);
+    })));
+  }
   const dirNow = () => (state.dir === 'auto' ? (i18n().lang === 'en' ? 'en-zh' : 'zh-en') : state.dir);
   function collect() {
     cards = [
       ...C.mineCards(state),
+      ...C.pointCards(window.MOLASTRIA_REVIEW_POINTS, readBooks(), en),
       ...C.learnCards(load(C.LEARN_KEY)),
       ...C.termCards(window.MolAstriaTerms?.groups || [], dirNow())
     ];
     byId = new Map(cards.map((c) => [c.id, c]));
   }
 
-  const DECK_NAMES = { terms: '中英术语', learn: '研习台', mine: '我的卡片' };
+  const DECK_NAMES = { read: '读过的要点', terms: '中英术语', learn: '研习台', mine: '我的卡片' };
   const DECK_NOTES = {
+    read: '各栏目里读过的每一章的要点：看标题，先自己讲一遍，再看答案。读完新的一章，它的要点自动加进来。',
     terms: '站内搜索用的中英术语表，每组一张：看中文想英文，或者反过来。',
     learn: '研习台知识图里的推理链（由前提推结论）和知识点（讲清楚来龙去脉）。只读，不会改动研习台。',
     mine: '你自己写的卡片，写在下面。'
@@ -61,11 +76,19 @@
 
   // ── 学习区 ──
   let current = null, shown = false, timer = 0;
+  const EMPTY = { read: '还没有读过的章。读完任何一章，它的要点就会出现在这里。', learn: '研习台还没有知识点。在研习台学完一节，这里会自动出现卡片。' };
   const unit = (ms) => {
     const [n, u] = C.interval(ms);
     return { min: `${n} 分钟后`, h: `${n} 小时后`, d: `${n} 天后`, mo: `${n} 个月后`, y: `${n} 年后` }[u];
   };
   function faceHtml(c) {
+    // 要点的标题和正文是生成好的 HTML（points/ 里的，公式是 MathML），直接放；其余一律转义
+    if (c.kind === 'point') {
+      return {
+        front: `<p class="rv-from" translate="no">${c.from}</p><p class="rv-q rv-pt" translate="no">${c.front}</p><p class="rv-ask">先用自己的话讲一讲。</p>`,
+        back: `<p class="rv-ans rv-pt" translate="no">${c.back}</p><p><a class="rv-link" href="../${esc(c.href)}">回到这一章 <i class="ico-ext ico-right" aria-hidden="true"></i></a></p>`
+      };
+    }
     if (c.kind === 'chain') {
       return {
         front: `<p class="rv-ask">由这些推出什么？</p><ul class="rv-prem" translate="no">${c.premises.map((p) => `<li>${esc(p)}</li>`).join('')}</ul>`,
@@ -157,7 +180,7 @@
     const s = C.deckStats(state, cards, now);
     $('rv-decks').innerHTML = C.DECKS.map((d) => {
       const o = s[d];
-      const empty = d === 'learn' && !o.total ? '<span class="rv-empty">研习台还没有知识点。在研习台学完一节，这里会自动出现卡片。</span>' : '';
+      const empty = EMPTY[d] && !o.total ? `<span class="rv-empty">${EMPTY[d]}</span>` : '';
       return `<label class="rv-deck"><input type="checkbox" data-deck="${d}"${state.decks[d] ? ' checked' : ''}><span class="rv-deck-main"><b>${DECK_NAMES[d]}</b><span class="rv-deck-note">${DECK_NOTES[d]}</span>${empty}</span><span class="rv-deck-n"><span>共 ${o.total} 张</span><span>新卡 ${o.fresh} 张</span><span>到期 ${o.due} 张</span></span></label>`;
     }).join('');
     $('rv-dir').value = state.dir;
@@ -254,15 +277,20 @@
     state = C.emptyState(); save(); collect(); render();
     outMsg('已清除。');
   });
-  // 另一个标签页（比如研习台）改了存档：重新读一遍
+  // 另一个标签页（比如研习台，或者又读完了一章）改了存档：重新读一遍
+  const again = () => { collect(); if (!shown) render(); else renderDecks(); };
+  const reading = (key) => START && (key === START.READ_KEY || key === 'molastria-chem' || Object.values(START.SEEN).includes(key));
   window.addEventListener('storage', (e) => {
     if (e.key === C.STORE_KEY) state = C.migrate(e.newValue);
-    if (e.key === C.STORE_KEY || e.key === C.LEARN_KEY) { collect(); if (!shown) render(); else renderDecks(); }
+    if (e.key === C.STORE_KEY || e.key === C.LEARN_KEY) again();
+    else if (reading(e.key)) (loadPoints() || Promise.resolve()).then(again);
   });
 
   // ── 开始 ──
   collect();
-  render();
+  // 读过章节的人：等要点载入再出第一张卡，免得刚看清又换掉；网太慢就不等了
+  const points = loadPoints();
+  if (points) { Promise.race([points, new Promise((r) => setTimeout(r, 1500))]).then(again); points.then(() => { if (!cards.some((c) => c.kind === 'point')) again(); }); } else render();
   $('rv-sched-note').textContent = '正在载入 FSRS 调度算法…';
   loadFsrs().then((F) => {
     scheduler = fsrsScheduler(F);

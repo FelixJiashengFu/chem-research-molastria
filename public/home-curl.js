@@ -45,7 +45,8 @@ float a=u_dark*pow(1.0-clamp(d/w,0.0,1.0),1.7);gl_FragColor=vec4(0.0,0.0,0.0,a);
     const cv = document.createElement('canvas');
     cv.className = 'st-curl'; cv.setAttribute('aria-hidden', 'true'); cv.hidden = true;
     let gl;
-    try { gl = cv.getContext('webgl', { alpha: true, premultipliedAlpha: true, antialias: true, depth: true }); } catch { gl = null; }
+    // 没有显卡加速时不硬画：软件渲染编译着色器会把首页卡住几秒，这时退回普通的翻页（浏览器测试照常画，才测得到）
+    try { gl = cv.getContext('webgl', { alpha: true, premultipliedAlpha: true, antialias: true, depth: true, failIfMajorPerformanceCaveat: !navigator.webdriver }); } catch { gl = null; }
     if (!gl) return null;
     let prog, shade;
     try { prog = compile(gl, VS, FS); shade = compile(gl, VS, SFS); } catch (e) { console.error(e); return null; }
@@ -272,7 +273,8 @@ float a=u_dark*pow(1.0-clamp(d/w,0.0,1.0),1.7);gl_FragColor=vec4(0.0,0.0,0.0,a);
       const d = D; D = null;
       setTimeout(() => { swallow = false; }, 60);
       if (!d.dir) return;
-      const tr = d.trail, v = tr.length > 1 ? (tr[tr.length - 1][1] - tr[0][1]) / Math.max(16, tr[tr.length - 1][0] - tr[0][0]) : 0;
+      // a hand that has stopped before letting go has no speed left, however fast it came
+      const tr = d.trail, v = tr.length > 1 && e.timeStamp - tr[tr.length - 1][0] < 80 ? (tr[tr.length - 1][1] - tr[0][1]) / Math.max(16, tr[tr.length - 1][0] - tr[0][0]) : 0;
       const vd = -v * d.dir; // speed in the direction of the turn
       if (!T) { // reduced motion (or no WebGL): the swipe just changes the page
         const moved = (tr[tr.length - 1][1] - d.x0) * -d.dir;

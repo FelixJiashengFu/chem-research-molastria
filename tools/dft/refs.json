@@ -1076,7 +1076,10 @@
   "arxiv": "2506.14665",
   "url": "",
   "short": "Luise et al. 2025",
-  "note": "Preprint (v6 updated April 2026)"
+  "note": [
+   "预印本（2026 年 4 月更新到 v6）",
+   "Preprint (v6, updated April 2026)"
+  ]
  },
  {
   "id": "corso2026",
@@ -1090,7 +1093,10 @@
   "arxiv": "2604.09908",
   "url": "",
   "short": "Carvalho Corso 2026",
-  "note": "Preprint (April 2026)"
+  "note": [
+   "预印本（2026 年 4 月）",
+   "Preprint (April 2026)"
+  ]
  },
  {
   "id": "dimarino2026",
@@ -1104,7 +1110,10 @@
   "arxiv": "2607.11440",
   "url": "",
   "short": "Di Marino & Lelotte 2026",
-  "note": "Preprint (July 2026)"
+  "note": [
+   "预印本（2026 年 7 月）",
+   "Preprint (July 2026)"
+  ]
  },
  {
   "id": "subramanian2026",
@@ -1118,7 +1127,10 @@
   "arxiv": "2609.15845",
   "url": "",
   "short": "Subramanian et al. 2026",
-  "note": "Preprint (September 2026)"
+  "note": [
+   "预印本（2026 年 9 月）",
+   "Preprint (September 2026)"
+  ]
  },
  {
   "id": "pototschnig2026",
@@ -1132,7 +1144,10 @@
   "arxiv": "2609.34055",
   "url": "",
   "short": "Pototschnig et al. 2026",
-  "note": "Preprint (September 2026)"
+  "note": [
+   "预印本（2026 年 9 月）",
+   "Preprint (September 2026)"
+  ]
  },
  {
   "id": "chen2026",
@@ -1146,7 +1161,10 @@
   "arxiv": "2610.30022",
   "url": "",
   "short": "Chen et al. 2026",
-  "note": "Preprint (v3 updated November 2026)"
+  "note": [
+   "预印本（2026 年 11 月更新到 v3）",
+   "Preprint (v3, updated November 2026)"
+  ]
  },
  {
   "id": "maitra2026",
@@ -1160,7 +1178,10 @@
   "arxiv": "2611.00377",
   "url": "",
   "short": "Maitra 2026",
-  "note": "Preprint (October 2026)"
+  "note": [
+   "预印本（2026 年 10 月）",
+   "Preprint (October 2026)"
+  ]
  },
  {
   "id": "kulaev2026",
@@ -1174,7 +1195,10 @@
   "arxiv": "2611.00826",
   "url": "",
   "short": "Kulaev et al. 2026",
-  "note": "Preprint (October 2026)"
+  "note": [
+   "预印本（2026 年 10 月）",
+   "Preprint (October 2026)"
+  ]
  },
  {
   "id": "chandrasekhar2026",
@@ -1188,7 +1212,10 @@
   "arxiv": "2611.13329",
   "url": "",
   "short": "Chandrasekhar & Barati Farimani 2026",
-  "note": "Preprint (November 2026)"
+  "note": [
+   "预印本（2026 年 11 月）",
+   "Preprint (November 2026)"
+  ]
  },
  {
   "id": "nagai2026",
@@ -1202,7 +1229,10 @@
   "arxiv": "2611.35958",
   "url": "",
   "short": "Nagai et al. 2026",
-  "note": "Preprint (November 2026)"
+  "note": [
+   "预印本（2026 年 11 月）",
+   "Preprint (November 2026)"
+  ]
  },
  {
   "id": "joshi2026",
@@ -1216,7 +1246,10 @@
   "arxiv": "2612.02286",
   "url": "",
   "short": "Joshi & Sierka 2026",
-  "note": "Preprint (December 2026)"
+  "note": [
+   "预印本（2026 年 12 月）",
+   "Preprint (December 2026)"
+  ]
  },
  {
   "id": "majumdar2026",
@@ -1230,6 +1263,88 @@
   "arxiv": "2612.04618",
   "url": "",
   "short": "Majumdar & Ramakrishnan 2026",
-  "note": "Preprint (December 2026)"
+  "note": [
+   "预印本（2026 年 12 月）",
+   "Preprint (December 2026)"
+  ]
+ },
+ {
+  "id": "dimarino2024",
+  "authors": "S. Di Marino, M. Lewin, L. Nenna",
+  "year": 2024,
+  "title": "Ground State Energy Is Not Always Convex in the Number of Electrons",
+  "journal": "Journal of Physical Chemistry A",
+  "vol": "128",
+  "pages": "10697–10706",
+  "doi": "10.1021/acs.jpca.4c06345",
+  "arxiv": "",
+  "url": "",
+  "short": "Di Marino et al. 2024",
+  "note": null
+ },
+ {
+  "id": "martinez2026",
+  "authors": "M. Martínez González, P. W. Ayers",
+  "year": 2026,
+  "title": "Counterexamples to the Convexity of the Energy for Coulomb Particles",
+  "journal": "Journal of Physical Chemistry Letters",
+  "vol": "17",
+  "pages": "2524–2529",
+  "doi": "10.1021/acs.jpclett.5c03648",
+  "arxiv": "",
+  "url": "",
+  "short": "Martínez González & Ayers 2026",
+  "note": null
+ },
+ {
+  "id": "gould2026",
+  "authors": "T. Gould, A. C. Burgess, D. D. O'Regan, L. Kronik",
+  "year": 2026,
+  "title": "Planar counter-examples to the convexity conjecture of electronic structure theory: A step toward experimental realisation of a surprising phenomenon",
+  "journal": "arXiv",
+  "vol": "",
+  "pages": "",
+  "doi": "",
+  "arxiv": "2612.19320",
+  "url": "",
+  "short": "Gould et al. 2026",
+  "note": [
+   "预印本（2026 年 12 月）",
+   "Preprint (December 2026)"
+  ]
+ },
+ {
+  "id": "lauritsen2026",
+  "authors": "A. B. Lauritsen, M. Lewin, J. Oldenburg",
+  "year": 2026,
+  "title": "Time-dependent density functional theory with Coulomb interactions",
+  "journal": "Physical Review Letters",
+  "vol": "",
+  "pages": "",
+  "doi": "10.1103/6h4d-84ts",
+  "arxiv": "2609.08983",
+  "url": "",
+  "short": "Lauritsen et al. 2026",
+  "note": [
+   "2026 年 12 月在线发表，还没有卷号",
+   "Published online in December 2026; no volume number yet"
+  ]
+ },
+ {
+  "id": "liang2026",
+  "authors": "J. Liang, M. Head-Gordon",
+  "year": 2026,
+  "title": "COACH: Toward the performance limit of traditional hybrid density functionals for molecular chemistry",
+  "journal": "arXiv",
+  "vol": "",
+  "pages": "",
+  "doi": "",
+  "arxiv": "2603.23466",
+  "url": "",
+  "short": "Liang & Head-Gordon 2026",
+  "note": [
+   "预印本（2026 年 11 月更新到 v2）",
+   "Preprint (v2, updated November 2026)"
+  ]
  }
 ]

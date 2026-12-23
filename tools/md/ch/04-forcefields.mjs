@@ -33,7 +33,7 @@ export default {
   ],
   math: [
     [r`V_{\text{LJ}}(r) = 4\varepsilon\Big[\Big(\frac{\sigma}{r}\Big)^{12} - \Big(\frac{\sigma}{r}\Big)^{6}\Big], \qquad r_{\min} = 2^{1/6}\sigma`, ['Lennard-Jones 势和它的最低点。', 'The Lennard-Jones potential and its minimum.']],
-    [r`\frac{U_{\text{tail}}}{N} = \frac{8}{3}\pi\rho\varepsilon\sigma^3\Big[\frac{1}{3}\Big(\frac{\sigma}{r_c}\Big)^9 - \Big(\frac{\sigma}{r_c}\Big)^3\Big]`, ['三维 LJ 流体截断后的长程修正（g(r) 在 r_c 外取 1）。', 'Tail correction for a three-dimensional LJ fluid (g(r) = 1 beyond r_c).']],
+    [r`\frac{U_{\text{tail}}}{N} = \frac{8}{3}\pi\rho\varepsilon\sigma^3\Big[\frac{1}{3}\Big(\frac{\sigma}{r_c}\Big)^9 - \Big(\frac{\sigma}{r_c}\Big)^3\Big]`, ['三维 LJ 流体截断后的长程修正（$g(r)$ 在 $r_c$ 外取 1）。', 'Tail correction for a three-dimensional LJ fluid ($g(r) = 1$ beyond $r_c$).']],
     [r`\frac{1}{r} = \frac{\operatorname{erfc}(\alpha r)}{r} + \frac{\operatorname{erf}(\alpha r)}{r}`, ['Ewald 的拆分：前一项短程、在实空间算，后一项平滑、在倒空间算。', 'Ewald’s split: the first term is short-ranged and summed in real space, the second smooth and summed in reciprocal space.']],
     [r`V(\psi) = \sum_{n=0}^{5} C_n \cos^n\psi, \qquad \psi = \phi - 180^\circ`, ['Ryckaert–Bellemans 二面角势。', 'The Ryckaert–Bellemans dihedral potential.']],
     [r`E_{\text{Coul}} = 138.935\ \frac{q_i q_j}{\varepsilon_r\, r_{ij}/\text{nm}}\ \text{kJ/mol}`, ['分子模拟单位下的库仑能（电荷以 e 为单位）。', 'Coulomb energy in molecular-simulation units (charges in units of e).']],

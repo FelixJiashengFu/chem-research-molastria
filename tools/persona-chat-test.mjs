@@ -99,11 +99,14 @@ test('home-persona: 4 personas have bilingual copy, valid official rooms, and va
   }
   assert.ok(seenHrefs.has('spectra/index.html'), 'PERSONAS includes spectra/index.html');
   assert.ok(seenHrefs.has('lab/index.html'), 'PERSONAS includes lab/index.html');
-  assert.ok(seenHrefs.has('manual/index.html'), 'PERSONAS retains manual/index.html');
+  assert.ok(seenHrefs.has('chemistry/computational/index.html'), 'PERSONAS includes the seven computational-chemistry chapters');
   assert.ok(personaMod.byId('compchem').links.some((l) => l.href === 'spectra/index.html'), 'compchem links to spectra/index.html');
   assert.ok(personaMod.byId('mlai').links.some((l) => l.href === 'lab/index.html'), 'mlai links to lab/index.html');
   assert.ok(personaMod.byId('mlai').sections.includes('chemml'), 'mlai still highlights chemml in sections');
-  assert.ok(personaMod.byId('learner').links.some((l) => l.href === 'manual/index.html'), 'learner links to manual/index.html');
+  // The handbook explains databases and programs to researchers; a learner starts with chapters, halls and games, and the
+  // suggestion above these links is a guided route (tools/home-test.mjs checks that it exists).
+  assert.equal(personaMod.byId('learner').links[0].href, 'chemistry/computational/index.html', 'learners start with the computational chemistry hall');
+  assert.equal(personaMod.byId('learner').route.id, 'zero');
 });
 
 test('home index.html: persona router is inside #hero above the fold and buried .paths section is removed', () => {

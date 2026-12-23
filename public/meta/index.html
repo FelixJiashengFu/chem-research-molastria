@@ -105,7 +105,8 @@
     <div class="mx-split mx-gen">
       <div class="mx-card">
         <div class="mx-mol-in">
-          <div class="mx-art" id="u-art" aria-hidden="true"></div>
+          <!-- FEC 的结构图：RDKit 2025.03.4 画的，去掉了多余的属性；换别的分子时由 meta.js 重画 -->
+          <div class="mx-art" id="u-art" aria-hidden="true"><svg width="170" height="130" viewBox="0 0 170 130"><g fill="none" stroke-width="1.4"><path style="stroke:#000000" d="M124 77.4L109.5 72.7M125.6 72.5L111.1 67.8M112.1 70.8L107.7 57.5M81.3 37.9L66.8 37.9M66.8 37.9L56.2 70.8M56.2 70.8L41.8 75.5M56.2 70.8L67.3 78.9M100.9 78.9L112.1 70.8M111.8 70.1L112.1 70.8L111.5 71.2M67.6 37.9L66.8 37.9L66.3 39.6"/><path style="stroke:#FF0000" d="M138.5 82.1L124 77.4M140.1 77.2L125.6 72.5M107.7 57.5L103.4 44.2M95.8 37.9L81.3 37.9M67.3 78.9L78.5 87M89.7 87L100.9 78.9"/><path style="stroke:#33CCCC" d="M41.8 75.5L27.4 80.2"/></g><path fill="#FF0000" d="M140.4 81.5Q140.4 79.2 141.6 77.8Q142.7 76.5 144.9 76.5Q147.1 76.5 148.2 77.8Q149.4 79.2 149.4 81.5Q149.4 83.9 148.2 85.2Q147.1 86.6 144.9 86.6Q142.8 86.6 141.6 85.2Q140.4 83.9 140.4 81.5M144.9 85.5Q146.4 85.5 147.2 84.5Q148 83.5 148 81.5Q148 79.6 147.2 78.6Q146.4 77.6 144.9 77.6Q143.4 77.6 142.6 78.6Q141.8 79.6 141.8 81.5Q141.8 83.5 142.6 84.5Q143.4 85.5 144.9 85.5M96.9 38Q96.9 35.6 98.1 34.3Q99.2 33 101.4 33Q103.6 33 104.7 34.3Q105.9 35.6 105.9 38Q105.9 40.3 104.7 41.7Q103.5 43 101.4 43Q99.2 43 98.1 41.7Q96.9 40.4 96.9 38M101.4 41.9Q102.9 41.9 103.7 40.9Q104.5 39.9 104.5 38Q104.5 36.1 103.7 35.1Q102.9 34.1 101.4 34.1Q99.9 34.1 99.1 35.1Q98.3 36 98.3 38Q98.3 39.9 99.1 40.9Q99.9 41.9 101.4 41.9M79.6 91.1Q79.6 88.8 80.8 87.5Q81.9 86.2 84.1 86.2Q86.3 86.2 87.4 87.5Q88.6 88.8 88.6 91.1Q88.6 93.5 87.4 94.9Q86.3 96.2 84.1 96.2Q82 96.2 80.8 94.9Q79.6 93.5 79.6 91.1M84.1 95.1Q85.6 95.1 86.4 94.1Q87.2 93.1 87.2 91.1Q87.2 89.2 86.4 88.2Q85.6 87.3 84.1 87.3Q82.6 87.3 81.8 88.2Q81 89.2 81 91.1Q81 93.1 81.8 94.1Q82.6 95.1 84.1 95.1"/><path fill="#33CCCC" d="M20.4 76.6L26.2 76.6L26.2 77.7L21.7 77.7L21.7 80.7L25.7 80.7L25.7 81.8L21.7 81.8L21.7 86.4L20.4 86.4L20.4 76.6"/></svg></div>
           <div class="mx-fields">
             <label>SMILES<input type="text" id="u-smiles" value="O=C1OCC(F)O1" spellcheck="false" autocomplete="off"></label>
             <label>名称（用于文件名）<input type="text" id="u-name" value="FEC" spellcheck="false" autocomplete="off"></label>
@@ -132,7 +133,7 @@
         <label class="mx-checkbox" id="u-m-wrap"><input type="checkbox" id="u-m" checked> 再用 uma-m-1p1 在同一几何上算单点（AI 实验室用 S / M 的分歧判断结果是否可疑）</label>
         <ol class="mx-run">
           <li data-for="uma">安装：<code>pip install fairchem-core rdkit</code></li>
-          <li data-for="uma">申请模型访问： <a href="https://huggingface.co/facebook/UMA" target="_blank" rel="noopener">huggingface.co/facebook/UMA</a>，通过后运行 <code>huggingface-cli login</code></li>
+          <li data-for="uma">申请模型访问： <a href="https://huggingface.co/facebook/UMA" target="_blank" rel="noopener">huggingface.co/facebook/UMA</a>，通过后运行 <code>hf auth login</code></li>
           <li data-for="mace" hidden>在单独的环境里安装：<code>pip install mace-torch rdkit</code>（mace-torch 固定 e3nn 0.4.4，和 fairchem 装在一起会冲突）</li>
           <li data-for="mace" hidden>第一次运行会从 GitHub 下载 MACE-OFF23 模型，不用申请。它采用学术软件许可（ASL），仅限非商业用途。</li>
           <li>运行：<code id="u-cmd">python uma_FEC_ipea.py</code></li>
@@ -145,7 +146,7 @@
     </div>
     <div class="mx-local mx-online" id="u-models">
       <div class="mx-local-head"><h3>不想装环境：在线计算在“模型接口”页</h3>
-        <p>站长 GPU 上的 16 个机器学习势（UMA、OMol25 系列、MACE、ANI-2x、AIMNet2）可以免费在线计算：单点、优化、频率与热化学、构象搜索、二面角扫描、分子动力学、反应能、过渡态搜索与 NEB、IP / EA、自旋态能隙、键解离能、质子亲和能、极化率和红外 / 拉曼光谱。</p></div>
+        <p>站长 GPU 上的 16 个机器学习模型（UMA、OMol25 系列、MACE、ANI-2x、AIMNet2）可以免费在线计算：单点、优化、频率与热化学、构象搜索、二面角扫描、分子动力学、反应能、过渡态搜索与 NEB、IP / EA、自旋态能隙、键解离能、质子亲和能、极化率和红外 / 拉曼光谱。</p></div>
       <a class="button primary" href="../models/index.html">打开量子化学模型接口 <i class="ico-ext ico-right" aria-hidden="true"></i></a>
     </div>
     <p class="mx-desk-note" id="u-mace-note" hidden>MACE-OFF23 用它在 SPICE 数据上训练的力场独立复核 UMA 的结构：只覆盖中性、闭壳层、由 H C N O F P S Cl Br I 组成的分子，所以算不了离子，也就没有电离能和电子亲和能。桌面版的“在本机运行”只支持 UMA，MACE 请用上面的脚本。</p>
@@ -184,7 +185,7 @@
           <tr><td><code>omc</code></td><td>分子晶体</td><td>OMC25</td></tr>
         </tbody>
       </table></div>
-      <p class="muted small">来源：fairchem README 与 UMA 更新记录（2026-10）。uma-s-1p2p1-ft-d4rev 只有 <code>omol</code> 任务。默认推理模式 UMA Nitro 需要 Ampere 及更新的 NVIDIA GPU，其他设备会自动退回普通模式。</p>
+      <p class="muted small">来源：fairchem README 与 UMA 更新记录（2026-12-23 核对）。uma-s-1p2p1-ft-d4rev 只有 <code>omol</code> 任务。fairchem 2.27（2026-12-17）起没有默认的推理模式：每次调用都要指定一个，模式之间也不会自动退回。快的那种（UMA Nitro）一次只算一个固定的体系，而且只支持 GB300、GB200、H200、H100（SXM 和 NVL）和 A100；在 H100 PCIe、GH200、B200、A10、L4、L40S 和 RTX 一类显卡上请求它会直接报错。本页生成的脚本因此用通用的单体系模式，它在 fairchem 2.27 起叫 <code>single_point</code>，更早的版本叫 batch 或 default：全精度、不编译，Windows 上也能跑。</p>
     </details>
   </section>
 
@@ -226,7 +227,7 @@
       <article class="mx-item" data-kind="tool"><p class="mx-meta"><span class="mx-tag">工具与应用</span>2025</p><h3>FastCSP</h3><p>随机生成结构，再用 UMA 弛豫并计算自由能，加速分子晶体结构预测：几十张 GPU、几小时得到一个体系的结果。</p><p class="mx-links"><a href="https://arxiv.org/abs/2508.02641" target="_blank" rel="noopener">论文</a></p></article>
       <article class="mx-item" data-kind="tool"><p class="mx-meta"><span class="mx-tag">工具与应用</span>2022</p><h3>AdsorbML</h3><p>用机器学习势筛选吸附构型，吸附能计算提速约 2000 倍，准确率 87%。</p><p class="mx-links"><a href="https://arxiv.org/abs/2211.16486" target="_blank" rel="noopener">论文</a></p></article>
       <article class="mx-item" data-kind="tool"><p class="mx-meta"><span class="mx-tag">工具与应用</span>2024</p><h3>CatTSunami</h3><p>加速过渡态能量计算，枚举反应网络时提速约 1500 倍。</p><p class="mx-links"><a href="https://arxiv.org/abs/2405.02078" target="_blank" rel="noopener">论文</a></p></article>
-      <article class="mx-item" data-kind="tool"><p class="mx-meta"><span class="mx-tag">工具与应用</span>2026-09</p><h3>酶催化的量子精度模拟</h3><p>用机器学习势在量子化学精度上模拟酶催化反应，示例是 NDPK 催化 ATP 转为 ADP。</p><p class="mx-links"><a href="https://arxiv.org/abs/2609.09293" target="_blank" rel="noopener">论文</a></p></article>
+      <article class="mx-item" data-kind="tool"><p class="mx-meta"><span class="mx-tag">工具与应用</span>2026-09</p><h3>酶催化的量子精度模拟</h3><p>用在 OMol25 上训练的 eSEN 势模拟完整的酶和周围的水（最多 5.4 万个原子），不用另划量子区：算了分支酸变位酶、PETase 和 NDPK 三种酶的反应路径和自由能垒。分支酸变位酶的能垒算得 75 kJ/mol，实验值是 64 kJ/mol，差的这一截和训练所用泛函自己的误差相当。预印本，未经同行评议；配套的脚本 2026-12-19 并进了 fairchem。</p><p class="mx-links"><a href="https://arxiv.org/abs/2609.09293" target="_blank" rel="noopener">论文</a></p></article>
     </div>
     <p class="mx-empty" id="o-empty" hidden>没有匹配的资源，换个关键词试试。</p>
   </section>

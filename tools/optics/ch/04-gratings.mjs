@@ -36,7 +36,7 @@ export default {
   ],
   points: [
     [['主极大强度 ∝ N²，宽度 ∝ 1/N', 'Principal maxima: intensity ∝ N², width ∝ 1/N'], ['两个主极大之间有 N − 1 个零点、N − 2 个次极大；能量守恒，所以亮纹越亮就越窄。', 'Between principal maxima there are N − 1 zeros and N − 2 subsidiary maxima; energy is conserved, so the brighter the fringes the narrower.'], 'proved'],
-    [['光栅方程 d(sin θ_m − sin θ_i) = mλ', 'The grating equation d(sin θ_m − sin θ_i) = mλ'], ['只由周期决定方向；缝的形状只影响各级的亮度。', 'The period alone sets the directions; the shape of the slits only affects the brightness of the orders.'], 'proved'],
+    [['光栅方程 $d(\\sin\\theta_m - \\sin\\theta_i) = m\\lambda$', 'The grating equation $d(\\sin\\theta_m - \\sin\\theta_i) = m\\lambda$'], ['只由周期决定方向；缝的形状只影响各级的亮度。', 'The period alone sets the directions; the shape of the slits only affects the brightness of the orders.'], 'proved'],
     [['分辨本领 R = mN', 'Resolving power R = mN'], ['和缝距无关，只和级次与被照亮的缝数有关。分开钠双线在第一级要约 990 条缝。', 'Independent of the spacing; only the order and the number of illuminated slits matter. Separating the sodium doublet needs about 990 slits in first order.'], 'proved'],
     [['自由光谱范围 λ/m', 'Free spectral range λ/m'], ['级次越高，各级之间越容易重叠；中阶梯光栅用棱镜在另一个方向把各级分开。', 'The higher the order, the more easily orders overlap; echelle spectrometers separate them with a prism in the other direction.'], 'proved'],
     [['闪耀把能量集中到一级', 'Blazing concentrates energy into one order'], ['刻槽做成斜面，镜面反射方向对准设计的衍射级，效率可到 70–90 %。', 'Grooves shaped as facets aim specular reflection along the chosen order, with efficiencies of 70–90 %.'], 'tested'],

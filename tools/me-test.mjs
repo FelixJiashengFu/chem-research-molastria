@@ -44,7 +44,7 @@ test('record bumps today, maps unknown kinds to other, and prunes old days', () 
   assert.ok(!st.days['2025-01-01'], 'older than KEEP_DAYS is gone');
   // the copy in shared-nav.js keeps the same shape: run it in a sandbox and compare
   const src = readFileSync(new URL('../public/shared-nav.js', import.meta.url), 'utf8');
-  const start = src.indexOf('if (!window.MolAstriaActivity) {'), end = src.indexOf('\n  }\n', start) + 4;
+  const from = src.indexOf('if (!window.MolAstriaActivity) {'), start = src.lastIndexOf('const p2 =', from), end = src.indexOf('\n  }\n', from) + 4; // p2 and dk (the day key) sit just above it
   const store = new Map([['molastria-me', JSON.stringify({ v: 1, days: { '2020-01-01': { n: 1, k: {} } }, goal: 5 })]]);
   const win = { dispatchEvent() {} };
   vm.runInNewContext(src.slice(start, end), { window: win, localStorage: { getItem: (k) => store.get(k) ?? null, setItem: (k, v) => store.set(k, v) }, CustomEvent: class { constructor(t, o) { this.type = t; this.detail = o.detail; } }, JSON, Math, Number, String, Date, Object, Array });
@@ -125,6 +125,15 @@ test('summary pulls each area together and nextSteps suggests at most three thin
   const empty = M.summary({}, NOW);
   assert.equal(empty.pet, null);
   assert.deepEqual(M.nextSteps(empty, null).map((n) => n.id), ['qp', 'play']);
+  const half = [{ href: 'dft/index.html#c-ladder', title: ['交换关联泛函', 'Functionals'], section: ['密度泛函理论', 'DFT'], read: 1, total: 10 }];
+  const first = M.nextSteps(empty, null, half)[0];
+  assert.deepEqual([first.id, first.href], ['read', '../dft/index.html#c-ladder'], 'a half-read section comes before anything new');
+  assert.match(first.zh, /接着读：密度泛函理论 1\/10 · 交换关联泛函/);
+  assert.equal(M.nextSteps(empty, null, [half[0], half[0], half[0]]).filter((n) => n.id === 'read').length, 2, 'at most two, so other suggestions still show');
+  // 读过章节、还没用过复习卡片：第三条告诉他要点已经是卡片了；用过以后只在有到期的卡时提醒
+  const cards = M.nextSteps(empty, null, [half[0], half[0]], 7).at(-1);
+  assert.deepEqual([cards.id, cards.href], ['cards', '../review/index.html']); assert.match(cards.zh, /7 章/); assert.match(cards.en, /7 chapters/);
+  assert.ok(!M.nextSteps(s, null, half, 7).some((n) => n.id === 'cards'));
 });
 
 test('TOTALS and GAMES match the data files and the playground page', () => {
@@ -144,6 +153,29 @@ test('TOTALS and GAMES match the data files and the playground page', () => {
 test('molastria-me is in the cloud-sync list', () => {
   const S = require('../public/sync/sync-core.js');
   assert.ok(S.KEYS.some((k) => k.key === M.KEY && k.pages.includes('/me/')));
+});
+
+test('chapters read on another device show up: the section, its bar and the next chapter first, and again when sync brings more', () => {
+  const file = (f) => readFileSync(new URL(`../public/${f}`, import.meta.url), 'utf8');
+  const store = new Map([['molastria-read', JSON.stringify({ v: 1, s: { dft: { done: ['why', 'hk', 'ks'], open: { ks: 1766480000000 } } } })], ['molastria-optics', JSON.stringify({ seen: ['waves'], last: 'waves', at: 5 })]]);
+  const box = { hidden: true }, els = {}, on = {};
+  const el = (id) => (els[id] ||= { id, innerHTML: '', clientWidth: 700, dataset: {}, setAttribute() {}, addEventListener() {}, closest: () => box });
+  const window = { addEventListener() {} };
+  const ctx = vm.createContext({ window, document: { documentElement: { lang: 'zh-CN' }, getElementById: el, querySelectorAll: () => [], addEventListener: (type, fn) => { on[type] = fn; } },
+    localStorage: { getItem: (k) => store.get(k) ?? null, setItem: (k, v) => store.set(k, v) }, setTimeout, clearTimeout });
+  for (const f of ['start/start-core.js', 'start/start-chapters.js', 'me/me-core.js', 'me/me.js']) vm.runInContext(file(f), ctx);
+  assert.equal(box.hidden, false);
+  assert.match(els['me-reading'].innerHTML, /密度泛函理论[\s\S]*3 \/ 10[\s\S]*dft\/index\.html#c-ladder[\s\S]*光学/);
+  assert.match(els['me-next'].innerHTML, /^<a class="me-next-item" href="\.\.\/dft\/index\.html#c-ladder"><span>接着读：密度泛函理论 3\/10/);
+  // 拆回了密度泛函理论自己的存档，本机读过的光学也收进了合并记录
+  assert.deepEqual(JSON.parse(store.get('molastria-dft')), { seen: ['why', 'hk', 'ks'], last: 'ks', at: 1766480000000 });
+  assert.deepEqual(JSON.parse(store.get('molastria-read')).s.optics, { done: ['waves'], open: { waves: 5 } });
+  const more = JSON.parse(store.get('molastria-read')); more.s.dft.done.push('ladder'); more.s.dft.open = { ladder: 1766480000001 };
+  store.set('molastria-read', JSON.stringify(more));
+  on['molastria:sync']({ detail: { state: 'syncing' } });
+  assert.match(els['me-reading'].innerHTML, /3 \/ 10/);
+  on['molastria:sync']({ detail: { state: 'ok' } });
+  assert.match(els['me-reading'].innerHTML, /4 \/ 10[\s\S]*#c-errors/);
 });
 
 test('public/me/me.js localizes #me-top and #me-goal aria-labels in English mode and keeps Chinese in zh mode', () => {
@@ -170,6 +202,7 @@ test('public/me/me.js localizes #me-top and #me-goal aria-labels in English mode
     });
     const document = {
       documentElement: { lang },
+      addEventListener() {},
       getElementById: (id) => els[id] ?? null,
       querySelectorAll: (sel) => (sel === '#me-goal button' ? goalBtns : []),
     };

@@ -29,7 +29,7 @@
   background-image:radial-gradient(circle at 1px 1px,#94bdde1f 1px,transparent 1.2px); background-size:24px 24px;
 }
 #dp-chair canvas { display: block; width:100%; padding:0; margin:0; border:0; max-width:none; border-radius:0; background:none; }
-#dp-chair [data-dp="view"] { position:absolute; inset:0; height:100%; cursor:grab; touch-action:none; outline-offset:-4px; }
+#dp-chair [data-dp="view"] { position:absolute; inset:0; height:100%; cursor:grab; touch-action:pan-y; outline-offset:-4px; }
 #dp-chair [data-dp="view"]:active { cursor:grabbing; }
 #dp-chair .dp-key, #dp-chair .dp-viewbuttons { position:absolute; display:flex; align-items:center; gap:12px; top:16px; }
 #dp-chair .dp-key { left:20px; font-size:13px; pointer-events:none; }

@@ -16,7 +16,7 @@ function collectHtml(dir, out = []) {
   for (const entry of readdirSync(dir, { withFileTypes: true })) {
     const full = join(dir, entry.name);
     if (entry.isDirectory()) collectHtml(full, out);
-    else if (entry.name.endsWith('.html')) out.push(full);
+    else if (entry.name.endsWith('.html') && !entry.name.startsWith('._')) out.push(full); // ._*.html: macOS metadata on external disks
   }
   return out;
 }

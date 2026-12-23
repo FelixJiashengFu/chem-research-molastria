@@ -47,7 +47,7 @@
   <header class="cd-mast">
     <p class="cd-eyebrow">MOLASTRIA · CODE DESK</p>
     <h1>开源代码台<span lang="en" translate="no">Code Desk</span></h1>
-    <p class="cd-lead">计算化学的开源代码，从“找到”到“跑起来”：给一个分子写好各个程序的输入，读懂算完的输出，查清一个软件能不能放心用，再到全世界的公开代码里找实现。全部在你的浏览器里完成，输入的分子和输出不会上传。</p>
+    <p class="cd-lead">计算化学的开源代码，从“找到”到“跑起来”：给一个分子写好各个程序的输入，读懂算完的输出，查清一个软件能不能放心用，再到全世界的公开代码里找实现。读写都在你的浏览器里完成；只有查名字、搜 PubChem 和在线计算时，才会把那个分子发出去。</p>
   </header>
 
   <nav class="cd-tabs" role="tablist" aria-label="开源代码台的七个工具">
@@ -74,20 +74,22 @@
         </div>
         <p class="cd-import" id="in-import" role="status" hidden></p>
         <div class="cd-smiles">
-          <label class="cd-field" for="in-smiles">从 SMILES 生成三维坐标</label>
+          <label class="cd-field" for="in-smiles">从名字、SMILES 或 CAS 号生成三维坐标</label>
           <div class="cd-smi-row">
-            <input id="in-smiles" type="text" spellcheck="false" autocomplete="off" autocapitalize="off" translate="no" placeholder="CC(=O)Oc1ccccc1C(=O)O" aria-describedby="in-smiles-help">
+            <input id="in-smiles" type="text" spellcheck="false" autocomplete="off" autocapitalize="off" translate="no" placeholder="咖啡因、58-08-2 或 CCO" aria-describedby="in-smiles-help">
             <button type="button" class="cd-btn primary" id="in-embed">生成</button>
             <button type="button" class="cd-btn" id="in-embed-stop" hidden>停止</button>
           </div>
-          <p class="cd-small" id="in-smiles-help">在你的浏览器里搭几个构象、补齐氢，用 MMFF94 力场各自优化，按力场能量排好，填进下面的坐标框。第一次要从 jsDelivr 下载约 2.5 MB 的 OpenChemLib。力场结构只是起点，正式计算前请先用 xTB 或 DFT 优化。</p>
+          <p class="cd-small" id="in-smiles-help">在你的浏览器里搭几个构象，用 MMFF94 力场优化后填进下面的坐标框（第一次要下载约 2.5 MB）。力场结构只是起点，正式计算前请先用 xTB 或 DFT 优化。站内名单里没有的名字会去 PubChem 和 Wikidata 查。</p>
           <p class="cd-status" id="in-embed-status" role="status" aria-live="polite"></p>
+          <div class="cd-samples cd-picks" id="in-embed-picks" hidden></div>
           <ul class="cd-notes" id="in-embed-notes"></ul>
         </div>
         <label class="cd-field">XYZ 坐标（单位 Å；可以带原子数和注释两行，也可以只有“元素 x y z”）
           <textarea id="in-xyz" rows="8" spellcheck="false" autocomplete="off"></textarea>
         </label>
         <p class="cd-status" id="in-status" role="status" aria-live="polite"></p>
+        <div class="cd-samples cd-picks" id="in-offer" hidden></div>
         <div class="cd-row" id="in-frame-row" hidden>
           <label class="cd-grow">用哪一帧（多帧的 XYZ：几个构象、几个自旋态或者反应里的几个分子）<select id="in-frame" translate="no"></select></label>
         </div>
@@ -123,6 +125,7 @@
         </div>
         <pre class="cd-code" id="in-code" tabindex="0" role="region" aria-label="生成的输入"></pre>
         <p class="cd-run" id="in-run-row"><span>运行：</span><code id="in-run"></code></p>
+        <p class="cd-online"><button type="button" class="cd-btn" id="in-online">在线计算 <i class="ico-ext ico-right" aria-hidden="true"></i></button><span>没装这些程序？用 xTB 或机器学习势在线算这个分子。</span></p>
         <ul class="cd-notes" id="in-notes"></ul>
         <p class="cd-small" id="in-about"></p>
         </div>
@@ -132,7 +135,6 @@
 
   <!-- 读输出 -->
   <section class="cd-panel" id="p-output" role="tabpanel" aria-labelledby="t-output" hidden>
-    <section id="ensemble" translate="no"></section>
     <div class="cd-grid">
       <div class="cd-box">
         <h2 class="cd-h2">程序输出</h2>
@@ -161,6 +163,7 @@
       </div>
     </div>
     <p class="cd-small">思路借鉴开源的 <a href="https://cclib.github.io/" target="_blank" rel="noopener noreferrer">cclib <i class="ico-ext" aria-hidden="true"></i></a>（BSD-3，Python 库，能读十几种程序），这里的读法是为网页另写的、只取最常用的几项；每一步的结构和 SCF 能量对照 cclib 读同一批真实输出的结果核对过。要做批量分析，请直接用 cclib。NWChem（7.2.2）和 CP2K（2026.2）的读法用本页生成的输入真跑出来的输出核对过，Q-Chem 的用 cclib 收的 Q-Chem 5.4 和 6.0 真实输出核对。CP2K 默认输出里没有 HOMO–LUMO 能隙，这一项不读。</p>
+    <section id="ensemble" translate="no"></section>
   </section>
 
   <!-- 化学信息学 -->
@@ -168,12 +171,12 @@
     <div class="cd-grid">
       <div class="cd-box">
         <h2 class="cd-h2">分子列表</h2>
-        <p class="cd-p">一行一个分子：先写 SMILES，空一格再写名字（可以不写）。最多 200 个，在你的浏览器里用 RDKit 算，不上传。</p>
+        <p class="cd-p">一行一个分子：SMILES（空一格可以再写名字），或者只写名字、CAS 号。最多 200 个，在你的浏览器里用 RDKit 算；站内名单里没有的名字会去 PubChem 和 Wikidata 查。</p>
         <label class="cd-field" for="ci-list">分子列表
           <textarea id="ci-list" rows="8" spellcheck="false" autocomplete="off" translate="no" placeholder="CC(=O)Oc1ccccc1C(=O)O aspirin"></textarea>
         </label>
         <div class="cd-smi-row ci-add">
-          <input id="ci-one" type="text" spellcheck="false" autocomplete="off" autocapitalize="off" translate="no" placeholder="画一个或写一个 SMILES" aria-label="加一个分子">
+          <input id="ci-one" type="text" spellcheck="false" autocomplete="off" autocapitalize="off" translate="no" placeholder="名字、SMILES 或 CAS 号" aria-label="加一个分子：名字、SMILES 或 CAS 号">
           <button type="button" class="cd-btn" id="ci-add">加到列表</button>
         </div>
         <div class="cd-row">
@@ -186,7 +189,7 @@
           <label>常用<select id="ci-smarts-pick"><option value="">选一个</option></select></label>
         </div>
         <div class="cd-row">
-          <label class="cd-grow">相似度的参照分子（SMILES）<input id="ci-ref" type="text" spellcheck="false" autocomplete="off" translate="no" placeholder="OC(=O)c1ccccc1O"></label>
+          <label class="cd-grow">相似度的参照分子（名字、SMILES 或 CAS 号）<input id="ci-ref" type="text" spellcheck="false" autocomplete="off" translate="no" placeholder="OC(=O)c1ccccc1O"></label>
         </div>
         <p class="cd-status" id="ci-status" role="status" aria-live="polite"></p>
         <p class="cd-small">描述符、子结构匹配和 Morgan 指纹（半径 2，2048 位）都由 <a href="https://github.com/rdkit/rdkit-js" target="_blank" rel="noopener noreferrer">RDKit.js <i class="ico-ext" aria-hidden="true"></i></a>（BSD-3）在浏览器里算，第一次要从 jsDelivr 下载约 7 MB。cLogP 是 Crippen 的原子贡献法估算，不是实验值。</p>
@@ -214,9 +217,9 @@
     </div>
     <div class="cd-box" id="ss-box">
       <h2 class="cd-h2">按结构搜 PubChem</h2>
-      <p class="cd-p">画一个结构或写一个 SMILES，在 PubChem 的一亿多个化合物里找相似的、含有这个子结构的，或者就是它本身。浏览器直接问 PubChem，不经过本站；本站只把结果整理成表，再用 RDKit 算一遍相似度。</p>
+      <p class="cd-p">画一个结构，或者写名字、SMILES 或 CAS 号，在 PubChem 的一亿多个化合物里找相似的、含有这个子结构的，或者就是它本身。浏览器直接问 PubChem，不经过本站；本站只把结果整理成表，再用 RDKit 算一遍相似度。</p>
       <form class="cd-row cd-ask" id="ss-form">
-        <label class="cd-grow">结构（SMILES）<input id="ss-q" type="text" value="CC(=O)Oc1ccccc1C(=O)O" spellcheck="false" autocomplete="off" autocapitalize="off" translate="no"></label>
+        <label class="cd-grow">结构（名字、SMILES 或 CAS 号）<input id="ss-q" type="text" value="CC(=O)Oc1ccccc1C(=O)O" spellcheck="false" autocomplete="off" autocapitalize="off" translate="no"></label>
         <label>方式<select id="ss-mode"><option value="similarity">相似结构</option><option value="substructure">含有这个子结构</option><option value="identity">同一个化合物</option></select></label>
         <label id="ss-th-l">相似度下限（%）<input id="ss-th" type="number" min="70" max="100" step="1" value="90" inputmode="numeric"></label>
         <button type="submit" class="cd-btn primary" id="ss-go">搜索</button>

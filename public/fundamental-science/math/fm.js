@@ -191,17 +191,20 @@
         <div><h4>${L('视频与在线课程', 'Videos & online courses')}</h4>${s.videos.length ? `<ul class="fm-cards">${s.videos.map((id) => videoCard(V[id])).join('')}</ul>` : `<p class="muted">${L('这一门没有我们核对过、值得推荐的完整视频课；建议直接读上面的书，Landsman 的书免费开放。', 'We found no complete video course for this subject that we could verify and recommend; read the books above directly. Landsman\'s book is open access.')}</p>`}</div></div>
     </article>`).join('');
   const side = $('#fm-side');
+  // 窄屏上列表叠在正文上面：滚到打开的那一章，不然看不出换了。点开一章算一步，后退能回来
+  const stacked = matchMedia('(max-width: 980px)'), spot = (id) => (stacked.matches ? $(`#m-${id}`) : $('#fm-subjects'));
+  const step = (id) => { if (location.hash !== `#m-${id}`) history.pushState(null, '', `#m-${id}`); };
   const selectSubject = (id, { scroll = false } = {}) => {
     if (!S[id]) return false;
     for (const p of document.querySelectorAll('.fm-panel')) p.hidden = p.id !== `m-${id}`;
     for (const b of side.querySelectorAll('.fm-side-b')) b.setAttribute('aria-current', String(b.dataset.sub === id));
-    if (scroll) $('#fm-subjects').scrollIntoView({ behavior: matchMedia('(prefers-reduced-motion: reduce)').matches ? 'auto' : 'smooth', block: 'start' });
+    if (scroll) spot(id).scrollIntoView({ behavior: matchMedia('(prefers-reduced-motion: reduce)').matches ? 'auto' : 'smooth', block: 'start' });
     return true;
   };
-  side.addEventListener('click', (e) => { const b = e.target.closest('.fm-side-b'); if (!b) return; selectSubject(b.dataset.sub); history.replaceState(null, '', `#m-${b.dataset.sub}`); });
+  side.addEventListener('click', (e) => { const b = e.target.closest('.fm-side-b'); if (!b) return; selectSubject(b.dataset.sub, { scroll: stacked.matches }); step(b.dataset.sub); });
   document.addEventListener('click', (e) => {
     const a = e.target.closest('a[data-open]'); if (!a) return;
-    e.preventDefault(); selectSubject(a.dataset.open, { scroll: true }); history.replaceState(null, '', `#m-${a.dataset.open}`);
+    e.preventDefault(); selectSubject(a.dataset.open, { scroll: true }); step(a.dataset.open);
   });
   document.addEventListener('click', (e) => {
     const b = e.target.closest('.fm-copy'); if (!b) return;
@@ -439,7 +442,7 @@
     <nav class="fs-foot-links" aria-label="${L('相关栏目', 'Related sections')}"><ul><li><a href="../index.html">${L('返回进一步基础科学发现', 'Back to Advancing Fundamental Science')}</a></li><li><a href="../index.html#fs-lab">${L('交互式理论实验室', 'Interactive theory lab')}</a></li><li><a href="../../qchem/index.html#lab">${L('浏览器里的量子化学计算器', 'Quantum chemistry calculator in the browser')}</a></li><li><a href="#fm-h1">${L('回到顶部', 'Back to top')} <i class="ico-ext ico-up" aria-hidden="true"></i></a></li></ul></nav>`;
 
   // ── 地址 ──────────────────────────────────────────────────────────────
-  const fromHash = () => { const h = location.hash.slice(1); if (h.startsWith('m-') && selectSubject(h.slice(2))) setTimeout(() => $('#fm-subjects').scrollIntoView({ block: 'start' }), 60); };
+  const fromHash = () => { const h = location.hash.slice(1); if (h.startsWith('m-') && selectSubject(h.slice(2))) setTimeout(() => spot(h.slice(2)).scrollIntoView({ block: 'start' }), 60); else if (!h) selectSubject(D.subjects[0].id); };
   window.addEventListener('hashchange', fromHash);
   selectSubject(D.subjects[0].id);
   fromHash();

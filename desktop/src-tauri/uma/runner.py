@@ -218,13 +218,23 @@ def run(params):
 
 
 def uma_settings():
-    """fairchem's default settings compile the model with torch.compile, which needs Triton. Windows has no Triton,
-    so there UMA runs the full-precision path without compilation ("batch"), slower but exact."""
+    """The fairchem preset to load UMA with. The default one may compile the model with torch.compile, which needs
+    Triton; Windows has none, so there UMA runs the full-precision path without compilation, slower but exact. The
+    names depend on the release: "batch" from 2.22 on, "single_point" from 2.27 on, which has no default any more."""
+    names = ()
+    for module in ("fairchem.core.units.mlip_unit.api.inference", "fairchem.core.units.mlip_unit.inference"):
+        try:
+            names = tuple(__import__(module, fromlist=["NAME_TO_INFERENCE_SETTING"]).NAME_TO_INFERENCE_SETTING)
+            break
+        except (ImportError, AttributeError):
+            continue
     try:
         import triton  # noqa: F401
-        return "default"
+        if not names or "default" in names:
+            return "default"
     except ImportError:
-        return "batch"
+        pass
+    return next((name for name in ("single_point", "batch", "default") if name in names), "batch")
 
 
 def main():

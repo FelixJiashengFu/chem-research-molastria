@@ -250,7 +250,7 @@
     const L = [];
     L.push(`# Phonons with phonopy (BSD-3-Clause), spglib (BSD-3-Clause) and seekpath (MIT); forces from ${uma ? `${e.model} (fairchem, task "omat")` : "ASE's EMT"}.`);
     L.push(`# The same steps as the MolAstria online job: spglib standard cell -> ${s.relax ? 'relax (cell + positions, symmetry kept) -> ' : ''}finite displacements -> band, DOS, thermal properties.`);
-    L.push(`# pip install phonopy spglib seekpath ase${uma ? ' fairchem-core   (UMA: accept the licence on Hugging Face, then huggingface-cli login)' : ''}`);
+    L.push(`# pip install phonopy spglib seekpath ase${uma ? ' fairchem-core   (UMA: accept the licence on Hugging Face, then hf auth login)' : ''}`);
     L.push('import io', '', 'import numpy as np', 'import spglib', 'from ase import Atoms', 'from ase.build import bulk', 'from ase.constraints import FixSymmetry',
       'from ase.filters import FrechetCellFilter', 'from ase.io import read', 'from ase.optimize import BFGS', 'from phonopy import Phonopy', 'from phonopy.structure.atoms import PhonopyAtoms', '');
     L.push(`SUPERCELL = [${s.supercell.join(', ')}]  # multiplies the standardised conventional cell`);
@@ -260,13 +260,23 @@
     L.push('');
     if (uma) L.push('from fairchem.core import FAIRChemCalculator, pretrained_mlip', '', '',
       'def uma_settings():',
-      '    """fairchem\'s default settings compile the model with torch.compile, which needs Triton. Windows has no Triton,',
-      '    so there UMA runs the full-precision path without compilation ("batch"), slower but exact."""',
+      '    """The fairchem preset to load UMA with. The default one may compile the model with torch.compile, which needs',
+      '    Triton; Windows has none, so there UMA runs the full-precision path without compilation, slower but exact. The',
+      '    names depend on the release: "batch" from 2.22 on, "single_point" from 2.27 on, which has no default any more."""',
+      '    names = ()',
+      '    for module in ("fairchem.core.units.mlip_unit.api.inference", "fairchem.core.units.mlip_unit.inference"):',
+      '        try:',
+      '            names = tuple(__import__(module, fromlist=["NAME_TO_INFERENCE_SETTING"]).NAME_TO_INFERENCE_SETTING)',
+      '            break',
+      '        except (ImportError, AttributeError):',
+      '            continue',
       '    try:',
       '        import triton  # noqa: F401',
-      '        return "default"',
+      '        if not names or "default" in names:',
+      '            return "default"',
       '    except ImportError:',
-      '        return "batch"',
+      '        pass',
+      '    return next((name for name in ("single_point", "batch", "default") if name in names), "batch")',
       '', '',
       `calc = FAIRChemCalculator(pretrained_mlip.get_predict_unit(${JSON.stringify(e.model)}, device="cuda", inference_settings=uma_settings()), task_name="omat")  # device="cpu" without a GPU`);
     else L.push('from ase.calculators.emt import EMT', '', 'calc = EMT()');

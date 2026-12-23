@@ -26,28 +26,24 @@
     : T('Mol* 没能载入（需要联网访问 cdn.jsdelivr.net）。可以先下载 .pdb 用本机软件打开。', 'Mol* did not load (it needs cdn.jsdelivr.net). You can download the .pdb and open it in a program on your computer.'));
 
   // ── 载入 ────────────────────────────────────────────────────────────────
-  let loading = null;
+  let base = C.BASE; // 实际给了程序的那一站，主题样式从同一站取（见 cdn-load.js）
   function themeLink() {
     let link = document.getElementById('molastria-molstar-css');
-    const href = C.css(dark());
+    const href = C.css(dark()).replace(C.BASE, base);
     if (!link) { link = document.createElement('link'); link.id = 'molastria-molstar-css'; link.rel = 'stylesheet'; link.crossOrigin = 'anonymous'; document.head.append(link); }
-    if (link.getAttribute('href') !== href) link.href = href;
+    if (link.getAttribute('href') !== href) { link.integrity = root.MolAstriaCDN.sri?.(href) || ''; link.href = href; }
     return link;
   }
   /** 载入 Mol*（只载一次）。 */
-  function load() {
-    if (root.molstar?.Viewer) { themeLink(); return Promise.resolve(root.molstar); }
-    if (loading) return loading;
-    if (navigator.onLine === false) return Promise.reject(new Error(offlineMsg()));
+  async function load() {
+    if (root.molstar?.Viewer) { themeLink(); return root.molstar; }
+    if (navigator.onLine === false) throw new Error(offlineMsg());
     themeLink();
-    loading = new Promise((resolve, reject) => {
-      const s = document.createElement('script');
-      s.src = C.SRC; s.async = true; s.crossOrigin = 'anonymous';
-      s.onload = () => (root.molstar?.Viewer ? resolve(root.molstar) : reject(new Error(T('Mol* 载入后不可用', 'Mol* loaded but is not usable'))));
-      s.onerror = () => { loading = null; s.remove(); reject(new Error(offlineMsg())); };
-      document.head.append(s);
-    });
-    return loading;
+    try {
+      base = (await root.MolAstriaCDN.pick(C.SRC)).replace(/[^/]+$/, '');
+      themeLink();
+      return await root.MolAstriaCDN.script(C.SRC, { ready: () => root.molstar?.Viewer && root.molstar });
+    } catch { throw new Error(offlineMsg()); }
   }
   const webgl = () => { try { const c = document.createElement('canvas'); return !!(c.getContext('webgl2') || c.getContext('webgl')); } catch { return false; } };
 

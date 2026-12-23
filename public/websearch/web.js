@@ -1,6 +1,8 @@
 /* 联网搜索的界面：搜索框停下来约 0.7 秒后，从访客自己的浏览器去问 OpenAlex、Wikipedia、PubChem、GitHub，
    把结果按和查询的匹配程度排在一起，画在站内结果上面的“网上最匹配”一块里；资源库已收录的标出来并能打开站内详情。
    纯逻辑在 web-core.js。开关存 molastria-web-search（'off' 是关）。没有托管服务、不要 key、不计 AI 额度。
+   PubChem 认得查询是哪个化合物时，放进 MolAstriaWebSearch.compound 并发一个 molastria:compound 事件，
+   站内结果那一块（search/site-results.js）拿去画“打开这个分子”，不用再问一次。
    Public API: MolAstriaWebSearch.mount(box, {catalog, detail}) → {update(query, catalogCount)} */
 (() => {
   'use strict';
@@ -47,7 +49,8 @@
         if (alt) return ask('crossref', alt);
         return;
       }
-      if (source === 'pubchem' && r.status === 404) { delete status.pubchem; onUpdate(results, status); return; } // not a compound name: say nothing
+      // Not a compound name, or a structure PubChem cannot read (400): say nothing.
+      if (source === 'pubchem' && (r.status === 404 || (r.status === 400 && plan.structure))) { delete status.pubchem; onUpdate(results, status, plan); return; }
       status[source] = r.json ? 'ok' : r.status === 403 || r.status === 429 ? 'busy' : 'fail';
       if (r.json) {
         results.push(...W.parse(source, r.json));
@@ -60,7 +63,7 @@
     };
     const askWeb = async () => {
       const acct = account();
-      if (!acct || webOff) return;
+      if (!acct || webOff || plan.structure) return;
       status.web = 'wait';
       let r;
       try {
@@ -75,11 +78,16 @@
     };
     const first = W.urls(plan, { openalexFailed: openalexOut });
     const wait = Object.fromEntries(first.map(([s]) => [s, 'wait']));
-    if (account() && !webOff) wait.web = 'wait';
+    if (account() && !webOff && !plan.structure) wait.web = 'wait';
     onUpdate(results, wait, plan);
     await Promise.all([...first.map(([s, u]) => ask(s, u)), askWeb()]);
     return { results, status, plan };
   }
+
+  const WHO = '查询词由你的浏览器直接发给 OpenAlex、Wikipedia、PubChem 和 GitHub，不经过本站服务器，也不计 AI 额度。外部结果按和查询的匹配程度排序，没有经过本站核对。';
+  const WHO_SHAPE = '你输入的是一个分子的结构或编号，所以只问了 PubChem，没有拿去搜论文。请求由你的浏览器直接发出，不经过本站服务器。';
+  /** 拿什么去问的 PubChem，也就拿什么去开分子页：原样的查询；中文经维基换来的英文名、“aspirin 红外”里的 aspirin 用改写过的。 */
+  const asked = (plan) => (plan.structure || plan.compound.toLowerCase() === plan.raw.toLowerCase() ? plan.raw : plan.compound);
 
   function mount(box, { catalog = [], detail = null } = {}) {
     let index = null, indexedCatalog = null;
@@ -91,7 +99,7 @@
       }
       return index;
     };
-    box.innerHTML = `<div class="wr-head"><h3 id="wr-h"><span class="wr-dot" aria-hidden="true"></span>网上最匹配</h3><p class="wr-status" role="status" aria-live="polite"></p><label class="wr-toggle"><input type="checkbox"> 联网搜索</label></div><ol class="wr-list"></ol><div class="wr-foot"><button type="button" class="wr-more button" hidden></button><p class="wr-links"></p><p class="wr-note">查询词由你的浏览器直接发给 OpenAlex、Wikipedia、PubChem 和 GitHub，不经过本站服务器，也不计 AI 额度。外部结果按和查询的匹配程度排序，没有经过本站核对。<span class="wr-pro"></span></p></div>`;
+    box.innerHTML = `<div class="wr-head"><h3 id="wr-h"><span class="wr-dot" aria-hidden="true"></span>网上最匹配</h3><p class="wr-status" role="status" aria-live="polite"></p><label class="wr-toggle"><input type="checkbox"> 联网搜索</label></div><ol class="wr-list"></ol><div class="wr-foot"><button type="button" class="wr-more button" hidden></button><p class="wr-links"></p><p class="wr-note"><span class="wr-who">${WHO}</span><span class="wr-pro"></span></p></div>`;
     box.setAttribute('aria-labelledby', 'wr-h');
     const $ = (s) => box.querySelector(s);
     const toggle = $('.wr-toggle input');
@@ -99,7 +107,7 @@
     proNote();
     document.addEventListener('molastria:account', proNote);
     toggle.checked = enabled();
-    let ctl = null, timer = 0, current = '', shown = 0, full = false, last = { list: [], status: {}, plan: null };
+    let ctl = null, timer = 0, current = '', shown = 0, full = false, last = { list: [], status: {}, plan: null }, whoShape = false;
 
     // Each piece of the status line is its own element, so i18n.js can translate it as one string.
     const statusParts = (st) => {
@@ -107,18 +115,26 @@
       return Object.values(st).includes('wait') ? ['正在联网搜索…', ...parts] : parts;
     };
     function draw() {
-      const { list, status, plan } = last;
+      const { list, status, plan } = last, shape = plan?.structure;
       const limit = full ? list.length : shown;
-      $('.wr-list').innerHTML = list.slice(0, limit).map((r) => `<li class="wr-item"><span class="wr-kind">${esc(r.kind)}</span><div class="wr-main"><a class="wr-title" translate="no" href="${esc(safe(r.url))}" target="_blank" rel="noopener noreferrer">${esc(r.title)} <i class="ico-ext" aria-hidden="true"></i></a>${r.snippet ? `<p class="wr-snippet" translate="no">${esc(r.snippet)}</p>` : ''}<p class="wr-meta"><span class="wr-src">${esc(W.SOURCES[r.source]?.name || r.source)}</span>${r.meta ? `<span>${esc(r.meta)}</span>` : ''}${r.catalog ? `<button type="button" class="wr-in" data-detail="${esc(r.catalog.id)}">资源库已收录</button>` : ''}</p></div></li>`).join('');
+      $('.wr-list').innerHTML = list.slice(0, limit).map((r) => `<li class="wr-item"><span class="wr-kind">${esc(r.kind)}</span><div class="wr-main"><a class="wr-title" translate="no" href="${esc(safe(r.url))}" target="_blank" rel="noopener noreferrer">${esc(r.title)} <i class="ico-ext" aria-hidden="true"></i></a>${r.snippet ? `<p class="wr-snippet" translate="no">${esc(r.snippet)}</p>` : ''}<p class="wr-meta"><span class="wr-src">${esc(W.SOURCES[r.source]?.name || r.source)}</span>${r.meta ? `<span>${esc(r.meta)}</span>` : ''}${r.smiles ? `<a class="wr-here" href="${esc(W.here(asked(plan)))}">打开这个分子 <i class="ico-ext ico-right" aria-hidden="true"></i></a>` : ''}${r.catalog ? `<button type="button" class="wr-in" data-detail="${esc(r.catalog.id)}">资源库已收录</button>` : ''}</p></div></li>`).join('');
       const waiting = Object.values(status).includes('wait');
       const done = !waiting;
-      const parts = [...(list.length ? [`共 ${list.length} 条`] : done ? ['网上也没有找到匹配的资源'] : []), ...statusParts(status)];
+      const parts = [...(list.length ? [list.length === 1 ? '共 1 条' : `共 ${list.length} 条`] : done ? [shape ? 'PubChem 没有收录这个分子' : '网上也没有找到匹配的资源'] : []), ...statusParts(status)];
       $('.wr-status').innerHTML = parts.map((x) => `<span>${esc(x)}</span>`).join(' · ');
       const more = $('.wr-more');
       more.hidden = full || list.length <= shown;
       more.textContent = `再看 ${list.length - shown} 条`;
       const q = plan?.english || plan?.zh || current;
-      $('.wr-links').innerHTML = q ? `<span>在来源看更多：</span>${['openalex', 'wikipedia', 'pubchem', 'github'].map((s) => `<a href="${esc(W.SOURCES[s].home(s === 'wikipedia' && !plan?.english ? plan?.zh || q : q, s === 'wikipedia' && !plan?.english))}" target="_blank" rel="noopener noreferrer">${W.SOURCES[s].name}</a>`).join(' · ')}` : '';
+      if (plan && !!shape !== whoShape) { whoShape = !!shape; $('.wr-who').textContent = shape ? WHO_SHAPE : WHO; $('.wr-pro').hidden = whoShape; }
+      $('.wr-links').innerHTML = q ? `<span>在来源看更多：</span>${(shape ? ['pubchem'] : ['openalex', 'wikipedia', 'pubchem', 'github']).map((s) => `<a href="${esc(W.SOURCES[s].home(s === 'wikipedia' && !plan?.english ? plan?.zh || q : q, s === 'wikipedia' && !plan?.english))}" target="_blank" rel="noopener noreferrer">${W.SOURCES[s].name}</a>`).join(' · ')}` : '';
+      share();
+    }
+    /** PubChem 认出来的化合物交给站内结果那一块。rank() 会丢掉名字对不上的（tylenol → Acetaminophen），所以取原始的那一行。 */
+    function share() {
+      const { compound = null, plan } = last, had = api.compound;
+      api.compound = compound && { ...compound, query: plan.raw, asked: asked(plan) };
+      if (compound && (had?.query !== plan.raw || had.url !== compound.url)) document.dispatchEvent(new CustomEvent('molastria:compound'));
     }
     async function run(q, catalogCount) {
       ctl?.abort();
@@ -130,13 +146,14 @@
       ctl = new AbortController();
       const signal = ctl.signal;
       last = { list: [], status: {}, plan: null }; draw();
+      const pack = ({ results, status, plan }) => ({ list: W.rank(results, plan, { index: getIndex() }), status: { ...status }, plan, compound: results.find((r) => r.source === 'pubchem') });
       const out = await search(q, (results, status, plan) => {
         if (signal.aborted) return;
-        last = { list: W.rank(results, plan || W.plan(q, groups()), { index: getIndex() }), status: { ...status }, plan };
+        last = pack({ results, status, plan });
         draw();
       }, signal);
       if (signal.aborted) return;
-      last = { list: W.rank(out.results, out.plan, { index: getIndex() }), status: out.status, plan: out.plan };
+      last = pack(out);
       // Keep a finished search for the visit, unless a source failed (then try again next time).
       if (!Object.values(out.status).some((v) => v !== 'ok')) cache.set(q, last);
       draw();
@@ -155,5 +172,5 @@
       },
     };
   }
-  window.MolAstriaWebSearch = { mount, search };
+  const api = window.MolAstriaWebSearch = { mount, search, compound: null };
 })();

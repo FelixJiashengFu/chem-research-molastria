@@ -495,6 +495,7 @@
     if (!drag) return;
     const d = drag; drag = null; svg.classList.remove('pr-panning');
     if (d.node) d.node.fixed = false;
+    else if (ev.type === 'pointercancel') { cam.x = d.cx; cam.y = d.cy; applyCam(); } // 手指归页面滚动了，图回到原处
     if (moved <= 4 && ev.type === 'pointerup') {
       if (d.node) select(d.node.id === picked ? null : d.node.id, { center: false });
       else if (picked) select(null);
@@ -518,6 +519,7 @@
     `视图：缩放 ${Math.round(cam.k * 100)}%，偏移 (${Math.round(cam.x)}, ${Math.round(cam.y)})`,
     `Graph view: zoom ${Math.round(cam.k * 100)}%, offset (${Math.round(cam.x)}, ${Math.round(cam.y)})`,
   ];
+  window.MolAstriaWidgets?.tapToUse?.(svg);
   window.MolAstriaWidgets?.canvasControls(svg, {
     insertAfter: wrap,
     mode: 'pan',

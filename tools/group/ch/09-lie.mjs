@@ -23,8 +23,8 @@ export default {
      r`In the 1950s accelerators turned up dozens of hadrons with no apparent order. In 1961 Ne’eman [@neeman1961] and Gell-Mann [@gellmann1962] independently noticed that, laid out by isospin and strangeness, they fill exactly the 8- and 10-dimensional irreps of SU(3) (the “eightfold way”). One slot of the 10 was empty, and Gell-Mann predicted a particle with charge −1, strangeness −3 and mass near 1680 MeV, the Ω⁻; it was found at Brookhaven in 1964 with mass 1672 MeV. That same year Gell-Mann proposed that these representations come from a more basic 3-dimensional one: quarks [@gellmann1964]. Today’s Standard Model is a Yang–Mills theory on the gauge group SU(3) × SU(2) × U(1) [@yangmills1954].`],
   ],
   points: [
-    [['生成元和李代数', 'Generators and the Lie algebra'], ['R = e^{−iθ n·J}；李群在单位元附近的结构由生成元的对易关系决定。', 'R = e^{−iθ n·J}; near the identity a Lie group is determined by its generators’ commutators.'], 'proved'],
-    [['角动量就是转动的生成元', 'Angular momentum generates rotations'], ['[J_x, J_y] = iJ_z 推出 j(j+1) 和 m = −j…j，j 可以是半整数。', '[J_x, J_y] = iJ_z gives j(j+1) and m = −j…j, with j possibly half-integer.'], 'proved'],
+    [['生成元和李代数', 'Generators and the Lie algebra'], ['$R = e^{-i\\theta\\,\\mathbf n\\cdot\\mathbf J}$；李群在单位元附近的结构由生成元的对易关系决定。', '$R = e^{-i\\theta\\,\\mathbf n\\cdot\\mathbf J}$; near the identity a Lie group is determined by its generators’ commutators.'], 'proved'],
+    [['角动量就是转动的生成元', 'Angular momentum generates rotations'], ['$[J_x, J_y] = iJ_z$ 推出 $j(j+1)$ 和 $m = -j, \\ldots, j$，$j$ 可以是半整数。', '$[J_x, J_y] = iJ_z$ gives $j(j+1)$ and $m = -j, \\ldots, j$, with $j$ possibly half-integer.'], 'proved'],
     [['SU(2) 双重覆盖 SO(3)', 'SU(2) double-covers SO(3)'], ['每个转动对应 ±U；自旋 ½ 转 2π 变号，4π 才回来。', 'Each rotation corresponds to ±U; a spin ½ changes sign after 2π and returns after 4π.'], 'proved'],
     [['4π 周期被测到', 'The 4π period is measured'], ['1975 年两个中子干涉实验。', 'Two neutron-interferometry experiments in 1975.'], 'tested'],
     [['单李代数的分类', 'Classification of simple Lie algebras'], ['四个无穷族加五个例外（Killing–Cartan）。', 'Four infinite families plus five exceptions (Killing–Cartan).'], 'proved'],

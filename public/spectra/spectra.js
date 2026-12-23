@@ -139,7 +139,8 @@
   let fam = initTarget && !initTarget.core ? '' : 'core', query = '', current = '';
 
   // 轻量中英词元规范化、英文词尾还原与化学同义词表
-  const normText = (s) => String(s || '').toLowerCase().replace(/[–—−]/g, '-').replace(/\s+/g, ' ').trim();
+  // NFKC：正文写的是上标的 ¹H、¹³C，人打的是 1H、13C
+  const normText = (s) => String(s || '').normalize('NFKC').toLowerCase().replace(/[–—−]/g, '-').replace(/\s+/g, ' ').trim();
   const hasCJK = (s) => /[㐀-鿿]/.test(s);
   const stemEn = (w) => {
     if (w.length < 4 || hasCJK(w)) return w;
@@ -168,7 +169,7 @@
   const SYN_GROUPS = [
     ['chiral', 'chirality', 'enantiomer', '手性', '对映体'],
     ['ir', 'ftir', 'infrared', '红外'],
-    ['nmr', 'nuclear magnetic', '核磁'],
+    ['nmr', 'nuclear magnetic', '核磁', '1h nmr', 'proton nmr', 'h nmr', 'hnmr', '氢谱', '1h 谱', '13c nmr', 'carbon nmr', 'c nmr', 'cnmr', '碳谱', '13c 谱'],
     ['ms', 'mass spec', 'mass spectrometry', '质谱'],
     ['uv', 'uv-vis', 'ultraviolet', '紫外'],
     ['epr', 'esr', '顺磁'],
@@ -230,6 +231,10 @@
     }));
   }
 
+  // 搜索时把名字或缩写正好对上的方法排到前面（搜 NMR 先看到核磁共振本身，不是第 17 张卡片）
+  const nameKeys = new Map(order.map((m) => [m.id, new Set([m.id, ...normText(m.abbr).split(/[^a-z0-9-]+/), normText(m.name.zh), normText(m.name.en)].filter(Boolean))]));
+  const closeness = (m, clauses) => clauses.reduce((s, alts) => s + (nameKeys.get(m.id).has(alts[0]) ? 4 : alts.some((a) => nameKeys.get(m.id).has(a)) ? 3 : alts.some((a) => normText(`${m.name.zh} ${m.name.en}`).includes(a)) ? 1 : 0), m.core ? 0.5 : 0);
+
   const famBtn = (id, name, n) => `<button type="button" class="button" data-fam="${id}" aria-pressed="${fam === id}">${C(esc(name))} <span class="sp-n">${n}</span></button>`;
   $('#sp-fams').innerHTML = famBtn('core', L('常用', 'Core'), coreCount) + famBtn('', L('全部', 'All'), order.length) + D.families.map((f) => famBtn(f.id, tx(f.name), order.filter((m) => m.fam === f.id).length)).join('');
   function syncFamButtons() {
@@ -240,10 +245,11 @@
       ? window.MolAstriaWidgets.preserveFocus(container, fn, opts)
       : fn()
   );
+  let peakAs = ''; // 查询是一个峰的位置时，下面的方法按红外或核磁列
   const expandFallbacks = ['#sp-grid a.sp-card', '#sp-fams button[data-fam=""]', '#sp-q'];
   function renderGrid(focusOpts) {
     syncFamButtons();
-    const clauses = parseQuery(query), searching = clauses.length > 0;
+    const clauses = parseQuery(peakAs || query), searching = clauses.length > 0;
     const autoExpanded = searching && fam === 'core';
     const famFiltered = !!(fam && fam !== 'core' && famById[fam]);
     const base = autoExpanded || !fam ? order : fam === 'core' ? order.filter((m) => m.core) : order.filter((m) => m.fam === fam);
@@ -267,7 +273,12 @@
     } else {
       countEl.textContent = L(`显示 ${list.length} / ${order.length} 种方法`, `${list.length} of ${order.length} methods`);
     }
-    const groups = D.families.map((f) => [f, list.filter((m) => m.fam === f.id)]).filter(([, l]) => l.length);
+    let groups = D.families.map((f) => [f, list.filter((m) => m.fam === f.id)]).filter(([, l]) => l.length);
+    if (searching) {
+      const near = new Map(list.map((m) => [m.id, closeness(m, clauses)]));
+      groups = groups.map(([f, l]) => [f, l.map((m, i) => [m, i]).sort((a, b) => near.get(b[0].id) - near.get(a[0].id) || a[1] - b[1]).map(([m]) => m)]);
+      groups = groups.map((g, i) => [g, i]).sort((a, b) => near.get(b[0][1][0].id) - near.get(a[0][1][0].id) || a[1] - b[1]).map(([g]) => g);
+    }
     const crossFamEl = $('#sp-cross-fam');
     const gridEl = $('#sp-grid');
     const emptyHtml = otherCount > 0
@@ -293,7 +304,27 @@
     }, { fallback: focusOpts?.fallback ?? expandFallbacks });
   }
   $('#sp-fams').addEventListener('click', (e) => { const b = e.target.closest('button[data-fam]'); if (!b) return; fam = b.dataset.fam; renderGrid(); });
-  $('#sp-q').addEventListener('input', (e) => { query = e.target.value; renderGrid(); });
+  $('#sp-q').addEventListener('input', (e) => { query = e.target.value; peakAs = ''; renderGrid(); renderPeaks(); });
+  // 搜索框里写一个峰的位置（1715、7.26 ppm）：列出速查表里范围盖住它的行。只是候选，不是归属。
+  const ensurePeaks = () => loadScript('sp-peaks.js', () => !!window.MOLASTRIA_PEAKS);
+  let peakRows = null;
+  async function renderPeaks() {
+    const box = $('#sp-peaks'), q = query;
+    if (!/^\s*(?:[δνdv]\s*)?[=:]?\s*\d/i.test(q)) { box.hidden = true; box.innerHTML = ''; return; }
+    try { await Promise.all([ensurePeaks(), ensureAtlas()]); } catch { return; }
+    if (q !== query || !window.MOLASTRIA_PEAKS || !window.MOLASTRIA_SPECTRA_ATLAS) return;
+    const P = window.MOLASTRIA_PEAKS, peak = P.parse(q);
+    peakRows = peakRows || P.compile(window.MOLASTRIA_SPECTRA_ATLAS.TABLES);
+    const rows = P.find(peakRows, peak);
+    if (!peak) { box.hidden = true; box.innerHTML = ''; return; }
+    peakAs = peak.kind === 'ir' ? 'ir' : 'nmr'; renderGrid();
+    const unit = peak.kind === 'ir' ? 'cm⁻¹' : 'ppm', table = peak.kind === 'ir' ? 't-ir-groups' : 't-nmr-shifts';
+    const nuc = { h: '¹H', c: '¹³C', s: L('溶剂', 'Solvent'), ir: L('红外', 'IR') };
+    box.lang = lang; box.hidden = false;
+    box.innerHTML = `<h3>${L(`${peak.value} ${unit} 附近可能是`, `Near ${peak.value} ${unit}, candidates`)}</h3>`
+      + (rows.length ? `<ul>${rows.map((r) => `<li><span>${nuc[r[2]]}</span><b>${esc(lang === 'en' ? r[4] : r[3])}</b><em>${esc(r[5])} ${unit}</em></li>`).join('')}</ul>` : `<p>${L('速查表里没有范围盖住这个位置的基团。', 'No group in the reference table covers this position.')}</p>`)
+      + `<p>${L('按典型范围列出，窄的在前。共轭、氢键、溶剂都会让峰移动，要和别的峰一起看才能归属。', 'Listed by typical range, narrowest first. Conjugation, hydrogen bonding and solvent all shift peaks, so assign it together with the rest of the spectrum.')} <a href="#${table}">${L('看整张表', 'Open the full table')}</a></p>`;
+  }
   const isDesktopSplit = () => matchMedia('(min-width: 960px)').matches;
   const focusReader = (el) => { if (!el) return; try { el.focus({ preventScroll: true }); } catch { /* ignore */ } };
   const expandAllFamilies = (originEl) => {
@@ -661,7 +692,8 @@
     else window.addEventListener('load', onLoad, { once: true });
   }
   function openFromHash(record, initial = false) {
-    const h = decodeURIComponent(location.hash.slice(1));
+    let h = '';
+    try { h = decodeURIComponent(location.hash.slice(1)); } catch { return; } // 地址里有坏掉的 %
     if (h.startsWith('m-')) {
       const id = h.slice(2), target = byId[id];
       ensureMethodVisible(target);

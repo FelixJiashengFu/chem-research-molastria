@@ -1,13 +1,18 @@
 /* Meta × 化学页：Muse Spark 识图（RDKit 校验）、UMA / fairchem 脚本生成器、开放资源筛选、fairchem 最新版本。
-   识图走 ChemAI.chat（provider 固定为 muse，用访客自己的 key）；RDKit 与 lab/chem.js 共用。 */
+   识图走 ChemAI.chat（provider 固定为 muse，用访客自己的 key）；RDKit 与 lab/chem.js 共用。
+   RDKit 约 2 MB，有别的分子要校验时才载入（点进或改了 SMILES、打开画板、用示例图片、让 Muse 读图）；在那之前，
+   默认的 FEC 用 lab/chem.js 的 SEEDS 里存好的那一份（数值就是 RDKit 算的），结构图写在 index.html 的 #u-art 里。 */
 (() => {
   'use strict';
   const $ = (id) => document.getElementById(id);
   const esc = (v) => String(v ?? '').replace(/[&<>"']/g, (c) => ({ '&': '&amp;', '<': '&lt;', '>': '&gt;', '"': '&quot;', "'": '&#39;' }[c]));
   const L = window.ChemLab;
   const en = () => document.documentElement.lang === 'en';
-  let R = null;
-  const rdkit = L.loadRDKit().then((m) => { R = m; return m; });
+  let R = null, rdkitLoading = null, noRdkit = false;
+  const rdkit = () => (rdkitLoading ??= (noRdkit = false, L.loadRDKit()).then(
+    (m) => { R = m; return m; },
+    (e) => { rdkitLoading = null; noRdkit = true; throw e; } // 下一次要校验时再试
+  ));
 
   function toast(text) {
     const t = $('toast');
@@ -78,7 +83,7 @@
   // Sample: vinylene carbonate and fluoroethylene carbonate drawn by RDKit, so it works offline from any key.
   $('v-sample').addEventListener('click', async () => {
     try {
-      await rdkit;
+      await rdkit();
       const svg = L.svg(R, 'O=C1OC=CO1.O=C1OCC(F)O1', 560, 240);
       const url = URL.createObjectURL(new Blob([svg], { type: 'image/svg+xml' }));
       try { setImage(encode(await loadImage(url))); } finally { URL.revokeObjectURL(url); }
@@ -101,6 +106,7 @@ If the image shows no chemical structure, return {"molecules":[],"note":"<what t
     $('v-results').innerHTML = '';
     const model = $('v-model').value;
     status(model === 'current' ? '<span>正在读图…</span>' : '<span>Muse 正在读图…</span>');
+    const checker = rdkit().catch(() => null); // 和读图同时载入，回来的每个 SMILES 都要过它
     try {
       const r = await window.ChemAI.chat({
         // "current" uses whatever the visitor set up in AI settings (any vision-capable compatible API).
@@ -112,7 +118,7 @@ If the image shows no chemical structure, return {"molecules":[],"note":"<what t
       });
       const j = window.ChemAI.parseJSON(r.text);
       const list = Array.isArray(j.molecules) ? j.molecules : [];
-      await rdkit.catch(() => null);
+      await checker;
       const cost = r.cost ? ` · 约 $${r.cost.toFixed(4)}` : '';
       status(`<span>${esc(r.model || model)} · ${(r.ms / 1000).toFixed(1)} s${cost}</span>${list.length ? '' : `<p>图里没有找到化学结构。${j.note ? esc(j.note) : ''}</p>`}`);
       $('v-results').innerHTML = list.map(molCard).join('');
@@ -156,6 +162,8 @@ If the image shows no chemical structure, return {"molecules":[],"note":"<what t
   const COL = { 'uma-s-1p2p1': 'uma_s', 'uma-m-1p1': 'uma_m', 'uma-s-1p2p1-ft-d4rev': 'd4rev' };
   const JOBS = { ipea: 'ipea', opt: 'opt', conf: 'conformers', md: 'md' };
   let mol = null; // RDKit description of the current SMILES
+  const FIRST = L.SEEDS.find((x) => x.smiles === $('u-smiles').defaultValue); // the molecule the page opens with
+  const FIRST_ART = $('u-art').innerHTML;
 
   const py = (s) => JSON.stringify(String(s));
   const ionSpin = (m) => (m === 1 ? 2 : m - 1);
@@ -174,14 +182,18 @@ If the image shows no chemical structure, return {"molecules":[],"note":"<what t
   }
   function onSmiles() {
     const smiles = $('u-smiles').value.trim();
-    mol = R && smiles ? L.describe(R, smiles) : null;
+    const first = !R && FIRST && smiles === FIRST.smiles;
+    mol = !smiles ? null : R ? L.describe(R, smiles) : first ? FIRST.filter.info : null;
     if (mol) {
       $('u-charge').value = mol.charge;
       $('u-spin').value = defaultSpin(mol, mol.charge);
-      $('u-art').innerHTML = L.svg(R, mol.canonical, 170, 130);
+      $('u-art').innerHTML = first ? FIRST_ART : L.svg(R, mol.canonical, 170, 130);
     } else $('u-art').innerHTML = '';
+    if (smiles && !mol && !R) check();
     render();
   }
+  /** Loads RDKit and checks the SMILES that is waiting for it. Charge and spin of a molecule already checked stay as set. */
+  const check = () => rdkit().then(() => { if (!mol && $('u-smiles').value.trim()) onSmiles(); }, render);
   function onCharge() {
     if (mol) $('u-spin').value = defaultSpin(mol, Number($('u-charge').value) || 0);
     render();
@@ -202,7 +214,7 @@ If the image shows no chemical structure, return {"molecules":[],"note":"<what t
       `Runs Meta FAIR Chemistry's UMA (${model}, task "omol") through fairchem and ASE.`,
       'Setup once:',
       '  pip install fairchem-core rdkit',
-      '  request access at https://huggingface.co/facebook/UMA, then run: huggingface-cli login',
+      '  request access at https://huggingface.co/facebook/UMA, then run: hf auth login',
       '"""'
     ];
     const imports = ['import csv', 'import os', 'from ase import Atoms', 'from ase.optimize import LBFGS', 'from rdkit import Chem', 'from rdkit.Chem import AllChem', 'from fairchem.core import pretrained_mlip, FAIRChemCalculator'];
@@ -236,13 +248,27 @@ If the image shows no chemical structure, return {"molecules":[],"note":"<what t
       '',
       '',
       'def uma_settings():',
-      '    """fairchem\'s default settings compile the model with torch.compile, which needs Triton. Windows has no Triton,',
-      '    so there UMA runs the full-precision path without compilation ("batch"), slower but exact."""',
-      '    try:',
-      '        import triton  # noqa: F401',
-      '        return "default"',
-      '    except ImportError:',
-      '        return "batch"',
+      '    """The fairchem inference mode this script asks for, named as the installed fairchem names it.',
+      '',
+      '    fairchem 2.27 removed "default": a mode is now required, and no mode falls back to another. Its fast',
+      '    MD modes run UMA Nitro, which serves one fixed system per call and only on a few NVIDIA GPUs, while',
+      '    this script changes charge, spin or composition between calls. So it asks for the general',
+      '    single-structure path, at full precision and without torch.compile (and therefore without Triton,',
+      '    which Windows does not have): "single_point" from fairchem 2.27, "batch" in 2.22-2.26, "default" up',
+      '    to 2.21 (before 2.3 that path still used TF32 matmuls). For fixed-system MD on a GB300, GB200,',
+      '    H200, H100 (SXM or NVL) or A100, pass "md" (TF32) or "md_high_precision" to get UMA Nitro.',
+      '    """',
+      '    names = {}',
+      '    for module in ("fairchem.core.units.mlip_unit.api.inference", "fairchem.core.units.mlip_unit.inference"):',
+      '        try:',
+      '            names = __import__(module, fromlist=["NAME_TO_INFERENCE_SETTING"]).NAME_TO_INFERENCE_SETTING',
+      '            break',
+      '        except (ImportError, AttributeError):',
+      '            continue',
+      '    for name in ("single_point", "batch", "default"):',
+      '        if name in names:',
+      '            return name',
+      '    return "batch"  # the mode list could not be read; "batch" is accepted from fairchem 2.22 on',
       '',
       ''
     ];
@@ -458,7 +484,7 @@ If the image shows no chemical structure, return {"molecules":[],"note":"<what t
 
   function render() {
     const smiles = $('u-smiles').value.trim();
-    const check = $('u-check');
+    const line = $('u-check');
     const mace = isMace();
     const ipeaOption = $('u-job').querySelector('option[value=ipea]');
     ipeaOption.disabled = mace;
@@ -469,26 +495,30 @@ If the image shows no chemical structure, return {"molecules":[],"note":"<what t
     const job = $('u-job').value, model = $('u-model').value;
     $('u-m-wrap').hidden = !(job === 'ipea' && model === 'uma-s-1p2p1');
     const ok = !!smiles && (!R || !!mol);
-    if (!smiles) { check.textContent = '先输入一个 SMILES。'; check.dataset.bad = 'true'; }
-    else if (!R) { check.textContent = '正在载入 RDKit，载入后会校验 SMILES…'; check.dataset.bad = 'false'; }
-    else if (!mol) { check.textContent = 'RDKit 无法解析这个 SMILES，请先修正。'; check.dataset.bad = 'true'; }
+    const waiting = !!smiles && !mol && !R && !noRdkit; // not checked yet: the script shows, but is not handed out
+    if (!smiles) { line.textContent = '先输入一个 SMILES。'; line.dataset.bad = 'true'; }
+    else if (waiting) { line.textContent = '正在载入 RDKit，载入后会校验 SMILES…'; line.dataset.bad = 'false'; }
+    else if (!mol && !R) { line.textContent = 'RDKit.js 载入失败（需要联网访问 cdn.jsdelivr.net），脚本照常生成，但没有校验 SMILES。'; line.dataset.bad = 'false'; }
+    else if (!mol) { line.textContent = 'RDKit 无法解析这个 SMILES，请先修正。'; line.dataset.bad = 'true'; }
     else {
       const charge = Number($('u-charge').value) || 0;
       const e = electrons(mol, charge), spin = Number($('u-spin').value) || 1;
       const mismatch = (e % 2 === 1) !== (spin % 2 === 0); // odd electron counts need an even multiplicity
       const outside = mace ? [...new Set(mol.formula.match(/[A-Z][a-z]?/g) || [])].filter((x) => !MACE_ELEMENTS.has(x)) : [];
       const maceIssue = !mace ? '' : outside.length ? `；MACE-OFF23 不认识 ${outside.join('、')}` : (charge !== 0 || spin !== 1) ? '；MACE-OFF23 只算中性闭壳层分子，电荷和自旋多重度会按 0 和 1 处理' : '';
-      check.textContent = `${mol.formula} · ${mol.heavy} 个重原子 · ${e} 个电子${mismatch && !mace ? `，与自旋多重度 ${spin} 不相容` : ''}${maceIssue}`;
-      check.dataset.bad = String((mismatch && !mace) || outside.length > 0);
+      line.textContent = `${mol.formula} · ${mol.heavy} 个重原子 · ${e} 个电子${mismatch && !mace ? `，与自旋多重度 ${spin} 不相容` : ''}${maceIssue}`;
+      line.dataset.bad = String((mismatch && !mace) || outside.length > 0);
     }
     $('u-code').textContent = ok ? script() : '# 先输入一个 RDKit 能解析的 SMILES';
-    $('u-copy').disabled = $('u-download').disabled = !ok;
+    $('u-copy').disabled = $('u-download').disabled = !ok || waiting;
     $('u-file').textContent = fileName();
     $('u-cmd').textContent = `python ${fileName()}`;
   }
 
   let typing = 0;
-  $('u-smiles').addEventListener('input', () => { clearTimeout(typing); typing = setTimeout(onSmiles, 250); });
+  const settle = () => { if (typing) { clearTimeout(typing); typing = 0; onSmiles(); } }; // what was just typed counts at once
+  $('u-smiles').addEventListener('input', () => { clearTimeout(typing); typing = setTimeout(settle, 250); });
+  $('u-smiles').addEventListener('focus', () => { if (!R) check(); }); // someone is about to change it: have RDKit ready
   $('u-charge').addEventListener('input', onCharge);
   for (const id of ['u-name', 'u-spin']) $(id).addEventListener('input', render);
   for (const id of ['u-job', 'u-model', 'u-device', 'u-m']) $(id).addEventListener('change', render);
@@ -501,8 +531,7 @@ If the image shows no chemical structure, return {"molecules":[],"note":"<what t
     document.body.append(a); a.click(); a.remove();
     setTimeout(() => URL.revokeObjectURL(a.href), 1000);
   });
-  render();
-  rdkit.then(onSmiles, () => { $('u-check').textContent = 'RDKit.js 载入失败（需要联网访问 cdn.jsdelivr.net），脚本照常生成，但没有校验 SMILES。'; });
+  onSmiles();
 
   // ── 桌面版：在本机运行 ──────────────────────────────────────────────────
   // The app (desktop/src-tauri/src/uma.rs) runs its built-in runner.py with the visitor's Python;
@@ -597,6 +626,8 @@ If the image shows no chemical structure, return {"molecules":[],"note":"<what t
       $('u-recheck').disabled = $('u-py').disabled = on;
     }
     $('u-run').addEventListener('click', async () => {
+      settle();
+      if (!mol) await check(); // a changed SMILES runs only after a real check
       if (R && !mol) { toast('RDKit 无法解析这个 SMILES，请先修正。'); return; }
       try { await invoke('uma_start', { python: info.executable, params: params() }); }
       catch (e) {

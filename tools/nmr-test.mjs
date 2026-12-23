@@ -236,7 +236,7 @@ test('content: every status, formula, reference and link resolves, in both langu
   for (const m of html.matchAll(/data-math="(\w+)"/g)) assert.ok(MATH[m[1]], `demo formula ${m[1]}`);
   for (const m of html.matchAll(/data-demo-(?:intro|notes)="(\w+)"/g)) assert.ok(D.demos[m[1]], `demo text ${m[1]}`);
   // the numbers the page states in words agree with the data
-  assert.match(html, /203 篇/); assert.equal(D.refs.length, 203);
+  assert.match(html, /205 篇/); assert.equal(D.refs.length, 205);
   // the navigation lists the section
   assert.match(readFileSync(new URL('../public/shared-nav.js', import.meta.url), 'utf8'), /\['nmr', 'nmr\/index\.html'/);
 });

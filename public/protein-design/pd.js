@@ -27,7 +27,12 @@
     const mine = () => { try { const v = JSON.parse(localStorage.getItem(KEY) || '{}'); return v && typeof v === 'object' && !Array.isArray(v) ? v : {}; } catch { return {}; } };
     const save = (fn) => { try { const m = mine(); fn(m); localStorage.setItem(KEY, JSON.stringify(m)); } catch { /* 存不了也不影响阅读 */ } };
     let seen = (Array.isArray(mine().seen) ? mine().seen : []).filter((id) => chById[id]);
-    const progress = () => { const el = $('#chm-progress'); if (el) el.textContent = L(`已读 ${seen.length} / ${order.length} 章`, `${seen.length} of ${order.length} chapters read`); };
+    const progress = () => {
+      const el = $('#chm-progress');
+      if (!el) return;
+      const at = order.indexOf(mine().last), left = [...order.slice(at + 1), ...order].find((id) => !seen.includes(id)), go = seen.length && left ? chById[left] : null;
+      el.innerHTML = `<span class="chm-meter" aria-hidden="true"><i style="width:${(100 * seen.length / order.length).toFixed(1)}%"></i></span><span>${L(`已读 ${seen.length} / ${order.length} 章`, `${seen.length} of ${order.length} chapters read`)}</span>${go ? `<a href="#c-${left}" data-open="${left}">${L('接着读', 'Continue')} ${go.n} · ${go.title}</a>` : ''}`;
+    };
     const markSeen = (id) => {
       if (seen.includes(id)) return;
       seen.push(id); save((m) => { m.seen = seen.slice(); });
@@ -167,6 +172,7 @@
     const K = { en, L, tx, esc, fmt, fix, pct, plot, cells, fit, arrow, css, font, ticks, lin, sup, box, flow, table, reduced };
     try { window.MOLASTRIA_PD_DEMOS(K, DEMOS); } catch (err) { console.error('[pd] demos', err); }
     let live = [];
+    const mountAll = window.MOLASTRIA_READER?.demos || ((list, mount) => list.map(mount)); // 快滚到跟前才开始算（../shared-reader.js）
     function demoHTML(id, n) {
       const d = DEMOS[id];
       if (!d) return '';
@@ -241,7 +247,7 @@
       for (const f of live) f.stop?.();
       live = [];
       const my = ++ticket, pane = $('#chm-panel');
-      if (push) history.replaceState(null, '', `#c-${id}`);
+      if (push && location.hash !== `#c-${id}`) history[scroll ? 'pushState' : 'replaceState'](null, '', `#c-${id}`);
       if (scroll) $('#chm-reader').scrollIntoView({ behavior: reduced() ? 'auto' : 'smooth', block: 'start' });
       const ch = CH[id] || {};
       if (my !== ticket) return false;
@@ -262,13 +268,17 @@
           ${prev ? `<a class="button" href="#c-${prev}" data-open="${prev}"><i class="ico-ext ico-left" aria-hidden="true"></i> ${chById[prev].n} · ${chById[prev].title}</a>` : '<span></span>'}
           ${next ? `<a class="button primary" href="#c-${next}" data-open="${next}">${chById[next].n} · ${chById[next].title} <i class="ico-ext ico-right" aria-hidden="true"></i></a>` : '<span></span>'}
         </nav></article>`;
-      live = [...pane.querySelectorAll('.chm-demo')].map(mountDemo);
-      if (!auto) markSeen(id);
+      live = mountAll([...pane.querySelectorAll('.chm-demo')], mountDemo);
+      if (auto) {
+        // 打开页面时自动显示的这一章：读到结尾（看到“下一章”）才算读过
+        const end = pane.querySelector('.chm-pager');
+        if (end && 'IntersectionObserver' in window) new IntersectionObserver((es, o) => { if (es.some((e) => e.isIntersecting)) { o.disconnect(); if (current === id) markSeen(id); } }).observe(end);
+      } else { save((m) => { m.last = id; m.at = Date.now(); }); if (seen.includes(id)) progress(); else markSeen(id); }
       return true;
     }
-    selEl.addEventListener('change', () => open(selEl.value));
-    $('#chm-prev').addEventListener('click', () => { const i = order.indexOf(current); if (i > 0) open(order[i - 1]); });
-    $('#chm-next').addEventListener('click', () => { const i = order.indexOf(current); if (i < order.length - 1) open(order[i + 1]); });
+    selEl.addEventListener('change', () => open(selEl.value, { scroll: true }));
+    $('#chm-prev').addEventListener('click', () => { const i = order.indexOf(current); if (i > 0) open(order[i - 1], { scroll: true }); });
+    $('#chm-next').addEventListener('click', () => { const i = order.indexOf(current); if (i < order.length - 1) { markSeen(current); open(order[i + 1], { scroll: true }); } });
     root.addEventListener('click', (e) => {
       const a = e.target.closest('a[data-open]');
       if (a) { e.preventDefault(); open(a.dataset.open, { scroll: true }).then(() => { if (a.dataset.demo) setTimeout(() => document.getElementById(`demo-${a.dataset.demo}`)?.scrollIntoView({ behavior: reduced() ? 'auto' : 'smooth', block: 'start' }), 60); }); return; }
@@ -367,10 +377,14 @@
       if (m && chById[m[1]]) { open(m[1], { push: false }).then(() => $('#chm-reader').scrollIntoView({ block: 'start' })); return true; }
       const r = location.hash.match(/^#ref-([\w-]+)$/);
       if (r) setTimeout(() => showRef(r[1]), 80);
+      if (!location.hash && current && current !== first) open(first, { push: false, auto: true });
       return false;
     }
+    window.MOLASTRIA_READER?.book({ quiz: QUIZ, right, text: CH }); // 章末的题和阅读时间
     window.addEventListener('hashchange', route);
-    if (!route()) open(order[0], { push: false, auto: true });
+    const start = () => { const last = mine().last; return chById[last] && seen.length < order.length ? last : order[0]; };
+    const first = start();
+    if (!route()) open(first, { push: false, auto: true });
     window.MOLASTRIA_PD_READY = true;
   }
 
