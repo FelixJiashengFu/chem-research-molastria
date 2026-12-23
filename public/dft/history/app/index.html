@@ -8,8 +8,8 @@
 <title>交换相关泛函数学史</title>
 <link rel="preconnect" href="https://fonts.googleapis.com">
 <link rel="preconnect" href="https://fonts.gstatic.com" crossorigin>
-<link href="https://fonts.googleapis.com/css2?family=Source+Serif+4:opsz,wght@8..60,500;8..60,700;8..60,900&family=IBM+Plex+Sans:wght@400;500;700&family=JetBrains+Mono:wght@400;600&display=swap" rel="stylesheet">
-<link rel="stylesheet" href="https://cdn.jsdelivr.net/npm/katex@0.19.1/dist/katex.min.css" integrity="sha384-WwGtaC6ywCHxA5cstpj/3+xIZvTez8dq2IcBQaXRkenHZ7FVVq1ZROtURwfbtTlG" crossorigin="anonymous">
+<link href="https://fonts.googleapis.com/css2?family=Source+Serif+4:opsz,wght@8..60,500;8..60,700;8..60,900&family=IBM+Plex+Sans:wght@400;500;700&family=JetBrains+Mono:wght@400;600&display=swap" rel="stylesheet" media="print" data-late>
+<link rel="stylesheet" href="https://cdn.jsdelivr.net/npm/katex@0.19.1/dist/katex.min.css" integrity="sha384-WwGtaC6ywCHxA5cstpj/3+xIZvTez8dq2IcBQaXRkenHZ7FVVq1ZROtURwfbtTlG" crossorigin="anonymous" media="print" data-late>
 <style>
 /* 布局思路：一只巨大的刻度转盘只露出顶部一段弧，六条路线是盘上的六个扇区。选中的节点永远转到正上方，正文卡片挂在转盘上跟着摆进摆出。 */
 :root{
@@ -166,7 +166,13 @@ footer{color:var(--muted);font-size:13px;padding:26px 0 50px;text-align:center}
 .cr-skip{position:fixed;left:12px;top:8px;z-index:9999;width:1px;height:1px;padding:0;margin:-1px;overflow:hidden;clip-path:inset(50%);white-space:nowrap;border:0}
 .cr-skip:focus,.cr-skip:focus-visible{width:auto;height:auto;margin:0;overflow:visible;clip-path:none;display:inline-flex;align-items:center;padding:7px 14px;border-radius:8px;background:var(--rc,#173f34);color:#fff;font:600 12.5px/1.3 var(--body,system-ui,sans-serif);letter-spacing:.02em;text-decoration:none;outline:2.5px solid #c89b3c;outline-offset:2px;box-shadow:0 6px 16px -2px rgba(20,30,40,.28)}
 .sr-only{position:absolute;width:1px;height:1px;padding:0;margin:-1px;overflow:hidden;clip:rect(0,0,0,0);clip-path:inset(50%);white-space:nowrap;border:0}
+.tex-wait #title,.tex-wait .card{visibility:hidden;animation:tex-show 0s 1.2s forwards}
+@keyframes tex-show{to{visibility:visible}}
 </style>
+<script>
+document.documentElement.classList.add('tex-wait');
+document.querySelectorAll('link[data-late]').forEach(function(l){function on(){l.media='all';} if(l.sheet) on(); else l.addEventListener('load',on);});
+</script>
 </head>
 <body data-r="0">
 <div class="wrap">
@@ -196,8 +202,8 @@ footer{color:var(--muted);font-size:13px;padding:26px 0 50px;text-align:center}
   </main>
   <footer id="foot"></footer>
 </div>
-<script src="https://cdn.jsdelivr.net/npm/katex@0.19.1/dist/katex.min.js" integrity="sha384-a1WQdjRj162i159OYq041X6I4K8NenkrI09LlPmiHg0YOb7CR+wJOraXwK9abpnE" crossorigin="anonymous"></script>
-<script src="https://cdn.jsdelivr.net/npm/katex@0.19.1/dist/contrib/auto-render.min.js" integrity="sha384-bjyGPfbij8/NDKJhSGZNP/khQVgtHUE5exjm4Ydllo42FwIgYsdLO2lXGmRBf5Mz" crossorigin="anonymous"></script>
+<script src="https://cdn.jsdelivr.net/npm/katex@0.19.1/dist/katex.min.js" integrity="sha384-a1WQdjRj162i159OYq041X6I4K8NenkrI09LlPmiHg0YOb7CR+wJOraXwK9abpnE" crossorigin="anonymous" defer></script>
+<script src="https://cdn.jsdelivr.net/npm/katex@0.19.1/dist/contrib/auto-render.min.js" integrity="sha384-bjyGPfbij8/NDKJhSGZNP/khQVgtHUE5exjm4Ydllo42FwIgYsdLO2lXGmRBf5Mz" crossorigin="anonymous" defer></script>
 <script src="content/shared.js"></script>
 <script src="content/zh.js"></script>
 <script>
@@ -281,6 +287,7 @@ function labels(){
 }
 var MOPT={delimiters:[{left:'$$',right:'$$',display:true},{left:'$',right:'$',display:false}],throwOnError:false};
 function math(el){ if(window.renderMathInElement) renderMathInElement(el,MOPT); }
+document.addEventListener('DOMContentLoaded',function(){ math($('title')); math(card); document.documentElement.classList.remove('tex-wait'); });
 
 // ---------- 年份里程表 ----------
 var odo=$('odo'), odoCols=null;

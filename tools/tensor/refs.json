@@ -1328,5 +1328,167 @@
   "url": "",
   "short": "Tindall et al. 2024",
   "note": null
+ },
+ {
+  "id": "low2025",
+  "authors": "G. H. Low, R. King, D. W. Berry et al.",
+  "year": 2025,
+  "title": "Fast Quantum Simulation of Electronic Structure by Spectral Amplification",
+  "journal": "Physical Review X",
+  "vol": "15",
+  "pages": "041016",
+  "doi": "10.1103/pb2g-j9cw",
+  "arxiv": "",
+  "url": "",
+  "short": "Low et al. 2025",
+  "note": null
+ },
+ {
+  "id": "google2025otoc",
+  "authors": "Google Quantum AI and Collaborators, D. A. Abanin, R. Acharya et al.",
+  "year": 2025,
+  "title": "Observation of constructive interference at the edge of quantum ergodicity",
+  "journal": "Nature",
+  "vol": "646",
+  "pages": "825–830",
+  "doi": "10.1038/s41586-025-09526-6",
+  "arxiv": "",
+  "url": "",
+  "short": "Google Quantum AI 2025",
+  "note": null,
+  "recordFirst": "D. A. Abanin"
+ },
+ {
+  "id": "zhai2026",
+  "authors": "H. Zhai, C. Li, X. Zhang et al.",
+  "year": 2026,
+  "title": "Classical quantum chemical solution of the FeMo-cofactor model to chemical accuracy and its implications",
+  "journal": "Science Advances",
+  "vol": "12",
+  "pages": "eaeg7106",
+  "doi": "10.1126/sciadv.aeg7106",
+  "arxiv": "",
+  "url": "",
+  "short": "Zhai et al. 2026",
+  "note": null
+ },
+ {
+  "id": "legeza2026",
+  "authors": "Ö. Legeza, A. Menczer, M. A. Werner et al.",
+  "year": 2026,
+  "title": "Hunting for quantum advantage in electronic structure calculations is a highly non-trivial task",
+  "journal": "arXiv preprint",
+  "vol": "",
+  "pages": "",
+  "doi": "",
+  "arxiv": "2603.28648",
+  "url": "",
+  "short": "Legeza et al. 2026",
+  "note": [
+   "预印本（2026 年 3 月）",
+   "Preprint (March 2026)"
+  ]
+ },
+ {
+  "id": "langkabel2026",
+  "authors": "F. Langkabel, F. Tarocco, P. A. B. Haase et al.",
+  "year": 2026,
+  "title": "exa-dmrg: Toward exascale quantum chemistry with open-source DMRG, from a single CPU core to hundreds of GPUs",
+  "journal": "arXiv preprint",
+  "vol": "",
+  "pages": "",
+  "doi": "",
+  "arxiv": "2611.41837",
+  "url": "",
+  "short": "Langkabel et al. 2026",
+  "note": [
+   "预印本（2026 年 11 月）",
+   "Preprint (November 2026)"
+  ]
+ },
+ {
+  "id": "martiel2026",
+  "authors": "S. Martiel, J.-U. Chung, A. Seif et al.",
+  "year": 2026,
+  "title": "Sampling hard circuits with verifiably high fidelity",
+  "journal": "arXiv preprint",
+  "vol": "",
+  "pages": "",
+  "doi": "",
+  "arxiv": "2607.25941",
+  "url": "",
+  "short": "Martiel et al. 2026",
+  "note": [
+   "预印本（2026 年 7 月）",
+   "Preprint (July 2026)"
+  ]
+ },
+ {
+  "id": "manabe2026",
+  "authors": "H. Manabe, H. Gu, F. Pan",
+  "year": 2026,
+  "title": "Classical Simulation and Design Frontiers for IBM's Doped Clifford Sampling Experiment",
+  "journal": "arXiv preprint",
+  "vol": "",
+  "pages": "",
+  "doi": "",
+  "arxiv": "2608.13110",
+  "url": "",
+  "short": "Manabe et al. 2026",
+  "note": [
+   "预印本（2026 年 8 月）",
+   "Preprint (August 2026)"
+  ]
+ },
+ {
+  "id": "qiu2026",
+  "authors": "Z. Qiu, Y. Qing, J. Li, H. Hao",
+  "year": 2026,
+  "title": "Classical sampling of verifiable graph-state quantum advantage experiments",
+  "journal": "arXiv preprint",
+  "vol": "",
+  "pages": "",
+  "doi": "",
+  "arxiv": "2611.32757",
+  "url": "",
+  "short": "Qiu et al. 2026",
+  "note": [
+   "预印本（2026 年 11 月）",
+   "Preprint (November 2026)"
+  ]
+ },
+ {
+  "id": "wang2026",
+  "authors": "Y. Wang, X.-Y. Wei, Q. Li",
+  "year": 2026,
+  "title": "Classical reproduction of quantum advantage experiments on thermalizing many-body dynamics",
+  "journal": "arXiv preprint",
+  "vol": "",
+  "pages": "",
+  "doi": "",
+  "arxiv": "2612.04039",
+  "url": "",
+  "short": "Wang et al. 2026",
+  "note": [
+   "预印本（2026 年 12 月）",
+   "Preprint (December 2026)"
+  ]
+ },
+ {
+  "id": "hangleiter2026",
+  "authors": "D. Hangleiter",
+  "year": 2026,
+  "title": "Has quantum advantage been achieved?",
+  "journal": "PRX Quantum",
+  "vol": "",
+  "pages": "",
+  "doi": "10.1103/rjyn-6gj9",
+  "arxiv": "",
+  "url": "",
+  "short": "Hangleiter 2026",
+  "note": [
+   "2026 年 11 月在线发表，还没有卷号",
+   "Published online in November 2026; no volume number yet"
+  ]
  }
 ]

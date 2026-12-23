@@ -796,5 +796,88 @@
   "url": "",
   "short": "Aghaee et al. 2023",
   "note": null
+ },
+ {
+  "id": "drozdov2015",
+  "authors": "A. P. Drozdov, M. I. Eremets, I. A. Troyan, V. Ksenofontov, S. I. Shylin",
+  "year": 2015,
+  "title": "Conventional superconductivity at 203 kelvin at high pressures in the sulfur hydride system",
+  "journal": "Nature",
+  "vol": "525",
+  "pages": "73–76",
+  "doi": "10.1038/nature14964",
+  "arxiv": "",
+  "url": "",
+  "short": "Drozdov et al. 2015",
+  "note": null
+ },
+ {
+  "id": "du2026",
+  "authors": "F. Du, C. M. Guo, V. S. Minkov et al.",
+  "year": 2026,
+  "title": "Evidence for superconductivity onset close to 270 K in pressurized ternary La–Sc–H",
+  "journal": "Nature",
+  "vol": "",
+  "pages": "",
+  "doi": "10.1038/s41586-026-11367-w",
+  "arxiv": "",
+  "url": "",
+  "short": "Du et al. 2026",
+  "note": [
+   "2026 年 12 月 16 日在线发表，还没有卷号",
+   "Published online on 16 December 2026; no volume number yet"
+  ]
+ },
+ {
+  "id": "wu2026",
+  "authors": "X. Wu, S. Chen, J. Guo et al.",
+  "year": 2026,
+  "title": "Evidence for superconductivity onset at about 270 K in pressurized ternary La–Sc–H",
+  "journal": "Nature",
+  "vol": "",
+  "pages": "",
+  "doi": "10.1038/s41586-026-11437-z",
+  "arxiv": "",
+  "url": "",
+  "short": "Wu et al. 2026",
+  "note": [
+   "2026 年 12 月 16 日在线发表，还没有卷号",
+   "Published online on 16 December 2026; no volume number yet"
+  ]
+ },
+ {
+  "id": "song2026",
+  "authors": "Y. Song, C. Ma, H. Wang et al.",
+  "year": 2026,
+  "title": "Evidence for superconductivity above 270 K in pressurized ternary La–Sc–H",
+  "journal": "Nature",
+  "vol": "",
+  "pages": "",
+  "doi": "10.1038/s41586-026-11438-y",
+  "arxiv": "",
+  "url": "",
+  "short": "Song et al. 2026",
+  "note": [
+   "2026 年 12 月 16 日在线发表，还没有卷号",
+   "Published online on 16 December 2026; no volume number yet"
+  ]
+ },
+ {
+  "id": "semenok2026",
+  "authors": "D. V. Semenok, I. A. Troyan, Z. Wu et al.",
+  "year": 2026,
+  "title": "Stability Analysis of Superconductivity in P6/mmm-LaSc₂H₂₄ and its Experimental Reproducibility from La-Sc Alloys",
+  "journal": "arXiv preprint",
+  "vol": "",
+  "pages": "",
+  "doi": "10.48550/arXiv.2605.29985",
+  "arxiv": "",
+  "url": "",
+  "short": "Semenok et al. 2026",
+  "note": [
+   "预印本（2026 年 8 月更新到 v2）",
+   "Preprint (v2, updated August 2026)"
+  ],
+  "garbled": true
  }
 ]

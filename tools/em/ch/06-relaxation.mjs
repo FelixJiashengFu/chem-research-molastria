@@ -24,7 +24,7 @@ export default {
   points: [
     [['Debye 方程', 'The Debye equation'], ['单一指数弛豫 ⇔ ε = ε∞ + Δε/(1 + iωτ)，Cole–Cole 图是正半圆。', 'A single exponential relaxation ⇔ ε = ε∞ + Δε/(1 + iωτ); the Cole–Cole plot is a perfect semicircle.'], 'proved'],
     [['水的 τ', 'Water’s τ'], ['25 °C 约 8.3 ps，ε″ 峰在约 19 GHz；0 °C 约 18 ps。', 'About 8.3 ps at 25 °C with the ε″ peak near 19 GHz; about 18 ps at 0 °C.'], 'tested'],
-    [['DSE 关系', 'The DSE relation'], ['τ = 4πηa³/k_BT 给出正确的量级和温度趋势，分子细节要靠模拟。', 'τ = 4πηa³/k_BT gives the right magnitude and temperature trend; molecular detail needs simulation.'], 'approx'],
+    [['DSE 关系', 'The DSE relation'], ['$\\tau = 4\\pi\\eta a^3/k_BT$ 给出正确的量级和温度趋势，分子细节要靠模拟。', '$\\tau = 4\\pi\\eta a^3/k_BT$ gives the right magnitude and temperature trend; molecular detail needs simulation.'], 'approx'],
     [['展宽的形式', 'Broadened forms'], ['Cole–Cole、Cole–Davidson、Havriliak–Negami 是经验形式，对应弛豫时间的分布。', 'Cole–Cole, Cole–Davidson and Havriliak–Negami are empirical forms corresponding to distributions of relaxation times.'], 'approx'],
     [['微波加热', 'Microwave heating'], ['加热由 ε″ 决定；“非热效应”大多没有被控温实验证实。', 'Heating is set by ε″; “non-thermal effects” have mostly not survived temperature-controlled experiments.'], 'tested'],
   ],

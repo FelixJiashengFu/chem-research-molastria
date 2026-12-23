@@ -11,7 +11,7 @@ export default {
     { h: ['球谐函数', 'Spherical harmonics'] },
     [r`球谐函数 $Y_{lm}(\hat{\mathbf n})$ 是定义在单位球面上的函数，$m = -l, \ldots, l$。用实数形式时，$l = 1$ 的三个正比于 $y$、$z$、$x$，$l = 2$ 的五个正比于 $xy$、$yz$、$3z^2 - r^2$、$xz$、$x^2 - y^2$，和 d 轨道的角向部分一样。它们两两正交，并且每一阶在转动下只在自己内部混合：`,
      r`The spherical harmonics $Y_{lm}(\hat{\mathbf n})$ are functions on the unit sphere, $m = -l, \ldots, l$. In real form the three of $l = 1$ are proportional to $y$, $z$ and $x$, and the five of $l = 2$ to $xy$, $yz$, $3z^2 - r^2$, $xz$ and $x^2 - y^2$, the same as the angular parts of d orbitals. They are mutually orthogonal, and each order mixes only within itself under rotation:`],
-    { math: r`Y_{lm}(R^{-1}\hat{\mathbf n}) = \sum_{m'=-l}^{l} D^{l}_{m'm}(R)\, Y_{lm'}(\hat{\mathbf n})`, cap: ['Wigner D 矩阵 D^l(R) 是 (2l + 1) × (2l + 1) 的正交矩阵；l = 1 时就是转动矩阵本身（换个分量顺序）。', 'The Wigner D matrix D^l(R) is a (2l + 1) × (2l + 1) orthogonal matrix; for l = 1 it is the rotation matrix itself (with the components reordered).'] },
+    { math: r`Y_{lm}(R^{-1}\hat{\mathbf n}) = \sum_{m'=-l}^{l} D^{l}_{m'm}(R)\, Y_{lm'}(\hat{\mathbf n})`, cap: ['Wigner D 矩阵 $D^l(R)$ 是 $(2l + 1) \\times (2l + 1)$ 的正交矩阵；$l = 1$ 时就是转动矩阵本身（换个分量顺序）。', 'The Wigner D matrix $D^l(R)$ is a $(2l + 1) \\times (2l + 1)$ orthogonal matrix; for $l = 1$ it is the rotation matrix itself (with the components reordered).'] },
     { demo: 'sh' },
     [r`在演示里转动 $Y_{20}$ 这样的函数，柱状图上的系数会在 5 个 $m'$ 之间重新分配，但平方和始终是 1，而且 $l$ 不同的系数永远是零。这两件事正是“正交”和“不可约”的意思。对一个原子来说，它周围的邻居方向 $\hat{\mathbf r}_{ij}$ 代进 $Y_{lm}$，就得到一组随分子一起转的数：$l = 0$ 那一项是常数，$l = 1$ 那三项就是单位向量本身，$l = 2$ 和更高的项描述邻居分布更细的形状。`,
      r`Rotate a function such as $Y_{20}$ in the demo and the bar chart redistributes the coefficients among the five $m'$, yet their sum of squares stays 1 and coefficients of other $l$ stay zero. Those two facts are what “orthogonal” and “irreducible” mean. For an atom, putting the directions $\hat{\mathbf r}_{ij}$ of its neighbours into $Y_{lm}$ gives a set of numbers that rotate with the molecule: the $l = 0$ term is a constant, the three $l = 1$ terms are the unit vector itself, and $l = 2$ and higher describe finer details of how the neighbours are arranged.`],
@@ -27,7 +27,7 @@ export default {
     [['3 × 3 = 1 + 3 + 5', '3 × 3 = 1 + 3 + 5'], ['任意二阶张量拆成迹、反对称部分和对称无迹部分，三块各自转动。', 'Any rank-2 tensor splits into its trace, antisymmetric part and symmetric traceless part, each rotating on its own.'], 'proved'],
     [['Wigner D 矩阵', 'Wigner D matrices'], ['转动在阶 l 上的作用是一个 (2l + 1) 维的正交矩阵，满足 D(R₁R₂) = D(R₁)D(R₂)；不同 l 永远不混。', 'A rotation acts on order l as a (2l + 1)-dimensional orthogonal matrix with D(R₁R₂) = D(R₁)D(R₂); different l never mix.'], 'proved'],
     [['O(3) 的标签是 (l, p)', 'O(3) labels are (l, p)'], [r`球谐函数的宇称是 $(-1)^l$，但特征可以有另一种宇称：$1e$ 是赝向量，$0o$ 是赝标量。`, r`Spherical harmonics have parity $(-1)^l$, but features can have the other one: $1e$ is a pseudovector, $0o$ a pseudoscalar.`], 'proved'],
-    [['特征是不可约表示的直和', 'Features are direct sums of irreps'], ['“32x0e + 32x0o + 32x1o + 32x1e” 每个原子 256 个数；论文把 l_max 从 0 调到 3 做对比。', '“32x0e + 32x0o + 32x1o + 32x1e” is 256 numbers per atom; the paper varies l_max from 0 to 3 for comparison.'], 'tested'],
+    [['特征是不可约表示的直和', 'Features are direct sums of irreps'], ['“32x0e + 32x0o + 32x1o + 32x1e” 每个原子 256 个数；论文把 $l_{\\max}$ 从 0 调到 3 做对比。', '“32x0e + 32x0o + 32x1o + 32x1e” is 256 numbers per atom; the paper varies $l_{\\max}$ from 0 to 3 for comparison.'], 'tested'],
   ],
   math: [
     [r`Y_{lm}(R^{-1}\hat{\mathbf n}) = \sum_{m'} D^{l}_{m'm}(R)\,Y_{lm'}(\hat{\mathbf n}), \qquad D^l(R_1R_2) = D^l(R_1)\,D^l(R_2)`, ['球谐函数在转动下只在本阶内混合，D 是群的表示。', 'Spherical harmonics mix only within their order under rotation; D is a representation of the group.']],
@@ -43,6 +43,6 @@ export default {
       [r`64 个通道：$64 \times 18 = 1152$ 个数。`, r`64 channels: $64 \times 18 = 1152$ numbers.`],
       [r`只留 $0e$、$1o$、$2e$：$64 \times 9 = 576$ 个数。`, r`Keeping only $0e$, $1o$, $2e$: $64 \times 9 = 576$ numbers.`],
     ],
-    a: ['特征的大小随 l_max 平方增长（Σ(2l + 1) = (l_max + 1)²），计算量增长得更快，因为张量积的路径也变多（下一章）。这就是为什么论文在小分子上用到 l = 3，而官方教程默认 l_max = 1。', 'The feature size grows as the square of l_max (Σ(2l + 1) = (l_max + 1)²), and the cost grows faster still, because the tensor product has more paths (next chapter). That is why the paper goes up to l = 3 on small molecules while the official tutorial defaults to l_max = 1.'],
+    a: ['特征的大小随 $l_{\\max}$ 平方增长（$\\sum(2l + 1) = (l_{\\max} + 1)^2$），计算量增长得更快，因为张量积的路径也变多（下一章）。这就是为什么论文在小分子上用到 $l = 3$，而官方教程默认 $l_{\\max} = 1$。', 'The feature size grows as the square of $l_{\\max}$ ($\\sum(2l + 1) = (l_{\\max} + 1)^2$), and the cost grows faster still, because the tensor product has more paths (next chapter). That is why the paper goes up to $l = 3$ on small molecules while the official tutorial defaults to $l_{\\max} = 1$.'],
   },
 };

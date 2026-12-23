@@ -55,9 +55,9 @@ export default {
   math: [
     [r`\nabla^2 u - \frac{n^2}{c^2}\frac{\partial^2 u}{\partial t^2} = 0, \qquad u = \mathrm{Re}\bigl[U(\mathbf r)\,e^{-i\omega t}\bigr], \qquad \nabla^2 U + k^2 n^2 U = 0`, ['标量波动方程和它的单色形式（Helmholtz 方程），k = 2π/λ。', 'The scalar wave equation and its monochromatic form (the Helmholtz equation), k = 2π/λ.']],
     [r`I = |U_1 + U_2|^2 = I_1 + I_2 + 2\sqrt{I_1 I_2}\,\cos\Delta\varphi, \qquad \Delta\varphi = \frac{2\pi}{\lambda}\,\Delta`, ['两束光的干涉；Δ 是光程差。', 'Interference of two beams; Δ is the optical path difference.']],
-    [r`U(P) = \frac{1}{i\lambda}\iint_{\mathcal A} U_0(Q)\,\frac{e^{ikr}}{r}\,\frac{1 + \cos\theta}{2}\,\mathrm dS`, ['Kirchhoff 的衍射积分（三维，𝒜 是开口）[@kirchhoff1883]；二维的演示里 e^{ikr}/r 换成 e^{i(kr − π/4)}/√(λr)。', 'Kirchhoff’s diffraction integral (three dimensions) [@kirchhoff1883]; in the two-dimensional demo e^{ikr}/r becomes e^{i(kr − π/4)}/√(λr).']],
+    [r`U(P) = \frac{1}{i\lambda}\iint_{\mathcal A} U_0(Q)\,\frac{e^{ikr}}{r}\,\frac{1 + \cos\theta}{2}\,\mathrm dS`, ['Kirchhoff 的衍射积分（三维，𝒜 是开口）[@kirchhoff1883]；二维的演示里 $e^{ikr}/r$ 换成 $e^{i(kr - \\pi/4)}/\\sqrt{\\lambda r}$。', 'Kirchhoff’s diffraction integral (three dimensions) [@kirchhoff1883]; in the two-dimensional demo $e^{ikr}/r$ becomes $e^{i(kr - \\pi/4)}/\\sqrt{\\lambda r}$.']],
     [r`N_F = \frac{w^2}{\lambda z}`, ['菲涅耳数：w 是开口的半宽（或半径），z 是到观察屏的距离。', 'The Fresnel number: w is the half-width (or radius) of the opening, z the distance to the screen.']],
-    [r`v = \frac{c}{n}, \qquad \lambda_n = \frac{\lambda}{n}, \qquad L_{\mathrm{opt}} = \sum_i n_i \ell_i`, ['介质里的速度、波长和光程 L_opt。', 'Speed, wavelength and optical path L_opt in a medium.']],
+    [r`v = \frac{c}{n}, \qquad \lambda_n = \frac{\lambda}{n}, \qquad L_{\mathrm{opt}} = \sum_i n_i \ell_i`, ['介质里的速度、波长和光程 $L_{\\mathrm{opt}}$。', 'Speed, wavelength and optical path $L_{\\mathrm{opt}}$ in a medium.']],
   ],
   example: {
     q: [r`演示里的默认参数：绿光 $\lambda = 532$ nm，缝宽 $a = 1.8$ μm，接收屏在 $x = 14$ μm。(a) 远场的第一暗纹在什么角度？(b) 菲涅耳数是多少，屏上的图样该像远场吗？(c) 换成 $a = 0.4$ μm 会怎样？`, r`The demo’s default settings: green light $\lambda = 532$ nm, slit width $a = 1.8$ μm, screen at $x = 14$ μm. (a) At what angle is the first dark fringe in the far field? (b) What is the Fresnel number, and should the pattern on the screen look like the far field? (c) What happens with $a = 0.4$ μm?`],

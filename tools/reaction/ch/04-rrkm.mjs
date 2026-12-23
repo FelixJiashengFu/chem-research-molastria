@@ -29,7 +29,7 @@ export default {
   points: [
     [['Lindemann：压力决定反应级数', 'Lindemann: pressure sets the order'], ['高压一级、低压二级；定性正确，但下降曲线太窄。', 'First order at high pressure, second at low; qualitatively right but the fall-off is too narrow.'], 'tested'],
     [['RRKM：k(E) = σN‡(E − E₀)/(hρ(E))', 'RRKM: k(E) = σN‡(E − E₀)/(hρ(E))'], ['微正则的过渡态理论；假设分子内能量再分配足够快。', 'Microcanonical transition state theory, assuming fast intramolecular energy redistribution.'], 'approx'],
-    [['Beyer–Swinehart 是精确的数法', 'Beyer–Swinehart counts exactly'], ['展开生成函数 Π(1 − x^ν)⁻¹；误差只来自分格。测试里和逐个枚举一致。', 'It expands the generating function Π(1 − x^ν)⁻¹; the only error is binning. The tests match brute-force enumeration.'], 'proved'],
+    [['Beyer–Swinehart 是精确的数法', 'Beyer–Swinehart counts exactly'], ['展开生成函数 $\\prod(1 - x^\\nu)^{-1}$；误差只来自分格。测试里和逐个枚举一致。', 'It expands the generating function $\\prod(1 - x^\\nu)^{-1}$; the only error is binning. The tests match brute-force enumeration.'], 'proved'],
     [['高压极限 = 正则 TST', 'High-pressure limit = canonical TST'], ['把 k(E) 对玻尔兹曼分布平均，得到的就是谐振子过渡态理论。', 'Averaging k(E) over the Boltzmann distribution gives harmonic transition state theory exactly.'], 'proved'],
     [['经典 RRK 低估 k(E)', 'Classical RRK underestimates k(E)'], ['经典的态密度在零点能附近不对；要用量子的数法或 Whitten–Rabinovitch 修正。', 'The classical density of states is wrong near the zero-point level; use quantum counting or the Whitten–Rabinovitch correction.'], 'tested'],
     [['真实碰撞是弱碰撞', 'Real collisions are weak'], ['一次只转移部分能量，要用主方程或 Troe 公式。', 'Each transfers only part of the energy; use a master equation or the Troe formulas.'], 'approx'],
