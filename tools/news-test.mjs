@@ -81,6 +81,7 @@ test('triplet EPR: line positions, polarisation patterns and the paper’s spect
 // ── 内容 ──────────────────────────────────────────────────────────────────
 const bi = (t, where) => { assert.ok(t && typeof t.zh === 'string' && typeof t.en === 'string' && t.zh.trim() && t.en.trim(), `both languages: ${where}`); assert.ok(/[一-鿿]/.test(t.zh), `zh is Chinese: ${where}`); assert.ok(!/[一-鿿]/.test(t.en), `en has no Chinese: ${where}`); };
 const refIds = new Set(D.refs.map((r) => r.id));
+const nums = (id) => Object.fromEntries(D.items.find((i) => i.id === id).numbers.map((n) => [n[0].en, n[1]])); // one story's numbers by their English label
 
 test('references: unique ids, DOIs well formed, every one checked and cited', () => {
   assert.equal(refIds.size, D.refs.length);
@@ -251,4 +252,193 @@ test('pretraining toy: ridge regression is exact, pretraining wins on small data
   assert.ok(sm.desc.every((v, i) => v <= sm.pretrained[i] + 1e-9), 'exact descriptors are the ceiling');
   assert.ok(cl.pretrained[last] > 0.7 && cl.scratch[last] < 0.6 * cl.pretrained[last], `cliff: floor ${cl.pretrained[last]} vs scratch ${cl.scratch[last]}`);
   const again = M.ptCurve({ kind: 'smooth' }); assert.deepEqual(again.pretrained, sm.pretrained, 'same seed, same curve');
+});
+
+// ── 诺贝尔奖一条：Kagan 的 ML₂ 模型和不对称自催化 ─────────────────────────
+test('ML₂ model: β solves the mass balance, and the closed forms and limits hold', () => {
+  // independent route: ligand total 1 (R = (1+e)/2, S = (1−e)/2), metal 1/2, bisect z = [RS] in z² = K·[RR][SS]
+  const solve = (e, K) => { let lo = 0, hi = (1 - e) / 2; for (let i = 0; i < 200; i++) { const z = (lo + hi) / 2, x = ((1 + e) / 2 - z) / 2, y = ((1 - e) / 2 - z) / 2; if (z * z < K * x * y) lo = z; else hi = z; } const z = (lo + hi) / 2; return z / (0.5 - z); };
+  for (const K of [0.1, 1, 4, 30, 1000]) for (const e of [0.02, 0.3, 0.5, 0.9]) close(M.ml2Beta(e, K), solve(e, K), 1e-9, `β at K = ${K}, e = ${e}`);
+  for (const e of [0.05, 0.5, 0.95]) {
+    close(M.ml2Beta(e, 4), (1 - e * e) / (1 + e * e), 1e-12, 'random pairing: β = (1 − e²)/(1 + e²)');
+    close(M.ml2Ee(e, { K: 4, g: 0 }), (2 * e) / (1 + e * e), 1e-12, 'and ee = 2e/(1 + e²) when the mixed complex is idle');
+    close(M.ml2Ee(e, { K: 17, g: 1, eemax: 0.93 }), 0.93 * e, 1e-12, 'g = 1 gives the straight line for any K');
+    assert.ok(M.ml2Ee(e, { g: 0.2 }) > e && M.ml2Ee(e, { g: 4 }) < e, 'above the line for g < 1, below it for g > 1');
+    close(M.ml2Ee(e, { K: 1e12, g: 0 }), 1, 1e-5, 'perfect sorting: pure product from any excess');
+    close(M.ml2Rate(e, { K: 1e12, g: 0 }), e, 1e-5, 'at the price of a rate that falls with the excess');
+  }
+  close(M.ml2Rate(1, { K: 4, g: 0 }), 1, 1e-12, 'pure ligand sets the rate scale');
+  for (const K of [0.1, 0.3, 1, 4, 30, 1000]) assert.ok(M.ml2Beta(1, K) >= 0, `no negative β for pure ligand, K = ${K}`);
+});
+
+test('asymmetric autocatalysis: closed form, an explicit rate-equation run, and pure erosion', () => {
+  // K = 4, g = 0, ee_max = 1: e/(1 − e²) = n·e₀/(1 − e₀²)
+  for (const [e0, n] of [[0.05, 6], [0.3, 40], [5e-7, 60]]) { const e = M.autoRun(e0, n).end; close(e / (1 - e * e) / ((n * e0) / (1 - e0 * e0)), 1, 1e-6, `closed form from ${e0}, × ${n}`); }
+  // independent: integrate aldehyde A and the two alcohols R, S in time (rate k·A·(xRR + xSS + g·xRS)); only the growth of the pool matters
+  const kinetics = (e0, n, { K, g, eemax }) => {
+    let R = (1 + e0) / 2, S = (1 - e0) / 2, A = n - 1; const dt = 2e-3;
+    for (let i = 0; i < 4e6 && A > 1e-9 * n; i++) {
+      const T = R + S, e = (R - S) / T, b = M.ml2Beta(e, K), v = Math.min(A / dt, 0.4 * A * T * ((1 + g * b) / (1 + b)) / n), f = (eemax * e * (1 + b)) / (1 + g * b);
+      R += (dt * v * (1 + f)) / 2; S += (dt * v * (1 - f)) / 2; A -= dt * v;
+    }
+    return (R - S) / (R + S);
+  };
+  for (const [e0, n, o] of [[0.05, 6, { K: 4, g: 0, eemax: 0.92 }], [0.02, 12, { K: 16, g: 0.2, eemax: 0.98 }]]) close(M.autoRun(e0, n, o).end, kinetics(e0, n, o), 2e-3, 'pool growth model against the rate equations');
+  close(M.autoRun(0.4, 30, { K: 4, g: 1, eemax: 0.9 }).end, 0.4 * 30 ** (0.9 - 1), 1e-9, 'g = 1: no amplification, ee erodes as n^(ee_max − 1)');
+  for (const o of [{ K: 4 }, { K: 16 }, { K: 4, g: 0.5, eemax: 0.95 }]) close(Math.log(M.autoRun(1e-9, 20, o).end / 1e-9) / Math.log(20), M.autoExp(o), 1e-6, 'a tiny ee grows as n^p');
+  const r = M.autoRun(0.05, 6, { K: 4, eemax: 0.92 }); close((0.05 + 5 * r.made) / 6, r.end, 1e-12, 'pool = old catalyst + newly made alcohol');
+  // the experiment (55 %, 87 %) lies between random pairing and K = 16, as the demo's note says
+  const at = (K) => M.autoRuns(0.05, 6, 2, { K, eemax: 0.92 }).map((x) => x.made);
+  assert.ok(at(4)[0] < 0.3 && at(16)[0] > 0.6); close(at(12)[0], 0.55, 0.03, 'K = 12, run 1'); close(at(12)[1], 0.87, 0.04, 'K = 12, run 2');
+  assert.ok(M.autoRuns(5e-7, 60, 3, { K: 16 })[2].made > 0.995, '0.00005 % ee passes 99.5 % in three runs at K = 16');
+  assert.ok(M.autoRuns(5e-7, 60, 3, { K: 4 })[2].made < 0.2, 'but not with random pairing');
+  // the note of the demo: K = 16 leaves run 1 at about 0.2 %, and the measured 57 % needs K of about 60
+  close(M.autoRuns(5e-7, 60, 1, { K: 16 })[0].made, 0.002, 0.0004, 'K = 16, run 1'); close(M.autoRuns(5e-7, 60, 1, { K: 60 })[0].made, 0.57, 0.02, 'K = 60, run 1');
+  // chance: rms (R − S)/N of fair coin flips is 1/√N
+  const rnd = M.rng(3); let s2 = 0; for (let k = 0; k < 2000; k++) { let d = 0; for (let i = 0; i < 100; i++) d += rnd() < 0.5 ? 1 : -1; s2 += (d / 100) ** 2; }
+  close(Math.sqrt(s2 / 2000), M.chanceEe(100), 0.005, 'coin flips');
+});
+
+// ── 镧钪氢化物一条：Allen–Dynes、同位素、论文里的点 ──────────────────────────
+test('hydrides: Allen–Dynes reproduces the paper’s table, the strong-coupling limit and the isotope law', () => {
+  for (const c of M.HYD_CALC) { close(M.adTc(c.lam, c.wlog, 0.1), c.tc, 0.6, `${c.name}, column f₁f₂ = 1`); const f = M.adTc(c.lam, c.wlog, 0.1, true); assert.ok(f > c.tc && f < c.tcf && c.tcf < c.me, 'f₁ alone lies between the uncorrected and the f₁f₂ value'); }
+  close(M.adTc(1e5, 1000, 0, true) / (1000 * Math.sqrt(1e5)), 0.1827, 0.006, 'λ → ∞: T_c → 0.183 ω√λ, the exact strong-coupling limit');
+  assert.equal(M.adTc(0.1, 1000, 0.2), 0, 'repulsion wins: no superconductivity');
+  for (const h of [0, 0.6, 1]) close(M.isoAlpha(300, 300 * M.isoScale(h)), h / 2, 1e-12, 'α = h/2');
+  const { H, D: Dd } = M.HYD_PT.iso; assert.equal(M.isoAlpha(H, Dd).toFixed(2), '0.29'); assert.match(D.demos.hydridept.formula, /= 0\.29$/);
+  close(272 * M.isoScale(1), 192.4, 0.1, 'full harmonic effect'); close(272 * M.isoScale(0.6), 221, 0.5, 'h = 0.6 gives the measured 222 K');
+});
+
+test('hydrides: the published points stay inside the ranges the papers state', () => {
+  const P = M.HYD_PT, p = P.song.map((r) => r[1]), warm = P.song.map((r) => r[2]);
+  assert.equal(Math.min(...p), 195); assert.equal(Math.round(Math.max(...p)), 268); assert.ok(Math.min(...warm) > 270, 'Song: onsets above 270 K at 195–268 GPa');
+  const q = P.wu.map((r) => r[1]); assert.deepEqual([Math.min(...q), Math.max(...q)], [187, 272]); assert.ok(Math.max(...P.wu.map((r) => r[2])) > 270);
+  assert.equal(Math.max(...P.du.map((r) => r[3])), 267); assert.equal(Math.max(...P.du.map((r) => r[5] || 0)), 243);
+  for (const r of [...P.songLaH10, ...P.wuLaH10]) assert.ok(r[2] < 250, 'no control above 250 K');
+  assert.equal(P.songLow.map((r) => r[0]).join(), 'S1,S2,S3'); for (const r of P.songLow) assert.ok(r[1] >= 183 && r[1] <= 195 && Math.abs(r[2] - 250) < 3, 'Song: the three La–Sc samples at 183–195 GPa reach only about 250 K');
+  const gap = Math.max(...P.song.filter((r) => r[3]).map((r) => r[2] - r[3])), v = nums('lasch-superconductor');
+  assert.equal(v['Largest gap between warming and cooling of one sample'], `${Math.round(gap)} K`);
+  assert.equal(v['250 GPa in atmospheres'].en, `about ${((250 * M.ATM_PER_GPA) / 1e6).toFixed(2)} million`);
+});
+
+// ── 被更正的结论一条：电阻校正和波形 ──────────────────────────────────────
+test('iR correction: the current inverts exactly, the wrong resistance fakes a lower Tafel slope', () => {
+  // independent: with a = A/ln 10, i = (a/R)·W((i₀R/a)·e^{E/a}) (Lambert W, solved here by bisection)
+  const W = (x) => { let lo = 0, hi = Math.max(1, Math.log(1 + x) + 1); for (let i = 0; i < 200; i++) { const m = (lo + hi) / 2; if (m * Math.exp(m) < x) lo = m; else hi = m; } return (lo + hi) / 2; };
+  for (const [E, R] of [[180, 150], [300, 118], [500, 40]]) { const a = 88 / Math.LN10; close(M.tafelI(E, 88, 1e-4, R), (a / R) * W(((1e-4 * R) / a) * Math.exp(E / a)), 1e-10, 'Lambert W'); close(M.tafelE(M.tafelI(E, 88, 1e-4, R), 88, 1e-4, R), E, 1e-9, 'round trip'); }
+  const fit = (dR) => M.fitTafel((i) => M.tafelE(i, 88, 1e-4, dR), 0.1, 0.4);
+  close(fit(0), 88, 1e-9, 'right resistance: the true slope');
+  // least squares of i = 10^x on [x₁, x₂]: slope = 12∫(x − x̄)10^x dx / L³, in closed form
+  const x1 = -1, x2 = Math.log10(0.4), Lx = x2 - x1, ln = Math.LN10, F = (x) => 10 ** x * ((x - (x1 + x2) / 2) / ln - 1 / ln ** 2);
+  close(fit(-32), 88 - (32 * 12 * (F(x2) - F(x1))) / Lx ** 3, 2e-3, 'fitted slope against the closed form');
+  assert.equal(fit(-32).toFixed(1), '72.5', 'zero-field resistance on in-field data: 88 becomes 72.5 (the paper: 72)');
+  close(M.slopeAt(0.3, 88, -32), 88 - ln * 0.3 * 32, 1e-12, 'local slope');
+  assert.equal(nums('corrected-claims-2026')['Voltage drop saved by the field'], `${0.5 * 32} mV`);
+});
+
+test('consecutive reduction: a waveform that gates both steps alike cannot change the best yield', () => {
+  for (const r of [0.05, 0.4, 2.5]) {
+    // independent: integrate dA/dt = −sA, dB/dt = s(A − rB) under a square wave
+    let A = 1, B = 0, best = 0, t = 0; const dt = 1e-4, f = 1.7, duty = 0.3;
+    while (A > 1e-4 && t < 60) { const on = (t * f) % 1 < duty ? 1 : 0, k1 = A - r * B, a = A * (1 - (dt * on) / 2), b = B + (dt * on * k1) / 2; A -= dt * on * a; B += dt * on * (a - r * b); if (B > best) best = B; t += dt; }
+    close(best, M.seqBest(r), 1e-4, `r = ${r}: best yield under a pulsed current`);
+    close(M.seqB(M.seqTauBest(r), r), M.seqBest(r), 1e-12, 'r^{r/(1−r)}');
+  }
+  close(M.seqBest(1), Math.exp(-1), 1e-12, 'r = 1'); close(M.seqBest(1.0001), Math.exp(-1), 1e-4, 'continuous there');
+  close(M.dutyTau(10, 2, 0.25), 2.5, 1e-12, 'a quarter of the time on'); close(M.dutyTau(0.6, 1, 0.5), 0.5, 1e-12, 'waiting'); assert.equal(M.dutyTau(3, 1, 1), 3);
+});
+
+// ── FeMoco 一条：自旋排法、行列式、量子资源 ───────────────────────────────
+test('FeMoco: symmetry gives the paper’s 35 arrangements in 10 families, named as in its Supplementary Table 1', () => {
+  const table = { BS1: '567', BS2: '234', BS3: '123 124 134', BS4: '257 356 467', BS5: '256 267 357 367 456 457', BS6: '156 157 167', BS7: '235 247 346', BS8: '236 237 245 246 345 347', BS9: '126 137 145', BS10: '125 127 135 136 146 147' };
+  const iso = M.feIsomers(), v = nums('femoco-classical'); assert.equal(iso.all.length, 35); assert.equal(iso.fams.length, 10);
+  for (const f of iso.fams) { assert.equal(f.members.join(' '), table[f.name], f.name); for (const m of f.members) assert.equal(iso.all.find((x) => x.key === m).anti, f.anti, 'symmetry-equivalent members have the same count'); }
+  assert.equal(35 * 18 * 5 ** 3, 78750); assert.match(D.demos.fespins.formula, /78,750/);
+  // of 12 sulfur-bridged pairs at most 9 can oppose (4 up, 3 down), and only BS7 reaches it
+  const best = Math.max(...iso.all.map((x) => x.anti)); assert.equal(best, 9); assert.deepEqual([...new Set(iso.all.filter((x) => x.anti === best).map((x) => x.fam.name))], ['BS7']);
+  for (const x of iso.all) assert.equal(M.feEnergy(x.down, Array(12).fill(1)), 12 - 2 * x.anti, 'equal couplings: energy counts neighbours');
+  const w0 = M.feWinners(0), w1 = M.feWinners(1); assert.equal(w0.find((f) => f.name === 'BS7').share, 1); close(w1.reduce((s, f) => s + f.share, 0), 1, 1e-12, 'shares add up'); assert.ok(w1.find((f) => f.name === 'BS7').share < 0.7, 'unequal couplings: the rule fails often');
+  // determinants: exact integers with BigInt
+  const C = (n, k) => { let a = 1n; for (let i = 1; i <= k; i++) a = (a * BigInt(n - k + i)) / BigInt(i); return a; };
+  const exact = C(76, 58) * C(76, 55); close(M.log10Dets(76, 58, 55), String(exact).length - 1 + Math.log10(Number(String(exact).slice(0, 15)) / 1e14), 1e-9, 'log₁₀ of the determinant count');
+  assert.equal(58 + 55, 113); assert.equal((58 - 55) / 2, 1.5); assert.equal(v['Ways to place the electrons (number of determinants)'].en, `about ${(10 ** (M.log10Dets(76, 58, 55) % 1)).toFixed(1)} × 10³⁵`);
+  assert.equal(v['Difference between the two extrapolated values'], `${((22140.4111 - 22140.4101) * 627.5).toFixed(1)} kcal/mol`);
+  assert.equal(Math.round((2768994 * 0.04125) / 1e4), 11); assert.match(v['At cloud prices that would be'].en, /110,000/);
+});
+
+test('FeMoco: quantum resource estimates, their ratios and the gate-time conversion', () => {
+  const q = (id, m) => M.QRES.find((d) => d.id === id && d.m === m), v = nums('femoco-classical');
+  close(M.gateHours(q('sa', '76').tof, 31), 8.6, 0.01, '9.99 × 10⁸ Toffoli gates at 31 μs are the paper’s 8.6 hours');
+  close(M.gateHours(q('sa', '54').tof, 31), 2.94, 0.01, 'and about 3 hours for the 54-orbital model (the paper: 2.7)');
+  assert.equal(Math.round(q('trotter', '54').tof / q('sa', '54').tof / 1e4), 15); assert.match(v['The older 54-orbital model, fall in gates from 2017 to 2025'].en, /150,000/);
+  close((105 * 60 * 1e6) / q('sa', '76').tof, 6.3, 0.05, 'to match 105 minutes');
+  assert.ok(M.QRES.every((d) => (d.tof || d.pq) && ['54', '76'].includes(d.m) && d.y >= 2017 && d.y < 2027));
+  assert.ok(M.QRES.filter((d) => d.pre).every((d) => ['dense', 'cat'].includes(d.id)), 'the two preprints are marked');
+});
+
+test('new stories: preprints labelled, dates and arithmetic on the page', () => {
+  for (const id of ['semenok2026', 'kroell2026', 'low2026', 'koh2026']) assert.match(D.refs.find((r) => r.id === id).journal, /preprint/i, id);
+  for (const b of D.briefs) if (b.kind === 'preprint') assert.match(D.refs.find((r) => r.id === b.ref).journal, /preprint/i, `${b.id} cites a preprint`);
+  const n = nums('nobel-handedness');
+  close(5e-7 * 2e6, 1, 1e-12, '0.00005 % of two million'); assert.match(n['What 0.00005% ee means'].en, /2 million/);
+  assert.equal(n['Kagan’s model: ligand of 50% ee, mixed complex inactive'].en, `product of ${Math.round(100 * M.ml2Ee(0.5))}% ee`);
+  assert.match(n['The price: rate with ligand of 10% ee'].en, new RegExp(`^${(100 * M.ml2Rate(0.1)).toFixed(1).replace('.', '\\.')}%`));
+  const a = new Date('2021-10-01T00:00Z'), b = new Date('2026-10-01T00:00Z'), c = new Date('2026-10-26T00:00Z');
+  assert.equal(b.getUTCFullYear() - a.getUTCFullYear(), 5); assert.equal((c - b) / 864e5, 25); assert.equal(nums('corrected-claims-2026')['From the 2021 paper to its correction'].en, '5 years 25 days');
+  assert.match(D.items.find((i) => i.id === 'nobel-handedness').dek.en, /for the discovery of non-linear effects and autocatalysis in asymmetric organic synthesis/, 'the citation as nobelprize.org gives it');
+  const fact = (id, k) => D.briefs.find((x) => x.id === id).facts.find((f) => f[0].en === k)[1];
+  assert.equal(fact('platinum-steps', 'Effect of 0.2 eV on a desorption rate at 500 K').en, 'about 100-fold'); close(Math.exp(0.2 / (8.617333e-5 * 500)), 104, 0.5, 'exp(0.2 eV / k_BT)');
+  assert.equal(fact('seaborgium-bond', 'Straight from the two ratios'), `${((8.314462 * 298 * Math.log(0.2 / 0.04)) / 1000).toFixed(1)} kJ/mol`);
+  assert.ok(D.items.flatMap((i) => i.demos).every((k) => new RegExp(`(VIEWS\\.${k} = |^    ${k}: \\(\\) =>)`, 'm').test(read('news.js'))), 'every demo has a view');
+  assert.ok(![...D.items, ...D.briefs].some((x) => JSON.stringify(x).includes('**')), 'no literal asterisks: the page has no bold markup');
+});
+
+// ── 十个势考水一条：偶极的指标、玩具链、成绩表 ─────────────────────────────
+test('water: the dipole index gives the paper’s values, and the string of dipoles has the exact R', () => {
+  // the dipole of a molecule with the paper's charges, worked out from coordinates
+  const e = 4.803204, th = (105.5 * Math.PI) / 180, H1 = [0.974, 0], H2 = [0.974 * Math.cos(th), 0.974 * Math.sin(th)];
+  close(M.waterMu(), 0.4238 * e * Math.hypot(H1[0] + H2[0], H1[1] + H2[1]), 1e-4, 'μ from coordinates'); close(M.waterMu(), 2.4, 1e-3, '2.40 D');
+  close(M.waterMu(1, 109.47), 2.35, 2e-3, 'the rigid SPC/E molecule has 2.35 D');
+  for (const [id, tol] of [['uma', 0.05], ['dpa4', 0.05], ['esen', 0.05], ['splice', 0.05], ['off24', 0.2]]) { const w = M.WATER.find((x) => x.id === id); close(M.dipoleEps(w.R, w.sr, w.sT), w.eps, tol, `${w.name} at its measured density and temperature`); }
+  const mb = M.WATER_REF.mbpol; assert.equal(M.dipoleEps(mb.R, mb.sr, mb.sT).toFixed(0), '55', 'MB-pol: 55 from the uncentred R, as the note says; the paper has 47.6');
+  assert.equal(nums('water-potentials')['The index if the molecules were independent'].en, `about ${M.dipoleEps(1).toFixed(1)}`); assert.equal(M.dipoleEps(0), 1, 'no fluctuation, no response');
+  for (const u of [-0.6, 0, 0.45]) {
+    let s = 0; for (let i = 0; i < 24; i++) for (let j = 0; j < 24; j++) s += u ** Math.abs(i - j) / 24; close(M.chainR(u, 24), s, 1e-12, `R of 24 dipoles is the sum of u^|i−j|, u = ${u}`);
+    close(M.chainR(u, 1e6), M.chainR(u), 1e-4, 'long strings'); close(M.chainU(M.chainR(u)), u, 1e-12, 'and back'); close(M.langevin(M.chainK(u)), u, 1e-9, 'u = coth K − 1/K');
+    let r = 0, c = 0; const n = 2500; for (let k = 1; k <= n; k++) { const v = M.dipoleChain(u, 24, k), t = [0, 1, 2].map((i) => v.reduce((a, x) => a + x[i], 0)); if (k < 20) for (const x of v) close(Math.hypot(...x), 1, 1e-9, 'unit vectors'); r += (t[0] ** 2 + t[1] ** 2 + t[2] ** 2) / 24 / n; for (let i = 1; i < 24; i++) c += (v[i][0] * v[i - 1][0] + v[i][1] * v[i - 1][1] + v[i][2] * v[i - 1][2]) / 23 / n; }
+    close(c, u, 0.01, `sampled neighbours, u = ${u}`); close(r, M.chainR(u, 24), 0.05 * M.chainR(u, 24) + 0.01, `sampled sum, u = ${u}`);
+  }
+  const ratio = M.dipoleEps(M.chainR(0.47)) / M.dipoleEps(0.22); assert.ok(ratio > 9 && ratio < 11, `“tenfold” in the text: ${ratio}`);
+});
+
+test('water: the examination table adds up, and every place named in the text follows from it', () => {
+  const by = (id) => M.WATER.find((w) => w.id === id), v = nums('water-potentials'), it = D.items.find((i) => i.id === 'water-potentials');
+  assert.equal(M.WATER.length, 10); assert.ok(M.WATER.every((w) => w.rho > M.WATER_REF.rho), 'all ten too dense');
+  for (const w of M.WATER) {
+    close(w.mb.reduce((a, b) => a + b, 0), w.tot, 0.021, `${w.name}: the body orders add up to the total`);
+    assert.ok(Math.abs(w.tot) <= w.mae + 0.006 && w.mae <= w.sum + 0.006, `${w.name}: |mean| ≤ MAE ≤ sum of separate errors`);
+  }
+  for (const [k, t] of Object.entries(M.WATER_REF.teacher)) close(t.slice(0, 5).reduce((a, b) => a + b, 0), t[5], 0.021, `teacher ${k}`);
+  // densities as the paper states them in per cent
+  const pct = (w) => 100 * (w.rho / M.WATER_REF.rho - 1); for (const [id, p] of [['splice', 0.3], ['mhspice', 0.7], ['revpbe', 1.2], ['mhomol', 4.3], ['dpa4', 6.6], ['esen', 14.5]]) close(pct(by(id)), p, 0.1, id);
+  for (const id of ['uma', 'orb', 'off24', 'polar']) assert.ok(pct(by(id)) > 7.8 && pct(by(id)) < 10.2, `${id}: 8–10 %`);
+  assert.equal(v['The same as a percentage: UMA too dense by'], `${pct(by('uma')).toFixed(1)}%`); close(pct(by('mhomol')) - pct(by('mhspice')), 3.6, 0.05, 'the two heads of MACE-MH-1');
+  assert.equal(v['Mean three-body error: ωB97M-V / eSEN / UMA / MACE-POLAR-1-M'], `${[M.WATER_REF.teacher.v[1], by('esen').mb[1], by('uma').mb[1], by('polar').mb[1]].map((x) => x.toFixed(2).replace('-', '−')).join(' / ')} kcal/mol`);
+  assert.equal(v['DPA4 Air: error of the total / separate errors added without signs'], `${by('dpa4').mae} / ${by('dpa4').sum} kcal/mol`);
+  const place = (id, k) => M.waterRank(k).findIndex((w) => w.id === id) + 1;
+  assert.deepEqual([place('splice', 'rho'), place('splice', 'D'), place('off24', 'mae'), place('off24', 'eps')], [1, 10, 1, 10], 'first here, last there');
+  assert.equal((1 - by('polar').t2 / M.WATER_REF.t2).toFixed(2), '0.18'); close(M.WATER_REF.D, 0.23, 1e-3, 'experimental diffusion at 25 °C');
+  assert.equal((by('dpa4').mb[1] / M.WATER_REF.teacher.v[1]).toFixed(1), '3.9'); assert.equal((by('orb').mb[1] / M.WATER_REF.teacher.v[1]).toFixed(1), '2.5');
+  assert.match(D.refs.find((r) => r.id === it.paper).journal, /preprint/i); assert.match(it.limits.map((l) => l.en).join(' '), /SPLICE-L was made by the authors/);
+});
+
+test('briefs on atomistic simulation: the arithmetic', () => {
+  const fact = (id, k) => D.briefs.find((x) => x.id === id).facts.find((f) => f[0].en === k)[1], rate = (x) => M.rateRatio(x, 298.15);
+  assert.equal(fact('palladium-potential', 'What that means for a rate at 25 °C').en, `a factor of about ${Math.round(rate(1))} to ${Math.round(rate(2))}`);
+  assert.equal(fact('barriers-coupled-cluster', 'The same reactions: ωB97M-V'), `${(0.59 + 1.29).toFixed(2)} kcal/mol`); assert.equal(rate(0.59).toFixed(1), '2.7'); assert.ok(rate(1.88) > 20 && rate(1.88) < 25);
+  assert.equal(Math.round((100 * 6058) / 6224), 97); assert.equal(((100 * 3446) / 4448).toFixed(1), '77.5');
+  assert.equal(fact('stable-compounds-melted', 'Success rate: unfiltered / filtered by the three criteria'), `${Math.round(800 / 34)}% / ${Math.round(800 / 11)}%`); assert.equal(10 + 11 + 1 + 4, 34 - 8, 'the 26 failures by category');
+  close(24.368199 / 99.005146, 0.25, 0.005, 'a quarter of the parameters'); close(3183 / 42, 76, 0.5, 'dozens of times faster');
+  // titles of briefs name the finding instead of starting with a bare acronym or a version number
+  for (const b of D.briefs) for (const t of [b.title.zh, b.title.en]) assert.ok(!/^[A-Z][A-Za-z]*[A-Z0-9]+[A-Za-z0-9]*[ ：:]/.test(t) || /^AI /.test(t), t);
 });
