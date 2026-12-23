@@ -75,8 +75,8 @@ main{max-width:1320px;margin:0 auto;padding:0 32px 60px}
 .card h3 a:hover{color:var(--accent-text);text-decoration:underline;text-underline-offset:3px}
 .excerpt{color:var(--muted);font-size:13.5px;line-height:1.75;margin:0;flex:1}
 .chips{display:flex;gap:6px;flex-wrap:wrap}
-.chip{font:inherit;font-size:12px;color:var(--chip-ink);background:var(--chip-bg);border:1px solid transparent;padding:3px 10px;border-radius:3px;cursor:pointer}
-.chip:hover{border-color:var(--line-strong)}
+.chip{font:inherit;font-size:12px;color:var(--chip-ink);background:var(--chip-bg);border:1px solid var(--control-border);padding:3px 10px;border-radius:3px;cursor:pointer}
+.chip:hover{border-color:var(--accent-text)}
 .card-foot{display:flex;justify-content:space-between;align-items:center;gap:8px;color:var(--muted);font-size:12px}
 .open-btn{color:var(--accent-ink);background:var(--accent);font-weight:600;text-decoration:none;padding:5px 12px;border-radius:3px;font-size:12.5px;white-space:nowrap}
 .open-btn:hover{background:var(--accent-hover)}

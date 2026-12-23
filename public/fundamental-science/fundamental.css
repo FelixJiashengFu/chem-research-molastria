@@ -130,7 +130,7 @@ math:not([display=block]){max-width:100%;overflow-x:auto;overflow-y:hidden;verti
 
 /* 理论比较 */
 .fs-kind-filter{display:flex;flex-wrap:wrap;gap:8px;margin:0 0 14px}
-.fs-chip{border:1px solid var(--line-strong);background:var(--surface);border-radius:99px;padding:6px 12px;min-height:36px;cursor:pointer;font-size:12.5px;color:var(--ink-2)}
+.fs-chip{border:1px solid var(--control-border);background:var(--surface);border-radius:99px;padding:6px 12px;min-height:36px;cursor:pointer;font-size:12.5px;color:var(--ink-2)}
 .fs-chip[aria-pressed=true]{background:var(--accent);border-color:var(--accent);color:var(--accent-ink);font-weight:600}
 .fs-kind-legend{margin:-4px 0 14px;font-size:12.5px;color:var(--muted)}
 .fs-theory-grid{display:grid;grid-template-columns:repeat(auto-fill,minmax(300px,1fr));gap:12px}
