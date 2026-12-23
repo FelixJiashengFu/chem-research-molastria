@@ -25,6 +25,7 @@ async function openPage(browser, baseUrl, route) {
   });
   await page.goto(baseUrl + route, { waitUntil: 'domcontentloaded' });
   await page.waitForTimeout(350);
+  await page.evaluate(() => new Promise((r) => requestAnimationFrame(() => r())));
   await page.evaluate(() => {
     window.__liveLog = { polite: [], assertive: [] };
     const watch = (id, key) => {
