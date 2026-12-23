@@ -1027,3 +1027,88 @@ test('Preprint Radar Topic Editor modal: #tcat-extra and all modal controls have
     assert.equal(computeAccessibleName(getElementById(modal, 'tcat-extra'), modal), expectedExtraLabel);
   }
 });
+
+test('All four tool forms load shared-widgets.js with defer before page scripts and wire bindFieldError/clearFieldErrors', () => {
+  const pages = [
+    { html: 'public/workbench/index.html', script: 'workbench.js' },
+    { html: 'public/code/index.html', script: 'code.js' },
+    { html: 'public/models/index.html', script: 'models.js' },
+    { html: 'public/review/index.html', script: 'review.js' },
+  ];
+  for (const { html, script } of pages) {
+    const src = read(html);
+    const widgetTag = src.match(/<script\s+[^>]*src="\.\.\/shared-widgets\.js"[^>]*>/i);
+    assert.ok(widgetTag, `${html} must load ../shared-widgets.js`);
+    assert.match(widgetTag[0], /\bdefer\b/i, `${html} must load ../shared-widgets.js with defer`);
+    const pageIdx = src.indexOf(`src="${script}"`);
+    assert.ok(pageIdx > widgetTag.index, `${html} must load ../shared-widgets.js before ${script}`);
+  }
+
+  const reviewDoc = parseStaticHtml('public/review/index.html');
+  const rvForm = getElementById(reviewDoc, 'rv-form');
+  assert.ok(rvForm, 'Expected #rv-form in public/review/index.html');
+  assert.ok(rvForm.hasAttribute('novalidate'), '#rv-form must set novalidate so empty submissions run custom bindFieldError validation');
+
+  const codeDoc = parseStaticHtml('public/code/index.html');
+  const smiIn = getElementById(codeDoc, 'in-smiles');
+  assert.equal(smiIn?.getAttribute('aria-describedby'), 'in-smiles-help', '#in-smiles must preserve initial in-smiles-help aria-describedby');
+
+  // Verify shared-widgets.js bindFieldError/clearFieldErrors preserves existing aria-describedby tokens,
+  // generates an ID when missing, respects announce: false, and clears on edit.
+  const announcements = [];
+  const docEl = { lang: 'en', dataset: {} };
+  const body = new MiniElement('body');
+  const sandbox = {
+    window: {
+      MolAstriaWidgets: {
+        announce(msg) { announcements.push(msg); },
+      },
+      addEventListener() {},
+      removeEventListener() {},
+    },
+    document: {
+      documentElement: docEl,
+      body,
+      createElement: (tag) => new MiniElement(tag),
+      createTextNode: (text) => new MiniText(text),
+      addEventListener() {},
+      removeEventListener() {},
+    },
+    CSS: { escape: (s) => String(s) },
+    Map, Set, WeakMap, Array, Object, String, Number, Boolean, RegExp, Error, console,
+  };
+  sandbox.window.window = sandbox.window;
+  sandbox.globalThis = sandbox;
+  vm.runInNewContext(read('public/shared-widgets.js'), sandbox, { filename: 'public/shared-widgets.js' });
+  const MW = sandbox.window.MolAstriaWidgets;
+
+  // 1) Workbench-style status without static id
+  const wbInput = new MiniElement('input');
+  let wbFocused = false;
+  wbInput.focus = () => { wbFocused = true; };
+  const wbStatus = new MiniElement('p');
+  wbStatus.setAttribute('role', 'status');
+  wbStatus.textContent = 'Enter a SMILES string first.';
+  MW.bindFieldError(wbInput, wbStatus, null, { focus: true, announce: false });
+  assert.equal(wbInput.getAttribute('aria-invalid'), 'true');
+  assert.ok(wbStatus.id.length > 0, 'bindFieldError should generate a non-empty id on p.wb-status');
+  assert.equal(wbInput.getAttribute('aria-describedby'), wbStatus.id);
+  assert.equal(wbFocused, true);
+  assert.equal(announcements.length, 0, 'announce: false must prevent duplicate live-region announcement');
+  wbInput.dispatchEvent({ type: 'input' });
+  assert.equal(wbInput.getAttribute('aria-invalid'), null);
+  assert.equal(wbInput.getAttribute('aria-describedby'), null);
+
+  // 2) Code Desk #in-smiles preserving in-smiles-help
+  const cdSmi = new MiniElement('input');
+  cdSmi.setAttribute('aria-describedby', 'in-smiles-help');
+  const cdStatus = new MiniElement('p');
+  cdStatus.id = 'in-embed-status';
+  MW.bindFieldError(cdSmi, cdStatus, null, { focus: true, announce: false });
+  assert.equal(cdSmi.getAttribute('aria-invalid'), 'true');
+  assert.equal(cdSmi.getAttribute('aria-describedby'), 'in-smiles-help in-embed-status');
+  cdSmi.dispatchEvent({ type: 'input' });
+  assert.equal(cdSmi.getAttribute('aria-invalid'), null);
+  assert.equal(cdSmi.getAttribute('aria-describedby'), 'in-smiles-help');
+});
+

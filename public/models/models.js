@@ -454,17 +454,28 @@
     $('m-xyz-box').hidden = S.mode !== 'xyz';
     // Structure check line and the numbered drawing (highlights follow the chosen atoms or bond).
     const check = $('m-check');
+    const smiEl = $('m-smiles'), xyzEl = $('m-xyz');
+    const MW = window.MolAstriaWidgets;
     if (S.mode === 'smiles') {
       if (!R) { check.textContent = '正在载入 RDKit…'; check.dataset.bad = 'false'; }
-      else if (!mol) { check.textContent = $('m-smiles').value.trim() ? 'RDKit 无法解析这个 SMILES，请先修正。' : '先输入一个 SMILES。'; check.dataset.bad = 'true'; }
+      else if (!mol) { check.textContent = smiEl.value.trim() ? 'RDKit 无法解析这个 SMILES，请先修正。' : '先输入一个 SMILES。'; check.dataset.bad = 'true'; }
       else { check.textContent = `${mol.formula} · ${mol.heavy} 个重原子 · ${electrons(mol.counts, grp.charged ? charge() : mol.charge)} 个电子${mol.charge ? ` · 形式电荷 ${mol.charge > 0 ? '+' : ''}${mol.charge}` : ''}`; check.dataset.bad = 'false'; }
       const p = params(j);
       const hiA = j === 'scan' ? p.atoms : j === 'pa' ? [p.site] : j === 'bde' ? p.bond.filter((i) => g && i < g.atoms.length) : [];
       const hiB = j === 'bde' ? [breakable().find((b) => b.v === p.bond.join('-'))?.bond].filter((k) => k >= 0) : [];
-      $('m-art').innerHTML = R && mol ? draw($('m-smiles').value.trim(), hiA, hiB) : '';
+      $('m-art').innerHTML = R && mol ? draw(smiEl.value.trim(), hiA, hiB) : '';
     } else {
       check.textContent = xyz && !xyz.error ? `XYZ · ${xyz.n} 个原子 · ${xyz.formula}` : xyz?.error || '先粘贴或上传一个 XYZ 结构。';
       check.dataset.bad = String(!!xyz?.error);
+    }
+    const activeIn = S.mode === 'smiles' ? smiEl : xyzEl;
+    const inactiveIn = S.mode === 'smiles' ? xyzEl : smiEl;
+    MW?.clearFieldErrors?.(inactiveIn);
+    if (!$('m-struct').hidden && check.dataset.bad === 'true') {
+      MW?.clearFieldErrors?.(activeIn);
+      MW?.bindFieldError?.(activeIn, check, null, { announce: false });
+    } else {
+      MW?.clearFieldErrors?.(activeIn);
     }
     // The params form is rebuilt only when what it lists changes, so typing keeps focus.
     const key = `${S.win}|${j}|${S.mode}|${g?.smiles || ''}|${xyz?.n || ''}${xyz?.formula || ''}`;

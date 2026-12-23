@@ -1075,18 +1075,28 @@ H 2.030342 1.005280 0.709193`) },
     const prog = progress();
     const goSmiles = async () => {
       const smi = smiIn.value.trim();
-      if (!smi) { status(st, smilesErr('empty'), 'bad'); return; }
+      if (!smi) {
+        status(st, smilesErr('empty'), 'bad');
+        MW?.bindFieldError?.(smiIn, st, null, { focus: true, announce: false });
+        return;
+      }
+      MW?.clearFieldErrors?.(smiIn);
       status(st, L('正在搭三维结构（第一次要载入约 2.5 MB 的 OpenChemLib）……', 'Building 3D coordinates (the first time loads about 2.5 MB of OpenChemLib)…'));
       try {
         const r = await smilesTo3D(smi, { conformers: 6, onProgress: (k, n) => prog.set(k, n) });
         prog.done();
+        MW?.clearFieldErrors?.(smiIn);
         setFrames([r.frames[0]], { name: safeName(smi.replace(/[^\w]+/g, '').slice(0, 16) || 'smiles'), smiles: smi, charge: r.charge, mult: r.mult, source: 'smiles' });
         status(st, L(`搭好了（MMFF94s+ 优化，取 ${r.frames.length} 个构象里能量最低的一个）。电荷 ${r.charge}、多重度 ${r.mult} 按 SMILES 填好了。`, `Done (MMFF94s+ optimised, lowest of ${r.frames.length} conformers). Charge ${r.charge} and multiplicity ${r.mult} were set from the SMILES.`));
-      } catch (e) { prog.done(); status(st, errText(e), 'bad'); }
+      } catch (e) {
+        prog.done();
+        status(st, errText(e), 'bad');
+        MW?.bindFieldError?.(smiIn, st, null, { focus: true, announce: false });
+      }
     };
     smiIn.addEventListener('keydown', (e) => { if (e.key === 'Enter') goSmiles(); });
     const exSel = sel([['', L('选一个例子……', 'Pick an example…')], ...Object.entries(EXAMPLES).map(([k, e]) => [k, L(e.zh, e.en)])], '', { 'aria-label': L('例子', 'Examples') });
-    exSel.addEventListener('change', () => { if (exSel.value) { loadExample(exSel.value); status(st, L(`载入了例子：${L(EXAMPLES[exSel.value].zh, EXAMPLES[exSel.value].en)}。`, `Loaded the example: ${EXAMPLES[exSel.value].en}.`)); exSel.value = ''; } });
+    exSel.addEventListener('change', () => { if (exSel.value) { MW?.clearFieldErrors?.(smiIn); loadExample(exSel.value); status(st, L(`载入了例子：${L(EXAMPLES[exSel.value].zh, EXAMPLES[exSel.value].en)}。`, `Loaded the example: ${EXAMPLES[exSel.value].en}.`)); exSel.value = ''; } });
     const onText = async (text, name, why) => {
       if (text == null) { status(st, why === 'big' ? L(`${name} 太大了（超过 80 MB）。`, `${name} is too large (over 80 MB).`) : L(`${name} 读不出来。`, `${name} could not be read.`), 'bad'); return; }
       status(st, L('正在读……', 'Reading…'));
@@ -1109,7 +1119,7 @@ H 2.030342 1.005280 0.709193`) },
           'XYZ (multi-frame and extxyz too), PDB, MOL / SDF, CIF, POSCAR / CONTCAR, Gaussian (.gjf), ORCA (.inp), ChemDraw (.cdxml), cube, Molden, or a Gaussian / ORCA / xTB … output (every step’s geometry).') })),
       prog.el, st));
     if (window.MolAstriaSketch) { const b = window.MolAstriaSketch.attach(smiIn, L('画结构', 'Draw')); if (b) b.classList.add('wb-btn', 'small'); }
-    on('frames', () => { smiIn.value = S.smiles; });
+    on('frames', () => { smiIn.value = S.smiles; MW?.clearFieldErrors?.(smiIn); });
 
     // 当前结构
     const kv = h('div', { class: 'wb-kv' });

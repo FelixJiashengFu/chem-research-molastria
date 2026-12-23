@@ -202,11 +202,25 @@
   });
   $('rv-form').addEventListener('submit', (e) => {
     e.preventDefault();
-    const id = C.addMine(state, { front: $('rv-f').value, back: $('rv-b').value, tags: $('rv-t').value.split(/\s+/) });
-    const m = $('rv-form-msg');
-    if (!id) { m.textContent = state.mine.length >= C.MAX_MINE ? `最多 ${C.MAX_MINE} 张，先删掉一些。` : '正面和背面都要写。'; m.dataset.bad = 'true'; return; }
+    const form = $('rv-form'), fEl = $('rv-f'), bEl = $('rv-b'), m = $('rv-form-msg');
+    const MW = window.MolAstriaWidgets;
+    MW?.clearFieldErrors?.(form);
+    const id = C.addMine(state, { front: fEl.value, back: bEl.value, tags: $('rv-t').value.split(/\s+/) });
+    if (!id) {
+      m.textContent = state.mine.length >= C.MAX_MINE ? `最多 ${C.MAX_MINE} 张，先删掉一些。` : '正面和背面都要写。';
+      m.dataset.bad = 'true';
+      let focused = false;
+      if (!fEl.value.trim()) {
+        MW?.bindFieldError?.(fEl, m, null, { focus: true, announce: false });
+        focused = true;
+      }
+      if (!bEl.value.trim()) {
+        MW?.bindFieldError?.(bEl, m, null, { focus: !focused, announce: false });
+      }
+      return;
+    }
     save(); collect(); render();
-    $('rv-f').value = ''; $('rv-b').value = ''; $('rv-t').value = '';
+    fEl.value = ''; bEl.value = ''; $('rv-t').value = '';
     m.textContent = '已加入，会作为新卡出现在今天的复习里。'; m.dataset.bad = 'false';
   });
   $('rv-mine').addEventListener('click', (e) => {

@@ -76,12 +76,24 @@
     frames(parsed);
     const o = opts();
     const status = $('in-status');
+    const xyzEl = $('in-xyz'), chargeEl = $('in-charge'), multEl = $('in-mult');
+    const MW = window.MolAstriaWidgets;
+    MW?.clearFieldErrors?.(xyzEl);
+    MW?.clearFieldErrors?.(chargeEl);
+    MW?.clearFieldErrors?.(multEl);
     let bad = false;
-    if (parsed.errors.length) { status.textContent = parsed.errors.join('；'); bad = true; }
-    else {
+    if (parsed.errors.length) {
+      status.textContent = parsed.errors.join('；');
+      bad = true;
+      MW?.bindFieldError?.(xyzEl, status, null, { announce: false });
+    } else {
       const sp = C.checkSpin(parsed.atoms, o.charge, o.mult);
       status.textContent = `${C.formula(parsed.atoms)} · ${parsed.atoms.length} 个原子 · ${sp.message}`;
       bad = !sp.ok;
+      if (bad) {
+        MW?.bindFieldError?.(chargeEl, status, null, { announce: false });
+        MW?.bindFieldError?.(multEl, status, null, { announce: false });
+      }
     }
     status.dataset.bad = String(bad);
     const g = bad ? { supported: false, text: '', notes: [parsed.errors.length ? '先把坐标改对。' : '电荷和多重度对不上，先改过来。'] } : C.generate(prog, parsed.atoms, o);
@@ -130,6 +142,8 @@
   function forget() {
     lastEmbed = null;
     $('in-embed-status').textContent = ''; $('in-embed-notes').innerHTML = '';
+    $('in-embed-status').dataset.bad = 'false';
+    window.MolAstriaWidgets?.clearFieldErrors?.($('in-smiles'));
     $('in-import').hidden = true;
   }
   function setSample(k) {
@@ -170,7 +184,18 @@
   const smi = $('in-smiles');
   if (window.MolAstriaSketch) window.MolAstriaSketch.attach(smi);
   if (typeof st.smiles === 'string') smi.value = st.smiles;
-  const embedStatus = (text, bad = false) => { const el = $('in-embed-status'); el.textContent = text; el.dataset.bad = String(bad); };
+  const embedStatus = (text, bad = false, { focus = false } = {}) => {
+    const el = $('in-embed-status');
+    el.textContent = text;
+    el.dataset.bad = String(bad);
+    const MW = window.MolAstriaWidgets;
+    if (bad) {
+      MW?.clearFieldErrors?.(smi);
+      MW?.bindFieldError?.(smi, el, null, { focus, announce: false });
+    } else {
+      MW?.clearFieldErrors?.(smi);
+    }
+  };
   function embedErr(e, r) {
     const m = e ? String(e.message || e) : r.error;
     if (m === 'stopped') return tr('已停止。');
@@ -214,14 +239,14 @@
     if (embedding || !S3) return;
     const text = smi.value.trim();
     $('in-embed-notes').innerHTML = '';
-    if (!text) { embedStatus(tr('先写一个 SMILES。'), true); smi.focus(); return; }
+    if (!text) { embedStatus(tr('先写一个 SMILES。'), true, { focus: true }); return; }
     embedding = true;
     $('in-embed').disabled = true; $('in-embed-stop').hidden = false;
     embedStatus(tr('正在载入 OpenChemLib，搭构象…'));
     save({ smiles: text });
     try {
       const r = await S3.run(text, { onProgress: (k, n) => embedStatus(`正在用 MMFF94 优化第 ${k} 个构象（共 ${n} 个）…`) });
-      if (r.error) { embedStatus(embedErr(null, r), true); return; }
+      if (r.error) { embedStatus(embedErr(null, r), true, { focus: true }); return; }
       $('in-xyz').value = S3.toXYZ(r);
       $('in-charge').value = r.charge; $('in-mult').value = r.mult;
       if (Object.values(SAMPLES).some((s) => s.name === $('in-name').value)) $('in-name').value = 'mol';
@@ -231,7 +256,7 @@
       embedSummary();
       embedNotes(r);
     } catch (e) {
-      embedStatus(embedErr(e), true);
+      embedStatus(embedErr(e), true, { focus: true });
     } finally {
       embedding = false;
       $('in-embed').disabled = false; $('in-embed-stop').hidden = true;
