@@ -1,6 +1,6 @@
 /* 论文工坊的界面外壳（po-app.js）：页头、标签、用量和花费、设置（API key 只存在这台设备的浏览器里）、模型调用、学术检索、
    项目存档（IndexedDB），以及“写论文”标签。po-tabs.js 往 window.MOLASTRIA_PO_TABS 里登记科研工坊、投稿体检、LaTeX 助手三个标签，
-   每个是 { id, n, zh, en, build(A, panel) }，A 是这里给的公共工具。
+   每个是 { id, n, zh, en, free, build(A, panel) }，A 是这里给的公共工具；free 是不用 key 就能用（投稿体检），没有 key 时标出来，也先打开它。
    key 只在 llm() 里交给 po-core.js 的 request()，请求由浏览器直接发给用户选的服务商；不经过 MolAstria 的账号服务，不进云同步，不写日志。
    页面文字自带中英两版（整页 translate="no"）。 */
 (function () {
@@ -13,6 +13,7 @@
   const L = (zh, e) => (en ? e : zh);
   const T = (pair) => (Array.isArray(pair) ? (en ? pair[1] : pair[0]) : String(pair ?? ''));
   const STORE = 'molastria-paper', KEYSTORE = 'molastria-paper-keys';
+  if (en) document.title = 'Paper Studio · Check a manuscript without a key, write one with your own · MolAstria';
 
   // ── 小工具 ───────────────────────────────────────────────────────────
   /** Element builder: text goes in as textContent, never as HTML. `value` is set after the children (so a <select> keeps it). */
@@ -369,43 +370,51 @@
 
   app.append(
     h('header', { class: 'po-mast' },
-      h('p', { class: 'po-eyebrow', text: 'PAPER STUDIO · BYOK' }),
       h('h1', {}, L('论文工坊', 'Paper Studio'), h('span', { text: L('Paper Studio', 'write · review · submit') })),
-      h('p', { class: 'po-lead', text: L('用你自己的 API key，在浏览器里把一份想法和实验记录写成 LaTeX 论文：大纲、找真实文献并逐条核对、画图、写全文、几位“审稿人”打分，再按意见修改。另外有科研工坊（论文精读、文献综述、选题、复现、数学建模）、投稿体检和 LaTeX 助手。',
-        'Bring your own API key and turn an idea and an experimental log into a LaTeX paper in the browser: outline, real literature found and checked, figures, the full text, a panel of reviewers, and revisions. Also: a research studio (close reading, literature review, topic ideas, reproduction, mathematical modelling), a submission check and a LaTeX copilot.') }),
-      h('p', { class: 'po-credit' }, L('流程和提示词照 ', 'Pipeline and prompts follow '), extLink('https://github.com/FelixJiashengFu/paper-orchestra-studio', 'PaperOrchestra Studio'),
-        L('（Apache-2.0，源自 Google Research 的 PaperOrchestra）在浏览器里重写；', ' (Apache-2.0, from Google Research’s PaperOrchestra), rebuilt for the browser; '),
-        h('a', { href: 'THIRD-PARTY-paper-orchestra.md', target: '_blank', rel: 'noopener' }, L('来源和许可证', 'sources and licences')), L('。', '.')),
-      h('div', { class: 'po-keynote' }, h('span', {}, h('b', { text: L('key 只在你的浏览器里。', 'Your key stays in your browser. ') }),
-        L('调用由浏览器直接发给你选的服务商，不经过 MolAstria 的服务器，也不进云同步；花的是你自己账户的额度。生成的论文要你自己核对每一句和每个数字。',
-          'Calls go straight from this page to the provider you pick, never through MolAstria’s servers or cloud sync, and use your own account’s credit. Check every sentence and number of the generated paper yourself.')))),
+      h('p', { class: 'po-lead', text: L('把想法和实验记录写成 LaTeX 论文，请几位“审稿人”挑毛病，投稿前再查一遍。', 'Turn an idea and an experimental log into a LaTeX paper, have it reviewed, and check it before you submit.') }),
+      // 能马上用的放前面；填了 key 以后第一行就不用再说了
+      h('div', { class: 'po-ways' },
+        h('div', { class: 'po-way po-nokey' }, tag(L('不用 key', 'no key'), 'ok'), h('p', {}, h('b', { text: L('投稿体检、arXiv 打包', 'Submission check and arXiv package') }), L('：文件只在你的浏览器里检查，不上传。', ': checked in your browser, nothing uploaded.')),
+          btn([L('检查一份稿子', 'Check a manuscript'), ico('down')], () => A.go('audit'), 'primary')),
+        h('div', { class: 'po-way' }, h('span', { class: 'po-tag po-nokey', text: L('要 key', 'your key') }), h('p', {}, h('b', { text: L('写论文、科研工坊、LaTeX 助手', 'Writing, research studio and LaTeX copilot') }),
+          L('：key 只在你的浏览器里，直接发给你选的服务商，不经过 MolAstria 的服务器。写出来的每一句、每个数字都要你自己核对。',
+            ': your key stays in your browser and goes straight to the provider you pick, never through MolAstria’s servers. Check every sentence and number it writes yourself.')))),
+      h('p', { class: 'po-credit' }, L('照 ', 'Rebuilt from '), extLink('https://github.com/FelixJiashengFu/paper-orchestra-studio', 'PaperOrchestra Studio'),
+        L('（Apache-2.0，源自 Google Research 的 PaperOrchestra）重写；', ' (Apache-2.0, from Google Research’s PaperOrchestra); '),
+        h('a', { href: 'THIRD-PARTY-paper-orchestra.md', target: '_blank', rel: 'noopener' }, L('来源和许可证', 'sources and licences')), L('。', '.'))),
   );
   const tabBar = h('div', { class: 'po-tabs', role: 'tablist', 'aria-label': L('论文工坊', 'Paper Studio') });
   const meterEl = h('div', { class: 'po-meter', 'aria-live': 'polite', title: L(`价格按各家的列表价估算（核对于 ${P.PRICES_CHECKED}），不算免费额度和折扣`, `Estimated at list prices (checked ${P.PRICES_CHECKED}); free tiers and discounts not counted`) });
   app.append(h('div', { class: 'po-bar' }, tabBar, meterEl));
   const panels = new Map();
   for (const t of tabs) {
-    const b = h('button', { type: 'button', class: 'po-tab', role: 'tab', id: `po-t-${t.id}`, 'aria-controls': `po-p-${t.id}`, 'aria-selected': 'false', onclick: () => show(t.id, true) }, h('b', { text: String(tabs.indexOf(t) + 1) }), L(t.zh, t.en));
+    const b = h('button', { type: 'button', class: 'po-tab', role: 'tab', id: `po-t-${t.id}`, 'aria-controls': `po-p-${t.id}`, 'aria-selected': 'false', onclick: () => show(t.id, true) }, h('b', { text: String(tabs.indexOf(t) + 1) }), L(t.zh, t.en), t.free ? h('small', { class: 'po-nokey', text: L('不用 key', 'no key') }) : null);
     tabBar.append(b);
     const panel = h('section', { class: 'po-panel', id: `po-p-${t.id}`, role: 'tabpanel', 'aria-labelledby': `po-t-${t.id}`, hidden: true });
     app.append(panel);
     panels.set(t.id, { t, b, panel, built: false });
   }
   let poTablist;
-  function show(id, push) {
+  function openTab(id) {
     if (!panels.get(id)) id = 'write';
     for (const [k, x] of panels) { x.b.setAttribute('aria-selected', String(k === id)); x.panel.hidden = k !== id; }
     poTablist?.sync();
     const x = panels.get(id);
     if (!x.built) { x.built = true; try { x.t.build(A, x.panel); } catch (e) { console.error(e); const errEl = h('p', { class: 'po-status' }); x.panel.append(errEl); status(errEl, String(e?.message || e), 'bad'); } }
+    tabBar.scrollLeft = x.b.offsetLeft - tabBar.offsetLeft - (tabBar.clientWidth - x.b.offsetWidth) / 2; // 手机上标签条左右滑：选中的放中间
+    emit('tab', id);
+  }
+  /** 自己点开的标签：记住，下次还开它。 */
+  function show(id, push) {
+    openTab(id);
     if (push && location.hash !== `#${id}`) history.replaceState(null, '', `#${id}`);
     savePrefs({ tab: id });
-    emit('tab', id);
   }
   poTablist = window.MolAstriaA11y?.bindTablist(tabBar);
   A.go = (id) => { show(id, true); panels.get(id)?.panel.scrollIntoView({ block: 'start' }); };
   function meter() {
     const t = P.totals(calls);
+    app.dataset.key = String(ready());
     meterEl.dataset.none = String(!ready());
     meterEl.replaceChildren();
     if (!ready()) { meterEl.append(h('a', { href: '#settings', onclick: (e) => { e.preventDefault(); A.go('settings'); } }, L('还没有 API key：去设置', 'No API key yet: open Settings'))); return; }
@@ -958,11 +967,15 @@ NOTE: illustrative example data for trying the tool, not real measurements.
       applyTemplate(true);
       status(inStatus, L('已从科研工坊交过来：检查一下想法和实验记录，再开始写。', 'Handed over from the research studio: check the idea and log, then start.'));
     });
-    projects.all().then((all) => { if (handed) return listProjects(); const last = all.find((x) => x.id === prefs.project) || all.sort((a, b) => b.updated - a.updated)[0]; load(last || blank()); });
+    projects.all().then((all) => { if (handed) return listProjects(); const last = all.find((x) => x.id === prefs.project) || all.sort((a, b) => b.updated - a.updated)[0]; load(S.idea || S.log ? S : last || blank()); }); // 读上次的论文时人已经写了几个字：留着这几个字，上次的在“项目”里还能选
   }
 
-  const start = (location.hash || '').slice(1) || prefs.tab || 'write';
-  show(panels.has(start) ? start : 'write', false);
+  // 先开哪个标签：地址里写的，上次自己点的；有 key 或者写过东西的开“写论文”，都没有的先开不用 key 的投稿体检。
+  // 光打开过“写论文”不算写过：它会存一个空项目，以前也总是先开它。
+  const wanted = [(location.hash || '').slice(1), prefs.tab === 'write' ? '' : prefs.tab].find((id) => panels.has(id));
+  const worked = (p) => !!(p.idea || p.log || p.figures?.length || Object.keys(p.run || {}).length);
+  if (wanted || ready()) openTab(wanted || 'write');
+  else Promise.race([projects.all(), wait(500).then(() => [])]).then((all) => { if ([...panels.values()].every((x) => x.panel.hidden)) openTab(all.some(worked) ? 'write' : 'audit'); });
   window.addEventListener('hashchange', () => { const id = location.hash.slice(1); if (panels.get(id)) show(id, false); });
   // 顶栏脚本先跑，把版权那一行放进了 <main>：挪回最后
   const legal = app.querySelector(':scope > .cr-legal');

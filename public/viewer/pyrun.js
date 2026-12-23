@@ -1,6 +1,7 @@
 /* 浏览器里运行 Python：给任何页面一个能改、能跑的代码框，带输出和一张简单的折线图。
    Python 用 Pyodide（MPL-2.0，https://pyodide.org，源码 https://github.com/pyodide/pyodide），第一次点“运行”时才从 jsDelivr 载入，
    跑在 Web Worker 里，页面不会卡住；“停止”直接结束这个 Worker。图是本文件在 canvas 上画的（不用 matplotlib，它太大）。
+   先用 cdn-load.js 取第一个文件，12 秒没有回应就报错（numpy 这些包只有 jsDelivr 有，没有备用站）。
    用法：MolAstriaPy.mount(el, { code, packages: ['numpy'], plot: true, name: 'x.py', lang: 'zh' | 'en' })，返回 { run, stop, reset, destroy }。
    画图：程序给全局变量 chart（plot 传字符串时用那个名字）赋一个字典，运行结束后就画出来：
      chart = {"title": …, "xlabel": …, "ylabel": …, "x": [...], "series": [{"name": …, "y": [...], "color"?: "gold", "dash"?: True}],
@@ -313,7 +314,7 @@
     // 高度跟着行数走（12.5px × 1.6 一行，加上内边距），太长的在框里滚动，可以往下拖大
     ta.style.height = `${Math.max(140, Math.min(420, original.split('\n').length * 20 + 26))}px`;
 
-    let worker = null, ready = false, busy = false, chart = null, startedAt = 0, outLen = 0;
+    let worker = null, ready = false, busy = false, chart = null, startedAt = 0, outLen = 0, turn = 0;
     const setState = (s) => { el.dataset.state = s; };
     const say = (text, tone = '') => { status.textContent = text; if (tone) status.dataset.tone = tone; else delete status.dataset.tone; };
     const offline = () => navigator.onLine === false;
@@ -407,17 +408,22 @@
       busy = true; runBtn.disabled = true; stopBtn.disabled = false;
       out.textContent = ''; out.hidden = true; outLen = 0; queued = [];
       fig.hidden = true; chart = null;
-      if (!worker) {
+      if (worker) { say(T('running')); setState('running'); send(); return; }
+      say(T(el.dataset.runs ? 'restart' : 'boot')); setState('loading');
+      const mine = ++turn; // 等的时候点了“停止”，晚到的这一次就不算了
+      root.MolAstriaCDN.pick(`${BASE}pyodide.mjs`).then(() => {
+        if (mine !== turn) return;
         try { worker = spawn(); } catch { say(T('noWorker'), 'bad'); setState('error'); finish(); return; }
         worker.onmessage = onMessage;
         worker.onerror = (ev) => { ev.preventDefault?.(); onMessage({ data: { type: 'fail', stage: 'load', message: ev.message || '' } }); };
-        say(T(el.dataset.runs ? 'restart' : 'boot')); setState('loading');
-      } else { say(T('running')); setState('running'); }
-      worker.postMessage({ type: 'run', base: BASE, code: ta.value, packages, plot, filename });
+        send();
+      }, () => { if (mine === turn) onMessage({ data: { type: 'fail', stage: 'load' } }); });
     }
+    const send = () => worker.postMessage({ type: 'run', base: BASE, code: ta.value, packages, plot, filename });
     function stop() {
-      if (!worker) return;
-      worker.terminate(); worker = null; ready = false;
+      if (!worker && !busy) return;
+      turn++;
+      worker?.terminate(); worker = null; ready = false;
       flushPending();
       if (busy) { say(T('stopped')); setState('stopped'); }
       finish();

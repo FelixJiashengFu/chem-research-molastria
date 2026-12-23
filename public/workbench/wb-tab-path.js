@@ -125,7 +125,7 @@
       if (task === 'neb' && prod && prod.length !== fr.atoms.length) { status(genSt, L('两端原子数不一样。', 'The two ends have different atom counts.'), 'bad'); out.replaceChildren(); return; }
       if (!r.supported) { status(genSt, notes.join(' '), 'bad'); out.replaceChildren(); return; }
       use(...(p === 'xtb' || methSel.value === 'XTB2' ? ['gfn2'] : []), ...(solvSel.value && (p === 'xtb' || methSel.value === 'XTB2') ? ['alpb'] : []), ...(task === 'neb' ? ['cineb'] : []), ...(task === 'irc' ? ['irc'] : []), ...(guess && task === 'neb' ? ['idpp'] : []));
-      status(genSt, L('写好了。把这些文件放进同一个文件夹，运行下面的命令（或者到“批量与作业”页写集群脚本）。', 'Done. Put these files in one folder and run the command below (or write a cluster script on the “Batch & jobs” tab).'));
+      status(genSt, L('写好了。把这些文件放进同一个文件夹，运行下面的命令（或者到“批量作业”页写集群脚本）。', 'Done. Put these files in one folder and run the command below (or write a cluster script on the “Batch jobs” tab).'));
       out.replaceChildren(...[filesView(r.files, `${S.name}_${task}.zip`), h('p', { class: 'wb-small', text: L('运行：', 'Run:') }), ctx.pre(r.run), notes.length ? h('ul', { class: 'wb-notes' }, notes.map((n) => h('li', { text: n }))) : null].filter(Boolean));
     }
     panel.append(card(L('写路径计算的输入', 'Write a path calculation'),
@@ -306,8 +306,9 @@
     panel.append(card(L('读结果，画能量曲线', 'Read the results as an energy profile'),
       fileBox({ accept: '.xyz,.log,.out,.txt,.trj', onText: (t, name) => {
         if (t == null) { status(prSt, L('读不出来。', 'Could not read it.'), 'bad'); return; }
-        const p = C.readPath(t, (x) => WB.parseAny(x, 'path.xyz'));
-        if (!p) { status(prSt, L('没认出路径数据。支持：多帧 XYZ（注释行带能量，如 xtbscan.log、ORCA 的 *_MEP_trj.xyz、*_IRC_Full_trj.xyz）、ORCA 输出（NEB 的 PATH SUMMARY、IRC PATH SUMMARY、弛豫扫描表）、Gaussian 的 IRC 和扫描输出。', 'No path data recognised. Supported: multi-frame XYZ with energies on the comment lines (xtbscan.log, ORCA *_MEP_trj.xyz, *_IRC_Full_trj.xyz), ORCA outputs (NEB PATH SUMMARY, IRC PATH SUMMARY, relaxed-scan table) and Gaussian IRC and scan outputs.'), 'bad'); return; }
+        let why = null; // 是多帧 XYZ，但有一行坏了：说哪一行，不说“没认出来”
+        const p = C.readPath(t, (x) => { try { return WB.parseAny(x, 'path.xyz'); } catch (e) { why = e; throw e; } });
+        if (!p) { status(prSt, why ? errText(why) : L('没认出路径数据。支持：多帧 XYZ（注释行带能量，如 xtbscan.log、ORCA 的 *_MEP_trj.xyz、*_IRC_Full_trj.xyz）、ORCA 输出（NEB 的 PATH SUMMARY、IRC PATH SUMMARY、弛豫扫描表）、Gaussian 的 IRC 和扫描输出。', 'No path data recognised. Supported: multi-frame XYZ with energies on the comment lines (xtbscan.log, ORCA *_MEP_trj.xyz, *_IRC_Full_trj.xyz), ORCA outputs (NEB PATH SUMMARY, IRC PATH SUMMARY, relaxed-scan table) and Gaussian IRC and scan outputs.'), 'bad'); return; }
         if (!p.energies.length) { status(prSt, L('这个多帧文件的注释行里没有能量。', 'This multi-frame file has no energies on its comment lines.'), 'bad'); return; }
         takePath(p, name);
       }, hint: L('多帧 XYZ（xtbscan.log、ORCA 的 *_trj.xyz）、ORCA 或 Gaussian 的输出', 'Multi-frame XYZ (xtbscan.log, ORCA *_trj.xyz), ORCA or Gaussian outputs') }),
@@ -327,28 +328,22 @@
   } });
 
   TABS.push({ id: 'conf', n: 4, zh: '构象', en: 'Conformers', build(ctx, panel) {
-    const { h, L, btn, field, sel, numIn, check, card, status, val, WB, C, S, on, current, setFrames, setFrame, use, download, csv, fileBox, errText, progress } = ctx;
-    const smiIn = h('input', { type: 'text', class: 'mono', spellcheck: 'false', autocomplete: 'off', placeholder: 'CCCC', 'aria-label': 'SMILES', value: S.smiles || '' });
-    on('frames', () => { if (S.smiles && S.source !== 'conformers') smiIn.value = S.smiles; });
+    const { h, L, btn, field, sel, numIn, check, card, status, val, WB, C, S, on, current, setFrames, setFrame, use, download, csv } = ctx;
     const nSel = sel([['10', '10'], ['20', '20'], ['30', '30']], '20', { 'aria-label': L('个数', 'Count') });
-    const gSt = h('p', { class: 'wb-status' });
-    const prog = progress();
+    const box = ctx.moleculeBox({
+      opts: () => ({ conformers: Number(nSel.value), wide: true }),
+      built(r, m) {
+        const frames = r.frames.map((f, k) => ({ atoms: f.atoms, energy: f.energy, ff: f.ff, comment: `conformer ${k + 1} ${Number.isFinite(f.energy) ? `MMFF94s+ E = ${(f.energy * C.HARTREE_KCAL).toFixed(3)} kcal/mol` : 'not optimised (MMFF94 gave no energy)'}` })); // smilesTo3D 已经换成 Eh 了
+        setFrames(frames, { name: `conf_${ctx.safeName(m.name || m.smiles.replace(/[^\w]+/g, '').slice(0, 12))}`, smiles: m.smiles, charge: r.charge, mult: r.mult, source: 'conformers' });
+        cluster();
+        return L(`生成了 ${frames.length} 个构象（试了 ${r.tried} 个起点）。下面自动归簇了。`, `Generated ${frames.length} conformers (from ${r.tried} starting points). They are clustered below.`);
+      },
+    });
+    on('frames', () => { if (S.smiles) box.set(S.smiles); });
     panel.append(card(L('生成或读入构象', 'Generate or load conformers'),
-      h('p', { class: 'wb-p', text: L('从 SMILES 生成：OpenChemLib 按扭转角规则搭出一批不同的构象，再各自用 MMFF94s+ 优化（在你的浏览器里算，小分子最多 30 个）。也可以读入别处算好的系综，比如 CREST 的 crest_conformers.xyz 或 xtb 的多帧文件，注释行里的能量会自动读出来。', 'From a SMILES: OpenChemLib builds a set of distinct conformers from torsion rules and optimises each with MMFF94s+ (in your browser, up to 30 for small molecules). Or load an ensemble computed elsewhere, such as CREST’s crest_conformers.xyz or a multi-frame xtb file; energies on the comment lines are read automatically.') }),
-      h('div', { class: 'wb-row' }, field('SMILES', smiIn, 'grow'), field(L('最多几个', 'Up to'), nSel, 'n'), btn(L('生成构象', 'Generate'), async () => {
-        const smi = smiIn.value.trim();
-        if (!smi) { status(gSt, L('先写一个 SMILES。', 'Type a SMILES first.'), 'bad'); return; }
-        status(gSt, L('正在生成和优化构象……', 'Generating and optimising conformers…'));
-        try {
-          const r = await ctx.smilesTo3D(smi, { conformers: Number(nSel.value), wide: true, onProgress: (k, n) => prog.set(k, n) });
-          prog.done();
-          const frames = r.frames.map((f, k) => ({ atoms: f.atoms, energy: f.energy, ff: f.ff, comment: `conformer ${k + 1} MMFF94s+ E = ${Number.isFinite(f.energy) ? (f.energy * C.HARTREE_KCAL).toFixed(3) : 'n/a'} kcal/mol` })); // smilesTo3D 已经换成 Eh 了
-          setFrames(frames, { name: `conf_${ctx.safeName(smi.replace(/[^\w]+/g, '').slice(0, 12))}`, smiles: smi, charge: r.charge, mult: r.mult, source: 'conformers' });
-          status(gSt, L(`生成了 ${frames.length} 个构象（试了 ${r.tried} 个起点）。下面自动归簇了。`, `Generated ${frames.length} conformers (from ${r.tried} starting points). They are clustered below.`));
-          cluster();
-        } catch (e) { prog.done(); status(gSt, errText(e), 'bad'); }
-      }, 'primary'), btn(L('停止', 'Stop'), () => { window.MolAstriaSmiles3D?.stop(); prog.done(); }, 'small')),
-      prog.el, gSt,
+      h('p', { class: 'wb-p', text: L('写一个分子：OpenChemLib 按扭转角规则搭出一批不同的构象，再各自用 MMFF94s+ 优化（在你的浏览器里算，小分子最多 30 个）。也可以读入别处算好的系综，比如 CREST 的 crest_conformers.xyz 或 xtb 的多帧文件，注释行里的能量会自动读出来。', 'Type a molecule: OpenChemLib builds a set of distinct conformers from torsion rules and optimises each with MMFF94s+ (in your browser, up to 30 for small molecules). Or load an ensemble computed elsewhere, such as CREST’s crest_conformers.xyz or a multi-frame xtb file; energies on the comment lines are read automatically.') }),
+      h('div', { class: 'wb-row' }, field(ctx.MOL_LABEL, box.input, 'grow'), field(L('最多几个', 'Up to'), nSel, 'n'), btn(L('生成构象', 'Generate'), () => box.go(), 'primary'), btn(L('停止', 'Stop'), box.stop, 'small')),
+      ...box.el,
       h('p', { class: 'wb-small', text: L('读入系综：在“结构”页读入多帧文件，再回到这里按“归簇”。', 'To load an ensemble, read the multi-frame file on the Structure tab, then press “Cluster” here.') })));
 
     const rmsdIn = numIn(0.5, { min: 0.05, max: 5, step: 0.05 }), winIn = numIn('', { min: 0, max: 100, step: 0.5, attrs: { placeholder: L('不限', 'none') } }), TIn = numIn(298.15, { min: 1, max: 3000, step: 1 });

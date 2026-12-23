@@ -1,12 +1,24 @@
 /* 开源代码台的界面：七个标签（写输入、读输出、化学信息学、quacc 流水线、晶体声子、软件体检、搜代码）；化学信息学、quacc 和声子各有自己的脚本。逻辑都在 code-core.js（MolAstriaCode）。
-   从 SMILES 生成坐标用 viewer/smiles3d.js（MolAstriaSmiles3D），“读输出”的示例在 code-demos.js。
-   上次的分子、设置和标签存在 localStorage 的 molastria-code；模型接口页和计算工作台把结构放在 molastria-code-import，这里读一次就删掉。 */
+   认名字、从 SMILES 生成坐标用 viewer/smiles3d.js（MolAstriaSmiles3D），“读输出”的示例在 code-demos.js。
+   坐标框里贴的不是 XYZ 时用 workbench/wb-struct.js 认，输出里算失败了用 clinic/ 的条目说接着做什么：都是用得着才载入。
+   上次的分子、设置和标签存在 localStorage 的 molastria-code；模型接口页、计算工作台和“从一个分子开始”把结构放在 molastria-code-import，这里读一次就删掉；
+   “在线计算”把结构放在 molastria-models-import，交给模型接口页。 */
 (function () {
   'use strict';
   const C = window.MolAstriaCode;
   const $ = (id) => document.getElementById(id);
   const esc = (s) => String(s ?? '').replace(/[&<>"']/g, (c) => ({ '&': '&amp;', '<': '&lt;', '>': '&gt;', '"': '&quot;', "'": '&#39;' }[c]));
   const tr = (s) => (window.ChemI18n?.t ? window.ChemI18n.t(s) : s);
+  const own = (pair) => pair[document.documentElement.lang === 'en' ? 1 : 0]; // 别的模块给的话自带中英两版（smiles3d.js、wb-struct.js、计算诊所）；这个文件自己的照旧只写中文
+  const script = (src) => new Promise((ok, no) => { const s = document.createElement('script'); s.src = src; s.onload = ok; s.onerror = () => { s.remove(); no(new Error(src)); }; document.head.append(s); });
+  /** 一排按钮（能挑的分子、用文件里的结构……），空的就收起来。items：[文字, 点了做什么]。
+      按下去按钮就没了：焦点挪到前面那句话上，键盘不会掉回页首（不放进输入框，手机会弹出键盘）。 */
+  function offer(id, items) {
+    const box = $(id), said = box.previousElementSibling;
+    if (box.contains(document.activeElement)) { said.tabIndex = -1; said.focus({ preventScroll: true }); }
+    box.replaceChildren(...items.map(([text, act]) => { const b = document.createElement('button'); b.type = 'button'; b.textContent = text; b.addEventListener('click', act); return b; }));
+    box.hidden = !items.length;
+  }
   const KEY = 'molastria-code';
   const load = () => { try { return JSON.parse(localStorage.getItem(KEY) || '{}') || {}; } catch { return {}; } };
   const save = (patch) => { try { localStorage.setItem(KEY, JSON.stringify({ ...load(), ...patch })); } catch { /* 隐私模式 */ } };
@@ -77,13 +89,19 @@
     const o = opts();
     const status = $('in-status');
     let bad = false;
-    if (parsed.errors.length) { status.textContent = parsed.errors.join('；'); bad = true; }
-    else {
+    if (parsed.errors.length) { // 贴错文件时几百行都读不懂：只说第一处，再说一共几处
+      const n = parsed.errors.length;
+      status.textContent = n > 1 ? `${parsed.errors[0]}（一共 ${n} 行读不懂）` : parsed.errors[0];
+      bad = true;
+    } else {
       const sp = C.checkSpin(parsed.atoms, o.charge, o.mult);
       status.textContent = `${C.formula(parsed.atoms)} · ${parsed.atoms.length} 个原子 · ${sp.message}`;
+      if (parsed.cut) { const s = document.createElement('span'); s.textContent = '最后一帧没写完，没有读。'; status.append(' ', s); }
       bad = !sp.ok;
     }
     status.dataset.bad = String(bad);
+    $('in-online').disabled = bad;
+    lookInto(parsed);
     const g = bad ? { supported: false, text: '', notes: [parsed.errors.length ? '先把坐标改对。' : '电荷和多重度对不上，先改过来。'] } : C.generate(prog, parsed.atoms, o);
     current = g;
     $('in-code').textContent = g.supported ? g.text : '';
@@ -95,8 +113,58 @@
     $('in-notes').innerHTML = (g.notes || []).map((n) => `<li>${esc(n)}</li>`).join('');
     const a = ABOUT[prog];
     $('in-about').innerHTML = `${link(a[1], a[0])} · 许可：${esc(a[2])}`;
-    save({ xyz: $('in-xyz').value, opts: o, frame, frameMeta });
+    // 误贴进来的大文件（程序输出）不存，免得把本机的存储占满
+    save({ ...(parsed.errors.length && $('in-xyz').value.length > 200000 ? {} : { xyz: $('in-xyz').value }), opts: o, frame, frameMeta });
     preview(parsed);
+  }
+
+  // ── 坐标框里贴的不是 XYZ：CIF、MOL、程序输出、别的程序的输入…… ──
+  const FILE_NAME = { xyz: 'XYZ', pdb: 'PDB', mol: 'MOL', cif: 'CIF', poscar: 'POSCAR', gjf: 'Gaussian', orca: 'ORCA', cdxml: 'CDXML' };
+  let looking = 0, seen = { text: '', r: null };
+  function lookInto(parsed) {
+    const mine = ++looking, text = $('in-xyz').value;
+    offer('in-offer', []);
+    // 只是还没打完的坐标行（“O 0.0”）：不用猜
+    if (!parsed.errors.length || !text.trim() || parsed.errors.every((e) => /读不懂：[A-Za-z]{1,2}\d*(?:[\s,;]+(?:[-+]|[-+]?[\d.]+))*[\s,;]*$/.test(e) || !/读不懂/.test(e))) return;
+    if (seen.text === text) { suggest(seen.r); return; }
+    setTimeout(async () => {
+      if (mine !== looking) return;
+      try { if (!window.MolAstriaWB) await script('../workbench/wb-struct.js'); } catch { return; } // 没载到：只有上面那一句“第几行读不懂”
+      if (mine !== looking) return;
+      seen = { text, r: C.recognise(text, window.MolAstriaWB) };
+      suggest(seen.r);
+    }, 250);
+  }
+  /** 认出来了：说是什么，给一个按钮用它的结构。 */
+  function suggest(r) {
+    const st = $('in-status'), n = r.atoms?.length, name = r.kind === 'output' ? NAMES[r.program] : FILE_NAME[r.format];
+    const say = (text, bad = false) => { st.textContent = text; st.dataset.bad = String(bad); };
+    if (r.kind === 'why') { if (!r.code.startsWith('xyz:')) say(own(r.why), true); return; }
+    if (r.kind === 'smiles') {
+      say(r.count > 1 ? `这里是 ${r.count} 个 SMILES，不是坐标。` : '这是 SMILES，不是坐标。');
+      offer('in-offer', [[r.count > 1 ? '用第一个生成三维坐标' : '用它生成三维坐标', () => { smi.value = smi.dataset.smiles = r.smiles; embedSmiles(); }]]);
+      return;
+    }
+    if (r.flat && r.molblock) {
+      say(`这是平面图（${name}），还没有三维坐标。`);
+      if (S3) offer('in-offer', [['搭成三维结构', () => embedSmiles({ molfile: r.molblock })]]);
+      return;
+    }
+    say(r.kind === 'output' ? `这是 ${name} 的输出，里面有 ${r.count} 个结构。`
+      : r.cell ? `这是 ${name}，一个晶胞里有 ${n} 个原子。这一页写的是孤立分子的输入，周期性会丢掉。` : `这是 ${name} 文件，里面有 ${n} 个原子。`);
+    offer('in-offer', [[r.count > 1 ? `用最后一个结构（${n} 个原子）` : `用这 ${n} 个原子`, () => take(r, name)]]);
+  }
+  /** 把认出来的结构换成 XYZ 放进框里；没写电荷和多重度的，先填 0 和配得上电子数的最低多重度。 */
+  function take(r, name) {
+    const known = Number.isInteger(r.charge) && Number.isInteger(r.mult), charge = Number.isInteger(r.charge) ? r.charge : 0;
+    $('in-xyz').value = C.framesToXyz([r.atoms], [], `from ${name}`).replace(/ 1\/1\n/, '\n');
+    $('in-charge').value = charge;
+    $('in-mult').value = known ? r.mult : C.checkSpin(r.atoms, charge, 1).ok ? 1 : 2;
+    frame = 0; frameMeta = null; forget();
+    render();
+    const note = $('in-import');
+    note.textContent = known ? `坐标、电荷和多重度取自贴进来的 ${name} 文件。` : `坐标取自贴进来的 ${name} 文件。电荷和多重度是猜的，请核对。`;
+    note.hidden = false;
   }
   function frames(p) {
     const row = $('in-frame-row'), sel = $('in-frame');
@@ -129,7 +197,7 @@
   // 换了分子以后，描述上一个分子的那几句（SMILES 生成的说明、“来自模型接口”）都要收起来
   function forget() {
     lastEmbed = null;
-    $('in-embed-status').textContent = ''; $('in-embed-notes').innerHTML = '';
+    $('in-embed-status').textContent = ''; $('in-embed-notes').innerHTML = ''; offer('in-embed-picks', []);
     $('in-import').hidden = true;
   }
   function setSample(k) {
@@ -165,24 +233,28 @@
     a.download = current.filename; document.body.append(a); a.click(); a.remove();
     setTimeout(() => URL.revokeObjectURL(a.href), 1000);
   });
-  // ── 从 SMILES 生成三维坐标 ──
+  // ── 在线计算：把现在这个分子交给模型接口页 ──
+  const ONLINE_MAX = 120; // 模型接口一次最多多少个原子（models.js 的上限，code-test 核对两边一样）
+  $('in-online').addEventListener('click', () => {
+    const { atoms } = C.parseXYZ($('in-xyz').value, frame), o = opts(), st = $('in-status');
+    const stop = (text) => { st.textContent = text; st.dataset.bad = 'true'; };
+    if (atoms.length > ONLINE_MAX) { stop(`在线计算一次最多 ${ONLINE_MAX} 个原子，这个分子有 ${atoms.length} 个：请下载输入，在自己的电脑上算。`); return; }
+    const item = { xyz: C.framesToXyz([atoms], [], o.name).replace(/ 1\/1\n/, '\n'), charge: o.charge, mult: o.mult, name: o.name, ...(lastEmbed ? { smiles: lastEmbed.stereoSmiles || lastEmbed.smiles } : {}), job: o.task === 'optfreq' ? 'freq' : o.task, from: 'code', at: Date.now() };
+    try { localStorage.setItem('molastria-models-import', JSON.stringify(item)); } catch { stop('浏览器存储不可用，送不过去。请复制坐标，到模型接口页里粘贴。'); return; }
+    location.href = '../models/index.html#charged';
+  });
+
+  // ── 从名字、SMILES 或 CAS 号生成三维坐标 ──
   const S3 = window.MolAstriaSmiles3D;
   const smi = $('in-smiles');
   if (window.MolAstriaSketch) window.MolAstriaSketch.attach(smi);
   if (typeof st.smiles === 'string') smi.value = st.smiles;
-  const embedStatus = (text, bad = false) => { const el = $('in-embed-status'); el.textContent = text; el.dataset.bad = String(bad); };
-  function embedErr(e, r) {
-    const m = e ? String(e.message || e) : r.error;
-    if (m === 'stopped') return tr('已停止。');
-    if (m === 'load') return tr('没载入 OpenChemLib（要联网访问 cdn.jsdelivr.net），过一会儿再试。');
-    if (m === 'empty') return tr('先写一个 SMILES。');
-    if (m === 'parse') return r.detail === 'whitespace' ? tr('SMILES 里不能有空格。') : `这个 SMILES 读不出来：${r.detail || ''}`;
-    if (m === 'big') return `重原子有 ${r.heavy} 个，超过了浏览器里能算的 ${r.max} 个；这么大的分子请在本机用 RDKit 或 CREST 搭构象。`;
-    if (m === 'stereo') return tr('搭出的构象和写的立体构型都对不上，换一种写法再试。');
-    if (m === 'hcount') return `方括号里的 ${r.detail} 写明了 ${r.want} 个氢，OpenChemLib 读成了 ${r.got} 个，算出来会是另一个分子。自由基请换一种写法，比如二氧化氮写成 N(=O)[O]。`;
-    if (m === 'embed') return tr('搭不出三维结构：检查一下价态，或者环是不是太紧张。');
-    return `出错了：${m}`;
-  }
+  // lead：读成了什么（自带中英两版，不再翻译），放在前面
+  const embedStatus = (text, bad = false, lead = '') => {
+    const el = $('in-embed-status');
+    el.textContent = text; el.dataset.bad = String(bad);
+    if (lead) { const s = document.createElement('span'); s.setAttribute('translate', 'no'); s.textContent = lead + own(['', ' ']); el.prepend(s); }
+  };
   function embedNotes(r) {
     const W = {
       unspecified: () => `SMILES 里有 ${r.unspecified} 处立体构型没写，按第一个搭出的结构定成了 ${r.fixedSmiles}；要另一个异构体，请在 SMILES 里用 @、@@、/、\\ 写明。`,
@@ -202,44 +274,58 @@
     if (!r) return;
     const fr = r.frames[frame] || r.frames[0];
     const done = Number.isFinite(fr.energy);
-    if (r.frames.length < 2) { embedStatus(done ? tr('生成了一个结构，已用 MMFF94 优化。') : tr('生成了一个结构（没有优化）。')); return; }
+    const say = (text) => embedStatus(text, false, own(r.read));
+    if (r.frames.length < 2) { say(done ? tr('生成了一个结构，已用 MMFF94 优化。') : tr('生成了一个结构（没有优化）。')); return; }
     const k = frame + 1, dE = done ? (fr.energy - r.frames[0].energy).toFixed(2) : '';
     // 整句写全（不拼接），界面翻译按整句认
-    if (!frame) embedStatus(`搭了 ${r.tried} 个构象，去掉重复的还剩 ${r.frames.length} 个，按 MMFF94 能量从低到高排好，现在用的是能量最低的一个。`);
-    else if (done) embedStatus(`搭了 ${r.tried} 个构象，去掉重复的还剩 ${r.frames.length} 个，按 MMFF94 能量从低到高排好；现在用的是第 ${k} 个，比最低的高 ${dE} kcal/mol。`);
-    else embedStatus(`搭了 ${r.tried} 个构象，去掉重复的还剩 ${r.frames.length} 个，按 MMFF94 能量从低到高排好；现在用的是第 ${k} 个，这一个没有优化。`);
+    if (!frame) say(`搭了 ${r.tried} 个构象，去掉重复的还剩 ${r.frames.length} 个，按 MMFF94 能量从低到高排好，现在用的是能量最低的一个。`);
+    else if (done) say(`搭了 ${r.tried} 个构象，去掉重复的还剩 ${r.frames.length} 个，按 MMFF94 能量从低到高排好；现在用的是第 ${k} 个，比最低的高 ${dE} kcal/mol。`);
+    else say(`搭了 ${r.tried} 个构象，去掉重复的还剩 ${r.frames.length} 个，按 MMFF94 能量从低到高排好；现在用的是第 ${k} 个，这一个没有优化。`);
   }
-  let embedding = false, lastEmbed = null;
-  async function embedSmiles() {
+  let embedding = false, asking = null, lastEmbed = null, autoName = 'mol';
+  /** how：{ as: 'smiles', pick: 挑中的分子, molfile: 平面图 }。框里的文字是程序或画板填的（data-smiles）就是 SMILES，CO 不当成一氧化碳。 */
+  async function embedSmiles(how = {}) {
     if (embedding || !S3) return;
     const text = smi.value.trim();
-    $('in-embed-notes').innerHTML = '';
-    if (!text) { embedStatus(tr('先写一个 SMILES。'), true); smi.focus(); return; }
-    embedding = true;
+    $('in-embed-notes').innerHTML = ''; offer('in-embed-picks', []);
+    embedding = true; asking = new AbortController();
+    if (how.as) smi.dataset.smiles = text; // 说了按 SMILES 读，再点“生成”也照旧
     $('in-embed').disabled = true; $('in-embed-stop').hidden = false;
-    embedStatus(tr('正在载入 OpenChemLib，搭构象…'));
-    save({ smiles: text });
     try {
-      const r = await S3.run(text, { onProgress: (k, n) => embedStatus(`正在用 MMFF94 优化第 ${k} 个构象（共 ${n} 个）…`) });
-      if (r.error) { embedStatus(embedErr(null, r), true); return; }
+      const m = how.pick || (how.molfile ? { by: 'mol' } : await S3.read(text, { as: how.as || (text && text === smi.dataset.smiles ? 'smiles' : ''), signal: asking.signal, onAsk: (who) => embedStatus(`正在问 ${who}…`) }));
+      if (m.error) {
+        const near = S3.picks(m);
+        embedStatus([own(S3.explain(m)), near.length && m.error !== 'several' && tr('是不是想找：')].filter(Boolean).join(own(['', ' '])), true);
+        offer('in-embed-picks', near.map((p) => [own([p.zh || p.name, p.name || p.zh]), () => embedSmiles({ pick: { ...p, by: 'name' } })]));
+        if (m.error === 'empty') smi.focus();
+        return;
+      }
+      embedStatus(tr('正在载入 OpenChemLib，搭构象…'));
+      if (text) save({ smiles: text });
+      const r = await S3.run(m.smiles || '', { opts: how.molfile ? { molfile: how.molfile } : {}, onProgress: (k, n) => embedStatus(`正在用 MMFF94 优化第 ${k} 个构象（共 ${n} 个）…`) });
+      if (r.error) { embedStatus(own(S3.explain(r)), true); return; }
       $('in-xyz').value = S3.toXYZ(r);
       $('in-charge').value = r.charge; $('in-mult').value = r.mult;
-      if (Object.values(SAMPLES).some((s) => s.name === $('in-name').value)) $('in-name').value = 'mol';
+      // 文件名跟着分子走；自己改过的不动
+      const cur = $('in-name').value.trim();
+      if (!cur || cur === autoName || cur === 'mol' || Object.values(SAMPLES).some((s) => s.name === cur)) $('in-name').value = autoName = String(m.name || '').replace(/[^\w.-]+/g, '_').replace(/^_+|_+$/g, '').slice(0, 40) || 'mol';
       frame = 0; frameMeta = null; $('in-import').hidden = true;
       render();
-      lastEmbed = r;
+      lastEmbed = { ...r, read: S3.found({ ...m, smiles: r.smiles }, C.formula(r.frames[0].atoms)) };
       embedSummary();
       embedNotes(r);
+      if (m.alt) offer('in-embed-picks', [[`改按 SMILES 读 ${m.typed}`, () => embedSmiles({ as: 'smiles' })]]);
     } catch (e) {
-      embedStatus(embedErr(e), true);
+      embedStatus(own(S3.explain({ error: e.message })), true);
     } finally {
       embedding = false;
       $('in-embed').disabled = false; $('in-embed-stop').hidden = true;
     }
   }
-  $('in-embed').addEventListener('click', embedSmiles);
-  smi.addEventListener('keydown', (e) => { if (e.key === 'Enter') { e.preventDefault(); embedSmiles(); } });
-  $('in-embed-stop').addEventListener('click', () => S3?.stop());
+  $('in-embed').addEventListener('click', () => embedSmiles());
+  smi.addEventListener('keydown', (e) => { if (e.key === 'Enter' && !e.isComposing) { e.preventDefault(); embedSmiles(); } }); // 输入法里选字也按回车
+  smi.addEventListener('change', () => { if (smi.value && smi.value === smi.dataset.smiles) embedSmiles(); }); // 画板填进来的：画完就生成，不用再按一次
+  $('in-embed-stop').addEventListener('click', () => { asking?.abort(); S3?.stop(); });
   if (!S3) $('in-embed').disabled = true;
 
   // ── 从模型接口送来的结构 ──
@@ -248,6 +334,7 @@
     let d = null;
     try { d = JSON.parse(localStorage.getItem('molastria-code-import') || 'null'); localStorage.removeItem('molastria-code-import'); } catch { d = null; }
     if (!d || typeof d.xyz !== 'string' || !d.xyz.trim() || d.xyz.length > MAX_IMPORT) return false;
+    if (!(Date.now() - d.at < 600000)) return false; // 和另外三份交接一样，十分钟过期
     const int = (v, lo, dflt) => (Number.isInteger(v) && v >= lo ? v : dflt);
     $('in-xyz').value = d.xyz;
     frameMeta = Array.isArray(d.meta) ? d.meta.slice(0, 1000).map((m) => ({ charge: int(m?.charge, -20, 0), mult: int(m?.mult, 1, 1) })) : null;
@@ -260,6 +347,8 @@
     note.textContent = '';
     const part = (tag, text, raw) => { const el = document.createElement(tag); el.textContent = text; if (raw) el.setAttribute('translate', 'no'); note.append(el); };
     if (d.from === 'workbench') part('span', tr('这个结构来自计算工作台。电荷和多重度照那边填好了。'));
+    else if (d.from === 'molecule') part('span', tr('这个结构来自“从一个分子开始”。电荷和多重度照那边填好了；坐标是力场搭的，正式计算前请先优化。'));
+    else if (typeof d.model !== 'string') part('span', tr('这个结构来自模型接口。电荷和多重度照那边填好了。')); // 还没算，只是把分子带过来
     else {
       part('span', tr('这个结构来自模型接口：'));
       if (typeof d.model === 'string') part('b', d.model.slice(0, 60)); // 有的模型名带中文（“eSEN-sm 直接受力型”），要跟着翻译
@@ -288,8 +377,9 @@
   const DEMOS = window.MolAstriaCodeDemos || {};
   const NAMES = { xtb: 'xTB', orca: 'ORCA', psi4: 'Psi4', gaussian: 'Gaussian', pyscf: 'PySCF', nwchem: 'NWChem', cp2k: 'CP2K', qchem: 'Q-Chem' };
   const yesNo = (v, yes, no) => (v === true ? `<b class="ok">${esc(yes)}</b>` : v === false ? `<b class="no">${esc(no)}</b>` : '<span class="cd-dim">—</span>');
+  let reading = 0;
   function readOutput() {
-    const text = $('out-text').value;
+    const text = $('out-text').value, mine = ++reading;
     const box = $('out-result');
     if (!text.trim()) { box.innerHTML = `<p class="cd-empty">${esc(tr('还没有输出。'))}</p>`; return; }
     const r = C.parseOutput(text, $('out-prog').value);
@@ -310,6 +400,7 @@
     if (r.geoms.length) rows.push(['结构', `<span>${r.geoms.length > 1 ? `共 ${r.geoms.length} 个结构（每一步一个），最后一个有 ${r.geoms.at(-1).length} 个原子` : `最终结构有 ${r.geoms[0].length} 个原子`}</span><small class="cd-dim" translate="no">${esc(C.formula(r.geoms.at(-1)))}</small>`]);
     box.innerHTML = `<dl class="cd-dl">${rows.map(([k, v]) => `<div><dt>${esc(k)}</dt><dd>${v}</dd></div>`).join('')}</dl>`
       + (r.warnings.length ? `<ul class="cd-warn">${r.warnings.map((w) => `<li>${esc(w)}</li>`).join('')}</ul>` : `<p class="cd-ok">${esc(tr('没有发现问题。'))}</p>`)
+      + '<section class="cd-next" id="out-next" aria-label="接下来怎么办" hidden></section>'
       + stepsPlot(r.steps)
       + (r.freqs.length ? '<div id="out-thermo"></div>' : '')
       + (r.ir.length ? '<div id="out-ir"></div>' : r.freqs.length ? `<p class="cd-dim cd-irnote">${esc(tr('这份输出只有频率、没有红外强度，所以画不出红外谱。Gaussian、ORCA、Psi4、Q-Chem、NWChem 的频率输出都带强度。'))}</p>` : '')
@@ -335,6 +426,35 @@
     if (r.ir.length && window.MolAstriaIR) window.MolAstriaIR.mount($('out-ir'), r.ir, NAMES[r.program] || 'output');
     if (r.freqs.length && window.MolAstriaThermoUI) window.MolAstriaThermoUI.mount($('out-thermo'), text, r);
     diff();
+    nextSteps(text, r, () => mine === reading);
+  }
+  /** 没算成时接着做什么：最多三步，带写法和出处。话都来自计算诊所（../clinic/ 的条目，照各程序的手册核对过），这里不另写一套。
+      认出失败、或者认不出是哪个程序时才载入那两个文件（停下 250 毫秒再载，边打字边改时不用每次都来）；载不到就不显示这一块。
+      诊所给别的页面用的小条 clinic-badge.js 只有第一步、没有写法和出处，这里就不用它了。 */
+  async function nextSteps(text, r, still) {
+    const trouble = C.troubleOf(r);
+    if (!trouble) return;
+    await new Promise((ok) => setTimeout(ok, 250));
+    if (!still()) return;
+    try {
+      if (!window.MOLASTRIA_CLINIC_DATA) await script('../clinic/clinic-data.js');
+      if (!window.MolAstriaClinic?.diagnose) await script('../clinic/clinic-core.js');
+    } catch { return; }
+    if (!still()) return;
+    const K = window.MolAstriaClinic, D = window.MOLASTRIA_CLINIC_DATA, byId = (id) => D.ENTRIES.find((e) => e.id === id);
+    const found = K.diagnose(text).found.filter((h) => !h.recovered && (trouble === 'imaginary' ? h.id.includes('imaginary') : h.level > 1));
+    const h = found[0], e = byId(h?.id) || byId(trouble); // 诊所看出是在找过渡态、那个虚频是对的：没有条目，就不显示
+    if (!e) return;
+    const p = K.bestProgram(e, h, r.program) || r.program, k = own([0, 1]);
+    const say = (t) => `<span translate="no">${esc(K.mention(t[k], k, (id, title) => `“${title}”`))}</span>`;
+    const docs = e.docs.map((d) => D.DOCS[d]).filter((d) => d && d[0] === p).slice(0, 2);
+    const box = $('out-next');
+    box.innerHTML = `<h3><span>接下来怎么办：</span>${say(e.title)}${h ? ` <small>输出第 ${h.marks.at(-1).line} 行</small>` : ''}</h3>`
+      + (h?.note ? `<p>${say(h.note)}</p>` : '')
+      + `<ol>${K.stepsFor(e, p).filter((s) => !s.last).slice(0, 3).map((s) => `<li>${say(s.t)}${s.code ? `<pre tabindex="0">${esc(s.code)}</pre>` : ''}</li>`).join('')}</ol>`
+      + (docs.length ? `<p class="cd-small"><span>出处：</span><span translate="no">${docs.map(([, name, url]) => link(url, name)).join(own(['，', ', ']))}</span></p>` : '')
+      + `<div class="cd-row"><a class="cd-btn" href="../clinic/index.html${D.PROGRAMS[p] ? `?prog=${p}` : ''}#c-${e.id}"><span>在计算诊所看全部改法</span> <i class="ico-ext ico-right" aria-hidden="true"></i></a>${found.length > 1 ? `<small>这份输出里还有 ${found.length - 1} 处别的问题</small>` : ''}</div>`;
+    box.hidden = false;
   }
   /** 每一步的能量画成一条线：相对最后一步，kcal/mol（几何优化的收敛曲线）。少于 3 步不画。 */
   function stepsPlot(steps) {
@@ -489,6 +609,8 @@
   window.MolAstriaEnsembleUI?.mount($('ensemble'));
   const hash = location.hash === '#ensemble' ? 'output' : location.hash.slice(1).replace(/^p-/, '');
   show(TABS.includes(hash) ? hash : st.tab || 'input', false);
+  // 构象比较排在“输出解读”下面（以前在最上面，普通输出的人第一眼点到的是它的按钮，被它拒绝）；带 #ensemble 来的直接滚过去
+  if (location.hash === '#ensemble') requestAnimationFrame(() => $('ensemble').scrollIntoView());
   window.addEventListener('hashchange', () => {
     if (location.hash === '#ensemble') { show('output', false); $('ensemble').scrollIntoView(); }
   });

@@ -543,13 +543,15 @@ function createVirtualClock() {
   return api;
 }
 
-function mountPaperAudit({ fetchImpl, clock }) {
+/** 在假的 DOM 里跑 po-tabs.js 和 po-app.js。默认从地址 #audit 打开投稿体检；hash 给空字符串时由页面自己决定先开哪个。 */
+function mountPaperAudit({ fetchImpl, clock, hash = '#audit', local = {}, session = {}, indexedDB }) {
   const makeEl = (tag) => {
     const el = {
-      nodeType: 1, tagName: String(tag).toUpperCase(), className: '', textContent: '', value: '', hidden: false, disabled: false,
+      nodeType: 1, tagName: String(tag).toUpperCase(), className: '', text: '', value: '', hidden: false, disabled: false,
+      get textContent() { return this.text; }, set textContent(v) { this.text = String(v); this.children = []; },
       classList: { add() {}, remove() {}, toggle() {}, contains() { return false; } },
       dataset: {}, attrs: {}, children: [], listeners: {},
-      setAttribute(k, v) { this.attrs[k] = String(v); if (k === 'id') this.id = String(v); if (k === 'disabled') this.disabled = true; },
+      setAttribute(k, v) { this.attrs[k] = String(v); if (k === 'id') this.id = String(v); if (k === 'disabled' || k === 'hidden') this[k] = true; },
       getAttribute(k) { return this.attrs[k] ?? null; },
       addEventListener(type, fn) { (this.listeners[type] = this.listeners[type] || []).push(fn); },
       click() { for (const fn of this.listeners.click || []) fn({ target: this, preventDefault() {} }); },
@@ -587,21 +589,23 @@ function mountPaperAudit({ fetchImpl, clock }) {
     createElement: makeEl,
     createTextNode: (s) => ({ nodeType: 3, textContent: String(s) }),
   };
-  const store = () => { const m = new Map(); return { getItem: (k) => m.get(k) ?? null, setItem: (k, v) => m.set(k, String(v)), removeItem: (k) => m.delete(k) }; };
+  const store = (init) => { const m = new Map(Object.entries(init)); return { getItem: (k) => m.get(k) ?? null, setItem: (k, v) => m.set(k, String(v)), removeItem: (k) => m.delete(k) }; };
   const FakeDate = clock ? class extends Date { static now() { return clock.now(); } } : Date;
   let capturedA = null;
+  const boxes = [];
   const ctx = {
     window: null, self: null, document: doc, console, URL, AbortController, DOMException, Promise, Map, Set, Array, Object, Number, String, Boolean, Math, JSON, RegExp, Error, Uint8Array, Uint32Array, TextEncoder, TextDecoder,
     Date: FakeDate,
     setTimeout: clock ? clock.setTimeout : setTimeout,
     clearTimeout: clock ? clock.clearTimeout : clearTimeout,
     performance: { now: () => (clock ? clock.now() : performance.now()) },
-    location: { hash: '#audit', origin: 'http://localhost' },
+    location: { hash, origin: 'http://localhost' },
     history: { replaceState() {} },
     addEventListener() {},
     removeEventListener() {},
-    localStorage: store(),
-    sessionStorage: store(),
+    localStorage: store(local),
+    sessionStorage: store(session),
+    indexedDB,
     fetch: fetchImpl,
     MolAstriaPaper: P,
     MolAstriaPaperFlow: W,
@@ -611,7 +615,7 @@ function mountPaperAudit({ fetchImpl, clock }) {
     MolAstriaWidgets: {
       setStatus(el, msg, kind) { el.textContent = msg; el.dataset.kind = kind || ''; },
       scrollableOutput({ text }) { const p = makeEl('pre'); p.textContent = text || ''; return p; },
-      fileBox() { return makeEl('div'); },
+      fileBox(o) { boxes.push(o); return makeEl('div'); },
       announce() {},
     },
   };
@@ -623,13 +627,15 @@ function mountPaperAudit({ fetchImpl, clock }) {
   const origBuild = auditTab.build;
   auditTab.build = (AObj, panel) => { capturedA = AObj; return origBuild(AObj, panel); };
   vm.runInContext(read(path.join(PUB, 'po-app.js')), ctx, { filename: 'po-app.js' });
+  const opened = () => appEl.querySelectorAll('button').find((b) => b.attrs.role === 'tab' && b.attrs['aria-selected'] === 'true')?.id.replace('po-t-', '');
+  if (!hash) return { appEl, opened, textOf, ctx };
   const auditBtn = appEl.querySelector('#po-t-audit');
   auditBtn.click();
   const auditPanel = appEl.querySelector('#po-p-audit');
   const textareas = auditPanel.querySelectorAll('textarea');
   const pasteIn = textareas[0], bibIn = textareas[1];
   const findButton = (label) => auditPanel.querySelectorAll('button').find((b) => textOf(b).trim() === label);
-  return { appEl, auditPanel, pasteIn, bibIn, findButton, textOf, getA: () => capturedA };
+  return { appEl, auditPanel, pasteIn, bibIn, findButton, textOf, getA: () => capturedA, drop: (files) => boxes.at(-1).onFiles(files), sample: auditTab.sample };
 }
 
 test('投稿体检联网核对：120 条 DOI 命中短路、并发 > 1、无重复 OpenAlex、保序且可取消', async (t) => {
@@ -854,4 +860,69 @@ test('投稿体检联网核对：120 条 DOI 命中短路、并发 > 1、无重�
       process.off('unhandledRejection', onUnhandled);
     }
   });
+});
+
+// ── 不用 key 的部分：示例稿、先开哪个标签 ─────────────────────────────────────
+test('示例稿：看得出是编的，每一类检查都查得出东西，全程不联网；自己的稿子一来它就让位', async () => {
+  const asked = [];
+  const ui = mountPaperAudit({ fetchImpl: (url) => { asked.push(url); return Promise.reject(new Error('no network here')); } });
+  const { 'main.tex': tex, 'refs.bib': bib } = ui.sample;
+  assert.match(tex, /^% A made-up manuscript/, '第一行就写明是编的');
+  assert.match(tex, /\\title\{An invented example/);
+  assert.match(tex, /\\author\{Ann Example \\and Ben Placeholder\}/);
+  assert.match(bib, /^% Made-up references/);
+  assert.doesNotMatch(tex + bib, /doi|https?:|@[a-z]+\.[a-z]/i, '没有真的 DOI、网址、邮箱');
+  const checks = Object.fromEntries(A.manuscriptAudit(tex).checks.map((c) => [c.id, c.state]));
+  assert.deepEqual(checks, { prose_wordcount: 'ok', ai_tells: 'warn', figure_refs: 'warn', draft_markers: 'fail', stats_reporting: 'warn', back_matter: 'warn' });
+  const cites = P.citationAudit(tex, bib);
+  assert.deepEqual([cites.missing_in_bib, cites.uncited], [['nobody2031'], ['placeholder2020cup']]);
+  assert.equal(A.arxivPackage({ ...ui.sample }, 'main.tex').blocked, true, '图和 .bbl 都缺，打包也会提醒');
+
+  ui.findButton('Try a sample manuscript').click();
+  await new Promise((r) => setImmediate(r));
+  const said = ui.textOf(ui.auditPanel);
+  assert.match(said, /This sample is made up/);
+  const rows = ui.auditPanel.querySelectorAll('.po-ck').map((r) => r.attrs['data-state']);
+  assert.equal(rows[0], 'fail', '要改的排在最前面');
+  assert.match(said, /Blocking · Draft markers and placeholders/);
+  assert.match(said, /Blocking · Keys missing from the \.bib/);
+  assert.deepEqual(asked, []);
+
+  await ui.drop([{ name: 'mine.tex', type: '', text: async () => '\\documentclass{article}\\begin{document}Mine \\cite{own}.\\end{document}' }]);
+  assert.equal(ui.bibIn.value, '', '示例的文献不会混进自己的稿子');
+  assert.doesNotMatch(ui.textOf(ui.auditPanel), /This sample is made up|refs\.bib/);
+  assert.equal(ui.auditPanel.querySelectorAll('.po-row').find((r) => /Try a sample/.test(ui.textOf(r))).hidden, true, '有了自己的稿子就不再给示例：点了会把它换掉');
+  ui.findButton('Check').click();
+  assert.doesNotMatch(ui.textOf(ui.auditPanel), /made up|nobody2031/);
+  assert.match(ui.textOf(ui.auditPanel), /own/);
+});
+
+test('先开哪个标签：没有 key、也没写过东西的先开投稿体检；写过、有 key、上次点过别的，照旧', async () => {
+  const db = (rows) => ({ open() {
+    const r = {}, later = (fn) => setImmediate(fn);
+    r.result = { transaction: () => { const tx = { objectStore: () => ({ getAll: () => ({ result: rows }), put: () => ({}), delete: () => ({}) }) }; later(() => tx.oncomplete?.()); return tx; } };
+    later(() => r.onsuccess?.());
+    return r;
+  } });
+  const first = async (o) => {
+    const real = console.error;
+    console.error = () => {}; // “写论文”要的控件这个假 DOM 不全，这里只看开的是哪个标签
+    try {
+      const ui = mountPaperAudit({ hash: '', fetchImpl: () => Promise.reject(new Error('offline')), ...o });
+      for (let i = 0; i < 12; i++) await new Promise((r) => setImmediate(r));
+      return [ui.opened(), ui];
+    } finally { console.error = real; }
+  };
+  const blank = { id: 'p1', idea: '', log: '', figures: [], run: {}, updated: 1 }, prefs = (tab) => ({ 'molastria-paper': JSON.stringify({ tab }) });
+  const [tab, ui] = await first({ indexedDB: db([]) });
+  assert.equal(tab, 'audit');
+  assert.equal(ui.appEl.dataset.key, 'false');
+  assert.match(ui.textOf(ui.appEl), /no keySubmission check and arXiv package/, '第一屏写明什么不用 key');
+  assert.match(ui.textOf(ui.appEl.querySelector('#po-t-audit')), /Submission checkno key$/, '标签上也标着');
+  assert.equal(JSON.parse(ui.ctx.localStorage.getItem('molastria-paper') || '{}').tab, undefined, '自己先开的不算用户选的');
+  assert.equal((await first({ indexedDB: undefined }))[0], 'audit', '没有 IndexedDB 时也开得出来');
+  assert.equal((await first({ indexedDB: db([blank]), local: prefs('write') }))[0], 'audit', '只是打开过、没写东西');
+  assert.equal((await first({ indexedDB: db([{ ...blank, idea: 'an idea' }]) }))[0], 'write');
+  assert.equal((await first({ indexedDB: db([]), session: { 'molastria-paper-keys': JSON.stringify({ keys: { deepseek: 'k' } }) } }))[0], 'write');
+  assert.equal((await first({ indexedDB: db([]), local: prefs('settings') }))[0], 'settings');
 });

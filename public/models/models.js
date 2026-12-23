@@ -1,15 +1,17 @@
-/* 量子化学模型接口：站长电脑上的 16 个机器学习势、xTB 的 4 种方法和 OpenMM，经账号服务（/uma/*，在线模型 API v3）排队计算。
+/* 量子化学模型接口：站长电脑上的 16 个机器学习模型、xTB 的 4 种方法和 OpenMM，经账号服务（/uma/*，在线模型 API v3）排队计算。
    一共七个窗口。这里的 GROUPS 是前六个，按模型类别分：① 带电荷与自旋的分子模型 ② 中性分子通用模型 ③ 有机分子力场
    ④ 分子性质模型 ⑤ 半经验量子化学（xTB）⑥ 蛋白质分子动力学（OpenMM）。⑦ 合金表面吸附结构（DBCata）是自成一体的面板，
    在 dbcata.js（EXTRA），这里只切换和转交 health。
-   RDKit 与 lab/chem.js 共用。页面只决定能不能提交；次数、许可和每人一个任务由账号服务和站长电脑检查。 */
+   页面的顺序是：想知道什么（#m-goals，每个按钮定下窗口和计算）→ 分子 → 计算 → 模型（已经挑好一个）；窗口在最下面的“自己选模型”。
+   算着的一轮记在本机，刷新后接着查同一个任务，不重新提交；最近 12 个结果也留在本机。这些记录、别的页面送来的结构和“接着算”
+   的纯逻辑在 models-core.js。离线时给三条别的路，都带着现在这个分子。
+   RDKit 与 lab/chem.js 共用，约 2 MB，等用得着才下载（wake）。页面只决定能不能提交；次数、许可和每人一个任务由账号服务和站长电脑检查。 */
 (() => {
   'use strict';
   const $ = (id) => document.getElementById(id);
   const esc = (v) => String(v ?? '').replace(/[&<>"']/g, (c) => ({ '&': '&amp;', '<': '&lt;', '>': '&gt;', '"': '&quot;', "'": '&#39;' }[c]));
   const L = window.ChemLab;
-  let R = null;
-  const rdkit = L.loadRDKit().then((m) => { R = m; return m; });
+  let R = null, noRdkit = false; // RDKit，见 wake()
   const KCAL = 23.0605; // kcal/mol per eV
 
   function toast(text) {
@@ -35,10 +37,25 @@
     document.body.append(a); a.click(); a.remove();
     setTimeout(() => URL.revokeObjectURL(a.href), 1000);
   }
-  const store = { // visitor preferences only; storage may be off
-    get(k) { try { return localStorage.getItem(k); } catch { return null; } },
-    set(k, v) { try { localStorage.setItem(k, v); } catch { /* private mode */ } }
-  };
+  const C = window.MolAstriaModelsCore, KEYS = C.KEYS;
+  const en = document.documentElement.lang === 'en', tr = (t) => (window.ChemI18n ? window.ChemI18n.t(t) : t);
+  const box = (area) => ({ // storage may be off or full
+    get(k) { try { return area().getItem(k); } catch { return null; } },
+    set(k, v) { try { area().setItem(k, v); return true; } catch { return false; } },
+    del(k) { try { area().removeItem(k); } catch { /* private mode */ } }
+  });
+  const store = box(() => localStorage), tab = box(() => sessionStorage); // tab：只属于这个标签页，关掉就没了
+  /** 只在用得着时才载入的脚本（认名字的、搭三维坐标的），每个只载一次。 */
+  const loaded = {};
+  const need = (src) => (loaded[src] ||= new Promise((ok, no) => {
+    const s = Object.assign(document.createElement('script'), { src, async: true, onload: () => ok(), onerror: () => { delete loaded[src]; s.remove(); no(new Error('load')); } });
+    document.head.append(s);
+  }));
+  /** 内容没变就不重写：读屏软件不会把同一句再念一遍，译好的英文也留着。 */
+  const written = new WeakMap();
+  const put = (el, html) => { if (written.get(el) !== html) { written.set(el, html); el.innerHTML = html; } };
+  const calm = () => matchMedia('(prefers-reduced-motion: reduce)').matches;
+  const jump = (el) => el?.scrollIntoView({ block: 'start', behavior: calm() ? 'instant' : 'smooth' });
 
   // ── 模型（文案沿用 Meta 页的在线面板）─────────────────────────────────────
   const OFF = ['H', 'C', 'N', 'O', 'F', 'P', 'S', 'Cl', 'Br', 'I'];
@@ -91,6 +108,7 @@
       fine: 'MACE-MDP 采用学术软件许可（ASL），只限学术、非商业研究；论文里请引用 MACE-MDP（ChemRxiv，doi:10.26434/chemrxiv.15000716）；结构来自 MACE-OFF23 medium，同样适用 ASL。' }
   };
   const GEOM = ['sp', 'opt', 'freq', 'conf', 'scan', 'md', 'rxn', 'ts', 'neb'];
+  const firstJob = (grp) => (grp.jobs.includes('opt') ? 'opt' : grp.jobs[0]); // 没挑过计算时先放几何优化：大多数人先要一个优化好的结构
   const TS = window.MolAstriaTS; // ts-core.js: limits, checks and the profile of the two transition-state jobs
   const GROUPS = {
     charged: { name: '带电荷与自旋的分子模型', charged: true, models: ['uma-s-1p2p1', 'uma-s-1p2', 'uma-s-1p2p1-ft-d4rev', 'allscaip-md-conserving-all-omol', 'allscaip-md-direct-all-omol', 'aimnet2'], jobs: [...GEOM, 'ipea', 'spin', 'bde', 'pa', 'flow'],
@@ -156,9 +174,9 @@
   // Windows with a panel of their own (dbcata.js puts its tab and panel into the page before this file runs).
   const EXTRA = window.MolAstriaDbcata ? { dbcata: window.MolAstriaDbcata } : {};
   const isWin = (w) => !!GROUPS[w] || !!EXTRA[w];
-  const tabs = [...document.querySelectorAll('#m-tabs [data-win]')];
+  const tabs = [...document.querySelectorAll('#m-tabs [data-win]')], goals = [...document.querySelectorAll('#m-goals [data-job]')];
   const S = { win: 'charged', model: {}, job: {}, values: {}, compare: new Set(), mode: 'smiles' };
-  let health = null, online = false, busy = false;
+  let health = null, online = false, busy = false, checked = 0;
   let mol = null, g = null, xyz = null; // describe() and atom graph of the SMILES; the parsed XYZ
   let formKey = '';
 
@@ -174,13 +192,28 @@
   const st = (id) => health?.models?.[id];
   const can = (id, job) => (JOBS[job]?.steps || [job]).every((j) => !!st(id)?.jobs?.includes(j));
 
+  // ── RDKit：等用得着才下载 ───────────────────────────────────────────────
+  // 约 2 MB，只来看看有哪些模型的人不用替它付流量。自带的例子不等它：化学式和电子数是存好的（lab/chem.js 的种子溶剂表，也是 RDKit
+  // 算的），二维图写在 index.html 里，测试拿真的 RDKit 核对。点了分子框、打开画板、换成自己的分子、选了下面 NUMBERED 或反应能，
+  // 或者读完下面的模型又回到表单，才下载；换过的分子照旧要等 RDKit 看过才能提交。
+  const NUMBERED = ['scan', 'bde', 'pa']; // 要按原子编号挑位置的三项
+  let waking = false;
+  function wake() {
+    if (R || waking) return;
+    waking = true; noRdkit = false;
+    L.loadRDKit().then((m) => { R = m; waking = false; onSmiles(); }, () => { waking = false; noRdkit = true; sync(); });
+  }
+  /** 这张表单现在缺不缺 RDKit：框里是还没看过的分子，或者这项计算要用原子编号、要读反应里的物种。 */
+  const lacks = (j) => !R && (j === 'rxn' || (j !== 'pmd' && S.mode === 'smiles' && (NUMBERED.includes(j) || (!mol && !!typed()))));
+
   // ── 结构 ────────────────────────────────────────────────────────────────
   function electrons(counts, charge) {
     let z = 0;
     for (const [sym, n] of Object.entries(counts)) z += Math.max(0, L.SYMBOLS.indexOf(sym)) * n;
     return z - charge;
   }
-  const defaultSpin = (info, charge) => (info.radicals ? info.radicals + 1 : electrons(info.counts, charge) % 2 ? 2 : 1);
+  /** O₂ 和 S₂ 的基态是三重态，SMILES 写不出来；别的按自由基数和电子数的奇偶。 */
+  const defaultSpin = (info, charge) => (!charge && /^(O=O|S=S)$/.test(info.canonical) ? 3 : info.radicals ? info.radicals + 1 : electrons(info.counts, charge) % 2 ? 2 : 1);
 
   /** Atoms and bonds in SMILES order (RDKit keeps it); hydrogens added by AddHs follow the heavy atoms in that order. */
   function graphOf(smiles) {
@@ -214,12 +247,12 @@
       return { smiles, atoms, bonds };
     } catch { return null; } finally { m?.delete?.(); }
   }
-  function draw(smiles, hiAtoms = [], hiBonds = []) {
+  function draw(smiles, hiAtoms = [], hiBonds = [], numbers = false) {
     let m = null;
     try {
       m = R.get_mol(smiles);
       if (!m) return '';
-      return m.get_svg_with_highlights(JSON.stringify({ width: 340, height: 220, addAtomIndices: true, atoms: hiAtoms, bonds: hiBonds, bondLineWidth: 1.4, clearBackground: false, padding: 0.1 }));
+      return m.get_svg_with_highlights(JSON.stringify({ width: 340, height: 220, addAtomIndices: numbers, atoms: hiAtoms, bonds: hiBonds, bondLineWidth: 1.4, clearBackground: false, padding: 0.1 }));
     } catch { return ''; } finally { m?.delete?.(); }
   }
   const heavy = () => (g ? g.atoms.filter((a) => a.sym !== 'H') : []);
@@ -246,13 +279,85 @@
     return pick(false) || pick(true) || [0, 1, 2, 3];
   }
 
+  // ── 名字、CAS 号 → SMILES ──────────────────────────────────────────────
+  // 一看就是 SMILES 的照旧只给 RDKit 看。别的（名字、CAS 号、分子式、NBS 这样的缩写、写坏了的 SMILES）才载入 viewer/smiles3d.js，
+  // 用它的 read() 认：先查站内名单，没有的由浏览器直接问 PubChem 和 Wikidata，不经过账号服务；读不了时说什么也在那里，和计算工作台、
+  // 代码台是同一句话。框里的字不替人改掉（可能还没打完），读成了什么写在下面一行。
+  let named = null;   // { text, smiles, en, zh, source, alt }：框里那几个字是哪个分子
+  let asking = null;  // 正在认的那一次：{ text, stop, timer }
+  let unread = null;  // { text, why: [中文, English], picks }：没认出来，为什么，可以换成哪几个
+  let xyzOf = null;   // { xyz, smiles, en, zh }：XYZ 框里的坐标是哪个分子的（别的页面送来的、从结果接着算的）
+  let seen = { smiles: null, xyz: null }; // mol、xyz 是照哪段文字读出来的：框里的字刚改、还没读的时候不能提交
+  const EXAMPLE = { text: 'O=C1OCC(F)O1', smiles: 'O=C1OCC(F)O1', en: 'fluoroethylene carbonate', zh: '氟代碳酸乙烯酯', source: 'example', alt: false }; // 第一次打开时框里的分子
+  const stored = L.SEEDS.find((m) => m.smiles === EXAMPLE.smiles)?.filter.info || null, art = $('m-art').innerHTML; // 它的化学式和图，RDKit 来之前先用
+  const typed = () => $('m-smiles').value.trim();
+  /** 说定了是 SMILES 的字：地址里带来的、画出来的、点了“按 SMILES 读”的。甲醇的 CO 不再当成一氧化碳去查。 */
+  const asSmiles = (text, name = '') => ({ text, smiles: text, en: name, zh: name, source: '', alt: false });
+  const smi = () => (named?.text === typed() ? named.smiles : typed()); // 这次计算用的 SMILES
+  const nameOf = (m) => (en ? m?.en || m?.zh : m?.zh || m?.en) || '';
+  /** 现在这个分子叫什么：{ en, zh }，不知道就是空的。 */
+  function known() {
+    const m = S.mode === 'xyz' ? (xyzOf && xyzOf.xyz === $('m-xyz').value ? xyzOf : null) : named?.text === typed() ? named : null;
+    return { en: m?.en || '', zh: m?.zh || '' };
+  }
+  const knownSmiles = () => (xyzOf && xyzOf.xyz === $('m-xyz').value ? xyzOf.smiles : '');
+  const fileTag = (name) => String(name).replace(/[^\w.-]+/g, '-').replace(/^-+|-+$/g, '').slice(0, 40) || 'molecule'; // 代码台只收这样的名字
+  /** 能直接当 SMILES 用：没有空格，也不是又短又只有字母的（CO 是甲醇的 SMILES，也是一氧化碳；CCO 这样只有 C、N、O 的不会是缩写）。 */
+  const plain = (t) => !/\s/.test(t) && (!/^[A-Za-z]{1,6}$/.test(t) || /^[CNO]{3,}$/.test(t));
+  function stopAsking() { clearTimeout(asking?.timer); asking?.stop.abort(); asking = null; }
+  /** 等人停下来再认（按回车就马上认），免得每打一个字母问一次。 */
+  function ask(text, wait = 450) {
+    if (asking?.text === text && wait) return;
+    stopAsking();
+    const me = asking = { text, stop: new AbortController(), timer: 0 };
+    me.timer = setTimeout(async () => {
+      let r;
+      try { await need('../viewer/smiles3d.js'); r = await window.MolAstriaSmiles3D.read(text, { signal: me.stop.signal }); } catch { r = { error: 'names' }; }
+      if (asking !== me) return; // 又改了字，这一次不算
+      asking = null;
+      const S3 = window.MolAstriaSmiles3D, asIs = !/\s/.test(text) && !!L.describe(R, text);
+      if (r.smiles && L.describe(R, r.smiles)) named = { text, smiles: r.smiles, en: r.name || '', zh: r.zh || '', source: r.source || '', alt: !!r.alt && asIs };
+      else if (asIs) named = asSmiles(text); // 查不了也没关系，它本来就读得通
+      else {
+        if (named?.text === text) named = null; // 地址里带来的，既不是写对的 SMILES 也不是名字
+        unread = { text, picks: r.error && S3 ? S3.picks(r) : [],
+          // 写法没错而 RDKit 读不通：芳环配不成交替的双键，或者哪个原子的键太多
+          why: r.smiles ? (/[bcnops]/.test(r.smiles.replace(/\[[^\]]*\]|Cl|Br/g, '')) ? S3.explain({ error: 'parse', why: 'aromatic' }) : ['这个 SMILES 读不出来：多半是哪个原子连的键太多了，比如五根键的碳。', 'This SMILES cannot be read: most likely an atom has too many bonds, such as a carbon with five.'])
+            : r.error === 'reaction' ? ['这是一个反应：在上面点“反应能”，把它写进反应 SMILES。', 'This is a reaction: choose “Reaction energy” above and put it in the reaction SMILES box.']
+              : S3 ? S3.explain(r) : ['现在查不了名字，请直接写 SMILES。', 'Names cannot be looked up right now. Write the SMILES instead.'] };
+      }
+      onSmiles();
+    }, wait);
+  }
+  /** 框下面那一行：“阿司匹林 → CC(=O)Oc1ccccc1C(=O)O”，或者没认出来时的原因和候选。 */
+  function paintRead() {
+    const el = $('m-read'), t = typed(), sample = named === EXAMPLE && t === EXAMPLE.text, hit = named?.text === t && named.smiles !== t ? named : null, miss = named?.text !== t && unread?.text === t ? unread : null;
+    const from = { pubchem: 'PubChem', wikidata: 'Wikidata' }[hit?.source], button = (attr, label, title = '') => `<button type="button" class="button small" ${attr} title="${esc(title)}">${esc(label)}</button>`;
+    const html = sample ? `<p class="muted">${en ? `An example: ${EXAMPLE.en}. Type your own molecule over it.` : `这是个例子：${EXAMPLE.zh}。换成你自己的分子。`}</p>` : hit ? `<p><b>${esc(nameOf(hit) || t)}</b> → <code>${esc(hit.smiles)}</code>${from ? ` <span class="muted">(${from})</span>` : ''}</p>${hit.alt ? `<div class="md-picks">${button('data-as', en ? `Read “${t}” as SMILES` : `按 SMILES 读“${t}”`)}</div>` : ''}`
+      : miss ? `<p class="md-check" data-bad="true">${esc(miss.why[en ? 1 : 0])}</p>${miss.picks.length ? `<div class="md-picks">${miss.picks.slice(0, 6).map((m, i) => button(`data-pick="${i}"`, nameOf({ en: m.name, zh: m.zh }) || m.smiles, m.smiles)).join('')}</div>` : ''}` : '';
+    put(el, html);
+    el.hidden = !html;
+  }
+  $('m-read').addEventListener('click', (e) => {
+    if (e.target.closest('[data-as]')) { named = asSmiles(typed()); onSmiles(); return; }
+    const m = unread?.picks?.[e.target.closest('[data-pick]')?.dataset.pick];
+    if (!m) return;
+    const text = nameOf({ en: m.name, zh: m.zh }) || m.smiles;
+    $('m-smiles').value = text;
+    named = { text, smiles: m.smiles, en: m.name || '', zh: m.zh || '', source: m.source || '', alt: false };
+    onSmiles();
+    $('m-smiles').focus();
+  });
+
   /** The XYZ text as the account service checks it: atom count 1-120, a comment line, "Symbol x y z" per atom. */
   function parseXyz(text) {
     const v = text.replace(/\r/g, '');
     if (!v.trim()) return { error: '先粘贴或上传一个 XYZ 结构。' };
     if (v.length > 12000) return { error: 'XYZ 结构最多 12000 个字符。' };
     if (/[^\x20-\x7e\t\n]/.test(v)) return { error: 'XYZ 结构只能包含普通 ASCII 字符。' };
-    const lines = v.replace(/^\s*\n/, '').split('\n');
+    // “O 0,000 0,117 0,000”：小数点写成逗号的文件，换成账号服务认的写法再交上去
+    const dot = (l) => { const w = l.trim().split(/[\s;]+/), c = w.slice(1, 4); return c.length === 3 && c.some((x) => x.includes(',')) && c.every((x) => /^[-+]?\d+(?:[.,]\d+)?$/.test(x)) ? [w[0], ...w.slice(1).map((x) => x.replace(',', '.'))].join(' ') : l; };
+    const lines = v.replace(/^\s*\n/, '').split('\n').map((l, i) => (i > 1 ? dot(l) : l));
     const n = Number(lines[0].trim());
     if (!Number.isInteger(n) || n < 1 || n > 120) return { error: 'XYZ 的第一行要是原子数；在线计算最多 120 个原子。' };
     const rows = lines.slice(2, 2 + n).map((l) => l.trim().split(/\s+/));
@@ -303,7 +408,7 @@
       if (f.type === 'reaction') return `<label class="md-full">${esc(f.label)}<input type="text" data-k="${f.k}" value="${esc(v)}" maxlength="400" spellcheck="false" autocomplete="off"></label>`;
       if (f.type === 'atoms') return `<div class="md-full"><span class="small muted">${esc(f.label)}</span><div class="md-atoms">${[0, 1, 2, 3].map((n) => `<select data-k="atoms" data-n="${n}" aria-label="第 ${n + 1} 个原子">${opts(atomOpts(), v[n])}</select>`).join('')}</div></div>`;
       if (f.type === 'spins') return `<div class="md-full"><span class="small muted">${esc(f.label)}</span><div class="md-pair">${[0, 1].map((n) => `<select data-k="spins" data-n="${n}" aria-label="第 ${n + 1} 个自旋多重度">${opts([1, 2, 3, 4].map((m) => [m, `${m}（${['单重态', '二重态', '三重态', '四重态'][m - 1]}）`]), v[n])}</select>`).join('')}</div></div>`;
-      if (f.type === 'bond') { const list = breakable(); return `<label class="md-full">${esc(f.label)}<select data-k="bond">${list.length ? opts(list.map((b) => [b.v, b.label]), v) : '<option value="">这个分子没有可以断开的非环单键</option>'}</select></label>`; }
+      if (f.type === 'bond') { const list = breakable(); return `<label class="md-full">${esc(f.label)}<select data-k="bond">${list.length ? opts(list.map((b) => [b.v, b.label]), v) : g ? '<option value="">这个分子没有可以断开的非环单键</option>' : '<option value="">—</option>'}</select></label>`; }
       if (f.type === 'site') return `<label>${esc(f.label)}<select data-k="site">${opts(heavy().map((a) => [a.i, a.h ? `${atomName(a)}（${a.h} 个氢）` : atomName(a)]), v)}</select></label>`;
       return `<label>${esc(f.label)}<input type="number" data-k="${f.k}" value="${esc(v)}" min="${f.lo}" max="${f.hi}" step="${f.type === 'int' ? 1 : f.step}"><small>${f.lo} – ${f.hi}，默认 ${f.def}</small></label>`;
     }).join('') + (JOBS[j].xyz ? '<div class="md-full"><button type="button" class="text-button" data-act="ts-sample">填入示例：HCN ⇌ HNC 异构化</button></div>' : '');
@@ -313,9 +418,7 @@
     const j = job();
     $('m-xyz').value = j === 'neb' ? TS.SAMPLES.reactant : TS.SAMPLES.ts;
     if (j === 'neb') vals().product_xyz = TS.SAMPLES.product;
-    const r = document.querySelector('input[name=m-mode][value=xyz]');
-    if (r) r.checked = true;
-    S.mode = 'xyz'; xyz = parseXyz($('m-xyz').value);
+    setMode('xyz');
     if (G().charged) { $('m-charge').value = 0; $('m-spin').value = 1; }
     formKey = ''; sync(); xyz3d();
   }
@@ -333,9 +436,11 @@
   });
 
   // ── 检查：哪些情况不能提交 ─────────────────────────────────────────────
+  const RGROUP = '这个 SMILES 里有连接点（*，也就是 R 基团），不是完整的分子。先把 * 换成真正的基团，比如 [H] 或 C。';
+  const NO_RDKIT = 'RDKit.js 载入失败（需要联网访问 cdn.jsdelivr.net），SMILES 无法校验；可以改用 XYZ 输入。';
   function problem() {
     if (!health) return '';
-    if (!online) return '站长的 GPU 现在离线，请稍后再试。';
+    if (!online) return '站长的 GPU 现在离线，请稍后再试。'; // 不显示：离线时按钮下面有一整块说明
     const j = job(), models = runModels(), p = params(j);
     if ($('m-compare-on').checked && models.length < 2) return '多模型对比至少要选两个模型。';
     for (const id of models) {
@@ -352,6 +457,7 @@
       if (r.length > 400) return '反应 SMILES 最多 400 个字符。';
       const species = sides.map((s) => s.split('.'));
       if (species.flat().length > 6) return '反应物和产物一共最多 6 个物种（重复的物种按个数算）。';
+      if (lacks(j) && !noRdkit) return '正在载入 RDKit…';
       if (R) {
         symbols = new Set();
         for (const s of species.flat()) {
@@ -367,12 +473,16 @@
     } else if (JOBS[j].xyz && S.mode === 'smiles') {
       return `“${JOBS[j].name}”要用 XYZ 坐标：从 SMILES 生成的是能量极小点，不是过渡态。请换成 XYZ 输入（可以先点“填入示例”）。`;
     } else if (S.mode === 'smiles') {
-      if (!$('m-smiles').value.trim()) return '先输入一个 SMILES。';
-      if (!R) return '正在载入 RDKit…';
-      if (!mol) return 'RDKit 无法解析这个 SMILES，请先修正。';
+      if (!typed()) return '先写一个分子：名字、SMILES 或 CAS 号。';
+      if (lacks(j)) return !noRdkit ? '正在载入 RDKit…' : mol ? NO_RDKIT : '还没认出这个分子。';
+      if (asking || seen.smiles !== typed()) return '正在认这个分子…';
+      if (!mol) return '还没认出这个分子。';
+      if (smi().length > 200) return 'SMILES 最多 200 个字符；更长的分子请用 XYZ 输入。';
+      if (smi().includes('*')) return RGROUP;
       if (mol.heavy > 30) return 'SMILES 输入最多 30 个重原子；更大的分子请用 XYZ 输入（最多 120 个原子）。';
       symbols = mol.elements; ionCharge = mol.charge; electronCount = electrons(mol.counts, G().charged ? charge() : mol.charge);
     } else {
+      if (seen.xyz !== $('m-xyz').value) return '正在读这个结构…';
       if (!xyz || xyz.error) return xyz?.error || '先粘贴或上传一个 XYZ 结构。';
       if (JOBS[j].smiles?.(p)) return `“${JOBS[j].name}”要从 SMILES 生成结构，请换成 SMILES 输入。`;
       symbols = Object.keys(xyz.counts); electronCount = electrons(xyz.counts, charge());
@@ -383,7 +493,9 @@
       if (out.length) return `${MODELS[id].name} 不认识 ${out.join('、')}。`;
     }
     if (j !== 'rxn' && j !== 'pmd') {
-      if (!G().charged && (ionCharge !== 0 || electronCount % 2)) return `${G().name}只算中性闭壳层分子：这个结构带电荷或有未成对电子，请换到窗口 ① 计算。`;
+      if (G().charged && Math.abs(charge()) > 2) return '在线计算的总电荷要在 −2 到 2 之间。';
+      if (G().charged && spin() > 4) return '在线计算的自旋多重度要在 1 到 4 之间。';
+      if (!G().charged && (ionCharge !== 0 || electronCount % 2 || (S.mode === 'smiles' && defaultSpin(mol, mol.charge) !== 1))) return `${G().name}只算中性闭壳层分子：这个结构带电荷或有未成对电子，请换到窗口 ① 计算。`;
       if (G().charged && electronCount !== null && (electronCount % 2 === 1) !== (spin() % 2 === 0)) return `电荷 ${charge()} 时有 ${electronCount} 个电子，和自旋多重度 ${spin()} 不相容。`;
       const shut = models.find((id) => MODELS[id].closed);
       if (shut && G().charged && spin() !== 1) return `${MODELS[shut].name} 只算闭壳层分子：离子可以，自由基和开壳层分子不行，自旋多重度要为 1。`;
@@ -411,9 +523,12 @@
     tabs.forEach((b) => b.setAttribute('aria-selected', String(b.dataset.win === S.win)));
     mTablist?.sync();
     for (const [w, x] of Object.entries(EXTRA)) x.activate(w === S.win, health);
+    put($('m-win-n'), `模型按类别分成 ${tabs.filter((b) => !b.hidden).length} 个窗口。点一个，上面的表单就换成那一类。`);
     $('m-panel').hidden = !!EXTRA[S.win];
     if (EXTRA[S.win]) { // its own form; the model cards below show its card
-      $('m-cards').innerHTML = EXTRA[S.win].card();
+      for (const b of goals) b.setAttribute('aria-pressed', 'false');
+      $('m-win-about').textContent = '';
+      $('m-cards').innerHTML = `${EXTRA[S.win].card()}<p><button type="button" class="button small" data-use="">去填上面的表单 <i class="ico-ext ico-up" aria-hidden="true"></i></button></p>`;
       $('m-model').dataset.win = '';
       status();
       return;
@@ -425,7 +540,7 @@
       msel.innerHTML = grp.models.map((id) => `<option value="${id}">${esc(MODELS[id].name)}</option>`).join('');
       msel.value = S.model[S.win] || grp.models[0];
       jsel.innerHTML = grp.jobs.map((j) => `<option value="${j}">${esc(JOBS[j].name)}</option>`).join('');
-      jsel.value = S.job[S.win] || grp.jobs[0];
+      jsel.value = S.job[S.win] || firstJob(grp);
       msel.dataset.win = S.win;
       $('m-compare').innerHTML = grp.models.map((id) => `<label><input type="checkbox" value="${id}"${S.compare.has(id) ? ' checked' : ''}> ${esc(MODELS[id].name)}</label>`).join('');
       $('m-cards').innerHTML = grp.models.map(card).join('');
@@ -443,6 +558,8 @@
     if (jsel.selectedOptions[0]?.disabled) jsel.value = [...jsel.options].find((o) => !o.disabled)?.value || jsel.value;
     S.job[S.win] = jsel.value;
     const j = job();
+    for (const b of goals) b.setAttribute('aria-pressed', String(b.dataset.job === j)); // 换了窗口也一样：想知道的还是那件事
+    if (lacks(j) && !noRdkit) wake(); // 载入失败后不在这里重试（会没完没了）：再点一下框、再打字才重试
     $('m-about').textContent = M.about;
     $('m-direct').hidden = !models.some((id) => MODELS[id].direct);
     $('m-job-about').textContent = JOBS[j].about;
@@ -453,21 +570,28 @@
     $('m-smiles-box').hidden = S.mode !== 'smiles';
     $('m-xyz-box').hidden = S.mode !== 'xyz';
     // Structure check line and the numbered drawing (highlights follow the chosen atoms or bond).
-    const check = $('m-check');
+    const check = (t, bad = false) => { put($('m-check'), esc(t)); $('m-check').dataset.bad = String(bad); };
     if (S.mode === 'smiles') {
-      if (!R) { check.textContent = '正在载入 RDKit…'; check.dataset.bad = 'false'; }
-      else if (!mol) { check.textContent = $('m-smiles').value.trim() ? 'RDKit 无法解析这个 SMILES，请先修正。' : '先输入一个 SMILES。'; check.dataset.bad = 'true'; }
-      else { check.textContent = `${mol.formula} · ${mol.heavy} 个重原子 · ${electrons(mol.counts, grp.charged ? charge() : mol.charge)} 个电子${mol.charge ? ` · 形式电荷 ${mol.charge > 0 ? '+' : ''}${mol.charge}` : ''}`; check.dataset.bad = 'false'; }
+      paintRead();
+      if (!typed()) check('先写一个分子：名字、SMILES 或 CAS 号。', true);
+      else if (!R && !mol) check(noRdkit ? NO_RDKIT : '正在载入 RDKit，载入后就核对这个分子…', noRdkit);
+      else if (asking) check('正在认这个分子…');
+      else if (!mol) check('', true); // 原因在上面那一行
+      else if (smi().includes('*')) check(RGROUP, true);
+      else check(`${mol.formula} · ${mol.heavy} 个重原子 · ${electrons(mol.counts, grp.charged ? charge() : mol.charge)} 个电子${mol.charge ? ` · 形式电荷 ${mol.charge > 0 ? '+' : ''}${mol.charge}` : ''}`);
       const p = params(j);
       const hiA = j === 'scan' ? p.atoms : j === 'pa' ? [p.site] : j === 'bde' ? p.bond.filter((i) => g && i < g.atoms.length) : [];
       const hiB = j === 'bde' ? [breakable().find((b) => b.v === p.bond.join('-'))?.bond].filter((k) => k >= 0) : [];
-      $('m-art').innerHTML = R && mol ? draw($('m-smiles').value.trim(), hiA, hiB) : '';
+      const numbers = NUMBERED.includes(j); // 只有这三项要按编号选原子
+      $('m-art').innerHTML = !mol ? '' : R ? draw(smi(), hiA, hiB, numbers) : art;
+      $('m-num-note').hidden = !numbers || !g;
     } else {
-      check.textContent = xyz && !xyz.error ? `XYZ · ${xyz.n} 个原子 · ${xyz.formula}` : xyz?.error || '先粘贴或上传一个 XYZ 结构。';
-      check.dataset.bad = String(!!xyz?.error);
+      check(xyz && !xyz.error ? `XYZ · ${xyz.n} 个原子 · ${xyz.formula}` : xyz?.error || '先粘贴或上传一个 XYZ 结构。', !!xyz?.error);
     }
     // The params form is rebuilt only when what it lists changes, so typing keeps focus.
-    const key = `${S.win}|${j}|${S.mode}|${g?.smiles || ''}|${xyz?.n || ''}${xyz?.formula || ''}`;
+    // 只有列着原子、键或自旋态的几项跟着分子变；别的不跟，不然 RDKit 载入完的那一下会把正在填的框换掉
+    const listed = JOBS[j].fields.some((f) => ['atoms', 'bond', 'site', 'spins'].includes(f.type));
+    const key = `${S.win}|${j}|${S.mode}${listed ? `|${g?.smiles || ''}|${xyz?.n || ''}${xyz?.formula || ''}` : ''}`;
     if (key !== formKey) { $('m-params').innerHTML = formHtml(j); formKey = key; }
     $('m-asl').hidden = !models.some((id) => MODELS[id].tier === 'asl');
     const cost = JOBS[j].cost(params(j)), total = cost * models.length;
@@ -475,40 +599,108 @@
     run.textContent = models.length > 1 ? `依次运行 ${models.length} 个模型 · 消耗 ${total} 次` : `运行 · 消耗 ${cost} 次`;
     run.dataset.cost = String(total);
     const why = problem();
-    $('m-why').textContent = busy ? '' : why;
+    $('m-why').textContent = busy || !online ? '' : why;
     run.disabled = busy || !online || !!why;
+    ways();
     // One text node per licence, so each one translates on its own.
     const fines = [...new Set(models.map((id) => MODELS[id].fine))].map((t) => `<span>${esc(t)}</span>`).join('');
     $('m-fine').innerHTML = `<span>提交即表示同意：</span>${fines}<span>结果按原样提供，不作任何保证。</span>`;
     status();
+    keepForm();
+  }
+  /** 表单随改随存（只在本机），下次打开还是离开时的样子。学术用途的勾不存：那是每次提交前自己确认的话。 */
+  let ready = false;
+  function keepForm() {
+    if (!ready) return; // 上次的还没读回来
+    const n = (id, d) => { const v = Math.round(Number($(id).value)); return Number.isFinite(v) ? v : d; };
+    const model = { ...S.model }; // 替人换上的不算自己挑的：记原来那个，原来也没挑过就不记
+    for (const w in swapped) if (model[w] === swapped[w].to) { if (swapped[w].from === GROUPS[w].models[0]) delete model[w]; else model[w] = swapped[w].from; }
+    store.set(KEYS.form, JSON.stringify({ v: 1, win: S.win, model, job: S.job, values: S.values, compare: [...S.compare], compareOn: $('m-compare-on').checked, mode: S.mode, smiles: typed(), named: named?.text === typed() ? named : null, of: xyzOf?.xyz === $('m-xyz').value ? { smiles: xyzOf.smiles, en: xyzOf.en, zh: xyzOf.zh } : null, xyz: $('m-xyz').value.slice(0, 12000), charge: n('m-charge', 0), spin: n('m-spin', 1) }));
   }
   function card(id) {
     const M = MODELS[id], tierTag = { fair: '免费', open: '免费 · 开源', asl: '免费 · 学术许可' }[M.tier];
-    return `<article class="md-model"><h3>${esc(M.name)}</h3><p><span class="tag">${tierTag}</span>${M.direct ? '<span class="tag">直接受力型</span>' : ''}<code>${esc(id)}</code></p><p>${esc(M.about)}</p><p class="muted small">训练数据：${esc(M.dft)} · 许可：${esc(M.license)}</p></article>`;
+    return `<article class="md-model"><h3>${esc(M.name)}</h3><p><span class="tag">${tierTag}</span>${M.direct ? '<span class="tag">直接受力型</span>' : ''}<code>${esc(id)}</code></p><p>${esc(M.about)}</p><p class="muted small">训练数据：${esc(M.dft)} · 许可：${esc(M.license)}</p><button type="button" class="button small" data-use="${esc(id)}">用这个模型 <i class="ico-ext ico-up" aria-hidden="true"></i></button></article>`;
   }
   function status() {
     const box = $('m-status');
     if (!health) return;
-    if (health.configured === false || !umaApi()) { box.innerHTML = '<span class="chip warn">! 在线计算服务还没有开通</span>'; return; }
-    if (!online) { box.innerHTML = '<span class="chip warn">! 站长的 GPU 现在离线，请稍后再来；也可以用 <a href="../meta/index.html#uma">Meta 页的脚本</a>在自己的电脑上算</span>'; return; }
+    if (health.configured === false || !umaApi()) { put(box, '<span class="chip warn">! 在线计算服务还没有开通</span>'); return; }
+    if (!online) { put(box, `<span class="chip warn">! 站长的 GPU 现在离线</span>${EXTRA[S.win] ? '' : '<button type="button" class="text-button" data-go="m-ways">看看还能怎么算 <i class="ico-ext ico-down" aria-hidden="true"></i></button>'}`); return; }
     const ready = Object.entries(health.models || {}).filter(([id, m]) => m.ready && (MODELS[id] || EXTRA[id])).length;   // 只数这一页的模型（quacc 的三个在代码台）
     const id = EXTRA[S.win] ? S.win : $('m-model').value, s = st(id), name = EXTRA[S.win]?.name || MODELS[id].name;
-    box.innerHTML = `<span class="chip ok">✓ 在线 · ${ready} 个模型${health.gpu ? ` · ${esc(health.gpu)}` : ''}</span>${s ? `<span class="chip" id="m-queue">${esc(name)}：${s.running ? '正在为一位访客计算' : '空闲'}，排队 ${Number(s.queue) || 0} 个</span>` : ''}`;
+    put(box, `<span class="chip ok">✓ 在线 · ${ready} 个模型${health.gpu ? ` · ${esc(health.gpu)}` : ''}</span>${s ? `<span class="chip" id="m-queue">${esc(name)}：${s.running ? '正在为一位访客计算' : '空闲'}，排队 ${Number(s.queue) || 0} 个</span>` : ''}`);
   }
+  let asked = ''; // 打开页面时的那项计算（链接点名的、上次留下的），等知道各个模型会做什么时核对一次
   async function refresh() {
+    checked = Date.now();
     if (!umaApi()) { health = { configured: false }; online = false; sync(); return; }
     try {
       health = await umaCall('/uma/health');
       online = !!health.online;
+      if (online && asked) {
+        if (S.job[S.win] === asked && !can(S.model[S.win], asked)) { S.model[S.win] = modelFor(S.win, asked); $('m-model').dataset.win = ''; } // 自己常用的模型做不了它：换模型，不要悄悄换成别的计算
+        asked = '';
+      }
     } catch { health = { online: false }; online = false; }
     sync();
   }
+
+  // ── 离线时的三条别的路 ──────────────────────────────────────────────────
+  // 都带着现在这个分子：浏览器里的计算器和代码台要坐标，只有 SMILES 时先在这里搭一个三维起点；计算工作台自己会从 SMILES 搭。
+  let carrying = false;
+  const atomsNow = () => (S.mode === 'xyz' ? (xyz && !xyz.error ? xyz.counts : null) : mol && !smi().includes('*') ? mol.counts : null);
+  function ways() {
+    const off = !!health && !online;
+    $('m-ways').hidden = !off;
+    if (!off) return;
+    const none = ['rxn', 'pmd'].includes(job()), c = atomsNow(), fit = c && C.browserFit(c);
+    $('m-ways-lead').textContent = none ? '站长的 GPU 现在离线，这项计算要等它上线。' : '站长的 GPU 现在离线。这个分子还可以：';
+    $('m-ways-list').hidden = none;
+    for (const b of $('m-ways-list').children) b.disabled = carrying || !c || (b.dataset.way === 'qchem' && !fit.ok);
+    $('m-way-size').textContent = !c ? '先写一个分子。' : fit.why === 'element' ? `那里只认识 H 到 Ar，不认识 ${fit.out.join('、')}。` : fit.why === 'size' ? '这个分子对浏览器来说太大了。'
+      : fit.basis !== '6-31G*' ? `真的 DFT，在这台设备上跑。这个分子偏大，要换成小一点的基组 ${fit.basis}，也会慢。` : '真的 DFT，在这台设备上跑，只适合小分子：乙醇用 B3LYP/6-31G* 约 30 秒，越大越慢。';
+  }
+  /** 现在这个分子的坐标、电荷和多重度。 */
+  async function coordinates() {
+    const own = G().charged;
+    if (S.mode === 'xyz') return { xyz: xyz.text, charge: own ? charge() : 0, mult: own ? spin() : electrons(xyz.counts, 0) % 2 ? 2 : 1 };
+    $('m-way-note').textContent = '正在搭三维坐标，第一次要下载约 2.5 MB…';
+    await need('../viewer/smiles3d.js');
+    const r = await window.MolAstriaSmiles3D.run(smi(), { opts: { conformers: 4 } });
+    if (r.error) throw Object.assign(new Error(r.error), { r });
+    return { xyz: window.MolAstriaSmiles3D.toXYZ({ ...r, frames: [r.frames[0]] }), charge: own ? charge() : mol.charge, mult: own ? spin() : defaultSpin(mol, mol.charge) };
+  }
+  $('m-ways-list').addEventListener('click', async (e) => {
+    const way = e.target.closest('[data-way]')?.dataset.way, note = $('m-way-note');
+    if (!way || carrying) return;
+    if (way === 'workbench' && S.mode === 'smiles') { location.href = `../workbench/index.html?smiles=${encodeURIComponent(smi())}#build`; return; }
+    note.dataset.bad = 'false';
+    carrying = true; ways();
+    try {
+      const at = await coordinates(), who = known(), formula = S.mode === 'xyz' ? xyz.formula : mol.formula, name = who.en || who.zh || formula;
+      const [key, item, href] = way === 'code' ? ['molastria-code-import', { ...at, name: fileTag(name), from: 'models', at: Date.now() }, '../code/index.html#input']
+        : [way === 'qchem' ? 'molastria-qchem-import' : 'molastria-workbench-import', { ...at, name: way === 'qchem' ? nameOf(who) || formula : name, smiles: S.mode === 'smiles' ? smi() : knownSmiles(), job: job(), from: 'models', at: Date.now() }, way === 'qchem' ? '../qchem/index.html#lab' : '../workbench/index.html#build'];
+      if (!store.set(key, JSON.stringify(item))) throw new Error('storage');
+      note.textContent = '';
+      location.href = href;
+    } catch (err) {
+      note.dataset.bad = 'true';
+      note.textContent = err.message === 'storage' ? '浏览器存储不可用，没法把分子带过去。' : (window.MolAstriaSmiles3D?.explain(err.r || err.message) || ['搭坐标的文件没有载入，过一会儿再试。', 'The file that builds coordinates did not load. Try again in a moment.'])[en ? 1 : 0];
+    } finally { carrying = false; ways(); }
+  });
+  $('m-example').addEventListener('click', () => {
+    const { r, ...rest } = C.EXAMPLE;
+    shown = [{ ...rest, job: r.job, r: { ...r }, example: true }];
+    tab.del(KEYS.shown);
+    paint();
+    jump($('m-result').firstElementChild);
+  });
 
   // ── 运行 ────────────────────────────────────────────────────────────────
   function body(model) {
     const j = job(), b = { model, job: j };
     if (j !== 'rxn' && j !== 'pmd') {
-      if (S.mode === 'xyz') b.xyz = xyz.text; else b.smiles = $('m-smiles').value.trim();
+      if (S.mode === 'xyz') b.xyz = xyz.text; else b.smiles = smi();
       if (G().charged) { b.charge = charge(); b.spin = spin(); }
     }
     const p = params(j);
@@ -516,64 +708,198 @@
     if (MODELS[model].tier === 'asl') b.academic = true;
     return b;
   }
-  const say = (html) => { $('m-progress').innerHTML = html; };
-  async function runOne(model, prefix, b = body(model)) {
-    const M = MODELS[model];
-    say(`${prefix}<span>已提交 ${esc(M.name)}…</span>`);
-    let r = await umaCall('/uma/jobs', { method: 'POST', body: JSON.stringify(b) });
-    r = await window.MolAstriaUmaPoll.pollJob({
-      initialJob: r,
-      jobId: r.id,
-      fetchJob: () => umaCall(`/uma/jobs/${r.id}`),
-      initialIntervalMs: 1500,
-      maxIntervalMs: 30000,
-      timeoutMs: 20 * 60 * 1000,
-      timeoutError: () => new Error('等了 20 分钟还没算完，请稍后再试'),
-      onUpdate: (j) => {
-        const pr = j.progress && Number(j.progress.total) ? `（进度 ${Number(j.progress.done) || 0}/${Number(j.progress.total)}${j.progress.note ? ` · ${esc(j.progress.note)}` : ''}）` : '';
-        say(prefix + (j.status === 'running' ? `<span>${esc(M.name)} 正在计算…${pr}</span>` : `<span>排队中，${esc(M.name)} 前面还有 ${Math.max(0, (j.position || 1) - 1)} 个任务…</span>`));
-      },
-      onRateLimit: (waitMs) => {
-        const s = Math.max(1, Math.ceil(waitMs / 1000));
-        say(prefix + `<span>查询频率受限，${s} 秒后继续查询…</span>`);
-      },
+  const say = (html) => put($('m-progress'), html); // 同一句话不重写：每问一次就写一遍，读屏会一遍一遍地念
+  let run = null;  // 这一轮（格式见 models-core.js）：算着的，或者断了线还能接着查的
+  let shown = []; // results on screen: {model, r} or {model, error}; the ones kept on this device also have key and at
+  const runnable = (model, j) => !!MODELS[model] && !!JOBS[j] && j !== 'flow';
+
+  /** 点“运行”时把这一轮的请求一次写好，之后改表单不影响它：几个模型就是几步，流水线每个模型两步（第 2 步的坐标等第 1 步算完再填）。 */
+  function plan() {
+    const j = job(), alone = ['rxn', 'pmd'].includes(j), who = alone ? {} : known(), smiles = !alone && S.mode === 'xyz' ? knownSmiles() : ''; // 反应和蛋白质不用左边的分子，别贴它的名字
+    const steps = runModels().flatMap((model) => {
+      const b = body(model), p = b.params || {}, step = { model, job: j, body: b, ...who, ...(smiles ? { smiles } : {}) };
+      if (j !== 'flow') return [step];
+      return [{ ...step, job: 'freq', flow: 1, body: { ...b, job: 'freq', params: { temperature: p.temperature, symmetry: p.symmetry } } },
+        { ...step, job: 'ipea', flow: 2, stop: !!p.stop_imag, smiles: b.smiles || smiles, body: { model, job: 'ipea', charge: b.charge, spin: b.spin, params: { mode: 'both' }, ...(b.academic ? { academic: true } : {}) } }];
     });
+    return { v: 1, at: Date.now(), k: 0, id: '', steps, done: [] };
+  }
+  /** 先记下来再往下走：这个标签页记一整轮；正在算的那个任务另外留一份在本机，关掉标签页再来也接得上。 */
+  function hold() {
+    tab.set(KEYS.run, JSON.stringify(run));
+    const one = C.alone(run);
+    if (one) store.set(KEYS.job, JSON.stringify(one));
+  }
+  /** 这个任务有下文了：另外留的那一份不要了（别的标签页后来交的不动）。 */
+  function settle(id) { if (C.readRun(store.get(KEYS.job))?.id === id) store.del(KEYS.job); }
+  /** 停在半路的一轮：说一句怎么回事，接着算还是不要了由人决定。 */
+  function offer(why, go) { say(`<span>${esc(why)}</span> <button type="button" class="button small" data-act="resume">${esc(go)}</button> <button type="button" class="text-button" data-act="forget">不用了</button>`); }
+
+  async function runOne(s, prefix) {
+    const M = MODELS[s.model];
+    let first = null;
+    if (!run.id) {
+      say(`${prefix}<span>已提交 ${esc(M.name)}…</span>`);
+      try { first = await umaCall('/uma/jobs', { method: 'POST', body: JSON.stringify(s.body) }); }
+      catch (e) { throw e.status ? e : Object.assign(e, { keep: true, unsure: true }); } // 没有回音（断网，或者正在离开页面）：可能交上去了，记录留着
+      if (C.JOB_ID.test(first.id || '')) { run.id = first.id; hold(); } // 算过的会当场给出缓存的结果，没有编号
+    }
+    const id = run.id || first.id;
+    let r;
+    try {
+      r = await window.MolAstriaUmaPoll.pollJob({
+        initialJob: first,
+        jobId: id,
+        fetchJob: () => umaCall(`/uma/jobs/${id}`),
+        initialIntervalMs: 1500,
+        maxIntervalMs: 30000,
+        timeoutMs: 2 * 60 * 60 * 1000,
+        timeoutError: () => Object.assign(new Error('timeout'), { late: true }),
+        maxRetries: 6, // 断一下网不要紧，查的是同一个任务
+        pollImmediately: !first,
+        coordinate: true, // 两个标签页等同一个任务时只有一个去问
+        onUpdate: (j) => {
+          const pr = j.progress && Number(j.progress.total) ? `（进度 ${Number(j.progress.done) || 0}/${Number(j.progress.total)}${j.progress.note ? ` · ${esc(j.progress.note)}` : ''}）` : '';
+          say(prefix + (j.status === 'running' ? `<span>${esc(M.name)} 正在计算…${pr}</span>` : `<span>排队中，${esc(M.name)} 前面还有 ${Math.max(0, (j.position || 1) - 1)} 个任务…</span>`));
+        },
+        onRetry: () => say(`${prefix}<span>连接断了一下，正在重新查询同一个任务…</span>`),
+        onRateLimit: (waitMs) => {
+          const s = Math.max(1, Math.ceil(waitMs / 1000));
+          say(prefix + `<span>查询频率受限，${s} 秒后继续查询…</span>`);
+        },
+      });
+    } catch (e) {
+      if (e.status !== 404) throw Object.assign(e, { keep: true }); // 任务还在电脑上，只是没问到
+      settle(id);
+      throw new Error('电脑上已经没有这个任务了：结果只保留一小时。请再算一次。');
+    }
+    settle(id);
     if (r.status === 'error') throw new Error(r.error || '计算失败');
     return r.result;
   }
-  /** The pipeline: freq (which optimises first), then ipea on the optimised structure. Pushes one entry per step. */
-  async function runFlow(model, prefix) {
-    const b = body(model), p = b.params || {};
-    const freqBody = { ...b, job: 'freq', params: { temperature: p.temperature, symmetry: p.symmetry } };
-    const r1 = await runOne(model, `${prefix}<b>第 1 步 · 优化与频率</b> `, freqBody);
-    shown.push({ model, job: 'freq', r: r1, flow: 1 });
-    paint();
-    if (p.stop_imag && r1.n_imag > 0) { shown.push({ model, job: 'ipea', flow: 2, stop: `优化后的结构有 ${r1.n_imag} 个虚频，不是能量极小点，所以没有接着算电离能（没有扣这 1 次）。可以换个初始结构再试，或者取消“有虚频时停下”。` }); return; }
-    if (!r1.xyz) throw new Error('频率计算没有返回优化后的结构');
-    const ipBody = { model, job: 'ipea', xyz: r1.xyz, charge: b.charge, spin: b.spin, params: { mode: 'both' }, ...(b.academic ? { academic: true } : {}) };
-    const r2 = await runOne(model, `${prefix}<b>第 2 步 · 电离能与电子亲和能</b> `, ipBody);
-    if (!r2.smiles && b.smiles) r2.smiles = b.smiles; // the pipeline sent coordinates; keep the name the person typed
-    shown.push({ model, job: 'ipea', r: r2, flow: 2 });
-  }
-  let shown = []; // results on screen: {model, r} or {model, error}
-  $('m-run').addEventListener('click', async () => {
-    const models = runModels(), j = job();
-    busy = true; sync();
-    shown = [];
-    dropMolstar();
-    $('m-result').innerHTML = '';
+  /** 把这一轮从第 run.k 步往下算；run.id 有编号的那一步已经交过，只查不交。again：页面重新打开后自己接着来的。 */
+  async function work(again = false) {
+    const models = [...new Set(run.steps.map((s) => s.model))];
+    let y0 = scrollY, back = again, left = null;
+    busy = true; $('m-done').hidden = true; sync();
+    if (document.readyState !== 'complete') addEventListener('load', () => setTimeout(() => { y0 = scrollY; }, 300), { once: true }); // 浏览器刷新后会自己滚回原处，不算人滚的
     try {
-      for (const [i, model] of models.entries()) {
-        const prefix = models.length > 1 ? `<b>${i + 1}/${models.length}</b> ` : '';
-        try { if (j === 'flow') await runFlow(model, prefix); else shown.push({ model, job: j, r: await runOne(model, prefix) }); }
-        catch (e) { shown.push({ model, job: j, error: e.message }); if (e.status === 429 || e.status === 503) break; }
+      while (run.k < run.steps.length) {
+        const s = run.steps[run.k];
+        const prefix = (back ? `<span class="md-back">接着等上次交的“${esc(JOBS[s.job].name)}”，没有重新提交。</span>` : '') + (models.length > 1 ? `<b>${models.indexOf(s.model) + 1}/${models.length}</b> ` : '')
+          + (s.flow === 1 ? '<b>第 1 步 · 优化与频率</b> ' : s.flow === 2 ? '<b>第 2 步 · 电离能与电子亲和能</b> ' : '');
+        try {
+          if (s.flow === 2 && !run.id) {
+            const r1 = shown.filter((x) => x.model === s.model && x.flow === 1).at(-1)?.r;
+            if (s.stop && r1?.n_imag > 0) {
+              shown.push({ model: s.model, job: 'ipea', flow: 2, stop: `优化后的结构有 ${r1.n_imag} 个虚频，不是能量极小点，所以没有接着算电离能（没有扣这 1 次）。可以换个初始结构再试，或者取消“有虚频时停下”。` });
+              run.k++;
+              continue;
+            }
+            if (!r1?.xyz) throw new Error('频率计算没有返回优化后的结构');
+            s.body.xyz = r1.xyz;
+          }
+          const r = await runOne(s, prefix);
+          if (!r.smiles && s.smiles) r.smiles = s.smiles; // coordinates were sent; keep the molecule the person typed
+          const x = { model: s.model, job: s.job, r, key: `${Date.now().toString(36)}${Math.random().toString(36).slice(2, 7)}`, at: Date.now(), zh: s.zh, en: s.en, ...(s.flow ? { flow: s.flow } : {}) };
+          shown.push(x); run.done.push(x.key);
+          remember(x);
+        } catch (e) {
+          if (e.keep) { left = e; break; }
+          shown.push({ model: s.model, job: s.flow ? 'flow' : s.job, error: e.message });
+          if (e.status === 429 || e.status === 503) { left = e; break; }
+          if (s.flow === 1) run.k++; // 第 1 步没算成，第 2 步也不用算
+        }
+        run.k++; run.id = ''; back = false;
+        if (run.k < run.steps.length) hold();
         paint();
       }
     } finally {
       busy = false; say('');
+      // 被“每人一个任务”挡下来的，多半是本机记着的那一个还没算完：把它找回来
+      const other = left && !left.keep && left.status === 429 ? C.readRun(store.get(KEYS.job), Date.now(), runnable) : null;
+      if (left?.unsure) offer('没有连上计算服务，不知道这一步交上去没有。', '再试一次');
+      else if (left?.keep) offer(left.late ? '等了两个小时还没算完。任务还在，可以接着查。' : '和计算服务的连接断了。任务还在站长的电脑上，算完以后保留一小时。', '继续查询');
+      else if (other) { run = other; tab.set(KEYS.run, JSON.stringify(run)); offer('你上次交的一个任务还没有算完。', '接着等它'); }
+      else { run = null; tab.del(KEYS.run); }
       paint();
+      tab.set(KEYS.shown, JSON.stringify(shown.map((x) => x.key).filter(Boolean)));
+      if (shown.length) finished(y0, again);
       refresh();
     }
+  }
+  /** 一行“算完了”，按钮带到结果。这期间没滚动过页面、结果又不在屏幕里，就直接滚过去。 */
+  function finished(y0, again) {
+    const good = shown.some((x) => x.r), card = $('m-result').firstElementChild;
+    $('m-done').innerHTML = good ? `<span>${again ? '上次交的任务算完了。' : '算完了。'}</span> <button type="button" class="button small" data-go="m-result">看结果 <i class="ico-ext ico-down" aria-hidden="true"></i></button>`
+      : '<span>没有算成。</span> <button type="button" class="button small" data-go="m-result">看原因 <i class="ico-ext ico-down" aria-hidden="true"></i></button>';
+    $('m-done').hidden = false;
+    if (keyed && document.activeElement === document.body) $('m-done').querySelector('button').focus({ preventScroll: true }); // 按键盘交的：“运行”关着的时候焦点掉了，接到这个按钮上
+    keyed = false;
+    if (!card || $('m-panel').hidden) return;
+    if (shown.length === 1 && shown[0].r?.job === 'opt') { // 要的就是结构，直接打开三维；等文字先画到屏幕上，没有显卡的机器搭三维场景要好几秒
+      const b = card.querySelector('[data-act="3d"]');
+      requestAnimationFrame(() => requestAnimationFrame(() => { if (b?.isConnected && b.getAttribute('aria-expanded') === 'false') b.click(); }));
+    }
+    const { top } = card.getBoundingClientRect();
+    if (top >= 0 && top <= innerHeight * 0.6) return;
+    if (Math.abs(scrollY - y0) > 4 || document.activeElement?.matches('input:not([type=checkbox]):not([type=radio]),textarea,select')) toast(good ? '算完了。' : '没有算成。');
+    else jump(card);
+  }
+  let keyed = false; // 这一轮是用键盘按的“运行”（click 的 detail 是 0）
+  $('m-run').addEventListener('click', (e) => {
+    keyed = e.detail === 0;
+    run = plan();
+    shown = [];
+    dropMolstar();
+    $('m-result').innerHTML = '';
+    tab.del(KEYS.shown);
+    hold();
+    work();
+  });
+  $('m-progress').addEventListener('click', (e) => {
+    const what = e.target.closest('[data-act]')?.dataset.act;
+    if (!what || !run || busy) return;
+    if (what === 'resume') { work(); return; }
+    settle(run.id); run = null; tab.del(KEYS.run); say('');
+  });
+
+  // ── 最近的结果（只在本机，最多 12 个）─────────────────────────────────────
+  const recents = () => C.readRecent(store.get(KEYS.recent), runnable);
+  const onDevice = (x) => ({ model: x.model, job: x.r.job, r: { ...x.r }, key: x.key, at: x.at, zh: x.zh, en: x.en, ...(x.flow ? { flow: x.flow } : {}), old: true });
+  function remember(x) {
+    const r = C.slim(x.r);
+    if (!r) return;
+    let list = C.fitRecent(C.addRecent(recents(), { key: x.key, at: x.at, model: x.model, zh: x.zh || '', en: x.en || '', ...(x.flow ? { flow: x.flow } : {}), r }));
+    while (list.length && !store.set(KEYS.recent, JSON.stringify(list))) list = list.slice(0, -1); // 本机存储满了就少留几个
+    paintRecent();
+  }
+  const when = (at) => new Date(at).toLocaleString(en ? 'en-GB' : 'zh-CN', { month: 'numeric', day: 'numeric', hour: '2-digit', minute: '2-digit' });
+  /** 这个结果是谁：名字，没有就是 SMILES、反应、PDB 编号或者化学式。 */
+  function whose(x) {
+    const f1 = C.frames(x.r.xyz || x.r.ts_xyz)[0];
+    return nameOf(x) || x.r.reaction || x.r.pdb_id || x.r.smiles || (f1 && parseXyz(f1).formula) || '';
+  }
+  function paintRecent() {
+    const list = recents();
+    $('m-recent').hidden = !list.length;
+    $('m-recent-n').textContent = `最近的结果（${list.length}）`;
+    $('m-recent-list').innerHTML = list.map((x) => `<li><button type="button" data-key="${esc(x.key)}"><b translate="no">${esc(whose(x))}</b><span>${esc(JOBS[x.r.job].name)}</span><small><span>${esc(MODELS[x.model].name)}</span> · <time datetime="${new Date(x.at).toISOString()}">${when(x.at)}</time></small></button></li>`).join('');
+  }
+  $('m-recent-list').addEventListener('click', (e) => {
+    const x = recents().find((r) => r.key === e.target.closest('[data-key]')?.dataset.key);
+    if (!x) return;
+    if (busy) { toast('还在算，这一轮算完再看'); return; }
+    shown = [onDevice(x)];
+    tab.set(KEYS.shown, JSON.stringify([x.key]));
+    $('m-done').hidden = true;
+    paint();
+    jump($('m-result').firstElementChild);
+  });
+  $('m-recent-clear').addEventListener('click', () => {
+    if (!confirm(tr('清空这台设备上保存的计算结果？清空以后找不回来。'))) return;
+    store.del(KEYS.recent); tab.del(KEYS.shown);
+    paintRecent();
   });
 
   // ── 结果 ────────────────────────────────────────────────────────────────
@@ -636,19 +962,19 @@
     if (q.length) c(['atom', 'charge_e'], q.map((v, i) => [i, v]));
     return (items.length ? `<p>${items.join('，')}。</p>` : '')
       + (q.length ? `<details><summary>每个原子的部分电荷（e）</summary>${table(['原子', '电荷'], q.map((v, i) => `<tr><td>${i}</td>${td(v, 4)}</tr>`))}</details>` : '')
-      + `<p class="muted small">xtb ${esc(x.xtb_version || '')} 在最终结构上的单点结果；能隙和轨道能量是半经验方法的数值，适合比较趋势，不等于实验的光学能隙。</p>`;
+      + `<p class="muted small">${esc(x.program || `xtb ${x.xtb_version || ''}`)} 在最终结构上的单点结果；能隙和轨道能量是半经验方法的数值，适合比较趋势，不等于实验的光学能隙。</p>`;
   }
   /** Protein MD (OpenMM): the run, the curves, per-residue fluctuation; the trajectory goes to the 3D viewer as PDB. */
   function proteinView(r) {
     const s = r.series || [], fl = r.rmsf || [], fx = r.fixes || {};
     const pts = (k) => s.map((p) => [p.t_ps, p[k]]).filter(([, y]) => Number.isFinite(y));
     const fixes = [];
-    if (fx.built_residues) fixes.push(`补建了链内缺失的 ${fx.built_residues} 个残基`);
-    if (fx.built_atoms) fixes.push(`补齐了 ${fx.built_atoms} 个缺失的重原子`);
+    if (fx.built_residues) fixes.push(`补建了链内缺失的 ${esc(fx.built_residues)} 个残基`);
+    if (fx.built_atoms) fixes.push(`补齐了 ${esc(fx.built_atoms)} 个缺失的重原子`);
     if (fx.replaced?.length) fixes.push(`把非标准残基换成了标准残基（${esc(fx.replaced.join('、'))}）`);
-    if (fx.removed_heterogens) fixes.push(`去掉了 ${fx.removed_heterogens} 个配体、离子或水`);
+    if (fx.removed_heterogens) fixes.push(`去掉了 ${esc(fx.removed_heterogens)} 个配体、离子或水`);
     const top = [...fl].sort((a, b) => b.a - a.a).slice(0, 5);
-    const html = `<p><b translate="no">${esc(r.pdb_id)}</b> · 所选的链 <span translate="no">${esc(r.chains)}</span> · ${r.residues} 个残基 · ${r.atoms} 个原子（含氢）· 在 ${esc(r.platform)} 上以 ${f(r.temperature_k, 0)} K 跑了 ${r.ps} ps${Number.isFinite(r.ns_per_day) ? `（${f(r.ns_per_day, 1)} ns/${document.documentElement.lang === 'en' ? 'day' : '天'}）` : ''}。</p>`
+    const html = `<p><b translate="no">${esc(r.pdb_id)}</b> · 所选的链 <span translate="no">${esc(r.chains)}</span> · ${esc(r.residues)} 个残基 · ${esc(r.atoms)} 个原子（含氢）· 在 ${esc(r.platform)} 上以 ${f(r.temperature_k, 0)} K 跑了 ${esc(r.ps)} ps${Number.isFinite(r.ns_per_day) ? `（${f(r.ns_per_day, 1)} ns/${document.documentElement.lang === 'en' ? 'day' : '天'}）` : ''}。</p>`
       + `<p>最终 Cα RMSD <b>${f(r.final_rmsd_a, 2)} Å</b>（相对能量最小化后的结构），后一半时间的平均温度 ${f(r.mean_temperature_k, 1)} K；能量最小化把势能从 ${f(r.energy_start_kj, 0)} 降到 ${f(r.energy_minimised_kj, 0)} kJ/mol。</p>`
       + (fixes.length ? `<p class="muted small">PDBFixer：${fixes.join('；')}。</p>` : '')
       + plot({ series: [{ pts: pts('rmsd_a'), dots: true }], xlabel: '时间（ps）', ylabel: 'Cα RMSD（Å）' })
@@ -666,14 +992,14 @@
   function tsView(r) {
     const pr = TS.profile(r), b = TS.barriers(r), bd = TS.band(r), fr = r.frequencies_cm1 || [];
     const notes = TS.verdict(r).map(([k, t]) => `<p class="${k === 'ok' ? 'md-note' : 'md-warn'}">${esc(t)}</p>`).join('');
-    let html = `<p>过渡态能量 <b>${f(r.ts_energy_ev, 4)} eV</b>（Sella ${r.ts_steps ?? '?'} 步，最大受力 ${f(r.ts_fmax_ev_a, 4)} eV/Å）。</p>${notes}`;
+    let html = `<p>过渡态能量 <b>${f(r.ts_energy_ev, 4)} eV</b>（Sella ${esc(r.ts_steps ?? '?')} 步，最大受力 ${f(r.ts_fmax_ev_a, 4)} eV/Å）。</p>${notes}`;
     if (pr.pts.length) {
       html += table(['', 'kcal/mol', 'eV'], [['左端 → 过渡态的能垒', b.left], ['右端 → 过渡态的能垒', b.right], ['反应能（右端 − 左端）', b.reaction]].map(([n, v]) => `<tr><td>${n}</td>${td(v, 2)}${td(v / KCAL, 3)}</tr>`))
         + plot({ series: [{ pts: pr.pts, dots: true }], xlabel: '反应坐标 s（√amu·Å，过渡态在 0）', ylabel: '相对过渡态的能量（kcal/mol）' })
-        + `<p class="muted small">IRC：左端 ${r.irc?.reverse?.irc_steps ?? '?'} 步、右端 ${r.irc?.forward?.irc_steps ?? '?'} 步（每步 0.1 √amu·Å），之后两端各自优化到极小点（曲线最外面的点）。“左”“右”只是 IRC 的两个方向，哪边是反应物要看结构。</p>`;
+        + `<p class="muted small">IRC：左端 ${esc(r.irc?.reverse?.irc_steps ?? '?')} 步、右端 ${esc(r.irc?.forward?.irc_steps ?? '?')} 步（每步 0.1 √amu·Å），之后两端各自优化到极小点（曲线最外面的点）。“左”“右”只是 IRC 的两个方向，哪边是反应物要看结构。</p>`;
     } else html += '<p class="muted small">没有做 IRC，只给出过渡态和频率。</p>';
     if (bd.length) html += plot({ series: [{ pts: bd, dots: true }], xlabel: 'NEB 图像（0 是反应物）', ylabel: '相对反应物的能量（kcal/mol）', h: 200 })
-      + `<p class="muted small">NEB ${r.neb.neb_steps} 步${r.neb.neb_converged ? '' : '（没收敛）'}，爬坡图像 NEB ${r.neb.ci_steps} 步${r.neb.ci_converged ? '' : '（没收敛）'}；第 ${r.neb.highest_image} 个图像最高，交给 Sella 精修。</p>`;
+      + `<p class="muted small">NEB ${esc(r.neb.neb_steps)} 步${r.neb.neb_converged ? '' : '（没收敛）'}，爬坡图像 NEB ${esc(r.neb.ci_steps)} 步${r.neb.ci_converged ? '' : '（没收敛）'}；第 ${esc(r.neb.highest_image)} 个图像最高，交给 Sella 精修。</p>`;
     html += `<p class="small muted">振动频率（cm⁻¹，共 ${fr.length} 个）：</p><div class="md-freqs">${fr.map((v) => `<span class="${v < 0 ? 'neg' : ''}">${f(v, 1)}</span>`).join('')}</div>`
       + `<div class="btns md-ts-anim">${r.path_xyz ? '<button type="button" class="button small" data-act="ts-anim" data-what="path" aria-pressed="false">播放反应路径</button>' : ''}${r.imag_mode && r.imag_cm1 < 0 ? '<button type="button" class="button small" data-act="ts-anim" data-what="mode" aria-pressed="false">播放虚频振动</button>' : ''}<button type="button" class="button small" data-act="ts-xyz">下载过渡态（.xyz）</button>${r.irc ? '<button type="button" class="button small" data-act="ts-ends">下载两端的极小点（.xyz）</button>' : ''}</div>`
       + `<p class="muted small">${esc(r.method || '')}。Sella（LGPL-3.0）作为库调用；论文里请引用 Hermes et al., J. Chem. Theory Comput. 2022（Sella）和所用的模型。</p>`;
@@ -692,12 +1018,12 @@
         break;
       }
       case 'opt':
-        html = `<p>能量 <b>${e4} eV</b>，${r.steps ?? '?'} 步，最大受力 ${f(r.fmax_ev_a, 4)} eV/Å。</p>${r.converged === false ? '<p class="md-warn">优化没有在步数上限内收敛，结构可能不是极小点。</p>' : ''}`;
+        html = `<p>能量 <b>${e4} eV</b>，${esc(r.steps ?? '?')} 步，最大受力 ${f(r.fmax_ev_a, 4)} eV/Å。</p>${r.converged === false ? '<p class="md-warn">优化没有在步数上限内收敛，结构可能不是极小点。</p>' : ''}`;
         c(['energy_ev', 'steps', 'converged', 'fmax_ev_a'], [[r.energy_ev, r.steps, r.converged, r.fmax_ev_a]]);
         break;
       case 'freq': {
         const t = r.thermo || {}, fr = r.frequencies_cm1 || [];
-        html = `<p>优化后的能量 <b>${e4} eV</b>（优化 ${r.steps ?? '?'} 步）${r.linear ? '，线性分子' : ''}。</p>${warnImag(r.n_imag)}`
+        html = `<p>优化后的能量 <b>${e4} eV</b>（优化 ${esc(r.steps ?? '?')} 步）${r.linear ? '，线性分子' : ''}。</p>${warnImag(r.n_imag)}`
           + `<p class="small muted">振动频率（cm⁻¹，共 ${fr.length} 个）：</p><div class="md-freqs">${fr.map((v) => `<span class="${v < 0 ? 'neg' : ''}">${f(v, 1)}</span>`).join('')}</div>`
           + table([`热化学（${f(t.temperature_k, 2)} K）`, 'eV', 'kcal/mol'], [['零点能 ZPE', r.zpe_ev], ['焓校正 H_corr', t.h_corr_ev], ['吉布斯自由能校正 G_corr', t.g_corr_ev], ['焓 H', t.h_ev], ['吉布斯自由能 G', t.g_ev]].map(([n, v]) => `<tr><td>${n}</td>${td(v, 4)}${td(v * KCAL, 2)}</tr>`).concat([`<tr><td>熵 S</td><td class="n">${f(t.s_ev_k * 1e3, 4)} meV/K</td><td class="n">${f(t.s_ev_k * KCAL * 1e3, 2)} cal/(mol·K)</td></tr>`]));
         c(['mode', 'frequency_cm1'], fr.map((v, i) => [i + 1, v]));
@@ -706,8 +1032,8 @@
       }
       case 'conf': {
         const cs = r.conformers || [];
-        html = `<p>生成 ${r.n_generated ?? '?'} 个构象，去重后 ${r.n_unique ?? cs.length} 个；Boltzmann 权重按 ${f(r.temperature_k, 2)} K 计算。</p>`
-          + table(['排序', '相对能量（kcal/mol）', 'Boltzmann 权重', '能量（eV）', ''], cs.map((x, i) => `<tr><td>${x.rank}</td>${td(x.rel_kcal, 2)}<td class="n">${f(x.weight * 100, 1)}%</td>${td(x.energy_ev, 4)}<td><button type="button" class="text-button" data-act="conf-xyz" data-k="${i}">下载</button></td></tr>`));
+        html = `<p>生成 ${esc(r.n_generated ?? '?')} 个构象，去重后 ${esc(r.n_unique ?? cs.length)} 个；Boltzmann 权重按 ${f(r.temperature_k, 2)} K 计算。</p>`
+          + table(['排序', '相对能量（kcal/mol）', 'Boltzmann 权重', '能量（eV）', ''], cs.map((x, i) => `<tr><td>${esc(x.rank)}</td>${td(x.rel_kcal, 2)}<td class="n">${f(x.weight * 100, 1)}%</td>${td(x.energy_ev, 4)}<td><button type="button" class="text-button" data-act="conf-xyz" data-k="${i}">下载</button></td></tr>`));
         c(['rank', 'energy_ev', 'rel_kcal', 'weight'], cs.map((x) => [x.rank, x.energy_ev, x.rel_kcal, x.weight]));
         xyzOut = cs.map((x) => x.xyz || '').join('') || xyzOut;
         break;
@@ -730,7 +1056,7 @@
       case 'rxn': {
         const sp = r.species || [], hasG = sp.some((x) => x.g_ev !== undefined);
         html = `<p class="smi">${esc(r.reaction)}</p><p>反应能 ΔE = <b>${f(r.delta_e_ev, 3)} eV</b>（换算为 ${f(r.delta_e_kcal, 2)} kcal/mol）。</p>${r.delta_g_ev !== undefined ? `<p>反应自由能 ΔG(${f(r.temperature_k, 2)} K) = <b>${f(r.delta_g_ev, 3)} eV</b>（换算为 ${f(r.delta_g_kcal, 2)} kcal/mol）。</p>` : ''}`
-          + table(['', 'SMILES', '个数', '电荷', '自旋', 'E（eV）', ...(hasG ? ['G（eV）'] : [])], sp.map((x) => `<tr><td>${x.side === 'product' ? '产物' : '反应物'}</td><td class="smi">${esc(x.smiles)}</td><td>${x.count}</td><td>${x.charge}</td><td>${x.spin}</td>${td(x.energy_ev, 4)}${hasG ? td(x.g_ev, 4) : ''}</tr>`));
+          + table(['', 'SMILES', '个数', '电荷', '自旋', 'E（eV）', ...(hasG ? ['G（eV）'] : [])], sp.map((x) => `<tr><td>${x.side === 'product' ? '产物' : '反应物'}</td><td class="smi">${esc(x.smiles)}</td><td>${esc(x.count)}</td><td>${esc(x.charge)}</td><td>${esc(x.spin)}</td>${td(x.energy_ev, 4)}${hasG ? td(x.g_ev, 4) : ''}</tr>`));
         c(['side', 'smiles', 'count', 'charge', 'spin', 'energy_ev', 'g_ev'], sp.map((x) => [x.side, x.smiles, x.count, x.charge, x.spin, x.energy_ev, x.g_ev]));
         break;
       }
@@ -744,8 +1070,8 @@
       }
       case 'spin': {
         const s = r.states || [], low = s.reduce((a, b) => (b.energy_ev < a.energy_ev ? b : a), s[0] || {});
-        html = `<p>能隙 <b>${f(r.gap_ev, 3)} eV</b>（${f(r.gap_kcal, 2)} kcal/mol），垂直能隙 ${f(r.vertical_gap_ev, 3)} eV；能量较低的是自旋多重度 ${low.spin ?? '?'}。</p>`
-          + table(['自旋多重度', '能量（eV）', '相对能量（kcal/mol）'], s.map((x) => `<tr><td>${x.spin}</td>${td(x.energy_ev, 4)}${td((x.energy_ev - low.energy_ev) * KCAL, 2)}</tr>`));
+        html = `<p>能隙 <b>${f(r.gap_ev, 3)} eV</b>（${f(r.gap_kcal, 2)} kcal/mol），垂直能隙 ${f(r.vertical_gap_ev, 3)} eV；能量较低的是自旋多重度 ${esc(low.spin ?? '?')}。</p>`
+          + table(['自旋多重度', '能量（eV）', '相对能量（kcal/mol）'], s.map((x) => `<tr><td>${esc(x.spin)}</td>${td(x.energy_ev, 4)}${td((x.energy_ev - low.energy_ev) * KCAL, 2)}</tr>`));
         c(['spin', 'energy_ev'], s.map((x) => [x.spin, x.energy_ev]));
         xyzOut = s.map((x) => x.xyz || '').join('') || xyzOut;
         break;
@@ -753,13 +1079,13 @@
       case 'bde': {
         const fr = r.fragments || [];
         html = `<p>断开的键 ${esc((r.bond || []).join('–'))}：BDE = <b>${f(r.bde_kcal, 1)} kcal/mol</b>（换算为 ${f(r.bde_ev, 3)} eV）。</p>${r.bdh298_kcal !== undefined ? `<p>298 K 键解离焓：<b>${f(r.bdh298_kcal, 1)} kcal/mol</b></p>` : ''}`
-          + table(['', 'SMILES', '自旋', '能量（eV）'], [`<tr><td>分子</td><td class="smi">${esc(r.smiles)}</td><td>${r.spin ?? 1}</td>${td(r.parent_energy_ev, 4)}</tr>`, ...fr.map((x, i) => `<tr><td>碎片 ${i + 1}</td><td class="smi">${esc(x.smiles)}</td><td>${x.spin}</td>${td(x.energy_ev, 4)}</tr>`)]);
+          + table(['', 'SMILES', '自旋', '能量（eV）'], [`<tr><td>分子</td><td class="smi">${esc(r.smiles)}</td><td>${esc(r.spin ?? 1)}</td>${td(r.parent_energy_ev, 4)}</tr>`, ...fr.map((x, i) => `<tr><td>碎片 ${i + 1}</td><td class="smi">${esc(x.smiles)}</td><td>${esc(x.spin)}</td>${td(x.energy_ev, 4)}</tr>`)]);
         c(['species', 'smiles', 'spin', 'energy_ev'], [['parent', r.smiles, r.spin, r.parent_energy_ev], ...fr.map((x, i) => [`fragment${i + 1}`, x.smiles, x.spin, x.energy_ev])]);
         break;
       }
       case 'pa': {
         const pa = r.mode !== 'deprotonate';
-        html = `<p>原子 ${r.site}：${pa ? '质子亲和能' : '去质子化能'} <b>${f(r.value_kcal, 1)} kcal/mol</b>（换算为 ${f(r.value_ev, 3)} eV）。</p>${r.enthalpy_kcal !== undefined ? `<p>298 K 下的焓变：<b>${f(r.enthalpy_kcal, 1)} kcal/mol</b></p>` : ''}`
+        html = `<p>原子 ${esc(r.site)}：${pa ? '质子亲和能' : '去质子化能'} <b>${f(r.value_kcal, 1)} kcal/mol</b>（换算为 ${f(r.value_ev, 3)} eV）。</p>${r.enthalpy_kcal !== undefined ? `<p>298 K 下的焓变：<b>${f(r.enthalpy_kcal, 1)} kcal/mol</b></p>` : ''}`
           + table(['', '能量（eV）'], [`<tr><td>${pa ? '碱 B' : '碱 A⁻'}</td>${td(r.energies?.base_ev, 4)}</tr>`, `<tr><td>${pa ? '共轭酸 BH⁺' : '酸 AH'}</td>${td(r.energies?.acid_ev, 4)}</tr>`]);
         c(['site', 'mode', 'base_ev', 'acid_ev', 'value_ev', 'value_kcal', 'enthalpy_kcal'], [[r.site, r.mode, r.energies?.base_ev, r.energies?.acid_ev, r.value_ev, r.value_kcal, r.enthalpy_kcal]]);
         break;
@@ -861,7 +1187,7 @@
   const FLOW_KEYS = ['energy_ev', 'n_imag', 'zpe_ev', 'g_ev', 'ip_adiabatic_ev', 'ip_vertical_ev', 'ea_adiabatic_ev', 'ea_vertical_ev'];
   function flowTable() {
     const rows = flowRows(), T = rows.find((r) => r.T)?.T;
-    const cell = (v, k) => (k === 1 ? `<td class="n${v > 0 ? ' neg' : ''}">${v ?? '—'}</td>` : td(v, k === 0 || k === 2 || k === 3 ? 4 : 3));
+    const cell = (v, k) => (k === 1 ? `<td class="n${v > 0 ? ' neg' : ''}">${esc(v ?? '—')}</td>` : td(v, k === 0 || k === 2 || k === 3 ? 4 : 3));
     const body = rows.map((r) => `<tr><td>${esc(MODELS[r.m].name)}</td>${r.cells.map(cell).join('')}</tr>${r.err ? `<tr><td></td><td colspan="${FLOW_HEAD.length}" class="muted small">${esc(r.err)}</td></tr>` : ''}`);
     const n = shown.filter((x) => x.r).length;
     return `<div class="md-res md-cmp md-flow"><h3>流水线汇总${busy ? '（还在算）' : ''}</h3>${table(['模型', ...FLOW_HEAD], body)}`
@@ -874,7 +1200,7 @@
     const box = $('m-result');
     dropMolstar();
     if (!shown.length) { box.innerHTML = ''; return; }
-    let html = '';
+    let html = ''; // 三维框标 aria-live="off"：结果区是会念出来的，播放轨迹时别一帧一帧地念
     if (shown.some((x) => x.flow)) html += flowTable();
     else if (shown.length > 1) {
       const first = shown.find((x) => x.r), cols = first ? summary(first.r).map(([k]) => k) : [];
@@ -882,19 +1208,28 @@
     }
     shown.forEach((x, i) => {
       const M = MODELS[x.model];
-      if (x.stop) { html += `<div class="md-note md-flow-stop"><b>${esc(M.name)}</b> · <b>第 ${x.flow} 步没有算</b>：${esc(x.stop)}</div>`; return; }
+      if (x.stop) { html += `<div class="md-note md-flow-stop"><b>${esc(M.name)}</b> · <b>第 ${esc(x.flow)} 步没有算</b>：${esc(x.stop)}</div>`; return; }
       if (x.error) { html += `<div class="md-err"><b>${esc(M.name)}</b>：${esc(x.error)}</div>`; return; }
       x.r.__i = i;
       const v = view(x.r);
       x.view = v;
       const lab = x.r.job === 'ipea' && x.r.model === 'uma-s-1p2p1' && Number.isFinite(x.r.ip_uma_s ?? x.r.ip_ev) && x.r.ip_ev !== undefined;
-      const head = `<h3>${x.flow ? `<span class="md-flow-n">第 ${x.flow} 步</span>` : ''}<span>计算完成 · ${esc(M.name)} · ${esc(JOBS[x.r.job]?.name || x.r.job)}${x.r.fake ? '（测试数据）' : ''}</span></h3>`;
-      const btns = `<div class="btns">${lab ? `<button type="button" class="button primary small" data-act="lab" data-i="${i}">导入 AI 实验室 <i class="ico-ext ico-right" aria-hidden="true"></i></button>` : ''}${v.csv ? `<button type="button" class="button small" data-act="csv" data-i="${i}">复制 CSV</button>` : ''}${v.xyz ? `<button type="button" class="button small" data-act="3d" data-i="${i}" aria-expanded="false">3D 结构</button>` : ''}${v.xyz ? `<button type="button" class="button small" data-act="xyz" data-i="${i}">下载结构（.xyz${(v.xyz.match(/^\s*\d+\s*$/gm) || []).length > 1 ? '，多帧' : ''}）</button>` : ''}${v.xyz ? `<button type="button" class="button small" data-act="code" data-i="${i}">送进代码台写输入 <i class="ico-ext ico-right" aria-hidden="true"></i></button>` : ''}${v.pdb ? `<button type="button" class="button small" data-act="3d" data-i="${i}" aria-expanded="false">3D 轨迹（Cα）</button><button type="button" class="button small" data-act="pdb-traj" data-i="${i}">下载轨迹（.pdb，多帧）</button>` : ''}${v.finalPdb ? `<button type="button" class="button small" data-act="pdb-final" data-i="${i}">下载最终结构（.pdb）</button>` : ''}</div>`
+      const head = `<h3>${x.flow ? `<span class="md-flow-n">第 ${esc(x.flow)} 步</span>` : ''}<span>${x.example ? `算完的例子 · ${esc(M.name)} · ${esc(JOBS[x.r.job].name)}` : `计算完成 · ${esc(M.name)} · ${esc(JOBS[x.r.job]?.name || x.r.job)}${x.r.fake ? '（测试数据）' : ''}`}</span></h3>`;
+      // 哪个分子：表单可能已经改了，结果自己说清楚
+      const who = nameOf(x), from = x.r.job === 'pmd' || x.r.job === 'rxn' ? '' : x.r.smiles || whose({ r: x.r });
+      const mine = who || from ? `<p class="md-mol" translate="no">${who ? `<b>${esc(who)}</b> ` : ''}<code>${esc(from)}</code></p>` : '';
+      const note = x.example ? `<p class="md-note">这是存好的真实结果，不是刚算的：MolAstria 在 ${esc(x.date)} 用 ${esc(M.name)}（${esc(x.program)}）算的。没有排队，也没有扣次数。</p>`
+        : x.old ? `<p class="muted small"><span>留在这台设备上的结果，${when(x.at)} 算的。</span>${x.r.cut ? ' <span>轨迹太大，没有一起存。</span>' : ''}</p>` : '';
+      const next = C.follow(x.r, OFF), many = (v.xyz.match(/^\s*\d+\s*$/gm) || []).length > 1;
+      const btns = `<div class="btns">${lab ? `<button type="button" class="button primary small" data-act="lab" data-i="${i}">导入 AI 实验室 <i class="ico-ext ico-right" aria-hidden="true"></i></button>` : ''}${v.xyz ? `<button type="button" class="button small" data-act="3d" data-i="${i}" aria-expanded="false">3D 结构</button>` : ''}`
+        + `${next && x.r.job !== 'freq' ? `<button type="button" class="button small" data-act="next" data-job="freq" data-i="${i}">接着算频率 <i class="ico-ext ico-up" aria-hidden="true"></i></button>` : ''}${next?.ir ? `<button type="button" class="button small" data-act="next" data-job="ir" data-i="${i}">接着算红外 / 拉曼 <i class="ico-ext ico-up" aria-hidden="true"></i></button>` : ''}`
+        + `${v.xyz ? `<button type="button" class="button small" data-act="wb" data-i="${i}">在计算工作台打开 <i class="ico-ext ico-right" aria-hidden="true"></i></button><button type="button" class="button small" data-act="code" data-i="${i}">送进代码台写输入 <i class="ico-ext ico-right" aria-hidden="true"></i></button><button type="button" class="button small" data-act="xyz" data-i="${i}">下载结构（.xyz${many ? '，多帧' : ''}）</button>` : ''}`
+        + `${v.csv ? `<button type="button" class="button small" data-act="csv" data-i="${i}">复制 CSV</button>` : ''}${v.pdb ? `<button type="button" class="button small" data-act="3d" data-i="${i}" aria-expanded="false">3D 轨迹（Cα）</button><button type="button" class="button small" data-act="pdb-traj" data-i="${i}">下载轨迹（.pdb，多帧）</button>` : ''}${v.finalPdb ? `<button type="button" class="button small" data-act="pdb-final" data-i="${i}">下载最终结构（.pdb）</button>` : ''}</div>`
         + (v.pdb && window.MolAstriaMolstar ? `<div class="btns md-ms-btns"><span class="muted small">用 Mol* 看：</span><button type="button" class="button small" data-act="ms" data-src="traj" data-i="${i}" aria-expanded="false">轨迹（按 RMSF 着色）</button>${x.r.pdb_id ? `<button type="button" class="button small" data-act="ms" data-src="start" data-i="${i}" aria-expanded="false">起始结构（RCSB ${esc(x.r.pdb_id)}）</button>` : ''}${v.finalPdb ? `<button type="button" class="button small" data-act="ms" data-src="final" data-i="${i}" aria-expanded="false">最终结构（全部重原子）</button>` : ''}</div>` : '');
       const what = M.kind === 'ff' ? '经典力场的模拟，不是量子化学计算' : M.tier === 'open' ? '半经验量子化学（xTB）的结果，不是 DFT 计算' : '机器学习势的预测，不是 DFT 计算';
-      const foot = `<p class="muted small">用时 ${x.r.seconds ?? '?'} 秒 · <span>${what}</span>${x.r.direct_forces ? '<span> · 直接受力型模型：力不是能量的导数，频率由受力差分得到</span>' : ''}。</p>`;
+      const foot = `<p class="muted small">用时 ${esc(x.r.seconds ?? '?')} 秒 · <span>${what}</span>${x.r.direct_forces ? '<span> · 直接受力型模型：力不是能量的导数，频率由受力差分得到</span>' : ''}。</p>`;
       const body = shown.length > 1 ? `<details${i === 0 || (x.flow && new Set(shown.map((y) => y.model)).size === 1) ? ' open' : ''}><summary>完整结果</summary>${v.html}</details>` : v.html;
-      html += `<div class="md-res" data-i="${i}">${head}${body}${btns}<div class="md-3d" hidden></div>${v.pdb ? '<div class="md-ms" hidden></div>' : ''}${foot}</div>`;
+      html += `<div class="md-res" data-i="${i}">${head}${mine}${note}${body}${btns}<div class="md-3d" aria-live="off" hidden></div>${v.pdb ? '<div class="md-ms" aria-live="off" hidden></div>' : ''}${foot}</div>`;
     });
     box.innerHTML = html;
   }
@@ -939,10 +1274,17 @@
     if (b.dataset.act === 'pdb-final') save(`${stem}_final.pdb`, x.view.finalPdb, 'chemical/x-pdb');
     if (b.dataset.act === 'xyz') save(`${stem}.xyz`, x.view.xyz, 'chemical/x-xyz');
     if (b.dataset.act === 'conf-xyz') save(`${stem}_${Number(b.dataset.k) + 1}.xyz`, x.r.conformers[Number(b.dataset.k)].xyz || '', 'chemical/x-xyz');
-    // results live only in memory: leaving mid-run abandons a job that is already paid for, so both hand-offs wait for the run to end
-    if ((b.dataset.act === 'code' || b.dataset.act === 'lab') && busy) { toast('还在算，这一轮算完再送过去'); return; }
+    if (b.dataset.act === 'next') { nextJob(x, b.dataset.job); return; }
+    // a run survives leaving the page now, but its later steps are only sent while the page is open: the hand-offs wait for it to end
+    if (['code', 'lab', 'wb'].includes(b.dataset.act) && busy) { toast('还在算，这一轮算完再送过去'); return; }
+    if (b.dataset.act === 'wb') { // the Workbench reads molastria-workbench-import once: every frame, with the charge and spin of the lowest state
+      const c = codeImport(x), m = c.meta?.[c.frame] || c;
+      const item = { xyz: c.xyz, charge: m.charge, mult: m.mult, name: x.en || x.zh || c.name, smiles: x.r.smiles || '', job: x.r.job, from: 'models', at: Date.now() };
+      if (!store.set('molastria-workbench-import', JSON.stringify(item))) { toast('浏览器存储不可用，请下载结构后在计算工作台打开'); return; }
+      location.href = '../workbench/index.html#build';
+    }
     if (b.dataset.act === 'code') { // the Code Desk reads molastria-code-import once, then writes PySCF / ORCA / … input from it
-      try { localStorage.setItem('molastria-code-import', JSON.stringify(codeImport(x))); } catch { toast('浏览器存储不可用，请下载结构后在代码台粘贴'); return; }
+      try { localStorage.setItem('molastria-code-import', JSON.stringify({ ...codeImport(x), at: Date.now() })); } catch { toast('浏览器存储不可用，请下载结构后在代码台粘贴'); return; }
       location.href = '../code/index.html#input';
     }
     if (b.dataset.act === 'lab') { // the AI Lab reads UMA-S adiabatic IP / EA columns, the same hand-off as the Meta page used
@@ -989,12 +1331,19 @@
 
   // ── 事件 ────────────────────────────────────────────────────────────────
   function setWin(win, focus = false) {
-    if (!isWin(win) || busy) return;
+    if (!isWin(win)) return;
     S.win = win;
     store.set('molastria-models-win', win);
     if (location.hash.slice(1) !== win) history.replaceState(null, '', `#${win}`);
     sync();
     if (focus) tabs.find((b) => b.dataset.win === win)?.focus();
+  }
+  /** 直接定下窗口、计算和模型（“你想知道什么？”、“用这个模型”、“接着算”）：两个下拉框照新的重画。 */
+  function pick(win, { job: j, model } = {}) {
+    if (j) S.job[win] = j;
+    if (model) S.model[win] = model;
+    $('m-model').dataset.win = '';
+    setWin(win);
   }
   tabs.forEach((b) => {
     b.addEventListener('click', () => setWin(b.dataset.win));
@@ -1003,15 +1352,87 @@
     tabSelector: '[data-win]',
     onSelect: (b) => { if (b?.dataset.win) setWin(b.dataset.win); },
   });
-  function onSmiles() {
-    const s = $('m-smiles').value.trim();
-    mol = R && s ? L.describe(R, s) : null;
-    g = mol ? graphOf(s) : null;
-    if (mol) { $('m-charge').value = Math.max(-2, Math.min(2, mol.charge)); $('m-spin').value = Math.min(4, defaultSpin(mol, Number($('m-charge').value))); }
-    for (const j of ['scan', 'bde', 'pa']) if (S.values[j]) delete S.values[j][j === 'scan' ? 'atoms' : j === 'bde' ? 'bond' : 'site'];
-    sync();
+  const swapped = {}; // 窗口 → { to: 替人换上的模型, from: 原来那个 }；换别的计算时换回来，自己再挑过就不动了
+  /** 这项计算用哪个模型：自己挑过、又做得了的照旧。没挑过时电离能用 UMA-S 1.2：1.2.1 给水的只有实验的一半，1.2 三个分子都对得上实验。 */
+  function modelFor(win, j) {
+    const { models } = GROUPS[win], ok = (id) => !health?.models || (!!st(id)?.ready && can(id, j));
+    const better = [goals.find((b) => b.dataset.win === win && b.dataset.job === j)?.dataset.model].find((id) => id && ok(id));
+    let mine = S.model[win] || models[0];
+    if (mine === swapped[win]?.to) mine = swapped[win].from;
+    delete swapped[win];
+    const to = ok(mine) && !(better && mine === models[0]) ? mine : better || models.find(ok) || mine;
+    if (to !== mine) swapped[win] = { to, from: mine };
+    return to;
   }
-  let typing = 0, shownXyz = '';
+  /** 点了“想知道什么”里的一项：已经自己挑了别的窗口、那里也能算的，就留在那里，不然用这一项自己的窗口。 */
+  function goal(b) {
+    const j = b.dataset.job, win = GROUPS[S.win]?.jobs.includes(j) ? S.win : b.dataset.win, model = modelFor(win, j);
+    if (j === 'conf' && S.mode === 'xyz' && knownSmiles()) { // 构象要从 SMILES 生成；知道这份坐标是哪个分子，就替人换过去
+      $('m-smiles').value = knownSmiles();
+      named = { ...xyzOf, text: knownSmiles(), source: '' };
+      setMode('smiles'); onSmiles(true);
+    }
+    pick(win, { job: j, model });
+  }
+  goals.forEach((b) => b.addEventListener('click', () => goal(b)));
+  $('m-pick-go').addEventListener('click', () => jump($('m-pick')));
+  $('m-cards').addEventListener('click', (e) => { // “用这个模型”：换好以后回到上面的表单
+    const b = e.target.closest('[data-use]');
+    if (!b) return;
+    if (EXTRA[S.win]) { jump($(`m-${S.win}`)); return; }
+    delete swapped[S.win];
+    pick(S.win, { model: b.dataset.use });
+    jump($('m-panel'));
+    $('m-model').focus({ preventScroll: true });
+  });
+  document.querySelector('main').addEventListener('click', (e) => { const b = e.target.closest('[data-go]'); if (b) jump($(b.dataset.go)); });
+
+  function setMode(mode) {
+    S.mode = mode;
+    document.querySelector(`input[name=m-mode][value=${mode}]`).checked = true;
+    if (mode === 'xyz') readXyz();
+  }
+  function readXyz() { seen.xyz = $('m-xyz').value; xyz = parseXyz(seen.xyz); }
+  /** 放一份坐标进 XYZ 框，连同它的电荷、多重度，和已经知道的 SMILES、名字。 */
+  function setXyz(d) {
+    $('m-xyz').value = d.xyz;
+    xyzOf = { xyz: $('m-xyz').value, smiles: d.smiles || '', en: d.en || '', zh: d.zh || '' };
+    $('m-charge').value = d.charge;
+    $('m-spin').value = d.mult;
+    setMode('xyz');
+  }
+  /** 从一个结果接着算：用优化好的坐标，不从头来。频率用同一个模型，红外在 MACE-MDP 的窗口。只填好表单，按不按“运行”由人决定。 */
+  function nextJob(x, j) {
+    const f = C.follow(x.r, OFF);
+    if (!f) return;
+    setXyz({ ...f, en: x.en, zh: x.zh });
+    fromNote([j === 'ir' ? '已换成上一步优化好的坐标，接着算红外和拉曼。' : '已换成上一步优化好的坐标，接着算频率。']);
+    pick(j === 'ir' ? 'props' : Object.keys(GROUPS).find((w) => GROUPS[w].models.includes(x.model)), { job: j, ...(j === 'ir' ? {} : { model: x.model }) });
+    xyz3d();
+    jump($('m-panel'));
+    ($('m-run').disabled && !$('m-asl').hidden ? $('m-academic') : $('m-run')).focus({ preventScroll: true });
+  }
+  /** 坐标从哪里来的，一行；改了坐标就收起。 */
+  function fromNote(lines) { $('m-from').innerHTML = lines.map((t) => `<span>${esc(t)}</span>`).join(' '); $('m-from').hidden = !lines.length; }
+
+  /** 框里的分子变了，或者 RDKit 刚载入。电荷、多重度和选好的原子只在换了分子时重置；keep：表单刚恢复，照旧。 */
+  let settled = null; // 它们是照哪个 SMILES 定的
+  function onSmiles(keep = false) {
+    const t = typed();
+    if (t && t === $('m-smiles').dataset.smiles && named?.text !== t) named = asSmiles(t); // 画板写进来的（viewer/sketch.js）
+    const s = named?.text === t || plain(t) ? smi() : '';
+    seen.smiles = t;
+    mol = !s ? null : R ? L.describe(R, s) : t === EXAMPLE.text ? stored : null;
+    g = R && mol ? graphOf(s) : null;
+    if (mol || !t || unread?.text === t) stopAsking(); else if (R) ask(t);
+    if (keep) settled = s; else keep = !!s && s === settled;
+    if (mol) settled = s;
+    if (mol && !keep) { $('m-charge').value = Math.max(-2, Math.min(2, mol.charge)); $('m-spin').value = Math.min(4, defaultSpin(mol, Number($('m-charge').value))); }
+    if (!keep) for (const j of NUMBERED) if (S.values[j]) delete S.values[j][j === 'scan' ? 'atoms' : j === 'bde' ? 'bond' : 'site'];
+    sync();
+    if (entered && !asking && (mol || R)) { entered = false; if (mol && document.activeElement === $('m-smiles')) $('m-run').focus(); } // 等的时候人去了别处就不抢焦点
+  }
+  let typing = 0, shownXyz = '', entered = false;
   /** A "preview in 3D" button under the XYZ box, reset whenever the structure changes. */
   function xyz3d() {
     const el = $('m-xyz-3d');
@@ -1022,23 +1443,32 @@
     shownXyz = xyz.text; delete el.dataset.ready;
     window.MolAstriaMol3D.button(el, { xyz: xyz.text, name: 'input', label: '输入的结构' }, '预览 3D 结构');
   }
-  $('m-smiles').addEventListener('input', () => { clearTimeout(typing); typing = setTimeout(onSmiles, 250); });
-  $('m-xyz').addEventListener('input', () => { clearTimeout(typing); typing = setTimeout(() => { xyz = parseXyz($('m-xyz').value); sync(); xyz3d(); }, 250); });
+  function onXyz() { if (xyzOf && xyzOf.xyz !== $('m-xyz').value) { xyzOf = null; fromNote([]); } readXyz(); sync(); xyz3d(); }
+  /** 停手 250 毫秒再读；这期间“运行”先关上，免得交出去的是还没看过的字。 */
+  const later = (fn) => () => { $('m-run').disabled = true; entered = false; clearTimeout(typing); typing = setTimeout(fn, 250); };
+  $('m-smiles').addEventListener('input', wake); // 上次没载入成的，再打字就再试
+  $('m-smiles').addEventListener('input', later(() => onSmiles()));
+  $('m-smiles').addEventListener('focus', () => { wake(); if (named === EXAMPLE && typed() === EXAMPLE.text) $('m-smiles').select(); });
+  $('m-smiles').addEventListener('keydown', (e) => { // 回车：不用等，马上认；认出来了就把焦点交给“运行”，再按一次才提交
+    if (e.key !== 'Enter' || e.isComposing) return;
+    e.preventDefault(); clearTimeout(typing);
+    unread = null; entered = true; onSmiles();
+    if (asking) ask(typed(), 0);
+  });
+  $('m-xyz').addEventListener('input', later(onXyz));
   $('m-xyz-file').addEventListener('change', async (e) => {
     const file = e.target.files[0];
     e.target.value = '';
     if (!file) return;
     if (file.size > 20000) { toast('文件太大：在线计算的 XYZ 最多 12000 个字符'); return; }
     $('m-xyz').value = await file.text();
-    xyz = parseXyz($('m-xyz').value);
-    sync();
-    xyz3d();
+    onXyz();
   });
-  $('m-xyz-sample').addEventListener('click', () => { $('m-xyz').value = '3\nwater\nO 0.000 0.000 0.000\nH 0.000 0.000 0.960\nH 0.930 0.000 -0.240\n'; xyz = parseXyz($('m-xyz').value); sync(); xyz3d(); });
-  for (const r of document.querySelectorAll('input[name=m-mode]')) r.addEventListener('change', () => { S.mode = r.value; if (S.mode === 'xyz') xyz = parseXyz($('m-xyz').value); sync(); xyz3d(); });
-  $('m-charge').addEventListener('input', () => { if (mol) $('m-spin').value = Math.min(4, defaultSpin(mol, charge())); sync(); });
+  $('m-xyz-sample').addEventListener('click', () => { $('m-xyz').value = '3\nwater\nO 0.000 0.000 0.000\nH 0.000 0.000 0.960\nH 0.930 0.000 -0.240\n'; onXyz(); });
+  for (const r of document.querySelectorAll('input[name=m-mode]')) r.addEventListener('change', () => { setMode(r.value); if (r.value === 'smiles' && !mol) onSmiles(true); else sync(); xyz3d(); });
+  $('m-charge').addEventListener('input', () => { if (mol && S.mode === 'smiles') $('m-spin').value = Math.min(4, defaultSpin(mol, charge())); sync(); });
   $('m-spin').addEventListener('input', sync);
-  $('m-model').addEventListener('change', sync);
+  $('m-model').addEventListener('change', () => { delete swapped[S.win]; sync(); });
   $('m-job').addEventListener('change', sync);
   $('m-academic').addEventListener('change', sync);
   $('m-compare-on').addEventListener('change', () => {
@@ -1050,14 +1480,82 @@
     sync();
   });
   $('m-compare').addEventListener('change', (e) => { if (e.target.checked) S.compare.add(e.target.value); else S.compare.delete(e.target.value); sync(); });
+  // 离线时把页面留着，人回来或者网络恢复就再看一眼电脑上线了没有
+  const look = () => { if (!busy && !online && !document.hidden && Date.now() - checked > 30000) refresh(); };
+  document.addEventListener('visibilitychange', look);
+  addEventListener('online', look);
+  addEventListener('hashchange', () => { const w = location.hash.slice(1); if (isWin(w) && w !== S.win) setWin(w); }); // 站内搜索、菜单里的 #xtb：人已经在这一页上
 
-  const start = location.hash.slice(1);
-  S.win = isWin(start) ? start : GROUPS[store.get('molastria-models-win')] ? store.get('molastria-models-win') : 'charged';
-  const askJob = new URLSearchParams(location.search).get('job'); // ?job=ts#xtb from the reaction-dynamics pages
-  if (askJob && G()?.jobs.includes(askJob)) S.job[S.win] = askJob;
-  sync();
-  if (askJob && JOBS[askJob]?.xyz && G()?.jobs.includes(askJob)) tsSample();
+  // ── 打开页面 ────────────────────────────────────────────────────────────
+  // 先放回上次的表单，再看别的页面有没有送来结构（读一次就删），再看地址里的 ?smiles= 和 ?job=，最后接上没算完的一轮。
+  const start = location.hash.slice(1), form = C.readForm(store.get(KEYS.form), GROUPS), query = new URLSearchParams(location.search);
+  const early = typed() === $('m-smiles').defaultValue ? '' : typed(); // 网慢时脚本还没到，人已经写好了分子：听他的，不拿上次的盖掉
+  named = EXAMPLE;
+  if (form) {
+    Object.assign(S.model, form.model); Object.assign(S.job, form.job);
+    S.values = form.values; S.compare = new Set(form.compare); $('m-compare-on').checked = form.compareOn;
+    if (form.smiles && !early) $('m-smiles').value = form.smiles;
+    if (typed() !== EXAMPLE.text) named = early ? null : form.named;
+    $('m-xyz').value = form.xyz; $('m-charge').value = form.charge; $('m-spin').value = form.spin;
+    if (form.of) xyzOf = { ...form.of, xyz: $('m-xyz').value };
+    setMode(early ? 'smiles' : form.mode);
+  }
+  S.win = isWin(start) ? start : GROUPS[store.get('molastria-models-win')] ? store.get('molastria-models-win') : form?.win || 'charged';
+  const brought = C.readImport(store.get(KEYS.import)), askSmiles = (query.get('smiles') || '').trim().slice(0, 400).replace(/\[[^\]]*\]/g, (b) => b.replace(/ /g, '+')); // 手写的地址里没转义的 [NH4+]，加号会读成空格
+  store.del(KEYS.import);
+  const other = brought || (askSmiles ? { xyz: '', smiles: askSmiles, name: '' } : null); // 换了一个分子，不是上次那个
+  if (other) {
+    const name = /^(?:|molecule|smiles|structure|mol|input)$/i.test(other.name) ? '' : other.name;
+    if (other.smiles) { $('m-smiles').value = other.smiles; named = asSmiles(other.smiles, name); }
+    if (other.xyz) {
+      setXyz({ ...other, en: name, zh: name });
+      fromNote(['已带来刚才那个分子的坐标，电荷和自旋多重度也填好了。']);
+    } else setMode('smiles');
+  }
+  const askJob = JOBS[query.get('job')] ? query.get('job') : JOBS[other?.job] ? other.job : ''; // ?job=ts#xtb from the reaction-dynamics pages
+  if (!EXTRA[S.win]) {
+    const winOf = (j) => (goals.find((b) => b.dataset.job === j) || {}).dataset?.win || Object.keys(GROUPS).find((w) => GROUPS[w].jobs.includes(j));
+    if (askJob && !G().jobs.includes(askJob) && !isWin(start)) S.win = winOf(askJob);
+    if (askJob && G().jobs.includes(askJob)) { S.job[S.win] = askJob; S.model[S.win] = modelFor(S.win, askJob); }
+    else if (other) { // 送来的是一个分子，上次却停在蛋白质、反应能或者（带来坐标时）只收 SMILES 的计算上：换回几何优化
+      const j = S.job[S.win] || firstJob(G());
+      if (j === 'rxn' || j === 'pmd' || (other.xyz && JOBS[j].smiles?.({}))) {
+        if (!G().jobs.includes('opt')) S.win = 'charged';
+        S.job[S.win] = 'opt';
+      }
+    }
+    if (other?.xyz && (other.charge || other.mult !== 1) && !G().charged && !isWin(start)) { // 离子和自由基只有窗口 ① 和 ⑤ 能算
+      const j = S.job[S.win];
+      S.win = 'charged'; S.job.charged = GROUPS.charged.jobs.includes(j) ? j : 'opt';
+    }
+    asked = S.job[S.win] || firstJob(G());
+    S.model[S.win] ||= modelFor(S.win, asked);
+  }
+  if (query.has('smiles') || query.has('job')) { // 读过就从地址里拿掉：之后改了分子再刷新，打开的是改过的
+    query.delete('smiles'); query.delete('job');
+    history.replaceState(history.state, '', `${location.pathname}${String(query) ? `?${query}` : ''}${location.hash}`);
+  }
+  ready = true;
+  onSmiles(other ? !!other.xyz : !!form && !early); // 还是上次的分子，或者送来的坐标：电荷、多重度和选好的原子照旧
+  if (askJob && JOBS[askJob].xyz && G()?.jobs.includes(askJob) && !other?.xyz) tsSample();
+  xyz3d();
   refresh();
-  window.MolAstriaSketch?.attach($('m-smiles')); // “画结构”按钮：画完填回 SMILES（viewer/sketch.js）
-  rdkit.then(onSmiles, () => { $('m-check').textContent = 'RDKit.js 载入失败（需要联网访问 cdn.jsdelivr.net），SMILES 无法校验；可以改用 XYZ 输入。'; $('m-check').dataset.bad = 'true'; });
+  const sketch = window.MolAstriaSketch?.attach($('m-smiles')); // “画结构”按钮：画完填回 SMILES（viewer/sketch.js）
+  sketch?.addEventListener('click', () => { wake(); if (named?.text === typed() && named.text !== named.smiles) { named = { ...named, text: named.smiles, alt: false }; $('m-smiles').value = named.smiles; onSmiles(); } }); // 画板只认 SMILES
+  // 分子框就在第一屏，头一回看见不算“滚到了表单”：往下读完又回来，多半是要算了，先把 RDKit 取来。开了省流量的等人点到框里再说
+  let near = false, back = false;
+  if ('IntersectionObserver' in window) new IntersectionObserver((list) => {
+    const here = list.at(-1).isIntersecting;
+    if (here && back && online && !navigator.connection?.saveData) wake();
+    back ||= near && !here; near = here;
+  }).observe($('m-struct'));
+  // 没算完的一轮：这个标签页自己的优先，没有就看有没有别处留下的（标签页关掉了，或者另一个标签页正开着）
+  paintRecent();
+  run = C.readRun(tab.get(KEYS.run), Date.now(), runnable) || C.readRun(store.get(KEYS.job), Date.now(), runnable);
+  let onScreen = [];
+  try { onScreen = run ? run.done : [].concat(JSON.parse(tab.get(KEYS.shown) || '[]')); } catch { /* 坏的就当没有 */ }
+  shown = recents().filter((x) => onScreen.includes(x.key)).sort((a, b) => a.at - b.at).map(onDevice); // 刷新、点了链接再退回来：屏幕上的结果还在
+  if (shown.length) paint();
+  if (run?.id) work(true);
+  else if (run) offer(`上次点了“运行”，没等到回音页面就关了。还有 ${run.steps.length - run.k} 步没有算。`, '接着算');
 })();
