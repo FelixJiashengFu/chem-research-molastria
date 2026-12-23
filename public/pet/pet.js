@@ -10,6 +10,7 @@
   const L = (zh, e) => (en ? e : zh);
   const app = document.getElementById('pt');
   if (!C || !app) return;
+  if (en) document.title = 'Pets · Adopt a 3D Mascot · MolAstria';
   const isMotionReduced = () => {
     if (root.dataset.motion === 'off') return true;
     try {
@@ -59,18 +60,19 @@
       <img id="pt-still" alt="" hidden>
       <div class="pt-fx" id="pt-fx" aria-hidden="true"></div>
       <p class="pt-say" id="pt-say" role="status" aria-live="polite" hidden></p>
-      <p class="pt-hint" id="pt-hint">${L('拖动转身 · 捏合缩放 · 轻点摸摸', 'Drag to turn · pinch to zoom · tap to pat')}</p>
+      <p class="pt-hint" id="pt-hint">${L('正在载入 3D…', 'Loading 3D…')}</p>
     </div></div>`;
   function mountStage(kind, acc, mood) {
-    const canvas = document.getElementById('pt-canvas'), still = document.getElementById('pt-still'), box = document.getElementById('pt-stage');
+    const canvas = document.getElementById('pt-canvas'), still = document.getElementById('pt-still'), box = document.getElementById('pt-stage'), hint = document.getElementById('pt-hint');
+    // 3D 还在路上时先看图片，不对着一个圈等
+    still.hidden = false;
+    still.src = `img/${kind}.webp`;
     const showStill = () => {
       failed3d = true;
       box.dataset.mode = 'still';
       canvas.hidden = true;
-      still.hidden = false;
-      still.src = `img/${kind}.webp`;
       still.alt = canvas.getAttribute('aria-label').split(/。|\. /)[0];
-      document.getElementById('pt-hint').textContent = L('3D 没有载入（需要联网和 WebGL），先看图片', '3D did not load (needs a connection and WebGL); showing a picture');
+      hint.textContent = L('3D 没有载入（需要联网和 WebGL），先看图片', '3D did not load (needs a connection and WebGL); showing a picture');
     };
     if (stage) { try { stage.dispose(); } catch { /* ignore */ } stage = null; }
     if (failed3d || !window.MolAstriaPet3D) { showStill(); return Promise.resolve(null); }
@@ -78,10 +80,12 @@
       if (!canvas.isConnected) return null;
       stage = window.MolAstriaPet3D.create(T, canvas, { reduce, onTap: () => doAct('pet') });
       stage.setTheme(isDark());
-      stage.setKind(kind);
+      stage.setKind(saved ? kind : pick); // 等 3D 的时候可能已经换了一只看
       stage.setAcc(acc || '');
       stage.setMood(mood || 'ok');
       box.dataset.mode = '3d';
+      still.hidden = true;
+      hint.textContent = L('拖动转身 · 捏合缩放 · 轻点摸摸', 'Drag to turn · pinch to zoom · tap to pat');
       return stage;
     }).catch(() => { showStill(); return null; });
     return stageReady;
@@ -152,7 +156,7 @@
       document.getElementById('pt-name-in').placeholder = nm(kk);
       const cv = document.getElementById('pt-canvas');
       cv?.setAttribute('aria-label', L(`候选宠物：${kk.zh}`, `Candidate: ${kk.en}`));
-      if (stage) { stage.setKind(pick); stage.play('hello'); } else if (failed3d) { const st = document.getElementById('pt-still'); st.src = `img/${pick}.webp`; stillAnim('hop'); }
+      if (stage) { stage.setKind(pick); stage.play('hello'); } else { document.getElementById('pt-still').src = `img/${pick}.webp`; stillAnim('hop'); }
     }));
     document.getElementById('pt-adopt-form').addEventListener('submit', (e) => {
       e.preventDefault();

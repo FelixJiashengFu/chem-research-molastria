@@ -190,15 +190,18 @@
     };
   }
 
-  /** 接下来做什么：最多三条建议，每条 { id, zh, en, href }。 */
-  function nextSteps(sum, wk) {
-    const out = [];
+  /** 接下来做什么：最多三条建议，每条 { id, zh, en, href }。
+      reading 是 ../start/start-core.js 的 reading()：读到一半的栏目，最近读的在前，最多占两条，排在最前面；read 是一共读过几章。 */
+  function nextSteps(sum, wk, reading = [], read = 0) {
+    const out = reading.slice(0, 2).map((r) => ({ id: 'read', zh: `接着读：${r.section[0]} ${r.read}/${r.total} · ${r.title[0]}`, en: `Keep reading: ${r.section[1]} ${r.read}/${r.total} · ${r.title[1]}`, href: `../${r.href}` }));
     if (sum.review.due > 0) out.push({ id: 'review', zh: `复习到期的 ${sum.review.due} 张卡`, en: `Review ${sum.review.due} due card${sum.review.due === 1 ? '' : 's'}`, href: '../review/index.html' });
     const o = sum.learn.open[0];
     if (o) out.push({ id: 'learn', zh: `接着学：${o.title || '未命名的会话'}`, en: `Continue: ${o.title || 'untitled session'}`, href: `../learn/index.html#s-${encodeURIComponent(o.id)}` });
+    // 读过章节、还没用过复习卡片的人：告诉他读过的要点已经做成卡片了
+    if (out.length < 3 && read > 0 && sum.review.seen === 0) out.push({ id: 'cards', zh: `复习读过的要点：${read} 章的要点已经做成卡片`, en: `Review what you have read: the key points of ${read} chapter${read === 1 ? '' : 's'} are ready as cards`, href: '../review/index.html' });
     const qp = sum.quiz.qp, fm = sum.quiz.fm;
-    if (qp.done < qp.total && (qp.done > 0 || fm.done === 0)) out.push({ id: 'qp', zh: `量子物理的公式题还有 ${qp.total - qp.done} 道`, en: `${qp.total - qp.done} quantum physics formula questions left`, href: '../quantum/physics/index.html' });
-    else if (fm.done < fm.total) out.push({ id: 'fm', zh: `数学基础的公式题还有 ${fm.total - fm.done} 道`, en: `${fm.total - fm.done} maths formula questions left`, href: '../fundamental-science/math/index.html' });
+    if (out.length < 3 && qp.done < qp.total && (qp.done > 0 || fm.done === 0)) out.push({ id: 'qp', zh: `量子物理的公式题还有 ${qp.total - qp.done} 道`, en: `${qp.total - qp.done} quantum physics formula questions left`, href: '../quantum/physics/index.html' });
+    else if (out.length < 3 && fm.done < fm.total) out.push({ id: 'fm', zh: `数学基础的公式题还有 ${fm.total - fm.done} 道`, en: `${fm.total - fm.done} maths formula questions left`, href: '../fundamental-science/math/index.html' });
     if (out.length < 3 && sum.play.played.length < sum.play.total) out.push({ id: 'play', zh: `游乐场还有 ${sum.play.total - sum.play.played.length} 个游戏没有成绩`, en: `${sum.play.total - sum.play.played.length} playground games without a score yet`, href: '../qchem/index.html' });
     if (out.length < 3 && wk && !wk.met) out.push({ id: 'goal', zh: `这周还差 ${wk.left} 天达到目标`, en: `${wk.left} more day${wk.left === 1 ? '' : 's'} to reach this week’s goal`, href: '../review/index.html' });
     return out.slice(0, 3);
