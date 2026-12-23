@@ -25,7 +25,7 @@
   // 峰位查询（1715、7.26 ppm）的读法在 ../spectra/sp-peaks.js；没载入时这一项不出现，其他照常
   const peaksApi = () => root.MOLASTRIA_PEAKS || (typeof module === 'object' && module.exports && typeof require === 'function' ? require('../spectra/sp-peaks.js') : null);
 
-  const CJK = /[⺀-鿿豈-﫿]/;
+  const CJK = /[⺀-鿿\uf900-\ufaff]/;
   const norm = (s) => String(s == null ? '' : s).toLowerCase()
     .replace(/[‐-―−]/g, '-').replace(/[’‘]/g, "'").replace(/ö/g, 'o').replace(/ø/g, 'o').replace(/ü/g, 'u').replace(/ä/g, 'a').replace(/é|è|ê/g, 'e')
     .replace(/[₀-₉]/g, (c) => String(c.charCodeAt(0) - 0x2080)).replace(/[²³¹]/g, (c) => ({ '²': '2', '³': '3', '¹': '1' }[c]))

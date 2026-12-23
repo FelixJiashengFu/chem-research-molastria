@@ -211,7 +211,7 @@ test('a name the list does not have goes to PubChem; a Chinese one goes to Wikid
   assert.equal(b.source, 'wikidata');
   assert.equal(b.zh, '氯霉素');
   assert.equal(b.cas, '56-75-7');
-  assert.ok(asked.some((u) => u.includes('wikidata.org')));
+  assert.ok(asked.some((u) => new URL(u).hostname === 'www.wikidata.org'));
   // 问过的记在内存里，不会再问第二次
   const n = asked.length;
   await C.resolve('benzocaine', { fetch: spy });

@@ -453,7 +453,7 @@
       + (h?.note ? `<p>${say(h.note)}</p>` : '')
       + `<ol>${K.stepsFor(e, p).filter((s) => !s.last).slice(0, 3).map((s) => `<li>${say(s.t)}${s.code ? `<pre tabindex="0">${esc(s.code)}</pre>` : ''}</li>`).join('')}</ol>`
       + (docs.length ? `<p class="cd-small"><span>出处：</span><span translate="no">${docs.map(([, name, url]) => link(url, name)).join(own(['，', ', ']))}</span></p>` : '')
-      + `<div class="cd-row"><a class="cd-btn" href="../clinic/index.html${D.PROGRAMS[p] ? `?prog=${p}` : ''}#c-${e.id}"><span>在计算诊所看全部改法</span> <i class="ico-ext ico-right" aria-hidden="true"></i></a>${found.length > 1 ? `<small>这份输出里还有 ${found.length - 1} 处别的问题</small>` : ''}</div>`;
+      + `<div class="cd-row"><a class="cd-btn" href="../clinic/index.html${D.PROGRAMS[p] ? `?prog=${encodeURIComponent(p)}` : ''}#c-${e.id}"><span>在计算诊所看全部改法</span> <i class="ico-ext ico-right" aria-hidden="true"></i></a>${found.length > 1 ? `<small>这份输出里还有 ${found.length - 1} 处别的问题</small>` : ''}</div>`;
     box.hidden = false;
   }
   /** 每一步的能量画成一条线：相对最后一步，kcal/mol（几何优化的收敛曲线）。少于 3 步不画。 */

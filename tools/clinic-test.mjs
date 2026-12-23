@@ -60,7 +60,7 @@ test('plain wording: British spelling in English, no arrow characters, no emoji'
   }
   for (const f of ['clinic-data.js', 'clinic-core.js', 'clinic.js', 'clinic.css', 'clinic-badge.js', 'clinic-badge.css', 'index.html']) {
     const t = read(`clinic/${f}`);
-    const shown = f.endsWith('.js') ? t.replace(/\/\*[\s\S]*?\*\//g, '').replace(/^\s*\/\/.*$/gm, '') : t.replace(/<!--[\s\S]*?-->|\/\*[\s\S]*?\*\//g, '');
+    const shown = f.endsWith('.js') ? t.replace(/\/\*[\s\S]*?\*\//g, '').replace(/^\s*\/\/.*$/gm, '') : t.split(/<!--[\s\S]*?-->|\/\*[\s\S]*?\*\//).join('');
     assert.doesNotMatch(shown, /[↗↘↙↖←↑↓]/, `${f}: use the icon`);
     if (f !== 'clinic-core.js') assert.doesNotMatch(shown, /→/, `${f}: use the icon`);
     assert.doesNotMatch(t, /\p{Extended_Pictographic}/u, `${f}: emoji`);

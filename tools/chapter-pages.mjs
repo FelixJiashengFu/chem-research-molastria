@@ -29,7 +29,7 @@ export const pretty = (html) => String(html ?? '').split(/(<math[\s\S]*?<\/math>
 export function text(html) {
   let s = simpleMath(html), was;
   do { was = s; s = s.replace(/<(sub|sup)>([^<]*)<\/\1>/g, (_, tag, x) => `${tag === 'sub' ? '_' : '^'}{${x}}`); } while (s !== was);
-  return plain(s.replace(/<[^>]+>/g, '').replace(/&(amp|lt|gt|quot|#39|nbsp);/g, (_, k) => ({ amp: '&', lt: '<', gt: '>', quot: '"', '#39': "'", nbsp: ' ' })[k]).replace(/\s+/g, ' ').trim());
+  return plain(s.split(/<[^>]+>/).join('').replace(/&(amp|lt|gt|quot|#39|nbsp);/g, (_, k) => ({ amp: '&', lt: '<', gt: '>', quot: '"', '#39': "'", nbsp: ' ' })[k]).replace(/\s+/g, ' ').trim());
 }
 // 一章里算进阅读时间的字，和 shared-reader.js 的 words() 一样：公式、代号、文献标记不算
 const UNREAD = new Set(['math', 'm', 'demo', 'demos', 'kind', 'st', 'level', 'cites', 'refs', 'site', 'id', 'n', 'num', 'part', 'title', 'summary', 'src']), HAN = /[一-鿿]/;

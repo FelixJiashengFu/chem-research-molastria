@@ -2,6 +2,7 @@
 .guide-toc{top:calc(var(--cr-layout-nav,76px) + 20px);max-height:calc(var(--cr-layout-height,100vh) - var(--cr-layout-nav,76px) - 40px)}
 .guide-toc button{min-height:44px}
 .guide-toc-toggle{display:none}
+.guide-article:empty{min-height:100vh} /* 章节载入之前先占住一屏：翻页按钮和页脚一开始就在屏幕外面，不会被推着走 */
 .skip-link{z-index:1000}
 .skip-link:focus{top:calc(var(--cr-nav-height,76px) + 8px)}
 /* 相关 MolAstria 工具导流条（位于正文与翻页之间） */

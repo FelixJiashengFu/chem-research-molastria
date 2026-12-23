@@ -211,7 +211,7 @@ test('the assistant answers a question about a topic of the site with links to i
     assert.match(here[0].sources[0], source);
     if (lang === 'en') assert.doesNotMatch(here.map((r) => r.title + r.excerpt + r.sources).join(), /[一-鿿]/);
     // [1] in the answer becomes a link to that chapter; an address that is not one of ours becomes none
-    assert.match(ai.markdown('See [1].', refs), new RegExp(`href="https://site\\.test/${href.replace(/[.#]/g, '\\$&')}" target="_blank"`));
+    assert.match(ai.markdown('See [1].', refs), new RegExp(`href="https://site\\.test/${href.replace(/[\\^$.*+?()[\]{}|/#]/g, '\\$&')}" target="_blank"`));
     assert.match(ai.markdown('[1]', [{ title: 'x', page: 'javascript:alert(1)' }]), /href="#"/);
     await ai.retrieve(q, 12, { site: q });
     assert.equal(loaded.length, 4, 'and only once');

@@ -1104,7 +1104,7 @@
         const fr = r.frequencies_cm1 || [];
         const specGroup = window.MolAstriaWidgets?.radioGroupHTML
           ? window.MolAstriaWidgets.radioGroupHTML({
-            name: `spec-${r.__i}`,
+            name: `spec-${Number(r.__i) || 0}`,
             legend: ['光谱类型', 'Spectrum type'],
             legendHidden: true,
             inline: true,
@@ -1114,7 +1114,7 @@
               { value: 'raman', label: ['拉曼', 'Raman'], attrs: { 'data-act': 'spec' } },
             ],
           })
-          : `<fieldset class="mw-radiogroup mw-radiogroup-inline md-spec-group"><legend class="sr-only">光谱类型</legend><label><input type="radio" name="spec-${r.__i}" value="ir" checked data-act="spec"> 红外</label><label><input type="radio" name="spec-${r.__i}" value="raman" data-act="spec"> 拉曼</label></fieldset>`;
+          : `<fieldset class="mw-radiogroup mw-radiogroup-inline md-spec-group"><legend class="sr-only">光谱类型</legend><label><input type="radio" name="spec-${Number(r.__i) || 0}" value="ir" checked data-act="spec"> 红外</label><label><input type="radio" name="spec-${Number(r.__i) || 0}" value="raman" data-act="spec"> 拉曼</label></fieldset>`;
         html = `${warnImag(r.n_imag)}<div class="md-spec-ctl">${specGroup}<label>展宽（半峰宽）<input type="range" min="2" max="100" value="20" data-act="spec"><span class="md-fwhm">20</span> cm⁻¹</label></div><div class="md-spec">${spectrum(r, 'ir', 20)}</div>`
           + `<details><summary>振动模式（${fr.length} 个）</summary>${table(['波数（cm⁻¹）', '红外强度（km/mol）', '拉曼活性（Å⁴/amu）'], fr.map((x, i) => `<tr>${td(x, 1, true)}${td(r.ir_intensity_km_mol?.[i], 2)}${td(r.raman_activity_a4_amu?.[i], 2)}</tr>`))}</details>`
           + `<p class="muted small">振动模式来自 ${esc(MODELS[r.geometry_model]?.name || r.geometry_model || 'MACE-OFF23 medium')}；谱线按洛伦兹线型展宽，强度归一化到最高峰。</p>`;

@@ -17,7 +17,7 @@ const DIR = fileURLToPath(new URL('../public/review/points/', import.meta.url));
 const clean = (html) => pretty(html).replace(/\s*<span class="chm-cites">[\s\S]*?<\/span>/g, '').replace(/<annotation\b[\s\S]*?<\/annotation>/g, '').replace(/<\/?a\b[^>]*>/g, '').replace(/\s+/g, ' ').trim();
 
 /** 编号只看标题里的字，和公式怎么排、有没有链接都没关系。 */
-const keyOf = (html) => hash(html.replace(/<annotation\b[\s\S]*?<\/annotation>/g, '').replace(/<[^>]+>|\s+/g, ''));
+const keyOf = (html) => hash(html.split(/<annotation\b[\s\S]*?<\/annotation>|<[^>]+>|\s+/).join(''));
 
 export function build() {
   const files = {};

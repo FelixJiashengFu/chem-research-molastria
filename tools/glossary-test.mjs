@@ -42,7 +42,7 @@ const { default: test } = await import('node:test');
 const { default: assert } = await import('node:assert/strict');
 
 /** 显示宽度：汉字和中文标点算 1，其余算半个。 */
-const width = (s) => [...s].reduce((a, c) => a + (/[⺀-鿿＀-￯、-〿“”‘’—…]/.test(c) ? 1 : 0.5), 0);
+const width = (s) => [...s].reduce((a, c) => a + (/[⺀-鿿＀-￯“”‘’—…]/.test(c) ? 1 : 0.5), 0);
 const words = (s) => s.split(/\s+/).filter(Boolean).length;
 const ids = (hits) => hits.map((h) => h.id);
 const zh = (page = '') => C.matcher(ix, false, page), en = (page = '') => C.matcher(ix, true, page);

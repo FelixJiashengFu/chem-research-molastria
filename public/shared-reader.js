@@ -481,7 +481,7 @@
 
   // ── 一章的结尾：这一章的题、接下来做什么；最后一章另有收尾 ─────────────────────────────
   const all = (p) => $$(`#${p}-select option`), read = (p) => $$(p === 'aim' ? '.aim-card.is-seen' : '.chm-ch.is-seen').map((a) => a.dataset.open);
-  const inside = (p, o) => { const a = h('a', '', o.textContent); a.href = p === 'aim' ? `#${/^\d/.test(o.value) ? 't' : 'a'}-${o.value}` : `#c-${o.value}`; a.dataset.open = o.value; return a; };
+  const inside = (p, o) => { const a = h('a', '', o.textContent); a.href = `#${p !== 'aim' ? 'c' : /^\d/.test(o.value) ? 't' : 'a'}-${encodeURIComponent(o.value)}`; a.dataset.open = o.value; return a; };
   const cards = (keys) => h('ul', 'rd-next', ...keys.map((k) => { const { href, name, sec } = place(k), a = h('a', '', h('span', '', h('b', '', name), sec ? h('small', '', sec) : ''), arrow()); a.href = href; return h('li', '', a); }));
   /** 读完最后一章去哪里：手写的表；化学学科馆用页面下方“下一个展馆”那个按钮。 */
   function onward() {
@@ -605,7 +605,8 @@
       const name = label(x)?.cloneNode(true);
       if (!name) return '';
       $$('.fm-glyph, .fm-side-p', name).forEach((n) => n.remove());
-      const a = h('a', back ? 'button' : 'button primary', ...(back ? [arrow('left'), ' '] : []), name.textContent.trim().replace(/^(\d+)(?=\D)(?![.])/, '$1 · '), ...(back ? [] : [' ', arrow()]));
+      const a = h('a', back ? 'button' : 'button primary'), say = name.textContent.trim().replace(/^(\d+)(?=\D)(?![.])/, '$1 · ');
+      if (back) a.append(arrow('left'), ' ', say); else a.append(say, ' ', arrow());
       a.href = `#${x.id}`; a.dataset[fm ? 'open' : 'tab'] = x.id.slice(2);
       return a;
     };

@@ -54,7 +54,7 @@ const en = (v) => plain(pick(v, 1));
 export function clip(text, n) {
   let w = 0, cut = 0;
   for (let i = 0; i < text.length; i++) {
-    w += /[⺀-鿿豈-﫿︰-﹏＀-｠]/.test(text[i]) ? 2 : 1;
+    w += /[⺀-鿿\uf900-\ufaff︰-﹏＀-｠]/.test(text[i]) ? 2 : 1;
     if (w > n) {
       const head = text.slice(0, i);
       const stop = Math.max(head.lastIndexOf('。'), head.lastIndexOf('；'), head.lastIndexOf('，'), head.lastIndexOf('. '), head.lastIndexOf(', '), head.lastIndexOf('; '));

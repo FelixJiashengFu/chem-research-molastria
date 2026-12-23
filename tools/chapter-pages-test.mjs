@@ -102,7 +102,7 @@ test('every link opens: chapters, references, demos and other sections', () => {
   }
   assert.ok(demoLinks > 500, `${demoLinks} links to demos`);
   // 互动版的链接就是这一章
-  for (const p of PAGES.values()) assert.match(p.body, new RegExp(`class="ct-btn is-main" href="(\\.\\./)+${p.b.page.replace(/[/.]/g, '\\$&')}(\\?lang=en)?#c-${p.c.id}"`), p.path);
+  for (const p of PAGES.values()) assert.match(p.body, new RegExp(`class="ct-btn is-main" href="(\\.\\./)+${p.b.page.replace(/[\\^$.*+?()[\]{}|/#]/g, '\\$&')}(\\?lang=en)?#c-${p.c.id}"`), p.path);
 });
 
 test('the section pages show their title, introduction and all chapters before any script runs, in both languages', () => {
