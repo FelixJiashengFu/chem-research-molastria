@@ -949,7 +949,7 @@
     const ctop = Math.max(...curve.map((p) => p[1])) || 1;
     return plot({ series: [{ pts: curve.map(([x, y]) => [x, y / ctop]) }], sticks: pairs.map(([x, a]) => [x, a / top]), xlabel: '波数（cm⁻¹）', ylabel: kind === 'raman' ? '拉曼活性（相对）' : '红外强度（相对）', xrev: true });
   }
-  const warnImag = (n) => (n > 0 ? `<p class="md-warn">有 ${n} 个虚频（表里是负数）：这个结构不是能量极小点，可能是过渡态或没有优化好，热化学数值不可靠。</p>` : '');
+  const warnImag = (n) => (n > 0 ? `<p class="md-warn">有 ${esc(n)} 个虚频（表里是负数）：这个结构不是能量极小点，可能是过渡态或没有优化好，热化学数值不可靠。</p>` : '');
 
   /** What an xtb single point prints besides the energy (server.py adds it to sp and opt): gap, orbitals, dipole, charges. */
   function xtbView(x, c) {
@@ -1000,7 +1000,7 @@
     } else html += '<p class="muted small">没有做 IRC，只给出过渡态和频率。</p>';
     if (bd.length) html += plot({ series: [{ pts: bd, dots: true }], xlabel: 'NEB 图像（0 是反应物）', ylabel: '相对反应物的能量（kcal/mol）', h: 200 })
       + `<p class="muted small">NEB ${esc(r.neb.neb_steps)} 步${r.neb.neb_converged ? '' : '（没收敛）'}，爬坡图像 NEB ${esc(r.neb.ci_steps)} 步${r.neb.ci_converged ? '' : '（没收敛）'}；第 ${esc(r.neb.highest_image)} 个图像最高，交给 Sella 精修。</p>`;
-    html += `<p class="small muted">振动频率（cm⁻¹，共 ${fr.length} 个）：</p><div class="md-freqs">${fr.map((v) => `<span class="${v < 0 ? 'neg' : ''}">${f(v, 1)}</span>`).join('')}</div>`
+    html += `<p class="small muted">振动频率（cm⁻¹，共 ${Number(fr.length)} 个）：</p><div class="md-freqs">${fr.map((v) => `<span class="${v < 0 ? 'neg' : ''}">${f(v, 1)}</span>`).join('')}</div>`
       + `<div class="btns md-ts-anim">${r.path_xyz ? '<button type="button" class="button small" data-act="ts-anim" data-what="path" aria-pressed="false">播放反应路径</button>' : ''}${r.imag_mode && r.imag_cm1 < 0 ? '<button type="button" class="button small" data-act="ts-anim" data-what="mode" aria-pressed="false">播放虚频振动</button>' : ''}<button type="button" class="button small" data-act="ts-xyz">下载过渡态（.xyz）</button>${r.irc ? '<button type="button" class="button small" data-act="ts-ends">下载两端的极小点（.xyz）</button>' : ''}</div>`
       + `<p class="muted small">${esc(r.method || '')}。Sella（LGPL-3.0）作为库调用；论文里请引用 Hermes et al., J. Chem. Theory Comput. 2022（Sella）和所用的模型。</p>`;
     return { html, csv: TS.csv(r), xyz: r.path_xyz || r.ts_xyz || '', modeXyz: TS.modeFrames(r.ts_xyz, r.imag_mode) };
@@ -1024,7 +1024,7 @@
       case 'freq': {
         const t = r.thermo || {}, fr = r.frequencies_cm1 || [];
         html = `<p>优化后的能量 <b>${e4} eV</b>（优化 ${esc(r.steps ?? '?')} 步）${r.linear ? '，线性分子' : ''}。</p>${warnImag(r.n_imag)}`
-          + `<p class="small muted">振动频率（cm⁻¹，共 ${fr.length} 个）：</p><div class="md-freqs">${fr.map((v) => `<span class="${v < 0 ? 'neg' : ''}">${f(v, 1)}</span>`).join('')}</div>`
+          + `<p class="small muted">振动频率（cm⁻¹，共 ${Number(fr.length)} 个）：</p><div class="md-freqs">${fr.map((v) => `<span class="${v < 0 ? 'neg' : ''}">${f(v, 1)}</span>`).join('')}</div>`
           + table([`热化学（${f(t.temperature_k, 2)} K）`, 'eV', 'kcal/mol'], [['零点能 ZPE', r.zpe_ev], ['焓校正 H_corr', t.h_corr_ev], ['吉布斯自由能校正 G_corr', t.g_corr_ev], ['焓 H', t.h_ev], ['吉布斯自由能 G', t.g_ev]].map(([n, v]) => `<tr><td>${n}</td>${td(v, 4)}${td(v * KCAL, 2)}</tr>`).concat([`<tr><td>熵 S</td><td class="n">${f(t.s_ev_k * 1e3, 4)} meV/K</td><td class="n">${f(t.s_ev_k * KCAL * 1e3, 2)} cal/(mol·K)</td></tr>`]));
         c(['mode', 'frequency_cm1'], fr.map((v, i) => [i + 1, v]));
         c(['quantity', 'value'], [['energy_ev', r.energy_ev], ['zpe_ev', r.zpe_ev], ['temperature_k', t.temperature_k], ['h_corr_ev', t.h_corr_ev], ['s_ev_k', t.s_ev_k], ['g_corr_ev', t.g_corr_ev], ['h_ev', t.h_ev], ['g_ev', t.g_ev], ['n_imag', r.n_imag]]);
@@ -1040,7 +1040,7 @@
       }
       case 'scan': {
         const pts = r.points || [];
-        html = `<p>二面角 ${esc((r.atoms || []).join('-'))}，${pts.length} 个点；最高相对能量 <b>${f(Math.max(...pts.map((x) => x.rel_kcal)), 2)} kcal/mol</b>。${pts.some((x) => x.converged === false) ? '红点是没有收敛的点。' : ''}</p>`
+        html = `<p>二面角 ${esc((r.atoms || []).join('-'))}，${Number(pts.length)} 个点；最高相对能量 <b>${f(Math.max(...pts.map((x) => x.rel_kcal)), 2)} kcal/mol</b>。${pts.some((x) => x.converged === false) ? '红点是没有收敛的点。' : ''}</p>`
           + plot({ series: [{ pts: pts.map((x) => [x.angle_deg, x.rel_kcal]), dots: true, off: pts.map((x) => x.converged === false) }], xlabel: '二面角（°）', ylabel: '相对能量（kcal/mol）' });
         c(['angle_deg', 'energy_ev', 'rel_kcal', 'converged'], pts.map((x) => [x.angle_deg, x.energy_ev, x.rel_kcal, x.converged]));
         break;
@@ -1093,7 +1093,7 @@
       case 'polar': {
         const t = r.polarizability_tensor_a3 || [], v = r.dipole_vector || [], w = Array.isArray(r.weights) ? r.weights : [];
         const nc = Number(r.conformers) || w.length; // server.py: conformers is how many were averaged, weights their Boltzmann weights
-        html = `<p>偶极矩 <b>${f(r.dipole_debye, 2)} D</b>${v.length ? `（分量 ${v.map((x) => f(x, 2)).join(' / ')} D）` : ''}，各向同性极化率 <b>${f(r.polarizability_a3, 2)} Å³</b>${nc ? `，按 ${nc} 个构象的 Boltzmann 权重平均。` : '。'}</p>`
+        html = `<p>偶极矩 <b>${f(r.dipole_debye, 2)} D</b>${v.length ? `（分量 ${v.map((x) => f(x, 2)).join(' / ')} D）` : ''}，各向同性极化率 <b>${f(r.polarizability_a3, 2)} Å³</b>${nc ? `，按 ${esc(nc)} 个构象的 Boltzmann 权重平均。` : '。'}</p>`
           + (t.length ? table(['α（Å³）', 'x', 'y', 'z'], ['x', 'y', 'z'].map((a, i) => `<tr><th>${a}</th>${[0, 1, 2].map((k) => td(t[i]?.[k], 2)).join('')}</tr>`)) : '')
           + (w.length ? `<details><summary>各构象的权重</summary>${table(['构象', '权重'], w.map((x, i) => `<tr><td>${i + 1}</td><td class="n">${f(x * 100, 1)}%</td></tr>`))}</details>` : '')
           + `<p class="muted small">结构用 ${esc(MODELS[r.geometry_model]?.name || r.geometry_model || 'MACE-OFF23 medium')} 优化，偶极矩和极化率由 MACE-MDP 预测。</p>`;
@@ -1116,7 +1116,7 @@
           })
           : `<fieldset class="mw-radiogroup mw-radiogroup-inline md-spec-group"><legend class="sr-only">光谱类型</legend><label><input type="radio" name="spec-${Number(r.__i) || 0}" value="ir" checked data-act="spec"> 红外</label><label><input type="radio" name="spec-${Number(r.__i) || 0}" value="raman" data-act="spec"> 拉曼</label></fieldset>`;
         html = `${warnImag(r.n_imag)}<div class="md-spec-ctl">${specGroup}<label>展宽（半峰宽）<input type="range" min="2" max="100" value="20" data-act="spec"><span class="md-fwhm">20</span> cm⁻¹</label></div><div class="md-spec">${spectrum(r, 'ir', 20)}</div>`
-          + `<details><summary>振动模式（${fr.length} 个）</summary>${table(['波数（cm⁻¹）', '红外强度（km/mol）', '拉曼活性（Å⁴/amu）'], fr.map((x, i) => `<tr>${td(x, 1, true)}${td(r.ir_intensity_km_mol?.[i], 2)}${td(r.raman_activity_a4_amu?.[i], 2)}</tr>`))}</details>`
+          + `<details><summary>振动模式（${Number(fr.length)} 个）</summary>${table(['波数（cm⁻¹）', '红外强度（km/mol）', '拉曼活性（Å⁴/amu）'], fr.map((x, i) => `<tr>${td(x, 1, true)}${td(r.ir_intensity_km_mol?.[i], 2)}${td(r.raman_activity_a4_amu?.[i], 2)}</tr>`))}</details>`
           + `<p class="muted small">振动模式来自 ${esc(MODELS[r.geometry_model]?.name || r.geometry_model || 'MACE-OFF23 medium')}；谱线按洛伦兹线型展宽，强度归一化到最高峰。</p>`;
         c(['frequency_cm1', 'ir_intensity_km_mol', 'raman_activity_a4_amu'], fr.map((x, i) => [x, r.ir_intensity_km_mol?.[i], r.raman_activity_a4_amu?.[i]]));
         break;
