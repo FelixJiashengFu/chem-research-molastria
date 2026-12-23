@@ -33,7 +33,7 @@ export default {
      r`The second change is in sampling itself. The Boltzmann generators of Noé and co-workers (2019) use an invertible neural network to transform a simple Gaussian into an approximation of $e^{-U/kT}$ and correct it to the exact Boltzmann distribution by reweighting [@noe2019]; they produce independent samples in one shot instead of walking slowly along a trajectory. Follow-up work with diffusion models and flow matching pushes this route towards larger molecules. Whether such methods can replace molecular dynamics for truly large systems is still undecided.`],
   ],
   points: [
-    [['σ/√n 太乐观', 'σ/√n is too optimistic'], ['相关数据的有效样本数是 n/(2τ_int)。', 'The effective sample size of correlated data is n/(2τ_int).'], 'proved'],
+    [['σ/√n 太乐观', 'σ/√n is too optimistic'], ['相关数据的有效样本数是 $n/(2\\tau_{\\text{int}})$。', 'The effective sample size of correlated data is $n/(2\\tau_{\\text{int}})$.'], 'proved'],
     [['分块分析找平台', 'Block analysis looks for a plateau'], ['平台就是诚实的误差；没有平台说明模拟太短。', 'The plateau is the honest error; no plateau means the run is too short.'], 'tested'],
     [['平衡期要扔掉', 'Discard the equilibration period'], ['自动选截断点使有效样本数最大。', 'Choose the cut-off automatically to maximise the effective sample size.'], 'tested'],
     [['机器学习势：接近 DFT 的力', 'Machine-learned potentials: forces near DFT'], ['快几个数量级；外推要监控。', 'Orders of magnitude faster; extrapolation must be monitored.'], 'frontier'],

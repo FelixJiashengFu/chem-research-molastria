@@ -11,7 +11,7 @@ flowchart TB
   V -->|桌面版更新| R["GitHub Releases"]
   V -->|访客自己的 key| AI["DeepSeek / Meta Muse / 其他兼容服务商（论文工坊、逐步解谱讲解也直接问）"]
   V -->|预印本雷达| CR["Crossref · DataCite · arXiv"]
-  V -->|按需载入：实验室、Meta 页、查看器、绘制器、复习卡片、代码台、公式题、小宠物、AI 助手、化学机器学习| JS["jsDelivr（RDKit.js、3Dmol.js、Kekule.js、ts-fsrs、Pyodide、OpenChemLib、MathLive、Compute Engine、Mol*、three.js、pdf.js、Chemiscope）"]
+  V -->|按需载入：实验室、Meta 页、查看器、绘制器、复习卡片、代码台、公式题、小宠物、AI 助手、化学机器学习、从一个分子开始| JS["jsDelivr，备用 unpkg（RDKit.js、3Dmol.js、Kekule.js、ts-fsrs、Pyodide、OpenChemLib、MathLive、Compute Engine、Mol*、three.js、pdf.js、Chemiscope）"]
   V -->|结构馆、3D 查看器| PDB["RCSB PDB（files.rcsb.org）"]
   V -->|Meta 页：fairchem 版本| GH["GitHub API · Hugging Face API"]
   W --> D1["Cloudflare D1"]
@@ -28,8 +28,11 @@ flowchart TB
 ```
 
 - **网站**是静态文件：搜索、关系网、讲解、实验室、Meta 页、雷达、量子化学计算都在访客浏览器里运行。关系网的实体与连线在打开页面时由目录快照现算（`hub/net-engine.js`，约 0.1–0.3 秒）；术语表认不出的查询记在访客浏览器的 `molastria-net-misses`（`hub/net-misses.js`），访客可以复制出来或提交 GitHub Issue；第一次记下一个词时还把这个词匿名报给账号服务一次（`POST /net/miss`，表 `net_misses` 只存词和次数，不存 IP 和账号；访客可以关掉），站长在账号页看全站排行。Meta 页的识图把图片直接发给 Meta（访客自己的 Muse key），UMA 只生成脚本，在访客自己的机器上运行。几个较大的第三方库（RDKit.js、3Dmol.js、Kekule.js、ts-fsrs、Pyodide、OpenChemLib、MathLive 和 Compute Engine、Mol*、three.js、pdf.js、Chemiscope）不进仓库，第一次用到时从 jsDelivr 按固定版本载入，载不到时页面照常能用；复习卡片的进度只存在浏览器的 `molastria-review`，研习台的 `molastria-learn` 它只读不写。
-- **账号服务**只有一个 Worker，负责登录、查订阅、计次数、转发托管 AI，并按时生成和发送每周精选；还把 `/uma/*` 经 Cloudflare Tunnel 转给站长电脑上的在线模型服务（28 项在线模型：16 个机器学习势，即 UMA、OMol25 的 eSEN / AllScAIP、MACE、ANI-2x、AIMNet2，加上 xTB 的四种方法、OpenMM、quacc、phonopy、MolNexTR、DECIMER 和 DBCata；决定谁能用哪个、限次、地区限制、共享暗号）。同一个队列也开给程序：`/v1/*` 用账号页生成的 API key（D1 的 `api_keys` 表只存哈希），不查来源网站，次数算在 key 的主人头上，MACE 系列不提供。
+- **账号服务**只有一个 Worker，负责登录、查订阅、计次数、转发托管 AI，并按时生成和发送每周精选；还把 `/uma/*` 经 Cloudflare Tunnel 转给站长电脑上的在线模型服务（31 项模型与工具：15 个机器学习势和 1 个性质模型，即 UMA、OMol25 的 eSEN / AllScAIP、MACE、ANI-2x、AIMNet2，加上 xTB 的四种方法、材料计算用的 CHGNet、MACE-MP 和 EMT、OpenMM、quacc、phonopy、MolNexTR、DECIMER 和 DBCata；决定谁能用哪个、限次、地区限制、共享暗号）。同一个队列也开给程序：`/v1/*` 用账号页生成的 API key（D1 的 `api_keys` 表只存哈希），不查来源网站，次数算在 key 的主人头上，MACE 系列不提供。
 - **桌面版**（Tauri）内置同一套网页，多了检查更新和“在本机运行 UMA”：`desktop/src-tauri/src/uma.rs` 找到访客的 Python，用编译进应用的 `uma/runner.py` 计算；页面只传经过校验的参数（SMILES、任务、模型等），日志靠轮询 `uma_poll` 取回。
+- **全站搜索**在浏览器里跑：`tools/build-site-index.mjs` 从各栏目的数据文件抽出每一章、每个演示、每件工具，写成中英两份索引（`search/site-index-*.js`，各约 200 KB 压缩后），访客第一次搜的时候才下载；查找是纯函数（`search/site-search.js`），搜的词不离开浏览器。首页的“联网搜索”是另一回事，会把词发给 OpenAlex 等几家（见下表）。
+- **读过的章**：每个讲解栏目各存一份进度，`start/start-core.js` 再合成一份 `molastria-read`，给“接着读”和云同步用；路线走到哪一步存 `molastria-start`。
+- **从一个分子开始**（`/molecule/`）：名字先查站内核对过的名单，没有再由访客的浏览器直接问 PubChem 和 Wikidata，不经过账号服务。**计算诊所**（`/clinic/`）只在浏览器里读贴进来的输出，不上传、不保存。
 - **研习台**（`/learn/`）也完全在浏览器里：页面直接调用访客选的 AI（自己的 key 发往 DeepSeek / Muse / OpenAI 兼容服务，或经账号服务的托管额度），模型只回 JSON，校验后由页面自己画；会话、知识图和改过的提示词只存在 `localStorage`，不经过账号服务。作为依据的栏目数据文件（如 `quantum/physics/qp-data.js`）用到时才加载。
 - **讨论室**（`/chat/`）是全站唯一把访客写的内容公开存到服务器上的地方：浏览器开一条 WebSocket 到账号服务的 `/chat/ws`（登录令牌放在子协议里，没登录也能连上看），Worker 在 D1 里认出是谁、把邮箱对成随机代号（表 `chat_users`），再把连接交给 Durable Object `ChatHub`（`deploy/chat.js`，全站一个实例）。房间、消息、昵称、举报、禁言都存在它自己的 SQLite 里，那里没有邮箱和 IP；没人说话时它休眠。首页的卡片只读 `GET /chat/summary`（缓存 30 秒），不开连接。只有文字，页面只用 textContent 画别人写的内容。
 - 网站不接触卡号；AI 对话内容不保存。
@@ -165,7 +168,7 @@ sequenceDiagram
 | Resend | 验证码和每周精选邮件 | 免费：每天 100 封、每月 3000 封；超出后 Pro US$20/月 |
 | GitHub Pages | 网站 | 免费：1 GB，带宽软上限 100 GB/月 |
 | GitHub Actions、Releases | 构建、发布 | 公开仓库免费 |
-| Crossref、DataCite、arXiv、jsDelivr、RCSB PDB、OpenAlex、Wikipedia、PubChem、GitHub API、Hugging Face API、PyPI、OSV、Software Heritage、Semantic Scholar、Open Library | 数据和 CDN（后面这些由访客的浏览器直接问：联网搜索、书架、论文工坊、代码台的软件体检和化学信息学、文献抽取） | 免费 |
+| Crossref、DataCite、arXiv、jsDelivr（备用 unpkg，见 `viewer/cdn-load.js`）、RCSB PDB、OpenAlex、Wikipedia、Wikidata、PubChem、GitHub API、Hugging Face API、PyPI、OSV、Software Heritage、Semantic Scholar、Open Library | 数据和 CDN（后面这些由访客的浏览器直接问：联网搜索、从一个分子开始、书架、论文工坊、代码台的软件体检和化学信息学、文献抽取） | 免费 |
 | Google Cloud（OAuth 客户端） | 用 Google 登录（`/auth/google/*`） | 免费 |
 | Cloudflare Tunnel | 把站长电脑上的在线模型服务（`tools/uma-server`）接到账号服务，不开入站端口 | 免费 |
 | Google Cloud（站长自己的 L4 虚拟机） | AI 实验室的批量 UMA / MACE-OFF23 计算，不对外服务（`tools/cloud/`） | 按开机时长计费，算完自动关机，最长 2 小时 |

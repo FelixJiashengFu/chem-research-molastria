@@ -40,6 +40,42 @@ node tools/e2e/live.mjs
 
 `live.mjs` 也核对线上的 `manifest.webmanifest`、图标、`sw.js`（版本号必须已由 CI 写入，不是 `'dev'`）和 `offline.html`。
 
+## 加一个栏目，要改哪些地方
+
+章节型的栏目（十八个栏目共用一套写法）照最近的一个抄：内容在 `tools/<栏目>/`，生成的 `*-zh.js` / `*-en.js`、阅读器、模型和演示在 `public/<栏目>/`。内容写好以后，按这张单子接到站里，漏掉哪一条，对应的测试会报：
+
+| 改哪里 | 写什么 | 哪个测试管 |
+| --- | --- | --- |
+| `public/shared-nav.js` 的 `GROUPS` | 一行：id、地址、中英名字、中英一句说明（一行左右，别写长）、是不是新的 | `shared-nav-budget-test`（88,000 字节上限） |
+| `public/nav/nav-panels.js` 的 `KEYWORDS` | 大家会搜的词，中英都写 | 菜单的浏览器检查 |
+| `tools/build-site-index.mjs` 的 `BOOKS` | 目录、文件前缀、栏目 id、中英名字 | `site-search-test`；再在它的 `ASK` 里写一条真实的问法 |
+| `public/start/start-core.js` 的 `SEEN` | 页面目录 → 存读过的章的键（“接着读”、章节的文字版、复习卡片都靠它） | `start-test`、`chapter-pages-test` |
+| `public/sync/sync-core.js` 里 `molastria-read` 那条的 `pages` | 加上它的目录，别的设备有新进度时这一页才会提示刷新 | `sync-test` |
+| `tools/build-seo.ts` | `injectHead` 一条、`urls` 一条 | 各栏目自己的测试 |
+| `public/<栏目>/index.html` | 依次载入 `../start/start-core.js`、`../shared-reader.js`、阅读器，最后是 `../glossary/gloss.js`，`../shared-reader.css` 排在它自己的样式后面（照旁边的栏目）；再在 `public/shared-reader.js` 的 `NEXT`、`AFTER` 里写每一章读完去哪、整栏读完去哪，有常用读法的写 `ROUTES` | `shared-reader-test` |
+| `public/updates/updates-data.js` 和 `UPDATES_LATEST` | 最近更新的一条 | `updates-test` |
+| `.github/workflows/pages.yml` | 跑它的测试 | — |
+| `tools/e2e/run.mjs` | 一条浏览器检查 | — |
+| `CLAUDE.md`、`README.md`、`docs/ROADMAP.md` | 目录、命令、不要手改的生成文件、一行更新 | — |
+
+最后重新生成几样由内容算出来的东西（发布时 CI 也会跑）：
+
+```bash
+node tools/build-site-index.mjs   # 全站搜索的索引
+node tools/build-start.mjs        # 学习路线的标题和时间、“接着读”的章节目录
+node tools/build-review.mjs       # 复习卡片的“读过的要点”
+node tools/build-home.mjs         # 首页的章节数、演示数、“这个月新增”
+```
+
+## 全站搜索、学习路线、计算诊所、名词解释：怎么加一条
+
+- **搜不到、搜错了：** 先跑 `node --test tools/site-search-test.mjs`。章节和演示的标题、小标题、加粗的词自动进索引；大家的叫法和标题不一样时，工具在 `tools/site-index/tools.mjs` 里加关键词（整句的叫法前面不用写 `=`，两个字的词想当整条对上才写），核磁一类手写数据的章节写在 `tools/build-site-index.mjs` 的 `CHAPTER_SAY`，分析方法写在 `SAY`。然后把那个问法写进测试的 `ASK`，以后不会再退回去。
+- **加一条学习路线：** 在 `tools/start/paths.mjs` 里写地址和“为什么走这一步”，五到八步，至少有一步能动手。标题、栏目名和时间从真正的章节里取，不用写。跑 `node tools/build-start.mjs`。
+- **给计算诊所加一条报错：** `public/clinic/clinic-data.js`，照旁边的写：在哪些程序里、报错原文、出了什么事、先改哪里、怎样知道修好了、不要做什么，出处写进 `DOCS`（官方手册，写核对日期）。`node --test tools/clinic-test.mjs` 会拿真实输出再过一遍，保证正常的输出不误报。
+- **升级 3Dmol.js、Mol\*、three.js、Kekule.js 或 OpenChemLib：** `public/viewer/cdn-load.js` 的 SHA384 表要一起改，命令写在那个文件里；换备用站还要改 `desktop/src-tauri/tauri.conf.json` 的内容策略。
+- **加一个名词：** `public/glossary/glossary-data.js`，中英各一句话，缩写写全称，指到讲它的那一章。改完跑 `node tools/build-gloss.mjs` 和 `node --test tools/glossary-test.mjs`。
+- **加一个常见分子：** `public/molecule/common-names.js`；`node --test tools/molecule-test.mjs` 用 OpenChemLib 核对分子式和 CAS 校验位，`node tools/molecule-names-check.mjs` 联网和 PubChem 对。
+
 ## 更新 chemdb-agent 下载包
 
 在 agent/chemdb-agent 目录使用 Python 3.11–3.13 和 uv 0.13.13，执行下面的离线回归和依赖审计。
@@ -72,7 +108,7 @@ node tools/e2e/live.mjs
 
 **本地测 PWA：** localhost 不注册 sw.js，本地预览也没有 PWA 头部标签。测试步骤：
 
-1. 把 `public/`、`tools/build-seo.ts`、`tools/serve.ts`、`site.config.json` 复制到仓库外的目录（保持同样的相对结构）。
+1. 把 `public/`、`site.config.json`、`i18n/en.json`、`tools/build-seo.ts`、`tools/i18n-sections.mjs`、`tools/chapter-pages.mjs`、`tools/build-site-index.mjs`、`tools/site-index/`、`tools/serve.ts`、`tools/e2e/test-listener.ts` 复制到仓库外的目录（保持同样的相对结构）。在这个副本里也能看到章节的文字版（`/read/`）。
 2. 在副本里运行 `deno run --allow-read --allow-write <副本>/tools/build-seo.ts`。
 3. 用 `deno run --allow-net --allow-read <副本>/tools/serve.ts 8851` 起服务。
 4. 启动 Chrome，加参数 `--host-resolver-rules="MAP molastria.test 127.0.0.1" --unsafely-treat-insecure-origin-as-secure=http://molastria.test:8851`，打开 `http://molastria.test:8851/`。

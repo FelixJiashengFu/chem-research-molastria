@@ -143,6 +143,8 @@ async function bundlePage(file: string) {
   // Inline optional assets for disk use before their callers run.
   if (file === "index.html") {
     html = html.replace('<script src="app.js" defer>', '<script src="websearch/web-core.js" defer></script><script src="websearch/web.js" defer></script><script src="app.js" defer>');
+    // home-hero.js fetches the page curl after the page is quiet; here it has to be in the file already.
+    html = html.replace('<script src="home-hero.js" defer>', '<script src="home-curl-models.js" defer></script><script src="home-curl.js" defer></script><script src="home-hero.js" defer>');
   }
   const panelStyles = await style("nav/nav-panels.css");
   html = html.replace("</head>", () => panelStyles + "</head>");

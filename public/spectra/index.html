@@ -25,6 +25,7 @@
   <script src="sp-plot.js" defer></script>
   <script src="sp-figs.js" defer></script>
   <script src="spectra.js" defer></script>
+  <script src="../glossary/gloss.js" defer></script>
 </head>
 <body data-section="spectra" class="js-render">
 <a class="skip" href="#sp-methods">跳到方法目录</a>
@@ -55,7 +56,7 @@
     <h2 id="sp-methods-h">方法目录</h2>
     <p class="muted">十一个家族，91 种方法。每种方法都讲原理、坐标轴、能回答什么问题、样品要求、关键数字、读谱步骤和常见的坑，并配有谱图。标“常用”的 33 种是多数实验室天天在用的。</p>
     <div class="sp-find" role="search" aria-label="筛选方法">
-      <label class="sp-find-q">搜索方法<input type="search" id="sp-q" placeholder="例如 红外、GC-MS、XPS、手性" autocomplete="off" spellcheck="false"></label>
+      <label class="sp-find-q">搜索方法<input type="search" id="sp-q" placeholder="例如 红外、氢谱、XPS，或者一个峰：1715、7.26" autocomplete="off" spellcheck="false"></label>
       <div class="sp-fams" id="sp-fams" role="group" aria-label="按家族筛选"></div>
     </div>
     <div class="sp-count-bar">
@@ -63,6 +64,7 @@
       <div class="sp-cross-fam" id="sp-cross-fam" hidden translate="no"></div>
     </div>
     <div class="sp-workbench" id="sp-workbench">
+      <div class="sp-peaks" id="sp-peaks" translate="no" hidden></div>
       <div class="sp-grid" id="sp-grid"></div>
       <section class="fs-reader sp-reader-pane" id="sp-reader" aria-labelledby="sp-reader-h" tabindex="-1">
         <div class="sp-reader-bar">

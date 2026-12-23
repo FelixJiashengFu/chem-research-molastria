@@ -14,6 +14,21 @@
   var drawer = document.getElementById('pt-drawer');
   if (!bar || !summary || !frame || !drawer) return;
 
+  // With site storage switched off in the browser, touching localStorage throws. Keep the choices for this page only,
+  // so the page still draws; the simulator reads the presets from storage, so the summary says they cannot reach it.
+  var blocked = false;
+  var store = (function () {
+    try { localStorage.getItem('molastria-motion'); return localStorage; } catch (_) {
+      var mem = new Map();
+      blocked = true;
+      return {
+        getItem: function (k) { return mem.has(k) ? mem.get(k) : null; },
+        setItem: function (k, v) { mem.set(k, String(v)); },
+        removeItem: function (k) { mem.delete(k); }
+      };
+    }
+  })();
+
   var appUrl = 'app/index.html';
   var gpuState = { state: 'checking', labelZh: '检测 WebGPU…', labelEn: 'Checking WebGPU…', detail: '' };
   var drawerOpen = false;
@@ -22,11 +37,9 @@
 
   function isMotionReduced() {
     if (root.dataset.motion === 'off') return true;
-    try {
-      var saved = localStorage.getItem('molastria-motion');
-      if (saved === 'off') return true;
-      if (saved === 'on') return false;
-    } catch (_) {}
+    var saved = store.getItem('molastria-motion');
+    if (saved === 'off') return true;
+    if (saved === 'on') return false;
     return !!(window.matchMedia && window.matchMedia('(prefers-reduced-motion: reduce)').matches);
   }
 
@@ -92,7 +105,7 @@
   }
 
   function currentActivePreset() {
-    var activeId = api.activePresetId(localStorage);
+    var activeId = api.activePresetId(store);
     return findPreset(activeId);
   }
 
@@ -111,7 +124,7 @@
   function selectPreset(id, shouldReload) {
     var preset = findPreset(id);
     if (!preset) return;
-    api.applyPresetToStorage(localStorage, preset);
+    api.applyPresetToStorage(store, preset);
     yamlStatus = '';
     if (typeof window.MolAstriaActivity === 'function') {
       try { window.MolAstriaActivity('play'); } catch (_) {}
@@ -122,7 +135,7 @@
   }
 
   function resetToDefault() {
-    api.clearRecentPreset(localStorage);
+    api.clearRecentPreset(store);
     yamlStatus = '';
     render();
     announce(L('已恢复内置默认模拟配置', 'Reset to built-in default simulation'));
@@ -132,10 +145,10 @@
   function initStorageAndFrame() {
     var requested = requestedPresetId();
     if (requested) {
-      api.applyPresetToStorage(localStorage, findPreset(requested));
-    } else if (localStorage.getItem(api.STORAGE_KEYS.RECENT_KEY) === null) {
+      api.applyPresetToStorage(store, findPreset(requested));
+    } else if (store.getItem(api.STORAGE_KEYS.RECENT_KEY) === null) {
       // First visit: seed the Lennard-Jones Argon fluid so Particle HIVE starts with an active interaction.
-      api.applyPresetToStorage(localStorage, api.PRESETS[0]);
+      api.applyPresetToStorage(store, api.PRESETS[0]);
     }
     render();
     frame.src = appUrl;
@@ -215,7 +228,7 @@
         '</div>';
     }, { getKey: barFocusKey });
 
-    var stored = typeof api.activeStoredYaml === 'function' ? api.activeStoredYaml(localStorage) : null;
+    var stored = typeof api.activeStoredYaml === 'function' ? api.activeStoredYaml(store) : null;
     var activeYaml = (stored && stored.yaml) || (active && active.yaml) || '';
     var info = typeof api.summarizeYaml === 'function' && activeYaml ? api.summarizeYaml(activeYaml) : null;
     var paramChips = '';
@@ -245,6 +258,13 @@
         esc(L('点击上方预设即可一键注入经典力场算例，或在“指南与 YAML”抽屉中直接编辑并应用。', 'Pick any preset above or edit and apply your own YAML in the Guide & YAML drawer.')) +
         '</span>' +
         paramChips;
+    }
+
+    if (blocked) {
+      summary.insertAdjacentHTML('beforeend', '<span>' + esc(L(
+        '这个浏览器关掉了网站存储，预设传不进模拟器，模拟器也可能打不开。在浏览器设置里允许本站存储，再刷新一次。',
+        'Site storage is switched off in this browser, so presets cannot reach the simulator and it may not start. Allow storage for this site in the browser settings and reload.'
+      )) + '</span>');
     }
 
     renderDrawer(active, stored);
@@ -370,13 +390,13 @@
     }
     var editor = document.getElementById('pt-yaml-editor');
     var active = currentActivePreset();
-    var stored = typeof api.activeStoredYaml === 'function' ? api.activeStoredYaml(localStorage) : null;
+    var stored = typeof api.activeStoredYaml === 'function' ? api.activeStoredYaml(store) : null;
     var filename = (stored && stored.filename) || (active && active.filename) || api.PRESETS[0].filename;
     var yamlText = editor ? editor.value : ((stored && stored.yaml) || (active && active.yaml) || api.PRESETS[0].yaml);
 
     if (ev.target.closest('#pt-apply-yaml')) {
       try {
-        api.applyCustomYamlToStorage(localStorage, filename, yamlText);
+        api.applyCustomYamlToStorage(store, filename, yamlText);
         yamlStatus = L('已应用 YAML 并重载模拟。', 'Applied YAML and reloaded simulation.');
         render();
         announce(yamlStatus);

@@ -1,14 +1,15 @@
 /* 复习卡片的核心逻辑：卡组、到期队列、存档清洗、Anki 导出。纯函数，没有 DOM，没有网络（tools/review-test.mjs 测）。
    调度用 ts-fsrs（MIT，https://github.com/open-spaced-repetition/ts-fsrs），由 review.js 从 CDN 载入后包成
    { empty(now), next(card, now, rating), preview(card, now) } 传进来；载不到时用这里的 simpleScheduler（固定倍数的间隔）。
-   卡片来源：中英术语表（search-terms.js）、研习台的知识图（localStorage molastria-learn，只读不写）、自己写的卡片。
+   卡片来源：各栏目里读过的章的要点（points/<栏目>.js，node tools/build-review.mjs 生成；读过哪些章由 ../start/start-core.js 的 readBooks 给）、
+   中英术语表（search-terms.js）、研习台的知识图（localStorage molastria-learn，只读不写）、自己写的卡片。
    浏览器：window.MOLASTRIA_REVIEW_CORE；node：module.exports。 */
 (function (root) {
   'use strict';
 
   const STORE_KEY = 'molastria-review';
   const LEARN_KEY = 'molastria-learn';
-  const DECKS = ['terms', 'learn', 'mine'];
+  const DECKS = ['read', 'terms', 'learn', 'mine'];
   const RATINGS = [1, 2, 3, 4]; // 与 ts-fsrs 的 Rating 相同：1 重来 Again，2 困难 Hard，3 良好 Good，4 简单 Easy
   const MAX_MINE = 500, MAX_LOG = 400, MAX_TEXT = 1000;
   const MIN = 60000, HOUR = 3600000, DAY = 86400000;
@@ -20,7 +21,8 @@
   // eslint-disable-next-line no-control-regex
   const text = (v, n = MAX_TEXT) => (typeof v === 'string' ? Array.from(v.replace(/\r\n?/g, '\n').replace(/[\u0000-\u0008\u000b\u000c\u000e-\u001f\u007f]/g, '').trim()).slice(0, n).join('') : '');
   const cleanId = (v) => String(v ?? '').replace(/[^\w-]/g, '').slice(0, 60);
-  const CARD_ID = /^(terms|learn|mine):[\w-]{1,62}$/;
+  const CARD_ID = /^(read|terms|learn|mine):[\w-]{1,62}$/;
+  const SITE = 'https://molastria.com/'; // 导出的卡片离开了网站，链接要写全
   const deckOf = (id) => String(id).split(':')[0];
 
   /** 32 位 FNV-1a，给术语组一个不随顺序变化的编号。 */
@@ -36,7 +38,7 @@
 
   // ── 存档 ───────────────────────────────────────────────────────────────
   function emptyState() {
-    return { v: 1, decks: { terms: true, learn: true, mine: true }, dir: 'auto', newPerDay: 15, sched: {}, mine: [], log: [], newDay: { day: '', n: 0 } };
+    return { v: 1, decks: { read: true, terms: true, learn: true, mine: true }, dir: 'auto', newPerDay: 15, sched: {}, mine: [], log: [], newDay: { day: '', n: 0 } };
   }
   /** 一张卡的调度记录：与 ts-fsrs 的 Card 字段相同，日期存成毫秒数。 */
   function cleanSched(c) {
@@ -123,6 +125,25 @@
     return out;
   }
 
+  /**
+   * 读过的章的要点 → 卡片：正面是要点的标题和它在哪一章，背面是那句话。
+   * points 是生成的 { 栏目: { n: 栏目名, ch: { 章: { t: 章名, p: [[编号, 标题, 正文]…] } } } }，文字是 [中文, 英文]，都是现成的 HTML（只来自仓库里的源文件）；
+   * books 是 [{ book: 栏目, seen: [章…] }]，最近读的栏目在前。刚读过的章排在前面，趁还记得先见一次。
+   */
+  const pointFile = (book) => `${book.replace(/\//g, '-')}.js`;
+  function pointCards(points, books, en = false) {
+    const out = [], k = en ? 1 : 0;
+    for (const { book, seen } of arr(books)) {
+      const b = isObj(points) && Object.hasOwn(points, book) ? points[book] : null;
+      if (!b) continue;
+      for (const id of [...arr(seen)].reverse()) {
+        const ch = Object.hasOwn(b.ch, id) ? b.ch[id] : null;
+        if (ch) for (const [n, front, back] of ch.p) out.push({ id: `read:${book.replace(/\//g, '-')}-${id}-${n}`, deck: 'read', kind: 'point', front: front[k], back: back[k], from: `${b.n[k]} · ${ch.t[k]}`, href: `${book}/index.html#c-${id}` });
+      }
+    }
+    return out;
+  }
+
   const mineCards = (state) => state.mine.map((m) => ({ id: `mine:${m.id}`, deck: 'mine', kind: 'mine', front: m.front, back: m.back, tags: m.tags }));
 
   /** 加一张自己的卡；返回新卡的 id，内容不全时返回空串。 */
@@ -144,7 +165,7 @@
 
   // ── 到期队列 ────────────────────────────────────────────────────────────
   /**
-   * 今天要做的卡：先是到期的（越早到期越先），再是新卡（自己的卡、研习台、术语，按这个顺序），新卡受每天上限限制。
+   * 今天要做的卡：先是到期的（越早到期越先），再是新卡（自己的卡、读过的要点、研习台、术语，按这个顺序），新卡受每天上限限制。
    * 返回 { queue: [card], due, fresh, newLeft, next: 下一张到期的时间（毫秒）或 null, total }
    */
   function buildQueue(state, cards, now, tz) {
@@ -162,7 +183,7 @@
       else if (next === null || s.due < next) next = s.due;
     }
     due.sort((a, b) => state.sched[a.id].due - state.sched[b.id].due || (a.id < b.id ? -1 : 1));
-    const order = { mine: 0, learn: 1, terms: 2 };
+    const order = { mine: 0, read: 1, learn: 2, terms: 3 };
     fresh.sort((a, b) => order[a.deck] - order[b.deck]); // 稳定排序：同一卡组里保持原来的顺序
     const take = fresh.slice(0, newLeft);
     return { queue: [...due, ...take], due: due.length, fresh: fresh.length, newLeft, next, total };
@@ -246,10 +267,62 @@
     return [Math.round(d / 36.5) / 10, 'y'];
   }
 
+  // ── 公式的简单写法 ────────────────────────────────────────────────────────
+  // MathML → 只用 <sub>、<sup> 的 HTML：老一点的 Anki 不认 MathML；网页描述也用它（tools/chapter-pages.mjs）。分式写成 a/b，根号写成 √。
+  const ACCENT = { '^': '̂', 'ˉ': '̄', '¯': '̄', '‾': '̄', '~': '̃', '˜': '̃', '→': '⃗', '⃗': '⃗', '˙': '̇', '¨': '̈' };
+  const FUNC = /^(?:sin|cos|tan|ln|log|exp|sinh|cosh|tanh|arctan|arcsin|arccos|max|min|det|tr|Re|Im)$/;
+  const SPACED = /^[=<>≤≥≈≃≅≡∼∝≪≫≠→←↔⇌⇒⇔±∓+−×∈⊂⊗⊕]$/;
+  function mathTree(src) {
+    const top = { tag: 'mrow', kids: [], text: '' }, stack = [top];
+    for (const m of src.matchAll(/<(\/?)([a-z]+)[^>]*?(\/?)>|([^<]+)/gi)) {
+      if (m[4] !== undefined) stack[stack.length - 1].text += m[4];
+      else if (m[1]) { if (stack.length > 1) stack.pop(); }
+      else { const n = { tag: m[2], kids: [], text: '' }; stack[stack.length - 1].kids.push(n); if (!m[3]) stack.push(n); }
+    }
+    return top;
+  }
+  /** 有几个并排的东西：带上下标的算一个，分式算两个。分母、根号里不止一个就要加括号。 */
+  const atoms = (n) => (/^m(sub|sup|subsup|under|over|underover|sqrt|root)$/.test(n.tag) || !n.kids.length ? 1 : n.tag === 'mfrac' ? 2 : n.kids.reduce((a, k) => a + atoms(k), 0));
+  const isFrac = (n) => n.tag === 'mfrac' || (/^m(row|style)$/.test(n.tag) && n.kids.length === 1 && isFrac(n.kids[0]));
+  function mathLine(n, small) {
+    const kid = (i, s = small) => (n.kids[i] ? mathLine(n.kids[i], s) : '');
+    const wrap = (i, one) => { const s = kid(i); return (one ? atoms(n.kids[i]) > 1 : /[ +−]/.test(s.replace(/<su[bp]>.*?<\/su[bp]>/g, ''))) ? `(${s})` : s; };
+    switch (n.tag) {
+      case 'annotation': case 'mphantom': return '';
+      case 'mspace': return ' ';
+      case 'mi': case 'mn': case 'mtext': return n.text;
+      case 'mo': return n.text.trim() === '\u2061' ? ' ' : n.text.trim();
+      case 'msub': return `${kid(0)}<sub>${kid(1, true)}</sub>`;
+      case 'msup': { const up = kid(1, true); return /^[′″‴]+$/.test(up) ? kid(0) + up : `${kid(0)}<sup>${up}</sup>`; }
+      case 'msubsup': case 'munderover': return `${kid(0)}<sub>${kid(1, true)}</sub><sup>${kid(2, true)}</sup>`;
+      case 'munder': return `${kid(0)}<sub>${kid(1, true)}</sub>`;
+      case 'mover': { const up = kid(1, true).trim(); return ACCENT[up] ? (kid(0) + ACCENT[up]).normalize('NFC') : `${kid(0)}<sup>${up}</sup>`; }
+      case 'mfrac': return `${wrap(0)}/${wrap(1, true)}`;
+      case 'msqrt': { const s = mathLine({ ...n, tag: 'mrow' }, small); return `√${n.kids.reduce((a, k) => a + atoms(k), 0) > 1 ? `(${s})` : s}`; }
+      case 'mroot': return `(${kid(0)})<sup>1/${kid(1, true)}</sup>`;
+      case 'mtr': return n.kids.map((k) => mathLine(k, small)).join(' ');
+      case 'mtable': return n.kids.map((k) => mathLine(k, small)).join('; ');
+      default: {
+        let s = '', open = true; // open：前面没有可以相加减的东西，这时的 − 是负号，不空格
+        n.kids.forEach((k, i) => {
+          const t = mathLine(k, small), op = k.tag === 'mo' && SPACED.test(t), next = n.kids[i + 1];
+          // 分式紧挨着别的因子：(π/2)ω，不写成 π/2ω
+          const close = isFrac(k) && ((!open && i > 0) || (next && !(next.tag === 'mo' && /^[^(\[{∑∏∫∇∂]$/.test(next.text.trim())) && next.tag !== 'mspace'));
+          s += op && !small && !(open && /[+−±]/.test(t)) ? ` ${t} ` : k.tag === 'mo' && t === ',' ? ', ' : close ? `(${t})` : FUNC.test(t) && !open ? ` ${t}` : t;
+          open = op || (k.tag === 'mo' && /^[(\[{|⟨,]$/.test(t));
+        });
+        return s;
+      }
+    }
+  }
+  const simpleMath = (html) => String(html ?? '').replace(/<math[\s\S]*?<\/math>/g, (m) => mathLine(mathTree(m), false).replace(/\s+/g, ' ').replace(/ ([,)])/g, '$1').trim());
+
   // ── 导出 ───────────────────────────────────────────────────────────────
   const esc = (s) => String(s).replace(/&/g, '&amp;').replace(/</g, '&lt;').replace(/>/g, '&gt;').replace(/"/g, '&quot;').replace(/\t/g, ' ').replace(/\n/g, '<br>');
-  /** 卡片 → 正反面的纯文本（导出用）。t 是页面的翻译函数（ChemI18n.t），只用来翻提示语，卡片内容原样。 */
+  /** 卡片 → 正反面的文字（导出用，除了要点都是纯文本）。t 是页面的翻译函数（ChemI18n.t），只用来翻提示语，卡片内容原样。 */
   function faces(c, t = (x) => x) {
+    // 这一种返回的是 HTML（要点里有公式），ankiText 不再转义
+    if (c.kind === 'point') return { front: `${c.from}<br><b>${simpleMath(c.front)}</b>`, back: `${simpleMath(c.back)}<br><a href="${SITE}${c.href}">${t('回到这一章')}</a>` };
     if (c.kind === 'chain') return { front: `${t('由这些推出什么？')}\n${c.premises.map((p) => `· ${p}`).join('\n')}`, back: c.back };
     if (c.kind === 'prop') return { front: `${t('讲清楚这一条，并说出它从哪里来：')}\n${c.front}`, back: c.sessions?.length ? t(`来自研习台：${c.sessions.join('；')}`) : t('对照研习台里的原始讲解。') };
     if (c.kind === 'term') {
@@ -267,16 +340,16 @@
     const deck = String(o.deck || 'MolAstria').replace(/[\t\n\r]/g, ' ');
     const lines = ['#separator:Tab', '#html:true', '#notetype:Basic', `#deck:${deck}`, '#tags column:3'];
     for (const c of cards) {
-      const f = faces(c, t);
+      const f = faces(c, t), field = c.kind === 'point' ? (s) => s.replace(/[\t\r\n]+/g, ' ') : esc;
       const tags = ['MolAstria', `MolAstria::${c.deck}`, ...(c.tags || [])].map((t) => String(t).replace(/\s+/g, '_')).join(' ');
-      lines.push(`${esc(f.front)}\t${esc(f.back)}\t${tags}`);
+      lines.push(`${field(f.front)}\t${field(f.back)}\t${tags}`);
     }
     return lines.join('\n') + '\n';
   }
 
   const API = {
     STORE_KEY, LEARN_KEY, DECKS, RATINGS, MAX_MINE, MAX_LOG,
-    emptyState, migrate, termCards, learnCards, mineCards, addMine, removeMine,
+    emptyState, migrate, pointFile, pointCards, termCards, learnCards, mineCards, addMine, removeMine, simpleMath,
     buildQueue, deckStats, record, toStored, simpleScheduler, interval, faces, ankiText, dayOf, hash
   };
   if (typeof module === 'object' && module.exports) module.exports = API;

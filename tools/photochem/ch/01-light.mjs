@@ -31,7 +31,7 @@ export default {
     [['Beer–Lambert', 'Beer–Lambert'], ['A = εcl；浓度高到分子相互作用、或者光强高到饱和时失效。', 'A = εcl; fails at concentrations where molecules interact, or intensities high enough to saturate.'], 'approx'],
     [['面积而不是峰高', 'Area, not height'], ['振子强度 f 正比于 ∫ε dν̃；f ≈ 1 是完全允许的跃迁。', 'Oscillator strength f is proportional to ∫ε dν̃; f ≈ 1 is a fully allowed transition.'], 'proved'],
     [['三条选择定则', 'Three selection rules'], ['自旋、对称性和轨道重叠；“禁阻”只是变弱，常常被旋–轨耦合或振动部分解除。', 'Spin, symmetry and orbital overlap; “forbidden” means weak, and is often partly lifted by spin–orbit coupling or vibrations.'], 'proved'],
-    [['吸收预言发射', 'Absorption predicts emission'], ['Einstein 关系和 Strickler–Berg 式子：k_r 来自同一个跃迁偶极。', 'Einstein relations and the Strickler–Berg formula: k_r comes from the same transition dipole.'], 'tested'],
+    [['吸收预言发射', 'Absorption predicts emission'], ['Einstein 关系和 Strickler–Berg 式子：$k_r$ 来自同一个跃迁偶极。', 'Einstein relations and the Strickler–Berg formula: $k_r$ comes from the same transition dipole.'], 'tested'],
     [['TDDFT 的坑', 'TDDFT’s pitfalls'], ['电荷转移态偏低、没有双激发、锥形交叉附近不对。', 'Charge-transfer states too low, no double excitations, wrong near conical intersections.'], 'approx'],
   ],
   math: [

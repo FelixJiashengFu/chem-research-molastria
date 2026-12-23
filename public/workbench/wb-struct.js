@@ -43,7 +43,10 @@
     const one = m[1].toUpperCase();
     return ZOF[one] ? one : '';
   }
-  const num = (s) => { const v = Number(String(s ?? '').replace(/\(\d+\)$/, '').replace(/[dD]/, 'e')); return Number.isFinite(v) ? v : NaN; };
+  const NUM = /^[-+]?(?:\d+\.?\d*|\.\d+)(?:[eEdD][-+]?\d+)?$/;
+  /** 一个数。认 CIF 的误差写法 0.4697(3)、Fortran 的 1.0D-03 和 PDF 里抄来的长减号；空的、缺的、不是数的都是 NaN
+      （Number('') 是 0，缺一格坐标的原子会悄悄落到原点上）。 */
+  const num = (s) => { const t = String(s ?? '').trim().replace(/^[−–]/, '-').replace(/\(\d+\)$/, ''); return NUM.test(t) ? Number(t.replace(/[dD]/, 'e')) : NaN; };
   const atom = (el, x, y, z, extra) => Object.assign({ el, x, y, z }, extra || {});
 
   // v1 工作台项目的紧凑帧格式。坐标为 Å，能量为 Eh，ff 是可选的能量来源。
@@ -165,19 +168,36 @@
   // ── 读格式 ────────────────────────────────────────────────────────────
   const FORMATS = ['xyz', 'pdb', 'mol', 'cif', 'poscar', 'gjf', 'orca', 'cdxml', 'cube'];
 
-  /** 猜格式：先看文件名，再看内容。 */
+  /** 读不了就抛这个：message 是代号，line 是原文第几行（从 1 数），text 是那一行，want / got 是写着的和实际的个数。
+      每个代号都有一句话（哪里不对、在哪一行、怎么办），在下面的 explain() 里；代码台的坐标框也用它。 */
+  const fail = (code, more) => Object.assign(new Error(code), more);
+  const clip = (s) => { const t = String(s ?? '').replace(/\s+/g, ' ').trim(); return t.length > 48 ? `${t.slice(0, 48)}…` : t; };
+  const badLine = (code, lines, i, more) => fail(code, { line: i + 1, text: clip(lines[i]), ...more });
+
+  /** 换行统一成 \n。PowerShell 用 > 存的输出是 UTF-16，按 UTF-8 读进来每个字母后面跟着一个空字符，去掉就能读；别的带控制字符的是二进制文件。 */
+  function plainText(text) {
+    let t = String(text ?? '');
+    if (t.slice(0, 4000).includes('\0')) t = t.replace(/[\0\ufffd]/g, '');
+    const head = t.slice(0, 4000);
+    if ((head.match(/[\x01-\x08\x0e-\x1f]/g) || []).length > head.length * 0.02) throw fail('file:binary');
+    return t.replace(/\r\n?/g, '\n');
+  }
+  /** 一看内容就能肯定的格式。文件名可能不对（存成 .txt 的 CIF、改名叫 .xyz 的 MOL），所以先看这个。 */
+  // 行首的空白写成 [^\S\n]*，只看这一行：写成 \s* 会把后面的空行一起吃进去再退回来，几万个空行的文件要卡十几秒
+  const certain = (t) => (/<CDXML[\s>]/.test(t) ? 'cdxml' : /^[^\S\n]*_cell_length_a\s/m.test(t) ? 'cif' : /^(?:ATOM  |HETATM)/m.test(t) ? 'pdb' : /^[ \d]{6}.*V[23]000\s*$/m.test(t) ? 'mol' : '');
+  /** 猜格式：先看内容里有没有铁证，再看文件名，最后看大概的样子。 */
   function detectFormat(text, name = '') {
+    const t = String(text || ''), sure = certain(t);
+    if (sure) return sure;
     const ext = (/\.([a-z0-9]+)$/i.exec(name) || [])[1]?.toLowerCase() || '';
     const byExt = { xyz: 'xyz', extxyz: 'xyz', trj: 'xyz', log: '', pdb: 'pdb', ent: 'pdb', mol: 'mol', sdf: 'mol', sd: 'mol', cif: 'cif', mmcif: 'cif', vasp: 'poscar', poscar: 'poscar', contcar: 'poscar', gjf: 'gjf', com: 'gjf', inp: 'orca', cdxml: 'cdxml', cube: 'cube', cub: 'cube' };
     if (byExt[ext]) return byExt[ext];
     if (/^(POSCAR|CONTCAR)/i.test(name)) return 'poscar';
-    const t = String(text || '');
-    if (/<CDXML[\s>]/.test(t)) return 'cdxml';
-    if (/^\s*data_|_cell_length_a/m.test(t)) return 'cif';
-    if (/^(ATOM  |HETATM|CRYST1)/m.test(t)) return 'pdb';
+    if (/^[^\S\n]*data_/m.test(t)) return 'cif';
+    if (/^CRYST1/m.test(t)) return 'pdb';
     if (/V2000|V3000/.test(t) || /\$\$\$\$/.test(t)) return 'mol';
-    if (/^\s*\*\s*xyz\s+-?\d+\s+\d+/mi.test(t)) return 'orca';
-    if (/^\s*#[a-z ]/im.test(t) && /^\s*-?\d+\s+\d+\s*$/m.test(t)) return 'gjf';
+    if (/^[^\S\n]*\*\s*xyz\s+-?\d+\s+\d+/mi.test(t)) return 'orca';
+    if (/^[^\S\n]*#[a-z ]/im.test(t) && /^[^\S\n]*-?\d+\s+\d+\s*$/m.test(t)) return 'gjf';
     const lines = t.replace(/\r/g, '').split('\n');
     if (/^\s*\d+\s*$/.test(lines[0] || '')) return 'xyz';
     const scale = (lines[1] || '').trim().split(/\s+/).map(Number);
@@ -204,74 +224,162 @@
     const v = m[1].trim().split(/\s+/).map(Number);
     return v.length === 9 && v.every(Number.isFinite) ? [v.slice(0, 3), v.slice(3, 6), v.slice(6, 9)] : null;
   }
+  /** extxyz 的 Properties=species:S:1:pos:R:3:…：元素和坐标从第几列开始。没写就是 null（元素在最前面，后面跟三个数）。 */
+  function columnsOf(c) {
+    const m = /Properties\s*=\s*"?([^\s"]+)/i.exec(String(c || ''));
+    if (!m) return null;
+    const p = m[1].toLowerCase().split(':');
+    let at = 0, el = -1, pos = -1;
+    for (let k = 0; k + 2 < p.length; k += 3) {
+      if (el < 0 && /^(?:species|elements?|symbols?|z|numbers)$/.test(p[k])) el = at;
+      if (p[k] === 'pos' || p[k] === 'positions') pos = at;
+      at += Number(p[k + 2]) || 1;
+    }
+    return el >= 0 && pos >= 0 ? [el, pos] : null;
+  }
+
+  // “O 0,000 0,117 0,000”：三个数已经用空白或分号隔开、里面还带着逗号时，逗号是小数点（和 ../code/code-core.js 的 dotRow 一样）
+  const dotRow = (line) => {
+    const w = line.trim().split(/[\s;]+/), v = w.slice(1, 4);
+    return v.length === 3 && v.some((x) => x.includes(',')) && v.every((x) => /^[-+]?\d+(?:[.,]\d+)?$/.test(x)) ? [w[0], ...w.slice(1).map((x) => x.replace(',', '.'))].join(' ') : line;
+  };
+  /** 一行坐标 → { el, v: [x, y, z] }；三个数少一个、有一个不是数，就是 null。和 ../code/code-core.js 的 coordRow 认同样的写法：
+      制表符、逗号、分号隔开，小数点写成逗号，PDF 里抄来的长减号，元素带编号（C1）或者写原子序数，
+      元素前面或后面有一列编号（“1 C 0.0 0.1 0.2”、“C 1 0.0 0.1 0.2”），后面多出来的列（受力、电荷）。 */
+  function coordRow(line, ei = 0, pi = -1) {
+    const w = (/[,;−–]/.test(line) ? dotRow(line.replace(/[−–](?=[\d.,])/g, '-')) : line).trim().split(/[\s,;]+/);
+    let e = ei, p = pi < 0 ? ei + 1 : pi;
+    if (pi < 0 && /^\d+$/.test(w[0]) && /^[A-Za-z]/.test(w[1] || '')) { e = 1; p = 2; }
+    else if (pi < 0 && w.length > 4 && /^-?\d+$/.test(w[1]) && w.slice(2, 5).every((x) => x.includes('.'))) p = 2;
+    let el = /^(?:\d{1,3}|[A-Za-z]{1,2}(?![A-Za-z]).*)$/.test(w[e] || '') ? element(w[e]) : '';
+    if (ZOF[el] > 86 && /^[A-Z]{2}/.test(w[e])) el = element(w[e][0]); // 全大写的 CM、NO 多半是碳、氮的标签，不是锔、锘
+    const v = [num(w[p]), num(w[p + 1]), num(w[p + 2])];
+    return el && v.every(Number.isFinite) ? { el, v } : null;
+  }
+  const rowAtom = (r) => atom(r.el, ...r.v);
 
   function readXyz(t) {
-    const lines = t.split('\n'), frames = [];
-    let i = 0;
+    const lines = t.split('\n'), frames = [], notes = [];
+    const blank = (k) => /^\s*>?\s*$/.test(lines[k]); // ORCA 的 .allxyz 用单独一行 > 隔开各帧
+    const count = (k) => /^\s*\d+\s*$/.test(lines[k]);
+    let i = 0, trailing;
+    while (i < lines.length && blank(i)) i++;
+    if (i < lines.length && !count(i)) return bareXyz(t, lines, i);
     while (i < lines.length) {
-      if (!lines[i].trim()) { i++; continue; }
-      const n = Number(lines[i].trim());
-      if (!Number.isInteger(n) || n < 1 || i + 2 + n > lines.length) break;
-      const comment = lines[i + 1] || '', atoms = [];
-      for (let k = 0; k < n; k++) {
-        const f = lines[i + 2 + k].trim().split(/\s+/);
-        const el = element(f[0]);
-        const xyz = f.slice(1, 4).map(num);
-        if (!el || !xyz.every(Number.isFinite)) throw new Error(`xyz:${i + 3 + k}`);
-        atoms.push(atom(el, ...xyz));
+      const start = i, n = Number(lines[i]), comment = lines[i + 1] ?? '', cols = columnsOf(comment) || [], rows = [];
+      let k = i + 2, extra = 0;
+      for (; k < lines.length && rows.length < n; k++) {
+        if (blank(k)) continue;
+        const r = coordRow(lines[k], ...cols);
+        if (r) rows.push(r);
+        else if (count(k)) break; // 下一帧开始了，这一帧还没够数
+        else if (frames.length && lines.slice(k + 1).every((s) => !s.trim())) k = lines.length; // 轨迹的最后一行只写了一半
+        else throw badLine('xyz:line', lines, k);
+      }
+      // 漏写了注释行：原子数下面直接就是坐标，连它在内正好 n 行
+      const lost = rows.length === n - 1 ? coordRow(comment, ...cols) : null;
+      if (lost) rows.unshift(lost);
+      if (rows.length === n) for (let j = k; j < lines.length && (blank(j) || coordRow(lines[j], ...cols)); j++) if (!blank(j)) extra++;
+      if (!n || rows.length !== n || extra) {
+        if (frames.length && rows.length < n && k >= lines.length) { notes.push('cut-frame'); break; } // 轨迹写到一半停了：前面完整的帧照用
+        throw fail('xyz:count', { line: start + 1, want: n, got: rows.length + extra, frame: frames.length + 1 });
       }
       const ce = commentEnergy(comment); // 帧里的能量一律换成 Eh（注释里写了 kcal/mol、kJ/mol、eV 的照单位换）
       const toEh = ce ? { kcal: 1 / HARTREE_KCAL, kj: 1 / HARTREE_KJ, ev: 1 / HARTREE_EV, eh: 1 }[ce.unit] : 1;
-      frames.push({ atoms, cell: latticeOf(comment), energy: ce ? ce.e * toEh : null, comment: comment.trim() });
-      i += 2 + n;
+      frames.push({ atoms: rows.map(rowAtom), cell: latticeOf(comment), energy: ce ? ce.e * toEh : null, comment: lost ? '' : comment.trim() });
+      i = k;
+      while (i < lines.length && blank(i)) i++;
+      if (i < lines.length && !count(i)) { notes.push('trailing'); trailing = i + 1; break; } // 坐标后面还有别的文字
     }
-    return { frames, energyUnit: 'eh' };
+    return { frames, energyUnit: 'eh', notes, trailing };
+  }
+  /** 没有“原子数 + 注释”那两行、只有坐标的文字（论文附录里抄来的多半这样），前面可以有一行“电荷 多重度”。 */
+  function bareXyz(t, lines, i) {
+    const cm = /^\s*([-+]?\d+)[\s,]+(\d+)\s*$/.exec(lines[i]), from = cm ? i + 1 : i, atoms = [], bad = [];
+    for (let k = from; k < lines.length; k++) {
+      if (!lines[k].trim() || lines[k].trim()[0] === '#') continue;
+      const r = coordRow(lines[k]);
+      if (r) atoms.push(rowAtom(r)); else bad.push(k);
+    }
+    if (atoms.length && !bad.length) return { frames: [{ atoms, cell: null, energy: null, comment: '' }], energyUnit: 'eh', ...(cm ? { charge: Number(cm[1]), mult: Number(cm[2]) } : {}) };
+    const other = stranger(t, lines.slice(from).map((s) => s.trim()).filter(Boolean));
+    if (other) throw fail(other.code, { line: from + 1, text: clip(lines[from]), ...other });
+    // 大半是坐标，或者读不懂的那几行开头像坐标：说哪一行不对。否则这不是坐标
+    if (bad.length && (atoms.length >= bad.length || bad.every((k) => /^\s*(?:\d+\s+)?[A-Za-z]{1,2}\d*[\s,;]+[-+−]?\d*[.,]?\d/.test(lines[k])))) throw badLine('xyz:line', lines, bad[0]);
+    throw badLine('file:unknown', lines, bad[0] ?? i);
   }
 
+  const SMILES_TOKENS = /^(?:\[[^\]\s]+\]|Cl|Br|[BCNOPSFI]|[bcnops]|[-=#$:~/\\.()%\d*])+$/;
+  const OUTPUT_MARK = /O\s{3}R\s{3}C\s{3}A|FINAL SINGLE POINT ENERGY|Entering Gaussian System|SCF Done:|xtb version|Psi4:|Northwest Computational Chemistry|Welcome to Q-Chem|CP2K\||converged SCF energy/;
+  /** 不是坐标，但认得出是什么。rows 是不空的各行。返回 { code, … } 或 null。 */
+  function stranger(t, rows) {
+    if (OUTPUT_MARK.test(t)) return { code: 'file:output' };
+    const el = (s) => /^[A-Za-z]{1,2}\d*$/.test(s) && !!element(s);
+    if (rows.length > 1 && el(rows[0]) && /^[A-Za-z]{1,2}\d*[\s,]+[A-Za-z]{0,2}\d+[\s,]+\S+$/.test(rows[1])) return { code: 'file:zmatrix' };
+    // “NO reaction” 这种话不算：SMILES 后面还有字时，至少有一行要有括号、键或者环编号
+    const list = smilesList(rows);
+    return list && list.count === rows.length && (rows.every((s) => !/\s/.test(s)) || rows.some((s) => /[=#()[\]@/\\\d]/.test(s.split(/\s+/)[0]))) ? list : null;
+  }
+  /** 一行一个 SMILES，后面可以跟名字（.smi）。开头像 SMILES 的有几行就算几个，一个都没有是 null。 */
+  function smilesList(rows) {
+    const hits = rows.map((s) => s.split(/\s+/)).filter(([a]) => /[A-Za-z]/.test(a) && SMILES_TOKENS.test(a));
+    return hits.length ? { code: 'file:smiles', smiles: hits[0][0], name: hits[0].slice(1).join(' '), count: hits.length } : null;
+  }
+  /** 一看就知道是什么、但这里不读的文件。 */
+  const foreign = (t) => (/^@<TRIPOS>/m.test(t) ? 'file:mol2' : /^\s*(?:InChI=)?1S?\/[A-Z][A-Za-z\d.]*(?:\/|\s*$)/.test(t) ? 'file:inchi'
+    : /^_atom_site\.(?:Cartn_x|group_PDB)\b/m.test(t) ? 'file:mmcif' : /\[Molden Format\]/i.test(t) ? 'file:molden' : '');
+
   function readPdb(t) {
-    const frames = [];
-    let cur = [], cell = null;
+    const frames = [], lines = t.split('\n');
+    let cur = [], cell = null, dummies = 0;
     const flush = () => { if (cur.length) frames.push({ atoms: cur, cell, energy: null, comment: '' }); cur = []; };
-    for (const line of t.split('\n')) {
+    lines.forEach((line, i) => {
       if (line.startsWith('CRYST1')) {
-        const v = [line.slice(6, 15), line.slice(15, 24), line.slice(24, 33), line.slice(33, 40), line.slice(40, 47), line.slice(47, 54)].map(Number);
+        const v = [line.slice(6, 15), line.slice(15, 24), line.slice(24, 33), line.slice(33, 40), line.slice(40, 47), line.slice(47, 54)].map(num);
         if (v.every(Number.isFinite) && v[0] > 1.5) cell = cellFromParams(...v); // 有的程序写 1 1 1 当“没有晶胞”
       } else if (/^(ATOM  |HETATM)/.test(line)) {
         const el = element(line.slice(76, 78).trim()) || element(line.slice(12, 16).trim().replace(/^\d+/, ''));
-        const xyz = [line.slice(30, 38), line.slice(38, 46), line.slice(46, 54)].map(Number);
-        if (el && xyz.every(Number.isFinite)) cur.push(atom(el, ...xyz));
+        const xyz = [line.slice(30, 38), line.slice(38, 46), line.slice(46, 54)].map(num);
+        if (!xyz.every(Number.isFinite)) throw badLine('pdb:line', lines, i);
+        if (el) cur.push(atom(el, ...xyz)); else dummies++; // 水模型的虚拟位点（EP、LP）之类：不是原子
       } else if (/^(ENDMDL|END\b)/.test(line)) flush();
-    }
+    });
     flush();
-    return { frames, energyUnit: 'eh' };
+    return { frames, energyUnit: 'eh', notes: dummies ? ['dummies'] : [], dummies };
   }
 
   function readMol(t) {
-    const frames = [];
-    for (const block of t.split(/^\$\$\$\$\s*$/m)) {
-      const lines = block.replace(/^\n+/, '').split('\n');
-      const ci = lines.findIndex((l) => /V2000\s*$/.test(l));
-      if (ci < 0) { if (/V3000/.test(block)) throw new Error('mol:v3000'); continue; }
-      const na = Number(lines[ci].slice(0, 3)), nb = Number(lines[ci].slice(3, 6));
+    const frames = [], all = t.split('\n');
+    const int = (s) => (/^\s*\d+\s*$/.test(s) ? Number(s) : NaN);
+    for (let from = 0, end; from < all.length; from = end + 1) { // SDF 里每个分子以 $$$$ 结尾
+      for (end = from; end < all.length && !/^\$\$\$\$\s*$/.test(all[end]); end++);
+      const block = all.slice(from, end), ci = block.findIndex((l) => /V2000\s*$/.test(l)), top = from + ci + 1;
+      if (ci < 0) { if (block.some((l) => /V3000/.test(l))) throw fail('mol:v3000'); continue; }
+      const na = int(all[top - 1].slice(0, 3)), nb = int(all[top - 1].slice(3, 6));
+      if (!Number.isFinite(na) || !Number.isFinite(nb)) throw badLine('mol:line', all, top - 1);
+      if (end - top < na + nb) throw fail('mol:count', { line: top, want: na + nb, got: Math.max(0, end - top) });
       const atoms = [], bondList = [];
-      for (let k = 0; k < na; k++) {
-        const l = lines[ci + 1 + k] || '';
-        const xyz = [l.slice(0, 10), l.slice(10, 20), l.slice(20, 30)].map(Number);
-        atoms.push(atom(element(l.slice(31, 34).trim()) || 'C', ...xyz));
+      for (let k = top; k < top + na; k++) {
+        const l = all[k], sym = l.slice(31, 34).trim(), xyz = [l.slice(0, 10), l.slice(10, 20), l.slice(20, 30)].map(num);
+        if (!xyz.every(Number.isFinite)) throw badLine('mol:line', all, k);
+        const el = /^[DT]$/.test(sym) ? 'H' : Object.hasOwn(ZOF, sym) ? sym : ''; // 氘、氚是氢；R#、A、Q、* 不是元素，不能当成碳
+        if (!el) throw badLine('mol:atom', all, k, { text: sym || '?' });
+        atoms.push(atom(el, ...xyz));
       }
-      for (let k = 0; k < nb; k++) {
-        const l = lines[ci + 1 + na + k] || '';
-        bondList.push([Number(l.slice(0, 3)) - 1, Number(l.slice(3, 6)) - 1, Number(l.slice(6, 9))]);
+      for (let k = top + na; k < top + na + nb; k++) {
+        const b = [0, 3, 6].map((c) => int(all[k].slice(c, c + 3)));
+        if (!b.every(Number.isFinite) || b[0] < 1 || b[1] < 1 || b[0] > na || b[1] > na) throw badLine('mol:line', all, k);
+        bondList.push([b[0] - 1, b[1] - 1, b[2]]);
       }
       let charge = 0;
-      for (const l of lines.slice(ci + 1 + na + nb)) {
+      for (const l of all.slice(top + na + nb, end)) {
         if (!l.startsWith('M  CHG')) continue;
         const v = l.slice(9).trim().split(/\s+/).map(Number);
-        for (let k = 2; k < v.length; k += 2) charge += v[k] || 0;
+        for (let k = 1; k < v.length; k += 2) charge += v[k] || 0;
       }
-      const flat = atoms.every((a) => Math.abs(a.z) < 1e-4);
-      const energy = /energy[^\n]*?(-?\d+\.\d+)/i.exec(block)?.[1];
-      frames.push({ atoms, cell: null, energy: energy ? Number(energy) : null, comment: (lines[0] || '').trim(), bonds: bondList, charge, flat });
+      const flat = atoms.every((a) => Math.abs(a.z) < 1e-4) && !/^.{20}3D/.test(block[1] || ''); // 标着 3D 的（苯、水）本来就是平的
+      const energy = /energy[^\n]*?(-?\d+\.\d+)/i.exec(block.join('\n'))?.[1];
+      frames.push({ atoms, cell: null, energy: energy ? Number(energy) : null, comment: (block[0] || '').trim(), bonds: bondList, charge, flat, ...(flat ? { molblock: `${block.join('\n')}\n` } : {}) });
     }
     return { frames, energyUnit: 'eh' };
   }
@@ -298,11 +406,16 @@
     });
     return rows.every(row => row && row.slice(0, 3).every(Number.isInteger)) && Math.abs(det3(rows)) === 1 ? rows : null;
   }
+  const CIF_OPS = ['_symmetry_equiv_pos_as_xyz', '_space_group_symop_operation_xyz', '_space_group_symop.operation_xyz'];
+  /** 拆成表（loop_）和单个的标签。每一行记着自己在原文第几行（at，从 0 数）。引号里可以有空格，; 开头的几行是一整段文字。 */
   function cifLoops(t) {
     const lines = t.replace(/\r/g, '').split('\n'), loops = [], tags = {};
-    if (lines.filter(s => /^\s*data_/i.test(s)).length > 1) throw new Error('cif:atoms');
+    const blocks = lines.filter(s => /^\s*data_/i.test(s)).length;
+    if (blocks > 1) throw fail('cif:blocks', { count: blocks });
+    const prose = (i) => { let j = i + 1; while (j < lines.length && lines[j][0] !== ';') j++; return j; }; // 这段文字到哪一行结束
     for (let i = 0; i < lines.length; i++) {
       const l = lines[i].trim();
+      if (lines[i][0] === ';') { i = prose(i); continue; }
       if (/^loop_/i.test(l)) {
         const head = [];
         let j = i + 1;
@@ -312,47 +425,50 @@
           else if (s && !s.startsWith('#')) break;
           j++;
         }
-        if (!head.length || new Set(head).size !== head.length) throw new Error('cif:atoms');
+        if (!head.length || new Set(head).size !== head.length) throw badLine('cif:loop', lines, i);
         const rows = [];
-        const buf = [];
+        let buf = [], at = j;
+        const push = (v, k) => { if (!buf.length) at = k; buf.push(v); if (buf.length === head.length) { rows.push(Object.assign(buf, { at })); buf = []; } };
         while (j < lines.length) {
           const s = lines[j].trim();
+          if (lines[j][0] === ';') { push('', j); j = prose(j) + 1; continue; }
           if (s.startsWith('_') || /^loop_|^data_|^stop_/i.test(s)) break;
-          for (const token of s.match(/'[^']*'|"[^"]*"|\S+/g) || []) {
+          for (const token of s.match(/'(?:[^']|'(?=\S))*'(?=\s|$)|"(?:[^"]|"(?=\S))*"(?=\s|$)|\S+/g) || []) {
             if (token.startsWith('#')) break;
-            buf.push(token.replace(/^['"]|['"]$/g, ''));
-            if (buf.length === head.length) rows.push(buf.splice(0));
+            push(token.replace(/^['"]|['"]$/g, ''), j);
           }
           j++;
         }
-        if (buf.length) throw new Error('cif:atoms');
+        // 没写完的表：和结构无关的（键长表之类）不管，原子和对称操作的不能少一格
+        if (buf.length && head.some((x) => x.startsWith('_atom_site_fract') || CIF_OPS.includes(x))) throw badLine('cif:cut', lines, at);
         loops.push({ head, rows });
         i = j - 1;
       } else if (l.startsWith('_')) {
         const m = /^(\S+)\s+(.+)$/.exec(l);
         if (m) {
           const key = m[1].toLowerCase();
-          if (Object.hasOwn(tags, key) && /^_(cell|space_group|symmetry)/.test(key)) throw new Error('cif:cell');
+          if (Object.hasOwn(tags, key) && /^_(cell|space_group|symmetry)/.test(key)) throw fail('cif:cell', { what: key });
           tags[key] = m[2].replace(/\s+#.*$/, '').trim().replace(/^['"]|['"]$/g, '');
         }
       }
     }
-    return { loops, tags };
+    return { loops, tags, lines };
   }
   function readCif(t) {
-    const { loops, tags } = cifLoops(t);
-    const p = ['_cell_length_a', '_cell_length_b', '_cell_length_c', '_cell_angle_alpha', '_cell_angle_beta', '_cell_angle_gamma'].map((k) => num(tags[k]));
-    if (!p.every(v => Number.isFinite(v) && v > 0) || p.slice(3).some(v => v >= 180)) throw new Error('cif:cell');
+    const { loops, tags, lines } = cifLoops(t);
+    const keys = ['_cell_length_a', '_cell_length_b', '_cell_length_c', '_cell_angle_alpha', '_cell_angle_beta', '_cell_angle_gamma'], p = keys.map((k) => num(tags[k]));
+    const wrong = p.findIndex((v, i) => !(v > 0) || (i > 2 && v >= 180));
+    if (wrong >= 0) throw fail('cif:cell', { what: keys[wrong] });
     const cell = cellFromParams(...p);
-    if (!Number.isFinite(det3(cell)) || det3(cell) <= 0) throw new Error('cif:cell');
-    const isOp = h => ['_symmetry_equiv_pos_as_xyz', '_space_group_symop_operation_xyz', '_space_group_symop.operation_xyz'].includes(h);
+    if (!Number.isFinite(det3(cell)) || det3(cell) <= 0) throw fail('cif:cell', { what: '_cell_angle_*' });
+    const isOp = h => CIF_OPS.includes(h);
     const opLoops = loops.filter(L => L.head.some(isOp));
-    if (opLoops.length > 1) throw new Error('cif:atoms');
+    if (opLoops.length > 1) throw fail('cif:symmetry');
     const [opLoop] = opLoops;
     let ops = [];
     if (opLoop) {
       const k = opLoop.head.findIndex(isOp);
-      if (opLoop.rows.length > 192) throw new Error('cif:atoms');
+      if (opLoop.rows.length > 192) throw fail('cif:symmetry');
       ops = opLoop.rows.map((r) => symop(r[k])).filter(Boolean);
     }
     const groups = ['_space_group_it_number', '_symmetry_int_tables_number', '_space_group_name_h-m_alt',
@@ -363,21 +479,21 @@
       (opLoop && (!hasIdentity || ops.length !== opLoop.rows.length));
     if (!ops.length) ops = [symop('x,y,z')];
     const sites = loops.filter(L => L.head.includes('_atom_site_fract_x'));
-    if (sites.length !== 1) throw new Error('cif:atoms');
+    if (sites.length !== 1) throw fail(sites.length ? 'cif:tables' : 'cif:sites');
     const [at] = sites;
     const col = (n) => at.head.indexOf(n);
     const ix = col('_atom_site_fract_x'), iy = col('_atom_site_fract_y'), iz = col('_atom_site_fract_z');
     const it = col('_atom_site_type_symbol'), il = col('_atom_site_label');
     const occ = ['_atom_site_occupancy', '_atom_site.occupancy'].map(col).filter(i => i >= 0);
-    if (iy < 0 || iz < 0 || (it < 0 && il < 0)) throw new Error('cif:atoms');
+    if (iy < 0 || iz < 0 || (it < 0 && il < 0)) throw fail('cif:sites');
     const atoms = [], fractions = [];
     let partial = 0;
     for (const r of at.rows) {
       // Allow oxidation labels (Fe3+) or, in the absence of a symbol column, numbered labels (Fe1).
       const symbol = it >= 0 ? /^([A-Z][a-z]?)(?:\d*[+-]|[+-]\d*)?$/.exec(r[it]) : /^([A-Z][a-z]?)(?:[_-]?\d+)?$/.exec(r[il]);
       const el = symbol?.[1];
-      const f = [ix, iy, iz].map(i => r[i].trim() ? num(r[i]) : NaN);
-      if (!Object.hasOwn(ZOF, el) || !f.every(Number.isFinite)) throw new Error('cif:atoms');
+      const f = [ix, iy, iz].map(i => num(r[i]));
+      if (!Object.hasOwn(ZOF, el) || !f.every(Number.isFinite)) throw badLine('cif:site', lines, r.at);
       if (occ.some(i => num(r[i]) !== 1)) partial++;
       const first = atoms.length;
       for (const op of ops) {
@@ -394,43 +510,43 @@
   function readPoscar(t) {
     const lines = t.trimEnd().split('\n');
     const fields = i => (lines[i] || '').trim().split(/\s+/);
-    const scale = fields(1).map(Number);
-    const raw = [2, 3, 4].map(i => fields(i).map(Number));
-    if (!raw.every(v => v.length === 3 && v.every(Number.isFinite)) ||
-        ![1, 3].includes(scale.length) || !scale.every(x => Number.isFinite(x) && x !== 0) ||
-        (scale.length === 3 && scale.some(x => x < 0))) throw new Error('poscar:cell');
+    const scale = fields(1).map(num);
+    const raw = [2, 3, 4].map(i => fields(i).map(num));
+    if (![1, 3].includes(scale.length) || !scale.every(x => Number.isFinite(x) && x !== 0) || (scale.length === 3 && scale.some(x => x < 0))) throw badLine('poscar:cell', lines, 1);
+    const bent = raw.findIndex(v => v.length !== 3 || !v.every(Number.isFinite));
+    if (bent >= 0) throw badLine('poscar:cell', lines, 2 + bent);
     // A single negative number specifies a target volume. Cartesian coordinates use the same factors as the cell.
     if (scale[0] < 0) scale[0] = Math.cbrt(-scale[0] / Math.abs(det3(raw)));
     const applyScale = v => v.map((x, i) => x * (scale[i] ?? scale[0]));
     const cell = raw.map(applyScale);
-    if (!Number.isFinite(det3(cell)) || !det3(cell)) throw new Error('poscar:cell');
+    if (!Number.isFinite(det3(cell)) || !det3(cell)) throw badLine('poscar:cell', lines, 4);
     const legacy = fields(5).every(s => /^\d+$/.test(s));
     const names = fields(legacy ? 0 : 5);
     const counts = fields(legacy ? 5 : 6);
-    if (!names.every(s => Object.hasOwn(ZOF, s)) || names.length !== counts.length ||
-        !counts.every(n => /^\d+$/.test(n) && Number(n) > 0)) throw new Error('poscar:atoms');
+    if (!names.every(s => Object.hasOwn(ZOF, s))) throw badLine('poscar:atoms', lines, legacy ? 0 : 5);
+    if (names.length !== counts.length || !counts.every(n => /^\d+$/.test(n) && Number(n) > 0)) throw badLine('poscar:atoms', lines, legacy ? 5 : 6);
     let k = legacy ? 6 : 7;
     const selective = /^\s*s(?:elective(?:\s+dynamics)?)?\s*$/i.test(lines[k]);
     if (selective) k++;
     const mode = (lines[k++] || '').trim();
-    if (!/^(?:d(?:irect)?|c(?:artesian)?|k(?:points)?)$/i.test(mode)) throw new Error('poscar:atoms');
+    if (!/^(?:d(?:irect)?|c(?:artesian)?|k(?:points)?)$/i.test(mode)) throw badLine('poscar:mode', lines, k - 1);
     const direct = /^d/i.test(mode);
     const count = counts.reduce((sum, n) => sum + Number(n), 0);
-    if (count > lines.length - k) throw new Error('poscar:atoms');
+    if (count > lines.length - k) throw fail('poscar:count', { want: count, got: lines.length - k });
     // Keep legacy input and velocities viewable but do not submit guessed species or unsupported constraints.
     let lossy = legacy || count !== lines.length - k;
     const atoms = [];
     counts.forEach((c, s) => {
       for (let q = 0; q < Number(c); q++) {
         const f = fields(k++);
-        const v = f.slice(0, 3).map(Number);
+        const v = f.slice(0, 3).map(num);
         const end = selective ? 6 : 3;
         if (v.length !== 3 || !v.every(Number.isFinite) ||
-            (f.length !== end && !(f.length === end + 1 && f[end] === names[s]))) throw new Error('poscar:atoms');
+            (f.length !== end && !(f.length === end + 1 && f[end] === names[s]))) throw badLine('poscar:line', lines, k - 1);
         const a = atom(names[s], ...(direct ? fracToCart(v, cell) : applyScale(v)));
         if (selective) {
           const flags = f.slice(3, 6).map(x => x.toUpperCase());
-          if (!flags.every(x => x === 'T' || x === 'F')) throw new Error('poscar:atoms');
+          if (!flags.every(x => x === 'T' || x === 'F')) throw badLine('poscar:line', lines, k - 1);
           if (flags.every(x => x === 'F')) a.frozen = true;
           else if (flags.includes('F')) lossy = true;
         }
@@ -441,38 +557,48 @@
   }
 
   function readGjf(t) {
-    const lines = t.replace(/\r/g, '').split('\n');
+    if (!/^[^\S\n]*#/m.test(t)) return readXyz(t); // 没有 # 那一行：只抄了坐标
+    const lines = t.replace(/\r/g, '').split('\n'), full = (k) => k < lines.length && !!lines[k].trim();
     let i = 0;
     while (i < lines.length && (lines[i].trim().startsWith('%') || !lines[i].trim())) i++;
-    while (i < lines.length && lines[i].trim()) i++; // route
+    while (full(i)) i++; // route
     i++;
-    while (i < lines.length && lines[i].trim()) i++; // title
+    while (full(i)) i++; // title
     i++;
-    const cm = (lines[i] || '').trim().split(/\s+/).map(Number);
+    if (!full(i)) throw fail('gjf:empty'); // Geom=AllCheck：结构在 .chk 里
+    const cm = lines[i].trim().split(/[\s,]+/).map(num);
+    if (!Number.isInteger(cm[0]) || !Number.isInteger(cm[1]) || cm[1] < 1) throw badLine('gjf:charge', lines, i);
     const atoms = [], cellRows = [];
-    for (i++; i < lines.length && lines[i].trim(); i++) {
-      const f = lines[i].trim().split(/[\s,]+/);
-      if (/^tv$/i.test(f[0])) { cellRows.push(f.slice(1, 4).map(Number)); continue; }
+    for (i++; full(i); i++) {
+      const f = dotRow(lines[i]).trim().split(/[\s,]+/), nums = f.slice(1).map(num);
+      if (/^tv$/i.test(f[0])) { if (!nums.slice(0, 3).every(Number.isFinite) || nums.length < 3) throw badLine('gjf:line', lines, i); cellRows.push(nums.slice(0, 3)); continue; }
+      if (!atoms.length && f.length === 1 && element(f[0])) throw badLine('file:zmatrix', lines, i); // 第一个原子后面没有数：内坐标都这样开头
       const el = element(f[0].replace(/\(.*$/, '').replace(/-.*$/, ''));
-      const nums = f.slice(1).map(Number);
-      if (!el || nums.length < 3) throw new Error('gjf:zmatrix');
-      const freeze = nums.length >= 4 && Number.isInteger(nums[0]) && f[1].indexOf('.') < 0 ? nums.shift() : 0;
-      if (!nums.slice(0, 3).every(Number.isFinite)) throw new Error('gjf:zmatrix');
+      const freeze = nums.length >= 4 && /^(?:0|-1)$/.test(f[1]) ? nums.shift() : 0;
+      if (!el || nums.length < 3 || !nums.slice(0, 3).every(Number.isFinite)) throw badLine('gjf:line', lines, i);
       atoms.push(atom(el, nums[0], nums[1], nums[2], freeze === -1 ? { frozen: true } : null));
     }
     return { frames: [{ atoms, cell: cellRows.length === 3 ? cellRows : null, energy: null, comment: '' }], energyUnit: 'eh', charge: cm[0], mult: cm[1] };
   }
 
   function readOrca(t) {
-    const m = /^\s*\*\s*xyz\s+(-?\d+)\s+(\d+)\s*\n([\s\S]*?)^\s*\*/mi.exec(t);
-    if (!m) throw new Error('orca:xyz');
-    const atoms = m[3].split('\n').filter((l) => l.trim()).map((l) => {
-      const f = l.trim().split(/\s+/);
-      const v = f.slice(1, 4).map(Number);
-      if (!element(f[0]) || !v.every(Number.isFinite)) throw new Error('orca:xyz');
-      return atom(element(f[0]), ...v);
-    });
-    return { frames: [{ atoms, cell: null, energy: null, comment: '' }], energyUnit: 'eh', charge: Number(m[1]), mult: Number(m[2]) };
+    const lines = t.split('\n'), top = lines.findIndex((l) => /^\s*\*\s*[a-z]/i.test(l));
+    if (top < 0) throw fail('orca:none');
+    const kind = /^\s*\*\s*([a-z]+)/i.exec(lines[top])[1].toLowerCase();
+    if (/file$/.test(kind)) throw badLine('orca:file', lines, top, { text: clip(lines[top].trim().split(/\s+/).pop()) }); // * xyzfile 0 1 a.xyz
+    if (/^(?:int|internal|gzmt)$/.test(kind)) throw badLine('file:zmatrix', lines, top);
+    const cm = /^\s*\*\s*xyz\s+([-+]?\d+)\s+(\d+)/i.exec(lines[top]);
+    if (!cm) throw badLine('orca:charge', lines, top);
+    const atoms = [];
+    for (let k = top + 1; k < lines.length; k++) {
+      const s = lines[k].trim();
+      if (s[0] === '*') return { frames: [{ atoms, cell: null, energy: null, comment: '' }], energyUnit: 'eh', charge: Number(cm[1]), mult: Number(cm[2]) };
+      if (!s || s[0] === '#') continue;
+      const r = /^\S+:/.test(s) ? null : coordRow(s); // “C:” 是只有基函数的鬼原子，不能当成真的碳
+      if (!r) throw badLine('orca:line', lines, k);
+      atoms.push(rowAtom(r));
+    }
+    throw badLine('orca:end', lines, top);
   }
 
   /** ChemDraw CDXML：节点（原子，2D 坐标）和键 → V2000 mol 块（2D，交给 RDKit 补氢、出 SMILES，再生成 3D）。
@@ -507,7 +633,7 @@
         if (b != null && e != null) bondsOut.push([b, e, order === '2' ? 2 : order === '3' ? 3 : order === '1.5' ? 4 : 1]);
       }
     }
-    if (!nodes.length) throw new Error('cdxml:empty');
+    if (!nodes.length) throw fail('cdxml:empty');
     const L = ['', '  MolAstria workbench (from CDXML)', '', `${String(nodes.length).padStart(3)}${String(bondsOut.length).padStart(3)}  0  0  0  0  0  0  0  0999 V2000`];
     for (const n of nodes) L.push(`${n.x.toFixed(4).padStart(10)}${n.y.toFixed(4).padStart(10)}${'0.0000'.padStart(10)} ${n.el.padEnd(3)} 0  0  0  0  0  0  0  0  0  0  0  0`);
     for (const [a, b, o] of bondsOut) L.push(`${String(a + 1).padStart(3)}${String(b + 1).padStart(3)}${String(o).padStart(3)}  0`);
@@ -517,21 +643,114 @@
     return { molblock: L.join('\n') + '\n', atoms: nodes.length, bonds: bondsOut.length, skipped };
   }
 
-  /** 读任何一种支持的格式。返回 { format, frames, energyUnit, charge?, mult?, notes: [代号] }。CDXML 返回 { format, molblock }（要先变成 3D）。 */
+  /** 读任何一种支持的格式。返回 { format, frames, energyUnit, charge?, mult?, notes: [代号] }；读不了就抛错（代号见 explain()）。
+      CDXML 返回 { format, molblock }（要先变成 3D）。 */
   function parseAny(text, name = '') {
-    const t = String(text ?? '').replace(/\r\n?/g, '\n');
+    const t = plainText(text);
+    if (!t.trim()) throw fail('file:empty');
+    const other = foreign(t), smi = /\.smi(?:les)?$/i.test(name) && smilesList(t.split('\n').map((s) => s.trim()).filter(Boolean));
+    if (other) throw fail(other);
+    if (smi) throw fail(smi.code, smi);
     const format = detectFormat(t, name);
-    if (format === 'cdxml') return { format, ...cdxmlToMol(t), frames: [] };
-    const fn = { xyz: readXyz, pdb: readPdb, mol: readMol, cif: readCif, poscar: readPoscar, gjf: readGjf, orca: readOrca }[format];
-    if (!fn) return { format, frames: [] };
-    const r = fn(t);
+    if (format === 'cube') throw fail('file:cube');
+    if (format === 'cdxml') {
+      const c = cdxmlToMol(t);
+      if (c.skipped) throw fail('cdxml:label', { count: c.skipped }); // OMe、Ph 这类缩写不会展开，当成一个碳就是另一个分子了
+      return { format, ...c, frames: [] };
+    }
+    const r = { xyz: readXyz, pdb: readPdb, mol: readMol, cif: readCif, poscar: readPoscar, gjf: readGjf, orca: readOrca }[format](t);
     r.format = format;
-    r.notes = [];
-    if (!r.frames.length || !r.frames[0].atoms.length) throw new Error(`${format}:empty`);
+    r.notes = r.notes || [];
+    if (!r.frames.length || !r.frames[0].atoms.length) throw fail(`${format}:empty`);
+    // 最后一道：不管上面哪个读法漏了什么，坐标不是数的原子不出这个门
+    if (!r.frames.every((f) => f.atoms.every((a) => Number.isFinite(a.x) && Number.isFinite(a.y) && Number.isFinite(a.z)))) throw fail('file:nan');
+    if (r.charge === undefined && Number.isInteger(r.frames[0].charge)) r.charge = r.frames[0].charge; // MOL 的 M  CHG
     if (r.frames.length > 1 && r.frames.some((f) => f.atoms.length !== r.frames[0].atoms.length)) r.notes.push('ragged');
     if (r.partial) r.notes.push('partial-occupancy');
     if (r.frames[0].flat) r.notes.push('flat');
     return r;
+  }
+
+  // ── 读不了的时候说什么 ────────────────────────────────────────────────
+  // 代号 → [中文, English]：哪里不对、在哪一行、怎么办。工作台和代码台共用这一份；tools/workbench-test.mjs 查每个抛出的代号都在这里。
+  const lineOf = (x) => [x.line ? `第 ${x.line} 行` : '有一行', x.line ? `Line ${x.line}` : 'One line'];
+  const saying = (x) => [x.text ? `“${x.text}”` : '空的', x.text ? `“${x.text}”` : 'empty'];
+  const cannot = (tail) => (x) => [`${lineOf(x)[0]}读不懂：${saying(x)[0]}。${tail[0]}`, `${lineOf(x)[1]} cannot be read: ${saying(x)[1]}. ${tail[1]}`];
+  const CUT = ['文件可能被截断了，请重新下载或导出。', 'The file may be cut off; download or export it again.'];
+  const CELL_FIRST = ['先载入一个晶体，或者在“晶体与表面”里给它加一个盒子。', 'Load a crystal first, or give it a box under “Crystals”.'];
+  const WHY = {
+    'file:empty': () => ['这里面是空的，换一个文件。', 'This is empty. Choose another file.'],
+    'file:binary': () => ['这是二进制文件（.chk、.gbw、图片之类），不是文字。请打开程序的输出（.log、.out）或结构文件（.xyz、.cif、.mol）。', 'This is a binary file (.chk, .gbw, an image), not text. Open the program’s output (.log, .out) or a structure file (.xyz, .cif, .mol).'],
+    'file:mol2': () => ['MOL2 这里不读：在原来的软件里另存为 MOL、SDF 或 XYZ。', 'MOL2 is not read here: save it as MOL, SDF or XYZ in the program it came from.'],
+    'file:mmcif': () => ['这是生物大分子的 mmCIF，这里不读：从 RCSB 下载它的 PDB 格式。', 'This is a macromolecular mmCIF, which is not read here: download the PDB format from RCSB.'],
+    'file:inchi': () => ['这是 InChI，不是坐标。把它贴进写名字或 SMILES 的框，会去 PubChem 查出结构。', 'This is an InChI, not coordinates. Paste it into the box for names and SMILES to look the structure up on PubChem.'],
+    'file:smiles': () => ['这是 SMILES，不是坐标。先用它生成三维结构，再读坐标。', 'This is a SMILES, not coordinates. Build a 3D structure from it first, then load the coordinates.'],
+    'file:zmatrix': (x) => [`${lineOf(x)[0]}起是内坐标（Z 矩阵），这里只读直角坐标。用 Open Babel 或 GaussView 转成 XYZ。`, `From line ${x.line || 1} on this is a Z-matrix; only Cartesian coordinates are read. Convert it to XYZ with Open Babel or GaussView.`],
+    'file:output': () => ['这是程序的输出，里面没有认得出的结构。打开印了坐标的那一份，或者一个 XYZ 文件。', 'This is a program output with no geometry that can be read. Open one that prints the coordinates, or an XYZ file.'],
+    'file:cube': () => ['这是 cube（格点数据），不是结构文件。在计算工作台的“结构”页打开它，会画出等值面。', 'This is a cube (grid data), not a structure file. Open it on the Workbench’s Structure tab to draw the isosurface.'],
+    'file:molden': () => ['这是 Molden 文件（轨道）。在计算工作台的“结构”页打开它。', 'This is a Molden file (orbitals). Open it on the Workbench’s Structure tab.'],
+    'file:nan': () => ['有原子的坐标不是数，没有读入。打开文件看看是不是缺了一格。', 'Some atom has a coordinate that is not a number, so nothing was read. Check the file for a missing column.'],
+    'file:unknown': (x) => [`没认出坐标。${x.line ? `${lineOf(x)[0]}是${saying(x)[0]}。` : ''}能读 XYZ、PDB、MOL / SDF、CIF、POSCAR、Gaussian 和 ORCA 的输入；自己写的话，一行一个原子：元素 x y z。`, `No coordinates recognised. ${x.line ? `${lineOf(x)[1]} reads ${saying(x)[1]}. ` : ''}XYZ, PDB, MOL / SDF, CIF, POSCAR and Gaussian or ORCA inputs can be read; by hand, write one atom per line: element x y z.`],
+    'xyz:line': cannot(['每行要有元素和三个数（x y z）。', 'Each line needs an element and three numbers (x y z).']),
+    'xyz:count': (x) => [`第 ${x.line} 行${x.frame > 1 ? `（第 ${x.frame} 帧）` : ''}写着 ${x.want} 个原子，后面有 ${x.got} 行坐标。${x.got < x.want ? `补上缺的原子，或者把 ${x.want} 改成 ${x.got}` : `把 ${x.want} 改成 ${x.got}，或者删掉多出来的行`}。`, `Line ${x.line}${x.frame > 1 ? ` (frame ${x.frame})` : ''} says ${x.want} atoms, but ${x.got} coordinate lines follow. ${x.got < x.want ? `Add the missing atoms, or change ${x.want} to ${x.got}` : `Change ${x.want} to ${x.got}, or delete the extra lines`}.`],
+    'pdb:line': cannot(['PDB 的 x、y、z 要在第 31–54 列，请重新导出这个文件。', 'PDB needs x, y and z in columns 31–54; export the file again.']),
+    'pdb:empty': () => ['这个 PDB 里没有原子（没有 ATOM 或 HETATM 行）。请重新下载或导出。', 'This PDB has no atoms (no ATOM or HETATM lines). Download or export it again.'],
+    'mol:v3000': () => ['这是 V3000 的 MOL，这里只读 V2000：另存为 V2000 的 MOL、SDF 或者 XYZ。', 'This is a V3000 MOL; only V2000 is read here. Save it as a V2000 MOL or SDF, or as XYZ.'],
+    'mol:line': cannot(CUT),
+    'mol:atom': (x) => [`${lineOf(x)[0]}的“${x.text}”不是元素，可能是 R 基团或者查询原子。换成真正的原子再导出。`, `“${x.text}” on line ${x.line || 1} is not an element; it may be an R group or a query atom. Replace it with a real atom and export again.`],
+    'mol:count': (x) => [`第 ${x.line} 行写着原子和键一共 ${x.want} 行，后面只有 ${x.got} 行。${CUT[0]}`, `Line ${x.line} announces ${x.want} atom and bond lines, but only ${x.got} follow. ${CUT[1]}`],
+    'mol:empty': () => ['这个 MOL / SDF 里没有原子表（找不到写着 V2000 的那一行）。请重新导出。', 'This MOL / SDF has no atom table (no line ending in V2000). Export it again.'],
+    'mol:big': () => ['MOL 最多装 999 个原子和 999 根键，改用 XYZ 或 PDB。', 'A MOL file holds at most 999 atoms and 999 bonds. Use XYZ or PDB.'],
+    'cif:cell': (x) => [`晶胞参数 ${x.what || '_cell_*'} 缺了、重复了或者不对。六个都要有：_cell_length_a、b、c 和 _cell_angle_alpha、beta、gamma。`, `The cell parameter ${x.what || '_cell_*'} is missing, repeated or wrong. All six are needed: _cell_length_a, b, c and _cell_angle_alpha, beta, gamma.`],
+    'cif:sites': () => [`这个 CIF 有晶胞，没有原子坐标（_atom_site_fract_x、y、z 那张表）。${CUT[0]}`, `This CIF has a cell but no atom coordinates (the _atom_site_fract_x, y, z table). ${CUT[1]}`],
+    'cif:empty': () => WHY['cif:sites'](),
+    'cif:site': (x) => [`${lineOf(x)[0]}的原子读不懂：${saying(x)[0]}。要有元素符号和三个分数坐标；没定出位置的原子（写成 ?）先删掉。`, `The atom on line ${x.line || 1} cannot be read: ${saying(x)[1]}. It needs an element symbol and three fractional coordinates; delete atoms whose position is given as “?”.`],
+    'cif:cut': (x) => [`${lineOf(x)[0]}没有写完：${saying(x)[0]}。${CUT[0]}`, `${lineOf(x)[1]} is incomplete: ${saying(x)[1]}. ${CUT[1]}`],
+    'cif:loop': (x) => [`${lineOf(x)[0]}的 loop_ 下面没有列名，或者有两列同名。用 VESTA 或 Mercury 重新导出。`, `The loop_ on line ${x.line || 1} has no column names, or two with the same name. Export it again from VESTA or Mercury.`],
+    'cif:tables': () => ['这个 CIF 里有两张原子表，不知道该用哪一张。删掉一张再打开。', 'This CIF has two atom tables and it is unclear which one to use. Delete one and open it again.'],
+    'cif:blocks': (x) => [`这个 CIF 里有 ${x.count || '好几'} 个结构（data_ 段），一次只能读一个。留下要用的那一段，另存后再打开。`, `This CIF holds ${x.count || 'several'} structures (data_ blocks); one can be read at a time. Keep the block you need, save it and open that.`],
+    'cif:symmetry': () => ['对称操作有两张表，或者超过了 192 个。用 VESTA 导出成 P1 再打开。', 'There are two symmetry tables, or more than 192 operations. Export the crystal as P1 from VESTA and open that.'],
+    'cif:nocell': () => [`CIF 要有晶胞。${CELL_FIRST[0]}`, `A CIF needs a cell. ${CELL_FIRST[1]}`],
+    'poscar:cell': cannot(['POSCAR 第 2 行是缩放系数，第 3–5 行是三条晶格矢量，每行三个数。', 'In a POSCAR, line 2 is the scale and lines 3–5 are the three lattice vectors, three numbers each.']),
+    'poscar:atoms': cannot(['第 6 行写元素符号，第 7 行写每种有几个，两行要对得上。', 'Line 6 lists the element symbols and line 7 how many of each; the two must match.']),
+    'poscar:mode': (x) => [`${lineOf(x)[0]}应该是 Direct 或 Cartesian，现在是${saying(x)[0]}。`, `${lineOf(x)[1]} should be Direct or Cartesian, but it is ${saying(x)[1]}.`],
+    'poscar:count': (x) => [`第 7 行一共写着 ${x.want} 个原子，后面只有 ${x.got} 行坐标。补上缺的行，或者改第 7 行。`, `Line 7 adds up to ${x.want} atoms, but only ${x.got} coordinate lines follow. Add the missing lines or correct line 7.`],
+    'poscar:line': cannot(['每行三个数；写了 Selective dynamics 的话，后面再跟三个 T 或 F。', 'Each line needs three numbers, followed by three T or F flags if Selective dynamics is set.']),
+    'poscar:nocell': () => [`POSCAR 要有晶胞。${CELL_FIRST[0]}`, `A POSCAR needs a cell. ${CELL_FIRST[1]}`],
+    'gjf:charge': (x) => [`${lineOf(x)[0]}应该是电荷和多重度（比如 0 1），现在是${saying(x)[0]}。标题的前后各要空一行。`, `${lineOf(x)[1]} should be the charge and multiplicity (such as 0 1), but it is ${saying(x)[1]}. Leave one blank line before and after the title.`],
+    'gjf:line': cannot(['每行要有元素和三个数（x y z）。', 'Each line needs an element and three numbers (x y z).']),
+    'gjf:empty': () => ['这份 Gaussian 输入里没有坐标（用 Geom=Check 时坐标在 .chk 里）。请打开那次计算的输出（.log）。', 'This Gaussian input holds no coordinates (with Geom=Check they are in the .chk). Open the output (.log) of that job instead.'],
+    'orca:none': () => ['这份 .inp 里没有 ORCA 的坐标段（* xyz 0 1 到单独一行 *）。别的程序的输入，请先转成 XYZ。', 'This .inp has no ORCA coordinate block (* xyz 0 1 down to a line with *). Convert inputs of other programs to XYZ first.'],
+    'orca:file': (x) => [`坐标在另一个文件里：${x.text || ''}。打开那个文件。`, `The coordinates are in another file: ${x.text || ''}. Open that file.`],
+    'orca:charge': (x) => [`${lineOf(x)[0]}的 * xyz 后面要写电荷和多重度，比如 * xyz 0 1。`, `${lineOf(x)[1]}: * xyz must be followed by the charge and multiplicity, such as * xyz 0 1.`],
+    'orca:line': cannot(['每行要有元素和三个数（x y z）；鬼原子（C:）和虚原子（DA）先删掉。', 'Each line needs an element and three numbers (x y z); delete ghost atoms (C:) and dummies (DA) first.']),
+    'orca:empty': () => ['ORCA 的坐标段（* xyz 0 1 到 *）里没有原子。把坐标写进去再打开。', 'The ORCA coordinate block (* xyz 0 1 down to *) has no atoms. Put the coordinates in and open it again.'],
+    'orca:end': (x) => [`${lineOf(x)[0]}开始的坐标段没有结尾：最后一个原子下面要有单独一行 *。文件可能被截断了。`, `The coordinate block that starts on line ${x.line || 1} has no end: a line with * must follow the last atom. The file may be cut off.`],
+    'cdxml:empty': () => ['这个 CDXML 里没有画分子。在 ChemDraw 里选中结构，再另存一次。', 'This CDXML contains no molecule. Select the structure in ChemDraw and save it again.'],
+    'cdxml:label': (x) => [`图里有 ${x.count || '几'} 个缩写基团（OMe、Ph 之类），这里不会展开。在 ChemDraw 里选中它们，点 Structure → Expand Label，再另存一次。`, `The drawing has ${x.count || 'some'} abbreviated group${x.count === 1 ? '' : 's'} (such as OMe or Ph), which cannot be expanded here. Select them in ChemDraw, choose Structure → Expand Label and save again.`],
+    'project:empty': () => ['项目文件里没有结构，换一个 .molastria.json。', 'The project file holds no structure. Choose another .molastria.json.'],
+    'project:frame': () => ['项目文件里有一帧没有原子，文件可能损坏了，换一份备份。', 'A frame in the project file has no atoms. The file may be damaged; use a backup.'],
+    'project:atom': () => ['项目文件里有原子缺元素或坐标，文件可能损坏了，换一份备份。', 'An atom in the project file lacks an element or a coordinate. The file may be damaged; use a backup.'],
+    'project:cell': () => ['项目文件里的晶胞不对，文件可能损坏了，换一份备份。', 'A cell in the project file is not valid. The file may be damaged; use a backup.'],
+    'preset:*': () => ['没有这个晶体预设，从列表里选一个。', 'There is no such preset crystal. Pick one from the list.'],
+    'write:*': () => ['这种格式写不了，从列表里选一个。', 'That format cannot be written. Pick one from the list.'],
+    'supercell:nocell': () => [`这个结构没有晶胞。${CELL_FIRST[0]}`, `This structure has no cell. ${CELL_FIRST[1]}`],
+    'slab:nocell': () => ['切表面要先有晶胞：载入 CIF、POSCAR 或一个预设晶体。', 'Cutting a surface needs a cell: load a CIF, a POSCAR or a preset crystal.'],
+    'slab:hkl': () => ['密勒指数 h、k、l 不能全是 0。', 'The Miller indices h, k and l cannot all be zero.'],
+    'slab:basis': () => ['这个晶面指数太大，找不到面内的短格矢。换小一点的 h、k、l。', 'These Miller indices are too large to find short in-plane vectors. Use smaller h, k and l.'],
+    'slab:v3': () => ['这个晶面指数太大，叠不出原子层。换小一点的 h、k、l。', 'These Miller indices are too large to stack layers. Use smaller h, k and l.'],
+    'superpose:length': () => ['两个结构的原子数不一样，叠不到一起。先让两边的原子一一对应。', 'The two structures have different numbers of atoms and cannot be superposed. Give both the same atoms first.'],
+    'idpp:count': () => ['两端的原子数不一样，补成同样的原子再试。', 'The two ends have different numbers of atoms. Give both the same atoms and try again.'],
+    'idpp:geometry': () => ['请使用至少两个原子且坐标有限的结构。', 'Use at least two atoms with finite coordinates.'],
+    'idpp:memory': () => ['两端距离表超过 128 MiB，请减小体系。', 'The endpoint distance tables exceed 128 MiB. Use a smaller structure.'],
+    'idpp:options': () => ['请检查像数、迭代次数、弹簧常数和收敛阈值。', 'Check image count, iteration limit, spring constant and convergence tolerance.'],
+    stopped: () => ['已停止。', 'Stopped.'],
+  };
+  /** 一个错误（或代号）→ [中文, English]；不是这个文件抛的就是 null。 */
+  function explain(e) {
+    const code = String((e && e.message) || e || ''), x = e && typeof e === 'object' ? e : {};
+    const f = Object.hasOwn(WHY, code) ? WHY[code] : WHY[`${code.split(':')[0]}:*`] || (/^[a-z]+:empty$/.test(code) ? WHY['file:unknown'] : null);
+    return f ? f(x) : null;
   }
 
   // ── 写格式 ────────────────────────────────────────────────────────────
@@ -1341,7 +1560,7 @@
   const pure = {
     SYMBOLS, ZOF, BOHR, HARTREE_KCAL, HARTREE_EV, HARTREE_KJ, COV, VDW, cov, vdw, element, FORMATS, EXT,
     cellFromParams, cellParams, inv3, fracToCart, cartToFrac, bonds, fragments,
-    detectFormat, commentEnergy, parseAny, cdxmlToMol, symop, write, writeXyz, writePdb, writeMol, writeCif, writePoscar, writeGjf, packProjectFrames, unpackProjectFrames,
+    detectFormat, commentEnergy, plainText, parseAny, explain, cdxmlToMol, symop, write, writeXyz, writePdb, writeMol, writeCif, writePoscar, writeGjf, packProjectFrames, unpackProjectFrames,
     PRESETS, crystal, supercell, slab, distance, angle, dihedral, measure, measurementCsv, centroid, superpose, rmsdOf, hungarian, eigSym3, mapAtoms, idpp, idppInSlices, linearPath,
     boltzmann, clusterConformers, toKcal, VALENCE, bondOrders, molBlock, cipLabels,
   };

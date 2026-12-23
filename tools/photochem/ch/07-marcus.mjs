@@ -30,7 +30,7 @@ export default {
     [['倒置区', 'The inverted region'], ['−ΔG° > λ 时越放热越慢；1984 年在固定距离的分子里证实。', 'Beyond −ΔG° = λ, more downhill is slower; confirmed in 1984 in fixed-distance molecules.'], 'tested'],
     [['双分子反应看不到倒置区', 'Bimolecular reactions hide it'], ['扩散极限和别的通道把下降抹平了（Rehm–Weller 平台）。', 'The diffusion limit and other channels flatten the fall-off (the Rehm–Weller plateau).'], 'tested'],
     [['高频模的量子效应', 'Quantum effects of high-frequency modes'], ['MLJ 理论让倒置区一侧衰减得慢，低温下也不会冻结。', 'MLJ theory makes the inverted side fall slowly, and it does not freeze out at low temperature.'], 'tested'],
-    [['耦合指数衰减', 'Exponential decay of coupling'], ['V² ∝ e^{−βr}，β 在蛋白质里约 1 Å⁻¹。', 'V² ∝ e^{−βr}, with β about 1 Å⁻¹ in proteins.'], 'tested'],
+    [['耦合指数衰减', 'Exponential decay of coupling'], ['$V^2 \\propto e^{-\\beta r}$，$\\beta$ 在蛋白质里约 1 Å⁻¹。', '$V^2 \\propto e^{-\\beta r}$, with $\\beta$ about 1 Å⁻¹ in proteins.'], 'tested'],
   ],
   math: [
     [r`\Delta G^\ddagger = \frac{(\lambda + \Delta G^\circ)^2}{4\lambda}`, ['Marcus 的活化自由能。', 'Marcus’s activation free energy.']],

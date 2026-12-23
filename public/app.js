@@ -65,7 +65,9 @@
     return fullCatalogPromise;
   }
   const params = new URLSearchParams(location.search);
-  const state = {q:(params.get('q')||'').trim(),collection:params.get('collection')||'',source:params.get('source')||'',type:params.get('type')||'',sort:'relevance',shown:24};
+  const state = {q:(params.get('q')||'').trim(),collection:params.get('collection')||'',source:params.get('source')||'',type:params.get('type')||'',sort:'relevance',shown:24,browse:false};
+  // 没有搜索也没有筛选时目录只露六行：来首页的人多半不是来翻这张表的。“显示更多”才摊开成一页 24 行。
+  const TEASER=6, rows=()=>needsFull()||state.browse?state.shown:Math.min(TEASER,state.shown);
   const needsFull = () => Boolean(state.q || state.collection || state.source || state.type || state.sort !== 'relevance' || state.shown > 24);
   // Favourites live in two stores, both kept in their original format: this page's 'chemresearch-saved' (merged item ids)
   // and the database page's 'chemdb-atlas-saved' (atlas resource numbers). An item counts as saved if either store has it.
@@ -115,12 +117,19 @@
         }).catch(() => { webLoading = null; });
     }
   };
+  // The site's own chapters, demos and tools (search/site-results.js) go above both lists; loaded with the first query.
+  let site, siteLoad, siteQ = '';
+  const siteUpdate = (q, n) => {
+    siteQ = [q, n];
+    if (site) site.update(q, n);
+    else if (q && $('site-results')) siteLoad ||= loadScript('search/site-results.js').then(() => { site = window.MolAstriaSiteResults.mount($('site-results')); site.update(...siteQ); }).catch(() => { siteLoad = null; });
+  };
   function matches() {
     const rev=state.collection==='saved'?savedRevision:0;
     if(matchCache&&matchCache.items===items&&matchCache.q===state.q&&matchCache.collection===state.collection&&matchCache.source===state.source&&matchCache.type===state.type&&matchCache.sort===state.sort&&matchCache.rev===rev){fuzzy=matchCache.fuzzy;return matchCache.list;}
     const saveCache=list=>(matchCache={items,q:state.q,collection:state.collection,source:state.source,type:state.type,sort:state.sort,rev,fuzzy,list},list);
     const T=window.MolAstriaTerms, terms=T?T.tokens(state.q):state.q.toLocaleLowerCase().split(/\s+/).filter(Boolean);
-    const found=(text,t)=>T?T.matchesToken(text,t):text.includes(t);
+    const found=(text,t)=>T?(T.matchesWord||T.matchesToken)(text,t):text.includes(t);
     const scope=i=>(!state.source||i.sourceIds.includes(state.source)) && (!state.type||i.type===state.type) && (!state.collection||(state.collection==='saved'?isSaved(i):i.origins.includes(state.collection)));
     fuzzy=false;
     let result=terms.length?items.filter(i=>terms.every(t=>found(getSearchable(i),t)) && scope(i)):items.filter(scope);
@@ -131,7 +140,7 @@
     }
     if(state.sort==='date')result.sort((a,b)=>{const da=String(a.date||''),db=String(b.date||'');return da<db?1:da>db?-1:0;});
     else if(state.sort==='title')result.sort((a,b)=>titleCollator.compare(a.title,b.title));
-    else if(terms.length)result=result.map(item=>{const tl=item.title.toLocaleLowerCase(),an=item.atlasRecords?.length?item.atlasRecords.map(r=>String(r.name||'').toLocaleLowerCase()):null;let s=0;for(const t of terms){if(found(tl,t))s+=5;if(an&&an.some(n=>n.includes(t)))s+=3;}return {item,s};}).sort((a,b)=>b.s-a.s).map(x=>x.item);
+    else if(terms.length)result=result.map(item=>{const tl=item.title.toLocaleLowerCase(),an=item.atlasRecords?.length?item.atlasRecords.map(r=>String(r.name||'').toLocaleLowerCase()):null;let s=0;for(const t of terms){if(found(tl,t))s+=5;if(an&&an.some(n=>n.includes(t)))s+=3;}if(en&&!HAN.test(item.title))s+=3;return {item,s};}).sort((a,b)=>b.s-a.s).map(x=>x.item);
     else result.sort((a,b)=>Number(b.origins.includes('atlas'))-Number(a.origins.includes('atlas')));
     return saveCache(result);
   }
@@ -156,6 +165,21 @@
   }
   const introQ = $('intro-q');
   const introStatus = $('intro-status');
+  // 一大段文字贴进搜索框，多半是程序的输出：不拿去搜（搜索会问站外的几家），给一行进计算诊所，它只在浏览器里读。菜单的搜索框同样处理（nav/nav-panels.js）
+  for (const box of [introQ, $('search')]) box?.addEventListener('paste', (e) => {
+    const text = e.clipboardData?.getData('text/plain') || '';
+    if (text.length < 200 || text.split('\n', 4).length < 4) return;
+    e.preventDefault();
+    const row = box.closest('form, .searchbar'), note = document.createElement('p');
+    note.className = 'paste-note'; note.setAttribute('translate', 'no');
+    note.innerHTML = en ? 'You pasted several lines of text, so nothing was searched. If they come from a program, the clinic reads them in your browser only. <a href="clinic/index.html">Open the Calculation Clinic</a>' : '贴进来的是一大段文字，没有拿去搜索。如果是程序的输出，计算诊所可以看哪里出了错，只在你的浏览器里读。<a href="clinic/index.html">打开计算诊所</a>';
+    document.querySelectorAll('.paste-note').forEach((x) => x.remove());
+    row.after(note);
+    box.addEventListener('input', () => note.remove(), { once: true });
+    note.querySelector('a').addEventListener('click', () => { try { sessionStorage.setItem('molastria-clinic-paste', JSON.stringify({ at: Date.now(), text })); } catch { /* 太长存不下：到诊所再贴一次 */ } }); // 点了才存，诊所读一次就删
+    note.querySelector('a').focus();
+    window.MolAstriaWidgets?.announce(note.textContent);
+  });
   function updateIntroStatus(mode, count = 0) {
     if (!introStatus) return;
     if (!state.q) { introStatus.hidden = true; introStatus.textContent = ''; return; }
@@ -168,13 +192,22 @@
     else label = en ? `Found ${nStr} ${count === 1 ? 'match' : 'matches'} · View catalogue ↓` : `找到 ${nStr} 条匹配结果 · 查看目录 ↓`;
     introStatus.textContent = label;
     introStatus.hidden = false;
-    window.MolAstriaWidgets?.announce(label, {
-      politeness: mode === 'error' ? 'assertive' : 'polite',
-      debounce: mode === 'error' ? 0 : 300,
-      key: 'home-intro-status',
-    });
+    introStatus.dataset.mode = mode;
   }
-  const updatePagination=(total,announce)=>{$('more').hidden=total<=state.shown;const txt=total?`已显示 ${format(Math.min(state.shown,total))} / ${format(total)} 条`:'';$('page-count').textContent=txt;if(announce&&txt)window.MolAstriaWidgets?.announce(txt,{politeness:'polite'});};
+  // Screen readers get this line as it ends up: search/site-results.js rewrites it when the site has something, so wait for half a second of quiet, and say a line once.
+  if (introStatus && typeof MutationObserver === 'function') {
+    let timer = 0, spoken = '';
+    new MutationObserver(() => {
+      clearTimeout(timer);
+      if (introStatus.hidden) { spoken = ''; return; }
+      timer = setTimeout(() => {
+        const text = introStatus.hidden ? '' : introStatus.textContent.replace(/\s*↓$/, '');
+        if (text && text !== spoken) window.MolAstriaWidgets?.announce(text, { politeness: introStatus.dataset.mode === 'error' ? 'assertive' : 'polite' });
+        spoken = text;
+      }, 500);
+    }).observe(introStatus, { childList: true });
+  }
+  const updatePagination=(total,announce)=>{$('more').hidden=total<=rows();const txt=total?`已显示 ${format(Math.min(rows(),total))} / ${format(total)} 条`:'';$('page-count').textContent=txt;if(announce&&txt)window.MolAstriaWidgets?.announce(txt,{politeness:'polite'});};
   function render() {
     const inSaved = state.collection === 'saved';
     if (!fullLoaded) {
@@ -220,12 +253,13 @@
           }
         }
         updateIntroStatus(fullLoadError ? 'error' : 'loading');
+        siteUpdate(state.q);
         syncURL();
         return;
       }
       hideCatalogState();
       const total = boot.stats?.uniqueEntries ?? items.length;
-      const limit = items.slice(0, state.shown);
+      const limit = items.slice(0, rows());
       $('result-count').textContent = `找到 ${format(total)} 条资源`;
       $('results').innerHTML = limit.map(rowHTML).join('');
       $('empty').hidden = !!total; $('empty-saved').hidden = true; $('search-next').hidden = true;
@@ -234,6 +268,7 @@
       updatePagination(total, announcePageCount); announcePageCount = false;
       updateIntroStatus('ready', total);
       web?.update('', total);
+      siteUpdate('');
       syncURL();
       const by = { ...(boot.typeCounts || {}) };
       window.MOLASTRIA_RESULTS = { q: '', type: '', total, types: by };
@@ -241,10 +276,11 @@
       return;
     }
     hideCatalogState();
-    const list=matches(), limit=list.slice(0,state.shown), savedN=updateSavedCounters();
+    const list=matches(), limit=list.slice(0,rows()), savedN=updateSavedCounters();
     $('result-count').textContent=fuzzy?`没有逐字匹配的结果，按相关度列出 ${format(list.length)} 条近似资源`:inSaved&&!state.q?`收藏夹里有 ${format(list.length)} 条资源`:`找到 ${format(list.length)} 条资源${state.q?' · 多个关键词同时匹配':''}`;
     $('results').innerHTML=limit.map(rowHTML).join('');
     const noSaved=inSaved&&!savedN;
+    const filtered=!!(state.collection||state.source||state.type);if($('empty-tip'))$('empty-tip').textContent=filtered?'可以缩短关键词，或清除筛选。':'可以缩短关键词，或者换一个说法。';$('empty-reset').hidden=!filtered;
     $('empty').hidden=!!list.length||noSaved;$('empty-saved').hidden=!noSaved;
     $('search-next').hidden=!state.q||list.length>=5;
     $('next-network').href='hub/network.html?q='+encodeURIComponent(state.q);
@@ -252,6 +288,7 @@
     updatePagination(list.length,announcePageCount);announcePageCount=false;
     updateIntroStatus(fuzzy ? 'fuzzy' : 'ready', list.length);
     web?.update(state.q,fuzzy?0:list.length);
+    siteUpdate(inSaved?'':state.q,fuzzy?0:list.length);
     syncURL();
     // The home hero's map (home-hero.js) shows these counts by type and follows every search.
     const by={};for(const i of list)by[i.type]=(by[i.type]||0)+1;window.MOLASTRIA_RESULTS={q:state.q,type:state.type,total:list.length,types:by};dispatchEvent(new CustomEvent('molastria:results',{detail:window.MOLASTRIA_RESULTS}));
@@ -350,7 +387,7 @@
   $('details').addEventListener('click',e=>{if(e.target===$('details')){const r=e.target.getBoundingClientRect();if(e.clientX<r.left||e.clientX>r.right||e.clientY<r.top||e.clientY>r.bottom)e.target.close();}});
   const list0=()=>document.querySelectorAll('#results .result-row').length;
   let scrollTimer;
-  const scrollCatalog=()=>{clearTimeout(scrollTimer);const cat=$('catalog');cat.scrollIntoView({block:'start'});scrollTimer=setTimeout(()=>{if(Math.abs(cat.getBoundingClientRect().top)>140)cat.scrollIntoView({block:'start'});},900);};
+  const scrollCatalog=()=>{clearTimeout(scrollTimer);const cat=state.q&&document.querySelector('#catalog .searchbar')||$('catalog');cat.scrollIntoView({block:'start'});scrollTimer=setTimeout(()=>{if(Math.abs(cat.getBoundingClientRect().top)>140)cat.scrollIntoView({block:'start'});},900);};
   document.addEventListener('click',e=>{
     const detail=e.target.closest('[data-detail]');if(detail){showDetails(detail.dataset.detail,detail);return;}
     const save=e.target.closest('[data-save]');if(save){toggleSaved(save.dataset.save);return;}
@@ -384,6 +421,7 @@
   if(introStatus){introStatus.addEventListener('click',()=>{const q=introQ?introQ.value:$('search').value;$('search').value=q;if(introQ)introQ.value=q;runSearch(q,{now:true,clearFilters:true});introQ?.blur();scrollCatalog();});}
   $('next-ai').onclick=()=>window.ChemHub?.loadAI().then(ai=>ai.openDrawer({mode:'free',question:state.q})).catch(e=>alert(e.message));
   $('reset').onclick=reset;$('empty-reset').onclick=reset;$('saved-browse').onclick=reset;if($('catalog-retry'))$('catalog-retry').onclick=()=>loadAndRender();if($('catalog-reset'))$('catalog-reset').onclick=reset;$('more').onclick=()=>{
+    if(!state.browse&&!needsFull()){state.browse=true;announcePageCount=true;render();return;}
     if(!fullLoaded){state.shown+=24;announcePageCount=true;loadAndRender();return;}
     const prev=state.shown;state.shown+=24;
     const list=matches(), next=list.slice(prev,state.shown);
@@ -417,7 +455,9 @@
     if(!fullLoaded)Promise.all([ensureFullCatalog(),ready]).then(doExport).catch(()=>{toast('未能载入完整目录，请重试');render();});
     else ready.then(doExport);
   };
-  $('stat-total').textContent=format(meta.stats.uniqueEntries);const snap=$('snapshot-date'),when=new Date(meta.generatedAt);if(snap&&!isNaN(when))snap.textContent=`${when.getFullYear()}.${String(when.getMonth()+1).padStart(2,'0')}.${String(when.getDate()).padStart(2,'0')}`;$('stat-atlas').textContent=format(meta.stats.atlasEntries);$('stat-hub').textContent=format(meta.stats.hubEntries);
+  // 英文页的快捷词：Multiwfn 的资料几乎全是中文，换成英文资料多的一个
+  if(en)document.querySelectorAll('[data-query="Multiwfn"]').forEach(b=>{b.dataset.query='solvation';b.textContent='Solvation';});
+  $('stat-total').textContent=format(meta.stats.uniqueEntries);const snap=$('snapshot-date'),when=new Date(meta.generatedAt);if(snap&&!isNaN(when))snap.textContent=`${when.getFullYear()}.${String(when.getMonth()+1).padStart(2,'0')}.${String(when.getDate()).padStart(2,'0')}`;$('stat-atlas').textContent=format(meta.stats.atlasEntries);if($('stat-hub'))$('stat-hub').textContent=format(meta.stats.hubEntries);
   $('merge-note').textContent=`两站 ${format(meta.stats.hubEntries+meta.stats.atlasEntries)} 条目录记录，合并 ${meta.stats.duplicates} 条重复地址，保留 ${format(meta.stats.uniqueEntries)} 条资源及全部出处。`;
   render();
   const hasRecordHash = /^#record-[a-f0-9]{16}$/.test(location.hash);

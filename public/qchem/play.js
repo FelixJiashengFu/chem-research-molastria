@@ -584,6 +584,40 @@
   const kit = { $, $$, t, en, rnd, pick, shuffle, say, noTr, fit, colors, font, rgb, toRGB, arrow, pct, sci, sup, board, best, save, renderBest };
   for (const more of [window.MOLASTRIA_PLAY_MORE, window.MOLASTRIA_PLAY_WAVE, window.MOLASTRIA_PLAY_3D]) if (more) Object.assign(games, more(kit));
 
+  // ── 别的页面带来的分子 ──────────────────────────────────────────────
+  // molastria-qchem-import = { xyz, charge, mult, name, job?, from, at }（模型接口离线时的“在浏览器里算”写的）：读一次就删，过了十分钟不算。
+  // 从外面填进计算器自己的输入框（app/ 是复制来的，不改它），点不点“开始计算”由人决定。
+  let brought = null;
+  function takeMolecule() {
+    let d = null;
+    try { d = JSON.parse(localStorage.getItem('molastria-qchem-import') || 'null'); localStorage.removeItem('molastria-qchem-import'); } catch { d = null; }
+    if (typeof d?.xyz !== 'string' || !(Math.abs(Date.now() - d.at) < 600000)) return null;
+    const lines = d.xyz.replace(/\r/g, '').split('\n'), rows = lines.slice(2, 2 + Number(lines[0])).map((l) => l.trim().split(/\s+/)); // 多帧时用第一帧
+    if (!rows.length || !rows.every((r) => /^[A-Z][a-z]?$/.test(r[0]) && r.length >= 4 && r.slice(1, 4).every((v) => Number.isFinite(Number(v))))) return null;
+    return { xyz: rows.map((r) => r[0].padEnd(3) + r.slice(1, 4).map((v) => Number(v).toFixed(4).padStart(10)).join('')).join('\n'), charge: Number.isInteger(d.charge) ? d.charge : 0, mult: d.mult > 0 && Number.isInteger(d.mult) ? d.mult : 1, name: String(d.name || '').slice(0, 60), job: d.job };
+  }
+  async function fillLab(d) {
+    const doc = frame.contentDocument, win = frame.contentWindow, el = (id) => doc.getElementById(id);
+    const put = (id, v) => { el(id).value = v; el(id).dispatchEvent(new win.Event('input', { bubbles: true })); };
+    el('stopBtn').click(); // 计算器一打开就自己算水：停掉，免得旁边摆着水的结果
+    put('charge', d.charge); put('mult', d.mult); put('xyz', d.xyz);
+    const problem = () => el('sysinfo').querySelector('.err')?.textContent || '', tooBig = () => /110/.test(problem()); // 最多 110 个基函数
+    let basis = '';
+    for (const b of ['6-31G', 'STO-3G']) if (tooBig()) { basis = b; doc.querySelector(`#segBasis [data-v="${b}"]`)?.click(); }
+    const n = Number(/(\d+) (?:个基函数|basis)/.exec(el('sysinfo').textContent)?.[1]) || 999; // 要的是优化或频率：只有几个原子的才替人勾上，大一点的要很久
+    if (d.job === 'opt' && n <= 40 && !el('optOpt').checked) el('optOpt').click();
+    if ((d.job === 'freq' || d.job === 'ir') && n <= 25) for (const id of ['optOpt', 'optFreq']) if (!el(id).checked) el(id).click();
+    await Promise.all([window.ChemI18n?.ready, new Promise((r) => setTimeout(r, 80))]); // 等它把“已停止”写完
+    const who = !d.name || (en && /[㐀-鿿]/.test(d.name)) ? 'XYZ' : d.name; // 英文页上不放只有中文的名字
+    say(el('status'), problem() ? t(`已填好“${who}”，但计算器算不了它，原因写在上面。`) : `${t(`已填好“${who}”，点上面的“开始计算”。`)} ${basis ? t(`它偏大，基组先换成了 ${basis}。`) : ''} ${t('乙醇的单点能约 15 到 30 秒，越大越慢；要优化结构或算频率，勾上那两项，会再慢几倍。')}`);
+    // 让“开始计算”露出来。电脑上输入栏是贴住的（sticky），比框还高，按钮要滚到整页最底下才看得见：给它自己的滚动条；手机上滚整页
+    const side = el('runBtn').closest('aside'), y = (e) => win.scrollY + e.getBoundingClientRect().top;
+    if (side && win.getComputedStyle(side).position === 'sticky') {
+      side.style.maxHeight = 'calc(100vh - 24px)'; side.style.overflowY = 'auto';
+      win.scrollTo(0, y(side) - 12); side.scrollTop = side.scrollHeight;
+    } else win.scrollTo(0, y(el('runBtn')) - win.innerHeight * 0.45);
+  }
+
   // ── 标签与地址 ──────────────────────────────────────────────────────
   const views = $$('.play-view'), tabs = $$('#play-tabs a'), frame = $('#qchem-frame'), lab = $('#play-lab'), started = new Set();
   let current = '';
@@ -601,6 +635,7 @@
       if (strip.scrollWidth > strip.clientWidth) strip.scrollLeft = a.offsetLeft - (strip.clientWidth - a.offsetWidth) / 2;
     }
     if (view === 'lab') {
+      if (!frame.getAttribute('src')) brought = takeMolecule();
       if (!frame.getAttribute('src')) frame.src = `app/index.html?embed=1&lang=${en ? 'en' : 'zh'}${inner ? `#${inner}` : ''}`;
       else if (inner) { try { frame.contentDocument.querySelector(`#tabs [data-v="${CSS.escape(inner)}"]`)?.click(); } catch { /* not loaded yet */ } }
     } else if (games[view]) {
@@ -619,6 +654,7 @@
   // The calculator's own tab (电子结构 / 量子计算 / 量子点 / 对拍) is mirrored in this page's address (#lab, #q, #qd, #bench),
   // so a reload (switching the language) or a shared link opens the same tab.
   frame.addEventListener('load', () => {
+    if (brought) { const d = brought; brought = null; fillLab(d).catch(() => { /* 计算器换了样子：照常用它自己的例子 */ }); }
     try {
       frame.contentDocument.getElementById('tabs')?.addEventListener('click', (e) => {
         const v = e.target.closest('[data-v]')?.dataset.v;

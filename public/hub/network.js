@@ -10,7 +10,8 @@
   const TYPE_LABEL = { tutorial: '深度教程', qa: '论坛帖', discipline: '学科频道', tool: '平台工具', software: '软件/官网', archive: '邮件归档', resource: '资源索引', job: '学术招聘', conference: '学术会议', announcement: '公告', preprint: '预印本', paper: '期刊论文', repo: '开源仓库', database: '数据库', handbook: '讲解手册' };
   const KIND_LABEL = { software: '软件', database: '数据库', name: '程序与方法', concept: '概念', topic: '主题', category: '资源分类', source: '来源', doc: '条目', query: '关键词', hub: '全网' };
   const KIND_COLOR = { software: '#3f8a4f', database: '#3f8a4f', name: '#2a8c80', concept: '#7a62b8', topic: '#7a62b8', category: '#2f6f9c', query: '#c4923f', hub: '#c4923f' };
-  const PRESETS = ['Shermo', 'Multiwfn', 'ORCA', '静电势', '过渡态', '分子动力学', 'electrostatic potential', '机器学习势', 'ChEMBL', '锂电池 电解液'];
+  const PRESETS = EN ? ['Shermo', 'Multiwfn', 'ORCA', 'electrostatic potential', 'transition state', 'molecular dynamics', 'basis set', 'machine learning potential', 'ChEMBL', 'lithium battery']
+    : ['Shermo', 'Multiwfn', 'ORCA', '静电势', '过渡态', '分子动力学', 'electrostatic potential', '机器学习势', 'ChEMBL', '锂电池 电解液'];
   const NARROW = () => window.matchMedia('(max-width: 640px)').matches;
   const motionMQ = window.matchMedia('(prefers-reduced-motion: reduce)');
   let motionOverride = null;
@@ -493,10 +494,11 @@
       if (drag) {
         const n = drag; drag = null; alphaTarget = 0;
         n.fx = n.fy = null;          // let it go: it springs back into the net like in Obsidian
-        if (!moved) { if (isReduced()) alpha = 0; activate(n); }
+        if (!moved && ev.type === 'pointerup') { if (isReduced()) alpha = 0; activate(n); } // pointercancel: the page took the finger to scroll
         else if (isReduced()) { for (let i = 0; i < 120 && alpha > 0; i++) tick(); alpha = 0; }
       }
-      if (pan && moved && (pan.dx || pan.dy) && !isReduced()) inertia = { x: pan.dx || 0, y: pan.dy || 0 };
+      if (pan && ev.type === 'pointercancel') { view.x = pan.vx; view.y = pan.vy; }
+      else if (pan && moved && (pan.dx || pan.dy) && !isReduced()) inertia = { x: pan.dx || 0, y: pan.dy || 0 };
       pan = null;
       wake();
     };
@@ -548,6 +550,7 @@
     const viewStatus = () => (EN
       ? `Graph view: zoom ${Math.round((goal || view).k * 100)}%, offset (${Math.round((goal || view).x)}, ${Math.round((goal || view).y)})`
       : `视图：缩放 ${Math.round((goal || view).k * 100)}%，偏移 (${Math.round((goal || view).x)}, ${Math.round((goal || view).y)})`);
+    window.MolAstriaWidgets?.tapToUse?.(c);
     window.MolAstriaWidgets?.canvasControls(c, {
       insertAfter: $('graphWrap'),
       mode: 'pan',

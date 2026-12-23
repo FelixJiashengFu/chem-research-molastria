@@ -5,16 +5,24 @@
  "点按任意处进入": [
   "index.html"
  ],
+ "12 月新增 13 项": [
+  "index.html"
+ ],
+ "手性与不对称催化": [
+  "index.html",
+  "shared-nav.js",
+  "tools/build-seo.ts"
+ ],
  "找数据，读方法。": [
   "index.html"
  ],
  "研究，从这里连起来。": [
   "index.html"
  ],
- "把数据库地图与论文、社区、开源工具放在同一张书桌上。": [
+ "几百章带演示的讲解，不用安装就能跑的计算，两千多条资源的检索。": [
   "index.html"
  ],
- "从一个关键词出发，找到原始资源，也读懂它的用途与边界。": [
+ "输入一个词：先看到讲它的那一章，再看到原始资源。": [
   "index.html"
  ],
  "搜索全部资源": [
@@ -67,6 +75,12 @@
  "工具与 Agent 开发者": [
   "index.html"
  ],
+ "不知道从哪开始？照着这条路线走": [
+  "index.html"
+ ],
+ "把 DFT 算对，而不只是算出来": [
+  "index.html"
+ ],
  "谱图馆": [
   "index.html",
   "spectra/index.html",
@@ -99,13 +113,10 @@
  "ORCA 优化不收敛怎么排查？": [
   "index.html"
  ],
+ "有解答": [
+  "index.html"
+ ],
  "r²SCAN-3c 与 B3LYP-D3BJ 怎么选？": [
-  "index.html"
- ],
- "目录快照": [
-  "index.html"
- ],
- "· 支持解压后离线浏览": [
   "index.html"
  ],
  "收藏夹": [
@@ -121,16 +132,16 @@
  "进入谱图馆": [
   "index.html"
  ],
+ "篇中英双语讲解": [
+  "index.html"
+ ],
+ "个可以动手的演示": [
+  "index.html"
+ ],
  "去重后的资源": [
   "index.html"
  ],
  "数据库与研究资源目录条目": [
-  "index.html"
- ],
- "论文、教程与社区条目": [
-  "index.html"
- ],
- "章双语讲解手册": [
   "index.html"
  ],
  "讨论室 · 实时": [
@@ -199,6 +210,12 @@
   "index.html"
  ],
  "声音全部由浏览器实时合成，点了才响；听不到时请关闭设备的静音模式。画面是示意，不是精确的物理模拟。": [
+  "index.html"
+ ],
+ "· 全部栏目": [
+  "index.html"
+ ],
+ "站里有什么": [
   "index.html"
  ],
  "统一资源检索": [
@@ -314,8 +331,9 @@
  "没有找到匹配内容": [
   "index.html"
  ],
- "可以缩短关键词，或清除筛选。": [
-  "index.html"
+ "可以缩短关键词，或者换一个说法。": [
+  "index.html",
+  "app.js"
  ],
  "还没有收藏": [
   "index.html",
@@ -342,6 +360,9 @@
  "显示更多资源": [
   "index.html"
  ],
+ "目录快照": [
+  "index.html"
+ ],
  "05 / Meta × 化学": [
   "index.html"
  ],
@@ -351,12 +372,6 @@
  "打开": [
   "index.html",
   "radar/app/app.js"
- ],
- "· 全部栏目": [
-  "index.html"
- ],
- "站里有什么": [
-  "index.html"
  ],
  "由 ChemDB Atlas 与 ChemVis Hub 合并而来": [
   "index.html"
@@ -501,7 +516,7 @@
  "下一张图 / Next figure": [
   "index.html"
  ],
- "合并统计": [
+ "站内统计": [
   "index.html"
  ],
  "主题房间": [
@@ -650,7 +665,10 @@
  "还没有找到匹配的资源": [
   "atlas/index.html"
  ],
- "换一个关键词，或清除筛选后再试。": [
+ "换一个关键词，或清除筛选后再试；也可以在全站的资源、章节和工具里找。": [
+  "atlas/index.html"
+ ],
+ "在全站搜索": [
   "atlas/index.html"
  ],
  "加载更多资源": [
@@ -2016,7 +2034,7 @@
  "八类方法对比": [
   "nmr/index.html"
  ],
- "从 1938 年到 2024 年，每一项都链接到原始论文；标注的是这种方法今天的成熟程度。": [
+ "从 1938 年到 2026 年，每一项都链接到原始论文；标注的是这种方法今天的成熟程度。": [
   "nmr/index.html"
  ],
  "五个演示都在浏览器里直接计算对应的模型：曲线和数值随参数实时重新计算，不是预先画好的动画，也不是实测的谱。每个演示下方写明模型的假设和适用范围。": [
@@ -2258,7 +2276,7 @@
  "按成熟程度筛选": [
   "nmr/index.html"
  ],
- "核磁共振（NMR）：从 1938 年的分子束实验到 1.2 GHz 磁体、超快魔角旋转、超极化、零场 NMR 和机器学习解谱。十一个部分讲清方法的来龙去脉，八类方法对比，五个可以动手调的演示，203 篇按 DOI 核对过的文献。": [
+ "核磁共振（NMR）：从 1938 年的分子束实验到 1.2 GHz 磁体、超快魔角旋转、超极化、零场 NMR 和机器学习解谱。十一个部分讲清方法的来龙去脉，八类方法对比，五个可以动手调的演示，205 篇按 DOI 核对过的文献。": [
   "nmr/index.html"
  ],
  "NMRium 谱图处理 · 在浏览器里处理核磁数据 · MolAstria": [
@@ -2370,7 +2388,7 @@
  "筛选方法": [
   "spectra/index.html"
  ],
- "例如 红外、GC-MS、XPS、手性": [
+ "例如 红外、氢谱、XPS，或者一个峰：1715、7.26": [
   "spectra/index.html"
  ],
  "按家族筛选": [
@@ -2762,6 +2780,7 @@
  "清空": [
   "hub/network.html",
   "lab/index.html",
+  "models/index.html",
   "qchem/index.html",
   "code/index.html",
   "nav/nav-panels.js",
@@ -3744,7 +3763,7 @@
  "不想装环境：在线计算在“模型接口”页": [
   "meta/index.html"
  ],
- "站长 GPU 上的 16 个机器学习势（UMA、OMol25 系列、MACE、ANI-2x、AIMNet2）可以免费在线计算：单点、优化、频率与热化学、构象搜索、二面角扫描、分子动力学、反应能、过渡态搜索与 NEB、IP / EA、自旋态能隙、键解离能、质子亲和能、极化率和红外 / 拉曼光谱。": [
+ "站长 GPU 上的 16 个机器学习模型（UMA、OMol25 系列、MACE、ANI-2x、AIMNet2）可以免费在线计算：单点、优化、频率与热化学、构象搜索、二面角扫描、分子动力学、反应能、过渡态搜索与 NEB、IP / EA、自旋态能隙、键解离能、质子亲和能、极化率和红外 / 拉曼光谱。": [
   "meta/index.html"
  ],
  "打开量子化学模型接口": [
@@ -3818,10 +3837,13 @@
  "分子晶体": [
   "meta/index.html"
  ],
- "来源：fairchem README 与 UMA 更新记录（2026-10）。uma-s-1p2p1-ft-d4rev 只有": [
+ "来源：fairchem README 与 UMA 更新记录（2026-12-23 核对）。uma-s-1p2p1-ft-d4rev 只有": [
   "meta/index.html"
  ],
- "任务。默认推理模式 UMA Nitro 需要 Ampere 及更新的 NVIDIA GPU，其他设备会自动退回普通模式。": [
+ "任务。fairchem 2.27（2026-12-17）起没有默认的推理模式：每次调用都要指定一个，模式之间也不会自动退回。快的那种（UMA Nitro）一次只算一个固定的体系，而且只支持 GB300、GB200、H200、H100（SXM 和 NVL）和 A100；在 H100 PCIe、GH200、B200、A10、L4、L40S 和 RTX 一类显卡上请求它会直接报错。本页生成的脚本因此用通用的单体系模式，它在 fairchem 2.27 起叫": [
+  "meta/index.html"
+ ],
+ "，更早的版本叫 batch 或 default：全精度、不编译，Windows 上也能跑。": [
   "meta/index.html"
  ],
  "Meta 开放的化学模型、数据集与工具": [
@@ -3981,7 +4003,7 @@
  "酶催化的量子精度模拟": [
   "meta/index.html"
  ],
- "用机器学习势在量子化学精度上模拟酶催化反应，示例是 NDPK 催化 ATP 转为 ADP。": [
+ "用在 OMol25 上训练的 eSEN 势模拟完整的酶和周围的水（最多 5.4 万个原子），不用另划量子区：算了分支酸变位酶、PETase 和 NDPK 三种酶的反应路径和自由能垒。分支酸变位酶的能垒算得 75 kJ/mol，实验值是 64 kJ/mol，差的这一截和训练所用泛函自己的误差相当。预印本，未经同行评议；配套的脚本 2026-12-19 并进了 fairchem。": [
   "meta/index.html"
  ],
  "没有匹配的资源，换个关键词试试。": [
@@ -4024,19 +4046,31 @@
  "MolAstria 里的 Meta 技术：用 Muse Spark 从图片识别分子结构并经 RDKit 校验，生成在自己电脑上运行 UMA 的 fairchem 脚本，以及 FAIR Chemistry 开放的 UMA、OMol25、OMat24、OC25、OPoly26 等模型与数据集。": [
   "meta/index.html"
  ],
- "量子化学模型接口 · 16 个机器学习势在线计算 · MolAstria": [
+ "量子化学模型接口 · 16 个机器学习模型在线计算 · MolAstria": [
   "models/index.html"
  ],
  "跳到计算": [
   "models/index.html"
  ],
- "站长电脑的 GPU 上部署了 16 个机器学习原子模型：Meta 的 UMA 和 OMol25 系列、MACE 系列、ANI-2x 和 AIMNet2；CPU 上还有开源半经验程序 xTB 的四种方法（GFN2-xTB、加水溶剂的 GFN2-xTB、GFN1-xTB、GFN-FF）。另外有跑蛋白质分子动力学的开源引擎 OpenMM，和生成合金表面吸附结构的 DBCata。这里按模型类别分成七个窗口，不用安装任何东西，输入 SMILES、XYZ 结构、PDB 编号，或者选好合金和吸附物，就能在线计算。每个模型一次只给一个人算，其余按提交顺序排队；每人同时只能有一个任务。": [
+ "写一个分子，在线算出它的结构、频率、光谱和能量。免费，不用安装。": [
   "models/index.html"
  ],
  "注意：": [
   "models/index.html"
  ],
  "结果是机器学习势的预测，不是 DFT 计算。模型的误差随体系变化，重要的结论请用 DFT 或实验核对。": [
+  "models/index.html"
+ ],
+ "正在查询在线状态…": [
+  "models/index.html"
+ ],
+ "用的是哪些模型，怎么排队": [
+  "models/index.html"
+ ],
+ "站长电脑的 GPU 上部署了 16 个机器学习原子模型：Meta 的 UMA 和 OMol25 系列、MACE 系列、ANI-2x 和 AIMNet2；CPU 上还有开源半经验程序 xTB 的四种方法（GFN2-xTB、加水溶剂的 GFN2-xTB、GFN1-xTB、GFN-FF）。另外有跑蛋白质分子动力学的开源引擎 OpenMM，和生成合金表面吸附结构的 DBCata。": [
+  "models/index.html"
+ ],
+ "每个模型一次只给一个人算，其余按提交顺序排队；每人同时只能有一个任务。": [
   "models/index.html"
  ],
  "这里的模型预测原子体系的能量和力；处理科学文本和科学数据的语言模型（如 Hydrogen-1.0、Intern-S1）见": [
@@ -4053,10 +4087,112 @@
  "讲解手册的科学语言模型一章": [
   "models/index.html"
  ],
- "计算材料实验室 · 晶体单点与弛豫": [
+ "你想知道什么？": [
   "models/index.html"
  ],
- "正在查询在线状态…": [
+ "优化后的结构": [
+  "models/index.html"
+ ],
+ "频率和自由能": [
+  "models/index.html"
+ ],
+ "红外 / 拉曼": [
+  "models/index.html"
+ ],
+ "有哪些构象": [
+  "models/index.html"
+ ],
+ "反应能": [
+  "models/index.html",
+  "api/compute.js",
+  "models/models.js",
+  "pro/account-page.js"
+ ],
+ "电离能": [
+  "models/index.html"
+ ],
+ "蛋白质动力学": [
+  "models/index.html"
+ ],
+ "1 · 分子": [
+  "models/index.html"
+ ],
+ "蛋白质的结构由站长电脑按 PDB 编号从 RCSB 下载，不用另给。": [
+  "models/index.html"
+ ],
+ "反应计算的物种写在反应 SMILES 里，不用另给结构。": [
+  "models/index.html"
+ ],
+ "名字或 SMILES": [
+  "models/index.html"
+ ],
+ "XYZ 坐标": [
+  "models/index.html"
+ ],
+ "名字、SMILES 或 CAS 号": [
+  "models/index.html",
+  "code/index.html"
+ ],
+ "站内名单里没有的名字和 CAS 号，由你的浏览器直接去 PubChem 和 Wikidata 查，不经过本站服务器。": [
+  "models/index.html"
+ ],
+ "图中的数字是原子编号（从 0 开始，按 SMILES 里的顺序）；加氢后氢原子排在重原子后面。扫描、键解离能和质子亲和能按这些编号选原子或键。": [
+  "models/index.html"
+ ],
+ "XYZ 结构（标准格式：原子数、注释行、每行“元素 x y z”，单位 Å，最多 120 个原子）": [
+  "models/index.html"
+ ],
+ "上传 .xyz 文件": [
+  "models/index.html"
+ ],
+ "用示例（水）": [
+  "models/index.html"
+ ],
+ "电荷 −2 到 2，自旋多重度 2S+1 在 1 到 4 之间": [
+  "models/index.html"
+ ],
+ "2 · 计算": [
+  "models/index.html"
+ ],
+ "3 · 模型": [
+  "models/index.html"
+ ],
+ "直接受力型模型：它直接预测原子受力，力不是能量的导数，能量和力不严格守恒；频率由受力的有限差分得到，和能量守恒型模型相比误差更大。": [
+  "models/index.html"
+ ],
+ "自己选模型": [
+  "models/index.html"
+ ],
+ "多模型对比：选几个模型依次跑同一个计算，结果放进一张表": [
+  "models/index.html"
+ ],
+ "我确认只用于学术、非商业研究（MACE 模型采用学术软件许可 ASL）": [
+  "models/index.html"
+ ],
+ "运行": [
+  "models/index.html",
+  "qchem/index.html",
+  "qchem/play-wave2d.js"
+ ],
+ "在浏览器里算": [
+  "models/index.html"
+ ],
+ "看三维结构和构象": [
+  "models/index.html"
+ ],
+ "在计算工作台里用力场搭，几秒钟。": [
+  "models/index.html"
+ ],
+ "写一份输入，在自己的电脑上算": [
+  "models/index.html"
+ ],
+ "ORCA、Gaussian、PySCF、xTB 等。": [
+  "models/index.html"
+ ],
+ "看一个算完的例子": [
+  "models/index.html"
+ ],
+ "只存在这台设备的浏览器里，最多留 12 个。": [
   "models/index.html"
  ],
  "带电荷与自旋的分子模型": [
@@ -4098,57 +4234,10 @@
  "OpenMM · Amber ff14SB · PDB 编号": [
   "models/index.html"
  ],
- "1 · 模型": [
-  "models/index.html"
- ],
- "直接受力型模型：它直接预测原子受力，力不是能量的导数，能量和力不严格守恒；频率由受力的有限差分得到，和能量守恒型模型相比误差更大。": [
-  "models/index.html"
- ],
- "多模型对比：选几个模型依次跑同一个计算，结果放进一张表": [
-  "models/index.html"
- ],
- "2 · 结构": [
-  "models/index.html"
- ],
- "蛋白质的结构由站长电脑按右边的 PDB 编号从 RCSB 下载，不用另给。": [
-  "models/index.html"
- ],
- "XYZ 坐标": [
-  "models/index.html"
- ],
- "图中的数字是原子编号（从 0 开始，按 SMILES 里的顺序）；加氢后氢原子排在重原子后面。扫描、键解离能和质子亲和能按这些编号选原子或键。": [
-  "models/index.html"
- ],
- "XYZ 结构（标准格式：原子数、注释行、每行“元素 x y z”，单位 Å，最多 120 个原子）": [
-  "models/index.html"
- ],
- "上传 .xyz 文件": [
-  "models/index.html"
- ],
- "用示例（水）": [
-  "models/index.html"
- ],
- "反应计算的物种写在右边的反应 SMILES 里，不用另给结构。": [
-  "models/index.html"
- ],
- "电荷 −2 到 2，自旋多重度 2S+1 在 1 到 4 之间": [
-  "models/index.html"
- ],
- "3 · 计算": [
-  "models/index.html"
- ],
- "我确认只用于学术、非商业研究（MACE 模型采用学术软件许可 ASL）": [
-  "models/index.html"
- ],
- "运行": [
-  "models/index.html",
-  "qchem/index.html",
-  "qchem/play-wave2d.js"
- ],
- "这个窗口的模型": [
-  "models/index.html"
- ],
  "训练数据的 DFT 水平决定了模型在学什么：同一个分子，不同模型的绝对能量不能直接比较，比较相对能量和趋势。": [
+  "models/index.html"
+ ],
+ "计算材料实验室 · 晶体单点与弛豫": [
   "models/index.html"
  ],
  "每日额度与计次": [
@@ -4253,18 +4342,19 @@
   "models/index.html"
  ],
  "在线计算": [
+  "models/index.html",
+  "code/index.html"
+ ],
+ "结构输入方式": [
+  "models/index.html"
+ ],
+ "二维结构": [
   "models/index.html"
  ],
  "模型类别": [
   "models/index.html"
  ],
- "结构输入方式": [
-  "models/index.html"
- ],
- "带原子编号的二维结构": [
-  "models/index.html"
- ],
- "MolAstria 量子化学模型接口：用站长电脑上的 16 个机器学习势（Meta UMA、OMol25 系列、MACE、ANI-2x、AIMNet2）和 xTB 在线做单点、优化、频率与热化学、构象搜索、二面角扫描、分子动力学、反应能、过渡态搜索与 NEB、IP/EA、自旋态能隙、键解离能、质子亲和能、极化率和红外/拉曼光谱，用 OpenMM 跑蛋白质分子动力学，用 DBCata 生成合金表面吸附结构。": [
+ "MolAstria 量子化学模型接口：用站长电脑上的 16 个机器学习模型（Meta UMA、OMol25 系列、MACE、ANI-2x、AIMNet2）和 xTB 在线做单点、优化、频率与热化学、构象搜索、二面角扫描、分子动力学、反应能、过渡态搜索与 NEB、IP/EA、自旋态能隙、键解离能、质子亲和能、极化率和红外/拉曼光谱，用 OpenMM 跑蛋白质分子动力学，用 DBCata 生成合金表面吸附结构。": [
   "models/index.html"
  ],
  "训练你自己的化学研究 Agent · 开源小模型指南 · MolAstria": [
@@ -5590,7 +5680,7 @@
  "GPU 和电费：": [
   "pro/index.html"
  ],
- "27 项在线模型跑在站长自己的电脑和显卡上，对所有人开放。": [
+ "31 项在线模型和工具跑在站长自己的电脑和显卡上，对所有人开放。": [
   "pro/index.html"
  ],
  "AI 费用：": [
@@ -6250,7 +6340,7 @@
  "隐私政策 · MolAstria": [
   "pro/privacy.html"
  ],
- "生效日期：2026-10-28 · 更新：2026-11-11（加入访问统计、讨论室）": [
+ "生效日期：2026-10-28 · 更新：2026-12-23（写明分子名称的查询、备用下载站和云同步里读过的章）": [
   "pro/privacy.html"
  ],
  "我们不收集什么": [
@@ -6321,7 +6411,7 @@
  "使用 AI 托管额度时，对话内容经账号服务转发给 DeepSeek 等模型服务商并适用其隐私政策；账号服务只计次数，不保存对话内容。登录令牌只存在你的设备上，退出登录即在服务端作废。": [
   "pro/privacy.html"
  ],
- "云同步默认关闭，要在账号页自己打开，只对打开它的那台设备生效。打开后，账号服务会按你的邮箱保存这些记录的原文：首页和数据库页的收藏、各栏目的自测勾选和公式题、学习路线、游乐场的最好成绩、复习卡片的进度和你自己写的卡片，以及研习台的全部会话（其中有你的回答、想法、导入的笔记和知识图）和提示词改动。这些数据只用来在你登录同一账号的设备之间同步，不给别人看，不用来训练模型，也不发给 AI 服务商。登录状态、API key、显示设置和 AI 助手的对话不同步。你可以在账号页“删除云端副本”，服务器上的同步数据会立即删除。": [
+ "云同步默认关闭，要在账号页自己打开，只对打开它的那台设备生效。打开后，账号服务会按你的邮箱保存这些记录的原文：首页和数据库页的收藏、各栏目读过的章、自测勾选和公式题、学习路线、游乐场的最好成绩、复习卡片的进度和你自己写的卡片，以及研习台的全部会话（其中有你的回答、想法、导入的笔记和知识图）和提示词改动。这些数据只用来在你登录同一账号的设备之间同步，不给别人看，不用来训练模型，也不发给 AI 服务商。登录状态、API key、显示设置和 AI 助手的对话不同步。你可以在账号页“删除云端副本”，服务器上的同步数据会立即删除。": [
   "pro/privacy.html"
  ],
  "讨论室是公开的：你的发言、昵称和你开的房间，任何人不登录都能看到，首页也会显示最近的几条发言。所以不要在发言里写密码、API key、住址这类不想公开的信息。发言要先登录并取一个昵称；别人看到的只有昵称，看不到你的邮箱。": [
@@ -6345,7 +6435,7 @@
  "托管与第三方资源": [
   "pro/privacy.html"
  ],
- "网站托管在 GitHub Pages，访问时 GitHub 可能按其政策记录访问日志。部分页面会从 cdn.jsdelivr.net 加载 RDKit.js，从 PubChem 查询分子信息；这些请求由你的浏览器直接发出。“教学视频”页的封面图随网站一起发布；在页面里点了播放，才会从 YouTube（youtube-nocookie.com）或哔哩哔哩加载它们的播放器，之后适用这两个平台的隐私政策。": [
+ "网站托管在 GitHub Pages，访问时 GitHub 可能按其政策记录访问日志。部分页面会从 cdn.jsdelivr.net 加载程序库（它没有响应时，改从 unpkg.com 取同一个文件），并向 PubChem 和 Wikidata 查询你输入的分子（名称、CAS 号或结构）；这些请求由你的浏览器直接发出，适用这些服务各自的隐私政策。“教学视频”页的封面图随网站一起发布；在页面里点了播放，才会从 YouTube（youtube-nocookie.com）或哔哩哔哩加载它们的播放器，之后适用这两个平台的隐私政策。": [
   "pro/privacy.html"
  ],
  "你的权利": [
@@ -6717,10 +6807,10 @@
   "shared-nav.js",
   "tools/build-seo.ts"
  ],
- "：OpenChemIndex 三万三千多个化学软件项目，按学科和平台检索": [
+ "：OpenChemIndex 三万多个化学软件项目，按学科和平台检索": [
   "about/index.html"
  ],
- "：用 16 个机器学习原子间势预测分子能量与性质": [
+ "：用 16 个机器学习模型预测分子能量与性质": [
   "about/index.html"
  ],
  "对外的数据分析与预测系统。": [
@@ -6734,7 +6824,8 @@
  ],
  "量子化学计算器": [
   "about/index.html",
-  "qchem/index.html"
+  "qchem/index.html",
+  "shared-nav.js"
  ],
  "：在浏览器里算 HF/DFT 到 CCSD(T)，每个模块与 PySCF 对拍": [
   "about/index.html"
@@ -8251,6 +8342,7 @@
  "分子": [
   "qchem/index.html",
   "code/index.html",
+  "nav/nav-panels.js",
   "models/models.js",
   "code/quacc.js"
  ],
@@ -8298,7 +8390,7 @@
   "shared-nav.js",
   "pro/account-page.js"
  ],
- "读过的东西，快要忘的时候再出现一次。每张卡按你的回答安排下一次复习，用的是开源的 FSRS 间隔重复算法。卡片和进度只存在这台设备的浏览器里，不上传。": [
+ "读过的东西，快要忘的时候再出现一次。每张卡按你的回答安排下一次复习。卡片和进度存在这台设备的浏览器里，打开云同步才会跟着账号走。": [
   "review/index.html"
  ],
  "今天的复习": [
@@ -8402,7 +8494,7 @@
  "例如：量子化学 电子相关": [
   "review/index.html"
  ],
- "MolAstria 复习卡片：中英术语、研习台的知识点和你自己写的卡片，按遗忘曲线安排复习（开源的 FSRS 算法），可以导出到 Anki。卡片和进度只存在这台设备的浏览器里。": [
+ "MolAstria 复习卡片：读过的章节的要点、中英术语、研习台的知识点和你自己写的卡片，按遗忘曲线安排复习（开源的 FSRS 算法），可以导出到 Anki。卡片和进度存在这台设备的浏览器里。": [
   "review/index.html"
  ],
  "研习台 · Study Desk · MolAstria": [
@@ -8420,7 +8512,7 @@
  "开源代码台 · 计算化学输入生成、输出解读与软件体检 · MolAstria": [
   "code/index.html"
  ],
- "计算化学的开源代码，从“找到”到“跑起来”：给一个分子写好各个程序的输入，读懂算完的输出，查清一个软件能不能放心用，再到全世界的公开代码里找实现。全部在你的浏览器里完成，输入的分子和输出不会上传。": [
+ "计算化学的开源代码，从“找到”到“跑起来”：给一个分子写好各个程序的输入，读懂算完的输出，查清一个软件能不能放心用，再到全世界的公开代码里找实现。读写都在你的浏览器里完成；只有查名字、搜 PubChem 和在线计算时，才会把那个分子发出去。": [
   "code/index.html"
  ],
  "写输入": [
@@ -8480,10 +8572,10 @@
  "三重态氧气": [
   "code/index.html"
  ],
- "从 SMILES 生成三维坐标": [
+ "从名字、SMILES 或 CAS 号生成三维坐标": [
   "code/index.html"
  ],
- "在你的浏览器里搭几个构象、补齐氢，用 MMFF94 力场各自优化，按力场能量排好，填进下面的坐标框。第一次要从 jsDelivr 下载约 2.5 MB 的 OpenChemLib。力场结构只是起点，正式计算前请先用 xTB 或 DFT 优化。": [
+ "在你的浏览器里搭几个构象，用 MMFF94 力场优化后填进下面的坐标框（第一次要下载约 2.5 MB）。力场结构只是起点，正式计算前请先用 xTB 或 DFT 优化。站内名单里没有的名字会去 PubChem 和 Wikidata 查。": [
   "code/index.html"
  ],
  "XYZ 坐标（单位 Å；可以带原子数和注释两行，也可以只有“元素 x y z”）": [
@@ -8521,6 +8613,9 @@
   "code/index.html"
  ],
  "D3(BJ) 色散校正": [
+  "code/index.html"
+ ],
+ "没装这些程序？用 xTB 或机器学习势在线算这个分子。": [
   "code/index.html"
  ],
  "程序输出": [
@@ -8567,7 +8662,7 @@
  "分子列表": [
   "code/index.html"
  ],
- "一行一个分子：先写 SMILES，空一格再写名字（可以不写）。最多 200 个，在你的浏览器里用 RDKit 算，不上传。": [
+ "一行一个分子：SMILES（空一格可以再写名字），或者只写名字、CAS 号。最多 200 个，在你的浏览器里用 RDKit 算；站内名单里没有的名字会去 PubChem 和 Wikidata 查。": [
   "code/index.html"
  ],
  "加到列表": [
@@ -8588,7 +8683,7 @@
  "选一个": [
   "code/index.html"
  ],
- "相似度的参照分子（SMILES）": [
+ "相似度的参照分子（名字、SMILES 或 CAS 号）": [
   "code/index.html"
  ],
  "描述符、子结构匹配和 Morgan 指纹（半径 2，2048 位）都由": [
@@ -8628,10 +8723,10 @@
  "按结构搜 PubChem": [
   "code/index.html"
  ],
- "画一个结构或写一个 SMILES，在 PubChem 的一亿多个化合物里找相似的、含有这个子结构的，或者就是它本身。浏览器直接问 PubChem，不经过本站；本站只把结果整理成表，再用 RDKit 算一遍相似度。": [
+ "画一个结构，或者写名字、SMILES 或 CAS 号，在 PubChem 的一亿多个化合物里找相似的、含有这个子结构的，或者就是它本身。浏览器直接问 PubChem，不经过本站；本站只把结果整理成表，再用 RDKit 算一遍相似度。": [
   "code/index.html"
  ],
- "结构（SMILES）": [
+ "结构（名字、SMILES 或 CAS 号）": [
   "code/index.html"
  ],
  "方式": [
@@ -8868,16 +8963,16 @@
  "示例分子": [
   "code/index.html"
  ],
+ "咖啡因、58-08-2 或 CCO": [
+  "code/index.html"
+ ],
  "生成的输入": [
   "code/index.html"
  ],
  "把 .out / .log 的内容粘贴到这里": [
   "code/index.html"
  ],
- "画一个或写一个 SMILES": [
-  "code/index.html"
- ],
- "加一个分子": [
+ "加一个分子：名字、SMILES 或 CAS 号": [
   "code/index.html"
  ],
  "配方": [
@@ -8916,13 +9011,16 @@
   "nav/nav-panels.js",
   "pro/account-page.js"
  ],
- "研习台、复习卡片、公式题、过关自测和游乐场的进度汇在这一页。每天做一点，连续的天数就会往上走。": [
+ "读到哪一章、复习卡片、公式题和自测的进度，都在这一页。每天做一点，连续的天数就会往上走。": [
   "me/index.html"
  ],
  "每周目标": [
   "me/index.html"
  ],
- "一周里想学几天？学一点就算：答一道题、复习一张卡、读一章手册都行。": [
+ "一周里想学几天？学一点就算：读一章、答一道题、复习一张卡都行。": [
+  "me/index.html"
+ ],
+ "读到哪了": [
   "me/index.html"
  ],
  "最近半年": [
@@ -8946,7 +9044,7 @@
  "每周学几天": [
   "me/index.html"
  ],
- "MolAstria 我的学习：研习台、复习卡片、公式题、过关自测和游乐场的进度汇在一页，连续学习天数、每周目标和最近半年的学习热力图。记录存在这台设备的浏览器里，打开云同步就跟着账号走。": [
+ "MolAstria 我的学习：读过的章、研习台、复习卡片、公式题、过关自测和游乐场的进度汇在一页，连续学习天数、每周目标和最近半年的学习热力图。记录存在这台设备的浏览器里，打开云同步就跟着账号走。": [
   "me/index.html"
  ],
  "模块加载失败": [
@@ -8963,7 +9061,7 @@
   "nav/nav-panels.js",
   "tools/build-seo.ts"
  ],
- "一次搜遍目录、讲解手册和收藏夹": [
+ "一次搜遍章节、演示、工具和资源目录": [
   "shared-nav.js"
  ],
  "按类别浏览数据库与研究资源": [
@@ -8984,7 +9082,7 @@
  "多伦多大学 · AI 化学": [
   "shared-nav.js"
  ],
- "加速联盟、八个自驱实验室、Matter Lab、清洁能源实验室、A3MD 等组织，附合作企业、论文和参与方式": [
+ "加速联盟、八个自驱实验室和 Matter Lab 等组织，附怎样参与": [
   "shared-nav.js"
  ],
  "28 个预印本来源的新论文": [
@@ -8997,7 +9095,7 @@
   "shared-nav.js",
   "tools/build-seo.ts"
  ],
- "最新的化学和材料研究，配图解和能动手调的演示，DOI 逐条核对": [
+ "最近的重要论文，用图解和演示讲明白": [
   "shared-nav.js"
  ],
  "论文快照、论坛和社区讨论": [
@@ -9012,10 +9110,17 @@
  "从讲解、视频到 AI 家教和小游戏": [
   "shared-nav.js"
  ],
- "25 章中英双语的计算化学讲解": [
+ "从这里开始": [
+  "shared-nav.js",
+  "tools/build-seo.ts"
+ ],
+ "选一个目标，照着排好的步骤走": [
   "shared-nav.js"
  ],
- "无机、有机、物理、分析到材料、环境、核化学和化学工程，十四个展馆": [
+ "数据库、程序和教材怎么挑、怎么用，25 章": [
+  "shared-nav.js"
+ ],
+ "从无机、有机到材料、核化学和化工，十四个展馆": [
   "shared-nav.js"
  ],
  "无机化学": [
@@ -9028,6 +9133,13 @@
   "shared-nav.js"
  ],
  "分析化学": [
+  "shared-nav.js"
+ ],
+ "名词解释": [
+  "shared-nav.js",
+  "tools/build-seo.ts"
+ ],
+ "看不懂的词，一句话讲明白": [
   "shared-nav.js"
  ],
  "YouTube 和哔哩哔哩上的课程与教程": [
@@ -9048,7 +9160,7 @@
  "间隔重复复习术语和学过的知识点": [
   "shared-nav.js"
  ],
- "二十个小游戏（五个 3D）和浏览器里的量子化学计算器": [
+ "二十个小游戏，五个是 3D": [
   "shared-nav.js"
  ],
  "书架": [
@@ -9074,17 +9186,17 @@
  "尚未解决的基础问题，每条标明研究状态": [
   "shared-nav.js"
  ],
- "从 1938 年的分子束到 1.2 GHz、超极化和 AI 解谱，附五个动手演示": [
+ "核磁的原理、方法和最新技术，附五个演示": [
   "shared-nav.js"
  ],
- "91 种分析方法的谱图怎么来、怎么读：红外、质谱、GC-MS、LC-MS、色谱、衍射、热分析、冷冻电镜和高分子表征，附实测谱和 78 个演示": [
+ "91 种分析方法的谱图怎么来、怎么读，附实测谱和 78 个演示": [
   "shared-nav.js"
  ],
  "热、统计与流体": [
   "shared-nav.js",
   "tools/build-seo.ts"
  ],
- "热力学、统计力学、流体力学、相变与重整化群四章，从可逆的元胞自动机讲到熵、Navier–Stokes 方程和临界现象，附十个演示": [
+ "从热力学、统计力学到流体和临界现象，四章十个演示": [
   "shared-nav.js"
  ],
  "光学": [
@@ -9092,14 +9204,14 @@
   "radar/app/app.js",
   "tools/build-seo.ts"
  ],
- "波场水槽、干涉、衍射、光栅、X 射线晶体衍射、偏振、透镜和阿贝成像八章，附十二个演示": [
+ "干涉、衍射、光栅、X 射线晶体学和成像，八章十二个演示": [
   "shared-nav.js"
  ],
  "准粒子": [
   "shared-nav.js",
   "tools/build-seo.ts"
  ],
- "声子、空穴、费米液体、磁振子、激子、极化子、等离激元、极化激元、库珀对和任意子十二章，附十三个演示；另有九章的声子馆": [
+ "声子、激子、极化子、库珀对和任意子，十二章十三个演示": [
   "shared-nav.js"
  ],
  "群论": [
@@ -9107,14 +9219,14 @@
   "radar/app/app.js",
   "tools/build-seo.ts"
  ],
- "从对称操作到特征标表、分子振动、晶体场、空间群、李群、角动量和能带，十二章，附十五个演示（含点群判定流程图，可以贴 XYZ 坐标判定点群）": [
+ "对称操作、特征标表、分子振动和空间群，十二章十五个演示，能判定点群": [
   "shared-nav.js"
  ],
  "密度泛函理论": [
   "shared-nav.js",
   "tools/build-seo.ts"
  ],
- "从 Thomas–Fermi、Hohenberg–Kohn 和 Kohn–Sham 到 Jacob 阶梯、LAK、RSX-r²SCAN、σ-泛函、Skala 与 2026 前沿，十章、十二个现算演示与 E_xc 百年数学史六语转盘": [
+ "从 Kohn–Sham 方程到选泛函、带隙和 2026 前沿，十章十二个演示": [
   "shared-nav.js"
  ],
  "E_xc 数学史转盘": [
@@ -9124,53 +9236,56 @@
  "反应动力学": [
   "shared-nav.js"
  ],
- "反应怎样越过势垒：势能面、NEB 和 IRC、过渡态理论、RRKM、隧穿、同位素效应、微观动力学和能量跨度，八章十三个演示": [
+ "势能面、过渡态、隧穿、同位素效应和催化循环，八章十三个演示": [
   "shared-nav.js"
  ],
  "电磁学与介电": [
   "shared-nav.js",
   "tools/build-seo.ts"
  ],
- "从麦克斯韦方程到多极矩、介电常数、溶剂化模型、Debye 弛豫、磁性、辐射、色散力和 Ewald 求和，十二章，附十五个演示": [
+ "麦克斯韦方程、介电、溶剂化模型、磁性和 Ewald 求和，十二章十五个演示": [
   "shared-nav.js"
  ],
  "张量网络与强关联": [
   "shared-nav.js",
   "tools/build-seo.ts"
  ],
- "从纠缠和面积律到矩阵乘积态、DMRG、PEPS，再到 CASSCF、铁硫簇和 FeMoco 这些强关联分子，十章，附十四个演示（含浏览器里真跑的 DMRG）": [
+ "纠缠、矩阵乘积态、DMRG 和 FeMoco，十章十四个演示": [
   "shared-nav.js"
  ],
  "光化学与激发态": [
   "shared-nav.js",
   "tools/build-seo.ts"
  ],
- "从吸收、Jablonski 图、Franck–Condon 和 Kasha 规则到锥形交叉、Marcus 电子转移、TADF、光催化和生命里的光化学，十一章，附十五个演示": [
+ "激发态的来去、电子转移、TADF 和光催化，十一章十五个演示": [
   "shared-nav.js"
  ],
  "分子动力学与自由能": [
   "shared-nav.js",
   "tools/build-seo.ts"
  ],
- "从牛顿方程、积分器和恒温器讲到力场、炼金术自由能、伞形采样、元动力学、Jarzynski 等式和马尔可夫态模型，十章，附十二个现算的演示": [
+ "积分器、恒温器、力场和自由能计算，十章十二个演示": [
   "shared-nav.js"
  ],
  "人工催化剂": [
   "shared-nav.js"
  ],
- "自组装的笼、MOF 和沸石、人工金属酶、从头设计的酶、有机小分子、单原子和纳米酶：怎么加速，怎么判断一个加速是真的，十章十四个演示": [
+ "笼、MOF、设计酶和单原子：怎么加速，怎么判断是真的，十章十四个演示": [
+  "shared-nav.js"
+ ],
+ "2026 年诺贝尔化学奖的主题：ee、非线性效应、自催化，十章": [
   "shared-nav.js"
  ],
  "42 个物理理论和它们之间的关系图": [
   "shared-nav.js"
  ],
- "Rust 分子动力学实验室，27 套模型、参数扫描、轨迹与 ZAO 构象": [
+ "浏览器里的分子动力学实验室：27 套模型、参数扫描和轨迹": [
   "shared-nav.js"
  ],
  "GPU 粒子力场": [
   "shared-nav.js"
  ],
- "WebGPU 实时万级粒子与多体势模拟：Lennard-Jones、Morse 自组装、Tersoff 共价网络与重力凝聚": [
+ "用你的显卡实时模拟上万个粒子": [
   "shared-nav.js"
  ],
  "愿景：工业革命2.5": [
@@ -9188,7 +9303,7 @@
  "开放模型馆": [
   "shared-nav.js"
  ],
- "Meta、DeepMind、微软、英伟达等 13 家机构的开放科学模型": [
+ "Meta、DeepMind、微软、英伟达等 15 家机构的开放科学模型": [
   "shared-nav.js"
  ],
  "微软": [
@@ -9200,13 +9315,16 @@
  "深势科技": [
   "shared-nav.js"
  ],
- "全部 13 家": [
+ "腾讯": [
+  "shared-nav.js"
+ ],
+ "全部 15 家": [
   "shared-nav.js"
  ],
  "AI 化学企业图谱": [
   "shared-nav.js"
  ],
- "八十多家做 AI 化学、材料发现、模拟软件、量子化学和自驱实验室的公司": [
+ "八十多家做 AI 化学、新材料、模拟软件和自驱实验室的公司": [
   "shared-nav.js"
  ],
  "27 个科学语言模型和价格对比": [
@@ -9216,37 +9334,44 @@
   "shared-nav.js",
   "tools/build-seo.ts"
  ],
- "大模型、扩散、流匹配和强化学习背后的数学：44 个主题，各带一个能调的演示": [
+ "大模型、扩散和强化学习背后的数学，44 个主题各带一个演示": [
   "shared-nav.js"
  ],
  "NequIP 等变势": [
   "shared-nav.js"
  ],
- "会跟着分子一起转的神经网络势：对称性、球谐函数、张量积、力和数据效率，八章十个演示": [
+ "会跟着分子一起转的神经网络势，八章十个演示": [
+  "shared-nav.js"
+ ],
+ "神经网络波函数": [
+  "shared-nav.js",
+  "tools/build-seo.ts"
+ ],
+ "让网络当波函数：从氢原子的随机走动到 FermiNet，十章": [
   "shared-nav.js"
  ],
  "化学机器学习": [
   "shared-nav.js",
   "tools/build-seo.ts"
  ],
- "分子怎样变成数字、高斯过程、贝叶斯优化、主动学习、生成模型、自驱实验室和评估的陷阱，十章十八个演示": [
+ "分子表示、贝叶斯优化、生成模型、自驱实验室和评估陷阱，十章十八个演示": [
   "shared-nav.js"
  ],
  "世界模型": [
   "shared-nav.js",
   "tools/build-seo.ts"
  ],
- "会在脑子里“想”下一步的模型：从 Dreamer、JEPA、Genie 到学出来的模拟器，以及它们和分子动力学、机器学习势、自驱实验室的联系，十一章十三个演示": [
+ "会“想”下一步的模型，以及它们和分子动力学、自驱实验室的联系，十一章十三个演示": [
   "shared-nav.js"
  ],
  "AI 蛋白质设计": [
   "shared-nav.js",
   "tools/build-seo.ts"
  ],
- "OpenAI、DeepMind、Baker 组、EvolutionaryScale 和中国团队的成果汇总：十一章十二个演示，每项标明有没有湿实验验证": [
+ "各家的设计成果，每项标明有没有湿实验验证，十一章十二个演示": [
   "shared-nav.js"
  ],
- "在线跑 16 个机器学习势和 xTB：优化、频率、过渡态、光谱": [
+ "在线跑 16 个机器学习模型和 xTB：优化、频率、过渡态、光谱": [
   "shared-nav.js"
  ],
  "AI 化学家提出分子、计算来验证的闭环演示": [
@@ -9264,16 +9389,30 @@
  "写输入、投稿、接数据、装桌面版": [
   "shared-nav.js"
  ],
- "计算化学程序的输入生成、输出解读、热化学与软件体检，另有 quacc 流水线和晶体声子": [
+ "从一个分子开始": [
+  "shared-nav.js",
+  "tools/build-seo.ts"
+ ],
+ "输入名字或 SMILES，看结构、性质和能做的计算": [
   "shared-nav.js"
  ],
- "一组分工的 AI 智能体从反应图和 PDF 读出反应、条件、产率和底物表，规则代入 R 基团、核对打分，导出 JSON / CSV": [
+ "计算诊所": [
+  "shared-nav.js",
+  "tools/build-seo.ts"
+ ],
+ "贴上报错，看原因和改法": [
   "shared-nav.js"
  ],
- "计算材料实验室、晶体与表面、九种结构格式、写反应路径和批量作业的输入、构象归簇、R/S 标记，画分子轨道、Hirshfeld 面和 IGM / IGMH 弱相互作用，读红外拉曼紫外和优化收敛": [
+ "写计算输入、读输出、算热化学、给软件做体检": [
   "shared-nav.js"
  ],
- "用你自己的 API key 把想法和实验记录写成 LaTeX 论文：大纲、找真实文献并核对、画图、模拟审稿和修改；科研工坊、投稿体检、LaTeX 助手": [
+ "从论文图片和 PDF 里读出反应、条件和产率，导出 JSON / CSV": [
+  "shared-nav.js"
+ ],
+ "看、改、转换结构，切表面，写过渡态输入，画轨道和光谱": [
+  "shared-nav.js"
+ ],
+ "投稿前查稿件和引用，不用 key；填上自己的 API key 还能写初稿、模拟审稿": [
   "shared-nav.js"
  ],
  "期刊选择与投稿指导": [
@@ -9290,8 +9429,7 @@
   "shared-nav.js"
  ],
  "搜索栏目": [
-  "shared-nav.js",
-  "nav/nav-panels.js"
+  "shared-nav.js"
  ],
  "搜索栏目（Ctrl / ⌘ + K）": [
   "shared-nav.js"
@@ -9382,6 +9520,9 @@
  "AI 助手：先在设置里填入 DeepSeek 或 Muse 的 API key": [
   "shared-nav.js"
  ],
+ "在浏览器里用 HF 和 B3LYP 算小分子：能量、优化、红外和轨道，不用安装": [
+  "nav/nav-panels.js"
+ ],
  "基于 CHGNet 与 MACE-MP 的晶体结构弛豫、CIF / POSCAR 载入与材料计算": [
   "nav/nav-panels.js"
  ],
@@ -9397,6 +9538,12 @@
  "六语交互转盘：交换关联泛函百年数学史与代表作谱系": [
   "nav/nav-panels.js"
  ],
+ "最近更新": [
+  "nav/nav-panels.js"
+ ],
+ "新栏目和大功能，最新的在最前面": [
+  "nav/nav-panels.js"
+ ],
  "登录、云同步、API key、每周精选订阅与套餐管理": [
   "nav/nav-panels.js"
  ],
@@ -9409,7 +9556,10 @@
  "固定到顶栏": [
   "nav/nav-panels.js"
  ],
- "搜索栏目，比如“量子”“AlphaFold”“Python”": [
+ "搜索栏目、章节、演示和工具": [
+  "nav/nav-panels.js"
+ ],
+ "搜全站，比如“隧穿”“红外光谱怎么看”“SCF 不收敛”": [
   "nav/nav-panels.js"
  ],
  "整理": [
@@ -9455,8 +9605,40 @@
  "按学科与平台检索 OpenChemIndex 开源化学工具": [
   "nav/nav-panels.js"
  ],
- "找到 {0} 个匹配结果": [
+ "是不是想找": [
   "nav/nav-panels.js"
+ ],
+ "站内的章节、演示和工具 · {0} 条": [
+  "nav/nav-panels.js"
+ ],
+ "{0} 个栏目": [
+  "nav/nav-panels.js"
+ ],
+ "{0} 条章节、演示和工具": [
+  "nav/nav-panels.js"
+ ],
+ "没有找到，是不是想找 {0}？": [
+  "nav/nav-panels.js"
+ ],
+ "它指好几种分子，打开后选一个": [
+  "nav/nav-panels.js"
+ ],
+ "打开这个分子：结构、三维形状、光谱，和接下来能算什么": [
+  "nav/nav-panels.js"
+ ],
+ "{0} 个匹配的栏目": [
+  "nav/nav-panels.js"
+ ],
+ "再显示 {0} 个栏目": [
+  "nav/nav-panels.js"
+ ],
+ "贴进来的是一大段文字，没有拿去搜索。如果是程序的输出，计算诊所可以看哪里出了错，只在你的浏览器里读。": [
+  "nav/nav-panels.js",
+  "app.js"
+ ],
+ "打开计算诊所": [
+  "nav/nav-panels.js",
+  "app.js"
  ],
  "{0}：第 {1} 位，共 {2} 个": [
   "nav/nav-panels.js"
@@ -9524,9 +9706,6 @@
   "nav/nav-panels.js"
  ],
  "已打开 · {0} h ago": [
-  "nav/nav-panels.js"
- ],
- "最近更新": [
   "nav/nav-panels.js"
  ],
  "新栏目和新功能，看看你读到哪了": [
@@ -9803,11 +9982,6 @@
   "models/models.js",
   "pro/account-page.js"
  ],
- "反应能": [
-  "api/compute.js",
-  "models/models.js",
-  "pro/account-page.js"
- ],
  "过渡态搜索与 IRC（只收 XYZ）": [
   "api/compute.js"
  ],
@@ -9909,7 +10083,8 @@
   "api/compute.js"
  ],
  "算完了。": [
-  "api/compute.js"
+  "api/compute.js",
+  "models/models.js"
  ],
  "这次计算失败了，原因在下面的 error 里。": [
   "api/compute.js"
@@ -10109,6 +10284,9 @@
  "找到 {0} 条资源{1}": [
   "app.js"
  ],
+ "可以缩短关键词，或清除筛选。": [
+  "app.js"
+ ],
  "收藏 {0}": [
   "app.js"
  ],
@@ -10218,6 +10396,9 @@
   "models/models.js",
   "pro/account-page.js",
   "atlas data"
+ ],
+ "没有同时符合全部关键词的，下面 {0} 条符合其中一部分": [
+  "atlas/app.js"
  ],
  "共 {0} 条资源": [
   "atlas/app.js"
@@ -11804,6 +11985,18 @@
   "qchem/play.js",
   "models/models.js"
  ],
+ "已填好“{0}”，但计算器算不了它，原因写在上面。": [
+  "qchem/play.js"
+ ],
+ "已填好“{0}”，点上面的“开始计算”。": [
+  "qchem/play.js"
+ ],
+ "它偏大，基组先换成了 {0}。": [
+  "qchem/play.js"
+ ],
+ "乙醇的单点能约 15 到 30 秒，越大越慢；要优化结构或算频率，勾上那两项，会再慢几倍。": [
+  "qchem/play.js"
+ ],
  "只有一个分析器。转动它，让 25% 的原子通过（23% 到 27% 之间）。": [
   "qchem/play-quantum.js"
  ],
@@ -13244,8 +13437,7 @@
   "lab/lab.js"
  ],
  "已停止。": [
-  "lab/lab.js",
-  "code/code.js"
+  "lab/lab.js"
  ],
  "已停止生成候选分子。": [
   "lab/lab.js"
@@ -13570,7 +13762,8 @@
   "lab/chem.js"
  ],
  "氟代碳酸乙烯酯": [
-  "lab/chem.js"
+  "lab/chem.js",
+  "models/models.js"
  ],
  "碳酸亚乙烯酯": [
   "lab/chem.js"
@@ -13857,15 +14050,16 @@
   "meta/meta.js"
  ],
  "先输入一个 SMILES。": [
-  "meta/meta.js",
-  "models/models.js"
+  "meta/meta.js"
  ],
  "正在载入 RDKit，载入后会校验 SMILES…": [
   "meta/meta.js"
  ],
+ "RDKit.js 载入失败（需要联网访问 cdn.jsdelivr.net），脚本照常生成，但没有校验 SMILES。": [
+  "meta/meta.js"
+ ],
  "RDKit 无法解析这个 SMILES，请先修正。": [
-  "meta/meta.js",
-  "models/models.js"
+  "meta/meta.js"
  ],
  "；MACE-OFF23 不认识 {0}": [
   "meta/meta.js"
@@ -13880,9 +14074,6 @@
   "meta/meta.js"
  ],
  "# 先输入一个 RDKit 能解析的 SMILES": [
-  "meta/meta.js"
- ],
- "RDKit.js 载入失败（需要联网访问 cdn.jsdelivr.net），脚本照常生成，但没有校验 SMILES。": [
   "meta/meta.js"
  ],
  "SMILES 含有不支持的字符。": [
@@ -14345,6 +14536,21 @@
  "MACE-OFF23 medium 优化并求振动模式，MACE-MDP 给出偶极矩和极化率对振动的导数，得到红外强度和拉曼活性。": [
   "models/models.js"
  ],
+ "这个 SMILES 读不出来：多半是哪个原子连的键太多了，比如五根键的碳。": [
+  "models/models.js"
+ ],
+ "这是一个反应：在上面点“反应能”，把它写进反应 SMILES。": [
+  "models/models.js"
+ ],
+ "现在查不了名字，请直接写 SMILES。": [
+  "models/models.js"
+ ],
+ "这是个例子：{0}。换成你自己的分子。": [
+  "models/models.js"
+ ],
+ "按 SMILES 读“{0}”": [
+  "models/models.js"
+ ],
  "先粘贴或上传一个 XYZ 结构。": [
   "models/models.js",
   "models/ts-core.js"
@@ -14395,6 +14601,12 @@
  "填入示例：HCN ⇌ HNC 异构化": [
   "models/models.js"
  ],
+ "这个 SMILES 里有连接点（*，也就是 R 基团），不是完整的分子。先把 * 换成真正的基团，比如 [H] 或 C。": [
+  "models/models.js"
+ ],
+ "RDKit.js 载入失败（需要联网访问 cdn.jsdelivr.net），SMILES 无法校验；可以改用 XYZ 输入。": [
+  "models/models.js"
+ ],
  "站长的 GPU 现在离线，请稍后再试。": [
   "models/models.js"
  ],
@@ -14422,6 +14634,9 @@
  "反应物和产物一共最多 6 个物种（重复的物种按个数算）。": [
   "models/models.js"
  ],
+ "正在载入 RDKit…": [
+  "models/models.js"
+ ],
  "RDKit 无法解析反应里的物种 {0}。": [
   "models/models.js"
  ],
@@ -14434,16 +14649,34 @@
  "“{0}”要用 XYZ 坐标：从 SMILES 生成的是能量极小点，不是过渡态。请换成 XYZ 输入（可以先点“填入示例”）。": [
   "models/models.js"
  ],
- "正在载入 RDKit…": [
+ "先写一个分子：名字、SMILES 或 CAS 号。": [
+  "models/models.js"
+ ],
+ "还没认出这个分子。": [
+  "models/models.js"
+ ],
+ "正在认这个分子…": [
+  "models/models.js"
+ ],
+ "SMILES 最多 200 个字符；更长的分子请用 XYZ 输入。": [
   "models/models.js"
  ],
  "SMILES 输入最多 30 个重原子；更大的分子请用 XYZ 输入（最多 120 个原子）。": [
+  "models/models.js"
+ ],
+ "正在读这个结构…": [
   "models/models.js"
  ],
  "“{0}”要从 SMILES 生成结构，请换成 SMILES 输入。": [
   "models/models.js"
  ],
  "{0} 不认识 {1}。": [
+  "models/models.js"
+ ],
+ "在线计算的总电荷要在 −2 到 2 之间。": [
+  "models/models.js"
+ ],
+ "在线计算的自旋多重度要在 1 到 4 之间。": [
   "models/models.js"
  ],
  "{0}只算中性闭壳层分子：这个结构带电荷或有未成对电子，请换到窗口 ① 计算。": [
@@ -14494,6 +14727,15 @@
  "请先勾选学术用途确认。": [
   "models/models.js"
  ],
+ "模型按类别分成 {0} 个窗口。点一个，上面的表单就换成那一类。": [
+  "models/models.js"
+ ],
+ "去填上面的表单": [
+  "models/models.js"
+ ],
+ "正在载入 RDKit，载入后就核对这个分子…": [
+  "models/models.js"
+ ],
  "· 形式电荷 {0}{1}": [
   "models/models.js"
  ],
@@ -14527,16 +14769,16 @@
  "训练数据：{0} · 许可：{1}": [
   "models/models.js"
  ],
+ "用这个模型": [
+  "models/models.js"
+ ],
  "! 在线计算服务还没有开通": [
   "models/models.js"
  ],
- "! 站长的 GPU 现在离线，请稍后再来；也可以用": [
+ "看看还能怎么算": [
   "models/models.js"
  ],
- "Meta 页的脚本": [
-  "models/models.js"
- ],
- "在自己的电脑上算": [
+ "! 站长的 GPU 现在离线": [
   "models/models.js"
  ],
  "正在为一位访客计算": [
@@ -14551,13 +14793,41 @@
  "✓ 在线 · {0} 个模型{1}": [
   "models/models.js"
  ],
- "已提交 {0}…": [
+ "站长的 GPU 现在离线，这项计算要等它上线。": [
   "models/models.js"
  ],
- "等了 20 分钟还没算完，请稍后再试": [
-  "models/models.js",
-  "code/quacc.js",
-  "code/phonon.js"
+ "站长的 GPU 现在离线。这个分子还可以：": [
+  "models/models.js"
+ ],
+ "先写一个分子。": [
+  "models/models.js"
+ ],
+ "那里只认识 H 到 Ar，不认识 {0}。": [
+  "models/models.js"
+ ],
+ "这个分子对浏览器来说太大了。": [
+  "models/models.js"
+ ],
+ "真的 DFT，在这台设备上跑。这个分子偏大，要换成小一点的基组 {0}，也会慢。": [
+  "models/models.js"
+ ],
+ "真的 DFT，在这台设备上跑，只适合小分子：乙醇用 B3LYP/6-31G* 约 30 秒，越大越慢。": [
+  "models/models.js"
+ ],
+ "正在搭三维坐标，第一次要下载约 2.5 MB…": [
+  "models/models.js"
+ ],
+ "浏览器存储不可用，没法把分子带过去。": [
+  "models/models.js"
+ ],
+ "搭坐标的文件没有载入，过一会儿再试。": [
+  "models/models.js"
+ ],
+ "不用了": [
+  "models/models.js"
+ ],
+ "已提交 {0}…": [
+  "models/models.js"
  ],
  "（进度 {0}/{1}{2}）": [
   "models/models.js"
@@ -14568,7 +14838,13 @@
  "排队中，{0} 前面还有 {1} 个任务…": [
   "models/models.js"
  ],
+ "连接断了一下，正在重新查询同一个任务…": [
+  "models/models.js"
+ ],
  "查询频率受限，{0} 秒后继续查询…": [
+  "models/models.js"
+ ],
+ "电脑上已经没有这个任务了：结果只保留一小时。请再算一次。": [
   "models/models.js"
  ],
  "计算失败": [
@@ -14576,7 +14852,13 @@
   "code/quacc.js",
   "code/phonon.js"
  ],
+ "接着等上次交的“{0}”，没有重新提交。": [
+  "models/models.js"
+ ],
  "第 1 步 · 优化与频率": [
+  "models/models.js"
+ ],
+ "第 2 步 · 电离能与电子亲和能": [
   "models/models.js"
  ],
  "优化后的结构有 {0} 个虚频，不是能量极小点，所以没有接着算电离能（没有扣这 1 次）。可以换个初始结构再试，或者取消“有虚频时停下”。": [
@@ -14585,7 +14867,47 @@
  "频率计算没有返回优化后的结构": [
   "models/models.js"
  ],
- "第 2 步 · 电离能与电子亲和能": [
+ "没有连上计算服务，不知道这一步交上去没有。": [
+  "models/models.js"
+ ],
+ "再试一次": [
+  "models/models.js",
+  "viewer/mol3d.js"
+ ],
+ "等了两个小时还没算完。任务还在，可以接着查。": [
+  "models/models.js"
+ ],
+ "和计算服务的连接断了。任务还在站长的电脑上，算完以后保留一小时。": [
+  "models/models.js"
+ ],
+ "继续查询": [
+  "models/models.js"
+ ],
+ "你上次交的一个任务还没有算完。": [
+  "models/models.js"
+ ],
+ "接着等它": [
+  "models/models.js"
+ ],
+ "上次交的任务算完了。": [
+  "models/models.js"
+ ],
+ "看结果": [
+  "models/models.js"
+ ],
+ "没有算成。": [
+  "models/models.js"
+ ],
+ "看原因": [
+  "models/models.js"
+ ],
+ "最近的结果（{0}）": [
+  "models/models.js"
+ ],
+ "还在算，这一轮算完再看": [
+  "models/models.js"
+ ],
+ "清空这台设备上保存的计算结果？清空以后找不回来。": [
   "models/models.js"
  ],
  "没有实频振动。": [
@@ -14618,7 +14940,7 @@
  "每个原子的部分电荷（e）": [
   "models/models.js"
  ],
- "xtb {0} 在最终结构上的单点结果；能隙和轨道能量是半经验方法的数值，适合比较趋势，不等于实验的光学能隙。": [
+ "{0} 在最终结构上的单点结果；能隙和轨道能量是半经验方法的数值，适合比较趋势，不等于实验的光学能隙。": [
   "models/models.js"
  ],
  "补建了链内缺失的 {0} 个残基": [
@@ -15047,22 +15369,43 @@
  "第 {0} 步": [
   "models/models.js"
  ],
+ "算完的例子 · {0} · {1}": [
+  "models/models.js"
+ ],
  "（测试数据）": [
   "models/models.js"
  ],
  "计算完成 · {0} · {1}{2}": [
   "models/models.js"
  ],
+ "这是存好的真实结果，不是刚算的：MolAstria 在 {0} 用 {1}（{2}）算的。没有排队，也没有扣次数。": [
+  "models/models.js"
+ ],
+ "轨迹太大，没有一起存。": [
+  "models/models.js"
+ ],
+ "留在这台设备上的结果，{0} 算的。": [
+  "models/models.js"
+ ],
  "3D 结构": [
+  "models/models.js"
+ ],
+ "接着算频率": [
+  "models/models.js"
+ ],
+ "接着算红外 / 拉曼": [
   "models/models.js"
  ],
  "，多帧": [
   "models/models.js"
  ],
- "下载结构（.xyz{0}）": [
+ "在计算工作台打开": [
   "models/models.js"
  ],
  "送进代码台写输入": [
+  "models/models.js"
+ ],
+ "下载结构（.xyz{0}）": [
   "models/models.js"
  ],
  "3D 轨迹（Cα）": [
@@ -15116,6 +15459,9 @@
  "还在算，这一轮算完再送过去": [
   "models/models.js"
  ],
+ "浏览器存储不可用，请下载结构后在计算工作台打开": [
+  "models/models.js"
+ ],
  "浏览器存储不可用，请下载结构后在代码台粘贴": [
   "models/models.js"
  ],
@@ -15123,6 +15469,12 @@
   "models/models.js"
  ],
  "IRC 反应路径": [
+  "models/models.js"
+ ],
+ "已换成上一步优化好的坐标，接着算红外和拉曼。": [
+  "models/models.js"
+ ],
+ "已换成上一步优化好的坐标，接着算频率。": [
   "models/models.js"
  ],
  "输入的结构": [
@@ -15136,7 +15488,13 @@
  "文件太大：在线计算的 XYZ 最多 12000 个字符": [
   "models/models.js"
  ],
- "RDKit.js 载入失败（需要联网访问 cdn.jsdelivr.net），SMILES 无法校验；可以改用 XYZ 输入。": [
+ "已带来刚才那个分子的坐标，电荷和自旋多重度也填好了。": [
+  "models/models.js"
+ ],
+ "上次点了“运行”，没等到回音页面就关了。还有 {0} 步没有算。": [
+  "models/models.js"
+ ],
+ "接着算": [
   "models/models.js"
  ],
  "XYZ 的第一行要是原子数。": [
@@ -15428,6 +15786,9 @@
  "是什": [
   "ai/ai.js"
  ],
+ "本站 · {0}": [
+  "ai/ai.js"
+ ],
  "无需自备 key": [
   "ai/ai.js"
  ],
@@ -15531,7 +15892,7 @@
  "机器学习势函数有哪些开源训练数据集？": [
   "ai/ai.js"
  ],
- "ORCA 计算激发态的入门资料": [
+ "过渡态理论是什么？站里哪一章讲它？": [
   "ai/ai.js"
  ],
  "电解液溶剂的氧化稳定性和 HOMO 有什么关系？": [
@@ -15550,6 +15911,9 @@
   "ai/ai.js"
  ],
  "你是一位严谨的计算化学与电化学研究助手，服务于 MolAstria 的访客。用简体中文回答；公式、方法名保留英文。给出可核查的依据，对不确定的数值明确说明不确定，不要编造文献、DOI 或数据。": [
+  "ai/ai.js"
+ ],
+ "4. 来源写着“本站”（This site）的条目是本站自己的章节、演示和工具。问的是概念、原理或者怎么做时，先用它们回答，并告诉读者该看哪一章、用哪个工具，同样在句末标 [编号]；和问题无关的不要提。": [
   "ai/ai.js"
  ],
  "{0}来陪你做研究了": [
@@ -15687,7 +16051,7 @@
  "问目录": [
   "ai/ai.js"
  ],
- "从 2,600 多条资源里找出处，再让 AI 组织回答。": [
+ "从本站的章节、工具和 2,600 多条资源里找出处，再让 AI 组织回答。": [
   "ai/ai.js"
  ],
  "直接向模型提问，适合概念与方法问题。": [
@@ -15699,6 +16063,15 @@
  "支持 DeepSeek、Meta Muse 或任意 OpenAI 兼容接口，key 只保存在你的浏览器。": [
   "ai/ai.js"
  ],
+ "· 检索到本站 {0} 处、目录资源 {1} 条": [
+  "ai/ai.js"
+ ],
+ "· 检索到 {0} 条目录资源": [
+  "ai/ai.js"
+ ],
+ "· 生成中…": [
+  "ai/ai.js"
+ ],
  "{0} · 输入 {1} / 输出 {2} token{3}{4}": [
   "ai/ai.js"
  ],
@@ -15706,12 +16079,6 @@
   "ai/ai.js"
  ],
  "去设置": [
-  "ai/ai.js"
- ],
- "· 检索到 {0} 条目录资源": [
-  "ai/ai.js"
- ],
- "· 生成中…": [
   "ai/ai.js"
  ],
  "思考过程（{0} 字）": [
@@ -17813,7 +18180,13 @@
  "页面开着时，自动推荐有新文章会这样提醒你。": [
   "radar/app/radar-web.js"
  ],
+ "读过的要点": [
+  "review/review.js"
+ ],
  "中英术语": [
+  "review/review.js"
+ ],
+ "各栏目里读过的每一章的要点：看标题，先自己讲一遍，再看答案。读完新的一章，它的要点自动加进来。": [
   "review/review.js"
  ],
  "站内搜索用的中英术语表，每组一张：看中文想英文，或者反过来。": [
@@ -17825,11 +18198,24 @@
  "你自己写的卡片，写在下面。": [
   "review/review.js"
  ],
+ "还没有读过的章。读完任何一章，它的要点就会出现在这里。": [
+  "review/review.js"
+ ],
+ "研习台还没有知识点。在研习台学完一节，这里会自动出现卡片。": [
+  "review/review.js"
+ ],
  "{0} 个月后": [
   "review/review.js"
  ],
  "{0} 年后": [
   "review/review.js"
+ ],
+ "先用自己的话讲一讲。": [
+  "review/review.js"
+ ],
+ "回到这一章": [
+  "review/review.js",
+  "review/review-core.js"
  ],
  "由这些推出什么？": [
   "review/review.js",
@@ -17876,9 +18262,6 @@
   "review/review.js"
  ],
  "这台设备的浏览器不让保存（可能是隐私模式），关掉页面后进度会丢失。": [
-  "review/review.js"
- ],
- "研习台还没有知识点。在研习台学完一节，这里会自动出现卡片。": [
   "review/review.js"
  ],
  "共 {0} 张": [
@@ -17944,9 +18327,6 @@
  "也写作：{0}": [
   "review/review-core.js"
  ],
- "3Dmol.js 载入后不可用": [
-  "viewer/mol3d.js"
- ],
  "3Dmol.js 载入失败（需要联网访问 cdn.jsdelivr.net）": [
   "viewer/mol3d.js"
  ],
@@ -18001,15 +18381,15 @@
  "{0} 下载失败（需要联网访问 files.rcsb.org）。": [
   "viewer/mol3d.js"
  ],
+ "点一下，转动和缩放": [
+  "viewer/mol3d.js"
+ ],
  "第 {0} / {1} 帧": [
   "viewer/mol3d.js"
  ],
  "查看 3D 结构": [
   "viewer/mol3d.js",
   "code/code.js"
- ],
- "Kekule.js 载入后不可用": [
-  "viewer/sketch.js"
  ],
  "分子绘制器载入失败（需要联网访问 cdn.jsdelivr.net）": [
   "viewer/sketch.js"
@@ -18020,10 +18400,10 @@
  "左边工具栏选原子、键和环，点画布放上去；拖动可以连键。画好后点“用这个分子”。": [
   "viewer/sketch.js"
  ],
- "正在载入绘制器…": [
+ "用这个分子": [
   "viewer/sketch.js"
  ],
- "用这个分子": [
+ "正在载入绘制器…": [
   "viewer/sketch.js"
  ],
  "画板上还没有分子。": [
@@ -18044,7 +18424,13 @@
  "商业软件": [
   "code/code.js"
  ],
+ "{0}（一共 {1} 行读不懂）": [
+  "code/code.js"
+ ],
  "{0} · {1} 个原子 · {2}": [
+  "code/code.js"
+ ],
+ "最后一帧没写完，没有读。": [
   "code/code.js"
  ],
  "先把坐标改对。": [
@@ -18056,6 +18442,45 @@
  "{0} · 许可：{1}": [
   "code/code.js"
  ],
+ "这里是 {0} 个 SMILES，不是坐标。": [
+  "code/code.js"
+ ],
+ "这是 SMILES，不是坐标。": [
+  "code/code.js"
+ ],
+ "用第一个生成三维坐标": [
+  "code/code.js"
+ ],
+ "用它生成三维坐标": [
+  "code/code.js"
+ ],
+ "这是平面图（{0}），还没有三维坐标。": [
+  "code/code.js"
+ ],
+ "搭成三维结构": [
+  "code/code.js"
+ ],
+ "这是 {0} 的输出，里面有 {1} 个结构。": [
+  "code/code.js"
+ ],
+ "这是 {0}，一个晶胞里有 {1} 个原子。这一页写的是孤立分子的输入，周期性会丢掉。": [
+  "code/code.js"
+ ],
+ "这是 {0} 文件，里面有 {1} 个原子。": [
+  "code/code.js"
+ ],
+ "用最后一个结构（{0} 个原子）": [
+  "code/code.js"
+ ],
+ "用这 {0} 个原子": [
+  "code/code.js"
+ ],
+ "坐标、电荷和多重度取自贴进来的 {0} 文件。": [
+  "code/code.js"
+ ],
+ "坐标取自贴进来的 {0} 文件。电荷和多重度是猜的，请核对。": [
+  "code/code.js"
+ ],
  "复制失败": [
   "code/code.js",
   "code/quacc.js",
@@ -18064,31 +18489,10 @@
  "输入文件已复制到剪贴板": [
   "code/code.js"
  ],
- "没载入 OpenChemLib（要联网访问 cdn.jsdelivr.net），过一会儿再试。": [
+ "在线计算一次最多 {0} 个原子，这个分子有 {1} 个：请下载输入，在自己的电脑上算。": [
   "code/code.js"
  ],
- "先写一个 SMILES。": [
-  "code/code.js"
- ],
- "SMILES 里不能有空格。": [
-  "code/code.js"
- ],
- "这个 SMILES 读不出来：{0}": [
-  "code/code.js"
- ],
- "重原子有 {0} 个，超过了浏览器里能算的 {1} 个；这么大的分子请在本机用 RDKit 或 CREST 搭构象。": [
-  "code/code.js"
- ],
- "搭出的构象和写的立体构型都对不上，换一种写法再试。": [
-  "code/code.js"
- ],
- "方括号里的 {0} 写明了 {1} 个氢，OpenChemLib 读成了 {2} 个，算出来会是另一个分子。自由基请换一种写法，比如二氧化氮写成 N(=O)[O]。": [
-  "code/code.js"
- ],
- "搭不出三维结构：检查一下价态，或者环是不是太紧张。": [
-  "code/code.js"
- ],
- "出错了：{0}": [
+ "浏览器存储不可用，送不过去。请复制坐标，到模型接口页里粘贴。": [
   "code/code.js"
  ],
  "SMILES 里有 {0} 处立体构型没写，按第一个搭出的结构定成了 {1}；要另一个异构体，请在 SMILES 里用 @、@@、/、\\ 写明。": [
@@ -18130,13 +18534,29 @@
  "搭了 {0} 个构象，去掉重复的还剩 {1} 个，按 MMFF94 能量从低到高排好；现在用的是第 {2} 个，这一个没有优化。": [
   "code/code.js"
  ],
+ "正在问 {0}…": [
+  "code/code.js"
+ ],
+ "是不是想找：": [
+  "code/code.js",
+  "code/cheminf.js"
+ ],
  "正在载入 OpenChemLib，搭构象…": [
   "code/code.js"
  ],
  "正在用 MMFF94 优化第 {0} 个构象（共 {1} 个）…": [
   "code/code.js"
  ],
+ "改按 SMILES 读 {0}": [
+  "code/code.js"
+ ],
  "这个结构来自计算工作台。电荷和多重度照那边填好了。": [
+  "code/code.js"
+ ],
+ "这个结构来自“从一个分子开始”。电荷和多重度照那边填好了；坐标是力场搭的，正式计算前请先优化。": [
+  "code/code.js"
+ ],
+ "这个结构来自模型接口。电荷和多重度照那边填好了。": [
   "code/code.js"
  ],
  "这个结构来自模型接口：": [
@@ -18172,6 +18592,9 @@
  "没有发现问题。": [
   "code/code.js"
  ],
+ "接下来怎么办": [
+  "code/code.js"
+ ],
  "这份输出只有频率、没有红外强度，所以画不出红外谱。Gaussian、ORCA、Psi4、Q-Chem、NWChem 的频率输出都带强度。": [
   "code/code.js"
  ],
@@ -18185,6 +18608,21 @@
   "code/code.js"
  ],
  "查看 3D 结构和优化轨迹": [
+  "code/code.js"
+ ],
+ "输出第 {0} 行": [
+  "code/code.js"
+ ],
+ "接下来怎么办：": [
+  "code/code.js"
+ ],
+ "出处：": [
+  "code/code.js"
+ ],
+ "这份输出里还有 {0} 处别的问题": [
+  "code/code.js"
+ ],
+ "在计算诊所看全部改法": [
   "code/code.js"
  ],
  "每一步的能量": [
@@ -18385,10 +18823,13 @@
  "CREST 用 xTB 系方法采样，这里用 {0}。": [
   "code/code-core.js"
  ],
- "ORCA 调用外部的 xtb 程序，要把 xtb 放进 PATH（ORCA 6 起自带）。": [
+ "ORCA 调用外部的 xtb 程序。Linux 和 Windows 的安装包带着它；没有的话，把 xtb 6.7.1 或更新的版本改名成 otool_xtb，放进 ORCA 的目录。": [
   "code/code-core.js"
  ],
- "CCSD(T) 没有解析梯度，ORCA 会很慢；通常用 DFT 优化、再算 CCSD(T) 单点。": [
+ "CCSD(T) 没有解析梯度，ORCA 用数值差分（NumGrad），非常慢；通常用 DFT 优化、再算 CCSD(T) 单点。": [
+  "code/code-core.js"
+ ],
+ "并行时要用完整路径启动 ORCA，$(which orca) 就是它；Windows 上换成 orca.exe 的完整路径。": [
   "code/code-core.js"
  ],
  "Gaussian 不内置 GFN-xTB：请看 xTB、CREST 或 ASE 标签。": [
@@ -18481,10 +18922,16 @@
  "结构优化没有收敛。": [
   "code/code-core.js"
  ],
+ "SCF 收敛了，但后面的迭代（CCSD 之类）没有收敛，这个能量不能用。": [
+  "code/code-core.js"
+ ],
  "程序没有正常结束，报错是：{0}": [
   "code/code-core.js"
  ],
  "程序没有正常结束。": [
+  "code/code-core.js"
+ ],
+ "没看到程序的结束语：作业可能还没算完、超时被停了，或者这里只有前半段。": [
   "code/code-core.js"
  ],
  "没找到最终能量。": [
@@ -18571,6 +19018,12 @@
  "算了 {0} 个分子。": [
   "code/cheminf.js"
  ],
+ "按名字找到 {0} 个，已经换成 SMILES。": [
+  "code/cheminf.js"
+ ],
+ "参照分子是{0}。": [
+  "code/cheminf.js"
+ ],
  "有 {0} 行读不出 SMILES，表里标红。": [
   "code/cheminf.js"
  ],
@@ -18628,6 +19081,9 @@
  "全部 {0} 个描述符": [
   "code/cheminf.js"
  ],
+ "多半是某个原子连的键太多，或者芳环里少了原子。": [
+  "code/cheminf.js"
+ ],
  "先在列表里写至少一个 SMILES。": [
   "code/cheminf.js"
  ],
@@ -18645,7 +19101,7 @@
  "PubChem 现在太忙（限流），过一会儿再试。": [
   "code/cheminf.js"
  ],
- "先写一个 SMILES，或者点“画结构”画一个。": [
+ "先写一个分子，或者点“画结构”画一个。": [
   "code/cheminf.js"
  ],
  "RDKit 读不出 {0}，请检查 SMILES。": [
@@ -18839,6 +19295,10 @@
   "code/phonon.js"
  ],
  "已提交，正在排队…": [
+  "code/quacc.js",
+  "code/phonon.js"
+ ],
+ "等了 20 分钟还没算完，请稍后再试": [
   "code/quacc.js",
   "code/phonon.js"
  ],
@@ -19187,13 +19647,16 @@
  "中文维基": [
   "websearch/web.js"
  ],
+ "查询词由你的浏览器直接发给 OpenAlex、Wikipedia、PubChem 和 GitHub，不经过本站服务器，也不计 AI 额度。外部结果按和查询的匹配程度排序，没有经过本站核对。": [
+  "websearch/web.js"
+ ],
+ "你输入的是一个分子的结构或编号，所以只问了 PubChem，没有拿去搜论文。请求由你的浏览器直接发出，不经过本站服务器。": [
+  "websearch/web.js"
+ ],
  "网上最匹配": [
   "websearch/web.js"
  ],
  "联网搜索": [
-  "websearch/web.js"
- ],
- "查询词由你的浏览器直接发给 OpenAlex、Wikipedia、PubChem 和 GitHub，不经过本站服务器，也不计 AI 额度。外部结果按和查询的匹配程度排序，没有经过本站核对。": [
   "websearch/web.js"
  ],
  "你是 Pro 支持者，还会收到整个网页的结果（Brave Search，经本站账号服务转发，每天有次数上限）。": [
@@ -19214,7 +19677,16 @@
  "正在联网搜索…": [
   "websearch/web.js"
  ],
+ "打开这个分子": [
+  "websearch/web.js"
+ ],
  "资源库已收录": [
+  "websearch/web.js"
+ ],
+ "共 1 条": [
+  "websearch/web.js"
+ ],
+ "PubChem 没有收录这个分子": [
   "websearch/web.js"
  ],
  "网上也没有找到匹配的资源": [
@@ -19814,7 +20286,7 @@
  "MolAstria 复习卡片 · Review cards": [
   "tools/build-seo.ts"
  ],
- "中英术语、研习台的知识点和自己写的卡片，按 FSRS 间隔重复算法安排复习，可导出到 Anki。": [
+ "读过的章节的要点、中英术语、研习台的知识点和自己写的卡片，按 FSRS 间隔重复算法安排复习，可导出到 Anki。": [
   "tools/build-seo.ts"
  ],
  "MolAstria 小宠物 · Pets": [
@@ -19844,7 +20316,7 @@
  "MolAstria 论文工坊 · Paper Studio": [
   "tools/build-seo.ts"
  ],
- "用你自己的大模型 API key，在浏览器里把想法和实验记录写成 LaTeX 论文：大纲、在 OpenAlex / Semantic Scholar / Crossref 找真实文献并核对、按实验记录画图、写全文、多位审稿人打分并按意见修改，导出 zip 或在 Overleaf 打开；另有科研工坊、投稿体检（双盲、编译日志、引用核对、arXiv 打包）和 LaTeX 助手。流程和提示词照 PaperOrchestra Studio（Apache-2.0）重写，key 只存在用户的浏览器里。": [
+ "投稿前查稿件不用 API key：双盲、编译日志、引用核对和 arXiv 打包，打开就能用。填上自己的大模型 API key，还能在浏览器里把想法和实验记录写成 LaTeX 论文：大纲、在 OpenAlex / Semantic Scholar / Crossref 找真实文献并核对、按实验记录画图、写全文、多位审稿人打分并按意见修改，导出 zip 或在 Overleaf 打开；另有科研工坊和 LaTeX 助手。流程和提示词照 PaperOrchestra Studio（Apache-2.0）重写，key 只存在用户的浏览器里。": [
   "tools/build-seo.ts"
  ],
  "MolAstria 开源代码台 · Code Desk": [
@@ -19904,7 +20376,7 @@
  "核磁共振 · NMR": [
   "tools/build-seo.ts"
  ],
- "核磁共振方法的发展与最新技术：脉冲傅里叶变换、多维谱、生物大分子、魔角旋转固体 NMR、超极化、磁共振成像、低场与零场、计算与机器学习；附五个交互演示与按 DOI 核对过的 203 篇文献。": [
+ "核磁共振方法的发展与最新技术：脉冲傅里叶变换、多维谱、生物大分子、魔角旋转固体 NMR、超极化、磁共振成像、低场与零场、计算与机器学习；附五个交互演示与按 DOI 核对过的 {0} 篇文献。": [
   "tools/build-seo.ts"
  ],
  "化学与材料新闻 · Chemistry & Materials News, Explained": [
@@ -19952,13 +20424,13 @@
  "准粒子 · Quasiparticles": [
   "tools/build-seo.ts"
  ],
- "准粒子十二章：什么是准粒子（谱函数判据）、声子、空穴和有效质量、费米液体、磁振子、激子、极化子、等离激元、极化激元、库珀对和 Bogoliubov 准粒子、任意子和 Majorana、怎样测量准粒子（中子、光谱、ARPES）；十三个在浏览器里当场计算的演示和 57 篇按 DOI 核对过的文献。": [
+ "准粒子十二章：什么是准粒子（谱函数判据）、声子、空穴和有效质量、费米液体、磁振子、激子、极化子、等离激元、极化激元、库珀对和 Bogoliubov 准粒子、任意子和 Majorana、怎样测量准粒子（中子、光谱、ARPES）；十三个在浏览器里当场计算的演示和 {0} 篇按 DOI 核对过的文献。": [
   "tools/build-seo.ts"
  ],
  "声子 · Phonons": [
   "tools/build-seo.ts"
  ],
- "声子馆九章：一维原子链、双原子链和光学支、三维晶体和布里渊区、声子的量子化和态密度、热容（Einstein 和 Debye）、中子散射和拉曼、非谐性与热膨胀、晶格热导率、冻结声子和机器学习势；十一个在浏览器里当场计算的演示和 53 篇核对过的文献。": [
+ "声子馆九章：一维原子链、双原子链和光学支、三维晶体和布里渊区、声子的量子化和态密度、热容（Einstein 和 Debye）、中子散射和拉曼、非谐性与热膨胀、晶格热导率、冻结声子和机器学习势；十一个在浏览器里当场计算的演示和 {0} 篇核对过的文献。": [
   "tools/build-seo.ts"
  ],
  "声子": [
@@ -19979,7 +20451,7 @@
  "密度泛函理论 · Density Functional Theory": [
   "tools/build-seo.ts"
  ],
- "密度泛函理论十章：为什么用密度、Hohenberg–Kohn 定理、Kohn–Sham 方程和自洽场、Jacob 阶梯（含 LAK、RSX-r²SCAN、σ-泛函）、自相互作用和离域误差与带隙问题、色散修正、基组赝势和 k 点、固体的状态方程和带隙、含时 DFT 和激发态、格点选泛函与 Skala / DCH-D4 / ROSE / O159 等 2026 前沿；十二个现算演示、88 篇核对文献与 E_xc[ρ] 百年数学研究史交互转盘。": [
+ "密度泛函理论十章：为什么用密度、Hohenberg–Kohn 定理、Kohn–Sham 方程和自洽场、Jacob 阶梯（含 LAK、RSX-r²SCAN、σ-泛函）、自相互作用和离域误差与带隙问题、色散修正、基组赝势和 k 点、固体的状态方程和带隙、含时 DFT 和激发态、格点选泛函与 Skala / DCH-D4 / ROSE / O159 等 2026 前沿；十二个现算演示、{0} 篇核对文献与 E_xc[ρ] 百年数学研究史交互转盘。": [
   "tools/build-seo.ts"
  ],
  "E_xc[ρ] 数学研究史转盘 · Mathematical History of E_xc[ρ] · MolAstria": [
@@ -20006,7 +20478,19 @@
  "张量网络与强关联 · Tensor Networks & Strong Correlation": [
   "tools/build-seo.ts"
  ],
- "张量网络与强关联十章：强关联和指数墙、纠缠和面积律、矩阵乘积态、DMRG、时间演化和纠缠增长、二维的 PEPS 和 MERA、量子化学 DMRG 和轨道排序、和 CASSCF 对照、FeMoco 和铁硫簇、量子线路和量子优越性；十四个在浏览器里当场计算的演示（含真跑的两格点 DMRG）和 95 篇按 DOI 核对过的文献。": [
+ "张量网络与强关联十章：强关联和指数墙、纠缠和面积律、矩阵乘积态、DMRG、时间演化和纠缠增长、二维的 PEPS 和 MERA、量子化学 DMRG 和轨道排序、和 CASSCF 对照、FeMoco 和铁硫簇、量子线路和量子优越性；十四个在浏览器里当场计算的演示（含真跑的两格点 DMRG）和 {0} 篇按 DOI 核对过的文献。": [
+  "tools/build-seo.ts"
+ ],
+ "神经网络波函数 · Neural-Network Wavefunctions": [
+  "tools/build-seo.ts"
+ ],
+ "神经网络波函数十章：3N 维的指数墙、变分蒙特卡洛、局域能量和零方差、Kato 尖点和 Jastrow 因子、反对称和节面、FermiNet、PauliNet 与 Psiformer、自然梯度、格点上的神经网络量子态、断键与激发态、代价和可信度；演示在浏览器里当场计算，文献逐条核对过。": [
+  "tools/build-seo.ts"
+ ],
+ "手性与不对称催化 · Chirality & Asymmetric Catalysis": [
+  "tools/build-seo.ts"
+ ],
+ "手性与不对称催化：ee 和 er 怎么数、过渡态的能量差怎样变成选择性、动力学拆分、非线性效应、自催化和 Soai 反应、结晶与 Viedma 熟化、催化剂的工具箱、绝对构型怎么证明，以及生命为什么只用一只手；演示在浏览器里当场计算，文献按 DOI 核对过。": [
   "tools/build-seo.ts"
  ],
  "光化学与激发态 · Photochemistry & Excited States": [
@@ -20018,19 +20502,19 @@
  "NequIP 八章：为什么需要机器学习势、不变与等变、球谐函数和不可约表示、张量积与 Clebsch–Gordan 系数、NequIP 的结构、力和能量守恒、论文的实验与数据效率、训练部署与 Allegro、MACE、基础模型；十个在浏览器里当场计算的演示和 36 篇核对过的文献。": [
   "tools/build-seo.ts"
  ],
- "化学机器学习十章：为什么用机器学习、分子表示（SMILES、指纹、Coulomb 矩阵）、高斯过程、神经网络和消息传递、贝叶斯优化、主动学习、生成模型、自驱实验室、评估的陷阱（骨架划分、数据泄漏、校准）、前沿；十八个在浏览器里当场计算的演示（含一张 Chemiscope 结构–性质图）和 67 篇核对过的文献。": [
+ "化学机器学习十章：为什么用机器学习、分子表示（SMILES、指纹、Coulomb 矩阵）、高斯过程、神经网络和消息传递、贝叶斯优化、主动学习、生成模型、自驱实验室、评估的陷阱（骨架划分、数据泄漏、校准）、前沿；十八个在浏览器里当场计算的演示（含一张 Chemiscope 结构–性质图）和 {0} 篇核对过的文献。": [
   "tools/build-seo.ts"
  ],
  "世界模型 · World Models": [
   "tools/build-seo.ts"
  ],
- "世界模型十一章：什么是世界模型、潜空间和状态空间模型、在想象里学（Dyna、World Models、Dreamer）、用模型规划（MPC、MuZero）、JEPA 和自监督表征、视频世界模型（Genie、Cosmos）、学出来的物理模拟器（GNS、DMD、力匹配）、天气和地球系统（GraphCast、GenCast）、分子世界（马尔可夫态模型、学出来的传播器、机器学习势）、实验室世界模型（贝叶斯优化、自驱实验室）、什么时候该相信世界模型；每章写明和化学研究的联系，附约七十个世界物理模型的总览、十三个在浏览器里当场计算的演示和 80 篇按 DOI / arXiv 核对过的文献。": [
+ "世界模型十一章：什么是世界模型、潜空间和状态空间模型、在想象里学（Dyna、World Models、Dreamer）、用模型规划（MPC、MuZero）、JEPA 和自监督表征、视频世界模型（Genie、Cosmos）、学出来的物理模拟器（GNS、DMD、力匹配）、天气和地球系统（GraphCast、GenCast）、分子世界（马尔可夫态模型、学出来的传播器、机器学习势）、实验室世界模型（贝叶斯优化、自驱实验室）、什么时候该相信世界模型；每章写明和化学研究的联系，附约七十个世界物理模型的总览、十三个在浏览器里当场计算的演示和 {0} 篇按 DOI / arXiv 核对过的文献。": [
   "tools/build-seo.ts"
  ],
  "AI 蛋白质设计 · AI Protein Design": [
   "tools/build-seo.ts"
  ],
- "AI 蛋白质设计十一章：设计是一道反问题、折叠的物理和 HP 模型、Rosetta 和 Top7 的二十年、协同进化与蛋白质语言模型（ESM、ProGen、Evo）、逆折叠（ProteinMPNN、LigandMPNN）、扩散生成骨架（RFdiffusion、Chroma、Proteina）、结合蛋白与抗体（AlphaProteo、BindCraft、Chai-2、RFantibody）、从头设计的酶、通用大模型（OpenAI GPT-4b micro 和 GPT-6）、怎么判断一份成果的真假、生物安全与治理；64 项成果逐项标明证据等级和权重开放程度，十二个在浏览器里当场计算的演示，79 篇文献按 DOI 核对过。": [
+ "AI 蛋白质设计十一章：设计是一道反问题、折叠的物理和 HP 模型、Rosetta 和 Top7 的二十年、协同进化与蛋白质语言模型（ESM、ProGen、Evo）、逆折叠（ProteinMPNN、LigandMPNN）、扩散生成骨架（RFdiffusion、Chroma、Proteina）、结合蛋白与抗体（AlphaProteo、BindCraft、Chai-2、RFantibody）、从头设计的酶、通用大模型（OpenAI GPT-4b micro 和 GPT-6）、怎么判断一份成果的真假、生物安全与治理；{0} 项成果逐项标明证据等级和权重开放程度，十二个在浏览器里当场计算的演示，{1} 篇文献按 DOI 核对过。": [
   "tools/build-seo.ts"
  ],
  "人工催化剂 · Artificial Catalysts": [
@@ -20105,7 +20589,7 @@
  "开放模型馆 · Open Model Hall": [
   "tools/build-seo.ts"
  ],
- "Meta、Google DeepMind、微软、英伟达、深势科技、字节跳动、IBM、百度、Orbital Materials、Chai Discovery、Rowan、上海人工智能实验室、商汤科技开放给科研的化学、材料与生物分子 AI 模型、科学大模型、数据集和工具，每条写明使用条件和原始出处，并按任务比较。": [
+ "{0}开放给科研的化学、材料与生物分子 AI 模型、科学大模型、数据集和工具，每条写明使用条件和原始出处，并按任务比较。": [
   "tools/build-seo.ts"
  ],
  "工业革命2.5：我愿成为“曼哈顿计划2.0”的一份子": [
@@ -20120,7 +20604,31 @@
  "Meta × 化学：Muse 识图、UMA 脚本与开放数据集": [
   "tools/build-seo.ts"
  ],
- "量子化学模型接口：16 个机器学习势在线计算": [
+ "量子化学模型接口：16 个机器学习模型在线计算": [
+  "tools/build-seo.ts"
+ ],
+ "从这里开始 · Start here": [
+  "tools/build-seo.ts"
+ ],
+ "按你想做的事选一条学习路线：从零弄懂计算化学、看懂谱图、把 DFT 算对、算反应能垒、跑分子动力学、用机器学习势；每条路线排好了站内的章节、演示和工具，写明每一步为什么和大约多久。": [
+  "tools/build-seo.ts"
+ ],
+ "从一个分子开始 · Start with a molecule": [
+  "tools/build-seo.ts"
+ ],
+ "输入名字、CAS 号或 SMILES，马上看到二维和三维结构、性质、官能团和对应的谱带，再带着这个分子去做优化、频率、构象，或者写输入文件。": [
+  "tools/build-seo.ts"
+ ],
+ "计算诊所 · Calculation Clinic": [
+  "tools/build-seo.ts"
+ ],
+ "贴上报错或输出文件，看出了什么问题、为什么、先试哪一步：SCF 不收敛、优化不收敛、虚频、自旋和电荷、内存和基组，每条都有出处；只在浏览器里读，不上传。": [
+  "tools/build-seo.ts"
+ ],
+ "名词解释 · Glossary": [
+  "tools/build-seo.ts"
+ ],
+ "计算化学、谱学、量子力学和机器学习的常用名词，每个一句话讲明白，再指到站内讲它的那一章；中英对照。": [
   "tools/build-seo.ts"
  ],
  "研习台 · Study Desk": [

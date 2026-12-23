@@ -51,6 +51,7 @@
     <h4 class="fs-sub-h">本节参考文献</h4>${cite(s.refs)}
   </div>`).join('');
 
+  const step = (id) => { if (location.hash !== `#s-${id}`) history.pushState(null, '', `#s-${id}`); }; // 点开一个部分算一步，后退能回来
   function selectTab(id, { focus = false, scroll = false } = {}) {
     const btn = $(`#tab-${id}`);
     if (!btn) return false;
@@ -60,7 +61,7 @@
     if (scroll) $('#fs-sections').scrollIntoView({ behavior: matchMedia('(prefers-reduced-motion: reduce)').matches ? 'auto' : 'smooth', block: 'start' });
     return true;
   }
-  tabs.addEventListener('click', (e) => { const b = e.target.closest('.fs-tab'); if (!b) return; const id = b.id.slice(4); selectTab(id); history.replaceState(null, '', `#s-${id}`); });
+  tabs.addEventListener('click', (e) => { const b = e.target.closest('.fs-tab'); if (!b) return; const id = b.id.slice(4); selectTab(id); step(id); });
   tabs.addEventListener('keydown', (e) => {
     const list = [...tabs.querySelectorAll('.fs-tab')], i = list.indexOf(document.activeElement);
     if (i < 0) return;
@@ -74,7 +75,7 @@
     if (!a) return;
     e.preventDefault();
     selectTab(a.dataset.tab, { scroll: true });
-    history.replaceState(null, '', `#s-${a.dataset.tab}`);
+    step(a.dataset.tab);
   });
 
   // ── 三条主线 ────────────────────────────────────────────────────────────
@@ -145,7 +146,7 @@
     areaSel.value = ''; statusSel.value = ''; renderRefs();
     const li = $(`#ref-${a.dataset.ref}`);
     history.replaceState(null, '', `#ref-${a.dataset.ref}`);
-    li.scrollIntoView({ behavior: 'smooth', block: 'center' });
+    li.scrollIntoView({ behavior: matchMedia('(prefers-reduced-motion: reduce)').matches ? 'auto' : 'smooth', block: 'center' });
     li.classList.add('flash'); setTimeout(() => li.classList.remove('flash'), 1600);
   });
 
@@ -183,6 +184,7 @@
     const h = location.hash.slice(1);
     if (h.startsWith('s-')) { if (selectTab(h.slice(2))) setTimeout(() => $('#fs-sections').scrollIntoView({ block: 'start' }), 60); }
     else if (h.startsWith('ref-') && $(`#${CSS.escape(h)}`)) setTimeout(() => $(`#${CSS.escape(h)}`).scrollIntoView({ block: 'center' }), 60);
+    else if (!h) selectTab(D.sections[0].id);
   }
   window.addEventListener('hashchange', openFromHash);
   openFromHash();
@@ -417,7 +419,7 @@
   let drag = null;
   surf.addEventListener('pointerdown', (e) => { drag = [e.clientX, e.clientY, view.az, view.el]; surf.setPointerCapture(e.pointerId); });
   surf.addEventListener('pointermove', (e) => { if (!drag) return; view.az = drag[2] + (e.clientX - drag[0]) * 0.01; view.el = Math.max(0.08, Math.min(1.4, drag[3] + (e.clientY - drag[1]) * 0.01)); requestAnimationFrame(ciDraw); });
-  surf.addEventListener('pointerup', () => { drag = null; });
+  for (const t of ['pointerup', 'pointercancel']) surf.addEventListener(t, () => { drag = null; }); // 手指竖着划是在翻页，浏览器会发 pointercancel
   const surfStatus = () => {
     const azDeg = Math.round((((view.az * 180) / Math.PI) % 360 + 360) % 360);
     const elDeg = Math.round((view.el * 180) / Math.PI);

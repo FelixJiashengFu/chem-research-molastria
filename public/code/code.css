@@ -42,7 +42,7 @@ a:focus-visible,button:focus-visible,summary:focus-visible,input:focus-visible,s
 .cd-samples{display:flex;flex-wrap:wrap;align-items:center;gap:6px;margin:0 0 12px;font-size:13px;color:var(--muted)}
 .cd-samples button{min-height:32px;padding:3px 11px;border:1px solid var(--control-border);border-radius:999px;background:var(--paper);color:var(--ink);cursor:pointer;font:500 13px var(--font-sans)}
 .cd-samples button:hover{border-color:var(--accent)}
-.cd-status{margin:8px 0 0;font-size:13px;color:var(--ok)}
+.cd-status{margin:8px 0 0;font-size:13px;color:var(--ok);overflow-wrap:anywhere}
 .cd-status[data-bad=true]{color:var(--danger)}
 .cd-status:empty{display:none}
 .cd-preview{margin-top:14px}
@@ -54,11 +54,13 @@ a:focus-visible,button:focus-visible,summary:focus-visible,input:focus-visible,s
 .cd-smi-row .sk-open{margin-top:0;min-height:36px;border-radius:8px;font-size:13.5px}
 .cd-smiles .cd-small{margin-top:8px}
 .cd-smiles .cd-notes{margin-top:8px;font-size:13px}
+.cd-picks{margin:8px 0 0}
+.cd-online{display:flex;flex-wrap:wrap;align-items:center;gap:6px 10px;margin:12px 0 0;font-size:13px;color:var(--muted)}
 .cd-import{margin:0 0 12px;padding:9px 12px;border-left:3px solid var(--accent);border-radius:8px;background:var(--paper);font-size:13.5px;color:var(--ink-2)}
 .cd-gapnote{display:block}
 
-.cd-btn{display:inline-flex;align-items:center;gap:6px;min-height:36px;padding:5px 14px;border:1px solid var(--control-border);border-radius:8px;background:var(--surface);color:var(--ink);cursor:pointer;font:600 13.5px var(--font-sans);text-decoration:none}
-.cd-btn:hover{border-color:var(--accent)}
+.cd-btn,.cd .m3-open{display:inline-flex;align-items:center;gap:6px;min-height:36px;padding:5px 14px;border:1px solid var(--control-border);border-radius:8px;background:var(--surface);color:var(--ink);cursor:pointer;font:600 13.5px var(--font-sans);text-decoration:none}
+.cd-btn:hover,.cd .m3-open:hover{border-color:var(--accent)}
 .cd-btn:disabled{opacity:.45;cursor:default}
 .cd-btn.primary{background:var(--accent);border-color:var(--accent);color:var(--accent-ink)}
 .cd-btn.primary:hover{background:var(--accent-hover)}
@@ -95,6 +97,16 @@ b.ok{color:var(--ok)}
 b.cond{color:var(--warn)}
 b.no{color:var(--danger)}
 .cd-warn{margin:12px 0 0;padding:10px 14px 10px 30px;border-radius:10px;background:color-mix(in srgb,var(--warn) 10%,transparent);border:1px solid color-mix(in srgb,var(--warn) 35%,transparent);display:grid;gap:4px;font-size:13.5px}
+/* 没算成时接着做什么（内容来自计算诊所） */
+.cd-next{margin:12px 0 0;padding:12px 16px 14px;border:1px solid var(--line);border-left:3px solid var(--gold);border-radius:10px;background:var(--paper);font-size:13.5px;color:var(--ink-2)}
+.cd-next h3{margin:0 0 6px;font:600 14.5px/1.5 var(--font-sans);color:var(--ink)}
+.cd-next p{margin:0 0 8px}
+.cd-next ol{margin:0 0 10px;padding-left:20px;display:grid;gap:8px}
+.cd-next li{min-width:0} /* 长的一行代码在自己的框里滚，不把手机上的页面撑宽 */
+.cd-next pre{margin:6px 0 0;padding:8px 10px;overflow-x:auto;border:1px solid var(--line);border-radius:8px;background:var(--surface);color:var(--ink);font:12px/1.55 var(--font-mono,ui-monospace,SFMono-Regular,Menlo,Consolas,monospace)}
+.cd-next .cd-small{margin:0 0 10px}
+.cd-next small{font:400 12.5px/1.5 var(--font-sans);color:var(--muted)}
+.cd-next .cd-row{align-items:center;margin:0}
 .cd-warn1{margin:0;color:var(--danger);font-size:14px}
 .cd-ok{margin:12px 0 0;color:var(--ok);font-size:14px;font-weight:600}
 .cd-diff,.cd-how{margin-top:16px;border-top:1px solid var(--line);padding-top:12px}

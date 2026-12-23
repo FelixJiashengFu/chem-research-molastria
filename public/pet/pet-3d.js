@@ -1,4 +1,4 @@
-/* 小宠物的 3D 舞台：three.js（jsDelivr 按需载入，版本写死），把三个吉祥物按体素一块一块搭出来。
+/* 小宠物的 3D 舞台：three.js（jsDelivr 按需载入，版本写死，限时和备用站见 ../viewer/cdn-load.js），把三个吉祥物按体素一块一块搭出来。
    造型照站长给的源文件（三个吉祥物交付包 source/index.html 的 makeBud / makeHex）：同样的格子、同样的颜色，
    只是拆成了几块（腿、手、眼睛、卷须、轨道上的小行星、四角星），这样能眨眼、蹦跳、转圈、睡觉。
    载不到 three.js 或者没有 WebGL 时 create() 抛错，pet.js 改用静态图片。 */
@@ -14,11 +14,7 @@
     } catch { return 1; }
   };
   const THREE_SRC = `https://cdn.jsdelivr.net/npm/three@${THREE_VERSION}/build/three.module.min.js`;
-  let loading = null;
-  const load = () => {
-    if (!loading) loading = import(THREE_SRC).catch((e) => { loading = null; throw e; });
-    return loading;
-  };
+  const load = () => window.MolAstriaCDN.module(THREE_SRC);
 
   const EYE = '#17151C', PINK = '#FF9EB5', CORAL = '#F29C7C';
   const PALS = {

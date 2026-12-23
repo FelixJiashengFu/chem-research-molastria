@@ -32,6 +32,8 @@ export default {
       [['分子（量子化学）', 'Molecules (quantum chemistry)'], ['看轨道的排法', 'Depends on orbital ordering'], ['活性空间到约 100 个轨道（第七章）', 'Active spaces up to about 100 orbitals (chapter 7)']],
       [['长时间动力学', 'Long-time dynamics'], ['按时间线性长', 'Grows linearly in time'], ['只能到有限时间（第五章）', 'Only to finite times (chapter 5)']],
     ], cap: ['第二章的面积律直接决定了 DMRG 的适用范围。', 'The area law of chapter 2 directly sets where DMRG applies.'] } },
+    [r`二维格子会很快把键维用完。在那里，DMRG 近年常和另一类变分波函数放在一起比：训练一个神经网络，给它一种自旋的排法，它就返回这种排法的系数。它没有键维这个上限；代价是能量要靠抽样估计、带着统计误差，训练也不保证找到能量最低的态。见[[neural-wavefunctions/#c-spins|神经网络波函数 · 格点上的神经网络量子态]]。`,
+     r`Two-dimensional lattices soon use up the bond dimension. There DMRG is now often compared with another kind of variational wavefunction: a neural network trained to return the coefficient of whatever spin arrangement it is given. No bond dimension caps it; the price is that energies have to be estimated by sampling and carry statistical errors, and that training is not guaranteed to find the lowest state. See [[neural-wavefunctions/#c-spins|Neural-Network Wavefunctions · Neural quantum states on a lattice]].`],
     [r`今天常用的开源实现有 ITensor（Julia 和 C++）[@fishman2022]、TeNPy（Python）[@hauschild2018] 和面向量子化学的 block2 [@zhai2023]。本页的演示没有用它们的代码，是照教科书的算法自己写的 JavaScript，所以规模小、只做实数，但每一步都是真的 DMRG。`,
      r`Widely used open-source implementations today include ITensor (Julia and C++) [@fishman2022], TeNPy (Python) [@hauschild2018] and block2 for quantum chemistry [@zhai2023]. The demo on this page uses none of their code: it is JavaScript written from the textbook algorithm, so it is small and real-valued only, but every step is a genuine DMRG.`],
   ],

@@ -6,6 +6,7 @@ import assert from 'node:assert/strict';
 import { readFileSync, existsSync, readdirSync } from 'node:fs';
 import { execFileSync } from 'node:child_process';
 import vm from 'node:vm';
+import { fileURLToPath } from 'node:url';
 
 const pub = new URL('../public/', import.meta.url);
 const read = (p) => readFileSync(new URL(p, pub), 'utf8');
@@ -262,7 +263,7 @@ test('the materials hall links back to the two MOF news items', () => {
   for (const n of ['mof-radical-pairs', 'mof-odmr']) { assert.ok(sites.includes(`news/index.html#n-${n}`), n); assert.ok(read('news/news-data.js').includes(`id: '${n}'`), `news item ${n}`); }
 });
 test('generated hall pages are up to date', () => {
-  const out = execFileSync(process.execPath, [new URL('chemistry-pages.mjs', import.meta.url).pathname, '--check'], { encoding: 'utf8' });
+  const out = execFileSync(process.execPath, [fileURLToPath(new URL('chemistry-pages.mjs', import.meta.url)), '--check'], { encoding: 'utf8' });
   assert.match(out, /up to date/);
   for (const id of SOON) assert.ok(!read(`chemistry/${id}/index.html`).includes('data.js'), `${id} page must not load data.js`);
 });

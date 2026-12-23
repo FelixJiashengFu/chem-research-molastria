@@ -33,7 +33,7 @@ export default {
     [['特征标决定表示', 'Characters determine representations'], ['有限群的两个表示等价，当且仅当特征标相同。', 'Two representations of a finite group are equivalent if and only if they have the same characters.'], 'proved'],
     [['表是方的', 'The table is square'], ['不可约表示数 = 类数；Σ dᵢ² = h；行、列都正交。', 'Number of irreps = number of classes; Σ dᵢ² = h; rows and columns are orthogonal.'], 'proved'],
     [['非交换才有简并', 'Degeneracy needs non-commutativity'], ['交换群的不可约表示全是一维的，所以没有对称性保护的简并。', 'Every irrep of an abelian group is one-dimensional, so there is no symmetry-protected degeneracy.'], 'proved'],
-    [['积分为零的规则', 'The vanishing-integral rule'], ['⟨a|Ô|b⟩ 不为零的必要条件是 Γₐ ⊗ Γ_O ⊗ Γ_b 含全对称表示。', '⟨a|Ô|b⟩ can be non-zero only if Γa ⊗ ΓO ⊗ Γb contains the totally symmetric irrep.'], 'proved'],
+    [['积分为零的规则', 'The vanishing-integral rule'], ['$\\langle a|\\hat O|b\\rangle$ 不为零的必要条件是 $\\Gamma_a \\otimes \\Gamma_O \\otimes \\Gamma_b$ 含全对称表示。', '$\\langle a|\\hat O|b\\rangle$ can be non-zero only if $\\Gamma_a \\otimes \\Gamma_O \\otimes \\Gamma_b$ contains the totally symmetric irrep.'], 'proved'],
   ],
   math: [
     [r`\sum_{g} D^{(i)}_{mn}(g)^*\,D^{(j)}_{m'n'}(g) = \frac{h}{d_i}\,\delta_{ij}\,\delta_{mm'}\,\delta_{nn'}`, ['大正交定理（幺正的不可约表示）。', 'The great orthogonality theorem (for unitary irreps).']],

@@ -26,7 +26,7 @@ export default {
      r`Constant-pressure (NPT) simulations let the box volume fluctuate according to $e^{-(H + PV)/kT}$. Andersen in 1980 treated the volume as a dynamical variable [@andersen1980], and Parrinello and Rahman in 1981 let the box shape change too, so that phase transitions of crystals could be simulated [@parrinello1981]. The Berendsen barostat, like the Berendsen thermostat, equilibrates fast with the wrong fluctuations; the stochastic cell rescaling (C-rescale) of Bernetti and Bussi (2020) carries the same idea over to pressure [@bernetti2020].`],
   ],
   points: [
-    [['正则系综的动能是 Γ 分布', 'Canonical kinetic energy is Γ-distributed'], ['平均 N_f kT/2，方差 N_f (kT)²/2；只对平均值的恒温器是不够的。', 'Mean N_f kT/2, variance N_f (kT)²/2; a thermostat that only fixes the mean is not enough.'], 'proved'],
+    [['正则系综的动能是 Γ 分布', 'Canonical kinetic energy is Γ-distributed'], ['平均 $N_f kT/2$，方差 $N_f (kT)^2/2$；只对平均值的恒温器是不够的。', 'Mean $N_f kT/2$, variance $N_f (kT)^2/2$; a thermostat that only fixes the mean is not enough.'], 'proved'],
     [['Berendsen 涨落不对', 'Berendsen gets fluctuations wrong'], ['平衡快，但不产生正则分布，只建议在平衡阶段用。', 'Fast to equilibrate but not canonical; recommended only for equilibration.'], 'tested'],
     [['Nosé–Hoover 可能不遍历', 'Nosé–Hoover may not be ergodic'], ['单个谐振子是反例；接成链（M = 3–5）可以补救。', 'A single harmonic oscillator is the counterexample; chaining (M = 3–5) fixes it.'], 'proved'],
     [['随机恒温器给出正确分布', 'Stochastic thermostats give the right distribution'], ['Langevin、Andersen、Bussi 的方法都精确地给出正则系综。', 'Langevin, Andersen and Bussi’s method all sample the canonical ensemble exactly.'], 'proved'],

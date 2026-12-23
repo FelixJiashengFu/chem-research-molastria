@@ -637,6 +637,11 @@
   // 元素符号按原子序数排（1–86），既用来认“8”这样的写法，也用来给没有列在 MASS 里的元素一个权重（只要同种原子权重相同，质心就在全部对称元素上）
   const elementSymbol = (t) => { if (/^\d+$/.test(t)) return ELEMENTS[Number(t) - 1] || null; const m = /^([A-Za-z])([A-Za-z]?)/.exec(t); if (!m) return null; const one = m[1].toUpperCase(), two = one + m[2].toLowerCase(); return m[2] && ELEMENTS.includes(two) ? two : ELEMENTS.includes(one) ? one : null; };
   // 读 XYZ 文本：可以有标准 XYZ 的头两行（原子数和注释），也可以只有“元素 x y z”的行；逗号、制表符都行；元素可以写原子序数，后面可以带编号（C1、H12）。
+  // “O 0,000 0,117 0,000”：三个数已经用空白或分号隔开、里面还带着逗号时，逗号是小数点（和 ../code/code-core.js 的 dotRow 一样）
+  const dotRow = (line) => {
+    const w = line.trim().split(/[\s;]+/), v = w.slice(1, 4);
+    return v.length === 3 && v.some((x) => x.includes(',')) && v.every((x) => /^[-+]?\d+(?:[.,]\d+)?$/.test(x)) ? [w[0], ...w.slice(1).map((x) => x.replace(',', '.'))].join(' ') : line;
+  };
   function parseXYZ(text, maxAtoms = 120) {
     const lines = String(text || '').replace(/\r/g, '').split('\n'), atoms = [], bad = [];
     let start = 0, declared = null, comment = '';
@@ -644,7 +649,7 @@
     if (first >= 0 && /^\s*\d+\s*$/.test(lines[first])) { declared = Number(lines[first]); comment = (lines[first + 1] || '').trim(); start = first + 2; }
     for (let i = start; i < lines.length; i++) {
       const raw = lines[i].trim(); if (!raw || raw.startsWith('#')) continue;
-      const tok = raw.split(/[\s,;]+/).filter(Boolean), el = elementSymbol(tok[0] || ''), xyz = tok.slice(1, 4).map(Number);
+      const tok = dotRow(raw).split(/[\s,;]+/).filter(Boolean), el = elementSymbol(tok[0] || ''), xyz = tok.slice(1, 4).map(Number);
       if (!el || xyz.length < 3 || !xyz.every(Number.isFinite)) { bad.push(i + 1); continue; }
       atoms.push([el, xyz[0], xyz[1], xyz[2]]);
     }

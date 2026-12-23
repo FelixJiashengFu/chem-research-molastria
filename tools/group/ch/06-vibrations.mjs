@@ -2,11 +2,11 @@ const r = String.raw;
 export default {
   id: 'vibrations', level: 'tested', demos: ['vib', 'modes'],
   title: ['振动光谱：数一数不动的原子', 'Vibrational spectra: counting atoms that stay put'],
-  summary: ['一个 N 原子分子有 3N − 6 个振动。群论不用知道任何力常数，就能说出它们分成哪几种对称、哪些在红外里出现、哪些在拉曼里出现、哪些两边都看不到。这一章讲 Γ₃N 和 Γ_vib 的算法、红外和拉曼的选择定则、互斥规则，再真的解一次简正模，看对称性怎样自动出现在答案里。', 'An N-atom molecule has 3N − 6 vibrations. Without knowing any force constant, group theory says which symmetry species they fall into, which appear in the infrared, which in Raman and which in neither. This chapter covers how to compute Γ3N and Γvib, the IR and Raman selection rules and the mutual-exclusion rule, then actually solves for the normal modes and watches symmetry appear in the answer by itself.'],
+  summary: ['一个 N 原子分子有 3N − 6 个振动。群论不用知道任何力常数，就能说出它们分成哪几种对称、哪些在红外里出现、哪些在拉曼里出现、哪些两边都看不到。这一章讲怎样数出振动各属于哪种对称、红外和拉曼的选择定则、互斥规则，再真的解一次简正模，看对称性怎样自动出现在答案里。', 'An N-atom molecule has 3N − 6 vibrations. Without knowing any force constant, group theory says which symmetry species they fall into, which appear in the infrared, which in Raman and which in neither. This chapter covers how to count the vibrations of each symmetry, the IR and Raman selection rules and the mutual-exclusion rule, then actually solves for the normal modes and watches symmetry appear in the answer by itself.'],
   body: [
     [r`N 个原子各有 x、y、z 三个位移，一共 3N 个自由度，构成点群的一个 3N 维表示 $\Gamma_{3N}$。其中 3 个是整体平移，3 个是整体转动（直线分子只有 2 个），剩下的 $3N - 6$ 个是振动。简谐近似下振动分解成互不耦合的**简正模**，每个简正模按某个不可约表示变换：这是因为势能在对称操作下不变，Hessian 矩阵和每个操作对易（{{ch:what}}）。`,
      r`Each of N atoms has three displacements x, y, z: 3N degrees of freedom forming a 3N-dimensional representation $\Gamma_{3N}$ of the point group. Three are overall translations and three overall rotations (two for a linear molecule), leaving $3N - 6$ vibrations. In the harmonic approximation the vibrations separate into uncoupled **normal modes**, each transforming as one irreducible representation: the potential energy is unchanged by symmetry operations, so the Hessian commutes with each of them ({{ch:what}}).`],
-    { h: ['三步算出 Γ_vib', 'Γvib in three steps'] },
+    { h: ['三步算出 $\\Gamma_{\\text{vib}}$', '$\\Gamma_{\\text{vib}}$ in three steps'] },
     { steps: [
       [r`**数不动的原子。** 对每个类挑一个操作，数有几个原子留在原地。被移到别处的原子，它的三个位移也被移走，对迹没有贡献。`, r`**Count the atoms that stay put.** For each class pick one operation and count the atoms left in place. An atom moved elsewhere takes its three displacements with it and contributes nothing to the trace.`],
       [r`**乘上每个不动原子的贡献。** 不动的原子，它的三个位移按 3 × 3 矩阵 $R$ 变换，贡献 $\mathrm{tr}\,R$：$E$ 是 3，$C_n$ 是 $1 + 2\cos\theta$，$\sigma$ 是 1，$i$ 是 −3，$S_n$ 是 $-1 + 2\cos\theta$。乘积就是 $\chi_{3N}$。`, r`**Multiply by each unmoved atom’s contribution.** An unmoved atom’s three displacements transform by the 3 × 3 matrix $R$ and contribute $\mathrm{tr}\,R$: 3 for $E$, $1 + 2\cos\theta$ for $C_n$, 1 for $\sigma$, −3 for $i$, $-1 + 2\cos\theta$ for $S_n$. The product is $\chi_{3N}$.`],
@@ -27,8 +27,8 @@ export default {
     { note: [r`**去谱图馆看真的谱。** [[spectra/#m-ir|红外]]和[[spectra/#m-raman|拉曼]]两种方法的页面里有实测谱和 PySCF 算的谱，可以对照这里数出来的谱带数。`, r`**See real spectra in the Spectra hall.** The [[spectra/#m-ir|infrared]] and [[spectra/#m-raman|Raman]] pages have measured spectra and spectra computed with PySCF, to compare with the band counts found here.`], kind: 'info' },
   ],
   points: [
-    [['3N − 6 个振动', '3N − 6 vibrations'], ['Γ_vib = Γ₃N − Γ_trans − Γ_rot；直线分子是 3N − 5。', 'Γvib = Γ3N − Γtrans − Γrot; 3N − 5 for linear molecules.'], 'proved'],
-    [['只数不动的原子', 'Count only atoms that stay put'], ['χ₃N(R) = 不动原子数 × tr R。', 'χ3N(R) = number of unmoved atoms × tr R.'], 'proved'],
+    [['3N − 6 个振动', '3N − 6 vibrations'], ['$\\Gamma_{\\text{vib}} = \\Gamma_{3N} - \\Gamma_{\\text{trans}} - \\Gamma_{\\text{rot}}$；直线分子是 3N − 5。', '$\\Gamma_{\\text{vib}} = \\Gamma_{3N} - \\Gamma_{\\text{trans}} - \\Gamma_{\\text{rot}}$; 3N − 5 for linear molecules.'], 'proved'],
+    [['只数不动的原子', 'Count only atoms that stay put'], ['$\\chi_{3N}(R)$ = 不动原子数 × $\\mathrm{tr}\\,R$。', '$\\chi_{3N}(R)$ = number of unmoved atoms × $\\mathrm{tr}\\,R$.'], 'proved'],
     [['红外和拉曼的选择定则', 'IR and Raman selection rules'], ['红外：和 x、y、z 同对称；拉曼：和二次函数同对称。只说“允许”，不说强度。', 'IR: same symmetry as x, y, z; Raman: same as a quadratic function. They say “allowed”, not how strong.'], 'proved'],
     [['互斥规则', 'Mutual exclusion'], ['有对称中心时，没有一个基频同时是红外和拉曼活性的。', 'With a centre of symmetry, no fundamental is both IR and Raman active.'], 'proved'],
     [['简谐近似', 'Harmonic approximation'], ['简正模和选择定则都是简谐近似下的；非谐性带来倍频、合频和 Fermi 共振。', 'Normal modes and selection rules are harmonic-approximation results; anharmonicity brings overtones, combinations and Fermi resonance.'], 'approx'],

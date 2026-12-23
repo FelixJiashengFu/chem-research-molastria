@@ -20,12 +20,35 @@
     const dialogSave = $('#dialog-save');
     if(dialogSave && Number(dialogSave.dataset.number) === number) dialogSave.textContent = saved.has(number) ? '取消收藏 ★' : '收藏资源 ☆';
   }
+  // 查找用的文字：中文原文加上英文页显示的译文，再经中英术语表（../search-terms.js）认同义词。
+  // 以前只比中文原文，英文页搜 crystal structure 一条也没有。
+  const tr = s => (s && window.ChemI18n?.t ? window.ChemI18n.t(s) : s) || '';
+  const TERMS = window.MolAstriaTerms;
+  let hayCache = new Map();
+  window.ChemI18n?.ready?.then(() => { hayCache = new Map(); if (query) renderResources(); }).catch(() => {});
+  function haystack(r) {
+    if (!hayCache.has(r.number)) {
+      const all = [r.name,r.description,r.category,r.access,r.detail];
+      hayCache.set(r.number, [...all, r.url, ...all.map(tr)].join(' ').toLocaleLowerCase());
+    }
+    return hayCache.get(r.number);
+  }
+  let loose = false; // 没有一条同时含全部的词，给出的是只含其中一部分的
   function getMatches() {
-    const terms = query.toLocaleLowerCase().split(/\s+/).filter(Boolean);
-    return resources.filter(r => (!category || r.category_code === category) &&
-      terms.every(term => [r.name,r.description,r.category,r.url,r.access,r.detail].join(' ').toLocaleLowerCase().includes(term)) &&
+    const terms = TERMS ? TERMS.tokens(query) : query.toLocaleLowerCase().split(/\s+/).filter(Boolean);
+    const tests = terms.map(t => text => TERMS ? TERMS.matchesWord(text, t) : text.includes(t));
+    const pool = resources.filter(r => (!category || r.category_code === category) &&
       (filter !== 'integrated' || ['adapter','optimade'].includes(r.integration)) &&
       (filter !== 'free' || r.access === '免费') && (filter !== 'saved' || saved.has(r.number)));
+    loose = false;
+    if (!tests.length) return pool;
+    const scored = pool.map(r => {
+      const text = haystack(r), name = r.name.toLocaleLowerCase();
+      return { r, hit: tests.filter(f => f(text)).length, top: tests.filter(f => f(name)).length };
+    });
+    let list = scored.filter(x => x.hit === tests.length);
+    if (!list.length && tests.length > 1) { const best = Math.max(0, ...scored.map(x => x.hit)); list = best ? scored.filter(x => x.hit === best) : []; loose = list.length > 0; }
+    return list.sort((a, b) => b.hit - a.hit || b.top - a.top || a.r.number - b.r.number).map(x => x.r);
   }
   function setCategory(code, scroll = true) {
     category = code; $('#category-select').value = code; visible = 12;
@@ -40,7 +63,9 @@
   function renderResources() {
     const matches = getMatches();
     $('#saved-count').textContent = saved.size;
-    $('#results-count').textContent = `共 ${matches.length} 条资源`;
+    $('#results-count').textContent = loose ? `没有同时符合全部关键词的，下面 ${matches.length} 条符合其中一部分` : `共 ${matches.length} 条资源`;
+    const elsewhere = $('#empty-home');
+    if (elsewhere) elsewhere.href = `../index.html${query ? `?q=${encodeURIComponent(query)}` : ''}`;
     const grid = $('#resource-grid');
     const activeSaveBtn = document.activeElement?.closest?.('#resource-grid [data-save]');
     const prevSaveIdx = activeSaveBtn ? [...grid.querySelectorAll('[data-save]')].indexOf(activeSaveBtn) : -1;

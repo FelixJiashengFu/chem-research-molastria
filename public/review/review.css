@@ -20,6 +20,11 @@ a:focus-visible,button:focus-visible,summary:focus-visible,input:focus-visible,s
 .rv-status{margin:0;font:500 13.5px/1.5 var(--font-sans);color:var(--ink-2)}
 .rv-status:empty{display:none}
 
+/* 要点里的公式是 MathML */
+math{font-family:"Cambria Math","STIX Two Math","Latin Modern Math","Noto Sans Math",math;font-size:1.06em}
+math:not([display=block]){max-width:100%;overflow-x:auto;overflow-y:hidden;vertical-align:-.12em}
+.rv-pt :is(sub,sup),.rv-from :is(sub,sup){font-size:.76em;line-height:0}
+
 /* 卡片 */
 .rv-card{margin-top:14px;padding:26px 24px 22px;border:1px solid var(--line-strong);border-radius:14px;background:var(--paper);min-height:180px}
 .rv-tag{margin:0 0 10px;font-size:12px;font-weight:600;letter-spacing:.5px;color:var(--muted)}
@@ -30,6 +35,9 @@ a:focus-visible,button:focus-visible,summary:focus-visible,input:focus-visible,s
 .rv-q{font:500 18px/1.7 var(--font-serif);color:var(--ink)}
 .rv-ans{font:500 17px/1.75 var(--font-serif);color:var(--ink)}
 .rv-pre{white-space:pre-wrap}
+.rv-pt{font-family:var(--font-sans)} /* 要点里符号多（°、Å、²、希腊字母），衬线字体的中文字库会把它们撑成全角 */
+.rv-q.rv-pt{font-weight:600}
+.rv-ans.rv-pt{font-weight:400}
 .rv-term{margin:6px 0 10px!important;text-align:center;font:600 clamp(24px,4vw,30px)/1.35 var(--font-serif);color:var(--ink)}
 .rv-term-a{color:var(--accent-text)}
 .rv-prem{margin:0;padding-left:20px;display:grid;gap:6px;font:500 16.5px/1.7 var(--font-serif)}

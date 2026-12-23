@@ -2,6 +2,7 @@
    - fileBox：原生 <button type="button"> + 同级隐藏 <input type="file">，不写会截断可见文字的 aria-label（满足 WCAG 2.5.3 Label in Name 与 4.1.2 Name, Role, Value），支持点击、键盘、拖放与可选粘贴抽屉。
    - scrollableOutput：带 tabindex="0"、role="region" 和可访问名称的滚动输出块（<pre> 或 diff 容器），满足 WCAG 2.1.1 Keyboard 与 4.1.2 Name, Role, Value。
    - canvasControls：为交互画布或 SVG 视图提供键盘操作（方向键、+/-、Home 等）、单点触控按钮栏与 aria-live="polite" 状态读数，满足 WCAG 2.1.1 Keyboard 与 2.5.7 Dragging Movements。
+   - tapToUse：触屏上手指划过大图时页面照常滚动，点一下图才归手指管，点到外面又还给页面。
    - semanticAction：为自定义 SVG/HTML 可点元素补齐 tabindex="0"、role="button"、双语 aria-label、可选 aria-pressed 及 Enter/Space 激活，满足 WCAG 2.1.1 与 4.1.2。
    - announce / setStatus：持久化屏幕外礼貌/紧急实时区域播报（ARIA22 / ARIA19，满足 WCAG 4.1.3 Status Messages）。
    - bindFieldError / clearFieldErrors：表单字段错误绑定 aria-invalid 与 aria-describedby（ARIA21 / ARIA1，满足 WCAG 3.3.1 Error Identification）。
@@ -826,6 +827,39 @@
   }
 
   /**
+   * 手机和平板：图占了大半屏时，手指从图上划过去，页面照常往下滚；点一下图，手指才归它管（拖动、双指缩放），点到图外面又还给页面。
+   * 点的那一下照样算数（选中一个节点）。鼠标和笔一直是直接拖。frame 是图外面那层框（要能定位），角上的一句提示放在里面，只有触屏看得见。
+   * 图自己的拖动代码要把 pointercancel 当成“这次拖动作废”：页面开始滚动时浏览器发的就是它，不能当成点了一下。
+   */
+  function tapToUse(target, { frame = target.parentElement, hint } = {}) {
+    if (!document.getElementById('mw-tap-css')) {
+      document.head.append(h('style', { id: 'mw-tap-css', text: '.mw-tap{display:none;position:absolute;left:8px;top:8px;z-index:3;margin:0;padding:3px 11px;border:1px solid var(--line-strong);border-radius:99px;background:color-mix(in srgb,var(--surface) 88%,transparent);color:var(--ink-2);font:600 12.5px/1.5 var(--font-sans);pointer-events:none}'
+        + '[data-mw-held]>.mw-tap{display:block;border-color:var(--gold)}@media (pointer:coarse){.mw-tap{display:block}}' }));
+    }
+    const note = h('p', { class: 'mw-tap', 'aria-hidden': 'true' });
+    frame.append(note);
+    let held = null, finger = false;
+    const gone = new AbortController(), { signal } = gone;
+    const hold = (on) => {
+      if (on === held) return;
+      held = on;
+      target.style.touchAction = on ? 'none' : 'manipulation';
+      frame.toggleAttribute('data-mw-held', on && finger);
+      note.textContent = on ? L('点外面，页面又能滑动', 'Tap outside to scroll the page') : pickLabel(hint, L('点一下，拖动和缩放', 'Tap to pan and zoom'));
+    };
+    hold(false);
+    target.addEventListener('click', () => { if (finger) hold(true); }, { signal });
+    target.addEventListener('pointerover', (e) => { if (e.pointerType === 'pen') hold(true); }, { signal });
+    // 有的库（3Dmol.js）在画布上听 touchstart / touchmove 并且 preventDefault，没点过的时候先拦下来，不然页面还是划不动
+    for (const k of ['touchstart', 'touchmove']) target.addEventListener(k, (e) => { if (!held) e.stopPropagation(); }, { capture: true, passive: true, signal });
+    document.addEventListener('pointerdown', (e) => {
+      if (!frame.isConnected) { gone.abort(); return; }
+      finger = e.pointerType === 'touch';
+      if (held && !frame.contains(e.target)) hold(false);
+    }, { capture: true, signal });
+  }
+
+  /**
    * 为自定义 SVG 或 HTML 可点击元素（如 <g>、<tr>）补齐语义和键盘激活：
    * tabindex="0"、role="button"、双语 aria-label、可选 aria-pressed，以及 Enter / Space 激活。
    */
@@ -1620,6 +1654,7 @@
     radioGroupHTML,
     canvasControls,
     motionControl,
+    tapToUse,
     semanticAction,
     announce,
     setStatus,

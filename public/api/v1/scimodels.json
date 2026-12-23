@@ -5,7 +5,7 @@
  "attribution": "MolAstria (https://molastria.com)",
  "docs": "https://molastria.com/api/",
  "dataset": "scimodels",
- "updated": "2026-11-06",
+ "updated": "2026-12-23",
  "count": 27,
  "groups": [
   {
@@ -94,8 +94,8 @@
     "weights"
    ],
    "cost": {
-    "zh": "权重免费下载（登录 Hugging Face 申请，自动通过）。官方 API 在 NeuroSpark，按量付费，发布价为每百万 token 输入 1.40 美元、输出 3.80 美元。也可以在深度原理的 AI 科学家平台 Mira 中使用，Mira 页面没有公开价格。",
-    "en": "Weights are free to download (request access on Hugging Face after logging in; approved automatically). The official API is on NeuroSpark, pay as you go, at a launch price of USD 1.40 input and USD 3.80 output per 1M tokens. It can also be used inside Deep Principle's AI-scientist platform Mira, whose page lists no price."
+    "zh": "权重免费下载（登录 Hugging Face 申请，自动通过）。官方 API 在 NeuroSpark，按量付费，发布价为每百万 token 输入 1.40 美元、输出 3.80 美元、缓存命中 0.26 美元。也可以在深度原理的 AI 科学家平台 Mira 中使用，Mira 页面没有公开价格。",
+    "en": "Weights are free to download (request access on Hugging Face after logging in; approved automatically). The official API is on NeuroSpark, pay as you go, at a launch price of USD 1.40 input, USD 3.80 output and USD 0.26 for a cache read, per 1M tokens. It can also be used inside Deep Principle's AI-scientist platform Mira, whose page lists no price."
    },
    "what": {
     "zh": "面向开放性的科学问题：拆解研究目标，讨论实验或计算方案，协助编写科学代码，解释结果并提出下一步问题。技术博客展示了科学计算、反应网络探索、NMR 结构解析、实验设计与规划，以及在五轮反馈中搜索 HOMO–LUMO 能隙更大的过渡金属配合物。",
@@ -114,8 +114,8 @@
     "en": "Text: reasoning, research plans, code and explanations"
    },
    "limits": {
-    "zh": "生成的方案和代码都要验证；博客里的案例把模型和外部工具、具体研究环境结合在一起，单独下载的权重不带这些工具。自行部署门槛高：官方示例用 SGLang 在 8 张 GPU 上做张量并行（另有 NVFP4、MXFP4 量化版）。完整训练数据和配方没有公开。",
-    "en": "Plans and code must be checked. The blog examples combine the model with external tools and specific research environments; the downloaded weights do not include them. Self-hosting is demanding: the official example runs SGLang with tensor parallelism on 8 GPUs (NVFP4 and MXFP4 quantised versions also exist). The full training data and recipe are not public."
+    "zh": "生成的方案和代码都要验证；博客里的案例把模型和外部工具、具体研究环境结合在一起，单独下载的权重不带这些工具。自行部署门槛高：官方示例用 SGLang 在 8 张 GPU 上做张量并行（官方另有 NVFP4、MXFP4 量化版，2026-11-14 和 2026-12-11 又加了 INT8 和 INT8-W8A8 两个）。完整训练数据和配方没有公开。",
+    "en": "Plans and code must be checked. The blog examples combine the model with external tools and specific research environments; the downloaded weights do not include them. Self-hosting is demanding: the official example runs SGLang with tensor parallelism on 8 GPUs (official NVFP4 and MXFP4 quantisations exist, joined by INT8 on 2026-11-14 and INT8-W8A8 on 2026-12-11). The full training data and recipe are not public."
    },
    "links": {
     "hugging_face": "https://huggingface.co/deep-principle/Hydrogen-1.0",
@@ -341,8 +341,8 @@
     "en": "Text, tool calls"
    },
    "limits": {
-    "zh": "智能体能实际做什么，取决于接入的工具和权限；397B 版自行部署需要多卡服务器。",
-    "en": "What it can actually do as an agent depends on the tools and permissions it is connected to; the 397B version needs a multi-GPU server to self-host."
+    "zh": "智能体能实际做什么，取决于接入的工具和权限；397B 版自行部署需要多卡服务器。它已经不是这个实验室最新的一条线：2026-12-23 核对，同一个 Hugging Face 账号从 2026 年 10 月起发布的是 Sage（书生）系列：Sage-S2.1（2026-10-23，模型卡里的名字是 Atria Dawn，MIT 许可，Hugging Face 统计约 7533 亿参数）、Sage-S2.1-Flash、读科学数据用的 Sage-SciPerception、Sage-Interaction、医学用的 Sage-Med-Preview、Sage-Evolve-35B 和五个尺寸的 Sage-Decision-1.5。Intern-S2-397B（2026-09-13 上传）仍可下载。其中开放给科研的几个在本站开放模型馆的上海人工智能实验室展馆里。",
+    "en": "What it can actually do as an agent depends on the tools and permissions it is connected to; the 397B version needs a multi-GPU server to self-host. It is no longer the lab's newest line: checked on 2026-12-23, the same Hugging Face account has published the Sage series since October 2026: Sage-S2.1 (2026-10-23; its model card calls it Atria Dawn, MIT licence, about 753 billion parameters as counted by Hugging Face), Sage-S2.1-Flash, Sage-SciPerception for reading scientific data, Sage-Interaction, Sage-Med-Preview for medicine, Sage-Evolve-35B and Sage-Decision-1.5 in five sizes. Intern-S2-397B, uploaded 2026-09-13, can still be downloaded. The ones aimed at research are in the Shanghai AI Laboratory pavilion of this site's Open Model Hall."
    },
    "links": {
     "hugging_face": "https://huggingface.co/collections/internlm/intern-s2",
@@ -987,8 +987,8 @@
     "weights"
    ],
    "cost": {
-    "zh": "权重免费下载。模型卡里的演示站 chemllm.org 和 API 文档 api.chemllm.org 已无法解析域名；官方 Hugging Face Space（ChemLLM-Demo）核对时处于休眠状态，打开后会尝试启动，能否正常运行未验证。",
-    "en": "Weights are free. The demo site chemllm.org and API docs api.chemllm.org named on the model card no longer resolve; the official Hugging Face Space (ChemLLM-Demo) was sleeping when checked and tries to start when opened; whether it runs was not verified."
+    "zh": "权重免费下载。模型卡里的演示站 chemllm.org 和 API 文档 api.chemllm.org 已无法解析域名；官方 Hugging Face Space（ChemLLM-Demo）2026-11-06 核对时处于休眠状态，2026-12-23 再核对时在运行。",
+    "en": "Weights are free. The demo site chemllm.org and API docs api.chemllm.org named on the model card no longer resolve; the official Hugging Face Space (ChemLLM-Demo) was sleeping when checked on 2026-11-06 and was running when rechecked on 2026-12-23."
    },
    "what": {
     "zh": "较早的开源化学对话模型，面向化学与分子科学问答。",
@@ -1023,8 +1023,8 @@
    "try_online": [
     {
      "url": "https://huggingface.co/spaces/AI4Chem/ChemLLM-Demo",
-     "zh": "官方 Hugging Face Space（核对时休眠）",
-     "en": "Official Hugging Face Space (sleeping when checked)"
+     "zh": "官方 Hugging Face Space",
+     "en": "Official Hugging Face Space"
     }
    ]
   },
@@ -1824,11 +1824,12 @@
     "en": "MIT"
    },
    "access": [
+    "free",
     "weights"
    ],
    "cost": {
-    "zh": "权重免费下载。官方 Hugging Face 上有三个演示 Space（性质预测、条件生成、反应预测），核对时都处于暂停状态，无法使用。",
-    "en": "Weights are free. The official Hugging Face account has three demo Spaces (property prediction, conditional generation, reaction prediction), all paused and unusable when checked."
+    "zh": "权重免费下载。官方 Hugging Face 上的三个演示 Space（性质预测、条件生成、反应预测）2026-11-06 核对时都处于暂停状态，2026-12-23 再核对时三个都在运行；性质预测要用 molecular_property_prediction_zero_gpu 这一个，原来的 molecular_property_prediction 地址现在返回 401。",
+    "en": "Weights are free. The three demo Spaces on the official Hugging Face account (property prediction, conditional generation, reaction prediction) were all paused when checked on 2026-11-06; rechecked on 2026-12-23 all three were running. The working property-prediction demo is molecular_property_prediction_zero_gpu; the older molecular_property_prediction path now returns HTTP 401."
    },
    "what": {
     "zh": "化学基础模型，微调后用于分子性质预测、条件分子生成和反应预测。",
@@ -1860,21 +1861,34 @@
      }
     ]
    },
-   "try_online_none": {
-    "zh": "只提供权重，需自行部署；官方演示 Space 已暂停。",
-    "en": "Weights only; self-host it. The official demo Spaces are paused."
-   }
+   "try_online": [
+    {
+     "url": "https://huggingface.co/spaces/ChemFM/molecular_property_prediction_zero_gpu",
+     "zh": "官方演示：分子性质预测",
+     "en": "Official demo: molecular property prediction"
+    },
+    {
+     "url": "https://huggingface.co/spaces/ChemFM/molecular_conditional_generation",
+     "zh": "官方演示：条件分子生成",
+     "en": "Official demo: conditional molecule generation"
+    },
+    {
+     "url": "https://huggingface.co/spaces/ChemFM/reaction_prediction",
+     "zh": "官方演示：反应预测",
+     "en": "Official demo: reaction prediction"
+    }
+   ]
   }
  ],
  "prices": {
-  "updated": "2026-11-06",
+  "updated": "2026-12-23",
   "unit": {
    "zh": "每百万 token 的官方标准价",
    "en": "Official list price per million tokens"
   },
   "exchange_rate": {
-   "cny_per_usd": 6.7168,
-   "date": "2026-11-06",
+   "cny_per_usd": 6.7081,
+   "date": "2026-12-23",
    "source": "https://www.chinamoney.com.cn/chinese/bkccpr/",
    "label": {
     "zh": "中国外汇交易中心公布的人民币兑美元汇率中间价",
@@ -1894,25 +1908,25 @@
     "input": 1.4,
     "output": 3.8,
     "note": {
-     "zh": "发布价（Launch Price）",
-     "en": "Launch price"
+     "zh": "发布价（Launch Price）；同一张表里缓存命中 0.26 美元",
+     "en": "Launch price; the same table gives USD 0.26 for a cache read"
     },
     "source": "https://neuro-spark.ai/news/hydrogen-1-0-launch/"
    },
    {
-    "id": "gpt-6-astra",
-    "model": "GPT-6 Astra",
+    "id": "gpt-6-3-astra",
+    "model": "GPT-6.3 Astra",
     "provider": {
      "zh": "OpenAI",
      "en": "OpenAI"
     },
     "tier": "flagship",
     "currency": "USD",
-    "input": 10,
-    "output": 50,
+    "input": 8,
+    "output": 40,
     "note": {
-     "zh": "标准价",
-     "en": "Standard"
+     "zh": "标准价，短上下文（一次请求的输入不超过 272,000 token，含缓存命中的部分）；超过这个长度整次请求按长上下文价 16 / 60 美元计。2026-12-11 上线，接替同样价格的 GPT-6.2 Astra（2026-11-17 上线）；更早的 GPT-6 Astra 也还在价格页上，10 / 50",
+     "en": "Standard, short context (up to 272,000 input tokens in a request, cached input included); above that the whole request is billed at the long-context rates of USD 16 / 60. Released 2026-12-11 as the successor to GPT-6.2 Astra (17 November) at the same price; the older GPT-6 Astra is also still on the price page, at 10 / 50"
     },
     "source": "https://developers.openai.com/api/docs/pricing"
    },
@@ -1934,19 +1948,19 @@
     "source": "https://developers.openai.com/api/docs/pricing"
    },
    {
-    "id": "claude-fable-5-1",
-    "model": "Claude Fable 5.1",
+    "id": "claude-fable-5-2",
+    "model": "Claude Fable 5.2",
     "provider": {
      "zh": "Anthropic",
      "en": "Anthropic"
     },
     "tier": "flagship",
     "currency": "USD",
-    "input": 10,
-    "output": 50,
+    "input": 8,
+    "output": 40,
     "note": {
-     "zh": "基础价",
-     "en": "Base"
+     "zh": "基础价（输入 token）；2026-11-09 上线，取代 Fable 5.1（仍在价格表上，10 / 50）。同一张表上 Claude Opus 5.6 是 4 / 20、Sonnet 5.6 是 2 / 10（都在 2026-12-21 上线）",
+     "en": "Base price for input tokens; launched 2026-11-09 and supersedes Fable 5.1, which is still in the table at 10 / 50. The same table lists Claude Opus 5.6 at 4 / 20 and Sonnet 5.6 at 2 / 10, both launched 2026-12-21"
     },
     "source": "https://platform.claude.com/docs/en/about-claude/pricing"
    },
@@ -1968,8 +1982,8 @@
     "source": "https://platform.claude.com/docs/en/about-claude/pricing"
    },
    {
-    "id": "gemini-4-argon",
-    "model": "Gemini 4 Argon",
+    "id": "gemini-4-carbon",
+    "model": "Gemini Carbon",
     "provider": {
      "zh": "Google",
      "en": "Google"
@@ -1979,8 +1993,8 @@
     "input": 4,
     "output": 20,
     "note": {
-     "zh": "付费层；2026-12-01 起的价格（之前是 2 / 10 美元）",
-     "en": "Paid tier; the price from 2026-12-01 (it was USD 2 / 10 before)"
+     "zh": "付费层（没有免费层），2026-12-01 起的标准价（之前是优惠价 2 / 10 美元）；2026-12-15 起 Gemini 4 Argon 停用，请求自动转到这个模型、按同样的价格计费",
+     "en": "Paid tier (there is no free tier); the standard rate since 2026-12-01, after an introductory USD 2 / 10. From 2026-12-15 Gemini 4 Argon is deprecated and its requests route to this model automatically at the same rates"
     },
     "source": "https://aistudio.google.com/docs/pricing"
    },
@@ -1996,8 +2010,8 @@
     "input": 0.3,
     "output": 2.5,
     "note": {
-     "zh": "付费层；免费层不收费",
-     "en": "Paid tier; the free tier costs nothing"
+     "zh": "付费层；免费层不收费。同一页上 Gemini 3.8 Flash 的 0.75 / 3.75 美元只到 2026-12-31，2027-01-01 起变成 1.50 / 7.50",
+     "en": "Paid tier; the free tier costs nothing. On the same page, Gemini 3.8 Flash costs USD 0.75 / 3.75 only through 2026-12-31 and becomes 1.50 / 7.50 on 2027-01-01"
     },
     "source": "https://aistudio.google.com/docs/pricing"
    },
@@ -2020,8 +2034,8 @@
    },
    {
     "id": "deepseek-flash",
-    "model": "DeepSeek Flash（V4.1-Flash-1017）",
-    "model_en": "DeepSeek Flash (V4.1-Flash-1017)",
+    "model": "DeepSeek Flash（V4.1-Flash-1214）",
+    "model_en": "DeepSeek Flash (V4.1-Flash-1214)",
     "provider": {
      "zh": "DeepSeek",
      "en": "DeepSeek"
@@ -2037,19 +2051,19 @@
     "source": "https://api-docs.deepseek.com/quick_start/pricing"
    },
    {
-    "id": "qwen3-8-max",
-    "model": "Qwen3.8-Max",
+    "id": "qwen4-max",
+    "model": "Qwen4-Max",
     "provider": {
      "zh": "阿里云百炼（通义千问）",
      "en": "Alibaba Cloud Model Studio (Qwen)"
     },
     "tier": "flagship",
     "currency": "CNY",
-    "input": 12,
-    "output": 36,
+    "input": 10,
+    "output": 30,
     "note": {
-     "zh": "华北 2（北京）地域",
-     "en": "China North 2 (Beijing) region"
+     "zh": "华北 2（北京）地域，一次请求输入不超过 100 万 token；2026-11-16 发布，取代 Qwen3.8-Max（仍在价格表上，12 / 36 元）。Batch 调用半价，北京地域有 100 万 token 的免费额度",
+     "en": "China North 2 (Beijing) region, for requests with up to 1M input tokens; released 2026-11-16 and supersedes Qwen3.8-Max, which is still in the table at CNY 12 / 36. Batch calls are half price and the Beijing region comes with a 1M-token free allowance"
     },
     "source": "https://help.aliyun.com/zh/model-studio/model-pricing"
    },
@@ -2071,8 +2085,8 @@
     "source": "https://help.aliyun.com/zh/model-studio/model-pricing"
    },
    {
-    "id": "glm-5-3",
-    "model": "GLM-5.3",
+    "id": "glm-5-4",
+    "model": "GLM-5.4",
     "provider": {
      "zh": "智谱 BigModel",
      "en": "Zhipu BigModel"
@@ -2082,8 +2096,8 @@
     "input": 8,
     "output": 28,
     "note": {
-     "zh": "标准价",
-     "en": "Standard"
+     "zh": "标准价；2026-12-02 上接口，价格和上一代 GLM-5.3 相同（也还在价格表上），1M 上下文、最大输出 128K，原生收图片、视频和文件",
+     "en": "Standard; on the API since 2026-12-02 at the same price as the previous GLM-5.3, which is also still in the table; 1M context, 128K maximum output, native image, video and file input"
     },
     "source": "https://docs.bigmodel.cn/cn/guide/start/pricing"
    },
@@ -2116,8 +2130,25 @@
     "input": 13,
     "output": 68,
     "note": {
-     "zh": "Kimi 当前在售模型里没有小型版本（K2 系列 2026-10-31 起不再向新用户开放）",
-     "en": "Kimi's current line-up has no small model (the K2 series closed to new users on 2026-10-31)"
+     "zh": "标准价（高速版 K3.1 Pro Highspeed 是它的两倍）",
+     "en": "Standard price; the fast variant, K3.1 Pro Highspeed, is twice as much"
+    },
+    "source": "https://platform.kimi.com/docs/pricing/chat"
+   },
+   {
+    "id": "kimi-k3-2-flash",
+    "model": "Kimi K3.2 Flash",
+    "provider": {
+     "zh": "月之暗面 Kimi",
+     "en": "Moonshot AI (Kimi)"
+    },
+    "tier": "small",
+    "currency": "CNY",
+    "input": 2,
+    "output": 8,
+    "note": {
+     "zh": "全上下文统一单价，缓存命中 0.04 元。价格页写明它还没有上开放平台，要采购得联系销售，所以这一行是公布的价格、不是现在就能自助开通的价格；同一页还写明 K2 系列计划在 2026 年 12 月底全部下线",
+     "en": "One price for any context length, with cache hits at CNY 0.04. The price page states that it is not yet on the open API platform and that buying it means contacting sales, so this row is a published price rather than one you can sign up for; the same page states that the whole K2 series is planned for retirement by the end of December 2026"
     },
     "source": "https://platform.kimi.com/docs/pricing/chat"
    }
