@@ -4,6 +4,7 @@ import test from 'node:test';
 import assert from 'node:assert/strict';
 import { readFileSync, readdirSync } from 'node:fs';
 import vm from 'node:vm';
+import { createRequire } from 'node:module';
 import { buildIndexCode } from './spectra/build-index.mjs';
 
 const dir = new URL('../public/spectra/', import.meta.url);
@@ -887,3 +888,17 @@ test('accessibility: spectra/index.html loads ../shared-widgets.js before spectr
   assert.match(js, /#sp-q/, 'spectra.js must include #sp-q fallback and clear-filter focus');
 });
 
+test('peak lookup: a position gives the rows of the reference tables that cover it, and nothing else', () => {
+  const P = createRequire(import.meta.url)('../public/spectra/sp-peaks.js');
+  const w = {};
+  new Function('window', readFileSync(new URL('sp-atlas.js', dir), 'utf8'))(w);
+  const rows = P.compile(w.MOLASTRIA_SPECTRA_ATLAS.TABLES), names = (q) => P.find(rows, P.parse(q)).map((r) => r[4]);
+  assert.deepEqual(names('1715'), ['C=O, ketone', 'C=O, carboxylic acid (dimer)']);
+  assert.deepEqual(names('1715 cm⁻¹'), names('1715'));
+  assert.equal(names('7.26')[0], 'Residual CDCl₃', 'the solvent comes first: it is the peak most often taken for a signal');
+  assert.ok(names('7,26 ppm').includes('Aromatic'), 'a decimal comma works');
+  assert.deepEqual(names('170 ppm'), ['C=O of acids, esters, amides']);
+  for (const q of ['', '12', '5000', 'NMR', '1715 ppm', '2-propanol', '1,2-dichloroethane']) assert.equal(P.parse(q), null, q);
+  assert.deepEqual(names('2024'), []);
+  assert.ok(rows.every((r) => r[0] < r[1] && r[3] && r[4]), 'every range is a real interval with a name in both languages');
+});

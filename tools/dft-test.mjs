@@ -2,7 +2,7 @@
 // 密度泛函理论（/dft/）：Thomas–Fermi 的大 Z 展开、Hubbard 二聚体的精确解和反演、一维 Kohn–Sham 自洽场（能量的两种算法一致、
 // DIIS 比线性混合快）、GGA 增强因子的极限和氢原子交换能、均匀电子气、分数电子数的直线条件、色散阻尼、平面波和 k 点收敛、
 // Birch–Murnaghan 拟合、两能级 Casida 和电荷转移、积分格点，生成的内容是最新的、十章中英齐全、十二个演示都登记了、
-// 88 篇文献都被引用，顶栏、E_xc 数学史转盘子页和 SEO 接上了。
+// 93 篇文献都被引用，顶栏、E_xc 数学史转盘子页和 SEO 接上了。
 import test from 'node:test';
 import assert from 'node:assert/strict';
 import fs from 'node:fs';
@@ -138,7 +138,7 @@ test('生成的内容是最新的、十章中英齐全、演示都登记了、�
     for (const id of ids) { const ch = C.chapters[id]; assert.ok(ch.body.length >= 6, id); assert.ok(ch.points.length >= 4 && ch.math.length >= 3 && ch.example, id); for (const b of ch.body) if (b.demo) assert.ok(DEMOS[b.demo], b.demo); }
     const shown = new Set(); for (const c of C.index.chapters) for (const d of c.demos) { assert.ok(DEMOS[d], d); shown.add(d); }
     assert.equal(shown.size, names.length, '每个演示都放进了某一章');
-    assert.equal(C.refs.length, 88); for (const r of C.refs) assert.ok(r.used.length, r.id);
+    assert.equal(C.refs.length, 93); for (const r of C.refs) assert.ok(r.used.length, r.id);
     assert.equal(C.index.quiz.length, 12); for (const q of C.index.quiz) assert.ok(q.a < q.opts.length);
     const t = JSON.stringify(C), m = /\[@|\{\{ch:|\[\[[^"[]|\$[^$"]{1,40}\$|\\`|undefined|NaN|&amp;amp;/.exec(t);
     assert.ok(!m, m && `没转换的标记：…${t.slice(Math.max(0, m.index - 50), m.index + 30)}…`);

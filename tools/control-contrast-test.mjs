@@ -89,7 +89,8 @@ function extractRadarThemeTokens() {
 
 function findRuleBodies(css, selector) {
   const escaped = selector.replace(/[.*+?^${}()|[\]\\]/g, '\\$&');
-  const re = new RegExp(`(?:^|[}\\n;])\\s*${escaped}\\s*\\{([^}]*)\\}`, 'g');
+  // The selector may stand alone or anywhere in a list (.cd-btn,.cd .m3-open{…}); .row .cd-btn is a different selector.
+  const re = new RegExp(`(?:^|[}\\n;])\\s*(?:[^{};]*,)?\\s*${escaped}\\s*(?:,[^{};]*)?\\{([^}]*)\\}`, 'g');
   const bodies = [];
   let m;
   while ((m = re.exec(css))) {

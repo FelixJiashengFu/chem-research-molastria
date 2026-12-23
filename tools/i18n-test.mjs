@@ -369,6 +369,25 @@ test('build-time coverage: every page and script key in i18n/sources.json is cov
   assert.ok(checkedBoot >= 138, `expected at least 138 HTML pages with i18n boot script, found ${checkedBoot}`);
 });
 
+// Splitting en.js once left the network page without the catalogue's descriptions: 185 of them stayed Chinese although they were translated.
+test('catalogue texts: every name and description a page shows from its data files, once translated, is in that page\'s chunks', () => {
+  const data = (rel) => { const box = {}; box.window = box; vm.runInNewContext(read(rel), box); return box; };
+  const official = data('public/merged-data.js').CHEMRESEARCH_DATA.items.filter((x) => x.source === 'resdir' || x.origins?.includes('atlas'));
+  const resources = data('public/atlas/resources.js').CHEMDB_CONTENT.resources;
+  const shown = {
+    'hub/network.html': official.flatMap((x) => [x.title, x.excerpt, x.category]),
+    'atlas/index.html': resources.flatMap((x) => [x.name, x.description, x.category]),
+  };
+  const full = evalChunk('public/i18n/en.js'), core = evalChunk('public/i18n/en-core.js');
+  for (const [page, texts] of Object.entries(shown)) {
+    const chunk = chunkForPage(page), dict = { ...core, ...evalChunk(`public/i18n/en-${chunk}.js`) };
+    const keys = [...new Set(texts)].filter((k) => k && k in full);
+    assert.ok(keys.length > 180, `${page}: only ${keys.length} translated catalogue texts found`);
+    const missing = keys.filter((k) => !(k in dict));
+    assert.deepEqual(missing.slice(0, 5), [], `${page} loads en-${chunk}.js, which lacks ${missing.length} translated texts`);
+  }
+});
+
 test('runtime equivalence: tr() and glue() match reference output across all 7,285 entries and representative slotted/glued strings', () => {
   const fullDict = evalChunk('public/i18n/en.js');
   const ref = makeReferenceRuntime(fullDict);

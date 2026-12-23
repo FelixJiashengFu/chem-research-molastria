@@ -8,6 +8,7 @@ import { test } from 'node:test';
 import assert from 'node:assert/strict';
 import { readFileSync, existsSync } from 'node:fs';
 import { execFileSync } from 'node:child_process';
+import { fileURLToPath } from 'node:url';
 
 const root = new URL('../public/', import.meta.url);
 const window = {};
@@ -210,7 +211,7 @@ const compare = (got, ref, path = '') => {
 
 test('复现：tools/handbook-calcs.py 用本机的 PySCF 算出同样的数字', { skip: !hasPyscf && (process.env.HANDBOOK_SKIP_PYTHON ? 'HANDBOOK_SKIP_PYTHON=1' : '本机没装 PySCF（pip install pyscf）'), timeout: 3600000 }, () => {
   const parts = ['ladder', 'charges', 'crawford', 'jw', ...(process.env.HANDBOOK_SOLID ? ['silicon'] : [])];
-  const out = JSON.parse(execFileSync('python3', ['-I', new URL('handbook-calcs.py', import.meta.url).pathname, ...parts], { encoding: 'utf8', timeout: 3600000, maxBuffer: 1 << 24 }));
+  const out = JSON.parse(execFileSync('python3', ['-I', fileURLToPath(new URL('handbook-calcs.py', import.meta.url)), ...parts], { encoding: 'utf8', timeout: 3600000, maxBuffer: 1 << 24 }));
   for (const p of parts) compare(out[p], REF[p], p);
   // 用新算的数字再生成一遍正文应有的字符串，和 REF 生成的一样。
   // 第 15 类的 SCF 能量在正文里写到 13 位小数（对照 Crawford 的参考值），最后一位是 BLAS 多线程求和的舍入噪声

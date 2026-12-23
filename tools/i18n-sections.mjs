@@ -33,10 +33,13 @@ export const CORE_HAND_FILES = [
 // from the listed i18n/sources.json sources that are not already in en-core.js.
 export const SECTION_SOURCES = {
   home: ["index.html", "app.js", "websearch/web-core.js", "websearch/web.js", "sources", "categories", "tags"],
-  atlas: ["atlas/index.html", "atlas/app.js", "atlas data", "guide titles"],
+  atlas: ["atlas/index.html", "atlas/app.js", "atlas/resources.js", "atlas data", "guide titles", "sources"],
   manual: ["manual/index.html", "manual/app.js", "guide titles", "tools/build-seo.ts"],
   resources: ["tools/build-seo.ts", "sources", "categories", "tags"],
-  hub: ["hub/index.html", "hub/app.js", "hub/network.html", "hub/network.js", "hub data", "sources", "categories", "tags"],
+  hub: ["hub/index.html", "hub/app.js", "hub data", "sources", "categories", "tags"],
+  // The table of databases shows the catalogue's own descriptions ("atlas data"). Resource names are hand-added to en.json
+  // (i18n-extract does not collect them), so the data files they stand in are listed too, here and for atlas.
+  network: ["hub/network.html", "hub/network.js", "hub/net-engine.js", "merged-data.js", "hub data", "atlas data", "sources", "categories", "tags"],
   journals: ["journals/index.html", "journals/journals.js"],
   scimodels: ["scimodels/index.html", "scimodels/scimodels.js"],
   videos: ["videos/index.html", "videos/videos.js"],
@@ -73,6 +76,7 @@ export function chunkForPage(relPath) {
   if (p === "404.html" || p.startsWith("resources/")) return "resources";
   if (p.startsWith("guide/") || p.startsWith("manual/")) return "manual";
   if (p.startsWith("atlas/")) return "atlas";
+  if (p === "hub/network.html") return "network";
   if (p.startsWith("hub/")) return "hub";
   if (p.startsWith("journals/")) return "journals";
   if (p.startsWith("scimodels/")) return "scimodels";

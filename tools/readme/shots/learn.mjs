@@ -30,4 +30,6 @@ export default (shot) => {
   shot('learn-programming', 'programming/index.html#code-fortran', { steps: async (page) => { await page.waitForTimeout(500); await to('#pl-code-h', 100)(page); }, wait: 2500 });
   // three.js comes from jsDelivr and the mascot is built from voxels after it loads.
   shot('learn-pet', 'pet/index.html', { wait: 6000 });
+  // Start here: one route open, two of its steps ticked.
+  shot('learn-start', 'start/index.html#path-dft', { wait: 1500, store: { 'molastria-dft': JSON.stringify({ seen: ['why', 'ks'] }) }, steps: by(260) });
 };

@@ -261,7 +261,7 @@ function baselineMatches(items, termsLib, { q = '', sort = 'relevance' } = {}) {
   }
   const T = termsLib;
   const terms = T ? T.tokens(q) : q.toLocaleLowerCase().split(/\s+/).filter(Boolean);
-  const found = (text, t) => (T ? T.matchesToken(text, t) : text.includes(t));
+  const found = (text, t) => (T ? T.matchesWord(text, t) : text.includes(t)); // the homepage matches short Latin words whole: IR is not in DIRAC
   let result = terms.length ? items.filter((i) => terms.every((t) => found(searchable.get(i), t))) : [...items];
   if (!result.length && terms.length) {
     const gs = grams(q.toLocaleLowerCase());
@@ -406,6 +406,10 @@ test('public/app.js scores relevance in O(N) and reuses cached matches across #m
       matchesTokenCalls += 1;
       return baseTerms.matchesToken(text, tok);
     },
+    matchesWord: (text, tok) => {
+      matchesTokenCalls += 1;
+      return baseTerms.matchesWord(text, tok);
+    },
   };
 
   const app = createAppHarness({ data, terms: spiedTerms });
@@ -443,10 +447,16 @@ test('public/app.js #more appends incrementally when fullLoaded and falls back t
   const app = createAppHarness({ data });
   const resultsEl = app.elements.get('results');
 
-  // Initial render shows 24 rows.
+  // With nothing searched the homepage shows a taste of six rows; the first click opens the usual page of 24.
+  const rowsShown = (el) => (el.innerHTML.match(/<article class="result-row">/g) || []).length;
   assert.equal(resultsEl.innerHtmlWrites, 1);
-  assert.equal((resultsEl.innerHTML.match(/<article class="result-row">/g) || []).length, 24);
+  assert.equal(rowsShown(resultsEl), 6);
   assert.equal(app.elements.get('more').hidden, false);
+  app.announcements.length = 0;
+  app.elements.get('more').onclick();
+  assert.equal(rowsShown(resultsEl), 24);
+  assert.equal(app.elements.get('page-count').textContent, '已显示 24 / 2,669 条');
+  assert.deepEqual(app.announcements.map((a) => a.msg), ['已显示 24 / 2,669 条']);
 
   resultsEl.resetWriteTracking();
   app.announcements.length = 0;
@@ -470,6 +480,9 @@ test('public/app.js #more appends incrementally when fullLoaded and falls back t
   const bootApp = createAppHarness({ boot });
   assert.equal(bootApp.scripts.length, 0);
 
+  bootApp.elements.get('more').onclick(); // from six to the 24 rows the boot file holds: nothing to load yet
+  assert.equal(bootApp.scripts.length, 0);
+  assert.equal(rowsShown(bootApp.elements.get('results')), 24);
   bootApp.elements.get('more').onclick();
   assert.equal(bootApp.scripts.length, 1, 'boot-mode #more triggers merged-data.js load');
   bootApp.sandbox.window.CHEMRESEARCH_DATA = data;
