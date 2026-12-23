@@ -115,7 +115,7 @@
 .chm-figs>figure.fs-figure:only-of-type{grid-column:1/-1}
 .chm-eq{margin:0;padding:10px 14px;border:1px solid var(--line);border-radius:10px;background:var(--surface);font-weight:600;color:var(--ink);line-height:1.5}
 .chm-demo .fs-demo-body.chm-stack{grid-template-columns:minmax(0,1fr)}
-.chm-demo .fs-readout{grid-template-columns:minmax(0,1fr) auto}
+.chm-demo .fs-readout{grid-template-columns:minmax(0,1fr) fit-content(60%)} /* 数值最多占六成，长的自己折行，不把名称挤成一个字一行 */
 .chm-demo .fs-readout[hidden]{display:none}
 .chm-demo .fs-btns .button{font-size:13.5px;padding:6px 10px;min-height:34px}
 .chm-demo .fs-btns .button[aria-pressed=true]{border-color:var(--accent-text);color:var(--accent-text);font-weight:700}

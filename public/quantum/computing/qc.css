@@ -60,4 +60,4 @@
 .qc-tools li>a:hover{text-decoration:underline}
 
 @media (max-width:720px){.qc-sphere{max-width:none}.qc-plat dl>div{grid-template-columns:1fr;gap:0}}
-#qc-lab .fs-readout{grid-template-columns:minmax(0,1fr) auto}
+#qc-lab .fs-readout{grid-template-columns:minmax(0,1fr) fit-content(60%)}

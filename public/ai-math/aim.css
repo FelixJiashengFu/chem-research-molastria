@@ -54,7 +54,7 @@
 .aim-figs{display:grid;grid-template-columns:repeat(auto-fit,minmax(min(100%,330px),1fr));gap:12px;min-width:0;align-items:start}
 .aim-figs>.aim-html{grid-column:1/-1}
 .aim-demo .fs-demo-body.aim-wide,.aim-demo .fs-demo-body.aim-stack{grid-template-columns:minmax(0,1fr)}
-.aim-demo .fs-readout{grid-template-columns:minmax(0,1fr) auto}
+.aim-demo .fs-readout{grid-template-columns:minmax(0,1fr) fit-content(60%)}
 .aim-demo .fs-readout[hidden]{display:none}
 .aim-demo .fs-btns .button{font-size:13.5px;padding:6px 10px;min-height:34px}
 .aim-demo .fs-btns .button[aria-pressed=true]{border-color:var(--accent-text);color:var(--accent-text);font-weight:700}
