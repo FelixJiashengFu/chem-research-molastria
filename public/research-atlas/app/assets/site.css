@@ -1,7 +1,7 @@
 /* Shared design tokens + editorial layout for the Research Atlas content pages. */
 :root {
   --paper: #f7f6f1; --surface: #fbfaf6; --raise: #ffffff; --ink: #1d262c; --ink-2: #48545c; --muted: #59646b;
-  --line: #dedbd2; --line-2: #ebe8df; --accent: #1f5f8b; --accent-soft: #e4edf3;
+  --line: #dedbd2; --line-2: #ebe8df; --control-border: #76828a; --accent: #1f5f8b; --accent-soft: #e4edf3;
   --us: #1e66c0; --cn: #c23b14; --ca: #0f7550;
   --a-es: #2a6fdb; --a-ex: #d0452f; --a-rd: #8c5bd6; --a-md: #1f9a76; --a-mat: #c98a12; --a-ml: #d23f8f;
   --grid: #e6e3da; --axis: #c3c0b5;
@@ -12,13 +12,13 @@
 }
 @media (prefers-color-scheme: dark) { :root:not([data-theme="light"]) {
   --paper: #0f1519; --surface: #151d22; --raise: #1a242a; --ink: #e4eaee; --ink-2: #b9c4cb; --muted: #8e9ba4;
-  --line: #2a363e; --line-2: #222d34; --accent: #7cb8e6; --accent-soft: #1b2b37;
+  --line: #2a363e; --line-2: #222d34; --control-border: #6e7d87; --accent: #7cb8e6; --accent-soft: #1b2b37;
   --us: #5aa0f2; --cn: #f0703f; --ca: #2cc48c;
   --a-es: #6ea4ff; --a-ex: #ff7b63; --a-rd: #b892ff; --a-md: #4fd1a5; --a-mat: #f0b443; --a-ml: #ff77c0;
   --grid: #253037; --axis: #3a4851; color-scheme: dark } }
 :root[data-theme="dark"] {
   --paper: #0f1519; --surface: #151d22; --raise: #1a242a; --ink: #e4eaee; --ink-2: #b9c4cb; --muted: #8e9ba4;
-  --line: #2a363e; --line-2: #222d34; --accent: #7cb8e6; --accent-soft: #1b2b37;
+  --line: #2a363e; --line-2: #222d34; --control-border: #6e7d87; --accent: #7cb8e6; --accent-soft: #1b2b37;
   --us: #5aa0f2; --cn: #f0703f; --ca: #2cc48c;
   --a-es: #6ea4ff; --a-ex: #ff7b63; --a-rd: #b892ff; --a-md: #4fd1a5; --a-mat: #f0b443; --a-ml: #ff77c0;
   --grid: #253037; --axis: #3a4851; color-scheme: dark }

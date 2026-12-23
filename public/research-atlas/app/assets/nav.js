@@ -255,6 +255,9 @@
   .ra-mv:hover:not(:disabled){border-color:var(--accent,#1f5f8b);color:var(--accent,#1f5f8b)}
   .ra-mv:disabled{opacity:.35;cursor:default}
   .ra-mv:focus-visible,.ra-reorder-btn:focus-visible,.ra-pill:focus-visible,.ra-theme:focus-visible,.ra-fab>button:focus-visible{outline:2px solid var(--accent,#1f5f8b);outline-offset:2px}
+  input[type="search"],select,#nets button:not(.on),#themeBtn,.seg,.close,.collab button,.toggle{border-color:var(--ra-control-border)}
+  .mw-canvas-ctl.mw-canvas-float.ra-map-ctl{--edge:var(--ra-control-border)}
+  input[type="search"]:focus-visible,select:focus-visible,#nets button:focus-visible,#themeBtn:focus-visible,.seg button:focus-visible,.close:focus-visible,.collab button:focus-visible,.toggle:focus-visible{outline:2px solid var(--accent,#1f5f8b);outline-offset:2px}
   .ra-nav-item{display:inline-flex;align-items:center;gap:2px;flex:none;position:relative}
   .ra-bar .ra-links .ra-mv-grp{display:none}
   .ra-bar.ra-reordering .ra-links .ra-mv-grp{display:inline-flex}

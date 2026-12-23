@@ -86,12 +86,48 @@ if (!html.includes('"电子相关能对比图": "Electron correlation energy com
 html = patchOnce(html, '<nav class="tabs" id="tabs">', '<nav class="tabs" id="tabs" aria-label="计算模块">', 'module navigation');
 html = patchOnce(html, 'window.QCHEM_I18N_EN = {', 'window.QCHEM_I18N_EN = {"计算模块": "Calculation modules", ', 'module navigation label');
 
-// 2. WCAG 2.2 SC 1.4.3 (Contrast Minimum): raise --faint contrast on #151b24 from 3.06:1 to >= 5.3:1.
+// 2. WCAG 2.2 SC 1.4.3 (Contrast Minimum): raise --faint contrast on #151b24 from 3.06:1 to >= 5.3:1,
+// and WCAG 2.2 SC 1.4.11 / SC 2.4.7: add --control-border, replace --line on interactive controls, remove outline:none, and add :focus-visible.
+html = patchOnce(
+  html,
+  "--bg:#0d1117; --panel:#151b24; --panel2:#1b2330; --line:#283244; --line2:#334055;",
+  "--bg:#0d1117; --panel:#151b24; --panel2:#1b2330; --line:#283244; --line2:#334055; --control-border:#6f7f96;",
+  "control-border contrast token",
+);
 html = patchOnce(
   html,
   "--text:#e6edf3; --muted:#8b97a8; --faint:#5d6879;",
   "--text:#e6edf3; --muted:#8b97a8; --faint:#8592a6;",
   "faint contrast token",
+);
+html = patchOnce(
+  html,
+  `select,input[type=number],textarea{width:100%;font:inherit;color:var(--text);background:var(--panel2);
+  border:1px solid var(--line);border-radius:8px;padding:6px 8px;outline:none}
+select:focus,input:focus,textarea:focus{border-color:var(--accent)}`,
+  `select,input[type=number],textarea{width:100%;font:inherit;color:var(--text);background:var(--panel2);
+  border:1px solid var(--control-border);border-radius:8px;padding:6px 8px}
+select:focus,input:focus,textarea:focus{border-color:var(--accent)}
+select:focus-visible,input:focus-visible,textarea:focus-visible,.seg button:focus-visible,button.primary:focus-visible,button.ghost:focus-visible,.tabs button:focus-visible,.langBtn:focus-visible{outline:2px solid var(--accent);outline-offset:2px}`,
+  "form control borders and focus-visible",
+);
+html = patchOnce(
+  html,
+  `.seg button{font:inherit;font-size:13px;color:var(--text);background:var(--panel2);border:1px solid var(--line);`,
+  `.seg button{font:inherit;font-size:13px;color:var(--text);background:var(--panel2);border:1px solid var(--control-border);`,
+  "seg button control border",
+);
+html = patchOnce(
+  html,
+  `button.primary,button.ghost{font:inherit;border-radius:8px;padding:7px 14px;cursor:pointer;border:1px solid var(--line)}`,
+  `button.primary,button.ghost{font:inherit;border-radius:8px;padding:7px 14px;cursor:pointer;border:1px solid var(--control-border)}`,
+  "primary/ghost button control border",
+);
+html = patchOnce(
+  html,
+  `.langBtn{float:right;font:inherit;font-size:13px;color:var(--text);background:var(--panel2);border:1px solid var(--line);`,
+  `.langBtn{float:right;font:inherit;font-size:13px;color:var(--text);background:var(--panel2);border:1px solid var(--control-border);`,
+  "langBtn control border",
 );
 
 // 3. CSS for keyboard-focusable MO row buttons and single-pointer 3D rotation toolbars.
@@ -100,7 +136,7 @@ label.ck input[type="checkbox"]{width:24px;height:24px;flex:none;margin:0}
 .mo-sel{background:none;border:0;color:inherit;font:inherit;padding:2px 4px;margin:-2px -4px;cursor:pointer;text-align:left;width:100%;border-radius:4px}
 .mo-sel:focus-visible,.rot-bar button:focus-visible,canvas[tabindex="0"]:focus-visible{outline:2px solid var(--accent);outline-offset:2px}
 .rot-bar{display:flex;flex-wrap:wrap;gap:4px;margin-top:6px}
-.rot-bar button{font:inherit;font-size:12px;color:var(--text);background:var(--panel2);border:1px solid var(--line);border-radius:6px;padding:3px 8px;min-height:26px;cursor:pointer}
+.rot-bar button{font:inherit;font-size:12px;color:var(--text);background:var(--panel2);border:1px solid var(--control-border);border-radius:6px;padding:3px 8px;min-height:26px;cursor:pointer}
 .rot-bar button:hover{border-color:var(--accent)}
 .rot-bar button[aria-pressed="true"]{border-color:var(--accent);background:var(--accent-soft);font-weight:600}
 .sr-only{position:absolute;width:1px;height:1px;padding:0;margin:-1px;overflow:hidden;clip:rect(0,0,0,0);clip-path:inset(50%);white-space:nowrap;border:0}
