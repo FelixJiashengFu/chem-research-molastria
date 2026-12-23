@@ -352,28 +352,18 @@ pre:focus-visible,[role="region"]:focus-visible,[data-mw-focus-fallback]:focus,[
 .cr-sr{position:absolute;width:1px;height:1px;overflow:hidden;clip-path:inset(50%)}
 .cr-target{display:inline-flex;align-items:center;min-width:var(--target-min);min-height:var(--target-min)}
 .cr-target-gap{gap:var(--target-gap-y)}
+.cr-reflow-box{min-width:0;max-width:100%;overflow:hidden}
+.cr-reflow-media{display:block;width:100%;max-width:100%;height:auto}
+.cr-text-flow{display:block;-webkit-line-clamp:unset;overflow:visible;overflow-wrap:anywhere}
 html[data-cr-tabbing]{scroll-behavior:auto!important}
 
-/* At high display zoom the header can be narrower than its media query. Constrain
-   the breadcrumb before it overlaps the tools and keep the menu name accessible. */
+/* High-zoom header containment */
 @media(min-width:761px){
   .cr-header{container:crbar / inline-size}
   .cr-compact .cr-menu-btn{min-width:0;max-width:100%;flex:0 1 auto}
   .cr-compact .cr-where{min-width:0}
   .cr-compact .cr-menu-btn>svg{flex:none}
-  @container crbar (max-width:940px){
-    .cr-brand small,.cr-ai-btn .cr-label{display:none!important}
-    .cr-tools{gap:4px}
-  }
-  @container crbar (max-width:715px){
-    .cr-where{display:none}
-    .cr-tools .cr-icon-btn{width:32px}
-    .cr-tools .cr-ai-btn{padding-inline:10px}
-    .cr-menu-btn{padding-inline:8px}
-    .cr-brand{gap:6px}
-    .cr-word{font-size:17px}
-  }
-  @container crbar (max-width:572px){
-    .cr-brand .cr-word{position:absolute;clip-path:inset(50%);width:1px;height:1px;overflow:hidden}
-  }
+  @container crbar (max-width:940px){.cr-brand small,.cr-ai-btn .cr-label{display:none!important}.cr-tools{gap:4px}}
+  @container crbar (max-width:715px){.cr-where{display:none}.cr-tools .cr-icon-btn{width:32px}.cr-tools .cr-ai-btn{padding-inline:10px}.cr-menu-btn{padding-inline:8px}.cr-brand{gap:6px}.cr-word{font-size:17px}}
+  @container crbar (max-width:572px){.cr-brand .cr-word{position:absolute;clip-path:inset(50%);width:1px;height:1px;overflow:hidden}}
 }

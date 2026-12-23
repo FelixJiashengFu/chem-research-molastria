@@ -106,13 +106,13 @@ html.sh-lock{overflow:hidden}
   -webkit-mask:repeating-linear-gradient(180deg,transparent 0 calc(var(--row) + 4px),#000 calc(var(--row) + 4px) calc(var(--row) + var(--plank)));
   mask:repeating-linear-gradient(180deg,transparent 0 calc(var(--row) + 4px),#000 calc(var(--row) + 4px) calc(var(--row) + var(--plank)))}
 
-.sp-slot{position:relative;z-index:1;height:var(--row);display:flex;align-items:flex-end;margin-right:2px}
+.sp-slot{position:relative;z-index:1;min-height:var(--row);height:auto;display:flex;align-items:flex-end;margin-right:2px}
 .sp-slot.last{margin-right:calc(36px * var(--k))}
 .sp-slot.last::after{content:"";position:absolute;left:calc(100% + 6px);bottom:0;width:calc(26px * var(--k));height:calc(118px * var(--k));border-radius:3px 12px 2px 2px;
   background:var(--metal-deep,linear-gradient(135deg,#6a470d,#e6c26a,#73500f));filter:drop-shadow(2px 3px 4px rgb(0 0 0/.35));clip-path:polygon(0 0,38% 0,38% 80%,100% 80%,100% 100%,0 100%)}
 
 /* 书脊 */
-.sp{position:relative;display:flex;flex-direction:column;align-items:center;width:calc(var(--w) * var(--k));height:calc(var(--h) * var(--k));padding:calc(18px * var(--k)) 0 calc(14px * var(--k));
+.sp{position:relative;display:flex;flex-direction:column;align-items:center;min-width:calc(var(--w) * var(--k));min-height:calc(var(--h) * var(--k));width:auto;height:auto;padding:calc(18px * var(--k)) calc(2px * var(--k)) calc(14px * var(--k));
   border:0;border-radius:3px 3px 2px 2px;cursor:pointer;color:var(--foil);font:inherit;
   background:
     linear-gradient(90deg,rgb(0 0 0/.42) 0,rgb(0 0 0/.08) 9%,rgb(255 255 255/.16) 22%,rgb(255 255 255/.03) 42%,rgb(0 0 0/.06) 70%,rgb(0 0 0/.38) 100%),
@@ -127,15 +127,15 @@ html.sh-lock{overflow:hidden}
 .sp.sp-band2::after{height:calc(9px * var(--k));background:color-mix(in srgb,var(--foil) 18%,transparent)}
 .sp:hover,.sp:focus-visible{transform:translateY(-12px) rotate(-1.2deg);box-shadow:0 1px 0 rgb(255 255 255/.12) inset,-1px 0 0 rgb(0 0 0/.35),6px 14px 18px -6px rgb(0 0 0/.5);z-index:3}
 .sp:focus-visible{outline-offset:3px}
-.sp-t{flex:1;min-height:0;overflow:hidden;writing-mode:vertical-rl;white-space:nowrap;text-overflow:ellipsis;
+.sp-t{flex:1;min-height:0;overflow:visible;writing-mode:vertical-rl;white-space:nowrap;
   font:600 calc(min(13px, var(--w) * .34) * var(--k))/1 Georgia,"Times New Roman",var(--font-serif);letter-spacing:.04em;
   background:linear-gradient(180deg,#f7e3a6,var(--foil) 40%,#b98d3f 70%,#f0d58f);-webkit-background-clip:text;background-clip:text;color:transparent;filter:drop-shadow(0 1px 0 rgb(0 0 0/.35))}
 .sp-t.cjk i{display:block;font-style:normal;line-height:1.1;font-size:calc(13px * var(--k))}
 .sp-series .sp-t.cjk i{font-size:calc(12.5px * var(--k))}
-.sp-t.two{align-self:stretch;margin:0 calc(4px * var(--k));white-space:normal;text-overflow:clip;line-height:1.12;font-size:calc(10.5px * var(--k));text-align:start;word-break:keep-all}
+.sp-t.two{align-self:stretch;margin:0 calc(4px * var(--k));white-space:normal;overflow:visible;line-height:1.12;font-size:calc(10.5px * var(--k));text-align:start;word-break:keep-all}
 .sp-t.cjk.two{letter-spacing:.06em;font-size:calc(11.5px * var(--k))}
-.sp-t.cjk{writing-mode:horizontal-tb;display:flex;flex-direction:column;align-items:center;text-overflow:clip;background:none;color:var(--foil);filter:none;text-shadow:0 1px 0 rgb(0 0 0/.4);font-weight:700;font-family:var(--font-serif);letter-spacing:.12em;font-size:calc(min(14px, var(--w) * .36) * var(--k))}
-.sp-a{margin-top:calc(8px * var(--k));max-height:4.6em;overflow:hidden;writing-mode:vertical-rl;white-space:nowrap;font:500 calc(10px * var(--k))/1 var(--font-sans);letter-spacing:.08em;color:color-mix(in srgb,var(--foil) 80%,transparent)}
+.sp-t.cjk{writing-mode:horizontal-tb;display:flex;flex-direction:column;align-items:center;overflow:visible;background:none;color:var(--foil);filter:none;text-shadow:0 1px 0 rgb(0 0 0/.4);font-weight:700;font-family:var(--font-serif);letter-spacing:.12em;font-size:calc(min(14px, var(--w) * .36) * var(--k))}
+.sp-a{margin-top:calc(8px * var(--k));min-height:0;overflow:visible;writing-mode:vertical-rl;white-space:nowrap;font:500 calc(10px * var(--k))/1 var(--font-sans);letter-spacing:.08em;color:color-mix(in srgb,var(--foil) 80%,transparent)}
 .sp-a.cjk{letter-spacing:.14em}
 .sp-light{--foil:#6a4a1f}
 .sp-light .sp-t{background:linear-gradient(180deg,#8a6125,#5a3d14);-webkit-background-clip:text;background-clip:text;filter:none}

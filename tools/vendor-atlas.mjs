@@ -322,6 +322,12 @@ const walk = (dir) => {
         );
         next = patchOnce(
           next,
+          '#graph{position:relative;background:var(--canvas)}',
+          '#graph{position:relative;background:var(--canvas);overflow:hidden;min-width:0;max-width:100%}',
+          `${relPath} #graph reflow containment CSS`,
+        );
+        next = patchOnce(
+          next,
           '#sugg li{padding:4px 6px;border-radius:6px;cursor:pointer}\n#sugg li:hover{background:var(--chip)}',
           '#sugg li{margin:0}\n#sugg button{display:block;width:100%;padding:4px 6px;border:0;border-radius:6px;background:transparent;color:inherit;font:inherit;text-align:left;cursor:pointer}\n#sugg button:hover,#sugg button:focus-visible{background:var(--chip)}',
           `${relPath} #sugg button CSS`,
@@ -752,6 +758,9 @@ function verifyAtlasA11y() {
     const leftAside = /<aside tabindex="0" aria-label="筛选面板">([\s\S]*?)<\/aside>/.exec(html);
     if (!leftAside || !leftAside[1].includes('<h2>') || leftAside[1].includes('<h3>')) {
       throw new Error(`vendor-atlas: left <aside> headings must use <h2> without skipped <h3> in ${rel}`);
+    }
+    if (!html.includes('#graph{position:relative;background:var(--canvas);overflow:hidden;min-width:0;max-width:100%}')) {
+      throw new Error(`vendor-atlas: missing #graph reflow containment CSS in ${rel}`);
     }
     if (!html.includes('<main id="main" tabindex="-1">')) {
       throw new Error(`vendor-atlas: missing <main id="main" tabindex="-1"> in ${rel}`);

@@ -17,6 +17,7 @@
 
     let activeGraph = null;
     let activeRenderer = null;
+    let resizeObserver = null;
     let listView = null;
     let activeFocus = null;
     let activeFocusGraph = null;
@@ -135,8 +136,32 @@
     // can leave its constructor with partially attached canvases. Keep the
     // same graph, filters and detail lookup usable on those devices.
     function createRenderer(container, options, select) {
+      if (container && container.style) {
+        container.style.overflow = "hidden";
+        container.style.minWidth = "0";
+        container.style.maxWidth = "100%";
+      }
+      if (resizeObserver) {
+        resizeObserver.disconnect();
+        resizeObserver = null;
+      }
       try {
-        if (root.Sigma) return new root.Sigma(activeGraph, container, options);
+        if (root.Sigma) {
+          const sigma = new root.Sigma(activeGraph, container, options);
+          const RO = root.ResizeObserver || (typeof ResizeObserver !== "undefined" ? ResizeObserver : null);
+          if (RO && container) {
+            resizeObserver = new RO(() => {
+              if (activeRenderer && activeRenderer !== sigma) return;
+              try {
+                if (typeof sigma.resize === "function") sigma.resize();
+                if (typeof sigma.scheduleRefresh === "function") sigma.scheduleRefresh();
+                else if (typeof sigma.refresh === "function") sigma.refresh();
+              } catch { /* ignore resize after kill */ }
+            });
+            resizeObserver.observe(container);
+          }
+          return sigma;
+        }
       } catch (error) {
         if (!/blendFunc|webgl|gl context/i.test(String(error))) throw error;
       }
@@ -192,6 +217,10 @@
     }
 
     function detach() {
+      if (resizeObserver) {
+        resizeObserver.disconnect();
+        resizeObserver = null;
+      }
       listView?.destroy();
       listView = null;
       activeGraph = null;
