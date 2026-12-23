@@ -142,6 +142,83 @@
     viewer.zoomTo();
     viewer.render();
 
+    const ROT_STEP = 15, PAN_STEP = 24, ZOOM_STEP = 1.2;
+    const camState = { yaw: 0, pitch: 0, panX: 0, panY: 0, zoom: 100 };
+    const normDeg = (d) => (((d % 360) + 360) % 360);
+    const rotView = (dx, dy) => {
+      if (dx) { viewer.rotate(dx, 'y'); camState.yaw = normDeg(camState.yaw + dx); }
+      if (dy) { viewer.rotate(dy, 'x'); camState.pitch = Math.max(-180, Math.min(180, camState.pitch + dy)); }
+      viewer.render();
+      const dir = dx < 0 ? ['左转', 'Rotated left'] : dx > 0 ? ['右转', 'Rotated right'] : dy < 0 ? ['上仰', 'Rotated up'] : ['下俯', 'Rotated down'];
+      return [`${dir[0]}（方位 ${camState.yaw}°，俯仰 ${camState.pitch}°）`, `${dir[1]} (yaw ${camState.yaw}°, pitch ${camState.pitch}°)`];
+    };
+    const panView = (dx, dy) => {
+      viewer.translate(dx, dy);
+      viewer.render();
+      camState.panX += dx; camState.panY += dy;
+      const dir = dx < 0 ? ['左移', 'Panned left'] : dx > 0 ? ['右移', 'Panned right'] : dy > 0 ? ['上移', 'Panned up'] : ['下移', 'Panned down'];
+      return [`${dir[0]}（偏移 ${camState.panX}, ${camState.panY}）`, `${dir[1]} (offset ${camState.panX}, ${camState.panY})`];
+    };
+    const zoomView = (factor) => {
+      viewer.zoom(factor);
+      viewer.render();
+      camState.zoom = Math.max(10, Math.min(1000, Math.round(camState.zoom * factor)));
+      return factor > 1
+        ? [`已放大（缩放 ${camState.zoom}%）`, `Zoomed in (${camState.zoom}%)`]
+        : [`已缩小（缩放 ${camState.zoom}%）`, `Zoomed out (${camState.zoom}%)`];
+    };
+    const resetView = () => {
+      viewer.zoomTo();
+      viewer.render();
+      Object.assign(camState, { yaw: 0, pitch: 0, panX: 0, panY: 0, zoom: 100 });
+      return ['已复位视角', 'View reset'];
+    };
+    const baseLabel = opts.label || '';
+    const ctl = root.MolAstriaWidgets?.canvasControls?.(stage, {
+      compact: true,
+      label: [
+        `${baseLabel || '3D 分子结构'}：方向键旋转，Shift 加方向键平移，加减号缩放，Home 复位，按 Tab 移出`,
+        `${baseLabel || '3D molecular structure'}: Arrow keys to rotate, Shift+Arrow to pan, +/- to zoom, Home to reset, Tab to leave`,
+      ],
+      toolbarLabel: ['3D 分子视角控制', '3D molecule view controls'],
+      rows: [
+        [
+          {
+            group: [
+              { id: 'rotLeft', label: ['左转', 'Rotate left'], action: () => rotView(-ROT_STEP, 0) },
+              { id: 'rotRight', label: ['右转', 'Rotate right'], action: () => rotView(ROT_STEP, 0) },
+              { id: 'rotUp', label: ['上仰', 'Rotate up'], action: () => rotView(0, -ROT_STEP) },
+              { id: 'rotDown', label: ['下俯', 'Rotate down'], action: () => rotView(0, ROT_STEP) },
+            ],
+          },
+          {
+            group: [
+              { id: 'zoomIn', label: ['放大', 'Zoom in'], action: () => zoomView(ZOOM_STEP) },
+              { id: 'zoomOut', label: ['缩小', 'Zoom out'], action: () => zoomView(1 / ZOOM_STEP) },
+            ],
+          },
+        ],
+        [
+          {
+            group: [
+              { id: 'panLeft', label: ['左移', 'Pan left'], action: () => panView(-PAN_STEP, 0) },
+              { id: 'panRight', label: ['右移', 'Pan right'], action: () => panView(PAN_STEP, 0) },
+              { id: 'panUp', label: ['上移', 'Pan up'], action: () => panView(0, PAN_STEP) },
+              { id: 'panDown', label: ['下移', 'Pan down'], action: () => panView(0, -PAN_STEP) },
+            ],
+          },
+          { id: 'reset', label: ['复位', 'Reset view'], action: resetView },
+        ],
+      ],
+      onLeft: (e) => (e?.shiftKey ? panView(-PAN_STEP, 0) : rotView(-ROT_STEP, 0)),
+      onRight: (e) => (e?.shiftKey ? panView(PAN_STEP, 0) : rotView(ROT_STEP, 0)),
+      onUp: (e) => (e?.shiftKey ? panView(0, PAN_STEP) : rotView(0, -ROT_STEP)),
+      onDown: (e) => (e?.shiftKey ? panView(0, -PAN_STEP) : rotView(0, ROT_STEP)),
+      onZoomIn: () => zoomView(ZOOM_STEP),
+      onZoomOut: () => zoomView(1 / ZOOM_STEP),
+      onReset: resetView,
+    }) || null;
+
     const sel = el.querySelector('.m3-style select');
     sel.addEventListener('change', () => { style = sel.value; paint(); });
     const spinBtn = el.querySelector('.m3-spin');
@@ -149,7 +226,7 @@
     const setSpin = (on) => { spinning = on; viewer.spin(on ? 'y' : false); spinBtn.setAttribute('aria-pressed', String(on)); };
     spinBtn.addEventListener('click', () => setSpin(!spinning));
     if (opts.spin && !matchMedia('(prefers-reduced-motion: reduce)').matches) setSpin(true);
-    el.querySelector('.m3-reset').addEventListener('click', () => { viewer.zoomTo(); viewer.render(); });
+    el.querySelector('.m3-reset').addEventListener('click', () => { const msg = resetView(); ctl?.announce(msg); });
     el.querySelector('.m3-png').addEventListener('click', () => {
       const a = document.createElement('a');
       a.href = viewer.pngURI(); a.download = `${(opts.name || 'molecule').replace(/[^\w.-]+/g, '_')}.png`;
@@ -179,7 +256,7 @@
     el.m3 = { viewer, setFrame, frames };
     return {
       viewer, frames, setFrame,
-      destroy() { mo.disconnect(); ro?.disconnect(); try { viewer.clear(); } catch { /* gone */ } el.innerHTML = ''; delete el.dataset.ready; },
+      destroy() { ctl?.destroy(); mo.disconnect(); ro?.disconnect(); try { viewer.clear(); } catch { /* gone */ } el.innerHTML = ''; delete el.dataset.ready; },
     };
   }
 

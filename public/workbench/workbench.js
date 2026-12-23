@@ -330,6 +330,7 @@
       decorate();
       if (o.fit) {
         v.zoomTo();
+        Object.assign(camState, { yaw: 0, pitch: 0, panX: 0, panY: 0, zoom: 100 });
         if (document.body.dataset.tab === 'materials' && fr.cell) {
           const view = v.getView(); v.setView([...view.slice(0, 4), 0, 0, 0, 1]);
           v.rotate(20, 'x'); v.rotate(-19, 'y');
@@ -436,8 +437,92 @@
           hide, h('button', { type: 'button', class: 'wb-x', text: L('移除', 'Remove'), onclick: () => removeSurface(s) }));
       }));
     }
+    const ROT_STEP = 15, PAN_STEP = 24, ZOOM_STEP = 1.2;
+    const camState = { yaw: 0, pitch: 0, panX: 0, panY: 0, zoom: 100 };
+    const normDeg = (d) => (((d % 360) + 360) % 360);
+    let ctl = null;
+    const noViewerMsg = () => ['还没有载入结构', 'No structure loaded yet'];
+    const rotView = (dx, dy) => {
+      if (!v || !current()) return noViewerMsg();
+      if (dx) { v.rotate(dx, 'y'); camState.yaw = normDeg(camState.yaw + dx); }
+      if (dy) { v.rotate(dy, 'x'); camState.pitch = Math.max(-180, Math.min(180, camState.pitch + dy)); }
+      v.render();
+      const dir = dx < 0 ? ['左转', 'Rotated left'] : dx > 0 ? ['右转', 'Rotated right'] : dy < 0 ? ['上仰', 'Rotated up'] : ['下俯', 'Rotated down'];
+      return [`${dir[0]}（方位 ${camState.yaw}°，俯仰 ${camState.pitch}°）`, `${dir[1]} (yaw ${camState.yaw}°, pitch ${camState.pitch}°)`];
+    };
+    const panView = (dx, dy) => {
+      if (!v || !current()) return noViewerMsg();
+      v.translate(dx, dy);
+      v.render();
+      camState.panX += dx; camState.panY += dy;
+      const dir = dx < 0 ? ['左移', 'Panned left'] : dx > 0 ? ['右移', 'Panned right'] : dy > 0 ? ['上移', 'Panned up'] : ['下移', 'Panned down'];
+      return [`${dir[0]}（偏移 ${camState.panX}, ${camState.panY}）`, `${dir[1]} (offset ${camState.panX}, ${camState.panY})`];
+    };
+    const zoomView = (factor) => {
+      if (!v || !current()) return noViewerMsg();
+      v.zoom(factor);
+      v.render();
+      camState.zoom = Math.max(10, Math.min(1000, Math.round(camState.zoom * factor)));
+      return factor > 1
+        ? [`已放大（缩放 ${camState.zoom}%）`, `Zoomed in (${camState.zoom}%)`]
+        : [`已缩小（缩放 ${camState.zoom}%）`, `Zoomed out (${camState.zoom}%)`];
+    };
+    const fitView = () => {
+      if (!v || !current()) return noViewerMsg();
+      v.zoomTo();
+      v.render();
+      Object.assign(camState, { yaw: 0, pitch: 0, panX: 0, panY: 0, zoom: 100 });
+      return ['已复位视角', 'View reset'];
+    };
+    const mountControls = () => {
+      ctl = window.MolAstriaWidgets?.canvasControls?.(stage, {
+        compact: true,
+        label: [
+          '三维结构：方向键旋转，Shift 加方向键平移，加减号缩放，Home 复位，按 Tab 移出',
+          '3D structure: Arrow keys to rotate, Shift+Arrow to pan, +/- to zoom, Home to reset, Tab to leave',
+        ],
+        toolbarLabel: ['三维结构视角控制', '3D structure view controls'],
+        rows: [
+          [
+            {
+              group: [
+                { id: 'rotLeft', label: ['左转', 'Rotate left'], action: () => rotView(-ROT_STEP, 0) },
+                { id: 'rotRight', label: ['右转', 'Rotate right'], action: () => rotView(ROT_STEP, 0) },
+                { id: 'rotUp', label: ['上仰', 'Rotate up'], action: () => rotView(0, -ROT_STEP) },
+                { id: 'rotDown', label: ['下俯', 'Rotate down'], action: () => rotView(0, ROT_STEP) },
+              ],
+            },
+            {
+              group: [
+                { id: 'zoomIn', label: ['放大', 'Zoom in'], action: () => zoomView(ZOOM_STEP) },
+                { id: 'zoomOut', label: ['缩小', 'Zoom out'], action: () => zoomView(1 / ZOOM_STEP) },
+              ],
+            },
+          ],
+          [
+            {
+              group: [
+                { id: 'panLeft', label: ['左移', 'Pan left'], action: () => panView(-PAN_STEP, 0) },
+                { id: 'panRight', label: ['右移', 'Pan right'], action: () => panView(PAN_STEP, 0) },
+                { id: 'panUp', label: ['上移', 'Pan up'], action: () => panView(0, PAN_STEP) },
+                { id: 'panDown', label: ['下移', 'Pan down'], action: () => panView(0, -PAN_STEP) },
+              ],
+            },
+            { id: 'reset', label: ['复位', 'Reset view'], action: fitView },
+          ],
+        ],
+        onLeft: (e) => (e?.shiftKey ? panView(-PAN_STEP, 0) : rotView(-ROT_STEP, 0)),
+        onRight: (e) => (e?.shiftKey ? panView(PAN_STEP, 0) : rotView(ROT_STEP, 0)),
+        onUp: (e) => (e?.shiftKey ? panView(0, PAN_STEP) : rotView(0, -ROT_STEP)),
+        onDown: (e) => (e?.shiftKey ? panView(0, -PAN_STEP) : rotView(0, ROT_STEP)),
+        onZoomIn: () => zoomView(ZOOM_STEP),
+        onZoomOut: () => zoomView(1 / ZOOM_STEP),
+        onReset: fitView,
+      }) || null;
+      return ctl;
+    };
     const png = () => (v ? v.pngURI() : null);
-    return { stage, legend, init, draw, decorate: () => { if (v) { decorate(); v.render(); } }, restyle: () => { if (v && current()) { applyStyle(); v.render(); } }, addSurface, clearSurfaces, png, fit: () => { if (v) { v.zoomTo(); v.render(); } }, get viewer() { return v; }, get lib() { return $3D; }, surfaces: () => surfs.slice(), info: () => (info.textContent = current() ? infoText() : '') };
+    return { stage, legend, init, draw, mountControls, decorate: () => { if (v) { decorate(); v.render(); } }, restyle: () => { if (v && current()) { applyStyle(); v.render(); } }, addSurface, clearSurfaces, png, fit: () => { const msg = fitView(); ctl?.announce(msg); }, get viewer() { return v; }, get lib() { return $3D; }, surfaces: () => surfs.slice(), info: () => (info.textContent = current() ? infoText() : '') };
   })();
 
   // ── 画图（SVG，悬停读数，点一下选点）─────────────────────────────────
@@ -968,7 +1053,7 @@ H 2.030342 1.005280 0.709193`) },
   const labelBtn = btn(L('原子编号', 'Atom labels'), () => { S.labels = !S.labels; labelBtn.setAttribute('aria-pressed', String(S.labels)); savePrefs({ labels: S.labels }); view.decorate(); }, 'small', { 'aria-pressed': String(S.labels) });
   const MODES = [['rotate', L('旋转', 'Rotate')], ['measure', L('测量', 'Measure')], ['freeze', L('冻结', 'Freeze')], ['fragment', L('选片段', 'Pick fragment')]];
   const HINT = {
-    rotate: L('拖动旋转，滚轮缩放，右键平移。点一个原子看坐标。', 'Drag to rotate, scroll to zoom, right-drag to pan. Click an atom for its coordinates.'),
+    rotate: L('拖动旋转，滚轮缩放，右键平移；也可聚焦画布后用方向键旋转、Shift+方向键平移、+/- 缩放、Home 复位，或点上方视角按钮。点一个原子看坐标。', 'Drag to rotate, scroll to zoom, right-drag to pan; or focus the stage to use Arrow keys (rotate), Shift+Arrow (pan), +/- (zoom), Home (reset), or the view buttons above. Click an atom for its coordinates.'),
     measure: L('依次点 2、3、4 个原子量距离、键角、二面角；再点一次取消。量好了按“记下”，反应路径页能把它用作约束或扫描坐标。', 'Click 2, 3 or 4 atoms for a distance, angle or dihedral; click again to deselect. “Keep” stores it for the reaction-path tab (constraints, scans).'),
     freeze: L('点原子冻结或解冻（蓝色）。导出 Gaussian、POSCAR 和写路径输入时会带上。', 'Click atoms to freeze or unfreeze them (blue). Gaussian and POSCAR exports and the path inputs use them.'),
     fragment: L('点一个原子选中它所在的整个分子（绿色），按住 Shift 只选这一个原子。Hirshfeld 面和 IGM 用它分里外。', 'Click an atom to select its whole molecule (green); hold Shift to toggle just that atom. The Hirshfeld surface and IGM use this to split inside and outside.'),
@@ -1053,6 +1138,7 @@ H 2.030342 1.005280 0.709193`) },
       modeHint, frameBox,
       h('div', { class: 'wb-vbar' }, field(L('名字', 'Name'), nameIn, 'm'), field(L('电荷', 'Charge'), chargeIn, 'n'), field(L('多重度', 'Multiplicity'), multIn, 'n')),
       view.legend));
+  view.mountControls();
   document.addEventListener('keydown', (e) => { if (e.key === 'Escape' && (S.picks.length || S.frag.size) && !e.target.closest?.('input,textarea,select,dialog')) clearSelection(); });
 
   app.replaceChildren(
