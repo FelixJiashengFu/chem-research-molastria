@@ -643,6 +643,7 @@ check('start page: routes open, ticks persist, chapters read elsewhere count, th
   await p.click('.sh-path.is-open .sh-tick >> nth=0');
   assert.equal(await p.evaluate(() => JSON.parse(localStorage.getItem('molastria-start')).done['md/index.html#c-basics']), '2026-12-01');
   await go(p, '/start/index.html?lang=en');
+  assert.match(await p.title(), /^Start Here/);
   assert.doesNotMatch(await text(p, '#start'), HAN);
   await p.evaluate(() => { localStorage.setItem('chemhub-lang', 'zh'); localStorage.removeItem('molastria-start'); localStorage.removeItem('molastria-dft'); });
   await finish(p);

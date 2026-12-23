@@ -6,6 +6,7 @@
   const C = window.MOLASTRIA_START_CORE, D = window.MOLASTRIA_START_PATHS, root = document.getElementById('start');
   if (!C || !D || !root) return;
   const en = document.documentElement.lang === 'en', k = en ? 1 : 0;
+  if (en) document.title = 'Start Here · Choose a learning route by goal · MolAstria'; // 这一页的词典里没有标题
   const L = (zh, e) => (en ? e : zh);
   const esc = (s) => String(s ?? '').replace(/[&<>"']/g, (c) => ({ '&': '&amp;', '<': '&lt;', '>': '&gt;', '"': '&quot;', "'": '&#39;' }[c]));
   const $ = (s, el = root) => el.querySelector(s);
