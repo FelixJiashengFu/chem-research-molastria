@@ -31,7 +31,7 @@ export default {
   ],
   math: [
     [r`m_i \ddot{\mathbf r}_i = \mathbf F_i = -\frac{\partial U}{\partial \mathbf r_i}`, ['牛顿方程，力是势能的负梯度。', 'Newton’s equations, with forces as the negative gradient of the potential.']],
-    [r`\langle K \rangle = \frac{N_f}{2}\, k T`, ['能量均分：N_f 个自由度的平均动能给出温度。', 'Equipartition: the average kinetic energy of N_f degrees of freedom gives the temperature.']],
+    [r`\langle K \rangle = \frac{N_f}{2}\, k T`, ['能量均分：$N_f$ 个自由度的平均动能给出温度。', 'Equipartition: the average kinetic energy of $N_f$ degrees of freedom gives the temperature.']],
     [r`P = \frac{N k T}{V} + \frac{1}{d V} \Big\langle \sum_{i<j} \mathbf r_{ij} \cdot \mathbf F_{ij} \Big\rangle`, ['维里压强（d 是维数）。', 'The virial pressure (d is the dimension).']],
     [r`D = \lim_{t \to \infty} \frac{\langle |\mathbf r(t) - \mathbf r(0)|^2 \rangle}{2 d\, t}`, ['爱因斯坦关系：均方位移的斜率给出扩散系数。', 'The Einstein relation: the slope of the mean squared displacement gives the diffusion coefficient.']],
     [r`\bar A = \lim_{\tau \to \infty} \frac{1}{\tau}\int_0^\tau A(t)\,\mathrm dt \overset{?}{=} \langle A \rangle_{\text{ens}}`, ['遍历假设：时间平均等于系综平均。', 'The ergodic hypothesis: time average equals ensemble average.']],

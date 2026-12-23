@@ -29,14 +29,14 @@ export default {
   points: [
     [['Jablonski 图', 'The Jablonski diagram'], ['单重态和三重态两列能级，直线是辐射跃迁，波浪线是无辐射跃迁。', 'Two columns of singlet and triplet levels; straight lines radiative, wavy lines radiationless.'], 'history'],
     [['三重态是磷光的来源', 'Triplets cause phosphorescence'], ['Lewis 和 Kasha 1944 年论证磷光态是三重态，后来测到的顺磁性证实了它。', 'Lewis and Kasha argued in 1944 that the phosphorescent state is a triplet; its paramagnetism, measured later, confirmed it.'], 'tested'],
-    [['产率等于速率之比', 'Yields are ratios of rates'], ['Φ_F = k_F τ_S；一阶竞争过程的直接结果。', 'Φ_F = k_F τ_S; a direct consequence of competing first-order processes.'], 'proved'],
-    [['寿命决定能不能被猝灭', 'Lifetime decides quenchability'], ['k_q[Q]τ 和 1 比；三重态最怕氧气。', 'Compare k_q[Q]τ with 1; triplets fear oxygen most.'], 'tested'],
+    [['产率等于速率之比', 'Yields are ratios of rates'], ['$\\Phi_F = k_F\\tau_S$；一阶竞争过程的直接结果。', '$\\Phi_F = k_F\\tau_S$; a direct consequence of competing first-order processes.'], 'proved'],
+    [['寿命决定能不能被猝灭', 'Lifetime decides quenchability'], ['$k_q[Q]\\tau$ 和 1 比；三重态最怕氧气。', 'Compare $k_q[Q]\\tau$ with 1; triplets fear oxygen most.'], 'tested'],
     [['单重态氧', 'Singlet oxygen'], ['T₁ 把能量交给基态的三重态氧，生成 ¹Δg，光动力疗法用的就是它。', 'T₁ hands its energy to ground-state triplet oxygen, giving ¹Δg, the agent of photodynamic therapy.'], 'tested'],
   ],
   math: [
     [r`\tau_S = \frac{1}{k_F + k_{IC} + k_{ISC}}, \qquad \Phi_F = k_F\,\tau_S`, ['S₁ 的寿命和荧光量子产率。', 'S₁ lifetime and fluorescence quantum yield.']],
     [r`\Phi_P = \Phi_{ISC}\,\frac{k_P}{k_P + k_T}`, ['磷光量子产率：先要窜越过去，再要在 T₁ 上发光。', 'Phosphorescence yield: first cross over, then emit from T₁.']],
-    [r`[T_1](t) = \frac{k_{ISC}}{k_T - k_S}\left(e^{-k_S t} - e^{-k_T t}\right)`, ['脉冲激发后三重态布居先升后降（k_T 是 T₁ 的总衰减速率）。', 'After a pulse the triplet population rises then falls (k_T is T₁’s total decay rate).']],
+    [r`[T_1](t) = \frac{k_{ISC}}{k_T - k_S}\left(e^{-k_S t} - e^{-k_T t}\right)`, ['脉冲激发后三重态布居先升后降（$k_T$ 是 T₁ 的总衰减速率）。', 'After a pulse the triplet population rises then falls ($k_T$ is T₁’s total decay rate).']],
   ],
   example: {
     q: [r`某分子荧光量子产率 0.20、荧光寿命 4.0 ns，窜越到三重态的产率是 0.70。求 $k_F$、$k_{ISC}$ 和 $k_{IC}$。`, r`A molecule has fluorescence quantum yield 0.20, fluorescence lifetime 4.0 ns and triplet yield 0.70. Find $k_F$, $k_{ISC}$ and $k_{IC}$.`],

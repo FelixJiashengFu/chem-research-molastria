@@ -701,7 +701,7 @@ test('public/app.js rowHTML emits locale-aware .kind-icon glyphs with translate=
       clearTimeout,
       dispatchEvent() {},
       addEventListener() {},
-      location: { search: '', pathname: '/', hash: '' },
+      location: { search: '?q=row', pathname: '/', hash: '' }, // a query: without one the list shows its first six rows only
       history: { state: null, replaceState() {} },
       localStorage: { getItem: () => null, setItem() {} },
       document: {

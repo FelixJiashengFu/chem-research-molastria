@@ -1,7 +1,9 @@
 /* Homepage above-the-fold four-persona entry router (#persona-router) and community starter bar (#hero-chat-bar).
    Persists the chosen persona in localStorage (molastria-persona), updates three tailored starting modules plus one
    matching discussion room and two clickable starter prompts, and notifies #ct-groups (home-contents.js) to highlight
-   matching sections without hiding the full catalog. Bilingual (zh-CN / en) inside translate="no" containers. */
+   matching sections without hiding the full catalog. The first row is one suggestion only: the guided route that suits
+   the role (start/), or, for someone who has been here before, the next step of the route they were on.
+   Bilingual (zh-CN / en) inside translate="no" containers. */
 (function (root) {
   'use strict';
 
@@ -11,20 +13,22 @@
   const PERSONAS = Object.freeze([
     {
       id: 'learner',
+      route: { id: 'zero', zh: '从零开始：计算化学到底在算什么', en: 'From zero: what computational chemistry computes' },
       zh: '新手与学生',
       en: 'Learners',
       room: 'study',
       roomZh: '学习与课程讨论室',
       roomEn: 'Study & courses room',
       links: [
-        { href: 'manual/index.html', zh: '说明讲解手册', en: 'Handbook' },
-        { href: 'chemistry/index.html', zh: '化学学科馆', en: 'Chemistry Halls' },
-        { href: 'learn/index.html', zh: '研习台 AI 家教', en: 'Study Desk' }
+        { href: 'chemistry/computational/index.html', zh: '计算化学七章', en: 'Comp chem in 7 chapters' },
+        { href: 'chemistry/index.html', zh: '十四门化学', en: '14 chemistry halls' },
+        { href: 'qchem/index.html', zh: '边玩边学的小游戏', en: 'Learn by playing' }
       ],
-      sections: ['manual', 'chemistry', 'videos', 'learn', 'review', 'qchem', 'shelf', 'spectra', 'nmr', 'chat']
+      sections: ['start', 'chemistry', 'glossary', 'dft', 'videos', 'learn', 'review', 'qchem', 'shelf', 'spectra', 'manual', 'chat']
     },
     {
       id: 'compchem',
+      route: { id: 'dft', zh: '把 DFT 算对，而不只是算出来', en: 'Do DFT right, not just do DFT' },
       zh: '计算化学研究者',
       en: 'Comp Chem',
       room: 'qc',
@@ -35,10 +39,11 @@
         { href: 'workbench/index.html', zh: '计算工作台', en: 'Workbench' },
         { href: 'code/index.html', zh: '开源代码台', en: 'Code Desk' }
       ],
-      sections: ['workbench', 'code', 'dft', 'reaction', 'md', 'spectra', 'group', 'tensor', 'photochem', 'atlas', 'chat']
+      sections: ['molecule', 'workbench', 'code', 'clinic', 'dft', 'reaction', 'md', 'spectra', 'group', 'tensor', 'photochem', 'atlas', 'chat']
     },
     {
       id: 'mlai',
+      route: { id: 'mlip', zh: '机器学习势：从道理到自己跑', en: 'ML potentials: from the idea to your own run' },
       zh: 'AI 与模型研究者',
       en: 'ML & AI',
       room: 'mlip',
@@ -49,10 +54,11 @@
         { href: 'models/index.html', zh: '模型接口', en: 'Model API' },
         { href: 'lab/index.html', zh: 'AI 实验室', en: 'AI Lab' }
       ],
-      sections: ['openmodels', 'models', 'chemml', 'nequip', 'aimath', 'world', 'protein', 'scimodels', 'lab', 'chat']
+      sections: ['openmodels', 'models', 'chemml', 'nequip', 'nwf', 'aimath', 'world', 'protein', 'scimodels', 'lab', 'chat']
     },
     {
       id: 'builder',
+      route: { id: 'aichem', zh: '用 AI 做化学研究', en: 'Do chemistry research with AI' },
       zh: '工具与 Agent 开发者',
       en: 'Builders',
       room: 'software',
@@ -70,8 +76,11 @@
   const byId = (id) => PERSONAS.find((p) => p.id === id) || PERSONAS.find((p) => p.id === DEFAULT_ID);
   const tabId = (id) => `pr-tab-${id}`;
 
+  // With site data blocked, even naming localStorage throws.
+  const storeOf = (storage) => { try { return storage || (typeof localStorage !== 'undefined' ? localStorage : null); } catch { return null; } };
+
   function readSaved(storage) {
-    const store = storage || (typeof localStorage !== 'undefined' ? localStorage : null);
+    const store = storeOf(storage);
     if (!store) return DEFAULT_ID;
     try {
       const v = store.getItem(STORAGE_KEY);
@@ -80,7 +89,7 @@
   }
 
   function writeSaved(id, storage) {
-    const store = storage || (typeof localStorage !== 'undefined' ? localStorage : null);
+    const store = storeOf(storage);
     if (!store || !PERSONAS.some((p) => p.id === id)) return false;
     try { store.setItem(STORAGE_KEY, id); return true; } catch { return false; }
   }
@@ -130,6 +139,53 @@
     window.dispatchEvent(new CustomEvent('molastria:persona', { detail: { id: p.id, sections: p.sections, label: en ? p.en : p.zh } }));
   }
 
+  // ── One suggestion: a route for this role, or the next step for someone coming back
+  const routeLink = document.getElementById('pr-route');
+  let next = null;
+  function paintRoute() {
+    if (!routeLink) return;
+    const r = byId(current).route;
+    routeLink.href = next ? next.href : `start/index.html#path-${r.id}`;
+    routeLink.classList.toggle('is-next', !!next);
+    const body = mk('span', 'pr-route-b');
+    body.append(mk('small', '', next ? next.note : t('不知道从哪开始？照着这条路线走', 'Not sure where to begin? Follow this route')), mk('b', '', next ? next.title : en ? r.en : r.zh));
+    routeLink.replaceChildren(body, arrow());
+    routeLink.lastChild.classList.add('ico-right');
+  }
+  // Only a visitor who has ticked a step or read a chapter pays for these two files.
+  function findNext() {
+    let some = false;
+    try { some = Object.keys(localStorage).some((k) => /^molastria-(start|play|chem|macro|optics|quasi|phonon|group|md|catalyst|dft|reaction|em|tensor|photochem|nequip|chemml|world|protein|nwf|chiral|aim|read)$/.test(k)); } catch { return; }
+    if (!some) return;
+    const add = (src) => new Promise((ok, no) => { const el = document.createElement('script'); el.src = src; el.onload = ok; el.onerror = no; document.head.append(el); });
+    add('start/start-core.js').then(() => add('start/start-paths.js')).then(() => {
+      const C = window.MOLASTRIA_START_CORE, D = window.MOLASTRIA_START_PATHS;
+      const read = (key) => { try { return JSON.parse(localStorage.getItem(key) || 'null'); } catch { return null; } };
+      const state = C.migrate(read(C.KEY)), got = C.resume(D.paths, state, read), i = en ? 1 : 0;
+      // 没在走某条路线的人：接着读上次读到一半的那个栏目
+      if (!got || !state.on) return add('start/start-chapters.js').then(() => {
+        const r = C.reading(window.MOLASTRIA_CHAPTERS, read)[0];
+        if (r) next = { href: r.href, title: r.title[i], note: t(`接着读 · ${r.section[0]} · 已读 ${r.read} / ${r.total} 章`, `Keep reading · ${r.section[1]} · ${r.read} of ${r.total} chapters read`) };
+        else if (got) return routeStep();
+        paintRoute();
+      });
+      return routeStep();
+      function routeStep() {
+      const step = got.path.steps[got.at.next];
+      next = { href: step.href, title: step.t[i], note: t(`接着上次 · ${got.path.t[0]} · 第 ${got.at.next + 1} 步，共 ${got.at.total} 步`, `Pick up where you left off · ${got.path.t[1]} · step ${got.at.next + 1} of ${got.at.total}`) };
+      paintRoute();
+      }
+    }).catch(() => { /* the suggestion for the role stays */ });
+  }
+  // 首屏最后一行：这个月新增了什么（文字由 tools/build-home.mjs 写进 HTML），点了打开更新面板，不离开这一页
+  const fresh = document.getElementById('hero-new');
+  if (fresh) {
+    if (en) { try { const [a, b] = JSON.parse(fresh.dataset.en); fresh.querySelector('b').textContent = a; fresh.querySelector('span').textContent = b; } catch { /* keeps the Chinese line */ } }
+    fresh.addEventListener('click', (e) => { if (!window.MolAstriaOpenUpdates || e.metaKey || e.ctrlKey) return; e.preventDefault(); window.MolAstriaOpenUpdates({ opener: fresh }); });
+  }
+
+  if (document.readyState === 'complete') findNext(); else window.addEventListener('load', findNext, { once: true });
+
   function render(id, persist) {
     const p = byId(id);
     current = p.id;
@@ -171,6 +227,8 @@
       linksBox.replaceChildren(...nodes);
     }
 
+    paintRoute();
+
     if (chatBar) {
       if (chatTitle) chatTitle.textContent = t('讨论室 · 热门起步问题', 'Discussion · Starter prompts');
       if (pillText && !pillText.dataset.live) {
@@ -179,9 +237,11 @@
       if (chatPrompts && S) {
         const list = S.startersFor(p.room, en).slice(0, 2);
         const btns = list.map((prompt) => {
-          const a = mk('a', 'hcb-prompt', prompt);
-          a.href = `chat/index.html#r-${p.room}`;
-          a.addEventListener('click', () => { S.saveDraft(p.room, prompt); });
+          const a = mk('a', 'hcb-prompt', prompt), answer = S.answerFor?.(prompt);
+          // 站里已经有答案的问题直接带去答案，别让人到空房间里再问一遍
+          a.href = answer || `chat/index.html#r-${p.room}`;
+          if (answer) a.append(' ', mk('small', 'hcb-ans', t('有解答', 'answered')));
+          else a.addEventListener('click', () => { S.saveDraft(p.room, prompt); });
           return a;
         });
         chatPrompts.replaceChildren(...btns);

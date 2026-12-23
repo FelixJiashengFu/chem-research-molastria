@@ -1,6 +1,6 @@
 // Download card for eligible desktop and tablet browsers. The single-file edition preloads this factory.
 window.__MOLASTRIA_DOWNLOAD_CARD__ = function ({ tablet, link, root }) {
-  const FOLD = 'molastria-dl-folded';
+  const FOLD = 'molastria-dl-folded', QUIET = 'molastria-dl-quiet';
   const offline = location.protocol === 'file:' || !!window.__CHEM_LOCATION__; // disk copy or single-file build
   const arrow = (size) => `<svg width="${size}" height="${size}" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.9" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true"><path d="M12 4v11M7 10.5l5 5 5-5M5 19.5h14"/></svg>`;
   const plus = (size) => `<svg width="${size}" height="${size}" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.9" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true"><rect x="4" y="4" width="16" height="16" rx="4.5"/><path d="M12 8.5v7M8.5 12h7"/></svg>`;
@@ -20,13 +20,35 @@ window.__MOLASTRIA_DOWNLOAD_CARD__ = function ({ tablet, link, root }) {
     place();
     if (focus) dl.querySelector(on ? '.cr-dl-fab' : '.cr-dl-card').focus();
   };
-  try { dl.dataset.folded = String(localStorage.getItem(FOLD) === '1'); } catch { dl.dataset.folded = 'false'; }
-  dl.querySelector('.cr-dl-x').addEventListener('click', () => fold(true, true));
-  dl.querySelector('.cr-dl-fab').addEventListener('click', () => fold(false, true));
+  try { dl.dataset.folded = String(localStorage.getItem(FOLD) === '1' || sessionStorage.getItem(QUIET) === '1'); } catch { dl.dataset.folded = 'false'; }
+  // 开始用页面了（往下翻过大半屏，或者在正文里打字、改选项）就自己收成角落的圆钮，这个会话里后面的页面也从圆钮开始：
+  // 整张卡会压住工具页的按钮和表格。只记在 sessionStorage，不算用户自己收起；点圆钮展开以后，这一页不再自己收。
+  let stay = false;
+  const quiet = () => {
+    if (stay || dl.dataset.folded === 'true' || dl.contains(document.activeElement)) return;
+    dl.dataset.folded = 'true';
+    try { sessionStorage.setItem(QUIET, '1'); } catch {}
+    place();
+  };
+  addEventListener('scroll', () => { if (scrollY > innerHeight * 0.6) quiet(); }, { passive: true });
+  document.addEventListener('input', (e) => { if (e.target.closest?.('main')) quiet(); });
+  dl.querySelector('.cr-dl-x').addEventListener('click', () => { stay = true; fold(true, true); });
+  dl.querySelector('.cr-dl-fab').addEventListener('click', () => { stay = true; fold(false, true); });
   document.body.append(dl);
   // Keep clear of the page: start right of a fixed or sticky left column (atlas sidebar, handbook contents), stay
   // hidden where the corner holds an embedded app or another pinned element (radar, qchem), and give scrolling
   // pages room at the end so their footer can scroll above the card.
+  // 收成圆钮以后，正文左边的空白放不下它（1280 px 宽的窗口只留 40 px）就缩小一号，放进那条空白里，不压每行的头几个字。
+  const fab = dl.querySelector('.cr-dl-fab');
+  /** 正文左边空着多宽，从左栏的右边 start 算起。边距有的页面写在 main 上，有的写在里面一层，所以直接量标题和段落。 */
+  const margin = (start) => {
+    let x = Infinity;
+    for (const el of document.querySelectorAll('main :is(h1,h2,h3,p)')) {
+      const r = el.getBoundingClientRect(); // 2 px 以下的是只给读屏软件的标题
+      if (r.width > 2 && r.left >= start && r.left < x) x = r.left;
+    }
+    return x - start;
+  };
   const space = document.createElement('div');
   space.className = 'cr-dl-space';
   space.setAttribute('aria-hidden', 'true');
@@ -43,12 +65,15 @@ window.__MOLASTRIA_DOWNLOAD_CARD__ = function ({ tablet, link, root }) {
       return;
     }
     const zoom = parseFloat(root.style.zoom) || 1;
-    let left = 18;
+    let start = 0;
     for (const x of [8, 40, 120]) for (const el of under(x, innerHeight - 40).slice(0, 3)) {
       const r = pinned(el)?.getBoundingClientRect(); // a column: near the left edge, narrow, tall
-      if (r && r.left < 160 && r.width < innerWidth * 0.45 && r.height > innerHeight * 0.3) left = Math.max(left, Math.round(r.right / zoom + 18));
+      if (r && r.left < 160 && r.width < innerWidth * 0.45 && r.height > innerHeight * 0.3) start = Math.max(start, r.right);
     }
-    dl.style.setProperty('--cr-dl-left', `${left}px`);
+    // 18 px 的边、44 px 的圆钮，再隔开一点。小的一号是 32 px，空白连它也放不下（窄窗口里 28 px）时最小到 24 px
+    const free = dl.dataset.folded === 'true' ? margin(start) / zoom : Infinity, small = free < 66, size = Math.max(24, Math.min(32, free - 4));
+    for (const [el, px] of [[fab, size], [fab.firstChild, size / 2]]) el.style.width = el.style.height = small ? `${px}px` : '';
+    dl.style.setProperty('--cr-dl-left', `${Math.round(start / zoom + (small ? Math.max(0, Math.min(4, (free - size) / 2)) : 18))}px`);
     const b = dl.getBoundingClientRect();
     const blocked = b.right > innerWidth || [0.12, 0.5, 0.88].some((f) => under(b.left + b.width * f, b.top + b.height / 2).some((el) => el.tagName === 'IFRAME' || pinned(el)));
     dl.toggleAttribute('data-blocked', blocked);

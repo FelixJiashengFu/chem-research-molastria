@@ -5,6 +5,7 @@
 // NWChem、CP2K、Q-Chem 用 tools/code-fixtures/ 里的真实输出（来源见那里的 README），本机有 nwchem、cp2k.psmp 时也真跑一遍。
 // 每一步的结构和能量（cclib 的 atomcoords、scfenergies）对照 cclib 1.8.1 读 cclib 回归数据全文的结果（code-fixtures/cclib-geoms.json）。
 // 从 SMILES 生成坐标（public/viewer/smiles3d.js）：用 tools/e2e 装的 openchemlib（npm ci --prefix tools/e2e），没装就跳过。
+// 写坏了的 SMILES 和坐标、框里写名字（molecule/ 的名单，假的 PubChem）、失败的输出对应计算诊所的哪一条，都在最后一段。
 import { test } from 'node:test';
 import assert from 'node:assert/strict';
 import { createRequire } from 'node:module';
@@ -37,6 +38,15 @@ test('XYZ：标准格式、裸坐标、原子序数、标签和错误', () => {
   assert.match(C.parseXYZ('4\n\nO 0 0 0\nH 0 0 1').errors[0], /4 个原子，实际读到 2 个/);
   assert.match(C.parseXYZ('Xx 0 0 0').errors[0], /读不懂/);
   assert.match(C.parseXYZ('').errors[0], /没有读到原子/);
+});
+
+test('XYZ：小数点写成逗号的文件读对，逗号当分隔符的写法照旧', () => {
+  const at = (t) => C.parseXYZ(t).atoms.map((a) => [a.el, a.x, a.y, a.z]);
+  assert.deepEqual(at('2\nx\nO 0,000000 0,000000 0,117300\nH 0,0 -0,7572 2,050000'), [['O', 0, 0, 0.1173], ['H', 0, -0.7572, 2.05]]);
+  assert.deepEqual(at('C 2,050000 1 -1.5'), [['C', 2.05, 1, -1.5]]);
+  assert.deepEqual(at('O;0,1;0,2;0,3'), [['O', 0.1, 0.2, 0.3]]);
+  for (const t of ['O, 0.1, 0.2, 0.3', 'O,0.1,0.2,0.3', 'O 0.1,0.2,0.3', 'O 0.1 0.2 0.3', 'O\t1,2,3']) assert.equal(at(t).length, 1, t);
+  assert.deepEqual(at('O\t1,2,3'), [['O', 1, 2, 3]]);
 });
 
 test('电荷与多重度：偶数电子配奇数多重度', () => {
@@ -633,6 +643,7 @@ test('SMILES → 坐标：没写的构型定成一种并提示，坏 SMILES 和�
   assert.match(r.detail, /ring closure/);
   r = S3.embed(OCL, 'C'.repeat(101));
   assert.deepEqual([r.error, r.heavy, r.max], ['big', 101, 100]);
+  for (const smi of ['OB(O)[*:1]', 'CC*', '[*]c1ccccc1']) assert.equal(S3.embed(OCL, smi).error, 'rgroup', `${smi}：连接点不能悄悄变成碳`);
 });
 
 test('SMILES → 坐标：多重度的奇偶总是对的，孤立原子按洪特规则', { skip: noOCL }, () => {
@@ -766,4 +777,220 @@ test('一份输出里有两次频率计算（Gaussian 的 Link1、Psi4 的两次
   assert.deepEqual(q.freqs, [1610, 3710, 3810]);
   assert.deepEqual(q.ir.map((x) => x.freq), [1610, 3710, 3810]);
   assert.equal(C.parseOutput(fixture('ir-psi4-dvb.out')).freqs.length, 54);
+});
+
+// ── 坏输入不能当成读懂了；名字也能写 ─────────────────────────────────
+const WB = require('../public/workbench/wb-struct.js');
+require('../public/extract/extract-core.js'); // 试剂表：登记在 globalThis.MolAstriaExtract，molecule-core.js 会用
+const MOL = require('../public/molecule/molecule-core.js');
+const CLINIC = require('../public/clinic/clinic-data.js');
+const HAN = /[㐀-鿿]/;
+const read = (p) => readFileSync(join(HERE, '..', p), 'utf8');
+
+test('XYZ：少一个数、写了一半的行都不算原子；最后一帧没写完时用前面的', () => {
+  for (const t of ['O 0.1 0.2', 'O 0.1 0.2 ', 'O 0.1 0.2 ***', 'O 0.1 0.2 0..3', 'O 1 2 abc', 'O']) assert.equal(C.parseXYZ(`3\nw\nH 0 0 1\n${t}\nH 0 1 0\n`).errors.length > 0, true, t);
+  assert.deepEqual(C.parseXYZ('3\nw\nO 0 0\nH 0 0 1\nH 0 1 0\n').errors, ['第 3 行读不懂：O 0 0']);
+  const cut = C.parseXYZ(`${WATER}${WATER}3\nwater\nO 0.0 0.0 0.1\n`, 1);
+  assert.deepEqual([cut.frames, cut.frame, cut.cut, cut.errors.length, cut.atoms.length], [2, 1, true, 0, 3]);
+  assert.equal(C.parseXYZ(WATER + WATER).cut, false);
+  // 元素：PDF 里抄来的标签，和真的重元素
+  assert.deepEqual(['C1', 'C(2)', 'H_a', 'CM', 'Cm', 'NO', 'No', 'cl', 'Og', '118', 'Xx', 'water'].map(C.element), ['C', 'C', 'H', 'C', 'Cm', 'N', 'No', 'Cl', 'Og', 'Og', '', '']);
+});
+
+test('坐标框贴了别的文件：认出是什么，给出里面的结构', () => {
+  const cif = WB.write('cif', [WB.crystal('nacl')], { frame: 0 });
+  let r = C.recognise(cif, WB);
+  assert.deepEqual([r.kind, r.format, r.atoms.length, r.cell, r.flat], ['file', 'cif', 8, true, false]);
+  r = C.recognise(fixture('orca5-dvb-gopt.out'), WB);
+  assert.deepEqual([r.kind, r.program, r.count > 1, r.atoms.length], ['output', 'orca', true, 20]);
+  r = C.recognise(fixture('gaussian16-dvb-gopt.out'), WB);
+  assert.deepEqual([r.kind, r.program, r.atoms.length], ['output', 'gaussian', 20]);
+  r = C.recognise('%chk=a.chk\n# HF/STO-3G\n\nt\n\n-1 2\nO 0 0 0.1\nH 0 0.7 -0.4\n\n', WB);
+  assert.deepEqual([r.format, r.charge, r.mult, r.atoms.length], ['gjf', -1, 2, 2], '电荷和多重度跟着过来');
+  assert.deepEqual(C.recognise('c1ccccc1\n', WB), { kind: 'smiles', smiles: 'c1ccccc1', count: 1 });
+  for (const t of ['@<TRIPOS>MOLECULE\nx\n', 'hello world\nthis is a note\n', fixture('nwchem-input-error.out')]) {
+    const w = C.recognise(t, WB);
+    assert.ok(w.kind === 'why' && HAN.test(w.why[0]) && !HAN.test(w.why[1]), JSON.stringify(w).slice(0, 120));
+  }
+});
+
+test('输出解读：算没算成要认得准，每种失败在计算诊所里有条目', () => {
+  // 下面几段照各程序真实输出的格式写；真实的失败输出（GoodVibes、ARC 的测试数据）在本机逐份核对过，没有放进仓库
+  const orca = (body) => `                                 * O   R   C   A *\n${body}\n`, END = '                             ****ORCA TERMINATED NORMALLY****';
+  const of = (t) => { const r = C.parseOutput(t); return [r.scfConverged, r.optConverged, r.normal, r.cut, C.troubleOf(r)]; };
+  const SCF = '          *           SCF CONVERGED AFTER  12 CYCLES          *\nFINAL SINGLE POINT ENERGY       -76.321000000000\n';
+  // 输入文件原样抄在输出里：注释里的报错和结束语都不是真的
+  assert.deepEqual(of(orca(`|  1> # last time: SCF NOT CONVERGED AFTER 125 CYCLES\n|  2> ! B3LYP def2-SVP\n${SCF}${END}`)), [true, null, true, false, '']);
+  assert.deepEqual(of(orca(`|  1> # wanted: ORCA TERMINATED NORMALLY\n|  2> ! B3LYP Opt\n${SCF}`)), [true, null, null, true, 'output-cut-off']);
+  assert.deepEqual(of(orca('               *****  SCF NOT CONVERGED AFTER 125 CYCLES  *****\nORCA finished by error termination in SCF')), [false, null, false, false, 'scf-not-converged']);
+  assert.deepEqual(of(orca(`${SCF}   The optimization did not converge but reached the maximum number of\n${END}`)), [true, false, true, false, 'opt-step-limit']);
+  // 中间一步没收敛、后来收敛了：算收敛
+  assert.deepEqual(of(orca(`SCF NOT CONVERGED AFTER 125 CYCLES\n${SCF}   ***        THE OPTIMIZATION HAS CONVERGED     ***\n${END}`)).slice(0, 3), [true, true, true]);
+  // SCF 好好的，后面的 CCSD 没收敛：能量不能用
+  const cc = C.parseOutput(orca('          *           SCF CONVERGED AFTER  12 CYCLES          *\nFINAL SINGLE POINT ENERGY      -609.155669143400   (Wavefunction not fully converged!)\n' + END));
+  assert.deepEqual([cc.scfConverged, cc.loose, C.troubleOf(cc)], [true, true, 'cc-not-converged']);
+  assert.ok(cc.warnings.some((w) => /后面的迭代/.test(w)));
+  // 输入写错：没有 error termination 那一句也算没有正常结束
+  assert.deepEqual(of(orca('                                              INPUT ERROR\nUNRECOGNIZED OR DUPLICATED KEYWORD(S) IN SIMPLE INPUT LINE\n  B3LPY')).slice(2), [false, false, 'generic-crash']);
+  // Gaussian：SCF=XQC 换了算法自己救回来的不算失败
+  const g = (body) => ` Entering Gaussian System, Link 0=g16\n${body}\n`;
+  const BAD = ' >>>>>>>>>> Convergence criterion not met.\n SCF Done:  E(RB3LYP) =  -100.10     A.U. after  129 cycles\n';
+  assert.deepEqual(of(g(`${BAD} Convergence failure -- run terminated.\n Error termination via Lnk1e in l502.exe`)), [false, null, false, false, 'scf-not-converged']);
+  assert.deepEqual(of(g(`${BAD} SCF Done:  E(RB3LYP) =  -100.22     A.U. after   21 cycles\n Normal termination of Gaussian 16`)).slice(0, 3), [true, null, true]);
+  // 真实样本
+  assert.equal(C.troubleOf(C.parseOutput(fixture('cp2k-scf-fail.out'))), 'scf-not-converged');
+  assert.equal(C.troubleOf(C.parseOutput(fixture('nwchem-scf-fail.out'))), 'scf-not-converged');
+  assert.equal(C.troubleOf(C.parseOutput(fixture('cp2k-opt-fail.out'))), 'opt-step-limit');
+  assert.equal(C.troubleOf(C.parseOutput(fixture('nwchem-opt-fail.out'))), 'opt-step-limit');
+  for (const f of ['orca5-dvb-gopt.out', 'cp2k-water-pbe-opt.out', 'nwchem-water-ccsdt-opt.out', 'psi4-dvb-gopt.out', 'qchem-dvb-gopt.out', 'cp2k-o2-uks.out']) assert.equal(C.troubleOf(C.parseOutput(fixture(f))), '', f);
+  assert.equal(C.troubleOf(C.parseOutput('Slurm: job 12 cancelled')), 'unknown', '认不出的程序也去问诊所');
+  // 每个代号都是诊所的条目；imaginary 和 unknown 由诊所自己诊断
+  const src = read('public/code/code-core.js'), ids = [...src.slice(src.indexOf('const troubleOf'), src.indexOf('function framesToXyz')).matchAll(/'([a-z]+(?:-[a-z]+)+)'/g)].map((m) => m[1]);
+  assert.ok(ids.length >= 5);
+  for (const id of ids) { const e = CLINIC.ENTRIES.find((x) => x.id === id); assert.ok(e && e.title.length === 2, id); }
+  // 接着做什么只有一块：诊所的小条不再另放一份
+  assert.doesNotMatch(read('public/code/index.html'), /clinic-badge/);
+});
+
+test('ORCA 6 和 7：命令用完整路径，没有解析梯度的方法写明 NumGrad，xtb 的频率是数值的', () => {
+  const gen = (o) => C.generate('orca', w, { charge: 0, mult: 1, name: 'w', ...o });
+  let g = gen({ method: 'CCSD(T)', basis: 'cc-pvtz', task: 'optfreq' });
+  assert.match(g.text, /^! CCSD\(T\) cc-pVTZ .*Opt NumFreq NumGrad$/m);
+  assert.equal(g.run, '$(which orca) w.inp > w.out');
+  assert.ok(g.notes.some((n) => /orca\.exe/.test(n)));
+  g = gen({ method: 'MP2', basis: 'def2-svp', task: 'opt' });
+  assert.doesNotMatch(g.text, /NumGrad/, 'MP2 有解析梯度');
+  g = gen({ method: 'GFN2-xTB', task: 'freq' });
+  assert.match(g.text, /^! XTB2 NumFreq$/m);
+  assert.ok(g.notes.some((n) => /otool_xtb/.test(n)));
+  assert.match(gen({ method: 'B3LYP', basis: 'def2-svp', task: 'optfreq' }).text, /^! B3LYP def2-SVP .*Opt Freq$/m);
+});
+
+test('SMILES 的写法：写坏了的说出哪里坏，写对了的不误报', { skip: noOCL }, () => {
+  // [写法, 原因, 第几个字符（从 1 数）]；OpenChemLib 自己对大半都不报错，会给出另一个分子
+  for (const [smi, why, at] of [['CC(=O)Oc1ccccc1C(=O', 'paren', 17], ['CC(=O))C', 'extra', 7], ['C()C', 'empty-paren', 3], ['(C)C', 'empty-paren', 1], ['C1CC', 'ring', 2], ['C1C1', 'ring-small', 4], ['C[CH3', 'bracket', 2], ['C[Zz]C', 'bracket', 2],
+    ['CC=', 'bond', 3], ['C==C', 'bond', 3], ['=CC', 'bond', 1], ['CC(=)C', 'bond', 4], ['C..C', 'bond', 3], ['CCQ', 'char', 3], ['c1cccc1', 'aromatic', 1], ['n1cccc1', 'aromatic', 1], ['cc', 'aromatic', 1]]) {
+    const r = S3.embed(OCL, smi);
+    assert.deepEqual([r.error, r.why, r.at + 1], ['parse', why, at], smi);
+    const [zh, en] = S3.explain(r);
+    assert.ok(HAN.test(zh) && !HAN.test(en) && !/undefined/.test(zh + en), `${smi}：${zh} / ${en}`);
+  }
+  for (const [smi, el, bonds] of [['CC(C)(C)(C)C', 'C', 5], ['CN(C)(C)C', 'N', 4], ['CO(C)C', 'O', 3], ['CF(C)C', 'F', 3]]) {
+    const r = S3.embed(OCL, smi);
+    assert.deepEqual([r.error, r.text, r.bonds], ['valence', el, bonds], smi);
+    assert.match(S3.explain(r)[1], new RegExp(`${el}, has ${bonds} bonds`));
+  }
+  assert.match(S3.explain(S3.embed(OCL, 'CN(C)(C)C'))[0], /\[N\+\]/);
+  for (const smi of ['FS(F)(F)(F)(F)F', 'OS(=O)(=O)O', 'CN(=O)=O', 'CN=[N+]=[N-]', '[C-]#[O+]', 'c1ccc2c(c1)[nH]c1ccccc12', 'Cn1cnc2c1c(=O)n(C)c(=O)n2C', '[cH-]1cccc1', 'C%10CCCC%10', 'F/C=C\\F', 'C[C@@H](N)C(=O)O', 'CC(=O)[O-].[Na+]', 'O=[Mn](=O)(=O)[O-]', '[2H]O[2H]', 'c1c[nH]cn1', 'C1CC12CC2', 'C12C3C4C1C5C2C3C45']) {
+    assert.equal(S3.shape(smi).ok, true, smi);
+    const r = S3.embed(OCL, smi, { conformers: 1 });
+    assert.ok(!['parse', 'valence'].includes(r.error), `${smi}：${r.error} ${r.why || r.text || ''}`);
+  }
+  // 站内名单里的每个分子都过得了这一关
+  let n = 0;
+  for (const m of MOL.names().entries) if (m.smiles) { n++; assert.equal(S3.shape(m.smiles).ok, true, `${m.en} ${m.smiles}`); }
+  assert.ok(n > 300, `${n} 个`);
+});
+
+test('平面的 MOL：楔形键的构型留住，搭成三维', { skip: noOCL }, () => {
+  const mol = `alanine
+  -DEMO-  12232026002D
+
+  6  5  0  0  1  0  0  0  0  0999 V2000
+   -1.2990    0.7500    0.0000 C   0  0  0  0  0  0  0  0  0  0  0  0
+    0.0000    0.0000    0.0000 C   0  0  0  0  0  0  0  0  0  0  0  0
+    0.0000   -1.5000    0.0000 N   0  0  0  0  0  0  0  0  0  0  0  0
+    1.2990    0.7500    0.0000 C   0  0  0  0  0  0  0  0  0  0  0  0
+    2.5981    0.0000    0.0000 O   0  0  0  0  0  0  0  0  0  0  0  0
+    1.2990    2.2500    0.0000 O   0  0  0  0  0  0  0  0  0  0  0  0
+  2  1  1  0
+  2  3  1  1
+  2  4  1  0
+  4  5  1  0
+  4  6  2  0
+M  END
+`;
+  const r = S3.embed(OCL, '', { molfile: mol });
+  assert.equal(C.formula(pos(r)), 'C3H7NO2');
+  assert.match(r.smiles, /@/);
+  const mirror = S3.embed(OCL, '', { molfile: mol.replace('  2  3  1  1', '  2  3  1  6') });
+  assert.notEqual(OCL.Molecule.fromSmiles(r.smiles).getIDCode(), OCL.Molecule.fromSmiles(mirror.smiles).getIDCode(), '楔形换成虚线就是另一个对映体');
+  assert.equal(S3.embed(OCL, '', { molfile: 'nonsense' }).error, 'molfile');
+  assert.ok(pos(r).some((a) => Math.abs(a.z) > 0.3), '真的有厚度');
+});
+
+test('框里写名字、CAS 号、分子式或 SMILES：读成什么、问不问外面、出错说什么', async () => {
+  let asked = [];
+  const fetch = async (u) => { asked.push(String(u)); return { ok: false, status: 404, json: async () => ({}), text: async () => '' }; };
+  const go = async (t, o = {}) => { asked = []; return S3.read(t, { core: MOL, fetch, ...o }); };
+  // 读得出：[写的, 读成, 名字里有]；都不用问外面
+  for (const [t, by, smiles, name] of [['CCO', 'smiles', 'CCO', ''], ['CCO ethanol', 'smiles', 'CCO', 'ethanol'], ['  c1ccccc1 ', 'smiles', 'c1ccccc1', ''], ['CC（=O）O', 'smiles', 'CC(=O)O', ''],
+    ['aspirin', 'name', 'CC(=O)Oc1ccccc1C(=O)O', 'aspirin'], ['阿司匹林', 'name', 'CC(=O)Oc1ccccc1C(=O)O', 'aspirin'], ['Aspirin。', 'name', 'CC(=O)Oc1ccccc1C(=O)O', 'aspirin'], ['50-78-2', 'cas', 'CC(=O)Oc1ccccc1C(=O)O', 'aspirin'], ['CO', 'formula', '[C-]#[O+]', 'carbon monoxide']]) {
+    const r = await go(t);
+    assert.deepEqual([r.error, r.by, r.smiles, r.name], [undefined, by, smiles, name], t);
+    assert.deepEqual(asked, [], `${t} 不用问外面`);
+    const [zh, en] = S3.found(r, 'C9H8O4');
+    assert.ok(HAN.test(zh) && !HAN.test(en) && !/undefined/.test(zh + en), `${zh} / ${en}`);
+  }
+  assert.equal((await go('CO')).alt, true, 'CO 也凑得成 SMILES：页面给一个“按 SMILES 读”');
+  assert.deepEqual([(await go('CO', { as: 'smiles' })).by, (await go('CO', { as: 'smiles' })).smiles], ['smiles', 'CO'], '画出来的、地址里带来的甲醇就是甲醇');
+  // 写坏了的 SMILES 不拿去当名字查；真的名字才问
+  for (const t of ['CC(=O)Oc1ccccc1C(=O', 'C1CC', 'C1CC broken', 'CC(=O)Oc1ccccc1C(=O)Q']) { const r = await go(t); assert.deepEqual([r.error, asked.length], ['parse', 0], t); }
+  for (const t of ['unobtainium', 'N-methyl nonsense']) { const r = await go(t); assert.equal(r.error, 'not-found', t); assert.ok(asked.length > 0 && asked.every((u) => u.startsWith('https://pubchem.ncbi.nlm.nih.gov/')), t); }
+  const near = await go('aspirn');
+  assert.deepEqual([near.error, S3.picks(near)[0].name], ['not-found', 'aspirin'], '拼错了：给最接近的');
+  const several = await go('二甲苯');
+  assert.deepEqual([several.error, S3.picks(several).length], ['several', 3]);
+  assert.deepEqual([(await go('')).error, (await go('？？')).error, (await go('50-78-3')).error], ['empty', 'not-found', 'cas-digit']);
+  const off = await S3.read('sotorasib', { core: MOL, fetch: async () => { throw new TypeError('Failed to fetch'); } });
+  assert.equal(off.error, 'offline');
+  assert.match(S3.explain(off)[1], /could not be reached/);
+  assert.match(S3.explain(await go('50-78-3'))[0], /应该是 2/);
+  const stop = new AbortController(); stop.abort();
+  assert.equal((await S3.read('sotorasib', { core: MOL, fetch, signal: stop.signal })).error, 'stopped');
+  // 写分子的框不说“文件”：每个代号都有自己的话，名字的错不会变成“这个文件里没读出原子”
+  const src = read('public/viewer/smiles3d.js') + read('public/molecule/molecule-core.js');
+  for (const c of new Set([...src.matchAll(/error: '([a-z-]+)'/g)].map((m) => m[1]))) {
+    if (c === 'smiles' || c === 'aborted') continue; // 在 read() 里换成 parse 和 stopped
+    const [zh, en] = S3.explain({ error: c, typed: 'x', why: 'ring', at: 0, text: '1', where: 'PubChem', digit: 2, atom: 1, bonds: 5, max: 4 });
+    assert.ok(!/出错了|Something went wrong/.test(zh + en) && HAN.test(zh) && !HAN.test(en), `${c}：${zh}`);
+  }
+  const long = S3.explain({ error: 'not-found', typed: 'methyl'.repeat(66) }); // 误贴的一大段只抄开头，不整段抄回来
+  assert.ok(long.every((t) => t.length < 160 && t.includes('methylmethyl') && t.includes('…')), long[1]);
+});
+
+test('OpenChemLib 的两个文件经 cdn-load.js 取：换了备用站 Worker 也跟着换；取不到、按了停止都有结果', async () => {
+  const vm = await import('node:vm'), src = read('public/viewer/smiles3d.js');
+  const page = (pick, module = true, safe) => {
+    const posts = [], workers = [];
+    class Worker { constructor() { if (!module) throw new Error('no module workers'); workers.push(this); } postMessage(m) { posts.push(m); setImmediate(() => this.onmessage({ data: { type: 'done', result: { ok: m.smiles } } })); } terminate() { this.gone = true; } }
+    const window = { MolAstriaCDN: { pick, safe } };
+    vm.runInNewContext(src, { window, Worker, Blob, URL: { createObjectURL: () => 'blob:x' }, document: {}, setTimeout, Promise, console });
+    return { S: window.MolAstriaSmiles3D, posts, workers };
+  };
+  const asked = [], mirror = async (u) => { asked.push(u); return u.replace('https://cdn.jsdelivr.net/npm/', 'https://unpkg.com/'); };
+  const a = page(mirror);
+  assert.equal((await a.S.run('CCO')).ok, 'CCO');
+  const base = `https://unpkg.com/openchemlib@${S3.VERSION}/dist/`;
+  assert.deepEqual([...asked, a.posts[0].from.lib, a.posts[0].from.data], [`${S3.BASE}openchemlib.js`, `${S3.BASE}resources.json`, `${base}openchemlib.js`, `${base}resources.json`], '两个文件都按 jsDelivr 的地址问，各自可以换站');
+  const kept = page(mirror, true, (u) => `blob:checked/${u.split('/').pop()}`);
+  await kept.S.run('CCO');
+  assert.deepEqual([kept.posts[0].from.lib, kept.posts[0].from.data], ['blob:checked/openchemlib.js', 'blob:checked/resources.json'], '备用站给的库和力场参数，用的都是核对过哈希的那一份');
+  await assert.rejects(page(async () => { throw new Error('could not load'); }).S.run('CCO'), /^Error: load$/);
+  let go;
+  const b = page(() => new Promise((ok) => { go = ok; })), waiting = b.S.run('CCO');
+  await new Promise((ok) => setImmediate(ok));
+  b.S.stop();
+  await assert.rejects(waiting, /stopped/);
+  go(`${S3.BASE}openchemlib.js`);
+  await new Promise((ok) => setTimeout(ok, 20));
+  assert.equal(b.workers.length, 0, '停了以后才下载完：不再开 Worker');
+  for (const f of ['public/viewer/sketch.js', 'public/workbench/workbench.js']) assert.match(read(f), /MolAstriaCDN\.(?:script|module)\(/, f);
+});
+
+test('代码台：在线计算的上限和模型接口一样，从“从一个分子开始”来的结构说对来处', () => {
+  const src = read('public/code/code.js');
+  assert.equal(Number(/ONLINE_MAX = (\d+)/.exec(src)[1]), Number(/n < 1 \|\| n > (\d+)\) return \{ error: 'XYZ 的第一行/.exec(read('public/models/models.js'))[1]));
+  assert.match(src, /d\.from === 'molecule'\) part\('span', tr\('这个结构来自“从一个分子开始”。[^']*力场[^']*'\)\)/);
+  for (const id of ['in-offer', 'in-embed-picks', 'in-online', 'in-smiles']) assert.match(read('public/code/index.html'), new RegExp(`id="${id}"`));
 });

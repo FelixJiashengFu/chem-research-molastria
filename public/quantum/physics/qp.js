@@ -349,15 +349,18 @@
     window.MolAstriaPy.mount(el, { code: ex.code, packages: ex.packages, name: ex.name, plot: true, lang: en ? 'en' : 'zh' });
   }
   const side = $('#qp-side');
+  // 窄屏上列表叠在正文上面：滚到打开的那一章，不然看不出换了。点开一章算一步，后退能回来
+  const stacked = matchMedia('(max-width: 980px)'), spot = (id) => (stacked.matches ? $(`#c-${id}`) : $('#qp-chapters'));
+  const step = (id) => { if (location.hash !== `#c-${id}`) history.pushState(null, '', `#c-${id}`); };
   const selectChapter = (id, { scroll = false } = {}) => {
     if (!CH[id]) return false;
     for (const p of document.querySelectorAll('#qp-panels .fm-panel')) p.hidden = p.id !== `c-${id}`;
     for (const b of side.querySelectorAll('.fm-side-b')) b.setAttribute('aria-current', String(b.dataset.sub === id));
-    if (scroll) $('#qp-chapters').scrollIntoView({ behavior: matchMedia('(prefers-reduced-motion: reduce)').matches ? 'auto' : 'smooth', block: 'start' });
+    if (scroll) spot(id).scrollIntoView({ behavior: matchMedia('(prefers-reduced-motion: reduce)').matches ? 'auto' : 'smooth', block: 'start' });
     return true;
   };
-  side.addEventListener('click', (e) => { const b = e.target.closest('.fm-side-b'); if (!b) return; selectChapter(b.dataset.sub); history.replaceState(null, '', `#c-${b.dataset.sub}`); });
-  document.addEventListener('click', (e) => { const a = e.target.closest('a[data-open]'); if (!a) return; e.preventDefault(); selectChapter(a.dataset.open, { scroll: true }); history.replaceState(null, '', `#c-${a.dataset.open}`); });
+  side.addEventListener('click', (e) => { const b = e.target.closest('.fm-side-b'); if (!b) return; selectChapter(b.dataset.sub, { scroll: stacked.matches }); step(b.dataset.sub); });
+  document.addEventListener('click', (e) => { const a = e.target.closest('a[data-open]'); if (!a) return; e.preventDefault(); selectChapter(a.dataset.open, { scroll: true }); step(a.dataset.open); });
   document.addEventListener('click', (e) => {
     const b = e.target.closest('.fm-copy'); if (!b) return;
     window.MolAstriaWidgets?.copyWithStatus(CH[b.dataset.copy].practice.code, {
@@ -419,7 +422,7 @@
   drawAll();
   let rt = 0; window.addEventListener('resize', () => { clearTimeout(rt); rt = setTimeout(() => { draw1(); draw2(); draw4(); }, 150); });
   new MutationObserver(() => { draw1(); draw2(); draw4(); }).observe(document.documentElement, { attributes: true, attributeFilter: ['data-theme'] });
-  const fromHash = () => { const h = location.hash.slice(1); if (h.startsWith('c-') && selectChapter(h.slice(2))) setTimeout(() => $('#qp-chapters').scrollIntoView({ block: 'start' }), 60); };
+  const fromHash = () => { const h = location.hash.slice(1); if (h.startsWith('c-') && selectChapter(h.slice(2))) setTimeout(() => spot(h.slice(2)).scrollIntoView({ block: 'start' }), 60); else if (!h) selectChapter(D.chapters[0].id); };
   window.addEventListener('hashchange', fromHash);
   selectChapter(D.chapters[0].id);
   fromHash();

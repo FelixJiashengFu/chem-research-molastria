@@ -24,7 +24,11 @@
     { key: 'molastria-play', pages: ['/qchem/'], zh: '游乐场的最好成绩', en: 'Playground best scores' },
     { key: 'molastria-pet', pages: ['/pet/'], zh: '领养的小宠物', en: 'Your adopted pet' },
     { key: 'molastria-me', pages: ['/me/'], zh: '学习打卡和每周目标', en: 'Study streak and weekly goal' },
-    { key: 'molastria-shelf', pages: ['/shelf/'], zh: '书架（我的书、状态和笔记）', en: 'Bookshelf (your books, status and notes)' }
+    { key: 'molastria-shelf', pages: ['/shelf/'], zh: '书架（我的书、状态和笔记）', en: 'Bookshelf (your books, status and notes)' },
+    // 各栏目读过的章：三十多个栏目各存一份会超过账号服务的 32 份上限，所以 ../start/start-core.js 把它们合成这一份（saveRead），到了别的设备再拆回去（loadRead）。
+    // 列在这里的页面打开时已经把读过的章读进了内存，别的设备有新进度时要提示刷新；“我的学习”自己会重画，不用提示。
+    { key: 'molastria-read', pages: ['/start/', '/chemistry/', '/macro/', '/optics/', '/quasiparticles/', '/group-theory/', '/md/', '/catalysts/', '/dft/', '/reaction/', '/em/', '/tensor/', '/photochem/', '/nequip/', '/chem-ml/', '/world-models/', '/protein-design/', '/neural-wavefunctions/', '/chirality/', '/ai-math/'], zh: '各栏目读过的章和上次读到哪', en: 'Chapters you have read and where you stopped' },
+    { key: 'molastria-start', pages: ['/start/'], zh: '学习路线走到哪一步', en: 'Learning routes: the steps you have done' }
   ];
   const KEY_NAMES = KEYS.map((k) => k.key);
   const KEY_RE = /^[a-z0-9-]{1,48}$/; // 账号服务也按这个检查

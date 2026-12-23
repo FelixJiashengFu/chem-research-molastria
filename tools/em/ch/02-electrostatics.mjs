@@ -24,7 +24,7 @@ export default {
     [['平均值性质', 'The mean-value property'], ['拉普拉斯方程的解等于周围球面的平均，所以没有内部极值（Earnshaw 定理）。', 'Solutions of Laplace’s equation equal their average over a surrounding sphere, so they have no interior extrema (Earnshaw’s theorem).'], 'proved'],
     [['镜像法', 'Method of images'], ['平面和球形导体、介电界面都可以用假想电荷精确求解。', 'Planar and spherical conductors and dielectric interfaces can be solved exactly with imaginary charges.'], 'proved'],
     [['松弛法', 'Relaxation'], ['Jacobi 和 Gauss–Seidel 要 ~n² 遍，SOR ~n 遍；实用程序用多重网格或快速 Fourier 变换。', 'Jacobi and Gauss–Seidel need ~n² sweeps, SOR ~n; production codes use multigrid or fast Fourier transforms.'], 'proved'],
-    [['Debye 屏蔽', 'Debye screening'], ['线性化的泊松–玻尔兹曼方程给出 e^{−κr}/r；高浓度、多价离子时会失效。', 'The linearised Poisson–Boltzmann equation gives e^{−κr}/r; it fails at high concentration and for multivalent ions.'], 'approx'],
+    [['Debye 屏蔽', 'Debye screening'], ['线性化的泊松–玻尔兹曼方程给出 $e^{-\\kappa r}/r$；高浓度、多价离子时会失效。', 'The linearised Poisson–Boltzmann equation gives $e^{-\\kappa r}/r$; it fails at high concentration and for multivalent ions.'], 'approx'],
   ],
   math: [
     [r`\nabla^2\phi = -\frac{\rho}{\varepsilon_0},\qquad \phi(\mathbf r) = \frac{1}{4\pi\varepsilon_0}\int\frac{\rho(\mathbf r')}{|\mathbf r - \mathbf r'|}\,d^3r'`, ['泊松方程和它的格林函数解。', 'Poisson’s equation and its Green’s-function solution.']],

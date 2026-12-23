@@ -507,17 +507,20 @@
         ${videos.some((x) => x.algos.includes(a.id)) ? `<div><h4>${L('视频', 'Videos')}</h4><ul class="fm-cards">${videos.filter((x) => x.algos.includes(a.id)).slice(0, 3).map(videoCard).join('')}</ul></div>` : ''}</div>
     </article>`).join('');
   const side = $('#qa-side');
+  // 窄屏上列表叠在正文上面：滚到打开的那一章，不然看不出换了。点开一章算一步，后退能回来
+  const stacked = matchMedia('(max-width: 980px)'), spot = (id) => (stacked.matches ? $(`#a-${id}`) : $('#qa-algos'));
+  const step = (id) => { if (location.hash !== `#a-${id}`) history.pushState(null, '', `#a-${id}`); };
   const selectAlgo = (id, { scroll = false } = {}) => {
     if (!A[id]) return false;
     for (const p of document.querySelectorAll('#qa-panels .fm-panel')) p.hidden = p.id !== `a-${id}`;
     for (const b of side.querySelectorAll('.fm-side-b')) b.setAttribute('aria-current', String(b.dataset.sub === id));
-    if (scroll) $('#qa-algos').scrollIntoView({ behavior: smooth(), block: 'start' });
+    if (scroll) spot(id).scrollIntoView({ behavior: smooth(), block: 'start' });
     return true;
   };
-  side.addEventListener('click', (e) => { const b = e.target.closest('.fm-side-b'); if (!b) return; selectAlgo(b.dataset.sub); history.replaceState(null, '', `#a-${b.dataset.sub}`); });
+  side.addEventListener('click', (e) => { const b = e.target.closest('.fm-side-b'); if (!b) return; selectAlgo(b.dataset.sub, { scroll: stacked.matches }); step(b.dataset.sub); });
   document.addEventListener('click', (e) => {
     const a = e.target.closest('a[data-open]');
-    if (a) { e.preventDefault(); selectAlgo(a.dataset.open, { scroll: true }); history.replaceState(null, '', `#a-${a.dataset.open}`); return; }
+    if (a) { e.preventDefault(); selectAlgo(a.dataset.open, { scroll: true }); step(a.dataset.open); return; }
     const d = e.target.closest('a[data-demo]');
     if (d) { e.preventDefault(); if (d.dataset.preset) { loadPreset(d.dataset.preset); saveCirc(); drawCircuit(); } $(`#demo-${d.dataset.demo}`).scrollIntoView({ behavior: smooth(), block: 'start' }); return; }
     const r = e.target.closest('a[data-ref]');
@@ -557,7 +560,7 @@
 
   // ── 资源估算 ──────────────────────────────────────────────────────────
   $('#qa-resources-h').innerHTML = L('化学资源估算：要多少比特、多少天', 'Chemistry resource estimates: how many qubits, how many days');
-  $('#qa-resources-note').innerHTML = L('表里的数字都摘自原文摘要或结论。“物理比特、天数”取决于硬件假设（错误率、表面码周期），逻辑比特怎样换算成物理比特见量子计算机展馆的纠错部分。最后两行是 RSA，作为同一套估算方法的参照。', 'Every number here is taken from the paper’s abstract or conclusions. Physical qubits and days depend on hardware assumptions (error rate, surface-code cycle); for how logical qubits translate into physical ones, see the error-correction part of the Quantum Computers pavilion. The last two rows are RSA, as a reference for the same estimation methods.')
+  $('#qa-resources-note').innerHTML = L('表里的数字都摘自原文（摘要、正文、图或表格）。“物理比特、天数”取决于硬件假设（错误率、表面码周期），逻辑比特怎样换算成物理比特见量子计算机展馆的纠错部分。最后四行是 RSA，作为同一套估算方法的参照。', 'Every number here is taken from the paper itself (abstract, text, figures or tables). Physical qubits and days depend on hardware assumptions (error rate, surface-code cycle); for how logical qubits translate into physical ones, see the error-correction part of the Quantum Computers pavilion. The last four rows are RSA, as a reference for the same estimation methods.')
     + ` <a href="../computing/index.html#qc-qec">${L('量子计算机 · 纠错', 'Quantum Computers · error correction')}</a>`;
   $('#qa-est-table').innerHTML = `<thead><tr>${[['体系', 'System'], ['方法', 'Method'], ['结果', 'Result'], ['硬件假设', 'Hardware assumptions'], ['文献', 'Paper']].map(([z, e]) => `<th scope="col">${L(z, e)}</th>`).join('')}</tr></thead>
     <tbody>${D.estimates.map((x) => `<tr><td>${R(x.target)}</td><td>${R(x.method)}</td><td>${R(x.result)}</td><td>${R(x.assume)}</td><td>${cite(x.refs)}</td></tr>`).join('')}</tbody>`;
@@ -671,8 +674,9 @@
   matchMedia('(prefers-color-scheme: dark)').addEventListener?.('change', later);
   const fromHash = () => {
     const h = location.hash.slice(1);
-    if (h.startsWith('a-') && selectAlgo(h.slice(2))) setTimeout(() => $('#qa-algos').scrollIntoView({ block: 'start' }), 60);
+    if (h.startsWith('a-') && selectAlgo(h.slice(2))) setTimeout(() => spot(h.slice(2)).scrollIntoView({ block: 'start' }), 60);
     else if (h.startsWith('ref-')) setTimeout(() => showRef(h.slice(4)), 60);
+    else if (!h) selectAlgo(D.algos[0].id);
   };
   window.addEventListener('hashchange', fromHash);
   selectAlgo(D.algos[0].id);

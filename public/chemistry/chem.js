@@ -54,7 +54,12 @@
     document.querySelector(`.chm-ch[data-open="${id}"]`)?.classList.add('is-seen');
     progress();
   };
-  const progress = () => { const el = $('#chm-progress'); if (el) el.textContent = L(`已读 ${seen.length} / ${order.length} 章`, `${seen.length} of ${order.length} chapters read`); };
+  const progress = () => {
+      const el = $('#chm-progress');
+      if (!el) return;
+      const at = order.indexOf(mine().last), left = [...order.slice(at + 1), ...order].find((id) => !seen.includes(id)), go = seen.length && left ? chById[left] : null;
+      el.innerHTML = `<span class="chm-meter" aria-hidden="true"><i style="width:${(100 * seen.length / order.length).toFixed(1)}%"></i></span><span>${L(`已读 ${seen.length} / ${order.length} 章`, `${seen.length} of ${order.length} chapters read`)}</span>${go ? `<a href="#c-${left}" data-open="${left}">${L('接着读', 'Continue')} ${go.n} · ${esc(tx(go.title))}</a>` : ''}`;
+    };
 
   // ── 首屏 ────────────────────────────────────────────────────────────────
   const soon = new Set(S.soon || []), OPEN = SUB.filter((s) => s === me || !soon.has(s.id));
@@ -114,7 +119,12 @@
   function plot(cv, o) {
     const { ctx, w, h } = fit(cv), c = css();
     let [x0, x1] = o.x, [y0, y1] = o.y;
-    const noY = o.yt && !o.yt.length, pad = { l: noY ? 14 : 50, r: 12, t: 26, b: o.xl ? 36 : 22 }, W = w - pad.l - pad.r, Hh = h - pad.t - pad.b;
+    // 图例放不下一行时折到第二行，图往下让出位置（窄屏和英文里图例更长）
+    const noY = o.yt && !o.yt.length, labs = (o.series || []).filter((q) => q.label);
+    ctx.font = font(11);
+    let rows = labs.length ? 1 : 0;
+    for (let i = 0, lx = noY ? 14 : 50; i < labs.length; i++) { const wd = 26 + ctx.measureText(labs[i].label).width; if (lx + wd > w - 4 && i) { rows++; lx = noY ? 14 : 50; } lx += wd + 8; }
+    const pad = { l: noY ? 14 : 50, r: 12, t: 26 + 15 * Math.max(0, rows - 1), b: o.xl ? 36 : 22 }, W = w - pad.l - pad.r, Hh = h - pad.t - pad.b;
     if (o.eq) { const sx = (x1 - x0) / W, sy = (y1 - y0) / Hh; if (sx > sy) { const m = (y0 + y1) / 2, half = (sx * Hh) / 2; y0 = m - half; y1 = m + half; } else { const m = (x0 + x1) / 2, half = (sy * W) / 2; x0 = m - half; x1 = m + half; } }
     const tX = o.logx ? (v) => Math.log10(v) : (v) => v, tY = o.logy ? (v) => Math.log10(v) : (v) => v;
     const X = (v) => pad.l + ((tX(v) - x0) / (x1 - x0)) * W, Y = (v) => pad.t + Hh - ((tY(v) - y0) / (y1 - y0)) * Hh;
@@ -160,7 +170,7 @@
     ctx.font = font(11);
     for (const s of (o.series || []).filter((q) => q.label)) {
       const wd = 26 + ctx.measureText(s.label).width;
-      if (lx + wd > w - 4 && lx > pad.l) break;
+      if (lx + wd > w - 4 && lx > pad.l) { lx = pad.l; ly += 15; }
       if (s.dots && !s.line) { ctx.fillStyle = s.color; ctx.beginPath(); ctx.arc(lx + 8, ly - 4, 3.5, 0, 2 * Math.PI); ctx.fill(); } else if (s.bars) { ctx.fillStyle = s.color; ctx.fillRect(lx + 2, ly - 9, 12, 9); } else { ctx.strokeStyle = s.color; ctx.lineWidth = 2.2; ctx.setLineDash(s.dash || []); ctx.beginPath(); ctx.moveTo(lx, ly - 4); ctx.lineTo(lx + 16, ly - 4); ctx.stroke(); ctx.setLineDash([]); }
       ctx.fillStyle = c.ink; ctx.textAlign = 'left'; ctx.fillText(s.label, lx + 20, ly);
       lx += wd + 8;
@@ -209,6 +219,7 @@
   const K = { M, en, L, tx, esc, fmt, fix, pct, plot, levels, fit, arrow, css, font, ticks, lin, sup, box, flow, table, D };
   for (const reg of window.MOLASTRIA_CHEM_DEMOS || []) reg(K, DEMOS);
   let live = [];
+  const mountAll = window.MOLASTRIA_READER?.demos || ((list, mount) => list.map(mount)); // 快滚到跟前才开始算（../shared-reader.js）
 
   function demoHTML(id, n) {
     const d = DEMOS[id];
@@ -297,15 +308,19 @@
       pane.querySelector('#chm-topic-h')?.focus({ preventScroll: true });
     }
     selEl.value = id;
-    live = [...pane.querySelectorAll('.chm-demo')].map(mountDemo);
-    if (push) history.replaceState(null, '', `#c-${id}`);
-    if (!auto) markSeen(id);
+    live = mountAll([...pane.querySelectorAll('.chm-demo')], mountDemo);
+    if (push && location.hash !== `#c-${id}`) history[scroll ? 'pushState' : 'replaceState'](null, '', `#c-${id}`);
+    if (auto) {
+      // 打开页面时自动显示的这一章：读到结尾（看到“下一章”）才算读过
+      const end = pane.querySelector('.chm-pager');
+      if (end && 'IntersectionObserver' in window) new IntersectionObserver((es, o) => { if (es.some((e) => e.isIntersecting)) { o.disconnect(); if (current === id) markSeen(id); } }).observe(end);
+    } else { save((m) => { m.last = id; m.at = Date.now(); }); if (seen.includes(id)) progress(); else markSeen(id); }
     if (scroll) $('#chm-reader').scrollIntoView({ behavior: reduced() ? 'auto' : 'smooth', block: 'start' });
     return true;
   }
-  selEl.addEventListener('change', () => open(selEl.value));
-  $('#chm-prev').addEventListener('click', () => { const i = order.indexOf(current); if (i > 0) open(order[i - 1]); });
-  $('#chm-next').addEventListener('click', () => { const i = order.indexOf(current); if (i < order.length - 1) open(order[i + 1]); });
+  selEl.addEventListener('change', () => open(selEl.value, { scroll: true }));
+  $('#chm-prev').addEventListener('click', () => { const i = order.indexOf(current); if (i > 0) open(order[i - 1], { scroll: true }); });
+  $('#chm-next').addEventListener('click', () => { const i = order.indexOf(current); if (i < order.length - 1) { markSeen(current); open(order[i + 1], { scroll: true }); } });
   $('#chm-prev').setAttribute('aria-label', L('上一章', 'Previous chapter'));
   $('#chm-next').setAttribute('aria-label', L('下一章', 'Next chapter'));
   document.addEventListener('click', (e) => {
@@ -387,9 +402,12 @@
     if (m && chById[m[1]]) { open(m[1], { push: false }); setTimeout(() => $('#chm-reader').scrollIntoView({ block: 'start' }), 80); return; }
     const r = location.hash.match(/^#ref-([\w-]+)$/);
     if (r) setTimeout(() => showRef(r[1]), 80);
+    else if (!location.hash && current && current !== first) open(first, { push: false, auto: true });
   }
+  const last = mine().last, first = chById[last] && seen.length < order.length ? last : order[0];
+  window.MOLASTRIA_READER?.book({ quiz: D.quiz, right, text: chById }); // 章末的题和阅读时间
   window.addEventListener('hashchange', route);
   route();
-  if (!current) open(order[0], { push: false, auto: true });
+  if (!current) open(first, { push: false, auto: true });
   window.MOLASTRIA_CHEM_READY = true;
 })();

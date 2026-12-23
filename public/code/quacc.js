@@ -218,4 +218,6 @@
   refresh();
   // e2e and debugging: what the tab shows now
   window.MolAstriaQuaccTab = { state, show, get last() { return last; } };
+  // 词典比第一次画得晚时，画过的说明再按英文画一遍
+  document.addEventListener('chemhub:i18n', render, { once: true });
 })();

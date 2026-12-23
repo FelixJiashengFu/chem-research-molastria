@@ -1,0 +1,107 @@
+/* 从这里开始：四个入口、接着上次、路线列表。只用 shared-nav.css 的颜色与字体变量，深浅两种主题都生效。 */
+*{box-sizing:border-box}
+body{margin:0;background:var(--paper);color:var(--ink);font:15px/1.75 var(--font-sans)}
+[hidden]{display:none!important}
+#start{max-width:980px;margin:0 auto;padding:0 20px 80px}
+:where(#start) a{color:inherit}
+#start :is(a,button):focus-visible{outline:3px solid var(--focus-ring);outline-offset:2px}
+.sr-only{position:absolute;width:1px;height:1px;overflow:hidden;clip-path:inset(50%);white-space:nowrap}
+
+/* 开头：一个问题，四个答案 */
+.sh-mast{padding:52px 0 8px}
+.sh-eyebrow{margin:0 0 12px;font-size:11px;font-weight:700;letter-spacing:3px;color:var(--muted)}
+.sh-mast h1{margin:0;font:600 clamp(30px,5vw,46px)/1.2 var(--font-serif);letter-spacing:.03em}
+:root[lang=en] .sh-mast h1{letter-spacing:0;font-family:var(--font-num);font-weight:500}
+.sh-lead{max-width:40em;margin:16px 0 0;color:var(--ink-2);font-size:16px;line-height:1.9}
+.sh-doors{display:grid;grid-template-columns:repeat(4,minmax(0,1fr));gap:12px;margin-top:28px}
+.sh-doors a{display:flex;flex-direction:column;gap:4px;padding:16px 18px 18px;border:1px solid var(--line);border-radius:16px;background:var(--surface);box-shadow:var(--shadow);text-decoration:none;transition:border-color .16s,transform .16s}
+.sh-doors b{font-size:17px;line-height:1.35}
+.sh-doors span{font-size:13px;line-height:1.55;color:var(--muted)}
+.sh-doors a:first-child{background:var(--accent);border-color:var(--accent);color:var(--accent-ink)}
+.sh-doors a:first-child span{color:inherit}
+@media (hover:hover){.sh-doors a:hover{border-color:var(--gold);transform:translateY(-2px)}}
+
+/* 接着上次 */
+.sh-resume{display:flex;flex-wrap:wrap;align-items:center;justify-content:space-between;gap:14px 24px;margin-top:22px;padding:18px 20px;border:1px solid color-mix(in srgb,var(--gold) 50%,var(--line));border-radius:16px;background:linear-gradient(145deg,color-mix(in srgb,var(--gold-soft) 85%,var(--surface)),var(--surface) 70%)}
+.sh-resume>div{min-width:0;flex:1 1 260px}
+.sh-resume .sh-eyebrow{margin-bottom:4px;color:var(--gold-ink)}
+.sh-resume h2{margin:0;font:600 20px/1.4 var(--font-sans)}
+.sh-resume p:last-child{margin:4px 0 0;font-size:14px;color:var(--ink-2)}
+.sh-go{display:grid;grid-template-columns:minmax(0,1fr) auto;align-items:center;column-gap:14px;flex:0 1 380px;min-height:52px;padding:10px 16px;border-radius:12px;background:var(--accent);color:var(--accent-ink)!important;text-decoration:none}
+.sh-go small{grid-column:1;font-size:12px}
+.sh-go b{grid-column:1;font-size:15px;line-height:1.45;overflow-wrap:anywhere}
+.sh-go i{grid-column:2;grid-row:1/3}
+@media (hover:hover){.sh-go:hover{background:var(--accent-hover)}}
+
+/* 路线 */
+.sh-paths{margin-top:36px;scroll-margin-top:84px}
+.sh-paths:focus{outline:none}
+.sh-bar{display:flex;flex-wrap:wrap;align-items:center;justify-content:space-between;gap:10px 20px}
+.sh-bar h2,.sh-more h2{margin:0;font:600 24px/1.3 var(--font-serif)}
+:root[lang=en] :is(.sh-bar,.sh-more) h2{font-family:var(--font-num);font-weight:500}
+.sh-filter{display:flex;flex-wrap:wrap;gap:6px}
+.sh-filter button{min-height:36px;padding:6px 14px;border:1px solid var(--control-border);border-radius:999px;background:var(--surface);color:var(--ink);font:500 14px/1.4 var(--font-sans);cursor:pointer}
+.sh-filter button[aria-pressed=true]{background:var(--accent);border-color:var(--accent);color:var(--accent-ink)}
+.sh-group-h{margin:24px 0 10px;font:600 13px/1.4 var(--font-sans);letter-spacing:2px;color:var(--muted)}
+:root[lang=en] .sh-group-h{letter-spacing:.6px}
+.sh-path{margin-top:10px;border:1px solid var(--line);border-radius:16px;background:var(--surface);scroll-margin-top:84px;transition:border-color .16s}
+.sh-path.is-open{border-color:var(--line-strong);box-shadow:var(--shadow)}
+.sh-path h4{margin:0;font:inherit}
+.sh-head{display:grid;grid-template-columns:52px minmax(0,1fr) auto 36px;align-items:center;gap:16px;width:100%;padding:14px 18px;border:0;border-radius:16px;background:none;color:inherit;font:inherit;text-align:start;cursor:pointer}
+@media (hover:hover){.sh-path:not(.is-open):hover{border-color:var(--gold)}}
+.sh-glyph{display:grid;place-items:center;width:52px;height:52px;border-radius:14px;background:var(--accent-soft);color:var(--accent-text);font:italic 500 23px/1 var(--font-num)}
+.sh-title{display:flex;flex-direction:column;gap:2px;min-width:0}
+.sh-title b{font-size:17px;line-height:1.45;font-weight:600}
+.sh-title small{font-size:13.5px;line-height:1.55;color:var(--muted)}
+.sh-side{display:flex;flex-direction:column;align-items:flex-end;gap:1px;font-size:13px;line-height:1.5;color:var(--muted);white-space:nowrap;font-variant-numeric:tabular-nums}
+.sh-time{font-weight:600;color:var(--ink-2)}
+.sh-ring circle{fill:none;stroke:var(--line);stroke-width:4}
+.sh-ring .on{stroke:var(--accent-2);stroke-linecap:round}
+.is-finished .sh-ring .on{stroke:var(--gold)}
+.sh-body{padding:0 18px 16px 86px}
+.sh-get{margin:0 0 10px;font-size:14.5px;line-height:1.7;color:var(--ink-2)}
+.sh-get b{margin-inline-end:.6em;color:var(--gold-ink)}
+
+/* 步骤：左边一条线串起来的圆圈 */
+.sh-steps{margin:0;padding:0;list-style:none}
+.sh-step{position:relative;display:grid;grid-template-columns:36px minmax(0,1fr);gap:12px;padding:4px 0}
+.sh-step:not(:last-child)::before{content:"";position:absolute;left:17px;top:42px;bottom:-6px;width:2px;background:var(--line)}
+.sh-step.is-done:not(:last-child)::before{background:var(--accent-2)}
+.sh-tick{position:relative;z-index:1;display:grid;place-items:center;width:36px;height:36px;margin-top:6px;border:2px solid var(--control-border);border-radius:50%;background:var(--surface);color:var(--ink-2);font:600 14px/1 var(--font-num);cursor:pointer}
+.is-done .sh-tick{border-color:var(--accent);background:var(--accent);color:var(--accent-ink);font-family:var(--font-sans)}
+.is-next .sh-tick{border-color:var(--gold);color:var(--gold-ink)}
+.sh-step>a{display:block;padding:8px 12px 10px;border-radius:12px;text-decoration:none}
+.is-next>a{background:var(--gold-soft)}
+@media (hover:hover){.sh-step>a:hover{background:var(--surface-2)}.sh-step>a:hover b{text-decoration:underline;text-underline-offset:3px}}
+.sh-step-h{display:flex;flex-wrap:wrap;align-items:center;gap:4px 8px}
+.sh-step-h b{font-size:15.5px;line-height:1.5;font-weight:600;overflow-wrap:anywhere}
+.sh-kind,.sh-next{padding:1px 8px;border-radius:999px;border:1px solid var(--line-strong);font-size:12px;line-height:1.6;color:var(--ink-2)}
+.sh-kind[data-k=tool]{border-color:transparent;background:var(--accent-soft);color:var(--accent-text)}
+.sh-next{border-color:transparent;background:var(--gold-ink);color:var(--surface);font-weight:600}
+.sh-why{display:block;margin-top:2px;font-size:14.5px;line-height:1.65;color:var(--ink-2)}
+.sh-meta{display:block;font-size:12.5px;line-height:1.6;color:var(--muted)}
+
+/* 结尾 */
+.sh-more{margin-top:44px;padding-top:24px;border-top:1px solid var(--line)}
+.sh-more ul{display:grid;grid-template-columns:repeat(3,minmax(0,1fr));gap:12px;margin:14px 0 0;padding:0;list-style:none}
+.sh-more li{display:flex;flex-direction:column;align-items:flex-start;gap:2px;font-size:13.5px;line-height:1.6;color:var(--muted)}
+.sh-more li a,.sh-link{padding:2px 0;border:0;background:none;color:var(--accent-text)!important;font:600 15.5px/1.6 var(--font-sans);text-align:start;text-decoration:underline;text-underline-offset:4px;text-decoration-thickness:1px;cursor:pointer}
+
+@media (max-width:860px){.sh-doors{grid-template-columns:repeat(2,minmax(0,1fr))}.sh-more ul{grid-template-columns:minmax(0,1fr)}}
+@media (max-width:640px){
+  #start{padding:0 14px 72px}
+  .sh-mast{padding-top:30px}
+  .sh-lead{font-size:15.5px;line-height:1.8}
+  .sh-doors{gap:10px;margin-top:20px}
+  .sh-doors a{padding:13px 14px 15px}
+  .sh-doors b{font-size:16px}
+  .sh-go{flex:1 1 100%}
+  .sh-head{grid-template-columns:42px minmax(0,1fr) 36px;gap:12px;padding:13px 14px}
+  .sh-glyph{width:42px;height:42px;border-radius:12px;font-size:19px}
+  .sh-side{grid-column:2;grid-row:2;flex-direction:row;gap:10px;align-items:baseline}
+  .sh-ring{grid-column:3;grid-row:1/3}
+  .sh-body{padding:0 10px 12px 12px}
+  .sh-get{padding-inline:4px}
+  .sh-step{gap:6px}
+}
+@media (prefers-reduced-motion:reduce){#start *{transition:none!important}}

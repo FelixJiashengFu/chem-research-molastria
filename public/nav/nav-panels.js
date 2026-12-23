@@ -6,6 +6,12 @@
 
   // Primary keywords represent a section's core destination; secondary keywords represent related/incidental mentions.
   const KEYWORDS = {
+    start: 'start here beginner getting started learning path route where to begin 从哪里开始 从哪开始 新手 入门 初学 零基础 学习路线 路线',
+    glossary: 'glossary term terms definition dictionary acronym abbreviation meaning what is 名词 术语 解释 缩写 是什么意思 词典 定义',
+    molecule: 'molecule compound name smiles cas inchi formula structure draw 分子 化合物 名字 结构式 画分子 画结构 分子式 aspirin 阿司匹林 caffeine 咖啡因',
+    clinic: 'clinic error troubleshooting not converged convergence scf failed crash imaginary frequency 报错 错误 不收敛 收敛 虚频 失败 诊断 怎么办 崩溃',
+    nwf: 'neural network wavefunction quantum monte carlo vmc ferminet paulinet psiformer orbformer neural quantum state nqs rbm stochastic reconfiguration natural gradient jastrow cusp node 神经网络波函数 量子蒙特卡洛 变分蒙特卡洛 局域能量 尖点 节面 自然梯度',
+    chiral: 'chirality chiral asymmetric catalysis enantiomer enantiomeric excess ee nobel 2026 kagan soai nonlinear effect kinetic resolution autocatalysis frank viedma homochirality 手性 不对称催化 对映体 对映体过量 诺贝尔奖 非线性效应 动力学拆分 自催化 拆分',
     search: 'search 搜索 home 首页 收藏',
     atlas: 'database catalogue 目录',
     openchemindex: 'openchemindex software 开源软件 化学工具 GitHub GitLab CRAN NMRbox',
@@ -46,7 +52,7 @@
     dance: 'particle/dance particle-rust dance hive zao deepmd cyclohexane 环己烷 神经网络势 v0.14.0 rust wasm md 粒子 力场 分子动力学 轨迹 构象 石墨烯 graphene',
     particles: 'particle hive webgpu gpu simulation 粒子 模拟 力场 lennard jones morse tersoff verlet dbscan',
     vision: 'vision 愿景 essay manhattan 曼哈顿 roadmap 路线图 future',
-    openmodels: 'meta uma omol25 deepmind alphafold microsoft mattergen nvidia 深势 字节 书生 intern sage 上海人工智能实验室 商汤 sensetime sensenova loop open models',
+    openmodels: 'meta uma omol25 deepmind alphafold microsoft mattergen nvidia 深势 mace 剑桥 cambridge 字节 腾讯 tencent 书生 intern sage 上海人工智能实验室 商汤 sensetime sensenova loop open models',
     industry: { primary: 'company companies industry 企业 公司 产业 startup 初创', secondary: 'meta merck emd lg cura schrodinger 薛定谔 orca gaussian xanadu periodic lila cuspai orbital 晶泰 深势 battery 电池 semiconductor 半导体' },
     scimodels: 'llm language model price 价格',
     aimath: 'ai math 数学 transformer attention 注意力 diffusion 扩散 flow matching 流匹配 score sde 强化学习 rl ppo grpo dpo lora muon adam fisher kl vae 最优传输 sinkhorn 双下降 保形 conformal 因果 等变 神经算子',
@@ -69,6 +75,11 @@
 
   // Per-sub-page keywords and concise bilingual descriptions for direct Ctrl+K indexing.
   const SUB_META = {
+    'qchem/index.html#lab': {
+      primary: 'calculator hf b3lyp hartree-fock pyscf 计算器 算能量 分子能量 几何优化 在线计算 不用安装 单点能 geometry optimization optimisation energy',
+      dz: '在浏览器里用 HF 和 B3LYP 算小分子：能量、优化、红外和轨道，不用安装',
+      de: 'HF and B3LYP for small molecules in the browser: energy, optimisation, IR and orbitals, nothing to install',
+    },
     'workbench/index.html#materials': {
       primary: 'materials chgnet mace-mp crystal cif poscar mlip relax relaxation 晶体 弛豫 机器学习势 材料 计算材料',
       secondary: 'cell lattice structure 晶胞 晶格 结构',
@@ -99,6 +110,15 @@
 
   // Utility destinations indexed in Ctrl+K search without altering the five academic GROUPS.
   const UTILITY_ITEMS = [
+    {
+      id: 'updates',
+      path: 'index.html?updates=1',
+      zh: '最近更新',
+      en: 'What’s New',
+      dz: '新栏目和大功能，最新的在最前面',
+      de: 'New sections and features, newest first',
+      keywords: 'updates changelog release new features what is new whats new 更新 最近更新 新功能 新增 更新记录 新栏目',
+    },
     {
       id: 'account',
       path: 'pro/account.html',
@@ -158,7 +178,7 @@
       + `<button type="button" class="cr-pin-t" data-pin="${x.id}" aria-pressed="false" aria-label="${L(`固定“${x.zh}”到顶栏`, `Pin ${x.en} to the header`)}" title="${L('固定到顶栏', 'Pin to the header')}">${pinIcon}</button>`
       + (x.subs.length ? `<div class="cr-subs">${x.subs.map(([zh, e, p]) => `<a href="${link(p)}" data-sub="${x.id}">${en ? e : zh}</a>`).join('')}</div>` : '') + '</div>';
 
-    mega.innerHTML = `<div class="cr-mega-head"><label class="cr-find">${lens}<span class="cr-sr">${L('搜索栏目', 'Search sections')}</span><input type="text" role="searchbox" inputmode="search" placeholder="${L('搜索栏目，比如“量子”“AlphaFold”“Python”', 'Search sections, e.g. “quantum”, “AlphaFold”, “Python”')}" autocomplete="off" spellcheck="false" enterkeyhint="go"></label><kbd class="cr-kbd">${/Mac|iPhone|iPad/.test(navigator.platform) ? '⌘' : 'Ctrl'} K</kbd><button type="button" class="cr-mega-x" aria-label="${L('关闭', 'Close')}">×</button></div>`
+    mega.innerHTML = `<div class="cr-mega-head"><label class="cr-find">${lens}<span class="cr-sr">${L('搜索栏目、章节、演示和工具', 'Search sections, chapters, demos and tools')}</span><input type="text" role="searchbox" inputmode="search" placeholder="${L('搜全站，比如“隧穿”“红外光谱怎么看”“SCF 不收敛”', 'Search everything, e.g. “tunnelling”, “read an IR spectrum”')}" autocomplete="off" spellcheck="false" enterkeyhint="go"></label><kbd class="cr-kbd">${/Mac|iPhone|iPad/.test(navigator.platform) ? '⌘' : 'Ctrl'} K</kbd><button type="button" class="cr-mega-x" aria-label="${L('关闭', 'Close')}">×</button></div>`
       + `<div class="cr-mega-pins" hidden><b>${L('常用', 'Pinned')}</b><span></span><button type="button" class="cr-pins-edit">${L('整理', 'Arrange')}</button></div>`
       + `<div class="cr-mega-body"><div class="cr-rail-wrap"><div class="cr-rail" role="tablist" aria-orientation="vertical" aria-label="${L('分组', 'Groups')}">${GROUPS.map((g) => `<button type="button" role="tab" id="cr-tab-${g.id}" data-rail="${g.id}" aria-selected="false" aria-controls="cr-panel-${g.id}" tabindex="-1"><i class="cr-glyph">${GLYPH[g.id]}</i><span><b>${en ? g.en : g.zh}</b><small>${L(...g.hint)}</small></span></button>`).join('')}</div></div>`
       + `<div class="cr-sections"><p class="cr-mega-status sr-only" role="status" aria-live="polite" aria-atomic="true"></p><p class="cr-none" hidden>${L('没有找到匹配的栏目，可直接搜索全站资源', 'No matching sections found — search site resources directly')}</p><div class="cr-ranked" hidden></div>${GROUPS.map((g) => `<section class="cr-sec" id="cr-panel-${g.id}" data-group="${g.id}" role="tabpanel" aria-labelledby="cr-tab-${g.id}"><h3 id="cr-sec-h-${g.id}"><i class="cr-glyph">${GLYPH[g.id]}</i>${en ? g.en : g.zh}<small>${L(...g.hint)}</small></h3><div class="cr-cells">${ITEMS.filter((x) => x.group === g.id).map(cell).join('')}</div></section>`).join('')}</div></div>`
@@ -166,7 +186,14 @@
 
     const findIn = mega.querySelector('.cr-find input');
     const rankedBox = mega.querySelector('.cr-ranked');
-    const megaStatus = mega.querySelector('.cr-mega-status');
+    // 念给读屏软件听的那一行：停下来 0.4 秒再写进页面，不然每打一个字念一遍。别处读它时读到的是最新的
+    const megaStatus = ((el) => {
+      let say = '', wait = 0;
+      return el && {
+        get textContent() { return say; },
+        set textContent(v) { say = v; clearTimeout(wait); wait = setTimeout(() => { el.textContent = say; }, 400); },
+      };
+    })(mega.querySelector('.cr-mega-status'));
 
     // ── Current-group pet marker inside the mega-menu
     const PET_KINDS = { budi: ['苞苞', 'Budi'], 'budi-plain': ['苞苞', 'Budi'], 'budi-midnight': ['苞苞', 'Budi'], 'budi-rose': ['苞苞', 'Budi'], astra: ['星环', 'Astra'] };
@@ -550,12 +577,91 @@
         compact: false,
       })}</div>`;
     };
+    // ── Inside the sections: chapters, demos, methods, stories and tools (search/site-search.js + the generated index).
+    // Loaded on the first typed character; the section matches above never wait for it.
+    let deep = null, deepPromise = null, deepQ = '', pages = null;
+    let turn = 0, molecule = ''; // turn：第几次输入，晚到的回答只认最后一次；molecule：输入的是哪个分子（askMolecule）
+    const moleculeText = () => molecule && `${L('分子', 'Molecule')}${en ? ': ' : '：'}${molecule}`;
+    const loadDeep = () => {
+      deepPromise ||= Promise.all([
+        window.MOLASTRIA_SITE_SEARCH || addScript('search/site-search.js'),
+        window.MOLASTRIA_SITE_INDEX || addScript(`search/site-index-${en ? 'en' : 'zh'}.js`),
+        window.MolAstriaTerms || addScript('search-terms.js'),
+        window.MOLASTRIA_PEAKS || addScript('spectra/sp-peaks.js').catch(() => {}), // 写一个峰位（1715）给候选基团；没载到就少这一条
+      ]).then(() => { deep = window.MOLASTRIA_SITE_SEARCH.prepare(window.MOLASTRIA_SITE_INDEX); return deep; }).catch((e) => { deepPromise = null; throw e; });
+      return deepPromise;
+    };
+    const deepRow = (r, isTop) => `<div class="cr-cell cr-rank-cell cr-deep-cell"><a class="cr-item${isTop ? ' cr-hit' : ''}" href="${esc(link(r.href))}" data-deep="${r.kind}"${isCurrentSub(r.href) ? ' aria-current="page"' : ''}><span class="cr-kind-tag" data-k="${r.kind}">${esc(r.kindName)}</span><span class="cr-rank-main"><span class="cr-item-t"><span class="cr-rank-name">${esc(r.title)}</span><span class="cr-parent-tag">${esc(r.sectionName)}</span></span>${r.why || r.sum ? `<span class="cr-item-d">${r.why ? `<b>${esc(r.why)}</b>${r.sum ? ' · ' : ''}` : ''}${esc(r.sum)}</span>` : ''}</span><kbd class="cr-enter-hint" aria-hidden="true">Enter ↵</kbd></a></div>`;
+    /** Fill the slot under the section matches. sectionHits: how many sections matched, so the first deep row can take the Enter key when none did.
+        question：什么都没找到的一整句问话（“激子和极化子有什么不同”），拆成认得的词再找。栏目不算在内：问的几样东西常常只有一个栏目名下全都有，
+        留着它就等于找到了，下面却一章也列不出来。 */
+    function paintDeep(rawQ, sectionHits, question = false) {
+      const slot = rankedBox.querySelector('.cr-deep');
+      if (!slot || !deep) return;
+      const S = window.MOLASTRIA_SITE_SEARCH, o = { lang: en ? 'en' : 'zh', terms: window.MolAstriaTerms };
+      const kinds = Object.keys(S.KIND).filter((k) => k !== 'section');
+      if (question) pages ||= { ...deep, items: deep.items.filter((x) => x.kind !== 'section') };
+      const list = S.search(question ? pages : deep, rawQ, { ...o, kinds, limit: 8, loose: question });
+      const guess = list.length || sectionHits || molecule ? '' : S.suggest(deep, rawQ, o);
+      slot.hidden = !list.length && !guess;
+      if (guess) {
+        slot.innerHTML = `<p class="cr-guess">${L('是不是想找', 'Did you mean')} <button type="button" data-guess="${esc(guess)}">${esc(guess)}</button>${L('？', '?')}</p>`;
+      } else if (list.length) {
+        const takeEnter = !sectionHits && !molecule;
+        if (takeEnter) { setHit(null); noneEl.hidden = true; }
+        slot.innerHTML = `<div class="cr-rank-count">${L(`站内的章节、演示和工具 · ${list.total} 条`, `Chapters, demos and tools · ${list.total}`)}</div><div class="cr-rank-list">${list.map((r, i) => deepRow(r, takeEnter && i === 0)).join('')}</div>`;
+      } else slot.innerHTML = '';
+      if (megaStatus) {
+        const secText = sectionHits ? (en ? `${sectionHits} matching ${sectionHits === 1 ? 'section' : 'sections'}` : `${sectionHits} 个栏目`) : '';
+        const deepText = list.length ? (en ? `${list.total} chapters, demos and tools` : `${list.total} 条章节、演示和工具`) : '';
+        megaStatus.textContent = guess ? L(`没有找到，是不是想找 ${guess}？`, `Nothing found. Did you mean ${guess}?`) : [moleculeText(), secText, deepText].filter(Boolean).join(en ? ', ' : '，') || noneEl.textContent;
+      }
+    }
+    const askDeep = (rawQ, sectionHits) => {
+      deepQ = rawQ;
+      if (deep) { paintDeep(rawQ, sectionHits); return; }
+      loadDeep().then(() => { if (deepQ === rawQ && findIn.value.trim() === rawQ) paintDeep(rawQ, sectionHits); }).catch(() => { /* offline without the index: section search still works */ });
+    };
+    /** 输入的是一个分子（SMILES、InChI、CAS 号，或者名单里有的名字）：最上面一行直接打开它，回车也归它。认法和首页搜索一样
+        （websearch/web-core.js 加 molecule/ 的名单），不联网；HF、LDA 这种也是方法名的不抢。
+        不是分子、别处也什么都没找到的，当成一整句问话再找一遍；分子的名字不拆开找，免得从药名里拆出“氨基”。 */
+    const files = {}, need = (name, path) => window[name] || (files[path] ||= addScript(path).catch((e) => { delete files[path]; throw e; }));
+    async function identify(q) {
+      await need('MolAstriaWeb', 'websearch/web-core.js');
+      const W = window.MolAstriaWeb, shape = W.structure(q);
+      if (shape && shape.kind !== 'cas') return [shape];
+      await Promise.all([need('MolAstriaExtract', 'extract/extract-core.js'), need('MolAstriaCommonNames', 'molecule/common-names.js'), need('MolAstriaMolecule', 'molecule/molecule-core.js')]);
+      return [shape, await W.lookup(q, window.MolAstriaMolecule)];
+    }
+    /** C9H8O4 的数字写成下标，O4S-2 的电荷写成上标（首页结果里的写法）。 */
+    const formula = (f) => f.replace(/^(.*?)(?:([+-])(\d*))?$/, (_, body, sign, n) => esc(body).replace(/\d+/g, '<sub>$&</sub>') + (sign ? `<sup>${n}${sign === '+' ? '+' : '−'}</sup>` : ''));
+    async function askMolecule(rawQ, sectionHits) {
+      const mine = turn, [shape, found] = await identify(rawQ).catch(() => []); // 名单没载入：没有这一行，别的照常
+      if (!shape) await loadDeep().catch(() => {}); // 站内有没有以这个词为题的页面，索引来了才知道
+      if (mine !== turn) return;
+      const best = deep && !shape ? window.MOLASTRIA_SITE_SEARCH.search(deep, rawQ, { lang: en ? 'en' : 'zh', terms: window.MolAstriaTerms, limit: 1 })[0] : null;
+      const m = window.MolAstriaWeb?.molecule(rawQ, { shape, found, top: best?.hit === 'title' ? best.score : 0 });
+      const some = sectionHits || !!rankedBox.querySelector('.cr-deep .cr-item');
+      if (!m?.first) {
+        if (!some && !shape && found?.source !== 'list') paintDeep(rawQ, 0, true);
+        return;
+      }
+      molecule = (en ? m.name.replace(/^[a-z]{4,}(?![a-z-])/, (w) => w[0].toUpperCase() + w.slice(1)) : m.zh || m.name) || rawQ;
+      rankedBox.insertAdjacentHTML('afterbegin', `<div class="cr-rank-list cr-mol"><div class="cr-cell cr-rank-cell"><a class="cr-item" href="${esc(link(window.MolAstriaWeb.here(m.q)))}" data-deep="molecule"><span class="cr-kind-tag" data-k="tool">${L('分子', 'Molecule')}</span><span class="cr-rank-main"><span class="cr-item-t"><span class="cr-rank-name">${esc(molecule)}</span>${m.formula ? `<span class="cr-parent-tag"><span>${formula(m.formula)}</span></span>` : ''}</span><span class="cr-item-d">${m.pick ? L('它指好几种分子，打开后选一个', 'This covers several molecules: open it and pick one') : L('打开这个分子：结构、三维形状、光谱，和接下来能算什么', 'Open this molecule: structure, 3D shape, spectra and what to compute next')}</span></span><kbd class="cr-enter-hint" aria-hidden="true">Enter ↵</kbd></a></div></div>`);
+      if (!rankedBox.contains(document.activeElement)) setHit(rankedBox.querySelector('.cr-mol .cr-item'));
+      noneEl.hidden = true;
+      const guess = rankedBox.querySelector('.cr-guess');
+      if (guess) guess.parentElement.hidden = true;
+      if (megaStatus) megaStatus.textContent = [moleculeText(), some && megaStatus.textContent].filter(Boolean).join(en ? ', ' : '，');
+    }
     const secEls = [...mega.querySelectorAll('.cr-sec')];
     const secCellEls = [...mega.querySelectorAll('.cr-sec .cr-cell')];
     const noneEl = mega.querySelector('.cr-none');
     let wasSearching = false;
     function filter() {
       const rawQ = findIn.value.trim();
+      turn++;
+      molecule = '';
       const q = norm(rawQ), words = q ? q.split(' ') : [];
       const searching = words.length > 0;
       mega.classList.toggle('cr-all', getCompact() || searching);
@@ -592,23 +698,49 @@
       noneEl.hidden = hits.length > 0;
       if (!hits.length) {
         if (megaStatus) megaStatus.textContent = noneEl.textContent;
-        rankedBox.innerHTML = handoffRows(rawQ, true);
+        rankedBox.innerHTML = `<div class="cr-deep" hidden></div>${handoffRows(rawQ, true)}`;
         rankedBox.hidden = false;
+        askDeep(rawQ, 0);
+        askMolecule(rawQ, 0);
         return;
       }
       const curId = currentId();
-      const countText = en ? `${hits.length} matching ${hits.length === 1 ? 'result' : 'results'}` : `找到 ${hits.length} 个匹配结果`;
+      const countText = en ? `${hits.length} matching ${hits.length === 1 ? 'section' : 'sections'}` : `${hits.length} 个匹配的栏目`;
       if (megaStatus) megaStatus.textContent = countText;
-      rankedBox.innerHTML = `<div class="cr-rank-count">${countText}</div><div class="cr-rank-list">${hits.map((h, i) => rankRow(h.rec, i === 0, curId)).join('')}</div>${handoffRows(rawQ, false)}`;
+      // A broad word matches dozens of sections: show the best few so the chapters under them stay in view.
+      const FEW = phone.matches ? 2 : 4, more = hits.length - FEW;
+      rankedBox.innerHTML = `<div class="cr-rank-count">${countText}</div><div class="cr-rank-list" id="cr-rank-secs">${hits.map((h, i) => rankRow(h.rec, i === 0, curId).replace('<div class="cr-cell', `<div${more > 1 && i >= FEW ? ' hidden' : ''} class="cr-cell`)).join('')}</div>`
+        + (more > 1 ? `<button type="button" class="cr-more-secs" aria-expanded="false" aria-controls="cr-rank-secs">${L(`再显示 ${more} 个栏目`, `Show ${more} more sections`)}</button>` : '')
+        + `<div class="cr-deep" hidden></div>${handoffRows(rawQ, false)}`;
       rankedBox.hidden = false;
+      askDeep(rawQ, hits.length);
+      askMolecule(rawQ, hits.length);
     }
+    rankedBox.addEventListener('click', (e) => {
+      const g = e.target.closest('[data-guess]');
+      if (g) { findIn.value = g.dataset.guess; filter(); findIn.focus(); return; }
+      const m = e.target.closest('.cr-more-secs');
+      if (m) { const first = rankedBox.querySelector('#cr-rank-secs > [hidden] .cr-item'); rankedBox.querySelectorAll('#cr-rank-secs > [hidden]').forEach((x) => { x.hidden = false; }); m.remove(); first?.focus(); }
+    });
     findIn.addEventListener('input', filter);
+    // 一大段文字（多半是程序的输出）不拿去搜：给一行进计算诊所，它只在浏览器里读（首页的两个搜索框同样处理，见 app.js）
+    findIn.addEventListener('paste', (e) => {
+      const text = e.clipboardData?.getData('text/plain') || '';
+      if (text.length < 200 || text.split('\n', 4).length < 4) return;
+      e.preventDefault();
+      findIn.value = ''; filter();
+      rankedBox.innerHTML = `<p class="cr-guess">${L('贴进来的是一大段文字，没有拿去搜索。如果是程序的输出，计算诊所可以看哪里出了错，只在你的浏览器里读。', 'You pasted several lines of text, so nothing was searched. If they come from a program, the clinic reads them in your browser only.')} <a class="cr-paste" href="${esc(link('clinic/index.html'))}">${L('打开计算诊所', 'Open the Calculation Clinic')}</a></p>`;
+      rankedBox.hidden = false;
+      rankedBox.querySelector('a').addEventListener('click', () => { try { sessionStorage.setItem('molastria-clinic-paste', JSON.stringify({ at: Date.now(), text })); } catch { /* 太长存不下：到诊所再贴一次 */ } }); // 点了才存，诊所读一次就删
+      rankedBox.querySelector('a').focus();
+      if (megaStatus) megaStatus.textContent = rankedBox.textContent;
+    });
     rankedBox.addEventListener('focusin', (e) => {
       const a = e.target.closest('.cr-item');
       if (a) setHit(a);
     });
     const visibleLinks = () => (mega.classList.contains('cr-searching')
-      ? [...rankedBox.querySelectorAll('.cr-item')]
+      ? [...rankedBox.querySelectorAll('.cr-item')].filter((a) => !a.closest('[hidden]'))
       : [...mega.querySelectorAll('.cr-item, .cr-subs a, .cr-mega-pins a')].filter((a) => a.offsetParent));
     mega.addEventListener('keydown', (e) => {
       const tab = e.target.closest?.('.cr-rail [role="tab"]');

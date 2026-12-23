@@ -53,16 +53,16 @@ test('every path exists, and anchors are on the page', () => {
 
 test('chapter counts and chapter ids match the module sources', () => {
   const SRC = { 'molastria-md': 'md', 'molastria-tensor': 'tensor', 'molastria-photochem': 'photochem', 'molastria-em': 'em', 'molastria-chemml': 'chemml', 'molastria-world': 'wm',
-    'molastria-reaction': 'reaction', 'molastria-dft': 'dft', 'molastria-macro': 'macro', 'molastria-group': 'group', 'molastria-quasi': 'quasi', 'molastria-nequip': 'nequip', 'molastria-optics': 'optics', 'molastria-protein': 'pd', 'molastria-catalyst': 'cat' };
+    'molastria-reaction': 'reaction', 'molastria-dft': 'dft', 'molastria-macro': 'macro', 'molastria-group': 'group', 'molastria-quasi': 'quasi', 'molastria-nequip': 'nequip', 'molastria-optics': 'optics', 'molastria-protein': 'pd', 'molastria-nwf': 'nwf', 'molastria-chiral': 'chiral', 'molastria-catalyst': 'cat' };
   for (const x of items.filter((y) => y.store)) {
     const dir = SRC[x.store];
     assert.ok(dir, `${x.id}: unknown store ${x.store}`);
-    const files = readdirSync(new URL(`../tools/${dir}/ch/`, import.meta.url));
+    const files = readdirSync(new URL(`../tools/${dir}/ch/`, import.meta.url)).filter((f) => !f.startsWith('.'));
     const chIds = files.map((f) => readFileSync(new URL(`../tools/${dir}/ch/${f}`, import.meta.url), 'utf8').match(/id: '([^']+)'/)[1]);
     if (x.need) x.need.forEach((id) => assert.ok(chIds.includes(id), `${x.id}: chapter ${id}`));
     else assert.equal(x.chapters, chIds.length, `${x.id} chapters`);
     // the module reader really stores chapter ids under this key
-    const reader = readdirSync(new URL(x.path.split('/')[0] + '/', root)).filter((f) => f.endsWith('.js'))
+    const reader = readdirSync(new URL(x.path.split('/')[0] + '/', root)).filter((f) => f.endsWith('.js') && !f.startsWith('.'))
       .map((f) => read(`${x.path.split('/')[0]}/${f}`)).find((t) => t.includes(`'${x.store}'`));
     assert.ok(reader && /m\.seen = /.test(reader), `${x.id}: reader stores ${x.store}.seen`);
   }
