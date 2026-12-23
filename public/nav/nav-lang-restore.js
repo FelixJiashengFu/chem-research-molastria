@@ -12,8 +12,17 @@
   };
   const find = ([sel, n]) => { try { return scope().querySelectorAll(sel)[n] || null; } catch { return null; } };
   const mine = (el) => !el.closest('.cr-header, .cr-arrange, [data-no-restore]');
+  // 读到哪儿了：中英文不一样长，照像素回去会差出几屏。记住顶栏下面那条线压着的、带 id 的最里层元素，和线落在它的几分之几。
+  const LINE = 140;
+  const stuck = (el) => { for (const s = scope(); el && el !== s; el = el.parentElement) if (/fixed|sticky/.test(getComputedStyle(el).position)) return true; return false; };
+  function place() {
+    if (scrollY < LINE) return null;
+    const under = [...scope().querySelectorAll('[id]')].filter((el) => { const r = el.getBoundingClientRect(); return r.width && r.top <= LINE && r.bottom > LINE; });
+    const el = under.reverse().find((x) => mine(x) && !stuck(x)), r = el?.getBoundingClientRect();
+    return el ? { k: keyOf(el), part: (LINE - r.top) / r.height } : null;
+  }
   function snapshot() {
-    const s = scope(), state = { url: location.href, y: scrollY, toggles: [], fields: [] };
+    const s = scope(), state = { url: location.href, y: scrollY, at: place(), toggles: [], fields: [] };
     for (const el of s.querySelectorAll('[role=tab][aria-selected=true], [aria-pressed]')) {
       if (!mine(el)) continue;
       const k = keyOf(el);
@@ -47,8 +56,10 @@
         if (el.value !== f.v) { el.value = f.v; el.dispatchEvent(new Event('input', { bubbles: true })); el.dispatchEvent(new Event('change', { bubbles: true })); }
         return false;
       });
-      scrollTo({ top: state.y, behavior: 'instant' });
-      if ((toggles.length || fields.length || document.documentElement.scrollHeight < state.y + innerHeight) && ++tries < 8) setTimeout(apply, 250 * tries);
+      const r = state.at && find(state.at.k)?.getBoundingClientRect();
+      const top = r?.height ? scrollY + r.top + state.at.part * r.height - LINE : state.y;
+      scrollTo({ top, behavior: 'instant' });
+      if ((toggles.length || fields.length || document.documentElement.scrollHeight < top + innerHeight) && ++tries < 8) setTimeout(apply, 250 * tries);
     };
     if ('scrollRestoration' in history) history.scrollRestoration = 'manual';
     const go = () => requestAnimationFrame(apply);

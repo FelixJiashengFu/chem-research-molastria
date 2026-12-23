@@ -26,7 +26,7 @@ export default {
      r`Wang and co-workers reported in 2015 how a commercial workflow (FEP+) performed in prospective drug projects: for hundreds of ligands the error in relative binding free energies was about 1 kcal/mol [@wang2015]. That is roughly the accuracy lead optimisation needs, so relative binding free-energy calculations have become a routine tool in the pharmaceutical industry. Absolute binding free energies, charged ligands, large conformational changes and changes of protonation state remain much harder [@mobley2017].`],
   ],
   points: [
-    [['ΔF 是可以平均出来的', 'ΔF can be averaged'], ['Z 本身不行，但比值 Z₁/Z₀ 是态 0 里 e^{−ΔU/kT} 的平均。', 'Z itself cannot, but the ratio Z₁/Z₀ is the state-0 average of e^{−ΔU/kT}.'], 'proved'],
+    [['ΔF 是可以平均出来的', 'ΔF can be averaged'], ['Z 本身不行，但比值 $Z_1/Z_0$ 是态 0 里 $e^{-\\Delta U/kT}$ 的平均。', 'Z itself cannot, but the ratio $Z_1/Z_0$ is the state-0 average of $e^{-\\Delta U/kT}$.'], 'proved'],
     [['精确不等于好算', 'Exact does not mean easy'], ['指数平均被稀有构型主导；ΔU 的涨落超过 1–2 kT 就要拆窗口。', 'The exponential average is dominated by rare configurations; split into windows once ΔU fluctuates by more than 1–2 kT.'], 'tested'],
     [['BAR / MBAR 最省样本', 'BAR / MBAR use samples best'], ['两边都用、只看重叠区，方差最小。', 'Using both sides and only the overlap gives the minimum variance.'], 'proved'],
     [['消失的原子要软核', 'Vanishing atoms need soft cores'], ['直接乘 λ 时 r⁻¹² 让 ⟨∂U/∂λ⟩ 在 λ → 0 发散。', 'Multiplying by λ makes ⟨∂U/∂λ⟩ diverge as λ → 0 because of r⁻¹².'], 'proved'],

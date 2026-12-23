@@ -11,7 +11,8 @@
   // ── 元素与常数 ─────────────────────────────────────────────────────────
   const SYMBOLS = ('H He Li Be B C N O F Ne Na Mg Al Si P S Cl Ar K Ca Sc Ti V Cr Mn Fe Co Ni Cu Zn Ga Ge As Se Br Kr '
     + 'Rb Sr Y Zr Nb Mo Tc Ru Rh Pd Ag Cd In Sn Sb Te I Xe Cs Ba La Ce Pr Nd Pm Sm Eu Gd Tb Dy Ho Er Tm Yb Lu '
-    + 'Hf Ta W Re Os Ir Pt Au Hg Tl Pb Bi Po At Rn').split(' ');
+    + 'Hf Ta W Re Os Ir Pt Au Hg Tl Pb Bi Po At Rn Fr Ra Ac Th Pa U Np Pu Am Cm Bk Cf Es Fm Md No Lr '
+    + 'Rf Db Sg Bh Hs Mt Ds Rg Cn Nh Fl Mc Lv Ts Og').split(' ');
   const Z = Object.fromEntries(SYMBOLS.map((s, i) => [s, i + 1]));
   const BOHR_ANGSTROM = 0.529177210903; // CODATA 2018，1 bohr 等于多少 Å
   const HARTREE_EV = 27.211386245988; // CODATA 2018
@@ -21,18 +22,18 @@
   function element(tok) {
     const t = String(tok || '').trim();
     if (/^\d+$/.test(t)) return SYMBOLS[Number(t) - 1] || '';
-    const m = /^([A-Za-z]{1,2})(?:[\d_-].*)?$/.exec(t); // "C1"、"H_a" 这类标签取前面的符号
+    const m = /^([A-Za-z]{1,2})(?![A-Za-z])/.exec(t); // "C1"、"H_a"、"C(1)" 这类标签取前面的符号
     if (!m) return '';
     const two = m[1][0].toUpperCase() + (m[1][1] || '').toLowerCase();
-    if (m[1].length === 2 && Z[two]) return two;
+    if (m[1].length === 2 && Z[two] && (Z[two] <= 86 || m[1] === two)) return two; // 全大写的 CM、NO 多半是碳、氮的标签，不是锔、锘
     const one = m[1][0].toUpperCase();
     return Z[one] ? one : '';
   }
 
   /** 多帧 XYZ（构象、轨迹、扫描）拆成一帧一段，带上每一帧在原文里从第几行开始（从 0 数）；
-      只有一帧、或者格式对不上时返回 null，交给单帧的读法报错。 */
+      只有一帧、或者格式对不上时返回 null，交给单帧的读法报错。轨迹写到一半停了（最后一帧没写完）时，前面完整的照用，记 cut。 */
   function frameBlocks(text) {
-    const lines = String(text || '').replace(/\r/g, '').split('\n');
+    const lines = String(text || '').replace(/\r\n?/g, '\n').split('\n');
     const frames = [];
     let i = 0;
     while (i < lines.length) {
@@ -41,51 +42,109 @@
       const m = /^\s*(\d+)\s*$/.exec(lines[i]);
       if (!m || +m[1] < 1) return null;
       const n = +m[1], block = lines.slice(i, i + n + 2);
-      if (block.length < n + 2 || block.slice(2).some((l) => !l.trim() || /^\s*\d+\s*$/.test(l))) return null;
+      if (block.length < n + 2 || block.slice(2).some((l) => !l.trim() || /^\s*\d+\s*$/.test(l))) {
+        if (!frames.length || lines.slice(i + 2).filter((l) => l.trim()).length >= n) return null;
+        frames.cut = true;
+        break;
+      }
       frames.push({ text: block.join('\n'), start: i });
       i += n + 2;
     }
-    return frames.length > 1 ? frames : null;
+    return frames.length > 1 || frames.cut ? frames : null;
   }
   const splitFrames = (text) => frameBlocks(text)?.map((b) => b.text) ?? null;
 
   /** 读 XYZ：标准格式（原子数 + 注释行）或者只有“元素 x y z”的若干行；多帧的文件读第 frame 帧（从 0 数）。
-      返回 { atoms:[{el,x,y,z}], comment, errors, frames（共几帧）, frame, comments（每帧的注释） }。报错里的行号按整个文件数。 */
+      返回 { atoms:[{el,x,y,z}], comment, errors, frames（共几帧）, frame, comments（每帧的注释）, cut（最后一帧没写完，没有读）,
+      charge?, mult?（坐标前面有一行“电荷 多重度”时） }。报错里的行号按整个文件数。 */
   function parseXYZ(text, frame = 0) {
     const multi = frameBlocks(text);
     if (multi) {
       const k = Math.min(Math.max(0, Math.floor(Number(frame) || 0)), multi.length - 1);
       const r = parseOne(multi[k].text, multi[k].start, k);
-      return { ...r, frames: multi.length, frame: k, comments: multi.map((b) => (b.text.split('\n')[1] || '').trim()) };
+      return { ...r, frames: multi.length, frame: k, comments: multi.map((b) => (b.text.split('\n')[1] || '').trim()), cut: !!multi.cut };
     }
-    return { ...parseOne(text), frames: 1, frame: 0, comments: [] };
+    return { ...parseOne(text), frames: 1, frame: 0, comments: [], cut: false };
   }
+  /** 小数点写成逗号的坐标行（德语、法语、俄语等系统导出的“O 0,000 0,117 0,000”）：三个数已经用空白或分号隔开、里面还带着逗号时，
+      逗号就是小数点。不认出来的话按分隔符拆，“2,050000”会变成 2 和 50000。“O, 0.1, 0.2, 0.3”照旧把逗号当分隔符。 */
+  const dotRow = (line) => {
+    const w = line.trim().split(/[\s;]+/), v = w.slice(1, 4);
+    return v.length === 3 && v.some((x) => x.includes(',')) && v.every((x) => /^[-+]?\d+(?:[.,]\d+)?$/.test(x)) ? [w[0], ...w.slice(1).map((x) => x.replace(',', '.'))].join(' ') : line;
+  };
+  const NUMBER = /^[-+]?(?:\d+\.?\d*|\.\d+)(?:[eEdD][-+]?\d+)?$/;
+  const coordNum = (s) => (NUMBER.test(s || '') ? Number(s.replace(/[dD]/, 'e')) : NaN); // 缺一格就是 NaN（Number('') 是 0，原子会悄悄落到原点上）
+  /** 一行坐标 → { el, v: [x, y, z] }；三个数少一个、有一个不是数，就是 null。和 ../workbench/wb-struct.js 的 coordRow 认同样的写法
+      （tools/workbench-test.mjs 用同一张表测两边）：制表符、逗号、分号，小数点写成逗号，PDF 里抄来的长减号，元素带编号或者写原子序数，
+      元素前面或后面有一列编号（“1 C 0.0 0.1 0.2”、“C 1 0.0 0.1 0.2”），后面多出来的列。 */
+  function coordRow(line, ei = 0, pi = -1) {
+    const w = (/[,;−–]/.test(line) ? dotRow(line.replace(/[−–](?=[\d.,])/g, '-')) : line).trim().split(/[\s,;]+/);
+    let e = ei, p = pi < 0 ? ei + 1 : pi;
+    if (pi < 0 && /^\d+$/.test(w[0]) && /^[A-Za-z]/.test(w[1] || '')) { e = 1; p = 2; }
+    else if (pi < 0 && w.length > 4 && /^-?\d+$/.test(w[1]) && w.slice(2, 5).every((x) => x.includes('.'))) p = 2;
+    const el = element(w[e]), v = [coordNum(w[p]), coordNum(w[p + 1]), coordNum(w[p + 2])];
+    return el && v.every(Number.isFinite) ? { el, v } : null;
+  }
+  /** extxyz 的 Properties=species:S:1:pos:R:3:…：元素和坐标从第几列开始。没写就是空的（元素在最前面，后面跟三个数）。 */
+  function columnsOf(comment) {
+    const p = (/Properties\s*=\s*"?([^\s"]+)/i.exec(comment)?.[1] || '').toLowerCase().split(':');
+    let at = 0, el = -1, pos = -1;
+    for (let k = 0; k + 2 < p.length; k += 3) {
+      if (el < 0 && /^(?:species|elements?|symbols?|z|numbers)$/.test(p[k])) el = at;
+      if (p[k] === 'pos' || p[k] === 'positions') pos = at;
+      at += Number(p[k + 2]) || 1;
+    }
+    return el >= 0 && pos >= 0 ? [el, pos] : [];
+  }
+
   /** 读一帧。off：这一帧前面还有几行（报错的行号加上它）；k：多帧文件里的第几帧（单帧是 -1）。 */
   function parseOne(text, off = 0, k = -1) {
-    const lines = String(text || '').replace(/\r/g, '').split('\n');
+    const lines = String(text || '').replace(/\r\n?/g, '\n').split('\n');
     while (lines.length && !lines[0].trim()) { lines.shift(); off++; }
-    let comment = '', declared = null;
+    let comment = '', declared = null, state = {};
+    const cm = /^\s*([-+]?\d+)[\s,]+(\d+)\s*$/.exec(lines[0] || '');
     if (lines.length && /^\s*\d+\s*$/.test(lines[0])) {
       declared = Number(lines[0].trim());
-      comment = (lines[1] || '').trim();
-      lines.splice(0, 2);
-      off += 2;
+      // 漏写了注释行：原子数下面直接就是坐标，而且正好那么多行
+      const lost = !!coordRow(lines[1] || '') && lines.slice(1).filter((l) => coordRow(l)).length === declared;
+      comment = lost ? '' : (lines[1] || '').trim();
+      lines.splice(0, lost ? 1 : 2);
+      off += lost ? 1 : 2;
+    } else if (cm) { // 论文附录和 Gaussian 里抄来的常带一行“电荷 多重度”
+      state = { charge: Number(cm[1]), mult: Number(cm[2]) };
+      lines.shift(); off++;
     }
-    const atoms = [], errors = [];
+    const atoms = [], errors = [], cols = columnsOf(comment);
     lines.forEach((raw, i) => {
       const line = raw.trim();
       if (!line || line.startsWith('#')) return;
-      const p = line.split(/[\s,]+/);
-      const el = element(p[0]);
-      const xyz = p.slice(1, 4).map(Number);
-      if (!el || p.length < 4 || xyz.some((v) => !Number.isFinite(v))) { errors.push(`第 ${i + 1 + off} 行读不懂：${line.slice(0, 40)}`); return; }
-      atoms.push({ el, x: xyz[0], y: xyz[1], z: xyz[2] });
+      const r = coordRow(line, ...cols);
+      if (!r) { errors.push(`第 ${i + 1 + off} 行读不懂：${line.slice(0, 40)}`); return; }
+      atoms.push({ el: r.el, x: r.v[0], y: r.v[1], z: r.v[2] });
     });
     if (declared !== null && declared !== atoms.length && !errors.length) {
       errors.push(k < 0 ? `第一行写的是 ${declared} 个原子，实际读到 ${atoms.length} 个` : `第 ${k + 1} 帧写的是 ${declared} 个原子，实际读到 ${atoms.length} 个`);
     }
     if (!atoms.length && !errors.length) errors.push('没有读到原子');
-    return { atoms, comment, errors };
+    return { atoms, comment, errors, ...state };
+  }
+  /** 坐标框里贴的读不成 XYZ 时，看看它是什么。WB 是 ../workbench/wb-struct.js（会读 CIF、MOL、PDB、POSCAR、Gaussian 和 ORCA 的输入）。返回
+      { kind: 'output', program, atoms, count }：程序的输出，atoms 是最后一个结构，count 是一共几个；
+      { kind: 'file', format, atoms, count, cell, flat, charge?, mult? }：别的结构文件；{ kind: 'smiles', smiles, count }；
+      { kind: 'why', code, why: [中文, English] }：读不了，说得出哪里不对、怎么办（code 是 xyz: 开头的，就是坐标里有一行写错了）。 */
+  function recognise(text, WB) {
+    try {
+      const t = WB.plainText(text), program = ['cif', 'pdb', 'mol', 'cdxml', 'poscar'].includes(WB.detectFormat(t)) ? '' : detect(t);
+      if (program) {
+        const g = parseOutput(t, program).geoms;
+        return g.length ? { kind: 'output', program, atoms: g[g.length - 1], count: g.length } : { kind: 'why', code: 'file:output', why: WB.explain('file:output') };
+      }
+      const r = WB.parseAny(t), fr = r.frames[0];
+      if (!fr) return { kind: 'file', format: r.format, atoms: [], count: r.atoms, flat: true, molblock: r.molblock }; // CDXML：只有平面图
+      return { kind: 'file', format: r.format, ...(fr.molblock ? { molblock: fr.molblock } : {}), atoms: fr.atoms.map((a) => ({ el: a.el, x: a.x, y: a.y, z: a.z })), count: r.frames.length, cell: !!fr.cell, flat: !!fr.flat, ...(Number.isInteger(r.charge) ? { charge: r.charge } : {}), ...(Number.isInteger(r.mult) ? { mult: r.mult } : {}) };
+    } catch (e) {
+      return e.message === 'file:smiles' ? { kind: 'smiles', smiles: e.smiles, count: e.count } : { kind: 'why', code: String(e.message), why: WB.explain(e) || WB.explain('file:unknown') };
+    }
   }
 
   /** 分子式（Hill 规则：有碳时 C、H 在前，其余按字母）。 */
@@ -223,21 +282,27 @@
     return { supported: true, text: xyzFile(atoms, `${o.name} charge=${o.charge} mult=${o.mult}`), filename: `${o.name}.xyz`, run: cmd, notes };
   };
 
+  // 对照 ORCA 7.0 手册（www.faccts.de/docs/orca/7.0/manual/，2026-12-08 的版本）逐个核对过，写出来的关键词在 ORCA 6 和 7 里都认（2026-12-23）：
+  //   方法、基组、D3BJ、UHF / UKS、Opt、CPCM(water)、%pal nprocs、%maxcore 和 * xyz 都没变；XTB1 / XTB2 / XTBFF 和 ALPB(water) 见 3.5.2 节。
+  //   xTB 只有数值频率（3.5.2 节的清单）；CCSD(T) 没有解析梯度，优化和数值频率都要写明 NumGrad（2.25 和 4.7 节）；MP2 有解析梯度（3.10 节）。
+  //   并行时要用完整路径启动，只写 orca 会直接报错（1.7.1 节）；xtb 要叫 otool_xtb、放在 ORCA 的目录里，不是放进 PATH（3.5.2 节）。
   GEN.orca = (atoms, o) => {
-    const notes = [];
+    const notes = [], noGradient = o.method === 'CCSD(T)';
     let kw;
-    if (o.kind === 'xtb') { kw = [o.method === 'GFN-FF' ? 'XTBFF' : o.method === 'GFN1-xTB' ? 'XTB1' : 'XTB2']; notes.push('ORCA 调用外部的 xtb 程序，要把 xtb 放进 PATH（ORCA 6 起自带）。'); }
+    if (o.kind === 'xtb') { kw = [o.method === 'GFN-FF' ? 'XTBFF' : o.method === 'GFN1-xTB' ? 'XTB1' : 'XTB2']; notes.push('ORCA 调用外部的 xtb 程序。Linux 和 Windows 的安装包带着它；没有的话，把 xtb 6.7.1 或更新的版本改名成 otool_xtb，放进 ORCA 的目录。'); }
     else kw = [o.method, BASIS_NAME.pretty[o.basis] || o.basis];
     if (o.d3 && o.kind === 'dft') kw.push('D3BJ');
     if (o.open && o.kind !== 'xtb') kw.push(o.kind === 'dft' ? 'UKS' : 'UHF');
     if (o.opt) kw.push('Opt');
-    if (o.freq) kw.push(o.kind === 'post' ? 'NumFreq' : 'Freq');
+    if (o.freq) kw.push(o.kind === 'post' || o.kind === 'xtb' ? 'NumFreq' : 'Freq');
+    if (noGradient && (o.opt || o.freq)) kw.push('NumGrad');
     if (o.solvent) kw.push(o.kind === 'xtb' ? 'ALPB(water)' : 'CPCM(water)');
     if (o.kind === 'post' && o.basis.startsWith('def2')) kw.push(o.basis === 'def2-svp' ? 'def2-SVP/C' : 'def2-TZVP/C');
     const L = [`! ${kw.join(' ')}`, '', '%pal nprocs 4 end', '%maxcore 2000', '', `* xyz ${o.charge} ${o.mult}`, coordLines(atoms, '  '), '*'];
     if (o.d3 && o.kind !== 'dft') notes.push('D3(BJ) 色散校正只加在 DFT 上。');
-    if (o.kind === 'post' && o.opt) notes.push('CCSD(T) 没有解析梯度，ORCA 会很慢；通常用 DFT 优化、再算 CCSD(T) 单点。');
-    return { supported: true, text: L.join('\n') + '\n', filename: `${o.name}.inp`, run: `orca ${o.name}.inp > ${o.name}.out`, notes };
+    if (noGradient && (o.opt || o.freq)) notes.push('CCSD(T) 没有解析梯度，ORCA 用数值差分（NumGrad），非常慢；通常用 DFT 优化、再算 CCSD(T) 单点。');
+    notes.push('并行时要用完整路径启动 ORCA，$(which orca) 就是它；Windows 上换成 orca.exe 的完整路径。');
+    return { supported: true, text: L.join('\n') + '\n', filename: `${o.name}.inp`, run: `$(which orca) ${o.name}.inp > ${o.name}.out`, notes };
   };
 
   GEN.gaussian = (atoms, o) => {
@@ -399,13 +464,13 @@
   };
   /** 带指数的数（CP2K 的 1.5771062461E+03、NWChem 的 -4.989594D-01）。 */
   const sci = (s) => (String(s).match(/-?\d+\.\d+(?:[ED][+-]?\d+)?/gi) || []).map(num);
-  /** 由各自旋的占据和空轨道能量（hartree）算能隙（eV）：HOMO 取最高的占据轨道，LUMO 取最低的空轨道。 */
-  /** 两种标记（比如“收敛了”和“没收敛”）哪个在后面就按哪个：一个文件里有好几次优化时，看最后一次。都没有是 null。 */
+  /** 两种标记（比如“收敛了”和“没收敛”）哪个在后面就按哪个：一个文件里有好几次优化时，看最后一次；中间有一步没收敛、后来又收敛了，也算收敛。都没有是 null。 */
   function laterOf(t, yes, no) {
     const y = last(all(yes, t)), n = last(all(no, t));
     if (!y && !n) return null;
     return !n || (!!y && y.index > n.index);
   }
+  /** 由各自旋的占据和空轨道能量（hartree）算能隙（eV）：HOMO 取最高的占据轨道，LUMO 取最低的空轨道。 */
   function gapOf(spins, r) {
     const occ = spins.flatMap((x) => x.occ), vir = spins.flatMap((x) => x.vir);
     if (!occ.length || !vir.length) return;
@@ -427,13 +492,14 @@
     if (fb) r.freqs = floats(fb[1]).filter((v) => Math.abs(v) > 1e-3);
     r.normal = laterOf(t, /\bnormal termination of xtb/gi, /abnormal termination|\[ERROR\]/gi);
   };
+  // 这些行在 ORCA 5、6.1 的真实输出和 7.0 手册的样例里写法一样（7.0 手册 1.5、2.14、4.1、4.7、5.19 节，2026-12-23 核对）
   PARSE.orca = (t, r) => {
-    const e = last(all(/FINAL SINGLE POINT ENERGY\s+(-?\d+\.\d+)/g, t));
+    t = t.replace(/^\|\s*\d+>.*$/gm, ''); // 抄在输出里的输入文件：注释里常贴着报错的原文，不能当成真的报错
+    const e = last(all(/FINAL SINGLE POINT ENERGY\s+(-?\d+\.\d+)([^\n]*)/g, t));
     if (e) { r.energy = num(e[1]); r.energyLabel = 'FINAL SINGLE POINT ENERGY'; }
-    if (/SCF NOT CONVERGED|SCF CONVERGENCE FAILURE/i.test(t)) r.scfConverged = false;
-    else if (/SCF CONVERGED AFTER/.test(t)) r.scfConverged = true;
-    if (/THE OPTIMIZATION HAS CONVERGED/.test(t)) r.optConverged = true;
-    else if (/The optimization did not converge|OPTIMIZATION DID NOT CONVERGE/i.test(t)) r.optConverged = false;
+    r.scfConverged = laterOf(t, /SCF CONVERGED AFTER/g, /SCF NOT CONVERGED|SCF CONVERGENCE FAILURE|the SCF has not converged|\(SCF not fully converged!\)/gi);
+    r.loose = r.scfConverged !== false && !!e && /not fully converged/i.test(e[2]); // SCF 好好的，后面的 CCSD 之类没收敛
+    r.optConverged = laterOf(t, /THE OPTIMIZATION HAS CONVERGED/g, /The optimization did not converge/gi);
     const vb = last(all(/VIBRATIONAL FREQUENCIES\s*\n-+\n([\s\S]*?)(?:\n\s*\n\s*\n|NORMAL MODES)/g, t));
     if (vb) r.freqs = all(/^\s*\d+:\s+(-?\d+\.\d+)\s+cm\*\*-1/gm, vb[1]).map((m) => num(m[1])).filter((v) => Math.abs(v) > 1e-3);
     const ob = last(all(/ORBITAL ENERGIES\s*\n-+\n([\s\S]*?)(?:\n\s*\n\s*\n|\*{5,}|MULLIKEN)/g, t));
@@ -442,7 +508,8 @@
       const occ = rows.filter((x) => x.occ > 0.5), vir = rows.filter((x) => x.occ < 0.5);
       if (occ.length && vir.length) r.gap = vir[0].ev - occ[occ.length - 1].ev;
     }
-    r.normal = /ORCA TERMINATED NORMALLY/.test(t) ? true : /aborting the run|ORCA finished by error|error termination/i.test(t) ? false : null;
+    // 输入写错时 ORCA 直接停下，没有 “error termination” 那一句：关键词不认识、多重度对不上、坐标没有结尾、缺基组
+    r.normal = laterOf(t, /ORCA TERMINATED NORMALLY/g, /aborting the run|ORCA finished by error|error termination|INPUT ERROR|-> impossible|expected in COORDS|basis set was either not assigned/gi);
   };
   PARSE.psi4 = (t, r) => {
     const scf = last(all(/@\S*?(?:RHF|UHF|ROHF|RKS|UKS) Final Energy:\s+(-?\d+\.\d+)/g, t));
@@ -452,10 +519,8 @@
     if (cct) { r.energy = num(cct[1]); r.energyLabel = 'CCSD(T) total energy'; }
     else if (mp2) { r.energy = num(mp2[1]); r.energyLabel = 'MP2 Total Energy'; }
     else if (scf) { r.energy = num(scf[1]); r.energyLabel = 'SCF Final Energy'; }
-    if (/Could not converge SCF iterations|SCF did not converge/i.test(t)) r.scfConverged = false;
-    else if (scf) r.scfConverged = true;
-    if (/Optimization is complete!/.test(t)) r.optConverged = true;
-    else if (/Could not converge geometry optimization/i.test(t)) r.optConverged = false;
+    r.scfConverged = laterOf(t, /@\S*?(?:RHF|UHF|ROHF|RKS|UKS) Final Energy:/g, /Could not converge SCF iterations|SCF did not converge/gi);
+    r.optConverged = laterOf(t, /Optimization is complete!|Final optimized geometry and variables/g, /Could not converge geometry optimization/gi);
     const fr = all(/Freq \[cm\^-1\]\s+([^\n]+)/g, lastFreqJob(t, 'psi4')).flatMap((m) => (m[1].match(/-?\d+\.\d+i?/g) || []).map((s) => (s.endsWith('i') ? -num(s.slice(0, -1)) : num(s))));
     if (fr.length) r.freqs = fr;
     const occB = last(all(/Doubly Occupied:\s*\n([\s\S]*?)(?:Singly Occupied:|Virtual:)/g, t));
@@ -473,10 +538,11 @@
     const mp2 = last(all(/EUMP2\s*=\s*(-?\d+\.\d+D[+-]\d+)/g, t));
     const cc = last(all(/CCSD\(T\)\s*=\s*(-?\d+\.\d+D[+-]\d+)/g, t));
     if (cc) { r.energy = num(cc[1]); r.energyLabel = 'CCSD(T)'; } else if (mp2) { r.energy = num(mp2[1]); r.energyLabel = 'EUMP2'; }
-    if (/Convergence failure -- run terminated|>>>>>>>>>> Convergence criterion not met/.test(t)) r.scfConverged = false;
+    // 没收敛的那一次后面也跟着自己的 SCF Done。再往后又有 SCF Done，就是后来收敛了（SCF=XQC 会换算法自己救回来）
+    const bad = last(all(/Convergence failure -- run terminated|>>>>>>>>>> Convergence criterion not met/g, t));
+    if (bad && all(/SCF Done:/g, t.slice(bad.index)).length < 2) r.scfConverged = false;
     else if (e) r.scfConverged = true;
-    if (/Optimization completed\.|-- Stationary point found\./.test(t)) r.optConverged = true;
-    else if (/Optimization stopped\.|Number of steps exceeded/.test(t)) r.optConverged = false;
+    r.optConverged = laterOf(t, /Optimization completed\.|-- Stationary point found\./g, /Optimization stopped\.|Number of steps exceeded/g);
     const fr = all(/Frequencies --\s+([^\n]+)/g, lastFreqJob(t, 'gaussian')).flatMap((m) => floats(m[1]));
     if (fr.length) r.freqs = fr;
     // 取最后一组 Alpha 特征值（hartree）；开壳层只看 alpha 会偏，标出来
@@ -493,9 +559,8 @@
     const mp2 = last(all(/E\(MP2\)\s*=\s*(-?\d+\.\d+)/g, t));
     const pick = ccsdt ? [ccsdt, 'E(CCSD(T))'] : ccsd ? [ccsd, 'E(CCSD)'] : mp2 ? [mp2, 'E(MP2)'] : scf ? [scf, 'converged SCF energy'] : null;
     if (pick) { r.energy = num(pick[0][1]); r.energyLabel = pick[1]; }
-    if (/SCF not converged/.test(t)) r.scfConverged = false;
-    else if (scf) r.scfConverged = true;
-    if (/Geometry optimization converged|geometric-optimize.*Converged|Converged! =D/.test(t)) r.optConverged = true;
+    r.scfConverged = laterOf(t, /converged SCF energy\s*=/g, /SCF not converged/g);
+    r.optConverged = laterOf(t, /Geometry optimization converged|geometric-optimize.*Converged|Converged! =D/g, /Geometry optimization failed to converge/g);
     const hl = last(all(/HOMO\s*=\s*(-?\d+\.\d+)\s+LUMO\s*=\s*(-?\d+\.\d+)/g, t));
     if (hl) r.gap = (num(hl[2]) - num(hl[1])) * HARTREE_EV;
     if (/Traceback \(most recent call last\)/.test(t)) r.normal = false;
@@ -558,8 +623,7 @@
   PARSE.cp2k = (t, r) => {
     const e = last(all(/ENERGY\| Total FORCE_EVAL \( \w+ \) energy [[(](?:a\.u\.|hartree)[\])]:?\s+(-?\d+\.\d+)/g, t));
     if (e) { r.energy = num(e[1]); r.energyLabel = 'ENERGY| Total FORCE_EVAL'; }
-    if (/SCF run NOT converged/.test(t)) r.scfConverged = false;
-    else if (/SCF run converged in/.test(t)) r.scfConverged = true;
+    r.scfConverged = laterOf(t, /SCF run converged in/g, /SCF run NOT converged/g);
     r.optConverged = laterOf(t, /GEOMETRY OPTIMIZATION COMPLETED/g, /MAXIMUM NUMBER OF OPTIMIZATION STEPS REACHED/g);
     const fr = all(/VIB\|Frequency \(cm\^-1\)\s+([^\n]+)/g, lastFreqJob(t, 'cp2k')).flatMap((m) => sci(m[1]));
     if (fr.length) r.freqs = fr;
@@ -586,6 +650,7 @@
     [/^\s*MP2 energy\s*=\s*(-?\d+\.\d+)/gm, 'MP2 energy'],
     [/^\s*EMP2\s*=\s*(-?\d+\.\d+)/gm, 'EMP2'],
     [/Total energy in the final basis set\s*=\s*(-?\d+\.\d+)/g, 'Total energy in the final basis set'],
+    [/^ Total energy =\s+(-?\d+\.\d+)/gm, 'Total energy'], // 6.1 起只写这一句（6.1.1 的真实输出）
   ];
   PARSE.qchem = (t, r) => {
     const job = t.split(/\n[^\n]*Welcome to Q-Chem/).map((s) => s.replace(/# Starting finite difference calculation[\s\S]*?(?:# Finishing finite difference calculation|$)/g, ''))
@@ -594,8 +659,8 @@
     if (pick) { r.energy = num(pick[0][1]); r.energyLabel = pick[1]; }
     else if (/# Starting finite difference calculation/.test(t)) r.energyHint = 'Q-Chem 的这个任务是有限差分（一系列位移结构或外加电场下的能量），没有单独印出未扰动的能量；要能量请另算一次单点。';
     if (/SCF failed to converge|Convergence failure/.test(t)) r.scfConverged = false;
-    else if (/Total energy in the final basis set/.test(t)) r.scfConverged = true;
-    r.optConverged = laterOf(t, /\*\*\s+OPTIMIZATION CONVERGED\s+\*\*/g, /MAXIMUM OPTIMIZATION CYCLES REACHED/g);
+    else if (/Total energy in the final basis set|^ Total energy =/m.test(t)) r.scfConverged = true;
+    r.optConverged = laterOf(t, /\*\*\s+OPTIMIZATION CONVERGED\s+\*\*/g, /MAXIMUM OPTIMIZATION CYCLES REACHED|\*\*\s+OPTIMIZATION DID NOT CONVERGE\s+\*\*/g);
     // 只看最后一段振动分析（VPT2 非谐计算会把谐振频率再印一遍）
     const fr = all(/^\s*Frequency:\s+([^\n]+)/gm, lastFreqJob(t, 'qchem')).flatMap((m) => floats(m[1]));
     if (fr.length) r.freqs = fr;
@@ -607,8 +672,8 @@
       });
       gapOf(/Restricted/.test(ob[1]) ? spins.slice(0, 1) : spins, r);
     }
-    r.normal = /Q-Chem fatal error occurred/.test(t) ? false : /Thank you very much for using Q-Chem/.test(t) ? true : null;
-    const fe = /Q-Chem fatal error occurred[^\n]*\n\s*\n?\s*(\S[^\n]*)/.exec(t);
+    r.normal = /Q-Chem (?:fatal )?error occurred/.test(t) ? false : /Thank you very much for using Q-Chem/.test(t) ? true : null;
+    const fe = /Q-Chem (?:fatal )?error occurred[^\n]*\n\s*\n?\s*(\S[^\n]*)/.exec(t);
     if (fe) r.errorText = fe[1].trim();
   };
 
@@ -630,7 +695,7 @@
     orca: [/FINAL SINGLE POINT ENERGY\s+(-?\d+\.\d+)/g],
     psi4: [/@\S*?(?:RHF|UHF|ROHF|RKS|UKS) Final Energy:\s+(-?\d+\.\d+)/g],
     nwchem: [/Total (?:SCF|DFT) energy =\s+(-?\d+\.\d+)/g],
-    qchem: [/Total energy in the final basis set =\s+(-?\d+\.\d+)/g],
+    qchem: [/Total energy in the final basis set =\s+(-?\d+\.\d+)/g, /^ Total energy =\s+(-?\d+\.\d+)/gm],
     xtb: [/^\s*\* total energy\s*:\s*(-?\d+\.\d+)\s*Eh/gm, /TOTAL ENERGY\s+(-?\d+\.\d+)\s+Eh/g], // 优化的每一轮；没有优化就是单点
     pyscf: [/converged SCF energy\s*=\s*(-?\d+\.\d+)/g],
     cp2k: [/ENERGY\| Total FORCE_EVAL \( \w+ \) energy [[(](?:a\.u\.|hartree)[\])]:?\s+(-?\d+\.\d+)/g],
@@ -667,6 +732,10 @@
     }
     return [];
   }
+  /** 读出来的失败 → 计算诊所（../clinic/）里的条目，诊所自己没从报错里认出来时用；没有失败是 ''，认不出是哪个程序是 'unknown'（诊所认得的程序更多）。 */
+  const troubleOf = (r) => (!r.program ? 'unknown' : r.scfConverged === false ? 'scf-not-converged' : r.optConverged === false ? 'opt-step-limit' : r.loose ? 'cc-not-converged'
+    : r.normal === false ? 'generic-crash' : r.cut ? 'output-cut-off' : r.imaginary.length ? 'imaginary' : '');
+
   /** 几帧结构 → 多帧 XYZ 文本（注释行写帧号，有对应能量时写能量）。 */
   function framesToXyz(frames, energies = [], title = 'frame') {
     return frames.map((atoms, i) => {
@@ -675,7 +744,10 @@
     }).join('');
   }
 
-  /** 读一段输出，返回 { program, energy(Eh), energyEV, energyLabel, normal, scfConverged, optConverged, gap(eV), freqs, imaginary,
+  // 这些程序开头有横幅、结尾一定有一句话（正常或报错）。有开头没结尾，就是断在半路
+  const BANNER = { orca: /O\s{3}R\s{3}C\s{3}A/, gaussian: /Entering Gaussian System/, xtb: /xtb version\s+\d/, psi4: /Psi4: An Open-Source/, nwchem: /Northwest Computational Chemistry Package/, cp2k: /PROGRAM STARTED AT/, qchem: /Welcome to Q-Chem/ };
+
+  /** 读一段输出，返回 { program, energy(Eh), energyEV, energyLabel, normal, cut（断在半路）, scfConverged, loose（SCF 之后的迭代没收敛）, optConverged, gap(eV), freqs, imaginary,
       geoms（每个结构）, steps（每一步的 SCF 能量，Eh）, warnings }。 */
   /**
    * 红外谱：每个振动模式的频率（cm⁻¹，虚频为负）和强度（km/mol）。读 Gaussian、ORCA、Psi4、Q-Chem、NWChem 的频率输出；
@@ -708,7 +780,7 @@
   function parseOutput(text, program) {
     let t = String(text || '').replace(/\r/g, '');
     const p = program || detect(t);
-    const r = { program: p, energy: null, energyLabel: '', normal: null, scfConverged: null, optConverged: null, gap: null, gapNote: '', errorText: '', freqs: [], ir: [], imaginary: [], geoms: [], steps: [], warnings: [] };
+    const r = { program: p, energy: null, energyLabel: '', normal: null, cut: false, scfConverged: null, loose: false, optConverged: null, gap: null, gapNote: '', errorText: '', freqs: [], ir: [], imaginary: [], geoms: [], steps: [], warnings: [] };
     if (!p) { r.warnings.push('认不出是哪个程序的输出（支持 xTB、ORCA、Psi4、Gaussian、PySCF、NWChem、CP2K、Q-Chem）'); return r; }
     if (p === 'xtb') {
       // 拼接的独立作业必须整体切开，不能把上一份优化的坐标配给下一份 --hess。
@@ -728,7 +800,10 @@
     if (small.length && small.length === r.imaginary.length) r.warnings.push('虚频都很小（不到 50 cm⁻¹），常是积分格点或收敛标准太松引起的数值噪声。');
     if (r.scfConverged === false) r.warnings.push('SCF 没有收敛，能量不能用。');
     if (r.optConverged === false) r.warnings.push('结构优化没有收敛。');
+    if (r.loose) r.warnings.push('SCF 收敛了，但后面的迭代（CCSD 之类）没有收敛，这个能量不能用。');
     if (r.normal === false) r.warnings.push(r.errorText ? `程序没有正常结束，报错是：${r.errorText}` : '程序没有正常结束。');
+    r.cut = r.normal === null && !!BANNER[p] && BANNER[p].test(t);
+    if (r.cut) r.warnings.push('没看到程序的结束语：作业可能还没算完、超时被停了，或者这里只有前半段。');
     if (r.energy === null) r.warnings.push(r.energyHint || '没找到最终能量。');
     delete r.energyHint;
     return r;
@@ -865,7 +940,7 @@
 
   const pure = {
     SYMBOLS, Z, BOHR_ANGSTROM, HARTREE_EV, HARTREE_KCAL, METHODS, BASES, BASIS_NAME, TASKS, TASK_LABEL, PROGRAMS, USES, CHEM_REPOS,
-    element, parseXYZ, splitFrames, formula, checkSpin, generate, detect, parseOutput, geometries, stepEnergies, framesToXyz, energyDiff, licenceFamily, licenceVerdict, searchLinks,
+    element, parseXYZ, splitFrames, recognise, formula, checkSpin, generate, detect, parseOutput, troubleOf, geometries, stepEnergies, framesToXyz, energyDiff, licenceFamily, licenceVerdict, searchLinks,
     pypiName, parseTarget, summarizePypi, summarizeOsv,
   };
   if (typeof module === 'object' && module.exports) module.exports = pure;

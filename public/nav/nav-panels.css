@@ -233,6 +233,21 @@
 .cr-enter-hint{display:none;flex:none;padding:4px 8px;border-radius:6px;border:1px solid var(--line-strong);border-bottom-width:2px;background:var(--surface);color:var(--accent-text);font:600 11px/1 var(--font-mono);white-space:nowrap}
 .cr-rank-cell .cr-item.cr-hit .cr-enter-hint{display:inline-flex;align-items:center}
 .cr-rank-cell .cr-item:focus-visible{outline:2px solid var(--gold);outline-offset:1px}
+.cr-more-secs{margin:4px 0 0 6px;padding:6px 10px;border:0;border-radius:8px;background:none;color:var(--accent-text);font:600 13px/1.4 var(--font-sans);cursor:pointer;text-decoration:underline;text-underline-offset:3px;text-decoration-thickness:1px}
+.cr-more-secs:hover{background:var(--surface-2)}
+.cr-mol{margin-bottom:10px}
+.cr-mol :is(sub,sup){font-size:.8em;line-height:0}
+.cr-deep{margin-top:14px;padding-top:12px;border-top:1px solid var(--line)}
+.cr-deep:first-child{margin-top:0;padding-top:0;border-top:0}
+.cr-deep[hidden]{display:none}
+.cr-deep-cell .cr-item{gap:12px}
+.cr-kind-tag{flex:none;align-self:flex-start;min-width:58px;margin-top:1px;padding:3px 6px;border-radius:7px;background:var(--surface-2);color:var(--ink-2);font:600 11.5px/1.35 var(--font-sans);text-align:center}
+.cr-kind-tag[data-k=tool]{background:var(--accent-soft);color:var(--accent-text)}
+.cr-kind-tag[data-k=demo],.cr-kind-tag[data-k=game]{background:var(--gold-soft);color:var(--gold-ink)}
+.cr-deep-cell .cr-item-d b{font-weight:600;color:var(--ink-2)}
+.cr-guess{margin:2px 6px 10px;font-size:14px;color:var(--ink-2)}
+.cr-guess button{padding:3px 8px;border:1px solid var(--control-border);border-radius:8px;background:var(--surface);color:var(--accent-text);font:600 14px/1.5 var(--font-sans);cursor:pointer}
+.cr-guess .cr-paste{display:inline-block;color:var(--accent-text);font-weight:600;text-decoration:underline;text-underline-offset:3px}
 .cr-handoff-list{gap:8px}
 .cr-handoff-cell .cr-item{gap:13px;padding:12px 15px;border-radius:14px;border:1.5px solid var(--line);background:color-mix(in srgb,var(--surface-2) 55%,var(--surface))}
 .cr-handoff-cell .cr-item:hover{background:color-mix(in srgb,var(--surface-2) 92%,var(--surface));border-color:var(--line-strong)}

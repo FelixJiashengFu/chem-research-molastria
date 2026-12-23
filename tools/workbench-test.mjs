@@ -1,5 +1,6 @@
 // 计算工作台（public/workbench/）的测试：node --test tools/workbench-test.mjs
 // - 格式读写来回一致，晶体和表面的层间距对照解析值，IDPP、原子对应、构象归簇、Boltzmann；
+// - 一张真实世界的文件表（没有表头、个数不对、MOL2、断掉的 CIF……）过三个读法，读不了的每个代号都有一句中英文的话；
 // - Molden 读法、轨道、密度和它的梯度与 Hessian 对照 PySCF（tools/workbench/fixtures.py），cube 读写和积分；
 // - 自由原子密度的归一（∫ρ = Z）和氢原子的解析密度；Hirshfeld 面（孤立团簇合上、d_i + d_e 不小于核间距）、IGM 和 IGMH；
 // - R/S 和 E/Z 对照 RDKit 的新 CIP 标注器（tools/workbench/cip-fixture.py），镜像后全部翻转；
@@ -1033,3 +1034,176 @@ test('轨迹播放：隐藏标签页时暂停且零 tick、零 autosave，切回
   assert.equal(timeouts.size, 0);
 });
 
+test('XYZ 和 Gaussian 输入里小数点写成逗号也读对', () => {
+  const xyz = WB.parseAny('2\nx\nO 0,000 0,000 0,1173\nH 0,000 0,7572 -2,050000\n', 'a.xyz').frames[0].atoms;
+  assert.deepEqual(xyz.map((a) => [a.el, a.x, a.y, a.z]), [['O', 0, 0, 0.1173], ['H', 0, 0.7572, -2.05]]);
+  const gjf = WB.parseAny('# hf/sto-3g\n\nt\n\n0 1\nO 0,000 0,000 0,1173\nH, 0.0, 0.7572, -0.4692\n\n', 'a.gjf').frames[0].atoms;
+  assert.deepEqual(gjf.map((a) => a.z), [0.1173, -0.4692]);
+});
+
+// ── 真实世界里的文件 ──────────────────────────────────────────────────
+// 一张表：文件 → 读出几个原子，或者哪个代号。同一份文件拿给三个读法：工作台（wb-struct.js 的 parseAny）、代码台的坐标框
+// （code-core.js 的 parseXYZ）和坐标框认别的格式用的 recognise。第一列是工作台的答案，第二列是坐标框自己读得出几个（读不出写 0）。
+const ETHANOL = ['C -0.888300 0.167000 -0.027300', 'C 0.465800 -0.511600 -0.036800', 'O 1.431100 0.322900 0.586700', 'H -0.848700 1.117500 -0.569500', 'H -1.647100 -0.470400 -0.489600',
+  'H -1.196400 0.397800 0.997700', 'H 0.792000 -0.722400 -1.059700', 'H 0.424600 -1.455900 0.513800', 'H 1.467100 1.155000 0.084800'];
+const rows = (f = (s) => s) => ETHANOL.map(f).join('\n');
+const xyz = (body, n = 9, note = 'ethanol') => `${n}\n${note}\n${body}\n`;
+const CIF_NACL = WB.write('cif', [WB.crystal('nacl')], { frame: 0 });
+const MOL_FLAT = `ethanol
+  -DEMO-  12232026002D
+
+  3  2  0  0  0  0  0  0  0  0999 V2000
+    0.0000    0.0000    0.0000 C   0  0  0  0  0  0  0  0  0  0  0  0
+    1.2990    0.7500    0.0000 C   0  0  0  0  0  0  0  0  0  0  0  0
+    2.5981    0.0000    0.0000 O   0  0  0  0  0  0  0  0  0  0  0  0
+  1  2  1  0
+  2  3  1  0
+M  END
+`;
+const G_ROUTE = '%chk=a.chk\n# B3LYP/6-31G(d) Opt\n\nethanol\n\n';
+const FILES = [
+  ['标准 XYZ', 'a.xyz', xyz(rows()), 9, 9],
+  ['没有前两行', 'a.xyz', rows(), 9, 9],
+  ['Windows 换行', 'a.xyz', xyz(rows()).replace(/\n/g, '\r\n'), 9, 9],
+  ['老 Mac 换行', 'a.xyz', xyz(rows()).replace(/\n/g, '\r'), 9, 9],
+  ['制表符', 'a.xyz', xyz(rows((s) => s.replace(/ /g, '\t'))), 9, 9],
+  ['小数点是逗号', 'a.xyz', xyz(rows((s) => s.replace(/\./g, ','))), 9, 9],
+  ['后面还有受力和电荷', 'a.xyz', xyz(rows((s) => `${s} 0.001 -0.002 0.003 -0.18`)), 9, 9],
+  ['从 PDF 抄来的长减号', 'a.xyz', xyz(rows((s) => s.replace(/-/g, '−'))), 9, 9],
+  ['原子序数代替元素', 'a.xyz', xyz(rows((s) => s.replace(/^\w/, (e) => ({ C: 6, O: 8, H: 1 })[e]))), 9, 9],
+  ['元素带编号（C1、H4）', 'a.xyz', xyz(ETHANOL.map((s, i) => s.replace(/^\w/, (e) => `${e}${i + 1}`)).join('\n')), 9, 9],
+  ['每行前面有序号', 'a.xyz', xyz(ETHANOL.map((s, i) => `${i + 1} ${s}`).join('\n')), 9, 9],
+  ['漏写了注释行', 'a.xyz', `9\n${rows()}\n`, 9, 9],
+  ['开头一行是电荷和多重度', 'a.xyz', `0 1\n${rows()}\n`, 9, 9],
+  ['后面有空行', 'a.xyz', `\n${xyz(rows())}\n\n\n`, 9, 9],
+  ['extxyz，带晶胞', 'a.extxyz', xyz(rows((s) => `${s} 0.1 0.2 0.3`), 9, 'Lattice="10 0 0 0 10 0 0 0 10" Properties=species:S:1:pos:R:3:forces:R:3 energy=-154.1 pbc="T T T"'), 9, 9],
+  ['extxyz，坐标在元素前面', 'a.extxyz', xyz(rows((s) => s.replace(/^(\w) (.*)$/, '$2 $1')), 9, 'Properties=pos:R:3:species:S:1'), 9, 9],
+  ['轨迹的最后一帧没写完', 'a.xyz', xyz(rows()) + xyz(rows()) + xyz(ETHANOL.slice(0, 4).join('\n')), 9, 9],
+  ['写着 12 个、只有 9 个', 'a.xyz', xyz(rows(), 12), 'xyz:count', 0],
+  ['写着 8 个、其实 9 个', 'a.xyz', xyz(rows(), 8), 'xyz:count', 0],
+  ['有一行只有两个数', 'a.xyz', xyz(rows((s) => (s[0] === 'O' ? 'O 1.431100 0.322900' : s))), 'xyz:line', 0],
+  ['有一格是星号（溢出）', 'a.xyz', xyz(rows((s) => (s[0] === 'O' ? 'O 1.4311 ****** 0.5867' : s))), 'xyz:line', 0],
+  ['空文件', 'a.xyz', ' \n', 'file:empty', 0],
+  ['二进制文件', 'a.chk', '\x01\x02\x03\x04gauss\x05\x06\x07'.repeat(9), 'file:binary', 0],
+  ['MOL2', 'a.mol2', '@<TRIPOS>MOLECULE\nethanol\n 3 2\n@<TRIPOS>ATOM\n1 C1 0.0 0.0 0.0 C.3\n', 'file:mol2', 0],
+  ['文本文件里是 SMILES', 'a.txt', 'CC(=O)Oc1ccccc1C(=O)O\n', 'file:smiles', 0],
+  ['.smi，一行一个，带名字', 'a.smi', 'CCO ethanol\nc1ccccc1 benzene\n', 'file:smiles', 0],
+  ['InChI', 'a.txt', 'InChI=1S/C2H6O/c1-2-3/h3H,2H2,1H3\n', 'file:inchi', 0],
+  ['实验记录', 'notes.txt', 'Tuesday: ran the SN2 path again.\nThe barrier looks too low, check the basis set.\n', 'file:unknown', 0],
+  ['CIF', 'a.cif', CIF_NACL, 8, 0],
+  ['CIF 存成了 .txt', 'a.txt', CIF_NACL, 8, 0],
+  ['CIF 断在原子表里', 'a.cif', CIF_NACL.trimEnd().split('\n').slice(0, -2).join('\n') + '\nCl Cl', 'cif:cut', 0],
+  ['CIF 断在原子表之前', 'a.cif', CIF_NACL.slice(0, CIF_NACL.indexOf('_atom_site')).replace(/loop_\s*$/, ''), 'cif:sites', 0],
+  ['CIF 少一个晶胞参数', 'a.cif', CIF_NACL.replace(/_cell_length_b.*\n/, ''), 'cif:cell', 0],
+  ['生物大分子的 mmCIF', 'a.cif', 'data_1ABC\nloop_\n_atom_site.group_PDB\n_atom_site.Cartn_x\nATOM 1.0\n', 'file:mmcif', 0],
+  ['平面的 MOL（ChemDraw）', 'a.mol', MOL_FLAT, 3, 0],
+  ['MOL 断在半路', 'a.mol', MOL_FLAT.split('\n').slice(0, 6).join('\n'), 'mol:count', 0],
+  ['MOL 里有 R 基团', 'a.mol', MOL_FLAT.replace(' O   0', ' R#  0'), 'mol:atom', 0],
+  ['V3000 的 MOL', 'a.mol', 'x\n\n\n  0  0  0     0  0            999 V3000\nM  V30 BEGIN CTAB\nM  END\n', 'mol:v3000', 0],
+  ['Gaussian 输入', 'a.gjf', `${G_ROUTE}0 1\n${rows()}\n\n`, 9, 0],
+  ['Gaussian 输入，内坐标', 'a.gjf', `${G_ROUTE}0 1\nC\nC 1 1.52\nO 2 1.42 1 109.5\n\n`, 'file:zmatrix', 0],
+  ['Gaussian 输入，坐标在 .chk 里', 'a.gjf', '%chk=a.chk\n# B3LYP/6-31G(d) Freq Geom=AllCheck\n\n', 'gjf:empty', 0],
+  ['ORCA 输入', 'a.inp', `! B3LYP def2-SVP\n* xyz 0 1\n${rows()}\n*\n`, 9, 0],
+  ['ORCA 输入，有一行缺一个数', 'a.inp', `! B3LYP\n* xyz 0 1\n${rows((s) => (s[0] === 'O' ? 'O 1.431100 0.322900' : s))}\n*\n`, 'orca:line', 0],
+  ['ORCA 输入，坐标段没有结尾', 'a.inp', `! B3LYP\n* xyz 0 1\n${rows()}\n`, 'orca:end', 0],
+  ['ORCA 输入，坐标在别的文件里', 'a.inp', '! B3LYP\n* xyzfile 0 1 start.xyz\n', 'orca:file', 0],
+  ['ORCA 输入，内坐标', 'a.inp', '! HF\n* int 0 1\nC 0 0 0 0 0 0\nO 1 0 0 1.2 0 0\n*\n', 'file:zmatrix', 0],
+  ['POSCAR 少一行坐标', 'POSCAR', WB.write('poscar', [WB.crystal('nacl')], { frame: 0 }).trimEnd().split('\n').slice(0, -1).join('\n'), 'poscar:count', 0],
+];
+const HAN = /[㐀-鿿]/;
+
+test('真实世界里的文件：每个读法要么读对，要么说出是什么、哪一行、怎么办', () => {
+  for (const [what, name, text, want, box] of FILES) {
+    let r = null, err = null;
+    try { r = WB.parseAny(text, name); } catch (e) { err = e; }
+    if (typeof want === 'number') {
+      assert.ok(!err, `${what}：${err?.message}`);
+      const { atoms } = r.frames[0];
+      assert.equal(atoms.length, want, what);
+      assert.ok(r.frames.every((f) => f.atoms.every((a) => Object.hasOwn(WB.ZOF, a.el) && [a.x, a.y, a.z].every(Number.isFinite))), `${what}：有的原子不完整`);
+      if (want === 9) { assert.equal(atoms.map((a) => a.el).join(''), 'CCOHHHHHH', what); close(atoms[2].x, 1.4311, 1e-9, what); close(atoms[8].z, 0.0848, 1e-9, what); }
+    } else {
+      assert.equal(err?.message, want, what);
+      const [zh, en] = WB.explain(err);
+      assert.ok(HAN.test(zh) && !HAN.test(en) && !/undefined|NaN/.test(zh + en) && !zh.includes(want) && !en.includes(want), `${what}：${zh} / ${en}`);
+      if (err.line && /:(?:line|count|cut|charge|end)$/.test(want)) assert.ok(zh.includes(`第 ${err.line} 行`) && en.includes(`ine ${err.line}`), `${what}：没说是哪一行：${zh}`);
+    }
+    // 代码台的坐标框：自己读得出的个数；读不出时至少一句错，而且没有一个原子缺坐标
+    const c = Code.parseXYZ(text);
+    assert.equal(c.errors.length ? 0 : c.atoms.length, box, `${what}（坐标框）：${c.errors[0] ?? ''}`);
+    assert.ok(c.atoms.every((a) => [a.x, a.y, a.z].every(Number.isFinite)), `${what}（坐标框）：有的原子不完整`);
+    // 坐标框再用 recognise 认：和工作台同一个答案
+    const s = Code.recognise(text, WB);
+    if (want === 'file:smiles') assert.deepEqual([s.kind, s.smiles, s.count], ['smiles', text.split(/\s/)[0], text.trim().split('\n').length], what);
+    else if (typeof want === 'number') assert.deepEqual([s.kind, s.atoms.length], ['file', want], `${what}（recognise）`);
+    else assert.ok(s.kind === 'why' && s.why.every((x) => x.length > 8), `${what}（recognise）：${JSON.stringify(s)}`);
+  }
+  // 行号数的是原文的行；两个数是写着的和实际的
+  const of = (what) => { const f = FILES.find((x) => x[0] === what); try { WB.parseAny(f[2], f[1]); } catch (e) { return e; } return null; };
+  assert.deepEqual([of('有一行只有两个数').line, of('有一行只有两个数').text], [5, 'O 1.431100 0.322900']);
+  assert.deepEqual([of('写着 12 个、只有 9 个').want, of('写着 12 个、只有 9 个').got, of('写着 8 个、其实 9 个').got], [12, 9, 9]);
+  // 读出来的附带信息：帧数、电荷和多重度、晶胞、平面图、没写完的一帧
+  const got = (what) => { const f = FILES.find((x) => x[0] === what); return WB.parseAny(f[2], f[1]); };
+  assert.deepEqual([got('轨迹的最后一帧没写完').frames.length, got('轨迹的最后一帧没写完').notes], [2, ['cut-frame']]);
+  assert.deepEqual([got('开头一行是电荷和多重度').charge, got('开头一行是电荷和多重度').mult, got('Gaussian 输入').mult, got('ORCA 输入').charge], [0, 1, 1, 0]);
+  close(got('extxyz，带晶胞').frames[0].cell[2][2], 10, 0);
+  assert.ok(got('平面的 MOL（ChemDraw）').notes.includes('flat'));
+  assert.equal(WB.parseAny(MOL_FLAT.replace('2D', '3D'), 'a.mol').notes.length, 0, '标着 3D 的平面分子（苯、水）不是平面图');
+  assert.equal(WB.parseAny([...xyz(rows())].join('\0'), 'a.xyz').frames[0].atoms.length, 9, 'PowerShell 存成 UTF-16 的文件');
+  // 是不是 SMILES：.smi 看文件名（第一行可以是列名），别的看内容
+  const why = (text, name) => { try { WB.parseAny(text, name); } catch (e) { return [e.message, e.smiles, e.name, e.count]; } return null; };
+  assert.deepEqual(why('smiles name\nCCO ethanol\nCO methanol\n', 'a.smi'), ['file:smiles', 'CCO', 'ethanol', 2]);
+  assert.equal(why('NO reaction\n', 'notes.txt')[0], 'file:unknown');
+});
+
+test('缺一个坐标的行：每种格式都不读成原子', () => {
+  const water = [{ atoms: WATER2, cell: null, energy: null, comment: 'w' }], nacl = [WB.crystal('nacl')];
+  for (const f of ['xyz', 'gjf', 'orca', 'pdb', 'mol', 'cif', 'poscar']) {
+    const crystal = f === 'cif' || f === 'poscar', text = WB.write(f, crystal ? nacl : water, { frame: 0 }), lines = text.split('\n');
+    assert.ok(WB.parseAny(text, `a.${WB.EXT[f]}`).frames[0].atoms.length > 2, f);
+    const isRow = { xyz: /^O/, gjf: /^\s*O/, orca: /^\s*O/, pdb: /^(?:ATOM|HETATM)/, mol: /^\s+-?\d+\.\d+\s+-?\d+\.\d+\s+-?\d+\.\d+ [A-Z]/, cif: /^\s*Na\d*\s+Na/, poscar: /^\s*-?\d+\.\d+\s+-?\d+\.\d+\s+-?\d+\.\d+/ }[f];
+    const at = lines.reduce((k, l, i) => (isRow.test(l) ? i : k), -1); // 最后一个这样的行
+    assert.ok(at > 0, `${f}：没找到坐标行`);
+    lines[at] = f === 'pdb' ? lines[at].slice(0, 46) + ' '.repeat(8) + lines[at].slice(54) : f === 'mol' ? ' '.repeat(10) + lines[at].slice(10) : lines[at].replace(/\s+\S+\s*$/, '');
+    assert.throws(() => WB.parseAny(lines.join('\n'), `a.${WB.EXT[f]}`), (e) => !!WB.explain(e), `${f}：${lines[at]}`);
+  }
+});
+
+test('wb-struct.js 抛出的每个代号都有一句话（中英两版），别的页面不会看到 “cif:atoms” 这样的代号', () => {
+  const src = read('public/workbench/wb-struct.js'), thrown = src.slice(0, src.indexOf('const WHY = {')) + src.slice(src.indexOf('function explain('));
+  const codes = new Set([...thrown.matchAll(/'((?:file|xyz|pdb|mol|cif|poscar|gjf|orca|cdxml|project|supercell|slab|superpose|idpp):[\w-]+)'/g)].map((m) => m[1]));
+  for (const f of ['xyz', 'pdb', 'mol', 'cif', 'poscar', 'gjf', 'orca']) codes.add(`${f}:empty`);
+  for (const c of ['preset:unknown', 'write:nope', 'stopped']) codes.add(c);
+  assert.ok(codes.size > 50, `${codes.size} 个`);
+  for (const c of codes) {
+    const why = WB.explain(c);
+    assert.ok(Array.isArray(why) && HAN.test(why[0]) && !HAN.test(why[1]) && why[1].length > 7, `${c}：${why}`);
+  }
+  assert.equal(WB.explain('molden:gto'), null, '别的模块的代号不归它管');
+});
+
+test('认格式：几万个空行的文件也马上有答案（行首的空白不跨行）', () => {
+  for (const [head, want] of [['', 'xyz'], ['data_x\n_cell_length_a 5\n', 'cif'], ['#p b3lyp\n\nt\n\n0 1\n', 'gjf']]) {
+    const t0 = performance.now();
+    assert.equal(WB.detectFormat(`${'\n'.repeat(50000)}${head}x`, ''), want);
+    assert.ok(performance.now() - t0 < 2000, `${Math.round(performance.now() - t0)} ms`); // 以前要十几秒，页面卡住
+  }
+  assert.equal(WB.detectFormat('  \t data_quartz\n', ''), 'cif', '行首有空格也认得');
+});
+
+test('工作台的外壳：别的代号也有话说，标签的英文短名，在线计算的上限和模型接口一样', () => {
+  const src = read('public/workbench/workbench.js'), err = src.slice(src.indexOf('const ERR = {'), src.indexOf('function errText'));
+  for (const f of ['wb-wfn.js', 'wb-calc.js', 'wb-worker.js']) {
+    for (const [, c] of read(`public/workbench/${f}`).matchAll(/(?:new Error|fail)\('([a-z]+:[\w-]+)'/g)) assert.ok(err.includes(`'${c}'`) || WB.explain(c), `${f} 抛的 ${c} 没有一句话`);
+  }
+  const max = Number(/ONLINE_MAX = (\d+)/.exec(src)[1]);
+  assert.equal(max, Number(/n < 1 \|\| n > (\d+)\) return \{ error: 'XYZ 的第一行/.exec(read('public/models/models.js'))[1]), '模型接口页的上限');
+  assert.equal(max, Number(/MAX_HEAVY, MAX_ATOMS, MAX_QUEUE = \d+, (\d+)/.exec(read('tools/uma-server/server.py'))[1]), '计算服务的上限');
+  assert.match(src, /const SHORT = \{ crystal: 'Crystals', wfn: 'Orbitals & NCI', spec: 'Spectra', project: 'Project' \}/);
+  // 查看器还没好的时候，有结构就说“正在载入”，不说“还没有结构”
+  assert.match(src, /tell\(current\(\) \? 'loading' : 'empty'\)/);
+  // 触屏：点过之后手指才归查看器管，没点时页面照常滚动；样式里不能再写死 touch-action:none
+  assert.match(src, /MW\.tapToUse\?\.\(stage, \{ frame: stage/);
+  assert.match(read('public/shared-widgets.js'), /function tapToUse\(target, \{ frame[\s\S]*\btapToUse,/);
+  assert.doesNotMatch(read('public/workbench/workbench.css'), /touch-action:none/);
+});

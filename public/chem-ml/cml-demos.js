@@ -11,7 +11,7 @@ window.MOLASTRIA_CHEMML_DEMOS = (K, DEMOS) => {
   const pct = (v) => `${(100 * v).toFixed(0)} %`;
   const range = M.range;
   // 画布坐标 → 数据坐标（和 plot() 的边距一致：左 50、右 12、上 26、下 36）
-  const toData = (cv, e, x, y) => { const r = cv.getBoundingClientRect(), k = cv.clientWidth / r.width, px = (e.clientX - r.left) * k, py = (e.clientY - r.top) * k, W = cv.clientWidth - 62, H = cv.clientHeight - 62; return [x[0] + ((px - 50) / W) * (x[1] - x[0]), y[1] - ((py - 26) / H) * (y[1] - y[0])]; };
+  const toData = (cv, e, x, y) => { const r = cv.getBoundingClientRect(), k = cv.clientWidth / r.width, px = (e.clientX - r.left) * k, py = (e.clientY - r.top) * k, W = cv.clientWidth - 62, T = cv.padT || 26, H = cv.clientHeight - 36 - T; return [x[0] + ((px - 50) / W) * (x[1] - x[0]), y[1] - ((py - T) / H) * (y[1] - y[0])]; };
 
   // ── 画分子图（二维摆放，原子按元素着色，可高亮一组原子）──────────────
   const ECOL = { C: '#5c636a', N: '#4263eb', O: '#e03131', S: '#e0a800', P: '#f08c00', F: '#2b8a3e', Cl: '#2f9e44', Br: '#a5432a', I: '#7048e8', B: '#c2255c' };

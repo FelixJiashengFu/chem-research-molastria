@@ -136,6 +136,10 @@
 .tip-hint{margin-top:4px;color:var(--accent-text)}
 .tip-title{overflow-wrap:anywhere}
 @media(max-width:1080px){.net-stats{grid-template-columns:repeat(2,1fr)}}
+/* 四个数字要等目录载入：先占住位置，免得搜索框被推下去 */
+.net-stats:empty{min-height:108px}
+@media(max-width:1080px){.net-stats:empty{min-height:215px}}
+@media(max-width:430px){:root[lang=en] .net-stats:empty{min-height:266px}}
 @media(max-width:640px){.net-stats{grid-template-columns:1fr 1fr}.net-combo input{font-size:15px}.net-focus h2{font-size:19px}}
 .filter-line{display:flex;gap:8px;align-items:baseline}
 .filter-line .breakdown{flex:1}

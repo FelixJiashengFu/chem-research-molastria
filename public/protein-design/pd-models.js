@@ -131,7 +131,22 @@
   function hpDesignability(N) {
     const STS = hpStructures(N), count = new Array(STS.length).fill(0);
     let unique = 0, total = 1 << N;
-    for (let s = 0; s < total; s++) { const f = hpFold(s, STS); if (f.deg === 1 && f.E < 0) { unique++; count[f.at]++; } }
+    // 接触完全一样的构象，对任何序列能量都一样，合成一组；接触多的排在前面，够不着当前最低能量就不用往下看。结果和逐个比较完全一样，快约八倍
+    const groups = new Map();
+    STS.forEach((st, at) => { const k = [...st.masks].sort((x, y) => x - y).join(), g = groups.get(k); if (g) g.n++; else groups.set(k, { at, n: 1, masks: st.masks }); });
+    const sorted = [...groups.values()].sort((x, y) => y.masks.length - x.masks.length || x.at - y.at), G = sorted.length;
+    const len = Int32Array.from(sorted, (g) => g.masks.length), num = Int32Array.from(sorted, (g) => g.n), flat = Int32Array.from(sorted.flatMap((g) => g.masks));
+    for (let s = 0; s < total; s++) {
+      let best = 0, deg = 0, at = -1;
+      for (let g = 0, i = 0; g < G; g++) {
+        const n = len[g];
+        if (n < best || (n === best && deg > 1)) break;
+        let e = 0;
+        for (const end = i + n; i < end; i++) if ((s & flat[i]) === flat[i]) e++;
+        if (e > best) { best = e; deg = num[g]; at = g; } else if (e === best) deg += num[g];
+      }
+      if (best > 0 && deg === 1) { unique++; count[sorted[at].at]++; }
+    }
     const order = count.map((c, i) => [c, i]).sort((a, b) => b[0] - a[0]);
     return { STS, count, unique, total, uniqueFrac: unique / total, top: order.slice(0, 12), maxCount: order[0][0] };
   }

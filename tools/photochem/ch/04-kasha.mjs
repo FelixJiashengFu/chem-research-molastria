@@ -24,7 +24,7 @@ export default {
   ],
   points: [
     [['Kasha 规则', 'Kasha’s rule'], ['发光几乎总是来自同一自旋多重度里最低的激发态；是经验规律，不是定理。', 'Emission comes almost always from the lowest excited state of a given multiplicity; an empirical rule, not a theorem.'], 'approx'],
-    [['能隙律', 'The energy-gap law'], ['弱耦合时 k_nr 随 ΔE/ħω 近似指数下降；同位素效应是它的证据。', 'For weak coupling k_nr falls roughly exponentially with ΔE/ħω; the isotope effect is evidence for it.'], 'tested'],
+    [['能隙律', 'The energy-gap law'], ['弱耦合时 $k_{nr}$ 随 $\\Delta E/\\hbar\\omega$ 近似指数下降；同位素效应是它的证据。', 'For weak coupling $k_{nr}$ falls roughly exponentially with $\\Delta E/\\hbar\\omega$; the isotope effect is evidence for it.'], 'tested'],
     [['薁的 S₂ 荧光', 'Azulene’s S₂ fluorescence'], ['S₂–S₁ 能隙大、S₁–S₀ 能隙小，能隙律给出反 Kasha 行为。', 'A large S₂–S₁ gap and a small S₁–S₀ gap: the gap law produces anti-Kasha behaviour.'], 'tested'],
     [['重原子效应', 'Heavy-atom effect'], ['旋–轨耦合随核电荷急剧增大，含 Br、I、Ir、Pt 的分子窜越快。', 'Spin–orbit coupling rises steeply with nuclear charge; Br, I, Ir and Pt speed crossing.'], 'tested'],
     [['El-Sayed 规则', 'El-Sayed’s rules'], ['轨道类型改变（nπ* ↔ ππ*）的窜越快，不改变的慢。', 'Crossing that changes orbital type (nπ* ↔ ππ*) is fast; crossing that does not is slow.'], 'tested'],

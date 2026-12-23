@@ -17,6 +17,7 @@
   const $ = (id) => document.getElementById(id);
   const main = $('to');
   if (!main) return;
+  if (en) document.title = 'U of T · AI for Chemistry & Materials · MolAstria';
 
   // ── 关系图：加速联盟在中间，其余按种类排在两圈上（位置手排，好读）
   const POS = { ac: [400, 235], matter: [235, 130], hattrick: [400, 65], lilienfeld: [565, 130], cdl: [725, 95], a3md: [85, 235], cel: [215, 345], vector: [720, 250], dsi: [590, 345], cptg: [400, 415], scinet: [200, 450], cqiqc: [600, 450] };

@@ -36,6 +36,17 @@ jobs:
         run: node --test tools/shared-nav-budget-test.mjs tools/control-contrast-test.mjs
       - name: Homepage catalogue bootstrap
         run: node --test tools/catalog-boot-test.mjs
+      # Files derived from the content of every section. Rebuilt before their tests, so a chapter added without a rebuild
+      # still publishes with a complete search, right titles in the guided routes and right numbers on the homepage.
+      - name: Rebuild the site search index, the guided routes, the homepage numbers and the review cards
+        run: |
+          node tools/build-site-index.mjs
+          node tools/build-start.mjs
+          node tools/build-home.mjs
+          node tools/build-review.mjs
+          node tools/build-gloss.mjs
+      - name: Site search, guided routes, homepage and My Learning
+        run: node --test tools/site-search-test.mjs tools/start-test.mjs tools/home-test.mjs tools/me-test.mjs tools/chapter-pages-test.mjs tools/shared-reader-test.mjs tools/cite-test.mjs
       - name: Realms of Physics content
         run: node --test tools/realms-test.mjs
       - name: Network engine tests
@@ -100,6 +111,10 @@ jobs:
         run: node --test tools/tensor-test.mjs
       - name: Molecular dynamics models and content
         run: node --test tools/md-test.mjs tools/md/deepmd/test.mjs
+      - name: Neural-network wavefunctions (variational Monte Carlo checked against exact energies)
+        run: node --test tools/nwf-test.mjs
+      - name: Chirality and asymmetric catalysis models and content
+        run: node --test tools/chiral-test.mjs
       - name: Photochemistry models and content
         run: node --test tools/photochem-test.mjs
       - name: Playground game physics
@@ -131,6 +146,8 @@ jobs:
           python -m pip install pyscf
           npm ci --prefix tools/e2e
           node --test tools/code-test.mjs
+      - name: Molecule page (names, CAS numbers and formulas checked with OpenChemLib), calculation clinic, glossary, Model API logic
+        run: node --test tools/molecule-test.mjs tools/clinic-test.mjs tools/glossary-test.mjs tools/model-api-test.mjs
       - name: Literature extractor (R-group substitution, reagent table formulas, conditions, scoring, exports, sample figure)
         run: node --test tools/extract-test.mjs
       - name: Paper Studio (PaperOrchestra port — prompts, templates, audits, pipeline and key handling, checked against the Python original)

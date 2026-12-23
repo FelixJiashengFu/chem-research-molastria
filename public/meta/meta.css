@@ -202,5 +202,6 @@ input[type=number]{width:88px}
   .mx-search{margin-left:0;width:100%}
   .mx-search input{width:100%}
   .mx-foot{flex-direction:column;gap:8px}
+  .mx-foot strong{white-space:normal}
   .mx-head h2{font-size:22px}
 }

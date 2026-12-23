@@ -142,6 +142,7 @@ test('第二章：贴 XYZ 判定点群：读法宽容，30 个分子随便转向
   assert.equal(p.atoms.map((a) => a[0]).join(), 'O,O,H');
   assert.equal(p.bad.join(), '6');
   assert.equal(M.parseXYZ('H 0 0 0\nH 0 0 0.74\n').atoms.length, 2);
+  assert.equal(M.parseXYZ('O 0,000 0,000 0,1173\nH 0,000 0,7572 -0,4692').atoms.map((a) => a.join(' ')).join('; '), 'O 0 0 0.1173; H 0 0.7572 -0.4692', '小数点写成逗号');
   assert.equal(M.parseXYZ('5\nx\nC 0 0 0\n').mismatch, true);
   assert.equal(M.parseXYZ(Array.from({ length: 130 }, (_, i) => `H ${i} 0 0`).join('\n')).tooMany, true);
   let q = 12345; const rnd = () => { q = (q * 16807) % 2147483647; return q / 2147483647 - 0.5; };

@@ -24,15 +24,15 @@ export default {
     { note: [r`**隧穿和同位素效应。** 隧穿概率对质量非常敏感，所以它最直接的实验信号是异常大的动力学同位素效应和随温度变化的异常行为（Arrhenius 图弯曲、指前因子之比远离 1）。下一章讲这些。`, r`**Tunnelling and isotope effects.** Tunnelling probability is extremely sensitive to mass, so its most direct experimental signature is an unusually large kinetic isotope effect with anomalous temperature dependence (curved Arrhenius plots, ratios of pre-exponential factors far from 1). The next chapter covers these.`], kind: 'info' },
   ],
   points: [
-    [['u = hcν‡/k_BT 决定隧穿的重要性', 'u = hcν‡/k_BT measures how much tunnelling matters'], ['氢转移的虚频 1000–2000i cm⁻¹，室温下 u 在 5 到 10。', 'Hydrogen transfers have imaginary frequencies of 1000–2000i cm⁻¹, so u is 5–10 at room temperature.'], 'tested'],
+    [['$u = hc\\tilde\\nu^\\ddagger/k_BT$ 决定隧穿的重要性', '$u = hc\\tilde\\nu^\\ddagger/k_BT$ measures how much tunnelling matters'], ['氢转移的虚频 1000–2000i cm⁻¹，室温下 u 在 5 到 10。', 'Hydrogen transfers have imaginary frequencies of 1000–2000i cm⁻¹, so u is 5–10 at room temperature.'], 'tested'],
     [['Wigner 只在高温可用', 'Wigner is a high-temperature correction'], ['是对 ħ² 的一阶修正，只看势垒顶的曲率。', 'A first-order correction in ħ², using only the barrier-top curvature.'], 'approx'],
     [['Bell 在 u = 2π 发散', 'Bell diverges at u = 2π'], ['无限抛物线势垒越往下越窄；要截断。', 'An infinite parabolic barrier narrows without limit below the top; it must be truncated.'], 'proved'],
     [['Eckart 有精确解', 'Eckart has an exact solution'], ['透射概率是解析的；演示和数值解 Schrödinger 方程一致。', 'Its transmission probability is analytic; the demo agrees with a numerical solution of the Schrödinger equation.'], 'proved'],
-    [['交叉温度 T_c = ħω‡/(2πk_B)', 'Crossover temperature T_c = ħω‡/(2πk_B)'], ['低于它，隧穿主导，需要多维方法或瞬子。', 'Below it tunnelling dominates and multidimensional or instanton methods are needed.'], 'approx'],
+    [['交叉温度 $T_c = \\hbar\\omega^\\ddagger/(2\\pi k_B)$', 'Crossover temperature $T_c = \\hbar\\omega^\\ddagger/(2\\pi k_B)$'], ['低于它，隧穿主导，需要多维方法或瞬子。', 'Below it tunnelling dominates and multidimensional or instanton methods are needed.'], 'approx'],
     [['隧穿控制', 'Tunnelling control'], ['甲基羟基卡宾在 11 K 下穿过更高但更窄的势垒变成乙醛。', 'At 11 K methylhydroxycarbene passes a higher but narrower barrier to give acetaldehyde.'], 'tested'],
   ],
   math: [
-    [r`u = \frac{\hbar\omega^\ddagger}{k_BT} = \frac{hc\,\tilde\nu^\ddagger}{k_BT} = \frac{1.4388\ \mathrm{cm\,K}\times\tilde\nu^\ddagger}{T}`, ['隧穿参数；1.4388 cm·K 是 hc/k_B。', 'The tunnelling parameter; 1.4388 cm K is hc/k_B.']],
+    [r`u = \frac{\hbar\omega^\ddagger}{k_BT} = \frac{hc\,\tilde\nu^\ddagger}{k_BT} = \frac{1.4388\ \mathrm{cm\,K}\times\tilde\nu^\ddagger}{T}`, ['隧穿参数；1.4388 cm·K 是 $hc/k_B$。', 'The tunnelling parameter; 1.4388 cm K is $hc/k_B$.']],
     [r`\kappa_{\mathrm W} = 1 + \frac{1}{24}\,u^2`, ['Wigner 修正 [@wigner1932]。', 'The Wigner correction [@wigner1932].']],
     [r`\kappa_{\mathrm{Bell}} = \frac{u/2}{\sin(u/2)}, \qquad u < 2\pi`, ['无限抛物线势垒 [@bell1959]。', 'The infinite parabolic barrier [@bell1959].']],
     [r`P(E) = \frac{\cosh[2\pi(a+b)] - \cosh[2\pi(a-b)]}{\cosh[2\pi(a+b)] + \cosh(2\pi d)}`, ['Eckart 势垒的透射概率；a、b 正比于两侧的波数，d 由势垒高和宽决定 [@eckart1930]。', 'The transmission probability of the Eckart barrier; a and b are proportional to the wave numbers on either side, d set by the barrier’s height and width [@eckart1930].']],
@@ -46,6 +46,6 @@ export default {
       [r`$u = 7.19 > 2\pi = 6.28$：无限抛物线的 Bell 公式发散，不能用。`, r`$u = 7.19 > 2\pi = 6.28$: Bell’s infinite-parabola formula diverges and cannot be used.`],
       [r`$T_c = 1.4388 \times 1500 / (2\pi) = 343$ K。300 K 已经低于交叉温度。`, r`$T_c = 1.4388 \times 1500 / (2\pi) = 343$ K, so 300 K is already below the crossover.`],
     ],
-    a: ['u ≈ 7.2，Wigner ≈ 3.2（不可靠），Bell 发散，T_c ≈ 343 K。这时要用 Eckart 或多维隧穿；在演示里把虚频设成 1500、温度设成 300 K，看 Eckart 给出多少。', 'u ≈ 7.2, Wigner ≈ 3.2 (unreliable), Bell diverges, T_c ≈ 343 K. Eckart or multidimensional tunnelling is needed; set 1500 cm⁻¹ and 300 K in the demo to see what Eckart gives.'],
+    a: ['u ≈ 7.2，Wigner ≈ 3.2（不可靠），Bell 发散，$T_c$ ≈ 343 K。这时要用 Eckart 或多维隧穿；在演示里把虚频设成 1500、温度设成 300 K，看 Eckart 给出多少。', 'u ≈ 7.2, Wigner ≈ 3.2 (unreliable), Bell diverges, $T_c$ ≈ 343 K. Eckart or multidimensional tunnelling is needed; set 1500 cm⁻¹ and 300 K in the demo to see what Eckart gives.'],
   },
 };

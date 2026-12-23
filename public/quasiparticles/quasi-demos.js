@@ -255,7 +255,7 @@ window.MOLASTRIA_QUASI_DEMOS = (K, DEMOS) => {
     note: L('H = −μ Σ_j (c†_j c_j − ½) − t Σ_j (c†_j c_{j+1} + h.c.) + Δ Σ_j (c_j c_{j+1} + h.c.)，开边界，Bogoliubov–de Gennes 矩阵 2N × 2N，用 Jacobi 方法求全部本征值。体能谱 E(k) = ±√((2t cos k + μ)² + 4Δ² sin² k)，在 μ = ±2t 处关闭能隙：这就是拓扑相变。在 μ = 0、Δ = t 的“甜点”上零能模正好为零、完全局域在两端的格点上。真实的实验（超导体–半导体纳米线、磁性原子链）是否看到了 Majorana 零能模，至今有争议。', 'H = −μ Σ_j (c†_j c_j − ½) − t Σ_j (c†_j c_{j+1} + h.c.) + Δ Σ_j (c_j c_{j+1} + h.c.), open boundaries, a 2N × 2N Bogoliubov–de Gennes matrix whose eigenvalues are all found by the Jacobi method. The bulk spectrum E(k) = ±√((2t cos k + μ)² + 4Δ² sin² k) closes its gap at μ = ±2t: the topological phase transition. At the “sweet spot” μ = 0, Δ = t the zero modes are exactly zero and fully localised on the end sites. Whether real experiments (superconductor–semiconductor nanowires, chains of magnetic atoms) have seen Majorana zero modes remains disputed.'),
     draw(s, [a, b], c) {
       const key = `${s.D}|${s.N}`;
-      if (DEMOS.kitaev.key !== key) { const mus = lin(-3.5, 3.5, 71); DEMOS.kitaev.key = key; DEMOS.kitaev.cache = { mus, E: mus.map((m) => M.kitaevSpectrum(s.N, m, 1, s.D).values) }; }
+      if (DEMOS.kitaev.key !== key) { const n = s.N > 36 ? 35 : 71, mus = lin(-3.5, 3.5, n), half = mus.slice(0, (n + 1) / 2).map((m) => M.kitaevSpectrum(s.N, m, 1, s.D).values); DEMOS.kitaev.key = key; DEMOS.kitaev.cache = { mus, E: mus.map((_, i) => half[Math.min(i, n - 1 - i)]) }; } // E(μ) = E(−μ)，只算一半；链长时少取几个 μ，免得页面停住
       const { mus, E } = DEMOS.kitaev.cache, pts = [];
       mus.forEach((m, i) => E[i].forEach((e) => { if (Math.abs(e) < 4) pts.push([m, e]); }));
       const cur = M.kitaevSpectrum(s.N, s.mu, 1, s.D), mid = s.N - 1, zs = [cur.values[mid], cur.values[mid + 1]];

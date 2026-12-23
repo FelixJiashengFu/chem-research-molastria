@@ -37,6 +37,8 @@
 .sp-ctl-l{font-size:12.5px;color:var(--ink-2)}
 .sp-ctl-seg{grid-column:1/-1;display:flex;flex-wrap:wrap;align-items:center;gap:6px 12px;min-width:0}
 .sp-ctl-seg .fs-btns{display:flex;flex-wrap:wrap;gap:6px}
+.sp-ctl .button{min-height:34px;padding:5px 11px;font-size:12.5px}
+.sp-ctl .button[aria-pressed=true]{background:var(--accent);border-color:var(--accent);color:var(--accent-ink)}
 .sp-ctl-sel select,.sp-ctl-text input{width:100%;min-height:38px;padding:6px 9px;border:1px solid var(--control-border);border-radius:4px;background:var(--paper);color:var(--ink);font:inherit;font-size:13px;min-width:0}
 .sp-ctl-text input{font-family:var(--font-mono)}
 .sp-ctl-check{flex-direction:row!important;align-items:center;gap:8px!important;min-height:38px}
@@ -57,18 +59,23 @@
 .nw-filter .button{min-height:34px;padding:5px 12px;font-size:13px}
 .nw-filter .button b{font:600 11.5px/1 var(--font-num);opacity:.7;margin-left:4px}
 .nw-filter .button[aria-pressed=true]{background:var(--accent);border-color:var(--accent);color:var(--accent-ink)}
+.nw-filter .button[aria-pressed=true] b{opacity:1}
 .nw-cards{list-style:none;margin:0;padding:0;display:grid;grid-template-columns:repeat(auto-fill,minmax(min(100%,340px),1fr));gap:14px}
 .nw-card a{display:flex;flex-direction:column;gap:8px;height:100%;padding:16px 18px;border:1px solid var(--line);border-radius:8px;background:var(--surface);color:var(--ink);text-decoration:none;transition:border-color .15s,transform .15s}
 .nw-card a:hover,.nw-card a:focus-visible{border-color:var(--accent-2);transform:translateY(-2px)}
 .nw-card h3{margin:0;font-size:17px;line-height:1.45}
-.nw-card p{margin:0;font-size:13.5px;line-height:1.75;color:var(--ink-2)}
+.nw-jump{margin:-4px 0 14px;font-size:13.5px}
+.nw-jump a{display:inline-flex;align-items:center;gap:4px;min-height:28px;font-weight:600}
+/* 列表只为挑一条来读：导语露六行（手机四行），全文在图解开头还有一遍 */
+.nw-card p{margin:0;font-size:13.5px;line-height:1.75;color:var(--ink-2);display:-webkit-box;-webkit-box-orient:vertical;-webkit-line-clamp:6;overflow:hidden}
+@media (max-width:600px){.nw-card p{-webkit-line-clamp:4}}
 .nw-card-top{display:flex;flex-wrap:wrap;gap:4px 12px;font-size:12px;color:var(--muted)}
 .nw-card-top time{font-family:var(--font-num);font-weight:600;color:var(--gold-ink)}
 .nw-card-foot{margin-top:auto;display:flex;justify-content:space-between;gap:10px;font-size:12px;color:var(--muted);font-style:italic}
 .nw-more{font-style:normal;color:var(--accent-text);font-weight:600;white-space:nowrap}
 
 /* ── 一条新闻 ── */
-.nw-item{border-top:1px solid var(--line);margin-top:28px;scroll-margin-top:calc(var(--cr-nav-height,64px) + 12px)}
+.nw-item{border-top:1px solid var(--line);margin-top:28px;scroll-margin-top:8px}
 .nw-item:focus{outline:none}
 .nw-head h2{font-size:clamp(22px,2.6vw,30px);line-height:1.35;margin:4px 0 10px;font-weight:600;max-width:40ch}
 .nw-meta{display:flex;flex-wrap:wrap;align-items:center;gap:6px 8px;margin:0;font-size:12.5px;color:var(--muted)}
@@ -124,6 +131,7 @@ text.nw-c0,text.nw-c1,text.nw-c2,text.nw-c3,text.nw-c4{stroke:none}
 .nw-formula{margin:10px 0 0;padding:8px 12px;border-radius:4px;background:var(--surface-2);font:500 13.5px/1.6 var(--font-num);color:var(--ink);overflow-x:auto}
 .nw-demo>header h4{margin:0 0 6px;font-size:17px}
 .nw-demo-host{margin-top:12px;min-width:0}
+.nw-demo-host:empty{min-height:420px} /* 还没画出来的演示先占着位置，跳转时页面少动一点 */
 .nw-related{list-style:none;margin:0;padding:0;display:flex;flex-wrap:wrap;gap:8px}
 .nw-related .button{min-height:36px;font-size:13px}
 .nw-refs{margin:0;padding-left:1.4em;display:grid;gap:10px;font-size:13px;line-height:1.7}
@@ -160,3 +168,46 @@ text.nw-c0,text.nw-c1,text.nw-c2,text.nw-c3,text.nw-c4{stroke:none}
 .nw-brief-links{font-size:13px}
 @media (prefers-reduced-motion:reduce){.nw-card a{transition:none}.nw-card a:hover{transform:none}}
 @media print{.sp-ctl,.nw-filter{display:none}.nw-item{break-before:page}}
+/* FeMoco 的七个铁（一条演示里的示意图）：箭头朝上朝下是自旋，实线是方向相反的邻居 */
+.nw-fesvg{display:block;width:100%;height:auto;border:1px solid var(--line);border-radius:6px;background:var(--paper);font-family:var(--font-sans)}
+.nw-fe-b{stroke:var(--muted);stroke-width:2;stroke-dasharray:6 5;opacity:.75}
+.nw-fe-b.is-anti{stroke:var(--gold-ink);stroke-width:3.4;stroke-dasharray:none;opacity:1}
+.nw-fe-mo{stroke:var(--line-strong);stroke-width:1.4}
+.nw-fe-moc{fill:var(--surface-2);stroke:var(--line-strong);stroke-width:1.4}
+.nw-fe circle{fill:var(--accent-soft);stroke:var(--accent-text);stroke-width:2}
+.nw-fe path{fill:none;stroke:var(--accent-text);stroke-width:2.6;stroke-linecap:round;stroke-linejoin:round}
+.nw-fe.is-down circle{fill:color-mix(in srgb,var(--info) 14%,var(--paper));stroke:var(--info)}
+.nw-fe.is-down path{stroke:var(--info)}
+.nw-fe-t{fill:var(--ink);font-size:15px;font-weight:600}
+@media (max-width:760px){.nw-fesvg{min-width:600px}}
+/* 十个势考水一条。演示 1：左边一串偶极，右边首尾相接；演示 2：从参照线拉到数值的“棒棒糖” */
+.nw-dpsvg{display:block;width:100%;height:auto;border:1px solid var(--line);border-radius:6px;background:var(--paper);font-family:var(--font-sans)}
+.nw-dp-t{fill:var(--ink-2);font-size:12.5px}
+.nw-dp-t.is-dim{fill:var(--muted);font-size:12px}
+.nw-dp-link{fill:none;stroke:var(--line-strong);stroke-width:1;stroke-dasharray:2 4}
+.nw-dp-a line{stroke-width:3;stroke-linecap:round}
+.nw-dp-a.is-with line{stroke:var(--gold-ink)}
+.nw-dp-a.is-with path{fill:var(--gold-ink)}
+.nw-dp-a.is-against line{stroke:var(--info)}
+.nw-dp-a.is-against path{fill:var(--info)}
+.nw-dp-a.is-sum line{stroke:var(--gold-ink);stroke-width:5}
+.nw-dp-a.is-sum path{fill:var(--gold-ink)}
+.nw-dp-end{fill:var(--muted);opacity:.5}
+.nw-dp-ring{fill:none;stroke:var(--ink-2);stroke-width:1.2;stroke-dasharray:5 4}
+.nw-dp-path{fill:none;stroke:var(--accent-text);stroke-width:1.6;stroke-linejoin:round;opacity:.85}
+.nw-st-s{stroke:var(--c);stroke-width:4;stroke-linecap:round;opacity:.5}
+.nw-st-thin{stroke:var(--c);stroke-width:1.6;stroke-dasharray:3 3;opacity:.8}
+.nw-st .nw-st-l{fill:var(--ink);font-size:12.5px}
+.nw-st .nw-st-v{fill:var(--ink-2);font:600 12px/1 var(--font-num)}
+.nw-st.is-hot .nw-st-s{stroke-width:6;opacity:.8}
+.nw-st.is-hot .nw-st-l,.nw-st.is-hot .nw-st-v{fill:var(--gold-ink);font-weight:700}
+@media (max-width:760px){.nw-dpsvg{min-width:600px}.nw-dp-t{font-size:14px}.nw-dp-t.is-dim{font-size:13px}.nw-st .nw-st-l{font-size:14px}.nw-st .nw-st-v{font-size:13.5px}}
+/* 数字表在窄处不再横着滚：卡片里放开最小宽度；手机上每一行先写名目，数值和出处在下一行 */
+.nw-brief .nw-nums{min-width:0}
+@media (max-width:600px){
+  .nw-nums,.nw-nums tbody{display:block;min-width:0}
+  .nw-nums thead{position:absolute;width:1px;height:1px;overflow:hidden;clip-path:inset(50%);white-space:nowrap}
+  .nw-nums tr{display:grid;grid-template-columns:minmax(0,1fr) auto;gap:3px 12px;padding:9px 0;border-bottom:1px solid var(--line)}
+  .nw-nums tbody th,.nw-nums td{padding:0;border:0}
+  .nw-nums tbody th,.nw-brief .nw-facts th{grid-column:1/-1;width:auto}
+}

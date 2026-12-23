@@ -46,6 +46,8 @@ jobs:
           node --test tools/thermo-test.mjs tools/ensemble-test.mjs
           node --test tools/raf-coalescing-test.mjs tools/workbench-test.mjs
           node --test tools/desktop-csp-test.mjs tools/reference-text-test.mjs tools/cloud-run-test.mjs
+          node --test tools/site-search-test.mjs tools/start-test.mjs tools/home-test.mjs tools/me-test.mjs tools/shared-reader-test.mjs
+          node --test tools/molecule-test.mjs tools/clinic-test.mjs tools/glossary-test.mjs tools/model-api-test.mjs
           node --test tools/net-test.mjs tools/manifest-test.mjs tools/updates-test.mjs \
             tools/catalog-sort-perf-test.mjs tools/hub-filter-test.mjs tools/canvas-theme-cache-test.mjs
           node --test tools/openchemindex-search-test.mjs tools/atlas-ui-sync-test.mjs \

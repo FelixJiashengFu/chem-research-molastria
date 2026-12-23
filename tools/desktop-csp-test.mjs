@@ -1,6 +1,7 @@
 import test from 'node:test';
 import { elements } from './e2e/markup.mjs';
 import assert from 'node:assert/strict';
+import { createRequire } from 'node:module';
 import { readFileSync, readdirSync } from 'node:fs';
 import { join, relative, sep } from 'node:path';
 import { fileURLToPath } from 'node:url';
@@ -83,6 +84,41 @@ test('tauri.conf.json defines a restrictive non-null CSP', () => {
     'http://127.0.0.1:*',
   ]) {
     assert.ok(connectSrc.has(required), `connect-src must include ${required}`);
+  }
+});
+
+// The molecule page asks PubChem and Wikidata straight from the browser; in the desktop app the policy has to let it.
+test('every service the molecule page asks is allowed in connect-src', () => {
+  const connect = parseCsp(JSON.parse(readFileSync(tauriConfPath, 'utf8')).app.security.csp).get('connect-src');
+  const hosts = new Set([...readFileSync(join(publicDir, 'molecule/molecule-core.js'), 'utf8').matchAll(/https:\/\/([\w.-]+)\/(?:rest\/pug|w\/api\.php)/g)].map((m) => m[1]));
+  assert.ok(hosts.has('www.wikidata.org') && hosts.has('pubchem.ncbi.nlm.nih.gov'), [...hosts].join(' '));
+  for (const host of hosts) assert.ok(connect.has(`https://${host}`), `connect-src must allow https://${host}`);
+});
+
+// viewer/cdn-load.js asks a second host for the same pinned file when jsDelivr does not answer.
+test('the spare CDN host is allowed wherever jsDelivr is, and its files are checked against a hash', () => {
+  const require = createRequire(import.meta.url);
+  const cdn = require('../public/viewer/cdn-load.js');
+  const dirs = parseCsp(JSON.parse(readFileSync(tauriConfPath, 'utf8')).app.security.csp);
+  const main = new URL(cdn.MAIN).origin, spare = new URL(cdn.SPARE).origin;
+  const uses = [...dirs].filter(([, values]) => values.has(main)).map(([id]) => id);
+  for (const need of ['script-src', 'connect-src', 'style-src', 'worker-src']) assert.ok(uses.includes(need), `${need} must allow ${main}`);
+  for (const id of uses) assert.ok(dirs.get(id).has(spare), `${id} allows ${main} but not the spare host ${spare}`);
+  assert.ok(dirs.get('script-src').has('blob:'), 'modules from the spare host run from the checked copy, a blob: address');
+  assert.ok(cdn.LIMIT <= 12000, 'gives up within 12 s without an answer');
+  for (const [file, sha] of Object.entries(cdn.SHA384)) {
+    assert.match(file, /^(@[\w-]+\/)?[\w-]+@\d+\.\d+\.\d+\/.+\.(js|json|css)$/, `${file} is a pinned npm file`);
+    assert.match(sha, /^[A-Za-z0-9+/]{64}$/, `${file} has a SHA-384 in base64`);
+    assert.equal(cdn.mirror(cdn.MAIN + file), cdn.SPARE + file);
+  }
+  for (const file of ['molstar.js', 'theme/light.css', 'theme/dark.css']) assert.ok(cdn.mirror(require('../public/viewer/molstar-core.js').BASE + file), `Mol* ${file} has a hash`);
+  assert.match(cdn.sri(`${cdn.SPARE}kekule@1.0.4/dist/themes/default/kekule.css`), /^sha384-/);
+  assert.equal(cdn.sri(`${cdn.MAIN}kekule@1.0.4/dist/themes/default/kekule.css`), '');
+  assert.equal(cdn.mirror(`${cdn.MAIN}left-pad@1.3.0/index.js`), '', 'no spare copy without a hash');
+  // The versions here and in the viewers move together; a bump without a new hash would silently lose the spare host.
+  const pet = readFileSync(join(publicDir, 'pet/pet-3d.js'), 'utf8').match(/THREE_VERSION = '([\d.]+)'/)[1];
+  for (const url of [require('../public/viewer/mol3d.js').SRC, require('../public/viewer/molstar-core.js').SRC, `${cdn.MAIN}three@${pet}/build/three.module.min.js`]) {
+    assert.ok(cdn.mirror(url), `${url}: add its SHA-384 to public/viewer/cdn-load.js`);
   }
 });
 

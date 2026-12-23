@@ -1,0 +1,45 @@
+/* 首页搜索的“站内”一块（site-results.js）：分子那一条，和站内的讲解、演示和工具。只用 shared-nav.css 的变量，深浅两种主题都生效。 */
+.site-results{margin:16px 0 22px;padding:18px 20px 20px;border:1px solid var(--line-strong);border-radius:18px;background:var(--surface);box-shadow:var(--shadow)}
+.site-results[hidden]{display:none}
+.sr-head{display:flex;flex-wrap:wrap;align-items:baseline;justify-content:space-between;gap:2px 16px;margin-bottom:12px}
+.sr-head h3{margin:0;font:600 19px/1.4 var(--font-sans);color:var(--ink)}
+.sr-n{font-size:13px;color:var(--muted);font-variant-numeric:tabular-nums}
+.sr-list{display:grid;grid-template-columns:repeat(3,minmax(0,1fr));gap:10px;margin:0;padding:0;list-style:none}
+.sr-list li{display:grid;min-width:0}
+.sr-card{display:flex;flex-direction:column;gap:4px;min-width:0;padding:12px 14px 13px;border:1px solid var(--line);border-radius:12px;background:var(--paper);color:var(--ink);text-decoration:none;transition:border-color .15s}
+.sr-card:focus-visible{outline:3px solid var(--focus-ring);outline-offset:2px}
+@media (hover:hover){.sr-card:hover{border-color:var(--gold)}.sr-card:hover .sr-title{text-decoration:underline;text-underline-offset:3px}}
+.sr-top{display:flex;align-items:center;gap:8px;min-width:0;font-size:12.5px;line-height:1.5;color:var(--muted)}
+.sr-sec{overflow:hidden;text-overflow:ellipsis;white-space:nowrap}
+.sr-kind{flex:none;padding:1px 8px;border-radius:999px;background:var(--surface-3);color:var(--ink-2);font-weight:600;font-size:12px}
+.sr-card:is([data-kind=tool],[data-kind=section]) .sr-kind{background:var(--accent-soft);color:var(--accent-text)}
+.sr-card:is([data-kind=demo],[data-kind=game]) .sr-kind{background:var(--gold-soft);color:var(--gold-ink)}
+.sr-title{font-size:15.5px;line-height:1.5;font-weight:600;overflow-wrap:anywhere}
+.sr-sum{display:-webkit-box;-webkit-box-orient:vertical;-webkit-line-clamp:2;overflow:hidden;font-size:13.5px;line-height:1.6;color:var(--ink-2)}
+.sr-more{min-height:40px;margin-top:12px;padding:8px 16px;border:1px solid var(--control-border);border-radius:999px;background:var(--surface);color:var(--ink);font:600 14px/1.4 var(--font-sans);cursor:pointer}
+.sr-guess{margin:0;font-size:15px;color:var(--ink-2)}
+.sr-guess button{padding:4px 10px;border:1px solid var(--control-border);border-radius:8px;background:var(--surface);color:var(--accent-text);font:600 15px/1.5 var(--font-sans);cursor:pointer}
+/* 分子那一条：占一整行，左边是它，右边是两个去处 */
+.sr-mol{display:flex;flex-wrap:wrap;align-items:center;justify-content:space-between;gap:12px 20px;padding:14px 16px;border:1px solid var(--line-strong);border-radius:12px;background:var(--accent-soft)}
+.sr-mol-main{flex:1 1 320px;min-width:0}
+.sr-mol p{margin:0}
+.sr-mol .sr-sum{display:block}
+.sr-mol .sr-kind{background:var(--accent);color:var(--accent-ink)}
+.sr-formula{font:600 15px/1.4 var(--font-num);color:var(--ink-2)}
+.sr-formula :is(sub,sup){font-size:.72em;line-height:0}
+.sr-mol h3{margin:4px 0 2px;font:600 20px/1.4 var(--font-sans);color:var(--ink);overflow-wrap:anywhere}
+.sr-mol h3 small{margin-left:8px;font-size:14px;font-weight:400;color:var(--muted)}
+.sr-mol h3.sr-raw{display:-webkit-box;-webkit-box-orient:vertical;-webkit-line-clamp:2;overflow:hidden;font:500 15px/1.6 var(--font-mono)}
+.sr-mol-go{display:flex;flex-wrap:wrap;gap:8px}
+.sr-go{display:inline-flex;align-items:center;gap:6px;min-height:42px;padding:8px 18px;border:1px solid var(--accent);border-radius:999px;background:var(--accent);color:var(--accent-ink);font:600 14.5px/1.4 var(--font-sans);text-decoration:none}
+.sr-go-2{border-color:var(--control-border);background:var(--surface);color:var(--ink)}
+.sr-go:focus-visible{outline:3px solid var(--focus-ring);outline-offset:2px}
+@media (hover:hover){.sr-go:hover{background:var(--accent-hover)}.sr-go-2:hover{border-color:var(--gold);background:var(--surface)}}
+.sr-mol + .sr-rest:not(:empty){margin-top:18px}
+.sr-rest:not(:empty) + .sr-mol{margin-top:12px}
+/* 已经在搜了，“试着搜索”就让位给结果；认出了分子，就不再说“没有找到” */
+.catalog.has-query .quick-topics,.catalog.has-molecule #empty{display:none}
+/* 搜的是一串 SMILES：目录按字母凑出来的“近似资源”都不相干，拿它去预印本雷达搜也没用 */
+.catalog.has-structure :is(#results,.more,#search-next){display:none}
+@media (max-width:980px){.sr-list{grid-template-columns:repeat(2,minmax(0,1fr))}}
+@media (max-width:620px){.sr-mol{padding:12px 14px 14px}.sr-mol-go,.sr-go{flex:1 1 auto}.sr-go{justify-content:center}.site-results{padding:14px 14px 16px;border-radius:14px}.sr-list{grid-template-columns:minmax(0,1fr);gap:8px}.sr-sum{-webkit-line-clamp:1}}

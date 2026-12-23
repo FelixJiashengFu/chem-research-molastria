@@ -3,7 +3,7 @@
 <head>
   <meta charset="utf-8">
   <meta name="viewport" content="width=device-width,initial-scale=1">
-  <meta name="description" content="MolAstria 我的学习：研习台、复习卡片、公式题、过关自测和游乐场的进度汇在一页，连续学习天数、每周目标和最近半年的学习热力图。记录存在这台设备的浏览器里，打开云同步就跟着账号走。">
+  <meta name="description" content="MolAstria 我的学习：读过的章、研习台、复习卡片、公式题、过关自测和游乐场的进度汇在一页，连续学习天数、每周目标和最近半年的学习热力图。记录存在这台设备的浏览器里，打开云同步就跟着账号走。">
   <meta name="theme-color" content="#173f34">
   <title>我的学习 · 连续打卡、每周目标和各栏目进度 · MolAstria</title>
   <link rel="icon" href="../favicon.svg" type="image/svg+xml">
@@ -14,6 +14,8 @@
   <link rel="stylesheet" href="me.css">
   <script src="../shared-nav.js" defer></script>
   <script src="../pet/pet-core.js" defer></script>
+  <script src="../start/start-core.js" defer></script>
+  <script src="../start/start-chapters.js" defer></script>
   <script src="me-core.js" defer></script>
   <script src="me.js" defer></script>
 </head>
@@ -22,7 +24,7 @@
   <header class="me-mast">
     <p class="me-eyebrow">MOLASTRIA · MY STUDY</p>
     <h1>我的学习<span lang="en" translate="no">My study</span></h1>
-    <p class="me-lead">研习台、复习卡片、公式题、过关自测和游乐场的进度汇在这一页。每天做一点，连续的天数就会往上走。</p>
+    <p class="me-lead">读到哪一章、复习卡片、公式题和自测的进度，都在这一页。每天做一点，连续的天数就会往上走。</p>
   </header>
 
   <section class="me-top" id="me-top" translate="no" aria-label="连续天数和本周目标"></section>
@@ -34,12 +36,17 @@
     </section>
     <section class="me-box" aria-labelledby="me-goal-h">
       <h2 id="me-goal-h" class="me-h2">每周目标</h2>
-      <p class="me-sub">一周里想学几天？学一点就算：答一道题、复习一张卡、读一章手册都行。</p>
+      <p class="me-sub">一周里想学几天？学一点就算：读一章、答一道题、复习一张卡都行。</p>
       <div class="me-goal" id="me-goal" role="group" aria-label="每周学几天" translate="no">
         <button type="button" data-goal="1">1</button><button type="button" data-goal="2">2</button><button type="button" data-goal="3">3</button><button type="button" data-goal="4">4</button><button type="button" data-goal="5">5</button><button type="button" data-goal="6">6</button><button type="button" data-goal="7">7</button>
       </div>
     </section>
   </div>
+
+  <section class="me-box" aria-labelledby="me-reading-h" hidden>
+    <h2 id="me-reading-h" class="me-h2">读到哪了</h2>
+    <ul class="me-reading" id="me-reading" translate="no"></ul>
+  </section>
 
   <section class="me-box" aria-labelledby="me-heat-h">
     <div class="me-row">

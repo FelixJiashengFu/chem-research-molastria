@@ -11,6 +11,9 @@
     s.onerror = () => reject(new Error(en ? 'Module failed to load' : '模块加载失败'));
     document.head.append(s);
   });
+  // CDN libraries: time limit and second host are in viewer/cdn-load.js, which replaces this stand-in on first use.
+  const cdn = (k) => (...a) => addScript('viewer/cdn-load.js').then(() => window.MolAstriaCDN[k](...a));
+  window.MolAstriaCDN ||= { script: cdn('script'), module: cdn('module'), pick: cdn('pick') };
   const section = document.body.dataset.section || 'search';
   // Hide js-render pages until deferred scripts run; see shared-nav.css.
   document.addEventListener('DOMContentLoaded', () => document.body.classList.add('cr-ready'), { once: true });
@@ -44,70 +47,76 @@
   const esc = (v) => String(v ?? '').replace(/[&<>"']/g, (c) => ({ '&': '&amp;', '<': '&lt;', '>': '&gt;', '"': '&quot;', "'": '&#39;' }[c]));
   const GROUPS = [
     { id: 'find', zh: '发现', en: 'Discover', hint: ['找资源、读新论文、看研究版图', 'Find resources, new papers and the research landscape'], items: [
-      ['search', 'index.html', '统一搜索', 'Search', '一次搜遍目录、讲解手册和收藏夹', 'One search across the catalogue, handbook and saved items', 0],
+      ['search', 'index.html', '统一搜索', 'Search', '一次搜遍章节、演示、工具和资源目录', 'One search across chapters, demos, tools and resources', 0],
       ['atlas', 'atlas/index.html#resources', '数据库', 'Databases', '按类别浏览数据库与研究资源', 'Browse databases and research resources by category', 0],
       ['openchemindex', 'open-chem-index/index.html', '化学软件图谱', 'Chemistry Software Atlas', '按学科和平台检索 OpenChemIndex 化学工具', 'Find chemistry software by discipline and platform in OpenChemIndex', 1],
       ['network', 'hub/network.html', '网状查询', 'Network', '资源、方法和概念之间的关系网', 'How resources, methods and concepts connect', 0],
       ['research', 'research-atlas/index.html', '研究图谱', 'Research Atlas', '中美大学的数理化研究网络与产业地图', 'Maths, physics and chemistry research networks of US and Chinese universities', 0],
-      ['toronto', 'toronto/index.html', '多伦多大学 · AI 化学', 'U of T · AI Chemistry', '加速联盟、八个自驱实验室、Matter Lab、清洁能源实验室、A3MD 等组织，附合作企业、论文和参与方式', 'The Acceleration Consortium, eight self-driving labs, Matter Lab, Clean Energy Lab, A3MD and more, with partner companies, papers and ways in', 0],
+      ['toronto', 'toronto/index.html', '多伦多大学 · AI 化学', 'U of T · AI Chemistry', '加速联盟、八个自驱实验室和 Matter Lab 等组织，附怎样参与', 'The Acceleration Consortium, eight self-driving labs, Matter Lab and more, with ways to take part', 0],
       ['radar', 'radar/index.html', '预印本雷达', 'Preprint Radar', '28 个预印本来源的新论文', 'New papers from 28 preprint servers', 0],
       ['digest', 'digest/index.html', '每周精选', 'Weekly Picks', '每周值得读的计算化学论文和点评', 'Computational chemistry papers worth reading each week, with notes', 0],
-      ['news', 'news/index.html', '化学与材料新闻', 'Chemistry News', '最新的化学和材料研究，配图解和能动手调的演示，DOI 逐条核对', 'Recent chemistry and materials research, explained with figures and hands-on demos; every DOI checked', 1],
+      ['news', 'news/index.html', '化学与材料新闻', 'Chemistry News', '最近的重要论文，用图解和演示讲明白', 'Important recent papers, explained with figures and demos', 1],
       ['hub', 'hub/index.html', '论文与社区', 'Papers & Community', '论文快照、论坛和社区讨论', 'Paper snapshots, forums and community threads', 0],
       ['chat', 'chat/index.html', '讨论室', 'Discussion Rooms', '多人实时聊天：七个主题房间，也可以自己开一间', 'Real-time chat: seven topic rooms, or open your own', 0],
     ] },
     { id: 'learn', zh: '学习', en: 'Learn', hint: ['从讲解、视频到 AI 家教和小游戏', 'From explainers and videos to an AI tutor and games'], items: [
-      ['manual', 'manual/index.html', '讲解手册', 'Handbook', '25 章中英双语的计算化学讲解', '25 bilingual chapters on computational chemistry', 0],
-      ['chemistry', 'chemistry/index.html', '化学学科馆', 'Chemistry Disciplines', '无机、有机、物理、分析到材料、环境、核化学和化学工程，十四个展馆', 'Fourteen halls, from inorganic, organic, physical and analytical chemistry to materials, the environment, nuclear chemistry and chemical engineering', 0, [['无机化学', 'Inorganic', 'chemistry/inorganic/index.html'], ['有机化学', 'Organic', 'chemistry/organic/index.html'], ['物理化学', 'Physical', 'chemistry/physical/index.html'], ['分析化学', 'Analytical', 'chemistry/analytical/index.html']]],
+      ['start', 'start/index.html', '从这里开始', 'Start Here', '选一个目标，照着排好的步骤走', 'Pick a goal and follow the steps in order', 1],
+      ['manual', 'manual/index.html', '讲解手册', 'Handbook', '数据库、程序和教材怎么挑、怎么用，25 章', 'Which databases, programs and books to use, and how, in 25 chapters', 0],
+      ['chemistry', 'chemistry/index.html', '化学学科馆', 'Chemistry Disciplines', '从无机、有机到材料、核化学和化工，十四个展馆', 'Fourteen halls, from inorganic and organic to materials, nuclear and chemical engineering', 0, [['无机化学', 'Inorganic', 'chemistry/inorganic/index.html'], ['有机化学', 'Organic', 'chemistry/organic/index.html'], ['物理化学', 'Physical', 'chemistry/physical/index.html'], ['分析化学', 'Analytical', 'chemistry/analytical/index.html']]],
+      ['glossary', 'glossary/index.html', '名词解释', 'Glossary', '看不懂的词，一句话讲明白', 'Unfamiliar terms, each in one plain sentence', 1],
       ['videos', 'videos/index.html', '教学视频', 'Videos', 'YouTube 和哔哩哔哩上的课程与教程', 'Courses and tutorials on YouTube and Bilibili', 0],
       ['programming', 'programming/index.html', '编程语言', 'Programming', '计算物理与化学要用的编程语言，从入门到并行', 'The programming languages of computational physics and chemistry, from basics to parallel', 0],
       ['learn', 'learn/index.html', '研习台', 'Study Desk', 'AI 家教：先摸底、画路线、一步一检', 'An AI tutor: probe, plan, then teach step by step', 0],
       ['me', 'me/index.html', '我的学习', 'My Study', '连续打卡、每周目标和各栏目的进度汇在一页', 'Your streak, weekly goal and progress across the site on one page', 0],
       ['review', 'review/index.html', '复习卡片', 'Flashcards', '间隔重复复习术语和学过的知识点', 'Spaced repetition for terms and what you learned', 0],
-      ['qchem', 'qchem/index.html', '游乐场', 'Playground', '二十个小游戏（五个 3D）和浏览器里的量子化学计算器', 'Twenty games (five in 3D) and a quantum chemistry calculator in the browser', 0],
+      ['qchem', 'qchem/index.html', '游乐场', 'Playground', '二十个小游戏，五个是 3D', 'Twenty games, five of them in 3D', 0, [['量子化学计算器', 'Quantum Chemistry Calculator', 'qchem/index.html#lab']]],
       ['shelf', 'shelf/index.html', '书架', 'Bookshelf', '核对过的教材和讲解手册摆成书架，也能放自己的书', 'Checked textbooks and the Handbook on wooden shelves, plus your own books', 0],
       ['pet', 'pet/index.html', '小宠物', 'Pets', '领养一只 3D 吉祥物：摸摸、喂食、陪它玩，升级换装', 'Adopt a 3D mascot: pat it, feed it, play, and dress it up as it levels', 0],
     ] },
     { id: 'explore', zh: '探索', en: 'Explore', hint: ['量子世界与基础科学的前沿', 'Quantum science and the frontiers of fundamental science'], items: [
       ['quantum', 'quantum/index.html', '量子嘉年华', 'Quantum Carnival', '四个展馆：量子物理、计算机、算法、生物学', 'Four pavilions: quantum physics, computers, algorithms and biology', 0, [['量子物理', 'Quantum physics', 'quantum/physics/index.html'], ['量子计算机', 'Quantum computers', 'quantum/computing/index.html'], ['量子算法', 'Quantum algorithms', 'quantum/algorithms/index.html'], ['量子生物学', 'Quantum biology', 'quantum/biology/index.html']]],
       ['fundamental', 'fundamental-science/index.html', '进一步基础科学发现', 'Fundamental Science', '尚未解决的基础问题，每条标明研究状态', 'Open fundamental questions, each with its research status', 0, [['数学基础与探索', 'Mathematical foundations', 'fundamental-science/math/index.html']]],
-      ['nmr', 'nmr/index.html', '核磁共振', 'NMR', '从 1938 年的分子束到 1.2 GHz、超极化和 AI 解谱，附五个动手演示', 'From the 1938 molecular beam to 1.2 GHz, hyperpolarisation and AI analysis, with five hands-on demos', 1, [['NMRium 谱图处理', 'NMRium processing', 'nmr/nmrium/index.html'], ['逐步解谱讲解', 'Step-by-step walkthroughs', 'nmr/walkthrough/index.html']]],
-      ['spectra', 'spectra/index.html', '谱图馆', 'Spectra Hall', '91 种分析方法的谱图怎么来、怎么读：红外、质谱、GC-MS、LC-MS、色谱、衍射、热分析、冷冻电镜和高分子表征，附实测谱和 78 个演示', 'How the spectra of 91 analytical methods arise and how to read them: IR, MS, GC-MS, LC-MS, chromatography, diffraction, thermal analysis, cryo-EM and polymer characterisation, with measured spectra and 78 demos', 0],
-      ['macro', 'macro/index.html', '热、统计与流体', 'Heat, Statistics & Flow', '热力学、统计力学、流体力学、相变与重整化群四章，从可逆的元胞自动机讲到熵、Navier–Stokes 方程和临界现象，附十个演示', 'Thermodynamics, statistical mechanics, fluid mechanics, and phase transitions with the renormalisation group in four chapters, from reversible cellular automata to entropy, the Navier–Stokes equation and critical phenomena, with ten demos', 0],
-      ['optics', 'optics/index.html', '光学', 'Optics', '波场水槽、干涉、衍射、光栅、X 射线晶体衍射、偏振、透镜和阿贝成像八章，附十二个演示', 'Eight chapters from a wave tank to interference, diffraction, gratings, X-ray crystallography, polarisation, lenses and Abbe imaging, with twelve demos', 0],
-      ['quasi', 'quasiparticles/index.html', '准粒子', 'Quasiparticles', '声子、空穴、费米液体、磁振子、激子、极化子、等离激元、极化激元、库珀对和任意子十二章，附十三个演示；另有九章的声子馆', 'Twelve chapters on phonons, holes, Fermi liquids, magnons, excitons, polarons, plasmons, polaritons, Cooper pairs and anyons, with thirteen demos, plus a nine-chapter Phonon hall', 0, [['声子馆', 'Phonon hall', 'quasiparticles/phonons/index.html']]],
-      ['group', 'group-theory/index.html', '群论', 'Group Theory', '从对称操作到特征标表、分子振动、晶体场、空间群、李群、角动量和能带，十二章，附十五个演示（含点群判定流程图，可以贴 XYZ 坐标判定点群）', 'Twelve chapters from symmetry operations to character tables, vibrations, ligand fields, space groups, Lie groups, angular momentum and bands, with fifteen demos including a point-group flowchart and a paste-your-XYZ point-group finder', 0],
-      ['dft', 'dft/index.html', '密度泛函理论', 'Density Functional Theory', '从 Thomas–Fermi、Hohenberg–Kohn 和 Kohn–Sham 到 Jacob 阶梯、LAK、RSX-r²SCAN、σ-泛函、Skala 与 2026 前沿，十章、十二个现算演示与 E_xc 百年数学史六语转盘', 'Ten chapters from Thomas–Fermi, Hohenberg–Kohn and Kohn–Sham to Jacob’s ladder, LAK, RSX-r²SCAN, σ-functionals, Skala and 2026 frontiers, with twelve live demos and the 6-language E_xc history dial', 1, [['E_xc 数学史转盘', 'E_xc history dial', 'dft/history/index.html']]],
-      ['reaction', 'reaction/index.html', '反应动力学', 'Reaction Kinetics', '反应怎样越过势垒：势能面、NEB 和 IRC、过渡态理论、RRKM、隧穿、同位素效应、微观动力学和能量跨度，八章十三个演示', 'How reactions cross barriers: potential energy surfaces, NEB and IRC, transition state theory, RRKM, tunnelling, isotope effects, microkinetics and the energetic span, in eight chapters and thirteen demos', 0],
-      ['em', 'em/index.html', '电磁学与介电', 'Electromagnetism & Dielectrics', '从麦克斯韦方程到多极矩、介电常数、溶剂化模型、Debye 弛豫、磁性、辐射、色散力和 Ewald 求和，十二章，附十五个演示', 'Twelve chapters from Maxwell’s equations to multipoles, dielectric constants, solvation models, Debye relaxation, magnetism, radiation, dispersion forces and Ewald sums, with fifteen demos', 0],
-      ['tensor', 'tensor/index.html', '张量网络与强关联', 'Tensor Networks', '从纠缠和面积律到矩阵乘积态、DMRG、PEPS，再到 CASSCF、铁硫簇和 FeMoco 这些强关联分子，十章，附十四个演示（含浏览器里真跑的 DMRG）', 'Ten chapters from entanglement and the area law to matrix product states, DMRG and PEPS, and on to CASSCF, iron–sulfur clusters and FeMoco, with fourteen demos including a DMRG that really runs in your browser', 0],
-      ['photochem', 'photochem/index.html', '光化学与激发态', 'Photochemistry & Excited States', '从吸收、Jablonski 图、Franck–Condon 和 Kasha 规则到锥形交叉、Marcus 电子转移、TADF、光催化和生命里的光化学，十一章，附十五个演示', 'Eleven chapters from absorption, the Jablonski diagram, Franck–Condon and Kasha’s rule to conical intersections, Marcus electron transfer, TADF, photocatalysis and photochemistry in living things, with fifteen demos', 0],
-      ['md', 'md/index.html', '分子动力学与自由能', 'Molecular Dynamics & Free Energy', '从牛顿方程、积分器和恒温器讲到力场、炼金术自由能、伞形采样、元动力学、Jarzynski 等式和马尔可夫态模型，十章，附十二个现算的演示', 'Ten chapters from Newton’s equations, integrators and thermostats to force fields, alchemical free energies, umbrella sampling, metadynamics, the Jarzynski equality and Markov state models, with twelve live demos', 0],
-      ['catalyst', 'catalysts/index.html', '人工催化剂', 'Artificial Catalysts', '自组装的笼、MOF 和沸石、人工金属酶、从头设计的酶、有机小分子、单原子和纳米酶：怎么加速，怎么判断一个加速是真的，十章十四个演示', 'Self-assembled cages, MOFs and zeolites, artificial metalloenzymes, de novo enzymes, organocatalysts, single atoms and nanozymes: how they accelerate, and how to tell a real acceleration from a claimed one, in ten chapters with fourteen demos', 1],
+      ['nmr', 'nmr/index.html', '核磁共振', 'NMR', '核磁的原理、方法和最新技术，附五个演示', 'How NMR works, its methods and newest techniques, with five demos', 1, [['NMRium 谱图处理', 'NMRium processing', 'nmr/nmrium/index.html'], ['逐步解谱讲解', 'Step-by-step walkthroughs', 'nmr/walkthrough/index.html']]],
+      ['spectra', 'spectra/index.html', '谱图馆', 'Spectra Hall', '91 种分析方法的谱图怎么来、怎么读，附实测谱和 78 个演示', 'How the spectra of 91 methods arise and how to read them, with measured spectra and 78 demos', 0],
+      ['macro', 'macro/index.html', '热、统计与流体', 'Heat, Statistics & Flow', '从热力学、统计力学到流体和临界现象，四章十个演示', 'From thermodynamics and statistical mechanics to flow and critical phenomena: four chapters, ten demos', 0],
+      ['optics', 'optics/index.html', '光学', 'Optics', '干涉、衍射、光栅、X 射线晶体学和成像，八章十二个演示', 'Interference, diffraction, gratings, X-ray crystallography and imaging: eight chapters, twelve demos', 0],
+      ['quasi', 'quasiparticles/index.html', '准粒子', 'Quasiparticles', '声子、激子、极化子、库珀对和任意子，十二章十三个演示', 'Phonons, excitons, polarons, Cooper pairs and anyons: twelve chapters, thirteen demos', 0, [['声子馆', 'Phonon hall', 'quasiparticles/phonons/index.html']]],
+      ['group', 'group-theory/index.html', '群论', 'Group Theory', '对称操作、特征标表、分子振动和空间群，十二章十五个演示，能判定点群', 'Symmetry operations, character tables, vibrations and space groups: twelve chapters, fifteen demos and a point-group finder', 0],
+      ['dft', 'dft/index.html', '密度泛函理论', 'Density Functional Theory', '从 Kohn–Sham 方程到选泛函、带隙和 2026 前沿，十章十二个演示', 'From the Kohn–Sham equations to choosing a functional, band gaps and the 2026 frontier: ten chapters, twelve demos', 1, [['E_xc 数学史转盘', 'E_xc history dial', 'dft/history/index.html']]],
+      ['reaction', 'reaction/index.html', '反应动力学', 'Reaction Kinetics', '势能面、过渡态、隧穿、同位素效应和催化循环，八章十三个演示', 'Energy surfaces, transition states, tunnelling, isotope effects and catalytic cycles: eight chapters, thirteen demos', 0],
+      ['em', 'em/index.html', '电磁学与介电', 'Electromagnetism & Dielectrics', '麦克斯韦方程、介电、溶剂化模型、磁性和 Ewald 求和，十二章十五个演示', 'Maxwell’s equations, dielectrics, solvation models, magnetism and Ewald sums: twelve chapters, fifteen demos', 0],
+      ['tensor', 'tensor/index.html', '张量网络与强关联', 'Tensor Networks', '纠缠、矩阵乘积态、DMRG 和 FeMoco，十章十四个演示', 'Entanglement, matrix product states, DMRG and FeMoco: ten chapters, fourteen demos', 0],
+      ['photochem', 'photochem/index.html', '光化学与激发态', 'Photochemistry & Excited States', '激发态的来去、电子转移、TADF 和光催化，十一章十五个演示', 'Excited states, electron transfer, TADF and photocatalysis: eleven chapters, fifteen demos', 0],
+      ['md', 'md/index.html', '分子动力学与自由能', 'Molecular Dynamics & Free Energy', '积分器、恒温器、力场和自由能计算，十章十二个演示', 'Integrators, thermostats, force fields and free energies: ten chapters, twelve demos', 0],
+      ['catalyst', 'catalysts/index.html', '人工催化剂', 'Artificial Catalysts', '笼、MOF、设计酶和单原子：怎么加速，怎么判断是真的，十章十四个演示', 'Cages, MOFs, designed enzymes and single atoms: how they accelerate and how to check the claim, in ten chapters and fourteen demos', 1],
+      ['chiral', 'chirality/index.html', '手性与不对称催化', 'Chirality & Asymmetric Catalysis', '2026 年诺贝尔化学奖的主题：ee、非线性效应、自催化，十章', 'The subject of the 2026 Nobel Prize: ee, non-linear effects, autocatalysis, ten chapters', 1],
       ['realms', 'physics-realms/index.html', '物理疆界图', 'Realms of Physics', '42 个物理理论和它们之间的关系图', '42 physical theories and how they connect', 0],
-      ['dance', 'dance/index.html', 'Particle/Dance', 'Particle/Dance', 'Rust 分子动力学实验室，27 套模型、参数扫描、轨迹与 ZAO 构象', 'Rust molecular dynamics with 27 presets, sweeps, trajectories and ZAO conformers', 1],
-      ['particles', 'particles/index.html', 'GPU 粒子力场', 'GPU Particle HIVE', 'WebGPU 实时万级粒子与多体势模拟：Lennard-Jones、Morse 自组装、Tersoff 共价网络与重力凝聚', 'Real-time WebGPU particle compute simulator with Lennard-Jones, Morse self-assembly, simplified Tersoff covalent networks, and 3D mixtures', 1],
+      ['dance', 'dance/index.html', 'Particle/Dance', 'Particle/Dance', '浏览器里的分子动力学实验室：27 套模型、参数扫描和轨迹', 'A molecular dynamics lab in the browser: 27 presets, parameter sweeps and trajectories', 1],
+      ['particles', 'particles/index.html', 'GPU 粒子力场', 'GPU Particle HIVE', '用你的显卡实时模拟上万个粒子', 'Simulate tens of thousands of particles live on your GPU', 1],
       ['vision', 'vision/index.html', '愿景：工业革命2.5', 'Vision: Industrial Revolution 2.5', '站长的文章，和 MolAstria 接下来能做什么', 'The operator’s essay, and what MolAstria can do next', 0],
     ] },
     { id: 'models', zh: '模型与 AI', en: 'Models & AI', hint: ['科学模型、在线计算和 AI 研究流程', 'Science models, online computing and AI research workflows'], items: [
-      ['openmodels', 'open-models/index.html', '开放模型馆', 'Open Model Hall', 'Meta、DeepMind、微软、英伟达等 13 家机构的开放科学模型', 'Open science models from Meta, DeepMind, Microsoft, NVIDIA and 9 more', 0, [['Meta', 'Meta', 'meta/index.html'], ['Google DeepMind', 'Google DeepMind', 'open-models/deepmind/index.html'], ['微软', 'Microsoft', 'open-models/microsoft/index.html'], ['英伟达', 'NVIDIA', 'open-models/nvidia/index.html'], ['深势科技', 'DP Technology', 'open-models/dp/index.html'], ['全部 13 家', 'All 13 labs', 'open-models/index.html#om-orgs']]],
-      ['industry', 'industry/index.html', 'AI 化学企业图谱', 'AI Chemistry Companies', '八十多家做 AI 化学、材料发现、模拟软件、量子化学和自驱实验室的公司', 'Eighty-plus companies in AI chemistry, materials discovery, simulation software, quantum chemistry and self-driving labs', 0],
+      ['openmodels', 'open-models/index.html', '开放模型馆', 'Open Model Hall', 'Meta、DeepMind、微软、英伟达等 15 家机构的开放科学模型', 'Open science models from Meta, DeepMind, Microsoft, NVIDIA and 11 more', 0, [['Meta', 'Meta', 'meta/index.html'], ['Google DeepMind', 'Google DeepMind', 'open-models/deepmind/index.html'], ['微软', 'Microsoft', 'open-models/microsoft/index.html'], ['英伟达', 'NVIDIA', 'open-models/nvidia/index.html'], ['深势科技', 'DP Technology', 'open-models/dp/index.html'], ['MACE', 'MACE', 'open-models/mace/index.html'], ['腾讯', 'Tencent', 'open-models/tencent/index.html'], ['全部 15 家', 'All 15 labs', 'open-models/index.html#om-orgs']]],
+      ['industry', 'industry/index.html', 'AI 化学企业图谱', 'AI Chemistry Companies', '八十多家做 AI 化学、新材料、模拟软件和自驱实验室的公司', 'Eighty-plus companies in AI chemistry, materials, simulation software and self-driving labs', 0],
       ['scimodels', 'scimodels/index.html', '科学大模型', 'Science LLMs', '27 个科学语言模型和价格对比', '27 science language models and a price comparison', 0],
-      ['aimath', 'ai-math/index.html', '前沿 AI 数学', 'Frontier AI Maths', '大模型、扩散、流匹配和强化学习背后的数学：44 个主题，各带一个能调的演示', 'The mathematics behind large models, diffusion, flow matching and RL: 44 topics, each with a demo to adjust', 0],
-      ['nequip', 'nequip/index.html', 'NequIP 等变势', 'NequIP', '会跟着分子一起转的神经网络势：对称性、球谐函数、张量积、力和数据效率，八章十个演示', 'A neural-network potential that turns with the molecule: symmetry, spherical harmonics, tensor products, forces and data efficiency in eight chapters and ten demos', 0],
-      ['chemml', 'chem-ml/index.html', '化学机器学习', 'Chemistry ML', '分子怎样变成数字、高斯过程、贝叶斯优化、主动学习、生成模型、自驱实验室和评估的陷阱，十章十八个演示', 'Turning molecules into numbers, Gaussian processes, Bayesian optimisation, active learning, generative models, self-driving labs and evaluation pitfalls in ten chapters and eighteen demos', 0],
-      ['world', 'world-models/index.html', '世界模型', 'World Models', '会在脑子里“想”下一步的模型：从 Dreamer、JEPA、Genie 到学出来的模拟器，以及它们和分子动力学、机器学习势、自驱实验室的联系，十一章十三个演示', 'Models that imagine the next step: from Dreamer, JEPA and Genie to learned simulators, and how they connect to molecular dynamics, ML potentials and self-driving labs, in eleven chapters and thirteen demos', 1],
-      ['protein', 'protein-design/index.html', 'AI 蛋白质设计', 'AI Protein Design', 'OpenAI、DeepMind、Baker 组、EvolutionaryScale 和中国团队的成果汇总：十一章十二个演示，每项标明有没有湿实验验证', 'Results from OpenAI, DeepMind, the Baker lab, EvolutionaryScale and Chinese groups: eleven chapters, twelve demos, and a level of evidence on every result', 1],
-      ['models', 'models/index.html', '模型接口', 'Model API', '在线跑 16 个机器学习势和 xTB：优化、频率、过渡态、光谱', 'Run 16 machine-learning potentials and xTB online: optimisation, frequencies, transition states, spectra', 0],
+      ['aimath', 'ai-math/index.html', '前沿 AI 数学', 'Frontier AI Maths', '大模型、扩散和强化学习背后的数学，44 个主题各带一个演示', 'The mathematics behind large models, diffusion and RL: 44 topics, each with a demo', 0],
+      ['nequip', 'nequip/index.html', 'NequIP 等变势', 'NequIP', '会跟着分子一起转的神经网络势，八章十个演示', 'A neural-network potential that turns with the molecule: eight chapters, ten demos', 0],
+      ['nwf', 'neural-wavefunctions/index.html', '神经网络波函数', 'Neural-Network Wavefunctions', '让网络当波函数：从氢原子的随机走动到 FermiNet，十章', 'A network as the wavefunction: from a random walk in hydrogen to FermiNet, ten chapters', 1],
+      ['chemml', 'chem-ml/index.html', '化学机器学习', 'Chemistry ML', '分子表示、贝叶斯优化、生成模型、自驱实验室和评估陷阱，十章十八个演示', 'Representations, Bayesian optimisation, generative models, self-driving labs and evaluation traps: ten chapters, eighteen demos', 0],
+      ['world', 'world-models/index.html', '世界模型', 'World Models', '会“想”下一步的模型，以及它们和分子动力学、自驱实验室的联系，十一章十三个演示', 'Models that imagine the next step, and what they mean for molecular dynamics and self-driving labs: eleven chapters, thirteen demos', 1],
+      ['protein', 'protein-design/index.html', 'AI 蛋白质设计', 'AI Protein Design', '各家的设计成果，每项标明有没有湿实验验证，十一章十二个演示', 'Design results from every major lab, each marked by its level of evidence: eleven chapters, twelve demos', 1],
+      ['models', 'models/index.html', '模型接口', 'Model API', '在线跑 16 个机器学习模型和 xTB：优化、频率、过渡态、光谱', 'Run 16 machine-learning models and xTB online: optimisation, frequencies, transition states, spectra', 0],
       ['lab', 'lab/index.html', 'AI 实验室', 'AI Lab', 'AI 化学家提出分子、计算来验证的闭环演示', 'An AI chemist proposes molecules and computation checks them', 0],
       ['train', 'train/index.html', '训练 Agent', 'Train an Agent', '用开放模型当老师训练自己的小模型', 'Train your own small model with open teachers', 0],
       ['agent', 'atlas/index.html#agent', 'Agent 工程', 'Agent Engineering', '计算化学 MCP 服务器和 Agent 的做法', 'An MCP server for computational chemistry and agent patterns', 0],
     ] },
     { id: 'make', zh: '工具', en: 'Tools', hint: ['写输入、投稿、接数据、装桌面版', 'Write inputs, publish, use the data, get the app'], items: [
-      ['code', 'code/index.html', '开源代码台', 'Code Desk', '计算化学程序的输入生成、输出解读、热化学与软件体检，另有 quacc 流水线和晶体声子', 'Input generation, output reading, thermochemistry and health checks for chemistry codes, plus quacc pipelines and crystal phonons', 0],
-      ['extract', 'extract/index.html', '文献信息抽取', 'Literature Extractor', '一组分工的 AI 智能体从反应图和 PDF 读出反应、条件、产率和底物表，规则代入 R 基团、核对打分，导出 JSON / CSV', 'A team of AI agents reads reactions, conditions, yields and scope tables from figures and PDFs; rules fill R groups, check and score; export JSON / CSV', 0],
-      ['workbench', 'workbench/index.html', '计算工作台', 'Workbench', '计算材料实验室、晶体与表面、九种结构格式、写反应路径和批量作业的输入、构象归簇、R/S 标记，画分子轨道、Hirshfeld 面和 IGM / IGMH 弱相互作用，读红外拉曼紫外和优化收敛', 'Materials Lab, nine structure formats, crystals and surfaces, reaction-path and batch inputs, conformer clustering, R/S labels; orbitals, Hirshfeld surfaces and IGM / IGMH weak interactions; IR, Raman, UV–vis and convergence from outputs', 1, [['计算材料实验室', 'Materials Lab', 'workbench/index.html#materials']]],
-      ['paper', 'paper/index.html', '论文工坊', 'Paper Studio', '用你自己的 API key 把想法和实验记录写成 LaTeX 论文：大纲、找真实文献并核对、画图、模拟审稿和修改；科研工坊、投稿体检、LaTeX 助手', 'Bring your own API key to turn an idea and an experimental log into a LaTeX paper: outline, real checked references, figures, simulated review and revision; research studio, submission check, LaTeX copilot', 1],
+      ['molecule', 'molecule/index.html', '从一个分子开始', 'Start with a Molecule', '输入名字或 SMILES，看结构、性质和能做的计算', 'Enter a name or SMILES to see its structure, its properties and what to compute', 1],
+      ['clinic', 'clinic/index.html', '计算诊所', 'Calculation Clinic', '贴上报错，看原因和改法', 'Paste an error to see the cause and the fix', 1],
+      ['code', 'code/index.html', '开源代码台', 'Code Desk', '写计算输入、读输出、算热化学、给软件做体检', 'Write inputs, read outputs, get thermochemistry and check software', 0],
+      ['extract', 'extract/index.html', '文献信息抽取', 'Literature Extractor', '从论文图片和 PDF 里读出反应、条件和产率，导出 JSON / CSV', 'Read reactions, conditions and yields out of figures and PDFs; export JSON or CSV', 0],
+      ['workbench', 'workbench/index.html', '计算工作台', 'Workbench', '看、改、转换结构，切表面，写过渡态输入，画轨道和光谱', 'View, edit and convert structures, cut surfaces, set up transition states, plot orbitals and spectra', 1, [['计算材料实验室', 'Materials Lab', 'workbench/index.html#materials']]],
+      ['paper', 'paper/index.html', '论文工坊', 'Paper Studio', '投稿前查稿件和引用，不用 key；填上自己的 API key 还能写初稿、模拟审稿', 'Check a manuscript and its references without a key; with your own API key, draft a paper and have it reviewed', 1],
       ['journals', 'journals/index.html', '期刊发表', 'Journals', '期刊选择与投稿指导', 'Choosing a journal and submitting', 0],
       ['api', 'api/index.html', '开放数据接口', 'Open Data API', '程序可读的数据集、JS / Python 库与计算接口', 'Machine-readable datasets, JS / Python clients and the compute API', 0],
       ['download', 'download/index.html', '桌面版', 'Desktop App', 'Windows 和 macOS 应用，可在本机跑 UMA', 'Windows and macOS app that can run UMA locally', 0],
@@ -150,7 +159,7 @@
   const readAccount = () => { try { return localStorage.getItem('molastria-session') ? JSON.parse(localStorage.getItem('molastria-account') || 'null') : null; } catch { return null; } };
 
   // Sync with updates/updates-core.js.
-  const UPDATES_LATEST = '2026-12-21', UKEY = 'molastria-updates';
+  const UPDATES_LATEST = '2026-12-23', UKEY = 'molastria-updates';
   const readUp = () => { try { const v = JSON.parse(localStorage.getItem(UKEY) || 'null'); return v && typeof v === 'object' && !Array.isArray(v) ? v : null; } catch { return null; } };
   const firstVisit = (() => {
     if (document.documentElement.dataset.entrance === 'full') return true;
@@ -930,6 +939,11 @@
   window.MolAstriaSwitchLang = switchLang;
   nav.querySelector('#cr-lang').addEventListener('click', () => switchLang());
 
+  // First visit, no Chinese among the browser's languages: offer English (why only an offer: nav/nav-lang-offer.js).
+  try {
+    if (!en && !navigator.webdriver && !/(^|,)zh/i.test(navigator.languages || 'zh') && !localStorage.getItem('chemhub-lang') && !localStorage.getItem('molastria-lang-offer')) addScript('nav/nav-lang-offer.js').catch(() => {});
+  } catch { /* private mode */ }
+
   // AI 助手：首次点击时再加载 ai/ai.js，平时不增加页面体积。
   const aiButton = nav.querySelector('#cr-ai');
   let loading = null;
@@ -1020,9 +1034,28 @@
   aiButton.addEventListener('click', () => loadAI().then((ai) => ai.openDrawer()).catch((e) => alert(e.message)));
   window.ChemHub = Object.assign(window.ChemHub || {}, { link, loadAI, isDark });
 
-  const measure = () => { root.style.setProperty('--cr-nav-height', `${nav.offsetHeight}px`); panels?.reclampOverlays(); };
+  // Narrow or short windows (phones, landscape, zoom): the bar leaves while reading down and returns on the way up, on focus and near
+  // the top. A jump made by the page (link, chapter, Back, Tab) keeps it as it is: the target was placed for the current height.
+  const tight = matchMedia('(max-width:760px),(max-height:480px)');
+  let away = false, lastY = scrollY, jump = Infinity;
+  const measure = () => { root.style.setProperty('--cr-nav-height', away ? 'env(safe-area-inset-top,0px)' : `${nav.offsetHeight}px`); panels?.reclampOverlays(); };
+  const setAway = (v) => { if (v !== away) { away = v; root.classList.toggle('cr-nav-away', v); measure(); } };
   measure();
   new ResizeObserver(measure).observe(nav);
+  const jumps = () => { jump = performance.now() + 900; }, byHand = () => { jump = 0; };
+  for (const t of ['load', 'click', 'popstate', 'hashchange']) addEventListener(t, jumps, true);
+  for (const t of ['wheel', 'touchmove']) addEventListener(t, byHand, { capture: true, passive: true });
+  addEventListener('keydown', (e) => { if (e.key === 'Tab') jumps(); else if (/^(Arrow|Page|Home|End| )/.test(e.key)) byHand(); }, true);
+  addEventListener('scroll', () => {
+    const d = scrollY - lastY, now = performance.now();
+    if (scrollY < 160) setAway(false);
+    if (now < jump) jump = Math.max(jump, now + 200); // a smooth jump is still running
+    else if (Math.abs(d) < 8) return;
+    else if (scrollY >= 160) setAway(tight.matches && d > 0 && !nav.querySelector(':focus-visible,[aria-expanded=true]'));
+    lastY = scrollY;
+  }, { passive: true });
+  nav.addEventListener('focusin', () => setAway(false));
+  tight.addEventListener?.('change', () => setAway(false));
 
   // Desktop download or tablet home-screen card. iPadOS can report a Mac user agent.
   const here = (window.__CHEM_LOCATION__ || location).pathname || '';
@@ -1134,7 +1167,7 @@
         break;
       }
 
-      // 2. Ensure focused control clears .cr-header and sticky page subheaders at the top of the viewport.
+      // 2. Keep it clear of .cr-header and sticky subheaders at the top of the viewport.
       const pad = 6;
       const margin = 10;
       let er = el.getBoundingClientRect();
@@ -1149,7 +1182,7 @@
         }
       }
 
-      // 3. Ensure focused control clears .cr-dl at the bottom; yield .cr-dl if still overlapping.
+      // 3. Keep it clear of .cr-dl at the bottom; hide .cr-dl if they still overlap.
       const dlr = activeDlRect(el);
       if (!dlr) { clearYield(); return; }
       if (rectsOverlap(er, dlr, pad)) {
@@ -1204,6 +1237,20 @@
     });
   }
 
+  // #demo-<id>: the chapter readers list every demo with its chapter, so open it from that list.
+  const openDemo = () => {
+    const m = /^#demo-([\w-]+)$/.exec(location.hash);
+    if (!m || document.getElementById(m[0].slice(1))) return;
+    let n = 0;
+    const t = setInterval(() => {
+      const a = document.querySelector(`a[data-open][data-demo="${m[1]}"]`);
+      if (a || ++n > 50) clearInterval(t);
+      a?.click();
+    }, 100);
+  };
+  addEventListener('hashchange', openDemo);
+  addEventListener('load', openDemo, { once: true });
+
   // Public analytics token on molastria.com only. Respect GPC and Do Not Track.
   const ANALYTICS = '';
   if (ANALYTICS && /(^|\.)molastria\.com$/.test(location.hostname) && !window.__MOLASTRIA_DESKTOP__ && !window.__TAURI_INTERNALS__
@@ -1217,7 +1264,7 @@
     }, { once: true });
   }
 
-  // Desktop app only: offer the newer version published on GitHub Releases via lazy nav/nav-desktop-updater.js.
+  // Desktop app: offer the newer version on GitHub Releases.
   if (window.__MOLASTRIA_DESKTOP__ && window.__TAURI_INTERNALS__) {
     addScript('nav/nav-desktop-updater.js').catch(() => {});
   }
