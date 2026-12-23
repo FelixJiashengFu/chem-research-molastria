@@ -50,7 +50,8 @@ kbd{display:inline-block;min-width:1.6em;padding:0 5px;border:1px solid color-mi
 .rv-rate kbd{font-size:10px}
 .rv-rate [data-r="1"] b{color:var(--danger)}
 .rv-rate [data-r="3"]{border-color:color-mix(in srgb,var(--accent) 55%,var(--line-strong))}
-@media (hover:none){kbd{display:none}}
+.rv-rate-hint{grid-column:1/-1;margin:2px 0 0;text-align:center;font-size:12px;color:var(--muted)}
+@media (hover:none){kbd,.rv-rate-hint{display:none}}
 
 .rv-done{margin-top:14px;padding:30px 18px;border:1px dashed var(--line-strong);border-radius:14px;text-align:center;color:var(--ink-2)}
 .rv-done-mark{margin:0;font-size:24px;color:var(--gold)}

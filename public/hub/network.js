@@ -821,7 +821,7 @@
     });
     $('netSuggest').addEventListener('mousedown', (ev) => { const li = ev.target.closest('li'); if (li) { ev.preventDefault(); navigate({ q: items[Number(li.dataset.i)].q }, true, true); } });
     $('netGo').addEventListener('click', () => navigate({ q: input.value.trim() }, true, true));
-    document.addEventListener('keydown', (ev) => { if (ev.key === '/' && !/input|textarea|select/i.test(document.activeElement?.tagName || '')) { ev.preventDefault(); input.focus(); } });
+    window.MolAstriaShortcut?.bindSearch(() => { input.focus(); });
   }
 
   /* ---------- the rest of the page ---------- */

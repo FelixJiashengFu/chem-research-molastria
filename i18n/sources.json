@@ -21436,5 +21436,15 @@
  ],
  "分子模拟": [
   "categories"
+ ],
+ "快捷键：Ctrl + / 或 ⌘ + /": [
+  "index.html",
+  "atlas/index.html"
+ ],
+ "焦点在评分按钮内时按": [
+  "review/index.html"
+ ],
+ "快捷评分": [
+  "review/index.html"
  ]
 }
