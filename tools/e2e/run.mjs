@@ -11886,17 +11886,54 @@ check('reading on a desktop: no line is longer than about 85 letters or 46 Chine
 
 check('formula code: no k_ISC or e^{−S} is left in a chapter, its demos, menus and questions, in both languages', async () => {
   const p = await open({ reducedMotion: 'reduce' });
-  for (const [path, ids] of [['/photochem/index.html', ['jablonski', 'marcus', 'tadf']], ['/dft/index.html', ['why', 'errors']], ['/em/index.html', ['dielectrics', 'relaxation']], ['/chemistry/electrochem/index.html', ['kinetics']]]) for (const lang of ['zh', 'en']) {
+  for (const [path, ids] of [['/photochem/index.html', ['jablonski', 'marcus', 'tadf']], ['/dft/index.html', ['why', 'hk', 'errors']], ['/em/index.html', ['dielectrics', 'relaxation']], ['/chemistry/electrochem/index.html', ['kinetics']]]) for (const lang of ['zh', 'en']) {
     await go(p, `${path}?lang=${lang}`); await p.waitForFunction(() => document.querySelector('.chm-topic') && !document.documentElement.dataset.i18n);
     for (const id of ids) {
       await p.selectOption('#chm-select', id); await startDemos(p); await p.waitForTimeout(150);
-      const raw = await p.evaluate(() => { const out = [], w = document.createTreeWalker(document.querySelector('main'), NodeFilter.SHOW_TEXT); for (let n; (n = w.nextNode());) if (/\^\{|(?<![A-Za-z_])[A-Za-zα-ωΑ-Ω]_[A-Za-z0-9{]/.test(n.data) && !n.parentElement.closest('math,code,pre,script,style,.fs-refs,a[href^="http"]')) out.push(n.data.trim().slice(0, 60)); return out; });
+      const raw = await p.evaluate(() => { const out = [], w = document.createTreeWalker(document.querySelector('main'), NodeFilter.SHOW_TEXT); for (let n; (n = w.nextNode());) if (/\^\{|(?<![A-Za-z_])[A-Za-zα-ωΑ-Ω]_[A-Za-z0-9{]/.test(n.data) && !n.parentElement.closest('math,code,pre,script,style,.fs-refs,a[href^="http"]:not(.rd-end a)')) out.push(n.data.trim().slice(0, 60)); return out; });
       assert.deepEqual(raw, [], `${path} ${lang} ${id}`);
     }
     assert.ok(await p.locator('.fs-demo sub').count() > 0, `${path} ${lang}: set as subscripts instead`);
   }
   await p.evaluate(() => localStorage.setItem('chemhub-lang', 'zh'));
   await finish(p);
+});
+
+check('chapter readers: arrow keys walk through the answers and Space chooses, an address puts the focus on its chapter, Back closes an open citation, long formulas and values keep to their place', async () => {
+  const p = await open({ viewport: { width: 1280, height: 860 }, reducedMotion: 'reduce' });
+  // an address: the page is hidden for a moment while it is drawn, the focus still has to arrive
+  for (const [path, id] of [['/dft/index.html#c-ks', 'chm-topic-h'], ['/ai-math/index.html#t-20', 'aim-topic-h']]) { await p.goto('about:blank'); await p.goto(SITE + path, { waitUntil: 'load' }); await p.waitForFunction((x) => document.activeElement.id === x, id); }
+  await p.goto('about:blank'); await p.goto(`${SITE}/quantum/physics/index.html#c-ent`, { waitUntil: 'load' }); await p.waitForFunction(() => document.activeElement.closest('.fm-panel')?.id === 'c-ent');
+  // a part of the page that a script draws
+  await p.goto('about:blank'); await p.goto(`${SITE}/dft/index.html#chm-quiz`, { waitUntil: 'load' }); await p.waitForFunction(() => { const t = document.querySelector('#chm-quiz').getBoundingClientRect().top; return t > -4 && t < innerHeight / 2; });
+  // keyboard: passing an answer is not choosing it; after the second wrong one the focus is on the explanation, not lost
+  await p.goto('about:blank'); await p.goto(`${SITE}/dft/index.html#c-ks`, { waitUntil: 'load' }); await p.waitForSelector('.rd-end .chm-q');
+  const a = await p.evaluate(() => window.MOLASTRIA_DFT.index.quiz[Number(document.querySelector('.rd-end .chm-q').dataset.q)].a), on = () => p.evaluate(() => [...document.querySelectorAll('.rd-end .chm-q input')].indexOf(document.activeElement));
+  await p.locator('.rd-end .chm-q input').first().focus();
+  await p.keyboard.press('ArrowDown'); await p.keyboard.press('ArrowDown'); await p.keyboard.press('ArrowUp');
+  assert.equal(await on(), 1); assert.equal(await p.locator('.rd-end .chm-q input:checked').count(), 0, 'nothing chosen yet'); assert.equal(await p.isVisible('.rd-end .chm-why'), false);
+  for (let left = 2; left;) { if (await on() !== a) { await p.keyboard.press('Space'); left--; } if (left) await p.keyboard.press('ArrowDown'); }
+  await p.waitForFunction(() => document.activeElement.matches('.rd-end .chm-why')); assert.equal(await p.locator('.rd-end .chm-q .is-right').count(), 1);
+  // Back while a citation is open: the sentence is gone, so is its card
+  await p.click('.chm-topic .chm-pager a.primary'); await p.waitForFunction(() => document.querySelector('.chm-topic-n').textContent === '04');
+  await p.locator('.chm-prose a[data-ref]').first().click(); await p.waitForSelector('.rd-cite:not([hidden])');
+  await p.goBack(); await p.waitForFunction(() => document.querySelector('.chm-topic-n').textContent === '03' && document.querySelector('.rd-cite').hidden);
+  // a long value in a readout leaves its name room (it used to squeeze the name to one character a line)
+  await p.goto(`${SITE}/optics/index.html#c-interference`, { waitUntil: 'load' }); await p.waitForSelector('#demo-michelson'); await startDemos(p); await p.waitForFunction(() => document.querySelector('#demo-michelson .fs-readout dt'));
+  assert.ok(await p.evaluate(() => { const box = document.querySelector('#demo-michelson .fs-readout'); return [...box.querySelectorAll('dt')].every((t) => t.getBoundingClientRect().width > box.getBoundingClientRect().width * 0.3); }), 'the names in a readout keep a third of its width');
+  await finish(p);
+  const q = await open({ viewport: { width: 320, height: 568 }, hasTouch: true, isMobile: true, reducedMotion: 'reduce' });
+  for (const dir of ['optics', 'macro', 'catalysts']) {
+    await q.goto(`${SITE}/${dir}/index.html`, { waitUntil: 'load' }); await q.waitForSelector('#chm-quiz-list .chm-q');
+    await q.evaluate(async () => { for (const x of document.querySelectorAll('#chm-quiz-list .chm-q')) for (const i of x.querySelectorAll('input')) { if (i.disabled || x.querySelector('.is-right')) break; i.click(); await new Promise((r) => setTimeout(r, 4)); } });
+    assert.equal(await q.evaluate(() => document.documentElement.scrollWidth - document.documentElement.clientWidth), 0, `${dir}: every answer open, no sideways scrolling`);
+  }
+  await finish(q);
+  // a phone on its side: no room for a card above or below the sentence, so it comes from the bottom edge
+  const r = await open({ viewport: { width: 844, height: 390 }, hasTouch: true, isMobile: true, reducedMotion: 'reduce' });
+  await r.goto(`${SITE}/dft/index.html#c-ks`, { waitUntil: 'load' }); const c = r.locator('.chm-prose a[data-ref]').nth(3); await c.waitFor(); await c.scrollIntoViewIfNeeded(); await c.tap();
+  await r.waitForSelector('.rd-cite.is-sheet:not([hidden])'); assert.ok(await r.evaluate(() => { const b = document.querySelector('.rd-cite').getBoundingClientRect(); return b.top > 60 && Math.abs(innerHeight - b.bottom) <= 1; }));
+  await finish(r);
 });
 
 // The round trip itself (open, go on, another device) is in "reading record: a chapter read in the interactive reader …"; here are its edges.

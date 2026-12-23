@@ -15,6 +15,7 @@
   const soon = new Set(S.soon || []), open = SUB.filter((s) => !soon.has(s.id)).length;
   const later = SUB.filter((s) => soon.has(s.id)).map(name).join(L('、', ', '));
   let rec = {};
+  window.MOLASTRIA_START_CORE?.loadRead(); // 别的设备读过的章（云同步带来的）先拆回来
   try { const v = JSON.parse(localStorage.getItem('molastria-chem') || '{}'); if (v && typeof v === 'object') rec = v; } catch { /* 没有记录 */ }
   const total = (k) => SUB.reduce((n, s) => n + s[k], 0);
 
