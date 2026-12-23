@@ -80,7 +80,8 @@
 .chm-topic{min-width:0}
 .chm-crumb{display:flex;flex-wrap:wrap;justify-content:space-between;gap:6px 16px;margin:0 0 6px;font:600 12px/1.4 var(--font-num);letter-spacing:.6px;color:var(--gold-ink);text-transform:uppercase}
 .chm-topic-head h3{margin:0 0 10px;font-size:clamp(21px,2.4vw,27px);line-height:1.35;font-weight:600;display:flex;flex-wrap:wrap;gap:6px 12px;align-items:baseline}
-.chm-topic-head h3:focus{outline:none}
+.chm-topic-head h3:focus:not(:focus-visible){outline:none}
+.chm-topic-head h3:focus-visible{outline:3px solid var(--gold);outline-offset:2px;border-radius:4px}
 .chm-topic-n{flex:none;font:600 1.15em/1 var(--font-num);color:var(--gold-ink)}
 .chm-prose{max-width:92ch}
 .chm-prose p{margin:0 0 12px;font-size:15px;line-height:1.95;color:var(--ink)}
