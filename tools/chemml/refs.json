@@ -952,5 +952,183 @@
   "url": "",
   "short": "Riniker & Landrum 2015",
   "note": null
+ },
+ {
+  "id": "szymanski2026corr",
+  "authors": "N. J. Szymanski, B. Rendy, Y. Fei, R. E. Kumar, T. He, D. Milsted, et al.",
+  "year": 2026,
+  "title": "Author Correction: An autonomous laboratory for the accelerated synthesis of inorganic materials",
+  "journal": "Nature",
+  "vol": "650",
+  "pages": "E1",
+  "doi": "10.1038/s41586-025-09992-y",
+  "arxiv": "",
+  "url": "",
+  "short": "Szymanski et al. 2026",
+  "note": [
+   "A-Lab 论文的作者更正（2026-01-19）：目标数和成功数改为 57 和 36，“新”改写为对预测平台而言是新的。",
+   "The A-Lab paper’s Author Correction (19 January 2026): the target and success counts become 57 and 36, and “novel” is restated as new to the prediction platform."
+  ]
+ },
+ {
+  "id": "adesiji2026",
+  "authors": "A. D. Adesiji, J. Wang, C.-S. Kuo, K. A. Brown",
+  "year": 2026,
+  "title": "Benchmarking self-driving labs",
+  "journal": "Digital Discovery",
+  "vol": "5",
+  "pages": "14–27",
+  "doi": "10.1039/d5dd00337g",
+  "arxiv": "",
+  "url": "",
+  "short": "Adesiji et al. 2026",
+  "note": [
+   "汇总已发表的加速因子和增强因子的综述。",
+   "A review that pools the published acceleration and enhancement factors."
+  ]
+ },
+ {
+  "id": "klochowicz2026",
+  "authors": "P. Klochowicz, A. F. Kassir, C. Parida, J. M. Granda",
+  "year": 2026,
+  "title": "Reinforcement learning guided robotic platform that investigates and discovers asymmetric reactions",
+  "journal": "Nature Communications",
+  "vol": "",
+  "pages": "",
+  "doi": "10.1038/s41467-026-78271-9",
+  "arxiv": "",
+  "url": "",
+  "short": "Klochowicz et al. 2026",
+  "note": [
+   "2026-10-13 在线发表，还没有卷号和文章编号。",
+   "Published online on 13 October 2026; it has no volume or article number yet."
+  ]
+ },
+ {
+  "id": "alampara2026",
+  "authors": "N. Alampara, S. Miret, K. M. Jablonka",
+  "year": 2026,
+  "title": "Less can be more for predicting properties with large language models",
+  "journal": "Nature Computational Science",
+  "vol": "6",
+  "pages": "1124–1132",
+  "doi": "10.1038/s43588-026-01045-2",
+  "arxiv": "",
+  "url": "",
+  "short": "Alampara et al. 2026",
+  "note": null
+ },
+ {
+  "id": "luo2026",
+  "authors": "Z. Luo, A. Kasirzadeh, N. B. Shah",
+  "year": 2026,
+  "title": "The more you automate, the less you see: Hidden pitfalls of autonomous AI scientists",
+  "journal": "Proceedings of the National Academy of Sciences",
+  "vol": "123",
+  "pages": "e2610214123",
+  "doi": "10.1073/pnas.2610214123",
+  "arxiv": "",
+  "url": "",
+  "short": "Luo et al. 2026",
+  "note": null
+ },
+ {
+  "id": "digianluca2026",
+  "authors": "G. D. Di Gianluca, J. Grossmann, J. Niedel, J. Esquivel, M. Crossman, T. Miniati, et al.",
+  "year": 2026,
+  "title": "Experimental Evaluation of High-Throughput Structure Predictions",
+  "journal": "arXiv preprint",
+  "vol": "",
+  "pages": "",
+  "doi": "",
+  "arxiv": "2611.09671",
+  "url": "",
+  "short": "Di Gianluca et al. 2026",
+  "note": [
+   "预印本（2026-11，第 2 版），未经同行评议。",
+   "A preprint (November 2026, version 2), not peer-reviewed."
+  ]
+ },
+ {
+  "id": "vantilborg2026",
+  "authors": "D. van Tilborg, L.-B. Pasca, H. Sevi, K. Reeves, T. Loux, A. F. Savvidou, et al.",
+  "year": 2026,
+  "title": "What Do LLMs Use to Judge Synthesis Recipes? An Experimental Analysis on 240 Solid-State Syntheses",
+  "journal": "arXiv preprint",
+  "vol": "",
+  "pages": "",
+  "doi": "",
+  "arxiv": "2611.22623",
+  "url": "",
+  "short": "van Tilborg et al. 2026",
+  "note": [
+   "NeurIPS 2026 研讨会论文；作者在做材料的公司 Altrove 工作，目标材料除一种外没有公开。",
+   "A NeurIPS 2026 workshop paper; the authors work at the materials company Altrove, and all but one of the target materials are undisclosed."
+  ]
+ },
+ {
+  "id": "runcie2026",
+  "authors": "N. T. Runcie, A. S. Hackett, J. Robertson, A. J. Russell, C. M. Deane, F. Imrie",
+  "year": 2026,
+  "title": "Open-ended and auditable chemical discovery with AI agents",
+  "journal": "arXiv preprint",
+  "vol": "",
+  "pages": "",
+  "doi": "",
+  "arxiv": "2612.13505",
+  "url": "",
+  "short": "Runcie et al. 2026",
+  "note": [
+   "预印本（2026-12），未经同行评议。",
+   "A preprint (December 2026), not peer-reviewed."
+  ]
+ },
+ {
+  "id": "wu2026autodna",
+  "authors": "M. Wu, Z. Wang, J. Wang, Z. Dong, J. Yang, Q. Li, et al.",
+  "year": 2026,
+  "title": "An AI-native experimental laboratory for autonomous biomolecular operations",
+  "journal": "Nature",
+  "vol": "659",
+  "pages": "1103–1111",
+  "doi": "10.1038/s41586-026-11228-6",
+  "arxiv": "",
+  "url": "",
+  "short": "Wu et al. 2026",
+  "note": null
+ },
+ {
+  "id": "kim2026litmof",
+  "authors": "H. Kim, D. Kim, J. Kim",
+  "year": 2026,
+  "title": "LitMOF: An LLM Multi-Agent for Literature-Validated Metal-Organic Frameworks Database Correction and Expansion",
+  "journal": "Nature Communications",
+  "vol": "",
+  "pages": "",
+  "doi": "10.1038/s41467-026-79242-w",
+  "arxiv": "",
+  "url": "",
+  "short": "Kim et al. 2026",
+  "note": [
+   "2026-11-23 在线发表，还没有卷号和文章编号。",
+   "Published online on 23 November 2026; it has no volume or article number yet."
+  ]
+ },
+ {
+  "id": "liu2026crucible",
+  "authors": "Y. Liu, X. Li, R. Peng, L. Gao, Z. Xu, Z. Song, X. Chen",
+  "year": 2026,
+  "title": "Crucible: Evaluating LLM Agents in Executable Chemistry Research Environments",
+  "journal": "arXiv preprint",
+  "vol": "",
+  "pages": "",
+  "doi": "",
+  "arxiv": "2611.34254",
+  "url": "",
+  "short": "Liu et al. 2026",
+  "note": [
+   "预印本（2026-11），未经同行评议；实验类任务用的是模拟器或以前测好的数据。",
+   "A preprint (November 2026), not peer-reviewed; its laboratory tasks use simulators or previously measured data."
+  ]
  }
 ]

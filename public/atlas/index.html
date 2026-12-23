@@ -29,6 +29,7 @@
   <link rel="stylesheet" href="agent-manifest.css">
   <script src="../shared-nav.js" defer></script>
   <script src="../shared-widgets.js" defer></script>
+  <script src="../search-terms.js" defer></script>
   <script src="resources.js" defer></script>
   <script src="../scimodels/scimodels-data.js" defer></script>
   <script src="app.js" defer></script>
@@ -62,7 +63,7 @@
       <section id="catalog" class="catalog" aria-labelledby="catalog-title"><div class="section-heading"><div><div class="eyebrow muted">THE RESOURCE COLLECTION</div><h2 id="catalog-title">找到你的研究入口<span> / 资源图谱</span></h2></div><button class="text-link" id="export-filter">导出当前结果 <span><i class="ico-ext ico-down" aria-hidden="true"></i></span></button></div>
         <div class="search-row"><div class="searchbox"><span aria-hidden="true">⌕</span><label class="sr-only" for="search">搜索资源名称、用途或关键词</label><input id="search" type="search" placeholder="搜索名称、用途或关键词，例如：晶体、PubChem、基组…" autocomplete="off"><kbd>/</kbd></div><label class="sr-only" for="category-select">筛选研究主题</label><select id="category-select"><option value="">全部研究主题</option></select></div>
         <div class="filter-row"><div class="filter-tabs" role="group" aria-label="资源筛选"><button class="filter active" data-filter="all">全部资源 <span>253</span></button><button class="filter" data-filter="integrated">已有接入模块 <span>13</span></button><button class="filter" data-filter="free">免费资源</button><button class="filter" data-filter="saved">收藏夹 <span id="saved-count">0</span></button></div><span id="results-count" role="status" aria-live="polite"></span></div>
-        <div id="active-category" class="active-category" hidden></div><div id="resource-grid" class="resource-grid"></div><div id="empty-state" class="empty-state" hidden><span>⌕</span><h3>还没有找到匹配的资源</h3><p>换一个关键词，或清除筛选后再试。</p><button class="secondary-button" id="reset-filters">清除筛选</button></div><div class="load-area"><button class="secondary-button" id="load-more">加载更多资源 <span><i class="ico-ext ico-down" aria-hidden="true"></i></span></button><span id="load-note"></span></div>
+        <div id="active-category" class="active-category" hidden></div><div id="resource-grid" class="resource-grid"></div><div id="empty-state" class="empty-state" hidden><span>⌕</span><h3>还没有找到匹配的资源</h3><p>换一个关键词，或清除筛选后再试；也可以在全站的资源、章节和工具里找。</p><button class="secondary-button" id="reset-filters">清除筛选</button> <a class="secondary-button" id="empty-home" href="../index.html">在全站搜索 <i class="ico-ext ico-right" aria-hidden="true"></i></a></div><div class="load-area"><button class="secondary-button" id="load-more">加载更多资源 <span><i class="ico-ext ico-down" aria-hidden="true"></i></span></button><span id="load-note"></span></div>
         <div class="source-note"><span>i</span><p>接入状态按 chemdb-agent 0.4.0 的源码和测试核对（2026-12-22）。本页不联网探测外部端点。<b>“已有接入模块”表示 chemdb-agent 里有实现并通过了测试；各数据源的实测情况见 Agent 工程页。</b></p></div>
       </section>
     </section>

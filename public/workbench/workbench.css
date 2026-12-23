@@ -7,13 +7,18 @@ a:focus-visible,button:focus-visible,summary:focus-visible,input:focus-visible,s
 .wb{max-width:1360px;margin:0 auto;padding:0 20px 72px}
 .wb-noscript{margin:48px 0;text-align:center;color:var(--muted)}
 
-.wb-mast{padding:40px 0 10px;text-align:center}
+.wb-mast{padding:20px 0 6px;text-align:center}
 .wb-eyebrow{margin:0 0 12px;font-size:11px;font-weight:700;letter-spacing:3px;color:var(--muted)}
-.wb-mast h1{margin:0;font:600 clamp(30px,5vw,44px)/1.15 var(--font-serif);letter-spacing:.06em}
-.wb-mast h1 span{display:block;margin-top:8px;font:italic 400 clamp(17px,2vw,20px)/1.3 var(--font-num);color:var(--muted);letter-spacing:.02em}
+.wb-mast h1{margin:0;font:600 clamp(26px,3.4vw,34px)/1.2 var(--font-serif);letter-spacing:.05em}
+.wb-mast h1 span{display:inline-block;margin-inline-start:12px;font:italic 400 clamp(15px,1.6vw,18px)/1.3 var(--font-num);color:var(--muted);letter-spacing:.02em}
 :root[lang=en] .wb-mast h1{font-family:var(--font-num);letter-spacing:.01em}
-.wb-lead{max-width:50em;margin:16px auto 0;color:var(--ink-2);font-size:15.5px;line-height:1.9}
-.wb-credit{max-width:50em;margin:10px auto 0;font-size:13px;color:var(--muted)}
+.wb-lead{max-width:50em;margin:8px auto 0;color:var(--ink-2);font-size:15.5px;line-height:1.75}
+.wb-about{max-width:50em;margin:4px auto 0;color:var(--ink-2);font-size:14px}
+.wb-about summary{display:inline-block;padding:6px 10px;cursor:pointer;color:var(--accent-text);font-weight:600}
+.wb-about .wb-p{margin:4px 0 10px;text-align:start;line-height:1.85}
+.wb-read{margin:14px 4px 0}
+.wb-read a{color:var(--accent-text);font-weight:600;text-underline-offset:3px}
+.wb-credit{max-width:50em;margin:28px auto 0;text-align:center;font-size:13px;color:var(--muted)}
 
 /* 标签 */
 .wb-tabs{position:sticky;top:var(--cr-nav-height,64px);z-index:5;display:flex;gap:4px;margin:22px 0 0;padding:6px;border:1px solid var(--line);border-radius:14px;background:color-mix(in srgb,var(--surface) 92%,transparent);backdrop-filter:blur(10px);overflow-x:auto;scrollbar-width:thin}
@@ -22,6 +27,11 @@ a:focus-visible,button:focus-visible,summary:focus-visible,input:focus-visible,s
 .wb-tab:hover{background:var(--surface-2)}
 .wb-tab[aria-selected=true]{background:var(--accent);color:var(--accent-ink)}
 .wb-tab[aria-selected=true] b{background:color-mix(in srgb,var(--accent-ink) 22%,transparent);color:var(--accent-ink)}
+/* 放不下时两头的箭头：贴着边，不占位置（负边距抵掉宽度和 4px 间距），底下的标签渐隐 */
+.wb-more{position:sticky;z-index:1;flex:none;display:grid;align-items:center;width:44px;min-height:38px;padding:0 6px;border:0;color:var(--ink-2);cursor:pointer}
+.wb-more[data-side=left]{left:-6px;margin-inline-end:-48px;justify-items:start;background:linear-gradient(to left,transparent,var(--surface) 55%)}
+.wb-more[data-side=right]{right:-6px;margin-inline-start:-48px;justify-items:end;background:linear-gradient(to right,transparent,var(--surface) 55%)}
+@media (prefers-reduced-motion:no-preference){.wb-tabs{scroll-behavior:smooth}}
 
 .wb-layout{display:grid;grid-template-columns:minmax(0,1fr) minmax(0,1fr);gap:18px;align-items:start;margin-top:16px}
 .wb-panels{min-width:0}
@@ -109,14 +119,19 @@ a:focus-visible,button:focus-visible,summary:focus-visible,input:focus-visible,s
 
 /* 查看器 */
 .wb-view{padding:12px;border:1px solid var(--line);border-radius:16px;background:var(--surface);box-shadow:var(--shadow)}
-.wb-stage{position:relative;height:min(62vh,560px);min-height:300px;border:1px solid var(--line);border-radius:12px;background:color-mix(in srgb,var(--surface) 88%,transparent);overflow:hidden;touch-action:none}
+.wb-stage{position:relative;height:min(62vh,560px);min-height:300px;border:1px solid var(--line);border-radius:12px;background:color-mix(in srgb,var(--surface) 88%,transparent);overflow:hidden}
+.wb-stage[data-mw-held]{border-color:var(--gold);box-shadow:0 0 0 1px var(--gold)} /* 点过之后手指归查看器管（shared-widgets.js 的 tapToUse） */
 .wb-stage[data-pub=true]{background:#fff}
 .wb-stage canvas{border-radius:12px}
-.wb-stage-msg{position:absolute;inset:0;display:grid;place-items:center;padding:20px;text-align:center;font-size:13.5px;color:var(--muted)}
+.wb-stage-msg{position:absolute;inset:0;display:grid;place-content:center;justify-items:center;gap:10px;padding:20px;text-align:center;font-size:13.5px;color:var(--muted)}
+.wb-stage-msg p{margin:0}
 .wb-stage-msg[data-bad=true]{color:var(--danger)}
 .wb-vinfo{position:absolute;left:10px;top:8px;right:10px;pointer-events:none;font:600 12px var(--font-num);color:var(--muted);text-shadow:0 0 4px var(--surface)}
 .wb-stage[data-pub=true] .wb-vinfo{color:#555;text-shadow:0 0 4px #fff}
 .wb-vread{position:absolute;left:10px;bottom:8px;right:10px;pointer-events:none;font:700 13px var(--font-num);color:var(--gold-ink);text-shadow:0 0 4px var(--surface)}
+.wb-stage>.mw-tap{left:50%;top:auto;bottom:10px;white-space:nowrap;transform:translateX(-50%)} /* 左上角是化学式 */
+.wb-stage:not([data-state=shown])>.mw-tap{display:none}
+@media (pointer:coarse){.wb-vread{bottom:44px}}
 .wb-vbar{display:flex;flex-wrap:wrap;align-items:center;gap:6px 8px;margin-top:10px}
 .wb-vbar .wb-f{flex-direction:row;align-items:center;display:flex;gap:6px;width:auto}
 .wb-vbar .wb-f>span{white-space:nowrap}
@@ -183,7 +198,7 @@ a:focus-visible,button:focus-visible,summary:focus-visible,input:focus-visible,s
 }
 @media (max-width:760px){
   .wb{padding:0 16px 56px}
-  .wb-mast{padding-top:26px}
+  .wb-mast{padding-top:16px}
   .wb-card{padding:16px 14px;border-radius:14px}
   .wb-view{padding:10px}
   .wb-stage{height:340px;min-height:260px}

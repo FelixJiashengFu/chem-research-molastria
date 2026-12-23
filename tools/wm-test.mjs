@@ -172,7 +172,7 @@ test('生成的内容是最新的、十一章中英齐全、演示都登记了�
     for (const id of ids) { const ch = C.chapters[id]; assert.ok(ch.body.length >= 8, id); assert.ok(ch.points.length >= 5 && ch.math.length >= 4 && ch.example, id); for (const b of ch.body) if (b.demo) assert.ok(DEMOS[b.demo], b.demo); }
     const shown = new Set(); for (const c of C.index.chapters) for (const d of c.demos) { assert.ok(DEMOS[d], d); shown.add(d); }
     assert.equal(shown.size, 13, '每个演示都放进了某一章');
-    assert.equal(C.refs.length, 80); for (const r of C.refs) assert.ok(r.used.length, r.id);
+    assert.equal(C.refs.length, 87); for (const r of C.refs) assert.ok(r.used.length, r.id);
     assert.ok(C.index.quiz.length >= 10); for (const q of C.index.quiz) assert.ok(q.a < q.opts.length);
     assert.ok(C.index.bridge.rows.length >= 12 && C.index.bridge.head.length === 3, '联系表');
     const fams = Object.keys(C.index.families); assert.deepEqual(fams.sort(), ['agent', 'earth', 'jepa', 'lab', 'mol', 'sim', 'video']);

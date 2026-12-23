@@ -48,7 +48,7 @@ html.sh-lock{overflow:hidden}
 .sh-stats dd button:focus-visible{outline:3px solid var(--gold);outline-offset:2px}
 
 /* 工具栏 */
-.sh-bar{position:sticky;top:var(--cr-header-h,56px);z-index:5;display:flex;flex-wrap:wrap;align-items:center;gap:10px 14px;margin:18px 0 22px;padding:10px 12px;
+.sh-bar{position:sticky;top:var(--cr-nav-height,64px);z-index:5;display:flex;flex-wrap:wrap;align-items:center;gap:10px 14px;margin:18px 0 22px;padding:10px 12px;
   border:1px solid var(--line);border-radius:16px;background:color-mix(in srgb,var(--surface) 88%,transparent);backdrop-filter:blur(10px) saturate(1.2);-webkit-backdrop-filter:blur(10px) saturate(1.2);box-shadow:var(--shadow)}
 .sh-tabs{display:flex;padding:3px;border-radius:12px;background:var(--surface-2)}
 .sh-tabs button,.sh-view button,.sh-chips button{font:inherit;cursor:pointer;border:0;background:none;color:var(--ink-2)}
@@ -301,7 +301,7 @@ html.sh-lock{overflow:hidden}
   .sh-mast{padding:28px 0 8px}
   .sh-stats{gap:6px 22px}
   .sh-stats dd{font-size:22px}
-  .sh-bar{top:var(--cr-header-h,52px);gap:8px;padding:8px;border-radius:14px;margin:12px 0 16px}
+  .sh-bar{gap:8px;padding:8px;border-radius:14px;margin:12px 0 16px}
   .sh-search{flex-basis:100%;order:3}
   .sh-view button span:last-child{display:none}
   .sh-chips{order:4;flex-wrap:nowrap;overflow-x:auto;scrollbar-width:none;margin:0 -8px;padding:0 8px;width:calc(100% + 16px)}

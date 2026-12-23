@@ -13,7 +13,7 @@
  },
  "attribution": "MolAstria (https://molastria.com)",
  "docs": "https://molastria.com/api/",
- "updated": "2026-11-08",
+ "updated": "2026-12-23",
  "endpoints": [
   {
    "id": "resources",
@@ -45,7 +45,7 @@
     "en": "Science foundation models: model cards and official prices"
    },
    "count": 27,
-   "updated": "2026-11-06",
+   "updated": "2026-12-23",
    "page": "https://molastria.com/scimodels/"
   },
   {

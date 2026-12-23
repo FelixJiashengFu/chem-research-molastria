@@ -1,0 +1,28 @@
+<!doctype html>
+<html lang="zh-CN">
+<head>
+  <meta charset="utf-8">
+  <meta name="viewport" content="width=device-width,initial-scale=1">
+  <meta name="description" content="计算诊所：贴上 ORCA、Gaussian、VASP、GROMACS 等程序出错的那几行，用大白话说清出了什么事、先改哪里、怎样知道修好了。SCF 不收敛、优化停在步数上限、多余的虚频、过渡态、模拟崩溃、内存和超时，每条给出各程序的写法，关键词对照过官方文档。文字只在浏览器里读，不上传。">
+  <meta name="theme-color" content="#173f34">
+  <title>计算诊所 · 计算出错了怎么办 · MolAstria</title>
+  <link rel="icon" href="../favicon.svg" type="image/svg+xml">
+  <script>try{var d=document.documentElement,s=localStorage,t=s.getItem("chemhub-theme"),l=(location.search.match(/[?&]lang=(en|zh)/)||[])[1]||s.getItem("chemhub-lang");if(t==="dark"||t==="light")d.dataset.theme=t;d.dataset.bg=s.getItem("chemhub-bg")||"stars";var z=+s.getItem("molastria-zoom");if(z&&z!==1&&!window.__MOLASTRIA_DESKTOP__)d.style.zoom=z;var x=+s.getItem("molastria-text");if(x&&x!==1)d.style.setProperty("--cr-text-zoom",x);var f=s.getItem("molastria-font");if(f)d.dataset.font=f;var g=s.getItem("chemhub-bg-strength");if(g)d.style.setProperty("--bg-strength",g);if(l==="en"){d.lang="en";d.dataset.i18n="pending";setTimeout(function(){delete d.dataset.i18n},3000);if(!window.__CHEM_LOCATION__&&!window.CHEMHUB_I18N_EN){var u=["../i18n/en-core.js"],a=window.__CHEM_I18N_SCRIPTS__=[];u.forEach(function(p){var i=document.createElement("script");i.async=true;i.src=p;i.onload=function(){i.__ok=1};i.onerror=function(){i.__err=1};a.push(i);document.head.appendChild(i)});window.__CHEM_I18N_SCRIPT__=a[0]}}}catch(e){}</script>
+  <script src="../i18n.js" defer></script>
+  <script src="../backdrop.js" defer></script>
+  <link rel="stylesheet" href="../shared-nav.css">
+  <link rel="stylesheet" href="clinic.css">
+  <script src="../shared-nav.js" defer></script>
+  <script src="../shared-live.js" defer></script>
+  <script src="clinic-data.js" defer></script>
+  <script src="clinic-core.js" defer></script>
+  <script src="clinic.js" defer></script>
+</head>
+<body data-section="clinic" class="js-render">
+<!-- 计算诊所：页面由 clinic.js 画出来，条目在 clinic-data.js，认报错的逻辑在 clinic-core.js（tools/clinic-test.mjs 测）。
+     贴进来的文字只在浏览器里读。文字自带中英两版（translate="no"）。clinic-badge.js 给开源代码台用。 -->
+<main id="main">
+  <div id="clinic" translate="no"><noscript><p>这一页要用 JavaScript 来读你贴的输出，文字不会离开你的浏览器。This page needs JavaScript to read the output you paste. The text never leaves your browser.</p></noscript></div>
+</main>
+</body>
+</html>

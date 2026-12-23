@@ -61,6 +61,23 @@
     ]
   });
 
+  /** Questions the site itself already answers (Chinese prompt → address from the site root). The homepage links them there
+      instead of to an empty room; in the rooms they stay ordinary starter prompts. */
+  const ANSWERS = Object.freeze({
+    'ORCA 优化不收敛怎么排查？': 'clinic/index.html?prog=orca#c-opt-step-limit',
+    'ORCA 报错 SCF not converged after 125 cycles 怎么调参数？': 'clinic/index.html?prog=orca#c-scf-not-converged',
+    'Gaussian 的 Link 9999 优化振荡一般怎么解？': 'clinic/index.html?prog=gaussian#c-opt-step-limit',
+    '过渡态虚频很小（-25 cm⁻¹）时怎么确认是不是正确鞍点？': 'clinic/index.html#c-ts-wrong-mode',
+    '从零学密度泛函理论，先看哪几章讲解手册和教材？': 'start/index.html#path-dft',
+    '刚入门计算化学，从哪一套开源工具练手最顺？': 'start/index.html#path-zero',
+    '怎么直观理解基组叠加误差（BSSE）和弥散函数？': 'clinic/index.html#c-bsse'
+  });
+  /** Address that answers a starter prompt (given in either language), or ''. */
+  function answerFor(prompt) {
+    for (const list of Object.values(STARTERS)) for (const pair of list) if (pair.includes(prompt)) return ANSWERS[pair[0]] || '';
+    return '';
+  }
+
   /** Curated prompts shown on the homepage #chat-card when /chat/summary is unavailable or has zero messages. */
   const HOME_FEATURED = Object.freeze([
     { room: 'qc', zh: STARTERS.qc[0][0], en: STARTERS.qc[0][1] },
@@ -122,7 +139,7 @@
     } catch { return false; }
   }
 
-  const API = { DRAFT_KEY, ROOMS, STARTERS, HOME_FEATURED, isRoomId, roomMeta, startersFor, readDrafts, saveDraft };
+  const API = { DRAFT_KEY, ROOMS, STARTERS, ANSWERS, HOME_FEATURED, isRoomId, roomMeta, startersFor, answerFor, readDrafts, saveDraft };
   if (typeof module === 'object' && module.exports) module.exports = API;
   else root.MOLASTRIA_CHAT_STARTERS = API;
 })(typeof window !== 'undefined' ? window : globalThis);

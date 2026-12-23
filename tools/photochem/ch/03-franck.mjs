@@ -22,8 +22,8 @@ export default {
   ],
   points: [
     [['竖直跃迁', 'Vertical transitions'], ['跃迁时核的位置和动量不变；Born–Oppenheimer 近似下的结果。', 'Nuclear positions and momenta are unchanged during the jump; a consequence of the Born–Oppenheimer approximation.'], 'approx'],
-    [['Franck–Condon 因子', 'Franck–Condon factors'], ['|⟨χ_v″|χ_v′⟩|²，所有 v′ 加起来等于 1（完备性）。', '|⟨χ_v″|χ_v′⟩|², summing to 1 over all v′ (completeness).'], 'proved'],
-    [['Poisson 进程', 'Poisson progression'], ['同频率、位移的谐振子在 T = 0 时 FC 因子是 e^{−S}Sᵛ/v!。', 'For equal-frequency displaced oscillators at T = 0 the FC factors are e^{−S}Sᵛ/v!.'], 'proved'],
+    [['Franck–Condon 因子', 'Franck–Condon factors'], ['$|\\langle\\chi_{v^{\\prime\\prime}}|\\chi_{v^\\prime}\\rangle|^2$，所有 $v^\\prime$ 加起来等于 1（完备性）。', '$|\\langle\\chi_{v^{\\prime\\prime}}|\\chi_{v^\\prime}\\rangle|^2$, summing to 1 over all $v^\\prime$ (completeness).'], 'proved'],
+    [['Poisson 进程', 'Poisson progression'], ['同频率、位移的谐振子在 T = 0 时 FC 因子是 $e^{-S}S^v/v!$。', 'For equal-frequency displaced oscillators at T = 0 the FC factors are $e^{-S}S^v/v!$.'], 'proved'],
     [['镜像规则', 'The mirror rule'], ['两条势能曲线形状相同时成立；破缺说明激发态的结构变了。', 'Holds when both curves have the same shape; breaking it signals a changed excited-state structure.'], 'approx'],
     [['Stokes 位移 = 2λ', 'Stokes shift = 2λ'], ['分子内模和溶剂都贡献重组能；同一个 λ 出现在 Marcus 理论里。', 'Both intramolecular modes and solvent contribute; the same λ appears in Marcus theory.'], 'approx'],
   ],

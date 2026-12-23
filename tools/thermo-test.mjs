@@ -8,6 +8,7 @@ import { test } from 'node:test';
 import assert from 'node:assert/strict';
 import { createRequire } from 'node:module';
 import { readFileSync, readdirSync } from 'node:fs';
+import { fileURLToPath } from 'node:url';
 import { execFileSync } from 'node:child_process';
 
 const require = createRequire(import.meta.url);
@@ -16,7 +17,7 @@ const TH = require('../public/code/thermo-core.js');
 const DIR = new URL('./thermo-fixtures/', import.meta.url);
 const fixture = (f) => readFileSync(new URL(f, DIR), 'utf8');
 const REF = JSON.parse(fixture('goodvibes-ref.json'));
-const outputs = readdirSync(DIR).filter((f) => f.endsWith('.out') && !f.endsWith('_sp.out')).sort();
+const outputs = readdirSync(DIR).filter((f) => f.endsWith('.out') && !f.endsWith('_sp.out') && !f.startsWith('._')).sort();
 const TOL = 1e-5; // Eh
 
 function ours(file, opts) {
@@ -57,7 +58,7 @@ test('matches GoodVibes for every fixture and every option (ZPE, H, qh-H, T·S, 
 
 test('the reference JSON is what GoodVibes gives today', { skip: process.env.THERMO_SKIP_PYTHON === '1' }, (t) => {
   let out;
-  try { out = execFileSync('python3', [new URL('./thermo-goodvibes.py', import.meta.url).pathname, '--print'], { encoding: 'utf8', stdio: ['ignore', 'pipe', 'pipe'] }); }
+  try { out = execFileSync('python3', [fileURLToPath(new URL('./thermo-goodvibes.py', import.meta.url)), '--print'], { encoding: 'utf8', stdio: ['ignore', 'pipe', 'pipe'] }); }
   catch (e) {
     if (e.code === 'ENOENT' || /ModuleNotFoundError: No module named 'goodvibes'/.test(String(e.stderr))) return t.skip('python3 with goodvibes is not installed');
     throw e;

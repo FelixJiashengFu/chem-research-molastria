@@ -18,7 +18,7 @@ const KATEX = 'katex@0.16.11';
 
 // 输入的指纹：生成的文件开头记着它，--check 和测试据此判断是不是最新的
 export function inputHash() {
-  const files = ['index.mjs', 'refs.json', ...fs.readdirSync(path.join(SRC, 'ch')).filter((f) => f.endsWith('.mjs')).sort().map((f) => `ch/${f}`)];
+  const files = ['index.mjs', 'refs.json', ...fs.readdirSync(path.join(SRC, 'ch')).filter((f) => /^[^.].*\.mjs$/.test(f)).sort().map((f) => `ch/${f}`)];
   const h = crypto.createHash('sha256');
   for (const f of files) h.update(`${f}\n`).update(fs.readFileSync(path.join(SRC, f), 'utf8').replace(/\r\n/g, '\n'));
   h.update(fs.readFileSync(fileURLToPath(import.meta.url), 'utf8').replace(/\r\n/g, '\n'));
@@ -61,7 +61,7 @@ async function build() {
   // 章节
   const INDEX = await imp('index.mjs');
   const CH = [];
-  for (const f of fs.readdirSync(path.join(SRC, 'ch')).filter((x) => x.endsWith('.mjs')).sort()) CH.push(await imp(`ch/${f}`));
+  for (const f of fs.readdirSync(path.join(SRC, 'ch')).filter((x) => /^[^.].*\.mjs$/.test(x)).sort()) CH.push(await imp(`ch/${f}`));
   const chapterIndex = {};
   CH.forEach((c, i) => { c.n = String(i + 1).padStart(2, '0'); chapterIndex[c.id] = c; });
 

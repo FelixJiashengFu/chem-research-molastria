@@ -26,10 +26,10 @@ export default {
   points: [
     [['抗磁', 'Diamagnetism'], ['所有物质都有，χ ~ −10⁻⁵，不随温度变。', 'Present in everything, χ ~ −10⁻⁵, independent of temperature.'], 'tested'],
     [['Curie 和 Brillouin', 'Curie and Brillouin'], ['顺磁离子的磁化只取决于 B/T；Henry 1952 年的数据验证了空间量子化。', 'The magnetisation of paramagnetic ions depends only on B/T; Henry’s 1952 data confirmed space quantisation.'], 'tested'],
-    [['只考虑自旋', 'Spin only'], ['3d 配合物 p_eff ≈ 2√(S(S+1))，可以数未成对电子。', 'For 3d complexes p_eff ≈ 2√(S(S+1)), which counts unpaired electrons.'], 'approx'],
+    [['只考虑自旋', 'Spin only'], ['3d 配合物 $p_\\text{eff} \\approx 2\\sqrt{S(S+1)}$，可以数未成对电子。', 'For 3d complexes $p_\\text{eff} \\approx 2\\sqrt{S(S+1)}$, which counts unpaired electrons.'], 'approx'],
     [['交换作用', 'Exchange'], ['铁磁的“分子场”是泡利原理加库仑排斥，不是磁偶极相互作用。', 'The ferromagnetic “molecular field” is the Pauli principle plus Coulomb repulsion, not magnetic dipole interaction.'], 'proved'],
-    [['平均场的局限', 'Limits of mean field'], ['T_c 附近给出 β = ½，三维实验约 0.33–0.37。', 'Gives β = ½ near T_c, against about 0.33–0.37 measured in 3D.'], 'approx'],
-    [['磁滞', 'Hysteresis'], ['单畴颗粒的 Stoner–Wohlfarth 模型精确可解；真实磁体的矫顽场远小于 H_K。', 'The Stoner–Wohlfarth model of a single-domain particle is exactly solvable; real magnets have coercive fields far below H_K.'], 'proved'],
+    [['平均场的局限', 'Limits of mean field'], ['$T_c$ 附近给出 β = ½，三维实验约 0.33–0.37。', 'Gives β = ½ near $T_c$, against about 0.33–0.37 measured in 3D.'], 'approx'],
+    [['磁滞', 'Hysteresis'], ['单畴颗粒的 Stoner–Wohlfarth 模型精确可解；真实磁体的矫顽场远小于 $H_K$。', 'The Stoner–Wohlfarth model of a single-domain particle is exactly solvable; real magnets have coercive fields far below $H_K$.'], 'proved'],
   ],
   math: [
     [r`B_J(x) = \frac{2J+1}{2J}\coth\Bigl(\frac{2J+1}{2J}x\Bigr) - \frac{1}{2J}\coth\Bigl(\frac{x}{2J}\Bigr),\qquad x = \frac{g\mu_BJB}{k_BT}`, ['Brillouin 函数。', 'The Brillouin function.']],

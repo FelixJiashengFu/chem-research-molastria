@@ -12,7 +12,7 @@
   --font-serif:"Songti SC","Noto Serif SC","Source Han Serif SC",SimSun,serif;
   --font-num:Georgia,"Times New Roman",serif;
   --font-mono:ui-monospace,"SFMono-Regular",Consolas,"Liberation Mono",monospace;
-  /* glass (the panel for arranging the navigation): a tint, its rim, the highlight along the top edge, the drop shade */
+  /* glass: tint, rim, highlight along the top edge, drop shade */
   --glass-tint:rgb(255 255 255/.5);--glass-tint-2:rgb(255 255 255/.22);--glass-rim:rgb(255 255 255/.72);--glass-hi:rgb(255 255 255/.95);--glass-shade:rgb(16 40 28/.4);
   --glass-tile:rgb(255 255 255/.62);--glass-tile-2:rgb(255 255 255/.32);
   --nav-sub-min:24px;--nav-sub-gap-y:6px;--nav-sub-gap-x:8px;
@@ -59,7 +59,7 @@ html{background:var(--paper);color:var(--ink);scroll-padding-top:calc(var(--cr-n
 .cr-lang{font:700 12px/1 var(--font-sans);letter-spacing:.5px}
 .cr-brand small{display:block!important;font-size:10px!important;letter-spacing:1.6px;color:var(--muted)!important;margin-top:3px}
 .cr-hide-tagline .cr-brand small{display:none!important}
-.cr-new{display:inline-block;margin-left:5px;padding:0 5px;border-radius:3px;background:var(--gold);color:#fff;font-size:9.5px;line-height:15px;vertical-align:1px;letter-spacing:.5px}
+.cr-new{display:inline-block;margin-left:5px;padding:0 5px;border-radius:3px;background:var(--gold-ink);color:var(--surface);font-size:9.5px;line-height:15px;vertical-align:1px;letter-spacing:.5px}
 /* 导航：见文件末尾“全站导航” */
 .cr-tools{display:flex;align-items:center;gap:6px;flex:none}
 .cr-icon-btn,.cr-ai-btn{font:600 12.5px/1 var(--font-sans);display:inline-flex;align-items:center;justify-content:center;gap:7px;height:36px;border-radius:11px;border:1px solid var(--control-border);background:var(--surface);color:var(--ink);cursor:pointer;transition:background .15s,border-color .15s}
@@ -81,13 +81,17 @@ html{background:var(--paper);color:var(--ink);scroll-padding-top:calc(var(--cr-n
   .cr-brand{font-size:14px!important}.cr-mark{width:32px;height:32px}
   .cr-links{grid-column:1/-1;grid-row:2;justify-content:flex-start;margin:0 -16px;padding:0 12px 7px;gap:6px}
 }
-@media print{.cr-header,.cr-drawer,.cr-fab{display:none!important}}
+@media print{.cr-header{display:none!important}}
 /* The installed PWA uses viewport-fit=cover. Reserve the notch and translucent status bar. */
 html{padding-left:env(safe-area-inset-left,0px);padding-right:env(safe-area-inset-right,0px)}
 .cr-header,.cai-drawer{border-top:env(safe-area-inset-top,0px) solid #173f34}
 :root[data-theme=dark] .cr-header,:root[data-theme=dark] .cai-drawer{border-top-color:#101613}
 @media (prefers-color-scheme:dark){:root:not([data-theme=light]) .cr-header,:root:not([data-theme=light]) .cai-drawer{border-top-color:#101613}}
-@media(prefers-reduced-motion:reduce){.cr-header *,.cr-drawer{transition:none!important}}
+/* 窄窗口和矮窗口（手机、横屏、放大浏览器）：往下读的时候顶栏让开，往回滑就回来（shared-nav.js）。主屏幕应用里状态栏底下那条深色留着。 */
+.cr-header{transition:transform .18s ease}
+.cr-nav-away .cr-header{transform:translateY(-100%)}
+.cr-nav-away .cr-header::after{content:"";position:absolute;inset:100% 0 auto;border-top:env(safe-area-inset-top,0px) solid;border-color:inherit}
+@media(prefers-reduced-motion:reduce){.cr-header,.cr-header *{transition:none!important}}
 
 /* ── 背景层（backdrop.js 生成）：固定在内容之下，颜色取自主题变量 ── */
 :root[data-bg]:not([data-bg=paper]) body{background:transparent!important}
@@ -159,8 +163,7 @@ html{padding-left:env(safe-area-inset-left,0px);padding-right:env(safe-area-inse
 .en-only{display:none}
 :root[lang=en] .en-only{display:block;margin:10px 0;padding:9px 12px;border-left:3px solid var(--gold);background:var(--gold-soft);color:var(--ink-2);font:13px/1.6 var(--font-sans)}
 
-/* 账号入口（替代原来的 Pro 按钮）：没登录是一枚“登录”玻璃胶囊，登录后是姓名首字母的圆形头像（Pro / VIP / 课题组带一圈金色），
-   点开是一块液态玻璃面板。 */
+/* 账号入口：没登录是“登录”胶囊，登录后是首字母头像（Pro / VIP / 课题组带一圈金色） */
 .cr-acct{position:relative;display:inline-flex;align-items:center;justify-content:center;gap:6px;box-sizing:border-box;height:36px;padding:0 14px 0 11px;border-radius:999px;cursor:pointer;color:var(--ink);font:600 12.5px/1 var(--font-sans);
   background:linear-gradient(180deg,var(--glass-tile),var(--glass-tile-2));border:1px solid var(--control-border);-webkit-backdrop-filter:blur(12px) saturate(170%);backdrop-filter:blur(12px) saturate(170%);
   box-shadow:inset 0 1px 0 var(--glass-hi),0 4px 14px -8px var(--glass-shade);transition:box-shadow .2s,border-color .2s,background .2s,filter .2s}
@@ -181,7 +184,7 @@ body[data-section=pro] .cr-acct{box-shadow:inset 0 1px 0 var(--glass-hi),0 0 0 1
 .cr-acct:focus-visible{outline:3px solid var(--gold);outline-offset:2px}
 @media(max-width:760px){
   .cr-links>.cr-acct{flex:none;margin-left:0;height:34px}
-  .cr-tools>.cr-acct{display:none} /* until the script moves it to the second row (a window resized straight to phone width) */
+  .cr-tools>.cr-acct{display:none} /* until the script moves it to the second row */
   .cr-links>.cr-acct[data-state=out]{padding:0 12px 0 9px}
   .cr-avatar{width:26px;height:26px;font-size:12px}
 }
@@ -228,11 +231,9 @@ body[data-section=pro] .cr-acct{box-shadow:inset 0 1px 0 var(--glass-hi),0 0 0 1
 @media (prefers-reduced-motion:reduce){.cr-dl{animation:none}.cr-dl *{transition:none!important}}
 @media print{.cr-dl{display:none!important}}
 
-/* Arrows: the site's own icons in every direction, used instead of the ↗ → ← ↑ ↓ characters (iPad and iPhone draw ↗ as a blue emoji).
-   Each is a stroked shape used as a mask and filled with polished gold: a deeper gold on light surfaces, a brighter one on dark
-   surfaces and filled (primary) buttons. Sized to the text; it nudges toward its direction on hover.
+/* Arrows: masks filled with polished gold, instead of the ↗ → ← ↑ ↓ characters (iPad and iPhone draw ↗ as a blue emoji).
    Markup: <i class="ico-ext" aria-hidden="true"></i> (up-right), add ico-right / ico-left / ico-up / ico-down for the others. */
-:root{--ico-ext:url("data:image/svg+xml,%3Csvg%20xmlns%3D'http%3A%2F%2Fwww.w3.org%2F2000%2Fsvg'%20viewBox%3D'0%200%2016%2016'%20fill%3D'none'%20stroke%3D'%23000'%20stroke-width%3D'2.1'%20stroke-linecap%3D'round'%20stroke-linejoin%3D'round'%3E%3Cpath%20d%3D'M3.7%2012.3%2011.9%204.1'%2F%3E%3Cpath%20d%3D'M5.6%203.7h6.7v6.7'%2F%3E%3C%2Fsvg%3E");--ico-right:url("data:image/svg+xml,%3Csvg%20xmlns%3D'http%3A%2F%2Fwww.w3.org%2F2000%2Fsvg'%20viewBox%3D'0%200%2016%2016'%20fill%3D'none'%20stroke%3D'%23000'%20stroke-width%3D'2.1'%20stroke-linecap%3D'round'%20stroke-linejoin%3D'round'%3E%3Cpath%20d%3D'M2.6%208h10.4'%2F%3E%3Cpath%20d%3D'M8.9%203.6%2013.3%208l-4.4%204.4'%2F%3E%3C%2Fsvg%3E");--ico-left:url("data:image/svg+xml,%3Csvg%20xmlns%3D'http%3A%2F%2Fwww.w3.org%2F2000%2Fsvg'%20viewBox%3D'0%200%2016%2016'%20fill%3D'none'%20stroke%3D'%23000'%20stroke-width%3D'2.1'%20stroke-linecap%3D'round'%20stroke-linejoin%3D'round'%3E%3Cpath%20d%3D'M13.4%208H3'%2F%3E%3Cpath%20d%3D'M7.1%203.6%202.7%208l4.4%204.4'%2F%3E%3C%2Fsvg%3E");--ico-down:url("data:image/svg+xml,%3Csvg%20xmlns%3D'http%3A%2F%2Fwww.w3.org%2F2000%2Fsvg'%20viewBox%3D'0%200%2016%2016'%20fill%3D'none'%20stroke%3D'%23000'%20stroke-width%3D'2.1'%20stroke-linecap%3D'round'%20stroke-linejoin%3D'round'%3E%3Cpath%20d%3D'M8%202.6V13'%2F%3E%3Cpath%20d%3D'M3.6%208.9%208%2013.3l4.4-4.4'%2F%3E%3C%2Fsvg%3E");--ico-up:url("data:image/svg+xml,%3Csvg%20xmlns%3D'http%3A%2F%2Fwww.w3.org%2F2000%2Fsvg'%20viewBox%3D'0%200%2016%2016'%20fill%3D'none'%20stroke%3D'%23000'%20stroke-width%3D'2.1'%20stroke-linecap%3D'round'%20stroke-linejoin%3D'round'%3E%3Cpath%20d%3D'M8%2013.4V3'%2F%3E%3Cpath%20d%3D'M3.6%207.1%208%202.7l4.4%204.4'%2F%3E%3C%2Fsvg%3E");
+:root{--ico-ext:url("data:image/svg+xml,%3Csvg xmlns='http://www.w3.org/2000/svg' viewBox='0 0 16 16' fill='none' stroke='%23000' stroke-width='2.1' stroke-linecap='round' stroke-linejoin='round'%3E%3Cpath d='M3.7 12.3 11.9 4.1M5.6 3.7h6.7v6.7'/%3E%3C/svg%3E");--ico-right:url("data:image/svg+xml,%3Csvg xmlns='http://www.w3.org/2000/svg' viewBox='0 0 16 16' fill='none' stroke='%23000' stroke-width='2.1' stroke-linecap='round' stroke-linejoin='round'%3E%3Cpath d='M2.6 8h10.4M8.9 3.6 13.3 8l-4.4 4.4'/%3E%3C/svg%3E");--ico-left:url("data:image/svg+xml,%3Csvg xmlns='http://www.w3.org/2000/svg' viewBox='0 0 16 16' fill='none' stroke='%23000' stroke-width='2.1' stroke-linecap='round' stroke-linejoin='round'%3E%3Cpath d='M13.4 8H3M7.1 3.6 2.7 8l4.4 4.4'/%3E%3C/svg%3E");--ico-down:url("data:image/svg+xml,%3Csvg xmlns='http://www.w3.org/2000/svg' viewBox='0 0 16 16' fill='none' stroke='%23000' stroke-width='2.1' stroke-linecap='round' stroke-linejoin='round'%3E%3Cpath d='M8 2.6V13M3.6 8.9 8 13.3l4.4-4.4'/%3E%3C/svg%3E");--ico-up:url("data:image/svg+xml,%3Csvg xmlns='http://www.w3.org/2000/svg' viewBox='0 0 16 16' fill='none' stroke='%23000' stroke-width='2.1' stroke-linecap='round' stroke-linejoin='round'%3E%3Cpath d='M8 13.4V3M3.6 7.1 8 2.7l4.4 4.4'/%3E%3C/svg%3E");
   --metal-deep:linear-gradient(135deg,#6a470d 0%,#b07f25 30%,#e6c26a 47%,#a77722 63%,#73500f 100%);
   --metal-bright:linear-gradient(135deg,#c2953f 0%,#f3d98f 30%,#fff5d0 45%,#deb459 62%,#b38634 100%);
   --metal:var(--metal-deep)}
@@ -261,10 +262,10 @@ main{zoom:var(--cr-text-zoom,1);--cr-layout-height:calc(100dvh / var(--cr-interf
 @media(max-width:760px){.cr-disp,.cr-bgpick{left:8px;right:8px;width:auto;max-width:none}}
 @media print{.cr-disp{display:none!important}main{zoom:1}}
 .cr-disp-note{margin:10px 0 0;padding:8px 10px;border-radius:8px;background:color-mix(in srgb,var(--warn) 10%,transparent);color:var(--ink);font-size:12px;line-height:1.55}
-/* The display-settings button made the first header row 12 px too wide on 390 px phones: narrower tool buttons there. */
+/* 390 px phones: the tool buttons have to fit the first row */
 @media(max-width:430px){.cr-tools{gap:4px}.cr-icon-btn{width:32px}.cr-ai-btn{padding:0 10px}}
 
-/* 导航顺序：顶栏上的固定入口、五个分组和右边的按钮都能拖动；长按固定入口打开玻璃面板 */
+/* 固定入口、五个分组和右边的按钮都能拖动 */
 .cr-pins a,.cr-grps>.cr-grp-btn,.cr-tools>[data-tool]{-webkit-touch-callout:none;-webkit-user-select:none;user-select:none;-webkit-user-drag:none}
 .cr-pins a{transition:color .15s,background .15s,translate .3s cubic-bezier(.2,.9,.25,1.1),scale .25s cubic-bezier(.2,.9,.25,1.15),box-shadow .25s}
 .cr-grps>.cr-grp-btn{transition:color .15s,background .15s,translate .3s cubic-bezier(.2,.9,.25,1.1),scale .25s cubic-bezier(.2,.9,.25,1.15),box-shadow .25s}
@@ -282,8 +283,7 @@ footer>.cr-legal{flex:1 0 100%;grid-column:1/-1;width:100%}
 .cr-legal a:hover{color:var(--accent-text)}
 @media print{.cr-legal{color:#555}}
 
-/* ── 全站导航（2026-11-10）：五个分组按钮 + 固定的常用入口；大菜单是一块玻璃面板（左边分组、右边栏目卡片）；窄屏只有一个“栏目”按钮，
-   打开后五组从上到下排开。颜色只用上面的变量，深浅两色主题都跟着变。 */
+/* ── 全站导航：五个分组按钮 + 固定的常用入口；窄屏只有一个“栏目”按钮。大菜单的样式在 nav/nav-panels.css */
 .cr-links{display:flex;align-items:center;justify-content:flex-start;gap:2px;flex:1;flex-wrap:nowrap;min-width:0}
 .cr-grp-btn,.cr-menu-btn,.cr-pins a{position:relative;display:flex;align-items:center;gap:6px;flex:none;padding:9px 12px;border:0;border-radius:8px;background:none;color:var(--muted)!important;font:600 13px/1.3 var(--font-sans);white-space:nowrap;text-decoration:none!important;cursor:pointer;transition:color .15s,background .15s}
 .cr-grp-btn[hidden],.cr-menu-btn[hidden],.cr-pins a[hidden]{display:none}
@@ -303,7 +303,7 @@ footer>.cr-legal{flex:1 0 100%;grid-column:1/-1;width:100%}
 .cr-jump svg{opacity:.85}
 
 @media(max-width:760px){
-  /* phones: the five group buttons give way to 栏目 at once, before the script re-fits (a window resized straight to phone width) */
+  /* phones: 栏目 replaces the five group buttons at once, before the script re-fits */
   .cr-links{gap:6px}
   .cr-links .cr-grps,.cr-links .cr-grp-btn{display:none}
   .cr-links .cr-menu-btn{display:inline-flex}
@@ -326,18 +326,19 @@ footer>.cr-legal{flex:1 0 100%;grid-column:1/-1;width:100%}
 .cr-sync-x{flex:none;width:28px;height:28px;border:0;border-radius:9px;background:transparent;color:var(--muted);font-size:18px;line-height:1;cursor:pointer}
 .cr-sync-x:hover{background:var(--glass-tile,var(--surface-2))}
 @media (max-width:600px){.cr-sync-bar{left:16px;right:16px;width:auto;max-width:none;transform:none}}
-/* 手机和平板上的输入框至少 16 px：iPhone 的 Safari 碰到更小的输入框，一点进去就把整页放大，还不会自己缩回来（2026-11-11，31 页里有 22 页是这样）。只管触屏，电脑上照旧。 */
+/* 触屏上的输入框至少 16 px：更小的话 iPhone 的 Safari 一点进去就把整页放大，还不会自己缩回来 */
 @media (pointer:coarse) and (max-width:900px){input:not([type=checkbox]):not([type=radio]):not([type=range]):not([type=color]):not([type=file]),select,textarea{font-size:16px!important}}
-/* 顶栏由 shared-nav.js 在页面解析完后插到 body 最前面，以前插进来时整页往下跳 64 px（电脑上大多数栏目的布局跳动就是这一下）。
-   插进来之前先用一块同样高的空白占住位置（窄屏是两行，约 99 px）；不用顶栏的页面给 body 加 no-cr-nav。 */
+/* 顶栏由 shared-nav.js 在页面解析完后插进来，之前先用同样高的空白占住位置，免得整页往下跳（窄屏是两行）；不用顶栏的页面给 body 加 no-cr-nav。 */
 body:not(.no-cr-nav):not(:has(> .cr-header))::before{content:"";display:block;height:64px}
 @media (max-width:760px){body:not(.no-cr-nav):not(:has(> .cr-header))::before{height:99px}}
-/* 正文由脚本画出来的页面（body 带 js-render，例如量子嘉年华、期刊、视频）：页面的脚本都跑完（DOMContentLoaded，shared-nav.js 加 cr-ready）之前先不显示正文，
-   免得先露出空的标题和页脚、内容一来再整块往下推（电脑上跳动分数 0.13–0.65 → 0）。最多等 0.8 秒，脚本出错也会显示。
-   只在宽屏上这样做：手机多半网慢，数据脚本要一两秒才到，等它会让第一眼看到内容的时间晚 0.5–1.4 秒（慢 4G 实测），不划算。 */
+/* 正文由脚本画出来的页面（body 带 js-render）：脚本跑完（shared-nav.js 加 cr-ready）之前先不显示空的框和页脚，免得内容一来整块往下推。
+   宽屏上整页等，最多 0.8 秒。手机网慢，不等：标题照常先出来，只藏起第一节里还空着的格子和它们后面会被推走的东西，
+   脚本填上就露出来（最多 6 秒，脚本出错也会显示）。整页由脚本画的，把空壳撑到差不多一屏高，页脚一开始就在屏幕外面。 */
 @media (min-width:761px){body.js-render:not(.cr-ready)>:not(.cr-header){visibility:hidden;animation:cr-reveal 0s .8s forwards}}
+@media (max-width:760px){body.js-render:not(.cr-ready):has(main>:first-child>:is(blockquote,p,ul,dl,div):empty) :is(main>:first-child>:is(blockquote,p,ul,dl,div):empty,main>:first-child>:is(blockquote,p,ul,dl,div):empty~*,main>:not(:first-child),main~*){visibility:hidden;animation:cr-reveal 0s 6s forwards}}
 @keyframes cr-reveal{to{visibility:visible}}
-/* 锁区的入口：一把金色的锁，不写名字。手机上第一行放不下，收起来（锁区从“全部栏目”的搜索框旁边进）。写在文件最后，见 CLAUDE.md“顶栏的媒体查询顺序”。 */
+main[translate=no],main>:has(>noscript:only-child){min-height:90vh!important}
+/* 锁区的入口：页脚里的一把小锁，不写名字 */
 .cr-legal .cr-lock{box-sizing:border-box;display:inline-flex;align-items:center;justify-content:center;min-width:var(--target-min,24px);min-height:var(--target-min,24px);vertical-align:middle;margin-left:var(--target-gap-x,8px);padding:4px;color:inherit;opacity:.45;text-decoration:none;border-radius:6px;transition:opacity .2s,color .2s}
 .cr-legal .cr-lock:hover,.cr-legal .cr-lock:focus-visible,.cr-legal .cr-lock[aria-current=page]{opacity:1;color:var(--gold-ink)}
 .cr-legal .cr-lock:focus-visible{outline:3px solid var(--gold);outline-offset:2px}
@@ -350,14 +351,19 @@ body:not(.no-cr-nav):not(:has(> .cr-header))::before{content:"";display:block;he
 pre:focus-visible,[role="region"]:focus-visible,[data-mw-focus-fallback]:focus,[data-mw-focus-fallback]:focus-visible{outline:3px solid var(--gold);outline-offset:2px}
 [data-mw-focus-fallback]:focus,[data-mw-focus-fallback]:focus-visible{border-radius:6px}
 .cr-sr{position:absolute;width:1px;height:1px;overflow:hidden;clip-path:inset(50%)}
-.cr-target{display:inline-flex;align-items:center;min-width:var(--target-min);min-height:var(--target-min)}
-.cr-target-gap{gap:var(--target-gap-y)}
 .cr-reflow-box{min-width:0;max-width:100%;overflow:hidden}
 .cr-reflow-media{display:block;width:100%;max-width:100%;height:auto}
 .cr-text-flow{display:block;-webkit-line-clamp:unset;overflow:visible;overflow-wrap:anywhere}
 html[data-cr-tabbing]{scroll-behavior:auto!important}
+/* 高对比度模式：系统把背景色都换掉，靠背景画的箭头和选中状态就看不见了 */
+@media (forced-colors:active){
+  .ico-ext{forced-color-adjust:none;background:ButtonText!important}
+  :is([aria-selected=true],[aria-pressed=true],[aria-checked=true],[aria-current]:not([aria-current=false])){forced-color-adjust:none;background:Highlight!important;color:HighlightText!important}
+  :is([aria-selected=true],[aria-pressed=true],[aria-checked=true],[aria-current]:not([aria-current=false])) *{color:inherit!important}
+  :is([aria-selected=true],[aria-pressed=true],[aria-checked=true]) .ico-ext{background:HighlightText!important}
+}
 
-/* High-zoom header containment */
+/* At high display zoom the header can be narrower than its media query: shorten the breadcrumb before it overlaps the tools. */
 @media(min-width:761px){
   .cr-header{container:crbar / inline-size}
   .cr-compact .cr-menu-btn{min-width:0;max-width:100%;flex:0 1 auto}

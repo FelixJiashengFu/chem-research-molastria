@@ -96,7 +96,7 @@
       : `<li><span>${T('暂时读不到 GitHub 的版本列表（这个仓库可能不发 release）。', 'Could not read releases from GitHub (the repository may not publish any).')}</span><a href="${esc(home)}" target="_blank" rel="noopener">${T('去 GitHub 看', 'Open on GitHub')} <i class="ico-ext" aria-hidden="true"></i></a></li>`;
   }
 
-  const fine = `<p class="om-fine">${C(T(`许可证按 GitHub 仓库识别的结果写（${D.checked} 核对），模型参数另有条款的单独标出；论文在 arXiv 或 OpenAlex 核对过。名称和商标归各自的公司所有，MolAstria 与这些公司没有隶属关系。用于商业项目前，请读各项目自己的许可文件。`, `Licences are as detected on each GitHub repository (checked ${D.checked}), with separate weight terms noted; papers were checked on arXiv or OpenAlex. Names and trademarks belong to their companies; MolAstria is not affiliated with any of them. Read each project's own licence before commercial use.`))}</p>`;
+  const fine = `<p class="om-fine">${C(T(`许可证按各仓库自己的许可文件写（${D.checked} 核对），模型参数另有条款的单独标出；论文在 arXiv 或 OpenAlex 核对过。名称和商标归各自的公司所有，MolAstria 与这些公司没有隶属关系。用于商业项目前，请读各项目自己的许可文件。`, `Licences are taken from each repository’s own licence file (checked ${D.checked}), with separate weight terms noted; papers were checked on arXiv or OpenAlex. Names and trademarks belong to their companies; MolAstria is not affiliated with any of them. Read each project's own licence before commercial use.`))}</p>`;
 
   // ── “怎么用”一节（可选，orgs[].howto）：步骤、可复制的命令、显存表
   const howto = (h) => {
@@ -182,7 +182,7 @@
     <section class="om-also" aria-labelledby="om-also-h"><h2 id="om-also-h">${C(T('相关栏目', 'Related sections'))}</h2><ul>
       <li><a href="../industry/index.html">${C(T('AI 化学企业图谱：八十多家做 AI 化学、材料、模拟软件和自驱实验室的公司', 'AI Chemistry Companies: eighty-plus companies in AI chemistry, materials, simulation and self-driving labs'))}</a></li>
       <li><a href="../scimodels/index.html">${C(T('科学大模型：用科学文献训练的语言模型，附价格对比', 'Science LLMs: language models trained on science, with prices'))}</a></li>
-      <li><a href="../models/index.html">${C(T('模型接口：在线跑 UMA、MACE、AIMNet2、ANI-2x 等 16 个机器学习势和 xTB', 'Model API: run 16 machine-learning potentials online, including UMA, MACE, AIMNet2 and ANI-2x, plus xTB'))}</a></li>
+      <li><a href="../models/index.html">${C(T('模型接口：在线跑 UMA、MACE、AIMNet2、ANI-2x 等 16 个机器学习模型和 xTB', 'Model API: run 16 machine-learning models online, including UMA, MACE, AIMNet2 and ANI-2x, plus xTB'))}</a></li>
       <li><a href="../train/index.html">${C(T('训练 Agent：用开放模型当老师训练自己的小模型', 'Train an Agent: use open models as teachers for your own small model'))}</a></li></ul></section>
     <footer class="mx-foot"><strong translate="no">MolAstria · ${T('开放模型馆', 'Open Model Hall')}</strong>${fine}</footer>`;
   const grid = $('om-grid');

@@ -25,8 +25,8 @@ export default {
   ],
   points: [
     [['自旋统计 1 : 3', 'Spin statistics 1 : 3'], ['电注入时单重和三重激子按 1 : 3 生成（随机复合的近似）。', 'Electrical injection makes singlet and triplet excitons 1 : 3 (assuming random recombination).'], 'tested'],
-    [['ΔE_ST = 2K', 'ΔE_ST = 2K'], ['单组态近似下能隙是交换积分的两倍；HOMO–LUMO 分开它就小。', 'In the single-configuration picture the gap is twice the exchange integral; separating HOMO and LUMO makes it small.'], 'approx'],
-    [['k_RISC 服从 Arrhenius', 'k_RISC follows Arrhenius'], ['延迟荧光随温度升高而增强，77 K 时几乎消失。', 'Delayed fluorescence grows with temperature and nearly disappears at 77 K.'], 'tested'],
+    [['$\\Delta E_\\text{ST} = 2K$', '$\\Delta E_\\text{ST} = 2K$'], ['单组态近似下能隙是交换积分的两倍；HOMO–LUMO 分开它就小。', 'In the single-configuration picture the gap is twice the exchange integral; separating HOMO and LUMO makes it small.'], 'approx'],
+    [['$k_\\text{RISC}$ 服从 Arrhenius', '$k_\\text{RISC}$ follows Arrhenius'], ['延迟荧光随温度升高而增强，77 K 时几乎消失。', 'Delayed fluorescence grows with temperature and nearly disappears at 77 K.'], 'tested'],
     [['双指数衰减', 'Double-exponential decay'], ['纳秒的瞬时荧光加微秒的延迟荧光，发射谱相同。', 'Nanosecond prompt plus microsecond delayed fluorescence, with the same spectrum.'], 'tested'],
     [['自旋–振动耦合', 'Spin–vibronic coupling'], ['¹CT ↔ ³CT 直接耦合太弱，要经过 ³LE 中转。', 'Direct ¹CT ↔ ³CT coupling is too weak; it goes via ³LE.'], 'frontier'],
     [['稳定的蓝光', 'Stable blue'], ['高效又长寿命的深蓝 TADF 器件仍是难题。', 'Efficient and long-lived deep-blue TADF devices remain a problem.'], 'open'],

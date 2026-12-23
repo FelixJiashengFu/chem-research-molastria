@@ -5,6 +5,7 @@
   const V = window.MOLASTRIA_VISION, root = document.getElementById('vision');
   if (!V || !root) return;
   const en = document.documentElement.lang === 'en';
+  if (en) document.title = 'Industrial Revolution 2.5 · Vision · MolAstria';
   const L = (pair) => pair[en ? 1 : 0];
   const T = (zh, e) => (en ? e : zh);
   const ROMAN = ['I', 'II', 'III', 'IV', 'V', 'VI'];

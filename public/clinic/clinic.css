@@ -1,0 +1,175 @@
+/* 计算诊所：贴输出的框、诊断卡片、症状清单。只用 shared-nav.css 的颜色与字体变量，深浅两种主题都生效。 */
+*{box-sizing:border-box}
+body{margin:0;background:var(--paper);color:var(--ink);font:15px/1.75 var(--font-sans)}
+[hidden]{display:none!important}
+#clinic{max-width:1080px;margin:0 auto;padding:0 20px 80px;overflow-wrap:anywhere}
+:where(#clinic) a{color:var(--accent-text);text-underline-offset:3px;text-decoration-thickness:1px}
+#clinic :is(a,button,summary,textarea,input,pre,h2,h3):focus-visible{outline:3px solid var(--focus-ring);outline-offset:2px}
+#clinic :is(h2,h3)[tabindex="-1"]:focus{outline:none}
+#clinic :is(h2,h3){font-family:var(--font-serif);font-weight:600;line-height:1.35;margin:0}
+:root[lang=en] #clinic :is(h1,h2,h3){font-family:var(--font-num);font-weight:500}
+
+#clinic a:not(.cl-btn) .ico-ext{margin-inline-start:5px}
+
+/* 开头：一句话，马上就是贴输出的框 */
+.cl-mast{padding:38px 0 0}
+.cl-eyebrow{margin:0 0 8px;font-size:11px;font-weight:700;letter-spacing:3px;color:var(--muted)}
+#clinic h1{margin:0;font:600 clamp(26px,4.2vw,40px)/1.25 var(--font-serif);letter-spacing:.02em}
+:root[lang=en] #clinic h1{letter-spacing:0}
+.cl-lead{margin:10px 0 0;color:var(--ink-2);font-size:16px}
+
+.cl-paste{margin-top:20px;padding:18px 20px 16px;border:1px solid var(--line-strong);border-radius:18px;background:var(--surface);box-shadow:var(--shadow)}
+.cl-paste.is-drop{border-color:var(--gold);background:var(--gold-soft)}
+.cl-paste>label{display:block;margin-bottom:8px;font-weight:600}
+.cl-paste textarea{display:block;width:100%;min-height:132px;padding:12px 14px;border:1px solid var(--control-border);border-radius:12px;background:var(--paper);color:var(--ink);font:13.5px/1.6 var(--font-mono);resize:vertical}
+.cl-paste textarea::placeholder{color:var(--faint);opacity:1}
+.cl-file{display:flex;flex-wrap:wrap;align-items:center;justify-content:space-between;gap:10px 16px;margin:0;padding:12px 14px;border:1px dashed var(--control-border);border-radius:12px;background:var(--paper)}
+.cl-file span{min-width:0;font:600 14px/1.5 var(--font-mono);overflow-wrap:anywhere}
+.cl-row{display:flex;flex-wrap:wrap;align-items:center;gap:10px;margin:12px 0 0}
+.cl-go,.cl-btn{display:inline-flex;align-items:center;justify-content:center;gap:8px;min-height:44px;padding:8px 18px;border-radius:12px;font:600 15px/1.4 var(--font-sans);text-align:center;text-decoration:none;cursor:pointer}
+.cl-go{min-width:112px;border:1px solid var(--accent);background:var(--accent);color:var(--accent-ink)}
+#clinic .cl-btn{border:1px solid var(--control-border);background:var(--surface);color:var(--ink)}
+@media (hover:hover){.cl-go:hover{background:var(--accent-hover)}#clinic .cl-btn:hover{background:var(--surface-2);border-color:var(--accent-2)}}
+.cl-open{position:relative}
+.cl-open input{position:absolute;inset:0;width:100%;height:100%;opacity:0;cursor:pointer}
+.cl-open:focus-within{outline:3px solid var(--focus-ring);outline-offset:2px}
+.cl-private{flex:1 1 240px;margin:0;font-size:13.5px;line-height:1.6;color:var(--muted)}
+.cl-status{margin:0;font-weight:600;overflow-wrap:anywhere}
+.cl-status:not(:empty){margin-top:12px}
+.cl-status a{display:inline-flex;align-items:center;min-height:24px;margin-inline-start:4px}
+.cl-try{display:flex;flex-wrap:wrap;align-items:center;gap:8px;margin-top:14px;padding-top:12px;border-top:1px solid var(--line);font-size:13.5px;color:var(--muted)}
+.cl-try span{margin-inline-end:4px}
+.cl-try button{min-height:34px;padding:4px 13px;border:1px solid var(--line-strong);border-radius:999px;background:none;color:var(--ink-2);font:500 13.5px/1.45 var(--font-sans);cursor:pointer}
+@media (hover:hover){.cl-try button:hover{border-color:var(--gold);background:var(--gold-soft)}}
+.cl-dim{margin:8px 0 0;font-size:13px;line-height:1.65;color:var(--muted)}
+
+/* 诊断 */
+.cl-result{margin-top:34px}
+.cl-result-head{display:flex;flex-wrap:wrap;align-items:center;justify-content:space-between;gap:6px 20px;margin-bottom:12px}
+#clinic .cl-result-head h2{font-size:24px}
+.cl-result-head p{display:flex;flex-wrap:wrap;gap:2px 14px;margin:0;font-size:14.5px}
+.cl-result-head p span{color:var(--muted)}
+.cl-card{padding:22px 26px 24px;border:1px solid var(--line-strong);border-radius:18px;background:var(--surface);box-shadow:var(--shadow)}
+.cl-tag{display:flex;align-items:center;gap:8px;margin:0 0 4px;font-size:13px;font-weight:600;color:var(--ink-2)}
+.cl-dot{flex:none;width:10px;height:10px;border-radius:50%;background:var(--accent-2)}
+[data-lv="3"]>.cl-tag .cl-dot,[data-lv="3"]>summary .cl-dot{background:var(--danger)}
+[data-lv="2"]>.cl-tag .cl-dot,[data-lv="2"]>summary .cl-dot{background:var(--warn)}
+[data-lv="1"]>.cl-tag .cl-dot,[data-lv="1"]>summary .cl-dot{background:var(--info)}
+#clinic .cl-card>h3{font-size:clamp(21px,2.6vw,27px);overflow-wrap:anywhere}
+.cl-what{max-width:46em;margin:10px 0 0;font-size:16px;line-height:1.85;color:var(--ink-2)}
+.cl-note{margin:14px 0 0;padding:10px 14px;border:1px solid color-mix(in srgb,var(--gold) 45%,var(--line));border-radius:12px;background:var(--gold-soft)}
+.cl-note a{color:var(--gold-ink);font-weight:600}
+.cl-proof{margin-top:16px;padding:12px 16px 14px;border-radius:12px;background:var(--surface-2)}
+.cl-proof>p{margin:0 0 4px;font-size:13px;font-weight:600;color:var(--ink-2)}
+.cl-mark{display:grid;grid-template-columns:minmax(76px,auto) minmax(0,1fr);gap:4px 14px;padding:5px 0}
+.cl-mark span{font-size:12.5px;line-height:1.75;color:var(--muted);font-variant-numeric:tabular-nums;white-space:nowrap}
+.cl-mark pre{margin:0;font:12.8px/1.7 var(--font-mono);white-space:pre-wrap;overflow-wrap:anywhere}
+
+.cl-cols{display:grid;grid-template-columns:minmax(0,1fr) 304px;gap:36px;margin-top:22px}
+.cl-cols h4{margin:0 0 8px;font:700 14px/1.5 var(--font-sans)}
+.cl-tabbar{display:flex;flex-wrap:wrap;align-items:center;gap:6px 14px;margin-bottom:12px}
+.cl-tabs{display:flex;flex-wrap:wrap;gap:6px}
+.cl-others{min-height:36px;padding:4px 2px;border:0;background:none;color:var(--accent-text);font:500 13.5px/1.4 var(--font-sans);text-decoration:underline;text-underline-offset:3px;cursor:pointer}
+.cl-tabs button{min-height:36px;padding:5px 13px;border:1px solid var(--control-border);border-radius:999px;background:var(--surface);color:var(--ink);font:500 13.5px/1.4 var(--font-sans);cursor:pointer}
+.cl-tabs [aria-selected=true]{border-color:var(--accent);background:var(--accent);color:var(--accent-ink)}
+@media (hover:hover){.cl-tabs [aria-selected=false]:hover{border-color:var(--gold);background:var(--surface-2)}}
+.cl-steps{margin:0;padding:0;list-style:none}
+.cl-steps li{padding:14px 2px 16px;border-top:1px solid var(--line)}
+.cl-steps li>p{margin:0}
+.cl-steps li>p a,.cl-side>p a,.cl-causes a{font-weight:600}
+.cl-steps .cl-when{margin-bottom:2px;font-size:12.5px;font-weight:700;color:var(--muted)}
+.cl-steps .is-first{padding:14px 18px 18px;border:0;border-radius:14px;background:var(--accent-soft)}
+.cl-steps .is-first .cl-when{color:var(--accent-text)}
+.cl-steps .is-first+li{border-top:0}
+.cl-steps .is-last .cl-when{color:var(--warn)}
+.cl-code{position:relative;display:grid;grid-template-columns:minmax(0,1fr) auto;align-items:start;margin-top:10px;border:1px solid var(--line-strong);border-radius:10px;background:var(--paper)}
+.cl-code pre{margin:0;padding:11px 14px;overflow-x:auto;font:13px/1.7 var(--font-mono);border-radius:10px;tab-size:4}
+.cl-code button{min-width:56px;min-height:32px;margin:6px;padding:3px 10px;border:1px solid var(--line-strong);border-radius:8px;background:var(--surface);color:var(--ink-2);font:600 12.5px/1.4 var(--font-sans);cursor:pointer}
+@media (hover:hover){.cl-code button:hover{border-color:var(--gold);color:var(--ink)}}
+
+.cl-side{min-width:0;font-size:14.5px;line-height:1.7}
+.cl-side>*+h4,.cl-side>.cl-avoid{margin-top:20px}
+.cl-side p{margin:0;color:var(--ink-2)}
+.cl-causes{margin:0;padding-inline-start:1.5em}
+.cl-causes li{padding:2px 0;color:var(--ink-2)}
+.cl-causes li::marker{color:var(--muted);font-weight:600}
+.cl-avoid{padding:12px 14px 14px;border:1px solid color-mix(in srgb,var(--danger) 35%,var(--line));border-radius:12px;background:color-mix(in srgb,var(--danger) 6%,var(--surface))}
+.cl-avoid h4{margin-bottom:4px;color:var(--danger)}
+.cl-side ul{margin:0;padding:0;list-style:none}
+.cl-side li a{display:inline-block;padding:3px 0;overflow-wrap:anywhere}
+.cl-docs{font-size:13.5px}
+.cl-docs summary{padding:4px 0;color:var(--muted);cursor:pointer}
+.cl-side .cl-dim{margin:4px 0 16px;color:var(--muted)}
+
+#clinic .cl-also{margin:26px 0 4px;font-size:18px}
+.cl-more{margin-top:10px;border:1px solid var(--line);border-radius:14px;background:var(--surface)}
+.cl-more summary{display:flex;align-items:center;gap:12px;min-height:52px;padding:10px 18px;border-radius:14px;cursor:pointer;list-style:none}
+.cl-more summary::-webkit-details-marker{display:none}
+.cl-more summary>span:nth-child(2){flex:1;min-width:0}
+.cl-more b{display:block;font-weight:600;line-height:1.5}
+.cl-more small{display:block;font-size:13px;line-height:1.55;color:var(--muted)}
+.cl-more summary .ico-ext{transition:transform .2s}
+.cl-more[open] summary .ico-ext{transform:rotate(180deg)}
+.cl-more>.cl-card{padding-top:4px;border:0;box-shadow:none;background:none}
+.cl-lost{padding:20px 24px;border:1px solid var(--line-strong);border-radius:18px;background:var(--surface);box-shadow:var(--shadow)}
+.cl-lost p{margin:0;max-width:46em}
+.cl-lost ul{margin:10px 0 0;padding-inline-start:1.3em}
+.cl-lost li{padding:3px 0}
+.cl-lost li a{display:inline-block;min-height:26px}
+
+/* 按症状挑 */
+.cl-symptoms,.cl-foot{margin-top:48px;scroll-margin-top:84px}
+#clinic :is(.cl-symptoms,.cl-foot)>h2{font-size:26px}
+.cl-search{max-width:560px;margin-top:14px}
+.cl-search label{display:block;margin-bottom:6px;font-size:14px;font-weight:600}
+.cl-search input{width:100%;min-height:46px;padding:8px 16px;border:1px solid var(--control-border);border-radius:12px;background:var(--surface);color:var(--ink);font:16px/1.4 var(--font-sans)}
+.cl-search input::placeholder{color:var(--faint);opacity:1}
+#cl-found{margin-top:14px}
+#cl-found p{margin:0 0 6px;font-size:14px;color:var(--muted)}
+#cl-found ul{display:grid;grid-template-columns:repeat(2,minmax(0,1fr));gap:10px;margin:0;padding:0;list-style:none}
+#cl-found a{display:block;height:100%;padding:12px 16px 14px;border:1px solid var(--line);border-radius:14px;background:var(--surface);color:var(--ink);text-decoration:none}
+#cl-found b{display:block;line-height:1.5}
+#cl-found span{display:-webkit-box;-webkit-box-orient:vertical;-webkit-line-clamp:2;overflow:hidden;margin-top:2px;font-size:13.5px;line-height:1.6;color:var(--muted)}
+@media (hover:hover){#cl-found a:hover{border-color:var(--gold)}}
+.cl-groups{display:grid;grid-template-columns:repeat(2,minmax(0,1fr));gap:26px 40px;margin-top:22px}
+#clinic .cl-group h3{padding-bottom:7px;border-bottom:1px solid var(--line-strong);font:600 15px/1.5 var(--font-sans);color:var(--ink-2)}
+.cl-group ul,.cl-all ul{margin:6px 0 0;padding:0;list-style:none}
+.cl-group li a{display:block;padding:6px 8px;margin:0 -8px;border-radius:8px;color:var(--ink);line-height:1.55;text-decoration:none}
+@media (hover:hover){.cl-group li a:hover{background:var(--surface-2);text-decoration:underline}}
+.cl-all{margin-top:28px;padding-top:6px;border-top:1px solid var(--line)}
+.cl-all>summary{display:inline-flex;align-items:center;min-height:44px;font-weight:600;color:var(--accent-text);cursor:pointer}
+#clinic .cl-all h3{margin:16px 0 0;font:600 14px/1.5 var(--font-sans);color:var(--muted)}
+.cl-all ul{columns:2;column-gap:40px}
+.cl-all li{padding:2px 0;break-inside:avoid;line-height:1.55}
+.cl-all li a{display:inline-block;padding:2px 0}
+.cl-all small{color:var(--muted);font-size:12.5px}
+
+/* 都没用 */
+.cl-foot{padding:22px 26px 24px;border:1px solid var(--line);border-radius:18px;background:var(--surface-2)}
+.cl-foot p{margin:8px 0 0}
+.cl-foot ul{margin:8px 0 0;padding-inline-start:1.3em}
+.cl-foot .cl-row{margin-top:16px}
+
+@media (max-width:900px){.cl-cols{grid-template-columns:minmax(0,1fr);gap:26px}}
+@media (max-width:640px){
+  #clinic{padding:0 14px 72px}
+  .cl-mast{padding-top:24px}
+  .cl-lead{font-size:15px;line-height:1.7}
+  .cl-paste{margin-top:16px;padding:14px 14px 14px;border-radius:16px}
+  .cl-go{flex:1 1 120px}
+  .cl-open{flex:1 1 120px}
+  .cl-private{flex-basis:100%}
+  .cl-card{padding:18px 16px 20px;border-radius:16px}
+  .cl-what{font-size:15.5px;line-height:1.8}
+  .cl-steps .is-first{margin:0 -4px;padding:12px 14px 16px}
+  .cl-mark{grid-template-columns:minmax(0,1fr);gap:0}
+  .cl-code{grid-template-columns:minmax(0,1fr)}
+  .cl-code button{justify-self:end;margin-top:0}
+  .cl-groups,#cl-found ul{grid-template-columns:minmax(0,1fr)}
+  .cl-groups{gap:22px}
+  .cl-all ul{columns:1}
+  .cl-more summary{padding:10px 14px}
+  .cl-more>.cl-card{padding:2px 14px 18px}
+  .cl-lost,.cl-foot{padding:18px 16px 20px}
+}
+@media (prefers-reduced-motion:reduce){#clinic *{transition:none!important}}

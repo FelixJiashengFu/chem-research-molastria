@@ -1,6 +1,7 @@
 /* 开源代码台的“化学信息学”标签：RDKit.js（经 lab/chem.js 的 ChemLab.loadRDKit 从 jsDelivr 载入）在浏览器里
    给一列分子算描述符、画二维结构、标出子结构、按 Morgan 指纹排相似度；整理和导出在 cheminf-core.js（MolAstriaChemInf）。
    列表、SMARTS 和参照分子存在 localStorage 的 molastria-code（和其他标签共用一份）。
+   写名字、CAS 号的地方（列表、加一个分子、参照分子、按结构搜）用 viewer/smiles3d.js 的 read() 认，认出来就把框里的字换成 SMILES，看得见换成了什么。
    “生成 3D 并写输入”把 SMILES 交给“写输入”标签（那里用 OpenChemLib 搭三维结构）。 */
 (function () {
   'use strict';
@@ -12,10 +13,11 @@
   const KEY = 'molastria-code';
   const load = () => { try { return JSON.parse(localStorage.getItem(KEY) || '{}') || {}; } catch { return {}; } };
   const save = (patch) => { try { localStorage.setItem(KEY, JSON.stringify({ ...load(), ...patch })); } catch { /* 隐私模式 */ } };
-  const status = (t, bad = false) => { const el = $('ci-status'); el.textContent = t; el.dataset.bad = String(bad); };
+  // 几句话时一句一个 span：界面翻译按整段文字认，连在一起就认不出来（以前英文页上这一行会变回中文）
+  const status = (t, bad = false) => { const el = $('ci-status'); el.replaceChildren(...[t].flat().filter(Boolean).map((x) => Object.assign(document.createElement('span'), { textContent: x }))); el.dataset.bad = String(bad); };
   const fmt = (v, k) => (Number.isFinite(v) ? v.toFixed(k) : '—');
 
-  let R = null, rows = [], current = -1, busy = false;
+  let R = null, rows = [], current = -1, busy = false, whys = new Map(), refIs = {}; // whys：哪一行为什么读不了；refIs：参照分子的 SMILES 是由哪个名字来的
   const sample = () => (document.documentElement.lang === 'en' ? CI.SAMPLES_EN : CI.SAMPLES);
   const st = load();
   const list = $('ci-list'), smartsBox = $('ci-smarts'), refBox = $('ci-ref');
@@ -31,6 +33,16 @@
     R = await L.loadRDKit();
     return R;
   }
+  const S3 = window.MolAstriaSmiles3D, own = (pair) => pair[document.documentElement.lang === 'en' ? 1 : 0];
+  /** 框里的文字 → { smiles, label } 或 { why }（为什么读不了，带“是不是想找”）。画板填的（data-smiles）就是 SMILES。 */
+  async function molecule(box) {
+    const text = box.value.trim(), r = S3 ? await S3.read(text, { as: text === box.dataset.smiles ? 'smiles' : '' }) : { smiles: text, by: 'smiles' };
+    if (r.error) {
+      const near = S3.picks(r).map((p) => own([p.zh || p.name, p.name || p.zh])).join(own(['、', ', ']));
+      return { error: r.error, why: [own(S3.explain(r)), near && r.error !== 'several' && tr('是不是想找：'), near].filter(Boolean).join(own(['', ' '])) };
+    }
+    return { smiles: r.smiles, by: r.by, label: own([r.zh || r.name, r.name || r.zh]) || '' };
+  }
   // RDKit 的对象要手动释放
   function use(obj, fn) { try { return fn(obj); } finally { obj?.delete?.(); } }
   const getMol = (smi) => { const m = R.get_mol(String(smi || '').trim()); if (m && m.is_valid()) return m; m?.delete?.(); return null; };
@@ -41,7 +53,7 @@
   }
 
   /** The whole table from the list box: descriptors, highlights for the SMARTS, Tanimoto to the reference. */
-  function compute() {
+  function compute(named = 0, asked = null) {
     const { mols, skipped } = CI.parseList(list.value);
     const smarts = smartsBox.value.trim(), ref = refBox.value.trim();
     let q = null, refFp = null, problem = '';
@@ -49,7 +61,7 @@
     if (ref) {
       const m = getMol(ref);
       if (m) refFp = use(m, (x) => x.get_morgan_fp(JSON.stringify({ radius: 2, nBits: 2048 })));
-      else problem = `参照分子 ${ref} 不是 RDKit 能读的 SMILES。`;
+      else problem = asked?.why || `参照分子 ${ref} 不是 RDKit 能读的 SMILES。`;
     }
     try {
       rows = mols.map((m) => {
@@ -73,12 +85,14 @@
     if (refFp) rows.sort((a, b) => (b.sim ?? -1) - (a.sim ?? -1));
     const bad = rows.filter((r) => !r.d).length;
     const parts = [`算了 ${rows.length - bad} 个分子。`];
+    if (named) parts.push(`按名字找到 ${named} 个，已经换成 SMILES。`);
+    if (refFp && refIs.smiles === ref) parts.push(`参照分子是${refIs.label}。`);
     if (bad) parts.push(`有 ${bad} 行读不出 SMILES，表里标红。`);
     if (skipped.length) parts.push(`超过 ${CI.MAX_MOLS} 个，后面 ${skipped.length} 行没算。`);
     if (q) parts.push(`${rows.filter((r) => r.hits).length} 个含有这个子结构（结构图里标黄）。`);
     if (refFp) parts.push(tr('已按和参照分子的 Tanimoto 相似度从高到低排好。'));
     if (problem) parts.push(problem);
-    status(parts.join(''), !!(bad || problem));
+    status(parts, !!(bad || problem));
     draw();
   }
 
@@ -86,7 +100,7 @@
     const sim = rows.some((r) => r.sim !== undefined), hits = rows.some((r) => r.hits !== undefined);
     const head = `<thead><tr><th>结构</th><th>名字 / SMILES</th>${CI.COLUMNS.map(([, name, , unit]) => `<th>${esc(name)}${unit ? `<small>${esc(unit)}</small>` : ''}</th>`).join('')}<th>Lipinski</th><th>Veber</th>${sim ? '<th>相似度</th>' : ''}${hits ? '<th>子结构</th>' : ''}</tr></thead>`;
     const body = rows.map((r, i) => {
-      if (!r.d) return `<tr class="ci-bad"><td></td><td><b>${esc(r.name || '')}</b><code translate="no">${esc(r.smiles)}</code><small>第 ${r.line} 行读不出来</small></td><td colspan="${CI.COLUMNS.length + 2 + (sim ? 1 : 0) + (hits ? 1 : 0)}"></td></tr>`;
+      if (!r.d) return `<tr class="ci-bad"><td></td><td><b>${esc(r.name || '')}</b><code translate="no">${esc(r.smiles)}</code><small>第 ${r.line} 行读不出来</small>${whys.get(r.line) ? `<small translate="no">${esc(whys.get(r.line))}</small>` : ''}</td><td colspan="${CI.COLUMNS.length + 2 + (sim ? 1 : 0) + (hits ? 1 : 0)}"></td></tr>`;
       const lip = CI.lipinski(r.d), veb = CI.veber(r.d);
       return `<tr data-i="${i}" tabindex="0"${i === current ? ' aria-selected="true"' : ''}><td><div class="ci-img">${r.svg}</div></td><td><b translate="no">${esc(r.name || '')}</b><code translate="no">${esc(r.canonical)}</code><small translate="no">${esc(r.formula)}</small></td>`
         + CI.COLUMNS.map(([k, , dp]) => `<td class="n">${fmt(r.d[k], dp)}</td>`).join('')
@@ -120,7 +134,7 @@
     $('ci-to3d').addEventListener('click', () => {
       const box2 = $('in-smiles');
       if (!box2) return;
-      box2.value = r.canonical;
+      box2.value = box2.dataset.smiles = r.canonical; // 就是 SMILES：甲醇的 CO 不能当成一氧化碳去查
       box2.dispatchEvent(new Event('input', { bubbles: true }));
       if ($('in-name')) $('in-name').value = (r.name || 'mol').replace(/[^\w.-]+/g, '_').slice(0, 40) || 'mol';
       $('t-input').click();
@@ -141,6 +155,24 @@
   }
   const pyFill = () => { $('ci-pycode').textContent = CI.python(CI.parseList(list.value).mols, { smarts: smartsBox.value.trim(), ref: refBox.value.trim() }); };
 
+  /** 列表里 RDKit 读不出的行，可能写的是名字或 CAS 号：查到就把那一行换成“SMILES 名字”。返回换了几行。一次最多查 30 行。 */
+  async function readNames() {
+    const lines = list.value.split('\n');
+    let n = 0, asked = 0;
+    whys = new Map();
+    for (const m of CI.parseList(list.value).mols) {
+      const mol = getMol(m.smiles);
+      if (mol) { mol.delete(); continue; }
+      if (!S3 || asked++ >= 30) break;
+      const r = await S3.read(lines[m.line - 1]);
+      if (r.error) whys.set(m.line, own(S3.explain(r)));
+      else if (r.by === 'smiles') whys.set(m.line, tr('多半是某个原子连的键太多，或者芳环里少了原子。')); // 写法没错，RDKit 还是不收
+      else { lines[m.line - 1] = `${r.smiles} ${own([r.zh || r.name, r.name || r.zh]) || r.typed}`; n++; }
+    }
+    if (n) { list.value = lines.join('\n'); save({ ciList: list.value }); }
+    return n;
+  }
+
   async function run() {
     if (busy) return;
     save({ ciList: list.value, ciSmarts: smartsBox.value, ciRef: refBox.value });
@@ -149,7 +181,14 @@
     if (!R) status(tr('正在载入 RDKit（第一次约 7 MB）…'));
     try {
       await rdkit();
-      compute();
+      const named = await readNames();
+      let ref = null;
+      if (refBox.value.trim()) {
+        ref = await molecule(refBox);
+        if (ref.label) refIs = ref;
+        if (ref.smiles && ref.by !== 'smiles') { refBox.value = refBox.dataset.smiles = ref.smiles; save({ ciRef: ref.smiles }); } // 写的是名字：换成 SMILES
+      }
+      compute(named, ref);
     } catch (e) {
       status(String(e?.message || e), true);
     } finally { busy = false; $('ci-run').disabled = false; }
@@ -159,17 +198,21 @@
   list.addEventListener('keydown', (e) => { if (e.key === 'Enter' && (e.ctrlKey || e.metaKey)) { e.preventDefault(); run(); } });
   $('ci-sample').addEventListener('click', () => { list.value = sample(); refBox.value ||= 'OC(=O)c1ccccc1O'; run(); });
   $('ci-clear').addEventListener('click', () => { list.value = ''; rows = []; current = -1; status(''); save({ ciList: '' }); draw(); });
-  $('ci-add').addEventListener('click', () => {
-    const one = $('ci-one').value.trim();
-    if (!one) { $('ci-one').focus(); return; }
-    list.value = (list.value.replace(/\s*$/, '') + (list.value.trim() ? '\n' : '') + one + '\n');
-    $('ci-one').value = '';
+  $('ci-add').addEventListener('click', async () => {
+    const box = $('ci-one');
+    if (!box.value.trim()) { box.focus(); return; }
+    const m = await molecule(box);
+    if (m.why) { status(m.why, true); return; }
+    list.value = `${list.value.replace(/\s*$/, '')}${list.value.trim() ? '\n' : ''}${m.smiles}${m.label ? ` ${m.label}` : ''}\n`;
+    box.value = '';
     run();
   });
-  $('ci-one').addEventListener('keydown', (e) => { if (e.key === 'Enter') { e.preventDefault(); $('ci-add').click(); } });
+  $('ci-one').addEventListener('keydown', (e) => { if (e.key === 'Enter' && !e.isComposing) { e.preventDefault(); $('ci-add').click(); } });
   $('ci-smarts-pick').addEventListener('change', (e) => { if (e.target.value) { smartsBox.value = e.target.value; e.target.value = ''; if (rows.length) run(); } });
   let timer = 0;
-  for (const box of [smartsBox, refBox]) box.addEventListener('input', () => { clearTimeout(timer); if (rows.length) timer = setTimeout(run, 400); });
+  // 参照分子写到一半的名字不去查：是 SMILES 才边写边算，名字等写完（离开框或按回车）
+  for (const box of [smartsBox, refBox]) box.addEventListener('input', () => { clearTimeout(timer); if (rows.length && (box === smartsBox || !box.value.trim() || S3?.shape(box.value.trim()).ok)) timer = setTimeout(run, 400); });
+  refBox.addEventListener('change', () => { clearTimeout(timer); if (rows.length) run(); });
   $('ci-table').addEventListener('click', (e) => { const row = e.target.closest('tr[data-i]'); if (row) { current = Number(row.dataset.i); detail(); } });
   $('ci-table').addEventListener('keydown', (e) => { const row = e.target.closest('tr[data-i]'); if (row && (e.key === 'Enter' || e.key === ' ')) { e.preventDefault(); current = Number(row.dataset.i); detail(); } });
   $('ci-csv').addEventListener('click', () => download('molastria-descriptors.csv', CI.csv(rows, { sim: rows.some((r) => r.sim !== undefined), hits: rows.some((r) => r.hits !== undefined) }), 'text/csv'));
@@ -211,13 +254,16 @@
     e?.preventDefault();
     if (ssBusy) return;
     const raw = ssQ.value.trim();
-    if (!raw) { ssStatus(tr('先写一个 SMILES，或者点“画结构”画一个。'), true); ssQ.focus(); return; }
+    if (!raw) { ssStatus(tr('先写一个分子，或者点“画结构”画一个。'), true); ssQ.focus(); return; }
     ssBusy = true; $('ss-go').disabled = true;
     try {
       if (!R) ssStatus(tr('正在载入 RDKit（第一次约 7 MB）…'));
       await rdkit();
-      const q = getMol(raw);
+      const named = await molecule(ssQ);
+      if (named.why && named.error !== 'parse') { ssStatus(named.why, true); return; }
+      const q = getMol(named.smiles || raw);
       if (!q) { ssStatus(`RDKit 读不出 ${raw}，请检查 SMILES。`, true); return; }
+      if (named.label) ssQ.value = ssQ.dataset.smiles = named.smiles; // 名字换成 SMILES，看得见搜的是什么
       const canon = use(q, (m) => m.get_smiles());
       const qfp = use(getMol(canon), (m) => m.get_morgan_fp(JSON.stringify({ radius: 2, nBits: 2048 })));
       const req = CI.pubchemSearch(ssMode.value, canon, { threshold: ssTh.value, max: 20 });

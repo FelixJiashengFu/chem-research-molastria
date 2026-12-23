@@ -68,6 +68,24 @@ try {
   }
 
   let html = pinMath(readFileSync(join(src, 'index.html'), 'utf8'));
+  // The fonts and KaTeX come from CDNs that may not answer, and the page must not wait for them. The stylesheets load as print styles,
+  // which never hold back painting, and switch to all media on arrival. KaTeX is deferred: the text is drawn first and typeset
+  // when it arrives; until then the card stays hidden for at most 1.2 s, so nobody sees a flash of raw LaTeX.
+  html = html
+    .replace(/<link\b[^>]*\brel="stylesheet"[^>]*>/gi, (tag) => (tag.includes(' media=') ? tag : tag.replace(/>$/, ' media="print" data-late>')))
+    .replace(/<script src="https:\/\/cdn\.jsdelivr\.net\/npm\/katex@[^>]*>/g, (tag) => (tag.includes(' defer') ? tag : tag.replace(/>$/, ' defer>')));
+  if (!html.includes('.tex-wait')) {
+    html = html
+      .replace('</style>', `.tex-wait #title,.tex-wait .card{visibility:hidden;animation:tex-show 0s 1.2s forwards}\n@keyframes tex-show{to{visibility:visible}}\n</style>`)
+      .replace('</head>', `<script>\ndocument.documentElement.classList.add('tex-wait');\ndocument.querySelectorAll('link[data-late]').forEach(function(l){function on(){l.media='all';} if(l.sheet) on(); else l.addEventListener('load',on);});\n</script>\n</head>`)
+      .replace(
+        'function math(el){ if(window.renderMathInElement) renderMathInElement(el,MOPT); }',
+        "function math(el){ if(window.renderMathInElement) renderMathInElement(el,MOPT); }\ndocument.addEventListener('DOMContentLoaded',function(){ math($('title')); math(card); document.documentElement.classList.remove('tex-wait'); });",
+      );
+  }
+  if ((html.match(/ media="print" data-late>/g) || []).length !== 2 || (html.match(/katex@[^>]* defer>/g) || []).length !== 2 || !html.includes("classList.remove('tex-wait')")) {
+    throw new Error('exc-functional-history: expected two late stylesheets and two deferred KaTeX scripts in index.html; update tools/vendor-exc-history.mjs');
+  }
   if (!html.includes('name="robots"')) {
     html = html.replace(
       '<head>',

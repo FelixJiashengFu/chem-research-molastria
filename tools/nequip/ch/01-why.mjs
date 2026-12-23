@@ -29,14 +29,14 @@ export default {
   points: [
     [['MD 的瓶颈是算力', 'MD is bottlenecked by force evaluations'], ['几飞秒一步，一纳秒要一百万次力的计算；DFT 一次要几分钟到几小时，所以从头算 MD 通常只有几百个原子、几十皮秒。', 'With steps of a few femtoseconds a nanosecond needs a million force evaluations; DFT takes minutes to hours each, so ab initio MD usually covers a few hundred atoms for tens of picoseconds.'], 'tested'],
     [['经典力场的键不会断', 'Classical force-field bonds never break'], ['谐振子的键项让成键、断键和反应都描述不了，这是函数形式事先写死的代价。', 'A harmonic bond term cannot describe bonds forming or breaking, the price of fixing the functional form in advance.'], 'proved'],
-    [['E = Σ E_i 是一个假设', 'E = Σ E_i is an assumption'], ['能量按原子拆开、每个原子只看截断半径内的环境：代价线性、可以迁移到大体系，但长程作用被截断了。', 'Splitting the energy by atom, each seeing only its environment within the cutoff: linear cost and transfer to large systems, but long-range interactions are cut off.'], 'approx'],
+    [['$E = \\sum_i E_i$ 是一个假设', '$E = \\sum_i E_i$ is an assumption'], ['能量按原子拆开、每个原子只看截断半径内的环境：代价线性、可以迁移到大体系，但长程作用被截断了。', 'Splitting the energy by atom, each seeing only its environment within the cutoff: linear cost and transfer to large systems, but long-range interactions are cut off.'], 'approx'],
     [['三代方法', 'Three generations'], ['人设计的描述符 + 浅层模型（BPNN、GAP、ANI）；标量特征的图神经网络（SchNet、DimeNet）；等变的图神经网络（NequIP 及以后）。', 'Hand-designed descriptors with shallow models (BPNN, GAP, ANI); graph neural networks with scalar features (SchNet, DimeNet); equivariant graph neural networks (NequIP and after).'], 'history'],
     [['NequIP 的两点主张', 'NequIP’s two claims'], ['精度达到当时最好；需要的训练数据少到最多三个数量级。两点都在论文的基准上验证过，第七章看数字。', 'State-of-the-art accuracy at the time, and up to three orders of magnitude less training data. Both were verified on the paper’s benchmarks; chapter 7 has the numbers.'], 'tested'],
     [['精度上限是参考方法', 'The ceiling is the reference method'], ['模型再好也只能逼近训练数据所用的量子化学方法。', 'However good the model, it can only approach the quantum-chemistry method used for its training data.'], 'proved'],
   ],
   math: [
     [r`m_i\,\ddot{\mathbf r}_i = \mathbf F_i = -\nabla_{\mathbf r_i} E(\mathbf r_1, \ldots, \mathbf r_N)`, ['分子动力学：力是势能的负梯度。', 'Molecular dynamics: the force is the negative gradient of the potential energy.']],
-    [r`E = \sum_{i=1}^{N} E_i\bigl(\{\mathbf r_j - \mathbf r_i,\ Z_j : \lvert \mathbf r_j - \mathbf r_i\rvert < r_c\}\bigr)`, ['局域分解：每个原子的能量只看截断半径 r_c 以内的邻居 [@behler2007]。', 'Local decomposition: each atomic energy sees only neighbours within the cutoff r_c [@behler2007].']],
+    [r`E = \sum_{i=1}^{N} E_i\bigl(\{\mathbf r_j - \mathbf r_i,\ Z_j : \lvert \mathbf r_j - \mathbf r_i\rvert < r_c\}\bigr)`, ['局域分解：每个原子的能量只看截断半径 $r_c$ 以内的邻居 [@behler2007]。', 'Local decomposition: each atomic energy sees only neighbours within the cutoff $r_c$ [@behler2007].']],
     [r`V_{\mathrm{Morse}}(r) = D\,\bigl(1 - e^{-a(r - r_e)}\bigr)^2, \qquad V_{\mathrm{harm}}(r) = \tfrac12 k (r - r_e)^2,\ k = 2Da^2`, ['演示里的两条曲线：Morse 势和它在平衡点的谐振子近似。', 'The two curves of the demo: the Morse potential and its harmonic approximation at the minimum.']],
     [r`\text{cost}_{\mathrm{MLIP}} \propto N, \qquad \text{cost}_{\mathrm{DFT}} \sim N^{3}`, ['代价随原子数的增长：局域模型是线性的，常规 DFT 大致是立方（对角化）。', 'How the cost grows with the number of atoms: linear for local models, roughly cubic for conventional DFT (diagonalisation).']],
   ],

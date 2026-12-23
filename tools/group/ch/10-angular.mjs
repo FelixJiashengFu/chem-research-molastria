@@ -26,7 +26,7 @@ export default {
   ],
   points: [
     [['转动群的不可约表示', 'Irreps of the rotation group'], ['按 j 标记，维数 2j + 1；整数 l 的基是球谐函数。', 'Labelled by j, dimension 2j + 1; for integer l the basis is the spherical harmonics.'], 'proved'],
-    [['Clebsch–Gordan 级数', 'The Clebsch–Gordan series'], ['D^{j₁} ⊗ D^{j₂} = D^{|j₁−j₂|} ⊕ … ⊕ D^{j₁+j₂}，每个出现一次。', 'D^{j₁} ⊗ D^{j₂} = D^{|j₁−j₂|} ⊕ … ⊕ D^{j₁+j₂}, each once.'], 'proved'],
+    [['Clebsch–Gordan 级数', 'The Clebsch–Gordan series'], ['$D^{j_1}\\otimes D^{j_2} = D^{|j_1-j_2|}\\oplus\\cdots\\oplus D^{j_1+j_2}$，每个出现一次。', '$D^{j_1}\\otimes D^{j_2} = D^{|j_1-j_2|}\\oplus\\cdots\\oplus D^{j_1+j_2}$, each once.'], 'proved'],
     [['CG 系数只管几何', 'CG coefficients are pure geometry'], ['和具体的粒子、相互作用无关；组成正交矩阵。', 'Independent of the particles and interactions; they form an orthogonal matrix.'], 'proved'],
     [['Wigner–Eckart 定理', 'The Wigner–Eckart theorem'], ['矩阵元 = CG 系数 × 约化矩阵元；选择定则和多重态内的强度比由此而来。', 'Matrix element = CG coefficient × reduced matrix element; selection rules and intensity ratios within a multiplet follow.'], 'proved'],
   ],

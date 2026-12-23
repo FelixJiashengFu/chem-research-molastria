@@ -79,6 +79,14 @@ a:focus-visible,button:focus-visible{outline:3px solid var(--gold);outline-offse
 .me-kind b{font:500 13px var(--font-num);text-align:right;color:var(--ink-2)}
 
 /* 各栏目 */
+.me-reading{list-style:none;margin:0;padding:0}
+.me-reading li{display:grid;grid-template-columns:minmax(0,1.1fr) minmax(70px,.8fr) 4em minmax(0,2fr);align-items:center;gap:6px 16px;padding:10px 0;border-top:1px solid var(--line)}
+.me-reading li:first-child{border-top:0}
+.me-reading li>a:first-child{font-weight:600;color:var(--ink);text-decoration:none}
+.me-reading li>a:first-child:hover{text-decoration:underline;text-underline-offset:.2em}
+.me-read-n{font:14px var(--font-num);color:var(--muted);font-variant-numeric:tabular-nums}
+.me-read-go{color:var(--accent-text);font-size:14px;line-height:1.5;overflow-wrap:anywhere}
+.me-read-done{color:var(--muted);font-size:14px}
 .me-areas{display:grid;grid-template-columns:repeat(3,minmax(0,1fr));gap:12px}
 .me-card{display:flex;flex-direction:column;gap:6px;min-width:0;padding:16px 18px;border:1px solid var(--line);border-radius:14px;background:var(--paper);color:var(--ink);text-decoration:none;transition:border-color .15s,transform .15s}
 .me-card:hover{border-color:var(--accent);transform:translateY(-1px)}
@@ -103,4 +111,7 @@ a:focus-visible,button:focus-visible{outline:3px solid var(--gold);outline-offse
   .me-stat-streak{grid-column:1/-1;order:-2}
   .me-box{padding:18px 16px}
   .me-areas{grid-template-columns:minmax(0,1fr)}
+  .me-reading li{grid-template-columns:minmax(0,1fr) auto}
+  .me-reading li .me-bar{order:3}
+  .me-reading li .me-read-go,.me-reading li .me-read-done{grid-column:1/-1;order:4}
 }
