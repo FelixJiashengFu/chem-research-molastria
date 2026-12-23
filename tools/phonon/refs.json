@@ -740,5 +740,88 @@
   "url": "",
   "short": "Loew et al. 2025",
   "note": null
+ },
+ {
+  "id": "he2024",
+  "authors": "X.-L. He, W. Zhao, Y. Xie et al.",
+  "year": 2024,
+  "title": "Predicted hot superconductivity in LaSc₂H₂₄ under pressure",
+  "journal": "Proceedings of the National Academy of Sciences",
+  "vol": "121",
+  "pages": "e2401840121",
+  "doi": "10.1073/pnas.2401840121",
+  "arxiv": "",
+  "url": "",
+  "short": "He et al. 2024",
+  "note": null
+ },
+ {
+  "id": "du2026",
+  "authors": "F. Du, C. M. Guo, V. S. Minkov et al.",
+  "year": 2026,
+  "title": "Evidence for superconductivity onset close to 270 K in pressurized ternary La–Sc–H",
+  "journal": "Nature",
+  "vol": "",
+  "pages": "",
+  "doi": "10.1038/s41586-026-11367-w",
+  "arxiv": "",
+  "url": "",
+  "short": "Du et al. 2026",
+  "note": [
+   "2026 年 12 月 16 日在线发表，还没有卷号",
+   "Published online on 16 December 2026; no volume number yet"
+  ]
+ },
+ {
+  "id": "wu2026",
+  "authors": "X. Wu, S. Chen, J. Guo et al.",
+  "year": 2026,
+  "title": "Evidence for superconductivity onset at about 270 K in pressurized ternary La–Sc–H",
+  "journal": "Nature",
+  "vol": "",
+  "pages": "",
+  "doi": "10.1038/s41586-026-11437-z",
+  "arxiv": "",
+  "url": "",
+  "short": "Wu et al. 2026",
+  "note": [
+   "2026 年 12 月 16 日在线发表，还没有卷号",
+   "Published online on 16 December 2026; no volume number yet"
+  ]
+ },
+ {
+  "id": "song2026",
+  "authors": "Y. Song, C. Ma, H. Wang et al.",
+  "year": 2026,
+  "title": "Evidence for superconductivity above 270 K in pressurized ternary La–Sc–H",
+  "journal": "Nature",
+  "vol": "",
+  "pages": "",
+  "doi": "10.1038/s41586-026-11438-y",
+  "arxiv": "",
+  "url": "",
+  "short": "Song et al. 2026",
+  "note": [
+   "2026 年 12 月 16 日在线发表，还没有卷号",
+   "Published online on 16 December 2026; no volume number yet"
+  ]
+ },
+ {
+  "id": "semenok2026",
+  "authors": "D. V. Semenok, I. A. Troyan, Z. Wu et al.",
+  "year": 2026,
+  "title": "Stability Analysis of Superconductivity in P6/mmm-LaSc₂H₂₄ and its Experimental Reproducibility from La-Sc Alloys",
+  "journal": "arXiv preprint",
+  "vol": "",
+  "pages": "",
+  "doi": "10.48550/arXiv.2605.29985",
+  "arxiv": "",
+  "url": "",
+  "short": "Semenok et al. 2026",
+  "note": [
+   "预印本（2026 年 8 月更新到 v2）",
+   "Preprint (v2, updated August 2026)"
+  ],
+  "garbled": true
  }
 ]

@@ -3,7 +3,7 @@
 <head>
   <meta charset="utf-8">
   <meta name="viewport" content="width=device-width,initial-scale=1">
-  <meta name="description" content="化学与材料新闻图解：挑最新的化学和材料研究，讲清楚做了什么、怎么做到的、还差什么，配上能动手调的演示。每条链接原始论文，DOI 逐条核对。最新几条：ILMlip 把通用机器学习势做快、30 个钯笼的数据驱动构效关系、CheMeleon 用描述符预训练分子性质模型、DBCata 用布朗桥直接生成吸附结构，还有金属有机框架里的自旋极化自由基对和光学读出电子自旋；另有业界快讯和综述书目。">
+  <meta name="description" content="化学与材料新闻图解：挑最新的化学和材料研究，讲清楚做了什么、怎么做到的、还差什么，配上能动手调的演示。每个数字标出处，每条链接原始论文。最近讲的：十个机器学习势都把水算得太密、FeMoco 先被经典计算机算了出来、270 K 附近的超导氢化物、2026 年诺贝尔化学奖，还有今年被更正的结论；另有业界快讯和综述书目。">
   <meta name="theme-color" content="#173f34">
   <title>化学与材料新闻 · News Explained · MolAstria</title>
   <link rel="icon" href="../favicon.svg" type="image/svg+xml">
@@ -18,6 +18,7 @@
   <script src="news-data.js" defer></script>
   <script src="news-models.js" defer></script>
   <script src="news.js" defer></script>
+  <script src="../glossary/gloss.js" defer></script>
 </head>
 <body data-section="news" class="js-render">
 <a class="skip" href="#nw-list-h" data-zh="跳到新闻列表" data-en="Skip to the news list" translate="no">跳到新闻列表</a>
@@ -33,6 +34,7 @@
   <section class="fs-block" aria-labelledby="nw-list-h">
     <h2 id="nw-list-h" tabindex="-1" data-zh="最新的几条" data-en="Latest items" translate="no">最新的几条</h2>
     <div class="nw-filter fs-btns" id="nw-filter" role="group"></div>
+    <p class="nw-jump" id="nw-jump" translate="no" hidden></p>
     <ol class="nw-cards" id="nw-list"></ol>
   </section>
   <section class="fs-block nw-briefs-sec" aria-labelledby="nw-briefs-h">

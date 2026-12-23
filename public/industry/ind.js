@@ -15,6 +15,7 @@
   const $ = (id) => document.getElementById(id);
   const main = $('ind');
   if (!main) return;
+  if (en) document.title = 'AI Chemistry & Materials Companies · MolAstria';
   const C = D.companies;
   const cats = Object.keys(D.cats).filter((k) => C.some((c) => c.cat === k));
   // 方块里的字：取名字里前两个大写词的首字母（ByteDance Seed · 字节跳动 → BS），一个词就取前两个字母

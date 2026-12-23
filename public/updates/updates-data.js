@@ -7,6 +7,55 @@
 window.MOLASTRIA_UPDATES = {
   items: [
     {
+      id: 'chirality', date: '2026-12-23', path: 'chirality/index.html', group: 'explore', icon: 'symmetry', store: 'molastria-chiral', chapters: 10,
+      zh: '手性与不对称催化', en: 'Chirality & Asymmetric Catalysis',
+      note: ['2026 年诺贝尔化学奖的主题：ee 怎么来，产物为什么能比催化剂更纯，十章、十三个现算的演示', 'The subject of the 2026 Nobel Prize in Chemistry: where ee comes from and how a product can be purer than its catalyst, in ten chapters with 13 live demos'],
+      more: ['从抛硬币数手性讲起：ee 是能量差的另一种写法，算错 1 kcal/mol 会差很多；动力学拆分能留下多少；配体的 ee 和产物的 ee 为什么不是一条直线；Frank 模型和 Soai 反应怎样把一点点偏差放大成几乎全部。后五章讲结晶、算出选择性、催化剂的工具箱、怎样证明是哪只手，以及生命为什么只用一只手：哪些有证据，哪些还在争。196 篇文献逐条核对过。',
+        'It starts by counting hands with a coin: ee is an energy gap in disguise, and an error of 1 kcal/mol changes it a lot; how much a kinetic resolution leaves; why product ee against ligand ee need not be a straight line; how the Frank model and the Soai reaction turn a tiny bias into almost everything. The other five chapters cover crystallisation, computing selectivity, the catalyst toolbox, proving which hand you have, and why life uses only one: what has evidence and what is disputed. 196 references, each checked.'],
+    },
+    {
+      id: 'neural-wavefunctions', date: '2026-12-23', path: 'neural-wavefunctions/index.html', group: 'models', icon: 'wave', store: 'molastria-nwf', chapters: 10,
+      zh: '神经网络波函数', en: 'Neural-Network Wavefunctions',
+      note: ['让网络自己当波函数：从氢原子的随机走动到 FermiNet 和 2026 年的最新结果，十章、十二个现算的演示', 'A network as the wavefunction itself: from a random walk in hydrogen to FermiNet and the newest results of 2026, in ten chapters with twelve live demos'],
+      more: ['变分蒙特卡洛在浏览器里真跑：看随机走动的点怎样算出能量和误差棒，自己拨三根滑杆把氦原子的能量压到精确值附近，拖动一个电子看波函数在哪里变号，训练一个小网络当波函数。然后讲 FermiNet、PauliNet、Psiformer 怎么搭，自然梯度为什么少不了，格点模型和化学上各做到了什么，代价多大，哪些说法还没有定论。125 篇文献逐条核对过。',
+        'Variational Monte Carlo runs for real in your browser: watch random walkers give an energy with an error bar, move three sliders to bring helium close to its exact energy, drag an electron to see where the wavefunction changes sign, and train a small network as a wavefunction. Then how FermiNet, PauliNet and Psiformer are built, why natural gradients matter, what has been reached for lattice models and for chemistry, what it costs and what is still open. 125 references, each checked.'],
+    },
+    {
+      id: 'molecule', date: '2026-12-23', path: 'molecule/index.html', group: 'make', icon: 'atoms',
+      zh: '从一个分子开始', en: 'Start with a Molecule',
+      note: ['写个名字就行：看到结构、该出现的谱带，再决定接下来算什么', 'Its name is enough: see the structure and the bands to expect, then choose what to compute'],
+      more: ['中文名、英文名、SMILES、CAS 号、分子式都认，也可以画出来或者拖进一个结构文件。一页看到二维和三维结构、点群、性质、红外谱带、同位素峰和核磁有几种环境，再带着它去在线优化、写 ORCA 输入，或者打开 PubChem。计算工作台、代码台和模型接口的输入框现在也认名字了。',
+        'It takes a Chinese or English name, a SMILES, a CAS number or a formula; you can also draw the molecule or drop in a structure file. One page shows it in 2D and 3D with its point group, properties, infrared bands, isotope pattern and number of NMR environments, then carries it on to an online optimisation, an ORCA input or PubChem. The boxes of the Workbench, the Code Desk and the Model API take names now too.'],
+    },
+    {
+      id: 'clinic', date: '2026-12-23', path: 'clinic/index.html', group: 'make', icon: 'bench',
+      zh: '计算诊所', en: 'Calculation Clinic',
+      note: ['贴上报错，看出了什么事、先改哪里、怎样知道修好了', 'Paste an error: what happened, what to change first and how to tell it worked'],
+      more: ['收了 73 条常见的报错和症状，覆盖十九个程序和队列系统，像 ORCA、Gaussian、VASP、GROMACS、Slurm 和 PBS。每条从最稳妥的改法排起，给出各程序的写法，写明出处（官方手册，或程序自己的文档和源码）。贴进来的文字只在浏览器里读，不上传。',
+        '73 common errors and symptoms for nineteen programs and queues, among them ORCA, Gaussian, VASP, GROMACS, Slurm and PBS. Fixes run from the safest to the most drastic, with the exact lines for each program and the source: its manual, or its own documentation or code. The text you paste is read in your browser only.'],
+    },
+    {
+      id: 'start-here', date: '2026-12-23', path: 'start/index.html', group: 'learn', icon: 'page',
+      zh: '从这里开始', en: 'Start Here',
+      note: ['14 条排好顺序的学习路线；读到一半的，回来能接着读', '14 learning routes in order, and a way to pick up where you stopped'],
+      more: ['挑一件想做的事：从零弄懂计算化学、看懂手里的谱图、把 DFT 算对、算一个反应的能垒……每一步写明为什么要走、大约多久，读过的章自动打勾。首页和“我的学习”会告诉你上次读到哪，读过的章的要点会变成复习卡片；打开云同步，进度跟着账号走。章节里的词看不懂，点一下就有解释；一共 720 个词，也可以在“名词解释”里查。',
+        'Pick what you want to do: understand computational chemistry from zero, read your own spectra, get DFT right, compute a reaction barrier. Each step says why it is there and roughly how long it takes, and chapters you have read are ticked. The homepage and My Study tell you where you stopped, the key points of chapters you have read become review cards, and with cloud sync your progress follows your account. Tap a term you do not know in a chapter for a short explanation; all 720 are in the Glossary too.'],
+    },
+    {
+      id: 'site-search', date: '2026-12-23', path: 'index.html', group: 'find', icon: 'lens',
+      zh: '搜得到站里自己的内容了', en: 'Search now finds the site’s own chapters',
+      note: ['首页和 Ctrl / ⌘ + K 直达某一章、某个演示、某个工具', 'The homepage and Ctrl / ⌘ + K go straight to a chapter, a demo or a tool'],
+      more: ['试试“隧穿”“红外光谱怎么看”“SCF 不收敛怎么办”。写一个峰的位置，比如 1715，会列出可能的基团。写错一两个字母会问你是不是想找别的。中英文通搜。',
+        'Try “tunnelling”, “how to read an IR spectrum” or “SCF not converged”. A peak position such as 1715 lists the groups it could belong to. A letter or two wrong and it asks what you meant. Chinese and English find the same pages.'],
+    },
+    {
+      id: 'news-2026-12', date: '2026-12-23', path: 'news/index.html', group: 'find', icon: 'crystal',
+      zh: '新闻：诺贝尔奖、近室温超导，还有今年被更正的结论', en: 'News: the Nobel Prize, superconductivity near room temperature, and this year’s corrections',
+      note: ['五篇新图解和十七条快讯，每个数字标出处，写明还没做到的', 'Five new illustrated stories and seventeen briefs, every number with its source, limits included'],
+      more: ['诺贝尔化学奖为什么给了 Kagan 和 Soai；镧钪氢化物在两百万个大气压上下、270 K 附近超导，离“室温”还差什么；量子计算机的招牌题 FeMoco 被经典计算机先算了出来；十个机器学习势都把水算得太密，其中三个的毛病是从 DFT 学来的（预印本）；六个今年被更正、撤回或重新解释的结论，各自是怎么查清的。演示都能自己拨。化学机器学习、世界模型、张量网络等栏目里受影响的数字也改过来了。',
+        'Why the Nobel Prize in Chemistry went to Kagan and Soai; lanthanum–scandium hydride superconducting near 270 K at about two million atmospheres, and what is still missing for “room temperature”; FeMoco, the showcase problem for quantum computers, computed on classical machines first; ten machine-learned potentials that all make water too dense, three of them because DFT taught them to (a preprint); and six claims corrected, withdrawn or explained anew this year, with how each was sorted out. Every demo has knobs to turn. The figures affected in Chemistry ML, World Models, Tensor Networks and other sections have been updated too.'],
+    },
+    {
       id: 'conformer-free-energies', date: '2026-12-21', path: 'code/index.html#ensemble', group: 'make', icon: 'graph',
       zh: '温度如何改变构象占比', en: 'How temperature changes conformer populations',
       note: ['用正丁烷试算自由能，或导入自己的频率文件，比较构象占比。', 'Try n-butane or compare populations from your own frequency outputs.'],

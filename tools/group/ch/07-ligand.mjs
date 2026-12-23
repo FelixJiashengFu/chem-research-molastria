@@ -30,11 +30,11 @@ export default {
     { note: [r`**颜色为什么那么淡。** 八面体里 d–d 跃迁是 $g \to g$，被 Laporte 规则禁止（{{ch:orbitals}}）；只有振动暂时破坏对称中心时才“借”到一点强度，摩尔吸光系数常常只有 1–100。没有对称中心的四面体配合物（比如 $[\mathrm{CoCl_4}]^{2-}$）颜色就深得多。去[[chemistry/coordination/|配位化学]]展馆看更多例子。`, r`**Why the colours are so pale.** Octahedral d–d transitions are $g \to g$, forbidden by the Laporte rule ({{ch:orbitals}}); they borrow a little intensity only when vibrations momentarily break the centre of symmetry, so molar absorptivities are often just 1–100. Tetrahedral complexes, lacking a centre (such as $[\mathrm{CoCl_4}]^{2-}$), are far more intensely coloured. See more examples in the [[chemistry/coordination/|Coordination chemistry]] hall.`], kind: 'info' },
   ],
   points: [
-    [['分裂的模式是定理', 'The splitting pattern is a theorem'], ['d 轨道约化成哪些不可约表示只取决于点群：Oₕ 里一定是 T₂g + E_g。', 'Which irreps the d orbitals reduce to depends only on the point group: in Oh it is always T₂g + E_g.'], 'proved'],
+    [['分裂的模式是定理', 'The splitting pattern is a theorem'], ['d 轨道约化成哪些不可约表示只取决于点群：$O_h$ 里一定是 $T_{2g} + E_g$。', 'Which irreps the d orbitals reduce to depends only on the point group: in $O_h$ it is always $T_{2g} + E_g$.'], 'proved'],
     [['顺序和间距靠模型', 'Order and spacing need a model'], ['晶体场、角重叠模型、配位场理论给出 Δ 的大小；第一性原理计算给出更准的数。', 'Crystal-field, angular-overlap and ligand-field models give Δ; first-principles calculations give better numbers.'], 'approx'],
     [['高自旋和低自旋', 'High and low spin'], ['Δ 和成对能 P 谁大决定基态；光谱化学序列排出配体的场强。', 'Whether Δ or the pairing energy P is larger decides the ground state; the spectrochemical series ranks ligand field strength.'], 'tested'],
     [['Jahn–Teller 定理', 'The Jahn–Teller theorem'], ['非线形分子的轨道简并基态不稳定，总有一种降低对称的畸变能降低能量。', 'An orbitally degenerate ground state of a non-linear molecule is unstable to some symmetry-lowering distortion.'], 'proved'],
-    [['下降对称', 'Descent in symmetry'], ['对称性降低时，大群的不可约表示按相关表拆成子群的不可约表示（E_g → a₁g + b₁g）。', 'When symmetry drops, irreps of the larger group split into irreps of the subgroup by correlation tables (E_g → a₁g + b₁g).'], 'proved'],
+    [['下降对称', 'Descent in symmetry'], ['对称性降低时，大群的不可约表示按相关表拆成子群的不可约表示（$E_g \\to a_{1g} + b_{1g}$）。', 'When symmetry drops, irreps of the larger group split into irreps of the subgroup by correlation tables ($E_g \\to a_{1g} + b_{1g}$).'], 'proved'],
   ],
   math: [
     [r`\chi^{(l)}(\theta) = \frac{\sin\bigl((l + \tfrac12)\theta\bigr)}{\sin(\theta/2)}, \qquad l = 2:\ \chi(C_4) = -1,\ \chi(C_3) = -1,\ \chi(C_2) = 1`, ['d 轨道在转动下的特征标。', 'Characters of the d orbitals under rotations.']],

@@ -1,0 +1,110 @@
+/* shared-reader.js 往章节阅读页上补的几样：开头的按钮和读法、一章讲什么、章末的题和去处、演示的“恢复初始值”、文献小卡片。
+   颜色只用 shared-nav.css 的变量。放在 fundamental.css、chem.css 和各栏目自己的样式后面载入。 */
+
+/* 页面开头：一个按钮，旁边写要多久 */
+.rd-start{display:flex;flex-wrap:wrap;align-items:center;gap:8px 16px;margin:0 0 20px}
+.rd-start .button{min-height:48px;max-width:100%;padding:10px 20px;border-radius:8px;font-size:16px;line-height:1.45;text-align:start;white-space:normal}
+.rd-start .button b{font-weight:500}
+.rd-start-n{font-size:14.5px;color:var(--muted)}
+.rd-start-n:empty{min-width:12em}.rd-start-n:empty::before{content:"\a0"} /* 时间要空下来才数出来：先占住这一行，下面的字不跳 */
+
+/* 标签的说明：收成一行，标签本身都看得见 */
+.rd-labels{margin:0 0 18px;border:1px solid var(--line);border-radius:8px;background:var(--surface)}
+.rd-labels summary{display:flex;flex-wrap:wrap;align-items:center;gap:6px 12px;min-height:44px;padding:8px 14px;font-size:14px;font-weight:600;color:var(--ink-2);cursor:pointer;list-style:none}
+.rd-labels summary::-webkit-details-marker{display:none}
+.rd-labels summary>span:first-child::after{content:"";display:inline-block;width:7px;height:7px;margin-inline-start:9px;border:solid currentColor;border-width:0 1.8px 1.8px 0;transform:translateY(-3px) rotate(45deg);transition:transform .15s}
+.rd-labels[open] summary>span:first-child::after{transform:translateY(1px) rotate(225deg)}
+.rd-chips{display:flex;flex-wrap:wrap;gap:6px}
+.rd-labels .chm-scope{margin:0;padding:2px 14px 10px;border:0;background:none}
+.rd-labels .fs-legend{margin:0;padding:0 14px 14px}
+
+/* 从哪里开始：每条读法一行，编号可以点 */
+.rd-route{margin:0 0 16px}
+.rd-route-h{margin:0 0 8px;font-size:14.5px;font-weight:600;color:var(--ink)}
+.rd-routes{list-style:none;margin:0;padding:0;display:grid;gap:8px 28px;grid-template-columns:repeat(auto-fill,minmax(min(100%,420px),1fr))}
+.rd-routes li{display:flex;flex-wrap:wrap;align-items:center;gap:6px 12px;min-width:0}
+.rd-routes b{min-width:9em;font-size:14px;font-weight:500;color:var(--ink-2)}
+.rd-chain{display:inline-flex;flex-wrap:wrap}
+.rd-chain a{position:relative;display:inline-flex;align-items:center;justify-content:center;width:32px;height:32px;margin-inline-end:14px;border:1px solid var(--line-strong);border-radius:50%;background:var(--surface);color:var(--ink);font:600 14px/1 var(--font-num);text-decoration:none}
+.rd-chain a:not(:last-child)::after{content:"";position:absolute;left:100%;top:50%;width:14px;border-top:1px solid var(--line-strong)}
+.rd-chain a:hover{border-color:var(--accent-text);color:var(--accent-text)}
+.rd-chain a.is-seen{border-color:var(--ok);background:color-mix(in srgb,var(--ok) 12%,var(--surface))}
+.rd-meta{display:flex;flex-wrap:wrap;align-items:center;gap:4px 10px;justify-self:start}
+.rd-min{font-size:13px;line-height:1.5;color:var(--muted)}
+
+/* 一章的开头 */
+.chm-gist{max-width:46em;margin:0 0 18px;padding:12px 16px;border-inline-start:3px solid var(--accent-2);border-radius:0 8px 8px 0;background:var(--accent-soft);color:var(--ink-2)}
+.chm-gist p{margin:0;font-size:15.5px;line-height:1.8}
+.chm-gist .chm-gist-k{display:flex;flex-wrap:wrap;align-items:baseline;justify-content:space-between;gap:0 18px;margin:0 0 2px;font-size:14px;line-height:1.7}
+.chm-gist b{color:var(--ink)}
+.rd-about{display:inline-flex;flex-wrap:wrap;gap:0 14px;font:500 13.5px/1.7 var(--font-sans);letter-spacing:0;text-transform:none;color:var(--ink-2)}
+.rd-about a{display:inline-flex;align-items:center;gap:4px;min-height:24px;color:var(--accent-text);text-decoration:none;border-bottom:1px dotted currentColor}
+.chm-bar .button[aria-disabled=true],.aim-bar .button[aria-disabled=true]{opacity:.4;cursor:default}
+
+/* 一章的结尾 */
+.rd-end{margin:8px 0 0}
+/* 跳过来时停在章节条下面（html 的 scroll-padding-top 已经让开了顶栏） */
+:is(.chm-topic,.aim-topic) :is(.fs-demo,.rd-quiz){scroll-margin-top:66px}
+.rd-end .chm-quiz,.rd-done{max-width:900px}
+.rd-end .chm-opts{grid-template-columns:repeat(auto-fit,minmax(min(100%,340px),1fr))}
+.rd-ok{display:inline-flex;align-items:center;gap:5px;margin-inline-start:4px;padding:1px 9px;border-radius:99px;background:color-mix(in srgb,var(--ok) 12%,transparent);color:color-mix(in srgb,var(--ok) 76%,var(--ink));font-size:12.5px;font-weight:600;line-height:1.7;vertical-align:1px;white-space:nowrap}
+.rd-ok::before{content:"";width:4px;height:8px;border:solid currentColor;border-width:0 2px 2px 0;transform:translateY(-1px) rotate(42deg)}
+.chm-q input:disabled{opacity:.55}
+.chm-q label:has(input:disabled){cursor:default}
+.rd-next{list-style:none;margin:0;padding:0;display:grid;grid-template-columns:repeat(auto-fill,minmax(min(100%,280px),1fr));gap:10px}
+.rd-next a{display:flex;align-items:center;justify-content:space-between;gap:12px;height:100%;min-height:56px;padding:9px 16px;border:1px solid var(--line-strong);border-radius:8px;background:var(--surface);color:var(--ink);text-decoration:none;transition:border-color .15s}
+.rd-next a:hover{border-color:var(--accent-text)}
+.rd-next b{display:block;font-size:15px;font-weight:600;line-height:1.5}
+.rd-next small{display:block;font-size:13px;line-height:1.5;color:var(--muted)}
+.rd-next i{flex:none}
+.rd-done{margin:22px 0 14px;padding:16px 20px;border:1px solid color-mix(in srgb,var(--gold) 45%,var(--line));border-radius:10px;background:var(--gold-soft)}
+.rd-done h4{margin:0 0 6px;font-size:18px;font-weight:600;line-height:1.45}
+.rd-done.is-all h4{display:flex;align-items:center;gap:12px}
+.rd-done.is-all h4::before{content:"";flex:none;width:26px;height:26px;background:var(--ok);-webkit-mask:var(--rd-tick) center/contain no-repeat;mask:var(--rd-tick) center/contain no-repeat;--rd-tick:url("data:image/svg+xml,%3Csvg xmlns='http://www.w3.org/2000/svg' viewBox='0 0 24 24'%3E%3Cpath fill-rule='evenodd' d='M12 1a11 11 0 1 0 0 22 11 11 0 0 0 0-22zm-1.6 15.8-4.6-4.5 1.7-1.7 2.9 2.8 6-6 1.7 1.7z'/%3E%3C/svg%3E")}
+.rd-done p{margin:4px 0 0;font-size:15px;line-height:1.8;color:var(--ink-2)}
+.rd-done a,.rd-end .chm-why a{color:var(--accent-text);text-decoration:none;border-bottom:1px dotted currentColor}
+.rd-pager{display:flex;flex-wrap:wrap;justify-content:space-between;gap:10px;margin:26px 0 0;padding-top:18px;border-top:1px solid var(--line)}
+.rd-pager .button{max-width:100%;line-height:1.45;text-align:start;white-space:normal}
+
+/* 一行不超过约 46 个汉字、85 个英文字母：再长，读完一行就不容易找到下一行。表格、图和成排的卡片仍用整幅宽度 */
+:is(.fs-hero .lead,.fs-block>.muted,.fs-prose,.fs-panel>.fs-intro,.fs-demo>header .muted,.fs-notes p,.chm-example :is(p,ol),.chm-timeline p,.chm-open li,.chm-q>p,.fs-qa details p,.fs-formulas figcaption,.chm-scope,.aim-lead,.aim-take,.aim-src){max-width:46em}
+:root[lang=en] :is(.chm-prose,.chm-gist,.fs-hero .lead,.fs-block>.muted,.fs-prose,.fs-panel>.fs-intro,.fs-demo>header .muted,.fs-notes p,.chm-example :is(p,ol),.chm-timeline p,.chm-open li,.chm-q>p,.fs-qa details p,.fs-formulas figcaption,.chm-scope,.aim-lead,.aim-take,.aim-src){max-width:66ch}
+
+/* 演示 */
+.fs-reset{margin-inline-start:auto;border-style:dashed}
+.fs-demo :is(sub,sup),.chm-topic :is(sub,sup),.aim-topic :is(sub,sup){font-size:.76em;line-height:0}
+
+/* 文献小卡片：电脑上贴着那条引用，手机上从底边升起 */
+.rd-view{position:fixed;inset:0;z-index:-1;visibility:hidden;pointer-events:none}
+.rd-cite{box-sizing:border-box;position:absolute;left:0;top:0;z-index:50;width:430px;max-width:calc(var(--cr-layout-width,100vw)/var(--cr-text-zoom,1) - 16px);padding:14px 18px 10px;border:1px solid var(--line-strong);border-radius:14px;background:var(--surface);box-shadow:var(--shadow),0 0 0 1px rgb(0 0 0/.02);color:var(--ink);font:400 15px/1.7 var(--font-sans);text-align:start;animation:rd-in .13s ease-out}
+.rd-cite.is-sheet{position:fixed;inset:auto 0 0;z-index:70;width:auto;max-width:none;max-height:60%;padding:16px 18px calc(12px + env(safe-area-inset-bottom,0px));border-width:1px 0 0;border-radius:18px 18px 0 0;overflow:auto;overscroll-behavior:contain;box-shadow:0 -12px 40px rgb(0 0 0/.28);animation-name:rd-up}
+.rd-cite:focus{outline:none}
+.rd-cite :is(a,button):focus-visible{outline:2px solid var(--focus-ring);outline-offset:2px;border-radius:6px}
+@keyframes rd-in{from{opacity:0;transform:translateY(3px)}}
+@keyframes rd-up{from{transform:translateY(40px);opacity:0}}
+.rd-cite-b{padding-inline-end:34px;font-size:15px;line-height:1.7;overflow-wrap:anywhere}
+.rd-cite-b p{margin:0 0 4px}
+.rd-cite .fs-ref-meta{margin-top:8px}
+.rd-cite-f{margin:6px 0 0}
+.rd-to{display:inline-flex;align-items:center;gap:6px;min-height:36px;padding:0;border:0;background:none;color:var(--accent-text);font:500 13.5px/1.5 var(--font-sans);text-decoration:underline;text-decoration-thickness:1px;text-underline-offset:3px;cursor:pointer}
+.rd-x{position:absolute;inset-inline-end:8px;top:8px;width:36px;height:36px;padding:0;border:0;border-radius:8px;background:none;color:var(--muted);cursor:pointer}
+.rd-x::before,.rd-x::after{content:"";position:absolute;left:11px;top:17px;width:14px;height:1.8px;border-radius:1px;background:currentColor;transform:rotate(45deg)}
+.rd-x::after{transform:rotate(-45deg)}
+@media (hover:hover){.rd-x:hover{background:var(--surface-2);color:var(--ink)}}
+@media (pointer:coarse){.rd-x{width:44px;height:44px;inset-inline-end:4px;top:4px}.rd-x::before,.rd-x::after{left:15px;top:21px}.rd-to{min-height:44px}}
+.rd-back{margin:8px 0 2px}
+.rd-say{position:absolute;width:1px;height:1px;overflow:hidden;clip-path:inset(50%);white-space:nowrap}
+
+@media (max-width:760px){
+  /* 章名长的时候按钮里的字照常折行，“开始读”自己不断开；箭头留在右边 */
+  .rd-start .button{position:relative;display:block;flex:1 1 100%;padding:12px 48px 12px 20px}
+  .rd-start .button i{position:absolute;inset-inline-end:20px;top:50%;translate:0 -50%}
+  .rd-routes b{flex:1 1 100%;min-width:0}
+  .rd-chain a{width:36px;height:36px;margin-inline-end:12px}
+  .rd-chain a:not(:last-child)::after{width:12px}
+  .rd-pager .button{flex:1 1 100%}
+  .rd-pager>span:empty{display:none}
+}
+@media (forced-colors:active){.rd-x::before,.rd-x::after{forced-color-adjust:none;background:ButtonText}.rd-chain a.is-seen{border-width:3px}} /* 高对比度模式会把底色换掉，叉就看不见了 */
+@media (prefers-reduced-motion:reduce){.rd-cite,.rd-cite.is-sheet,.rd-labels summary>span:first-child::after{animation:none;transition:none}}
+@media print{.rd-cite,.rd-start,.rd-next,.rd-pager,.fs-reset{display:none!important}}

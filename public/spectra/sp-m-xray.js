@@ -286,13 +286,14 @@
         T(`PDF 从左往右读：第一个峰是最短的化学键，后面依次是次近邻。峰的位置是距离，面积正比于配位数，宽度反映无序。峰在多远处消失，就是结构相干的范围（纳米颗粒的尺寸）。`, `Read a PDF from left to right: the first peak is the shortest chemical bond, followed by next-nearest neighbours. Position is distance, area is proportional to coordination number, width reflects disorder. The distance at which peaks die out is the range of structural coherence (the size of a nanoparticle).`),
       ],
       traps: [
-        T(`MicroED 的 R 因子高不代表结构错，但键长的精度和绝对构型的判断都不如 X 射线，轻重原子的散射差别也比 X 射线小。有机晶体很怕电子束，剂量稍大结构就坏了。`, `The high R factors of MicroED do not mean the structure is wrong, but bond-length precision and absolute-configuration assignment are poorer than with X-rays, and light and heavy atoms differ less in scattering. Organic crystals are beam-sensitive and are destroyed by a slightly higher dose.`),
+        T(`MicroED 的 R 因子高不代表结构错，但键长的精度不如 X 射线，轻重原子的散射差别也比 X 射线小。按“每个电子只散射一次”来精修，定不了绝对构型；把多次散射也算进去（动力学精修）就能定。有机晶体很怕电子束，剂量稍大结构就坏了。`, `The high R factors of MicroED do not mean the structure is wrong, but bond lengths are less precise than with X-rays, and light and heavy atoms differ less in scattering. A refinement that assumes each electron scatters only once cannot give the absolute configuration; one that includes multiple scattering (dynamical refinement) can. Organic crystals are beam-sensitive and are destroyed by a slightly higher dose.`),
         T(`PDF 上小 r 处（小于约 1 Å）的波纹是傅里叶变换截断造成的假峰，不是真的原子间距。`, `Ripples at small r in a PDF (below about 1 Å) are termination artefacts of the Fourier transform, not real distances.`),
       ],
       figs: [
         { sketch: { x: [0.8, 6], xl: T(`原子间距 r（Å）`, `interatomic distance r (Å)`), yl: T(`G(r)（示意）`, `G(r) (schematic)`), zero: true, peaks: [[1.61, 1, 0.13, T(`Si–O`, `Si–O`)], [2.63, 0.55, 0.2, T(`O–O`, `O–O`)], [3.08, 0.5, 0.22, T(`Si–Si`, `Si–Si`)], [4.1, 0.2, 0.5], [5.0, 0.15, 0.6]] },
           cap: T(`示意：石英玻璃的对分布函数。头三个峰的位置取文献值（Si–O 1.61 Å，O–O 2.63 Å，Si–Si 3.08 Å）；5 Å 以后峰很快变宽消失，说明没有长程有序。峰高、峰宽和 4 Å 以后的部分是示意的。`, `Schematic: the pair distribution function of silica glass. The first three peaks sit at literature values (Si–O 1.61 Å, O–O 2.63 Å, Si–Si 3.08 Å); beyond 5 Å the peaks broaden and vanish quickly, showing the absence of long-range order. Heights, widths and the region beyond 4 Å are illustrative.`) },
       ],
+      see: [['chirality/index.html#c-prove', T(`手性与不对称催化 · 怎么证明是哪只手`, `Chirality & Asymmetric Catalysis · proving which hand you have`)]],
       refs: ['shi2013', 'rietveld1969', 'billinge2004', 'jones2018'],
     },
     {

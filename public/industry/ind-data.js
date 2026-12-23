@@ -40,7 +40,7 @@ window.MOLASTRIA_IND = {
     { id: 'nvidia', cat: 'lab', region: 'us', name: 'NVIDIA', hq: { zh: '美国圣克拉拉', en: 'Santa Clara, USA' }, url: 'https://www.nvidia.com/', v: 'news', om: 'nvidia',
       what: { zh: '化学和材料的 GPU 软件：ALCHEMI、cuEquivariance、BioNeMo；Trillium 的 252 块 H100 也出自这里。', en: 'GPU software for chemistry and materials: ALCHEMI, cuEquivariance and BioNeMo; Trillium’s 252 H100s are NVIDIA too.' }, uoft: ['scinet'] },
     { id: 'ibm', cat: 'lab', region: 'us', name: 'IBM Research', hq: { zh: '美国约克敦海茨', en: 'Yorktown Heights, USA' }, url: 'https://research.ibm.com/', v: 'news', om: 'ibm',
-      what: { zh: '反应预测和逆合成的 RXN for Chemistry（训练用了约 250 万条反应）、分子语言模型 MoLFormer，以及 IBM Quantum 的 Qiskit。', en: 'RXN for Chemistry for reaction prediction and retrosynthesis (trained on about 2.5 million reactions), the MoLFormer molecular language model, and Qiskit from IBM Quantum.' },
+      what: { zh: '反应预测和逆合成的 RXN for Chemistry（训练用了约 250 万条反应；在线服务 2026 年 10 月停了，现在自己部署 RXN-Sandbox）、分子语言模型 MoLFormer，以及 IBM Quantum 的 Qiskit。', en: 'RXN for Chemistry for reaction prediction and retrosynthesis (trained on about 2.5 million reactions; the hosted service ended in October 2026 and is now run locally as RXN-Sandbox), the MoLFormer molecular language model, and Qiskit from IBM Quantum.' },
       to: { zh: '加速联盟合作伙伴。', en: 'Acceleration Consortium partner.' }, toSrc: 'https://acceleration.utoronto.ca/members/partners', uoft: ['ac'] },
     { id: 'aws', cat: 'lab', region: 'us', name: 'Amazon Web Services', hq: { zh: '美国西雅图', en: 'Seattle, USA' }, url: 'https://aws.amazon.com/', v: 'news',
       what: { zh: '云计算平台；计算化学、分子动力学和机器学习模型常在上面批量跑。', en: 'Cloud platform where much computational chemistry, MD and ML is run at scale.' },

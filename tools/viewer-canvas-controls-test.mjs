@@ -14,6 +14,7 @@ test('all pages mounting mol3d.js or molstar.js include shared-widgets.css and s
     'public/md/index.html',
     'public/code/index.html',
     'public/quantum/biology/index.html',
+    'public/molecule/index.html',
   ];
   for (const page of pages) {
     const html = read(page);
@@ -63,5 +64,6 @@ test('workbench.js wires canvasControls to .wb-stage with 3Dmol camera controls 
   assert.match(src, /v\.zoomTo\(\)/);
   assert.match(src, /e\?\.shiftKey\s*\?\s*panView\(/);
   assert.match(src, /view\.mountControls\(\);/);
+  assert.match(src, /stage\.dataset\.mwCanvas\s*\?\s*'application'\s*:\s*'img'/);
   assert.match(src, /Shift\+Arrow \(pan\)/);
 });

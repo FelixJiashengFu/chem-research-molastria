@@ -1,7 +1,7 @@
 /* 搜索用的中英术语表：目录里中文和英文条目混在一起，搜“电解液”也应该找到 electrolyte。
    统一搜索（app.js）和 AI 助手的目录检索（ai/ai.js）共用。每组里的词互为同义；要加词直接加在这里。
    网状查询（hub/net-engine.js）把每组当成一个概念节点。
-   Public API: MolAstriaTerms.{tokens(), matchesToken(), compileToken(), groupsIn(), has(), groups} */
+   Public API: MolAstriaTerms.{tokens(), matchesToken(), matchesWord(), compileToken(), groupsIn(), has(), groups} */
 (() => {
   'use strict';
   const GROUPS = [
@@ -198,6 +198,20 @@
     const g = byTerm.get(token);
     return !!g && g.some((t) => t !== token && has(text, t));
   }
+  /* 首页和数据库页的查找用这个：同义词照旧，自己打的短拉丁词也按词比，IR 不再找到 DIRAC。一两个字母要整词；三四个字母可以是
+     一个词的开头，边打边搜时 orc 已经能看到 ORCA。matchesToken 和 compileToken 保持原样：化学软件图谱预先算好的倒排表
+     （maintenance/import_openchemindex.py）就是按它们的规则建的。 */
+  const starts = new Map();
+  function matchesWord(text, token) {
+    if (!/^[a-z0-9]{1,4}$/.test(token)) return matchesToken(text, token);
+    if (token.length < 3) { if (has(text, token)) return true; }
+    else {
+      if (!starts.has(token)) starts.set(token, new RegExp(`(^|[^a-z0-9])${token}`));
+      if (starts.get(token).test(text)) return true;
+    }
+    const g = byTerm.get(token);
+    return !!g && g.some((t) => t !== token && has(text, t));
+  }
   /** Precompiles a reusable matcher for one query token and its synonym group. */
   function compileToken(token) {
     const g = byTerm.get(token);
@@ -228,5 +242,5 @@
     const q = String(query || '').toLowerCase();
     return GROUPS.filter((g) => g.some((t) => has(q, t)));
   }
-  window.MolAstriaTerms = { tokens, matchesToken, compileToken, groupsIn, has, groups: GROUPS };
+  window.MolAstriaTerms = { tokens, matchesToken, matchesWord, compileToken, groupsIn, has, groups: GROUPS };
 })();

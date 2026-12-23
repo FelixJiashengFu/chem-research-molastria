@@ -2,6 +2,7 @@
 .guide-toc{top:calc(var(--cr-layout-nav,76px) + 20px);max-height:calc(var(--cr-layout-height,100vh) - var(--cr-layout-nav,76px) - 40px)}
 .guide-toc button{min-height:44px}
 .guide-toc-toggle{display:none}
+.guide-article:empty{min-height:100vh} /* 章节载入之前先占住一屏：翻页按钮和页脚一开始就在屏幕外面，不会被推着走 */
 .skip-link{z-index:1000}
 .skip-link:focus{top:calc(var(--cr-nav-height,76px) + 8px)}
 /* 相关 MolAstria 工具导流条（位于正文与翻页之间） */
@@ -33,4 +34,30 @@
 .guide-try>p{margin:8px 0}
 .guide-try-note{font-size:12px;color:var(--muted)}
 .guide-try-note a{color:var(--accent-text);text-decoration:underline;text-underline-offset:3px}
+/* 读起来不累：正文 15 px，一行不超过约 44 个汉字（英文约 85 个字母），表格仍用整幅宽度；小字一律不小于 12 px。打印用 atlas/styles.css 里自己的字号 */
+@media screen{
+  .guide-article{font-size:15px}
+  .guide-article .lead{font-size:15.5px;line-height:1.95}
+  .guide-article :is(.page,.callout,.inner,.dl)>:is(p,ul,ol,.row,.deck,.en-title,.src),.guide-try>p{max-width:44em}
+  .guide-article:lang(en) :is(.page,.callout,.inner,.dl)>:is(p,ul,ol,.row,.deck,.en-title,.src),.guide-article:lang(en)~.guide-try>p{max-width:58ch}
+  .guide-article .callout{max-width:calc(44em + 46px)}
+  .guide-article:lang(en) .callout{max-width:calc(58ch + 46px)}
+  .guide-article table{font-size:13.5px;line-height:1.8}
+  .guide-article :is(.kicker,.lbl,.tag){font-size:12.5px}
+  .guide-article .en{font-size:13px}
+  .guide-article .num small{font-size:12px;letter-spacing:.4px}
+  .guide-article pre{font-size:13px}
+  .guide-article .muted{font-size:12.5px;letter-spacing:.2px}
+  .guide-toc button{font-size:13px}.guide-toc button span{font-size:12px}
+  .guide-article .stats{display:grid;grid-template-columns:repeat(auto-fill,minmax(min(100%,250px),1fr));gap:12px 24px;margin:22px 0}
+  .guide-article .stats .n{font-size:26px;line-height:1.25;color:var(--accent-text)}.guide-article .stats .l{font-size:14px;line-height:1.7}
+  .guide-try{font-size:15px}.guide-try-k{font-size:12px}.guide-try-note{font-size:13px}
+  .guide-modules-head,.guide-mod-name{font-size:14px}.guide-mod-desc{font-size:13px}
+}
+@media screen and (max-width:600px){
+  /* 手机上网址折行，别把“要点”那一列挤到屏幕外面 */
+  .guide-article table{font-size:13px}
+  .guide-article td .muted{display:inline-block;max-width:118px;word-break:break-all;line-height:1.5}
+  .guide-article td:nth-child(3):not(:last-child){min-width:180px}
+}
 @media print{.guide-try,.guide-modules,.guide-toc-toggle{display:none!important}}

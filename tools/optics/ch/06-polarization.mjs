@@ -35,14 +35,14 @@ export default {
   points: [
     [['偏振证明光是横波', 'Polarisation proves light is transverse'], ['电场垂直于传播方向；s 和 p 是相对入射面的两个分量。', 'The electric field is perpendicular to the direction of travel; s and p are the two components relative to the plane of incidence.'], 'proved'],
     [['正入射反射 ((n − 1)/(n + 1))²', 'Normal-incidence reflectance ((n − 1)/(n + 1))²'], ['玻璃 4 %，水 2 %，金刚石 17 %；一块没镀膜的透镜每个面都损失这么多。', 'Glass 4 %, water 2 %, diamond 17 %; an uncoated lens loses this much at every surface.'], 'proved'],
-    [['布儒斯特角 tan θ_B = n₂/n₁', 'Brewster’s angle tan θ_B = n₂/n₁'], ['p 偏振完全不反射；水面反光因此是水平偏振的。', 'p-polarised light is not reflected at all, which is why glare from water is horizontally polarised.'], 'tested'],
+    [['布儒斯特角 $\\tan\\theta_B = n_2/n_1$', 'Brewster’s angle $\\tan\\theta_B = n_2/n_1$'], ['p 偏振完全不反射；水面反光因此是水平偏振的。', 'p-polarised light is not reflected at all, which is why glare from water is horizontally polarised.'], 'tested'],
     [['全反射和倏逝波', 'Total internal reflection and the evanescent wave'], ['超过临界角全部反射，但界面外有约一个波长深的倏逝场；TIRF、ATR 靠它。', 'Beyond the critical angle everything is reflected, but an evanescent field about a wavelength deep lies outside; TIRF and ATR rely on it.'], 'proved'],
     [['三片偏振片透过 1/8', 'Three polarisers pass 1/8'], ['偏振片是投影；Jones 矩阵连乘就能算任何一串理想元件。', 'A polariser is a projection; multiplying Jones matrices handles any train of ideal elements.'], 'proved'],
     [['旋光和圆二色看手性', 'Optical rotation and CD see chirality'], ['左右圆偏振的折射率或吸收不同；CD 谱估计蛋白质二级结构。', 'Different refractive indices or absorptions for left and right circular polarisation; CD spectra estimate protein secondary structure.'], 'tested'],
     [['Rayleigh 散射 ∝ 1/λ⁴', 'Rayleigh scattering ∝ 1/λ⁴'], ['只对远小于波长的粒子成立；粒子变大就要用 Mie 理论。', 'Holds only for particles much smaller than the wavelength; larger particles need Mie theory.'], 'approx'],
   ],
   math: [
-    [r`r_s = \frac{n_1\cos\theta_i - n_2\cos\theta_t}{n_1\cos\theta_i + n_2\cos\theta_t}, \qquad r_p = \frac{n_2\cos\theta_i - n_1\cos\theta_t}{n_2\cos\theta_i + n_1\cos\theta_t}, \qquad R = |r|^2`, ['菲涅耳公式（非磁性介质），θ_t 由斯涅尔定律给出。', 'Fresnel’s equations (non-magnetic media), with θ_t from Snell’s law.']],
+    [r`r_s = \frac{n_1\cos\theta_i - n_2\cos\theta_t}{n_1\cos\theta_i + n_2\cos\theta_t}, \qquad r_p = \frac{n_2\cos\theta_i - n_1\cos\theta_t}{n_2\cos\theta_i + n_1\cos\theta_t}, \qquad R = |r|^2`, ['菲涅耳公式（非磁性介质），$\\theta_t$ 由斯涅尔定律给出。', 'Fresnel’s equations (non-magnetic media), with $\\theta_t$ from Snell’s law.']],
     [r`\tan\theta_B = \frac{n_2}{n_1}, \qquad \sin\theta_c = \frac{n_2}{n_1}\ (n_1 > n_2)`, ['布儒斯特角和临界角。', 'Brewster’s angle and the critical angle.']],
     [r`P(\theta) = \begin{pmatrix}\cos^2\theta & \sin\theta\cos\theta\\ \sin\theta\cos\theta & \sin^2\theta\end{pmatrix}, \qquad W(\theta,\Gamma) = R(\theta)\begin{pmatrix}1 & 0\\ 0 & e^{i\Gamma}\end{pmatrix}R(-\theta)`, ['Jones 矩阵：轴在 θ 的偏振片，快轴在 θ、延迟 Γ 的波片（Γ = π/2 四分之一波片，π 半波片）[@jones1941]。', 'Jones matrices: a polariser with axis at θ, and a wave plate with fast axis at θ and retardance Γ (π/2 for quarter-wave, π for half-wave) [@jones1941].']],
     [r`I = I_0\cos^2\theta`, ['马吕斯定律。', 'Malus’s law.']],

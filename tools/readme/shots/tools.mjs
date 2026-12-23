@@ -38,7 +38,10 @@ export default (shot) => {
     await scrollTo(p, '#ex-out-h', 120);
   } });
   // Paper Studio: the built-in example (illustrative idea and log) filled into the first tab; nothing is sent anywhere.
-  shot('tools-paper', 'paper/index.html', { wait: 1500, steps: async (p) => { await p.getByRole('button', { name: '填入示例' }).click(); await p.waitForTimeout(800); await p.evaluate(() => window.scrollTo(0, 0)); } });
+  shot('tools-paper', 'paper/index.html', { wait: 1500, steps: async (p) => { await p.getByRole('tab', { name: /写论文/ }).click(); await p.getByRole('button', { name: '填入示例' }).click(); await p.waitForTimeout(800); await p.evaluate(() => window.scrollTo(0, 0)); } });
   shot('tools-api', 'api/index.html', { wait: 2000 });
   shot('tools-download', 'download/index.html', { wait: 2000 });
+  // Start with a molecule: caffeine from its Chinese name. The clinic: the ORCA example, diagnosed.
+  shot('tools-molecule', 'molecule/index.html?q=' + encodeURIComponent('咖啡因'), { wait: 3500, steps: async (p) => { await p.waitForSelector('#c-spec[data-state=ok]'); await p.evaluate(() => window.scrollTo(0, 420)); } });
+  shot('tools-clinic', 'clinic/index.html', { wait: 1500, steps: async (p) => { await p.getByRole('button', { name: 'ORCA 优化没有收敛' }).click(); await p.waitForSelector('.cl-card h3'); await p.evaluate(() => { const c = document.querySelector('.cl-card'); window.scrollTo(0, c.getBoundingClientRect().top + window.scrollY - 90); }); } });
 };

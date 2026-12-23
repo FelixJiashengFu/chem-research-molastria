@@ -12,8 +12,10 @@
   const en = document.documentElement.lang === 'en';
   if (en) document.title = 'Workbench · Structures, Paths, Conformers, Orbitals & NCI · MolAstria';
   const L = (zh, e) => (en ? e : zh);
+  const sentences = (...list) => list.filter(Boolean).join(en ? ' ' : ''); // 几句话连成一段：英文要空一格，中文不用
   const STORE = 'molastria-workbench';
   const MAX_SAVE = 400000, MAX_FILE = 80e6;
+  const ONLINE_MAX = 120; // 模型接口一次最多多少个原子（models.js 的上限，workbench-test 核对两边一样）
 
   // ── 小工具 ───────────────────────────────────────────────────────────
   /** Element builder: text goes in as textContent, never as HTML. `value` is set after the children (so a <select> keeps it). */
@@ -100,41 +102,32 @@
     return out;
   }
 
+  // 代号 → 一句话。结构文件的在 wb-struct.js 的 explain() 里（哪一行、怎么办），名字和 SMILES 的在 viewer/smiles3d.js 里，这里只有别的模块的
   const ERR = {
     'molden:format': ['这不是 Molden 文件（找不到 [Molden Format] 或 [GTO]）。', 'This is not a Molden file (no [Molden Format] or [GTO] section).'],
-    'supercell:nocell': ['这个结构没有晶胞。先载入一个晶体，或者在“晶体与表面”里给它加一个盒子。', 'This structure has no cell. Load a crystal first, or give it a box under “Crystals & surfaces”.'],
-    'slab:nocell': ['切表面要先有晶胞（载入 CIF、POSCAR 或一个预设晶体）。', 'Cutting a surface needs a cell (load a CIF, a POSCAR or a preset crystal).'],
-    'slab:hkl': ['密勒指数不能全是 0。', 'The Miller indices cannot all be zero.'],
-    'cif:nocell': ['CIF 要有晶胞。', 'A CIF needs a cell.'],
-    'poscar:nocell': ['POSCAR 要有晶胞。', 'A POSCAR needs a cell.'],
+    'molden:atoms': ['Molden 文件里没有读得懂的原子（[Atoms] 那一段），请重新导出。', 'The Molden file has no readable atoms (the [Atoms] section). Export it again.'],
+    'molden:gto': ['Molden 文件里没有基函数（[GTO] 那一段），画不了轨道。导出时把基组也写进去。', 'The Molden file has no basis functions (the [GTO] section), so no orbital can be drawn. Export it with the basis set.'],
+    'cube:short': ['这个 cube 没有写完，少了一截格点。请重新生成或下载。', 'This cube is cut off: grid points are missing. Write or download it again.'],
+    'mo:index': ['没有这个编号的轨道，从列表里选一个。', 'There is no orbital with that number. Pick one from the list.'],
     'hirshfeld:fragments': ['Hirshfeld 面要分里外两部分：先选一个片段（查看器里的“选片段”），而且结构里要有别的分子。', 'A Hirshfeld surface needs an inside and an outside: pick a fragment (“Pick fragment” in the viewer) in a structure that has other molecules too.'],
-    'idpp:geometry': ['请使用至少两个原子且坐标有限的结构。', 'Use at least two atoms with finite coordinates.'],
-    'idpp:memory': ['两端距离表超过 128 MiB，请减小体系。', 'The endpoint distance tables exceed 128 MiB. Use a smaller structure.'],
-    'idpp:options': ['请检查像数、迭代次数、弹簧常数和收敛阈值。', 'Check image count, iteration limit, spring constant and convergence tolerance.'],
-    'idpp:count': ['两端的原子数不一样。', 'The two ends have different numbers of atoms.'],
     'job:nofiles': ['没有要算的文件。', 'There are no input files.'],
-    stopped: ['已停止。', 'Stopped.'],
     load: ['需要的程序库载入失败（要联网访问 cdn.jsdelivr.net）。', 'A library failed to load (needs access to cdn.jsdelivr.net).'],
   };
   function errText(e) {
-    const m = String((e && e.message) || e || '');
-    if (ERR[m]) return L(...ERR[m]);
-    if (/:empty$/.test(m)) return L('这个文件里没读出原子。看看格式对不对。', 'No atoms could be read from this file. Check the format.');
-    if (/^smiles:/.test(m)) return smilesErr(m.slice(7));
-    if (/^write:/.test(m)) return L('这种格式写不了。', 'That format cannot be written.');
-    return L(`出错了：${m}`, `Something went wrong: ${m}`);
+    const m = String((e && e.message) || e || ''), text = e?.why ? window.MolAstriaSmiles3D.explain(e.why) : WB.explain(e) || ERR[m];
+    return text ? L(...text) : L(`出错了：${m}`, `Something went wrong: ${m}`);
   }
-  function smilesErr(code) {
-    return {
-      parse: L('这个 SMILES 读不懂，检查一下括号和环编号。', 'This SMILES could not be parsed; check brackets and ring numbers.'),
-      big: L('分子太大（重原子超过 100 个），请直接读入坐标文件。', 'The molecule is too large (over 100 heavy atoms); load a coordinate file instead.'),
-      hcount: L('方括号里写的氢数和价态对不上。', 'The hydrogen count in brackets does not fit the valence.'),
-      embed: L('搭不出三维结构（可能是太张的环）。', 'Could not build a 3D structure (perhaps a very strained ring).'),
-      stereo: L('按写的立体构型搭不出来。', 'No 3D structure matches the stereochemistry as written.'),
-      empty: L('先写一个 SMILES。', 'Type a SMILES first.'),
-      load: L('OpenChemLib 载入失败（要联网访问 cdn.jsdelivr.net）。', 'OpenChemLib failed to load (needs access to cdn.jsdelivr.net).'),
-      stopped: L('已停止。', 'Stopped.'),
-    }[code] || L(`SMILES 出错：${code}`, `SMILES error: ${code}`);
+
+  /** SMILES 搭出来的结构要用户知道的事（smiles3d.js 的 warnings）。{ text, warn } */
+  function smilesNotes(r) {
+    const has = (w) => (r.warnings || []).includes(w), out = [];
+    if (has('no-forcefield')) out.push(L('MMFF94 力场算不了这个分子（有它不认识的原子或价态），坐标没有优化，只是粗糙的起点，先用 xTB 优化再用。', 'The MMFF94 force field cannot handle this molecule (an atom or valence it does not know), so the coordinates are not optimised: a rough start. Optimise with xTB before you use them.'));
+    if (has('partly-optimised')) out.push(L('有的构象力场算不出能量，没有优化，排在最后。', 'The force field gave no energy for some conformers; those are not optimised and come last.'));
+    if (has('unspecified')) out.push(L(`有 ${r.unspecified} 处立体构型没写，定成了 ${r.fixedSmiles}。`, `${r.unspecified} stereo element(s) were not specified and were set to ${r.fixedSmiles}.`));
+    if (has('fragments')) out.push(L(`有 ${r.fragments} 个互不相连的部分，它们之间的位置是随手摆的。`, `It has ${r.fragments} separate parts; their relative placement is arbitrary.`));
+    if (has('radical')) out.push(L(`有 ${r.unpaired} 个未成对电子；MMFF94 是给闭壳层分子做的，结构只能作参考。`, `It has ${r.unpaired} unpaired electron(s); MMFF94 is made for closed shells, so take the geometry as a guide only.`));
+    if (has('atom-check')) out.push(L('过渡金属的多重度只按电子数的奇偶填，请查表核对。', 'The multiplicity of a transition metal was set from electron parity only; check it.'));
+    return { text: sentences(...out), warn: out.length > 0 };
   }
 
   // ── 状态和消息 ───────────────────────────────────────────────────────
@@ -234,10 +227,26 @@
   const view = (() => {
     let $3D = null, v = null, ready = null, deco = [], cellShapes = [], surfs = [], sid = 0;
     const stage = h('div', { class: 'wb-stage', role: 'img', 'aria-label': L('三维结构', '3D structure') });
-    const msg = h('div', { class: 'wb-stage-msg', text: L('还没有结构。在“结构”页读入一个文件、写一个 SMILES，或者点一个例子。', 'No structure yet. Load a file, type a SMILES or pick an example on the Structure tab.') });
+    const msg = h('div', { class: 'wb-stage-msg' });
     const info = h('div', { class: 'wb-vinfo' }), read = h('div', { class: 'wb-vread' });
     for (const el of [msg, info, read]) el.style.zIndex = '3';
     stage.append(msg, info, read);
+    // 框中间的一句话。查看器还在路上的时候已经有结构了，不能说“还没有结构”
+    const NOTE = {
+      empty: L('还没有结构。在“结构”页写一个分子、打开一个文件，或者点一个例子。', 'No structure yet. Type a molecule, open a file or pick an example on the Structure tab.'),
+      loading: L('正在载入 3D 查看器……', 'Loading the 3D viewer…'),
+      failed: L('3D 查看器载入失败（要联网访问 cdn.jsdelivr.net）。读写文件、生成输入这些功能照常能用。', 'The 3D viewer failed to load (needs access to cdn.jsdelivr.net). Reading and writing files and making inputs still work.'),
+    };
+    function tell(what) {
+      const bad = what === 'failed';
+      stage.dataset.state = what; stage.setAttribute('role', bad ? 'group' : (stage.dataset.mwCanvas ? 'application' : 'img')); // 图里不能有按钮，载不到时它也不是图
+      msg.hidden = what === 'shown'; msg.dataset.bad = String(bad);
+      msg.replaceChildren(h('p', { text: NOTE[what] || '' }), ...(bad ? [btn(L('再试一次', 'Try again'), () => { ready = null; if (!stage.dataset.mwCanvas) stage.tabIndex = -1; stage.focus({ preventScroll: true }); tell('loading'); draw({ fit: true }); }, 'small')] : [])); // 按钮没了，焦点留在框上
+    }
+    tell('empty');
+    // 触屏：手指划过查看器时页面照常滚动，点一下才归它管，点到外面又还给页面（shared-widgets.js）。还没画出来时点那句说明不算
+    MW.tapToUse?.(stage, { frame: stage, hint: ['点一下，转动和缩放', 'Tap to turn and zoom'] });
+    msg.addEventListener('click', (e) => e.stopPropagation());
     const legend = h('div', { class: 'wb-legend' });
     const dark = () => { const t = document.documentElement.dataset.theme; return t === 'dark' || (t !== 'light' && matchMedia('(prefers-color-scheme: dark)').matches); };
     const bg = () => (S.style === 'pub' ? '#ffffff' : dark() ? '#10141c' : '#ffffff');
@@ -250,10 +259,7 @@
         ro?.observe(stage);
         new MutationObserver(() => { applyBg(); v.render(); }).observe(document.documentElement, { attributes: true, attributeFilter: ['data-theme'] });
         stage.dataset.ready = 'true';
-      }).catch(() => {
-        msg.hidden = false; msg.dataset.bad = 'true';
-        msg.textContent = L('3D 查看器载入失败（要联网访问 cdn.jsdelivr.net）。读写文件、生成输入这些功能照常能用。', 'The 3D viewer failed to load (needs access to cdn.jsdelivr.net). Reading and writing files and making inputs still work.');
-      });
+      }).catch(() => tell('failed'));
       return ready;
     }
     function applyBg() { if (!v) return; const pub = S.style === 'pub'; stage.dataset.pub = String(pub); v.setBackgroundColor(bg(), pub ? 1 : 0); }
@@ -315,6 +321,7 @@
       }
     }
     async function draw(o = {}) {
+      if (!v) { info.textContent = current() ? infoText() : ''; if (stage.dataset.state !== 'failed') tell(current() ? 'loading' : 'empty'); }
       await init();
       const fr = current();
       info.textContent = fr ? infoText() : '';
@@ -322,8 +329,8 @@
       v.removeAllModels();
       clearDeco();
       drawCell(fr?.cell || null);
-      if (!fr) { msg.hidden = false; v.render(); return; }
-      msg.hidden = true;
+      tell(fr ? 'shown' : 'empty');
+      if (!fr) { v.render(); return; }
       v.addModel(xyzOf(fr.atoms, S.name), 'xyz');
       applyStyle();
       v.setClickable({}, true, (atom, _v, ev) => onAtomClick(atom.index, ev));
@@ -897,20 +904,68 @@
   // ── 读入任何文件 ─────────────────────────────────────────────────────
   const fromBohr = (atoms) => atoms.map((a) => ({ el: a.el || WB.SYMBOLS[(a.Z || 1) - 1] || 'X', x: a.x * WB.BOHR, y: a.y * WB.BOHR, z: a.z * WB.BOHR }));
   // OpenChemLib（BSD-3）只在标 R/S 时载入（约 1.1 MB，和 smiles3d.js 同一个版本，浏览器会复用缓存）
-  let oclPromise = null;
-  const loadOCL = () => (oclPromise = oclPromise || import(`${window.MolAstriaSmiles3D?.BASE || 'https://cdn.jsdelivr.net/npm/openchemlib@9.25.1/dist/'}openchemlib.js`).catch(() => { oclPromise = null; throw new Error('load'); }));
-  async function smilesTo3D(smi, { conformers = 6, wide = false, onProgress } = {}) {
-    if (!window.MolAstriaSmiles3D) throw new Error('smiles:load');
+  const loadOCL = async () => window.MolAstriaCDN.module(`${window.MolAstriaSmiles3D.BASE}openchemlib.js`);
+  /** SMILES（或者平面图的 molfile）→ 三维结构。读不了时抛的错在 why 里带着 smiles3d.js 给的原因，errText() 会说清楚。 */
+  async function smilesTo3D(smi, { conformers = 6, wide = false, molfile, onProgress } = {}) {
+    const S3 = window.MolAstriaSmiles3D;
+    if (!S3) throw new Error('load');
+    const fail = (r) => Object.assign(new Error(`smiles:${r.error}`), { why: r });
     let r;
-    try { r = await window.MolAstriaSmiles3D.run(String(smi).trim(), { opts: { conformers, wide }, onProgress }); } catch (e) { throw new Error(`smiles:${/stopped/.test(e.message) ? 'stopped' : 'load'}`); }
-    if (!r || r.error) throw new Error(`smiles:${r ? r.error : 'load'}`);
+    try { r = await S3.run(String(smi).trim(), { opts: { conformers, wide, ...(molfile ? { molfile } : {}) }, onProgress }); } catch (e) { throw fail({ error: /stopped/.test(e.message) ? 'stopped' : 'load' }); }
+    if (r.error) throw fail(r);
     use('mmff');
     // 力场给的是 kcal/mol；帧里的能量一律存 Eh（构象归簇、能量曲线都按 Eh 算），ff 记下是哪个力场的能量
     return { ...r, frames: r.frames.map((f) => ({ ...f, energy: Number.isFinite(f.energy) ? f.energy / WB.HARTREE_KCAL : null, ff: Number.isFinite(f.energy) ? 'MMFF94s+' : undefined })) };
   }
+  const MOL_LABEL = L('名字、SMILES 或 CAS 号', 'Name, SMILES or CAS number');
+  /** 写分子的框，“结构”和“构象”两页各一个：名字（中英文）、CAS 号、分子式、SMILES 都行。读成了什么写在状态行里，拿不准的给几个按钮挑。
+      opts()：搭几个构象；built(r, m)：搭好了（r 是坐标，m 是哪个分子），返回接着要说的话。
+      返回 { input, el（进度条、状态、按钮）, go, stop, drop, say, offer, set }。 */
+  function moleculeBox({ opts = () => ({}), built }) {
+    const input = h('input', { type: 'text', class: 'mono', spellcheck: 'false', autocomplete: 'off', autocapitalize: 'off', 'aria-label': MOL_LABEL, placeholder: L('咖啡因、58-08-2 或 CCO', 'caffeine, 58-08-2 or CCO') });
+    const st = h('p', { class: 'wb-status', role: 'status' }), picks = h('div', { class: 'wb-row', hidden: true }), prog = progress();
+    let turn = 0, asking = null;
+    // 按钮按下去就收起来了：焦点挪到状态行上，键盘不会掉回页首（不放进输入框，手机会弹出键盘）
+    const offer = (list) => { if (picks.contains(document.activeElement)) { st.tabIndex = -1; st.focus({ preventScroll: true }); } picks.replaceChildren(...list); picks.hidden = !list.length; };
+    const say = (msg, kind) => { offer([]); status(st, msg, kind); }; // 换一句话时，上一句给的按钮也收起来
+    // 程序填进去的就是 SMILES：CO 是甲醇，不能当成一氧化碳再查一遍（画板填的也这样标，见 viewer/sketch.js）
+    const set = (smiles) => { input.value = input.dataset.smiles = smiles; };
+    /** how：{ as: 'smiles', pick: 挑中的分子, molfile: 平面图, name: 它的文件名, lead: 先说的一句 }。 */
+    async function go(text = input.value, { as, pick, molfile, name = '', lead = '' } = {}) {
+      const mine = ++turn, S3 = window.MolAstriaSmiles3D;
+      asking?.abort(); asking = new AbortController(); prog.done();
+      if (!S3) { say(errText('load'), 'bad'); return; }
+      const smiles = as === 'smiles' || String(text).trim() === input.dataset.smiles;
+      let m = pick || (molfile ? { by: 'mol', smiles: '', name } : await S3.read(text, { as: smiles ? 'smiles' : '', signal: asking.signal, onAsk: (who) => { if (mine === turn) say(L(`正在问 ${who}……`, `Asking ${who}…`)); } }));
+      if (mine !== turn) return;
+      if (m.error) {
+        const near = S3.picks(m);
+        say(sentences(lead, L(...S3.explain(m)), near.length && m.error !== 'several' && L('是不是想找：', 'Did you mean:')), 'bad');
+        offer(near.map((p) => btn(L(p.zh || p.name, p.name || p.zh), () => go(p.smiles, { pick: { ...p, by: 'name' } }), 'small')));
+        return;
+      }
+      say(L('正在搭三维结构（第一次要载入约 2.5 MB 的 OpenChemLib）……', 'Building 3D coordinates (the first time loads about 2.5 MB of OpenChemLib)…'));
+      try {
+        const r = await smilesTo3D(m.smiles, { ...opts(), molfile, onProgress: (k, n) => { if (mine === turn) prog.set(k, n); } });
+        if (mine !== turn) return;
+        prog.done();
+        m = { ...m, smiles: r.smiles };
+        const more = built(r, m), note = smilesNotes(r);
+        say(sentences(lead, L(...S3.found(m, formula(r.frames[0].atoms))), more, note.text), note.warn ? 'warn' : '');
+        if (m.alt) offer([btn(L(`改按 SMILES 读 ${m.typed}`, `Read ${m.typed} as SMILES instead`), () => go(m.typed, { as: 'smiles' }), 'small')]);
+      } catch (e) { if (mine === turn) { prog.done(); say(errText(e), 'bad'); } }
+    }
+    /** 正在查的、正在搭的不要了：这时又打开了文件或例子，不能过一会儿再被它换掉。 */
+    const drop = () => { turn++; asking?.abort(); window.MolAstriaSmiles3D?.stop(); prog.done(); };
+    const stop = () => { drop(); say(L('已停止。', 'Stopped.')); };
+    input.addEventListener('keydown', (e) => { if (e.key === 'Enter' && !e.isComposing) go(); }); // 输入法里选字也按回车
+    input.addEventListener('change', () => { if (input.value && input.value === input.dataset.smiles && input.value !== S.smiles) go(); }); // 画板填进来的：画完就搭，不用再按一次
+    return { input, el: [prog.el, st, picks], go, stop, drop, say, offer, set };
+  }
+  const PROGRAMS = { xtb: 'xTB', orca: 'ORCA', psi4: 'Psi4', gaussian: 'Gaussian', pyscf: 'PySCF', nwchem: 'NWChem', cp2k: 'CP2K', qchem: 'Q-Chem' };
   /** 读一个文件（或一段文字）。返回 { kind: 'structure' | 'molden' | 'cube', frames, meta, note }。 */
   async function readAny(text, name = '') {
-    const t = String(text || '');
+    const t = WB.plainText(text);
     if (/\[Molden Format\]|\[GTO\]/i.test(t)) {
       const w = F.parseMolden(t);
       return { kind: 'molden', frames: [{ atoms: fromBohr(w.atoms), cell: null, comment: 'molden' }], meta: { name: name.replace(/\.\w+$/, '') }, molden: t, wfn: w };
@@ -925,28 +980,26 @@
     const prog = Code && !/^\s*\d+\s*\n/.test(t) && !['cif', 'pdb', 'mol', 'cdxml', 'poscar'].includes(fmt) ? Code.detect(t) : '';
     if (prog) {
       const r = Code.parseOutput(t, prog);
-      if (!r.geoms.length) throw new Error('output:nogeom');
-      const E = r.steps.length === r.geoms.length ? r.steps : [];
-      return { kind: 'structure', frames: r.geoms.map((g, k) => ({ atoms: g, cell: null, energy: Number.isFinite(E[k]) ? E[k] : null, comment: `${prog} step ${k + 1}` })), meta: { name: name.replace(/\.\w+$/, ''), frame: r.geoms.length - 1 }, note: L(`从 ${prog} 输出里读出 ${r.geoms.length} 个结构（显示最后一个）。`, `Read ${r.geoms.length} geometries from the ${prog} output (showing the last).`), output: t, program: prog };
+      if (!r.geoms.length) throw new Error('file:output');
+      const E = r.steps.length === r.geoms.length ? r.steps : [], n = r.geoms.length, who = PROGRAMS[prog] || prog;
+      return { kind: 'structure', frames: r.geoms.map((g, k) => ({ atoms: g, cell: null, energy: Number.isFinite(E[k]) ? E[k] : null, comment: `${prog} step ${k + 1}` })), meta: { name: name.replace(/\.\w+$/, ''), frame: r.geoms.length - 1 }, note: n > 1 ? L(`从 ${who} 输出里读出 ${n} 个结构（显示最后一个）。`, `Read ${n} geometries from the ${who} output (showing the last).`) : L(`从 ${who} 输出里读出 1 个结构。`, `Read one geometry from the ${who} output.`), output: t, program: prog };
     }
     const r = WB.parseAny(t, name);
     if (r.format === 'cdxml') {
-      if (!r.molblock) throw new Error('cdxml:empty');
-      const RD = window.ChemLab?.loadRDKit ? await window.ChemLab.loadRDKit().catch(() => null) : null;
-      if (!RD) throw new Error('load');
-      const mol = RD.get_mol(r.molblock);
-      if (!mol) throw new Error('cdxml:empty');
-      const smi = mol.get_smiles(); mol.delete();
-      const g = await smilesTo3D(smi);
-      return { kind: 'structure', frames: [g.frames[0]], meta: { name: name.replace(/\.\w+$/, '') || 'cdxml', smiles: smi, charge: g.charge, mult: g.mult }, note: L(`CDXML 里读出 ${r.atoms} 个原子、${r.bonds} 根键，转成 SMILES ${smi} 再搭三维结构（ChemDraw 的二维坐标没有用）。`, `Read ${r.atoms} atoms and ${r.bonds} bonds from the CDXML, turned them into the SMILES ${smi} and built 3D coordinates (ChemDraw's 2D layout is not used).`) };
+      const g = await smilesTo3D('', { molfile: r.molblock });
+      return { kind: 'structure', frames: [g.frames[0]], meta: { name: name.replace(/\.\w+$/, '') || 'cdxml', smiles: g.smiles, charge: g.charge, mult: g.mult }, note: L(`CDXML 里读出 ${r.atoms} 个原子、${r.bonds} 根键，转成 SMILES ${g.smiles} 再搭三维结构（ChemDraw 的二维坐标没有用）。`, `Read ${r.atoms} atoms and ${r.bonds} bonds from the CDXML, turned them into the SMILES ${g.smiles} and built 3D coordinates (ChemDraw's 2D layout is not used).`) };
     }
-    const notes = [];
-    if (r.notes.includes('ragged')) notes.push(L('各帧的原子数不一样，有的功能只看当前帧。', 'The frames have different atom counts; some tools use only the current frame.'));
-    if (r.notes.includes('partial-occupancy')) notes.push(L('CIF 里有部分占据的位置，全部按占满写进来了。', 'The CIF has partially occupied sites; all of them were kept as full atoms.'));
-    if (r.notes.includes('flat')) notes.push(L('这是二维结构（z 全是 0）。要三维坐标请用 SMILES 生成。', 'This is a 2D structure (all z = 0). Use the SMILES route for 3D coordinates.'));
+    const notes = [], has = (k) => r.notes.includes(k);
+    if (has('ragged')) notes.push(L('各帧的原子数不一样，有的功能只看当前帧。', 'The frames have different atom counts; some tools use only the current frame.'));
+    if (has('partial-occupancy')) notes.push(L('CIF 里有部分占据的位置，全部按占满写进来了。', 'The CIF has partially occupied sites; all of them were kept as full atoms.'));
+    if (has('flat')) notes.push(L('这是平面图（z 全是 0），还没有三维坐标。', 'This is a flat drawing (all z = 0) with no 3D coordinates yet.'));
+    if (has('cut-frame')) notes.push(L('最后一帧没写完，没有读。', 'The last frame is incomplete and was left out.'));
+    if (has('trailing')) notes.push(L(`第 ${r.trailing} 行起不是坐标，没有读。`, `From line ${r.trailing} on the text is not coordinates and was not read.`));
+    if (has('dummies')) notes.push(L(`跳过了 ${r.dummies} 个不是原子的位点。`, `Skipped ${r.dummies} sites that are not atoms.`));
+    const warn = notes.length > 0;
     const fmtName = { xyz: 'XYZ', pdb: 'PDB', mol: 'MOL/SDF', cif: 'CIF', poscar: 'POSCAR', gjf: 'Gaussian', orca: 'ORCA' }[r.format] || r.format;
     notes.unshift(L(`读成 ${fmtName}：${r.frames.length} 帧，${r.frames[0].atoms.length} 个原子。`, `Read as ${fmtName}: ${r.frames.length} frame${r.frames.length > 1 ? 's' : ''}, ${r.frames[0].atoms.length} atoms.`));
-    return { kind: 'structure', frames: r.frames, meta: { name: name.replace(/\.\w+$/, ''), charge: r.charge, mult: r.mult }, note: notes.join(' '), energyUnit: r.energyUnit };
+    return { kind: 'structure', frames: r.frames, meta: { name: name.replace(/\.\w+$/, ''), charge: r.charge, mult: r.mult }, note: sentences(...notes), warn, molblock: r.frames.length === 1 ? r.frames[0].molblock : '', energyUnit: r.energyUnit };
   }
 
   // ── 例子 ─────────────────────────────────────────────────────────────
@@ -1015,30 +1068,50 @@ H 2.030342 1.005280 0.709193`) },
     ...registered,
     { id: 'project', n: 9, zh: '项目与引用', en: 'Project & citations', build: projectTab },
   ].sort((a, b) => a.n - b.n);
+  // 英文的全名太长，九个标签在 1280 px 里放不下：标签栏上用短名字，全名在 title 里
+  const SHORT = { crystal: 'Crystals', wfn: 'Orbitals & NCI', spec: 'Spectra', project: 'Project' };
   const tabBar = h('div', { class: 'wb-tabs', role: 'tablist', 'aria-label': L('工作台的功能', 'Workbench tools') });
+  // 放不下时（手机上）：哪边还有标签，哪边就有一个渐隐的箭头，点一下往那边滚。键盘用左右键换标签，所以箭头不进 Tab 键的顺序
+  const more = [-1, 1].map((d) => h('button', { type: 'button', class: 'wb-more', 'data-side': d < 0 ? 'left' : 'right', tabindex: '-1', 'aria-hidden': 'true', hidden: true, onclick: () => { tabBar.scrollLeft += d * tabBar.clientWidth * 0.7; } }, ico(d < 0 ? 'left' : 'right')));
+  const syncMore = () => {
+    const at = tabBar.scrollLeft, room = tabBar.scrollWidth - tabBar.clientWidth;
+    more[0].hidden = !(at > 6); more[1].hidden = !(room - at > 6);
+  };
   const panels = h('div', { class: 'wb-panels' });
   const ctx = {
     h, L, en, ico, btn, field, sel, numIn, check, card, pre, val, status, fmt, pct, download, copyText, fileBox, filesView, errText, safeName, csv,
-    WB, C, F, S, on, emit, current, setFrames, setFrame, edited, use, view, plot, levels, runJob, stopJobs, workerQueue, progress, readAny, smilesTo3D, electrons, xyzOf, formula, fromBohr,
+    WB, C, F, S, on, emit, current, setFrames, setFrame, edited, use, view, plot, levels, runJob, stopJobs, workerQueue, progress, readAny, smilesTo3D, smilesNotes, moleculeBox, MOL_LABEL, electrons, xyzOf, formula, fromBohr,
     show: (id) => show(id, true),
   };
   function show(id, push) {
     if (!TABS.some((t) => t.id === id)) id = 'build';
     for (const t of TABS) { t.tabEl.setAttribute('aria-selected', String(t.id === id)); t.tabEl.tabIndex = t.id === id ? 0 : -1; t.panel.hidden = t.id !== id; }
     document.body.dataset.tab = id;
-    const active = TABS.find(t => t.id === id).tabEl;
-    if (active.offsetLeft < tabBar.scrollLeft || active.offsetLeft + active.offsetWidth > tabBar.scrollLeft + tabBar.clientWidth)
-      tabBar.scrollLeft = active.offsetLeft - 10;
+    const { offsetLeft: left, offsetWidth: width } = TABS.find(t => t.id === id).tabEl;
+    if (left - 40 < tabBar.scrollLeft || left + width + 40 > tabBar.scrollLeft + tabBar.clientWidth)
+      tabBar.scrollLeft = left - (tabBar.clientWidth - width) / 2; // 放到中间，两边还有的标签都露一点
     if (push) { try { history.replaceState(null, '', `${location.pathname}${location.search}#${id}`); } catch { /* file:// */ } }
     savePrefs({ tab: id });
     emit('tab', id);
   }
+  // 每个标签做的事，站内哪一章讲它的道理
+  const READ = {
+    crystal: ['chemistry/structural/index.html#c-crystals', '晶体与晶格', 'Crystals and lattices'],
+    path: ['reaction/index.html#c-paths', '找到过渡态：NEB、爬坡像、二聚体和 IRC', 'Finding transition states: NEB, climbing image, dimer and IRC'],
+    conf: ['chemistry/organic/index.html#c-stereo', '立体化学与构象', 'Stereochemistry and conformation'],
+    wfn: ['chemistry/computational/index.html#c-hf', 'Hartree–Fock 和基组', 'Hartree–Fock and basis sets'],
+    spec: ['spectra/index.html', '谱图馆：每种谱怎么读', 'Spectra Hall: how to read each kind of spectrum'],
+  };
+  tabBar.append(more[0]);
   TABS.forEach((t, k) => {
-    t.tabEl = h('button', { type: 'button', role: 'tab', class: 'wb-tab', id: `wb-t-${t.id}`, 'aria-controls': `wb-p-${t.id}`, onclick: () => show(t.id, true) }, h('b', { text: String(k + 1) }), L(t.zh, t.en));
+    t.tabEl = h('button', { type: 'button', role: 'tab', class: 'wb-tab', id: `wb-t-${t.id}`, 'aria-controls': `wb-p-${t.id}`, title: en && SHORT[t.id] ? t.en : null, onclick: () => show(t.id, true) }, h('b', { text: String(k + 1) }), L(t.zh, SHORT[t.id] || t.en));
     t.panel = h('div', { role: 'tabpanel', id: `wb-p-${t.id}`, 'aria-labelledby': `wb-t-${t.id}`, hidden: true });
     tabBar.append(t.tabEl);
     panels.append(t.panel);
   });
+  tabBar.append(more[1]);
+  tabBar.addEventListener('scroll', syncMore, { passive: true });
+  if (window.ResizeObserver) new ResizeObserver(syncMore).observe(tabBar);
   tabBar.addEventListener('keydown', (e) => {
     if (e.key !== 'ArrowRight' && e.key !== 'ArrowLeft') return;
     const i = TABS.findIndex((t) => t.tabEl === document.activeElement);
@@ -1052,11 +1125,14 @@ H 2.030342 1.005280 0.709193`) },
   styleSel.addEventListener('change', () => { S.style = styleSel.value; savePrefs({ style: S.style }); view.restyle(); });
   const labelBtn = btn(L('原子编号', 'Atom labels'), () => { S.labels = !S.labels; labelBtn.setAttribute('aria-pressed', String(S.labels)); savePrefs({ labels: S.labels }); view.decorate(); }, 'small', { 'aria-pressed': String(S.labels) });
   const MODES = [['rotate', L('旋转', 'Rotate')], ['measure', L('测量', 'Measure')], ['freeze', L('冻结', 'Freeze')], ['fragment', L('选片段', 'Pick fragment')]];
+  const touch = matchMedia('(pointer: coarse)').matches; // 手机上没有滚轮、右键和 Shift，说明换一种写法
   const HINT = {
-    rotate: L('拖动旋转，滚轮缩放，右键平移；也可聚焦画布后用方向键旋转、Shift+方向键平移、+/- 缩放、Home 复位，或点上方视角按钮。点一个原子看坐标。', 'Drag to rotate, scroll to zoom, right-drag to pan; or focus the stage to use Arrow keys (rotate), Shift+Arrow (pan), +/- (zoom), Home (reset), or the view buttons above. Click an atom for its coordinates.'),
+    rotate: touch ? L('先点一下查看器：一根手指转，两根手指缩放，三根手指平移，或点上方视角按钮。点一个原子看坐标。', 'Tap the viewer first: one finger turns it, two fingers zoom, three pan, or use the view buttons above. Tap an atom for its coordinates.')
+      : L('拖动旋转，滚轮缩放，右键平移；也可聚焦画布后用方向键旋转、Shift+方向键平移、+/- 缩放、Home 复位，或点上方视角按钮。点一个原子看坐标。', 'Drag to rotate, scroll to zoom, right-drag to pan; or focus the stage to use Arrow keys (rotate), Shift+Arrow (pan), +/- (zoom), Home (reset), or the view buttons above. Click an atom for its coordinates.'),
     measure: L('依次点 2、3、4 个原子量距离、键角、二面角；再点一次取消。量好了按“记下”，反应路径页能把它用作约束或扫描坐标。', 'Click 2, 3 or 4 atoms for a distance, angle or dihedral; click again to deselect. “Keep” stores it for the reaction-path tab (constraints, scans).'),
     freeze: L('点原子冻结或解冻（蓝色）。导出 Gaussian、POSCAR 和写路径输入时会带上。', 'Click atoms to freeze or unfreeze them (blue). Gaussian and POSCAR exports and the path inputs use them.'),
-    fragment: L('点一个原子选中它所在的整个分子（绿色），按住 Shift 只选这一个原子。Hirshfeld 面和 IGM 用它分里外。', 'Click an atom to select its whole molecule (green); hold Shift to toggle just that atom. The Hirshfeld surface and IGM use this to split inside and outside.'),
+    fragment: sentences(touch ? L('点一个原子选中它所在的整个分子（绿色）。', 'Tap an atom to select its whole molecule (green).') : L('点一个原子选中它所在的整个分子（绿色），按住 Shift 只选这一个原子。', 'Click an atom to select its whole molecule (green); hold Shift to toggle just that atom.'),
+      L('Hirshfeld 面和 IGM 用它分里外。', 'The Hirshfeld surface and IGM use this to split inside and outside.')),
   };
   const modeHint = h('p', { class: 'wb-modehint', text: HINT[S.mode] });
   const seg = h('div', { class: 'wb-seg', role: 'group', 'aria-label': L('点原子做什么', 'What a click does') }, MODES.map(([k, t]) => h('button', { type: 'button', 'data-mode': k, 'aria-pressed': String(S.mode === k), text: t, onclick: () => setMode(k) })));
@@ -1145,57 +1221,60 @@ H 2.030342 1.005280 0.709193`) },
     h('header', { class: 'wb-mast' },
       h('p', { class: 'wb-eyebrow', text: 'MOLASTRIA · WORKBENCH' }),
       h('h1', {}, L('计算工作台', 'Computational Workbench'), en ? null : h('span', { lang: 'en', text: 'Computational Workbench' })),
-      h('p', { class: 'wb-lead', text: L('一个放在浏览器里的计算化学工作台：读写九种结构格式、搭晶体和表面；量键长键角、冻结原子、标 R/S 和 E/Z，写扫描、过渡态、IRC 和 NEB 的输入，读回结果画能量曲线；生成构象并按 RMSD 归簇、算 Boltzmann 布居；从 Molden 画分子轨道和电子密度，做 Hirshfeld 面、指纹图和 IGM / IGMH / IRI 弱相互作用图；读红外、拉曼、紫外光谱和优化收敛；一次给很多结构写好输入和集群作业脚本。结构编辑和文件分析在本机完成。计算材料实验室仅在你提交任务时发送当前晶胞。',
-        'A computational chemistry workbench in the browser: read and write nine structure formats and build crystals and surfaces; measure, freeze atoms, label R/S and E/Z, and write scan, transition-state, IRC and NEB inputs, then read the results back as energy profiles; generate conformers, cluster them by RMSD and get Boltzmann populations; draw orbitals and densities from a Molden file, Hirshfeld surfaces with fingerprint plots and IGM / IGMH / IRI weak-interaction maps; read IR, Raman and UV spectra and optimisation convergence; and write inputs and cluster job scripts for many structures at once. Editing and file analysis stay on this device. Materials Lab sends the current cell only when you submit a job.') }),
-      h('p', { class: 'wb-credit' }, L('功能清单参照 ', 'The feature list follows '), h('a', { href: 'https://github.com/Ahey1/Ester-Studio', target: '_blank', rel: 'noopener', text: 'Ester Studio' }),
-        L('（张子轩的 Windows 桌面程序）。这里的代码是 MolAstria 按公开的文件格式和文献自己写的，不是 Ester Studio 本身，也没有用它的代码；怎样引用两者见“项目与引用”。', ' (a Windows desktop program by Zixuan Zhang). The code here is MolAstria’s own, written from public file formats and papers; it is not Ester Studio and uses none of its code. How to cite both is under “Project & citations”.'))),
+      h('p', { class: 'wb-lead', text: L('读写结构，搭晶体和表面，看轨道、弱相互作用和光谱，写输入和作业脚本。先在下面写一个分子，或者打开一个文件。', 'Read and build structures, look at orbitals, weak interactions and spectra, and write inputs and job scripts. Start below with a molecule or a file.') }),
+      h('details', { class: 'wb-about' }, h('summary', {}, L('全部功能', 'Everything it can do'), ' ', h('i', { class: 'ico-ext ico-down', 'aria-hidden': 'true' })),
+        h('p', { class: 'wb-p', text: L('一个放在浏览器里的计算化学工作台：读写九种结构格式、搭晶体和表面；量键长键角、冻结原子、标 R/S 和 E/Z，写扫描、过渡态、IRC 和 NEB 的输入，读回结果画能量曲线；生成构象并按 RMSD 归簇、算 Boltzmann 布居；从 Molden 画分子轨道和电子密度，做 Hirshfeld 面、指纹图和 IGM / IGMH / IRI 弱相互作用图；读红外、拉曼、紫外光谱和优化收敛；一次给很多结构写好输入和集群作业脚本。结构编辑和文件分析在本机完成。计算材料实验室仅在你提交任务时发送当前晶胞。',
+        'A computational chemistry workbench in the browser: read and write nine structure formats and build crystals and surfaces; measure, freeze atoms, label R/S and E/Z, and write scan, transition-state, IRC and NEB inputs, then read the results back as energy profiles; generate conformers, cluster them by RMSD and get Boltzmann populations; draw orbitals and densities from a Molden file, Hirshfeld surfaces with fingerprint plots and IGM / IGMH / IRI weak-interaction maps; read IR, Raman and UV spectra and optimisation convergence; and write inputs and cluster job scripts for many structures at once. Editing and file analysis stay on this device. Materials Lab sends the current cell only when you submit a job.') }))),
     h('header', { class: 'mat-mast' }, h('h1', { text: L('计算材料实验室', 'Computational Materials Lab') }),
       h('span', { text: L('周期性晶体 · 能量、力与应力', 'Periodic crystals · Energy, forces and stress') })),
     tabBar,
-    h('div', { class: 'wb-layout' }, panels, side));
+    h('div', { class: 'wb-layout' }, panels, side),
+    h('p', { class: 'wb-credit' }, L('功能清单参照 ', 'The feature list follows '), h('a', { href: 'https://github.com/Ahey1/Ester-Studio', target: '_blank', rel: 'noopener', text: 'Ester Studio' }),
+        L('（张子轩的 Windows 桌面程序）。这里的代码是 MolAstria 按公开的文件格式和文献自己写的，不是 Ester Studio 本身，也没有用它的代码；怎样引用两者见“项目与引用”。', ' (a Windows desktop program by Zixuan Zhang). The code here is MolAstria’s own, written from public file formats and papers; it is not Ester Studio and uses none of its code. How to cite both is on the “Project” tab.')));
 
   // ── 标签 1：结构 ─────────────────────────────────────────────────────
   function buildTab(cx, panel) {
-    const smiIn = h('input', { type: 'text', class: 'mono', spellcheck: 'false', autocomplete: 'off', placeholder: 'CC(=O)Oc1ccccc1C(=O)O', 'aria-label': 'SMILES', value: S.smiles || '' });
-    const st = h('p', { class: 'wb-status', role: 'status' });
-    const prog = progress();
-    const goSmiles = async () => {
-      const smi = smiIn.value.trim();
-      if (!smi) { status(st, smilesErr('empty'), 'bad'); return; }
-      status(st, L('正在搭三维结构（第一次要载入约 2.5 MB 的 OpenChemLib）……', 'Building 3D coordinates (the first time loads about 2.5 MB of OpenChemLib)…'));
-      try {
-        const r = await smilesTo3D(smi, { conformers: 6, onProgress: (k, n) => prog.set(k, n) });
-        prog.done();
-        setFrames([r.frames[0]], { name: safeName(smi.replace(/[^\w]+/g, '').slice(0, 16) || 'smiles'), smiles: smi, charge: r.charge, mult: r.mult, source: 'smiles' });
-        status(st, L(`搭好了（MMFF94s+ 优化，取 ${r.frames.length} 个构象里能量最低的一个）。电荷 ${r.charge}、多重度 ${r.mult} 按 SMILES 填好了。`, `Done (MMFF94s+ optimised, lowest of ${r.frames.length} conformers). Charge ${r.charge} and multiplicity ${r.mult} were set from the SMILES.`));
-      } catch (e) { prog.done(); status(st, errText(e), 'bad'); }
-    };
-    smiIn.addEventListener('keydown', (e) => { if (e.key === 'Enter') goSmiles(); });
+    const box = moleculeBox({
+      opts: () => ({ conformers: 6 }),
+      built(r, m) {
+        setFrames([r.frames[0]], { name: safeName(m.name || m.smiles.replace(/[^\w]+/g, '').slice(0, 16) || 'smiles'), smiles: m.smiles, charge: r.charge, mult: r.mult, source: 'smiles' });
+        return sentences(Number.isFinite(r.frames[0].energy) ? L(`搭好了（MMFF94s+ 优化，取 ${r.frames.length} 个构象里能量最低的一个）。`, `Done (MMFF94s+ optimised, lowest of ${r.frames.length} conformer${r.frames.length > 1 ? 's' : ''}).`) : L('搭好了，坐标没有优化。', 'Built, not optimised.'),
+          L(`电荷 ${r.charge}、多重度 ${r.mult} 按 SMILES 填好了。`, `Charge ${r.charge} and multiplicity ${r.mult} were set from the SMILES.`));
+      },
+    });
+    const { say } = box;
+    on('build-smiles', (smi) => { box.set(smi); box.go(smi, { as: 'smiles' }); });
+    on('build-note', say);
     const exSel = sel([['', L('选一个例子……', 'Pick an example…')], ...Object.entries(EXAMPLES).map(([k, e]) => [k, L(e.zh, e.en)])], '', { 'aria-label': L('例子', 'Examples') });
-    exSel.addEventListener('change', () => { if (exSel.value) { loadExample(exSel.value); status(st, L(`载入了例子：${L(EXAMPLES[exSel.value].zh, EXAMPLES[exSel.value].en)}。`, `Loaded the example: ${EXAMPLES[exSel.value].en}.`)); exSel.value = ''; } });
+    exSel.addEventListener('change', () => { if (exSel.value) { box.drop(); loadExample(exSel.value); say(L(`载入了例子：${L(EXAMPLES[exSel.value].zh, EXAMPLES[exSel.value].en)}。`, `Loaded the example: ${EXAMPLES[exSel.value].en}.`)); exSel.value = ''; } });
     const onText = async (text, name, why) => {
-      if (text == null) { status(st, why === 'big' ? L(`${name} 太大了（超过 80 MB）。`, `${name} is too large (over 80 MB).`) : L(`${name} 读不出来。`, `${name} could not be read.`), 'bad'); return; }
-      status(st, L('正在读……', 'Reading…'));
+      if (text == null) { say(why === 'big' ? L(`${name} 太大了（超过 80 MB）。`, `${name} is too large (over 80 MB).`) : L(`${name} 读不出来。`, `${name} could not be read.`), 'bad'); return; }
+      box.drop(); say(L('正在读……', 'Reading…'));
       try {
         const r = await readAny(text, name);
-        setFrames(r.frames, { ...r.meta, source: name || 'paste' });
-        if (r.kind === 'molden') { emit('molden', r.molden, name, r.wfn); status(st, L(`读入 Molden：${r.wfn.atoms.length} 个原子、${r.wfn.nbf} 个基函数、${r.wfn.mos.length} 个轨道。轨道和密度在“波函数与表面”页。`, `Read the Molden file: ${r.wfn.atoms.length} atoms, ${r.wfn.nbf} basis functions, ${r.wfn.mos.length} orbitals. Orbitals and densities are on the “Wavefunctions & surfaces” tab.`)); return; }
-        if (r.kind === 'cube') { emit('cube', r.cube, name, r.parsed); status(st, L(`读入 cube：${r.parsed.n.join(' × ')} 个格点。等值面画在右边，调法在“波函数与表面”页。`, `Read the cube: ${r.parsed.n.join(' × ')} points. The isosurface is drawn on the right; adjust it on the “Wavefunctions & surfaces” tab.`)); return; }
+        // 文件里没写电荷和多重度的，从 0 和 1 开始，不沿用上一个分子的
+        setFrames(r.frames, { ...r.meta, charge: r.meta.charge ?? 0, mult: r.meta.mult ?? 1, source: name || 'paste' });
+        if (r.kind === 'molden') { emit('molden', r.molden, name, r.wfn); say(L(`读入 Molden：${r.wfn.atoms.length} 个原子、${r.wfn.nbf} 个基函数、${r.wfn.mos.length} 个轨道。轨道和密度在“波函数与表面”页。`, `Read the Molden file: ${r.wfn.atoms.length} atoms, ${r.wfn.nbf} basis functions, ${r.wfn.mos.length} orbitals. Orbitals and densities are on the “Orbitals & NCI” tab.`)); return; }
+        if (r.kind === 'cube') { emit('cube', r.cube, name, r.parsed); say(L(`读入 cube：${r.parsed.n.join(' × ')} 个格点。等值面画在右边，调法在“波函数与表面”页。`, `Read the cube: ${r.parsed.n.join(' × ')} points. The isosurface is drawn on the right; adjust it on the “Orbitals & NCI” tab.`)); return; }
         if (r.output) emit('output', r.output, name, r.program);
-        status(st, r.note || L('读好了。', 'Done.'), r.note && /二维|2D|不一样|different/.test(r.note) ? 'warn' : '');
+        say(r.note || L('读好了。', 'Done.'), r.warn ? 'warn' : '');
+        if (r.molblock) box.offer([btn(L('搭成三维结构', 'Build in 3D'), () => box.go('', { molfile: r.molblock, name: r.meta.name }), 'small primary')]);
       } catch (e) {
-        status(st, /output:nogeom/.test(e.message) ? L('认出是程序输出，但里面没有结构。', 'This looks like a program output but holds no geometry.') : errText(e), 'bad');
+        // 文件里是 SMILES（.smi、.txt）：直接搭
+        if (e.message === 'file:smiles') box.go(e.smiles, { pick: { by: 'smiles', smiles: e.smiles, name: e.name }, lead: e.count > 1 ? L(`文件里有 ${e.count} 个 SMILES，搭了第一个。`, `The file lists ${e.count} SMILES; this is the first.`) : '' });
+        else say(errText(e), 'bad');
       }
     };
     panel.append(card(L('读入结构', 'Load a structure'),
-      h('div', { class: 'wb-row' }, field('SMILES', smiIn, 'grow'), btn(L('生成 3D', 'Build 3D'), goSmiles, 'primary')),
+      h('div', { class: 'wb-row' }, field(MOL_LABEL, box.input, 'grow'), btn(L('生成 3D', 'Build 3D'), () => box.go(), 'primary')),
+      ...box.el, // 状态紧跟在按钮下面：以前在文件框下面，点了“生成 3D”像没反应
+      h('p', { class: 'wb-p', text: L('站内名单里没有的名字和 CAS 号，由你的浏览器直接去 PubChem 和 Wikidata 查，不经过本站服务器。', 'Names and CAS numbers that are not in the built-in list are looked up by your browser directly in PubChem and Wikidata, not through our server.') }),
       h('div', { class: 'wb-row' }, field(L('例子', 'Examples'), exSel, 'grow')),
-      h('div', { style: 'margin-top:10px' }, fileBox({ accept: '.xyz,.extxyz,.trj,.pdb,.ent,.mol,.sdf,.cif,.vasp,.gjf,.com,.inp,.cdxml,.cube,.cub,.molden,.log,.out,.txt,POSCAR,CONTCAR', onText, multiple: false,
+      h('div', { style: 'margin-top:10px' }, fileBox({ accept: '.xyz,.extxyz,.trj,.pdb,.ent,.mol,.sdf,.cif,.vasp,.gjf,.com,.inp,.cdxml,.cube,.cub,.molden,.log,.out,.txt,.smi,POSCAR,CONTCAR', onText, multiple: false,
         hint: L('XYZ（含多帧和 extxyz）、PDB、MOL / SDF、CIF、POSCAR / CONTCAR、Gaussian（.gjf）、ORCA（.inp）、ChemDraw（.cdxml）、cube、Molden，或者 Gaussian / ORCA / xTB 等程序的输出（读出每一步的结构）。',
-          'XYZ (multi-frame and extxyz too), PDB, MOL / SDF, CIF, POSCAR / CONTCAR, Gaussian (.gjf), ORCA (.inp), ChemDraw (.cdxml), cube, Molden, or a Gaussian / ORCA / xTB … output (every step’s geometry).') })),
-      prog.el, st));
-    if (window.MolAstriaSketch) { const b = window.MolAstriaSketch.attach(smiIn, L('画结构', 'Draw')); if (b) b.classList.add('wb-btn', 'small'); }
-    on('frames', () => { smiIn.value = S.smiles; });
+          'XYZ (multi-frame and extxyz too), PDB, MOL / SDF, CIF, POSCAR / CONTCAR, Gaussian (.gjf), ORCA (.inp), ChemDraw (.cdxml), cube, Molden, or a Gaussian / ORCA / xTB … output (every step’s geometry).') }))));
+    if (window.MolAstriaSketch) { const b = window.MolAstriaSketch.attach(box.input, L('画结构', 'Draw')); if (b) b.classList.add('wb-btn', 'small'); }
+    on('frames', () => box.set(S.smiles));
 
     // 当前结构
     const kv = h('div', { class: 'wb-kv' });
@@ -1330,7 +1409,7 @@ H 2.030342 1.005280 0.709193`) },
         text = WB.write(f, S.frames, { frame: S.frame, all: allBox.checked, title: S.name, name: S.name, charge: S.charge, mult: S.mult });
         fname = `${S.name}${allBox.checked && ['xyz', 'pdb', 'sdf'].includes(f) && S.frames.length > 1 ? '_all' : ''}.${WB.EXT[f]}`;
         out.textContent = text.length > 60000 ? text.slice(0, 60000) + '\n…' : text;
-        status(exSt, f === 'gjf' || f === 'orca' ? L('这里只写结构和一行默认的方法。要完整设置方法、基组和任务，用开源代码台或“批量与作业”页。', 'Only the geometry and a default method line are written. For full method, basis and task settings use the Code Desk or the “Batch & jobs” tab.') : '');
+        status(exSt, f === 'gjf' || f === 'orca' ? L('这里只写结构和一行默认的方法。要完整设置方法、基组和任务，用开源代码台或“批量作业”页。', 'Only the geometry and a default method line are written. For full method, basis and task settings use the Code Desk or the “Batch jobs” tab.') : '');
       } catch (e) { text = ''; out.textContent = ''; status(exSt, errText(e), 'bad'); }
     }
     fmtSel.addEventListener('change', () => { savePrefs({ fmt: fmtSel.value }); renderExport(); });
@@ -1341,10 +1420,21 @@ H 2.030342 1.005280 0.709193`) },
       h('div', { class: 'wb-row' }, btn(L('下载', 'Download'), () => text && download(fname, text), 'primary'), cpBtn,
         btn(h('span', {}, L('送进开源代码台写输入 ', 'Send to the Code Desk '), ico('right')), () => {
           const fr = current(); if (!fr) return;
-          try { localStorage.setItem('molastria-code-import', JSON.stringify({ xyz: WB.write('xyz', S.frames, { frame: S.frame }), charge: S.charge, mult: S.mult, name: S.name, from: 'workbench' })); } catch { /* 存不下就只跳过去 */ }
+          try { localStorage.setItem('molastria-code-import', JSON.stringify({ xyz: WB.write('xyz', S.frames, { frame: S.frame }), charge: S.charge, mult: S.mult, name: S.name, from: 'workbench', at: Date.now() })); } catch { /* 存不下就只跳过去 */ }
           location.href = '../code/#input';
-        })),
+        }),
+        btn(h('span', {}, L('在线计算 ', 'Compute online '), ico('right')), computeOnline)),
       exSt, out));
+    /** 把当前这一帧送到模型接口（不用装程序）。晶体去这一页自己的计算材料实验室。 */
+    function computeOnline() {
+      const fr = current();
+      if (!fr) { status(exSt, L('先载入一个结构。', 'Load a structure first.'), 'bad'); return; }
+      if (fr.cell) { show('materials', true); return; }
+      if (fr.atoms.length > ONLINE_MAX) { status(exSt, L(`在线计算一次最多 ${ONLINE_MAX} 个原子，这个结构有 ${fr.atoms.length} 个。用查看器里的“选片段”只留下要算的部分，或者送进开源代码台写输入，在自己的电脑上算。`, `Online jobs take up to ${ONLINE_MAX} atoms and this structure has ${fr.atoms.length}. Keep only the part you need with “Pick fragment” in the viewer, or send it to the Code Desk and run it on your own computer.`), 'bad'); return; }
+      const item = { xyz: WB.write('xyz', S.frames, { frame: S.frame }), charge: S.charge, mult: S.mult, name: S.name, ...(S.smiles ? { smiles: S.smiles } : {}), from: 'workbench', at: Date.now() };
+      try { localStorage.setItem('molastria-models-import', JSON.stringify(item)); } catch { status(exSt, L('浏览器存储不可用，送不过去。先下载 XYZ，再到模型接口里粘贴。', 'Browser storage is unavailable, so the structure cannot be handed over. Download the XYZ and paste it into the Model API.'), 'bad'); return; }
+      location.href = '../models/index.html#charged';
+    }
   }
 
   // ── 标签 2：晶体与表面 ───────────────────────────────────────────────
@@ -1520,24 +1610,50 @@ H 2.030342 1.005280 0.709193`) },
         h('li', { text: L('不做分子动力学或元动力学采样（批量作业页写的 CREST 输入可以拿到集群上跑）。R/S 和 E/Z 的键级是从键长推的，金属配合物和推不出键级的结构不标。', 'No molecular dynamics or metadynamics sampling (run the CREST input from the batch tab on a cluster). R/S and E/Z labels rely on bond orders inferred from bond lengths, so metal complexes and structures whose bond orders cannot be inferred are not labelled.') }))));
   }
 
+  // ── 别的页面送来的结构 ───────────────────────────────────────────────
+  // molastria-workbench-import = { xyz（可以多帧）, charge, mult, name, smiles?, job?, from, at }：读一次就删，过了十分钟不算
+  const SENDER = { models: ['模型接口', 'the Model API'], code: ['开源代码台', 'the Code Desk'], molecule: ['“从一个分子开始”', '“Start with a molecule”'], qchem: ['量子化学计算器', 'the quantum chemistry calculator'] };
+  function takeImport() {
+    let d = null;
+    try { d = JSON.parse(localStorage.getItem('molastria-workbench-import') || 'null'); } catch { /* 写坏了 */ }
+    try { localStorage.removeItem('molastria-workbench-import'); } catch { /* 隐私模式 */ }
+    const age = Date.now() - d?.at;
+    return typeof d?.xyz === 'string' && d.xyz.length <= 2e6 && age < 600e3 && age > -60e3 ? d : null;
+  }
+  function receive(d) {
+    const from = L(...(Object.hasOwn(SENDER, d.from) ? SENDER[d.from] : ['别的页面', 'another page']));
+    try {
+      const { frames } = WB.parseAny(d.xyz, 'import.xyz');
+      setFrames(frames, { name: typeof d.name === 'string' ? d.name : '', charge: Number.isInteger(d.charge) ? d.charge : 0, mult: Number.isInteger(d.mult) && d.mult > 0 ? d.mult : 1, smiles: typeof d.smiles === 'string' ? d.smiles.trim().slice(0, 400) : '', source: 'import' });
+      emit('build-note', L(`这个结构来自${from}。电荷和多重度照那边填好了。`, `This structure came from ${from}. The charge and multiplicity are as set there.`));
+      return true;
+    } catch (e) {
+      emit('build-note', L(`${from}送来的结构读不了：${errText(e)}`, `The structure from ${from} could not be read: ${errText(e)}`), 'bad');
+      return false;
+    }
+  }
+
   // ── 画出全部标签 ─────────────────────────────────────────────────────
   for (const t of TABS) {
     try { t.build(ctx, t.panel); } catch (e) { console.error(e); const errEl = h('p', { class: 'wb-status' }); t.panel.append(card('', errEl)); status(errEl, errText(e), 'bad'); }
+    const r = READ[t.id];
+    if (r) t.panel.append(h('p', { class: 'wb-p wb-read' }, L('讲这些的一章：', 'The chapter behind this: '), h('a', { href: `../${r[0]}`, text: L(r[1], r[2]) })));
   }
   window.addEventListener('hashchange', () => {
     const id = location.hash.slice(1);
     if (TABS.some(t => t.id === id)) show(id, false);
   });
   const hash = location.hash.replace(/^#/, '');
-  show(TABS.some((t) => t.id === hash) ? hash : prefs.tab || 'build', false);
-
-  // 开始时的结构：地址里的 ?smiles=，否则上次的，否则阿司匹林
   const q = new URLSearchParams(location.search);
-  const qs = (q.get('smiles') || '').trim().slice(0, 400);
-  if (qs) {
-    loadExample('aspirin');
-    smilesTo3D(qs).then((r) => setFrames([r.frames[0]], { name: 'smiles', smiles: qs, charge: r.charge, mult: r.mult, source: 'url' })).catch(() => { /* 留着阿司匹林 */ });
-  } else if (prefs.last) {
+  const qs = (q.get('smiles') || '').trim().slice(0, 400), sent = takeImport();
+  // 带着分子来的先看“结构”页：说明和出错都写在那里
+  show(TABS.some((t) => t.id === hash) ? hash : qs || sent ? 'build' : prefs.tab || 'build', false);
+
+  // 开始时的结构：地址里的 ?smiles=，否则别的页面送来的，否则上次的，否则阿司匹林
+  // 地址带了分子就搭那一个，进度和出错写在“结构”标签的状态行里（以前先放阿司匹林，搭不出来时就一直是阿司匹林，看的人以为那就是自己的分子）
+  if (qs) emit('build-smiles', qs);
+  else if (sent && receive(sent)) { /* 已经放好了 */ }
+  else if (prefs.last) {
     try { restoreProject(prefs.last, 'restore'); } catch { loadExample('aspirin'); }
   } else if (hash === 'materials' && !prefs.cleared) {
     setFrames([WB.crystal('si')], { name: 'si', charge: 0, mult: 1, source: 'preset' });

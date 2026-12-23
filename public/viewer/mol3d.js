@@ -1,6 +1,6 @@
 /* 3D 分子查看器：给任何页面一个能转、能缩放的分子或蛋白结构。
-   画图用 3Dmol.js（BSD-3-Clause，https://github.com/3dmol/3Dmol.js），第一次用到时才从 jsDelivr 载入，
-   和实验室载入 RDKit.js 的做法一样；本文件只管外面的工具条、多帧切换和主题。
+   画图用 3Dmol.js（BSD-3-Clause，https://github.com/3dmol/3Dmol.js），第一次用到时才从 jsDelivr 载入
+   （限时和备用站见 cdn-load.js）；本文件只管外面的工具条、多帧切换和主题。
    用法：MolAstriaMol3D.mount(el, { xyz }) / { pdb } / { sdf } / { pdbId: '3ENI' }，可选 style、label、
    highlight（[{ sel: { resn: 'FAD' }, color: 'orange' }]）、spin。返回 { viewer, setFrame, destroy } 的 Promise。
    window.MolAstriaMol3D；在 node 里 module.exports 只导出纯函数（tools/mol3d-test.mjs 测）。 */
@@ -62,19 +62,10 @@
   if (typeof module === 'object' && module.exports) { module.exports = pure; return; }
 
   // ── 浏览器 ──────────────────────────────────────────────────────────────
-  let loading = null;
   /** 载入 3Dmol.js（只载一次）。 */
-  function load() {
-    if (root.$3Dmol) return Promise.resolve(root.$3Dmol);
-    if (loading) return loading;
-    loading = new Promise((resolve, reject) => {
-      const s = document.createElement('script');
-      s.src = SRC; s.async = true; s.crossOrigin = 'anonymous';
-      s.onload = () => (root.$3Dmol ? resolve(root.$3Dmol) : reject(new Error('3Dmol.js 载入后不可用')));
-      s.onerror = () => { loading = null; reject(new Error('3Dmol.js 载入失败（需要联网访问 cdn.jsdelivr.net）')); };
-      document.head.append(s);
-    });
-    return loading;
+  async function load() {
+    if (root.$3Dmol) return root.$3Dmol;
+    try { return await root.MolAstriaCDN.script(SRC, { ready: () => root.$3Dmol }); } catch { throw new Error('3Dmol.js 载入失败（需要联网访问 cdn.jsdelivr.net）'); }
   }
   const dark = () => {
     const t = document.documentElement.dataset.theme;
@@ -100,7 +91,22 @@
       + '<span class="m3-frames" hidden><input type="range" min="1" value="1" aria-label="帧"><span class="m3-fnum"></span></span><span class="m3-info muted"></span></div>';
     const stage = el.querySelector('.m3-stage'), state = el.querySelector('.m3-state'), info = el.querySelector('.m3-info');
     let $3D;
-    try { $3D = await load(); } catch (e) { state.textContent = e.message; state.dataset.bad = 'true'; throw e; }
+    try { $3D = await load(); } catch (e) {
+      state.textContent = e.message; state.dataset.bad = 'true';
+      stage.setAttribute('role', 'group'); // 图里不能有按钮，载不到时它也不是图
+      el.querySelector('.m3-bar').remove(); // 没有画面，下面这排按钮都不起作用
+      const again = document.createElement('button');
+      again.type = 'button'; again.className = 'text-button'; again.setAttribute('translate', 'no');
+      again.textContent = document.documentElement.lang === 'en' ? 'Try again' : '再试一次';
+      again.addEventListener('click', () => {
+        mount(el, opts).catch(() => { /* 还是不行，框里照样写着原因 */ });
+        const box = el.querySelector('.m3-stage'); // 按钮跟着旧的框没了，焦点留在新的框上
+        box.tabIndex = -1; box.focus({ preventScroll: true });
+      });
+      state.style.cssText = 'align-content:center;gap:8px';
+      state.append(again);
+      throw e;
+    }
 
     let data = '', format = 'xyz', frames = 0;
     if (opts.xyz) {
@@ -141,6 +147,7 @@
     paint();
     viewer.zoomTo();
     viewer.render();
+    root.MolAstriaWidgets?.tapToUse?.(stage, { frame: stage, hint: ['点一下，转动和缩放', 'Tap to turn and zoom'] });
 
     const ROT_STEP = 15, PAN_STEP = 24, ZOOM_STEP = 1.2;
     const camState = { yaw: 0, pitch: 0, panX: 0, panY: 0, zoom: 100 };

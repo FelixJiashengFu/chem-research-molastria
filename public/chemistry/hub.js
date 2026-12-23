@@ -15,6 +15,7 @@
   const soon = new Set(S.soon || []), open = SUB.filter((s) => !soon.has(s.id)).length;
   const later = SUB.filter((s) => soon.has(s.id)).map(name).join(L('、', ', '));
   let rec = {};
+  window.MOLASTRIA_START_CORE?.loadRead(); // 别的设备读过的章（云同步带来的）先拆回来
   try { const v = JSON.parse(localStorage.getItem('molastria-chem') || '{}'); if (v && typeof v === 'object') rec = v; } catch { /* 没有记录 */ }
   const total = (k) => SUB.reduce((n, s) => n + s[k], 0);
 
@@ -81,7 +82,7 @@
     ['catalysts/index.html', ['人工催化剂', 'Artificial Catalysts'], ['超分子笼、MOF、人工金属酶、从头设计的酶和单原子催化', 'Supramolecular cages, MOFs, artificial metalloenzymes, de novo enzymes and single-atom catalysis']],
     ['quantum/index.html', ['量子嘉年华', 'Quantum Carnival'], ['量子物理、量子计算机、量子算法和量子生物学四个展馆', 'Quantum physics, quantum computers, quantum algorithms and quantum biology']],
     ['code/index.html', ['开源代码台', 'Code Desk'], ['给 PySCF、ORCA、Gaussian、xTB 等写输入、读输出，RDKit 化学信息学', 'Inputs and outputs for PySCF, ORCA, Gaussian, xTB and more; RDKit cheminformatics']],
-    ['models/index.html', ['模型接口', 'Model API'], ['在线跑 16 个机器学习势和 xTB：优化、频率、过渡态、光谱', 'Run 16 machine-learning potentials and xTB online: optimisation, frequencies, transition states, spectra']],
+    ['models/index.html', ['模型接口', 'Model API'], ['在线跑 16 个机器学习模型和 xTB：优化、频率、过渡态、光谱', 'Run 16 machine-learning models and xTB online: optimisation, frequencies, transition states, spectra']],
     ['workbench/index.html', ['计算工作台', 'Workbench'], ['结构格式、反应路径和批量作业的输入，轨道和弱相互作用', 'Structure formats, reaction-path and batch inputs, orbitals and weak interactions']],
     ['open-chem-index/index.html', ['化学软件图谱', 'Chemistry Software Atlas'], ['OpenChemIndex 的三万多个化学软件项目，按学科和平台筛', 'Over 30,000 chemistry software projects from OpenChemIndex, by discipline and platform']],
     ['qchem/index.html', ['游乐场', 'Playground'], ['二十个化学和量子小游戏，五个是 3D 的', 'Twenty chemistry and quantum games, five in 3D']],
