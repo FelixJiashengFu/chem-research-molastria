@@ -90,6 +90,11 @@
     status.classList.add('am-error');
     status.textContent = Object.hasOwn(message,error.message) ? message[error.message] : message.read;
   }
+  const columns = [
+    L('记录 / 来源', 'Record / source'),
+    L('方法 / 能量字段', 'Method / energy field'),
+    L('许可', 'License'),
+  ];
   function renderPage() {
     const start = page * pageSize;
     const rows = selected.slice(start, start + pageSize);
@@ -99,16 +104,26 @@
     $('count').textContent = rows.length ? (start + 1) + '–' + (start + rows.length) + ' / ' + selected.length : L('无匹配记录', 'No matching records');
     const fragment = document.createDocumentFragment();
     for (const row of rows) {
-      const li = make('li');
-      const title = make('div');
+      const tr = make('tr');
+      tr.setAttribute('role', 'row');
+      const title = make('th');
+      title.scope = 'row';
+      title.setAttribute('role', 'rowheader');
+      title.dataset.label = columns[0];
       title.append(make('bdi', row.id), make('span', row.source));
-      const energy = make('div');
+      const energy = make('td');
+      energy.setAttribute('role', 'cell');
+      energy.dataset.label = columns[1];
       energy.append(make('bdi', row.method || '—'), make('span', row.field + (row.unit ? ' · ' + row.unit : '')));
-      li.append(title, energy, make('bdi',row.license || '—'));
-      if (row.flags.length) li.append(make('small',row.flags.map(f => message[f]).join(' ')));
-      fragment.append(li);
+      if (row.flags.length) energy.append(make('small', row.flags.map(f => message[f]).join(' '), 'am-flag'));
+      const license = make('td');
+      license.setAttribute('role', 'cell');
+      license.dataset.label = columns[2];
+      license.append(make('bdi', row.license || '—'));
+      tr.append(title, energy, license);
+      fragment.append(tr);
     }
-    $('records').replaceChildren(fragment);
+    $('records-body').replaceChildren(fragment);
   }
   function filter() {
     selected = M.select(report, {group:$('group').value, query:$('find').value, flagged:$('flagged').checked});
@@ -202,19 +217,31 @@
     const key = make('code');
     key.id = 'am-theory';
     key.hidden = true;
-    const items = make('ul',null,'am-records');
-    items.id = 'am-records';
-    items.setAttribute('aria-label',L('数据记录','Data records'));
+    const table = make('table', null, 'am-records');
+    table.id = 'am-records';
+    table.setAttribute('role', 'table');
+    const caption = make('caption', L('数据记录', 'Data records'), 'sr-only');
+    const thead = make('thead');
+    thead.setAttribute('role', 'rowgroup');
+    const headRow = make('tr');
+    headRow.setAttribute('role', 'row');
+    for (const title of columns) {
+      const th = make('th', title);
+      th.scope = 'col';
+      th.setAttribute('role', 'columnheader');
+      headRow.append(th);
+    }
+    thead.append(headRow);
+    const tbody = make('tbody');
+    tbody.id = 'am-records-body';
+    tbody.setAttribute('role', 'rowgroup');
+    table.append(caption, thead, tbody);
     const nav = make('div',null,'am-pages');
     const count = make('span');
     count.setAttribute('role','status');
     count.id = 'am-count';
     nav.append(button('prev',L('上一页','Previous')),count,button('next',L('下一页','Next')));
-    const head = make('div',null,'am-head');
-    for (const title of [L('记录 / 来源','Record / source'), L('方法 / 能量字段','Method / energy field'), L('许可','License')]) {
-      head.append(make('span', title));
-    }
-    result.append(controls, key, head, items, nav);
+    result.append(controls, key, table, nav);
     if (r.groups.length > 500) controls.after(make('p',L('下拉框显示前 500 组，搜索涵盖全部记录。','The menu lists the first 500 groups. Search covers all records.')));
     group.onchange = () => {
       key.hidden = !group.value;
@@ -228,7 +255,7 @@
       $('records').scrollIntoView({block:'start'});
       $('records').focus({preventScroll:true});
     }
-    items.tabIndex = -1;
+    table.tabIndex = -1;
     $('prev').onclick = () => turn(-1);
     $('next').onclick = () => turn(1);
     filter();

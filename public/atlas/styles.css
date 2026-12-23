@@ -66,6 +66,10 @@ body[data-section="atlas"] .nav-item,body[data-section="atlas"] .guide-toc butto
   .primary-button{white-space:normal;gap:12px}
   .am-summary{grid-template-columns:repeat(2,minmax(0,1fr))}
   .am-summary>div:first-child,.am-controls label:last-child{grid-column:1/-1}
-  .am-coverage,.am-controls,.am-records li{grid-template-columns:minmax(0,1fr)}
-  .am-head{display:none}
+  .am-coverage,.am-controls{grid-template-columns:minmax(0,1fr)}
+  .am-shell .am-records,.am-shell .am-records tbody,.am-shell .am-records tbody tr,.am-shell .am-records tbody th,.am-shell .am-records tbody td{display:block;width:100%}
+  .am-shell .am-records thead{position:absolute;width:1px;height:1px;padding:0;margin:-1px;overflow:hidden;clip-path:inset(50%);white-space:nowrap;border:0}
+  .am-shell .am-records tbody tr{border-bottom:1px solid var(--line);padding:10px 0}
+  .am-shell .am-records tbody th,.am-shell .am-records tbody td{border:0;padding:4px 0}
+  .am-shell .am-records tbody th::before,.am-shell .am-records tbody td::before{content:attr(data-label);content:attr(data-label) / "";display:block;color:var(--muted);font-size:12px;font-weight:600;margin-bottom:2px}
 }
