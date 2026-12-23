@@ -1,5 +1,6 @@
 /* 我的学习：读各栏目的本机存档（只读），加上 molastria-me 的打卡记录，画连续天数、本周目标、热力图和各栏目进度。
-   只写 molastria-me（每周目标）。文字自带中英两版，容器标 translate="no"，不经过 i18n.js。 */
+   自己只写 molastria-me（每周目标）；打开时顺手把别的设备读过的章拆回各栏目、把本机读过的章收进合并记录（../start/start-core.js 的 loadRead、saveRead）。
+   文字自带中英两版，容器标 translate="no"，不经过 i18n.js。 */
 (() => {
   'use strict';
   const C = window.MOLASTRIA_ME_CORE;
@@ -92,9 +93,20 @@
       : `<p class="me-empty">${L('最近 30 天这台设备上还没有记录。答一道题、复习一张卡、在研习台走一步，这里就会有。', 'Nothing recorded on this device in the last 30 days. Answer a question, review a card or take a step in the Study Desk and it shows up here.')}</p>`;
   }
 
+  // ── 读到哪了：各栏目自己记的“读过的章”，加上云同步带来的别的设备的 ──
+  const START = window.MOLASTRIA_START_CORE;
+  let reads = [];
+  function drawReading() {
+    reads = START && window.MOLASTRIA_CHAPTERS ? START.visited(window.MOLASTRIA_CHAPTERS, (k) => read(k) ?? null) : [];
+    const box = $('me-reading');
+    if (!box) return;
+    box.closest('section').hidden = !reads.length;
+    box.innerHTML = reads.map((r) => `<li><a href="../${esc(r.page)}">${esc(L(...r.section))}</a>${bar(r.read, r.total)}<span class="me-read-n">${r.read} / ${r.total}</span>${r.href ? `<a class="me-read-go" href="../${esc(r.href)}">${L('接着读：', 'Next: ')}${esc(L(...r.title))} <i class="ico-ext ico-right" aria-hidden="true"></i></a>` : `<span class="me-read-done">${L('读完了', 'Finished')}</span>`}</li>`).join('');
+  }
+
   // ── 接下来做什么 ──
   function drawNext(sum, wk) {
-    const steps = C.nextSteps(sum, wk);
+    const steps = C.nextSteps(sum, wk, reads.filter((r) => r.href), reads.reduce((n, r) => n + r.read, 0));
     $('me-next').innerHTML = steps.length ? steps.map((s) => `<a class="me-next-item" href="${esc(s.href)}"><span>${esc(L(s.zh, s.en))}</span><i class="ico-ext ico-right" aria-hidden="true"></i></a>`).join('')
       : `<p class="me-empty">${L('都做完了。可以去讲解手册读一章，或者在研习台开一个新目标。', 'All caught up. Read a handbook chapter, or start a new goal in the Study Desk.')}</p>`;
   }
@@ -126,10 +138,12 @@
   }
 
   function draw() {
+    START?.loadRead(); START?.saveRead();
     const { counts, sum } = gather();
     const wk = drawTop(counts);
     drawHeat(counts);
     drawKinds();
+    drawReading();
     drawNext(sum, wk);
     drawAreas(sum);
     let syncOn = false;
@@ -147,6 +161,8 @@
     draw();
   });
   window.addEventListener('molastria:activity', draw);
+  // 云同步刚把别的设备的记录取回来：重画，不用刷新
+  document.addEventListener('molastria:sync', (e) => { if (e.detail?.state === 'ok') draw(); });
   window.addEventListener('storage', (e) => { if (!e.key || e.key.startsWith('molastria-')) draw(); });
   let rz = 0;
   window.addEventListener('resize', () => { clearTimeout(rz); rz = setTimeout(() => drawHeat(C.dayCounts(state, C.derivedDays({ review: read(KEYS.review), learn: read(KEYS.learn) }))), 150); });

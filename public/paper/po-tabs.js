@@ -1,7 +1,7 @@
-/* 论文工坊的三个标签（po-tabs.js）：科研工坊、投稿体检、LaTeX 助手。往 window.MOLASTRIA_PO_TABS 里登记 { id, n, zh, en, build(A, panel) }，
-   A 是 po-app.js 给的公共工具（元素、模型调用、检索、读文件、导出……）。
+/* 论文工坊的三个标签（po-tabs.js）：科研工坊、投稿体检、LaTeX 助手。往 window.MOLASTRIA_PO_TABS 里登记 { id, n, zh, en, free, build(A, panel) }，
+   A 是 po-app.js 给的公共工具（元素、模型调用、检索、读文件、导出……），free 是不用 API key 就能用。
    · 科研工坊：PaperOrchestra Studio 的 research_studio 五个 SOP（论文精读、文献综述、选题、复现、数学建模），报告可以交给“写论文”；
-   · 投稿体检：submission_tools 的稿件体检、双盲、编译日志、引用核对（离线 + 联网逐条）、摘要七要素、arXiv 打包；
+   · 投稿体检：submission_tools 的稿件体检、双盲、编译日志、引用核对（离线 + 联网逐条）、摘要七要素、arXiv 打包；没有稿子时有一份编出来的示例；
    · LaTeX 助手：latex_copilot 的按指令改写（整篇或选几行，先看改动再决定要不要）和摘要的诊断与逐句改写。
    页面文字自带中英两版（整页 translate="no"）。 */
 (function () {
@@ -139,11 +139,77 @@
   } });
 
   // ── 投稿体检 ──────────────────────────────────────────────────────────
-  TABS.push({ id: 'audit', n: 3, zh: '投稿体检', en: 'Submission check', build(A, panel) {
+  // 示例稿：催化剂、作者、数字和文献都是编的，一眼就看得出来；错是故意留的，每一类检查都有东西可查（tools/paper-test.mjs 核对）。
+  const SAMPLE = {
+    'main.tex': String.raw`% A made-up manuscript for trying the submission check. The catalyst, the authors, the numbers
+% and the references do not exist, and the mistakes are deliberate.
+\documentclass[11pt]{article}
+\usepackage{graphicx}
+
+\title{An invented example: turning tea into coffee on unobtainium}
+\author{Ann Example \and Ben Placeholder}
+\date{}
+
+\begin{document}
+\maketitle
+
+\begin{abstract}
+We delve into the intricate tapestry of tea-to-coffee conversion on unobtainium, a catalyst that does not exist.
+Every number here is made up: the yield reaches 97\%, which paves the way for further imaginary work.
+\end{abstract}
+
+\section{Introduction}
+It is important to note that tea is not coffee \cite{example2019tea,nobody2031}.
+The invented yields are plotted in Figure~\ref{fig:yeild}.
+
+\section*{Methods}
+One gram of unobtainium was stirred with 100~mL of tea at 298~K for one hour.
+TODO: say where the unobtainium was bought.
+
+\section*{Results}
+\begin{figure}
+  \centering
+  \includegraphics[width=8cm]{yield-curve.png}
+  \caption{Yield of coffee against time. All values are invented.}
+  \label{fig:yield}
+\end{figure}
+The yield rose from 12\% to 97\% within one hour, a significant change ($p < 0.05$).
+
+\section*{Discussion}
+Discussion here.
+
+\section*{Data availability}
+Data availability here.
+
+\bibliographystyle{unsrt}
+\bibliography{refs}
+\end{document}
+`,
+    'refs.bib': `% Made-up references: neither of these papers exists.
+@article{example2019tea,
+  author  = {Example, Ann and Placeholder, Ben},
+  title   = {Tea is not coffee: an invented comparison},
+  journal = {Journal of Made-Up Chemistry},
+  year    = {2019},
+  volume  = {1},
+  pages   = {1--2}
+}
+@article{placeholder2020cup,
+  author  = {Placeholder, Ben},
+  title   = {The cup as a reactor: another invented paper},
+  journal = {Annals of Imaginary Catalysis},
+  year    = {2020},
+  volume  = {2},
+  pages   = {3--4}
+}
+`,
+  };
+  TABS.push({ id: 'audit', n: 3, zh: '投稿体检', en: 'Submission check', free: true, sample: SAMPLE, build(A, panel) {
     const { h, L, T, P, AU, btn, field, sel, card, status } = A;
     const files = {}; // 名字 → 文字或 Uint8Array
     let pdf = null;
     let onlineCtl = null;
+    let sampled = false; // 现在放着的是示例稿
     const fileList = h('div', { class: 'po-files' });
     const fst = h('p', { class: 'po-status', 'aria-live': 'polite' });
     const mainSel = h('select', { 'aria-label': L('主文档', 'Main document') });
@@ -154,14 +220,37 @@
     const venueSel = sel([['', L('自动判断', 'Detect automatically')], ...A.TEMPLATES.filter((t) => t.venue).map((t) => [t.id, L(t.zh, t.en)])], '', { 'aria-label': L('期刊要求', 'Venue') });
     const BIN = /\.(pdf|png|jpe?g|eps|gif|tiff?|svg)$/i;
     const drawFiles = () => {
-      fileList.replaceChildren(...Object.keys(files).map((n) => h('span', { class: 'po-chip' }, h('span', { text: n }), h('button', { type: 'button', 'aria-label': L(`去掉 ${n}`, `Remove ${n}`), onclick: () => { delete files[n]; if (pdf?.name === n) pdf = null; drawFiles(); } }, '×'))));
+      fileList.replaceChildren(...Object.keys(files).map((n) => h('span', { class: 'po-chip' }, h('span', { text: n }), h('button', { type: 'button', 'aria-label': L(`去掉 ${n}`, `Remove ${n}`), onclick: () => { if (sampled) clear(); else { delete files[n]; if (pdf?.name === n) pdf = null; drawFiles(); } } }, '×'))));
       const texs = Object.keys(files).filter((n) => /\.tex$/i.test(n));
       const keep = mainSel.value;
       mainSel.replaceChildren(...texs.map((n) => h('option', { value: n, text: n })));
       mainSel.value = texs.includes(keep) ? keep : texs.find((n) => /\\documentclass/.test(files[n])) || texs[0] || '';
       pasteField.hidden = !!texs.length;
+      mainField.hidden = texs.length < 2; // 只有一个 .tex 时没什么可选
+      drawSample();
     };
+    /** 放进自己的稿子以后不再给示例按钮：点了会把稿子换掉。 */
+    const drawSample = () => {
+      sampleRow.hidden = !sampled && !!(Object.keys(files).length || pasteIn.value.trim());
+      sampleBtn.textContent = sampled ? L('清掉示例稿', 'Clear the sample') : L('拿一份示例稿试试', 'Try a sample manuscript');
+    };
+    pasteIn.addEventListener('input', () => drawSample());
+    /** 全部清空：换示例稿、从“写论文”送来新的一篇，或者拿自己的稿子换掉示例时用。 */
+    function clear() {
+      onlineCtl?.abort();
+      for (const n of Object.keys(files)) delete files[n];
+      pdf = null; sampled = false; pasteIn.value = bibIn.value = logIn.value = '';
+      out.replaceChildren(); pkgOut.replaceChildren(); status(fst, ''); drawFiles();
+    }
+    function trySample() {
+      if (sampled) { clear(); return; }
+      clear();
+      Object.assign(files, SAMPLE);
+      bibIn.value = SAMPLE['refs.bib']; sampled = true;
+      drawFiles(); check();
+    }
     const box = A.fileBox({ multiple: true, accept: '.tex,.bib,.bbl,.log,.sty,.cls,.bst,.pdf,.png,.jpg,.jpeg,.eps', title: L('把论文的文件拖进来：.tex、.bib、.bbl、.log、图、编译好的 PDF', 'Drop the paper’s files: .tex, .bib, .bbl, .log, figures, the compiled PDF'), hint: L('只在你的浏览器里检查，不上传', 'Checked in your browser only, nothing is uploaded'), onFiles: async (list) => {
+      if (sampled) clear(); // 自己的稿子来了，示例让位，别把两边的文献混在一起
       for (const f of list) {
         try {
           if (BIN.test(f.name)) { files[f.name] = new Uint8Array(await f.arrayBuffer()); if (/\.pdf$/i.test(f.name)) pdf = f; }
@@ -182,17 +271,21 @@
       const r = AU.mergeInputs(files[main], Object.fromEntries(Object.entries(texts()).filter(([n]) => /\.tex$/i.test(n))));
       return { name: main, tex: r.text };
     }
-    const out = h('div', {});
+    const out = h('div', { class: 'po-out' });
     const section = (title, ...kids) => h('div', { class: 'po-card' }, h('h2', { class: 'po-h2', text: title }), ...kids);
+    /** 点了“检查”：结果在下面，常常在屏幕外，带过去。 */
+    const check = () => { runAll(); out.scrollIntoView({ block: 'start' }); };
     async function runAll() {
       onlineCtl?.abort();
       onlineCtl = null;
       const { name, tex } = merged();
       out.replaceChildren();
       if (!tex.trim()) { const errEl = h('p', { class: 'po-status' }); out.append(errEl); status(errEl, L('先放进 .tex 文件，或者贴上 main.tex。', 'Add a .tex file or paste main.tex first.'), 'bad'); return; }
+      if (sampled) out.append(h('p', { class: 'po-note', text: L('这份示例稿是编的：催化剂、作者、数字和文献都不存在，下面查出来的错是故意留的。换成你自己的稿子，把文件拖到上面就行。', 'This sample is made up: the catalyst, authors, numbers and references do not exist, and the mistakes found below are deliberate. To check your own paper, drop its files above.') }));
       const tpl = A.TEMPLATES.find((t) => t.id === venueSel.value);
       const ms = AU.manuscriptAudit(tex, tpl?.venue || null);
-      out.append(section(L('稿件体检', 'Manuscript check'), h('p', { class: 'po-p', text: T(ms.summary) }), A.renderChecks(ms.checks)));
+      const worst = ['fail', 'warn', 'ok']; // 投稿前一定要改的先说
+      out.append(section(L('稿件体检', 'Manuscript check'), h('p', { class: 'po-p', text: T(ms.summary) }), A.renderChecks([...ms.checks].sort((a, b) => worst.indexOf(a.state) - worst.indexOf(b.state)))));
       let author;
       if (pdf) { try { author = await A.pdfAuthor(pdf); } catch { author = undefined; } }
       const bl = AU.blindCheck(tex, author);
@@ -293,19 +386,21 @@
         r.blocked ? h('span', { class: 'po-small', style: 'margin:0', text: L('有阻塞项：先改，不然 arXiv 上很可能编不过。', 'There are blocking items: fix them first, or arXiv will likely fail to build it.') }) : null));
     }
     A.on('to-audit', (d) => {
-      for (const k of Object.keys(files)) delete files[k];
-      pdf = null; files['main.tex'] = d.tex; bibIn.value = d.bib || ''; logIn.value = '';
+      clear();
+      files['main.tex'] = d.tex; bibIn.value = d.bib || '';
       if (d.bib) files['references.bib'] = d.bib;
       const t = A.TEMPLATES.find((x) => x.id === d.template);
       venueSel.value = t?.venue ? t.id : '';
       drawFiles(); runAll();
     });
+    const sampleBtn = btn('', trySample), sampleRow = h('div', { class: 'po-row po-sample' }, sampleBtn);
+    const mainField = field(L('主文档', 'Main document'), mainSel, 'grow');
     panel.append(
-      card(L('论文的文件', 'The paper’s files'), box, fileList, fst,
-        h('div', { class: 'po-row' }, field(L('主文档', 'Main document'), mainSel, 'grow'), field(L('按哪家的要求查', 'Check against'), venueSel, 'grow')),
+      card(L('论文的文件', 'The paper’s files'), box, sampleRow, fileList, fst,
         h('div', { class: 'po-row' }, pasteField),
+        h('div', { class: 'po-row' }, mainField, field(L('按哪家的要求查', 'Check against'), venueSel, 'grow')),
         h('details', {}, h('summary', { text: L('.bib 和编译日志', '.bib and compile log') }), h('div', { class: 'po-row' }, field('references.bib', bibIn, 'full')), h('div', { class: 'po-row' }, field(L('编译日志（main.log）', 'Compile log (main.log)'), logIn, 'full'))),
-        h('div', { class: 'po-row' }, btn(L('检查', 'Check'), runAll, 'primary')),
+        h('div', { class: 'po-row' }, btn(L('检查', 'Check'), check, 'primary')),
         h('p', { class: 'po-small', text: L('照 PaperOrchestra Studio 的投稿工具（部分改编自 Lattice 和 Nature-Paper-Skills）。浏览器里不能编译，也不查 PDF 的字体；字数、图表引用、AI 写作痕迹、统计报告、期刊声明、双盲、编译错误、引用都在这里查。', 'Follows PaperOrchestra Studio’s submission tools (partly adapted from Lattice and Nature-Paper-Skills). The browser cannot compile or check PDF fonts; word counts, figure references, AI tells, statistics, statements, anonymity, compile errors and citations are checked here.') })),
       out,
       card(L('arXiv 打包', 'arXiv package'), h('p', { class: 'po-p', text: L('删掉注释、去掉编译出来的文件、查图和 .bbl，打成能直接上传 arXiv 的 zip。', 'Strip comments, drop build files, check figures and the .bbl, and zip it for arXiv.') }),

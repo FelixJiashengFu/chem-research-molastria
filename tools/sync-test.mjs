@@ -5,9 +5,11 @@
 import test from 'node:test';
 import assert from 'node:assert/strict';
 import { createRequire } from 'node:module';
+import { readFileSync } from 'node:fs';
 
 const require = createRequire(import.meta.url);
 const C = require('../public/sync/sync-core.js');
+const START = require('../public/start/start-core.js');
 
 // ── 三方合并 ──────────────────────────────────────────────────────────
 test('merge3: only one side changed takes that side; both the same is fine', () => {
@@ -79,6 +81,27 @@ test('the synced records are learning records and favourites only: no session, k
     assert.ok(!/session|account|key$|-ai|token|history/.test(k), k);
   }
   assert.equal(new Set(C.KEY_NAMES).size, C.KEY_NAMES.length);
+});
+
+test('the account service takes every record on the list as it is: names, number of records, size', () => {
+  const src = readFileSync(new URL('../deploy/account-worker.js', import.meta.url), 'utf8');
+  const [, re, max, item] = src.match(/const SYNC_KEY = (\/.+?\/), SYNC_MAX_KEYS = (\d+), SYNC_MAX_ITEM = ([\d_]+)/);
+  const ok = new RegExp(re.slice(1, -1));
+  for (const k of C.KEY_NAMES) assert.match(k, ok);
+  assert.ok(C.KEY_NAMES.length <= Number(max), `${C.KEY_NAMES.length} records, ${max} allowed`);
+  // 每个栏目一百章都读过，合并记录也只有几十 KB
+  const d = new Map(), io = { get: (k) => d.get(k) ?? null, set: (k, v) => d.set(k, v) };
+  for (const key of Object.values(START.SEEN)) d.set(key, JSON.stringify({ seen: Array.from({ length: 100 }, (_, i) => `chapter-${i}`), last: 'chapter-1', at: 1 }));
+  START.saveRead(io);
+  assert.ok(C.bytes(d.get(START.READ_KEY)) < Number(item.replaceAll('_', '')) / 20);
+});
+
+test('pageUses: the pages that keep the chapters read in memory are told to reload; My Learning redraws by itself', () => {
+  const k = C.KEYS.find((e) => e.key === START.READ_KEY);
+  for (const dir of Object.keys(START.SEEN)) assert.ok(C.pageUses(k, `/${dir}`), dir);
+  assert.ok(C.pageUses(k, '/chemistry/organic/index.html')); assert.ok(C.pageUses(k, '/start/index.html'));
+  assert.ok(!C.pageUses(k, '/me/'));
+  assert.match(readFileSync(new URL('../public/me/me.js', import.meta.url), 'utf8'), /document\.addEventListener\('molastria:sync'/);
 });
 
 // ── 假的账号服务和设备 ─────────────────────────────────────────────────
@@ -317,4 +340,35 @@ test('three devices in turn converge', async () => {
   for (const d of ds) await d.sync();
   const want = Object.fromEntries(Array.from({ length: 9 }, (_, i) => [`q${i}`, i]));
   for (const d of ds) assert.deepEqual(d.read('molastria-fm-quiz'), want);
+});
+
+test('chapters read on a phone and on a laptop add up, and both go on where the reader stopped last', async () => {
+  const s = fakeServer();
+  const phone = device(s, { path: '/dft/' }), laptop = device(s, { path: '/dft/' });
+  const io = (d) => ({ get: d.get, set: d.set });
+  START.noteChapter('dft', 'why', true, io(phone), 100);
+  await phone.sync();
+  await laptop.sync();
+  assert.deepEqual(laptop.touched, ['molastria-read'], 'the open section is told to reload');
+  assert.equal(START.loadRead(io(laptop)), 1);
+  assert.deepEqual(laptop.read('molastria-dft'), { seen: ['why'], last: 'why', at: 100 });
+  laptop.open();
+  // both read on without syncing in between; the phone is the later one
+  START.noteChapter('dft', 'hk', true, io(laptop), 200);
+  START.noteChapter('chemistry/organic', 'stereo', true, io(laptop), 210);
+  START.noteChapter('dft', 'ks', true, io(phone), 300);
+  await laptop.sync();
+  await phone.sync();
+  await laptop.sync();
+  for (const d of [phone, laptop]) {
+    START.loadRead(io(d));
+    const dft = d.read('molastria-dft');
+    assert.deepEqual([[...dft.seen].sort(), dft.last, dft.at], [['hk', 'ks', 'why'], 'ks', 300], 'the older “last chapter” never replaces the newer one');
+    assert.deepEqual(d.read('molastria-chem').organic.seen, ['stereo']);
+  }
+  // a quiet round afterwards sends nothing
+  START.saveRead(io(phone)); START.saveRead(io(laptop));
+  await phone.sync(); await laptop.sync();
+  const quiet = [await phone.sync(), await laptop.sync()];
+  assert.deepEqual(quiet.map((r) => [r.pulled, r.pushed]), [[[], []], [[], []]]);
 });

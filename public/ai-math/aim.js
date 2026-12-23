@@ -2,7 +2,7 @@
 // 前沿 AI 数学：把 aim-data.js（骨架）和 aim-topics.js（44 个主题与附录 A–L 的正文）画成页面，并驱动每个主题的交互演示。
 // 演示的定义在 aim-demos-a/b/c.js（控件、图、读数），数学在 aim-models.js；这里是页面、阅读器和画图工具。
 // 这一页的文字全部自带中英两版（按 <html lang> 取），<main> 标了 translate="no"，不走 i18n.js 的词典。
-// 地址：#t-07 打开主题 07，#a-B 打开附录 B，#ref-<id> 跳到文献。本机只存读过哪些主题（molastria-aim）。
+// 地址：#t-07 打开主题 07，#a-B 打开附录 B，#ref-<id> 跳到文献。本机只存读过哪些主题、上次停在哪一个（molastria-aim）。
 (() => {
   const D = window.MOLASTRIA_AIM, MATH = window.MOLASTRIA_AIM_MATH || {}, M = window.MOLASTRIA_AIM_MODELS;
   if (!D || !M || !D.topics.length) return;
@@ -31,17 +31,23 @@
 
   // ── 读过的主题（只存在本机） ────────────────────────────────────────────
   const KEY = 'molastria-aim';
-  let seen = [];
-  try { const v = JSON.parse(localStorage.getItem(KEY) || '{}'); if (Array.isArray(v.seen)) seen = v.seen.filter((id) => byId[id]); } catch { /* 读不到就当没读过 */ }
+  const mine = () => { try { const v = JSON.parse(localStorage.getItem(KEY) || '{}'); return v && typeof v === 'object' && !Array.isArray(v) ? v : {}; } catch { return {}; } };
+  const save = (fn) => { try { const m = mine(); fn(m); localStorage.setItem(KEY, JSON.stringify(m)); } catch { /* 存不了也不影响阅读 */ } };
+  const seen = (Array.isArray(mine().seen) ? mine().seen : []).filter((id) => byId[id]);
   const markSeen = (id) => {
     if (seen.includes(id)) return;
     seen.push(id);
-    try { localStorage.setItem(KEY, JSON.stringify({ seen })); } catch { /* 存不了也不影响阅读 */ }
+    save((m) => { m.seen = seen.slice(); });
     try { window.MolAstriaActivity?.('read'); } catch { /* 学习记录是可选的 */ }
     document.querySelector(`.aim-card[data-open="${id}"]`)?.classList.add('is-seen');
     progress();
   };
-  const progress = () => { const el = $('#aim-progress'); if (el) el.textContent = L(`已读 ${seen.length} / ${items.length}`, `${seen.length} of ${items.length} read`); };
+  const progress = () => {
+    const el = $('#aim-progress');
+    if (!el) return;
+    const at = items.findIndex((t) => t.id === mine().last), go = seen.length ? [...items.slice(at + 1), ...items].find((t) => !seen.includes(t.id)) : null;
+    el.innerHTML = `<span class="aim-meter" aria-hidden="true"><i style="width:${(100 * seen.length / items.length).toFixed(1)}%"></i></span><span>${L(`已读 ${seen.length} / ${items.length}`, `${seen.length} of ${items.length} read`)}</span>${go ? `<a href="${href(go.id)}" data-open="${go.id}">${L('接着读', 'Continue')} ${esc(`${label(go.id)} · ${tx(go.title)}`)}</a>` : ''}`;
+  };
 
   // ── 首屏 ────────────────────────────────────────────────────────────────
   $('#aim-h1').innerHTML = en ? 'Frontier AI Mathematics' : '前沿 AI 数学<span class="fs-h1-en" lang="en">Frontier AI Mathematics</span>';
@@ -97,7 +103,12 @@
   function plot(cv, o) {
     const { ctx, w, h } = fit(cv), c = css();
     let [x0, x1] = o.x, [y0, y1] = o.y;
-    const noY = o.yt && !o.yt.length, pad = { l: noY ? 14 : 48, r: 12, t: 26, b: o.xl ? 36 : 22 }, W = w - pad.l - pad.r, Hh = h - pad.t - pad.b;
+    // 图例放不下一行时折到第二行，图往下让出位置（窄屏和英文里图例更长）
+    const noY = o.yt && !o.yt.length, labs = (o.series || []).filter((q) => q.label);
+    ctx.font = font(11);
+    let rows = labs.length ? 1 : 0;
+    for (let i = 0, lx = noY ? 14 : 48; i < labs.length; i++) { const wd = 26 + ctx.measureText(labs[i].label).width; if (lx + wd > w - 4 && i) { rows++; lx = noY ? 14 : 48; } lx += wd + 8; }
+    const pad = { l: noY ? 14 : 48, r: 12, t: 26 + 15 * Math.max(0, rows - 1), b: o.xl ? 36 : 22 }, W = w - pad.l - pad.r, Hh = h - pad.t - pad.b;
     if (o.eq) { const sx = (x1 - x0) / W, sy = (y1 - y0) / Hh; if (sx > sy) { const m = (y0 + y1) / 2, half = (sx * Hh) / 2; y0 = m - half; y1 = m + half; } else { const m = (x0 + x1) / 2, half = (sy * W) / 2; x0 = m - half; x1 = m + half; } }
     const X = (v) => pad.l + ((v - x0) / (x1 - x0)) * W, Y = (v) => pad.t + Hh - ((v - y0) / (y1 - y0)) * Hh;
     const xt = o.xt || ticks(x0, x1, w < 420 ? 4 : 6), yt = o.yt || ticks(y0, y1, 5), xf = o.xf || ((t) => String(t).replace('-', '−')), yf = o.yf || ((t) => String(t).replace('-', '−'));
@@ -137,7 +148,7 @@
     ctx.font = font(11);
     for (const s of (o.series || []).filter((q) => q.label)) {
       const wd = 26 + ctx.measureText(s.label).width;
-      if (lx + wd > w - 4 && lx > pad.l) { if (ly > 14) break; lx = pad.l; ly = 14; break; }
+      if (lx + wd > w - 4 && lx > pad.l) { lx = pad.l; ly += 15; }
       if (s.dots && !s.line) { ctx.fillStyle = s.color; ctx.beginPath(); ctx.arc(lx + 8, ly - 4, 3.5, 0, 2 * Math.PI); ctx.fill(); } else if (s.bars) { ctx.fillStyle = s.color; ctx.fillRect(lx + 2, ly - 9, 12, 9); } else { ctx.strokeStyle = s.color; ctx.lineWidth = 2.2; ctx.setLineDash(s.dash || []); ctx.beginPath(); ctx.moveTo(lx, ly - 4); ctx.lineTo(lx + 16, ly - 4); ctx.stroke(); ctx.setLineDash([]); }
       ctx.fillStyle = c.ink; ctx.textAlign = 'left'; ctx.fillText(s.label, lx + 20, ly);
       lx += wd + 8;
@@ -179,6 +190,7 @@
   const K = { M, en, L, tx, esc, fmt, pct, plot, heat, fit, arrow, css, font, ticks, pow, sup, href, label, byId, box, row, lin: M.linspace, D };
   for (const reg of window.MOLASTRIA_AIM_DEMOS || []) reg(K, DEMOS);
   let live = [], playing = null;
+  const mountAll = window.MOLASTRIA_READER?.demos || ((list, mount) => list.map(mount)); // 快滚到跟前才开始算（../shared-reader.js）
   const stopPlay = () => { if (playing) { cancelAnimationFrame(playing.raf); playing.btn.setAttribute('aria-pressed', 'false'); playing.btn.textContent = L('播放', 'Play'); playing = null; } };
 
   function demoHTML(id, n) {
@@ -263,15 +275,19 @@
         ${next ? `<a class="button primary" href="${href(next)}" data-open="${next}">${esc(`${label(next)} · ${tx(byId[next].title)}`)} <i class="ico-ext ico-right" aria-hidden="true"></i></a>` : '<span></span>'}
       </nav></article>`;
     sel.value = id;
-    live = [...$('#aim-panel').querySelectorAll('.aim-demo')].map(mountDemo);
-    if (push) history.replaceState(null, '', href(id));
-    if (!auto) markSeen(id);
+    live = mountAll([...$('#aim-panel').querySelectorAll('.aim-demo')], mountDemo);
+    if (push && location.hash !== href(id)) history[scroll ? 'pushState' : 'replaceState'](null, '', href(id));
+    if (auto) {
+      // 打开页面时自动显示的这一个：读到结尾（看到“下一个”）才算读过
+      const end = $('#aim-panel').querySelector('.aim-pager');
+      if (end && 'IntersectionObserver' in window) new IntersectionObserver((es, o) => { if (es.some((e) => e.isIntersecting)) { o.disconnect(); if (current === id) markSeen(id); } }).observe(end);
+    } else { save((m) => { m.last = id; m.at = Date.now(); }); if (seen.includes(id)) progress(); else markSeen(id); }
     if (scroll) $('#aim-reader').scrollIntoView({ behavior: reduced() ? 'auto' : 'smooth', block: 'start' });
     return true;
   }
-  sel.addEventListener('change', () => open(sel.value));
-  $('#aim-prev').addEventListener('click', () => { const i = order.indexOf(current); if (i > 0) open(order[i - 1]); });
-  $('#aim-next').addEventListener('click', () => { const i = order.indexOf(current); if (i < order.length - 1) open(order[i + 1]); });
+  sel.addEventListener('change', () => open(sel.value, { scroll: true }));
+  $('#aim-prev').addEventListener('click', () => { const i = order.indexOf(current); if (i > 0) open(order[i - 1], { scroll: true }); });
+  $('#aim-next').addEventListener('click', () => { const i = order.indexOf(current); if (i < order.length - 1) { markSeen(current); open(order[i + 1], { scroll: true }); } });
   $('#aim-prev').setAttribute('aria-label', L('上一个主题', 'Previous topic'));
   $('#aim-next').setAttribute('aria-label', L('下一个主题', 'Next topic'));
   document.addEventListener('click', (e) => {
@@ -324,14 +340,17 @@
   }
 
   // ── 地址 ────────────────────────────────────────────────────────────────
-  function route(first) {
+  function route() {
     const m = location.hash.match(/^#([ta])-([0-9A-L]{1,2})$/);
     if (m && byId[m[2]]) { open(m[2], { push: false }); setTimeout(() => $('#aim-reader').scrollIntoView({ block: 'start' }), 80); return; }
     const r = location.hash.match(/^#ref-(.+)$/);
     if (r) setTimeout(() => showRef(r[1]), 80);
+    else if (!location.hash && current && current !== first) open(first, { push: false, auto: true });
   }
-  window.addEventListener('hashchange', () => route(false));
-  route(true);
-  if (!current) open('01', { push: false, auto: true });
+  const last = mine().last, first = byId[last] && seen.length < items.length ? last : '01';
+  window.MOLASTRIA_READER?.book({ text: byId }); // 阅读时间
+  window.addEventListener('hashchange', route);
+  route();
+  if (!current) open(first, { push: false, auto: true });
   window.MOLASTRIA_AIM_READY = true;
 })();

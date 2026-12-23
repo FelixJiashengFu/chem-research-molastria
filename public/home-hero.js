@@ -324,11 +324,19 @@
   }
   // The page curls like paper (home-curl.js, WebGL): the arrows, the keys, the timer and the belt play a turn, and a
   // finger or the mouse can pull the page over. Without WebGL the old page is copied onto a leaf that swings shut.
-  const curl = window.MolAstriaCurl?.(plate, {
-    turn: (dir, to = cur + dir) => { const u = swap((to % N + N) % N); return u; },
-    allowed: () => cur >= 0, reduce: () => motionOff(),
-    hold: (on) => { gripped = on; if (on) stage.dataset.picked = '1'; sync(); },
-  }) || null;
+  // Its two files (25 KB) load once the page has settled; a page turned before that uses the simple leaf.
+  let curl = null;
+  const addCurl = () => {
+    curl = window.MolAstriaCurl?.(plate, {
+      turn: (dir, to = cur + dir) => { const u = swap((to % N + N) % N); return u; },
+      allowed: () => cur >= 0, reduce: () => motionOff(),
+      hold: (on) => { gripped = on; if (on) stage.dataset.picked = '1'; sync(); },
+    }) || null;
+  };
+  const curlScript = (src) => new Promise((ok, no) => { const s = document.createElement('script'); s.src = src; s.onload = ok; s.onerror = no; document.head.append(s); });
+  const loadCurl = () => (window.MolAstriaCurl ? Promise.resolve() : curlScript('home-curl-models.js').then(() => curlScript('home-curl.js'))).then(addCurl).catch(() => {});
+  const whenIdle = () => (window.requestIdleCallback || setTimeout)(loadCurl, { timeout: 2500 });
+  if (document.readyState === 'complete') whenIdle(); else addEventListener('load', whenIdle, { once: true });
   function show(i, dir = 1, auto = false) {
     i = (i % N + N) % N; if (i === cur) return;
     if (!auto) stage.dataset.picked = '1';

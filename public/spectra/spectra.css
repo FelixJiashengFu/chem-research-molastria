@@ -252,3 +252,14 @@
 .sp-pr-answer{margin:0;padding:10px 14px;border-left:3px solid var(--accent);background:var(--surface-2);line-height:1.8}
 .sp-pr-answer strong{margin-right:8px}
 .sp-pr .sp-table td{white-space:normal}
+
+/* 按峰位查候选（#sp-peaks，搜索框里写 1715 或 7.26 时出现） */
+.sp-peaks{margin:0 0 14px;padding:14px 16px;border:1px solid var(--line);border-inline-start:3px solid var(--gold);border-radius:10px;background:var(--surface)}
+.sp-peaks[hidden]{display:none}
+.sp-peaks h3{margin:0 0 8px;font-size:16px}
+.sp-peaks ul{list-style:none;margin:0 0 8px;padding:0;display:grid;gap:2px}
+.sp-peaks li{display:grid;grid-template-columns:3.6em minmax(0,1fr) auto;gap:10px;align-items:baseline;padding:6px 0;border-top:1px solid var(--line)}
+.sp-peaks li span{color:var(--muted);font-size:13px}
+.sp-peaks li b{font-weight:600;overflow-wrap:anywhere}
+.sp-peaks li em{font-style:normal;font-family:var(--font-num);font-variant-numeric:tabular-nums;color:var(--ink-2);white-space:nowrap}
+.sp-peaks p{margin:0;font-size:13.5px;line-height:1.7;color:var(--ink-2)}

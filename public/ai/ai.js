@@ -6,6 +6,8 @@
   'use strict';
   if (window.ChemAI) return;
   const SITE = window.CHEMHUB_AI_CONFIG || {};
+  const T = (s) => window.ChemI18n?.t(s) ?? s;
+  const isEn = () => document.documentElement.lang === 'en';
   const link = (path) => (window.ChemHub?.link ? window.ChemHub.link(path) : new URL(path, new URL('..', document.currentScript?.src || location.href)).href);
 
   // ── providers ───────────────────────────────────────────────────────────
@@ -559,7 +561,7 @@
     throw new Error('无法解析模型返回的 JSON');
   }
 
-  // ── retrieval over the site catalog ─────────────────────────────────────
+  // ── retrieval over the site catalog and the site's own chapters ─────────
   let catalogPromise = null;
   function loadScript(src) {
     return new Promise((resolve, reject) => {
@@ -598,12 +600,39 @@
     const stop = new Set(['怎么', '如何', '什么', '哪些', '可以', '一个', '我们', '用什么', '推荐', '的是', '是什', '有哪', 'the', 'and', 'for', 'how', 'what', 'with']);
     return [...out].filter((t) => !stop.has(t));
   }
-  async function retrieve(query, k = 12) {
-    const data = await ensureCatalog();
-    if (!window.MolAstriaTerms) await loadScript(link('search-terms.js')).catch(() => {}); // optional: search still works without it
+  let termsPromise = null;
+  const ensureTerms = () => (window.MolAstriaTerms ? Promise.resolve() : (termsPromise ||= loadScript(link('search-terms.js')).catch(() => { termsPromise = null; }))); // optional: search still works without it
+  // The site's own chapters, demos and tools: the index behind Ctrl + K (../search/), loaded with the first question to the
+  // catalogue. Without it (offline, the single-file edition) the catalogue alone answers, as before.
+  let sitePromise = null;
+  function ensureSite() {
+    if (window.__CHEM_LINK__) return Promise.resolve(null);
+    sitePromise ||= Promise.all([
+      window.MOLASTRIA_SITE_SEARCH || loadScript(link('search/site-search.js')),
+      window.MOLASTRIA_SITE_INDEX || loadScript(link(`search/site-index-${isEn() ? 'en' : 'zh'}.js`)),
+      ensureTerms()
+    ]).then(() => window.MOLASTRIA_SITE_SEARCH.prepare(window.MOLASTRIA_SITE_INDEX)).catch(() => { sitePromise = null; return null; });
+    return sitePromise;
+  }
+  const SITE_KINDS = ['section', 'tool', 'chapter', 'demo', 'method', 'table', 'handbook', 'theory'];
+  /** Where this site itself explains what the question is about. `page` is the address from the site root, for the links in
+   *  the panel; `url` is what the model reads, so the desktop app gives the public address and not its own tauri:// one. */
+  async function siteRefs(question, k = 4) {
+    const site = await ensureSite();
+    if (!site) return [];
+    return window.MOLASTRIA_SITE_SEARCH.ask(site, question, { lang: isEn() ? 'en' : 'zh', terms: window.MolAstriaTerms, kinds: SITE_KINDS, limit: k, perSection: 2 })
+      .map((r) => ({
+        id: `site:${r.href}`, title: r.title, page: r.href, url: window.__MOLASTRIA_DESKTOP__ ? `https://molastria.com/${r.href}` : link(r.href), type: r.kindName, date: '',
+        sources: [isEn() ? `This site · ${r.sectionName}` : `本站 · ${r.sectionName}`], excerpt: r.sum
+      }));
+  }
+  /** The k best catalogue entries for the query. With o.site (the question as the visitor put it), the chapters, demos and
+   *  tools of this site that explain it come first, on top of the k. */
+  async function retrieve(query, k = 12, { site = '' } = {}) {
+    const [data, here] = await Promise.all([ensureCatalog(), site ? siteRefs(site) : [], ensureTerms()]);
     if (!index) index = buildIndex(data);
     const ts = terms(query);
-    if (!ts.length) return [];
+    if (!ts.length) return here;
     const scored = [];
     for (const row of index) {
       let score = 0;
@@ -619,15 +648,18 @@
       }
     }
     scored.sort((a, b) => b.score - a.score);
-    return scored.slice(0, k).map(({ row }) => ({
+    return [...here, ...scored.slice(0, k).map(({ row }) => ({
       id: row.item.id, title: row.item.title, url: row.item.url, type: row.item.type, date: row.item.date || '',
       sources: row.sources, excerpt: String(row.item.excerpt || row.item.atlasRecords?.[0]?.description || '').slice(0, 260)
-    }));
+    }))];
   }
 
   // ── tiny, safe markdown ─────────────────────────────────────────────────
   const esc = (v) => String(v ?? '').replace(/[&<>"']/g, (c) => ({ '&': '&amp;', '<': '&lt;', '>': '&gt;', '"': '&quot;', "'": '&#39;' }[c]));
   const safeURL = (v) => { try { const u = new URL(v); return ['http:', 'https:'].includes(u.protocol) ? u.href : '#'; } catch { return '#'; } };
+  // A page of this site is linked from the site root, so it also opens in the desktop app (tauri://), where a new window would not.
+  const refURL = (r) => (r.page ? (/^[\w./-]+(\?[\w=&-]*)?(#[\w-]+)?$/.test(r.page) ? link(r.page) : '#') : safeURL(r.url));
+  const refTarget = (r) => (r.page && window.__MOLASTRIA_DESKTOP__ ? '' : ' target="_blank" rel="noopener noreferrer"');
   function inline(text, refs) {
     let h = esc(text);
     h = h.replace(/`([^`]+)`/g, '<code>$1</code>');
@@ -635,7 +667,7 @@
     h = h.replace(/\[([^\]]+)\]\((https?:\/\/[^\s)]+)\)/g, (_, t, u) => `<a href="${esc(safeURL(u.replace(/&amp;/g, '&')))}" target="_blank" rel="noopener noreferrer">${t}</a>`);
     if (refs) h = h.replace(/\[(\d{1,2}(?:\s*[,，]\s*\d{1,2})*)\]/g, (m, list) => list.split(/[,，]/).map((n) => {
       const r = refs[Number(n.trim()) - 1];
-      return r ? `<a class="cai-cite" href="${esc(safeURL(r.url))}" target="_blank" rel="noopener noreferrer" title="${esc(r.title)}">${Number(n)}</a>` : esc(`[${n.trim()}]`);
+      return r ? `<a class="cai-cite" href="${esc(refURL(r))}"${refTarget(r)} title="${esc(r.title)}">${Number(n)}</a>` : esc(`[${n.trim()}]`);
     }).join(''));
     return h;
   }
@@ -1061,16 +1093,18 @@
   const slim = (list) => list.slice(-20).map((m) => (m.files ? { ...m, files: m.files.map(({ text, ...rest }) => rest) } : m));
   const persist = () => safe(() => sessionStorage.setItem(HISTORY, JSON.stringify({ catalog: slim(history.catalog), free: slim(history.free) })));
   // Answers follow the page language; the catalogue itself is mostly Chinese, so English answers translate titles.
-  const T = (s) => window.ChemI18n?.t(s) ?? s;
-  const LANG_NOTE = () => document.documentElement.lang === 'en' ? '\n\nThe reader is using the English version of the site: answer in English (translate Chinese resource titles into English, keeping the [n] citations).' : '';
+  const LANG_NOTE = () => isEn() ? '\n\nThe reader is using the English version of the site: answer in English (translate Chinese resource titles into English, keeping the [n] citations).' : '';
   const SUGGEST = {
-    catalog: ['分析分子静电势用什么软件，有哪些教程？', '想查晶体结构，应该从哪些数据库开始？', '机器学习势函数有哪些开源训练数据集？', 'ORCA 计算激发态的入门资料'],
+    catalog: ['分析分子静电势用什么软件，有哪些教程？', '想查晶体结构，应该从哪些数据库开始？', '机器学习势函数有哪些开源训练数据集？', '过渡态理论是什么？站里哪一章讲它？'],
     free: ['电解液溶剂的氧化稳定性和 HOMO 有什么关系？', '解释 ωB97M-V 与 r²SCAN-3c 的差别和适用场景', '为什么 SCE 电位要换算到 Li/Li⁺？怎么换算？', '帮我写一段 RDKit 代码：按 InChIKey 去重 SMILES 列表']
   };
   const SYSTEM = {
     catalog: '你是 MolAstria（Integrated Chemical Research & Computing Foundry）的研究助手。用户提问后，系统会附上从本站目录检索到的条目，编号为 [1]、[2]…。\n规则：\n1. 推荐资源、教程、数据库、软件时，只能引用附上的条目，并在句末用 [编号] 标注出处；不要编造链接或条目。\n2. 附上的条目不足以回答时直接说明“本站目录里没有直接对应的条目”，可以补充一般性知识，但要标明“（目录外的一般知识）”。\n3. 用简体中文，先给结论，再分点说明；保持简洁，不超过 300 字，除非用户要求详细。',
     free: '你是一位严谨的计算化学与电化学研究助手，服务于 MolAstria 的访客。用简体中文回答；公式、方法名保留英文。给出可核查的依据，对不确定的数值明确说明不确定，不要编造文献、DOI 或数据。'
   };
+
+  // Added to the catalogue prompt when the site itself explains the topic, so the answer sends the reader there.
+  const SITE_RULE = '\n4. 来源写着“本站”（This site）的条目是本站自己的章节、演示和工具。问的是概念、原理或者怎么做时，先用它们回答，并告诉读者该看哪一章、用哪个工具，同样在句末标 [编号]；和问题无关的不要提。';
 
   const svgIcon = (d, size = 18) => `<svg width="${size}" height="${size}" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.8" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true" focusable="false">${d}</svg>`;
   const ICON = {
@@ -1492,11 +1526,17 @@
     const log = drawer.querySelector('.cai-log');
     const ready = isReady();
     const intro = ready
-      ? `<strong>${mode === 'catalog' ? '问目录' : '自由提问'}</strong><p>${mode === 'catalog' ? '从 2,600 多条资源里找出处，再让 AI 组织回答。' : '直接向模型提问，适合概念与方法问题。'}</p>`
+      ? `<strong>${mode === 'catalog' ? '问目录' : '自由提问'}</strong><p>${mode === 'catalog' ? '从本站的章节、工具和 2,600 多条资源里找出处，再让 AI 组织回答。' : '直接向模型提问，适合概念与方法问题。'}</p>`
       : '<strong>先配置一个 AI 服务。</strong><p>支持 DeepSeek、Meta Muse 或任意 OpenAI 兼容接口，key 只保存在你的浏览器。</p><button type="button" class="cai-btn primary" data-act="settings">配置 API key</button>';
     const welcome = `<div class="cai-welcome"><div class="cai-intro">${orb()}<div>${intro}</div></div><div class="cai-sugs">${SUGGEST[mode].map((q) => `<button type="button" data-sug="${esc(T(q))}"><i>${svgIcon(ICON[mode], 15)}</i><span>${esc(T(q))}</span><b>${svgIcon(ICON.go, 15)}</b></button>`).join('')}</div></div>`;
     log.innerHTML = history[mode].length ? history[mode].map(renderMsg).join('') : welcome;
     log.scrollTop = log.scrollHeight;
+  }
+  /** What was found and whether the answer is still coming. Each piece is translated on its own: together they match no entry. */
+  function metaLine(m) {
+    const here = (m.refs || []).filter((r) => r.page).length, n = (m.refs || []).length - here;
+    const found = m.refs && (here ? `· 检索到本站 ${here} 处、目录资源 ${n} 条` : `· 检索到 ${n} 条目录资源`);
+    return [found, m.pending && '· 生成中…'].filter(Boolean).map((x) => ` ${T(x)}`).join('');
   }
   function usageLine(m) {
     if (!m.usage) return '';
@@ -1508,18 +1548,18 @@
     return (m.refs || []).map((r, i) => ({ ...r, n: i + 1 })).filter((r) => cited.has(r.n));
   }
   function refsMarkup(refs) {
-    return refs.map((r) => `<a href="${esc(safeURL(r.url))}" target="_blank" rel="noopener noreferrer"><b>${r.n}</b><span>${esc(r.title)}</span><small>${esc(r.sources[0] || '')}</small></a>`).join('');
+    return refs.map((r) => `<a href="${esc(refURL(r))}"${refTarget(r)}><b>${r.n}</b><span>${esc(r.title)}</span><small>${esc(r.sources[0] || '')}</small></a>`).join('');
   }
   function renderMsg(m) {
     if (m.role === 'user') return `<div class="cai-msg user">${m.thumbs?.length ? `<span class="cai-pics">${m.thumbs.map((t, i) => `<img src="${esc(safeImg(t))}" alt="${esc(T(`附图 ${i + 1}`))}">`).join('')}</span>` : ''}${m.files?.length ? `<span class="cai-files">${m.files.map((f) => `<span>${svgIcon(ICON.doc, 14)}<b translate="no">${esc(f.name)}</b>${f.clipped ? `<small>${esc(T('（只发了首尾）'))}</small>` : ''}</span>`).join('')}</span>` : ''}${esc(m.content)}</div>`;
     if (m.error) return `<div class="cai-err">${esc(m.error)}${m.code === 'no-key' ? ' <button type="button" class="cai-btn" data-act="settings" style="margin-left:6px;height:28px">去设置</button>' : ''}</div>`;
     const refs = citedRefs(m);
-    return `<div class="cai-msg bot"><div class="cai-who">${orb()}<span class="cai-name" translate="no">MolAstria</span><span class="cai-meta">${m.refs ? ` · 检索到 ${m.refs.length} 条目录资源` : ''}${m.pending ? ' · 生成中…' : ''}</span></div><div class="cai-bubble">${m.reasoning ? `<details class="cai-think"><summary>思考过程（${m.reasoning.length} 字）</summary><div class="cai-body">${esc(m.reasoning)}</div></details>` : ''}<div class="cai-body">${markdown(m.content || (m.pending ? '…' : ''), m.refs)}</div>${refs.length ? `<div class="cai-refs">${refsMarkup(refs)}</div>` : ''}</div>${usageLine(m)}</div>`;
+    return `<div class="cai-msg bot"><div class="cai-who">${orb()}<span class="cai-name" translate="no">MolAstria</span><span class="cai-meta">${esc(metaLine(m))}</span></div><div class="cai-bubble">${m.reasoning ? `<details class="cai-think"><summary>思考过程（${m.reasoning.length} 字）</summary><div class="cai-body">${esc(m.reasoning)}</div></details>` : ''}<div class="cai-body">${markdown(m.content || (m.pending ? '…' : ''), m.refs)}</div>${refs.length ? `<div class="cai-refs">${refsMarkup(refs)}</div>` : ''}</div>${usageLine(m)}</div>`;
   }
   function updateStreamingMsg(node, m) {
     if (!node || !node.isConnected) return;
     const meta = node.querySelector('.cai-meta');
-    if (meta) meta.textContent = `${m.refs ? ` · 检索到 ${m.refs.length} 条目录资源` : ''}${m.pending ? ' · 生成中…' : ''}`;
+    if (meta) meta.textContent = metaLine(m);
     const bubble = node.querySelector('.cai-bubble');
     if (bubble) {
       const body = bubble.querySelector(':scope > .cai-body');
@@ -1615,12 +1655,12 @@
             if (Array.isArray(kw)) query = `${question} ${kw.join(' ')}`;
           } catch (e) { if (e.name === 'AbortError') throw e; }
         }
-        const refs = await retrieve(query, 12);
+        const refs = await retrieve(query, 12, { site: question });
         bot.refs = refs;
         paint();
         const context = refs.length ? refs.map((r, i) => `[${i + 1}] ${r.title}\n来源：${r.sources.join(' / ')}${r.date ? ` · ${r.date}` : ''}\n链接：${r.url}\n摘要：${r.excerpt}`).join('\n\n') : '（没有检索到相关条目）';
         const prior = priorTurns(list.slice(0, -2).filter((m) => !m.error).slice(-6), room);
-        messages = [{ role: 'system', content: SYSTEM.catalog + LANG_NOTE() }, ...prior, { role: 'user', content: withImages(`${asked(`问题：${question}${images.length ? `\n（问题附了 ${images.length} 张图，先看图）` : ''}`)}\n\n本站目录检索结果：\n${context}`, images) }];
+        messages = [{ role: 'system', content: SYSTEM.catalog + (refs.some((r) => r.page) ? SITE_RULE : '') + LANG_NOTE() }, ...prior, { role: 'user', content: withImages(`${asked(`问题：${question}${images.length ? `\n（问题附了 ${images.length} 张图，先看图）` : ''}`)}\n\n本站目录检索结果：\n${context}`, images) }];
       } else {
         const prior = priorTurns(list.slice(0, -2).filter((m) => !m.error && !m.pending).slice(-9), room);
         messages = [{ role: 'system', content: SYSTEM.free + LANG_NOTE() }, ...prior, { role: 'user', content: withImages(asked(question), images) }];

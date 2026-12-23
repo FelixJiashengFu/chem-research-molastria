@@ -1,4 +1,4 @@
-// 复习卡片（public/review/review-core.js）：存档清洗、三个卡组、到期队列、每天新卡上限、简化调度、Anki 导出。
+// 复习卡片（public/review/review-core.js）：存档清洗、四个卡组、到期队列、每天新卡上限、简化调度、公式的简单写法、Anki 导出。
 //   node --test tools/review-test.mjs
 // ts-fsrs 本身不在这里测（它从 CDN 载入，有自己的测试）；这里用 simpleScheduler 和一个记录调用的假调度器。
 import { test } from 'node:test';
@@ -6,9 +6,11 @@ import assert from 'node:assert/strict';
 import { createRequire } from 'node:module';
 import { readFileSync } from 'node:fs';
 import vm from 'node:vm';
+import { build, extra } from './build-review.mjs';
 
 const require = createRequire(import.meta.url);
 const R = require('../public/review/review-core.js');
+const START = require('../public/start/start-core.js');
 const MIN = 60000, DAY = 86400000;
 const NOW = Date.UTC(2026, 10, 10, 12, 0, 0);
 
@@ -28,7 +30,7 @@ test('migrate: anything stored becomes a valid state, bad parts dropped', () => 
     log: [{ id: 'terms:abc', at: NOW, r: 3 }, { id: 'terms:abc', at: NOW, r: 9 }, { id: 'x', at: NOW, r: 1 }],
     newDay: { day: '2026-11-10', n: 4.4 }
   }));
-  assert.deepEqual(st.decks, { terms: false, learn: true, mine: true });
+  assert.deepEqual(st.decks, { read: true, terms: false, learn: true, mine: true });
   assert.equal(st.dir, 'en-zh');
   assert.equal(st.newPerDay, 15, 'out-of-range limit falls back');
   assert.deepEqual(Object.keys(st.sched), ['terms:abc']);
@@ -85,6 +87,65 @@ test('Study Desk deck: chains become “what follows?” cards, propositions bec
   for (const raw of [null, '', '{', { props: 'x' }]) assert.deepEqual(R.learnCards(raw), []);
 });
 
+/** 生成的要点文件（points/<栏目>.js）放进一个沙箱里读出来。 */
+const POINTS = (() => {
+  const ctx = { window: {} };
+  for (const [dir] of Object.entries(START.SEEN)) { const f = new URL(`../public/review/points/${R.pointFile(dir.slice(0, -1))}`, import.meta.url); if (dir !== 'ai-math/') vm.runInNewContext(readFileSync(f, 'utf8'), ctx); }
+  vm.runInNewContext(readFileSync(new URL('../public/review/points/chemistry-organic.js', import.meta.url), 'utf8'), ctx);
+  return ctx.window.MOLASTRIA_REVIEW_POINTS;
+})();
+
+test('the key-point files are up to date (node tools/build-review.mjs)', () => {
+  const files = build();
+  assert.deepEqual(extra(files), [], 'files of sections that no longer exist');
+  for (const [name, body] of Object.entries(files)) assert.ok(readFileSync(new URL(`../public/review/points/${name}`, import.meta.url), 'utf8').replace(/\r\n/g, '\n') === body, `public/review/points/${name} is stale`);
+});
+
+test('chapters read become cards: exactly their key points, newest chapter first, the same ids in both languages', () => {
+  const read = (store) => (k) => store[k] ?? null;
+  const books = START.readBooks(read({ 'molastria-dft': { seen: ['ks'] } }));
+  const zh = R.pointCards(POINTS, books), en = R.pointCards(POINTS, books, true);
+  assert.equal(zh.length, POINTS.dft.ch.ks.p.length); assert.ok(zh.length >= 4);
+  assert.ok(zh.every((c) => c.deck === 'read' && c.href === 'dft/index.html#c-ks' && c.from === '密度泛函理论 · Kohn–Sham 方程'));
+  assert.deepEqual(en.map((c) => c.id), zh.map((c) => c.id), 'progress is shared between the languages');
+  assert.doesNotMatch(JSON.stringify(en), /[一-鿿]/);
+  assert.deepEqual(R.pointCards(POINTS, []), []); assert.deepEqual(R.pointCards(undefined, books), []);
+  // 最近读的栏目在前，栏目里刚读过的章在前；别的设备读过的（合并记录）也算；没有要点的栏目和不认识的章跳过
+  const more = START.readBooks(read({ 'molastria-dft': { seen: ['why', 'ks', 'gone'], last: 'ks', at: 5 }, 'molastria-aim': { seen: ['05'], at: 9 }, 'molastria-read': { v: 1, s: { 'chemistry/organic': { done: ['stereo'], open: { stereo: 7 } } } } }));
+  assert.deepEqual([...new Set(R.pointCards(POINTS, more).map((c) => c.href))], ['chemistry/organic/index.html#c-stereo', 'dft/index.html#c-ks', 'dft/index.html#c-why']);
+});
+
+test('every key-point card is complete, in both languages, with ids the store accepts and no leftover markup', () => {
+  const books = Object.entries(POINTS).map(([book, b]) => ({ book, seen: Object.keys(b.ch) })), ids = new Set();
+  for (const en of [false, true]) for (const c of R.pointCards(POINTS, books, en)) {
+    assert.ok(R.migrate({ sched: { [c.id]: { due: NOW } } }).sched[c.id], c.id);
+    assert.ok(c.front && c.back && c.from, c.id);
+    assert.doesNotMatch(c.front + c.back, /<a\b|<annotation|chm-cites|\[\[|\{\{|undefined|\$/, c.id);
+    if (!en) { assert.ok(!ids.has(c.id), `twice: ${c.id}`); ids.add(c.id); }
+  }
+  assert.ok(ids.size > 900, `${ids.size} cards`);
+});
+
+test('someone who already reviews keeps everything when the new deck arrives', () => {
+  const old = R.migrate({ v: 1, decks: { terms: true, learn: false, mine: true }, dir: 'zh-en', newPerDay: 8, sched: { 'terms:abc': { due: NOW, reps: 2, state: 2 } }, mine: [{ id: 'a', front: 'Q', back: 'A', tags: [], created: 5 }], log: [{ id: 'terms:abc', at: NOW, r: 3 }], newDay: { day: '2026-11-10', n: 3 } });
+  assert.deepEqual(old.decks, { read: true, terms: true, learn: false, mine: true });
+  assert.deepEqual([Object.keys(old.sched), old.mine.length, old.log.length, old.newPerDay, old.newDay.n], [['terms:abc'], 1, 1, 8, 3]);
+  // 每天的新卡上限照旧，读过的要点排在术语前面、自己的卡后面
+  const cards = [...R.mineCards(old), ...R.pointCards(POINTS, [{ book: 'dft', seen: ['ks'] }]), ...R.termCards([['密度泛函', 'dft'], ['隧穿', 'tunnelling']])];
+  const q = R.buildQueue(old, cards, NOW, 0).queue;
+  assert.equal(q.length, 5); assert.deepEqual([...new Set(q.map((c) => c.deck))], ['mine', 'read']);
+});
+
+test('formulas written with sub and sup only, for Anki and page descriptions', () => {
+  const m = (inner) => R.simpleMath(`a <math xmlns="x"><mrow>${inner}</mrow><annotation encoding="application/x-tex">\\x</annotation></math> b`);
+  assert.equal(m('<msub><mi>k</mi><mi>B</mi></msub><mi>T</mi><mi mathvariant="normal">/</mi><mi>h</mi>'), 'a k<sub>B</sub>T/h b');
+  assert.equal(m('<mi>τ</mi><mo>=</mo><mfrac><mi>π</mi><mn>2</mn></mfrac><msubsup><mi>ω</mi><mi>p</mi><mn>2</mn></msubsup>'), 'a τ = (π/2)ω<sub>p</sub><sup>2</sup> b');
+  assert.equal(m('<msup><mi>e</mi><mrow><mo>−</mo><mi>E</mi><mi mathvariant="normal">/</mi><mi>k</mi><mi>T</mi></mrow></msup>'), 'a e<sup>−E/kT</sup> b');
+  assert.equal(m('<mo>−</mo><mn>1</mn><mo>+</mo><msqrt><mrow><mi>x</mi><mo>+</mo><mn>1</mn></mrow></msqrt>'), 'a −1 + √(x + 1) b');
+  assert.equal(m('<mover accent="true"><mi>H</mi><mo>^</mo></mover><msup><mi>ε</mi><mo mathvariant="normal" lspace="0em" rspace="0em">′</mo></msup>'), 'a Ĥε′ b');
+  assert.equal(R.simpleMath('no formula'), 'no formula');
+});
+
 test('own cards: add, refuse incomplete ones, remove with their schedule', () => {
   const st = R.emptyState();
   const id = R.addMine(st, { front: '薛定谔方程', back: 'iħ∂ψ/∂t = Ĥψ', tags: ['量子 物理'] }, { now: NOW, id: 'k1' });
@@ -119,7 +180,7 @@ test('queue: due cards first by due time, then new cards up to the daily limit, 
   st.decks.terms = false;
   q = R.buildQueue(st, cards, NOW, 0);
   assert.deepEqual(q.queue.map((c) => c.id), ['mine:m1']);
-  assert.deepEqual(R.deckStats(st, cards, NOW), { terms: { total: 3, fresh: 1, due: 2 }, learn: { total: 1, fresh: 0, due: 0 }, mine: { total: 1, fresh: 1, due: 0 } });
+  assert.deepEqual(R.deckStats(st, cards, NOW), { read: { total: 0, fresh: 0, due: 0 }, terms: { total: 3, fresh: 1, due: 2 }, learn: { total: 1, fresh: 0, due: 0 }, mine: { total: 1, fresh: 1, due: 0 } });
 });
 
 test('record: uses the scheduler, counts new cards per local day, keeps the log short', () => {
@@ -183,6 +244,11 @@ test('Anki export: file headers, one note per line, HTML-escaped fields and tags
   assert.equal(lines[5], 'a &lt; b &amp; &quot;c&quot;\tline 1<br>line 2\tMolAstria MolAstria::mine QM');
   assert.equal(lines[6], '由这些推出什么？<br>· P1<br>· P2\tC\tMolAstria MolAstria::learn');
   assert.equal(lines[7], '密度泛函\tdensity functional<br>也写作：dft\tMolAstria MolAstria::terms');
+  // 要点卡带公式：正反面本来就是 HTML，不再转义；公式写成上下标，链接写全
+  const p = R.pointCards(POINTS, [{ book: 'reaction', seen: ['tst'] }])[0], [front, back, tags] = R.ankiText([p]).trimEnd().split('\n').at(-1).split('\t');
+  assert.match(front, /^反应动力学与过渡态 · .+<br><b>k<sub>B<\/sub>T\/h = 6\.21 × 10<sup>12<\/sup> s<sup>−1<\/sup>（25 °C）<\/b>$/);
+  assert.match(back, /<br><a href="https:\/\/molastria\.com\/reaction\/index\.html#c-tst">回到这一章<\/a>$/); assert.doesNotMatch(front + back, /<math/);
+  assert.equal(tags, 'MolAstria MolAstria::read');
   const en = R.ankiText(cards.slice(1, 2), { t: (s) => (s === '由这些推出什么？' ? 'What follows from these?' : s) });
   assert.match(en, /What follows from these\?<br>· P1/);
 });

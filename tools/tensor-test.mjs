@@ -2,7 +2,7 @@
 // 张量网络与强关联（/tensor/）：线性代数（本征值、SVD、Lanczos）对照已知矩阵；横场 Ising 链的精确对角化、两格点 DMRG 对照
 // 自由费米子的精确能量；Heisenberg 链的 DMRG 对照精确对角化；MPS 截断的保真度；AKLT 的 ξ = 1/ln 3 和弦序 −4/9；临界链的
 // 中心荷 c ≈ 1；淬火后纠缠线性增长；二维面积律；Hubbard 链的 RHF / UHF / 精确；二聚体的解析解；行列式和 CSF 计数；铁簇的自旋
-// 多重态；Fiedler 排序；随机线路的 Page 值；各章例题的数字；生成的内容是最新的、十章中英齐全、十四个演示都登记了、95 篇文献
+// 多重态；Fiedler 排序；随机线路的 Page 值；各章例题的数字；生成的内容是最新的、十章中英齐全、十四个演示都登记了、105 篇文献
 // 都被引用，顶栏和 SEO 接上了。
 import test from 'node:test';
 import assert from 'node:assert/strict';
@@ -131,7 +131,7 @@ test('生成的内容是最新的、十章中英齐全、演示都登记了、�
     for (const id of ids) { const ch = C.chapters[id]; assert.ok(ch.body.length >= 6, id); assert.ok(ch.points.length >= 4 && ch.math.length >= 3 && ch.example, id); for (const b of ch.body) if (b.demo) assert.ok(DEMOS[b.demo], b.demo); }
     const shown = new Set(); for (const c of C.index.chapters) for (const d of c.demos) { assert.ok(DEMOS[d], d); shown.add(d); }
     assert.equal(shown.size, names.length, '每个演示都放进了某一章');
-    assert.equal(C.refs.length, 95); for (const r of C.refs) assert.ok(r.used.length, r.id);
+    assert.equal(C.refs.length, 105); for (const r of C.refs) assert.ok(r.used.length, r.id);
     assert.equal(C.index.quiz.length, 12); for (const q of C.index.quiz) assert.ok(q.a < q.opts.length);
     const t = JSON.stringify(C), m = /\[@|\{\{ch:|\[\[[^"[]|\$[^$"]{1,40}\$|\\`|undefined|NaN|&amp;amp;/.exec(t);
     assert.ok(!m, m && `没转换的标记：…${t.slice(Math.max(0, m.index - 50), m.index + 30)}…`);

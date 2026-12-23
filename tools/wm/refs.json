@@ -256,7 +256,7 @@
   "authors": "A. Bardes, Q. Garrido, J. Ponce, X. Chen, M. Rabbat, et al.",
   "year": 2024,
   "title": "Revisiting Feature Prediction for Learning Visual Representations from Video",
-  "journal": "arXiv preprint",
+  "journal": "arXiv preprint; Transactions on Machine Learning Research",
   "vol": "",
   "pages": "",
   "doi": "",
@@ -326,7 +326,7 @@
   "authors": "D. Valevski, Y. Leviathan, M. Arar, S. Fruchter",
   "year": 2024,
   "title": "Diffusion Models Are Real-Time Game Engines",
-  "journal": "arXiv preprint",
+  "journal": "arXiv preprint; ICLR 2025",
   "vol": "",
   "pages": "",
   "doi": "",
@@ -396,7 +396,7 @@
   "authors": "B. Kang, Y. Yue, R. Lu, Z. Lin, Y. Zhao, et al.",
   "year": 2024,
   "title": "How Far is Video Generation from World Model: A Physical Law Perspective",
-  "journal": "arXiv preprint",
+  "journal": "arXiv preprint; ICML 2025 (PMLR 267)",
   "vol": "",
   "pages": "",
   "doi": "",
@@ -410,7 +410,7 @@
   "authors": "S. Motamed, L. Culp, K. Swersky, P. Jaini, R. Geirhos",
   "year": 2025,
   "title": "Do generative video models understand physical principles?",
-  "journal": "arXiv preprint",
+  "journal": "arXiv preprint; WACV 2026, 948–958",
   "vol": "",
   "pages": "",
   "doi": "",
@@ -620,7 +620,7 @@
   "authors": "R. Ohana, M. McCabe, L. Meyer, R. Morel, F. J. Agocs, et al.",
   "year": 2024,
   "title": "The Well: a Large-Scale Collection of Diverse Physics Simulations for Machine Learning",
-  "journal": "arXiv preprint",
+  "journal": "Advances in Neural Information Processing Systems 37 (Datasets and Benchmarks Track)",
   "vol": "",
   "pages": "",
   "doi": "",
@@ -788,7 +788,7 @@
   "authors": "B. M. Wood, M. Dzamba, X. Fu, M. Gao, M. Shuaibi, et al.",
   "year": 2025,
   "title": "UMA: A Family of Universal Models for Atoms",
-  "journal": "arXiv preprint",
+  "journal": "Advances in Neural Information Processing Systems 38",
   "vol": "",
   "pages": "",
   "doi": "",
@@ -1118,5 +1118,118 @@
   "url": "",
   "short": "Cheetham & Seshadri 2024",
   "note": null
+ },
+ {
+  "id": "szymanski2026corr",
+  "authors": "N. J. Szymanski, B. Rendy, Y. Fei, R. E. Kumar, T. He, et al.",
+  "year": 2026,
+  "title": "Author Correction: An autonomous laboratory for the accelerated synthesis of inorganic materials",
+  "journal": "Nature",
+  "vol": "650",
+  "pages": "E1",
+  "doi": "10.1038/s41586-025-09992-y",
+  "arxiv": "",
+  "url": "",
+  "short": "Szymanski et al. 2026",
+  "note": [
+   "A-Lab 论文的作者更正（2026-01-19）。",
+   "The A-Lab paper’s Author Correction (19 January 2026)."
+  ]
+ },
+ {
+  "id": "adesiji2026",
+  "authors": "A. D. Adesiji, J. Wang, C.-S. Kuo, K. A. Brown",
+  "year": 2026,
+  "title": "Benchmarking self-driving labs",
+  "journal": "Digital Discovery",
+  "vol": "5",
+  "pages": "14–27",
+  "doi": "10.1039/d5dd00337g",
+  "arxiv": "",
+  "url": "",
+  "short": "Adesiji et al. 2026",
+  "note": null
+ },
+ {
+  "id": "klochowicz2026",
+  "authors": "P. Klochowicz, A. F. Kassir, C. Parida, J. M. Granda",
+  "year": 2026,
+  "title": "Reinforcement learning guided robotic platform that investigates and discovers asymmetric reactions",
+  "journal": "Nature Communications",
+  "vol": "",
+  "pages": "",
+  "doi": "10.1038/s41467-026-78271-9",
+  "arxiv": "",
+  "url": "",
+  "short": "Klochowicz et al. 2026",
+  "note": [
+   "2026-10-13 在线发表，还没有卷号和文章编号。",
+   "Published online on 13 October 2026; no volume or article number yet."
+  ]
+ },
+ {
+  "id": "alampara2026",
+  "authors": "N. Alampara, S. Miret, K. M. Jablonka",
+  "year": 2026,
+  "title": "Less can be more for predicting properties with large language models",
+  "journal": "Nature Computational Science",
+  "vol": "6",
+  "pages": "1124–1132",
+  "doi": "10.1038/s43588-026-01045-2",
+  "arxiv": "",
+  "url": "",
+  "short": "Alampara et al. 2026",
+  "note": null
+ },
+ {
+  "id": "digianluca2026",
+  "authors": "G. D. Di Gianluca, J. Grossmann, J. Niedel, J. Esquivel, M. Crossman, T. Miniati, et al.",
+  "year": 2026,
+  "title": "Experimental Evaluation of High-Throughput Structure Predictions",
+  "journal": "arXiv preprint",
+  "vol": "",
+  "pages": "",
+  "doi": "",
+  "arxiv": "2611.09671",
+  "url": "",
+  "short": "Di Gianluca et al. 2026",
+  "note": [
+   "预印本（2026-11，第 2 版），未经同行评议。",
+   "A preprint (November 2026, version 2), not peer-reviewed."
+  ]
+ },
+ {
+  "id": "kaiser2026",
+  "authors": "S. Kaiser, Y. Peng, F. Pellegrini, A. Lindsay, K. Ghosh, C. Knight, et al.",
+  "year": 2026,
+  "title": "A comprehensive benchmark for water with foundation machine learned interatomic potentials",
+  "journal": "arXiv preprint",
+  "vol": "",
+  "pages": "",
+  "doi": "",
+  "arxiv": "2612.31292",
+  "url": "",
+  "short": "Kaiser et al. 2026",
+  "note": [
+   "预印本（2026-12-18），未经同行评议；作者里有 SPLICE 的开发者，SPLICE 也在比较之列。",
+   "A preprint (18 December 2026), not peer-reviewed; the authors include developers of SPLICE, one of the models compared."
+  ]
+ },
+ {
+  "id": "gastegger2026",
+  "authors": "M. Gastegger, A. E. Foster, J. Jiménez-Luna, T. Hempel, S. Lewis, Y. Xie, et al.",
+  "year": 2026,
+  "title": "BioEmu2: Scalable Emulation of Biomolecular Dynamics",
+  "journal": "arXiv preprint",
+  "vol": "",
+  "pages": "",
+  "doi": "",
+  "arxiv": "2611.27924",
+  "url": "",
+  "short": "Gastegger et al. 2026",
+  "note": [
+   "预印本（2026-11-20），未经同行评议；代码和参数以 MIT 许可公开。",
+   "A preprint (20 November 2026), not peer-reviewed; code and weights are public under the MIT licence."
+  ]
  }
 ]

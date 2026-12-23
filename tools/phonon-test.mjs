@@ -2,7 +2,7 @@
 // 准粒子 · 声子（/quasiparticles/phonons/）：演示的数学对照解析结果（一维链的色散和力常数矩阵、双原子链边界频率、
 // 正方格子的声速、fcc 态密度归一和 X 点、Debye 热容的两个极限、中子运动学、拉曼温度计、FPU 能量守恒和回归、
 // 准谐近似的 Grüneisen 关系、热导率的斜率、冻结声子在准确点上的误差和虚频），章里例题的算术，
-// 生成的内容是最新的、九章中英齐全、十一个演示都登记了、53 篇文献都被引用，顶栏和 SEO 接上了。
+// 生成的内容是最新的、九章中英齐全、十一个演示都登记了、58 篇文献都被引用，顶栏和 SEO 接上了。
 import test from 'node:test';
 import assert from 'node:assert/strict';
 import fs from 'node:fs';
@@ -127,7 +127,7 @@ test('生成的内容是最新的、九章中英齐全、演示都登记了、�
     for (const id of ids) { const ch = C.chapters[id]; assert.ok(ch.body.length >= 8, id); assert.ok(ch.points.length >= 5 && ch.math.length >= 4 && ch.example, id); for (const b of ch.body) if (b.demo) assert.ok(DEMOS[b.demo], b.demo); }
     const shown = new Set(); for (const c of C.index.chapters) for (const d of c.demos) { assert.ok(DEMOS[d], d); shown.add(d); }
     assert.equal(shown.size, 11, '每个演示都放进了某一章');
-    assert.equal(C.refs.length, 53); for (const r of C.refs) assert.ok(r.used.length, r.id);
+    assert.equal(C.refs.length, 58); for (const r of C.refs) assert.ok(r.used.length, r.id);
     assert.ok(C.index.quiz.length >= 10); for (const q of C.index.quiz) assert.ok(q.a < q.opts.length);
     const t = JSON.stringify(C), m = /\[@|\{\{ch:|\[\[[^"[]|\$[^$"]{1,40}\$|\\`|undefined|NaN|&amp;amp;/.exec(t);
     assert.ok(!m, m && `没转换的标记：…${t.slice(Math.max(0, m.index - 50), m.index + 30)}…`);
