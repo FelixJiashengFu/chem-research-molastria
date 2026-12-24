@@ -10,7 +10,8 @@ import { tmpdir } from 'node:os';
 import { fileURLToPath } from 'node:url';
 import { execFileSync } from 'node:child_process';
 
-export const COMMIT = 'c93c9125cccdfea3cb8e0f714b3d33759d44905b';
+// On the branch molastria-embed: main has been redesigned since (XC Atlas, 2026-12) and is not embedded here. Corrections to the texts go to both.
+export const COMMIT = '991e95c6d6d3cc2dae04244031d9bcf447df70fa';
 export const REPO_URL = 'https://github.com/FelixJiashengFu/exc-functional-history.git';
 const LANGS = ['zh', 'en', 'de', 'ja', 'ru', 'fr'];
 

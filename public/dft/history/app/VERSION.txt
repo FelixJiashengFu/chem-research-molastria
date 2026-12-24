@@ -1,4 +1,4 @@
-exc-functional-history c93c9125cccdfea3cb8e0f714b3d33759d44905b
+exc-functional-history 991e95c6d6d3cc2dae04244031d9bcf447df70fa
 source https://github.com/FelixJiashengFu/exc-functional-history.git
 languages zh en de ja ru fr
 vendored by tools/vendor-exc-history.mjs
