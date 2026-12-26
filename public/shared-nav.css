@@ -351,9 +351,6 @@ main[translate=no],main>:has(>noscript:only-child){min-height:90vh!important}
 pre:focus-visible,[role="region"]:focus-visible,[data-mw-focus-fallback]:focus,[data-mw-focus-fallback]:focus-visible{outline:3px solid var(--gold);outline-offset:2px}
 [data-mw-focus-fallback]:focus,[data-mw-focus-fallback]:focus-visible{border-radius:6px}
 .cr-sr{position:absolute;width:1px;height:1px;overflow:hidden;clip-path:inset(50%)}
-.cr-reflow-box{min-width:0;max-width:100%;overflow:hidden}
-.cr-reflow-media{display:block;width:100%;max-width:100%;height:auto}
-.cr-text-flow{display:block;-webkit-line-clamp:unset;overflow:visible;overflow-wrap:anywhere}
 html[data-cr-tabbing]{scroll-behavior:auto!important}
 /* 高对比度模式：系统把背景色都换掉，靠背景画的箭头和选中状态就看不见了 */
 @media (forced-colors:active){
@@ -369,7 +366,19 @@ html[data-cr-tabbing]{scroll-behavior:auto!important}
   .cr-compact .cr-menu-btn{min-width:0;max-width:100%;flex:0 1 auto}
   .cr-compact .cr-where{min-width:0}
   .cr-compact .cr-menu-btn>svg{flex:none}
-  @container crbar (max-width:940px){.cr-brand small,.cr-ai-btn .cr-label{display:none!important}.cr-tools{gap:4px}}
-  @container crbar (max-width:715px){.cr-where{display:none}.cr-tools .cr-icon-btn{width:32px}.cr-tools .cr-ai-btn{padding-inline:10px}.cr-menu-btn{padding-inline:8px}.cr-brand{gap:6px}.cr-word{font-size:17px}}
-  @container crbar (max-width:572px){.cr-brand .cr-word{position:absolute;clip-path:inset(50%);width:1px;height:1px;overflow:hidden}}
+  @container crbar (max-width:940px){
+    .cr-brand small,.cr-ai-btn .cr-label{display:none!important}
+    .cr-tools{gap:4px}
+  }
+  @container crbar (max-width:715px){
+    .cr-where{display:none}
+    .cr-tools .cr-icon-btn{width:32px}
+    .cr-tools .cr-ai-btn{padding-inline:10px}
+    .cr-menu-btn{padding-inline:8px}
+    .cr-brand{gap:6px}
+    .cr-word{font-size:17px}
+  }
+  @container crbar (max-width:572px){
+    .cr-brand .cr-word{position:absolute;clip-path:inset(50%);width:1px;height:1px;overflow:hidden}
+  }
 }

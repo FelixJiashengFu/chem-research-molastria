@@ -626,6 +626,10 @@ function profLink(id){
         const newThCss = 'table.sortable th{padding:0} table.sortable th button.th-sort{all:unset;box-sizing:border-box;display:inline-flex;align-items:center;gap:4px;width:100%;padding:8px 12px;cursor:pointer;color:inherit;font:inherit;text-align:inherit} table.sortable th.n button.th-sort{justify-content:flex-end} table.sortable th button.th-sort:hover{color:var(--accent)} table.sortable th button.th-sort:focus-visible{outline:2px solid var(--accent);outline-offset:-2px}';
         next = patchOnce(next, oldThCss, newThCss, 'na-companies th-sort CSS');
 
+        // An existing copy already has the complete legend rule except for the border.
+        // Upgrade it before matching the upstream suffix, or the old rule is duplicated.
+        const legend = '.mapleg button.pill{cursor:pointer;font-family:inherit;line-height:inherit;appearance:none';
+        next = next.replace(legend + '}', legend + ';border-color:var(--control-border)}');
         next = patchOnce(
           next,
           '.mapleg .pill.off{opacity:.35}',

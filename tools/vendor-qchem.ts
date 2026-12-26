@@ -190,6 +190,30 @@ html = patchOnce(
   "resize handler #plot placeholder redraw",
 );
 
+// The color key has a fixed intrinsic width. Keep the swatch flexible and let
+// only the numeric tables scroll, without wrapping signs away from values.
+const reflowCss = `.cbar canvas{min-width:0}
+.qc-table{overflow-x:auto;max-width:100%}
+.qc-table table{overflow-wrap:normal}
+.qc-table td.num{white-space:nowrap}
+.qc-table:focus-visible{outline:2px solid var(--accent);outline-offset:2px}
+.legend,.btns,.ctrl,h2{flex-wrap:wrap}
+@media (max-width:480px){
+  .panel,.chip,.foot{overflow-wrap:anywhere}
+  .row2,.optgrid{grid-template-columns:repeat(2,minmax(0,1fr))}
+  .ctrl,.field,select{min-width:0;max-width:100%}
+  .card .v{white-space:normal}
+}`;
+html = patchOnce(html, ".cbar{display:flex;", reflowCss + "\n.cbar{display:flex;", "color key and result reflow");
+for (const [id, title, body] of [
+  ["corr", '电子相关 <span class="tag" id="corrTag"></span>', '<table id="corrTable"></table>'],
+  ["energy", "能量分解", '<table id="eTable"><tbody><tr><td class="empty">尚未计算。</td></tr></tbody></table>'],
+  ["population", "布居分析与偶极矩", '<div id="popBox" class="empty">尚未计算。</div>'],
+]) {
+  html = patchOnce(html, `<h2>${title}</h2>`, `<h2 id="${id}-label">${title}</h2>`, id + " heading");
+  html = patchOnce(html, body, `<div class="qc-table" tabindex="0" role="region" aria-labelledby="${id}-label">${body}</div>`, id + " table scroll");
+}
+
 // 3. CSS for keyboard-focusable MO row buttons and single-pointer 3D rotation toolbars.
 const A11Y_CSS = `#moTable tr{cursor:pointer}
 label.ck input[type="checkbox"]{width:24px;height:24px;flex:none;margin:0}
@@ -220,6 +244,10 @@ if (!html.includes(".rot-bar{")) {
     "a11y form label CSS",
   );
 }
+
+// --in-place can start from a copy that already has the rotation controls.
+const rotBorder = ".rot-bar button{font:inherit;font-size:12px;color:var(--text);background:var(--panel2);border:1px solid ";
+html = patchOnce(html, rotBorder + "var(--line);", rotBorder + "var(--control-border);", "rotation button border");
 
 // 4. WCAG 2.2 SC 4.1.3 (Status Messages): add role="status" aria-live="polite" to #status and #qStatus.
 html = patchOnce(

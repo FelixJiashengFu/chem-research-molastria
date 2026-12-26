@@ -27,6 +27,7 @@ const SHARED_REFLOW_PAGES = [
 
 const RESIZE_REFLOW_PAGES = [
   '/qchem/app/index.html',
+  '/qchem/app/index.html?lang=en',
   '/research-atlas/app/mcgill/index.html',
   '/research-atlas/app/uoft/index.html',
   '/research-atlas/app/stanford/index.html',
@@ -276,7 +277,14 @@ async function main() {
     for (const route of RESIZE_REFLOW_PAGES) {
       const { ctx, page, errors } = await openPage(browser, baseUrl, route, { width: 1280, height: 800 });
       try {
-        await page.waitForTimeout(450);
+        const isQchem = route.startsWith('/qchem/app/');
+        if (isQchem) {
+          // The color scale and numeric tables only reach their final width after the water example runs.
+          await page.waitForFunction(() => document.querySelector('#popBox table .num') &&
+            document.querySelector('#eTable .num') && document.getElementById('cbMax')?.textContent.trim());
+        } else {
+          await page.waitForSelector('#graph');
+        }
         await page.setViewportSize({ width: 320, height: 568 });
         await page.waitForTimeout(350);
         const check = await page.evaluate(() => {
@@ -297,16 +305,16 @@ async function main() {
           `Horizontal scroll possible after 1280->320px resize on ${route}: window.scrollX=${check.scrollX}`
         );
 
-        if (route === '/qchem/app/index.html') {
+        if (isQchem) {
           const canvasCheck = await page.evaluate(() => {
             const cw = document.documentElement.clientWidth;
-            const ids = ['plot', 'levels', 'mol3d', 'conv'];
+            const ids = ['plot', 'levels', 'mol3d', 'conv', 'cbar', 'cbMax'];
             const overflowing = [];
             for (const id of ids) {
               const el = document.getElementById(id);
-              if (!el) continue;
+              if (!el) throw new Error('Missing QChem result element #' + id);
               const rect = el.getBoundingClientRect();
-              if (rect.width > 0 && rect.right > cw + 0.5) {
+              if (rect.width <= 0 || rect.right > cw + 0.5) {
                 overflowing.push({ id, right: rect.right, width: rect.width, cw });
               }
             }
@@ -317,6 +325,16 @@ async function main() {
             [],
             `QChem canvases overflow 320px viewport after resize: ${JSON.stringify(canvasCheck.overflowing)}`
           );
+          for (const selector of ['#eTable', '#popBox table']) {
+            const accessible = await page.locator(selector).evaluate((table) => {
+              const region = table.closest('[role="region"]');
+              if (!region || region.tabIndex !== 0 || !document.getElementById(region.getAttribute('aria-labelledby'))) return false;
+              const max = region.scrollWidth - region.clientWidth;
+              region.scrollLeft = max;
+              return region.scrollLeft >= max - 1 && region.getBoundingClientRect().right <= window.innerWidth;
+            });
+            assert.ok(accessible, selector + ' must stay readable in a labelled, keyboard-accessible scroll region');
+          }
         } else if (route.startsWith('/research-atlas/app/')) {
           const graphCheck = await page.evaluate(() => {
             const graph = document.getElementById('graph');
