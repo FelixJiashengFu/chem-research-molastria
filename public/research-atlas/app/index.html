@@ -4,8 +4,8 @@
 <meta name="robots" content="noindex">
 <meta charset="utf-8">
 <meta name="viewport" content="width=device-width, initial-scale=1">
-<title>中美研究图谱</title>
-<meta name="description" content="多伦多大学、斯坦福大学数理化研究网络，北美与中国量子化学 / 计算化学合作地图、北美 Top 20 学者、中美细分领域对比与北美产业报告。">
+<title>中美加研究图谱</title>
+<meta name="description" content="中美加高校数理化研究网络，加拿大全国院校目录与合著地图，北美与中国量子化学合作、学者和产业研究。">
 <link rel="preconnect" href="https://fonts.googleapis.com">
 <link rel="stylesheet" href="https://fonts.googleapis.com/css2?family=IBM+Plex+Mono:wght@400;500&family=Noto+Sans+SC:wght@400;500;700&family=Noto+Serif+SC:wght@600;900&display=swap">
 <link rel="stylesheet" href="assets/site.css">
@@ -51,6 +51,15 @@ body.glassy { background: radial-gradient(900px 600px at 85% -10%, color-mix(in 
 .method { display: grid; grid-template-columns: repeat(auto-fit, minmax(220px, 1fr)); gap: 18px; }
 .method div { font-size: 14px; color: var(--ink-2); border-top: 2px solid var(--accent); padding-top: 10px; }
 .method b { display: block; color: var(--ink); font: 600 16px var(--display); margin-bottom: 4px; }
+.ca-entry { margin-top:18px;display:flex;gap:10px 18px;flex-wrap:wrap;font-size:14px;align-items:center }
+.ca-entry a { font-weight:600;position:relative;z-index:2 }
+.ca-entry a:first-child { padding:9px 14px;color:white;background:#155c45;border-radius:8px }
+.ca-preview { height:128px;display:grid;place-items:center;margin:-5px 0 14px;overflow:hidden;background:color-mix(in srgb,var(--ca) 6%,transparent);border-radius:10px }
+.ca-preview img { width:100%;height:128px;object-fit:contain }
+.canada-tile .no { color:color-mix(in srgb,var(--ca) 65%,var(--ink)) }
+.sch-mini { overflow:auto;max-height:132px;scrollbar-width:thin;align-content:start;overscroll-behavior:contain }
+.tile.glass .nums { column-gap:14px }
+@media(max-width:460px){.hero{padding:36px 0 28px}.tile .row1{flex-wrap:wrap}.tile .tag{white-space:normal}.mods{grid-template-columns:minmax(0,1fr)}}
 </style>
 </head>
 <body data-nav="bar" class="glassy">
@@ -59,13 +68,14 @@ body.glassy { background: radial-gradient(900px 600px at 85% -10%, color-mix(in 
   <svg class="hero-art" viewBox="0 0 520 420" aria-hidden="true" id="art"></svg>
   <section class="hero">
     <div class="eyebrow">Research Atlas · 2026</div>
-    <h1>中美<em>·</em>研究图谱</h1>
-    <p class="lede">从中美加二十多所大学的数理化院系网络出发，延伸到整个北美和中国的量子化学与计算化学：谁在做、在哪里、和谁合作、影响力如何、资本流向哪里。七个模块，默认按下面的顺序阅读最顺，也可以拖动卡片换成你喜欢的顺序。</p>
+    <h1>中美加<em>·</em>研究图谱</h1>
+    <p class="lede">查找中国、美国和加拿大高校的数学、物理与化学研究。沿着论文找到研究人员和合作伙伴，或从量子化学与计算化学专题进入学者档案、学科对比和产业报告。</p>
+    <div class="ca-entry"><a href="canada/">加拿大高校研究网络 →</a><a href="canada/?scope=new#directory">浏览新增院校 →</a><a href="canada/?mode=people#directory">查研究人员与课题 →</a></div>
     <div class="hero-figs">
-      <div><b>1,991</b><span>位教授 / 课题组负责人</span></div>
-      <div><b>38 万</b><span>篇论文进入分析</span></div>
-      <div><b>3</b><span>张真实地理合作地图</span></div>
-      <div><b>80+</b><span>张统计图与网络图</span></div>
+      <div><b id="sCount">165</b><span>所大学及相关学院</span></div>
+      <div><b id="sCanada">139</b><span>所加拿大院校</span></div>
+      <div><b id="caWorks">67,083</b><span>篇加拿大三科文献</span></div>
+      <div><b>4</b><span>张地理合作地图</span></div>
       <div><b>164</b><span>家中美企业档案</span></div>
     </div>
     <div class="path" id="path"></div>
@@ -74,12 +84,16 @@ body.glassy { background: radial-gradient(900px 600px at 85% -10%, color-mix(in 
 
 <div class="wrap">
   <section class="mods-sec">
-    <div class="mods-head"><div><div class="eyebrow">Modules</div><h2>七个模块</h2></div>
+    <div class="mods-head"><div><div class="eyebrow">Modules</div><h2>八个模块</h2></div>
       <p>按住任意一张卡片拖动，可以调整模块顺序，顶部导航会跟着变；顺序只保存在你的浏览器里。<button type="button" id="mreset" class="linkbtn">恢复默认顺序</button></p></div>
     <div class="mods" id="mods">
-      <div class="tile glass" data-key="schools"><div class="row1"><span class="no">01</span><span class="tag" id="nSchools">20 所学校 · 交互网络</span></div><h3><a href="schools/">大学数理化研究网络</a></h3><p>每所学校的数学、物理、化学教授如何通过论文、主题、合作者和产业连成一张网。点开列表选择学校，列表同样可以拖动排序。</p>
-        <ul class="sch-mini" id="schmini"></ul>
-        <div class="nums"><span><b>20</b>所中美名校</span><span><b id="sLive">2</b>所已上线</span><span><b id="sProf">434</b>位教授</span><span><b id="sNet">30</b>张网络</span></div></div>
+      <div class="tile glass" data-key="schools"><div class="row1"><span class="no">01</span><span class="tag">中美加院校</span></div><h3><a href="schools/">大学数理化研究网络</a></h3><p>按国家或校名查找学校，浏览研究人员、学科方向和合作网络。院校资料页保留官网和名录入口。</p>
+        <ul class="sch-mini" id="schmini" data-nodrag aria-label="院校快捷入口"></ul>
+        <div class="nums"><span><b id="nSchools">165</b>所院校</span><span><b id="sLive">125</b>所含研究网络</span><span><b id="sNet">1,563</b>张网络</span></div></div>
+      <div class="tile glass canada-tile" data-key="canada"><div class="row1"><span class="no">01B</span><span class="tag">加拿大全国目录</span></div>
+        <h3><a href="canada/">加拿大高校研究网络</a></h3><p>在地图上查看跨校合著，按省区、学科和研究方向查找院校、作者与资助项目。可下载原始出处和论文链接。</p>
+        <div class="ca-preview" aria-hidden="true"><img src="canada/preview.svg" width="320" height="128" alt=""></div>
+        <div class="nums"><span><b id="caMembers">97</b>所协会成员</span><span><b id="caPeople">5,508</b>份研究档案</span><span><b id="caGrants">4,921</b>个资助项目</span></div></div>
       <div class="tile glass" data-key="na-map"><div class="row1"><span class="no">02</span><span class="tag">真实地图</span></div><h3><a href="na-quantum-chem-map/">北美量子化学合作地图</a></h3><p>教授落在学校的真实经纬度上，线是合写论文；点开任何一位看主要论文、近期论文与网内合作者。可按方向、国家筛选。</p>
         <div class="nums"><span><b>1,044</b>位教授</span><span><b>277</b>所学校</span><span><b>4,244</b>条合作线</span><span><b>16.6 万</b>篇论文</span></div></div>
       <div class="tile glass" data-key="na-top20"><div class="row1"><span class="no">03</span><span class="tag">深度档案</span></div><h3><a href="top20/">北美 Top 20 学者</a></h3><p>按语料被引、h 指数、产出和合作广度综合排名。每位学者都有研究综述、代表性贡献、发表与被引时间线和个人合作网络图。</p>
@@ -98,9 +112,9 @@ body.glassy { background: radial-gradient(900px 600px at 85% -10%, color-mix(in 
   <section class="block">
     <div class="sec-head"><div class="no">∗</div><div><h2>方法一页纸</h2><p>所有部分共享同一套数据来源和处理方法，代码与数据都在仓库里。</p></div></div>
     <div class="method">
-      <div><b>数据来源</b>OpenAlex 开放学术图谱（CC0）的论文、作者、机构与主题；院系官网教师名单（两所大学）；Natural Earth 底图；企业部分另有财报与媒体来源。</div>
-      <div><b>教授识别</b>两所大学用院系官网名单；北美与中国地图没有统一名单，按发表记录推断课题组负责人（末位作者比例、持续发表、理论方法论文比例等同一套规则）。</div>
-      <div><b>网络</b>点是教授，线是共同发表的论文数；专题子网按研究主题或方向拆分；个人合作网络取共同发表 ≥ 2 篇的合作者。</div>
+      <div><b>数据来源</b>论文和作者信息来自 OpenAlex。加拿大专题另核对 CICIC、Universities Canada、院系名录及 NSERC 资助记录。地图使用 Natural Earth 底图。</div>
+      <div><b>研究人员</b>院系名录、项目负责人和按论文推断的人员分开标注。不同专题的收录时段与筛选标准见各页说明。</div>
+      <div><b>网络</b>合著线表示真实共同署名，研究相似度来自主题分布。加拿大跨校地图排除单人多重署名及大型团队。</div>
       <div><b>局限</b>按论文推断的名单会混入资深研究员、漏掉论文少或档案被拆分的教授；OpenAlex 对中文姓名消歧较弱；被引是滞后指标，最近几年的论文偏低。</div>
     </div>
   </section>
@@ -136,15 +150,23 @@ document.addEventListener("DOMContentLoaded", function () {
 })();
 </script>
 <script>
-addEventListener("DOMContentLoaded", () => fetch("schools/stats.json").then(r => r.json()).then(st => {
-  const all = Object.assign({ uoft: [298, 52000, 12], stanford: [136, 40000, 18], waterloo: [167, 19000, 24], uiuc: [189, 33500, 25], udem: [96, 17545, 22], mcmaster: [87, 10047, 23], ualberta: [119, 20970, 23], umich: [151, 28101, 23], ucsb: [131, 24726, 21], mcgill: [117, 19258, 22], utaustin: [130, 24370, 23], upenn: [103, 23239, 20], northwestern: [135, 42410, 20], ubc: [218, 27207, 29] }, st);
-  const live = Object.keys(all).filter(k => (window.RA_NAV?.SCHOOLS || []).some(s => s[0] === k && s[4]) || k === "mcgill" || k === "utaustin" || k === "uoft" || k === "stanford" || k === "waterloo" || k === "uiuc" || k === "udem" || k === "mcmaster" || k === "ualberta" || k === "umich" || k === "ubc");
-  const sum = i => live.reduce((a, k) => a + all[k][i], 0);
-  document.getElementById("sLive").textContent = live.length;
-  const ns = document.getElementById("nSchools"); if (ns && window.RA_NAV) ns.textContent = `${window.RA_NAV.SCHOOLS.length} 所学校 · 交互网络`;
-  document.getElementById("sProf").textContent = sum(0).toLocaleString();
-  document.getElementById("sNet").textContent = sum(2);
-}).catch(() => {}));
+addEventListener("DOMContentLoaded", async () => {
+  const schools = window.RA_NAV.SCHOOLS;
+  function set(key, n) { document.getElementById(key).textContent = n.toLocaleString("en-US"); }
+  set("sCount", schools.length);
+  set("nSchools", schools.length);
+  set("sCanada", schools.filter(s => s[3] === "CA").length);
+  try {
+    const [networks, canada] = await Promise.all(["schools/stats.json", "canada/data/index.json"].map(path => fetch(path).then(r => r.json())));
+    const existing = schools.map(s => networks[s[0]]).filter(Boolean);
+    set("sLive", existing.filter(stat => stat[2] > 0).length);
+    set("sNet", existing.reduce((n, stat) => n + stat[2], 0));
+    set("caPeople", canada.totals.profiles);
+    set("caWorks", canada.totals.core);
+    set("caGrants", canada.totals.grants);
+    set("caMembers", canada.totals.members);
+  } catch { /* Keep the published snapshot if the optional counts cannot be read. */ }
+});
 </script>
 </body>
 </html>

@@ -5,7 +5,7 @@
 <meta charset="utf-8">
 <meta name="viewport" content="width=device-width, initial-scale=1">
 <title>大学研究网络</title>
-<meta name="description" content="二十多所中美加名校的数学、物理、化学教授研究网络：选择学校，拖动卡片排序。">
+<meta name="description" content="搜索中美加大学的数理化研究网络，按国家、校名和简称查找学校，浏览加拿大跨校合著地图与数据。">
 <link rel="preconnect" href="https://fonts.googleapis.com">
 <link rel="stylesheet" href="https://fonts.googleapis.com/css2?family=IBM+Plex+Mono:wght@400;500&family=Noto+Sans+SC:wght@400;500;700&family=Noto+Serif+SC:wght@600;900&display=swap">
 <link rel="stylesheet" href="../assets/site.css">
@@ -36,47 +36,101 @@ body.glassy { background: radial-gradient(900px 600px at 90% -10%, color-mix(in 
 .sc:target, .sc.hl { outline: 2px solid var(--accent); outline-offset: 2px; }
 .sc.ra-lift { box-shadow: inset 0 1px 0 var(--glass-hi), 0 26px 60px var(--glass-shade); }
 .sc[hidden] { display: none; }
+#find-school { flex:1; min-width:min(230px,100%); padding:10px 13px; border-radius:9px; border:1px solid var(--line); font:14px var(--body); color:var(--ink); background:var(--raise); }
+#matches { font:13px var(--mono); color:var(--ink-2); }
+.hub-canada { display:flex; gap:8px 24px; align-items:center; flex-wrap:wrap; margin-top:22px; }
+.hub-canada a { color:var(--accent); font-weight:500; font-size:14px; }
+.hub-canada a:first-child { background:#155c45; color:#fff; padding:9px 15px; border-radius:8px; }
+.sc .prov { font:12px var(--mono); color:var(--ink-2); margin:0 auto 0 8px; }
+.sc .en { margin-bottom:16px; }
+.sc .national { font-size:12px; color:var(--accent); margin-top:10px; position:relative; z-index:2; align-self:start; }
+.sc .nums { color:var(--ink-2); flex-wrap:wrap; }
+.sc .fl.CA { background:#156345; } .sc .fl.US { background:#285fa7; } .sc .fl.CN { background:#ad4023; }
+.sc h3 { overflow-wrap:anywhere; }
+.sc:focus-within { outline:2px solid var(--accent); }
+#none { padding:24px 0; }
+#clear { padding:6px 10px; background:var(--raise); color:var(--accent); border:1px solid var(--line); border-radius:8px; cursor:pointer; }
+@media(max-width:540px){.seg button{padding:6px 10px}.tools .hint{margin-left:0}#find-school{font-size:16px}.sgrid{grid-template-columns:1fr}}
 </style>
 </head>
 <body data-nav="bar" class="glassy">
 <main class="wrap">
   <section class="hero" style="padding-bottom:0">
     <div class="eyebrow">01 · Universities</div>
-    <h1>二十多所大学的数理化研究网络</h1>
-    <p class="lede">加拿大、美国和中国的二十多所名校，包括多伦多大学、蒙特利尔大学、斯坦福大学，以及美国和中国各九所名校。每所学校都按同一套方法画出数学、物理、化学教授的合作网络、主题子网、跨学科关系和产业网络。全部学校都已上线，点开卡片即可浏览。</p>
+    <h1>大学数理化研究网络</h1>
+    <p class="lede">搜索中国、美国和加拿大的高校。加拿大专题还可以按省区查找院校、检索研究人员与课题，并查看有共同论文的学校。</p>
+    <div class="hub-canada"><a href="../canada/">加拿大高校研究网络 →</a><a href="../canada/?scope=new#directory">浏览新增院校 →</a><a href="../canada/#directory">加拿大全国目录 →</a><a href="../canada/?mode=people#directory">查研究人员与课题 →</a></div>
   </section>
   <div class="tools">
     <div class="seg" role="group" aria-label="按国家筛选"><button aria-pressed="true" data-f="all">全部</button><button aria-pressed="false" data-f="US">美国</button><button aria-pressed="false" data-f="CN">中国</button><button aria-pressed="false" data-f="CA">加拿大</button></div>
+    <input id="find-school" type="search" aria-label="搜索校名或简称" placeholder="校名、城市、简称或旧名">
+    <span id="matches" role="status"></span>
     <span class="hint">按住卡片拖动可排序，顶部“大学”列表同步 · <button type="button" id="reset">恢复默认顺序</button></span>
   </div>
+  <p id="stats-error" role="alert" hidden>统计信息加载失败，学校链接仍可使用。</p>
+  <p id="none" hidden>没有匹配的学校。 <button id="clear" type="button">清除筛选</button></p>
   <div class="sgrid" id="grid"></div>
 </main>
-<footer class="site"><div class="wrap">名单来源：院系官网教师名单，官网名单取不到的院系按 OpenAlex 论文署名推断；论文与合作数据来自 OpenAlex（CC0）。“建设中”的学校会在完成后自动变为可打开。</div></footer>
+<footer class="site"><div class="wrap">原版图谱沿用各自的学科范围，个人篇数合计可能重复计入合著文献。加拿大专题采用统一的本校署名口径，将院系名录、NSERC 资助与按论文推断的档案分开标注。</div></footer>
 <script>
 document.addEventListener("DOMContentLoaded", function () {
   const N = window.RA_NAV, grid = document.getElementById("grid");
-  const STATS = { uoft: [298, 52000, 12], stanford: [136, 40000, 18], waterloo: [167, 19000, 24], uiuc: [189, 33500, 25], udem: [96, 17545, 22], mcmaster: [87, 10047, 23], ualberta: [119, 20970, 23], umich: [151, 28101, 23], ucsb: [131, 24726, 21], mcgill: [117, 19258, 22], utaustin: [130, 24370, 23], upenn: [103, 23239, 20], northwestern: [135, 42410, 20], ubc: [218, 27207, 29] };
-  const wan = n => n >= 10000 ? (n / 10000).toFixed(1) + " 万" : n.toLocaleString();
-  let filt = "all";
-  fetch("stats.json").then(r => r.ok ? r.json() : {}).then(j => { for (const k in j) STATS[k] = [j[k][0], j[k][1], j[k][2]]; paint(); }).catch(() => {});
+  const query=document.getElementById("find-school"), count=document.getElementById("matches");
+  const params=new URLSearchParams(location.search);
+  const en = document.documentElement.lang === "en", text=(zh,english)=>en?english:zh;
+  const fold = s => s.normalize("NFKD").replace(/[\u0300-\u036f]/g,"").toLowerCase().replace(/[\s’'.,·‐‑–—_\-]/g,"");
+  const index = new Map(N.SCHOOLS.map(([k,zh,original,c,_,p="",other=""])=>[k,fold([k,zh,original,c,p,other].join(" "))]));
+  const fmt = n => n.toLocaleString("en-US");
+  let stats={}, filt=["CA","CN","US"].includes(params.get("country"))?params.get("country"):"all";
+  let ready=false;
+  query.value=params.get("q")||"";
+  function card([k,zh,original,cc,path,prov]) {
+    const s=stats[k], ca=path?.startsWith("canada/");
+    const label=ca&&s&&!s[2]?text("院校资料","Institution info"):text("研究网络","Network");
+    const numbers=s&&s[2]?`<span><b>${fmt(s[0])}</b>${text("研究档案","profiles")}</span><span><b>${fmt(s[1])}</b>${ca?text("文献","works"):text("个人篇数合计","work entries")}</span><span><b>${s[2]}</b>${text("张网络","networks")}</span>`:
+      (s?text("院校与资料来源","Institution & sources"):text("数学 · 物理 · 化学","Math · Physics · Chemistry"));
+    return `<div class="sc" data-key="${k}" id="${k}">
+      <div class="top"><span class="fl ${cc}">${en?cc:N.FLAG[cc]}</span>${prov?`<b class="prov">${prov}</b>`:""}<span class="st${s?.[2]?" on":""}">${ready?label:"…"}</span></div>
+      <h3><a href="../${path}">${en?original:zh}</a></h3><div class="en">${en?"":original}</div>
+      <div class="nums">${numbers}</div>
+      ${cc==="CA"&&!ca?`<a href="../canada/${k}/" class="national" data-nodrag>${text("全国统一口径","National view")} ↗</a>`:""}</div>`;
+  }
   function paint() {
-    grid.innerHTML = N.ordered(N.SCHOOLS, "schools").map(([k, zh, en, cc, p]) => {
-      const s = STATS[k];
-      return `<div class="sc${p ? "" : " off"}" data-key="${k}" id="${k}"${filt !== "all" && cc !== filt ? " hidden" : ""}><div class="top"><span class="fl ${cc}">${N.FLAG[cc]}</span><span class="st${p ? " on" : ""}">${p ? "已上线" : "建设中"}</span></div>
-        <h3><a href="${p ? "../" + p : "#" + k}">${zh}</a></h3><div class="en">${en}</div>
-        <div class="nums">${s ? `<span><b>${s[0]}</b>位教授</span><span><b>${wan(s[1])}</b>篇论文</span><span><b>${s[2]}</b>张网络</span>` : `<span><b>—</b>数学 · 物理 · 化学</span>`}</div></div>`;
-    }).join("");
-    const h = location.hash.slice(1), t = h && document.getElementById(h); if (t) t.classList.add("hl");
+    grid.innerHTML=N.ordered(N.SCHOOLS,"schools").map(card).join("");
+    filter();
+  }
+  function filter() {
+    let n=0;
+    const q=fold(query.value);
+    const allowed=new Set(N.SCHOOLS.filter(r=>filt==="all"||r[3]===filt).map(r=>r[0]));
+    for(const el of grid.children){
+      const k=el.dataset.key;
+      el.hidden=!(allowed.has(k)&&index.get(k).includes(q));
+      if(!el.hidden)n++;
+    }
+    count.textContent=`${n} / ${N.SCHOOLS.length}`;
+    document.getElementById("none").hidden=!!n;
+    document.querySelectorAll(".seg button").forEach(b=>b.setAttribute("aria-pressed",b.dataset.f===filt));
+    const u=new URL(location.href);
+    if(filt==="all")u.searchParams.delete("country");else u.searchParams.set("country",filt);
+    if(query.value)u.searchParams.set("q",query.value);else u.searchParams.delete("q");
+    history.replaceState({},"",u);
   }
   paint();
-  N.sortable(grid, ".sc", keys => {
-    // keep hidden (filtered-out) schools in their old relative places
-    const all = N.ordered(N.SCHOOLS, "schools").map(s => s[0]), vis = new Set(keys); let i = 0;
-    N.save("schools", all.map(k => vis.has(k) ? keys[i++] : k));
+  fetch("stats.json").then(r=>{if(!r.ok)throw Error(r.status);return r.json();}).then(data=>{
+    stats=data; ready=true; paint();
+    const t=document.getElementById(location.hash.slice(1));
+    if(t&&t.classList.contains("sc")){t.classList.add("hl");t.scrollIntoView({block:"center"});}
+  }).catch(()=>{document.getElementById("stats-error").hidden=false;});
+  N.sortable(grid,".sc:not([hidden])",keys=>{
+    const order=N.ordered(N.SCHOOLS,"schools").map(s=>s[0]), visible=new Set(keys);let i=0;
+    N.save("schools",order.map(k=>visible.has(k)?keys[i++]:k));
   });
-  addEventListener("ra-order", e => { if (e.detail.list === "schools" && !grid.classList.contains("ra-sorting")) paint(); });
-  document.getElementById("reset").onclick = () => N.reset("schools");
-  document.querySelectorAll(".seg button").forEach(b => b.onclick = () => { filt = b.dataset.f; document.querySelectorAll(".seg button").forEach(x => x.setAttribute("aria-pressed", x === b)); paint(); });
+  addEventListener("ra-order",e=>{if(e.detail.list==="schools"&&!grid.classList.contains("ra-sorting"))paint();});
+  document.getElementById("reset").onclick=()=>N.reset("schools");
+  document.querySelectorAll(".seg button").forEach(b=>b.onclick=()=>{filt=b.dataset.f;filter();});
+  query.oninput=filter;
+  document.getElementById("clear").onclick=()=>{query.value="";filt="all";filter();query.focus();};
 });
 </script>
 </body>
