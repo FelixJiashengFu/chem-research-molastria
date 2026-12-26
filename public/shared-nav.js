@@ -356,8 +356,7 @@
       if (!panel) return;
       const margin = opts.margin ?? 8;
       const minHeight = opts.minHeight ?? 160;
-      // Chrome multiplies 100vh by CSS zoom, so at 150% overlays ran past the window:
-      // measure in viewport coordinates and convert back into the panel's own CSS pixels.
+      // Measure in viewport coords and convert back to panel CSS pixels (Chrome scales 100vh by zoom).
       panel.style.maxHeight = '';
       const pr = panel.getBoundingClientRect();
       const hasTransform = getComputedStyle(panel).transform !== 'none';
@@ -560,6 +559,10 @@
   })();
   window.MolAstriaDialog = DialogController;
   window.MolAstriaDialogController = DialogController;
+  const scEdit=(t)=>!!(t&&(t.isContentEditable||/^(INPUT|TEXTAREA|SELECT)$/.test(t.tagName)||t.closest?.('[contenteditable]:not([contenteditable="false"])')));
+  const scBlock=(e)=>!e||e.defaultPrevented||e.isComposing||e.keyCode===229||(window.MolAstriaDialog?window.MolAstriaDialog.hasActiveModal():!!document.querySelector('dialog[open],[aria-modal="true"]:not([hidden])'))||scEdit(e.target)||!!e.target?.closest?.('#cr-mega,dialog,[aria-modal="true"]');
+  const scMod=(e,k)=>!!e&&(e.ctrlKey||e.metaKey)&&!e.altKey&&!e.shiftKey&&e.key===k&&!scBlock(e);
+  window.MolAstriaShortcut=Object.freeze({isEditable:scEdit,isBlocked:scBlock,matchMod:scMod,bindSearch:(fn,el=document)=>{const h=(e)=>{if(scMod(e,'/')){e.preventDefault();fn(e);}};el.addEventListener('keydown',h);return()=>el.removeEventListener('keydown',h);}});
 
   // Lazy interactive panels.
   let navCtx = null;
@@ -943,8 +946,6 @@
   try {
     if (!en && !navigator.webdriver && !/(^|,)zh/i.test(navigator.languages || 'zh') && !localStorage.getItem('chemhub-lang') && !localStorage.getItem('molastria-lang-offer')) addScript('nav/nav-lang-offer.js').catch(() => {});
   } catch { /* private mode */ }
-
-  // AI 助手：首次点击时再加载 ai/ai.js，平时不增加页面体积。
   const aiButton = nav.querySelector('#cr-ai');
   let loading = null;
   // Cloud sync when enabled and signed in.
@@ -956,7 +957,6 @@
     try { want = !!localStorage.getItem('molastria-pet') && localStorage.getItem('molastria-pet-buddy') !== 'off' && sessionStorage.getItem('molastria-pet-buddy-hide') !== '1'; } catch { /* private mode */ }
     if (want) (window.MolAstriaPetCore ? Promise.resolve() : addScript('pet/pet-core.js')).then(() => addScript('pet/pet-buddy.js')).catch(() => {});
   }
-  // 最近更新的面板：点了才载入（updates/ 的四个文件，约 20 KB）
   let upLoading = null;
   const loadUpdates = () => {
     if (window.MolAstriaUpdates) return Promise.resolve(window.MolAstriaUpdates);
@@ -990,10 +990,8 @@
     if (q.get('updates') === '1') {
       const go = () => openUpdates();
       if (document.readyState === 'loading') document.addEventListener('DOMContentLoaded', go, { once: true }); else go();
-      // 地址里不留 ?updates=1，刷新或分享时不再弹
-      try { q.delete('updates'); history.replaceState(history.state, '', `${location.pathname}${q.toString() ? `?${q}` : ''}${location.hash}`); } catch { /* file:// */ }
+      try { q.delete('updates'); history.replaceState(history.state, '', `${location.pathname}${q.toString() ? `?${q}` : ''}${location.hash}`); } catch {}
     } else if (section === 'search' && !firstVisit && !navigator.webdriver && !window.__CHEM_LINK__ && location.protocol !== 'file:') {
-      // Commit the popup marker only after the lazy sheet opens.
       const show = () => {
         if (document.hidden) return document.addEventListener('visibilitychange', show, { once: true });
         if (upUnseen() && readUp()?.pop !== UPDATES_LATEST) openUpdates({ auto: true });
@@ -1021,7 +1019,6 @@
   refreshDot();
   document.addEventListener('chemhub:ai-config', refreshDot);
   document.addEventListener('molastria:account', () => { paintAcct(); refreshDot(); });
-  // Re-check the subscription once per browser session, so lapsed plans and this month's quota stay current.
   try {
     if (readAccount() && !sessionStorage.getItem('molastria-account-checked') && !window.__CHEM_LOCATION__) {
       sessionStorage.setItem('molastria-account-checked', '1');
@@ -1072,7 +1069,7 @@
     root.style.setProperty('--cr-dl-clearance', '0px');
   }
 
-  // Keep keyboard focus clear of sticky headers and the download card (WCAG 2.4.11).
+  // WCAG 2.4.11 focus clearance.
   {
     let tabFrame = 0;
     let pointerActive = false;
@@ -1085,7 +1082,6 @@
       clearYield();
     }, true);
     document.addEventListener('keydown', (e) => {
-      // Cancel an in-flight smooth scroll before the browser moves focus on Tab.
       if (e.key === 'Tab') {
         root.setAttribute('data-cr-tabbing', '');
         window.scrollTo({ top: scrollY, behavior: 'instant' });

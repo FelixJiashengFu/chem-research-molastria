@@ -2721,12 +2721,14 @@ check('top bar search: Ctrl+K opens it on every route, / focuses local catalog s
     await p.keyboard.press('Escape');
     assert.ok(await p.locator('#cr-mega').isHidden(), `${route}: Escape closes #cr-mega`);
   }
-  // '/' focuses local #search on / and /atlas/ (and displays <kbd>/</kbd>), without stealing '/' inside inputs
+  // Bare '/' never steals focus (WCAG 2.2 SC 2.1.4); Ctrl+/ focuses local #search on / and /atlas/ (with <kbd>Ctrl/⌘+/</kbd>)
   for (const route of ['/index.html', '/atlas/index.html']) {
     await go(p, route);
-    assert.equal((await text(p, route === '/index.html' ? '.searchbar kbd' : '.searchbox kbd')).trim(), '/', `${route}: kbd hint is /`);
+    assert.equal((await text(p, route === '/index.html' ? '.searchbar kbd' : '.searchbox kbd')).trim(), 'Ctrl/⌘+/', `${route}: kbd hint is Ctrl/⌘+/`);
     await p.keyboard.press('/');
-    assert.equal(await p.evaluate(() => document.activeElement.id), 'search', `${route}: / focuses #search`);
+    assert.notEqual(await p.evaluate(() => document.activeElement.id), 'search', `${route}: bare / does not steal focus to #search`);
+    await p.keyboard.press('Control+/');
+    assert.equal(await p.evaluate(() => document.activeElement.id), 'search', `${route}: Ctrl+/ focuses #search`);
     await p.keyboard.type('a/b');
     assert.equal(await p.inputValue('#search'), 'a/b', `${route}: / types normally inside input`);
     await p.fill('#search', '');

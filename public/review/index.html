@@ -39,11 +39,12 @@
     </div>
     <div class="rv-actions" id="rv-actions" hidden>
       <button type="button" class="rv-show" id="rv-show">显示答案<kbd>空格</kbd></button>
-      <div class="rv-rate" id="rv-rate" role="group" aria-label="这张卡记得怎么样" hidden>
-        <button type="button" data-r="1"><b>重来</b><small data-iv="1"></small><kbd>1</kbd></button>
-        <button type="button" data-r="2"><b>困难</b><small data-iv="2"></small><kbd>2</kbd></button>
-        <button type="button" data-r="3"><b>良好</b><small data-iv="3"></small><kbd>3</kbd></button>
-        <button type="button" data-r="4"><b>简单</b><small data-iv="4"></small><kbd>4</kbd></button>
+      <div class="rv-rate" id="rv-rate" role="group" aria-label="这张卡记得怎么样" aria-describedby="rv-rate-hint" hidden>
+        <button type="button" data-r="1" aria-keyshortcuts="1"><b>重来</b><small data-iv="1"></small><kbd>1</kbd></button>
+        <button type="button" data-r="2" aria-keyshortcuts="2"><b>困难</b><small data-iv="2"></small><kbd>2</kbd></button>
+        <button type="button" data-r="3" aria-keyshortcuts="3"><b>良好</b><small data-iv="3"></small><kbd>3</kbd></button>
+        <button type="button" data-r="4" aria-keyshortcuts="4"><b>简单</b><small data-iv="4"></small><kbd>4</kbd></button>
+        <p class="rv-rate-hint" id="rv-rate-hint">焦点在评分按钮内时按 <kbd>1</kbd>–<kbd>4</kbd> 快捷评分</p>
       </div>
     </div>
     <div class="rv-done" id="rv-done" hidden>

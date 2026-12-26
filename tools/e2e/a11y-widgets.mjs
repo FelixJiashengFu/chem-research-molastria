@@ -609,7 +609,7 @@ async function main() {
       }
     }
 
-    // 8. Verify homepage '/' shortcut is guarded when custom [aria-modal="true"] modals are open.
+    // 8. Verify homepage Ctrl+/ shortcut is guarded when custom [aria-modal="true"] modals are open, and bare '/' never steals focus.
     {
       const { ctx, page, errors } = await openPage(browser, baseUrl, '/');
       try {
@@ -624,7 +624,7 @@ async function main() {
           }, selector);
           assert.equal(state.scrollY, 0, `${label}: scrollY should start at 0`);
           assert.equal(state.focusInside, true, `${label}: focus should start inside modal`);
-          await page.keyboard.press('/');
+          await page.keyboard.press('Control+/');
           await page.waitForTimeout(80);
           const after = await page.evaluate((sel) => {
             const modal = document.querySelector(sel);
@@ -634,9 +634,9 @@ async function main() {
               activeId: document.activeElement?.id || '',
             };
           }, selector);
-          assert.equal(after.focusInside, true, `${label}: pressing / must keep focus inside modal`);
-          assert.notEqual(after.activeId, 'search', `${label}: pressing / must not focus #search`);
-          assert.equal(after.scrollY, 0, `${label}: pressing / must keep window.scrollY at 0`);
+          assert.equal(after.focusInside, true, `${label}: pressing Ctrl+/ must keep focus inside modal`);
+          assert.notEqual(after.activeId, 'search', `${label}: pressing Ctrl+/ must not focus #search`);
+          assert.equal(after.scrollY, 0, `${label}: pressing Ctrl+/ must keep window.scrollY at 0`);
         };
 
         const assertSlashFocusesSearchAfterClose = async (label) => {
@@ -645,9 +645,12 @@ async function main() {
             window.scrollTo(0, 0);
           });
           await page.keyboard.press('/');
+          await page.waitForTimeout(40);
+          assert.notEqual(await page.evaluate(() => document.activeElement?.id || ''), 'search', `${label}: bare / must not steal focus to #search`);
+          await page.keyboard.press('Control+/');
           await page.waitForTimeout(80);
           const activeId = await page.evaluate(() => document.activeElement?.id || '');
-          assert.equal(activeId, 'search', `${label}: pressing / after closing modal must focus #search`);
+          assert.equal(activeId, 'search', `${label}: pressing Ctrl+/ after closing modal must focus #search`);
           await page.evaluate(() => {
             document.getElementById('search')?.blur();
             window.scrollTo(0, 0);
@@ -716,7 +719,7 @@ async function main() {
         // Focus a non-input control inside #cai-drawer so we exercise the modal guard (not TEXTAREA).
         await page.locator('#cai-drawer [data-act="close"]').focus();
         await page.evaluate(() => window.scrollTo(0, 0));
-        await page.keyboard.press('/');
+        await page.keyboard.press('Control+/');
         await page.waitForTimeout(80);
         const mobileState = await page.evaluate(() => {
           const drawer = document.getElementById('cai-drawer');
@@ -726,9 +729,9 @@ async function main() {
             activeId: document.activeElement?.id || '',
           };
         });
-        assert.equal(mobileState.focusInside, true, 'Mobile AI drawer: pressing / must keep focus inside #cai-drawer');
-        assert.notEqual(mobileState.activeId, 'search', 'Mobile AI drawer: pressing / must not focus #search');
-        assert.equal(mobileState.scrollY, 0, 'Mobile AI drawer: pressing / must keep window.scrollY at 0');
+        assert.equal(mobileState.focusInside, true, 'Mobile AI drawer: pressing Ctrl+/ must keep focus inside #cai-drawer');
+        assert.notEqual(mobileState.activeId, 'search', 'Mobile AI drawer: pressing Ctrl+/ must not focus #search');
+        assert.equal(mobileState.scrollY, 0, 'Mobile AI drawer: pressing Ctrl+/ must keep window.scrollY at 0');
 
         await page.locator('#cai-drawer [data-act="close"]').click();
         await page.waitForFunction(() => document.getElementById('cai-drawer')?.dataset.open !== 'true', { timeout: 5000 });
@@ -737,9 +740,12 @@ async function main() {
           window.scrollTo(0, 0);
         });
         await page.keyboard.press('/');
+        await page.waitForTimeout(40);
+        assert.notEqual(await page.evaluate(() => document.activeElement?.id || ''), 'search', 'Mobile AI drawer: bare / after closing must not focus #search');
+        await page.keyboard.press('Control+/');
         await page.waitForTimeout(80);
         const afterCloseId = await page.evaluate(() => document.activeElement?.id || '');
-        assert.equal(afterCloseId, 'search', 'Mobile AI drawer: pressing / after closing must focus #search');
+        assert.equal(afterCloseId, 'search', 'Mobile AI drawer: pressing Ctrl+/ after closing must focus #search');
 
         assert.deepEqual(errors, [], 'homepage slash modal guard (mobile AI drawer) page errors');
         console.log('PASS homepage slash guard (mobile AI drawer)');
