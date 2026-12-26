@@ -25,6 +25,34 @@ const SHARED_REFLOW_PAGES = [
   '/dft/history/app/',
 ];
 
+const RESIZE_REFLOW_PAGES = [
+  '/qchem/app/index.html',
+  '/qchem/app/index.html?lang=en',
+  '/research-atlas/app/mcgill/index.html',
+  '/research-atlas/app/uoft/index.html',
+  '/research-atlas/app/stanford/index.html',
+  '/research-atlas/app/schools/mit/index.html',
+  '/research-atlas/app/schools/tsinghua/index.html',
+];
+
+const TEXT_SPACING_PAGES = [
+  '/shelf/index.html',
+  '/videos/index.html',
+  '/index.html',
+  '/spectra/index.html',
+];
+
+const WCAG_TEXT_SPACING_CSS = `
+* {
+  line-height: 1.5 !important;
+  letter-spacing: 0.12em !important;
+  word-spacing: 0.16em !important;
+}
+p {
+  margin-bottom: 2em !important;
+}
+`;
+
 async function openPage(browser, baseUrl, route, viewport = { width: 320, height: 568 }) {
   const ctx = await browser.newContext({ viewport, colorScheme: 'light' });
   await ctx.route(/^https?:\/\/(?!127\.0\.0\.1|localhost)/, (r) => r.abort());
@@ -245,7 +273,152 @@ async function main() {
       }
     }
 
-    console.log('\nALL 320PX REFLOW CHECKS PASSED');
+    // 5. Verify 1280x800 -> 320x568 viewport resize reflow on QChem and sampled research-atlas school pages.
+    for (const route of RESIZE_REFLOW_PAGES) {
+      const { ctx, page, errors } = await openPage(browser, baseUrl, route, { width: 1280, height: 800 });
+      try {
+        const isQchem = route.startsWith('/qchem/app/');
+        if (isQchem) {
+          // The color scale and numeric tables only reach their final width after the water example runs.
+          await page.waitForFunction(() => document.querySelector('#popBox table .num') &&
+            document.querySelector('#eTable .num') && document.getElementById('cbMax')?.textContent.trim());
+        } else {
+          await page.waitForSelector('#graph');
+        }
+        await page.setViewportSize({ width: 320, height: 568 });
+        await page.waitForTimeout(350);
+        const check = await page.evaluate(() => {
+          window.scrollTo(1000, 0);
+          return {
+            scrollWidth: document.documentElement.scrollWidth,
+            clientWidth: document.documentElement.clientWidth,
+            scrollX: window.scrollX,
+          };
+        });
+        assert.ok(
+          check.scrollWidth <= check.clientWidth,
+          `1280->320px resize overflow on ${route}: scrollWidth=${check.scrollWidth} > clientWidth=${check.clientWidth}`
+        );
+        assert.equal(
+          check.scrollX,
+          0,
+          `Horizontal scroll possible after 1280->320px resize on ${route}: window.scrollX=${check.scrollX}`
+        );
+
+        if (isQchem) {
+          const canvasCheck = await page.evaluate(() => {
+            const cw = document.documentElement.clientWidth;
+            const ids = ['plot', 'levels', 'mol3d', 'conv', 'cbar', 'cbMax'];
+            const overflowing = [];
+            for (const id of ids) {
+              const el = document.getElementById(id);
+              if (!el) throw new Error('Missing QChem result element #' + id);
+              const rect = el.getBoundingClientRect();
+              if (rect.width <= 0 || rect.right > cw + 0.5) {
+                overflowing.push({ id, right: rect.right, width: rect.width, cw });
+              }
+            }
+            return { checked: ids.length, overflowing };
+          });
+          assert.deepEqual(
+            canvasCheck.overflowing,
+            [],
+            `QChem canvases overflow 320px viewport after resize: ${JSON.stringify(canvasCheck.overflowing)}`
+          );
+          for (const selector of ['#eTable', '#popBox table']) {
+            const accessible = await page.locator(selector).evaluate((table) => {
+              const region = table.closest('[role="region"]');
+              if (!region || region.tabIndex !== 0 || !document.getElementById(region.getAttribute('aria-labelledby'))) return false;
+              const max = region.scrollWidth - region.clientWidth;
+              region.scrollLeft = max;
+              return region.scrollLeft >= max - 1 && region.getBoundingClientRect().right <= window.innerWidth;
+            });
+            assert.ok(accessible, selector + ' must stay readable in a labelled, keyboard-accessible scroll region');
+          }
+        } else if (route.startsWith('/research-atlas/app/')) {
+          const graphCheck = await page.evaluate(() => {
+            const graph = document.getElementById('graph');
+            if (!graph) return null;
+            const cs = getComputedStyle(graph);
+            const rect = graph.getBoundingClientRect();
+            return {
+              overflow: cs.overflow,
+              overflowX: cs.overflowX,
+              minWidth: cs.minWidth,
+              right: rect.right,
+              cw: document.documentElement.clientWidth,
+            };
+          });
+          assert.ok(graphCheck, `${route} should render #graph`);
+          assert.ok(
+            graphCheck.overflowX === 'hidden' || graphCheck.overflowX === 'clip',
+            `${route} #graph must contain horizontal overflow (got ${graphCheck.overflowX})`
+          );
+          assert.ok(
+            graphCheck.right <= graphCheck.cw + 0.5,
+            `${route} #graph right edge (${graphCheck.right}) exceeds 320px viewport (${graphCheck.cw})`
+          );
+        }
+
+        assert.deepEqual(errors, [], `Uncaught page errors on ${route}`);
+        console.log(`PASS 1280->320px resize reflow: ${route} (${check.scrollWidth}/${check.clientWidth}, scrollX=${check.scrollX})`);
+      } finally {
+        await ctx.close();
+      }
+    }
+
+    // 6. Verify WCAG 2.2 SC 1.4.12 text-spacing overrides introduce zero newly clipped text elements.
+    const measureClippedText = (page) => page.evaluate(() => {
+      const clipped = [];
+      for (const el of document.querySelectorAll('*')) {
+        const cs = getComputedStyle(el);
+        if (cs.display === 'none' || cs.visibility === 'hidden') continue;
+        const text = [...el.childNodes]
+          .filter((n) => n.nodeType === 3 && n.textContent.trim())
+          .map((n) => n.textContent.trim())
+          .join(' ');
+        if (!text) continue;
+        const rect = el.getBoundingClientRect();
+        if (rect.width < 2 || rect.height < 2) continue;
+        const clipX = (cs.overflowX === 'hidden' || cs.overflowX === 'clip') && el.scrollWidth > el.clientWidth + 2;
+        const clipY = (cs.overflowY === 'hidden' || cs.overflowY === 'clip') && el.scrollHeight > el.clientHeight + 2;
+        if (clipX || clipY) {
+          const cls = typeof el.className === 'string' && el.className.trim()
+            ? '.' + el.className.trim().split(/\s+/).join('.')
+            : '';
+          clipped.push({
+            key: `${el.tagName.toLowerCase()}${el.id ? '#' + el.id : ''}${cls}|${text.slice(0, 40)}`,
+            clipX: clipX ? el.scrollWidth - el.clientWidth : 0,
+            clipY: clipY ? el.scrollHeight - el.clientHeight : 0,
+          });
+        }
+      }
+      return clipped;
+    });
+
+    for (const route of TEXT_SPACING_PAGES) {
+      const { ctx, page, errors } = await openPage(browser, baseUrl, route, { width: 1280, height: 800 });
+      try {
+        await page.waitForTimeout(300);
+        const before = await measureClippedText(page);
+        const beforeKeys = new Set(before.map((item) => item.key));
+        await page.addStyleTag({ content: WCAG_TEXT_SPACING_CSS });
+        await page.waitForTimeout(200);
+        const after = await measureClippedText(page);
+        const newlyClipped = after.filter((item) => !beforeKeys.has(item.key));
+        assert.deepEqual(
+          newlyClipped,
+          [],
+          `WCAG 1.4.12 text-spacing overrides caused ${newlyClipped.length} newly clipped text element(s) on ${route}: ${JSON.stringify(newlyClipped.slice(0, 5))}`
+        );
+        assert.deepEqual(errors, [], `Uncaught page errors on ${route}`);
+        console.log(`PASS WCAG 1.4.12 text spacing: ${route} (baseline=${before.length}, after=${after.length}, newlyClipped=0)`);
+      } finally {
+        await ctx.close();
+      }
+    }
+
+    console.log('\nALL 320PX REFLOW AND TEXT-SPACING CHECKS PASSED');
   } finally {
     await browser.close();
     server.close();

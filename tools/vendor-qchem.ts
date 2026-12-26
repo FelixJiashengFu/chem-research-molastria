@@ -86,13 +86,133 @@ if (!html.includes('"电子相关能对比图": "Electron correlation energy com
 html = patchOnce(html, '<nav class="tabs" id="tabs">', '<nav class="tabs" id="tabs" aria-label="计算模块">', 'module navigation');
 html = patchOnce(html, 'window.QCHEM_I18N_EN = {', 'window.QCHEM_I18N_EN = {"计算模块": "Calculation modules", ', 'module navigation label');
 
-// 2. WCAG 2.2 SC 1.4.3 (Contrast Minimum): raise --faint contrast on #151b24 from 3.06:1 to >= 5.3:1.
+// 2. WCAG 2.2 SC 1.4.3 (Contrast Minimum): raise --faint contrast on #151b24 from 3.06:1 to >= 5.3:1,
+// and WCAG 2.2 SC 1.4.11 / SC 2.4.7: add --control-border, replace --line on interactive controls, remove outline:none, and add :focus-visible.
+html = patchOnce(
+  html,
+  "--bg:#0d1117; --panel:#151b24; --panel2:#1b2330; --line:#283244; --line2:#334055;",
+  "--bg:#0d1117; --panel:#151b24; --panel2:#1b2330; --line:#283244; --line2:#334055; --control-border:#6f7f96;",
+  "control-border contrast token",
+);
 html = patchOnce(
   html,
   "--text:#e6edf3; --muted:#8b97a8; --faint:#5d6879;",
   "--text:#e6edf3; --muted:#8b97a8; --faint:#8592a6;",
   "faint contrast token",
 );
+html = patchOnce(
+  html,
+  `select,input[type=number],textarea{width:100%;font:inherit;color:var(--text);background:var(--panel2);
+  border:1px solid var(--line);border-radius:8px;padding:6px 8px;outline:none}
+select:focus,input:focus,textarea:focus{border-color:var(--accent)}`,
+  `select,input[type=number],textarea{width:100%;font:inherit;color:var(--text);background:var(--panel2);
+  border:1px solid var(--control-border);border-radius:8px;padding:6px 8px}
+select:focus,input:focus,textarea:focus{border-color:var(--accent)}
+select:focus-visible,input:focus-visible,textarea:focus-visible,.seg button:focus-visible,button.primary:focus-visible,button.ghost:focus-visible,.tabs button:focus-visible,.langBtn:focus-visible{outline:2px solid var(--accent);outline-offset:2px}`,
+  "form control borders and focus-visible",
+);
+html = patchOnce(
+  html,
+  `.seg button{font:inherit;font-size:13px;color:var(--text);background:var(--panel2);border:1px solid var(--line);`,
+  `.seg button{font:inherit;font-size:13px;color:var(--text);background:var(--panel2);border:1px solid var(--control-border);`,
+  "seg button control border",
+);
+html = patchOnce(
+  html,
+  `button.primary,button.ghost{font:inherit;border-radius:8px;padding:7px 14px;cursor:pointer;border:1px solid var(--line)}`,
+  `button.primary,button.ghost{font:inherit;border-radius:8px;padding:7px 14px;cursor:pointer;border:1px solid var(--control-border)}`,
+  "primary/ghost button control border",
+);
+html = patchOnce(
+  html,
+  `.langBtn{float:right;font:inherit;font-size:13px;color:var(--text);background:var(--panel2);border:1px solid var(--line);`,
+  `.langBtn{float:right;font:inherit;font-size:13px;color:var(--text);background:var(--panel2);border:1px solid var(--control-border);`,
+  "langBtn control border",
+);
+
+// 2b. WCAG 2.2 SC 1.4.10 (Reflow): constrain all canvases to container bounds and avoid inline overflow on resize.
+html = patchOnce(
+  html,
+  "#plot{display:block;border-radius:10px;border:1px solid var(--line);background:#0a0d12;cursor:crosshair;touch-action:none}",
+  "#plot{display:block;width:100%;max-width:100%;height:auto;border-radius:10px;border:1px solid var(--line);background:#0a0d12;cursor:crosshair;touch-action:none}",
+  "#plot responsive canvas CSS",
+);
+html = patchOnce(
+  html,
+  "#levels,#mol3d{display:block;width:100%;border-radius:10px;border:1px solid var(--line);background:#0a0d12}",
+  "#levels,#mol3d{display:block;width:100%;max-width:100%;height:auto;border-radius:10px;border:1px solid var(--line);background:#0a0d12}",
+  "#levels/#mol3d responsive canvas CSS",
+);
+html = patchOnce(
+  html,
+  "#conv{display:block;width:100%;border-radius:10px;border:1px solid var(--line);background:#0a0d12}",
+  "#conv{display:block;width:100%;max-width:100%;height:auto;border-radius:10px;border:1px solid var(--line);background:#0a0d12}",
+  "#conv responsive canvas CSS",
+);
+html = patchOnce(
+  html,
+  "canvas.chart{display:block;width:100%;border-radius:10px;border:1px solid var(--line);background:#0a0d12}",
+  "canvas.chart{display:block;width:100%;max-width:100%;height:auto;border-radius:10px;border:1px solid var(--line);background:#0a0d12}",
+  "canvas.chart responsive canvas CSS",
+);
+html = patchOnce(
+  html,
+  `function fitCanvas(cv, w, h) {
+  const dpr = window.devicePixelRatio || 1;
+  w = Math.max(60, w || 0); h = Math.max(60, h || 0);   // 隐藏的分页里 clientWidth 为 0
+  cv.style.width = w + 'px'; cv.style.height = h + 'px';
+  cv.width = Math.round(w * dpr); cv.height = Math.round(h * dpr);
+  const ctx = cv.getContext('2d');
+  ctx.setTransform(dpr, 0, 0, dpr, 0, 0);
+  return ctx;
+}`,
+  `function fitCanvas(cv, w, h) {
+  const dpr = window.devicePixelRatio || 1;
+  const parentW = cv.parentElement ? cv.parentElement.clientWidth : 0;
+  if (parentW > 0) w = Math.min(w || parentW, parentW);
+  w = Math.max(60, w || 0); h = Math.max(60, h || 0);   // 隐藏的分页里 clientWidth 为 0
+  cv.style.width = '100%'; cv.style.maxWidth = w + 'px'; cv.style.height = 'auto';
+  cv.width = Math.round(w * dpr); cv.height = Math.round(h * dpr);
+  const ctx = cv.getContext('2d');
+  ctx.setTransform(dpr, 0, 0, dpr, 0, 0);
+  return ctx;
+}`,
+  "fitCanvas responsive sizing",
+);
+html = patchOnce(
+  html,
+  `    if ($('view-es').classList.contains('on')) {
+      if (S.res) { drawConv(S.res.history, S.res); drawLevels(); redrawPlane(); draw3D(g3); renderPost(); } else { drawConv([], null); drawLevels(); }
+    }`,
+  `    if ($('view-es').classList.contains('on')) {
+      if (S.res) { drawConv(S.res.history, S.res); drawLevels(); redrawPlane(); draw3D(g3); renderPost(); } else { drawConv([], null); drawLevels(); drawPlotPlaceholder(); }
+    }`,
+  "resize handler #plot placeholder redraw",
+);
+
+// The color key has a fixed intrinsic width. Keep the swatch flexible and let
+// only the numeric tables scroll, without wrapping signs away from values.
+const reflowCss = `.cbar canvas{min-width:0}
+.qc-table{overflow-x:auto;max-width:100%}
+.qc-table table{overflow-wrap:normal}
+.qc-table td.num{white-space:nowrap}
+.qc-table:focus-visible{outline:2px solid var(--accent);outline-offset:2px}
+.legend,.btns,.ctrl,h2{flex-wrap:wrap}
+@media (max-width:480px){
+  .panel,.chip,.foot{overflow-wrap:anywhere}
+  .row2,.optgrid{grid-template-columns:repeat(2,minmax(0,1fr))}
+  .ctrl,.field,select{min-width:0;max-width:100%}
+  .card .v{white-space:normal}
+}`;
+html = patchOnce(html, ".cbar{display:flex;", reflowCss + "\n.cbar{display:flex;", "color key and result reflow");
+for (const [id, title, body] of [
+  ["corr", '电子相关 <span class="tag" id="corrTag"></span>', '<table id="corrTable"></table>'],
+  ["energy", "能量分解", '<table id="eTable"><tbody><tr><td class="empty">尚未计算。</td></tr></tbody></table>'],
+  ["population", "布居分析与偶极矩", '<div id="popBox" class="empty">尚未计算。</div>'],
+]) {
+  html = patchOnce(html, `<h2>${title}</h2>`, `<h2 id="${id}-label">${title}</h2>`, id + " heading");
+  html = patchOnce(html, body, `<div class="qc-table" tabindex="0" role="region" aria-labelledby="${id}-label">${body}</div>`, id + " table scroll");
+}
 
 // 3. CSS for keyboard-focusable MO row buttons and single-pointer 3D rotation toolbars.
 const A11Y_CSS = `#moTable tr{cursor:pointer}
@@ -100,7 +220,7 @@ label.ck input[type="checkbox"]{width:24px;height:24px;flex:none;margin:0}
 .mo-sel{background:none;border:0;color:inherit;font:inherit;padding:2px 4px;margin:-2px -4px;cursor:pointer;text-align:left;width:100%;border-radius:4px}
 .mo-sel:focus-visible,.rot-bar button:focus-visible,canvas[tabindex="0"]:focus-visible{outline:2px solid var(--accent);outline-offset:2px}
 .rot-bar{display:flex;flex-wrap:wrap;gap:4px;margin-top:6px}
-.rot-bar button{font:inherit;font-size:12px;color:var(--text);background:var(--panel2);border:1px solid var(--line);border-radius:6px;padding:3px 8px;min-height:26px;cursor:pointer}
+.rot-bar button{font:inherit;font-size:12px;color:var(--text);background:var(--panel2);border:1px solid var(--control-border);border-radius:6px;padding:3px 8px;min-height:26px;cursor:pointer}
 .rot-bar button:hover{border-color:var(--accent)}
 .rot-bar button[aria-pressed="true"]{border-color:var(--accent);background:var(--accent-soft);font-weight:600}
 .sr-only{position:absolute;width:1px;height:1px;padding:0;margin:-1px;overflow:hidden;clip:rect(0,0,0,0);clip-path:inset(50%);white-space:nowrap;border:0}
@@ -124,6 +244,10 @@ if (!html.includes(".rot-bar{")) {
     "a11y form label CSS",
   );
 }
+
+// --in-place can start from a copy that already has the rotation controls.
+const rotBorder = ".rot-bar button{font:inherit;font-size:12px;color:var(--text);background:var(--panel2);border:1px solid ";
+html = patchOnce(html, rotBorder + "var(--line);", rotBorder + "var(--control-border);", "rotation button border");
 
 // 4. WCAG 2.2 SC 4.1.3 (Status Messages): add role="status" aria-live="polite" to #status and #qStatus.
 html = patchOnce(
@@ -837,6 +961,8 @@ const REQUIRED_MARKERS = [
   'window.MolAstriaWidgets?.motionControl',
   'redrawModeStatic()',
   "--faint:#8592a6;",
+  "#plot{display:block;width:100%;max-width:100%;height:auto;",
+  "cv.style.width = '100%'; cv.style.maxWidth = w + 'px'; cv.style.height = 'auto';",
 ];
 for (const marker of REQUIRED_MARKERS) {
   if (!html.includes(marker)) {

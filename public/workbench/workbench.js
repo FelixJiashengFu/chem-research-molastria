@@ -239,9 +239,9 @@
     };
     function tell(what) {
       const bad = what === 'failed';
-      stage.dataset.state = what; stage.setAttribute('role', bad ? 'group' : 'img'); // 图里不能有按钮，载不到时它也不是图
+      stage.dataset.state = what; stage.setAttribute('role', bad ? 'group' : (stage.dataset.mwCanvas ? 'application' : 'img')); // 图里不能有按钮，载不到时它也不是图
       msg.hidden = what === 'shown'; msg.dataset.bad = String(bad);
-      msg.replaceChildren(h('p', { text: NOTE[what] || '' }), ...(bad ? [btn(L('再试一次', 'Try again'), () => { ready = null; stage.tabIndex = -1; stage.focus({ preventScroll: true }); tell('loading'); draw({ fit: true }); }, 'small')] : [])); // 按钮没了，焦点留在框上
+      msg.replaceChildren(h('p', { text: NOTE[what] || '' }), ...(bad ? [btn(L('再试一次', 'Try again'), () => { ready = null; if (!stage.dataset.mwCanvas) stage.tabIndex = -1; stage.focus({ preventScroll: true }); tell('loading'); draw({ fit: true }); }, 'small')] : [])); // 按钮没了，焦点留在框上
     }
     tell('empty');
     // 触屏：手指划过查看器时页面照常滚动，点一下才归它管，点到外面又还给页面（shared-widgets.js）。还没画出来时点那句说明不算
@@ -336,11 +336,8 @@
       v.setClickable({}, true, (atom, _v, ev) => onAtomClick(atom.index, ev));
       decorate();
       if (o.fit) {
-        v.zoomTo();
-        if (document.body.dataset.tab === 'materials' && fr.cell) {
-          const view = v.getView(); v.setView([...view.slice(0, 4), 0, 0, 0, 1]);
-          v.rotate(20, 'x'); v.rotate(-19, 'y');
-        }
+        if (document.body.dataset.tab === 'materials' && fr.cell) window.MolAstriaMol3D.resetCamera(v, true);
+        else v.zoomTo();
       }
       v.render();
     }
@@ -443,8 +440,14 @@
           hide, h('button', { type: 'button', class: 'wb-x', text: L('移除', 'Remove'), onclick: () => removeSurface(s) }));
       }));
     }
+    let ctl;
+    const mountControls = () => {
+      ctl = window.MolAstriaMol3D?.cameraControls?.(stage, () => current() && v, {
+        crystal: () => document.body.dataset.tab === 'materials' && current()?.cell,
+      });
+    };
     const png = () => (v ? v.pngURI() : null);
-    return { stage, legend, init, draw, decorate: () => { if (v) { decorate(); v.render(); } }, restyle: () => { if (v && current()) { applyStyle(); v.render(); } }, addSurface, clearSurfaces, png, fit: () => { if (v) { v.zoomTo(); v.render(); } }, get viewer() { return v; }, get lib() { return $3D; }, surfaces: () => surfs.slice(), info: () => (info.textContent = current() ? infoText() : '') };
+    return { stage, legend, init, draw, mountControls, decorate: () => { if (v) { decorate(); v.render(); } }, restyle: () => { if (v && current()) { applyStyle(); v.render(); } }, addSurface, clearSurfaces, png, fit: () => ctl?.reset(), get viewer() { return v; }, get lib() { return $3D; }, surfaces: () => surfs.slice(), info: () => (info.textContent = current() ? infoText() : '') };
   })();
 
   // ── 画图（SVG，悬停读数，点一下选点）─────────────────────────────────
@@ -844,18 +847,20 @@
     const offer = (list) => { if (picks.contains(document.activeElement)) { st.tabIndex = -1; st.focus({ preventScroll: true }); } picks.replaceChildren(...list); picks.hidden = !list.length; };
     const say = (msg, kind) => { offer([]); status(st, msg, kind); }; // 换一句话时，上一句给的按钮也收起来
     // 程序填进去的就是 SMILES：CO 是甲醇，不能当成一氧化碳再查一遍（画板填的也这样标，见 viewer/sketch.js）
-    const set = (smiles) => { input.value = input.dataset.smiles = smiles; };
+    const set = (smiles) => { input.value = input.dataset.smiles = smiles; MW?.clearFieldErrors?.(input); };
     /** how：{ as: 'smiles', pick: 挑中的分子, molfile: 平面图, name: 它的文件名, lead: 先说的一句 }。 */
     async function go(text = input.value, { as, pick, molfile, name = '', lead = '' } = {}) {
       const mine = ++turn, S3 = window.MolAstriaSmiles3D;
       asking?.abort(); asking = new AbortController(); prog.done();
-      if (!S3) { say(errText('load'), 'bad'); return; }
+      MW?.clearFieldErrors?.(input);
+      if (!S3) { say(errText('load'), 'bad'); MW?.bindFieldError?.(input, st, null, { focus: true, announce: false }); return; }
       const smiles = as === 'smiles' || String(text).trim() === input.dataset.smiles;
       let m = pick || (molfile ? { by: 'mol', smiles: '', name } : await S3.read(text, { as: smiles ? 'smiles' : '', signal: asking.signal, onAsk: (who) => { if (mine === turn) say(L(`正在问 ${who}……`, `Asking ${who}…`)); } }));
       if (mine !== turn) return;
       if (m.error) {
         const near = S3.picks(m);
         say(sentences(lead, L(...S3.explain(m)), near.length && m.error !== 'several' && L('是不是想找：', 'Did you mean:')), 'bad');
+        MW?.bindFieldError?.(input, st, null, { focus: true, announce: false });
         offer(near.map((p) => btn(L(p.zh || p.name, p.name || p.zh), () => go(p.smiles, { pick: { ...p, by: 'name' } }), 'small')));
         return;
       }
@@ -864,14 +869,15 @@
         const r = await smilesTo3D(m.smiles, { ...opts(), molfile, onProgress: (k, n) => { if (mine === turn) prog.set(k, n); } });
         if (mine !== turn) return;
         prog.done();
+        MW?.clearFieldErrors?.(input);
         m = { ...m, smiles: r.smiles };
         const more = built(r, m), note = smilesNotes(r);
         say(sentences(lead, L(...S3.found(m, formula(r.frames[0].atoms))), more, note.text), note.warn ? 'warn' : '');
         if (m.alt) offer([btn(L(`改按 SMILES 读 ${m.typed}`, `Read ${m.typed} as SMILES instead`), () => go(m.typed, { as: 'smiles' }), 'small')]);
-      } catch (e) { if (mine === turn) { prog.done(); say(errText(e), 'bad'); } }
+      } catch (e) { if (mine === turn) { prog.done(); say(errText(e), 'bad'); MW?.bindFieldError?.(input, st, null, { focus: true, announce: false }); } }
     }
     /** 正在查的、正在搭的不要了：这时又打开了文件或例子，不能过一会儿再被它换掉。 */
-    const drop = () => { turn++; asking?.abort(); window.MolAstriaSmiles3D?.stop(); prog.done(); };
+    const drop = () => { turn++; asking?.abort(); window.MolAstriaSmiles3D?.stop(); prog.done(); MW?.clearFieldErrors?.(input); };
     const stop = () => { drop(); say(L('已停止。', 'Stopped.')); };
     input.addEventListener('keydown', (e) => { if (e.key === 'Enter' && !e.isComposing) go(); }); // 输入法里选字也按回车
     input.addEventListener('change', () => { if (input.value && input.value === input.dataset.smiles && input.value !== S.smiles) go(); }); // 画板填进来的：画完就搭，不用再按一次
@@ -1042,19 +1048,20 @@ H 2.030342 1.005280 0.709193`) },
   const MODES = [['rotate', L('旋转', 'Rotate')], ['measure', L('测量', 'Measure')], ['freeze', L('冻结', 'Freeze')], ['fragment', L('选片段', 'Pick fragment')]];
   const touch = matchMedia('(pointer: coarse)').matches; // 手机上没有滚轮、右键和 Shift，说明换一种写法
   const HINT = {
-    rotate: touch ? L('先点一下查看器：一根手指转，两根手指缩放，三根手指平移。点一个原子看坐标。', 'Tap the viewer first: one finger turns it, two fingers zoom, three pan. Tap an atom for its coordinates.')
-      : L('拖动旋转，滚轮缩放，右键平移。点一个原子看坐标。', 'Drag to rotate, scroll to zoom, right-drag to pan. Click an atom for its coordinates.'),
+    rotate: touch ? L('先点一下查看器：一根手指转，两根手指缩放，三根手指平移，或点上方视角按钮。点一个原子看坐标。', 'Tap the viewer first: one finger turns it, two fingers zoom, three pan, or use the view buttons above. Tap an atom for its coordinates.')
+      : L('拖动旋转，滚轮缩放，右键平移；也可聚焦画布后用方向键旋转、Shift+方向键平移、+/- 缩放、Home 复位，或点上方视角按钮。点一个原子看坐标。', 'Drag to rotate, scroll to zoom, right-drag to pan; or focus the stage to use Arrow keys (rotate), Shift+Arrow (pan), +/- (zoom), Home (reset), or the view buttons above. Click an atom for its coordinates.'),
     measure: L('依次点 2、3、4 个原子量距离、键角、二面角；再点一次取消。量好了按“记下”，反应路径页能把它用作约束或扫描坐标。', 'Click 2, 3 or 4 atoms for a distance, angle or dihedral; click again to deselect. “Keep” stores it for the reaction-path tab (constraints, scans).'),
     freeze: L('点原子冻结或解冻（蓝色）。导出 Gaussian、POSCAR 和写路径输入时会带上。', 'Click atoms to freeze or unfreeze them (blue). Gaussian and POSCAR exports and the path inputs use them.'),
     fragment: sentences(touch ? L('点一个原子选中它所在的整个分子（绿色）。', 'Tap an atom to select its whole molecule (green).') : L('点一个原子选中它所在的整个分子（绿色），按住 Shift 只选这一个原子。', 'Click an atom to select its whole molecule (green); hold Shift to toggle just that atom.'),
       L('Hirshfeld 面和 IGM 用它分里外。', 'The Hirshfeld surface and IGM use this to split inside and outside.')),
   };
-  const modeHint = h('p', { class: 'wb-modehint', text: HINT[S.mode] });
+  const modeHint = h('p', { class: 'wb-modehint', role: 'status', 'aria-live': 'polite', 'aria-atomic': 'true', text: HINT[S.mode] });
   const seg = h('div', { class: 'wb-seg', role: 'group', 'aria-label': L('点原子做什么', 'What a click does') }, MODES.map(([k, t]) => h('button', { type: 'button', 'data-mode': k, 'aria-pressed': String(S.mode === k), text: t, onclick: () => setMode(k) })));
   function setMode(k) {
+    const changed = S.mode !== k;
     S.mode = k;
     for (const b of seg.children) b.setAttribute('aria-pressed', String(b.dataset.mode === k));
-    modeHint.textContent = HINT[k];
+    if (changed) modeHint.textContent = HINT[k];
     if (k !== 'measure' && S.picks.length > 1) { S.picks = []; emit('picks'); view.decorate(); }
   }
   const keepBtn = btn(L('记下', 'Keep'), () => {
@@ -1129,6 +1136,7 @@ H 2.030342 1.005280 0.709193`) },
       modeHint, frameBox,
       h('div', { class: 'wb-vbar' }, field(L('名字', 'Name'), nameIn, 'm'), field(L('电荷', 'Charge'), chargeIn, 'n'), field(L('多重度', 'Multiplicity'), multIn, 'n')),
       view.legend));
+  view.mountControls();
   document.addEventListener('keydown', (e) => { if (e.key === 'Escape' && (S.picks.length || S.frag.size) && !e.target.closest?.('input,textarea,select,dialog')) clearSelection(); });
 
   app.replaceChildren(

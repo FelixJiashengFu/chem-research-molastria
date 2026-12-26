@@ -570,7 +570,10 @@
     $('m-smiles-box').hidden = S.mode !== 'smiles';
     $('m-xyz-box').hidden = S.mode !== 'xyz';
     // Structure check line and the numbered drawing (highlights follow the chosen atoms or bond).
-    const check = (t, bad = false) => { put($('m-check'), esc(t)); $('m-check').dataset.bad = String(bad); };
+    const checkEl = $('m-check');
+    const smiEl = $('m-smiles'), xyzEl = $('m-xyz');
+    const MW = window.MolAstriaWidgets;
+    const check = (t, bad = false) => { put(checkEl, esc(t)); checkEl.dataset.bad = String(bad); };
     if (S.mode === 'smiles') {
       paintRead();
       if (!typed()) check('先写一个分子：名字、SMILES 或 CAS 号。', true);
@@ -587,6 +590,15 @@
       $('m-num-note').hidden = !numbers || !g;
     } else {
       check(xyz && !xyz.error ? `XYZ · ${xyz.n} 个原子 · ${xyz.formula}` : xyz?.error || '先粘贴或上传一个 XYZ 结构。', !!xyz?.error);
+    }
+    const activeIn = S.mode === 'smiles' ? smiEl : xyzEl;
+    const inactiveIn = S.mode === 'smiles' ? xyzEl : smiEl;
+    MW?.clearFieldErrors?.(inactiveIn);
+    if (!$('m-struct').hidden && checkEl.dataset.bad === 'true') {
+      MW?.clearFieldErrors?.(activeIn);
+      MW?.bindFieldError?.(activeIn, S.mode === 'smiles' ? null : checkEl, null, { announce: false });
+    } else {
+      MW?.clearFieldErrors?.(activeIn);
     }
     // The params form is rebuilt only when what it lists changes, so typing keeps focus.
     // 只有列着原子、键或自旋态的几项跟着分子变；别的不跟，不然 RDKit 载入完的那一下会把正在填的框换掉

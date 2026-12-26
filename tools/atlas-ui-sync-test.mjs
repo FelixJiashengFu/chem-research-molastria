@@ -42,6 +42,11 @@ test('atlas sync updates research and roster while preserving the accessible UI 
     for (const asset of ['assets/map-renderer.js', 'assets/charts.js']) {
       assert.equal(read(stage, asset), read(local, asset));
     }
+    const charts = read(stage, 'assets/charts.js');
+    assert.match(charts, /RA\.svg\s*=\s*svg/);
+    assert.match(charts, /\.attr\("role",\s*"img"\)/);
+    assert.match(charts, /aria-labelledby/);
+    assert.match(charts, /aria-describedby/);
     for (const region of QUANTUM_CHEM_MAPS) {
       assert.equal(read(stage, region + '/index.html'), read(local, region + '/index.html'));
       assert.equal(read(stage, region + '/data/network.json'), '{"fresh":true}');

@@ -128,7 +128,11 @@ test('outer /particles/ page follows MolAstria HTML/CSS/nav conventions', () => 
   assert.match(js, /MolAstriaWidgets[\s\S]*preserveFocus/, 'particles.js must delegate to MolAstriaWidgets.preserveFocus');
   assert.doesNotMatch(js, /\bfocusedId\b/, 'particles.js should replace the focusedId workaround with preserveFocus');
   assert.match(js, /button\[data-preset=/, 'particles.js must preserve focus on [data-preset] buttons');
-  assert.match(js, /ev\.key === 'Escape' && drawerOpen[\s\S]*getElementById\('pt-guide'\)[\s\S]*\.focus\(\)/, 'Escape closing drawer must focus #pt-guide');
+  // The shared controller owns Escape. The fallback also has to find the new button after render().
+  assert.match(js, /fallbackFocus: function \(\) \{ return document\.getElementById\('pt-guide'\); \}/);
+  assert.match(js, /onClose: function \(focusBack\) \{ closeDrawer\(focusBack\); \}/);
+  assert.match(js, /ev\.key === 'Escape' && drawerOpen && !ensureDrawerDialog\(\)\)\s*\{\s*closeDrawer\(true\)/);
+  assert.match(js, /function closeDrawer\(focusBack\)[\s\S]*?render\(\);[\s\S]*?dlg\.close\(focusBack\);[\s\S]*?else if \(focusBack\)[\s\S]*?getElementById\('pt-guide'\)[\s\S]*?guideBtn\.focus\(\)/);
 });
 
 test('vendored Particle HIVE build has required runtime assets, MIT license, and no source map', () => {

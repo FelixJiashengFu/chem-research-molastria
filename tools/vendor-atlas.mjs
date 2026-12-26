@@ -250,6 +250,8 @@ splitQuantumChemMapData(out, { inPlace });
   css = css.replace(/--cn:\s*#e0542a;/g, '--cn: #c23b14;');
   css = css.replace(/--ca:\s*#1baf7a;/g, '--ca: #0f7550;');
   css = css.replace(/--us:\s*#3987e5;/g, '--us: #5aa0f2;');
+  css = patchOnce(css, '--line: #dedbd2; --line-2: #ebe8df; --accent: #1f5f8b;', '--line: #dedbd2; --line-2: #ebe8df; --control-border: #76828a; --accent: #1f5f8b;', 'site.css light --control-border');
+  css = css.replace(/--line: #2a363e; --line-2: #222d34; --accent: #7cb8e6;/g, '--line: #2a363e; --line-2: #222d34; --control-border: #6e7d87; --accent: #7cb8e6;');
   const oldLinkRule = 'p a, li a, td a, .finding a, .scope a { text-decoration: underline; text-underline-offset: 2px; }';
   const linkRule = 'p a, li a, td a, .finding a, .scope a, .vs a { text-decoration: underline; text-underline-offset: 2px; }';
   if (css.includes(oldLinkRule)) {
@@ -319,6 +321,12 @@ const walk = (dir) => {
         next = next.replace(
           'label{display:flex;align-items:center;gap:6px;margin:3px 0;cursor:pointer}',
           'label{display:flex;align-items:center;gap:6px;min-height:24px;margin:3px 0;cursor:pointer}\nlabel input[type=checkbox]{min-width:24px;min-height:24px;width:24px;height:24px;margin:0;padding:4px;accent-color:var(--accent);flex:none}',
+        );
+        next = patchOnce(
+          next,
+          '#graph{position:relative;background:var(--canvas)}',
+          '#graph{position:relative;background:var(--canvas);overflow:hidden;min-width:0;max-width:100%}',
+          `${relPath} #graph reflow containment CSS`,
         );
         next = patchOnce(
           next,
@@ -590,6 +598,12 @@ function profLink(id){
           'app.querySelectorAll(".rank-tbl tbody tr").forEach(tr => tr.onclick = e => { if (e.target.closest("a,button")) return; location.hash = tr.dataset.id; });',
           `${relPath} ranking row click delegation`,
         );
+        next = patchOnce(
+          next,
+          'const s = d3.select(el).append("svg").attr("viewBox", `0 0 ${W} ${H}`).attr("height", H);',
+          'const s = RA.svg(el, W, H);',
+          `${relPath} ego graph RA.svg`,
+        );
       }
 
       // compare: use minmax(0, 1fr) and min-width: 0 on .vs children per WCAG 2.2 Technique C32 so .tbl-wrap scrolls locally.
@@ -602,14 +616,24 @@ function profLink(id){
       // na-companies: native <button type="button"> inside sortable <th> with aria-sort synchronization,
       // and native <button type="button"> legend filters (.mapleg .pill) with aria-pressed synchronization.
       if (pNorm.endsWith('/na-companies/index.html')) {
+        next = patchOnce(
+          next,
+          '.filters input,.filters select{font:inherit;font-size:14px;padding:7px 10px;border:1px solid var(--line);border-radius:8px;background:var(--raise);color:var(--ink)}',
+          '.filters input,.filters select{font:inherit;font-size:14px;padding:7px 10px;border:1px solid var(--control-border);border-radius:8px;background:var(--raise);color:var(--ink)}\n.filters input:focus-visible,.filters select:focus-visible{outline:2px solid var(--accent);outline-offset:2px}',
+          'na-companies filter control border and focus-visible',
+        );
         const oldThCss = 'table.sortable th{cursor:pointer} table.sortable th:hover{color:var(--accent)}';
         const newThCss = 'table.sortable th{padding:0} table.sortable th button.th-sort{all:unset;box-sizing:border-box;display:inline-flex;align-items:center;gap:4px;width:100%;padding:8px 12px;cursor:pointer;color:inherit;font:inherit;text-align:inherit} table.sortable th.n button.th-sort{justify-content:flex-end} table.sortable th button.th-sort:hover{color:var(--accent)} table.sortable th button.th-sort:focus-visible{outline:2px solid var(--accent);outline-offset:-2px}';
         next = patchOnce(next, oldThCss, newThCss, 'na-companies th-sort CSS');
 
+        // An existing copy already has the complete legend rule except for the border.
+        // Upgrade it before matching the upstream suffix, or the old rule is duplicated.
+        const legend = '.mapleg button.pill{cursor:pointer;font-family:inherit;line-height:inherit;appearance:none';
+        next = next.replace(legend + '}', legend + ';border-color:var(--control-border)}');
         next = patchOnce(
           next,
           '.mapleg .pill.off{opacity:.35}',
-          '.mapleg button.pill{cursor:pointer;font-family:inherit;line-height:inherit;appearance:none} .mapleg button.pill:focus-visible{outline:2px solid var(--accent);outline-offset:2px} .mapleg .pill.off{opacity:.35}',
+          '.mapleg button.pill{cursor:pointer;font-family:inherit;line-height:inherit;appearance:none;border-color:var(--control-border)} .mapleg button.pill:focus-visible{outline:2px solid var(--accent);outline-offset:2px} .mapleg .pill.off{opacity:.35}',
           'na-companies mapleg button CSS',
         );
         next = next.replace(
@@ -677,6 +701,9 @@ function verifyAtlasA11y() {
   if (!siteCss.includes('text-decoration: underline; text-underline-offset: 2px;')) {
     throw new Error('vendor-atlas: missing inline link underline rule in assets/site.css');
   }
+  if (!siteCss.includes('--control-border: #76828a;') || !siteCss.includes('--control-border: #6e7d87;')) {
+    throw new Error('vendor-atlas: missing --control-border token in assets/site.css');
+  }
   if (!siteCss.includes('minmax(min(100%, 300px), 1fr)')) {
     throw new Error('vendor-atlas: missing 320px reflow .cards grid rule in assets/site.css');
   }
@@ -704,12 +731,22 @@ function verifyAtlasA11y() {
     !navJs.includes('--ra-control-border:') ||
     !/\.ra-theme\{[^}]*var\(--ra-control-border\)/.test(navJs) ||
     !/\.ra-reorder-btn\{[^}]*var\(--ra-control-border\)/.test(navJs) ||
-    !/\.ra-mv\{[^}]*var\(--ra-control-border\)/.test(navJs)
+    !/\.ra-mv\{[^}]*var\(--ra-control-border\)/.test(navJs) ||
+    !/input\[type="search"\],select,#nets button:not\(\.on\),#themeBtn,\.seg,\.close,\.collab button,\.toggle\{border-color:var\(--ra-control-border\)\}/.test(navJs)
   ) {
     throw new Error('vendor-atlas: missing --ra-control-border token or control border rules in assets/nav.js');
   }
   for (const asset of ['map-renderer.js', 'charts.js']) {
     if (!readFileSync(join(out, 'assets', asset), 'utf8').includes('MolAstriaWidgets.createTooltip(')) throw new Error(`vendor-atlas: missing tooltip controller in ${asset}`);
+  }
+  const chartsJs = readFileSync(join(out, 'assets', 'charts.js'), 'utf8');
+  if (
+    !chartsJs.includes('RA.svg = svg') ||
+    !chartsJs.includes('.attr("role", "img")') ||
+    !chartsJs.includes('aria-labelledby') ||
+    !chartsJs.includes('aria-describedby')
+  ) {
+    throw new Error('vendor-atlas: assets/charts.js must expose RA.svg with role="img", aria-labelledby, and aria-describedby');
   }
   for (const dir of [...QUANTUM_CHEM_MAPS, 'na-companies', 'top20', 'cn-top20', 'compare']) {
     const html = readFileSync(join(out, dir, 'index.html'), 'utf8');
@@ -719,6 +756,9 @@ function verifyAtlasA11y() {
     }
   }
   const companies = readFileSync(join(out, 'na-companies', 'index.html'), 'utf8');
+  if (!companies.includes('border:1px solid var(--control-border)') || !companies.includes('.filters input:focus-visible,.filters select:focus-visible')) {
+    throw new Error('vendor-atlas: missing --control-border or :focus-visible rules on .filters in na-companies/index.html');
+  }
   if (!companies.includes("btn.className='th-sort'") || !companies.includes("th.setAttribute('aria-sort'")) {
     throw new Error('vendor-atlas: missing accessible sortable table headers in na-companies/index.html');
   }
@@ -733,6 +773,9 @@ function verifyAtlasA11y() {
     if (!t.includes('<div class="nm"><a href="#${p.id}">${esc(p.n)}</a></div>') || !t.includes('e.target.closest("a,button")')) {
       throw new Error(`vendor-atlas: missing native ranking row anchor link or clean click delegation in ${rel}`);
     }
+    if (t.includes('d3.select(el).append("svg")') || !t.includes('const s = RA.svg(el, W, H);')) {
+      throw new Error(`vendor-atlas: ego graph must use RA.svg(el, W, H) in ${rel}`);
+    }
   }
   const uoft = readFileSync(join(out, 'uoft', 'index.html'), 'utf8');
   if (!uoft.includes('<label for="colorBy">') || !uoft.includes('min-width:24px;min-height:24px')) {
@@ -740,6 +783,14 @@ function verifyAtlasA11y() {
   }
   if (!existsSync(schoolGraphDst) || readFileSync(schoolGraphDst, 'utf8') !== readFileSync(schoolGraphSrc, 'utf8')) {
     throw new Error('vendor-atlas: assets/school-graph.js is missing or out of sync with tools/atlas-school-graph.js');
+  }
+  const schoolGraphCode = readFileSync(schoolGraphDst, 'utf8');
+  if (
+    !schoolGraphCode.includes('setAttribute("role", "region")') ||
+    !schoolGraphCode.includes('setAttribute("aria-label", label)') ||
+    !schoolGraphCode.includes('setAttribute("aria-hidden", "true")')
+  ) {
+    throw new Error('vendor-atlas: assets/school-graph.js must label #graph as role="region" and hide Sigma canvases with aria-hidden="true"');
   }
   if (schoolPages < 33 || schoolPageFiles.length < 33) {
     throw new Error(`vendor-atlas: expected at least 33 school pages, found ${schoolPages}`);
@@ -752,6 +803,9 @@ function verifyAtlasA11y() {
     const leftAside = /<aside tabindex="0" aria-label="筛选面板">([\s\S]*?)<\/aside>/.exec(html);
     if (!leftAside || !leftAside[1].includes('<h2>') || leftAside[1].includes('<h3>')) {
       throw new Error(`vendor-atlas: left <aside> headings must use <h2> without skipped <h3> in ${rel}`);
+    }
+    if (!html.includes('#graph{position:relative;background:var(--canvas);overflow:hidden;min-width:0;max-width:100%}')) {
+      throw new Error(`vendor-atlas: missing #graph reflow containment CSS in ${rel}`);
     }
     if (!html.includes('<main id="main" tabindex="-1">')) {
       throw new Error(`vendor-atlas: missing <main id="main" tabindex="-1"> in ${rel}`);

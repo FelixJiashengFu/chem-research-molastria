@@ -99,7 +99,7 @@
 
 /* ── 小标签 ── */
 .sp-chips{display:flex;flex-wrap:wrap;gap:6px;margin:0}
-.sp-chip{display:inline-flex;align-items:center;gap:5px;padding:4px 10px;border:1px solid var(--line-strong);border-radius:99px;background:var(--paper);font-size:12.5px;font-weight:600;color:var(--accent-text);text-decoration:none;min-height:28px}
+.sp-chip{display:inline-flex;align-items:center;gap:5px;padding:4px 10px;border:1px solid var(--control-border);border-radius:99px;background:var(--paper);font-size:12.5px;font-weight:600;color:var(--accent-text);text-decoration:none;min-height:28px}
 .sp-chip:hover{border-color:var(--accent-2);background:var(--accent-soft)}
 .sp-n{font-size:11.5px;color:var(--muted);font-weight:500}
 .sp-core{display:inline-block;margin-left:6px;padding:1px 7px;border-radius:4px;background:var(--gold-soft);color:var(--gold-ink);font-size:11px;font-weight:700;vertical-align:middle}
@@ -134,7 +134,7 @@
 .sp-abbr{font:600 11.5px/1.2 var(--font-num);letter-spacing:.4px;color:var(--gold-ink)}
 .sp-abbr:empty{display:none}
 .sp-card h4{margin:0;font-size:14px;line-height:1.4}
-.sp-card p{margin:0;font-size:12px;line-height:1.55;color:var(--ink-2);display:-webkit-box;-webkit-line-clamp:2;-webkit-box-orient:vertical;overflow:hidden}
+.sp-card p{margin:0;font-size:12px;line-height:1.55;color:var(--ink-2);display:block;overflow:visible;overflow-wrap:anywhere}
 .sp-card-k{display:flex;flex-wrap:wrap;align-items:center;gap:5px;margin-top:3px}
 .sp-card-k .sp-kind{font-size:10.5px;padding:3px 6px}
 .sp-empty{display:flex;flex-direction:column;align-items:flex-start;gap:12px;padding:16px;border:1px solid var(--line);border-radius:8px;background:var(--surface)}

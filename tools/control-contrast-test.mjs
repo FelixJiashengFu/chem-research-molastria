@@ -172,7 +172,7 @@ test('focus ring (--gold) meets >= 3.0:1 non-text contrast in light and dark the
 });
 
 test('migrated outline button and active tab selectors use --control-border and --accent tokens', () => {
-  const forbiddenRe = /border(?:-color)?\s*:[^;]*(?:var\(--line\)|var\(--line-strong\)|var\(--glass-rim\)|var\(--st-frame\)|var\(--t-[0-9a-f]+\))/i;
+  const forbiddenRe = /border(?:-color)?\s*:[^;]*(?:var\(--line\)|var\(--line-strong\)|var\(--glass-rim\)|var\(--st-frame\)|var\(--t-[0-9a-f]+\)|\btransparent\b)/i;
 
   const outlineChecks = [
     ['shared-nav.css', '.cr-icon-btn,.cr-ai-btn'],
@@ -208,6 +208,10 @@ test('migrated outline button and active tab selectors use --control-border and 
     ['code/code.css', '.cd-tabs button'],
     ['code/code.css', '.cd-samples button'],
     ['code/code.css', '.cd-progs button'],
+    ['code/code.css', '.ir-actions button,.ir-file'],
+    ['code/code.css', '.qc-recipe'],
+    ['code/code.css', '.ph-preset'],
+    ['code/thermo.css', '.th-actions button'],
     ['fundamental-science/fundamental.css', '.fs-tab[aria-selected=true]'],
     ['open-chem-index/index.css', '#oci button'],
     ['models/models.css', '.md-tabs button'],
@@ -216,6 +220,15 @@ test('migrated outline button and active tab selectors use --control-border and 
     ['viewer/mol3d.css', '.sk-open'],
     ['viewer/mol3d.css', '.sk-actions button'],
     ['chat/chat.css', '.ch-starter-chip'],
+    ['fundamental-science/fundamental.css', '.fs-chip'],
+    ['journals/journals.css', '.jr-toggle'],
+    ['scimodels/scimodels.css', '.sm-toggle'],
+    ['hub/styles.css', '.chip'],
+    ['programming/pl.css', '.pl-chip'],
+    ['programming/pl.css', '.pl-filter button'],
+    ['spectra/spectra.css', '.sp-chip'],
+    ['toronto/to.css', '.to-chip'],
+    ['dft/dft.css', '.dft-chip'],
   ];
 
   for (const [relPath, selector] of outlineChecks) {
@@ -296,6 +309,8 @@ test('existing 3px --gold :focus-visible indicators remain intact across core st
     'chat/chat.css',
     'code/code.css',
     'fundamental-science/fundamental.css',
+    'journals/journals.css',
+    'scimodels/scimodels.css',
   ];
 
   for (const relPath of focusFiles) {
@@ -823,5 +838,261 @@ test('DeePMD #dp-chair buttons and canvasControls toolbar meet >= 3.0:1 border c
     dpCss,
     /#dp-chair \.mw-canvas-btn:focus-visible\s*\{\s*outline\s*:\s*3px\s+solid\s+var\(--dp-gold\)/,
     'Expected 3px solid var(--dp-gold) .mw-canvas-btn:focus-visible rule in public/md/md-deepmd.css'
+  );
+});
+
+test('migrated chip/toggle hover, pressed, and variant states meet WCAG 2.2 SC 1.4.11 contrast in light and dark themes', () => {
+  const { light, dark } = extractThemeTokens();
+  const forbiddenBorderRe = /border(?:-color)?\s*:[^;]*(?:var\(--line\)|var\(--line-strong\)|\btransparent\b|color-mix\()/i;
+
+  // --control-border vs --accent-soft (Hub .chip fill) must meet >= 3.0:1 in both themes
+  for (const [themeName, tokens] of [['light', light], ['dark', dark]]) {
+    const ratio = contrastRatio(tokens['--control-border'], tokens['--accent-soft']);
+    assert.ok(
+      ratio >= 3.0,
+      `${themeName} --control-border (${tokens['--control-border']}) vs --accent-soft (${tokens['--accent-soft']}) is ${ratio.toFixed(2)}:1, expected >= 3.00:1`
+    );
+  }
+
+  // Hub .chip:hover must use --accent-text and meet >= 3.0:1 against --surface and --accent-soft
+  const hubCss = readPub('hub/styles.css');
+  const chipHoverBodies = findRuleBodies(hubCss, '.chip:hover');
+  assert.ok(chipHoverBodies.length > 0, 'Selector ".chip:hover" not found in public/hub/styles.css');
+  const chipHoverJoined = chipHoverBodies.join(';');
+  assert.ok(
+    /border-color\s*:\s*var\(--accent-text\)/.test(chipHoverJoined),
+    `public/hub/styles.css ".chip:hover" should use var(--accent-text) border-color, got: ${chipHoverJoined}`
+  );
+  assert.ok(
+    !forbiddenBorderRe.test(chipHoverJoined),
+    `public/hub/styles.css ".chip:hover" uses low-contrast border token: ${chipHoverJoined}`
+  );
+  for (const [themeName, tokens] of [['light', light], ['dark', dark]]) {
+    for (const bgToken of ['--surface', '--accent-soft']) {
+      const ratio = contrastRatio(tokens['--accent-text'], tokens[bgToken]);
+      assert.ok(
+        ratio >= 3.0,
+        `${themeName} .chip:hover --accent-text (${tokens['--accent-text']}) vs ${bgToken} (${tokens[bgToken]}) is ${ratio.toFixed(2)}:1, expected >= 3.00:1`
+      );
+    }
+  }
+
+  // DFT .dft-chip.is-new must use var(--gold) border and meet >= 3.0:1 against --surface, --paper, and its tinted fill
+  const dftCss = readPub('dft/dft.css');
+  const dftNewBodies = findRuleBodies(dftCss, '.dft-chip.is-new');
+  assert.ok(dftNewBodies.length > 0, 'Selector ".dft-chip.is-new" not found in public/dft/dft.css');
+  const dftNewJoined = dftNewBodies.join(';');
+  assert.ok(
+    /border-color\s*:\s*var\(--gold\)/.test(dftNewJoined),
+    `public/dft/dft.css ".dft-chip.is-new" should use var(--gold) border-color, got: ${dftNewJoined}`
+  );
+  assert.ok(
+    !forbiddenBorderRe.test(dftNewJoined),
+    `public/dft/dft.css ".dft-chip.is-new" uses low-contrast border token: ${dftNewJoined}`
+  );
+  for (const [themeName, tokens] of [['light', light], ['dark', dark]]) {
+    const goldRgb = parseColor(tokens['--gold']);
+    const paperRgb = parseColor(tokens['--paper']);
+    const surfaceRgb = parseColor(tokens['--surface']);
+    const isNewBg = compositeOver({ ...goldRgb, a: 0.1 }, paperRgb);
+    for (const [bgName, bgRgb] of [['--surface', surfaceRgb], ['--paper', paperRgb], ['is-new fill', isNewBg]]) {
+      const ratio = contrastRatioRgb(goldRgb, bgRgb);
+      assert.ok(
+        ratio >= 3.0,
+        `${themeName} .dft-chip.is-new --gold (${tokens['--gold']}) vs ${bgName} is ${ratio.toFixed(2)}:1, expected >= 3.00:1`
+      );
+    }
+  }
+
+  // Fundamental Science .fs-chip[aria-pressed=true] must keep --accent fill and --accent-ink text
+  const fsCss = readPub('fundamental-science/fundamental.css');
+  const fsPressedBodies = findRuleBodies(fsCss, '.fs-chip[aria-pressed=true]');
+  assert.ok(fsPressedBodies.length > 0, 'Selector ".fs-chip[aria-pressed=true]" not found in public/fundamental-science/fundamental.css');
+  const fsPressedJoined = fsPressedBodies.join(';');
+  assert.ok(
+    /background\s*:\s*var\(--accent\)/.test(fsPressedJoined) &&
+      /border-color\s*:\s*var\(--accent\)/.test(fsPressedJoined) &&
+      /color\s*:\s*var\(--accent-ink\)/.test(fsPressedJoined),
+    `public/fundamental-science/fundamental.css ".fs-chip[aria-pressed=true]" should preserve --accent fill/border and --accent-ink text, got: ${fsPressedJoined}`
+  );
+});
+
+test('thermo.css .th-note a uses --accent-text and --accent-text meets >= 4.5:1 on --paper and --surface in both themes', () => {
+  const { light, dark, mediaDark } = extractThemeTokens();
+
+  assert.equal(
+    mediaDark['--accent-text'],
+    dark['--accent-text'],
+    'prefers-color-scheme:dark --accent-text should match :root[data-theme=dark]'
+  );
+
+  for (const [themeName, tokens] of [['light', light], ['dark', dark]]) {
+    const accentText = tokens['--accent-text'];
+    assert.ok(accentText, `Missing --accent-text in ${themeName} theme`);
+    for (const surfaceToken of ['--paper', '--surface']) {
+      const ratio = contrastRatio(accentText, tokens[surfaceToken]);
+      assert.ok(
+        ratio >= 4.5,
+        `${themeName} --accent-text (${accentText}) vs ${surfaceToken} (${tokens[surfaceToken]}) is ${ratio.toFixed(2)}:1, expected >= 4.50:1`
+      );
+    }
+  }
+
+  const thermoCss = readPub('code/thermo.css');
+  const noteLinkBodies = findRuleBodies(thermoCss, '.th-note a');
+  assert.ok(noteLinkBodies.length > 0, 'Selector ".th-note a" not found in public/code/thermo.css');
+  const joined = noteLinkBodies.join(';');
+  assert.ok(
+    /color\s*:\s*var\(--accent-text\)/.test(joined),
+    `public/code/thermo.css ".th-note a" should use color:var(--accent-text), got: ${joined}`
+  );
+  assert.ok(
+    !/color\s*:\s*var\(--accent\)/.test(joined),
+    `public/code/thermo.css ".th-note a" must not use low-contrast var(--accent), got: ${joined}`
+  );
+});
+
+test('Research Atlas nav.js applies --ra-control-border and :focus-visible to school and map controls', () => {
+  const navJs = readPub('research-atlas/app/assets/nav.js');
+
+  const borderRule = findRuleBodies(
+    navJs,
+    'input[type="search"],select,#nets button:not(.on),#themeBtn,.seg,.close,.collab button,.toggle'
+  );
+  assert.ok(borderRule.length > 0, 'Expected shared control border rule in public/research-atlas/app/assets/nav.js');
+  assert.match(
+    borderRule.join(';'),
+    /border-color\s*:\s*var\(--ra-control-border\)/,
+    'Shared control rule in nav.js should apply border-color: var(--ra-control-border)'
+  );
+
+  const focusRule = findRuleBodies(
+    navJs,
+    'input[type="search"]:focus-visible,select:focus-visible,#nets button:focus-visible,#themeBtn:focus-visible,.seg button:focus-visible,.close:focus-visible,.collab button:focus-visible,.toggle:focus-visible'
+  );
+  assert.ok(focusRule.length > 0, 'Expected shared :focus-visible rule in public/research-atlas/app/assets/nav.js');
+  assert.match(
+    focusRule.join(';'),
+    /outline\s*:\s*2px\s+solid\s+var\(--accent/,
+    'Shared :focus-visible rule in nav.js should apply 2px solid var(--accent)'
+  );
+
+  // Verify --ra-control-border contrast against school and map surfaces in light and dark themes
+  const lightChecks = [
+    ['#76828a', '#ffffff', 'school light --panel'],
+    ['#76828a', '#f8fafc', 'school light --bg'],
+    ['#76828a', '#f1f5f9', 'school light --chip'],
+    ['#76828a', '#fafaf7', 'map light --panel'],
+    ['#76828a', '#f7f6f1', 'map light --land'],
+  ];
+  const darkChecks = [
+    ['#6e7d87', '#111827', 'school dark --panel'],
+    ['#6e7d87', '#0b1120', 'school dark --bg'],
+    ['#6e7d87', '#1f2937', 'school dark --chip'],
+    ['#6e7d87', '#121a20', 'map dark --panel'],
+    ['#6e7d87', '#18222a', 'map dark --land'],
+  ];
+  for (const [fg, bg, label] of [...lightChecks, ...darkChecks]) {
+    const ratio = contrastRatio(fg, bg);
+    assert.ok(ratio >= 3.0, `Research Atlas ${label} (${fg} vs ${bg}) is ${ratio.toFixed(2)}:1, expected >= 3.00:1`);
+  }
+});
+
+test('Research Atlas site.css defines --control-border and na-companies/index.html styles filter controls with focus rings', () => {
+  const { light, dark, mediaDark } = extractAtlasThemeTokens();
+  const companiesHtml = readPub('research-atlas/app/na-companies/index.html');
+
+  assert.equal(
+    mediaDark['--control-border'],
+    dark['--control-border'],
+    'site.css prefers-color-scheme: dark --control-border should match :root[data-theme="dark"]'
+  );
+
+  for (const [themeName, tokens] of [['light', light], ['dark', dark]]) {
+    const border = tokens['--control-border'];
+    assert.ok(border, `Missing --control-border in site.css ${themeName} theme`);
+    for (const surfaceToken of ['--paper', '--surface', '--raise']) {
+      const ratio = contrastRatio(border, tokens[surfaceToken]);
+      assert.ok(
+        ratio >= 3.0,
+        `site.css ${themeName} --control-border (${border}) vs ${surfaceToken} (${tokens[surfaceToken]}) is ${ratio.toFixed(2)}:1, expected >= 3.00:1`
+      );
+    }
+    const focusRatio = contrastRatio(tokens['--accent'], tokens['--paper']);
+    assert.ok(
+      focusRatio >= 3.0,
+      `site.css ${themeName} --accent (${tokens['--accent']}) vs --paper (${tokens['--paper']}) is ${focusRatio.toFixed(2)}:1, expected >= 3.00:1`
+    );
+  }
+
+  const filterBodies = findRuleBodies(companiesHtml, '.filters input,.filters select');
+  assert.ok(filterBodies.length > 0, 'Expected .filters input,.filters select rule in na-companies/index.html');
+  assert.match(
+    filterBodies.join(';'),
+    /border\s*:\s*1px\s+solid\s+var\(--control-border\)/,
+    'na-companies .filters input,.filters select should use var(--control-border)'
+  );
+  assert.match(
+    companiesHtml,
+    /\.filters input:focus-visible,\.filters select:focus-visible\s*\{\s*outline\s*:\s*2px\s+solid\s+var\(--accent\)\s*;\s*outline-offset\s*:\s*2px\s*\}/,
+    'na-companies/index.html should define 2px solid var(--accent) :focus-visible outline for .filters controls'
+  );
+});
+
+test('QChem defines --control-border >= 3.0:1, removes outline:none, and applies focus rings to interactive controls', () => {
+  const qchemHtml = readPub('qchem/app/index.html');
+  const rootMatch = qchemHtml.match(/:root\{([\s\S]*?)\n\}/);
+  assert.ok(rootMatch, ':root token block not found in public/qchem/app/index.html');
+  const tokens = parseVars(rootMatch[1]);
+
+  assert.ok(tokens['--control-border'], 'Missing --control-border in public/qchem/app/index.html');
+  for (const surfaceToken of ['--panel', '--panel2', '--bg']) {
+    const borderRatio = contrastRatio(tokens['--control-border'], tokens[surfaceToken]);
+    assert.ok(
+      borderRatio >= 3.0,
+      `QChem --control-border (${tokens['--control-border']}) vs ${surfaceToken} (${tokens[surfaceToken]}) is ${borderRatio.toFixed(2)}:1, expected >= 3.00:1`
+    );
+    const focusRatio = contrastRatio(tokens['--accent'], tokens[surfaceToken]);
+    assert.ok(
+      focusRatio >= 3.0,
+      `QChem --accent (${tokens['--accent']}) vs ${surfaceToken} (${tokens[surfaceToken]}) is ${focusRatio.toFixed(2)}:1, expected >= 3.00:1`
+    );
+  }
+
+  assert.ok(
+    !/outline\s*:\s*none/i.test(qchemHtml),
+    'public/qchem/app/index.html must not contain outline:none (WCAG 2.4.7 / F78)'
+  );
+
+  for (const selector of [
+    'select,input[type=number],textarea',
+    '.seg button',
+    'button.primary,button.ghost',
+    '.rot-bar button',
+    '.langBtn',
+  ]) {
+    const bodies = findRuleBodies(qchemHtml, selector);
+    assert.ok(bodies.length > 0, `Selector "${selector}" not found in public/qchem/app/index.html`);
+    assert.match(
+      bodies.join(';'),
+      /border\s*:\s*1px\s+solid\s+var\(--control-border\)/,
+      `public/qchem/app/index.html "${selector}" should use var(--control-border)`
+    );
+  }
+
+  assert.match(
+    qchemHtml,
+    /\.seg button\.on\{[^}]*border-color:var\(--accent\)/,
+    'QChem .seg button.on should preserve var(--accent) border'
+  );
+  assert.match(
+    qchemHtml,
+    /button\.primary\{[^}]*border-color:#1f6feb/,
+    'QChem button.primary should preserve #1f6feb border'
+  );
+  assert.match(
+    qchemHtml,
+    /select:focus-visible,input:focus-visible,textarea:focus-visible,\.seg button:focus-visible,button\.primary:focus-visible,button\.ghost:focus-visible[^{]*\{outline:2px solid var\(--accent\);outline-offset:2px\}/,
+    'QChem should define 2px solid var(--accent) :focus-visible outline for interactive controls'
   );
 });

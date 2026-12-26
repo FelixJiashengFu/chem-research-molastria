@@ -1,7 +1,11 @@
-<a href="https://molastria.com/"><picture>
-  <source media="(prefers-color-scheme: dark)" srcset="docs/media/readme/banner-dark.webp">
-  <img src="docs/media/readme/banner-light.webp" alt="MolAstria — Integrated Chemical Research & Computing Foundry" width="100%">
-</picture></a>
+<p align="center">
+  <a href="https://molastria.com/">
+    <picture>
+      <source media="(prefers-color-scheme: dark)" srcset="docs/media/readme/banner-dark.webp">
+      <img src="docs/media/readme/banner-light.webp" alt="MolAstria — Integrated Chemical Research & Computing Foundry" width="100%">
+    </picture>
+  </a>
+</p>
 
 <p align="center">
   <a href="https://molastria.com/"><img alt="molastria.com" src="https://img.shields.io/badge/molastria.com-live-1c3a2f?style=flat-square"></a>
@@ -26,11 +30,11 @@
   <a href="https://github.com/FelixJiashengFu/chem-research-molastria/releases/latest">桌面版 · Desktop app</a>
 </p>
 
-MolAstria 把化学研究要用的东西放在同一张书桌上：数据库、软件、教程、论文与开源工具一处检索（2,600 多条去重资源，来自 24 个中英文来源，计划每周四刷新；另有三万多个化学软件项目的图谱）；从量子物理、群论、密度泛函理论到人工催化剂和 AI 蛋白质设计，320+ 章中英双语讲解，配 410+ 个在浏览器里现算的演示和 2,200+ 条逐条核对过的文献；模型服务列有 31 个模型与工具，覆盖 23 种任务，其中 17 个机器学习原子间势和一个 MACE 性质预测模型；计算工作台、开源代码台、文献信息抽取、论文工坊这些工具打开网页就能用。全站中文 / English、浅色 / 深色，有 Windows / macOS 桌面版，平板和手机上可以添加到主屏幕、断网读看过的页面。
+MolAstria 是一个中英双语计算化学网站。可以从一个分子、一条报错或一个谱峰开始，查资料、读原理，再到工作台看结构、准备计算输入或分析结果。
 
-MolAstria puts what chemical research needs on one desk: one search across databases, software, tutorials, papers and open-source tools (2,600+ deduplicated entries from 24 Chinese and international sources, with a weekly refresh scheduled on Thursdays, plus an atlas of more than 30,000 chemistry software projects); 320+ bilingual chapters from quantum physics, group theory and density functional theory to artificial catalysts and AI protein design, with 410+ demos that compute live in your browser and 2,200+ references checked one by one; 31 registered models and tools covering 23 job types, including 17 machine-learned interatomic potentials and one MACE property model; and tools that work as soon as the page opens: the Workbench, the Code Desk, the Literature Extractor and Paper Studio. The whole site switches between Chinese and English and light and dark; there is a Windows / macOS desktop app, and on tablets and phones it can be added to the Home Screen and read offline.
+MolAstria is a bilingual workspace for computational chemistry. Start with a molecule, an error message or a spectral peak. Find a reference, explore the method, then open the Workbench to inspect a structure, prepare an input file or interpret a result.
 
-`public/` 可以直接用静态服务器预览。账号、托管 AI、讨论和远程计算从浏览器连接各自的服务。 · Serve `public/` directly to preview the static site. Accounts, hosted AI, chat and remote compute connect to their respective services from the browser.
+[**试搜 1715 cm⁻¹ · Try a peak search**](https://molastria.com/?q=1715) · [**查看咖啡因 · Explore caffeine**](https://molastria.com/molecule/?q=caffeine) · [**操作 3D 结构 · Control a 3D structure**](#键盘操作--keyboard-controls)
 
 ## 你想做什么 · What do you want to do?
 
@@ -40,7 +44,7 @@ MolAstria puts what chemical research needs on one desk: one search across datab
 | 我有一个分子，看看能做什么 · I have a molecule | [**从一个分子开始 · Start with a molecule**](https://molastria.com/molecule/)：输入名字或 SMILES · type a name or a SMILES |
 | 计算报错或不收敛 · My calculation failed | [**计算诊所 · Calculation clinic**](https://molastria.com/clinic/)：贴上报错，看原因和改法 · paste the error, get the cause and the fix |
 | 看懂一张谱图 · Read a spectrum | [**谱图馆 · Spectra Hall**](https://molastria.com/spectra/) · [逐步解谱 · step-by-step NMR](https://molastria.com/nmr/walkthrough/) |
-| 搜一个概念、软件或数据库 · Find a concept, program or database | 任何页面按 `Ctrl`/`⌘` + `K` · press `Ctrl`/`⌘` + `K` on any page |
+| 搜一个概念、软件或数据库 · Find a concept, program or database | [**统一搜索 · Search**](https://molastria.com/) · 用顶栏搜索或按 `Ctrl` / `⌘` + `K` · use the top bar or press `Ctrl` / `⌘` + `K` |
 | 一个词看不懂 · A term I don't know | [**名词解释 · Glossary**](https://molastria.com/glossary/)，章节里点虚线的词也行 · or tap a dotted word in any chapter |
 | 看最近的进展 · See what is new in the field | [**化学与材料新闻 · Chemistry News**](https://molastria.com/news/) · [每周精选 · Weekly Picks](https://molastria.com/digest/) |
 | 从程序里读数据、提交计算 · Use the data or compute from code | [**开放数据接口 · Open data API**](https://molastria.com/api/) |
@@ -52,6 +56,27 @@ MolAstria puts what chemical research needs on one desk: one search across datab
 <td width="33%" valign="top"><a href="https://molastria.com/clinic/"><img src="docs/media/readme/tools-clinic.webp" alt="计算诊所：报错的原因和先改哪里 · Calculation clinic: the cause and what to change first"></a><br><sub><b>计算诊所：报错的原因和先改哪里</b> · Calculation clinic: the cause and what to change first</sub></td>
 </tr>
 </table>
+
+## 键盘操作 · Keyboard controls
+
+| 在哪里 · Where | 怎么用 · What to press |
+| --- | --- |
+| 全站搜索 · Site search | `Ctrl` / `⌘` + `K` 打开顶栏搜索，可直接找章节、演示和工具。<br>Open the search menu to find chapters, demos and tools. |
+| [首页 · Home](https://molastria.com/) · [数据库 · Databases](https://molastria.com/atlas/#resources) · [网状查询 · Network](https://molastria.com/hub/network.html) | 在输入框外按 `Ctrl` / `⌘` + `/` 聚焦当前页搜索框。单按 `/` 不会切换焦点。<br>Outside a text field, focus the page’s own search box. A plain slash leaves focus where it is. |
+| [计算工作台 · Workbench](https://molastria.com/workbench/#build) · [分子查看器 · Molecular viewers](https://molastria.com/models/) | 用 `Tab` 聚焦 3D 视图。方向键旋转，`Shift` + 方向键平移，`+` / `−` 缩放，`Home` 复位。<br>Tab to the 3D view. Arrows rotate, Shift + arrows pan, + and − zoom, and Home resets the view. |
+| [复习卡片 · Flashcards](https://molastria.com/review/) | 显示答案后，焦点在评分按钮上时按 `1`–`4` 评分。<br>Reveal the answer, then press 1–4 while a rating button has focus. |
+| [粒子力场 · Particle HIVE](https://molastria.com/particles/) | 打开指南后用 `Tab` 和 `Shift` + `Tab` 在面板内移动。`Esc` 关闭并返回指南按钮。<br>Tab and Shift + Tab stay in the guide. Escape closes it and returns focus to the guide button. |
+
+<details>
+<summary><b>试一试 · Rotate aspirin without dragging</b></summary>
+
+首次打开[计算工作台](https://molastria.com/workbench/#build)时会显示阿司匹林（C₉H₈O₄）。聚焦分子后按四次左方向键、一次下方向键，再按 `Tab`，焦点会移到图下的“左转”按钮。可以直接点击这些按钮操作视图。
+
+On a first visit, the [Workbench](https://molastria.com/workbench/?lang=en#build) opens with aspirin. Focus the molecule, press Left four times and Down once, then Tab to the first rotation button. The buttons under the viewer also work with a single tap.
+
+<p align="center"><a href="https://molastria.com/workbench/#build"><img src="docs/media/readme/viewer-keys.webp" width="480" alt="阿司匹林球棍模型，焦点在左转按钮上 · Aspirin in ball-and-stick view with the Rotate left button focused"></a></p>
+
+</details>
 
 ## 在本机预览 · Run it locally
 
@@ -67,7 +92,11 @@ python3 -m http.server 8830 --bind 127.0.0.1 --directory public
 
 ## 下载与运行模式 · Downloads and runtime modes
 
-下载链接指向最新签名发行版，版本号、大小和发布日期见发行页。作为大小参考，2026-12-06 发布的 `0.2.22` 安装包约为 Windows 26.0 MiB、macOS 52.9 MiB，离线 HTML 为 11.7 MiB。 · Download links track the latest signed release. See its release page for the version, size and date. For comparison, release `0.2.22` (2026-12-06) shipped a 26.0 MiB Windows installer, a 52.9 MiB macOS image and an 11.7 MiB offline HTML file. [最新发行 · Latest release](https://github.com/FelixJiashengFu/chem-research-molastria/releases/latest) · [0.2.22](https://github.com/FelixJiashengFu/chem-research-molastria/releases/tag/desktop-v0.2.22)
+[最新发行 · Latest release](https://github.com/FelixJiashengFu/chem-research-molastria/releases/latest) · [桌面版 0.2.30 · Desktop 0.2.30](https://github.com/FelixJiashengFu/chem-research-molastria/releases/tag/desktop-v0.2.30)
+
+下方下载链接指向最新发行版。2026-12-24 发布的 `0.2.30` 包含 Windows 安装包（65.2 MiB）、macOS 磁盘映像（149.0 MiB）和离线 HTML（17.3 MiB）。桌面版和离线文件保留打包时的内容，新键盘操作请先在网页版使用。
+
+The links below follow the latest release. Version `0.2.30`, published on 2026-12-24, includes a 65.2 MiB Windows installer, a 149.0 MiB macOS disk image and a 17.3 MiB offline HTML file. The bundled pages reflect the release date. Use the website for the new keyboard controls.
 
 | 版本 · Edition | 要求及联网范围 · Requirements and network | 入口 · Get it |
 | --- | --- | --- |
@@ -80,7 +109,7 @@ python3 -m http.server 8830 --bind 127.0.0.1 --directory public
 
 ## 页面导航 · Contents
 
-[你想做什么 · What do you want to do?](#你想做什么--what-do-you-want-to-do) · [下载 · Downloads](#下载与运行模式--downloads-and-runtime-modes) · [最近更新 · Updates](#最近更新--whats-new) · [栏目与截图 · Sections](#栏目--sections) · [视频导览 · Video tour](#视频导览--video-tour) · [系统结构 · Architecture](#系统结构--architecture) · [开放数据 · Open data](#开放数据与可复现实例--open-data-and-reproducible-example) · [开发 · Development](#开发与发布--develop-and-publish) · [数据与局限 · Limits](#数据与局限--data-and-limits) · [许可 · Licence](#许可与品牌--license-and-brand)
+[你想做什么 · What do you want to do?](#你想做什么--what-do-you-want-to-do) · [键盘操作 · Keyboard controls](#键盘操作--keyboard-controls) · [本机预览 · Local preview](#在本机预览--run-it-locally) · [下载 · Downloads](#下载与运行模式--downloads-and-runtime-modes) · [最近更新 · Updates](#最近更新--whats-new) · [栏目与截图 · Sections](#栏目--sections) · [视频导览 · Video tour](#视频导览--video-tour) · [系统结构 · Architecture](#系统结构--architecture) · [开放数据 · Open data](#开放数据与可复现实例--open-data-and-reproducible-example) · [开发 · Development](#开发与发布--develop-and-publish) · [数据与局限 · Limits](#数据与局限--data-and-limits) · [许可 · Licence](#许可与品牌--license-and-brand)
 
 ## 阿斯特赖亚科技 · Morning Glory
 
@@ -96,7 +125,7 @@ MolAstria is the AI & Scientific Computing project of Morning Glory, a Toronto-b
 
 <table>
   <tr>
-    <td align="center" width="25%"><h3>2,600+</h3><sub>条去重资源<br>deduplicated resources</sub></td>
+    <td align="center" width="25%"><h3>2,500+</h3><sub>条去重资源<br>deduplicated resources</sub></td>
     <td align="center" width="25%"><h3>65</h3><sub>个栏目，分五组<br>sections in five groups</sub></td>
     <td align="center" width="25%"><h3>320+</h3><sub>章中英双语讲解<br>bilingual chapters</sub></td>
     <td align="center" width="25%"><h3>410+</h3><sub>个现算的演示<br>live demos</sub></td>
@@ -109,12 +138,15 @@ MolAstria is the AI & Scientific Computing project of Morning Glory, a Toronto-b
   </tr>
 </table>
 
-<sub>数字在 2026-12-23 从数据文件里数出来：章数是十八个讲解栏目、十四个化学学科馆、讲解手册和量子物理的合计（323 章）；演示是十八个讲解栏目、学科馆、谱图馆、前沿 AI 数学、核磁共振和量子物理的合计（419 个）；文献是这些栏目加量子算法的文献表条目合计（2,251 条，同一篇论文在两个栏目里各算一次）。 · Counted from the data files on 2026-12-23: chapters add up the eighteen explainer sections, the fourteen chemistry halls, the handbook and quantum physics (323); demos add up the explainers, the halls, the Spectra Hall, Frontier AI Maths, NMR and quantum physics (419); references add up the reference lists of those sections plus quantum algorithms (2,251; a paper cited in two sections counts twice).</sub>
+<sub>[资源数量与快照日期](#开放数据与可复现实例--open-data-and-reproducible-example)按数据集分别列出。教学内容统计于 2026-12-23，章数是十八个讲解栏目、十四个化学学科馆、讲解手册和量子物理的合计（323 章）；演示是十八个讲解栏目、学科馆、谱图馆、前沿 AI 数学、核磁共振和量子物理的合计（419 个）；文献是这些栏目加量子算法的文献表条目合计（2,251 条，同一篇论文在两个栏目里各算一次）。 · Teaching content was counted on 2026-12-23. See [snapshot dates](#开放数据与可复现实例--open-data-and-reproducible-example) for the catalogues. Chapter totals include the eighteen explainer sections, the fourteen chemistry halls, the handbook and quantum physics (323); demos add up the explainers, the halls, the Spectra Hall, Frontier AI Maths, NMR and quantum physics (419); references add up the reference lists of those sections plus quantum algorithms (2,251; a paper cited in two sections counts twice).</sub>
 
 ## 最近更新 · What's new
 
 | 日期 · Date | 新内容 · What | 一句话 · In one line |
 | --- | --- | --- |
+| 2026-12-26 | [**键盘和触控**<br>Keyboard and touch](#键盘操作--keyboard-controls) | 3D 视图可以用方向键和按钮操控。切换章节后焦点跟随标题，修改 AI 实验室预算时会留在原输入框。<br>Use keys or buttons to move a 3D model. Chapter links focus the new heading, and budget edits keep focus in the same field. |
+| 2026-12-26 | [**小屏幕上的数据与图表**<br>Data on narrow screens](https://molastria.com/qchem/#lab) | 量化学计算器的宽表格可独立滚动。[ChemDB 清单](https://molastria.com/atlas/#agent)在窄屏逐条显示来源、能量字段和许可。<br>Wide QChem tables scroll independently. The ChemDB manifest shows each record’s source, energy field and license together on narrow screens. |
+| 2026-12-24 | [**桌面版 0.2.30**<br>Desktop 0.2.30](https://github.com/FelixJiashengFu/chem-research-molastria/releases/tag/desktop-v0.2.30) | [下载 Windows、macOS 或离线 HTML，查看联网范围。<br>Get the Windows, macOS or offline HTML edition and check what needs a connection.](#下载与运行模式--downloads-and-runtime-modes) |
 | 2026-12-23 | [**从这里开始、从一个分子开始、计算诊所、名词解释**<br>Start here, start with a molecule, a calculation clinic, a glossary](https://molastria.com/start/) | 四个帮手：排好顺序的学习路线；写个名字就看到结构、谱带和下一步；贴上报错看原因和改法；章节里看不懂的词点一下就有解释<br>Four helpers: learning routes in order; a name gives you structure, bands and next steps; paste an error to see cause and fix; tap a term you do not know in any chapter |
 | 2026-12-23 | [**搜得到站里自己的内容了**<br>Search finds the site's own chapters](https://molastria.com/) | 首页和 `Ctrl`/`⌘` + `K` 直达某一章、某个演示、某个工具；输入 1715 这样的峰位也有答案<br>The homepage and `Ctrl`/`⌘` + `K` go straight to a chapter, demo or tool; a peak position such as 1715 works too |
 | 2026-12-23 | [**神经网络波函数**<br>Neural-Network Wavefunctions](https://molastria.com/neural-wavefunctions/) | 让网络当波函数：从氢原子的随机走动到 FermiNet、Psiformer 和 2026 年的最新结果，十章、十二个现算的演示<br>A network as the wavefunction: from a random walk in hydrogen to FermiNet, Psiformer and the newest results of 2026, in ten chapters with twelve live demos |
@@ -124,7 +156,7 @@ MolAstria is the AI & Scientific Computing project of Morning Glory, a Toronto-b
 | 2026-12-10 | [**原子尺度模拟研究简报**<br>Atomistic simulation research briefs](public/news/news-data.js) | 四条双语简报涵盖高压铅相图、水层的虚假金属化、机器学习势用于催化的域适配与 UniPotBench，标明论文和预印本来源。<br>Four bilingual briefs cover high-pressure lead phases, false metallization in simulated water, adapting ML potentials for catalysis and the UniPotBench preprint. |
 | 2026-12-10 | [**工作台项目与跨帧测量**<br>Workbench projects and measurements](public/workbench/workbench.js) | 项目 JSON 可保留坐标精度、当前帧、片段及已保存的测量，新增跨帧测量 CSV，按 Å 和度输出。<br>Project JSON preserves full coordinate precision, the current frame, fragments and saved measurements. A measurement CSV reports every frame in Å and degrees. |
 | 2026-12-09 | [**全站搜索快捷键**<br>Site-wide search shortcut](https://github.com/FelixJiashengFu/chem-research-molastria/pull/213) | `Ctrl`/`⌘` + `K` 统一打开栏目搜索，栏目匹配带排序。<br>`Ctrl`/`⌘` + `K` opens ranked section search across the site. |
-| 2026-12-01 | [**化学软件图谱**<br>Chemistry Software Atlas](https://molastria.com/open-chem-index/) | 按学科和平台查三万三千多个化学软件项目，每周四跟着上游更新<br>Search more than 33,000 chemistry software projects by discipline and platform, refreshed from upstream every Thursday |
+| 2026-12-01 | [**化学软件图谱**<br>Chemistry Software Atlas](https://molastria.com/open-chem-index/) | 按学科和平台查找化学软件，每周四同步上游快照。<br>Find chemistry software by discipline and platform. A weekly job imports the upstream snapshot on Thursdays. |
 | 2026-11-28 | [**新闻：最近的化学机器学习**<br>News: recent chemistry ML](https://molastria.com/news/) | ILMlip、30 个钯笼、CheMeleon 三篇图解，另有业界快讯和两篇综述<br>Explainers on ILMlip, thirty palladium cages and CheMeleon, plus industry briefs and two reviews |
 | 2026-11-27 | [**人工催化剂**<br>Artificial Catalysts](https://molastria.com/catalysts/) | 笼、框架、人工金属酶、设计酶、有机小分子、单原子和纳米酶：十章、十四个现算的演示<br>Cages, frameworks, artificial metalloenzymes, designed enzymes, organocatalysts, single atoms and nanozymes: ten chapters and fourteen live demos |
 
@@ -173,11 +205,11 @@ MolAstria is the AI & Scientific Computing project of Morning Glory, a Toronto-b
 
 | 栏目 · Section | 内容 · What's there |
 | --- | --- |
-| [**统一搜索**<br>Search](https://molastria.com/) | 先列出站里讲这个词的章节、演示和工具，再列外部资源：2,600 多条去重资源（每周四自动更新）的多关键词检索、筛选、收藏与 CSV 导出（“收藏夹”按钮同时列出在数据库页收藏的资源）；中文术语能搜到英文条目，问句自动近似匹配，结果少时引导去问 AI、雷达和网状查询。打开“网上最匹配”还会直接问 OpenAlex、Crossref、Wikipedia、PubChem 和 GitHub。<br>First the site's own chapters, demos and tools on the word, then outside resources: keyword search, filters, saved items and CSV export over 2,600+ deduplicated entries (refreshed every Thursday); Chinese terms find English entries, natural-language questions fall back to fuzzy matching, and few results lead on to the AI assistant, PreprintRadar and the network. The "Best matches online" switch also asks OpenAlex, Crossref, Wikipedia, PubChem and GitHub directly. |
+| [**统一搜索**<br>Search](https://molastria.com/) | 先列出站里讲这个词的章节、演示和工具，再列外部资源：来自 24 个来源的 2,500 多条去重资源（每周四计划刷新）的多关键词检索、筛选、收藏与 CSV 导出（“收藏夹”按钮同时列出在数据库页收藏的资源）；中文术语能搜到英文条目，问句自动近似匹配，结果少时引导去问 AI、雷达和网状查询。打开“网上最匹配”还会直接问 OpenAlex、Crossref、Wikipedia、PubChem 和 GitHub。<br>First the site's own chapters, demos and tools on the word, then outside resources: keyword search, filters, saved items and CSV export across 2,500+ deduplicated entries from 24 sources (scheduled for refresh on Thursdays); Chinese terms find English entries, natural-language questions fall back to fuzzy matching, and few results lead on to the AI assistant, PreprintRadar and the network. The "Best matches online" switch also asks OpenAlex, Crossref, Wikipedia, PubChem and GitHub directly. |
 | [**数据库**<br>Databases](https://molastria.com/atlas/#resources) | 253 条数据库与研究资源目录（17 类，含量子化学程序、凝聚态第一性原理、波函数分析、量子力学与量子化学课程、量子计算化学、科学领域语言模型与多模态基础模型），可按类别、接入状态筛选和搜索，可下载 CSV。<br>253-entry catalogue of databases and research resources in 17 categories (including quantum chemistry programs, condensed-matter codes, wavefunction analysis, quantum mechanics courses, quantum computing for chemistry, and scientific language and multimodal foundation models), with filters, search and a CSV download. |
 | [**化学软件图谱**<br>Chemistry Software Atlas](https://molastria.com/open-chem-index/) | [OpenChemIndex](https://github.com/FelixJiashengFu/open-chem-index) 覆盖 13 个平台、14 个学科。按关键词、平台和学科筛选，跨页选择最多 8 个项目，比较编程语言、许可证和归档状态。清单保存在当前浏览器，导出的 CSV 记录项目地址、快照日期和上游版本。<br>Search 13 platforms and 14 disciplines. Select up to eight projects across pages to compare languages, licenses and archive status. The list stays in your browser. CSV exports include source URLs, snapshot dates and upstream revisions. |
 | [**网状查询**<br>Network](https://molastria.com/hub/network.html) | 输入一个词，它就是网的中心：周围是关系最紧的软件、方法与概念，再外一圈是它们的近邻、相关条目和来源，点任何节点换中心。节点和连线由全部条目、讲解手册与中英术语表现算（`hub/net-engine.js`），认得同义词、前缀和拼写错误。<br>Type a term and it becomes the centre of the network, surrounded by the most closely related software, methods and concepts, then their neighbours, matching entries and sources; click any node to recentre. Nodes and links are computed from every entry, the handbook and the Chinese–English term table, with synonyms, prefixes and misspellings understood. |
-| [**研究图谱**<br>Research Atlas](https://molastria.com/research-atlas/) | 中美二十所大学数学、物理、化学教授的合作网络，量子化学 / 计算化学课题组地图，Top 20 学者档案，中美细分方向对比和北美计算化学产业报告，数据来自 OpenAlex；`app/` 由 `tools/vendor-atlas.mjs` 从独立项目复制，上游有新提交时自动同步。<br>Collaboration networks of mathematics, physics and chemistry faculty at twenty Chinese and US universities, a map of quantum and computational chemistry groups, Top 20 profiles, China–US comparisons and a North American industry report, all from OpenAlex; `app/` is copied from a separate project by `tools/vendor-atlas.mjs` and re-synced whenever upstream changes. |
+| [**研究图谱**<br>Research Atlas](https://molastria.com/research-atlas/) | 中国、美国和加拿大共 33 所大学的数学、物理、化学合作网络，量子化学 / 计算化学课题组地图，Top 20 学者档案，中美细分方向对比和北美计算化学产业报告，数据来自 OpenAlex；`app/` 由 `tools/vendor-atlas.mjs` 从独立项目复制，上游有新提交时自动同步。<br>Collaboration networks of mathematics, physics and chemistry faculty at 33 universities in China, the US and Canada, a map of quantum and computational chemistry groups, Top 20 profiles, China–US comparisons and a North American industry report, all from OpenAlex; `app/` is copied from a separate project by `tools/vendor-atlas.mjs` and re-synced whenever upstream changes. |
 | [**多伦多大学 · AI 化学**<br>U of T · AI Chemistry](https://molastria.com/toronto/) | 多伦多大学做 AI 化学与材料的 12 个组织和研究组（加速联盟和它的八个自驱实验室等），合作伙伴、手排的关系图、13 篇在 OpenAlex 核对过的论文和学生参与的入口；每条事实都附出处网址。<br>Twelve University of Toronto organisations and groups in AI for chemistry and materials (the Acceleration Consortium and its eight self-driving labs, among others), with partners, a hand-laid relationship map, 13 papers checked against OpenAlex and ways for students to take part; every fact carries its source URL. |
 | [**预印本雷达**<br>Preprint Radar](https://molastria.com/radar/) | 同时检索 arXiv、ChemRxiv、bioRxiv、SocArXiv、Knowledge Commons 等 28 个预印本平台与开放仓库（理工、医学、社科到人文），按兴趣主题定时推荐、一键导出 PDF；是独立项目 [PreprintRadar](https://github.com/FelixJiashengFu/PreprintRadar) 的网页版，跟随本站的深浅色和中英文。<br>Search 28 preprint servers and open repositories, from the sciences to the humanities, with scheduled recommendations and PDF export: the web build of the separate [PreprintRadar](https://github.com/FelixJiashengFu/PreprintRadar) project, following this site's theme and language. |
 | [**每周精选**<br>Weekly Picks](https://molastria.com/digest/) | 每周一从 ChemRxiv、arXiv 化学物理和 JCTC / JCP / PCCP / JPCL 的新论文里，由 AI 像编辑一样挑出约十篇、每篇一句解读；本周概览和前五篇对所有人公开（也显示在首页），完整一期和邮件推送给 Pro 支持者。<br>Every Monday about ten new computational chemistry papers from ChemRxiv, arXiv chemical physics and JCTC / JCP / PCCP / JPCL, each with a one-line comment; the overview and first five are public (also on the home page), the full issue and the email go to Pro supporters. |
@@ -312,7 +344,7 @@ MolAstria is the AI & Scientific Computing project of Morning Glory, a Toronto-b
 | [**模型接口**<br>Model API](https://molastria.com/models/) | 模型服务登记了 31 个模型与工具，包括 17 个机器学习原子间势（Meta 的 UMA、AllScAIP、eSEN，MACE-OMOL-0、MACE-OFF23、ANI-2x、AIMNet2、CHGNet 和 MACE-MP）和 MACE-MDP 性质模型，GFN2 / GFN1-xTB 和 GFN-FF，OpenMM 蛋白质分子动力学，quacc 和 phonopy 的流水线，MolNexTR 与 DECIMER 结构识别和 DBCata 合金表面吸附结构。按任务提供分子、晶体或图像等输入。23 种计算包括单点、优化、频率与热化学、构象搜索、扫描、分子动力学、反应能、过渡态搜索和 NEB（带 IRC）、电离能与电子亲和能、自旋态能隙、键解离能、质子亲和能、偶极与极化率、红外与拉曼、晶体声子等，几个模型可以跑同一个计算对比。默认的每日额度为访客 40、免费账号 100、Pro 支持者 200，任务按其类型扣除额度。结果是模型的预测，不是 DFT。<br>31 registered models and tools include 17 machine-learned interatomic potentials (Meta's UMA, AllScAIP and eSEN, plus MACE-OMOL-0, MACE-OFF23, ANI-2x, AIMNet2, CHGNet and MACE-MP), the MACE-MDP property model, GFN2 / GFN1-xTB and GFN-FF, OpenMM protein MD, quacc and phonopy pipelines, MolNexTR and DECIMER structure recognition and DBCata adsorption structures on alloy surfaces. The 23 job types take molecules, crystals or images as appropriate and include single point, optimisation, frequencies and thermochemistry, conformer search, scans, molecular dynamics, reaction energies, transition-state search and NEB (with IRC), ionisation energy and electron affinity, spin-state gaps, bond dissociation and proton affinity, dipoles and polarisabilities, IR and Raman, crystal phonons and more; several models can run the same job for comparison. Default daily allowances are 40 units for visitors, 100 for free accounts and 200 for Pro. Job types have different costs. Results are model predictions, not DFT. |
 | [**AI 实验室**<br>AI Lab](https://molastria.com/lab/) | 闭环电解液分子发现工作台（见下文“AI 实验室”）。<br>A closed-loop electrolyte discovery workbench (see "AI Lab" below). |
 | [**训练 Agent**<br>Train an Agent](https://molastria.com/train/) | 用开源小模型训练化学研究 Agent：最新小模型与化学专用模型对比（模型表每周四自动对照 Hugging Face 核对链接和下载量），每个模型可展开详细介绍；数据构造、LoRA、GRPO、评测与本地部署代码。<br>Train a chemistry research agent on an open small model: a comparison of the latest small and chemistry-specific models (the table is checked against Hugging Face every Thursday) with expandable details, plus data, LoRA, GRPO, evaluation and local-deployment code. |
-| [**Agent 工程**<br>Agent Engineering](https://molastria.com/atlas/#agent) | chemdb-agent 0.4.0 提供 13 个 MCP 工具。跨库查找数据，离线核对重复坐标、能量单位与理论级别，分组导出 extxyz 或 ASE 数据库。网页可在本机验证数据文件与来源清单。<br>Use the 13 MCP tools to search across databases, check duplicate geometries and energy targets, and export by level of theory. Inspect manifests and verify files locally in the browser. [Source](agent/chemdb-agent/) · [Download](https://molastria.com/atlas/downloads/chemdb-agent.zip) |
+| [**Agent 工程**<br>Agent Engineering](https://molastria.com/atlas/#agent) | chemdb-agent 0.4.0 提供 13 个 MCP 工具。跨库查找数据，离线核对重复坐标、能量单位与理论级别，分组导出 extxyz 或 ASE 数据库。在网页上点“试用示例”可按记录查看来源、方法、能量字段与许可，也可以在本机验证数据文件与来源清单。<br>Use the 13 MCP tools to search across databases, check duplicate geometries and energy targets, and export by level of theory. Select **Try example** to inspect sources, methods, energy fields and licenses by record, or verify your own files locally in the browser. [Source](agent/chemdb-agent/) · [Download](https://molastria.com/atlas/downloads/chemdb-agent.zip) |
 
 </details>
 
@@ -469,17 +501,19 @@ flowchart TB
 | 检查实算文件 · Inspect a calculation output | 打开计算工作台的光谱分析，选择“二乙烯基苯：Gaussian 16 TD-DFT”。 · In the Workbench spectra panel, choose “Divinylbenzene: Gaussian 16 TD-DFT”. [光谱分析 · Spectra panel](https://molastria.com/workbench/#spec) · [示例输出 · Sample output](public/workbench/samples/dvb-td-g16.out) | 示例绘制 UV–vis 谱并列出五个激发态。表格首行是单重态，5.335 eV、232.4 nm，振子强度 0.1707。 · The sample plots a UV–vis spectrum and lists five excited states. The first row is a singlet at 5.335 eV and 232.4 nm, with oscillator strength 0.1707. [样例说明 · Sample credits](public/workbench/samples/NOTICE.txt) |
 | 复习一个模型 · Explore a model | 在谱图馆查看实测与计算数据的标记，再打开相应的互动演示。 · In Spectra Hall, compare how measured and calculated data are labelled before opening a live demo. [谱图馆 · Spectra Hall](https://molastria.com/spectra/) | 可以追到每份数据的计算方法或测量来源。 · Each dataset leads to its method or measurement source. |
 
-下面的计数与日期取自当前仓库快照。首页聚合目录、精选 API 数据集、软件图谱各自有独立来源和更新节奏。 · Counts and dates below are from the checked-out snapshots. The aggregated search, curated API datasets and Software Atlas have separate sources and refresh schedules.
+首页聚合目录、精选 API 数据集和软件图谱分别更新。表中的日期对应各自的数据快照。 · The search catalogue, curated API datasets and Software Atlas update independently. Each date refers to the corresponding snapshot.
 
 | 数据 · Dataset | 记录数 · Records | 快照或核对日期 · Snapshot or check date |
 | --- | ---: | --- |
-| [首页合并目录 · Aggregated search](public/merged-data.json) | 2,669 / 24 个来源 · sources | 2026-12-17 UTC |
-| [软件图谱的可检索行 · Searchable Software Atlas rows](public/open-chem-index/catalog-meta.json) | 30,648 | 2026-12-14 UTC |
+| [首页合并目录 · Aggregated search](public/merged-data.json) | 2,546 / 24 个来源 · sources | 2026-12-24 UTC |
+| [软件图谱的可检索行 · Searchable Software Atlas rows](public/open-chem-index/catalog-meta.json) | 30,068 | 2026-12-21 UTC |
 | [精选资源 · Curated resources](public/api/v1/resources.json) | 253 | 2026-11-05 |
 | [期刊和预印本平台 · Journals and preprint servers](public/api/v1/journals.json) | 46 + 2 | 2026-11-06 |
 | [科学大模型卡片 · Science model cards](public/api/v1/scimodels.json) | 27 | 2026-12-23 |
 | [教学视频 · Teaching videos](public/api/v1/videos.json) | 189 | 2026-11-08 |
 | [双语同义词组 · Bilingual synonym groups](public/api/v1/terms.json) | 161 | 2026-11-05 |
+
+在 [12 月 24 日的合并目录](https://github.com/FelixJiashengFu/chem-research-molastria/blob/a951f7eb6440cccd6c526c64b595d1d094c961c7/public/merged-data.json)中，Psi-k 和 ChemRxiv 分别沿用了 11 月 12 日和 12 月 17 日的缓存，Crossref 只返回了部分结果。引用数据时可查看每个来源的 `fetchedAt` 和 `status`。<br>The 24 December catalogue reused Psi-k records from 12 November and ChemRxiv records from 17 December. Crossref returned partial results. Check each source’s `fetchedAt` and `status` when citing the data.
 
 运行以下命令时保持本地预览运行。Node.js 18+ 自带 `fetch`。实测首条返回 `PubChem` 与 `https://molastria.com/atlas/#resources/1`。 · Keep the local preview running and use Node.js 18+ with built-in `fetch`. The first result is `PubChem` at `https://molastria.com/atlas/#resources/1`.
 
@@ -586,6 +620,7 @@ node tools/cloud/run.mjs candidates.csv                            # 在自己�
 | 单元测试与生成数据 · Unit tests and generated data | CI 使用 Node.js、Deno 2 和 Python 3.12。`node --test tools/catalog-boot-test.mjs tools/workbench-test.mjs tools/news-test.mjs` 验证首页启动数据、结构与数值处理、双语新闻；`node tools/build-api.mjs --check` 比对已提交的接口输出。 · CI uses Node.js, Deno 2 and Python 3.12. The commands check the home bootstrap, Workbench structures and numerics, bilingual news and committed API outputs. |
 | 科学计算参考 · Scientific references | 某些测试会调用 PySCF、RDKit、NumPy 或 GoodVibes。安装版本和 Python 测试开关以 Pages 工作流为准。 · Some tests call PySCF, RDKit, NumPy or GoodVibes. See the Pages workflow for dependencies and test switches. [依赖 · Dependencies](.github/workflows/pages.yml) |
 | 浏览器 · Browser | `npm ci --prefix tools/e2e` 后运行 `node tools/e2e/run.mjs`。可用 `node tools/e2e/run.mjs "home entrance"` 只跑开场测试。Chrome 路径不同的环境可设 `E2E_CHROME`。 · Install dependencies, then run the suite or pass a name filter. Set `E2E_CHROME` to use a Chromium executable at a custom path. |
+| 键盘与窄屏 · Keyboard and narrow screens | 安装上述浏览器依赖后，运行 `node tools/e2e/a11y-chapter-budget-focus.mjs` 检查章节和预算焦点，运行 `node tools/e2e/reflow-320.mjs` 检查 320 像素布局和文字间距。 · After installing the browser dependencies, run these checks for chapter and budget focus, 320 px layouts and text spacing. |
 | 离线 / PWA · Offline / PWA | `node tools/e2e/pwa.mjs` 启动临时站点，测试 503 时回退、保留正常 404、断网回访和保留双语资源。首次添加到主屏幕仍需移动真机确认。 · The test starts a disposable site and checks 503 fallback, normal 404s, offline revisits and bilingual assets. Home Screen installation still needs a device check. [运行手册 · Runbook](docs/RUNBOOK.md) |
 | 数据刷新 · Catalogue refresh | 安装 `maintenance/requirements.txt`，运行 `python -m unittest discover -s maintenance -p "test_*.py"`；在完整刷新后运行 `node tools/check-catalogue.mjs`。 · Install the maintenance requirements, run the crawler tests, then check the catalogue after a full refresh. |
 | MCP 与计算服务 · MCP and compute services | 进入 `agent/chemdb-agent/` 跑 `uv sync` 和 `uv run python -m pytest`。账号服务可用 `deno run --allow-read tools/account-test.ts` 测替身服务。模型端的依赖和自检放在运行手册。 · Use the MCP checkout’s locked dependencies and test the account service with stand-ins. See the runbook for model-host dependencies and self-tests. [MCP 文档 · MCP docs](agent/chemdb-agent/README.md) · [运行手册 · Runbook](docs/RUNBOOK.md) |

@@ -35,14 +35,14 @@ const V = (standIn, real) => (REAL ? real : standIn);
 
 // ── browser helpers ─────────────────────────────────────────────────────
 let browser;
-async function open({ init, initArg, ...options } = {}) {
+async function open({ init, initArg, openalex429 = false, ...options } = {}) {
   const ctx = await browser.newContext({ viewport: { width: 1280, height: 900 }, colorScheme: 'light', ...options });
   await ctx.route('**/pay/config.js', async (route) => {
     const res = await route.fetch();
     await route.fulfill({ response: res, body: (await res.text()).replace(/accountApi: '[^']*'/, `accountApi: '${API}'`) });
   });
   // 联网搜索 (websearch/web.js) asks these from the browser: answer with small fakes so checks stay offline and free.
-  await ctx.route(/^https:\/\/(api\.openalex\.org|api\.crossref\.org|(en|zh)\.wikipedia\.org\/w\/api\.php|pubchem\.ncbi\.nlm\.nih\.gov\/rest|api\.github\.com\/search|openlibrary\.org\/api\/books)/, (route) => route.fulfill(fakeWeb(route.request().url())));
+  await ctx.route(/^https:\/\/(api\.openalex\.org|api\.crossref\.org|(en|zh)\.wikipedia\.org\/w\/api\.php|pubchem\.ncbi\.nlm\.nih\.gov\/rest|api\.github\.com\/search|openlibrary\.org\/api\/books)/, (route) => route.fulfill(fakeWeb(route.request().url(), openalex429)));
   await ctx.route(/^https:\/\/unpkg\.com\//, (route) => route.abort()); // the stand-in host of viewer/cdn-load.js: a check decides by itself what the first one answers
   if (init) await ctx.addInitScript(init, initArg);
   const page = await ctx.newPage();
@@ -52,12 +52,12 @@ async function open({ init, initArg, ...options } = {}) {
   return page;
 }
 /** Fake answers for the web search sources; ?fail=… in the page's query is not visible here, so failures are set per test. */
-const webFakes = { openalex429: false, calls: [] };
-function fakeWeb(url) {
+const webFakes = { calls: [] };
+function fakeWeb(url, openalex429) {
   webFakes.calls.push(url);
   const json = (body, status = 200) => ({ status, contentType: 'application/json', headers: { 'Access-Control-Allow-Origin': '*' }, body: JSON.stringify(body) });
   const q = decodeURIComponent((url.match(/(?:search|query|srsearch|gsrsearch|q)=([^&]*)/) || [])[1] || '').replace(/\+/g, ' ');
-  if (url.includes('openalex')) return webFakes.openalex429 ? json({ error: 'Rate limit exceeded' }, 429) : json({ results: [{ id: 'https://openalex.org/W1', doi: 'https://doi.org/10.9999/fake.1', display_name: `A review of ${q}`, publication_year: 2024, cited_by_count: 321, primary_location: { source: { display_name: 'Fake Journal of Chemistry' } } }] });
+  if (url.includes('openalex')) return openalex429 ? json({ error: 'Rate limit exceeded' }, 429) : json({ results: [{ id: 'https://openalex.org/W1', doi: 'https://doi.org/10.9999/fake.1', display_name: `A review of ${q}`, publication_year: 2024, cited_by_count: 321, primary_location: { source: { display_name: 'Fake Journal of Chemistry' } } }] });
   if (url.includes('crossref')) return json({ message: { items: [{ DOI: '10.9999/cross.1', title: [`${q} in practice`], 'container-title': ['Crossref Letters'], issued: { 'date-parts': [[2023]] }, 'is-referenced-by-count': 12 }] } });
   if (url.includes('zh.wikipedia')) return json({ query: { pages: [{ title: '乙酰水杨酸', index: 1, extract: '乙酰水杨酸，俗称阿司匹林，是一种药物。', langlinks: [{ lang: 'en', title: 'Aspirin' }] }] } });
   if (url.includes('wikipedia')) return json({ query: { pages: [{ title: q.replace(/^./, (c) => c.toUpperCase()), index: 1, extract: `${q} is a fake article.` }] } });
@@ -880,7 +880,7 @@ check('search: Chinese finds English entries, and few results offer a next step'
 });
 
 check('web search: best web matches sit above the catalogue, Chinese is bridged, OpenAlex out falls back to Crossref, can be turned off', async () => {
-  webFakes.openalex429 = false; webFakes.calls.length = 0;
+  webFakes.calls.length = 0;
   const p = await open();
   await go(p, '/index.html');
   await p.fill('#intro-q', 'pyscf');
@@ -897,15 +897,16 @@ check('web search: best web matches sit above the catalogue, Chinese is bridged,
   // 阿司匹林: not in the glossary, so the Chinese wiki gives the English name, then PubChem finds the compound.
   await p.fill('#search', '阿司匹林');
   await p.press('#search', 'Enter');
-  await p.waitForFunction(() => [...document.querySelectorAll('#web-results .wr-title')].some((a) => a.textContent.includes('Aspirin')), null, { timeout: 8000 });
+  await p.waitForFunction(() => [...document.querySelectorAll('#web-results .wr-title')].some((a) => a.textContent.includes('Aspirin')), null, { polling: 50, timeout: 8000 });
   assert.ok(webFakes.calls.some((u) => /pubchem.*aspirin/i.test(u)), 'PubChem asked with the English name');
   assert.ok(await p.$$eval('#web-results .wr-title', (a) => a.some((x) => x.textContent.includes('乙酰水杨酸'))), 'the Chinese wiki article');
-  // Typing waits: three quick keys make one search, not three.
+  // Wait for this query, not a stale status line from the preceding search.
   const before = webFakes.calls.length;
   await p.fill('#search', '');
   await p.type('#search', 'orca', { delay: 60 });
-  await p.waitForFunction(() => document.querySelector('#web-results .wr-status')?.textContent || ''.includes('共'), null, { timeout: 8000 });
-  assert.ok(webFakes.calls.slice(before).filter((u) => u.includes('openalex')).length <= 1, 'one OpenAlex request for one word');
+  await p.waitForFunction(() => [...document.querySelectorAll('#web-results .wr-title')].some(a => /orca/i.test(a.textContent)) &&
+    document.querySelector('#web-results .wr-status')?.textContent.includes('共'), null, { polling: 50, timeout: 8000 });
+  assert.equal(webFakes.calls.slice(before).filter((u) => u.includes('openalex')).length, 1, 'one OpenAlex request for one word');
   // Off: nothing is sent, and the choice is kept.
   await p.uncheck('#web-results .wr-toggle input');
   const off = webFakes.calls.length;
@@ -918,11 +919,10 @@ check('web search: best web matches sit above the catalogue, Chinese is bridged,
   await p.check('#web-results .wr-toggle input');
   await finish(p);
   // OpenAlex's free daily budget used up: papers come from Crossref.
-  webFakes.openalex429 = true;
-  const q = await open();
+  // Keep the 429 local to this page, even if a timeout interrupts the assertion.
+  const q = await open({ openalex429: true });
   await go(q, '/index.html?q=electrolyte');
-  await q.waitForFunction(() => [...document.querySelectorAll('#web-results .wr-src')].some((s) => s.textContent === 'Crossref'), null, { timeout: 8000 });
-  webFakes.openalex429 = false;
+  await q.waitForFunction(() => [...document.querySelectorAll('#web-results .wr-src')].some((s) => s.textContent === 'Crossref'), null, { polling: 50, timeout: 8000 });
   await q.setViewportSize({ width: 390, height: 800 });
   assert.ok(await q.evaluate(() => document.documentElement.scrollWidth <= innerWidth + 1), 'no sideways scroll on a phone');
   await finish(q);
@@ -934,7 +934,7 @@ check('web search for Pro: general web results come through the account service;
   await signIn(p, 'pro@example.com');
   await go(p, '/index.html?q=pyscf');
   // Plenty of catalogue hits: the web list starts folded at three, so open it before looking for the web page.
-  await p.waitForFunction(() => /共 4 条/.test(document.querySelector('#web-results .wr-status')?.textContent || ''), null, { timeout: 8000 });
+  await p.waitForFunction(() => /共 4 条/.test(document.querySelector('#web-results .wr-status')?.textContent || ''), null, { polling: 50, timeout: 8000 });
   if (await p.isVisible('#web-results .wr-more')) await p.click('#web-results .wr-more');
   assert.ok(await p.$$eval('#web-results .wr-src', (s) => s.some((x) => x.textContent === 'Brave')), 'a Brave web result');
   assert.match(await text(p, '#web-results .wr-note'), /你是 Pro 支持者/);
@@ -947,7 +947,7 @@ check('web search for Pro: general web results come through the account service;
   await f.waitForFunction(() => {
     const line = document.querySelector('#web-results .wr-status')?.textContent;
     return line?.includes('共 3 条') && !line.includes('正在联网搜索');
-  }, null, { timeout: 8000 });
+  }, null, { polling: 50, timeout: 8000 });
   assert.ok(!(await f.$$eval('#web-results .wr-src', (s) => s.some((x) => x.textContent === 'Brave'))), 'no web results for a free account');
   assert.equal(await f.getAttribute('#web-results .wr-pro a', 'href'), 'pro/index.html');
   await finish(f);
@@ -2483,9 +2483,38 @@ check('agent: the Agent section shows chemdb-agent 0.4.0 as implemented, the int
   assert.match(await text(p, '#code-content'), /chemdb_agent\.server/);
   await p.click('#am-example');
   await p.waitForSelector('#am-result:not([hidden])');
-  assert.equal(await p.locator('#am-records li').count(), 8);
+  assert.equal(await p.locator('table#am-records thead th[scope="col"]').count(), 3);
+  assert.ok((await text(p, 'table#am-records caption.sr-only')).trim().length > 0);
+  assert.equal(await p.locator('#am-records tbody tr').count(), 8);
+  const cellMeta = await p.evaluate(() => {
+    const cells = [...document.querySelectorAll('#am-records tbody th, #am-records tbody td')];
+    return {
+      count: cells.length,
+      allLabeled: cells.every((c) => Boolean(c.getAttribute('data-label')?.trim())),
+      rowHeaders: document.querySelectorAll('#am-records tbody th[scope="row"]').length,
+    };
+  });
+  assert.equal(cellMeta.count, 24);
+  assert.equal(cellMeta.rowHeaders, 8);
+  assert.equal(cellMeta.allLabeled, true);
+  const origViewport = p.viewportSize();
+  await p.setViewportSize({ width: 320, height: 800 });
+  const narrow = await p.evaluate(() => {
+    const thead = document.querySelector('table#am-records thead');
+    const firstTd = document.querySelector('table#am-records tbody td');
+    return {
+      theadDisplay: thead ? getComputedStyle(thead).display : null,
+      beforeContent: firstTd ? getComputedStyle(firstTd, '::before').content : null,
+      overflow: document.documentElement.scrollWidth > document.documentElement.clientWidth,
+    };
+  });
+  assert.notEqual(narrow.theadDisplay, 'none');
+  assert.ok(narrow.beforeContent && narrow.beforeContent !== 'none' && narrow.beforeContent !== '""');
+  assert.equal(narrow.overflow, false);
+  if (origViewport) await p.setViewportSize(origViewport);
   await p.check('#am-flagged');
-  assert.equal(await p.locator('#am-records li').count(), 2);
+  assert.equal(await p.locator('#am-records tbody tr').count(), 2);
+  assert.equal(await p.locator('#am-records tbody .am-flag').count(), 2);
   await p.click('#am-clear');
   assert.ok(await p.isHidden('#am-result'));
   const sample = Buffer.from('synthetic data for local verification');
@@ -2667,7 +2696,7 @@ check('sub-page links: #cr-mega and #contents meet WCAG 2.2 target-size (24px mi
   }
 });
 
-check('top bar search: Ctrl+K opens it on every route, / focuses local catalog search, openMenu focuses inside #cr-mega, and ranked search puts exact hits first', async () => {
+check('top bar search: Ctrl+K opens it on every route, Ctrl+/ focuses local catalog search, openMenu focuses inside #cr-mega, and ranked search puts exact hits first', async () => {
   const p = await open({ viewport: { width: 1280, height: 800 } });
   // Ctrl+K opens #cr-mega and focuses .cr-find input on every route, with .cr-kbd visible
   for (const route of ['/index.html', '/atlas/index.html', '/manual/index.html', '/lab/index.html', '/spectra/index.html']) {
@@ -2692,12 +2721,14 @@ check('top bar search: Ctrl+K opens it on every route, / focuses local catalog s
     await p.keyboard.press('Escape');
     assert.ok(await p.locator('#cr-mega').isHidden(), `${route}: Escape closes #cr-mega`);
   }
-  // '/' focuses local #search on / and /atlas/ (and displays <kbd>/</kbd>), without stealing '/' inside inputs
+  // Bare '/' never steals focus (WCAG 2.2 SC 2.1.4); Ctrl+/ focuses local #search on / and /atlas/ (with <kbd>Ctrl/⌘+/</kbd>)
   for (const route of ['/index.html', '/atlas/index.html']) {
     await go(p, route);
-    assert.equal((await text(p, route === '/index.html' ? '.searchbar kbd' : '.searchbox kbd')).trim(), '/', `${route}: kbd hint is /`);
+    assert.equal((await text(p, route === '/index.html' ? '.searchbar kbd' : '.searchbox kbd')).trim(), 'Ctrl/⌘+/', `${route}: kbd hint is Ctrl/⌘+/`);
     await p.keyboard.press('/');
-    assert.equal(await p.evaluate(() => document.activeElement.id), 'search', `${route}: / focuses #search`);
+    assert.notEqual(await p.evaluate(() => document.activeElement.id), 'search', `${route}: bare / does not steal focus to #search`);
+    await p.keyboard.press('Control+/');
+    assert.equal(await p.evaluate(() => document.activeElement.id), 'search', `${route}: Ctrl+/ focuses #search`);
     await p.keyboard.type('a/b');
     assert.equal(await p.inputValue('#search'), 'a/b', `${route}: / types normally inside input`);
     await p.fill('#search', '');
@@ -4484,7 +4515,15 @@ check('realms of physics: nav entry, graph selects from the hash, panel, filters
   await p.keyboard.press('Escape');
   await p.evaluate(() => document.querySelector('#pr-graph-wrap').scrollIntoView({ block: 'center', behavior: 'instant' }));
   await p.click('#pr-zoom [data-z=fit]'); await p.waitForTimeout(600);
-  const box = await p.locator('#pr-graph .pr-node[data-id=qm] circle').boundingBox();
+  const qm = p.locator('#pr-graph .pr-node[data-id=qm]');
+  const { box, coversDot } = await qm.evaluate(node => {
+    // Read both circles in the same frame. A hover/focus stroke is not the node's fill radius.
+    const hit = node.querySelector('circle.pr-hit'), dot = node.querySelector('circle:not(.pr-hit)');
+    const centerDistance = Math.hypot(hit.cx.baseVal.value - dot.cx.baseVal.value, hit.cy.baseVal.value - dot.cy.baseVal.value);
+    return { box: hit.getBoundingClientRect().toJSON(), coversDot: hit.r.baseVal.value >= dot.r.baseVal.value + centerDistance };
+  });
+  assert.ok(box.width >= 24 && box.height >= 24, 'the transparent target is at least 24 CSS pixels after fit');
+  assert.ok(coversDot, 'the hit area covers the visible dot');
   await p.mouse.click(box.x + box.width / 2, box.y + box.height / 2);
   assert.equal(await p.evaluate(() => window.__realms.picked()), 'qm');
   // Local graph keeps only qm and its neighbours; a branch filter hides a whole branch.
@@ -7092,6 +7131,36 @@ check('open data API: embed card (builder preview and snippet, a bare script tag
   await finish(p);
 });
 
+// Compare the camera, not the announcement. 3Dmol.zoomTo alone leaves rotation
+// and any camera-relative translation in place.
+async function check3DmolControls(page, selector) {
+  const stage = page.locator(selector);
+  const view = () => stage.evaluate((el) => {
+    const viewer = el.closest('.m3-box')?.m3?.viewer ?? window.MolAstriaWorkbench.view.viewer;
+    return viewer.getView().map(n => Number(n.toFixed(6)));
+  });
+  await stage.focus();
+  const initial = await view();
+  await page.keyboard.press('ArrowRight');
+  const rotated = await view();
+  assert.notDeepEqual(rotated.slice(4), initial.slice(4), 'Arrow rotates the model');
+  await page.keyboard.press('Shift+ArrowUp');
+  const moved = await view();
+  assert.notDeepEqual(moved.slice(0, 3), rotated.slice(0, 3), 'Shift+Arrow pans');
+  assert.deepEqual(moved.slice(4), rotated.slice(4), 'panning preserves orientation');
+  await page.keyboard.press('=');
+  assert.notEqual((await view())[3], moved[3], 'zoom changes camera distance');
+  await page.keyboard.press('Home');
+  assert.deepEqual(await view(), initial, 'Home restores position, zoom and orientation');
+  await page.keyboard.press('Tab');
+  const buttons = page.locator(selector + ' + .mw-canvas-ctl button');
+  assert.ok(await buttons.first().evaluate(el => el === document.activeElement), 'Tab leaves the stage');
+  await buttons.first().click();
+  assert.notDeepEqual((await view()).slice(4), initial.slice(4), 'pointer rotates the model');
+  await buttons.last().click();
+  assert.deepEqual(await view(), initial, 'the reset button also restores the view');
+}
+
 check('3D molecule viewer and sketcher: the model API sample turns in 3D, the sketcher hands the SMILES back', async () => {
   const p = await open();
   await go(p, '/models/index.html');
@@ -7101,6 +7170,7 @@ check('3D molecule viewer and sketcher: the model API sample turns in 3D, the sk
   await p.waitForSelector('#m-xyz-3d[data-ready=true]', { timeout: 30000 });
   assert.match(await text(p, '#m-xyz-3d .m3-info'), /H2O · 3 个原子/);
   assert.ok(await p.evaluate(() => document.querySelector('#m-xyz-3d canvas').width > 300), '3Dmol.js drew on a canvas');
+  await check3DmolControls(p, '#m-xyz-3d .m3-stage');
   await p.selectOption('#m-xyz-3d .m3-bar select', 'sphere');
   // The sketcher opens with the current SMILES drawn and gives back the same molecule.
   await p.check('input[name=m-mode][value=smiles]').catch(() => {});
@@ -8035,6 +8105,12 @@ check('review cards: three decks, FSRS schedule, own cards, Anki export and back
   await p.keyboard.press('Space');
   assert.match(await text(p, '#rv-back'), /基态能量/);
   assert.deepEqual(await p.$$eval('#rv-rate small', (x) => x.map((y) => y.textContent)), ['1 分钟后', '6 分钟后', '10 分钟后', await p.$eval('#rv-rate [data-iv="4"]', (y) => y.textContent)]);
+  assert.equal(await p.evaluate(() => document.activeElement.closest('#rv-rate')?.id), 'rv-rate');
+  await p.focus('#rv-f');
+  await p.keyboard.press('3');
+  assert.equal(await p.inputValue('#rv-f'), '3', 'a digit in an editor does not grade the card');
+  assert.match(await text(p, '#rv-status'), /新卡 15 张/);
+  await p.focus('#rv-rate [data-r="3"]');
   await p.keyboard.press('3');
   assert.match(await text(p, '#rv-status'), /新卡 14 张/);
   const stored = JSON.parse(await p.evaluate(() => localStorage.getItem('molastria-review')));
@@ -8042,7 +8118,15 @@ check('review cards: three decks, FSRS schedule, own cards, Anki export and back
   assert.equal(stored.newDay.n, 1);
   assert.equal(await p.evaluate(() => localStorage.getItem('molastria-learn').length > 50), true, 'the Study Desk store is untouched');
   // An own card goes to the front of the new cards.
+  await p.fill('#rv-f', ' ');
+  await p.click('#rv-form button[type=submit]');
+  assert.equal(await p.evaluate(() => document.activeElement.id), 'rv-f');
+  for (const input of ['#rv-f', '#rv-b']) {
+    assert.equal(await p.getAttribute(input, 'aria-invalid'), 'true');
+    assert.equal(await p.getAttribute(input, 'aria-describedby'), 'rv-form-msg');
+  }
   await p.fill('#rv-f', '相关能的定义？'); await p.fill('#rv-b', 'E_exact − E_HF'); await p.fill('#rv-t', '量子化学');
+  assert.equal(await p.locator('#rv-form [aria-invalid="true"]').count(), 0);
   await p.click('#rv-form button[type=submit]');
   assert.match(await text(p, '#rv-front'), /相关能的定义/);
   assert.match(await text(p, '#rv-mine-sum'), /共 1 张/);
@@ -9750,6 +9834,28 @@ check('molstar viewer: the protein MD result plays its Cα trajectory coloured b
   assert.match(await text(p, `${box} .ms-legend`), /Cα RMSF 从 0\.\d\d 到 \d\.\d\d Å/);
   assert.ok(await p.evaluate((s) => document.querySelector(`${s} canvas`)?.width > 200, box), 'Mol* drew on a canvas');
   assert.equal(await p.evaluate(() => document.getElementById('molastria-molstar-css').getAttribute('href').endsWith('theme/light.css')), true);
+  // Check the actual camera, including the orientation that Mol* normally preserves on reset.
+  await p.emulateMedia({ reducedMotion: 'reduce' });
+  await p.focus(`${box} .ms-stage`);
+  const camera = () => p.locator(box).evaluate(el => el.ms.plugin.canvas3d.camera.getSnapshot());
+  await p.waitForFunction(s => {
+    const cam = document.querySelector(s).ms.plugin.canvas3d.camera;
+    return cam.getSnapshot().radius > 0 && !cam.transition.inTransition;
+  }, box);
+  const initialCamera = await camera();
+  await p.keyboard.press('ArrowRight');
+  assert.notDeepEqual((await camera()).position, initialCamera.position);
+  await p.keyboard.press('Shift+ArrowUp');
+  assert.notDeepEqual((await camera()).target, initialCamera.target);
+  await p.keyboard.press('=');
+  assert.ok((await camera()).radius < initialCamera.radius);
+  await p.keyboard.press('Home');
+  await p.waitForFunction(({ box, before }) => {
+    const now = document.querySelector(box).ms.plugin.canvas3d.camera.getSnapshot();
+    return ['position', 'target', 'up'].every(k => now[k].every((v, i) => Math.abs(v - before[k][i]) < 1e-4))
+      && Math.abs(now.radius - before.radius) < 1e-4;
+  }, { box, before: initialCamera });
+  await p.emulateMedia({ reducedMotion: 'no-preference' });
   // the slider moves the model index in Mol*'s state tree
   await p.fill(`${box} .ms-frames input`, '10');
   await p.waitForFunction((s) => document.querySelector(s).dataset.frame === '9', box);
@@ -11180,6 +11286,7 @@ check('workbench: when jsDelivr does not answer the page says it is loading, the
   await q.context().unroute(/^https:\/\/(?:cdn\.jsdelivr\.net|unpkg\.com)\//);
   await q.click('.wb-stage-msg button');
   await q.waitForSelector('.wb-stage[data-state=shown]', { timeout: 20000 });
+  await check3DmolControls(q, '.wb-stage');
   assert.deepEqual(q.errors, []);
   await q.context().close();
 });
@@ -11191,7 +11298,11 @@ check('workbench on a phone: a swipe that starts on the 3D viewer scrolls the pa
   const cdp = await p.context().newCDPSession(p), stage = p.locator('.wb-stage');
   const centre = async () => { await stage.evaluate((n) => n.scrollIntoView({ block: 'center', behavior: 'instant' })); await p.waitForTimeout(250); const b = await stage.boundingBox(); return { x: b.x + b.width / 2, y: b.y + b.height / 2 }; };
   const turned = () => p.evaluate(() => JSON.stringify(window.MolAstriaWorkbench.view.viewer.getView()));
-  const swipe = async () => { const at = await centre(), y = await p.evaluate(() => scrollY), v = await turned(); await cdp.send('Input.synthesizeScrollGesture', { ...at, yDistance: -250, gestureSourceType: 'touch', speed: 900 }); await p.waitForTimeout(350); return [await p.evaluate(() => scrollY) - y > 150, v !== await turned()]; };
+  const swipe = async () => {
+    const at = await centre(), y = await p.evaluate(() => scrollY), v = await turned();
+    await swipeTouch(p, cdp, at.x, at.y, 0, -250);
+    return [await p.evaluate(() => scrollY) - y > 150, v !== await turned()];
+  };
   assert.deepEqual(await swipe(), [true, false], 'the page scrolls, the molecule stays');
   assert.equal(await p.innerText('.wb-stage .mw-tap'), 'Tap to turn and zoom');
   const at = await centre();
@@ -11483,8 +11594,7 @@ check('phones: a swipe that starts on the network graph, the physics map or the 
     const centre = async () => { await fig.evaluate((e) => e.scrollIntoView({ block: 'center', behavior: 'instant' })); await p.waitForTimeout(500); };
     const swipe = async (dy, x, y) => {
       const b = await fig.boundingBox();
-      await cdp.send('Input.synthesizeScrollGesture', { x: x ?? b.x + b.width / 2, y: y ?? Math.min(600, Math.max(170, b.y + b.height * 0.6)), yDistance: -dy, gestureSourceType: 'touch', speed: 900 });
-      await p.waitForTimeout(400);
+      await swipeTouch(p, cdp, x ?? b.x + b.width / 2, y ?? Math.min(600, Math.max(170, b.y + b.height * 0.6)), 0, -dy);
     };
     await centre();
     const y = () => p.evaluate(() => scrollY), before = await y(), heading = sel === '#graph' ? await text(p, '#graphTitle') : '';
@@ -11824,13 +11934,27 @@ check('chapter end: its own questions with a second try, solved ones remembered,
   await finish(p);
 });
 
+// Deliver each touch move even when a slow software renderer produces fewer
+// frames than a time-based synthetic scroll gesture. The page decides whether
+// the gesture scrolls the document or manipulates the active viewer.
+async function swipeTouch(p, cdp, x, y, dx, dy, n = 14) {
+  await cdp.send('Input.dispatchTouchEvent', { type: 'touchStart', touchPoints: [{ x, y }] });
+  try {
+    for (let i = 1; i <= n; i++) {
+      await cdp.send('Input.dispatchTouchEvent', { type: 'touchMove', touchPoints: [{ x: x + dx * i / n, y: y + dy * i / n }] });
+      await p.waitForTimeout(14);
+    }
+    // Lift after the last move so fling inertia cannot carry into the next tap.
+    await p.waitForTimeout(125);
+  } finally {
+    await cdp.send('Input.dispatchTouchEvent', { type: 'touchEnd', touchPoints: [] });
+  }
+  await p.waitForTimeout(420);
+}
+
 check('demos by touch: a swipe that starts on a slider or a figure turns the page and changes nothing, a drag sideways and a tap still work', async () => {
   const p = await open({ viewport: { width: 390, height: 664 }, hasTouch: true, isMobile: true, reducedMotion: 'reduce' }), cdp = await p.context().newCDPSession(p);
-  const swipe = async (x, y, dx, dy, n = 14) => {
-    await cdp.send('Input.dispatchTouchEvent', { type: 'touchStart', touchPoints: [{ x, y }] });
-    for (let i = 1; i <= n; i++) { await cdp.send('Input.dispatchTouchEvent', { type: 'touchMove', touchPoints: [{ x: x + dx * i / n, y: y + dy * i / n }] }); await p.waitForTimeout(14); }
-    await cdp.send('Input.dispatchTouchEvent', { type: 'touchEnd', touchPoints: [] }); await p.waitForTimeout(420);
-  };
+  const swipe = (...args) => swipeTouch(p, cdp, ...args);
   const spot = (sel, fx, fy) => p.evaluate(([s, x, y]) => { const r = document.querySelector(s).getBoundingClientRect(); return [r.left + r.width * x, r.top + r.height * y]; }, [sel, fx, fy]);
   await p.goto(`${SITE}/dft/index.html#c-ks`, { waitUntil: 'load' }); await p.waitForSelector('.chm-demo'); await startDemos(p);
   const range = '.chm-demo .fs-controls input[type=range]', value = () => p.inputValue(range), y = () => p.evaluate(() => scrollY);
@@ -11842,13 +11966,28 @@ check('demos by touch: a swipe that starts on a slider or a figure turns the pag
   // a molecule that turns, and a picture one can tap
   for (const [path, sel, tap] of [['/group-theory/index.html#c-pointgroups', 'canvas.gt-drag'], ['/chem-ml/index.html#c-gp', 'canvas.cml-click', true]]) {
     await p.goto(SITE + path, { waitUntil: 'load' }); await p.waitForSelector('.chm-demo'); await startDemos(p); await p.waitForSelector(sel);
-    const ink = () => p.evaluate((s) => { const c = document.querySelector(s), t = c.closest('.chm-demo').querySelector('.fs-readout').innerText, d = c.toDataURL(); let h = 0; for (let i = 0; i < d.length; i += 5) h = (h * 31 + d.charCodeAt(i)) | 0; return `${h} ${t}`; }, sel);
-    await bringTo(p, sel, 200); const a = await ink(), y1 = await y();
+    // Scrolling can redraw a canvas and change antialiasing. Compare the
+    // underlying view (yaw/pitch or cursor/point count) and the visible readout.
+    const canvas = p.locator(sel).first();
+    const figure = () => canvas.evaluate(el => ({
+      values: el.closest('.chm-demo').querySelector('.fs-readout').innerText,
+      view: el._mwCanvasCtl.getStatus(),
+      message: el._mwCanvasCtl.statusEl.textContent,
+    }));
+    await bringTo(p, sel, 200); const a = await figure(), y1 = await y();
+    if (tap) assert.match(a.values, /数据点\s+18\b/);
+    else assert.match(a.view, /方位 \d+°，俯仰 -?\d+°/);
     await swipe(...await spot(sel, 0.6, 0.6), 3, -170);
-    assert.ok(await y() - y1 > 100, `${path}: the page moved ${await y() - y1} px`); assert.equal(await ink(), a, `${path}: the figure did not`);
+    assert.ok(await y() - y1 > 100, `${path}: the page moved ${await y() - y1} px`);
+    assert.deepEqual(await figure(), a, `${path}: scrolling must not edit the figure`);
     await bringTo(p, sel, 200);
     if (tap) await p.touchscreen.tap(...await spot(sel, 0.6, 0.6)); else await swipe(...await spot(sel, 0.3, 0.5), 120, 2);
-    await p.waitForTimeout(250); assert.notEqual(await ink(), a, `${path}: ${tap ? 'a tap' : 'a drag sideways'} works`);
+    if (tap) {
+      await p.waitForFunction(s => /数据点\s+(17|19)\b/.test(document.querySelector(s).closest('.chm-demo').querySelector('.fs-readout').innerText), sel);
+      assert.match((await figure()).message, /已(添加|删除)数据点/);
+    } else {
+      assert.notEqual((await figure()).view, a.view, `${path}: dragging sideways rotates the molecule`);
+    }
     assert.deepEqual(p.errors, [], path);
   }
   await finish(p);

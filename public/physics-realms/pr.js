@@ -90,6 +90,8 @@
   for (const n of nodes) { const [ax, ay] = anchor[n.b]; n.x = ax + (rnd() - 0.5) * 120; n.y = ay + (rnd() - 0.5) * 120; n.vx = 0; n.vy = 0; }
   let alpha = 1;
   const REST = { limit: 120, builds: 125, replaces: 120, explains: 78, partial: 88, fails: 96, candidate: 96 };
+  const MIN_SEP = 40;
+  const MAX_HIT_R = 22;
   const tick = () => {
     const live = nodes.filter((n) => n.vis);
     for (let i = 0; i < live.length; i++) {
@@ -118,6 +120,25 @@
       n.vx *= 0.58; n.vy *= 0.58;
       n.x += Math.max(-30, Math.min(30, n.vx)); n.y += Math.max(-30, Math.min(30, n.vy));
     }
+    // 短程防重叠：保证稳定后的节点中心至少相隔 MIN_SEP，桌面与平板默认缩放下达到 24px 间距
+    const minSep2 = MIN_SEP * MIN_SEP;
+    for (let pass = 0; pass < 2; pass++) {
+      for (let i = 0; i < live.length; i++) {
+        const a = live[i];
+        for (let j = i + 1; j < live.length; j++) {
+          const b = live[j];
+          let dx = b.x - a.x, dy = b.y - a.y, d2 = dx * dx + dy * dy;
+          if (d2 >= minSep2) continue;
+          let d = Math.sqrt(d2);
+          if (d < 0.01) { dx = rnd() - 0.5 || 0.5; dy = rnd() - 0.5 || 0.5; d = Math.hypot(dx, dy); }
+          const push = (MIN_SEP - d) * 0.5;
+          const ux = (dx / d) * push, uy = (dy / d) * push;
+          if (!a.fixed && !b.fixed) { a.x -= ux; a.y -= uy; b.x += ux; b.y += uy; }
+          else if (!a.fixed) { a.x -= ux * 2; a.y -= uy * 2; }
+          else if (!b.fixed) { b.x += ux * 2; b.y += uy * 2; }
+        }
+      }
+    }
     alpha = Math.max(0.0, alpha * 0.982);
   };
 
@@ -138,7 +159,7 @@
     g.setAttribute('class', `pr-node pr-${n.kind}`);
     g.dataset.id = n.id; g.dataset.b = n.b; g.dataset.st = n.st;
     const nodeName = tx(n.name);
-    g.innerHTML = `<circle r="${n.r.toFixed(1)}"></circle><text y="${(n.r + 12).toFixed(1)}" translate="no" lang="${lang}">${esc(nodeName.replace(/\s*[（(][^）)]*[）)]\s*$/, ''))}</text>`;
+    g.innerHTML = `<circle class="pr-hit" r="${Math.max(n.r, 12).toFixed(2)}"></circle><circle r="${n.r.toFixed(1)}"></circle><text y="${(n.r + 12).toFixed(1)}" translate="no" lang="${lang}">${esc(nodeName.replace(/\s*[（(][^）)]*[）)]\s*$/, ''))}</text>`;
     window.MolAstriaWidgets?.semanticAction(g, {
       label: [
         `${n.kind === 't' ? '理论' : '问题'}：${nodeName}`,
@@ -148,15 +169,20 @@
       bindClick: false,
       onActivate: () => select(n.id === picked ? null : n.id, { center: false }),
     });
-    n.el = g; gN.appendChild(g);
+    n.el = g; n.hit = g.firstElementChild; gN.appendChild(g);
   }
   const cam = { x: 0, y: 0, k: 1 };
-  let W = 800, H = 600;
+  let W = 800, H = 600, hitK = 0;
   const applyCam = () => {
     vp.setAttribute('transform', `translate(${(W / 2 + cam.x).toFixed(1)} ${(H / 2 + cam.y).toFixed(1)}) scale(${cam.k.toFixed(4)})`);
     svg.classList.toggle('pr-near', cam.k > 1.35);
     // 缩小时文字按比例放大一些，保持能读
     svg.style.setProperty('--pr-label', `${(11.5 / Math.min(1, Math.sqrt(cam.k))).toFixed(2)}px`);
+    if (cam.k !== hitK) {
+      hitK = cam.k;
+      const minHitR = Math.min(MAX_HIT_R, Math.ceil((12 / cam.k) * 100) / 100);
+      for (const n of nodes) n.hit?.setAttribute('r', Math.max(n.r, minHitR).toFixed(2));
+    }
   };
   const draw = () => {
     for (const n of nodes) if (n.vis) n.el.setAttribute('transform', `translate(${n.x.toFixed(1)} ${n.y.toFixed(1)})`);
@@ -603,7 +629,7 @@
   for (const [p, t, dx, dy] of axl) { const [x, y] = pos(p); cs += `<text class="pr-cube-ax" x="${x + dx}" y="${y + dy}" translate="no">${t}</text>`; }
   D.cube.forEach((v, i) => {
     const [x, y] = pos(v.k), right = v.k[0] === 1, lx = right ? x + 12 : x - 12;
-    cs += `<g class="pr-cube-v" tabindex="0" role="button" data-i="${i}"${v.node ? ` data-b="${N.get(v.node).b}"` : ''}><circle cx="${x}" cy="${y}" r="8"/><text x="${lx}" y="${y + 4}" text-anchor="${right ? 'start' : 'end'}" translate="no" lang="${lang}">${esc(tx(v.name))}</text></g>`;
+    cs += `<g class="pr-cube-v" tabindex="0" role="button" data-i="${i}"${v.node ? ` data-b="${N.get(v.node).b}"` : ''}><circle class="pr-hit" cx="${x}" cy="${y}" r="22"/><circle cx="${x}" cy="${y}" r="8"/><text x="${lx}" y="${y + 4}" text-anchor="${right ? 'start' : 'end'}" translate="no" lang="${lang}">${esc(tx(v.name))}</text></g>`;
   });
   cubeSvg.innerHTML = cs;
   const cubeInfo = (i) => {

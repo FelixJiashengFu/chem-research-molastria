@@ -76,6 +76,100 @@
   const STYLES = [['ballstick', '球棍'], ['stick', '棍'], ['sphere', '空间填充'], ['line', '线']];
   const PROTEIN_STYLES = [['cartoon', '卡通'], ['stick', '棍'], ['line', '线']];
 
+  // 3Dmol 的 zoomTo 只适配视野，保留旋转。平移模型而非改变相机朝向，
+  // 让重新居中和还原四元数能同时撤销拖动、按键与按钮的操作。
+  function resetCamera(viewer, crystal = false) {
+    viewer.zoomTo();
+    viewer.setView([...viewer.getView().slice(0, 4), 0, 0, 0, 1]);
+    if (crystal) { viewer.rotate(20, 'x'); viewer.rotate(-19, 'y'); }
+  }
+
+  // 工作台可以换帧、清空或重试加载。操作时再取当前查看器。
+  function cameraControls(stage, getViewer, { label, beforeReset, crystal } = {}) {
+    const ROT_STEP = 15, PAN_STEP = 24, ZOOM_STEP = 1.2;
+    const noViewer = ['还没有载入结构', 'No structure loaded yet'];
+    const rotView = (dx, dy) => {
+      const viewer = getViewer();
+      if (!viewer) return noViewer;
+      viewer.rotate(dx || dy, dx ? 'y' : 'x');
+      viewer.render();
+      return dx < 0 ? ['左转 15°', 'Rotated left 15°'] : dx > 0 ? ['右转 15°', 'Rotated right 15°']
+        : dy < 0 ? ['上仰 15°', 'Rotated up 15°'] : ['下俯 15°', 'Rotated down 15°'];
+    };
+    const panView = (dx, dy) => {
+      const viewer = getViewer();
+      if (!viewer) return noViewer;
+      viewer.translateScene(dx, -dy);
+      viewer.render();
+      return dx < 0 ? ['左移', 'Panned left'] : dx > 0 ? ['右移', 'Panned right'] : dy > 0 ? ['上移', 'Panned up'] : ['下移', 'Panned down'];
+    };
+    const zoomView = (factor) => {
+      const viewer = getViewer();
+      if (!viewer) return noViewer;
+      viewer.zoom(factor);
+      viewer.render();
+      return factor > 1 ? ['已放大', 'Zoomed in'] : ['已缩小', 'Zoomed out'];
+    };
+    const resetView = () => {
+      const viewer = getViewer();
+      if (!viewer) return noViewer;
+      beforeReset?.();
+      resetCamera(viewer, crystal?.());
+      viewer.render();
+      return ['已复位视角', 'View reset'];
+    };
+    const baseLabel = label || '';
+    const ctl = root.MolAstriaWidgets?.canvasControls?.(stage, {
+      compact: true,
+      label: [
+        `${baseLabel || '3D 分子结构'}：方向键旋转，Shift 加方向键平移，加减号缩放，Home 复位，按 Tab 移出`,
+        `${baseLabel || '3D molecular structure'}: Arrow keys to rotate, Shift+Arrow to pan, +/- to zoom, Home to reset, Tab to leave`,
+      ],
+      toolbarLabel: ['3D 分子视角控制', '3D molecule view controls'],
+      rows: [
+        [
+          {
+            group: [
+              { id: 'rotLeft', label: ['左转', 'Rotate left'], action: () => rotView(-ROT_STEP, 0) },
+              { id: 'rotRight', label: ['右转', 'Rotate right'], action: () => rotView(ROT_STEP, 0) },
+              { id: 'rotUp', label: ['上仰', 'Rotate up'], action: () => rotView(0, -ROT_STEP) },
+              { id: 'rotDown', label: ['下俯', 'Rotate down'], action: () => rotView(0, ROT_STEP) },
+            ],
+          },
+          {
+            group: [
+              { id: 'zoomIn', label: ['放大', 'Zoom in'], action: () => zoomView(ZOOM_STEP) },
+              { id: 'zoomOut', label: ['缩小', 'Zoom out'], action: () => zoomView(1 / ZOOM_STEP) },
+            ],
+          },
+        ],
+        [
+          {
+            group: [
+              { id: 'panLeft', label: ['左移', 'Pan left'], action: () => panView(-PAN_STEP, 0) },
+              { id: 'panRight', label: ['右移', 'Pan right'], action: () => panView(PAN_STEP, 0) },
+              { id: 'panUp', label: ['上移', 'Pan up'], action: () => panView(0, PAN_STEP) },
+              { id: 'panDown', label: ['下移', 'Pan down'], action: () => panView(0, -PAN_STEP) },
+            ],
+          },
+          { id: 'reset', label: ['复位', 'Reset view'], action: resetView },
+        ],
+      ],
+      onLeft: (e) => (e?.shiftKey ? panView(-PAN_STEP, 0) : rotView(-ROT_STEP, 0)),
+      onRight: (e) => (e?.shiftKey ? panView(PAN_STEP, 0) : rotView(ROT_STEP, 0)),
+      onUp: (e) => (e?.shiftKey ? panView(0, PAN_STEP) : rotView(0, -ROT_STEP)),
+      onDown: (e) => (e?.shiftKey ? panView(0, -PAN_STEP) : rotView(0, ROT_STEP)),
+      onZoomIn: () => zoomView(ZOOM_STEP),
+      onZoomOut: () => zoomView(1 / ZOOM_STEP),
+      onReset: resetView,
+    }) || null;
+
+    return {
+      reset() { const msg = resetView(); ctl?.announce(msg); },
+      destroy() { ctl?.destroy(); },
+    };
+  }
+
   /** 在 el 里放一个查看器。opts 见文件头。 */
   async function mount(el, opts = {}) {
     if (!el) throw new Error('mount: 没有容器');
@@ -156,7 +250,8 @@
     const setSpin = (on) => { spinning = on; viewer.spin(on ? 'y' : false); spinBtn.setAttribute('aria-pressed', String(on)); };
     spinBtn.addEventListener('click', () => setSpin(!spinning));
     if (opts.spin && !matchMedia('(prefers-reduced-motion: reduce)').matches) setSpin(true);
-    el.querySelector('.m3-reset').addEventListener('click', () => { viewer.zoomTo(); viewer.render(); });
+    const ctl = cameraControls(stage, () => viewer, { label: opts.label, beforeReset: () => { if (spinning) setSpin(false); } });
+    el.querySelector('.m3-reset').addEventListener('click', ctl.reset);
     el.querySelector('.m3-png').addEventListener('click', () => {
       const a = document.createElement('a');
       a.href = viewer.pngURI(); a.download = `${(opts.name || 'molecule').replace(/[^\w.-]+/g, '_')}.png`;
@@ -186,7 +281,7 @@
     el.m3 = { viewer, setFrame, frames };
     return {
       viewer, frames, setFrame,
-      destroy() { mo.disconnect(); ro?.disconnect(); try { viewer.clear(); } catch { /* gone */ } el.innerHTML = ''; delete el.dataset.ready; },
+      destroy() { ctl.destroy(); if (spinning) setSpin(false); mo.disconnect(); ro?.disconnect(); try { viewer.clear(); } catch { /* gone */ } el.innerHTML = ''; delete el.dataset.ready; },
     };
   }
 
@@ -196,5 +291,5 @@
     el.querySelector('button').addEventListener('click', () => { mount(el, opts).catch(() => { /* 错误已经写在框里 */ }); }, { once: true });
   }
 
-  root.MolAstriaMol3D = { ...pure, load, mount, button };
+  root.MolAstriaMol3D = { ...pure, load, mount, button, cameraControls, resetCamera };
 })(typeof window !== 'undefined' ? window : globalThis);

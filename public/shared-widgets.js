@@ -618,8 +618,9 @@
     const applyLabel = (o) => {
       if (o.label != null) target.setAttribute('aria-label', pickLabel(o.label));
       else if (!target.getAttribute('aria-label')) target.setAttribute('aria-label', L('交互画布：可用方向键和下方按钮操作', 'Interactive canvas: use arrow keys or the buttons below'));
+      const existingRole = target.getAttribute('role');
       if (o.role) target.setAttribute('role', o.role);
-      else if (target.getAttribute('role') === 'img') {
+      else if (!existingRole || existingRole === 'img') {
         const hasFocusableKids = typeof target.querySelector === 'function' && !!target.querySelector(FOCUSABLE_DESCENDANTS);
         target.setAttribute('role', hasFocusableKids ? 'group' : 'application');
       }
@@ -663,11 +664,12 @@
       }
     }
 
+    const readStatus = () => typeof cur.getStatus === 'function' ? cur.getStatus() : null;
     const runAction = (fn, e) => {
       if (typeof fn !== 'function') return;
       const res = fn(e, ctl);
       if (typeof res === 'string' || Array.isArray(res)) announce(res);
-      else if (typeof cur.getStatus === 'function') announce(cur.getStatus());
+      else announce(readStatus());
     };
 
     const buildDefaultRows = (o) => {
@@ -768,7 +770,7 @@
           e.preventDefault();
           e.stopPropagation();
           if (typeof handled === 'string' || Array.isArray(handled)) announce(handled);
-          else if (typeof cur.getStatus === 'function') announce(cur.getStatus());
+          else announce(readStatus());
           return;
         }
       }
@@ -798,6 +800,8 @@
       statusEl,
       motion: motionCtl,
       announce,
+      // Read the current view without sending a second live-region announcement.
+      getStatus: () => pickLabel(readStatus(), statusEl.textContent),
       getButton: (id) => buttonsById.get(id) || null,
       setPressed(activeId) {
         for (const [id, btn] of buttonsById.entries()) {

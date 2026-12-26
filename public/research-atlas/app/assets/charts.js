@@ -33,7 +33,54 @@
   new MutationObserver(() => registry.forEach(f => f())).observe(document.documentElement, { attributes: true, attributeFilter: ["data-theme"] });
   matchMedia("(prefers-color-scheme: dark)").addEventListener("change", () => registry.forEach(f => f()));
 
-  function svg(el, w, h) { return d3.select(el).append("svg").attr("width", w).attr("height", h).attr("viewBox", `0 0 ${w} ${h}`).style("font-family", css("--body")).style("display", "block"); }
+  let chartUid = 0;
+  function ensureId(node, base) {
+    if (node.id) return node.id;
+    let id = base;
+    while (document.getElementById(id)) id = `${base}-${++chartUid}`;
+    node.id = id;
+    return id;
+  }
+  function svg(el, w, h, o) {
+    const s = d3.select(el).append("svg").attr("width", w).attr("height", h).attr("viewBox", `0 0 ${w} ${h}`).attr("role", "img").style("font-family", css("--body")).style("display", "block");
+    const opt = o || {};
+    const fig = el && typeof el.closest === "function" ? el.closest("figure") : null;
+    const prefix = (el && el.id) || `ra-chart-${++chartUid}`;
+    const en = document.documentElement && document.documentElement.lang === "en";
+    const explicitLabel = opt.ariaLabel || opt.label || opt.title;
+    const elLabelledby = el && typeof el.getAttribute === "function" ? el.getAttribute("aria-labelledby") : null;
+    const elLabel = el && typeof el.getAttribute === "function" ? el.getAttribute("aria-label") : null;
+    if (opt.ariaLabelledby) {
+      s.attr("aria-labelledby", opt.ariaLabelledby);
+    } else if (explicitLabel && String(explicitLabel).trim()) {
+      s.attr("aria-label", String(explicitLabel).trim());
+    } else if (elLabelledby && elLabelledby.trim()) {
+      s.attr("aria-labelledby", elLabelledby.trim());
+    } else if (elLabel && elLabel.trim()) {
+      s.attr("aria-label", elLabel.trim());
+    } else {
+      const heading = fig && typeof fig.querySelector === "function" ? fig.querySelector("h1,h2,h3,h4,h5,h6") : null;
+      if (heading && heading.textContent && heading.textContent.trim()) {
+        s.attr("aria-labelledby", ensureId(heading, `${prefix}-title`));
+      } else {
+        const fallbackEl = fig && typeof fig.querySelector === "function" ? fig.querySelector("figcaption, .sub") : null;
+        const fallbackText = fallbackEl && fallbackEl.textContent ? fallbackEl.textContent.replace(/\s+/g, " ").trim() : "";
+        s.attr("aria-label", fallbackText || (en ? "Chart" : "统计图表"));
+      }
+    }
+    if (opt.ariaDescribedby) {
+      s.attr("aria-describedby", opt.ariaDescribedby);
+    } else if (fig && typeof fig.querySelector === "function") {
+      const descIds = [];
+      const sub = fig.querySelector(".sub");
+      if (sub && sub.textContent && sub.textContent.trim()) descIds.push(ensureId(sub, `${prefix}-sub`));
+      const cap = fig.querySelector("figcaption");
+      if (cap && cap.textContent && cap.textContent.trim()) descIds.push(ensureId(cap, `${prefix}-cap`));
+      if (descIds.length) s.attr("aria-describedby", descIds.join(" "));
+    }
+    return s;
+  }
+  RA.svg = svg;
   function gridY(g, y, w, fmt, ticks = 5) {
     const t = y.ticks(ticks);
     g.append("g").selectAll("line").data(t).join("line").attr("x1", 0).attr("x2", w).attr("y1", d => y(d) + .5).attr("y2", d => y(d) + .5).attr("stroke", css("--grid"));
@@ -50,7 +97,7 @@
   RA.line = (el, o) => RA.mount(el, (el, W) => {
     legend(el, o.series);
     const H = o.h || 280, m = { t: 12, r: o.endLabels === false ? 16 : 64, b: 26, l: 46 }, w = W - m.l - m.r, h = H - m.t - m.b;
-    const s = svg(el, W, H), g = s.append("g").attr("transform", `translate(${m.l},${m.t})`);
+    const s = svg(el, W, H, o), g = s.append("g").attr("transform", `translate(${m.l},${m.t})`);
     const x = d3.scaleLinear().domain(d3.extent(o.x)).range([0, w]);
     const all = o.series.flatMap(s => s.values.filter(v => v != null));
     const y = d3.scaleLinear().domain([o.yMin ?? 0, o.yMax ?? d3.max(all) * 1.06]).nice().range([h, 0]);
@@ -92,7 +139,7 @@
     legend(el, o.series);
     const ns = o.series.length, bh = Math.min(o.bar || 14, 24), gap = 2, band = ns * (bh + gap) + 12;
     const lw = Math.min(o.labelW || 170, W * .38), m = { t: 4, r: 58, b: 6, l: lw }, w = W - m.l - m.r, H = m.t + m.b + band * o.cats.length;
-    const s = svg(el, W, H), g = s.append("g").attr("transform", `translate(${m.l},${m.t})`);
+    const s = svg(el, W, H, o), g = s.append("g").attr("transform", `translate(${m.l},${m.t})`);
     const max = o.max ?? d3.max(o.cats.flatMap(c => o.series.map(se => o.value(c, se) || 0)));
     const x = d3.scaleLinear().domain([0, max]).nice().range([0, w]);
     const f = o.fmt || RA.fmt.int;
@@ -115,7 +162,7 @@
   RA.cols = (el, o) => RA.mount(el, (el, W) => {
     legend(el, o.series);
     const H = o.h || 260, m = { t: 12, r: 10, b: 30, l: 46 }, w = W - m.l - m.r, h = H - m.t - m.b;
-    const s = svg(el, W, H), g = s.append("g").attr("transform", `translate(${m.l},${m.t})`);
+    const s = svg(el, W, H, o), g = s.append("g").attr("transform", `translate(${m.l},${m.t})`);
     const x0 = d3.scaleBand().domain(o.cats.map(c => c.key)).range([0, w]).paddingInner(.25).paddingOuter(.1);
     const ns = o.series.length, bw = Math.min(24, (x0.bandwidth() - (ns - 1) * 2) / ns);
     const y = d3.scaleLinear().domain([0, d3.max(o.cats.flatMap(c => o.series.map(se => o.value(c, se) || 0))) * 1.08]).nice().range([h, 0]);
@@ -137,7 +184,7 @@
   RA.stack = (el, o) => RA.mount(el, (el, W) => {
     legend(el, o.rows[0].parts);
     const bh = 22, lw = o.labelW || 70, m = { t: 4, r: 8, b: 4, l: lw }, w = W - m.l - m.r, H = m.t + m.b + o.rows.length * (bh + 18);
-    const s = svg(el, W, H), g = s.append("g").attr("transform", `translate(${m.l},${m.t})`);
+    const s = svg(el, W, H, o), g = s.append("g").attr("transform", `translate(${m.l},${m.t})`);
     o.rows.forEach((r, ri) => {
       const tot = d3.sum(r.parts, p => p.v), yy = ri * (bh + 18) + 6; let acc = 0;
       g.append("text").attr("x", -10).attr("y", yy + bh / 2).attr("dy", "0.32em").attr("text-anchor", "end").attr("font-size", 12.5).attr("fill", css("--ink")).text(r.label);
@@ -155,7 +202,7 @@
   RA.dumbbell = (el, o) => RA.mount(el, (el, W) => {
     legend(el, [o.a, o.b]);
     const lw = o.labelW || 170, m = { t: 22, r: 20, b: 8, l: lw }, w = W - m.l - m.r, row = 30, H = m.t + m.b + row * o.cats.length;
-    const s = svg(el, W, H), g = s.append("g").attr("transform", `translate(${m.l},${m.t})`);
+    const s = svg(el, W, H, o), g = s.append("g").attr("transform", `translate(${m.l},${m.t})`);
     const vals = o.cats.flatMap(c => [o.a.get(c), o.b.get(c)]).filter(v => v != null);
     const x = d3.scaleLinear().domain(o.domain || [Math.min(0, d3.min(vals)), d3.max(vals)]).nice().range([0, w]);
     const f = o.fmt || RA.fmt.f1;
@@ -175,7 +222,7 @@
   RA.scatter = (el, o) => RA.mount(el, (el, W) => {
     if (o.legend) legend(el, o.legend);
     const H = o.h || 320, m = { t: 12, r: 16, b: 38, l: 56 }, w = W - m.l - m.r, h = H - m.t - m.b;
-    const s = svg(el, W, H), g = s.append("g").attr("transform", `translate(${m.l},${m.t})`);
+    const s = svg(el, W, H, o), g = s.append("g").attr("transform", `translate(${m.l},${m.t})`);
     const X = (o.xLog ? d3.scaleLog() : d3.scaleLinear()).domain(o.xDomain || d3.extent(o.points, p => p.x)).nice().range([0, w]);
     const Y = (o.yLog ? d3.scaleLog() : d3.scaleLinear()).domain(o.yDomain || d3.extent(o.points, p => p.y)).nice().range([h, 0]);
     const yt = Y.ticks(5), xt = X.ticks(6);

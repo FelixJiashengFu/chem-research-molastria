@@ -273,14 +273,18 @@
   else selEl.setAttribute('aria-label', selText);
   selEl.innerHTML = order.map((id) => `<option value="${id}">${esc(`${chById[id].n} · ${tx(chById[id].title)}`)}</option>`).join('');
   let current = null;
-  function open(id, { scroll = false, push = true, auto = false } = {}) {
+  function open(id, { scroll = false, push = true, auto = false, focus = false } = {}) {
     const c = Object.hasOwn(chById, id) ? chById[id] : null;
     if (!c) return false;
     id = c.id;
     current = id;
+    const pane = $('#chm-panel');
+    const hadFocusInPane = pane.contains(document.activeElement);
+    const shouldFocus = !auto && (focus || hadFocusInPane);
     const i = order.indexOf(id), prev = order[i - 1], next = order[i + 1];
     const ex = c.example;
-    $('#chm-panel').innerHTML = `<article class="chm-topic" lang="${lang}">
+    const renderPane = () => {
+      pane.innerHTML = `<article class="chm-topic" lang="${lang}">
       <header class="chm-topic-head"><p class="chm-crumb"><span>${me.num} · ${esc(name(me))}</span><span>${L(`第 ${c.n} 章 / 共 ${order.length} 章`, `Chapter ${c.n} of ${order.length}`)}</span></p>
         <h3 id="chm-topic-h" tabindex="-1"><span class="chm-topic-n">${c.n}</span>${esc(tx(c.title))} ${lvl(c.level)}</h3></header>
       <div class="chm-prose">${c.body.map((p) => `<p>${rich(tx(p))}</p>`).join('')}</div>
@@ -294,14 +298,23 @@
         ${prev ? `<a class="button" href="#c-${prev}" data-open="${prev}"><i class="ico-ext ico-left" aria-hidden="true"></i> ${esc(`${chById[prev].n} · ${tx(chById[prev].title)}`)}</a>` : '<span></span>'}
         ${next ? `<a class="button primary" href="#c-${next}" data-open="${next}">${esc(`${chById[next].n} · ${tx(chById[next].title)}`)} <i class="ico-ext ico-right" aria-hidden="true"></i></a>` : '<span></span>'}
       </nav></article>`;
+    };
+    if (shouldFocus && hadFocusInPane && window.MolAstriaWidgets?.preserveFocus) {
+      window.MolAstriaWidgets.preserveFocus(pane, renderPane, { getKey: () => null, fallback: '#chm-topic-h' });
+    } else {
+      renderPane();
+    }
+    if (shouldFocus && !pane.contains(document.activeElement)) {
+      pane.querySelector('#chm-topic-h')?.focus({ preventScroll: true });
+    }
     selEl.value = id;
-    live = mountAll([...$('#chm-panel').querySelectorAll('.chm-demo')], mountDemo);
+    live = mountAll([...pane.querySelectorAll('.chm-demo')], mountDemo);
     if (push && location.hash !== `#c-${id}`) history[scroll ? 'pushState' : 'replaceState'](null, '', `#c-${id}`);
     if (auto) {
-        // 打开页面时自动显示的这一章：读到结尾（看到“下一章”）才算读过
-        const end = $('#chm-panel').querySelector('.chm-pager');
-        if (end && 'IntersectionObserver' in window) new IntersectionObserver((es, o) => { if (es.some((e) => e.isIntersecting)) { o.disconnect(); if (current === id) markSeen(id); } }).observe(end);
-      } else { save((m) => { m.last = id; m.at = Date.now(); }); if (seen.includes(id)) progress(); else markSeen(id); }
+      // 打开页面时自动显示的这一章：读到结尾（看到“下一章”）才算读过
+      const end = pane.querySelector('.chm-pager');
+      if (end && 'IntersectionObserver' in window) new IntersectionObserver((es, o) => { if (es.some((e) => e.isIntersecting)) { o.disconnect(); if (current === id) markSeen(id); } }).observe(end);
+    } else { save((m) => { m.last = id; m.at = Date.now(); }); if (seen.includes(id)) progress(); else markSeen(id); }
     if (scroll) $('#chm-reader').scrollIntoView({ behavior: reduced() ? 'auto' : 'smooth', block: 'start' });
     return true;
   }
@@ -312,7 +325,7 @@
   $('#chm-next').setAttribute('aria-label', L('下一章', 'Next chapter'));
   document.addEventListener('click', (e) => {
     const a = e.target.closest('a[data-open]');
-    if (a) { e.preventDefault(); open(a.dataset.open, { scroll: true }); if (a.dataset.demo) setTimeout(() => document.getElementById(`demo-${a.dataset.demo}`)?.scrollIntoView({ behavior: reduced() ? 'auto' : 'smooth', block: 'start' }), 60); return; }
+    if (a) { e.preventDefault(); open(a.dataset.open, { scroll: true, focus: true }); if (a.dataset.demo) setTimeout(() => document.getElementById(`demo-${a.dataset.demo}`)?.scrollIntoView({ behavior: reduced() ? 'auto' : 'smooth', block: 'start' }), 60); return; }
     const r = e.target.closest('a[data-ref]');
     if (r) { e.preventDefault(); showRef(r.dataset.ref); }
   });

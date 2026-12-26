@@ -309,17 +309,23 @@ function baselineMatches(items, termsLib, { q = '', sort = 'relevance' } = {}) {
   return result;
 }
 
-test('public/app.js matches() produces identical sort order across all 2,669 items for title, date, relevance, and fuzzy sorts', async () => {
+test('public/app.js matches() preserves the complete snapshot order for title, date, relevance, and fuzzy sorts', async () => {
   const data = loadMergedData();
   const terms = loadTerms();
-  assert.equal(data.items.length, 2669, 'merged-data.js contains all 2,669 items');
+  // The weekly refresh can grow or shrink the catalogue. Compare independent
+  // outputs of the merge, and keep the exhaustive sort comparison below.
+  const report = JSON.parse(read('merge-report.json'));
+  assert.equal(report.uniqueEntries, report.hubEntries + report.atlasEntries - report.duplicates);
+  assert.equal(data.items.length, report.uniqueEntries, 'all reported entries are present in the browser bundle');
+  assert.equal(data.stats.uniqueEntries, data.items.length);
+  assert.deepEqual(data.items.map(item => item.id), JSON.parse(read('public/merged-data.json')).items.map(item => item.id));
 
   const app = createAppHarness({ data, terms });
   const getFullRenderedOrder = async () => {
     const blobs = await app.getExportIds();
     const csv = await blobs[0].text();
     // Parse CSV lines (skip BOM + header) and extract title + url (col 0 and col 3) or match via citeProvider
-    // For full 2,669-item order, parse the CSV rows cleanly (URL is unique per item in merged-data).
+    // Parse the complete export (URL is unique per item in merged-data).
     const rows = [];
     let field = '';
     let row = [];
@@ -444,6 +450,8 @@ test('public/app.js scores relevance in O(N) and reuses cached matches across #m
 
 test('public/app.js #more appends incrementally when fullLoaded and falls back to loadAndRender before hydration', async () => {
   const data = loadMergedData();
+  const total = data.items.length.toLocaleString('zh-CN');
+  const firstPage = `已显示 24 / ${total} 条`, secondPage = `已显示 48 / ${total} 条`;
   const app = createAppHarness({ data });
   const resultsEl = app.elements.get('results');
 
@@ -455,8 +463,8 @@ test('public/app.js #more appends incrementally when fullLoaded and falls back t
   app.announcements.length = 0;
   app.elements.get('more').onclick();
   assert.equal(rowsShown(resultsEl), 24);
-  assert.equal(app.elements.get('page-count').textContent, '已显示 24 / 2,669 条');
-  assert.deepEqual(app.announcements.map((a) => a.msg), ['已显示 24 / 2,669 条']);
+  assert.equal(app.elements.get('page-count').textContent, firstPage);
+  assert.deepEqual(app.announcements.map((a) => a.msg), [firstPage]);
 
   resultsEl.resetWriteTracking();
   app.announcements.length = 0;
@@ -468,9 +476,9 @@ test('public/app.js #more appends incrementally when fullLoaded and falls back t
   assert.equal(resultsEl.adjacentCalls[0].position, 'beforeend');
   assert.equal((resultsEl.adjacentCalls[0].html.match(/<article class="result-row">/g) || []).length, 24);
   assert.equal((resultsEl.innerHTML.match(/<article class="result-row">/g) || []).length, 48);
-  assert.equal(app.elements.get('page-count').textContent, '已显示 48 / 2,669 条');
+  assert.equal(app.elements.get('page-count').textContent, secondPage);
   assert.equal(app.announcements.length, 1);
-  assert.equal(app.announcements[0].msg, '已显示 48 / 2,669 条');
+  assert.equal(app.announcements[0].msg, secondPage);
   assert.equal(app.announcements[0].opts.politeness, 'polite');
 
   // Before fullLoaded (boot-only mode): #more must trigger loading merged-data.js and full render.
@@ -489,7 +497,7 @@ test('public/app.js #more appends incrementally when fullLoaded and falls back t
   bootApp.scripts[0].onload();
   await new Promise((r) => setTimeout(r, 10));
   assert.equal((bootApp.elements.get('results').innerHTML.match(/<article class="result-row">/g) || []).length, 48);
-  assert.equal(bootApp.elements.get('page-count').textContent, '已显示 48 / 2,669 条');
+  assert.equal(bootApp.elements.get('page-count').textContent, secondPage);
 });
 
 test('public/app.js toggleSaved updates counters and visible buttons in place outside saved view and re-renders inside saved view', () => {
@@ -599,7 +607,7 @@ test('public/app.js toggleSaved updates counters and visible buttons in place ou
   assert.equal(app.getCiteItems().length, 2, 'saved view matchCache invalidates on toggleSaved');
 });
 
-test('benchmark: precomputed sort keys speed up zh-CN title, ISO date, and relevance sorting on 2,669 items', () => {
+test('benchmark: precomputed sort keys speed up zh-CN title, ISO date, and relevance sorting on the complete catalogue', () => {
   const data = loadMergedData();
   const termsLib = loadTerms();
   const items = data.items;

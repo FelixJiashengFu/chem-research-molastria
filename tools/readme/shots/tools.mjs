@@ -6,6 +6,17 @@ const scrollTo = (page, sel, offset = 90) => page.evaluate(([s, o]) => {
 }, [sel, offset]);
 
 export default (shot) => {
+  // Default aspirin example, turned using the same keys shown in the README.
+  shot('viewer-keys', 'workbench/index.html#build', {
+    clip: '.wb-view', width: 1440, height: 1200, outWidth: 1100, wait: 500,
+    steps: async (p) => {
+      const stage = p.locator('.wb-stage[data-state=shown]');
+      await stage.waitFor({ timeout: 30000 });
+      await stage.focus();
+      for (const key of ['ArrowLeft', 'ArrowLeft', 'ArrowLeft', 'ArrowLeft', 'ArrowDown', 'Tab']) await p.keyboard.press(key);
+      await p.locator('.wb-view .mw-canvas-btn:focus').waitFor();
+    },
+  });
   // Formaldehyde LUMO (π*) from the sample Molden file; the 3Dmol viewer is caught through its prototype to turn and zoom it.
   shot('tools-workbench', 'workbench/index.html#wfn', { wait: 1200, steps: async (p) => {
     await p.waitForFunction(() => window.$3Dmol?.GLViewer, null, { timeout: 30000 });

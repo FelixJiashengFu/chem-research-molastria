@@ -88,16 +88,26 @@
     frames(parsed);
     const o = opts();
     const status = $('in-status');
+    const xyzEl = $('in-xyz'), chargeEl = $('in-charge'), multEl = $('in-mult');
+    const MW = window.MolAstriaWidgets;
+    MW?.clearFieldErrors?.(xyzEl);
+    MW?.clearFieldErrors?.(chargeEl);
+    MW?.clearFieldErrors?.(multEl);
     let bad = false;
     if (parsed.errors.length) { // 贴错文件时几百行都读不懂：只说第一处，再说一共几处
       const n = parsed.errors.length;
       status.textContent = n > 1 ? `${parsed.errors[0]}（一共 ${n} 行读不懂）` : parsed.errors[0];
       bad = true;
+      MW?.bindFieldError?.(xyzEl, status, null, { announce: false });
     } else {
       const sp = C.checkSpin(parsed.atoms, o.charge, o.mult);
       status.textContent = `${C.formula(parsed.atoms)} · ${parsed.atoms.length} 个原子 · ${sp.message}`;
       if (parsed.cut) { const s = document.createElement('span'); s.textContent = '最后一帧没写完，没有读。'; status.append(' ', s); }
       bad = !sp.ok;
+      if (bad) {
+        MW?.bindFieldError?.(chargeEl, status, null, { announce: false });
+        MW?.bindFieldError?.(multEl, status, null, { announce: false });
+      }
     }
     status.dataset.bad = String(bad);
     $('in-online').disabled = bad;
@@ -198,6 +208,8 @@
   function forget() {
     lastEmbed = null;
     $('in-embed-status').textContent = ''; $('in-embed-notes').innerHTML = ''; offer('in-embed-picks', []);
+    $('in-embed-status').dataset.bad = 'false';
+    window.MolAstriaWidgets?.clearFieldErrors?.($('in-smiles'));
     $('in-import').hidden = true;
   }
   function setSample(k) {
@@ -250,10 +262,17 @@
   if (window.MolAstriaSketch) window.MolAstriaSketch.attach(smi);
   if (typeof st.smiles === 'string') smi.value = st.smiles;
   // lead：读成了什么（自带中英两版，不再翻译），放在前面
-  const embedStatus = (text, bad = false, lead = '') => {
+  const embedStatus = (text, bad = false, lead = '', { focus = false } = {}) => {
     const el = $('in-embed-status');
     el.textContent = text; el.dataset.bad = String(bad);
     if (lead) { const s = document.createElement('span'); s.setAttribute('translate', 'no'); s.textContent = lead + own(['', ' ']); el.prepend(s); }
+    const MW = window.MolAstriaWidgets;
+    if (bad) {
+      MW?.clearFieldErrors?.(smi);
+      MW?.bindFieldError?.(smi, el, null, { focus, announce: false });
+    } else {
+      MW?.clearFieldErrors?.(smi);
+    }
   };
   function embedNotes(r) {
     const W = {
@@ -295,15 +314,14 @@
       const m = how.pick || (how.molfile ? { by: 'mol' } : await S3.read(text, { as: how.as || (text && text === smi.dataset.smiles ? 'smiles' : ''), signal: asking.signal, onAsk: (who) => embedStatus(`正在问 ${who}…`) }));
       if (m.error) {
         const near = S3.picks(m);
-        embedStatus([own(S3.explain(m)), near.length && m.error !== 'several' && tr('是不是想找：')].filter(Boolean).join(own(['', ' '])), true);
+        embedStatus([own(S3.explain(m)), near.length && m.error !== 'several' && tr('是不是想找：')].filter(Boolean).join(own(['', ' '])), true, '', { focus: true });
         offer('in-embed-picks', near.map((p) => [own([p.zh || p.name, p.name || p.zh]), () => embedSmiles({ pick: { ...p, by: 'name' } })]));
-        if (m.error === 'empty') smi.focus();
         return;
       }
       embedStatus(tr('正在载入 OpenChemLib，搭构象…'));
       if (text) save({ smiles: text });
       const r = await S3.run(m.smiles || '', { opts: how.molfile ? { molfile: how.molfile } : {}, onProgress: (k, n) => embedStatus(`正在用 MMFF94 优化第 ${k} 个构象（共 ${n} 个）…`) });
-      if (r.error) { embedStatus(own(S3.explain(r)), true); return; }
+      if (r.error) { embedStatus(own(S3.explain(r)), true, '', { focus: true }); return; }
       $('in-xyz').value = S3.toXYZ(r);
       $('in-charge').value = r.charge; $('in-mult').value = r.mult;
       // 文件名跟着分子走；自己改过的不动
@@ -316,7 +334,7 @@
       embedNotes(r);
       if (m.alt) offer('in-embed-picks', [[`改按 SMILES 读 ${m.typed}`, () => embedSmiles({ as: 'smiles' })]]);
     } catch (e) {
-      embedStatus(own(S3.explain({ error: e.message })), true);
+      embedStatus(own(S3.explain({ error: e.message })), true, '', { focus: true });
     } finally {
       embedding = false;
       $('in-embed').disabled = false; $('in-embed-stop').hidden = true;
