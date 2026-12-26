@@ -89,12 +89,13 @@ main{max-width:1320px;margin:0 auto;padding:0 40px}
 .pr-edge[data-type=fails]{stroke-dasharray:4 3}
 .pr-edge[data-type=candidate]{stroke-dasharray:1.5 3}
 #pr-arrow path{fill:var(--gold)}
-.pr-node circle{fill:var(--c);stroke:var(--pr-canvas);stroke-width:1.5;transition:opacity .15s}
-.pr-p circle{fill:color-mix(in srgb,var(--c) 22%,var(--pr-canvas));stroke:var(--c);stroke-width:1.4}
-.pr-p[data-st=open] circle{fill:var(--pr-canvas);stroke:var(--danger);stroke-width:1.6;stroke-dasharray:2.6 2}
-.pr-p[data-st=predicted] circle{fill:var(--pr-canvas);stroke:var(--violet);stroke-width:1.6;stroke-dasharray:1 2}
-.pr-t[data-st=candidate] circle,.pr-t[data-st=untested] circle{fill:color-mix(in srgb,var(--c) 30%,var(--pr-canvas));stroke:var(--c);stroke-width:2;stroke-dasharray:3 2}
-.pr-t[data-st=historical] circle{opacity:.6}
+.pr-hit{fill:transparent;stroke:none;pointer-events:all}
+.pr-node circle:not(.pr-hit){fill:var(--c);stroke:var(--pr-canvas);stroke-width:1.5;transition:opacity .15s}
+.pr-p circle:not(.pr-hit){fill:color-mix(in srgb,var(--c) 22%,var(--pr-canvas));stroke:var(--c);stroke-width:1.4}
+.pr-p[data-st=open] circle:not(.pr-hit){fill:var(--pr-canvas);stroke:var(--danger);stroke-width:1.6;stroke-dasharray:2.6 2}
+.pr-p[data-st=predicted] circle:not(.pr-hit){fill:var(--pr-canvas);stroke:var(--violet);stroke-width:1.6;stroke-dasharray:1 2}
+.pr-t[data-st=candidate] circle:not(.pr-hit),.pr-t[data-st=untested] circle:not(.pr-hit){fill:color-mix(in srgb,var(--c) 30%,var(--pr-canvas));stroke:var(--c);stroke-width:2;stroke-dasharray:3 2}
+.pr-t[data-st=historical] circle:not(.pr-hit){opacity:.6}
 .pr-node text{font-size:var(--pr-label);font-weight:600;fill:var(--ink-2);text-anchor:middle;paint-order:stroke;stroke:var(--pr-canvas);stroke-width:3px;stroke-linejoin:round;pointer-events:none;transition:opacity .15s}
 .pr-p text{font-weight:500;fill:var(--muted);opacity:0}
 .pr-near .pr-p text,.pr-all-labels .pr-p text,.pr-p.hl text,.pr-p.match text{opacity:1}
@@ -107,10 +108,10 @@ main{max-width:1320px;margin:0 auto;padding:0 40px}
 .pr-edge.hl{stroke:var(--pr-e);stroke-width:2;opacity:1}
 .pr-edge.hl[data-type=builds],.pr-edge.hl[data-type=replaces]{stroke:var(--muted)}
 .pr-node.hl text{fill:var(--ink)}
-.pr-node.on circle{stroke:var(--gold);stroke-width:3}
+.pr-node.on circle:not(.pr-hit){stroke:var(--gold);stroke-width:3}
 .pr-node.on text{font-weight:700;fill:var(--ink)}
 .pr-searching .pr-node:not(.match){opacity:.25}
-.pr-node.match circle{stroke:var(--gold);stroke-width:2.6}
+.pr-node.match circle:not(.pr-hit){stroke:var(--gold);stroke-width:2.6}
 .pr-legend{display:flex;flex-wrap:wrap;gap:6px 16px;margin:10px 0 0;font-size:12px;color:var(--muted)}
 .pr-legend span{display:inline-flex;align-items:center;gap:6px}
 .pr-lg{display:inline-block;width:12px;height:12px;border-radius:50%}
@@ -156,11 +157,11 @@ main{max-width:1320px;margin:0 auto;padding:0 40px}
 .pr-cube-axis{stroke:var(--gold);stroke-width:2.2}
 .pr-cube-ax{font:italic 600 15px var(--font-num);fill:var(--pr-gold-text)}
 .pr-cube-v{cursor:pointer;outline:none}
-.pr-cube-v circle{fill:var(--c,var(--muted));stroke:var(--surface);stroke-width:2}
-.pr-cube-v:not([data-b]) circle{fill:var(--surface);stroke:var(--muted);stroke-dasharray:3 2}
+.pr-cube-v circle:not(.pr-hit){fill:var(--c,var(--muted));stroke:var(--surface);stroke-width:2}
+.pr-cube-v:not([data-b]) circle:not(.pr-hit){fill:var(--surface);stroke:var(--muted);stroke-dasharray:3 2}
 .pr-cube-v text{font:600 12.5px var(--font-sans);fill:var(--ink);paint-order:stroke;stroke:var(--surface);stroke-width:3px}
-.pr-cube-v.on circle{stroke:var(--gold);stroke-width:3.5}
-.pr-cube-v:focus-visible circle{stroke:var(--gold);stroke-width:4}
+.pr-cube-v.on circle:not(.pr-hit){stroke:var(--gold);stroke-width:3.5}
+.pr-cube-v:focus-visible circle:not(.pr-hit){stroke:var(--gold);stroke-width:4}
 .pr-cube-info{padding:16px;border:1px solid var(--line);border-radius:12px;background:var(--surface)}
 .pr-cube-info h3{margin:4px 0 6px;font-size:18px}
 .pr-cube-info p{margin:0 0 8px;color:var(--ink-2)}
@@ -202,7 +203,7 @@ main{max-width:1320px;margin:0 auto;padding:0 40px}
   .pr-filter{flex-wrap:nowrap;overflow-x:auto;padding-bottom:4px;-webkit-overflow-scrolling:touch;scrollbar-width:thin}
   .pr-bchip,.pr-echip{flex:none}
 }
-@media (prefers-reduced-motion:reduce){html{scroll-behavior:auto}.pr-edge,.pr-node circle,.pr-node text{transition:none}}
+@media (prefers-reduced-motion:reduce){html{scroll-behavior:auto}.pr-edge,.pr-node circle:not(.pr-hit),.pr-node text{transition:none}}
 .pr-cube-k{text-transform:none!important;font:italic 600 13px var(--font-num)!important;letter-spacing:0!important;color:var(--pr-gold-text)!important}
 
 /* 双摆演示（“分析力学”和“混沌”节点的面板里） */

@@ -228,3 +228,147 @@ test('accessibility: #pr-graph uses role="group" and canvasControls upgrades rol
   assert.equal(detachedNode.getAttribute('role'), 'button', 'semanticAction handles detached elements without throwing');
 });
 
+test('accessibility: graph nodes and ħ-c-G cube vertices meet 24x24px hit target size and node spacing', () => {
+  const prJs = readFileSync(new URL('../public/physics-realms/pr.js', import.meta.url), 'utf8');
+  const prCss = readFileSync(new URL('../public/physics-realms/pr.css', import.meta.url), 'utf8');
+
+  // CSS rules: .pr-hit is transparent with pointer-events:all; visual circle rules exclude .pr-hit.
+  assert.match(prCss, /\.pr-hit\{[^}]*fill:transparent[^}]*stroke:none[^}]*pointer-events:all/, 'pr.css defines transparent .pr-hit hit area');
+  assert.match(prCss, /\.pr-node circle:not\(\.pr-hit\)/, 'pr.css scopes .pr-node visual circles to :not(.pr-hit)');
+  assert.match(prCss, /\.pr-node\.on circle:not\(\.pr-hit\)/, 'pr.css scopes .pr-node.on highlight to :not(.pr-hit)');
+  assert.match(prCss, /\.pr-cube-v circle:not\(\.pr-hit\)/, 'pr.css scopes .pr-cube-v visual circles to :not(.pr-hit)');
+  assert.match(prCss, /\.pr-cube-v:focus-visible circle:not\(\.pr-hit\)/, 'pr.css scopes .pr-cube-v:focus-visible ring to :not(.pr-hit)');
+
+  const runRealms = (svgWidth, svgHeight) => {
+    const byId = new Map();
+    const makeStub = (id = '') => {
+      const attrs = new Map();
+      const classes = new Set();
+      let html = '';
+      let firstChild = null;
+      const children = [];
+      const el = {
+        id,
+        dataset: {},
+        value: '',
+        checked: false,
+        clientWidth: id === 'pr-graph' ? svgWidth : 0,
+        clientHeight: id === 'pr-graph' ? svgHeight : 0,
+        style: { setProperty() {} },
+        classList: {
+          add(c) { classes.add(c); },
+          remove(c) { classes.delete(c); },
+          toggle(c, force) { if (force === undefined) { if (classes.has(c)) classes.delete(c); else classes.add(c); } else if (force) classes.add(c); else classes.delete(c); },
+          contains(c) { return classes.has(c); },
+        },
+        setAttribute(k, v) { attrs.set(k, String(v)); },
+        getAttribute(k) { return attrs.has(k) ? attrs.get(k) : null; },
+        addEventListener() {},
+        appendChild(c) { children.push(c); return c; },
+        querySelector() { return null; },
+        querySelectorAll() { return []; },
+        scrollIntoView() {},
+        get children() { return children; },
+        get firstElementChild() { return firstChild; },
+        get innerHTML() { return html; },
+        set innerHTML(v) {
+          html = String(v);
+          const hitMatch = html.match(/^<circle\b[^>]*class="pr-hit"[^>]*r="([\d.]+)"[^>]*>/);
+          if (hitMatch) {
+            const hitAttrs = new Map([['class', 'pr-hit'], ['r', hitMatch[1]]]);
+            firstChild = {
+              setAttribute(k, val) { hitAttrs.set(k, String(val)); },
+              getAttribute(k) { return hitAttrs.has(k) ? hitAttrs.get(k) : null; },
+            };
+          }
+        },
+      };
+      if (id) byId.set(id, el);
+      return el;
+    };
+
+    const doc = {
+      documentElement: { lang: 'en' },
+      title: '',
+      hidden: false,
+      activeElement: null,
+      head: { appendChild() {} },
+      querySelector(sel) {
+        const m = sel.match(/^#([\w-]+)$/);
+        if (m) return byId.get(m[1]) || makeStub(m[1]);
+        return makeStub();
+      },
+      querySelectorAll() { return []; },
+      createElementNS(_ns, tag) { return makeStub(`${tag}-${Math.random().toString(36).slice(2, 7)}`); },
+      addEventListener() {},
+    };
+    const sandbox = {
+      window: { MOLASTRIA_REALMS: D, addEventListener() {} },
+      document: doc,
+      localStorage: { getItem: () => null, setItem() {} },
+      history: { replaceState() {} },
+      location: { hash: '', pathname: '/physics-realms/', search: '' },
+      performance: { now: () => 0 },
+      requestAnimationFrame: () => 0,
+      cancelAnimationFrame() {},
+      setTimeout: () => 0,
+      clearTimeout() {},
+      MutationObserver: class { observe() {} },
+    };
+    sandbox.window.document = doc;
+    vm.runInNewContext(prJs, sandbox);
+
+    const gN = byId.get('pr-nodes');
+    const cubeSvg = byId.get('pr-cube-svg');
+    return { cam: sandbox.window.__realms.cam, nodeEls: gN.children, cubeHtml: cubeSvg.innerHTML };
+  };
+
+  // Desktop (856x680 graph box) and tablet (688x560 graph box) must achieve >= 24x24 CSS px hit targets and >= 24px center spacing.
+  for (const [label, w, h] of [['desktop', 856, 680], ['tablet', 688, 560]]) {
+    const { cam, nodeEls } = runRealms(w, h);
+    assert.equal(nodeEls.length, nodes.length, `${label}: renders all ${nodes.length} graph nodes`);
+    const pts = [];
+    for (const g of nodeEls) {
+      assert.match(g.innerHTML, /^<circle class="pr-hit" r="[\d.]+"><\/circle><circle r="[\d.]+"><\/circle>/, `${label} ${g.dataset.id}: prepends .pr-hit before visual circle`);
+      const hitR = Number(g.firstElementChild.getAttribute('r'));
+      assert.ok(hitR * 2 * cam.k >= 24, `${label} ${g.dataset.id}: hit diameter ${(hitR * 2 * cam.k).toFixed(2)}px < 24px (r=${hitR}, k=${cam.k.toFixed(4)})`);
+      const m = g.getAttribute('transform')?.match(/translate\(([-\d.]+)\s+([-\d.]+)\)/);
+      assert.ok(m, `${label} ${g.dataset.id}: has translate transform`);
+      pts.push([Number(m[1]), Number(m[2]), g.dataset.id]);
+    }
+    let minSvgDist = Infinity;
+    for (let i = 0; i < pts.length; i++) {
+      for (let j = i + 1; j < pts.length; j++) {
+        const d = Math.hypot(pts[i][0] - pts[j][0], pts[i][1] - pts[j][1]);
+        if (d < minSvgDist) minSvgDist = d;
+      }
+    }
+    assert.ok(minSvgDist >= 39.8, `${label}: settled minimum SVG node separation ${minSvgDist.toFixed(2)} < 40`);
+    assert.ok(minSvgDist * cam.k >= 24, `${label}: settled minimum CSS node separation ${(minSvgDist * cam.k).toFixed(2)}px < 24px (k=${cam.k.toFixed(4)})`);
+  }
+
+  // Narrow mobile (343x460 graph box): hit radius is clamped at extreme zoom-out to prevent swallowing distant neighbors.
+  const mobile = runRealms(343, 460);
+  const mobileHitRs = mobile.nodeEls.map((g) => Number(g.firstElementChild.getAttribute('r')));
+  assert.ok(Math.max(...mobileHitRs) <= 22, `mobile: hit radius clamped to <= 22 SVG units (got ${Math.max(...mobileHitRs)})`);
+
+  // ħ-c-G cube vertices: all 8 emit .pr-hit r="22" before visual r="8", >= 24px even at 320px viewport (288px SVG width) with zero overlap.
+  const { cubeHtml } = runRealms(856, 680);
+  const cubeVertices = [...cubeHtml.matchAll(/<g class="pr-cube-v"[^>]*><circle class="pr-hit" cx="([\d.]+)" cy="([\d.]+)" r="([\d.]+)"\/><circle cx="[\d.]+" cy="[\d.]+" r="8"\/>/g)];
+  assert.equal(cubeVertices.length, 8, 'all 8 cube vertices prepend .pr-hit before visual r="8" circle');
+  for (const [, , , rStr] of cubeVertices) {
+    const r = Number(rStr);
+    assert.equal(r, 22, 'cube vertex .pr-hit radius is 22 SVG units');
+    assert.ok(2 * r * (288 / 520) >= 24, `cube vertex diameter at 320px viewport (${(2 * r * 288 / 520).toFixed(2)}px) >= 24px`);
+  }
+  let minCubeDist = Infinity;
+  for (let i = 0; i < cubeVertices.length; i++) {
+    for (let j = i + 1; j < cubeVertices.length; j++) {
+      const d = Math.hypot(Number(cubeVertices[i][1]) - Number(cubeVertices[j][1]), Number(cubeVertices[i][2]) - Number(cubeVertices[j][2]));
+      if (d < minCubeDist) minCubeDist = d;
+    }
+  }
+  assert.ok(minCubeDist > 44, `cube vertex minimum spacing (${minCubeDist.toFixed(1)} SVG units) > 44 (zero overlap)`);
+});
+
+
