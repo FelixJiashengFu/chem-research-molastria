@@ -17,6 +17,7 @@
 
     let activeGraph = null;
     let activeRenderer = null;
+    let resizeObserver = null;
     let listView = null;
     let activeFocus = null;
     let activeFocusGraph = null;
@@ -154,13 +155,34 @@
     // same graph, filters and detail lookup usable on those devices.
     function createRenderer(container, options, select) {
       labelGraphContainer(container);
+      if (container && container.style) {
+        container.style.overflow = "hidden";
+        container.style.minWidth = "0";
+        container.style.maxWidth = "100%";
+      }
+      if (resizeObserver) {
+        resizeObserver.disconnect();
+        resizeObserver = null;
+      }
       try {
         if (root.Sigma) {
-          const renderer = new root.Sigma(activeGraph, container, options);
+          const sigma = new root.Sigma(activeGraph, container, options);
           if (container && typeof container.querySelectorAll === "function") {
             container.querySelectorAll("canvas").forEach(el => el.setAttribute("aria-hidden", "true"));
           }
-          return renderer;
+          const RO = root.ResizeObserver || (typeof ResizeObserver !== "undefined" ? ResizeObserver : null);
+          if (RO && container) {
+            resizeObserver = new RO(() => {
+              if (activeRenderer && activeRenderer !== sigma) return;
+              try {
+                if (typeof sigma.resize === "function") sigma.resize();
+                if (typeof sigma.scheduleRefresh === "function") sigma.scheduleRefresh();
+                else if (typeof sigma.refresh === "function") sigma.refresh();
+              } catch { /* ignore resize after kill */ }
+            });
+            resizeObserver.observe(container);
+          }
+          return sigma;
         }
       } catch (error) {
         if (!/blendFunc|webgl|gl context/i.test(String(error))) throw error;
@@ -217,6 +239,10 @@
     }
 
     function detach() {
+      if (resizeObserver) {
+        resizeObserver.disconnect();
+        resizeObserver = null;
+      }
       listView?.destroy();
       listView = null;
       activeGraph = null;

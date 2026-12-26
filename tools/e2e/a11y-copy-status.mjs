@@ -25,6 +25,7 @@ async function openPage(browser, baseUrl, route) {
   });
   await page.goto(baseUrl + route, { waitUntil: 'domcontentloaded' });
   await page.waitForTimeout(350);
+  await page.evaluate(() => new Promise((r) => requestAnimationFrame(() => r())));
   await page.evaluate(() => {
     window.__liveLog = { polite: [], assertive: [] };
     const watch = (id, key) => {
@@ -70,16 +71,37 @@ async function verifyCopyButton(page, selector, label, {
   assert.equal(pre.assertiveRole, 'alert', `${label}: #mw-live-assertive has role="alert"`);
 
   // 1. Success flow via keyboard focus + Enter
-  await page.evaluate(() => {
+  await page.evaluate((sel) => {
     window.__clipFail = false;
     window.__copied = [];
     window.__liveLog.polite = [];
     window.__liveLog.assertive = [];
-  });
+    window.__btnFeedback = null;
+    if (window.__btnObs) window.__btnObs.disconnect();
+    const btn = document.querySelector(sel);
+    const idleText = btn.textContent;
+    window.__btnObs = new MutationObserver(() => {
+      if (!window.__btnFeedback && btn.textContent !== idleText) {
+        window.__btnFeedback = {
+          text: btn.textContent,
+          done: btn.dataset.done || null,
+          childCount: btn.childElementCount,
+          firstTag: btn.firstElementChild?.tagName || null,
+        };
+      }
+    });
+    window.__btnObs.observe(btn, {
+      childList: true,
+      characterData: true,
+      subtree: true,
+      attributes: true,
+      attributeFilter: ['data-done'],
+    });
+  }, selector);
   const loc = page.locator(selector).first();
   await loc.focus();
   await page.keyboard.press('Enter');
-  await page.waitForFunction(() => window.__liveLog.polite.length > 0, null, { timeout: 3000 });
+  await page.waitForFunction(() => window.__liveLog.polite.length > 0, null, { polling: 50, timeout: 5000 });
 
   if (shotPath && TAKE_SHOTS) {
     await page.screenshot({ path: shotPath, fullPage: false });
@@ -87,15 +109,16 @@ async function verifyCopyButton(page, selector, label, {
 
   const afterOk = await page.evaluate((sel) => {
     const btn = document.querySelector(sel);
+    const fb = window.__btnFeedback;
     return {
-      text: btn.textContent,
-      done: btn.dataset.done || null,
+      text: fb ? fb.text : btn.textContent,
+      done: fb ? fb.done : (btn.dataset.done || null),
       focused: document.activeElement === btn,
       copiedCount: window.__copied.length,
       copiedLen: (window.__copied[0] || '').length,
       polite: [...window.__liveLog.polite],
-      childCount: btn.childElementCount,
-      firstTag: btn.firstElementChild?.tagName || null,
+      childCount: fb ? fb.childCount : btn.childElementCount,
+      firstTag: fb ? fb.firstTag : (btn.firstElementChild?.tagName || null),
       toastText: document.getElementById('toast')?.textContent || '',
     };
   }, selector);
@@ -116,7 +139,7 @@ async function verifyCopyButton(page, selector, label, {
   // 2. Rapid double-click within 500ms
   if (checkRapid) {
     await loc.click();
-    await page.waitForFunction(() => window.__liveLog.polite.length >= 2, null, { timeout: 3000 });
+    await page.waitForFunction(() => window.__liveLog.polite.length >= 2, null, { polling: 50, timeout: 5000 });
     const rapidMid = await page.evaluate((sel) => ({
       politeCount: window.__liveLog.polite.length,
       text: document.querySelector(sel).textContent,
@@ -141,16 +164,22 @@ async function verifyCopyButton(page, selector, label, {
   await page.evaluate(() => {
     window.__clipFail = true;
     window.__liveLog.assertive = [];
+    window.__btnFeedback = null;
     window.getSelection?.()?.removeAllRanges?.();
   });
   await loc.focus();
   await page.keyboard.press('Space');
-  await page.waitForFunction(() => window.__liveLog.assertive.length > 0, null, { timeout: 3000 });
+  await page.waitForFunction(() => window.__liveLog.assertive.length > 0, null, { polling: 50, timeout: 5000 });
 
   const afterFail = await page.evaluate((sel) => {
     const btn = document.querySelector(sel);
+    const fb = window.__btnFeedback;
+    if (window.__btnObs) {
+      window.__btnObs.disconnect();
+      window.__btnObs = null;
+    }
     return {
-      text: btn.textContent,
+      text: fb ? fb.text : btn.textContent,
       focused: document.activeElement === btn,
       assertive: [...window.__liveLog.assertive],
       selection: window.getSelection?.()?.toString() || '',

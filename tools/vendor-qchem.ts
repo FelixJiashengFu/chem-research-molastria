@@ -94,6 +94,66 @@ html = patchOnce(
   "faint contrast token",
 );
 
+// 2b. WCAG 2.2 SC 1.4.10 (Reflow): constrain all canvases to container bounds and avoid inline overflow on resize.
+html = patchOnce(
+  html,
+  "#plot{display:block;border-radius:10px;border:1px solid var(--line);background:#0a0d12;cursor:crosshair;touch-action:none}",
+  "#plot{display:block;width:100%;max-width:100%;height:auto;border-radius:10px;border:1px solid var(--line);background:#0a0d12;cursor:crosshair;touch-action:none}",
+  "#plot responsive canvas CSS",
+);
+html = patchOnce(
+  html,
+  "#levels,#mol3d{display:block;width:100%;border-radius:10px;border:1px solid var(--line);background:#0a0d12}",
+  "#levels,#mol3d{display:block;width:100%;max-width:100%;height:auto;border-radius:10px;border:1px solid var(--line);background:#0a0d12}",
+  "#levels/#mol3d responsive canvas CSS",
+);
+html = patchOnce(
+  html,
+  "#conv{display:block;width:100%;border-radius:10px;border:1px solid var(--line);background:#0a0d12}",
+  "#conv{display:block;width:100%;max-width:100%;height:auto;border-radius:10px;border:1px solid var(--line);background:#0a0d12}",
+  "#conv responsive canvas CSS",
+);
+html = patchOnce(
+  html,
+  "canvas.chart{display:block;width:100%;border-radius:10px;border:1px solid var(--line);background:#0a0d12}",
+  "canvas.chart{display:block;width:100%;max-width:100%;height:auto;border-radius:10px;border:1px solid var(--line);background:#0a0d12}",
+  "canvas.chart responsive canvas CSS",
+);
+html = patchOnce(
+  html,
+  `function fitCanvas(cv, w, h) {
+  const dpr = window.devicePixelRatio || 1;
+  w = Math.max(60, w || 0); h = Math.max(60, h || 0);   // 隐藏的分页里 clientWidth 为 0
+  cv.style.width = w + 'px'; cv.style.height = h + 'px';
+  cv.width = Math.round(w * dpr); cv.height = Math.round(h * dpr);
+  const ctx = cv.getContext('2d');
+  ctx.setTransform(dpr, 0, 0, dpr, 0, 0);
+  return ctx;
+}`,
+  `function fitCanvas(cv, w, h) {
+  const dpr = window.devicePixelRatio || 1;
+  const parentW = cv.parentElement ? cv.parentElement.clientWidth : 0;
+  if (parentW > 0) w = Math.min(w || parentW, parentW);
+  w = Math.max(60, w || 0); h = Math.max(60, h || 0);   // 隐藏的分页里 clientWidth 为 0
+  cv.style.width = '100%'; cv.style.maxWidth = w + 'px'; cv.style.height = 'auto';
+  cv.width = Math.round(w * dpr); cv.height = Math.round(h * dpr);
+  const ctx = cv.getContext('2d');
+  ctx.setTransform(dpr, 0, 0, dpr, 0, 0);
+  return ctx;
+}`,
+  "fitCanvas responsive sizing",
+);
+html = patchOnce(
+  html,
+  `    if ($('view-es').classList.contains('on')) {
+      if (S.res) { drawConv(S.res.history, S.res); drawLevels(); redrawPlane(); draw3D(g3); renderPost(); } else { drawConv([], null); drawLevels(); }
+    }`,
+  `    if ($('view-es').classList.contains('on')) {
+      if (S.res) { drawConv(S.res.history, S.res); drawLevels(); redrawPlane(); draw3D(g3); renderPost(); } else { drawConv([], null); drawLevels(); drawPlotPlaceholder(); }
+    }`,
+  "resize handler #plot placeholder redraw",
+);
+
 // 3. CSS for keyboard-focusable MO row buttons and single-pointer 3D rotation toolbars.
 const A11Y_CSS = `#moTable tr{cursor:pointer}
 label.ck input[type="checkbox"]{width:24px;height:24px;flex:none;margin:0}
@@ -837,6 +897,8 @@ const REQUIRED_MARKERS = [
   'window.MolAstriaWidgets?.motionControl',
   'redrawModeStatic()',
   "--faint:#8592a6;",
+  "#plot{display:block;width:100%;max-width:100%;height:auto;",
+  "cv.style.width = '100%'; cv.style.maxWidth = w + 'px'; cv.style.height = 'auto';",
 ];
 for (const marker of REQUIRED_MARKERS) {
   if (!html.includes(marker)) {
