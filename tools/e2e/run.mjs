@@ -2483,9 +2483,38 @@ check('agent: the Agent section shows chemdb-agent 0.4.0 as implemented, the int
   assert.match(await text(p, '#code-content'), /chemdb_agent\.server/);
   await p.click('#am-example');
   await p.waitForSelector('#am-result:not([hidden])');
-  assert.equal(await p.locator('#am-records li').count(), 8);
+  assert.equal(await p.locator('table#am-records thead th[scope="col"]').count(), 3);
+  assert.ok((await text(p, 'table#am-records caption.sr-only')).trim().length > 0);
+  assert.equal(await p.locator('#am-records tbody tr').count(), 8);
+  const cellMeta = await p.evaluate(() => {
+    const cells = [...document.querySelectorAll('#am-records tbody th, #am-records tbody td')];
+    return {
+      count: cells.length,
+      allLabeled: cells.every((c) => Boolean(c.getAttribute('data-label')?.trim())),
+      rowHeaders: document.querySelectorAll('#am-records tbody th[scope="row"]').length,
+    };
+  });
+  assert.equal(cellMeta.count, 24);
+  assert.equal(cellMeta.rowHeaders, 8);
+  assert.equal(cellMeta.allLabeled, true);
+  const origViewport = p.viewportSize();
+  await p.setViewportSize({ width: 320, height: 800 });
+  const narrow = await p.evaluate(() => {
+    const thead = document.querySelector('table#am-records thead');
+    const firstTd = document.querySelector('table#am-records tbody td');
+    return {
+      theadDisplay: thead ? getComputedStyle(thead).display : null,
+      beforeContent: firstTd ? getComputedStyle(firstTd, '::before').content : null,
+      overflow: document.documentElement.scrollWidth > document.documentElement.clientWidth,
+    };
+  });
+  assert.notEqual(narrow.theadDisplay, 'none');
+  assert.ok(narrow.beforeContent && narrow.beforeContent !== 'none' && narrow.beforeContent !== '""');
+  assert.equal(narrow.overflow, false);
+  if (origViewport) await p.setViewportSize(origViewport);
   await p.check('#am-flagged');
-  assert.equal(await p.locator('#am-records li').count(), 2);
+  assert.equal(await p.locator('#am-records tbody tr').count(), 2);
+  assert.equal(await p.locator('#am-records tbody .am-flag').count(), 2);
   await p.click('#am-clear');
   assert.ok(await p.isHidden('#am-result'));
   const sample = Buffer.from('synthetic data for local verification');
