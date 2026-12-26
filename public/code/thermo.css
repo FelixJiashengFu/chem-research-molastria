@@ -26,12 +26,12 @@
 .th-terms,.th-modes{margin-top:10px;font-size:13px;color:var(--ink-2)}
 .th-terms summary,.th-modes summary{cursor:pointer;font-weight:500}
 .th-actions{display:flex;flex-wrap:wrap;align-items:center;gap:8px 10px;margin-top:12px}
-.th-actions button{display:inline-flex;align-items:center;min-height:34px;padding:4px 12px;border:1px solid var(--line-strong);border-radius:8px;background:var(--surface);color:var(--ink);font:500 13px var(--font-sans);cursor:pointer}
+.th-actions button{display:inline-flex;align-items:center;min-height:34px;padding:4px 12px;border:1px solid var(--control-border);border-radius:8px;background:var(--surface);color:var(--ink);font:500 13px var(--font-sans);cursor:pointer}
 .th-actions button:hover{border-color:var(--accent)}
 .th-controls input[data-k=sp]{width:12em;max-width:100%}
 .th-controls input[aria-invalid=true]{border-color:var(--danger)}
 .th-actions button:disabled{opacity:.6;cursor:not-allowed}
 .th-msg{font-size:12.5px;color:var(--ok)}
 .th-note{margin:12px 0 0;font-size:12px;line-height:1.7;color:var(--muted)}
-.th-note a{color:var(--accent);white-space:nowrap}
+.th-note a{color:var(--accent-text);white-space:nowrap}
 @media (max-width:560px){.th-box{padding:14px 12px}.th-controls{gap:8px 12px}.th-table{font-size:12px}.th-table th,.th-table td{padding:5px 4px}.th-table thead th{font-size:11.5px;white-space:normal}.th-table tbody th small{display:none}}

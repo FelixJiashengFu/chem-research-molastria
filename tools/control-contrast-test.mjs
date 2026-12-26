@@ -208,6 +208,10 @@ test('migrated outline button and active tab selectors use --control-border and 
     ['code/code.css', '.cd-tabs button'],
     ['code/code.css', '.cd-samples button'],
     ['code/code.css', '.cd-progs button'],
+    ['code/code.css', '.ir-actions button,.ir-file'],
+    ['code/code.css', '.qc-recipe'],
+    ['code/code.css', '.ph-preset'],
+    ['code/thermo.css', '.th-actions button'],
     ['fundamental-science/fundamental.css', '.fs-tab[aria-selected=true]'],
     ['open-chem-index/index.css', '#oci button'],
     ['models/models.css', '.md-tabs button'],
@@ -910,5 +914,40 @@ test('migrated chip/toggle hover, pressed, and variant states meet WCAG 2.2 SC 1
       /border-color\s*:\s*var\(--accent\)/.test(fsPressedJoined) &&
       /color\s*:\s*var\(--accent-ink\)/.test(fsPressedJoined),
     `public/fundamental-science/fundamental.css ".fs-chip[aria-pressed=true]" should preserve --accent fill/border and --accent-ink text, got: ${fsPressedJoined}`
+  );
+});
+
+test('thermo.css .th-note a uses --accent-text and --accent-text meets >= 4.5:1 on --paper and --surface in both themes', () => {
+  const { light, dark, mediaDark } = extractThemeTokens();
+
+  assert.equal(
+    mediaDark['--accent-text'],
+    dark['--accent-text'],
+    'prefers-color-scheme:dark --accent-text should match :root[data-theme=dark]'
+  );
+
+  for (const [themeName, tokens] of [['light', light], ['dark', dark]]) {
+    const accentText = tokens['--accent-text'];
+    assert.ok(accentText, `Missing --accent-text in ${themeName} theme`);
+    for (const surfaceToken of ['--paper', '--surface']) {
+      const ratio = contrastRatio(accentText, tokens[surfaceToken]);
+      assert.ok(
+        ratio >= 4.5,
+        `${themeName} --accent-text (${accentText}) vs ${surfaceToken} (${tokens[surfaceToken]}) is ${ratio.toFixed(2)}:1, expected >= 4.50:1`
+      );
+    }
+  }
+
+  const thermoCss = readPub('code/thermo.css');
+  const noteLinkBodies = findRuleBodies(thermoCss, '.th-note a');
+  assert.ok(noteLinkBodies.length > 0, 'Selector ".th-note a" not found in public/code/thermo.css');
+  const joined = noteLinkBodies.join(';');
+  assert.ok(
+    /color\s*:\s*var\(--accent-text\)/.test(joined),
+    `public/code/thermo.css ".th-note a" should use color:var(--accent-text), got: ${joined}`
+  );
+  assert.ok(
+    !/color\s*:\s*var\(--accent\)/.test(joined),
+    `public/code/thermo.css ".th-note a" must not use low-contrast var(--accent), got: ${joined}`
   );
 });
