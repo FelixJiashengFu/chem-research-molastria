@@ -172,7 +172,7 @@ test('focus ring (--gold) meets >= 3.0:1 non-text contrast in light and dark the
 });
 
 test('migrated outline button and active tab selectors use --control-border and --accent tokens', () => {
-  const forbiddenRe = /border(?:-color)?\s*:[^;]*(?:var\(--line\)|var\(--line-strong\)|var\(--glass-rim\)|var\(--st-frame\)|var\(--t-[0-9a-f]+\))/i;
+  const forbiddenRe = /border(?:-color)?\s*:[^;]*(?:var\(--line\)|var\(--line-strong\)|var\(--glass-rim\)|var\(--st-frame\)|var\(--t-[0-9a-f]+\)|\btransparent\b)/i;
 
   const outlineChecks = [
     ['shared-nav.css', '.cr-icon-btn,.cr-ai-btn'],
@@ -216,6 +216,15 @@ test('migrated outline button and active tab selectors use --control-border and 
     ['viewer/mol3d.css', '.sk-open'],
     ['viewer/mol3d.css', '.sk-actions button'],
     ['chat/chat.css', '.ch-starter-chip'],
+    ['fundamental-science/fundamental.css', '.fs-chip'],
+    ['journals/journals.css', '.jr-toggle'],
+    ['scimodels/scimodels.css', '.sm-toggle'],
+    ['hub/styles.css', '.chip'],
+    ['programming/pl.css', '.pl-chip'],
+    ['programming/pl.css', '.pl-filter button'],
+    ['spectra/spectra.css', '.sp-chip'],
+    ['toronto/to.css', '.to-chip'],
+    ['dft/dft.css', '.dft-chip'],
   ];
 
   for (const [relPath, selector] of outlineChecks) {
@@ -296,6 +305,8 @@ test('existing 3px --gold :focus-visible indicators remain intact across core st
     'chat/chat.css',
     'code/code.css',
     'fundamental-science/fundamental.css',
+    'journals/journals.css',
+    'scimodels/scimodels.css',
   ];
 
   for (const relPath of focusFiles) {
@@ -823,5 +834,81 @@ test('DeePMD #dp-chair buttons and canvasControls toolbar meet >= 3.0:1 border c
     dpCss,
     /#dp-chair \.mw-canvas-btn:focus-visible\s*\{\s*outline\s*:\s*3px\s+solid\s+var\(--dp-gold\)/,
     'Expected 3px solid var(--dp-gold) .mw-canvas-btn:focus-visible rule in public/md/md-deepmd.css'
+  );
+});
+
+test('migrated chip/toggle hover, pressed, and variant states meet WCAG 2.2 SC 1.4.11 contrast in light and dark themes', () => {
+  const { light, dark } = extractThemeTokens();
+  const forbiddenBorderRe = /border(?:-color)?\s*:[^;]*(?:var\(--line\)|var\(--line-strong\)|\btransparent\b|color-mix\()/i;
+
+  // --control-border vs --accent-soft (Hub .chip fill) must meet >= 3.0:1 in both themes
+  for (const [themeName, tokens] of [['light', light], ['dark', dark]]) {
+    const ratio = contrastRatio(tokens['--control-border'], tokens['--accent-soft']);
+    assert.ok(
+      ratio >= 3.0,
+      `${themeName} --control-border (${tokens['--control-border']}) vs --accent-soft (${tokens['--accent-soft']}) is ${ratio.toFixed(2)}:1, expected >= 3.00:1`
+    );
+  }
+
+  // Hub .chip:hover must use --accent-text and meet >= 3.0:1 against --surface and --accent-soft
+  const hubCss = readPub('hub/styles.css');
+  const chipHoverBodies = findRuleBodies(hubCss, '.chip:hover');
+  assert.ok(chipHoverBodies.length > 0, 'Selector ".chip:hover" not found in public/hub/styles.css');
+  const chipHoverJoined = chipHoverBodies.join(';');
+  assert.ok(
+    /border-color\s*:\s*var\(--accent-text\)/.test(chipHoverJoined),
+    `public/hub/styles.css ".chip:hover" should use var(--accent-text) border-color, got: ${chipHoverJoined}`
+  );
+  assert.ok(
+    !forbiddenBorderRe.test(chipHoverJoined),
+    `public/hub/styles.css ".chip:hover" uses low-contrast border token: ${chipHoverJoined}`
+  );
+  for (const [themeName, tokens] of [['light', light], ['dark', dark]]) {
+    for (const bgToken of ['--surface', '--accent-soft']) {
+      const ratio = contrastRatio(tokens['--accent-text'], tokens[bgToken]);
+      assert.ok(
+        ratio >= 3.0,
+        `${themeName} .chip:hover --accent-text (${tokens['--accent-text']}) vs ${bgToken} (${tokens[bgToken]}) is ${ratio.toFixed(2)}:1, expected >= 3.00:1`
+      );
+    }
+  }
+
+  // DFT .dft-chip.is-new must use var(--gold) border and meet >= 3.0:1 against --surface, --paper, and its tinted fill
+  const dftCss = readPub('dft/dft.css');
+  const dftNewBodies = findRuleBodies(dftCss, '.dft-chip.is-new');
+  assert.ok(dftNewBodies.length > 0, 'Selector ".dft-chip.is-new" not found in public/dft/dft.css');
+  const dftNewJoined = dftNewBodies.join(';');
+  assert.ok(
+    /border-color\s*:\s*var\(--gold\)/.test(dftNewJoined),
+    `public/dft/dft.css ".dft-chip.is-new" should use var(--gold) border-color, got: ${dftNewJoined}`
+  );
+  assert.ok(
+    !forbiddenBorderRe.test(dftNewJoined),
+    `public/dft/dft.css ".dft-chip.is-new" uses low-contrast border token: ${dftNewJoined}`
+  );
+  for (const [themeName, tokens] of [['light', light], ['dark', dark]]) {
+    const goldRgb = parseColor(tokens['--gold']);
+    const paperRgb = parseColor(tokens['--paper']);
+    const surfaceRgb = parseColor(tokens['--surface']);
+    const isNewBg = compositeOver({ ...goldRgb, a: 0.1 }, paperRgb);
+    for (const [bgName, bgRgb] of [['--surface', surfaceRgb], ['--paper', paperRgb], ['is-new fill', isNewBg]]) {
+      const ratio = contrastRatioRgb(goldRgb, bgRgb);
+      assert.ok(
+        ratio >= 3.0,
+        `${themeName} .dft-chip.is-new --gold (${tokens['--gold']}) vs ${bgName} is ${ratio.toFixed(2)}:1, expected >= 3.00:1`
+      );
+    }
+  }
+
+  // Fundamental Science .fs-chip[aria-pressed=true] must keep --accent fill and --accent-ink text
+  const fsCss = readPub('fundamental-science/fundamental.css');
+  const fsPressedBodies = findRuleBodies(fsCss, '.fs-chip[aria-pressed=true]');
+  assert.ok(fsPressedBodies.length > 0, 'Selector ".fs-chip[aria-pressed=true]" not found in public/fundamental-science/fundamental.css');
+  const fsPressedJoined = fsPressedBodies.join(';');
+  assert.ok(
+    /background\s*:\s*var\(--accent\)/.test(fsPressedJoined) &&
+      /border-color\s*:\s*var\(--accent\)/.test(fsPressedJoined) &&
+      /color\s*:\s*var\(--accent-ink\)/.test(fsPressedJoined),
+    `public/fundamental-science/fundamental.css ".fs-chip[aria-pressed=true]" should preserve --accent fill/border and --accent-ink text, got: ${fsPressedJoined}`
   );
 });

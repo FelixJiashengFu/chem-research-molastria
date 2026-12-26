@@ -57,7 +57,7 @@
 .to-src:hover{color:var(--accent-text)}
 .to-co{display:flex;flex-wrap:wrap;align-items:center;gap:6px;margin:0 0 12px}
 .to-co>span{font-size:11.5px;font-weight:700;letter-spacing:.6px;color:var(--muted);margin-right:4px}
-.to-chip{font-size:12.5px;padding:3px 10px;border:1px solid var(--line-strong);border-radius:99px;text-decoration:none;color:var(--ink);background:var(--surface-2)}
+.to-chip{font-size:12.5px;padding:3px 10px;border:1px solid var(--control-border);border-radius:99px;text-decoration:none;color:var(--ink);background:var(--surface-2)}
 .to-chip:hover{border-color:var(--accent);color:var(--accent-text)}
 .to-links{display:flex;flex-wrap:wrap;gap:8px;margin:0}
 .to-links .button{min-height:36px;font-size:13px}
