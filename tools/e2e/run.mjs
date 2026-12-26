@@ -35,14 +35,14 @@ const V = (standIn, real) => (REAL ? real : standIn);
 
 // ── browser helpers ─────────────────────────────────────────────────────
 let browser;
-async function open({ init, initArg, ...options } = {}) {
+async function open({ init, initArg, openalex429 = false, ...options } = {}) {
   const ctx = await browser.newContext({ viewport: { width: 1280, height: 900 }, colorScheme: 'light', ...options });
   await ctx.route('**/pay/config.js', async (route) => {
     const res = await route.fetch();
     await route.fulfill({ response: res, body: (await res.text()).replace(/accountApi: '[^']*'/, `accountApi: '${API}'`) });
   });
   // 联网搜索 (websearch/web.js) asks these from the browser: answer with small fakes so checks stay offline and free.
-  await ctx.route(/^https:\/\/(api\.openalex\.org|api\.crossref\.org|(en|zh)\.wikipedia\.org\/w\/api\.php|pubchem\.ncbi\.nlm\.nih\.gov\/rest|api\.github\.com\/search|openlibrary\.org\/api\/books)/, (route) => route.fulfill(fakeWeb(route.request().url())));
+  await ctx.route(/^https:\/\/(api\.openalex\.org|api\.crossref\.org|(en|zh)\.wikipedia\.org\/w\/api\.php|pubchem\.ncbi\.nlm\.nih\.gov\/rest|api\.github\.com\/search|openlibrary\.org\/api\/books)/, (route) => route.fulfill(fakeWeb(route.request().url(), openalex429)));
   await ctx.route(/^https:\/\/unpkg\.com\//, (route) => route.abort()); // the stand-in host of viewer/cdn-load.js: a check decides by itself what the first one answers
   if (init) await ctx.addInitScript(init, initArg);
   const page = await ctx.newPage();
@@ -52,12 +52,12 @@ async function open({ init, initArg, ...options } = {}) {
   return page;
 }
 /** Fake answers for the web search sources; ?fail=… in the page's query is not visible here, so failures are set per test. */
-const webFakes = { openalex429: false, calls: [] };
-function fakeWeb(url) {
+const webFakes = { calls: [] };
+function fakeWeb(url, openalex429) {
   webFakes.calls.push(url);
   const json = (body, status = 200) => ({ status, contentType: 'application/json', headers: { 'Access-Control-Allow-Origin': '*' }, body: JSON.stringify(body) });
   const q = decodeURIComponent((url.match(/(?:search|query|srsearch|gsrsearch|q)=([^&]*)/) || [])[1] || '').replace(/\+/g, ' ');
-  if (url.includes('openalex')) return webFakes.openalex429 ? json({ error: 'Rate limit exceeded' }, 429) : json({ results: [{ id: 'https://openalex.org/W1', doi: 'https://doi.org/10.9999/fake.1', display_name: `A review of ${q}`, publication_year: 2024, cited_by_count: 321, primary_location: { source: { display_name: 'Fake Journal of Chemistry' } } }] });
+  if (url.includes('openalex')) return openalex429 ? json({ error: 'Rate limit exceeded' }, 429) : json({ results: [{ id: 'https://openalex.org/W1', doi: 'https://doi.org/10.9999/fake.1', display_name: `A review of ${q}`, publication_year: 2024, cited_by_count: 321, primary_location: { source: { display_name: 'Fake Journal of Chemistry' } } }] });
   if (url.includes('crossref')) return json({ message: { items: [{ DOI: '10.9999/cross.1', title: [`${q} in practice`], 'container-title': ['Crossref Letters'], issued: { 'date-parts': [[2023]] }, 'is-referenced-by-count': 12 }] } });
   if (url.includes('zh.wikipedia')) return json({ query: { pages: [{ title: '乙酰水杨酸', index: 1, extract: '乙酰水杨酸，俗称阿司匹林，是一种药物。', langlinks: [{ lang: 'en', title: 'Aspirin' }] }] } });
   if (url.includes('wikipedia')) return json({ query: { pages: [{ title: q.replace(/^./, (c) => c.toUpperCase()), index: 1, extract: `${q} is a fake article.` }] } });
@@ -880,7 +880,7 @@ check('search: Chinese finds English entries, and few results offer a next step'
 });
 
 check('web search: best web matches sit above the catalogue, Chinese is bridged, OpenAlex out falls back to Crossref, can be turned off', async () => {
-  webFakes.openalex429 = false; webFakes.calls.length = 0;
+  webFakes.calls.length = 0;
   const p = await open();
   await go(p, '/index.html');
   await p.fill('#intro-q', 'pyscf');
@@ -897,15 +897,16 @@ check('web search: best web matches sit above the catalogue, Chinese is bridged,
   // 阿司匹林: not in the glossary, so the Chinese wiki gives the English name, then PubChem finds the compound.
   await p.fill('#search', '阿司匹林');
   await p.press('#search', 'Enter');
-  await p.waitForFunction(() => [...document.querySelectorAll('#web-results .wr-title')].some((a) => a.textContent.includes('Aspirin')), null, { timeout: 8000 });
+  await p.waitForFunction(() => [...document.querySelectorAll('#web-results .wr-title')].some((a) => a.textContent.includes('Aspirin')), null, { polling: 50, timeout: 8000 });
   assert.ok(webFakes.calls.some((u) => /pubchem.*aspirin/i.test(u)), 'PubChem asked with the English name');
   assert.ok(await p.$$eval('#web-results .wr-title', (a) => a.some((x) => x.textContent.includes('乙酰水杨酸'))), 'the Chinese wiki article');
-  // Typing waits: three quick keys make one search, not three.
+  // Wait for this query, not a stale status line from the preceding search.
   const before = webFakes.calls.length;
   await p.fill('#search', '');
   await p.type('#search', 'orca', { delay: 60 });
-  await p.waitForFunction(() => document.querySelector('#web-results .wr-status')?.textContent || ''.includes('共'), null, { timeout: 8000 });
-  assert.ok(webFakes.calls.slice(before).filter((u) => u.includes('openalex')).length <= 1, 'one OpenAlex request for one word');
+  await p.waitForFunction(() => [...document.querySelectorAll('#web-results .wr-title')].some(a => /orca/i.test(a.textContent)) &&
+    document.querySelector('#web-results .wr-status')?.textContent.includes('共'), null, { polling: 50, timeout: 8000 });
+  assert.equal(webFakes.calls.slice(before).filter((u) => u.includes('openalex')).length, 1, 'one OpenAlex request for one word');
   // Off: nothing is sent, and the choice is kept.
   await p.uncheck('#web-results .wr-toggle input');
   const off = webFakes.calls.length;
@@ -918,11 +919,10 @@ check('web search: best web matches sit above the catalogue, Chinese is bridged,
   await p.check('#web-results .wr-toggle input');
   await finish(p);
   // OpenAlex's free daily budget used up: papers come from Crossref.
-  webFakes.openalex429 = true;
-  const q = await open();
+  // Keep the 429 local to this page, even if a timeout interrupts the assertion.
+  const q = await open({ openalex429: true });
   await go(q, '/index.html?q=electrolyte');
-  await q.waitForFunction(() => [...document.querySelectorAll('#web-results .wr-src')].some((s) => s.textContent === 'Crossref'), null, { timeout: 8000 });
-  webFakes.openalex429 = false;
+  await q.waitForFunction(() => [...document.querySelectorAll('#web-results .wr-src')].some((s) => s.textContent === 'Crossref'), null, { polling: 50, timeout: 8000 });
   await q.setViewportSize({ width: 390, height: 800 });
   assert.ok(await q.evaluate(() => document.documentElement.scrollWidth <= innerWidth + 1), 'no sideways scroll on a phone');
   await finish(q);
@@ -934,7 +934,7 @@ check('web search for Pro: general web results come through the account service;
   await signIn(p, 'pro@example.com');
   await go(p, '/index.html?q=pyscf');
   // Plenty of catalogue hits: the web list starts folded at three, so open it before looking for the web page.
-  await p.waitForFunction(() => /共 4 条/.test(document.querySelector('#web-results .wr-status')?.textContent || ''), null, { timeout: 8000 });
+  await p.waitForFunction(() => /共 4 条/.test(document.querySelector('#web-results .wr-status')?.textContent || ''), null, { polling: 50, timeout: 8000 });
   if (await p.isVisible('#web-results .wr-more')) await p.click('#web-results .wr-more');
   assert.ok(await p.$$eval('#web-results .wr-src', (s) => s.some((x) => x.textContent === 'Brave')), 'a Brave web result');
   assert.match(await text(p, '#web-results .wr-note'), /你是 Pro 支持者/);
@@ -947,7 +947,7 @@ check('web search for Pro: general web results come through the account service;
   await f.waitForFunction(() => {
     const line = document.querySelector('#web-results .wr-status')?.textContent;
     return line?.includes('共 3 条') && !line.includes('正在联网搜索');
-  }, null, { timeout: 8000 });
+  }, null, { polling: 50, timeout: 8000 });
   assert.ok(!(await f.$$eval('#web-results .wr-src', (s) => s.some((x) => x.textContent === 'Brave'))), 'no web results for a free account');
   assert.equal(await f.getAttribute('#web-results .wr-pro a', 'href'), 'pro/index.html');
   await finish(f);
@@ -11966,29 +11966,27 @@ check('demos by touch: a swipe that starts on a slider or a figure turns the pag
   // a molecule that turns, and a picture one can tap
   for (const [path, sel, tap] of [['/group-theory/index.html#c-pointgroups', 'canvas.gt-drag'], ['/chem-ml/index.html#c-gp', 'canvas.cml-click', true]]) {
     await p.goto(SITE + path, { waitUntil: 'load' }); await p.waitForSelector('.chm-demo'); await startDemos(p); await p.waitForSelector(sel);
-    // GP redraws when the header changes on scroll. The observable edit is an
-    // added/removed point and its live message, not a difference in rasterized labels.
-    // For a free rotation the pixels themselves are the observable state.
-    const ink = () => p.locator(sel).first().evaluate((canvas, isPointEditor) => {
-      const values = canvas.closest('.chm-demo').querySelector('.fs-readout').innerText;
-      if (isPointEditor) return [values, canvas._mwCanvasCtl.statusEl.textContent];
-      const pixels = canvas.getContext('2d').getImageData(0, 0, canvas.width, canvas.height).data;
-      let hash = 0;
-      for (const byte of pixels) hash = (hash * 31 + byte) | 0;
-      return [values, hash];
-    }, !!tap);
-    await bringTo(p, sel, 200); const a = await ink(), y1 = await y();
-    if (tap) assert.match(a[0], /数据点\s+18\b/);
+    // Scrolling can redraw a canvas and change antialiasing. Compare the
+    // underlying view (yaw/pitch or cursor/point count) and the visible readout.
+    const canvas = p.locator(sel).first();
+    const figure = () => canvas.evaluate(el => ({
+      values: el.closest('.chm-demo').querySelector('.fs-readout').innerText,
+      view: el._mwCanvasCtl.getStatus(),
+      message: el._mwCanvasCtl.statusEl.textContent,
+    }));
+    await bringTo(p, sel, 200); const a = await figure(), y1 = await y();
+    if (tap) assert.match(a.values, /数据点\s+18\b/);
+    else assert.match(a.view, /方位 \d+°，俯仰 -?\d+°/);
     await swipe(...await spot(sel, 0.6, 0.6), 3, -170);
     assert.ok(await y() - y1 > 100, `${path}: the page moved ${await y() - y1} px`);
-    assert.deepEqual(await ink(), a, `${path}: scrolling must not edit the figure`);
+    assert.deepEqual(await figure(), a, `${path}: scrolling must not edit the figure`);
     await bringTo(p, sel, 200);
     if (tap) await p.touchscreen.tap(...await spot(sel, 0.6, 0.6)); else await swipe(...await spot(sel, 0.3, 0.5), 120, 2);
     if (tap) {
       await p.waitForFunction(s => /数据点\s+(17|19)\b/.test(document.querySelector(s).closest('.chm-demo').querySelector('.fs-readout').innerText), sel);
-      assert.match((await ink())[1], /已(添加|删除)数据点/);
+      assert.match((await figure()).message, /已(添加|删除)数据点/);
     } else {
-      assert.notEqual((await ink())[1], a[1], `${path}: dragging sideways rotates the molecule`);
+      assert.notEqual((await figure()).view, a.view, `${path}: dragging sideways rotates the molecule`);
     }
     assert.deepEqual(p.errors, [], path);
   }

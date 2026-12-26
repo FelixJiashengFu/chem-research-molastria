@@ -664,11 +664,12 @@
       }
     }
 
+    const readStatus = () => typeof cur.getStatus === 'function' ? cur.getStatus() : null;
     const runAction = (fn, e) => {
       if (typeof fn !== 'function') return;
       const res = fn(e, ctl);
       if (typeof res === 'string' || Array.isArray(res)) announce(res);
-      else if (typeof cur.getStatus === 'function') announce(cur.getStatus());
+      else announce(readStatus());
     };
 
     const buildDefaultRows = (o) => {
@@ -769,7 +770,7 @@
           e.preventDefault();
           e.stopPropagation();
           if (typeof handled === 'string' || Array.isArray(handled)) announce(handled);
-          else if (typeof cur.getStatus === 'function') announce(cur.getStatus());
+          else announce(readStatus());
           return;
         }
       }
@@ -799,6 +800,8 @@
       statusEl,
       motion: motionCtl,
       announce,
+      // Read the current view without sending a second live-region announcement.
+      getStatus: () => pickLabel(readStatus(), statusEl.textContent),
       getButton: (id) => buttonsById.get(id) || null,
       setPressed(activeId) {
         for (const [id, btn] of buttonsById.entries()) {
