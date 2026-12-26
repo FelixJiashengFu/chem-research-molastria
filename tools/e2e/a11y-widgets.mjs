@@ -207,12 +207,13 @@ async function main() {
       }
     }
 
-    // 3. Verify .po-drop and scrollable outputs on /paper/.
+    // 3. The three file inputs are built lazily in Write. A new profile starts on Audit.
     {
-      const { ctx, page, errors } = await openPage(browser, baseUrl, '/paper/');
+      const { ctx, page, errors } = await openPage(browser, baseUrl, '/paper/#write');
       try {
+        await page.locator('#po-p-write .po-drop').first().waitFor({ state: 'visible' });
         const dropInfo = await page.evaluate(() => {
-          const drops = [...document.querySelectorAll('.po-drop')];
+          const drops = [...document.querySelectorAll('#po-p-write .po-drop')];
           return drops.map((el) => ({
             tag: el.tagName,
             type: el.getAttribute('type'),
@@ -232,18 +233,18 @@ async function main() {
           assert.ok(d.text.length > 0, '.po-drop must have visible text');
         }
 
-        await checkFileChooser(page, '.po-drop');
+        await checkFileChooser(page, '#po-p-write .po-drop');
 
         // Drag-and-drop loads a text file into the first textarea on /paper/.
         await page.evaluate(() => {
-          const drop = document.querySelector('.po-drop');
+          const drop = document.querySelector('#po-p-write .po-drop');
           const dt = new DataTransfer();
           dt.items.add(new File(['Sample research idea for drag-and-drop test.'], 'idea.txt', { type: 'text/plain' }));
           drop.dispatchEvent(new DragEvent('dragover', { bubbles: true, cancelable: true, dataTransfer: dt }));
           drop.dispatchEvent(new DragEvent('drop', { bubbles: true, cancelable: true, dataTransfer: dt }));
         });
-        await page.waitForFunction(() => document.querySelector('textarea')?.value.includes('Sample research idea'));
-        const ideaVal = await page.locator('textarea').first().inputValue();
+        await page.waitForFunction(() => document.querySelector('#po-p-write textarea')?.value.includes('Sample research idea'));
+        const ideaVal = await page.locator('#po-p-write textarea').first().inputValue();
         assert.ok(ideaVal.includes('Sample research idea'), 'drag-and-drop populates paper textarea');
 
         // Verify scrollableOutput helper on /paper/ renders focusable region with gold outline and arrow scrolling.
@@ -280,6 +281,8 @@ async function main() {
         await page.keyboard.press('Tab');
         assert.equal(await page.evaluate(()=>document.activeElement?.id), 'test-po-pre');
         assert.ok(await page.locator('#test-po-pre').evaluate(el => getComputedStyle(el).outlineStyle !== 'none'));
+        // Tab can itself scroll an ancestor. Wait for the focused scroller to be painted.
+        await page.evaluate(() => new Promise(resolve => requestAnimationFrame(() => requestAnimationFrame(resolve))));
         await page.keyboard.press('ArrowDown');
         await page.keyboard.press('PageDown');
         await page.waitForFunction(before => document.querySelector('#test-po-pre').scrollTop > before, 0, { timeout: 3000 });
@@ -425,6 +428,9 @@ async function main() {
     {
       const { ctx, page, errors } = await openPage(browser, baseUrl, '/');
       try {
+        // The home page previews six records. Expand to the first full catalogue page.
+        await page.locator('#more').click();
+        await page.locator('#results .row-main h3', { hasText: /^Quantum ESPRESSO\s*$/ }).waitFor();
         const zhCheck = await page.evaluate(() => {
           const rows = [...document.querySelectorAll('#results .result-row')].map((row) => ({
             title: row.querySelector('.row-main h3')?.textContent.trim() || '',
@@ -614,6 +620,11 @@ async function main() {
       const { ctx, page, errors } = await openPage(browser, baseUrl, '/');
       try {
         const assertSlashBlockedInModal = async (selector, label) => {
+          // A previous successful search can still be scrolling towards the catalogue.
+          await page.evaluate(async () => {
+            await new Promise(resolve => requestAnimationFrame(() => requestAnimationFrame(resolve)));
+            window.scrollTo({ top: 0, behavior: 'instant' });
+          });
           const state = await page.evaluate((sel) => {
             const modal = document.querySelector(sel);
             return {
@@ -642,7 +653,7 @@ async function main() {
         const assertSlashFocusesSearchAfterClose = async (label) => {
           await page.evaluate(() => {
             if (document.activeElement && document.activeElement !== document.body) document.activeElement.blur();
-            window.scrollTo(0, 0);
+            window.scrollTo({ top: 0, behavior: 'instant' });
           });
           await page.keyboard.press('/');
           await page.waitForTimeout(40);
@@ -653,7 +664,7 @@ async function main() {
           assert.equal(activeId, 'search', `${label}: pressing Ctrl+/ after closing modal must focus #search`);
           await page.evaluate(() => {
             document.getElementById('search')?.blur();
-            window.scrollTo(0, 0);
+            window.scrollTo({ top: 0, behavior: 'instant' });
           });
         };
 
@@ -686,7 +697,6 @@ async function main() {
         await page.locator('#cr-mega .cr-pins-edit').waitFor({ state: 'visible', timeout: 5000 });
         await page.locator('#cr-mega .cr-pins-edit').click();
         await page.locator('.cr-arr-glass').waitFor({ state: 'visible', timeout: 5000 });
-        await page.evaluate(() => window.scrollTo(0, 0));
         await assertSlashBlockedInModal('.cr-arr-glass', 'Arrange modal');
         await page.locator('.cr-arr-glass .cr-arr-done').click();
         await page.locator('.cr-arr-glass').waitFor({ state: 'hidden', timeout: 5000 });
@@ -718,7 +728,7 @@ async function main() {
         }
         // Focus a non-input control inside #cai-drawer so we exercise the modal guard (not TEXTAREA).
         await page.locator('#cai-drawer [data-act="close"]').focus();
-        await page.evaluate(() => window.scrollTo(0, 0));
+        await page.evaluate(() => window.scrollTo({ top: 0, behavior: 'instant' }));
         await page.keyboard.press('Control+/');
         await page.waitForTimeout(80);
         const mobileState = await page.evaluate(() => {
@@ -737,7 +747,7 @@ async function main() {
         await page.waitForFunction(() => document.getElementById('cai-drawer')?.dataset.open !== 'true', { timeout: 5000 });
         await page.evaluate(() => {
           if (document.activeElement && document.activeElement !== document.body) document.activeElement.blur();
-          window.scrollTo(0, 0);
+          window.scrollTo({ top: 0, behavior: 'instant' });
         });
         await page.keyboard.press('/');
         await page.waitForTimeout(40);

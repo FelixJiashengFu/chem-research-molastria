@@ -39,6 +39,8 @@ jobs:
           node --test tools/shared-nav-budget-test.mjs tools/control-contrast-test.mjs \
             tools/account-signin-context-test.mjs tools/account-lang-restore-test.mjs \
             tools/form-a11y-test.mjs tools/copy-status-test.mjs tools/canvas-reorder-a11y-test.mjs \
+            tools/shortcut-a11y-test.mjs tools/viewer-canvas-controls-test.mjs \
+            tools/school-graph-test.mjs tools/realms-test.mjs tools/particles-test.mjs \
             tools/structure-a11y-test.mjs tools/lab-test.mjs tools/catalog-boot-test.mjs tools/i18n-test.mjs
       - name: Search, upstream imports and offline fallback
         run: |
@@ -80,3 +82,4 @@ jobs:
           node tools/e2e/async-interfaces.mjs
           node tools/e2e/a11y-copy-status.mjs
           node tools/e2e/reflow-320.mjs
+          node tools/e2e/a11y-chapter-budget-focus.mjs

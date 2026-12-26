@@ -383,5 +383,3 @@ test('accessibility: graph nodes and ħ-c-G cube vertices meet 24x24px hit targe
   }
   assert.ok(minCubeDist > 44, `cube vertex minimum spacing (${minCubeDist.toFixed(1)} SVG units) > 44 (zero overlap)`);
 });
-
-

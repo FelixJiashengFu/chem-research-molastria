@@ -2696,7 +2696,7 @@ check('sub-page links: #cr-mega and #contents meet WCAG 2.2 target-size (24px mi
   }
 });
 
-check('top bar search: Ctrl+K opens it on every route, / focuses local catalog search, openMenu focuses inside #cr-mega, and ranked search puts exact hits first', async () => {
+check('top bar search: Ctrl+K opens it on every route, Ctrl+/ focuses local catalog search, openMenu focuses inside #cr-mega, and ranked search puts exact hits first', async () => {
   const p = await open({ viewport: { width: 1280, height: 800 } });
   // Ctrl+K opens #cr-mega and focuses .cr-find input on every route, with .cr-kbd visible
   for (const route of ['/index.html', '/atlas/index.html', '/manual/index.html', '/lab/index.html', '/spectra/index.html']) {
@@ -7123,6 +7123,36 @@ check('open data API: embed card (builder preview and snippet, a bare script tag
   await finish(p);
 });
 
+// Compare the camera, not the announcement. 3Dmol.zoomTo alone leaves rotation
+// and any camera-relative translation in place.
+async function check3DmolControls(page, selector) {
+  const stage = page.locator(selector);
+  const view = () => stage.evaluate((el) => {
+    const viewer = el.closest('.m3-box')?.m3?.viewer ?? window.MolAstriaWorkbench.view.viewer;
+    return viewer.getView().map(n => Number(n.toFixed(6)));
+  });
+  await stage.focus();
+  const initial = await view();
+  await page.keyboard.press('ArrowRight');
+  const rotated = await view();
+  assert.notDeepEqual(rotated.slice(4), initial.slice(4), 'Arrow rotates the model');
+  await page.keyboard.press('Shift+ArrowUp');
+  const moved = await view();
+  assert.notDeepEqual(moved.slice(0, 3), rotated.slice(0, 3), 'Shift+Arrow pans');
+  assert.deepEqual(moved.slice(4), rotated.slice(4), 'panning preserves orientation');
+  await page.keyboard.press('=');
+  assert.notEqual((await view())[3], moved[3], 'zoom changes camera distance');
+  await page.keyboard.press('Home');
+  assert.deepEqual(await view(), initial, 'Home restores position, zoom and orientation');
+  await page.keyboard.press('Tab');
+  const buttons = page.locator(selector + ' + .mw-canvas-ctl button');
+  assert.ok(await buttons.first().evaluate(el => el === document.activeElement), 'Tab leaves the stage');
+  await buttons.first().click();
+  assert.notDeepEqual((await view()).slice(4), initial.slice(4), 'pointer rotates the model');
+  await buttons.last().click();
+  assert.deepEqual(await view(), initial, 'the reset button also restores the view');
+}
+
 check('3D molecule viewer and sketcher: the model API sample turns in 3D, the sketcher hands the SMILES back', async () => {
   const p = await open();
   await go(p, '/models/index.html');
@@ -7132,6 +7162,7 @@ check('3D molecule viewer and sketcher: the model API sample turns in 3D, the sk
   await p.waitForSelector('#m-xyz-3d[data-ready=true]', { timeout: 30000 });
   assert.match(await text(p, '#m-xyz-3d .m3-info'), /H2O · 3 个原子/);
   assert.ok(await p.evaluate(() => document.querySelector('#m-xyz-3d canvas').width > 300), '3Dmol.js drew on a canvas');
+  await check3DmolControls(p, '#m-xyz-3d .m3-stage');
   await p.selectOption('#m-xyz-3d .m3-bar select', 'sphere');
   // The sketcher opens with the current SMILES drawn and gives back the same molecule.
   await p.check('input[name=m-mode][value=smiles]').catch(() => {});
@@ -8066,6 +8097,12 @@ check('review cards: three decks, FSRS schedule, own cards, Anki export and back
   await p.keyboard.press('Space');
   assert.match(await text(p, '#rv-back'), /基态能量/);
   assert.deepEqual(await p.$$eval('#rv-rate small', (x) => x.map((y) => y.textContent)), ['1 分钟后', '6 分钟后', '10 分钟后', await p.$eval('#rv-rate [data-iv="4"]', (y) => y.textContent)]);
+  assert.equal(await p.evaluate(() => document.activeElement.closest('#rv-rate')?.id), 'rv-rate');
+  await p.focus('#rv-f');
+  await p.keyboard.press('3');
+  assert.equal(await p.inputValue('#rv-f'), '3', 'a digit in an editor does not grade the card');
+  assert.match(await text(p, '#rv-status'), /新卡 15 张/);
+  await p.focus('#rv-rate [data-r="3"]');
   await p.keyboard.press('3');
   assert.match(await text(p, '#rv-status'), /新卡 14 张/);
   const stored = JSON.parse(await p.evaluate(() => localStorage.getItem('molastria-review')));
@@ -8073,7 +8110,15 @@ check('review cards: three decks, FSRS schedule, own cards, Anki export and back
   assert.equal(stored.newDay.n, 1);
   assert.equal(await p.evaluate(() => localStorage.getItem('molastria-learn').length > 50), true, 'the Study Desk store is untouched');
   // An own card goes to the front of the new cards.
+  await p.fill('#rv-f', ' ');
+  await p.click('#rv-form button[type=submit]');
+  assert.equal(await p.evaluate(() => document.activeElement.id), 'rv-f');
+  for (const input of ['#rv-f', '#rv-b']) {
+    assert.equal(await p.getAttribute(input, 'aria-invalid'), 'true');
+    assert.equal(await p.getAttribute(input, 'aria-describedby'), 'rv-form-msg');
+  }
   await p.fill('#rv-f', '相关能的定义？'); await p.fill('#rv-b', 'E_exact − E_HF'); await p.fill('#rv-t', '量子化学');
+  assert.equal(await p.locator('#rv-form [aria-invalid="true"]').count(), 0);
   await p.click('#rv-form button[type=submit]');
   assert.match(await text(p, '#rv-front'), /相关能的定义/);
   assert.match(await text(p, '#rv-mine-sum'), /共 1 张/);
@@ -11211,6 +11256,7 @@ check('workbench: when jsDelivr does not answer the page says it is loading, the
   await q.context().unroute(/^https:\/\/(?:cdn\.jsdelivr\.net|unpkg\.com)\//);
   await q.click('.wb-stage-msg button');
   await q.waitForSelector('.wb-stage[data-state=shown]', { timeout: 20000 });
+  await check3DmolControls(q, '.wb-stage');
   assert.deepEqual(q.errors, []);
   await q.context().close();
 });

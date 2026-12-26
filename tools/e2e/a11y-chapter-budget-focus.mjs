@@ -2,8 +2,7 @@
 /**
  * Chromium keyboard focus regression test for:
  * 1. All 14 chemistry halls (/chemistry/<hall>/index.html)
- * 2. All 8 standalone audited chapter readers (/dft/, /md/, /optics/,
- *    /group-theory/, /photochem/, /nequip/, /reaction/, /chem-ml/)
+ * 2. All 10 standalone readers that use the chemistry chapter controls
  * 3. Lab budget inputs (/lab/index.html)
  *
  * Verifies WCAG 2.2 SC 2.4.3 (Focus Order) and SC 2.4.7 (Focus Visible).
@@ -37,6 +36,8 @@ const STANDALONE_READERS = [
   { path: '/nequip/index.html', readyVar: 'MOLASTRIA_NEQUIP_READY' },
   { path: '/reaction/index.html', readyVar: 'MOLASTRIA_RX_READY' },
   { path: '/chem-ml/index.html', readyVar: 'MOLASTRIA_CML_READY' },
+  { path: '/chirality/index.html', readyVar: 'MOLASTRIA_CHI_READY' },
+  { path: '/neural-wavefunctions/index.html', readyVar: 'MOLASTRIA_NWF_READY' },
 ];
 
 const CHAPTER_ROUTES = [
@@ -216,7 +217,7 @@ async function auditLabBudget(context, baseUrl) {
 
       // Test 2: Type new value + Enter (triggers change -> renderBudget -> preserveFocus)
       await page.locator(target.selector).focus();
-      await page.keyboard.press('Control+a');
+      await page.keyboard.press('ControlOrMeta+a');
       await page.keyboard.type(target.nextValue);
       await page.keyboard.press('Enter');
 

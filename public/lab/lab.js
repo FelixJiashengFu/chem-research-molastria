@@ -1044,11 +1044,8 @@ Output ONLY a single JSON object with no extra text: {"candidates":[{"smiles":".
       ['Tier 3：ωB97M-V 单点', p.t3Total, 't3', '']
     ];
     const total = rows.reduce((s, [, n, k]) => s + n * c.credits[k], 0) + p.margin;
-    const keepFocus = typeof preserveFocus === 'function'
-      ? preserveFocus
-      : (el, fn, opts) => (window.MolAstriaWidgets?.preserveFocus ? window.MolAstriaWidgets.preserveFocus(el, fn, opts) : fn());
     const budgetEl = $('budget');
-    keepFocus(budgetEl, () => {
+    preserveFocus(budgetEl, () => {
       budgetEl.innerHTML = `<thead><tr><th id="budget-col-task">任务</th><th id="budget-col-qty">数量</th><th id="budget-col-unit">每个 credits</th><th id="budget-col-sub">小计</th></tr></thead><tbody>${rows.map(([label, n, k, note]) => `<tr><td><span id="budget-row-${k}" data-row-label>${esc(label)}</span>${note ? `<br><span class="muted small">${esc(note)}</span>` : ''}</td><td>${k === 't1' ? `${esc(n)}` : `<input type="number" min="0" data-plan="${k === 't2' ? 't2Total' : 't3Total'}" value="${esc(n)}">`}</td><td><input type="number" min="0" step="1" data-credit="${k}" value="${esc(c.credits[k])}"></td><td>${esc(n * c.credits[k])}</td></tr>`).join('')}<tr><td><span id="budget-row-margin" data-row-label>开发与调试余量</span></td><td>—</td><td>—</td><td><input type="number" min="0" step="50" data-plan="margin" value="${esc(p.margin)}"></td></tr></tbody><tfoot><tr><td>合计</td><td></td><td></td><td>${esc(total)} credits</td></tr></tfoot>`;
       if (window.MolAstriaWidgets?.labelTableInputs) {
         window.MolAstriaWidgets.labelTableInputs(budgetEl);
@@ -1064,7 +1061,7 @@ Output ONLY a single JSON object with no extra text: {"candidates":[{"smiles":".
       }
     });
     const noteEl = $('budget-note');
-    keepFocus(noteEl, () => {
+    preserveFocus(noteEl, () => {
       noteEl.innerHTML = `按 $${esc(c.creditUSD)}/credit 折算约 <b>$${esc((total * c.creditUSD).toFixed(0))}</b>。计划 <input type="number" min="1" max="50" data-plan="rounds" value="${esc(p.rounds)}" style="width:60px"> 轮，每轮 <input type="number" min="1" max="30" data-plan="perRound" value="${esc(p.perRound)}" style="width:60px"> 个分子。`;
       const roundsEl = noteEl.querySelector('input[data-plan="rounds"]');
       const perRoundEl = noteEl.querySelector('input[data-plan="perRound"]');

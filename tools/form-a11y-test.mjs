@@ -496,6 +496,7 @@ test('AI Lab renderBudget(): all 8 number inputs compute descriptive accessible 
 
     const sandbox = {
       window: { MolAstriaWidgets: widgets },
+      preserveFocus: widgets.preserveFocus,
       document: { documentElement: { lang } },
       $: (id) => (id === 'budget' ? budgetTable : id === 'budget-note' ? budgetNote : null),
       esc: (v) => String(v ?? '').replace(/[&<>"']/g, (c) => ({ '&': '&amp;', '<': '&lt;', '>': '&gt;', '"': '&quot;', "'": '&#39;' }[c])),
@@ -1111,4 +1112,3 @@ test('All four tool forms load shared-widgets.js with defer before page scripts 
   assert.equal(cdSmi.getAttribute('aria-invalid'), null);
   assert.equal(cdSmi.getAttribute('aria-describedby'), 'in-smiles-help');
 });
-
