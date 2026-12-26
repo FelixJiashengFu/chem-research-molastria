@@ -66,3 +66,9 @@ test('Research Atlas nav.js extracts reusable single-pointer reorder helpers for
   assert.match(nav, /ra-reordering/, 'nav.js toggles .ra-reordering class in bar mode');
   assert.match(nav, /aria-live",\s*"polite"/, 'nav.js announces reorder changes via polite live region');
 });
+
+test('Quantum World declares explicit ARIA roles on #gl and #bChart canvases while preserving bilingual labels', () => {
+  const html = read('public/qchem/world/index.html');
+  assert.match(html, /<canvas[^>]*id="gl"[^>]*role="application"[^>]*aria-label="[^"]+"[^>]*data-en-aria="[^"]+"/, '#gl must declare role="application" with bilingual aria-label');
+  assert.match(html, /<canvas[^>]*id="bChart"[^>]*role="img"[^>]*aria-label="[^"]+"[^>]*data-en-aria="[^"]+"/, '#bChart must declare role="img" with bilingual aria-label');
+});

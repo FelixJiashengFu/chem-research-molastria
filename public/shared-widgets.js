@@ -618,8 +618,9 @@
     const applyLabel = (o) => {
       if (o.label != null) target.setAttribute('aria-label', pickLabel(o.label));
       else if (!target.getAttribute('aria-label')) target.setAttribute('aria-label', L('交互画布：可用方向键和下方按钮操作', 'Interactive canvas: use arrow keys or the buttons below'));
+      const existingRole = target.getAttribute('role');
       if (o.role) target.setAttribute('role', o.role);
-      else if (target.getAttribute('role') === 'img') {
+      else if (!existingRole || existingRole === 'img') {
         const hasFocusableKids = typeof target.querySelector === 'function' && !!target.querySelector(FOCUSABLE_DESCENDANTS);
         target.setAttribute('role', hasFocusableKids ? 'group' : 'application');
       }

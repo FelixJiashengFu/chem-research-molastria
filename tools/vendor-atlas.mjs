@@ -590,6 +590,12 @@ function profLink(id){
           'app.querySelectorAll(".rank-tbl tbody tr").forEach(tr => tr.onclick = e => { if (e.target.closest("a,button")) return; location.hash = tr.dataset.id; });',
           `${relPath} ranking row click delegation`,
         );
+        next = patchOnce(
+          next,
+          'const s = d3.select(el).append("svg").attr("viewBox", `0 0 ${W} ${H}`).attr("height", H);',
+          'const s = RA.svg(el, W, H);',
+          `${relPath} ego graph RA.svg`,
+        );
       }
 
       // compare: use minmax(0, 1fr) and min-width: 0 on .vs children per WCAG 2.2 Technique C32 so .tbl-wrap scrolls locally.
@@ -711,6 +717,15 @@ function verifyAtlasA11y() {
   for (const asset of ['map-renderer.js', 'charts.js']) {
     if (!readFileSync(join(out, 'assets', asset), 'utf8').includes('MolAstriaWidgets.createTooltip(')) throw new Error(`vendor-atlas: missing tooltip controller in ${asset}`);
   }
+  const chartsJs = readFileSync(join(out, 'assets', 'charts.js'), 'utf8');
+  if (
+    !chartsJs.includes('RA.svg = svg') ||
+    !chartsJs.includes('.attr("role", "img")') ||
+    !chartsJs.includes('aria-labelledby') ||
+    !chartsJs.includes('aria-describedby')
+  ) {
+    throw new Error('vendor-atlas: assets/charts.js must expose RA.svg with role="img", aria-labelledby, and aria-describedby');
+  }
   for (const dir of [...QUANTUM_CHEM_MAPS, 'na-companies', 'top20', 'cn-top20', 'compare']) {
     const html = readFileSync(join(out, dir, 'index.html'), 'utf8');
     if (html.split('src="../../../shared-widgets.js"').length !== 2) throw new Error(`vendor-atlas: expected one shared-widgets script in ${dir}`);
@@ -733,6 +748,9 @@ function verifyAtlasA11y() {
     if (!t.includes('<div class="nm"><a href="#${p.id}">${esc(p.n)}</a></div>') || !t.includes('e.target.closest("a,button")')) {
       throw new Error(`vendor-atlas: missing native ranking row anchor link or clean click delegation in ${rel}`);
     }
+    if (t.includes('d3.select(el).append("svg")') || !t.includes('const s = RA.svg(el, W, H);')) {
+      throw new Error(`vendor-atlas: ego graph must use RA.svg(el, W, H) in ${rel}`);
+    }
   }
   const uoft = readFileSync(join(out, 'uoft', 'index.html'), 'utf8');
   if (!uoft.includes('<label for="colorBy">') || !uoft.includes('min-width:24px;min-height:24px')) {
@@ -740,6 +758,14 @@ function verifyAtlasA11y() {
   }
   if (!existsSync(schoolGraphDst) || readFileSync(schoolGraphDst, 'utf8') !== readFileSync(schoolGraphSrc, 'utf8')) {
     throw new Error('vendor-atlas: assets/school-graph.js is missing or out of sync with tools/atlas-school-graph.js');
+  }
+  const schoolGraphCode = readFileSync(schoolGraphDst, 'utf8');
+  if (
+    !schoolGraphCode.includes('setAttribute("role", "region")') ||
+    !schoolGraphCode.includes('setAttribute("aria-label", label)') ||
+    !schoolGraphCode.includes('setAttribute("aria-hidden", "true")')
+  ) {
+    throw new Error('vendor-atlas: assets/school-graph.js must label #graph as role="region" and hide Sigma canvases with aria-hidden="true"');
   }
   if (schoolPages < 33 || schoolPageFiles.length < 33) {
     throw new Error(`vendor-atlas: expected at least 33 school pages, found ${schoolPages}`);
