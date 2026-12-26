@@ -530,6 +530,70 @@ async function testParticlesInteractive(browser, baseUrl) {
   assert.ok(outerCheck.hasLive, 'Particle HIVE outer wrapper must expose #pt-live status region');
   assert.equal(outerCheck.presetCount, 5, 'Particle HIVE outer wrapper must render 5 presets');
 
+  // Guide & YAML drawer modal dialog semantics, focus transfer, Tab/Shift+Tab trapping, and Escape restore
+  await page.locator('#pt-guide').click();
+  const drawerOpenState = await page.evaluate(() => {
+    const drawer = document.getElementById('pt-drawer');
+    const title = document.getElementById('pt-drawer-title');
+    const frame = document.getElementById('particles-frame');
+    return {
+      hidden: drawer?.hidden,
+      role: drawer?.getAttribute('role'),
+      ariaModal: drawer?.getAttribute('aria-modal'),
+      ariaLabelledBy: drawer?.getAttribute('aria-labelledby'),
+      tabIndex: drawer?.getAttribute('tabindex'),
+      titleText: title?.textContent.trim() || '',
+      activeId: document.activeElement?.id || '',
+      frameInert: frame ? Boolean(frame.inert) : null,
+      guideExpanded: document.getElementById('pt-guide')?.getAttribute('aria-expanded'),
+    };
+  });
+  assert.equal(drawerOpenState.hidden, false, '#pt-drawer must be visible after activating #pt-guide');
+  assert.equal(drawerOpenState.role, 'dialog', '#pt-drawer must expose role="dialog"');
+  assert.equal(drawerOpenState.ariaModal, 'true', '#pt-drawer must expose aria-modal="true" when open');
+  assert.equal(drawerOpenState.ariaLabelledBy, 'pt-drawer-title', '#pt-drawer must reference #pt-drawer-title');
+  assert.equal(drawerOpenState.tabIndex, '-1', '#pt-drawer must have tabindex="-1"');
+  assert.ok(drawerOpenState.titleText.length > 0, '#pt-drawer-title heading must be rendered');
+  assert.equal(drawerOpenState.activeId, 'pt-close', 'opening #pt-drawer must move focus to #pt-close');
+  assert.equal(drawerOpenState.frameInert, true, '#particles-frame must be inert while #pt-drawer is open');
+  assert.equal(drawerOpenState.guideExpanded, 'true', '#pt-guide must expose aria-expanded="true" when open');
+
+  // Shift+Tab from first focusable (#pt-close) wraps to last focusable inside #pt-drawer
+  await page.keyboard.press('Shift+Tab');
+  const wrappedBack = await page.evaluate(() => {
+    const drawer = document.getElementById('pt-drawer');
+    const focusables = [...drawer.querySelectorAll('a[href], button:not([disabled]), input:not([disabled]), select:not([disabled]), textarea:not([disabled]), [tabindex]:not([tabindex="-1"])')]
+      .filter((el) => !el.hidden && el.offsetParent !== null);
+    return {
+      inDrawer: drawer.contains(document.activeElement),
+      isLast: focusables.length > 1 && document.activeElement === focusables[focusables.length - 1],
+    };
+  });
+  assert.equal(wrappedBack.inDrawer, true, 'Shift+Tab must stay trapped inside #pt-drawer');
+  assert.equal(wrappedBack.isLast, true, 'Shift+Tab from #pt-close must wrap to the last focusable element in #pt-drawer');
+
+  // Tab from last focusable wraps back to #pt-close
+  await page.keyboard.press('Tab');
+  const wrappedForward = await page.evaluate(() => ({
+    inDrawer: Boolean(document.getElementById('pt-drawer')?.contains(document.activeElement)),
+    activeId: document.activeElement?.id || '',
+  }));
+  assert.equal(wrappedForward.inDrawer, true, 'Tab must stay trapped inside #pt-drawer');
+  assert.equal(wrappedForward.activeId, 'pt-close', 'Tab from last focusable must wrap back to #pt-close');
+
+  // Escape closes #pt-drawer, clears iframe inert, and restores focus to #pt-guide
+  await page.keyboard.press('Escape');
+  const drawerClosedState = await page.evaluate(() => ({
+    hidden: document.getElementById('pt-drawer')?.hidden,
+    frameInert: Boolean(document.getElementById('particles-frame')?.inert),
+    guideExpanded: document.getElementById('pt-guide')?.getAttribute('aria-expanded'),
+    activeId: document.activeElement?.id || '',
+  }));
+  assert.equal(drawerClosedState.hidden, true, 'Escape must close #pt-drawer');
+  assert.equal(drawerClosedState.frameInert, false, '#particles-frame inert must clear when #pt-drawer closes');
+  assert.equal(drawerClosedState.guideExpanded, 'false', '#pt-guide must expose aria-expanded="false" after closing');
+  assert.equal(drawerClosedState.activeId, 'pt-guide', 'Escape must return focus to #pt-guide');
+
   await ctx.close();
 }
 

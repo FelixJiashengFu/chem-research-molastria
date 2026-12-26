@@ -1049,12 +1049,13 @@ H 2.030342 1.005280 0.709193`) },
     fragment: sentences(touch ? L('点一个原子选中它所在的整个分子（绿色）。', 'Tap an atom to select its whole molecule (green).') : L('点一个原子选中它所在的整个分子（绿色），按住 Shift 只选这一个原子。', 'Click an atom to select its whole molecule (green); hold Shift to toggle just that atom.'),
       L('Hirshfeld 面和 IGM 用它分里外。', 'The Hirshfeld surface and IGM use this to split inside and outside.')),
   };
-  const modeHint = h('p', { class: 'wb-modehint', text: HINT[S.mode] });
+  const modeHint = h('p', { class: 'wb-modehint', role: 'status', 'aria-live': 'polite', 'aria-atomic': 'true', text: HINT[S.mode] });
   const seg = h('div', { class: 'wb-seg', role: 'group', 'aria-label': L('点原子做什么', 'What a click does') }, MODES.map(([k, t]) => h('button', { type: 'button', 'data-mode': k, 'aria-pressed': String(S.mode === k), text: t, onclick: () => setMode(k) })));
   function setMode(k) {
+    const changed = S.mode !== k;
     S.mode = k;
     for (const b of seg.children) b.setAttribute('aria-pressed', String(b.dataset.mode === k));
-    modeHint.textContent = HINT[k];
+    if (changed) modeHint.textContent = HINT[k];
     if (k !== 'measure' && S.picks.length > 1) { S.picks = []; emit('picks'); view.decorate(); }
   }
   const keepBtn = btn(L('记下', 'Keep'), () => {
