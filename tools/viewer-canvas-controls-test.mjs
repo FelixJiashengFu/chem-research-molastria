@@ -33,11 +33,12 @@ test('mol3d.js wires canvasControls to .m3-stage with rotate/pan/zoom/reset and 
   assert.match(src, /MolAstriaWidgets\?\.canvasControls\?\.\(stage,/);
   assert.match(src, /compact:\s*true/);
   assert.match(src, /viewer\.rotate\(/);
-  assert.match(src, /viewer\.translate\(/);
+  assert.match(src, /viewer\.translateScene\(/);
   assert.match(src, /viewer\.zoom\(/);
   assert.match(src, /viewer\.zoomTo\(\)/);
   assert.match(src, /e\?\.shiftKey\s*\?\s*panView\(/);
-  assert.match(src, /destroy\(\)\s*\{\s*ctl\?\.destroy\(\);/);
+  assert.match(src, /viewer\.setView\(\[\.\.\.viewer\.getView\(\)\.slice\(0, 4\), 0, 0, 0, 1\]\)/);
+  assert.match(src, /destroy\(\)\s*\{\s*ctl\.destroy\(\);/);
 });
 
 test('molstar.js wires canvasControls to .ms-stage, respects prefers-reduced-motion, updates help text, and cleans up in destroy()', () => {
@@ -56,13 +57,9 @@ test('molstar.js wires canvasControls to .ms-stage, respects prefers-reduced-mot
 
 test('workbench.js wires canvasControls to .wb-stage with 3Dmol camera controls and updated help copy', () => {
   const src = read('public/workbench/workbench.js');
-  assert.match(src, /MolAstriaWidgets\?\.canvasControls\?\.\(stage,/);
-  assert.match(src, /compact:\s*true/);
-  assert.match(src, /v\.rotate\(/);
-  assert.match(src, /v\.translate\(/);
-  assert.match(src, /v\.zoom\(/);
-  assert.match(src, /v\.zoomTo\(\)/);
-  assert.match(src, /e\?\.shiftKey\s*\?\s*panView\(/);
+  assert.match(src, /MolAstriaMol3D\?\.cameraControls\?\.\(stage, \(\) => current\(\) && v/);
+  assert.match(src, /MolAstriaMol3D\.resetCamera\(v, true\)/);
+  assert.match(src, /fit: \(\) => ctl\?\.reset\(\)/);
   assert.match(src, /view\.mountControls\(\);/);
   assert.match(src, /stage\.dataset\.mwCanvas\s*\?\s*'application'\s*:\s*'img'/);
   assert.match(src, /Shift\+Arrow \(pan\)/);

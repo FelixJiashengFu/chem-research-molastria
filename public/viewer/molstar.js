@@ -231,8 +231,6 @@
       return { offset, dist, forward, right, camUp };
     };
     const ROT_DEG = 15, ROT_RAD = (ROT_DEG * Math.PI) / 180, ZOOM_IN = 0.85, ZOOM_OUT = 1 / 0.85;
-    const camState = { yaw: 0, pitch: 0, panX: 0, panY: 0, zoom: 100 };
-    const normDeg = (d) => (((d % 360) + 360) % 360);
     const stepDur = () => (reduced() ? 0 : 120);
     const applyCam = (nextSnap) => {
       const cam = plugin.canvas3d?.camera;
@@ -250,16 +248,14 @@
       let nextOffset = b.offset, nextUp = b.camUp;
       if (yawDir) {
         nextOffset = rotAxis(nextOffset, b.camUp, yawDir * ROT_RAD);
-        camState.yaw = normDeg(camState.yaw + yawDir * ROT_DEG);
       }
       if (pitchDir) {
         nextOffset = rotAxis(nextOffset, b.right, pitchDir * ROT_RAD);
         nextUp = norm3(rotAxis(nextUp, b.right, pitchDir * ROT_RAD));
-        camState.pitch = Math.max(-180, Math.min(180, camState.pitch + pitchDir * ROT_DEG));
       }
       applyCam({ ...snap, position: add3(snap.target, nextOffset), up: nextUp });
       const dir = yawDir < 0 ? ['左转', 'Rotated left'] : yawDir > 0 ? ['右转', 'Rotated right'] : pitchDir < 0 ? ['上仰', 'Rotated up'] : ['下俯', 'Rotated down'];
-      return [`${dir[0]}（方位 ${camState.yaw}°，俯仰 ${camState.pitch}°）`, `${dir[1]} (yaw ${camState.yaw}°, pitch ${camState.pitch}°)`];
+      return dir;
     };
     const panCam = (dx, dy) => {
       const cam = plugin.canvas3d?.camera;
@@ -268,11 +264,11 @@
       const b = camBasis(snap);
       if (!b) return null;
       const step = Math.max(snap.radius || b.dist * 0.25, 1) * 0.15;
-      const delta = add3(scale3(b.right, dx * step), scale3(b.camUp, dy * step));
+      // Move the camera opposite to the requested screen-space motion of the molecule.
+      const delta = add3(scale3(b.right, -dx * step), scale3(b.camUp, -dy * step));
       applyCam({ ...snap, position: add3(snap.position, delta), target: add3(snap.target, delta) });
-      camState.panX += dx; camState.panY += dy;
       const dir = dx < 0 ? ['左移', 'Panned left'] : dx > 0 ? ['右移', 'Panned right'] : dy > 0 ? ['上移', 'Panned up'] : ['下移', 'Panned down'];
-      return [`${dir[0]}（偏移 ${camState.panX}, ${camState.panY}）`, `${dir[1]} (offset ${camState.panX}, ${camState.panY})`];
+      return dir;
     };
     const zoomCam = (factor) => {
       const cam = plugin.canvas3d?.camera;
@@ -284,14 +280,12 @@
       const nextPos = add3(snap.target, scale3(b.offset, nextDist / b.dist));
       const nextRadius = Math.max(0.5, (snap.radius || b.dist * 0.5) * factor);
       applyCam({ ...snap, position: nextPos, radius: nextRadius });
-      camState.zoom = Math.max(10, Math.min(1000, Math.round(camState.zoom / factor)));
-      return factor < 1
-        ? [`已放大（缩放 ${camState.zoom}%）`, `Zoomed in (${camState.zoom}%)`]
-        : [`已缩小（缩放 ${camState.zoom}%）`, `Zoomed out (${camState.zoom}%)`];
+      return factor < 1 ? ['已放大', 'Zoomed in'] : ['已缩小', 'Zoomed out'];
     };
     const resetCam = () => {
-      try { plugin.managers.camera.reset(undefined, reduced() ? 0 : 250); } catch { /* 没有相机 */ }
-      Object.assign(camState, { yaw: 0, pitch: 0, panX: 0, panY: 0, zoom: 100 });
+      if (!plugin.canvas3d?.camera) return null;
+      if (spinning) setSpin(false);
+      plugin.managers.camera.reset(undefined, reduced() ? 0 : 250);
       return ['已复位视角', 'View reset'];
     };
     const baseLabel = opts.label || '';

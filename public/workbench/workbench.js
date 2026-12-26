@@ -336,12 +336,8 @@
       v.setClickable({}, true, (atom, _v, ev) => onAtomClick(atom.index, ev));
       decorate();
       if (o.fit) {
-        v.zoomTo();
-        Object.assign(camState, { yaw: 0, pitch: 0, panX: 0, panY: 0, zoom: 100 });
-        if (document.body.dataset.tab === 'materials' && fr.cell) {
-          const view = v.getView(); v.setView([...view.slice(0, 4), 0, 0, 0, 1]);
-          v.rotate(20, 'x'); v.rotate(-19, 'y');
-        }
+        if (document.body.dataset.tab === 'materials' && fr.cell) window.MolAstriaMol3D.resetCamera(v, true);
+        else v.zoomTo();
       }
       v.render();
     }
@@ -444,92 +440,14 @@
           hide, h('button', { type: 'button', class: 'wb-x', text: L('移除', 'Remove'), onclick: () => removeSurface(s) }));
       }));
     }
-    const ROT_STEP = 15, PAN_STEP = 24, ZOOM_STEP = 1.2;
-    const camState = { yaw: 0, pitch: 0, panX: 0, panY: 0, zoom: 100 };
-    const normDeg = (d) => (((d % 360) + 360) % 360);
-    let ctl = null;
-    const noViewerMsg = () => ['还没有载入结构', 'No structure loaded yet'];
-    const rotView = (dx, dy) => {
-      if (!v || !current()) return noViewerMsg();
-      if (dx) { v.rotate(dx, 'y'); camState.yaw = normDeg(camState.yaw + dx); }
-      if (dy) { v.rotate(dy, 'x'); camState.pitch = Math.max(-180, Math.min(180, camState.pitch + dy)); }
-      v.render();
-      const dir = dx < 0 ? ['左转', 'Rotated left'] : dx > 0 ? ['右转', 'Rotated right'] : dy < 0 ? ['上仰', 'Rotated up'] : ['下俯', 'Rotated down'];
-      return [`${dir[0]}（方位 ${camState.yaw}°，俯仰 ${camState.pitch}°）`, `${dir[1]} (yaw ${camState.yaw}°, pitch ${camState.pitch}°)`];
-    };
-    const panView = (dx, dy) => {
-      if (!v || !current()) return noViewerMsg();
-      v.translate(dx, dy);
-      v.render();
-      camState.panX += dx; camState.panY += dy;
-      const dir = dx < 0 ? ['左移', 'Panned left'] : dx > 0 ? ['右移', 'Panned right'] : dy > 0 ? ['上移', 'Panned up'] : ['下移', 'Panned down'];
-      return [`${dir[0]}（偏移 ${camState.panX}, ${camState.panY}）`, `${dir[1]} (offset ${camState.panX}, ${camState.panY})`];
-    };
-    const zoomView = (factor) => {
-      if (!v || !current()) return noViewerMsg();
-      v.zoom(factor);
-      v.render();
-      camState.zoom = Math.max(10, Math.min(1000, Math.round(camState.zoom * factor)));
-      return factor > 1
-        ? [`已放大（缩放 ${camState.zoom}%）`, `Zoomed in (${camState.zoom}%)`]
-        : [`已缩小（缩放 ${camState.zoom}%）`, `Zoomed out (${camState.zoom}%)`];
-    };
-    const fitView = () => {
-      if (!v || !current()) return noViewerMsg();
-      v.zoomTo();
-      v.render();
-      Object.assign(camState, { yaw: 0, pitch: 0, panX: 0, panY: 0, zoom: 100 });
-      return ['已复位视角', 'View reset'];
-    };
+    let ctl;
     const mountControls = () => {
-      ctl = window.MolAstriaWidgets?.canvasControls?.(stage, {
-        compact: true,
-        label: [
-          '三维结构：方向键旋转，Shift 加方向键平移，加减号缩放，Home 复位，按 Tab 移出',
-          '3D structure: Arrow keys to rotate, Shift+Arrow to pan, +/- to zoom, Home to reset, Tab to leave',
-        ],
-        toolbarLabel: ['三维结构视角控制', '3D structure view controls'],
-        rows: [
-          [
-            {
-              group: [
-                { id: 'rotLeft', label: ['左转', 'Rotate left'], action: () => rotView(-ROT_STEP, 0) },
-                { id: 'rotRight', label: ['右转', 'Rotate right'], action: () => rotView(ROT_STEP, 0) },
-                { id: 'rotUp', label: ['上仰', 'Rotate up'], action: () => rotView(0, -ROT_STEP) },
-                { id: 'rotDown', label: ['下俯', 'Rotate down'], action: () => rotView(0, ROT_STEP) },
-              ],
-            },
-            {
-              group: [
-                { id: 'zoomIn', label: ['放大', 'Zoom in'], action: () => zoomView(ZOOM_STEP) },
-                { id: 'zoomOut', label: ['缩小', 'Zoom out'], action: () => zoomView(1 / ZOOM_STEP) },
-              ],
-            },
-          ],
-          [
-            {
-              group: [
-                { id: 'panLeft', label: ['左移', 'Pan left'], action: () => panView(-PAN_STEP, 0) },
-                { id: 'panRight', label: ['右移', 'Pan right'], action: () => panView(PAN_STEP, 0) },
-                { id: 'panUp', label: ['上移', 'Pan up'], action: () => panView(0, PAN_STEP) },
-                { id: 'panDown', label: ['下移', 'Pan down'], action: () => panView(0, -PAN_STEP) },
-              ],
-            },
-            { id: 'reset', label: ['复位', 'Reset view'], action: fitView },
-          ],
-        ],
-        onLeft: (e) => (e?.shiftKey ? panView(-PAN_STEP, 0) : rotView(-ROT_STEP, 0)),
-        onRight: (e) => (e?.shiftKey ? panView(PAN_STEP, 0) : rotView(ROT_STEP, 0)),
-        onUp: (e) => (e?.shiftKey ? panView(0, PAN_STEP) : rotView(0, -ROT_STEP)),
-        onDown: (e) => (e?.shiftKey ? panView(0, -PAN_STEP) : rotView(0, ROT_STEP)),
-        onZoomIn: () => zoomView(ZOOM_STEP),
-        onZoomOut: () => zoomView(1 / ZOOM_STEP),
-        onReset: fitView,
-      }) || null;
-      return ctl;
+      ctl = window.MolAstriaMol3D?.cameraControls?.(stage, () => current() && v, {
+        crystal: () => document.body.dataset.tab === 'materials' && current()?.cell,
+      });
     };
     const png = () => (v ? v.pngURI() : null);
-    return { stage, legend, init, draw, mountControls, decorate: () => { if (v) { decorate(); v.render(); } }, restyle: () => { if (v && current()) { applyStyle(); v.render(); } }, addSurface, clearSurfaces, png, fit: () => { const msg = fitView(); ctl?.announce(msg); }, get viewer() { return v; }, get lib() { return $3D; }, surfaces: () => surfs.slice(), info: () => (info.textContent = current() ? infoText() : '') };
+    return { stage, legend, init, draw, mountControls, decorate: () => { if (v) { decorate(); v.render(); } }, restyle: () => { if (v && current()) { applyStyle(); v.render(); } }, addSurface, clearSurfaces, png, fit: () => ctl?.reset(), get viewer() { return v; }, get lib() { return $3D; }, surfaces: () => surfs.slice(), info: () => (info.textContent = current() ? infoText() : '') };
   })();
 
   // ── 画图（SVG，悬停读数，点一下选点）─────────────────────────────────

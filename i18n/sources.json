@@ -525,6 +525,10 @@
  "在目录中筛选名称、摘要或关键词…": [
   "index.html"
  ],
+ "快捷键：Ctrl + / 或 ⌘ + /": [
+  "index.html",
+  "atlas/index.html"
+ ],
  "关闭详情": [
   "index.html"
  ],
@@ -8414,6 +8418,12 @@
  "简单": [
   "review/index.html"
  ],
+ "焦点在评分按钮内时按": [
+  "review/index.html"
+ ],
+ "快捷评分": [
+  "review/index.html"
+ ],
  "今天的复习做完了": [
   "review/index.html",
   "review/review.js"
@@ -9787,10 +9797,12 @@
   "nav/nav-panels.js"
  ],
  "缩小": [
-  "nav/nav-panels.js"
+  "nav/nav-panels.js",
+  "viewer/mol3d.js"
  ],
  "放大": [
-  "nav/nav-panels.js"
+  "nav/nav-panels.js",
+  "viewer/mol3d.js"
  ],
  "显示": [
   "nav/nav-panels.js",
@@ -12634,16 +12646,20 @@
   "qchem/play-3d.js"
  ],
  "左转": [
-  "qchem/play-3d.js"
+  "qchem/play-3d.js",
+  "viewer/mol3d.js"
  ],
  "右转": [
-  "qchem/play-3d.js"
+  "qchem/play-3d.js",
+  "viewer/mol3d.js"
  ],
  "上仰": [
-  "qchem/play-3d.js"
+  "qchem/play-3d.js",
+  "viewer/mol3d.js"
  ],
  "下俯": [
-  "qchem/play-3d.js"
+  "qchem/play-3d.js",
+  "viewer/mol3d.js"
  ],
  "复位": [
   "qchem/play-3d.js",
@@ -18345,10 +18361,52 @@
  "卡通": [
   "viewer/mol3d.js"
  ],
- "mount: 没有容器": [
+ "还没有载入结构": [
+  "viewer/mol3d.js"
+ ],
+ "左转 15°": [
+  "viewer/mol3d.js"
+ ],
+ "右转 15°": [
+  "viewer/mol3d.js"
+ ],
+ "上仰 15°": [
+  "viewer/mol3d.js"
+ ],
+ "下俯 15°": [
+  "viewer/mol3d.js"
+ ],
+ "左移": [
+  "viewer/mol3d.js"
+ ],
+ "右移": [
+  "viewer/mol3d.js"
+ ],
+ "上移": [
+  "viewer/mol3d.js"
+ ],
+ "下移": [
+  "viewer/mol3d.js"
+ ],
+ "已放大": [
+  "viewer/mol3d.js"
+ ],
+ "已缩小": [
+  "viewer/mol3d.js"
+ ],
+ "已复位视角": [
   "viewer/mol3d.js"
  ],
  "3D 分子结构": [
+  "viewer/mol3d.js"
+ ],
+ "{0}：方向键旋转，Shift 加方向键平移，加减号缩放，Home 复位，按 Tab 移出": [
+  "viewer/mol3d.js"
+ ],
+ "3D 分子视角控制": [
+  "viewer/mol3d.js"
+ ],
+ "mount: 没有容器": [
   "viewer/mol3d.js"
  ],
  "正在载入 3D 查看器…": [
@@ -21859,6 +21917,9 @@
  "JCTC、JCIM、JCC、WIREs CMS、npj Comput. Mater.、Digital Discovery 等 22 种期刊的最新论文元数据；JCP、PCCP、JPC A/B/C 等综合期刊只收理论与计算类（Crossref 官方 API，DOI 直达）": [
   "sources"
  ],
+ "部分抓取成功（其余站点不可达已跳过）": [
+  "sources"
+ ],
  "GitHub 开源项目": [
   "sources"
  ],
@@ -21944,15 +22005,5 @@
  ],
  "分子模拟": [
   "categories"
- ],
- "快捷键：Ctrl + / 或 ⌘ + /": [
-  "index.html",
-  "atlas/index.html"
- ],
- "焦点在评分按钮内时按": [
-  "review/index.html"
- ],
- "快捷评分": [
-  "review/index.html"
  ]
 }
