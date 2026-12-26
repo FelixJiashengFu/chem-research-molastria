@@ -13,6 +13,7 @@
   <link rel="stylesheet" href="../shared-nav.css">
   <link rel="stylesheet" href="review.css">
   <script src="../shared-nav.js" defer></script>
+  <script src="../shared-widgets.js" defer></script>
   <script src="../search-terms.js" defer></script>
   <script src="../start/start-core.js" defer></script>
   <script src="review-core.js" defer></script>
@@ -72,7 +73,7 @@
 
   <section class="rv-box" aria-labelledby="rv-add-h">
     <h2 id="rv-add-h" class="rv-h2">写一张自己的卡</h2>
-    <form class="rv-form" id="rv-form">
+    <form class="rv-form" id="rv-form" novalidate>
       <label>正面（问题）<textarea id="rv-f" rows="3" maxlength="1000" required placeholder="例如：精确的非相对论能量减去 Hartree–Fock 能量，叫什么？"></textarea></label>
       <label>背面（答案）<textarea id="rv-b" rows="3" maxlength="1000" required placeholder="例如：相关能（Löwdin 的定义，同一个哈密顿量下比较）。"></textarea></label>
       <label>标签（可选，用空格分开）<input id="rv-t" maxlength="120" placeholder="例如：量子化学 电子相关"></label>

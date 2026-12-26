@@ -844,18 +844,20 @@
     const offer = (list) => { if (picks.contains(document.activeElement)) { st.tabIndex = -1; st.focus({ preventScroll: true }); } picks.replaceChildren(...list); picks.hidden = !list.length; };
     const say = (msg, kind) => { offer([]); status(st, msg, kind); }; // 换一句话时，上一句给的按钮也收起来
     // 程序填进去的就是 SMILES：CO 是甲醇，不能当成一氧化碳再查一遍（画板填的也这样标，见 viewer/sketch.js）
-    const set = (smiles) => { input.value = input.dataset.smiles = smiles; };
+    const set = (smiles) => { input.value = input.dataset.smiles = smiles; MW?.clearFieldErrors?.(input); };
     /** how：{ as: 'smiles', pick: 挑中的分子, molfile: 平面图, name: 它的文件名, lead: 先说的一句 }。 */
     async function go(text = input.value, { as, pick, molfile, name = '', lead = '' } = {}) {
       const mine = ++turn, S3 = window.MolAstriaSmiles3D;
       asking?.abort(); asking = new AbortController(); prog.done();
-      if (!S3) { say(errText('load'), 'bad'); return; }
+      MW?.clearFieldErrors?.(input);
+      if (!S3) { say(errText('load'), 'bad'); MW?.bindFieldError?.(input, st, null, { focus: true, announce: false }); return; }
       const smiles = as === 'smiles' || String(text).trim() === input.dataset.smiles;
       let m = pick || (molfile ? { by: 'mol', smiles: '', name } : await S3.read(text, { as: smiles ? 'smiles' : '', signal: asking.signal, onAsk: (who) => { if (mine === turn) say(L(`正在问 ${who}……`, `Asking ${who}…`)); } }));
       if (mine !== turn) return;
       if (m.error) {
         const near = S3.picks(m);
         say(sentences(lead, L(...S3.explain(m)), near.length && m.error !== 'several' && L('是不是想找：', 'Did you mean:')), 'bad');
+        MW?.bindFieldError?.(input, st, null, { focus: true, announce: false });
         offer(near.map((p) => btn(L(p.zh || p.name, p.name || p.zh), () => go(p.smiles, { pick: { ...p, by: 'name' } }), 'small')));
         return;
       }
@@ -864,14 +866,15 @@
         const r = await smilesTo3D(m.smiles, { ...opts(), molfile, onProgress: (k, n) => { if (mine === turn) prog.set(k, n); } });
         if (mine !== turn) return;
         prog.done();
+        MW?.clearFieldErrors?.(input);
         m = { ...m, smiles: r.smiles };
         const more = built(r, m), note = smilesNotes(r);
         say(sentences(lead, L(...S3.found(m, formula(r.frames[0].atoms))), more, note.text), note.warn ? 'warn' : '');
         if (m.alt) offer([btn(L(`改按 SMILES 读 ${m.typed}`, `Read ${m.typed} as SMILES instead`), () => go(m.typed, { as: 'smiles' }), 'small')]);
-      } catch (e) { if (mine === turn) { prog.done(); say(errText(e), 'bad'); } }
+      } catch (e) { if (mine === turn) { prog.done(); say(errText(e), 'bad'); MW?.bindFieldError?.(input, st, null, { focus: true, announce: false }); } }
     }
     /** 正在查的、正在搭的不要了：这时又打开了文件或例子，不能过一会儿再被它换掉。 */
-    const drop = () => { turn++; asking?.abort(); window.MolAstriaSmiles3D?.stop(); prog.done(); };
+    const drop = () => { turn++; asking?.abort(); window.MolAstriaSmiles3D?.stop(); prog.done(); MW?.clearFieldErrors?.(input); };
     const stop = () => { drop(); say(L('已停止。', 'Stopped.')); };
     input.addEventListener('keydown', (e) => { if (e.key === 'Enter' && !e.isComposing) go(); }); // 输入法里选字也按回车
     input.addEventListener('change', () => { if (input.value && input.value === input.dataset.smiles && input.value !== S.smiles) go(); }); // 画板填进来的：画完就搭，不用再按一次
