@@ -237,13 +237,15 @@
     const selEl = $('#chm-select');
     selEl.innerHTML = order.map((id) => `<option value="${id}">${chById[id].n} · ${chById[id].title}</option>`).join('');
     let current = null, ticket = 0;
-    async function open(id, { scroll = false, push = true, auto = false } = {}) {
+    async function open(id, { scroll = false, push = true, auto = false, focus = false } = {}) {
       const c = Object.hasOwn(chById, id) ? chById[id] : null;
       if (!c) return false;
       current = id; selEl.value = id;
       for (const f of live) f.stop?.();
       live = [];
       const my = ++ticket, pane = $('#chm-panel');
+      const hadFocusInPane = pane.contains(document.activeElement);
+      const shouldFocus = !auto && (focus || hadFocusInPane);
       if (push && location.hash !== `#c-${id}`) history[scroll ? 'pushState' : 'replaceState'](null, '', `#c-${id}`);
       if (scroll) $('#chm-reader').scrollIntoView({ behavior: reduced() ? 'auto' : 'smooth', block: 'start' });
       const ch = CH[id] || {};
@@ -252,7 +254,8 @@
       let nDemo = 0;
       const inBody = new Set((ch.body || []).filter((b) => b.demo).map((b) => b.demo));
       const body = (ch.body || []).map(block).join('').replace(/<!--demo:([\w-]+)-->/g, (_, x) => `</div>${demoHTML(x, nDemo++)}<div class="chm-prose">`);
-      pane.innerHTML = `<article class="chm-topic" lang="${en ? 'en' : 'zh-CN'}">
+      const renderPane = () => {
+        pane.innerHTML = `<article class="chm-topic" lang="${en ? 'en' : 'zh-CN'}">
         <header class="chm-topic-head"><p class="chm-crumb"><span>${esc(D.title)}</span><span>${L(`第 ${c.n} 章 / 共 ${order.length} 章`, `Chapter ${c.n} of ${order.length}`)}</span></p>
           <h3 id="chm-topic-h" tabindex="-1"><span class="chm-topic-n">${c.n}</span>${c.title} ${lvl(c.level)}</h3></header>
         <div class="chm-prose">${body}</div>
@@ -265,6 +268,15 @@
           ${prev ? `<a class="button" href="#c-${prev}" data-open="${prev}"><i class="ico-ext ico-left" aria-hidden="true"></i> ${chById[prev].n} · ${chById[prev].title}</a>` : '<span></span>'}
           ${next ? `<a class="button primary" href="#c-${next}" data-open="${next}">${chById[next].n} · ${chById[next].title} <i class="ico-ext ico-right" aria-hidden="true"></i></a>` : '<span></span>'}
         </nav></article>`;
+      };
+      if (shouldFocus && hadFocusInPane && window.MolAstriaWidgets?.preserveFocus) {
+        window.MolAstriaWidgets.preserveFocus(pane, renderPane, { getKey: () => null, fallback: '#chm-topic-h' });
+      } else {
+        renderPane();
+      }
+      if (shouldFocus && !pane.contains(document.activeElement)) {
+        pane.querySelector('#chm-topic-h')?.focus({ preventScroll: true });
+      }
       live = mountAll([...pane.querySelectorAll('.chm-demo')], mountDemo);
       if (auto) {
         // 打开页面时自动显示的这一章：读到结尾（看到“下一章”）才算读过
@@ -278,7 +290,7 @@
     $('#chm-next').addEventListener('click', () => { const i = order.indexOf(current); if (i < order.length - 1) { markSeen(current); open(order[i + 1], { scroll: true }); } });
     root.addEventListener('click', (e) => {
       const a = e.target.closest('a[data-open]');
-      if (a) { e.preventDefault(); open(a.dataset.open, { scroll: true }).then(() => { if (a.dataset.demo) setTimeout(() => document.getElementById(`demo-${a.dataset.demo}`)?.scrollIntoView({ behavior: reduced() ? 'auto' : 'smooth', block: 'start' }), 60); }); return; }
+      if (a) { e.preventDefault(); open(a.dataset.open, { scroll: true, focus: true }).then(() => { if (a.dataset.demo) setTimeout(() => document.getElementById(`demo-${a.dataset.demo}`)?.scrollIntoView({ behavior: reduced() ? 'auto' : 'smooth', block: 'start' }), 60); }); return; }
       const r = e.target.closest('a[data-ref]');
       if (r) { e.preventDefault(); showRef(r.dataset.ref); }
     });
