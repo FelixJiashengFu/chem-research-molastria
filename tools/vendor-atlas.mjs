@@ -250,6 +250,8 @@ splitQuantumChemMapData(out, { inPlace });
   css = css.replace(/--cn:\s*#e0542a;/g, '--cn: #c23b14;');
   css = css.replace(/--ca:\s*#1baf7a;/g, '--ca: #0f7550;');
   css = css.replace(/--us:\s*#3987e5;/g, '--us: #5aa0f2;');
+  css = patchOnce(css, '--line: #dedbd2; --line-2: #ebe8df; --accent: #1f5f8b;', '--line: #dedbd2; --line-2: #ebe8df; --control-border: #76828a; --accent: #1f5f8b;', 'site.css light --control-border');
+  css = css.replace(/--line: #2a363e; --line-2: #222d34; --accent: #7cb8e6;/g, '--line: #2a363e; --line-2: #222d34; --control-border: #6e7d87; --accent: #7cb8e6;');
   const oldLinkRule = 'p a, li a, td a, .finding a, .scope a { text-decoration: underline; text-underline-offset: 2px; }';
   const linkRule = 'p a, li a, td a, .finding a, .scope a, .vs a { text-decoration: underline; text-underline-offset: 2px; }';
   if (css.includes(oldLinkRule)) {
@@ -614,6 +616,12 @@ function profLink(id){
       // na-companies: native <button type="button"> inside sortable <th> with aria-sort synchronization,
       // and native <button type="button"> legend filters (.mapleg .pill) with aria-pressed synchronization.
       if (pNorm.endsWith('/na-companies/index.html')) {
+        next = patchOnce(
+          next,
+          '.filters input,.filters select{font:inherit;font-size:14px;padding:7px 10px;border:1px solid var(--line);border-radius:8px;background:var(--raise);color:var(--ink)}',
+          '.filters input,.filters select{font:inherit;font-size:14px;padding:7px 10px;border:1px solid var(--control-border);border-radius:8px;background:var(--raise);color:var(--ink)}\n.filters input:focus-visible,.filters select:focus-visible{outline:2px solid var(--accent);outline-offset:2px}',
+          'na-companies filter control border and focus-visible',
+        );
         const oldThCss = 'table.sortable th{cursor:pointer} table.sortable th:hover{color:var(--accent)}';
         const newThCss = 'table.sortable th{padding:0} table.sortable th button.th-sort{all:unset;box-sizing:border-box;display:inline-flex;align-items:center;gap:4px;width:100%;padding:8px 12px;cursor:pointer;color:inherit;font:inherit;text-align:inherit} table.sortable th.n button.th-sort{justify-content:flex-end} table.sortable th button.th-sort:hover{color:var(--accent)} table.sortable th button.th-sort:focus-visible{outline:2px solid var(--accent);outline-offset:-2px}';
         next = patchOnce(next, oldThCss, newThCss, 'na-companies th-sort CSS');
@@ -621,7 +629,7 @@ function profLink(id){
         next = patchOnce(
           next,
           '.mapleg .pill.off{opacity:.35}',
-          '.mapleg button.pill{cursor:pointer;font-family:inherit;line-height:inherit;appearance:none} .mapleg button.pill:focus-visible{outline:2px solid var(--accent);outline-offset:2px} .mapleg .pill.off{opacity:.35}',
+          '.mapleg button.pill{cursor:pointer;font-family:inherit;line-height:inherit;appearance:none;border-color:var(--control-border)} .mapleg button.pill:focus-visible{outline:2px solid var(--accent);outline-offset:2px} .mapleg .pill.off{opacity:.35}',
           'na-companies mapleg button CSS',
         );
         next = next.replace(
@@ -689,6 +697,9 @@ function verifyAtlasA11y() {
   if (!siteCss.includes('text-decoration: underline; text-underline-offset: 2px;')) {
     throw new Error('vendor-atlas: missing inline link underline rule in assets/site.css');
   }
+  if (!siteCss.includes('--control-border: #76828a;') || !siteCss.includes('--control-border: #6e7d87;')) {
+    throw new Error('vendor-atlas: missing --control-border token in assets/site.css');
+  }
   if (!siteCss.includes('minmax(min(100%, 300px), 1fr)')) {
     throw new Error('vendor-atlas: missing 320px reflow .cards grid rule in assets/site.css');
   }
@@ -716,7 +727,8 @@ function verifyAtlasA11y() {
     !navJs.includes('--ra-control-border:') ||
     !/\.ra-theme\{[^}]*var\(--ra-control-border\)/.test(navJs) ||
     !/\.ra-reorder-btn\{[^}]*var\(--ra-control-border\)/.test(navJs) ||
-    !/\.ra-mv\{[^}]*var\(--ra-control-border\)/.test(navJs)
+    !/\.ra-mv\{[^}]*var\(--ra-control-border\)/.test(navJs) ||
+    !/input\[type="search"\],select,#nets button:not\(\.on\),#themeBtn,\.seg,\.close,\.collab button,\.toggle\{border-color:var\(--ra-control-border\)\}/.test(navJs)
   ) {
     throw new Error('vendor-atlas: missing --ra-control-border token or control border rules in assets/nav.js');
   }
@@ -740,6 +752,9 @@ function verifyAtlasA11y() {
     }
   }
   const companies = readFileSync(join(out, 'na-companies', 'index.html'), 'utf8');
+  if (!companies.includes('border:1px solid var(--control-border)') || !companies.includes('.filters input:focus-visible,.filters select:focus-visible')) {
+    throw new Error('vendor-atlas: missing --control-border or :focus-visible rules on .filters in na-companies/index.html');
+  }
   if (!companies.includes("btn.className='th-sort'") || !companies.includes("th.setAttribute('aria-sort'")) {
     throw new Error('vendor-atlas: missing accessible sortable table headers in na-companies/index.html');
   }
