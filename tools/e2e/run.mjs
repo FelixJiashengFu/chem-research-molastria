@@ -4515,7 +4515,15 @@ check('realms of physics: nav entry, graph selects from the hash, panel, filters
   await p.keyboard.press('Escape');
   await p.evaluate(() => document.querySelector('#pr-graph-wrap').scrollIntoView({ block: 'center', behavior: 'instant' }));
   await p.click('#pr-zoom [data-z=fit]'); await p.waitForTimeout(600);
-  const box = await p.locator('#pr-graph .pr-node[data-id=qm] circle').boundingBox();
+  const qm = p.locator('#pr-graph .pr-node[data-id=qm]');
+  const { box, coversDot } = await qm.evaluate(node => {
+    // Read both circles in the same frame. A hover/focus stroke is not the node's fill radius.
+    const hit = node.querySelector('circle.pr-hit'), dot = node.querySelector('circle:not(.pr-hit)');
+    const centerDistance = Math.hypot(hit.cx.baseVal.value - dot.cx.baseVal.value, hit.cy.baseVal.value - dot.cy.baseVal.value);
+    return { box: hit.getBoundingClientRect().toJSON(), coversDot: hit.r.baseVal.value >= dot.r.baseVal.value + centerDistance };
+  });
+  assert.ok(box.width >= 24 && box.height >= 24, 'the transparent target is at least 24 CSS pixels after fit');
+  assert.ok(coversDot, 'the hit area covers the visible dot');
   await p.mouse.click(box.x + box.width / 2, box.y + box.height / 2);
   assert.equal(await p.evaluate(() => window.__realms.picked()), 'qm');
   // Local graph keeps only qm and its neighbours; a branch filter hides a whole branch.
@@ -9826,6 +9834,28 @@ check('molstar viewer: the protein MD result plays its Cα trajectory coloured b
   assert.match(await text(p, `${box} .ms-legend`), /Cα RMSF 从 0\.\d\d 到 \d\.\d\d Å/);
   assert.ok(await p.evaluate((s) => document.querySelector(`${s} canvas`)?.width > 200, box), 'Mol* drew on a canvas');
   assert.equal(await p.evaluate(() => document.getElementById('molastria-molstar-css').getAttribute('href').endsWith('theme/light.css')), true);
+  // Check the actual camera, including the orientation that Mol* normally preserves on reset.
+  await p.emulateMedia({ reducedMotion: 'reduce' });
+  await p.focus(`${box} .ms-stage`);
+  const camera = () => p.locator(box).evaluate(el => el.ms.plugin.canvas3d.camera.getSnapshot());
+  await p.waitForFunction(s => {
+    const cam = document.querySelector(s).ms.plugin.canvas3d.camera;
+    return cam.getSnapshot().radius > 0 && !cam.transition.inTransition;
+  }, box);
+  const initialCamera = await camera();
+  await p.keyboard.press('ArrowRight');
+  assert.notDeepEqual((await camera()).position, initialCamera.position);
+  await p.keyboard.press('Shift+ArrowUp');
+  assert.notDeepEqual((await camera()).target, initialCamera.target);
+  await p.keyboard.press('=');
+  assert.ok((await camera()).radius < initialCamera.radius);
+  await p.keyboard.press('Home');
+  await p.waitForFunction(({ box, before }) => {
+    const now = document.querySelector(box).ms.plugin.canvas3d.camera.getSnapshot();
+    return ['position', 'target', 'up'].every(k => now[k].every((v, i) => Math.abs(v - before[k][i]) < 1e-4))
+      && Math.abs(now.radius - before.radius) < 1e-4;
+  }, { box, before: initialCamera });
+  await p.emulateMedia({ reducedMotion: 'no-preference' });
   // the slider moves the model index in Mol*'s state tree
   await p.fill(`${box} .ms-frames input`, '10');
   await p.waitForFunction((s) => document.querySelector(s).dataset.frame === '9', box);
@@ -11268,7 +11298,11 @@ check('workbench on a phone: a swipe that starts on the 3D viewer scrolls the pa
   const cdp = await p.context().newCDPSession(p), stage = p.locator('.wb-stage');
   const centre = async () => { await stage.evaluate((n) => n.scrollIntoView({ block: 'center', behavior: 'instant' })); await p.waitForTimeout(250); const b = await stage.boundingBox(); return { x: b.x + b.width / 2, y: b.y + b.height / 2 }; };
   const turned = () => p.evaluate(() => JSON.stringify(window.MolAstriaWorkbench.view.viewer.getView()));
-  const swipe = async () => { const at = await centre(), y = await p.evaluate(() => scrollY), v = await turned(); await cdp.send('Input.synthesizeScrollGesture', { ...at, yDistance: -250, gestureSourceType: 'touch', speed: 900 }); await p.waitForTimeout(350); return [await p.evaluate(() => scrollY) - y > 150, v !== await turned()]; };
+  const swipe = async () => {
+    const at = await centre(), y = await p.evaluate(() => scrollY), v = await turned();
+    await swipeTouch(p, cdp, at.x, at.y, 0, -250);
+    return [await p.evaluate(() => scrollY) - y > 150, v !== await turned()];
+  };
   assert.deepEqual(await swipe(), [true, false], 'the page scrolls, the molecule stays');
   assert.equal(await p.innerText('.wb-stage .mw-tap'), 'Tap to turn and zoom');
   const at = await centre();
@@ -11560,8 +11594,7 @@ check('phones: a swipe that starts on the network graph, the physics map or the 
     const centre = async () => { await fig.evaluate((e) => e.scrollIntoView({ block: 'center', behavior: 'instant' })); await p.waitForTimeout(500); };
     const swipe = async (dy, x, y) => {
       const b = await fig.boundingBox();
-      await cdp.send('Input.synthesizeScrollGesture', { x: x ?? b.x + b.width / 2, y: y ?? Math.min(600, Math.max(170, b.y + b.height * 0.6)), yDistance: -dy, gestureSourceType: 'touch', speed: 900 });
-      await p.waitForTimeout(400);
+      await swipeTouch(p, cdp, x ?? b.x + b.width / 2, y ?? Math.min(600, Math.max(170, b.y + b.height * 0.6)), 0, -dy);
     };
     await centre();
     const y = () => p.evaluate(() => scrollY), before = await y(), heading = sel === '#graph' ? await text(p, '#graphTitle') : '';
@@ -11901,13 +11934,27 @@ check('chapter end: its own questions with a second try, solved ones remembered,
   await finish(p);
 });
 
+// Deliver each touch move even when a slow software renderer produces fewer
+// frames than a time-based synthetic scroll gesture. The page decides whether
+// the gesture scrolls the document or manipulates the active viewer.
+async function swipeTouch(p, cdp, x, y, dx, dy, n = 14) {
+  await cdp.send('Input.dispatchTouchEvent', { type: 'touchStart', touchPoints: [{ x, y }] });
+  try {
+    for (let i = 1; i <= n; i++) {
+      await cdp.send('Input.dispatchTouchEvent', { type: 'touchMove', touchPoints: [{ x: x + dx * i / n, y: y + dy * i / n }] });
+      await p.waitForTimeout(14);
+    }
+    // Lift after the last move so fling inertia cannot carry into the next tap.
+    await p.waitForTimeout(125);
+  } finally {
+    await cdp.send('Input.dispatchTouchEvent', { type: 'touchEnd', touchPoints: [] });
+  }
+  await p.waitForTimeout(420);
+}
+
 check('demos by touch: a swipe that starts on a slider or a figure turns the page and changes nothing, a drag sideways and a tap still work', async () => {
   const p = await open({ viewport: { width: 390, height: 664 }, hasTouch: true, isMobile: true, reducedMotion: 'reduce' }), cdp = await p.context().newCDPSession(p);
-  const swipe = async (x, y, dx, dy, n = 14) => {
-    await cdp.send('Input.dispatchTouchEvent', { type: 'touchStart', touchPoints: [{ x, y }] });
-    for (let i = 1; i <= n; i++) { await cdp.send('Input.dispatchTouchEvent', { type: 'touchMove', touchPoints: [{ x: x + dx * i / n, y: y + dy * i / n }] }); await p.waitForTimeout(14); }
-    await cdp.send('Input.dispatchTouchEvent', { type: 'touchEnd', touchPoints: [] }); await p.waitForTimeout(420);
-  };
+  const swipe = (...args) => swipeTouch(p, cdp, ...args);
   const spot = (sel, fx, fy) => p.evaluate(([s, x, y]) => { const r = document.querySelector(s).getBoundingClientRect(); return [r.left + r.width * x, r.top + r.height * y]; }, [sel, fx, fy]);
   await p.goto(`${SITE}/dft/index.html#c-ks`, { waitUntil: 'load' }); await p.waitForSelector('.chm-demo'); await startDemos(p);
   const range = '.chm-demo .fs-controls input[type=range]', value = () => p.inputValue(range), y = () => p.evaluate(() => scrollY);
@@ -11919,13 +11966,30 @@ check('demos by touch: a swipe that starts on a slider or a figure turns the pag
   // a molecule that turns, and a picture one can tap
   for (const [path, sel, tap] of [['/group-theory/index.html#c-pointgroups', 'canvas.gt-drag'], ['/chem-ml/index.html#c-gp', 'canvas.cml-click', true]]) {
     await p.goto(SITE + path, { waitUntil: 'load' }); await p.waitForSelector('.chm-demo'); await startDemos(p); await p.waitForSelector(sel);
-    const ink = () => p.evaluate((s) => { const c = document.querySelector(s), t = c.closest('.chm-demo').querySelector('.fs-readout').innerText, d = c.toDataURL(); let h = 0; for (let i = 0; i < d.length; i += 5) h = (h * 31 + d.charCodeAt(i)) | 0; return `${h} ${t}`; }, sel);
+    // GP redraws when the header changes on scroll. The observable edit is an
+    // added/removed point and its live message, not a difference in rasterized labels.
+    // For a free rotation the pixels themselves are the observable state.
+    const ink = () => p.locator(sel).first().evaluate((canvas, isPointEditor) => {
+      const values = canvas.closest('.chm-demo').querySelector('.fs-readout').innerText;
+      if (isPointEditor) return [values, canvas._mwCanvasCtl.statusEl.textContent];
+      const pixels = canvas.getContext('2d').getImageData(0, 0, canvas.width, canvas.height).data;
+      let hash = 0;
+      for (const byte of pixels) hash = (hash * 31 + byte) | 0;
+      return [values, hash];
+    }, !!tap);
     await bringTo(p, sel, 200); const a = await ink(), y1 = await y();
+    if (tap) assert.match(a[0], /数据点\s+18\b/);
     await swipe(...await spot(sel, 0.6, 0.6), 3, -170);
-    assert.ok(await y() - y1 > 100, `${path}: the page moved ${await y() - y1} px`); assert.equal(await ink(), a, `${path}: the figure did not`);
+    assert.ok(await y() - y1 > 100, `${path}: the page moved ${await y() - y1} px`);
+    assert.deepEqual(await ink(), a, `${path}: scrolling must not edit the figure`);
     await bringTo(p, sel, 200);
     if (tap) await p.touchscreen.tap(...await spot(sel, 0.6, 0.6)); else await swipe(...await spot(sel, 0.3, 0.5), 120, 2);
-    await p.waitForTimeout(250); assert.notEqual(await ink(), a, `${path}: ${tap ? 'a tap' : 'a drag sideways'} works`);
+    if (tap) {
+      await p.waitForFunction(s => /数据点\s+(17|19)\b/.test(document.querySelector(s).closest('.chm-demo').querySelector('.fs-readout').innerText), sel);
+      assert.match((await ink())[1], /已(添加|删除)数据点/);
+    } else {
+      assert.notEqual((await ink())[1], a[1], `${path}: dragging sideways rotates the molecule`);
+    }
     assert.deepEqual(p.errors, [], path);
   }
   await finish(p);

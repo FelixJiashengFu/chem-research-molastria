@@ -285,7 +285,12 @@
     const resetCam = () => {
       if (!plugin.canvas3d?.camera) return null;
       if (spinning) setSpin(false);
-      plugin.managers.camera.reset(undefined, reduced() ? 0 : 250);
+      // Mol*'s ordinary reset keeps the current viewing direction. Fit the
+      // visible frame at the current aspect ratio with the original axes.
+      plugin.managers.camera.reset((scene, cam) => {
+        const { center, radius } = scene.boundingSphereVisible;
+        return cam.getInvariantFocus(center, radius, [0, 1, 0], [0, 0, -1]);
+      }, reduced() ? 0 : 250);
       return ['已复位视角', 'View reset'];
     };
     const baseLabel = opts.label || '';
