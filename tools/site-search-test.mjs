@@ -94,7 +94,7 @@ const ASK = {
     ['算能量', 'qchem/index.html#lab', 1], ['从哪里开始', 'start/index.html', 1], ['最近更新', 'index.html?updates=1', 1], ['耦合常数', 'nmr/index.html#s-basics', 1], ['峰归属', 'spectra/index.html#t-ir-groups', 2], ['几何优化', 'models/index.html#charged', 1], ['格式转换', 'workbench/index.html#build', 1],
     ['SCF 不收敛怎么办', 'code/index.html#p-output', 2], ['优化不收敛', 'code/index.html#p-output', 2], ['过渡态搜索', 'workbench/index.html#path', 2], ['溶剂化', 'em/index.html#c-solvation', 3], ['Hartree-Fock 是什么', 'chemistry/computational/index.html#c-hf', 1],
     ['诺贝尔奖', 'news/index.html#n-nobel-handedness', 1], ['手性', 'chirality/index.html', 1], ['分子动力学', 'md/index.html', 1], ['从头开始学', 'start/index.html', 1], ['教程', 'start/index.html', 1], ['室温超导', 'news/index.html#n-lasch-superconductor', 1],
-    ['DFT', 'dft/index.html', 1], ['MD', 'md/index.html', 1], ['机器学习', 'chem-ml/index.html', 1], ['怎么学习机器学习', 'chem-ml/index.html', 1], ['力场', 'md/index.html#c-forcefields', 1], ['LLM', 'scimodels/index.html', 1], ['耦合簇', 'chemistry/computational/index.html#c-correlation', 1], ['JACS', 'journals/index.html#j-jacs', 1],
+    ['DFT', 'dft/index.html', 1], ['MD', 'md/index.html', 1], ['机器学习', 'chem-ml/index.html', 1], ['怎么学习机器学习', 'chem-ml/index.html', 1], ['力场', 'md/index.html#c-forcefields', 1], ['LLM', 'scimodels/index.html', 1], ['耦合簇', 'chemistry/computational/index.html#c-correlation', 1], ['JACS', 'journals/index.html#j-jacs', 1], ['ensemble', 'code/index.html#ensemble', 2],
   ],
   en: [
     ['chirality', 'chirality/index.html', 1], ['molecular dynamics', 'md/index.html', 1], ['how to read ir', 'spectra/index.html#m-ir', 2], ['Nobel prize', 'news/index.html#n-nobel-handedness', 1], ['tutorial', 'start/index.html', 1],
