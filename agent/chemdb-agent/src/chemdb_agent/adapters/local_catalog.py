@@ -61,7 +61,7 @@ def _index(conn: sqlite3.Connection, manifest: dict[str, Any], records: list[Uni
     conn.execute("DELETE FROM records WHERE shard_id = ?", (manifest["shard_id"],))
     rows = []
     for i, r in enumerate(records):
-        atoms = r.atoms
+        atoms = r._atoms_view()
         rows.append(
             (
                 r.record_id,

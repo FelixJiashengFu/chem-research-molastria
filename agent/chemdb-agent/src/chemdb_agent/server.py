@@ -106,7 +106,7 @@ def _run_sources(tasks: dict[str, Callable[[], Any]]) -> dict[str, tuple[str, An
 def _summary(rec) -> dict[str, Any]:
     from chemdb_agent.adapters.optimade import formula_of_atoms
 
-    atoms = rec.atoms
+    atoms = rec._atoms_view()
     lot = rec.level_of_theory
     detail = lot.basis_set or (f"{lot.cutoff_ev:g} eV" if lot.cutoff_ev else None)
     return {

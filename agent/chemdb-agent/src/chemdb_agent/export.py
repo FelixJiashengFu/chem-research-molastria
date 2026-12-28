@@ -95,7 +95,7 @@ def _license_notes(licenses: Counter) -> list[str]:
 
 def _geometry_key(r: UnifiedRecord) -> bytes:
     """Compact exact-coordinate comparison, not a symmetry or molecular identity test."""
-    a = r.atoms
+    a = r._atoms_view()
     # Coordinates are serialized to eight decimals by the extxyz writer. Canonicalize -0.0.
     def vector(v):
         return tuple(round(float(x), 8) or 0.0 for x in v)

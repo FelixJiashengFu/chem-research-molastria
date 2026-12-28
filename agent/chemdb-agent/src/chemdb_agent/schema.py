@@ -15,13 +15,13 @@ from __future__ import annotations
 from datetime import datetime, timezone
 from enum import Enum
 from io import StringIO
-from math import isfinite
 from typing import Any
 
+import numpy as np
 from ase import Atoms
 from ase.io import read as ase_read
 from ase.io.extxyz import write_extxyz
-from pydantic import BaseModel, ConfigDict, Field, PrivateAttr, model_validator
+from pydantic import BaseModel, ConfigDict, Field, PrivateAttr, ValidationInfo, model_validator
 
 from chemdb_agent import units
 
@@ -111,9 +111,11 @@ class UnifiedRecord(BaseModel):
         """从 ASE Atoms 构造记录（extxyz 序列化由本方法完成）。"""
         buf = StringIO()
         write_extxyz(buf, atoms)
-        return cls(
+        structure_text = buf.getvalue()
+        atoms_copy = atoms.copy()
+        payload = dict(
             record_id=record_id,
-            structure=buf.getvalue(),
+            structure=structure_text,
             energy=energy,
             energy_type=energy_type,
             level_of_theory=level_of_theory,
@@ -121,6 +123,7 @@ class UnifiedRecord(BaseModel):
             license=license,
             **kwargs,
         )
+        return cls.model_validate(payload, context={"_preparsed_atoms": (structure_text, atoms_copy)})
 
     def _get_atoms(self) -> Atoms:
         cached = self._parsed_atoms
@@ -129,6 +132,10 @@ class UnifiedRecord(BaseModel):
         atoms = _parse_extxyz_frames(self.structure)[0]
         object.__setattr__(self, "_parsed_atoms", (self.structure, atoms))
         return atoms
+
+    def _atoms_view(self) -> Atoms:
+        """内部只读视图，直接返回缓存的 Atoms；调用方不得修改返回对象。"""
+        return self._get_atoms()
 
     @property
     def atoms(self) -> Atoms:
@@ -166,17 +173,26 @@ class UnifiedRecord(BaseModel):
     # -- 校验 ------------------------------------------------------------
 
     @model_validator(mode="after")
-    def _check_consistency(self) -> "UnifiedRecord":
-        try:
-            images = _parse_extxyz_frames(self.structure)
-        except Exception as e:
-            raise ValueError(f"structure 不是合法 extxyz：{e}") from e
-        if len(images) != 1:
-            raise ValueError(f"structure 必须恰好包含 1 个构型，实际 {len(images)} 个")
-        atoms = images[0]
+    def _check_consistency(self, info: ValidationInfo) -> "UnifiedRecord":
+        preparsed = info.context.get("_preparsed_atoms") if isinstance(info.context, dict) else None
+        if (
+            isinstance(preparsed, tuple)
+            and len(preparsed) == 2
+            and preparsed[0] == self.structure
+            and isinstance(preparsed[1], Atoms)
+        ):
+            atoms = preparsed[1]
+        else:
+            try:
+                images = _parse_extxyz_frames(self.structure)
+            except Exception as e:
+                raise ValueError(f"structure 不是合法 extxyz：{e}") from e
+            if len(images) != 1:
+                raise ValueError(f"structure 必须恰好包含 1 个构型，实际 {len(images)} 个")
+            atoms = images[0]
         if len(atoms) == 0:
             raise ValueError("structure 不包含任何原子")
-        if not all(isfinite(x) for x in atoms.positions.flat) or not all(isfinite(x) for x in atoms.cell.array.flat):
+        if not (np.isfinite(atoms.positions).all() and np.isfinite(atoms.cell.array).all()):
             raise ValueError("原子坐标和晶格须为有限数值")
         object.__setattr__(self, "_parsed_atoms", (self.structure, atoms))
         natoms = len(atoms)
