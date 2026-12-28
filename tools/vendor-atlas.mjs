@@ -269,6 +269,32 @@ splitQuantumChemMapData(out, { inPlace });
   if (css !== origCss) writeFileSync(cssPath, restoreEol(css, eol));
 }
 
+// 1b. Patch canada/inspector.js and canada/canada.css: keep heading hierarchy h1 -> h2 -> h3 -> h4.
+{
+  const inspPath = join(out, 'canada', 'inspector.js');
+  if (existsSync(inspPath)) {
+    const { text: origInsp, eol } = normalizeEol(readFileSync(inspPath, 'utf8'));
+    const nextInsp = patchOnce(
+      origInsp,
+      'render(`<div class="minihead">${L("校内概览","At a glance")}</div><p class="intro">${intro}</p>`+',
+      'render(`<h3 class="minihead">${L("校内概览","At a glance")}</h3><p class="intro">${intro}</p>`+',
+      'canada/inspector.js home() h3.minihead',
+    );
+    if (nextInsp !== origInsp) writeFileSync(inspPath, restoreEol(nextInsp, eol));
+  }
+  const caCssPath = join(out, 'canada', 'canada.css');
+  if (existsSync(caCssPath)) {
+    const { text: origCaCss, eol } = normalizeEol(readFileSync(caCssPath, 'utf8'));
+    const nextCaCss = patchOnce(
+      origCaCss,
+      '.minihead { font-size:12.5px; letter-spacing:0; gap:5px; }',
+      '.minihead,.atlas h3.minihead { margin:0; font:600 12.5px/1.4 var(--mono); letter-spacing:0; gap:5px; }',
+      'canada/canada.css .atlas h3.minihead typography',
+    );
+    if (nextCaCss !== origCaCss) writeFileSync(caCssPath, restoreEol(nextCaCss, eol));
+  }
+}
+
 // 2. Copy shared Sigma reducer and non-WebGL list view.
 const schoolGraphSrc = join(repo, 'tools', 'atlas-school-graph.js');
 const schoolGraphDst = join(out, 'assets', 'school-graph.js');
@@ -613,6 +639,25 @@ function profLink(id){
         next = patchOnce(next, oldVsCss, newVsCss, 'compare .vs 320px reflow');
       }
 
+      // schools/index.html: render <h2> school titles beneath <h1> and keep matching .sc h2 styles.
+      if (pNorm.endsWith('/schools/index.html')) {
+        next = patchOnce(next, '.sc h3 { margin: 14px 0 2px; font-size: 20px; }', '.sc h2 { margin: 14px 0 2px; font-size: 20px; }', 'schools .sc h2 margin/size');
+        next = patchOnce(next, '.sc h3 a { color: var(--ink); } .sc h3 a::after { content: ""; position: absolute; inset: 0; z-index: 1; }', '.sc h2 a { color: var(--ink); } .sc h2 a::after { content: ""; position: absolute; inset: 0; z-index: 1; }', 'schools .sc h2 a');
+        next = patchOnce(next, '.sc.off { opacity: .82; } .sc.off h3 a { color: var(--ink-2); }', '.sc.off { opacity: .82; } .sc.off h2 a { color: var(--ink-2); }', 'schools .sc.off h2 a');
+        next = patchOnce(next, '.sc h3 { overflow-wrap:anywhere; }', '.sc h2 { overflow-wrap:anywhere; }', 'schools .sc h2 overflow-wrap');
+        next = patchOnce(next, '<h3><a href="../${path}">${en?original:zh}</a></h3>', '<h2><a href="../${path}">${en?original:zh}</a></h2>', 'schools card() h2');
+      }
+
+      // Quantum Chemistry maps: mount canvasControls inside <main id="main"> instead of after it.
+      if (QUANTUM_CHEM_MAPS.some((dir) => pNorm.endsWith(`/${dir}/index.html`))) {
+        next = patchOnce(
+          next,
+          'insertAfter: document.getElementById("main"),',
+          'container: document.getElementById("main"),',
+          `${relative(out, p).split(sep).join('/')} canvasControls container #main`,
+        );
+      }
+
       // na-companies: native <button type="button"> inside sortable <th> with aria-sort synchronization,
       // and native <button type="button"> legend filters (.mapleg .pill) with aria-pressed synchronization.
       if (pNorm.endsWith('/na-companies/index.html')) {
@@ -751,8 +796,13 @@ function verifyAtlasA11y() {
   for (const dir of [...QUANTUM_CHEM_MAPS, 'na-companies', 'top20', 'cn-top20', 'compare']) {
     const html = readFileSync(join(out, dir, 'index.html'), 'utf8');
     if (html.split('src="../../../shared-widgets.js"').length !== 2) throw new Error(`vendor-atlas: expected one shared-widgets script in ${dir}`);
-    if (QUANTUM_CHEM_MAPS.includes(dir) && (!html.includes('canvasControls(mapCanvas') || !html.includes('../assets/map-renderer.js'))) {
-      throw new Error(`vendor-atlas: missing keyboard map controls in ${dir}`);
+    if (QUANTUM_CHEM_MAPS.includes(dir)) {
+      if (!html.includes('canvasControls(mapCanvas') || !html.includes('../assets/map-renderer.js')) {
+        throw new Error(`vendor-atlas: missing keyboard map controls in ${dir}`);
+      }
+      if (html.includes('insertAfter: document.getElementById("main")') || !html.includes('container: document.getElementById("main")')) {
+        throw new Error(`vendor-atlas: canvasControls must mount inside #main via container in ${dir}/index.html`);
+      }
     }
   }
   const companies = readFileSync(join(out, 'na-companies', 'index.html'), 'utf8');
@@ -860,6 +910,21 @@ function verifyAtlasA11y() {
     if (!html.includes('role="status" aria-live="polite">正在加载教授详情…') || !html.includes('role="alert">教授详情加载失败，请重试。') || !html.includes('graphCtrl.announceStatus(') || !html.includes('graphCtrl.announceAlert(')) {
       throw new Error(`vendor-atlas: async #detail loading/error states must announce via live regions in ${rel}`);
     }
+  }
+  const inspectorJs = readFileSync(join(out, 'canada', 'inspector.js'), 'utf8');
+  if (inspectorJs.includes('<div class="minihead">') || !inspectorJs.includes('<h3 class="minihead">${L("校内概览","At a glance")}</h3>')) {
+    throw new Error('vendor-atlas: canada/inspector.js home() must render <h3 class="minihead"> above <h4> sections');
+  }
+  const canadaCss = readFileSync(join(out, 'canada', 'canada.css'), 'utf8');
+  if (!canadaCss.includes('.atlas h3.minihead')) {
+    throw new Error('vendor-atlas: canada/canada.css must style .atlas h3.minihead to preserve minihead typography');
+  }
+  const schoolsHtml = readFileSync(join(out, 'schools', 'index.html'), 'utf8');
+  if (schoolsHtml.includes('<h3><a href="../${path}">') || !schoolsHtml.includes('<h2><a href="../${path}">${en?original:zh}</a></h2>')) {
+    throw new Error('vendor-atlas: schools/index.html card() must render <h2> beneath <h1>');
+  }
+  if (schoolsHtml.includes('.sc h3') || schoolsHtml.includes('.sc.off h3') || !schoolsHtml.includes('.sc h2 { margin: 14px 0 2px; font-size: 20px; }')) {
+    throw new Error('vendor-atlas: schools/index.html must style .sc h2 identically to former .sc h3');
   }
   verifyQuantumChemMapSplits(out);
 }

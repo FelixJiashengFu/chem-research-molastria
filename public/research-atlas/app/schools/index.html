@@ -27,12 +27,12 @@ body.glassy { background: radial-gradient(900px 600px at 90% -10%, color-mix(in 
 .sc .fl.US { background: var(--us); } .sc .fl.CA { background: var(--ca); } .sc .fl.CN { background: var(--cn); }
 .sc .st { font-size: 11px; padding: 2px 9px; border-radius: 99px; border: 1px solid var(--line); color: var(--muted); }
 .sc .st.on { color: var(--accent); border-color: var(--accent); }
-.sc h3 { margin: 14px 0 2px; font-size: 20px; }
-.sc h3 a { color: var(--ink); } .sc h3 a::after { content: ""; position: absolute; inset: 0; z-index: 1; }
+.sc h2 { margin: 14px 0 2px; font-size: 20px; }
+.sc h2 a { color: var(--ink); } .sc h2 a::after { content: ""; position: absolute; inset: 0; z-index: 1; }
 .sc .en { font-size: 12.5px; color: var(--muted); }
 .sc .nums { margin-top: auto; display: flex; gap: 16px; font-size: 11.5px; color: var(--muted); border-top: 1px dashed var(--line); padding-top: 9px; }
 .sc .nums b { display: block; font: 500 16px var(--mono); color: var(--ink); }
-.sc.off { opacity: .82; } .sc.off h3 a { color: var(--ink-2); }
+.sc.off { opacity: .82; } .sc.off h2 a { color: var(--ink-2); }
 .sc:target, .sc.hl { outline: 2px solid var(--accent); outline-offset: 2px; }
 .sc.ra-lift { box-shadow: inset 0 1px 0 var(--glass-hi), 0 26px 60px var(--glass-shade); }
 .sc[hidden] { display: none; }
@@ -46,7 +46,7 @@ body.glassy { background: radial-gradient(900px 600px at 90% -10%, color-mix(in 
 .sc .national { font-size:12px; color:var(--accent); margin-top:10px; position:relative; z-index:2; align-self:start; }
 .sc .nums { color:var(--ink-2); flex-wrap:wrap; }
 .sc .fl.CA { background:#156345; } .sc .fl.US { background:#285fa7; } .sc .fl.CN { background:#ad4023; }
-.sc h3 { overflow-wrap:anywhere; }
+.sc h2 { overflow-wrap:anywhere; }
 .sc:focus-within { outline:2px solid var(--accent); }
 #none { padding:24px 0; }
 #clear { padding:6px 10px; background:var(--raise); color:var(--accent); border:1px solid var(--line); border-radius:8px; cursor:pointer; }
@@ -91,7 +91,7 @@ document.addEventListener("DOMContentLoaded", function () {
       (s?text("院校与资料来源","Institution & sources"):text("数学 · 物理 · 化学","Math · Physics · Chemistry"));
     return `<div class="sc" data-key="${k}" id="${k}">
       <div class="top"><span class="fl ${cc}">${en?cc:N.FLAG[cc]}</span>${prov?`<b class="prov">${prov}</b>`:""}<span class="st${s?.[2]?" on":""}">${ready?label:"…"}</span></div>
-      <h3><a href="../${path}">${en?original:zh}</a></h3><div class="en">${en?"":original}</div>
+      <h2><a href="../${path}">${en?original:zh}</a></h2><div class="en">${en?"":original}</div>
       <div class="nums">${numbers}</div>
       ${cc==="CA"&&!ca?`<a href="../canada/${k}/" class="national" data-nodrag>${text("全国统一口径","National view")} ↗</a>`:""}</div>`;
   }

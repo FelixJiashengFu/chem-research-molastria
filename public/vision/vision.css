@@ -29,9 +29,9 @@ html[lang=en] .vs-sub{font-family:var(--font-num);font-style:italic}
 /* 第一部分：原文 */
 .vs-essay{border-top:1px solid var(--line);padding-top:18px}
 .vs-part{max-width:660px;margin:30px auto 0}
-.vs-part h3{display:flex;align-items:baseline;flex-wrap:wrap;gap:4px 12px;margin:0 0 14px;font-family:var(--font-serif);font-size:19px;font-weight:600;color:var(--ink)}
-html[lang=en] .vs-part h3{font-family:var(--font-num)}
-.vs-part h3 small{font:italic 400 13px var(--font-num);color:var(--muted)}
+.vs-part h2{display:flex;align-items:baseline;flex-wrap:wrap;gap:4px 12px;margin:0 0 14px;font-family:var(--font-serif);font-size:19px;font-weight:600;color:var(--ink)}
+html[lang=en] .vs-part h2{font-family:var(--font-num)}
+.vs-part h2 small{font:italic 400 13px var(--font-num);color:var(--muted)}
 .vs-num{font:400 22px/1 var(--font-num);color:var(--gold-ink);min-width:30px}
 .vs-para{margin:0 0 14px}
 .vs-para p{margin:0;font-family:var(--font-serif);font-size:16px;line-height:2;color:var(--ink-2)}

@@ -28,7 +28,7 @@
   </figure>`;
 
   const essay = V.parts.map((p, i) => `<section class="vs-part" id="part-${i + 1}" aria-labelledby="part-${i + 1}-h">
-      <h3 id="part-${i + 1}-h"><span class="vs-num" aria-hidden="true">${ROMAN[i]}</span><span>${L([p.zh, p.en])}</span>${en ? '' : `<small lang="en">${p.en}</small>`}</h3>
+      <h2 id="part-${i + 1}-h"><span class="vs-num" aria-hidden="true">${ROMAN[i]}</span><span>${L([p.zh, p.en])}</span>${en ? '' : `<small lang="en">${p.en}</small>`}</h2>
       ${p.body.map(para).join('')}${i === 0 ? eras : ''}
     </section>`).join('');
 

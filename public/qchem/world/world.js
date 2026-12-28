@@ -685,7 +685,7 @@ const camCtl=window.MolAstriaWidgets?.canvasControls(canvas,{
   mode:'rotate',
   compact:true,
   className:'mw-canvas-float',
-  container:document.body,
+  container:$('#main')||document.body,
   toolbarLabel:['三维相机控制','3D camera controls'],
   motion:{onChange:syncMotionState},
   onLeft:()=>{cam.g.yaw+=.22;lastInput=time;redrawIfPaused()},

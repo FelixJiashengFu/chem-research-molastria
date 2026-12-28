@@ -53,7 +53,7 @@
 .title-row { margin:25px 0 23px; gap:20px; }
 .title-row>div { flex:1; min-width:min(440px,100%); }
 .kicker,.minihead { color:var(--fir); font:600 12px/1.4 var(--mono); letter-spacing:.095em; }
-.minihead { font-size:12.5px; letter-spacing:0; gap:5px; }
+.minihead,.atlas h3.minihead { margin:0; font:600 12.5px/1.4 var(--mono); letter-spacing:0; gap:5px; }
 .kicker { margin-bottom:10px; }
 .kicker .ico { color:var(--fire); width:19px; height:19px; }
 .kicker i { display:block; width:22px; border-bottom:1px solid var(--fir); }
