@@ -98,6 +98,37 @@ test('each chapter of the eighteen sections has one to three next steps, and the
   assert.deepEqual(Object.keys(R.GO).filter((k) => !used.has(k)), [], 'places nobody links to');
 });
 
+test('route link labels strip leading zeros so aria-label starts with the visible chapter number', () => {
+  assert.deepEqual(R.routeLabel('01 · 为什么是密度'), { text: '1', label: '1 · 为什么是密度' });
+  assert.deepEqual(R.routeLabel('01 · Why the density'), { text: '1', label: '1 · Why the density' });
+  assert.deepEqual(R.routeLabel('09 · TDDFT'), { text: '9', label: '9 · TDDFT' });
+  assert.deepEqual(R.routeLabel('10 · 把 DFT 算对'), { text: '10', label: '10 · 把 DFT 算对' });
+  assert.deepEqual(R.routeLabel('12 · Beyond point groups'), { text: '12', label: '12 · Beyond point groups' });
+  assert.deepEqual(R.routeLabel('Appendix · Overview'), { text: 'Appendix · Overview', label: 'Appendix · Overview' });
+  assert.deepEqual(R.routeLabel(''), { text: '', label: '' });
+  assert.deepEqual(R.routeLabel(null), { text: '', label: '' });
+
+  let checked = 0;
+  for (const b of BOOKS) {
+    const routes = R.ROUTES[b[0]];
+    if (!routes) continue;
+    for (const lang of ['zh', 'en']) {
+      const byId = new Map(book(b, lang).index.chapters.map((c) => [c.id, c]));
+      for (const [, , chain] of routes) {
+        for (const id of chain.split(' ')) {
+          const c = byId.get(id), title = R.plain(c.title.replace(/<[^>]+>/g, ''));
+          const r = R.routeLabel(`${c.n} · ${title}`);
+          assert.equal(r.text, String(Number(c.n)), `${b[0]} ${lang} ${id}: visible text`);
+          assert.ok(r.label.startsWith(`${r.text} · `), `${b[0]} ${lang} ${id}: ${r.label}`);
+          assert.equal(r.label, `${r.text} · ${title}`, `${b[0]} ${lang} ${id}: preserves full title`);
+          checked++;
+        }
+      }
+    }
+  }
+  assert.ok(checked >= 200, `checked ${checked} route labels across 12 sections`);
+});
+
 test('every reading page loads the shared parts in the right order', () => {
   const script = (up, f) => `<script src="${up}${f}" defer></script>`;
   for (const dir of [...BOOKS.map((b) => b[0]), ...HALLS, ...OTHERS]) {

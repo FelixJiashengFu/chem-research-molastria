@@ -12,7 +12,7 @@ import { build as siteIndex } from './build-site-index.mjs';
 const require = createRequire(import.meta.url);
 const START = require('../public/start/start-core.js');
 const { simpleMath } = require('../public/review/review-core.js');
-const { script, plain, minutes, ROUTES } = require('../public/shared-reader.js'); // 上下标怎么认、阅读时间怎么算、常见的几条读法：和阅读页是同一份
+const { script, plain, minutes, ROUTES, routeLabel } = require('../public/shared-reader.js'); // 上下标怎么认、阅读时间怎么算、常见的几条读法：和阅读页是同一份
 const PUB = fileURLToPath(new URL('../public/', import.meta.url));
 
 const read = (f) => readFileSync(PUB + f, 'utf8');
@@ -265,7 +265,7 @@ ${o.labels()}
 <p class="fs-jump pre-hold" aria-hidden="true">${o.jump.map((t) => `<span class="button">${t}</span>`).join('')}</p>
 </section>
 <section class="fs-block"><h2>${W.chapters(L.chapters.length)}</h2>${L.mapNote ? `<p class="muted">${local(L.mapNote)}</p>` : ''}<p class="chm-progress pre-hold" aria-hidden="true">0</p>
-${routes ? `<div class="rd-route"><p class="rd-route-h">${W.routes}</p><ul class="rd-routes">${routes.map(([zh, en, ids]) => `<li><b>${esc(lang === 'en' ? en : zh)}</b><span class="rd-chain">${ids.split(' ').filter((id) => byId.has(id)).map((id) => { const c = byId.get(id), t = `${c.n} · ${esc(text(c.title))}`; return `<a href="${toText(b, id, lang)}" title="${t}" aria-label="${t}">${Number(c.n)}</a>`; }).join('')}</span></li>`).join('')}</ul></div>` : ''}
+${routes ? `<div class="rd-route"><p class="rd-route-h">${W.routes}</p><ul class="rd-routes">${routes.map(([zh, en, ids]) => `<li><b>${esc(lang === 'en' ? en : zh)}</b><span class="rd-chain">${ids.split(' ').filter((id) => byId.has(id)).map((id) => { const c = byId.get(id), r = routeLabel(`${c.n} · ${text(c.title)}`), t = esc(r.label); return `<a href="${toText(b, id, lang)}" title="${t}" aria-label="${t}">${esc(r.text)}</a>`; }).join('')}</span></li>`).join('')}</ul></div>` : ''}
 ${(L.groups?.length ? L.groups : [{ ids: L.chapters.map((c) => c.id) }]).map((g) => `${g.title ? `<h3 class="${b.css}-group">${esc(g.title)}</h3>` : ''}<div class="chm-chapters">${g.ids.filter((id) => byId.has(id)).map((id) => o.card(byId.get(id))).join('')}</div>`).join('')}</section></div>`;
   }).join('\n');
 }

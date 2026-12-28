@@ -218,7 +218,14 @@
     'world-models/': [['只看和化学有关的', 'Only the chemistry', 'what physics molecular lab limits']],
     'protein-design/': [['先看做到了什么', 'What has been achieved', 'why binder enzyme wet']],
   };
-  if (typeof module === 'object' && module.exports) { module.exports = { minutes, script, plain, GO, NEXT, AFTER, ROUTES }; return; }
+  /** 阅读路线的圆按钮只显示不带前导零的章号，无障碍名称和提示也要从同一数字起头，保留完整章名（WCAG 2.2 SC 2.5.3）。 */
+  function routeLabel(raw) {
+    const s = String(raw ?? '').trim(), m = s.match(/^(\d+)([\s\S]*)$/);
+    if (!m) return { text: s, label: s };
+    const n = m[1].replace(/^0+(?=\d)/, '');
+    return { text: n, label: `${n}${m[2]}` };
+  }
+  if (typeof module === 'object' && module.exports) { module.exports = { minutes, script, plain, routeLabel, GO, NEXT, AFTER, ROUTES }; return; }
   if (!doc || window.MOLASTRIA_READER) return;
 
   // 阅读器还没读自己的存档：先把别的设备读过的章拆回来，打开就是打过勾的。之后每打开一章（chapter）、读完一章都收一次
@@ -550,7 +557,7 @@
       const ul = h('ul', 'rd-routes');
       for (const [zh, e, ids] of ROUTES[dir]) {
         const li = h('li', '', h('b', '', L(zh, e))), chain = h('span', 'rd-chain');
-        for (const id of ids.split(' ')) { const o = opts.find((x) => x.value === id); if (!o) continue; const a = inside(p, o); a.title = o.textContent; a.setAttribute('aria-label', o.textContent); a.textContent = String(parseInt(o.textContent, 10)); routes.push(a); chain.append(a); }
+        for (const id of ids.split(' ')) { const o = opts.find((x) => x.value === id); if (!o) continue; const a = inside(p, o), r = routeLabel(o.textContent); a.title = r.label; a.setAttribute('aria-label', r.label); a.textContent = r.text; routes.push(a); chain.append(a); }
         li.append(chain); ul.append(li);
       }
       map.before(h('div', 'rd-route', h('p', 'rd-route-h', L('从哪里开始', 'Where to start')), ul));
