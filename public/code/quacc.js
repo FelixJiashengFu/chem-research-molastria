@@ -54,10 +54,13 @@
     const list = engines();
     if (!list.some((e) => e.id === Q.engineFor(S.recipe, S.engine))) S.engine = list[0].id;
     const eid = Q.engineFor(S.recipe, S.engine);
-    $('qc-engine').innerHTML = list.map((e) => `<option value="${e.id}">${esc(tr(e.name))}${e.model ? '' : ` · ${esc(tr('只在本机'))}`}</option>`).join('');
+    const isEn = en();
+    $('qc-engine').innerHTML = list.map((e) => `<option value="${e.id}">${esc(tr(e.name))}${e.model || e.name.includes('只在本机') ? '' : ` · ${esc(tr('只在本机'))}`}</option>`).join('');
     $('qc-engine').value = eid;
     const E = Q.ENGINE[eid];
-    $('qc-engine-note').textContent = `${tr('许可证')}：${tr(E.license)}。${tr(E.note)}`;
+    $('qc-engine-note').textContent = isEn
+      ? `${tr('许可证')}: ${tr(E.license)}. ${tr(E.note)}`
+      : `${tr('许可证')}：${tr(E.license)}。${tr(E.note)}`;
     const slab = S.recipe === 'slabs';
     $('qc-mols').hidden = slab; $('qc-slab').hidden = !slab;
     $('qc-method-l').hidden = $('qc-basis-l').hidden = eid !== 'psi4';
@@ -68,7 +71,7 @@
     const n = s.items.length;
     $('qc-count').textContent = slab ? '' : [
       `${tr('共')} ${n} ${tr('个分子')}`,
-      bad.length ? `${tr('不是 SMILES 的行')}：${bad.join(', ')}` : '',
+      bad.length ? `${tr('不是 SMILES 的行')}${isEn ? ': ' : '：'}${bad.join(', ')}` : '',
       n > Q.MAX_ITEMS ? `${tr('在线一批最多')} ${Q.MAX_ITEMS} ${tr('个')}` : '',
       extra.length ? `${tr('本机脚本最多')} ${Q.MAX_LOCAL} ${tr('个')}` : '',
     ].filter(Boolean).join(' · ');
@@ -80,7 +83,12 @@
       : !health.online ? tr('站长的电脑现在离线，可以先用右边的脚本')
       : h && !h.ready ? tr('站长的电脑上还没有装这个引擎')
       : `${tr('用掉今天在线计算次数')} ${Q.cost(s)} ${tr('次')}${h && (h.queue || h.running) ? ` · ${tr('前面排队')} ${(h.queue || 0) + (h.running ? 1 : 0)} ${tr('个')}` : ''}`;
-    $('qc-install').innerHTML = `${esc(tr('安装'))}：<code translate="no">${esc(E.install.replace(/；.*$/, ''))}</code>${E.install.includes('；') ? `。${esc(tr(E.install.replace(/^.*?；/, '')))}` : ''}`;
+    const installCmd = E.install.replace(/；.*$/, '');
+    const installFull = E.install.includes('；') ? tr(E.install) : '';
+    const installTail = E.install.includes('；')
+      ? (installFull !== E.install && installFull.includes(';') ? installFull.replace(/^.*?;\s*/, '') : tr(E.install.replace(/^.*?；/, '')))
+      : '';
+    $('qc-install').innerHTML = `${esc(tr('安装'))}${isEn ? ': ' : '：'}<code translate="no">${esc(installCmd)}</code>${installTail ? `${isEn ? '; ' : '。'}${esc(installTail)}` : ''}`;
     $('qc-script').textContent = Q.script(s);
     save({ qcRecipe: S.recipe, qcEngine: S.engine, qcMethod: s.method, qcBasis: s.basis, qcMetal: s.element, qcIndex: s.max_index, qcFmax: s.fmax, qcTemp: s.temperature, qcList: $('qc-list').value });
   }
