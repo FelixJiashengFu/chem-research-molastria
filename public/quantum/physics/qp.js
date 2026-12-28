@@ -230,15 +230,48 @@
     $('#d2-pcap').innerHTML = C(esc(en ? `Wave packet (grey band = barrier). Probability beyond the barrier: ${fmt(right)}; T(E) averaged over the packet: ${fmt(st.avg)}.` : `波包（灰色带是势垒）。已穿过势垒的概率：${fmt(right)}；T(E) 在波包能量分布上的平均：${fmt(st.avg)}。`));
     cv.setAttribute('aria-label', en ? 'Wave packet hitting the barrier' : '波包撞上势垒');
   };
-  const stopAnim = () => { if (anim) cancelAnimationFrame(anim.raf); anim = null; };
+  let d2InView = true;
+  const syncD2Anim = () => {
+    if (!anim) return;
+    if (!d2InView || document.hidden) {
+      if (anim.raf) { cancelAnimationFrame(anim.raf); anim.raf = 0; }
+      return;
+    }
+    if (!anim.raf && anim.tick) anim.raf = requestAnimationFrame(anim.tick);
+  };
+  const stopAnim = () => { if (anim?.raf) cancelAnimationFrame(anim.raf); anim = null; };
   $('#d2-go').addEventListener('click', () => {
-    stopAnim(); const s = packetSetup(); anim = { s, raf: 0 };
+    stopAnim();
+    const s = packetSetup();
     const reduce = matchMedia('(prefers-reduced-motion: reduce)').matches;
-    const tick = () => { if (!anim) return; s.step(s.psi, reduce ? 400 : 12); s.t += reduce ? 400 : 12; drawPacket(s); if (s.t < 1600 * (1.3 / Math.max(0.3, s.k0)) && !reduce) anim.raf = requestAnimationFrame(tick); else anim = null; };
+    const tick = () => {
+      if (!anim || anim.s !== s) return;
+      anim.raf = 0;
+      if (!reduce && (!d2InView || document.hidden)) return;
+      s.step(s.psi, reduce ? 400 : 12);
+      s.t += reduce ? 400 : 12;
+      drawPacket(s);
+      if (s.t < 1600 * (1.3 / Math.max(0.3, s.k0)) && !reduce) {
+        if (d2InView && !document.hidden) anim.raf = requestAnimationFrame(tick);
+      } else {
+        anim = null;
+      }
+    };
+    anim = { s, raf: 0, tick };
     tick();
   });
   $('#d2-stop').addEventListener('click', stopAnim);
   for (const id of ['d2-m', 'd2-v', 'd2-a', 'd2-e']) $(`#${id}`).addEventListener('input', () => { stopAnim(); draw2(); });
+  const d2Packet = $('#d2-packet');
+  if (d2Packet && typeof IntersectionObserver === 'function') {
+    new IntersectionObserver((es) => {
+      const last = es[es.length - 1];
+      if (!last) return;
+      d2InView = !!last.isIntersecting;
+      syncD2Anim();
+    }, { threshold: 0.15 }).observe(d2Packet);
+  }
+  document.addEventListener('visibilitychange', syncD2Anim);
 
   // 演示 3
   let seed = 7;
