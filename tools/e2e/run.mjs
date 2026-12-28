@@ -980,14 +980,20 @@ check('hosted AI: a long conversation sends less history and still counts once',
 
 check('Pro pages: no serious accessibility problems in light or dark', async () => {
   const problems = [];
+  const semanticRules = new Set(['aria-allowed-role', 'landmark-unique']);
   for (const colorScheme of ['light', 'dark']) {
     const p = await open({ colorScheme });
-    const scan = async (name) => {
+    const scan = async (name, onlySemantic = false) => {
       await p.waitForTimeout(400); // colour transitions finish
       await p.addScriptTag({ path: fileURLToPath(new URL('./node_modules/axe-core/axe.min.js', import.meta.url)) });
-      const found = await p.evaluate(async () => (await window.axe.run(document, { resultTypes: ['violations'] })).violations
-        .filter((v) => v.impact === 'serious' || v.impact === 'critical')
-        .flatMap((v) => v.nodes.map((n) => `${v.id} ${n.target[0]} ${n.any[0]?.data?.contrastRatio ?? ''} ${n.any[0]?.data?.fgColor ?? ''} on ${n.any[0]?.data?.bgColor ?? ''}`)));
+      const found = await p.evaluate(async ({ onlySemantic: semanticOnly, rules }) => {
+        const opts = semanticOnly
+          ? { runOnly: { type: 'rule', values: rules }, resultTypes: ['violations'] }
+          : { resultTypes: ['violations'] };
+        return (await window.axe.run(document, opts)).violations
+          .filter((v) => semanticOnly || v.impact === 'serious' || v.impact === 'critical' || rules.includes(v.id))
+          .flatMap((v) => v.nodes.map((n) => `${v.id} ${n.target[0]} ${n.any[0]?.data?.contrastRatio ?? ''} ${n.any[0]?.data?.fgColor ?? ''} on ${n.any[0]?.data?.bgColor ?? ''}`));
+      }, { onlySemantic, rules: [...semanticRules] });
       problems.push(...found.map((f) => `${colorScheme} ${name}: ${f}`));
     };
     await go(p, '/pro/index.html');
@@ -997,6 +1003,10 @@ check('Pro pages: no serious accessibility problems in light or dark', async () 
     await signIn(p, 'admin@example.com');
     await p.waitForSelector('#card-list li');
     await scan('account');
+    await go(p, '/news/');
+    await scan('news', true);
+    await go(p, '/train/');
+    await scan('train', true);
     await p.context().close();
   }
   assert.deepEqual(problems, []);
@@ -3808,8 +3818,12 @@ check('account sign-in mode tabs: reversible #vip hash sync, clean footer, mid-O
   assert.equal(await p.getAttribute('#tab-signin', 'aria-selected'), 'false');
   assert.equal(await p.getAttribute('#tab-vip', 'tabindex'), '0');
   assert.equal(await p.getAttribute('#tab-signin', 'tabindex'), '-1');
-  assert.equal(await p.getAttribute('#login-form', 'role'), 'tabpanel');
-  assert.equal(await p.getAttribute('#login-form', 'aria-labelledby'), 'tab-vip');
+  assert.equal(await p.getAttribute('#tab-signin', 'aria-controls'), 'login-panel');
+  assert.equal(await p.getAttribute('#tab-vip', 'aria-controls'), 'login-panel');
+  assert.equal(await p.getAttribute('#login-panel', 'role'), 'tabpanel');
+  assert.equal(await p.getAttribute('#login-panel', 'aria-labelledby'), 'tab-vip');
+  assert.equal(await p.getAttribute('#login-form', 'role'), null);
+  assert.equal(await p.getAttribute('#login-form', 'aria-labelledby'), null);
   assert.equal(await text(p, '#acct-login .acct-fine'), '看看 Pro 支持者');
   assert.ok(!/·/.test(await text(p, '#acct-login .acct-fine')), 'no dangling separator in .acct-fine');
   assert.equal(await p.locator('#card-toggle').count(), 0);
@@ -3820,7 +3834,7 @@ check('account sign-in mode tabs: reversible #vip hash sync, clean footer, mid-O
   assert.equal(await p.getAttribute('#tab-vip', 'aria-selected'), 'false');
   assert.equal(await p.getAttribute('#tab-signin', 'tabindex'), '0');
   assert.equal(await p.getAttribute('#tab-vip', 'tabindex'), '-1');
-  assert.equal(await p.getAttribute('#login-form', 'aria-labelledby'), 'tab-signin');
+  assert.equal(await p.getAttribute('#login-panel', 'aria-labelledby'), 'tab-signin');
   assert.equal(await p.evaluate(() => location.hash), '');
   assert.ok(await p.locator('#login-next').isVisible());
   assert.ok(await p.locator('#login-free').isVisible());
@@ -3832,34 +3846,34 @@ check('account sign-in mode tabs: reversible #vip hash sync, clean footer, mid-O
   assert.equal(await p.getAttribute('#tab-vip', 'aria-selected'), 'true');
   assert.equal(await p.getAttribute('#tab-vip', 'tabindex'), '0');
   assert.equal(await p.getAttribute('#tab-signin', 'tabindex'), '-1');
-  assert.equal(await p.getAttribute('#login-form', 'aria-labelledby'), 'tab-vip');
+  assert.equal(await p.getAttribute('#login-panel', 'aria-labelledby'), 'tab-vip');
   await p.keyboard.press('Home');
   await p.waitForSelector('#card-field', { state: 'hidden' });
   assert.equal(await p.evaluate(() => document.activeElement?.id), 'tab-signin');
   assert.equal(await p.getAttribute('#tab-signin', 'aria-selected'), 'true');
   assert.equal(await p.getAttribute('#tab-signin', 'tabindex'), '0');
   assert.equal(await p.getAttribute('#tab-vip', 'tabindex'), '-1');
-  assert.equal(await p.getAttribute('#login-form', 'aria-labelledby'), 'tab-signin');
+  assert.equal(await p.getAttribute('#login-panel', 'aria-labelledby'), 'tab-signin');
   await p.keyboard.press('End');
   await p.waitForSelector('#card-field:not([hidden])');
   assert.equal(await p.evaluate(() => document.activeElement?.id), 'tab-vip');
   assert.equal(await p.getAttribute('#tab-vip', 'aria-selected'), 'true');
   assert.equal(await p.getAttribute('#tab-vip', 'tabindex'), '0');
   assert.equal(await p.getAttribute('#tab-signin', 'tabindex'), '-1');
-  assert.equal(await p.getAttribute('#login-form', 'aria-labelledby'), 'tab-vip');
+  assert.equal(await p.getAttribute('#login-panel', 'aria-labelledby'), 'tab-vip');
   await p.keyboard.press('ArrowLeft');
   await p.waitForSelector('#card-field', { state: 'hidden' });
   assert.equal(await p.evaluate(() => document.activeElement?.id), 'tab-signin');
   assert.equal(await p.getAttribute('#tab-signin', 'aria-selected'), 'true');
   assert.equal(await p.getAttribute('#tab-signin', 'tabindex'), '0');
   assert.equal(await p.getAttribute('#tab-vip', 'tabindex'), '-1');
-  assert.equal(await p.getAttribute('#login-form', 'aria-labelledby'), 'tab-signin');
+  assert.equal(await p.getAttribute('#login-panel', 'aria-labelledby'), 'tab-signin');
   await p.reload({ waitUntil: 'domcontentloaded' });
   await p.waitForSelector('#acct-login:not([hidden])');
   assert.equal(await p.getAttribute('#tab-signin', 'aria-selected'), 'true');
   assert.equal(await p.getAttribute('#tab-signin', 'tabindex'), '0');
   assert.equal(await p.getAttribute('#tab-vip', 'tabindex'), '-1');
-  assert.equal(await p.getAttribute('#login-form', 'aria-labelledby'), 'tab-signin');
+  assert.equal(await p.getAttribute('#login-panel', 'aria-labelledby'), 'tab-signin');
   assert.ok(await p.locator('#card-field').isHidden());
   // Mid-OTP: mode tabs are disabled and re-enabled on Change email
   await p.fill('#login-email', 'tabs-e2e@example.com');

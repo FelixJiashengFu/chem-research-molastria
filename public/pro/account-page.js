@@ -294,7 +294,7 @@
     signInTab.tabIndex = active ? -1 : 0;
     vipTab.setAttribute('aria-selected', String(active));
     vipTab.tabIndex = active ? 0 : -1;
-    form.setAttribute('aria-labelledby', active ? 'tab-vip' : 'tab-signin');
+    $('login-panel')?.setAttribute('aria-labelledby', active ? 'tab-vip' : 'tab-signin');
     if (clearMsg) say(msg, '');
     if (active) $('login-h').textContent = L('用 VIP 卡开通 Pro', 'Activate Pro with VIP card');
     if (syncHash) syncVipHash(active);

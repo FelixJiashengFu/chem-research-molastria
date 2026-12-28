@@ -1717,6 +1717,86 @@ async function main() {
       }
     }
 
+    // 10. Semantic roles and unique landmarks across /news/, /pro/, /pro/account.html, and /train/ in light & dark modes.
+    {
+      const LANDMARK_RULES = ['aria-allowed-role', 'landmark-unique', 'scrollable-region-focusable'];
+      const routes = ['/news/', '/pro/', '/pro/account.html', '/train/'];
+      for (const colorScheme of ['light', 'dark']) {
+        for (const route of routes) {
+          const { ctx, page, errors } = await openPage(browser, baseUrl, route, { colorScheme });
+          try {
+            if (route === '/pro/account.html') {
+              await page.waitForSelector('#acct-login:not([hidden])');
+              assert.equal(await page.getAttribute('#tab-signin', 'aria-controls'), 'login-panel');
+              assert.equal(await page.getAttribute('#tab-vip', 'aria-controls'), 'login-panel');
+              assert.equal(await page.getAttribute('#login-panel', 'role'), 'tabpanel');
+              assert.equal(await page.getAttribute('#login-panel', 'aria-labelledby'), 'tab-signin');
+              assert.equal(await page.getAttribute('#login-form', 'role'), null);
+              assert.equal(await page.getAttribute('#login-form', 'aria-labelledby'), null);
+              await page.click('#tab-vip');
+              assert.equal(await page.getAttribute('#login-panel', 'aria-labelledby'), 'tab-vip');
+              await page.click('#tab-signin');
+              assert.equal(await page.getAttribute('#login-panel', 'aria-labelledby'), 'tab-signin');
+            } else if (route === '/news/') {
+              const newsInfo = await page.evaluate(() => ({
+                schemes: [...document.querySelectorAll('figure.nw-scheme')].map((el) => ({
+                  role: el.getAttribute('role'),
+                  tabindex: el.getAttribute('tabindex'),
+                  svgRole: el.querySelector('svg')?.getAttribute('role'),
+                })),
+                tables: [...document.querySelectorAll('.nw-table-wrap')].map((el) => ({
+                  role: el.getAttribute('role'),
+                  tabindex: el.getAttribute('tabindex'),
+                  label: el.getAttribute('aria-label'),
+                })),
+              }));
+              assert.equal(newsInfo.schemes.length, 3, 'news renders 3 figure.nw-scheme diagrams');
+              for (const s of newsInfo.schemes) {
+                assert.equal(s.role, null, 'figure.nw-scheme must not set role="region"');
+                assert.equal(s.tabindex, '0', 'figure.nw-scheme must remain keyboard focusable');
+                assert.equal(s.svgRole, 'img', 'figure.nw-scheme svg keeps role="img"');
+              }
+              assert.equal(newsInfo.tables.length, 35, 'news renders 35 .nw-table-wrap containers');
+              for (const t of newsInfo.tables) {
+                assert.equal(t.role, 'group', '.nw-table-wrap must use role="group"');
+                assert.equal(t.tabindex, '0', '.nw-table-wrap must remain keyboard focusable');
+                assert.ok(t.label && t.label.length > 0, '.nw-table-wrap keeps accessible label');
+              }
+            } else {
+              const expectedTables = route === '/pro/' ? 1 : 7;
+              const tableInfo = await page.evaluate(() =>
+                [...document.querySelectorAll('.table-wrap')].map((el) => ({
+                  role: el.getAttribute('role'),
+                  tabindex: el.getAttribute('tabindex'),
+                  labelledby: el.getAttribute('aria-labelledby'),
+                })),
+              );
+              assert.equal(tableInfo.length, expectedTables, `${route} renders ${expectedTables} .table-wrap containers`);
+              for (const t of tableInfo) {
+                assert.equal(t.role, 'group', `${route} .table-wrap must use role="group"`);
+                assert.equal(t.tabindex, '0', `${route} .table-wrap must remain keyboard focusable`);
+                assert.ok(t.labelledby && t.labelledby.length > 0, `${route} .table-wrap keeps aria-labelledby`);
+              }
+            }
+
+            await page.addScriptTag({ path: AXE_PATH });
+            const results = await page.evaluate(async (rules) => {
+              return await window.axe.run(document, {
+                runOnly: { type: 'rule', values: rules },
+              });
+            }, LANDMARK_RULES);
+            const fmt = (list) =>
+              list.map((r) => `${r.id}: ${r.nodes.map((n) => `${n.target.join(' ')} (${n.failureSummary || ''})`).join('; ')}`);
+            assert.deepEqual(fmt(results.violations), [], `axe violations on ${colorScheme} ${route}`);
+            assert.deepEqual(errors, [], `page errors on ${colorScheme} ${route}`);
+            console.log(`PASS semantic roles & landmarks (${colorScheme}): ${route}`);
+          } finally {
+            await ctx.close();
+          }
+        }
+      }
+    }
+
     console.log('\nALL A11Y WIDGET REGRESSION CHECKS PASSED');
   } finally {
     await browser.close();

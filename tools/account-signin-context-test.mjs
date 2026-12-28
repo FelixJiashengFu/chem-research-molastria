@@ -139,6 +139,7 @@ function buildEnv({
   add('div', 'login-tabs');
   add('button', 'tab-signin', { attrs: { role: 'tab', 'aria-selected': 'true' } });
   add('button', 'tab-vip', { attrs: { role: 'tab', 'aria-selected': 'false' } });
+  add('div', 'login-panel', { attrs: { role: 'tabpanel', 'aria-labelledby': 'tab-signin' } });
   add('h2', 'login-h');
   add('p', 'login-next', { hidden: true });
   add('p', 'login-free', { hidden: true });
