@@ -116,7 +116,7 @@ test('route link labels strip leading zeros so aria-label starts with the visibl
       const byId = new Map(book(b, lang).index.chapters.map((c) => [c.id, c]));
       for (const [, , chain] of routes) {
         for (const id of chain.split(' ')) {
-          const c = byId.get(id), title = R.plain(c.title.replace(/<[^>]+>/g, ''));
+          const c = byId.get(id), title = R.plain(c.title);
           const r = R.routeLabel(`${c.n} · ${title}`);
           assert.equal(r.text, String(Number(c.n)), `${b[0]} ${lang} ${id}: visible text`);
           assert.ok(r.label.startsWith(`${r.text} · `), `${b[0]} ${lang} ${id}: ${r.label}`);
