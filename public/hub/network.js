@@ -648,7 +648,16 @@
     if (typeFilter) list = list.filter((x) => x.doc.type === typeFilter);
     const part = list.slice(0, shown);
     let html = part.map((x) => card(x, mark)).join('');
-    if (!list.length) html = '<div class="empty">没有命中条目。换个说法，或点上方的关联概念试试。</div>';
+    if (!list.length) {
+      const hasRelated = ((R.related?.length || 0) + (R.siblings?.length || 0)) > 0;
+      const msg = hasRelated
+        ? '没有命中条目。换个说法，或点上方的关联概念试试。'
+        : '没有命中条目。换个说法，或返回全网概览看看常见节点。';
+      const reset = R.mode !== 'overview'
+        ? '<button type="button" class="btn ghost small-btn net-empty-reset" data-net-reset>返回全网概览</button>'
+        : '';
+      html = `<div class="empty"><p>${msg}</p>${reset}</div>`;
+    }
     const ext = NET.dedupe(R.extended);
     if (ext.length && !sourceFilter && !typeFilter && list.length <= shown) {
       const names = R.related.slice(0, 3).map((r) => display(r.entity)).join('、');
@@ -855,6 +864,8 @@
     if (sf) { sourceFilter = sourceFilter === sf.dataset.srcFilter ? '' : sf.dataset.srcFilter; shown = 30; renderResults(); return; }
     const tf = ev.target.closest('[data-type-filter]');
     if (tf) { typeFilter = typeFilter === tf.dataset.typeFilter ? '' : tf.dataset.typeFilter; shown = 30; renderResults(); return; }
+    const rst = ev.target.closest('[data-net-reset]');
+    if (rst) { navigate({ q: '', src: '' }); return; }
     const tr = ev.target.closest('[data-trail]');
     if (tr) { const t = trail[Number(tr.dataset.trail)]; if (!t) return; trail = trail.slice(0, Number(tr.dataset.trail)); navigate({ q: t.q, src: t.src }); }
   });
