@@ -405,7 +405,7 @@
       syncPlay();
     }, { threshold: 0.15 }) : null;
     io?.observe(stage);
-    const onVis = frames > 1 ? () => { if (gone()) return; syncPlay(); } : null;
+    const onVis = frames > 1 && typeof document.addEventListener === 'function' ? () => { if (gone()) return; syncPlay(); } : null;
     if (onVis) document.addEventListener('visibilitychange', onVis);
 
     el.dataset.ready = 'true';
@@ -418,7 +418,7 @@
         dead = true;
         ctl?.destroy();
         stop(); mo.disconnect(); mq.removeEventListener?.('change', onTheme); ro?.disconnect(); io?.disconnect();
-        if (onVis) document.removeEventListener('visibilitychange', onVis);
+        if (onVis) document.removeEventListener?.('visibilitychange', onVis);
         try { viewer.dispose(); } catch { /* gone */ }
         if (owns()) { el.innerHTML = ''; delete el.dataset.ready; } // 框里已经是别人（新的一次打开、3Dmol）的内容时不去清它
         if (el.ms === handle) el.ms = null;

@@ -271,7 +271,9 @@
       syncD2Anim();
     }, { threshold: 0.15 }).observe(d2Packet);
   }
-  document.addEventListener('visibilitychange', syncD2Anim);
+  if (typeof document.addEventListener === 'function') {
+    document.addEventListener('visibilitychange', syncD2Anim);
+  }
 
   // 演示 3
   let seed = 7;

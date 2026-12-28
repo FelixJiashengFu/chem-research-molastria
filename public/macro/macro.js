@@ -209,7 +209,7 @@
         cancelAnimationFrame(q); q = 0;
         stopPlay();
         if (io) { io.disconnect(); io = null; }
-        if (onVis) { document.removeEventListener('visibilitychange', onVis); onVis = null; }
+        if (onVis) { document.removeEventListener?.('visibilitychange', onVis); onVis = null; }
       };
       const syncRun = () => {
         if (dead || !el.isConnected) { if (!dead) teardown(); return; }
@@ -240,8 +240,10 @@
           }, { threshold: 0.15 });
           io.observe(el);
         }
-        onVis = () => syncRun();
-        document.addEventListener('visibilitychange', onVis);
+        if (typeof document.addEventListener === 'function') {
+          onVis = () => syncRun();
+          document.addEventListener('visibilitychange', onVis);
+        }
       }
       el.addEventListener('input', (e) => { const k = e.target.dataset.k; if (!k) return; s[k] = e.target.type === 'checkbox' ? e.target.checked : e.target.tagName === 'SELECT' ? e.target.value : Number(e.target.value); d.changed?.(s, k); later(); });
       el.addEventListener('change', (e) => { if (e.target.tagName === 'SELECT' && e.target.dataset.k) { s[e.target.dataset.k] = e.target.value; d.changed?.(s, e.target.dataset.k); later(); } });

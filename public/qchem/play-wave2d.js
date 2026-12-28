@@ -341,7 +341,9 @@ window.MOLASTRIA_PLAY_WAVE = (kit) => {
             syncAnim();
           }, { threshold: 0.15 }).observe(cv);
         }
-        document.addEventListener('visibilitychange', syncAnim);
+        if (typeof document.addEventListener === 'function') {
+          document.addEventListener('visibilitychange', syncAnim);
+        }
         const first = LV.findIndex((x) => x.stars.length && !got()[x.id]);
         choose(first < 0 ? 0 : first);
       },
