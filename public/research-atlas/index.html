@@ -34,6 +34,11 @@
 <script>
   (function () {
     var frame = document.getElementById('atlas-frame'), root = document.documentElement;
+    var about = document.querySelector('p.atlas-about');
+    var aboutZh = about ? about.textContent : '';
+    var aboutEn = 'Collaboration networks in mathematics, physics, and chemistry across twenty US and Chinese universities; maps of North American and Chinese quantum and computational chemistry groups; Top 20 researcher profiles; subfield statistical comparisons; and a North American computational chemistry industry report.';
+    var titleZh = document.title;
+    var titleEn = 'Research Atlas · US–China University Math, Physics & Chemistry Networks & Quantum Chemistry Map · MolAstria';
     // The atlas page being shown is mirrored in this page's address (#/top20/#A5…), so a reload (switching the
     // language) or a shared link opens the same page. Only paths inside app/ are accepted.
     function target() {
@@ -52,19 +57,30 @@
       return app + (i < 0 ? path + '?' + q : path.slice(0, i) + '?' + q + path.slice(i));
     }
     function post() { try { frame.contentWindow.postMessage(host(), '*'); } catch (e) {} }
-    new MutationObserver(post).observe(root, { attributes: true, attributeFilter: ['data-theme', 'data-font', 'lang'] });
-    frame.src = src(start);
     var appPath = new URL(app, location.href).pathname;
     function mirror() {
       try {
         var w = frame.contentWindow, p = w.location.pathname;
-        if (p.indexOf(appPath) !== 0) return;
+        if (p.indexOf(appPath) !== 0) return false;
         var rest = p.slice(appPath.length).replace(/index\.html$/, '') + w.location.hash;
         var next = rest ? '#/' + rest : '';
         if (next !== location.hash && !(next === '' && !location.hash)) history.replaceState(history.state, '', location.pathname + location.search + next);
-        var t = w.document.title; if (t) document.title = t + ' · 研究图谱 · MolAstria';
+        var t = w.document.title;
+        if (t) {
+          document.title = t + (root.lang === 'en' ? ' · Research Atlas · MolAstria' : ' · 研究图谱 · MolAstria');
+          return true;
+        }
       } catch (e) {}
+      return false;
     }
+    function syncLang() {
+      var en = root.lang === 'en';
+      if (about) about.textContent = en ? aboutEn : aboutZh;
+      if (!mirror()) document.title = en ? titleEn : titleZh;
+    }
+    syncLang();
+    new MutationObserver(function () { post(); syncLang(); }).observe(root, { attributes: true, attributeFilter: ['data-theme', 'data-font', 'lang'] });
+    frame.src = src(start);
     frame.addEventListener('load', function () {
       post(); mirror();
       try { frame.contentWindow.addEventListener('hashchange', mirror); } catch (e) {}
