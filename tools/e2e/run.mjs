@@ -7313,6 +7313,59 @@ check('code desk: inputs for nine programs, spin check, output reader, software 
   await finish(e);
 });
 
+check('code desk: same-page hashchange switches tabs, triggers lazy check and chem initializers, scrolls ensemble, ignores unknown hashes', async () => {
+  const p = await open();
+  const ctx = p.context();
+  let pypiCalls = 0;
+  await ctx.route('https://pypi.org/pypi/**', (r) => { pypiCalls++; return r.fulfill({ status: 200, contentType: 'application/json', headers: { 'access-control-allow-origin': '*' }, body: JSON.stringify({ info: { name: 'pyscf', version: '2.15.0', summary: 'PySCF', license: 'Apache-2.0', requires_python: '>=3.9', project_urls: { Repository: 'https://github.com/pyscf/pyscf' }, classifiers: [] }, urls: [{ upload_time_iso_8601: '2026-11-05T05:41:29Z' }] }) }); });
+  await ctx.route('https://api.osv.dev/**', (r) => r.fulfill({ status: 200, contentType: 'application/json', headers: { 'access-control-allow-origin': '*' }, body: '{}' }));
+  await ctx.route('https://api.github.com/**', (r) => r.fulfill({ status: 200, contentType: 'application/json', headers: { 'access-control-allow-origin': '*' }, body: JSON.stringify({ full_name: 'pyscf/pyscf', html_url: 'https://github.com/pyscf/pyscf', stargazers_count: 1720, pushed_at: '2026-11-10T02:30:05Z', archived: false, license: { spdx_id: 'Apache-2.0' } }) }));
+  await ctx.route('https://archive.softwareheritage.org/**', (r) => r.fulfill({ status: 200, contentType: 'application/json', headers: { 'access-control-allow-origin': '*' }, body: JSON.stringify({ date: '2026-10-30T12:00:00Z', status: 'full' }) }));
+  await go(p, '/code/index.html');
+  assert.equal(await p.evaluate(() => document.body.dataset.tab), 'input');
+  // #p-phonon
+  await p.evaluate(() => { location.hash = '#p-phonon'; });
+  await p.waitForFunction(() => document.body.dataset.tab === 'phonon');
+  assert.equal(await p.getAttribute('#t-phonon', 'aria-selected'), 'true');
+  assert.equal(await p.isVisible('#p-phonon'), true);
+  assert.equal(await p.evaluate(() => location.hash), '#p-phonon');
+  // #p-chem: RDKit table populates automatically
+  await p.evaluate(() => { location.hash = '#p-chem'; });
+  await p.waitForFunction(() => document.body.dataset.tab === 'chem');
+  assert.equal(await p.isVisible('#p-chem'), true);
+  assert.equal(await p.evaluate(() => location.hash), '#p-chem');
+  await p.waitForFunction(() => /算了 6 个分子/.test(document.getElementById('ci-status').textContent), null, { timeout: 60000 });
+  assert.equal(await p.locator('#ci-table tbody tr[data-i]').count(), 6);
+  // #p-check: software check-up runs once automatically
+  await p.evaluate(() => { location.hash = '#p-check'; });
+  await p.waitForFunction(() => document.body.dataset.tab === 'check');
+  assert.equal(await p.isVisible('#p-check'), true);
+  assert.equal(await p.evaluate(() => location.hash), '#p-check');
+  await p.waitForSelector('#ck-swh .ok');
+  assert.match(await text(p, '#ck-out'), /pyscf 2\.15\.0/);
+  assert.equal(pypiCalls, 1);
+  // #ensemble: switches to output and shows ensemble block
+  await p.evaluate(() => { location.hash = '#ensemble'; });
+  await p.waitForFunction(() => document.body.dataset.tab === 'output');
+  assert.equal(await p.isVisible('#p-output'), true);
+  assert.equal(await p.isVisible('#ensemble'), true);
+  assert.equal(await p.evaluate(() => location.hash), '#ensemble');
+  // unknown hash: ignored, does not reset to input
+  await p.evaluate(() => { location.hash = '#unknown-anchor'; });
+  await p.waitForTimeout(50);
+  assert.equal(await p.evaluate(() => document.body.dataset.tab), 'output');
+  assert.equal(await p.isVisible('#p-output'), true);
+  // non-prefixed tab hash (#search) and returning to #p-check does not re-fetch
+  await p.evaluate(() => { location.hash = '#search'; });
+  await p.waitForFunction(() => document.body.dataset.tab === 'search');
+  assert.equal(await p.isVisible('#p-search'), true);
+  await p.evaluate(() => { location.hash = '#p-check'; });
+  await p.waitForFunction(() => document.body.dataset.tab === 'check');
+  await p.waitForTimeout(50);
+  assert.equal(pypiCalls, 1);
+  await finish(p);
+});
+
 /** Serves OpenChemLib (the SMILES → 3D library the code desk loads from jsDelivr) from tools/e2e/node_modules. */
 const OCL_DIST = join(ROOT, 'tools/e2e/node_modules/openchemlib/dist/');
 async function localOCL(ctx, delay = 0) {
