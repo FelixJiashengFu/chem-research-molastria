@@ -172,7 +172,7 @@ test('focus ring (--gold) meets >= 3.0:1 non-text contrast in light and dark the
 });
 
 test('migrated outline button and active tab selectors use --control-border and --accent tokens', () => {
-  const forbiddenRe = /border(?:-color)?\s*:[^;]*(?:var\(--line\)|var\(--line-strong\)|var\(--glass-rim\)|var\(--st-frame\)|var\(--t-[0-9a-f]+\)|\btransparent\b)/i;
+  const forbiddenRe = /border(?:-color)?\s*:\s*(?:[^;]*?\s)?(?:var\(--line\)|var\(--line-strong\)|var\(--glass-rim\)|var\(--glass-edge\)|var\(--edge\b|var\(--st-frame\)|var\(--t-[0-9a-f]+\)|\btransparent\b)/i;
 
   const outlineChecks = [
     ['shared-nav.css', '.cr-icon-btn,.cr-ai-btn'],
@@ -181,6 +181,8 @@ test('migrated outline button and active tab selectors use --control-border and 
     ['shared-nav.css', '.cr-dl-card'],
     ['shared-nav.css', '.cr-dl-fab'],
     ['shared-nav.css', '.cr-menu-btn'],
+    ['shared-reader.css', '.rd-chain a'],
+    ['shared-reader.css', '.rd-next a'],
     ['pro/pro.css', '.btn'],
     ['pro/pro.css', '.dl'],
     ['pro/pro.css', '.acct-copy'],
@@ -189,6 +191,7 @@ test('migrated outline button and active tab selectors use --control-border and 
     ['workbench/workbench.css', '.wb-seg'],
     ['shared-widgets.css', '.mw-btn'],
     ['shared-widgets.css', '.mw-canvas-btn'],
+    ['shared-widgets.css', '.mw-canvas-ctl.mw-canvas-float .mw-canvas-btn'],
     ['home-hero.css', '.hero-try button'],
     ['home-hero.css', '.pr-tab'],
     ['home-hero.css', '.hcb-prompt'],
@@ -229,6 +232,25 @@ test('migrated outline button and active tab selectors use --control-border and 
     ['spectra/spectra.css', '.sp-chip'],
     ['toronto/to.css', '.to-chip'],
     ['dft/dft.css', '.dft-chip'],
+    ['molecule/molecule.css', '.mo-chip'],
+    ['molecule/molecule.css', '.mo-pick'],
+    ['molecule/molecule.css', '.mo-gchip'],
+    ['molecule/molecule.css', '.mo-step>*'],
+    ['clinic/clinic.css', '.cl-try button'],
+    ['clinic/clinic.css', '.cl-code button'],
+    ['glossary/glossary.css', '.gy-act'],
+    ['particles/particles.css', '.pt-preset'],
+    ['particles/particles.css', '.pt-btn'],
+    ['physics-realms/pr.css', '.pr-bchip,.pr-echip'],
+    ['physics-realms/pr.css', '.pr-zbtn'],
+    ['review/review.css', '.rv-rate button'],
+    ['review/review.css', '.rv-btn'],
+    ['me/me.css', '.me-goal button'],
+    ['research-atlas/app/canada/canada.css', '.zoom'],
+    ['research-atlas/app/canada/canada.css', '.searchbox'],
+    ['research-atlas/app/canada/canada.css', '.atlas select'],
+    ['research-atlas/app/canada/canada.css', '.atlas .pager button'],
+    ['research-atlas/app/canada/canada.css', '.atlas .index-context button'],
   ];
 
   for (const [relPath, selector] of outlineChecks) {
@@ -292,6 +314,86 @@ test('no .button rule across public/**/*.css uses --line, --line-strong, or lega
     offenders,
     [],
     `Found .button rules using low-contrast border tokens:\n${offenders.join('\n')}`
+  );
+});
+
+test('repo-wide CSS scanner blocks interactive control borders bound to --line, --line-strong, --glass-edge, or --edge', () => {
+  const ruleRe = /([^{}@]+)\{([^{}]+)\}/g;
+  const badBorderRe = /border(?:-color)?\s*:\s*(?:[^;]*?\s)?var\((--line|--line-strong|--glass-edge|--edge)\b/i;
+  const interactiveControlRe =
+    /(?:^|[\s,>+~:(])(?:button|input|select|textarea)\b|\.(?:[a-z0-9_-]*-(?:btn|button|chip|gchip|bchip|echip|zbtn|pick|preset|toggle|act)|button|btn|chip|zoom|searchbox)\b|\.rd-chain\s+a\b|\.rd-next\s+a\b|\.mo-step>\*/i;
+
+  // Explicit allowlist: non-interactive decorative badges/pills matching control class patterns,
+  // plus untouched pre-existing legacy module selectors outside the migrated set.
+  // None of the migrated stylesheets belong in this list.
+  const scannerAllowlist = new Set([
+    // Decorative / non-interactive elements matching control naming patterns
+    'public/group-theory/gt.css :: .gt-chip',
+    'public/meta/meta.css :: .chip',
+    'public/models/models.css :: .chip',
+    'public/nav/nav-panels.css :: .cr-arr-chip',
+    'public/paper/po.css :: .po-chip',
+    // Pre-existing legacy controls not yet migrated (do not add new entries here)
+    'public/api/api.css :: .api-chips button',
+    'public/api/api.css :: .api-tries button',
+    'public/cite/cite.css :: .cite-bar button',
+    'public/digest/digest.css :: .dg-btn',
+    'public/extract/extract.css :: .ex-btn',
+    'public/group-theory/gt.css :: .gt-steps button:hover',
+    'public/group-theory/gt.css :: .gt-steps button:focus-visible',
+    'public/learn/learn-graph.css :: .lg-zbtn',
+    'public/learn/learn.css :: .ln-pick',
+    'public/manual/styles.css :: .guide-toc-toggle',
+    'public/meta/meta.css :: .mx-filter button',
+    'public/nav/nav-panels.css :: .cr-disp-step button',
+    'public/nav/nav-panels.css :: .cr-disp-fonts button',
+    'public/nav/nav-panels.css :: .cr-disp-fonts button:hover',
+    'public/pet/pet.css :: .pt-btn',
+    'public/pet/pet.css :: .pt-act',
+    'public/programming/pl.css :: .pl-tabs button',
+    'public/qchem/play.css :: .tun-missions button',
+    'public/qchem/play.css :: .tun-particle button',
+    'public/qchem/play.css :: .ln-pick button',
+    'public/qchem/play.css :: .bell-row button',
+    'public/qchem/play.css :: .cube-switches button',
+    'public/quantum/biology/qb.css :: .qb-struct-btn',
+    'public/quantum/biology/qb.css :: .qb-struct-btn:hover',
+    'public/shared-nav.css :: .cr-bgpick-grid button',
+    'public/shared-nav.css :: .cr-bgpick-grid button:hover',
+    'public/shelf/shelf.css :: .sh-chips button',
+    'public/shelf/shelf.css :: .sh-btn.ghost',
+    'public/toronto/to.css :: .fs-btns button',
+    'public/train/train.css :: .filters button',
+    'public/train/train.css :: .code-bar button',
+    'public/train/train.css :: button.more',
+    'public/viewer/pyrun.css :: .py-box .py-btn',
+  ]);
+
+  const offenders = [];
+  for (const file of walkCssFiles(PUB)) {
+    const rel = path.relative(ROOT, file).split(path.sep).join('/');
+    // qchem/world/world.css defines its own verified >= 3.20:1 --edge token (tested separately below).
+    if (rel === 'public/qchem/world/world.css') continue;
+    const css = fs.readFileSync(file, 'utf8').replace(/\/\*[\s\S]*?\*\//g, '');
+    let m;
+    while ((m = ruleRe.exec(css))) {
+      const body = m[2];
+      if (!badBorderRe.test(body)) continue;
+      const parts = m[1].trim().replace(/\s+/g, ' ').split(',').map((s) => s.trim());
+      for (const sel of parts) {
+        if (!interactiveControlRe.test(sel)) continue;
+        if (/:disabled\b|::(?:before|after)\b/.test(sel)) continue;
+        const key = `${rel} :: ${sel}`;
+        if (scannerAllowlist.has(key)) continue;
+        offenders.push(`${key} { ${body.trim()} }`);
+      }
+    }
+  }
+
+  assert.deepEqual(
+    offenders,
+    [],
+    `Found interactive control rules using low-contrast border tokens (--line, --line-strong, --glass-edge, or --edge):\n${offenders.join('\n')}`
   );
 });
 
@@ -651,7 +753,7 @@ test('Research Atlas --ra-control-border meets >= 3.20:1 contrast and styles nav
   }
 
   const forbiddenRe = /border(?:-color)?\s*:[^;]*(?:var\(--glass-edge\)|var\(--line\b)/i;
-  for (const selector of ['.ra-theme', '.ra-reorder-btn', '.ra-mv']) {
+  for (const selector of ['.ra-theme', '.ra-reorder-btn', '.ra-mv', '.ra-pill:hover', '.ra-pill[aria-current]']) {
     const bodies = findRuleBodies(navJs, selector);
     assert.ok(bodies.length > 0, `Research Atlas selector "${selector}" not found in public/research-atlas/app/assets/nav.js`);
     const joined = bodies.join(';');
@@ -683,10 +785,20 @@ test('tools/vendor-atlas.mjs patches --ca token and rejects legacy low-contrast 
     "navJs.includes('#2a78d6') || navJs.includes('#1baf7a') || navJs.includes('#e0542a')",
     ":root[data-theme=\"dark\"] .ra-sch .fl",
     "--ra-control-border:",
+    "canada.css .zoom --control-border",
+    "canada.css .searchbox --control-border",
+    "canada.css .atlas select --control-border",
+    "canada.css .atlas .pager button --control-border",
+    "canada.css .atlas .index-context button --control-border",
+    "schools/index.html #find-school --control-border",
+    "schools/index.html #clear --control-border",
+    "nav.js .ra-pill:hover --ra-control-border",
+    "nav.js .ra-pill[aria-current] --ra-control-border",
+    "missing --control-border on #find-school or #clear in schools/index.html",
   ]) {
     assert.ok(
       vendorScript.includes(snippet),
-      `tools/vendor-atlas.mjs should include "${snippet}" so future vendor syncs keep the badge contrast fix`
+      `tools/vendor-atlas.mjs should include "${snippet}" so future vendor syncs keep the badge and control contrast fixes`
     );
   }
 });
@@ -1095,4 +1207,94 @@ test('QChem defines --control-border >= 3.0:1, removes outline:none, and applies
     /select:focus-visible,input:focus-visible,textarea:focus-visible,\.seg button:focus-visible,button\.primary:focus-visible,button\.ghost:focus-visible[^{]*\{outline:2px solid var\(--accent\);outline-offset:2px\}/,
     'QChem should define 2px solid var(--accent) :focus-visible outline for interactive controls'
   );
+});
+
+test('Dance dark-stage .mw-canvas-btn meets >= 3.0:1 border contrast in rest and hover states', () => {
+  const danceCss = readPub('dance/dance.css');
+
+  assert.ok(
+    !danceCss.includes('#2f5c58'),
+    'public/dance/dance.css should not use low-contrast #2f5c58 on .mw-canvas-btn'
+  );
+
+  const btnBodies = findRuleBodies(danceCss, '.dance .d-stage .mw-canvas-btn');
+  assert.ok(btnBodies.length > 0, '.dance .d-stage .mw-canvas-btn rule not found in public/dance/dance.css');
+  const restMatch = btnBodies.join(';').match(/border-color\s*:\s*(#[0-9a-f]{3,6})/i);
+  assert.ok(restMatch, '.dance .d-stage .mw-canvas-btn border-color not found');
+
+  const hoverBodies = findRuleBodies(danceCss, '.dance .d-stage .mw-canvas-btn:hover:not(:disabled)');
+  assert.ok(hoverBodies.length > 0, '.dance .d-stage .mw-canvas-btn:hover:not(:disabled) rule not found');
+  const hoverMatch = hoverBodies.join(';').match(/border-color\s*:\s*(#[0-9a-f]{3,6})/i);
+  assert.ok(hoverMatch, '.dance .d-stage .mw-canvas-btn:hover:not(:disabled) border-color not found');
+
+  for (const [bgHex, bgName] of [
+    ['#143331', 'button fill'],
+    ['#163736', 'stage center'],
+    ['#0b2124', 'stage outer'],
+  ]) {
+    const ratio = contrastRatio(restMatch[1], bgHex);
+    assert.ok(
+      ratio >= 3.0,
+      `Dance .d-stage .mw-canvas-btn border (${restMatch[1]}) vs ${bgName} (${bgHex}) is ${ratio.toFixed(2)}:1, expected >= 3.00:1`
+    );
+  }
+
+  for (const [bgHex, bgName] of [
+    ['#1e4744', 'hover button fill'],
+    ['#163736', 'stage center'],
+  ]) {
+    const ratio = contrastRatio(hoverMatch[1], bgHex);
+    assert.ok(
+      ratio >= 3.0,
+      `Dance .d-stage .mw-canvas-btn:hover border (${hoverMatch[1]}) vs ${bgName} (${bgHex}) is ${ratio.toFixed(2)}:1, expected >= 3.00:1`
+    );
+  }
+
+  assert.match(
+    danceCss,
+    /\.dance \.d-stage \.mw-canvas-btn:focus-visible\s*\{\s*outline-color:#95ecbc;\s*\}/,
+    'Expected visible #95ecbc focus outline on .dance .d-stage .mw-canvas-btn:focus-visible'
+  );
+});
+
+test('Research Atlas canada/canada.css and schools/index.html bind interactive controls to --control-border', () => {
+  const canadaCss = readPub('research-atlas/app/canada/canada.css');
+  const schoolsHtml = readPub('research-atlas/app/schools/index.html');
+  const forbiddenRe = /border(?:-color)?\s*:\s*(?:[^;]*?\s)?var\(--line\)/i;
+
+  for (const selector of [
+    '.zoom',
+    '.searchbox',
+    '.atlas select',
+    '.atlas .pager button',
+    '.atlas .index-context button',
+  ]) {
+    const bodies = findRuleBodies(canadaCss, selector);
+    assert.ok(bodies.length > 0, `Selector "${selector}" not found in public/research-atlas/app/canada/canada.css`);
+    const joined = bodies.join(';');
+    assert.match(
+      joined,
+      /var\(--control-border\b/,
+      `canada/canada.css "${selector}" should use var(--control-border), got: ${joined}`
+    );
+    assert.ok(
+      !forbiddenRe.test(joined),
+      `canada/canada.css "${selector}" must not use low-contrast var(--line): ${joined}`
+    );
+  }
+
+  for (const selector of ['#find-school', '#clear']) {
+    const bodies = findRuleBodies(schoolsHtml, selector);
+    assert.ok(bodies.length > 0, `Selector "${selector}" not found in public/research-atlas/app/schools/index.html`);
+    const joined = bodies.join(';');
+    assert.match(
+      joined,
+      /var\(--control-border\b/,
+      `schools/index.html "${selector}" should use var(--control-border), got: ${joined}`
+    );
+    assert.ok(
+      !forbiddenRe.test(joined),
+      `schools/index.html "${selector}" must not use low-contrast var(--line): ${joined}`
+    );
+  }
 });

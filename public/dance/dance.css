@@ -57,8 +57,8 @@ body.dance-page { margin:0; background:var(--paper); color:var(--ink); font:15px
 .dance .mw-canvas-ctl.mw-canvas-compact .mw-canvas-btn { min-height:28px; padding:3px 10px; font-size:12px; font-weight:500; border-radius:7px; }
 .dance .d-stage .mw-canvas-ctl { align-items:center; margin-top:10px; }
 .dance .d-stage .mw-canvas-row { justify-content:center; }
-.dance .d-stage .mw-canvas-btn { color:#e0f0ee; background:#143331; border-color:#2f5c58; }
-.dance .d-stage .mw-canvas-btn:hover:not(:disabled) { background:#1e4744; border-color:#4a7c77; color:#f5fafa; }
+.dance .d-stage .mw-canvas-btn { color:#e0f0ee; background:#143331; border-color:#819c99; }
+.dance .d-stage .mw-canvas-btn:hover:not(:disabled) { background:#1e4744; border-color:#9fc0bc; color:#f5fafa; }
 .dance .d-stage .mw-canvas-btn:disabled { opacity:.45; color:#8fb2ae; background:rgba(20,51,49,.45); border-color:rgba(47,92,88,.45); cursor:not-allowed; }
 .dance .d-stage .mw-canvas-btn:focus-visible { outline-color:#95ecbc; }
 .dance .d-stage .mw-canvas-status { color:#9fc0bc; font:11.5px/1.4 var(--font-mono); text-align:center; }

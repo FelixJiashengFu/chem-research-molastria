@@ -56,7 +56,7 @@ a:focus-visible,button:focus-visible{outline:3px solid var(--gold);outline-offse
 
 /* 每周目标 */
 .me-goal{display:grid;grid-template-columns:repeat(7,minmax(0,1fr));gap:6px}
-.me-goal button{min-height:40px;border:1px solid var(--line-strong);border-radius:10px;background:var(--paper);color:var(--ink);font:500 16px var(--font-num);cursor:pointer}
+.me-goal button{min-height:40px;border:1px solid var(--control-border);border-radius:10px;background:var(--paper);color:var(--ink);font:500 16px var(--font-num);cursor:pointer}
 .me-goal button:hover{border-color:var(--accent)}
 .me-goal button[aria-pressed=true]{background:var(--accent);border-color:var(--accent);color:var(--accent-ink)}
 

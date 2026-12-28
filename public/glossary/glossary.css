@@ -83,7 +83,7 @@ body{margin:0;background:var(--paper);color:var(--ink);font:15px/1.75 var(--font
 .gy-c span,.gy-c small{font-size:13px;color:var(--muted)}
 .gy-c b{font-weight:600;color:var(--accent-text);text-decoration:underline;text-decoration-thickness:1px;text-underline-offset:3px}
 .gy-c i{align-self:center}
-.gy-act{display:inline-flex;align-items:center;gap:6px;min-height:32px;padding:4px 12px;border:1px solid var(--line-strong);border-radius:9px;background:none;color:var(--ink-2);font:500 13px/1.5 var(--font-sans);text-decoration:none;cursor:pointer}
+.gy-act{display:inline-flex;align-items:center;gap:6px;min-height:32px;padding:4px 12px;border:1px solid var(--control-border);border-radius:9px;background:none;color:var(--ink-2);font:500 13px/1.5 var(--font-sans);text-decoration:none;cursor:pointer}
 .gy-act.is-in{border-color:transparent;padding-inline:0;color:var(--muted)}
 @media (hover:hover){.gy-c:hover b{text-decoration-color:var(--gold);text-decoration-thickness:2px}button.gy-act:hover,#gy-none button:hover,.gy-morebtn:hover{border-color:var(--gold)}}
 .is-target{position:relative;z-index:0}
