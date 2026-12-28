@@ -493,6 +493,316 @@ test('流水线：检索词那一步出错时退回用原话检索；筛选的�
   assert.equal(lit.dropped.length, 0);
 });
 
+function deferred() {
+  let resolve, reject;
+  const promise = new Promise((res, rej) => { resolve = res; reject = rej; });
+  return { promise, resolve, reject };
+}
+
+test('流水线并发：review、targeted lookup、摘要补全、相关性筛选并发执行并保持确定性顺序', async (t) => {
+  await t.test('review() runs up to 3 peer_review calls concurrently and preserves index order when resolving out of order', async () => {
+    let inFlight = 0, maxInFlight = 0;
+    const pending = [];
+    let metaPrompt = '';
+    const c = fakeContext({
+      concurrency: 3,
+      async llm(task, o) {
+        if (task === 'peer_review' && o.label === 'meta-review') {
+          metaPrompt = o.prompt;
+          return JSON.stringify({ Summary: 'Meta summary', Strengths: ['S'], Weaknesses: ['W'], Overall: 7, Clarity: 3, Quality: 3 });
+        }
+        if (task === 'peer_review') {
+          inFlight++;
+          maxInFlight = Math.max(maxInFlight, inFlight);
+          const d = deferred();
+          pending.push({ label: o.label, d });
+          try { return await d.promise; } finally { inFlight--; }
+        }
+        throw new Error('unexpected ' + task);
+      },
+    });
+    const runP = W.review(c, '\\section{Method} text', 3);
+    for (let i = 0; i < 5 && pending.length < 3; i++) await new Promise((r) => setImmediate(r));
+    assert.equal(pending.length, 3, 'all 3 reviewers should be in flight simultaneously');
+    assert.equal(maxInFlight, 3, 'review() should reach max_in_flight === 3');
+    // Resolve in reverse order: 3/3, then 1/3, then 2/3
+    pending[2].d.resolve(JSON.stringify({ Summary: 'REV_THIRD', Overall: 8, Clarity: 4, Quality: 4 }));
+    pending[0].d.resolve(JSON.stringify({ Summary: 'REV_FIRST', Overall: 4, Clarity: 2, Quality: 2 }));
+    pending[1].d.resolve(JSON.stringify({ Summary: 'REV_SECOND', Overall: 6, Clarity: 3, Quality: 3 }));
+    const merged = await runP;
+    const i1 = metaPrompt.indexOf('REV_FIRST');
+    const i2 = metaPrompt.indexOf('REV_SECOND');
+    const i3 = metaPrompt.indexOf('REV_THIRD');
+    assert.ok(i1 >= 0 && i2 > i1 && i3 > i2, 'meta-review prompt must preserve reviewer index order 0..n-1');
+    assert.equal(merged.Overall, 6);
+    assert.equal(merged.Clarity, 3);
+    assert.equal(merged.Quality, 3);
+  });
+
+  await t.test('stepLiterature() parallelizes targeted lookups, deduplicates & parallelizes abstract enrichment, and preserves registry order', async () => {
+    const outline = {
+      plotting_plan: [],
+      intro_related_work_plan: {
+        introduction_strategy: { hook_hypothesis: 'H', problem_gap_hypothesis: 'G', search_directions: ['dir one'] },
+        related_work_strategy: { subsections: [] },
+      },
+      section_plan: [],
+    };
+    const makeHit = (title, abstract = '', year = 2023) => ({
+      title, authors: ['Ann Lee'], year, date: `${year}-01-01`, venue: 'JCP', journal: 'JCP', doi: '', url: '', abstract, citations: 1, source: 'openalex',
+    });
+    let targetedInFlight = 0, targetedMax = 0;
+    let enrichInFlight = 0, enrichMax = 0;
+    const targetedPending = [];
+    const enrichPending = [];
+    const enrichTitles = [];
+    const c = fakeContext({
+      concurrency: 3,
+      enrichConcurrency: 4,
+      relevance: false,
+      async llm(task) {
+        if (task === 'literature_query') return JSON.stringify({ queries: ['q1'], likely_titles: ['Target Alpha', 'Target Beta', 'Target Gamma'] });
+        if (task === 'literature_write') return '```latex\n\\documentclass{article}\\begin{document}ok\\end{document}\n```';
+        throw new Error('unexpected ' + task);
+      },
+      async search() {
+        return [
+          makeHit('Already Has Abstract', 'Existing abstract.'),
+          makeHit('Already Has Abstract', ''), // duplicate normalized title already satisfied -> must NOT call lookup
+          makeHit('Missing One', ''),
+          makeHit('Missing Two', ''),
+          makeHit('missing two!', ''), // duplicate missing normalized title -> deduplicated to 1 lookup
+          makeHit('Missing Three', ''),
+          makeHit('Missing Four', ''),
+          makeHit('Missing Five', ''),
+        ];
+      },
+      async lookup(title) {
+        if (title.startsWith('Target ')) {
+          targetedInFlight++;
+          targetedMax = Math.max(targetedMax, targetedInFlight);
+          const d = deferred();
+          targetedPending.push({ title, d });
+          try { return await d.promise; } finally { targetedInFlight--; }
+        }
+        enrichTitles.push(title);
+        enrichInFlight++;
+        enrichMax = Math.max(enrichMax, enrichInFlight);
+        const d = deferred();
+        enrichPending.push({ title, d });
+        try { return await d.promise; } finally { enrichInFlight--; }
+      },
+    });
+    const litP = W.stepLiterature(c, outline);
+    for (let i = 0; i < 10 && targetedPending.length < 3; i++) await new Promise((r) => setImmediate(r));
+    assert.equal(targetedPending.length, 3, 'all 3 targeted lookups should start concurrently');
+    assert.equal(targetedMax, 3, 'targeted lookups should reach max_in_flight === 3');
+    // Resolve targeted lookups in reverse order
+    for (const item of [...targetedPending].reverse()) {
+      item.d.resolve(makeHit(item.title, `Abstract for ${item.title}`));
+    }
+    // Wait for enrichment pool (limit 4) to start 4 concurrent lookups
+    for (let i = 0; i < 20 && enrichPending.length < 4; i++) await new Promise((r) => setImmediate(r));
+    assert.equal(enrichPending.length, 4, '4 missing-abstract lookups should be in flight');
+    assert.equal(enrichMax, 4, 'missing-abstract enrichment should reach max_in_flight === 4');
+    // Resolve first 4 in reverse order so the 5th starts
+    for (const item of [...enrichPending].reverse()) {
+      item.d.resolve(makeHit(item.title, `Enriched abstract for ${item.title}`));
+    }
+    for (let i = 0; i < 20 && enrichPending.length < 5; i++) await new Promise((r) => setImmediate(r));
+    assert.equal(enrichPending.length, 5, 'only 5 unique missing titles should be looked up');
+    enrichPending[4].d.resolve(makeHit(enrichPending[4].title, `Enriched abstract for ${enrichPending[4].title}`));
+
+    const lit = await litP;
+    assert.deepEqual(enrichTitles, ['Missing One', 'Missing Two', 'Missing Three', 'Missing Four', 'Missing Five'], 'satisfied and duplicate titles must be skipped/deduplicated');
+    assert.deepEqual(
+      lit.papers.map((p) => p.title),
+      ['Target Alpha', 'Target Beta', 'Target Gamma', 'Already Has Abstract', 'Missing One', 'Missing Two', 'Missing Three', 'Missing Four', 'Missing Five'],
+      'registry insertion order must match original (task, cand) order despite out-of-order resolutions'
+    );
+  });
+
+  await t.test('stepLiterature() parallelizes relevance_screen batches and flattens drops in deterministic batch order', async () => {
+    const dirs = Array.from({ length: 10 }, (_, i) => `topic ${i}`);
+    const outline = {
+      plotting_plan: [],
+      intro_related_work_plan: {
+        introduction_strategy: { hook_hypothesis: 'H', problem_gap_hypothesis: 'G', search_directions: dirs },
+        related_work_strategy: { subsections: [] },
+      },
+      section_plan: [],
+    };
+    let relInFlight = 0, relMax = 0;
+    const relPending = [];
+    const c = fakeContext({
+      concurrency: 3,
+      async llm(task, o) {
+        if (task === 'literature_query') {
+          const m = o.prompt.match(/topic (\d+)/);
+          return JSON.stringify({ queries: [`topic ${m ? m[1] : 0}`], likely_titles: [] });
+        }
+        if (task === 'relevance_screen') {
+          relInFlight++;
+          relMax = Math.max(relMax, relInFlight);
+          const d = deferred();
+          relPending.push({ prompt: o.prompt, d });
+          try { return await d.promise; } finally { relInFlight--; }
+        }
+        if (task === 'literature_write') return '```latex\n\\documentclass{article}\\begin{document}ok\\end{document}\n```';
+        throw new Error('unexpected ' + task);
+      },
+      async search(src, q) {
+        const idx = Number(q.split(' ').pop()) || 0;
+        return Array.from({ length: 10 }, (_, j) => ({
+          title: `Paper ${String(idx * 10 + j).padStart(3, '0')}`,
+          authors: ['Ann Lee'], year: 2023, date: '2023-01-01', venue: 'JCP', journal: 'JCP', doi: '', url: '',
+          abstract: `Abstract ${idx * 10 + j}`, citations: 1, source: 'openalex',
+        }));
+      },
+    });
+    // 100 papers -> nb = ceil(100/30) = 4 batches of 25
+    const litP = W.stepLiterature(c, outline);
+    for (let i = 0; i < 30 && relPending.length < 3; i++) await new Promise((r) => setImmediate(r));
+    assert.equal(relPending.length, 3, 'first 3 relevance_screen batches should run concurrently');
+    assert.equal(relMax, 3, 'relevance_screen should reach max_in_flight === 3');
+    // Batch 2 (index 2): error -> conservative keep all
+    relPending[2].d.reject(new Error('transient llm error'));
+    // Wait for batch 3 (index 3) to start
+    for (let i = 0; i < 20 && relPending.length < 4; i++) await new Promise((r) => setImmediate(r));
+    assert.equal(relPending.length, 4, '4th batch should start after one slot frees');
+    // Resolve batch 3 first (out of order): flag id 2 and id 0 (unsorted -> must be sorted 0, 2)
+    relPending[3].d.resolve(JSON.stringify({ irrelevant: [{ id: 2, reason: 'b3-2' }, { id: 0, reason: 'b3-0' }] }));
+    // Resolve batch 1: flag ALL 25 items -> conservative guard must keep all
+    relPending[1].d.resolve(JSON.stringify({ irrelevant: Array.from({ length: 25 }, (_, i) => ({ id: i, reason: 'all' })) }));
+    // Resolve batch 0 last: flag id 5 and id 1
+    relPending[0].d.resolve(JSON.stringify({ irrelevant: [{ id: 5, reason: 'b0-5' }, { id: 1, reason: 'b0-1' }] }));
+
+    const lit = await litP;
+    assert.deepEqual(
+      lit.dropped.map((d) => [d.title, d.why]),
+      [
+        ['Paper 001', 'b0-1'],
+        ['Paper 005', 'b0-5'],
+        ['Paper 075', 'b3-0'],
+        ['Paper 077', 'b3-2'],
+      ],
+      'dropped entries must be flattened in deterministic batch order with intra-batch index sorting'
+    );
+    assert.equal(lit.papers.length, 96);
+    for (const title of ['Paper 001', 'Paper 005', 'Paper 075', 'Paper 077']) {
+      assert.ok(!lit.papers.some((p) => p.title === title), `${title} should be removed from registry`);
+    }
+  });
+});
+
+test('流水线取消：中止 AbortSignal 时各并发阶段立即以 AbortError 拒绝且不再启动排队的 worker', async (t) => {
+  await t.test('review() and reviewWithRetry() reject with AbortError without starting queued reviewers or meta-review', async () => {
+    const ac = new AbortController();
+    const labels = [];
+    const pending = [];
+    const c = fakeContext({
+      signal: ac.signal,
+      concurrency: 2,
+      async llm(task, o) {
+        labels.push(o.label);
+        const d = deferred();
+        pending.push(d);
+        return d.promise;
+      },
+    });
+    const p = W.reviewWithRetry(c, 'draft', 4);
+    for (let i = 0; i < 10 && pending.length < 2; i++) await new Promise((r) => setImmediate(r));
+    assert.deepEqual(labels, ['review 1/4', 'review 2/4'], 'only 2 reviewers should start under concurrency 2');
+    ac.abort();
+    pending[0].resolve('{"Overall": 6}');
+    pending[1].resolve('{"Overall": 6}');
+    await assert.rejects(p, (e) => e.name === 'AbortError');
+    assert.deepEqual(labels, ['review 1/4', 'review 2/4'], 'queued reviewers, meta-review, and retries must not start after abort');
+  });
+
+  await t.test('stepLiterature() stops queued abstract lookups on abort and skips relevance/writing', async () => {
+    const ac = new AbortController();
+    const outline = {
+      plotting_plan: [],
+      intro_related_work_plan: { introduction_strategy: { hook_hypothesis: 'H', problem_gap_hypothesis: 'G', search_directions: ['d1'] }, related_work_strategy: { subsections: [] } },
+      section_plan: [],
+    };
+    const lookedUp = [], llmTasks = [], pending = [];
+    const c = fakeContext({
+      signal: ac.signal,
+      enrichConcurrency: 2,
+      async llm(task) {
+        llmTasks.push(task);
+        if (task === 'literature_query') return '{"queries": ["q1"], "likely_titles": []}';
+        throw new Error('should not reach ' + task);
+      },
+      async search() {
+        return Array.from({ length: 5 }, (_, i) => ({ title: `NoAbs ${i}`, authors: ['A B'], year: 2023, date: '2023-01-01', venue: 'JCP', abstract: '', source: 'openalex' }));
+      },
+      async lookup(title) {
+        lookedUp.push(title);
+        const d = deferred();
+        pending.push(d);
+        return d.promise;
+      },
+    });
+    const p = W.stepLiterature(c, outline);
+    for (let i = 0; i < 10 && pending.length < 2; i++) await new Promise((r) => setImmediate(r));
+    assert.deepEqual(lookedUp, ['NoAbs 0', 'NoAbs 1']);
+    ac.abort();
+    pending[0].reject(new DOMException('aborted', 'AbortError'));
+    pending[1].resolve(null);
+    await assert.rejects(p, (e) => e.name === 'AbortError');
+    assert.deepEqual(lookedUp, ['NoAbs 0', 'NoAbs 1'], 'queued abstract lookups must not start after abort');
+    assert.deepEqual(llmTasks, ['literature_query'], 'relevance_screen and literature_write must not run after abort');
+  });
+
+  await t.test('stepLiterature() stops queued relevance_screen batches on abort and skips literature_write', async () => {
+    const ac = new AbortController();
+    const dirs = Array.from({ length: 10 }, (_, i) => `topic ${i}`);
+    const outline = {
+      plotting_plan: [],
+      intro_related_work_plan: { introduction_strategy: { hook_hypothesis: 'H', problem_gap_hypothesis: 'G', search_directions: dirs }, related_work_strategy: { subsections: [] } },
+      section_plan: [],
+    };
+    const pending = [];
+    let relCalls = 0, writeCalls = 0;
+    const c = fakeContext({
+      signal: ac.signal,
+      concurrency: 2,
+      async llm(task, o) {
+        if (task === 'literature_query') {
+          const m = o.prompt.match(/topic (\d+)/);
+          return JSON.stringify({ queries: [`topic ${m ? m[1] : 0}`], likely_titles: [] });
+        }
+        if (task === 'relevance_screen') {
+          relCalls++;
+          const d = deferred();
+          pending.push(d);
+          return d.promise;
+        }
+        if (task === 'literature_write') { writeCalls++; return ''; }
+        throw new Error('unexpected ' + task);
+      },
+      async search(src, q) {
+        const idx = Number(q.split(' ').pop()) || 0;
+        return Array.from({ length: 10 }, (_, j) => ({
+          title: `RelPaper ${idx * 10 + j}`, authors: ['A B'], year: 2023, date: '2023-01-01', venue: 'JCP', abstract: 'abs', source: 'openalex',
+        }));
+      },
+    });
+    const p = W.stepLiterature(c, outline);
+    for (let i = 0; i < 30 && pending.length < 2; i++) await new Promise((r) => setImmediate(r));
+    assert.equal(relCalls, 2, 'only 2 batches should start under concurrency 2');
+    ac.abort();
+    pending[0].resolve('{"irrelevant": []}');
+    pending[1].resolve('{"irrelevant": []}');
+    await assert.rejects(p, (e) => e.name === 'AbortError');
+    assert.equal(relCalls, 2, 'queued relevance batches must not start after abort');
+    assert.equal(writeCalls, 0, 'literature_write must not fire after abort');
+  });
+});
+
 // ── key 只发给用户自己选的服务商 ─────────────────────────────────────────────
 test('论文工坊的代码不把 key 发到 MolAstria 自己的服务器', () => {
   for (const f of fs.readdirSync(PUB).filter((x) => x.endsWith('.js') && !x.startsWith('po-templates') && x !== 'po-prompts.js')) {
