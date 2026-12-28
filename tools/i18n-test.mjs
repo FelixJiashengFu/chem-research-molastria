@@ -933,15 +933,71 @@ test('non-chunked HTML pages: static CJK titles, skip links, and aria-label/plac
     .sort();
   assert.ok(nonChunkedPages.length >= 60, `expected at least 60 non-chunked HTML pages, found ${nonChunkedPages.length}`);
 
+  function extractScripts(html) {
+    const scripts = [];
+    const lower = html.toLowerCase();
+    const n = html.length;
+    let i = 0;
+    while (i < n) {
+      const lt = html.indexOf('<', i);
+      if (lt === -1) break;
+      if (html.startsWith('<!--', lt)) {
+        const end = html.indexOf('-->', lt + 4);
+        i = end === -1 ? n : end + 3;
+        continue;
+      }
+      let j = lt + 1;
+      let quote = '';
+      while (j < n) {
+        const ch = html[j];
+        if (quote) {
+          if (ch === quote) quote = '';
+        } else if (ch === '"' || ch === "'") {
+          quote = ch;
+        } else if (ch === '>') {
+          break;
+        }
+        j++;
+      }
+      if (j >= n) break;
+      const tagContent = html.slice(lt + 1, j);
+      i = j + 1;
+      const nameMatch = tagContent.match(/^(\/?)([a-zA-Z0-9-]+)/);
+      if (!nameMatch || nameMatch[1] === '/') continue;
+      const tagName = nameMatch[2].toLowerCase();
+      if (tagName !== 'script' && tagName !== 'style') continue;
+      const closePrefix = `</${tagName}`;
+      let closeIdx = lower.indexOf(closePrefix, i);
+      while (closeIdx !== -1) {
+        const afterName = closeIdx + closePrefix.length;
+        const ch = lower[afterName];
+        if (ch === '>' || ch === ' ' || ch === '\t' || ch === '\n' || ch === '\r' || ch === '\f' || ch === '/') {
+          const closeEnd = html.indexOf('>', afterName);
+          if (tagName === 'script') {
+            scripts.push({
+              attrs: tagContent.slice(nameMatch[0].length),
+              body: html.slice(i, closeIdx),
+            });
+          }
+          i = closeEnd === -1 ? n : closeEnd + 1;
+          break;
+        }
+        closeIdx = lower.indexOf(closePrefix, afterName);
+      }
+      if (closeIdx === -1) break;
+    }
+    return scripts;
+  }
+
   const failures = [];
   for (const rel of nonChunkedPages) {
     const html = read(`public/${rel}`);
     const pageDir = posix.dirname(rel);
     let pageJs = '';
-    for (const m of html.matchAll(/<script\b([^>]*)>([\s\S]*?)<\/script>/gi)) {
-      const srcMatch = m[1].match(/\bsrc=(?:"([^"]*)"|'([^']*)')/i);
+    for (const script of extractScripts(html)) {
+      const srcMatch = script.attrs.match(/\bsrc=(?:"([^"]*)"|'([^']*)')/i);
       if (!srcMatch) {
-        pageJs += `\n${m[2]}`;
+        pageJs += `\n${script.body}`;
         continue;
       }
       const src = (srcMatch[1] ?? srcMatch[2]).split(/[?#]/)[0];
