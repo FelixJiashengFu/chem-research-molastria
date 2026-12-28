@@ -9,6 +9,7 @@ const WINDOW_DAYS = 7;
 const PICKS = 10;
 const DAILY_MAIL_CAP = 80;   // Resend's free plan sends 100 a day; sign-in codes need the rest
 const SEND_BATCH = 5;        // per run, within the Worker's subrequest budget
+const SEND_CONCURRENCY = 5;  // cap parallel Resend requests even if SEND_BATCH grows
 
 const clean = (s) => String(s ?? '').replace(/<[^>]*>/g, ' ').replace(/&lt;/g, '<').replace(/&gt;/g, '>').replace(/&amp;/g, '&').replace(/\s+/g, ' ').trim();
 const esc = (s) => String(s ?? '').replace(/&/g, '&amp;').replace(/</g, '&lt;').replace(/>/g, '&gt;').replace(/"/g, '&quot;');
@@ -161,16 +162,25 @@ export async function sendPending(env, { access, sendMail }, now = Math.floor(Da
   const today = await env.DB.prepare('SELECT COUNT(*) AS n FROM digest_sends WHERE sent > ?1').bind(now - 86400).first();
   if (today.n >= DAILY_MAIL_CAP) return 0;
   const pending = (await env.DB.prepare('SELECT s.email, s.token, s.lang FROM digest_subs s WHERE NOT EXISTS (SELECT 1 FROM digest_sends x WHERE x.week = ?1 AND x.email = s.email) LIMIT ?2').bind(d.week, Math.min(SEND_BATCH, DAILY_MAIL_CAP - today.n)).all()).results;
-  let sent = 0;
-  for (const sub of pending) {
-    // Every subscriber gets it, free or paid: the content is free; subscribing needed a signed-in account.
-    const m = mailFor(env, d, sub);
-    try { await sendMail(env, sub.email, m.subject, m.text, { html: m.html, headers: m.headers }); }
-    catch (e) { console.error('digest: send failed, will retry', e.message); return sent; }
-    sent++;
-    await env.DB.prepare('INSERT INTO digest_sends (week, email, sent) VALUES (?1, ?2, ?3) ON CONFLICT DO NOTHING').bind(d.week, sub.email, now).run();
+  if (!pending.length) return 0;
+  const succeeded = [];
+  for (let i = 0; i < pending.length; i += SEND_CONCURRENCY) {
+    const chunk = pending.slice(i, i + SEND_CONCURRENCY);
+    const results = await Promise.allSettled(chunk.map(async (sub) => {
+      // Every subscriber gets it, free or paid: the content is free; subscribing needed a signed-in account.
+      const m = mailFor(env, d, sub);
+      await sendMail(env, sub.email, m.subject, m.text, { html: m.html, headers: m.headers });
+    }));
+    for (let j = 0; j < results.length; j++) {
+      if (results[j].status === 'fulfilled') succeeded.push(chunk[j]);
+      else console.error('digest: send failed, will retry', results[j].reason?.message || results[j].reason);
+    }
   }
-  return sent;
+  if (!succeeded.length) return 0;
+  await env.DB.batch(succeeded.map((sub) =>
+    env.DB.prepare('INSERT INTO digest_sends (week, email, sent) VALUES (?1, ?2, ?3) ON CONFLICT DO NOTHING').bind(d.week, sub.email, now)
+  ));
+  return succeeded.length;
 }
 
 /** A small page, because mail scanners follow links: leaving takes a button (or the one-click POST mail apps send). */
