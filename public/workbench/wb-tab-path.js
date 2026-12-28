@@ -328,7 +328,7 @@
   } });
 
   TABS.push({ id: 'conf', n: 4, zh: '构象', en: 'Conformers', build(ctx, panel) {
-    const { h, L, btn, field, sel, numIn, check, card, status, val, WB, C, S, on, current, setFrames, setFrame, use, download, csv } = ctx;
+    const { h, L, btn, field, sel, numIn, check, card, status, val, WB, C, S, on, current, setFrames, setFrame, use, download, csv, errText, progress } = ctx;
     const nSel = sel([['10', '10'], ['20', '20'], ['30', '30']], '20', { 'aria-label': L('个数', 'Count') });
     const box = ctx.moleculeBox({
       opts: () => ({ conformers: Number(nSel.value), wide: true }),
@@ -346,51 +346,113 @@
       ...box.el,
       h('p', { class: 'wb-small', text: L('读入系综：在“结构”页读入多帧文件，再回到这里按“归簇”。', 'To load an ensemble, read the multi-frame file on the Structure tab, then press “Cluster” here.') })));
 
+    const confJobs = ctx.workerQueue();
+    let confRun = 0, confActive = false;
     const rmsdIn = numIn(0.5, { min: 0.05, max: 5, step: 0.05 }), winIn = numIn('', { min: 0, max: 100, step: 0.5, attrs: { placeholder: L('不限', 'none') } }), TIn = numIn(298.15, { min: 1, max: 3000, step: 1 });
     const heavyBox = check(L('只比重原子', 'Heavy atoms only'), true, () => {}), permBox = check(L('允许同种原子换位（对称等价）', 'Allow swapping equivalent atoms'), true, () => {});
-    const cSt = h('p', { class: 'wb-status' });
-    const cOut = h('div', {});
+    const cProg = progress();
+    const cStop = btn(L('停止', 'Stop'), () => cancelCluster(), 'small', { disabled: true, 'data-conf': 'stop' });
+    const cSt = h('p', { class: 'wb-status', 'data-conf': 'status' });
+    const cOut = h('div', { 'data-conf': 'out' });
     let last = null;
-    function cluster() {
-      if (S.frames.length < 2) { status(cSt, L('当前结构只有一帧。先生成构象，或者在“结构”页读入一个多帧文件。', 'The current structure has a single frame. Generate conformers or load a multi-frame file on the Structure tab first.'), 'bad'); return; }
-      const n0 = S.frames[0].atoms.length;
-      if (S.frames.some((f) => f.atoms.length !== n0)) { status(cSt, L('各帧原子数不一样，不能比较。', 'The frames differ in atom count and cannot be compared.'), 'bad'); return; }
-      const T = val(TIn, 298.15);
-      const r = WB.clusterConformers(S.frames, { rmsd: val(rmsdIn, 0.5), heavy: heavyBox.querySelector('input').checked, permute: permBox.querySelector('input').checked, window: winIn.value === '' ? Infinity : val(winIn), unit: 'eh', T });
-      use('kabsch', 'horn');
-      last = { r, T };
-      const rows = r.clusters.map((c, k) => h('tr', { 'data-click': '1', 'data-on': String(c.rep === S.frame), onclick: () => { setFrame(c.rep); render(); } },
-        h('td', { text: String(k + 1) }), h('td', { text: `#${c.rep + 1}` }), h('td', { text: String(c.members.length) }), h('td', { text: r.hasEnergy ? c.rel.toFixed(2) : '—' }), h('td', { text: r.hasEnergy ? ctx.pct(c.pop) : '—' }), h('td', { text: c.maxRmsd.toFixed(3) })));
-      // 量过的内坐标的 Boltzmann 平均（二面角按圆周平均）
-      const avgs = [];
-      if (r.hasEnergy && S.measures.length) {
-        const kept = r.clusters.flatMap((c) => c.members);
-        const bz = WB.boltzmann(kept.map((i) => S.frames[i].energy), 'eh', T);
-        for (const m of S.measures) {
-          const vals = kept.map((i) => WB.measure(S.frames[i].atoms, m.picks)?.value);
-          let avg;
-          if (m.type === 'dihedral') { let s = 0, c = 0; vals.forEach((v, k) => { s += bz.pop[k] * Math.sin(v * Math.PI / 180); c += bz.pop[k] * Math.cos(v * Math.PI / 180); }); avg = Math.atan2(s, c) * 180 / Math.PI; } else avg = vals.reduce((s, v, k) => s + bz.pop[k] * v, 0);
-          const lab = m.picks.map((i) => `${S.frames[0].atoms[i].el}${i + 1}`).join('–');
-          avgs.push(h('li', {}, h('span', { text: lab }), h('b', { text: `${avg.toFixed(m.type === 'bond' ? 3 : 1)} ${m.type === 'bond' ? 'Å' : '°'}` }), h('small', { text: L(`（范围 ${Math.min(...vals).toFixed(1)} … ${Math.max(...vals).toFixed(1)}）`, ` (range ${Math.min(...vals).toFixed(1)} … ${Math.max(...vals).toFixed(1)})`) })));
-        }
-      }
-      const reps = r.clusters.map((c) => c.rep);
-      cOut.replaceChildren(...[
-        h('div', { class: 'wb-tablewrap' }, h('table', { class: 'wb-table' }, h('thead', {}, h('tr', {}, ...[L('簇', 'Cluster'), L('代表', 'Representative'), L('成员', 'Members'), 'ΔE (kcal/mol)', L(`布居（${T} K）`, `Population (${T} K)`), L('簇内最大 RMSD (Å)', 'Max RMSD in cluster (Å)')].map((t) => h('th', { text: t })))), h('tbody', {}, rows))),
-        h('p', { class: 'wb-small', text: L(`${S.frames.length} 个构象归成 ${r.clusters.length} 簇${r.dropped ? `，能量窗外丢掉 ${r.dropped} 个` : ''}。点一行看那个构象。布居按${S.source === 'conformers' ? ' MMFF94s+ 力场能' : '注释行里的能量'}算（电子能或力场能，不是自由能），只能当参考；正式比较要在更高的理论层级上重新优化、算频率。`, `${S.frames.length} conformers in ${r.clusters.length} clusters${r.dropped ? `, ${r.dropped} outside the energy window dropped` : ''}. Click a row to view that conformer. Populations use ${S.source === 'conformers' ? 'MMFF94s+ force-field energies' : 'the energies from the comment lines'} (electronic or force-field energies, not free energies), so treat them as a guide; re-optimise at a higher level with frequencies for a real comparison.`) }),
-        avgs.length ? h('div', {}, h('h3', { class: 'wb-h3', text: L('量过的内坐标的 Boltzmann 平均', 'Boltzmann averages of the kept measurements') }), h('ul', { class: 'wb-list' }, avgs)) : null,
-        h('div', { class: 'wb-row' },
-          btn(L('下载代表构象（多帧 XYZ）', 'Download representatives (multi-frame XYZ)'), () => download(`${S.name}_reps.xyz`, WB.write('xyz', reps.map((i, k) => ({ ...S.frames[i], comment: `cluster ${k + 1} rep ${i + 1}${r.hasEnergy ? ` E = ${S.frames[i].energy.toFixed(8)} Eh dE = ${r.clusters[k].rel.toFixed(3)} kcal/mol pop = ${r.clusters[k].pop.toFixed(4)}` : ''}` })), { all: true }))),
-          btn(L('下载表格 CSV', 'Download table CSV'), () => download(`${S.name}_clusters.csv`, csv([['cluster', r.clusters.map((_, k) => k + 1)], ['rep_frame', reps.map((i) => i + 1)], ['members', r.clusters.map((c) => c.members.length)], ['dE_kcal_mol', r.clusters.map((c) => c.rel)], ['population', r.clusters.map((c) => c.pop)], ['max_rmsd_A', r.clusters.map((c) => c.maxRmsd)]]))),
-          btn(L('只留代表构象', 'Keep only the representatives'), () => { setFrames(reps.map((i) => S.frames[i]), { name: `${S.name}_reps`, smiles: S.smiles, charge: S.charge, mult: S.mult, keepMeasures: true, keepView: true, source: 'conformers' }); cluster(); }),
-          btn(L('去批量写输入', 'Write inputs for them'), () => { setFrames(reps.map((i) => S.frames[i]), { name: `${S.name}_reps`, smiles: S.smiles, charge: S.charge, mult: S.mult, keepMeasures: true, keepView: true, source: 'conformers' }); ctx.show('batch'); }))].filter(Boolean));
+    function finishCluster() {
+      confActive = false;
+      cStop.disabled = true;
+      cProg.done();
+    }
+    function cancelCluster(showWarn = true) {
+      if (!confActive) return;
+      confRun++;
+      confJobs.stopJobs();
+      finishCluster();
+      if (showWarn) status(cSt, errText(new Error('stopped')), 'warn');
+    }
+    function resetCluster() {
+      last = null;
+      cOut.replaceChildren();
       status(cSt, '');
+      cancelCluster(false);
+    }
+    for (const event of ['frames', 'edit', 'project']) on(event, resetCluster);
+    for (const el of [rmsdIn, winIn, TIn]) el.addEventListener('input', () => cancelCluster());
+    heavyBox.querySelector('input').addEventListener('change', () => cancelCluster());
+    permBox.querySelector('input').addEventListener('change', () => cancelCluster());
+    async function cluster() {
+      cancelCluster(false);
+      if (S.frames.length < 2) { status(cSt, L('当前结构只有一帧。先生成构象，或者在“结构”页读入一个多帧文件。', 'The current structure has a single frame. Generate conformers or load a multi-frame file on the Structure tab first.'), 'bad'); return; }
+      const framesRef = S.frames;
+      const n0 = framesRef[0].atoms.length;
+      if (framesRef.some((f) => f.atoms.length !== n0)) { status(cSt, L('各帧原子数不一样，不能比较。', 'The frames differ in atom count and cannot be compared.'), 'bad'); return; }
+      const T = val(TIn, 298.15);
+      const opts = {
+        rmsd: val(rmsdIn, 0.5),
+        heavy: heavyBox.querySelector('input').checked,
+        permute: permBox.querySelector('input').checked,
+        window: winIn.value === '' ? Infinity : val(winIn),
+        unit: 'eh',
+        T,
+      };
+      const payload = framesRef.map((f) => ({
+        atoms: f.atoms.map(({ el, x, y, z }) => ({ el, x, y, z })),
+        energy: Number.isFinite(f.energy) ? f.energy : null,
+      }));
+      const run = ++confRun;
+      const cancelled = () => run !== confRun || S.frames !== framesRef;
+      const onProgress = (k, n) => { if (!cancelled()) cProg.set(k, n); };
+      confActive = true;
+      cStop.disabled = false;
+      status(cSt, L('正在归簇……', 'Clustering conformers…'));
+      cProg.set(0, payload.length);
+      try {
+        let r;
+        try {
+          r = await confJobs.runJob({ job: 'cluster', frames: payload, opts }, onProgress);
+        } catch (err) {
+          if (cancelled()) return;
+          if (err.message !== 'load') throw err;
+          r = await WB.clusterConformersInSlices(payload, { ...opts, onProgress, cancelled });
+        }
+        if (cancelled()) return;
+        finishCluster();
+        use('kabsch', 'horn');
+        last = { r, T };
+        const rows = r.clusters.map((c, k) => h('tr', { 'data-click': '1', 'data-on': String(c.rep === S.frame), onclick: () => { setFrame(c.rep); render(); } },
+          h('td', { text: String(k + 1) }), h('td', { text: `#${c.rep + 1}` }), h('td', { text: String(c.members.length) }), h('td', { text: r.hasEnergy ? c.rel.toFixed(2) : '—' }), h('td', { text: r.hasEnergy ? ctx.pct(c.pop) : '—' }), h('td', { text: c.maxRmsd.toFixed(3) })));
+        // 量过的内坐标的 Boltzmann 平均（二面角按圆周平均）
+        const avgs = [];
+        if (r.hasEnergy && S.measures.length) {
+          const kept = r.clusters.flatMap((c) => c.members);
+          const bz = WB.boltzmann(kept.map((i) => S.frames[i].energy), 'eh', T);
+          for (const m of S.measures) {
+            const vals = kept.map((i) => WB.measure(S.frames[i].atoms, m.picks)?.value);
+            let avg;
+            if (m.type === 'dihedral') { let s = 0, c = 0; vals.forEach((v, k) => { s += bz.pop[k] * Math.sin(v * Math.PI / 180); c += bz.pop[k] * Math.cos(v * Math.PI / 180); }); avg = Math.atan2(s, c) * 180 / Math.PI; } else avg = vals.reduce((s, v, k) => s + bz.pop[k] * v, 0);
+            const lab = m.picks.map((i) => `${S.frames[0].atoms[i].el}${i + 1}`).join('–');
+            avgs.push(h('li', {}, h('span', { text: lab }), h('b', { text: `${avg.toFixed(m.type === 'bond' ? 3 : 1)} ${m.type === 'bond' ? 'Å' : '°'}` }), h('small', { text: L(`（范围 ${Math.min(...vals).toFixed(1)} … ${Math.max(...vals).toFixed(1)}）`, ` (range ${Math.min(...vals).toFixed(1)} … ${Math.max(...vals).toFixed(1)})`) })));
+          }
+        }
+        const reps = r.clusters.map((c) => c.rep);
+        cOut.replaceChildren(...[
+          h('div', { class: 'wb-tablewrap' }, h('table', { class: 'wb-table' }, h('thead', {}, h('tr', {}, ...[L('簇', 'Cluster'), L('代表', 'Representative'), L('成员', 'Members'), 'ΔE (kcal/mol)', L(`布居（${T} K）`, `Population (${T} K)`), L('簇内最大 RMSD (Å)', 'Max RMSD in cluster (Å)')].map((t) => h('th', { text: t })))), h('tbody', {}, rows))),
+          h('p', { class: 'wb-small', text: L(`${S.frames.length} 个构象归成 ${r.clusters.length} 簇${r.dropped ? `，能量窗外丢掉 ${r.dropped} 个` : ''}。点一行看那个构象。布居按${S.source === 'conformers' ? ' MMFF94s+ 力场能' : '注释行里的能量'}算（电子能或力场能，不是自由能），只能当参考；正式比较要在更高的理论层级上重新优化、算频率。`, `${S.frames.length} conformers in ${r.clusters.length} clusters${r.dropped ? `, ${r.dropped} outside the energy window dropped` : ''}. Click a row to view that conformer. Populations use ${S.source === 'conformers' ? 'MMFF94s+ force-field energies' : 'the energies from the comment lines'} (electronic or force-field energies, not free energies), so treat them as a guide; re-optimise at a higher level with frequencies for a real comparison.`) }),
+          avgs.length ? h('div', {}, h('h3', { class: 'wb-h3', text: L('量过的内坐标的 Boltzmann 平均', 'Boltzmann averages of the kept measurements') }), h('ul', { class: 'wb-list' }, avgs)) : null,
+          h('div', { class: 'wb-row' },
+            btn(L('下载代表构象（多帧 XYZ）', 'Download representatives (multi-frame XYZ)'), () => download(`${S.name}_reps.xyz`, WB.write('xyz', reps.map((i, k) => ({ ...S.frames[i], comment: `cluster ${k + 1} rep ${i + 1}${r.hasEnergy ? ` E = ${S.frames[i].energy.toFixed(8)} Eh dE = ${r.clusters[k].rel.toFixed(3)} kcal/mol pop = ${r.clusters[k].pop.toFixed(4)}` : ''}` })), { all: true }))),
+            btn(L('下载表格 CSV', 'Download table CSV'), () => download(`${S.name}_clusters.csv`, csv([['cluster', r.clusters.map((_, k) => k + 1)], ['rep_frame', reps.map((i) => i + 1)], ['members', r.clusters.map((c) => c.members.length)], ['dE_kcal_mol', r.clusters.map((c) => c.rel)], ['population', r.clusters.map((c) => c.pop)], ['max_rmsd_A', r.clusters.map((c) => c.maxRmsd)]]))),
+            btn(L('只留代表构象', 'Keep only the representatives'), () => { setFrames(reps.map((i) => S.frames[i]), { name: `${S.name}_reps`, smiles: S.smiles, charge: S.charge, mult: S.mult, keepMeasures: true, keepView: true, source: 'conformers' }); cluster(); }),
+            btn(L('去批量写输入', 'Write inputs for them'), () => { setFrames(reps.map((i) => S.frames[i]), { name: `${S.name}_reps`, smiles: S.smiles, charge: S.charge, mult: S.mult, keepMeasures: true, keepView: true, source: 'conformers' }); ctx.show('batch'); }))].filter(Boolean));
+        status(cSt, '');
+      } catch (err) {
+        if (!cancelled()) status(cSt, errText(err), 'bad');
+      } finally {
+        if (!cancelled()) finishCluster();
+      }
     }
     const render = () => { if (last) for (const tr of cOut.querySelectorAll('tbody tr')) tr.dataset.on = String(Number(tr.children[1].textContent.slice(1)) - 1 === S.frame); };
     on('frame', render);
     panel.append(card(L('归簇和 Boltzmann 布居', 'Clustering and Boltzmann populations'),
       h('p', { class: 'wb-p', text: L('按能量从低到高，每个构象和已有各簇的代表叠合（Kabsch / Horn 四元数法）后比 RMSD，小于阈值就归进去。勾上“允许同种原子换位”时，同种元素之间按最优对应比（处理甲基转动这类对称等价）。', 'From the lowest energy up, each conformer is superposed on every cluster representative (Kabsch / Horn quaternion method) and joins the first one within the RMSD threshold. With “Allow swapping equivalent atoms”, atoms of the same element are matched optimally (handling symmetry such as a rotated methyl).') }),
       h('div', { class: 'wb-row' }, field(L('RMSD 阈值（Å）', 'RMSD threshold (Å)'), rmsdIn, 'n'), field(L('能量窗（kcal/mol）', 'Energy window (kcal/mol)'), winIn, 's'), field(L('温度（K）', 'Temperature (K)'), TIn, 'n')),
-      h('div', { class: 'wb-row' }, heavyBox, permBox, btn(L('归簇', 'Cluster'), cluster, 'primary')), cSt, cOut));
+      h('div', { class: 'wb-row' }, heavyBox, permBox, btn(L('归簇', 'Cluster'), cluster, 'primary', { 'data-conf': 'cluster' }), cStop), cProg.el, cSt, cOut));
   } });
 })();

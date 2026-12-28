@@ -1016,26 +1016,157 @@
   }
   const centroid = (pts) => { const c = [0, 0, 0]; for (const p of pts) { c[0] += p[0]; c[1] += p[1]; c[2] += p[2]; } return mul(c, 1 / pts.length); };
 
-  /** 对称 4×4 矩阵的最大本征值和本征向量（Jacobi 旋转）。 */
-  function jacobi4(M) {
-    const a = M.map((r) => r.slice()), v = [[1, 0, 0, 0], [0, 1, 0, 0], [0, 0, 1, 0], [0, 0, 0, 1]];
+  /** 对称 4×4 矩阵的最大本征值和本征向量（Jacobi 旋转，平铺 Float64Array 原地计算）。 */
+  function jacobi4Flat(a, v, qOut) {
+    v.fill(0);
+    v[0] = 1; v[5] = 1; v[10] = 1; v[15] = 1;
     for (let sweep = 0; sweep < 60; sweep++) {
       let off = 0;
-      for (let p = 0; p < 4; p++) for (let q = p + 1; q < 4; q++) off += a[p][q] * a[p][q];
+      for (let p = 0; p < 4; p++) {
+        const p4 = p * 4;
+        for (let q = p + 1; q < 4; q++) {
+          const apq = a[p4 + q];
+          off += apq * apq;
+        }
+      }
       if (off < 1e-22) break;
-      for (let p = 0; p < 4; p++) for (let q = p + 1; q < 4; q++) {
-        if (Math.abs(a[p][q]) < 1e-300) continue;
-        const th = (a[q][q] - a[p][p]) / (2 * a[p][q]);
-        const t = Math.sign(th || 1) / (Math.abs(th) + Math.sqrt(th * th + 1));
-        const c = 1 / Math.sqrt(t * t + 1), s = t * c;
-        for (let r = 0; r < 4; r++) { const x = a[r][p], y = a[r][q]; a[r][p] = c * x - s * y; a[r][q] = s * x + c * y; }
-        for (let r = 0; r < 4; r++) { const x = a[p][r], y = a[q][r]; a[p][r] = c * x - s * y; a[q][r] = s * x + c * y; }
-        for (let r = 0; r < 4; r++) { const x = v[r][p], y = v[r][q]; v[r][p] = c * x - s * y; v[r][q] = s * x + c * y; }
+      for (let p = 0; p < 4; p++) {
+        const p4 = p * 4;
+        for (let q = p + 1; q < 4; q++) {
+          const apq = a[p4 + q];
+          if (Math.abs(apq) < 1e-300) continue;
+          const q4 = q * 4;
+          const th = (a[q4 + q] - a[p4 + p]) / (2 * apq);
+          const t = Math.sign(th || 1) / (Math.abs(th) + Math.sqrt(th * th + 1));
+          const c = 1 / Math.sqrt(t * t + 1), s = t * c;
+          for (let r = 0; r < 4; r++) {
+            const r4 = r * 4;
+            const x = a[r4 + p], y = a[r4 + q];
+            a[r4 + p] = c * x - s * y;
+            a[r4 + q] = s * x + c * y;
+          }
+          for (let r = 0; r < 4; r++) {
+            const x = a[p4 + r], y = a[q4 + r];
+            a[p4 + r] = c * x - s * y;
+            a[q4 + r] = s * x + c * y;
+          }
+          for (let r = 0; r < 4; r++) {
+            const r4 = r * 4;
+            const x = v[r4 + p], y = v[r4 + q];
+            v[r4 + p] = c * x - s * y;
+            v[r4 + q] = s * x + c * y;
+          }
+        }
       }
     }
     let k = 0;
-    for (let i = 1; i < 4; i++) if (a[i][i] > a[k][k]) k = i;
-    return { value: a[k][k], vector: [v[0][k], v[1][k], v[2][k], v[3][k]] };
+    for (let i = 1; i < 4; i++) if (a[i * 4 + i] > a[k * 4 + k]) k = i;
+    qOut[0] = v[k]; qOut[1] = v[4 + k]; qOut[2] = v[8 + k]; qOut[3] = v[12 + k];
+    return a[k * 4 + k];
+  }
+  function jacobi4(M) {
+    const a = new Float64Array(16), v = new Float64Array(16), q = new Float64Array(4);
+    for (let r = 0; r < 4; r++) for (let c = 0; c < 4; c++) a[r * 4 + c] = M[r][c];
+    const value = jacobi4Flat(a, v, q);
+    return { value, vector: [q[0], q[1], q[2], q[3]] };
+  }
+  function createClusterWorkspace(n = 0, maxGroup = 0) {
+    const ws = {
+      jA: new Float64Array(16), jV: new Float64Array(16), q: new Float64Array(4),
+      rot: new Float64Array(9), cr: new Float64Array(3), cm: new Float64Array(3),
+      moved: new Float64Array(0),
+      curOrder: new Int32Array(0), nextOrder: new Int32Array(0),
+      bestOrder: new Int32Array(0), refBestOrder: new Int32Array(0),
+      startOrders: new Int32Array(0),
+      cost: new Float64Array(0),
+      u: new Float64Array(0), v: new Float64Array(0), minv: new Float64Array(0),
+      p: new Int32Array(0), way: new Int32Array(0), used: new Uint8Array(0),
+      assign: new Int32Array(0),
+      capN: 0, capG: 0,
+    };
+    ensureClusterWorkspace(ws, n, maxGroup);
+    return ws;
+  }
+  function ensureClusterWorkspace(ws, n, maxGroup) {
+    if (n > ws.capN) {
+      ws.capN = n;
+      ws.moved = new Float64Array(n * 3);
+      ws.curOrder = new Int32Array(n);
+      ws.nextOrder = new Int32Array(n);
+      ws.bestOrder = new Int32Array(n);
+      ws.refBestOrder = new Int32Array(n);
+      ws.startOrders = new Int32Array(n * 5);
+    }
+    if (maxGroup > ws.capG) {
+      ws.capG = maxGroup;
+      ws.cost = new Float64Array(maxGroup * maxGroup);
+      ws.u = new Float64Array(maxGroup + 1);
+      ws.v = new Float64Array(maxGroup + 1);
+      ws.minv = new Float64Array(maxGroup + 1);
+      ws.p = new Int32Array(maxGroup + 1);
+      ws.way = new Int32Array(maxGroup + 1);
+      ws.used = new Uint8Array(maxGroup + 1);
+      ws.assign = new Int32Array(maxGroup);
+    }
+    return ws;
+  }
+  const SCRATCH_WS = createClusterWorkspace(0, 0);
+  function superposeFlat(refFlat, mobFlat, n, order, ws, needRot) {
+    if (!n) throw new Error('superpose:length');
+    const invN = 1 / n;
+    let crx = 0, cry = 0, crz = 0, cmx = 0, cmy = 0, cmz = 0;
+    for (let i = 0; i < n; i++) {
+      const i3 = i * 3;
+      const j3 = (order ? order[i] : i) * 3;
+      crx += refFlat[i3]; cry += refFlat[i3 + 1]; crz += refFlat[i3 + 2];
+      cmx += mobFlat[j3]; cmy += mobFlat[j3 + 1]; cmz += mobFlat[j3 + 2];
+    }
+    crx *= invN; cry *= invN; crz *= invN;
+    cmx *= invN; cmy *= invN; cmz *= invN;
+    let Sxx = 0, Sxy = 0, Sxz = 0, Syx = 0, Syy = 0, Syz = 0, Szx = 0, Szy = 0, Szz = 0;
+    let e0 = 0;
+    for (let i = 0; i < n; i++) {
+      const i3 = i * 3;
+      const j3 = (order ? order[i] : i) * 3;
+      const xx = mobFlat[j3] - cmx, xy = mobFlat[j3 + 1] - cmy, xz = mobFlat[j3 + 2] - cmz;
+      const yx = refFlat[i3] - crx, yy = refFlat[i3 + 1] - cry, yz = refFlat[i3 + 2] - crz;
+      e0 += xx * xx + xy * xy + xz * xz + yx * yx + yy * yy + yz * yz;
+      Sxx += xx * yx; Sxy += xx * yy; Sxz += xx * yz;
+      Syx += xy * yx; Syy += xy * yy; Syz += xy * yz;
+      Szx += xz * yx; Szy += xz * yy; Szz += xz * yz;
+    }
+    const N = ws.jA;
+    N[0] = Sxx + Syy + Szz; N[1] = Syz - Szy; N[2] = Szx - Sxz; N[3] = Sxy - Syx;
+    N[4] = Syz - Szy; N[5] = Sxx - Syy - Szz; N[6] = Sxy + Syx; N[7] = Szx + Sxz;
+    N[8] = Szx - Sxz; N[9] = Sxy + Syx; N[10] = -Sxx + Syy - Szz; N[11] = Syz + Szy;
+    N[12] = Sxy - Syx; N[13] = Szx + Sxz; N[14] = Syz + Szy; N[15] = -Sxx - Syy + Szz;
+    const value = jacobi4Flat(N, ws.jV, ws.q);
+    const rmsd = Math.sqrt(Math.max(0, (e0 - 2 * value) * invN));
+    if (needRot) {
+      const q0 = ws.q[0], q1 = ws.q[1], q2 = ws.q[2], q3 = ws.q[3];
+      const R = ws.rot;
+      R[0] = q0 * q0 + q1 * q1 - q2 * q2 - q3 * q3; R[1] = 2 * (q1 * q2 - q0 * q3); R[2] = 2 * (q1 * q3 + q0 * q2);
+      R[3] = 2 * (q1 * q2 + q0 * q3); R[4] = q0 * q0 - q1 * q1 + q2 * q2 - q3 * q3; R[5] = 2 * (q2 * q3 - q0 * q1);
+      R[6] = 2 * (q1 * q3 - q0 * q2); R[7] = 2 * (q2 * q3 + q0 * q1); R[8] = q0 * q0 - q1 * q1 - q2 * q2 + q3 * q3;
+      ws.cr[0] = crx; ws.cr[1] = cry; ws.cr[2] = crz;
+      ws.cm[0] = cmx; ws.cm[1] = cmy; ws.cm[2] = cmz;
+    }
+    return rmsd;
+  }
+  function applyTransformFlat(mobFlat, n, ws) {
+    const R = ws.rot, cr = ws.cr, cm = ws.cm, out = ws.moved;
+    const r0 = R[0], r1 = R[1], r2 = R[2];
+    const r3 = R[3], r4 = R[4], r5 = R[5];
+    const r6 = R[6], r7 = R[7], r8 = R[8];
+    const crx = cr[0], cry = cr[1], crz = cr[2];
+    const cmx = cm[0], cmy = cm[1], cmz = cm[2];
+    for (let i = 0; i < n; i++) {
+      const i3 = i * 3;
+      const x = mobFlat[i3] - cmx, y = mobFlat[i3 + 1] - cmy, z = mobFlat[i3 + 2] - cmz;
+      out[i3] = r0 * x + r1 * y + r2 * z + crx;
+      out[i3 + 1] = r3 * x + r4 * y + r5 * z + cry;
+      out[i3 + 2] = r6 * x + r7 * y + r8 * z + crz;
+    }
   }
   /**
    * 把 mobile 叠到 ref 上（最优旋转 + 平移，Horn 1987 的四元数法，和 Kabsch 1976 等价）。
@@ -1044,21 +1175,45 @@
   function superpose(ref, mobile, weights = null) {
     const n = ref.length;
     if (!n || n !== mobile.length) throw new Error('superpose:length');
-    const w = weights || ref.map(() => 1), W = w.reduce((s, x) => s + x, 0);
-    const cr = [0, 0, 0], cm = [0, 0, 0];
-    for (let i = 0; i < n; i++) for (let d = 0; d < 3; d++) { cr[d] += w[i] * ref[i][d] / W; cm[d] += w[i] * mobile[i][d] / W; }
-    const S = [[0, 0, 0], [0, 0, 0], [0, 0, 0]];
+    let W = 0;
+    let crx = 0, cry = 0, crz = 0, cmx = 0, cmy = 0, cmz = 0;
+    if (weights) {
+      for (let i = 0; i < n; i++) W += weights[i];
+      for (let i = 0; i < n; i++) {
+        const wi = weights[i] / W;
+        crx += wi * ref[i][0]; cry += wi * ref[i][1]; crz += wi * ref[i][2];
+        cmx += wi * mobile[i][0]; cmy += wi * mobile[i][1]; cmz += wi * mobile[i][2];
+      }
+    } else {
+      W = n;
+      const invN = 1 / n;
+      for (let i = 0; i < n; i++) {
+        crx += ref[i][0]; cry += ref[i][1]; crz += ref[i][2];
+        cmx += mobile[i][0]; cmy += mobile[i][1]; cmz += mobile[i][2];
+      }
+      crx *= invN; cry *= invN; crz *= invN;
+      cmx *= invN; cmy *= invN; cmz *= invN;
+    }
+    let Sxx = 0, Sxy = 0, Sxz = 0, Syx = 0, Syy = 0, Syz = 0, Szx = 0, Szy = 0, Szz = 0;
     let e0 = 0;
     for (let i = 0; i < n; i++) {
-      const x = sub(mobile[i], cm), y = sub(ref[i], cr);
-      e0 += w[i] * (dot(x, x) + dot(y, y));
-      for (let a = 0; a < 3; a++) for (let b = 0; b < 3; b++) S[a][b] += w[i] * x[a] * y[b];
+      const wi = weights ? weights[i] : 1;
+      const xx = mobile[i][0] - cmx, xy = mobile[i][1] - cmy, xz = mobile[i][2] - cmz;
+      const yx = ref[i][0] - crx, yy = ref[i][1] - cry, yz = ref[i][2] - crz;
+      e0 += wi * (xx * xx + xy * xy + xz * xz + yx * yx + yy * yy + yz * yz);
+      Sxx += wi * xx * yx; Sxy += wi * xx * yy; Sxz += wi * xx * yz;
+      Syx += wi * xy * yx; Syy += wi * xy * yy; Syz += wi * xy * yz;
+      Szx += wi * xz * yx; Szy += wi * xz * yy; Szz += wi * xz * yz;
     }
-    const [[Sxx, Sxy, Sxz], [Syx, Syy, Syz], [Szx, Szy, Szz]] = S;
-    const N = [[Sxx + Syy + Szz, Syz - Szy, Szx - Sxz, Sxy - Syx], [Syz - Szy, Sxx - Syy - Szz, Sxy + Syx, Szx + Sxz],
-      [Szx - Sxz, Sxy + Syx, -Sxx + Syy - Szz, Syz + Szy], [Sxy - Syx, Szx + Sxz, Syz + Szy, -Sxx - Syy + Szz]];
-    const { value, vector: [q0, q1, q2, q3] } = jacobi4(N);
+    const N = SCRATCH_WS.jA;
+    N[0] = Sxx + Syy + Szz; N[1] = Syz - Szy; N[2] = Szx - Sxz; N[3] = Sxy - Syx;
+    N[4] = Syz - Szy; N[5] = Sxx - Syy - Szz; N[6] = Sxy + Syx; N[7] = Szx + Sxz;
+    N[8] = Szx - Sxz; N[9] = Sxy + Syx; N[10] = -Sxx + Syy - Szz; N[11] = Syz + Szy;
+    N[12] = Sxy - Syx; N[13] = Szx + Sxz; N[14] = Syz + Szy; N[15] = -Sxx - Syy + Szz;
+    const value = jacobi4Flat(N, SCRATCH_WS.jV, SCRATCH_WS.q);
+    const q0 = SCRATCH_WS.q[0], q1 = SCRATCH_WS.q[1], q2 = SCRATCH_WS.q[2], q3 = SCRATCH_WS.q[3];
     const rmsd = Math.sqrt(Math.max(0, (e0 - 2 * value) / W));
+    const cr = [crx, cry, crz], cm = [cmx, cmy, cmz];
     // 旋转矩阵（列向量形式 R·x），这里存成行向量右乘用的转置
     const R = [[q0 * q0 + q1 * q1 - q2 * q2 - q3 * q3, 2 * (q1 * q2 - q0 * q3), 2 * (q1 * q3 + q0 * q2)],
       [2 * (q1 * q2 + q0 * q3), q0 * q0 - q1 * q1 + q2 * q2 - q3 * q3, 2 * (q2 * q3 - q0 * q1)],
@@ -1068,31 +1223,51 @@
   }
   const rmsdOf = (A, B) => Math.sqrt(A.reduce((s, p, i) => s + dot(sub(p, B[i]), sub(p, B[i])), 0) / A.length);
 
-  /** 匈牙利算法（最小代价完全匹配），cost 是 n×n。返回 assign[i] = j。 */
-  function hungarian(cost) {
-    const n = cost.length, INF = 1e18;
-    const u = new Array(n + 1).fill(0), v = new Array(n + 1).fill(0), p = new Array(n + 1).fill(0), way = new Array(n + 1).fill(0);
+  /** 匈牙利算法（最小代价完全匹配，平铺 Float64Array 工作区，零每行分配）。 */
+  function hungarianFlat(costFlat, n, ws, assignOut) {
+    const INF = 1e18;
+    const u = ws.u, v = ws.v, p = ws.p, way = ws.way, minv = ws.minv, used = ws.used;
+    u.fill(0, 0, n + 1); v.fill(0, 0, n + 1); p.fill(0, 0, n + 1); way.fill(0, 0, n + 1);
     for (let i = 1; i <= n; i++) {
       p[0] = i;
       let j0 = 0;
-      const minv = new Array(n + 1).fill(INF), used = new Array(n + 1).fill(false);
+      minv.fill(INF, 0, n + 1);
+      used.fill(0, 0, n + 1);
       do {
-        used[j0] = true;
+        used[j0] = 1;
         const i0 = p[j0];
+        const rowOff = (i0 - 1) * n;
+        const ui0 = u[i0];
         let delta = INF, j1 = 0;
         for (let j = 1; j <= n; j++) {
           if (used[j]) continue;
-          const cur = cost[i0 - 1][j - 1] - u[i0] - v[j];
+          const cur = costFlat[rowOff + j - 1] - ui0 - v[j];
           if (cur < minv[j]) { minv[j] = cur; way[j] = j0; }
           if (minv[j] < delta) { delta = minv[j]; j1 = j; }
         }
-        for (let j = 0; j <= n; j++) { if (used[j]) { u[p[j]] += delta; v[j] -= delta; } else minv[j] -= delta; }
+        for (let j = 0; j <= n; j++) {
+          if (used[j]) { u[p[j]] += delta; v[j] -= delta; }
+          else minv[j] -= delta;
+        }
         j0 = j1;
       } while (p[j0] !== 0);
       do { const j1 = way[j0]; p[j0] = p[j1]; j0 = j1; } while (j0);
     }
+    for (let j = 1; j <= n; j++) if (p[j]) assignOut[p[j] - 1] = j - 1;
+  }
+  /** 匈牙利算法（最小代价完全匹配），cost 是 n×n。返回 assign[i] = j。 */
+  function hungarian(cost) {
+    const n = cost.length;
+    if (!n) return [];
+    ensureClusterWorkspace(SCRATCH_WS, 0, n);
+    const flat = SCRATCH_WS.cost;
+    for (let i = 0; i < n; i++) {
+      const row = cost[i], off = i * n;
+      for (let j = 0; j < n; j++) flat[off + j] = row[j];
+    }
+    hungarianFlat(flat, n, SCRATCH_WS, SCRATCH_WS.assign);
     const assign = new Array(n);
-    for (let j = 1; j <= n; j++) if (p[j]) assign[p[j] - 1] = j - 1;
+    for (let i = 0; i < n; i++) assign[i] = SCRATCH_WS.assign[i];
     return assign;
   }
 
@@ -1116,6 +1291,181 @@
     return { values: idx.map((k) => a[k][k]), vectors: idx.map((k) => [v[0][k], v[1][k], v[2][k]]) };
   }
 
+  /** 预计算单帧构象描述符：平铺坐标、元素签名、按元素分组下标、以及（开启换位且 n≥3 时）按原子序数加权的质心和主轴。 */
+  function makeFrameDesc(atoms, heavy, permute) {
+    let n = 0;
+    for (let i = 0; i < atoms.length; i++) if (!heavy || atoms[i].el !== 'H') n++;
+    const coords = new Float64Array(n * 3);
+    const els = permute ? new Array(n) : null;
+    for (let i = 0, k = 0; i < atoms.length; i++) {
+      const a = atoms[i];
+      if (heavy && a.el === 'H') continue;
+      const k3 = k * 3;
+      coords[k3] = a.x; coords[k3 + 1] = a.y; coords[k3 + 2] = a.z;
+      if (els) els[k] = a.el;
+      k++;
+    }
+    if (!permute) return { n, coords };
+    const elSig = els.slice().sort().join(',');
+    const tmpGroups = new Map();
+    for (let i = 0; i < n; i++) {
+      const el = els[i];
+      let arr = tmpGroups.get(el);
+      if (!arr) { arr = []; tmpGroups.set(el, arr); }
+      arr.push(i);
+    }
+    const groups = [];
+    const groupMap = new Map();
+    let maxGroup = 0;
+    for (const [el, arr] of tmpGroups) {
+      const idx = Int32Array.from(arr);
+      if (idx.length > maxGroup) maxGroup = idx.length;
+      groups.push({ el, idx });
+      groupMap.set(el, idx);
+    }
+    let wc = null, E = null, detSign = 1;
+    if (n >= 3) {
+      let W = 0, cx = 0, cy = 0, cz = 0;
+      for (let i = 0; i < n; i++) {
+        const w = ZOF[els[i]] || 1;
+        W += w;
+        const i3 = i * 3;
+        cx += w * coords[i3]; cy += w * coords[i3 + 1]; cz += w * coords[i3 + 2];
+      }
+      cx /= W; cy /= W; cz /= W;
+      wc = new Float64Array([cx, cy, cz]);
+      const M = [[0, 0, 0], [0, 0, 0], [0, 0, 0]];
+      for (let i = 0; i < n; i++) {
+        const w = ZOF[els[i]] || 1;
+        const i3 = i * 3;
+        const x0 = coords[i3] - cx, x1 = coords[i3 + 1] - cy, x2 = coords[i3 + 2] - cz;
+        M[0][0] += w * x0 * x0; M[0][1] += w * x0 * x1; M[0][2] += w * x0 * x2;
+        M[1][0] += w * x1 * x0; M[1][1] += w * x1 * x1; M[1][2] += w * x1 * x2;
+        M[2][0] += w * x2 * x0; M[2][1] += w * x2 * x1; M[2][2] += w * x2 * x2;
+      }
+      const vecs = eigSym3(M).vectors;
+      E = new Float64Array([
+        vecs[0][0], vecs[0][1], vecs[0][2],
+        vecs[1][0], vecs[1][1], vecs[1][2],
+        vecs[2][0], vecs[2][1], vecs[2][2],
+      ]);
+      const d = E[0] * (E[4] * E[8] - E[5] * E[7])
+        + E[1] * (E[5] * E[6] - E[3] * E[8])
+        + E[2] * (E[3] * E[7] - E[4] * E[6]);
+      detSign = d > 0 ? 1 : -1;
+    }
+    return { n, coords, els, elSig, groups, groupMap, maxGroup, wc, E, detSign };
+  }
+  function mapDescriptors(descA, descB, rounds, ws) {
+    const n = descA.n;
+    if (n !== descB.n) return { ok: false, why: 'count' };
+    if (descA.elSig !== descB.elSig) return { ok: false, why: 'elements' };
+    ensureClusterWorkspace(ws, n, descA.maxGroup);
+    const coordsA = descA.coords, coordsB = descB.coords;
+    const groupsA = descA.groups, mapB = descB.groupMap;
+    const costFlat = ws.cost, assignBuf = ws.assign, movedFlat = ws.moved;
+    const assignFlat = (outOrder) => {
+      for (let g = 0; g < groupsA.length; g++) {
+        const ia = groupsA[g].idx;
+        const jb = mapB.get(groupsA[g].el);
+        const m = ia.length;
+        if (m === 1) { outOrder[ia[0]] = jb[0]; continue; }
+        for (let r = 0; r < m; r++) {
+          const i3 = ia[r] * 3;
+          const ax = coordsA[i3], ay = coordsA[i3 + 1], az = coordsA[i3 + 2];
+          const rowOff = r * m;
+          for (let c = 0; c < m; c++) {
+            const j3 = jb[c] * 3;
+            const dx = ax - movedFlat[j3], dy = ay - movedFlat[j3 + 1], dz = az - movedFlat[j3 + 2];
+            costFlat[rowOff + c] = dx * dx + dy * dy + dz * dz;
+          }
+        }
+        hungarianFlat(costFlat, m, ws, assignBuf);
+        for (let k = 0; k < m; k++) outOrder[ia[k]] = jb[assignBuf[k]];
+      }
+    };
+    const startOrders = ws.startOrders;
+    let nStarts = 1;
+    // 起点 0：原顺序（元素逐一相同）或按元素依次配上
+    let sameOrder = true;
+    for (let i = 0; i < n; i++) if (descA.els[i] !== descB.els[i]) { sameOrder = false; break; }
+    if (sameOrder) {
+      for (let i = 0; i < n; i++) startOrders[i] = i;
+    } else {
+      for (let g = 0; g < groupsA.length; g++) {
+        const ia = groupsA[g].idx, jb = mapB.get(groupsA[g].el);
+        for (let k = 0; k < ia.length; k++) startOrders[ia[k]] = jb[k];
+      }
+    }
+    if (n >= 3) {
+      const faC = descA.wc, fbC = descB.wc, faE = descA.E, fbE = descB.E;
+      const fax = faC[0], fay = faC[1], faz = faC[2];
+      const fbx = fbC[0], fby = fbC[1], fbz = fbC[2];
+      const sgn = descA.detSign * descB.detSign > 0 ? 1 : -1;
+      const SIGNS = [[1, 1], [1, -1], [-1, 1], [-1, -1]];
+      for (let si = 0; si < 4; si++) {
+        const s1 = SIGNS[si][0], s2 = SIGNS[si][1], s3 = s1 * s2 * sgn;
+        // 组合 3×3 变换 T = faE^T · diag(s1, s2, s3) · fbE
+        const t00 = s1 * faE[0] * fbE[0] + s2 * faE[3] * fbE[3] + s3 * faE[6] * fbE[6];
+        const t01 = s1 * faE[0] * fbE[1] + s2 * faE[3] * fbE[4] + s3 * faE[6] * fbE[7];
+        const t02 = s1 * faE[0] * fbE[2] + s2 * faE[3] * fbE[5] + s3 * faE[6] * fbE[8];
+        const t10 = s1 * faE[1] * fbE[0] + s2 * faE[4] * fbE[3] + s3 * faE[7] * fbE[6];
+        const t11 = s1 * faE[1] * fbE[1] + s2 * faE[4] * fbE[4] + s3 * faE[7] * fbE[7];
+        const t12 = s1 * faE[1] * fbE[2] + s2 * faE[4] * fbE[5] + s3 * faE[7] * fbE[8];
+        const t20 = s1 * faE[2] * fbE[0] + s2 * faE[5] * fbE[3] + s3 * faE[8] * fbE[6];
+        const t21 = s1 * faE[2] * fbE[1] + s2 * faE[5] * fbE[4] + s3 * faE[8] * fbE[7];
+        const t22 = s1 * faE[2] * fbE[2] + s2 * faE[5] * fbE[5] + s3 * faE[8] * fbE[8];
+        for (let i = 0; i < n; i++) {
+          const i3 = i * 3;
+          const x = coordsB[i3] - fbx, y = coordsB[i3 + 1] - fby, z = coordsB[i3 + 2] - fbz;
+          movedFlat[i3] = t00 * x + t01 * y + t02 * z + fax;
+          movedFlat[i3 + 1] = t10 * x + t11 * y + t12 * z + fay;
+          movedFlat[i3 + 2] = t20 * x + t21 * y + t22 * z + faz;
+        }
+        const cand = ws.curOrder;
+        assignFlat(cand);
+        let dup = false;
+        for (let prev = 0; prev < nStarts; prev++) {
+          const off = prev * n;
+          let eq = true;
+          for (let i = 0; i < n; i++) if (startOrders[off + i] !== cand[i]) { eq = false; break; }
+          if (eq) { dup = true; break; }
+        }
+        if (!dup) {
+          startOrders.set(cand.subarray(0, n), nStarts * n);
+          nStarts++;
+        }
+      }
+    }
+    let bestRmsd = Infinity;
+    const bestOrder = ws.bestOrder, refBestOrder = ws.refBestOrder;
+    for (let st = 0; st < nStarts; st++) {
+      let cur = ws.curOrder, next = ws.nextOrder;
+      const off = st * n;
+      for (let i = 0; i < n; i++) cur[i] = startOrders[off + i];
+      let refBest = Infinity;
+      superposeFlat(coordsA, coordsB, n, cur, ws, true);
+      for (let round = 0; round < rounds; round++) {
+        applyTransformFlat(coordsB, n, ws);
+        assignFlat(next);
+        let same = true;
+        for (let i = 0; i < n; i++) if (next[i] !== cur[i]) { same = false; break; }
+        const needRot = !same && round + 1 < rounds;
+        const r = superposeFlat(coordsA, coordsB, n, next, ws, needRot);
+        if (refBest === Infinity || r < refBest - 1e-9) {
+          refBest = r;
+          for (let i = 0; i < n; i++) refBestOrder[i] = next[i];
+        }
+        if (same) break;
+        const tmp = cur; cur = next; next = tmp;
+      }
+      if (bestRmsd === Infinity || refBest < bestRmsd - 1e-9) {
+        bestRmsd = refBest;
+        for (let i = 0; i < n; i++) bestOrder[i] = refBestOrder[i];
+      }
+    }
+    return { ok: true, rmsd: bestRmsd, order: bestOrder };
+  }
   /**
    * 两个结构的原子对应（反应物和产物、两个构象）：只在同种元素之间对，叠合 → 按距离的平方做最优匹配 → 再叠合，最多重复 8 轮。
    * 一个起点容易落进局部最优（两个单体整个换了位置时就是这样），所以从几个起点出发、取 RMSD 最小的：原来的顺序（或按元素依次配上），
@@ -1124,62 +1474,17 @@
    */
   function mapAtoms(A, B, opts = {}) {
     if (A.length !== B.length) return { ok: false, why: 'count' };
-    const els = (X) => X.map((a) => a.el).slice().sort().join(',');
-    if (els(A) !== els(B)) return { ok: false, why: 'elements' };
-    const pa = A.map(P), pbAll = B.map(P), kinds = [...new Set(A.map((a) => a.el))];
-    // 把 B 的点（已经摆到 A 的坐标系里）按元素做最优匹配
-    const assign = (moved) => {
-      const next = new Array(A.length);
-      for (const el of kinds) {
-        const ia = A.map((a, i) => (a.el === el ? i : -1)).filter((i) => i >= 0);
-        const jb = B.map((b, j) => (b.el === el ? j : -1)).filter((j) => j >= 0);
-        const cost = ia.map((i) => jb.map((j) => { const d = sub(pa[i], moved[j]); return dot(d, d); }));
-        const as = hungarian(cost);
-        ia.forEach((i, k) => { next[i] = jb[as[k]]; });
-      }
-      return next;
-    };
-    const refine = (order) => {
-      let best = null;
-      for (let round = 0; round < (opts.rounds || 8); round++) {
-        const fit = superpose(pa, order.map((j) => pbAll[j]));
-        const next = assign(fit.apply(pbAll));
-        const r = superpose(pa, next.map((j) => pbAll[j])).rmsd;
-        if (!best || r < best.rmsd - 1e-9) best = { order: next.slice(), rmsd: r };
-        if (next.every((j, i) => j === order[i])) break;
-        order = next;
-      }
-      return best;
-    };
-    const starts = [];
-    if (A.every((a, i) => a.el === B[i].el)) starts.push(A.map((_, i) => i));
-    else { // 按元素依次配上
-      const pool = {};
-      B.forEach((b, j) => (pool[b.el] = pool[b.el] || []).push(j));
-      starts.push(A.map((a) => pool[a.el].shift()));
+    const descA = makeFrameDesc(A, false, true), descB = makeFrameDesc(B, false, true);
+    const res = mapDescriptors(descA, descB, opts.rounds || 8, SCRATCH_WS);
+    if (!res.ok) return res;
+    const order = new Array(descA.n);
+    let changed = false;
+    for (let i = 0; i < descA.n; i++) {
+      const j = res.order[i];
+      order[i] = j;
+      if (j !== i) changed = true;
     }
-    if (A.length >= 3) {
-      // 主轴：按原子序数加权的二阶矩的本征向量（两边元素组成相同，总权重一样）
-      const frame = (pts, X) => {
-        const w = X.map((a) => ZOF[a.el] || 1), W = w.reduce((t, x) => t + x, 0), c = [0, 0, 0];
-        pts.forEach((p, i) => { for (let d = 0; d < 3; d++) c[d] += (w[i] * p[d]) / W; });
-        const M = [[0, 0, 0], [0, 0, 0], [0, 0, 0]];
-        pts.forEach((p, i) => { const x = sub(p, c); for (let r = 0; r < 3; r++) for (let q = 0; q < 3; q++) M[r][q] += w[i] * x[r] * x[q]; });
-        return { c, E: eigSym3(M).vectors };
-      };
-      const fa = frame(pa, A), fb = frame(pbAll, B);
-      const det = (E) => dot(E[0], [E[1][1] * E[2][2] - E[1][2] * E[2][1], E[1][2] * E[2][0] - E[1][0] * E[2][2], E[1][0] * E[2][1] - E[1][1] * E[2][0]]);
-      const sgn = det(fa.E) * det(fb.E) > 0 ? 1 : -1;
-      for (const [s1, s2] of [[1, 1], [1, -1], [-1, 1], [-1, -1]]) {
-        const s = [s1, s2, s1 * s2 * sgn];
-        // b 在 B 主轴上的分量 → 乘上正负号 → 放到 A 的主轴上
-        const moved = pbAll.map((p) => { const x = sub(p, fb.c), u = fb.E.map((e, k) => s[k] * dot(e, x)); return add(fa.c, add(add(mul(fa.E[0], u[0]), mul(fa.E[1], u[1])), mul(fa.E[2], u[2]))); });
-        starts.push(assign(moved));
-      }
-    }
-    let best = null;
-    for (const st of starts) { const r = refine(st); if (!best || r.rmsd < best.rmsd - 1e-9) best = r; }
-    return { ok: true, order: best.order, rmsd: best.rmsd, changed: best.order.some((j, i) => j !== i) };
+    return { ok: true, order, rmsd: res.rmsd, changed };
   }
 
   /**
@@ -1403,31 +1708,51 @@
   /**
    * 构象归簇：按能量从低到高，每个构象和已有各簇的代表（簇里能量最低的）比 RMSD（叠合后），小于阈值就归进去。
    * opts: { rmsd = 0.5 Å, heavy = true（只比重原子）, permute = false（同种元素之间按最优对应比，近似处理对称等价的原子）,
-   *         window = Infinity（kcal/mol，超出能量窗的丢掉）, unit, T }。
-   * 返回 { clusters: [{ rep, members, rel, pop }], kept, dropped }，rep / members 是输入里的下标。
+   *         window = Infinity（kcal/mol，超出能量窗的丢掉）, unit, T, onProgress }。
+   * 返回 { clusters: [{ rep, members, rel, pop, maxRmsd }], kept, dropped, hasEnergy }，rep / members 是输入里的下标。
    */
-  function clusterConformers(frames, opts = {}) {
-    const thr = opts.rmsd ?? 0.5, heavy = opts.heavy !== false;
+  function* solveClusterConformers(frames, opts, pause) {
+    const thr = opts.rmsd ?? 0.5, heavy = opts.heavy !== false, permute = !!opts.permute;
+    const onProgress = typeof opts.onProgress === 'function' ? opts.onProgress : null;
     const E = frames.map((f) => (Number.isFinite(f.energy) ? f.energy : NaN));
     const hasE = E.some(Number.isFinite);
     const bz = hasE ? boltzmann(E.map((e) => (Number.isFinite(e) ? e : Infinity)), opts.unit || 'eh', opts.T || 298.15) : { rel: E.map(() => 0) };
     const idx = frames.map((_, i) => i).filter((i) => !hasE || bz.rel[i] <= (opts.window ?? Infinity));
     const dropped = frames.length - idx.length;
     idx.sort((a, b) => (bz.rel[a] - bz.rel[b]) || a - b);
-    const sel = (f) => f.atoms.filter((a) => !heavy || a.el !== 'H');
+    const total = idx.length;
+    const descs = new Array(total);
+    let maxN = 0, maxGroup = 0;
+    for (let m = 0; m < total; m++) {
+      if (pause && m && pause()) yield;
+      const d = makeFrameDesc(frames[idx[m]].atoms, heavy, permute);
+      descs[m] = d;
+      if (d.n > maxN) maxN = d.n;
+      if (permute && d.maxGroup > maxGroup) maxGroup = d.maxGroup;
+    }
+    const ws = createClusterWorkspace(maxN, maxGroup);
     const reps = [];
-    for (const i of idx) {
-      const Ai = sel(frames[i]);
+    for (let m = 0; m < total; m++) {
+      const i = idx[m];
+      const di = descs[m];
       let home = null;
-      for (const c of reps) {
-        const Ar = sel(frames[c.rep]);
-        if (Ar.length !== Ai.length) continue;
+      for (let k = 0; k < reps.length; k++) {
+        if (pause && pause()) yield;
+        const c = reps[k];
+        const dr = c.desc;
+        if (dr.n !== di.n) continue;
         let r;
-        if (opts.permute) { const m = mapAtoms(Ar, Ai, { rounds: 4 }); r = m.ok ? m.rmsd : Infinity; }
-        else r = superpose(Ar.map(P), Ai.map(P)).rmsd;
+        if (permute) {
+          const map = mapDescriptors(dr, di, 4, ws);
+          r = map.ok ? map.rmsd : Infinity;
+        } else {
+          r = superposeFlat(dr.coords, di.coords, dr.n, null, ws, false);
+        }
         if (r < thr) { home = c; c.rmsds.push(r); break; }
       }
-      if (home) home.members.push(i); else reps.push({ rep: i, members: [i], rmsds: [0] });
+      if (home) home.members.push(i);
+      else reps.push({ rep: i, desc: di, members: [i], rmsds: [0] });
+      if (onProgress) onProgress(m, total);
     }
     // 簇的布居 = 成员布居之和（按全部保留的构象归一化）
     const keptE = idx.map((i) => E[i]);
@@ -1435,6 +1760,21 @@
     const popOf = new Map(idx.map((i, k) => [i, b2 ? b2.pop[k] : 1 / idx.length]));
     const clusters = reps.map((c) => ({ rep: c.rep, members: c.members, rel: hasE ? bz.rel[c.rep] : null, pop: c.members.reduce((s, i) => s + popOf.get(i), 0), maxRmsd: Math.max(...c.rmsds) }));
     return { clusters, kept: idx.length, dropped, hasEnergy: hasE };
+  }
+  function clusterConformers(frames, opts = {}) {
+    return solveClusterConformers(frames, opts, null).next().value;
+  }
+  async function clusterConformersInSlices(frames, opts = {}) {
+    let deadline;
+    const solver = solveClusterConformers(frames, opts, () => performance.now() >= deadline);
+    for (;;) {
+      if (opts.cancelled?.()) throw new Error('stopped');
+      deadline = performance.now() + 8;
+      const step = solver.next();
+      if (step.done) return step.value;
+      if (typeof scheduler !== 'undefined' && scheduler.yield) await scheduler.yield();
+      else await new Promise((resume) => setTimeout(resume, 0));
+    }
   }
 
   // ── 键级和 R/S、E/Z ─────────────────────────────────────────────────
@@ -1562,7 +1902,7 @@
     cellFromParams, cellParams, inv3, fracToCart, cartToFrac, bonds, fragments,
     detectFormat, commentEnergy, plainText, parseAny, explain, cdxmlToMol, symop, write, writeXyz, writePdb, writeMol, writeCif, writePoscar, writeGjf, packProjectFrames, unpackProjectFrames,
     PRESETS, crystal, supercell, slab, distance, angle, dihedral, measure, measurementCsv, centroid, superpose, rmsdOf, hungarian, eigSym3, mapAtoms, idpp, idppInSlices, linearPath,
-    boltzmann, clusterConformers, toKcal, VALENCE, bondOrders, molBlock, cipLabels,
+    boltzmann, clusterConformers, clusterConformersInSlices, toKcal, VALENCE, bondOrders, molBlock, cipLabels,
   };
   if (typeof module === 'object' && module.exports) module.exports = pure;
   else root.MolAstriaWB = pure;

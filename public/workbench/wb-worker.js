@@ -18,6 +18,14 @@ self.onmessage = (ev) => {
       self.postMessage({ id: d.id, type: 'done', ...r });
       return;
     }
+    if (d.job === 'cluster') {
+      if (!self.MolAstriaWB) {
+        try { importScripts('wb-struct.js'); } catch { throw new Error('load'); }
+      }
+      const r = MolAstriaWB.clusterConformers(d.frames, { ...(d.opts || {}), onProgress: progress });
+      self.postMessage({ id: d.id, type: 'done', ...r });
+      return;
+    }
     if (!F) {
       try { importScripts('wb-promol.js', 'wb-wfn.js'); } catch { throw new Error('load'); }
       F = MolAstriaWBWfn;
