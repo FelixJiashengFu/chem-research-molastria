@@ -35,7 +35,17 @@ window.MOLASTRIA_TENSOR_DEMOS = (K, DEMOS) => {
   };
 
   // ── 第一章：Hubbard 链 ─────────────────────────────────────────────
-  const hubCurve = (n) => cache(`hub${n}`, () => { const Us = range(0, 12, n >= 8 ? 2 : 0.5); return { Us, ed: Us.map((U) => M.hubbardED(n, U)) }; });
+  const hubCurve = (n) => cache(`hub${n}`, () => {
+    const Us = range(0, 12, n >= 8 ? 2 : 0.5), ed = [], vecs = [];
+    let prev = null;
+    for (const U of Us) {
+      const r = M.hubbardED(n, U, 1, { v0: prev, returnVec: true });
+      if (r.v) prev = r.v;
+      vecs.push(r.v || null);
+      ed.push({ E: r.E, D: r.D, dim: r.dim });
+    }
+    return { Us, ed, vecs };
+  });
   const hubMF = (n) => cache(`hubmf${n}`, () => { const Us = range(0, 12, 0.25); return { Us, mf: Us.map((U) => M.hubbardMF(n, U)) }; });
   DEMOS.hubbard = {
     title: L('平均场在哪里失败：半满的 Hubbard 链', 'Where mean field fails: the half-filled Hubbard chain'), kind: 'exact',
@@ -46,7 +56,18 @@ window.MOLASTRIA_TENSOR_DEMOS = (K, DEMOS) => {
     figs: [[0.55, L('每个格点的基态能量 E/N（单位 t）。', 'Ground-state energy per site E/N (units of t).')], [0.42, L('双占据 ⟨n↑n↓⟩：U 大时精确值趋于零，电子“各占一个格点”，这就是 Mott 绝缘体的雏形。', 'Double occupancy ⟨n↑n↓⟩: for large U the exact value goes to zero and electrons sit one per site, the germ of a Mott insulator.')]],
     note: L('开边界的链，半满（电子数 = 格点数），总 Sᶻ = 0。精确解用 Lanczos 对角化完整的多体哈密顿量（8 个格点时 4 900 维）。RHF 在二分格子半满时每个格点的密度正好是 ½，所以 E_RHF = E(U=0) + UN/4 是一条直线。UHF 从交错磁化出发自洽迭代；它低于 RHF 是因为自旋对称性破缺，在有限的链上这是近似的产物，精确基态仍然是单态。', 'Open chain, half filling (as many electrons as sites), total Sᶻ = 0. The exact answer diagonalises the full many-body Hamiltonian with Lanczos (4 900 states for 8 sites). For RHF at half filling on a bipartite lattice every site has density exactly ½, so E_RHF = E(U=0) + UN/4 is a straight line. UHF is iterated to self-consistency from a staggered magnetisation; that it beats RHF is due to broken spin symmetry, an artefact of the approximation on a finite chain: the exact ground state is still a singlet.'),
     draw(s, [cv, cv2], c) {
-      const n = Number(s.n), cur = hubCurve(n), mf = hubMF(n), now = cache(`hubnow${n}_${s.u}`, () => M.hubbardED(n, s.u)), mfNow = M.hubbardMF(n, s.u);
+      const n = Number(s.n), cur = hubCurve(n), mf = hubMF(n);
+      const now = cache(`hubnow${n}_${s.u}`, () => {
+        const hit = cur.Us.findIndex((u) => Math.abs(u - s.u) < 1e-9);
+        if (hit >= 0) return cur.ed[hit];
+        let best = -1, bestDist = Infinity;
+        for (let i = 0; i < cur.Us.length; i++) {
+          if (!cur.vecs[i]) continue;
+          const d = Math.abs(cur.Us[i] - s.u);
+          if (d < bestDist) { bestDist = d; best = i; }
+        }
+        return M.hubbardED(n, s.u, 1, best >= 0 ? { v0: cur.vecs[best] } : undefined);
+      }), mfNow = M.hubbardMF(n, s.u);
       const yAll = [...cur.ed.map((x) => x.E / n), ...mf.mf.map((x) => x.rhf.E / n)];
       plot(cv, { x: [0, 12], y: [Math.min(...yAll) - 0.05, Math.min(1.2, Math.max(...yAll)) + 0.05], xl: 'U / t', yl: 'E / N',
         series: [{ xs: mf.Us, ys: mf.mf.map((x) => x.rhf.E / n), color: c.gold, width: 2.2, label: 'RHF' }, { xs: mf.Us, ys: mf.mf.map((x) => x.uhf.E / n), color: c.danger, dash: [6, 4], width: 2, label: 'UHF' }, { xs: cur.Us, ys: cur.ed.map((x) => x.E / n), color: c.accent, dots: 3.5, line: true, width: 2, label: L('精确', 'Exact') }],
