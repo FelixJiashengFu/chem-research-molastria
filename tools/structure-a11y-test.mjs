@@ -428,3 +428,31 @@ test('Spectra Practice, Lab Pareto legend, and Pet Garden emit accessible inline
     assert.match(entry[1], /\baria-hidden="true"/, `ICON.${icon} has aria-hidden="true"`);
   }
 });
+
+test('no HTML or JS template under public/ (excluding vendored nmrium/) contains an empty <th> element (WCAG 1.3.1 / F91)', () => {
+  const collectAssets = (dir, out = []) => {
+    for (const entry of readdirSync(dir, { withFileTypes: true })) {
+      const full = join(dir, entry.name);
+      const rel = relative(ROOT, full).split(sep).join('/');
+      if (rel === 'public/nmrium' || rel.startsWith('public/nmrium/')) continue;
+      if (entry.isDirectory()) collectAssets(full, out);
+      else if (/\.(html|js|mjs)$/.test(entry.name) && !entry.name.startsWith('._')) out.push(full);
+    }
+    return out;
+  };
+  const files = collectAssets(PUB).sort();
+  assert.ok(files.length >= 200, `expected at least 200 HTML/JS files under public/, found ${files.length}`);
+  const emptyThRe = /<th\b[^>]*>\s*<\/th>/gi;
+  const hits = [];
+  for (const file of files) {
+    const rel = relative(ROOT, file).split(sep).join('/');
+    const src = readFileSync(file, 'utf8');
+    let m;
+    while ((m = emptyThRe.exec(src))) {
+      const line = src.slice(0, m.index).split('\n').length;
+      hits.push(`${rel}:${line}: ${m[0]}`);
+    }
+  }
+  assert.deepEqual(hits, [], `empty <th> elements found: ${hits.join('; ')}`);
+});
+

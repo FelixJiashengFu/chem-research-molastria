@@ -8,7 +8,7 @@ export default {
   body: [
     ['逆折叠的任务很明确：骨架坐标已经有了（可能来自天然结构、规则搭建或者生成模型），要写一条序列，让它折成这个骨架。Rosetta 做这件事要搜索序列和侧链构象的联合空间，很慢；而 2022 年的 ProteinMPNN 把它变成一个图神经网络的自回归解码问题：每个残基是一个节点，边带着邻居的距离和取向，网络按某个顺序一个一个写出氨基酸 [@dauparas2022]。', 'The task is well defined: the backbone coordinates are given — from a natural structure, from rule-based construction, or from a generative model — and a sequence has to be written that folds into it. Rosetta searched the joint space of sequence and side-chain conformations, which is slow; ProteinMPNN in 2022 turned it into autoregressive decoding on a graph neural network: each residue is a node, edges carry neighbour distances and orientations, and the network writes out amino acids one at a time in some order [@dauparas2022].'],
     { table: {
-      head: [['', ''], ['Rosetta', 'Rosetta'], ['ProteinMPNN', 'ProteinMPNN']],
+      head: [['指标', 'Metric'], ['Rosetta', 'Rosetta'], ['ProteinMPNN', 'ProteinMPNN']],
       rows: [
         [['天然序列回收率（CATH 测试集）', 'Native sequence recovery (CATH test set)'], ['32.9 %', '32.9 %'], ['52.4 %', '52.4 %']],
         [['一条序列要多久', 'Time per sequence'], ['分钟级', 'Minutes'], ['约快 200 倍（秒级以下）', 'About 200× faster (sub-second)']],

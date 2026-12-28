@@ -158,3 +158,59 @@ test('the shared styles use the site’s colour variables only', () => {
   assert.doesNotMatch(css, /#[0-9a-f]{3,8}\b(?![^{]*\{)/i);
   assert.doesNotMatch(css, /rgb\((?!0 0 0)/);
 });
+
+test('shared table helper emits scope="col", scope="row", and .sr-only fallback for empty headers', () => {
+  assert.equal(typeof R.table, 'function');
+  const htmlZh = R.table({
+    head: ['', '结构预测', '设计'],
+    rows: [['给什么', '一条序列', '一个结构']],
+    cap: '对照表',
+  }, 'mdf-table', { en: false });
+  assert.match(htmlZh, /^<figure class="mdf-table">/);
+  assert.match(htmlZh, /<thead><tr><th scope="col"><span class="sr-only">项目<\/span><\/th><th scope="col">结构预测<\/th><th scope="col">设计<\/th><\/tr><\/thead>/);
+  assert.match(htmlZh, /<tbody><tr><th scope="row">给什么<\/th><td>一条序列<\/td><td>一个结构<\/td><\/tr><\/tbody>/);
+  assert.match(htmlZh, /<figcaption>对照表<\/figcaption><\/figure>$/);
+
+  const htmlEn = R.table({
+    head: ['', 'Rosetta', 'ProteinMPNN'],
+    rows: [['Recovery', '32.9 %', '52.4 %']],
+    rowHeaderLabel: 'Metric & <unit>',
+  }, 'qs-table', { en: true });
+  assert.match(htmlEn, /<th scope="col"><span class="sr-only">Metric &amp; &lt;unit&gt;<\/span><\/th>/);
+  assert.match(htmlEn, /<th scope="row">Recovery<\/th>/);
+  assert.doesNotMatch(htmlEn, /<figcaption>/);
+
+  const noRowHeader = R.table({
+    head: ['A', 'B'],
+    rows: [['1', '2']],
+    rowHeader: false,
+  });
+  assert.match(noRowHeader, /<tbody><tr><td>1<\/td><td>2<\/td><\/tr><\/tbody>/);
+});
+
+test('every chapter reader delegates b.table to MOLASTRIA_READER.table with an accessible fallback', () => {
+  for (const [dir, p] of BOOKS) {
+    const f = `${dir}${p}.js`;
+    const s = read(f);
+    assert.ok(s.includes('window.MOLASTRIA_READER?.table ? window.MOLASTRIA_READER.table(b.table,'), `${f}: delegates b.table to shared helper`);
+    assert.ok(s.includes('<th scope="col">') && s.includes('<th scope="row">') && s.includes('<span class="sr-only">'), `${f}: inline fallback emits accessible headers`);
+  }
+});
+
+test('no chapter table in any of the 18 bilingual bundles has an empty header string', () => {
+  const empty = [];
+  for (const b of BOOKS) for (const lang of ['zh', 'en']) {
+    const D = book(b, lang);
+    for (const [cid, ch] of Object.entries(D.chapters || {})) {
+      for (const blk of ch.body || []) {
+        if (!blk || !blk.table || !Array.isArray(blk.table.head)) continue;
+        blk.table.head.forEach((cell, i) => {
+          const text = String(cell ?? '').replace(/<[^>]*>/g, '').trim();
+          if (!text) empty.push(`${b[0]}${b[1]}-${lang}.js#${cid} head[${i}]`);
+        });
+      }
+    }
+  }
+  assert.deepEqual(empty, [], `empty b.table.head entries: ${empty.join(', ')}`);
+});
+

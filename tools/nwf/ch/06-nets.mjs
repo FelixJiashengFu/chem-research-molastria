@@ -42,7 +42,7 @@ export default {
     { h: ['三种设计', 'Three designs'] },
     [r`几乎同时出现的 PauliNet 走了另一条路：先把化学家已经知道的东西放进去，让网络只学剩下的修正 [@hermann2020]。两年后的 Psiformer 保留 FermiNet 的骨架，把“取平均”换成了注意力 [@vonglehn2023]。`,
      r`PauliNet, which appeared almost at the same time, took another road: build in what chemists already know, and let the network learn only the remaining correction [@hermann2020]. Psiformer, two years later, kept the skeleton of FermiNet and replaced the averaging by attention [@vonglehn2023].`],
-    { table: { head: [['', ''], ['FermiNet', 'FermiNet'], ['PauliNet', 'PauliNet'], ['Psiformer', 'Psiformer']], rows: [
+    { table: { head: [['方面', 'Aspect'], ['FermiNet', 'FermiNet'], ['PauliNet', 'PauliNet'], ['Psiformer', 'Psiformer']], rows: [
       [['事先放进去的物理', 'Physics built in'], ['很少：反对称、包络、距离', 'Little: antisymmetry, envelopes, distances'], ['Hartree–Fock 或 CASSCF（几个构型一起优化）的轨道，精确的尖点', 'Orbitals from Hartree–Fock or CASSCF (several configurations optimised together), exact cusps'], ['很少；电子间的尖点交给一个两参数的 Jastrow 因子', 'Little; electron–electron cusps are left to a two-parameter Jastrow factor']],
       [['电子怎样互通消息', 'How electrons exchange information'], ['对两种自旋分别取平均', 'Averages over each spin'], ['按距离加权的消息传递（图神经网络）', 'Distance-weighted message passing (a graph neural network)'], ['自注意力', 'Self-attention']],
       [['行列式', 'Determinants'], ['16', '16'], ['2–6 个；H₁₀ 链 36 个', '2–6; 36 for the H₁₀ chain'], ['16 或 32', '16 or 32']],
