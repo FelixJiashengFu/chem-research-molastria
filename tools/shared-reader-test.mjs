@@ -186,6 +186,12 @@ test('shared table helper emits scope="col", scope="row", and .sr-only fallback 
     rowHeader: false,
   });
   assert.match(noRowHeader, /<tbody><tr><td>1<\/td><td>2<\/td><\/tr><\/tbody>/);
+
+  const edgeHeaders = R.table({
+    head: ['<span>  </span>', '< 5 eV', '<b>Method</b>'],
+    rows: [['Row', '1', '2']],
+  }, 'qs-table', { en: true });
+  assert.match(edgeHeaders, /<th scope="col"><span class="sr-only">Item<\/span><\/th><th scope="col">< 5 eV<\/th><th scope="col"><b>Method<\/b><\/th>/);
 });
 
 test('every chapter reader delegates b.table to MOLASTRIA_READER.table with an accessible fallback', () => {
@@ -197,6 +203,19 @@ test('every chapter reader delegates b.table to MOLASTRIA_READER.table with an a
   }
 });
 
+const hasVisibleText = (s) => {
+  const str = String(s ?? '');
+  for (let i = 0; i < str.length;) {
+    const lt = str.indexOf('<', i);
+    if (lt === -1) return /\S/.test(str.slice(i));
+    if (/\S/.test(str.slice(i, lt))) return true;
+    const gt = str.indexOf('>', lt + 1);
+    if (gt === -1) return true;
+    i = gt + 1;
+  }
+  return false;
+};
+
 test('no chapter table in any of the 18 bilingual bundles has an empty header string', () => {
   const empty = [];
   for (const b of BOOKS) for (const lang of ['zh', 'en']) {
@@ -205,8 +224,7 @@ test('no chapter table in any of the 18 bilingual bundles has an empty header st
       for (const blk of ch.body || []) {
         if (!blk || !blk.table || !Array.isArray(blk.table.head)) continue;
         blk.table.head.forEach((cell, i) => {
-          const text = String(cell ?? '').replace(/<[^>]*>/g, '').trim();
-          if (!text) empty.push(`${b[0]}${b[1]}-${lang}.js#${cid} head[${i}]`);
+          if (!hasVisibleText(cell)) empty.push(`${b[0]}${b[1]}-${lang}.js#${cid} head[${i}]`);
         });
       }
     }

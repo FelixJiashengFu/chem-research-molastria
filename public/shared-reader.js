@@ -219,6 +219,18 @@
     'protein-design/': [['先看做到了什么', 'What has been achieved', 'why binder enzyme wet']],
   };
   const escAttr = (s) => String(s ?? '').replace(/[&<>"']/g, (c) => ({ '&': '&amp;', '<': '&lt;', '>': '&gt;', '"': '&quot;', "'": '&#39;' }[c]));
+  const hasVisibleText = (s) => {
+    const str = String(s ?? '');
+    for (let i = 0; i < str.length;) {
+      const lt = str.indexOf('<', i);
+      if (lt === -1) return /\S/.test(str.slice(i));
+      if (/\S/.test(str.slice(i, lt))) return true;
+      const gt = str.indexOf('>', lt + 1);
+      if (gt === -1) return true;
+      i = gt + 1;
+    }
+    return false;
+  };
   /** 章节正文里的对照表：给列标题补 scope="col"，空首列标题用 .sr-only 补上可读名称，首列单元格用 <th scope="row">。 */
   function table(t, cls = 'qs-table', opts = {}) {
     if (!t) return '';
@@ -228,8 +240,7 @@
     const rowHeader = opts.rowHeader !== undefined ? !!opts.rowHeader : (t.rowHeader !== undefined ? !!t.rowHeader : true);
     const leadLabel = t.rowHeaderLabel || opts.rowHeaderLabel || (isEn ? 'Item' : '项目');
     const ths = head.map((x, i) => {
-      const text = String(x ?? '').replace(/<[^>]*>/g, '').trim();
-      if (!text) {
+      if (!hasVisibleText(x)) {
         const label = i === 0 ? leadLabel : (isEn ? `Column ${i + 1}` : `第 ${i + 1} 列`);
         return `<th scope="col"><span class="sr-only">${escAttr(label)}</span></th>`;
       }
