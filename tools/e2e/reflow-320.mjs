@@ -40,6 +40,8 @@ const TEXT_SPACING_PAGES = [
   '/videos/index.html',
   '/index.html',
   '/spectra/index.html',
+  '/news/index.html',
+  '/news/index.html?lang=en',
 ];
 
 const WCAG_TEXT_SPACING_CSS = `
@@ -415,6 +417,59 @@ async function main() {
         console.log(`PASS WCAG 1.4.12 text spacing: ${route} (baseline=${before.length}, after=${after.length}, newlyClipped=0)`);
       } finally {
         await ctx.close();
+      }
+    }
+
+    // 7. Verify news card summaries (.nw-card p) have zero clipping under WCAG 1.4.12 text spacing at 1280x800 and 320x568.
+    const measureClippedNewsCards = (page) => page.evaluate(() => {
+      const cards = [...document.querySelectorAll('.nw-card p')];
+      const clipped = [];
+      for (const el of cards) {
+        const cs = getComputedStyle(el);
+        const clipX = (cs.overflowX === 'hidden' || cs.overflowX === 'clip') && el.scrollWidth > el.clientWidth + 2;
+        const clipY = (cs.overflowY === 'hidden' || cs.overflowY === 'clip') && el.scrollHeight > el.clientHeight + 2;
+        if (clipX || clipY) {
+          clipped.push({
+            text: el.textContent.trim().slice(0, 40),
+            clipX: clipX ? el.scrollWidth - el.clientWidth : 0,
+            clipY: clipY ? el.scrollHeight - el.clientHeight : 0,
+          });
+        }
+      }
+      return { total: cards.length, clipped };
+    });
+
+    for (const route of ['/news/index.html', '/news/index.html?lang=en']) {
+      for (const viewport of [
+        { width: 1280, height: 800 },
+        { width: 320, height: 568 },
+      ]) {
+        const { ctx, page, errors } = await openPage(browser, baseUrl, route, viewport);
+        try {
+          await page.waitForTimeout(300);
+          const beforeCards = await measureClippedNewsCards(page);
+          assert.ok(beforeCards.total > 0, `${route} should render .nw-card p elements`);
+          assert.deepEqual(
+            beforeCards.clipped,
+            [],
+            `Baseline clipped .nw-card p on ${route} at ${viewport.width}x${viewport.height}: ${JSON.stringify(beforeCards.clipped.slice(0, 5))}`
+          );
+
+          await page.addStyleTag({ content: WCAG_TEXT_SPACING_CSS });
+          await page.waitForTimeout(200);
+          const afterCards = await measureClippedNewsCards(page);
+          assert.deepEqual(
+            afterCards.clipped,
+            [],
+            `WCAG 1.4.12 text-spacing overrides clipped .nw-card p on ${route} at ${viewport.width}x${viewport.height}: ${JSON.stringify(afterCards.clipped.slice(0, 5))}`
+          );
+          assert.deepEqual(errors, [], `Uncaught page errors on ${route} at ${viewport.width}x${viewport.height}`);
+          console.log(
+            `PASS WCAG 1.4.12 news cards: ${route} @ ${viewport.width}x${viewport.height} (cards=${afterCards.total}, clipped=0)`
+          );
+        } finally {
+          await ctx.close();
+        }
       }
     }
 
