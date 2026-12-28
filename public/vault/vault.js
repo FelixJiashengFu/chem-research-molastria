@@ -79,15 +79,31 @@
   });
   panel.addEventListener('submit', (e) => {
     e.preventDefault();
+    const form = $('#vault-form'), MW = window.MolAstriaWidgets;
+    MW?.clearFieldErrors?.(form);
     if (!acct?.enabled) { say(L('账号服务正在开通，请稍后再试。', 'The account service is not available yet.'), true); return; }
-    const email = $('#vault-email').value.trim(), codeEl = $('#vault-code'), send = $('#vault-send');
-    if (!/^[^\s@]+@[^\s@]+\.[^\s@]+$/.test(email)) { say(L('邮箱格式不对。', 'That email address does not look right.'), true); return; }
+    const emailEl = $('#vault-email'), email = emailEl.value.trim(), codeEl = $('#vault-code'), send = $('#vault-send');
+    if (!/^[^\s@]+@[^\s@]+\.[^\s@]+$/.test(email)) {
+      say(L('邮箱格式不对。', 'That email address does not look right.'), true);
+      MW?.bindFieldError?.(emailEl, $('#vault-msg'), null, { focus: true, announce: false });
+      return;
+    }
     send.disabled = true;
     if (emailSent !== email || codeEl.hidden) {
-      acct.start(email).then(() => { emailSent = email; codeEl.hidden = false; codeEl.value = ''; codeEl.focus(); send.textContent = L('登录', 'Sign in'); say(L('验证码已经发到这个邮箱，10 分钟内有效。', 'A code is on its way to that address. It is valid for 10 minutes.')); })
-        .catch((err) => say(err.message, true)).finally(() => { send.disabled = false; });
+      acct.start(email).then(() => {
+        MW?.clearFieldErrors?.(form);
+        emailSent = email; codeEl.hidden = false; codeEl.value = ''; codeEl.focus(); send.textContent = L('登录', 'Sign in');
+        say(L('验证码已经发到这个邮箱，10 分钟内有效。', 'A code is on its way to that address. It is valid for 10 minutes.'));
+      }).catch((err) => {
+        say(err.message, true);
+        MW?.bindFieldError?.(emailEl, $('#vault-msg'), null, { focus: true, announce: false });
+      }).finally(() => { send.disabled = false; });
     } else {
-      acct.verify(email, codeEl.value.trim()).then(() => boot()).catch((err) => { say(err.message, true); send.disabled = false; });
+      acct.verify(email, codeEl.value.trim()).then(() => boot()).catch((err) => {
+        say(err.message, true);
+        MW?.bindFieldError?.(codeEl, $('#vault-msg'), null, { focus: true, announce: false });
+        send.disabled = false;
+      });
     }
   });
 

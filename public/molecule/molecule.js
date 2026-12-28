@@ -132,7 +132,8 @@
     stateBox.dataset.kind = kind;
     stateBox.innerHTML = html;
   }
-  const hideState = () => { stateBox.hidden = true; stateBox.innerHTML = ''; };
+  const hideState = () => { stateBox.hidden = true; stateBox.innerHTML = ''; W()?.clearFieldErrors?.(form); };
+  const bindErr = () => W()?.bindFieldError?.(box, stateBox, null, { announce: false });
 
   // 报错和它的下一步
   const WHY = {
@@ -145,29 +146,31 @@
     const near = (r.near || []).slice(0, 4).map((x) => `<button type="button" class="mo-chip" data-q="${esc(en ? x.name : x.zh || x.name)}">${esc(en ? x.name : x.zh || x.name)}</button>`).join('');
     const tryThese = near ? `<div class="mo-chips mo-inline"><span class="mo-chips-h">${L('是不是想找：', 'Did you mean:')}</span>${near}</div>` : '';
     const pub = `<a href="https://pubchem.ncbi.nlm.nih.gov/#query=${encodeURIComponent(q)}" target="_blank" rel="noopener noreferrer">${L('到 PubChem 网站上搜这个词', 'Search PubChem for it')} ${out}</a>`;
+    const fail = (html) => { say(html, 'bad'); bindErr(); };
     if (e === 'smiles') {
       const why = WHY[r.read?.kind === 'smiles' ? r.why : ''] || WHY.char;
-      return say(`<h2>${L('这个 SMILES 读不通', 'This SMILES does not parse')}</h2><p>${esc(L(...why))}${L('它可能本来是一个名字或缩写，点上面“按名字再查一次”也行。', 'It may have been meant as a name or an abbreviation; “Read it as a name instead” above will try that.')}</p>
+      return fail(`<h2>${L('这个 SMILES 读不通', 'This SMILES does not parse')}</h2><p>${esc(L(...why))}${L('它可能本来是一个名字或缩写，点上面“按名字再查一次”也行。', 'It may have been meant as a name or an abbreviation; “Read it as a name instead” above will try that.')}</p>
         <p class="mo-mono">${esc(q.slice(0, Math.max(0, r.at ?? 0)))}<mark>${esc(q.slice(Math.max(0, r.at ?? 0), Math.max(0, r.at ?? 0) + 1) || ' ')}</mark>${esc(q.slice(Math.max(0, r.at ?? 0) + 1))}</p>
-        <p>${L('也可以点“画一个”，画出来的结构会自动变成 SMILES。', 'You can also use “Draw one”: what you draw becomes a SMILES by itself.')}</p>`, 'bad');
+        <p>${L('也可以点“画一个”，画出来的结构会自动变成 SMILES。', 'You can also use “Draw one”: what you draw becomes a SMILES by itself.')}</p>`);
     }
-    if (e === 'cas-digit') return say(`<h2>${L('这个 CAS 号的校验位不对', 'This CAS number fails its check digit')}</h2><p>${L(`CAS 号最后一位是校验位，按前面的数字算出来应该是 ${r.digit}。请核对一下，或者直接用名字查。`, `The last digit of a CAS number is a check digit; from the digits before it, it should be ${r.digit}. Please check it, or search by name instead.`)}</p>`, 'bad');
-    if (e === 'reaction') return say(`<h2>${L('这是一个反应，不是一个分子', 'That is a reaction, not a molecule')}</h2><p>${L('这一页一次看一个分子。把反应物或产物单独贴进来；要算整条反应的能量，用模型接口的“反应能”。', 'This page looks at one molecule at a time. Paste a reactant or a product on its own; to compute the energy of the whole reaction, use “Reaction energy” in the Model API.')}</p>
-      <p><a class="mo-link" href="${up('models/index.html?job=rxn#charged')}">${L('去算反应能', 'Go to reaction energies')}${arrow}</a></p>`, 'bad');
-    if (e === 'no-structure') return say(`<h2>${L('查到了这个名字，但没有单一的结构', 'Found the name, but not a single structure')}</h2><p>${L('它可能是蛋白质、高分子、混合物或者一类物质，没有一个确定的分子式。蛋白质请用模型接口的蛋白质分子动力学（按 PDB 编号）。', 'It may be a protein, a polymer, a mixture or a class of substances, with no one definite structure. For proteins, use the protein molecular dynamics in the Model API, which takes a PDB ID.')}</p>${tryThese}
-      <p><a class="mo-link" href="${up('models/index.html#protein')}">${L('蛋白质分子动力学', 'Protein molecular dynamics')}${arrow}</a> <a class="mo-link" href="${esc(`https://pubchem.ncbi.nlm.nih.gov/#query=${encodeURIComponent(q)}`)}" target="_blank" rel="noopener noreferrer">${L('在 PubChem 里看', 'Look at it in PubChem')} ${out}</a></p>`, 'bad');
-    if (e === 'not-found') return say(`<h2>${L('没有找到这个分子', 'No molecule found')}</h2><p>${r.why === 'formula' ? L('这个分子式查不到收录的化合物。', 'No recorded compound has this formula.') : L('站内的名单和 PubChem 里都没有这个名字。可以换一种写法（中文名、英文名、CAS 号），或者直接贴 SMILES。', 'Neither the built-in list nor PubChem has this name. Try another spelling, a Chinese or English name, a CAS number, or paste a SMILES.')}</p>${tryThese}<p>${pub}</p>`, 'bad');
+    if (e === 'cas-digit') return fail(`<h2>${L('这个 CAS 号的校验位不对', 'This CAS number fails its check digit')}</h2><p>${L(`CAS 号最后一位是校验位，按前面的数字算出来应该是 ${r.digit}。请核对一下，或者直接用名字查。`, `The last digit of a CAS number is a check digit; from the digits before it, it should be ${r.digit}. Please check it, or search by name instead.`)}</p>`);
+    if (e === 'reaction') return fail(`<h2>${L('这是一个反应，不是一个分子', 'That is a reaction, not a molecule')}</h2><p>${L('这一页一次看一个分子。把反应物或产物单独贴进来；要算整条反应的能量，用模型接口的“反应能”。', 'This page looks at one molecule at a time. Paste a reactant or a product on its own; to compute the energy of the whole reaction, use “Reaction energy” in the Model API.')}</p>
+      <p><a class="mo-link" href="${up('models/index.html?job=rxn#charged')}">${L('去算反应能', 'Go to reaction energies')}${arrow}</a></p>`);
+    if (e === 'no-structure') return fail(`<h2>${L('查到了这个名字，但没有单一的结构', 'Found the name, but not a single structure')}</h2><p>${L('它可能是蛋白质、高分子、混合物或者一类物质，没有一个确定的分子式。蛋白质请用模型接口的蛋白质分子动力学（按 PDB 编号）。', 'It may be a protein, a polymer, a mixture or a class of substances, with no one definite structure. For proteins, use the protein molecular dynamics in the Model API, which takes a PDB ID.')}</p>${tryThese}
+      <p><a class="mo-link" href="${up('models/index.html#protein')}">${L('蛋白质分子动力学', 'Protein molecular dynamics')}${arrow}</a> <a class="mo-link" href="${esc(`https://pubchem.ncbi.nlm.nih.gov/#query=${encodeURIComponent(q)}`)}" target="_blank" rel="noopener noreferrer">${L('在 PubChem 里看', 'Look at it in PubChem')} ${out}</a></p>`);
+    if (e === 'not-found') return fail(`<h2>${L('没有找到这个分子', 'No molecule found')}</h2><p>${r.why === 'formula' ? L('这个分子式查不到收录的化合物。', 'No recorded compound has this formula.') : L('站内的名单和 PubChem 里都没有这个名字。可以换一种写法（中文名、英文名、CAS 号），或者直接贴 SMILES。', 'Neither the built-in list nor PubChem has this name. Try another spelling, a Chinese or English name, a CAS number, or paste a SMILES.')}</p>${tryThese}<p>${pub}</p>`);
     if (['offline', 'timeout', 'busy', 'server'].includes(e)) {
       const who = esc(r.where || 'PubChem');
       const t = { offline: [`连不上 ${who}（网络不通，或者被拦住了）。`, `Could not reach ${who} (no connection, or something blocked it).`], timeout: [`${who} 一直没有回应。`, `${who} did not answer in time.`], busy: [`${who} 现在太忙，限了流。过一会儿再试。`, `${who} is rate-limiting right now. Try again in a moment.`], server: [`${who} 回了一个读不懂的答复。`, `${who} sent back something unexpected.`] }[e];
-      return say(`<h2>${L('暂时查不了名字', 'Cannot look up names right now')}</h2><p>${esc(L(...t))}${L('站内名单里的三百多个常见分子照样查得到，直接贴 SMILES 也行，两样都不用问外面的数据库。', 'The three hundred-odd common molecules in the built-in list still work, and so does pasting a SMILES: neither asks an outside database.')}</p>${tryThese}
-        <p><button type="button" class="mo-link" id="mo-retry">${L('再试一次', 'Try again')}</button></p>`, 'bad');
+      return fail(`<h2>${L('暂时查不了名字', 'Cannot look up names right now')}</h2><p>${esc(L(...t))}${L('站内名单里的三百多个常见分子照样查得到，直接贴 SMILES 也行，两样都不用问外面的数据库。', 'The three hundred-odd common molecules in the built-in list still work, and so does pasting a SMILES: neither asks an outside database.')}</p>${tryThese}
+        <p><button type="button" class="mo-link" id="mo-retry">${L('再试一次', 'Try again')}</button></p>`);
     }
-    if (e === 'file') return say(`<h2>${L('这看起来是一个结构文件', 'That looks like a structure file')}</h2><p>${L('把它拖到这一页上，或者用上面的“读一个结构文件”。', 'Drop it onto this page, or use “Open a structure file” above.')}</p>`, 'bad');
-    return say(`<h2>${L('没看懂', 'Not understood')}</h2><p>${L('写一个名字、SMILES、CAS 号或分子式。', 'Type a name, a SMILES, a CAS number or a formula.')}</p>`, 'bad');
+    if (e === 'file') return fail(`<h2>${L('这看起来是一个结构文件', 'That looks like a structure file')}</h2><p>${L('把它拖到这一页上，或者用上面的“读一个结构文件”。', 'Drop it onto this page, or use “Open a structure file” above.')}</p>`);
+    return fail(`<h2>${L('没看懂', 'Not understood')}</h2><p>${L('写一个名字、SMILES、CAS 号或分子式。', 'Type a name, a SMILES, a CAS number or a formula.')}</p>`);
   }
   /** 一个名字对上好几个分子：列出来让人挑。 */
   function several(r) {
+    W()?.clearFieldErrors?.(form);
     const why = r.why === 'formula' ? L('这个分子式有好几种化合物', 'Several compounds share this formula') : L('这个名字指好几种分子', 'This name covers several molecules');
     const items = r.choices.map((c, i) => `<button type="button" class="mo-pick" data-pick="${i}"><b>${esc(en ? c.name : c.zh || c.name)}</b>${c.zh && en ? '' : `<small>${esc(en ? '' : c.name)}</small>`}<code>${esc(c.smiles.length > 44 ? `${c.smiles.slice(0, 44)}…` : c.smiles)}</code>${c.formula ? `<span class="mo-pick-f">${formula(c.formula)}</span>` : ''}</button>`).join('');
     say(`<h2>${esc(why)}</h2><p>${L('选一个：', 'Pick one:')}${r.partial ? L('（现在连不上 PubChem，这里只有站内名单里的。）', ' (PubChem is unreachable right now, so only the built-in list is shown.)') : ''}</p><div class="mo-picks">${items}</div>`);
@@ -180,6 +183,7 @@
 
   // ── 查一个分子 ────────────────────────────────────────────────────────
   async function look(text, opts = {}) {
+    W()?.clearFieldErrors?.(form);
     const q = String(text ?? '').trim();
     if (box.value !== q) box.value = q;
     const mine = ++seq;
@@ -203,6 +207,7 @@
 
   /** 查到了：记进地址和存档，画出卡片，再一张一张把慢的东西填上。 */
   function show(r, q) {
+    W()?.clearFieldErrors?.(form);
     hideState();
     M = { ...r, q, id: ++seq };
     const asName = r.source === 'list' || r.source === 'wikidata' || (r.source === 'pubchem' && r.read?.kind === 'name');
@@ -703,16 +708,18 @@
             <p>${L(`文件里有 ${frame.atoms.length} 个原子。从坐标反推键级对金属配合物和不常见的价态常常不成功，所以这一页显示不了它。可以在计算工作台里直接打开这个文件：那里按坐标工作，不需要键级。`,
     `The file has ${frame.atoms.length} atoms. Inferring bond orders from coordinates often fails for metal complexes and unusual valences, so this page cannot show it. Open the file in the Workbench instead: it works from coordinates and needs no bond orders.`)}</p>
             <p><a class="mo-link" href="${up('workbench/index.html')}">${L('去计算工作台', 'Go to the Workbench')}${arrow}</a></p>`, 'bad');
+          bindErr();
           return;
         }
       }
-      if (!smiles) { say(`<h2>${L('这个文件里没读出分子', 'No molecule could be read from that file')}</h2><p>${L('认得 XYZ、PDB、MOL、SDF、CIF、POSCAR、Gaussian 和 ORCA 的输入，以及 ChemDraw 的 CDXML。', 'XYZ, PDB, MOL, SDF, CIF, POSCAR, Gaussian and ORCA inputs, and ChemDraw CDXML are recognised.')}</p>`, 'bad'); return; }
+      if (!smiles) { say(`<h2>${L('这个文件里没读出分子', 'No molecule could be read from that file')}</h2><p>${L('认得 XYZ、PDB、MOL、SDF、CIF、POSCAR、Gaussian 和 ORCA 的输入，以及 ChemDraw 的 CDXML。', 'XYZ, PDB, MOL, SDF, CIF, POSCAR, Gaussian and ORCA inputs, and ChemDraw CDXML are recognised.')}</p>`, 'bad'); bindErr(); return; }
       box.value = smiles;
       showRead({ kind: 'file', others: [] }, false);
       show({ smiles, name: '', zh: '', cas: '', formula: '', cid: 0, inchikey: '', source: 'file', read: { kind: 'file', others: [] } }, ''); // 名字由 fill() 里的 nameIt 认
     } catch (e) {
       console.error('[molecule]', e);
       say(`<h2>${L('读不了这个文件', 'That file could not be read')}</h2><p>${L('读结构文件的模块没有载入，或者这个格式这里不认识。', 'The module that reads structure files did not load, or this format is not recognised here.')}</p>`, 'bad');
+      bindErr();
     }
   }
   /** 画出来或读文件得到的结构：顺便用 InChIKey 去 PubChem 认一下名字（送出去的是散列值，不是结构）。 */
@@ -774,7 +781,7 @@
       maxSize: 8e6,
       btnClass: 'mo-way',
       rowClass: 'mo-file-row',
-      onText: (text, name, why) => { if (why === 'big') { say(`<p>${L('文件太大（这里最多 8 MB）。', 'That file is too large (8 MB at most here).')}</p>`, 'bad'); return; } if (text) readFile(text, name); },
+      onText: (text, name, why) => { if (why === 'big') { say(`<p>${L('文件太大（这里最多 8 MB）。', 'That file is too large (8 MB at most here).')}</p>`, 'bad'); bindErr(); return; } if (text) readFile(text, name); },
     }));
   }
   const dropHint = $('#mo-drop');
@@ -787,7 +794,7 @@
     dragDepth = 0; dropHint.hidden = true;
     if (!file) return;
     e.preventDefault();
-    if (file.size > 8e6) { say(`<p>${L('文件太大（这里最多 8 MB）。', 'That file is too large (8 MB at most here).')}</p>`, 'bad'); return; }
+    if (file.size > 8e6) { say(`<p>${L('文件太大（这里最多 8 MB）。', 'That file is too large (8 MB at most here).')}</p>`, 'bad'); bindErr(); return; }
     readFile(await file.text(), file.name);
   });
   // 从别的页面回来（往返缓存）：存档可能变了
