@@ -755,5 +755,22 @@
   "url": "",
   "short": "Duan et al. 2023",
   "note": null
+ },
+ {
+  "id": "burger2026",
+  "authors": "A. Burger, N. Rønne, L. Thiede, A. H. Cheng, A. Aldossary, N. Vijaykumar, V. Bernales, A. Bhowmik, T. Vegge, A. Aspuru-Guzik",
+  "year": 2026,
+  "title": "Scaling Hessian Interatomic Potentials via Self-Distillation",
+  "journal": "arXiv preprint",
+  "vol": "",
+  "pages": "",
+  "doi": "10.48550/arXiv.2612.36853",
+  "arxiv": "",
+  "url": "",
+  "short": "Burger et al. 2026",
+  "note": [
+   "预印本（2026 年 12 月）",
+   "Preprint (December 2026)"
+  ]
  }
 ]

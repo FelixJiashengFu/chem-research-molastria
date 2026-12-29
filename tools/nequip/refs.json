@@ -506,5 +506,22 @@
   "url": "",
   "short": "Barroso-Luque et al. 2024",
   "note": null
+ },
+ {
+  "id": "geng2026",
+  "authors": "J. Geng, X.-M. Cao",
+  "year": 2026,
+  "title": "Charge and spin inconsistencies limit size extrapolation in machine-learned potentials",
+  "journal": "arXiv preprint",
+  "vol": "",
+  "pages": "",
+  "doi": "",
+  "arxiv": "2612.07113",
+  "url": "",
+  "short": "Geng & Cao 2026",
+  "note": [
+   "预印本（2026 年 12 月更新到 v2）",
+   "Preprint (v2, updated December 2026)"
+  ]
  }
 ]

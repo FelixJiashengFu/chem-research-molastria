@@ -231,6 +231,11 @@ function handWritten() {
     'nobel-handedness': [['诺贝尔奖', '诺奖', '诺贝尔化学奖', '2026 诺贝尔奖'], ['Nobel Prize', 'Nobel Prize in Chemistry', '2026 Nobel Prize']],
     'lasch-superconductor': [['室温超导', '近室温超导', '超导氢化物'], ['room-temperature superconductor', 'room temperature superconductivity', 'hydride superconductor']],
     'water-potentials': [['水的密度', '水的机器学习势'], ['water density', 'density of water']],
+    'femoco-variational-record': [['FeMoco 新纪录', 'FeMoco 变分能量'], ['FeMoco record', 'FeMoco variational energy']],
+    'charge-spin-size-errors': [['带电体系的机器学习势', '机器学习势 电荷'], ['ML potentials for charged systems', 'charged systems machine-learned potential']],
+    'adsorption-functional-benchmark': [['吸附用什么泛函', '表面吸附选泛函'], ['best functional for adsorption', 'which functional for adsorption']],
+    'methane-polariton-null': [['腔化学', '振动强耦合', '极化激元化学'], ['cavity chemistry', 'vibrational strong coupling', 'polaritonic chemistry']],
+    'learned-density-crystallography': [['氢原子定位', '晶体里氢的位置'], ['hydrogen positions in crystals', 'quantum crystallography', 'Hirshfeld atom refinement']],
     'corrected-claims-2026': [['撤稿', '论文更正', '撤回的论文'], ['retraction', 'retracted papers', 'corrected papers']],
   };
   for (const n of news.items) add('news', sec, `n-${n.id}`, [n.title.zh, n.title.en], [zh(n.dek), en(n.dek)], (NEWS_SAY[n.id] || [[], []]).map((l) => l.map((x) => `=${x}`)), body({ p: n.plain, s: n.steps, w: n.why }));
