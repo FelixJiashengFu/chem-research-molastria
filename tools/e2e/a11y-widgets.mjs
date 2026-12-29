@@ -1369,6 +1369,150 @@ async function main() {
 
         await runAxe(page, `Arrange modal (${lang})`, '.cr-arr-glass');
 
+        // Verify Header navigation groups (5) and Header utility buttons (7) lists, buttons, boundary states, and AX names.
+        const extraLists = await page.evaluate(() => {
+          const readList = (listSel, key) => {
+            const list = document.querySelector(listSel);
+            return {
+              role: list?.getAttribute('role'),
+              items: [...document.querySelectorAll(`${listSel} > .cr-arr-item`)].map((item) => {
+                const tile = item.querySelector(':scope > button.cr-arr-tile');
+                const prev = item.querySelector(':scope > button.cr-arr-mv[data-move="-1"]');
+                const next = item.querySelector(':scope > button.cr-arr-mv[data-move="1"]');
+                const rm = item.querySelector(':scope > button.cr-arr-x');
+                return {
+                  id: item.dataset[key],
+                  role: item.getAttribute('role'),
+                  tileTag: tile?.tagName,
+                  tileText: tile?.textContent.trim(),
+                  prevLabel: prev?.getAttribute('aria-label') || '',
+                  prevDisabled: prev?.disabled,
+                  nextLabel: next?.getAttribute('aria-label') || '',
+                  nextDisabled: next?.disabled,
+                  hasUnpin: !!rm,
+                };
+              }),
+            };
+          };
+          return {
+            groups: readList('.cr-arr-groups', 'group'),
+            tools: readList('.cr-arr-tools', 'tool'),
+          };
+        });
+
+        assert.equal(extraLists.groups.role, 'list', `${lang}: .cr-arr-groups has role="list"`);
+        assert.deepEqual(extraLists.groups.items.map((x) => x.id), ['find', 'learn', 'explore', 'models', 'make'], `${lang}: 5 navigation groups rendered in default order`);
+        assert.equal(extraLists.groups.items[0].prevDisabled, true, `${lang}: first group move-earlier disabled`);
+        assert.equal(extraLists.groups.items[0].nextDisabled, false, `${lang}: first group move-later enabled`);
+        assert.equal(extraLists.groups.items[4].prevDisabled, false, `${lang}: last group move-earlier enabled`);
+        assert.equal(extraLists.groups.items[4].nextDisabled, true, `${lang}: last group move-later disabled`);
+
+        assert.equal(extraLists.tools.role, 'list', `${lang}: .cr-arr-tools has role="list"`);
+        assert.deepEqual(extraLists.tools.items.map((x) => x.id), ['jump', 'acct', 'lang', 'disp', 'bg', 'theme', 'ai'], `${lang}: 7 utility tools rendered in default order`);
+        assert.equal(extraLists.tools.items[0].prevDisabled, true, `${lang}: first tool move-earlier disabled`);
+        assert.equal(extraLists.tools.items[0].nextDisabled, false, `${lang}: first tool move-later enabled`);
+        assert.equal(extraLists.tools.items[6].prevDisabled, false, `${lang}: last tool move-earlier enabled`);
+        assert.equal(extraLists.tools.items[6].nextDisabled, true, `${lang}: last tool move-later disabled`);
+
+        for (const item of [...extraLists.groups.items, ...extraLists.tools.items]) {
+          assert.equal(item.role, 'listitem', `${lang} ${item.id}: role="listitem"`);
+          assert.equal(item.tileTag, 'BUTTON', `${lang} ${item.id}: .cr-arr-tile is native button`);
+          assert.equal(item.hasUnpin, false, `${lang} ${item.id}: built-in group/tool has no unpin button`);
+          assert.ok(item.prevLabel.length > 0 && item.nextLabel.length > 0, `${lang} ${item.id}: move buttons have aria-labels`);
+          assert.ok(axButtons.includes(item.prevLabel), `${lang}: AX tree exposes "${item.prevLabel}"`);
+          assert.ok(axButtons.includes(item.nextLabel), `${lang}: AX tree exposes "${item.nextLabel}"`);
+        }
+
+        // Single-pointer move-earlier on group "make" (Tools) -> updates dialog, header, mega-menu rail/sections, localStorage, live region, focus.
+        await page.locator('.cr-arr-groups .cr-arr-item[data-group="make"] .cr-arr-mv[data-move="-1"]').click();
+        const afterGroupMove = await page.evaluate(() => ({
+          dialogOrder: [...document.querySelectorAll('.cr-arr-groups > .cr-arr-item')].map((el) => el.dataset.group),
+          headerOrder: [...document.querySelectorAll('.cr-grps > .cr-grp-btn')].map((el) => el.dataset.group),
+          railOrder: [...document.querySelectorAll('#cr-mega .cr-rail > [data-rail]')].map((el) => el.dataset.rail),
+          secOrder: [...document.querySelectorAll('#cr-mega .cr-sections > .cr-sec')].map((el) => el.dataset.group),
+          stored: JSON.parse(localStorage.getItem('molastria-nav-groups') || '[]'),
+          live: document.querySelector('.cr-arr-live')?.textContent || '',
+          activeIsPrevBtn: document.activeElement === document.querySelector('.cr-arr-groups .cr-arr-item[data-group="make"] .cr-arr-mv[data-move="-1"]'),
+          activeIsBody: document.activeElement === document.body,
+        }));
+        assert.deepEqual(afterGroupMove.dialogOrder, ['find', 'learn', 'explore', 'make', 'models'], `${lang}: group move-earlier updates dialog list`);
+        assert.deepEqual(afterGroupMove.headerOrder, afterGroupMove.dialogOrder, `${lang}: group move-earlier updates live header`);
+        assert.deepEqual(afterGroupMove.railOrder, afterGroupMove.dialogOrder, `${lang}: group move-earlier updates mega-menu rail`);
+        assert.deepEqual(afterGroupMove.secOrder, afterGroupMove.dialogOrder, `${lang}: group move-earlier updates mega-menu sections`);
+        assert.deepEqual(afterGroupMove.stored, afterGroupMove.dialogOrder, `${lang}: group move-earlier persists to molastria-nav-groups`);
+        assert.ok(afterGroupMove.live.includes('4') && afterGroupMove.live.includes('5'), `${lang}: live region announces group position`);
+        assert.equal(afterGroupMove.activeIsPrevBtn, true, `${lang}: group move-earlier button retains focus`);
+        assert.equal(afterGroupMove.activeIsBody, false, `${lang}: focus never drops to body on group move`);
+
+        // Single-pointer move-earlier on tool "ai" -> updates dialog, header, localStorage, live region, focus.
+        await page.locator('.cr-arr-tools .cr-arr-item[data-tool="ai"] .cr-arr-mv[data-move="-1"]').click();
+        const afterToolMove = await page.evaluate(() => ({
+          dialogOrder: [...document.querySelectorAll('.cr-arr-tools > .cr-arr-item')].map((el) => el.dataset.tool),
+          headerOrder: [...document.querySelectorAll('.cr-tools > [data-tool]')].map((el) => el.dataset.tool),
+          stored: JSON.parse(localStorage.getItem('molastria-nav-tools') || '[]'),
+          live: document.querySelector('.cr-arr-live')?.textContent || '',
+          activeIsPrevBtn: document.activeElement === document.querySelector('.cr-arr-tools .cr-arr-item[data-tool="ai"] .cr-arr-mv[data-move="-1"]'),
+        }));
+        assert.deepEqual(afterToolMove.dialogOrder, ['jump', 'acct', 'lang', 'disp', 'bg', 'ai', 'theme'], `${lang}: tool move-earlier updates dialog list`);
+        assert.deepEqual(afterToolMove.headerOrder, afterToolMove.dialogOrder, `${lang}: tool move-earlier updates live header`);
+        assert.deepEqual(afterToolMove.stored, afterToolMove.dialogOrder, `${lang}: tool move-earlier persists to molastria-nav-tools`);
+        assert.ok(afterToolMove.live.includes('6') && afterToolMove.live.includes('7'), `${lang}: live region announces tool position`);
+        assert.equal(afterToolMove.activeIsPrevBtn, true, `${lang}: tool move-earlier button retains focus`);
+
+        // Keyboard reorder (Home / Delete guard) on group and tool tiles.
+        await page.locator('.cr-arr-groups .cr-arr-tile[data-group="make"]').focus();
+        await page.keyboard.press('Home');
+        await page.keyboard.press('Delete');
+        const afterGroupHome = await page.evaluate(() => ({
+          order: [...document.querySelectorAll('.cr-arr-groups > .cr-arr-item')].map((el) => el.dataset.group),
+          prevDisabled: document.querySelector('.cr-arr-groups .cr-arr-item[data-group="make"] .cr-arr-mv[data-move="-1"]')?.disabled,
+          activeInMake: !!document.querySelector('.cr-arr-groups .cr-arr-item[data-group="make"]')?.contains(document.activeElement),
+        }));
+        assert.deepEqual(afterGroupHome.order, ['make', 'find', 'learn', 'explore', 'models'], `${lang}: Home moves group to index 0 and Delete does not remove it`);
+        assert.equal(afterGroupHome.prevDisabled, true, `${lang}: group move-earlier disabled at index 0`);
+        assert.equal(afterGroupHome.activeInMake, true, `${lang}: focus remains inside moved group item at boundary`);
+
+        // Target size >= 24x24 CSS px and no horizontal overflow inside .cr-arr-glass (desktop).
+        const desktopGeometry = await page.evaluate(() => {
+          const glass = document.querySelector('.cr-arr-glass');
+          const mvs = [...document.querySelectorAll('.cr-arr-glass .cr-arr-mv')].map((btn) => {
+            const r = btn.getBoundingClientRect();
+            return { w: r.width, h: r.height, label: btn.getAttribute('aria-label') };
+          });
+          return {
+            overflowX: glass ? glass.scrollWidth - glass.clientWidth : 0,
+            minW: Math.min(...mvs.map((m) => m.w)),
+            minH: Math.min(...mvs.map((m) => m.h)),
+            count: mvs.length,
+          };
+        });
+        assert.ok(desktopGeometry.count >= 24, `${lang}: all move buttons measured (${desktopGeometry.count})`);
+        assert.ok(desktopGeometry.minW >= 23.5 && desktopGeometry.minH >= 23.5, `${lang}: desktop move buttons >= 24x24 (${desktopGeometry.minW}x${desktopGeometry.minH})`);
+        assert.ok(desktopGeometry.overflowX <= 1, `${lang}: no horizontal overflow in .cr-arr-glass on desktop (${desktopGeometry.overflowX}px)`);
+
+        // Reset groups and tools via .cr-arr-order -> resets both header and dialog lists + announces.
+        await page.locator('.cr-arr-order').click();
+        const afterOrderReset = await page.evaluate(() => ({
+          dialogGroups: [...document.querySelectorAll('.cr-arr-groups > .cr-arr-item')].map((el) => el.dataset.group),
+          headerGroups: [...document.querySelectorAll('.cr-grps > .cr-grp-btn')].map((el) => el.dataset.group),
+          dialogTools: [...document.querySelectorAll('.cr-arr-tools > .cr-arr-item')].map((el) => el.dataset.tool),
+          headerTools: [...document.querySelectorAll('.cr-tools > [data-tool]')].map((el) => el.dataset.tool),
+          storedGroups: localStorage.getItem('molastria-nav-groups'),
+          storedTools: localStorage.getItem('molastria-nav-tools'),
+          live: document.querySelector('.cr-arr-live')?.textContent || '',
+          firstGroupPrevDisabled: document.querySelector('.cr-arr-groups > .cr-arr-item:first-child .cr-arr-mv[data-move="-1"]')?.disabled,
+          lastToolNextDisabled: document.querySelector('.cr-arr-tools > .cr-arr-item:last-child .cr-arr-mv[data-move="1"]')?.disabled,
+        }));
+        assert.deepEqual(afterOrderReset.dialogGroups, ['find', 'learn', 'explore', 'models', 'make'], `${lang}: .cr-arr-order resets dialog groups`);
+        assert.deepEqual(afterOrderReset.headerGroups, ['find', 'learn', 'explore', 'models', 'make'], `${lang}: .cr-arr-order resets header groups`);
+        assert.deepEqual(afterOrderReset.dialogTools, ['jump', 'acct', 'lang', 'disp', 'bg', 'theme', 'ai'], `${lang}: .cr-arr-order resets dialog tools`);
+        assert.deepEqual(afterOrderReset.headerTools, ['jump', 'acct', 'lang', 'disp', 'bg', 'theme', 'ai'], `${lang}: .cr-arr-order resets header tools`);
+        assert.equal(afterOrderReset.storedGroups, null, `${lang}: .cr-arr-order clears molastria-nav-groups`);
+        assert.equal(afterOrderReset.storedTools, null, `${lang}: .cr-arr-order clears molastria-nav-tools`);
+        assert.ok(afterOrderReset.live.length > 0, `${lang}: .cr-arr-order announces reset in live region`);
+        assert.equal(afterOrderReset.firstGroupPrevDisabled, true, `${lang}: boundary disabled state refreshed for groups`);
+        assert.equal(afterOrderReset.lastToolNextDisabled, true, `${lang}: boundary disabled state refreshed for tools`);
+
         // Unpin down to 1 item -> both move buttons disabled, unpin still enabled.
         await page.locator('.cr-arr-item[data-id="videos"] .cr-arr-x').click();
         await page.locator('.cr-arr-item[data-id="code"] .cr-arr-x').click();
