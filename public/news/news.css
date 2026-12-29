@@ -165,7 +165,9 @@ text.nw-c0,text.nw-c1,text.nw-c2,text.nw-c3,text.nw-c4{stroke:none}
 .nw-brief .nw-facts th{width:42%}
 .nw-brief .nw-refs{margin:0;padding-left:0;list-style:none}
 .nw-brief .nw-related{margin-top:auto}
-.nw-brief-links{font-size:13px}
+.nw-brief-links{list-style:none;margin:0;padding:0;display:flex;flex-wrap:wrap;gap:var(--target-gap-y,8px) var(--target-gap-x,8px);font-size:13px}
+.nw-brief-links li{max-width:100%;min-width:0}
+.nw-brief-links a{display:inline-block;min-height:var(--target-min,24px);min-width:var(--target-min,24px);padding:2px 0;line-height:1.4;overflow-wrap:anywhere}
 @media (prefers-reduced-motion:reduce){.nw-card a{transition:none}.nw-card a:hover{transform:none}}
 @media print{.sp-ctl,.nw-filter{display:none}.nw-item{break-before:page}}
 /* FeMoco 的七个铁（一条演示里的示意图）：箭头朝上朝下是自旋，实线是方向相反的邻居 */
