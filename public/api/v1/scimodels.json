@@ -1887,8 +1887,8 @@
    "en": "Official list price per million tokens"
   },
   "exchange_rate": {
-   "cny_per_usd": 6.7081,
-   "date": "2026-12-23",
+   "cny_per_usd": 6.7017,
+   "date": "2026-12-28",
    "source": "https://www.chinamoney.com.cn/chinese/bkccpr/",
    "label": {
     "zh": "中国外汇交易中心公布的人民币兑美元汇率中间价",
@@ -2147,8 +2147,8 @@
     "input": 2,
     "output": 8,
     "note": {
-     "zh": "全上下文统一单价，缓存命中 0.04 元。价格页写明它还没有上开放平台，要采购得联系销售，所以这一行是公布的价格、不是现在就能自助开通的价格；同一页还写明 K2 系列计划在 2026 年 12 月底全部下线",
-     "en": "One price for any context length, with cache hits at CNY 0.04. The price page states that it is not yet on the open API platform and that buying it means contacting sales, so this row is a published price rather than one you can sign up for; the same page states that the whole K2 series is planned for retirement by the end of December 2026"
+     "zh": "全上下文统一单价，缓存命中 0.04 元。已经上了开放平台，可以自助开通：申请 API Key，账户里有余额就能调用，最低充值 10 元（2026-12-28 核对）。价格页还写明，K2 系列计划在 2026 年 12 月底全部下线",
+     "en": "One price for any context length, with cache hits at CNY 0.04. It is on the open API platform and you can sign up for it yourself: request an API key and keep a positive balance, with a minimum top-up of CNY 10 (checked 2026-12-28). The price page also states that the whole K2 series is planned for retirement by the end of December 2026"
     },
     "source": "https://platform.kimi.com/docs/pricing/chat"
    }

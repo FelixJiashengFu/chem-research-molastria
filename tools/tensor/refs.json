@@ -1373,6 +1373,23 @@
   "note": null
  },
  {
+  "id": "li2026rc",
+  "authors": "S. Li, M. Li, M. Jiang et al.",
+  "year": 2026,
+  "title": "New Record Variational Energy Certificate for FeMoCo via an AI-Discovered Orbital Basis",
+  "journal": "arXiv preprint",
+  "vol": "",
+  "pages": "",
+  "doi": "",
+  "arxiv": "2612.39749",
+  "url": "",
+  "short": "Li et al. 2026",
+  "note": [
+   "预印本（2026 年 12 月）。找到这套轨道的智能体用的是 Anthropic 的 Claude 模型；键维 9 000 的计算由作者设计",
+   "Preprint (December 2026). The agents that found the orbitals ran on Anthropic’s Claude models; the authors designed the calculations at bond dimension 9 000"
+  ]
+ },
+ {
   "id": "legeza2026",
   "authors": "Ö. Legeza, A. Menczer, M. A. Werner et al.",
   "year": 2026,
