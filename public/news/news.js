@@ -804,6 +804,441 @@
       },
     };
   };
+  // CADS36：表面和类别的中英名字，两个演示共用
+  const CADS_NAME = { graphene: L('石墨烯', 'graphene'), hbn: L('氮化硼', 'h-BN'), mos2: 'MoS₂', wse2: 'WSe₂', graphna: L('石墨烯+Na', 'graphene+Na'), kaosi: L('高岭石 Si 面', 'kaolinite, Si'), kaoal: L('高岭石 Al 面', 'kaolinite, Al'), cntin: L('碳管内', 'inside CNT'), cntout: L('碳管外', 'outside CNT'), chab: L('菱沸石', 'chabazite'), rutile: L('金红石', 'rutile'), anatase: L('锐钛矿', 'anatase'), mgo: 'MgO', nacl: 'NaCl', pt: 'Pt(111)', au: 'Au(111)', cu: 'Cu(111)' };
+  const CADS_CLS = [L('层状', 'Layered'), L('多孔', 'Porous'), L('离子晶体', 'Ionic'), L('金属', 'Metals')], CADS_KIND = [['w', L('论文的加权平均', 'Weighted, as in the paper')], ['mae', L('直接平均', 'Plain mean')], ['mape', L('百分比', 'Per cent')]], cadsVal = (v, kind) => (kind === 'mape' ? `${fix(v, 0)}%` : `${fix(v, 0)} meV`);
+  VIEWS.cadstable = () => {
+    const RUNG = [L('GGA，不加色散', 'GGA, no dispersion'), L('GGA，加色散', 'GGA + dispersion'), 'meta-GGA', L('杂化', 'Hybrid')], sys = (i) => `${M.CADS_SYS[i][1]} · ${CADS_NAME[M.CADS_SYS[i][0]]}`, sg = (v) => (v > 0 ? '+' : '') + fix(v, 0), title = (t) => `<p class="sp-plot-t">${rich(t)}</p>`;
+    // 上图：四级“阶梯”，每个点一个泛函
+    const ladder = (rk, f, kind) => {
+      const W = 720, l = 152, r = 22, top = 24, h = 46, H = top + 4 * h + 44, y1 = top + 4 * h, hi = Math.max(...rk.filter((x) => x.rung > 0).map((x) => x.v)) * 1.05, lo = 10 * Math.floor((rk[0].v * 0.75) / 10), sx = (v) => l + ((W - l - r) * (v - lo)) / (hi - lo), chem = 43.36, tag = (x, y, t, hot) => { const X = sx(x), w = [...t].length * 6.4; return `<text class="sp-lbl ${hot ? 'sp-c1' : ''}" x="${Math.max(l + w / 2, Math.min(W - r - w / 2, X)).toFixed(1)}" y="${y}" text-anchor="middle">${esc(t)}</text>`; };
+      return `<svg class="sp-plot" viewBox="0 0 ${W} ${H}" role="img" aria-label="${esc(L('每个泛函的平均误差，按阶梯的四级分行', 'Mean error of every functional, one row per rung of the ladder'))}">${K.ticks(lo, hi, 7).map((v) => `<line class="sp-grid" x1="${sx(v).toFixed(1)}" x2="${sx(v).toFixed(1)}" y1="${top}" y2="${y1}"/><text class="sp-tick" x="${sx(v).toFixed(1)}" y="${y1 + 15}" text-anchor="middle">${num(v, 0)}</text>`).join('')}<rect class="sp-frame" x="${l}" y="${top}" width="${W - l - r}" height="${4 * h}"/>
+        ${kind === 'mape' || chem < lo ? '' : `<line class="sp-vl sp-c5" stroke-dasharray="5 4" x1="${sx(chem).toFixed(1)}" x2="${sx(chem).toFixed(1)}" y1="${top}" y2="${y1}"/><text class="sp-lbl" x="${sx(chem).toFixed(1)}" y="15" text-anchor="middle">1 kcal/mol</text>`}
+        ${RUNG.map((name, g) => { const y = top + g * h + h / 2, row = rk.filter((x) => x.rung === g), inn = row.filter((x) => x.v <= hi), out = row.filter((x) => x.v > hi), first = inn[0], me = inn.find((x) => x.id === f.id);
+          return `<g class="nw-st"><text class="nw-st-l" x="${l - 10}" y="${y + 4}" text-anchor="end">${esc(name)}</text></g>${g ? `<line class="sp-grid" x1="${l}" x2="${W - r}" y1="${top + g * h}" y2="${top + g * h}"/>` : ''}${inn.map((x) => (x === me ? '' : `<circle class="sp-pt sp-c${g === 3 ? 4 : g === 2 ? 2 : g ? 0 : 3}" opacity=".78" cx="${sx(x.v).toFixed(1)}" cy="${y}" r="5.5"><title>${esc(`${x.id}: ${cadsVal(x.v, kind)}`)}</title></circle>`)).join('')}${me ? `<circle class="sp-pt sp-c1" cx="${sx(me.v).toFixed(1)}" cy="${y}" r="7"><title>${esc(`${me.id}: ${cadsVal(me.v, kind)}`)}</title></circle>` : ''}${first && first !== me ? tag(first.v, y - 11, first.id) : ''}${me ? tag(me.v, me === first ? y - 12 : y + 19, me.id, true) : ''}${out.length ? `<text class="sp-lbl ${out.some((x) => x.id === f.id) ? 'sp-c1' : ''}" x="${(inn.length && sx(first.v) > l + 260 ? sx(first.v) - 34 : W - r - 8).toFixed(1)}" y="${y + 4}" text-anchor="end">${esc(`${L('超出图外：', 'off the chart: ')}${out.map((x) => `${x.id} ${cadsVal(x.v, kind)}`).join(L('，', ', '))}`)}</text>` : ''}`; }).join('')}
+        <text class="sp-axis" x="${((l + W - r) / 2).toFixed(1)}" y="${H - 8}" text-anchor="middle">${esc(L(`平均误差（${kind === 'mape' ? '占参考值的百分比' : 'meV'}，越小越好${lo ? '；横轴不从 0 起' : ''}）`, `Mean error (${kind === 'mape' ? 'per cent of the reference' : 'meV'}; smaller is better${lo ? '; the axis does not start at 0' : ''})`))}</text></svg>`;
+    };
+    // 下图：盯住的那个泛函，36 个体系一根一根
+    const bars = (f, cls) => {
+      const W = 720, l = 58, r = 10, top = 30, ph = 212, H = top + ph + 16 + Math.max(...M.CADS_SYS.map((_, i) => [...sys(i)].reduce((t, ch) => t + (ch.charCodeAt(0) > 0x2e7f ? 12.2 : 5.9), 0))), gap = 9, w = (W - l - r - 3 * gap) / 36, X = (i) => l + w * (i + 0.5) + gap * M.CADS_SYS[i][2], vs = f.d.filter((v) => v != null), lo = Math.min(-160, Math.min(...vs) * 1.16), hi = Math.max(160, Math.max(...vs) * 1.24), sy = (v) => top + (ph * (hi - v)) / (hi - lo), z = sy(0), on = (i) => cls == null || M.CADS_SYS[i][2] === cls;
+      const big = f.d.map((v, i) => [i, v]).filter(([i, v]) => v != null && on(i)).sort((a, b) => Math.abs(b[1]) - Math.abs(a[1])).slice(0, 4).reduce((a, x) => (a.some((y) => Math.abs(y[0] - x[0]) < 2 && y[1] * x[1] > 0) ? a : [...a, x]), []);
+      return `<svg class="sp-plot" viewBox="0 0 ${W} ${H}" role="img" aria-label="${esc(L(`${f.id} 在 36 个体系上的偏差`, `Deviations of ${f.id} for the 36 systems`))}">${K.ticks(lo, hi, 6).map((v) => `<line class="sp-grid" x1="${l}" x2="${W - r}" y1="${sy(v).toFixed(1)}" y2="${sy(v).toFixed(1)}"/><text class="sp-tick" x="${l - 6}" y="${(sy(v) + 3.5).toFixed(1)}" text-anchor="end">${num(v, 0)}</text>`).join('')}<rect class="sp-frame" x="${l}" y="${top}" width="${W - l - r}" height="${ph}"/>
+        ${CADS_CLS.map((n, k) => { const ids = M.CADS_SYS.map((s, i) => (s[2] === k ? i : -1)).filter((i) => i >= 0), a = X(ids[0]) - w / 2, b = X(ids[ids.length - 1]) + w / 2; return `<g opacity="${cls == null || cls === k ? 1 : 0.4}"><text class="sp-lbl" x="${((a + b) / 2).toFixed(1)}" y="20" text-anchor="middle">${esc(n)}</text></g>${k ? `<line class="sp-grid" x1="${(a - gap / 2).toFixed(1)}" x2="${(a - gap / 2).toFixed(1)}" y1="${top}" y2="${top + ph}"/>` : ''}`; }).join('')}
+        ${f.d.map((v, i) => { const s = M.CADS_SYS[i], x = X(i), e = s[4]; return `<g opacity="${on(i) ? 1 : 0.22}">${e ? `<rect class="sp-bar sp-c5" style="opacity:.3" x="${(x - w * 0.46).toFixed(1)}" y="${sy(e).toFixed(1)}" width="${(w * 0.92).toFixed(1)}" height="${(sy(-e) - sy(e)).toFixed(1)}"/>` : ''}${v == null ? `<text class="sp-lbl" x="${x.toFixed(1)}" y="${(z - 6).toFixed(1)}" text-anchor="middle">?</text>` : `<rect class="sp-bar sp-c${v < 0 ? 0 : 4}" x="${(x - w * 0.27).toFixed(1)}" y="${Math.min(z, sy(v)).toFixed(1)}" width="${(w * 0.54).toFixed(1)}" height="${Math.max(1, Math.abs(sy(v) - z)).toFixed(1)}"><title>${esc(`${sys(i)}: ${fix(f.e[i], 0)} meV (${L('参考', 'reference')} ${fix(s[3], 0)}${e ? ` ± ${e}` : ''}, ${sg(v)})`)}</title></rect>`}<text class="sp-rowl" transform="translate(${(x + 4).toFixed(1)} ${top + ph + 7}) rotate(-90)" text-anchor="end">${esc(sys(i))}</text></g>`; }).join('')}
+        <line class="sp-zero" x1="${l}" x2="${W - r}" y1="${z.toFixed(1)}" y2="${z.toFixed(1)}"/>${big.map(([i, v]) => `<text class="sp-lbl" x="${Math.min(W - r - 14, X(i)).toFixed(1)}" y="${(v < 0 ? sy(v) + 12 : sy(v) - 5).toFixed(1)}" text-anchor="middle">${sg(v)}</text>`).join('')}
+        <text class="sp-axis" transform="translate(13 ${(top + ph / 2).toFixed(1)}) rotate(-90)" text-anchor="middle">${esc(L('偏差（meV）', 'Deviation (meV)'))}</text></svg>`;
+    };
+    const key = (c, t, op) => `<li><i class="sp-key sp-c${c} is-dot"${op ? ` style="opacity:${op}"` : ''}></i>${rich(t)}</li>`;
+    return {
+      ctl: [
+        ctl.seg('cls', L('什么表面', 'Kind of surface'), [['all', L('全部 36 个', 'All 36')], ...CADS_CLS.map((n, k) => [String(k), `${n} ${M.CADS_N[k]}`])], 'all'),
+        ctl.seg('kind', L('怎么算平均', 'How to average'), CADS_KIND, 'mae'),
+        ctl.select('f', L('盯住哪一个泛函', 'Functional to follow'), M.CADS.map((f) => [f.id, f.id]), 'PBE-MBDNL'),
+      ],
+      draw(s) {
+        const cls = s.cls === 'all' ? null : +s.cls, f = M.CADS.find((x) => x.id === s.f), rk = M.cadsRank(s.kind, cls).filter((x) => cls != null || !M.CADS.find((y) => y.id === x.id).d.includes(null)), place = rk.findIndex((x) => x.id === f.id) + 1, mine = f.d.map((v, i) => [i, v]).filter(([i, v]) => v != null && (cls == null || M.CADS_SYS[i][2] === cls)), worst = mine.reduce((a, b) => (Math.abs(b[1]) > Math.abs(a[1]) ? b : a)), mse = mine.reduce((a, b) => a + b[1], 0) / mine.length, left = (sep) => [1, 2, 3].map((g) => cadsVal(rk.find((x) => x.rung === g).v, s.kind)).join(sep);
+        return {
+          plots: [
+            { html: `${title(L(`阶梯上的每一个泛函（${cls == null ? '全部 36 个体系' : `${CADS_CLS[cls]}表面，${M.CADS_N[cls]} 个体系`}）`, `Every functional on its rung (${cls == null ? 'all 36 systems' : `${['layered', 'porous', 'ionic', 'metal'][cls]} surfaces, ${M.CADS_N[cls]} systems`})`))}${ladder(rk, f, s.kind)}` },
+            { html: `${title(L(`${f.id} 在每个体系上差多少（往下：吸得太牢；往上：吸得太松）`, `How far off ${f.id} is for each system (down: binds too strongly; up: too weakly)`))}${bars(f, cls)}<ul class="sp-legend">${key(0, L('吸得太牢', 'too strong'))}${key(4, L('吸得太松', 'too weak'))}${key(5, L('灰块：参考值自己的误差棒（八个没有给）', 'grey: the reference’s own error bar (eight have none)'), 0.4)}</ul>` },
+          ],
+          out: [
+            [L('这里最好的五个', 'Best five here'), rk.slice(0, 5).map((x) => `${x.id} ${cadsVal(x.v, s.kind)}`).join(L('，', ', '))],
+            [f.id, place ? L(`第 ${place} 名（共 ${rk.length} 个），${cadsVal(rk[place - 1].v, s.kind)}`, `number ${place} of ${rk.length}, ${cadsVal(rk[place - 1].v, s.kind)}`) : L('没有名次：有几个金属体系没有收敛', 'not ranked: some of the metal systems did not converge')],
+            [L('误差在 1 kcal/mol（43 meV）以内的', 'Within 1 kcal/mol (43 meV)'), `${mine.filter((x) => Math.abs(x[1]) <= 43.36).length} / ${mine.length}`],
+            [L('最大的一次失误', 'Largest single miss'), `${sys(worst[0])}${L('，', ', ')}${sg(worst[1])} meV`],
+            [L('平均偏向（负：偏牢）', 'Average bias (negative: too strong)'), `${sg(mse)} meV`],
+          ],
+          note: cls === 3 ? L('金属只有四个体系，换掉一个名次就会大变，不要照这一栏选泛函。CO 在 Cu(111) 上的参考值本身也不太确定：论文用 −570 ± 50 meV，另一个扩散蒙特卡洛的结果是 −650 ± 40。', 'With four metal systems, replacing one would reshuffle the order, so do not choose a functional from this column. The reference for CO on Cu(111) is itself uncertain: the paper uses −570 ± 50 meV, while another diffusion Monte Carlo study has −650 ± 40.')
+            : f.rung === 0 ? L('没有色散校正的 GGA：弱吸附几乎全部算没了，有几个甚至变成排斥（正的吸附能）。换成加了校正的同一个泛函再看。', 'A GGA without a dispersion correction: weak adsorption all but vanishes, and a few systems even turn repulsive (a positive adsorption energy). Now switch to the same functional with a correction.')
+              : cls == null ? L(`下面三行最靠左的分别是 ${left('、')}：爬高一级，并没有稳稳地往左挪。换一种表面，最好的几个就换了人。`, `The lower three rows begin at ${left(', ')}: moving up a rung does not move you steadily to the left. Change the kind of surface and the best few change too.`)
+                : L(`这一类只有 ${M.CADS_N[cls]} 个体系，差几个 meV 的先后没有意义；看哪些总在前面，哪些明显掉队。`, `This class has only ${M.CADS_N[cls]} systems, so an order decided by a few meV means nothing. Look for those that are always near the front and those that clearly fall behind.`),
+        };
+      },
+    };
+  };
+  VIEWS.cadsboot = () => {
+    const cache = new Map(), boot = (kind, noise) => { const k = kind + noise; if (!cache.has(k)) { const B = M.cadsBoot(kind, { noise }), rk = M.cadsRank(kind).filter((x) => B.ids.includes(x.id)); cache.set(k, { B, rk, R: M.cadsRanks(B, rk.slice(0, 5).map((x) => x.id)) }); } return cache.get(k); };
+    const ids = M.CADS.filter((f) => !f.d.includes(null)).map((f) => [f.id, f.id]), pc = (v) => (v > 0 && v < 0.005 ? '< 1%' : v < 1 && v > 0.995 ? '> 99%' : `${fix(100 * v, 0)}%`), title = (t) => `<p class="sp-plot-t">${rich(t)}</p>`;
+    // 名次的范围：横条是 95% 的重抽，点是论文 36 个体系上的名次
+    const ranges = (rows, m) => {
+      const W = 720, l = 152, r = 92, top = 24, h = 22, y1 = top + rows.length * h, H = y1 + 42, sx = (v) => l + 10 + ((W - l - r - 20) * (v - 1)) / (m - 1);
+      return `<svg class="sp-plot" viewBox="0 0 ${W} ${H}" role="img" aria-label="${esc(L('每个泛函的名次在重抽里的范围', 'Range of each functional’s place over the redraws'))}">${[1, 5, 10, 15, 20, 25, 29].map((v) => `<line class="sp-grid" x1="${sx(v).toFixed(1)}" x2="${sx(v).toFixed(1)}" y1="${top}" y2="${y1}"/><text class="sp-tick" x="${sx(v).toFixed(1)}" y="${y1 + 15}" text-anchor="middle">${v}</text>`).join('')}<text class="sp-lbl" x="${W - r + 10}" y="15">${esc(L('进前五', 'in first five'))}</text>
+        ${rows.map((x, i) => { const y = top + i * h + h / 2; return `<g class="nw-st sp-c${x.c}${x.c === 5 ? '' : ' is-hot'}"><text class="nw-st-l" style="fill:var(${x.c === 5 ? '--ink' : '--c'})" x="${l - 6}" y="${y + 4}" text-anchor="end">${esc(x.id)}</text><line class="nw-st-s" x1="${sx(x.lo).toFixed(1)}" x2="${sx(x.hi).toFixed(1)}" y1="${y}" y2="${y}"/><circle class="sp-pt" cx="${sx(x.at).toFixed(1)}" cy="${y}" r="5"/><text class="nw-st-v" style="fill:var(${x.c === 5 ? '--ink-2' : '--c'})" x="${W - r + 10}" y="${y + 4}">${pc(x.five)}</text></g>`; }).join('')}
+        <text class="sp-axis" x="${((l + W - r) / 2).toFixed(1)}" y="${H - 7}" text-anchor="middle">${esc(L('名次（1 最好）', 'Place (1 is best)'))}</text></svg>`;
+    };
+    return {
+      ctl: [
+        ctl.select('a', L('泛函 A', 'Functional A'), ids, 'HSE06-D3(0)'), ctl.select('b', L('泛函 B', 'Functional B'), ids, 'PBE-MBDNL'),
+        ctl.seg('kind', L('怎么算平均', 'How to average'), CADS_KIND, 'w'),
+        ctl.check('noise', L('把参考值也按它自己的误差棒晃一晃', 'Also shake the reference values by their own error bars'), false),
+      ],
+      draw(s) {
+        const { B, rk, R } = boot(s.kind, s.noise), p = M.cadsPair(B, s.a, s.b), at = (id) => rk.findIndex((x) => x.id === id) + 1, pub = rk[at(s.a) - 1].v - rk[at(s.b) - 1].v, unit = s.kind === 'mape' ? L(' 个百分点', ' percentage points') : ' meV', same = s.a === s.b;
+        const lim = Math.max(...p.d.reduce((m, v) => [Math.min(m[0], v), Math.max(m[1], v)], [0, 0]).map(Math.abs), 1) * 1.04, nb = 48, bw = (2 * lim) / nb, bins = new Array(nb).fill(0); for (const v of p.d) bins[Math.min(nb - 1, Math.floor((v + lim) / bw))]++; const mx = Math.max(...bins) * 1.45;
+        const shown = [...rk.slice(0, 12).map((x) => x.id), ...[s.a, s.b].filter((id, i, arr) => at(id) > 12 && arr.indexOf(id) === i).sort((a, b) => at(a) - at(b))], over = rk.slice(1).map((x) => [x.id, 1 - M.cadsPair(B, rk[0].id, x.id).ahead]).filter((x) => x[1] >= 0.05).sort((a, b) => b[1] - a[1]);
+        return {
+          plots: [
+            { title: L('A 的平均误差减去 B 的，重抽 4,000 次', 'Mean error of A minus that of B, over 4,000 redraws'), h: 240, noy: true, x: [-lim, lim], y: [0, mx], xl: L(`误差之差（${s.kind === 'mape' ? '百分点' : 'meV'}）；负的一边是 A 更准`, `Difference in error (${s.kind === 'mape' ? 'percentage points' : 'meV'}); on the negative side A is better`),
+              vlines: [{ x: 0, c: 5, dash: false }, ...(same ? [] : [{ x: pub, c: 1, label: L('论文的 36 个', 'the paper’s 36') }])],
+              extra: (sx, sy) => (same ? '' : bins.map((n, i) => { const a = -lim + i * bw, m = a + bw / 2; return n ? `<rect class="sp-bar sp-c${m < 0 ? 0 : 4}" x="${(sx(a) + 0.6).toFixed(1)}" y="${sy(n).toFixed(1)}" width="${(sx(a + bw) - sx(a) - 1.2).toFixed(1)}" height="${(sy(0) - sy(n)).toFixed(1)}"/>` : ''; }).join('')),
+              texts: same ? [{ x: 0, y: mx * 0.5, t: L('两边选了同一个泛函', 'The same functional on both sides') }] : [{ x: -lim * 0.98, y: mx * 0.83, anchor: 'start', c: 0, t: L(`${s.a} 更准：${pc(p.ahead)}`, `${s.a} better: ${pc(p.ahead)}`) }, { x: lim * 0.98, y: mx * 0.83, anchor: 'end', c: 4, t: L(`${s.b} 更准：${pc(1 - p.ahead)}`, `${s.b} better: ${pc(1 - p.ahead)}`) }] },
+            { html: `${title(L('名次会落在哪里（点：论文的 36 个体系；横条：95% 的重抽）', 'Where the place would fall (dot: the paper’s 36 systems; bar: 95% of the redraws)'))}${ranges(shown.map((id) => ({ id, at: at(id), ...R.rows[id], c: id === s.a ? 0 : id === s.b ? 4 : 5 })), rk.length)}` },
+          ],
+          out: [
+            [L('A − B：论文的 36 个 / 95% 的重抽', 'A − B: the paper’s 36 / 95% of the redraws'), same ? '–' : L(`${fix(pub, 1)} / ${fix(p.lo, 1)} 到 ${fix(p.hi, 1)}${unit}`, `${fix(pub, 1)} / ${fix(p.lo, 1)} to ${fix(p.hi, 1)}${unit}`)],
+            [L('前五名还是原来那五个', 'The first five are again the same five'), L(`${pc(R.same5)} 的重抽`, `${pc(R.same5)} of the redraws`)],
+            [L(`超过第一名 ${rk[0].id} 的机会不小于 5% 的`, `At least a 5% chance of overtaking ${rk[0].id}, the first`), over.map(([id, v]) => `${id} ${pc(v)}`).join(L('，', ', ')) || L('没有', 'none')],
+          ],
+          note: same ? '' : p.lo < 0 && p.hi > 0 ? L('95% 的范围跨过零：这 36 个体系分不出 A 和 B 谁更准。这时按价钱、程序里有没有、和手头的数据配不配来选。', 'The 95% range includes zero: these 36 systems cannot tell which of A and B is more accurate. Choose by cost, by what your code offers and by the data you need to match.')
+            : L(`95% 的范围不碰零：换一批类似的体系，${p.mean < 0 ? s.a : s.b} 多半仍然更准。`, `The 95% range stays clear of zero: with another set of similar systems ${p.mean < 0 ? s.a : s.b} would most likely still be the more accurate.`),
+        };
+      },
+    };
+  };
+  // ── 一群离得很远的分子共带一个电荷：两种错法，和能隙随份数变小 ─────────────────────────────
+  VIEWS.holeshare = () => {
+    const P = (id) => M.HOLE_NORM.find((x) => x.id === id), ev = (v) => fix(v, Math.abs(v) >= 100 ? 1 : 2);
+    // 三格：正确答案、全局标签、平分。圆里的金色扇形就是分到的那一份电荷
+    const picture = (N, I, dn) => {
+      const cols = Math.ceil(Math.sqrt(N)), rows = Math.ceil(N / cols), sp = Math.min(58, 206 / cols), r = sp * 0.39, share = N === 1 ? '1' : `1/${N}`, f1 = (v) => v.toFixed(1);
+      const pie = (x, y, f) => { const a = 2 * Math.PI * f; return f >= 1 ? `<circle class="sp-pt sp-c1" cx="${f1(x)}" cy="${f1(y)}" r="${f1(r)}"/>` : `<circle class="sp-pt is-open sp-c5" cx="${f1(x)}" cy="${f1(y)}" r="${f1(r)}"/>${f > 0 ? `<path class="sp-c1" style="fill:var(--c);stroke:var(--c);stroke-width:1" d="M${f1(x)} ${f1(y)}V${f1(y - r)}A${f1(r)} ${f1(r)} 0 ${f > 0.5 ? 1 : 0} 1 ${f1(x + r * Math.sin(a))} ${f1(y - r * Math.cos(a))}Z"/>` : ''}`; };
+      const cell = (name, title, f, cost, diff) => `<figure><figcaption><b>${esc(name)}</b>${esc(title)}</figcaption><svg viewBox="0 0 210 210" role="img" aria-label="${esc(`${name}${L('：', ': ')}${title}`)}">${Array.from({ length: N }, (_, i) => pie(105 + ((i % cols) - (cols - 1) / 2) * sp, 105 + (Math.floor(i / cols) - (rows - 1) / 2) * sp, f(i))).join('')}</svg>
+        <p><b>${esc(L(`代价 ${ev(cost)} eV`, `cost ${ev(cost)} eV`))}</b>${esc(diff == null ? L('正确答案', 'the right answer') : Math.abs(diff) < 0.005 ? L('没有误差', 'no error') : diff > 0 ? L(`多算 ${ev(diff)} eV`, `${ev(diff)} eV too much`) : L(`少算 ${ev(-diff)} eV`, `${ev(-diff)} eV too little`))}</p></figure>`;
+      const hit = Math.floor((rows - 1) / 2) * cols + Math.floor((cols - 1) / 2);
+      return `<div class="nw-hole">${cell(L('精确', 'Exact'), L('一个分子丢电子', 'one molecule loses it'), (i) => (i === hit ? 1 : 0), I)}${cell(L('全局标签', 'Global label'), L('个个当阳离子', 'all act as cations'), () => 1, N * I, M.holeEmbed(N, I))}${cell(L('平分', 'Shared out'), L(`每个分到 ${share}`, `${share} each`), () => 1 / N, I + dn, dn)}</div>`;
+    };
+    const mine = () => ({ pre: '' });
+    return {
+      ctl: [
+        ctl.range('N', L('分子数 N', 'Number of molecules, N'), 1, 64, 1, 64, (v) => fix(v, 0)),
+        ctl.range('I', L('单个分子的电离能 I（eV）', 'Ionisation energy of one molecule, I (eV)'), 6, 13, 0.01, 9.13, (v) => `${fix(v, 2)} eV`),
+        { ...ctl.seg('pre', L('平分电荷的那条弯线', 'The curve behind "shared out"'), [...M.HOLE_NORM.map((x) => [x.id, x.name]), ['line', L('直线（精确理论）', 'Straight line (exact theory)')]], 'polar'), apply: (v) => (v === 'line' ? { dip: 0 } : { dip: P(v).c / 4, k: P(v).s / P(v).c }) },
+        { ...ctl.range('dip', L('半个电子处低于直线多少（eV）', 'Depth below the line at half an electron (eV)'), 0, 1, 0.005, 0.635, (v) => `${fix(v, 3)} eV`), apply: mine },
+        { ...ctl.range('k', L('开头有多陡（1 是抛物线）', 'How steeply it starts (1 is a parabola)'), 1, 2, 0.01, 5 / 2.54, (v) => fix(v, 2)), apply: mine },
+        ctl.seg('v', L('下图看什么', 'Chart below'), [['both', L('两种误差，同一把尺', 'Both errors, one scale')], ['zoom', L('放大“平分”的误差', '"Shared out", enlarged')], ['why', L('它为什么停得住', 'Why it settles')]], 'both'),
+      ],
+      draw(s) {
+        const N = Math.round(s.N), c = 4 * s.dip, lim = c * s.k, em = M.holeEmbed(N, s.I), dn = M.holeNorm(N, c, s.k), Ns = lin(1, 64, 127), Nl = lin(0, 6, 120).map((e) => 2 ** e), lo = -Math.max(6, lim * 1.15), pub = P(s.pre), at = `N = ${N}`, d1 = fix(-dn / N + 0, 2);
+        const plots = {
+          both: { title: L('能量误差随 N 变（空心点：论文实测的中位数）', 'Error in energy against N (open dots: medians measured in the paper)'), h: 280, x: [0, 70], y: [-40, Math.max(620, 63 * s.I * 1.06)], xticks: [1, 16, 32, 48, 64], xl: L('分子数 N', 'Number of molecules N'), yl: L('误差（eV）', 'Error (eV)'),
+            series: [{ xs: Ns, ys: Ns.map((n) => M.holeEmbed(n, s.I)), c: 3, w: 2.4, label: L('全局标签：(N − 1)·I', 'Global label: (N − 1)·I') }, { xs: Ns, ys: Ns.map((n) => M.holeNorm(n, c, s.k)), c: 0, w: 2.4, label: L('平分：N·D(1/N)', 'Shared out: N·D(1/N)') }],
+            pts: [{ x: N, y: em, c: 1, r: 7 }, { x: N, y: dn, c: 1, r: 7 }, ...M.HOLE_EMBED.map((x) => ({ x: 64, y: x.e64, c: 3, open: true, r: 4 })), { x: 64, y: M.HOLE_NORM[0].e64, c: 0, open: true, r: 4 }],
+            legend: [{ c: 3, dot: true, t: `${L('论文，64 个：', 'Paper, 64 molecules: ')}${M.HOLE_EMBED.map((x) => `${x.name} +${x.e64}`).join(L('，', ', '))} eV` }, { c: 0, dot: true, t: `${M.HOLE_NORM[0].name} ${fix(M.HOLE_NORM[0].e64, 2)} eV` }] },
+          zoom: { title: L('“平分”的误差随 N 变（空心点：论文实测的中位数）', 'Error of "shared out" against N (open dots: medians measured in the paper)'), h: 280, x: [0.9, 80], logx: true, y: [lo, 0.6], xticks: M.GAP_N, xfmt: (v) => String(v), xl: L('分子数 N（对数轴）', 'Number of molecules N (log axis)'), yl: L('误差（eV）', 'Error (eV)'),
+            hlines: lim > 0.05 ? [{ y: -lim, c: 5 }] : [], texts: lim > 0.05 ? [{ x: 1, y: -lim + (0.6 - lo) * 0.018, t: L(`N 再大也停在 ${fix(-lim, 2)} eV`, `settles at ${fix(-lim, 2)} eV however large N`), anchor: 'start', c: 5 }] : [],
+            series: [{ xs: Nl, ys: Nl.map((n) => M.holeNorm(n, c, s.k)), c: 0, w: 2.4 }], pts: [{ x: N, y: dn, c: 1, r: 7 }, ...M.HOLE_NORM.map((x) => ({ x: 64, y: x.e64, c: x.id === 'aim' ? 4 : 0, open: true, r: 4 }))],
+            legend: M.HOLE_NORM.map((x) => ({ c: x.id === 'aim' ? 4 : 0, dot: true, t: `${L('论文：', 'Paper: ')}${x.name} ${fix(x.e64, 2)} eV` })) },
+          why: { title: L('单个分子的弯线 D(q)，和穿过 q = 1/N 那一点的直线', 'The curve D(q) of one molecule, and the straight line through the point q = 1/N'), h: 280, x: [0, 1.04], y: [lo, 0.6], xl: L('分子上的正电荷 q', 'Positive charge q on the molecule'), yl: L('离直线多远（eV）', 'Distance from the line (eV)'), xticks: [0, 0.25, 0.5, 0.75, 1],
+            series: [{ xs: lin(0, 1, 120), ys: lin(0, 1, 120).map((q) => M.holeDev(q, c, s.k)), c: 0, w: 2.6, label: L('D(q)：带电荷 q 的能量离直线多远', 'D(q): how far the energy at charge q is from the straight line') }, { xs: [0, 1], ys: [0, dn], c: 1, w: 1.8, label: L('穿过 q = 1/N 的直线，在 q = 1 处的高度就是总误差', 'line through q = 1/N; its height at q = 1 is the total error') }, { xs: [0, 1], ys: [0, -lim], c: 5, dash: true, label: L('起点的切线：N 很大时的极限', 'tangent at the start: the limit for large N') }],
+            pts: [{ x: 1 / N, y: M.holeDev(1 / N, c, s.k), c: 0, r: 5 }, { x: 1, y: dn, c: 1, r: 5.5 }] },
+        };
+        return {
+          plots: [{ html: picture(N, s.I, dn) }, plots[s.v]],
+          out: [
+            [L('正确的代价', 'The right cost'), `${fix(s.I, 2)} eV`],
+            [L('全局标签多算', 'Global label: too much by'), `${ev(em)} eV`],
+            [L('平分少算', 'Shared out: too little by'), `${fix(-dn + 0, 2)} eV`],
+            [L('平分：每个分子少付', 'Shared out: each molecule underpays'), `${fix(-dn / N + 0, 3)} eV`],
+            ...(pub ? [[L(`论文实测 ${pub.name}，64 个分子`, `Measured in the paper: ${pub.name}, 64 molecules`), `${fix(pub.e64, 2)} eV`]] : []),
+          ],
+          note: N === 1 ? L('只有一个分子时没有误差：标签说的就是它，也没有别人可以平分。所以单个分子算得再准，也看不出这个毛病。', 'With a single molecule there is no error: the label is about that molecule, and there is nobody to share with. However accurate a model is for one molecule, that does not reveal the fault.')
+            : s.dip < 0.0025 ? L('能量随电荷走直线时，平分也不会错：每个分子带 1/N 份电荷，付 1/N 份电离能，加起来正好一份。所以错的不是平分，是那条弯线。', 'When the energy follows a straight line, sharing does no harm: each molecule carries 1/N of the charge and pays 1/N of an ionisation energy, which adds up to exactly one. The fault is the curve, not the sharing.')
+              : s.v === 'both' ? L('在这把尺上，“平分”的误差几乎贴着零。它并不小：几个 eV 足够打断化学键，也足够把空穴放到错的分子上。', 'On this scale the error of "shared out" hugs zero. It is not small: a few eV are enough to break a chemical bond, or to put the hole on the wrong molecule.')
+                : s.v === 'zoom' ? L('分子越多，每个分到的电荷越少，每个少付的也越少，可是份数在增加。两边相抵，误差就停在一个数上，这个数由单个分子决定。', 'With more molecules each has a smaller share and underpays by less, but there are more of them. The two balance, and the error settles at a value fixed by the single molecule.')
+                  : L(`${at}：每个分子处在 q = 1/${N} 的位置，比直线低 ${d1} eV；乘上 ${N}，就是把金线一直拉到 q = 1。N 越大，那一点越靠近起点，金线越贴近切线，所以误差停得住。抛物线（把“开头有多陡”调到 1）会停在小一些的数上。`, `${at}: each molecule sits at q = 1/${N}, ${d1} eV below the line, and multiplying by ${N} carries the gold line on to q = 1. The larger N, the nearer that point is to the start and the closer the gold line comes to the tangent, which is why the error settles. A parabola (set "How steeply it starts" to 1) settles at a smaller value.`),
+        };
+      },
+    };
+  };
+  VIEWS.gapcopies = () => {
+    const COL = { polar: 0, aim: 4 };
+    return {
+      ctl: [
+        ctl.seg('m', L('模型', 'Model'), M.GAP_COPIES.map((x) => [x.id, x.name]), 'polar'),
+        ctl.seg('n', L('分子的份数 N', 'Number of copies, N'), M.GAP_N.map((n) => [String(n), String(n)]), '64'),
+      ],
+      draw(s) {
+        const w = M.GAP_COPIES.find((x) => x.id === s.m), i = M.GAP_N.indexOf(+s.n), g = w.g[i], left = (100 * g) / w.g[0], ax = { x: [0.85, 80], logx: true, xticks: M.GAP_N, xfmt: (v) => String(v), xl: L('份数 N（对数轴）', 'Number of copies N (log axis)') };
+        return {
+          plots: [
+            { ...ax, title: L('N 份相同分子的基本能隙（24 种分子的中位数）', 'Fundamental gap of N identical copies (medians over 24 molecules)'), h: 280, y: [0, 10], yl: 'G_{N} (eV)', hlines: [{ y: w.g[0], c: 5 }], texts: [{ x: 72, y: w.g[0] + 0.25, t: L('正确答案：不随 N 变', 'the right answer: no change with N'), anchor: 'end', c: 5 }],
+              series: M.GAP_COPIES.map((x) => ({ xs: M.GAP_N, ys: x.g, c: COL[x.id], w: x.id === s.m ? 2.6 : 1.4, label: x.name })), pts: [...M.GAP_COPIES.flatMap((x) => x.g.map((y, k) => ({ x: M.GAP_N[k], y, c: COL[x.id], r: x.id === s.m ? 4.5 : 3 }))), { x: +s.n, y: g, c: 1, r: 6.5 }] },
+            { ...ax, title: L(`${w.name}：拿走一个电子越来越便宜，放上一个越来越划算（只有两端是数据）`, `${w.name}: removing an electron gets cheaper, adding one more rewarding (only the ends are data)`), h: 230, y: [0, 12], yl: 'eV',
+              series: [{ xs: [1, 64], ys: w.I, c: 3, dash: true, label: L('电离能（拿走一个电子要付的）', 'Ionisation energy (paid to remove an electron)') }, { xs: [1, 64], ys: w.A, c: 2, dash: true, label: L('电子亲和能（放上一个电子得回的）', 'Electron affinity (gained by adding one)') }],
+              pts: [0, 1].flatMap((k) => [{ x: [1, 64][k], y: w.I[k], c: 3, r: 5, label: fix(w.I[k], 2) }, { x: [1, 64][k], y: w.A[k], c: 2, r: 5 }]), texts: [0, 1].map((k) => ({ x: [1, 64][k], y: w.A[k] - 1.15, t: fix(w.A[k], 2), c: 2 })) },
+          ],
+          out: [
+            [L(`模型给出的能隙，N = ${s.n}`, `Gap from the model, N = ${s.n}`), `${fix(g, 2)} eV`],
+            [L('正确答案（模型自己的单个分子）', 'The right answer (the model’s own single molecule)'), `${fix(w.g[0], 2)} eV`],
+            [L('剩下', 'What is left'), `${fix(left, 0)}%`],
+          ],
+          note: i === 0 ? L('只有一份时没有别的分子可以分摊，这就是模型自己给出的单个分子的能隙。', 'With one copy there is nobody to share with; this is the gap the model itself gives a single molecule.')
+            : i === 1 ? L(`只多了一份远在 50 Å 以外的同类，能隙就少了 ${fix(w.g[0] - g, 2)} eV。两份之间没有任何作用力能解释它，它来自电荷被平分。`, `One more copy, 50 Å away, and the gap is already ${fix(w.g[0] - g, 2)} eV smaller. No force between the two could explain it; it comes from the charge being shared.`)
+              : L('从两头合拢：带正电时电荷摊开，拿走电子显得便宜；带负电时也摊开，放上电子显得划算。精确的能量在整数电荷处有一个折角，能隙就是折角的大小；平滑的网络几乎没有这个折角。', 'The gap closes from both sides. A positive charge spreads out, so removing an electron looks cheap; a negative one spreads out too, so adding an electron looks rewarding. The exact energy has a kink at whole charges, and the gap is the size of that kink. A smooth network has almost none.'),
+        };
+      },
+    };
+  };
+  // ── FeMoco 变分纪录一条：换轨道、换次序的六轨道小链，和放在一把尺子上的已发表能量 ─────────────────────
+  VIEWS.orbchain = () => {
+    const EPS = 0.01, NEAR = [0, 1, 2, 3, 4, 5], FAR = [0, 2, 4, 1, 3, 5], sols = new Map(), states = new Map(), curves = new Map();
+    const sol = (U) => { if (!sols.has(U)) sols.set(U, M.ocSolve(U)); return sols.get(U); };
+    const state = (U, deg) => { const k = `${U}/${deg}`; if (!states.has(k)) { if (states.size > 60) states.clear(); states.set(k, M.ocState(sol(U), deg)); } return states.get(k); };
+    const curve = (U, deg, order) => { const k = `${U}/${deg}/${order.join('')}`; if (!curves.has(k)) { if (curves.size > 200) curves.clear(); curves.set(k, M.ocCurve(state(U, deg), order)); } return curves.get(k); };
+    const nameOf = (k, deg) => { const a = 2 * (k >> 1) + 1, b = a + 1; return deg === 0 ? L(`原子 ${k + 1}`, `atom ${k + 1}`) : deg === 45 ? (k % 2 ? L(`反键 ${a}–${b}`, `anti ${a}–${b}`) : L(`成键 ${a}–${b}`, `bond ${a}–${b}`)) : k % 2 ? `${b} − ${a}` : `${a} + ${b}`; };
+    // 上：每一列是链上的一个轨道，圆点的大小是它在各个原子上的系数；下：在两列之间切一刀，两边的纠缠熵。手机上换一张窄的，不用横着滚
+    const picture = (st, order, S) => {
+      const slim = innerWidth < 760, W = slim ? 400 : 720, x0 = slim ? 99 : 158, dx = slim ? 54 : 100, lx = slim ? 65 : 88, bw = slim ? 26 : 34, up = slim && st.deg === 45 ? 16 : 0;
+      const X = (i) => x0 + dx * i, Y = (a) => 52 + up + 23 * a, C = (b) => X(b) - dx / 2, base = 322 + up, H = 88 / Math.log(64), top = Math.max(...S), sg = (k) => { let q = 0; for (let a = 1; a < 6; a++) if (Math.abs(st.R[a][k]) > Math.abs(st.R[q][k]) + 1e-9) q = a; return Math.sign(st.R[q][k]); };
+      const head = (k, x) => { const t = nameOf(k, st.deg); return up ? t.split(' ').map((w, i) => `<text class="nw-dp-t" x="${x}" y="${20 + 17 * i}" text-anchor="middle">${esc(w)}</text>`).join('') : `<text class="nw-dp-t" x="${x}" y="24" text-anchor="middle">${esc(t)}</text>`; };
+      return `<svg class="nw-dpsvg" ${slim ? 'style="min-width:0" ' : ''}viewBox="0 0 ${W} ${base + 14}" role="img" aria-label="${esc(L(`六个轨道的次序，和每一刀的熵：${S.map((v) => fix(v, 2)).join('、')}`, `The order of the six orbitals and the entropy at each cut: ${S.map((v) => fix(v, 2)).join(', ')}`))}">
+        ${[0, 2, 4].map((a) => `<rect class="sp-band sp-c5" x="${lx + 8}" y="${Y(a) - 12}" width="${W - lx - 16}" height="47" rx="5" opacity=".1"/>`).join('')}
+        ${[0, 1, 2, 3, 4, 5].map((a) => `<text class="nw-dp-t is-dim" x="${lx}" y="${Y(a) + 4}" text-anchor="end">${esc(L(`原子 ${a + 1}`, `atom ${a + 1}`))}</text>`).join('')}
+        ${S.map((v, i) => `<line class="nw-cell" x1="${C(i + 1)}" x2="${C(i + 1)}" y1="${34 + up}" y2="${base}"/>`).join('')}
+        ${order.map((k, i) => `${head(k, X(i))}${[0, 1, 2, 3, 4, 5].map((a) => { const v = st.R[a][k] * sg(k); return Math.abs(v) < 1e-9 ? `<circle cx="${X(i)}" cy="${Y(a)}" r="1.6" class="sp-pt sp-c5"/>` : `<circle cx="${X(i)}" cy="${Y(a)}" r="${(10 * Math.abs(v)).toFixed(1)}" class="sp-pt sp-c${v > 0 ? 0 : 2}"/>`; }).join('')}<text class="nw-dp-t is-dim" x="${X(i)}" y="${Y(5) + 31}" text-anchor="middle">${fix(st.occ[k], 2)}</text>`).join('')}
+        <text class="nw-dp-t is-dim" x="${lx}" y="${Y(5) + 31}" text-anchor="end">${esc(L('电子数', 'electrons'))}</text>
+        <text class="nw-dp-t is-dim" x="${lx}" y="${base - 34}" text-anchor="end">${esc(L('这一刀', 'entropy'))}</text><text class="nw-dp-t is-dim" x="${lx}" y="${base - 16}" text-anchor="end">${esc(L('两边的熵', slim ? 'at cut' : 'at the cut'))}</text>
+        ${S.map((v, i) => { const h = Math.max(1, H * v), x = C(i + 1); return `<rect class="sp-bar sp-c${v > top - 1e-6 ? 1 : 0}" x="${x - bw / 2}" y="${(base - h).toFixed(1)}" width="${bw}" height="${h.toFixed(1)}" rx="2"/><text class="nw-dp-t" x="${x}" y="${(base - h - 6).toFixed(1)}" text-anchor="middle" style="paint-order:stroke;stroke:var(--paper);stroke-width:4px;stroke-linejoin:round">${fix(v, 2)}</text>`; }).join('')}
+        <line class="sp-zero" x1="${lx + 8}" x2="${W - 8}" y1="${base}" y2="${base}"/></svg>`;
+    };
+    const FLOOR = 1e-5, line = (c) => { let done = false; return c.map((v) => { if (done) return NaN; if (v < FLOOR) { done = true; return FLOOR; } return v; }); };
+    return {
+      ctl: [
+        ctl.seg('ord', L('轨道在链上的次序', 'Order of the orbitals along the chain'), [['far', L('伙伴分开', 'Partners apart')], ['near', L('伙伴相邻', 'Partners side by side')], ['best', L('让页面试遍 720 种', 'Let the page try all 720')]], 'far'),
+        ctl.range('deg', L('把每一对原子的两个轨道一起转多少', 'How far to rotate the two orbitals of each pair'), 0, 45, 1, 0, (v) => `${fix(v, 0)}°${v === 0 ? L(' 原子轨道', ' atomic') : v === 45 ? L(' 成键和反键', ' bonding and antibonding') : ''}`),
+        ctl.range('U', L('同一个原子上两个电子的排斥 U/t', 'Repulsion of two electrons on one atom, U/t'), 0, 12, 0.5, 2, (v) => fix(v, 1)),
+      ],
+      draw(s) {
+        const deg = Math.round(s.deg), st = state(s.U, deg), found = s.ord === 'best' ? M.ocSearch(st) : null, order = found ? found.order : s.ord === 'near' ? NEAR : FAR;
+        const S = M.ocEntropies(st, order), top = Math.max(...S), c = curve(s.U, deg, order), cf = curve(s.U, 0, FAR), cn = curve(s.U, 0, NEAR), D = M.ocNeed(c, EPS), Df = M.ocNeed(cf, EPS), work = (D / Df) ** 3, xs = c.map((_, i) => i + 1), one = Math.max(...st.c.map((x) => x * x));
+        const same = order.join('') === '012345', Dn = found && !same ? M.ocNeed(curve(s.U, deg, NEAR), EPS) : 0;
+        return {
+          plots: [
+            { html: `<p class="sp-plot-t">${esc(L('从左到右是链上的六个轨道；圆点是它们落在哪些原子上（两种颜色是正和负）', 'The six orbitals of the chain from left to right; the dots show which atoms they sit on (the two colours are plus and minus)'))}</p>${picture(st, order, S)}` },
+            { title: L('矩阵只许有 D 那么大时，能量比精确值高多少（永远不会低）', 'How far the energy lies above the exact one when the matrices may be no larger than D (it is never below)'), h: 280, x: [1, 72], logx: true, xticks: [1, 2, 4, 8, 16, 32, 64], xfmt: (v) => String(v), y: [FLOOR, 20], logy: true, xl: L('键维 D（对数轴；64 就是一点不删）', 'Bond dimension D (log axis; at 64 nothing is discarded)'), yl: L('高出多少（t）', 'Excess energy (t)'),
+              hlines: [{ y: EPS, c: 5 }], vlines: [{ x: D, c: 1, label: `D = ${D}` }],
+              series: [{ xs, ys: line(cf), c: 3, w: 1.6, dash: true, label: L('原子轨道，伙伴分开', 'Atomic orbitals, partners apart') }, { xs, ys: line(cn), c: 2, w: 1.6, dash: true, label: L('原子轨道，伙伴相邻', 'Atomic orbitals, side by side') }, { xs, ys: line(c), c: 1, w: 2.8, label: L('现在这一种', 'The present choice') }], pts: [{ x: D, y: Math.max(FLOOR, c[D - 1]), c: 1, r: 5 }] },
+          ],
+          out: [
+            [L('精确能量（怎么换轨道都不变）', 'Exact energy (the same in any orbitals)'), `${fix(st.sol.e, 4)} t`],
+            [L('最大的一刀熵', 'Largest entropy at a cut'), fix(top, 2)],
+            [L('误差不超过 0.01 t，要的键维 D', 'Bond dimension D needed for an error of at most 0.01 t'), `${D}${D === 64 ? L('（一点不能删）', ' (nothing can be dropped)') : ''}`],
+            [L('运算量（按 D³ 算），和红色虚线那种选法比', 'Work (taken as D³) compared with the red dashed choice'), work > 0.995 && work < 1.005 ? L('一样', 'the same') : work < 1 ? pc(work, work < 0.0095 ? 2 : work < 0.095 ? 1 : 0) : `${fix(work, 1)} ×`],
+            [L('最常见的一种电子排法占', 'Share of the commonest arrangement of electrons'), pc(one, 0)],
+          ],
+          note: found ? L(`页面算了 31 种切法的熵，再把 720 种次序逐个打分，挑出“最大的一刀熵”最小的：${order.map((k) => nameOf(k, deg)).join('，')}。${same ? '挑出来的就是伙伴相邻。' : `它要 D = ${D}，伙伴相邻要 ${Dn}。`}打分不用重新解方程，论文里智能体的办法也是这个思路，只是分数由耦合簇的振幅算。分数只是替身：熵最小的次序，要的 D 不一定最小。`, `The page computes the entropy of the 31 possible cuts, scores all 720 orders with them and takes the one whose largest entropy is smallest: ${order.map((k) => nameOf(k, deg)).join(', ')}. ${same ? 'That turns out to be partners side by side. ' : `It needs D = ${D}, partners side by side ${Dn}. `}Scoring needs no new solution of the equations. The agents’ method in the paper follows the same idea, with a score made from coupled-cluster amplitudes. A score is only a stand-in: the order with the least entropy does not always need the smallest D.`)
+            : s.U >= 7 && deg > 0 ? L('排斥很强时，两个电子宁可各守一个原子，转到成键轨道也变不成“两个电子坐一个轨道”：看“最常见的一种排法”占多少。论文在一个两铁的小片段上也碰到这种情况：Hartree–Fock 的排法只占 0.20，新办法反而不如原来的轨道。', 'When the repulsion is strong the two electrons prefer to keep one atom each, and rotating to bonding orbitals no longer gives "two electrons in one orbital": see the share of the commonest arrangement. The paper met this in a small fragment with two irons, where the Hartree–Fock arrangement had a weight of only 0.20 and the new method did worse than the original orbitals.')
+              : s.ord === 'near' ? L('伙伴挨着，一刀最多切断一对，两边要记的就少。这时再转角度，只有对内的三刀跟着变，对与对之间的两刀一点不动，因为转动只发生在一对里面。所以熵降了，要的 D 却差不多。', 'With partners side by side a cut severs one pair at most, so there is little to remember. Rotating now changes only the three cuts inside pairs. The two cuts between pairs do not move at all, because the rotation happens within a pair. The entropy falls, yet the D needed stays about the same.')
+                : deg === 0 ? L('中间那一刀把三对伙伴全切开了，两边要互相记住的最多，D 几乎省不下来。现在往右拖角度，或者把次序换成“伙伴相邻”：能量一点不变，要的 D 却掉下来。', 'The middle cut separates all three pairs at once, so the two sides have the most to remember about each other and hardly any D can be saved. Now drag the angle to the right, or put partners side by side: the energy does not change at all, but the D needed drops.')
+                  : L('伙伴还是分开的，但轨道转过以后，电子多半坐进成键的那一个（看“电子数”），反键的那个快空了，两边要互相记住的就少了。转到底是 45°。', 'The partners are still apart, but after the rotation the electrons sit mostly in the bonding orbital (see "electrons") and the antibonding one is nearly empty, so the two sides have less to remember. The rotation ends at 45°.'),
+        };
+      },
+    };
+  };
+  VIEWS.femoscale = () => {
+    const fits = { 235: M.fvFits('235'), 237: M.fvFits('237') }, KC = 1000 / M.FV_KCAL, Ds = lin(Math.log10(600), 6, 140).map((e) => 10 ** e), int = (v) => Math.round(v).toLocaleString('en-US');
+    const NAME = { agents: L('智能体停手时', 'Agents’ last state'), old: L('原来的轨道', 'Earlier orbitals'), v1: L('11 月先公布的', 'Nov release'), rc: L('新轨道', 'New orbitals'), best: L('10 月论文的取值', 'October paper, final value'), ext: L('10 月论文的外推', 'October extrapolation'), fit: L('新轨道的外推', 'New extrapolation'), cc: L('10 月论文的耦合簇', 'October coupled cluster') };
+    // 一行一个能量：实心是上界，空心是估计；往左是更低。名字写在点的旁边（上界在左边写，估计在右边写），手机上换一张窄的，不用横着滚
+    const ruler = (k, unit, iso) => {
+      const slim = innerWidth < 760, rows = [...M.FV_MARKS].sort((a, b) => b.e - a.e), W = slim ? 400 : 720, l = 18, r = 18, h = 25, top = 56, y1 = top + rows.length * h, H = y1 + 44, lo = -16.6 * k, hi = 7.4 * k, px = (W - l - r) / (hi - lo), sx = (v) => l + px * (v - lo), d = k === 1 ? 1 : 2;
+      const at = (iso) => M.FV_MARKS.find((m) => m.id === 'rc' && m.iso === iso).e, gap = 1000 * k * (at('237') - at('235'));
+      const bar = (y, w, t) => `<path class="sp-vl sp-c5" d="M${l} ${y - 4}V${y + 4}M${l} ${y}H${(l + w).toFixed(1)}M${(l + w).toFixed(1)} ${y - 4}V${y + 4}"/><text class="sp-lbl" x="${(l + w + 7).toFixed(1)}" y="${y + 4}">${esc(t)}</text>`;
+      return `<svg class="sp-plot" ${slim ? 'style="min-width:0" ' : ''}viewBox="0 0 ${W} ${H}" role="img" aria-label="${esc(L('已发表的能量，从高到低', 'The published energies from high to low'))}">
+        ${bar(16, KC * k * px, k === 1 ? '1 kcal/mol' : `1 kcal/mol = ${fix(KC, 2)} mHa`)}${bar(36, gap * px, L(`两种自旋排法在 D = 9,000 的差：${fix(gap, k === 1 ? 3 : 2)} ${unit}`, `the two spin arrangements at D = 9,000: ${fix(gap, k === 1 ? 3 : 2)} ${unit}`))}
+        ${K.ticks(lo, hi, slim ? 4 : 6).map((v) => `<line class="sp-grid" x1="${sx(v).toFixed(1)}" x2="${sx(v).toFixed(1)}" y1="${top}" y2="${y1}"/><text class="sp-tick" x="${sx(v).toFixed(1)}" y="${y1 + 15}" text-anchor="middle">${esc(num(v, 1))}</text>`).join('')}
+        <line class="sp-vl sp-c5" stroke-dasharray="5 4" x1="${sx(0).toFixed(1)}" x2="${sx(0).toFixed(1)}" y1="${top}" y2="${y1}"/>
+        ${rows.map((m, i) => { const y = top + i * h + h / 2, v = k * M.fvRel(m.e), x = sx(v), hot = m.id === 'rc' && m.iso === '235', c = hot ? 1 : !m.bound ? 4 : m.id === 'old' ? 2 : 0, w = 1000 * k * (m.pm || 0) * px, val = `<tspan class="nw-st-v">${esc((v > 0.005 ? '+' : '') + fix(v, d))}</tspan>`, sep = slim ? ' ' : ' · ', gapc = slim ? '&#160;' : '&#160;&#160;&#160;', name = esc([NAME[m.id], m.iso && (m.iso === '235' ? 'BS7' : 'BS8'), m.D && `D ${int(m.D)}`].filter(Boolean).join(sep));
+        return `<g class="nw-st sp-c${c}${hot ? ' is-hot' : ''}">${w ? `<line class="nw-st-s" x1="${(x - w).toFixed(1)}" x2="${(x + w).toFixed(1)}" y1="${y}" y2="${y}"/>` : ''}<circle class="sp-pt${m.bound ? '' : ' is-open'}" cx="${x.toFixed(1)}" cy="${y}" r="${hot ? 6.5 : 5}"/><text class="nw-st-l" x="${(m.bound ? x - 12 : x + w + 12).toFixed(1)}" y="${y + 4}" text-anchor="${m.bound ? 'end' : 'start'}"${m.iso && m.iso !== iso ? ' fill-opacity=".72"' : ''} style="paint-order:stroke;stroke:var(--paper);stroke-width:4px;stroke-linejoin:round${slim ? ';font-size:12.5px' : ''}">${m.bound ? `${name}${gapc}${val}` : `${val}${gapc}${name}`}</text></g>`; }).join('')}
+        <text class="sp-axis" x="${W / 2}" y="${H - 8}" text-anchor="middle">${esc(L(`比原纪录高多少（${unit}）；往左更低`, `Energy above the old record (${unit}); lower is to the left`))}</text></svg>`;
+    };
+    const dot = (c, t, open) => `<li><i class="sp-key sp-c${c} is-dot"${open ? ' style="background:none;border:2px solid var(--c)"' : ''}></i>${rich(t)}</li>`;
+    return {
+      ctl: [
+        ctl.seg('iso', L('从哪一种自旋排法出发（数字是朝下的三个铁）', 'Starting spin arrangement (the digits are the three irons pointing down)'), [['235', L('BS7-235（新纪录）', 'BS7-235 (new record)')], ['237', L('BS8-237（原纪录）', 'BS8-237 (old record)')]], '235'),
+        ctl.seg('unit', L('单位', 'Unit'), [['mHa', L('毫哈特里', 'millihartree')], ['kcal', 'kcal/mol']], 'mHa'),
+        ctl.log('D', L('键维 D', 'Bond dimension D'), 2800, 1e6, 9000, (v) => int(+v.toPrecision(2))),
+      ],
+      draw(s) {
+        const k = s.unit === 'kcal' ? M.FV_KCAL / 1000 : 1, unit = s.unit === 'kcal' ? 'kcal/mol' : L('毫哈特里', 'mHa'), F = M.FV[s.iso], f = fits[s.iso], D = +s.D.toPrecision(2), rel = (e) => k * M.fvRel(e), d = s.unit === 'kcal' ? 2 : 1;
+        const need = M.fvReach(f.rc, KC), needOld = M.fvReach(f.old, KC), e = M.fvAt(f.rc, D), left = 1000 * k * (e - f.rc.e0), leftOld = 1000 * k * (M.fvAt(f.old, D) - f.old.e0), eq = M.fvWhen(F.old, M.fvOn(F.rc, D)), work = (D / 9000) ** 3, two = (v) => int(+v.toPrecision(2));
+        const inside = D >= F.rc.D[0] && D <= 9000, past = Ds.filter((x) => x >= 9000), pastOld = Ds.filter((x) => x >= 18000);
+        return {
+          plots: [
+            { html: `<p class="sp-plot-t">${esc(L('一把尺子上的十二个能量：实心是上界，背后有波函数；空心是估计，可能偏高也可能偏低', 'Twelve energies on one ruler: filled dots are upper bounds with a wavefunction behind them, open dots are estimates that may err either way'))}</p>${ruler(k, unit, s.iso)}<ul class="sp-legend">${dot(1, L('新纪录', 'New record'))}${dot(0, L('新轨道的其他上界', 'Other bounds in the new orbitals'))}${dot(2, L('原来轨道的上界', 'Bounds in the earlier orbitals'))}${dot(4, L('估计', 'Estimates'), true)}</ul>` },
+            { title: L(`${F.name}：矩阵加大，上界一点点往下走（线是论文的数，虚线是按论文的公式外推）`, `${F.name}: as the matrices grow the bound creeps down (lines: the papers’ numbers; dashes: their formula extrapolated)`), h: 320, x: [500, 1e6], logx: true, xticks: [1e3, 1e4, 1e5, 1e6], xfmt: K.pow10, y: [-18 * k, (s.iso === '235' ? 19 : 33) * k], xl: L('键维 D（对数轴）', 'Bond dimension D (log axis)'), yl: L(`比原纪录高多少（${unit}）`, `Above the old record (${unit})`),
+              hlines: [{ y: rel(f.rc.e0), c: 4 }, { y: 0, c: 5 }],
+              series: [{ xs: F.old.D, ys: F.old.E.map(rel), c: 2, w: 2.4, label: L('原来的轨道', 'Earlier orbitals') }, { xs: pastOld, ys: pastOld.map((x) => rel(M.fvAt(f.old, x))), c: 2, w: 1.4, dash: true }, { xs: F.rc.D, ys: F.rc.E.map(rel), c: 0, w: 2.4, label: L('新轨道', 'New orbitals') }, { xs: past, ys: past.map((x) => rel(M.fvAt(f.rc, x))), c: 0, w: 1.4, dash: true }],
+              pts: [...F.old.D.map((x, i) => ({ x, y: rel(F.old.E[i]), c: 2, r: 2.6 })), ...F.rc.D.map((x, i) => ({ x, y: rel(F.rc.E[i]), c: 0, r: 3.6 })), ...(Number.isFinite(eq) ? [{ x: eq, y: rel(M.fvOn(F.rc, D)), c: 1, r: 4.5, open: true }] : []), { x: D, y: inside ? rel(M.fvOn(F.rc, D)) : rel(e), c: 1, r: 6, open: !inside }],
+              extra: (sx, sy) => (Number.isFinite(eq) ? `<line class="sp-vl sp-c1" stroke-width="2" x1="${(sx(D) + 7).toFixed(1)}" x2="${(sx(eq) - 6).toFixed(1)}" y1="${sy(rel(M.fvOn(F.rc, D))).toFixed(1)}" y2="${sy(rel(M.fvOn(F.rc, D))).toFixed(1)}"/>` : ''),
+              texts: [{ x: 560, y: 0.9 * k, t: L('原纪录', 'old record'), anchor: 'start' }, { x: 560, y: rel(f.rc.e0) + 0.9 * k, t: L('新轨道外推的极限（估计）', 'limit extrapolated from the new orbitals (an estimate)'), anchor: 'start', c: 4 }],
+              legend: [{ c: 2, dash: true, t: L('外推（估计，不是上界）', 'Extrapolated (an estimate, not a bound)') }] },
+          ],
+          out: [
+            [L('这个 D 离自己的极限还有', 'Left to the limit at this D'), D < 5000 ? L(`新轨道 ${fix(left, d)} ${unit}`, `new orbitals ${fix(left, d)} ${unit}`) : L(`新轨道 ${fix(left, d)}，原来的 ${fix(leftOld, d)} ${unit}`, `new orbitals ${fix(left, d)}, earlier ones ${fix(leftOld, d)} ${unit}`)],
+            [L('同样的能量，原来的轨道要的 D', 'D the earlier orbitals need for the same energy'), Number.isFinite(eq) ? `${int(+eq.toPrecision(3))}（${fix(eq / D, 1)} ×）`.replace('（', L('（', ' (')).replace('）', L('）', ')')) : inside ? L('算到 18,000 也没有这么低', 'not reached even at 18,000') : L('只有外推，不比', 'extrapolation only, not compared')],
+            [L('离极限 1 kcal/mol 以内，D 要到（外推）', 'D to come within 1 kcal/mol of the limit (extrapolated)'), L(`新轨道约 ${two(need)}，原来的约 ${two(needOld)}`, `new orbitals about ${two(need)}, earlier ones about ${two(needOld)}`)],
+            [L('一遍的运算量（按 D³ 算），是 D = 9,000 的', 'Work per pass (taken as D³) relative to D = 9,000'), `${work < 10 ? fix(work, 2) : int(+work.toPrecision(2))} ×`],
+          ],
+          note: D > 9000 ? L(`虚线这一段还没有发表过算出来的能量。它说明上界为什么难再往下推：离极限越近，每降一点，要的矩阵就大得多，而运算量跟着 D 的三次方长。外推出来的数没有保证，换一个或加一个输入点，两种排法的极限会挪 ${fix(0.55 * k, 2)} 和 ${fix(1.7 * k, 2)} ${unit}。`, `No computed energy has been published for the dashed part. It shows why the bound is hard to push further: the closer to the limit, the more the matrices must grow for each small gain, and the work grows as the cube of D. The extrapolated numbers carry no guarantee; changing or adding one input point moves the two limits by ${fix(0.55 * k, 2)} and ${fix(1.7 * k, 2)} ${unit}.`)
+            : L(`尺子的左端还远远没有到头。我们见到的下界来自另一种方法，在原纪录下面 ${fix(-k * M.fvRel(M.FV_FLOOR), 0)} ${unit}，按这张图的比例要再往左画二十多张图宽。真正的能量就在下界和最低的实心点之间。`, `The ruler does not end at its left edge. The lower bound we know of comes from a different method and lies ${fix(-k * M.fvRel(M.FV_FLOOR), 0)} ${unit} below the old record, more than twenty chart widths further left at this scale. The true energy is somewhere between that and the lowest filled dot.`),
+        };
+      },
+    };
+  };
+  // ── 学出来的电子密度一条。演示 1：一根 X–H 键，拿一个形状去拟合 ──────────────────────────────
+  VIEWS.xhball = () => {
+    const mA = (v) => `${v > 0.5 ? '+' : ''}${fix(v, 0)} mÅ`, way = (v) => (v < 0 ? L('（往键里）', '(into the bond)') : L('（往外）', '(outwards)')), ws = lin(0.3, 0.7, 41), LEV = [0.05, 0.1, 0.15, 0.2, 0.25, 0.3], curve = (sh, o) => ws.map((w) => -1000 * M.xhFit(w, sh, o));
+    const CUR = { snug: curve('snug'), avg: curve('avg'), e: curve('snug', { probe: 'e' }) }, zs = lin(-1.2, 2.4, 91), half = lin(0, 1.04, 27), xs = [...half.slice(1).reverse().map((v) => -v), ...half], full = (V) => [...V.slice(1).reverse(), ...V];
+    const PX = 195, X = (z) => 257 + PX * z, Y = (x) => 212 - PX * x, path = (Ls) => Ls.map((L1) => `M${L1.map(([z, x]) => `${X(z).toFixed(1)} ${Y(x).toFixed(1)}`).join('L')}Z`).join('');
+    const picture = (w, sh, shift) => {
+      const R = full(M.xhResidual(w, sh, shift, zs, half)), neg = R.map((r) => r.map((v) => -v)), grid = (f) => full(half.map((x) => zs.map((z) => f(z, x)))), hx = X(M.XH.d), fx = X(M.XH.d - shift), mm = Math.round(1000 * shift);
+      const blob = (V, c, dash) => LEV.map((l) => { const d = path(M.isoLoops(V, zs, xs, l)); return d && `<path class="sp-fill sp-c${c}" fill-rule="evenodd" d="${d}"/><path class="sp-line sp-c${c}" stroke-width="1" ${dash ? 'stroke-dasharray="4 3"' : ''} d="${d}"/>`; }).join('');
+      return `<svg class="nw-xhsvg" viewBox="0 0 720 440" preserveAspectRatio="xMidYMid slice" role="img" aria-label="${esc(L('一根 X–H 键：电子的分布、模型的形状和拟合剩下的电子', 'An X–H bond: its electrons, the shape of the model and the electrons left over by the fit'))}">
+        ${blob(R, 0)}${blob(neg, 3, true)}
+        <path class="sp-line sp-c5" stroke-width="2" d="${path(M.isoLoops(grid((z, x) => M.xhRho(z, x, w)), zs, xs, 0.3))}"/><path class="sp-line sp-c1" stroke-width="2.2" stroke-dasharray="7 4" d="${path(M.isoLoops(grid((z, x) => M.xhModelRho(z, x, w, sh, shift)), zs, xs, 0.3))}"/>
+        <line class="sp-vl sp-c5" x1="${X(0).toFixed(1)}" x2="${hx.toFixed(1)}" y1="212" y2="212"/><circle cx="${X(0).toFixed(1)}" cy="212" r="9" fill="var(--ink-2)"/><text x="${(X(0) - 16).toFixed(1)}" y="217" text-anchor="end">X</text>
+        <line class="sp-vl sp-c5" x1="${hx.toFixed(1)}" x2="${hx.toFixed(1)}" y1="212" y2="408"/><line class="sp-vl sp-c1" x1="${fx.toFixed(1)}" x2="${fx.toFixed(1)}" y1="212" y2="408"/>
+        <circle cx="${hx.toFixed(1)}" cy="212" r="4.5" fill="var(--ink)"/><circle class="sp-pt sp-c1" cx="${fx.toFixed(1)}" cy="212" r="4.5"/>
+        <text x="${(Math.max(hx, fx) + 8).toFixed(1)}" y="404">${esc(shift >= 0 ? L('真正的氢核', 'the real proton') : L('拟合出来的氢', 'the fitted hydrogen'))}</text><text x="${(Math.min(hx, fx) - 8).toFixed(1)}" y="404" text-anchor="end">${esc(shift >= 0 ? L('拟合出来的氢', 'the fitted hydrogen') : L('真正的氢核', 'the real proton'))}</text>
+        <text x="${((hx + fx) / 2).toFixed(1)}" y="428" text-anchor="middle" font-weight="700">${mm === 0 ? esc(L('重合', 'they coincide')) : `${mm < 0 ? -mm : mm} mÅ`}</text></svg>
+        <ul class="sp-legend"><li><i class="sp-key sp-c5"></i>${esc(L('真实的电子（0.3 e/Å³ 的轮廓）', 'Real electrons (outline at 0.3 e/Å³)'))}</li><li><i class="sp-key sp-c1 is-dash"></i>${esc(L('模型的电子（同一轮廓）', 'Electrons of the model (same outline)'))}</li><li><i class="sp-key sp-c0"></i>${esc(L('模型漏掉的电子', 'Electrons the model misses'))}</li><li><i class="sp-key sp-c3 is-dash"></i>${esc(L('模型多放的电子', 'Extra electrons in the model'))}</li></ul>`;
+    };
+    return {
+      ctl: [
+        ctl.seg('sh', L('拿什么形状去拟合氢', 'Shape used for the hydrogen'), [['snug', L('一个球（通行的做法）', 'A sphere (usual practice)')], ['avg', L('一根平均的键（像查表）', 'An average bond (like a look-up table)')], ['own', L('这根键自己的形状（像逐个计算）', 'This bond’s own shape (like computing it)')]], 'snug'),
+        ctl.range('w', L('成键电子对偏向哪边（X : H）', 'Which way the bonding pair leans (X : H)'), 0.3, 0.7, 0.01, 0.55, (v) => `${fix(100 * v, 0)} : ${fix(100 * (1 - v), 0)}`),
+      ],
+      draw(s) {
+        const x = M.xhFit(s.w, s.sh), dev = -1000 * x, e = -1000 * M.xhFit(s.w, 'snug', { probe: 'e' }), P = M.XH_RMS, px = 100 * s.w, W = ws.map((w) => 100 * w), qH = M.xhCharge(s.w);
+        return {
+          plots: [
+            { html: `<p class="sp-plot-t">${rich(L('过键的切面：拟合以后剩下什么（线从 0.05 画到 0.3 e/Å³，每条差 0.05）', 'A slice through the bond: what the fit leaves over (lines from 0.05 to 0.3 e/Å³ in steps of 0.05)'))}</p>${picture(s.w, s.sh, Math.abs(x) < 2e-6 ? 0 : x)}` },
+            { title: L('拟合出来的 X–H 键长差多少（负：太短；灰色虚线：论文里的均方根偏差）', 'Error of the fitted X–H length (negative: too short; grey dashes: root-mean-square errors in the paper)'), h: 320, x: [29, 71], xticks: [30, 35, 40, 45, 50, 55, 60, 65, 70], y: [-155, 65], xl: L('成键电子对放在 X 一边的份额（%）', 'Share of the bonding pair on the X side (%)'), yl: L('键长误差（mÅ）', 'Error in length (mÅ)'), zero: true,
+              hlines: [P.iam, P.matts, P.ml].map((v) => ({ y: -v, c: 5 })),
+              texts: [{ x: 29.6, y: -P.iam + 4, t: L(`论文，球：${P.iam}`, `Paper, spheres: ${P.iam}`), anchor: 'start' }, { x: 70.4, y: -P.ml + 4, t: L(`论文，学出来的密度：${P.ml}`, `Paper, learned density: ${P.ml}`), anchor: 'end' }, { x: 29.6, y: -P.matts - 13, t: L(`论文，查表：${P.matts}`, `Paper, look-up table: ${P.matts}`), anchor: 'start' }],
+              series: [{ xs: W, ys: CUR.snug, c: 1, w: 2.6, label: L('X 射线，用球', 'X-rays, sphere') }, { xs: W, ys: CUR.avg, c: 2, w: 2, label: L('X 射线，用平均键的形状', 'X-rays, average-bond shape') }, { xs: W, ys: W.map(() => 0), c: 0, w: 2, label: L('X 射线，用这根键自己的形状', 'X-rays, the bond’s own shape') }, { xs: W, ys: CUR.e, c: 4, w: 2, dash: true, label: L('电子束，用球', 'Electrons, sphere') }],
+              pts: [{ x: px, y: dev, c: { snug: 1, avg: 2, own: 0 }[s.sh], r: 6 }] },
+          ],
+          out: [
+            [L('拟合出来的 X–H（真实是 1.090 Å）', 'Fitted X–H (the real one is 1.090 Å)'), `${fix(M.XH.d - x, 3)} Å`],
+            [L('差', 'Error'), Math.abs(dev) < 0.5 ? '0 mÅ' : `${mA(dev)} ${way(dev)}`],
+            [L('氢上的净电荷（Mulliken）', 'Net charge on hydrogen (Mulliken)'), `${qH > 0.005 ? '+' : ''}${fix(Math.abs(qH) < 0.005 ? 0 : qH, 2)} e`],
+            [L('同一个球，改用电子束', 'The same sphere, seen by electrons'), `${mA(e)} ${way(e)}`],
+          ],
+          note: s.sh === 'own' ? L('形状给对了，拟合就把氢核找回来，什么也不剩。这里是我们直接把答案给了它；真实的密度来自计算或神经网络，总有一点误差，数据也有噪声，不会这么干净。论文里还剩 24 mÅ。', 'Give the fit the right shape and it finds the proton, with nothing left over. Here we simply handed it the answer. A real density comes from a calculation or a network with some error of its own, and data are noisy, so it never comes out this clean. In the paper 24 mÅ remain.')
+            : s.sh === 'avg' ? L('平均的键已经不圆了，所以这根键和它差不多时，误差比球小得多。离平均越远，错得越多，还可能错到另一边去。查表的长处和短处都在这里。', 'An average bond is already lopsided, so for a bond that resembles it the error is much smaller than with a sphere. The further this bond is from the average, the larger the error, and it can go the other way. That is both the strength and the weakness of a look-up table.')
+              : s.w < 0.455 ? L('电子对偏向氢：氢的身边不止一个电子，只有一个电子的球装不下（实线），X 那边又放多了（虚线）。键里的电子照样把球往里拉，只是拉得轻一些。', 'The pair leans towards hydrogen, which now has more than the one electron the sphere can hold (solid lines), while the model puts too many on X (dashed lines). The electrons in the bond still pull the sphere inwards, only less.')
+                : s.w > 0.605 ? L('电子对明显偏向 X：氢这边剩下不到一个电子，而且多半在键里，于是装着一整个电子的球被拉得更远。氢的周围放多了（虚线），靠 X 的一边放少了（实线）。', 'The pair leans strongly towards X. Less than one electron is left on hydrogen, most of it in the bond, so a sphere that holds a whole electron is pulled further. The model has too many electrons around hydrogen (dashed lines) and too few on the side of X (solid lines).')
+                  : L('球盖不住键里的电子，只好整个往里挪。挪完以后，键的中间还是缺一块（实线），两个原子的中心又放多了（虚线）。电子对越偏向 X，氢这边剩下的越少，球就被拉得越远。', 'The sphere cannot cover the electrons in the bond, so the whole of it slides inwards. Even then some are missing in the middle of the bond (solid lines) and there are too many at the centres of the two atoms (dashed lines). The more the pair leans towards X, the less is left around hydrogen and the further the sphere is pulled.'),
+        };
+      },
+    };
+  };
+  // 演示 2：同一个原子，X 射线散射因子和电子散射因子，加一点净电荷
+  VIEWS.mottbethe = () => {
+    const ss = lin(0.06, 0.8, 149), val = (v) => fix(v, Math.abs(v) < 0.1 ? 3 : 2), sgn = (v, d) => `${v > 0 ? '+' : ''}${fix(v, d)}`, pct = (a, b) => { const p = 100 * (b / a - 1); return Math.abs(p) < 0.05 ? '0%' : `${sgn(p, Math.abs(p) < 10 ? 1 : 0)}%`; };
+    return {
+      ctl: [
+        ctl.seg('el', L('哪一个原子', 'Atom'), [['H', 'H'], ['C', 'C'], ['N', 'N'], ['O', 'O']], 'N'),
+        ctl.range('q', L('净电荷（正：少了电子）', 'Net charge (positive: electrons missing)'), -0.5, 0.5, 0.05, 0.3, (v) => (Math.abs(v) < 1e-9 ? '0' : `${sgn(v, 2)} e`)),
+        ctl.range('s', L('看哪个角度，sinθ/λ（Å⁻¹）', 'Angle to read, sinθ/λ (Å⁻¹)'), 0.06, 0.8, 0.01, 0.1, (v) => fix(v, 2)),
+      ],
+      draw(s) {
+        const q = Math.abs(s.q) < 1e-9 ? 0 : s.q, Z = M.MB_ATOM[s.el].Z, x0 = M.mbX(s.el, s.s), x1 = M.mbX(s.el, s.s, q), e0 = M.mbE(s.el, s.s), e1 = M.mbE(s.el, s.s, q), v = { x: s.s, c: 5 }, name = q ? L(`净电荷 ${sgn(q, 2)} e`, `net charge ${sgn(q, 2)} e`) : '';
+        const two = (f) => [{ xs: ss, ys: ss.map((t) => f(s.el, t)), c: 0, w: 2.4, label: L('中性', 'neutral') }, ...(q ? [{ xs: ss, ys: ss.map((t) => f(s.el, t, q)), c: 1, w: 2.4, dash: true, label: name }] : [])], ys = two(M.mbE).flatMap((t) => t.ys), lo = Math.min(0, ...ys), hi = Math.max(...ys);
+        return {
+          plots: [
+            { title: L(`X 射线看 ${s.el}：散射因子 f，也就是电子数`, `${s.el} as X-rays see it: the scattering factor f, a count of electrons`), h: 230, x: [0.05, 0.82], y: [-0.03 * Z, (Z + Math.max(0, -q)) * 1.08], xl: 'sinθ/λ (Å⁻¹)', yl: 'f', vlines: [v], bands: [{ x0: 0.05, x1: 0.3, c: 1, op: 0.08 }], series: two(M.mbX), pts: [{ x: s.s, y: x0, c: 0, r: 5 }, ...(q ? [{ x: s.s, y: x1, c: 1, r: 5 }] : [])] },
+            { title: L(`电子束看 ${s.el}：散射因子 f^{e}，核电荷减去电子，再除以 s²`, `${s.el} as electrons see it: f^{e}, nuclear charge minus electrons, divided by s²`), h: 270, x: [0.05, 0.82], y: [lo < 0 ? lo * 1.12 : -0.04 * hi, hi * 1.1], xl: 'sinθ/λ (Å⁻¹)', yl: 'fᵉ (Å)', vlines: [v], bands: [{ x0: 0.05, x1: 0.3, c: 1, op: 0.08 }], series: two(M.mbE), pts: [{ x: s.s, y: e0, c: 0, r: 5 }, ...(q ? [{ x: s.s, y: e1, c: 1, r: 5 }] : [])] },
+          ],
+          out: [
+            [q ? L('X 射线：中性 → 带电', 'X-rays: neutral → charged') : L('X 射线（中性）', 'X-rays (neutral)'), q ? `${val(x0)} → ${val(x1)} (${pct(x0, x1)})` : val(x0)],
+            [q ? L('电子束：中性 → 带电', 'Electrons: neutral → charged') : L('电子束（中性）', 'Electrons (neutral)'), q ? `${val(e0)} → ${val(e1)} Å (${e1 < 0 ? L('变成负的', 'now negative') : pct(e0, e1)})` : `${val(e0)} Å`],
+            [L('这个角度上，核电荷减去电子还剩', 'Nuclear charge minus electrons at this angle'), `${Z} − ${val(x1)} = ${val(Z - x1)}`],
+            [L('中性的氢和碳之比：X 射线 / 电子束', 'Neutral H over neutral C: X-rays / electrons'), `${fix((100 * M.mbX('H', s.s)) / M.mbX('C', s.s), 0)}% / ${fix((100 * M.mbE('H', s.s)) / M.mbE('C', s.s), 0)}%`],
+          ],
+          note: s.s > 0.45 ? L('到了大角度，外层电子已经不怎么散射。电子束看见的主要是原子核，净电荷几乎不留痕迹。X 射线只剩内层电子的信号；氢没有内层电子，几乎看不见了，在电子束里却还有碳的五分之一。', 'At wide angles the outer electrons hardly scatter any more. What an electron beam sees here is mainly the nucleus, and a net charge leaves almost no trace. X-rays are left with the signal of the inner electrons. Hydrogen has none and all but vanishes, while for electrons it still counts for a fifth of a carbon.')
+            : q < 0 && e1 < 0 ? L('多出来的电子盖过了原子核剩下的那一点，散射因子变成负的：在很小的角度上，带负电的原子对电子束的散射，方向正好反过来。', 'The extra electrons outweigh what is left of the nucleus and the factor turns negative: at very small angles a negatively charged atom scatters electrons with the opposite sign.')
+              : L('在小角度上，电子云几乎把原子核全部挡住，电子束只看见两个大数之间的那一点差。少掉零点几个电子，X 射线的信号只差百分之几，这点差却能变掉一大截。浅金色的一段是 0.3 Å⁻¹ 以下，论文说净电荷在这里起主导作用。', 'At small angles the electron cloud hides the nucleus almost completely, and the electron beam sees only the small difference between two large numbers. Remove a few tenths of an electron and the X-ray signal changes by a few per cent, but that difference changes a lot. The pale gold stretch lies below 0.3 Å⁻¹, where the paper says net charges dominate.'),
+        };
+      },
+    };
+  };
+  VIEWS.cavityfp = () => {
+    const DENS = [[0, L('空腔', 'Empty')], [1.4, '1.4'], [4.2, '4.2'], [8, '8.0'], [14, '14']], SEEN = { 8: 554, 14: 637 }, OD = { 1.4: [0.031, -0.083, 0.33], 8: [0.037, -0.03, 0.08] };
+    const curves = new Map(), curve = (out) => { if (!curves.has(out)) { const xs = [...lin(0.6, 2, 29), ...lin(2.25, 15.5, 54)]; curves.set(out, { xs, ys: xs.map((n) => M.cavSplit(n, { out }) || NaN) }); } return curves.get(out); };
+    // 固定的随机位置：腔里 70 个分子的位子、腔外 40 个，按密度点亮，被泵浦搬走的画成金色空心
+    const rnd = ((a) => () => { a = (a * 16807) % 2147483647; return a / 2147483647; })(20261221), IN = Array.from({ length: 70 }, () => [262 + 196 * rnd(), 84 + 72 * rnd(), rnd()]), OUT = Array.from({ length: 40 }, (_, i) => [i % 2 ? 128 + 92 * rnd() : 500 + 92 * rnd(), 60 + 120 * rnd()]);
+    const picture = (s) => { const show = IN.slice(0, Math.round((70 * s.n) / 15)), cut = show.map((m) => m[2]).sort((a, b) => a - b)[Math.round(s.f * show.length)] ?? 2; return `<svg class="nw-dpsvg" viewBox="0 0 720 236" role="img" aria-label="${esc(L('实验示意：两面镜子之间是甲烷，探测光沿轴穿过，泵浦光从侧面照', 'Sketch of the experiment: methane between two mirrors, the probe along the axis, the pump from the side'))}">
+      <defs><marker id="nw-ah-cav" viewBox="0 0 10 10" refX="9" refY="5" markerWidth="7" markerHeight="7" orient="auto"><path d="M0 0L10 5L0 10z" class="nw-ahead"/></marker></defs>
+      ${s.f > 0 ? '<rect class="sp-band sp-c1" x="262" y="46" width="196" height="146" opacity=".13"/>' : ''}
+      <path class="sp-band sp-c2" opacity=".16" d="M248 98Q360 112 472 98V142Q360 128 248 142Z"/>
+      ${OUT.slice(0, Math.round((40 * s.n) / 15)).map(([x, y]) => `<circle class="sp-pt sp-c5" cx="${x.toFixed(1)}" cy="${y.toFixed(1)}" r="3.4"/>`).join('')}
+      ${show.map(([x, y, q]) => `<circle class="sp-pt ${q < cut ? 'sp-c1 is-open' : 'sp-c0'}" cx="${x.toFixed(1)}" cy="${y.toFixed(1)}" r="4"/>`).join('')}
+      <path class="nw-box nw-box-hot" d="M228 62H252Q242 120 252 178H228Z"/><path class="nw-box nw-box-hot" d="M492 62H468Q478 120 468 178H492Z"/>
+      <path class="nw-ar nw-c2" d="M22 120H104" marker-end="url(#nw-ah-cav)"/><path class="nw-ar nw-c2" d="M616 120H698" marker-end="url(#nw-ah-cav)"/>
+      ${s.f > 0 ? [300, 360, 420].map((x) => `<path class="nw-ar nw-c1" d="M${x} 30V56" marker-end="url(#nw-ah-cav)"/>`).join('') : ''}
+      <text class="nw-dp-t" x="16" y="104">${esc(L('探测光', 'Probe'))}</text><text class="nw-dp-t" x="704" y="104" text-anchor="end">${esc(L('透射，去探测器', 'To the detector'))}</text>
+      ${s.f > 0 ? `<text class="nw-dp-t" x="360" y="20" text-anchor="middle">${esc(L('泵浦脉冲从侧面照进来', 'Pump pulse from the side'))}</text>` : ''}
+      <text class="nw-dp-t" x="360" y="216" text-anchor="middle">${esc(L('两面镀金的镜子，相距 1.047 cm，反射率 94.3%', 'Two gold-coated mirrors, 1.047 cm apart, reflectivity 94.3%'))}</text></svg>`; };
+    const bracket = (p, y, text) => (sx, sy) => { const a = sx(p[0]), b = sx(p[p.length - 1]), Y = sy(y); return `<path class="sp-vl sp-c0" stroke-width="1.6" d="M${a.toFixed(1)} ${(Y + 6).toFixed(1)}V${Y.toFixed(1)}H${b.toFixed(1)}V${(Y + 6).toFixed(1)}"/><text class="sp-lbl sp-c0" x="${((a + b) / 2).toFixed(1)}" y="${(Y - 6).toFixed(1)}" text-anchor="middle">${esc(text)}</text>`; };
+    return {
+      ctl: [
+        { ...ctl.seg('pre', L('论文里的几种密度（10¹⁵ cm⁻³）', 'Densities in the paper (10¹⁵ cm⁻³)'), DENS, 8), apply: (v) => ({ n: v, ...(OD[v] ? { f: OD[v][2] } : {}) }) },
+        { ...ctl.range('n', L('甲烷密度（10¹⁵ cm⁻³）', 'Methane density (10¹⁵ cm⁻³)'), 0, 15, 0.1, 8, (v) => fix(v, 1)), apply: () => ({ pre: '' }) },
+        ctl.range('f', L('泵浦光搬走的吸收分子', 'Absorbing molecules removed by the pump'), 0, 0.5, 0.01, 0.08, (v) => pc(v, 0)),
+        ctl.check('o', L('腔外还有 14 cm 的甲烷在吸光（和实验一样）', 'Another 14 cm of methane absorbs outside the cavity (as in the experiment)'), true),
+      ],
+      draw(s) {
+        const o = { out: s.o ? 14 : 0 }, keep = 1 - s.f, xs = lin(-900, 900, 361), off = xs.map((d) => M.cavTrans(d, s.n, o)), on = xs.map((d) => M.cavTrans(d, s.n, { ...o, keep })), od = xs.map((d) => M.cavDOD(d, s.n, keep, o));
+        const p = M.cavPeaks(s.n, o), w = M.cavSplit(s.n, o), w2 = M.cavSplit(s.n, { ...o, keep }), hi = Math.max(...od), lo = Math.min(...od), k = +s.n.toFixed(1), c = curve(o.out), w8 = M.cavSplit(8, o), none = L('只有一个峰', 'one peak only'), mhz = (v) => (v ? `${fix(v, 0)} MHz` : none);
+        const seen = OD[k] && Math.abs(s.f - OD[k][2]) < 0.006 && OD[k], sg = (v) => (v > 0 ? '+' : '') + fix(v, 3), pump = s.f > 0 && s.n > 0;
+        return {
+          plots: [
+            { html: picture(s) },
+            { title: L('有多少光穿过腔（空腔的峰高算 1）', 'Light transmitted by the cavity (the empty cavity’s peak is 1)'), h: 290, x: [-900, 900], y: [0, 1.08], xl: L('探测光的频率偏离谱线中心多少（MHz）', 'Probe frequency relative to the line centre (MHz)'), yl: L('透射', 'Transmission'),
+              series: [{ xs, ys: xs.map((d) => M.cavTrans(d, 0)), c: 5, dash: true, label: L('空腔', 'Empty cavity') }, { xs, ys: off, c: 0, w: 2.4, label: L('装了甲烷', 'With methane') }, ...(pump ? [{ xs, ys: on, c: 1, w: 1.8, label: L('泵浦之后', 'After the pump') }] : [])],
+              extra: w ? bracket(p, Math.max(...on, ...off) + 0.05, `${fix(w, 0)} MHz`) : undefined },
+            { title: L('泵浦前后的差分谱：往上是透射变少，往下是透射变多', 'Difference spectrum, pump on against pump off: up means less light, down means more'), h: 230, x: [-900, 900], y: [Math.min(1.25 * lo, -0.01), Math.max(1.25 * hi, 0.01)], zero: true, xl: L('探测光的频率偏离谱线中心多少（MHz）', 'Probe frequency relative to the line centre (MHz)'), yl: 'ΔOD', series: [{ xs, ys: od, c: 1, w: 2.2 }] },
+            { title: L('两峰的间距随密度变（线：式 2 算的；空心点：论文量到的）', 'Peak separation against density (line: computed from Eq. 2; open dots: measured in the paper)'), h: 260, x: [0, 16], y: [0, 780], xl: L('甲烷密度（10¹⁵ cm⁻³）', 'Methane density (10¹⁵ cm⁻³)'), yl: L('两峰间距（MHz）', 'Separation (MHz)'),
+              hlines: [{ y: 280, c: 5 }], texts: [{ x: 15.8, y: 218, t: L('谱线和腔的线宽，约 280 MHz', 'widths of line and cavity, about 280 MHz'), anchor: 'end', c: 5 }, { x: 1.7, y: 40, t: L('论文：从约 1.5 起算强耦合', 'paper: strong coupling from about 1.5'), anchor: 'start', c: 5 }], vlines: [{ x: 1.5, c: 5 }],
+              series: [{ xs: c.xs, ys: c.ys, c: 0, w: 2.4, label: L('式 2', 'Eq. 2') }, { xs: c.xs, ys: c.xs.map((n) => w8 * Math.sqrt(n / 8)), c: 5, dash: true, label: L('假如按 √密度 长（过 8.0 那一点）', 'If it grew as √density (through the point at 8.0)') }],
+              pts: [...Object.entries(SEEN).map(([n, y]) => ({ x: +n, y, c: 4, open: true, r: 5.5, label: `${y}` })), ...(w ? [{ x: s.n, y: w, c: 0, r: 5 }] : [])], legend: [{ c: 4, dot: true, t: L('论文量到的', 'Measured in the paper') }] },
+          ],
+          out: [
+            [L('两峰间距（算出）', 'Peak separation (computed)'), mhz(w)],
+            ...(SEEN[k] ? [[L('同样的密度，论文量到', 'Measured in the paper at this density'), `${SEEN[k]} MHz`]] : []),
+            ...(pump ? [[L('泵浦之后的间距', 'Separation after the pump'), mhz(w2)], [L('ΔOD 最高 / 最低（算出）', 'ΔOD, highest / lowest (computed)'), `${sg(hi)} / ${sg(lo)}`]] : []),
+            ...(pump && seen ? [[L('论文 0.5 μs 时量到的（从图 6 读出）', 'Measured in the paper at 0.5 μs (read off Fig. 6)'), `${sg(seen[0])} / ${sg(seen[1])}`]] : []),
+            [L('谱线中心的光走一趟腔，被甲烷吸收', 'Light at the line centre absorbed in one pass'), pc(1 - Math.exp(-M.cavOptics(0, s.n)[0] * M.CAV.L), 0)],
+          ],
+          note: s.n < 0.05 ? L('空腔只在一个频率附近放光过去：来回一趟正好是整数个波长，光才会叠加起来。', 'The empty cavity lets light through only near one frequency, where a round trip is a whole number of wavelengths and the waves add up.')
+            : !w ? L('甲烷还不够多：峰变矮、变宽，但没有裂成两个。', 'Too little methane yet: the peak gets lower and broader but does not split.')
+              : s.n < 1.45 ? L('峰已经裂开，但间距还没有明显超过线宽。论文从约 1.5 × 10^{15} cm^{−3} 起才算强耦合，更稀的算弱耦合。泵浦以后，差分谱在中间是一个大坑：那里透过的光变多了。', 'The peak has split, but by no more than about the widths. The paper speaks of strong coupling only from about 1.5 × 10^{15} cm^{−3}; anything thinner counts as weak. After the pump the difference spectrum has one deep dip in the middle, where more light gets through.')
+                : L('谱线旁边，折射率一侧略高、一侧略低，光在腔里的波长跟着变，于是有两个频率能满足“来回整数个波长”，一个峰就成了两个。泵浦搬走一些分子，两个峰往中间靠一点，差分谱上便出现一上一下的形状。这里没有用到量子光学。', 'Close to the absorption line the refractive index is slightly raised on one side and lowered on the other, which changes the wavelength inside the cavity. Two frequencies then satisfy "a whole number of wavelengths per round trip", and one peak becomes two. When the pump removes some molecules, the two peaks move slightly towards each other, and the difference spectrum shows an up-and-down shape. No quantum optics is used here.'),
+        };
+      },
+    };
+  };
+
+  VIEWS.cavitytau = () => ({
+    ctl: [ctl.seg('q', L('看哪一个时间常数', 'Which time constant'), [['t1', L('快的（约 1 μs）', 'Fast (about 1 μs)')], ['t2', L('慢的（约 20 μs）', 'Slow (about 20 μs)')]], 't1')],
+    draw(s) {
+      const d = M.CAV_TAU[s.q], one = s.q === 't1', f = (v) => fix(v, one ? 2 : 0), hit = d.cav.map((_, i) => M.cavTouch(s.q, i)), miss = hit.filter((h) => !h).length;
+      const bars = (sx, sy) => [[d.cav, 1], [d.free, 2]].map(([rows, c]) => rows.map(([n, t, e]) => { const X = sx(n), a = sy(t + e), b = sy(t - e); return `<path class="sp-stick sp-c${c}" fill="none" d="M${X.toFixed(1)} ${a.toFixed(1)}V${b.toFixed(1)}M${(X - 5).toFixed(1)} ${a.toFixed(1)}h10M${(X - 5).toFixed(1)} ${b.toFixed(1)}h10"/>`; }).join('')).join('');
+      return {
+        plots: [{ title: one ? L('快的时间常数 τ₁：两面镜子装上（金）和拆掉（蓝）', 'Fast time constant τ₁: mirrors in place (gold) and removed (blue)') : L('慢的时间常数 τ₂：两面镜子装上（金）和拆掉（蓝）', 'Slow time constant τ₂: mirrors in place (gold) and removed (blue)'),
+          h: 320, x: [0, 16.5], y: one ? [0, 2.4] : [0, 64], xl: L('甲烷密度（10¹⁵ cm⁻³）', 'Methane density (10¹⁵ cm⁻³)'), yl: L('时间常数（μs）', 'Time constant (μs)'),
+          bands: [{ x0: 1.5, x1: 10, c: 0, op: 0.07, label: L('强耦合', 'strong coupling') }, { x0: 10, x1: 16.5, c: 5, op: 0.14, label: L('强耦合，但作者说拟合不太可靠', 'strong coupling, but fits less reliable (authors)') }],
+          extra: bars, pts: [...d.cav.map(([x, y]) => ({ x, y, c: 1, r: 5 })), ...d.free.map(([x, y]) => ({ x, y, c: 2, r: 5 }))],
+          legend: [{ c: 1, dot: true, t: L('腔里', 'In the cavity') }, { c: 2, dot: true, t: L('没有镜子的对照', 'Control without mirrors') }] }],
+        out: d.cav.map(([n, t, e, hid], i) => { const [m, u, v] = d.free[i]; return [L(`密度约 ${fix((n + m) / 2, 1)}：腔里 / 对照`, `Density about ${fix((n + m) / 2, 1)}: cavity / control`), `${f(t)} ± ${f(e)}${hid ? L('（上限）', ' (upper limit)') : ''} / ${f(u)} ± ${f(v)} μs${L('，', '; ')}${hit[i] ? L('误差棒相碰', 'bars touch') : L('误差棒不相碰', 'bars do not touch')}`]; }),
+        note: one ? L(`论文的结论是两组在误差内重合。照图上读，密度最低的两组确实重合；从 5 × 10^{15} 往上的 ${miss} 组，腔里的值都长一些，误差棒没有碰上。论文没有给出统计检验，也没有专门讨论这个差别；10^{16} 以上，作者自己说光被吸收得太厉害，拟合不太可靠。这张图也不能说明腔改变了弛豫，原因见下面的说明。`, `The paper concludes that the two sets agree within error. Read off the figure, the two lowest-density groups do. In the ${miss} groups from 5 × 10^{15} upwards the cavity values are all longer and the bars do not touch. The paper reports no statistical test and does not specifically discuss the difference; above 10^{16} the authors themselves call the fits less reliable, because too much of the light is absorbed. Nor does the figure show that the cavity changes the relaxation; the notes below say why.`)
+          : L('慢的时间常数很散：只记录了 20 到 40 μs，量不准一个约 20 μs 的衰减。有一组腔里的值到了 55 μs，最高密度那组反而更短，看不出一致的方向。', 'The slow time constant scatters widely: recordings last only 20 to 40 μs, too short to pin down a decay of about 20 μs. One cavity group reaches 55 μs while the one at the highest density is shorter than its control, so there is no consistent direction.'),
+      };
+    },
+  });
   // 演示进入视野才挂上（省掉首屏的计算）
   const io = 'IntersectionObserver' in window ? new IntersectionObserver((es) => { for (const e of es) if (e.isIntersecting) { io.unobserve(e.target); start(e.target); } }, { rootMargin: '300px' }) : null;
   function start(art) { if (art._on) return; art._on = true; mount(art.querySelector('.nw-demo-host'), VIEWS[art.dataset.demo]()); }
