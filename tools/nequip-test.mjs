@@ -1,7 +1,7 @@
 // node --test tools/nequip-test.mjs
 // NequIP（/nequip/）：演示的数学对照解析结果（球谐函数正交归一、Wigner D 是正交的群表示、CG 积等变、
 // 1 ⊗ 1 是点积和叉积、包络在 r_c 处平滑归零、保守力 NVE 不漂、绕圈做功、幂律斜率），论文数字和章里例题的算术，
-// 生成的内容是最新的、八章中英齐全、十个演示都登记了、36 篇文献都被引用，顶栏和 SEO 接上了。
+// 生成的内容是最新的、八章中英齐全、十个演示都登记了、37 篇文献都被引用，顶栏和 SEO 接上了。
 import test from 'node:test';
 import assert from 'node:assert/strict';
 import fs from 'node:fs';
@@ -122,7 +122,7 @@ test('生成的内容是最新的、八章中英齐全、演示都登记了、�
     for (const id of ids) { const ch = C.chapters[id]; assert.ok(ch.body.length >= 8, id); assert.ok(ch.points.length >= 5 && ch.math.length >= 4 && ch.example, id); for (const b of ch.body) if (b.demo) assert.ok(DEMOS[b.demo], b.demo); }
     const shown = new Set(); for (const c of C.index.chapters) for (const d of c.demos) { assert.ok(DEMOS[d], d); shown.add(d); }
     assert.equal(shown.size, 10, '每个演示都放进了某一章');
-    assert.equal(C.refs.length, 36); for (const r of C.refs) assert.ok(r.used.length, r.id);
+    assert.equal(C.refs.length, 37); for (const r of C.refs) assert.ok(r.used.length, r.id);
     assert.ok(C.index.quiz.length >= 10); for (const q of C.index.quiz) assert.ok(q.a < q.opts.length);
     const t = JSON.stringify(C), m = /\[@|\{\{ch:|\[\[[^"[]|\$[^$"]{1,40}\$|\\`|undefined|NaN|&amp;amp;/.exec(t);
     assert.ok(!m, m && `没转换的标记：…${t.slice(Math.max(0, m.index - 50), m.index + 30)}…`);
