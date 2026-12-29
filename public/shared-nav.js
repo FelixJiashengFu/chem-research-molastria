@@ -159,7 +159,7 @@
   const readAccount = () => { try { return localStorage.getItem('molastria-session') ? JSON.parse(localStorage.getItem('molastria-account') || 'null') : null; } catch { return null; } };
 
   // Sync with updates/updates-core.js.
-  const UPDATES_LATEST = '2026-12-23', UKEY = 'molastria-updates';
+  const UPDATES_LATEST = '2026-12-29', UKEY = 'molastria-updates';
   const readUp = () => { try { const v = JSON.parse(localStorage.getItem(UKEY) || 'null'); return v && typeof v === 'object' && !Array.isArray(v) ? v : null; } catch { return null; } };
   const firstVisit = (() => {
     if (document.documentElement.dataset.entrance === 'full') return true;

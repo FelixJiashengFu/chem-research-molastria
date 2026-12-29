@@ -2,7 +2,7 @@
 // 反应动力学与过渡态（/reaction/）：演示的数学对照解析解和已知数值（Müller–Brown 的五个驻点、CI-NEB 落到鞍点、IRC 连着两个极小、
 // Marcus 抛物线、Eyring 的 5.71 kJ/mol 一个数量级、Beyer–Swinehart 对照穷举、RRKM 高压极限等于谐振子 TST、Eckart 解析式对照数值解
 // Schrödinger 方程、Wigner 极限、零点能同位素效应和 Swain–Schaad、能量跨度公式和精确稳态逐位一致、速率控制度的求和规则、火山），
-// 章里例题的算术，生成的内容是最新的、八章中英齐全、十三个演示都登记了、54 篇文献都被引用，顶栏和 SEO 接上了。
+// 章里例题的算术，生成的内容是最新的、八章中英齐全、十三个演示都登记了、55 篇文献都被引用，顶栏和 SEO 接上了。
 import test from 'node:test';
 import assert from 'node:assert/strict';
 import fs from 'node:fs';
@@ -169,7 +169,7 @@ test('生成的内容是最新的、八章中英齐全、十三个演示都登�
     for (const id of ids) { const ch = C.chapters[id]; assert.ok(ch.body.length >= 6, id); assert.ok(ch.points.length >= 5 && ch.math.length >= 4 && ch.example, id); for (const b of ch.body) if (b.demo) assert.ok(DEMOS[b.demo], b.demo); }
     const shown = new Set(); for (const c of C.index.chapters) for (const d of c.demos) { assert.ok(DEMOS[d], d); shown.add(d); }
     assert.equal(shown.size, 13, '每个演示都放进了某一章');
-    assert.equal(C.refs.length, 54); for (const r of C.refs) assert.ok(r.used.length, r.id);
+    assert.equal(C.refs.length, 55); for (const r of C.refs) assert.ok(r.used.length, r.id);
     assert.ok(C.index.quiz.length >= 10); for (const q of C.index.quiz) assert.ok(q.a < q.opts.length);
     const t = JSON.stringify(C), m = /\[@|\{\{ch:|\[\[[^"[]|\$[^$"]{1,40}\$|\\`|undefined|NaN|&amp;amp;/.exec(t);
     assert.ok(!m, m && `没转换的标记：…${t.slice(Math.max(0, m.index - 50), m.index + 30)}…`);

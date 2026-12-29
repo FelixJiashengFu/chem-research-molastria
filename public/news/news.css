@@ -211,3 +211,14 @@ text.nw-c0,text.nw-c1,text.nw-c2,text.nw-c3,text.nw-c4{stroke:none}
   .nw-nums tbody th,.nw-nums td{padding:0;border:0}
   .nw-nums tbody th,.nw-brief .nw-facts th{grid-column:1/-1;width:auto}
 }
+/* 演示 holeshare：三格并排（精确、全局标签、平分），手机上也不用横着拖；标题行数不同时图仍对齐（subgrid） */
+.nw-hole{display:grid;grid-template-columns:repeat(3,minmax(0,1fr));grid-template-rows:auto auto auto;gap:8px 18px;padding:14px 16px;border:1px solid var(--line);border-radius:6px;background:var(--paper);text-align:center}
+.nw-hole figure{margin:0;display:grid;grid-row:span 3;grid-template-rows:subgrid;min-width:0}
+.nw-hole figcaption,.nw-hole p{margin:0;font-size:13px;line-height:1.5;color:var(--ink-2)}
+.nw-hole b{display:block;color:var(--ink);font-weight:600}
+.nw-hole svg{display:block;width:100%;max-width:230px;height:auto;margin:auto}
+@media (max-width:760px){.nw-hole{column-gap:10px;padding:10px 8px}}
+/* 学出来的电子密度一条，演示 1 的切面图：窄屏上不横滚，裁掉两边的空白（slice），字放大 */
+.nw-xhsvg{display:block;width:100%;height:auto;border:1px solid var(--line);border-radius:6px;background:var(--paper);font-family:var(--font-sans)}
+.nw-xhsvg text{fill:var(--ink-2);font-size:12.5px}
+@media (max-width:760px){.nw-xhsvg{aspect-ratio:5/4}.nw-xhsvg text{font-size:19px}}

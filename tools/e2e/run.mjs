@@ -5593,7 +5593,7 @@ check('NequIP: nav entry, eight chapters, ten live demos (equivariance, spherica
   assert.ok((await p.evaluate(() => JSON.parse(localStorage.getItem('molastria-nequip')).seen)).includes('results'));
   await p.check('#chm-quiz-list .chm-q[data-q="2"] input[value="1"]');
   assert.match(await text(p, '#chm-quiz-list .chm-q[data-q="2"] .chm-why'), /答对了/);
-  assert.equal(await p.locator('#chm-refs .fs-ref').count(), 36);
+  assert.equal(await p.locator('#chm-refs .fs-ref').count(), 37);
   assert.deepEqual(p.errors, []);
   await finish(p);
   const e = await open();
@@ -5822,7 +5822,7 @@ check('Reaction kinetics: nav entry, eight chapters, thirteen live demos (statio
   assert.ok((await p.evaluate(() => JSON.parse(localStorage.getItem('molastria-reaction')).seen)).includes('span'));
   await p.check('#chm-quiz-list .chm-q[data-q="0"] input[value="0"]');
   assert.ok(await p.locator('#chm-quiz-list .chm-q[data-q="0"] .chm-why').count());
-  assert.equal(await p.locator('#chm-refs .fs-ref').count(), 54);
+  assert.equal(await p.locator('#chm-refs .fs-ref').count(), 55);
   assert.deepEqual(p.errors, []);
   await finish(p);
   const e = await open();
@@ -6427,7 +6427,7 @@ check('News explainers: nav entry, item list and filter, every story and brief, 
   const newest = (l) => l.every((x, i) => !i || l[i - 1].date >= x.date);
   assert.ok(newest(STORIES), 'newest first');
   assert.deepEqual(await p.locator('.nw-item').evaluateAll((a) => a.map((x) => x.id)), STORIES.map((x) => `n-${x.id}`));
-  for (const id of ['ilmlip', 'dbcata-adsorption', 'pd-cage-catalysis', 'mof-radical-pairs', 'chemeleon', 'mof-odmr', 'nobel-handedness', 'corrected-claims-2026', 'femoco-classical', 'lasch-superconductor', 'water-potentials']) assert.ok(STORIES.some((x) => x.id === id), id);
+  for (const id of ['ilmlip', 'dbcata-adsorption', 'pd-cage-catalysis', 'mof-radical-pairs', 'chemeleon', 'mof-odmr', 'nobel-handedness', 'corrected-claims-2026', 'femoco-classical', 'lasch-superconductor', 'water-potentials', 'femoco-variational-record', 'adsorption-functional-benchmark', 'methane-polariton-null', 'learned-density-crystallography', 'charge-spin-size-errors']) assert.ok(STORIES.some((x) => x.id === id), id);
   assert.deepEqual(await p.locator('.nw-brief').evaluateAll((briefs) => briefs.map((brief) => brief.id)), BRIEFS.map((x) => `b-${x.id}`));
   assert.match(await text(p, '#b-lead-phase-diagram'), /10\.1021\/acs\.jpcc\.6c05462/);
   assert.equal(await text(p, '#b-unipotbench [data-kind=preprint]'), '预印本');
@@ -6488,6 +6488,22 @@ check('News explainers: nav entry, item list and filter, every story and brief, 
   assert.match(await p.locator('#demo-mof-odmr-zf .sp-out').innerText(), /300, 770, 1070 MHz/);
   await p.locator('#demo-mof-odmr-zf button[data-k=pre][data-v=epr]').click();
   assert.match(await p.locator('#demo-mof-odmr-zf .sp-out').innerText(), /242, 805, 1047 MHz/);
+  // December 2026: FeMoco record, functionals for adsorption, methane in a cavity, hydrogen positions, charge shared by far-apart molecules.
+  const out10 = (id) => p.locator(`#demo-${id} .sp-out`).innerText();
+  assert.match(await out10('femoco-variational-record-orbchain'), /−3\.9059 t[\s\S]*64/, 'the exact energy of the six-orbital chain');
+  const S0 = await out10('femoco-variational-record-orbchain');
+  await p.locator('#demo-femoco-variational-record-orbchain button[data-k=ord][data-v=near]').click();
+  const S1 = await out10('femoco-variational-record-orbchain');
+  assert.match(S1, /−3\.9059 t/, 'reordering leaves the energy alone'); assert.notEqual(S1, S0, 'and changes the entanglement');
+  assert.match(await out10('femoco-variational-record-femoscale'), /11\.3[\s\S]*22\.9/);
+  assert.match(await out10('adsorption-functional-benchmark-cadstable'), /HSE06-D3\(0\) 55 meV[\s\S]*第 3 名（共 29 个），58 meV/);
+  assert.match(await out10('adsorption-functional-benchmark-cadsboot'), /17% 的重抽/);
+  assert.match(await out10('methane-polariton-null-cavityfp'), /539 MHz[\s\S]*554 MHz/);
+  assert.match(await out10('methane-polariton-null-cavitytau'), /误差棒相碰[\s\S]*误差棒不相碰/);
+  assert.match(await out10('learned-density-crystallography-xhball'), /1\.016 Å[\s\S]*−74 mÅ/);
+  assert.match(await out10('charge-spin-size-errors-holeshare'), /575\.2 eV[\s\S]*4\.85 eV/);
+  await p.locator('#demo-charge-spin-size-errors-gapcopies button[data-k=n][data-v="1"]').click();
+  assert.match(await out10('charge-spin-size-errors-gapcopies'), /N = 1\s*8\.55 eV/, 'one copy has the right gap by definition');
   await finish(p);
   const e = await open();
   await go(e, '/news/index.html?lang=en');

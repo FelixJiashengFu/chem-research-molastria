@@ -567,7 +567,7 @@
     // 只收录官方价格页写明的数字。人民币价格按下面的汇率换算成美元，并保留原价。
     prices: {
       checked: '2026-12-23',
-      rate: { cny: 6.7081, date: '2026-12-23', src: 'https://www.chinamoney.com.cn/chinese/bkccpr/',
+      rate: { cny: 6.7017, date: '2026-12-28', src: 'https://www.chinamoney.com.cn/chinese/bkccpr/',
         label: T('中国外汇交易中心公布的人民币兑美元汇率中间价', 'RMB/USD central parity published by the China Foreign Exchange Trade System') },
       rows: [
         { id: 'hydrogen', science: true, slug: 'hydrogen-1-0', model: 'Hydrogen-1.0', provider: T('NeuroSpark（深度原理官方博客列出的 API 渠道）', 'NeuroSpark (the API route named on Deep Principle\'s blog)'),
@@ -585,7 +585,7 @@
         { id: 'glm-5-4', model: 'GLM-5.4', provider: T('智谱 BigModel', 'Zhipu BigModel'), tier: 'flagship', cur: 'CNY', in: 8, out: 28, note: T('标准价；2026-12-02 上接口，价格和上一代 GLM-5.3 相同（也还在价格表上），1M 上下文、最大输出 128K，原生收图片、视频和文件', 'Standard; on the API since 2026-12-02 at the same price as the previous GLM-5.3, which is also still in the table; 1M context, 128K maximum output, native image, video and file input'), src: 'https://docs.bigmodel.cn/cn/guide/start/pricing' },
         { id: 'glm-5-3-flash', model: 'GLM-5.3-Flash', provider: T('智谱 BigModel', 'Zhipu BigModel'), tier: 'small', cur: 'CNY', in: 0.8, out: 2.8, note: T('标准价', 'Standard'), src: 'https://docs.bigmodel.cn/cn/guide/start/pricing' },
         { id: 'kimi-k3-1-pro', model: 'Kimi K3.1 Pro', provider: T('月之暗面 Kimi', 'Moonshot AI (Kimi)'), tier: 'flagship', cur: 'CNY', in: 13, out: 68, note: T('标准价（高速版 K3.1 Pro Highspeed 是它的两倍）', 'Standard price; the fast variant, K3.1 Pro Highspeed, is twice as much'), src: 'https://platform.kimi.com/docs/pricing/chat' },
-        { id: 'kimi-k3-2-flash', model: 'Kimi K3.2 Flash', provider: T('月之暗面 Kimi', 'Moonshot AI (Kimi)'), tier: 'small', cur: 'CNY', in: 2, out: 8, note: T('全上下文统一单价，缓存命中 0.04 元。价格页写明它还没有上开放平台，要采购得联系销售，所以这一行是公布的价格、不是现在就能自助开通的价格；同一页还写明 K2 系列计划在 2026 年 12 月底全部下线', 'One price for any context length, with cache hits at CNY 0.04. The price page states that it is not yet on the open API platform and that buying it means contacting sales, so this row is a published price rather than one you can sign up for; the same page states that the whole K2 series is planned for retirement by the end of December 2026'), src: 'https://platform.kimi.com/docs/pricing/chat' },
+        { id: 'kimi-k3-2-flash', model: 'Kimi K3.2 Flash', provider: T('月之暗面 Kimi', 'Moonshot AI (Kimi)'), tier: 'small', cur: 'CNY', in: 2, out: 8, note: T('全上下文统一单价，缓存命中 0.04 元。已经上了开放平台，可以自助开通：申请 API Key，账户里有余额就能调用，最低充值 10 元（2026-12-28 核对）。价格页还写明，K2 系列计划在 2026 年 12 月底全部下线', 'One price for any context length, with cache hits at CNY 0.04. It is on the open API platform and you can sign up for it yourself: request an API key and keep a positive balance, with a minimum top-up of CNY 10 (checked 2026-12-28). The price page also states that the whole K2 series is planned for retirement by the end of December 2026'), src: 'https://platform.kimi.com/docs/pricing/chat' },
       ],
     },
   };

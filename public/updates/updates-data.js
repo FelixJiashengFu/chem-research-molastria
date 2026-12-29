@@ -7,6 +7,13 @@
 window.MOLASTRIA_UPDATES = {
   items: [
     {
+      id: 'news-2026-12-29', date: '2026-12-29', path: 'news/index.html', group: 'find', icon: 'crystal',
+      zh: '新闻：FeMoco 新纪录等 23 条', en: 'News: FeMoco and 22 more',
+      note: ['十二月的五篇新图解、十个演示和十八条快讯，每个数字标出处，写明还没做到的', 'Five new illustrated stories from December with ten demos, and eighteen briefs, every number with its source, limits included'],
+      more: ['AI 智能体找到一套新轨道，把 FeMoco 的能量上界又压低 2.09 kcal/mol；几个分子离得很远、一共只少一个电子，九个公开的机器学习势都算错；分子吸附在表面上该选哪个泛函，36 个体系考了 29 个；甲烷放进光学腔，古怪的信号用经典光学就能算清；用学出来的电子密度精修晶体，氢的位置和中子结果只差约 0.02 Å。快讯里有连成晶体的铜和氙、高压下从 116.5 K 起显出超导迹象的镍氧化物、MatterGen2、六种抗体设计方法的同场湿实验。密度泛函、NequIP、准粒子、反应动力学、张量网络、结构化学、量子算法和蛋白质设计的相关章节也补上了。',
+        'AI agents found a new set of orbitals that lowers the energy bound for FeMoco by another 2.09 kcal/mol; nine public machine-learned potentials get the energy wrong when far-apart molecules share one missing electron; which functional to choose for a molecule on a surface, with 29 tested on 36 systems; methane in an optical cavity, whose odd signals classical optics explains; and crystal refinement with a learned electron density, which puts hydrogens within about 0.02 Å of neutron results. The briefs include copper and xenon joined in a crystal, a nickel oxide that shows signs of superconductivity from 116.5 K under pressure, MatterGen2, and a wet-lab contest of six antibody-design methods. The chapters affected in DFT, NequIP, Quasiparticles, Reaction Kinetics, Tensor Networks, Structural Chemistry, Quantum Algorithms and Protein Design have been extended too.'],
+    },
+    {
       id: 'chirality', date: '2026-12-23', path: 'chirality/index.html', group: 'explore', icon: 'symmetry', store: 'molastria-chiral', chapters: 10,
       zh: '手性与不对称催化', en: 'Chirality & Asymmetric Catalysis',
       note: ['2026 年诺贝尔化学奖的主题：ee 怎么来，产物为什么能比催化剂更纯，十章、十三个现算的演示', 'The subject of the 2026 Nobel Prize in Chemistry: where ee comes from and how a product can be purer than its catalyst, in ten chapters with 13 live demos'],

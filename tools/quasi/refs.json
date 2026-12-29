@@ -879,5 +879,36 @@
    "Preprint (v2, updated August 2026)"
   ],
   "garbled": true
+ },
+ {
+  "id": "nelson2026",
+  "authors": "J. C. Nelson, T. H. Wright, M. Rohde, N. Lin, M. L. Weichman",
+  "year": 2026,
+  "title": "Rovibrational Dynamics in Strongly Coupled Gas-Phase Methane",
+  "journal": "Journal of the American Chemical Society",
+  "vol": "",
+  "pages": "",
+  "doi": "10.1021/jacs.6c22075",
+  "arxiv": "2610.24654",
+  "url": "",
+  "short": "Nelson et al. 2026",
+  "note": [
+   "2026 年 12 月 21 日在线发表，还没有卷号；正文按 2026 年 10 月的预印本读",
+   "Published online on 21 December 2026, no volume number yet; read as the preprint of October 2026"
+  ]
+ },
+ {
+  "id": "wangma2026",
+  "authors": "Y. Wang, X. Ma",
+  "year": 2026,
+  "title": "Spatial kinetic asymmetry from vibrational strong coupling",
+  "journal": "Science Advances",
+  "vol": "12",
+  "pages": "eael0857",
+  "doi": "10.1126/sciadv.ael0857",
+  "arxiv": "",
+  "url": "",
+  "short": "Wang & Ma 2026",
+  "note": null
  }
 ]
