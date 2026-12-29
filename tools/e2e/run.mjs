@@ -1281,6 +1281,52 @@ check('research atlas: the copied site loads in its frame, follows the theme, mi
   const left = await ef.evaluate(() => { const w = document.createTreeWalker(document.body, NodeFilter.SHOW_TEXT), out = []; for (let n = w.nextNode(); n; n = w.nextNode()) if (/[\u3400-\u9fff]/.test(n.nodeValue) && !n.parentElement.closest('script,style')) out.push(n.nodeValue.trim()); return out; });
   assert.deepEqual(left, [], 'no Chinese left on the English home page');
   await finish(e);
+
+  // Query parameters on Canada hero links, language toggles, deep links and in-frame filter updates stay mirrored.
+  const q = await open();
+  await go(q, '/research-atlas/index.html');
+  const home = q.frame({ url: /research-atlas\/app\/\?/ });
+  await home.waitForSelector('a[href="canada/?scope=new#directory"]');
+  await Promise.all([
+    q.waitForEvent('framenavigated', { predicate: (fr) => /research-atlas\/app\/canada\//.test(fr.url()) }),
+    home.click('a[href="canada/?scope=new#directory"]'),
+  ]);
+  const ca = q.frame({ url: /research-atlas\/app\/canada\// });
+  await ca.waitForSelector('#scope');
+  await q.waitForFunction(() => location.hash === '#/canada/?scope=new#directory');
+  assert.equal(await ca.locator('#scope').inputValue(), 'new', 'Canada hero link applies scope=new');
+  // Switching language via #cr-lang reloads the wrapper while preserving query state and fragment.
+  await Promise.all([q.waitForNavigation({ waitUntil: 'networkidle' }), q.click('#cr-lang')]);
+  const caEn = q.frame({ url: /research-atlas\/app\/canada\// });
+  await caEn.waitForSelector('#scope');
+  await q.waitForFunction(() => document.documentElement.lang === 'en' && location.hash === '#/canada/?scope=new#directory');
+  assert.equal(await caEn.locator('#scope').inputValue(), 'new', 'scope=new survives #cr-lang reload');
+  // In-frame filter updates via history.replaceState mirror into location.hash without host params.
+  await caEn.selectOption('#province', 'ON');
+  await q.waitForFunction(() => location.hash.includes('scope=new') && location.hash.includes('province=ON'));
+  assert.equal(/[?&](embed|lang|theme|font)=/.test(await q.evaluate(() => location.hash)), false, 'host params do not leak into mirrored hash');
+  await finish(q);
+
+  // Direct query deep links (including percent-encoded non-ASCII search queries) and Schools filter updates.
+  const d = await open();
+  await go(d, '/research-atlas/index.html#/canada/?mode=people&lang=en#directory');
+  const dCa = d.frame({ url: /research-atlas\/app\/canada\// });
+  await dCa.waitForSelector('#mode [data-mode="people"]');
+  assert.equal(await dCa.getAttribute('#mode [data-mode="people"]', 'aria-pressed'), 'true', 'deep link opens Canada people mode');
+  assert.equal(await dCa.evaluate(() => new URLSearchParams(location.search).get('lang')), '', 'host lang overrides stale hash lang');
+  await d.waitForFunction(() => location.hash === '#/canada/?mode=people#directory');
+  await finish(d);
+
+  const s = await open();
+  await go(s, '/research-atlas/index.html#/schools/?country=CA&q=%E5%A4%9A%E4%BC%A6%E5%A4%9A');
+  const dSch = s.frame({ url: /research-atlas\/app\/schools\// });
+  await dSch.waitForSelector('#find-school');
+  assert.equal(await dSch.getAttribute('.seg button[data-f="CA"]', 'aria-pressed'), 'true', 'deep link applies Schools country filter');
+  assert.equal(await dSch.locator('#find-school').inputValue(), '多伦多', 'percent-encoded non-ASCII q survives wrapper');
+  await dSch.click('.seg button[data-f="US"]');
+  await dSch.fill('#find-school', 'MIT');
+  await s.waitForFunction(() => location.hash === '#/schools/?country=US&q=MIT');
+  await finish(s);
 });
 
 check('PreprintRadar in the desktop app: notifications reach the system through the app, not the WebView', async () => {

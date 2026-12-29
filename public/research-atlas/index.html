@@ -34,40 +34,65 @@
 <script>
   (function () {
     var frame = document.getElementById('atlas-frame'), root = document.documentElement;
-    // The atlas page being shown is mirrored in this page's address (#/top20/#A5…), so a reload (switching the
-    // language) or a shared link opens the same page. Only paths inside app/ are accepted.
+    // The atlas page being shown is mirrored in this page's address (#/top20/#A5… or #/canada/?scope=new#directory),
+    // so a reload (switching the language) or a shared link opens the same page. Only paths inside app/ are accepted.
     function target() {
-      var m = /^#\/([\w\-\/]*(?:index\.html)?)(#[\w\-=&%.]*)?$/.exec(location.hash);
-      return m && !/\.\./.test(m[1]) ? m[1] + (m[2] || '') : '';
+      var m = /^#\/([\w\-\/]*(?:index\.html)?)(\?[^#]*)?(#[\w\-=&%.]*)?$/.exec(location.hash);
+      return m && !/\.\./.test(m[1]) && !/^\/+/.test(m[1]) ? m[1] + (m[2] || '') + (m[3] || '') : '';
     }
     var start = target();
     // The desktop app leaves the atlas out of its bundle (about 100 MB of network data) and shows the website's copy.
     var desktop = window.__MOLASTRIA_DESKTOP__;
     var app = desktop ? 'https://molastria.com/research-atlas/app/' : 'app/';
+    var appBase = new URL(app, location.href), appPath = appBase.pathname;
+    var hostParams = ['embed', 'lang', 'theme', 'font'];
     // The atlas follows this page's language, light/dark and typeface: the first address carries them (the atlas keeps
     // them for links inside the frame) and changes are posted to it, which also works across origins in the desktop app.
     function host() { return { type: 'ra-host', lang: root.lang === 'en' ? 'en' : '', theme: root.dataset.theme || '', font: root.dataset.font || '' }; }
     function src(path) {
-      var h = host(), i = path.indexOf('#'), q = 'embed=1&lang=' + h.lang + '&theme=' + h.theme + '&font=' + h.font;
-      return app + (i < 0 ? path + '?' + q : path.slice(0, i) + '?' + q + path.slice(i));
+      var h = host(), u;
+      try { u = new URL(path || '', appBase); } catch (e) { u = new URL(appBase.href); }
+      if (u.origin !== appBase.origin || u.pathname.indexOf(appPath) !== 0) u = new URL(appBase.href);
+      u.searchParams.set('embed', '1');
+      u.searchParams.set('lang', h.lang);
+      u.searchParams.set('theme', h.theme);
+      u.searchParams.set('font', h.font);
+      return u.href;
     }
     function post() { try { frame.contentWindow.postMessage(host(), '*'); } catch (e) {} }
     new MutationObserver(post).observe(root, { attributes: true, attributeFilter: ['data-theme', 'data-font', 'lang'] });
     frame.src = src(start);
-    var appPath = new URL(app, location.href).pathname;
     function mirror() {
       try {
         var w = frame.contentWindow, p = w.location.pathname;
         if (p.indexOf(appPath) !== 0) return;
-        var rest = p.slice(appPath.length).replace(/index\.html$/, '') + w.location.hash;
+        var sp = new URLSearchParams(w.location.search);
+        hostParams.forEach(function (k) { sp.delete(k); });
+        var qs = sp.toString();
+        var rest = p.slice(appPath.length).replace(/index\.html$/, '') + (qs ? '?' + qs : '') + w.location.hash;
         var next = rest ? '#/' + rest : '';
         if (next !== location.hash && !(next === '' && !location.hash)) history.replaceState(history.state, '', location.pathname + location.search + next);
         var t = w.document.title; if (t) document.title = t + ' · 研究图谱 · MolAstria';
       } catch (e) {}
     }
+    function hookHistory(w) {
+      if (w.__raMirrorHooked) return;
+      w.__raMirrorHooked = true;
+      ['replaceState', 'pushState'].forEach(function (fn) {
+        var orig = w.history[fn];
+        if (typeof orig !== 'function') return;
+        w.history[fn] = function () {
+          var ret = orig.apply(this, arguments);
+          mirror();
+          return ret;
+        };
+      });
+      w.addEventListener('hashchange', mirror);
+      w.addEventListener('popstate', mirror);
+    }
     frame.addEventListener('load', function () {
       post(); mirror();
-      try { frame.contentWindow.addEventListener('hashchange', mirror); } catch (e) {}
+      try { hookHistory(frame.contentWindow); } catch (e) {}
     });
     document.addEventListener('chemhub:theme', post);
     // A changed address (a link to another atlas page, typing a new #/…) loads that page in the frame.
