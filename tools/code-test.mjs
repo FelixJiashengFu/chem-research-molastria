@@ -994,3 +994,29 @@ test('代码台：在线计算的上限和模型接口一样，从“从一个�
   assert.match(src, /d\.from === 'molecule'\) part\('span', tr\('这个结构来自“从一个分子开始”。[^']*力场[^']*'\)\)/);
   for (const id of ['in-offer', 'in-embed-picks', 'in-online', 'in-smiles']) assert.match(read('public/code/index.html'), new RegExp(`id="${id}"`));
 });
+
+test('代码台：hashchange 路由覆盖所有标签、#ensemble 和延迟初始化，忽略未知锚点', async () => {
+  const vm = await import('node:vm');
+  const src = read('public/code/code.js');
+  const chemSrc = read('public/code/cheminf.js');
+  const tabsDecl = /const TABS = \[[^\]]+\];/.exec(src)?.[0];
+  const hashTabDecl = /const hashTab = \(h\) => \{[\s\S]*?\n  \};/.exec(src)?.[0];
+  assert.ok(tabsDecl && hashTabDecl, 'code.js 定义了 TABS 和 hashTab');
+  const { TABS, hashTab } = vm.runInNewContext(`${tabsDecl}\n${hashTabDecl}\n({ TABS, hashTab })`);
+  for (const t of TABS) {
+    assert.equal(hashTab(`#p-${t}`), t, `#p-${t}`);
+    assert.equal(hashTab(`#${t}`), t, `#${t}`);
+  }
+  assert.equal(hashTab('#ensemble'), 'output');
+  for (const bad of ['', '#', '#p-', '#unknown', '#p-unknown', '#p-p-phonon', 'phonon']) {
+    assert.equal(hashTab(bad), '', JSON.stringify(bad));
+  }
+  // 站内搜索索引里登记的全部代码台锚点都能解析到合法标签
+  const toolsSrc = read('tools/site-index/tools.mjs');
+  const indexed = [...toolsSrc.matchAll(/code\('([^']+)'/g)].map((m) => `#${m[1]}`);
+  assert.ok(indexed.length >= 9);
+  for (const h of indexed) assert.ok(TABS.includes(hashTab(h)), `${h} -> ${hashTab(h)}`);
+  assert.match(src, /if \(tab === 'check'\) ensureCheck\(\);/);
+  assert.match(src, /addEventListener\('hashchange', \(\) => \{\s*const tab = hashTab\(location\.hash\);\s*if \(!tab\) return;\s*show\(tab, false\);\s*if \(location\.hash === '#ensemble'\) \$\('ensemble'\)\.scrollIntoView\(\);\s*\}\);/);
+  assert.match(chemSrc, /window\.addEventListener\('hashchange', \(\) => setTimeout\(maybe, 0\)\);/);
+});

@@ -29,7 +29,8 @@
 
   // ── 标签 ──
   const TABS = ['input', 'output', 'chem', 'quacc', 'phonon', 'check', 'search'];
-  let cdTablist;
+  let cdTablist, checked = false;
+  function ensureCheck() { if (!checked) { checked = true; check($('ck-q').value); } }
   function show(tab, push) {
     if (!TABS.includes(tab)) tab = 'input';
     for (const t of TABS) {
@@ -40,6 +41,7 @@
     document.body.dataset.tab = tab;
     if (push) history.replaceState(null, '', `#${tab}`);
     save({ tab });
+    if (tab === 'check') ensureCheck();
   }
   document.querySelectorAll('.cd-tabs [data-tab]').forEach((b) => b.addEventListener('click', () => show(b.dataset.tab, true)));
   cdTablist = window.MolAstriaA11y?.bindTablist(document.querySelector('.cd-tabs'));
@@ -606,8 +608,6 @@
   $('ck-form').addEventListener('submit', (e) => { e.preventDefault(); check($('ck-q').value); });
   document.querySelectorAll('[data-ck]').forEach((b) => b.addEventListener('click', () => { $('ck-q').value = b.dataset.ck; check(b.dataset.ck); }));
   if (st.check) $('ck-q').value = st.check;
-  let checked = false;
-  $('t-check').addEventListener('click', () => { if (!checked) { checked = true; check($('ck-q').value); } });
 
   // ── 搜代码 ──
   $('sr-repos').innerHTML = `${esc(tr('常用仓库：'))}<span translate="no">${C.CHEM_REPOS.map(esc).join(' · ')}</span>`;
@@ -625,12 +625,19 @@
   links(); ready = true;
 
   window.MolAstriaEnsembleUI?.mount($('ensemble'));
-  const hash = location.hash === '#ensemble' ? 'output' : location.hash.slice(1).replace(/^p-/, '');
-  show(TABS.includes(hash) ? hash : st.tab || 'input', false);
+  const hashTab = (h) => {
+    if (h === '#ensemble') return 'output';
+    if (!h || h[0] !== '#') return '';
+    const t = h.slice(1).replace(/^p-/, '');
+    return TABS.includes(t) ? t : '';
+  };
+  show(hashTab(location.hash) || st.tab || 'input', false);
   // 构象比较排在“输出解读”下面（以前在最上面，普通输出的人第一眼点到的是它的按钮，被它拒绝）；带 #ensemble 来的直接滚过去
   if (location.hash === '#ensemble') requestAnimationFrame(() => $('ensemble').scrollIntoView());
   window.addEventListener('hashchange', () => {
-    if (location.hash === '#ensemble') { show('output', false); $('ensemble').scrollIntoView(); }
+    const tab = hashTab(location.hash);
+    if (!tab) return;
+    show(tab, false);
+    if (location.hash === '#ensemble') $('ensemble').scrollIntoView();
   });
-  if (document.body.dataset.tab === 'check') { checked = true; check($('ck-q').value); }
 })();

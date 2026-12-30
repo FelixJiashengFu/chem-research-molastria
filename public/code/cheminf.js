@@ -308,6 +308,7 @@
   // 打开这个标签时，如果列表里有东西就直接算
   const maybe = () => { if (!$('p-chem').hidden && !rows.length && list.value.trim()) run(); };
   $('t-chem').addEventListener('click', maybe);
+  window.addEventListener('hashchange', () => setTimeout(maybe, 0));
   if (!list.value.trim()) list.value = sample();
   setTimeout(maybe, 0);
 })();
