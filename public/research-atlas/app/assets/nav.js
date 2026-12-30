@@ -356,8 +356,8 @@
   .ra-links::-webkit-scrollbar{display:none}
   .ra-pill{white-space:nowrap;font-size:13px;color:var(--ink-2,#48545c);padding:6px 11px;border-radius:99px;text-decoration:none!important;border:1px solid transparent;user-select:none;-webkit-user-select:none;-webkit-touch-callout:none;cursor:grab;position:relative;background:transparent;font-family:inherit;display:inline-flex;align-items:center;gap:2px}
   .ra-pill i{font:500 10.5px var(--mono,monospace);font-style:normal;color:var(--muted,#59646b);margin-right:4px}
-  .ra-pill:hover{background:var(--glass-2);border-color:var(--glass-edge)}
-  .ra-pill[aria-current]{color:var(--accent,#1f5f8b);background:var(--glass-2);border-color:var(--glass-edge);box-shadow:inset 0 1px 0 var(--glass-hi),0 2px 8px var(--glass-shade)}
+  .ra-pill:hover{background:var(--glass-2);border-color:var(--ra-control-border)}
+  .ra-pill[aria-current]{color:var(--accent,#1f5f8b);background:var(--glass-2);border-color:var(--ra-control-border);box-shadow:inset 0 1px 0 var(--glass-hi),0 2px 8px var(--glass-shade)}
   .ra-pill .car{font-size:9px;margin-left:4px;opacity:.7;transition:transform .2s}
   .ra-pill[aria-expanded="true"] .car{transform:rotate(180deg)}
   .ra-lift{z-index:5;cursor:grabbing!important;background:var(--glass-2)!important;border-color:var(--glass-edge)!important;box-shadow:inset 0 1px 0 var(--glass-hi),0 18px 40px var(--glass-shade)!important;-webkit-backdrop-filter:blur(26px) saturate(200%);backdrop-filter:blur(26px) saturate(200%)}

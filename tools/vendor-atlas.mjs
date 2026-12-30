@@ -269,6 +269,64 @@ splitQuantumChemMapData(out, { inPlace });
   if (css !== origCss) writeFileSync(cssPath, restoreEol(css, eol));
 }
 
+// 1b. Patch canada/canada.css: WCAG 1.4.11 control borders using --control-border.
+{
+  const canadaCssPath = join(out, 'canada', 'canada.css');
+  const { text: origCss, eol } = normalizeEol(readFileSync(canadaCssPath, 'utf8'));
+  let css = origCss;
+  css = patchOnce(
+    css,
+    '.zoom { display:flex; flex-direction:column; position:absolute; bottom:12px; right:14px; background:var(--raise); border-radius:8px; border:1px solid var(--line); overflow:hidden; }',
+    '.zoom { display:flex; flex-direction:column; position:absolute; bottom:12px; right:14px; background:var(--raise); border-radius:8px; border:1px solid var(--control-border); overflow:hidden; }',
+    'canada.css .zoom --control-border',
+  );
+  css = patchOnce(
+    css,
+    '.searchbox { display:flex; gap:8px; align-items:center; color:var(--quiet); padding:0 13px; background:var(--raise); border:1px solid var(--line); border-radius:8px; }',
+    '.searchbox { display:flex; gap:8px; align-items:center; color:var(--quiet); padding:0 13px; background:var(--raise); border:1px solid var(--control-border); border-radius:8px; }',
+    'canada.css .searchbox --control-border',
+  );
+  css = patchOnce(
+    css,
+    '.atlas select { max-width:100%; padding:10px 28px 10px 12px; background:var(--raise); color:var(--ink-2); border:1px solid var(--line); border-radius:8px; font-size:13.5px; text-overflow:ellipsis; }',
+    '.atlas select { max-width:100%; padding:10px 28px 10px 12px; background:var(--raise); color:var(--ink-2); border:1px solid var(--control-border); border-radius:8px; font-size:13.5px; text-overflow:ellipsis; }',
+    'canada.css .atlas select --control-border',
+  );
+  css = patchOnce(
+    css,
+    '.atlas .pager button { font-size:13px; border:1px solid var(--line); color:var(--fir); border-radius:7px; padding:8px 14px; background:var(--surface); }',
+    '.atlas .pager button { font-size:13px; border:1px solid var(--control-border); color:var(--fir); border-radius:7px; padding:8px 14px; background:var(--surface); }',
+    'canada.css .atlas .pager button --control-border',
+  );
+  css = patchOnce(
+    css,
+    '.atlas .index-context button { padding:4px 10px; border:1px solid var(--line); border-radius:5px; color:var(--fir); }',
+    '.atlas .index-context button { padding:4px 10px; border:1px solid var(--control-border); border-radius:5px; color:var(--fir); }',
+    'canada.css .atlas .index-context button --control-border',
+  );
+  if (css !== origCss) writeFileSync(canadaCssPath, restoreEol(css, eol));
+}
+
+// 1c. Patch assets/nav.js: WCAG 1.4.11 .ra-pill hover and active borders using --ra-control-border.
+{
+  const navPath = join(out, 'assets', 'nav.js');
+  const { text: origNav, eol } = normalizeEol(readFileSync(navPath, 'utf8'));
+  let nav = origNav;
+  nav = patchOnce(
+    nav,
+    '.ra-pill:hover{background:var(--glass-2);border-color:var(--glass-edge)}',
+    '.ra-pill:hover{background:var(--glass-2);border-color:var(--ra-control-border)}',
+    'nav.js .ra-pill:hover --ra-control-border',
+  );
+  nav = patchOnce(
+    nav,
+    '.ra-pill[aria-current]{color:var(--accent,#1f5f8b);background:var(--glass-2);border-color:var(--glass-edge);box-shadow:inset 0 1px 0 var(--glass-hi),0 2px 8px var(--glass-shade)}',
+    '.ra-pill[aria-current]{color:var(--accent,#1f5f8b);background:var(--glass-2);border-color:var(--ra-control-border);box-shadow:inset 0 1px 0 var(--glass-hi),0 2px 8px var(--glass-shade)}',
+    'nav.js .ra-pill[aria-current] --ra-control-border',
+  );
+  if (nav !== origNav) writeFileSync(navPath, restoreEol(nav, eol));
+}
+
 // 2. Copy shared Sigma reducer and non-WebGL list view.
 const schoolGraphSrc = join(repo, 'tools', 'atlas-school-graph.js');
 const schoolGraphDst = join(out, 'assets', 'school-graph.js');
@@ -613,6 +671,22 @@ function profLink(id){
         next = patchOnce(next, oldVsCss, newVsCss, 'compare .vs 320px reflow');
       }
 
+      // schools directory: WCAG 1.4.11 control borders on #find-school and #clear.
+      if (pNorm.endsWith('/schools/index.html')) {
+        next = patchOnce(
+          next,
+          '#find-school { flex:1; min-width:min(230px,100%); padding:10px 13px; border-radius:9px; border:1px solid var(--line); font:14px var(--body); color:var(--ink); background:var(--raise); }',
+          '#find-school { flex:1; min-width:min(230px,100%); padding:10px 13px; border-radius:9px; border:1px solid var(--control-border); font:14px var(--body); color:var(--ink); background:var(--raise); }',
+          'schools/index.html #find-school --control-border',
+        );
+        next = patchOnce(
+          next,
+          '#clear { padding:6px 10px; background:var(--raise); color:var(--accent); border:1px solid var(--line); border-radius:8px; cursor:pointer; }',
+          '#clear { padding:6px 10px; background:var(--raise); color:var(--accent); border:1px solid var(--control-border); border-radius:8px; cursor:pointer; }',
+          'schools/index.html #clear --control-border',
+        );
+      }
+
       // na-companies: native <button type="button"> inside sortable <th> with aria-sort synchronization,
       // and native <button type="button"> legend filters (.mapleg .pill) with aria-pressed synchronization.
       if (pNorm.endsWith('/na-companies/index.html')) {
@@ -732,9 +806,30 @@ function verifyAtlasA11y() {
     !/\.ra-theme\{[^}]*var\(--ra-control-border\)/.test(navJs) ||
     !/\.ra-reorder-btn\{[^}]*var\(--ra-control-border\)/.test(navJs) ||
     !/\.ra-mv\{[^}]*var\(--ra-control-border\)/.test(navJs) ||
+    !/\.ra-pill:hover\{[^}]*border-color:var\(--ra-control-border\)/.test(navJs) ||
+    !/\.ra-pill\[aria-current\]\{[^}]*border-color:var\(--ra-control-border\)/.test(navJs) ||
     !/input\[type="search"\],select,#nets button:not\(\.on\),#themeBtn,\.seg,\.close,\.collab button,\.toggle\{border-color:var\(--ra-control-border\)\}/.test(navJs)
   ) {
     throw new Error('vendor-atlas: missing --ra-control-border token or control border rules in assets/nav.js');
+  }
+  const canadaCss = readFileSync(join(out, 'canada', 'canada.css'), 'utf8');
+  for (const [label, re] of [
+    ['.zoom', /\.zoom\s*\{[^}]*border:1px solid var\(--control-border\)/],
+    ['.searchbox', /\.searchbox\s*\{[^}]*border:1px solid var\(--control-border\)/],
+    ['.atlas select', /\.atlas select\s*\{[^}]*border:1px solid var\(--control-border\)/],
+    ['.atlas .pager button', /\.atlas \.pager button\s*\{[^}]*border:1px solid var\(--control-border\)/],
+    ['.atlas .index-context button', /\.atlas \.index-context button\s*\{[^}]*border:1px solid var\(--control-border\)/],
+  ]) {
+    if (!re.test(canadaCss)) {
+      throw new Error(`vendor-atlas: missing --control-border on ${label} in canada/canada.css`);
+    }
+  }
+  const schoolsHtml = readFileSync(join(out, 'schools', 'index.html'), 'utf8');
+  if (
+    !/#find-school\s*\{[^}]*border:1px solid var\(--control-border\)/.test(schoolsHtml) ||
+    !/#clear\s*\{[^}]*border:1px solid var\(--control-border\)/.test(schoolsHtml)
+  ) {
+    throw new Error('vendor-atlas: missing --control-border on #find-school or #clear in schools/index.html');
   }
   for (const asset of ['map-renderer.js', 'charts.js']) {
     if (!readFileSync(join(out, 'assets', asset), 'utf8').includes('MolAstriaWidgets.createTooltip(')) throw new Error(`vendor-atlas: missing tooltip controller in ${asset}`);
