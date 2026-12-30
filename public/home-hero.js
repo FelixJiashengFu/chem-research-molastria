@@ -331,6 +331,7 @@
       turn: (dir, to = cur + dir) => { const u = swap((to % N + N) % N); return u; },
       allowed: () => cur >= 0, reduce: () => motionOff(),
       hold: (on) => { gripped = on; if (on) stage.dataset.picked = '1'; sync(); },
+      plateKey: () => (cur >= 0 && FIGS[cur] ? FIGS[cur].id : String(cur)),
     }) || null;
   };
   const curlScript = (src) => new Promise((ok, no) => { const s = document.createElement('script'); s.src = src; s.onload = ok; s.onerror = no; document.head.append(s); });
