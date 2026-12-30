@@ -295,6 +295,10 @@ function handWritten() {
   const to = Object.values(load('toronto/to-data.js'))[0];
   sec = section('toronto', 'toronto/index.html', '多伦多大学 · AI 化学', 'U of T · AI Chemistry');
   for (const o of to.orgs || []) add('lab', sec, `o-${o.id}`, [zh(o.name), en(o.name)], [zh(o.line), en(o.line)]);
+
+  const al = load('ai-labs/al-data.js').MOLASTRIA_AILABS;
+  sec = section('ailabs', 'ai-labs/index.html', '世界 AI 材料实验室', 'AI Materials Labs');
+  for (const l of al.labs) add('lab', sec, `l-${l.id}`, l.name, l.line, [[l.abbr, l.place[0], ...l.who[0].split(/[、，]|等/)].filter(Boolean), [l.abbr, l.place[1]]]);
 }
 /** 只取一种语言的那一半，结构不变。 */
 function mapLang(v, i) {

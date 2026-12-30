@@ -231,6 +231,8 @@ test('migrated outline button and active tab selectors use --control-border and 
     ['programming/pl.css', '.pl-filter button'],
     ['spectra/spectra.css', '.sp-chip'],
     ['toronto/to.css', '.to-chip'],
+    ['ai-labs/al.css', '.al-seg button,.al-way-go,.al-more button,#al-clear'],
+    ['ai-labs/al.css', '.al-names a'],
     ['dft/dft.css', '.dft-chip'],
     ['molecule/molecule.css', '.mo-chip'],
     ['molecule/molecule.css', '.mo-pick'],

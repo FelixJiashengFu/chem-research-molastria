@@ -18,6 +18,7 @@
     network: 'graph 关系 network',
     research: 'university 大学 map',
     toronto: 'toronto uoft u of t 多伦多 多大 university acceleration consortium 加速联盟 self-driving lab sdl 自驱实验室 自动化实验 matter lab aspuru-guzik clean energy lab voznyy a3md vector lilienfeld scinet trillium',
+    ailabs: 'ai materials lab self-driving autonomous laboratory sdl 自驱实验室 自动化实验室 材料发现 a-lab alab gnome mattergen crest scigen chemputer coscientist mobile robot chemist 机器化学家 机器人化学家 nims argonne polybot berkeley deepmind periodic lila 加速倍数',
     radar: 'arxiv chemrxiv preprint',
     digest: 'weekly digest newsletter',
     news: { primary: 'news 新闻 最新 研究进展', secondary: 'material 材料 mof 金属有机框架 多孔 porous qubit 量子传感 quantum sensing epr odmr 自旋 spin' },

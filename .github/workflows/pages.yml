@@ -75,6 +75,8 @@ jobs:
         run: node --test tools/news-test.mjs
       - name: U of T zone and company map content
         run: node --test tools/toronto-test.mjs
+      - name: AI materials labs models and content
+        run: node --test tools/ai-labs-test.mjs
       - name: Chemistry Disciplines models and content
         run: node --test tools/chemistry-test.mjs
       - name: Spectra Hall models and content
