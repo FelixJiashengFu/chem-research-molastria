@@ -11,6 +11,7 @@
   if (document.documentElement.lang === 'en') $('t-phonon')?.querySelectorAll('[data-en]').forEach((el) => { el.textContent = el.dataset.en; });
   const esc = (s) => String(s ?? '').replace(/[&<>"']/g, (c) => ({ '&': '&amp;', '<': '&lt;', '>': '&gt;', '"': '&quot;', "'": '&#39;' }[c]));
   const tr = (s) => (window.ChemI18n?.t ? window.ChemI18n.t(s) : s);
+  const en = () => document.documentElement.lang === 'en';
   const KEY = 'molastria-code';
   const load = () => { try { return JSON.parse(localStorage.getItem(KEY) || '{}') || {}; } catch { return {}; } };
   const save = (patch) => { try { localStorage.setItem(KEY, JSON.stringify({ ...load(), ...patch })); } catch { /* 隐私模式 */ } };
@@ -56,12 +57,17 @@
     $('ph-own').hidden = S.source !== 'structure';
     $('ph-engine').value = S.engine;
     const E = P.ENGINE[S.engine];
-    $('ph-engine-note').textContent = `${tr('许可证')}：${tr(E.license)}。${tr(E.note)}`;
+    const isEn = en();
+    $('ph-engine-note').textContent = isEn
+      ? `${tr('许可证')}: ${tr(E.license)}. ${tr(E.note)}`
+      : `${tr('许可证')}：${tr(E.license)}。${tr(E.note)}`;
     const s = state(), est = P.estimate(s), why = est.error || P.engineProblem(s, est);
     let bad = '';
     try { P.body(s); } catch (e) { bad = e.message; }
     const parts = [];
-    if (est.superAtoms) parts.push(`${tr('晶胞')} ${est.cellAtoms} ${tr('个原子')}，${tr('超胞')} ${est.superAtoms} ${tr('个原子')}${est.exact ? '' : `（${tr('估算')}）`}`);
+    if (est.superAtoms) parts.push(isEn
+      ? `${tr('晶胞')} ${est.cellAtoms} ${tr('个原子')}, ${tr('超胞')} ${est.superAtoms} ${tr('个原子')}${est.exact ? '' : ` (${tr('估算')})`}`
+      : `${tr('晶胞')} ${est.cellAtoms} ${tr('个原子')}，${tr('超胞')} ${est.superAtoms} ${tr('个原子')}${est.exact ? '' : `（${tr('估算')}）`}`);
     if (est.note) parts.push(tr(est.note));
     if (why || bad) parts.push(tr(why || bad));
     $('ph-estimate').textContent = parts.join(' · ');
@@ -72,7 +78,7 @@
       : ln === 'offline' ? tr('站长的电脑现在离线，可以先用右边的脚本')
       : ln === 'missing' ? tr('站长的电脑上还没有装这个引擎')
       : `${tr('用掉今天在线计算次数')} ${P.COST} ${tr('次')}${h && (h.queue || h.running) ? ` · ${tr('前面排队')} ${(h.queue || 0) + (h.running ? 1 : 0)} ${tr('个')}` : ''}`;
-    $('ph-install').innerHTML = `${esc(tr('安装'))}：<code translate="no">pip install phonopy spglib seekpath ase${E.emtOnly ? '' : ' fairchem-core'}</code>${E.emtOnly ? '' : `。${esc(tr('UMA 要先在 Hugging Face 上同意许可证并登录'))}`}`;
+    $('ph-install').innerHTML = `${esc(tr('安装'))}${isEn ? ': ' : '：'}<code translate="no">pip install phonopy spglib seekpath ase${E.emtOnly ? '' : ' fairchem-core'}</code>${E.emtOnly ? '' : `${isEn ? '. ' : '。'}${esc(tr('UMA 要先在 Hugging Face 上同意许可证并登录'))}`}`;
     $('ph-script').textContent = P.script(s);
     save({ phSource: S.source, phPreset: S.preset, phEngine: S.engine, phStructure: s.structure.slice(0, P.LIMITS.maxText), phFormat: s.format,
       phSc: s.supercell, phDisp: s.displacement, phMesh: s.mesh, phTmax: s.tMax, phRelax: s.relax, phUnit: S.unit });
@@ -210,8 +216,15 @@
     const fake = r.fake ? ` · ${tr('测试用的假数据')}` : '';
     const cubic = Math.abs(lat.a - lat.b) < 1e-4 && Math.abs(lat.b - lat.c) < 1e-4;
     const cell = cubic ? `a = ${f(lat.a, 4)} Å` : `a, b, c = ${f(lat.a, 3)}, ${f(lat.b, 3)}, ${f(lat.c, 3)} Å · α, β, γ = ${f(lat.alpha, 1)}°, ${f(lat.beta, 1)}°, ${f(lat.gamma, 1)}°`;
-    $('ph-meta').innerHTML = `<b translate="no">${esc(K ? K.chem(r.formula || '') : r.formula)}</b> · ${esc(tr('空间群'))} <b translate="no">${esc(sy.international)}</b>（No. ${esc(sy.number)}，${esc(tr('点群'))} <span translate="no">${esc(sy.point_group)}</span>，${esc(tr(sy.crystal_system || ''))}）`
-      + ` · ${esc(cell)}${r.relax ? `（${esc(tr('优化前'))} ${f(r.lattice_input?.a, 4)} Å）` : ''}<br>`
+    const isEn = en();
+    const symDetail = isEn
+      ? ` (No. ${esc(sy.number)}, ${esc(tr('点群'))} <span translate="no">${esc(sy.point_group)}</span>, ${esc(tr(sy.crystal_system || ''))})`
+      : `（No. ${esc(sy.number)}，${esc(tr('点群'))} <span translate="no">${esc(sy.point_group)}</span>，${esc(tr(sy.crystal_system || ''))}）`;
+    const relaxDetail = r.relax
+      ? (isEn ? ` (${esc(tr('优化前'))} ${f(r.lattice_input?.a, 4)} Å)` : `（${esc(tr('优化前'))} ${f(r.lattice_input?.a, 4)} Å）`)
+      : '';
+    $('ph-meta').innerHTML = `<b translate="no">${esc(K ? K.chem(r.formula || '') : r.formula)}</b> · ${esc(tr('空间群'))} <b translate="no">${esc(sy.international)}</b>${symDetail}`
+      + ` · ${esc(cell)}${relaxDetail}<br>`
       + `${esc(tr('原胞'))} ${esc(sy.n_primitive)} · ${esc(tr('惯用胞'))} ${esc(sy.n_conventional)} · ${esc(tr('超胞'))} ${esc((r.supercell || []).join('×'))} = ${esc(r.n_supercell)} ${esc(tr('个原子'))} · ${esc(r.n_displacements)} ${esc(tr('个位移超胞'))} · ${esc(tr('位移'))} ${esc(r.displacement_a)} Å`
       + ` · Wyckoff <span translate="no">${esc((sy.wyckoffs || []).join(', '))}</span><br>`
       + `<span class="cd-dim">${esc(lastModel || '')}${lastModel ? ' · ' : ''}phonopy ${esc(v.phonopy || '')} · spglib ${esc(v.spglib || '')} · seekpath ${esc(v.seekpath || '')}${esc(fake)}</span>`;
@@ -220,7 +233,7 @@
     const th = P.thermal(r), temps = [100, 298.15, 500, 1000].filter((T) => T <= (th.T[th.T.length - 1] || 0) + 1e-9);
     const rows = temps.map((T) => P.at(r, T)).filter(Boolean);
     $('ph-table').innerHTML = `<thead><tr><th>T (K)</th><th>C<sub>V</sub> (J/K/mol)</th><th>C<sub>V</sub> / 3NR</th><th>S (J/K/mol)</th><th>F (kJ/mol)</th></tr></thead><tbody>${rows.map((x) => `<tr><td class="cd-num">${f(x.T, 0)}</td><td class="cd-num">${f(x.Cv, 3)}</td><td class="cd-num">${f(x.Cv / th.dp, 3)}</td><td class="cd-num">${f(x.S, 3)}</td><td class="cd-num">${f(x.F, 3)}</td></tr>`).join('')}</tbody>`
-      + `<caption class="cd-small">${esc(tr('每摩尔原胞'))}（${esc(th.n)} ${esc(tr('个原子'))}）· ${esc(tr('零点能'))} ${f(th.zpe, 3)} kJ/mol · ${esc(tr('最高频率'))} ${f(P.toUnit(r.max_frequency_thz, S.unit), P.UNITS[S.unit].d)} ${esc(P.UNITS[S.unit].label)}</caption>`;
+      + `<caption class="cd-small">${esc(tr('每摩尔原胞'))}${isEn ? ` (${esc(th.n)} ${esc(tr('个原子'))}) · ` : `（${esc(th.n)} ${esc(tr('个原子'))}）· `}${esc(tr('零点能'))} ${f(th.zpe, 3)} kJ/mol · ${esc(tr('最高频率'))} ${f(P.toUnit(r.max_frequency_thz, S.unit), P.UNITS[S.unit].d)} ${esc(P.UNITS[S.unit].label)}</caption>`;
     $('ph-caveat').textContent = tr('谐振近似：频率不随温度变，没有热膨胀（要的话用准谐近似，在几个体积上各算一次）。热学量对每摩尔原胞，F 含零点能。力来自所选的模型，不是 DFT；EMT 只适合教学和检查流程。超胞太小时，远处的力常数被截掉，布里渊区边上的频率会偏；加大超胞看看收不收敛。');
   }
 
@@ -228,4 +241,6 @@
   refresh();
   // e2e and debugging: what the tab shows now
   window.MolAstriaPhononTab = { state, show, get last() { return last; } };
+  // 词典比第一次画得晚时，画过的说明再按英文画一遍
+  document.addEventListener('chemhub:i18n', render, { once: true });
 })();

@@ -117,6 +117,81 @@ test('scripts: the right quacc recipe, the molecules, the licence notes; comment
   assert.ok(evil.includes('"C\\"\\nimport os"'), 'a SMILES cannot break out of its string');
 });
 
+test('quacc.js renders single ORCA local-only label and locale-aware punctuation', () => {
+  const chunks = [];
+  for (const f of ['../public/i18n/en-core.js', '../public/i18n/en-code.js']) {
+    vm.runInNewContext(readFileSync(new URL(f, import.meta.url), 'utf8'), { window: { __CHEM_I18N_CHUNKS__: chunks } });
+  }
+  const dict = Object.assign({}, ...chunks);
+  const zhPunct = /[：。，；（）]/;
+
+  function mountQuacc({ lang, storage = {} }) {
+    const ids = [
+      'p-quacc', 'qc-recipes', 'qc-engine', 'qc-engine-note', 'qc-method', 'qc-basis', 'qc-metal', 'qc-index',
+      'qc-fmax', 'qc-temp', 'qc-list', 'qc-mols', 'qc-slab', 'qc-method-l', 'qc-basis-l', 'qc-fmax-l',
+      'qc-temp-l', 'qc-count', 'qc-run', 'qc-cost', 'qc-install', 'qc-script', 'qc-status', 'qc-sample',
+      'qc-copy', 'qc-save', 'qc-csv', 'qc-json', 'qc-result', 'qc-meta', 'qc-table', 'qc-chart', 'qc-caveat',
+    ];
+    const els = Object.fromEntries(ids.map((id) => {
+      const listeners = {};
+      return [id, {
+        id, value: '', hidden: false, disabled: false, textContent: '', innerHTML: '', dataset: {},
+        addEventListener(type, fn) { (listeners[type] ||= []).push(fn); },
+        dispatch(type) { (listeners[type] || []).forEach((fn) => fn({ target: this })); },
+        setAttribute() {},
+      }];
+    }));
+    els['qc-index'].value = '1';
+    els['qc-fmax'].value = '0.01';
+    els['qc-temp'].value = '298.15';
+
+    const store = new Map(Object.entries(storage));
+    const win = {
+      MolAstriaQuacc: Q,
+      ChemI18n: { lang, t: (s) => (lang === 'en' && Object.hasOwn(dict, s) ? dict[s] : s) },
+      MOLASTRIA_PAY: { accountApi: '' },
+    };
+    const doc = {
+      documentElement: { lang },
+      getElementById: (id) => els[id] || null,
+      querySelectorAll: () => [],
+      querySelector: () => null,
+      addEventListener() {},
+    };
+    const sandbox = {
+      window: win, document: doc,
+      localStorage: { getItem: (k) => store.get(k) ?? null, setItem: (k, v) => store.set(k, String(v)) },
+      setTimeout, URL, Blob,
+    };
+    vm.runInNewContext(readFileSync(new URL('../public/code/quacc.js', import.meta.url), 'utf8'), sandbox);
+    return { els };
+  }
+
+  // English mode: ORCA option has a single "(local only)", ORCA install suffix is translated, no Chinese punctuation
+  const enOr = mountQuacc({ lang: 'en', storage: { 'molastria-code': JSON.stringify({ qcEngine: 'orca', qcList: 'CCO ethanol\nbad;smiles' }) } });
+  assert.ok(enOr.els['qc-engine'].innerHTML.includes('<option value="orca">ORCA (local only)</option>'), enOr.els['qc-engine'].innerHTML);
+  assert.doesNotMatch(enOr.els['qc-engine'].innerHTML, /local only.*local only/);
+  assert.match(enOr.els['qc-engine-note'].textContent, /^License: Free for academics; commercial use needs a paid licence\. ORCA is free only/);
+  assert.doesNotMatch(enOr.els['qc-engine-note'].textContent, zhPunct);
+  assert.match(enOr.els['qc-count'].textContent, /Lines that are not SMILES: 2/);
+  assert.doesNotMatch(enOr.els['qc-count'].textContent, zhPunct);
+  assert.match(enOr.els['qc-install'].innerHTML, /^Install: <code translate="no">pip install quacc rdkit<\/code>; download ORCA after registering at orcaforum\.kofo\.mpg\.de, then set QUACC_ORCA_CMD$/);
+  assert.doesNotMatch(enOr.els['qc-install'].innerHTML, zhPunct);
+
+  // English mode for slabs (EMT): ASCII parentheses in LGPL-2.1 (ASE)
+  const enSlab = mountQuacc({ lang: 'en', storage: { 'molastria-code': JSON.stringify({ qcRecipe: 'slabs' }) } });
+  assert.match(enSlab.els['qc-engine-note'].textContent, /^License: LGPL-2\.1 \(ASE\)\./);
+  assert.doesNotMatch(enSlab.els['qc-engine-note'].textContent, zhPunct);
+
+  // Chinese mode preserves Chinese punctuation and single ORCA（只在本机）
+  const zhOr = mountQuacc({ lang: 'zh-CN', storage: { 'molastria-code': JSON.stringify({ qcEngine: 'orca', qcList: 'CCO ethanol\nbad;smiles' }) } });
+  assert.ok(zhOr.els['qc-engine'].innerHTML.includes('<option value="orca">ORCA（只在本机）</option>'), zhOr.els['qc-engine'].innerHTML);
+  assert.doesNotMatch(zhOr.els['qc-engine'].innerHTML, /只在本机.*只在本机/);
+  assert.match(zhOr.els['qc-engine-note'].textContent, /^许可证：学术免费，商用要买授权。ORCA 只对学术用户免费/);
+  assert.match(zhOr.els['qc-count'].textContent, /不是 SMILES 的行：2/);
+  assert.match(zhOr.els['qc-install'].innerHTML, /^安装：<code translate="no">pip install quacc rdkit<\/code>。ORCA 要到 orcaforum\.kofo\.mpg\.de 注册下载，再设 QUACC_ORCA_CMD$/);
+});
+
 // ── the scripts, run ──
 function python() {
   if (process.env.QUACC_SKIP_PYTHON) return null;
