@@ -154,7 +154,7 @@
         ${b.text.map((p) => C(rich(tx(p)), 'p')).join('')}
         <div class="nw-table-wrap" tabindex="0" role="region" aria-label="${esc(L('关键事实表', 'Key facts table'))}"><table class="nw-nums nw-facts"><tbody>${b.facts.map(([k, v, src, n]) => `<tr><th scope="row">${C(rich(tx(k)))}${n ? C(rich(tx(n)), 'small') : ''}</th><td translate="no">${rich(tx(v))}</td><td><span class="nw-src" data-s="${src}">${esc(tx(D.srcLabel[src]))}</span></td></tr>`).join('')}</tbody></table></div>
         ${r ? `<ol class="nw-refs">${refLine(r).replace(`id="ref-${r.id}"`, `id="ref-b-${b.id}-${r.id}"`)}</ol>` : ''}
-        ${b.links.length ? `<p class="nw-brief-links">${b.links.map(([u, z, e]) => `<a href="${esc(u)}" rel="noopener" target="_blank" translate="no">${esc(en ? e : z)} ${ext}</a>`).join(' · ')}</p>` : ''}
+        ${b.links.length ? `<ul class="nw-brief-links">${b.links.map(([u, z, e]) => `<li><a href="${esc(u)}" rel="noopener" target="_blank" translate="no">${esc(en ? e : z)} ${ext}</a></li>`).join('')}</ul>` : ''}
         <ul class="nw-related">${b.related.map((k) => D.site[k]).filter(Boolean).map(([h, z, e]) => `<li><a class="button" href="${esc(h)}" translate="no">${esc(en ? e : z)} <i class="ico-ext ico-right" aria-hidden="true"></i></a></li>`).join('')}</ul>
       </article>`;
     }).join('');
