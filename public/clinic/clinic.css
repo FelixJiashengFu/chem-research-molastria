@@ -39,7 +39,7 @@ body{margin:0;background:var(--paper);color:var(--ink);font:15px/1.75 var(--font
 .cl-status a{display:inline-flex;align-items:center;min-height:24px;margin-inline-start:4px}
 .cl-try{display:flex;flex-wrap:wrap;align-items:center;gap:8px;margin-top:14px;padding-top:12px;border-top:1px solid var(--line);font-size:13.5px;color:var(--muted)}
 .cl-try span{margin-inline-end:4px}
-.cl-try button{min-height:34px;padding:4px 13px;border:1px solid var(--line-strong);border-radius:999px;background:none;color:var(--ink-2);font:500 13.5px/1.45 var(--font-sans);cursor:pointer}
+.cl-try button{min-height:34px;padding:4px 13px;border:1px solid var(--control-border);border-radius:999px;background:none;color:var(--ink-2);font:500 13.5px/1.45 var(--font-sans);cursor:pointer}
 @media (hover:hover){.cl-try button:hover{border-color:var(--gold);background:var(--gold-soft)}}
 .cl-dim{margin:8px 0 0;font-size:13px;line-height:1.65;color:var(--muted)}
 
@@ -84,7 +84,7 @@ body{margin:0;background:var(--paper);color:var(--ink);font:15px/1.75 var(--font
 .cl-steps .is-last .cl-when{color:var(--warn)}
 .cl-code{position:relative;display:grid;grid-template-columns:minmax(0,1fr) auto;align-items:start;margin-top:10px;border:1px solid var(--line-strong);border-radius:10px;background:var(--paper)}
 .cl-code pre{margin:0;padding:11px 14px;overflow-x:auto;font:13px/1.7 var(--font-mono);border-radius:10px;tab-size:4}
-.cl-code button{min-width:56px;min-height:32px;margin:6px;padding:3px 10px;border:1px solid var(--line-strong);border-radius:8px;background:var(--surface);color:var(--ink-2);font:600 12.5px/1.4 var(--font-sans);cursor:pointer}
+.cl-code button{min-width:56px;min-height:32px;margin:6px;padding:3px 10px;border:1px solid var(--control-border);border-radius:8px;background:var(--surface);color:var(--ink-2);font:600 12.5px/1.4 var(--font-sans);cursor:pointer}
 @media (hover:hover){.cl-code button:hover{border-color:var(--gold);color:var(--ink)}}
 
 .cl-side{min-width:0;font-size:14.5px;line-height:1.7}

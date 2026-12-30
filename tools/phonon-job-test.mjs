@@ -161,6 +161,109 @@ test('English visitors: i18n-extract reads both phonon files', () => {
   }
 });
 
+test('phonon.js re-renders on late chemhub:i18n and uses locale-aware punctuation', () => {
+  const chunks = [];
+  for (const f of ['../public/i18n/en-core.js', '../public/i18n/en-code.js']) {
+    vm.runInNewContext(readFileSync(new URL(f, import.meta.url), 'utf8'), { window: { __CHEM_I18N_CHUNKS__: chunks } });
+  }
+  const dict = Object.assign({}, ...chunks);
+  const zhPunct = /[：。，；（）]/;
+
+  function mountPhonon({ lang, dictReady, storage = {} }) {
+    const ids = [
+      'p-phonon', 't-phonon', 'ph-presets', 'ph-own', 'ph-engine', 'ph-engine-note', 'ph-text', 'ph-format',
+      'ph-sa', 'ph-sb', 'ph-sc', 'ph-disp', 'ph-mesh', 'ph-tmax', 'ph-relax', 'ph-unit', 'ph-estimate',
+      'ph-run', 'ph-cost', 'ph-install', 'ph-script', 'ph-status', 'ph-sample-poscar', 'ph-sample-cif',
+      'ph-file', 'ph-copy', 'ph-save', 'ph-csv', 'ph-json', 'ph-poscar', 'ph-result', 'ph-meta',
+      'ph-verdict', 'ph-table', 'ph-caveat', 'ph-band', 'ph-dos', 'ph-thermal',
+    ];
+    const els = Object.fromEntries(ids.map((id) => {
+      const listeners = {};
+      return [id, {
+        id, value: '', checked: false, hidden: false, disabled: false, textContent: '', innerHTML: '', dataset: {},
+        addEventListener(type, fn) { (listeners[type] ||= []).push(fn); },
+        dispatch(type) { (listeners[type] || []).forEach((fn) => fn({ target: this })); },
+        querySelectorAll() { return []; },
+        setAttribute() {},
+      }];
+    }));
+    els['ph-format'].value = 'poscar';
+    els['ph-sa'].value = '2'; els['ph-sb'].value = '2'; els['ph-sc'].value = '2';
+    els['ph-disp'].value = '0.01'; els['ph-mesh'].value = '16'; els['ph-tmax'].value = '1000';
+    els['ph-relax'].checked = true;
+    els['ph-unit'].value = 'thz';
+
+    const docListeners = {};
+    let loaded = dictReady;
+    const store = new Map(Object.entries(storage));
+    const win = {
+      MolAstriaPhonon: P,
+      ChemI18n: { lang, t: (s) => (lang === 'en' && loaded && Object.hasOwn(dict, s) ? dict[s] : s) },
+      MOLASTRIA_PAY: { accountApi: '' },
+    };
+    const doc = {
+      documentElement: { lang },
+      getElementById: (id) => els[id] || null,
+      querySelectorAll: () => [],
+      querySelector: () => null,
+      addEventListener(type, fn, opts) { (docListeners[type] ||= []).push({ fn, once: !!opts?.once }); },
+      dispatchEvent(type) {
+        const list = (docListeners[type] || []).slice();
+        docListeners[type] = list.filter((x) => !x.once);
+        list.forEach((x) => x.fn({ type }));
+      },
+    };
+    const sandbox = {
+      window: win, document: doc,
+      localStorage: { getItem: (k) => store.get(k) ?? null, setItem: (k, v) => store.set(k, String(v)) },
+      setTimeout, URL, Blob,
+    };
+    vm.runInNewContext(readFileSync(new URL('../public/code/phonon.js', import.meta.url), 'utf8'), sandbox);
+    return {
+      els, win,
+      fireI18n() { loaded = true; doc.dispatchEvent('chemhub:i18n'); },
+    };
+  }
+
+  // Late en-code.js load: initial render has Chinese note, chemhub:i18n re-renders in English without Chinese punctuation
+  const late = mountPhonon({ lang: 'en', dictReady: false });
+  assert.match(late.els['ph-engine-note'].textContent, /教学用势/);
+  late.fireI18n();
+  assert.match(late.els['ph-engine-note'].textContent, /^License: LGPL-2\.1 \(ASE\)\. EMT is a teaching potential/);
+  assert.doesNotMatch(late.els['ph-engine-note'].textContent, zhPunct);
+  assert.match(late.els['ph-estimate'].textContent, /^Cell 4 atoms, Supercell 32 atoms$/);
+  assert.doesNotMatch(late.els['ph-estimate'].textContent, zhPunct);
+  assert.match(late.els['ph-install'].innerHTML, /^Install: <code translate="no">pip install phonopy spglib seekpath ase<\/code>$/);
+  assert.doesNotMatch(late.els['ph-install'].innerHTML, zhPunct);
+
+  // Switch to UMA and custom POSCAR (approximate estimate), plus show(FIX) result metadata & table caption
+  late.els['ph-engine'].value = 'uma';
+  late.els['ph-engine'].dispatch('change');
+  assert.match(late.els['ph-engine-note'].textContent, /^License: FAIR Chemistry License\. UMA's inorganic materials task/);
+  assert.doesNotMatch(late.els['ph-engine-note'].textContent, zhPunct);
+  assert.match(late.els['ph-install'].innerHTML, /^Install: <code translate="no">.*fairchem-core<\/code>\. UMA requires accepting/);
+  assert.doesNotMatch(late.els['ph-install'].innerHTML, zhPunct);
+
+  const ownEn = mountPhonon({ lang: 'en', dictReady: true, storage: { 'molastria-code': JSON.stringify({ phSource: 'structure', phStructure: P.SAMPLES.poscar, phEngine: 'uma' }) } });
+  assert.match(ownEn.els['ph-estimate'].textContent, /Cell 2 atoms, Supercell 16 atoms \(Estimate\)/);
+  assert.doesNotMatch(ownEn.els['ph-estimate'].textContent, zhPunct);
+  ownEn.win.MolAstriaPhononTab.show(FIX);
+  assert.match(ownEn.els['ph-meta'].innerHTML, /\(No\. 225, Point group <span translate="no">m-3m<\/span>, /);
+  assert.match(ownEn.els['ph-meta'].innerHTML, /\(before optimisation /);
+  assert.doesNotMatch(ownEn.els['ph-meta'].innerHTML, zhPunct);
+  assert.match(ownEn.els['ph-table'].innerHTML, /Per mole of primitive cells \(1 atoms\) · Zero-point energy/);
+  assert.doesNotMatch(ownEn.els['ph-table'].innerHTML, zhPunct);
+
+  // Chinese mode preserves Chinese punctuation
+  const zh = mountPhonon({ lang: 'zh-CN', dictReady: true });
+  assert.match(zh.els['ph-engine-note'].textContent, /^许可证：LGPL-2\.1 \(ASE\)。EMT 是只给/);
+  assert.match(zh.els['ph-estimate'].textContent, /^晶胞 4 个原子，超胞 32 个原子$/);
+  assert.match(zh.els['ph-install'].innerHTML, /^安装：<code translate="no">pip install phonopy spglib seekpath ase<\/code>$/);
+  zh.win.MolAstriaPhononTab.show(FIX);
+  assert.match(zh.els['ph-meta'].innerHTML, /（No\. 225，点群 <span translate="no">m-3m<\/span>，/);
+  assert.match(zh.els['ph-table'].innerHTML, /每摩尔原胞（1 个原子）· 零点能/);
+});
+
 const PYTHON = process.env.PHONON_PYTHON || 'python3';
 const hasPhonopy = !process.env.PHONON_SKIP_PYTHON && spawnSync(PYTHON, ['-c', 'import phonopy, spglib, seekpath, ase'], { encoding: 'utf8' }).status === 0;
 const hasPython = !process.env.PHONON_SKIP_PYTHON && spawnSync(PYTHON, ['--version']).status === 0;

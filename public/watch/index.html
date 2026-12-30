@@ -5,6 +5,19 @@
 <meta name="viewport" content="width=device-width,initial-scale=1">
 <meta name="description" content="观看 MolAstria Integrated Chemical Research &amp; Computing Foundry 的完整视频导览。">
 <title>视频导览 · MolAstria</title>
+<script>
+(function () {
+  var root = document.documentElement;
+  var lang = new URLSearchParams(location.search).get('lang');
+  try {
+    if (lang !== 'en' && lang !== 'zh') lang = localStorage.getItem('chemhub-lang');
+  } catch {}
+  if (lang === 'en') {
+    root.lang = 'en';
+    document.title = 'Video Tour · MolAstria';
+  }
+})();
+</script>
 <link rel="stylesheet" href="../shared-nav.css">
 <script src="../shared-widgets.js" defer data-skip-link></script>
 <style>
@@ -50,6 +63,9 @@ main{width:min(100% - 2rem,60rem);margin:auto;padding:2rem 0 4rem}.brand{color:v
 </main>
 <script>
 const video = document.getElementById('video');
+if (document.documentElement.lang === 'en' && video) {
+  video.setAttribute('aria-label', 'MolAstria full video tour');
+}
 const status = document.getElementById('status');
 async function start() {
   const paths = Array.from({length: 5}, (_, i) => 'video-0' + i + '.bin');

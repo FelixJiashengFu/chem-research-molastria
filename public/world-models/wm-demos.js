@@ -248,7 +248,7 @@ window.MOLASTRIA_WM_DEMOS = (K, DEMOS) => {
     draw(s, [tv, xv, sv], c) {
       const fit_ = memo(s, 's', `${s.noise}|${s.lth}`, () => M.sindy({ noise: s.noise, thresh: 10 ** s.lth }));
       const eq = ['ẋ', 'ẏ', 'ż'], term = (coef) => coef.map((v, k) => (v ? `${v < 0 ? '−' : '+'} ${fix(Math.abs(v), 3)} ${M.LIB_NAMES[k] === '1' ? '' : M.LIB_NAMES[k]}` : '')).filter(Boolean).join(' ').replace(/^\+ /, '') || '0';
-      tv.innerHTML = `<table class="mdf-peaks"><thead><tr><th></th><th>${esc(L('找回的', 'Recovered'))}</th><th>${esc(L('真实的', 'True'))}</th></tr></thead><tbody>${fit_.Xi.map((row, d) => `<tr><td>${eq[d]} =</td><td>${esc(term(row))}</td><td>${esc(term(M.LZ_TRUE[d]))}</td></tr>`).join('')}</tbody></table>`;
+      tv.innerHTML = `<table class="mdf-peaks"><thead><tr><th scope="col"><span class="sr-only">${esc(L('方程', 'Equation'))}</span></th><th scope="col">${esc(L('找回的', 'Recovered'))}</th><th scope="col">${esc(L('真实的', 'True'))}</th></tr></thead><tbody>${fit_.Xi.map((row, d) => `<tr><td>${eq[d]} =</td><td>${esc(term(row))}</td><td>${esc(term(M.LZ_TRUE[d]))}</td></tr>`).join('')}</tbody></table>`;
       const f = M.sindyF(fit_.Xi), eps = 10 ** s.leps;
       const E = memo(s, 'e', `${s.noise}|${s.lth}|${s.leps}`, () => ({ ens: M.ensembleForecast(f, [-8, 7, 27], { eps, n: 1500, M: 20 }), truth: M.lorenzTraj([-8, 7, 27], 0.01, 1500) }));
       const ts = E.truth.map((_, i) => i * 0.01), pal = [c.accent, c.info, c.violet, c.gold];

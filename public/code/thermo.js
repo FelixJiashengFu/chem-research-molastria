@@ -128,7 +128,7 @@
         [`T·S`, r.TS, r.qhTS, null, L('熵项', 'entropy term')],
         [`G(${st.T} K)`, r.G, r.qhG, r.corr.G, L('吉布斯自由能', 'Gibbs free energy')],
       ];
-      const head = `<tr><th></th><th>RRHO / Eh</th><th>${esc(qsName)}${st.qh ? ' + qh-H' : ''} / Eh</th><th>${L('校正', 'Correction')} / kcal mol⁻¹</th></tr>`;
+      const head = `<tr><td></td><th scope="col">RRHO / Eh</th><th scope="col">${esc(qsName)}${st.qh ? ' + qh-H' : ''} / Eh</th><th scope="col">${L('校正', 'Correction')} / kcal mol⁻¹</th></tr>`;
       const body = rows.map(([name, a, b, c, note]) => `<tr><th scope="row">${esc(name)}<small>${esc(note || '')}</small></th><td class="th-num">${hasE || name === 'ZPE' || name === 'T·S' ? fmt(a) : '—'}</td><td class="th-num">${b === null ? '' : hasE || name === 'T·S' ? fmt(b) : '—'}</td><td class="th-num">${c === null ? '' : fmt(c * kc, 2)}</td></tr>`).join('');
       const qhCorr = r.corr.qhG * kc;
       const shift = TH.concCorrection(st.T, st.std === '1atm' ? 1 : opts.conc) * kc;
@@ -148,7 +148,7 @@
         + (hasE ? '' : `<p class="th-bad">${esc(L('没读到电子能，只给校正量。', 'No electronic energy was found; only corrections are shown.'))}</p>`)
         + (r.warnings.length ? `<ul class="th-warn">${r.warnings.map((w) => `<li>${esc(en ? w.en : w.zh)}</li>`).join('')}</ul>` : '');
       const t = r.terms, kj = (v) => fmt(v / 1000, 3), js = (v) => fmt(v, 3);
-      q('.th-termbox').innerHTML = `<div class="th-tablewrap"><table class="th-table small"><thead><tr><th></th><th>U / kJ mol⁻¹</th><th>S / J mol⁻¹ K⁻¹</th><th>${esc(qsName)} S</th></tr></thead><tbody>`
+      q('.th-termbox').innerHTML = `<div class="th-tablewrap"><table class="th-table small"><thead><tr><td></td><th scope="col">U / kJ mol⁻¹</th><th scope="col">S / J mol⁻¹ K⁻¹</th><th scope="col">${esc(qsName)} S</th></tr></thead><tbody>`
         + [[L('平动', 'Translation'), t.trans.U, t.trans.S, t.trans.S], [L('转动', 'Rotation'), t.rot.U, t.rot.S, t.rot.S], [L('振动（含 ZPE）', 'Vibration (incl. ZPE)'), t.vib.U, t.vib.S, t.vib.qhS], [L('电子（自旋）', 'Electronic (spin)'), 0, t.elec.S, t.elec.S]]
           .map(([n, u, s, s2]) => `<tr><th scope="row">${esc(n)}</th><td class="th-num">${kj(u)}</td><td class="th-num">${js(s)}</td><td class="th-num">${js(s2)}</td></tr>`).join('')
         + `</tbody></table></div>`

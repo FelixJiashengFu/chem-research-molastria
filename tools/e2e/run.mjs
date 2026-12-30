@@ -645,6 +645,21 @@ check('start page: routes open, ticks persist, chapters read elsewhere count, th
   await go(p, '/start/index.html?lang=en');
   assert.match(await p.title(), /^Start Here/);
   assert.doesNotMatch(await text(p, '#start'), HAN);
+  await go(p, '/offline.html?lang=en');
+  assert.equal(await p.evaluate(() => document.documentElement.lang), 'en');
+  assert.equal(await p.title(), 'MolAstria · Offline');
+  assert.equal(await text(p, '.cr-skip .en'), 'Skip to main content');
+  await go(p, '/watch/index.html?lang=en');
+  assert.equal(await p.evaluate(() => document.documentElement.lang), 'en');
+  assert.equal(await p.title(), 'Video Tour · MolAstria');
+  assert.equal(await text(p, '.cr-skip'), 'Skip to main content');
+  assert.equal(await p.getAttribute('#video', 'aria-label'), 'MolAstria full video tour');
+  await go(p, '/programming/index.html?lang=en');
+  assert.equal(await text(p, '.cr-skip'), 'Skip to content');
+  await go(p, '/research-atlas/index.html?lang=en');
+  assert.doesNotMatch(await p.title(), HAN);
+  assert.match(await p.title(), /Research Atlas · MolAstria$/);
+  assert.doesNotMatch(await text(p, 'p.atlas-about'), HAN);
   await p.evaluate(() => { localStorage.setItem('chemhub-lang', 'zh'); localStorage.removeItem('molastria-start'); localStorage.removeItem('molastria-dft'); });
   await finish(p);
 });
@@ -980,14 +995,20 @@ check('hosted AI: a long conversation sends less history and still counts once',
 
 check('Pro pages: no serious accessibility problems in light or dark', async () => {
   const problems = [];
+  const semanticRules = new Set(['aria-allowed-role', 'landmark-unique']);
   for (const colorScheme of ['light', 'dark']) {
     const p = await open({ colorScheme });
-    const scan = async (name) => {
+    const scan = async (name, onlySemantic = false) => {
       await p.waitForTimeout(400); // colour transitions finish
       await p.addScriptTag({ path: fileURLToPath(new URL('./node_modules/axe-core/axe.min.js', import.meta.url)) });
-      const found = await p.evaluate(async () => (await window.axe.run(document, { resultTypes: ['violations'] })).violations
-        .filter((v) => v.impact === 'serious' || v.impact === 'critical')
-        .flatMap((v) => v.nodes.map((n) => `${v.id} ${n.target[0]} ${n.any[0]?.data?.contrastRatio ?? ''} ${n.any[0]?.data?.fgColor ?? ''} on ${n.any[0]?.data?.bgColor ?? ''}`)));
+      const found = await p.evaluate(async ({ onlySemantic: semanticOnly, rules }) => {
+        const opts = semanticOnly
+          ? { runOnly: { type: 'rule', values: rules }, resultTypes: ['violations'] }
+          : { resultTypes: ['violations'] };
+        return (await window.axe.run(document, opts)).violations
+          .filter((v) => semanticOnly || v.impact === 'serious' || v.impact === 'critical' || rules.includes(v.id))
+          .flatMap((v) => v.nodes.map((n) => `${v.id} ${n.target[0]} ${n.any[0]?.data?.contrastRatio ?? ''} ${n.any[0]?.data?.fgColor ?? ''} on ${n.any[0]?.data?.bgColor ?? ''}`));
+      }, { onlySemantic, rules: [...semanticRules] });
       problems.push(...found.map((f) => `${colorScheme} ${name}: ${f}`));
     };
     await go(p, '/pro/index.html');
@@ -997,6 +1018,10 @@ check('Pro pages: no serious accessibility problems in light or dark', async () 
     await signIn(p, 'admin@example.com');
     await p.waitForSelector('#card-list li');
     await scan('account');
+    await go(p, '/news/');
+    await scan('news', true);
+    await go(p, '/train/');
+    await scan('train', true);
     await p.context().close();
   }
   assert.deepEqual(problems, []);
@@ -1281,6 +1306,52 @@ check('research atlas: the copied site loads in its frame, follows the theme, mi
   const left = await ef.evaluate(() => { const w = document.createTreeWalker(document.body, NodeFilter.SHOW_TEXT), out = []; for (let n = w.nextNode(); n; n = w.nextNode()) if (/[\u3400-\u9fff]/.test(n.nodeValue) && !n.parentElement.closest('script,style')) out.push(n.nodeValue.trim()); return out; });
   assert.deepEqual(left, [], 'no Chinese left on the English home page');
   await finish(e);
+
+  // Query parameters on Canada hero links, language toggles, deep links and in-frame filter updates stay mirrored.
+  const q = await open();
+  await go(q, '/research-atlas/index.html');
+  const home = q.frame({ url: /research-atlas\/app\/\?/ });
+  await home.waitForSelector('a[href="canada/?scope=new#directory"]');
+  await Promise.all([
+    q.waitForEvent('framenavigated', { predicate: (fr) => /research-atlas\/app\/canada\//.test(fr.url()) }),
+    home.click('a[href="canada/?scope=new#directory"]'),
+  ]);
+  const ca = q.frame({ url: /research-atlas\/app\/canada\// });
+  await ca.waitForSelector('#scope');
+  await q.waitForFunction(() => location.hash === '#/canada/?scope=new#directory');
+  assert.equal(await ca.locator('#scope').inputValue(), 'new', 'Canada hero link applies scope=new');
+  // Switching language via #cr-lang reloads the wrapper while preserving query state and fragment.
+  await Promise.all([q.waitForNavigation({ waitUntil: 'networkidle' }), q.click('#cr-lang')]);
+  const caEn = q.frame({ url: /research-atlas\/app\/canada\// });
+  await caEn.waitForSelector('#scope');
+  await q.waitForFunction(() => document.documentElement.lang === 'en' && location.hash === '#/canada/?scope=new#directory');
+  assert.equal(await caEn.locator('#scope').inputValue(), 'new', 'scope=new survives #cr-lang reload');
+  // In-frame filter updates via history.replaceState mirror into location.hash without host params.
+  await caEn.selectOption('#province', 'ON');
+  await q.waitForFunction(() => location.hash.includes('scope=new') && location.hash.includes('province=ON'));
+  assert.equal(/[?&](embed|lang|theme|font)=/.test(await q.evaluate(() => location.hash)), false, 'host params do not leak into mirrored hash');
+  await finish(q);
+
+  // Direct query deep links (including percent-encoded non-ASCII search queries) and Schools filter updates.
+  const d = await open();
+  await go(d, '/research-atlas/index.html#/canada/?mode=people&lang=en#directory');
+  const dCa = d.frame({ url: /research-atlas\/app\/canada\// });
+  await dCa.waitForSelector('#mode [data-mode="people"]');
+  assert.equal(await dCa.getAttribute('#mode [data-mode="people"]', 'aria-pressed'), 'true', 'deep link opens Canada people mode');
+  assert.equal(await dCa.evaluate(() => new URLSearchParams(location.search).get('lang')), '', 'host lang overrides stale hash lang');
+  await d.waitForFunction(() => location.hash === '#/canada/?mode=people#directory');
+  await finish(d);
+
+  const s = await open();
+  await go(s, '/research-atlas/index.html#/schools/?country=CA&q=%E5%A4%9A%E4%BC%A6%E5%A4%9A');
+  const dSch = s.frame({ url: /research-atlas\/app\/schools\// });
+  await dSch.waitForSelector('#find-school');
+  assert.equal(await dSch.getAttribute('.seg button[data-f="CA"]', 'aria-pressed'), 'true', 'deep link applies Schools country filter');
+  assert.equal(await dSch.locator('#find-school').inputValue(), '多伦多', 'percent-encoded non-ASCII q survives wrapper');
+  await dSch.click('.seg button[data-f="US"]');
+  await dSch.fill('#find-school', 'MIT');
+  await s.waitForFunction(() => location.hash === '#/schools/?country=US&q=MIT');
+  await finish(s);
 });
 
 check('PreprintRadar in the desktop app: notifications reach the system through the app, not the WebView', async () => {
@@ -3808,8 +3879,12 @@ check('account sign-in mode tabs: reversible #vip hash sync, clean footer, mid-O
   assert.equal(await p.getAttribute('#tab-signin', 'aria-selected'), 'false');
   assert.equal(await p.getAttribute('#tab-vip', 'tabindex'), '0');
   assert.equal(await p.getAttribute('#tab-signin', 'tabindex'), '-1');
-  assert.equal(await p.getAttribute('#login-form', 'role'), 'tabpanel');
-  assert.equal(await p.getAttribute('#login-form', 'aria-labelledby'), 'tab-vip');
+  assert.equal(await p.getAttribute('#tab-signin', 'aria-controls'), 'login-panel');
+  assert.equal(await p.getAttribute('#tab-vip', 'aria-controls'), 'login-panel');
+  assert.equal(await p.getAttribute('#login-panel', 'role'), 'tabpanel');
+  assert.equal(await p.getAttribute('#login-panel', 'aria-labelledby'), 'tab-vip');
+  assert.equal(await p.getAttribute('#login-form', 'role'), null);
+  assert.equal(await p.getAttribute('#login-form', 'aria-labelledby'), null);
   assert.equal(await text(p, '#acct-login .acct-fine'), '看看 Pro 支持者');
   assert.ok(!/·/.test(await text(p, '#acct-login .acct-fine')), 'no dangling separator in .acct-fine');
   assert.equal(await p.locator('#card-toggle').count(), 0);
@@ -3820,7 +3895,7 @@ check('account sign-in mode tabs: reversible #vip hash sync, clean footer, mid-O
   assert.equal(await p.getAttribute('#tab-vip', 'aria-selected'), 'false');
   assert.equal(await p.getAttribute('#tab-signin', 'tabindex'), '0');
   assert.equal(await p.getAttribute('#tab-vip', 'tabindex'), '-1');
-  assert.equal(await p.getAttribute('#login-form', 'aria-labelledby'), 'tab-signin');
+  assert.equal(await p.getAttribute('#login-panel', 'aria-labelledby'), 'tab-signin');
   assert.equal(await p.evaluate(() => location.hash), '');
   assert.ok(await p.locator('#login-next').isVisible());
   assert.ok(await p.locator('#login-free').isVisible());
@@ -3832,34 +3907,34 @@ check('account sign-in mode tabs: reversible #vip hash sync, clean footer, mid-O
   assert.equal(await p.getAttribute('#tab-vip', 'aria-selected'), 'true');
   assert.equal(await p.getAttribute('#tab-vip', 'tabindex'), '0');
   assert.equal(await p.getAttribute('#tab-signin', 'tabindex'), '-1');
-  assert.equal(await p.getAttribute('#login-form', 'aria-labelledby'), 'tab-vip');
+  assert.equal(await p.getAttribute('#login-panel', 'aria-labelledby'), 'tab-vip');
   await p.keyboard.press('Home');
   await p.waitForSelector('#card-field', { state: 'hidden' });
   assert.equal(await p.evaluate(() => document.activeElement?.id), 'tab-signin');
   assert.equal(await p.getAttribute('#tab-signin', 'aria-selected'), 'true');
   assert.equal(await p.getAttribute('#tab-signin', 'tabindex'), '0');
   assert.equal(await p.getAttribute('#tab-vip', 'tabindex'), '-1');
-  assert.equal(await p.getAttribute('#login-form', 'aria-labelledby'), 'tab-signin');
+  assert.equal(await p.getAttribute('#login-panel', 'aria-labelledby'), 'tab-signin');
   await p.keyboard.press('End');
   await p.waitForSelector('#card-field:not([hidden])');
   assert.equal(await p.evaluate(() => document.activeElement?.id), 'tab-vip');
   assert.equal(await p.getAttribute('#tab-vip', 'aria-selected'), 'true');
   assert.equal(await p.getAttribute('#tab-vip', 'tabindex'), '0');
   assert.equal(await p.getAttribute('#tab-signin', 'tabindex'), '-1');
-  assert.equal(await p.getAttribute('#login-form', 'aria-labelledby'), 'tab-vip');
+  assert.equal(await p.getAttribute('#login-panel', 'aria-labelledby'), 'tab-vip');
   await p.keyboard.press('ArrowLeft');
   await p.waitForSelector('#card-field', { state: 'hidden' });
   assert.equal(await p.evaluate(() => document.activeElement?.id), 'tab-signin');
   assert.equal(await p.getAttribute('#tab-signin', 'aria-selected'), 'true');
   assert.equal(await p.getAttribute('#tab-signin', 'tabindex'), '0');
   assert.equal(await p.getAttribute('#tab-vip', 'tabindex'), '-1');
-  assert.equal(await p.getAttribute('#login-form', 'aria-labelledby'), 'tab-signin');
+  assert.equal(await p.getAttribute('#login-panel', 'aria-labelledby'), 'tab-signin');
   await p.reload({ waitUntil: 'domcontentloaded' });
   await p.waitForSelector('#acct-login:not([hidden])');
   assert.equal(await p.getAttribute('#tab-signin', 'aria-selected'), 'true');
   assert.equal(await p.getAttribute('#tab-signin', 'tabindex'), '0');
   assert.equal(await p.getAttribute('#tab-vip', 'tabindex'), '-1');
-  assert.equal(await p.getAttribute('#login-form', 'aria-labelledby'), 'tab-signin');
+  assert.equal(await p.getAttribute('#login-panel', 'aria-labelledby'), 'tab-signin');
   assert.ok(await p.locator('#card-field').isHidden());
   // Mid-OTP: mode tabs are disabled and re-enabled on Change email
   await p.fill('#login-email', 'tabs-e2e@example.com');
@@ -4585,6 +4660,7 @@ check('quantum carnival: the hub links its live pavilions, the physics page comp
   const T = async () => Number((await text(p, '#d2-read .fs-big')).replace(/\s*×\s*10/, 'e').replace(/[⁻⁰¹²³⁴⁵⁶⁷⁸⁹]/g, (c) => '-0123456789'['⁻⁰¹²³⁴⁵⁶⁷⁸⁹'.indexOf(c)]));
   const te = await T(); await p.selectOption('#d2-m', 'd'); assert.ok(await T() < te * 1e-3, 'deuteron ≪ electron');
   await p.selectOption('#d2-m', 'e'); await p.click('#d2-go');
+  await p.locator('#d2-packet').scrollIntoViewIfNeeded(); // the packet only moves while its canvas is on screen
   await p.waitForFunction(() => /已穿过势垒的概率：0\.[1-9]/.test(document.querySelector('#d2-pcap').textContent), null, { timeout: 15000 });
   // Demo 3: 0°, 90°, 0° lets a quarter through; demo 4: the optimal angles give 2√2.
   assert.match(await text(p, '#d3-read'), /穿过全部三台\s*0\.25/);
@@ -7327,6 +7403,59 @@ check('code desk: inputs for nine programs, spin check, output reader, software 
   assert.match(await text(e, '#in-status'), /electrons/);
   assert.doesNotMatch(await e.evaluate(() => document.querySelector('main').innerText), /[㐀-鿿]/, 'no Chinese left on the input tab');
   await finish(e);
+});
+
+check('code desk: same-page hashchange switches tabs, triggers lazy check and chem initializers, scrolls ensemble, ignores unknown hashes', async () => {
+  const p = await open();
+  const ctx = p.context();
+  let pypiCalls = 0;
+  await ctx.route('https://pypi.org/pypi/**', (r) => { pypiCalls++; return r.fulfill({ status: 200, contentType: 'application/json', headers: { 'access-control-allow-origin': '*' }, body: JSON.stringify({ info: { name: 'pyscf', version: '2.15.0', summary: 'PySCF', license: 'Apache-2.0', requires_python: '>=3.9', project_urls: { Repository: 'https://github.com/pyscf/pyscf' }, classifiers: [] }, urls: [{ upload_time_iso_8601: '2026-11-05T05:41:29Z' }] }) }); });
+  await ctx.route('https://api.osv.dev/**', (r) => r.fulfill({ status: 200, contentType: 'application/json', headers: { 'access-control-allow-origin': '*' }, body: '{}' }));
+  await ctx.route('https://api.github.com/**', (r) => r.fulfill({ status: 200, contentType: 'application/json', headers: { 'access-control-allow-origin': '*' }, body: JSON.stringify({ full_name: 'pyscf/pyscf', html_url: 'https://github.com/pyscf/pyscf', stargazers_count: 1720, pushed_at: '2026-11-10T02:30:05Z', archived: false, license: { spdx_id: 'Apache-2.0' } }) }));
+  await ctx.route('https://archive.softwareheritage.org/**', (r) => r.fulfill({ status: 200, contentType: 'application/json', headers: { 'access-control-allow-origin': '*' }, body: JSON.stringify({ date: '2026-10-30T12:00:00Z', status: 'full' }) }));
+  await go(p, '/code/index.html');
+  assert.equal(await p.evaluate(() => document.body.dataset.tab), 'input');
+  // #p-phonon
+  await p.evaluate(() => { location.hash = '#p-phonon'; });
+  await p.waitForFunction(() => document.body.dataset.tab === 'phonon');
+  assert.equal(await p.getAttribute('#t-phonon', 'aria-selected'), 'true');
+  assert.equal(await p.isVisible('#p-phonon'), true);
+  assert.equal(await p.evaluate(() => location.hash), '#p-phonon');
+  // #p-chem: RDKit table populates automatically
+  await p.evaluate(() => { location.hash = '#p-chem'; });
+  await p.waitForFunction(() => document.body.dataset.tab === 'chem');
+  assert.equal(await p.isVisible('#p-chem'), true);
+  assert.equal(await p.evaluate(() => location.hash), '#p-chem');
+  await p.waitForFunction(() => /算了 6 个分子/.test(document.getElementById('ci-status').textContent), null, { timeout: 60000 });
+  assert.equal(await p.locator('#ci-table tbody tr[data-i]').count(), 6);
+  // #p-check: software check-up runs once automatically
+  await p.evaluate(() => { location.hash = '#p-check'; });
+  await p.waitForFunction(() => document.body.dataset.tab === 'check');
+  assert.equal(await p.isVisible('#p-check'), true);
+  assert.equal(await p.evaluate(() => location.hash), '#p-check');
+  await p.waitForSelector('#ck-swh .ok');
+  assert.match(await text(p, '#ck-out'), /pyscf 2\.15\.0/);
+  assert.equal(pypiCalls, 1);
+  // #ensemble: switches to output and shows ensemble block
+  await p.evaluate(() => { location.hash = '#ensemble'; });
+  await p.waitForFunction(() => document.body.dataset.tab === 'output');
+  assert.equal(await p.isVisible('#p-output'), true);
+  assert.equal(await p.isVisible('#ensemble'), true);
+  assert.equal(await p.evaluate(() => location.hash), '#ensemble');
+  // unknown hash: ignored, does not reset to input
+  await p.evaluate(() => { location.hash = '#unknown-anchor'; });
+  await p.waitForTimeout(50);
+  assert.equal(await p.evaluate(() => document.body.dataset.tab), 'output');
+  assert.equal(await p.isVisible('#p-output'), true);
+  // non-prefixed tab hash (#search) and returning to #p-check does not re-fetch
+  await p.evaluate(() => { location.hash = '#search'; });
+  await p.waitForFunction(() => document.body.dataset.tab === 'search');
+  assert.equal(await p.isVisible('#p-search'), true);
+  await p.evaluate(() => { location.hash = '#p-check'; });
+  await p.waitForFunction(() => document.body.dataset.tab === 'check');
+  await p.waitForTimeout(50);
+  assert.equal(pypiCalls, 1);
+  await finish(p);
 });
 
 /** Serves OpenChemLib (the SMILES → 3D library the code desk loads from jsDelivr) from tools/e2e/node_modules. */

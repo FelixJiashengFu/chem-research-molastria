@@ -4914,15 +4914,55 @@ function renderETable() {
 }
 
 // ------------------------------------------------------------ SCF 收敛图
+let _parentWidthCache = new WeakMap();
+const _parentWidthObserved = new WeakSet();
+let _parentWidthRO = null;
+function observeParentWidth(el) {
+  if (!el || typeof ResizeObserver !== 'function' || _parentWidthObserved.has(el)) return;
+  if (!_parentWidthRO) {
+    _parentWidthRO = new ResizeObserver(entries => {
+      for (const e of entries) {
+        const w = e.target.clientWidth || 0;
+        if (w > 0) _parentWidthCache.set(e.target, w);
+        else _parentWidthCache.delete(e.target);
+      }
+    });
+  }
+  _parentWidthObserved.add(el);
+  _parentWidthRO.observe(el);
+}
+function clearParentWidthCache() {
+  _parentWidthCache = new WeakMap();
+}
+function canvasParentWidth(cv) {
+  const p = cv && cv.parentElement;
+  if (!p) return 0;
+  if (typeof ResizeObserver !== 'function') return p.clientWidth || 0;
+  let w = _parentWidthCache.get(p);
+  if (w > 0) return w;
+  w = p.clientWidth || 0;
+  if (w > 0) {
+    _parentWidthCache.set(p, w);
+    observeParentWidth(p);
+  }
+  return w;
+}
 function fitCanvas(cv, w, h) {
   const dpr = window.devicePixelRatio || 1;
-  const parentW = cv.parentElement ? cv.parentElement.clientWidth : 0;
+  const parentW = canvasParentWidth(cv);
   if (parentW > 0) w = Math.min(w || parentW, parentW);
   w = Math.max(60, w || 0); h = Math.max(60, h || 0);   // 隐藏的分页里 clientWidth 为 0
-  cv.style.width = '100%'; cv.style.maxWidth = w + 'px'; cv.style.height = 'auto';
-  cv.width = Math.round(w * dpr); cv.height = Math.round(h * dpr);
+  const maxW = w + 'px';
+  if (cv.style.width !== '100%') cv.style.width = '100%';
+  if (cv.style.maxWidth !== maxW) cv.style.maxWidth = maxW;
+  if (cv.style.height !== 'auto') cv.style.height = 'auto';
+  const bw = Math.round(w * dpr), bh = Math.round(h * dpr);
+  if (cv.width !== bw) cv.width = bw;
+  if (cv.height !== bh) cv.height = bh;
   const ctx = cv.getContext('2d');
   ctx.setTransform(dpr, 0, 0, dpr, 0, 0);
+  ctx.globalAlpha = 1;
+  if (typeof ctx.setLineDash === 'function') ctx.setLineDash([]);
   return ctx;
 }
 function drawConv(hist, res) {
@@ -5205,14 +5245,16 @@ function contourPath(ctx, data, N, level, sx, sy, minAbs = 0) {
     }
   }
 }
+let _planeOff = null, _planeOctx = null, _planeImg = null, _planeImgN = 0, _cbarImg = null;
 function redrawPlane() {
   const pl = S.pl; if (!pl || !S.res) return;
   const { data, req, g } = pl, N = req.nx;
-  const cv = $('plot'), W = Math.min(cv.parentElement.clientWidth, 620), H = W;
+  const cv = $('plot'), W = Math.min(canvasParentWidth(cv), 620), H = W;
   const ctx = fitCanvas(cv, W, H);
   const sc = scaleFor(req.kind, data);
-  const off = document.createElement('canvas'); off.width = N; off.height = N;
-  const octx = off.getContext('2d'), img = octx.createImageData(N, N);
+  if (!_planeOff) { _planeOff = document.createElement('canvas'); _planeOctx = _planeOff.getContext('2d'); }
+  if (_planeImgN !== N) { _planeOff.width = N; _planeOff.height = N; _planeImg = _planeOctx.createImageData(N, N); _planeImgN = N; }
+  const off = _planeOff, octx = _planeOctx, img = _planeImg;
   for (let k = 0; k < N * N; k++) {
     const t = Math.max(0, Math.min(1, sc.map(data[k]))), li = Math.round(t * 255) * 3;
     img.data[k * 4] = sc.lut[li]; img.data[k * 4 + 1] = sc.lut[li + 1]; img.data[k * 4 + 2] = sc.lut[li + 2]; img.data[k * 4 + 3] = 255;
@@ -5250,7 +5292,9 @@ function redrawPlane() {
   ctx.strokeStyle = '#e6edf3'; ctx.lineWidth = 2; ctx.beginPath(); ctx.moveTo(14, H - 16); ctx.lineTo(14 + px1, H - 16); ctx.stroke();
   ctx.fillStyle = '#e6edf3'; ctx.font = '11px sans-serif'; ctx.fillText('1 Å', 14, H - 22);
   // 色标
-  const cb = $('cbar'), cctx = cb.getContext('2d'), ci = cctx.createImageData(300, 10);
+  const cb = $('cbar'), cctx = cb.getContext('2d');
+  if (!_cbarImg) _cbarImg = cctx.createImageData(300, 10);
+  const ci = _cbarImg;
   for (let x = 0; x < 300; x++) { const li = Math.round(x / 299 * 255) * 3; for (let y = 0; y < 10; y++) { const o = (y * 300 + x) * 4; ci.data[o] = sc.lut[li]; ci.data[o + 1] = sc.lut[li + 1]; ci.data[o + 2] = sc.lut[li + 2]; ci.data[o + 3] = 255; } }
   cctx.putImageData(ci, 0, 0);
   $('cbMin').textContent = sc.min; $('cbMax').textContent = sc.max + ' ' + sc.unit;
@@ -5285,14 +5329,31 @@ const rotY = t => [Math.cos(t), 0, Math.sin(t), 0, 1, 0, -Math.sin(t), 0, Math.c
 const apply3 = (R, p) => [R[0] * p[0] + R[1] * p[1] + R[2] * p[2], R[3] * p[0] + R[4] * p[1] + R[5] * p[2], R[6] * p[0] + R[7] * p[1] + R[8] * p[2]];
 let g3 = null, t3 = null;
 function draw3DSoon() { clearTimeout(t3); t3 = setTimeout(() => draw3D(), 16); }
+const _molGeomCache = new WeakMap();
+function getMolGeom(atoms) {
+  let g = _molGeomCache.get(atoms);
+  if (g) return g;
+  const N = atoms.length;
+  const center = centroid(atoms.map(a => a.r));
+  const bonds = [];
+  for (let i = 0; i < N; i++) for (let j = 0; j < i; j++) {
+    const d = Math.hypot(...sub(atoms[i].r, atoms[j].r));
+    const rc = (ELEM[atoms[i].sym] || [0, 0.8])[1] + (ELEM[atoms[j].sym] || [0, 0.8])[1];
+    if (d < 1.25 * rc) bonds.push([i, j]);
+  }
+  g = { center, bonds };
+  _molGeomCache.set(atoms, g);
+  return g;
+}
 function draw3D(gIn) {
-  const cv = $('mol3d'), W = cv.parentElement.clientWidth, H = 250;
+  const cv = $('mol3d'), W = canvasParentWidth(cv), H = 250;
   const ctx = fitCanvas(cv, W, H);
   ctx.fillStyle = '#0a0d12'; ctx.fillRect(0, 0, W, H);
   const r = S.res; if (!r) return;
   const g = gIn || (g3 = planeGeom()); if (gIn) g3 = gIn;
+  const mg = getMolGeom(r.atoms);
   if (!S.R3) {
-    const auto = autoPlane(r.atoms.map(a => a.r), centroid(r.atoms.map(a => a.r)));
+    const auto = autoPlane(r.atoms.map(a => a.r), mg.center);
     S.R3 = matMul3(matMul3(rotX(0.5), rotY(-0.55)), [...auto.u, ...auto.v, ...auto.n]);
   }
   const R = S.R3, c = g.center;
@@ -5309,11 +5370,7 @@ function draw3D(gIn) {
   ctx.fillStyle = 'rgba(88,166,255,.10)'; ctx.fill(); ctx.strokeStyle = 'rgba(88,166,255,.55)'; ctx.lineWidth = 1; ctx.stroke();
   // 键与原子按深度排序
   const items = [];
-  for (let i = 0; i < P.length; i++) for (let j = 0; j < i; j++) {
-    const d = Math.hypot(...sub(r.atoms[i].r, r.atoms[j].r));
-    const rc = (ELEM[r.atoms[i].sym] || [0, 0.8])[1] + (ELEM[r.atoms[j].sym] || [0, 0.8])[1];
-    if (d < 1.25 * rc) items.push({ z: (P[i][2] + P[j][2]) / 2 - 0.01, bond: [i, j] });
-  }
+  for (const [i, j] of mg.bonds) items.push({ z: (P[i][2] + P[j][2]) / 2 - 0.01, bond: [i, j] });
   P.forEach((p, i) => items.push({ z: p[2], atom: i }));
   items.sort((a, b) => a.z - b.z);
   const showQ = $('showQ').checked;
@@ -5621,7 +5678,10 @@ function renderFreq() {
   modeR = null;
   startModeAnim();
 }
-let modeRAF = null, modeR = null, modePhase = 0, modeLastT = null;
+let modeRAF = null, modeR = null, modePhase = 0, modeLastT = null, modeInView = true;
+function isModeVisible() {
+  return !document.hidden && modeInView;
+}
 function createFallbackMotion(opts) {
   const en = document.documentElement.lang === 'en';
   const pick = (v) => (Array.isArray(v) ? (en ? v[1] : v[0]) : String(v || ''));
@@ -5694,6 +5754,20 @@ const modeMotionOpts = {
 const modeMotion = window.MolAstriaWidgets?.motionControl
   ? window.MolAstriaWidgets.motionControl(modeMotionOpts)
   : createFallbackMotion(modeMotionOpts);
+if (typeof IntersectionObserver === 'function' && $('modeCv')) {
+  new IntersectionObserver(entries => {
+    const e = entries[entries.length - 1];
+    modeInView = !!(e && (e.isIntersecting || e.intersectionRatio > 0));
+    if (!modeInView) stopModeAnim();
+    else if (!document.hidden && !modeMotion.isPaused()) { modeLastT = null; startModeAnim(); }
+  }, { threshold: 0 }).observe($('modeCv'));
+}
+if (typeof document.addEventListener === 'function') {
+  document.addEventListener('visibilitychange', () => {
+    if (document.hidden) stopModeAnim();
+    else if (modeInView && !modeMotion.isPaused()) { modeLastT = null; startModeAnim(); }
+  });
+}
 function redrawModeStatic() {
   const r = S.res;
   if (!r || !r.freq || !$('view-es').classList.contains('on')) return;
@@ -5705,6 +5779,10 @@ function startModeAnim() {
   if (modeMotion.isPaused()) {
     stopModeAnim();
     drawMode(Math.sin(modePhase));
+    return;
+  }
+  if (!isModeVisible()) {
+    stopModeAnim();
     return;
   }
   if (!modeRAF) {
@@ -5720,20 +5798,29 @@ function stopModeAnim() {
 function modeFrame(t) {
   modeRAF = null;
   const r = S.res;
-  if (!r || !r.freq || !$('view-es').classList.contains('on') || modeMotion.isPaused()) return;
+  if (!r || !r.freq || !$('view-es').classList.contains('on') || modeMotion.isPaused() || !isModeVisible()) return;
   if (modeLastT !== null) modePhase = (modePhase + (t - modeLastT) / 1000 * 2 * Math.PI * 0.7) % (2 * Math.PI);
   modeLastT = t;
   drawMode(Math.sin(modePhase));
   modeRAF = requestAnimationFrame(modeFrame);
 }
+const _modeDmaxCache = new WeakMap();
+function getModeDmax(md, N) {
+  let dmax = _modeDmaxCache.get(md);
+  if (dmax !== undefined) return dmax;
+  dmax = 0;
+  for (let i = 0; i < N; i++) dmax = Math.max(dmax, Math.hypot(md.disp[3 * i], md.disp[3 * i + 1], md.disp[3 * i + 2]));
+  _modeDmaxCache.set(md, dmax);
+  return dmax;
+}
 function drawMode(s) {
-  const cv = $('modeCv'), W = cv.parentElement.clientWidth, H = 300, ctx = fitCanvas(cv, W, H);
+  const cv = $('modeCv'), W = canvasParentWidth(cv), H = 300, ctx = fitCanvas(cv, W, H);
   ctx.fillStyle = '#0a0d12'; ctx.fillRect(0, 0, W, H);
   const r = S.res, md = r.freq.modes[S.mode], N = r.atoms.length;
   const dv = i => [md.disp[3 * i], md.disp[3 * i + 1], md.disp[3 * i + 2]];
-  let dmax = 0; for (let i = 0; i < N; i++) dmax = Math.max(dmax, Math.hypot(...dv(i)));
+  const dmax = getModeDmax(md, N);
   const amp = +$('modeAmp').value * 0.5 / (dmax || 1);
-  const c = centroid(r.atoms.map(a => a.r));
+  const mg = getMolGeom(r.atoms), c = mg.center;
   if (!modeR) { const ap = autoPlane(r.atoms.map(a => a.r), c); modeR = matMul3(matMul3(rotX(0.45), rotY(-0.5)), [...ap.u, ...ap.v, ...ap.n]); }
   const P0 = r.atoms.map(a => apply3(modeR, sub(a.r, c)));
   const D = r.atoms.map((a, i) => apply3(modeR, dv(i).map(v => v * amp)));
@@ -5743,11 +5830,7 @@ function drawMode(s) {
   const sc = Math.min((W / 2 - 10) / mx, (H / 2 - 10) / my, 110);
   const X = p => W / 2 + p[0] * sc, Y = p => H / 2 - p[1] * sc;
   const items = [];
-  for (let i = 0; i < N; i++) for (let j = 0; j < i; j++) {
-    const d = Math.hypot(...sub(r.atoms[i].r, r.atoms[j].r));
-    const rc = (ELEM[r.atoms[i].sym] || [0, 0.8])[1] + (ELEM[r.atoms[j].sym] || [0, 0.8])[1];
-    if (d < 1.25 * rc) items.push({ z: (P[i][2] + P[j][2]) / 2 - 0.01, bond: [i, j] });
-  }
+  for (const [i, j] of mg.bonds) items.push({ z: (P[i][2] + P[j][2]) / 2 - 0.01, bond: [i, j] });
   P.forEach((p, i) => items.push({ z: p[2], atom: i }));
   items.sort((a, b) => a.z - b.z);
   for (const it of items) {
@@ -6033,7 +6116,7 @@ function benchName(b) {
   return `${nm} <span class="comp">${b.basis} · ${meth}</span>`;
 }
 function renderBench(rows) {
-  let h = '<thead><tr><th>类别</th><th>体系 · 基组 · 方法</th><th>比较量</th><th class="r">PySCF</th><th class="r">本页</th><th class="r">偏差</th><th></th></tr></thead><tbody>';
+  let h = `<thead><tr><th scope="col">类别</th><th scope="col">体系 · 基组 · 方法</th><th scope="col">比较量</th><th scope="col" class="r">PySCF</th><th scope="col" class="r">本页</th><th scope="col" class="r">偏差</th><th scope="col"><span class="sr-only">${document.documentElement.lang === 'en' ? 'Pass or fail status' : '通过状态'}</span></th></tr></thead><tbody>`;
   rows.forEach(b => {
     const ok = b.dev != null && Math.abs(b.dev) <= b.tol;
     const d = b.q === 'td' ? 4 : 8;
@@ -6382,20 +6465,29 @@ function siRun() {
   $('siNote').innerHTML = '体相 Si 是 1.12 eV 的间接带隙半导体；团簇越小，量子限域越强、光学能隙越大。可以把小团簇（SiH₄、Si₂H₆、Si₅H₁₂、Si₈H₁₈、Si₁₀H₁₆）依次送到电子结构页，勾选“激发态”，看第一激发能怎样随尺寸减小。几何为未弛豫的体相截取（Si–Si 2.35 Å，Si–H 1.48 Å）。';
   QDS.si = c; siDraw();
 }
+const _siBondCache = new WeakMap();
+function getSiBonds(atoms) {
+  let bonds = _siBondCache.get(atoms);
+  if (bonds) return bonds;
+  bonds = [];
+  for (let i = 0; i < atoms.length; i++) for (let j = i + 1; j < atoms.length; j++) {
+    if (atoms[i].sym === 'H' && atoms[j].sym === 'H') continue;
+    const a = atoms[i].r, b = atoms[j].r;
+    const d = Math.hypot(a[0] - b[0], a[1] - b[1], a[2] - b[2]);
+    if (d < (atoms[i].sym === 'Si' && atoms[j].sym === 'Si' ? 2.6 : 1.7)) bonds.push([i, j]);
+  }
+  _siBondCache.set(atoms, bonds);
+  return bonds;
+}
 function siDraw() {
   const c = QDS.si; if (!c) return;
-  const cv = $('siCv'), W = cv.parentElement.clientWidth, H = Math.min(380, Math.max(240, W * 0.8)), ctx = fitCanvas(cv, W, H);
+  const cv = $('siCv'), W = canvasParentWidth(cv), H = Math.min(380, Math.max(240, W * 0.8)), ctx = fitCanvas(cv, W, H);
   ctx.fillStyle = '#0a0d12'; ctx.fillRect(0, 0, W, H);
   const [a, b] = QDS.rot, ca = Math.cos(a), sa = Math.sin(a), cb = Math.cos(b), sb = Math.sin(b);
   const P = c.atoms.map(at => { const [x, y, z] = at.r, x1 = ca * x + sa * z, z1 = -sa * x + ca * z, y1 = cb * y - sb * z1, z2 = sb * y + cb * z1; return { x: x1, y: y1, z: z2, sym: at.sym }; });
   const ext = Math.max(...P.map(p => Math.hypot(p.x, p.y))) || 1, sc = (Math.min(W, H) / 2 - 18) / ext;
-  const bonds = [];
-  for (let i = 0; i < P.length; i++) for (let j = i + 1; j < P.length; j++) {
-    if (P[i].sym === 'H' && P[j].sym === 'H') continue;
-    const d = Math.hypot(P[i].x - P[j].x, P[i].y - P[j].y, P[i].z - P[j].z);
-    if (d < (P[i].sym === 'Si' && P[j].sym === 'Si' ? 2.6 : 1.7)) bonds.push([i, j, (P[i].z + P[j].z) / 2]);
-  }
-  const items = P.map((p, i) => ({ z: p.z, atom: i })).concat(bonds.map(([i, j, z]) => ({ z: z - 0.01, bond: [i, j] }))).sort((u, v) => u.z - v.z);
+  const bonds = getSiBonds(c.atoms);
+  const items = P.map((p, i) => ({ z: p.z, atom: i })).concat(bonds.map(([i, j]) => ({ z: (P[i].z + P[j].z) / 2 - 0.01, bond: [i, j] }))).sort((u, v) => u.z - v.z);
   const sx = p => W / 2 + p.x * sc, sy = p => H / 2 - p.y * sc;
   for (const it of items) {
     if (it.bond) { const [i, j] = it.bond; ctx.strokeStyle = '#4b5666'; ctx.lineWidth = Math.max(1.5, sc * 0.12); ctx.beginPath(); ctx.moveTo(sx(P[i]), sy(P[i])); ctx.lineTo(sx(P[j]), sy(P[j])); ctx.stroke(); continue; }
@@ -6474,6 +6566,7 @@ function qdShow() {
 function showView(v) {
   for (const b of $('tabs').children) b.classList.toggle('on', b.dataset.v === v);
   for (const id of ['es', 'q', 'qd', 'bench']) $('view-' + id).classList.toggle('on', id === v);
+  clearParentWidthCache();
   if (v === 'es') {
     if (S.res) { drawConv(S.res.history, S.res); drawLevels(); redrawPlane(); draw3D(g3); renderPost(); }
     else { drawConv([], null); drawLevels(); drawPlotPlaceholder(); }
@@ -6494,8 +6587,10 @@ $('qPZoom').addEventListener('change', () => qDrawQPE());
 // ------------------------------------------------------------ 启动
 let rz = null;
 window.addEventListener('resize', () => {
+  clearParentWidthCache();
   clearTimeout(rz);
   rz = setTimeout(() => {
+    clearParentWidthCache();
     if ($('view-es').classList.contains('on')) {
       if (S.res) { drawConv(S.res.history, S.res); drawLevels(); redrawPlane(); draw3D(g3); renderPost(); } else { drawConv([], null); drawLevels(); drawPlotPlaceholder(); }
     }

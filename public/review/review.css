@@ -51,7 +51,7 @@ math:not([display=block]){max-width:100%;overflow-x:auto;overflow-y:hidden;verti
 kbd{display:inline-block;min-width:1.6em;padding:0 5px;border:1px solid color-mix(in srgb,currentColor 35%,transparent);border-radius:4px;font:500 11px/1.6 var(--font-mono);text-align:center;opacity:.8}
 .rv-show kbd{opacity:1}
 .rv-rate{display:grid;grid-template-columns:repeat(4,minmax(0,1fr));gap:8px}
-.rv-rate button{display:grid;justify-items:center;gap:2px;min-height:62px;padding:8px 4px;border:1px solid var(--line-strong);border-radius:10px;background:var(--surface);color:var(--ink);cursor:pointer;font:inherit}
+.rv-rate button{display:grid;justify-items:center;gap:2px;min-height:62px;padding:8px 4px;border:1px solid var(--control-border);border-radius:10px;background:var(--surface);color:var(--ink);cursor:pointer;font:inherit}
 .rv-rate button:hover{border-color:var(--accent)}
 .rv-rate b{font-size:14.5px}
 .rv-rate small{font:500 12px/1.3 var(--font-num);color:var(--muted)}
@@ -99,7 +99,7 @@ kbd{display:inline-block;min-width:1.6em;padding:0 5px;border:1px solid color-mi
 /* 按钮与导出 */
 .rv-p{margin:0 0 12px;font-size:14px;color:var(--ink-2)}
 .rv-btns{display:flex;flex-wrap:wrap;gap:8px}
-.rv-btn{display:inline-flex;align-items:center;gap:8px;min-height:38px;padding:6px 14px;border:1px solid var(--line-strong);border-radius:8px;background:var(--surface);color:var(--ink);cursor:pointer;font:600 13.5px var(--font-sans)}
+.rv-btn{display:inline-flex;align-items:center;gap:8px;min-height:38px;padding:6px 14px;border:1px solid var(--control-border);border-radius:8px;background:var(--surface);color:var(--ink);cursor:pointer;font:600 13.5px var(--font-sans)}
 .rv-btn:hover{border-color:var(--accent)}
 .rv-btn.primary{background:var(--accent);border-color:var(--accent);color:var(--accent-ink)}
 .rv-btn.primary:hover{background:var(--accent-hover)}

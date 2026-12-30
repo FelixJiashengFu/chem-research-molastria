@@ -25,7 +25,7 @@
 .rd-routes li{display:flex;flex-wrap:wrap;align-items:center;gap:6px 12px;min-width:0}
 .rd-routes b{min-width:9em;font-size:14px;font-weight:500;color:var(--ink-2)}
 .rd-chain{display:inline-flex;flex-wrap:wrap}
-.rd-chain a{position:relative;display:inline-flex;align-items:center;justify-content:center;width:32px;height:32px;margin-inline-end:14px;border:1px solid var(--line-strong);border-radius:50%;background:var(--surface);color:var(--ink);font:600 14px/1 var(--font-num);text-decoration:none}
+.rd-chain a{position:relative;display:inline-flex;align-items:center;justify-content:center;width:32px;height:32px;margin-inline-end:14px;border:1px solid var(--control-border);border-radius:50%;background:var(--surface);color:var(--ink);font:600 14px/1 var(--font-num);text-decoration:none}
 .rd-chain a:not(:last-child)::after{content:"";position:absolute;left:100%;top:50%;width:14px;border-top:1px solid var(--line-strong)}
 .rd-chain a:hover{border-color:var(--accent-text);color:var(--accent-text)}
 .rd-chain a.is-seen{border-color:var(--ok);background:color-mix(in srgb,var(--ok) 12%,var(--surface))}
@@ -52,7 +52,7 @@
 .chm-q input:disabled{opacity:.55}
 .chm-q label:has(input:disabled){cursor:default}
 .rd-next{list-style:none;margin:0;padding:0;display:grid;grid-template-columns:repeat(auto-fill,minmax(min(100%,280px),1fr));gap:10px}
-.rd-next a{display:flex;align-items:center;justify-content:space-between;gap:12px;height:100%;min-height:56px;padding:9px 16px;border:1px solid var(--line-strong);border-radius:8px;background:var(--surface);color:var(--ink);text-decoration:none;transition:border-color .15s}
+.rd-next a{display:flex;align-items:center;justify-content:space-between;gap:12px;height:100%;min-height:56px;padding:9px 16px;border:1px solid var(--control-border);border-radius:8px;background:var(--surface);color:var(--ink);text-decoration:none;transition:border-color .15s}
 .rd-next a:hover{border-color:var(--accent-text)}
 .rd-next b{display:block;font-size:15px;font-weight:600;line-height:1.5}
 .rd-next small{display:block;font-size:13px;line-height:1.5;color:var(--muted)}
@@ -73,6 +73,7 @@
 /* 演示 */
 .fs-reset{margin-inline-start:auto;border-style:dashed}
 .fs-demo :is(sub,sup),.chm-topic :is(sub,sup),.aim-topic :is(sub,sup){font-size:.76em;line-height:0}
+.chm-table tbody th{font-weight:inherit;color:inherit;font-size:inherit}
 
 /* 文献小卡片：电脑上贴着那条引用，手机上从底边升起 */
 .rd-view{position:fixed;inset:0;z-index:-1;visibility:hidden;pointer-events:none}

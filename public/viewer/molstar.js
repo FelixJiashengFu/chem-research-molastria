@@ -178,25 +178,46 @@
     const traj = cellOf(/trajectory-from-/), frames = Math.max(1, Number(traj?.obj?.data?.frameCount) || 1);
     const times = src.times || [];
     const fbox = el.querySelector('.ms-frames'), range = fbox.querySelector('input'), fnum = fbox.querySelector('.ms-fnum'), play = fbox.querySelector('.ms-play');
-    let cur = 0, busy = Promise.resolve(), timer = 0;
+    let cur = 0, busy = Promise.resolve(), timer = 0, playing = false, inFlight = false, playToken = 0, inView = true, dead = false;
     const setFrame = (i) => {
       const k = Math.max(0, Math.min(frames - 1, i));
       cur = k; range.value = String(k + 1); fnum.textContent = C.frameLabel(k, frames, times[k], EN());
       busy = busy.then(async () => {
+        if (dead) return;
         const m = cellOf(/model-from-trajectory$/);
         if (m && m.transform.params?.modelIndex !== k) await plugin.state.data.build().to(m.transform.ref).update((old) => ({ ...old, modelIndex: k })).commit();
-        el.dataset.frame = String(k);
+        if (!dead) el.dataset.frame = String(k);
       }).catch(() => { /* 换帧失败就停在原来那帧 */ });
       return busy;
     };
-    const stop = () => { clearInterval(timer); timer = 0; play.setAttribute('aria-pressed', 'false'); play.textContent = T('播放', 'Play'); };
+    const clearPlayTimer = () => { if (timer) { clearTimeout(timer); timer = 0; } };
+    const canPlay = () => playing && inView && !document.hidden && !dead;
+    const scheduleNext = (token) => {
+      if (token !== playToken || !canPlay() || inFlight || timer) return;
+      timer = setTimeout(() => {
+        timer = 0;
+        if (token !== playToken || !canPlay() || inFlight) return;
+        if (gone()) return;
+        inFlight = true;
+        Promise.resolve(setFrame((cur + 1) % frames)).finally(() => {
+          inFlight = false;
+          if (canPlay() && !gone()) scheduleNext(playToken);
+        });
+      }, reduced() ? 600 : 160);
+    };
+    const syncPlay = () => {
+      if (!canPlay()) { clearPlayTimer(); return; }
+      if (!inFlight && !timer) scheduleNext(playToken);
+    };
+    const stop = () => { playing = false; playToken++; clearPlayTimer(); play.setAttribute('aria-pressed', 'false'); play.textContent = T('播放', 'Play'); };
     if (frames > 1) {
       fbox.hidden = false; range.max = String(frames);
       range.addEventListener('input', () => { stop(); setFrame(Number(range.value) - 1); });
       play.addEventListener('click', () => {
-        if (timer) { stop(); return; }
+        if (playing) { stop(); return; }
+        playing = true; playToken++;
         play.setAttribute('aria-pressed', 'true'); play.textContent = T('暂停', 'Pause');
-        timer = setInterval(() => { if (gone()) return; busy.then(() => { if (timer) setFrame((cur + 1) % frames); }); }, reduced() ? 600 : 160);
+        syncPlay();
       });
       setFrame(0);
     }
@@ -376,9 +397,18 @@
     mq.addEventListener?.('change', onTheme);
     const ro = typeof ResizeObserver === 'function' ? new ResizeObserver(() => { if (gone()) return; try { viewer.handleResize(); } catch { /* 已经关了 */ } }) : null;
     ro?.observe(stage);
+    const io = frames > 1 && typeof IntersectionObserver === 'function' ? new IntersectionObserver((es) => {
+      if (gone()) return;
+      const last = es[es.length - 1];
+      if (!last) return;
+      inView = !!last.isIntersecting;
+      syncPlay();
+    }, { threshold: 0.15 }) : null;
+    io?.observe(stage);
+    const onVis = frames > 1 && typeof document.addEventListener === 'function' ? () => { if (gone()) return; syncPlay(); } : null;
+    if (onVis) document.addEventListener('visibilitychange', onVis);
 
     el.dataset.ready = 'true';
-    let dead = false;
     handle = {
       viewer, plugin, frames, setFrame,
       setColor(k) { if (colors.some(([x]) => x === k)) { color = k; csel.value = k; return paint(); } return Promise.resolve(); },
@@ -387,7 +417,9 @@
         if (dead) return;
         dead = true;
         ctl?.destroy();
-        stop(); mo.disconnect(); mq.removeEventListener?.('change', onTheme); ro?.disconnect(); try { viewer.dispose(); } catch { /* gone */ }
+        stop(); mo.disconnect(); mq.removeEventListener?.('change', onTheme); ro?.disconnect(); io?.disconnect();
+        if (onVis) document.removeEventListener?.('visibilitychange', onVis);
+        try { viewer.dispose(); } catch { /* gone */ }
         if (owns()) { el.innerHTML = ''; delete el.dataset.ready; } // 框里已经是别人（新的一次打开、3Dmol）的内容时不去清它
         if (el.ms === handle) el.ms = null;
       },

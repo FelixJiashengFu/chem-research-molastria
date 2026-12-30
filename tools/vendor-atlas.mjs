@@ -109,6 +109,14 @@ export function installAtlasUi(local, staged) {
   if (!plots) throw new Error('vendor-atlas: missing focusable company chart controls');
   const lastFilter = "  document.getElementById('q3').addEventListener('input',filt3);filt3();";
   next = patchOnce(next, lastFilter, lastFilter + '\n' + plots, 'company chart keyboard focus');
+  if (tooltip.includes('function boot(){') && !next.includes('DOMContentLoaded')) {
+    next = patchOnce(
+      next,
+      plots + '\n})();\n</script>',
+      plots + "\n  }\n  if(document.readyState==='loading')document.addEventListener('DOMContentLoaded',boot,{once:true});else boot();\n})();\n</script>",
+      'company chart boot wrapper end',
+    );
+  }
   writeFileSync(join(staged, report), next);
 
   // Scrollable tables have individual accessible names, including dynamic
@@ -269,6 +277,90 @@ splitQuantumChemMapData(out, { inPlace });
   if (css !== origCss) writeFileSync(cssPath, restoreEol(css, eol));
 }
 
+// 1b. Patch canada/canada.css: WCAG 1.4.11 control borders using --control-border.
+{
+  const canadaCssPath = join(out, 'canada', 'canada.css');
+  const { text: origCss, eol } = normalizeEol(readFileSync(canadaCssPath, 'utf8'));
+  let css = origCss;
+  css = patchOnce(
+    css,
+    '.zoom { display:flex; flex-direction:column; position:absolute; bottom:12px; right:14px; background:var(--raise); border-radius:8px; border:1px solid var(--line); overflow:hidden; }',
+    '.zoom { display:flex; flex-direction:column; position:absolute; bottom:12px; right:14px; background:var(--raise); border-radius:8px; border:1px solid var(--control-border); overflow:hidden; }',
+    'canada.css .zoom --control-border',
+  );
+  css = patchOnce(
+    css,
+    '.searchbox { display:flex; gap:8px; align-items:center; color:var(--quiet); padding:0 13px; background:var(--raise); border:1px solid var(--line); border-radius:8px; }',
+    '.searchbox { display:flex; gap:8px; align-items:center; color:var(--quiet); padding:0 13px; background:var(--raise); border:1px solid var(--control-border); border-radius:8px; }',
+    'canada.css .searchbox --control-border',
+  );
+  css = patchOnce(
+    css,
+    '.atlas select { max-width:100%; padding:10px 28px 10px 12px; background:var(--raise); color:var(--ink-2); border:1px solid var(--line); border-radius:8px; font-size:13.5px; text-overflow:ellipsis; }',
+    '.atlas select { max-width:100%; padding:10px 28px 10px 12px; background:var(--raise); color:var(--ink-2); border:1px solid var(--control-border); border-radius:8px; font-size:13.5px; text-overflow:ellipsis; }',
+    'canada.css .atlas select --control-border',
+  );
+  css = patchOnce(
+    css,
+    '.atlas .pager button { font-size:13px; border:1px solid var(--line); color:var(--fir); border-radius:7px; padding:8px 14px; background:var(--surface); }',
+    '.atlas .pager button { font-size:13px; border:1px solid var(--control-border); color:var(--fir); border-radius:7px; padding:8px 14px; background:var(--surface); }',
+    'canada.css .atlas .pager button --control-border',
+  );
+  css = patchOnce(
+    css,
+    '.atlas .index-context button { padding:4px 10px; border:1px solid var(--line); border-radius:5px; color:var(--fir); }',
+    '.atlas .index-context button { padding:4px 10px; border:1px solid var(--control-border); border-radius:5px; color:var(--fir); }',
+    'canada.css .atlas .index-context button --control-border',
+  );
+  if (css !== origCss) writeFileSync(canadaCssPath, restoreEol(css, eol));
+}
+
+// 1c. Patch assets/nav.js: WCAG 1.4.11 .ra-pill hover and active borders using --ra-control-border.
+{
+  const navPath = join(out, 'assets', 'nav.js');
+  const { text: origNav, eol } = normalizeEol(readFileSync(navPath, 'utf8'));
+  let nav = origNav;
+  nav = patchOnce(
+    nav,
+    '.ra-pill:hover{background:var(--glass-2);border-color:var(--glass-edge)}',
+    '.ra-pill:hover{background:var(--glass-2);border-color:var(--ra-control-border)}',
+    'nav.js .ra-pill:hover --ra-control-border',
+  );
+  nav = patchOnce(
+    nav,
+    '.ra-pill[aria-current]{color:var(--accent,#1f5f8b);background:var(--glass-2);border-color:var(--glass-edge);box-shadow:inset 0 1px 0 var(--glass-hi),0 2px 8px var(--glass-shade)}',
+    '.ra-pill[aria-current]{color:var(--accent,#1f5f8b);background:var(--glass-2);border-color:var(--ra-control-border);box-shadow:inset 0 1px 0 var(--glass-hi),0 2px 8px var(--glass-shade)}',
+    'nav.js .ra-pill[aria-current] --ra-control-border',
+  );
+  if (nav !== origNav) writeFileSync(navPath, restoreEol(nav, eol));
+}
+
+// 1b. Patch canada/inspector.js and canada/canada.css: keep heading hierarchy h1 -> h2 -> h3 -> h4.
+{
+  const inspPath = join(out, 'canada', 'inspector.js');
+  if (existsSync(inspPath)) {
+    const { text: origInsp, eol } = normalizeEol(readFileSync(inspPath, 'utf8'));
+    const nextInsp = patchOnce(
+      origInsp,
+      'render(`<div class="minihead">${L("校内概览","At a glance")}</div><p class="intro">${intro}</p>`+',
+      'render(`<h3 class="minihead">${L("校内概览","At a glance")}</h3><p class="intro">${intro}</p>`+',
+      'canada/inspector.js home() h3.minihead',
+    );
+    if (nextInsp !== origInsp) writeFileSync(inspPath, restoreEol(nextInsp, eol));
+  }
+  const caCssPath = join(out, 'canada', 'canada.css');
+  if (existsSync(caCssPath)) {
+    const { text: origCaCss, eol } = normalizeEol(readFileSync(caCssPath, 'utf8'));
+    const nextCaCss = patchOnce(
+      origCaCss,
+      '.minihead { font-size:12.5px; letter-spacing:0; gap:5px; }',
+      '.minihead,.atlas h3.minihead { margin:0; font:600 12.5px/1.4 var(--mono); letter-spacing:0; gap:5px; }',
+      'canada/canada.css .atlas h3.minihead typography',
+    );
+    if (nextCaCss !== origCaCss) writeFileSync(caCssPath, restoreEol(nextCaCss, eol));
+  }
+}
+
 // 2. Copy shared Sigma reducer and non-WebGL list view.
 const schoolGraphSrc = join(repo, 'tools', 'atlas-school-graph.js');
 const schoolGraphDst = join(out, 'assets', 'school-graph.js');
@@ -277,6 +369,7 @@ cpSync(schoolGraphSrc, schoolGraphDst);
 // 3. Walk all HTML pages: doctype/lang/robots + school pages + top20/cn-top20 + na-companies.
 let pages = 0;
 let schoolPages = 0;
+const htmlPageFiles = [];
 const schoolPageFiles = [];
 const walk = (dir) => {
   for (const e of readdirSync(dir, { withFileTypes: true })) {
@@ -284,16 +377,37 @@ const walk = (dir) => {
     if (e.isDirectory()) walk(p);
     else if (e.name.endsWith('.html')) {
       const pNorm = p.split(sep).join('/');
+      const relHtmlPath = relative(out, p).split(sep).join('/');
+      htmlPageFiles.push({ path: p, rel: relHtmlPath });
       const { text: html, eol } = normalizeEol(readFileSync(p, 'utf8'));
       let next = html;
       if (!/^\s*<!doctype\s+html>/i.test(next)) next = `<!doctype html>\n<html lang="zh-CN">\n${next}`;
       else if (!/<html\b[^>]*\blang\s*=/i.test(next)) next = next.replace(/<html\b([^>]*)>/i, '<html lang="zh-CN"$1>');
       if (!next.includes('name="robots"')) next = next.replace(/<head>/i, '<head>\n<meta name="robots" content="noindex">');
 
-      if (next.includes('<script src="../assets/charts.js"></script>')) {
-        const charts = '<script src="../assets/charts.js"></script>';
-        next = patchOnce(next, charts, '<script src="../../../shared-widgets.js"></script>\n' + charts, 'shared chart tooltip controller');
+      if (next.includes('../assets/charts.js')) {
+        next = next.replace('<script src="../assets/vendor/d3.min.js"></script>', '<script src="../assets/vendor/d3.min.js" defer></script>');
+        next = next.replace('<script src="../../../shared-widgets.js"></script>', '<script src="../../../shared-widgets.js" defer></script>');
+        next = next.replace('<script src="../assets/charts.js"></script>', '<script src="../assets/charts.js" defer></script>');
+        const charts = '<script src="../assets/charts.js" defer></script>';
+        if (!next.includes('src="../../../shared-widgets.js"')) {
+          next = patchOnce(next, charts, '<script src="../../../shared-widgets.js" defer></script>\n' + charts, 'shared chart tooltip controller');
+        }
         next = next.replace('RA.tip.hide(); route();', 'RA.tip.hide(true); route();');
+        if (!next.includes('DOMContentLoaded')) {
+          next = patchOnce(
+            next,
+            '<script>\n(async function () {',
+            '<script>\n(function () {\nasync function boot() {',
+            `${relHtmlPath} chart boot wrapper start`,
+          );
+          next = patchOnce(
+            next,
+            '\n})();\n</script>',
+            '\n}\nif (document.readyState === "loading") document.addEventListener("DOMContentLoaded", boot, { once: true }); else boot();\n})();\n</script>',
+            `${relHtmlPath} chart boot wrapper end`,
+          );
+        }
       }
 
       // School pages (all 33): select#colorBy label, checkbox 24x24 target size, focusable scrollable <aside>, #q aria-label,
@@ -365,23 +479,32 @@ const walk = (dir) => {
           (_, open, body, close) => open + body.replace(/<h3>/g, '<h2>').replace(/<\/h3>/g, '</h2>') + close,
         );
 
-        next = patchOnce(
-          next,
-          '<script src="vendor/sigma.min.js"></script>',
-          `<script src="vendor/sigma.min.js"></script>\n<script src="${assetPrefix}school-graph.js"></script>`,
-          `${relPath} school-graph.js script tag`,
-        );
+        next = next.replace('<script src="vendor/graphology.umd.min.js"></script>', '<script src="vendor/graphology.umd.min.js" defer></script>');
+        next = next.replace('<script src="vendor/sigma.min.js"></script>', '<script src="vendor/sigma.min.js" defer></script>');
+        next = next.replace(`<script src="${assetPrefix}school-graph.js"></script>`, `<script src="${assetPrefix}school-graph.js" defer></script>`);
+        if (!next.includes(`src="${assetPrefix}school-graph.js"`)) {
+          next = patchOnce(
+            next,
+            '<script src="vendor/sigma.min.js" defer></script>',
+            `<script src="vendor/sigma.min.js" defer></script>\n<script src="${assetPrefix}school-graph.js" defer></script>`,
+            `${relPath} school-graph.js script tag`,
+          );
+        }
         next = patchOnce(
           next,
           'el.querySelectorAll("input").forEach(i => i.onchange = () => { i.checked ? set.add(i.dataset.k) : set.delete(i.dataset.k); refresh(); });',
           'el.querySelectorAll("input").forEach(i => i.onchange = () => { i.checked ? set.add(i.dataset.k) : set.delete(i.dataset.k); graphCtrl.updateFilters(); });',
           `${relPath} filter onchange cache rebuild`,
         );
+        next = next.replace(
+          'const graphCtrl = createSchoolGraph({state, visible, nodeColor});\nfunction refresh(){ graphCtrl.refresh(); }',
+          'let graphCtrl = null;\nfunction refresh(){ if (graphCtrl) graphCtrl.refresh(); }',
+        );
         next = patchOnce(
           next,
           'function refresh(){ if (renderer) renderer.refresh(); }',
-          'const graphCtrl = createSchoolGraph({state, visible, nodeColor});\nfunction refresh(){ graphCtrl.refresh(); }',
-          `${relPath} graphCtrl initialization`,
+          'let graphCtrl = null;\nfunction refresh(){ if (graphCtrl) graphCtrl.refresh(); }',
+          `${relPath} graphCtrl declaration`,
         );
         next = patchOnce(
           next.replace('if (renderer) { graphCtrl.detach(); renderer.kill(); renderer = null; }', 'if (renderer) { renderer.kill(); renderer = null; }'),
@@ -566,6 +689,22 @@ function profLink(id){
           '(async () => {\n  const idx = await fetch("data/index.json").then(r => r.json());',
           `${relPath} startup IIFE defer profs.json`,
         );
+        if (!next.includes('DOMContentLoaded')) {
+          const schoolBootStart = '(async () => {\n  const idx = await fetch("data/index.json").then(r => r.json());';
+          const schoolBootEnd = '  const want = location.hash.slice(1); loadNet(idx.some(n => n.id === want) ? want : "main");\n})();\n</script>';
+          next = patchOnce(
+            next,
+            schoolBootStart,
+            'function boot(){\n  graphCtrl = createSchoolGraph({state, visible, nodeColor});\n  ' + schoolBootStart,
+            `${relPath} school boot wrapper start`,
+          );
+          next = patchOnce(
+            next,
+            schoolBootEnd,
+            '  const want = location.hash.slice(1); loadNet(idx.some(n => n.id === want) ? want : "main");\n})();\n}\nif (document.readyState === "loading") document.addEventListener("DOMContentLoaded", boot, { once: true }); else boot();\n</script>',
+            `${relPath} school boot wrapper end`,
+          );
+        }
       }
 
       // top20 & cn-top20: raise .pc .rk and .dh .big contrast from var(--line) to var(--muted),
@@ -611,6 +750,41 @@ function profLink(id){
         const oldVsCss = '.vs { display: grid; grid-template-columns: 1fr 1fr; gap: 18px; }\n@media (max-width: 760px) { .vs { grid-template-columns: 1fr; } }';
         const newVsCss = '.vs { display: grid; grid-template-columns: minmax(0, 1fr) minmax(0, 1fr); gap: 18px; }\n.vs > * { min-width: 0; }\n@media (max-width: 760px) { .vs { grid-template-columns: minmax(0, 1fr); } }';
         next = patchOnce(next, oldVsCss, newVsCss, 'compare .vs 320px reflow');
+      }
+
+      // schools directory: WCAG 1.4.11 control borders on #find-school and #clear.
+      if (pNorm.endsWith('/schools/index.html')) {
+        next = patchOnce(
+          next,
+          '#find-school { flex:1; min-width:min(230px,100%); padding:10px 13px; border-radius:9px; border:1px solid var(--line); font:14px var(--body); color:var(--ink); background:var(--raise); }',
+          '#find-school { flex:1; min-width:min(230px,100%); padding:10px 13px; border-radius:9px; border:1px solid var(--control-border); font:14px var(--body); color:var(--ink); background:var(--raise); }',
+          'schools/index.html #find-school --control-border',
+        );
+        next = patchOnce(
+          next,
+          '#clear { padding:6px 10px; background:var(--raise); color:var(--accent); border:1px solid var(--line); border-radius:8px; cursor:pointer; }',
+          '#clear { padding:6px 10px; background:var(--raise); color:var(--accent); border:1px solid var(--control-border); border-radius:8px; cursor:pointer; }',
+          'schools/index.html #clear --control-border',
+        );
+      }
+
+      // schools/index.html: render <h2> school titles beneath <h1> and keep matching .sc h2 styles.
+      if (pNorm.endsWith('/schools/index.html')) {
+        next = patchOnce(next, '.sc h3 { margin: 14px 0 2px; font-size: 20px; }', '.sc h2 { margin: 14px 0 2px; font-size: 20px; }', 'schools .sc h2 margin/size');
+        next = patchOnce(next, '.sc h3 a { color: var(--ink); } .sc h3 a::after { content: ""; position: absolute; inset: 0; z-index: 1; }', '.sc h2 a { color: var(--ink); } .sc h2 a::after { content: ""; position: absolute; inset: 0; z-index: 1; }', 'schools .sc h2 a');
+        next = patchOnce(next, '.sc.off { opacity: .82; } .sc.off h3 a { color: var(--ink-2); }', '.sc.off { opacity: .82; } .sc.off h2 a { color: var(--ink-2); }', 'schools .sc.off h2 a');
+        next = patchOnce(next, '.sc h3 { overflow-wrap:anywhere; }', '.sc h2 { overflow-wrap:anywhere; }', 'schools .sc h2 overflow-wrap');
+        next = patchOnce(next, '<h3><a href="../${path}">${en?original:zh}</a></h3>', '<h2><a href="../${path}">${en?original:zh}</a></h2>', 'schools card() h2');
+      }
+
+      // Quantum Chemistry maps: mount canvasControls inside <main id="main"> instead of after it.
+      if (QUANTUM_CHEM_MAPS.some((dir) => pNorm.endsWith(`/${dir}/index.html`))) {
+        next = patchOnce(
+          next,
+          'insertAfter: document.getElementById("main"),',
+          'container: document.getElementById("main"),',
+          `${relative(out, p).split(sep).join('/')} canvasControls container #main`,
+        );
       }
 
       // na-companies: native <button type="button"> inside sortable <th> with aria-sort synchronization,
@@ -683,6 +857,21 @@ function profLink(id){
     });
   });`;
         next = patchOnce(next, oldSortJs, newSortJs, 'na-companies sortable button JS');
+        next = next.replace('<script src="../../../shared-widgets.js"></script>', '<script src="../../../shared-widgets.js" defer></script>');
+        if (!next.includes('DOMContentLoaded')) {
+          next = patchOnce(
+            next,
+            "<script>\n(function(){\n  const tip=document.getElementById('tip')",
+            "<script>\n(function(){\n  function boot(){\n  const tip=document.getElementById('tip')",
+            'na-companies boot wrapper start',
+          );
+          next = patchOnce(
+            next,
+            '\n})();\n</script>\n</body>',
+            "\n  }\n  if(document.readyState==='loading')document.addEventListener('DOMContentLoaded',boot,{once:true});else boot();\n})();\n</script>\n</body>",
+            'na-companies boot wrapper end',
+          );
+        }
       }
 
       if (next !== html) writeFileSync(p, restoreEol(next, eol));
@@ -732,9 +921,30 @@ function verifyAtlasA11y() {
     !/\.ra-theme\{[^}]*var\(--ra-control-border\)/.test(navJs) ||
     !/\.ra-reorder-btn\{[^}]*var\(--ra-control-border\)/.test(navJs) ||
     !/\.ra-mv\{[^}]*var\(--ra-control-border\)/.test(navJs) ||
+    !/\.ra-pill:hover\{[^}]*border-color:var\(--ra-control-border\)/.test(navJs) ||
+    !/\.ra-pill\[aria-current\]\{[^}]*border-color:var\(--ra-control-border\)/.test(navJs) ||
     !/input\[type="search"\],select,#nets button:not\(\.on\),#themeBtn,\.seg,\.close,\.collab button,\.toggle\{border-color:var\(--ra-control-border\)\}/.test(navJs)
   ) {
     throw new Error('vendor-atlas: missing --ra-control-border token or control border rules in assets/nav.js');
+  }
+  const canadaCss = readFileSync(join(out, 'canada', 'canada.css'), 'utf8');
+  for (const [label, re] of [
+    ['.zoom', /\.zoom\s*\{[^}]*border:1px solid var\(--control-border\)/],
+    ['.searchbox', /\.searchbox\s*\{[^}]*border:1px solid var\(--control-border\)/],
+    ['.atlas select', /\.atlas select\s*\{[^}]*border:1px solid var\(--control-border\)/],
+    ['.atlas .pager button', /\.atlas \.pager button\s*\{[^}]*border:1px solid var\(--control-border\)/],
+    ['.atlas .index-context button', /\.atlas \.index-context button\s*\{[^}]*border:1px solid var\(--control-border\)/],
+  ]) {
+    if (!re.test(canadaCss)) {
+      throw new Error(`vendor-atlas: missing --control-border on ${label} in canada/canada.css`);
+    }
+  }
+  const schoolsHtml = readFileSync(join(out, 'schools', 'index.html'), 'utf8');
+  if (
+    !/#find-school\s*\{[^}]*border:1px solid var\(--control-border\)/.test(schoolsHtml) ||
+    !/#clear\s*\{[^}]*border:1px solid var\(--control-border\)/.test(schoolsHtml)
+  ) {
+    throw new Error('vendor-atlas: missing --control-border on #find-school or #clear in schools/index.html');
   }
   for (const asset of ['map-renderer.js', 'charts.js']) {
     if (!readFileSync(join(out, 'assets', asset), 'utf8').includes('MolAstriaWidgets.createTooltip(')) throw new Error(`vendor-atlas: missing tooltip controller in ${asset}`);
@@ -751,8 +961,13 @@ function verifyAtlasA11y() {
   for (const dir of [...QUANTUM_CHEM_MAPS, 'na-companies', 'top20', 'cn-top20', 'compare']) {
     const html = readFileSync(join(out, dir, 'index.html'), 'utf8');
     if (html.split('src="../../../shared-widgets.js"').length !== 2) throw new Error(`vendor-atlas: expected one shared-widgets script in ${dir}`);
-    if (QUANTUM_CHEM_MAPS.includes(dir) && (!html.includes('canvasControls(mapCanvas') || !html.includes('../assets/map-renderer.js'))) {
-      throw new Error(`vendor-atlas: missing keyboard map controls in ${dir}`);
+    if (QUANTUM_CHEM_MAPS.includes(dir)) {
+      if (!html.includes('canvasControls(mapCanvas') || !html.includes('../assets/map-renderer.js')) {
+        throw new Error(`vendor-atlas: missing keyboard map controls in ${dir}`);
+      }
+      if (html.includes('insertAfter: document.getElementById("main")') || !html.includes('container: document.getElementById("main")')) {
+        throw new Error(`vendor-atlas: canvasControls must mount inside #main via container in ${dir}/index.html`);
+      }
     }
   }
   const companies = readFileSync(join(out, 'na-companies', 'index.html'), 'utf8');
@@ -810,7 +1025,7 @@ function verifyAtlasA11y() {
     if (!html.includes('<main id="main" tabindex="-1">')) {
       throw new Error(`vendor-atlas: missing <main id="main" tabindex="-1"> in ${rel}`);
     }
-    const expectedScript = `<script src="${assetPrefix}school-graph.js"></script>`;
+    const expectedScript = `<script src="${assetPrefix}school-graph.js" defer></script>`;
     if (!html.includes(expectedScript)) {
       throw new Error(`vendor-atlas: missing ${expectedScript} in ${rel}`);
     }
@@ -860,6 +1075,28 @@ function verifyAtlasA11y() {
     if (!html.includes('role="status" aria-live="polite">正在加载教授详情…') || !html.includes('role="alert">教授详情加载失败，请重试。') || !html.includes('graphCtrl.announceStatus(') || !html.includes('graphCtrl.announceAlert(')) {
       throw new Error(`vendor-atlas: async #detail loading/error states must announce via live regions in ${rel}`);
     }
+  }
+  for (const { path: pagePath, rel } of htmlPageFiles) {
+    const html = readFileSync(pagePath, 'utf8');
+    for (const match of html.matchAll(/<script\b[^>]*\bsrc\s*=[^>]*>/gi)) {
+      const tag = match[0];
+      if (!/\b(defer|async)\b/i.test(tag) && !/\btype\s*=\s*["']?module\b/i.test(tag)) {
+        throw new Error(`vendor-atlas: parser-blocking external script in ${rel}: ${tag}`);
+      }
+    }
+  }
+  const inspectorJs = readFileSync(join(out, 'canada', 'inspector.js'), 'utf8');
+  if (inspectorJs.includes('<div class="minihead">') || !inspectorJs.includes('<h3 class="minihead">${L("校内概览","At a glance")}</h3>')) {
+    throw new Error('vendor-atlas: canada/inspector.js home() must render <h3 class="minihead"> above <h4> sections');
+  }
+  if (!canadaCss.includes('.atlas h3.minihead')) {
+    throw new Error('vendor-atlas: canada/canada.css must style .atlas h3.minihead to preserve minihead typography');
+  }
+  if (schoolsHtml.includes('<h3><a href="../${path}">') || !schoolsHtml.includes('<h2><a href="../${path}">${en?original:zh}</a></h2>')) {
+    throw new Error('vendor-atlas: schools/index.html card() must render <h2> beneath <h1>');
+  }
+  if (schoolsHtml.includes('.sc h3') || schoolsHtml.includes('.sc.off h3') || !schoolsHtml.includes('.sc h2 { margin: 14px 0 2px; font-size: 20px; }')) {
+    throw new Error('vendor-atlas: schools/index.html must style .sc h2 identically to former .sc h3');
   }
   verifyQuantumChemMapSplits(out);
 }

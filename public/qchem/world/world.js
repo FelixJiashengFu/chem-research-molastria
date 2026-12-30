@@ -647,9 +647,10 @@ function goTo(k){
 const nav=$('#nav'),foldBtn=$('#fold');
 for(const b of $$('#nav button'))b.onclick=()=>goTo(b.dataset.k);
 nav.addEventListener('keydown',e=>{
-  if(e.metaKey||e.ctrlKey||e.altKey)return;
+  if(e.metaKey||e.ctrlKey||e.altKey||e.shiftKey)return;
+  if(window.MolAstriaShortcut?window.MolAstriaShortcut.isBlocked(e):(e.defaultPrevented||e.isComposing||e.keyCode===229||!!document.querySelector('dialog[open],[aria-modal="true"]:not([hidden])')||!!e.target?.closest?.('dialog,[aria-modal="true"]')))return;
   const i='12345'.indexOf(e.key);
-  if(i>=0)goTo(KEYS[i]);
+  if(i>=0){e.preventDefault?.();goTo(KEYS[i])}
 });
 function setFolded(f){
   panel.classList.toggle('folded',f);
@@ -685,7 +686,7 @@ const camCtl=window.MolAstriaWidgets?.canvasControls(canvas,{
   mode:'rotate',
   compact:true,
   className:'mw-canvas-float',
-  container:document.body,
+  container:$('#main')||document.body,
   toolbarLabel:['三维相机控制','3D camera controls'],
   motion:{onChange:syncMotionState},
   onLeft:()=>{cam.g.yaw+=.22;lastInput=time;redrawIfPaused()},

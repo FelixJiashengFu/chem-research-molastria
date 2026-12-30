@@ -1561,15 +1561,27 @@ H 2.030342 1.005280 0.709193`) },
     const r = READ[t.id];
     if (r) t.panel.append(h('p', { class: 'wb-p wb-read' }, L('讲这些的一章：', 'The chapter behind this: '), h('a', { href: `../${r[0]}`, text: L(r[1], r[2]) })));
   }
+  function focusEnsemble() {
+    requestAnimationFrame(() => {
+      const el = document.getElementById('ensemble');
+      if (!el) return;
+      el.setAttribute('tabindex', '-1');
+      el.scrollIntoView();
+      el.focus({ preventScroll: true });
+    });
+  }
   window.addEventListener('hashchange', () => {
     const id = location.hash.slice(1);
-    if (TABS.some(t => t.id === id)) show(id, false);
+    if (id === 'ensemble') { show('spec', false); focusEnsemble(); }
+    else if (TABS.some(t => t.id === id)) show(id, false);
   });
   const hash = location.hash.replace(/^#/, '');
   const q = new URLSearchParams(location.search);
   const qs = (q.get('smiles') || '').trim().slice(0, 400), sent = takeImport();
   // 带着分子来的先看“结构”页：说明和出错都写在那里
-  show(TABS.some((t) => t.id === hash) ? hash : qs || sent ? 'build' : prefs.tab || 'build', false);
+  const hashTab = hash === 'ensemble' ? 'spec' : hash;
+  show(TABS.some((t) => t.id === hashTab) ? hashTab : qs || sent ? 'build' : prefs.tab || 'build', false);
+  if (hash === 'ensemble') focusEnsemble();
 
   // 开始时的结构：地址里的 ?smiles=，否则别的页面送来的，否则上次的，否则阿司匹林
   // 地址带了分子就搭那一个，进度和出错写在“结构”标签的状态行里（以前先放阿司匹林，搭不出来时就一直是阿司匹林，看的人以为那就是自己的分子）

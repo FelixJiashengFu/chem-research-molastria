@@ -79,15 +79,31 @@
   });
   panel.addEventListener('submit', (e) => {
     e.preventDefault();
+    const form = $('#vault-form'), MW = window.MolAstriaWidgets;
+    MW?.clearFieldErrors?.(form);
     if (!acct?.enabled) { say(L('账号服务正在开通，请稍后再试。', 'The account service is not available yet.'), true); return; }
-    const email = $('#vault-email').value.trim(), codeEl = $('#vault-code'), send = $('#vault-send');
-    if (!/^[^\s@]+@[^\s@]+\.[^\s@]+$/.test(email)) { say(L('邮箱格式不对。', 'That email address does not look right.'), true); return; }
+    const emailEl = $('#vault-email'), email = emailEl.value.trim(), codeEl = $('#vault-code'), send = $('#vault-send');
+    if (!/^[^\s@]+@[^\s@]+\.[^\s@]+$/.test(email)) {
+      say(L('邮箱格式不对。', 'That email address does not look right.'), true);
+      MW?.bindFieldError?.(emailEl, $('#vault-msg'), null, { focus: true, announce: false });
+      return;
+    }
     send.disabled = true;
     if (emailSent !== email || codeEl.hidden) {
-      acct.start(email).then(() => { emailSent = email; codeEl.hidden = false; codeEl.value = ''; codeEl.focus(); send.textContent = L('登录', 'Sign in'); say(L('验证码已经发到这个邮箱，10 分钟内有效。', 'A code is on its way to that address. It is valid for 10 minutes.')); })
-        .catch((err) => say(err.message, true)).finally(() => { send.disabled = false; });
+      acct.start(email).then(() => {
+        MW?.clearFieldErrors?.(form);
+        emailSent = email; codeEl.hidden = false; codeEl.value = ''; codeEl.focus(); send.textContent = L('登录', 'Sign in');
+        say(L('验证码已经发到这个邮箱，10 分钟内有效。', 'A code is on its way to that address. It is valid for 10 minutes.'));
+      }).catch((err) => {
+        say(err.message, true);
+        MW?.bindFieldError?.(emailEl, $('#vault-msg'), null, { focus: true, announce: false });
+      }).finally(() => { send.disabled = false; });
     } else {
-      acct.verify(email, codeEl.value.trim()).then(() => boot()).catch((err) => { say(err.message, true); send.disabled = false; });
+      acct.verify(email, codeEl.value.trim()).then(() => boot()).catch((err) => {
+        say(err.message, true);
+        MW?.bindFieldError?.(codeEl, $('#vault-msg'), null, { focus: true, announce: false });
+        send.disabled = false;
+      });
     }
   });
 
@@ -307,7 +323,7 @@
     // ── 一章 ──────────────────────────────────────────────────────────────
     const block = (b) => (b.p ? `<p>${b.p}</p>` : b.h ? `<h4>${b.h}</h4>` : b.list ? `<ul>${b.list.map((x) => `<li>${x}</li>`).join('')}</ul>` : b.steps ? `<ol>${b.steps.map((x) => `<li>${x}</li>`).join('')}</ol>`
       : b.quote ? `<blockquote>${b.quote}${b.by ? `<footer>${b.by}</footer>` : ''}</blockquote>` : b.note ? `<div class="vlt-note" data-k="${esc(b.kind || 'info')}">${b.note}</div>`
-      : b.table ? `<figure class="vlt-table"><div class="chm-wrap"><table class="chm-table"><thead><tr>${b.table.head.map((x) => `<th>${x}</th>`).join('')}</tr></thead><tbody>${b.table.rows.map((r) => `<tr>${r.map((x) => `<td>${x}</td>`).join('')}</tr>`).join('')}</tbody></table></div>${b.table.cap ? `<figcaption>${b.table.cap}</figcaption>` : ''}</figure>`
+      : b.table ? (window.MOLASTRIA_READER?.table ? window.MOLASTRIA_READER.table(b.table, 'vlt-table') : `<figure class="vlt-table"><div class="chm-wrap"><table class="chm-table"><thead><tr>${b.table.head.map((x, i) => `<th scope="col">${String(x ?? '').trim() ? x : `<span class="sr-only">${esc(i === 0 ? (b.table.rowHeaderLabel || L('项目', 'Item')) : L(`第 ${i + 1} 列`, `Column ${i + 1}`))}</span>`}</th>`).join('')}</tr></thead><tbody>${b.table.rows.map((r) => `<tr>${r.map((x, i) => (i === 0 ? `<th scope="row">${x}</th>` : `<td>${x}</td>`)).join('')}</tr>`).join('')}</tbody></table></div>${b.table.cap ? `<figcaption>${b.table.cap}</figcaption>` : ''}</figure>`)
       : b.math ? `<div class="fs-formulas"><figure><div class="fs-formula" tabindex="0">${b.math}</div>${b.cap ? `<figcaption>${b.cap}</figcaption>` : ''}</figure></div>` : b.demo ? `<!--demo:${esc(b.demo)}-->` : '');
     const selEl = $('#chm-select');
     selEl.innerHTML = order.map((id) => `<option value="${id}">${chById[id].n} · ${chById[id].title}</option>`).join('');

@@ -1,6 +1,7 @@
 // Tests for deploy/account-worker.js: a D1 stand-in on SQLite, and fake Stripe, Resend and DeepSeek behind fetch.
 //   deno run --allow-read tools/account-test.ts
 import worker from "../deploy/account-worker.js";
+import { weekOf } from "../deploy/digest.js";
 import { d1 } from "./d1-sqlite.ts";
 
 const { sqlite, DB } = await d1();
@@ -23,6 +24,16 @@ let stripeSearchOverride: ((query: string) => unknown[]) | null = null;
 const umaCalls: { path: string; key: string | null; access: string | null; body: unknown }[] = [];
 let umaOffline = false;
 let umaReply: Response | null = null;
+let umaHook: ((req: Request) => Promise<Response | void> | Response | void) | null = null;
+let mailHook: ((req: Request, body: any) => Promise<Response | void> | Response | void) | null = null;
+function waitOrAbort(ms: number, signal?: AbortSignal | null) {
+  return new Promise<void>((resolve, reject) => {
+    if (signal?.aborted) return reject(signal.reason ?? new DOMException("Aborted", "AbortError"));
+    const onAbort = () => { clearTimeout(id); reject(signal!.reason ?? new DOMException("Aborted", "AbortError")); };
+    const id = setTimeout(() => { signal?.removeEventListener("abort", onAbort); resolve(); }, ms);
+    signal?.addEventListener("abort", onAbort, { once: true });
+  });
+}
 const googleCalls: Record<string, string>[] = [];
 const googleCodes: Record<string, { challenge: string; claims: Record<string, unknown> }> = {};
 function addCustomer(id: string, email: string, sub?: { quantity?: number; status?: string; interval?: string; cancel?: boolean }) {
@@ -35,6 +46,10 @@ globalThis.fetch = (async (input: Request | URL | string, init?: RequestInit) =>
   const url = new URL(req.url);
   const ok = (data: unknown, status = 200) => new Response(JSON.stringify(data), { status, headers: { "Content-Type": "application/json" } });
   if (url.hostname === "uma.test") { // the owner's computer behind the tunnel (tools/uma-server)
+    if (umaHook) {
+      const hooked = await umaHook(req);
+      if (hooked) return hooked;
+    }
     if (umaOffline) throw new TypeError("connection refused");
     if (umaReply && url.pathname === "/jobs") return umaReply.clone();
     umaCalls.push({ path: url.pathname, key: req.headers.get("X-MolAstria-Key"), access: req.headers.get("CF-Access-Client-Id"), body: req.method === "POST" ? await req.json() : null });
@@ -73,6 +88,10 @@ globalThis.fetch = (async (input: Request | URL | string, init?: RequestInit) =>
   }
   if (url.hostname === "api.resend.com") {
     const b = await req.json();
+    if (mailHook) {
+      const hooked = await mailHook(req, b);
+      if (hooked) return hooked;
+    }
     if (mailDown) return ok({ message: "down" }, 500);
     mails.push({ to: b.to[0], subject: b.subject, text: b.text, html: b.html, headers: b.headers });
     return ok({ id: "m1" });
@@ -3250,6 +3269,223 @@ await test("D1: batched user mutations, auth, digest, and chat handshake meet ro
     }
   } finally {
     delete env.CHAT;
+  }
+});
+
+await test("cron: scheduled runs probeUptime, chatCron, and sendPending concurrently without head-of-line blocking", async () => {
+  const prevOrigin = env.UMA_ORIGIN;
+  const prevSecret = env.UMA_SERVER_SECRET;
+  const prevUmaTimeout = env.UMA_TIMEOUT_MS;
+  const prevChat = env.CHAT;
+  const curWeek = weekOf(new Date());
+  const t = nowS();
+  sqlite.prepare("DELETE FROM digests").run();
+  sqlite.prepare("DELETE FROM digest_subs").run();
+  sqlite.prepare("DELETE FROM digest_sends").run();
+  sqlite.prepare("DELETE FROM status WHERE name = 'uptime'").run();
+  sqlite.prepare("INSERT INTO digests (week, created, body) VALUES (?, ?, ?)").run(
+    curWeek,
+    t,
+    JSON.stringify({ week: curWeek, overview_zh: "概览", overview_en: "Overview", items: [{ source: "arXiv", title: "Paper", url: "https://arxiv.org/abs/1", date: curWeek, authors: "A", why_zh: "好", why_en: "Good" }] }),
+  );
+  sqlite.prepare("INSERT INTO digest_subs (email, token, lang, created) VALUES (?, ?, 'zh', ?)").run("cron-conc@example.com", "tok_cron_conc", t);
+  env.UMA_ORIGIN = "https://uma.test/";
+  env.UMA_SERVER_SECRET = "uma-secret-for-tests-0123456789abcdef";
+  env.UMA_TIMEOUT_MS = "500";
+  mails.length = 0;
+
+  let umaInFlight = false;
+  let mailSawUmaInFlight = false;
+  let chatSawUmaInFlight = false;
+  env.CHAT = {
+    idFromName: (name: string) => name,
+    get: () => ({
+      fetch: async (req: Request) => {
+        const path = new URL(req.url).pathname;
+        if (path === "/reconcile") {
+          if (umaInFlight) chatSawUmaInFlight = true;
+          await new Promise((r) => setTimeout(r, 30));
+          return new Response(null, { status: 204 });
+        }
+        if (path === "/pending") return Response.json({ reports: 0 });
+        return Response.json({ ok: true });
+      },
+    }),
+  };
+
+  try {
+    // 1. Slow GPU online: chatCron and sendPending overlap with probeUptime
+    umaHook = async (req) => {
+      umaInFlight = true;
+      try { await waitOrAbort(120, req.signal); }
+      finally { umaInFlight = false; }
+    };
+    mailHook = async () => {
+      if (umaInFlight) mailSawUmaInFlight = true;
+      await new Promise((r) => setTimeout(r, 20));
+    };
+    await tick("send");
+    eq([mailSawUmaInFlight, chatSawUmaInFlight, mailsTo("cron-conc@example.com").length], [true, true, 1], "chatCron and sendPending run concurrently with slow probeUptime");
+
+    // 2. Hanging GPU host hitting UMA_TIMEOUT_MS does not block sendPending
+    sqlite.prepare("DELETE FROM status WHERE name = 'uptime'").run();
+    sqlite.prepare("INSERT INTO digest_subs (email, token, lang, created) VALUES (?, ?, 'zh', ?)").run("cron-timeout@example.com", "tok_cron_timeout", t);
+    env.UMA_TIMEOUT_MS = "100";
+    let mailFinishedAt = 0;
+    let umaAbortedAt = 0;
+    umaHook = async (req) => {
+      try { await waitOrAbort(2000, req.signal); }
+      catch (e) { umaAbortedAt = Date.now(); throw e; }
+    };
+    mailHook = async () => {
+      await new Promise((r) => setTimeout(r, 15));
+      mailFinishedAt = Date.now();
+    };
+    await tick("send");
+    eq(mailsTo("cron-timeout@example.com").length, 1, "digest still sent when GPU probe times out");
+    if (!umaAbortedAt || !mailFinishedAt || mailFinishedAt >= umaAbortedAt) {
+      throw new Error(`expected sendPending to finish before probeUptime timeout (mail=${mailFinishedAt}, umaAbort=${umaAbortedAt})`);
+    }
+    const uptime = JSON.parse((sqlite.prepare("SELECT body FROM status WHERE name = 'uptime'").get() as any).body);
+    eq(uptime.last.online, false, "timed-out probeUptime records offline status");
+  } finally {
+    umaHook = null;
+    mailHook = null;
+    if (prevOrigin === undefined) delete env.UMA_ORIGIN; else env.UMA_ORIGIN = prevOrigin;
+    if (prevSecret === undefined) delete env.UMA_SERVER_SECRET; else env.UMA_SERVER_SECRET = prevSecret;
+    if (prevUmaTimeout === undefined) delete env.UMA_TIMEOUT_MS; else env.UMA_TIMEOUT_MS = prevUmaTimeout;
+    if (prevChat === undefined) delete env.CHAT; else env.CHAT = prevChat;
+    sqlite.prepare("DELETE FROM digest_subs WHERE email IN ('cron-conc@example.com', 'cron-timeout@example.com')").run();
+    sqlite.prepare("DELETE FROM digest_sends WHERE email IN ('cron-conc@example.com', 'cron-timeout@example.com')").run();
+  }
+});
+
+await test("digest: sendPending sends in parallel, batches D1 writes into 1 DB.batch call, handles partial failures and retries", async () => {
+  const curWeek = weekOf(new Date());
+  const t = nowS();
+  sqlite.prepare("DELETE FROM digests").run();
+  sqlite.prepare("DELETE FROM digest_subs").run();
+  sqlite.prepare("DELETE FROM digest_sends").run();
+  sqlite.prepare("INSERT INTO digests (week, created, body) VALUES (?, ?, ?)").run(
+    curWeek,
+    t,
+    JSON.stringify({ week: curWeek, overview_zh: "概览", overview_en: "Overview", items: [{ source: "arXiv", title: "Paper", url: "https://arxiv.org/abs/1", date: curWeek, authors: "A", why_zh: "好", why_en: "Good" }] }),
+  );
+  const emails = [0, 1, 2, 3, 4].map((i) => `sub${i}@batch-digest.test`);
+  for (let i = 0; i < emails.length; i++) {
+    sqlite.prepare("INSERT INTO digest_subs (email, token, lang, created) VALUES (?, ?, 'zh', ?)").run(emails[i], `tok_sub_${i}`, t);
+  }
+
+  const runWithBatchSpy = async (fn: () => Promise<unknown>) => {
+    const orig = env.DB as typeof DB;
+    let batchInsertCalls = 0;
+    let singleInsertCalls = 0;
+    let emptyBatchCalls = 0;
+    env.DB = {
+      prepare(sql: string) {
+        const wrap = (stmt: any): any => ({
+          bind: (...a: unknown[]) => wrap(stmt.bind(...a)),
+          first: () => stmt.first(),
+          all: () => stmt.all(),
+          run: () => {
+            if (/INSERT\s+INTO\s+digest_sends/i.test(sql)) singleInsertCalls++;
+            return stmt.run();
+          },
+          _raw: stmt,
+          _sql: sql,
+        });
+        return wrap(orig.prepare(sql));
+      },
+      batch(list: any[]) {
+        if (!list.length) emptyBatchCalls++;
+        if (list.some((s) => /INSERT\s+INTO\s+digest_sends/i.test(s._sql))) batchInsertCalls++;
+        return orig.batch(list.map((s) => s._raw));
+      },
+    };
+    try { await fn(); }
+    finally { env.DB = orig; }
+    return { batchInsertCalls, singleInsertCalls, emptyBatchCalls };
+  };
+
+  try {
+    // 1. Partial failure: 3 succeed, 2 fail; all 5 run in parallel; only 1 DB.batch write for the 3 succeeded
+    mails.length = 0;
+    const failSet = new Set([emails[1], emails[3]]);
+    let inFlight = 0;
+    let maxInFlight = 0;
+    mailHook = async (_req, b) => {
+      inFlight++;
+      if (inFlight > maxInFlight) maxInFlight = inFlight;
+      try {
+        await new Promise((r) => setTimeout(r, 35));
+        if (failSet.has(b.to[0])) return new Response(JSON.stringify({ message: "resend 500" }), { status: 500 });
+      } finally {
+        inFlight--;
+      }
+    };
+    const r1 = await runWithBatchSpy(() => tick("send"));
+    eq(maxInFlight, 5, "all 5 pending subscribers sent concurrently");
+    eq([r1.batchInsertCalls, r1.singleInsertCalls, r1.emptyBatchCalls], [1, 0, 0], "succeeded deliveries recorded in a single DB.batch write");
+    const sentRows1 = (sqlite.prepare("SELECT email FROM digest_sends WHERE week = ? ORDER BY email").all(curWeek) as { email: string }[]).map((r) => r.email);
+    eq(sentRows1, [emails[0], emails[2], emails[4]], "only succeeded subscribers recorded in digest_sends");
+
+    // 2. Next tick retries only the 2 failed subscribers without duplicating the 3 already-sent ones
+    failSet.clear();
+    const r2 = await runWithBatchSpy(() => tick("send"));
+    eq([r2.batchInsertCalls, r2.singleInsertCalls, r2.emptyBatchCalls], [1, 0, 0], "retried deliveries recorded in a single DB.batch write");
+    const sentRows2 = (sqlite.prepare("SELECT email FROM digest_sends WHERE week = ? ORDER BY email").all(curWeek) as { email: string }[]).map((r) => r.email);
+    eq(sentRows2, emails, "all 5 subscribers recorded after retry");
+    for (const e of emails) eq(mailsTo(e).length, 1, `exactly 1 digest email sent to ${e}`);
+
+    // 3. All-fail batch skips DB.batch completely (never sends empty batch to D1)
+    sqlite.prepare("INSERT INTO digest_subs (email, token, lang, created) VALUES ('allfail@batch-digest.test', 'tok_allfail', 'zh', ?)").run(t);
+    mailHook = async () => new Response(JSON.stringify({ message: "down" }), { status: 500 });
+    const r3 = await runWithBatchSpy(() => tick("send"));
+    eq([r3.batchInsertCalls, r3.singleInsertCalls, r3.emptyBatchCalls], [0, 0, 0], "all-fail batch skips DB.batch");
+    eq(sqlite.prepare("SELECT email FROM digest_sends WHERE email = 'allfail@batch-digest.test'").get(), undefined, "failed subscriber left unrecorded for retry");
+  } finally {
+    mailHook = null;
+    sqlite.prepare("DELETE FROM digest_subs WHERE email LIKE '%@batch-digest.test'").run();
+    sqlite.prepare("DELETE FROM digest_sends WHERE email LIKE '%@batch-digest.test'").run();
+  }
+});
+
+await test("mail: sendMail aborts slow Resend requests via MAIL_TIMEOUT_MS and returns 502 cleanly", async () => {
+  const prevMailTimeout = env.MAIL_TIMEOUT_MS;
+  env.MAIL_TIMEOUT_MS = "40";
+  let sawSignal = false;
+  let aborted = false;
+  try {
+    mailHook = async (req) => {
+      sawSignal = !!req.signal;
+      try { await waitOrAbort(5000, req.signal); }
+      catch (e) { aborted = true; throw e; }
+    };
+    const started = Date.now();
+    const res = await call("POST", "/auth/start", { email: "mail-timeout@example.com" });
+    const elapsed = Date.now() - started;
+    eq([res.status, res.data.error?.message, sawSignal, aborted], [502, "邮件发送失败，请稍后再试", true, true], "sendMail aborts on MAIL_TIMEOUT_MS and returns 502");
+    if (elapsed > 1000) throw new Error(`expected quick abort, took ${elapsed}ms`);
+
+    // Inside sendPending, one timed-out Resend call does not prevent other subscribers in the same batch from succeeding
+    const curWeek = weekOf(new Date());
+    const t = nowS();
+    sqlite.prepare("DELETE FROM digest_subs").run();
+    sqlite.prepare("DELETE FROM digest_sends").run();
+    sqlite.prepare("INSERT INTO digest_subs (email, token, lang, created) VALUES ('fast@timeout.test', 'tok_fast', 'zh', ?), ('hang@timeout.test', 'tok_hang', 'zh', ?)").run(t, t);
+    mails.length = 0;
+    mailHook = async (req, b) => {
+      if (b.to[0] === "hang@timeout.test") await waitOrAbort(5000, req.signal);
+    };
+    await tick("send");
+    eq([mailsTo("fast@timeout.test").length, mailsTo("hang@timeout.test").length], [1, 0], "fast subscriber succeeds while hanging subscriber times out");
+    const recorded = (sqlite.prepare("SELECT email FROM digest_sends WHERE week = ?").all(curWeek) as { email: string }[]).map((r) => r.email);
+    eq(recorded, ["fast@timeout.test"], "only fast subscriber recorded in digest_sends");
+  } finally {
+    mailHook = null;
+    if (prevMailTimeout === undefined) delete env.MAIL_TIMEOUT_MS; else env.MAIL_TIMEOUT_MS = prevMailTimeout;
+    sqlite.prepare("DELETE FROM digest_subs WHERE email LIKE '%@timeout.test'").run();
+    sqlite.prepare("DELETE FROM digest_sends WHERE email LIKE '%@timeout.test'").run();
   }
 });
 

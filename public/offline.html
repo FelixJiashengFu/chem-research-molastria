@@ -33,7 +33,10 @@
       if (theme === 'dark' || theme === 'light') root.dataset.theme = theme;
       if (lang !== 'en' && lang !== 'zh') lang = localStorage.getItem('chemhub-lang');
     } catch {}
-    if (lang === 'en') root.lang = 'en';
+    if (lang === 'en') {
+      root.lang = 'en';
+      document.title = 'MolAstria · Offline';
+    }
   </script>
 </head>
 <body>

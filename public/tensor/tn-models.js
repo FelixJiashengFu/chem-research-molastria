@@ -124,34 +124,90 @@
     return { U, s, V: Vo, k };
   }
 
-  // ── Lanczos：最低本征值和本征向量（完全重正交，必要时从 Ritz 向量重启）──
+  // ── 对称三对角矩阵的最低本征值与本征向量（隐式 QL，不构造稠密矩阵）──
+  const hypot2 = (a, b) => {
+    const aa = Math.abs(a), bb = Math.abs(b);
+    if (aa > bb) { const r = bb / aa; return aa * Math.sqrt(1 + r * r); }
+    if (bb > 0) { const r = aa / bb; return bb * Math.sqrt(1 + r * r); }
+    return 0;
+  };
+  function eighTri(al, be, wantVec = true) {
+    const n = al.length;
+    if (n === 1) return { E: al[0], yLast: 1, y: wantVec ? Float64Array.of(1) : null };
+    const d = new Float64Array(n), e = new Float64Array(n);
+    for (let i = 0; i < n; i++) d[i] = al[i];
+    for (let i = 0; i < n - 1; i++) e[i] = be[i];
+    let z = null, last = null;
+    if (wantVec) { z = new Float64Array(n * n); for (let i = 0; i < n; i++) z[i * n + i] = 1; }
+    else { last = new Float64Array(n); last[n - 1] = 1; }
+    for (let l = 0; l < n; l++) {
+      let iter = 0, m;
+      do {
+        for (m = l; m < n - 1; m++) { const dd = Math.abs(d[m]) + Math.abs(d[m + 1]); if (Math.abs(e[m]) <= 1e-16 * dd) break; }
+        if (m !== l) {
+          if (iter++ > 80) break;
+          let g = (d[l + 1] - d[l]) / (2 * e[l]), r = hypot2(g, 1);
+          g = d[m] - d[l] + e[l] / (g + (g >= 0 ? r : -r));
+          let s = 1, c = 1, p = 0, i;
+          for (i = m - 1; i >= l; i--) {
+            let f = s * e[i]; const b = c * e[i];
+            e[i + 1] = r = hypot2(f, g);
+            if (r === 0) { d[i + 1] -= p; e[m] = 0; break; }
+            s = f / r; c = g / r; g = d[i + 1] - p; r = (d[i] - g) * s + 2 * c * b; p = s * r; d[i + 1] = g + p; g = c * r - b;
+            if (wantVec) {
+              const o0 = i * n, o1 = o0 + n;
+              for (let k = 0; k < n; k++) { const x = z[o0 + k]; f = z[o1 + k]; z[o1 + k] = s * x + c * f; z[o0 + k] = c * x - s * f; }
+            } else {
+              const x = last[i]; f = last[i + 1]; last[i + 1] = s * x + c * f; last[i] = c * x - s * f;
+            }
+          }
+          if (r === 0 && i >= l) continue;
+          d[l] -= p; e[l] = g; e[m] = 0;
+        }
+      } while (m !== l);
+    }
+    let minIdx = 0;
+    for (let i = 1; i < n; i++) if (d[i] < d[minIdx]) minIdx = i;
+    const y = wantVec ? z.subarray(minIdx * n, (minIdx + 1) * n) : null;
+    return { E: d[minIdx], yLast: wantVec ? y[n - 1] : last[minIdx], y };
+  }
+
+  // ── Lanczos：最低本征值和本征向量（三项递推 + 三对角 QL，必要时从 Ritz 向量重启）──
   function lanczos(apply, v0, { maxIter = 60, tol = 1e-10, restarts = 8 } = {}) {
     let v = Float64Array.from(v0), nv = normv(v);
     if (!(nv > 0)) { v = new Float64Array(v0.length); v[0] = 1; nv = 1; }
     for (let i = 0; i < v.length; i++) v[i] /= nv;
     let E = NaN, iters = 0, res = Infinity;
     for (let rs = 0; rs <= restarts; rs++) {
-      const Q = [v], al = [], be = [];
-      let y = null;
-      for (let j = 0; j < Math.min(maxIter, v.length); j++) {
-        const w = apply(Q[j]); iters++;
-        const a = dotv(Q[j], w); al.push(a);
-        for (let pass = 0; pass < 2; pass++) for (const q of Q) { const c = dotv(q, w); for (let i = 0; i < w.length; i++) w[i] -= c * q[i]; }
+      const Q = [v], al = [], be = [], lim = Math.min(maxIter, v.length);
+      let bLast = 0;
+      for (let j = 0; j < lim; j++) {
+        const qj = Q[j], w = apply(qj), n = w.length; iters++;
+        if (j > 0) { const bp = be[j - 1], qp = Q[j - 1]; for (let i = 0; i < n; i++) w[i] -= bp * qp[i]; }
+        const a = dotv(qj, w); al.push(a);
+        for (let i = 0; i < n; i++) w[i] -= a * qj[i];
         const b = normv(w);
-        if (b >= 1e-13 && al.length % 4 && j < Math.min(maxIter, v.length) - 1) { be.push(b); for (let i = 0; i < w.length; i++) w[i] /= b; Q.push(w); continue; }
-        const k = al.length, T = Array.from({ length: k }, (_, r) => Array.from({ length: k }, (_, c) => (r === c ? al[r] : Math.abs(r - c) === 1 ? be[Math.min(r, c)] : 0)));
-        const ev = eigh(T);
-        E = ev.vals[0]; y = Array.from({ length: k }, (_, r) => ev.vecs[r][0]);
-        res = Math.abs(b * y[k - 1]);
-        if (b < 1e-13 || res < tol) break;
+        bLast = b;
+        if (b < 1e-13 || j === lim - 1) break;
+        if (al.length % 4 === 0) {
+          const chk = eighTri(al, be, false);
+          E = chk.E;
+          res = Math.abs(b * chk.yLast);
+          if (res < tol) break;
+        }
         be.push(b);
-        for (let i = 0; i < w.length; i++) w[i] /= b;
+        const inv = 1 / b; for (let i = 0; i < n; i++) w[i] *= inv;
         Q.push(w);
       }
-      const nv2 = new Float64Array(v.length);
-      y.forEach((c, r) => { const q = Q[r]; for (let i = 0; i < nv2.length; i++) nv2[i] += c * q[i]; });
-      const nn = normv(nv2); for (let i = 0; i < nv2.length; i++) nv2[i] /= nn;
-      v = nv2;
+      if (al.length) {
+        const ev = eighTri(al, be, true);
+        E = ev.E;
+        res = Math.abs(bLast * ev.yLast);
+        const y = ev.y, nv2 = new Float64Array(v.length);
+        for (let r = 0; r < y.length; r++) { const c = y[r], q = Q[r]; for (let i = 0; i < nv2.length; i++) nv2[i] += c * q[i]; }
+        const nn = normv(nv2);
+        if (nn > 0) { const inv = 1 / nn; for (let i = 0; i < nv2.length; i++) nv2[i] *= inv; v = nv2; }
+      }
       if (res < tol) break;
     }
     return { E, v, iters, res };
@@ -416,21 +472,53 @@
 
   // ── 半满 Hubbard 开链：精确对角化（Sᶻ = 0）、RHF、UHF ─────────────────
   function combos(N, k) { const out = []; for (let x = 0; x < 1 << N; x++) if (popcount(x) === k) out.push(x); return out; }
-  function hubbardED(N, U, t = 1) {
+  const hubBasisCache = new Map();
+  function hubBasis(N) {
+    let b = hubBasisCache.get(N);
+    if (b) return b;
     const C = combos(N, N / 2), nc = C.length, idx = new Map(C.map((x, i) => [x, i])), dim = nc * nc;
-    const hops = C.map((x) => { const out = []; for (let i = 0; i < N - 1; i++) { const m = (1 << i) | (1 << (i + 1)), b = x & m; if (b && b !== m) out.push(idx.get(x ^ m)); } return out; });
+    const hopOff = new Int32Array(nc + 1), hopList = [];
+    for (let c = 0; c < nc; c++) {
+      const x = C[c];
+      for (let i = 0; i < N - 1; i++) { const m = (1 << i) | (1 << (i + 1)), bits = x & m; if (bits && bits !== m) hopList.push(idx.get(x ^ m)); }
+      hopOff[c + 1] = hopList.length;
+    }
+    const hopTo = Int32Array.from(hopList);
     const dbl = new Float64Array(dim); for (let u = 0; u < nc; u++) for (let dn = 0; dn < nc; dn++) dbl[u * nc + dn] = popcount(C[u] & C[dn]);
+    b = { nc, dim, hopOff, hopTo, dbl };
+    hubBasisCache.set(N, b);
+    return b;
+  }
+  function hubbardED(N, U, t = 1, opt = {}) {
+    const { nc, dim, hopOff, hopTo, dbl } = hubBasis(N);
+    if (U === 0) {
+      let sum = 0;
+      for (let k = 1; k <= N / 2; k++) sum += Math.cos((Math.PI * k) / (N + 1));
+      const E = t === 0 ? 0 : -4 * Math.abs(t) * sum;
+      return opt.returnVec ? { E, D: 0.25, dim, v: null } : { E, D: 0.25, dim };
+    }
+    const nt = -t;
     const apply = (v) => {
       const out = new Float64Array(dim);
       for (let k = 0; k < dim; k++) out[k] = U * dbl[k] * v[k];
-      for (let u = 0; u < nc; u++) for (const u2 of hops[u]) for (let dn = 0; dn < nc; dn++) out[u2 * nc + dn] -= t * v[u * nc + dn];
-      for (let dn = 0; dn < nc; dn++) for (const d2 of hops[dn]) for (let u = 0; u < nc; u++) out[u * nc + d2] -= t * v[u * nc + dn];
+      for (let u = 0; u < nc; u++) {
+        const row = u * nc, h0 = hopOff[u], h1 = hopOff[u + 1];
+        for (let h = h0; h < h1; h++) {
+          const row2 = hopTo[h] * nc;
+          for (let dn = 0; dn < nc; dn++) out[row2 + dn] += nt * v[row + dn];
+        }
+        for (let dn = 0; dn < nc; dn++) {
+          const val = nt * v[row + dn], d0 = hopOff[dn], d1 = hopOff[dn + 1];
+          for (let h = d0; h < d1; h++) out[row + hopTo[h]] += val;
+        }
+      }
       return out;
     };
-    const r = rng(11), v0 = Float64Array.from({ length: dim }, () => r() - 0.5);
+    let v0 = opt.v0;
+    if (!v0 || v0.length !== dim) { const r = rng(11); v0 = new Float64Array(dim); for (let i = 0; i < dim; i++) v0[i] = r() - 0.5; }
     const { E, v } = lanczos(apply, v0, { maxIter: 70, tol: 1e-10, restarts: 6 });
     let D = 0; for (let k = 0; k < dim; k++) D += dbl[k] * v[k] * v[k];
-    return { E, D: D / N, dim };
+    return opt.returnVec ? { E, D: D / N, dim, v } : { E, D: D / N, dim };
   }
   function hubbardMF(N, U, t = 1) {
     const h0 = hopChain(N, 0).map((r) => r.map((x) => x * t));

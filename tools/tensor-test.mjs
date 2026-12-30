@@ -146,3 +146,66 @@ test('顶栏、SEO 和站点地图接上了', () => {
   assert.match(read(DIR + 'index.html'), /data-section="tensor"/);
   assert.match(read(DIR + 'index.html'), /tn-models\.js[\s\S]*tn-demos\.js[\s\S]*tn\.js/);
 });
+
+test('Hubbard 精确路径、热启动与性能基准（对比 2351.59 / 7641.50 / 760.04 ms 基线）', () => {
+  // U = 0 自由费米子精确路径与 t 标度，以及默认返回字段
+  const r0 = M.hubbardED(6, 0);
+  assert.deepEqual([...Object.keys(r0)].sort(), ['D', 'E', 'dim']);
+  near(r0.E, -6.98791841486987, 1e-12, 'N=6 U=0 精确能量');
+  assert.equal(r0.D, 0.25);
+  assert.equal(r0.dim, 400);
+  const r0t = M.hubbardED(6, 0, 2.5);
+  near(r0t.E, 2.5 * r0.E, 1e-12, 'U=0 t 标度');
+  assert.equal(r0t.D, 0.25);
+
+  // Lanczos 不变子空间（b < 1e-13）保护与返回字段
+  const diag = Float64Array.of(-3, 1, 2, 5);
+  const lz = M.lanczos((v) => Float64Array.from(v, (x, i) => diag[i] * x), Float64Array.of(1, 0, 0, 0));
+  assert.deepEqual([...Object.keys(lz)].sort(), ['E', 'iters', 'res', 'v']);
+  near(lz.E, -3, 1e-12); assert.equal(lz.iters, 1); assert.ok(lz.res < 1e-13);
+
+  // 热启动与冷启动结果一致
+  const cold = M.hubbardED(6, 4);
+  const prev = M.hubbardED(6, 3.5, 1, { returnVec: true });
+  const warm = M.hubbardED(6, 4, 1, { v0: prev.v });
+  near(warm.E, cold.E, 1e-10, '热启动能量一致');
+  near(warm.D, cold.D, 1e-9, '热启动双占据一致');
+
+  // 同域基准（与浏览器执行一致，避免跨 vm context 的开销）
+  const win = {};
+  new Function('window', read(DIR + 'tn-models.js'))(win);
+  const M0 = win.MOLASTRIA_TENSOR_MODELS;
+  const runCurve = (n) => {
+    const step = n >= 8 ? 2 : 0.5, ed = [];
+    let p = null;
+    for (let u = 0; u <= 12 + 1e-9; u += step) {
+      const r = M0.hubbardED(n, Number(u.toFixed(10)), 1, { v0: p, returnVec: true });
+      if (r.v) p = r.v;
+      ed.push({ E: r.E, D: r.D, dim: r.dim });
+    }
+    return ed;
+  };
+  // JIT 预热
+  runCurve(6); runCurve(8);
+  const t0 = performance.now();
+  const c6 = runCurve(6);
+  const t6 = performance.now() - t0;
+  const t1 = performance.now();
+  const c8 = runCurve(8);
+  const t8 = performance.now() - t1;
+  let ed84;
+  const t84Runs = [];
+  for (let i = 0; i < 3; i++) {
+    const t2 = performance.now();
+    ed84 = M0.hubbardED(8, 4);
+    t84Runs.push(performance.now() - t2);
+  }
+  const t84 = t84Runs.sort((a, b) => a - b)[1];
+
+  assert.equal(c6.length, 25); assert.equal(c8.length, 7);
+  near(c8[2].E, ed84.E, 1e-10, 'hubCurve(8) U=4 能量');
+  near(c8[2].D, ed84.D, 1e-9, 'hubCurve(8) U=4 双占据');
+  assert.ok(t6 < 100, `hubCurve(6) 耗时 ${t6.toFixed(2)} ms >= 100 ms（基线 2351.59 ms）`);
+  assert.ok(t8 < 250, `hubCurve(8) 耗时 ${t8.toFixed(2)} ms >= 250 ms（基线 7641.50 ms）`);
+  assert.ok(t84 < 50, `hubbardED(8, 4) 耗时 ${t84.toFixed(2)} ms >= 50 ms（基线 760.04 ms）`);
+});

@@ -309,38 +309,57 @@
   };
   const saveOrder = (ids) => { savePins(ids); renderPins(); };
 
-  // ── Fit the five groups and pinned links, or switch to a compact menu.
-  const phone = matchMedia('(max-width:760px)');
-  let compact = false;
-  const fits = () => row.scrollWidth <= row.clientWidth + 0.5;
-  let navDragging = false; // while a pinned link is lifted the row keeps its layout
-  const fit = () => {
-    if (navDragging) return;
-    const was = compact;
-    items.forEach((a) => { a.hidden = false; });
-    menuBtn.hidden = true;
-    grpBtns.forEach((b) => { b.hidden = false; });
-    compact = phone.matches;
-    nav.classList.remove('cr-hide-tagline');
-    if (!compact) {
-      // Give the reader's pinned sections the space used by the optional subtitle before hiding any links.
-      if (items.length && !fits()) nav.classList.add('cr-hide-tagline');
-      for (let i = items.length - 1; i >= 0 && !fits(); i--) items[i].hidden = true;
-      compact = !fits();
+  const phone=matchMedia('(max-width:760px)'),tagEl=nav.querySelector('.cr-brand small');
+  let compact=false,fitRaf=0,navDragging=false;
+  const setH=(el,v)=>{if(el.hidden!==v)el.hidden=v;};
+  const setC=(c,v)=>{if(nav.classList.contains(c)!==v)nav.classList.toggle(c,v);};
+  const pf=(v)=>parseFloat(v)||0;
+  const fit=()=>{
+    if(fitRaf){cancelAnimationFrame(fitRaf);fitRaf=0;}
+    if(navDragging)return;
+    const was=compact,ph=phone.matches;
+    let hideTag=false,vis=items.length;
+    if(ph)compact=true;
+    else{
+      setH(menuBtn,true);grpBtns.forEach((b)=>setH(b,false));items.forEach((a)=>setH(a,false));setC('cr-hide-tagline',false);
+      let av=row.clientWidth,ok=row.scrollWidth<=av+0.5;
+      if(ok)compact=false;
+      else if(!items.length)compact=true;
+      else{
+        hideTag=true;
+        const g=(e)=>e.getBoundingClientRect(),rr=g(row),sc=av>0&&rr.width>0?rr.width/av:1;
+        const tv=!!tagEl&&g(tagEl).height>0,gw=g(grpBox).width/sc,rg=pf(getComputedStyle(row).columnGap);
+        const ps=getComputedStyle(pinBox),pg=pf(ps.columnGap);
+        const pc=pf(ps.marginLeft)+pf(ps.marginRight)+pf(ps.borderLeftWidth)+pf(ps.borderRightWidth)+pf(ps.paddingLeft)+pf(ps.paddingRight);
+        const ws=items.map((a)=>g(a).width/sc);
+        if(tv){nav.classList.add('cr-hide-tagline');av=row.clientWidth;ok=row.scrollWidth<=av+0.5;}
+        if(ok)compact=false;
+        else{
+          let u=gw+rg+pc;
+          compact=u>av+0.5;vis=0;
+          if(!compact)for(let i=0;i<ws.length;i++){const nx=u+ws[i]+(i?pg:0);if(nx<=av+0.5){u=nx;vis=i+1;}else break;}
+        }
+      }
     }
-    if (compact) {
-      grpBtns.forEach((b) => { b.hidden = true; });
-      menuBtn.hidden = false;
-      items.forEach((a) => { a.hidden = !phone.matches; });
-    }
-    nav.classList.toggle('cr-compact', compact);
-    if (was !== compact && !mega.hidden) panels?.onCompactChange?.();
+    setC('cr-hide-tagline',hideTag);
+    if(compact){grpBtns.forEach((b)=>setH(b,true));setH(menuBtn,false);items.forEach((a)=>setH(a,!ph));}
+    else items.forEach((a,i)=>setH(a,i>=vis));
+    setC('cr-compact',compact);
+    if(was!==compact&&!mega.hidden)panels?.onCompactChange?.();
     markCurrent();
   };
+  const scheduleFit=()=>{if(!fitRaf)fitRaf=requestAnimationFrame(()=>{fitRaf=0;fit();});};
 
-  // ── Dialog controller shared by navigation, account and page overlays.
   const FOCUSABLE = 'a[href], button:not([disabled]), input:not([disabled]), select:not([disabled]), textarea:not([disabled]), [tabindex]:not([tabindex="-1"])';
   const focusablesOf = (el) => (el ? [...el.querySelectorAll(FOCUSABLE)].filter((n) => !n.hidden && n.offsetParent !== null && !n.closest('[hidden], [inert]')) : []);
+  const isVisibleEl = (el) => {
+    if (!el || !el.isConnected) return false;
+    if (el.closest?.('[hidden], [aria-hidden="true"], [inert]')) return false;
+    const style = getComputedStyle(el);
+    if (style.display === 'none' || style.visibility === 'hidden' || style.visibility === 'collapse') return false;
+    const r = el.getBoundingClientRect();
+    return r.width > 0 || r.height > 0;
+  };
   const DialogController = (() => {
     const stack = [];
     const resolveEl = (ref) => {
@@ -367,14 +386,6 @@
         panel.style.maxHeight = `${Math.max(minHeight, Math.floor((innerHeight - margin - top) / scale))}px`;
       }
     }
-    const isVisibleEl = (el) => {
-      if (!el || !el.isConnected) return false;
-      if (el.closest('[hidden], [aria-hidden="true"]')) return false;
-      const style = getComputedStyle(el);
-      if (style.display === 'none' || style.visibility === 'hidden' || style.visibility === 'collapse') return false;
-      const r = el.getBoundingClientRect();
-      return r.width > 0 || r.height > 0;
-    };
     const hasNativeModal = () => {
       try {
         return !!document.querySelector('dialog:modal');
@@ -424,7 +435,8 @@
       clampViewportHeight(panel, { margin });
     }
     document.addEventListener('keydown', (e) => {
-      const top = [...stack].reverse().find((d) => d.isOpen());
+      let top = null;
+      for (let i = stack.length - 1; i >= 0; i--) { const d = stack[i]; if (!d.isOpen()) continue; if (isModal(d)) { top = d; break; } if (!top) top = d; }
       if (!top) return;
       if (e.key === 'Escape' && !e.defaultPrevented) {
         if (!isModal(top) && hasUntrackedModal()) return;
@@ -613,9 +625,9 @@
 
   fit();
   // Re-fit on resize / font load.
-  new ResizeObserver(fit).observe(row);
-  document.addEventListener('chemhub:i18n', fit);
-  document.fonts?.ready.then(fit);
+  new ResizeObserver(scheduleFit).observe(row);
+  document.addEventListener('chemhub:i18n', scheduleFit);
+  document.fonts?.ready.then(scheduleFit);
   window.addEventListener('hashchange', markCurrent);
   // Scroll active pin into view on phones.
   const current = pinBox.querySelector('[aria-current]');
@@ -696,12 +708,10 @@
   // ── Account summary and entry point.
   const acctBtn = nav.querySelector('#cr-acct'), acctPop = nav.querySelector('#cr-acct-pop');
   const planOf = (a) => {
-    // the same reading as the account page: a grant without a billing cycle is a VIP card or the site admin's own access
     const gifted = !!a.grant && a.role === 'pro' && !a.cycle;
     const kind = gifted ? (a.grant.source === 'admin' ? 'admin' : 'vip') : ['pro', 'owner', 'member'].includes(a.role) && a.pro ? a.role : 'free';
     return { kind, label: { pro: 'Pro', owner: L('课题组', 'Lab'), member: L('课题组成员', 'Lab member'), free: L('免费账号', 'Free account'), vip: 'VIP', admin: L('站长', 'Admin') }[kind] };
   };
-  // Cloud sync (sync/sync.js): on when molastria-sync is "on"; the last result is in molastria-sync-status.
   const syncOn = () => { try { return localStorage.getItem('molastria-sync') === 'on'; } catch { return false; } };
   function paintAcct() {
     const a = readAccount();
@@ -743,7 +753,6 @@
   document.addEventListener('molastria:sync', () => { if (!acctPop.hidden) { panels?.fillAcct?.(); panels?.reclampOverlays(); } });
   paintAcct();
 
-  // 主题：未手动选择时跟随系统；点击后在浅色 / 深色之间切换并记住。
   const root = document.documentElement;
   const themeBtn = nav.querySelector('#cr-theme');
   const darkMQ = matchMedia('(prefers-color-scheme: dark)');
@@ -909,7 +918,8 @@
   }
   const autoTabs = () => document.querySelectorAll('[role="tablist"][data-a11y-tablist]').forEach((el) => bindTablist(el));
   if (document.readyState === 'complete') autoTabs(); else document.addEventListener('DOMContentLoaded', autoTabs, { once: true });
-  window.MolAstriaA11y = Object.freeze({ bindTablist });
+  const dismissOverlay=(box,o={})=>{if(!box)return null;const a=document.activeElement;let dst=null;if(o.restoreFocus||(a&&box.contains?.(a))){const pick=(v)=>{if(!v||dst)return;if(Array.isArray(v)){v.forEach(pick);return;}if(typeof v==='function'){pick(v(box));return;}if(typeof v==='string'){try{document.querySelectorAll(v).forEach(pick);}catch{}return;}if(v!==document.body&&v!==document.documentElement&&!box.contains?.(v)&&isVisibleEl(v)&&!v.disabled&&v.getAttribute?.('aria-disabled')!=='true'&&typeof v.focus==='function')dst=v;};pick(o.fallback??o.fallbacks);if(dst){if(!dst.hasAttribute?.('tabindex')&&!dst.isContentEditable&&!dst.matches?.(FOCUSABLE)){dst.setAttribute('tabindex','-1');dst.addEventListener?.('blur',()=>dst.removeAttribute('tabindex'),{once:true});}try{dst.focus({preventScroll:true});}catch{try{dst.focus();}catch{}}}}if(typeof o.remove==='function')o.remove(box);else box.remove?.();return dst;};
+  window.MolAstriaA11y = Object.freeze({ bindTablist, dismissOverlay });
   window.bindTablist = bindTablist;
   // Language switch/restore (nav/nav-lang-restore.js).
   const RESTORE = 'molastria-lang-restore';
@@ -1031,8 +1041,7 @@
   aiButton.addEventListener('click', () => loadAI().then((ai) => ai.openDrawer()).catch((e) => alert(e.message)));
   window.ChemHub = Object.assign(window.ChemHub || {}, { link, loadAI, isDark });
 
-  // Narrow or short windows (phones, landscape, zoom): the bar leaves while reading down and returns on the way up, on focus and near
-  // the top. A jump made by the page (link, chapter, Back, Tab) keeps it as it is: the target was placed for the current height.
+  // Auto-hide header on narrow/short viewports while scrolling down.
   const tight = matchMedia('(max-width:760px),(max-height:480px)');
   let away = false, lastY = scrollY, jump = Infinity;
   const measure = () => { root.style.setProperty('--cr-nav-height', away ? 'env(safe-area-inset-top,0px)' : `${nav.offsetHeight}px`); panels?.reclampOverlays(); };
@@ -1071,134 +1080,71 @@
 
   // WCAG 2.4.11 focus clearance.
   {
-    let tabFrame = 0;
-    let pointerActive = false;
-    let pointerTimer = 0;
-    const clearYield = () => { if (dlEl) dlEl.removeAttribute('data-focus-yield'); };
-    document.addEventListener('pointerdown', () => {
-      pointerActive = true;
-      clearTimeout(pointerTimer);
-      pointerTimer = setTimeout(() => { pointerActive = false; }, 500);
-      clearYield();
-    }, true);
-    document.addEventListener('keydown', (e) => {
-      if (e.key === 'Tab') {
-        root.setAttribute('data-cr-tabbing', '');
-        window.scrollTo({ top: scrollY, behavior: 'instant' });
-        cancelAnimationFrame(tabFrame);
-        tabFrame = requestAnimationFrame(() => root.removeAttribute('data-cr-tabbing'));
-      }
-      pointerActive = false;
-      clearTimeout(pointerTimer);
-    }, true);
-    document.addEventListener('focusout', (e) => {
-      if (!e.relatedTarget || e.relatedTarget === document.body || e.relatedTarget === root) clearYield();
-    }, true);
-
-    const rectsOverlap = (a, b, pad = 0) => (
-      a.width > 0 && a.height > 0 && b.width > 0 && b.height > 0
-      && a.left - pad < b.right && a.right + pad > b.left
-      && a.top - pad < b.bottom && a.bottom + pad > b.top
-    );
-    const isScrollableY = (el) => {
-      const s = getComputedStyle(el);
-      return /(auto|scroll)/.test(s.overflowY) && el.scrollHeight > el.clientHeight + 1;
-    };
-    const topObstructionBottom = (target, targetRect) => {
-      let bottom = 0;
-      const checkObs = (obs) => {
-        if (!obs || obs === target || obs.contains(target) || target.contains(obs)) return;
-        const cs = getComputedStyle(obs);
-        if (cs.display === 'none' || cs.visibility === 'hidden' || cs.opacity === '0') return;
-        const r = obs.getBoundingClientRect();
-        if (r.height <= 0 || r.height > 180 || r.bottom <= 0) return;
-        if (r.left < targetRect.right && r.right > targetRect.left) bottom = Math.max(bottom, r.bottom);
+    let tabF=0,ptr=false,ptrT=0;
+    const clearYield=()=>{if(dlEl?.hasAttribute('data-focus-yield'))dlEl.removeAttribute('data-focus-yield');};
+    document.addEventListener('pointerdown',()=>{ptr=true;clearTimeout(ptrT);ptrT=setTimeout(()=>{ptr=false;},500);clearYield();},true);
+    document.addEventListener('keydown',(e)=>{
+      if(e.key==='Tab'){root.setAttribute('data-cr-tabbing','');window.scrollTo({top:scrollY,behavior:'instant'});cancelAnimationFrame(tabF);tabF=requestAnimationFrame(()=>root.removeAttribute('data-cr-tabbing'));}
+      ptr=false;clearTimeout(ptrT);
+    },true);
+    document.addEventListener('focusout',(e)=>{if(!e.relatedTarget||e.relatedTarget===document.body||e.relatedTarget===root)clearYield();},true);
+    const ov=(a,b,p=0)=>a.width>0&&a.height>0&&b.width>0&&b.height>0&&a.left-p<b.right&&a.right+p>b.left&&a.top-p<b.bottom&&a.bottom+p>b.top;
+    const isScrollableY=(el)=>/(auto|scroll)/.test(getComputedStyle(el).overflowY)&&el.scrollHeight>el.clientHeight+1;
+    const shR=(r,dy)=>dy?{left:r.left,right:r.right,top:r.top-dy,bottom:r.bottom-dy,width:r.width,height:r.height}:r;
+    const topObs=(t,tr)=>{
+      let bot=0;
+      const chk=(o,rect)=>{
+        if(!o||o===t||o.contains(t)||t.contains(o))return;
+        const cs=getComputedStyle(o);
+        if(cs.display==='none'||cs.visibility==='hidden'||cs.opacity==='0')return;
+        const r=rect||o.getBoundingClientRect();
+        if(r.height>0&&r.height<=180&&r.bottom>0&&r.left<tr.right&&r.right>tr.left)bot=Math.max(bot,r.bottom);
       };
-      checkObs(nav);
-      for (const sub of document.querySelectorAll('.wb-tabs, [data-sticky-header]')) {
-        const r = sub.getBoundingClientRect();
-        if (r.top <= bottom + 24) checkObs(sub);
-      }
-      const probeX = Math.max(4, Math.min(innerWidth - 4, targetRect.left + targetRect.width / 2));
-      const probeY = Math.max(0, Math.min(innerHeight - 1, Math.round(bottom + 6)));
-      for (const hit of document.elementsFromPoint(probeX, probeY)) {
-        for (let p = hit; p && p !== document.body && p !== root; p = p.parentElement) {
-          if (p === target || p.contains(target) || target.contains(p)) break;
-          if (/fixed|sticky/.test(getComputedStyle(p).position)) {
-            const r = p.getBoundingClientRect();
-            if (r.top <= bottom + 24 && r.height <= 160) checkObs(p);
-            break;
-          }
+      chk(nav);
+      for(const s of document.querySelectorAll('.wb-tabs,[data-sticky-header]')){const r=s.getBoundingClientRect();if(r.top<=bot+24)chk(s,r);}
+      if(tr.top-6<bot+184){
+        const px=Math.max(4,Math.min(innerWidth-4,tr.left+tr.width/2)),py=Math.max(0,Math.min(innerHeight-1,Math.round(bot+6)));
+        for(const h of document.elementsFromPoint(px,py))for(let p=h;p&&p!==document.body&&p!==root;p=p.parentElement){
+          if(p===t||p.contains(t)||t.contains(p))break;
+          if(/fixed|sticky/.test(getComputedStyle(p).position)){const r=p.getBoundingClientRect();if(r.top<=bot+24&&r.height<=160)chk(p,r);break;}
         }
       }
-      return bottom;
+      return bot;
     };
-    const activeDlRect = (target) => {
-      if (!dlEl || dlEl.contains(target) || dlEl.hasAttribute('data-blocked')) return null;
-      if (getComputedStyle(dlEl).display === 'none') return null;
-      const r = dlEl.getBoundingClientRect();
-      return r.width > 0 && r.height > 0 ? r : null;
+    const dlRect=(t)=>{
+      if(!dlEl||dlEl.contains(t)||dlEl.hasAttribute('data-blocked')||getComputedStyle(dlEl).display==='none')return null;
+      const r=dlEl.getBoundingClientRect();
+      return r.width>0&&r.height>0?r:null;
     };
-
-    document.addEventListener('focusin', (e) => {
-      const el = e.target;
-      if (!(el instanceof HTMLElement)) { clearYield(); return; }
-      if (el === document.body || el === root || el.tagName === 'MAIN') { clearYield(); return; }
-      if (dlEl && dlEl.contains(el)) { clearYield(); return; }
-      if (el.closest('.cr-header, .cr-arrange, .cr-bgpick, .cr-disp, .cr-acct-pop, .cr-mega, .cr-update, dialog, [role="dialog"]')) {
-        clearYield();
-        return;
-      }
-      if (pointerActive) return;
-
-      const behavior = 'instant';
-      // 1. Keep focused control visible inside its nearest vertically scrollable container (e.g. .guide-toc).
-      for (let p = el.parentElement; p && p !== document.body && p !== root; p = p.parentElement) {
-        if (!isScrollableY(p)) continue;
-        const pr = p.getBoundingClientRect();
-        const er = el.getBoundingClientRect();
-        const pad = 8;
-        if (er.top - pad < pr.top) p.scrollTop += (er.top - pad) - pr.top;
-        else if (er.bottom + pad > pr.bottom) p.scrollTop += (er.bottom + pad) - pr.bottom;
+    document.addEventListener('focusin',(e)=>{
+      const el=e.target;
+      if(!(el instanceof HTMLElement)||el===document.body||el===root||el.tagName==='MAIN'||dlEl?.contains(el)
+        ||el.closest('.cr-header,.cr-arrange,.cr-bgpick,.cr-disp,.cr-acct-pop,.cr-mega,.cr-update,dialog,[role="dialog"]')){clearYield();return;}
+      if(ptr)return;
+      const raw=el.getBoundingClientRect();
+      if(!raw.width||!raw.height){clearYield();return;}
+      let sc=null,sd=0;
+      for(let p=el.parentElement;p&&p!==document.body&&p!==root;p=p.parentElement){
+        if(!isScrollableY(p))continue;
+        sc=p;
+        const pr=p.getBoundingClientRect(),w=raw.top-8<pr.top?raw.top-8-pr.top:raw.bottom+8>pr.bottom?raw.bottom+8-pr.bottom:0;
+        if(w){const c=p.scrollTop;sd=Math.max(0,Math.min(Math.max(0,p.scrollHeight-p.clientHeight),c+w))-c;}
         break;
       }
-
-      // 2. Keep it clear of .cr-header and sticky subheaders at the top of the viewport.
-      const pad = 6;
-      const margin = 10;
-      let er = el.getBoundingClientRect();
-      if (!er.width || !er.height) { clearYield(); return; }
-      let topLimit = topObstructionBottom(el, er);
-      if (topLimit > 0 && er.top - pad < topLimit) {
-        const deltaUp = er.top - (topLimit + margin);
-        if (deltaUp < 0) {
-          window.scrollBy({ top: deltaUp, behavior });
-          er = el.getBoundingClientRect();
-          topLimit = topObstructionBottom(el, er);
-        }
+      let er=shR(raw,sd),wd=0,ydl=false;
+      const topLim=topObs(el,er),dlr=dlRect(el),sy=scrollY,maxY=Math.max(0,(document.scrollingElement||root).scrollHeight-innerHeight);
+      if(topLim>0&&er.top-6<topLim){const du=er.top-(topLim+10);if(du<0){const cl=Math.max(-sy,du);wd+=cl;er=shR(er,cl);}}
+      if(dlr){
+        if(ov(er,dlr,6)){const dd=er.bottom+10-dlr.top;if(dd>0&&er.top-dd>=topLim+10){const cl=Math.min(Math.max(0,maxY-(sy+wd)),dd);wd+=cl;er=shR(er,cl);}}
+        ydl=ov(er,dlr,6);
       }
-
-      // 3. Keep it clear of .cr-dl at the bottom; hide .cr-dl if they still overlap.
-      const dlr = activeDlRect(el);
-      if (!dlr) { clearYield(); return; }
-      if (rectsOverlap(er, dlr, pad)) {
-        const deltaDown = (er.bottom + margin) - dlr.top;
-        const safeTop = topLimit + margin;
-        if (deltaDown > 0 && (er.top - deltaDown) >= safeTop) {
-          window.scrollBy({ top: deltaDown, behavior });
-          er = el.getBoundingClientRect();
-        }
-      }
-      const dlrAfter = activeDlRect(el);
-      if (dlrAfter && rectsOverlap(er, dlrAfter, pad)) {
-        dlEl.setAttribute('data-focus-yield', 'true');
-      } else {
-        clearYield();
-      }
-    }, true);
+      if(sc&&sd)sc.scrollTop+=sd;
+      if(wd)window.scrollBy({top:wd,behavior:'instant'});
+      if(ydl){if(dlEl.getAttribute('data-focus-yield')!=='true')dlEl.setAttribute('data-focus-yield','true');}else clearYield();
+    },true);
   }
 
-  // Website only. SW=false is the client half of the kill switch in docs/RUNBOOK.md.
+  // SW=false kill switch (docs/RUNBOOK.md).
   const SW = true;
   const sw = navigator.serviceWorker;
   if (sw && window.isSecureContext && /^https?:$/.test(location.protocol) && !window.__CHEM_LOCATION__ && !window.__MOLASTRIA_DESKTOP__
@@ -1209,7 +1155,6 @@
         caches.keys().then((ks) => ks.forEach((k) => { if (k.startsWith('molastria-')) caches.delete(k); })).catch(() => {});
         return;
       }
-      // On the first visit this page loaded before the worker existed: tell it what to keep, so it also opens offline.
       const first = !sw.controller;
       sw.register(link('sw.js')).then(() => sw.ready).then((r) => {
         if (!first || !r.active) return;

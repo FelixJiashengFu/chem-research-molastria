@@ -287,7 +287,7 @@
     } finally { ssBusy = false; $('ss-go').disabled = false; }
   }
   function ssDraw() {
-    const head = '<thead><tr><th>结构</th><th>名字 / CID</th><th>分子式</th><th>分子量<small>g/mol</small></th><th>Morgan 相似度</th><th></th></tr></thead>';
+    const head = `<thead><tr><th scope="col">结构</th><th scope="col">名字 / CID</th><th scope="col">分子式</th><th scope="col">分子量<small>g/mol</small></th><th scope="col">Morgan 相似度</th><th scope="col"><span class="sr-only">${esc(own(['操作', 'Actions']))}</span></th></tr></thead>`;
     const body = ssRows.map((r, i) => `<tr><td>${r.svg ? `<div class="ci-img">${r.svg}</div>` : ''}</td>`
       + `<td><b translate="no">${esc(r.title)}</b><a href="${esc(r.url)}" target="_blank" rel="noopener noreferrer" translate="no">CID ${r.cid} <i class="ico-ext" aria-hidden="true"></i></a><code translate="no">${esc(r.smiles)}</code></td>`
       + `<td translate="no">${esc(r.formula)}</td><td class="n">${fmt(r.mw, 2)}</td><td class="n">${fmt(r.sim, 3)}</td>`
@@ -308,6 +308,7 @@
   // 打开这个标签时，如果列表里有东西就直接算
   const maybe = () => { if (!$('p-chem').hidden && !rows.length && list.value.trim()) run(); };
   $('t-chem').addEventListener('click', maybe);
+  window.addEventListener('hashchange', () => setTimeout(maybe, 0));
   if (!list.value.trim()) list.value = sample();
   setTimeout(maybe, 0);
 })();

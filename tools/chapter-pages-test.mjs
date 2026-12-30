@@ -127,6 +127,29 @@ test('the section pages show their title, introduction and all chapters before a
   assert.match(noScript(), HAN); assert.match(noScript(), /JavaScript/);
 });
 
+test('static reading-path links begin their aria-label and title with the exact visible chapter number', () => {
+  let sections = 0, links = 0;
+  for (const b of B) {
+    const o = openingText(b);
+    if (typeof o !== 'string' || !o.includes('class="rd-route"')) continue;
+    sections++;
+    const chains = [...o.matchAll(/<span class="rd-chain">([\s\S]*?)<\/span>/g)];
+    assert.ok(chains.length >= 2, `${b.book}: expected zh and en route chains`);
+    for (const [, chain] of chains) {
+      for (const m of chain.matchAll(/<a href="[^"]+" title="([^"]+)" aria-label="([^"]+)">([^<]+)<\/a>/g)) {
+        const [, titleAttr, ariaLabel, visible] = m;
+        assert.match(visible, /^[1-9]\d*$/, `${b.book}: unpadded visible number ${visible}`);
+        assert.equal(ariaLabel, titleAttr, `${b.book}: aria-label matches title`);
+        assert.ok(ariaLabel.startsWith(`${visible} · `), `${b.book}: "${ariaLabel}" must start with "${visible} · "`);
+        assert.ok(ariaLabel.length > `${visible} · `.length, `${b.book}: "${ariaLabel}" must keep full chapter title`);
+        links++;
+      }
+    }
+  }
+  assert.equal(sections, 12, 'all 12 ROUTES sections rendered statically');
+  assert.ok(links >= 200, `checked ${links} static route links`);
+});
+
 test('a chapter read on its text page is counted by the section itself', () => {
   for (const p of PAGES.values()) {
     assert.ok(p.script.includes(`noteChapter("${p.b.book}","${p.c.id}",true)`), p.path); assert.match(p.body, /<div id="ct-end"><\/div>/);

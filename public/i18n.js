@@ -224,7 +224,7 @@
     const punct = !HAN.test(v) && /^\s*[。，；：！？、]\s*$/.test(v);
     if (!HAN.test(v) && !punct) return;
     const p = node.parentElement;
-    if (!p || p.closest(SKIP)) return;
+    if (!p) return;
     let out = punct ? v.replace(/[。，；：！？、]/, (c) => ({ '。': '.', '，': ',', '；': ';', '：': ':', '！': '!', '？': '?', '、': ',' })[c]) : tr(v);
     if (out === v && p.childNodes.length === 2 && p.firstChild.nodeType === 1 && p.lastChild === node) {
       const key = norm(p.textContent), prefix = norm(p.firstChild.textContent);
@@ -234,26 +234,26 @@
     done.set(node, out);
     if (out !== v) node.nodeValue = out;
   }
-  // Top-level SKIP boundaries (code blocks, inputs with translate="no", self-bilingual landmarks) keep their
-  // child content untouched, while still translating their own UI attributes when their parent is not skipped.
-  function translateBoundaryAttrs(el) {
-    if (el.tagName === 'SCRIPT' || el.tagName === 'STYLE' || el.parentElement?.closest(SKIP)) return;
-    if (!autoLang.has(el) && /^zh\b/i.test(el.getAttribute('lang') || '')) return;
-    for (const a of BOUNDARY_ATTRS) {
+  const trAttrList = (el, list) => {
+    for (const a of list) {
       const v = el.getAttribute(a);
       if (v && HAN.test(v)) { const out = tr(v); if (out !== v) el.setAttribute(a, out); }
     }
+  };
+  // Top-level SKIP boundaries keep child content untouched while translating own UI attributes when parent is unskipped.
+  function trBoundary(el) {
+    if (el.tagName === 'SCRIPT' || el.tagName === 'STYLE') return;
+    if (!autoLang.has(el) && /^zh\b/i.test(el.getAttribute('lang') || '')) return;
+    trAttrList(el, BOUNDARY_ATTRS);
+  }
+  function trAttrs(el) {
+    trAttrList(el, ATTRS);
+    if (el.tagName === 'OPTION' && el.label && HAN.test(el.label) && el.label !== el.text) el.label = tr(el.label);
   }
   function translateAttrs(el) {
-    if (el.closest(SKIP)) {
-      if (el.matches(SKIP)) translateBoundaryAttrs(el);
-      return;
-    }
-    for (const a of ATTRS) {
-      const v = el.getAttribute(a);
-      if (v && HAN.test(v)) { const out = tr(v); if (out !== v) el.setAttribute(a, out); }
-    }
-    if (el.tagName === 'OPTION' && el.label && HAN.test(el.label) && el.label !== el.text) el.label = tr(el.label);
+    const skipped = el.closest(SKIP);
+    if (skipped) { if (skipped === el && !el.parentElement?.closest(SKIP)) trBoundary(el); return; }
+    trAttrs(el);
   }
   function walk(rootNode) {
     if (rootNode.nodeType === 3) {
@@ -265,40 +265,38 @@
     if (rootNode.nodeType !== 1) return;
     const skipped = rootNode.closest(SKIP);
     if (skipped) {
-      if (skipped === rootNode) translateBoundaryAttrs(rootNode);
+      if (skipped === rootNode && !rootNode.parentElement?.closest(SKIP)) trBoundary(rootNode);
       markSkippedLang(skipped);
       return;
     }
-    translateAttrs(rootNode);
+    trAttrs(rootNode);
     const w = document.createTreeWalker(rootNode, NodeFilter.SHOW_TEXT | NodeFilter.SHOW_ELEMENT, {
       acceptNode: (n) => {
         if (n.nodeType !== 1 || !n.matches(SKIP)) return NodeFilter.FILTER_ACCEPT;
-        translateBoundaryAttrs(n);
+        trBoundary(n);
         markSkippedLang(n);
         return NodeFilter.FILTER_REJECT;
       }
     });
-    for (let n = w.nextNode(); n; n = w.nextNode()) n.nodeType === 3 ? translateText(n) : translateAttrs(n);
+    for (let n = w.nextNode(); n; n = w.nextNode()) n.nodeType === 3 ? translateText(n) : trAttrs(n);
   }
+  const hasQueued = (n, s) => { for (let p = n.parentElement; p; p = p.parentElement) if (s.has(p)) return true; return false; };
   let pending = new Set(), pendingAttrs = new Set(), scheduled = false, observer = null;
   const flush = () => {
     scheduled = false;
-    // Include external mutations made after the observer callback, before this microtask.
-    for (const record of observer?.takeRecords() || []) {
-      if (record.type === 'childList') record.addedNodes.forEach((node) => pending.add(node));
-      else if (record.type === 'characterData') pending.add(record.target);
-      else if (record.type === 'attributes') pendingAttrs.add(record.target);
+    for (const r of observer?.takeRecords() || []) {
+      if (r.type === 'childList') r.addedNodes.forEach((n) => pending.add(n));
+      else if (r.type === 'characterData') pending.add(r.target);
+      else if (r.type === 'attributes') pendingAttrs.add(r.target);
     }
-    const nodes = pending;
-    const attrs = pendingAttrs;
+    const nodes = pending, attrs = pendingAttrs;
     pending = new Set();
     pendingAttrs = new Set();
-    // A bilingual widget can switch language while an async render is in flight.
-    // Drop the old English batch after the document switches back to Chinese.
     if (root.lang !== 'en') return;
-    for (const n of nodes) if (n.isConnected) walk(n);
-    for (const el of attrs) if (el.isConnected && !nodes.has(el)) translateAttrs(el);
-    observer?.takeRecords(); // Discard only writes made during the synchronous translation pass.
+    const prune = nodes.size > 1;
+    for (const n of nodes) if (n.isConnected && (!prune || !hasQueued(n, nodes))) walk(n);
+    for (const el of attrs) if (el.isConnected && (!nodes.size || (!nodes.has(el) && !hasQueued(el, nodes)))) translateAttrs(el);
+    observer?.takeRecords();
   };
   const queue = (n) => { pending.add(n); if (!scheduled) { scheduled = true; queueMicrotask(flush); } };
   const queueAttr = (el) => { pendingAttrs.add(el); if (!scheduled) { scheduled = true; queueMicrotask(flush); } };

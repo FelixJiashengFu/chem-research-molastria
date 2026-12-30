@@ -753,8 +753,18 @@
     wrap.append(toolbar, statusEl);
     if (cur.initialStatus != null) announce(cur.initialStatus);
 
+    const isLandmark = (el) => {
+      if (!el) return false;
+      const tag = String(el.tagName || '').toUpperCase();
+      if (tag === 'MAIN' || tag === 'ASIDE' || tag === 'NAV' || tag === 'HEADER' || tag === 'FOOTER' || tag === 'SEARCH') return true;
+      const role = typeof el.getAttribute === 'function' ? String(el.getAttribute('role') || '').trim().toLowerCase() : '';
+      return role === 'main' || role === 'complementary' || role === 'navigation' || role === 'banner' || role === 'contentinfo' || role === 'search' || role === 'region';
+    };
+
     if (cur.container) {
       cur.container.append(wrap);
+    } else if (cur.insertAfter && isLandmark(cur.insertAfter)) {
+      cur.insertAfter.append(wrap);
     } else if (cur.insertAfter && cur.insertAfter.parentNode) {
       cur.insertAfter.parentNode.insertBefore(wrap, cur.insertAfter.nextSibling);
     } else if (target.parentNode) {

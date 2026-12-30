@@ -169,7 +169,7 @@ def search_structures(formula: str | None = None, elements: list[str] | None = N
             rec = _to_record(d["entry_id"], d.get("archive") or {})
         except ValueError:
             continue  # 计算不完整或不是晶体的条目跳过
-        if target is not None and formula_of_atoms(rec.atoms) != target:
+        if target is not None and formula_of_atoms(rec._atoms_view()) != target:
             continue
         records.append(rec)
     return records[:limit]

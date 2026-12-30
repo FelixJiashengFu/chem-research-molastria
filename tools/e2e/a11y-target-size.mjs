@@ -524,6 +524,64 @@ async function checkScienceModule(browser, baseUrl, viewport, name, route) {
   }
 }
 
+async function checkNews(browser, baseUrl, viewport) {
+  const { ctx, page, errors } = await openPage(browser, baseUrl, '/news/index.html', viewport);
+  try {
+    assert.equal(errors.length, 0, `news (${viewport.width}x${viewport.height}) pageerror: ${errors.join('; ')}`);
+
+    const briefLists = await page.locator('.nw-brief-links').evaluateAll((els) => els.map((el) => {
+      const walker = document.createTreeWalker(el, NodeFilter.SHOW_TEXT);
+      let middots = 0;
+      let node;
+      while ((node = walker.nextNode())) {
+        if ((node.nodeValue || '').includes('·')) middots++;
+      }
+      return { tag: el.tagName, middots };
+    }));
+    assert.ok(briefLists.length >= 1, 'news: expected at least 1 .nw-brief-links list');
+    for (const list of briefLists) {
+      assert.equal(list.tag, 'UL', `news: expected .nw-brief-links to be <ul>, got <${list.tag.toLowerCase()}>`);
+      assert.equal(list.middots, 0, `news: expected zero middot text nodes inside .nw-brief-links, got ${list.middots}`);
+    }
+
+    const briefLinks = await page.locator('.nw-brief-links a').evaluateAll((els) => els
+      .map((el) => {
+        const cs = getComputedStyle(el);
+        const r = el.getBoundingClientRect();
+        return {
+          text: (el.textContent || '').trim(),
+          visible: cs.display !== 'none' && cs.visibility !== 'hidden' && r.width > 0 && r.height > 0,
+          width: r.width,
+          height: r.height,
+        };
+      })
+      .filter((x) => x.visible));
+    assert.ok(briefLinks.length >= 1, 'news: expected visible .nw-brief-links a links');
+    for (const link of briefLinks) {
+      assert.ok(link.width >= MIN_TARGET, `news .nw-brief-links a (${link.text}) width ${link.width.toFixed(1)}px < 24px`);
+      assert.ok(link.height >= MIN_TARGET, `news .nw-brief-links a (${link.text}) height ${link.height.toFixed(1)}px < 24px`);
+    }
+
+    const violations = await auditSpacingViolations(page);
+    assert.equal(violations.length, 0, `news (${viewport.width}x${viewport.height}) target spacing violations: ${JSON.stringify(violations)}`);
+
+    if (SAVE_SHOTS) {
+      await page.evaluate(() => {
+        const target = [...document.querySelectorAll('.nw-brief-links')].find((ul) => ul.querySelectorAll('a').length >= 2)
+          || document.querySelector('.nw-brief-links');
+        if (target) target.scrollIntoView({ block: 'center' });
+      });
+      await page.waitForTimeout(200);
+      await page.screenshot({ path: `/tmp/target-size-news-${viewport.width}.png` });
+    }
+    const minW = Math.min(...briefLinks.map((l) => l.width));
+    const minH = Math.min(...briefLinks.map((l) => l.height));
+    console.log(`PASS news ${viewport.width}x${viewport.height}: ${briefLists.length} .nw-brief-links lists, ${briefLinks.length} links (min ${minW.toFixed(1)}x${minH.toFixed(1)}px)`);
+  } finally {
+    await ctx.close();
+  }
+}
+
 async function checkNoHorizontalOverflow(browser, baseUrl, routes, viewport) {
   for (const route of routes) {
     const { ctx, page } = await openPage(browser, baseUrl, route, viewport);
@@ -556,6 +614,7 @@ async function main() {
       if (want('arrange')) await checkArrangeModal(browser, baseUrl, vp);
       if (want('fundamental-science')) await checkScienceModule(browser, baseUrl, vp, 'fundamental-science', '/fundamental-science/index.html');
       if (want('nequip')) await checkScienceModule(browser, baseUrl, vp, 'nequip', '/nequip/index.html');
+      if (want('news')) await checkNews(browser, baseUrl, vp);
     }
     const routes = [
       '/index.html',
@@ -566,6 +625,7 @@ async function main() {
       '/workbench/index.html',
       '/fundamental-science/index.html',
       '/nequip/index.html',
+      '/news/index.html',
     ];
     if (want('overflow')) {
       await checkNoHorizontalOverflow(browser, baseUrl, routes, { width: 320, height: 568 });

@@ -199,10 +199,52 @@
         try { rows = d.draw(s, figs, css()) || []; } catch (err) { console.error(`[macro] demo ${id}`, err); }
         if (read) { read.innerHTML = rows.map(([k, v, big]) => `<dt>${esc(tx(k))}</dt><dd${big ? ' class="fs-big"' : ''}>${v}</dd>`).join(''); read.hidden = !rows.length; }
       };
-      let q = 0, timer = 0;
+      let q = 0, timer = 0, wantPlay = false, inView = true, dead = false;
+      let io = null, onVis = null;
       const later = () => { cancelAnimationFrame(q); q = requestAnimationFrame(draw); };
-      const stop = () => { clearInterval(timer); timer = 0; if (playBtn) { playBtn.textContent = L('播放', 'Play'); playBtn.setAttribute('aria-pressed', 'false'); } };
-      const play = () => { if (timer) { stop(); return; } playBtn.textContent = L('暂停', 'Pause'); playBtn.setAttribute('aria-pressed', 'true'); timer = setInterval(() => { if (!el.isConnected || document.hidden) { if (!el.isConnected) stop(); return; } let go = true; try { go = d.tick(s) !== false; } catch (err) { console.error(`[macro] demo ${id}`, err); go = false; } draw(); if (!go) stop(); }, 1000 / (d.fps || 8)); };
+      const clearTimer = () => { if (timer) { clearInterval(timer); timer = 0; } };
+      const stopPlay = () => { wantPlay = false; clearTimer(); if (playBtn) { playBtn.textContent = L('播放', 'Play'); playBtn.setAttribute('aria-pressed', 'false'); } };
+      const teardown = () => {
+        dead = true;
+        cancelAnimationFrame(q); q = 0;
+        stopPlay();
+        if (io) { io.disconnect(); io = null; }
+        if (onVis) { document.removeEventListener?.('visibilitychange', onVis); onVis = null; }
+      };
+      const syncRun = () => {
+        if (dead || !el.isConnected) { if (!dead) teardown(); return; }
+        if (!wantPlay || !inView || document.hidden) { clearTimer(); return; }
+        if (timer) return;
+        timer = setInterval(() => {
+          if (dead || !el.isConnected) { teardown(); return; }
+          if (!wantPlay || !inView || document.hidden) { clearTimer(); return; }
+          let go = true;
+          try { go = d.tick(s) !== false; } catch (err) { console.error(`[macro] demo ${id}`, err); go = false; }
+          draw();
+          if (!go) stopPlay();
+        }, 1000 / (d.fps || 8));
+      };
+      const play = () => {
+        if (wantPlay) { stopPlay(); return; }
+        wantPlay = true;
+        if (playBtn) { playBtn.textContent = L('暂停', 'Pause'); playBtn.setAttribute('aria-pressed', 'true'); }
+        syncRun();
+      };
+      if (d.tick) {
+        if (typeof IntersectionObserver === 'function') {
+          io = new IntersectionObserver((es) => {
+            const last = es[es.length - 1];
+            if (!last) return;
+            inView = !!last.isIntersecting;
+            syncRun();
+          }, { threshold: 0.15 });
+          io.observe(el);
+        }
+        if (typeof document.addEventListener === 'function') {
+          onVis = () => syncRun();
+          document.addEventListener('visibilitychange', onVis);
+        }
+      }
       el.addEventListener('input', (e) => { const k = e.target.dataset.k; if (!k) return; s[k] = e.target.type === 'checkbox' ? e.target.checked : e.target.tagName === 'SELECT' ? e.target.value : Number(e.target.value); d.changed?.(s, k); later(); });
       el.addEventListener('change', (e) => { if (e.target.tagName === 'SELECT' && e.target.dataset.k) { s[e.target.dataset.k] = e.target.value; d.changed?.(s, e.target.dataset.k); later(); } });
       el.addEventListener('click', (e) => {
@@ -214,14 +256,14 @@
       });
       d.changed?.(s, '');
       draw();
-      later.stop = stop;
+      later.stop = teardown;
       return later;
     }
 
     // ── 一章 ──────────────────────────────────────────────────────────────
     const block = (b) => (b.p ? `<p>${b.p}</p>` : b.h ? `<h4>${b.h}</h4>` : b.list ? `<ul>${b.list.map((x) => `<li>${x}</li>`).join('')}</ul>` : b.steps ? `<ol>${b.steps.map((x) => `<li>${x}</li>`).join('')}</ol>`
       : b.quote ? `<blockquote>${b.quote}${b.by ? `<footer>${b.by}</footer>` : ''}</blockquote>` : b.note ? `<div class="mac-note" data-k="${esc(b.kind || 'info')}">${b.note}</div>`
-      : b.table ? `<figure class="mac-table"><div class="chm-wrap"><table class="chm-table"><thead><tr>${b.table.head.map((x) => `<th>${x}</th>`).join('')}</tr></thead><tbody>${b.table.rows.map((r) => `<tr>${r.map((x) => `<td>${x}</td>`).join('')}</tr>`).join('')}</tbody></table></div>${b.table.cap ? `<figcaption>${b.table.cap}</figcaption>` : ''}</figure>`
+      : b.table ? (window.MOLASTRIA_READER?.table ? window.MOLASTRIA_READER.table(b.table, 'mac-table') : `<figure class="mac-table"><div class="chm-wrap"><table class="chm-table"><thead><tr>${b.table.head.map((x, i) => `<th scope="col">${String(x ?? '').trim() ? x : `<span class="sr-only">${esc(i === 0 ? (b.table.rowHeaderLabel || L('项目', 'Item')) : L(`第 ${i + 1} 列`, `Column ${i + 1}`))}</span>`}</th>`).join('')}</tr></thead><tbody>${b.table.rows.map((r) => `<tr>${r.map((x, i) => (i === 0 ? `<th scope="row">${x}</th>` : `<td>${x}</td>`)).join('')}</tr>`).join('')}</tbody></table></div>${b.table.cap ? `<figcaption>${b.table.cap}</figcaption>` : ''}</figure>`)
       : b.math ? `<div class="fs-formulas"><figure><div class="fs-formula" tabindex="0">${b.math}</div>${b.cap ? `<figcaption>${b.cap}</figcaption>` : ''}</figure></div>` : b.demo ? `<!--demo:${esc(b.demo)}-->` : '');
     const selEl = $('#chm-select');
     selEl.innerHTML = order.map((id) => `<option value="${id}">${chById[id].n} · ${chById[id].title}</option>`).join('');

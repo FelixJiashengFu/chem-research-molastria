@@ -324,9 +324,10 @@ AI 材料与自主实验室 · 初创 · 成立 "/><circle class="mdot" data-cat
 </main>
 <footer class="site"><div class="wrap">数据截至 2026 年 11 月。公司资料为人工整理并标注可信度，论文数据来自 OpenAlex（CC0）。人民币按 1 美元 = 7.2 元折算。预测部分区分第三方预测与本报告情景假设，不构成投资建议。</div></footer>
 <div class="viz-tip" id="tip" role="tooltip" hidden></div>
-<script src="../../../shared-widgets.js"></script>
+<script src="../../../shared-widgets.js" defer></script>
 <script>
 (function(){
+  function boot(){
   const tip=document.getElementById('tip'),EN=()=>document.documentElement.lang==='en';
   const tipCtl=window.MolAstriaWidgets.createTooltip({element:tip,offset:10});
   // English tooltips: same dictionary the host uses for the page (window.CHEMHUB_I18N_EN), exact line, then number template, then segments
@@ -377,6 +378,8 @@ AI 材料与自主实验室 · 初创 · 成立 "/><circle class="mdot" data-cat
   function filt3(){const q=(document.getElementById('q3').value||'').toLowerCase();let n=0;document.querySelectorAll('#ptab3 tbody tr').forEach(r=>{const ok=!q||r.textContent.toLowerCase().includes(q);r.style.display=ok?'':'none';n+=ok;});document.getElementById('cnt3').textContent=EN()?n+' companies':n+' 家';}
   document.getElementById('q3').addEventListener('input',filt3);filt3();
   document.querySelectorAll('.plot').forEach(p=>{if(!p.hasAttribute('tabindex'))p.setAttribute('tabindex','0');if(!p.hasAttribute('role'))p.setAttribute('role','region');if(!p.hasAttribute('aria-label')){const t=p.closest('figure')?.querySelector('figcaption h3,figcaption,h3')?.textContent?.trim();p.setAttribute('aria-label',t||(EN()?'Chart':'图表'));}});
+  }
+  if(document.readyState==='loading')document.addEventListener('DOMContentLoaded',boot,{once:true});else boot();
 })();
 </script>
 </body>

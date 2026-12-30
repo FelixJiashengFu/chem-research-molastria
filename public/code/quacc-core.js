@@ -26,7 +26,7 @@
       install: 'pip install quacc tblite rdkit', note: 'tblite 的 pip 包只有 Linux 和 macOS 版；Windows 上用 WSL，或者 conda install -c conda-forge tblite-python。站长电脑是 Windows，在线计算用同样的 quacc 调用接 xtb 程序。' },
     { id: 'psi4', name: 'Psi4（DFT / HF）', model: 'quacc-psi4', recipes: ['static'], license: 'LGPL-3.0',
       install: 'conda install -c conda-forge psi4 rdkit && pip install quacc', note: 'quacc 的 Psi4 配方只有单点。' },
-    { id: 'emt', name: 'EMT（ASE 自带）', model: 'quacc-emt', recipes: ['slabs'], license: 'LGPL-2.1（ASE）',
+    { id: 'emt', name: 'EMT（ASE 自带）', model: 'quacc-emt', recipes: ['slabs'], license: 'LGPL-2.1 (ASE)',
       install: 'pip install quacc', note: 'EMT 是只给七种 fcc 金属拟合的教学用势，quacc 自己也说这组配方“主要用来演示”。数值看趋势，不要当成 DFT。' },
     { id: 'orca', name: 'ORCA（只在本机）', model: '', recipes: ['relax', 'relax_freq', 'static'], license: '学术免费，商用要买授权',
       install: 'pip install quacc rdkit；ORCA 要到 orcaforum.kofo.mpg.de 注册下载，再设 QUACC_ORCA_CMD', note: 'ORCA 只对学术用户免费，所以站长的电脑不替别人跑它；这里只给你在自己电脑上用的脚本。' },

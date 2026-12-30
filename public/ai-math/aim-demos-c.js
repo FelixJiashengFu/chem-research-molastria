@@ -288,7 +288,7 @@
         [L('留一法基线的期望（应为 0.21）', 'Expectation with the leave-one-out baseline (should be 0.21)'), loo.toFixed(4), '0.2100', Math.abs(loo - 0.21) < 5e-5 ? yes : no],
         ...R.flow.map(([n, a, b], i) => [L(`高斯流 n = ${n}：Euler / Heun 终点误差`, `Gaussian flow n = ${n}: Euler / Heun endpoint error`), `${e3(fe[i].euler)} / ${e3(fe[i].heun)}`, `${e3(a)} / ${e3(b)}`, same(a, fe[i].euler) && same(b, fe[i].heun) ? yes : no]),
       ];
-      f[0].innerHTML = `<table class="aim-table aim-checks"><thead><tr><th>${L('检查', 'Check')}</th><th>${L('本页（刚算的）', 'This page (just computed)')}</th><th>${L('讲义的记录', 'The notes’ record')}</th><th></th></tr></thead><tbody>${rowsHtml.map((r) => `<tr><td>${esc(r[0])}</td><td>${r[1]}</td><td>${r[2]}</td><td>${r[3]}</td></tr>`).join('')}</tbody></table>`;
+      f[0].innerHTML = `<table class="aim-table aim-checks"><thead><tr><th scope="col">${L('检查', 'Check')}</th><th scope="col">${L('本页（刚算的）', 'This page (just computed)')}</th><th scope="col">${L('讲义的记录', 'The notes’ record')}</th><th scope="col"><span class="sr-only">${L('检查状态', 'Check status')}</span></th></tr></thead><tbody>${rowsHtml.map((r) => `<tr><td>${esc(r[0])}</td><td>${r[1]}</td><td>${r[2]}</td><td>${r[3]}</td></tr>`).join('')}</tbody></table>`;
       return [[['注意力检查用的种子', 'Seed of the attention check'], String(s.seed)], [['误差表 12 个数', 'The 12 numbers of the error table'], okFlow ? L('逐位一致', 'agree digit for digit') : L('有不一致', 'some differ'), 1]];
     },
   };

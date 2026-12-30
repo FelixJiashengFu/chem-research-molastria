@@ -82,7 +82,7 @@
       <label>要做的事<select id="goal"><option value="infer">本地推理</option><option value="sft" selected>LoRA / QLoRA 微调</option><option value="grpo">GRPO 强化学习</option></select></label>
       <output id="pick-out" aria-live="polite"></output>
     </div>
-    <div class="table-wrap" tabindex="0" role="region" aria-labelledby="pick-h"><table>
+    <div class="table-wrap" tabindex="0" role="group" aria-labelledby="pick-h"><table>
       <thead><tr><th>显存</th><th>能做什么</th><th>推荐</th></tr></thead>
       <tbody>
         <tr><td class="num">无独显 / Mac 16 GB</td><td>推理 ≤4B；用 MLX-LM 做 ≤2B 的 LoRA</td><td>LFM3-1.7B、Qwen3.5-2B、Gemma 4 E2B</td></tr>
@@ -108,7 +108,7 @@
       <button type="button" class="expand-all" aria-pressed="false">全部展开</button>
     </div>
     <div id="model-news" class="model-news" hidden></div>
-    <div class="table-wrap" tabindex="0" role="region" aria-labelledby="models-h"><table class="models">
+    <div class="table-wrap" tabindex="0" role="group" aria-labelledby="models-h"><table class="models">
       <thead><tr><th>模型</th><th>参数</th><th>许可证</th><th>发布</th><th>一句话</th><th>链接</th></tr></thead>
       <tbody>
         <tr data-p="1.73" data-tags="new tool edge"><td class="m">LFM3-1.7B <span class="tag new">新</span><small>Liquid AI</small></td><td class="num">1.7B</td><td>LFM Open License 1.0</td><td class="num">2026-10-23</td><td>专为本地 Agent 和单卡微调设计，4-bit 约 1 GB</td><td><a href="https://huggingface.co/LiquidAI/LFM3-1.7B" target="_blank" rel="noopener">HF <i class="ico-ext" aria-hidden="true"></i></a></td></tr>
@@ -215,7 +215,7 @@
   <section id="moe" aria-labelledby="moe-h">
     <h2 id="moe-h"><span class="n">03</span>低显存 MoE：总参数大，每次只激活一小部分</h2>
     <p>混合专家（MoE）模型每个 token 只用到少量参数，推理快、能力强，但显存按总参数算。适合当本地“老师”来造数据，或者在 24–80 GB 上做更强的 Agent。</p>
-    <div class="table-wrap" tabindex="0" role="region" aria-labelledby="moe-h"><table class="models">
+    <div class="table-wrap" tabindex="0" role="group" aria-labelledby="moe-h"><table class="models">
       <thead><tr><th>模型</th><th>总参数 / 激活</th><th>许可证</th><th>发布</th><th>一句话</th><th>链接</th></tr></thead>
       <tbody>
         <tr data-p="20.91" data-tags="tool commercial"><td class="m">gpt-oss-20b<small>OpenAI</small></td><td class="num">21B / 3.6B</td><td>Apache-2.0</td><td class="num">2025-08</td><td>16 GB 内存可跑，推理强度可调</td><td><a href="https://huggingface.co/openai/gpt-oss-20b" target="_blank" rel="noopener">HF <i class="ico-ext" aria-hidden="true"></i></a></td></tr>
@@ -259,7 +259,7 @@
   <section id="chem" aria-labelledby="chem-h">
     <h2 id="chem-h"><span class="n">04</span>化学专用模型</h2>
     <p>已经在化学数据上继续训练或强化学习过的模型，可以直接用，也可以作为你继续微调的起点。</p>
-    <div class="table-wrap" tabindex="0" role="region" aria-labelledby="chem-h"><table class="models">
+    <div class="table-wrap" tabindex="0" role="group" aria-labelledby="chem-h"><table class="models">
       <thead><tr><th>模型</th><th>参数</th><th>许可证</th><th>发布</th><th>一句话</th><th>链接</th></tr></thead>
       <tbody>
         <tr data-p="23.57" data-tags="chem commercial"><td class="m">ether0<small>FutureHouse</small></td><td class="num">24B</td><td>Apache-2.0</td><td class="num">2025-06</td><td>用强化学习训练的化学推理模型，输出 SMILES</td><td><a href="https://huggingface.co/futurehouse/ether0" target="_blank" rel="noopener">HF <i class="ico-ext" aria-hidden="true"></i></a> <a href="https://arxiv.org/abs/2506.17238" target="_blank" rel="noopener">论文 <i class="ico-ext" aria-hidden="true"></i></a></td></tr>
@@ -296,7 +296,7 @@
   <section id="retrieval" aria-labelledby="ret-h">
     <h2 id="ret-h"><span class="n">05</span>检索、重排与分子表示</h2>
     <p>小模型记不住全部化学知识，要配检索（RAG）：把论文、SI、组内笔记切块向量化，回答前先查。分子表示模型则把 SMILES 变成向量，用来做相似性搜索和性质预测。</p>
-    <div class="table-wrap" tabindex="0" role="region" aria-labelledby="ret-h"><table>
+    <div class="table-wrap" tabindex="0" role="group" aria-labelledby="ret-h"><table>
       <thead><tr><th>模型</th><th>用途</th><th>许可证</th><th>说明</th></tr></thead>
       <tbody>
         <tr><td class="m"><a href="https://huggingface.co/Qwen/Qwen3-Embedding-0.6B" target="_blank" rel="noopener">Qwen3-Embedding 0.6B</a> / <a href="https://huggingface.co/Qwen/Qwen3-Embedding-4B" target="_blank" rel="noopener">4B</a></td><td>文本向量</td><td>Apache-2.0</td><td>多语言，中文文献检索首选；0.6B 可在 CPU 上跑</td></tr>
@@ -312,7 +312,7 @@
   <section id="teachers" aria-labelledby="teach-h">
     <h2 id="teach-h"><span class="n">06</span>老师模型：用来造训练数据</h2>
     <p>小模型的训练数据最好来自更强的模型带着工具把任务做对的过程。下面的老师可以通过 API 调用，部分也有开放权重。</p>
-    <div class="table-wrap" tabindex="0" role="region" aria-labelledby="teach-h"><table>
+    <div class="table-wrap" tabindex="0" role="group" aria-labelledby="teach-h"><table>
       <thead><tr><th>老师</th><th>怎么用</th><th>说明</th></tr></thead>
       <tbody>
         <tr><td class="m">DeepSeek V4.1 Flash / V4 Pro</td><td>API：<code>deepseek-flash</code>、<code>deepseek-v4-pro</code>；开放权重 <a href="https://huggingface.co/deepseek-ai/DeepSeek-V4.1-Flash" target="_blank" rel="noopener">HF <i class="ico-ext" aria-hidden="true"></i></a></td><td>价格低、支持工具调用和思考强度调节；本站 AI 助手已接入</td></tr>
@@ -545,7 +545,7 @@ if __name__ == "__main__":
 
   <section id="tools" aria-labelledby="tools-h">
     <h2 id="tools-h"><span class="n">12</span>工具、框架与数据集</h2>
-    <div class="table-wrap" tabindex="0" role="region" aria-labelledby="tools-h"><table>
+    <div class="table-wrap" tabindex="0" role="group" aria-labelledby="tools-h"><table>
       <thead><tr><th>类别</th><th>项目</th><th>用途</th></tr></thead>
       <tbody>
         <tr><td>微调</td><td><a href="https://github.com/unslothai/unsloth" target="_blank" rel="noopener">Unsloth</a> · <a href="https://github.com/huggingface/trl" target="_blank" rel="noopener">TRL</a> · <a href="https://github.com/huggingface/peft" target="_blank" rel="noopener">PEFT</a> · <a href="https://github.com/hiyouga/LlamaFactory" target="_blank" rel="noopener">LlamaFactory</a> · <a href="https://github.com/axolotl-ai-cloud/axolotl" target="_blank" rel="noopener">Axolotl</a></td><td>LoRA / QLoRA、SFT、DPO、GRPO；LlamaFactory 有网页界面</td></tr>

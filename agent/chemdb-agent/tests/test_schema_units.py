@@ -4,6 +4,7 @@ import math
 from io import StringIO
 
 import pytest
+from ase import Atoms
 from ase.build import bulk, molecule
 from ase.io.extxyz import write_extxyz
 from pydantic import ValidationError
@@ -269,7 +270,7 @@ def test_atoms_parsed_once_across_readers(si_atoms, lot, source, monkeypatch, tm
     monkeypatch.setattr(schema, "_parse_extxyz_frames", spy_parse)
 
     rec = make_record(si_atoms, lot, source)
-    assert calls == 1
+    assert calls == 0
 
     assert len(rec.atoms) == len(si_atoms)
     assert rec.atoms.get_chemical_symbols() == si_atoms.get_chemical_symbols()
@@ -277,7 +278,7 @@ def test_atoms_parsed_once_across_readers(si_atoms, lot, source, monkeypatch, tm
     summary = server._summary(rec)
     assert summary["formula"] == si_atoms.get_chemical_formula()
     assert summary["periodic"] is True
-    assert calls == 1
+    assert calls == 0
 
     local_catalog.write_shard(
         tmp_path,
@@ -290,14 +291,14 @@ def test_atoms_parsed_once_across_readers(si_atoms, lot, source, monkeypatch, tm
         license="CC-BY-4.0",
         level_of_theory={"method": "PBE"},
     )
-    assert calls == 1
+    assert calls == 0
 
     export.export_training_set([rec], tmp_path / "train.extxyz")
-    assert calls == 1
+    assert calls == 0
 
     # rebuild_index deserializes 1 record from JSONL (1 parse) and indexes it without reparsing
     assert local_catalog.rebuild_index(tmp_path) == 1
-    assert calls == 2
+    assert calls == 1
 
 
 def test_unified_record_frozen_mutation_safety_and_model_copy(si_atoms, water_atoms, lot, source, monkeypatch):
@@ -344,6 +345,121 @@ def test_unified_record_frozen_mutation_safety_and_model_copy(si_atoms, water_at
     # Subsequent reads on copied and original hit their respective caches
     assert copied.is_periodic is False
     assert len(copied.atoms) == len(water_atoms)
+    assert copied._atoms_view().get_chemical_symbols() == water_atoms.get_chemical_symbols()
     assert rec.is_periodic is True
     assert rec.atoms.get_chemical_symbols() == si_atoms.get_chemical_symbols()
     assert calls == 1
+
+
+def test_from_atoms_defensive_copy_isolates_caller_mutation(si_atoms, lot, source):
+    orig_pos0 = si_atoms.positions[0].copy()
+    rec = make_record(si_atoms, lot, source)
+
+    # Mutate the caller's Atoms instance after from_atoms
+    si_atoms.positions[0] += 100.0
+    si_atoms.set_pbc(False)
+    si_atoms.info["mutated_by_caller"] = True
+
+    assert rec.is_periodic is True
+    assert rec._atoms_view().positions[0] == pytest.approx(orig_pos0)
+    assert "mutated_by_caller" not in rec._atoms_view().info
+    assert rec.atoms.positions[0] == pytest.approx(orig_pos0)
+
+
+def test_from_atoms_rejects_nonfinite_and_empty_atoms(si_atoms, water_atoms, lot, source):
+    with pytest.raises(ValidationError, match="不包含任何原子"):
+        UnifiedRecord.from_atoms(
+            Atoms(),
+            record_id="x:empty",
+            charge=0,
+            multiplicity=1,
+            energy=-1.0,
+            energy_type=EnergyType.TOTAL,
+            level_of_theory=lot,
+            source=source,
+            license="CC-BY-4.0",
+        )
+
+    for bad_val in (math.nan, math.inf, -math.inf):
+        bad_pos = water_atoms.copy()
+        bad_pos.positions[0, 0] = bad_val
+        with pytest.raises(ValidationError, match="有限数值"):
+            make_record(bad_pos, lot, source, charge=0, multiplicity=1)
+
+        bad_cell = si_atoms.copy()
+        bad_cell.cell[0, 0] = bad_val
+        with pytest.raises(ValidationError, match="有限数值"):
+            make_record(bad_cell, lot, source)
+
+    # Direct string validation without context also rejects non-finite coordinates
+    buf = StringIO()
+    bad_pos = water_atoms.copy()
+    bad_pos.positions[0, 0] = math.nan
+    write_extxyz(buf, bad_pos)
+    with pytest.raises(ValidationError, match="有限数值"):
+        UnifiedRecord(
+            record_id="x:nan",
+            structure=buf.getvalue(),
+            charge=0,
+            multiplicity=1,
+            energy=-1.0,
+            energy_type=EnergyType.TOTAL,
+            level_of_theory=lot,
+            source=source,
+            license="CC-BY-4.0",
+        )
+
+
+def test_read_only_callers_avoid_atoms_copy(si_atoms, lot, source, monkeypatch):
+    import sqlite3
+
+    from chemdb_agent import export, server
+    from chemdb_agent.adapters import local_catalog
+
+    rec = make_record(si_atoms, lot, source)
+
+    copy_calls = 0
+    real_copy = Atoms.copy
+
+    def spy_copy(self):
+        nonlocal copy_calls
+        copy_calls += 1
+        return real_copy(self)
+
+    monkeypatch.setattr(Atoms, "copy", spy_copy)
+
+    conn = sqlite3.connect(":memory:")
+    conn.executescript(local_catalog._SCHEMA)
+    manifest = {
+        "shard_id": "s/1/p/0",
+        "source": "materials_project",
+        "dataset": "SiTest",
+        "dataset_id": "1",
+        "specification": "pbe",
+        "file": "shards/s.jsonl",
+        "n_records": 1,
+        "license": "CC-BY-4.0",
+        "theory_keys": {},
+        "created_at": "2026-01-01T00:00:00Z",
+    }
+    local_catalog._index(conn, manifest, [(0, 0, rec)])
+    assert copy_calls == 0
+
+    key = export._geometry_key(rec)
+    assert isinstance(key, bytes) and len(key) == 32
+    assert copy_calls == 0
+
+    summary = server._summary(rec)
+    assert summary["formula"] == si_atoms.get_chemical_formula()
+    assert copy_calls == 0
+
+    # Public rec.atoms and mutating export._atoms must still copy without mutating cached view
+    public_atoms = rec.atoms
+    assert public_atoms is not rec._atoms_view()
+    assert copy_calls == 1
+    exported_atoms, _ = export._atoms(rec)
+    assert exported_atoms is not rec._atoms_view()
+    assert copy_calls >= 2
+    assert "record_id" not in rec._atoms_view().info
+    assert rec._atoms_view().calc is None
+

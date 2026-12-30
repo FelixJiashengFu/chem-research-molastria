@@ -339,22 +339,44 @@ Return only JSON in a \`\`\`json block:
       } catch (e) { if (e?.name === 'AbortError') throw e; log({ kind: 'query-fallback', task: task.focus, error: String(e?.message || e) }); }
       const cands = [], seen = new Set();
       const add = (hit, reason) => { const k = (hit.title || '').trim().toLowerCase(); if (k && !seen.has(k)) { seen.add(k); cands.push({ ...hit, reason }); } };
-      if (c.lookup) for (const t of titles.slice(0, 3)) { const hit = await c.lookup(t, c.cutoff).catch(() => null); if (hit?.title) add(hit, `Targeted ${hit.source || 'scholar'} match for ${task.focus}`); }
+      if (c.lookup && titles.length) {
+        const targeted = titles.slice(0, 3);
+        const hits = await pool(targeted, targeted.length, (t) => c.lookup(t, c.cutoff).catch((e) => { if (e?.name === 'AbortError') throw e; return null; }), c.signal);
+        for (const hit of hits) if (hit?.title) add(hit, `Targeted ${hit.source || 'scholar'} match for ${task.focus}`);
+      }
       for (const q of queries.slice(0, 2)) {
         for (const src of sources) {
           if (cands.length >= 4 && src !== sources[0]) break;
-          const hits = await c.search(src, q, 6, c.cutoff).catch((e) => { log({ kind: 'search-error', source: src, error: String(e?.message || e) }); return []; });
+          const hits = await c.search(src, q, 6, c.cutoff).catch((e) => { if (e?.name === 'AbortError') throw e; log({ kind: 'search-error', source: src, error: String(e?.message || e) }); return []; });
           for (const h of hits) add(h, `${P.SCHOLAR[src]?.label || src} match for query: ${q}`);
         }
       }
       return { task, cands: cands.slice(0, task.type === 'targeted' ? 1 : 12) };
     }, c.signal);
+    const enriched = new Map();
+    if (c.lookup) {
+      const satisfied = new Set(), missing = new Map();
+      for (const { cands } of found) {
+        for (const cand of cands) {
+          const nk = P.normKey(cand.title);
+          if (!nk) continue;
+          if (cand.abstract) { if (P.allowedByCutoff(cand, c.cutoff)) satisfied.add(nk); continue; }
+          if (!satisfied.has(nk) && !missing.has(nk)) missing.set(nk, cand.title);
+        }
+      }
+      const need = [...missing.entries()];
+      if (need.length) {
+        const res = await pool(need, c.enrichConcurrency || 4, ([, title]) => c.lookup(title, c.cutoff).catch((e) => { if (e?.name === 'AbortError') throw e; return null; }), c.signal);
+        for (let i = 0; i < need.length; i++) enriched.set(need[i][0], res[i]);
+      }
+    }
+    if (c.signal?.aborted) throw new DOMException('aborted', 'AbortError');
     for (const { task, cands } of found) {
       for (const cand of cands) {
         const nk = P.normKey(cand.title);
         if (!nk || registry.has(nk)) continue;
         let rec = cand;
-        if (!rec.abstract && c.lookup) { const more = await c.lookup(cand.title, c.cutoff).catch(() => null); if (more?.abstract && P.similarity(more.title, cand.title) >= 0.9) rec = { ...more, reason: cand.reason }; }
+        if (!rec.abstract && c.lookup) { const more = enriched.get(nk); if (more?.abstract && P.similarity(more.title, cand.title) >= 0.9) rec = { ...more, reason: cand.reason }; }
         if (!P.allowedByCutoff(rec, c.cutoff) || !rec.abstract) continue;
         const nk2 = P.normKey(rec.title);
         if (registry.has(nk2)) continue;
@@ -368,12 +390,13 @@ Return only JSON in a \`\`\`json block:
       const entries = [...registry.entries()].filter(([, p]) => !String(p.reason || '').startsWith('Targeted '));
       if (entries.length >= 2) {
         const nb = Math.ceil(entries.length / 30), size = Math.ceil(entries.length / nb);
-        for (let s = 0; s < entries.length; s += size) {
-          const batch = entries.slice(s, s + size);
+        const batches = [];
+        for (let s = 0; s < entries.length; s += size) batches.push(entries.slice(s, s + size));
+        const batchDrops = await pool(batches, c.concurrency || 3, async (batch) => {
           const listing = batch.map(([, p], i) => ({ id: i, title: p.title, year: p.year, venue: p.venue, abstract: String(p.abstract || '').slice(0, 700), section: p.section, found_by: String(p.reason || '').slice(0, 200) }));
           let verdicts;
-          try { verdicts = P.extractJSON(await c.llm('relevance_screen', { ...relevanceMessages(c.idea, core, listing), label: 'relevance' }))?.irrelevant; } catch (e) { if (e?.name === 'AbortError') throw e; continue; }
-          if (!Array.isArray(verdicts)) continue;
+          try { verdicts = P.extractJSON(await c.llm('relevance_screen', { ...relevanceMessages(c.idea, core, listing), label: 'relevance' }))?.irrelevant; } catch (e) { if (e?.name === 'AbortError') throw e; return []; }
+          if (!Array.isArray(verdicts)) return [];
           const flagged = new Map();
           for (const v of verdicts) {
             if (!v || typeof v !== 'object') continue;
@@ -383,12 +406,14 @@ Return only JSON in a \`\`\`json block:
             if (['short reason', '<why it is off-topic>', 'why it is off-topic'].includes(why.toLowerCase().replace(/^[<>"' .]+|[<>"' .]+$/g, ''))) continue;
             if (i >= 0 && i < batch.length) flagged.set(i, why.slice(0, 160));
           }
-          if (flagged.size && flagged.size >= batch.length) continue;
-          for (const [i, why] of [...flagged].sort((a, b) => a[0] - b[0])) dropped.push({ key: batch[i][0], title: batch[i][1].title, why });
-        }
+          if (flagged.size && flagged.size >= batch.length) return [];
+          return [...flagged].sort((a, b) => a[0] - b[0]).map(([i, why]) => ({ key: batch[i][0], title: batch[i][1].title, why }));
+        }, c.signal);
+        for (const list of batchDrops) dropped.push(...list);
         for (const d of dropped) registry.delete(d.key);
       }
     }
+    if (c.signal?.aborted) throw new DOMException('aborted', 'AbortError');
     const papers = P.uniqueKeys([...registry.values()]);
     const bib = P.bibtex(papers), cmap = P.citationMap(papers), meta = P.referencesMeta(papers);
     const outlineV1 = P.injectCitations(outline, papers);
@@ -427,11 +452,10 @@ Return only JSON in a \`\`\`json block:
   /** 一次审稿：几份独立审稿 + 元审稿，分数取平均（perform_review_agentreview）。失败返回 { Error }。 */
   async function review(c, text, n = 3) {
     const m = reviewMessages(c, text);
-    const reviews = [];
-    for (let i = 0; i < n; i++) {
-      const r = P.extractJSON(await c.llm('peer_review', { ...m, label: `review ${i + 1}/${n}` }));
-      if (r && typeof r === 'object') reviews.push(r);
-    }
+    const indices = Array.from({ length: Math.max(0, n) }, (_, i) => i);
+    const raw = await pool(indices, Math.min(n, c.concurrency || 3), async (i) => P.extractJSON(await c.llm('peer_review', { ...m, label: `review ${i + 1}/${n}` })), c.signal);
+    if (c.signal?.aborted) throw new DOMException('aborted', 'AbortError');
+    const reviews = raw.filter((r) => r && typeof r === 'object');
     if (!reviews.length) return { Error: 'no-review', Overall: 0 };
     if (n === 1) return reviews[0];
     let meta = null;

@@ -43,7 +43,7 @@
 
   // 计算力的引擎：在线模型 id、名字、说明、许可证
   const ENGINES = [
-    { id: 'emt', model: 'phonopy-emt', name: 'EMT（ASE 自带，CPU）', emtOnly: true, license: 'LGPL-2.1（ASE）',
+    { id: 'emt', model: 'phonopy-emt', name: 'EMT（ASE 自带，CPU）', emtOnly: true, license: 'LGPL-2.1 (ASE)',
       note: 'EMT 是只给七种 fcc 金属（Al、Cu、Ag、Au、Ni、Pd、Pt）拟合的教学用势，几秒就算完；色散的形状对，数值和实验差 5–15 %。' },
     { id: 'uma', model: 'uma-s-1p2p1', name: 'UMA-S 1.2.1 · omat（GPU）', license: 'FAIR Chemistry License',
       note: 'UMA 的无机材料任务（omat，在 OMat24 上训练，PBE/PBE+U 精度），能算大多数元素的晶体；在站长的 GPU 上跑。' },

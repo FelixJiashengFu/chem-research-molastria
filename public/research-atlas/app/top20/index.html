@@ -9,9 +9,9 @@
 <link rel="stylesheet" href="https://fonts.googleapis.com/css2?family=IBM+Plex+Mono:wght@400;500&family=Noto+Sans+SC:wght@400;500;700&family=Noto+Serif+SC:wght@600;900&display=swap">
 <link rel="stylesheet" href="../assets/site.css">
 <script src="../assets/nav.js" data-root=".." defer></script>
-<script src="../assets/vendor/d3.min.js"></script>
-<script src="../../../shared-widgets.js"></script>
-<script src="../assets/charts.js"></script>
+<script src="../assets/vendor/d3.min.js" defer></script>
+<script src="../../../shared-widgets.js" defer></script>
+<script src="../assets/charts.js" defer></script>
 <style>
 .rank-tbl td:first-child { font: 600 15px var(--display); color: var(--accent); width: 42px; }
 .rank-tbl tbody tr { cursor: pointer; }
@@ -58,7 +58,8 @@ a.pc:hover { border-color: var(--accent); transform: translateY(-2px); text-deco
 <main id="app"><div class="wrap" style="padding:80px 20px;color:var(--muted)">正在载入…</div></main>
 <footer class="site"><div class="wrap">数据：OpenAlex（CC0），2000–2026 年北美量子化学 / 计算化学论文语料；研究综述为人工撰写，依据公开论文与课题组介绍。排名只反映该语料内的论文表现，不是对学者的整体评价。</div></footer>
 <script>
-(async function () {
+(function () {
+async function boot() {
 const D = await fetch("data/top20.json").then(r => r.json());
 const AREA = Object.fromEntries(D.areas), byId = Object.fromEntries(D.profs.map(p => [p.id, p]));
 const esc = RA.esc, F = RA.fmt, app = document.getElementById("app");
@@ -195,6 +196,8 @@ function ego(el, p) {
 function route() { RA.reset(); const id = location.hash.slice(1); id && byId[id] ? detail(byId[id]) : home(); }
 addEventListener("hashchange", () => { RA.tip.hide(true); route(); });
 route();
+}
+if (document.readyState === "loading") document.addEventListener("DOMContentLoaded", boot, { once: true }); else boot();
 })();
 </script>
 </body>

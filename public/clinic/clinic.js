@@ -75,7 +75,7 @@
       <p class="cl-dim">${L('贴之前删掉用户名、主机名和文件路径。没有发表的结构也不要贴到公开的地方。', 'Remove user names, host names and file paths before you post. Do not post unpublished structures in public.')}</p>
     </section>`;
 
-  const box = $('#cl-result'), area = $('#cl-text'), status = $('#cl-status'), fileLine = $('#cl-file'), clearBtn = $('#cl-clear');
+  const form = $('#cl-form'), box = $('#cl-result'), area = $('#cl-text'), pick = $('#cl-pick'), status = $('#cl-status'), fileLine = $('#cl-file'), clearBtn = $('#cl-clear');
   /** 眼前的输出：{ text, name, size, cut }；cut 是大文件只读头尾时的 { after, skip }（第 after 行以后要加上 skip）。 */
   let src = null, last = null;
   const lineNo = (n) => (src?.cut && n > src.cut.after ? n + src.cut.skip : n);
@@ -180,6 +180,7 @@
     document.title = title ? `${title} · ${L('计算诊所', 'Calculation Clinic')} · MolAstria` : TITLE;
   }
   function renderDiagnosis() {
+    window.MolAstriaWidgets?.clearFieldErrors?.(form);
     const r = last;
     if (!r || r.status === 'empty') { box.hidden = true; box.innerHTML = ''; status.innerHTML = ''; document.title = TITLE; return; }
     seq++;
@@ -217,13 +218,18 @@
   }
 
   function run(focus) {
+    window.MolAstriaWidgets?.clearFieldErrors?.(form);
     // 只改查询以外的地址：正在看的条目让位给新的诊断
     if (/^#c-/.test(location.hash)) history.replaceState(null, '', location.pathname + location.search);
     clearBtn.hidden = !src;
     last = src ? C.diagnose(src.text) : null;
     renderDiagnosis();
     if (!focus) return;
-    if (box.hidden) { status.textContent = L('先贴几行，或者打开一个文件。', 'Paste a few lines first, or open a file.'); area.focus(); } else reveal($('#cl-result-h'));
+    if (box.hidden) {
+      status.textContent = L('先贴几行，或者打开一个文件。', 'Paste a few lines first, or open a file.');
+      if (window.MolAstriaWidgets?.bindFieldError) window.MolAstriaWidgets.bindFieldError(area, status, null, { focus: true, announce: false });
+      else area.focus();
+    } else reveal($('#cl-result-h'));
   }
 
   // ── 文字从哪里来 ─────────────────────────────────────────────────────────
@@ -236,12 +242,17 @@
     fileLine.hidden = false; $('span', fileLine).textContent = `${name} · ${size(bytes)}`;
   }
   function dropFile() { fileLine.hidden = true; area.hidden = false; $('label[for="cl-text"]').hidden = false; $('#cl-pick').value = ''; }
-  async function readFile(f) {
+  async function readFile(f, field = area) {
     const mine = ++job;
+    window.MolAstriaWidgets?.clearFieldErrors?.(form);
     status.textContent = L(`正在读 ${f.name}…`, `Reading ${f.name}…`);
     try {
       const probe = new Uint8Array(await f.slice(0, 4096).arrayBuffer());
-      if (probe.includes(0)) { status.textContent = L('这不是文字文件，像 .chk、.gbw、WAVECAR 这样的读不了。请选程序写的文字输出（.out、.log、OUTCAR）。', 'This is not a text file; .chk, .gbw and WAVECAR cannot be read. Choose the text output of the program (.out, .log, OUTCAR).'); return; }
+      if (probe.includes(0)) {
+        status.textContent = L('这不是文字文件，像 .chk、.gbw、WAVECAR 这样的读不了。请选程序写的文字输出（.out、.log、OUTCAR）。', 'This is not a text file; .chk, .gbw and WAVECAR cannot be read. Choose the text output of the program (.out, .log, OUTCAR).');
+        window.MolAstriaWidgets?.bindFieldError?.(field, status, null, { announce: false });
+        return;
+      }
       if (f.size <= HEAD + TAIL) { const t = await f.text(); if (mine !== job) return; setFile(f.name, t, f.size); } else {
         // 只读开头 1 MB 和最后 7 MB；中间一段只数换行，这样行号还是原文件的
         const [a, b] = await Promise.all([f.slice(0, HEAD).text(), f.slice(f.size - TAIL).text()]);
@@ -252,7 +263,12 @@
         setFile(f.name, `${a}\n${b}`, f.size, { after: a.split('\n').length, skip: skip - 1 });
       }
       run(true);
-    } catch { if (mine === job) status.textContent = L('这个文件没有读出来。把出错的几行复制过来也行。', 'The file could not be read. You can also copy the failing lines here.'); }
+    } catch {
+      if (mine === job) {
+        status.textContent = L('这个文件没有读出来。把出错的几行复制过来也行。', 'The file could not be read. You can also copy the failing lines here.');
+        window.MolAstriaWidgets?.bindFieldError?.(field, status, null, { announce: false });
+      }
+    }
   }
   area.addEventListener('input', () => {
     clearTimeout(typing);
@@ -268,16 +284,15 @@
     if (fileLine.hidden) src = area.value.trim() ? { text: area.value, name: '', size: area.value.length, cut: null } : null;
     run(true);
   });
-  $('#cl-pick').addEventListener('change', (e) => { const f = e.target.files[0]; if (f) readFile(f); });
-  const reset = () => { job++; clearTimeout(typing); dropFile(); area.value = ''; src = null; run(false); area.focus(); };
+  pick.addEventListener('change', (e) => { const f = e.target.files[0]; if (f) readFile(f, pick); });
+  const reset = () => { job++; clearTimeout(typing); dropFile(); area.value = ''; src = null; window.MolAstriaWidgets?.clearFieldErrors?.(form); run(false); area.focus(); };
   $('#cl-unfile').addEventListener('click', reset);
   clearBtn.addEventListener('click', reset);
-  const form = $('#cl-form');
   let depth = 0;
   form.addEventListener('dragenter', (e) => { if (e.dataTransfer?.types.includes('Files')) { depth++; form.classList.add('is-drop'); } });
   form.addEventListener('dragleave', () => { depth = Math.max(0, depth - 1); if (!depth) form.classList.remove('is-drop'); });
   form.addEventListener('dragover', (e) => { if (e.dataTransfer?.types.includes('Files')) e.preventDefault(); });
-  form.addEventListener('drop', (e) => { depth = 0; form.classList.remove('is-drop'); const f = e.dataTransfer?.files[0]; if (f) { e.preventDefault(); readFile(f); } });
+  form.addEventListener('drop', (e) => { depth = 0; form.classList.remove('is-drop'); const f = e.dataTransfer?.files[0]; if (f) { e.preventDefault(); readFile(f, area.hidden ? pick : area); } });
 
   // ── 按症状搜 ─────────────────────────────────────────────────────────────
   const q = $('#cl-q'), foundBox = $('#cl-found'), groups = $('#cl-groups');

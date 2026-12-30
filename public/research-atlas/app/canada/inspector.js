@@ -53,7 +53,7 @@
         `${num(school.signed)} of ${num(school.people)} profiles have works at this institution. Select a node for its sources.`)
         :L("本校暂只展示论文署名，无法由此确认作者的任职身份。","The available evidence here is byline metadata. It does not identify faculty.");
       const ids=top.length?top:[...peopleOnPaper.keys()].filter(id=>id.startsWith("A")).slice(0,6);
-      render(`<div class="minihead">${L("校内概览","At a glance")}</div><p class="intro">${intro}</p>`+
+      render(`<h3 class="minihead">${L("校内概览","At a glance")}</h3><p class="intro">${intro}</p>`+
         section(top.length?L("按署名文献数","By work count"):L("署名作者","Byline authors"),
           ids.map(id=>networkLink(id,localName(id),num(peopleOnPaper.get(id)?.length))).join(""))+
         section(L("常见主题","Frequent topics"),frequent));
