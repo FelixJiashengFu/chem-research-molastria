@@ -125,6 +125,7 @@
     ['分子筛', 'zeolite'],
     ['动力学常数', '反应速率', 'rate constant', 'kinetics'],
     ['构象', 'conformer', 'conformation'],
+    ['系综', 'ensemble'],
     ['吸附', 'adsorption'],
     ['表面', 'surface'],
     // 体系与方向

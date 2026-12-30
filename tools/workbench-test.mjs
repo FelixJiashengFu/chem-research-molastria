@@ -1419,3 +1419,13 @@ test('工作台的外壳：别的代号也有话说，标签的英文短名，�
   assert.match(read('public/shared-widgets.js'), /function tapToUse\(target, \{ frame[\s\S]*\btapToUse,/);
   assert.doesNotMatch(read('public/workbench/workbench.css'), /touch-action:none/);
 });
+
+test('工作台 #ensemble 锚点：初始载入和 hashchange 都切到 spec 标签并滚动聚焦', () => {
+  const wb = read('public/workbench/workbench.js');
+  const spec = read('public/workbench/wb-tab-spec.js');
+  assert.match(spec, /id:\s*'spec'[\s\S]*h\('section',\s*\{\s*id:\s*'ensemble'/);
+  assert.match(wb, /const hashTab = hash === 'ensemble' \? 'spec' : hash;/);
+  assert.match(wb, /if \(hash === 'ensemble'\) focusEnsemble\(\);/);
+  assert.match(wb, /if \(id === 'ensemble'\) \{ show\('spec', false\); focusEnsemble\(\); \}/);
+  assert.match(wb, /function focusEnsemble\(\) \{[\s\S]*requestAnimationFrame\(\(\) => \{[\s\S]*document\.getElementById\('ensemble'\)[\s\S]*if \(!el\) return;[\s\S]*setAttribute\('tabindex', '-1'\)[\s\S]*scrollIntoView\(\)[\s\S]*focus\(\{ preventScroll: true \}\)/);
+});
