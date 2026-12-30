@@ -1239,6 +1239,7 @@
  "主题": [
   "videos/index.html",
   "hub/index.html",
+  "nav/nav-panels.js",
   "hub/network.js"
  ],
  "全部主题": [
@@ -1256,7 +1257,8 @@
  "语言": [
   "videos/index.html",
   "api/index.html",
-  "code/index.html"
+  "code/index.html",
+  "nav/nav-panels.js"
  ],
  "全部语言": [
   "videos/index.html"
@@ -3342,7 +3344,8 @@
   "lab/index.html"
  ],
  "性质": [
-  "lab/index.html"
+  "lab/index.html",
+  "lab/lab.js"
  ],
  "Tier 1 算法（UMA）": [
   "lab/index.html"
@@ -9441,7 +9444,8 @@
   "shared-nav.js"
  ],
  "搜索栏目": [
-  "shared-nav.js"
+  "shared-nav.js",
+  "nav/nav-panels.js"
  ],
  "搜索栏目（Ctrl / ⌘ + K）": [
   "shared-nav.js"
@@ -9473,7 +9477,8 @@
   "shared-nav.js"
  ],
  "AI 助手": [
-  "shared-nav.js"
+  "shared-nav.js",
+  "nav/nav-panels.js"
  ],
  "全站导航": [
   "shared-nav.js"
@@ -9652,10 +9657,10 @@
   "nav/nav-panels.js",
   "app.js"
  ],
- "{0}：第 {1} 位，共 {2} 个": [
+ "背景": [
   "nav/nav-panels.js"
  ],
- "{0}（按 Delete 取下）": [
+ "{0}：第 {1} 位，共 {2} 个": [
   "nav/nav-panels.js"
  ],
  "将{0}前移一位": [
@@ -9664,13 +9669,22 @@
  "将{0}后移一位": [
   "nav/nav-panels.js"
  ],
+ "{0}（按 Delete 取下）": [
+  "nav/nav-panels.js"
+ ],
  "取下{0}": [
   "nav/nav-panels.js"
  ],
- "顶栏上的常用入口": [
+ "{0}（用方向键调序）": [
   "nav/nav-panels.js"
  ],
- "固定的栏目直接显示在顶栏上。拖动、点 ← / → 按钮或用方向键排成你习惯的顺序；点 × 或按 Delete 取下。只保存在这台设备上。": [
+ "整理顶栏": [
+  "nav/nav-panels.js"
+ ],
+ "拖动、点 ← / → 按钮或用方向键即可调整常用入口、导航分组和工具按钮的顺序；常用入口点 × 或按 Delete 取下。只保存在这台设备上。": [
+  "nav/nav-panels.js"
+ ],
+ "顶栏上的常用入口": [
   "nav/nav-panels.js"
  ],
  "已固定": [
@@ -9679,7 +9693,19 @@
  "还没有固定任何栏目。从下面选几个常用的：": [
   "nav/nav-panels.js"
  ],
- "顶栏上的入口、五个分组和右边的按钮都能按住直接拖动换位": [
+ "顶栏导航分组": [
+  "nav/nav-panels.js"
+ ],
+ "顶栏工具按钮": [
+  "nav/nav-panels.js"
+ ],
+ "{0} 个按钮": [
+  "nav/nav-panels.js"
+ ],
+ "添加常用入口": [
+  "nav/nav-panels.js"
+ ],
+ "修改会立即生效并保存在这台设备上；也可以直接在顶栏按住拖动换位。": [
   "nav/nav-panels.js"
  ],
  "分组和按钮恢复默认顺序": [
@@ -13160,6 +13186,12 @@
   "hub/network.js"
  ],
  "没有命中条目。换个说法，或点上方的关联概念试试。": [
+  "hub/network.js"
+ ],
+ "没有命中条目。换个说法，或返回全网概览看看常见节点。": [
+  "hub/network.js"
+ ],
+ "返回全网概览": [
   "hub/network.js"
  ],
  "关联延伸": [
@@ -19191,6 +19223,9 @@
  "在 PubChem 网站上搜": [
   "code/cheminf.js"
  ],
+ "操作": [
+  "code/cheminf.js"
+ ],
  "名字 / CID": [
   "code/cheminf.js"
  ],
@@ -19530,10 +19565,10 @@
  "定容热容 C_V": [
   "code/phonon.js"
  ],
- "空间群": [
+ "优化前": [
   "code/phonon.js"
  ],
- "优化前": [
+ "空间群": [
   "code/phonon.js"
  ],
  "原胞": [
@@ -22007,11 +22042,5 @@
  ],
  "分子模拟": [
   "categories"
- ],
- "没有命中条目。换个说法，或返回全网概览看看常见节点。": [
-  "hub/network.js"
- ],
- "返回全网概览": [
-  "hub/network.js"
  ]
 }
