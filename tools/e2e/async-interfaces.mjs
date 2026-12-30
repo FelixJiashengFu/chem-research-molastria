@@ -60,7 +60,26 @@ async function network() {
   assert.equal(attempts, 2);
   assert.ok(await other.isHidden('#netRetry'));
   await other.context().close();
-  console.log('PASS network shell, private preview, explicit submit, history and retry');
+
+  const empty = await pageFor();
+  await empty.goto(baseUrl + '/hub/network.html?lang=en&q=xyznonexistentterm999', { waitUntil: 'domcontentloaded' });
+  await empty.waitForFunction(() => window.MolAstriaNetView?.current().q === 'xyznonexistentterm999');
+  await empty.evaluate(() => window.ChemI18n?.ready);
+  assert.equal((await empty.textContent('#netRelated')).trim(), '');
+  const emptyText = await empty.textContent('#netResults');
+  assert.match(emptyText, /No matching entries/i);
+  assert.doesNotMatch(emptyText, /related concept above/i);
+  const resetBtn = empty.locator('#netResults [data-net-reset]');
+  assert.ok(await resetBtn.isVisible());
+  await resetBtn.click();
+  await empty.waitForFunction(() => window.MolAstriaNetView?.current().mode === 'overview');
+  const resetUrl = new URL(empty.url());
+  assert.equal(resetUrl.pathname, '/hub/network.html');
+  assert.equal(resetUrl.searchParams.get('q'), null);
+  assert.equal(await empty.inputValue('#netQ'), '');
+  assert.equal(await empty.locator('[data-net-reset]').count(), 0);
+  await empty.context().close();
+  console.log('PASS network shell, private preview, explicit submit, history, retry and empty-state reset');
 }
 
 async function setEndpoints(p, reverse = false) {

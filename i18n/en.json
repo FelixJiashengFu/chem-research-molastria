@@ -7920,5 +7920,7 @@
  "! 站长的 GPU 现在离线。小分子可以先用": "! The site owner's GPU is offline. For a small molecule, try the",
  "浏览器里的量子化学计算器": "quantum chemistry calculator in your browser",
  "，不用安装；要用这里的模型，可以稍后再来，或者用": ", with nothing to install. For the models here, come back later or use the",
- "从这里开始 · 按目标选一条学习路线 · MolAstria": "Start Here · Choose a learning route by goal · MolAstria"
+ "从这里开始 · 按目标选一条学习路线 · MolAstria": "Start Here · Choose a learning route by goal · MolAstria",
+ "没有命中条目。换个说法，或返回全网概览看看常见节点。": "No matching entries. Try rephrasing, or return to the network overview.",
+ "返回全网概览": "Back to network overview"
 }
