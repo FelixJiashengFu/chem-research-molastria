@@ -1029,12 +1029,15 @@ test('Preprint Radar Topic Editor modal: #tcat-extra and all modal controls have
   }
 });
 
-test('All four tool forms load shared-widgets.js with defer before page scripts and wire bindFieldError/clearFieldErrors', () => {
+test('All seven tool forms load shared-widgets.js with defer before page scripts and wire bindFieldError/clearFieldErrors', () => {
   const pages = [
     { html: 'public/workbench/index.html', script: 'workbench.js' },
     { html: 'public/code/index.html', script: 'code.js' },
     { html: 'public/models/index.html', script: 'models.js' },
     { html: 'public/review/index.html', script: 'review.js' },
+    { html: 'public/clinic/index.html', script: 'clinic.js' },
+    { html: 'public/molecule/index.html', script: 'molecule.js' },
+    { html: 'public/vault/index.html', script: 'vault.js' },
   ];
   for (const { html, script } of pages) {
     const src = read(html);
@@ -1111,4 +1114,91 @@ test('All four tool forms load shared-widgets.js with defer before page scripts 
   cdSmi.dispatchEvent({ type: 'input' });
   assert.equal(cdSmi.getAttribute('aria-invalid'), null);
   assert.equal(cdSmi.getAttribute('aria-describedby'), 'in-smiles-help');
+
+  // 3) Calculation Clinic #cl-text preserving cl-private and clearing via input and clearFieldErrors(form)
+  const clForm = new MiniElement('form');
+  clForm.id = 'cl-form';
+  const clText = new MiniElement('textarea');
+  clText.id = 'cl-text';
+  clText.setAttribute('aria-describedby', 'cl-private');
+  let clFocused = false;
+  clText.focus = () => { clFocused = true; };
+  const clStatus = new MiniElement('p');
+  clStatus.id = 'cl-status';
+  clStatus.setAttribute('role', 'status');
+  clStatus.textContent = 'Paste a few lines first, or open a file.';
+  clForm.append(clText, clStatus);
+  MW.bindFieldError(clText, clStatus, null, { focus: true, announce: false });
+  assert.equal(clText.getAttribute('aria-invalid'), 'true');
+  assert.equal(clText.getAttribute('aria-describedby'), 'cl-private cl-status');
+  assert.equal(clFocused, true);
+  assert.equal(announcements.length, 0);
+  clText.dispatchEvent({ type: 'input' });
+  assert.equal(clText.getAttribute('aria-invalid'), null);
+  assert.equal(clText.getAttribute('aria-describedby'), 'cl-private');
+  MW.bindFieldError(clText, clStatus, null, { announce: false });
+  assert.equal(clText.getAttribute('aria-invalid'), 'true');
+  MW.clearFieldErrors(clForm);
+  assert.equal(clText.getAttribute('aria-invalid'), null);
+  assert.equal(clText.getAttribute('aria-describedby'), 'cl-private');
+
+  // 4) Start with a Molecule #mo-q preserving mo-read and rich HTML in #mo-state
+  const moForm = new MiniElement('form');
+  moForm.id = 'mo-form';
+  const moQ = new MiniElement('input');
+  moQ.id = 'mo-q';
+  moQ.setAttribute('aria-describedby', 'mo-read');
+  const moState = new MiniElement('section');
+  moState.id = 'mo-state';
+  const moHeading = new MiniElement('h2');
+  moHeading.textContent = 'No molecule found';
+  moState.append(moHeading);
+  moForm.append(moQ);
+  MW.bindFieldError(moQ, moState, null, { announce: false });
+  assert.equal(moQ.getAttribute('aria-invalid'), 'true');
+  assert.equal(moQ.getAttribute('aria-describedby'), 'mo-read mo-state');
+  assert.equal(moState.children.length, 1, 'bindFieldError with null errorText must preserve rich HTML children in #mo-state');
+  assert.equal(announcements.length, 0);
+  moQ.dispatchEvent({ type: 'input' });
+  assert.equal(moQ.getAttribute('aria-invalid'), null);
+  assert.equal(moQ.getAttribute('aria-describedby'), 'mo-read');
+  MW.bindFieldError(moQ, moState, null, { announce: false });
+  MW.clearFieldErrors(moForm);
+  assert.equal(moQ.getAttribute('aria-invalid'), null);
+  assert.equal(moQ.getAttribute('aria-describedby'), 'mo-read');
+
+  // 5) Vault sign-in #vault-email and #vault-code linking #vault-msg with focus and clearing
+  const vaultForm = new MiniElement('form');
+  vaultForm.id = 'vault-form';
+  const vaultEmail = new MiniElement('input');
+  vaultEmail.id = 'vault-email';
+  let vaultEmailFocused = false;
+  vaultEmail.focus = () => { vaultEmailFocused = true; };
+  const vaultCode = new MiniElement('input');
+  vaultCode.id = 'vault-code';
+  let vaultCodeFocused = false;
+  vaultCode.focus = () => { vaultCodeFocused = true; };
+  const vaultMsg = new MiniElement('p');
+  vaultMsg.id = 'vault-msg';
+  vaultMsg.setAttribute('role', 'status');
+  vaultMsg.textContent = 'That email address does not look right.';
+  vaultForm.append(vaultEmail, vaultCode);
+  MW.bindFieldError(vaultEmail, vaultMsg, null, { focus: true, announce: false });
+  assert.equal(vaultEmail.getAttribute('aria-invalid'), 'true');
+  assert.equal(vaultEmail.getAttribute('aria-describedby'), 'vault-msg');
+  assert.equal(vaultEmailFocused, true);
+  assert.equal(announcements.length, 0);
+  vaultEmail.dispatchEvent({ type: 'input' });
+  assert.equal(vaultEmail.getAttribute('aria-invalid'), null);
+  assert.equal(vaultEmail.getAttribute('aria-describedby'), null);
+
+  vaultMsg.textContent = 'Invalid verification code.';
+  MW.bindFieldError(vaultCode, vaultMsg, null, { focus: true, announce: false });
+  assert.equal(vaultCode.getAttribute('aria-invalid'), 'true');
+  assert.equal(vaultCode.getAttribute('aria-describedby'), 'vault-msg');
+  assert.equal(vaultCodeFocused, true);
+  assert.equal(announcements.length, 0);
+  MW.clearFieldErrors(vaultForm);
+  assert.equal(vaultCode.getAttribute('aria-invalid'), null);
+  assert.equal(vaultCode.getAttribute('aria-describedby'), null);
 });
