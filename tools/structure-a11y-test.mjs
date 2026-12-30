@@ -456,3 +456,228 @@ test('no HTML or JS template under public/ (excluding vendored nmrium/) contains
   assert.deepEqual(hits, [], `empty <th> elements found: ${hits.join('; ')}`);
 });
 
+function assertNoHeadingSkips(levels, label) {
+  assert.ok(levels.length > 0, `${label}: expected at least one heading`);
+  for (let i = 1; i < levels.length; i++) {
+    assert.ok(
+      levels[i] <= levels[i - 1] + 1,
+      `${label}: skipped heading level h${levels[i - 1]} -> h${levels[i]} in [${levels.join(', ')}]`,
+    );
+  }
+}
+
+test('Research Atlas Canada inspector.js home() renders h3.minihead before h4 sections and preserves styling', () => {
+  const info = { innerHTML: '', scrollTop: 0, onclick: null };
+  const sandbox = {
+    CA: {
+      $: (sel) => (sel === '#info' ? info : null),
+      esc: (s) => String(s ?? ''),
+      L: (_zh, en) => en,
+      num: (n) => String(n ?? 0),
+      label: (s) => s?.name || '',
+      external: (href, text) => (href ? `<a href="${href}">${text}</a>` : ''),
+      url: (id) => `../${id}/`,
+      pill: (x) => `<span>${x}</span>`,
+      pills: () => '',
+      norm: (s) => String(s ?? '').toLowerCase(),
+      evidence: { A: 'Active', I: 'Inferred' },
+      kindNames: { person: 'Researcher', topic: 'Topic', org: 'Org', paper: 'Paper', grant: 'Grant', school: 'School', pair: 'Pair', byline: 'Byline' },
+      sources: { nserc: 'https://example.org/nserc' },
+      tiny: (s) => `<small>${s}</small>`,
+      OA: (id) => `https://openalex.org/${id}`,
+      doi: (d) => (d ? `https://doi.org/${d}` : ''),
+      quantum: {},
+      fields: {},
+    },
+  };
+  vm.runInNewContext(readFileSync(join(PUB, 'research-atlas', 'app', 'canada', 'inspector.js'), 'utf8'), sandbox);
+  const model = {
+    school: { slug: 'uoft', people: 10, signed: 8 },
+    schools: { uoft: { name: 'University of Toronto' } },
+    detail: {
+      people: { A1: { name: 'Ada Lovelace', n: 5, grants: [], fields: [], sources: [], orgs: [], topics: [], years: [] } },
+      topics: { T1: ['Quantum Chemistry', '', ''] },
+      orgs: {},
+      bylines: {},
+      top: [['T1', 5]],
+      coauthor: [],
+      similar: [],
+    },
+    works: [['W1', '10.1000/test', 'Test Paper', '2025-01-01', 12, '', 'Journal', 'T1', 3, ['A1'], [], {}]],
+    localName: (id) => (id === 'A1' ? 'Ada Lovelace' : id),
+  };
+  const insp = sandbox.CA.inspector(model, () => {}, { forNode: () => [], showNode: () => {} });
+  insp.home();
+  assert.match(info.innerHTML, /<h3 class="minihead">At a glance<\/h3>/);
+  assert.doesNotMatch(info.innerHTML, /<div class="minihead">/);
+  const { headingLevels } = scanVisibleStructure(`<h1>University of Toronto</h1><h2>Network</h2>${info.innerHTML}`);
+  assert.deepEqual(headingLevels, [1, 2, 3, 4, 4]);
+  assertNoHeadingSkips(headingLevels, 'canada/inspector.js home()');
+
+  const canadaCss = readFileSync(join(PUB, 'research-atlas', 'app', 'canada', 'canada.css'), 'utf8');
+  assert.match(canadaCss, /\.minihead,\.atlas h3\.minihead\s*\{[^}]*margin:0;[^}]*font:600 12\.5px\/1\.4 var\(--mono\)/);
+});
+
+test('Research Atlas Schools, Chemistry halls, and Vision render contiguous heading levels', () => {
+  // 1. Research Atlas Schools directory
+  const schoolsHtml = readFileSync(join(PUB, 'research-atlas', 'app', 'schools', 'index.html'), 'utf8');
+  assert.match(schoolsHtml, /<h2><a href="\.\.\/\$\{path\}">\$\{en\?original:zh\}<\/a><\/h2>/);
+  assert.doesNotMatch(schoolsHtml, /<h3><a href="\.\.\/\$\{path\}">/);
+  assert.match(schoolsHtml, /\.sc h2 \{ margin: 14px 0 2px; font-size: 20px; \}/);
+  assert.doesNotMatch(schoolsHtml, /\.sc(?:\.off)? h3\b/);
+  const { headingLevels: schoolLevels } = scanVisibleStructure('<h1>Universities</h1><h2><a href="../uoft/">UofT</a></h2>');
+  assertNoHeadingSkips(schoolLevels, 'research-atlas/app/schools/index.html');
+
+  // 2. Chemistry halls (chem.js + chem.css) while keeping hub.js unchanged
+  const chemJs = readFileSync(join(PUB, 'chemistry', 'chem.js'), 'utf8');
+  const moreLine = chemJs.match(/\$\('#chm-more-body'\)\.innerHTML\s*=[\s\S]*?;\n/);
+  assert.ok(moreLine, 'chem.js renders #chm-more-body');
+  assert.match(moreLine[0], /<span class="chm-card-n">\$\{s\.num\}<\/span><h3>\$\{esc\(name\(s\)\)\}<\/h3>/);
+  assert.doesNotMatch(moreLine[0], /<h4>/);
+  const chemCss = readFileSync(join(PUB, 'chemistry', 'chem.css'), 'utf8');
+  assert.match(chemCss, /\.chm-card h3,\.chm-card h4\{margin:0;font-size:16px;line-height:1\.4\}/);
+  const hubJs = readFileSync(join(PUB, 'chemistry', 'hub.js'), 'utf8');
+  assert.match(hubJs, /<h3>\$\{esc\(tx\(g\.title\)\)\}<\/h3>/);
+  assert.match(hubJs, /<h4>\$\{esc\(name\(s\)\)\}<\/h4>/);
+
+  // 3. Vision essay (vision.js + vision.css)
+  const visionRoot = { innerHTML: '', querySelectorAll: () => [], querySelector: () => null };
+  const visionSandbox = {
+    window: {},
+    document: {
+      documentElement: { lang: 'en' },
+      title: '',
+      getElementById: (id) => (id === 'vision' ? visionRoot : null),
+    },
+    localStorage: { getItem: () => null, setItem: () => {} },
+  };
+  vm.runInNewContext(readFileSync(join(PUB, 'vision', 'vision-data.js'), 'utf8'), visionSandbox);
+  vm.runInNewContext(readFileSync(join(PUB, 'vision', 'vision.js'), 'utf8'), visionSandbox);
+  const { headingLevels: visionLevels } = scanVisibleStructure(visionRoot.innerHTML);
+  assert.equal(visionLevels[0], 1, 'vision starts with h1');
+  assert.equal(visionLevels[1], 2, 'vision essay part 1 renders as h2');
+  assertNoHeadingSkips(visionLevels, 'vision/index.html rendered DOM');
+  const visionCss = readFileSync(join(PUB, 'vision', 'vision.css'), 'utf8');
+  assert.match(visionCss, /\.vs-part h2\{/);
+  assert.doesNotMatch(visionCss, /\.vs-part h3\b/);
+});
+
+test('Quantum World and Quantum Chemistry maps contain UI inside <main> and canvasControls() guards landmark insertAfter targets', () => {
+  // 1. Quantum World static markup & world.js container
+  const worldHtml = readFileSync(join(PUB, 'qchem', 'world', 'index.html'), 'utf8');
+  const mainMatch = /<main id="main"[^>]*>([\s\S]*?)<\/main>/.exec(worldHtml);
+  assert.ok(mainMatch, 'qchem/world/index.html has <main id="main">');
+  assert.match(mainMatch[1], /id="hint"/, '#hint must be inside <main id="main">');
+  assert.match(mainMatch[1], /id="nogl"/, '#nogl must be inside <main id="main">');
+  const worldJs = readFileSync(join(PUB, 'qchem', 'world', 'world.js'), 'utf8');
+  assert.match(worldJs, /container:\s*\$\(['"]#main['"]\)\s*\|\|\s*document\.body/);
+
+  // 2. Both Quantum Chemistry maps pass container: document.getElementById("main")
+  for (const mapDir of ['na-quantum-chem-map', 'cn-quantum-chem-map']) {
+    const mapHtml = readFileSync(join(PUB, 'research-atlas', 'app', mapDir, 'index.html'), 'utf8');
+    assert.match(mapHtml, /canvasControls\(mapCanvas,\s*\{\s*container:\s*document\.getElementById\("main"\)/);
+    assert.doesNotMatch(mapHtml, /insertAfter:\s*document\.getElementById\("main"\)/);
+  }
+
+  // 3. MolAstriaWidgets.canvasControls() runtime landmark containment guardrail
+  const makeNode = (tag) => {
+    const attrs = new Map();
+    const el = {
+      tagName: tag.toUpperCase(),
+      nodeType: 1,
+      id: '',
+      className: '',
+      textContent: '',
+      dataset: {},
+      hidden: false,
+      disabled: false,
+      children: [],
+      childNodes: [],
+      parentNode: null,
+      get nextSibling() {
+        if (!this.parentNode) return null;
+        const idx = this.parentNode.children.indexOf(this);
+        return idx >= 0 && idx + 1 < this.parentNode.children.length ? this.parentNode.children[idx + 1] : null;
+      },
+      setAttribute(k, v) {
+        attrs.set(k, String(v));
+        if (k === 'id') this.id = String(v);
+        if (k === 'class') this.className = String(v);
+      },
+      getAttribute(k) {
+        if (k === 'id' && this.id) return this.id;
+        return attrs.has(k) ? attrs.get(k) : null;
+      },
+      hasAttribute(k) { return attrs.has(k); },
+      querySelector() { return null; },
+      addEventListener() {},
+      removeEventListener() {},
+      replaceChildren() { this.children = []; this.childNodes = []; },
+      append(...nodes) {
+        for (const n of nodes) {
+          if (typeof n === 'string') { this.textContent += n; continue; }
+          n.parentNode = this;
+          this.children.push(n);
+          this.childNodes.push(n);
+        }
+      },
+      insertBefore(child, ref) {
+        child.parentNode = this;
+        const idx = ref ? this.children.indexOf(ref) : -1;
+        if (idx >= 0) {
+          this.children.splice(idx, 0, child);
+          this.childNodes.splice(idx, 0, child);
+        } else {
+          this.children.push(child);
+          this.childNodes.push(child);
+        }
+      },
+    };
+    return el;
+  };
+
+  const body = makeNode('body');
+  const main = makeNode('main');
+  const canvas1 = makeNode('canvas');
+  main.append(canvas1);
+  const roleMain = makeNode('div');
+  roleMain.setAttribute('role', 'main');
+  const canvas2 = makeNode('canvas');
+  roleMain.append(canvas2);
+  const section = makeNode('section');
+  const graphWrap = makeNode('div');
+  const canvas3 = makeNode('canvas');
+  graphWrap.append(canvas3);
+  const afterWrap = makeNode('p');
+  section.append(graphWrap, afterWrap);
+  body.append(main, roleMain, section);
+
+  const sandbox = {
+    window: {},
+    document: {
+      readyState: 'complete',
+      documentElement: { lang: 'en', dataset: {} },
+      currentScript: null,
+      body,
+      createElement: (tag) => makeNode(tag),
+      addEventListener() {},
+    },
+  };
+  vm.runInNewContext(readFileSync(join(PUB, 'shared-widgets.js'), 'utf8'), sandbox);
+  const { canvasControls } = sandbox.window.MolAstriaWidgets;
+
+  // Landmark <main> via insertAfter appends INSIDE <main> instead of after it on <body>
+  const ctlMain = canvasControls(canvas1, { insertAfter: main, onLeft() {} });
+  assert.equal(ctlMain.wrap.parentNode, main, 'insertAfter: <main> appends inside <main>');
+  assert.ok(!body.children.includes(ctlMain.wrap), 'control bar is not a direct child of <body>');
+
+  // Landmark role="main" via insertAfter appends INSIDE that landmark
+  const ctlRoleMain = canvasControls(canvas2, { insertAfter: roleMain, onLeft() {} });
+  assert.equal(ctlRoleMain.wrap.parentNode, roleMain, 'insertAfter: [role="main"] appends inside landmark');
+
+  // Non-landmark <div> via insertAfter preserves sibling insertion after graphWrap
+  const ctlWrap = canvasControls(canvas3, { insertAfter: graphWrap, onLeft() {} });
+  assert.equal(ctlWrap.wrap.parentNode, section, 'insertAfter: non-landmark <div> inserts into parent');
+  assert.equal(section.children.indexOf(ctlWrap.wrap), section.children.indexOf(graphWrap) + 1, 'inserted immediately after graphWrap');
+});
+
