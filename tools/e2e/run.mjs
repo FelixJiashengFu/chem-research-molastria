@@ -6493,6 +6493,59 @@ check('U of T zone and company map: nav entries, graph, filters, cross-links bot
   }
 });
 
+check('AI materials labs: map zoom, labels, deep links, filters, evidence, demos, narrow screen, English', async () => {
+  const p = await open();
+  await go(p, '/ai-labs/index.html');
+  await ensureMega(p);
+  assert.equal(await p.getAttribute('.cr-header a[data-id=ailabs]', 'aria-current'), 'page', 'the AI labs nav entry is current');
+  const D = await p.evaluate(() => { const d = window.MOLASTRIA_AILABS; return { n: d.labs.length, na: d.labs.filter((l) => l.region === 'na').length, refs: d.refs.length, robot: d.labs.filter((l) => l.ways.includes('robot')).length, disp: d.labs.filter((l) => l.out.some((o) => o[0] === 'disp')).length }; });
+  assert.equal(await p.locator('#al-map-box .al-dot').count(), D.n, 'every laboratory has a dot');
+  assert.equal(await p.locator('.al-lab:not([hidden])').count(), 18, 'six per region to start with');
+  // Zooming in shows one labelled link per laboratory; a label opens its card even when the card was folded away.
+  await p.click('#al-map-box .al-pin[data-r=na]');
+  assert.equal(await p.getAttribute('#al-zoom [data-r=na]', 'aria-pressed'), 'true');
+  assert.equal(await p.locator('#al-map-box a.al-pin').count(), D.na);
+  await p.click('#al-map-box a[href="#l-lila"]');
+  await p.waitForSelector('#l-lila.is-target');
+  assert.equal(await p.locator('#l-lila details').evaluate((d) => d.open), true);
+  // Filters, search and clearing them.
+  await p.selectOption('#al-way', 'robot');
+  assert.equal(await p.locator('.al-lab:not([hidden])').count(), D.robot);
+  await p.selectOption('#al-way', ''); await p.selectOption('#al-evi', 'disp');
+  assert.equal(await p.locator('.al-lab:not([hidden])').count(), D.disp);
+  await p.click('#al-clear');
+  await p.fill('#al-q', '利物浦 光催化');
+  assert.equal(await p.isVisible('#l-liverpool'), true);
+  assert.equal(await p.isVisible('#l-ustc'), false);
+  await p.fill('#al-q', 'zzzz');
+  assert.match(await text(p, '#al-count'), /没有符合条件/);
+  await p.click('#al-clear');
+  const alab = await text(p, '#l-lbl');
+  for (const x of ['36', '57', '41', '58']) assert.ok(alab.includes(x), `the A-Lab card shows both the corrected and the original count: ${x}`);
+  // Demos: the readouts follow the sliders and agree with the model.
+  const set = (id, v) => p.locator(id).evaluate((e, x) => { e.value = x; e.dispatchEvent(new Event('input', { bubbles: true })); }, String(v));
+  await set('#al-w-n', 57); await set('#al-w-k', 36);
+  assert.match(await text(p, '#al-wilson-r'), /63%[\s\S]*50% – 74%/);
+  const before = await text(p, '#al-hull-r .fs-big');
+  await set('#al-h-mae', 80);
+  assert.ok(parseInt(await text(p, '#al-hull-r .fs-big'), 10) < parseInt(before, 10), 'a worse model gives a worse list');
+  await set('#al-l-robot', 24); await set('#al-l-af', 1);
+  assert.match(await text(p, '#al-loop-r'), /永远不回本/);
+  await p.click('.al-reflist summary');
+  assert.equal(await p.locator('.fs-ref').count(), D.refs);
+  assert.equal(await p.locator('main img').count(), 0, 'no logos on the page');
+  await finish(p);
+  const e = await open({ viewport: { width: 390, height: 844 } });
+  await go(e, '/ai-labs/index.html?lang=en');
+  await e.waitForFunction(() => !document.documentElement.dataset.i18n);
+  await e.click('#al-zoom [data-r=na]');
+  assert.equal(await e.locator('.al-names a').count(), D.na, 'on a phone the crowded region lists its names under the map');
+  assert.ok(await e.evaluate(() => document.documentElement.scrollWidth <= document.documentElement.clientWidth), 'no sideways scrolling on a phone');
+  const han = await e.evaluate(() => { document.querySelectorAll('main details').forEach((d) => { d.open = true; }); const out = [], w = document.createTreeWalker(document.querySelector('main'), NodeFilter.SHOW_TEXT); for (let n = w.nextNode(); n; n = w.nextNode()) if (/[㐀-鿿]/.test(n.nodeValue) && !n.parentElement.closest('script,style')) out.push(n.nodeValue.trim()); return out; });
+  assert.deepEqual(han, [], 'no Chinese left on the English page');
+  await finish(e);
+});
+
 check('News explainers: nav entry, item list and filter, every story and brief, all demos, key numbers, English', async () => {
   const p = await open();
   await go(p, '/news/index.html');
@@ -8660,7 +8713,7 @@ check('home glass switches: loaded only near view, silent until pressed, one pla
   await finish(p);
 });
 check('phone width: no sideways scrolling', async () => {
-  for (const path of ['/index.html', '/manual/index.html', '/journals/index.html', '/scimodels/index.html', '/videos/index.html', '/fundamental-science/index.html', '/fundamental-science/math/index.html', '/quantum/biology/index.html', '/quantum/algorithms/index.html', '/quantum/computing/index.html', '/nmr/index.html', '/news/index.html', '/toronto/index.html', '/industry/index.html', '/spectra/index.html', '/ai-math/index.html', '/nequip/index.html', '/reaction/index.html', '/macro/index.html', '/optics/index.html', '/quasiparticles/index.html', '/quasiparticles/phonons/index.html', '/group-theory/index.html', '/md/index.html', '/tensor/index.html', '/photochem/index.html', '/em/index.html', '/chem-ml/index.html', '/world-models/index.html', '/protein-design/index.html', '/catalysts/index.html', '/dft/index.html', '/dft/history/index.html', '/pro/index.html', '/pro/account.html', '/hub/index.html', '/particles/index.html', '/radar/index.html', '/research-atlas/index.html', '/qchem/index.html', '/digest/index.html', '/meta/index.html', '/models/index.html', '/download/index.html', '/about/index.html', '/api/index.html', '/review/index.html', '/learn/index.html', '/open-models/index.html', '/open-models/deepmind/index.html', '/programming/index.html', '/chat/index.html']) {
+  for (const path of ['/index.html', '/manual/index.html', '/journals/index.html', '/scimodels/index.html', '/videos/index.html', '/fundamental-science/index.html', '/fundamental-science/math/index.html', '/quantum/biology/index.html', '/quantum/algorithms/index.html', '/quantum/computing/index.html', '/nmr/index.html', '/news/index.html', '/toronto/index.html', '/industry/index.html', '/spectra/index.html', '/ai-math/index.html', '/nequip/index.html', '/reaction/index.html', '/macro/index.html', '/optics/index.html', '/quasiparticles/index.html', '/quasiparticles/phonons/index.html', '/group-theory/index.html', '/md/index.html', '/tensor/index.html', '/photochem/index.html', '/em/index.html', '/ai-labs/index.html', '/chem-ml/index.html', '/world-models/index.html', '/protein-design/index.html', '/catalysts/index.html', '/dft/index.html', '/dft/history/index.html', '/pro/index.html', '/pro/account.html', '/hub/index.html', '/particles/index.html', '/radar/index.html', '/research-atlas/index.html', '/qchem/index.html', '/digest/index.html', '/meta/index.html', '/models/index.html', '/download/index.html', '/about/index.html', '/api/index.html', '/review/index.html', '/learn/index.html', '/open-models/index.html', '/open-models/deepmind/index.html', '/programming/index.html', '/chat/index.html']) {
     const p = await open({ viewport: { width: 390, height: 844 } });
     await go(p, path);
     assert.ok(await p.evaluate(() => document.documentElement.scrollWidth <= innerWidth), `sideways scroll on ${path}`);
@@ -11877,7 +11930,7 @@ check('network in English: the table of databases, the example words and the pag
   await p.click('#presetChips [data-q="transition state"]');
   assert.equal(await p.inputValue('#netQ'), 'transition state');
   assert.doesNotMatch(await text(p, '#graphTitle'), HAN);
-  for (const path of ['toronto', 'industry', 'vision', 'pet']) { await go(p, `/${path}/index.html?lang=en`); assert.doesNotMatch(await p.title(), HAN, path); }
+  for (const path of ['toronto', 'ai-labs', 'industry', 'vision', 'pet']) { await go(p, `/${path}/index.html?lang=en`); assert.doesNotMatch(await p.title(), HAN, path); }
   await p.setViewportSize({ width: 320, height: 600 });
   await go(p, '/physics-realms/index.html?lang=en');
   assert.ok(await p.evaluate(() => document.documentElement.scrollWidth <= innerWidth), 'the physics map fits 320 px in English');

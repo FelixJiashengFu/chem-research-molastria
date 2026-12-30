@@ -5,11 +5,13 @@
  "点按任意处进入": [
   "index.html"
  ],
- "12 月新增 14 项": [
+ "12 月新增 15 项": [
   "index.html"
  ],
- "新闻：FeMoco 新纪录等 23 条": [
-  "index.html"
+ "世界 AI 材料实验室": [
+  "index.html",
+  "shared-nav.js",
+  "tools/build-seo.ts"
  ],
  "找数据，读方法。": [
   "index.html"
@@ -9094,6 +9096,9 @@
   "shared-nav.js"
  ],
  "加速联盟、八个自驱实验室和 Matter Lab 等组织，附怎样参与": [
+  "shared-nav.js"
+ ],
+ "43 家实验室做成了什么，哪些只算出来，附地图和证据等级": [
   "shared-nav.js"
  ],
  "28 个预印本来源的新论文": [
@@ -20487,6 +20492,12 @@
   "tools/build-seo.ts"
  ],
  "多伦多大学 · AI 化学与材料": [
+  "tools/build-seo.ts"
+ ],
+ "世界 AI 材料实验室 · AI Materials Labs of the World": [
+  "tools/build-seo.ts"
+ ],
+ "世界各地用 AI 找材料、做材料的 43 家实验室：做成了什么、只算出了什么、哪些有更正或争议，每条成果带出处和证据等级，附点阵世界地图、时间线和三个可以自己算的演示。": [
   "tools/build-seo.ts"
  ],
  "AI 化学与材料企业图谱 · AI Chemistry & Materials Companies": [

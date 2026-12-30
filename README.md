@@ -202,7 +202,7 @@ MolAstria is the AI & Scientific Computing project of Morning Glory, a Toronto-b
 </table>
 
 <details>
-<summary><b>发现组的全部 11 个栏目 · All 11 sections in Discover</b></summary>
+<summary><b>发现组的全部 12 个栏目 · All 12 sections in Discover</b></summary>
 
 | 栏目 · Section | 内容 · What's there |
 | --- | --- |
@@ -212,6 +212,7 @@ MolAstria is the AI & Scientific Computing project of Morning Glory, a Toronto-b
 | [**网状查询**<br>Network](https://molastria.com/hub/network.html) | 输入一个词，它就是网的中心：周围是关系最紧的软件、方法与概念，再外一圈是它们的近邻、相关条目和来源，点任何节点换中心。节点和连线由全部条目、讲解手册与中英术语表现算（`hub/net-engine.js`），认得同义词、前缀和拼写错误。<br>Type a term and it becomes the centre of the network, surrounded by the most closely related software, methods and concepts, then their neighbours, matching entries and sources; click any node to recentre. Nodes and links are computed from every entry, the handbook and the Chinese–English term table, with synonyms, prefixes and misspellings understood. |
 | [**研究图谱**<br>Research Atlas](https://molastria.com/research-atlas/) | 中国、美国和加拿大共 33 所大学的数学、物理、化学合作网络，量子化学 / 计算化学课题组地图，Top 20 学者档案，中美细分方向对比和北美计算化学产业报告，数据来自 OpenAlex；`app/` 由 `tools/vendor-atlas.mjs` 从独立项目复制，上游有新提交时自动同步。<br>Collaboration networks of mathematics, physics and chemistry faculty at 33 universities in China, the US and Canada, a map of quantum and computational chemistry groups, Top 20 profiles, China–US comparisons and a North American industry report, all from OpenAlex; `app/` is copied from a separate project by `tools/vendor-atlas.mjs` and re-synced whenever upstream changes. |
 | [**多伦多大学 · AI 化学**<br>U of T · AI Chemistry](https://molastria.com/toronto/) | 多伦多大学做 AI 化学与材料的 12 个组织和研究组（加速联盟和它的八个自驱实验室等），合作伙伴、手排的关系图、13 篇在 OpenAlex 核对过的论文和学生参与的入口；每条事实都附出处网址。<br>Twelve University of Toronto organisations and groups in AI for chemistry and materials (the Acceleration Consortium and its eight self-driving labs, among others), with partners, a hand-laid relationship map, 13 papers checked against OpenAlex and ways for students to take part; every fact carries its source URL. |
+| [**世界 AI 材料实验室**<br>AI Materials Labs](https://molastria.com/ai-labs/) | 13 个国家和地区的 43 家实验室放在一张地图上：谁真的做出来了，谁只是算出来，哪些后来更正过。每条成果标证据等级和出处，附六个该问的问题、时间线和三个可以自己算的演示；70 篇文献逐条核对过题目、作者和年份。<br>43 laboratories in 13 countries and regions on one map: who really made it, who only computed it, and what was corrected later. Every result has an evidence label and a source, with six questions to ask, a timeline and three demos to try; titles, authors and years of all 70 references were checked. |
 | [**预印本雷达**<br>Preprint Radar](https://molastria.com/radar/) | 同时检索 arXiv、ChemRxiv、bioRxiv、SocArXiv、Knowledge Commons 等 28 个预印本平台与开放仓库（理工、医学、社科到人文），按兴趣主题定时推荐、一键导出 PDF；是独立项目 [PreprintRadar](https://github.com/FelixJiashengFu/PreprintRadar) 的网页版，跟随本站的深浅色和中英文。<br>Search 28 preprint servers and open repositories, from the sciences to the humanities, with scheduled recommendations and PDF export: the web build of the separate [PreprintRadar](https://github.com/FelixJiashengFu/PreprintRadar) project, following this site's theme and language. |
 | [**每周精选**<br>Weekly Picks](https://molastria.com/digest/) | 每周一从 ChemRxiv、arXiv 化学物理和 JCTC / JCP / PCCP / JPCL 的新论文里，由 AI 像编辑一样挑出约十篇、每篇一句解读；本周概览和前五篇对所有人公开（也显示在首页），完整一期和邮件推送给 Pro 支持者。<br>Every Monday about ten new computational chemistry papers from ChemRxiv, arXiv chemical physics and JCTC / JCP / PCCP / JPCL, each with a one-line comment; the overview and first five are public (also on the home page), the full issue and the email go to Pro supporters. |
 | [**化学与材料新闻**<br>Chemistry News](https://molastria.com/news/) | 最新的化学和材料研究做成图解：一句话、白话讲、一步步、关键数字（每个数字标出处：论文原文、由论文常数算出或新闻稿）、为什么重要、还没做到的，再配能动手调的演示；另有“快讯与书目”。文献按 DOI 在 Crossref 或 OpenAlex 核对。<br>Recent chemistry and materials research as illustrated explainers: one line, a plain account, step by step, key numbers (each marked as from the paper, computed from its constants, or from a press release), why it matters and what is not yet done, with hands-on demos, plus a "Briefs and reading" column; references checked by DOI against Crossref or OpenAlex. |
@@ -650,6 +651,7 @@ public/                     发布目录 · published site
   hub/                       论文与社区、网状查询 · papers & community, network
   research-atlas/            研究图谱（app/ 由 tools/vendor-atlas.mjs 复制）· China–US research atlas
   toronto/, industry/        多伦多大学 · AI 化学，AI 化学企业图谱 · U of T AI chemistry, company map
+  ai-labs/                   世界 AI 材料实验室 · AI materials labs of the world
   radar/                     预印本雷达（app/ 由 tools/vendor-radar.ts 复制）· PreprintRadar
   digest/                    每周精选 · Weekly Picks
   news/                      化学与材料新闻 · Chemistry News

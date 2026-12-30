@@ -61,7 +61,7 @@ test('every kind of anchor used in the index is one the page’s script or marku
   const known = {
     'c-': /\^#c-|startsWith\('c-'\)/, 's-': /startsWith\('s-'\)/, 'a-': /startsWith\('a-'\)|\^#\(\[ta\]\)/, 'm-': /startsWith\('m-'\)|\^#m-/,
     't-': /\^#\(\[ta\]\)|id="t-\$\{/, 'n-': /id="n-\$\{|startsWith\('n-'\)/, 'b-': /id="b-\$\{/, 'j-': /startsWith\('j-'\)/, 'lang-': /\(code\|lang\)/, 'play-': /play-/,
-    'v-': /\^#v-/, 'co-': /\^#co-/, 'o-': /\^#o-/, 'p-': /\^p-/,
+    'v-': /\^#v-/, 'co-': /\^#co-/, 'o-': /\^#o-/, 'p-': /\^p-/, 'l-': /\^#\(\(\?:l\|al-d\)-/,
   };
   const guides = new Set(load('atlas/guides-zh.js').CHEMDB_CONTENT.guides.map((g) => g.id));
   const nav = read('shared-nav.js'), seen = new Set();
@@ -95,6 +95,7 @@ const ASK = {
     ['SCF 不收敛怎么办', 'code/index.html#p-output', 2], ['优化不收敛', 'code/index.html#p-output', 2], ['过渡态搜索', 'workbench/index.html#path', 2], ['溶剂化', 'em/index.html#c-solvation', 3], ['Hartree-Fock 是什么', 'chemistry/computational/index.html#c-hf', 1],
     ['诺贝尔奖', 'news/index.html#n-nobel-handedness', 1], ['手性', 'chirality/index.html', 1], ['分子动力学', 'md/index.html', 1], ['从头开始学', 'start/index.html', 1], ['教程', 'start/index.html', 1], ['室温超导', 'news/index.html#n-lasch-superconductor', 1],
     ['DFT', 'dft/index.html', 1], ['MD', 'md/index.html', 1], ['机器学习', 'chem-ml/index.html', 1], ['怎么学习机器学习', 'chem-ml/index.html', 1], ['力场', 'md/index.html#c-forcefields', 1], ['LLM', 'scimodels/index.html', 1], ['耦合簇', 'chemistry/computational/index.html#c-correlation', 1], ['JACS', 'journals/index.html#j-jacs', 1], ['ensemble', 'code/index.html#ensemble', 2],
+    ['A-Lab', 'ai-labs/index.html#l-lbl', 1], ['机器化学家', 'ai-labs/index.html#l-ustc', 2], ['AI 材料实验室', 'ai-labs/index.html', 1],
   ],
   en: [
     ['chirality', 'chirality/index.html', 1], ['molecular dynamics', 'md/index.html', 1], ['how to read ir', 'spectra/index.html#m-ir', 2], ['Nobel prize', 'news/index.html#n-nobel-handedness', 1], ['tutorial', 'start/index.html', 1],
@@ -103,7 +104,7 @@ const ASK = {
     ['geometry optimization', 'models/index.html#charged', 3], ["what's new", 'index.html?updates=1', 1], ['where do I start', 'start/index.html', 1], ['coupling constant', 'nmr/index.html#s-basics', 1], ['peak assignment', 'spectra/index.html#t-ir-groups', 1],
     ['convert smiles to xyz', 'workbench/index.html#build', 2], ['protein folding', 'chemistry/biochem/index.html#c-folding', 1], ['learn DFT', 'dft/index.html', 1], ['Boltzmann', 'chemistry/physical/index.html#demo-rotational', 3],
     ['DFT', 'dft/index.html', 1], ['DFT tutorial', 'dft/index.html', 1], ['exciton', 'quasiparticles/index.html#c-excitons', 1], ['catalysts', 'catalysts/index.html', 1], ['exchange-correlation functional', 'dft/index.html#c-ladder', 1], ['conformer', 'code/index.html#ensemble', 1], ['ORCA', 'code/index.html#p-input', 1],
-    ['transition states', 'reaction/index.html#c-tst', 1], ['phonons', 'quasiparticles/index.html#c-phonons', 1], ['basis sets', 'dft/index.html#c-basis', 1],
+    ['transition states', 'reaction/index.html#c-tst', 1], ['phonons', 'quasiparticles/index.html#c-phonons', 1], ['basis sets', 'dft/index.html#c-basis', 1], ['Chemputer', 'ai-labs/index.html#l-glasgow', 1], ['AI materials labs', 'ai-labs/index.html', 1],
   ],
 };
 for (const lang of ['zh', 'en']) {

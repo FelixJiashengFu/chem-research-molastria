@@ -7,6 +7,13 @@
 window.MOLASTRIA_UPDATES = {
   items: [
     {
+      id: 'ai-labs', date: '2026-12-30', path: 'ai-labs/index.html', group: 'find', icon: 'world',
+      zh: '世界 AI 材料实验室', en: 'AI Materials Labs of the World',
+      note: ['43 家实验室放在一张地图上：谁真的做出来了，谁只是算出来，哪些后来更正过', '43 laboratories on one map: who really made it, who only computed it, and what was corrected later'],
+      more: ['从伯克利的 A-Lab、利物浦会走路的机器人、中国科大的机器化学家，到 DeepMind、微软和几家刚融到钱的公司。每条成果标明证据等级和出处，批评和更正写在同一张卡片里。另有六个读新闻时该问的问题、一条时间线，和三个可以自己拨的演示：成功率的误差条有多宽，“预测稳定”有几成可信，机器人什么时候回本。70 篇文献逐条核对过题目、作者和年份。',
+        'From Berkeley’s A-Lab, Liverpool’s walking robot and USTC’s AI-Chemist to DeepMind, Microsoft and a few newly funded companies. Every result carries its source and a label for how strong the evidence is, with critiques and corrections on the same card. There are also six questions to ask of any headline, a timeline and three demos to try: how wide the error bar on a success rate is, how far to trust “predicted stable”, and when a robot pays off. Titles, authors and years of all 70 references were checked.'],
+    },
+    {
       id: 'news-2026-12-29', date: '2026-12-29', path: 'news/index.html', group: 'find', icon: 'crystal',
       zh: '新闻：FeMoco 新纪录等 23 条', en: 'News: FeMoco and 22 more',
       note: ['十二月的五篇新图解、十个演示和十八条快讯，每个数字标出处，写明还没做到的', 'Five new illustrated stories from December with ten demos, and eighteen briefs, every number with its source, limits included'],

@@ -53,6 +53,7 @@
       ['network', 'hub/network.html', '网状查询', 'Network', '资源、方法和概念之间的关系网', 'How resources, methods and concepts connect', 0],
       ['research', 'research-atlas/index.html', '研究图谱', 'Research Atlas', '中美大学的数理化研究网络与产业地图', 'Maths, physics and chemistry research networks of US and Chinese universities', 0],
       ['toronto', 'toronto/index.html', '多伦多大学 · AI 化学', 'U of T · AI Chemistry', '加速联盟、八个自驱实验室和 Matter Lab 等组织，附怎样参与', 'The Acceleration Consortium, eight self-driving labs, Matter Lab and more, with ways to take part', 0],
+      ['ailabs', 'ai-labs/index.html', '世界 AI 材料实验室', 'AI Materials Labs', '43 家实验室做成了什么，哪些只算出来，附地图和证据等级', 'What 43 labs have made, what is only computed, with a map and evidence labels', 1],
       ['radar', 'radar/index.html', '预印本雷达', 'Preprint Radar', '28 个预印本来源的新论文', 'New papers from 28 preprint servers', 0],
       ['digest', 'digest/index.html', '每周精选', 'Weekly Picks', '每周值得读的计算化学论文和点评', 'Computational chemistry papers worth reading each week, with notes', 0],
       ['news', 'news/index.html', '化学与材料新闻', 'Chemistry News', '最近的重要论文，用图解和演示讲明白', 'Important recent papers, explained with figures and demos', 1],
@@ -159,7 +160,7 @@
   const readAccount = () => { try { return localStorage.getItem('molastria-session') ? JSON.parse(localStorage.getItem('molastria-account') || 'null') : null; } catch { return null; } };
 
   // Sync with updates/updates-core.js.
-  const UPDATES_LATEST = '2026-12-29', UKEY = 'molastria-updates';
+  const UPDATES_LATEST = '2026-12-30', UKEY = 'molastria-updates';
   const readUp = () => { try { const v = JSON.parse(localStorage.getItem(UKEY) || 'null'); return v && typeof v === 'object' && !Array.isArray(v) ? v : null; } catch { return null; } };
   const firstVisit = (() => {
     if (document.documentElement.dataset.entrance === 'full') return true;
