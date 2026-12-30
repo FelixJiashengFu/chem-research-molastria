@@ -453,6 +453,322 @@ test('vendor-qchem.ts restores module semantics and is idempotent without editin
   }
 });
 
+test('qchem/app/index.html: fitCanvas guards dimension/style writes, handles DPR changes, and caches parent width via ResizeObserver', () => {
+  const html = readPub('qchem/app/index.html');
+  const code = extractBlock(
+    html,
+    'let _parentWidthCache = new WeakMap();',
+    '  if (typeof ctx.setLineDash === \'function\') ctx.setLineDash([]);\n  return ctx;\n}',
+  );
+
+  // Part A: With ResizeObserver present
+  {
+    let roCallback = null;
+    const observed = [];
+    let clientWidthReads = 0;
+    let curParentW = 480;
+    const parent = {
+      get clientWidth() { clientWidthReads++; return curParentW; },
+    };
+    const writes = { width: 0, height: 0, styleWidth: 0, styleMaxWidth: 0, styleHeight: 0 };
+    let _w = 0, _h = 0, _sw = '', _smw = '', _sh = '';
+    const transformCalls = [];
+    const lineDashCalls = [];
+    const ctx = {
+      globalAlpha: 0.3,
+      setTransform(...a) { transformCalls.push(a); },
+      setLineDash(d) { lineDashCalls.push(d); },
+    };
+    const cv = {
+      parentElement: parent,
+      style: {
+        get width() { return _sw; },
+        set width(v) { writes.styleWidth++; _sw = v; },
+        get maxWidth() { return _smw; },
+        set maxWidth(v) { writes.styleMaxWidth++; _smw = v; },
+        get height() { return _sh; },
+        set height(v) { writes.styleHeight++; _sh = v; },
+      },
+      get width() { return _w; },
+      set width(v) { writes.width++; _w = v; },
+      get height() { return _h; },
+      set height(v) { writes.height++; _h = v; },
+      getContext: () => ctx,
+    };
+
+    const sandbox = {
+      window: { devicePixelRatio: 1 },
+      ResizeObserver: class {
+        constructor(cb) { roCallback = cb; }
+        observe(el) { observed.push(el); }
+      },
+      WeakMap,
+      WeakSet,
+      Math,
+    };
+    vm.runInNewContext(code + '\nthis._fitCanvas = fitCanvas; this._canvasParentWidth = canvasParentWidth; this._clearParentWidthCache = clearParentWidthCache;', sandbox);
+
+    // First call: populates cache, observes parent, writes styles & dimensions once
+    const w1 = sandbox._canvasParentWidth(cv);
+    assert.equal(w1, 480);
+    assert.equal(clientWidthReads, 1);
+    assert.deepEqual(observed, [parent]);
+    sandbox._fitCanvas(cv, w1, 300);
+    assert.equal(clientWidthReads, 1, 'fitCanvas reuses cached parent width');
+    assert.deepEqual(writes, { width: 1, height: 1, styleWidth: 1, styleMaxWidth: 1, styleHeight: 1 });
+    assert.equal(_w, 480);
+    assert.equal(_h, 300);
+    assert.equal(ctx.globalAlpha, 1);
+    assert.deepEqual(Array.from(lineDashCalls.at(-1)), []);
+
+    // Steady-state calls: 0 writes, 0 clientWidth reads, still resets transform/globalAlpha/lineDash
+    ctx.globalAlpha = 0.5;
+    for (let i = 0; i < 10; i++) {
+      const w = sandbox._canvasParentWidth(cv);
+      sandbox._fitCanvas(cv, w, 300);
+    }
+    assert.equal(clientWidthReads, 1, 'steady-state calls perform 0 clientWidth reads');
+    assert.deepEqual(writes, { width: 1, height: 1, styleWidth: 1, styleMaxWidth: 1, styleHeight: 1 }, 'steady-state calls perform 0 dimension/style writes');
+    assert.equal(transformCalls.length, 11);
+    assert.equal(ctx.globalAlpha, 1);
+
+    // DPR change (1x -> 2x): resizes backing store cleanly without rewriting styles
+    sandbox.window.devicePixelRatio = 2;
+    sandbox._fitCanvas(cv, 480, 300);
+    assert.equal(_w, 960);
+    assert.equal(_h, 600);
+    assert.equal(writes.width, 2);
+    assert.equal(writes.height, 2);
+    assert.equal(writes.styleMaxWidth, 1);
+    assert.deepEqual(transformCalls.at(-1), [2, 0, 0, 2, 0, 0]);
+
+    // ResizeObserver updates cached width
+    curParentW = 360;
+    roCallback([{ target: parent }]);
+    assert.equal(sandbox._canvasParentWidth(cv), 360);
+    sandbox._fitCanvas(cv, 360, 300);
+    assert.equal(_w, 720);
+    assert.equal(_smw, '360px');
+
+    // clearParentWidthCache() forces lazy re-read
+    const readsBeforeClear = clientWidthReads;
+    curParentW = 420;
+    sandbox._clearParentWidthCache();
+    assert.equal(sandbox._canvasParentWidth(cv), 420);
+    assert.equal(clientWidthReads, readsBeforeClear + 1);
+    assert.equal(observed.length, 1, 'parent is not double-observed after cache clear');
+
+    // Hidden tab (clientWidth === 0) clamps to 60 and does not cache 0
+    curParentW = 0;
+    sandbox._clearParentWidthCache();
+    assert.equal(sandbox._canvasParentWidth(cv), 0);
+    sandbox._fitCanvas(cv, 0, 0);
+    assert.equal(_smw, '60px');
+    assert.equal(_w, 120);
+  }
+
+  // Part B: Fallback without ResizeObserver reads clientWidth directly
+  {
+    let reads = 0;
+    const cv = { parentElement: { get clientWidth() { reads++; return 320; } } };
+    const sandbox = { window: { devicePixelRatio: 1 }, WeakMap, WeakSet, Math };
+    vm.runInNewContext(code + '\nthis._canvasParentWidth = canvasParentWidth;', sandbox);
+    assert.equal(sandbox._canvasParentWidth(cv), 320);
+    assert.equal(sandbox._canvasParentWidth(cv), 320);
+    assert.equal(reads, 2, 'without ResizeObserver, falls back to direct clientWidth reads');
+  }
+});
+
+test('qchem/app/index.html: modeFrame pauses when document.hidden or offscreen and resumes smoothly without jumping phase', () => {
+  const html = readPub('qchem/app/index.html');
+  const code = extractBlock(
+    html,
+    'let modeRAF = null, modeR = null, modePhase = 0, modeLastT = null, modeInView = true;',
+    '  drawMode(Math.sin(modePhase));\n  modeRAF = requestAnimationFrame(modeFrame);\n}',
+  );
+
+  const raf = createRafHarness();
+  const docListeners = new Map();
+  let ioCallback = null;
+  const drawn = [];
+  let userPaused = false;
+  const viewEs = createEmitter();
+  viewEs.classList.add('on');
+  const modeCv = createEmitter();
+
+  const doc = {
+    hidden: false,
+    documentElement: { lang: 'en', dataset: {} },
+    querySelector: () => null,
+    addEventListener(type, fn) {
+      if (!docListeners.has(type)) docListeners.set(type, []);
+      docListeners.get(type).push(fn);
+    },
+    dispatch(type) {
+      for (const fn of docListeners.get(type) || []) fn({});
+    },
+  };
+
+  const sandbox = {
+    window: {
+      MolAstriaWidgets: {
+        motionControl: () => ({ isPaused: () => userPaused }),
+      },
+      addEventListener() {},
+    },
+    document: doc,
+    IntersectionObserver: class {
+      constructor(cb) { ioCallback = cb; }
+      observe() {}
+    },
+    $: (id) => ({ 'view-es': viewEs, modeCv }[id] || null),
+    S: { res: { freq: { modes: [{}] } } },
+    drawMode: (s) => drawn.push(s),
+    requestAnimationFrame: raf.requestAnimationFrame,
+    cancelAnimationFrame: raf.cancelAnimationFrame,
+    Math,
+  };
+  vm.runInNewContext(code + '\nthis._start = startModeAnim; this._stop = stopModeAnim; this._phase = () => modePhase;', sandbox);
+
+  // Start and run two frames at t=1000 and t=1050
+  sandbox._start();
+  assert.equal(raf.pending(), 1);
+  raf.flush(1000);
+  raf.flush(1050);
+  const phaseBeforeHide = sandbox._phase();
+  assert.ok(phaseBeforeHide > 0);
+  assert.equal(drawn.length, 2);
+
+  // Hide document -> pauses and cancels pending rAF
+  doc.hidden = true;
+  doc.dispatch('visibilitychange');
+  assert.equal(raf.pending(), 0, 'visibilitychange hidden cancels modeRAF');
+
+  // Resume 10 seconds later -> modeLastT was reset so phase does NOT jump on first resumed frame
+  doc.hidden = false;
+  doc.dispatch('visibilitychange');
+  assert.equal(raf.pending(), 1, 'visibilitychange visible resumes modeRAF');
+  raf.flush(11050);
+  assert.equal(sandbox._phase(), phaseBeforeHide, 'phase must not jump across hidden interval');
+
+  // Leave viewport via IntersectionObserver -> pauses
+  ioCallback([{ isIntersecting: false, intersectionRatio: 0 }]);
+  assert.equal(raf.pending(), 0, 'leaving viewport cancels modeRAF');
+
+  // Re-enter viewport while user paused -> modeMotion.isPaused() stays authoritative
+  userPaused = true;
+  ioCallback([{ isIntersecting: true, intersectionRatio: 1 }]);
+  assert.equal(raf.pending(), 0, 're-entering viewport while user-paused must not start modeRAF');
+
+  // Unpause user and re-enter -> resumes
+  userPaused = false;
+  ioCallback([{ isIntersecting: true, intersectionRatio: 1 }]);
+  assert.equal(raf.pending(), 1, 're-entering viewport when not paused resumes modeRAF');
+});
+
+test('qchem/app/index.html: cached getMolGeom, getModeDmax, getSiBonds match uncached values and redrawPlane reuses offscreen buffers', () => {
+  const html = readPub('qchem/app/index.html');
+
+  // 1. getMolGeom & getModeDmax parity
+  const geomCode = extractBlock(html, 'const _molGeomCache = new WeakMap();', '  _molGeomCache.set(atoms, g);\n  return g;\n}');
+  const dmaxCode = extractBlock(html, 'const _modeDmaxCache = new WeakMap();', '  _modeDmaxCache.set(md, dmax);\n  return dmax;\n}');
+  const siCode = extractBlock(html, 'const _siBondCache = new WeakMap();', '  _siBondCache.set(atoms, bonds);\n  return bonds;\n}');
+
+  const sandbox = {
+    WeakMap,
+    Math,
+    ELEM: { O: ['#f00', 0.66], H: ['#fff', 0.31], C: ['#888', 0.76] },
+    sub: (a, b) => [a[0] - b[0], a[1] - b[1], a[2] - b[2]],
+    centroid: (P) => { const c = [0, 0, 0]; for (const p of P) for (let d = 0; d < 3; d++) c[d] += p[d] / P.length; return c; },
+  };
+  vm.runInNewContext(geomCode + '\n' + dmaxCode + '\n' + siCode + '\nthis._getMolGeom = getMolGeom; this._getModeDmax = getModeDmax; this._getSiBonds = getSiBonds;', sandbox);
+
+  const h2o = [
+    { sym: 'O', r: [0, 0, 0] },
+    { sym: 'H', r: [0.757, 0.586, 0] },
+    { sym: 'H', r: [-0.757, 0.586, 0] },
+  ];
+  const g1 = sandbox._getMolGeom(h2o);
+  const g2 = sandbox._getMolGeom(h2o);
+  assert.strictEqual(g1, g2, 'getMolGeom returns cached object for same atoms array');
+  assert.deepEqual(Array.from(g1.bonds, b => Array.from(b)), [[1, 0], [2, 0]]);
+  assert.ok(Math.abs(g1.center[0]) < 1e-12);
+  assert.ok(Math.abs(g1.center[1] - (0.586 * 2) / 3) < 1e-12);
+
+  const md = { disp: [0, 0.1, 0, 0.3, 0.4, 0, -0.3, 0.4, 0] };
+  assert.ok(Math.abs(sandbox._getModeDmax(md, 3) - 0.5) < 1e-12);
+  assert.ok(Math.abs(sandbox._getModeDmax(md, 3) - 0.5) < 1e-12);
+
+  const siCluster = [
+    { sym: 'Si', r: [0, 0, 0] },
+    { sym: 'Si', r: [2.35, 0, 0] },
+    { sym: 'H', r: [-1.48, 0, 0] },
+    { sym: 'H', r: [-1.48, 0.8, 0] }, // H-H pair must be skipped
+  ];
+  const sb1 = sandbox._getSiBonds(siCluster);
+  const sb2 = sandbox._getSiBonds(siCluster);
+  assert.strictEqual(sb1, sb2, 'getSiBonds returns cached array for same cluster');
+  assert.deepEqual(Array.from(sb1, b => Array.from(b)), [[0, 1], [0, 2], [0, 3]]);
+
+  // 2. redrawPlane reuses offscreen canvas & ImageData (only resizes on N change) and reuses 300x10 colorbar ImageData
+  const planeCode = extractBlock(
+    html,
+    'let _planeOff = null, _planeOctx = null, _planeImg = null, _planeImgN = 0, _cbarImg = null;',
+    '  const ci = _cbarImg;',
+  );
+  let offCanvasCreates = 0;
+  let planeImgCreates = 0;
+  let cbarImgCreates = 0;
+  const mainCtx = createFakeCtx();
+  const cbarCtx = createFakeCtx();
+  cbarCtx.createImageData = (w, h) => { cbarImgCreates++; return { width: w, height: h, data: new Uint8ClampedArray(w * h * 4) }; };
+  const plotCv = { parentElement: { clientWidth: 400 } };
+  const cbarCv = { getContext: () => cbarCtx };
+  const makePl = (N) => ({
+    data: new Float64Array(N * N),
+    req: { nx: N, ny: N, kind: 'mo' },
+    g: { origin: [0, 0, 0], u: [1, 0, 0], v: [0, 1, 0], n: [0, 0, 1], halfW: 3, halfH: 3 },
+  });
+  const planeSandbox = {
+    S: { res: { atoms: h2o, restricted: true, spins: [{ eps: [0], occ: [2], comp: [[]] }] }, sel: { spin: 0, index: 0 }, pl: makePl(16) },
+    $: (id) => ({ plot: plotCv, cbar: cbarCv, contours: { checked: false }, cbMin: {}, cbMax: {}, plotTitle: {} }[id] || {}),
+    canvasParentWidth: () => 400,
+    fitCanvas: () => mainCtx,
+    scaleFor: () => ({ lut: new Uint8ClampedArray(256 * 3), map: () => 0.5, min: '0', max: '1', unit: '', levels: [] }),
+    contourPath() {},
+    sub: (a, b) => [a[0] - b[0], a[1] - b[1], a[2] - b[2]],
+    dot3: (a, b) => a[0] * b[0] + a[1] * b[1] + a[2] * b[2],
+    ELEM: { O: ['#f00', 0.66], H: ['#fff', 0.31] },
+    document: {
+      createElement(tag) {
+        if (tag === 'canvas') {
+          offCanvasCreates++;
+          const octx = createFakeCtx();
+          octx.createImageData = (w, h) => { planeImgCreates++; return { width: w, height: h, data: new Uint8ClampedArray(w * h * 4) }; };
+          return { width: 0, height: 0, getContext: () => octx };
+        }
+        return {};
+      },
+    },
+    Math,
+  };
+  vm.runInNewContext(planeCode + '\n  cctx.putImageData(ci, 0, 0);\n}\nthis._redrawPlane = redrawPlane;', planeSandbox);
+
+  planeSandbox._redrawPlane();
+  planeSandbox._redrawPlane();
+  planeSandbox._redrawPlane();
+  assert.equal(offCanvasCreates, 1, 'redrawPlane allocates offscreen canvas once');
+  assert.equal(planeImgCreates, 1, 'redrawPlane reuses offscreen ImageData for same N');
+  assert.equal(cbarImgCreates, 1, 'redrawPlane reuses 300x10 colorbar ImageData');
+
+  // Changing N reallocates only the plane ImageData, not the offscreen canvas or colorbar
+  planeSandbox.S.pl = makePl(32);
+  planeSandbox._redrawPlane();
+  assert.equal(offCanvasCreates, 1, 'changing N reuses existing offscreen canvas');
+  assert.equal(planeImgCreates, 2, 'changing N reallocates plane ImageData');
+  assert.equal(cbarImgCreates, 1, 'changing N keeps existing colorbar ImageData');
+});
+
 // ── 3. public/qchem/play-3d.js ───────────────────────────────────────────────
 test('play-3d.js: stage3d coalesces rotation & handle drags and commits final handle coordinates on pointerup', () => {
   const raf = createRafHarness();
