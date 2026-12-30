@@ -7,6 +7,7 @@ import vm from 'node:vm';
 
 const WORLD_MODELS_SRC = readFileSync(new URL('../public/qchem/world/world-models.js', import.meta.url), 'utf8');
 const WORLD_SRC = readFileSync(new URL('../public/qchem/world/world.js', import.meta.url), 'utf8');
+const WORLD_HTML = readFileSync(new URL('../public/qchem/world/index.html', import.meta.url), 'utf8');
 
 function makeClassList(initial = []) {
   const set = new Set(initial);
@@ -263,6 +264,7 @@ function bootWorld(opts = {}) {
   };
 
   let docHidden = !!opts.hidden;
+  let modalOpen = !!opts.modalOpen;
   const docEl = { lang: opts.lang ?? 'en', dataset: opts.embed ? { embed: '1' } : {}, style: { setProperty() {} } };
   const document = {
     documentElement: docEl,
@@ -271,7 +273,10 @@ function bootWorld(opts = {}) {
     activeElement: null,
     get hidden() { return docHidden; },
     createElement: (tag) => makeEl(tag),
-    querySelector: (sel) => byId[sel] || null,
+    querySelector: (sel) => {
+      if (modalOpen && /dialog\[open\]|aria-modal/.test(sel)) return {};
+      return byId[sel] || null;
+    },
     querySelectorAll: (sel) => {
       if (sel === '#orbs .b') return byId['#orbs'].children;
       if (sel === '#nav button') return navButtons;
@@ -384,6 +389,9 @@ function bootWorld(opts = {}) {
   if (opts.withResizeObserver !== false) {
     sandbox.ResizeObserver = ResizeObserver;
   }
+  if (opts.molAstriaShortcut) {
+    sandbox.MolAstriaShortcut = opts.molAstriaShortcut;
+  }
   sandbox.window = sandbox;
 
   const ctx = vm.createContext(sandbox);
@@ -415,6 +423,7 @@ function bootWorld(opts = {}) {
     stepRaf,
     setCanvasSize(w, h) { canvasClientW = w; canvasClientH = h; },
     setPanelRect(w, h) { panelRect = { width: w, height: h }; },
+    setModalOpen(open) { modalOpen = !!open; },
     dispatchWindow,
     HTMLInputElement,
     postHost(msg) {
@@ -623,6 +632,22 @@ test('fallback without ResizeObserver updates on window resize, #fold, and goTo,
 test('digit shortcuts 1-5 are scoped to #nav without modifiers while ArrowLeft/ArrowRight remain on window', () => {
   const env = bootWorld({ reducedMotion: true });
   const activeKey = () => env.navButtons.find((b) => b.classList.contains('on'))?.dataset.k;
+  const keyEv = (overrides = {}) => {
+    let prevented = false;
+    return {
+      key: '1',
+      ctrlKey: false,
+      metaKey: false,
+      altKey: false,
+      shiftKey: false,
+      isComposing: false,
+      keyCode: 49,
+      defaultPrevented: false,
+      preventDefault() { prevented = true; this.defaultPrevented = true; },
+      get prevented() { return prevented; },
+      ...overrides,
+    };
+  };
 
   assert.equal(activeKey(), 'overview');
   assert.equal(env.navButtons[0].getAttribute('aria-current'), 'page');
@@ -630,25 +655,66 @@ test('digit shortcuts 1-5 are scoped to #nav without modifiers while ArrowLeft/A
     assert.equal(b.getAttribute('aria-current'), null);
   }
 
+  // #nav buttons expose aria-keyshortcuts="1" through "5" in index.html
+  for (const [k, n] of [['overview', '1'], ['atom', '2'], ['slit', '3'], ['tun', '4'], ['bell', '5']]) {
+    assert.match(WORLD_HTML, new RegExp(`data-k="${k}"[^>]*aria-keyshortcuts="${n}"`), `#nav button ${k} exposes aria-keyshortcuts="${n}"`);
+  }
+
   // Bare digit keys on window must NOT switch scenes (WCAG 2.2 SC 2.1.4)
   for (const key of ['2', '3', '4', '5']) {
-    env.dispatchWindow('keydown', { key, target: env.canvas });
+    env.dispatchWindow('keydown', keyEv({ key, target: env.canvas }));
   }
   assert.equal(activeKey(), 'overview', 'window keydown digits do not switch scenes');
 
-  // Modifier + digit on #nav must NOT switch scenes
-  for (const mod of [{ ctrlKey: true }, { metaKey: true }, { altKey: true }]) {
-    env.nav.dispatch('keydown', { key: '2', ...mod });
+  // Modifier + digit (including Shift) on #nav must NOT switch scenes or preventDefault
+  for (const mod of [{ ctrlKey: true }, { metaKey: true }, { altKey: true }, { shiftKey: true }]) {
+    const ev = keyEv({ key: '2', ...mod });
+    env.nav.dispatch('keydown', ev);
+    assert.equal(ev.prevented, false, 'ignored modified digit does not call preventDefault');
   }
   assert.equal(activeKey(), 'overview', 'modified digit keys on #nav do not switch scenes');
 
-  // Bare digit keys on #nav switch scenes and sync aria-current
-  env.nav.dispatch('keydown', { key: '4' });
+  // IME composition (isComposing and keyCode 229) and defaultPrevented must NOT switch scenes
+  for (const guard of [{ isComposing: true }, { keyCode: 229 }, { defaultPrevented: true }]) {
+    const ev = keyEv({ key: '3', ...guard });
+    env.nav.dispatch('keydown', ev);
+    assert.equal(ev.prevented, false, 'IME/defaultPrevented digit does not call preventDefault');
+  }
+  assert.equal(activeKey(), 'overview', 'IME or already-prevented digits on #nav do not switch scenes');
+
+  // Active modal blocks #nav digit shortcuts in standalone DOM fallback mode
+  env.setModalOpen(true);
+  const modalEv = keyEv({ key: '3' });
+  env.nav.dispatch('keydown', modalEv);
+  assert.equal(activeKey(), 'overview', 'open modal blocks #nav digit shortcuts');
+  assert.equal(modalEv.prevented, false, 'modal-blocked digit does not call preventDefault');
+  env.setModalOpen(false);
+
+  // When window.MolAstriaShortcut is present, #nav delegates blocking to MolAstriaShortcut.isBlocked(e)
+  let blockedCalls = 0;
+  const scEnv = bootWorld({
+    reducedMotion: true,
+    molAstriaShortcut: {
+      isBlocked: () => { blockedCalls++; return true; },
+    },
+  });
+  const scEv = keyEv({ key: '4' });
+  scEnv.nav.dispatch('keydown', scEv);
+  assert.equal(blockedCalls, 1, 'delegates to window.MolAstriaShortcut.isBlocked when available');
+  assert.equal(scEnv.navButtons.find((b) => b.classList.contains('on'))?.dataset.k, 'overview');
+  assert.equal(scEv.prevented, false);
+
+  // Bare digit keys on #nav switch scenes, call preventDefault(), and sync aria-current
+  const ev4 = keyEv({ key: '4' });
+  env.nav.dispatch('keydown', ev4);
+  assert.equal(ev4.prevented, true, 'handled digit calls preventDefault()');
   assert.equal(activeKey(), 'tun');
   assert.equal(env.navButtons[3].getAttribute('aria-current'), 'page');
   assert.equal(env.navButtons[0].getAttribute('aria-current'), null);
 
-  env.nav.dispatch('keydown', { key: '2' });
+  const ev2 = keyEv({ key: '2' });
+  env.nav.dispatch('keydown', ev2);
+  assert.equal(ev2.prevented, true, 'handled digit calls preventDefault()');
   assert.equal(activeKey(), 'atom');
   assert.equal(env.navButtons[1].getAttribute('aria-current'), 'page');
   assert.equal(env.navButtons[3].getAttribute('aria-current'), null);

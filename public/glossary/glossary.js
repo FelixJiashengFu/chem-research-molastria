@@ -50,8 +50,8 @@
     <div class="gy-cols">
       <aside class="gy-side" aria-label="${L('查找和筛选', 'Find and filter')}">
         <form class="gy-find" role="search" onsubmit="return false"><label for="gy-q">${L('搜一个词', 'Search for a term')}</label>
-          <div class="gy-box"><input type="search" id="gy-q" autocomplete="off" autocapitalize="off" spellcheck="false" aria-describedby="gy-tip" aria-controls="gy-list" placeholder="${L('例如 重组能、SCF', 'e.g. basis set, SCF')}"><button type="button" id="gy-clear" aria-label="${L('清空', 'Clear')}" hidden></button></div>
-          <p id="gy-tip">${L('中文、英文、缩写、拼音都能搜。', 'Names and abbreviations, in English or Chinese.')}</p></form>
+          <div class="gy-box"><input type="search" id="gy-q" autocomplete="off" autocapitalize="off" spellcheck="false" aria-describedby="gy-tip" aria-controls="gy-list" aria-keyshortcuts="Control+/ Meta+/" placeholder="${L('例如 重组能、SCF', 'e.g. basis set, SCF')}"><button type="button" id="gy-clear" aria-label="${L('清空', 'Clear')}" hidden></button></div>
+          <p id="gy-tip">${L('中文、英文、缩写、拼音都能搜；按 <kbd>Ctrl/⌘+/</kbd> 聚焦。', 'Names and abbreviations, in English or Chinese. Press <kbd>Ctrl/⌘+/</kbd> to focus.')}</p></form>
         <div class="gy-fields" role="group" aria-label="${L('按领域看', 'Browse by field')}"><p class="gy-h">${L('领域', 'Fields')}</p>
           ${[['', L('全部', 'All'), all.length], ...ix.fields.map((f) => [f.id, en ? f.en : f.zh, f.n])].map(([id, t, n]) => `<button type="button" data-f="${id}" aria-pressed="${id === ''}"><span>${esc(t)}</span><small>${n}</small></button>`).join('')}</div>
         <div class="gy-picks"><label><span>${L('领域', 'Field')}</span><select id="gy-f">${[['', L('全部', 'All'), all.length], ...ix.fields.map((f) => [f.id, en ? f.en : f.zh, f.n])].map(([id, t, n]) => `<option value="${id}">${esc(t)}${L('（', ' (')}${n}${L('）', ')')}</option>`).join('')}</select></label>
@@ -185,8 +185,8 @@
   });
   addEventListener('hashchange', fromHash);
   addEventListener('storage', (e) => { if (e.key === C.KEY) $('#gy-on').checked = e.newValue !== 'off'; });
-  // “/”跳到搜索框（正在打字时不管）
-  addEventListener('keydown', (e) => { if (e.key === '/' && !e.ctrlKey && !e.metaKey && !e.altKey && !/^(INPUT|TEXTAREA|SELECT)$/.test(e.target.tagName) && !e.target.isContentEditable) { e.preventDefault(); q.focus(); q.select(); } });
+  // Ctrl+/ 或 ⌘+/ 跳到搜索框（经 shared-nav.js 的 MolAstriaShortcut，避开输入框、输入法和弹窗）
+  window.MolAstriaShortcut?.bindSearch(() => { q.focus(); q.select(); });
 
   browse();
   fromHash();

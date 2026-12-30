@@ -27,6 +27,7 @@ body{margin:0;background:var(--paper);color:var(--ink);font:15px/1.75 var(--font
 #gy-clear::before,#gy-clear::after{content:"";position:absolute;left:11px;top:17px;width:14px;height:1.8px;border-radius:1px;background:currentColor;transform:rotate(45deg)}
 #gy-clear::after{transform:rotate(-45deg)}
 #gy-tip{margin:7px 0 0;font-size:13px;line-height:1.55;color:var(--muted)}
+#gy-tip kbd{display:inline-block;white-space:nowrap;padding:0 5px;border:1px solid var(--line-strong);border-radius:5px;background:var(--surface-3);color:var(--ink-2);font:500 12px/1.5 var(--font-num)}
 
 /* 领域和首字母 */
 .gy-h{margin:14px 0 4px;font-size:13px;font-weight:600;color:var(--muted)}
