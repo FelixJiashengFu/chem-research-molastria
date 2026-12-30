@@ -774,23 +774,34 @@
       if (searching) setHit(j < 0 ? list[0] : list[j]);
     });
 
-    // ── Arranging the pinned links (FLIP modal)
+    // ── Arranging header pinned links, navigation groups, and utility tools (FLIP modal)
     const arrange = (() => {
       const t = L;
-      const reduced = () => matchMedia('(prefers-reduced-motion: reduce)').matches;
-      let layer = null, glass = null, grid = null, pool = null, live = null, drag = null, openState = false, hideTimer = 0;
+      const reduced = () => matchMedia('(prefers-reduced-motion: reduce)').matches || root.dataset.motion === 'off';
+      const groupById = new Map(GROUPS.map((g) => [g.id, g]));
+      const TOOL_LABELS = {
+        jump: { zh: '搜索栏目', en: 'Search sections' },
+        acct: { zh: '账号', en: 'Account' },
+        lang: { zh: '语言', en: 'Language' },
+        disp: { zh: '显示设置', en: 'Display' },
+        bg: { zh: '背景', en: 'Background' },
+        theme: { zh: '主题', en: 'Theme' },
+        ai: { zh: 'AI 助手', en: 'AI assistant' },
+      };
+      let layer = null, glass = null, grid = null, groupList = null, toolList = null, pool = null, live = null, pinCount = null, drag = null, openState = false, hideTimer = 0;
       const arrDlg = DialogController.create({
         getPanel: () => layer,
         isOpen: () => openState,
         onClose: () => close(),
         modal: true,
       });
-      const order = () => [...grid.children].map((el) => el.dataset.id);
-      const flip = (mutate) => {
-        const before = new Map([...grid.children].map((el) => [el, el.getBoundingClientRect()]));
+      const listOrder = (list, key) => [...list.children].map((el) => el.dataset[key]);
+      const order = () => listOrder(grid, 'id');
+      const flip = (list, mutate) => {
+        const before = new Map([...list.children].map((el) => [el, el.getBoundingClientRect()]));
         mutate();
         if (reduced()) return;
-        for (const el of grid.children) {
+        for (const el of list.children) {
           const a = before.get(el); if (!a) continue;
           const b = el.getBoundingClientRect(), k = el.offsetWidth ? b.width / el.offsetWidth || 1 : 1;
           const dx = (a.left - b.left) / k, dy = (a.top - b.top) / k;
@@ -798,9 +809,27 @@
           el.animate([{ translate: `${dx}px ${dy}px` }, { translate: '0 0' }], { duration: 280, easing: 'cubic-bezier(.2,.8,.2,1)' });
         }
       };
+      const sayPos = (label, n, total) => {
+        live.textContent = t(`${label.zh}：第 ${n} 位，共 ${total} 个`, `${label.en}: position ${n} of ${total}`);
+      };
       const say = (id) => {
         const ids = order(), n = ids.indexOf(id) + 1;
-        live.textContent = t(`${byId.get(id).zh}：第 ${n} 位，共 ${ids.length} 个`, `${byId.get(id).en}: position ${n} of ${ids.length}`);
+        sayPos(byId.get(id), n, ids.length);
+      };
+      const makeMoveBtns = (label) => {
+        const prev = document.createElement('button');
+        prev.type = 'button';
+        prev.className = 'cr-arr-mv';
+        prev.dataset.move = '-1';
+        prev.setAttribute('aria-label', t(`将${label.zh}前移一位`, `Move ${label.en} earlier`));
+        prev.innerHTML = '<span aria-hidden="true">←</span>';
+        const next = document.createElement('button');
+        next.type = 'button';
+        next.className = 'cr-arr-mv';
+        next.dataset.move = '1';
+        next.setAttribute('aria-label', t(`将${label.zh}后移一位`, `Move ${label.en} later`));
+        next.innerHTML = '<span aria-hidden="true">→</span>';
+        return [prev, next];
       };
       const tile = (id, current) => {
         const sec = byId.get(id);
@@ -815,24 +844,28 @@
         b.textContent = name(sec);
         b.setAttribute('aria-label', t(`${sec.zh}（按 Delete 取下）`, `${sec.en} (Delete to unpin)`));
         if (id === current) b.setAttribute('aria-current', 'page');
-        const prev = document.createElement('button');
-        prev.type = 'button';
-        prev.className = 'cr-arr-mv';
-        prev.dataset.move = '-1';
-        prev.setAttribute('aria-label', t(`将${sec.zh}前移一位`, `Move ${sec.en} earlier`));
-        prev.innerHTML = '<span aria-hidden="true">←</span>';
-        const next = document.createElement('button');
-        next.type = 'button';
-        next.className = 'cr-arr-mv';
-        next.dataset.move = '1';
-        next.setAttribute('aria-label', t(`将${sec.zh}后移一位`, `Move ${sec.en} later`));
-        next.innerHTML = '<span aria-hidden="true">→</span>';
+        const [prev, next] = makeMoveBtns(sec);
         const x = document.createElement('button');
         x.type = 'button';
         x.className = 'cr-arr-x';
         x.setAttribute('aria-label', t(`取下${sec.zh}`, `Unpin ${sec.en}`));
         x.innerHTML = '<span aria-hidden="true">×</span>';
         item.append(b, prev, next, x);
+        return item;
+      };
+      const orderTile = (key, id, label) => {
+        const item = document.createElement('div');
+        item.className = 'cr-arr-item';
+        item.dataset[key] = id;
+        item.setAttribute('role', 'listitem');
+        const b = document.createElement('button');
+        b.type = 'button';
+        b.className = 'cr-arr-tile';
+        b.dataset[key] = id;
+        b.textContent = t(label.zh, label.en);
+        b.setAttribute('aria-label', t(`${label.zh}（用方向键调序）`, `${label.en} (Use arrow keys to reorder)`));
+        const [prev, next] = makeMoveBtns(label);
+        item.append(b, prev, next);
         return item;
       };
       const buildPool = () => {
@@ -845,8 +878,8 @@
           b.setAttribute('aria-pressed', String(pins.includes(b.dataset.add)));
         });
       };
-      const syncControls = () => {
-        const kids = [...grid.children];
+      const syncControls = (list = grid) => {
+        const kids = [...list.children];
         kids.forEach((item, idx) => {
           const prev = item.querySelector('.cr-arr-mv[data-move="-1"]');
           const next = item.querySelector('.cr-arr-mv[data-move="1"]');
@@ -854,20 +887,95 @@
           if (next) next.disabled = idx === kids.length - 1;
         });
       };
-      const sync = () => { saveOrder(order()); syncPool(); syncControls(); };
+      const syncPinCount = () => {
+        if (!pinCount) return;
+        const n = grid.children.length;
+        pinCount.textContent = t(`${n} 项`, `${n} ${n === 1 ? 'item' : 'items'}`);
+      };
+      const sync = () => { saveOrder(order()); syncPool(); syncControls(grid); syncPinCount(); };
+      const syncGroups = () => { applyGroups(listOrder(groupList, 'group')); fit(); syncControls(groupList); };
+      const syncTools = () => { applyTools(listOrder(toolList, 'tool')); fit(); syncControls(toolList); };
+      const readStored = (k) => {
+        try { const v = JSON.parse(localStorage.getItem(k) || 'null'); return Array.isArray(v) ? v.map(String) : []; } catch { return []; }
+      };
+      const renderGroups = () => {
+        const ids = ordered(GROUP_IDS, readStored(GORDER));
+        groupList.replaceChildren(...ids.map((id) => orderTile('group', id, groupById.get(id))));
+        syncControls(groupList);
+      };
+      const renderTools = () => {
+        const ids = ordered(TOOL_IDS, readStored(TORDER));
+        toolList.replaceChildren(...ids.map((id) => orderTile('tool', id, TOOL_LABELS[id] || { zh: id, en: id })));
+        syncControls(toolList);
+      };
+      const listMeta = (item) => {
+        const list = item?.parentElement;
+        if (list === grid) return { list, key: 'id', syncFn: sync, labelOf: (id) => byId.get(id) };
+        if (list === groupList) return { list, key: 'group', syncFn: syncGroups, labelOf: (id) => groupById.get(id) };
+        if (list === toolList) return { list, key: 'tool', syncFn: syncTools, labelOf: (id) => TOOL_LABELS[id] || { zh: id, en: id } };
+        return null;
+      };
       const moveItem = (item, delta, focusTarget) => {
-        const kids = [...grid.children], i = kids.indexOf(item);
+        const meta = listMeta(item);
+        if (!meta) return false;
+        const { list, key, syncFn, labelOf } = meta;
+        const kids = [...list.children], i = kids.indexOf(item);
         if (i < 0) return false;
         const j = Math.max(0, Math.min(kids.length - 1, i + delta));
         if (i === j) return false;
-        flip(() => grid.insertBefore(item, j > i ? kids[j].nextSibling : kids[j]));
-        sync();
-        say(item.dataset.id);
+        flip(list, () => list.insertBefore(item, j > i ? kids[j].nextSibling : kids[j]));
+        syncFn();
+        const ids = listOrder(list, key), id = item.dataset[key];
+        sayPos(labelOf(id), ids.indexOf(id) + 1, ids.length);
         const nextFocus = focusTarget && !focusTarget.disabled
           ? focusTarget
           : item.querySelector('.cr-arr-tile') || item.querySelector('.cr-arr-mv:not(:disabled)');
         nextFocus?.focus({ preventScroll: true });
         return true;
+      };
+      const bindDrag = (list) => {
+        list.addEventListener('pointerdown', (e) => {
+          if (e.target.closest('.cr-arr-x, .cr-arr-mv')) return;
+          const el = e.target.closest('.cr-arr-tile');
+          const item = el?.closest('.cr-arr-item');
+          if (!el || !item || item.parentElement !== list || e.button > 0) return;
+          e.preventDefault();
+          list.setPointerCapture(e.pointerId);
+          drag = { list, tile: el, item, id: e.pointerId, x: e.clientX, y: e.clientY, moved: false, last: null };
+        });
+        list.addEventListener('pointermove', (e) => {
+          if (!drag || drag.list !== list || e.pointerId !== drag.id) return;
+          if (!drag.moved) {
+            if (Math.hypot(e.clientX - drag.x, e.clientY - drag.y) < 4) return;
+            drag.moved = true;
+            drag.tile.classList.add('lifted');
+            layer.classList.add('dragging');
+          }
+          const over = document.elementFromPoint(e.clientX, e.clientY)?.closest?.('.cr-arr-item');
+          if (!over || over.parentElement !== list || over === drag.item) { if (over === drag.item) drag.last = null; return; }
+          if (over === drag.last) return;
+          const kids = [...list.children], i = kids.indexOf(drag.item), j = kids.indexOf(over);
+          flip(list, () => list.insertBefore(drag.item, j > i ? over.nextSibling : over));
+          drag.last = over;
+        });
+        const drop = (e) => {
+          if (!drag || drag.list !== list || e.pointerId !== drag.id) return;
+          const { tile: el, item, moved } = drag;
+          drag = null;
+          el.classList.remove('lifted');
+          layer.classList.remove('dragging');
+          if (moved) {
+            const meta = listMeta(item);
+            if (meta) {
+              meta.syncFn();
+              const ids = listOrder(meta.list, meta.key), id = item.dataset[meta.key];
+              sayPos(meta.labelOf(id), ids.indexOf(id) + 1, ids.length);
+            }
+          }
+          el.focus({ preventScroll: true });
+        };
+        list.addEventListener('pointerup', drop);
+        list.addEventListener('pointercancel', drop);
       };
       function build() {
         layer = document.createElement('div');
@@ -875,28 +983,53 @@
         layer.hidden = true;
         layer.setAttribute('translate', 'no');
         layer.innerHTML = `<div class="cr-arr-glass" role="dialog" aria-modal="true" aria-labelledby="cr-arr-h">
-          <div class="cr-arr-head"><b id="cr-arr-h">${t('顶栏上的常用入口', 'Pinned in the header')}</b><small>${t('固定的栏目直接显示在顶栏上。拖动、点 ← / → 按钮或用方向键排成你习惯的顺序；点 × 或按 Delete 取下。只保存在这台设备上。', 'Pinned sections show right in the header. Drag, click the ← / → buttons, or use the arrow keys to reorder; × or Delete unpins. Saved on this device only.')}</small></div>
+          <div class="cr-arr-head"><b id="cr-arr-h">${t('整理顶栏', 'Arrange header')}</b><small>${t('拖动、点 ← / → 按钮或用方向键即可调整常用入口、导航分组和工具按钮的顺序；常用入口点 × 或按 Delete 取下。只保存在这台设备上。', 'Drag items, click the ← / → buttons, or use arrow keys to reorder pinned links, navigation groups, and utility buttons. Click × or press Delete to unpin. Saved on this device only.')}</small></div>
           <div class="cr-arr-body">
-            <div class="cr-arr-grid" role="list" aria-label="${t('已固定', 'Pinned')}"></div>
-            <p class="cr-arr-empty">${t('还没有固定任何栏目。从下面选几个常用的：', 'Nothing pinned yet. Pick a few you use often:')}</p>
-            <div class="cr-arr-pool"></div>
+            <section class="cr-arr-sec" aria-labelledby="cr-arr-sec-pins">
+              <div class="cr-arr-sec-head"><b id="cr-arr-sec-pins">${t('顶栏上的常用入口', 'Pinned in the header')}</b><span class="cr-arr-count" data-count="pins"></span></div>
+              <div class="cr-arr-grid" role="list" aria-label="${t('已固定', 'Pinned')}"></div>
+              <p class="cr-arr-empty">${t('还没有固定任何栏目。从下面选几个常用的：', 'Nothing pinned yet. Pick a few you use often:')}</p>
+            </section>
+            <section class="cr-arr-sec" aria-labelledby="cr-arr-sec-groups">
+              <div class="cr-arr-sec-head"><b id="cr-arr-sec-groups">${t('顶栏导航分组', 'Header navigation groups')}</b><span class="cr-arr-count">${t(`${GROUP_IDS.length} 组`, `${GROUP_IDS.length} groups`)}</span></div>
+              <div class="cr-arr-list cr-arr-groups" role="list" aria-labelledby="cr-arr-sec-groups"></div>
+            </section>
+            <section class="cr-arr-sec" aria-labelledby="cr-arr-sec-tools">
+              <div class="cr-arr-sec-head"><b id="cr-arr-sec-tools">${t('顶栏工具按钮', 'Header utility buttons')}</b><span class="cr-arr-count">${t(`${TOOL_IDS.length} 个按钮`, `${TOOL_IDS.length} buttons`)}</span></div>
+              <div class="cr-arr-list cr-arr-tools" role="list" aria-labelledby="cr-arr-sec-tools"></div>
+            </section>
+            <section class="cr-arr-sec" aria-labelledby="cr-arr-sec-pool">
+              <div class="cr-arr-sec-head"><b id="cr-arr-sec-pool">${t('添加常用入口', 'Add pinned sections')}</b></div>
+              <div class="cr-arr-pool"></div>
+            </section>
           </div>
           <p class="cr-arr-live" aria-live="polite"></p>
-          <div class="cr-arr-foot"><small>${t('顶栏上的入口、五个分组和右边的按钮都能按住直接拖动换位', 'Pinned links, the five groups and the buttons on the right can all be held and dragged right in the header')}</small><button type="button" class="cr-arr-order">${t('分组和按钮恢复默认顺序', 'Default order for groups and buttons')}</button><button type="button" class="cr-arr-reset">${t('清空', 'Clear')}</button><button type="button" class="cr-arr-done">${t('完成', 'Done')}</button></div></div>`;
+          <div class="cr-arr-foot"><small>${t('修改会立即生效并保存在这台设备上；也可以直接在顶栏按住拖动换位。', 'Changes apply immediately to your header. You can also hold and drag items directly in the header.')}</small><button type="button" class="cr-arr-order">${t('分组和按钮恢复默认顺序', 'Default order for groups and buttons')}</button><button type="button" class="cr-arr-reset">${t('清空', 'Clear')}</button><button type="button" class="cr-arr-done">${t('完成', 'Done')}</button></div></div>`;
         document.body.append(layer);
         glass = layer.querySelector('.cr-arr-glass');
         grid = layer.querySelector('.cr-arr-grid');
+        groupList = layer.querySelector('.cr-arr-groups');
+        toolList = layer.querySelector('.cr-arr-tools');
         pool = layer.querySelector('.cr-arr-pool');
         live = layer.querySelector('.cr-arr-live');
+        pinCount = layer.querySelector('[data-count="pins"]');
         buildPool();
         layer.addEventListener('click', (e) => {
           if (e.target === layer || e.target.closest('.cr-arr-done')) { close(); return; }
-          if (e.target.closest('.cr-arr-order')) { applyGroups([]); applyTools([]); fit(); live.textContent = t('分组和按钮已恢复默认顺序', 'Groups and buttons are back in the default order'); return; }
+          if (e.target.closest('.cr-arr-order')) {
+            applyGroups([]);
+            applyTools([]);
+            fit();
+            renderGroups();
+            renderTools();
+            live.textContent = t('分组和按钮已恢复默认顺序', 'Groups and buttons are back in the default order');
+            return;
+          }
           if (e.target.closest('.cr-arr-reset')) { grid.replaceChildren(); sync(); live.textContent = t('已全部取下', 'Everything unpinned'); return; }
           const add = e.target.closest('[data-add]');
           if (add) {
             const id = add.dataset.add, item = grid.querySelector(`.cr-arr-item[data-id="${id}"]`);
-            flip(() => { if (item) item.remove(); else grid.append(tile(id, currentId())); });
+            flip(grid, () => { if (item) item.remove(); else grid.append(tile(id, currentId())); });
             sync();
             return;
           }
@@ -911,7 +1044,7 @@
           if (x) {
             const item = x.closest('.cr-arr-item');
             const nextItem = item?.nextElementSibling || item?.previousElementSibling;
-            flip(() => item?.remove());
+            flip(grid, () => item?.remove());
             sync();
             (nextItem?.querySelector('.cr-arr-tile') || pool.querySelector('button'))?.focus({ preventScroll: true });
           }
@@ -919,10 +1052,10 @@
         layer.addEventListener('keydown', (e) => {
           const el = e.target.closest?.('.cr-arr-tile');
           const item = el?.closest('.cr-arr-item');
-          if (el && item && (e.key === 'Delete' || e.key === 'Backspace')) {
+          if (el && item && item.parentElement === grid && (e.key === 'Delete' || e.key === 'Backspace')) {
             e.preventDefault();
             const nextItem = item.nextElementSibling || item.previousElementSibling;
-            flip(() => item.remove());
+            flip(grid, () => item.remove());
             sync();
             (nextItem?.querySelector('.cr-arr-tile') || pool.querySelector('button'))?.focus();
             return;
@@ -932,41 +1065,9 @@
           e.preventDefault();
           moveItem(item, k, el);
         });
-        grid.addEventListener('pointerdown', (e) => {
-          if (e.target.closest('.cr-arr-x, .cr-arr-mv')) return;
-          const el = e.target.closest('.cr-arr-tile');
-          const item = el?.closest('.cr-arr-item');
-          if (!el || !item || e.button > 0) return;
-          e.preventDefault();
-          grid.setPointerCapture(e.pointerId);
-          drag = { tile: el, item, id: e.pointerId, x: e.clientX, y: e.clientY, moved: false, last: null };
-        });
-        grid.addEventListener('pointermove', (e) => {
-          if (!drag || e.pointerId !== drag.id) return;
-          if (!drag.moved) {
-            if (Math.hypot(e.clientX - drag.x, e.clientY - drag.y) < 4) return;
-            drag.moved = true;
-            drag.tile.classList.add('lifted');
-            layer.classList.add('dragging');
-          }
-          const over = document.elementFromPoint(e.clientX, e.clientY)?.closest?.('.cr-arr-item');
-          if (!over || over === drag.item) { if (over) drag.last = null; return; }
-          if (over === drag.last) return;
-          const kids = [...grid.children], i = kids.indexOf(drag.item), j = kids.indexOf(over);
-          flip(() => grid.insertBefore(drag.item, j > i ? over.nextSibling : over));
-          drag.last = over;
-        });
-        const drop = (e) => {
-          if (!drag || e.pointerId !== drag.id) return;
-          const { tile: el, moved } = drag;
-          drag = null;
-          el.classList.remove('lifted');
-          layer.classList.remove('dragging');
-          if (moved) { sync(); say(el.dataset.id); }
-          el.focus({ preventScroll: true });
-        };
-        grid.addEventListener('pointerup', drop);
-        grid.addEventListener('pointercancel', drop);
+        bindDrag(grid);
+        bindDrag(groupList);
+        bindDrag(toolList);
       }
       function placeArrange() {
         if (!layer || !glass || layer.hidden) return;
@@ -981,7 +1082,10 @@
         const cur = currentId();
         grid.replaceChildren(...getPins().map((p) => tile(p, cur)));
         syncPool();
-        syncControls();
+        syncControls(grid);
+        syncPinCount();
+        renderGroups();
+        renderTools();
         const back = trigger || document.activeElement;
         closeMenu();
         layer.hidden = false;
