@@ -16,6 +16,7 @@ import hashlib
 import json
 import re
 import sqlite3
+from collections.abc import Iterable, Iterator
 from contextlib import closing
 from datetime import datetime, timezone
 from pathlib import Path
@@ -26,15 +27,18 @@ from chemdb_agent.schema import UnifiedRecord
 
 SHARD_DIR = "shards"
 _GET_MANY_CHUNK_SIZE = 500
+_INDEX_BATCH_SIZE = 1000
 _SCHEMA = """
 CREATE TABLE IF NOT EXISTS shards (
   shard_id TEXT PRIMARY KEY, source TEXT, dataset TEXT, dataset_id TEXT, specification TEXT,
   path TEXT, n_records INTEGER, license TEXT, theory_keys TEXT, created_at TEXT
 );
 CREATE TABLE IF NOT EXISTS records (
-  record_id TEXT PRIMARY KEY, shard_id TEXT, line INTEGER, formula TEXT, elements TEXT,
+  record_id TEXT PRIMARY KEY, shard_id TEXT, line INTEGER, byte_offset INTEGER, formula TEXT, elements TEXT,
   natoms INTEGER, has_energy INTEGER, theory_key TEXT
 );
+CREATE INDEX IF NOT EXISTS idx_records_shard_id ON records(shard_id);
+CREATE INDEX IF NOT EXISTS idx_records_theory_key ON records(theory_key);
 """
 
 
@@ -46,10 +50,18 @@ def _connect(root: Path) -> sqlite3.Connection:
     root.mkdir(parents=True, exist_ok=True)
     conn = sqlite3.connect(root / "catalog.sqlite", timeout=10)
     conn.executescript(_SCHEMA)
+    cols = {row[1] for row in conn.execute("PRAGMA table_info(records)").fetchall()}
+    if "byte_offset" not in cols:
+        conn.execute("ALTER TABLE records ADD COLUMN byte_offset INTEGER")
+        conn.commit()
     return conn
 
 
-def _index(conn: sqlite3.Connection, manifest: dict[str, Any], records: list[UnifiedRecord]) -> None:
+def _index(
+    conn: sqlite3.Connection,
+    manifest: dict[str, Any],
+    records: Iterable[tuple[int, int | None, UnifiedRecord]],
+) -> None:
     conn.execute(
         "INSERT OR REPLACE INTO shards VALUES (?,?,?,?,?,?,?,?,?,?)",
         (
@@ -59,14 +71,20 @@ def _index(conn: sqlite3.Connection, manifest: dict[str, Any], records: list[Uni
         ),
     )
     conn.execute("DELETE FROM records WHERE shard_id = ?", (manifest["shard_id"],))
-    rows = []
-    for i, r in enumerate(records):
+    insert_sql = (
+        "INSERT OR REPLACE INTO records "
+        "(record_id, shard_id, line, byte_offset, formula, elements, natoms, has_energy, theory_key) "
+        "VALUES (?,?,?,?,?,?,?,?,?)"
+    )
+    rows: list[tuple[Any, ...]] = []
+    for line_no, byte_offset, r in records:
         atoms = r.atoms
         rows.append(
             (
                 r.record_id,
                 manifest["shard_id"],
-                i,
+                line_no,
+                byte_offset,
                 atoms.get_chemical_formula(),
                 "," + ",".join(sorted(set(atoms.get_chemical_symbols()))) + ",",
                 len(atoms),
@@ -74,7 +92,11 @@ def _index(conn: sqlite3.Connection, manifest: dict[str, Any], records: list[Uni
                 r.mix_key,
             )
         )
-    conn.executemany("INSERT OR REPLACE INTO records VALUES (?,?,?,?,?,?,?,?)", rows)
+        if len(rows) >= _INDEX_BATCH_SIZE:
+            conn.executemany(insert_sql, rows)
+            rows.clear()
+    if rows:
+        conn.executemany(insert_sql, rows)
 
 
 def write_shard(
@@ -98,13 +120,24 @@ def write_shard(
     out_dir = root / rel_dir
     out_dir.mkdir(parents=True, exist_ok=True)
     data_path = out_dir / f"{stem}.jsonl"
-    text = "".join(r.model_dump_json() + "\n" for r in records)
     tmp = data_path.with_suffix(".jsonl.tmp")
-    tmp.write_text(text, encoding="utf-8")
-    tmp.replace(data_path)
+    hasher = hashlib.sha256()
+    offsets: list[int] = []
     theory_keys: dict[str, int] = {}
-    for r in records:
-        theory_keys[r.mix_key] = theory_keys.get(r.mix_key, 0) + 1
+    pos = 0
+    try:
+        with open(tmp, "wb") as f:
+            for r in records:
+                offsets.append(pos)
+                line_bytes = (r.model_dump_json() + "\n").encode("utf-8")
+                f.write(line_bytes)
+                hasher.update(line_bytes)
+                pos += len(line_bytes)
+                theory_keys[r.mix_key] = theory_keys.get(r.mix_key, 0) + 1
+        tmp.replace(data_path)
+    except BaseException:
+        tmp.unlink(missing_ok=True)
+        raise
     manifest = {
         "shard_id": f"{_slug(source)}/{_slug(str(dataset_id))}/{_slug(specification)}/{stem}",
         "source": source,
@@ -114,7 +147,7 @@ def write_shard(
         "start": start,
         "n_records": len(records),
         "file": str((rel_dir / data_path.name).as_posix()),
-        "sha256": hashlib.sha256(text.encode("utf-8")).hexdigest(),
+        "sha256": hasher.hexdigest(),
         "license": license,
         "level_of_theory": level_of_theory,
         "theory_keys": theory_keys,
@@ -124,7 +157,7 @@ def write_shard(
     }
     (out_dir / f"{stem}.manifest.json").write_text(json.dumps(manifest, ensure_ascii=False, indent=1), encoding="utf-8")
     with closing(_connect(root)) as conn, conn:
-        _index(conn, manifest, records)
+        _index(conn, manifest, ((i, off, r) for i, (off, r) in enumerate(zip(offsets, records, strict=True))))
     return manifest
 
 
@@ -141,9 +174,22 @@ def _resolve_shard_path(root: Path, rel_file: str) -> Path:
     return resolved
 
 
+def _iter_shard_records(path: Path) -> Iterator[tuple[int, int, UnifiedRecord]]:
+    with open(path, "rb") as f:
+        line_no = 0
+        while True:
+            byte_offset = f.tell()
+            raw = f.readline()
+            if not raw:
+                break
+            if raw.strip():
+                yield line_no, byte_offset, UnifiedRecord.model_validate_json(raw)
+            line_no += 1
+
+
 def _read_shard(root: Path, rel_file: str) -> list[UnifiedRecord]:
     path = _resolve_shard_path(root, rel_file)
-    return [UnifiedRecord.model_validate_json(line) for line in path.read_text(encoding="utf-8").splitlines() if line.strip()]
+    return [r for _, _, r in _iter_shard_records(path)]
 
 
 def rebuild_index(root: Path) -> int:
@@ -151,7 +197,7 @@ def rebuild_index(root: Path) -> int:
     shard_dir = root / SHARD_DIR
     shard_root = shard_dir.resolve()
     manifests = sorted(shard_dir.rglob("*.manifest.json")) if shard_dir.exists() else []
-    entries: list[tuple[dict[str, Any], list[UnifiedRecord]]] = []
+    validated: list[tuple[dict[str, Any], Path]] = []
     for mpath in manifests:
         resolved_manifest = mpath.resolve()
         if resolved_manifest == shard_root or not resolved_manifest.is_relative_to(shard_root):
@@ -160,13 +206,13 @@ def rebuild_index(root: Path) -> int:
         resolved_shard = _resolve_shard_path(root, manifest.get("file"))
         normalized_rel = (Path(SHARD_DIR) / resolved_shard.relative_to(shard_root)).as_posix()
         normalized_manifest = {**manifest, "file": normalized_rel}
-        entries.append((normalized_manifest, _read_shard(root, normalized_rel)))
+        validated.append((normalized_manifest, resolved_shard))
     with closing(_connect(root)) as conn, conn:
         conn.execute("DELETE FROM shards")
         conn.execute("DELETE FROM records")
-        for manifest, records in entries:
-            _index(conn, manifest, records)
-    return len(entries)
+        for manifest, resolved_shard in validated:
+            _index(conn, manifest, _iter_shard_records(resolved_shard))
+    return len(validated)
 
 
 def get(root: Path, record_id: str) -> UnifiedRecord | None:
@@ -175,56 +221,80 @@ def get(root: Path, record_id: str) -> UnifiedRecord | None:
         return None
     with closing(_connect(root)) as conn:
         row = conn.execute(
-            "SELECT s.path, r.line FROM records r JOIN shards s ON s.shard_id = r.shard_id WHERE r.record_id = ?",
+            "SELECT s.path, r.line, r.byte_offset FROM records r JOIN shards s ON s.shard_id = r.shard_id WHERE r.record_id = ?",
             (record_id,),
         ).fetchone()
     if row is None:
         return None
-    path = _resolve_shard_path(root, row[0])
-    with open(path, encoding="utf-8") as f:
-        for i, line in enumerate(f):
-            if i == row[1]:
-                return UnifiedRecord.model_validate_json(line)
+    rel_path, line_no, byte_offset = row
+    path = _resolve_shard_path(root, rel_path)
+    if byte_offset is not None and byte_offset >= 0:
+        with open(path, "rb") as f:
+            f.seek(byte_offset)
+            raw = f.readline()
+            if raw:
+                return UnifiedRecord.model_validate_json(raw)
+        return None
+    if line_no is None or line_no < 0:
+        return None
+    with open(path, "rb") as f:
+        for i, raw in enumerate(f):
+            if i == line_no:
+                return UnifiedRecord.model_validate_json(raw)
     return None
 
 
 def get_many(root: Path, record_ids: list[str]) -> dict[str, UnifiedRecord]:
-    """按 record_id 批量从本地分片读记录：单次连 SQLite 分块查索引，每个命中的分片只线性扫一遍。"""
+    """按 record_id 批量从本地分片读记录：单次连 SQLite 分块查索引，按字节偏移跳转读取（旧库回退单遍行扫描）。"""
     if not record_ids or not (root / "catalog.sqlite").exists():
         return {}
     unique_ids = list(dict.fromkeys(record_ids))
-    by_shard: dict[str, list[tuple[str, int]]] = {}
+    by_shard: dict[str, list[tuple[str, int | None, int | None]]] = {}
     with closing(_connect(root)) as conn:
         for offset in range(0, len(unique_ids), _GET_MANY_CHUNK_SIZE):
             chunk = unique_ids[offset : offset + _GET_MANY_CHUNK_SIZE]
             placeholders = ",".join("?" for _ in chunk)
             rows = conn.execute(
-                f"SELECT r.record_id, s.path, r.line FROM records r JOIN shards s ON s.shard_id = r.shard_id WHERE r.record_id IN ({placeholders})",
+                f"SELECT r.record_id, s.path, r.line, r.byte_offset FROM records r JOIN shards s ON s.shard_id = r.shard_id WHERE r.record_id IN ({placeholders})",
                 chunk,
             ).fetchall()
-            for rid, rel_path, line_no in rows:
-                by_shard.setdefault(rel_path, []).append((rid, line_no))
+            for rid, rel_path, line_no, byte_offset in rows:
+                by_shard.setdefault(rel_path, []).append((rid, line_no, byte_offset))
     if not by_shard:
         return {}
     out: dict[str, UnifiedRecord] = {}
     for rel_path, entries in by_shard.items():
         path = _resolve_shard_path(root, rel_path)
-        needed: dict[int, list[str]] = {}
-        for rid, line_no in entries:
-            if line_no >= 0:
-                needed.setdefault(line_no, []).append(rid)
-        if not needed:
+        offset_needed: dict[int, list[str]] = {}
+        line_needed: dict[int, list[str]] = {}
+        for rid, line_no, byte_offset in entries:
+            if byte_offset is not None and byte_offset >= 0:
+                offset_needed.setdefault(byte_offset, []).append(rid)
+            elif line_no is not None and line_no >= 0:
+                line_needed.setdefault(line_no, []).append(rid)
+        if not offset_needed and not line_needed:
             continue
-        max_line = max(needed)
-        with open(path, encoding="utf-8") as f:
-            for i, line in enumerate(f):
-                rids = needed.get(i)
-                if rids is not None:
-                    rec = UnifiedRecord.model_validate_json(line)
-                    for rid in rids:
-                        out[rid] = rec
-                if i >= max_line:
-                    break
+        with open(path, "rb") as f:
+            if offset_needed:
+                for byte_offset in sorted(offset_needed):
+                    f.seek(byte_offset)
+                    raw = f.readline()
+                    if raw:
+                        rec = UnifiedRecord.model_validate_json(raw)
+                        for rid in offset_needed[byte_offset]:
+                            out[rid] = rec
+            if line_needed:
+                if offset_needed:
+                    f.seek(0)
+                max_line = max(line_needed)
+                for i, raw in enumerate(f):
+                    rids = line_needed.get(i)
+                    if rids is not None:
+                        rec = UnifiedRecord.model_validate_json(raw)
+                        for rid in rids:
+                            out[rid] = rec
+                    if i >= max_line:
+                        break
     return out
 
 
