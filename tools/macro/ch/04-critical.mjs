@@ -9,7 +9,7 @@ export default {
     { h: ['序参量：相变时什么东西变了', 'The order parameter: what changes at a transition'] },
     [r`描述相变要先找一个**序参量**：一个在一个相里为零、在另一个相里不为零的宏观量。铁磁体是磁化 $m$；气液临界点是液体和气体的密度差 $\rho_l - \rho_g$；超流体是凝聚体的复数波函数。序参量不为零的相通常比高温相“对称性更低”：铁磁体选了一个方向，高温的顺磁体没有。这叫自发对称性破缺，群论栏目最后一章 [[group-theory/#c-beyond|对称性破缺]] 从群的角度讲同一件事。`,
      r`To describe a transition one first finds an **order parameter**: a macroscopic quantity that vanishes in one phase and not in the other. For a ferromagnet it is the magnetisation $m$; at the liquid–gas critical point it is the density difference $\rho_l - \rho_g$; for a superfluid it is the complex wave function of the condensate. The phase with a non-zero order parameter usually has “less symmetry” than the high-temperature phase: the ferromagnet has picked a direction and the paramagnet has not. This is spontaneous symmetry breaking; the last chapter of the Group Theory section, [[group-theory/#c-beyond|symmetry breaking]], treats the same thing from the side of groups.`],
-    { table: { head: [['', ''], ['一级相变', 'First-order transition'], ['连续（二级）相变', 'Continuous (second-order) transition']], rows: [
+    { table: { head: [['特征', 'Feature'], ['一级相变', 'First-order transition'], ['连续（二级）相变', 'Continuous (second-order) transition']], rows: [
       [['序参量', 'Order parameter'], ['跳变', 'jumps'], ['连续地从零长出来', 'grows continuously from zero']],
       [['潜热', 'Latent heat'], ['有', 'yes'], ['没有', 'none']],
       [['关联长度', 'Correlation length'], ['有限', 'finite'], ['在临界点发散', 'diverges at the critical point']],

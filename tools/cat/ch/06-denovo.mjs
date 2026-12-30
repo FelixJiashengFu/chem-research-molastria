@@ -18,7 +18,7 @@ export default {
     { note: ['读这类成果有一个要留意的地方：成功率。一篇报告“设计出高效水解酶”的论文，背后往往是几千个设计里挑出几个能用的。这不是缺点（挑选是设计流程的一部分），但它决定了这条路现在是“能做出来一个”还是“要什么就能做什么”——目前是前者。总览表里每一项都标了证据等级，可以对照着看。', 'One thing to watch when reading these results: the hit rate. A paper reporting an efficient designed hydrolase usually stands on thousands of designs from which a handful worked. That is not a flaw, since selection is part of the pipeline, but it decides whether the route means “one can be made” or “anything can be made to order” — at present, the former. Every entry in the overview table carries a level of evidence for comparison.'], kind: 'info' },
     { h: ['和借蛋白质那条路比', 'Against borrowing a protein'] },
     { table: {
-      head: [['', ''], ['人工金属酶（{{ch:metal}}）', 'Artificial metalloenzyme ({{ch:metal}})'], ['从头设计酶（这一章）', 'De novo design (this chapter)']],
+      head: [['比较项', 'Aspect'], ['人工金属酶（{{ch:metal}}）', 'Artificial metalloenzyme ({{ch:metal}})'], ['从头设计酶（这一章）', 'De novo design (this chapter)']],
       rows: [
         [['催化中心从哪来', 'Where the catalytic centre comes from'], ['现成的过渡金属配合物，化学已知', 'An existing transition-metal complex with known chemistry'], ['量化算出来的理论酶，只有氨基酸侧链', 'A theozyme from quantum chemistry, using only amino-acid side chains']],
         [['能做什么反应', 'Which reactions'], ['金属能做的都行，包括自然界没有的', 'Whatever the metal can do, including new-to-nature'], ['主要是质子转移、亲核加成这类侧链能做的', 'Mostly proton transfer and nucleophilic addition, what side chains can do']],

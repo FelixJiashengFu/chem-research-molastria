@@ -218,7 +218,39 @@
     'world-models/': [['只看和化学有关的', 'Only the chemistry', 'what physics molecular lab limits']],
     'protein-design/': [['先看做到了什么', 'What has been achieved', 'why binder enzyme wet']],
   };
-  if (typeof module === 'object' && module.exports) { module.exports = { minutes, script, plain, GO, NEXT, AFTER, ROUTES }; return; }
+  const escAttr = (s) => String(s ?? '').replace(/[&<>"']/g, (c) => ({ '&': '&amp;', '<': '&lt;', '>': '&gt;', '"': '&quot;', "'": '&#39;' }[c]));
+  const hasVisibleText = (s) => {
+    const str = String(s ?? '');
+    for (let i = 0; i < str.length;) {
+      const lt = str.indexOf('<', i);
+      if (lt === -1) return /\S/.test(str.slice(i));
+      if (/\S/.test(str.slice(i, lt))) return true;
+      const gt = str.indexOf('>', lt + 1);
+      if (gt === -1) return true;
+      i = gt + 1;
+    }
+    return false;
+  };
+  /** 章节正文里的对照表：给列标题补 scope="col"，空首列标题用 .sr-only 补上可读名称，首列单元格用 <th scope="row">。 */
+  function table(t, cls = 'qs-table', opts = {}) {
+    if (!t) return '';
+    const head = Array.isArray(t.head) ? t.head : [];
+    const rows = Array.isArray(t.rows) ? t.rows : [];
+    const isEn = opts.en !== undefined ? !!opts.en : en;
+    const rowHeader = opts.rowHeader !== undefined ? !!opts.rowHeader : (t.rowHeader !== undefined ? !!t.rowHeader : true);
+    const leadLabel = t.rowHeaderLabel || opts.rowHeaderLabel || (isEn ? 'Item' : '项目');
+    const ths = head.map((x, i) => {
+      if (!hasVisibleText(x)) {
+        const label = i === 0 ? leadLabel : (isEn ? `Column ${i + 1}` : `第 ${i + 1} 列`);
+        return `<th scope="col"><span class="sr-only">${escAttr(label)}</span></th>`;
+      }
+      return `<th scope="col">${x}</th>`;
+    }).join('');
+    const body = rows.map((r) => `<tr>${r.map((x, i) => (i === 0 && rowHeader ? `<th scope="row">${x}</th>` : `<td>${x}</td>`)).join('')}</tr>`).join('');
+    return `<figure class="${escAttr(cls)}"><div class="chm-wrap"><table class="chm-table"><thead><tr>${ths}</tr></thead><tbody>${body}</tbody></table></div>${t.cap ? `<figcaption>${t.cap}</figcaption>` : ''}</figure>`;
+  }
+
+  if (typeof module === 'object' && module.exports) { module.exports = { minutes, script, plain, table, GO, NEXT, AFTER, ROUTES }; return; }
   if (!doc || window.MOLASTRIA_READER) return;
 
   // 阅读器还没读自己的存档：先把别的设备读过的章拆回来，打开就是打过勾的。之后每打开一章（chapter）、读完一章都收一次
@@ -739,5 +771,5 @@
   // 其余带标签说明的页面（核磁、量子、基础科学）：阅读器画完以后收起来
   doc.addEventListener('DOMContentLoaded', () => { const l = $('.fs-hero .fs-legend'); if (l?.children.length && !l.closest('details')) fold(l); });
   if (en) doc.addEventListener('chemhub:i18n', () => typeset(main));
-  window.MOLASTRIA_READER = { minutes, reset, demos, book: (b) => { book = b; $$('.chm-q').forEach((q) => { named(q); solved(q); }); }, script, plain };
+  window.MOLASTRIA_READER = { minutes, reset, demos, book: (b) => { book = b; $$('.chm-q').forEach((q) => { named(q); solved(q); }); }, script, plain, table };
 })();

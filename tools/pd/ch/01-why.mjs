@@ -12,7 +12,7 @@ export default {
     ['但“原则上”藏着两件麻烦事。第一，这个函数没有解析式，要么做实验、要么解一个非常难的优化问题。第二，它不可逆：很多条序列折成几乎一样的结构，所以反问题有无穷多个解，而大部分解在别的方面（表达、溶解度、聚集、免疫原性）不可用。设计不是求唯一的反函数，是在一个巨大的解集里挑一个各方面都过关的。', 'But “in principle” hides two problems. First, the function has no closed form: you either run an experiment or solve a very hard optimisation. Second, it is not invertible: many sequences fold into almost the same structure, so the inverse problem has infinitely many solutions, and most of them fail on something else — expression, solubility, aggregation, immunogenicity. Design is not finding a unique inverse but picking, out of an enormous solution set, one that passes on every count.'],
     { h: ['两个完全不同的问题', 'Two quite different problems'] },
     { table: {
-      head: [['', ''], ['结构预测', 'Structure prediction'], ['设计', 'Design']],
+      head: [['比较项', 'Aspect'], ['结构预测', 'Structure prediction'], ['设计', 'Design']],
       rows: [
         [['给什么', 'Given'], ['一条序列', 'A sequence'], ['一个结构、一个功能，或者一句话', 'A structure, a function, or a sentence']],
         [['要什么', 'Wanted'], ['三维坐标', 'Three-dimensional coordinates'], ['一条或一批序列', 'One sequence, or a batch']],

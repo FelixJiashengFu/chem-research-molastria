@@ -6033,7 +6033,7 @@ function benchName(b) {
   return `${nm} <span class="comp">${b.basis} · ${meth}</span>`;
 }
 function renderBench(rows) {
-  let h = '<thead><tr><th>类别</th><th>体系 · 基组 · 方法</th><th>比较量</th><th class="r">PySCF</th><th class="r">本页</th><th class="r">偏差</th><th></th></tr></thead><tbody>';
+  let h = `<thead><tr><th scope="col">类别</th><th scope="col">体系 · 基组 · 方法</th><th scope="col">比较量</th><th scope="col" class="r">PySCF</th><th scope="col" class="r">本页</th><th scope="col" class="r">偏差</th><th scope="col"><span class="sr-only">${document.documentElement.lang === 'en' ? 'Pass or fail status' : '通过状态'}</span></th></tr></thead><tbody>`;
   rows.forEach(b => {
     const ok = b.dev != null && Math.abs(b.dev) <= b.tol;
     const d = b.q === 'td' ? 4 : 8;

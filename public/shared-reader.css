@@ -73,6 +73,7 @@
 /* 演示 */
 .fs-reset{margin-inline-start:auto;border-style:dashed}
 .fs-demo :is(sub,sup),.chm-topic :is(sub,sup),.aim-topic :is(sub,sup){font-size:.76em;line-height:0}
+.chm-table tbody th{font-weight:inherit;color:inherit;font-size:inherit}
 
 /* 文献小卡片：电脑上贴着那条引用，手机上从底边升起 */
 .rd-view{position:fixed;inset:0;z-index:-1;visibility:hidden;pointer-events:none}
