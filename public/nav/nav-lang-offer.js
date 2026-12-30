@@ -23,13 +23,20 @@
   bar.setAttribute('aria-label', 'Language');
   bar.innerHTML = '<button type="button" class="cr-offer-go">Read this site in English</button>'
     + '<button type="button" class="cr-offer-x" aria-label="Close and stay in Chinese"><svg width="14" height="14" viewBox="0 0 12 12" fill="none" stroke="currentColor" stroke-width="1.6" stroke-linecap="round" aria-hidden="true"><path d="m3 3 6 6M9 3 3 9"/></svg></button>';
-  const done = () => { try { localStorage.setItem('molastria-lang-offer', '1'); } catch { /* private mode */ } };
-  bar.querySelector('.cr-offer-go').addEventListener('click', () => { done(); window.MolAstriaSwitchLang?.(); });
-  bar.querySelector('.cr-offer-x').addEventListener('click', () => { done(); bar.remove(); });
   // 键盘走到卡片底下的控件时先让开，别把焦点盖住
-  document.addEventListener('focusin', (e) => {
+  const onFocusIn = (e) => {
     const a = bar.getBoundingClientRect(), b = e.target.getBoundingClientRect?.();
     bar.toggleAttribute('data-yield', !!b && !bar.contains(e.target) && !e.target.contains(bar) && b.left < a.right && b.right > a.left && b.top < a.bottom && b.bottom > a.top);
+  };
+  document.addEventListener('focusin', onFocusIn);
+  const done = () => { try { localStorage.setItem('molastria-lang-offer', '1'); } catch { /* private mode */ } };
+  bar.querySelector('.cr-offer-go').addEventListener('click', () => { done(); window.MolAstriaSwitchLang?.(); });
+  bar.querySelector('.cr-offer-x').addEventListener('click', () => {
+    done();
+    document.removeEventListener('focusin', onFocusIn);
+    const dismiss = window.MolAstriaA11y?.dismissOverlay;
+    if (dismiss) dismiss(bar, { fallback: ['#main', 'main', '#cr-lang'] });
+    else bar.remove();
   });
   let shown = false;
   const show = () => {

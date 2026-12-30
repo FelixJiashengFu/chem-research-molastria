@@ -309,7 +309,6 @@
   };
   const saveOrder = (ids) => { savePins(ids); renderPins(); };
 
-  // ── Fit the five groups and pinned links, or switch to a compact menu.
   const phone = matchMedia('(max-width:760px)');
   let compact = false;
   const fits = () => row.scrollWidth <= row.clientWidth + 0.5;
@@ -323,7 +322,6 @@
     compact = phone.matches;
     nav.classList.remove('cr-hide-tagline');
     if (!compact) {
-      // Give the reader's pinned sections the space used by the optional subtitle before hiding any links.
       if (items.length && !fits()) nav.classList.add('cr-hide-tagline');
       for (let i = items.length - 1; i >= 0 && !fits(); i--) items[i].hidden = true;
       compact = !fits();
@@ -338,9 +336,16 @@
     markCurrent();
   };
 
-  // ── Dialog controller shared by navigation, account and page overlays.
   const FOCUSABLE = 'a[href], button:not([disabled]), input:not([disabled]), select:not([disabled]), textarea:not([disabled]), [tabindex]:not([tabindex="-1"])';
   const focusablesOf = (el) => (el ? [...el.querySelectorAll(FOCUSABLE)].filter((n) => !n.hidden && n.offsetParent !== null && !n.closest('[hidden], [inert]')) : []);
+  const isVisibleEl = (el) => {
+    if (!el || !el.isConnected) return false;
+    if (el.closest?.('[hidden], [aria-hidden="true"], [inert]')) return false;
+    const style = getComputedStyle(el);
+    if (style.display === 'none' || style.visibility === 'hidden' || style.visibility === 'collapse') return false;
+    const r = el.getBoundingClientRect();
+    return r.width > 0 || r.height > 0;
+  };
   const DialogController = (() => {
     const stack = [];
     const resolveEl = (ref) => {
@@ -367,14 +372,6 @@
         panel.style.maxHeight = `${Math.max(minHeight, Math.floor((innerHeight - margin - top) / scale))}px`;
       }
     }
-    const isVisibleEl = (el) => {
-      if (!el || !el.isConnected) return false;
-      if (el.closest('[hidden], [aria-hidden="true"]')) return false;
-      const style = getComputedStyle(el);
-      if (style.display === 'none' || style.visibility === 'hidden' || style.visibility === 'collapse') return false;
-      const r = el.getBoundingClientRect();
-      return r.width > 0 || r.height > 0;
-    };
     const hasNativeModal = () => {
       try {
         return !!document.querySelector('dialog:modal');
@@ -424,7 +421,8 @@
       clampViewportHeight(panel, { margin });
     }
     document.addEventListener('keydown', (e) => {
-      const top = [...stack].reverse().find((d) => d.isOpen());
+      let top = null;
+      for (let i = stack.length - 1; i >= 0; i--) { const d = stack[i]; if (!d.isOpen()) continue; if (isModal(d)) { top = d; break; } if (!top) top = d; }
       if (!top) return;
       if (e.key === 'Escape' && !e.defaultPrevented) {
         if (!isModal(top) && hasUntrackedModal()) return;
@@ -696,12 +694,10 @@
   // ── Account summary and entry point.
   const acctBtn = nav.querySelector('#cr-acct'), acctPop = nav.querySelector('#cr-acct-pop');
   const planOf = (a) => {
-    // the same reading as the account page: a grant without a billing cycle is a VIP card or the site admin's own access
     const gifted = !!a.grant && a.role === 'pro' && !a.cycle;
     const kind = gifted ? (a.grant.source === 'admin' ? 'admin' : 'vip') : ['pro', 'owner', 'member'].includes(a.role) && a.pro ? a.role : 'free';
     return { kind, label: { pro: 'Pro', owner: L('课题组', 'Lab'), member: L('课题组成员', 'Lab member'), free: L('免费账号', 'Free account'), vip: 'VIP', admin: L('站长', 'Admin') }[kind] };
   };
-  // Cloud sync (sync/sync.js): on when molastria-sync is "on"; the last result is in molastria-sync-status.
   const syncOn = () => { try { return localStorage.getItem('molastria-sync') === 'on'; } catch { return false; } };
   function paintAcct() {
     const a = readAccount();
@@ -743,7 +739,6 @@
   document.addEventListener('molastria:sync', () => { if (!acctPop.hidden) { panels?.fillAcct?.(); panels?.reclampOverlays(); } });
   paintAcct();
 
-  // 主题：未手动选择时跟随系统；点击后在浅色 / 深色之间切换并记住。
   const root = document.documentElement;
   const themeBtn = nav.querySelector('#cr-theme');
   const darkMQ = matchMedia('(prefers-color-scheme: dark)');
@@ -909,7 +904,8 @@
   }
   const autoTabs = () => document.querySelectorAll('[role="tablist"][data-a11y-tablist]').forEach((el) => bindTablist(el));
   if (document.readyState === 'complete') autoTabs(); else document.addEventListener('DOMContentLoaded', autoTabs, { once: true });
-  window.MolAstriaA11y = Object.freeze({ bindTablist });
+  const dismissOverlay=(box,o={})=>{if(!box)return null;const a=document.activeElement;let dst=null;if(o.restoreFocus||(a&&box.contains?.(a))){const pick=(v)=>{if(!v||dst)return;if(Array.isArray(v)){v.forEach(pick);return;}if(typeof v==='function'){pick(v(box));return;}if(typeof v==='string'){try{document.querySelectorAll(v).forEach(pick);}catch{}return;}if(v!==document.body&&v!==document.documentElement&&!box.contains?.(v)&&isVisibleEl(v)&&!v.disabled&&v.getAttribute?.('aria-disabled')!=='true'&&typeof v.focus==='function')dst=v;};pick(o.fallback??o.fallbacks);if(dst){if(!dst.hasAttribute?.('tabindex')&&!dst.isContentEditable&&!dst.matches?.(FOCUSABLE)){dst.setAttribute('tabindex','-1');dst.addEventListener?.('blur',()=>dst.removeAttribute('tabindex'),{once:true});}try{dst.focus({preventScroll:true});}catch{try{dst.focus();}catch{}}}}if(typeof o.remove==='function')o.remove(box);else box.remove?.();return dst;};
+  window.MolAstriaA11y = Object.freeze({ bindTablist, dismissOverlay });
   window.bindTablist = bindTablist;
   // Language switch/restore (nav/nav-lang-restore.js).
   const RESTORE = 'molastria-lang-restore';
@@ -1031,8 +1027,7 @@
   aiButton.addEventListener('click', () => loadAI().then((ai) => ai.openDrawer()).catch((e) => alert(e.message)));
   window.ChemHub = Object.assign(window.ChemHub || {}, { link, loadAI, isDark });
 
-  // Narrow or short windows (phones, landscape, zoom): the bar leaves while reading down and returns on the way up, on focus and near
-  // the top. A jump made by the page (link, chapter, Back, Tab) keeps it as it is: the target was placed for the current height.
+  // Auto-hide header on narrow/short viewports while scrolling down.
   const tight = matchMedia('(max-width:760px),(max-height:480px)');
   let away = false, lastY = scrollY, jump = Infinity;
   const measure = () => { root.style.setProperty('--cr-nav-height', away ? 'env(safe-area-inset-top,0px)' : `${nav.offsetHeight}px`); panels?.reclampOverlays(); };
@@ -1152,7 +1147,6 @@
       if (pointerActive) return;
 
       const behavior = 'instant';
-      // 1. Keep focused control visible inside its nearest vertically scrollable container (e.g. .guide-toc).
       for (let p = el.parentElement; p && p !== document.body && p !== root; p = p.parentElement) {
         if (!isScrollableY(p)) continue;
         const pr = p.getBoundingClientRect();
@@ -1163,7 +1157,6 @@
         break;
       }
 
-      // 2. Keep it clear of .cr-header and sticky subheaders at the top of the viewport.
       const pad = 6;
       const margin = 10;
       let er = el.getBoundingClientRect();
@@ -1178,7 +1171,6 @@
         }
       }
 
-      // 3. Keep it clear of .cr-dl at the bottom; hide .cr-dl if they still overlap.
       const dlr = activeDlRect(el);
       if (!dlr) { clearYield(); return; }
       if (rectsOverlap(er, dlr, pad)) {
@@ -1198,7 +1190,7 @@
     }, true);
   }
 
-  // Website only. SW=false is the client half of the kill switch in docs/RUNBOOK.md.
+  // SW=false kill switch (docs/RUNBOOK.md).
   const SW = true;
   const sw = navigator.serviceWorker;
   if (sw && window.isSecureContext && /^https?:$/.test(location.protocol) && !window.__CHEM_LOCATION__ && !window.__MOLASTRIA_DESKTOP__
@@ -1209,7 +1201,6 @@
         caches.keys().then((ks) => ks.forEach((k) => { if (k.startsWith('molastria-')) caches.delete(k); })).catch(() => {});
         return;
       }
-      // On the first visit this page loaded before the worker existed: tell it what to keep, so it also opens offline.
       const first = !sw.controller;
       sw.register(link('sw.js')).then(() => sw.ready).then((r) => {
         if (!first || !r.active) return;

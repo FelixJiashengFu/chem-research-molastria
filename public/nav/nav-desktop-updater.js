@@ -21,7 +21,31 @@
       + '<div class="cr-update-actions"><button type="button" class="cr-update-later">稍后</button><button type="button" class="cr-update-go">立即更新</button></div>';
     document.body.append(box);
     const msg = box.querySelector('.cr-update-msg'), go = box.querySelector('.cr-update-go'), later = box.querySelector('.cr-update-later');
-    later.addEventListener('click', () => { write(localStorage, SNOOZE, { version: u.version, until: Date.now() + 3 * 864e5 }); box.remove(); });
+    const isOutside = (el) => !!el && el !== document.body && el !== document.documentElement && !box.contains(el);
+    let lastFocus = isOutside(document.activeElement) ? document.activeElement : null;
+    const onFocusIn = (e) => { if (isOutside(e.target)) lastFocus = e.target; };
+    document.addEventListener('focusin', onFocusIn);
+    let dlg = null;
+    const dismiss = (restoreFocus) => {
+      if (!box.isConnected) return;
+      write(localStorage, SNOOZE, { version: u.version, until: Date.now() + 3 * 864e5 });
+      document.removeEventListener('focusin', onFocusIn);
+      dlg?.close(false);
+      const helper = window.MolAstriaA11y?.dismissOverlay;
+      if (helper) helper(box, { fallback: [lastFocus, '#main', 'main', '.cr-header a, .cr-header button'], restoreFocus: !!restoreFocus });
+      else box.remove();
+    };
+    dlg = window.MolAstriaDialog?.create({
+      getPanel: () => box,
+      isOpen: () => box.isConnected,
+      onClose: (restore) => dismiss(restore),
+      modal: false,
+      dismissOnOutsideClick: false,
+      dismissOnFocusOut: false,
+      onEscape: () => !later.disabled,
+    }) || null;
+    dlg?.open();
+    later.addEventListener('click', () => dismiss(false));
     go.addEventListener('click', () => {
       go.disabled = later.disabled = true;
       go.textContent = '正在下载…';
