@@ -1894,13 +1894,14 @@ async function main() {
                   label: el.getAttribute('aria-label'),
                 })),
               }));
-              assert.equal(newsInfo.schemes.length, 3, 'news renders 3 figure.nw-scheme diagrams');
+              // Lower bounds: every new story adds tables and diagrams, so an exact count breaks on the next one.
+              assert.ok(newsInfo.schemes.length >= 3, `news renders its figure.nw-scheme diagrams (${newsInfo.schemes.length})`);
               for (const s of newsInfo.schemes) {
                 assert.equal(s.role, null, 'figure.nw-scheme must not set role="region"');
                 assert.equal(s.tabindex, '0', 'figure.nw-scheme must remain keyboard focusable');
                 assert.equal(s.svgRole, 'img', 'figure.nw-scheme svg keeps role="img"');
               }
-              assert.equal(newsInfo.tables.length, 35, 'news renders 35 .nw-table-wrap containers');
+              assert.ok(newsInfo.tables.length >= 35, `news renders its .nw-table-wrap containers (${newsInfo.tables.length})`);
               for (const t of newsInfo.tables) {
                 assert.equal(t.role, 'group', '.nw-table-wrap must use role="group"');
                 assert.equal(t.tabindex, '0', '.nw-table-wrap must remain keyboard focusable');

@@ -4660,6 +4660,7 @@ check('quantum carnival: the hub links its live pavilions, the physics page comp
   const T = async () => Number((await text(p, '#d2-read .fs-big')).replace(/\s*×\s*10/, 'e').replace(/[⁻⁰¹²³⁴⁵⁶⁷⁸⁹]/g, (c) => '-0123456789'['⁻⁰¹²³⁴⁵⁶⁷⁸⁹'.indexOf(c)]));
   const te = await T(); await p.selectOption('#d2-m', 'd'); assert.ok(await T() < te * 1e-3, 'deuteron ≪ electron');
   await p.selectOption('#d2-m', 'e'); await p.click('#d2-go');
+  await p.locator('#d2-packet').scrollIntoViewIfNeeded(); // the packet only moves while its canvas is on screen
   await p.waitForFunction(() => /已穿过势垒的概率：0\.[1-9]/.test(document.querySelector('#d2-pcap').textContent), null, { timeout: 15000 });
   // Demo 3: 0°, 90°, 0° lets a quarter through; demo 4: the optimal angles give 2√2.
   assert.match(await text(p, '#d3-read'), /穿过全部三台\s*0\.25/);
