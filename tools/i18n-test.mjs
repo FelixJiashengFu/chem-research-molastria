@@ -82,6 +82,7 @@ function createMockEnv({ lang = 'en', search = '', dict = null, parentDict = nul
   const listeners = new Map();
   let observerInstance = null;
   let treeWalkerCount = 0;
+  let closestCount = 0;
 
   let root = null;
   class MockNode {
@@ -156,6 +157,7 @@ function createMockEnv({ lang = 'en', search = '', dict = null, parentDict = nul
       return false;
     }
     closest(sel) {
+      closestCount++;
       let cur = this;
       while (cur) {
         if (cur.matches(sel)) return cur;
@@ -272,6 +274,8 @@ function createMockEnv({ lang = 'en', search = '', dict = null, parentDict = nul
     getObserver: () => observerInstance,
     getTreeWalkerCount: () => treeWalkerCount,
     resetTreeWalkerCount: () => { treeWalkerCount = 0; },
+    getClosestCount: () => closestCount,
+    resetClosestCount: () => { closestCount = 0; },
   };
 }
 
@@ -1009,4 +1013,120 @@ test('homepage mixed-language headings retain their English wording when split i
   for (const { lead, tail, name } of nodes) {
     assert.equal(lead.nodeValue + tail.nodeValue, name + ' · ' + expected.get(name));
   }
+});
+
+test('walk() executes at most 1 closest(SKIP) call per subtree and skips yielded descendants', async () => {
+  const dict = {
+    '统一搜索': 'Search',
+    '数据库': 'Databases',
+    '搜索目录': 'Search catalogue',
+    '关闭': 'Close',
+    '生成的输入': 'Generated input',
+  };
+  const { body, MockElement, MockText, getClosestCount, resetClosestCount, getTreeWalkerCount, resetTreeWalkerCount } = createMockEnv({ lang: 'en', dict });
+
+  // Initial walk(document.documentElement) should call closest(SKIP) at most once.
+  assert.ok(getClosestCount() <= 1, `initial walk called closest() ${getClosestCount()} times, expected <= 1`);
+
+  resetClosestCount();
+  resetTreeWalkerCount();
+
+  // Build a subtree with nested elements, text nodes, attributes, and SKIP boundaries before attaching.
+  const container = new MockElement('section', { title: '数据库' });
+  for (let i = 0; i < 5; i++) {
+    const card = new MockElement('div', { 'aria-label': '关闭' });
+    const span = new MockElement('span', { title: '统一搜索' });
+    span.append(new MockText('统一搜索'));
+    card.append(span);
+    container.append(card);
+  }
+  const skippedInput = new MockElement('input', { translate: 'no', placeholder: '搜索目录', 'aria-label': '关闭' });
+  const skippedPre = new MockElement('pre', { 'aria-label': '生成的输入' });
+  const preCode = new MockElement('code');
+  preCode.append(new MockText('统一搜索'));
+  skippedPre.append(preCode);
+  container.append(skippedInput);
+  container.append(skippedPre);
+
+  body.append(container);
+  await new Promise((r) => setTimeout(r, 20));
+
+  assert.equal(getTreeWalkerCount(), 1, 'walk() creates exactly one TreeWalker for the subtree');
+  assert.equal(getClosestCount(), 1, 'walk() calls closest(SKIP) once on rootNode and zero times on yielded descendants or SKIP boundaries');
+  assert.equal(container.getAttribute('title'), 'Databases');
+  assert.equal(container.childNodes[0].getAttribute('aria-label'), 'Close');
+  assert.equal(container.childNodes[0].childNodes[0].childNodes[0].nodeValue, 'Search');
+  assert.equal(skippedInput.getAttribute('placeholder'), 'Search catalogue');
+  assert.equal(skippedInput.getAttribute('aria-label'), 'Close');
+  assert.equal(skippedPre.getAttribute('aria-label'), 'Generated input');
+  assert.equal(preCode.childNodes[0].nodeValue, '统一搜索', 'child text inside <pre> stays untranslated');
+
+  // Appending a nested SKIP element directly inside an existing SKIP parent must not translate its boundary attrs.
+  const nestedSkip = new MockElement('div', { translate: 'no', 'aria-label': '关闭', title: '数据库' });
+  skippedPre.append(nestedSkip);
+  await new Promise((r) => setTimeout(r, 20));
+  assert.equal(nestedSkip.getAttribute('aria-label'), '关闭', 'nested SKIP boundary aria-label stays untranslated');
+  assert.equal(nestedSkip.getAttribute('title'), '数据库', 'nested SKIP boundary title stays untranslated');
+});
+
+test('flush() prunes queued descendants and descendant attribute mutations when an ancestor is in the same batch', async () => {
+  const dict = {
+    '统一搜索': 'Search',
+    '数据库': 'Databases',
+    '关闭': 'Close',
+    '搜索目录': 'Search catalogue',
+  };
+  const { body, MockElement, MockText, getTreeWalkerCount, resetTreeWalkerCount, getClosestCount, resetClosestCount } = createMockEnv({ lang: 'en', dict });
+
+  const standalone = new MockElement('div', { title: '数据库' });
+  body.append(standalone);
+  await new Promise((r) => setTimeout(r, 20));
+  assert.equal(standalone.getAttribute('title'), 'Databases');
+
+  resetTreeWalkerCount();
+  resetClosestCount();
+
+  // Queue a parent container together with nested descendants and descendant attribute mutations in one batch.
+  const section = new MockElement('section', { title: '数据库' });
+  body.append(section);
+  const cards = [];
+  for (let i = 0; i < 4; i++) {
+    const card = new MockElement('div');
+    section.append(card);
+    card.setAttribute('title', '关闭');
+    const label = new MockElement('span');
+    card.append(label);
+    label.setAttribute('aria-label', '搜索目录');
+    const txt = new MockText('统一搜索');
+    label.append(txt);
+    cards.push({ card, label, txt });
+  }
+
+  await new Promise((r) => setTimeout(r, 20));
+
+  assert.equal(getTreeWalkerCount(), 1, 'flush() walks only the top-level section once with zero redundant descendant walks');
+  assert.equal(getClosestCount(), 1, 'flush() runs zero redundant closest(SKIP) checks for queued descendants or their attribute mutations');
+  assert.equal(section.getAttribute('title'), 'Databases');
+  for (const { card, label, txt } of cards) {
+    assert.equal(card.getAttribute('title'), 'Close');
+    assert.equal(label.getAttribute('aria-label'), 'Search catalogue');
+    assert.equal(txt.nodeValue, 'Search');
+  }
+
+  // Standalone attribute mutation outside a queued container still translates in the same batch.
+  resetTreeWalkerCount();
+  resetClosestCount();
+  const section2 = new MockElement('section');
+  body.append(section2);
+  const child = new MockElement('span');
+  section2.append(child);
+  child.setAttribute('title', '关闭');
+  standalone.setAttribute('title', '统一搜索');
+
+  await new Promise((r) => setTimeout(r, 20));
+
+  assert.equal(getTreeWalkerCount(), 1, 'only section2 is walked');
+  assert.equal(getClosestCount(), 2, '1 closest(SKIP) for section2 walk root + 1 for standalone attribute target');
+  assert.equal(child.getAttribute('title'), 'Close');
+  assert.equal(standalone.getAttribute('title'), 'Search');
 });
