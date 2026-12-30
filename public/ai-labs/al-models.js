@@ -62,7 +62,7 @@
     return { human, machine, perHuman, perRobot, speed: perHuman / perRobot, overall: human / machine, breakEven: gain > 0 ? setup / gain : Infinity };
   }
 
-  // ── 4. 地图标签放在哪。items 每项 { x0, y0 圆点, w, h 标签大小, side: -1 海在左边 | 1 海在右边 }，box 是画布 { w, h }。
+  // ── 4. 地图标签放在哪。items 每项 { x0, y0 圆点, w, h 标签大小, side: -1 海在左边 | 1 海在右边 }，box 是画布 { w, h, dots }，dots 是另外不能压住的圆点 [x, y]。
   // 单独一家放在圆点上方，挤在一起的几家排成一列放到海那一边；再从想放的地方往外找第一个不压住别的标签和圆点的位置。
   // 结果只和输入有关，每次都一样；写回每项的 x、y（标签中心）
   function place(items, box) {
@@ -81,7 +81,7 @@
     const steps = [];
     for (let i = -60; i <= 60; i++) for (let j = -60; j <= 60; j++) steps.push([i * 6, j * 5, Math.hypot(i * 6, j * 5 * 1.3)]);
     steps.sort((a, b) => a[2] - b[2] || a[1] - b[1] || a[0] - b[0]);
-    const points = items.map((a) => ({ x: a.x0, y: a.y0, w: 9, h: 9 })), done = [];
+    const points = [...items.map((a) => [a.x0, a.y0]), ...box.dots || []].map(([x, y]) => ({ x, y, w: 9, h: 9 })), done = [];
     const turn = (p, q, r) => (q[0] - p[0]) * (r[1] - p[1]) - (q[1] - p[1]) * (r[0] - p[0]);
     const meet = (p, q, r, s) => turn(p, q, r) * turn(p, q, s) < 0 && turn(r, s, p) * turn(r, s, q) < 0;
     // 细线穿过一个标签，或者和另一根细线交叉，都算一次；从同一个圆点出发的不算

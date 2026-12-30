@@ -70,6 +70,8 @@ test('map: bits, land and labels that never cover each other', () => {
     items.forEach((a, i) => items.forEach((b, j) => { if (i < j) assert.ok(Math.abs(a.x - b.x) >= (a.w + b.w) / 2 || Math.abs(a.y - b.y) >= (a.h + b.h) / 2, `${region} ${W}px: ${labs[i].abbr} and ${labs[j].abbr} overlap`); }));
     items.forEach((a, i) => { assert.ok(a.x - a.w / 2 >= 0 && a.x + a.w / 2 <= W && a.y - a.h / 2 >= 0 && a.y + a.h / 2 <= 560, `${region} ${W}px: ${labs[i].abbr} is inside`); items.forEach((b) => assert.ok(Math.abs(a.x - b.x0) >= a.w / 2 || Math.abs(a.y - b.y0) >= a.h / 2, `${region} ${W}px: ${labs[i].abbr} covers a dot`)); });
   }
+  const dots = D.labs.map((l) => [(l.at[1] + 180) * 600 / 360, (75 - l.at[0]) * 263 / 130]);
+  for (const a of M.place([[550, 140], [97, 152], [258, 75]].map(([x0, y0]) => ({ x0, y0, w: 150, h: 32, side: 1 })), { w: 600, h: 263, dots })) assert.ok(dots.every(([x, y]) => Math.abs(a.x - x) >= a.w / 2 || Math.abs(a.y - y) >= a.h / 2), 'region names keep clear of every dot');
 });
 
 const refIds = new Set(D.refs.map((r) => r.id));

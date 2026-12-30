@@ -157,9 +157,11 @@
     const land = `<g class="al-land" transform="scale(${k.toFixed(4)}) translate(${(-vx).toFixed(3)} ${(-vy).toFixed(3)})"><path d="${dots(every)}" stroke-width="${(Math.min(gap * 0.56, Math.max(5.5, gap * 0.34)) / k).toFixed(3)}"/></g>`;
     let body;
     if (!region) {
-      const POS = { ap: [150, 21], na: [-122, 15], eu: [-25, 53] }, fs = small ? 12 : 15, h = small ? 26 : 32;
+      const POS = { ap: [150, 21], na: [-122, 15], eu: [-25, 53] }, fs = 15, h = 32, tags = {};
+      // 地区的名字也走 place：离想放的地方最近、不压住任何一家的圆点。手机上地图太小，名字会被挤到别的洲去，只画圆点，用上面的按钮放大
+      if (!small) M.place(Object.keys(D.regions).map((r) => { const t = `${tx(D.regions[r])} ${count('region', r)}`, [lon, lat] = POS[r]; return (tags[r] = { t, x0: (px(lon) - vx) * k, y0: (py(lat) - vy) * k + h * 0.95, w: [...t].reduce((s, c) => s + (c > '⺀' ? fs : fs * 0.6), 0) + 26, h, side: 1 }); }), { w: W, h: H, dots: labs.map(at) });
       body = `${labs.map((l) => { const [x, y] = at(l); return `<circle class="al-dot" cx="${x.toFixed(1)}" cy="${y.toFixed(1)}" r="${small ? 2.6 : 4.2}"/>`; }).join('')}
-        ${Object.keys(D.regions).map((r) => { const n = count('region', r), [lon, lat] = POS[r], t = `${tx(D.regions[r])} ${n}`, w = [...t].reduce((s, c) => s + (c > '⺀' ? fs : fs * 0.6), 0) + 26, x = Math.min(W - w / 2 - 4, Math.max(w / 2 + 4, (px(lon) - vx) * k)), y = (py(lat) - vy) * k; return `<g class="al-pin" role="button" tabindex="0" data-r="${r}" aria-label="${esc(T(`放大${tx(D.regions[r])}，${n} 家`, `Zoom to ${tx(D.regions[r])}, ${n} laboratories`))}"><rect x="${(x - w / 2).toFixed(1)}" y="${(y - h / 2).toFixed(1)}" width="${w.toFixed(1)}" height="${h}" rx="${h / 2}"/><text x="${x.toFixed(1)}" y="${(y + fs * 0.36).toFixed(1)}" font-size="${fs}">${esc(t)}</text></g>`; }).join('')}`;
+        ${Object.keys(tags).map((r) => { const n = count('region', r), { t, w, x, y } = tags[r]; return `<g class="al-pin" role="button" tabindex="0" data-r="${r}" aria-label="${esc(T(`放大${tx(D.regions[r])}，${n} 家`, `Zoom to ${tx(D.regions[r])}, ${n} laboratories`))}"><rect x="${(x - w / 2).toFixed(1)}" y="${(y - h / 2).toFixed(1)}" width="${w.toFixed(1)}" height="${h}" rx="${h / 2}"/><text x="${x.toFixed(1)}" y="${(y + fs * 0.36).toFixed(1)}" font-size="${fs}">${esc(t)}</text></g>`; }).join('')}`;
     } else if (list) {
       body = labs.map((l) => { const [x, y] = at(l); return `<circle class="al-dot" cx="${x.toFixed(1)}" cy="${y.toFixed(1)}" r="3.6"/>`; }).join('');
     } else {
