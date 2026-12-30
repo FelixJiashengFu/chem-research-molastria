@@ -199,8 +199,15 @@ window.MOLASTRIA_PLAY_WAVE = (kit) => {
   const desc = (v) => (L.goal.type === 'fringes' ? `屏上数到 ${v} 条亮纹` : L.goal.type === 'past' ? `穿过势垒的概率 ${pct(v)}` : `框里的概率最高 ${pct(v)}`);
 
   // ── 运行 ────────────────────────────────────────────────────────────
+  let inView = true;
+  const canStep = () => playing && inView && !document.hidden;
   function setGo() { goBtn.textContent = playing ? '暂停' : run && !run.done() && run.s.steps ? '继续' : '运行'; }
-  function stop() { playing = false; cancelAnimationFrame(anim); setGo(); }
+  function cancelAnim() { if (anim) { cancelAnimationFrame(anim); anim = 0; } }
+  function syncAnim() {
+    if (!canStep()) { cancelAnim(); return; }
+    if (!anim) { lastT = 0; anim = requestAnimationFrame(tick); }
+  }
+  function stop() { playing = false; cancelAnim(); setGo(); }
   function rewind() { cancelScheduledDraw(); stop(); run = null; hist = []; imgDirty = true; }
   function go() {
     if (playing) { stop(); status(); draw(); return; }
@@ -208,10 +215,11 @@ window.MOLASTRIA_PLAY_WAVE = (kit) => {
     playing = true; carry = 0; lastT = 0; setGo();
     if (!still()) say(msg, '');
     else say(msg, '计算中…');
-    anim = requestAnimationFrame(tick);
+    syncAnim();
   }
   function tick(now) {
-    if (!playing) return;
+    anim = 0;
+    if (!canStep()) return;
     const fast = still(), frame = lastT ? Math.min(100, now - lastT) : 16;
     lastT = now;
     carry = Math.min(carry + (90 * frame) / 1000, 6); // 目标约每秒 90 步
@@ -226,7 +234,7 @@ window.MOLASTRIA_PLAY_WAVE = (kit) => {
     if (!fast) draw();
     if (run.done()) { finish(); return; }
     if (now - lastRead > 1000) { lastRead = now; status(); }
-    anim = requestAnimationFrame(tick);
+    if (canStep()) anim = requestAnimationFrame(tick);
   }
   function finish() {
     stop();
@@ -325,6 +333,17 @@ window.MOLASTRIA_PLAY_WAVE = (kit) => {
           if (d) { e.preventDefault(); cursor = { x: Math.max(1, Math.min(N - 1, cursor.x + d[0] * n)), y: Math.max(1, Math.min(N - 1, cursor.y + d[1] * n)) }; draw(); return; }
           if (e.key === ' ' || e.key === 'Enter') { e.preventDefault(); if (blocked()) return; brush(cursor.x, cursor.y); edited(); }
         });
+        if (typeof IntersectionObserver === 'function') {
+          new IntersectionObserver((es) => {
+            const last = es[es.length - 1];
+            if (!last) return;
+            inView = !!last.isIntersecting;
+            syncAnim();
+          }, { threshold: 0.15 }).observe(cv);
+        }
+        if (typeof document.addEventListener === 'function') {
+          document.addEventListener('visibilitychange', syncAnim);
+        }
         const first = LV.findIndex((x) => x.stars.length && !got()[x.id]);
         choose(first < 0 ? 0 : first);
       },
