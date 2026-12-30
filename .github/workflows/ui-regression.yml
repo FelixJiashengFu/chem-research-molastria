@@ -36,7 +36,8 @@ jobs:
       - run: npm ci --prefix tools/e2e --ignore-scripts --no-audit
       - name: Shared UI, forms, loading budgets and deep links
         run: |
-          node --test tools/shared-nav-budget-test.mjs tools/control-contrast-test.mjs \
+          node --test tools/shared-nav-budget-test.mjs tools/shared-nav-layout-test.mjs tools/control-contrast-test.mjs \
+            tools/overlay-dismiss-a11y-test.mjs tools/sim-lifecycle-test.mjs \
             tools/account-signin-context-test.mjs tools/account-lang-restore-test.mjs \
             tools/form-a11y-test.mjs tools/copy-status-test.mjs tools/canvas-reorder-a11y-test.mjs \
             tools/shortcut-a11y-test.mjs tools/viewer-canvas-controls-test.mjs \

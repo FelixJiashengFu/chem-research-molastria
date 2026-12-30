@@ -442,7 +442,7 @@ def test_read_only_callers_avoid_atoms_copy(si_atoms, lot, source, monkeypatch):
         "theory_keys": {},
         "created_at": "2026-01-01T00:00:00Z",
     }
-    local_catalog._index(conn, manifest, [rec])
+    local_catalog._index(conn, manifest, [(0, 0, rec)])
     assert copy_calls == 0
 
     key = export._geometry_key(rec)
