@@ -1,6 +1,6 @@
 import test from 'node:test';
 import assert from 'node:assert/strict';
-import { readFileSync, readdirSync } from 'node:fs';
+import { existsSync, readFileSync, readdirSync } from 'node:fs';
 import { join, posix } from 'node:path';
 import { fileURLToPath } from 'node:url';
 import vm from 'node:vm';
@@ -892,6 +892,250 @@ test('static HTML attributes and titles: every section-chunked page translates p
   }
 
   assert.deepEqual(failures, [], `untranslated static HTML attributes/titles found:\n${failures.join('\n')}`);
+});
+
+test('non-chunked HTML pages: static CJK titles, skip links, and aria-label/placeholder attributes declare English overrides', () => {
+  const HAN = /[㐀-鿿]/;
+  const norm = (s) => s.replace(/\s+/g, ' ').trim();
+  const ENT = { amp: '&', lt: '<', gt: '>', quot: '"', '#39': "'", apos: "'", nbsp: ' ', times: '×', middot: '·', rarr: '→', larr: '←', hellip: '…' };
+  const decode = (s) => s.replace(/&(#x?[0-9a-f]+|\w+);/gi, (m, e) => (e[0] === '#' ? String.fromCodePoint(e[1] === 'x' ? parseInt(e.slice(2), 16) : Number(e.slice(1))) : ENT[e] ?? m));
+  const VOID = new Set(['area', 'base', 'br', 'col', 'embed', 'hr', 'img', 'input', 'link', 'meta', 'param', 'source', 'track', 'wbr']);
+  const SHARED_SCRIPTS = new Set([
+    'i18n.js',
+    'shared-nav.js',
+    'shared-widgets.js',
+    'shared-live.js',
+    'shared-reader.js',
+    'shared-canvas-theme.js',
+    'backdrop.js',
+    'glossary/gloss.js',
+    'search-terms.js',
+  ]);
+  const SKIP_PREFIXES = ['research-atlas/app/', 'nmr/nmrium/app/', 'dft/history/app/', 'qchem/app/'];
+  const SKIP_FILES = new Set(['nmr/walkthrough/player.html']);
+
+  const coreDict = evalChunk('public/i18n/en-core.js');
+  const { win } = createMockEnv({ lang: 'en', dict: coreDict });
+  const t = win.ChemI18n.t;
+  const coreTranslates = (val) => {
+    const out = t(val);
+    return out !== val && !HAN.test(out);
+  };
+
+  function walkHtml(dir, base = '') {
+    const out = [];
+    for (const ent of readdirSync(dir, { withFileTypes: true })) {
+      const rel = base ? `${base}/${ent.name}` : ent.name;
+      if (ent.isDirectory()) out.push(...walkHtml(join(dir, ent.name), rel));
+      else if (ent.name.endsWith('.html')) out.push(rel);
+    }
+    return out;
+  }
+
+  const nonChunkedPages = walkHtml(PUBLIC)
+    .filter((rel) => chunkForPage(rel) === null && !SKIP_FILES.has(rel) && !SKIP_PREFIXES.some((p) => rel.startsWith(p)))
+    .sort();
+  assert.ok(nonChunkedPages.length >= 60, `expected at least 60 non-chunked HTML pages, found ${nonChunkedPages.length}`);
+
+  function extractScripts(html) {
+    const scripts = [];
+    const lower = html.toLowerCase();
+    const n = html.length;
+    let i = 0;
+    while (i < n) {
+      const lt = html.indexOf('<', i);
+      if (lt === -1) break;
+      if (html.startsWith('<!--', lt)) {
+        const end = html.indexOf('-->', lt + 4);
+        i = end === -1 ? n : end + 3;
+        continue;
+      }
+      let j = lt + 1;
+      let quote = '';
+      while (j < n) {
+        const ch = html[j];
+        if (quote) {
+          if (ch === quote) quote = '';
+        } else if (ch === '"' || ch === "'") {
+          quote = ch;
+        } else if (ch === '>') {
+          break;
+        }
+        j++;
+      }
+      if (j >= n) break;
+      const tagContent = html.slice(lt + 1, j);
+      i = j + 1;
+      const nameMatch = tagContent.match(/^(\/?)([a-zA-Z0-9-]+)/);
+      if (!nameMatch || nameMatch[1] === '/') continue;
+      const tagName = nameMatch[2].toLowerCase();
+      if (tagName !== 'script' && tagName !== 'style') continue;
+      const closePrefix = `</${tagName}`;
+      let closeIdx = lower.indexOf(closePrefix, i);
+      while (closeIdx !== -1) {
+        const afterName = closeIdx + closePrefix.length;
+        const ch = lower[afterName];
+        if (ch === '>' || ch === ' ' || ch === '\t' || ch === '\n' || ch === '\r' || ch === '\f' || ch === '/') {
+          const closeEnd = html.indexOf('>', afterName);
+          if (tagName === 'script') {
+            scripts.push({
+              attrs: tagContent.slice(nameMatch[0].length),
+              body: html.slice(i, closeIdx),
+            });
+          }
+          i = closeEnd === -1 ? n : closeEnd + 1;
+          break;
+        }
+        closeIdx = lower.indexOf(closePrefix, afterName);
+      }
+      if (closeIdx === -1) break;
+    }
+    return scripts;
+  }
+
+  const failures = [];
+  for (const rel of nonChunkedPages) {
+    const html = read(`public/${rel}`);
+    const pageDir = posix.dirname(rel);
+    let pageJs = '';
+    for (const script of extractScripts(html)) {
+      const srcMatch = script.attrs.match(/\bsrc=(?:"([^"]*)"|'([^']*)')/i);
+      if (!srcMatch) {
+        pageJs += `\n${script.body}`;
+        continue;
+      }
+      const src = (srcMatch[1] ?? srcMatch[2]).split(/[?#]/)[0];
+      if (/^https?:\/\//i.test(src)) continue;
+      const resolved = posix.normalize(src.startsWith('/') ? src.slice(1) : posix.join(pageDir === '.' ? '' : pageDir, src));
+      if (SHARED_SCRIPTS.has(resolved)) continue;
+      const abs = join(PUBLIC, resolved);
+      if (existsSync(abs)) pageJs += `\n${readFileSync(abs, 'utf8')}`;
+    }
+
+    const titleMatch = html.match(/<title>([\s\S]*?)<\/title>/i);
+    if (titleMatch) {
+      const titleVal = norm(decode(titleMatch[1]));
+      if (HAN.test(titleVal) && !coreTranslates(titleVal) && !/document\.title\s*=/.test(pageJs)) {
+        failures.push(`${rel} <title>: "${titleVal}" has no en-core.js translation or document.title override`);
+      }
+    }
+
+    for (const m of html.matchAll(/<a\b([^>]*\bclass=(?:"[^"]*\b(?:skip|skip-link|network-skip|cr-skip)\b[^"]*"|'[^']*\b(?:skip|skip-link|network-skip|cr-skip)\b[^']*')[^>]*)>([\s\S]*?)<\/a>/gi)) {
+      const attrs = m[1];
+      const inner = m[2];
+      const skipText = norm(decode(inner.replace(/<[^>]+>/g, ' ')));
+      if (!HAN.test(skipText)) continue;
+      const dataEnMatch = attrs.match(/\bdata-en=(?:"([^"]*)"|'([^']*)')/i);
+      const dataEn = dataEnMatch ? norm(decode(dataEnMatch[1] ?? dataEnMatch[2])) : '';
+      const enSpanMatch = inner.match(/<span\b[^>]*\bclass=(?:"[^"]*\ben\b[^"]*"|'[^']*\ben\b[^']*')[^>]*>([\s\S]*?)<\/span>/i);
+      const enSpan = enSpanMatch ? norm(decode(enSpanMatch[1].replace(/<[^>]+>/g, ' '))) : '';
+      const idMatch = attrs.match(/\bid=(?:"([^"]*)"|'([^']*)')/i);
+      const skipId = idMatch ? (idMatch[1] ?? idMatch[2]) : '';
+      const updatedById = Boolean(skipId && pageJs.includes(skipId));
+      const hasValidDataEn = Boolean(dataEn && !HAN.test(dataEn));
+      const hasValidEnSpan = Boolean(enSpan && !HAN.test(enSpan));
+      if (!hasValidDataEn && !hasValidEnSpan && !coreTranslates(skipText) && !updatedById) {
+        failures.push(`${rel} skip link: "${skipText}" lacks CJK-free data-en, .en span, en-core.js entry, or JS override`);
+      }
+    }
+
+    const hasAriaOverride = /setAttribute\s*\(\s*['"]aria-label['"]|ariaLabel\s*=/.test(pageJs);
+    const hasPlaceholderOverride = /setAttribute\s*\(\s*['"]placeholder['"]|\.placeholder\s*=/.test(pageJs);
+
+    const lower = html.toLowerCase();
+    let i = 0;
+    const n = html.length;
+    const stack = [];
+    let noTransDepth = 0;
+
+    while (i < n) {
+      const lt = html.indexOf('<', i);
+      if (lt === -1) break;
+      if (html.startsWith('<!--', lt)) {
+        const end = html.indexOf('-->', lt + 4);
+        i = end === -1 ? n : end + 3;
+        continue;
+      }
+      let j = lt + 1;
+      let quote = '';
+      while (j < n) {
+        const ch = html[j];
+        if (quote) {
+          if (ch === quote) quote = '';
+        } else if (ch === '"' || ch === "'") {
+          quote = ch;
+        } else if (ch === '>') {
+          break;
+        }
+        j++;
+      }
+      if (j >= n) break;
+
+      const tagContent = html.slice(lt + 1, j);
+      i = j + 1;
+
+      const nameMatch = tagContent.match(/^(\/?)([a-zA-Z0-9-]+)/);
+      if (!nameMatch) continue;
+      const isClosing = nameMatch[1] === '/';
+      const tagName = nameMatch[2].toLowerCase();
+      const selfClosing = tagContent.trimEnd().endsWith('/') || VOID.has(tagName);
+
+      if (!isClosing && (tagName === 'script' || tagName === 'style')) {
+        const closePrefix = `</${tagName}`;
+        let closeIdx = lower.indexOf(closePrefix, i);
+        while (closeIdx !== -1) {
+          const afterName = closeIdx + closePrefix.length;
+          const ch = lower[afterName];
+          if (ch === '>' || ch === ' ' || ch === '\t' || ch === '\n' || ch === '\r' || ch === '\f' || ch === '/') {
+            const closeEnd = html.indexOf('>', afterName);
+            i = closeEnd === -1 ? n : closeEnd + 1;
+            break;
+          }
+          closeIdx = lower.indexOf(closePrefix, afterName);
+        }
+        if (closeIdx === -1) break;
+        continue;
+      }
+
+      if (isClosing) {
+        for (let k = stack.length - 1; k >= 0; k--) {
+          if (stack[k].tag === tagName) {
+            const removed = stack.splice(k);
+            for (const entry of removed) if (entry.isNo) noTransDepth--;
+            break;
+          }
+        }
+        continue;
+      }
+
+      const attrMap = new Map();
+      for (const m of tagContent.matchAll(/\s([a-zA-Z0-9_-]+)=(?:"([^"]*)"|'([^']*)')/g)) {
+        attrMap.set(m[1].toLowerCase(), norm(decode(m[2] ?? m[3])));
+      }
+      const isNo = attrMap.get('translate') === 'no';
+      const parentSkipped = noTransDepth > 0;
+
+      if (!parentSkipped) {
+        for (const attrName of ['placeholder', 'aria-label']) {
+          const val = attrMap.get(attrName);
+          if (!val || !HAN.test(val)) continue;
+          if (/ \/ [A-Za-z]/.test(val)) continue;
+          const dataEn = attrMap.get('data-en') || '';
+          const overridden = attrName === 'aria-label' ? hasAriaOverride : hasPlaceholderOverride;
+          if (!coreTranslates(val) && !(dataEn && !HAN.test(dataEn)) && !overridden) {
+            failures.push(`${rel} [${attrName}]: "${val}" has no en-core.js translation or JS override`);
+          }
+        }
+      }
+
+      if (!selfClosing) {
+        stack.push({ tag: tagName, isNo });
+        if (isNo) noTransDepth++;
+      }
+    }
+  }
+
+  assert.deepEqual(failures, [], `untranslated non-chunked HTML metadata/accessibility found:\n${failures.join('\n')}`);
 });
 
 test('SKIP-boundary attribute translation: translates UI attributes on top-level SKIP elements while preserving child content, nested translate="no", and explicit lang="zh-CN" controls', async () => {
