@@ -325,7 +325,7 @@ def search_structures(
                 if "非周期条目" in str(e) or "没有原子坐标" in str(e):
                     continue  # 个别提供方混入的团簇/空条目跳过，不冒充晶体
                 raise ValueError(f"提供方 {provider} 的条目无法转换：{e}") from e
-            if target is not None and formula_of_atoms(rec.atoms) != target:
+            if target is not None and formula_of_atoms(rec._atoms_view()) != target:
                 continue  # 提供方的约化式与真实组成不符，或元素过滤取到了别的计量比
             records.append(rec)
             kept += 1

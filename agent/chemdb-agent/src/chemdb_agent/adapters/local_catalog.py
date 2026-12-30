@@ -78,7 +78,7 @@ def _index(
     )
     rows: list[tuple[Any, ...]] = []
     for line_no, byte_offset, r in records:
-        atoms = r.atoms
+        atoms = r._atoms_view()
         rows.append(
             (
                 r.record_id,

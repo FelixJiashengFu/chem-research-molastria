@@ -212,8 +212,17 @@ def search_structures(
         nelements_min=len(parts) or None, nelements_max=len(parts) or None,
         energy_above_hull_max=energy_above_hull_max, band_gap_min=band_gap_min, band_gap_max=band_gap_max,
     )
-    return [r for r in records if (target is None or formula_of_atoms(r.atoms) == target)
-            and (not parts or set(r.atoms.get_chemical_symbols()) == set(parts))]
+    if target is None and not parts:
+        return records
+    target_elements = set(parts)
+    filtered: list[UnifiedRecord] = []
+    for r in records:
+        atoms = r._atoms_view()
+        if (target is None or formula_of_atoms(atoms) == target) and (
+            not target_elements or set(atoms.get_chemical_symbols()) == target_elements
+        ):
+            filtered.append(r)
+    return filtered
 
 
 def get_record(material_id: str, api_key: str | None = None) -> UnifiedRecord:
