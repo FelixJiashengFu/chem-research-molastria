@@ -733,3 +733,471 @@ test('assets/charts.js RA.svg sets role="img", aria-labelledby, aria-describedby
   assert.equal(svg3.getAttribute('role'), 'img');
   assert.equal(svg3.getAttribute('aria-label'), '统计图表');
 });
+
+function createRichMockDom({ lang = 'zh-CN', motion = '', reducedMotion = false, h1Text = 'MIT 研究网络' } = {}) {
+  const byId = new Map();
+  let activeElement = null;
+
+  const makeEl = (tag, init = {}) => {
+    const attrs = new Map(Object.entries(init.attrs || {}));
+    const listeners = new Map();
+    const children = [];
+    const el = {
+      tagName: tag.toUpperCase(),
+      className: init.className || '',
+      textContent: init.textContent || '',
+      value: '',
+      type: '',
+      disabled: false,
+      hidden: false,
+      size: 0,
+      selectedIndex: -1,
+      style: { cssText: '' },
+      isConnected: false,
+      children,
+      parentNode: null,
+      ownerDocument: null,
+      get id() { return attrs.get('id') || ''; },
+      set id(v) {
+        const val = String(v);
+        attrs.set('id', val);
+        if (val) byId.set(val, el);
+      },
+      setAttribute(k, v) {
+        attrs.set(k, String(v));
+        if (k === 'id') byId.set(String(v), el);
+      },
+      getAttribute(k) { return attrs.has(k) ? attrs.get(k) : null; },
+      hasAttribute(k) { return attrs.has(k); },
+      addEventListener(type, fn) {
+        if (!listeners.has(type)) listeners.set(type, new Set());
+        listeners.get(type).add(fn);
+      },
+      removeEventListener(type, fn) {
+        listeners.get(type)?.delete(fn);
+      },
+      listenerCount(type) {
+        return listeners.get(type)?.size || 0;
+      },
+      dispatchEvent(ev) {
+        const e = Object.assign({
+          target: el,
+          defaultPrevented: false,
+          propagationStopped: false,
+          preventDefault() { this.defaultPrevented = true; },
+          stopPropagation() { this.propagationStopped = true; },
+        }, ev);
+        const set = listeners.get(e.type);
+        if (set) {
+          for (const fn of [...set]) fn(e);
+        }
+        if (e.type === 'keydown' && typeof el.onkeydown === 'function') el.onkeydown(e);
+        if (e.type === 'input' && typeof el.oninput === 'function') el.oninput(e);
+        if (!e.propagationStopped && el.parentNode && typeof el.parentNode.dispatchEvent === 'function') {
+          el.parentNode.dispatchEvent(e);
+        }
+        return e;
+      },
+      click() {
+        if (typeof el.onclick === 'function') el.onclick({ target: el, preventDefault() {} });
+      },
+      focus() { activeElement = el; },
+      closest(sel) {
+        const tags = sel.split(',').map((s) => s.trim().toUpperCase());
+        let cur = el;
+        while (cur) {
+          if (tags.includes(cur.tagName)) return cur;
+          cur = cur.parentNode;
+        }
+        return null;
+      },
+      appendChild(child) {
+        child.isConnected = true;
+        child.parentNode = el;
+        child.ownerDocument = el.ownerDocument;
+        children.push(child);
+        return child;
+      },
+      append(...nodes) {
+        for (const n of nodes) el.appendChild(n);
+      },
+      replaceChildren(frag) {
+        children.length = 0;
+        if (frag && frag.children) {
+          for (const c of frag.children) {
+            c.parentNode = el;
+            c.ownerDocument = el.ownerDocument;
+            children.push(c);
+          }
+          if (el.tagName === 'SELECT' && children.length) {
+            el.selectedIndex = 0;
+            el.value = children[0].value;
+          } else if (el.tagName === 'SELECT') {
+            el.selectedIndex = -1;
+            el.value = '';
+          }
+        }
+      },
+      remove() {
+        if (el.parentNode) {
+          const idx = el.parentNode.children.indexOf(el);
+          if (idx >= 0) el.parentNode.children.splice(idx, 1);
+          el.parentNode = null;
+        }
+        el.isConnected = false;
+      },
+      querySelector(sel) {
+        return el.querySelectorAll(sel)[0] || null;
+      },
+      querySelectorAll(sel) {
+        const out = [];
+        const match = (node) => {
+          if (sel.startsWith('#')) return node.id === sel.slice(1);
+          if (sel.startsWith('.')) return String(node.className || '').split(/\s+/).includes(sel.slice(1));
+          const attrMatch = /^\[([^=\]]+)="([^"]+)"\]$/.exec(sel);
+          if (attrMatch) return node.getAttribute(attrMatch[1]) === attrMatch[2];
+          return node.tagName === sel.toUpperCase();
+        };
+        const walk = (list) => {
+          for (const c of list) {
+            if (match(c)) out.push(c);
+            if (c.children && c.children.length) walk(c.children);
+          }
+        };
+        walk(children);
+        return out;
+      },
+    };
+    if (init.id) el.id = init.id;
+    return el;
+  };
+
+  const head = makeEl('head');
+  const body = makeEl('body');
+  const h1 = makeEl('h1', { textContent: h1Text });
+  const win = {
+    matchMedia(query) {
+      return { matches: query.includes('prefers-reduced-motion: reduce') ? reducedMotion : false };
+    },
+  };
+
+  const doc = {
+    documentElement: { lang, dataset: motion ? { motion } : {} },
+    defaultView: win,
+    title: h1Text,
+    head,
+    body,
+    get activeElement() { return activeElement; },
+    createElement(tag) {
+      const el = makeEl(tag);
+      el.ownerDocument = doc;
+      return el;
+    },
+    createDocumentFragment() {
+      return {
+        children: [],
+        appendChild(child) { this.children.push(child); return child; },
+      };
+    },
+    getElementById(id) { return byId.get(id) || null; },
+    querySelector(sel) {
+      if (sel === 'h1') return h1;
+      return body.querySelector(sel) || head.querySelector(sel);
+    },
+    querySelectorAll(sel) {
+      return [...head.querySelectorAll(sel), ...body.querySelectorAll(sel)];
+    },
+  };
+  head.ownerDocument = doc;
+  body.ownerDocument = doc;
+  return { doc, win };
+}
+
+function createMockSigmaEnv(doc, win) {
+  const code = readFileSync(schoolGraphPath, 'utf8');
+  let lastCamera = null;
+  const ctx = {
+    window: win,
+    matchMedia: win.matchMedia.bind(win),
+    Sigma: function MockSigma(_graph, cont) {
+      const cv = cont.ownerDocument.createElement('canvas');
+      cont.appendChild(cv);
+      const camState = { x: 0.5, y: 0.5, ratio: 1, angle: 0 };
+      const animateCalls = [];
+      const setStateCalls = [];
+      const camera = {
+        animateCalls,
+        setStateCalls,
+        getState() { return Object.assign({}, camState); },
+        getBoundedRatio(r) { return Math.max(0.03, Math.min(4, r)); },
+        setState(next) {
+          setStateCalls.push(Object.assign({}, next));
+          Object.assign(camState, next);
+          return this;
+        },
+        animate(next, opts, cb) {
+          animateCalls.push({ next: Object.assign({}, next), opts: Object.assign({}, opts) });
+          Object.assign(camState, next);
+          if (typeof cb === 'function') cb();
+        },
+      };
+      lastCamera = camera;
+      this.getCamera = () => camera;
+      this.refresh = () => {};
+      this.scheduleRefresh = () => {};
+      this.kill = () => {};
+    },
+  };
+  ctx.globalThis = ctx;
+  vm.runInNewContext(code, ctx);
+  return { createSchoolGraph: ctx.createSchoolGraph, getLastCamera: () => lastCamera };
+}
+
+test('createRenderer mounts bilingual toolbar, handles keyboard pan/zoom/cycle/details, and ignores child control keys', () => {
+  const { doc, win } = createRichMockDom({ lang: 'en', h1Text: 'MIT Network' });
+  const { createSchoolGraph: createSG, getLastCamera } = createMockSigmaEnv(doc, win);
+
+  const container = doc.createElement('div');
+  container.id = 'graph';
+  const hint = doc.createElement('div');
+  hint.id = 'hint';
+  hint.textContent = 'Wheel zoom · Drag pan';
+  container.appendChild(hint);
+  doc.body.appendChild(container);
+
+  const g = new graphology.Graph({ multi: false, type: 'undirected' });
+  g.addNode('p1', { kind: 'prof', dept: 'Chemistry', label: 'Prof Alice', color: '#10b981' });
+  g.addNode('t1', { kind: 'topic', label: 'Quantum Catalysis', color: '#3b82f6' });
+  g.addNode('w1', { kind: 'paper', label: 'Collaborative Paper 2025', color: '#94a3b8' });
+  g.addEdge('p1', 'w1', { kind: 'authored', size: 1 });
+
+  const state = {
+    hover: null,
+    sel: null,
+    colorBy: 'dept',
+    dept: new Set(['Chemistry']),
+    kind: new Set(['prof', 'topic', 'paper']),
+    ekind: new Set(['authored']),
+  };
+  const selectedCalls = [];
+  const ctrl = createSG({
+    state,
+    visible: (n, a) => state.kind.has(a.kind),
+    nodeColor: (a) => a.color,
+    document: doc,
+  });
+  ctrl.setGraph(g);
+
+  const renderer = ctrl.createRenderer(container, {}, (id, zoom) => {
+    selectedCalls.push({ id, zoom });
+    ctrl.setSelection(id);
+  });
+  ctrl.setRenderer(renderer);
+
+  assert.equal(container.getAttribute('tabindex'), '0', '#graph must be keyboard focusable');
+  assert.ok(doc.getElementById('ra-school-graph-styles'), 'shared toolbar styles must be injected once');
+  assert.match(hint.textContent, /Arrows to pan/i, '#hint must advertise keyboard/button controls');
+
+  const toolbar = container.querySelector('[role="toolbar"]');
+  assert.ok(toolbar, 'toolbar must be mounted inside #graph');
+  assert.equal(toolbar.getAttribute('aria-label'), 'Graph view and node controls');
+
+  const expectedActions = [
+    'pan-left', 'pan-right', 'pan-up', 'pan-down',
+    'zoom-in', 'zoom-out', 'reset',
+    'prev-node', 'next-node', 'open-details', 'toggle-list',
+  ];
+  const buttons = toolbar.querySelectorAll('button');
+  assert.equal(buttons.length, expectedActions.length, 'toolbar must render all 11 native buttons');
+  for (let i = 0; i < expectedActions.length; i++) {
+    assert.equal(buttons[i].type, 'button');
+    assert.equal(buttons[i].getAttribute('data-action'), expectedActions[i]);
+  }
+
+  const cam = getLastCamera();
+  const statusEl = doc.querySelector('.ra-live-status');
+
+  // Keyboard pan, zoom, reset
+  const leftEv = container.dispatchEvent({ type: 'keydown', key: 'ArrowLeft' });
+  assert.equal(leftEv.defaultPrevented, true);
+  assert.ok(cam.getState().x < 0.5, 'ArrowLeft pans camera left');
+  assert.match(statusEl.textContent, /Panned view left/);
+
+  container.dispatchEvent({ type: 'keydown', key: '+' });
+  assert.ok(cam.getState().ratio < 1, '+ zooms camera in');
+  assert.match(statusEl.textContent, /Zoomed in/);
+
+  container.dispatchEvent({ type: 'keydown', key: '-' });
+  assert.ok(Math.abs(cam.getState().ratio - 1) < 1e-6, '- zooms camera back out');
+
+  container.dispatchEvent({ type: 'keydown', key: 'Home' });
+  assert.equal(cam.getState().x, 0.5);
+  assert.equal(cam.getState().y, 0.5);
+  assert.equal(cam.getState().ratio, 1);
+  assert.match(statusEl.textContent, /View reset/);
+
+  // Keyboard node cycling includes paper nodes + Enter opens details + Escape clears
+  container.dispatchEvent({ type: 'keydown', key: ']' });
+  assert.equal(state.hover, 'p1');
+  container.dispatchEvent({ type: 'keydown', key: ']' });
+  assert.equal(state.hover, 't1');
+  container.dispatchEvent({ type: 'keydown', key: ']' });
+  assert.equal(state.hover, 'w1', 'node cycling reaches paper nodes');
+  assert.match(statusEl.textContent, /Collaborative Paper 2025/);
+
+  container.dispatchEvent({ type: 'keydown', key: 'Enter' });
+  assert.equal(selectedCalls.length, 1);
+  assert.equal(selectedCalls[0].id, 'w1');
+  assert.equal(state.sel, 'w1');
+
+  container.dispatchEvent({ type: 'keydown', key: 'Escape' });
+  assert.equal(state.sel, null);
+  assert.equal(state.hover, null);
+  assert.match(statusEl.textContent, /Cleared node selection/);
+
+  // Keydown originating on child <button> must be ignored by #graph handler
+  const prevAnimCount = cam.animateCalls.length;
+  const btnEv = buttons[0].dispatchEvent({ type: 'keydown', key: 'ArrowRight' });
+  assert.equal(btnEv.defaultPrevented, false);
+  assert.equal(cam.animateCalls.length, prevAnimCount, 'child button keydown must not trigger #graph pan');
+});
+
+test('WebGL node-list overlay toggles cleanly, filters paper nodes, syncs filters/selection, and cleans up on detach', () => {
+  const { doc, win } = createRichMockDom({ lang: 'zh-CN', h1Text: 'MIT 研究网络' });
+  const { createSchoolGraph: createSG } = createMockSigmaEnv(doc, win);
+
+  const container = doc.createElement('div');
+  container.id = 'graph';
+  const hint = doc.createElement('div');
+  hint.id = 'hint';
+  hint.textContent = '原始提示';
+  container.appendChild(hint);
+  doc.body.appendChild(container);
+
+  const g = new graphology.Graph({ multi: false, type: 'undirected' });
+  g.addNode('p1', { kind: 'prof', dept: 'Chemistry', label: '张教授', color: '#10b981' });
+  g.addNode('w1', { kind: 'paper', label: '催化机理合作论文', color: '#94a3b8' });
+
+  const state = {
+    hover: null,
+    sel: null,
+    colorBy: 'dept',
+    dept: new Set(['Chemistry']),
+    kind: new Set(['prof', 'paper']),
+    ekind: new Set(),
+  };
+  const selected = [];
+  const ctrl = createSG({
+    state,
+    visible: (n, a) => state.kind.has(a.kind),
+    nodeColor: (a) => a.color,
+    document: doc,
+  });
+  ctrl.setGraph(g);
+  const r1 = ctrl.createRenderer(container, {}, (id) => { selected.push(id); ctrl.setSelection(id); });
+  ctrl.setRenderer(r1);
+
+  const toggleBtn = container.querySelector('[data-action="toggle-list"]');
+  const overlay = container.querySelector('.ra-node-list-overlay');
+  assert.ok(toggleBtn && overlay, 'toggle button and node-list overlay must exist');
+  assert.equal(toggleBtn.getAttribute('aria-expanded'), 'false');
+  assert.equal(overlay.hidden, true);
+
+  // Open overlay and verify paper node is listed
+  toggleBtn.click();
+  assert.equal(toggleBtn.getAttribute('aria-expanded'), 'true');
+  assert.equal(overlay.hidden, false);
+  const selectEl = overlay.querySelector('select');
+  assert.equal(selectEl.children.length, 2);
+  assert.equal(selectEl.children[1].value, 'w1');
+  assert.equal(selectEl.children[1].textContent, '催化机理合作论文');
+
+  // Filter overlay to paper node and open via Enter
+  const filterInput = overlay.querySelector('input');
+  filterInput.value = '论文';
+  filterInput.dispatchEvent({ type: 'input' });
+  assert.equal(selectEl.children.length, 1);
+  assert.equal(selectEl.value, 'w1');
+  selectEl.dispatchEvent({ type: 'keydown', key: 'Enter' });
+  assert.deepEqual(selected, ['w1']);
+
+  // Clear filter, hide papers via updateFilters(), verify overlay syncs
+  filterInput.value = '';
+  filterInput.dispatchEvent({ type: 'input' });
+  state.kind.delete('paper');
+  ctrl.updateFilters();
+  assert.equal(selectEl.children.length, 1);
+  assert.equal(selectEl.children[0].value, 'p1');
+
+  // Escape inside overlay closes it and restores focus to toggle button
+  overlay.dispatchEvent({ type: 'keydown', key: 'Escape' });
+  assert.equal(overlay.hidden, true);
+  assert.equal(toggleBtn.getAttribute('aria-expanded'), 'false');
+  assert.equal(doc.activeElement, toggleBtn);
+
+  // detach() + re-createRenderer() (network switch) must not duplicate toolbar, overlay, or listeners
+  ctrl.detach();
+  assert.equal(container.querySelectorAll('.ra-graph-toolbar').length, 0);
+  assert.equal(container.querySelectorAll('.ra-node-list').length, 0);
+  assert.equal(container.listenerCount('keydown'), 0);
+  assert.equal(hint.textContent, '原始提示');
+
+  ctrl.setGraph(g);
+  const r2 = ctrl.createRenderer(container, {}, () => {});
+  ctrl.setRenderer(r2);
+  assert.equal(container.querySelectorAll('.ra-graph-toolbar').length, 1);
+  assert.equal(container.querySelectorAll('.ra-node-list').length, 1);
+  assert.equal(container.listenerCount('keydown'), 1);
+});
+
+test('createRenderer wraps camera.animate for prefers-reduced-motion and data-motion="reduce"', () => {
+  // 1. matchMedia("(prefers-reduced-motion: reduce)")
+  {
+    const { doc, win } = createRichMockDom({ lang: 'en', reducedMotion: true });
+    const { createSchoolGraph: createSG, getLastCamera } = createMockSigmaEnv(doc, win);
+    const container = doc.createElement('div');
+    container.id = 'graph';
+    doc.body.appendChild(container);
+
+    const g = new graphology.Graph({ multi: false, type: 'undirected' });
+    g.addNode('p1', { kind: 'prof', dept: 'Chemistry', label: 'Prof A', color: '#10b981' });
+    const state = { hover: null, sel: null, colorBy: 'dept', dept: new Set(['Chemistry']), kind: new Set(['prof']), ekind: new Set() };
+    const ctrl = createSG({ state, visible: () => true, nodeColor: (a) => a.color, document: doc });
+    ctrl.setGraph(g);
+    const renderer = ctrl.createRenderer(container, {}, () => {});
+    ctrl.setRenderer(renderer);
+
+    const cam = getLastCamera();
+    let cbFired = false;
+    // Simulate school page focusNode() calling camera.animate({x, y, ratio}, {duration: 500})
+    renderer.getCamera().animate({ x: 0.25, y: 0.75, ratio: 0.45 }, { duration: 500 }, () => { cbFired = true; });
+    assert.equal(cam.animateCalls.length, 0, 'reduced-motion must bypass timed animate()');
+    assert.equal(cam.setStateCalls.length, 1, 'reduced-motion must apply state immediately via setState()');
+    assert.equal(cam.getState().x, 0.25);
+    assert.equal(cam.getState().ratio, 0.45);
+    assert.equal(cbFired, true);
+  }
+
+  // 2. document.documentElement.dataset.motion === "reduce"
+  {
+    const { doc, win } = createRichMockDom({ lang: 'zh-CN', reducedMotion: false, motion: 'reduce' });
+    const { createSchoolGraph: createSG, getLastCamera } = createMockSigmaEnv(doc, win);
+    const container = doc.createElement('div');
+    container.id = 'graph';
+    doc.body.appendChild(container);
+
+    const g = new graphology.Graph({ multi: false, type: 'undirected' });
+    g.addNode('p1', { kind: 'prof', dept: 'Chemistry', label: 'Prof A', color: '#10b981' });
+    const state = { hover: null, sel: null, colorBy: 'dept', dept: new Set(['Chemistry']), kind: new Set(['prof']), ekind: new Set() };
+    const ctrl = createSG({ state, visible: () => true, nodeColor: (a) => a.color, document: doc });
+    ctrl.setGraph(g);
+    const renderer = ctrl.createRenderer(container, {}, () => {});
+    ctrl.setRenderer(renderer);
+
+    const cam = getLastCamera();
+    container.querySelector('[data-action="zoom-in"]').click();
+    assert.equal(cam.animateCalls.length, 0, 'data-motion="reduce" must bypass timed animate() on toolbar zoom');
+    assert.equal(cam.setStateCalls.length, 1, 'data-motion="reduce" must jump camera immediately');
+    assert.ok(cam.getState().ratio < 1);
+  }
+});
