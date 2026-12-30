@@ -9,9 +9,9 @@
 <link rel="stylesheet" href="https://fonts.googleapis.com/css2?family=IBM+Plex+Mono:wght@400;500&family=Noto+Sans+SC:wght@400;500;700&family=Noto+Serif+SC:wght@600;900&display=swap">
 <link rel="stylesheet" href="../assets/site.css">
 <script src="../assets/nav.js" data-root=".." defer></script>
-<script src="../assets/vendor/d3.min.js"></script>
-<script src="../../../shared-widgets.js"></script>
-<script src="../assets/charts.js"></script>
+<script src="../assets/vendor/d3.min.js" defer></script>
+<script src="../../../shared-widgets.js" defer></script>
+<script src="../assets/charts.js" defer></script>
 <style>
 .toc { display: flex; flex-wrap: wrap; gap: 8px; margin-top: 26px; }
 .toc a { font-size: 13px; border: 1px solid var(--line); border-radius: 99px; padding: 4px 12px; color: var(--ink-2); background: var(--raise); }
@@ -32,7 +32,8 @@ td.ar { white-space: nowrap; }
 <main id="app"><div class="wrap" style="padding:80px 20px;color:var(--muted)">正在载入…</div></main>
 <footer class="site"><div class="wrap">数据：OpenAlex（CC0）论文元数据，2026 年 12 月抓取；中国 = 至少一位作者单位在中国内地、香港或澳门；美国 = 至少一位作者单位在美国（中美合写论文两边各计一次）。课题组负责人名单由两张地图同一套规则从论文记录推断。方法和局限见页末。</div></footer>
 <script>
-(async function () {
+(function () {
+async function boot() {
 const C = await fetch("data/compare.json").then(r => r.json());
 const AREAS = C.meta.areas, AN = Object.fromEntries(AREAS), F = RA.fmt, esc = RA.esc;
 const ORDER = ["es", "ex", "md", "mat", "rd", "ml"];  // validated categorical order
@@ -195,6 +196,8 @@ RA.line(document.getElementById("c16"), { x: grid.map(v => Math.round(v * 100)),
 const regs = c => C.pi[c].regions.filter(r => r[0] !== "?").slice(0, 10);
 RA.hbar(document.getElementById("c17"), { cats: regs("US").map((r, i) => ({ key: i, label: `${r[0]}　｜　${regs("CN")[i]?.[0] || ""}` })), series: [US, CN], value: (c, s) => s.key === "US" ? regs("US")[c.key][1] : regs("CN")[c.key]?.[1], labelW: 210 });
 if (location.hash) setTimeout(() => document.querySelector(location.hash)?.scrollIntoView(), 50);
+}
+if (document.readyState === "loading") document.addEventListener("DOMContentLoaded", boot, { once: true }); else boot();
 })();
 </script>
 </body>

@@ -95,9 +95,9 @@ footer{height:34px;padding:8px 16px;font-size:11.5px;color:var(--muted);border-t
 </main>
 <footer id="foot">数据来源：麦吉尔大学数学与统计系、物理系、化学系公开教师名单（2026 年 11 月读取）；论文数据 OpenAlex（CC0）；创业资料逐条附来源。作者匹配为自动完成，可能存在误差，详见仓库 README。</footer>
 
-<script src="vendor/graphology.umd.min.js"></script>
-<script src="vendor/sigma.min.js"></script>
-<script src="../assets/school-graph.js"></script>
+<script src="vendor/graphology.umd.min.js" defer></script>
+<script src="vendor/sigma.min.js" defer></script>
+<script src="../assets/school-graph.js" defer></script>
 <script>
 const DEPT = {Mathematics:["数学与统计","#3b82f6"], Physics:["物理","#ef4444"], Chemistry:["化学","#10b981"]};
 const KIND = {prof:"教授", topic:"研究主题", subfield:"子领域", field:"学科领域", paper:"论文", company:"合作企业", startup:"教授创办 / 实验室衍生的公司", institute:"校外研究机构"};
@@ -137,8 +137,8 @@ function visible(n, a){
   if (a.kind === "prof" && (!state.dept.has(a.dept))) return false;
   return true;
 }
-const graphCtrl = createSchoolGraph({state, visible, nodeColor});
-function refresh(){ graphCtrl.refresh(); }
+let graphCtrl = null;
+function refresh(){ if (graphCtrl) graphCtrl.refresh(); }
 
 async function loadNet(id){
   { const L = $("#loading"); if (L) L.style.display = "flex"; }
@@ -284,12 +284,16 @@ $("#q").oninput = e => {
   graphCtrl.announceSearch(q, out.length);
 };
 
-(async () => {
+function boot(){
+  graphCtrl = createSchoolGraph({state, visible, nodeColor});
+  (async () => {
   const idx = await fetch("data/index.json").then(r => r.json());
   $("#nets").innerHTML = idx.map(n => `<button type="button" aria-pressed="false" data-id="${n.id}" title="${esc(n.description)}">${esc(n.title.startsWith("方向子网：") ? n.title.slice(5) : n.title.split("：")[0])}</button>`).join("");
   $("#nets").querySelectorAll("button").forEach(b => b.onclick = () => loadNet(b.dataset.id));
   const want = location.hash.slice(1); loadNet(idx.some(n => n.id === want) ? want : "main");
 })();
+}
+if (document.readyState === "loading") document.addEventListener("DOMContentLoaded", boot, { once: true }); else boot();
 </script>
 <script src="../assets/nav.js" data-root=".." defer></script>
 </body>

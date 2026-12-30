@@ -145,11 +145,12 @@ input[type=range] { flex: 1; accent-color: var(--accent); min-width: 100px; }
 <section class="card" id="card" hidden aria-live="polite"></section>
 <div class="tip" id="tip" role="tooltip" hidden></div>
 
-<script src="../../../shared-widgets.js"></script>
-<script src="../assets/vendor/d3.min.js"></script>
-<script src="../assets/map-renderer.js"></script>
+<script src="../../../shared-widgets.js" defer></script>
+<script src="../assets/vendor/d3.min.js" defer></script>
+<script src="../assets/map-renderer.js" defer></script>
 <script>
-(async function () {
+(function () {
+async function boot() {
 const [base, net] = await Promise.all([fetch("data/basemap.json").then(r => r.json()), fetch("data/network.json").then(r => r.json())]);
 document.getElementById("loading").remove();
 const AREAS = net.meta.areas, AREA_NAME = Object.fromEntries(AREAS);
@@ -354,6 +355,8 @@ document.getElementById("method").innerHTML = `数据：<a href="https://openale
 if (innerWidth <= 760) { document.getElementById("panel").classList.add("min"); const t = document.getElementById("toggle"); t.textContent = "展开"; t.setAttribute("aria-expanded", "false"); }
 insts(); stats(); renderer.resize();
 const hp = location.hash.match(/^#p=(A\d+)/); if (hp && byId[hp[1]]) { const n = byId[hp[1]]; renderer.resetTransform(); select(n, true); }
+}
+if (document.readyState === "loading") document.addEventListener("DOMContentLoaded", boot, { once: true }); else boot();
 })();
 </script>
 

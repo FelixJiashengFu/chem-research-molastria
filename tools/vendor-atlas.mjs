@@ -109,6 +109,14 @@ export function installAtlasUi(local, staged) {
   if (!plots) throw new Error('vendor-atlas: missing focusable company chart controls');
   const lastFilter = "  document.getElementById('q3').addEventListener('input',filt3);filt3();";
   next = patchOnce(next, lastFilter, lastFilter + '\n' + plots, 'company chart keyboard focus');
+  if (tooltip.includes('function boot(){') && !next.includes('DOMContentLoaded')) {
+    next = patchOnce(
+      next,
+      plots + '\n})();\n</script>',
+      plots + "\n  }\n  if(document.readyState==='loading')document.addEventListener('DOMContentLoaded',boot,{once:true});else boot();\n})();\n</script>",
+      'company chart boot wrapper end',
+    );
+  }
   writeFileSync(join(staged, report), next);
 
   // Scrollable tables have individual accessible names, including dynamic
@@ -335,6 +343,7 @@ cpSync(schoolGraphSrc, schoolGraphDst);
 // 3. Walk all HTML pages: doctype/lang/robots + school pages + top20/cn-top20 + na-companies.
 let pages = 0;
 let schoolPages = 0;
+const htmlPageFiles = [];
 const schoolPageFiles = [];
 const walk = (dir) => {
   for (const e of readdirSync(dir, { withFileTypes: true })) {
@@ -342,16 +351,37 @@ const walk = (dir) => {
     if (e.isDirectory()) walk(p);
     else if (e.name.endsWith('.html')) {
       const pNorm = p.split(sep).join('/');
+      const relHtmlPath = relative(out, p).split(sep).join('/');
+      htmlPageFiles.push({ path: p, rel: relHtmlPath });
       const { text: html, eol } = normalizeEol(readFileSync(p, 'utf8'));
       let next = html;
       if (!/^\s*<!doctype\s+html>/i.test(next)) next = `<!doctype html>\n<html lang="zh-CN">\n${next}`;
       else if (!/<html\b[^>]*\blang\s*=/i.test(next)) next = next.replace(/<html\b([^>]*)>/i, '<html lang="zh-CN"$1>');
       if (!next.includes('name="robots"')) next = next.replace(/<head>/i, '<head>\n<meta name="robots" content="noindex">');
 
-      if (next.includes('<script src="../assets/charts.js"></script>')) {
-        const charts = '<script src="../assets/charts.js"></script>';
-        next = patchOnce(next, charts, '<script src="../../../shared-widgets.js"></script>\n' + charts, 'shared chart tooltip controller');
+      if (next.includes('../assets/charts.js')) {
+        next = next.replace('<script src="../assets/vendor/d3.min.js"></script>', '<script src="../assets/vendor/d3.min.js" defer></script>');
+        next = next.replace('<script src="../../../shared-widgets.js"></script>', '<script src="../../../shared-widgets.js" defer></script>');
+        next = next.replace('<script src="../assets/charts.js"></script>', '<script src="../assets/charts.js" defer></script>');
+        const charts = '<script src="../assets/charts.js" defer></script>';
+        if (!next.includes('src="../../../shared-widgets.js"')) {
+          next = patchOnce(next, charts, '<script src="../../../shared-widgets.js" defer></script>\n' + charts, 'shared chart tooltip controller');
+        }
         next = next.replace('RA.tip.hide(); route();', 'RA.tip.hide(true); route();');
+        if (!next.includes('DOMContentLoaded')) {
+          next = patchOnce(
+            next,
+            '<script>\n(async function () {',
+            '<script>\n(function () {\nasync function boot() {',
+            `${relHtmlPath} chart boot wrapper start`,
+          );
+          next = patchOnce(
+            next,
+            '\n})();\n</script>',
+            '\n}\nif (document.readyState === "loading") document.addEventListener("DOMContentLoaded", boot, { once: true }); else boot();\n})();\n</script>',
+            `${relHtmlPath} chart boot wrapper end`,
+          );
+        }
       }
 
       // School pages (all 33): select#colorBy label, checkbox 24x24 target size, focusable scrollable <aside>, #q aria-label,
@@ -423,23 +453,32 @@ const walk = (dir) => {
           (_, open, body, close) => open + body.replace(/<h3>/g, '<h2>').replace(/<\/h3>/g, '</h2>') + close,
         );
 
-        next = patchOnce(
-          next,
-          '<script src="vendor/sigma.min.js"></script>',
-          `<script src="vendor/sigma.min.js"></script>\n<script src="${assetPrefix}school-graph.js"></script>`,
-          `${relPath} school-graph.js script tag`,
-        );
+        next = next.replace('<script src="vendor/graphology.umd.min.js"></script>', '<script src="vendor/graphology.umd.min.js" defer></script>');
+        next = next.replace('<script src="vendor/sigma.min.js"></script>', '<script src="vendor/sigma.min.js" defer></script>');
+        next = next.replace(`<script src="${assetPrefix}school-graph.js"></script>`, `<script src="${assetPrefix}school-graph.js" defer></script>`);
+        if (!next.includes(`src="${assetPrefix}school-graph.js"`)) {
+          next = patchOnce(
+            next,
+            '<script src="vendor/sigma.min.js" defer></script>',
+            `<script src="vendor/sigma.min.js" defer></script>\n<script src="${assetPrefix}school-graph.js" defer></script>`,
+            `${relPath} school-graph.js script tag`,
+          );
+        }
         next = patchOnce(
           next,
           'el.querySelectorAll("input").forEach(i => i.onchange = () => { i.checked ? set.add(i.dataset.k) : set.delete(i.dataset.k); refresh(); });',
           'el.querySelectorAll("input").forEach(i => i.onchange = () => { i.checked ? set.add(i.dataset.k) : set.delete(i.dataset.k); graphCtrl.updateFilters(); });',
           `${relPath} filter onchange cache rebuild`,
         );
+        next = next.replace(
+          'const graphCtrl = createSchoolGraph({state, visible, nodeColor});\nfunction refresh(){ graphCtrl.refresh(); }',
+          'let graphCtrl = null;\nfunction refresh(){ if (graphCtrl) graphCtrl.refresh(); }',
+        );
         next = patchOnce(
           next,
           'function refresh(){ if (renderer) renderer.refresh(); }',
-          'const graphCtrl = createSchoolGraph({state, visible, nodeColor});\nfunction refresh(){ graphCtrl.refresh(); }',
-          `${relPath} graphCtrl initialization`,
+          'let graphCtrl = null;\nfunction refresh(){ if (graphCtrl) graphCtrl.refresh(); }',
+          `${relPath} graphCtrl declaration`,
         );
         next = patchOnce(
           next.replace('if (renderer) { graphCtrl.detach(); renderer.kill(); renderer = null; }', 'if (renderer) { renderer.kill(); renderer = null; }'),
@@ -624,6 +663,22 @@ function profLink(id){
           '(async () => {\n  const idx = await fetch("data/index.json").then(r => r.json());',
           `${relPath} startup IIFE defer profs.json`,
         );
+        if (!next.includes('DOMContentLoaded')) {
+          const schoolBootStart = '(async () => {\n  const idx = await fetch("data/index.json").then(r => r.json());';
+          const schoolBootEnd = '  const want = location.hash.slice(1); loadNet(idx.some(n => n.id === want) ? want : "main");\n})();\n</script>';
+          next = patchOnce(
+            next,
+            schoolBootStart,
+            'function boot(){\n  graphCtrl = createSchoolGraph({state, visible, nodeColor});\n  ' + schoolBootStart,
+            `${relPath} school boot wrapper start`,
+          );
+          next = patchOnce(
+            next,
+            schoolBootEnd,
+            '  const want = location.hash.slice(1); loadNet(idx.some(n => n.id === want) ? want : "main");\n})();\n}\nif (document.readyState === "loading") document.addEventListener("DOMContentLoaded", boot, { once: true }); else boot();\n</script>',
+            `${relPath} school boot wrapper end`,
+          );
+        }
       }
 
       // top20 & cn-top20: raise .pc .rk and .dh .big contrast from var(--line) to var(--muted),
@@ -757,6 +812,21 @@ function profLink(id){
     });
   });`;
         next = patchOnce(next, oldSortJs, newSortJs, 'na-companies sortable button JS');
+        next = next.replace('<script src="../../../shared-widgets.js"></script>', '<script src="../../../shared-widgets.js" defer></script>');
+        if (!next.includes('DOMContentLoaded')) {
+          next = patchOnce(
+            next,
+            "<script>\n(function(){\n  const tip=document.getElementById('tip')",
+            "<script>\n(function(){\n  function boot(){\n  const tip=document.getElementById('tip')",
+            'na-companies boot wrapper start',
+          );
+          next = patchOnce(
+            next,
+            '\n})();\n</script>\n</body>',
+            "\n  }\n  if(document.readyState==='loading')document.addEventListener('DOMContentLoaded',boot,{once:true});else boot();\n})();\n</script>\n</body>",
+            'na-companies boot wrapper end',
+          );
+        }
       }
 
       if (next !== html) writeFileSync(p, restoreEol(next, eol));
@@ -905,7 +975,7 @@ function verifyAtlasA11y() {
     if (!html.includes('<main id="main" tabindex="-1">')) {
       throw new Error(`vendor-atlas: missing <main id="main" tabindex="-1"> in ${rel}`);
     }
-    const expectedScript = `<script src="${assetPrefix}school-graph.js"></script>`;
+    const expectedScript = `<script src="${assetPrefix}school-graph.js" defer></script>`;
     if (!html.includes(expectedScript)) {
       throw new Error(`vendor-atlas: missing ${expectedScript} in ${rel}`);
     }
@@ -954,6 +1024,15 @@ function verifyAtlasA11y() {
     }
     if (!html.includes('role="status" aria-live="polite">正在加载教授详情…') || !html.includes('role="alert">教授详情加载失败，请重试。') || !html.includes('graphCtrl.announceStatus(') || !html.includes('graphCtrl.announceAlert(')) {
       throw new Error(`vendor-atlas: async #detail loading/error states must announce via live regions in ${rel}`);
+    }
+  }
+  for (const { path: pagePath, rel } of htmlPageFiles) {
+    const html = readFileSync(pagePath, 'utf8');
+    for (const match of html.matchAll(/<script\b[^>]*\bsrc\s*=[^>]*>/gi)) {
+      const tag = match[0];
+      if (!/\b(defer|async)\b/i.test(tag) && !/\btype\s*=\s*["']?module\b/i.test(tag)) {
+        throw new Error(`vendor-atlas: parser-blocking external script in ${rel}: ${tag}`);
+      }
     }
   }
   verifyQuantumChemMapSplits(out);

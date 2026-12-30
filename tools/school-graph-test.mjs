@@ -330,8 +330,8 @@ test('all 33 Sigma.js school pages load assets/school-graph.js and Canvas2D regi
   for (const { rel, html } of schoolPages) {
     assert.equal(html.split('aside:not(.right) h2,').length - 1, 1, rel + ' has one sidebar heading selector');
     const expectedScript = rel.startsWith('schools/')
-      ? '<script src="../../assets/school-graph.js"></script>'
-      : '<script src="../assets/school-graph.js"></script>';
+      ? '<script src="../../assets/school-graph.js" defer></script>'
+      : '<script src="../assets/school-graph.js" defer></script>';
     assert.ok(html.includes(expectedScript), `${rel} missing ${expectedScript}`);
     assert.ok(html.includes('nodeReducer: graphCtrl.nodeReducer'), `${rel} missing delegated nodeReducer`);
     assert.ok(html.includes('edgeReducer: graphCtrl.edgeReducer'), `${rel} missing delegated edgeReducer`);
