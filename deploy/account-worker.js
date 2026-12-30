@@ -646,7 +646,8 @@ async function sendMail(env, to, subject, text, extra = {}) {
     res = await fetch('https://api.resend.com/emails', {
       method: 'POST',
       headers: { Authorization: `Bearer ${env.RESEND_API_KEY}`, 'Content-Type': 'application/json' },
-      body: JSON.stringify({ from: env.MAIL_FROM || 'MolAstria <login@molastria.com>', to: [to], subject, text, html, ...(extra.headers ? { headers: extra.headers } : {}) })
+      body: JSON.stringify({ from: env.MAIL_FROM || 'MolAstria <login@molastria.com>', to: [to], subject, text, html, ...(extra.headers ? { headers: extra.headers } : {}) }),
+      signal: AbortSignal.timeout(Number(env.MAIL_TIMEOUT_MS || 8000))
     });
   } catch { res = null; }
   if (!res?.ok) throw fail(502, '邮件发送失败，请稍后再试');
@@ -1986,9 +1987,14 @@ export default {
     try {
       if (event.cron === BUILD_CRON) await buildDigest(env);
       else {
-        await probeUptime(env).catch((e) => console.error('uptime probe failed', e)); // its own catch: mail still goes out
-        await chatCron(env, { allow, sendMail }).catch((e) => console.error('chat maintenance failed', e));
-        await sendPending(env, { access, sendMail });
+        const [uptimeRes, chatRes, digestRes] = await Promise.allSettled([
+          probeUptime(env),
+          chatCron(env, { allow, sendMail }),
+          sendPending(env, { access, sendMail }),
+        ]);
+        if (uptimeRes.status === 'rejected') console.error('uptime probe failed', uptimeRes.reason);
+        if (chatRes.status === 'rejected') console.error('chat maintenance failed', chatRes.reason);
+        if (digestRes.status === 'rejected') console.error('scheduled task failed', event.cron, digestRes.reason);
       }
     } catch (e) { console.error('scheduled task failed', event.cron, e); }
   },
