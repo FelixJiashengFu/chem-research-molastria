@@ -3,92 +3,92 @@
   "id": "main",
   "title": "主网：教授 · 主题 · 学科 · 论文 · 全部关系",
   "description": "所有已匹配教授；每人主要研究主题及被多人共享的主题；主题→子领域→领域的学科层级；全部网内合作论文与每人被引最多的 5 篇论文；合写 ≥3 篇的企业与教授创办的公司；合写、大型合作、研究相似、产业合作、创办等全部关系。",
-  "nodes": 2195,
-  "edges": 5885
+  "nodes": 2220,
+  "edges": 5958
  },
  {
   "id": "coauthor",
   "title": "合作网",
   "description": "只看教授之间真实合写的论文（≤100 作者的论文为深色边，大型合作论文为浅色边）。",
-  "nodes": 127,
-  "edges": 190
+  "nodes": 129,
+  "edges": 196
  },
  {
   "id": "similarity",
   "title": "研究相似网",
   "description": "按研究主题分布（TF-IDF 余弦相似度）连接每位教授最相近的同行，不要求合写过论文。",
   "nodes": 156,
-  "edges": 445
+  "edges": 443
  },
  {
   "id": "cross",
   "title": "交叉学科网",
   "description": "只保留跨系（纯数学×应用数学×组合与优化×物理与天文×化学）的合作、相似关系，以及被至少两个系的教授共同研究的主题。",
-  "nodes": 299,
-  "edges": 833
+  "nodes": 300,
+  "edges": 849
  },
  {
   "id": "dept-pure-mathematics",
   "title": "纯数学系子网",
   "description": "纯数学系教授、他们共同的研究主题与内部合作/相似关系。",
-  "nodes": 41,
-  "edges": 135
+  "nodes": 42,
+  "edges": 136
  },
  {
   "id": "dept-applied-mathematics",
   "title": "应用数学系子网",
   "description": "应用数学系教授、他们共同的研究主题与内部合作/相似关系。",
   "nodes": 89,
-  "edges": 208
+  "edges": 214
  },
  {
   "id": "dept-combinatorics-optimization",
   "title": "组合与优化系子网",
   "description": "组合与优化系教授、他们共同的研究主题与内部合作/相似关系。",
-  "nodes": 60,
-  "edges": 219
+  "nodes": 59,
+  "edges": 217
  },
  {
   "id": "dept-physics-astronomy",
   "title": "物理与天文系子网",
   "description": "物理与天文系教授、他们共同的研究主题与内部合作/相似关系。",
   "nodes": 112,
-  "edges": 362
+  "edges": 363
  },
  {
   "id": "dept-chemistry",
   "title": "化学系子网",
   "description": "化学系教授、他们共同的研究主题与内部合作/相似关系。",
   "nodes": 153,
-  "edges": 411
+  "edges": 407
  },
  {
   "id": "area-iqc",
   "title": "方向子网：量子信息与量子计算（IQC 成员）",
   "description": "量子计算研究所（IQC）官网列出的 faculty 与 associates，横跨纯数学、应用数学、组合与优化、物理与化学。",
   "nodes": 74,
-  "edges": 265
+  "edges": 269
  },
  {
   "id": "area-perimeter",
   "title": "方向子网：理论物理（与 Perimeter 研究所联署）",
   "description": "至少 5 篇论文同时署名 Perimeter Institute 的教授（OpenAlex 作者机构）。",
-  "nodes": 71,
-  "edges": 227
+  "nodes": 76,
+  "edges": 245
  },
  {
   "id": "area-astro",
   "title": "方向子网：天体物理与宇宙学",
   "description": "主要研究子领域（OpenAlex）为 Astronomy and Astrophysics 的教授。",
   "nodes": 21,
-  "edges": 75
+  "edges": 77
  },
  {
   "id": "area-cmp-amo",
   "title": "方向子网：凝聚态 · 原子分子光学 · 软物质",
   "description": "物理与天文、化学两系中，主要子领域为凝聚态、原子分子光学或材料物理的教授。",
-  "nodes": 101,
-  "edges": 340
+  "nodes": 105,
+  "edges": 353
  },
  {
   "id": "area-chem-bio",
@@ -102,14 +102,14 @@
   "title": "方向子网：物理化学 · 理论化学 · 无机与纳米材料",
   "description": "化学系官网标注为 Physical / Theoretical / Inorganic / Polymer / Analytical Chemistry 或 Nanotechnology 方向的教授。",
   "nodes": 99,
-  "edges": 237
+  "edges": 236
  },
  {
   "id": "area-math-alg",
   "title": "方向子网：纯数学：代数 · 数论 · 几何 · 拓扑",
   "description": "纯数学系官网研究方向含 algebra / number theory / geometry / topology / Lie / representation 的教授。",
-  "nodes": 36,
-  "edges": 116
+  "nodes": 37,
+  "edges": 117
  },
  {
   "id": "area-math-ana",
@@ -122,29 +122,29 @@
   "id": "area-am-bio",
   "title": "方向子网：应用数学：数学生物与医学 · 动力系统 · 控制",
   "description": "应用数学系官网标注 Mathematical Biology / Dynamical Systems / Control 方向的教授。",
-  "nodes": 43,
-  "edges": 97
+  "nodes": 42,
+  "edges": 96
  },
  {
   "id": "area-am-comp",
   "title": "方向子网：应用数学：流体力学 · 科学计算 · 数值分析",
   "description": "应用数学系官网标注 Fluid Mechanics / Scientific Computing / Numerical 方向的教授。",
-  "nodes": 32,
-  "edges": 62
+  "nodes": 33,
+  "edges": 66
  },
  {
   "id": "area-am-mp",
   "title": "方向子网：应用数学：数学物理 · 量子信息 · 机器学习",
   "description": "应用数学系官网标注 Mathematical Physics / Quantum Information / Machine Learning 方向的教授。",
   "nodes": 20,
-  "edges": 42
+  "edges": 44
  },
  {
   "id": "area-co-comb",
   "title": "方向子网：组合与优化：组合 · 图论",
   "description": "组合与优化系中，主要子领域（OpenAlex）为 Discrete Mathematics and Combinatorics 或 Computational Theory 的教授。",
-  "nodes": 37,
-  "edges": 131
+  "nodes": 36,
+  "edges": 127
  },
  {
   "id": "area-co-opt",
@@ -158,13 +158,13 @@
   "title": "研究主题地图",
   "description": "研究主题之间的关联：两个主题被同一位教授（≥2 篇论文）研究时相连，按学科领域着色。",
   "nodes": 230,
-  "edges": 707
+  "edges": 733
  },
  {
   "id": "innovation",
   "title": "创新创业网",
   "description": "教授与企业的联系：① 与企业作者合写过 ≥2 篇论文的公司（OpenAlex 机构类型 = company）；② 教授创办/联合创办的公司（逐条附公开来源，见 data/manual/startups.csv）；③ 教授之间的合写关系。",
-  "nodes": 229,
-  "edges": 314
+  "nodes": 236,
+  "edges": 326
  }
 ]
