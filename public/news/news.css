@@ -8,8 +8,10 @@
 .sp-plot .sp-axis{fill:var(--ink-2);font-size:12px}
 .sp-plot .sp-tick{font-family:var(--font-num);font-size:11px}
 .sp-plot .sp-lbl{fill:var(--c,var(--ink-2));font-size:10.5px;font-weight:600;paint-order:stroke;stroke:var(--paper);stroke-width:3px;stroke-linejoin:round}
+.sp-plot .sp-lbl.is-dim{fill:var(--muted);font-weight:400}
 .sp-plot .sp-cur{fill:var(--ink);font:600 11.5px/1 var(--font-num);paint-order:stroke;stroke:var(--paper);stroke-width:4px}
 .sp-plot .sp-rowl{fill:var(--ink);font-size:12px}
+.sp-plot .sp-rowl.is-dim{fill:var(--muted);font-weight:400;font-style:italic}
 .sp-grid{stroke:var(--line);stroke-width:1;opacity:.55}
 .sp-frame{fill:none;stroke:var(--line-strong);stroke-width:1}
 .sp-zero{stroke:var(--line-strong);stroke-width:1}
@@ -202,6 +204,8 @@ text.nw-c0,text.nw-c1,text.nw-c2,text.nw-c3,text.nw-c4{stroke:none}
 .nw-st .nw-st-v{fill:var(--ink-2);font:600 12px/1 var(--font-num)}
 .nw-st.is-hot .nw-st-s{stroke-width:6;opacity:.8}
 .nw-st.is-hot .nw-st-l,.nw-st.is-hot .nw-st-v{fill:var(--gold-ink);font-weight:700}
+.nw-st.is-dim .nw-st-l,.nw-st.is-dim .nw-st-v{fill:var(--muted);font-weight:400}
+.nw-st.is-dim .sp-pt,.nw-st.is-dim .nw-st-s{opacity:.45}
 @media (max-width:760px){.nw-dpsvg{min-width:600px}.nw-dp-t{font-size:14px}.nw-dp-t.is-dim{font-size:13px}.nw-st .nw-st-l{font-size:14px}.nw-st .nw-st-v{font-size:13.5px}}
 /* 数字表在窄处不再横着滚：卡片里放开最小宽度；手机上每一行先写名目，数值和出处在下一行 */
 .nw-brief .nw-nums{min-width:0}
