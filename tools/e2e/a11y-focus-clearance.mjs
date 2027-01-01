@@ -352,6 +352,123 @@ async function testTabAndShiftTabSweep(browser, baseUrl, route, viewport, reduce
   }
 }
 
+async function testQchemWorldMobileCameraControls(browser, baseUrl, reducedMotion) {
+  const cases = [
+    { route: '/qchem/world/', viewport: { width: 390, height: 844 }, fold: false, label: '390x844 expanded', shot: '/tmp/qchem-world-390x844-expanded.png' },
+    { route: '/qchem/world/', viewport: { width: 390, height: 844 }, fold: true, label: '390x844 folded', shot: '/tmp/qchem-world-390x844-folded.png' },
+    { route: '/qchem/world/?lang=en', viewport: { width: 390, height: 844 }, fold: false, label: '390x844 en', shot: '/tmp/qchem-world-390x844-en.png' },
+    { route: '/qchem/world/?embed=1', viewport: { width: 390, height: 844 }, fold: false, label: '390x844 embed', shot: '/tmp/qchem-world-390x844-embed.png' },
+    { route: '/qchem/world/', viewport: { width: 768, height: 1024 }, fold: false, label: '768x1024', shot: '/tmp/qchem-world-768x1024.png' },
+    { route: '/qchem/world/', viewport: { width: 820, height: 1180 }, fold: false, label: '820x1180', shot: '/tmp/qchem-world-820x1180.png' },
+  ];
+
+  for (const tc of cases) {
+    const { ctx, page, errors } = await openPage(browser, baseUrl, tc.route, {
+      viewport: tc.viewport,
+      reducedMotion,
+    });
+    try {
+      await page.waitForSelector('.mw-canvas-ctl.mw-canvas-float button', { timeout: 5000 });
+      if (tc.fold) {
+        await page.click('#fold');
+        await page.waitForTimeout(120);
+        const isFolded = await page.evaluate(() => document.getElementById('panel')?.classList.contains('folded') === true);
+        assert.equal(isFolded, true, `#panel should be folded for ${tc.label}`);
+      }
+
+      const btnLocator = page.locator('.mw-canvas-ctl.mw-canvas-float button');
+      const btnCount = await btnLocator.count();
+      assert.equal(btnCount, 8, `Expected 8 camera buttons on ${tc.route} (${tc.label}), got ${btnCount}`);
+
+      const toolbarOverlap = await page.evaluate(() => {
+        const overlaps = (a, b) => a.left < b.right && a.right > b.left && a.top < b.bottom && a.bottom > b.top;
+        const roundRect = (r) => ({ left: Math.round(r.left), top: Math.round(r.top), right: Math.round(r.right), bottom: Math.round(r.bottom) });
+        const ctl = document.querySelector('.mw-canvas-ctl.mw-canvas-float');
+        const panel = document.getElementById('panel');
+        const brand = document.getElementById('brand');
+        const cr = ctl.getBoundingClientRect();
+        const pr = panel.getBoundingClientRect();
+        const br = brand.getBoundingClientRect();
+        return {
+          ctlRect: roundRect(cr),
+          panelRect: roundRect(pr),
+          brandRect: roundRect(br),
+          overlapsPanel: overlaps(cr, pr),
+          overlapsBrand: overlaps(cr, br),
+        };
+      });
+      assert.equal(toolbarOverlap.overlapsPanel, false,
+        `Camera toolbar overlaps #panel on ${tc.label} (${reducedMotion}): ${JSON.stringify(toolbarOverlap)}`);
+      assert.equal(toolbarOverlap.overlapsBrand, false,
+        `Camera toolbar overlaps #brand on ${tc.label} (${reducedMotion}): ${JSON.stringify(toolbarOverlap)}`);
+
+      await page.keyboard.press('Shift');
+      for (let i = 0; i < btnCount; i++) {
+        const btn = btnLocator.nth(i);
+        await btn.focus();
+        await page.waitForTimeout(30);
+        const res = await btn.evaluate((el) => {
+          const overlaps = (a, b) => a.left < b.right && a.right > b.left && a.top < b.bottom && a.bottom > b.top;
+          const r = el.getBoundingClientRect();
+          const cx = r.left + r.width / 2;
+          const cy = r.top + r.height / 2;
+          const hit = document.elementFromPoint(cx, cy);
+          const pr = document.getElementById('panel').getBoundingClientRect();
+          const br = document.getElementById('brand').getBoundingClientRect();
+          return {
+            text: el.textContent.trim(),
+            focused: document.activeElement === el,
+            hitMatches: hit === el || (hit !== null && el.contains(hit)),
+            hitDesc: hit ? `${hit.tagName.toLowerCase()}${hit.id ? '#' + hit.id : ''}${typeof hit.className === 'string' && hit.className.trim() ? '.' + hit.className.trim().split(/\s+/).join('.') : ''}` : null,
+            overlapsPanel: overlaps(r, pr),
+            overlapsBrand: overlaps(r, br),
+          };
+        });
+        assert.equal(res.focused, true, `Camera button[${i}] (${res.text}) should receive focus on ${tc.label}`);
+        assert.equal(res.hitMatches, true,
+          `Camera button[${i}] (${res.text}) obscured on ${tc.label} (${reducedMotion}): elementFromPoint hit ${res.hitDesc}`);
+        assert.equal(res.overlapsPanel, false, `Camera button[${i}] (${res.text}) overlaps #panel on ${tc.label}`);
+        assert.equal(res.overlapsBrand, false, `Camera button[${i}] (${res.text}) overlaps #brand on ${tc.label}`);
+      }
+
+      const homeVisible = await page.locator('#home').isVisible();
+      if (homeVisible) {
+        await page.locator('#home').focus();
+        await page.waitForTimeout(30);
+        const homeRes = await page.locator('#home').evaluate((el) => {
+          const overlaps = (a, b) => a.left < b.right && a.right > b.left && a.top < b.bottom && a.bottom > b.top;
+          const r = el.getBoundingClientRect();
+          const hit = document.elementFromPoint(r.left + r.width / 2, r.top + r.height / 2);
+          const cr = document.querySelector('.mw-canvas-ctl.mw-canvas-float').getBoundingClientRect();
+          const pr = document.getElementById('panel').getBoundingClientRect();
+          return {
+            focused: document.activeElement === el,
+            hitMatches: hit === el || (hit !== null && el.contains(hit)),
+            hitDesc: hit ? `${hit.tagName.toLowerCase()}${hit.id ? '#' + hit.id : ''}` : null,
+            overlapsCtl: overlaps(r, cr),
+            overlapsPanel: overlaps(r, pr),
+          };
+        });
+        assert.equal(homeRes.focused, true, `#home should receive focus on ${tc.label}`);
+        assert.equal(homeRes.hitMatches, true, `#home obscured on ${tc.label}: elementFromPoint hit ${homeRes.hitDesc}`);
+        assert.equal(homeRes.overlapsCtl, false, `#home overlaps camera controls on ${tc.label}`);
+        assert.equal(homeRes.overlapsPanel, false, `#home overlaps #panel on ${tc.label}`);
+      }
+
+      if (SAVE_SHOTS && reducedMotion === 'no-preference' && tc.shot) {
+        await btnLocator.first().focus();
+        await page.waitForTimeout(40);
+        await page.screenshot({ path: tc.shot });
+      }
+
+      assert.deepEqual(errors, [], `page errors on /qchem/world/ ${tc.label} (${reducedMotion})`);
+    } finally {
+      await ctx.close();
+    }
+  }
+  console.log(`PASS /qchem/world/ mobile camera controls focus & hit-test (${reducedMotion})`);
+}
+
 async function main() {
   const { server, baseUrl, browser } = await startAudit();
 
@@ -360,6 +477,7 @@ async function main() {
       await testScrollPaddingAndClearance(browser, baseUrl, reducedMotion);
       await testHeroBelt(browser, baseUrl, reducedMotion);
       await testSpecificControls(browser, baseUrl, reducedMotion);
+      await testQchemWorldMobileCameraControls(browser, baseUrl, reducedMotion);
 
       for (const viewport of [
         { width: 1280, height: 800 },

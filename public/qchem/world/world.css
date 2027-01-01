@@ -126,6 +126,11 @@ html[lang="en"] #nav button{letter-spacing:.02em}
   #panel{left:10px;right:10px;top:auto;bottom:66px;width:auto;max-height:44%;padding:14px 16px 12px}
   #brand{left:14px;top:12px} #brand h1{font-size:17px} #brand p{font-size:11px}
   #nav{bottom:10px} #nav button{padding:8px 12px;letter-spacing:.04em}
+  .mw-canvas-ctl.mw-canvas-float{left:auto;bottom:auto;top:calc(12px + env(safe-area-inset-top,0px));right:max(10px,env(safe-area-inset-right,0px));max-width:calc(100vw - 20px);max-height:36vh;overflow:auto;z-index:5}
+}
+@media (max-width:640px){
+  .mw-canvas-ctl.mw-canvas-float{top:calc(104px + env(safe-area-inset-top,0px))}
+  html[data-embed] .mw-canvas-ctl.mw-canvas-float{top:calc(68px + env(safe-area-inset-top,0px))}
 }
 @media (max-width:400px){
   #nav button{padding:7px 9px;font-size:13px}
