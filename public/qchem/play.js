@@ -207,7 +207,7 @@
     const grid = $('#cfg-grid'), msg = $('#cfg-msg');
     let b, Z = 0, boxes = {}, tainted = false;
     const cfgText = (occ) => P.subshells.filter(([s]) => occ[s]).map(([s]) => s + sup(occ[s])).join(' ');
-    function paint() {
+    function paint(announceCount = false) {
       let placed = 0;
       for (const [s] of P.subshells) {
         const btns = $$(`[data-s="${s}"] .cfg-box`, grid);
@@ -217,7 +217,11 @@
           btns[i].setAttribute('aria-label', `${s} 轨道 ${i + 1}：${v} 个电子`);
         });
       }
-      $('#cfg-count').textContent = `已放 ${placed} / ${Z} 个电子`;
+      const countText = `已放 ${placed} / ${Z} 个电子`;
+      $('#cfg-count').textContent = countText;
+      if (announceCount) {
+        window.MolAstriaWidgets?.announce(t(countText), { politeness: 'polite', key: 'qchem-cfg-count' });
+      }
     }
     function build() {
       grid.replaceChildren(...P.subshells.map(([s, cap]) => {
@@ -225,7 +229,7 @@
         const lab = noTr('b', s), wrap = document.createElement('div'); wrap.className = 'cfg-boxes';
         for (let i = 0; i < cap / 2; i++) {
           const bt = document.createElement('button'); bt.type = 'button'; bt.className = 'cfg-box';
-          bt.addEventListener('click', () => { boxes[s][i] = (boxes[s][i] + 1) % 3; paint(); });
+          bt.addEventListener('click', () => { boxes[s][i] = (boxes[s][i] + 1) % 3; paint(true); });
           wrap.append(bt);
         }
         row.append(lab, wrap);
@@ -272,7 +276,7 @@
       init() {
         b = board('config'); build();
         $('#cfg-check').addEventListener('click', check);
-        $('#cfg-clear').addEventListener('click', () => { clear(); paint(); say(msg, ''); });
+        $('#cfg-clear').addEventListener('click', () => { clear(); paint(true); say(msg, ''); });
         $('#cfg-show').addEventListener('click', reveal);
         $('#cfg-new').addEventListener('click', next);
         next();

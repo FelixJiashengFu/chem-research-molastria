@@ -133,6 +133,7 @@
   }).observe(root, { subtree: true, childList: true, characterData: true, attributes: true, attributeFilter: ATTRS });
 })();
 </script>
+<script src="../../shared-live.js"></script>
 <script src="../../shared-widgets.js"></script>
 <meta name="claude:viewport-fit-sides" content="cover">
 <style>
@@ -6070,16 +6071,37 @@ seg($('pSegBasis'), [['STO-3G', 'STO-3G'], ['6-31G', '6-31G']], () => Q.pbasis, 
 $('pRunBtn').onclick = async () => {
   if (busyCount) return;
   const [a, b] = PES_MOLS[Q.pmol], R0 = +$('pR0').value, R1 = +$('pR1').value, n = Math.max(3, Math.min(40, parseInt($('pN').value, 10) || 16));
-  if (!(R0 > 0.2 && R1 > R0)) { $('pStatus').textContent = '键长范围不合理'; return; }
+  if (!(R0 > 0.2 && R1 > R0)) {
+    const errMsg = '键长范围不合理';
+    $('pStatus').textContent = errMsg;
+    window.MolAstriaWidgets?.announce(tr(errMsg), { politeness: 'assertive', key: 'qchem-pes' });
+    return;
+  }
   const Rs = Array.from({ length: n }, (_, k) => +(R0 + (R1 - R0) * k / (n - 1)).toFixed(4));
   busy(true); $('qStopBtn').disabled = false;
   const t0 = performance.now();
+  let lastPesAnnounce = 0;
   try {
     Q.pes = await call('pes', { opts: { a, b, basis: Q.pbasis, Rs, frozenCore: $('pFC').checked, uhf: $('pUHF').checked, vqe: $('pVQE').checked } },
-      p => { $('pStatus').textContent = `第 ${p.i} / ${p.total} 个键长…`; });
-    $('pStatus').textContent = `完成：${n} 个点，${((performance.now() - t0) / 1000).toFixed(1)} s${$('pVQE').checked && !Q.pes.points.some(p => p.VQE != null) ? '（活性空间超过 12 个量子比特，未做 VQE）' : ''}`;
+      p => {
+        const stepMsg = `第 ${p.i} / ${p.total} 个键长…`;
+        $('pStatus').textContent = stepMsg;
+        const now = performance.now();
+        if (p.i === 1 || (p.i < p.total && now - lastPesAnnounce >= 1500)) {
+          lastPesAnnounce = now;
+          window.MolAstriaWidgets?.announce(tr(stepMsg), { politeness: 'polite', key: 'qchem-pes' });
+        }
+      });
+    const doneMsg = `完成：${n} 个点，${((performance.now() - t0) / 1000).toFixed(1)} s${$('pVQE').checked && !Q.pes.points.some(p => p.VQE != null) ? '（活性空间超过 12 个量子比特，未做 VQE）' : ''}`;
+    $('pStatus').textContent = doneMsg;
+    window.MolAstriaWidgets?.announce(tr(doneMsg), { politeness: 'polite', key: 'qchem-pes' });
     qDrawPES();
-  } catch (e) { $('pStatus').textContent = e.message === '已停止' ? '已停止' : '出错：' + e.message; }
+  } catch (e) {
+    const stopped = e.message === '已停止';
+    const errMsg = stopped ? '已停止' : '出错：' + e.message;
+    $('pStatus').textContent = errMsg;
+    window.MolAstriaWidgets?.announce(tr(errMsg), { politeness: stopped ? 'polite' : 'assertive', key: 'qchem-pes' });
+  }
   finally { busy(false); $('qStopBtn').disabled = true; }
 };
 function qDrawPES() {
@@ -6216,7 +6238,7 @@ $('qdD').addEventListener('input', () => { $('qdDr').value = $('qdD').value; qdS
 seg($('qdSegBar'), [['finite', '有限势垒'], ['inf', '无限深势阱']], () => QDS.bar, v => { QDS.bar = v; qdSchedule(); });
 seg($('qdSegAxis'), [['E', '能量 / eV'], ['L', '波长 / nm']], () => QDS.axis, v => { QDS.axis = v; qdDrawSize(); });
 let qdTimer = null;
-function qdSchedule() { clearTimeout(qdTimer); qdTimer = setTimeout(qdRun, 150); }
+function qdSchedule() { clearTimeout(qdTimer); qdTimer = setTimeout(() => qdRun(true), 150); }
 function qdSpec() {
   const core = {};
   for (const [p] of QPROPS) core[p] = parseFloat($('qd_' + p).value);
@@ -6236,11 +6258,16 @@ function qdCheck(sp) {
   if (QDS.bar !== 'inf' && !(sp.barrier > 0 && sp.mOut > 0)) return '势垒高度与外部有效质量需要为正';
   return null;
 }
-function qdRun() {
+function qdRun(shouldAnnounce = false) {
   const sp = qdSpec(), err = qdCheck(sp);
   $('qdBarRow').style.opacity = QDS.bar === 'inf' ? 0.4 : 1;
   $('qdU').disabled = $('qdMo').disabled = QDS.bar === 'inf';
-  if (err) { $('qdStatus').className = 'status bad'; $('qdStatus').textContent = err; return; }
+  if (err) {
+    $('qdStatus').className = 'status bad';
+    $('qdStatus').textContent = err;
+    if (shouldAnnounce) window.MolAstriaWidgets?.announce(tr(err), { politeness: 'assertive', key: 'qchem-qd' });
+    return;
+  }
   try {
     const t0 = performance.now();
     const x = QD.exciton(sp);
@@ -6249,10 +6276,16 @@ function qdRun() {
     const Ds = []; for (let D = 1.5; D <= 12.001; D += 0.25) Ds.push(D);
     const sw = QD.sweep(sp, Ds.map(D => D / 2), 800);
     QDS.res = { sp, x, fw, sig, sw, Ds, ms: performance.now() - t0 };
+    const okMsg = `已更新 · ${Math.round(QDS.res.ms)} ms`;
     $('qdStatus').className = 'status ok';
-    $('qdStatus').textContent = `已更新 · ${Math.round(QDS.res.ms)} ms`;
+    $('qdStatus').textContent = okMsg;
+    if (shouldAnnounce) window.MolAstriaWidgets?.announce(tr(okMsg), { politeness: 'polite', debounce: 300, key: 'qchem-qd' });
     qdRender();
-  } catch (e) { $('qdStatus').className = 'status bad'; $('qdStatus').textContent = e.message; }
+  } catch (e) {
+    $('qdStatus').className = 'status bad';
+    $('qdStatus').textContent = e.message;
+    if (shouldAnnounce) window.MolAstriaWidgets?.announce(tr(e.message), { politeness: 'assertive', key: 'qchem-qd' });
+  }
 }
 function qdRender() {
   const { sp, x, fw, sig } = QDS.res, c = sp.core;
@@ -6357,7 +6390,7 @@ $('yuUse').onclick = () => {
   coreSel.value = QDS.yu; qdFill(QDS.yu);
   $('qdS1').value = ''; $('qdS2').value = '';
   $('qdD').value = $('qdDr').value = QDS.yuD.toFixed(2);
-  qdRun(); $('view-qd').scrollIntoView({ behavior: 'smooth' });
+  qdRun(true); $('view-qd').scrollIntoView({ behavior: 'smooth' });
 };
 
 // ---- 石墨烯量子点
@@ -6544,7 +6577,7 @@ function siDraw() {
 $('siSend').onclick = () => { const c = QDS.si; if (c && 9 * c.nSi + c.nH <= 110) sendToES(QD.xyzText(c.atoms), 1, c.formula); };
 $('siXyz').onclick = () => { const c = QDS.si; if (c) download(`${c.formula}.xyz`, xyzFile(c.atoms, `${c.formula} hydrogen-passivated Si cluster cut from bulk (unrelaxed)`)); };
 function qdShow() {
-  if (!QDS.res) qdRun(); else { qdDrawBand(); qdDrawSize(); }
+  if (!QDS.res) qdRun(false); else { qdDrawBand(); qdDrawSize(); }
   yuRun();
   if (!QDS.gq) gqRun(); else gqDraw();
   if (!QDS.si) siRun(); else siDraw();
