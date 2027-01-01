@@ -5918,6 +5918,38 @@ check('Density functional theory: chapter 10 spin gaps, paired pools, exchange a
   await choose('pick', 40);
   assert.equal(await lab.locator('.dfa-answer strong').textContent(), '0.78');
   await fits();
+  // The shared navigation reloads the page. Restore the case by ID, not the
+  // position of a pressed button, and preserve a custom hybrid even on mobile.
+  const flip = async () => {
+    await Promise.all([p.waitForEvent('load'), p.$eval('#cr-lang', (el) => el.click())]);
+    await lab.waitFor({ state: 'visible' });
+    assert.equal(await p.evaluate(() => location.hash), '#demo-dfa');
+    await fits();
+  };
+  await click('[data-field="complete"]');
+  await click('[data-set="metal"][data-value="Fe"]');
+  await click('[data-set="domain"][data-value="1"]');
+  await click('[data-do="another"]');
+  await choose('pick', 40);
+  await click('[data-do="reveal"]');
+  const row = await lab.locator('[data-field="id"]').inputValue();
+  const error = await lab.locator('.dfa-answer strong').textContent();
+  await flip();
+  assert.match(await lab.textContent(), /单例挑战/);
+  assert.ok(await lab.locator('[data-field="complete"]').isChecked());
+  assert.equal(await lab.locator('[data-field="id"]').inputValue(), row);
+  assert.equal(await lab.locator('[data-field="pick"]').inputValue(), '40');
+  assert.equal(await lab.locator('.dfa-answer strong').textContent(), error);
+  await click('[data-value="rules"]');
+  await choose('metric', 'p90');
+  await choose('baseline', -1);
+  await click('[data-band="5"]');
+  await flip();
+  assert.equal(await lab.locator('[data-field="metric"]').inputValue(), 'p90');
+  assert.equal(await lab.locator('[data-field="baseline"]').inputValue(), '-1');
+  assert.equal(await lab.locator('[data-band="5"]').getAttribute('aria-pressed'), 'true');
+  assert.equal(await lab.locator('[data-set="metal"][aria-pressed="true"]').textContent(), 'Fe');
+  await click('[data-value="case"]');
   await click('[data-set="pool"][data-value="23"]');
   assert.equal(await lab.locator('[data-field="pick"]').inputValue(), '-1', 'a custom hybrid never silently becomes stock M06-L');
   assert.equal(await lab.locator('.dfa-answer').count(), 0);

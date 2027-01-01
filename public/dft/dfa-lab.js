@@ -325,7 +325,7 @@ window.MOLASTRIA_DFA_LAB = (host, { L, esc }) => {
             ? L(`所选泛函和参考计算都显示${spin(gap)}。`, `The DFA ${spin(gap)}, in agreement with the reference.`)
             : L(`所选泛函预测${spin(gap)}，参考计算显示${spin(r.ref)}。`, `The DFA ${spin(gap)}. The reference ${spin(r.ref)}.`)}</p>`}
       ${isFe && s.pool === 48 ? `<p>${L('本例的绝对误差', 'Absolute errors for this case')} · M06-L ${num(M.error(r, 5))} / M06-L:30% ${num(M.error(r, data.dfas.indexOf('m06-l_hfx_30')))} ${unit}</p>` : ''}
-      <details><summary>${L('逐项查看绝对误差', 'All absolute errors')} (${best.length})</summary>
+      <details data-preserve="errors"><summary>${L('逐项查看绝对误差', 'All absolute errors')} (${best.length})</summary>
         <ol>${best.map((f) => `<li>${name(f)} <b>${num(M.error(r, f))}</b></li>`).join('')}</ol></details>
       </div>`;
   }
@@ -354,15 +354,49 @@ window.MOLASTRIA_DFA_LAB = (host, { L, esc }) => {
 
   // One delegated listener per event type. Restore focus, disclosure state and the
   // position of the activated control without disturbing the rest of the chapter.
-  host.innerHTML = '<div class="dfa-lab"></div><div role="status" class="dfa-status"></div>';
+  host.innerHTML = '<div class="dfa-lab" data-no-restore></div><div role="status" class="dfa-status"></div>';
   const labRoot = host.firstElementChild, status = host.lastElementChild;
   const by = (sel) => labRoot.querySelector(sel);
-  function render(notice = '') {
+  // The same slot in a sorted list can refer to a different DFA after a reload.
+  // Hand off logical options once, in this tab, only when the reader changes language.
+  const switchKey = 'molastria-dft-dfa-switch';
+  const opened = () => [...labRoot.querySelectorAll('details[open][data-preserve]')].map((el) => el.dataset.preserve);
+  labRoot.addEventListener('dfa:lang-switch', ({ detail }) => {
+    try {
+      sessionStorage.setItem(switchKey, JSON.stringify({
+        lang: detail.lang, hash: location.hash, rev: data.rev, at: Date.now(), state: s, open: opened(),
+      }));
+    } catch { /* Blocked storage: the other language still opens with defaults. */ }
+  });
+  function restoreSwitch() {
+    try {
+      const raw = sessionStorage.getItem(switchKey);
+      if (!raw) return [];
+      sessionStorage.removeItem(switchKey);
+      const { lang, hash, rev, at, state: t, open } = JSON.parse(raw);
+      if (lang !== L('zh', 'en') || hash !== location.hash || rev !== data.rev ||
+          !Number.isFinite(at) || Date.now() < at || Date.now() - at > 120000 || !t) return [];
+      const allowed = {
+        tab: tabs.map(([id]) => id), pool: [23, 48], metal: ['all', 'Cr', 'Mn', 'Fe', 'Co'],
+        metric: Object.keys(fields), rule: [0, 1, 2, 3, 4], baseline: [-1, 0, 1, 2], sort: [0, 1, 2],
+        domain: [0, 1], complete: [true, false], revealed: [true, false],
+      };
+      const index = (i, n) => Number.isInteger(i) && i >= 0 && i < n;
+      if (Object.entries(allowed).some(([k, list]) => !list.includes(t[k])) ||
+          !index(t.band, 6) || !index(t.f, t.pool) || (t.pick !== -1 && !index(t.pick, t.pool)) ||
+          !index(t.page, Math.ceil(M.names.length / pageSize)) || !Number.isFinite(t.yaw) || !Number.isFinite(t.pitch) ||
+          !M.sets(t)[t.domain].some((r) => r.id === t.id)) return [];
+      for (const k of Object.keys(s)) s[k] = t[k];
+      s.page = Math.min(s.page, Math.ceil(s.pool / pageSize) - 1);
+      if (s.pick === -1) s.revealed = false;
+      return Array.isArray(open) ? ['methods', 'ranking', 'errors'].filter((k) => open.includes(k)) : [];
+    } catch { return []; }
+  }
+  function render(notice = '', open = opened()) {
     const groups = M.sets(s);
     const selected = groups[s.domain];
     if (!selected.some((r) => r.id === s.id)) { s.id = selected[0].id; s.revealed = false; }
     const panels = { rules: comparison, dfas: candidates, case: singleCase };
-    const open = [...labRoot.querySelectorAll('details[open][data-preserve]')].map((el) => el.dataset.preserve);
     const title = tabs.find(([id]) => id === s.tab)[1];
     const feedback = notice || (s.complete ? L('当前只统计所选池中每一项都有结果的样本。', 'All DFAs in this pool have a result for each included case.') : '');
     labRoot.innerHTML = filters() + (feedback ? meta(feedback) : '') +
@@ -463,5 +497,9 @@ window.MOLASTRIA_DFA_LAB = (host, { L, esc }) => {
   labRoot.addEventListener('change', (e) => {
     if (e.target.hasAttribute('data-field')) change(e.target);
   });
-  render();
+  render('', restoreSwitch());
 };
+// One listener for the asset's lifetime. Only forward to the currently mounted lab.
+document.addEventListener('molastria:lang-switch', ({ detail }) => {
+  document.querySelector('#demo-dfa .dfa-lab')?.dispatchEvent(new CustomEvent('dfa:lang-switch', { detail }));
+});
