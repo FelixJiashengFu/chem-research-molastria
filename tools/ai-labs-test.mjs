@@ -128,3 +128,15 @@ test('page, nav, SEO, search and updates are wired up; no logos', () => {
   assert.doesNotMatch(read('ai-labs/al.js'), /<img\b/);
   const css = read('ai-labs/al.css'); assert.doesNotMatch(css.replace(/\/\*[\s\S]*?\*\//g, ''), /#[0-9a-f]{3,8}\b/i, 'colours come from the shared variables');
 });
+
+test('accessibility: h4 lab cards, named search landmark, visible focus ring', () => {
+  const js = read('ai-labs/al.js'), css = read('ai-labs/al.css');
+  assert.match(js, /<h4 id="l-\$\{l\.id\}-h">/);
+  assert.doesNotMatch(js, /<h3 id="l-\$\{l\.id\}-h">/);
+  assert.match(js, /<form class="al-filters" id="al-filters" role="search" aria-label="\$\{T\('[^']+', '[^']+'\)\}">/);
+  assert.match(css, /\.al-lab h4\{/);
+  assert.doesNotMatch(css, /\.al-lab h3\{/);
+  assert.doesNotMatch(css, /\.al-lab:focus,\.al-demo:focus\{outline:none\}/);
+  assert.match(css, /\.al-lab:focus:not\(:focus-visible\),\.al-demo:focus:not\(:focus-visible\)\{outline:none\}/);
+  assert.match(css, /\.al-lab:focus-visible,\.al-demo:focus-visible\{outline:3px solid var\(--focus-ring\);outline-offset:2px\}/);
+});
