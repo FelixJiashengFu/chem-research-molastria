@@ -510,13 +510,42 @@ async function testParticlesInteractive(browser, baseUrl) {
   await page.waitForTimeout(400);
   const canvasCheck = await page.evaluate(() => {
     const c = document.getElementById('glCanvas');
+    const overlay = document.getElementById('status-overlay');
+    const overlayVisible = Boolean(overlay && !overlay.classList.contains('hidden'));
     return {
       role: c?.getAttribute('role'),
       label: c?.getAttribute('aria-label'),
+      tabindex: c?.getAttribute('tabindex'),
+      inert: Boolean(c?.inert),
+      overlayVisible,
     };
   });
   assert.equal(canvasCheck.role, 'img');
   assert.ok(canvasCheck.label && canvasCheck.label.length > 10, 'glCanvas must have descriptive aria-label');
+  if (canvasCheck.overlayVisible) {
+    assert.equal(canvasCheck.tabindex, '-1', '#glCanvas must have tabindex="-1" while #status-overlay is visible');
+    assert.equal(canvasCheck.inert, true, '#glCanvas must be inert while #status-overlay is visible');
+
+    // WCAG 2.2 SC 2.4.11: sequential Tab navigation must skip hidden #glCanvas behind #status-overlay
+    const visited = [];
+    for (let i = 0; i < 6; i++) {
+      await page.keyboard.press('Tab');
+      const active = await page.evaluate(() => ({
+        id: document.activeElement?.id || '',
+        tag: document.activeElement?.tagName || '',
+        inOverlay: Boolean(document.getElementById('status-overlay')?.contains(document.activeElement)),
+      }));
+      visited.push(active);
+    }
+    assert.ok(
+      visited.every((entry) => entry.id !== 'glCanvas'),
+      `Tab must not focus obscured #glCanvas while #status-overlay is visible: ${JSON.stringify(visited)}`,
+    );
+    assert.ok(
+      visited.some((entry) => entry.inOverlay && entry.tag === 'A'),
+      `Tab should reach visible action links inside #status-overlay: ${JSON.stringify(visited)}`,
+    );
+  }
 
   // Outer wrapper accessible preset + parameter summary + YAML editor
   await page.goto(baseUrl + '/particles/index.html', { waitUntil: 'domcontentloaded' });
