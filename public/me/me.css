@@ -46,7 +46,7 @@ a:focus-visible,button:focus-visible{outline:3px solid var(--gold);outline-offse
 .me-wd{display:grid;place-items:center;width:24px;height:24px;border-radius:50%;border:1px solid var(--line-strong);font:600 11px/1 var(--font-sans);color:var(--muted)}
 .me-wd.on{background:var(--accent);border-color:var(--accent);color:var(--accent-ink)}
 .me-wd.today{box-shadow:0 0 0 2px var(--surface),0 0 0 4px var(--gold)}
-.me-wd.future{opacity:.45}
+.me-wd.future{border-style:dashed;color:var(--faint)}
 
 /* 接下来 */
 .me-next{display:grid;gap:8px}

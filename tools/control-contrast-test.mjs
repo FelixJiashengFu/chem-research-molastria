@@ -1300,3 +1300,55 @@ test('Research Atlas canada/canada.css and schools/index.html bind interactive c
     );
   }
 });
+
+test('semantic gold badge tokens and subapp label contrast rules meet >= 4.5:1 in light and dark themes', () => {
+  const { light, dark, mediaDark } = extractThemeTokens();
+  const resolveToken = (tokens, val) => {
+    const m = /^var\((--[a-z0-9-]+)\)$/i.exec(val || '');
+    return m ? tokens[m[1]] : val;
+  };
+
+  for (const token of ['--gold-badge-bg', '--gold-badge-ink']) {
+    assert.equal(mediaDark[token], dark[token], `prefers-color-scheme:dark ${token} should match :root[data-theme=dark]`);
+  }
+
+  for (const [themeName, tokens] of [['light', light], ['dark', dark]]) {
+    const bg = resolveToken(tokens, tokens['--gold-badge-bg']);
+    const ink = resolveToken(tokens, tokens['--gold-badge-ink']);
+    const ratio = contrastRatio(ink, bg);
+    assert.ok(ratio >= 4.5, `${themeName} gold badge (${ink} on ${bg}) is ${ratio.toFixed(2)}:1, expected >= 4.50:1`);
+
+    const wbRatio = contrastRatio(tokens['--accent-ink'], tokens['--accent-hover']);
+    assert.ok(wbRatio >= 5.9, `${themeName} .wb-tab[aria-selected=true] b (${tokens['--accent-ink']} on ${tokens['--accent-hover']}) is ${wbRatio.toFixed(2)}:1, expected >= 5.90:1`);
+
+    const meRatio = contrastRatio(tokens['--faint'], tokens['--surface']);
+    assert.ok(meRatio >= 4.5, `${themeName} .me-wd.future (${tokens['--faint']} on ${tokens['--surface']}) is ${meRatio.toFixed(2)}:1, expected >= 4.50:1`);
+  }
+
+  for (const [file, selector] of [
+    ['shared-nav.css', '.cr-up-new'],
+    ['train/train.css', '.tag.new'],
+    ['chat/chat.css', '.ch-badge'],
+    ['chat/chat.css', '.ch-owner'],
+  ]) {
+    const joined = findRuleBodies(readPub(file), selector).join(';');
+    assert.match(joined, /background\s*:\s*var\(--gold-badge-bg\)/, `${file} ${selector} should use --gold-badge-bg`);
+    assert.match(joined, /color\s*:\s*var\(--gold-badge-ink\)/, `${file} ${selector} should use --gold-badge-ink`);
+  }
+
+  const wbCss = readPub('workbench/workbench.css');
+  assert.match(findRuleBodies(wbCss, '.wb-tab[aria-selected=true] b').join(';'), /background\s*:\s*var\(--accent-hover\)/);
+
+  const meFuture = findRuleBodies(readPub('me/me.css'), '.me-wd.future').join(';');
+  assert.doesNotMatch(meFuture, /opacity\s*:/);
+  assert.match(meFuture, /border-style\s*:\s*dashed/);
+  assert.match(meFuture, /color\s*:\s*var\(--faint\)/);
+
+  const atlasCss = readPub('atlas/styles.css');
+  const atlasHtml = readPub('atlas/index.html');
+  assert.match(findRuleBodies(atlasCss, '.metrics strong span').join(';'), /color\s*:\s*var\(--muted,\s*var\(--t-607161\)\)/);
+  assert.match(atlasCss, /\.hero-art-labels\{fill:var\(--muted,#516055\)\}/);
+  assert.doesNotMatch(atlasHtml, /fill="#52715e"/);
+  assert.match(atlasHtml, /class="hero-art-labels"/);
+});
+

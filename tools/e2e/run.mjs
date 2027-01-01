@@ -1021,10 +1021,159 @@ check('Pro pages: no serious accessibility problems in light or dark', async () 
     await go(p, '/news/');
     await scan('news', true);
     await go(p, '/train/');
-    await scan('train', true);
+    await scan('train');
     await p.context().close();
   }
   assert.deepEqual(problems, []);
+});
+
+check('gold badges and subapp labels meet >= 4.5:1 contrast in light and dark', async () => {
+  const measureContrast = async (page, selector) => page.evaluate((sel) => {
+    const parseColor = (str) => {
+      const m = str && str.match(/rgba?\(([^)]+)\)/);
+      if (!m) return null;
+      const parts = m[1].replace(/\//g, ' ').trim().split(/[\s,]+/).map(Number);
+      return { r: parts[0], g: parts[1], b: parts[2], a: parts.length > 3 && !Number.isNaN(parts[3]) ? parts[3] : 1 };
+    };
+    const composite = (fg, bg) => {
+      const a = fg.a + bg.a * (1 - fg.a);
+      if (a === 0) return { r: 0, g: 0, b: 0, a: 0 };
+      return {
+        r: (fg.r * fg.a + bg.r * bg.a * (1 - fg.a)) / a,
+        g: (fg.g * fg.a + bg.g * bg.a * (1 - fg.a)) / a,
+        b: (fg.b * fg.a + bg.b * bg.a * (1 - fg.a)) / a,
+        a,
+      };
+    };
+    const lum = ({ r, g, b }) => [r, g, b].map((v) => {
+      const s = v / 255;
+      return s <= 0.03928 ? s / 12.92 : Math.pow((s + 0.055) / 1.055, 2.4);
+    }).reduce((acc, v, i) => acc + v * [0.2126, 0.7152, 0.0722][i], 0);
+    const ratioOf = (c1, c2) => {
+      const l1 = lum(c1), l2 = lum(c2);
+      return (Math.max(l1, l2) + 0.05) / (Math.min(l1, l2) + 0.05);
+    };
+    const effectiveBg = (el) => {
+      const layers = [];
+      for (let cur = el; cur; cur = cur.parentElement) {
+        const bg = parseColor(getComputedStyle(cur).backgroundColor);
+        if (bg && bg.a > 0) layers.push(bg);
+      }
+      return layers.reverse().reduce((acc, layer) => composite(layer, acc), { r: 255, g: 255, b: 255, a: 1 });
+    };
+    const effectiveOpacity = (el) => {
+      let op = 1;
+      for (let cur = el; cur; cur = cur.parentElement) op *= parseFloat(getComputedStyle(cur).opacity || '1');
+      return op;
+    };
+    const els = [...document.querySelectorAll(sel)].filter((el) => {
+      const r = el.getBoundingClientRect();
+      return r.width > 0 && r.height > 0;
+    });
+    return els.map((el) => {
+      const cs = getComputedStyle(el);
+      const isSvgText = el instanceof SVGElement;
+      const fgRaw = parseColor(isSvgText ? cs.fill : cs.color);
+      const bg = effectiveBg(el);
+      const op = effectiveOpacity(el);
+      const fg = composite({ ...fgRaw, a: fgRaw.a * op }, bg);
+      let filtered = false;
+      for (let cur = el; cur; cur = cur.parentElement) {
+        const f = getComputedStyle(cur).filter;
+        if (f && f !== 'none') { filtered = true; break; }
+      }
+      return { text: el.textContent.trim().slice(0, 32), ratio: Number(ratioOf(fg, bg).toFixed(2)), filtered };
+    });
+  }, selector);
+
+  const assertPass = (items, label) => {
+    assert.ok(items.length > 0, `expected visible elements for ${label}`);
+    for (const item of items) {
+      assert.ok(item.ratio >= 4.5, `${label} ("${item.text}") contrast ${item.ratio}:1 < 4.5:1`);
+    }
+  };
+
+  const owner = await chatPerson('admin@example.com', 'Owner_contrast');
+  try {
+    for (const colorScheme of ['light', 'dark']) {
+      // 1. .cr-up-new (desktop & mobile)
+      const returning = () => {
+        if (!sessionStorage.getItem('seeded')) {
+          sessionStorage.setItem('seeded', '1');
+          localStorage.setItem('molastria-dft', JSON.stringify({ seen: ['why'] }));
+        }
+      };
+      for (const [vpName, viewport] of [['desktop', { width: 1280, height: 900 }], ['mobile', { width: 390, height: 844 }]]) {
+        const p = await open({ colorScheme, viewport, init: returning });
+        await go(p, '/dft/index.html');
+        await p.click('#cr-acct');
+        await p.waitForSelector('.cr-acct-pop.open [data-updates] .cr-up-new');
+        await p.waitForFunction(() => parseFloat(getComputedStyle(document.querySelector('.cr-acct-pop')).opacity) >= 0.99);
+        assertPass(await measureContrast(p, '.cr-acct-pop [data-updates] .cr-up-new'), `${colorScheme} ${vpName} .cr-up-new`);
+        await finish(p);
+      }
+
+      // 2. .tag.new on /train/
+      const tr = await open({ colorScheme });
+      await go(tr, '/train/');
+      await tr.waitForSelector('.tag.new');
+      assertPass(await measureContrast(tr, '.tag.new'), `${colorScheme} /train/ .tag.new`);
+      await finish(tr);
+
+      // 3. .ch-badge and .ch-owner on /chat/
+      const ch = await open({ colorScheme });
+      await go(ch, '/chat/index.html#r-lobby');
+      await ch.waitForSelector('a.ch-room[data-room="lobby"][aria-current="true"]');
+      const msgText = `contrast-${colorScheme}-${randomBytes(2).toString('hex')}`;
+      await owner.say('study', msgText);
+      await ch.waitForSelector('a.ch-room[data-room="study"] .ch-badge');
+      assertPass(await measureContrast(ch, 'a.ch-room[data-room="study"] .ch-badge'), `${colorScheme} /chat/ .ch-badge`);
+      await ch.click('a.ch-room[data-room="study"]');
+      await chatSaid(ch, msgText);
+      await ch.waitForSelector('.ch-owner');
+      assertPass(await measureContrast(ch, '.ch-owner'), `${colorScheme} /chat/ .ch-owner`);
+      await finish(ch);
+
+      // 4. .wb-tab[aria-selected=true] b on /workbench/
+      const wb = await open({ colorScheme });
+      await go(wb, '/workbench/index.html');
+      await wb.waitForSelector('.wb-tab[aria-selected=true] b');
+      assertPass(await measureContrast(wb, '.wb-tab[aria-selected=true] b'), `${colorScheme} /workbench/ .wb-tab[aria-selected=true] b`);
+      await finish(wb);
+
+      // 5. .me-wd.future on /me/ (pin clock to Wednesday so future weekdays always render)
+      const me = await open({
+        colorScheme,
+        init: () => {
+          const fixed = new Date('2026-12-30T12:00:00').valueOf();
+          const OrigDate = Date;
+          class MockDate extends OrigDate {
+            constructor(...a) { super(...(a.length ? a : [fixed])); }
+            static now() { return fixed; }
+          }
+          globalThis.Date = MockDate;
+        },
+      });
+      await go(me, '/me/index.html');
+      await me.waitForSelector('.me-wd.future');
+      assertPass(await measureContrast(me, '.me-wd.future'), `${colorScheme} /me/ .me-wd.future`);
+      await finish(me);
+
+      // 6. .metrics strong span and figure.hero-art svg text on /atlas/
+      const at = await open({ colorScheme });
+      await go(at, '/atlas/index.html');
+      await at.waitForSelector('.metrics strong span');
+      assertPass(await measureContrast(at, '.metrics strong span'), `${colorScheme} /atlas/ .metrics strong span`);
+      const svgTexts = await measureContrast(at, 'figure.hero-art svg text');
+      assertPass(svgTexts, `${colorScheme} /atlas/ figure.hero-art svg text`);
+      for (const item of svgTexts) {
+        assert.equal(item.filtered, false, `${colorScheme} /atlas/ SVG text ("${item.text}") must not be CSS-filtered`);
+      }
+      await finish(at);
+    }
+  } finally {
+    owner.close();
+  }
 });
 
 check('email code sign-in and group members', async () => {
