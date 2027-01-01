@@ -33,6 +33,7 @@ const RESIZE_REFLOW_PAGES = [
   '/research-atlas/app/stanford/index.html',
   '/research-atlas/app/schools/mit/index.html',
   '/research-atlas/app/schools/tsinghua/index.html',
+  '/news/index.html?lang=en',
 ];
 
 const TEXT_SPACING_PAGES = [
@@ -275,15 +276,35 @@ async function main() {
       }
     }
 
-    // 5. Verify 1280x800 -> 320x568 viewport resize reflow on QChem and sampled research-atlas school pages.
+    // 5. Verify 1280x800 -> 320x568 viewport resize reflow on QChem, sampled research-atlas school pages, and news demos.
     for (const route of RESIZE_REFLOW_PAGES) {
       const { ctx, page, errors } = await openPage(browser, baseUrl, route, { width: 1280, height: 800 });
       try {
         const isQchem = route.startsWith('/qchem/app/');
+        const isNews = route.startsWith('/news/');
         if (isQchem) {
           // The color scale and numeric tables only reach their final width after the water example runs.
           await page.waitForFunction(() => document.querySelector('#popBox table .num') &&
             document.querySelector('#eTable .num') && document.getElementById('cbMax')?.textContent.trim());
+        } else if (isNews) {
+          await page.evaluate(() => window.MOLASTRIA_NEWS_START && window.MOLASTRIA_NEWS_START());
+          await page.waitForSelector('.nw-demo[data-demo="orbchain"] svg.nw-dpsvg');
+          await page.waitForSelector('.nw-demo[data-demo="femoscale"] svg.sp-plot');
+          const desktopNews = await page.evaluate(() => {
+            const read = (demo, sel) => {
+              const svg = document.querySelector(`.nw-demo[data-demo="${demo}"] .sp-plot-host ${sel}`);
+              return svg ? svg.viewBox.baseVal.width : null;
+            };
+            return {
+              orbchain: read('orbchain', 'svg.nw-dpsvg'),
+              femoscale: read('femoscale', 'svg.sp-plot'),
+            };
+          });
+          assert.equal(desktopNews.orbchain, 720, 'orbchain should mount with 720px viewBox at 1280px');
+          assert.equal(desktopNews.femoscale, 720, 'femoscale should mount with 720px viewBox at 1280px');
+          // Change controls before resize to verify state preservation across breakpoint redraws.
+          await page.click('.nw-demo[data-demo="orbchain"] button[data-k="ord"][data-v="near"]');
+          await page.click('.nw-demo[data-demo="femoscale"] button[data-k="unit"][data-v="kcal"]');
         } else {
           await page.waitForSelector('#graph');
         }
@@ -360,6 +381,53 @@ async function main() {
             graphCheck.right <= graphCheck.cw + 0.5,
             `${route} #graph right edge (${graphCheck.right}) exceeds 320px viewport (${graphCheck.cw})`
           );
+        } else if (isNews) {
+          const measureNewsDemos = () => page.evaluate(() => {
+            const cw = document.documentElement.clientWidth;
+            const inspect = (demo, sel, btnSel) => {
+              const root = document.querySelector(`.nw-demo[data-demo="${demo}"]`);
+              const host = root?.querySelector('.sp-plot-host');
+              const svg = host?.querySelector(sel);
+              const btn = root?.querySelector(btnSel);
+              const rect = svg?.getBoundingClientRect();
+              return {
+                found: !!(host && svg),
+                hostScrollWidth: host ? host.scrollWidth : 0,
+                hostClientWidth: host ? host.clientWidth : 0,
+                viewBoxWidth: svg ? svg.viewBox.baseVal.width : 0,
+                svgRight: rect ? rect.right : 0,
+                pressed: btn ? btn.getAttribute('aria-pressed') : null,
+                cw,
+              };
+            };
+            return {
+              orbchain: inspect('orbchain', 'svg.nw-dpsvg', 'button[data-k="ord"][data-v="near"]'),
+              femoscale: inspect('femoscale', 'svg.sp-plot', 'button[data-k="unit"][data-v="kcal"]'),
+            };
+          });
+          const slimNews = await measureNewsDemos();
+          for (const [name, info] of Object.entries(slimNews)) {
+            assert.ok(info.found, `${route} should render responsive SVG for ${name}`);
+            assert.equal(info.viewBoxWidth, 400, `${name} viewBox width should switch to 400 after 1280->320px resize (got ${info.viewBoxWidth})`);
+            assert.ok(
+              info.hostScrollWidth <= info.hostClientWidth,
+              `${name} .sp-plot-host overflows after 1280->320px resize: scrollWidth=${info.hostScrollWidth} > clientWidth=${info.hostClientWidth}`
+            );
+            assert.ok(
+              info.svgRight <= info.cw + 0.5,
+              `${name} SVG right edge (${info.svgRight}) exceeds 320px viewport (${info.cw})`
+            );
+            assert.equal(info.pressed, 'true', `${name} control state must be preserved after 1280->320px resize`);
+          }
+
+          // Resize back to 1280x800 without reload and verify desktop viewBox and state are restored.
+          await page.setViewportSize({ width: 1280, height: 800 });
+          await page.waitForTimeout(250);
+          const restoredNews = await measureNewsDemos();
+          for (const [name, info] of Object.entries(restoredNews)) {
+            assert.equal(info.viewBoxWidth, 720, `${name} viewBox width should return to 720 after 320->1280px resize (got ${info.viewBoxWidth})`);
+            assert.equal(info.pressed, 'true', `${name} control state must be preserved after 320->1280px resize`);
+          }
         }
 
         assert.deepEqual(errors, [], `Uncaught page errors on ${route}`);
