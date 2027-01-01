@@ -308,6 +308,107 @@ async function testQchemInteractive(browser, baseUrl) {
   await page.keyboard.press('ArrowRight');
   await page.keyboard.press('r');
 
+  // Verify #tabs ARIA tablist/tab/tabpanel semantics and keyboard arrow/Home/End navigation
+  const tabsInitial = await page.evaluate(() => {
+    const nav = document.getElementById('tabs');
+    const tabs = [...nav.children].map((b) => ({
+      id: b.id,
+      type: b.getAttribute('type'),
+      role: b.getAttribute('role'),
+      controls: b.getAttribute('aria-controls'),
+      selected: b.getAttribute('aria-selected'),
+      tabIndex: b.getAttribute('tabindex'),
+      v: b.dataset.v,
+    }));
+    const panels = ['es', 'q', 'qd', 'bench'].map((v) => {
+      const p = document.getElementById(`view-${v}`);
+      return {
+        id: p?.id,
+        role: p?.getAttribute('role'),
+        labelledBy: p?.getAttribute('aria-labelledby'),
+        on: p?.classList.contains('on'),
+      };
+    });
+    return { navRole: nav?.getAttribute('role'), navLabel: nav?.getAttribute('aria-label'), tabs, panels };
+  });
+  assert.equal(tabsInitial.navRole, 'tablist', '#tabs must declare role="tablist"');
+  assert.ok(tabsInitial.navLabel, '#tabs must have aria-label');
+  assert.equal(tabsInitial.tabs.length, 4, '#tabs must have 4 tab buttons');
+  for (const t of tabsInitial.tabs) {
+    assert.equal(t.type, 'button', `${t.id} must have type="button"`);
+    assert.equal(t.role, 'tab', `${t.id} must have role="tab"`);
+    assert.equal(t.id, `tab-${t.v}`, `tab id must match tab-${t.v}`);
+    assert.equal(t.controls, `view-${t.v}`, `${t.id} must control view-${t.v}`);
+    assert.equal(t.selected, t.v === 'es' ? 'true' : 'false', `${t.id} initial aria-selected mismatch`);
+    assert.equal(t.tabIndex, t.v === 'es' ? '0' : '-1', `${t.id} initial roving tabindex mismatch`);
+  }
+  for (const p of tabsInitial.panels) {
+    assert.equal(p.role, 'tabpanel', `${p.id} must declare role="tabpanel"`);
+    assert.equal(p.labelledBy, p.id.replace('view-', 'tab-'), `${p.id} must reference its tab via aria-labelledby`);
+  }
+
+  const readTabState = () => page.evaluate(() => ({
+    activeId: document.activeElement?.id || '',
+    selected: [...document.getElementById('tabs').children].filter((b) => b.getAttribute('aria-selected') === 'true').map((b) => b.id),
+    tabZero: [...document.getElementById('tabs').children].filter((b) => b.tabIndex === 0).map((b) => b.id),
+    activePanels: ['es', 'q', 'qd', 'bench'].filter((v) => document.getElementById(`view-${v}`).classList.contains('on')),
+  }));
+
+  await page.locator('#tab-es').focus();
+  await page.keyboard.press('ArrowRight');
+  assert.deepEqual(await readTabState(), { activeId: 'tab-q', selected: ['tab-q'], tabZero: ['tab-q'], activePanels: ['q'] });
+  await page.keyboard.press('End');
+  assert.deepEqual(await readTabState(), { activeId: 'tab-bench', selected: ['tab-bench'], tabZero: ['tab-bench'], activePanels: ['bench'] });
+  await page.keyboard.press('ArrowRight');
+  assert.deepEqual(await readTabState(), { activeId: 'tab-es', selected: ['tab-es'], tabZero: ['tab-es'], activePanels: ['es'] });
+  await page.keyboard.press('ArrowLeft');
+  assert.deepEqual(await readTabState(), { activeId: 'tab-bench', selected: ['tab-bench'], tabZero: ['tab-bench'], activePanels: ['bench'] });
+  await page.keyboard.press('Home');
+  assert.deepEqual(await readTabState(), { activeId: 'tab-es', selected: ['tab-es'], tabZero: ['tab-es'], activePanels: ['es'] });
+
+  // Verify all populated .seg groups expose aria-pressed and sync on click while respecting disabled buttons
+  const segAudit = await page.evaluate(() => {
+    const groups = [...document.querySelectorAll('.seg')].filter((g) => g.children.length > 0);
+    const bad = [];
+    for (const g of groups) {
+      const btns = [...g.children];
+      let pressedCount = 0;
+      for (const b of btns) {
+        const ap = b.getAttribute('aria-pressed');
+        const on = b.classList.contains('on');
+        if (ap !== String(on)) bad.push({ id: g.id, v: b.dataset.v, ap, on });
+        if (ap === 'true') pressedCount++;
+      }
+      if (pressedCount !== 1) bad.push({ id: g.id, reason: 'pressed-count', pressedCount });
+    }
+    return { groupCount: groups.length, bad };
+  });
+  assert.ok(segAudit.groupCount >= 20, `Expected at least 20 populated .seg groups, got ${segAudit.groupCount}`);
+  assert.deepEqual(segAudit.bad, [], `All populated .seg buttons must sync aria-pressed with .on: ${JSON.stringify(segAudit.bad)}`);
+
+  // Clicking a .seg button updates aria-pressed
+  await page.locator('#segBasis button[data-v="3-21G"]').click();
+  assert.equal(await page.locator('#segBasis button[data-v="3-21G"]').getAttribute('aria-pressed'), 'true');
+  assert.equal(await page.locator('#segBasis button[data-v="STO-3G"]').getAttribute('aria-pressed'), 'false');
+  await page.locator('#segBasis button[data-v="STO-3G"]').click();
+  assert.equal(await page.locator('#segBasis button[data-v="STO-3G"]').getAttribute('aria-pressed'), 'true');
+
+  // Disabled .seg buttons (e.g. #segGrid when HF is selected) keep aria-pressed synced and ignore clicks
+  await page.locator('#segMethod button[data-v="HF"]').click();
+  assert.equal(await page.locator('#segMethod button[data-v="HF"]').getAttribute('aria-pressed'), 'true');
+  const disabledGrid = await page.evaluate(() => {
+    const btns = [...document.querySelectorAll('#segGrid button')];
+    return btns.map((b) => ({ v: b.dataset.v, disabled: b.disabled, pressed: b.getAttribute('aria-pressed'), on: b.classList.contains('on') }));
+  });
+  assert.ok(disabledGrid.length >= 2 && disabledGrid.every((b) => b.disabled), '#segGrid buttons must be disabled for HF');
+  assert.ok(disabledGrid.every((b) => b.pressed === String(b.on)), 'disabled #segGrid buttons must keep aria-pressed synced');
+  const inactiveGrid = disabledGrid.find((b) => b.pressed === 'false');
+  if (inactiveGrid) {
+    await page.evaluate((v) => { document.querySelector(`#segGrid button[data-v="${v}"]`)?.click(); }, inactiveGrid.v);
+    assert.equal(await page.locator(`#segGrid button[data-v="${inactiveGrid.v}"]`).getAttribute('aria-pressed'), 'false',
+      'clicking a disabled .seg button must not change aria-pressed');
+  }
+
   // The mode viewer is hidden until a real vibration analysis completes.
   await page.locator('#runBtn:enabled').waitFor();
   await page.selectOption('#preset', 'H2');
@@ -315,6 +416,37 @@ async function testQchemInteractive(browser, baseUrl) {
   await page.click('#runBtn');
   await page.locator('#freqPanel #freqTable tbody tr').first().waitFor();
   assert.equal(await page.locator('#freqTable tbody tr').count(), 1, 'H₂ has one vibrational mode');
+
+  // Run H2O frequency analysis (3 modes) to verify native button keyboard activation & aria-pressed in #freqTable
+  await page.locator('#runBtn:enabled').waitFor();
+  await page.selectOption('#preset', 'H2O');
+  await page.click('#runBtn');
+  await page.waitForFunction(() => document.querySelectorAll('#freqTable tbody tr').length === 3, null, { timeout: 15000 });
+  const freqButtons = page.locator('#freqTable tbody tr button.mo-sel');
+  assert.equal(await freqButtons.count(), 3, 'H₂O #freqTable must render 3 native button.mo-sel controls');
+  assert.equal(await freqButtons.nth(0).getAttribute('aria-pressed'), 'true');
+  assert.equal(await freqButtons.nth(1).getAttribute('aria-pressed'), 'false');
+  assert.equal(await freqButtons.nth(2).getAttribute('aria-pressed'), 'false');
+
+  // Keyboard Enter on mode #2 button selects mode #2 and updates aria-pressed and #modeLab
+  await freqButtons.nth(1).focus();
+  await page.keyboard.press('Enter');
+  assert.equal(await freqButtons.nth(0).getAttribute('aria-pressed'), 'false');
+  assert.equal(await freqButtons.nth(1).getAttribute('aria-pressed'), 'true');
+  assert.match(await page.locator('#modeLab').textContent(), /^#2\b/);
+
+  // Keyboard Space on mode #3 button selects mode #3
+  await freqButtons.nth(2).focus();
+  await page.keyboard.press('Space');
+  assert.equal(await freqButtons.nth(1).getAttribute('aria-pressed'), 'false');
+  assert.equal(await freqButtons.nth(2).getAttribute('aria-pressed'), 'true');
+  assert.match(await page.locator('#modeLab').textContent(), /^#3\b/);
+
+  // Pointer click on first cell (outside button) of row 0 still selects mode #1
+  await page.locator('#freqTable tbody tr').nth(0).locator('td').first().click();
+  assert.equal(await freqButtons.nth(0).getAttribute('aria-pressed'), 'true');
+  assert.equal(await freqButtons.nth(2).getAttribute('aria-pressed'), 'false');
+  assert.match(await page.locator('#modeLab').textContent(), /^#1\b/);
 
   // Verify #modeCv pause/play toggle exposes aria-pressed and toggles cleanly
   const motionBtn = page.locator('[data-rot-target="modeCv"] button[data-mw-motion="1"]');
@@ -327,6 +459,16 @@ async function testQchemInteractive(browser, baseUrl) {
     initialPressed === 'true' ? 'false' : 'true',
     'clicking motion button must toggle aria-pressed',
   );
+
+  // Verify initial load with #qd hash syncs aria-selected and roving tabindex without stealing focus
+  await page.goto('about:blank');
+  await page.goto(`${baseUrl}/qchem/app/index.html#qd`, { waitUntil: 'domcontentloaded' });
+  await page.waitForTimeout(450);
+  const hashState = await readTabState();
+  assert.deepEqual(hashState.selected, ['tab-qd'], 'hash #qd must set aria-selected="true" on #tab-qd');
+  assert.deepEqual(hashState.tabZero, ['tab-qd'], 'hash #qd must set tabindex="0" on #tab-qd');
+  assert.deepEqual(hashState.activePanels, ['qd'], 'hash #qd must activate #view-qd');
+  assert.notEqual(hashState.activeId, 'tab-qd', 'initial hash load must not steal focus to #tab-qd');
 
   // WCAG 2.2 SC 1.1.1 & 4.1.2: verify all 21 canvases across all tabs (including hidden panels) have role="img" and localized aria-label
   for (const lang of ['zh', 'en']) {

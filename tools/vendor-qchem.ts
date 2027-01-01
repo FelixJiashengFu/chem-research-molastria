@@ -83,8 +83,16 @@ const CANVAS_LABEL_I18N = `"电子相关能对比图": "Electron correlation ene
 if (!html.includes('"电子相关能对比图": "Electron correlation energy comparison chart"')) {
   html = patchOnce(html, "window.QCHEM_I18N_EN = {", `window.QCHEM_I18N_EN = {${CANVAS_LABEL_I18N}`, "QCHEM_I18N_EN canvas label additions");
 }
-html = patchOnce(html, '<nav class="tabs" id="tabs">', '<nav class="tabs" id="tabs" aria-label="计算模块">', 'module navigation');
+const TABS_UPSTREAM = '<nav class="tabs" id="tabs"><button data-v="es" class="on">电子结构</button><button data-v="q">量子计算</button><button data-v="qd">量子点</button><button data-v="bench">对拍与说明</button></nav>';
+const TABS_LABELED = '<nav class="tabs" id="tabs" aria-label="计算模块"><button data-v="es" class="on">电子结构</button><button data-v="q">量子计算</button><button data-v="qd">量子点</button><button data-v="bench">对拍与说明</button></nav>';
+const TABS_ROLE_UNLABELED = '<nav class="tabs" id="tabs" role="tablist"><button type="button" id="tab-es" role="tab" aria-controls="view-es" aria-selected="true" tabindex="0" data-v="es" class="on">电子结构</button><button type="button" id="tab-q" role="tab" aria-controls="view-q" aria-selected="false" tabindex="-1" data-v="q">量子计算</button><button type="button" id="tab-qd" role="tab" aria-controls="view-qd" aria-selected="false" tabindex="-1" data-v="qd">量子点</button><button type="button" id="tab-bench" role="tab" aria-controls="view-bench" aria-selected="false" tabindex="-1" data-v="bench">对拍与说明</button></nav>';
+const TABS_PATCHED = '<nav class="tabs" id="tabs" aria-label="计算模块" role="tablist"><button type="button" id="tab-es" role="tab" aria-controls="view-es" aria-selected="true" tabindex="0" data-v="es" class="on">电子结构</button><button type="button" id="tab-q" role="tab" aria-controls="view-q" aria-selected="false" tabindex="-1" data-v="q">量子计算</button><button type="button" id="tab-qd" role="tab" aria-controls="view-qd" aria-selected="false" tabindex="-1" data-v="qd">量子点</button><button type="button" id="tab-bench" role="tab" aria-controls="view-bench" aria-selected="false" tabindex="-1" data-v="bench">对拍与说明</button></nav>';
+html = patchAny(html, [TABS_UPSTREAM, TABS_LABELED, TABS_ROLE_UNLABELED], TABS_PATCHED, 'module navigation');
 html = patchOnce(html, 'window.QCHEM_I18N_EN = {', 'window.QCHEM_I18N_EN = {"计算模块": "Calculation modules", ', 'module navigation label');
+html = patchOnce(html, '<div class="view on" id="view-es">', '<div class="view on" id="view-es" role="tabpanel" aria-labelledby="tab-es">', '#view-es tabpanel');
+html = patchOnce(html, '<div class="view" id="view-q">', '<div class="view" id="view-q" role="tabpanel" aria-labelledby="tab-q">', '#view-q tabpanel');
+html = patchOnce(html, '<div class="view" id="view-qd">', '<div class="view" id="view-qd" role="tabpanel" aria-labelledby="tab-qd">', '#view-qd tabpanel');
+html = patchOnce(html, '<div class="view" id="view-bench">', '<div class="view" id="view-bench" role="tabpanel" aria-labelledby="tab-bench">', '#view-bench tabpanel');
 
 // 2. WCAG 2.2 SC 1.4.3 (Contrast Minimum): raise --faint contrast on #151b24 from 3.06:1 to >= 5.3:1,
 // and WCAG 2.2 SC 1.4.11 / SC 2.4.7: add --control-border, replace --line on interactive controls, remove outline:none, and add :focus-visible.
@@ -466,6 +474,12 @@ html = patchOnce(
   `  else for (const tr of $('moTable').tBodies[0].rows) { const on = +tr.dataset.i === i; tr.classList.toggle('sel', on); const b = tr.querySelector('.mo-sel'); if (b) b.setAttribute('aria-pressed', String(on)); }`,
   "selectMO aria-pressed",
 );
+html = patchOnce(
+  html,
+  `function refreshSeg(el, v) { for (const b of el.children) b.classList.toggle('on', b.dataset.v === v); }`,
+  `function refreshSeg(el, v) { for (const b of el.children) { const on = b.dataset.v === v; b.classList.toggle('on', on); b.setAttribute('aria-pressed', String(on)); } }`,
+  "refreshSeg aria-pressed",
+);
 
 // 8. Wire keyboard arrow rotation, single-pointer rotation buttons, and rAF coalescing for #mol3d, #modeCv, and #siCv.
 html = patchAny(
@@ -577,21 +591,83 @@ html = patchAny(
   "#mol3d keyboard/button rotation and rAF coalescing",
 );
 
-// 8b. WCAG 2.2 SC 2.2.2 / 4.1.2 / 4.1.3: mount motionControl in #modeCv toolbar, gate startModeAnim/modeFrame with saved phase, and redraw on demand while paused.
-html = patchOnce(
+// 8b. WCAG 2.2 SC 2.1.1 / 2.2.2 / 4.1.2 / 4.1.3: wrap #freqTable mode selection in native <button class="mo-sel" aria-pressed>,
+// normalize S.mode before row rendering, mount motionControl in #modeCv toolbar, gate startModeAnim/modeFrame with saved phase, and redraw on demand while paused.
+html = patchAny(
   html,
-  `  for (const tr of $('freqTable').tBodies[0].rows) tr.onclick = () => {
+  [
+    `  let h = '<thead><tr><th>#</th><th class="r">ν / cm⁻¹</th><th class="r">红外强度 / (km/mol)</th></tr></thead><tbody>';
+  f.modes.forEach((m, k) => { h += \`<tr class="pick\${k === S.mode ? ' sel' : ''}" data-k="\${k}"><td class="num">\${k + 1}</td><td class="r num">\${lab(m.freq)}</td><td class="r num">\${m.ir.toFixed(2)}</td></tr>\`; });
+  $('freqTable').innerHTML = h + '</tbody>';
+  for (const tr of $('freqTable').tBodies[0].rows) tr.onclick = () => {
     S.mode = +tr.dataset.k;
     for (const x of $('freqTable').tBodies[0].rows) x.classList.toggle('sel', x === tr);
     $('modeLab').textContent = \`#\${S.mode + 1}  \${lab(f.modes[S.mode].freq)} cm⁻¹\`;
-  };`,
-  `  for (const tr of $('freqTable').tBodies[0].rows) tr.onclick = () => {
+  };
+  const top = Math.max(4000, ...f.modes.map(m => m.freq + 300)), Imax = Math.max(1, ...f.modes.map(m => m.ir)), g = 10, pts = [];
+  for (let i = 0; i <= 800; i++) {
+    const nu = top * i / 800;
+    let s = 0; for (const m of f.modes) if (m.freq > 0) s += m.ir * g * g / ((nu - m.freq) ** 2 + g * g);
+    pts.push([nu, s]);
+  }
+  plot($('irChart'), {
+    x: [0, top], y: [0, Imax * 1.15], h: 220, xrev: true, xlabel: '波数 / cm⁻¹', ylabel: 'km/mol',
+    series: [{ pts, color: '#f0883e', w: 1.3 }],
+    sticks: f.modes.filter(m => m.freq > 0).map(m => ({ x: m.freq, y: Math.max(m.ir, Imax * 0.01), color: '#58a6ff', w: 2 })),
+  });
+  if (S.mode >= f.modes.length) S.mode = 0;
+  if (f.nImag) S.mode = 0;`,
+    `  let h = '<thead><tr><th>#</th><th class="r">ν / cm⁻¹</th><th class="r">红外强度 / (km/mol)</th></tr></thead><tbody>';
+  f.modes.forEach((m, k) => { h += \`<tr class="pick\${k === S.mode ? ' sel' : ''}" data-k="\${k}"><td class="num">\${k + 1}</td><td class="r num">\${lab(m.freq)}</td><td class="r num">\${m.ir.toFixed(2)}</td></tr>\`; });
+  $('freqTable').innerHTML = h + '</tbody>';
+  for (const tr of $('freqTable').tBodies[0].rows) tr.onclick = () => {
     S.mode = +tr.dataset.k;
     for (const x of $('freqTable').tBodies[0].rows) x.classList.toggle('sel', x === tr);
     $('modeLab').textContent = \`#\${S.mode + 1}  \${lab(f.modes[S.mode].freq)} cm⁻¹\`;
     if (modeMotion.isPaused()) redrawModeStatic();
-  };`,
-  "#freqTable paused redraw",
+  };
+  const top = Math.max(4000, ...f.modes.map(m => m.freq + 300)), Imax = Math.max(1, ...f.modes.map(m => m.ir)), g = 10, pts = [];
+  for (let i = 0; i <= 800; i++) {
+    const nu = top * i / 800;
+    let s = 0; for (const m of f.modes) if (m.freq > 0) s += m.ir * g * g / ((nu - m.freq) ** 2 + g * g);
+    pts.push([nu, s]);
+  }
+  plot($('irChart'), {
+    x: [0, top], y: [0, Imax * 1.15], h: 220, xrev: true, xlabel: '波数 / cm⁻¹', ylabel: 'km/mol',
+    series: [{ pts, color: '#f0883e', w: 1.3 }],
+    sticks: f.modes.filter(m => m.freq > 0).map(m => ({ x: m.freq, y: Math.max(m.ir, Imax * 0.01), color: '#58a6ff', w: 2 })),
+  });
+  if (S.mode >= f.modes.length) S.mode = 0;
+  if (f.nImag) S.mode = 0;`,
+  ],
+  `  if (S.mode >= f.modes.length) S.mode = 0;
+  if (f.nImag) S.mode = 0;
+  let h = '<thead><tr><th>#</th><th class="r">ν / cm⁻¹</th><th class="r">红外强度 / (km/mol)</th></tr></thead><tbody>';
+  f.modes.forEach((m, k) => { const on = k === S.mode; h += \`<tr class="pick\${on ? ' sel' : ''}" data-k="\${k}"><td class="num">\${k + 1}</td><td class="r num"><button type="button" class="mo-sel" style="text-align:right" aria-pressed="\${on ? 'true' : 'false'}">\${lab(m.freq)}</button></td><td class="r num">\${m.ir.toFixed(2)}</td></tr>\`; });
+  $('freqTable').innerHTML = h + '</tbody>';
+  for (const tr of $('freqTable').tBodies[0].rows) tr.onclick = () => {
+    S.mode = +tr.dataset.k;
+    for (const x of $('freqTable').tBodies[0].rows) {
+      const on = x === tr;
+      x.classList.toggle('sel', on);
+      const b = x.querySelector('.mo-sel');
+      if (b) b.setAttribute('aria-pressed', String(on));
+    }
+    $('modeLab').textContent = \`#\${S.mode + 1}  \${lab(f.modes[S.mode].freq)} cm⁻¹\`;
+    if (modeMotion.isPaused()) redrawModeStatic();
+  };
+  const top = Math.max(4000, ...f.modes.map(m => m.freq + 300)), Imax = Math.max(1, ...f.modes.map(m => m.ir)), g = 10, pts = [];
+  for (let i = 0; i <= 800; i++) {
+    const nu = top * i / 800;
+    let s = 0; for (const m of f.modes) if (m.freq > 0) s += m.ir * g * g / ((nu - m.freq) ** 2 + g * g);
+    pts.push([nu, s]);
+  }
+  plot($('irChart'), {
+    x: [0, top], y: [0, Imax * 1.15], h: 220, xrev: true, xlabel: '波数 / cm⁻¹', ylabel: 'km/mol',
+    series: [{ pts, color: '#f0883e', w: 1.3 }],
+    sticks: f.modes.filter(m => m.freq > 0).map(m => ({ x: m.freq, y: Math.max(m.ir, Imax * 0.01), color: '#58a6ff', w: 2 })),
+  });`,
+  "#freqTable buttons, aria-pressed, and paused redraw",
 );
 
 html = patchAny(
@@ -1261,18 +1337,50 @@ function siDraw() {
   const items = P.map((p, i) => ({ z: p.z, atom: i })).concat(bonds.map(([i, j]) => ({ z: (P[i].z + P[j].z) / 2 - 0.01, bond: [i, j] }))).sort((u, v) => u.z - v.z);`,
   "siDraw cached parent width and bonds",
 );
-html = patchOnce(
+html = patchAny(
   html,
-  `function showView(v) {
+  [
+    `function showView(v) {
   for (const b of $('tabs').children) b.classList.toggle('on', b.dataset.v === v);
   for (const id of ['es', 'q', 'qd', 'bench']) $('view-' + id).classList.toggle('on', id === v);
   if (v === 'es') {`,
-  `function showView(v) {
+    `function showView(v) {
   for (const b of $('tabs').children) b.classList.toggle('on', b.dataset.v === v);
   for (const id of ['es', 'q', 'qd', 'bench']) $('view-' + id).classList.toggle('on', id === v);
   clearParentWidthCache();
   if (v === 'es') {`,
-  "showView parent width cache invalidation",
+  ],
+  `function showView(v) {
+  for (const b of $('tabs').children) {
+    const on = b.dataset.v === v;
+    b.classList.toggle('on', on);
+    b.setAttribute('aria-selected', String(on));
+    b.tabIndex = on ? 0 : -1;
+  }
+  for (const id of ['es', 'q', 'qd', 'bench']) $('view-' + id).classList.toggle('on', id === v);
+  clearParentWidthCache();
+  if (v === 'es') {`,
+  "showView ARIA tab sync and parent width cache invalidation",
+);
+html = patchOnce(
+  html,
+  `for (const b of $('tabs').children) b.onclick = () => showView(b.dataset.v);`,
+  `for (const b of $('tabs').children) b.onclick = () => showView(b.dataset.v);
+$('tabs').addEventListener('keydown', e => {
+  const tabs = [...$('tabs').children];
+  const i = tabs.indexOf(e.target.closest('button[role="tab"]'));
+  if (i < 0) return;
+  let next = -1;
+  if (e.key === 'ArrowRight') next = (i + 1) % tabs.length;
+  else if (e.key === 'ArrowLeft') next = (i - 1 + tabs.length) % tabs.length;
+  else if (e.key === 'Home') next = 0;
+  else if (e.key === 'End') next = tabs.length - 1;
+  if (next < 0) return;
+  e.preventDefault();
+  showView(tabs[next].dataset.v);
+  tabs[next].focus();
+});`,
+  "#tabs keyboard navigation",
 );
 html = patchOnce(
   html,
@@ -1303,7 +1411,16 @@ html = patchOnce(
 
 // Post-copy accessibility assertions
 const REQUIRED_MARKERS = [
-  '<nav class="tabs" id="tabs" aria-label="计算模块">',
+  '<nav class="tabs" id="tabs" aria-label="计算模块" role="tablist">',
+  'id="tab-es" role="tab" aria-controls="view-es" aria-selected="true" tabindex="0"',
+  'id="view-es" role="tabpanel" aria-labelledby="tab-es"',
+  'id="view-q" role="tabpanel" aria-labelledby="tab-q"',
+  'id="view-qd" role="tabpanel" aria-labelledby="tab-qd"',
+  'id="view-bench" role="tabpanel" aria-labelledby="tab-bench"',
+  "b.setAttribute('aria-pressed', String(on));",
+  "b.setAttribute('aria-selected', String(on));",
+  "e.key === 'ArrowRight'",
+  '<button type="button" class="mo-sel" style="text-align:right" aria-pressed="',
   '<script src="../../shared-widgets.js"></script>',
   '<main id="main" tabindex="-1">',
   'window.MolAstriaWidgets?.installSkipLink(',
