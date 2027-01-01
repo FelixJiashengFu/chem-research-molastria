@@ -5277,10 +5277,20 @@ check('weekly picks: the page, the homepage card and the pricing page show the f
   assert.match(await text(p, '#dg-overview'), /机器学习势/);
   assert.match(await text(p, '#dg-more'), /还有 5 篇/);
   assert.match(await text(p, '#dg-issue'), /下一期/);
+  // The sponsored link is outside the editorial list. Never follow it in tests.
+  const promo = p.locator('#teacake a[rel~="sponsored"]');
+  assert.equal(await promo.getAttribute('href'), 'https://teacake.app/?via=AlqrYBq');
+  assert.match(await promo.getAttribute('rel'), /\bnoreferrer\b/);
+  assert.equal(await promo.getAttribute('aria-describedby'), 'dg-disclosure');
+  assert.match(await text(p, '#dg-disclosure'), /佣金/);
+  assert.equal(await p.locator('#dg-letter [rel~="sponsored"]').count(), 0);
+  assert.equal(await p.getAttribute('.dg-pick:first-child a', 'href'), issue.items[0].url);
   await ensureMega(p);
   assert.equal(await p.getAttribute('.cr-mega a[data-id=digest]', 'aria-current'), 'page');
   await go(p, '/digest/index.html?lang=en');
   await p.waitForFunction(() => /English comment 1/.test(document.querySelector('.dg-pick .dg-why')?.textContent || ''));
+  assert.match(await text(p, '#dg-disclosure'), /commission/);
+  assert.match(await text(p, '#dg-tool-h'), /Affiliate link/);
   await p.evaluate(() => localStorage.setItem('chemhub-lang', 'zh')); // ?lang=en is remembered; back to Chinese
   await go(p, '/index.html');
   await p.waitForSelector('#digest-card:not([hidden])');

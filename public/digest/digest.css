@@ -47,6 +47,14 @@ a:focus-visible,button:focus-visible{outline:3px solid var(--gold);outline-offse
 .dg-steps b{display:block;font-size:15px}
 .dg-steps span{display:block;margin-top:2px;font-size:14px;line-height:1.8;color:var(--ink-2)}
 
+.dg-tool{margin-top:40px;padding:22px 0;border-block:1px solid var(--line);scroll-margin-top:110px}
+.dg-tool .dg-h2{color:var(--gold-ink);letter-spacing:.08em;margin-bottom:8px}
+.dg-tool h3{margin:0 0 6px;font:600 20px/1.4 var(--font-serif)}
+.dg-tool p{margin:0;color:var(--ink-2)}
+.dg-tool-action{display:flex;align-items:center;justify-content:space-between;flex-wrap:wrap;gap:12px 24px;margin-top:14px}
+.dg-tool-action p{flex:1 1 19rem;font-size:14px}
+.dg-tool-action .dg-btn{color:var(--accent-text);font-weight:600}
+
 .dg-pro{margin-top:40px;padding:28px 30px;border-radius:18px;text-align:center;background:linear-gradient(135deg,var(--accent-soft),transparent 75%),var(--surface);border:1px solid var(--line)}
 .dg-pro h2{margin:0 0 8px;font:600 20px/1.4 var(--font-serif)}
 .dg-pro p{max-width:36em;margin:0 auto;color:var(--ink-2);font-size:14.5px}
