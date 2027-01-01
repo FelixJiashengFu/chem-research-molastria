@@ -51,6 +51,8 @@
 .sp-key{width:18px;height:0;border-top:2.4px solid var(--c);flex:0 0 auto}
 .sp-key.is-dash{border-top-style:dashed}
 .sp-key.is-dot{width:9px;height:9px;border:0;border-radius:50%;background:var(--c)}
+.sp-key.is-dot.is-open{background:var(--paper);border:2px solid var(--c);box-sizing:border-box}
+.sp-key.is-square{border-radius:0}
 .sp-plot-t{margin:10px 0 4px;font-size:13px;font-weight:600;color:var(--ink)}
 .sp-plots{display:grid;gap:10px;min-width:0}
 .sp-plot-host{min-width:0}

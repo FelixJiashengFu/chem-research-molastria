@@ -101,8 +101,14 @@
     });
     const base = sy(o.logy ? y0 : Math.max(0, y0));
     for (const s of sticks) { if (s.x < x0 || s.x > x1) continue; const X = sx(s.x); out.push(`<line class="sp-stick sp-c${s.c ?? 0}${s.sel ? ' is-sel' : ''}" ${s.color ? `style="stroke:${s.color}"` : ''} ${s.w ? `stroke-width="${s.w}"` : ''} ${s.dash ? 'stroke-dasharray="3 3"' : ''} x1="${X.toFixed(1)}" x2="${X.toFixed(1)}" y1="${base.toFixed(1)}" y2="${sy(s.y).toFixed(1)}"/>`); }
-    for (const p of pts) { if (p.x < x0 || p.x > x1) continue; out.push(`<circle class="sp-pt sp-c${p.c ?? 0}${p.open ? ' is-open' : ''}" cx="${sx(p.x).toFixed(1)}" cy="${sy(p.y).toFixed(1)}" r="${p.r || 3.2}"/>`); }
     if (o.extra) out.push(o.extra(sx, sy, box));
+    for (const p of pts) {
+      if (p.x < x0 || p.x > x1) continue;
+      const cx = sx(p.x), cy = sy(p.y), r = p.r || 3.2, cls = `sp-pt sp-c${p.c ?? 0}${p.open ? ' is-open' : ''}`;
+      out.push(p.shape === 'square'
+        ? `<rect class="${cls}" x="${(cx - r).toFixed(1)}" y="${(cy - r).toFixed(1)}" width="${(2 * r).toFixed(1)}" height="${(2 * r).toFixed(1)}"/>`
+        : `<circle class="${cls}" cx="${cx.toFixed(1)}" cy="${cy.toFixed(1)}" r="${r}"/>`);
+    }
     out.push('</g>');
     // 标注：按横坐标排开，挤在一起的往上错一层
     const labels = [];
@@ -127,8 +133,8 @@
       out.push(`<text class="sp-lbl sp-c${l.c}" x="${X.toFixed(1)}" y="${Y.toFixed(1)}" text-anchor="middle">${svgRich(l.t)}</text>`);
     }
     for (const t of o.texts || []) out.push(`<text class="sp-lbl sp-c${t.c ?? 5}" x="${sx(t.x).toFixed(1)}" y="${sy(t.y).toFixed(1)}" text-anchor="${t.anchor || 'middle'}">${svgRich(tx(t.t))}</text>`);
-    const legend = series.filter((s) => s.label).map((s, i) => ({ c: s.c ?? series.indexOf(s), dash: s.dash, t: tx(s.label) })).concat((o.legend || []).map((l) => ({ c: l.c, dash: l.dash, t: tx(l.t), dot: l.dot })));
-    const leg = legend.length ? `<ul class="sp-legend">${legend.map((l) => `<li><i class="sp-key sp-c${l.c}${l.dash ? ' is-dash' : ''}${l.dot ? ' is-dot' : ''}"></i>${rich(l.t)}</li>`).join('')}</ul>` : '';
+    const legend = series.filter((s) => s.label).map((s, i) => ({ c: s.c ?? series.indexOf(s), dash: s.dash, t: tx(s.label) })).concat((o.legend || []).map((l) => ({ c: l.c, dash: l.dash, t: tx(l.t), dot: l.dot, open: l.open, shape: l.shape })));
+    const leg = legend.length ? `<ul class="sp-legend">${legend.map((l) => `<li><i class="sp-key sp-c${l.c}${l.dash ? ' is-dash' : ''}${l.dot ? ' is-dot' : ''}${l.open ? ' is-open' : ''}${l.shape === 'square' ? ' is-square' : ''}"></i>${rich(l.t)}</li>`).join('')}</ul>` : '';
     const interactiveSticks = sticks.filter((s) => s.x >= x0 && s.x <= x1 && (s.tip || s.data || s.pick));
     const focusable = interactiveSticks.length > 0;
     const svg = `<svg class="sp-plot" viewBox="0 0 ${W} ${H}" role="img"${focusable ? ' tabindex="0"' : ''} aria-label="${esc(tx(o.aria || o.yl || o.xl || ''))}" preserveAspectRatio="xMidYMid meet">${out.join('')}<line class="sp-cross" x1="0" x2="0" y1="${box.t}" y2="${box.b}" visibility="hidden"/><text class="sp-cur" x="${box.r - 4}" y="${box.t + 12}" text-anchor="end"></text></svg>${focusable ? '<p class="sr-only sp-live" aria-live="polite"></p>' : ''}${leg}`;
