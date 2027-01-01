@@ -128,3 +128,115 @@ test('page, nav, SEO, search and updates are wired up; no logos', () => {
   assert.doesNotMatch(read('ai-labs/al.js'), /<img\b/);
   const css = read('ai-labs/al.css'); assert.doesNotMatch(css.replace(/\/\*[\s\S]*?\*\//g, ''), /#[0-9a-f]{3,8}\b/i, 'colours come from the shared variables');
 });
+
+test('map pins and mobile chips satisfy WCAG 2.5.3 Label in Name in zh and en', () => {
+  const unesc = (s) => s.replace(/&(?:amp|lt|gt|quot|#39);/g, (m) => ({ '&amp;': '&', '&lt;': '<', '&gt;': '>', '&quot;': '"', '&#39;': "'" })[m]);
+  const defaults = { 'al-w-n': '20', 'al-w-k': '14', 'al-h-base': '43', 'al-h-mae': '25', 'al-h-margin': '0', 'al-l-runs': '300', 'al-l-robot': '7', 'al-l-setup': '20', 'al-l-af': '6' };
+
+  function mountMap({ lang, width, data = D }) {
+    const els = new Map();
+    const make = (id) => {
+      const listeners = new Map();
+      const el = {
+        id, innerHTML: '', textContent: '', value: defaults[id] ?? '', hidden: false,
+        clientWidth: id === 'al-map-box' ? width : 640,
+        dataset: {}, parentNode: { hidden: false },
+        setAttribute() {}, getAttribute() { return null; },
+        addEventListener(type, fn) { listeners.set(type, fn); },
+        querySelectorAll() { return []; }, querySelector() { return null; },
+        classList: { add() {}, remove() {}, contains() { return false; } },
+        focus() {}, scrollIntoView() {},
+        trigger(type, ev) { listeners.get(type)?.(ev); },
+      };
+      els.set(id, el);
+      return el;
+    };
+    const get = (id) => els.get(id) || make(id);
+    const main = make('al');
+    const zoomEl = make('al-zoom');
+    zoomEl.querySelectorAll = () => Object.keys(data.regions).concat('').map((r) => ({ dataset: { r }, setAttribute() {} }));
+    zoomEl.querySelector = () => ({ focus() {} });
+    const sandbox = {
+      window: { MOLASTRIA_AILABS: data, MOLASTRIA_AILABS_MAP: G, MOLASTRIA_AILABS_MODELS: M },
+      document: { documentElement: { lang }, title: '', getElementById: get, querySelectorAll: () => [] },
+      matchMedia: () => ({ matches: false }),
+      location: { hash: '' },
+      atob: (s) => Buffer.from(s, 'base64').toString('binary'),
+      addEventListener() {}, setTimeout() {}, URL, Math, Map, Set, Object, Array, Number, String, RegExp,
+    };
+    vm.runInNewContext(read('ai-labs/al.js'), sandbox);
+    return {
+      mapBox: get('al-map-box'),
+      zoomTo(r) { zoomEl.trigger('click', { target: { closest: () => ({ dataset: { r } }) } }); },
+      main,
+    };
+  }
+
+  for (const [lang, idx] of [['zh-CN', 0], ['en', 1]]) {
+    // 1. World region pins (all 3 regions)
+    const desktop = mountMap({ lang, width: 960 });
+    const worldPins = [...desktop.mapBox.innerHTML.matchAll(/<g class="al-pin"[^>]*data-r="([^"]+)"[^>]*aria-label="([^"]+)"[^>]*>[\s\S]*?<text[^>]*>([^<]+)<\/text><\/g>/g)];
+    assert.equal(worldPins.length, Object.keys(D.regions).length, `${lang}: all 3 world pins rendered`);
+    for (const [, r, rawAria, rawVisible] of worldPins) {
+      const aria = unesc(rawAria), visible = unesc(rawVisible);
+      assert.ok(aria.startsWith(visible), `${lang} world pin ${r}: "${aria}" must start with "${visible}"`);
+    }
+
+    // 2. Regional SVG pins (all 43 labs across all 3 regions)
+    const seenRegional = new Set();
+    for (const r of Object.keys(D.regions)) {
+      desktop.zoomTo(r);
+      const pins = [...desktop.mapBox.innerHTML.matchAll(/<a class="al-pin" href="#l-([^"]+)" aria-label="([^"]+)">[\s\S]*?<text[^>]*>([^<]+)<\/text><title>([^<]+)<\/title><\/a>/g)];
+      const expected = D.labs.filter((l) => l.region === r);
+      assert.equal(pins.length, expected.length, `${lang} ${r}: all regional pins rendered`);
+      for (const [, id, rawAria, rawVisible, rawTitle] of pins) {
+        seenRegional.add(id);
+        const lab = D.labs.find((l) => l.id === id);
+        const aria = unesc(rawAria), visible = unesc(rawVisible), title = unesc(rawTitle);
+        const full = lab.name[idx];
+        assert.equal(visible, lab.abbr, `${lang} ${id}: visible text is abbr`);
+        assert.equal(title, full, `${lang} ${id}: SVG <title> preserves full name`);
+        assert.ok(aria.toLowerCase().startsWith(visible.toLowerCase()), `${lang} regional pin ${id}: "${aria}" must start with "${visible}"`);
+        if (full.toLowerCase().startsWith(lab.abbr.toLowerCase())) {
+          assert.equal(aria, full, `${lang} regional pin ${id}: no duplicate abbr prefix`);
+        } else {
+          assert.equal(aria, idx ? `${lab.abbr}, ${full}` : `${lab.abbr}，${full}`, `${lang} regional pin ${id}: prefixed full name`);
+        }
+      }
+    }
+    assert.equal(seenRegional.size, D.labs.length, `${lang}: verified all 43 regional pins`);
+
+    // 3. Mobile chip links (real North America >14 labs + synthetic all-43-labs check)
+    const mobileNa = mountMap({ lang, width: 360 });
+    mobileNa.zoomTo('na');
+    const naChips = [...mobileNa.mapBox.innerHTML.matchAll(/<a([^>]*)><span lang="en">([^<]+)<\/span><\/a>/g)];
+    assert.equal(naChips.length, D.labs.filter((l) => l.region === 'na').length, `${lang}: mobile NA chips rendered`);
+    for (const [, attrs, rawVisible] of naChips) {
+      assert.doesNotMatch(attrs, /\blang=/, `${lang}: lang="en" moved off <a> onto nested <span>`);
+      const aria = unesc(attrs.match(/aria-label="([^"]+)"/)[1]);
+      const visible = unesc(rawVisible);
+      assert.ok(aria.toLowerCase().startsWith(visible.toLowerCase()), `${lang} mobile chip: "${aria}" must start with "${visible}"`);
+    }
+
+    const allInNa = { ...D, labs: D.labs.map((l) => ({ ...l, region: 'na' })) };
+    const mobileAll = mountMap({ lang, width: 360, data: allInNa });
+    mobileAll.zoomTo('na');
+    const allChips = [...mobileAll.mapBox.innerHTML.matchAll(/<a([^>]*)><span lang="en">([^<]+)<\/span><\/a>/g)];
+    assert.equal(allChips.length, D.labs.length, `${lang}: all 43 labs rendered as mobile chips`);
+    for (const [, attrs, rawVisible] of allChips) {
+      assert.doesNotMatch(attrs, /\blang=/, `${lang}: mobile chip <a> has no lang attribute`);
+      const id = attrs.match(/href="#l-([^"]+)"/)[1];
+      const lab = D.labs.find((l) => l.id === id);
+      const aria = unesc(attrs.match(/aria-label="([^"]+)"/)[1]);
+      const visible = unesc(rawVisible);
+      const full = lab.name[idx];
+      assert.equal(visible, lab.abbr);
+      assert.ok(aria.toLowerCase().startsWith(visible.toLowerCase()), `${lang} mobile chip ${id}: "${aria}" must start with "${visible}"`);
+      if (full.toLowerCase().startsWith(lab.abbr.toLowerCase())) {
+        assert.equal(aria, full, `${lang} mobile chip ${id}: no duplicate abbr prefix`);
+      } else {
+        assert.equal(aria, idx ? `${lab.abbr}, ${full}` : `${lab.abbr}，${full}`, `${lang} mobile chip ${id}: prefixed full name`);
+      }
+    }
+  }
+});
