@@ -30,6 +30,8 @@
   <a href="https://github.com/FelixJiashengFu/chem-research-molastria/releases/latest">桌面版 · Desktop app</a>
 </p>
 
+<p align="center"><a href="https://github.com/FelixJiashengFu/chem-research-molastria#start-of-content" title="打开仓库后，点击右上角的 Star"><img src=".github/star-zh.svg" width="182" height="36" alt="在 GitHub 点星 · chem-research-molastria"></a></p>
+
 MolAstria 是一个中英双语计算化学网站。可以从一个分子、一条报错或一个谱峰开始，查资料、读原理，再到工作台看结构、准备计算输入或分析结果。
 
 MolAstria is a bilingual workspace for computational chemistry. Start with a molecule, an error message or a spectral peak. Find a reference, explore the method, then open the Workbench to inspect a structure, prepare an input file or interpret a result.

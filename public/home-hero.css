@@ -93,6 +93,15 @@ html[lang=en] .intro h1{font-size:clamp(28px,2.9vw,46px);font-size:clamp(26px,6.
 
 .hero-meta{display:flex;align-items:center;justify-content:flex-end;gap:12px;margin-top:10px}
 .hero-meta .fav-open{flex:none}
+.hero-notices{display:flex;align-items:center;gap:8px;flex-wrap:wrap;margin-bottom:14px}
+.hero-notices .hero-new{margin:0;min-width:0}
+.hero-github{display:inline-flex;align-items:center;gap:6px;padding:5px 12px;min-height:34px;border:1px solid var(--line-strong);border-radius:999px;background:var(--accent-soft);color:var(--accent-text);font-size:13px;font-weight:650;text-decoration:none;white-space:nowrap}
+.hero-github svg{color:var(--gold-ink)}
+.hero-github:hover,.hero-github:focus-visible{border-color:var(--gold);background:var(--gold-soft);color:var(--gold-ink)}
+.hero-github:is(:hover,:focus-visible) svg{fill:var(--gold)}
+.hero-github:focus-visible{outline:2px solid var(--accent-text);outline-offset:3px}
+html:lang(en) .hero-github [lang="zh-CN"],html:not(:lang(en)) .hero-github [lang="en"]{display:none}
+@media print{.hero-github{display:none}}
 .hero-new{display:inline-flex;align-items:center;gap:8px;max-width:100%;margin:0 0 14px;padding:5px 12px;border:1px solid var(--line);border-radius:999px;background:var(--surface);color:var(--ink-2);text-decoration:none;font-size:13.5px;line-height:1.45}
 .hero-new b{color:var(--gold-ink);font-weight:650;white-space:nowrap}
 .hero-new span{min-width:0;overflow:hidden;text-overflow:ellipsis;white-space:nowrap}
