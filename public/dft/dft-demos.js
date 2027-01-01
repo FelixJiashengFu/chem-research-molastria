@@ -1,5 +1,5 @@
 'use strict';
-// 密度泛函理论（/dft/）的十二个演示。数学都在 dft-models.js（纯函数，tools/dft-test.mjs 测）。dft.js 用 window.MOLASTRIA_DFT_DEMOS(K, DEMOS) 把它们登记进去。
+// 密度泛函理论（/dft/）的十三个演示。数学都在 dft-models.js（纯函数，tools/dft-test.mjs 测）。dft.js 用 window.MOLASTRIA_DFT_DEMOS(K, DEMOS) 把它们登记进去。
 // 写法同群论的 gt-demos.js：title，kind，intro，sel，ctl，chk，btn，act，state，changed，figs，note，draw(s, 图, 颜色) 返回读数。
 // 读数的值按 HTML 放进页面，只放这里自己算出来的数字和固定的文字。'html' 图里的内容也只用这里的固定文字和算出来的数字拼。
 window.MOLASTRIA_DFT_DEMOS = (K, DEMOS) => {
@@ -289,6 +289,51 @@ window.MOLASTRIA_DFT_DEMOS = (K, DEMOS) => {
       const g = M.radialGrid(s.nr, 1).filter((p) => p[0] < 8), rr = lin(0, 8, 200);
       plot(cv2, { x: [0, 8], y: [0, 1.15], xl: 'r (bohr)', yt: [], series: [{ xs: rr, ys: rr.map((r) => 4 * r * r * Math.exp(-2 * r) / 0.5413), color: c.gold, width: 2.2, fill: true, label: '4πr²n(r)' }, { xs: g.map((p) => p[0]), ys: g.map(() => 0.05), color: c.danger, sticks: true, width: 1.5 }] });
       return rows;
+    },
+  };
+
+  // ── 10. 选择泛函：只在读到此处才取 228 个测试样本；经典脚本也适用于离线版 ──
+  const assets = new Map();
+  function asset(name) {
+    if (assets.has(name)) return assets.get(name);
+    const promise = new Promise((resolve, reject) => {
+      const style = name.endsWith('.css');
+      const el = document.createElement(style ? 'link' : 'script');
+      if (style) { el.rel = 'stylesheet'; el.href = name; } else el.src = name;
+      el.onload = resolve;
+      el.onerror = () => { assets.delete(name); el.remove(); reject(new Error(name)); };
+      document.head.append(el);
+    });
+    assets.set(name, promise);
+    return promise;
+  }
+  DEMOS.dfa = {
+    title: L('泛函选择实验室：换一组配体，规则还准吗？', 'DFA selection lab: does a rule transfer to new ligands?'),
+    kind: 'data', stack: true, figs: [['html', '']],
+    intro: L('比较 228 个过渡金属配合物的垂直自旋分裂能。先只看金属，再加上 B3LYP 能隙，观察分布内（ID）和分布外（OOD）的误差。',
+      'Compare vertical spin gaps for 228 transition-metal complexes. Start with the metal alone, then add a B3LYP gap. Watch the in-distribution (ID) and out-of-distribution (OOD) errors.'),
+    note: L('三种规则用 VSS-452 的 300 个训练样本拟合。其余 152 个是 ID，另取 CSD-76 作 OOD。看过答案才知道的逐例最优只给出下限。这里只重算基准统计，不运行 DFT，也不能据此为新分子或表面吸附指定泛函。',
+      'The three rules were fit on 300 VSS-452 training complexes. The other 152 form the ID test set. CSD-76 is the OOD set. The per-case optimum requires hindsight. Only benchmark statistics are computed here. No DFT runs or recommendations for new molecules or surface adsorption.'),
+    draw(s, [host]) {
+      if (s.started) return [];
+      s.started = true;
+      const load = async () => {
+        host.setAttribute('aria-busy', 'true');
+        host.textContent = L('正在读取自旋能隙数据…', 'Loading spin-gap data…');
+        try {
+          await Promise.all(['dfa-lab.css', 'dfa-data.js', 'dfa-model.js', 'dfa-lab.js'].map(asset));
+          if (host.isConnected) window.MOLASTRIA_DFA_LAB(host, K);
+        } catch (err) {
+          if (!host.isConnected) return;
+          host.textContent = L('实验暂时无法加载，正文仍可阅读。', 'The lab could not load. The chapter is still available. ');
+          const retry = document.createElement('button');
+          retry.type = 'button'; retry.className = 'button'; retry.textContent = L('重试', 'Retry');
+          retry.addEventListener('click', load, { once: true }); host.append(retry);
+          console.warn('[dft] DFA lab', err);
+        } finally { host.removeAttribute('aria-busy'); }
+      };
+      load();
+      return [];
     },
   };
 };

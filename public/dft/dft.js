@@ -414,6 +414,18 @@
 
     // ── 地址 ──────────────────────────────────────────────────────────────
     function route() {
+      // Open the chapter before the shared reader aligns the demo. Keep the
+      // original fragment for reloads, language changes and copyable links.
+      const demo = location.hash.match(/^#demo-([\w-]+)$/);
+      if (demo) {
+        const owner = order.find((id) => chById[id].demos?.includes(demo[1]));
+        if (owner) {
+          if (current !== owner) open(owner, { push: false, auto: true });
+          const el = document.getElementById(demo[0].slice(1));
+          if (el) el.scrollIntoView({ block: 'start', behavior: 'instant' });
+          return true;
+        }
+      }
       const m = location.hash.match(/^#c-([\w-]+)$/);
       if (m && chById[m[1]]) { open(m[1], { push: false }).then(() => $('#chm-reader').scrollIntoView({ block: 'start' })); return true; }
       const r = location.hash.match(/^#ref-([\w-]+)$/);

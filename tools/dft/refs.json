@@ -1363,5 +1363,19 @@
    "预印本（2026 年 12 月）",
    "Preprint (December 2026)"
   ]
+ },
+ {
+  "id": "duan2023",
+  "authors": "C. Duan, A. Nandy, R. Meyer, N. Arunachalam, H. J. Kulik",
+  "year": 2023,
+  "title": "A transferable recommender approach for selecting the best density functional approximations in chemical discovery",
+  "journal": "Nature Computational Science",
+  "vol": "3",
+  "pages": "38–47",
+  "doi": "10.1038/s43588-022-00384-0",
+  "arxiv": "2207.10747",
+  "url": "",
+  "short": "Duan et al. 2023",
+  "note": null
  }
 ]

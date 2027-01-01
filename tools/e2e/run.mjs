@@ -5830,7 +5830,7 @@ check('Group theory: nav entry, twelve chapters, fifteen live demos (the clickab
   await finish(e);
 });
 
-check('Density functional theory: nav entry, ten chapters, twelve live demos, quiz, references, English', async () => {
+check('Density functional theory: nav entry, ten chapters, thirteen live demos, quiz, references, English', async () => {
   const p = await open();
   await go(p, '/dft/index.html');
   await p.waitForFunction(() => window.MOLASTRIA_DFT_READY);
@@ -5840,7 +5840,7 @@ check('Density functional theory: nav entry, ten chapters, twelve live demos, qu
   await ensureMega(p);
   assert.equal(await p.getAttribute('.cr-header a[data-id=dft]', 'aria-current'), 'page', 'the nav entry is current');
   assert.equal(await p.locator('.chm-ch').count(), 10);
-  assert.equal(await p.locator('#chm-demo-list li').count(), 12);
+  assert.equal(await p.locator('#chm-demo-list li').count(), 13);
   for (const id of ['why', 'hk', 'ks', 'ladder', 'errors', 'disp', 'basis', 'solids', 'tddft', 'practice']) {
     await p.selectOption('#chm-select', id); await settle(); await p.waitForTimeout(300);
     assert.equal(await p.evaluate(() => location.hash), `#c-${id}`);
@@ -5871,6 +5871,59 @@ check('Density functional theory: nav entry, ten chapters, twelve live demos, qu
   assert.deepEqual(han, [], 'no Chinese left on the English page');
   assert.deepEqual(e.errors, []);
   await finish(e);
+});
+check('Density functional theory: chapter 10 spin gaps, paired pools, exchange and a single case on mobile', async () => {
+  const p = await open({ viewport: { width: 390, height: 844 }, colorScheme: 'dark', reducedMotion: 'reduce' });
+  await go(p, '/dft/index.html?lang=en#demo-dfa');
+  const lab = p.locator('#demo-dfa .dfa-lab');
+  await lab.waitFor({ state: 'visible' });
+  const click = (selector) => lab.locator(selector).click();
+  const choose = (field, value) => lab.locator('[data-field="' + field + '"]').selectOption(String(value));
+  const fits = async () => assert.ok(await lab.evaluate((el) => el.scrollWidth <= el.clientWidth + 1), 'lab fits its column');
+  assert.equal(await p.inputValue('#chm-select'), 'practice');
+  assert.equal(await p.evaluate(() => location.hash), '#demo-dfa');
+  assert.equal(await lab.locator('.dfa-bars button').count(), 5);
+  const pair = () => lab.locator('.dfa-pair strong').allTextContents();
+  assert.deepEqual(await pair(), ['3.22', '5.13']);
+  await click('[data-band="5"]');
+  assert.match(await lab.locator('.dfa-counts').textContent(), /ID 7\/152 .*OOD 14\/76/);
+  await fits();
+  await choose('metric', 'p90');
+  assert.deepEqual(await pair(), ['7.18', '12.57']);
+  await click('[data-set="rule"][data-value="1"]');
+  await choose('baseline', -1);
+  assert.match(await lab.locator('.dfa-changes').innerText(), /−1\.37/);
+  await click('[data-set="pool"][data-value="23"]');
+  assert.equal(await lab.locator('.dfa-bars button').count(), 4, 'cannot filter a saved histogram');
+  await click('[data-field="complete"]');
+  assert.match(await lab.locator('.dfa-legend').innerText(), /114/);
+  assert.match(await lab.locator('.dfa-changes').innerText(), /110/);
+  await click('[data-do="worst1"]');
+  assert.match(await lab.locator('.dfa-case-info').innerText(), /CSD-76/);
+  assert.equal(await lab.locator('.dfa-molecule').count(), 0);
+  await click('[data-do="reset"]');
+  await click('[data-value="dfas"]');
+  assert.equal(await lab.locator('.dfa-curve+div button').count(), 6);
+  assert.deepEqual(await pair(), ['4.79', '5.53']);
+  await fits();
+  await click('.dfa-inspect [data-set="f"][data-value="5"]');
+  await click('[data-do="try"]');
+  assert.equal(await lab.locator('.dfa-answer').count(), 0);
+  const structure = lab.locator('.dfa-molecule');
+  const before = await structure.innerHTML();
+  await structure.press('ArrowRight');
+  assert.notEqual(await structure.innerHTML(), before);
+  await click('[data-do="reveal"]');
+  assert.equal(await lab.locator('.dfa-answer strong').textContent(), '28.13');
+  await choose('pick', 40);
+  assert.equal(await lab.locator('.dfa-answer strong').textContent(), '0.78');
+  await fits();
+  await click('[data-set="pool"][data-value="23"]');
+  assert.equal(await lab.locator('[data-field="pick"]').inputValue(), '-1', 'a custom hybrid never silently becomes stock M06-L');
+  assert.equal(await lab.locator('.dfa-answer').count(), 0);
+  assert.doesNotMatch(await lab.textContent(), /[㐀-鿿]/);
+  assert.deepEqual(p.errors, []);
+  await finish(p);
 });
 check('Reaction kinetics: nav entry, eight chapters, thirteen live demos (stationary points, CI-NEB on the saddle, Eckart, energetic span against the exact steady state), quiz, references, English', async () => {
   const p = await open();

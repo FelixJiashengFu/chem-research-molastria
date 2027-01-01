@@ -1,8 +1,8 @@
 // node --test tools/dft-test.mjs
 // 密度泛函理论（/dft/）：Thomas–Fermi 的大 Z 展开、Hubbard 二聚体的精确解和反演、一维 Kohn–Sham 自洽场（能量的两种算法一致、
 // DIIS 比线性混合快）、GGA 增强因子的极限和氢原子交换能、均匀电子气、分数电子数的直线条件、色散阻尼、平面波和 k 点收敛、
-// Birch–Murnaghan 拟合、两能级 Casida 和电荷转移、积分格点，生成的内容是最新的、十章中英齐全、十二个演示都登记了、
-// 94 篇文献都被引用，顶栏、E_xc 数学史转盘子页和 SEO 接上了。
+// Birch–Murnaghan 拟合、两能级 Casida 和电荷转移、积分格点，生成的内容是最新的、十章中英齐全、十三个演示都登记了、
+// 95 篇文献都被引用，顶栏、E_xc 数学史转盘子页和 SEO 接上了。
 import test from 'node:test';
 import assert from 'node:assert/strict';
 import fs from 'node:fs';
@@ -132,14 +132,14 @@ test('生成的内容是最新的、十章中英齐全、演示都登记了、�
   assert.deepEqual(zh.index.chapters.map((c) => c.id), ids); assert.deepEqual(en.index.chapters.map((c) => c.id), ids);
   const s = { window: {} }; vm.runInNewContext(read(DIR + 'dft-models.js') + '\n' + read(DIR + 'dft-demos.js'), s);
   const DEMOS = {}; s.window.MOLASTRIA_DFT_DEMOS(new Proxy({}, { get: (_, k) => (k === 'L' ? (a) => a : () => '') }), DEMOS);
-  const names = ['casida', 'dimer', 'disp', 'enh', 'eos', 'frac', 'grid', 'kpts', 'pwcut', 'scf', 'tf', 'ueg'];
+  const names = ['casida', 'dfa', 'dimer', 'disp', 'enh', 'eos', 'frac', 'grid', 'kpts', 'pwcut', 'scf', 'tf', 'ueg'];
   assert.deepEqual([...Object.keys(DEMOS)].sort(), names);
   for (const C of [zh, en]) {
     for (const id of ids) { const ch = C.chapters[id]; assert.ok(ch.body.length >= 6, id); assert.ok(ch.points.length >= 4 && ch.math.length >= 3 && ch.example, id); for (const b of ch.body) if (b.demo) assert.ok(DEMOS[b.demo], b.demo); }
     const shown = new Set(); for (const c of C.index.chapters) for (const d of c.demos) { assert.ok(DEMOS[d], d); shown.add(d); }
     assert.equal(shown.size, names.length, '每个演示都放进了某一章');
-    assert.equal(C.refs.length, 94); for (const r of C.refs) assert.ok(r.used.length, r.id);
-    assert.equal(C.index.quiz.length, 12); for (const q of C.index.quiz) assert.ok(q.a < q.opts.length);
+    assert.equal(C.refs.length, 95); for (const r of C.refs) assert.ok(r.used.length, r.id);
+    assert.equal(C.index.quiz.length, 13); for (const q of C.index.quiz) assert.ok(q.a < q.opts.length);
     const t = JSON.stringify(C), m = /\[@|\{\{ch:|\[\[[^"[]|\$[^$"]{1,40}\$|\\`|undefined|NaN|&amp;amp;/.exec(t);
     assert.ok(!m, m && `没转换的标记：…${t.slice(Math.max(0, m.index - 50), m.index + 30)}…`);
   }
@@ -164,4 +164,95 @@ test('顶栏、E_xc 数学史转盘子页、SEO 和站点地图接上了', () =>
   const shared = read(DIR + 'history/app/content/shared.js');
   for (const id of ['sigma', 'lak', 'ml-2026', 'ml-skala', 'ot', 'lo']) assert.ok(shared.includes(`"${id}"`), `history app missing node ${id}`);
   for (const lang of ['zh', 'en', 'de', 'ja', 'ru', 'fr']) assert.ok(fs.existsSync(new URL(`${DIR}history/app/content/${lang}.js`, pub)), `missing ${lang}.js`);
+});
+
+// Source rows and signed gaps are fixed by tools/dft/dfa_data.py. Values here
+// were checked independently against the upstream CSV files and notebooks.
+const w = {};
+vm.runInNewContext(read(DIR + 'dfa-data.js') + '\n' + read(DIR + 'dfa-model.js'), { window: w });
+const data = w.MOLASTRIA_DFA_DATA, lab = w.MOLASTRIA_DFA_MODEL(data);
+const whole = { pool: 48, metal: 'all', complete: false };
+
+test('第十章 · 真实自旋分裂。检查保留集、缺失值、标准和自定义 M06-L', () => {
+  assert.equal(new Set(data.dfas).size, 48);
+  assert.deepEqual(Array.from(data.tests, (a) => new Set(a.map((r) => r.id)).size), [152, 76]);
+  assert.deepEqual(Array.from(data.tests, (a) => a.flatMap((r) => r.gaps).filter((v) => v === null).length), [98, 9]);
+  assert.equal(data.ranks.all.n, 300);
+  assert.equal(data.ranks.all.order[0], 20);
+  assert.equal(data.ranks.all.support[20], 296);
+  for (const g of Object.values(data.ranks)) {
+    assert.equal(g.order.length, 48);
+    assert.equal(new Set(g.order).size, 48);
+    g.order.forEach((i, k) => {
+      assert.ok(g.support[i] >= 0 && g.support[i] <= g.n && Number.isFinite(g.score[i]));
+      if (k) assert.ok(g.score[g.order[k - 1]] <= g.score[i]);
+    });
+  }
+  const r = data.tests[0].find((x) => x.id === 227);
+  assert.equal(r.m, 'Fe'); assert.equal(r.ox, 2); assert.equal(data.xyz.length, 13);
+  assert.equal(lab.names[5].name, 'M06-L'); assert.equal(lab.names[5].hf, 0);
+  assert.equal(lab.names[40].name, 'M06-L:30%'); assert.equal(lab.names[40].hf, 30);
+  assert.equal(lab.names[40].family, 5); assert.equal(lab.names[16].hf, null);
+  near(r.ref, -20.6972949675); near(r.gaps[5], 7.431568384); near(r.gaps[40], -19.9222398275);
+  near(lab.error(r, 5), 28.12886335, 1e-7); near(lab.error(r, 40), .77505514, 1e-7);
+  assert.equal(lab.ordered(r, 48)[0], 19);
+  assert.equal(lab.choose(r, 1, 48).i, 40);
+  assert.equal(lab.bin({ gaps: { 10: -.1 } }), -1, 'round negative gaps down');
+});
+
+test('第十章 · 回放三条规则、保存的网络分布、事后下限，选择时不读参考值', () => {
+  const [id, ood] = lab.compare(whole);
+  const expected = [[5.17056529, 4.19352052, 3.21657163, 2.12706914, .40299577],
+    [5.88254497, 4.53131362, 5.13412208, 3.08073803, .44132903]];
+  [id, ood].forEach((set, d) => set.forEach((a, j) => near(a.mae, expected[d][j], 1e-7)));
+  assert.deepEqual(Array.from(id.slice(0, 3), (a) => a.fallback), [3, 5, 2]);
+  assert.equal(ood[2].unseen, 4); assert.equal(id[2].below, 96);
+  near(ood[2].p90, 12.56792368, 1e-7); near(id[2].median, 2.102, .0005);
+  assert.equal(lab.paired(id[2], id[3]), null);
+  for (const pool of [23, 48]) for (const complete of [true, false]) for (const metal of ['all', 'Cr', 'Mn', 'Fe', 'Co']) {
+    const opts = { pool, complete, metal };
+    const table = lab.individual(opts);
+    assert.equal(table.length, pool);
+    lab.compare(opts).forEach((set, d) => {
+      assert.equal(!!set[3], !complete && pool === 48 && metal === 'all');
+      for (const j of [0, 1, 2]) {
+        const a = set[j];
+        assert.ok(a.n > 0 && Number.isFinite(a.mae) && a.p90 >= a.median);
+        if (complete) assert.equal(a.fallback, 0);
+        a.picks.forEach((p, k) => {
+          const r = a.rows[k];
+          assert.ok(p.i < pool && r.gaps[p.i] != null && a.v[k] >= set[4].v[k]);
+          const blind = { m: r.m, gaps: r.gaps, get ref() { throw Error('test leakage'); } };
+          assert.equal(lab.choose(blind, j, pool).i, p.i);
+        });
+      }
+      if (complete) assert.ok(table.every((f) => f.stats[d].n === set[0].n));
+    });
+  }
+  const base = lab.compare({ ...whole, pool: 23 });
+  near(base[0][2].mae, 4.25404471, 1e-7); near(base[1][1].mae, 5.90084175, 1e-7);
+  assert.equal(lab.individual(whole)[20].stats[0].n, 149, 'a single DFA cannot fall back');
+  assert.deepEqual(Array.from(lab.sets({ ...whole, pool: 23, complete: true }), (a) => a.length), [114, 72]);
+});
+
+test('第十章 · 成对重抽共用相同行，换池仍取交集。只导出可逐例复核的三个规则', () => {
+  const [id, ood] = lab.compare(whole);
+  const a = lab.paired(id[2], id[1]), b = lab.paired(ood[2], ood[1]);
+  assert.equal(a.wins, 50); assert.equal(a.ties, 77); assert.ok(a.hi < 0);
+  near(b.delta, .60280846, 1e-7); assert.ok(b.lo < 0 && b.hi > 0);
+  assert.deepEqual(lab.paired(ood[2], ood[1]), b);
+  assert.equal(lab.paired(id[2], { ...id[1], rows: id[1].rows.slice().reverse() }), null);
+  const small = lab.compare({ ...whole, metal: 'Cr' })[1];
+  assert.equal(small[2].n, 4); assert.equal(lab.paired(small[2], small[1]).lo, undefined);
+  const effects = lab.poolEffect({ ...whole, complete: true, pool: 23 }, 1);
+  assert.deepEqual(Array.from(effects, (x) => x.n), [110, 70]);
+  near(effects[1].delta, -1.55440228, 1e-7);
+  const [headers, ...csv] = lab.csv(whole).trim().split('\r\n');
+  assert.equal(csv.length, 3 * 228);
+  for (const line of csv) {
+    const fields = line.split(',');
+    assert.equal(fields.length, headers.split(',').length);
+    assert.ok(['fixed', 'metal', 'metal_gap'].includes(fields[5]));
+    near(Math.abs(Number(fields[10]) - Number(fields[11])), Number(fields[12]));
+  }
 });
