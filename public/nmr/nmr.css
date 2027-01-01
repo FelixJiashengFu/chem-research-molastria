@@ -13,7 +13,7 @@
 .nmr-level[data-k=speculative]::after{background:var(--warn)}
 
 /* 方法对比卡片 */
-.nmr-fam-grid{display:grid;grid-template-columns:repeat(auto-fill,minmax(300px,1fr));gap:12px}
+.nmr-fam-grid{display:grid;grid-template-columns:repeat(auto-fill,minmax(min(300px,100%),1fr));gap:12px}
 .nmr-fam{padding:14px 16px;border:1px solid var(--line);border-radius:6px;background:var(--surface);display:flex;flex-direction:column;gap:8px;min-width:0}
 .nmr-fam header{display:flex;flex-wrap:wrap;justify-content:space-between;align-items:center;gap:6px}
 .nmr-fam h3{margin:0;font-size:16px}

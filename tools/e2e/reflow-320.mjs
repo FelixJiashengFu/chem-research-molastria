@@ -14,6 +14,8 @@ const TARGET_PAGES = [
   '/catalysts/index.html',
   '/optics/index.html',
   '/ai-math/index.html',
+  '/nmr/index.html',
+  '/quantum/computing/index.html',
 ];
 
 const SHARED_REFLOW_PAGES = [
@@ -73,11 +75,35 @@ async function measureReflow(page) {
   }));
 }
 
+async function measureGridOverflows(page) {
+  return page.evaluate(() => {
+    const overflows = [];
+    for (const el of document.querySelectorAll('main, main *')) {
+      const cs = getComputedStyle(el);
+      if (cs.display !== 'grid' && cs.display !== 'inline-grid') continue;
+      if (cs.visibility === 'hidden') continue;
+      const rect = el.getBoundingClientRect();
+      if (rect.width <= 0 || rect.height <= 0) continue;
+      if (el.scrollWidth > el.clientWidth + 1) {
+        const cls = typeof el.className === 'string' && el.className.trim()
+          ? '.' + el.className.trim().split(/\s+/).join('.')
+          : '';
+        overflows.push({
+          selector: `${el.tagName.toLowerCase()}${el.id ? '#' + el.id : ''}${cls}`,
+          scrollWidth: el.scrollWidth,
+          clientWidth: el.clientWidth,
+        });
+      }
+    }
+    return overflows;
+  });
+}
+
 async function main() {
   const { server, baseUrl, browser } = await startAudit();
 
   try {
-    // 1. Check all 10 science pages at 320x568 in both zh and en, initially and with all <details> expanded.
+    // 1. Check all 12 science pages at 320x568 in both zh and en, initially and with all <details> expanded.
     for (const pagePath of TARGET_PAGES) {
       for (const lang of ['zh', 'en']) {
         const route = lang === 'en' ? `${pagePath}?lang=en` : pagePath;
@@ -87,6 +113,12 @@ async function main() {
           assert.ok(
             initial.scrollWidth <= initial.clientWidth,
             `Initial 320px overflow on ${route}: scrollWidth=${initial.scrollWidth} > clientWidth=${initial.clientWidth}`
+          );
+          const initialGridOverflows = await measureGridOverflows(page);
+          assert.deepEqual(
+            initialGridOverflows,
+            [],
+            `Initial 320px CSS Grid container overflow on ${route}: ${JSON.stringify(initialGridOverflows)}`
           );
 
           const detailsCount = await page.evaluate(() => {
@@ -100,6 +132,12 @@ async function main() {
           assert.ok(
             expanded.scrollWidth <= expanded.clientWidth,
             `Expanded (<details> x${detailsCount}) 320px overflow on ${route}: scrollWidth=${expanded.scrollWidth} > clientWidth=${expanded.clientWidth}`
+          );
+          const expandedGridOverflows = await measureGridOverflows(page);
+          assert.deepEqual(
+            expandedGridOverflows,
+            [],
+            `Expanded (<details> x${detailsCount}) 320px CSS Grid container overflow on ${route}: ${JSON.stringify(expandedGridOverflows)}`
           );
 
           // Verify wide inline <math> elements scroll locally rather than clipping with overflow: hidden.
