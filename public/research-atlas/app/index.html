@@ -54,6 +54,9 @@ body.glassy { background: radial-gradient(900px 600px at 85% -10%, color-mix(in 
 .ca-entry { margin-top:18px;display:flex;gap:10px 18px;flex-wrap:wrap;font-size:14px;align-items:center }
 .ca-entry a { font-weight:600;position:relative;z-index:2 }
 .ca-entry a:first-child { padding:9px 14px;color:white;background:#155c45;border-radius:8px }
+.ca-entry .atlas-star { display:inline-flex; align-items:center; gap:6px; min-height:40px; padding:0 14px; border:1px solid var(--glass-edge); background:var(--glass-2); color:var(--ink); border-radius:8px; }
+.ca-entry .atlas-star span { color:var(--accent); }
+.ca-entry .atlas-star:is(:hover,:focus-visible) { outline-offset:-2px; border-color:var(--accent); color:var(--accent); text-decoration:none; }
 .ca-preview { height:128px;display:grid;place-items:center;margin:-5px 0 14px;overflow:hidden;background:color-mix(in srgb,var(--ca) 6%,transparent);border-radius:10px }
 .ca-preview img { width:100%;height:128px;object-fit:contain }
 .canada-tile .no { color:color-mix(in srgb,var(--ca) 65%,var(--ink)) }
@@ -70,7 +73,7 @@ body.glassy { background: radial-gradient(900px 600px at 85% -10%, color-mix(in 
     <div class="eyebrow">Research Atlas · 2026</div>
     <h1>中美加<em>·</em>研究图谱</h1>
     <p class="lede">查找中国、美国和加拿大高校的数学、物理与化学研究。沿着论文找到研究人员和合作伙伴，或从量子化学与计算化学专题进入学者档案、学科对比和产业报告。</p>
-    <div class="ca-entry"><a href="canada/">加拿大高校研究网络 →</a><a href="canada/?scope=new#directory">浏览新增院校 →</a><a href="canada/?mode=people#directory">查研究人员与课题 →</a></div>
+    <div class="ca-entry"><a href="canada/">加拿大高校研究网络 →</a><a href="canada/?scope=new#directory">浏览新增院校 →</a><a href="canada/?mode=people#directory">查研究人员与课题 →</a><a class="atlas-star" href="https://github.com/FelixJiashengFu/university-science-research-network" target="_blank" rel="noopener noreferrer"><span aria-hidden="true">★</span> 去 GitHub 点星</a></div>
     <div class="hero-figs">
       <div><b id="sCount">165</b><span>所大学及相关学院</span></div>
       <div><b id="sCanada">139</b><span>所加拿大院校</span></div>
