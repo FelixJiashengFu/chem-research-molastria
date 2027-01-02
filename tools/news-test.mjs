@@ -592,6 +592,52 @@ test('CADS36: the redrawing has the exact mean and spread, and gives the shares 
   assert.equal(calm.ahead, 1); assert.equal(shaken.ahead, 1); close(shaken.mean, calm.mean, 15, 'shaking hardly moves a large gap');
 });
 
+test('CADS36: cadsAhead matches cadsPair.ahead and histogram cadsRanks matches sorted quantiles', () => {
+  const refQuantile = (sorted, q) => {
+    const x = (sorted.length - 1) * q, i = Math.floor(x);
+    return sorted[i] + (x - i) * ((sorted[i + 1] ?? sorted[i]) - sorted[i]);
+  };
+  const refRanks = (B, top) => {
+    const m = B.ids.length, rk = B.ids.map(() => new Float64Array(B.n)), o = B.ids.map((_, j) => j);
+    let same5 = 0;
+    for (let b = 0; b < B.n; b++) {
+      o.sort((p, q) => B.v[p][b] - B.v[q][b]);
+      for (let i = 0; i < m; i++) rk[o[i]][b] = i + 1;
+      if (top.every((id) => rk[B.ids.indexOf(id)][b] <= 5)) same5++;
+    }
+    return {
+      same5: same5 / B.n,
+      rows: Object.fromEntries(B.ids.map((id, j) => {
+        const s = Float64Array.from(rk[j]).sort();
+        return [id, { lo: refQuantile(s, 0.025), hi: refQuantile(s, 0.975), five: rk[j].reduce((t, z) => t + (z <= 5 ? 1 : 0), 0) / B.n }];
+      })),
+    };
+  };
+
+  const top = M.cadsRank('w').slice(0, 5).map((q) => q.id);
+  for (const noise of [false, true]) {
+    const B = M.cadsBoot('w', { noise });
+    // cadsAhead must match cadsPair(...).ahead for every functional against #1, self-pair, and runner-up pairs
+    for (const id of B.ids) {
+      assert.equal(M.cadsAhead(B, top[0], id), M.cadsPair(B, top[0], id).ahead, `cadsAhead(${top[0]}, ${id}, noise=${noise})`);
+    }
+    assert.equal(M.cadsAhead(B, 'PBE-MBDNL', 'HSE06-D3(0)'), M.cadsPair(B, 'PBE-MBDNL', 'HSE06-D3(0)').ahead);
+    assert.equal(M.cadsAhead(B, 'PBE-MBDNL', 'PBE-MBDNL'), 0);
+    // cadsRanks histogram quantiles must match sorted quantile outputs for n = 1, small n, and n = 4000
+    for (const n of [1, 2, 17, 4000]) {
+      const Bn = n === 4000 ? B : M.cadsBoot('w', { noise, n });
+      const got = M.cadsRanks(Bn, top), exp = refRanks(Bn, top);
+      assert.equal(got.same5, exp.same5, `cadsRanks.same5(n=${n}, noise=${noise})`);
+      assert.deepEqual(Object.keys(got.rows), Object.keys(exp.rows), `cadsRanks.rows keys(n=${n}, noise=${noise})`);
+      for (const id of Bn.ids) {
+        assert.equal(got.rows[id].lo, exp.rows[id].lo, `cadsRanks.rows[${id}].lo(n=${n}, noise=${noise})`);
+        assert.equal(got.rows[id].hi, exp.rows[id].hi, `cadsRanks.rows[${id}].hi(n=${n}, noise=${noise})`);
+        assert.equal(got.rows[id].five, exp.rows[id].five, `cadsRanks.rows[${id}].five(n=${n}, noise=${noise})`);
+      }
+    }
+  }
+});
+
 test('briefs of December 2026 (experiments): the arithmetic', () => {
   const brief = (id) => D.briefs.find((x) => x.id === id), fact = (id, k) => { const f = brief(id).facts.find((x) => x[0].en === k); assert.ok(f, `${id}: ${k}`); return f[1]; }, both = (v, re) => { assert.match(v.zh, re); assert.match(v.en, re); };
   // 对映体过量：比例和自由能差

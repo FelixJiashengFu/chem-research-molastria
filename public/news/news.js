@@ -858,7 +858,16 @@
     };
   };
   VIEWS.cadsboot = () => {
-    const cache = new Map(), boot = (kind, noise) => { const k = kind + noise; if (!cache.has(k)) { const B = M.cadsBoot(kind, { noise }), rk = M.cadsRank(kind).filter((x) => B.ids.includes(x.id)); cache.set(k, { B, rk, R: M.cadsRanks(B, rk.slice(0, 5).map((x) => x.id)) }); } return cache.get(k); };
+    const cache = new Map(), boot = (kind, noise) => {
+      const k = kind + noise;
+      if (!cache.has(k)) {
+        const B = M.cadsBoot(kind, { noise }), rk = M.cadsRank(kind).filter((x) => B.ids.includes(x.id));
+        const R = M.cadsRanks(B, rk.slice(0, 5).map((x) => x.id));
+        const over = rk.slice(1).map((x) => [x.id, 1 - M.cadsAhead(B, rk[0].id, x.id)]).filter((x) => x[1] >= 0.05).sort((a, b) => b[1] - a[1]);
+        cache.set(k, { B, rk, R, over });
+      }
+      return cache.get(k);
+    };
     const ids = M.CADS.filter((f) => !f.d.includes(null)).map((f) => [f.id, f.id]), pc = (v) => (v > 0 && v < 0.005 ? '< 1%' : v < 1 && v > 0.995 ? '> 99%' : `${fix(100 * v, 0)}%`), title = (t) => `<p class="sp-plot-t">${rich(t)}</p>`;
     // 名次的范围：横条是 95% 的重抽，点是论文 36 个体系上的名次
     const ranges = (rows, m) => {
@@ -874,9 +883,9 @@
         ctl.check('noise', L('把参考值也按它自己的误差棒晃一晃', 'Also shake the reference values by their own error bars'), false),
       ],
       draw(s) {
-        const { B, rk, R } = boot(s.kind, s.noise), p = M.cadsPair(B, s.a, s.b), at = (id) => rk.findIndex((x) => x.id === id) + 1, pub = rk[at(s.a) - 1].v - rk[at(s.b) - 1].v, unit = s.kind === 'mape' ? L(' 个百分点', ' percentage points') : ' meV', same = s.a === s.b;
+        const { B, rk, R, over } = boot(s.kind, s.noise), p = M.cadsPair(B, s.a, s.b), at = (id) => rk.findIndex((x) => x.id === id) + 1, pub = rk[at(s.a) - 1].v - rk[at(s.b) - 1].v, unit = s.kind === 'mape' ? L(' 个百分点', ' percentage points') : ' meV', same = s.a === s.b;
         const lim = Math.max(...p.d.reduce((m, v) => [Math.min(m[0], v), Math.max(m[1], v)], [0, 0]).map(Math.abs), 1) * 1.04, nb = 48, bw = (2 * lim) / nb, bins = new Array(nb).fill(0); for (const v of p.d) bins[Math.min(nb - 1, Math.floor((v + lim) / bw))]++; const mx = Math.max(...bins) * 1.45;
-        const shown = [...rk.slice(0, 12).map((x) => x.id), ...[s.a, s.b].filter((id, i, arr) => at(id) > 12 && arr.indexOf(id) === i).sort((a, b) => at(a) - at(b))], over = rk.slice(1).map((x) => [x.id, 1 - M.cadsPair(B, rk[0].id, x.id).ahead]).filter((x) => x[1] >= 0.05).sort((a, b) => b[1] - a[1]);
+        const shown = [...rk.slice(0, 12).map((x) => x.id), ...[s.a, s.b].filter((id, i, arr) => at(id) > 12 && arr.indexOf(id) === i).sort((a, b) => at(a) - at(b))];
         return {
           plots: [
             { title: L('A 的平均误差减去 B 的，重抽 4,000 次', 'Mean error of A minus that of B, over 4,000 redraws'), h: 240, noy: true, x: [-lim, lim], y: [0, mx], xl: L(`误差之差（${s.kind === 'mape' ? '百分点' : 'meV'}）；负的一边是 A 更准`, `Difference in error (${s.kind === 'mape' ? 'percentage points' : 'meV'}); on the negative side A is better`),

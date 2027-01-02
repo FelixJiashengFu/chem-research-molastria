@@ -634,12 +634,24 @@
   // 种子 14：这 4,000 次抽出来的几个主要比例，四舍五入后和一百万次的结果相同。
   // noise：再把参考值按它自己的误差棒随机挪一挪（正态；八个没有误差棒的取 25 meV，是我们定的）。返回 { ids, v }，v[j][b] 是第 j 个泛函在第 b 次重抽里的总分
   function cadsBoot(kind, { noise = false, n = 4000, seed = 14 } = {}) {
-    const r = rng(seed), u = cadsUnit(kind), fs = CADS.filter((f) => !f.d.includes(null)), v = fs.map(() => new Float64Array(n)), start = CADS_N.map((_, k) => CADS_SYS.findIndex((s) => s[2] === k)), cnt = new Uint8Array(36), eps = new Float64Array(36);
+    const r = rng(seed), u = Float64Array.from(cadsUnit(kind)), fs = CADS.filter((f) => !f.d.includes(null)), m = fs.length;
+    const v = fs.map(() => new Float64Array(n)), start = CADS_N.map((_, k) => CADS_SYS.findIndex((s) => s[2] === k));
+    const err = Float64Array.from(CADS_SYS, (s) => s[4] ?? 25);
+    const ds = fs.map((f) => Float64Array.from(f.d));
+    const wu = fs.map((f) => Float64Array.from(f.d, (x, i) => u[i] * (x < 0 ? -x : x)));
+    const cnt = new Uint8Array(36), eps = new Float64Array(36), actIdx = new Uint8Array(36), actCnt = new Uint8Array(36), actW = new Float64Array(36), actEps = new Float64Array(36);
     for (let b = 0; b < n; b++) {
       cnt.fill(0);
       for (let k = 0; k < 4; k++) for (let i = 0; i < CADS_N[k]; i++) cnt[start[k] + Math.floor(r() * CADS_N[k])]++;
-      if (noise) for (let i = 0; i < 36; i++) eps[i] = gauss(r) * (CADS_SYS[i][4] ?? 25);
-      for (let j = 0; j < fs.length; j++) { let t = 0; const d = fs[j].d; for (let i = 0; i < 36; i++) if (cnt[i]) { const x = d[i] - eps[i]; t += cnt[i] * u[i] * (x < 0 ? -x : x); } v[j][b] = t; }
+      if (noise) for (let i = 0; i < 36; i++) eps[i] = gauss(r) * err[i];
+      let na = 0;
+      if (noise) {
+        for (let i = 0; i < 36; i++) if (cnt[i]) { actIdx[na] = i; actW[na] = cnt[i] * u[i]; actEps[na] = eps[i]; na++; }
+        for (let j = 0; j < m; j++) { let t = 0; const d = ds[j]; for (let a = 0; a < na; a++) { const x = d[actIdx[a]] - actEps[a]; t += actW[a] * (x < 0 ? -x : x); } v[j][b] = t; }
+      } else {
+        for (let i = 0; i < 36; i++) if (cnt[i]) { actIdx[na] = i; actCnt[na] = cnt[i]; na++; }
+        for (let j = 0; j < m; j++) { let t = 0; const w = wu[j]; for (let a = 0; a < na; a++) t += actCnt[a] * w[actIdx[a]]; v[j][b] = t; }
+      }
     }
     return { ids: fs.map((f) => f.id), v, n };
   }
@@ -649,11 +661,48 @@
     const x = B.v[B.ids.indexOf(a)], y = B.v[B.ids.indexOf(b)], d = Float64Array.from(x, (t, i) => t - y[i]), s = Float64Array.from(d).sort();
     return { d, ahead: d.reduce((t, z) => t + (z < 0 ? 1 : 0), 0) / B.n, mean: d.reduce((t, z) => t + z, 0) / B.n, lo: quantile(s, 0.025), hi: quantile(s, 0.975) };
   }
+  // 只算 a 领先 b 的比例（O(n)，不分配也不排序）
+  function cadsAhead(B, a, b) {
+    const x = B.v[B.ids.indexOf(a)], y = B.v[B.ids.indexOf(b)]; let w = 0;
+    for (let i = 0; i < B.n; i++) if (x[i] < y[i]) w++;
+    return w / B.n;
+  }
+  // 从 1..m 名次的直方图直接按 quantile 同样的线性插值算分位数
+  function histQuantile(hist, off, m, n, q) {
+    const x = (n - 1) * q, i = Math.floor(x), i1 = i + 1 < n ? i + 1 : i;
+    let c = 0, v0 = m, v1 = m, got0 = false;
+    for (let r = 0; r < m; r++) {
+      c += hist[off + r];
+      if (!got0 && c > i) { v0 = r + 1; got0 = true; }
+      if (c > i1) { v1 = r + 1; break; }
+    }
+    return v0 + (x - i) * (v1 - v0);
+  }
   // 每个泛函的名次在重抽里落在哪里：95% 范围、进前五的比例；same5：五个最好的正好还是 top 这五个的比例
   function cadsRanks(B, top) {
-    const m = B.ids.length, rk = B.ids.map(() => new Float64Array(B.n)), o = B.ids.map((_, j) => j); let same5 = 0;
-    for (let b = 0; b < B.n; b++) { o.sort((p, q) => B.v[p][b] - B.v[q][b]); for (let i = 0; i < m; i++) rk[o[i]][b] = i + 1; if (top.every((id) => rk[B.ids.indexOf(id)][b] <= 5)) same5++; }
-    return { same5: same5 / B.n, rows: Object.fromEntries(B.ids.map((id, j) => { const s = Float64Array.from(rk[j]).sort(); return [id, { lo: quantile(s, 0.025), hi: quantile(s, 0.975), five: rk[j].reduce((t, z) => t + (z <= 5 ? 1 : 0), 0) / B.n }]; })) };
+    const m = B.ids.length, n = B.n, topIdx = top.map((id) => B.ids.indexOf(id));
+    const o = B.ids.map((_, j) => j), scores = new Float64Array(m), pos = new Uint16Array(m), hist = new Uint32Array(m * m);
+    let same5 = 0;
+    for (let b = 0; b < n; b++) {
+      for (let j = 0; j < m; j++) scores[j] = B.v[j][b];
+      for (let i = 1; i < m; i++) {
+        const key = o[i], ks = scores[key];
+        let k = i - 1;
+        while (k >= 0 && scores[o[k]] > ks) { o[k + 1] = o[k]; k--; }
+        o[k + 1] = key;
+      }
+      for (let i = 0; i < m; i++) { const j = o[i]; pos[j] = i + 1; hist[j * m + i]++; }
+      let ok = true;
+      for (let t = 0; t < topIdx.length; t++) if (pos[topIdx[t]] > 5) { ok = false; break; }
+      if (ok) same5++;
+    }
+    const rows = {};
+    for (let j = 0; j < m; j++) {
+      const off = j * m; let five = 0;
+      for (let r = 0; r < 5 && r < m; r++) five += hist[off + r];
+      rows[B.ids[j]] = { lo: histQuantile(hist, off, m, n, 0.025), hi: histQuantile(hist, off, m, n, 0.975), five: five / n };
+    }
+    return { same5: same5 / n, rows };
   }
   // ── 一个空穴、N 个离得很远的相同分子：两种机器学习势各错多少（charge-spin-size-errors）──────────────
   // 出处：Geng、Cao，arXiv:2612.07113v2。能量单位 eV，q 是分子上的正电荷（0 到 1）。
@@ -971,5 +1020,5 @@
   // 两根误差棒碰不碰得上：差值不超过两个标准差之和
   const cavTouch = (k, i) => { const a = CAV_TAU[k].cav[i], b = CAV_TAU[k].free[i]; return Math.abs(a[1] - b[1]) <= a[2] + b[2]; };
 
-  window.MOLASTRIA_NEWS_MODELS = { CADS_SYS, CADS, CADS_N, CADS_W, cadsRefMean, cadsUnit, cadsScore, cadsRank, cadsBoot, cadsPair, cadsRanks, holeEmbed, holeDev, holeNorm, holeCoulomb, HOLE_NORM, HOLE_EMBED, GAP_N, GAP_COPIES, OC, OC_STR, ocEig, ocH, ocSolve, ocOrbitals, ocState, ocMask, ocCut, ocEntropies, ocTruncate, ocError, ocCurve, ocNeed, ocSearch, FV, FV_REC, FV_KCAL, FV_MARKS, FV_FLOOR, fvRel, fvFit, fvAt, fvReach, fvFits, fvOn, fvWhen, XH, s1F, xhS, xhOv, xhFit, xhCharge, xhRho, xhModelRho, xhResidual, isoLoops, XH_RMS, MB_ATOM, MB_K, mbVal, mbX, mbE, CAV, dopplerSd, dawsonF, cavOptics, cavTrans, cavPeaks, cavSplit, cavDOD, CAV_TAU, cavTouch, waterMu, dipoleEps, chainR, chainU, chainK, langevin, dipoleChain, WATER, WATER_REF, waterRank, ml2Beta, ml2Ee, ml2Rate, autoExp, autoRun, autoRuns, chanceEe, adTc, M_H, M_D, isoScale, isoAlpha, HYD_CALC, HYD_PT, ATM_PER_GPA, tafelE, tafelI, slopeAt, fitTafel, seqA, seqB, seqBest, seqTauBest, dutyTau, FE_PAIRS, feIsomers, feEnergy, feWinners, log10Comb, log10Dets, QRES, gateHours, R_KCAL, rateRatio, ddgFromRatio, perDecade, secPerNs, nsPerDay, MLIPS, cholSolve, ridge, ptWorld, ptPretrain, ptCurve, SURF, SITES, MINIMA, wrap1, mimg, pdist, surfV, surfGrad, mlipErr, mlipV, mlipGrad, descend, relaxTrue, relaxML, rng, adsPairs, bridgeVar, periodicInterp, denoise, bridgeSample, adsScore, MUB_H, gamma, stMix, qFromDg, stYield, gaussAvg, stMixAvg, stYieldAvg, sphere, tripletSticks, broaden, spanMT, zeroField, fromLines, eig3, levelsAt, DIP, dipD, rFromD, branch };
+  window.MOLASTRIA_NEWS_MODELS = { CADS_SYS, CADS, CADS_N, CADS_W, cadsRefMean, cadsUnit, cadsScore, cadsRank, cadsBoot, cadsPair, cadsAhead, cadsRanks, holeEmbed, holeDev, holeNorm, holeCoulomb, HOLE_NORM, HOLE_EMBED, GAP_N, GAP_COPIES, OC, OC_STR, ocEig, ocH, ocSolve, ocOrbitals, ocState, ocMask, ocCut, ocEntropies, ocTruncate, ocError, ocCurve, ocNeed, ocSearch, FV, FV_REC, FV_KCAL, FV_MARKS, FV_FLOOR, fvRel, fvFit, fvAt, fvReach, fvFits, fvOn, fvWhen, XH, s1F, xhS, xhOv, xhFit, xhCharge, xhRho, xhModelRho, xhResidual, isoLoops, XH_RMS, MB_ATOM, MB_K, mbVal, mbX, mbE, CAV, dopplerSd, dawsonF, cavOptics, cavTrans, cavPeaks, cavSplit, cavDOD, CAV_TAU, cavTouch, waterMu, dipoleEps, chainR, chainU, chainK, langevin, dipoleChain, WATER, WATER_REF, waterRank, ml2Beta, ml2Ee, ml2Rate, autoExp, autoRun, autoRuns, chanceEe, adTc, M_H, M_D, isoScale, isoAlpha, HYD_CALC, HYD_PT, ATM_PER_GPA, tafelE, tafelI, slopeAt, fitTafel, seqA, seqB, seqBest, seqTauBest, dutyTau, FE_PAIRS, feIsomers, feEnergy, feWinners, log10Comb, log10Dets, QRES, gateHours, R_KCAL, rateRatio, ddgFromRatio, perDecade, secPerNs, nsPerDay, MLIPS, cholSolve, ridge, ptWorld, ptPretrain, ptCurve, SURF, SITES, MINIMA, wrap1, mimg, pdist, surfV, surfGrad, mlipErr, mlipV, mlipGrad, descend, relaxTrue, relaxML, rng, adsPairs, bridgeVar, periodicInterp, denoise, bridgeSample, adsScore, MUB_H, gamma, stMix, qFromDg, stYield, gaussAvg, stMixAvg, stYieldAvg, sphere, tripletSticks, broaden, spanMT, zeroField, fromLines, eig3, levelsAt, DIP, dipD, rFromD, branch };
 })();
