@@ -223,7 +223,7 @@
         if ('IntersectionObserver' in window) new IntersectionObserver((es) => { for (const e of es) { if (e.isIntersecting && !timer && !userStopped) play(); else if (!e.isIntersecting && timer) stop(); } }, { threshold: 0.15 }).observe(el);
         else play();
       }
-      later.stop = stop;
+      later.stop = () => { stop(); cancelAnimationFrame(q); d.dispose?.(s); };
       return later;
     }
 
