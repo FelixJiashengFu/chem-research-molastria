@@ -917,3 +917,119 @@ test('cavity: the points read off Fig. 7 say what the text says, and the other a
   close(554e6 / (3057.7 * 2.99792458e10), 6e-6, 0.1e-6, 'methane, relative'); assert.equal(850 / 3400, 0.25); assert.match(n['Peak separation ÷ vibrational frequency: methane / O–H stretch of water'], /^6 × 10\^\{−6\} \/ 0\.25$/);
   for (const [N, torr] of [[1e15, 0.03], [15e15, 0.46]]) close((N * 1e6 * 1.380649e-23 * 295) / 133.322, torr, 0.005, 'pressure in Torr');
 });
+
+// ── 无障碍非颜色编码回归测试（sp-plot / orbchain / cavitytau） ───────────────
+function loadNewsViews(lang) {
+  const mkEl = () => ({
+    innerHTML: '', textContent: '', lang: '', firstChild: { textContent: '' },
+    classList: { add() {} },
+    setAttribute() {}, addEventListener() {},
+    querySelector: () => mkEl(), querySelectorAll: () => [],
+  });
+  const demoNodes = ['orbchain', 'cavitytau'].map((demo) => ({
+    dataset: { demo }, querySelector: () => ({ demo }),
+  }));
+  const views = {};
+  const box = {
+    innerWidth: 1280,
+    location: { hash: '' },
+    addEventListener() {}, removeEventListener() {},
+    document: {
+      documentElement: { lang },
+      title: '',
+      body: { classList: { add() {} } },
+      addEventListener() {},
+      getElementById: () => null,
+      querySelector: () => mkEl(),
+      querySelectorAll: (sel) => (sel === '.nw-demo' ? demoNodes : []),
+    },
+    window: {},
+  };
+  box.window = box;
+  vm.runInNewContext(readFileSync(new URL('../public/spectra/sp-plot.js', import.meta.url), 'utf8'), box);
+  vm.runInNewContext(read('news-models.js'), box);
+  vm.runInNewContext(read('news-data.js'), box);
+  const K = box.MOLASTRIA_SPECTRA_KIT;
+  K.mount = (host, view) => { views[host.demo] = view; };
+  vm.runInNewContext(read('news.js'), box);
+  return { K, views };
+}
+
+test('sp-plot: supports square points, open markers, and matching legend swatch classes', () => {
+  const { K } = loadNewsViews('en');
+  const { svg } = K.plot({
+    x: [0, 10], y: [0, 10],
+    pts: [
+      { x: 2, y: 4, c: 1, r: 5 },
+      { x: 6, y: 8, c: 2, r: 5, shape: 'square', open: true },
+    ],
+    legend: [
+      { c: 1, dot: true, t: 'Filled circle' },
+      { c: 2, dot: true, open: true, shape: 'square', t: 'Open square' },
+    ],
+  });
+  assert.match(svg, /<circle class="sp-pt sp-c1" cx="[^"]+" cy="[^"]+" r="5"\/>/);
+  assert.match(svg, /<rect class="sp-pt sp-c2 is-open" x="[^"]+" y="[^"]+" width="10\.0" height="10\.0"\/>/);
+  assert.match(svg, /<i class="sp-key sp-c1 is-dot"><\/i>/);
+  assert.match(svg, /<i class="sp-key sp-c2 is-dot is-open is-square"><\/i>/);
+  // Shared CSS defines open-dot and square swatch rules in both news and spectra stylesheets
+  for (const css of [read('news.css'), readFileSync(new URL('../public/spectra/spectra.css', import.meta.url), 'utf8')]) {
+    assert.match(css, /\.sp-key\.is-dot\.is-open\{[^}]*background:var\(--paper\)/);
+    assert.match(css, /\.sp-key\.is-square\{[^}]*border-radius:0/);
+  }
+});
+
+test('orbchain: differentiates positive and negative orbital signs with fill state, min radius, legend, and bilingual copy', () => {
+  for (const lang of ['zh-CN', 'en']) {
+    const { views } = loadNewsViews(lang);
+    // Rotate to 45° so bonding/antibonding orbitals contain negative coefficients
+    const res = views.orbchain.draw({ ord: 'far', deg: 45, U: 2 });
+    const html = res.plots[0].html;
+    assert.match(html, /class="sp-pt sp-c0"/, `${lang}: positive circles stay filled`);
+    assert.match(html, /class="sp-pt sp-c2 is-open"/, `${lang}: negative circles use is-open`);
+    assert.doesNotMatch(html, /class="sp-pt sp-c2"/, `${lang}: no filled negative circles`);
+    // Small rotation angle (1°) produces very small negative coefficients; verify radius >= 2.8
+    const smallHtml = views.orbchain.draw({ ord: 'far', deg: 1, U: 2 }).plots[0].html;
+    const negRadii = [...smallHtml.matchAll(/r="([0-9.]+)" class="sp-pt sp-c2 is-open"/g)].map((m) => Number(m[1]));
+    assert.ok(negRadii.length > 0, `${lang}: small rotation has negative circles`);
+    for (const r of negRadii) assert.ok(r >= 2.8, `${lang}: open negative circle radius clamped >= 2.8, got ${r}`);
+    // Phase legend with filled green dot and open blue ring
+    assert.match(html, /<ul class="sp-legend">.*sp-key sp-c0 is-dot.*sp-key sp-c2 is-dot is-open.*<\/ul>/);
+    // Heading avoids color-only phrasing
+    assert.doesNotMatch(html, /两种颜色是正和负|the two colours are plus and minus/);
+    if (lang === 'en') assert.match(html, /filled green dots.*open blue rings/i);
+    else assert.match(html, /实心绿点.*空心蓝圈/);
+  }
+});
+
+test('cavitytau: differentiates cavity and control series with shapes, fill, dashed error bars, legend, and bilingual copy', () => {
+  assert.match(D.demos.cavitytau.intro.zh, /实心金圆点.*空心蓝方块/);
+  assert.match(D.demos.cavitytau.intro.en, /Filled gold circles.*open blue squares/);
+  for (const lang of ['zh-CN', 'en']) {
+    const { K, views } = loadNewsViews(lang);
+    for (const q of ['t1', 't2']) {
+      const p = views.cavitytau.draw({ q }).plots[0];
+      const { svg } = K.plot(p);
+      // Cavity points: filled gold circles; control points: open blue squares
+      assert.match(svg, /<circle class="sp-pt sp-c1"[^>]+r="5"\/>/, `${lang} ${q}: cavity uses filled circles`);
+      assert.match(svg, /<rect class="sp-pt sp-c2 is-open"[^>]+width="10\.0" height="10\.0"\/>/, `${lang} ${q}: control uses open squares`);
+      assert.doesNotMatch(svg, /<circle class="sp-pt sp-c2/, `${lang} ${q}: control no longer uses circles`);
+      // Error bars: cavity solid, control dashed
+      assert.match(svg, /<path class="sp-stick sp-c1" fill="none"/, `${lang} ${q}: cavity error bars solid`);
+      assert.match(svg, /<path class="sp-stick sp-c2" stroke-dasharray="4 3" fill="none"/, `${lang} ${q}: control error bars dashed`);
+      // Error bars painted before point markers so open squares mask the vertical stroke
+      assert.ok(svg.indexOf('class="sp-stick sp-c2"') < svg.indexOf('class="sp-pt sp-c2 is-open"'), `${lang} ${q}: markers render above error bars`);
+      // Legend swatches match marker shapes and fill
+      assert.match(svg, /<i class="sp-key sp-c1 is-dot"><\/i>/, `${lang} ${q}: cavity legend swatch`);
+      assert.match(svg, /<i class="sp-key sp-c2 is-dot is-open is-square"><\/i>/, `${lang} ${q}: control legend swatch`);
+      // Shape-aware bilingual titles
+      if (lang === 'en') {
+        assert.match(p.title, /filled gold circles/i);
+        assert.match(p.title, /open blue squares/i);
+      } else {
+        assert.match(p.title, /实心金圆点/);
+        assert.match(p.title, /空心蓝方块/);
+      }
+    }
+  }
+});
