@@ -235,20 +235,23 @@
    */
   function search(index, query, o = {}) {
     const { q, whole, tokens, topic } = parse(query, o.terms);
-    if (!tokens.length) return [];
-    const peak = o.kinds && !o.kinds.includes('table') ? null : peakHit(index, query, o.lang === 'en');
+    if (!tokens.length) return Object.assign([], { total: 0, query: q, top: null });
+    const peak = peakHit(index, query, o.lang === 'en');
+    const showPeak = peak && (!o.kinds || o.kinds.includes('table'));
     let list = rank(index, tokens, tokens.length, whole, topic);
     // 两个词的查询只要有一条全对上，就不再拿只对上一个词的来凑数
     if (tokens.length > 1 && (!list.length || (tokens.length > 2 && list.length < 3))) {
       const have = new Set(list.map((r) => r.it.i)), top = list.length ? list[0].score : 0;
       list = list.concat(rank(index, tokens, Math.ceil(tokens.length * 0.5), whole).filter((r) => !have.has(r.it.i) && r.score >= Math.max(24, top * 0.4)));
     }
-    if (!list.length && !peak && o.loose) return ask(index, query, o);
+    if (!list.length && !showPeak && o.loose) return ask(index, query, o);
     return present(list, tokens, q, o, peak);
   }
 
   /** 排好的条目 → 给界面的结果：同一栏目不占太多位置，标题按语言取。 */
   function present(list, tokens, q, o, peak = null) {
+    const topRaw = peak || list[0];
+    const top = topRaw ? { hit: topRaw.hit, score: Math.round(topRaw.score * 10) / 10 } : null;
     if (o.kinds) list = list.filter((r) => o.kinds.includes(r.it.kind));
     const limit = o.limit || 8, per = o.perSection || 3, used = new Map(), picked = [], rest = [];
     for (const r of list) {
@@ -265,8 +268,10 @@
       // 栏目条目的地址就写在锚点那一格（它们的“栏目”是顶栏的分组）
       href: r.it.kind === 'section' ? r.it.hash : r.it.path + (r.it.hash ? `#${r.it.hash}` : ''), title: en ? r.it.en : r.it.zh, other: en ? r.it.zh : r.it.en, sum: r.it.sum, hit: r.hit, why: reason(r, tokens), score: Math.round(r.score * 10) / 10
     }));
-    if (peak) { out.unshift(peak); if (out.length > limit) out.pop(); }
-    out.total = list.length + (peak ? 1 : 0);
+    const showPeak = peak && (!o.kinds || o.kinds.includes('table'));
+    if (showPeak) { out.unshift(peak); if (out.length > limit) out.pop(); }
+    out.total = list.length + (showPeak ? 1 : 0);
+    out.top = top;
     out.query = q;
     return out;
   }
@@ -306,7 +311,7 @@
       }
     }
     const known = [...seen.values()];
-    if (!known.length) return Object.assign([], { total: 0, query: q });
+    if (!known.length) return Object.assign([], { total: 0, query: q, top: null });
     return present(rank(index, known, 0.3 * known.reduce((n, x) => n + x.w, 0), whole), known, q, o);
   }
 

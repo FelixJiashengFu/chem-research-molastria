@@ -278,6 +278,28 @@ test('helpers: clip breaks at punctuation and plain drops formulas', () => {
   assert.equal(plain('能量 <math><mi>E</mi></math> 与 <b>力</b> [@ref1] &amp; $x$'), '能量 与 力 &');
 });
 
+test('out.top exposes the pre-filter top hit across section, table, chapter, and zero-hit queries', () => {
+  const nonSection = Object.keys(S.KIND).filter((k) => k !== 'section');
+  const cases = [
+    ['en', 'DFT', nonSection],
+    ['zh', 'DFT', nonSection],
+    ['en', 'LDA', nonSection],
+    ['en', 'HF', nonSection],
+    ['zh', '1715', nonSection],
+    ['en', '7.26 ppm', ['chapter']],
+    ['en', 'tunnelling', nonSection],
+    ['zh', '倒置区', nonSection],
+    ['en', 'qqqqqqqq', nonSection],
+  ];
+  for (const [lang, q, kinds] of cases) {
+    const unfiltered = find(lang, q, { limit: 1 });
+    const filtered = find(lang, q, { kinds, limit: 8 });
+    const expected = unfiltered[0] ? { hit: unfiltered[0].hit, score: unfiltered[0].score } : null;
+    assert.deepEqual(filtered.top, expected, `[${lang}] "${q}" (kinds=${kinds.join(',')})`);
+  }
+  assert.equal(find('en', '').top, null);
+});
+
 test('the home page block loads only files that exist', () => {
   const src = read('search/site-results.js').replace("${en ? 'en' : 'zh'}", 'zh');
   const paths = [...src.matchAll(/\badd\(['`]([^'`]+)['`]\)/g)].map((m) => m[1]);
