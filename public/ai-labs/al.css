@@ -46,11 +46,12 @@
 .al-region[hidden],.al-lab[hidden]{display:none}
 .al-grid{display:grid;grid-template-columns:repeat(auto-fill,minmax(min(100%,360px),1fr));gap:16px;align-items:start}
 .al-lab{border:1px solid var(--line);border-radius:8px;background:var(--surface);padding:18px 20px 8px;min-width:0;overflow-wrap:anywhere;scroll-margin-top:calc(var(--cr-nav-height,64px) + 16px);transition:border-color .3s,box-shadow .3s}
-.al-lab:focus,.al-demo:focus{outline:none}
+.al-lab:focus:not(:focus-visible),.al-demo:focus:not(:focus-visible){outline:none}
+.al-lab:focus-visible,.al-demo:focus-visible{outline:3px solid var(--focus-ring);outline-offset:2px}
 .al-lab.is-target,.al-demo.is-target,.fs-ref.is-target{border-color:var(--gold);box-shadow:0 0 0 3px color-mix(in srgb,var(--gold) 35%,transparent)}
 .al-meta{display:flex;flex-wrap:wrap;justify-content:space-between;gap:2px 12px;margin:0 0 4px;font-size:13px;color:var(--muted)}
 .al-abbr{font:600 13px/1.5 var(--font-num);color:var(--gold-ink);letter-spacing:.3px}
-.al-lab h3{margin:0 0 6px;font-size:18px;line-height:1.4;font-weight:600}
+.al-lab h4{margin:0 0 6px;font-size:18px;line-height:1.4;font-weight:600}
 .al-line{margin:0 0 12px;font-size:14.5px;line-height:1.75;color:var(--ink-2)}
 .al-out{list-style:none;margin:0 0 12px;padding:0;display:grid;gap:12px}
 .al-out li{padding-top:10px;border-top:1px solid var(--line)}

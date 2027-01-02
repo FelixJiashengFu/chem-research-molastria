@@ -36,7 +36,7 @@
     const li = ([k, zh, e, s]) => `<li>${badge(k)}<p>${esc(T(zh, e))}</p>${source(s)}</li>`;
     return `<article class="al-lab" id="l-${l.id}" tabindex="-1" aria-labelledby="l-${l.id}-h">
       <p class="al-meta"><span class="al-abbr" lang="en">${esc(l.abbr)}</span><span>${esc(tx(D.countries[l.cc]).includes(tx(l.place)) ? tx(D.countries[l.cc]) : `${tx(l.place)} · ${tx(D.countries[l.cc])}`)}</span></p>
-      <h3 id="l-${l.id}-h">${esc(tx(l.name))}</h3>
+      <h4 id="l-${l.id}-h">${esc(tx(l.name))}</h4>
       <p class="al-line">${esc(tx(l.line))}</p>
       <ul class="al-out">${li(first)}</ul>
       <p class="al-tags">${l.ways.map((w) => `<span class="al-tag">${esc(tx(D.ways[w].name))}</span>`).join('')}${l.mats.map((m) => `<span class="al-tag is-mat">${esc(tx(D.mats[m]))}</span>`).join('')}</p>
@@ -82,7 +82,7 @@
     </section>
     <section class="fs-block" id="al-labs" aria-labelledby="al-labs-h" tabindex="-1">
       <h2 id="al-labs-h">${T('实验室', 'Laboratories')}</h2>
-      <form class="al-filters" id="al-filters" role="search">
+      <form class="al-filters" id="al-filters" role="search" aria-label="${T('筛选实验室', 'Filter laboratories')}">
         <label for="al-q">${T('搜索', 'Search')}<input id="al-q" type="search" autocomplete="off" placeholder="${T('人名、材料、城市…', 'A person, material or city…')}"></label>
         ${select('al-region', T('地区', 'Region'), T('全部地区', 'All regions'), Object.keys(D.regions).map((k) => [k, tx(D.regions[k]), count('region', k)]))}
         ${select('al-way', T('路线', 'Approach'), T('全部路线', 'All approaches'), Object.keys(D.ways).map((k) => [k, tx(D.ways[k].name), count('ways', k)]))}
@@ -205,7 +205,7 @@
   function clear() { $('al-q').value = ''; Object.values(fields).forEach((f) => { f.value = ''; }); apply(); }
   $('al-filters').addEventListener('input', apply);
   $('al-filters').addEventListener('submit', (e) => e.preventDefault());
-  main.querySelectorAll('[data-more]').forEach((b) => b.addEventListener('click', () => { const r = b.dataset.more, next = D.labs.filter((l) => l.region === r)[FIRST]; open.add(r); apply(); $(`l-${next.id}`).focus({ preventScroll: true }); }));
+  main.querySelectorAll('[data-more]').forEach((b) => b.addEventListener('click', () => { const r = b.dataset.more, next = D.labs.filter((l) => l.region === r)[FIRST]; open.add(r); apply(); const el = next && $(`l-${next.id}`); if (!el) return; el.classList.add('is-target'); el.focus({ preventScroll: true }); setTimeout(() => el.classList.remove('is-target'), 2600); }));
   $('al-clear').addEventListener('click', () => { clear(); $('al-q').focus(); });
   main.querySelectorAll('.al-way-go').forEach((b) => b.addEventListener('click', () => { clear(); fields.way.value = b.dataset.way; apply(); $('al-labs').scrollIntoView({ block: 'start', behavior: calm ? 'auto' : 'smooth' }); $('al-labs').focus({ preventScroll: true }); }));
   apply();
