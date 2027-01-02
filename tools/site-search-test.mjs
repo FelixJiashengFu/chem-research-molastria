@@ -105,6 +105,7 @@ const ASK = {
     ['convert smiles to xyz', 'workbench/index.html#build', 2], ['protein folding', 'chemistry/biochem/index.html#c-folding', 1], ['learn DFT', 'dft/index.html', 1], ['Boltzmann', 'chemistry/physical/index.html#demo-rotational', 3],
     ['DFT', 'dft/index.html', 1], ['DFT tutorial', 'dft/index.html', 1], ['exciton', 'quasiparticles/index.html#c-excitons', 1], ['catalysts', 'catalysts/index.html', 1], ['exchange-correlation functional', 'dft/index.html#c-ladder', 1], ['conformer', 'code/index.html#ensemble', 1], ['ORCA', 'code/index.html#p-input', 1],
     ['transition states', 'reaction/index.html#c-tst', 1], ['phonons', 'quasiparticles/index.html#c-phonons', 1], ['basis sets', 'dft/index.html#c-basis', 1], ['Chemputer', 'ai-labs/index.html#l-glasgow', 1], ['AI materials labs', 'ai-labs/index.html', 1],
+    ['Gerbrand Ceder', 'ai-labs/index.html#l-lbl', 1], ['Mingda Li', 'ai-labs/index.html#l-mit', 1], ['Csanyi', 'ai-labs/index.html#l-cambridge', 1], ['Alan Aspuru-Guzik', 'ai-labs/index.html#l-ac', 1], ['Pascal Friederich', 'ai-labs/index.html#l-fau', 2],
   ],
 };
 for (const lang of ['zh', 'en']) {
@@ -242,6 +243,7 @@ test('synonyms work across languages, and spelling variants count as one word', 
   assert.ok(top('zh', 'tunnelling').some((h) => top('zh', '隧穿').includes(h)));
   assert.deepEqual(top('en', 'optimisation'), top('en', 'optimization'));
   assert.equal(S.norm('Møller–Plesset'), 'moller-plesset');
+  assert.equal(S.norm('Gábor Csányi'), 'gabor csanyi');
 });
 
 test('a peak position finds the reference table with candidate groups', () => {
