@@ -16,6 +16,8 @@
   // 期刊名照原文；括号里那句“没有经过同行评审”是给读者看的，中文页写中文
   const journal = (r) => esc(L(r.journal.replace(/ \(preprint(, not peer-reviewed)?\)$/, (_, no) => (no ? '（预印本，未经同行评审）' : '（预印本）')), r.journal));
   const fieldTag = (f) => `<span class="nw-field" data-f="${f}">${esc(tx(D.fields[f]))}</span>`;
+  const slimMQ = typeof window.matchMedia === 'function' ? window.matchMedia('(max-width: 760px)') : null;
+  const isSlim = () => (slimMQ ? slimMQ.matches : window.innerWidth <= 760);
 
   // 页面上写死的几句：自带两版
   for (const el of document.querySelectorAll('[data-zh][data-en]')) { el.textContent = en ? el.dataset.en : el.dataset.zh; el.lang = lang; }
@@ -989,7 +991,7 @@
     const nameOf = (k, deg) => { const a = 2 * (k >> 1) + 1, b = a + 1; return deg === 0 ? L(`原子 ${k + 1}`, `atom ${k + 1}`) : deg === 45 ? (k % 2 ? L(`反键 ${a}–${b}`, `anti ${a}–${b}`) : L(`成键 ${a}–${b}`, `bond ${a}–${b}`)) : k % 2 ? `${b} − ${a}` : `${a} + ${b}`; };
     // 上：每一列是链上的一个轨道，圆点的大小是它在各个原子上的系数；下：在两列之间切一刀，两边的纠缠熵。手机上换一张窄的，不用横着滚
     const picture = (st, order, S) => {
-      const slim = innerWidth < 760, W = slim ? 400 : 720, x0 = slim ? 99 : 158, dx = slim ? 54 : 100, lx = slim ? 65 : 88, bw = slim ? 26 : 34, up = slim && st.deg === 45 ? 16 : 0;
+      const slim = isSlim(), W = slim ? 400 : 720, x0 = slim ? 99 : 158, dx = slim ? 54 : 100, lx = slim ? 65 : 88, bw = slim ? 26 : 34, up = slim && st.deg === 45 ? 16 : 0;
       const X = (i) => x0 + dx * i, Y = (a) => 52 + up + 23 * a, C = (b) => X(b) - dx / 2, base = 322 + up, H = 88 / Math.log(64), top = Math.max(...S), sg = (k) => { let q = 0; for (let a = 1; a < 6; a++) if (Math.abs(st.R[a][k]) > Math.abs(st.R[q][k]) + 1e-9) q = a; return Math.sign(st.R[q][k]); };
       const head = (k, x) => { const t = nameOf(k, st.deg); return up ? t.split(' ').map((w, i) => `<text class="nw-dp-t" x="${x}" y="${20 + 17 * i}" text-anchor="middle">${esc(w)}</text>`).join('') : `<text class="nw-dp-t" x="${x}" y="24" text-anchor="middle">${esc(t)}</text>`; };
       return `<svg class="nw-dpsvg" ${slim ? 'style="min-width:0" ' : ''}viewBox="0 0 ${W} ${base + 14}" role="img" aria-label="${esc(L(`六个轨道的次序，和每一刀的熵：${S.map((v) => fix(v, 2)).join('、')}`, `The order of the six orbitals and the entropy at each cut: ${S.map((v) => fix(v, 2)).join(', ')}`))}">
@@ -1041,7 +1043,7 @@
     const NAME = { agents: L('智能体停手时', 'Agents’ last state'), old: L('原来的轨道', 'Earlier orbitals'), v1: L('11 月先公布的', 'Nov release'), rc: L('新轨道', 'New orbitals'), best: L('10 月论文的取值', 'October paper, final value'), ext: L('10 月论文的外推', 'October extrapolation'), fit: L('新轨道的外推', 'New extrapolation'), cc: L('10 月论文的耦合簇', 'October coupled cluster') };
     // 一行一个能量：实心是上界，空心是估计；往左是更低。名字写在点的旁边（上界在左边写，估计在右边写），手机上换一张窄的，不用横着滚
     const ruler = (k, unit, iso) => {
-      const slim = innerWidth < 760, rows = [...M.FV_MARKS].sort((a, b) => b.e - a.e), W = slim ? 400 : 720, l = 18, r = 18, h = 25, top = 56, y1 = top + rows.length * h, H = y1 + 44, lo = -16.6 * k, hi = 7.4 * k, px = (W - l - r) / (hi - lo), sx = (v) => l + px * (v - lo), d = k === 1 ? 1 : 2;
+      const slim = isSlim(), rows = [...M.FV_MARKS].sort((a, b) => b.e - a.e), W = slim ? 400 : 720, l = 18, r = 18, h = 25, top = 56, y1 = top + rows.length * h, H = y1 + 44, lo = -16.6 * k, hi = 7.4 * k, px = (W - l - r) / (hi - lo), sx = (v) => l + px * (v - lo), d = k === 1 ? 1 : 2;
       const at = (iso) => M.FV_MARKS.find((m) => m.id === 'rc' && m.iso === iso).e, gap = 1000 * k * (at('237') - at('235'));
       const bar = (y, w, t) => `<path class="sp-vl sp-c5" d="M${l} ${y - 4}V${y + 4}M${l} ${y}H${(l + w).toFixed(1)}M${(l + w).toFixed(1)} ${y - 4}V${y + 4}"/><text class="sp-lbl" x="${(l + w + 7).toFixed(1)}" y="${y + 4}">${esc(t)}</text>`;
       return `<svg class="sp-plot" ${slim ? 'style="min-width:0" ' : ''}viewBox="0 0 ${W} ${H}" role="img" aria-label="${esc(L('已发表的能量，从高到低', 'The published energies from high to low'))}">
@@ -1241,7 +1243,18 @@
   });
   // 演示进入视野才挂上（省掉首屏的计算）
   const io = 'IntersectionObserver' in window ? new IntersectionObserver((es) => { for (const e of es) if (e.isIntersecting) { io.unobserve(e.target); start(e.target); } }, { rootMargin: '300px' }) : null;
-  function start(art) { if (art._on) return; art._on = true; mount(art.querySelector('.nw-demo-host'), VIEWS[art.dataset.demo]()); }
+  const slimDemos = [];
+  function start(art) {
+    if (art._on) return;
+    art._on = true;
+    const api = mount(art.querySelector('.nw-demo-host'), VIEWS[art.dataset.demo]());
+    if (api && (art.dataset.demo === 'orbchain' || art.dataset.demo === 'femoscale')) slimDemos.push(api);
+  }
+  const onSlimChange = () => { for (const api of slimDemos) api.set({}); };
+  if (slimMQ) {
+    if (typeof slimMQ.addEventListener === 'function') slimMQ.addEventListener('change', onSlimChange);
+    else if (typeof slimMQ.addListener === 'function') slimMQ.addListener(onSlimChange);
+  }
   for (const a of document.querySelectorAll('.nw-demo')) io ? io.observe(a) : start(a);
   window.MOLASTRIA_NEWS_START = () => { for (const a of document.querySelectorAll('.nw-demo')) start(a); };
 
