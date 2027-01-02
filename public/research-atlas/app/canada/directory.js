@@ -177,15 +177,17 @@
       }));
     return downloading;
   }
+  const nameCollator = new Intl.Collator("en", {sensitivity: "base"});
+  const provCollator = new Intl.Collator();
+  const cmpName = (a, b, aa, bb) => nameCollator.compare(a.name || aa.name, b.name || bb.name);
   const value = (s, col) => col==="papers" ? (subject ? s.fields[subject][0] : s.core) : s[col];
   function sortRows(a,b) {
     const aa=a.school || a, bb=b.school || b;
-    const alphabet=(a.name || aa.name).localeCompare(b.name || bb.name,"en",{sensitivity:"base"});
-    if (sort==="name") return alphabet;
-    if (sort==="province") return aa.province.localeCompare(bb.province)||alphabet;
-    if (a.school) return (sort==="grants" ? b.gr.length-a.gr.length : b.n-a.n) || alphabet;
+    if (sort==="name") return cmpName(a,b,aa,bb);
+    if (sort==="province") return provCollator.compare(aa.province,bb.province)||cmpName(a,b,aa,bb);
+    if (a.school) return (sort==="grants" ? b.gr.length-a.gr.length : b.n-a.n) || cmpName(a,b,aa,bb);
     if (scope==="all" && standalone(aa)!==standalone(bb)) return standalone(aa) ? -1 : 1;
-    return value(bb,sort)-value(aa,sort) || bb.core-aa.core || alphabet;
+    return value(bb,sort)-value(aa,sort) || bb.core-aa.core || cmpName(a,b,aa,bb);
   }
   function fmtSchools(rows) {
     return `<div class="records inst-records">
@@ -278,7 +280,7 @@
   };
   $("#query").oninput=e=>{
     query=e.target.value;
-    if(mode!=="works"){change();return;}
+    if(mode==="schools"){change();return;}
     clearTimeout(wait); ++version; $("#export").disabled=true;
     wait=setTimeout(change,180);
   };
