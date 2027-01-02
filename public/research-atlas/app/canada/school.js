@@ -10,7 +10,7 @@
   const {people,networks,topics,orgs}=detail;
   const back=url("",{focus:school.xy?slug:""});
   const directory=url("",{province:s.province})+"#directory";
-  const paperPromise=s.papers?CA.load("papers.json"):Promise.resolve([]);
+  let worksPromise=null;
   function links(){
     const list=[external(s.home,L("学校官网","Website")),external(s.research,L("科研入口","Research"))].filter(Boolean);
     if(s.legacy)list.push(`<a href="../../${s.slug}/">${L("原版校级图谱","Original network")} →</a>`);
@@ -113,12 +113,29 @@
   $("#content").innerHTML=heading+(available?`<p class="wait" id="loading" role="status">${L("正在载入论文与作者署名…","Loading works and bylines…")}</p>
     ${board}<section id="catalog" class="directory"></section>`:noNet)+sourcesCard()+(!available?related():"")+footer();
   if(!available)return;
-  const works=await paperPromise;
-  const model={school,schools,detail,works,
-    localName:id=>people[id]?.name||detail.bylines[id]||L("未消歧作者","Unresolved author")};
+  const model={
+    school,schools,detail,
+    works:s.papers?null:[],
+    worksLoaded:!s.papers,
+    ensureWorks(){
+      if(model.worksLoaded)return Promise.resolve(model.works);
+      if(!worksPromise){
+        worksPromise=CA.load("papers.json").then(rows=>{
+          model.works=rows;
+          model.worksLoaded=true;
+          return rows;
+        },err=>{
+          worksPromise=null;
+          throw err;
+        });
+      }
+      return worksPromise;
+    },
+    localName:id=>people[id]?.name||detail.bylines[id]||L("未消歧作者","Unresolved author"),
+  };
   const tabs=CA.catalog(model,onPick);
   const inspector=CA.inspector(model,onPick,tabs);
-  const graph=CA.graph(model,onPick);
+  const graph=CA.graph(model,onPick,verts=>inspector.nodes(verts));
   $("#loading").remove();
   let view=networks.includes(params.get("view"))?params.get("view"):networks[0];
   function onPick(node,fromSearch=false){
@@ -161,6 +178,9 @@
   if(id){
     const chosen=inspector.identify(id);
     if(chosen)onPick(chosen);
+    else if(s.papers&&!model.worksLoaded){
+      inspector.loadItem(id,resolved=>{if(resolved)onPick(resolved);else inspector.home();});
+    }
   }
   if(["#catalog","#sources","#workspace"].includes(location.hash))$(location.hash).scrollIntoView({block:"start"});
 })().catch(e=>CA.fail(e));
