@@ -821,6 +821,72 @@ test('learned density: residual map and contours', () => {
   assert.equal(M.isoLoops(C, g, g, 2).length, 0); close(M.xhModelRho(0.4, 0.2, 0.5, 'avg', 0), M.xhRho(0.4, 0.2, 0.5), 1e-12, 'the model with the right shape is the bond itself');
 });
 
+test('learned density: besselJ0 accuracy, xhFit warm-start, isoLoops exactness, and xhball latency budget', () => {
+  // besselJ0 vs 40-point quadrature on [0, 12] and even symmetry J0(-x) = J0(x)
+  const J0ref = (x) => { let s = 0; for (let i = 0; i < 40; i++) s += Math.cos(x * Math.sin((Math.PI * (i + 0.5)) / 40)); return s / 40; };
+  for (let i = 0; i <= 120; i++) {
+    const x = (12 * i) / 120;
+    close(M.besselJ0(x), J0ref(x), 5e-8, `besselJ0(${x.toFixed(2)})`);
+    assert.equal(M.besselJ0(-x), M.besselJ0(x), `besselJ0 even symmetry at ${x}`);
+  }
+  // xhFit warm-start equivalence across shapes, probes, and custom grids
+  const lin = (a, b, n) => Array.from({ length: n }, (_, i) => a + ((b - a) * i) / (n - 1));
+  const ws = lin(0.3, 0.7, 41);
+  for (const [sh, o] of [['snug', undefined], ['avg', undefined], ['own', undefined], ['snug', { probe: 'e' }], ['snug', { d: 0.7414, q0: 0, q1: 16 }]]) {
+    let x0 = 0;
+    for (const w of ws) {
+      const cold = M.xhFit(w, sh, o);
+      const warm = M.xhFit(w, sh, o ? { ...o, x0 } : { x0 });
+      close(warm, cold, 2e-7, `xhFit warm-start ${sh} w=${w.toFixed(2)}`);
+      x0 = warm;
+    }
+  }
+  // isoLoops exact equivalence against reference Map/Set marching squares, including saddle cells and boundary out
+  const refIso = (V, zs, xs, level, out = 0) => {
+    const nz = zs.length, nx = xs.length, at = (i, j) => (i < 0 || j < 0 || i >= nx || j >= nz ? out : V[i][j]), pz = (j) => zs[Math.max(0, Math.min(nz - 1, j))], px = (i) => xs[Math.max(0, Math.min(nx - 1, i))];
+    const P = new Map(), N = new Map(), join = (a, b) => { for (const [p, q] of [[a, b], [b, a]]) N.set(p, [...(N.get(p) || []), q]); };
+    const cut = (id, i, j, k, l) => { const a = at(i, j), b = at(k, l), t = (level - a) / (b - a); P.set(id, [pz(j) + t * (pz(l) - pz(j)), px(i) + t * (px(k) - px(i))]); return id; };
+    for (let i = -1; i < nx; i++) for (let j = -1; j < nz; j++) {
+      const a = at(i, j) > level, b = at(i, j + 1) > level, c = at(i + 1, j + 1) > level, e = at(i + 1, j) > level, E = [];
+      if (a !== b) E.push(cut(`h${i},${j}`, i, j, i, j + 1)); if (b !== c) E.push(cut(`v${i},${j + 1}`, i, j + 1, i + 1, j + 1));
+      if (c !== e) E.push(cut(`h${i + 1},${j}`, i + 1, j, i + 1, j + 1)); if (e !== a) E.push(cut(`v${i},${j}`, i, j, i + 1, j));
+      for (let k = 0; k + 1 < E.length; k += 2) join(E[k], E[k + 1]);
+    }
+    const loops = [], seen = new Set();
+    for (const s of N.keys()) { if (seen.has(s)) continue; const L = []; let p = s; while (p && !seen.has(p)) { seen.add(p); L.push(P.get(p)); p = N.get(p).find((q) => !seen.has(q)); } loops.push(L); }
+    return loops;
+  };
+  const saddle = [[1, -1, 1], [-1, 1, -1], [1, -1, 1]], sg = [0, 1, 2];
+  assert.deepEqual(structuredClone(M.isoLoops(saddle, sg, sg, 0, -1)), refIso(saddle, sg, sg, 0, -1), 'saddle cells match reference exactly');
+  assert.deepEqual(structuredClone(M.isoLoops(saddle, sg, sg, 0, 2)), refIso(saddle, sg, sg, 0, 2), 'boundary out > level matches reference');
+  const zs = lin(-1.2, 2.4, 91), half = lin(0, 1.04, 27), xs = [...half.slice(1).reverse().map((v) => -v), ...half], full = (V) => [...V.slice(1).reverse(), ...V];
+  const R = full(M.xhResidual(0.55, 'snug', M.xhFit(0.55, 'snug'), zs, half));
+  for (const l of [0.05, 0.1, 0.15, 0.2, 0.3]) assert.deepEqual(structuredClone(M.isoLoops(R, zs, xs, l)), refIso(R, zs, xs, l), `isoLoops exact at level ${l}`);
+  // Latency budget check in fresh main-realm instance (baseline Node v22: 1,245.7 ms cold, 35.3 ms warm)
+  const fresh = () => { const w = {}; new Function('window', read('news-models.js'))(w); return w.MOLASTRIA_NEWS_MODELS; };
+  const LEV = [0.05, 0.1, 0.15, 0.2, 0.25, 0.3];
+  const Mf = fresh();
+  const t0 = performance.now();
+  const curve = (sh, o) => { let x0 = 0; return ws.map((w) => { x0 = Mf.xhFit(w, sh, o ? { ...o, x0 } : { x0 }); return -1000 * x0; }); };
+  const CUR = { snug: curve('snug'), avg: curve('avg'), e: curve('snug', { probe: 'e' }) };
+  const drawOnce = (w, sh) => {
+    const wi = Math.round((w - 0.3) * 100), onGrid = wi >= 0 && wi < ws.length && Math.abs(ws[wi] - w) < 1e-9;
+    const x = sh === 'own' ? 0 : onGrid ? -CUR[sh][wi] / 1000 : Mf.xhFit(w, sh), shift = Math.abs(x) < 2e-6 ? 0 : x;
+    const Rv = full(Mf.xhResidual(w, sh, shift, zs, half)), neg = Rv.map((r) => r.map((v) => -v));
+    const grid = (f) => full(half.map((x0) => zs.map((z) => f(z, x0))));
+    for (const l of LEV) { Mf.isoLoops(Rv, zs, xs, l); Mf.isoLoops(neg, zs, xs, l); }
+    Mf.isoLoops(grid((z, x0) => Mf.xhRho(z, x0, w)), zs, xs, 0.3);
+    Mf.isoLoops(grid((z, x0) => Mf.xhModelRho(z, x0, w, sh, shift)), zs, xs, 0.3);
+  };
+  drawOnce(0.55, 'snug');
+  const coldMs = performance.now() - t0;
+  const warmTimes = [];
+  for (let i = 0; i < 15; i++) { const tw = performance.now(); drawOnce(ws[5 + i], 'snug'); warmTimes.push(performance.now() - tw); }
+  const warmMed = warmTimes.slice(3).sort((a, b) => a - b)[Math.floor((warmTimes.length - 3) / 2)];
+  assert.ok(coldMs < 600, `cold scroll-in ${coldMs.toFixed(1)} ms should stay well below 1,245.7 ms baseline`);
+  assert.ok(warmMed < 25, `warm slider drag ${warmMed.toFixed(1)} ms should stay well below 35.3 ms baseline`);
+});
+
 test('learned density: Mott–Bethe factors match the separately tabulated electron factors, and the numbers in the text follow', () => {
   // International Tables C, Table 4.3.2.2: five Gaussians for neutral atoms, f^e in Å
   const IT = { H: [[0.0349, 0.1201, 0.197, 0.0573, 0.1195], [0.5347, 3.5867, 12.3471, 18.9525, 38.6269]], C: [[0.0893, 0.2563, 0.757, 1.0487, 0.3575], [0.2465, 1.71, 6.4094, 18.6113, 50.2523]], N: [[0.1022, 0.3219, 0.7982, 0.8197, 0.1715], [0.2451, 1.7481, 6.1925, 17.3894, 48.1431]], O: [[0.0974, 0.2921, 0.691, 0.699, 0.2039], [0.2067, 1.3815, 4.6943, 12.7105, 32.4726]] };

@@ -843,28 +843,72 @@
   const xhS = (d = XH.d) => { const r = (XH.z * d) / XH.a0; return Math.exp(-r) * (1 + r + (r * r) / 3); };
   // 重叠密度 χ_Xχ_H = (ζ³/π)e^{−ζdξ}：同一个 ξ = (r_X + r_H)/d 是一个椭球面，所以它是一层层均匀椭球叠起来的，每个椭球的傅里叶变换是 3V·j₁(κ)/κ，只剩对 ξ 的一维积分。相位以键的中点为原点
   const j1k = (k) => (k < 1e-2 ? 1 / 3 - (k * k) / 30 : (Math.sin(k) - k * Math.cos(k)) / k ** 3);
+  const xhOvCache = new Map();
+  function xhOvTable(d, n) {
+    const key = `${d},${n}`;
+    let t = xhOvCache.get(key);
+    if (t) return t;
+    const c = (XH.z * d) / XH.a0, h = 14 / c / n, hd = d / 2, hd2 = hd * hd;
+    const a2 = new Float64Array(n + 1), b2 = new Float64Array(n + 1), wt = new Float64Array(n + 1);
+    for (let i = 0; i <= n; i++) {
+      const x = 1 + i * h, a = hd * x, bi = hd2 * (x * x - 1), w = i === 0 || i === n ? 1 : i % 2 ? 4 : 2;
+      a2[i] = a * a; b2[i] = bi; wt[i] = w * Math.exp(-c * x) * a * bi;
+    }
+    t = { a2, b2, wt, n, scale: ((XH.z / XH.a0) ** 3 / Math.PI) * c * 4 * Math.PI * (h / 3) };
+    xhOvCache.set(key, t);
+    return t;
+  }
   function xhOv(q, mu, d = XH.d, n = 120) {
-    const c = (XH.z * d) / XH.a0, h = 14 / c / n; let s = 0;
-    for (let i = 0; i <= n; i++) { const x = 1 + i * h, a = (d * x) / 2, b2 = (d / 2) ** 2 * (x * x - 1), w = i === 0 || i === n ? 1 : i % 2 ? 4 : 2; s += w * Math.exp(-c * x) * a * b2 * j1k(q * Math.sqrt(a * a * mu * mu + b2 * (1 - mu * mu))); }
-    return ((XH.z / XH.a0) ** 3 / Math.PI) * c * 4 * Math.PI * ((s * h) / 3);
+    const { a2, b2, wt, scale } = xhOvTable(d, n), m2 = mu * mu, s2 = 1 - m2; let s = 0;
+    for (let i = 1; i <= n; i++) s += wt[i] * j1k(q * Math.sqrt(a2[i] * m2 + b2[i] * s2));
+    return s * scale;
   }
   const xhGrids = new Map();
   function xhGrid(d = XH.d, q0 = XH.q0, q1 = XH.q1, dq = 0.25, nm = 24) {
     const key = [d, q0, q1, dq, nm].join(); if (xhGrids.has(key)) return xhGrids.get(key);
-    const g = [], nq = Math.round((q1 - q0) / dq), h = (q1 - q0) / nq;
-    for (let i = 0; i < nq; i++) for (let j = 0; j < nm; j++) { const q = q0 + (i + 0.5) * h, m = (j + 0.5) / nm, k = q * m; g.push({ q, m, k, v: (h / nm) * q * q, f: s1F(q, XH.z), O: xhOv(q, m, d), c: Math.cos(k * d), s: Math.sin(k * d), c2: Math.cos((k * d) / 2), s2: Math.sin((k * d) / 2) }); }
-    g.S = xhS(d); xhGrids.set(key, g); return g;
+    const nq = Math.round((q1 - q0) / dq), h = (q1 - q0) / nq, len = nq * nm, g = new Array(len);
+    const qA = new Float64Array(len), mA = new Float64Array(len), kA = new Float64Array(len), vA = new Float64Array(len), fA = new Float64Array(len), OA = new Float64Array(len), cA = new Float64Array(len), sA = new Float64Array(len), c2A = new Float64Array(len), s2A = new Float64Array(len), fFree = new Float64Array(len), fSnug = new Float64Array(len), qSin = new Float64Array(len), ve = new Float64Array(len);
+    let idx = 0;
+    for (let i = 0; i < nq; i++) {
+      const q = q0 + (i + 0.5) * h, f = s1F(q, XH.z), ff = s1F(q, XH.free), fs = s1F(q, XH.snug), v = (h / nm) * q * q, vei = v / (q * q * q * q);
+      for (let j = 0; j < nm; j++) {
+        const m = (j + 0.5) / nm, k = q * m, O = xhOv(q, m, d), c = Math.cos(k * d), s = Math.sin(k * d), c2 = Math.cos((k * d) / 2), s2 = Math.sin((k * d) / 2);
+        g[idx] = { q, m, k, v, f, O, c, s, c2, s2 };
+        qA[idx] = q; mA[idx] = m; kA[idx] = k; vA[idx] = v; fA[idx] = f; OA[idx] = O; cA[idx] = c; sA[idx] = s; c2A[idx] = c2; s2A[idx] = s2; fFree[idx] = ff; fSnug[idx] = fs; qSin[idx] = q * Math.sqrt(1 - m * m); ve[idx] = vei;
+        idx++;
+      }
+    }
+    g.S = xhS(d); g.q = qA; g.m = mA; g.k = kA; g.v = vA; g.f = fA; g.O = OA; g.c = cA; g.s = sA; g.c2 = c2A; g.s2 = s2A; g.fFree = fFree; g.fSnug = fSnug; g.qSin = qSin; g.ve = ve;
+    xhGrids.set(key, g); return g;
   }
   // 这根键散射的 F(q)（两个电子，X 在原点、氢核在 d）
   function xhF(p, w, S) { const x = 2 * Math.sqrt(w * (1 - w)), n = 2 / (1 + x * S); return [n * (w * p.f + (1 - w) * p.f * p.c + x * p.O * p.c2), n * ((1 - w) * p.f * p.s + x * p.O * p.s2)]; }
   // 氢的形状，放在真正的氢核上：'free' 自由原子的球，'snug' 收缩的球，'avg' 平分电子的键（w = 0.5）里氢的那一份，'own' 这根键自己的
   function xhShape(p, w, shape, S) { if (shape === 'free' || shape === 'snug') { const f = s1F(p.q, XH[shape]); return [f * p.c, f * p.s]; } const F = xhF(p, shape === 'avg' ? 0.5 : w, S); return [F[0] - p.f, F[1]]; }
   // 拟合：返回氢朝 X 挪了多少 Å（正 = 往里）。probe = 'e' 时按 Mott–Bethe 换成核电荷减电子、再除以 q²。Gauss–Newton，从零出发
-  function xhFit(w, shape = 'free', { probe = 'x', d = XH.d, q0 = XH.q0, q1 = XH.q1 } = {}) {
-    const g = xhGrid(d, q0, q1), T = g.map((p) => { const F = xhF(p, w, g.S), B = xhShape(p, w, shape, g.S), A = [F[0] - p.f, F[1]]; return probe === 'e' ? [p.k, p.v / p.q ** 4, p.c - A[0], p.s - A[1], p.c - B[0], p.s - B[1]] : [p.k, p.v, A[0], A[1], B[0], B[1]]; });
-    let x = 0;
+  let xhFitCap = 0, xhFitA0, xhFitA1, xhFitB0, xhFitB1;
+  function xhFit(w, shape = 'free', { probe = 'x', d = XH.d, q0 = XH.q0, q1 = XH.q1, x0 = 0 } = {}) {
+    if (shape === 'own') return 0;
+    const g = xhGrid(d, q0, q1), n = g.length;
+    if (n > xhFitCap) { xhFitCap = n; xhFitA0 = new Float64Array(n); xhFitA1 = new Float64Array(n); xhFitB0 = new Float64Array(n); xhFitB1 = new Float64Array(n); }
+    const A0 = xhFitA0, A1 = xhFitA1, B0 = xhFitB0, B1 = xhFitB1;
+    const gk = g.k, gv = probe === 'e' ? g.ve : g.v, gf = g.f, gO = g.O, gc = g.c, gs = g.s, gc2 = g.c2, gs2 = g.s2;
+    const xw = 2 * Math.sqrt(w * (1 - w)), nw = 2 / (1 + xw * g.S), w1 = nw * w, w2 = nw * (1 - w), w3 = nw * xw;
+    const isBall = shape === 'free' || shape === 'snug', sf = shape === 'free' ? g.fFree : g.fSnug, na = 2 / (1 + g.S), ha = 0.5 * na, isE = probe === 'e';
+    let l = 0;
+    for (let i = 0; i < n; i++) {
+      const fi = gf[i], Oi = gO[i], ci = gc[i], si = gs[i], c2i = gc2[i], s2i = gs2[i];
+      const a0 = w1 * fi + w2 * fi * ci + w3 * Oi * c2i - fi, a1 = w2 * fi * si + w3 * Oi * s2i;
+      let b0, b1;
+      if (isBall) { const f = sf[i]; b0 = f * ci; b1 = f * si; } else { b0 = ha * fi + ha * fi * ci + na * Oi * c2i - fi; b1 = ha * fi * si + na * Oi * s2i; }
+      const c = isE ? ci - b0 : b0, e = isE ? si - b1 : b1;
+      A0[i] = isE ? ci - a0 : a0; A1[i] = isE ? si - a1 : a1; B0[i] = c; B1[i] = e;
+      const ki = gk[i]; l += gv[i] * ki * ki * (c * c + e * e);
+    }
+    let x = x0;
     for (let it = 0; it < 40; it++) {
-      let u = 0, l = 0; for (const [k, v, a, b, c, e] of T) { const C = Math.cos(k * x), D = Math.sin(k * x), M = c * C + e * D, N = e * C - c * D; /* ∂M/∂x = kN，∂N/∂x = −kM */ u += v * k * ((a - M) * N - (b - N) * M); l += v * k * k * (M * M + N * N); }
+      let u = 0;
+      for (let i = 0; i < n; i++) { const ki = gk[i], kx = ki * x, C = Math.cos(kx), D = Math.sin(kx), c = B0[i], e = B1[i], M = c * C + e * D, N = e * C - c * D; u += gv[i] * ki * (A0[i] * N - A1[i] * M); }
       const dx = u / l; x += dx; if (Math.abs(dx) < 1e-7) break;
     }
     return x;
@@ -874,28 +918,161 @@
   // 过键的平面上一点的电子密度（e/Å³）；z 沿键，x 垂直于键
   const xhRho = (z, x, w, d = XH.d) => { const a = XH.z / XH.a0, n = a ** 3 / Math.PI, u = Math.exp(-a * Math.hypot(x, z)), v = Math.exp(-a * Math.hypot(x, z - d)), c = 2 * Math.sqrt(w * (1 - w)); return ((2 * n) / (1 + c * xhS(d))) * (w * u * u + (1 - w) * v * v + c * u * v); };
   // 残余密度图（实验家的 F_o − F_c 图）：拿参加拟合的那些反射做傅里叶合成。xs、zs 是格点，返回 xs.length × zs.length 的数组
-  const besselJ0 = (x) => { let s = 0; for (let i = 0; i < 24; i++) s += Math.cos(x * Math.sin((Math.PI * (i + 0.5)) / 24)); return s / 24; };
+  // Abramowitz & Stegun 9.4.1 / 9.4.3 polynomial approximation (max error < 5e-8)
+  function besselJ0(x) {
+    const ax = x < 0 ? -x : x;
+    if (ax <= 3) {
+      const t = ax / 3, y = t * t;
+      return 1 + y * (-2.2499997 + y * (1.2656208 + y * (-0.3163866 + y * (0.0444479 + y * (-0.0039444 + y * 0.0002100)))));
+    }
+    const t = 3 / ax;
+    const f0 = 0.79788456 + t * (-0.00000077 + t * (-0.00552740 + t * (-0.00009512 + t * (0.00137237 + t * (-0.00072805 + t * 0.00014476)))));
+    const th = ax - 0.78539816 + t * (-0.04166397 + t * (-0.00003954 + t * (0.00262573 + t * (-0.00054125 + t * (-0.00029333 + t * 0.00013558)))));
+    return (f0 * Math.cos(th)) / Math.sqrt(ax);
+  }
   const xhTables = new Map();
+  let xhResCap = 0, xhResR, xhResI, xhResA0, xhResB0, xhResA1, xhResB1, xhResA2, xhResB2;
   function xhResidual(w, shape, shift, zs, xs) {
-    const g = xhGrid(), key = `${zs[0]},${zs.at(-1)},${zs.length},${xs[0]},${xs.at(-1)},${xs.length}`;
-    if (!xhTables.has(key)) xhTables.set(key, { J: xs.map((x) => Float64Array.from(g, (p) => besselJ0(p.q * Math.sqrt(1 - p.m * p.m) * x))), C: zs.map((z) => Float64Array.from(g, (p) => Math.cos(p.k * z))), D: zs.map((z) => Float64Array.from(g, (p) => Math.sin(p.k * z))) });
-    const t = xhTables.get(key), n = g.length, R = new Float64Array(n), I = new Float64Array(n);
-    g.forEach((p, i) => { const F = xhF(p, w, g.S), B = xhShape(p, w, shape, g.S), C = Math.cos(p.k * shift), D = Math.sin(p.k * shift), k = p.v / (2 * Math.PI ** 2); R[i] = k * (F[0] - p.f - (B[0] * C + B[1] * D)); I[i] = k * (F[1] - (B[1] * C - B[0] * D)); });
-    return t.J.map((J) => { const a = new Float64Array(n), b = new Float64Array(n); for (let i = 0; i < n; i++) { a[i] = R[i] * J[i]; b[i] = I[i] * J[i]; } return zs.map((_, j) => { const C = t.C[j], D = t.D[j]; let s = 0; for (let i = 0; i < n; i++) s += a[i] * C[i] + b[i] * D[i]; return s; }); });
+    const nx = xs.length, nz = zs.length;
+    if (shape === 'own' && shift === 0) { const out = new Array(nx); for (let i = 0; i < nx; i++) out[i] = new Array(nz).fill(0); return out; }
+    const g = xhGrid(), n = g.length, key = `${zs[0]},${zs.at(-1)},${nz},${xs[0]},${xs.at(-1)},${nx}`;
+    let t = xhTables.get(key);
+    if (!t) {
+      const qSin = g.qSin, gk = g.k, J = new Array(nx), C = new Array(nz), D = new Array(nz);
+      for (let xi = 0; xi < nx; xi++) { const x = xs[xi], arr = new Float64Array(n); for (let i = 0; i < n; i++) arr[i] = besselJ0(qSin[i] * x); J[xi] = arr; }
+      for (let zi = 0; zi < nz; zi++) { const z = zs[zi], cArr = new Float64Array(n), dArr = new Float64Array(n); for (let i = 0; i < n; i++) { const kz = gk[i] * z; cArr[i] = Math.cos(kz); dArr[i] = Math.sin(kz); } C[zi] = cArr; D[zi] = dArr; }
+      t = { J, C, D }; xhTables.set(key, t);
+    }
+    if (n > xhResCap) { xhResCap = n; xhResR = new Float64Array(n); xhResI = new Float64Array(n); xhResA0 = new Float64Array(n); xhResB0 = new Float64Array(n); xhResA1 = new Float64Array(n); xhResB1 = new Float64Array(n); xhResA2 = new Float64Array(n); xhResB2 = new Float64Array(n); }
+    const R = xhResR, I = xhResI, a0 = xhResA0, b0 = xhResB0, a1 = xhResA1, b1 = xhResB1, a2 = xhResA2, b2 = xhResB2;
+    const gk = g.k, gv = g.v, gf = g.f, gO = g.O, gc = g.c, gs = g.s, gc2 = g.c2, gs2 = g.s2;
+    const xw = 2 * Math.sqrt(w * (1 - w)), nw = 2 / (1 + xw * g.S), w1 = nw * w, w2 = nw * (1 - w), w3 = nw * xw;
+    const isBall = shape === 'free' || shape === 'snug', sf = shape === 'free' ? g.fFree : g.fSnug, isOwn = shape === 'own', na = 2 / (1 + g.S), ha = 0.5 * na, inv2pi2 = 1 / (2 * Math.PI * Math.PI);
+    for (let i = 0; i < n; i++) {
+      const fi = gf[i], Oi = gO[i], ci = gc[i], si = gs[i], c2i = gc2[i], s2i = gs2[i];
+      const f0 = w1 * fi + w2 * fi * ci + w3 * Oi * c2i - fi, f1 = w2 * fi * si + w3 * Oi * s2i;
+      let bb0, bb1;
+      if (isBall) { const f = sf[i]; bb0 = f * ci; bb1 = f * si; } else if (isOwn) { bb0 = f0; bb1 = f1; } else { bb0 = ha * fi + ha * fi * ci + na * Oi * c2i - fi; bb1 = ha * fi * si + na * Oi * s2i; }
+      const ks = gk[i] * shift, C = Math.cos(ks), D = Math.sin(ks), k = gv[i] * inv2pi2;
+      R[i] = k * (f0 - (bb0 * C + bb1 * D)); I[i] = k * (f1 - (bb1 * C - bb0 * D));
+    }
+    const out = new Array(nx), tJ = t.J, tC = t.C, tD = t.D;
+    let xi = 0;
+    for (; xi + 2 < nx; xi += 3) {
+      const J0 = tJ[xi], J1 = tJ[xi + 1], J2 = tJ[xi + 2];
+      for (let i = 0; i < n; i++) {
+        const ri = R[i], ii = I[i];
+        a0[i] = ri * J0[i]; b0[i] = ii * J0[i];
+        a1[i] = ri * J1[i]; b1[i] = ii * J1[i];
+        a2[i] = ri * J2[i]; b2[i] = ii * J2[i];
+      }
+      const r0 = new Array(nz), r1 = new Array(nz), r2 = new Array(nz);
+      for (let j = 0; j < nz; j++) {
+        const C = tC[j], D = tD[j];
+        let s0 = 0, s1 = 0, s2 = 0;
+        for (let i = 0; i < n; i++) {
+          const ci = C[i], di = D[i];
+          s0 += a0[i] * ci + b0[i] * di;
+          s1 += a1[i] * ci + b1[i] * di;
+          s2 += a2[i] * ci + b2[i] * di;
+        }
+        r0[j] = s0; r1[j] = s1; r2[j] = s2;
+      }
+      out[xi] = r0; out[xi + 1] = r1; out[xi + 2] = r2;
+    }
+    const n4 = n & ~3;
+    for (; xi < nx; xi++) {
+      const J = tJ[xi];
+      for (let i = 0; i < n; i++) { a0[i] = R[i] * J[i]; b0[i] = I[i] * J[i]; }
+      const row = new Array(nz);
+      for (let j = 0; j < nz; j++) {
+        const C = tC[j], D = tD[j];
+        let s0 = 0, s1 = 0, s2 = 0, s3 = 0, i = 0;
+        for (; i < n4; i += 4) {
+          s0 += a0[i] * C[i] + b0[i] * D[i];
+          s1 += a0[i + 1] * C[i + 1] + b0[i + 1] * D[i + 1];
+          s2 += a0[i + 2] * C[i + 2] + b0[i + 2] * D[i + 2];
+          s3 += a0[i + 3] * C[i + 3] + b0[i + 3] * D[i + 3];
+        }
+        let s = (s0 + s1) + (s2 + s3);
+        for (; i < n; i++) s += a0[i] * C[i] + b0[i] * D[i];
+        row[j] = s;
+      }
+      out[xi] = row;
+    }
+    return out;
   }
   // 等高线（marching squares）：V[i][j] 在 (zs[j], xs[i])，图外当作 out；返回一圈圈闭合的点 [[z, x], …]
+  let isoCap = 0, isoAdj0, isoAdj1, isoDeg, isoSeen, isoPz, isoPx, isoAct;
   function isoLoops(V, zs, xs, level, out = 0) {
-    const nz = zs.length, nx = xs.length, at = (i, j) => (i < 0 || j < 0 || i >= nx || j >= nz ? out : V[i][j]), pz = (j) => zs[Math.max(0, Math.min(nz - 1, j))], px = (i) => xs[Math.max(0, Math.min(nx - 1, i))];
-    const P = new Map(), N = new Map(), join = (a, b) => { for (const [p, q] of [[a, b], [b, a]]) N.set(p, [...(N.get(p) || []), q]); };
-    const cut = (id, i, j, k, l) => { const a = at(i, j), b = at(k, l), t = (level - a) / (b - a); P.set(id, [pz(j) + t * (pz(l) - pz(j)), px(i) + t * (px(k) - px(i))]); return id; };
-    for (let i = -1; i < nx; i++) for (let j = -1; j < nz; j++) {
-      const a = at(i, j) > level, b = at(i, j + 1) > level, c = at(i + 1, j + 1) > level, e = at(i + 1, j) > level, E = [];
-      if (a !== b) E.push(cut(`h${i},${j}`, i, j, i, j + 1)); if (b !== c) E.push(cut(`v${i},${j + 1}`, i, j + 1, i + 1, j + 1));
-      if (c !== e) E.push(cut(`h${i + 1},${j}`, i + 1, j, i + 1, j + 1)); if (e !== a) E.push(cut(`v${i},${j}`, i, j, i + 1, j));
-      for (let k = 0; k + 1 < E.length; k += 2) join(E[k], E[k + 1]);
+    const nz = zs.length, nx = xs.length;
+    if (!nx || !nz) return [];
+    let lo = out, hi = out;
+    for (let i = 0; i < nx; i++) {
+      const row = V[i];
+      for (let j = 0; j < nz; j++) { const v = row[j]; if (v < lo) lo = v; if (v > hi) hi = v; }
     }
-    const loops = [], seen = new Set();
-    for (const s of N.keys()) { if (seen.has(s)) continue; const L = []; let p = s; while (p && !seen.has(p)) { seen.add(p); L.push(P.get(p)); p = N.get(p).find((q) => !seen.has(q)); } loops.push(L); }
+    if (lo > level || hi <= level) return [];
+    const nz1 = nz + 1, nz2 = nz + 2, nh = (nx + 2) * nz1, total = nh + (nx + 1) * nz2;
+    if (total > isoCap) { isoCap = total; isoAdj0 = new Int32Array(total); isoAdj1 = new Int32Array(total); isoDeg = new Uint8Array(total); isoSeen = new Uint8Array(total); isoPz = new Float64Array(total); isoPx = new Float64Array(total); isoAct = new Int32Array(total); }
+    const adj0 = isoAdj0, adj1 = isoAdj1, deg = isoDeg, seen = isoSeen, pzArr = isoPz, pxArr = isoPx, act = isoAct;
+    let nAct = 0;
+    for (let i = -1; i < nx; i++) {
+      const r0 = i < 0 ? null : V[i], r1 = i + 1 >= nx ? null : V[i + 1];
+      const x0 = xs[i < 0 ? 0 : i], x1 = xs[i + 1 >= nx ? nx - 1 : i + 1], dx = x1 - x0;
+      const hRow0 = (i + 1) * nz1, hRow1 = (i + 2) * nz1, vRow = nh + (i + 1) * nz2;
+      for (let j = -1; j < nz; j++) {
+        const v00 = r0 && j >= 0 ? r0[j] : out, v01 = r0 && j + 1 < nz ? r0[j + 1] : out;
+        const v11 = r1 && j + 1 < nz ? r1[j + 1] : out, v10 = r1 && j >= 0 ? r1[j] : out;
+        const a = v00 > level, b = v01 > level, c = v11 > level, e = v10 > level;
+        if (a === b && b === c && c === e) continue;
+        const z0 = zs[j < 0 ? 0 : j], z1 = zs[j + 1 >= nz ? nz - 1 : j + 1], dz = z1 - z0;
+        let e0 = -1, e1 = -1, e2 = -1, e3 = -1, cnt = 0;
+        if (a !== b) {
+          const id = hRow0 + j + 1, t = (level - v00) / (v01 - v00);
+          pzArr[id] = z0 + t * dz; pxArr[id] = x0;
+          e0 = id; cnt = 1;
+        }
+        if (b !== c) {
+          const id = vRow + j + 2, t = (level - v01) / (v11 - v01);
+          pzArr[id] = z1; pxArr[id] = x0 + t * dx;
+          if (cnt === 0) e0 = id; else e1 = id;
+          cnt++;
+        }
+        if (c !== e) {
+          const id = hRow1 + j + 1, t = (level - v10) / (v11 - v10);
+          pzArr[id] = z0 + t * dz; pxArr[id] = x1;
+          if (cnt === 0) e0 = id; else if (cnt === 1) e1 = id; else e2 = id;
+          cnt++;
+        }
+        if (e !== a) {
+          const id = vRow + j + 1, t = (level - v00) / (v10 - v00);
+          pzArr[id] = z0; pxArr[id] = x0 + t * dx;
+          if (cnt === 1) e1 = id; else e3 = id;
+          cnt++;
+        }
+        if (deg[e0] === 0) { adj0[e0] = e1; deg[e0] = 1; act[nAct++] = e0; } else { adj1[e0] = e1; deg[e0] = 2; }
+        if (deg[e1] === 0) { adj0[e1] = e0; deg[e1] = 1; act[nAct++] = e1; } else { adj1[e1] = e0; deg[e1] = 2; }
+        if (cnt === 4) {
+          if (deg[e2] === 0) { adj0[e2] = e3; deg[e2] = 1; act[nAct++] = e2; } else { adj1[e2] = e3; deg[e2] = 2; }
+          if (deg[e3] === 0) { adj0[e3] = e2; deg[e3] = 1; act[nAct++] = e3; } else { adj1[e3] = e2; deg[e3] = 2; }
+        }
+      }
+    }
+    const loops = [];
+    for (let k = 0; k < nAct; k++) {
+      const s = act[k];
+      if (seen[s]) continue;
+      const L = [];
+      let p = s;
+      while (p !== -1 && !seen[p]) {
+        seen[p] = 1; L.push([pzArr[p], pxArr[p]]);
+        const n0 = adj0[p], n1 = deg[p] > 1 ? adj1[p] : -1;
+        p = !seen[n0] ? n0 : n1 !== -1 && !seen[n1] ? n1 : -1;
+      }
+      loops.push(L);
+    }
+    for (let k = 0; k < nAct; k++) { const id = act[k]; deg[id] = 0; seen[id] = 0; }
     return loops;
   }
   // 模型那一边的电子密度：X 的球加上氢的形状（放在拟合出来的位置，朝 X 挪了 shift）
@@ -971,5 +1148,5 @@
   // 两根误差棒碰不碰得上：差值不超过两个标准差之和
   const cavTouch = (k, i) => { const a = CAV_TAU[k].cav[i], b = CAV_TAU[k].free[i]; return Math.abs(a[1] - b[1]) <= a[2] + b[2]; };
 
-  window.MOLASTRIA_NEWS_MODELS = { CADS_SYS, CADS, CADS_N, CADS_W, cadsRefMean, cadsUnit, cadsScore, cadsRank, cadsBoot, cadsPair, cadsRanks, holeEmbed, holeDev, holeNorm, holeCoulomb, HOLE_NORM, HOLE_EMBED, GAP_N, GAP_COPIES, OC, OC_STR, ocEig, ocH, ocSolve, ocOrbitals, ocState, ocMask, ocCut, ocEntropies, ocTruncate, ocError, ocCurve, ocNeed, ocSearch, FV, FV_REC, FV_KCAL, FV_MARKS, FV_FLOOR, fvRel, fvFit, fvAt, fvReach, fvFits, fvOn, fvWhen, XH, s1F, xhS, xhOv, xhFit, xhCharge, xhRho, xhModelRho, xhResidual, isoLoops, XH_RMS, MB_ATOM, MB_K, mbVal, mbX, mbE, CAV, dopplerSd, dawsonF, cavOptics, cavTrans, cavPeaks, cavSplit, cavDOD, CAV_TAU, cavTouch, waterMu, dipoleEps, chainR, chainU, chainK, langevin, dipoleChain, WATER, WATER_REF, waterRank, ml2Beta, ml2Ee, ml2Rate, autoExp, autoRun, autoRuns, chanceEe, adTc, M_H, M_D, isoScale, isoAlpha, HYD_CALC, HYD_PT, ATM_PER_GPA, tafelE, tafelI, slopeAt, fitTafel, seqA, seqB, seqBest, seqTauBest, dutyTau, FE_PAIRS, feIsomers, feEnergy, feWinners, log10Comb, log10Dets, QRES, gateHours, R_KCAL, rateRatio, ddgFromRatio, perDecade, secPerNs, nsPerDay, MLIPS, cholSolve, ridge, ptWorld, ptPretrain, ptCurve, SURF, SITES, MINIMA, wrap1, mimg, pdist, surfV, surfGrad, mlipErr, mlipV, mlipGrad, descend, relaxTrue, relaxML, rng, adsPairs, bridgeVar, periodicInterp, denoise, bridgeSample, adsScore, MUB_H, gamma, stMix, qFromDg, stYield, gaussAvg, stMixAvg, stYieldAvg, sphere, tripletSticks, broaden, spanMT, zeroField, fromLines, eig3, levelsAt, DIP, dipD, rFromD, branch };
+  window.MOLASTRIA_NEWS_MODELS = { CADS_SYS, CADS, CADS_N, CADS_W, cadsRefMean, cadsUnit, cadsScore, cadsRank, cadsBoot, cadsPair, cadsRanks, holeEmbed, holeDev, holeNorm, holeCoulomb, HOLE_NORM, HOLE_EMBED, GAP_N, GAP_COPIES, OC, OC_STR, ocEig, ocH, ocSolve, ocOrbitals, ocState, ocMask, ocCut, ocEntropies, ocTruncate, ocError, ocCurve, ocNeed, ocSearch, FV, FV_REC, FV_KCAL, FV_MARKS, FV_FLOOR, fvRel, fvFit, fvAt, fvReach, fvFits, fvOn, fvWhen, XH, s1F, xhS, xhOv, xhFit, xhCharge, xhRho, xhModelRho, besselJ0, xhResidual, isoLoops, XH_RMS, MB_ATOM, MB_K, mbVal, mbX, mbE, CAV, dopplerSd, dawsonF, cavOptics, cavTrans, cavPeaks, cavSplit, cavDOD, CAV_TAU, cavTouch, waterMu, dipoleEps, chainR, chainU, chainK, langevin, dipoleChain, WATER, WATER_REF, waterRank, ml2Beta, ml2Ee, ml2Rate, autoExp, autoRun, autoRuns, chanceEe, adTc, M_H, M_D, isoScale, isoAlpha, HYD_CALC, HYD_PT, ATM_PER_GPA, tafelE, tafelI, slopeAt, fitTafel, seqA, seqB, seqBest, seqTauBest, dutyTau, FE_PAIRS, feIsomers, feEnergy, feWinners, log10Comb, log10Dets, QRES, gateHours, R_KCAL, rateRatio, ddgFromRatio, perDecade, secPerNs, nsPerDay, MLIPS, cholSolve, ridge, ptWorld, ptPretrain, ptCurve, SURF, SITES, MINIMA, wrap1, mimg, pdist, surfV, surfGrad, mlipErr, mlipV, mlipGrad, descend, relaxTrue, relaxML, rng, adsPairs, bridgeVar, periodicInterp, denoise, bridgeSample, adsScore, MUB_H, gamma, stMix, qFromDg, stYield, gaussAvg, stMixAvg, stYieldAvg, sphere, tripletSticks, broaden, spanMT, zeroField, fromLines, eig3, levelsAt, DIP, dipD, rFromD, branch };
 })();
