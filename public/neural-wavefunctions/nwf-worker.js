@@ -127,7 +127,7 @@ function lsCompute(from, f, lk, needMap) {
   const pathData = cacheGet(lsCache.paths, key, () => {
     const k = e10(lk);
     const lim = m.lsLimits(b, k);
-    const start = FROM[from] || FROM.a;
+    const start = Object.hasOwn(FROM, from) ? FROM[from] : FROM.a;
     const out = {};
     for (const way of WAYS) out[way] = m.lsPath(way, start[0], start[1], f * lim[way], k, 400, b.E);
     return { out, lim };
@@ -149,9 +149,10 @@ let trainXs = null;
 
 function trainPot(pot, a) {
   const m = loadModels();
-  const fn = m.oscV[pot];
-  if (!fn) throw new Error(`train:pot:${pot}`);
-  return fn(a);
+  if (pot === 'harm') return m.oscV.harm(a);
+  if (pot === 'quart') return m.oscV.quart(a);
+  if (pot === 'well') return m.oscV.well(a);
+  throw new Error(`train:pot:${pot}`);
 }
 
 function trainRunInit(sessionId, { pot, a, H, W, seed }) {
@@ -227,7 +228,8 @@ function rbmRunInit(sessionId, { N, alpha, shared, seed, h, opt }) {
   const st = m.rbmInit({ N, alpha, shared, seed: seed || 1 });
   const e0 = m.isingExact(N, h);
   const ed = cacheGet(isingEDCache, `${N}|${h}`, () => m.isingED(N, h).psi);
-  const now = m.rbmStep(st, h, opt, RLR[opt]);
+  const lr = Object.hasOwn(RLR, opt) ? RLR[opt] : undefined;
+  const now = m.rbmStep(st, h, opt, lr);
   const histPoint = [st.n - 1, (now.E - e0) / -e0, now.V];
   rbmSessions.set(sessionId, { st, N, h, e0, ed });
   return {
@@ -256,8 +258,9 @@ function rbmRunStep(sessionId, { k = 1, h, opt }) {
   const t0 = nowMs();
   const histPoints = [];
   let now = null;
+  const lr = Object.hasOwn(RLR, opt) ? RLR[opt] : undefined;
   for (let i = 0; i < k; i++) {
-    now = m.rbmStep(st, h, opt, RLR[opt]);
+    now = m.rbmStep(st, h, opt, lr);
     histPoints.push([st.n - 1, (now.E - sess.e0) / -sess.e0, now.V]);
   }
   const elapsedMs = nowMs() - t0;

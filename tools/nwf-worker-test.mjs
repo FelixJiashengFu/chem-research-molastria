@@ -252,6 +252,12 @@ test('worker 数值一致性：train（grid1D、三路优化器）与直接调�
 
   assert.equal(rpc({ job: 'train_dispose', sessionId: 7 }).type, 'done');
   assert.equal(rpc({ job: 'train_step', sessionId: 7, k: 1, lrScale: 1 }).type, 'error');
+
+  for (const badPot of ['toString', 'constructor', '__proto__', 'unknown']) {
+    const err = rpc({ job: 'train_init', sessionId: 8, pot: badPot, a: 1, H: 10, W: 400, seed: 1 });
+    assert.equal(err.type, 'error');
+    assert.equal(err.message, `train:pot:${badPot}`);
+  }
 });
 
 test('worker 数值一致性：rbm（isingED、rbmInit/Step）与直接调用一致', () => {
