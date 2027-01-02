@@ -4,9 +4,14 @@
 // 演示的数学在 news-models.js；画图和控件借用谱图馆的 ../spectra/sp-plot.js（MOLASTRIA_SPECTRA_KIT）。
 // 文字自带中英两版，按页面语言取用，标 translate="no"。地址：#n-<条目> 跳到一条，#b-<快讯>，#ref-<文献>。
 (() => {
+  let started = false;
+  function init() {
+  if (started) return;
   const D = window.MOLASTRIA_NEWS, M = window.MOLASTRIA_NEWS_MODELS, K = window.MOLASTRIA_SPECTRA_KIT;
   if (!D || !M || !K) return;
+  started = true;
   const { en, lang, esc, tx, L, rich, num, fix, mount, ctl } = K;
+  const linkLabel = (t) => (t.length >= 3 ? (en ? t[2] : t[1]) : t[1]);
   const $ = (s) => document.querySelector(s);
   const C = (html, tag = 'span', cls = '') => `<${tag}${cls ? ` class="${cls}"` : ''} translate="no" lang="${lang}">${html}</${tag}>`;
   const ext = '<i class="ico-ext" aria-hidden="true"></i>';
@@ -119,8 +124,8 @@
       <header class="nw-head"><p class="nw-meta"><time datetime="${it.date}">${date(it.date)}</time>${it.fields.map(fieldTag).join('')}</p>
         ${C(esc(tx(it.title)), 'h2').replace('<h2', `<h2 id="n-${it.id}-h"`)}${C(rich(tx(it.dek)), 'p', 'nw-dek')}
         <div class="nw-paper"><span class="nw-paper-l">${L('原始论文', 'Original paper')}</span><span translate="no">${esc(firstAuthor(r))} et al., <i>${journal(r)}</i> ${esc(r.vol)}, ${esc(r.pages)} (${r.year}) · <a href="https://doi.org/${esc(r.doi)}" rel="noopener" target="_blank">doi:${esc(r.doi)} ${ext}</a></span>
-        ${it.press.length ? `<span class="nw-paper-l">${L('新闻报道', 'Coverage')}</span><span class="nw-paper-links">${it.press.map(([u, z, e]) => `<a href="${esc(u)}" rel="noopener" target="_blank" translate="no">${esc(en ? e : z)} ${ext}</a>`).join('')}</span>` : ''}
-        ${it.code ? `<span class="nw-paper-l">${L('代码', 'Code')}</span><span><a href="${esc(it.code[0])}" rel="noopener" target="_blank" translate="no">${esc(en ? it.code[2] : it.code[1])} ${ext}</a></span>` : ''}</div></header>
+        ${it.press.length ? `<span class="nw-paper-l">${L('新闻报道', 'Coverage')}</span><span class="nw-paper-links">${it.press.map((p) => `<a href="${esc(p[0])}" rel="noopener" target="_blank" translate="no">${esc(linkLabel(p))} ${ext}</a>`).join('')}</span>` : ''}
+        ${it.code ? `<span class="nw-paper-l">${L('代码', 'Code')}</span><span><a href="${esc(it.code[0])}" rel="noopener" target="_blank" translate="no">${esc(linkLabel(it.code))} ${ext}</a></span>` : ''}</div></header>
       <section class="nw-sec"><h3>${L('白话讲', 'In plain words')}</h3><div class="fs-prose">${it.plain.map((p) => C(rich(tx(p)), 'p')).join('')}</div></section>
       <section class="nw-sec"><h3>${L('一步步怎么做到的', 'How it worked, step by step')}</h3>
         <ol class="nw-steps">${it.steps.map((s, i) => `<li><span class="nw-step-n">${i + 1}</span><div>${C(esc(tx(s.t)), 'h4')}${C(rich(tx(s.text)), 'p')}</div></li>`).join('')}</ol>
@@ -132,7 +137,7 @@
         <section class="nw-sec"><h3>${L('还没做到的', 'What it does not show yet')}</h3><ul class="nw-list nw-limits">${it.limits.map((p) => C(rich(tx(p)), 'li')).join('')}</ul></section></div>
       ${it.interp ? `<p class="fs-note">${C(rich(tx(it.interp)))}</p>` : ''}
       <section class="nw-sec fs-lab"><h3>${L('动手调', 'Try it')}</h3><p class="muted">${L('曲线随参数在浏览器里实时重算，是教学模型，不是论文里的实测数据。', 'Curves are recomputed live in your browser. They are teaching models, not the paper’s measured data.')}${it.demos.some((k) => D.demos[k].data) ? L('标题里写着“数据”的除外：那里的点直接取自论文。', ' The exception is the demo marked “data”: its points are taken straight from the papers.') : ''}</p>${it.demos.map((k) => demoBlock(k, it.id)).join('')}</section>
-      <section class="nw-sec"><h3>${L('站内接着读', 'Read on at MolAstria')}</h3><ul class="nw-related">${it.related.map((k) => D.site[k]).filter(Boolean).map(([h, z, e]) => `<li><a class="button" href="${esc(h)}" translate="no">${esc(en ? e : z)} <i class="ico-ext ico-right" aria-hidden="true"></i></a></li>`).join('')}</ul></section>
+      <section class="nw-sec"><h3>${L('站内接着读', 'Read on at MolAstria')}</h3><ul class="nw-related">${it.related.map((k) => D.site[k]).filter(Boolean).map((s) => `<li><a class="button" href="${esc(s[0])}" translate="no">${esc(linkLabel(s))} <i class="ico-ext ico-right" aria-hidden="true"></i></a></li>`).join('')}</ul></section>
       <section class="nw-sec"><h3>${L('文献', 'References')}</h3><p class="muted">${L('每个 DOI 都在 Crossref 或 OpenAlex 上核对过题目、作者和期刊。', 'Each DOI was checked against Crossref or OpenAlex for title, authors and journal.')}</p><ol class="nw-refs">${it.refs.map((id) => refById[id]).filter(Boolean).map((r) => refLine(r).replace(`id="ref-${r.id}"`, `id="ref-${it.id}-${r.id}"`)).join('')}</ol></section>
       <p class="nw-top"><a href="#nw-list-h">${L('回到新闻列表', 'Back to the list')} <i class="ico-ext ico-up" aria-hidden="true"></i></a></p>
     </article>`;
@@ -154,8 +159,8 @@
         ${b.text.map((p) => C(rich(tx(p)), 'p')).join('')}
         <div class="nw-table-wrap" tabindex="0" role="group" aria-label="${esc(L('关键事实表', 'Key facts table'))}"><table class="nw-nums nw-facts"><tbody>${b.facts.map(([k, v, src, n]) => `<tr><th scope="row">${C(rich(tx(k)))}${n ? C(rich(tx(n)), 'small') : ''}</th><td translate="no">${rich(tx(v))}</td><td><span class="nw-src" data-s="${src}">${esc(tx(D.srcLabel[src]))}</span></td></tr>`).join('')}</tbody></table></div>
         ${r ? `<ol class="nw-refs">${refLine(r).replace(`id="ref-${r.id}"`, `id="ref-b-${b.id}-${r.id}"`)}</ol>` : ''}
-        ${b.links.length ? `<ul class="nw-brief-links">${b.links.map(([u, z, e]) => `<li><a href="${esc(u)}" rel="noopener" target="_blank" translate="no">${esc(en ? e : z)} ${ext}</a></li>`).join('')}</ul>` : ''}
-        <ul class="nw-related">${b.related.map((k) => D.site[k]).filter(Boolean).map(([h, z, e]) => `<li><a class="button" href="${esc(h)}" translate="no">${esc(en ? e : z)} <i class="ico-ext ico-right" aria-hidden="true"></i></a></li>`).join('')}</ul>
+        ${b.links.length ? `<ul class="nw-brief-links">${b.links.map((l) => `<li><a href="${esc(l[0])}" rel="noopener" target="_blank" translate="no">${esc(linkLabel(l))} ${ext}</a></li>`).join('')}</ul>` : ''}
+        <ul class="nw-related">${b.related.map((k) => D.site[k]).filter(Boolean).map((s) => `<li><a class="button" href="${esc(s[0])}" translate="no">${esc(linkLabel(s))} <i class="ico-ext ico-right" aria-hidden="true"></i></a></li>`).join('')}</ul>
       </article>`;
     }).join('');
   } else if (bHost) bHost.closest('section').hidden = true;
@@ -1269,4 +1274,19 @@
   addEventListener('hashchange', jump);
   jump();
   document.body.classList.add('is-ready');
+  }
+  if (window.MOLASTRIA_NEWS) {
+    init();
+  } else {
+    const sc = window.__NEWS_DATA_SCRIPT__;
+    if (sc && !sc.__err) {
+      sc.addEventListener('load', init, { once: true });
+      if (window.MOLASTRIA_NEWS || sc.__ok) init();
+    } else {
+      const s = document.createElement('script');
+      s.src = `news-data-${document.documentElement.lang === 'en' ? 'en' : 'zh'}.js`;
+      s.onload = init;
+      document.head.appendChild(s);
+    }
+  }
 })();
