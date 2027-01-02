@@ -5,6 +5,7 @@ import { test } from 'node:test';
 import assert from 'node:assert/strict';
 import { readFileSync, existsSync } from 'node:fs';
 import vm from 'node:vm';
+import { text as buildNewsData } from './build-news-data.mjs';
 
 const read = (file) => readFileSync(new URL(`../public/news/${file}`, import.meta.url), 'utf8');
 const load = (file) => { const box = { window: {} }; vm.runInNewContext(read(file), box); return box.window; };
@@ -132,10 +133,69 @@ test('computed numbers on the page agree with the models', () => {
 
 test('the page loads its scripts and the nav knows the section', () => {
   const html = read('index.html');
-  for (const s of ['../spectra/sp-plot.js', 'news-data.js', 'news-models.js', 'news.js', 'news.css']) assert.ok(html.includes(s), s);
+  assert.ok(!html.includes('news-data.js'), 'index.html must not load the monolithic news-data.js bundle');
+  assert.match(html, /news-data-"\+\(d\.documentElement\.lang==="en"\?"en":"zh"\)\+"\.js"/, 'index.html loads locale-specific news-data-{zh,en}.js');
+  for (const s of ['../spectra/sp-plot.js', 'news-models.js', 'news.js', 'news.css']) assert.ok(html.includes(s), s);
   assert.match(html, /data-section="news"/);
   const nav = readFileSync(new URL('../public/shared-nav.js', import.meta.url), 'utf8');
   assert.match(nav, /\['news', 'news\/index\.html'/);
+});
+
+test('locale bundles match build-news-data.mjs and contain no inactive-language text', () => {
+  const hasBilingualObj = (v) => {
+    if (!v || typeof v !== 'object') return false;
+    if (!Array.isArray(v)) {
+      const keys = Object.keys(v);
+      if (keys.length === 2 && typeof v.zh === 'string' && typeof v.en === 'string') return true;
+      return Object.values(v).some(hasBilingualObj);
+    }
+    return v.some(hasBilingualObj);
+  };
+  for (const lang of ['zh', 'en']) {
+    const file = `news-data-${lang}.js`;
+    const actual = read(file);
+    assert.equal(actual, buildNewsData(lang, D), `${file} is out of date — run: node tools/build-news-data.mjs`);
+    const loc = load(file).MOLASTRIA_NEWS;
+    assert.equal(loc.items.length, D.items.length, `${file} item count`);
+    assert.equal(loc.briefs.length, D.briefs.length, `${file} brief count`);
+    assert.equal(loc.refs.length, D.refs.length, `${file} ref count`);
+    assert.equal(Object.keys(loc.demos).length, Object.keys(D.demos).length, `${file} demo count`);
+    assert.equal(Object.keys(loc.site).length, Object.keys(D.site).length, `${file} site count`);
+    assert.equal(hasBilingualObj(loc), false, `${file} has no remaining { zh, en } objects`);
+    for (const [k, tuple] of Object.entries(loc.site)) {
+      assert.equal(tuple.length, 2, `${file} site.${k} collapsed to [url, label]`);
+      assert.equal(tuple[1], D.site[k][lang === 'en' ? 2 : 1], `${file} site.${k} matches ${lang}`);
+    }
+    loc.items.forEach((it, idx) => {
+      const src = D.items[idx];
+      assert.equal(it.title, src.title[lang], `${file} item ${it.id} title`);
+      assert.equal(it.dek, src.dek[lang], `${file} item ${it.id} dek`);
+      it.press.forEach((p, j) => {
+        assert.equal(p.length, 2, `${file} ${it.id}.press[${j}] collapsed`);
+        assert.equal(p[1], src.press[j][lang === 'en' ? 2 : 1]);
+      });
+      if (it.code) {
+        assert.equal(it.code.length, 2, `${file} ${it.id}.code collapsed`);
+        assert.equal(it.code[1], src.code[lang === 'en' ? 2 : 1]);
+      }
+    });
+    loc.briefs.forEach((b, idx) => {
+      const src = D.briefs[idx];
+      assert.equal(b.title, src.title[lang], `${file} brief ${b.id} title`);
+      b.links.forEach((l, j) => {
+        assert.equal(l.length, 2, `${file} ${b.id}.links[${j}] collapsed`);
+        assert.equal(l[1], src.links[j][lang === 'en' ? 2 : 1]);
+      });
+    });
+    if (lang === 'en') {
+      assert.ok(!/[一-鿿]/.test(actual), 'news-data-en.js contains zero Han characters');
+    } else {
+      // Spot-check that English-only titles/deks/leads did not leak into the Chinese bundle
+      assert.ok(!actual.includes(D.hero.lead.en), 'news-data-zh.js omits English hero lead');
+      for (const it of D.items) assert.ok(!actual.includes(it.title.en), `news-data-zh.js omits English title of ${it.id}`);
+      for (const b of D.briefs) assert.ok(!actual.includes(b.title.en), `news-data-zh.js omits English title of ${b.id}`);
+    }
+  }
 });
 
 test('radical pair: the hyperfine average has no aliasing revival at long times', () => {
