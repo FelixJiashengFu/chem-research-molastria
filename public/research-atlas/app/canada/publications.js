@@ -3,35 +3,77 @@
   const { L, esc, label, fields, fids, url, norm, num, external, doi, OA, pill } = CA;
   function publications(data,texts) {
     const cache = new Map();
+    const sortedCache = new Map();
     const {schools, years}=data;
+    const schoolList=Object.values(schools);
+    const fidsSet=new Set(fids);
     let topics;
     const getTopics=()=>topics ||= CA.load("data/topics.json").catch(e=>{topics=null;throw e;});
+    const cmpNewest=(a,b)=>a.date<b.date?1:a.date>b.date?-1:b.c-a.c;
+    const cmpOldest=(a,b)=>a.date<b.date?-1:a.date>b.date?1:b.c-a.c;
+    const cmpCited=(a,b)=>b.c-a.c||cmpNewest(a,b);
+    const rowText=r=>(r.text===null&&(r.text=norm([r.id,r.d,r.title,r.topic,r.sub].join(" "))),r.text);
     async function getYear(year) {
       if (!cache.has(year)) cache.set(year, Promise.all([CA.load(`data/find-${year}.json`),getTopics()])
-        .then(([rows,lookup])=>rows.map(([id,d,title,date,c,topic,keys])=>{
-          const tag=lookup[topic];
-          const text=norm([id,d,title,tag?.[0],tag?.[2]].join(" "));
-          return {id,d,title,date,c,keys,text,topic:tag?.[0]||"",field:fids.includes(tag?.[3])?tag[3]:"other"};
-        })).catch(e=>{cache.delete(year);throw e;}));
+        .then(([raw,lookup])=>{
+          const n=raw.length, out=new Array(n);
+          for(let i=0;i<n;i++){
+            const row=raw[i], tag=lookup[row[5]], f=tag?tag[3]:"";
+            out[i]={id:row[0],d:row[1],title:row[2],date:row[3],c:row[4],keys:row[6],topic:tag?tag[0]||"":"",sub:tag?tag[2]||"":"",text:null,field:fidsSet.has(f)?f:"other"};
+          }
+          return out;
+        }).catch(e=>{cache.delete(year);throw e;}));
       return cache.get(year);
     }
-    async function find({year,region,field,terms,sort,inScope}) {
-      const slices=await Promise.all((year?[year]:years.map(String)).map(getYear));
+    function getSorted(year, slice, sortKey) {
+      const key=`${year}:${sortKey}`;
+      let sorted=sortedCache.get(key);
+      if(!sorted){
+        const cmp=sortKey==="oldest"?cmpOldest:sortKey==="cited"?cmpCited:cmpNewest;
+        sorted=slice.slice().sort(cmp);
+        sortedCache.set(key,sorted);
+      }
+      return sorted;
+    }
+    async function find({year,region,field,terms,sort,inScope,limit}) {
+      const sortKey=sort==="cited"?"cited":sort==="oldest"?"oldest":"newest";
+      const orderedYears=year?[String(year)]:(sortKey==="newest"?years.slice().reverse():years.slice()).map(String);
+      const hasTerms=terms.length>0;
+      const allScope=!region&&schoolList.every(inScope);
+      const unfiltered=!field&&allScope&&!hasTerms;
       const match=t=>terms.some(q=>t.includes(q));
-      const matches=new Set(Object.keys(texts).filter(k=>match(texts[k])));
+      const matches=hasTerms?new Set(Object.keys(texts).filter(k=>match(texts[k]))):null;
       const rows=[];
-      for(const slice of slices){
-        for(const r of slice){
+      const appendSlice=(y,slice)=>{
+        const ordered=getSorted(y,slice,sortKey);
+        if(unfiltered){
+          for(let i=0;i<ordered.length;i++)rows.push(ordered[i]);
+          return;
+        }
+        for(const r of ordered){
           if(field&&r.field!==field)continue;
-          if(!r.keys.some(k=>inScope(schools[k])&&(!region||schools[k].province===region)))continue;
-          if(terms.length&&!match(r.text)&&!r.keys.some(k=>matches.has(k)))continue;
+          if(!allScope&&!r.keys.some(k=>inScope(schools[k])&&(!region||schools[k].province===region)))continue;
+          if(hasTerms&&!r.keys.some(k=>matches.has(k))&&!match(rowText(r)))continue;
           rows.push(r);
         }
+      };
+      if(limit>0&&!year&&sortKey!=="cited"&&!hasTerms){
+        for(let i=0;i<orderedYears.length;i++){
+          const y=orderedYears[i], slice=await getYear(y);
+          if(unfiltered&&i===0){
+            const ordered=getSorted(y,slice,sortKey);
+            if(ordered.length>=limit)return ordered;
+            for(let j=0;j<ordered.length;j++)rows.push(ordered[j]);
+            continue;
+          }
+          appendSlice(y,slice);
+          if(rows.length>=limit)break;
+        }
+        return rows;
       }
-      const newest=(a,b)=>b.date.localeCompare(a.date)||b.c-a.c;
-      if(sort==="cited")rows.sort((a,b)=>b.c-a.c||newest(a,b));
-      else if(sort==="oldest")rows.sort((a,b)=>a.date.localeCompare(b.date)||b.c-a.c);
-      else rows.sort(newest);
+      const slices=await Promise.all(orderedYears.map(getYear));
+      for(let i=0;i<orderedYears.length;i++)appendSlice(orderedYears[i],slices[i]);
+      if(sortKey==="cited"&&orderedYears.length>1)rows.sort(cmpCited);
       return rows;
     }
     function format(rows,region,inScope) {

@@ -19,8 +19,10 @@
   let page = Math.max(1, parseInt(params.get("page"), 10) || 1);
   let focus = schools[params.get("focus")]?.xy ? params.get("focus") : "ucalgary";
   let scholars, downloading, last = [], version = 0, wait = 0;
+  let worksKey = "", worksTotal = 0, worksComplete = false;
   let year = get("year", data.years.map(String));
   let paperSort=get("order",["newest","oldest","cited"],"newest");
+  const currentWorksKey=()=>JSON.stringify([year,region,subject,scope,query,paperSort]);
   const generic = L("全部学科","All subjects");
   const fieldMenu = [["",generic],...fids.map(f=>[f,fields[f]])];
   const typeMenu = [
@@ -214,6 +216,21 @@
         <span class="metric" data-unit="${L("文献","works")}">${num(p.n)}</span></article>`;
     }).join("")}</div>`;
   }
+  function renderPage(terms) {
+    const total=mode==="works"?worksTotal:last.length;
+    page=Math.max(1,Math.min(page,Math.ceil(total/pageSize)));
+    const rows=last.slice((page-1)*pageSize,page*pageSize);
+    $("#count").textContent=mode==="schools" ?
+      L(`${num(last.length)} 条院校资料 · ${num(last.filter(s=>s.core).length)} 项含文献`,`${num(last.length)} entries · ${num(last.filter(s=>s.core).length)} with works`) :
+      mode==="works"?L(`${num(total)} 篇文献`,`${num(total)} works`):
+      L(`${num(last.length)} 份校内档案`,`${num(last.length)} institutional profiles`);
+    $("#list").innerHTML=total?(mode==="schools"?fmtSchools(rows):mode==="works"?corpus.format(rows,region,inScope):fmtPeople(rows,terms))+pager(total,page,pageSize):
+      `<div class="empty"><b>${L("没有符合条件的结果","No matching entries")}</b><p>${L("可放宽省区或学科限制，也可以试试原文校名和英文研究方向。","Try a different region, subject or spelling.")}</p>
+      <button class="soft" data-alternate>${mode==="schools"?L("改查研究人员","Search researchers"):L("改查院校","Search institutions")}</button> <button class="soft" data-clear>${L("清除筛选","Clear filters")}</button></div>`;
+    $("#export").disabled=!total;
+    updateQuery({q:query,mode:mode==="schools"?"":mode,year:mode==="works"?year:"",order:mode==="works"&&paperSort!=="newest"?paperSort:"",province:region,field:subject,sort:sort==="papers"?"":sort,
+      page:page===1?"":page,scope:scope!=="all"?scope:"",evidence:mode==="people"?proof:""});
+  }
   async function render() {
     const seq=++version;
     filters();
@@ -229,38 +246,42 @@
     const geoOk = s => !region || s.province===region;
     const matchText = text => !q || terms.some(t=>text.includes(t));
     if (mode==="schools") {
+      worksKey=""; worksTotal=0; worksComplete=false;
       last=values.filter(s=>geoOk(s) && (!subject || s.fields[subject].some(Boolean)) &&
         inScope(s) &&
         matchText(texts[s.slug]));
     } else if(mode==="works"){
-      $("#export").disabled=true;
-      $("#count").textContent=L("正在检索文献…","Searching works…");
-      $("#list").innerHTML='<div class="wait" role="status">'+L("正在读取文献索引…","Loading publication index…")+'</div>';
-      try {
-        const result=await corpus.find({year,region,field:subject,terms,sort:paperSort,inScope});
-        if(seq!==version)return;
-        last=result;
-      } catch(e) {
-        if(seq===version) CA.fail(e,$("#list"));
-        return;
+      const key=currentWorksKey();
+      const knownTotal=!year&&!region&&scope==="all"&&!terms.length
+        ?(subject?totals.fields?.[subject]:totals.papers):null;
+      const progressive=knownTotal!=null&&paperSort!=="cited";
+      if(progressive) page=Math.max(1,Math.min(page,Math.ceil(knownTotal/pageSize)));
+      const need=page*pageSize;
+      if(key!==worksKey||(!worksComplete&&last.length<need)){
+        $("#export").disabled=true;
+        $("#count").textContent=L("正在检索文献…","Searching works…");
+        $("#list").innerHTML='<div class="wait" role="status">'+L("正在读取文献索引…","Loading publication index…")+'</div>';
+        try {
+          const result=await corpus.find(progressive
+            ?{year,region,field:subject,terms,sort:paperSort,inScope,limit:need}
+            :{year,region,field:subject,terms,sort:paperSort,inScope});
+          if(seq!==version)return;
+          last=result;
+          worksKey=key;
+          worksTotal=progressive?knownTotal:result.length;
+          worksComplete=!progressive||result.length>=knownTotal;
+        } catch(e) {
+          if(seq===version){ worksKey=""; worksTotal=0; worksComplete=false; CA.fail(e,$("#list")); }
+          return;
+        }
       }
     } else {
+      worksKey=""; worksTotal=0; worksComplete=false;
       last=scholars.filter(p=>geoOk(p.school) && inScope(p.school) && (!subject||p.fs.includes(subject)) &&
         (!proof||(proof==="quantum"?p.quantum:p.ev.includes(proof))) && (matchText(p.text)||matchText(texts[p.school.slug])));
     }
     if(mode!=="works")last.sort(sortRows);
-    page=Math.max(1,Math.min(page,Math.ceil(last.length/pageSize)));
-    const rows=last.slice((page-1)*pageSize,page*pageSize);
-    $("#count").textContent=mode==="schools" ?
-      L(`${num(last.length)} 条院校资料 · ${num(last.filter(s=>s.core).length)} 项含文献`,`${num(last.length)} entries · ${num(last.filter(s=>s.core).length)} with works`) :
-      mode==="works"?L(`${num(last.length)} 篇文献`,`${num(last.length)} works`):
-      L(`${num(last.length)} 份校内档案`,`${num(last.length)} institutional profiles`);
-    $("#list").innerHTML=last.length?(mode==="schools"?fmtSchools(rows):mode==="works"?corpus.format(rows,region,inScope):fmtPeople(rows,terms))+pager(last.length,page,pageSize):
-      `<div class="empty"><b>${L("没有符合条件的结果","No matching entries")}</b><p>${L("可放宽省区或学科限制，也可以试试原文校名和英文研究方向。","Try a different region, subject or spelling.")}</p>
-      <button class="soft" data-alternate>${mode==="schools"?L("改查研究人员","Search researchers"):L("改查院校","Search institutions")}</button> <button class="soft" data-clear>${L("清除筛选","Clear filters")}</button></div>`;
-    $("#export").disabled=!last.length;
-    updateQuery({q:query,mode:mode==="schools"?"":mode,year:mode==="works"?year:"",order:mode==="works"&&paperSort!=="newest"?paperSort:"",province:region,field:subject,sort:sort==="papers"?"":sort,
-      page:page===1?"":page,scope:scope!=="all"?scope:"",evidence:mode==="people"?proof:""});
+    renderPage(terms);
   }
   function change() {clearTimeout(wait);page=1; render();}
   function setSubject(f){subject=f; map.render(focus,subject);change();}
@@ -293,14 +314,36 @@
   $("#list").onclick=e=>{
     const b=e.target.closest("button");if(!b)return;
     if(b.dataset.locate)choose(b.dataset.locate,true);
-    if(b.dataset.page){page=Number(b.dataset.page);render();$("#directory").scrollIntoView({block:"start",behavior:motion});}
+    if(b.dataset.page){
+      page=Number(b.dataset.page);
+      if(mode==="works"&&currentWorksKey()===worksKey&&(worksComplete||last.length>=page*pageSize)){
+        renderPage([]);
+      } else {
+        render();
+      }
+      $("#directory").scrollIntoView({block:"start",behavior:motion});
+    }
     if(b.hasAttribute("data-alternate")){mode=mode==="schools"?"people":"schools";sort="papers";change();}
     if(b.hasAttribute("data-clear"))reset();
   };
-  $("#export").onclick=()=>{
+  $("#export").onclick=async()=>{
     if(mode==="schools")CA.csv("canada-institutions",["name","zh","region","city","group","profiles","core","extended","grants","homepage","atlas"],
       last.map(s=>[s.name,s.zh,s.province,s.city,s.group,s.people,s.core,s.extra,s.grants,s.home,new URL(url(s.slug),location).href]));
-    else if(mode==="works")corpus.download(last);
+    else if(mode==="works"){
+      if(worksComplete&&currentWorksKey()===worksKey){corpus.download(last);return;}
+      const seq=version, key=currentWorksKey();
+      const q=norm(query), terms=q?[q,...(translations[query.trim()]||[])]:[];
+      $("#export").disabled=true;
+      try {
+        const allRows=await corpus.find({year,region,field:subject,terms,sort:paperSort,inScope});
+        if(seq!==version||mode!=="works"||currentWorksKey()!==key)return;
+        last=allRows; worksKey=key; worksTotal=allRows.length; worksComplete=true;
+        $("#export").disabled=!last.length;
+        corpus.download(last);
+      } catch(e) {
+        if(seq===version) CA.fail(e,$("#list"));
+      }
+    }
     else CA.csv("canada-profiles",["name","institution","fields","evidence","works","topics","projects","profile"],
       last.map(p=>[p.name,p.school.name,p.fs.join("|"),p.ev,p.n,p.tags.join("|"),p.gr.join("|"),new URL(url(p.school.slug,{person:p.id}),location).href]));
   };
