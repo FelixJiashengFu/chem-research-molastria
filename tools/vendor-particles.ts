@@ -74,13 +74,26 @@ if (!html.includes('name="robots"')) {
     `<head>\n    <meta name="robots" content="noindex">\n    <!-- Particle HIVE (https://github.com/0ffz/particle-hive, MIT License, commit ${commit || "unknown"}), vendored by tools/vendor-particles.ts -->`,
   );
 }
-// WCAG 2.2 SC 1.1.1 (Non-text Content): expose accessible role and label on the WebGPU simulation canvas.
+// WCAG 2.2 SC 1.1.1 (Non-text Content) & SC 2.4.11 (Focus Not Obscured):
+// expose accessible role/label and keep #glCanvas inert & unfocusable while #status-overlay is visible.
 html = html.replace(
   /<canvas\s+id="glCanvas"(?![^>]*\brole=)([^>]*)>/i,
   '<canvas id="glCanvas" role="img" aria-label="Particle HIVE WebGPU particle force-field simulation canvas"$1>',
 );
+html = html.replace(
+  /<canvas\s+id="glCanvas"([^>]*)>/i,
+  (_match, attrs: string) => {
+    let next = attrs.replace(/\btabindex="[^"]*"/i, 'tabindex="-1"');
+    if (!/\btabindex=/i.test(next)) next += ' tabindex="-1"';
+    if (!/\binert\b/i.test(next)) next += " inert";
+    return `<canvas id="glCanvas"${next}>`;
+  },
+);
 if (!/<canvas\s+[^>]*id="glCanvas"[^>]*role="img"[^>]*aria-label="[^"]+"/i.test(html)) {
   throw new Error(`${indexPath}: missing required role="img" and aria-label on #glCanvas`);
+}
+if (!/<canvas\s+[^>]*id="glCanvas"[^>]*\btabindex="-1"[^>]*\binert\b/i.test(html)) {
+  throw new Error(`${indexPath}: missing required tabindex="-1" and inert on #glCanvas`);
 }
 // WCAG 2.2 SC 2.4.1 (Bypass Blocks): install bilingual skip link targeting <main id="main" tabindex="-1">.
 if (!html.includes("shared-widgets.js")) {

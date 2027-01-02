@@ -154,10 +154,131 @@ test('vendored Particle HIVE build has required runtime assets, MIT license, and
   const appHtml = read('public/particles/app/index.html');
   assert.match(appHtml, /<meta name="robots" content="noindex">/);
   assert.match(appHtml, /navigator\.gpu/);
+  assert.match(
+    appHtml,
+    /<canvas\s+[^>]*id="glCanvas"[^>]*role="img"[^>]*aria-label="[^"]+"[^>]*\btabindex="-1"[^>]*\binert\b/i,
+    '#glCanvas must start with role="img", aria-label, tabindex="-1", and inert while #status-overlay is visible',
+  );
+  assert.doesNotMatch(
+    appHtml,
+    /<canvas\s+[^>]*id="glCanvas"[^>]*\btabindex="0"/i,
+    '#glCanvas must not have static tabindex="0" in initial markup',
+  );
+  assert.match(appHtml, /function setCanvasFocusable\(focusable\)/, 'boot script should define setCanvasFocusable helper');
+  assert.match(appHtml, /function showError[\s\S]*?setCanvasFocusable\(false\)/, 'showError should keep #glCanvas inert and unfocusable');
+  assert.match(appHtml, /overlay\.classList\.add\("hidden"\);[\s\S]*?setCanvasFocusable\(true\)/, 'script.onload should restore #glCanvas focusability when hiding #status-overlay');
   assert.match(appHtml, /window\.requestAnimationFrame\s*=\s*function/, 'app/index.html should gate requestAnimationFrame before loading particles-demo.js');
   assert.match(appHtml, /molastria:particles-motion/, 'app/index.html should handle same-origin pause/resume postMessage commands');
   assert.ok(appHtml.indexOf('window.requestAnimationFrame = function') < appHtml.indexOf('particles-demo.js'), 'rAF gate must be installed before loading particles-demo.js');
   assert.match(read('public/particles/app/LICENSE'), /MIT License[\s\S]*Danielle Voznyy/);
+});
+
+test('Particle HIVE boot script keeps #glCanvas inert on error and restores focusability after WebGPU boot', async () => {
+  const html = read('public/particles/app/index.html');
+  const startMarker = '<script>';
+  const endMarker = '</script>';
+  const startIdx = html.lastIndexOf(startMarker);
+  const endIdx = html.lastIndexOf(endMarker);
+  const scriptSrc = html.slice(startIdx + startMarker.length, endIdx);
+
+  function runBoot({ hasWebGPU }) {
+    const rafQueue = [];
+    const attrs = new Set(['inert']);
+    let blurCalls = 0;
+    const canvas = {
+      tabIndex: -1,
+      inert: true,
+      toggleAttribute(name, force) {
+        if (force) attrs.add(name);
+        else attrs.delete(name);
+      },
+      blur() {
+        blurCalls += 1;
+        sandbox.document.activeElement = null;
+      },
+    };
+    const overlayClasses = new Set();
+    const overlay = {
+      classList: {
+        add: (c) => overlayClasses.add(c),
+        remove: (c) => overlayClasses.delete(c),
+      },
+      remove() {},
+    };
+    const title = { textContent: '' };
+    const msg = { textContent: '' };
+    const actions = { hidden: true };
+    const byId = {
+      glCanvas: canvas,
+      'status-overlay': overlay,
+      'status-title': title,
+      'status-msg': msg,
+      'status-actions': actions,
+    };
+    let appendedScript = null;
+    const sandbox = {
+      window: null,
+      document: {
+        documentElement: { dataset: {} },
+        activeElement: canvas,
+        getElementById: (id) => byId[id] || null,
+        createElement: () => ({}),
+        body: {
+          appendChild: (el) => { appendedScript = el; },
+        },
+      },
+      localStorage: { getItem: () => null },
+      navigator: hasWebGPU ? { gpu: { requestAdapter: async () => ({}) } } : {},
+      location: { origin: 'http://127.0.0.1:8830' },
+      matchMedia: () => ({ matches: false }),
+      requestAnimationFrame: (cb) => {
+        rafQueue.push(cb);
+        return rafQueue.length;
+      },
+      cancelAnimationFrame: () => {},
+      addEventListener: () => {},
+      parent: { postMessage: () => {} },
+      setTimeout: () => 0,
+    };
+    sandbox.window = sandbox;
+    vm.runInNewContext(scriptSrc, sandbox);
+    return {
+      canvas,
+      attrs,
+      overlayClasses,
+      actions,
+      getBlurCalls: () => blurCalls,
+      getAppendedScript: () => appendedScript,
+      flushRaf: () => {
+        const next = rafQueue.shift();
+        if (next) next(16);
+      },
+    };
+  }
+
+  // Error path (no WebGPU): canvas stays tabindex=-1 & inert, and active focus is blurred.
+  const errRun = runBoot({ hasWebGPU: false });
+  assert.equal(errRun.canvas.tabIndex, -1);
+  assert.equal(errRun.canvas.inert, true);
+  assert.equal(errRun.attrs.has('inert'), true);
+  assert.equal(errRun.getBlurCalls(), 1, 'showError should blur #glCanvas if it had focus');
+  assert.equal(errRun.actions.hidden, false);
+
+  // Success path (WebGPU available): stays inert until script.onload + 2 rAFs hide overlay, then restores tabindex=0.
+  const okRun = runBoot({ hasWebGPU: true });
+  await new Promise((r) => setImmediate(r));
+  const scriptEl = okRun.getAppendedScript();
+  assert.ok(scriptEl && typeof scriptEl.onload === 'function', 'boot script should append particles-demo.js');
+  assert.equal(okRun.canvas.tabIndex, -1, '#glCanvas must stay unfocusable before onload completes');
+  assert.equal(okRun.canvas.inert, true, '#glCanvas must stay inert before onload completes');
+
+  scriptEl.onload();
+  okRun.flushRaf();
+  okRun.flushRaf();
+  assert.equal(okRun.overlayClasses.has('hidden'), true);
+  assert.equal(okRun.canvas.tabIndex, 0, '#glCanvas must regain tabindex=0 once #status-overlay hides');
+  assert.equal(okRun.canvas.inert, false, '#glCanvas must clear inert once #status-overlay hides');
+  assert.equal(okRun.attrs.has('inert'), false);
 });
 
 test('MolAstria navigation, updates feed, build-seo, CLAUDE.md, DECISIONS.md, and CI include /particles/', () => {

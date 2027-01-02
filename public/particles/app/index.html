@@ -83,8 +83,8 @@
 </head>
 <body>
     <main id="main" tabindex="-1" style="width:100%;height:100%">
-    <!-- tabindex is required to make canvas focusable, needed to get per-canvas key events -->
-    <canvas id="glCanvas" role="img" aria-label="Particle HIVE WebGPU particle force-field simulation canvas" tabindex="0">
+    <!-- tabindex is toggled to 0 once #status-overlay hides, needed to get per-canvas key events -->
+    <canvas id="glCanvas" role="img" aria-label="Particle HIVE WebGPU particle force-field simulation canvas" tabindex="-1" inert>
         Your browser doesn't appear to support the
         <code>&lt;canvas&gt;</code> element.
     </canvas>
@@ -199,12 +199,26 @@
                 setPaused: setPaused
             };
 
+            const canvas = document.getElementById("glCanvas");
             const overlay = document.getElementById("status-overlay");
             const title = document.getElementById("status-title");
             const msg = document.getElementById("status-msg");
             const actions = document.getElementById("status-actions");
 
+            function setCanvasFocusable(focusable) {
+                if (!canvas) return;
+                canvas.tabIndex = focusable ? 0 : -1;
+                canvas.inert = !focusable;
+                if (typeof canvas.toggleAttribute === "function") {
+                    canvas.toggleAttribute("inert", !focusable);
+                }
+                if (!focusable && document.activeElement === canvas && typeof canvas.blur === "function") {
+                    canvas.blur();
+                }
+            }
+
             function showError(heading, detail) {
+                setCanvasFocusable(false);
                 overlay.classList.remove("hidden");
                 title.textContent = heading;
                 msg.textContent = detail;
@@ -257,6 +271,7 @@
                         booted = true;
                         ready = true;
                         overlay.classList.add("hidden");
+                        setCanvasFocusable(true);
                         setTimeout(function () { overlay.remove(); }, 300);
                         postState();
                     });
