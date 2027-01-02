@@ -1300,3 +1300,76 @@ test('Research Atlas canada/canada.css and schools/index.html bind interactive c
     );
   }
 });
+
+test('news SVG dimmed labels use --muted (>= 4.5:1 on --paper) without opacity or fill-opacity on text', () => {
+  const { light, dark, mediaDark } = extractThemeTokens();
+
+  for (const token of ['--muted', '--paper']) {
+    assert.equal(
+      mediaDark[token],
+      dark[token],
+      `prefers-color-scheme:dark ${token} should match :root[data-theme=dark]`
+    );
+  }
+
+  for (const [themeName, tokens] of [['light', light], ['dark', dark], ['mediaDark', mediaDark]]) {
+    const ratio = contrastRatio(tokens['--muted'], tokens['--paper']);
+    assert.ok(
+      ratio >= 4.5,
+      `${themeName} --muted (${tokens['--muted']}) on --paper (${tokens['--paper']}) is ${ratio.toFixed(2)}:1, expected >= 4.50:1`
+    );
+  }
+
+  const newsCss = readPub('news/news.css');
+  const lblDimBodies = findRuleBodies(newsCss, '.sp-plot .sp-lbl.is-dim');
+  assert.ok(lblDimBodies.length > 0, 'Expected .sp-plot .sp-lbl.is-dim rule in public/news/news.css');
+  assert.match(lblDimBodies.join(';'), /fill\s*:\s*var\(--muted\)/);
+  assert.match(lblDimBodies.join(';'), /font-weight\s*:\s*400/);
+
+  const rowlDimBodies = findRuleBodies(newsCss, '.sp-plot .sp-rowl.is-dim');
+  assert.ok(rowlDimBodies.length > 0, 'Expected .sp-plot .sp-rowl.is-dim rule in public/news/news.css');
+  assert.match(rowlDimBodies.join(';'), /fill\s*:\s*var\(--muted\)/);
+  assert.match(rowlDimBodies.join(';'), /font-weight\s*:\s*400/);
+  assert.match(rowlDimBodies.join(';'), /font-style\s*:\s*italic/);
+
+  const stDimBodies = findRuleBodies(newsCss, '.nw-st.is-dim .nw-st-l,.nw-st.is-dim .nw-st-v');
+  assert.ok(stDimBodies.length > 0, 'Expected .nw-st.is-dim .nw-st-l,.nw-st.is-dim .nw-st-v rule in public/news/news.css');
+  assert.match(stDimBodies.join(';'), /fill\s*:\s*var\(--muted\)/);
+  assert.match(stDimBodies.join(';'), /font-weight\s*:\s*400/);
+
+  const hotIdx = newsCss.indexOf('.nw-st.is-hot .nw-st-l');
+  const dimIdx = newsCss.indexOf('.nw-st.is-dim .nw-st-l');
+  assert.ok(hotIdx >= 0 && dimIdx > hotIdx, '.nw-st.is-dim text rule must appear after .nw-st.is-hot to override it');
+
+  const newsJs = readPub('news/news.js');
+  const cadstableStart = newsJs.indexOf('VIEWS.cadstable = () => {');
+  const cadsbootStart = newsJs.indexOf('VIEWS.cadsboot = () => {');
+  assert.ok(cadstableStart >= 0 && cadsbootStart > cadstableStart, 'Expected VIEWS.cadstable block in public/news/news.js');
+  const cadstableSrc = newsJs.slice(cadstableStart, cadsbootStart);
+
+  assert.ok(
+    !/<g\s+opacity=[^>]*>(?:(?!<\/g>)[\s\S])*<text\b/.test(cadstableSrc),
+    'VIEWS.cadstable must not wrap <text> labels in an opacity <g> group'
+  );
+  assert.ok(
+    !/<text\b[^>]*(?:fill-)?opacity\s*=/.test(cadstableSrc),
+    'VIEWS.cadstable must not apply opacity or fill-opacity directly to <text> labels'
+  );
+  assert.match(cadstableSrc, /class="sp-lbl\$\{[^}]*is-dim/);
+  assert.match(cadstableSrc, /class="sp-rowl\$\{dim\}"/);
+
+  const femoscaleStart = newsJs.indexOf('VIEWS.femoscale = () => {');
+  const femoscaleEnd = newsJs.indexOf('\n  VIEWS.', femoscaleStart + 1);
+  assert.ok(femoscaleStart >= 0, 'Expected VIEWS.femoscale block in public/news/news.js');
+  const femoscaleSrc = newsJs.slice(femoscaleStart, femoscaleEnd > femoscaleStart ? femoscaleEnd : undefined);
+
+  assert.ok(
+    !/fill-opacity\s*=/.test(femoscaleSrc),
+    'VIEWS.femoscale must not apply fill-opacity to <text> labels'
+  );
+  assert.ok(
+    !/<g\s+opacity=[^>]*>(?:(?!<\/g>)[\s\S])*<text\b/.test(femoscaleSrc),
+    'VIEWS.femoscale must not wrap <text> labels in an opacity <g> group'
+  );
+  assert.match(femoscaleSrc, /class="nw-st sp-c\$\{c\}[^"]*is-dim/);
+});
