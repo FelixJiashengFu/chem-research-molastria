@@ -27,7 +27,7 @@
 
   const CJK = /[⺀-鿿\uf900-\ufaff]/;
   const norm = (s) => String(s == null ? '' : s).toLowerCase()
-    .replace(/[‐-―−]/g, '-').replace(/[’‘]/g, "'").replace(/ö/g, 'o').replace(/ø/g, 'o').replace(/ü/g, 'u').replace(/ä/g, 'a').replace(/é|è|ê/g, 'e')
+    .replace(/[‐-―−]/g, '-').replace(/[’‘]/g, "'").replace(/ö/g, 'o').replace(/ø/g, 'o').replace(/ü/g, 'u').replace(/ä|á|à|â/g, 'a').replace(/é|è|ê/g, 'e')
     .replace(/[₀-₉]/g, (c) => String(c.charCodeAt(0) - 0x2080)).replace(/[²³¹]/g, (c) => ({ '²': '2', '³': '3', '¹': '1' }[c]))
     // 英式和美式拼法算同一个词（tunnelling / tunneling、optimise / optimize、centre / center）；两边都这样改，所以不必改得合乎语法
     .replace(/([a-z])lling\b/g, '$1ling').replace(/isation/g, 'ization').replace(/([a-z]{3})is(e|es|ed|ing|er|able|ability)\b/g, '$1iz$2').replace(/(col|behavi|vap|fav)our/g, '$1or').replace(/centre/g, 'center')
