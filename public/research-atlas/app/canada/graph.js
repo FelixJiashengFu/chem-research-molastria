@@ -33,6 +33,8 @@
   const pairCode=(a,b)=>[a,b].sort().join("|");
   const ink={ person:"var(--fir)",byline:"var(--fir-lit)",topic:"var(--axis)",paper:"var(--corp)",grant:"var(--a-mat)",org:"var(--corp)",school:"var(--fir)" };
   const fieldInk={26:"var(--math)",31:"var(--phys)",16:"var(--chem)"};
+  const hasSignedProfiles=detail=>Object.values(detail.people||{}).some(p=>p.n>0);
+  const needsWorks=(model,view)=>["papers","26","31","16"].includes(view)||(["main","topics"].includes(view)&&!hasSignedProfiles(model.detail));
   function network(model, view) {
     const { school, detail, schools, works, localName } = model;
     const { people, topics, coauthor }=detail;
@@ -87,64 +89,89 @@
     } else {
       const field=fids.includes(view)?view:"";
       if(field)caption=L("依据论文主分类划分。主题线反映署名论文，学科之间可能交叉。","Uses primary fields on publications. A person may publish in several fields.");
-      let subset=field?works.filter(w=>topics[w[7]]?.[3]===field):works;
-      const score=w=>w[4];
-      if(view==="papers"){
-        const named=subset.filter(w=>w[9].some(id=>people[id]));
-        subset=(named.length?named:subset).slice().sort((a,b)=>score(b)-score(a)||b[3].localeCompare(a[3])).slice(0,55);
-      }
-      const names=new Map(), fallback=new Map(), related=new Map(), cluster=new Map(), topicCounts=new Map();
-      for(const w of subset){
-        for(const id of w[9]){
-          if(id.startsWith("#"))continue;
-          bump(fallback,id);
-          if(people[id])bump(names,id);
+      if(!field && view!=="papers" && !Array.isArray(works) && hasSignedProfiles(detail)){
+        const names=new Map();
+        for(const [id,p]of Object.entries(people))if(p.n>0)names.set(id,p.n);
+        const topicCounts=new Map(detail.top||[]);
+        const ranking=rank(names);
+        const cap=view==="topics"?160:420;
+        limited=ranking.length>cap;
+        for(const [id,n]of ranking.slice(0,cap))person(id,n,"");
+        const chosen=new Set(nodes.keys());
+        if(view!=="topics"){
+          for(const [a,b,n]of coauthor){
+            if(n>0&&chosen.has(a)&&chosen.has(b))connect(a,b,n,"coauthor");
+          }
         }
-        if(w[7])bump(topicCounts,w[7]);
-      }
-      const useFallback=names.size===0;
-      if(useFallback)caption=L("显示作品署名与主题。作者身份和职称未经院系名录确认。","Bylines and topics. These names do not establish faculty appointments.");
-      const ranking=rank(useFallback?fallback:names);
-      const cap=view==="topics"?160:420;
-      limited=ranking.length>cap;
-      for(const [id,n]of ranking.slice(0,cap))person(id,n,field);
-      const chosen=new Set(nodes.keys());
-      for(const w of subset){
-        const local=w[9].filter(id=>chosen.has(id));
-        if(view==="papers"){
-          const pid=workNode(w);
-          for(const id of local)connect(id,pid,1,"paper");
-          if(!local.length&&w[7])connect(pid,topicNode(w[7],topicCounts.get(w[7])),1,"topic");
-          continue;
-        }
-        for(const id of local){
-          if(!w[7])continue;
-          if(!related.has(id))related.set(id,new Map());
-          bump(related.get(id),w[7]);
-        }
-        if(w[8]<100 && view!=="topics"){
-          for(let i=0;i<local.length;i++)for(let j=0;j<i;j++)bump(cluster,pairCode(local[i],local[j]));
-        }
-      }
-      if(view!=="papers"){
-        for(const [key,n]of cluster){const [a,b]=key.split("|");connect(a,b,n,"coauthor");}
-        for(const [id,weights]of related){
-          const list=rank(weights);
+        for(const id of chosen){
+          const list=(people[id].topics||[]).slice().sort((a,b)=>b[1]-a[1]||a[0].localeCompare(b[0]));
           const capTopics=view==="topics"?4:(names.size>180?1:2);
-          for(const [tid,n]of list.slice(0,capTopics))connect(id,topicNode(tid,topicCounts.get(tid)),n,"topic");
+          for(const [tid,n]of list.slice(0,capTopics))connect(id,topicNode(tid,topicCounts.get(tid)||n),n,"topic");
           if(view!=="topics" && names.size>180)for(const [tid,n]of list.slice(1,3)){
-            if(topicCounts.get(tid)>=15 && n>1)connect(id,topicNode(tid,topicCounts.get(tid)),n,"topic");
+            if((topicCounts.get(tid)||0)>=15 && n>1)connect(id,topicNode(tid,topicCounts.get(tid)),n,"topic");
           }
         }
-        if(!nodes.size){
-          for(const w of subset.slice(0,55)){
-            const id=workNode(w);
-            if(w[7])connect(id,topicNode(w[7],topicCounts.get(w[7])),1,"topic");
+      } else {
+        const listWorks=works||[];
+        let subset=field?listWorks.filter(w=>topics[w[7]]?.[3]===field):listWorks;
+        const score=w=>w[4];
+        if(view==="papers"){
+          const named=subset.filter(w=>w[9].some(id=>people[id]));
+          subset=(named.length?named:subset).slice().sort((a,b)=>score(b)-score(a)||b[3].localeCompare(a[3])).slice(0,55);
+        }
+        const names=new Map(), fallback=new Map(), related=new Map(), cluster=new Map(), topicCounts=new Map();
+        for(const w of subset){
+          for(const id of w[9]){
+            if(id.startsWith("#"))continue;
+            bump(fallback,id);
+            if(people[id])bump(names,id);
+          }
+          if(w[7])bump(topicCounts,w[7]);
+        }
+        const useFallback=names.size===0;
+        if(useFallback)caption=L("显示作品署名与主题。作者身份和职称未经院系名录确认。","Bylines and topics. These names do not establish faculty appointments.");
+        const ranking=rank(useFallback?fallback:names);
+        const cap=view==="topics"?160:420;
+        limited=ranking.length>cap;
+        for(const [id,n]of ranking.slice(0,cap))person(id,n,field);
+        const chosen=new Set(nodes.keys());
+        for(const w of subset){
+          const local=w[9].filter(id=>chosen.has(id));
+          if(view==="papers"){
+            const pid=workNode(w);
+            for(const id of local)connect(id,pid,1,"paper");
+            if(!local.length&&w[7])connect(pid,topicNode(w[7],topicCounts.get(w[7])),1,"topic");
+            continue;
+          }
+          for(const id of local){
+            if(!w[7])continue;
+            if(!related.has(id))related.set(id,new Map());
+            bump(related.get(id),w[7]);
+          }
+          if(w[8]<100 && view!=="topics"){
+            for(let i=0;i<local.length;i++)for(let j=0;j<i;j++)bump(cluster,pairCode(local[i],local[j]));
           }
         }
-        if(view==="topics" && related.size<2){
-          for(const w of subset.slice(0,25)){
-            if(w[7])connect(workNode(w),topicNode(w[7],topicCounts.get(w[7])),1,"topic");
+        if(view!=="papers"){
+          for(const [key,n]of cluster){const [a,b]=key.split("|");connect(a,b,n,"coauthor");}
+          for(const [id,weights]of related){
+            const list=rank(weights);
+            const capTopics=view==="topics"?4:(names.size>180?1:2);
+            for(const [tid,n]of list.slice(0,capTopics))connect(id,topicNode(tid,topicCounts.get(tid)),n,"topic");
+            if(view!=="topics" && names.size>180)for(const [tid,n]of list.slice(1,3)){
+              if(topicCounts.get(tid)>=15 && n>1)connect(id,topicNode(tid,topicCounts.get(tid)),n,"topic");
+            }
+          }
+          if(!nodes.size){
+            for(const w of subset.slice(0,55)){
+              const id=workNode(w);
+              if(w[7])connect(id,topicNode(w[7],topicCounts.get(w[7])),1,"topic");
+            }
+          }
+          if(view==="topics" && related.size<2){
+            for(const w of subset.slice(0,25)){
+              if(w[7])connect(workNode(w),topicNode(w[7],topicCounts.get(w[7])),1,"topic");
+            }
           }
         }
       }
@@ -159,7 +186,7 @@
     if(limited)caption+=" "+L("为便于阅读，图中只显示高频节点，明细保留全部记录。","High-frequency nodes are shown in the graph. Full records are in the lists.");
     return {verts,lines,caption};
   }
-  function graph(model, onPick) {
+  function graph(model, onPick, onReady) {
     const svg=d3.select("#net"), viewBox=$("#graph-board");
     const WIDTH=780, HEIGHT=494;
     const layer=svg.append("g");
@@ -168,7 +195,7 @@
     const labelLayer=svg.append("g").attr("class","graph-labels").attr("pointer-events","none");
     const tooltip=$("#network-tip");
     let cur, graphNodes, graphLinks, chosen="", hover="", trans=d3.zoomIdentity;
-    let neighbours=new Map(), layoutKey="",idMap=new Map();
+    let neighbours=new Map(), layoutKey="",idMap=new Map(), paintToken=0;
     const zoom=d3.zoom().scaleExtent([.48,16]).extent([[0,0],[WIDTH,HEIGHT]])
       .filter(e=>e.type!=="wheel"||e.ctrlKey||e.metaKey)
       .on("zoom",e=>{trans=e.transform;layer.attr("transform",trans);annotate();});
@@ -177,6 +204,16 @@
     $("#net-in").onclick=()=>svg.call(zoom.scaleBy,1.5);
     $("#net-out").onclick=()=>svg.call(zoom.scaleBy,2/3);
     $("#net-fit").onclick=()=>move(d3.zoomIdentity);
+    function clearStatus(){viewBox.querySelector(".graph-status")?.remove();}
+    function setStatus(html,role="status"){
+      clearStatus();
+      const box=document.createElement("div");
+      box.className="graph-status";
+      box.setAttribute("role",role);
+      box.style.cssText="position:absolute;inset:0;display:grid;place-items:center;padding:20px;background:color-mix(in srgb,var(--surface) 88%,transparent);z-index:3";
+      box.innerHTML=html;
+      viewBox.appendChild(box);
+    }
     function annotate(){
       if(!cur)return;
       const named=[];
@@ -204,6 +241,7 @@
         .style("font-size",font+"px").text(n=>n.text);
     }
     function focus(id){
+      if(!cur||!graphNodes)return;
       const has=idMap.has(id), linked=neighbours.get(id);
       graphNodes.attr("opacity",n=>!has||n.id===id||linked?.has(n.id)?1:.22)
         .classed("selected",n=>n.id===id);
@@ -211,7 +249,9 @@
       annotate();
     }
     function select(id,pan=false){
-      chosen=id;focus(hover||id);
+      chosen=id;
+      if(!cur)return;
+      focus(hover||id);
       const v=idMap.get(id);
       if(v&&pan){
         const [x,y]=trans.apply([v.x,v.y]);
@@ -219,8 +259,9 @@
           move(d3.zoomIdentity.translate(WIDTH/2,HEIGHT/2).scale(trans.k).translate(-v.x,-v.y));
       }
     }
-    function paint(view){
-      layoutKey=view;
+    function paintNow(view){
+      clearStatus();
+      if($("#net-export"))$("#net-export").disabled=false;
       cur=network(model,view);
       const {verts,lines,caption}=cur;
       idMap=new Map(verts.map(n=>[n.id,n]));neighbours=new Map(verts.map(n=>[n.id,new Set()]));
@@ -300,13 +341,45 @@
         legend.push(`<span class="subject"><i style="--dot:${ink[type]}"></i>${name}</span>`);
       }
       $("#net-legend").innerHTML=legend.join("");
+      if(onReady)onReady(cur.verts);
+    }
+    function paint(view){
+      const token=++paintToken;
+      layoutKey=view;
+      clearStatus();
+      if(needsWorks(model,view)&&!model.worksLoaded&&model.ensureWorks){
+        cur=null;idMap=new Map();neighbours=new Map();
+        linkLayer.selectAll("line").remove();
+        nodeLayer.selectAll("circle").remove();
+        labelLayer.selectAll("text").remove();
+        tooltip.hidden=true;hover="";
+        $("#net-count").textContent=L("正在载入论文…","Loading works…");
+        $("#net-legend").innerHTML="";
+        $("#net-caption").textContent=fids.includes(view)?L("依据论文主分类划分。主题线反映署名论文，学科之间可能交叉。","Uses primary fields on publications. A person may publish in several fields."):(descriptions[view]||"");
+        if($("#net-export"))$("#net-export").disabled=true;
+        setStatus(`<p class="wait" style="padding:12px">${L("正在载入论文与作者署名…","Loading works and bylines…")}</p>`);
+        model.ensureWorks().then(()=>{
+          if(token!==paintToken)return;
+          paintNow(view);
+        },err=>{
+          if(token!==paintToken)return;
+          $("#net-count").textContent=L("载入失败","Load failed");
+          setStatus(`<div class="empty" style="padding:12px"><p>${L("无法载入论文记录。","Could not load works.")} ${esc(err.message)}</p>
+            <button type="button" class="soft" data-retry-graph>${L("重新加载","Retry")}</button></div>`,"alert");
+          const retry=viewBox.querySelector("[data-retry-graph]");
+          if(retry)retry.onclick=()=>paint(view);
+        });
+        return;
+      }
+      paintNow(view);
     }
     function download(){
+      if(!cur)return;
       CA.csv(model.school.slug+"-"+layoutKey,["source_id","source","target_id","target","kind","weight"],
         cur.lines.map(e=>[e.source.id,e.source.title,e.target.id,e.target.title,e.kind,e.n]));
     }
     new ResizeObserver(annotate).observe(viewBox);
     return {paint,select,download,nodes:()=>cur?.verts || []};
   }
-  Object.assign(CA,{graph,network,networkNames,kindNames});
+  Object.assign(CA,{graph,network,needsWorks,networkNames,kindNames});
 })();

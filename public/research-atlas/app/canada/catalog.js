@@ -4,12 +4,15 @@
   const { L, $, all, fids, fields, esc, norm, num, evidence, icon, pills, tiny, segmented, options,
     pager, csv, pubLinks, projectLink, motion, params, updateQuery, label, url, external, OA, doi }=CA;
   function catalog(model,onPick){
-    const {school,schools,detail,works,localName}=model;
+    const {school,schools,detail,localName}=model;
     const {people,topics,orgs}=detail;
     const core=w=>fids.includes(topics[w[7]]?.[3]) ? topics[w[7]][3] : "other";
     const orgEvidence=(w,id)=>Object.hasOwn(w[11],id) && (w[9].length>1 || w[11][id]!==w[9][0]);
+    const getWorks=()=>model.works||[];
+    const buildPapers=list=>list.map(w=>({w,id:w[0],name:w[2],f:core(w),n:w[4]}));
     function forNode(node){
       const {id,type}=node;
+      const works=getWorks();
       if(type==="pair"){
         const [team,a,b,f]=id.split("_");
         return works.filter(w=>w[9].includes(a)&&w[9].includes(b)&&
@@ -26,7 +29,7 @@
     }
     const researchers=Object.entries(people).map(([id,p])=>({id,...p,text:profileTerms(p)}));
     const funding=researchers.flatMap(p=>p.grants.map(g=>({id:g[0],g,p:p.id,name:g[1],text:norm([p.name,...g].join(" "))})));
-    const papers=works.map(w=>({w,id:w[0],name:w[2],f:core(w),n:w[4]}));
+    let papers=model.worksLoaded?buildPapers(getWorks()):null;
     const orgList=detail.institutions.map(([id,n])=>({id,n,name:orgs[id][0],type:orgs[id][1],cc:orgs[id][2]}));
     const schoolList=detail.partners.map(([id,n])=>({id,n,name:label(schools[id]),text:norm([id,schools[id].zh,schools[id].name,schools[id].aliases].join(" "))}));
     const coauthors=detail.coauthor.flatMap(([a,b,n,m])=>
@@ -34,14 +37,14 @@
         id:[team,a,b,""].join("_"),name:people[a].name+" × "+people[b].name,n:count,team,a,b,
       })));
     const tabs=[
-      ["people",L("研究档案","Profiles"),researchers],["works",L("论文","Works"),papers],
+      ["people",L("研究档案","Profiles"),researchers],["works",L("论文","Works"),papers||[]],
       ["funding",L("资助","Grants"),funding],["pairs",L("合著组合","Coauthors"),coauthors],["schools",L("院校","Schools"),schoolList],
       ["companies",L("企业","Companies"),orgList.filter(o=>o.type==="company")],
       ["institutes",L("外部机构","Institutions"),orgList.filter(o=>o.type!=="company")],
-    ].filter(x=>x[2].length>0);
+    ].filter(x=>x[0]==="works"?(papers?papers.length:school.papers||0)>0:x[2].length>0);
     const rows=Object.fromEntries(tabs.map(([id,_,r])=>[id,r]));
     let tab=Object.hasOwn(rows,params.get("tab"))?params.get("tab"):tabs[0][0];
-    let field="", q=params.get("search")||"", selection=null, filterIds=null, page=1, sort="", result=[];
+    let field="", q=params.get("search")||"", selection=null, filterIds=null, page=1, sort="", result=[], worksToken=0;
     const size=18;
     const placeholders={people:L("姓名、研究主题或项目","Name, topic or grant"),works:L("标题、DOI、期刊、本校作者或主题","Title, DOI, journal, local author or topic"),
       funding:L("项目、学者、编号或方向","Title, recipient, ID or area")};
@@ -59,8 +62,11 @@
       <select id="record-sort" aria-label="${L("排序","Sort")}"></select></div>
       <div class="table-meta"><div><b id="match-count" aria-live="polite"></b><button id="clear-records" class="plain" type="button">${L("清除筛选","Reset filters")}</button></div>
         <span id="focus-tag"></span></div><div id="records"></div>`;
+    function tabCount(k,r){
+      return k==="works"?(papers?papers.length:(school.papers||0)):r.length;
+    }
     function controls(){
-      $("#tabs").innerHTML=segmented(tabs.map(([k,nm,r])=>[k,nm+" "+num(r.length)]),tab,"tab");
+      $("#tabs").innerHTML=segmented(tabs.map(([k,nm,r])=>[k,nm+" "+num(tabCount(k,r))]),tab,"tab");
       $("#record-q").placeholder=placeholders[tab]||L("搜索名称","Find by name");
       $("#record-field").hidden=!["people","works","funding"].includes(tab);
       $("#record-field").innerHTML=options(filters(),field);
@@ -118,7 +124,34 @@
         <span class="metric" data-unit="${L("合著文献","shared works")}">${num(r.n)}</span>
         ${peer?`<a href="${url(r.id)}">${L("院校页面","Institution")} →</a>`:external(OA(r.id),"OpenAlex")}</article>`;
     }
+    function syncPapers(){
+      if(!papers&&model.worksLoaded){
+        papers=buildPapers(getWorks());
+        rows.works=papers;
+      }
+    }
     function render(){
+      if(tab==="works"&&!model.worksLoaded&&model.ensureWorks){
+        const token=++worksToken;
+        result=[];
+        $("#match-count").textContent=L("正在载入论文…","Loading works…");
+        $("#export-rows").disabled=true;
+        $("#records").innerHTML=`<p class="wait" role="status">${L("正在载入论文列表…","Loading works…")}</p>`;
+        updateQuery({tab:tab===tabs[0][0]?"":tab,search:q});
+        model.ensureWorks().then(()=>{
+          syncPapers();
+          if(token!==worksToken||tab!=="works")return;
+          if(selection)filterIds=new Set(forNode(selection).map(w=>w[0]));
+          controls();render();
+        },err=>{
+          if(token!==worksToken||tab!=="works")return;
+          $("#match-count").textContent=L("载入失败","Load failed");
+          $("#records").innerHTML=`<div class="empty" role="alert"><p>${L("无法载入论文记录。","Could not load works.")} ${esc(err.message)}</p>
+            <button type="button" class="soft" data-retry-works>${L("重新加载","Retry")}</button></div>`;
+        });
+        return;
+      }
+      if(tab==="works")syncPapers();
       const term=norm(q);
       result=rows[tab].filter(r=>matches(r,term)).sort(cmp);
       page=Math.max(1,Math.min(page,Math.ceil(result.length/size)));
@@ -130,8 +163,9 @@
       updateQuery({tab:tab===tabs[0][0]?"":tab,search:q});
     }
     function change(k,node=null){
+      worksToken++;
       tab=k;field=q=sort="";page=1;selection=node;
-      filterIds=node?new Set(forNode(node).map(w=>w[0])):null;
+      filterIds=node&&model.worksLoaded?new Set(forNode(node).map(w=>w[0])):null;
       $("#record-q").value="";$("#record-proof").value="";
       controls();render();
     }
@@ -144,6 +178,7 @@
     const go=()=>$("#catalog").scrollIntoView({block:"start",behavior:motion});
     $("#records").onclick=e=>{
       const b=e.target.closest("button");if(!b)return;
+      if(b.hasAttribute("data-retry-works")){render();return;}
       if(b.dataset.page){page=Number(b.dataset.page);render();go();return;}
       if(b.dataset.id){
         const type=b.dataset.type,id=b.dataset.id;
