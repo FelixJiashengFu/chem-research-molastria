@@ -145,6 +145,10 @@
     return (paths[every] = d);
   }
   let region = '';
+  const labAria = (l) => {
+    const full = tx(l.name);
+    return full.toLowerCase().startsWith(l.abbr.toLowerCase()) ? full : T(`${l.abbr}，${full}`, `${l.abbr}, ${full}`);
+  };
   function drawMap() {
     if (!G || !M) { $('al-map-box').hidden = true; return; }
     const b = BOX[region], x0 = px(b[0]), bw = (b[1] - b[0]) * KX, y0 = py(b[3]), bh = b[3] - b[2];
@@ -161,17 +165,17 @@
       // 地区的名字也走 place：离想放的地方最近、不压住任何一家的圆点。手机上地图太小，名字会被挤到别的洲去，只画圆点，用上面的按钮放大
       if (!small) M.place(Object.keys(D.regions).map((r) => { const t = `${tx(D.regions[r])} ${count('region', r)}`, [lon, lat] = POS[r]; return (tags[r] = { t, x0: (px(lon) - vx) * k, y0: (py(lat) - vy) * k + h * 0.95, w: [...t].reduce((s, c) => s + (c > '⺀' ? fs : fs * 0.6), 0) + 26, h, side: 1 }); }), { w: W, h: H, dots: labs.map(at) });
       body = `${labs.map((l) => { const [x, y] = at(l); return `<circle class="al-dot" cx="${x.toFixed(1)}" cy="${y.toFixed(1)}" r="${small ? 2.6 : 4.2}"/>`; }).join('')}
-        ${Object.keys(tags).map((r) => { const n = count('region', r), { t, w, x, y } = tags[r]; return `<g class="al-pin" role="button" tabindex="0" data-r="${r}" aria-label="${esc(T(`放大${tx(D.regions[r])}，${n} 家`, `Zoom to ${tx(D.regions[r])}, ${n} laboratories`))}"><rect x="${(x - w / 2).toFixed(1)}" y="${(y - h / 2).toFixed(1)}" width="${w.toFixed(1)}" height="${h}" rx="${h / 2}"/><text x="${x.toFixed(1)}" y="${(y + fs * 0.36).toFixed(1)}" font-size="${fs}">${esc(t)}</text></g>`; }).join('')}`;
+        ${Object.keys(tags).map((r) => { const { t, w, x, y } = tags[r]; return `<g class="al-pin" role="button" tabindex="0" data-r="${r}" aria-label="${esc(T(`${t} 家实验室，放大查看`, `${t} laboratories, zoom in`))}"><rect x="${(x - w / 2).toFixed(1)}" y="${(y - h / 2).toFixed(1)}" width="${w.toFixed(1)}" height="${h}" rx="${h / 2}"/><text x="${x.toFixed(1)}" y="${(y + fs * 0.36).toFixed(1)}" font-size="${fs}">${esc(t)}</text></g>`; }).join('')}`;
     } else if (list) {
       body = labs.map((l) => { const [x, y] = at(l); return `<circle class="al-dot" cx="${x.toFixed(1)}" cy="${y.toFixed(1)}" r="3.6"/>`; }).join('');
     } else {
       const fs = small ? 12 : 13.5, h = small ? 24 : 27;
       const west = (l) => (region === 'na' ? l.at[1] < -100 : region === 'eu' && l.at[1] < 4);
       const items = M.place(labs.map((l) => { const [x, y] = at(l); return { l, x0: x, y0: y, w: [...l.abbr].length * fs * 0.6 + (small ? 14 : 20), h, side: west(l) ? -1 : 1 }; }), { w: W, h: H });
-      const lead = (a) => { const dx = a.x - a.x0, ex = Math.abs(dx) > a.w / 2 ? a.x - Math.sign(dx) * a.w / 2 : a.x; return `<line class="al-lead" x1="${a.x0.toFixed(1)}" y1="${a.y0.toFixed(1)}" x2="${ex.toFixed(1)}" y2="${a.y.toFixed(1)}"/>`; };
-      body = `${items.map(lead).join('')}${items.map((a) => `<circle class="al-dot" cx="${a.x0.toFixed(1)}" cy="${a.y0.toFixed(1)}" r="4.2"/>`).join('')}${items.map((a) => `<a class="al-pin" href="#l-${a.l.id}" aria-label="${esc(tx(a.l.name))}"><rect x="${(a.x - a.w / 2).toFixed(1)}" y="${(a.y - h / 2).toFixed(1)}" width="${a.w.toFixed(1)}" height="${h}" rx="${h / 2}"/><text x="${a.x.toFixed(1)}" y="${(a.y + fs * 0.36).toFixed(1)}" font-size="${fs}" lang="en">${esc(a.l.abbr)}</text><title>${esc(tx(a.l.name))}</title></a>`).join('')}`;
+      const lead = (a) => { const dx = a.x - a.x0, ex = Math.abs(dx) > a.w / 2 ? a.x - Math.sign(dx) * a.w / 2 : a.x; return `<line class="al-lead" x1="${a.x0.toFixed(1)}" y1="${a.y0.toFixed(1)}" x2="${ex.toFixed(1)}" y2="${a.y0.toFixed(1)}"/>`; };
+      body = `${items.map(lead).join('')}${items.map((a) => `<circle class="al-dot" cx="${a.x0.toFixed(1)}" cy="${a.y0.toFixed(1)}" r="4.2"/>`).join('')}${items.map((a) => `<a class="al-pin" href="#l-${a.l.id}" aria-label="${esc(labAria(a.l))}"><rect x="${(a.x - a.w / 2).toFixed(1)}" y="${(a.y - h / 2).toFixed(1)}" width="${a.w.toFixed(1)}" height="${h}" rx="${h / 2}"/><text x="${a.x.toFixed(1)}" y="${(a.y + fs * 0.36).toFixed(1)}" font-size="${fs}" lang="en">${esc(a.l.abbr)}</text><title>${esc(tx(a.l.name))}</title></a>`).join('')}`;
     }
-    $('al-map-box').innerHTML = `<svg viewBox="0 0 ${W} ${H}" width="${W}" height="${H}" role="group" aria-label="${esc(region ? T(`${tx(D.regions[region])}的 ${labs.length} 家实验室`, `${labs.length} laboratories in ${tx(D.regions[region])}`) : T(`全球 ${labs.length} 家实验室的位置`, `Positions of ${labs.length} laboratories worldwide`))}">${land}${body}</svg>${list ? `<p class="al-names">${labs.map((l) => `<a href="#l-${l.id}" aria-label="${esc(tx(l.name))}" lang="en">${esc(l.abbr)}</a>`).join('')}</p>` : ''}`;
+    $('al-map-box').innerHTML = `<svg viewBox="0 0 ${W} ${H}" width="${W}" height="${H}" role="group" aria-label="${esc(region ? T(`${tx(D.regions[region])}的 ${labs.length} 家实验室`, `${labs.length} laboratories in ${tx(D.regions[region])}`) : T(`全球 ${labs.length} 家实验室的位置`, `Positions of ${labs.length} laboratories worldwide`))}">${land}${body}</svg>${list ? `<p class="al-names">${labs.map((l) => `<a href="#l-${l.id}" aria-label="${esc(labAria(l))}"><span lang="en">${esc(l.abbr)}</span></a>`).join('')}</p>` : ''}`;
   }
   function zoom(r, focus) {
     region = r;
