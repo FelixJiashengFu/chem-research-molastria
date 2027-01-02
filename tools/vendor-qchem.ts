@@ -58,12 +58,15 @@ if (!inPlace) {
 // Benchmark errors appear in both text and quoted attributes.
 html = patchOnce(html, "const esc = s => String(s).replace(/[&<>]/g, c => ({ '&': '&amp;', '<': '&lt;', '>': '&gt;' }[c]));", "const esc = s => String(s).replace(/[&<>\"']/g, c => ({ '&': '&amp;', '<': '&lt;', '>': '&gt;', '\"': '&quot;', \"'\": '&#39;' }[c]));", "attribute escaping");
 
-// 0. Load shared MolAstriaWidgets motion controller (gracefully falls back inline if unavailable offline).
-html = patchOnce(
+// 0. Load shared MolAstriaWidgets live-region helper before shared-widgets.js (gracefully falls back inline if unavailable offline).
+html = patchAny(
   html,
-  '<meta name="claude:viewport-fit-sides" content="cover">',
-  '<script src="../../shared-widgets.js"></script>\n<meta name="claude:viewport-fit-sides" content="cover">',
-  "shared-widgets.js script",
+  [
+    '<script src="../../shared-widgets.js"></script>\n<meta name="claude:viewport-fit-sides" content="cover">',
+    '<meta name="claude:viewport-fit-sides" content="cover">',
+  ],
+  '<script src="../../shared-live.js"></script>\n<script src="../../shared-widgets.js"></script>\n<meta name="claude:viewport-fit-sides" content="cover">',
+  "shared-live.js and shared-widgets.js scripts",
 );
 
 // 1. Add English translations for newly added accessibility labels/buttons in QCHEM_I18N_EN.
@@ -1302,7 +1305,146 @@ html = patchOnce(
 );
 
 // Post-copy accessibility assertions
+// 11. Route #pStatus and #qdStatus dynamic updates through MolAstriaWidgets.announce (WCAG 2.2 SC 4.1.3).
+html = patchOnce(
+  html,
+  `$('pRunBtn').onclick = async () => {
+  if (busyCount) return;
+  const [a, b] = PES_MOLS[Q.pmol], R0 = +$('pR0').value, R1 = +$('pR1').value, n = Math.max(3, Math.min(40, parseInt($('pN').value, 10) || 16));
+  if (!(R0 > 0.2 && R1 > R0)) { $('pStatus').textContent = '键长范围不合理'; return; }
+  const Rs = Array.from({ length: n }, (_, k) => +(R0 + (R1 - R0) * k / (n - 1)).toFixed(4));
+  busy(true); $('qStopBtn').disabled = false;
+  const t0 = performance.now();
+  try {
+    Q.pes = await call('pes', { opts: { a, b, basis: Q.pbasis, Rs, frozenCore: $('pFC').checked, uhf: $('pUHF').checked, vqe: $('pVQE').checked } },
+      p => { $('pStatus').textContent = \`第 \${p.i} / \${p.total} 个键长…\`; });
+    $('pStatus').textContent = \`完成：\${n} 个点，\${((performance.now() - t0) / 1000).toFixed(1)} s\${$('pVQE').checked && !Q.pes.points.some(p => p.VQE != null) ? '（活性空间超过 12 个量子比特，未做 VQE）' : ''}\`;
+    qDrawPES();
+  } catch (e) { $('pStatus').textContent = e.message === '已停止' ? '已停止' : '出错：' + e.message; }
+  finally { busy(false); $('qStopBtn').disabled = true; }
+};`,
+  `$('pRunBtn').onclick = async () => {
+  if (busyCount) return;
+  const [a, b] = PES_MOLS[Q.pmol], R0 = +$('pR0').value, R1 = +$('pR1').value, n = Math.max(3, Math.min(40, parseInt($('pN').value, 10) || 16));
+  if (!(R0 > 0.2 && R1 > R0)) {
+    const errMsg = '键长范围不合理';
+    $('pStatus').textContent = errMsg;
+    window.MolAstriaWidgets?.announce(tr(errMsg), { politeness: 'assertive', key: 'qchem-pes' });
+    return;
+  }
+  const Rs = Array.from({ length: n }, (_, k) => +(R0 + (R1 - R0) * k / (n - 1)).toFixed(4));
+  busy(true); $('qStopBtn').disabled = false;
+  const t0 = performance.now();
+  let lastPesAnnounce = 0;
+  try {
+    Q.pes = await call('pes', { opts: { a, b, basis: Q.pbasis, Rs, frozenCore: $('pFC').checked, uhf: $('pUHF').checked, vqe: $('pVQE').checked } },
+      p => {
+        const stepMsg = \`第 \${p.i} / \${p.total} 个键长…\`;
+        $('pStatus').textContent = stepMsg;
+        const now = performance.now();
+        if (p.i === 1 || (p.i < p.total && now - lastPesAnnounce >= 1500)) {
+          lastPesAnnounce = now;
+          window.MolAstriaWidgets?.announce(tr(stepMsg), { politeness: 'polite', key: 'qchem-pes' });
+        }
+      });
+    const doneMsg = \`完成：\${n} 个点，\${((performance.now() - t0) / 1000).toFixed(1)} s\${$('pVQE').checked && !Q.pes.points.some(p => p.VQE != null) ? '（活性空间超过 12 个量子比特，未做 VQE）' : ''}\`;
+    $('pStatus').textContent = doneMsg;
+    window.MolAstriaWidgets?.announce(tr(doneMsg), { politeness: 'polite', key: 'qchem-pes' });
+    qDrawPES();
+  } catch (e) {
+    const stopped = e.message === '已停止';
+    const errMsg = stopped ? '已停止' : '出错：' + e.message;
+    $('pStatus').textContent = errMsg;
+    window.MolAstriaWidgets?.announce(tr(errMsg), { politeness: stopped ? 'polite' : 'assertive', key: 'qchem-pes' });
+  }
+  finally { busy(false); $('qStopBtn').disabled = true; }
+};`,
+  "#pStatus live announcements",
+);
+
+html = patchOnce(
+  html,
+  `let qdTimer = null;
+function qdSchedule() { clearTimeout(qdTimer); qdTimer = setTimeout(qdRun, 150); }`,
+  `let qdTimer = null;
+function qdSchedule() { clearTimeout(qdTimer); qdTimer = setTimeout(() => qdRun(true), 150); }`,
+  "qdSchedule live announcement trigger",
+);
+
+html = patchOnce(
+  html,
+  `function qdRun() {
+  const sp = qdSpec(), err = qdCheck(sp);
+  $('qdBarRow').style.opacity = QDS.bar === 'inf' ? 0.4 : 1;
+  $('qdU').disabled = $('qdMo').disabled = QDS.bar === 'inf';
+  if (err) { $('qdStatus').className = 'status bad'; $('qdStatus').textContent = err; return; }
+  try {
+    const t0 = performance.now();
+    const x = QD.exciton(sp);
+    const sig = Math.max(0, parseFloat($('qdSig').value) || 0) / 100;
+    const fw = sig > 0 ? QD.fwhmFromSize(sp, sig) : 0;
+    const Ds = []; for (let D = 1.5; D <= 12.001; D += 0.25) Ds.push(D);
+    const sw = QD.sweep(sp, Ds.map(D => D / 2), 800);
+    QDS.res = { sp, x, fw, sig, sw, Ds, ms: performance.now() - t0 };
+    $('qdStatus').className = 'status ok';
+    $('qdStatus').textContent = \`已更新 · \${Math.round(QDS.res.ms)} ms\`;
+    qdRender();
+  } catch (e) { $('qdStatus').className = 'status bad'; $('qdStatus').textContent = e.message; }
+}`,
+  `function qdRun(shouldAnnounce = false) {
+  const sp = qdSpec(), err = qdCheck(sp);
+  $('qdBarRow').style.opacity = QDS.bar === 'inf' ? 0.4 : 1;
+  $('qdU').disabled = $('qdMo').disabled = QDS.bar === 'inf';
+  if (err) {
+    $('qdStatus').className = 'status bad';
+    $('qdStatus').textContent = err;
+    if (shouldAnnounce) window.MolAstriaWidgets?.announce(tr(err), { politeness: 'assertive', key: 'qchem-qd' });
+    return;
+  }
+  try {
+    const t0 = performance.now();
+    const x = QD.exciton(sp);
+    const sig = Math.max(0, parseFloat($('qdSig').value) || 0) / 100;
+    const fw = sig > 0 ? QD.fwhmFromSize(sp, sig) : 0;
+    const Ds = []; for (let D = 1.5; D <= 12.001; D += 0.25) Ds.push(D);
+    const sw = QD.sweep(sp, Ds.map(D => D / 2), 800);
+    QDS.res = { sp, x, fw, sig, sw, Ds, ms: performance.now() - t0 };
+    const okMsg = \`已更新 · \${Math.round(QDS.res.ms)} ms\`;
+    $('qdStatus').className = 'status ok';
+    $('qdStatus').textContent = okMsg;
+    if (shouldAnnounce) window.MolAstriaWidgets?.announce(tr(okMsg), { politeness: 'polite', debounce: 300, key: 'qchem-qd' });
+    qdRender();
+  } catch (e) {
+    $('qdStatus').className = 'status bad';
+    $('qdStatus').textContent = e.message;
+    if (shouldAnnounce) window.MolAstriaWidgets?.announce(tr(e.message), { politeness: 'assertive', key: 'qchem-qd' });
+  }
+}`,
+  "#qdStatus live announcements",
+);
+
+html = patchOnce(
+  html,
+  `  $('qdD').value = $('qdDr').value = QDS.yuD.toFixed(2);
+  qdRun(); $('view-qd').scrollIntoView({ behavior: 'smooth' });`,
+  `  $('qdD').value = $('qdDr').value = QDS.yuD.toFixed(2);
+  qdRun(true); $('view-qd').scrollIntoView({ behavior: 'smooth' });`,
+  "yuUse live announcement trigger",
+);
+
+html = patchOnce(
+  html,
+  `function qdShow() {
+  if (!QDS.res) qdRun(); else { qdDrawBand(); qdDrawSize(); }`,
+  `function qdShow() {
+  if (!QDS.res) qdRun(false); else { qdDrawBand(); qdDrawSize(); }`,
+  "qdShow silent initial run",
+);
+
 const REQUIRED_MARKERS = [
+  '<script src="../../shared-live.js"></script>\n<script src="../../shared-widgets.js"></script>',
+  "key: 'qchem-pes'",
+  "key: 'qchem-qd'",
   '<nav class="tabs" id="tabs" aria-label="计算模块">',
   '<script src="../../shared-widgets.js"></script>',
   '<main id="main" tabindex="-1">',

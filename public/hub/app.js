@@ -12,6 +12,7 @@ let sourceById = new Map();
 let searchTextByItem = new WeakMap();
 let searchTimer;
 const $ = (id) => document.getElementById(id);
+const tr = (s) => (window.ChemI18n?.t ? window.ChemI18n.t(s) : s);
 const esc = (s) => String(s ?? "").replace(/[&<>"']/g, (c) => ({"&":"&amp;","<":"&lt;",">":"&gt;",'"':"&quot;","'":"&#39;"}[c]));
 const sourceMeta = (id) => sourceById.get(id) || {name:id, color:"var(--muted)", url:"#"};
 
@@ -49,7 +50,7 @@ function flushSearch(value){
   cancelPendingSearch();
   state.q = value;
   state.shown = 24;
-  applyFilters();
+  applyFilters({ announce: true, debounce: 0 });
 }
 function scheduleSearch(value){
   cancelPendingSearch();
@@ -57,7 +58,7 @@ function scheduleSearch(value){
     searchTimer = undefined;
     state.q = value;
     state.shown = 24;
-    applyFilters();
+    applyFilters({ announce: true, debounce: 300 });
   }, SEARCH_DEBOUNCE_MS);
 }
 
@@ -83,7 +84,7 @@ function cardHTML(it){
 function bindChips(root){
   root.querySelectorAll("[data-tag]").forEach((b) => b.addEventListener("click", () => {
     syncPendingSearch();
-    state.tag = b.dataset.tag; $("fTag").value = state.tag; state.shown = 24; applyFilters();
+    state.tag = b.dataset.tag; $("fTag").value = state.tag; state.shown = 24; applyFilters({ announce: true, debounce: 0 });
     document.getElementById("explore").scrollIntoView({behavior:"smooth"});
   }));
 }
@@ -130,15 +131,19 @@ function histogram(items){
 }
 
 /* ---------- 筛选 ---------- */
-function renderFilteredPage(){
+function renderFilteredPage(opts){
   if (!state.data) return;
   const list = state.filtered;
   const hasQuery = Boolean(state.q.trim());
   renderCards($("cards"), list.slice(0, state.shown));
   $("loadMore").style.display = list.length > state.shown ? "" : "none";
-  $("resultInfo").textContent = "共 " + list.length + " 条真实条目" + (hasQuery ? "（搜索：" + state.q + "）" : "") + " · 已显示 " + Math.min(state.shown, list.length) + " 条";
+  const info = "共 " + list.length + " 条真实条目" + (hasQuery ? "（搜索：" + state.q + "）" : "") + " · 已显示 " + Math.min(state.shown, list.length) + " 条";
+  $("resultInfo").textContent = info;
+  if (opts && opts.announce) {
+    window.MolAstriaWidgets?.announce(tr(info), { politeness: "polite", debounce: opts.debounce || 0, key: "hub-filter" });
+  }
 }
-function applyFilters(){
+function applyFilters(opts){
   if (!state.data) return;
   const q = state.q.trim().toLowerCase();
   const terms = q.split(/\s+/).filter(Boolean);
@@ -161,7 +166,7 @@ function applyFilters(){
   if (state.sort === "title") list.sort((a,b) => zhCollator.compare(a.title || "", b.title || ""));
   if (state.sort === "source") list.sort((a,b) => defaultCollator.compare(a.source || "", b.source || "") || (b.sob_id || 0) - (a.sob_id || 0));
   state.filtered = list;
-  renderFilteredPage();
+  renderFilteredPage(opts);
 }
 
 function renderAll(){
@@ -259,20 +264,22 @@ if ($("fSort")?.value) state.sort = $("fSort").value;
 /* 事件 */
 $("q").addEventListener("input", (e) => { scheduleSearch(e.target.value); });
 $("q").addEventListener("keydown", (e) => { if (e.key === "Enter") flushSearch(e.target?.value ?? $("q").value); });
-$("fSource").addEventListener("change", (e) => { syncPendingSearch(); state.source = e.target.value; state.shown = 24; applyFilters(); });
-$("fType").addEventListener("change", (e) => { syncPendingSearch(); state.type = e.target.value; state.shown = 24; applyFilters(); });
-$("fTag").addEventListener("change", (e) => { syncPendingSearch(); state.tag = e.target.value; state.shown = 24; applyFilters(); });
-$("fSort").addEventListener("change", (e) => { syncPendingSearch(); state.sort = e.target.value; applyFilters(); });
+$("fSource").addEventListener("change", (e) => { syncPendingSearch(); state.source = e.target.value; state.shown = 24; applyFilters({ announce: true, debounce: 0 }); });
+$("fType").addEventListener("change", (e) => { syncPendingSearch(); state.type = e.target.value; state.shown = 24; applyFilters({ announce: true, debounce: 0 }); });
+$("fTag").addEventListener("change", (e) => { syncPendingSearch(); state.tag = e.target.value; state.shown = 24; applyFilters({ announce: true, debounce: 0 }); });
+$("fSort").addEventListener("change", (e) => { syncPendingSearch(); state.sort = e.target.value; applyFilters({ announce: true, debounce: 0 }); });
 $("clearFilters").addEventListener("click", () => {
   cancelPendingSearch();
   state.q = state.source = state.type = state.tag = ""; state.shown = 24;
-  $("q").value = ""; $("fSource").value = ""; $("fType").value = ""; $("fTag").value = ""; applyFilters();
+  $("q").value = ""; $("fSource").value = ""; $("fType").value = ""; $("fTag").value = ""; applyFilters({ announce: true, debounce: 0 });
 });
-$("loadMore").addEventListener("click", () => { state.shown += 24; renderFilteredPage(); });
+$("loadMore").addEventListener("click", () => { state.shown += 24; renderFilteredPage({ announce: true, debounce: 0 }); });
 $("refreshBtn").addEventListener("click", () => {
   $("refreshMsg").textContent = "这是随压缩包保存的数据快照。需要更新时，在包根目录的 maintenance 文件夹中创建 Python 虚拟环境，安装 requirements.txt，再运行 refresh_data.py；它会同步生成离线数据与统一搜索索引。具体命令见包内 README.md。更新完成后重新打开网页。";
   $("refreshBtn").setAttribute("aria-expanded", "true");
 });
 loadData().catch((e) => {
-  $("resultInfo").textContent = "数据加载失败：" + e.message + "。请完整解压压缩包，确认 hub/data.js 与本页一起保留。";
+  const errMsg = "数据加载失败：" + e.message + "。请完整解压压缩包，确认 hub/data.js 与本页一起保留。";
+  $("resultInfo").textContent = errMsg;
+  window.MolAstriaWidgets?.announce(tr(errMsg), { politeness: "assertive", key: "hub-filter" });
 });

@@ -49,7 +49,7 @@
       method: $('qc-method').value, basis: $('qc-basis').value, element: $('qc-metal').value, max_index: Number($('qc-index').value) === 2 ? 2 : 1 };
   }
 
-  function render() {
+  function render(opts = {}) {
     document.querySelectorAll('.qc-recipe').forEach((b) => b.setAttribute('aria-checked', String(b.dataset.recipe === S.recipe)));
     const list = engines();
     if (!list.some((e) => e.id === Q.engineFor(S.recipe, S.engine))) S.engine = list[0].id;
@@ -69,12 +69,21 @@
     const s = state();
     const { bad, extra } = Q.parseList($('qc-list').value);
     const n = s.items.length;
-    $('qc-count').textContent = slab ? '' : [
+    const countText = slab ? '' : [
       `${tr('共')} ${n} ${tr('个分子')}`,
       bad.length ? `${tr('不是 SMILES 的行')}${isEn ? ': ' : '：'}${bad.join(', ')}` : '',
       n > Q.MAX_ITEMS ? `${tr('在线一批最多')} ${Q.MAX_ITEMS} ${tr('个')}` : '',
       extra.length ? `${tr('本机脚本最多')} ${Q.MAX_LOCAL} ${tr('个')}` : '',
     ].filter(Boolean).join(' · ');
+    $('qc-count').textContent = countText;
+    if (opts && opts.announceCount && countText) {
+      const hasWarning = bad.length > 0 || n > Q.MAX_ITEMS || extra.length > 0;
+      window.MolAstriaWidgets?.announce(countText, {
+        politeness: hasWarning ? 'assertive' : 'polite',
+        debounce: opts.debounce ?? 0,
+        key: 'quacc-count',
+      });
+    }
     const can = Q.online(S.recipe, eid), tooMany = !slab && (n === 0 || n > Q.MAX_ITEMS);
     const model = E.model, h = health?.models?.[model];
     $('qc-run').disabled = busy || !can || tooMany || (health && health.online === false) || (h && !h.ready);
@@ -107,9 +116,10 @@
     document.querySelector(`[data-recipe="${S.recipe}"]`).focus();
   });
   $('qc-engine').addEventListener('change', () => { S.engine = $('qc-engine').value; render(); });
-  ['qc-method', 'qc-basis', 'qc-metal', 'qc-index'].forEach((id) => $(id).addEventListener('change', render));
-  ['qc-list', 'qc-fmax', 'qc-temp'].forEach((id) => $(id).addEventListener('input', render));
-  $('qc-sample').addEventListener('click', () => { $('qc-list').value = Q.SAMPLES.molecules; render(); });
+  ['qc-method', 'qc-basis', 'qc-metal', 'qc-index'].forEach((id) => $(id).addEventListener('change', () => render()));
+  $('qc-list').addEventListener('input', () => render({ announceCount: true, debounce: 300 }));
+  ['qc-fmax', 'qc-temp'].forEach((id) => $(id).addEventListener('input', () => render()));
+  $('qc-sample').addEventListener('click', () => { $('qc-list').value = Q.SAMPLES.molecules; render({ announceCount: true, debounce: 0 }); });
 
   const download = (text, name, type) => {
     const a = document.createElement('a');
@@ -227,5 +237,5 @@
   // e2e and debugging: what the tab shows now
   window.MolAstriaQuaccTab = { state, show, get last() { return last; } };
   // 词典比第一次画得晚时，画过的说明再按英文画一遍
-  document.addEventListener('chemhub:i18n', render, { once: true });
+  document.addEventListener('chemhub:i18n', () => render(), { once: true });
 })();
