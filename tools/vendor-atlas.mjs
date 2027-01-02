@@ -88,7 +88,7 @@ export function installAtlasUi(local, staged) {
     nav = nav.replace(pattern, () => registry);
   }
   writeFileSync(join(staged, 'assets/nav.js'), nav);
-  for (const rel of ['assets/map-renderer.js', 'assets/charts.js', ...QUANTUM_CHEM_MAPS.map(dir => dir + '/index.html')]) {
+  for (const rel of ['assets/map-renderer.js', 'assets/charts.js', 'canada/graph.js', ...QUANTUM_CHEM_MAPS.map(dir => dir + '/index.html')]) {
     cpSync(join(local, rel), join(staged, rel));
   }
   // Keep the new report body, figures, filters and table. Only the tooltip
