@@ -580,7 +580,8 @@
     };
     // ── Inside the sections: chapters, demos, methods, stories and tools (search/site-search.js + the generated index).
     // Loaded on the first typed character; the section matches above never wait for it.
-    let deep = null, deepPromise = null, deepQ = '', pages = null;
+    let deep = null, deepPromise = null, deepQ = '', pages = null, deepTimer = 0;
+    const DEEP_DEBOUNCE_MS = 150;
     let turn = 0, molecule = ''; // turn：第几次输入，晚到的回答只认最后一次；molecule：输入的是哪个分子（askMolecule）
     const moleculeText = () => molecule && `${L('分子', 'Molecule')}${en ? ': ' : '：'}${molecule}`;
     const loadDeep = () => {
@@ -593,21 +594,28 @@
       return deepPromise;
     };
     const deepRow = (r, isTop) => `<div class="cr-cell cr-rank-cell cr-deep-cell"><a class="cr-item${isTop ? ' cr-hit' : ''}" href="${esc(link(r.href))}" data-deep="${r.kind}"${isCurrentSub(r.href) ? ' aria-current="page"' : ''}><span class="cr-kind-tag" data-k="${r.kind}">${esc(r.kindName)}</span><span class="cr-rank-main"><span class="cr-item-t"><span class="cr-rank-name">${esc(r.title)}</span><span class="cr-parent-tag">${esc(r.sectionName)}</span></span>${r.why || r.sum ? `<span class="cr-item-d">${r.why ? `<b>${esc(r.why)}</b>${r.sum ? ' · ' : ''}` : ''}${esc(r.sum)}</span>` : ''}</span><kbd class="cr-enter-hint" aria-hidden="true">Enter ↵</kbd></a></div>`;
+    function renderGuess(slot, guess) {
+      slot.hidden = !guess;
+      slot.innerHTML = guess ? `<p class="cr-guess">${L('是不是想找', 'Did you mean')} <button type="button" data-guess="${esc(guess)}">${esc(guess)}</button>${L('？', '?')}</p>` : '';
+      if (megaStatus && guess) megaStatus.textContent = L(`没有找到，是不是想找 ${guess}？`, `Nothing found. Did you mean ${guess}?`);
+    }
     /** Fill the slot under the section matches. sectionHits: how many sections matched, so the first deep row can take the Enter key when none did.
         question：什么都没找到的一整句问话（“激子和极化子有什么不同”），拆成认得的词再找。栏目不算在内：问的几样东西常常只有一个栏目名下全都有，
         留着它就等于找到了，下面却一章也列不出来。 */
-    function paintDeep(rawQ, sectionHits, question = false) {
+    function paintDeep(rawQ, sectionHits, question = false, allowSuggest = false) {
       const slot = rankedBox.querySelector('.cr-deep');
-      if (!slot || !deep) return;
+      if (!slot || !deep) return null;
       const S = window.MOLASTRIA_SITE_SEARCH, o = { lang: en ? 'en' : 'zh', terms: window.MolAstriaTerms };
       const kinds = Object.keys(S.KIND).filter((k) => k !== 'section');
       if (question) pages ||= { ...deep, items: deep.items.filter((x) => x.kind !== 'section') };
       const list = S.search(question ? pages : deep, rawQ, { ...o, kinds, limit: 8, loose: question });
-      const guess = list.length || sectionHits || molecule ? '' : S.suggest(deep, rawQ, o);
+      const guess = !allowSuggest || list.length || sectionHits || molecule ? '' : S.suggest(deep, rawQ, o);
       slot.hidden = !list.length && !guess;
       if (guess) {
-        slot.innerHTML = `<p class="cr-guess">${L('是不是想找', 'Did you mean')} <button type="button" data-guess="${esc(guess)}">${esc(guess)}</button>${L('？', '?')}</p>`;
-      } else if (list.length) {
+        renderGuess(slot, guess);
+        return list;
+      }
+      if (list.length) {
         const takeEnter = !sectionHits && !molecule;
         if (takeEnter) { setHit(null); noneEl.hidden = true; }
         slot.innerHTML = `<div class="cr-rank-count">${L(`站内的章节、演示和工具 · ${list.total} 条`, `Chapters, demos and tools · ${list.total}`)}</div><div class="cr-rank-list">${list.map((r, i) => deepRow(r, takeEnter && i === 0)).join('')}</div>`;
@@ -615,13 +623,24 @@
       if (megaStatus) {
         const secText = sectionHits ? (en ? `${sectionHits} matching ${sectionHits === 1 ? 'section' : 'sections'}` : `${sectionHits} 个栏目`) : '';
         const deepText = list.length ? (en ? `${list.total} chapters, demos and tools` : `${list.total} 条章节、演示和工具`) : '';
-        megaStatus.textContent = guess ? L(`没有找到，是不是想找 ${guess}？`, `Nothing found. Did you mean ${guess}?`) : [moleculeText(), secText, deepText].filter(Boolean).join(en ? ', ' : '，') || noneEl.textContent;
+        megaStatus.textContent = [moleculeText(), secText, deepText].filter(Boolean).join(en ? ', ' : '，') || noneEl.textContent;
       }
+      return list;
     }
-    const askDeep = (rawQ, sectionHits) => {
+    function paintSuggest(rawQ, sectionHits) {
+      const slot = rankedBox.querySelector('.cr-deep');
+      if (!slot || !deep || sectionHits || molecule) return;
+      const S = window.MOLASTRIA_SITE_SEARCH, o = { lang: en ? 'en' : 'zh', terms: window.MolAstriaTerms };
+      const guess = S.suggest(deep, rawQ, o);
+      if (guess) renderGuess(slot, guess);
+    }
+    const askDeep = (rawQ, sectionHits, mine) => {
       deepQ = rawQ;
-      if (deep) { paintDeep(rawQ, sectionHits); return; }
-      loadDeep().then(() => { if (deepQ === rawQ && findIn.value.trim() === rawQ) paintDeep(rawQ, sectionHits); }).catch(() => { /* offline without the index: section search still works */ });
+      if (deep) return Promise.resolve(paintDeep(rawQ, sectionHits, false, false));
+      return loadDeep().then(() => {
+        if (mine !== turn || deepQ !== rawQ || findIn.value.trim() !== rawQ) return null;
+        return paintDeep(rawQ, sectionHits, false, false);
+      }).catch(() => null); /* offline without the index: section search still works */
     };
     /** 输入的是一个分子（SMILES、InChI、CAS 号，或者名单里有的名字）：最上面一行直接打开它，回车也归它。认法和首页搜索一样
         （websearch/web-core.js 加 molecule/ 的名单），不联网；HF、LDA 这种也是方法名的不抢。
@@ -636,15 +655,18 @@
     }
     /** C9H8O4 的数字写成下标，O4S-2 的电荷写成上标（首页结果里的写法）。 */
     const formula = (f) => f.replace(/^(.*?)(?:([+-])(\d*))?$/, (_, body, sign, n) => esc(body).replace(/\d+/g, '<sub>$&</sub>') + (sign ? `<sup>${n}${sign === '+' ? '+' : '−'}</sup>` : ''));
-    async function askMolecule(rawQ, sectionHits) {
-      const mine = turn, [shape, found] = await identify(rawQ).catch(() => []); // 名单没载入：没有这一行，别的照常
-      if (!shape) await loadDeep().catch(() => {}); // 站内有没有以这个词为题的页面，索引来了才知道
+    async function askMolecule(rawQ, sectionHits, mine, deepDone) {
+      const [shape, found] = await identify(rawQ).catch(() => []); // 名单没载入：没有这一行，别的照常
+      const pass1 = shape ? null : await deepDone.catch(() => null); // 站内有没有以这个词为题的页面，复用首轮扫描的 top
       if (mine !== turn) return;
-      const best = deep && !shape ? window.MOLASTRIA_SITE_SEARCH.search(deep, rawQ, { lang: en ? 'en' : 'zh', terms: window.MolAstriaTerms, limit: 1 })[0] : null;
+      const best = !shape ? (pass1?.top ?? null) : null;
       const m = window.MolAstriaWeb?.molecule(rawQ, { shape, found, top: best?.hit === 'title' ? best.score : 0 });
       const some = sectionHits || !!rankedBox.querySelector('.cr-deep .cr-item');
       if (!m?.first) {
-        if (!some && !shape && found?.source !== 'list') paintDeep(rawQ, 0, true);
+        if (!some && !shape) {
+          if (found?.source !== 'list') paintDeep(rawQ, 0, true, true);
+          else paintSuggest(rawQ, 0);
+        }
         return;
       }
       molecule = (en ? m.name.replace(/^[a-z]{4,}(?![a-z-])/, (w) => w[0].toUpperCase() + w.slice(1)) : m.zh || m.name) || rawQ;
@@ -655,11 +677,23 @@
       if (guess) guess.parentElement.hidden = true;
       if (megaStatus) megaStatus.textContent = [moleculeText(), some && megaStatus.textContent].filter(Boolean).join(en ? ', ' : '，');
     }
+    const scheduleDeep = (rawQ, sectionHits, mine, immediate) => {
+      const run = () => {
+        deepTimer = 0;
+        if (mine !== turn || findIn.value.trim() !== rawQ) return;
+        const deepDone = askDeep(rawQ, sectionHits, mine);
+        askMolecule(rawQ, sectionHits, mine, deepDone);
+      };
+      if (immediate) run();
+      else deepTimer = setTimeout(run, DEEP_DEBOUNCE_MS);
+    };
     const secEls = [...mega.querySelectorAll('.cr-sec')];
     const secCellEls = [...mega.querySelectorAll('.cr-sec .cr-cell')];
     const noneEl = mega.querySelector('.cr-none');
     let wasSearching = false;
-    function filter() {
+    function filter(immediate = false) {
+      clearTimeout(deepTimer);
+      deepTimer = 0;
       const rawQ = findIn.value.trim();
       turn++;
       molecule = '';
@@ -701,8 +735,7 @@
         if (megaStatus) megaStatus.textContent = noneEl.textContent;
         rankedBox.innerHTML = `<div class="cr-deep" hidden></div>${handoffRows(rawQ, true)}`;
         rankedBox.hidden = false;
-        askDeep(rawQ, 0);
-        askMolecule(rawQ, 0);
+        scheduleDeep(rawQ, 0, turn, immediate);
         return;
       }
       const curId = currentId();
@@ -714,16 +747,15 @@
         + (more > 1 ? `<button type="button" class="cr-more-secs" aria-expanded="false" aria-controls="cr-rank-secs">${L(`再显示 ${more} 个栏目`, `Show ${more} more sections`)}</button>` : '')
         + `<div class="cr-deep" hidden></div>${handoffRows(rawQ, false)}`;
       rankedBox.hidden = false;
-      askDeep(rawQ, hits.length);
-      askMolecule(rawQ, hits.length);
+      scheduleDeep(rawQ, hits.length, turn, immediate);
     }
     rankedBox.addEventListener('click', (e) => {
       const g = e.target.closest('[data-guess]');
-      if (g) { findIn.value = g.dataset.guess; filter(); findIn.focus(); return; }
+      if (g) { findIn.value = g.dataset.guess; filter(true); findIn.focus(); return; }
       const m = e.target.closest('.cr-more-secs');
       if (m) { const first = rankedBox.querySelector('#cr-rank-secs > [hidden] .cr-item'); rankedBox.querySelectorAll('#cr-rank-secs > [hidden]').forEach((x) => { x.hidden = false; }); m.remove(); first?.focus(); }
     });
-    findIn.addEventListener('input', filter);
+    findIn.addEventListener('input', () => filter(false));
     // 一大段文字（多半是程序的输出）不拿去搜：给一行进计算诊所，它只在浏览器里读（首页的两个搜索框同样处理，见 app.js）
     findIn.addEventListener('paste', (e) => {
       const text = e.clipboardData?.getData('text/plain') || '';
