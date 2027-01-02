@@ -324,9 +324,9 @@ tr.pick.sel td{background:#1f6feb33}
     <span class="chip ok">已与 PySCF 2.13 逐项对拍</span>
   </div>
 </header>
-<nav class="tabs" id="tabs" aria-label="计算模块"><button data-v="es" class="on">电子结构</button><button data-v="q">量子计算</button><button data-v="qd">量子点</button><button data-v="bench">对拍与说明</button></nav>
+<nav class="tabs" id="tabs" aria-label="计算模块" role="tablist"><button type="button" id="tab-es" role="tab" aria-controls="view-es" aria-selected="true" tabindex="0" data-v="es" class="on">电子结构</button><button type="button" id="tab-q" role="tab" aria-controls="view-q" aria-selected="false" tabindex="-1" data-v="q">量子计算</button><button type="button" id="tab-qd" role="tab" aria-controls="view-qd" aria-selected="false" tabindex="-1" data-v="qd">量子点</button><button type="button" id="tab-bench" role="tab" aria-controls="view-bench" aria-selected="false" tabindex="-1" data-v="bench">对拍与说明</button></nav>
 
-<div class="view on" id="view-es">
+<div class="view on" id="view-es" role="tabpanel" aria-labelledby="tab-es">
 <div class="layout">
 <aside class="panel">
   <h2>输入</h2>
@@ -464,7 +464,7 @@ tr.pick.sel td{background:#1f6feb33}
 </div>
 
 <!-- ============================================================ 量子计算 -->
-<div class="view" id="view-q">
+<div class="view" id="view-q" role="tabpanel" aria-labelledby="tab-q">
 <div class="layout">
 <aside class="panel">
   <h2>量子计算输入</h2>
@@ -542,7 +542,7 @@ tr.pick.sel td{background:#1f6feb33}
 </div>
 
 <!-- ============================================================ 量子点 -->
-<div class="view" id="view-qd">
+<div class="view" id="view-qd" role="tabpanel" aria-labelledby="tab-qd">
 <div class="layout">
 <aside class="panel">
   <h2>胶体量子点 <span class="tag">核/壳有效质量模型</span></h2>
@@ -636,7 +636,7 @@ tr.pick.sel td{background:#1f6feb33}
 </div>
 
 <!-- ============================================================ 对拍与说明 -->
-<div class="view" id="view-bench">
+<div class="view" id="view-bench" role="tabpanel" aria-labelledby="tab-bench">
   <section class="panel">
     <h2>数值对拍 <span class="tag">本页结果 vs PySCF 2.13</span></h2>
     <p class="hint" style="margin-top:0">同一几何、同一基组（笛卡尔 6D）下与 PySCF 比较一个标量：总能量、相关能、第一激发能、梯度、FCI 与 VQE 能量。HF 类方法应一致到 ~10⁻⁹ Eh；DFT 的差异来自数值格点，标准格点下约 10⁻⁵ Eh。仓库里的 <span class="mono">tests/</span> 对每个模块有更完整的对拍。</p>
@@ -4683,7 +4683,7 @@ function seg(el, items, get, set) {
   }
   refreshSeg(el, get());
 }
-function refreshSeg(el, v) { for (const b of el.children) b.classList.toggle('on', b.dataset.v === v); }
+function refreshSeg(el, v) { for (const b of el.children) { const on = b.dataset.v === v; b.classList.toggle('on', on); b.setAttribute('aria-pressed', String(on)); } }
 
 const presetSel = $('preset');
 for (const [k, m] of Object.entries(MOLS)) {
@@ -5652,12 +5652,19 @@ function renderFreq() {
   if (!f) { stopModeAnim(); return; }
   const lab = v => v < 0 ? `${Math.abs(v).toFixed(1)}i` : v.toFixed(1);
   $('freqTag').innerHTML = `${f.modes.length} 个简正模式（${f.linear ? '线性分子 3N−5' : '3N−6'}）· 零点能 ${(f.zpe * KCAL).toFixed(2)} kcal/mol${f.nImag ? ` · <span class="err">${f.nImag} 个虚频：当前几何不是极小点</span>` : ''}${r.opt ? '' : ' · <span class="warn">未先做几何优化，频率可能没有物理意义</span>'}`;
+  if (S.mode >= f.modes.length) S.mode = 0;
+  if (f.nImag) S.mode = 0;
   let h = '<thead><tr><th>#</th><th class="r">ν / cm⁻¹</th><th class="r">红外强度 / (km/mol)</th></tr></thead><tbody>';
-  f.modes.forEach((m, k) => { h += `<tr class="pick${k === S.mode ? ' sel' : ''}" data-k="${k}"><td class="num">${k + 1}</td><td class="r num">${lab(m.freq)}</td><td class="r num">${m.ir.toFixed(2)}</td></tr>`; });
+  f.modes.forEach((m, k) => { const on = k === S.mode; h += `<tr class="pick${on ? ' sel' : ''}" data-k="${k}"><td class="num">${k + 1}</td><td class="r num"><button type="button" class="mo-sel" style="text-align:right" aria-pressed="${on ? 'true' : 'false'}">${lab(m.freq)}</button></td><td class="r num">${m.ir.toFixed(2)}</td></tr>`; });
   $('freqTable').innerHTML = h + '</tbody>';
   for (const tr of $('freqTable').tBodies[0].rows) tr.onclick = () => {
     S.mode = +tr.dataset.k;
-    for (const x of $('freqTable').tBodies[0].rows) x.classList.toggle('sel', x === tr);
+    for (const x of $('freqTable').tBodies[0].rows) {
+      const on = x === tr;
+      x.classList.toggle('sel', on);
+      const b = x.querySelector('.mo-sel');
+      if (b) b.setAttribute('aria-pressed', String(on));
+    }
     $('modeLab').textContent = `#${S.mode + 1}  ${lab(f.modes[S.mode].freq)} cm⁻¹`;
     if (modeMotion.isPaused()) redrawModeStatic();
   };
@@ -5672,8 +5679,6 @@ function renderFreq() {
     series: [{ pts, color: '#f0883e', w: 1.3 }],
     sticks: f.modes.filter(m => m.freq > 0).map(m => ({ x: m.freq, y: Math.max(m.ir, Imax * 0.01), color: '#58a6ff', w: 2 })),
   });
-  if (S.mode >= f.modes.length) S.mode = 0;
-  if (f.nImag) S.mode = 0;
   $('modeLab').textContent = `#${S.mode + 1}  ${lab(f.modes[S.mode].freq)} cm⁻¹`;
   modeR = null;
   startModeAnim();
@@ -6564,7 +6569,12 @@ function qdShow() {
 
 // ------------------------------------------------------------ 分页
 function showView(v) {
-  for (const b of $('tabs').children) b.classList.toggle('on', b.dataset.v === v);
+  for (const b of $('tabs').children) {
+    const on = b.dataset.v === v;
+    b.classList.toggle('on', on);
+    b.setAttribute('aria-selected', String(on));
+    b.tabIndex = on ? 0 : -1;
+  }
   for (const id of ['es', 'q', 'qd', 'bench']) $('view-' + id).classList.toggle('on', id === v);
   clearParentWidthCache();
   if (v === 'es') {
@@ -6582,6 +6592,20 @@ function showView(v) {
 }
 function whenIdle(fn) { if (busyCount) setTimeout(() => whenIdle(fn), 250); else fn(); }
 for (const b of $('tabs').children) b.onclick = () => showView(b.dataset.v);
+$('tabs').addEventListener('keydown', e => {
+  const tabs = [...$('tabs').children];
+  const i = tabs.indexOf(e.target.closest('button[role="tab"]'));
+  if (i < 0) return;
+  let next = -1;
+  if (e.key === 'ArrowRight') next = (i + 1) % tabs.length;
+  else if (e.key === 'ArrowLeft') next = (i - 1 + tabs.length) % tabs.length;
+  else if (e.key === 'Home') next = 0;
+  else if (e.key === 'End') next = tabs.length - 1;
+  if (next < 0) return;
+  e.preventDefault();
+  showView(tabs[next].dataset.v);
+  tabs[next].focus();
+});
 $('qPZoom').addEventListener('change', () => qDrawQPE());
 
 // ------------------------------------------------------------ 启动
