@@ -56,7 +56,7 @@ td.m small{display:block;font-weight:400;color:var(--muted);font-size:11.5px}
 td.num{font-family:var(--font-mono);font-size:12px;white-space:nowrap}
 td a{white-space:nowrap}
 .tag{display:inline-block;font-size:11px;padding:1px 7px;border-radius:3px;background:var(--surface-2);color:var(--muted);white-space:nowrap;margin:1px 2px 1px 0}
-.tag.new{background:var(--gold);color:#fff}
+.tag.new{background:var(--gold-badge-bg);color:var(--gold-badge-ink)}
 .tag.pick{background:var(--accent);color:var(--accent-ink)}
 .tag.warn{background:color-mix(in srgb,var(--warn) 16%,transparent);color:var(--warn)}
 code{font-family:var(--font-mono);font-size:.9em;background:var(--surface-2);padding:1px 5px;border-radius:3px}

@@ -80,7 +80,7 @@ a:focus-visible,button:focus-visible,input:focus-visible,textarea:focus-visible,
 .ch-room-s{flex:1;min-width:0;overflow:hidden;text-overflow:ellipsis;white-space:nowrap;font-size:12px;line-height:1.5;color:var(--muted)}
 .ch-room-on{flex:none;display:inline-flex;align-items:center;gap:4px;font:500 11px/1.4 var(--font-sans);color:var(--muted);font-variant-numeric:tabular-nums}
 .ch-room-on::before{content:"";width:6px;height:6px;border-radius:50%;background:var(--ok)}
-.ch-badge{flex:none;min-width:19px;padding:0 6px;border-radius:99px;background:var(--gold);color:var(--surface);font:700 11px/19px var(--font-sans);text-align:center;font-variant-numeric:tabular-nums}
+.ch-badge{flex:none;min-width:19px;padding:0 6px;border-radius:99px;background:var(--gold-badge-bg);color:var(--gold-badge-ink);font:700 11px/19px var(--font-sans);text-align:center;font-variant-numeric:tabular-nums}
 .ch-room[data-unread] .ch-room-t{font-weight:700}
 .ch-room[data-closed] .ch-room-t{color:var(--muted)}
 .ch-room.mod .ch-glyph{background:var(--gold-soft);color:color-mix(in srgb,var(--gold) 70%,var(--ink))}
@@ -99,7 +99,7 @@ a:focus-visible,button:focus-visible,input:focus-visible,textarea:focus-visible,
 .ch-av.small{width:28px;height:28px;font-size:12.5px}
 .ch-av.ghost{background:var(--surface-3);color:var(--muted);box-shadow:inset 0 0 0 1px var(--line-strong)}
 .ch-name{color:color-mix(in srgb,var(--av,var(--ink)) 58%,var(--ink));font-weight:650}
-.ch-owner{display:inline-block;padding:0 6px;border-radius:4px;background:var(--gold);color:var(--surface);font:700 10px/16px var(--font-sans);letter-spacing:.5px;vertical-align:1px;white-space:nowrap}
+.ch-owner{display:inline-block;padding:0 6px;border-radius:4px;background:var(--gold-badge-bg);color:var(--gold-badge-ink);font:700 10px/16px var(--font-sans);letter-spacing:.5px;vertical-align:1px;white-space:nowrap}
 
 /* ── The open room ── */
 .ch-head{flex:none;display:flex;align-items:center;gap:6px 10px;min-height:64px;padding:10px 12px 10px 20px;border-bottom:1px solid var(--line)}

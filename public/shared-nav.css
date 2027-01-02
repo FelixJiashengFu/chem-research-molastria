@@ -5,7 +5,7 @@
   --ink:#1c3a2f;--ink-2:#30493e;--muted:#516055;--faint:#566559;
   --line:#d8dfd2;--line-strong:#b9c7b4;--control-border:#748573;--focus-ring:var(--gold);
   --accent:#204f3d;--accent-hover:#2e6550;--accent-ink:#ffffff;--accent-text:#2e6550;--accent-2:#4b704f;--accent-soft:#e3ebdc;
-  --gold:#a67d42;--gold-soft:#f3ead9;--gold-ink:#745420;--ok:#24683d;--warn:#805209;--danger:#a5402d;--info:#2b5b91;--violet:#5e4b96;
+  --gold:#a67d42;--gold-soft:#f3ead9;--gold-ink:#745420;--gold-badge-bg:var(--gold-ink);--gold-badge-ink:var(--surface);--ok:#24683d;--warn:#805209;--danger:#a5402d;--info:#2b5b91;--violet:#5e4b96;
   --graph-edge:rgba(52,86,66,.16);
   --shadow:0 1px 2px rgb(28 58 47/.05),0 10px 28px rgb(28 58 47/.07);
   --font-sans:Inter,"Segoe UI","PingFang SC","Hiragino Sans GB","Microsoft YaHei",sans-serif;
@@ -24,7 +24,7 @@
   --ink:#e3e9df;--ink-2:#c9d3c8;--muted:#9aa99e;--faint:#91a095;
   --line:#2a3731;--line-strong:#3c4d45;--control-border:#6a7f74;--focus-ring:var(--gold);
   --accent:#3f7d60;--accent-hover:#356f55;--accent-ink:#ffffff;--accent-text:#9fd0aa;--accent-2:#8cbf8f;--accent-soft:#1f3329;
-  --gold:#d5a85d;--gold-soft:#2c2618;--gold-ink:#dfb56c;--ok:#7cc493;--warn:#e0b154;--danger:#ef8a74;--info:#86aee0;--violet:#b3a3e3;
+  --gold:#d5a85d;--gold-soft:#2c2618;--gold-ink:#dfb56c;--gold-badge-bg:var(--gold-ink);--gold-badge-ink:var(--surface);--ok:#7cc493;--warn:#e0b154;--danger:#ef8a74;--info:#86aee0;--violet:#b3a3e3;
   --graph-edge:rgba(170,200,180,.16);
   --shadow:0 1px 2px rgb(0 0 0/.3),0 10px 28px rgb(0 0 0/.35);
   --glass-tint:rgb(52 66 58/.55);--glass-tint-2:rgb(20 28 24/.32);--glass-rim:rgb(255 255 255/.14);--glass-hi:rgb(255 255 255/.22);--glass-shade:rgb(0 0 0/.6);
@@ -36,7 +36,7 @@
   --ink:#e3e9df;--ink-2:#c9d3c8;--muted:#9aa99e;--faint:#91a095;
   --line:#2a3731;--line-strong:#3c4d45;--control-border:#6a7f74;--focus-ring:var(--gold);
   --accent:#3f7d60;--accent-hover:#356f55;--accent-ink:#ffffff;--accent-text:#9fd0aa;--accent-2:#8cbf8f;--accent-soft:#1f3329;
-  --gold:#d5a85d;--gold-soft:#2c2618;--gold-ink:#dfb56c;--ok:#7cc493;--warn:#e0b154;--danger:#ef8a74;--info:#86aee0;--violet:#b3a3e3;
+  --gold:#d5a85d;--gold-soft:#2c2618;--gold-ink:#dfb56c;--gold-badge-bg:var(--gold-ink);--gold-badge-ink:var(--surface);--ok:#7cc493;--warn:#e0b154;--danger:#ef8a74;--info:#86aee0;--violet:#b3a3e3;
   --graph-edge:rgba(170,200,180,.16);
   --shadow:0 1px 2px rgb(0 0 0/.3),0 10px 28px rgb(0 0 0/.35);
   --glass-tint:rgb(52 66 58/.55);--glass-tint-2:rgb(20 28 24/.32);--glass-rim:rgb(255 255 255/.14);--glass-hi:rgb(255 255 255/.22);--glass-shade:rgb(0 0 0/.6);
@@ -345,7 +345,7 @@ main[translate=no],main>:has(>noscript:only-child){min-height:90vh!important}
 @media print{.cr-legal .cr-lock{display:none}}
 /* 最近更新（updates/）：账号按钮上的小点和账号面板里的“新”字 */
 .cr-up-dot{position:absolute;top:2px;right:2px;width:9px;height:9px;border-radius:50%;background:var(--gold);box-shadow:0 0 0 2px var(--surface);pointer-events:none}
-.cr-up-new{display:inline-block;margin-left:6px;padding:0 6px;border-radius:99px;background:var(--gold);color:#fff;font-size:10px;line-height:16px;font-weight:650;letter-spacing:.04em;vertical-align:1px}
+.cr-up-new{display:inline-block;margin-left:6px;padding:0 6px;border-radius:99px;background:var(--gold-badge-bg);color:var(--gold-badge-ink);font-size:10px;line-height:16px;font-weight:650;letter-spacing:.04em;vertical-align:1px}
 /* 共享无障碍工具类与可滚动区域焦点指示器 */
 .sr-only{position:absolute;width:1px;height:1px;padding:0;margin:-1px;overflow:hidden;clip:rect(0,0,0,0);clip-path:inset(50%);white-space:nowrap;border:0}
 /* 横向滚动的表里，单元格要自己当定位容器，否则藏起来的列名会跑到滚动框外面，把整页撑宽 */

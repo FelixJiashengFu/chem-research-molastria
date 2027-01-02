@@ -26,7 +26,8 @@ a:focus-visible,button:focus-visible,summary:focus-visible,input:focus-visible,s
 .wb-tab b{display:grid;place-items:center;width:20px;height:20px;border-radius:50%;background:var(--surface-2);font:700 11px var(--font-num);color:var(--muted)}
 .wb-tab:hover{background:var(--surface-2)}
 .wb-tab[aria-selected=true]{background:var(--accent);color:var(--accent-ink)}
-.wb-tab[aria-selected=true] b{background:color-mix(in srgb,var(--accent-ink) 22%,transparent);color:var(--accent-ink)}
+.wb-tab[aria-selected=true] b{background:var(--accent-hover);color:var(--accent-ink)}
+@media (forced-colors:active){.wb-tab[aria-selected=true] b{background:Highlight;border:1px solid HighlightText}}
 /* 放不下时两头的箭头：贴着边，不占位置（负边距抵掉宽度和 4px 间距），底下的标签渐隐 */
 .wb-more{position:sticky;z-index:1;flex:none;display:grid;align-items:center;width:44px;min-height:38px;padding:0 6px;border:0;color:var(--ink-2);cursor:pointer}
 .wb-more[data-side=left]{left:-6px;margin-inline-end:-48px;justify-items:start;background:linear-gradient(to left,transparent,var(--surface) 55%)}
