@@ -39,18 +39,45 @@
     return lo;
   }
 
+  // 64 点 Gauss-Legendre 求积的正半轴节点与权重（利用偶对称性，启动时算一次）
+  const GL_N = 64, GL_X = new Float64Array(GL_N / 2), GL_W = new Float64Array(GL_N / 2);
+  for (let i = 0; i < GL_N / 2; i++) {
+    let x = Math.cos(Math.PI * (i + 0.75) / (GL_N + 0.5)), dp = 0;
+    for (let it = 0; it < 12; it++) {
+      let p0 = 1, p1 = x;
+      for (let k = 2; k <= GL_N; k++) { const p2 = ((2 * k - 1) * x * p1 - (k - 1) * p0) / k; p0 = p1; p1 = p2; }
+      dp = GL_N * (x * p1 - p0) / (x * x - 1);
+      const dx = p1 / dp;
+      x -= dx;
+      if (Math.abs(dx) <= 1e-15) break;
+    }
+    GL_X[i] = x;
+    GL_W[i] = 2 / ((1 - x * x) * dp * dp);
+  }
+
   // ── 2. 候选的真实凸包距离 E ~ N(μ, s²)，其中 E ≤ 0 的占 base；模型给出 E + 误差，误差 ~ N(0, σ²)，
   //      σ = MAE·√(π/2)。模型预测值 ≤ −margin 就算“预测稳定”。返回精确率、召回率和入选比例。
   function hull({ base, spread, mae, margin = 0 }) {
-    const mu = -quantile(base) * spread, sigma = mae * Math.sqrt(Math.PI / 2);
+    const z0 = quantile(base), mu = -z0 * spread, sigma = mae * Math.sqrt(Math.PI / 2);
     const total = Math.hypot(spread, sigma), flagged = cdf((-margin - mu) / total);
     if (sigma < 1e-9) { const hit = Math.min(flagged, base); return { precision: flagged > 0 ? hit / flagged : 1, recall: hit / base, flagged, mu, sigma }; }
-    // P(E ≤ 0 且预测 ≤ −margin) = ∫_{−∞}^{0} φ_E(e) Φ((−margin − e)/σ) de，Simpson 积分
-    const a = Math.min(mu - 9 * spread, -9 * spread), b = 0, N = 2 * Math.ceil(Math.min(40000, Math.max(2000, -a * 4 / sigma))), h = (b - a) / N;
-    const f = (e) => pdf((e - mu) / spread) / spread * cdf((-margin - e) / sigma);
-    let s = f(a) + f(b);
-    for (let i = 1; i < N; i++) s += f(a + i * h) * (i % 2 ? 4 : 2);
-    const hit = Math.min(s * h / 3, base);
+    // P(E ≤ 0 且预测 ≤ −margin) = ∫_{−∞}^{z0} φ(z) Φ((zStar − z)·s/σ) dz，
+    // 过渡区外 Φ ≈ 1 或 0；下尾解析求 Φ，过渡窗 [lo, hi] 用 64 点 Gauss-Legendre 求积
+    const zStar = (-margin - mu) / spread, halfWin = 9 * sigma / spread, zSplit = zStar - halfWin;
+    const zPeak = zStar * (spread * spread) / (total * total);
+    const hi = Math.min(z0, Math.max(zStar + halfWin, zPeak + 9 * sigma / total));
+    const zMin = Math.min(-9, hi - 9), lo = Math.max(zMin, zSplit);
+    let hit = cdf(Math.min(zSplit, z0));
+    if (lo < hi) {
+      const mid = (lo + hi) / 2, half = (hi - lo) / 2, scale = spread / sigma;
+      let sum = 0;
+      for (let i = 0; i < GL_X.length; i++) {
+        const dx = half * GL_X[i], z1 = mid - dx, z2 = mid + dx;
+        sum += GL_W[i] * (pdf(z1) * cdf((zStar - z1) * scale) + pdf(z2) * cdf((zStar - z2) * scale));
+      }
+      hit += half * sum;
+    }
+    hit = Math.min(hit, base);
     return { precision: flagged > 1e-300 ? Math.min(1, hit / flagged) : 1, recall: hit / base, flagged, mu, sigma };
   }
 
