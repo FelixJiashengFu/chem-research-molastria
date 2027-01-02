@@ -20,6 +20,21 @@ async function openPage(browser, baseUrl, route, { viewport, reducedMotion = 'no
   return { ctx, page, errors };
 }
 
+// focus() from a script scrolls smoothly (only Tab switches that off), and a busy runner can still be mid-scroll after a
+// fixed wait. Measure once the focused element has stayed put for 8 frames; the clearance itself is still asserted.
+async function scrollSettled(page) {
+  const still = await page.evaluate(() => new Promise((done) => {
+    const end = performance.now() + 5000; let last = NaN, same = 0;
+    const step = () => {
+      const top = document.activeElement.getBoundingClientRect().top;
+      same = top === last ? same + 1 : 0; last = top;
+      if (same >= 8 || performance.now() > end) done(same >= 8); else requestAnimationFrame(step);
+    };
+    requestAnimationFrame(step);
+  }));
+  assert.ok(still, 'the page stops scrolling within 5 s of a focus change');
+}
+
 async function inspectActiveOverlap(page) {
   return await page.evaluate(() => {
     const el = document.activeElement;
@@ -239,7 +254,7 @@ async function testSpecificControls(browser, baseUrl, reducedMotion) {
       await page.keyboard.press('Shift'); // ensure keyboard mode
       for (let i = 0; i < count; i++) {
         await page.locator('.metrics > a').nth(i).focus();
-        await page.waitForTimeout(80);
+        await scrollSettled(page);
         const check = await inspectActiveOverlap(page);
         assert.deepEqual(check.issues, [], `Overlap on .metrics > a[${i}] (${reducedMotion}): ${JSON.stringify(check.issues)}`);
         if (SAVE_SHOTS && reducedMotion === 'no-preference' && i === 0) {
@@ -272,7 +287,7 @@ async function testSpecificControls(browser, baseUrl, reducedMotion) {
         });
         await page.waitForTimeout(60);
         await selects[i].focus();
-        await page.waitForTimeout(80);
+        await scrollSettled(page);
         const check = await inspectActiveOverlap(page);
         assert.deepEqual(check.issues, [], `Overlap on /workbench/ select[${i}] (${reducedMotion}): ${JSON.stringify(check.issues)}`);
         if (SAVE_SHOTS && reducedMotion === 'no-preference' && i === 0) {
