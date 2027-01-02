@@ -894,6 +894,85 @@ test('static HTML attributes and titles: every section-chunked page translates p
   assert.deepEqual(failures, [], `untranslated static HTML attributes/titles found:\n${failures.join('\n')}`);
 });
 
+function extractScripts(html) {
+  const scripts = [];
+  const lower = html.toLowerCase();
+  const n = html.length;
+  let i = 0;
+  while (i < n) {
+    const lt = html.indexOf('<', i);
+    if (lt === -1) break;
+    if (html.startsWith('<!--', lt)) {
+      const end = html.indexOf('-->', lt + 4);
+      i = end === -1 ? n : end + 3;
+      continue;
+    }
+    let j = lt + 1;
+    let quote = '';
+    while (j < n) {
+      const ch = html[j];
+      if (quote) {
+        if (ch === quote) quote = '';
+      } else if (ch === '"' || ch === "'") {
+        quote = ch;
+      } else if (ch === '>') {
+        break;
+      }
+      j++;
+    }
+    if (j >= n) break;
+    const tagContent = html.slice(lt + 1, j);
+    i = j + 1;
+    const nameMatch = tagContent.match(/^(\/?)([a-zA-Z0-9-]+)/);
+    if (!nameMatch || nameMatch[1] === '/') continue;
+    const tagName = nameMatch[2].toLowerCase();
+    if (tagName !== 'script' && tagName !== 'style') continue;
+    const closePrefix = `</${tagName}`;
+    let closeIdx = lower.indexOf(closePrefix, i);
+    while (closeIdx !== -1) {
+      const afterName = closeIdx + closePrefix.length;
+      const ch = lower[afterName];
+      if (ch === '>' || ch === ' ' || ch === '\t' || ch === '\n' || ch === '\r' || ch === '\f' || ch === '/') {
+        const closeEnd = html.indexOf('>', afterName);
+        if (tagName === 'script') {
+          scripts.push({
+            attrs: tagContent.slice(nameMatch[0].length),
+            body: html.slice(i, closeIdx),
+          });
+        }
+        i = closeEnd === -1 ? n : closeEnd + 1;
+        break;
+      }
+      closeIdx = lower.indexOf(closePrefix, afterName);
+    }
+    if (closeIdx === -1) break;
+  }
+  return scripts;
+}
+
+function stripHtmlTags(html) {
+  let out = '';
+  let inTag = false;
+  let quote = '';
+  for (let i = 0; i < html.length; i++) {
+    const ch = html[i];
+    if (inTag) {
+      if (quote) {
+        if (ch === quote) quote = '';
+      } else if (ch === '"' || ch === "'") {
+        quote = ch;
+      } else if (ch === '>') {
+        inTag = false;
+      }
+    } else if (ch === '<') {
+      inTag = true;
+    } else {
+      out += ch;
+    }
+  }
+  return out.replace(/\s+/g, ' ').trim();
+}
+
 test('non-chunked HTML pages: static CJK titles, skip links, and aria-label/placeholder attributes declare English overrides', () => {
   const HAN = /[㐀-鿿]/;
   const norm = (s) => s.replace(/\s+/g, ' ').trim();
@@ -936,62 +1015,6 @@ test('non-chunked HTML pages: static CJK titles, skip links, and aria-label/plac
     .filter((rel) => chunkForPage(rel) === null && !SKIP_FILES.has(rel) && !SKIP_PREFIXES.some((p) => rel.startsWith(p)))
     .sort();
   assert.ok(nonChunkedPages.length >= 60, `expected at least 60 non-chunked HTML pages, found ${nonChunkedPages.length}`);
-
-  function extractScripts(html) {
-    const scripts = [];
-    const lower = html.toLowerCase();
-    const n = html.length;
-    let i = 0;
-    while (i < n) {
-      const lt = html.indexOf('<', i);
-      if (lt === -1) break;
-      if (html.startsWith('<!--', lt)) {
-        const end = html.indexOf('-->', lt + 4);
-        i = end === -1 ? n : end + 3;
-        continue;
-      }
-      let j = lt + 1;
-      let quote = '';
-      while (j < n) {
-        const ch = html[j];
-        if (quote) {
-          if (ch === quote) quote = '';
-        } else if (ch === '"' || ch === "'") {
-          quote = ch;
-        } else if (ch === '>') {
-          break;
-        }
-        j++;
-      }
-      if (j >= n) break;
-      const tagContent = html.slice(lt + 1, j);
-      i = j + 1;
-      const nameMatch = tagContent.match(/^(\/?)([a-zA-Z0-9-]+)/);
-      if (!nameMatch || nameMatch[1] === '/') continue;
-      const tagName = nameMatch[2].toLowerCase();
-      if (tagName !== 'script' && tagName !== 'style') continue;
-      const closePrefix = `</${tagName}`;
-      let closeIdx = lower.indexOf(closePrefix, i);
-      while (closeIdx !== -1) {
-        const afterName = closeIdx + closePrefix.length;
-        const ch = lower[afterName];
-        if (ch === '>' || ch === ' ' || ch === '\t' || ch === '\n' || ch === '\r' || ch === '\f' || ch === '/') {
-          const closeEnd = html.indexOf('>', afterName);
-          if (tagName === 'script') {
-            scripts.push({
-              attrs: tagContent.slice(nameMatch[0].length),
-              body: html.slice(i, closeIdx),
-            });
-          }
-          i = closeEnd === -1 ? n : closeEnd + 1;
-          break;
-        }
-        closeIdx = lower.indexOf(closePrefix, afterName);
-      }
-      if (closeIdx === -1) break;
-    }
-    return scripts;
-  }
 
   const failures = [];
   for (const rel of nonChunkedPages) {
@@ -1141,7 +1164,6 @@ test('non-chunked HTML pages: static CJK titles, skip links, and aria-label/plac
 test('watch page (public/watch/index.html): static UI, transcript, metadata, tracks, and runtime strings support English mode without CJK leftovers', () => {
   const HAN = /[㐀-鿿]/;
   const html = read('public/watch/index.html');
-  const stripTags = (s) => s.replace(/<[^>]+>/g, '').replace(/\s+/g, ' ').trim();
 
   // 1. Inline stylesheet hides inactive language spans
   const styleMatch = html.match(/<style>([\s\S]*?)<\/style>/i);
@@ -1157,8 +1179,8 @@ test('watch page (public/watch/index.html): static UI, transcript, metadata, tra
       || fragment.match(/<span\b[^>]*\bclass="en"[^>]*>([\s\S]*?)<\/span>/i);
     assert.ok(zhMatch, `${label}: missing .zh span`);
     assert.ok(enMatch, `${label}: missing .en span`);
-    const zhText = stripTags(zhMatch[1]);
-    const enText = stripTags(enMatch[1]);
+    const zhText = stripHtmlTags(zhMatch[1]);
+    const enText = stripHtmlTags(enMatch[1]);
     assert.ok(zhText.length > 0 && HAN.test(zhText), `${label}: .zh span should contain Chinese text`);
     assert.ok(enText.length > 0, `${label}: .en span must not be empty`);
     assert.ok(!HAN.test(enText), `${label}: .en span must be CJK-free, got "${enText}"`);
@@ -1199,16 +1221,16 @@ test('watch page (public/watch/index.html): static UI, transcript, metadata, tra
     const zhStart = li.indexOf('<span class="zh">');
     const enStart = li.indexOf('<span class="en"');
     assert.ok(zhStart !== -1 && enStart !== -1 && enStart > zhStart, `transcript entry #${idx + 1}: missing paired .zh and .en spans`);
-    const zhText = stripTags(li.slice(zhStart, enStart));
-    const enText = stripTags(li.slice(enStart));
+    const zhText = stripHtmlTags(li.slice(zhStart, enStart));
+    const enText = stripHtmlTags(li.slice(enStart));
     assert.ok(HAN.test(zhText), `transcript entry #${idx + 1}: .zh span should contain Chinese text`);
     assert.ok(enText.length > 0 && !HAN.test(enText), `transcript entry #${idx + 1}: .en span must be non-empty and CJK-free, got "${enText}"`);
   });
 
   // 3. Extract inline boot and footer scripts and verify English-mode metadata, tracks, and localStorage error resilience
-  const inlineScripts = [...html.matchAll(/<script(?:\s[^>]*)?>([\s\S]*?)<\/script>/gi)]
-    .filter((m) => !/\bsrc=/i.test(m[0]))
-    .map((m) => m[1]);
+  const inlineScripts = extractScripts(html)
+    .filter((s) => !/\bsrc=/i.test(s.attrs))
+    .map((s) => s.body);
   assert.equal(inlineScripts.length, 2, `expected 2 inline scripts (boot + footer), found ${inlineScripts.length}`);
   const [bootScript, footerScript] = inlineScripts;
 
