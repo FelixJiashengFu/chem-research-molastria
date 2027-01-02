@@ -383,3 +383,269 @@ test('accessibility: graph nodes and ħ-c-G cube vertices meet 24x24px hit targe
   }
   assert.ok(minCubeDist > 44, `cube vertex minimum spacing (${minCubeDist.toFixed(1)} SVG units) > 44 (zero overlap)`);
 });
+
+test('accessibility: Physics Realms gates force layout, camera transitions, and jump scrolling on reduced motion', () => {
+  const prJs = readFileSync(new URL('../public/physics-realms/pr.js', import.meta.url), 'utf8');
+
+  const mountRealms = ({ motionAttr = undefined, mediaMatches = false, matchMediaMode = 'normal' } = {}) => {
+    const byId = new Map();
+    const docListeners = new Map();
+    const winListeners = new Map();
+    const mqListeners = [];
+    const scrollCalls = [];
+    const rafQueue = new Map();
+    const cancelledRafs = [];
+    let rafCount = 0;
+    let nextRafId = 1;
+    let mqMatches = mediaMatches;
+
+    const addListener = (map, type, fn) => {
+      if (!map.has(type)) map.set(type, []);
+      map.get(type).push(fn);
+    };
+    const emit = (map, type, ev) => {
+      for (const fn of map.get(type) || []) fn(ev);
+    };
+
+    const makeStub = (id = '') => {
+      const attrs = new Map();
+      const classes = new Set();
+      const listeners = new Map();
+      let html = '';
+      let firstChild = null;
+      const children = [];
+      const el = {
+        id,
+        dataset: {},
+        value: '',
+        checked: false,
+        clientWidth: id === 'pr-graph' ? 856 : 0,
+        clientHeight: id === 'pr-graph' ? 680 : 0,
+        style: { setProperty() {} },
+        classList: {
+          add(c) { classes.add(c); },
+          remove(c) { classes.delete(c); },
+          toggle(c, force) { if (force === undefined) { if (classes.has(c)) classes.delete(c); else classes.add(c); } else if (force) classes.add(c); else classes.delete(c); },
+          contains(c) { return classes.has(c); },
+        },
+        setAttribute(k, v) { attrs.set(k, String(v)); },
+        getAttribute(k) { return attrs.has(k) ? attrs.get(k) : null; },
+        addEventListener(type, fn) { addListener(listeners, type, fn); },
+        dispatch(type, ev) { emit(listeners, type, ev); },
+        setPointerCapture() {},
+        getBoundingClientRect() { return { left: 0, top: 0, width: 856, height: 680 }; },
+        appendChild(c) { children.push(c); return c; },
+        querySelector() { return null; },
+        querySelectorAll() { return []; },
+        scrollIntoView(opts) { scrollCalls.push({ id, opts }); },
+        get children() { return children; },
+        get firstElementChild() { return firstChild; },
+        get innerHTML() { return html; },
+        set innerHTML(v) {
+          html = String(v);
+          const hitMatch = html.match(/^<circle\b[^>]*class="pr-hit"[^>]*r="([\d.]+)"[^>]*>/);
+          if (hitMatch) {
+            const hitAttrs = new Map([['class', 'pr-hit'], ['r', hitMatch[1]]]);
+            firstChild = {
+              setAttribute(k, val) { hitAttrs.set(k, String(val)); },
+              getAttribute(k) { return hitAttrs.has(k) ? hitAttrs.get(k) : null; },
+            };
+          }
+        },
+      };
+      if (id) byId.set(id, el);
+      return el;
+    };
+
+    const dataset = {};
+    if (motionAttr !== undefined) dataset.motion = motionAttr;
+    const doc = {
+      documentElement: { lang: 'en', dataset },
+      title: '',
+      hidden: false,
+      activeElement: null,
+      head: { appendChild() {} },
+      querySelector(sel) {
+        const m = sel.match(/^#([\w-]+)$/);
+        if (m) return byId.get(m[1]) || makeStub(m[1]);
+        return makeStub();
+      },
+      querySelectorAll() { return []; },
+      createElementNS(_ns, tag) { return makeStub(`${tag}-${Math.random().toString(36).slice(2, 7)}`); },
+      addEventListener(type, fn) { addListener(docListeners, type, fn); },
+    };
+
+    const mq = {
+      get matches() { return mqMatches; },
+      addEventListener(type, fn) { if (type === 'change') mqListeners.push(fn); },
+    };
+
+    const win = {
+      MOLASTRIA_REALMS: D,
+      document: doc,
+      addEventListener(type, fn) { addListener(winListeners, type, fn); },
+    };
+    if (matchMediaMode === 'normal') {
+      win.matchMedia = (query) => (query === '(prefers-reduced-motion: reduce)' ? mq : { matches: false });
+    } else if (matchMediaMode === 'throws') {
+      win.matchMedia = () => { throw new Error('matchMedia unavailable'); };
+    }
+
+    const sandbox = {
+      window: win,
+      document: doc,
+      localStorage: { getItem: () => null, setItem() {} },
+      history: { replaceState() {} },
+      location: { hash: '', pathname: '/physics-realms/', search: '' },
+      performance: { now: () => 100 },
+      requestAnimationFrame(cb) {
+        rafCount += 1;
+        const id = nextRafId++;
+        rafQueue.set(id, cb);
+        return id;
+      },
+      cancelAnimationFrame(id) {
+        if (rafQueue.has(id)) {
+          rafQueue.delete(id);
+          cancelledRafs.push(id);
+        }
+      },
+      setTimeout: () => 0,
+      clearTimeout() {},
+      MutationObserver: class { observe() {} },
+    };
+
+    vm.runInNewContext(prJs, sandbox);
+
+    const clickDoc = (matchMap, extras = {}) => {
+      emit(docListeners, 'click', {
+        preventDefault() {},
+        altKey: false,
+        ...extras,
+        target: { closest: (sel) => matchMap[sel] || null },
+      });
+    };
+
+    return {
+      byId,
+      dataset,
+      realms: win.__realms,
+      scrollCalls,
+      rafQueue,
+      cancelledRafs,
+      getRafCount: () => rafCount,
+      resetRafCount: () => { rafCount = 0; },
+      clickBranchChip: (branchId) => clickDoc({ '.pr-bchip': { dataset: { b: branchId } } }),
+      clickJumpLink: (nodeId, inPanel = false) => clickDoc({
+        '[data-go]': { dataset: { go: nodeId }, closest: (sel) => (sel === '#pr-panel' && inPanel ? {} : null) },
+      }),
+      clickFit: () => byId.get('pr-zoom').dispatch('click', {
+        target: { closest: (sel) => (sel === '[data-z]' ? { dataset: { z: 'fit' } } : null) },
+      }),
+      dispatchMotionEvent: (detail) => emit(winListeners, 'molastria:motion', { detail }),
+      setMediaMatches: (val) => {
+        mqMatches = val;
+        for (const fn of mqListeners) fn({ matches: val });
+      },
+      getNodeEl: (id) => byId.get('pr-nodes').children.find((g) => g.dataset.id === id),
+    };
+  };
+
+  // 1. dataset.motion === 'off': reheat(), fit(), and centerOn() schedule zero rAF frames and snap immediately.
+  {
+    const env = mountRealms({ motionAttr: 'off' });
+    env.resetRafCount();
+
+    const camBefore = { ...env.realms.cam };
+    env.clickBranchChip('classical'); // triggers reheat(0.4)
+    assert.equal(env.getRafCount(), 0, 'dataset.motion=off: reheat() schedules 0 rAF frames');
+    assert.equal(env.rafQueue.size, 0, 'dataset.motion=off: no pending rAF after reheat()');
+
+    env.realms.select('gr'); // triggers centerOn()
+    assert.equal(env.getRafCount(), 0, 'dataset.motion=off: centerOn() schedules 0 rAF frames');
+    assert.ok(env.realms.cam.k >= 1.15, 'dataset.motion=off: centerOn() snaps cam.k immediately');
+    assert.notEqual(env.realms.cam.x, camBefore.x, 'dataset.motion=off: centerOn() snaps cam.x immediately');
+
+    env.clickFit(); // triggers fit()
+    assert.equal(env.getRafCount(), 0, 'dataset.motion=off: fit() schedules 0 rAF frames');
+    assert.equal(env.rafQueue.size, 0, 'dataset.motion=off: no pending rAF after fit()');
+  }
+
+  // 2. prefers-reduced-motion: reduce via matchMedia: 0 rAF frames + scrollIntoView uses behavior: 'auto'.
+  {
+    const env = mountRealms({ mediaMatches: true });
+    env.resetRafCount();
+
+    env.clickBranchChip('quantum');
+    env.clickJumpLink('gr', false);
+    env.clickFit();
+    assert.equal(env.getRafCount(), 0, 'prefers-reduced-motion: reduce schedules 0 rAF frames across reheat/centerOn/fit');
+    assert.equal(env.scrollCalls.length, 1, 'jump link calls scrollIntoView on wrap');
+    assert.equal(env.scrollCalls[0].opts.behavior, 'auto', 'reduced motion uses behavior: auto for jump scrolling');
+  }
+
+  // 3. Normal motion schedules rAF frames and uses smooth scrolling; molastria:motion cancels active frames & snaps.
+  {
+    const env = mountRealms({ mediaMatches: false });
+    env.resetRafCount();
+
+    env.clickJumpLink('gr', false);
+    assert.equal(env.scrollCalls[0].opts.behavior, 'smooth', 'normal motion preserves behavior: smooth');
+    assert.ok(env.rafQueue.size >= 1, 'normal motion schedules camera animation rAF');
+
+    env.clickBranchChip('frontier'); // also starts layout rAF
+    assert.equal(env.rafQueue.size, 2, 'normal motion has both camera anim and layout raf active');
+
+    const grEl = env.getNodeEl('gr');
+    const [grX, grY] = grEl.getAttribute('transform').match(/translate\(([-\d.]+)\s+([-\d.]+)\)/).slice(1).map(Number);
+
+    env.dataset.motion = 'off';
+    env.dispatchMotionEvent({ reduced: true, on: false });
+    assert.equal(env.rafQueue.size, 0, 'molastria:motion cancels all active rAF frames');
+    assert.equal(env.cancelledRafs.length, 2, 'both active layout and camera rAF handles were cancelled');
+    assert.ok(env.realms.cam.k >= 1.15, 'camera snapped to pending centerOn goal on molastria:motion');
+    assert.ok(Math.abs(env.realms.cam.x - (-grX * env.realms.cam.k)) < 200, 'camera moved toward target node on snap');
+    assert.ok(Number.isFinite(grY));
+  }
+
+  // 4. matchMedia change event cancels active frames and settles/snaps immediately.
+  {
+    const env = mountRealms({ mediaMatches: false });
+    env.clickBranchChip('em');
+    env.clickFit();
+    assert.equal(env.rafQueue.size, 2, 'layout and fit rAFs active before media change');
+
+    env.setMediaMatches(true);
+    assert.equal(env.rafQueue.size, 0, 'matchMedia change to reduce cancels all active rAF frames');
+    assert.equal(env.cancelledRafs.length, 2, 'matchMedia change cancelled both layout and camera rAFs');
+  }
+
+  // 5. Missing or throwing window.matchMedia is handled safely without throwing.
+  for (const mode of ['missing', 'throws']) {
+    const env = mountRealms({ matchMediaMode: mode, motionAttr: 'off' });
+    env.resetRafCount();
+    env.clickBranchChip('classical');
+    env.clickFit();
+    assert.equal(env.getRafCount(), 0, `matchMedia=${mode}: dataset.motion=off still gates animations safely`);
+  }
+
+  // 6. Dragging a node under reduced motion preserves fixed coordinates and schedules 0 rAF frames.
+  {
+    const env = mountRealms({ motionAttr: 'off' });
+    env.resetRafCount();
+    const svg = env.byId.get('pr-graph');
+    const grEl = env.getNodeEl('gr');
+    svg.dispatch('pointerdown', { button: 0, pointerId: 1, clientX: 400, clientY: 300, target: { closest: () => grEl } });
+    svg.dispatch('pointermove', { pointerId: 1, clientX: 450, clientY: 320, target: { closest: () => grEl } });
+    svg.dispatch('pointerup', { type: 'pointerup', pointerId: 1, clientX: 450, clientY: 320, target: { closest: () => grEl } });
+
+    assert.equal(env.getRafCount(), 0, 'node drag under reduced motion schedules 0 rAF frames');
+    const m = grEl.getAttribute('transform').match(/translate\(([-\d.]+)\s+([-\d.]+)\)/);
+    const cam = env.realms.cam;
+    const expectedX = (450 - 856 / 2 - cam.x) / cam.k;
+    const expectedY = (320 - 680 / 2 - cam.y) / cam.k;
+    assert.ok(Math.abs(Number(m[1]) - expectedX) < 0.2, 'dragged fixed node x coordinate preserved after synchronous settle');
+    assert.ok(Math.abs(Number(m[2]) - expectedY) < 0.2, 'dragged fixed node y coordinate preserved after synchronous settle');
+  }
+});
+

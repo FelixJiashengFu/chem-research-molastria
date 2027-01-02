@@ -16,6 +16,12 @@
   const ext = '<i class="ico-ext" aria-hidden="true"></i>';
   const store = { get(k, d) { try { const v = localStorage.getItem(k); return v == null ? d : JSON.parse(v); } catch { return d; } }, set(k, v) { try { localStorage.setItem(k, JSON.stringify(v)); } catch { /* private mode */ } } };
   const SVGNS = 'http://www.w3.org/2000/svg';
+  const getMotionMQ = () => {
+    try { return typeof window.matchMedia === 'function' ? window.matchMedia('(prefers-reduced-motion: reduce)') : null; }
+    catch { return null; }
+  };
+  const motionMQ = getMotionMQ();
+  const prefersReducedMotion = () => document.documentElement?.dataset?.motion === 'off' || !!getMotionMQ()?.matches;
 
   if (en) document.title = 'Realms of Physics · MolAstria';
 
@@ -200,7 +206,14 @@
     applyCam();
   };
   let raf = 0;
+  const settleLayout = () => {
+    if (raf) { cancelAnimationFrame(raf); raf = 0; }
+    for (let i = 0; i < 320 && alpha > 0.01; i++) tick();
+    alpha = 0;
+    draw();
+  };
   const run = () => {
+    if (prefersReducedMotion()) { settleLayout(); return; }
     if (raf) return;
     const step = () => { tick(); draw(); raf = alpha > 0.01 ? requestAnimationFrame(step) : 0; };
     raf = requestAnimationFrame(step);
@@ -242,14 +255,27 @@
   };
 
   // ── 视角：适配、平移到节点 ────────────────────────────────────────────
-  let anim = 0;
+  let anim = 0, pendingGoal = null;
+  const cancelAnim = () => {
+    if (anim) { cancelAnimationFrame(anim); anim = 0; }
+    pendingGoal = null;
+  };
+  const snapCam = (goal) => {
+    cancelAnim();
+    Object.assign(cam, goal);
+    applyCam();
+  };
   const animateTo = (goal) => {
-    cancelAnimationFrame(anim);
+    if (prefersReducedMotion()) { snapCam(goal); return; }
+    cancelAnim();
+    pendingGoal = { ...goal };
     const from = { ...cam }, t0 = performance.now();
     const step = (t) => {
       const u = Math.min(1, (t - t0) / 420), s = u * u * (3 - 2 * u);
       cam.x = from.x + (goal.x - from.x) * s; cam.y = from.y + (goal.y - from.y) * s; cam.k = from.k + (goal.k - from.k) * s;
-      applyCam(); if (u < 1) anim = requestAnimationFrame(step);
+      applyCam();
+      if (u < 1) anim = requestAnimationFrame(step);
+      else { anim = 0; pendingGoal = null; }
     };
     anim = requestAnimationFrame(step);
   };
@@ -261,8 +287,27 @@
     const k = Math.max(0.3, Math.min(2.2, Math.min(W / (x1 - x0), H / (y1 - y0))));
     return { x: -((x0 + x1) / 2) * k, y: -((y0 + y1) / 2) * k, k };
   };
-  const fit = (instant) => { const g = fitGoal(); if (instant) { Object.assign(cam, g); applyCam(); } else animateTo(g); };
+  const fit = (instant) => { const g = fitGoal(); if (instant || prefersReducedMotion()) snapCam(g); else animateTo(g); };
   const centerOn = (n) => { const k = Math.max(cam.k, 1.15); animateTo({ x: -n.x * k, y: -n.y * k, k }); };
+  const settleImmediately = () => {
+    if (raf || alpha > 0.01) settleLayout();
+    if (anim || pendingGoal) {
+      const goal = pendingGoal;
+      if (goal) snapCam(goal);
+      else cancelAnim();
+    }
+  };
+  window.addEventListener('molastria:motion', (ev) => {
+    const reduced = ev?.detail && typeof ev.detail.reduced === 'boolean'
+      ? ev.detail.reduced
+      : (ev?.detail && typeof ev.detail.on === 'boolean' ? !ev.detail.on : prefersReducedMotion());
+    if (reduced) settleImmediately();
+  });
+  const onMotionMQChange = (ev) => { if (ev?.matches || prefersReducedMotion()) settleImmediately(); };
+  if (motionMQ) {
+    if (typeof motionMQ.addEventListener === 'function') motionMQ.addEventListener('change', onMotionMQChange);
+    else if (typeof motionMQ.addListener === 'function') motionMQ.addListener(onMotionMQChange);
+  }
 
   // ── 双摆演示：只出现在“分析力学”和“混沌”两个节点的面板里 ──────────────
   // 打开这两个节点之一时才加载 pr-models.js（RK4 与能量），面板换掉、标签页隐藏或演示滚出视野时停下动画。
@@ -482,7 +527,7 @@
   const local = (ev) => { const r = svg.getBoundingClientRect(), s = r.width / (svg.clientWidth || r.width) || 1; return [(ev.clientX - r.left) / s, (ev.clientY - r.top) / s]; };
   const toWorld = ([sx, sy]) => [(sx - W / 2 - cam.x) / cam.k, (sy - H / 2 - cam.y) / cam.k];
   const zoomAt = ([sx, sy], f) => {
-    cancelAnimationFrame(anim);
+    cancelAnim();
     const k = Math.max(0.25, Math.min(4, cam.k * f)), [wx, wy] = toWorld([sx, sy]);
     cam.k = k; cam.x = sx - W / 2 - wx * k; cam.y = sy - H / 2 - wy * k; applyCam();
   };
@@ -512,7 +557,7 @@
       return;
     }
     moved += Math.abs(p[0] - drag.p[0]) + Math.abs(p[1] - drag.p[1]);
-    if (drag.pan) { cam.x = drag.cx + p[0] - drag.p[0]; cam.y = drag.cy + p[1] - drag.p[1]; applyCam(); svg.classList.add('pr-panning'); return; }
+    if (drag.pan) { cancelAnim(); cam.x = drag.cx + p[0] - drag.p[0]; cam.y = drag.cy + p[1] - drag.p[1]; applyCam(); svg.classList.add('pr-panning'); return; }
     if (moved > 3) { const [wx, wy] = toWorld(p); drag.node.x = wx; drag.node.y = wy; drag.node.vx = drag.node.vy = 0; reheat(0.3); draw(); }
   });
   const end = (ev) => {
@@ -537,7 +582,7 @@
     if (z === 'fit') fit(); else zoomAt([W / 2, H / 2], z === 'in' ? 1.3 : 1 / 1.3);
   });
   const panCam = (dx, dy) => {
-    cancelAnimationFrame(anim);
+    cancelAnim();
     cam.x += dx; cam.y += dy;
     applyCam();
   };
@@ -566,7 +611,7 @@
   // ── 工具栏事件 ────────────────────────────────────────────────────────
   document.addEventListener('click', (ev) => {
     const go = ev.target.closest('[data-go]');
-    if (go) { ev.preventDefault(); select(go.dataset.go); if (!go.closest('#pr-panel')) wrap.scrollIntoView({ block: 'nearest', behavior: 'smooth' }); return; }
+    if (go) { ev.preventDefault(); select(go.dataset.go); if (!go.closest('#pr-panel')) wrap.scrollIntoView({ block: 'nearest', behavior: prefersReducedMotion() ? 'auto' : 'smooth' }); return; }
     const bc = ev.target.closest('.pr-bchip');
     if (bc) {
       const b = bc.dataset.b, on = view.branches.includes(b);
