@@ -18,6 +18,84 @@ window.MOLASTRIA_NWF_DEMOS = (K, DEMOS) => {
   const withErr = (v, e) => { if (!Number.isFinite(v)) return '—'; if (!(e > 0)) return fix(v, 6); const d = clamp(Math.ceil(-lg(e)) + 1, 0, 7); return `${fix(v, d)}(${Math.round(e * 10 ** d)})`; };
   // 分批热身：第一次画的时候不等用户按播放，每帧做一点，做完为止
   const warm = (s, work) => { if (s.warm > 0) { s.warm -= 1; work(); if (s.warm > 0) s.redraw?.(); } };
+  // 懒加载 Web Worker 客户端：按通道只保留最新请求，丢弃过期响应；无 Worker 或加载失败时退回同步计算
+  const workerClient = (() => {
+    let w = null, broken = false, seq = 0, sidSeq = 0;
+    const pending = new Map(), lanes = new Map();
+    const failAll = () => {
+      broken = true;
+      if (w) { try { w.terminate(); } catch { /* ignore */ } w = null; }
+      for (const [, p] of pending) p.reject(new Error('worker'));
+      pending.clear();
+    };
+    const ensure = () => {
+      if (broken || typeof Worker === 'undefined') return null;
+      if (w) return w;
+      try { w = new Worker('nwf-worker.js'); } catch { broken = true; return null; }
+      w.onmessage = (ev) => {
+        const d = ev.data || {}, p = pending.get(d.id);
+        if (!p) return;
+        pending.delete(d.id);
+        if (d.type === 'done') p.resolve(d);
+        else p.reject(new Error(d.message || 'worker'));
+      };
+      w.onerror = () => failAll();
+      return w;
+    };
+    const active = () => !broken && typeof Worker !== 'undefined';
+    const call = (job, payload = {}) => {
+      const inst = ensure();
+      if (!inst) return Promise.reject(new Error('unavailable'));
+      const id = ++seq;
+      return new Promise((resolve, reject) => {
+        pending.set(id, { resolve, reject });
+        try { inst.postMessage({ id, job, ...payload }); }
+        catch (err) { pending.delete(id); failAll(); reject(err); }
+      });
+    };
+    const send = (job, payload = {}) => {
+      if (!w || broken) return;
+      try { w.postMessage({ id: ++seq, job, ...payload }); } catch { /* ignore */ }
+    };
+    const laneOf = (key) => {
+      if (!lanes.has(key)) lanes.set(key, { gen: 0, busy: false, queued: null });
+      return lanes.get(key);
+    };
+    const pump = (lane) => {
+      const req = lane.queued;
+      if (!req || lane.busy) return;
+      lane.queued = null;
+      lane.busy = true;
+      call(req.job, req.payload).then(
+        (res) => {
+          lane.busy = false;
+          if (req.gen === lane.gen) req.onDone(res);
+          pump(lane);
+        },
+        (err) => {
+          lane.busy = false;
+          if (req.gen === lane.gen) req.onError?.(err);
+          if (active()) pump(lane);
+          else lane.queued = null;
+        },
+      );
+    };
+    const latest = (key, job, payload, onDone, onError) => {
+      const lane = laneOf(key);
+      const gen = ++lane.gen;
+      lane.queued = { job, payload, gen, onDone, onError };
+      pump(lane);
+      return gen;
+    };
+    const cancel = (key) => {
+      const lane = lanes.get(key);
+      if (!lane) return;
+      lane.gen++;
+      lane.queued = null;
+    };
+    const nextSid = () => ++sidSeq;
+    return { active, call, send, latest, cancel, nextSid };
+  })();
   // 颜色变量 → [r, g, b]（让画布自己去认颜色）
   const rgb = (ctx, col) => { const old = ctx.fillStyle; ctx.fillStyle = '#000'; ctx.fillStyle = col; const t = String(ctx.fillStyle); ctx.fillStyle = old; if (t[0] === '#') return [1, 3, 5].map((i) => parseInt(t.slice(i, i + 2), 16)); return (t.match(/[\d.]+/g) || [0, 0, 0]).slice(0, 3).map(Number); };
   // 把 nx × ny 的数组（按行存，第 0 行在最下面）画成一块平滑的色图；paint(v) 返回 [r, g, b, 不透明度 0–1]
@@ -170,8 +248,39 @@ window.MOLASTRIA_NWF_DEMOS = (K, DEMOS) => {
 
   // ── 5. 氦的变分蒙特卡洛 ────────────────────────────────────────────
   const HE_MAX = 16000, HF = M.HE.HF, EX = M.HE.exact, corr = (E) => (HF - E) / (HF - EX);
-  const heFresh = (s, hard) => { if (hard || !s.st) s.st = M.heInit(200, s.seed || 1); const st = s.st, p = heP(s); st.series = []; st.acc = 0; st.tot = 0; st.hist.fill(0); st.nh = 0; for (let i = 0; i < 25; i++) M.heStep(st, p, 0.55, false); s.run = []; s.b = null; s.warm = 10; heGo(s, 25); };
-  const heGo = (s, n) => { const p = heP(s), st = s.st; for (let i = 0; i < n; i++) M.heStep(st, p); s.b = M.blocking(st.series); s.run.push([st.series.length, s.b.mean, s.b.err]); if (s.run.length > 400) s.run = s.run.filter((_, i) => i % 2 === 0 || i > 380); };
+  const heFreshSync = (s, hard) => { if (hard || !s.st) s.st = M.heInit(200, s.seed || 1); const st = s.st, p = heP(s); st.series = []; st.acc = 0; st.tot = 0; st.hist.fill(0); st.nh = 0; for (let i = 0; i < 25; i++) M.heStep(st, p, 0.55, false); s.run = []; s.b = null; s.warm = 10; heGoSync(s, 25); };
+  const heGoSync = (s, n) => { const p = heP(s), st = s.st; for (let i = 0; i < n; i++) M.heStep(st, p); s.b = M.blocking(st.series); s.run.push([st.series.length, s.b.mean, s.b.err]); if (s.run.length > 400) s.run = s.run.filter((_, i) => i % 2 === 0 || i > 380); };
+  const heStepAsync = (s, n) => {
+    if (s._heStepBusy || !s._heSnap || !workerClient.active()) return;
+    s._heStepBusy = true;
+    const gen = s._heGen;
+    workerClient.call('helium_step', { sessionId: s._sid, p: heP(s), n }).then(
+      (res) => {
+        s._heStepBusy = false;
+        if (gen !== s._heGen || !s._heSnap) return;
+        s._heSnap = { ...s._heSnap, seriesLen: res.seriesLen, b: res.b, run: res.run, acc: res.acc, tot: res.tot, hist: res.hist, nh: res.nh };
+        s.redraw?.();
+        if (s._heWarm > 0) { s._heWarm -= 1; heStepAsync(s, 25); }
+      },
+      () => { s._heStepBusy = false; },
+    );
+  };
+  const heFresh = (s, hard) => {
+    if (!workerClient.active()) { heFreshSync(s, hard); return; }
+    s._sid ||= workerClient.nextSid();
+    s._heGen = (s._heGen || 0) + 1;
+    s._heStepBusy = false;
+    s._heWarm = 10;
+    const gen = s._heGen;
+    workerClient.latest(`he:${s._sid}`, 'helium_init', { sessionId: s._sid, p: heP(s), seed: s.seed || 1, hard: !!hard },
+      (res) => {
+        if (gen !== s._heGen) return;
+        s._heSnap = res;
+        s.redraw?.();
+        if (s._heWarm > 0) { s._heWarm -= 1; heStepAsync(s, 25); }
+      },
+      () => { if (!workerClient.active()) { heFreshSync(s, hard); s.redraw?.(); } });
+  };
   const U = lin(0, 5, 101);
   DEMOS.helium = {
     title: L('给氦原子跑一次真的变分蒙特卡洛：三个数字，拿回 95 % 的相关能', 'A real variational Monte Carlo run on helium: three numbers recover 95 % of the correlation energy'), kind: 'exact',
@@ -179,15 +288,75 @@ window.MOLASTRIA_NWF_DEMOS = (K, DEMOS) => {
     ctl: [['al', L('α：电子云收多紧（1/a₀）', 'α: how tight the cloud is (1/a₀)'), 1.2, 2.4, 0.01, 1.84, (v) => v.toFixed(2)], ['be', L('β：电子隔多远就不再理会对方（1/a₀，越大越近）', 'β: how soon the electrons stop noticing each other (1/a₀; larger = sooner)'), 0.05, 2, 0.01, 0.35, (v) => v.toFixed(2)], ['c', L('c：一个在里、一个在外的倾向（1/a₀²）', 'c: the tendency to have one electron in and one out (1/a₀²)'), 0, 0.5, 0.005, 0, (v) => v.toFixed(3)]],
     chk: [['jas', L('Jastrow 因子 exp[½u/(1 + βu)]', 'Jastrow factor exp[½u/(1 + βu)]'), true]],
     btn: [[L('两个互不理睬的电子', 'Two electrons that ignore each other'), { al: 1.69, jas: false, c: 0 }], [L('加上 Jastrow', 'Add the Jastrow'), { al: 1.84, be: 0.35, jas: true, c: 0 }], [L('一个在里，一个在外', 'One in, one out'), { al: 1.8, be: 0.52, jas: true, c: 0.09 }]],
-    act: [[L('让电脑自己调', 'Let the computer tune it'), (s) => { const keys = s.jas ? ['alpha', 'beta', 'c'] : ['alpha', 'c'], r = M.heOptimise({ ...heP(s), beta: Math.min(s.be, 1.2), c: Math.max(s.c, 0.03) }, keys, { alpha: 1.2, beta: 0.05, c: 0 }, { alpha: 2.4, beta: 2, c: 0.5 }); s.al = +r.p.alpha.toFixed(2); if (s.jas) s.be = +r.p.beta.toFixed(2); s.c = +r.p.c.toFixed(3); heFresh(s); }], [L('换一批走子', 'New walkers'), (s) => { s.seed = (s.seed || 1) + 1; heFresh(s, true); }]],
-    state: () => ({ seed: 1 }), autoplay: true, fps: 15,
+    act: [[L('让电脑自己调', 'Let the computer tune it'), (s) => {
+      const keys = s.jas ? ['alpha', 'beta', 'c'] : ['alpha', 'c'];
+      const p0 = { ...heP(s), beta: Math.min(s.be, 1.2), c: Math.max(s.c, 0.03) };
+      const lo = { alpha: 1.2, beta: 0.05, c: 0 }, hi = { alpha: 2.4, beta: 2, c: 0.5 };
+      if (!workerClient.active()) {
+        const r = M.heOptimise(p0, keys, lo, hi);
+        s.al = +r.p.alpha.toFixed(2); if (s.jas) s.be = +r.p.beta.toFixed(2); s.c = +r.p.c.toFixed(3);
+        heFreshSync(s);
+        return;
+      }
+      s._sid ||= workerClient.nextSid();
+      s._heGen = (s._heGen || 0) + 1;
+      s._heStepBusy = false;
+      s._heWarm = 10;
+      const gen = s._heGen;
+      workerClient.latest(`he:${s._sid}`, 'helium_opt', { sessionId: s._sid, p: p0, keys, lo, hi, jas: s.jas, be: s.be, seed: s.seed || 1 },
+        (res) => {
+          if (gen !== s._heGen) return;
+          s.al = res.al; if (s.jas) s.be = res.be; s.c = res.c;
+          s._heSnap = res.init;
+          s.redraw?.();
+          if (s._heWarm > 0) { s._heWarm -= 1; heStepAsync(s, 25); }
+        },
+        () => {
+          if (!workerClient.active()) {
+            const r = M.heOptimise(p0, keys, lo, hi);
+            s.al = +r.p.alpha.toFixed(2); if (s.jas) s.be = +r.p.beta.toFixed(2); s.c = +r.p.c.toFixed(3);
+            heFreshSync(s);
+            s.redraw?.();
+          }
+        });
+    }], [L('换一批走子', 'New walkers'), (s) => { s.seed = (s.seed || 1) + 1; heFresh(s, true); }]],
+    state: () => ({ seed: 1, _sid: workerClient.nextSid() }), autoplay: true, fps: 15,
     changed(s) { heFresh(s); },
-    tick(s) { if (s.st.series.length >= HE_MAX) heFresh(s); heGo(s, 25); return s.st.series.length < HE_MAX; },
+    tick(s) {
+      if (!workerClient.active() || s.st) { if (s.st.series.length >= HE_MAX) heFreshSync(s); heGoSync(s, 25); return s.st.series.length < HE_MAX; }
+      if (!s._heSnap || s._heStepBusy) return true;
+      if (s._heSnap.seriesLen >= HE_MAX) { heFresh(s); return true; }
+      heStepAsync(s, 25);
+      return s._heSnap.seriesLen < HE_MAX;
+    },
+    dispose(s) {
+      s._heGen = (s._heGen || 0) + 1;
+      s._heWarm = 0;
+      s._heStepBusy = false;
+      if (s._sid) { workerClient.cancel(`he:${s._sid}`); workerClient.send('helium_dispose', { sessionId: s._sid }); }
+    },
     figs: [[0.17, L('相关能的温度计：0 % 是 Hartree–Fock 极限 −2.86168 Eh，100 % 是精确值 −2.903724 Eh。红针是走子现在给出的平均值，浅色是误差。', 'Correlation-energy thermometer: 0 % is the Hartree–Fock limit −2.86168 Eh, 100 % the exact −2.903724 Eh. The red needle is the walkers’ current average, the pale band its error.')], [0.44, L('能量的累计平均（细线，金色的带是分块误差）。蓝虚线：Hartree–Fock；绿虚线：精确值；灰虚线：这组参数的能量用数值积分算出来的值，走子应该收敛到它。', 'Running average of the energy (thin line, with the blocking error in gold). Blue dashes: Hartree–Fock; green dashes: exact; grey dashes: the energy of this trial function from numerical integration, to which the walkers should converge.')], [0.4, L('两个电子相距多远：柱子是走子数出来的，绿线是同一个函数的数值积分，灰虚线是关掉 Jastrow 和 c 之后的样子。靠近时少掉的那一块叫“库仑穴”。', 'How far apart the two electrons are: bars are counted from the walkers, the green line is the numerical integral of the same function, grey dashes the same with the Jastrow and c switched off. The part missing at short distance is the “Coulomb hole”.')]],
     note: L('ψ = e^(−α(r₁ + r₂)) · exp[½u/(1 + βu)] · [1 + c(r₁ − r₂)²]，u 是两个电子的距离，½ 由尖点条件定死，可以调的只有 α、β、c。哈密顿量是核固定、非相对论的氦。Hartree–Fock 极限 −2.861680 Eh，精确值 −2.903724 Eh（Pekeris 1959 年；2006、2007 年两组独立的计算直到小数点后第 40 位都一致），差 0.042044 Eh 就是相关能，约 26 kcal/mol。“让电脑自己调”最小化的是 s = r₁ + r₂、t = r₁ − r₂、u 坐标里三重数值积分得到的能量，没有抽样噪声。能量总在精确值上面（变分原理），蒙特卡洛的平均值可以因为误差暂时跑到下面。走子每次提议移动一个电子，正态分布，每个坐标的标准差 0.55 a₀。这个函数到 95 % 就停住了：三个参数能说的话就这么多，再往上要更灵活的函数。', 'ψ = e^(−α(r₁ + r₂)) · exp[½u/(1 + βu)] · [1 + c(r₁ − r₂)²], where u is the distance between the electrons; the ½ is fixed by the cusp condition, leaving only α, β and c to adjust. The Hamiltonian is non-relativistic helium with a fixed nucleus. Hartree–Fock limit −2.861680 Eh, exact −2.903724 Eh (Pekeris, 1959; two independent calculations of 2006 and 2007 agree to the 40th decimal place); the difference, 0.042044 Eh or about 26 kcal/mol, is the correlation energy. “Let the computer tune it” minimises the energy from a threefold numerical integral in s = r₁ + r₂, t = r₁ − r₂ and u, free of sampling noise. The energy always lies above the exact one (the variational principle), though a Monte Carlo average can stray below it within its error. Each proposal moves one electron by a Gaussian step of 0.55 a₀ per coordinate. This function stops at 95 %: that is all three parameters can say, and going further takes a more flexible function.'),
     draw(s, [tv, ev, hv], c) {
-      warm(s, () => heGo(s, 25));
-      const p = heP(s), key = JSON.stringify(p), Eq = memo(`he${key}`, () => M.heEnergy(p)), sd = memo(`hs${key}`, () => Math.sqrt(M.heMoments(p).var)), b = s.b, f = corr(b.mean), fe = b.err / (HF - EX), fq = corr(Eq);
+      const sync = !workerClient.active() || !!s.st;
+      if (sync) {
+        if (!s.st) heFreshSync(s);
+        warm(s, () => heGoSync(s, 25));
+      }
+      const snap = sync ? null : s._heSnap;
+      if (!sync && !snap) {
+        const { ctx, w, h } = fit(tv), lo = -0.6, hi = 1.08, x0 = 10, W = w - 20, X = (v) => x0 + ((clamp(v, lo, hi) - lo) / (hi - lo)) * W, y = h * 0.42, H = Math.max(14, h * 0.24);
+        ctx.fillStyle = c.line; ctx.fillRect(x0, y, W, H); ctx.fillStyle = c.info; ctx.globalAlpha = 0.35; ctx.fillRect(x0, y, X(0) - x0, H); ctx.globalAlpha = 1;
+        ctx.font = font(11, 600); ctx.textAlign = 'center'; ctx.fillStyle = c.ink2; ctx.strokeStyle = c.ink2; ctx.lineWidth = 1.4;
+        for (const [v, t] of [[0, '0 % · HF'], [0.5, '50 %'], [1, '100 %']]) { ctx.beginPath(); ctx.moveTo(X(v), y - 3); ctx.lineTo(X(v), y + H + 3); ctx.stroke(); ctx.fillText(t, clamp(X(v), 24, w - 26), y + H + 17); }
+        plot(ev, { x: [0, 800], y: [-2.93, -2.835], xl: L('走了多少步（每步 200 个走子）', 'steps taken (200 walkers each)'), yf: (t) => fix(t, 2), series: [{ xs: [0], ys: [NaN], color: c.ink, label: L('能量的累计平均（Eh）', 'running average of the energy (Eh)') }], hmarks: [{ y: HF, color: c.info }, { y: EX, color: c.accent }], texts: [{ x: 788, y: HF, dy: -5, s: 'Hartree–Fock', color: c.info, align: 'right' }, { x: 788, y: EX, dy: 13, s: L('精确', 'exact'), color: c.accent, align: 'right' }] });
+        plot(hv, { x: [0, 4.2], y: [0, 0.95], xl: L('两个电子的距离 u（a₀）', 'distance between the electrons u (a₀)'), yl: L('概率密度', 'probability density'), series: [] });
+        return [[L('走子给出的能量', 'Energy from the walkers'), '—', true], [L('拿回了多少相关能', 'Correlation energy recovered'), '—', true], [L('这个函数的能量（数值积分）', 'Energy of this function (numerical integral)'), '—'], [L('离精确值', 'Above the exact energy by'), '—'], [L('局域能量的标准差 σ', 'Standard deviation σ of the local energy'), '—'], [L('接受率', 'Acceptance'), '—']];
+      }
+      const p = heP(s), key = JSON.stringify(p);
+      const Eq = sync ? memo(`he${key}`, () => M.heEnergy(p)) : snap.eval.Eq;
+      const sd = sync ? memo(`hs${key}`, () => Math.sqrt(M.heMoments(p).var)) : snap.eval.sd;
+      const b = sync ? s.b : snap.b, f = corr(b.mean), fe = b.err / (HF - EX), fq = corr(Eq);
       { const { ctx, w, h } = fit(tv), lo = -0.6, hi = 1.08, x0 = 10, W = w - 20, X = (v) => x0 + ((clamp(v, lo, hi) - lo) / (hi - lo)) * W, y = h * 0.42, H = Math.max(14, h * 0.24);
         ctx.fillStyle = c.line; ctx.fillRect(x0, y, W, H); ctx.fillStyle = c.info; ctx.globalAlpha = 0.35; ctx.fillRect(x0, y, X(0) - x0, H); ctx.globalAlpha = 1;
         if (fq > 0) { ctx.fillStyle = c.accent; ctx.globalAlpha = 0.85; ctx.fillRect(X(0), y, X(fq) - X(0), H); ctx.globalAlpha = 1; }
@@ -195,12 +364,16 @@ window.MOLASTRIA_NWF_DEMOS = (K, DEMOS) => {
         for (const [v, t] of [[0, '0 % · HF'], [0.5, '50 %'], [1, '100 %']]) { ctx.beginPath(); ctx.moveTo(X(v), y - 3); ctx.lineTo(X(v), y + H + 3); ctx.stroke(); ctx.fillText(t, clamp(X(v), 24, w - 26), y + H + 17); }
         ctx.fillStyle = c.danger; ctx.globalAlpha = 0.25; ctx.fillRect(X(f - fe), y - 6, Math.max(2, X(f + fe) - X(f - fe)), H + 12); ctx.globalAlpha = 1; ctx.fillRect(X(f) - 1.2, y - 8, 2.4, H + 16);
         ctx.font = font(13, 700); ctx.textAlign = X(f) > w * 0.7 ? 'right' : X(f) < w * 0.2 ? 'left' : 'center'; ctx.fillText(`${(100 * f).toFixed(0).replace('-', '−')} %`, X(f), y - 12); }
-      const R = s.run, nmax = Math.max(800, R[R.length - 1][0]), yhi = Math.max(-2.835, Eq + 0.03), ylo = Math.min(-2.93, EX - 0.15 * (yhi - EX));
+      const R = sync ? s.run : snap.run, nmax = Math.max(800, R[R.length - 1][0]), yhi = Math.max(-2.835, Eq + 0.03), ylo = Math.min(-2.93, EX - 0.15 * (yhi - EX));
       plot(ev, { x: [0, nmax], y: [ylo, yhi], xl: L('走了多少步（每步 200 个走子）', 'steps taken (200 walkers each)'), yf: (t) => fix(t, 2), series: [{ xs: [0], ys: [NaN], color: c.ink, label: L('能量的累计平均（Eh）', 'running average of the energy (Eh)') }], hmarks: [{ y: HF, color: c.info }, { y: EX, color: c.accent }, { y: Eq, color: c.muted }], texts: [{ x: nmax * 0.985, y: HF, dy: -5, s: 'Hartree–Fock', color: c.info, align: 'right' }, { x: nmax * 0.985, y: EX, dy: 13, s: L('精确', 'exact'), color: c.accent, align: 'right' }],
         after({ ctx: g, X, Y }) { g.fillStyle = c.gold; g.globalAlpha = 0.35; g.beginPath(); R.forEach((r, i) => { const y = Y(r[1] + r[2]); if (i) g.lineTo(X(r[0]), y); else g.moveTo(X(r[0]), y); }); for (let i = R.length - 1; i >= 0; i--) g.lineTo(X(R[i][0]), Y(R[i][1] - R[i][2])); g.closePath(); g.fill(); g.globalAlpha = 1; g.strokeStyle = c.ink; g.lineWidth = 1.7; g.beginPath(); R.forEach((r, i) => { if (i) g.lineTo(X(r[0]), Y(r[1])); else g.moveTo(X(r[0]), Y(r[1])); }); g.stroke(); } });
-      const P = memo(`hu${key}`, () => M.hePairDist(p, U)), p0 = { ...p, jas: false, c: 0 }, P0 = memo(`hu${JSON.stringify(p0)}`, () => M.hePairDist(p0, U)), hx = Array.from(s.st.hist, (_, i) => (i + 0.5) / 15), hy = Array.from(s.st.hist, (v) => (v * 15) / Math.max(1, s.st.nh));
+      const P = sync ? memo(`hu${key}`, () => M.hePairDist(p, U)) : snap.eval.P;
+      const p0 = { ...p, jas: false, c: 0 };
+      const P0 = sync ? memo(`hu${JSON.stringify(p0)}`, () => M.hePairDist(p0, U)) : snap.eval.P0;
+      const hist = sync ? s.st.hist : snap.hist, nh = sync ? s.st.nh : snap.nh, acc = sync ? s.st.acc : snap.acc, tot = sync ? s.st.tot : snap.tot;
+      const hx = Array.from(hist, (_, i) => (i + 0.5) / 15), hy = Array.from(hist, (v) => (v * 15) / Math.max(1, nh));
       plot(hv, { x: [0, 4.2], y: [0, 0.95], xl: L('两个电子的距离 u（a₀）', 'distance between the electrons u (a₀)'), yl: L('概率密度', 'probability density'), series: [{ xs: hx, ys: hy, bars: 1 / 15, base: 0, color: c.gold, alpha: 0.5 }, { xs: U, ys: P0, color: c.muted, dash: [5, 4], width: 2 }, { xs: U, ys: P, color: c.accent, width: 2.4 }] });
-      return [[L('走子给出的能量', 'Energy from the walkers'), `${withErr(b.mean, b.err)} Eh`, true], [L('拿回了多少相关能', 'Correlation energy recovered'), `${(100 * fq).toFixed(1).replace('-', '−')} %`, true], [L('这个函数的能量（数值积分）', 'Energy of this function (numerical integral)'), `${fix(Eq, 5)} Eh`], [L('离精确值', 'Above the exact energy by'), `${fix((Eq - EX) * 1000, 1)} mEh · ${fix((Eq - EX) * KC, 1)} kcal/mol`], [L('局域能量的标准差 σ', 'Standard deviation σ of the local energy'), `${fix(sd, 3)} Eh`], [L('接受率', 'Acceptance'), pc(s.st.acc / Math.max(1, s.st.tot), 0)]];
+      return [[L('走子给出的能量', 'Energy from the walkers'), `${withErr(b.mean, b.err)} Eh`, true], [L('拿回了多少相关能', 'Correlation energy recovered'), `${(100 * fq).toFixed(1).replace('-', '−')} %`, true], [L('这个函数的能量（数值积分）', 'Energy of this function (numerical integral)'), `${fix(Eq, 5)} Eh`], [L('离精确值', 'Above the exact energy by'), `${fix((Eq - EX) * 1000, 1)} mEh · ${fix((Eq - EX) * KC, 1)} kcal/mol`], [L('局域能量的标准差 σ', 'Standard deviation σ of the local energy'), `${fix(sd, 3)} Eh`], [L('接受率', 'Acceptance'), pc(acc / Math.max(1, tot), 0)]];
     },
   };
 
@@ -289,17 +462,49 @@ window.MOLASTRIA_NWF_DEMOS = (K, DEMOS) => {
   const LA = [1.15, 2.5], LB = [0.02, 1.5], NA = 46, NB = 40;
   const WAY = [['gd', L('普通梯度', 'plain gradient'), 'info'], ['mom', L('动量', 'momentum'), 'gold'], ['sr', L('自然梯度', 'natural gradient'), 'danger']];
   const paths = (s) => memo(`ls${s.from}|${s.f}|${s.lk}`, () => { const b = BEST(), k = e10(s.lk), lim = M.lsLimits(b, k), out = {}; for (const [m] of WAY) out[m] = M.lsPath(m, ...FROM[s.from], s.f * lim[m], k, 400, b.E); return { out, lim }; });
+  const lsClient = { best: null, T: null, paths: new Map() };
+  const lsRequest = (s) => {
+    if (!workerClient.active()) return;
+    s._sid ||= workerClient.nextSid();
+    const key = `${s.from}|${s.f}|${s.lk}`;
+    if (lsClient.best && lsClient.T && lsClient.paths.has(key)) {
+      const hit = lsClient.paths.get(key);
+      s._lsSnap = { b: lsClient.best, T: lsClient.T, out: hit.out, lim: hit.lim };
+      return;
+    }
+    workerClient.latest(`ls:${s._sid}`, 'landscape', { from: s.from, f: s.f, lk: s.lk, needMap: !lsClient.T },
+      (res) => {
+        lsClient.best = res.b;
+        if (res.T) lsClient.T = res.T;
+        if (lsClient.paths.size > 60) lsClient.paths.clear();
+        lsClient.paths.set(res.key, { out: res.out, lim: res.lim });
+        s._lsSnap = { b: lsClient.best, T: lsClient.T, out: res.out, lim: res.lim };
+        s.redraw?.();
+      },
+      () => { if (!workerClient.active()) { s._lsSync = true; s.redraw?.(); } });
+  };
   DEMOS.landscape = {
     title: L('同一个起点，三种下山的走法：普通梯度、动量、自然梯度', 'One starting point, three ways downhill: plain gradient, momentum and natural gradient'), kind: 'exact',
     intro: L('第四章里那个氦原子的 α 和 β，这回让电脑自己调。底图是能量的等高线，三条路从同一点出发。按“播放”看它们走：普通梯度（蓝）几步冲到谷底的那条线上，然后慢慢往前挪，要八十步才到；动量（金）来回冲过头，也要六十多步；自然梯度（红）第八步就到。再拖“β 用多大的单位”：这只是给同一个参数换个写法，波函数一点没变，可是 k 到 3，普通梯度走四百步也到不了；k 到 10，动量也到不了；红色的路纹丝不动。自然梯度量的是波函数变了多少，不是参数变了多少。', 'The α and β of the helium atom from chapter 4, this time tuned by the computer. The background shows contours of the energy; three paths leave from the same point. Press Play: the plain gradient (blue) rushes to the valley floor in a few steps, then creeps along it and needs about eighty; momentum (gold) keeps overshooting and also takes more than sixty; the natural gradient (red) is there at step eight. Now drag “Unit used for β”: that only rewrites the same parameter and leaves the wavefunction untouched, yet at k = 3 the plain gradient does not arrive in four hundred steps, and at k = 10 neither does momentum, while the red path does not move at all. The natural gradient measures how much the wavefunction changes, not how much the parameters do.'),
     sel: [['from', L('从哪里出发', 'Starting point'), [['a', 'α = 2.30, β = 0.90'], ['b', 'α = 2.20, β = 0.08'], ['c', 'α = 1.50, β = 0.10'], ['d', L('α = 1.30, β = 1.30（很远）', 'α = 1.30, β = 1.30 (far away)')]], 'a']],
     ctl: [['f', L('步长（占各自稳定上限的比例）', 'Step size (fraction of each method’s stability limit)'), 0.1, 1.1, 0.01, 0.4, (v) => pc(v, 0)], ['lk', L('β 用多大的单位（β′ = kβ）', 'Unit used for β (β′ = kβ)'), -0.5, 1, 0.01, 0, (v) => `k = ${fix(e10(v), 2)}`], ['n', L('走到第几步', 'Steps taken'), 0, 400, 1, 40, (v) => String(v)]],
     btn: [[L('k = 3', 'k = 3'), { lk: 0.48 }], [L('k = 10', 'k = 10'), { lk: 1 }], [L('步子大到来回撞', 'Steps big enough to bounce'), { f: 0.95 }], [L('起点很远', 'A distant start'), { from: 'd', f: 0.4 }], [L('恢复（k = 1）', 'Reset (k = 1)'), { f: 0.4, lk: 0, n: 40, from: 'a' }]],
+    state: () => ({ _sid: workerClient.nextSid() }),
+    changed(s, k) { if (k !== 'n' || !s._lsSnap) lsRequest(s); },
+    dispose(s) { if (s._sid) workerClient.cancel(`ls:${s._sid}`); },
     fps: 14, tick(s) { if (s.n >= 400) s.n = 0; s.n = Math.min(400, s.n + Math.max(1, Math.round(s.n * 0.06))); return s.n < 400; },
     figs: [[0.66, L('氦原子的能量随 α、β 变化（绿色越浓越低，等高线按对数排）。圆圈是起点，星号是最低点 −2.890267 Eh。', 'Helium’s energy as a function of α and β (the greener the lower, contours spaced logarithmically). The circle is the start, the star the minimum, −2.890267 Eh.')], [0.4, L('离最低能量还差多少（对数坐标）随步数变化。蓝：普通梯度；金：动量；红：自然梯度；灰虚线是 0.1 mEh。', 'Distance from the lowest energy (log scale) against the number of steps. Blue: plain gradient; gold: momentum; red: natural gradient; the grey dashes mark 0.1 mEh.')]],
     note: L('波函数是 ψ = e^(−α(r₁ + r₂)) exp[½u/(1 + βu)]。能量、梯度和量子几何张量 S 都由 (s, u) 二重数值积分精确算出，没有抽样噪声；真实计算里它们都来自几千个样本。自然梯度在这里就是随机重构（SR）：δp = −τ S⁻¹ f，Sᵢⱼ 是对数导数 ∂ln ψ/∂pᵢ 的协方差，f 是能量梯度的一半；步长趋于零时它等于把虚时间演化投影到这族波函数上。为了公平，三种方法的步长都按各自在最低点附近的稳定上限取同一个比例：普通梯度 2/λ_max，动量（μ = 0.9）2(1 + μ)/λ_max，自然梯度按 S⁻¹H 算。换单位 β′ = kβ 时，普通梯度的更新折回原来的单位是 −η(∂E/∂β)/k²，所以路径会变；S 跟着一起变换，正好抵消。单位碰巧选得好（k 约 0.3），普通梯度十步也能到；难处在于事先不知道哪个单位好，参数成千上万时更没法一个个去试。从很远的起点出发时，自然梯度也会一步迈过头：S 只在当前这一点附近有效，所以实际计算都要限制每一步的长度。这里只有两个参数，求 S⁻¹ 不值一提；几十万个参数时算不起，才有 K-FAC、MinSR 和 SPRING。', 'The wavefunction is ψ = e^(−α(r₁ + r₂)) exp[½u/(1 + βu)]. Energy, gradient and the quantum geometric tensor S are computed exactly by a double numerical integral over (s, u), with no sampling noise; in a real calculation they all come from a few thousand samples. The natural gradient here is stochastic reconfiguration (SR): δp = −τ S⁻¹ f, where Sᵢⱼ is the covariance of the logarithmic derivatives ∂ln ψ/∂pᵢ and f half the energy gradient; for vanishing step it is imaginary-time evolution projected onto this family of functions. To be fair, each method uses the same fraction of its own stability limit near the minimum: 2/λ_max for the plain gradient, 2(1 + μ)/λ_max for momentum (μ = 0.9), and the corresponding value from S⁻¹H for the natural gradient. When the unit changes, β′ = kβ, the plain-gradient update translated back to the old unit is −η(∂E/∂β)/k², so the path changes; S transforms along and cancels it exactly. With a lucky unit (k near 0.3) the plain gradient, too, arrives in ten steps; the trouble is that nobody knows the lucky unit in advance, and with many thousands of parameters they cannot be tried one by one. From a distant start even the natural gradient takes a step too far: S is only valid near the current point, so real calculations limit the length of every step. With two parameters S⁻¹ costs nothing; with several hundred thousand it is unaffordable, which is why K-FAC, MinSR and SPRING exist.'),
     draw(s, [cv, pv], c) {
-      const b = BEST(), T = memo('lsmap', () => { const f = new Float64Array(NA * NB); for (let j = 0; j < NB; j++) for (let i = 0; i < NA; i++) f[j * NA + i] = lg(Math.max(1e-6, M.heGeom(LA[0] + ((LA[1] - LA[0]) * i) / (NA - 1), LB[0] + ((LB[1] - LB[0]) * j) / (NB - 1), 14, 10).E - b.E)); return f; }), { out, lim } = paths(s), n = Math.round(s.n);
+      const n = Math.round(s.n), sync = !workerClient.active() || !!s._lsSync;
+      if (!sync && !s._lsSnap) {
+        plot(cv, { x: LA, y: LB, xl: L('α（电子云的松紧）', 'α (tightness of the cloud)'), yl: 'β', after({ ctx: g, X, Y }) { g.strokeStyle = c.ink; g.lineWidth = 2; g.beginPath(); g.arc(X(FROM[s.from][0]), Y(FROM[s.from][1]), 6, 0, 2 * PI); g.stroke(); } });
+        plot(pv, { logy: true, x: [0, Math.max(40, n)], y: [-7, 0.3], xl: L('步数', 'steps'), yl: L('离最低点（Eh）', 'above the minimum (Eh)'), series: [], hmarks: [{ y: 1e-4, color: c.muted }] });
+        return [...WAY.map(([m, t]) => [L(`${t}：差距小于 0.1 mEh`, `${t[0].toUpperCase()}${t.slice(1)}: within 0.1 mEh at`), '—', m === 'sr']), [L('参数空间里最陡和最平的曲率之比', 'Steepest over flattest curvature, in parameters'), '—'], [L('同一个比值，用波函数的变化来量', 'The same ratio, measured by the wavefunction'), '—']];
+      }
+      const b = sync ? BEST() : s._lsSnap.b;
+      const T = sync ? memo('lsmap', () => { const f = new Float64Array(NA * NB); for (let j = 0; j < NB; j++) for (let i = 0; i < NA; i++) f[j * NA + i] = lg(Math.max(1e-6, M.heGeom(LA[0] + ((LA[1] - LA[0]) * i) / (NA - 1), LB[0] + ((LB[1] - LB[0]) * j) / (NB - 1), 14, 10).E - b.E)); return f; }) : s._lsSnap.T;
+      const { out, lim } = sync ? paths(s) : s._lsSnap;
       plot(cv, { x: LA, y: LB, xl: L('α（电子云的松紧）', 'α (tightness of the cloud)'), yl: 'β', after({ ctx: g, X, Y, pad, W, H }) {
         const a = rgb(g, c.accent); heat(g, pad.l, pad.t, W, H, T, NA, NB, (v) => [a[0], a[1], a[2], clamp(0.62 - 0.17 * (v + 4), 0.02, 0.72)]);
         for (const lv of [-4, -3.5, -3, -2.5, -2, -1.5, -1]) strokeIso(g, M.isoLines(T, NA, NB, lv), pad.l, pad.t, W, H, NA, NB, c.ink2, lv % 1 === 0 ? 1.1 : 0.5);
@@ -314,9 +519,52 @@ window.MOLASTRIA_NWF_DEMOS = (K, DEMOS) => {
   // ── 9. 现场训练一个小网络 ──────────────────────────────────────────
   const OPT = [['gd', L('普通梯度', 'plain gradient'), 'info', 0.05], ['adam', 'Adam', 'gold', 0.02], ['sr', L('随机重构 SR', 'stochastic reconfiguration (SR)'), 'danger', 0.08]];
   const pot = (s) => M.oscV[s.pot](s.a);
-  const trFresh = (s) => { const H = Math.round(s.H), W = +s.W; s.V = pot(s); s.ref = memo(`g${s.pot}${s.a}`, () => M.grid1D(s.V)); s.nets = OPT.map(([opt]) => M.trainInit({ H, seed: s.seed || 1, W, opt })); s.err = OPT.map(() => []); s.n = 0; s.warm = 20; trLog(s); };
-  const trLog = (s) => s.nets.forEach((t, i) => { const r = M.netExact(t.th, t.H, s.V); t.now = r; s.err[i].push([s.n, r.E - s.ref.E]); });
-  const trGo = (s, k) => { for (let i = 0; i < k; i++) { s.nets.forEach((t, j) => M.trainStep(t, s.V, OPT[j][3] * e10(s.lr))); s.n++; } trLog(s); };
+  const trFreshSync = (s) => { const H = Math.round(s.H), W = +s.W; s.V = pot(s); s.ref = memo(`g${s.pot}${s.a}`, () => M.grid1D(s.V)); s.nets = OPT.map(([opt]) => M.trainInit({ H, seed: s.seed || 1, W, opt })); s.err = OPT.map(() => []); s.n = 0; s.warm = 20; trLogSync(s); };
+  const trLogSync = (s) => s.nets.forEach((t, i) => { const r = M.netExact(t.th, t.H, s.V); t.now = r; s.err[i].push([s.n, r.E - s.ref.E]); });
+  const trGoSync = (s, k) => { for (let i = 0; i < k; i++) { s.nets.forEach((t, j) => M.trainStep(t, s.V, OPT[j][3] * e10(s.lr))); s.n++; } trLogSync(s); };
+  const trStepAsync = (s, k) => {
+    if (s._trBusy || !s._trSnap || !workerClient.active()) return;
+    s._trBusy = true;
+    const gen = s._trGen;
+    workerClient.call('train_step', { sessionId: s._sid, k, lrScale: e10(s.lr) }).then(
+      (res) => {
+        s._trBusy = false;
+        if (gen !== s._trGen || !s._trSnap) return;
+        s._trSnap = { ...s._trSnap, n: res.n, H: res.H, ths: res.ths, norms: res.norms, srVar: res.srVar };
+        s.n = res.n;
+        res.errPoint.forEach((e, i) => s.err[i].push([res.n, e]));
+        const ms = res.elapsedMs;
+        s.k = ms > 30 ? Math.max(1, k >> 1) : ms < 12 && s.n > 60 ? Math.min(6, k + 1) : k;
+        s.redraw?.();
+        if (s._trWarm > 0) { s._trWarm -= 1; trStepAsync(s, 2); }
+      },
+      () => { s._trBusy = false; },
+    );
+  };
+  const trFresh = (s) => {
+    if (!workerClient.active()) { trFreshSync(s); return; }
+    s._sid ||= workerClient.nextSid();
+    s._trGen = (s._trGen || 0) + 1;
+    s._trBusy = true;
+    s._trWarm = 20;
+    s.V = pot(s);
+    s.n = 0;
+    const gen = s._trGen;
+    workerClient.latest(`tr:${s._sid}`, 'train_init', { sessionId: s._sid, pot: s.pot, a: s.a, H: Math.round(s.H), W: +s.W, seed: s.seed || 1 },
+      (res) => {
+        if (gen !== s._trGen) return;
+        s._trBusy = false;
+        s._trSnap = res;
+        s.n = res.n;
+        s.err = res.errPoint.map((e) => [[res.n, e]]);
+        s.redraw?.();
+        if (s._trWarm > 0) { s._trWarm -= 1; trStepAsync(s, 2); }
+      },
+      () => {
+        s._trBusy = false;
+        if (!workerClient.active()) { trFreshSync(s); s.redraw?.(); }
+      });
+  };
   DEMOS.train = {
     title: L('现场训练：三个一模一样的小网络，三种优化器，看谁先学会基态', 'Trained live: three identical small networks, three optimisers, one race to the ground state'), kind: 'toy',
     intro: L('一个粒子在一维势里，波函数就是一个小神经网络：ψ(x) = e^(f(x))，f 有一个隐藏层。三个网络从同样的随机参数出发，每一步都做同一件事：让走子走几步、算局域能量、按梯度改参数；没有人给它们看过正确答案。不同的只是怎样改。让它跑一会儿：红线（SR）几十步就落到千分之几，金线（Adam）要几百步，蓝线（普通梯度）停在半路。图二最值得看：学对了的网络，局域能量是一条水平线，正好等于精确的基态能量。', 'One particle in a one-dimensional potential, and the wavefunction is a small neural network: ψ(x) = e^(f(x)), where f has a single hidden layer. Three networks start from the same random parameters, and at every step all do the same thing: move the walkers a little, compute local energies, change the parameters along the gradient. Nobody shows them the right answer. They differ only in how the change is made. Let it run: the red line (SR) is within a few thousandths after some tens of steps, the gold one (Adam) needs hundreds, the blue one (plain gradient) gets stuck halfway. The second figure is the one to watch: once a network has learnt the state, its local energy is a flat line exactly at the true ground-state energy.'),
@@ -324,29 +572,107 @@ window.MOLASTRIA_NWF_DEMOS = (K, DEMOS) => {
     ctl: [['a', L('坎的高度（双势阱）或 λ（非谐振子），单位 ħ = m = 1', 'Barrier height (double well) or λ (anharmonic), in units ħ = m = 1'), 0.5, 6, 0.1, 3, (v) => v.toFixed(1)], ['H', L('隐藏层有几个神经元', 'Neurons in the hidden layer'), 2, 16, 1, 10, (v) => L(`${v}（共 ${3 * v + 1} 个参数）`, `${v} (${3 * v + 1} parameters)`)], ['lr', L('步长（默认值的几倍）', 'Step size (times the default)'), -1, 0.6, 0.05, 0, (v) => `× ${fix(e10(v), 2)}`]],
     btn: [[L('坎很高', 'A high barrier'), { pot: 'well', a: 6, H: 10, lr: 0 }], [L('非谐振子', 'Anharmonic oscillator'), { pot: 'quart', a: 1, H: 10, lr: 0 }], [L('只有三个神经元', 'Only three neurons'), { pot: 'well', a: 3, H: 3, lr: 0 }], [L('步子迈大四倍', 'Steps four times longer'), { pot: 'well', a: 6, H: 10, lr: 0.6 }], [L('恢复', 'Reset'), { pot: 'well', a: 3, H: 10, lr: 0 }]],
     act: [[L('换一组随机参数重来', 'Restart from new random parameters'), (s) => { s.seed = (s.seed || 1) + 1; trFresh(s); }]],
-    state: () => ({ seed: 1 }), autoplay: true, fps: 12,
+    state: () => ({ seed: 1, _sid: workerClient.nextSid() }), autoplay: true, fps: 12,
     changed(s, k) { if (k !== 'lr') trFresh(s); },
-    tick(s) { if (s.n >= 800) trFresh(s); const t = performance.now(), k = s.k || 2; trGo(s, k); const ms = performance.now() - t; s.k = ms > 30 ? Math.max(1, k >> 1) : ms < 12 && s.n > 60 ? Math.min(6, k + 1) : k; return s.n < 800; }, // 慢的设备上每帧少走几步
+    tick(s) {
+      if (!workerClient.active() || s.nets) { if (s.n >= 800) trFreshSync(s); const t = performance.now(), k = s.k || 2; trGoSync(s, k); const ms = performance.now() - t; s.k = ms > 30 ? Math.max(1, k >> 1) : ms < 12 && s.n > 60 ? Math.min(6, k + 1) : k; return s.n < 800; }
+      if (s._trBusy || !s._trSnap) return true;
+      if (s.n >= 800) { trFresh(s); return true; }
+      trStepAsync(s, s.k || 2);
+      return s.n < 800;
+    },
+    dispose(s) {
+      s._trGen = (s._trGen || 0) + 1;
+      s._trBusy = false;
+      s._trWarm = 0;
+      if (s._sid) { workerClient.cancel(`tr:${s._sid}`); workerClient.send('train_dispose', { sessionId: s._sid }); }
+    },
     figs: [[0.5, L('势能（灰）、精确的基态概率 |ψ|²（绿色填充）和三个网络现在的 |ψ|²（蓝：普通梯度，金：Adam，红：SR）。', 'The potential (grey), the exact ground-state probability |ψ|² (green fill) and the current |ψ|² of the three networks (blue: plain gradient, gold: Adam, red: SR).')], [0.4, L('三个网络的局域能量 E_L(x)。绿虚线是精确的基态能量；网络越对，它的线越平。', 'Local energy E_L(x) of the three networks. The green dashed line is the exact ground-state energy; the better the network, the flatter its line.')], [0.42, L('能量误差（对数坐标）随训练步数变化。', 'Energy error (log scale) against training steps.')]],
     note: L('f(x) = Σ vₖ tanh(wₖx + bₖ) − ½κ²x²，最后一项保证波函数在远处趋于零，κ 也一起学。单位 ħ = m = 1。双势阱是 V = h(x²/2.25 − 1)²，谷底在 ±1.5。精确的基态由三点差分的格点对角化和 Richardson 外推得到。训练只用走子手里的局域能量；图三画的误差是另外在细格子上数值积分量出来的，网络自己看不到。梯度 2⟨(E_L − E)O⟩，O 是对数导数；SR 解方程 (S + ε)δ = −ηg，另外限制每步在波函数空间里的长度。默认步长：普通梯度 0.05，Adam 0.02，SR 0.08。比步数对 SR 有利：它每一步多解一个线性方程组，这里 31 个参数不算什么，几十万个参数时就是主要的开销。把步长拖大，SR 会失稳：太大的一步虚时间会把高能量的成分放大。双势阱的坎高时，走子很少翻过去，两边的比例要很久才对。只有三个神经元时，SR 的误差降到千分之几就停住：不是没训练好，是这么小的网络写不出来。这是一维玩具，没有电子之间的作用，也没有反对称。', 'f(x) = Σ vₖ tanh(wₖx + bₖ) − ½κ²x²; the last term makes the wavefunction vanish far away, and κ is learnt too. Units ħ = m = 1. The double well is V = h(x²/2.25 − 1)² with minima at ±1.5. The exact ground state comes from diagonalising a three-point difference grid with Richardson extrapolation. Training uses only the local energies seen by the walkers; the error in the third figure is measured separately by numerical integration on a fine grid and is never shown to the networks. The gradient is 2⟨(E_L − E)O⟩ with O the logarithmic derivatives; SR solves (S + ε)δ = −ηg and also limits the length of each step in the space of wavefunctions. Default step sizes: plain gradient 0.05, Adam 0.02, SR 0.08. Counting steps favours SR: each of its steps solves an extra linear system, which is nothing for 31 parameters and the main expense for several hundred thousand. Make the step too large and SR becomes unstable: too long a step in imaginary time amplifies the high-energy components. When the barrier of the double well is high, walkers rarely cross it and the balance between the two sides takes long to come right. With only three neurons the SR error stops at a few thousandths: not for lack of training, but because so small a network cannot write the function. This is a one-dimensional toy without electron repulsion or antisymmetry.'),
     draw(s, [cv, ev, tv], c) {
-      warm(s, () => trGo(s, 2));
-      const xs = lin(-3.6, 3.6, 241), R = s.ref, pr = (x) => { const t = (x - R.x[0]) / R.h, i = clamp(Math.floor(t), 0, R.x.length - 2), u = t - i, p = R.psi[i] * (1 - u) + R.psi[i + 1] * u; return p * p; }, pe = xs.map(pr), top = Math.max(...pe) * 1.75, V = xs.map(s.V), vs = top / Math.max(s.pot === 'well' ? s.a * 1.9 : 5, 2.4);
-      const nets = s.nets.map((t) => xs.map((x) => { const r = M.netEval(t.th, t.H, x); return [(t.now.norm * Math.exp(r[0])) ** 2, M.netEL(r, s.V, x)]; }));
+      const sync = !workerClient.active() || !!s.nets;
+      if (sync) {
+        if (!s.nets) trFreshSync(s);
+        warm(s, () => trGoSync(s, 2));
+      }
+      const xs = lin(-3.6, 3.6, 241), Vfn = s.V || pot(s), V = xs.map(Vfn);
+      if (!sync && !s._trSnap) {
+        const top = 1, vs = top / Math.max(s.pot === 'well' ? s.a * 1.9 : 5, 2.4);
+        plot(cv, { x: [-3.6, 3.6], y: [0, top], xl: 'x', yl: '|ψ|²', yt: [], series: [{ xs, ys: V.map((v) => v * vs), color: c.muted, width: 1.6 }] });
+        plot(ev, { x: [-3.6, 3.6], y: [-2.2, 2.2], xl: 'x', yl: 'E_L(x)', series: [] });
+        plot(tv, { logy: true, x: [0, 120], y: [-6, 1], xl: L('训练了多少步', 'training steps'), yl: L('E − E₀', 'E − E₀'), series: [] });
+        return [[L('精确的基态能量', 'Exact ground-state energy'), '—'], ...OPT.map((o, i) => [L(`误差：${o[1]}`, `Error: ${o[1]}`), '—', i === 2]), [L('SR 网络的局域能量起伏 σ', 'Spread σ of the SR network’s local energy'), '—'], [L('训练了', 'Trained for'), L('0 步', '0 steps')]];
+      }
+      let pe, E0, nets, srVar;
+      if (sync) {
+        const R = s.ref, pr = (x) => { const t = (x - R.x[0]) / R.h, i = clamp(Math.floor(t), 0, R.x.length - 2), u = t - i, p = R.psi[i] * (1 - u) + R.psi[i + 1] * u; return p * p; };
+        pe = xs.map(pr);
+        E0 = R.E;
+        nets = s.nets.map((t) => xs.map((x) => { const r = M.netEval(t.th, t.H, x); return [(t.now.norm * Math.exp(r[0])) ** 2, M.netEL(r, Vfn, x)]; }));
+        srVar = s.nets[2].now.var;
+      } else {
+        const snap = s._trSnap;
+        pe = Array.from(snap.pe);
+        E0 = snap.E0;
+        nets = snap.ths.map((th, i) => xs.map((x) => { const r = M.netEval(th, snap.H, x); return [(snap.norms[i] * Math.exp(r[0])) ** 2, M.netEL(r, Vfn, x)]; }));
+        srVar = snap.srVar;
+      }
+      const top = Math.max(...pe) * 1.75, vs = top / Math.max(s.pot === 'well' ? s.a * 1.9 : 5, 2.4);
       plot(cv, { x: [-3.6, 3.6], y: [0, top], xl: 'x', yl: '|ψ|²', yt: [], series: [{ xs, ys: pe, color: c.accent, width: 2, fill: true }, { xs, ys: V.map((v) => v * vs), color: c.muted, width: 1.6 }, ...nets.map((q, i) => ({ xs, ys: q.map((p) => p[0]), color: c[OPT[i][2]], width: i === 2 ? 2.6 : 2, label: i === 2 ? 'SR' : OPT[i][1] }))] });
-      const E0 = R.E, span = 2.2;
+      const span = 2.2;
       plot(ev, { x: [-3.6, 3.6], y: [E0 - span, E0 + span], xl: 'x', yl: 'E_L(x)', series: nets.map((q, i) => ({ xs, ys: q.map((p, k) => (pe[k] < 1e-5 ? NaN : clamp(p[1], E0 - 3 * span, E0 + 3 * span))), color: c[OPT[i][2]], width: i === 2 ? 2.6 : 1.8 })), hmarks: [{ y: E0, color: c.accent }] });
       plot(tv, { logy: true, x: [0, Math.max(120, s.n)], y: [-6, 1], xl: L('训练了多少步', 'training steps'), yl: L('E − E₀', 'E − E₀'), series: s.err.map((e, i) => ({ xs: e.map((q) => q[0]), ys: e.map((q) => Math.max(q[1], 1e-7)), color: c[OPT[i][2]], width: 2.2 })) });
       const er = s.err.map((e) => e[e.length - 1][1]);
-      return [[L('精确的基态能量', 'Exact ground-state energy'), fix(E0, 5)], ...OPT.map((o, i) => [L(`误差：${o[1]}`, `Error: ${o[1]}`), fmt(Math.max(er[i], 0), 2), i === 2]), [L('SR 网络的局域能量起伏 σ', 'Spread σ of the SR network’s local energy'), fmt(Math.sqrt(s.nets[2].now.var), 2)], [L('训练了', 'Trained for'), L(`${s.n} 步`, `${s.n} steps`)]];
+      return [[L('精确的基态能量', 'Exact ground-state energy'), fix(E0, 5)], ...OPT.map((o, i) => [L(`误差：${o[1]}`, `Error: ${o[1]}`), fmt(Math.max(er[i], 0), 2), i === 2]), [L('SR 网络的局域能量起伏 σ', 'Spread σ of the SR network’s local energy'), fmt(Math.sqrt(srVar), 2)], [L('训练了', 'Trained for'), L(`${s.n} 步`, `${s.n} steps`)]];
     },
   };
 
   // ── 10. 受限玻尔兹曼机 ─────────────────────────────────────────────
   const RLR = { sr: 0.05, adam: 0.02, gd: 0.01 };
   // 每个权重各自独立时参数多十倍，α = 2 走一步就要一百多毫秒，所以那时 α 固定为 1
-  const rbFresh = (s) => { if (!s.sh && s.al > 1) s.al = 1; const N = +s.N; s.st = M.rbmInit({ N, alpha: Math.round(s.al), shared: s.sh, seed: s.seed || 1 }); s.e0 = M.isingExact(N, s.h); s.ed = memo(`ed${N}|${s.h}`, () => M.isingED(N, s.h).psi); s.hist = []; s.k = 0; s.warm = s.sh ? 24 : 12; rbGo(s, 1); };
-  const rbGo = (s, k) => { for (let i = 0; i < k; i++) { s.now = M.rbmStep(s.st, s.h, s.opt, RLR[s.opt]); s.hist.push([s.st.n - 1, (s.now.E - s.e0) / -s.e0, s.now.V]); } };
+  const rbFreshSync = (s) => { if (!s.sh && s.al > 1) s.al = 1; const N = +s.N; s.st = M.rbmInit({ N, alpha: Math.round(s.al), shared: s.sh, seed: s.seed || 1 }); s.e0 = M.isingExact(N, s.h); s.ed = memo(`ed${N}|${s.h}`, () => M.isingED(N, s.h).psi); s.hist = []; s.k = 0; s.warm = s.sh ? 24 : 12; rbGoSync(s, 1); };
+  const rbGoSync = (s, k) => { for (let i = 0; i < k; i++) { s.now = M.rbmStep(s.st, s.h, s.opt, RLR[s.opt]); s.hist.push([s.st.n - 1, (s.now.E - s.e0) / -s.e0, s.now.V]); } };
+  const rbStepAsync = (s, k) => {
+    if (s._rbBusy || !s._rbSnap || !workerClient.active()) return;
+    s._rbBusy = true;
+    const gen = s._rbGen;
+    workerClient.call('rbm_step', { sessionId: s._sid, k, h: s.h, opt: s.opt }).then(
+      (res) => {
+        s._rbBusy = false;
+        if (gen !== s._rbGen || !s._rbSnap) return;
+        s._rbSnap = { ...s._rbSnap, n: res.n, th: res.th, E: res.E, var: res.var, V: res.V, p: res.p };
+        for (const pt of res.histPoints) s.hist.push(pt);
+        const ms = res.elapsedMs;
+        s.k = ms > 30 ? 1 : ms < 12 ? Math.min(3, (s.k || 1) + 1) : s.k;
+        s.redraw?.();
+        if (s._rbWarm > 0) { s._rbWarm -= 1; rbStepAsync(s, s.sh ? 3 : 1); }
+      },
+      () => { s._rbBusy = false; },
+    );
+  };
+  const rbFresh = (s) => {
+    if (!s.sh && s.al > 1) s.al = 1;
+    if (!workerClient.active()) { rbFreshSync(s); return; }
+    s._sid ||= workerClient.nextSid();
+    s._rbGen = (s._rbGen || 0) + 1;
+    s._rbBusy = true;
+    s._rbWarm = s.sh ? 24 : 12;
+    s.k = 0;
+    const gen = s._rbGen;
+    workerClient.latest(`rb:${s._sid}`, 'rbm_init', { sessionId: s._sid, N: +s.N, alpha: Math.round(s.al), shared: s.sh, seed: s.seed || 1, h: s.h, opt: s.opt },
+      (res) => {
+        if (gen !== s._rbGen) return;
+        s._rbBusy = false;
+        s._rbSnap = res;
+        s.hist = [res.histPoint];
+        s.redraw?.();
+        if (s._rbWarm > 0) { s._rbWarm -= 1; rbStepAsync(s, s.sh ? 3 : 1); }
+      },
+      () => {
+        s._rbBusy = false;
+        if (!workerClient.active()) { rbFreshSync(s); s.redraw?.(); }
+      });
+  };
   DEMOS.rbm = {
     title: L('受限玻尔兹曼机学一条磁链：二十个数，顶替一千零二十四个', 'A restricted Boltzmann machine learns a magnetic chain: twenty numbers stand in for 1,024'), kind: 'exact',
     intro: L('十个小磁针连成一圈，相邻的喜欢朝同一个方向，横向的磁场又想把它们都放平。一共有 2¹⁰ = 1024 种排布，精确的波函数就是 1024 个数。这里换成一台受限玻尔兹曼机：下面一排是磁针，上面一排是看不见的隐藏神经元，波函数完全由连线的粗细决定，同一组权重沿着链平移共用，只有二十个数。让它跑：图二里能量误差一路掉到百万分之一上下。图三把 1024 个振幅逐个对照，点都落到对角线上，就是学会了。然后拖磁场：h = 2 时最容易，磁针各管各的；往下到 h = 1 的相变点附近，远处的磁针也互相牵连，误差要大几百倍以上。', 'Ten little magnets in a ring: neighbours like to point the same way, while a transverse field tries to lay them all flat. There are 2¹⁰ = 1,024 arrangements, so the exact wavefunction is 1,024 numbers. Here a restricted Boltzmann machine takes their place: the magnets are the lower row, unseen hidden neurons the upper row, and the wavefunction is fixed entirely by the strengths of the connections. The same weights are reused all along the chain, so there are only twenty numbers. Let it run: in the second figure the energy error drops to around one part in a million. The third figure compares all 1,024 amplitudes one by one; when the dots lie on the diagonal, it has learnt them. Then drag the field: h = 2 is the easiest, with every magnet minding its own business; further down, around the critical point h = 1, even distant magnets are correlated and the error is several hundred times larger or more.'),
@@ -355,23 +681,48 @@ window.MOLASTRIA_NWF_DEMOS = (K, DEMOS) => {
     chk: [['sh', L('同一组权重沿链平移共用（把平移对称性写进去）', 'Reuse the same weights along the chain (build in translation symmetry)'), true]],
     btn: [[L('铁磁一侧 h = 0.5', 'Ferromagnetic side, h = 0.5'), { h: 0.5 }], [L('相变点 h = 1', 'Critical point, h = 1'), { h: 1 }], [L('顺磁一侧 h = 2', 'Paramagnetic side, h = 2'), { h: 2 }], [L('网络小一半', 'Half the network'), { al: 1 }], [L('网络大一倍', 'Twice the network'), { al: 4 }]],
     act: [[L('换一组随机权重重来', 'Restart from new random weights'), (s) => { s.seed = (s.seed || 1) + 1; rbFresh(s); }]],
-    state: () => ({ seed: 1 }), autoplay: true, fps: 12,
+    state: () => ({ seed: 1, _sid: workerClient.nextSid() }), autoplay: true, fps: 12,
     changed(s) { rbFresh(s); },
-    tick(s) { if (s.st.n >= 400) rbFresh(s); const t = performance.now(); rbGo(s, s.k || 1); const ms = performance.now() - t; s.k = ms > 30 ? 1 : ms < 12 ? Math.min(3, (s.k || 1) + 1) : s.k; return s.st.n < 400; }, // 慢的设备上每帧少走几步
+    tick(s) {
+      if (!workerClient.active() || s.st) { if (s.st.n >= 400) rbFreshSync(s); const t = performance.now(); rbGoSync(s, s.k || 1); const ms = performance.now() - t; s.k = ms > 30 ? 1 : ms < 12 ? Math.min(3, (s.k || 1) + 1) : s.k; return s.st.n < 400; }
+      if (s._rbBusy || !s._rbSnap) return true;
+      if (s._rbSnap.n >= 400) { rbFresh(s); return true; }
+      rbStepAsync(s, s.k || 1);
+      return s._rbSnap.n < 400;
+    },
+    dispose(s) {
+      s._rbGen = (s._rbGen || 0) + 1;
+      s._rbBusy = false;
+      s._rbWarm = 0;
+      if (s._sid) { workerClient.cancel(`rb:${s._sid}`); workerClient.send('rbm_dispose', { sessionId: s._sid }); }
+    },
     figs: [[0.3, L('下面的圆是自旋，上面的方块是隐藏神经元。连线金色是正的权重，蓝色是负的，越粗绝对值越大。', 'Circles below are spins, squares above hidden neurons. Gold connections are positive weights, blue negative; thicker means larger.')], [0.46, L('训练过程（对数坐标）：红线是能量的相对误差，要知道精确解才能画；金线是 V-score，只用能量和方差就能算。', 'Training (log scale): red is the relative energy error, which needs the exact solution; gold is the V-score, computed from energy and variance alone.')], [0.56, L('每个点是一种排布：横轴是精确的振幅，纵轴是网络给出的振幅。', 'Each dot is one arrangement of the magnets: across, its exact amplitude; up, the amplitude the network gives.')]],
     note: L('H = −Σσᶻᵢσᶻᵢ₊₁ − hΣσˣᵢ，周期边界。ψ(σ) = Πⱼ cosh(Σᵢ Wⱼᵢσᵢ)；共用权重时每组 N 个数平移 N 次，不带偏置，波函数自动满足平移和整体翻转对称；取消共用时每条连线各自独立，再加上偏置，参数多得多（为了跑得动，这时 α 固定为 1）。这是 Carleo 和 Troyer 2017 年的做法，权重取实数就够，因为这个哈密顿量的基态振幅全是正的；有阻挫的磁体振幅有正有负，难得多。体系小，所以每一步都把全部 2ᴺ 个态加一遍，没有抽样噪声；SR 的步子走大了、能量反而升高时，减半重试。真实计算里 N 有几十到几百，只能抽样。精确解两条路互相核对：Lanczos 对角化，和 Jordan–Wigner 变换后的自由费米子公式。V-score = N·Var(E)/(E − E∞)²，E∞ 是完全随机态的能量，这里是 0（Wu 等 2024 年，Science 386, 296）；它和真实误差大致同进同退，差一个量级上下，所以在没有精确解的体系里可以拿来估计还差多远，但它不是误差的上界。', 'H = −Σσᶻᵢσᶻᵢ₊₁ − hΣσˣᵢ with periodic boundaries. ψ(σ) = Πⱼ cosh(Σᵢ Wⱼᵢσᵢ). With shared weights each set of N numbers is shifted N times and there are no biases, so translation and global spin-flip symmetry hold automatically; without sharing every connection is independent, biases are added, and there are far more parameters (to keep it fast, α is then fixed at 1). This is the approach of Carleo and Troyer (2017). Real weights suffice because all ground-state amplitudes of this Hamiltonian are positive; frustrated magnets have amplitudes of both signs and are much harder. The system is small, so each step sums over all 2ᴺ states and there is no sampling noise; if an SR step is too long and the energy goes up, it is halved and tried again. Real calculations have tens to hundreds of spins and must sample. The exact solution is obtained in two independent ways: Lanczos diagonalisation, and the free-fermion formula after a Jordan–Wigner transformation. V-score = N·Var(E)/(E − E∞)², where E∞ is the energy of a completely random state, here 0 (Wu et al., 2024, Science 386, 296). It rises and falls with the true error to within about an order of magnitude, so it can tell roughly how far off a calculation is when no exact answer exists; it is not an upper bound on the error.'),
     draw(s, [cv, tv, av], c) {
-      warm(s, () => rbGo(s, s.sh ? 3 : 1));
-      const st = s.st, N = st.N, Kh = st.alpha * N, { ctx, w, h } = fit(cv), xv = (i) => 24 + ((w - 48) * (i + 0.5)) / N, xh = (j) => 14 + ((w - 28) * (j + 0.5)) / Kh, yv = h - 22, yh = 20, W = (j, i) => (st.shared ? st.th[Math.floor(j / N) * N + ((i - (j % N) + N) % N)] : st.th[j * N + i]);
+      const sync = !workerClient.active() || !!s.st;
+      if (sync) {
+        if (!s.st) rbFreshSync(s);
+        warm(s, () => rbGoSync(s, s.sh ? 3 : 1));
+      }
+      if (!sync && !s._rbSnap) {
+        const N = +s.N, al = s.sh ? Math.round(s.al) : 1, Kh = al * N, P = s.sh ? al * N : al * N * N + al * N + N;
+        const { ctx, w, h } = fit(cv), xv = (i) => 24 + ((w - 48) * (i + 0.5)) / N, xh = (j) => 14 + ((w - 28) * (j + 0.5)) / Kh, yv = h - 22, yh = 20;
+        const q = clamp((w - 28) / Kh / 2 - 1.5, 2, 6); for (let j = 0; j < Kh; j++) { ctx.fillStyle = c.accent; ctx.fillRect(xh(j) - q, yh - q, 2 * q, 2 * q); } for (let i = 0; i < N; i++) ball(ctx, xv(i), yv, 8, c, '');
+        plot(tv, { logy: true, x: [0, 80], y: [-9, 1.3], xl: L('训练步数', 'training steps'), yl: L('误差 / V-score', 'error / V-score'), series: [] });
+        plot(av, { logx: true, logy: true, x: [-4, 0.05], y: [-4, 0.05], xt: ticksDec(-4), yt: ticksDec(-4), xl: L('精确的振幅', 'exact amplitude'), yl: L('网络的振幅', 'network amplitude'), series: [{ xs: [1e-4, 1], ys: [1e-4, 1], color: c.muted, dash: [5, 4], width: 1.4 }] });
+        return [[L('网络的能量', 'Energy of the network'), '—'], [L('精确的能量', 'Exact energy'), fix(M.isingExact(N, s.h), 6)], [L('相对误差', 'Relative error'), '—', true], ['V-score', '—', true], [L('能量的方差', 'Energy variance'), '—'], [L('参数个数 / 振幅个数', 'Parameters / amplitudes'), `${P} / ${1 << N}`], [L('训练了', 'Trained for'), L('0 步', '0 steps')]];
+      }
+      const st = sync ? s.st : s._rbSnap, now = sync ? s.now : s._rbSnap, e0 = sync ? s.e0 : s._rbSnap.e0, ed = sync ? s.ed : s._rbSnap.ed;
+      const N = st.N, Kh = st.alpha * N, { ctx, w, h } = fit(cv), xv = (i) => 24 + ((w - 48) * (i + 0.5)) / N, xh = (j) => 14 + ((w - 28) * (j + 0.5)) / Kh, yv = h - 22, yh = 20, W = (j, i) => (st.shared ? st.th[Math.floor(j / N) * N + ((i - (j % N) + N) % N)] : st.th[j * N + i]);
       let m = 1e-9; for (let j = 0; j < Kh; j++) for (let i = 0; i < N; i++) m = Math.max(m, Math.abs(W(j, i)));
       for (let j = 0; j < Kh; j++) for (let i = 0; i < N; i++) { const v = W(j, i), a = Math.abs(v) / m; if (a < 0.06) continue; ctx.strokeStyle = v > 0 ? c.gold : c.info; ctx.globalAlpha = 0.12 + 0.75 * a * a; ctx.lineWidth = 0.4 + 2.4 * a; ctx.beginPath(); ctx.moveTo(xh(j), yh + 5); ctx.lineTo(xv(i), yv - 8); ctx.stroke(); } ctx.globalAlpha = 1;
       const q = clamp((w - 28) / Kh / 2 - 1.5, 2, 6); for (let j = 0; j < Kh; j++) { ctx.fillStyle = c.accent; ctx.fillRect(xh(j) - q, yh - q, 2 * q, 2 * q); } for (let i = 0; i < N; i++) ball(ctx, xv(i), yv, 8, c, '');
       const Hs = s.hist, xs = Hs.map((r) => r[0]);
       plot(tv, { logy: true, x: [0, Math.max(80, xs[xs.length - 1])], y: [-9, 1.3], xl: L('训练步数', 'training steps'), yl: L('误差 / V-score', 'error / V-score'), series: [{ xs, ys: Hs.map((r) => Math.max(r[2], 1e-12)), color: c.gold, width: 2.2, label: 'V-score' }, { xs, ys: Hs.map((r) => Math.max(r[1], 1e-12)), color: c.danger, width: 2.6, label: L('能量的相对误差', 'relative energy error') }] });
-      const ed = s.ed, p = s.now.p, X0 = [], Y0 = []; let lo = 1; for (let k = 0; k < ed.length; k++) { X0.push(ed[k]); Y0.push(Math.sqrt(p[k])); if (ed[k] < lo) lo = ed[k]; } const l0 = Math.max(-5.5, Math.floor(lg(lo) * 2) / 2 - 0.3);
+      const p = now.p, X0 = [], Y0 = []; let lo = 1; for (let k = 0; k < ed.length; k++) { X0.push(ed[k]); Y0.push(Math.sqrt(p[k])); if (ed[k] < lo) lo = ed[k]; } const l0 = Math.max(-5.5, Math.floor(lg(lo) * 2) / 2 - 0.3);
       plot(av, { logx: true, logy: true, x: [l0, 0.05], y: [l0, 0.05], xt: ticksDec(l0), yt: ticksDec(l0), xl: L('精确的振幅', 'exact amplitude'), yl: L('网络的振幅', 'network amplitude'), series: [{ xs: [e10(l0), 1], ys: [e10(l0), 1], color: c.muted, dash: [5, 4], width: 1.4 }, { xs: X0, ys: Y0, dots: 2.4, color: c.accent, alpha: 0.6 }] });
       const R = Hs[Hs.length - 1];
-      return [[L('网络的能量', 'Energy of the network'), fix(s.now.E, 6)], [L('精确的能量', 'Exact energy'), fix(s.e0, 6)], [L('相对误差', 'Relative error'), fmt(Math.max(R[1], 0), 2), true], ['V-score', fmt(R[2], 2), true], [L('能量的方差', 'Energy variance'), fmt(s.now.var, 2)], [L('参数个数 / 振幅个数', 'Parameters / amplitudes'), `${st.P} / ${1 << N}`], [L('训练了', 'Trained for'), L(`${st.n} 步`, `${st.n} steps`)]];
+      return [[L('网络的能量', 'Energy of the network'), fix(now.E, 6)], [L('精确的能量', 'Exact energy'), fix(e0, 6)], [L('相对误差', 'Relative error'), fmt(Math.max(R[1], 0), 2), true], ['V-score', fmt(R[2], 2), true], [L('能量的方差', 'Energy variance'), fmt(now.var, 2)], [L('参数个数 / 振幅个数', 'Parameters / amplitudes'), `${st.P} / ${1 << N}`], [L('训练了', 'Trained for'), L(`${st.n} 步`, `${st.n} steps`)]];
     },
   };
   const ticksDec = (l0) => { const t = []; for (let k = Math.ceil(l0); k <= 0; k++) t.push(k); return t; };
@@ -383,20 +734,99 @@ window.MOLASTRIA_NWF_DEMOS = (K, DEMOS) => {
   const h2Key = (R) => R.toFixed(2), h2Near = (R) => { let b = null, d = 1e9; for (const p of H2.pts.values()) if (Math.abs(p.R - R) < d) { d = Math.abs(p.R - R); b = p; } return b || {}; };
   const h2At = (R) => { const k = h2Key(R); H2.G ||= M.h2Grid(); if (!H2.pts.has(k)) H2.pts.set(k, M.h2Point(H2.G, R, h2Near(R))); return H2.pts.get(k); };
   const h2Fill = (R0) => { const left = RS.filter((R) => !H2.pts.has(h2Key(R))); if (!left.length) return false; if (H2.half) { H2.pts.set(h2Key(H2.half.R), M.h2Exact(H2.G, H2.half)); H2.half = null; } else { const R = left.sort((a, b) => Math.abs(a - R0) - Math.abs(b - R0))[0]; H2.half = M.h2Trial(H2.G, R, h2Near(R)); } return true; };
+  const H2W = { At: null, gridMeta: null, pts: new Map(), curve: [], hasMore: true };
+  const h2FillAsync = (s) => {
+    if (s._h2Disposed || s._h2Filling || s._h2AtBusy || !H2W.hasMore || !workerClient.active()) return;
+    s._h2Filling = true;
+    const dgen = s._h2DisposeGen || 0;
+    workerClient.call('dissoc_fill', { R: s.R }).then(
+      (res) => {
+        s._h2Filling = false;
+        if (s._h2Disposed || dgen !== (s._h2DisposeGen || 0)) return;
+        H2W.At = res.At;
+        H2W.gridMeta = res.gridMeta;
+        H2W.curve = res.curve;
+        H2W.hasMore = res.hasMore;
+        s.redraw?.();
+        if (res.hasMore && !s._h2AtBusy) h2FillAsync(s);
+      },
+      () => { s._h2Filling = false; },
+    );
+  };
+  const h2Request = (s) => {
+    if (!workerClient.active()) return;
+    s._sid ||= workerClient.nextSid();
+    s._h2Disposed = false;
+    const k = h2Key(s.R);
+    if (H2W.pts.has(k)) {
+      s._h2Point = H2W.pts.get(k);
+      if (H2W.hasMore) h2FillAsync(s);
+      return;
+    }
+    s._h2AtBusy = true;
+    const gen = (s._h2Gen = (s._h2Gen || 0) + 1);
+    workerClient.latest(`h2:${s._sid}`, 'dissoc_at', { R: s.R },
+      (res) => {
+        s._h2AtBusy = false;
+        if (s._h2Disposed || gen !== s._h2Gen) return;
+        H2W.At = res.At;
+        H2W.gridMeta = res.gridMeta;
+        H2W.pts.set(h2Key(res.R), res.point);
+        H2W.curve = res.curve;
+        H2W.hasMore = res.hasMore;
+        s._h2Point = res.point;
+        s.redraw?.();
+        if (res.hasMore) h2FillAsync(s);
+      },
+      () => {
+        s._h2AtBusy = false;
+        if (!workerClient.active()) { s._h2Sync = true; s.redraw?.(); }
+      });
+  };
   DEMOS.dissoc = {
     title: L('把 H₂ 拉断：一个行列式错在哪里，让轨道“看得见对方”怎样救回来', 'Pulling H₂ apart: where one determinant goes wrong, and how orbitals that see the other electron repair it'), kind: 'toy',
     intro: L('一维的 H₂ 模型，两个电子的薛定谔方程可以在格点上直接解出来，所以谁对谁错一目了然。绿线是精确的能量曲线，蓝线是一个行列式（限制性 Hartree–Fock）：键长合适时还过得去，拉开就越错越多。图二说明原因：横轴、纵轴是两个电子的位置，精确解在拉开时只剩两块（一个原子一个电子），行列式却硬留着四块，有一半的机会两个电子挤在同一个原子上。金线仍然只用一个行列式，但是轨道会看另一个电子在哪里：你在右边，我就往左边去。五个参数，误差从几个电子伏特降到零点一。FermiNet 这类网络的核心就是这一招。', 'In this one-dimensional model of H₂ the two-electron Schrödinger equation can be solved directly on a grid, so there is no doubt about who is right. The green curve is exact; the blue one is a single determinant (restricted Hartree–Fock): tolerable near the equilibrium bond length, worse and worse as the bond stretches. The second figure shows why. Its axes are the positions of the two electrons: when the bond is stretched the exact solution has only two spots (one electron on each atom), while the determinant insists on four, giving even odds that both electrons crowd onto the same atom. The gold curve still uses a single determinant, but each orbital looks at where the other electron is: you are on the right, so I lean to the left. Five parameters, and the error falls from several electronvolts to about a tenth of one. This is the central trick of networks like FermiNet.'),
     ctl: [['R', L('两个原子核的距离 R（a₀）', 'Distance between the nuclei R (a₀)'), 0.5, 10, 0.1, 5, (v) => `${v.toFixed(1)} a₀`], ['y', L('电子 2 现在在哪里（图三，a₀）', 'Where electron 2 is now (figure 3, a₀)'), -7, 7, 0.5, 2.5, (v) => fix(v, 1)]],
     chk: [['jas', L('也画出“一个行列式 × 只看距离的 Jastrow”（紫色虚线）', 'Also draw “one determinant × a distance-only Jastrow” (violet dashes)'), false]],
     btn: [[L('平衡键长（1.6）', 'Equilibrium (1.6)'), { R: 1.6, y: 1 }], [L('拉长（3）', 'Stretched (3)'), { R: 3, y: 1.5 }], [L('快断了（5）', 'Nearly broken (5)'), { R: 5, y: 2.5 }], [L('断开（9）', 'Broken (9)'), { R: 9, y: 4.5 }]],
-    state: () => ({ k: 0 }),
+    state: () => ({ k: 0, _sid: workerClient.nextSid() }),
+    changed(s, k) { if (k !== 'y' && k !== 'jas') h2Request(s); },
+    dispose(s) {
+      s._h2Disposed = true;
+      s._h2DisposeGen = (s._h2DisposeGen || 0) + 1;
+      s._h2Gen = (s._h2Gen || 0) + 1;
+      s._h2Filling = false;
+      s._h2AtBusy = false;
+      if (s._sid) workerClient.cancel(`h2:${s._sid}`);
+    },
     figs: [[0.52, L('能量（相对两个分开的氢原子，eV）。绿：精确；蓝：一个行列式，普通的轨道；金：一个行列式，看得见对方的轨道；打开 Jastrow 以后多一条紫色虚线。', 'Energy relative to two separate hydrogen atoms (eV). Green: exact; blue: one determinant of plain orbitals; gold: one determinant of orbitals aware of the other electron; switching on the Jastrow factor adds a dashed violet line.')], [0.35, L('两个电子位置的联合概率 |ψ(x₁, x₂)|²，横轴是电子 1，纵轴是电子 2。左上和右下：一边一个；右上和左下：两个在同一边。', 'Joint probability |ψ(x₁, x₂)|² of the two electrons: electron 1 across, electron 2 up. Upper left and lower right: one on each side; upper right and lower left: both on the same side.')], [0.4, L('电子 2 停在红点时，电子 1 会在哪里（竖虚线是两个原子核）。用滑杆挪动电子 2：蓝线一动不动，绿线和金线会跑到另一边去。', 'Where electron 1 is likely to be while electron 2 sits at the red dot (dashed lines mark the nuclei). Move electron 2 with the slider: the blue curve does not react, the green and gold ones move to the other side.')]],
     note: L('一维模型：所有库仑作用都换成 1/√(x² + 1)，包括核间排斥，和 Wagner、Stoudenmire、Burke、White 2012 年的参考计算相同；他们给出的氢原子能量 −0.66978 Eh、键能 3.07 eV、平衡键长 1.60 a₀，这里都重现。精确解：sinc 格点（间距 0.5 a₀，±12 a₀）上的两电子哈密顿量用 Lanczos 对角化，格点误差约 10⁻⁵ Eh。一个行列式：两个电子共用一个自洽轨道；波函数是 φ(x₁)φ(x₂)，所以“两个电子在同一边”的概率永远正好是 50 %。看得见对方的轨道：φ(x₁; x₂) = g(左)[1 + τ tanh κx₂] + g(右)[1 − τ tanh κx₂]，g(x) = (1 + qs)e^(−ζs)，s = √(x² + 1)，再乘一个 Jastrow e^(−A/√(u² + 1))；五个参数在每个键长上让能量最低。只加 Jastrow（τ = 0）能救回一部分，拉开时仍差约 1 eV。允许两个自旋用不同轨道的 UHF 也能在远处得到对的能量，代价是自旋不对；这里没有画。两个自旋相反的电子的基态没有节面，所以这个演示和节面无关；分子里的多电子断键还要加上节面的难处。', 'A one-dimensional model: every Coulomb interaction, including the repulsion of the nuclei, is replaced by 1/√(x² + 1), as in the reference calculations of Wagner, Stoudenmire, Burke and White (2012); their hydrogen atom energy −0.66978 Eh, binding energy 3.07 eV and bond length 1.60 a₀ are all reproduced here. Exact: the two-electron Hamiltonian on a sinc grid (spacing 0.5 a₀, ±12 a₀) is diagonalised by Lanczos; the grid error is about 10⁻⁵ Eh. One determinant: both electrons share one self-consistent orbital, the wavefunction is φ(x₁)φ(x₂), and the probability of finding both on the same side is therefore always exactly 50 %. Orbitals that see the other electron: φ(x₁; x₂) = g(left)[1 + τ tanh κx₂] + g(right)[1 − τ tanh κx₂] with g(x) = (1 + qs)e^(−ζs), s = √(x² + 1), times a Jastrow factor e^(−A/√(u² + 1)); the five parameters minimise the energy at every bond length. The Jastrow alone (τ = 0) recovers part of the error but is still about 1 eV off when the bond is stretched. UHF, which lets the two spins use different orbitals, also gets the energy right at long distance, at the price of a wrong spin state; it is not drawn here. The ground state of two electrons of opposite spin has no node, so nodes play no part in this demo; breaking bonds in real molecules adds that difficulty on top.'),
     draw(s, [cv, dv, ov], c) {
+      const sync = !workerClient.active() || !!s._h2Sync;
+      const labels = [L('精确', 'exact'), L('一个行列式', 'one determinant'), L('看得见对方', 'aware orbitals')];
+      if (!sync) {
+        const P = s._h2Point || H2W.pts.get(h2Key(s.R));
+        if (!P || !H2W.gridMeta) {
+          plot(cv, { x: [0.4, 10], y: [-3.6, 8], xl: L('两个原子核的距离 R（a₀）', 'distance between the nuclei R (a₀)'), yl: L('能量（eV）', 'energy (eV)'), series: [], hmarks: [{ y: 0, color: c.muted }] });
+          const { ctx, w, h } = fit(dv), gap = 12, side = Math.min((w - 2 * gap - 8) / 3, h - 26), x0 = (w - 3 * side - 2 * gap) / 2;
+          labels.forEach((lab, i) => { const X = x0 + i * (side + gap), Y = 20 + Math.max(0, (h - 26 - side) / 2); ctx.strokeStyle = c.line; ctx.lineWidth = 1; ctx.strokeRect(X, Y, side, side); ctx.fillStyle = c.ink; ctx.font = font(12, 600); ctx.textAlign = 'center'; ctx.fillText(lab, X + side / 2, Y - 7); });
+          plot(ov, { x: [-8, 8], y: [0, 1], xl: L('电子 1 的位置 x₁（a₀）', 'position of electron 1, x₁ (a₀)'), yl: L('概率密度', 'probability density'), series: [], after({ ctx: g, X, pad, H, Y }) { g.strokeStyle = c.muted; g.setLineDash([4, 4]); for (const r of [-s.R / 2, s.R / 2]) { g.beginPath(); g.moveTo(X(r), pad.t); g.lineTo(X(r), pad.t + H); g.stroke(); } g.setLineDash([]); g.fillStyle = c.danger; g.beginPath(); g.arc(X(s.y), Y(0) - 6, 6, 0, 2 * PI); g.fill(); } });
+          return [[L('精确的能量', 'Exact energy'), '—'], [L('误差：一个行列式', 'Error: one determinant'), '—', true], ...(s.jas ? [[L('误差：加上 Jastrow', 'Error: with a Jastrow'), '—']] : []), [L('误差：看得见对方的轨道', 'Error: aware orbitals'), '—', true], [L('这两个误差合 kcal/mol', 'These two errors in kcal/mol'), '—'], [L('两个电子在同一边：精确 / 行列式', 'Both on one side: exact / determinant'), '—'], [L('轨道偏开的程度', 'Lean of the aware orbitals'), '—']];
+        }
+        const G = H2W.gridMeta, At = H2W.At, all = H2W.curve, xs = all.map((p) => p.R), ev = (E) => (E - At) * HA, cur = (k) => spline(xs, all.map((p) => ev(p[k])));
+        plot(cv, { x: [0.4, 10], y: [-3.6, 8], xl: L('两个原子核的距离 R（a₀）', 'distance between the nuclei R (a₀)'), yl: L('能量（eV）', 'energy (eV)'), series: [{ ...cur('EHF'), color: c.info, width: 2.4, label: L('普通', 'plain') }, { ...cur('E'), color: c.accent, width: 5, alpha: 0.5, label: L('精确', 'exact') }, { ...cur('Eaw'), color: c.gold, width: 2.2, label: L('看得见', 'aware') }, ...(s.jas ? [{ ...cur('Eja'), color: c.violet, width: 2.2, dash: [7, 4], label: 'Jastrow' }] : [])], hmarks: [{ y: 0, color: c.muted }], marks: [{ x: P.R, y: ev(P.EHF), color: c.danger }] });
+        const { ctx, w, h } = fit(dv), gap = 12, side = Math.min((w - 2 * gap - 8) / 3, h - 26), x0 = (w - 3 * side - 2 * gap) / 2, nn = 2 * G.m + 1, lim = 8, k0 = G.m - Math.round(lim / G.h), nk = nn - 2 * k0, col = [c.accent, c.info, c.gold], D = P.D;
+        D.forEach((d, i) => { const X = x0 + i * (side + gap), Y = 20 + Math.max(0, (h - 26 - side) / 2), sub = new Float64Array(nk * nk); let m = 0; for (let b = 0; b < nk; b++) for (let a = 0; a < nk; a++) { const v = d[(b + k0) * nn + a + k0]; sub[b * nk + a] = v; m = Math.max(m, v); } const q = rgb(ctx, col[i]); heat(ctx, X, Y, side, side, sub, nk, nk, (v) => [q[0], q[1], q[2], 0.95 * Math.sqrt(v / m)]);
+          ctx.strokeStyle = c.line; ctx.lineWidth = 1; ctx.strokeRect(X, Y, side, side); ctx.beginPath(); ctx.moveTo(X + side / 2, Y); ctx.lineTo(X + side / 2, Y + side); ctx.moveTo(X, Y + side / 2); ctx.lineTo(X + side, Y + side / 2); ctx.stroke(); ctx.fillStyle = c.ink; ctx.font = font(12, 600); ctx.textAlign = 'center'; ctx.fillText(labels[i], X + side / 2, Y - 7); });
+        const j = clamp(Math.round(s.y / G.h) + G.m, 0, nn - 1), gx = lin(-8, 8, 161), sinc = (t) => (Math.abs(t) < 1e-9 ? 1 : Math.sin(PI * t) / (PI * t)), cond = D.map((d) => { let z = 0; for (let i = 0; i < nn; i++) z += d[j * nn + i]; return gx.map((x) => { let v = 0; for (let i = 0; i < nn; i++) v += Math.sqrt(d[j * nn + i]) * sinc(x / G.h - i + G.m); return (v * v) / (z * G.h); }); }), top = Math.max(...cond.flat()) * 1.18;
+        plot(ov, { x: [-8, 8], y: [0, top], xl: L('电子 1 的位置 x₁（a₀）', 'position of electron 1, x₁ (a₀)'), yl: L('概率密度', 'probability density'), series: [{ xs: gx, ys: cond[1], color: c.info, width: 2.2 }, { xs: gx, ys: cond[0], color: c.accent, width: 4.5, alpha: 0.55 }, { xs: gx, ys: cond[2], color: c.gold, width: 2 }], after({ ctx: g, X, pad, H, Y }) { g.strokeStyle = c.muted; g.setLineDash([4, 4]); for (const r of [-P.R / 2, P.R / 2]) { g.beginPath(); g.moveTo(X(r), pad.t); g.lineTo(X(r), pad.t + H); g.stroke(); } g.setLineDash([]); g.fillStyle = c.danger; g.beginPath(); g.arc(X((j - G.m) * G.h), Y(0) - 6, 6, 0, 2 * PI); g.fill(); g.font = font(11, 700); const right = s.y > 3; g.textAlign = right ? 'right' : 'left'; g.fillText(L('电子 2', 'electron 2'), X((j - G.m) * G.h) + (right ? -11 : 11), Y(0) - 9); } });
+        const ion = P.ion, er = (E) => `${fix((E - P.E) * HA, 2)} eV`, kc = (E) => fix((E - P.E) * KC, 1);
+        return [[L('精确的能量', 'Exact energy'), `${fix(P.E, 4)} Eh`], [L('误差：一个行列式', 'Error: one determinant'), no(er(P.EHF)), true], ...(s.jas ? [[L('误差：加上 Jastrow', 'Error: with a Jastrow'), er(P.Eja)]] : []), [L('误差：看得见对方的轨道', 'Error: aware orbitals'), yes(er(P.Eaw)), true], [L('这两个误差合 kcal/mol', 'These two errors in kcal/mol'), `${kc(P.EHF)} / ${kc(P.Eaw)}`], [L('两个电子在同一边：精确 / 行列式', 'Both on one side: exact / determinant'), `${pc(ion[0], 1)} / ${pc(ion[1], 0)}`], [L('轨道偏开的程度', 'Lean of the aware orbitals'), fix(P.awX[2] * Math.tanh(P.awX[3] * P.R / 2), 2)]];
+      }
       const P = h2At(s.R), G = H2.G, At = memo('h2atom', () => 2 * M.h2Atom(G)); if (h2Fill(s.R)) s.redraw?.();
       const all = [...H2.pts.values()].sort((a, b) => a.R - b.R), xs = all.map((p) => p.R), ev = (E) => (E - At) * HA, cur = (k) => spline(xs, all.map((p) => ev(p[k])));
       plot(cv, { x: [0.4, 10], y: [-3.6, 8], xl: L('两个原子核的距离 R（a₀）', 'distance between the nuclei R (a₀)'), yl: L('能量（eV）', 'energy (eV)'), series: [{ ...cur('EHF'), color: c.info, width: 2.4, label: L('普通', 'plain') }, { ...cur('E'), color: c.accent, width: 5, alpha: 0.5, label: L('精确', 'exact') }, { ...cur('Eaw'), color: c.gold, width: 2.2, label: L('看得见', 'aware') }, ...(s.jas ? [{ ...cur('Eja'), color: c.violet, width: 2.2, dash: [7, 4], label: 'Jastrow' }] : [])], hmarks: [{ y: 0, color: c.muted }], marks: [{ x: s.R, y: ev(P.EHF), color: c.danger }] });
-      const C = [[L('精确', 'exact'), P.ex.psi], [L('一个行列式', 'one determinant'), M.h2FromOrbital(G, P.hf.f)], [L('看得见对方', 'aware orbitals'), M.h2AwareC(G, s.R, P.aw.x)]], { ctx, w, h } = fit(dv), gap = 12, side = Math.min((w - 2 * gap - 8) / 3, h - 26), x0 = (w - 3 * side - 2 * gap) / 2, nn = 2 * G.m + 1, lim = 8, k0 = G.m - Math.round(lim / G.h), nk = nn - 2 * k0, col = [c.accent, c.info, c.gold], D = C.map(([, v]) => M.h2Density(G, v));
+      const C = [[labels[0], P.ex.psi], [labels[1], M.h2FromOrbital(G, P.hf.f)], [labels[2], M.h2AwareC(G, s.R, P.aw.x)]], { ctx, w, h } = fit(dv), gap = 12, side = Math.min((w - 2 * gap - 8) / 3, h - 26), x0 = (w - 3 * side - 2 * gap) / 2, nn = 2 * G.m + 1, lim = 8, k0 = G.m - Math.round(lim / G.h), nk = nn - 2 * k0, col = [c.accent, c.info, c.gold], D = C.map(([, v]) => M.h2Density(G, v));
       D.forEach((d, i) => { const X = x0 + i * (side + gap), Y = 20 + Math.max(0, (h - 26 - side) / 2), sub = new Float64Array(nk * nk); let m = 0; for (let b = 0; b < nk; b++) for (let a = 0; a < nk; a++) { const v = d[(b + k0) * nn + a + k0]; sub[b * nk + a] = v; m = Math.max(m, v); } const q = rgb(ctx, col[i]); heat(ctx, X, Y, side, side, sub, nk, nk, (v) => [q[0], q[1], q[2], 0.95 * Math.sqrt(v / m)]);
         ctx.strokeStyle = c.line; ctx.lineWidth = 1; ctx.strokeRect(X, Y, side, side); ctx.beginPath(); ctx.moveTo(X + side / 2, Y); ctx.lineTo(X + side / 2, Y + side); ctx.moveTo(X, Y + side / 2); ctx.lineTo(X + side, Y + side / 2); ctx.stroke(); ctx.fillStyle = c.ink; ctx.font = font(12, 600); ctx.textAlign = 'center'; ctx.fillText(C[i][0], X + side / 2, Y - 7); });
       // 格点之间用 sinc 函数插值（和格点方法本身是同一套基函数），曲线就不会有折角
