@@ -1,2 +1,2 @@
-中美·研究图谱 https://github.com/FelixJiashengFu/university-science-research-network 009603f
+中美·研究图谱 https://github.com/FelixJiashengFu/university-science-research-network 52a959f
 copied by tools/vendor-atlas.mjs
