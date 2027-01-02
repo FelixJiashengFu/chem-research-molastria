@@ -39,7 +39,7 @@ test('atlas sync updates research and roster while preserving the accessible UI 
     assert.match(read(stage, nav), /bindReorderButtons/);
     assert.equal(read(stage, companies), '<!-- fresh report -->\n' + read(local, companies));
     assert.equal(read(stage, compare), read(local, compare));
-    for (const asset of ['assets/map-renderer.js', 'assets/charts.js']) {
+    for (const asset of ['assets/map-renderer.js', 'assets/charts.js', 'canada/graph.js']) {
       assert.equal(read(stage, asset), read(local, asset));
     }
     const charts = read(stage, 'assets/charts.js');

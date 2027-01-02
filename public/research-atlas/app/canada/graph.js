@@ -167,8 +167,14 @@
     const nodeLayer=layer.append("g").attr("class","graph-points");
     const labelLayer=svg.append("g").attr("class","graph-labels").attr("pointer-events","none");
     const tooltip=$("#network-tip");
+    const SLICE_MS=12;
+    const now=()=>typeof performance==="object"&&performance.now?performance.now():Date.now();
+    const nextFrame=typeof requestAnimationFrame==="function"?cb=>requestAnimationFrame(cb):cb=>setTimeout(cb,0);
+    const cancelFrame=typeof requestAnimationFrame==="function"&&typeof cancelAnimationFrame==="function"?id=>cancelAnimationFrame(id):id=>clearTimeout(id);
+    const layoutCache=new Map();
     let cur, graphNodes, graphLinks, chosen="", hover="", trans=d3.zoomIdentity;
     let neighbours=new Map(), layoutKey="",idMap=new Map();
+    let paintSeq=0, frameId=null, layoutPending=false, pendingPan=false;
     const zoom=d3.zoom().scaleExtent([.48,16]).extent([[0,0],[WIDTH,HEIGHT]])
       .filter(e=>e.type!=="wheel"||e.ctrlKey||e.metaKey)
       .on("zoom",e=>{trans=e.transform;layer.attr("transform",trans);annotate();});
@@ -178,7 +184,7 @@
     $("#net-out").onclick=()=>svg.call(zoom.scaleBy,2/3);
     $("#net-fit").onclick=()=>move(d3.zoomIdentity);
     function annotate(){
-      if(!cur)return;
+      if(!cur||layoutPending)return;
       const named=[];
       const small=viewBox.clientWidth<560;
       const font=small?21:12;
@@ -204,6 +210,7 @@
         .style("font-size",font+"px").text(n=>n.text);
     }
     function focus(id){
+      if(layoutPending||!graphNodes||!graphLinks)return;
       const has=idMap.has(id), linked=neighbours.get(id);
       graphNodes.attr("opacity",n=>!has||n.id===id||linked?.has(n.id)?1:.22)
         .classed("selected",n=>n.id===id);
@@ -211,7 +218,13 @@
       annotate();
     }
     function select(id,pan=false){
-      chosen=id;focus(hover||id);
+      chosen=id;
+      if(layoutPending){
+        pendingPan=Boolean(id&&pan);
+        return;
+      }
+      pendingPan=false;
+      focus(hover||id);
       const v=idMap.get(id);
       if(v&&pan){
         const [x,y]=trans.apply([v.x,v.y]);
@@ -219,43 +232,13 @@
           move(d3.zoomIdentity.translate(WIDTH/2,HEIGHT/2).scale(trans.k).translate(-v.x,-v.y));
       }
     }
-    function paint(view){
-      layoutKey=view;
-      cur=network(model,view);
-      const {verts,lines,caption}=cur;
-      idMap=new Map(verts.map(n=>[n.id,n]));neighbours=new Map(verts.map(n=>[n.id,new Set()]));
-      for(const e of lines){
-        neighbours.get(e.source).add(e.target);neighbours.get(e.target).add(e.source);
-        e.base=e.kind==="topic" ? .33 : e.kind==="similarity" ? .4 : .47;
-      }
-      $("#net-caption").textContent=caption;
-      $("#net-count").textContent=L(`${num(verts.length)} 个节点 · ${num(lines.length)} 条连线`,`${num(verts.length)} nodes · ${num(lines.length)} links`);
+    function commit(view){
+      const {verts,lines}=cur;
       const n=verts.length;
-      const hub=verts.find(v=>v.id===model.school.slug);
-      if(hub){hub.fx=WIDTH/2;hub.fy=HEIGHT/2;}
-      const radius=n>250?14:n>75?23:43;
-      const groupX={26:-.19,16:.19,31:0},groupY={26:-.12,16:-.12,31:.18};
-      const sim=d3.forceSimulation(verts).stop()
-        .force("links",d3.forceLink(lines).id(n=>n.id)
-          .distance(e=>radius*(e.kind==="topic"?1.7:1.2)+16/(1+Math.log1p(e.n)))
-          .strength(e=>e.kind==="topic" ? .34 : .55))
-        .force("charge",d3.forceManyBody().strength(n>250?-32:-55).theta(1.05))
-        .force("place-x",d3.forceX(v=>(.5+(groupX[v.field]||0))*WIDTH).strength(.06))
-        .force("place-y",d3.forceY(v=>(.5+(groupY[v.field]||0))*HEIGHT).strength(.08))
-        .force("avoid",d3.forceCollide(v=>v.r+2.4).iterations(2));
-      sim.tick(n>340?78:112);
-      const xRange=d3.extent(verts,d=>d.x), yRange=d3.extent(verts,d=>d.y);
-      const sx=d3.scaleLinear().domain(xRange).range([46,WIDTH-46]);
-      const sy=d3.scaleLinear().domain(yRange).range([28,HEIGHT-32]);
-      if(n<8){
-        verts.forEach((v,i)=>{
-          const a=i*2*Math.PI/n;
-          v.x=WIDTH/2+(n>1?Math.cos(a)*166:0);v.y=HEIGHT/2+(n>1?Math.sin(a)*130:0);
-        });
-      }else for(const v of verts){v.x=sx(v.x);v.y=sy(v.y);}
-      const refresh=()=>{
+      const refresh=(withLabels=true)=>{
         graphLinks.attr("x1",e=>e.source.x).attr("y1",e=>e.source.y).attr("x2",e=>e.target.x).attr("y2",e=>e.target.y);
-        graphNodes.attr("cx",v=>v.x).attr("cy",v=>v.y);annotate();
+        graphNodes.attr("cx",v=>v.x).attr("cy",v=>v.y);
+        if(withLabels)annotate();
       };
       graphLinks=linkLayer.selectAll("line").data(lines).join("line").on("click",null)
         .attr("class",e=>"edge-"+e.kind).attr("stroke-width",e=>Math.min(3.8,.77+Math.log1p(e.n)*.5));
@@ -291,8 +274,12 @@
         .on("pointerleave",()=>{tooltip.hidden=true;hover="";focus(chosen);})
         .call(d3.drag().clickDistance(4).on("drag",(e,v)=>{v.x=e.x;v.y=e.y;refresh();}));
       tooltip.hidden=true;hover="";
+      layoutPending=true;
       svg.interrupt().call(zoom.transform,d3.zoomIdentity);
-      refresh();focus(chosen);
+      layoutPending=false;
+      refresh(false);
+      if(pendingPan&&chosen)select(chosen,true);
+      else{pendingPan=false;focus(chosen);}
       const legend=[];
       for(const f of fids)if(verts.some(n=>n.field===f))legend.push(CA.pill(f));
       for(const [type,name]of Object.entries(kindNames)){
@@ -301,9 +288,103 @@
       }
       $("#net-legend").innerHTML=legend.join("");
     }
+    function paint(view){
+      const seq=++paintSeq;
+      if(frameId!==null){cancelFrame(frameId);frameId=null;}
+      layoutKey=view;
+      tooltip.hidden=true;hover="";
+      pendingPan=false;
+      const cached=layoutCache.get(view);
+      if(cached){
+        cur=cached.cur;idMap=cached.idMap;neighbours=cached.neighbours;
+        for(const v of cur.verts){v.x=v.baseX;v.y=v.baseY;}
+        $("#net-caption").textContent=cur.caption;
+        $("#net-count").textContent=L(`${num(cur.verts.length)} 个节点 · ${num(cur.lines.length)} 条连线`,`${num(cur.verts.length)} nodes · ${num(cur.lines.length)} links`);
+        commit(view);
+        return;
+      }
+      const nextCur=network(model,view);
+      const {verts,lines,caption}=nextCur;
+      const nextIdMap=new Map(verts.map(n=>[n.id,n]));
+      const nextNeighbours=new Map(verts.map(n=>[n.id,new Set()]));
+      for(const e of lines){
+        nextNeighbours.get(e.source).add(e.target);nextNeighbours.get(e.target).add(e.source);
+        e.base=e.kind==="topic" ? .33 : e.kind==="similarity" ? .4 : .47;
+      }
+      cur=nextCur;idMap=nextIdMap;neighbours=nextNeighbours;
+      $("#net-caption").textContent=caption;
+      $("#net-count").textContent=L(`${num(verts.length)} 个节点 · ${num(lines.length)} 条连线`,`${num(verts.length)} nodes · ${num(lines.length)} links`);
+      const n=verts.length;
+      if(n<8){
+        verts.forEach((v,i)=>{
+          v.index=i;
+          const a=i*2*Math.PI/n;
+          v.x=WIDTH/2+(n>1?Math.cos(a)*166:0);v.y=HEIGHT/2+(n>1?Math.sin(a)*130:0);
+          v.baseX=v.x;v.baseY=v.y;
+        });
+        for(const e of lines){
+          if(typeof e.source!=="object")e.source=nextIdMap.get(e.source);
+          if(typeof e.target!=="object")e.target=nextIdMap.get(e.target);
+        }
+        layoutCache.set(view,{cur:nextCur,idMap:nextIdMap,neighbours:nextNeighbours});
+        commit(view);
+        return;
+      }
+      layoutPending=true;
+      const hub=verts.find(v=>v.id===model.school.slug);
+      if(hub){hub.fx=WIDTH/2;hub.fy=HEIGHT/2;}
+      const radius=n>250?14:n>75?23:43;
+      const groupX={26:-.19,16:.19,31:0},groupY={26:-.12,16:-.12,31:.18};
+      const sim=d3.forceSimulation(verts).stop()
+        .force("links",d3.forceLink(lines).id(n=>n.id)
+          .distance(e=>radius*(e.kind==="topic"?1.7:1.2)+16/(1+Math.log1p(e.n)))
+          .strength(e=>e.kind==="topic" ? .34 : .55))
+        .force("charge",d3.forceManyBody().strength(n>250?-32:-55).theta(1.05))
+        .force("place-x",d3.forceX(v=>(.5+(groupX[v.field]||0))*WIDTH).strength(.06))
+        .force("place-y",d3.forceY(v=>(.5+(groupY[v.field]||0))*HEIGHT).strength(.08))
+        .force("avoid",d3.forceCollide(v=>v.r+2.4).iterations(2));
+      const totalTicks=n>340?78:112;
+      let done=0;
+      const step=()=>{
+        frameId=null;
+        if(seq!==paintSeq)return;
+        const start=now();
+        while(done<totalTicks){
+          const t0=now();
+          sim.tick(1);
+          done++;
+          const elapsed=now()-start;
+          const tickMs=now()-t0;
+          if(elapsed>=SLICE_MS||elapsed+tickMs>SLICE_MS)break;
+        }
+        if(seq!==paintSeq)return;
+        if(done<totalTicks){
+          frameId=nextFrame(step);
+          return;
+        }
+        const finish=()=>{
+          frameId=null;
+          if(seq!==paintSeq)return;
+          const xRange=d3.extent(verts,d=>d.x), yRange=d3.extent(verts,d=>d.y);
+          const sx=d3.scaleLinear().domain(xRange).range([46,WIDTH-46]);
+          const sy=d3.scaleLinear().domain(yRange).range([28,HEIGHT-32]);
+          for(const v of verts){v.x=sx(v.x);v.y=sy(v.y);v.baseX=v.x;v.baseY=v.y;}
+          layoutCache.set(view,{cur:nextCur,idMap:nextIdMap,neighbours:nextNeighbours});
+          commit(view);
+        };
+        if(now()-start>=4)frameId=nextFrame(finish);
+        else finish();
+      };
+      frameId=nextFrame(step);
+    }
     function download(){
+      if(!cur)return;
+      const end=x=>typeof x==="object"&&x?x:idMap.get(x);
       CA.csv(model.school.slug+"-"+layoutKey,["source_id","source","target_id","target","kind","weight"],
-        cur.lines.map(e=>[e.source.id,e.source.title,e.target.id,e.target.title,e.kind,e.n]));
+        cur.lines.map(e=>{
+          const s=end(e.source), t=end(e.target);
+          return [s?.id??e.source,s?.title??"",t?.id??e.target,t?.title??"",e.kind,e.n];
+        }));
     }
     new ResizeObserver(annotate).observe(viewBox);
     return {paint,select,download,nodes:()=>cur?.verts || []};
