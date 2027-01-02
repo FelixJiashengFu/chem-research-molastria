@@ -45,6 +45,132 @@ test('“predicted stable”: closed form at 50%, a Monte Carlo check, and the r
   close(M.hull({ base: 0.02, spread: 100, mae: 0.01, margin: 0 }).precision, 1, 2e-3, 'a perfect model');
   close(M.hull({ base: 0.02, spread: 100, mae: 1e6, margin: 0 }).precision, 0.02, 1e-3, 'a useless model gives the base rate');
   let last = 1; for (const mae of [1, 5, 20, 50, 100]) { const q = M.hull({ base: 0.014, spread: 100, mae, margin: 0 }).precision; assert.ok(q < last, 'precision falls with error'); last = q; }
+  // 对照高分辨率参考积分，验证极端 base / mae / margin 下的精度（1e-9 以内）
+  const refHull = ({ base, spread, mae, margin = 0 }) => {
+    const z0 = M.quantile(base), mu = -z0 * spread, sigma = mae * Math.sqrt(Math.PI / 2);
+    const total = Math.hypot(spread, sigma), flagged = M.cdf((-margin - mu) / total);
+    if (sigma < 1e-9) { const hit = Math.min(flagged, base); return { precision: flagged > 0 ? hit / flagged : 1, recall: hit / base, flagged, mu, sigma }; }
+    const zStar = (-margin - mu) / spread, halfWin = 12 * sigma / spread, zSplit = zStar - halfWin;
+    const zPeak = zStar * (spread * spread) / (total * total);
+    const hi = Math.min(z0, Math.max(zStar + halfWin, zPeak + 12 * sigma / total));
+    const zMin = Math.min(-12, hi - 12), lo = Math.max(zMin, zSplit);
+    let hit = M.cdf(Math.min(zSplit, z0));
+    if (lo < hi) {
+      const N = 8000, h = (hi - lo) / N, scale = spread / sigma;
+      const f = (z) => M.pdf(z) * M.cdf((zStar - z) * scale);
+      let s = f(lo) + f(hi);
+      for (let i = 1; i < N; i++) s += f(lo + i * h) * (i % 2 ? 4 : 2);
+      hit += s * h / 3;
+    }
+    hit = Math.min(hit, base);
+    return { precision: flagged > 1e-300 ? Math.min(1, hit / flagged) : 1, recall: hit / base, flagged, mu, sigma };
+  };
+  for (const base of [1e-6, 0.001, 0.014, 0.5, 0.999]) {
+    for (const mae of [0, 1e-10, 0.01, 1, 25, 100, 1e6]) {
+      for (const margin of [-200, 0, 50, 100, 1000]) {
+        const got = M.hull({ base, spread: 100, mae, margin }), want = refHull({ base, spread: 100, mae, margin });
+        close(got.precision, want.precision, 1e-9, `precision base=${base} mae=${mae} margin=${margin}`);
+        close(got.recall, want.recall, 1e-9, `recall base=${base} mae=${mae} margin=${margin}`);
+        close(got.flagged, want.flagged, 1e-12, `flagged base=${base} mae=${mae} margin=${margin}`);
+      }
+    }
+  }
+  const zeroErr = M.hull({ base: 0.05, spread: 100, mae: 0, margin: 0 });
+  close(zeroErr.precision, 1, 1e-12, 'zero-error precision'); close(zeroErr.recall, 1, 1e-12, 'zero-error recall');
+  const tinyFlagged = M.hull({ base: 1e-6, spread: 100, mae: 0.01, margin: 1e5 });
+  assert.equal(tinyFlagged.precision, 1, 'precision clamps to 1 when flagged <= 1e-300');
+});
+
+test('hull demo: single-pass curve cache, SVG parity, and rAF coalescing', () => {
+  const byId = new Map();
+  const makeEl = (id, value = '', clientWidth = 640) => {
+    const listeners = new Map(), attrs = new Map();
+    const el = {
+      id, value: String(value), clientWidth, innerHTML: '', textContent: '', hidden: false,
+      dataset: {}, parentNode: { hidden: false },
+      classList: { contains: () => false, add() {}, remove() {} },
+      addEventListener(ev, fn) { (listeners.get(ev) || listeners.set(ev, []).get(ev)).push(fn); },
+      dispatch(ev) { for (const fn of listeners.get(ev) || []) fn({ target: el, preventDefault() {} }); },
+      setAttribute(k, v) { attrs.set(k, String(v)); },
+      getAttribute(k) { return attrs.get(k) ?? null; },
+      querySelector() { return null; },
+      querySelectorAll(sel) {
+        const m = sel.match(/^input\[id\^="([^"]+)"\]$/);
+        if (m) return [...byId.values()].filter((e) => e.id.startsWith(m[1]) && !e.id.endsWith('-o'));
+        return [];
+      },
+      focus() {}, scrollIntoView() {}, closest() { return null; },
+    };
+    byId.set(id, el);
+    return el;
+  };
+  for (const [id, val] of [
+    ['al', ''], ['al-map-box', '', 720], ['al-zoom', ''], ['al-q', ''], ['al-region', ''], ['al-way', ''], ['al-mat', ''], ['al-evi', ''],
+    ['al-filters', ''], ['al-clear', ''], ['al-count', ''],
+    ['al-w-n', '20'], ['al-w-n-o', ''], ['al-w-k', '14'], ['al-w-k-o', ''], ['al-wilson-f', ''], ['al-wilson-r', ''], ['al-wilson-c', ''],
+    ['al-h-base', '43'], ['al-h-base-o', ''], ['al-h-mae', '25'], ['al-h-mae-o', ''], ['al-h-margin', '0'], ['al-h-margin-o', ''],
+    ['al-hull-f', ''], ['al-hull-r', ''], ['al-hull-c', ''],
+    ['al-l-runs', '300'], ['al-l-runs-o', ''], ['al-l-robot', '7'], ['al-l-robot-o', ''], ['al-l-setup', '20'], ['al-l-setup-o', ''],
+    ['al-l-af', '6'], ['al-l-af-o', ''], ['al-loop-f', ''], ['al-loop-r', ''], ['al-loop-c', ''],
+  ]) makeEl(id, val, id === 'al-map-box' ? 720 : 640);
+  for (const l of D.labs) makeEl(`l-${l.id}`);
+
+  let hullCalls = 0;
+  const spyM = { ...M, hull: (args) => { hullCalls++; return M.hull(args); } };
+  const rafQueue = [];
+  let resizeCb = null;
+  class FakeResizeObserver { constructor(cb) { resizeCb = cb; } observe() {} }
+  const ctx = {
+    document: { documentElement: { lang: 'zh-CN' }, title: '', getElementById: (id) => byId.get(id) || null, querySelectorAll: () => [] },
+    location: { hash: '' },
+    matchMedia: () => ({ matches: false }),
+    atob: (s) => Buffer.from(s, 'base64').toString('binary'),
+    addEventListener() {},
+    setTimeout() {},
+    ResizeObserver: FakeResizeObserver,
+    requestAnimationFrame: (fn) => { rafQueue.push(fn); return rafQueue.length; },
+    URL,
+  };
+  ctx.window = ctx;
+  ctx.MOLASTRIA_AILABS = D;
+  ctx.MOLASTRIA_AILABS_MAP = G;
+  ctx.MOLASTRIA_AILABS_MODELS = spyM;
+  vm.runInNewContext(read('ai-labs/al.js'), ctx);
+
+  // Initial load renders synchronously with 1 cursor + 40 single-pass curve calls
+  assert.equal(hullCalls, 41, 'initial hullDemo computes cursor + 40 curve points in one pass');
+  const svg0 = byId.get('al-hull-f').innerHTML;
+  assert.ok(svg0.includes('<path class="al-curve is-b" d="M') && svg0.includes('<path class="al-curve is-a" d="M'), 'initial SVG rendered synchronously');
+  assert.equal(rafQueue.length, 0, 'initial load does not defer first paint');
+
+  // Rapid MAE slider inputs coalesce into 1 rAF and reuse cached curve (1 cursor call)
+  hullCalls = 0;
+  byId.get('al-h-mae').value = '30'; byId.get('al-h-mae').dispatch('input');
+  byId.get('al-h-mae').value = '35'; byId.get('al-h-mae').dispatch('input');
+  byId.get('al-h-mae').value = '40'; byId.get('al-h-mae').dispatch('input');
+  assert.equal(rafQueue.length, 1, 'multiple MAE slider inputs coalesce to 1 rAF');
+  assert.equal(hullCalls, 0, 'no synchronous hull calls before rAF flush');
+  rafQueue.shift()();
+  assert.equal(hullCalls, 1, 'MAE drag hits curve cache and computes only 1 cursor point');
+  assert.equal(byId.get('al-h-mae-o').textContent, '40 meV');
+
+  // Rapid ResizeObserver callbacks coalesce into 1 rAF and hit both caches (0 hull calls)
+  hullCalls = 0;
+  byId.get('al-map-box').clientWidth = 560;
+  byId.get('al-hull-f').clientWidth = 560;
+  resizeCb(); resizeCb(); resizeCb();
+  assert.equal(rafQueue.length, 1, 'multiple resize callbacks coalesce to 1 rAF');
+  assert.equal(hullCalls, 0, 'no synchronous hull calls before resize rAF flush');
+  rafQueue.shift()();
+  assert.equal(hullCalls, 0, 'resize redraw reuses cached curve and cursor');
+  assert.ok(byId.get('al-hull-f').innerHTML.includes('viewBox="0 0 560 270"'), 'resize updates SVG viewBox');
+
+  // Changing margin invalidates curve cache (41 calls after rAF flush)
+  hullCalls = 0;
+  byId.get('al-h-margin').value = '20'; byId.get('al-h-margin').dispatch('input');
+  assert.equal(rafQueue.length, 1);
+  rafQueue.shift()();
+  assert.equal(hullCalls, 41, 'margin change recomputes cursor + 40 curve points');
 });
 
 test('robot pay-back: units, break-even and the default setting', () => {

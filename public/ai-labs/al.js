@@ -233,10 +233,37 @@
 
   // 真稳定的比例用对数滑杆：0.1% 到 50%
   const baseOf = (v) => 0.001 * Math.pow(500, v / 100);
+  const hullCurves = new Map(), hullCursors = new Map();
+  function hullCurve(base, margin) {
+    const key = `${base}|${margin}`;
+    let pts = hullCurves.get(key);
+    if (!pts) {
+      pts = [];
+      for (let m = 1; m <= 100; m += m < 10 ? 1 : 3) {
+        const h = M.hull({ base, spread: 100, mae: m, margin });
+        pts.push({ m, precision: h.precision, recall: h.recall });
+      }
+      if (hullCurves.size >= 64) hullCurves.clear();
+      hullCurves.set(key, pts);
+    }
+    return pts;
+  }
+  function hullCursor(base, mae, margin) {
+    const key = `${base}|${mae}|${margin}`;
+    let r = hullCursors.get(key);
+    if (!r) {
+      r = M.hull({ base, spread: 100, mae, margin });
+      if (hullCursors.size >= 128) hullCursors.clear();
+      hullCursors.set(key, r);
+    }
+    return r;
+  }
   function hullDemo() {
-    const base = baseOf(num('al-h-base')), mae = num('al-h-mae'), margin = num('al-h-margin'), r = M.hull({ base, spread: 100, mae, margin });
+    const base = baseOf(num('al-h-base')), mae = num('al-h-mae'), margin = num('al-h-margin'), r = hullCursor(base, mae, margin);
     out('al-h-base', pct(base, base < 0.01 ? 2 : 1)); out('al-h-mae', `${mae} meV`); out('al-h-margin', `${margin} meV`);
-    const W = wide('al-hull-f'), x0 = 54, x1 = W - 22, x = (m) => x0 + (m / 100) * (x1 - x0), y = (p) => 220 - p * 196, line = (key) => { let d = ''; for (let m = 1; m <= 100; m += m < 10 ? 1 : 3) d += `${d ? 'L' : 'M'}${x(m).toFixed(1)} ${y(M.hull({ base, spread: 100, mae: m, margin })[key]).toFixed(1)}`; return d; };
+    const W = wide('al-hull-f'), x0 = 54, x1 = W - 22, x = (m) => x0 + (m / 100) * (x1 - x0), y = (p) => 220 - p * 196;
+    const pts = hullCurve(base, margin);
+    const line = (key) => pts.map((p, i) => `${i ? 'L' : 'M'}${x(p.m).toFixed(1)} ${y(p[key]).toFixed(1)}`).join('');
     $('al-hull-f').innerHTML = svg(W, 270, T(`误差 ${mae} meV 时，名单里真正稳定的占 ${pct(r.precision)}，找回了全部稳定材料的 ${pct(r.recall)}`, `At an error of ${mae} meV, ${pct(r.precision)} of the list is really stable and ${pct(r.recall)} of all stable materials are found`),
       [0, 0.25, 0.5, 0.75, 1].map((p) => `<line class="al-gridline" x1="${x0}" x2="${x1}" y1="${y(p)}" y2="${y(p)}"/><text class="al-tick" x="${x0 - 8}" y="${y(p) + 5}" text-anchor="end">${pct(p)}</text>`).join('') + [0, 25, 50, 75, 100].map((m) => `<text class="al-tick" x="${x(m)}" y="240" text-anchor="middle">${m}</text>`).join('') + `<text class="al-tick" x="${(x0 + x1) / 2}" y="262" text-anchor="middle">${T('模型平均误差（meV/原子）', 'Mean model error (meV/atom)')}</text><path class="al-curve is-b" d="${line('recall')}"/><path class="al-curve is-a" d="${line('precision')}"/><line class="al-cursor" x1="${x(mae)}" x2="${x(mae)}" y1="24" y2="220"/><circle class="al-pt is-b" cx="${x(mae)}" cy="${y(r.recall)}" r="6"/><circle class="al-pt is-a" cx="${x(mae)}" cy="${y(r.precision)}" r="7"/>`);
     const right = Math.round(100 * r.precision);
@@ -258,13 +285,26 @@
     rows('al-loop-r', [[T('人工', 'By hand'), wk(r.human)], [T('机器（含搭建）', 'Robot, with set-up'), wk(r.machine), 1], [T('搭好以后快', 'Once running, faster by'), `${r.speed.toFixed(1)}×`], [T('整个项目快', 'Whole project, faster by'), `${r.overall.toFixed(1)}×`], [T('回本点', 'Break-even'), Number.isFinite(be) ? T(`${Math.ceil(be)} 次`, `${Math.ceil(be)} runs`) : T('永远不回本', 'never')]]);
     $('al-loop-c').innerHTML = `<span class="al-key is-b"></span>${T('人工', 'by hand')} <span class="al-key is-a"></span>${T('机器，从搭建第一天算起', 'robot, counted from the first day of set-up')}`;
   }
+  const schedule = (fn) => {
+    if (typeof requestAnimationFrame !== 'function') return fn;
+    let raf = 0;
+    return () => {
+      if (raf) return;
+      raf = requestAnimationFrame(() => { raf = 0; fn(); });
+    };
+  };
   const demos = [['al-w-', wilsonDemo], ['al-h-', hullDemo], ['al-l-', loopDemo]];
-  if (M) for (const [prefix, draw] of demos) { main.querySelectorAll(`input[id^="${prefix}"]`).forEach((i) => i.addEventListener('input', draw)); draw(); }
+  if (M) for (const [prefix, draw] of demos) {
+    const onInput = draw === hullDemo ? schedule(draw) : draw;
+    main.querySelectorAll(`input[id^="${prefix}"]`).forEach((i) => i.addEventListener('input', onInput));
+    draw();
+  }
 
   // ── 地图跟着宽度重画；#l-<实验室>：清掉筛选、打开、滚到、高亮
   drawMap();
   let last = $('al-map-box').clientWidth;
-  if ('ResizeObserver' in window) new ResizeObserver(() => { const w = $('al-map-box').clientWidth; if (w && Math.abs(w - last) > 2) { last = w; drawMap(); if (M) demos.forEach(([, draw]) => draw()); } }).observe($('al-map-box'));
+  const onResize = schedule(() => { const w = $('al-map-box').clientWidth; if (w && Math.abs(w - last) > 2) { last = w; drawMap(); if (M) demos.forEach(([, draw]) => draw()); } });
+  if ('ResizeObserver' in window) new ResizeObserver(onResize).observe($('al-map-box'));
   function go() {
     const m = location.hash.match(/^#((?:l|al-d)-[\w-]+|ref-[\w-]+)$/), el = m && $(m[1]);
     if (!el) return;
