@@ -1088,7 +1088,7 @@
   };
   // ── 学出来的电子密度一条。演示 1：一根 X–H 键，拿一个形状去拟合 ──────────────────────────────
   VIEWS.xhball = () => {
-    const mA = (v) => `${v > 0.5 ? '+' : ''}${fix(v, 0)} mÅ`, way = (v) => (v < 0 ? L('（往键里）', '(into the bond)') : L('（往外）', '(outwards)')), ws = lin(0.3, 0.7, 41), LEV = [0.05, 0.1, 0.15, 0.2, 0.25, 0.3], curve = (sh, o) => ws.map((w) => -1000 * M.xhFit(w, sh, o));
+    const mA = (v) => `${v > 0.5 ? '+' : ''}${fix(v, 0)} mÅ`, way = (v) => (v < 0 ? L('（往键里）', '(into the bond)') : L('（往外）', '(outwards)')), ws = lin(0.3, 0.7, 41), LEV = [0.05, 0.1, 0.15, 0.2, 0.25, 0.3], curve = (sh, o) => { let x0 = 0; return ws.map((w) => { x0 = M.xhFit(w, sh, o ? { ...o, x0 } : { x0 }); return -1000 * x0; }); };
     const CUR = { snug: curve('snug'), avg: curve('avg'), e: curve('snug', { probe: 'e' }) }, zs = lin(-1.2, 2.4, 91), half = lin(0, 1.04, 27), xs = [...half.slice(1).reverse().map((v) => -v), ...half], full = (V) => [...V.slice(1).reverse(), ...V];
     const PX = 195, X = (z) => 257 + PX * z, Y = (x) => 212 - PX * x, path = (Ls) => Ls.map((L1) => `M${L1.map(([z, x]) => `${X(z).toFixed(1)} ${Y(x).toFixed(1)}`).join('L')}Z`).join('');
     const picture = (w, sh, shift) => {
@@ -1110,7 +1110,8 @@
         ctl.range('w', L('成键电子对偏向哪边（X : H）', 'Which way the bonding pair leans (X : H)'), 0.3, 0.7, 0.01, 0.55, (v) => `${fix(100 * v, 0)} : ${fix(100 * (1 - v), 0)}`),
       ],
       draw(s) {
-        const x = M.xhFit(s.w, s.sh), dev = -1000 * x, e = -1000 * M.xhFit(s.w, 'snug', { probe: 'e' }), P = M.XH_RMS, px = 100 * s.w, W = ws.map((w) => 100 * w), qH = M.xhCharge(s.w);
+        const wi = Math.round((s.w - 0.3) * 100), onGrid = wi >= 0 && wi < ws.length && Math.abs(ws[wi] - s.w) < 1e-9;
+        const x = s.sh === 'own' ? 0 : onGrid ? -CUR[s.sh][wi] / 1000 : M.xhFit(s.w, s.sh), dev = -1000 * x, e = onGrid ? CUR.e[wi] : -1000 * M.xhFit(s.w, 'snug', { probe: 'e' }), P = M.XH_RMS, px = 100 * s.w, W = ws.map((w) => 100 * w), qH = M.xhCharge(s.w);
         return {
           plots: [
             { html: `<p class="sp-plot-t">${rich(L('过键的切面：拟合以后剩下什么（线从 0.05 画到 0.3 e/Å³，每条差 0.05）', 'A slice through the bond: what the fit leaves over (lines from 0.05 to 0.3 e/Å³ in steps of 0.05)'))}</p>${picture(s.w, s.sh, Math.abs(x) < 2e-6 ? 0 : x)}` },
