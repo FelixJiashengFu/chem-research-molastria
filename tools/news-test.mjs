@@ -917,3 +917,107 @@ test('cavity: the points read off Fig. 7 say what the text says, and the other a
   close(554e6 / (3057.7 * 2.99792458e10), 6e-6, 0.1e-6, 'methane, relative'); assert.equal(850 / 3400, 0.25); assert.match(n['Peak separation ÷ vibrational frequency: methane / O–H stretch of water'], /^6 × 10\^\{−6\} \/ 0\.25$/);
   for (const [N, torr] of [[1e15, 0.03], [15e15, 0.46]]) close((N * 1e6 * 1.380649e-23 * 295) / 133.322, torr, 0.005, 'pressure in Torr');
 });
+
+test('cavity: cached unit-density optics match uncached formulas across N, keep, out, T, lines, and od', () => {
+  const c = 2.99792458e10, nu0 = M.CAV.lines[0][0] * c;
+  const refOptics = (d, N, o = {}) => {
+    const { keep = 1, lines = M.CAV.lines.length, T = M.CAV.T } = o, s = M.dopplerSd(T);
+    let al = 0, dn = 0;
+    for (const [w, S] of M.CAV.lines.slice(0, lines)) {
+      const x = (d - ((w - M.CAV.lines[0][0]) * c) / 1e6) / (Math.SQRT2 * s);
+      const pk = (S * N * 1e15 * keep * c) / (s * 1e6 * Math.sqrt(2 * Math.PI));
+      al += pk * Math.exp(-x * x);
+      dn -= ((c * pk) / (4 * Math.PI * nu0)) * (2 / Math.sqrt(Math.PI)) * M.dawsonF(x);
+    }
+    return [al, dn];
+  };
+  const refTrans = (d, N, o = {}) => {
+    const { L = M.CAV.L, R = M.CAV.R, out = M.CAV.out } = o, [al, dn] = refOptics(d, N, o), e = Math.exp(-al * L);
+    const del = ((4 * Math.PI * L) / c) * (d * 1e6 + dn * nu0), t = ((1 - R) ** 2 * e) / ((1 - R * e) ** 2 + 4 * R * e * Math.sin(del / 2) ** 2);
+    return out ? t * Math.exp(-out * refOptics(d, N, { ...o, keep: 1 })[0]) : t;
+  };
+  const refDOD = (d, N, keep, o = {}) => -Math.log10(refTrans(d, N, { ...o, keep }) / refTrans(d, N, o)) * Math.exp(-(o.od ?? M.CAV.od) * refOptics(d, N, { lines: o.lines, T: o.T })[0]);
+
+  for (const T of [295, 150, 0.05]) {
+    for (const lines of [1, 2, 3]) {
+      for (const N of [0, 1.4, 8, 14]) {
+        for (const keep of [0, 0.5, 0.92, 1]) {
+          for (const d of [-650, -123.4, 0, 88.5, 420]) {
+            const [al, dn] = M.cavOptics(d, N, { keep, lines, T });
+            const [ral, rdn] = refOptics(d, N, { keep, lines, T });
+            close(al, ral, 1e-13 * (1 + Math.abs(ral)), `cavOptics al T=${T} lines=${lines} N=${N} keep=${keep} d=${d}`);
+            close(dn, rdn, 1e-13 * (1 + Math.abs(rdn)), `cavOptics dn T=${T} lines=${lines} N=${N} keep=${keep} d=${d}`);
+            for (const out of [0, 14]) {
+              const t = M.cavTrans(d, N, { keep, lines, T, out });
+              const rt = refTrans(d, N, { keep, lines, T, out });
+              close(t, rt, 1e-12, `cavTrans T=${T} lines=${lines} N=${N} keep=${keep} out=${out} d=${d}`);
+            }
+          }
+        }
+      }
+    }
+  }
+  for (const N of [0, 1.4, 8]) {
+    for (const keep of [0, 0.67, 0.92, 1]) {
+      for (const out of [0, 14]) {
+        for (const od of [0, 10]) {
+          for (const d of [-300, -40, 0, 120]) {
+            const got = M.cavDOD(d, N, keep, { out, od });
+            const exp = N === 0 || keep === 1 ? 0 : refDOD(d, N, keep, { out, od });
+            close(got, exp, 1e-12, `cavDOD N=${N} keep=${keep} out=${out} od=${od} d=${d}`);
+          }
+        }
+      }
+    }
+  }
+  // Bounded cache survives > 8192 unique detuning queries without corrupting results
+  for (let i = 0; i < 9000; i++) M.cavOptics(i * 0.137, 2);
+  const [alAfter, dnAfter] = M.cavOptics(0, 8);
+  const [ral0, rdn0] = refOptics(0, 8);
+  close(alAfter, ral0, 1e-13, 'cavOptics al after cache eviction');
+  close(dnAfter, rdn0, 1e-13, 'cavOptics dn after cache eviction');
+});
+
+test('cavity: caching and cavityfp deduplication cut dawsonF calls by >95% on scroll-in and slider drag', () => {
+  let dawsonCalls = 0;
+  const modelsSrc = read('news-models.js').replace('function dawsonF(x) {', 'function dawsonF(x) { __countDawson();');
+  const newsSrc = read('news.js');
+  const box = { window: {}, __countDawson: () => { dawsonCalls++; } };
+  box.window = box;
+  vm.runInNewContext(modelsSrc, box);
+  const M2 = box.MOLASTRIA_NEWS_MODELS;
+
+  const lin = (a, b, n) => Array.from({ length: n }, (_, i) => a + ((b - a) * i) / (n - 1));
+  const fix = (v, n = 2) => Number(v).toFixed(n);
+  const pc = (v, n = 0) => `${(100 * v).toFixed(n)}%`;
+  const esc = (s) => String(s);
+  const L = (_zh, en) => en;
+  const ctl = {
+    seg: (k, lbl, opts, v) => ({ type: 'seg', k, lbl, opts, v }),
+    range: (k, lbl, min, max, step, v, fmt) => ({ type: 'range', k, lbl, min, max, step, v, fmt }),
+    check: (k, lbl, v) => ({ type: 'check', k, lbl, v }),
+  };
+  const startIdx = newsSrc.indexOf('VIEWS.cavityfp = () => {');
+  const endIdx = newsSrc.indexOf('\n  VIEWS.cavitytau =', startIdx);
+  const viewCode = newsSrc.slice(startIdx, endIdx).replace('VIEWS.cavityfp = ', 'const makeView = ');
+  const view = vm.runInNewContext(`(function(M, lin, fix, pc, esc, L, ctl) { ${viewCode} return makeView; })`, box)(M2, lin, fix, pc, esc, L, ctl)();
+
+  const first = view.draw({ n: 8, f: 0.08, o: true });
+  const scrollDawson = dawsonCalls;
+  assert.ok(scrollDawson < 10000, `expected >95% drop from 204,372 baseline dawsonF calls on scroll-in, got ${scrollDawson}`);
+
+  // Verify cavityfp od series matches cavDOD at every frequency
+  const xs = first.plots[2].series[0].xs, od = first.plots[2].series[0].ys;
+  for (let i = 0; i < xs.length; i++) close(od[i], M2.cavDOD(xs[i], 8, 0.92, { out: 14 }), 1e-12, `cavityfp od[${i}]`);
+
+  // Warm slider drag
+  dawsonCalls = 0;
+  view.draw({ n: 9.2, f: 0.12, o: true });
+  const dragDawson = dawsonCalls;
+  assert.ok(dragDawson < 500, `expected >97% drop from 20,772 baseline dawsonF calls on warm drag, got ${dragDawson}`);
+
+  // Pump off produces all-zero od and omits the pumped curve
+  const noPump = view.draw({ n: 8, f: 0, o: true });
+  assert.equal(noPump.plots[1].series.length, 2, 'pump-off hides pumped series');
+  assert.ok(noPump.plots[2].series[0].ys.every((v) => v === 0), 'pump-off od is identically zero');
+});

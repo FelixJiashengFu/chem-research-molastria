@@ -936,20 +936,47 @@
     for (let n = a - 20; n <= a + 22; n += 2) s += Math.exp(-((x - n * h) ** 2)) / n;
     return s / Math.sqrt(Math.PI);
   }
+  // 单位密度（N = 1, keep = 1）处的 [α, n − 1] 缓存：线形只依赖 (T, lines, d)，按 N·keep 线性缩放
+  const CAV_CACHE = new Map(), CAV_CACHE_MAX = 8192, CAV_KEY_MAX = 16;
+  function cavUnitOptics(d, lines, T) {
+    const key = `${T}|${lines}`;
+    let m = CAV_CACHE.get(key);
+    if (!m) {
+      if (CAV_CACHE.size >= CAV_KEY_MAX) CAV_CACHE.clear();
+      m = new Map();
+      CAV_CACHE.set(key, m);
+    }
+    let hit = m.get(d);
+    if (hit) return hit;
+    const s = dopplerSd(T), k = (1e15 * CAV_C) / (s * 1e6 * Math.sqrt(2 * Math.PI)), c2 = (CAV_C / (4 * Math.PI * CAV_NU0)) * (2 / Math.sqrt(Math.PI));
+    let al = 0, dn = 0;
+    for (let i = 0; i < lines && i < CAV.lines.length; i++) {
+      const [w, S] = CAV.lines[i], x = (d - ((w - CAV.lines[0][0]) * CAV_C) / 1e6) / (Math.SQRT2 * s), pk = S * k;
+      al += pk * Math.exp(-x * x); dn -= c2 * pk * dawsonF(x);
+    }
+    hit = [al, dn];
+    if (m.size >= CAV_CACHE_MAX) m.clear();
+    m.set(d, hit);
+    return hit;
+  }
+  function cavFabry(d, al, dn, L, R) {
+    const e = Math.exp(-al * L), del = ((4 * Math.PI * L) / CAV_C) * (d * 1e6 + dn * CAV_NU0);
+    return ((1 - R) ** 2 * e) / ((1 - R * e) ** 2 + 4 * R * e * Math.sin(del / 2) ** 2);
+  }
   // 失谐 d（MHz）、密度 N（10¹⁵ cm⁻³）处的 [α, n − 1]。keep：还留在下能级、能吸收的比例（论文的 A）；lines：算几条线
   function cavOptics(d, N, o = {}) {
-    const { keep = 1, lines = CAV.lines.length, T = CAV.T } = o, s = dopplerSd(T); let al = 0, dn = 0;
-    for (const [w, S] of CAV.lines.slice(0, lines)) {
-      const x = (d - ((w - CAV.lines[0][0]) * CAV_C) / 1e6) / (Math.SQRT2 * s), pk = (S * N * 1e15 * keep * CAV_C) / (s * 1e6 * Math.sqrt(2 * Math.PI));
-      al += pk * Math.exp(-x * x); dn -= ((CAV_C * pk) / (4 * Math.PI * CAV_NU0)) * (2 / Math.sqrt(Math.PI)) * dawsonF(x);
-    }
-    return [al, dn];
+    const { keep = 1, lines = CAV.lines.length, T = CAV.T } = o;
+    if (N === 0 || keep === 0) return [0, 0];
+    const [al1, dn1] = cavUnitOptics(d, lines, T), scale = N * keep;
+    return [al1 * scale, dn1 * scale];
   }
   // 透射（空腔的峰 = 1）。out：腔外甲烷的光程（cm，论文式 S1）；泵浦只照腔里，所以腔外按全部密度算
   function cavTrans(d, N, o = {}) {
-    const { L = CAV.L, R = CAV.R, out = CAV.out } = o, [al, dn] = cavOptics(d, N, o), e = Math.exp(-al * L);
-    const del = ((4 * Math.PI * L) / CAV_C) * (d * 1e6 + dn * CAV_NU0), t = ((1 - R) ** 2 * e) / ((1 - R * e) ** 2 + 4 * R * e * Math.sin(del / 2) ** 2);
-    return out ? t * Math.exp(-out * cavOptics(d, N, { ...o, keep: 1 })[0]) : t;
+    const { L = CAV.L, R = CAV.R, out = CAV.out, keep = 1, lines = CAV.lines.length, T = CAV.T } = o;
+    if (N === 0 || (keep === 0 && !out)) return cavFabry(d, 0, 0, L, R);
+    const [al1, dn1] = cavUnitOptics(d, lines, T), scale = N * keep;
+    const t = cavFabry(d, al1 * scale, dn1 * scale, L, R);
+    return out ? t * Math.exp(-out * al1 * N) : t;
   }
   // 透射峰的位置（MHz）：先 4 MHz 一格地找，再用三点抛物线细化。一个峰时返回一个数
   function cavPeaks(N, o = {}, span = 700) {
@@ -960,7 +987,13 @@
   }
   const cavSplit = (N, o) => { const p = cavPeaks(N, o); return p.length > 1 ? p[p.length - 1] - p[0] : 0; };
   // 泵浦前后的差分谱（论文式 1 和式 3）：ΔOD = −log₁₀(I_on/I_off)·c(ν)，c(ν) = exp(−α·10 cm)
-  const cavDOD = (d, N, keep, o = {}) => -Math.log10(cavTrans(d, N, { ...o, keep }) / cavTrans(d, N, o)) * Math.exp(-(o.od ?? CAV.od) * cavOptics(d, N)[0]);
+  function cavDOD(d, N, keep, o = {}) {
+    const { L = CAV.L, R = CAV.R, od = CAV.od, keep: keep0 = 1, lines = CAV.lines.length, T = CAV.T } = o;
+    if (N === 0 || keep === keep0) return 0;
+    const [al1, dn1] = cavUnitOptics(d, lines, T), sOn = N * keep, sOff = N * keep0;
+    const tOn = cavFabry(d, al1 * sOn, dn1 * sOn, L, R), tOff = cavFabry(d, al1 * sOff, dn1 * sOff, L, R);
+    return -Math.log10(tOn / tOff) * (od ? Math.exp(-od * al1 * N) : 1);
+  }
   // ── 20. 腔里和腔外的弛豫时间（同一条；数据，不是模型）──────────────────────────
   // 从预印本图 7 读出（我们量的像素；横轴误差约 0.05，τ₁ 约 0.01 μs，τ₂ 约 0.3 μs）。每行：密度（10¹⁵ cm⁻³）、时间常数（μs）、同组各次实验的标准差。
   // hid：误差棒短到藏在圆点里，写的是上限。前后两列按密度配成六组。

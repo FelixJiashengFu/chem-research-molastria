@@ -1167,7 +1167,14 @@
   };
   VIEWS.cavityfp = () => {
     const DENS = [[0, L('空腔', 'Empty')], [1.4, '1.4'], [4.2, '4.2'], [8, '8.0'], [14, '14']], SEEN = { 8: 554, 14: 637 }, OD = { 1.4: [0.031, -0.083, 0.33], 8: [0.037, -0.03, 0.08] };
-    const curves = new Map(), curve = (out) => { if (!curves.has(out)) { const xs = [...lin(0.6, 2, 29), ...lin(2.25, 15.5, 54)]; curves.set(out, { xs, ys: xs.map((n) => M.cavSplit(n, { out }) || NaN) }); } return curves.get(out); };
+    const xs = lin(-900, 900, 361), empty = xs.map((d) => M.cavTrans(d, 0)), zeros = xs.map(() => 0), al1s = xs.map((d) => M.cavOptics(d, 1)[0]);
+    const curves = new Map(), curve = (out) => {
+      if (!curves.has(out)) {
+        const cxs = [...lin(0.6, 2, 29), ...lin(2.25, 15.5, 54)], w8 = M.cavSplit(8, { out });
+        curves.set(out, { xs: cxs, ys: cxs.map((n) => M.cavSplit(n, { out }) || NaN), w8, ref: cxs.map((n) => w8 * Math.sqrt(n / 8)) });
+      }
+      return curves.get(out);
+    };
     // 固定的随机位置：腔里 70 个分子的位子、腔外 40 个，按密度点亮，被泵浦搬走的画成金色空心
     const rnd = ((a) => () => { a = (a * 16807) % 2147483647; return a / 2147483647; })(20261221), IN = Array.from({ length: 70 }, () => [262 + 196 * rnd(), 84 + 72 * rnd(), rnd()]), OUT = Array.from({ length: 40 }, (_, i) => [i % 2 ? 128 + 92 * rnd() : 500 + 92 * rnd(), 60 + 120 * rnd()]);
     const picture = (s) => { const show = IN.slice(0, Math.round((70 * s.n) / 15)), cut = show.map((m) => m[2]).sort((a, b) => a - b)[Math.round(s.f * show.length)] ?? 2; return `<svg class="nw-dpsvg" viewBox="0 0 720 236" role="img" aria-label="${esc(L('实验示意：两面镜子之间是甲烷，探测光沿轴穿过，泵浦光从侧面照', 'Sketch of the experiment: methane between two mirrors, the probe along the axis, the pump from the side'))}">
@@ -1191,19 +1198,21 @@
         ctl.check('o', L('腔外还有 14 cm 的甲烷在吸光（和实验一样）', 'Another 14 cm of methane absorbs outside the cavity (as in the experiment)'), true),
       ],
       draw(s) {
-        const o = { out: s.o ? 14 : 0 }, keep = 1 - s.f, xs = lin(-900, 900, 361), off = xs.map((d) => M.cavTrans(d, s.n, o)), on = xs.map((d) => M.cavTrans(d, s.n, { ...o, keep })), od = xs.map((d) => M.cavDOD(d, s.n, keep, o));
-        const p = M.cavPeaks(s.n, o), w = M.cavSplit(s.n, o), w2 = M.cavSplit(s.n, { ...o, keep }), hi = Math.max(...od), lo = Math.min(...od), k = +s.n.toFixed(1), c = curve(o.out), w8 = M.cavSplit(8, o), none = L('只有一个峰', 'one peak only'), mhz = (v) => (v ? `${fix(v, 0)} MHz` : none);
-        const seen = OD[k] && Math.abs(s.f - OD[k][2]) < 0.006 && OD[k], sg = (v) => (v > 0 ? '+' : '') + fix(v, 3), pump = s.f > 0 && s.n > 0;
+        const o = { out: s.o ? 14 : 0 }, keep = 1 - s.f, pump = s.f > 0 && s.n > 0;
+        const off = xs.map((d) => M.cavTrans(d, s.n, o)), on = pump ? xs.map((d) => M.cavTrans(d, s.n, { ...o, keep })) : off;
+        const od = pump ? xs.map((_, i) => -Math.log10(on[i] / off[i]) * Math.exp(-M.CAV.od * al1s[i] * s.n)) : zeros;
+        const p = M.cavPeaks(s.n, o), w = p.length > 1 ? p[p.length - 1] - p[0] : 0, w2 = pump ? M.cavSplit(s.n, { ...o, keep }) : w, hi = Math.max(...od), lo = Math.min(...od), k = +s.n.toFixed(1), c = curve(o.out), none = L('只有一个峰', 'one peak only'), mhz = (v) => (v ? `${fix(v, 0)} MHz` : none);
+        const seen = OD[k] && Math.abs(s.f - OD[k][2]) < 0.006 && OD[k], sg = (v) => (v > 0 ? '+' : '') + fix(v, 3);
         return {
           plots: [
             { html: picture(s) },
             { title: L('有多少光穿过腔（空腔的峰高算 1）', 'Light transmitted by the cavity (the empty cavity’s peak is 1)'), h: 290, x: [-900, 900], y: [0, 1.08], xl: L('探测光的频率偏离谱线中心多少（MHz）', 'Probe frequency relative to the line centre (MHz)'), yl: L('透射', 'Transmission'),
-              series: [{ xs, ys: xs.map((d) => M.cavTrans(d, 0)), c: 5, dash: true, label: L('空腔', 'Empty cavity') }, { xs, ys: off, c: 0, w: 2.4, label: L('装了甲烷', 'With methane') }, ...(pump ? [{ xs, ys: on, c: 1, w: 1.8, label: L('泵浦之后', 'After the pump') }] : [])],
+              series: [{ xs, ys: empty, c: 5, dash: true, label: L('空腔', 'Empty cavity') }, { xs, ys: off, c: 0, w: 2.4, label: L('装了甲烷', 'With methane') }, ...(pump ? [{ xs, ys: on, c: 1, w: 1.8, label: L('泵浦之后', 'After the pump') }] : [])],
               extra: w ? bracket(p, Math.max(...on, ...off) + 0.05, `${fix(w, 0)} MHz`) : undefined },
             { title: L('泵浦前后的差分谱：往上是透射变少，往下是透射变多', 'Difference spectrum, pump on against pump off: up means less light, down means more'), h: 230, x: [-900, 900], y: [Math.min(1.25 * lo, -0.01), Math.max(1.25 * hi, 0.01)], zero: true, xl: L('探测光的频率偏离谱线中心多少（MHz）', 'Probe frequency relative to the line centre (MHz)'), yl: 'ΔOD', series: [{ xs, ys: od, c: 1, w: 2.2 }] },
             { title: L('两峰的间距随密度变（线：式 2 算的；空心点：论文量到的）', 'Peak separation against density (line: computed from Eq. 2; open dots: measured in the paper)'), h: 260, x: [0, 16], y: [0, 780], xl: L('甲烷密度（10¹⁵ cm⁻³）', 'Methane density (10¹⁵ cm⁻³)'), yl: L('两峰间距（MHz）', 'Separation (MHz)'),
               hlines: [{ y: 280, c: 5 }], texts: [{ x: 15.8, y: 218, t: L('谱线和腔的线宽，约 280 MHz', 'widths of line and cavity, about 280 MHz'), anchor: 'end', c: 5 }, { x: 1.7, y: 40, t: L('论文：从约 1.5 起算强耦合', 'paper: strong coupling from about 1.5'), anchor: 'start', c: 5 }], vlines: [{ x: 1.5, c: 5 }],
-              series: [{ xs: c.xs, ys: c.ys, c: 0, w: 2.4, label: L('式 2', 'Eq. 2') }, { xs: c.xs, ys: c.xs.map((n) => w8 * Math.sqrt(n / 8)), c: 5, dash: true, label: L('假如按 √密度 长（过 8.0 那一点）', 'If it grew as √density (through the point at 8.0)') }],
+              series: [{ xs: c.xs, ys: c.ys, c: 0, w: 2.4, label: L('式 2', 'Eq. 2') }, { xs: c.xs, ys: c.ref, c: 5, dash: true, label: L('假如按 √密度 长（过 8.0 那一点）', 'If it grew as √density (through the point at 8.0)') }],
               pts: [...Object.entries(SEEN).map(([n, y]) => ({ x: +n, y, c: 4, open: true, r: 5.5, label: `${y}` })), ...(w ? [{ x: s.n, y: w, c: 0, r: 5 }] : [])], legend: [{ c: 4, dot: true, t: L('论文量到的', 'Measured in the paper') }] },
           ],
           out: [

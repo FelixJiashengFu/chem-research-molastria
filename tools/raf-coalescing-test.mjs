@@ -1105,3 +1105,146 @@ test('optics.js: dirty-flag later() coalesces 20 pointermoves to 1 rAF with 0 ca
   raf.flush();
   assert.equal(drawCount, 1, 'flushing after stop() must not draw');
 });
+
+// ── 6. public/spectra/sp-plot.js (mount range slider rAF coalescing) ─────────
+test('sp-plot.js: mount coalesces range input redraws to 1 rAF, updates output immediately, and cancels on sync actions', () => {
+  const spSrc = readPub('spectra/sp-plot.js');
+
+  function createSpHost(withRaf = true) {
+    const raf = createRafHarness();
+    const rangeOut = { textContent: '' };
+    const rangeEl = { dataset: { k: 'n' }, value: '8', nextElementSibling: rangeOut, closest: () => ({ hidden: false }) };
+    const checkEl = { dataset: { k: 'o' }, checked: true, closest: () => ({ hidden: false }) };
+    const textEl = { dataset: { k: 'q' }, value: 'hi', closest: () => ({ hidden: false }) };
+    const segBtnA = { dataset: { k: 'pre', v: '1.4' }, attrs: {}, setAttribute(k, v) { this.attrs[k] = v; }, closest(sel) { return sel === 'button[data-k]' ? this : { hidden: false }; } };
+    const segBtnB = { dataset: { k: 'pre', v: '8' }, attrs: {}, setAttribute(k, v) { this.attrs[k] = v; }, closest(sel) { return sel === 'button[data-k]' ? this : { hidden: false }; } };
+    const plotsEl = { children: [], append(c) { this.children.push(c); }, get lastElementChild() { return { remove: () => this.children.pop() }; } };
+    const outEl = { innerHTML: '', hidden: false };
+    const extraEl = { innerHTML: '' };
+
+    const host = createEmitter({
+      innerHTML: '',
+      contains: () => true,
+      querySelector(sel) {
+        if (sel === '.sp-plots') return plotsEl;
+        if (sel === '.sp-out') return outEl;
+        if (sel === '.sp-extra') return extraEl;
+        if (sel === 'input[data-k="n"]' || sel === '[data-k="n"]') return rangeEl;
+        if (sel === 'input[data-k="o"]' || sel === '[data-k="o"]') return checkEl;
+        if (sel === 'input[data-k="q"]' || sel === '[data-k="q"]') return textEl;
+        if (sel === '[data-k="pre"]') return segBtnA;
+        return null;
+      },
+      querySelectorAll(sel) {
+        if (sel === 'button[data-k="pre"]') return [segBtnA, segBtnB];
+        return [];
+      },
+    });
+
+    const doc = {
+      documentElement: { lang: 'en' },
+      activeElement: null,
+      addEventListener() {},
+      createElement() { return { className: '', innerHTML: '', querySelector: () => null, contains: () => false }; },
+    };
+    const sandbox = {
+      window: {},
+      document: doc,
+      console,
+      ...(withRaf ? { requestAnimationFrame: raf.requestAnimationFrame, cancelAnimationFrame: raf.cancelAnimationFrame } : {}),
+    };
+    sandbox.window = sandbox;
+    vm.runInNewContext(spSrc, sandbox);
+    return { kit: sandbox.MOLASTRIA_SPECTRA_KIT, host, raf, rangeEl, rangeOut, checkEl, textEl, segBtnA };
+  }
+
+  // With rAF available
+  {
+    const { kit, host, raf, rangeEl, rangeOut, checkEl, textEl, segBtnA } = createSpHost(true);
+    let drawCount = 0;
+    let lastState = null;
+    const api = kit.mount(host, {
+      ctl: [
+        kit.ctl.seg('pre', 'Preset', [[1.4, '1.4'], [8, '8']], 8),
+        kit.ctl.range('n', 'Density', 0, 15, 0.1, 8, (v) => v.toFixed(1)),
+        kit.ctl.check('o', 'Outer', true),
+        { type: 'text', k: 'q', lbl: 'Text', v: 'hi' },
+      ],
+      draw(s) {
+        drawCount++;
+        lastState = { ...s };
+        return { plots: [], out: [] };
+      },
+    });
+
+    assert.equal(drawCount, 1, 'initial mount draws synchronously once');
+    drawCount = 0;
+
+    // 15 rapid range input events coalesce to 1 rAF while updating output immediately
+    for (let i = 1; i <= 15; i++) {
+      rangeEl.value = String((i * 0.5).toFixed(1));
+      host.dispatch('input', { target: rangeEl });
+      assert.equal(rangeOut.textContent, (i * 0.5).toFixed(1), 'slider output updates immediately');
+    }
+    assert.equal(drawCount, 0, 'range input must not redraw synchronously');
+    assert.equal(raf.stats().rafCalls, 1, '15 range inputs must schedule exactly 1 rAF');
+    assert.equal(raf.stats().cancelCalls, 0, 'range coalescing must not cancel/requeue');
+
+    raf.flush();
+    assert.equal(drawCount, 1, 'flushing rAF draws once');
+    assert.equal(lastState.n, 7.5, 'final slider value is rendered');
+
+    // Click cancels pending range rAF and draws synchronously
+    rangeEl.value = '10.0';
+    host.dispatch('input', { target: rangeEl });
+    assert.equal(raf.pending(), 1);
+    host.dispatch('click', { target: segBtnA });
+    assert.equal(raf.pending(), 0, 'click must cancel pending rAF');
+    assert.equal(drawCount, 2, 'click draws synchronously');
+    assert.equal(lastState.pre, 1.4);
+    raf.flush();
+    assert.equal(drawCount, 2, 'flushing after click must not double-draw');
+
+    // api.set cancels pending range rAF and draws synchronously
+    rangeEl.value = '11.0';
+    host.dispatch('input', { target: rangeEl });
+    assert.equal(raf.pending(), 1);
+    api.set({ n: 4.2 });
+    assert.equal(raf.pending(), 0, 'api.set must cancel pending rAF');
+    assert.equal(drawCount, 3, 'api.set draws synchronously');
+    assert.equal(lastState.n, 4.2);
+
+    // Non-range input (check) and text change cancel pending range rAF and draw synchronously
+    rangeEl.value = '12.0';
+    host.dispatch('input', { target: rangeEl });
+    assert.equal(raf.pending(), 1);
+    checkEl.checked = false;
+    host.dispatch('input', { target: checkEl });
+    assert.equal(raf.pending(), 0, 'checkbox input must cancel pending rAF');
+    assert.equal(drawCount, 4);
+    assert.equal(lastState.o, false);
+
+    rangeEl.value = '13.0';
+    host.dispatch('input', { target: rangeEl });
+    assert.equal(raf.pending(), 1);
+    textEl.value = '  CH4  ';
+    host.dispatch('change', { target: textEl });
+    assert.equal(raf.pending(), 0, 'text change must cancel pending rAF');
+    assert.equal(drawCount, 5);
+    assert.equal(lastState.q, 'CH4');
+  }
+
+  // Fallback when requestAnimationFrame is unavailable
+  {
+    const { kit, host, rangeEl } = createSpHost(false);
+    let drawCount = 0;
+    kit.mount(host, {
+      ctl: [kit.ctl.range('n', 'Density', 0, 15, 0.1, 8, (v) => v.toFixed(1))],
+      draw() { drawCount++; return { plots: [], out: [] }; },
+    });
+    assert.equal(drawCount, 1);
+    rangeEl.value = '6.5';
+    host.dispatch('input', { target: rangeEl });
+    assert.equal(drawCount, 2, 'falls back to synchronous redraw when requestAnimationFrame is unavailable');
+  }
+});

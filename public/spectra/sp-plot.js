@@ -199,8 +199,21 @@
         if (c.show) wrap.hidden = !c.show(s);
       }
     };
+    let rafId = 0;
+    const cancelPending = () => {
+      if (rafId) {
+        if (typeof cancelAnimationFrame === 'function') cancelAnimationFrame(rafId);
+        rafId = 0;
+      }
+    };
+    const scheduleRedraw = () => {
+      if (typeof requestAnimationFrame !== 'function') { redraw(); return; }
+      if (rafId) return;
+      rafId = requestAnimationFrame(() => { rafId = 0; redraw(); });
+    };
     const api = { set(patch) { Object.assign(s, patch); redraw(); }, host };
     function redraw() {
+      cancelPending();
       sync();
       let r;
       try { r = view.draw(s, api) || {}; } catch (err) { r = { out: [[L('没法画', 'Cannot draw'), String(err.message || err)]], error: true }; }
@@ -239,7 +252,12 @@
       else if (c.type === 'num') s[c.k] = el.value === '' ? null : +el.value;
       else return; // 文本框等回车或失去焦点
       if (c.apply) Object.assign(s, c.apply(s[c.k], s) || {});
-      redraw();
+      if (c.type === 'range') {
+        if (el.nextElementSibling) el.nextElementSibling.textContent = c.fmt ? c.fmt(s[c.k], s) : num(s[c.k], 3);
+        scheduleRedraw();
+      } else {
+        redraw();
+      }
     });
     host.addEventListener('change', (e) => {
       const el = e.target, c = defs.find((d) => d.k === el.dataset.k);
