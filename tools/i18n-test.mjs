@@ -1138,6 +1138,177 @@ test('non-chunked HTML pages: static CJK titles, skip links, and aria-label/plac
   assert.deepEqual(failures, [], `untranslated non-chunked HTML metadata/accessibility found:\n${failures.join('\n')}`);
 });
 
+test('watch page (public/watch/index.html): static UI, transcript, metadata, tracks, and runtime strings support English mode without CJK leftovers', () => {
+  const HAN = /[㐀-鿿]/;
+  const html = read('public/watch/index.html');
+  const stripTags = (s) => s.replace(/<[^>]+>/g, '').replace(/\s+/g, ' ').trim();
+
+  // 1. Inline stylesheet hides inactive language spans
+  const styleMatch = html.match(/<style>([\s\S]*?)<\/style>/i);
+  assert.ok(styleMatch, 'expected inline <style> block in public/watch/index.html');
+  assert.match(styleMatch[1], /\[lang=en\]\s*\.zh\s*,\s*\[lang=zh-CN\]\s*\.en\s*\{\s*display\s*:\s*none\s*;?\s*\}/,
+    'expected bilingual display:none CSS rule matching offline.html');
+
+  // 2. Helper to verify paired .zh and CJK-free .en spans inside a container fragment
+  function assertBilingualPair(label, fragment) {
+    const zhMatch = fragment.match(/<span\b[^>]*\bclass="zh"[^>]*>([\s\S]*?)<\/span>(?=\s*<span\b[^>]*\bclass="en")/i)
+      || fragment.match(/<span\b[^>]*\bclass="zh"[^>]*>([\s\S]*?)<\/span>/i);
+    const enMatch = fragment.match(/<span\b[^>]*\bclass="en"[^>]*>([\s\S]*?)<\/span>(?:\s*<\/span>|\s*<i\b|\s*$)/i)
+      || fragment.match(/<span\b[^>]*\bclass="en"[^>]*>([\s\S]*?)<\/span>/i);
+    assert.ok(zhMatch, `${label}: missing .zh span`);
+    assert.ok(enMatch, `${label}: missing .en span`);
+    const zhText = stripTags(zhMatch[1]);
+    const enText = stripTags(enMatch[1]);
+    assert.ok(zhText.length > 0 && HAN.test(zhText), `${label}: .zh span should contain Chinese text`);
+    assert.ok(enText.length > 0, `${label}: .en span must not be empty`);
+    assert.ok(!HAN.test(enText), `${label}: .en span must be CJK-free, got "${enText}"`);
+  }
+
+  // Static UI chrome: h1, subtitle <p>, #load, #status, transcript summary, footer link
+  const h1Match = html.match(/<h1>([\s\S]*?)<\/h1>/i);
+  assert.ok(h1Match, 'missing <h1>');
+  assertBilingualPair('<h1>', h1Match[1]);
+
+  const subtitleMatch = html.match(/<\/h1>\s*<p>([\s\S]*?)<\/p>/i);
+  assert.ok(subtitleMatch, 'missing subtitle <p>');
+  assertBilingualPair('subtitle <p>', subtitleMatch[1]);
+
+  const loadBtnMatch = html.match(/<button\b[^>]*\bid="load"[^>]*>([\s\S]*?)<\/button>/i);
+  assert.ok(loadBtnMatch, 'missing #load button');
+  assertBilingualPair('#load button', loadBtnMatch[1]);
+
+  const statusMatch = html.match(/<p\b[^>]*\bid="status"[^>]*\brole="status"[^>]*>([\s\S]*?)<\/p>/i);
+  assert.ok(statusMatch, 'missing #status role="status" live region');
+  assertBilingualPair('#status initial warning', statusMatch[1]);
+
+  const summaryMatch = html.match(/<summary>([\s\S]*?)<\/summary>/i);
+  assert.ok(summaryMatch, 'missing transcript <summary>');
+  assertBilingualPair('transcript <summary>', summaryMatch[1]);
+
+  const footerLinkMatch = html.match(/<\/details>\s*<p><a\s+href="\/">([\s\S]*?)<\/a><\/p>/i);
+  assert.ok(footerLinkMatch, 'missing footer link');
+  assertBilingualPair('footer link', footerLinkMatch[1]);
+
+  // All 19 transcript entries
+  const transcriptListMatch = html.match(/<ol\s+class="transcript-list">([\s\S]*?)<\/ol>/i);
+  assert.ok(transcriptListMatch, 'missing .transcript-list');
+  const items = [...transcriptListMatch[1].matchAll(/<li>([\s\S]*?)<\/li>/gi)];
+  assert.equal(items.length, 19, `expected 19 transcript entries, found ${items.length}`);
+  items.forEach((m, idx) => {
+    const li = m[1];
+    const zhStart = li.indexOf('<span class="zh">');
+    const enStart = li.indexOf('<span class="en"');
+    assert.ok(zhStart !== -1 && enStart !== -1 && enStart > zhStart, `transcript entry #${idx + 1}: missing paired .zh and .en spans`);
+    const zhText = stripTags(li.slice(zhStart, enStart));
+    const enText = stripTags(li.slice(enStart));
+    assert.ok(HAN.test(zhText), `transcript entry #${idx + 1}: .zh span should contain Chinese text`);
+    assert.ok(enText.length > 0 && !HAN.test(enText), `transcript entry #${idx + 1}: .en span must be non-empty and CJK-free, got "${enText}"`);
+  });
+
+  // 3. Extract inline boot and footer scripts and verify English-mode metadata, tracks, and localStorage error resilience
+  const inlineScripts = [...html.matchAll(/<script(?:\s[^>]*)?>([\s\S]*?)<\/script>/gi)]
+    .filter((m) => !/\bsrc=/i.test(m[0]))
+    .map((m) => m[1]);
+  assert.equal(inlineScripts.length, 2, `expected 2 inline scripts (boot + footer), found ${inlineScripts.length}`);
+  const [bootScript, footerScript] = inlineScripts;
+
+  // Verify static <track> elements preserve srclang="zh-CN"
+  assert.match(html, /<track\b[^>]*kind="captions"[^>]*srclang="zh-CN"/i, 'captions track must keep srclang="zh-CN"');
+  assert.match(html, /<track\b[^>]*kind="descriptions"[^>]*srclang="zh-CN"/i, 'descriptions track must keep srclang="zh-CN"');
+
+  // Execute boot + footer scripts in English mode (even when localStorage throws)
+  function runWatchScripts({ search = '', storedLang = null, throwStorage = false }) {
+    const attrs = (init = {}) => {
+      const map = new Map(Object.entries(init));
+      return {
+        getAttribute: (k) => map.get(k) ?? null,
+        setAttribute: (k, v) => map.set(k, String(v)),
+      };
+    };
+    const metaDesc = attrs({ name: 'description', content: '观看 MolAstria 的完整视频导览。' });
+    const captionsTrack = attrs({ kind: 'captions', srclang: 'zh-CN', label: '简体中文字幕' });
+    const descTrack = attrs({ kind: 'descriptions', srclang: 'zh-CN', label: '简体中文口述影像' });
+    const videoEl = {
+      ...attrs({ 'aria-label': 'MolAstria 完整视频导览' }),
+      querySelector: (sel) => {
+        if (sel.includes('captions')) return captionsTrack;
+        if (sel.includes('descriptions')) return descTrack;
+        return null;
+      },
+      addEventListener: () => {},
+    };
+    const statusEl = { textContent: '' };
+    const loadEl = { hidden: false, addEventListener: () => {} };
+    const root = { lang: 'zh-CN' };
+    const doc = {
+      documentElement: root,
+      title: '视频导览 · MolAstria',
+      querySelector: (sel) => (sel.includes('meta[name="description"]') ? metaDesc : null),
+      getElementById: (id) => ({ video: videoEl, status: statusEl, load: loadEl }[id] || null),
+    };
+    const box = {
+      document: doc,
+      window: {},
+      location: { search },
+      URLSearchParams,
+      localStorage: {
+        getItem: () => {
+          if (throwStorage) throw new Error('SecurityError');
+          return storedLang;
+        },
+      },
+    };
+    vm.runInNewContext(bootScript, box);
+    vm.runInNewContext(footerScript, box);
+    return { root, doc, metaDesc, videoEl, captionsTrack, descTrack };
+  }
+
+  const enRun = runWatchScripts({ search: '?lang=en', throwStorage: true });
+  assert.equal(enRun.root.lang, 'en');
+  assert.ok(!HAN.test(enRun.doc.title), `English document.title must be CJK-free, got "${enRun.doc.title}"`);
+  assert.ok(enRun.metaDesc.getAttribute('content') && !HAN.test(enRun.metaDesc.getAttribute('content')),
+    `English meta description must be CJK-free, got "${enRun.metaDesc.getAttribute('content')}"`);
+  assert.ok(!HAN.test(enRun.videoEl.getAttribute('aria-label')), 'English #video aria-label must be CJK-free');
+  assert.ok(!HAN.test(enRun.captionsTrack.getAttribute('label')), 'English captions track label must be CJK-free');
+  assert.ok(!HAN.test(enRun.descTrack.getAttribute('label')), 'English descriptions track label must be CJK-free');
+  assert.equal(enRun.captionsTrack.getAttribute('srclang'), 'zh-CN');
+  assert.equal(enRun.descTrack.getAttribute('srclang'), 'zh-CN');
+
+  const zhFallback = runWatchScripts({ search: '', throwStorage: true });
+  assert.equal(zhFallback.root.lang, 'zh-CN');
+  assert.equal(zhFallback.captionsTrack.getAttribute('label'), '简体中文字幕');
+  assert.equal(zhFallback.descTrack.getAttribute('label'), '简体中文口述影像');
+
+  // 4. Verify no unbranched Chinese strings remain in status.textContent assignments or thrown Error() calls
+  const statusAssignments = [...footerScript.matchAll(/status\.textContent\s*=\s*([^;]+);/g)].map((m) => m[1].trim());
+  assert.ok(statusAssignments.length >= 5, `expected at least 5 status.textContent assignments, found ${statusAssignments.length}`);
+  for (const rhs of statusAssignments) {
+    if (rhs === "''" || rhs === '""') continue;
+    const tCall = rhs.match(/^t\(\s*(['"])([\s\S]*?)\1\s*,\s*(['"])([\s\S]*?)\3\s*\)$/);
+    assert.ok(tCall, `unbranched status.textContent assignment: ${rhs}`);
+    assert.ok(tCall[4].trim().length > 0 && !HAN.test(tCall[4]), `English status string must be CJK-free: ${rhs}`);
+  }
+
+  const errorCalls = [];
+  for (const m of footerScript.matchAll(/new\s+Error\s*\(/g)) {
+    let depth = 1;
+    let idx = m.index + m[0].length;
+    while (idx < footerScript.length && depth > 0) {
+      if (footerScript[idx] === '(') depth++;
+      else if (footerScript[idx] === ')') depth--;
+      idx++;
+    }
+    assert.equal(depth, 0, 'unterminated new Error(...) call');
+    errorCalls.push(footerScript.slice(m.index + m[0].length, idx - 1).trim());
+  }
+  assert.ok(errorCalls.length >= 2, `expected at least 2 thrown Error() calls, found ${errorCalls.length}`);
+  for (const arg of errorCalls) {
+    const tCall = arg.match(/^t\(\s*(['"])([\s\S]*?)\1\s*,\s*(['"])([\s\S]*?)\3\s*\)$/);
+    assert.ok(tCall, `unbranched Error() message: ${arg}`);
+    assert.ok(tCall[4].trim().length > 0 && !HAN.test(tCall[4]), `English Error() message must be CJK-free: ${arg}`);
+  }
+});
+
 test('SKIP-boundary attribute translation: translates UI attributes on top-level SKIP elements while preserving child content, nested translate="no", and explicit lang="zh-CN" controls', async () => {
   const dict = {
     '画一个或写一个 SMILES': 'Draw or type a SMILES',
