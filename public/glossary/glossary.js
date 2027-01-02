@@ -3,11 +3,13 @@
    编号固定所以不会重复）；“在章节正文里标出”是 gloss.js 的开关（molastria-gloss）。文字自带中英两版，整块标 translate="no"，英文页上不出现中文。 */
 (() => {
   'use strict';
-  const C = window.MOLASTRIA_GLOSSARY_CORE, G = window.MOLASTRIA_GLOSSARY, R = window.MOLASTRIA_REVIEW_CORE, root = document.getElementById('glossary');
-  if (!C || !G || !root) return;
+  const C = window.MOLASTRIA_GLOSSARY_CORE, R = window.MOLASTRIA_REVIEW_CORE, root = document.getElementById('glossary');
+  if (!C || !root) return;
   const en = document.documentElement.lang === 'en', k = en ? 1 : 0;
   const L = (zh, e) => (en ? e : zh);
   if (en) document.title = 'Glossary · Computational chemistry terms, one plain sentence each · MolAstria';
+
+  function render(G) {
   const esc = (s) => String(s ?? '').replace(/[&<>"']/g, (c) => ({ '&': '&amp;', '<': '&lt;', '>': '&gt;', '"': '&quot;', "'": '&#39;' }[c]));
   const $ = (s, el = root) => el.querySelector(s);
   const get = (key) => { try { return localStorage.getItem(key); } catch { return null; } };
@@ -64,13 +66,25 @@
     <p class="sr-only" role="status" aria-live="polite" id="gy-say"></p>`;
 
   const list = $('#gy-list'), count = $('#gy-count'), q = $('#gy-q'), none = $('#gy-none'), more = $('#gy-more'), say = $('#gy-say');
-  let field = '', shown = [], left = [], job = 0;
+  let field = '', shown = [], left = [], job = 0, warmed = 0, warmJob = 0;
 
   // ── 画列表：先画看得见的，其余空闲时补上；要跳到后面时 flush() 一次补完 ───────────
   const group = (c, l) => `<div class="gy-g" id="${anchor(c)}" role="group" aria-label="${letter(c)}" tabindex="-1"><h3 class="gy-l">${letter(c)}</h3>${l.map((t) => entry(t)).join('')}</div>`;
   const html = (x) => { const d = document.createElement('div'); d.innerHTML = x; return d.childNodes; };
   const idle = window.requestIdleCallback || ((f) => setTimeout(() => f({ timeRemaining: () => 8 }), 30));
-  function step(d) { job = 0; if (!left.length) return; do list.append(...html(left.shift())); while (left.length && d.timeRemaining() > 12); if (left.length) job = idle(step); }
+  function warmStep(d) {
+    warmJob = 0;
+    if (warmed >= ix.terms.length) return;
+    do warmed = C.warm(ix, warmed, 60); while (warmed < ix.terms.length && d.timeRemaining() > 8);
+    if (warmed < ix.terms.length) warmJob = idle(warmStep);
+  }
+  function step(d) {
+    job = 0;
+    if (!left.length) { if (warmed < ix.terms.length && !warmJob) warmJob = idle(warmStep); return; }
+    do list.append(...html(left.shift())); while (left.length && d.timeRemaining() > 12);
+    if (left.length) job = idle(step);
+    else if (warmed < ix.terms.length && !warmJob) warmJob = idle(warmStep);
+  }
   const flush = () => { if (left.length) list.append(...html(left.splice(0).join(''))); };
   function browse() {
     shown = field ? all.filter((t) => t.f === field) : all;
@@ -81,6 +95,7 @@
     while (left.length && head < 14) { first.push(left.shift()); head = first.join('').split('<article').length; }
     list.innerHTML = first.join('');
     if (left.length && !job) job = idle(step);
+    else if (!left.length && warmed < ix.terms.length && !warmJob) warmJob = idle(warmStep);
     count.textContent = field ? L(`${fieldName[field]}：${shown.length} 个词`, `${fieldName[field]}: ${shown.length} terms`) : L(`全部 ${shown.length} 个词，按拼音排`, `All ${shown.length} terms, from A to Z`);
     for (const a of root.querySelectorAll('[data-az]')) { const has = by.has(a.dataset.az); a.toggleAttribute('data-none', !has); if (has) a.removeAttribute('aria-disabled'); else a.setAttribute('aria-disabled', 'true'); }
     $('#gy-to').innerHTML = `<option value="">${L('全部', 'Any')}</option>${LETTERS.filter((c) => by.has(c)).map((c) => `<option value="${c}">${letter(c)}${L('（', ' (')}${by.get(c).length}${L('）', ')')}</option>`).join('')}`;
@@ -191,4 +206,11 @@
   browse();
   fromHash();
   window.MOLASTRIA_GLOSSARY_READY = true;
+  }
+
+  // 按页面语言载入一份词条数据
+  const fail = () => { root.innerHTML = `<p class="gy-lead">${L('词条没有载入，请刷新再试。', 'The glossary did not load. Please refresh the page.')}</p>`; };
+  const start = () => { const G = window.MOLASTRIA_GLOSSARY; if (!G?.terms) { fail(); return; } try { render(G); } catch (err) { console.error('[glossary]', err); fail(); } };
+  if (window.MOLASTRIA_GLOSSARY) start();
+  else { const s = document.createElement('script'); s.src = `glossary-${en ? 'en' : 'zh'}.js`; s.onload = start; s.onerror = fail; document.head.append(s); }
 })();

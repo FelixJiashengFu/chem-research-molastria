@@ -169,41 +169,80 @@
 
   // ── 搜索与排序 ─────────────────────────────────────────────────────────
   const GREEK = { α: 'alpha', β: 'beta', γ: 'gamma', δ: 'delta', λ: 'lambda', μ: 'mu', π: 'pi', σ: 'sigma', φ: 'phi', ψ: 'psi', ω: 'omega' };
-  const ascii = (s) => lower(s).normalize('NFD').replace(/[\u0300-\u036f]/g, '').replace(/[α-ω]/g, (c) => GREEK[c] || c).replace(/[₀-₉]/g, (c) => String(c.charCodeAt(0) - 0x2080)).replace(/ø/g, 'o');
-  const sortKey = (t, en) => (en ? ascii(t.en).replace(/^[^a-z0-9]+/, '') : ascii(t.py));
+  const NON_ASCII = /[^\x00-\x7f]/;
+  const NO_NFD = /^[\x00-\x7f\u00a0-\u00bf\u03b1-\u03c9\u2002-\u209f\u3000-\u303f\u3400-\u9fff\uff00-\uffef−×·≈≤≥∞⟨⟩]*$/;
+  const ascii = (s) => {
+    if (!s) return '';
+    if (!NON_ASCII.test(s)) return s.toLowerCase();
+    let out = lower(s);
+    if (!NO_NFD.test(out)) out = out.normalize('NFD').replace(/[\u0300-\u036f]/g, '');
+    return out.replace(/[α-ω]/g, (c) => GREEK[c] || c).replace(/[₀-₉]/g, (c) => String(c.charCodeAt(0) - 0x2080)).replace(/ø/g, 'o');
+  };
+  const sortKey = (t, en) => {
+    const k = en ? '_ke' : '_kz';
+    if (t[k] !== undefined) return t[k];
+    return (t[k] = en ? ascii(t.en).replace(/^[^a-z0-9]+/, '') : ascii(t.py || ''));
+  };
   /** 浏览用的首字母；数字开头的归到 '#'。 */
-  const initial = (t, en) => { const c = sortKey(t, en)[0].toUpperCase(); return /[A-Z]/.test(c) ? c : '#'; };
+  const initial = (t, en) => { const c = (sortKey(t, en)[0] || '').toUpperCase(); return /[A-Z]/.test(c) ? c : '#'; };
   const collate = (en) => (a, b) => { const x = sortKey(a, en), y = sortKey(b, en); return x < y ? -1 : x > y ? 1 : 0; };
 
-  const squash = (s) => ascii(plain(s)).replace(/([a-z]{2})iz(?=e|ing|ation|ability|able)/g, '$1is').replace(/[\s'"“”‘’（）()]+/g, ''); // -ize 和 -ise 当成一样
+  const norm = (s) => ascii(plain(s));
+  const squashNorm = (a) => a.replace(/([a-z]{2})iz(?=e|ing|ation|ability|able)/g, '$1is').replace(/[\s'"“”‘’（）()]+/g, ''); // -ize 和 -ise 当成一样
+  const squash = (s) => squashNorm(norm(s));
   function keys(t) {
     if (t.k) return t.k;
-    const names = [t.zh, t.en, ...t.ab], other = [...(t.fz || []), ...(t.fe || [])].map((s) => parseForm(s).text);
-    const syl = ascii(t.py).split(/[\s-]+/).filter(Boolean); // ascii 把 ü 变成 u，“lv”“lu”都能打出“率”
-    t.k = { names: names.map(squash), other: other.map(squash), py: syl.join(''), ini: syl.map((s) => s[0]).join(''), words: ascii(plain(`${t.en} ${(t.fe || []).map((s) => parseForm(s).text).join(' ')}`)).split(/[^a-z0-9]+/).filter(Boolean), text: squash([...t.d, ...t.m].join(' ')), tw: [...new Set(ascii(plain([...t.d, ...t.m].join(' '))).split(/[^a-z0-9]+/).filter((w) => w.length > 2))] };
+    const feText = (t.fe || []).map((s) => parseForm(s).text);
+    const names = [t.zh, t.en, ...t.ab], other = [...(t.fz || []).map((s) => parseForm(s).text), ...feText];
+    const syl = t.py ? ascii(t.py).split(/[\s-]+/).filter(Boolean) : []; // ascii 把 ü 变成 u，“lv”“lu”都能打出“率”
+    const body = norm([...t.d, ...t.m].join(' '));
+    t.k = {
+      names: names.map(squash),
+      other: other.map(squash),
+      py: syl.join(''),
+      ini: syl.map((s) => s[0]).join(''),
+      words: norm(`${t.en} ${feText.join(' ')}`).split(/[^a-z0-9]+/).filter(Boolean),
+      text: squashNorm(body),
+      tw: [...new Set(body.split(/[^a-z0-9]+/).filter((w) => w.length > 2))],
+    };
     return t.k;
+  }
+  /** 预先算出一段词的搜索键，返回下一段的起点；给空闲回调分批跑，不卡首次搜索。 */
+  function warm(ix, from = 0, limit = 60) {
+    const end = Math.min(ix.terms.length, from + limit);
+    for (let i = from; i < end; i++) keys(ix.terms[i]);
+    return end;
+  }
+  function compileQuery(q) {
+    const a = norm(q), s = squashNorm(a), latin = !CJK.test(s);
+    const words = latin ? a.split(/[^a-z0-9]+/).filter(Boolean) : [];
+    const p = latin ? s.replace(/v/g, 'u') : '';
+    return { s, latin, words, p, isAlpha2: latin && /^[a-z]{2,}$/.test(s) };
   }
   /**
    * 一个词对一段查询的分数，0 是不匹配。中文、英文、缩写、拼音和拼音首字母都行。
    * 拉丁字母的查询从词头认起（“mpo”不该找出 component、important），四个字母以上才认词的中间。
    */
   function score(t, q) {
-    const k = keys(t), s = squash(q), latin = !CJK.test(s), words = latin ? ascii(plain(q)).split(/[^a-z0-9]+/).filter(Boolean) : [];
+    const cq = typeof q === 'string' ? compileQuery(q) : q;
+    const { s, latin, words, p, isAlpha2 } = cq;
     if (!s) return 0;
+    const k = keys(t);
     const best = (list, exact, start, part) => { let v = 0; for (const x of list) v = Math.max(v, x === s ? exact : x.startsWith(s) ? start - Math.min(9, (x.length - s.length) / 4) : s.length > (latin ? 3 : 1) && x.includes(s) ? part - Math.min(9, x.indexOf(s) / 4) : 0); return v; };
     let v = Math.max(best(k.names, 100, 90, 70), best(k.other, 96, 78, 60));
     if (latin) {
       if (s.length > 1 && words.length === 1 && k.words.some((x) => x.startsWith(s))) v = Math.max(v, 62);
       if (words.length > 1 && words.every((w) => k.words.some((x) => x.startsWith(w)))) v = Math.max(v, 64); // “state matrix”这样次序不同的也能找到
-      const p = s.replace(/v/g, 'u');
-      if (/^[a-z]{2,}$/.test(s) && CJK.test(t.zh)) v = Math.max(v, k.ini === s ? 84 : k.py === p ? 88 : k.py.startsWith(p) ? 66 : s.length > 2 && k.ini.startsWith(s) ? 58 : 0);
+      if (isAlpha2 && CJK.test(t.zh)) v = Math.max(v, k.ini === s ? 84 : k.py === p ? 88 : k.py.startsWith(p) ? 66 : s.length > 2 && k.ini.startsWith(s) ? 58 : 0);
       if (!v && s.length > 2 && (words.length > 1 ? k.text.includes(s) : k.tw.some((x) => x.startsWith(s)))) v = 20;
     } else if (!v && s.length > 1 && k.text.includes(s)) v = 20;
     return v;
   }
   function search(ix, q, en) {
+    const cq = compileQuery(q);
+    if (!cq.s) return [];
     const by = collate(en);
-    return ix.terms.map((t) => ({ t, v: score(t, q) })).filter((x) => x.v > 0).sort((a, b) => b.v - a.v || a.t.lv - b.t.lv || by(a.t, b.t)).map((x) => x.t);
+    return ix.terms.map((t) => ({ t, v: score(t, cq) })).filter((x) => x.v > 0).sort((a, b) => b.v - a.v || a.t.lv - b.t.lv || by(a.t, b.t)).map((x) => x.t);
   }
 
   /** 打错一两个字母（四个字母以上）或者写错一个汉字（三个字以上，“过度态”）时最像的几个词。 */
@@ -252,7 +291,7 @@
     return { id: `gloss-${t.id}`, front: en ? t.en + (ab ? ` (${ab})` : '') : t.zh + (ab ? `（${ab}）` : ''), back: en ? `${t.d[1]}\n${t.m[1]}` : `${t.d[0]}\n${t.m[0]}\n${t.en}`, tags: [en ? 'glossary' : '名词解释'] };
   }
 
-  const API = { KEY, index, parseForm, inScope, variants, formsOf, matcher, scan, picker, capFor, pick, pageOf, dirOf, otherSense, sortKey, initial, collate, search, suggest, symbol, abbrs, flashcard, plain, isCJK };
+  const API = { KEY, index, parseForm, inScope, variants, formsOf, matcher, scan, picker, capFor, pick, pageOf, dirOf, otherSense, sortKey, initial, collate, warm, score, search, suggest, symbol, abbrs, flashcard, plain, isCJK };
   root.MOLASTRIA_GLOSSARY_CORE = API;
   if (typeof module === 'object' && module.exports) module.exports = API;
 })(typeof window !== 'undefined' ? window : globalThis);

@@ -341,8 +341,11 @@ test('the marks script knows the reading area of every section, and the pages ex
 
 test('the page loads what it needs, in order', () => {
   const html = read('glossary/index.html'), src = [...html.matchAll(/<script src="([^"]+)" defer>/g)].map((m) => m[1]);
-  for (const f of ['../shared-nav.js', '../review/review-core.js', 'glossary-core.js', 'glossary-data.js', 'glossary.js']) assert.ok(src.includes(f), f);
-  assert.ok(src.indexOf('glossary-core.js') < src.indexOf('glossary.js') && src.indexOf('glossary-data.js') < src.indexOf('glossary.js'));
+  for (const f of ['../shared-nav.js', '../review/review-core.js', 'glossary-core.js', 'glossary.js']) assert.ok(src.includes(f), f);
+  assert.ok(!src.includes('glossary-data.js'), 'glossary-data.js should not be loaded statically');
+  assert.ok(src.indexOf('glossary-core.js') < src.indexOf('glossary.js'));
+  assert.match(html, /l\.rel="preload"[\s\S]*l\.href="glossary-"\+\(d\.documentElement\.lang==="en"\?"en":"zh"\)\+"\.js"/);
+  assert.match(read('glossary/glossary.js'), /glossary-\$\{en \? 'en' : 'zh'\}\.js/);
   assert.match(html, /translate="no"/); assert.match(html, /<noscript>/);
 });
 
@@ -361,5 +364,78 @@ test('the one-language files for the chapters are up to date and mark and explai
       assert.deepEqual([o.d[k], o.m[k], o.zh, o.en, o.s, o.u, o.c, C.abbrs(o, en)], [t.d[k], t.m[k], t.zh, t.en, t.s, t.u, t.c, C.abbrs(t, en)], t.id);
       assert.deepEqual([small.chapters[t.c]?.[k], small.chapters[t.c]?.[k + 2]], [big.chapters[t.c]?.[k], big.chapters[t.c]?.[k + 2]], t.id);
     }
+  }
+});
+
+test('the one-language files for the glossary page are up to date and match the full data for rendering, sorting, flashcards and search', async () => {
+  const { pageText } = await import('./build-gloss.mjs');
+  for (const lang of ['zh', 'en']) {
+    assert.equal(read(`glossary/glossary-${lang}.js`), pageText(lang), `glossary-${lang}.js is stale`);
+    const en = lang === 'en', k = en ? 1 : 0;
+    const raw = load(`glossary/glossary-${lang}.js`).MOLASTRIA_GLOSSARY;
+    assert.equal(raw.skip, undefined, `${lang}: skip should be omitted from page bundle`);
+    const small = C.index(raw), big = C.index(G);
+    assert.deepEqual(small.fields.map((f) => [f.id, en ? f.en : f.zh, f.n]), big.fields.map((f) => [f.id, en ? f.en : f.zh, f.n]));
+    assert.deepEqual([...small.terms].sort(C.collate(en)).map((t) => t.id), [...big.terms].sort(C.collate(en)).map((t) => t.id));
+    for (const t of big.terms) {
+      const o = small.byId.get(t.id);
+      assert.equal(o.x, undefined, `${lang} ${t.id}: x should be omitted`);
+      if (en) assert.equal(o.py, undefined, `${t.id}: py should be omitted on English bundle`);
+      else assert.equal(o.py, t.py, `${t.id}: py should be kept on Chinese bundle`);
+      assert.equal(C.initial(o, en), C.initial(t, en), `${lang} ${t.id} initial`);
+      assert.deepEqual([o.d[k], o.m[k], o.zh, o.en, o.lv, o.r, o.s, o.u, o.c, C.abbrs(o, en)], [t.d[k], t.m[k], t.zh, t.en, t.lv, t.r, t.s, t.u, t.c, C.abbrs(t, en)], t.id);
+      assert.deepEqual([small.chapters[t.c]?.[k], small.chapters[t.c]?.[k + 2]], [big.chapters[t.c]?.[k], big.chapters[t.c]?.[k + 2]], t.id);
+      assert.deepEqual(C.flashcard(o, en), C.flashcard(t, en), `${lang} ${t.id} flashcard`);
+    }
+    const queries = en
+      ? ['SCF', 'self consistent', '自洽场', 'reorganization energy', 'active space', 'MPO', 'pKa', 'Schrodinger', 'Schrödinger', 'T1', '哈密顿算符', 'wave function']
+      : ['自洽场', 'SCF', 'self consistent', 'ziqiachang', 'zqc', '重组能', 'reorganization energy', 'active space', 'MPO', 'pKa', 'Schrodinger', 'Schrödinger', 'sulv', 'T1', '哈密顿算符', 'wave function'];
+    for (const q of queries) {
+      assert.equal(C.search(small, q, en)[0]?.id, C.search(big, q, en)[0]?.id, `${lang} top hit for ${q}`);
+    }
+    // Direct score(t, rawString) still works for external callers
+    assert.ok(C.score(small.byId.get('scf'), 'SCF') >= 100);
+    assert.ok(C.score(small.byId.get('schrodinger-equation'), 'Schrödinger') >= 70);
+  }
+});
+
+test('collate, search and chunked warm stay within a strict normalize(NFD) call budget', () => {
+  const orig = String.prototype.normalize;
+  let nfd = 0;
+  String.prototype.normalize = function (form) {
+    if (form === 'NFD') nfd++;
+    return orig.apply(this, arguments);
+  };
+  try {
+    for (const lang of ['zh', 'en']) {
+      const en = lang === 'en';
+      const fresh = C.index(load(`glossary/glossary-${lang}.js`).MOLASTRIA_GLOSSARY);
+      nfd = 0;
+      [...fresh.terms].sort(C.collate(en));
+      assert.ok(nfd <= 30, `${lang} initial sort used ${nfd} NFD calls`);
+
+      nfd = 0;
+      C.search(fresh, 'scf', en);
+      assert.ok(nfd <= 150, `${lang} cold search used ${nfd} NFD calls`);
+
+      nfd = 0;
+      C.search(fresh, 'basis set', en);
+      assert.equal(nfd, 0, `${lang} warm ASCII search should make 0 NFD calls`);
+
+      nfd = 0;
+      C.search(fresh, 'Schrödinger', en);
+      assert.equal(nfd, 1, `${lang} warm accented search should normalize query once, got ${nfd}`);
+
+      // Chunked warm helper warms all terms incrementally
+      const fresh2 = C.index(load(`glossary/glossary-${lang}.js`).MOLASTRIA_GLOSSARY);
+      let pos = 0, steps = 0;
+      while (pos < fresh2.terms.length) { pos = C.warm(fresh2, pos, 60); steps++; }
+      assert.ok(steps >= 2 && pos === fresh2.terms.length);
+      nfd = 0;
+      C.search(fresh2, 'scf', en);
+      assert.equal(nfd, 0, `${lang} search after warm() should make 0 NFD calls`);
+    }
+  } finally {
+    String.prototype.normalize = orig;
   }
 });
